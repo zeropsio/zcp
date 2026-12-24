@@ -975,6 +975,8 @@ now, so it is never consulted for a deploy-from-commit. A commit with no
 work — no temp dir, no archive. For local-mode deploys `zerops.yaml` is
 already read from the post-extraction temp dir (extraction happens
 before validation there), so no separate content-reading step is needed.
+Pre-flight resolves the setup and checks env references on that commit's
+file too (`ops.ConfigAtCommit`, `ops.ConfigAtCommitLocal`).
 
 The resolved commit's tree is extracted with
 `git archive --format=tar <sha> | tar -x` into a fresh temp directory

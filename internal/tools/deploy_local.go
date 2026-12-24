@@ -154,7 +154,13 @@ func RegisterDeployLocal(
 		// Local mode: yaml lives at the project root (the user's working
 		// directory), so sourceHostname is empty — there are no per-service
 		// SSHFS mounts on a developer's local box.
-		resolved, pfResult, pfErr := deployPreFlight(ctx, client, projectID, stateDir, "", input.TargetService, input.Setup, input.WorkingDir, true)
+		var commit *commitConfig
+		if input.SHA != "" {
+			commit = &commitConfig{sha: input.SHA, read: func(ctx context.Context) (*ops.ZeropsYmlDoc, error) {
+				return ops.ConfigAtCommitLocal(ctx, input.WorkingDir, input.SHA)
+			}}
+		}
+		resolved, pfResult, pfErr := deployPreFlight(ctx, client, projectID, stateDir, "", input.TargetService, input.Setup, input.WorkingDir, true, commit)
 		if pfErr != nil {
 			var blocker *workflow.ErrRequiresSetupInput
 			if errors.As(pfErr, &blocker) {

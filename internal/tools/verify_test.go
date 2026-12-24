@@ -435,7 +435,7 @@ func TestVerifyTool_AStageThatServesHTTPKeepsItsHTTPCheckAfterAPortlessSiblingSt
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
 	for _, stage := range []struct{ host, setup string }{{"apistage", "api"}, {"workerstage", "worker"}} {
-		if _, result, err := deployPreFlight(context.Background(), platform.NewMock(), "proj-1", stateDir, "difydev", stage.host, stage.setup, "", true); err != nil || result == nil || !result.Passed {
+		if _, result, err := deployPreFlight(context.Background(), platform.NewMock(), "proj-1", stateDir, "difydev", stage.host, stage.setup, "", true, nil); err != nil || result == nil || !result.Passed {
 			t.Fatalf("deployPreFlight %s: err=%v result=%+v", stage.host, err, result)
 		}
 	}

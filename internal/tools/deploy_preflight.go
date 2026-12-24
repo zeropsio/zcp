@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/inventory"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -50,9 +52,12 @@ func sourceWorkingDir(stateDir, source, explicit string) string {
 // CONTAINER directory the deploy runs in (sourceWorkingDir), read from the
 // same folder below the source's mount.
 //
+// commit is set on a deploy of a named commit: its config file is the one
+// read, whatever the working tree holds.
+//
 // The setup it resolved is returned with the config file a passing
 // pre-flight read (preflightResolved).
-func deployPreFlight(ctx context.Context, client platform.Client, projectID, stateDir, sourceHostname, targetHostname, setup, workingDir string, sourceMountReadable bool) (preflightResolved, *workflow.StepCheckResult, error) {
+func deployPreFlight(ctx context.Context, client platform.Client, projectID, stateDir, sourceHostname, targetHostname, setup, workingDir string, sourceMountReadable bool, commit *commitConfig) (preflightResolved, *workflow.StepCheckResult, error) {
 	if stateDir == "" {
 		return preflightResolved{setup: setup}, nil, nil
 	}
@@ -80,11 +85,7 @@ func deployPreFlight(ctx context.Context, client platform.Client, projectID, sta
 	// resolve the setup from the meta cache so zcli gets an explicit
 	// --setup when one is recorded.
 	if sourceHostname != "" && !sourceMountReadable {
-		resolvedSetup := setup
-		if resolvedSetup == "" {
-			resolvedSetup = meta.SetupNameFor(targetHostname)
-		}
-		return preflightResolved{setup: resolvedSetup}, &workflow.StepCheckResult{
+		return preflightResolved{setup: cmp.Or(setup, meta.SetupNameFor(targetHostname))}, &workflow.StepCheckResult{
 			Passed: true,
 			Checks: []workflow.StepCheck{{
 				Name: "zerops_yml_exists", Status: statusPass,
@@ -100,13 +101,26 @@ func deployPreFlight(ctx context.Context, client platform.Client, projectID, sta
 	// Find and parse zerops.yaml from the source mount (container env) or
 	// workingDir / project root (local env). See findAndParseZeropsYml's
 	// contract for the workingDir-vs-projectRoot precedence.
-	doc, parseErr := findAndParseZeropsYml(projectRoot, sourceHostname, workingDir)
+	var invalid *ops.InvalidZeropsYmlError
+	var doc *ops.ZeropsYmlDoc
+	var parseErr error
+	at := ""
+	if commit == nil {
+		doc, parseErr = findAndParseZeropsYml(projectRoot, sourceHostname, workingDir)
+	} else {
+		at = " at commit " + commit.sha
+		doc, parseErr = commit.read(ctx)
+		if parseErr != nil && !errors.As(parseErr, &invalid) {
+			// The deploy reads the same commit next, and its refusal says what
+			// the read met.
+			return preflightResolved{setup: cmp.Or(setup, meta.SetupNameFor(targetHostname))}, nil, nil
+		}
+	}
 	if parseErr != nil {
 		file, reason := (*ops.ZeropsYmlDoc)(nil).ConfigFileName(), parseErr.Error()
-		var invalid *ops.InvalidZeropsYmlError
 		if errors.As(parseErr, &invalid) {
-			file = invalid.File
-			reason = ops.NameRepoConfigFile(reason, file)
+			file = invalid.File + at
+			reason = ops.NameRepoConfigFile(reason, invalid.File)
 		}
 		checks = append(checks, workflow.StepCheck{
 			Name: "zerops_yml_exists", Status: statusFail,
@@ -164,7 +178,9 @@ func deployPreFlight(ctx context.Context, client platform.Client, projectID, sta
 			if recorded != "" {
 				// The pair records this half's setup (a stage's in Stages):
 				// it must exist in zerops.yaml, and no convention replaces it.
-				reason = fmt.Sprintf("%s records setup %q, which %s does not declare — choose from availableSetups", targetHostname, recorded, doc.ConfigFileName())
+				reason = fmt.Sprintf("%s records setup %q, which %s does not declare — choose from availableSetups", targetHostname, recorded, doc.ConfigFileName()+at)
+			} else if commit != nil {
+				reason = "no setup matched hostname / suffix conventions and " + doc.ConfigFileName() + at + " has multiple blocks"
 			}
 			return preflightResolved{setup: setup}, nil, &workflow.ErrRequiresSetupInput{
 				Service:         targetHostname,
@@ -179,7 +195,7 @@ func deployPreFlight(ctx context.Context, client platform.Client, projectID, sta
 		}
 		checks = append(checks, workflow.StepCheck{
 			Name: targetHostname + "_setup", Status: statusFail,
-			Detail: fmt.Sprintf("no setup entry %q found in %s — available setups: [%s]. Pass one explicitly via the `setup` parameter; in recipes setup names differ from hostnames (e.g. hostname=%s → setup=dev), the deploy tool cannot guess when multiple setups are declared.", tried, doc.ConfigFileName(), strings.Join(availableSetups, ", "), targetHostname),
+			Detail: fmt.Sprintf("no setup entry %q found in %s — available setups: [%s]. Pass one explicitly via the `setup` parameter; in recipes setup names differ from hostnames (e.g. hostname=%s → setup=dev), the deploy tool cannot guess when multiple setups are declared.", tried, doc.ConfigFileName()+at, strings.Join(availableSetups, ", "), targetHostname),
 		})
 		return preflightResolved{setup: setup}, &workflow.StepCheckResult{
 			Passed: false, Checks: checks,
@@ -244,10 +260,31 @@ func deployPreFlight(ctx context.Context, client platform.Client, projectID, sta
 	summary := "pre-flight checks passed"
 	if !allPassed {
 		summary = "pre-flight checks failed — fix issues before deploying"
+		if commit != nil {
+			summary = "pre-flight checks failed on " + doc.ConfigFileName() + at + " — commit the fix and deploy that commit"
+		}
 	}
 	return resolved, &workflow.StepCheckResult{
 		Passed: allPassed, Checks: checks, Summary: summary,
 	}, nil
+}
+
+// commitConfig reads the config file of the commit a deploy names. It is
+// read in the source's repository, never on its mount.
+type commitConfig struct {
+	sha  string
+	read func(context.Context) (*ops.ZeropsYmlDoc, error)
+}
+
+// commitConfigOf is the config of the commit a deploy from source names, nil
+// for a deploy of the working tree.
+func commitConfigOf(sshDeployer ops.SSHDeployer, httpClient ops.HTTPDoer, rt runtime.Info, stateDir, source, target, workingDir, sha string) *commitConfig {
+	if sha == "" || sshDeployer == nil {
+		return nil
+	}
+	return &commitConfig{sha: sha, read: func(ctx context.Context) (*ops.ZeropsYmlDoc, error) {
+		return ops.ConfigAtCommit(ctx, sshDeployer, leaseDeployGit(sshDeployer, httpClient, rt), stateDir, source, target, workingDir, sha)
+	}}
 }
 
 // preflightResolved is what pre-flight resolved for a deploy: the setup it

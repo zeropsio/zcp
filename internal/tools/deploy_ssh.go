@@ -374,7 +374,8 @@ func RegisterDeploySSH(
 			// env, below it for a workingDir on a code volume. In LOCAL env
 			// there is no mount: sourceMountReadable=false defers yaml
 			// validation to deploy time.
-			resolved, pfResult, pfErr := deployPreFlight(ctx, client, projectID, stateDir, sourceForPreflight, input.TargetService, input.Setup, input.WorkingDir, rtInfo.InContainer)
+			resolved, pfResult, pfErr := deployPreFlight(ctx, client, projectID, stateDir, sourceForPreflight, input.TargetService, input.Setup, input.WorkingDir, rtInfo.InContainer,
+				commitConfigOf(sshDeployer, httpClient, rtInfo, stateDir, sourceForPreflight, input.TargetService, input.WorkingDir, input.SHA))
 			if pfErr != nil {
 				var blocker *workflow.ErrRequiresSetupInput
 				if errors.As(pfErr, &blocker) {

@@ -240,7 +240,8 @@ func (d batchDeployer) preflight(ctx context.Context, t ops.DeployBatchTarget) (
 		return t, &batchPreflightRefusal{target: t.TargetService, refusal: ops.LeaseParkedError(lease, "a deploy from it")}
 	}
 	t.WorkingDir = sourceWorkingDir(d.stateDir, sourceForPreflight, t.WorkingDir)
-	resolved, pfResult, pfErr := deployPreFlight(ctx, d.client, d.projectID, d.stateDir, sourceForPreflight, t.TargetService, t.Setup, t.WorkingDir, d.rtInfo.InContainer)
+	resolved, pfResult, pfErr := deployPreFlight(ctx, d.client, d.projectID, d.stateDir, sourceForPreflight, t.TargetService, t.Setup, t.WorkingDir, d.rtInfo.InContainer,
+		commitConfigOf(d.sshDeployer, d.httpClient, d.rtInfo, d.stateDir, sourceForPreflight, t.TargetService, t.WorkingDir, t.SHA))
 	if pfErr != nil {
 		var blocker *workflow.ErrRequiresSetupInput
 		if errors.As(pfErr, &blocker) {

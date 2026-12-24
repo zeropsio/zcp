@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -305,17 +306,9 @@ func deploySSH(
 		poolLease = sourceService
 	}
 
-	// Self-deploy guard on the sha path (docs/spec-workflows.md §4.9): a
-	// self-deploy from a commit would extract sha's tree and push
-	// --no-git, shipping no .git and losing the container's repository
-	// that the normal path keeps via -g (GLC-2). This must fire
-	// BEFORE any SSH round trip — not even the resolve call runs.
+	// Before any SSH round trip: not even the resolve call runs.
 	if sha != "" && class == DeployClassSelf {
-		return nil, platform.NewPlatformError(
-			platform.ErrInvalidParameter,
-			fmt.Sprintf("self-deploy from a commit sha is not supported for %q: extracting the commit's tree and pushing --no-git would ship no .git, losing the container's own repository", targetService),
-			"Deploy the working tree instead (omit sha), or cross-deploy this commit to another service (sourceService != targetService).",
-		)
+		return nil, selfDeployOfCommit(targetService)
 	}
 
 	// Every git round trip against the source's shared /var/www tree —
@@ -353,10 +346,8 @@ func deploySSH(
 	var repoState string
 	var cleanupTemp func()
 	gitRunner := git.SSHRunner{Executor: sshDeployer, Hostname: sourceName}
-	if lease != nil && leaseGit != nil {
-		if relayed := leaseGit(*lease); relayed != nil {
-			gitRunner.Executor = relayed
-		}
+	if lease != nil {
+		gitRunner = leaseGitRunner(gitRunner, leaseGit, *lease)
 	}
 	sourceWorkingDir := workingDir
 	if sha != "" {
@@ -708,6 +699,89 @@ func appendPreflightNote(message string, notCarried *git.NotCarried, envFiles []
 	return message + " — " + strings.Join(parts, "; ") + "; configuration belongs in service env vars"
 }
 
+// configFileAtCommit reads the config file of sha in the source's repository:
+// the commit it resolved to, the file's name there and its content.
+func configFileAtCommit(ctx context.Context, gitRunner git.SSHRunner, sourceName, workingDir, sha string, fromLease bool) (resolved, file, content string, err error) {
+	resolved, resolveErr := git.ResolveSHA(ctx, gitRunner, workingDir, sha)
+	if pe := sourceNotReached(resolveErr, sourceName, "resolve sha "+sha, fromLease); pe != nil {
+		return "", "", "", pe
+	}
+	if resolveErr != nil {
+		return "", "", "", platform.NewPlatformError(
+			platform.ErrInvalidParameter,
+			fmt.Sprintf("sha %q did not resolve to a commit in %s on %s: %v", sha, workingDir, sourceName, resolveErr),
+			`Pass a commit sha reachable via "git rev-parse" in the source container's working dir.`,
+		)
+	}
+
+	// Same file-name fallback as ParseZeropsYml/DeployLocal: a pre-rename
+	// repo carries zerops.yml, and a working-tree deploy accepts it.
+	var showErr error
+	for _, file := range []string{zeropsYmlPrimary, zeropsYmlFallback} {
+		content, showErr = git.ReadFileAtCommit(ctx, gitRunner, workingDir, resolved, file)
+		if pe := sourceNotReached(showErr, sourceName, "read "+file+" at "+resolved, fromLease); pe != nil {
+			return "", "", "", pe
+		}
+		if showErr == nil {
+			return resolved, file, content, nil
+		}
+	}
+	return "", "", "", platform.NewPlatformError(
+		platform.ErrInvalidParameter,
+		fmt.Sprintf("commit %s has no zerops.yaml (or zerops.yml): %v", resolved[:min(10, len(resolved))], showErr),
+		"Add zerops.yaml to the commit being deployed, or deploy a different sha.",
+	)
+}
+
+// ConfigAtCommit is the parsed config file of sha that a deploy of
+// sourceService to targetService ships, read where that deploy reads it. A
+// self-deploy ships no commit and gets the deploy's own refusal.
+func ConfigAtCommit(ctx context.Context, sshDeployer SSHDeployer, leaseGit LeaseGitFor, stateDir, sourceService, targetService, workingDir, sha string) (*ZeropsYmlDoc, error) {
+	if ClassifyDeploy(sourceService, targetService) == DeployClassSelf {
+		return nil, selfDeployOfCommit(targetService)
+	}
+	lease, isLease, err := LeaseTarget(stateDir, sourceService)
+	if err != nil {
+		return nil, fmt.Errorf("resolve lease %s: %w", sourceService, err)
+	}
+	unlockGit, err := deploySourceGitLocks.lock(ctx, sourceService)
+	if err != nil {
+		return nil, err
+	}
+	defer unlockGit()
+	gitRunner := git.SSHRunner{Executor: sshDeployer, Hostname: sourceService}
+	if isLease {
+		gitRunner = leaseGitRunner(gitRunner, leaseGit, lease)
+	}
+	_, file, content, err := configFileAtCommit(ctx, gitRunner, sourceService, cmp.Or(workingDir, defaultWorkingDir), sha, isLease)
+	if err != nil {
+		return nil, err
+	}
+	return ParseZeropsYmlContent([]byte(content), file)
+}
+
+// leaseGitRunner is runner over the executor a lease's git runs on.
+func leaseGitRunner(runner git.SSHRunner, leaseGit LeaseGitFor, lease LeaseTargetInfo) git.SSHRunner {
+	if leaseGit == nil {
+		return runner
+	}
+	if relayed := leaseGit(lease); relayed != nil {
+		runner.Executor = relayed
+	}
+	return runner
+}
+
+// selfDeployOfCommit refuses a self-deploy of a commit: it would push sha's
+// tree without .git, and the container would lose its own repository
+// (docs/spec-workflows.md §4.9, GLC-2).
+func selfDeployOfCommit(targetService string) error {
+	return platform.NewPlatformError(
+		platform.ErrInvalidParameter,
+		fmt.Sprintf("self-deploy from a commit sha is not supported for %q: extracting the commit's tree and pushing --no-git would ship no .git, losing the container's own repository", targetService),
+		"Deploy the working tree instead (omit sha), or cross-deploy this commit to another service (sourceService != targetService).",
+	)
+}
+
 // deployFromCommitPrep resolves sha, validates the COMMIT's zerops.yaml (never the SSHFS mount, which
 // may be missing or stale relative to an arbitrary sha), and extracts the
 // commit's tree into a fresh temp dir. Returns the tmpDir as the
@@ -723,39 +797,9 @@ func deployFromCommitPrep(
 	sha string,
 	fromLease bool,
 ) (resolvedSHA string, warnings []string, newWorkingDir string, cleanupTemp func(), err error) {
-	resolved, resolveErr := git.ResolveSHA(ctx, gitRunner, workingDir, sha)
-	if pe := sourceNotReached(resolveErr, sourceName, "resolve sha "+sha, fromLease); pe != nil {
-		return "", nil, "", nil, pe
-	}
-	if resolveErr != nil {
-		return "", nil, "", nil, platform.NewPlatformError(
-			platform.ErrInvalidParameter,
-			fmt.Sprintf("sha %q did not resolve to a commit in %s on %s: %v", sha, workingDir, sourceName, resolveErr),
-			`Pass a commit sha reachable via "git rev-parse" in the source container's working dir.`,
-		)
-	}
-	resolvedSHA = resolved
-
-	// Same file-name fallback as ParseZeropsYml/DeployLocal: a pre-rename
-	// repo carries zerops.yml, and a working-tree deploy accepts it.
-	source := zeropsYmlPrimary
-	content, showErr := git.ReadFileAtCommit(ctx, gitRunner, workingDir, resolvedSHA, source)
-	if pe := sourceNotReached(showErr, sourceName, "read "+source+" at "+resolvedSHA, fromLease); pe != nil {
-		return "", nil, "", nil, pe
-	}
-	if showErr != nil {
-		source = zeropsYmlFallback
-		content, showErr = git.ReadFileAtCommit(ctx, gitRunner, workingDir, resolvedSHA, source)
-	}
-	if pe := sourceNotReached(showErr, sourceName, "read "+source+" at "+resolvedSHA, fromLease); pe != nil {
-		return "", nil, "", nil, pe
-	}
-	if showErr != nil {
-		return "", nil, "", nil, platform.NewPlatformError(
-			platform.ErrInvalidParameter,
-			fmt.Sprintf("commit %s has no zerops.yaml (or zerops.yml): %v", resolvedSHA[:min(10, len(resolvedSHA))], showErr),
-			"Add zerops.yaml to the commit being deployed, or deploy a different sha.",
-		)
+	resolvedSHA, source, content, readErr := configFileAtCommit(ctx, gitRunner, sourceName, workingDir, sha, fromLease)
+	if readErr != nil {
+		return "", nil, "", nil, readErr
 	}
 	var vErr error
 	warnings, vErr = ValidateZeropsYmlContent([]byte(content), source, setupName, serviceType, class)

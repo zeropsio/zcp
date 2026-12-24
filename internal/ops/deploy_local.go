@@ -2,6 +2,7 @@ package ops
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -343,6 +344,23 @@ func localTriggeredResult(target *platform.ServiceStack, targetService, sha, res
 
 		ReachesNewContainersOnly: toPool,
 	}
+}
+
+// ConfigAtCommitLocal is the parsed config file of sha that a local deploy
+// from workingDir ships: the one in workingDir's own folder of the commit.
+func ConfigAtCommitLocal(ctx context.Context, workingDir, sha string) (*ZeropsYmlDoc, error) {
+	workingDir = cmp.Or(workingDir, ".")
+	resolved, err := git.ResolveSHA(ctx, git.LocalRunner{}, workingDir, sha)
+	if err != nil {
+		return nil, err
+	}
+	for _, file := range []string{zeropsYmlPrimary, zeropsYmlFallback} {
+		var content string
+		if content, err = git.ReadFileAtCommit(ctx, git.LocalRunner{}, workingDir, resolved, "./"+file); err == nil {
+			return ParseZeropsYmlContent([]byte(content), file)
+		}
+	}
+	return nil, err
 }
 
 // deployLocalFromCommitPrep resolves sha and extracts the commit's tree into a fresh temp dir

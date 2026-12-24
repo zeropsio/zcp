@@ -162,7 +162,7 @@ func TestDeployPreFlight_FromVariantBDevService_ReadsTheYamlOnTheVolume(t *testi
 	}
 
 	resolved, result, err := deployPreFlight(context.Background(), platform.NewMock(), "proj-1", stateDir, "apidev", "apidev", "",
-		sourceWorkingDir(stateDir, "apidev", ""), true)
+		sourceWorkingDir(stateDir, "apidev", ""), true, nil)
 
 	if err != nil || result == nil || !result.Passed {
 		t.Fatalf("preflight = %+v, %v; want it to pass on the volume's yaml", result, err)

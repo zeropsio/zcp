@@ -47,7 +47,7 @@ func TestDeployPreFlight_StageOfThreeStagePair_TakesItsSetupFromStages(t *testin
 		{"webstage", "web"},
 		{"apistage", "api"},
 	} {
-		resolved, result, err := deployPreFlight(context.Background(), platform.NewMock(), "proj-1", stateDir, "appdev", tt.stage, "", "", true)
+		resolved, result, err := deployPreFlight(context.Background(), platform.NewMock(), "proj-1", stateDir, "appdev", tt.stage, "", "", true, nil)
 		if err != nil {
 			t.Fatalf("%s: unexpected error: %v", tt.stage, err)
 		}
@@ -63,7 +63,7 @@ func TestDeployPreFlight_StageOfThreeStagePair_TakesItsSetupFromStages(t *testin
 func TestDeployPreFlight_StageWithoutRecordedSetup_RecordsTheResolvedOneOnThatStage(t *testing.T) {
 	t.Parallel()
 	stateDir := threeStagePairState(t)
-	resolved, result, err := deployPreFlight(context.Background(), platform.NewMock(), "proj-1", stateDir, "appdev", "workerstage", "worker", "", true)
+	resolved, result, err := deployPreFlight(context.Background(), platform.NewMock(), "proj-1", stateDir, "appdev", "workerstage", "worker", "", true, nil)
 	if err != nil || result == nil || !result.Passed || resolved.setup != "worker" {
 		t.Fatalf("preflight = %q, %+v, %v; want worker passing", resolved.setup, result, err)
 	}
@@ -143,7 +143,7 @@ func TestDeployPreFlight_StageSetupMissingFromZeropsYAML_IsRefusedNamingTheStage
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := deployPreFlight(context.Background(), platform.NewMock(), "proj-1", stateDir, "appdev", "apistage", "", "", true)
+	_, _, err := deployPreFlight(context.Background(), platform.NewMock(), "proj-1", stateDir, "appdev", "apistage", "", "", true, nil)
 	var blocker *workflow.ErrRequiresSetupInput
 	if !errors.As(err, &blocker) {
 		t.Fatalf("err = %v, want a requiresSetupInput blocker", err)

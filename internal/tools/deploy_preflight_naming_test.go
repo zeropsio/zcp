@@ -51,7 +51,7 @@ func TestDeployPreFlight_NamesTheReposConfigFile(t *testing.T) {
 				if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
 					t.Fatal(err)
 				}
-				_, result, err := deployPreFlight(context.Background(), platform.NewMock(), "proj-1", stateDir, "appdev", "appdev", "", "", true)
+				_, result, err := deployPreFlight(context.Background(), platform.NewMock(), "proj-1", stateDir, "appdev", "appdev", "", "", true, nil)
 				var text strings.Builder
 				if err != nil {
 					var blocker *workflow.ErrRequiresSetupInput
