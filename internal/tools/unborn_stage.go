@@ -20,10 +20,10 @@ func unbornStageWay(stage, branch, set string) string {
 	if branch != "" {
 		on = fmt.Sprintf("on branch %q", branch)
 	}
-	return fmt.Sprintf("%s is created when the change that adds it merges, with the variables of its entry in the app's environments, and the change's Preview has them too. So write %s there, %s of the recipe repository %q: under `vault:` of service %s in %q, and under `vault:` of service %s in %q and %q, where each address names a part as that file does (%s, not %s).",
+	return fmt.Sprintf("%s is created when the change that adds it merges, with the variables of its entry in the app's environments, and the change's Preview has them too. So write %s there, %s of the recipe repository %q: under `vault:` of service %s in %q, and under `vault:` of service %s in %q and %q, where each address names the part it calls by its hostname in that file, as %s is %s there.",
 		stage, set, on, hq.RecipeRepo, stage, hq.RecipeTierPaths[hq.RecipeTierMate],
 		bundle.GroupPromotedHostname(stage), hq.RecipeTierPaths[hq.RecipeTierStage], hq.RecipeTierPaths[hq.RecipeTierProduction],
-		bundle.GroupPromotedHostname(stage), stage)
+		stage, bundle.GroupPromotedHostname(stage))
 }
 
 // unbornStageError is err, a variable's write on host, said for a main's
@@ -41,7 +41,7 @@ func unbornStageError(err error, stateDir, host string) error {
 	for _, meta := range metas {
 		if meta.HQ != nil && meta.DevIsPool() && slices.Contains(meta.StageHostnames(), host) {
 			return platform.NewPlatformError(platform.ErrServiceNotFound,
-				fmt.Sprintf("%s does not run in this project yet, so it holds no variable.", host), unbornStageWay(host, "", "the variable")+" Commit and push that branch, and hand the change over again.")
+				fmt.Sprintf("%s does not run in this project yet, so it holds no variable.", host), unbornStageWay(host, "", "the variable")+" Commit and push that branch, and hand the change over again. If it has merged already, the stage is being made: set the variable again once it runs.")
 		}
 	}
 	return err

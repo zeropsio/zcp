@@ -41,3 +41,21 @@ func TestApplyPreviewVault_PWFailedRow_KeepsWhatZeropsRefusesToDelete(t *testing
 		})
 	}
 }
+
+// PW-DRAWN — A secret drawn for a preview whose part no environment runs yet
+// stays the first one the preview got at every later build.
+// witness: internal/ops/preview_service.go | (v.Shared || v.Drawn) → v.Shared
+func TestApplyPreviewVault_PWDrawn_ALaterBuildKeepsTheSecretDrawnFirst(t *testing.T) {
+	t.Parallel()
+	written := errors.New("the secret was written again")
+	client := platform.NewMock().
+		WithServices([]platform.ServiceStack{{ID: "svc", Name: "appc7"}}).
+		WithServiceEnv("svc", []platform.ServiceEnvVar{{ID: "row", Key: "SESSION_SECRET", Content: platform.MaskedEnvValue, Masked: true, Sensitive: true, Type: platform.ServiceEnvUser}}).
+		WithError("DeleteUserData", written).WithError("CreateServiceEnvVar", written)
+
+	err := ApplyPreviewVault(context.Background(), client, "svc", []PreviewVaultValue{{Key: "SESSION_SECRET", Value: "another", Sensitive: true, Drawn: true}})
+
+	if err != nil {
+		t.Errorf("ApplyPreviewVault = %v, want the row it holds kept", err)
+	}
+}

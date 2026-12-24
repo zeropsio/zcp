@@ -393,18 +393,21 @@ func previewStandInAt(ctx context.Context, values *previewValues, at hq.BuildRep
 		return previewStandIn{}, err
 	}
 	setup, onMain := setupIn(ran, part.Setup), setupIn(main, part.Setup)
+	changes := !reflect.DeepEqual(setup, onMain) || !reflect.DeepEqual(setupIn(ran, poolSetup), setupIn(main, poolSetup))
 	switch {
 	case setup == nil && onMain != nil:
 		return previewStandIn{out: "the change takes it out"}, nil
 	case setup == nil:
 		return previewStandIn{out: "another Draft adds it, and it runs no preview yet"}, nil
+	case strings.TrimSpace(setup.Run.Base) == "" && !changes:
+		return previewStandIn{out: fmt.Sprintf("main's setup %q names no run.base, so nothing types it", part.Setup)}, nil
 	case strings.TrimSpace(setup.Run.Base) == "":
 		return previewStandIn{}, fmt.Errorf("the setup %q of %s names no run.base, so nothing types its preview", part.Setup, part.Part)
 	}
 	return previewStandIn{
 		stage: &platform.ServiceStack{Name: part.Part, SubdomainAccess: pool.SubdomainAccess,
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: setup.Run.Base}, Ports: ops.SetupPorts(*setup, setup.Run.Base)},
-		changes: !reflect.DeepEqual(setup, onMain) || !reflect.DeepEqual(setupIn(ran, poolSetup), setupIn(main, poolSetup)),
+		changes: changes,
 	}, nil
 }
 

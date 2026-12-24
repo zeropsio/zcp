@@ -252,20 +252,26 @@ func (s *Scratch) History(ctx context.Context, rev, path string) ([]Commit, erro
 	return commits, nil
 }
 
-// BranchCommit is one commit of a branch: its name and its whole message.
-type BranchCommit struct{ SHA, Message string }
+// BranchCommit is one commit of a branch: its name, its parents' and its whole
+// message.
+type BranchCommit struct {
+	SHA     string
+	Parents []string
+	Message string
+}
 
 // CommitsSince is each commit of rev's history that main's does not hold,
 // newest first. Both are whole histories (Fetch).
 func (s *Scratch) CommitsSince(ctx context.Context, main, rev string) ([]BranchCommit, error) {
-	out, err := s.git(ctx, nil, "log", "-z", "--topo-order", "--format=%H%n%B", main+".."+rev)
+	out, err := s.git(ctx, nil, "log", "-z", "--topo-order", "--format=%H %P%n%B", main+".."+rev)
 	if err != nil || out == "" {
 		return nil, err
 	}
 	var commits []BranchCommit
 	for entry := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
-		sha, message, _ := strings.Cut(entry, "\n")
-		commits = append(commits, BranchCommit{SHA: sha, Message: message})
+		names, message, _ := strings.Cut(entry, "\n")
+		sha, parents, _ := strings.Cut(names, " ")
+		commits = append(commits, BranchCommit{SHA: sha, Parents: strings.Fields(parents), Message: message})
 	}
 	return commits, nil
 }

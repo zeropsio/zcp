@@ -91,11 +91,13 @@ func ImportPreviewService(ctx context.Context, client platform.Client, projectID
 
 // PreviewVaultValue is one of a part's own vault values as its preview gets
 // it, wired. Shared marks a secret the platform withheld from zcp's key,
-// which the preview reads by reference to main's preview's value.
+// which the preview reads by reference to main's preview's value. Drawn marks
+// one drawn for the preview alone, which keeps the first it got.
 type PreviewVaultValue struct {
 	Key, Value string
 	Sensitive  bool
 	Shared     bool
+	Drawn      bool
 }
 
 // PreviewVault is what a part's preview gets of the service variables of its
@@ -148,8 +150,9 @@ func ApplyPreviewVault(ctx context.Context, client platform.Client, serviceID st
 			continue
 		case keep && !row.Masked && row.Content == v.Value && row.Sensitive == v.Sensitive,
 			// A shared secret reads masked on the preview too: its reference
-			// never changes, so a masked row of it is kept.
-			keep && row.Masked && v.Shared && row.Sensitive:
+			// never changes, so a masked row of it is kept. One drawn for the
+			// preview is kept too: a new one signs everybody out.
+			keep && row.Masked && (v.Shared || v.Drawn) && row.Sensitive:
 			written[row.Key] = true
 			continue
 		}

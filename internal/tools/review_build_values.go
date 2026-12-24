@@ -342,7 +342,7 @@ func (p *previewValues) brought(ctx context.Context, part, tier string, own []pl
 			if err != nil {
 				return nil, fmt.Errorf("draw %s of %s: %w", key, part, err)
 			}
-			out = append(out, ops.PreviewVaultValue{Key: key, Value: drawn[key], Sensitive: true})
+			out = append(out, ops.PreviewVaultValue{Key: key, Value: drawn[key], Sensitive: true, Drawn: true})
 		}
 	}
 	return out, nil

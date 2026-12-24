@@ -483,7 +483,7 @@ func TestScratchFetchAddress_SCFetchAddress_EmptyAndDotGit(t *testing.T) {
 
 // A branch's commits are read apart from main's, and a name counts only as a
 // whole word of a text file.
-// witness: internal/hq/scratch.go | "--format=%H%n%B", main+".."+rev) → "--format=%H%n%B", rev)
+// witness: internal/hq/scratch.go | "--format=%H %P%n%B", main+".."+rev) → "--format=%H %P%n%B", rev)
 // witness: internal/hq/scratch.go | !beside(line[end])) { → line[end] != 0) {
 func TestScratch_SCBranchReads_MessagesAndNames(t *testing.T) {
 	t.Parallel()
@@ -519,7 +519,7 @@ func TestScratch_SCBranchReads_MessagesAndNames(t *testing.T) {
 
 	commits, err := scratch.CommitsSince(ctx, main, head)
 	if err != nil || len(commits) != 2 || commits[0].SHA != head || strings.TrimSpace(commits[0].Message) != "second" ||
-		commits[1].SHA != branch || !strings.Contains(commits[1].Message, "\nZcp-Carries: web/API_URL") {
+		!slices.Equal(commits[0].Parents, []string{branch}) || commits[1].SHA != branch || !strings.Contains(commits[1].Message, "\nZcp-Carries: web/API_URL") {
 		t.Errorf("CommitsSince = %q, %v", commits, err)
 	}
 	if none, err := scratch.CommitsSince(ctx, head, head); err != nil || len(none) != 0 {

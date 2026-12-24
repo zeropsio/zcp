@@ -452,7 +452,7 @@ func TestPreviewTake_NPResumed_ATakenBuildKeepsEveryPartItTook(t *testing.T) {
 // alone) builds the part's preview on Accept from that setup, whatever parts
 // its Mate stated, and so does a change of the repository beside that Draft:
 // the project runs no stage of it until the merge.
-// witness: internal/tools/review_build_take.go | || !reflect.DeepEqual(setupIn(ran, poolSetup), setupIn(main, poolSetup)), → ,
+// witness: internal/tools/review_build_take.go | !reflect.DeepEqual(setupIn(ran, poolSetup), setupIn(main, poolSetup)) → false
 func TestPreviewTake_NPHeldStage_AStageSetupMainHoldsStandsInWhileTheDraftAddsItsPool(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartPreviewLabAt(t, nil, bunSiteRun, true)
@@ -503,7 +503,7 @@ func TestPreviewTake_NPRepairedPair_ADraftRepairingMainsPairStandsInFromItsHead(
 // witness: internal/tools/review_build_take.go | case setup == nil: → case setup == nil || onMain != nil:
 // witness: internal/tools/review_build_take.go | case setup == nil && onMain != nil: → case false:
 // witness: internal/tools/review_build_take.go | if err == nil && body == "" { → if err == nil && body == "" && false {
-// witness: internal/tools/review_build_take.go | changes: !reflect.DeepEqual(setup, onMain) || → changes: setup != nil ||
+// witness: internal/tools/review_build_take.go | changes := !reflect.DeepEqual(setup, onMain) || → changes := setup != nil ||
 func TestPreviewTake_NPUnbornStage_ThePartIsBuiltFromTheSetupItsCopyRuns(t *testing.T) {
 	requireGitForLab(t)
 	t.Parallel()
@@ -533,6 +533,13 @@ func TestPreviewTake_NPUnbornStage_ThePartIsBuiltFromTheSetupItsCopyRuns(t *test
 			t.Helper()
 			prepared := lab.prepare(2, []hq.BuildRepo{{Repo: "app", Head: lab.otherHead}, {Repo: "web", Head: lab.webMain}}, hq.PartRef{Repo: "web", Part: "webstage"})
 			if site(prepared.bindings) != nil || !said(prepared, "its pool runs and no stage of it does") {
+				t.Errorf("bindings = %+v, unwired = %q; want the site left out and said", prepared.bindings, prepared.unwired)
+			}
+		}},
+		{"main's pair has no type and the change leaves it alone", sitePairYAML("      start: node .\n"), func(t *testing.T, lab newPartPreviewLab) {
+			t.Helper()
+			prepared := lab.prepare(2, []hq.BuildRepo{{Repo: "app", Head: lab.otherHead}, {Repo: "web", Head: lab.webMain}}, hq.PartRef{Repo: "web", Part: "webstage"})
+			if site(prepared.bindings) != nil || !said(prepared, "main's setup \"site\" names no run.base, so nothing types it") {
 				t.Errorf("bindings = %+v, unwired = %q; want the site left out and said", prepared.bindings, prepared.unwired)
 			}
 		}},
@@ -610,7 +617,7 @@ func TestPreviewTake_NPBornValues_AStandInHasTheVariablesItsMergeGivesIt(t *test
 				held[value.Key] = value
 			}
 			secret := held["SESSION_SECRET"]
-			drawn := len(secret.Value) == 32 && !secret.Shared
+			drawn := len(secret.Value) == 32 && secret.Drawn && !secret.Shared
 			if tt.pool != nil {
 				drawn = secret.Value == "${sitepool_SESSION_SECRET}" && secret.Shared
 			}

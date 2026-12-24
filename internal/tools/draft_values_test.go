@@ -271,7 +271,7 @@ func TestDraftValues_DVDevMain_AValueMainNamesAndTheDevHalfAloneHoldsIsSaid(t *t
 // A person writes their own value into a tier on the Draft's branch: every
 // hand-over after that leaves it, also one that changes the rest.
 //
-// witness: internal/tools/draft_values.go | last[entry], theirs[entry] = now, !byZcp → last[entry], theirs[entry] = now, !byZcp && held && !placed
+// witness: internal/tools/draft_values.go | now := state{value, held, !byZcp} → now := state{value, held, !byZcp && !placed}
 func TestDraftValues_DVKept_AValueAPersonChangedOnTheBranchStays(t *testing.T) {
 	t.Parallel()
 	lab, client := draftValuesLab(t)
@@ -351,6 +351,47 @@ func TestDraftValues_DVTheirs_ATierAPersonWroteOrTookOutOfStaysTheirs(t *testing
 			t.Errorf("%s: a tier nobody edited lacks what the Draft brings (said %q)", when, answer.Message)
 		}
 	}
+}
+
+// sentence: DV-KEPTINCLUDE
+//
+// witness: internal/tools/draft_values.go | if len(kept) > 0 { → if false {
+// witness: internal/hq/scratch.go | Parents: strings.Fields(parents) → Parents: strings.Fields(parents[:0])
+func TestDraftValues_DVKeptInclude_AValueAPersonChangedStaysOnceTheDraftIncludesAChange(t *testing.T) {
+	t.Parallel()
+	lab, client := draftValuesLab(t)
+	lab.pushBranch("words", map[string]string{"worker.js": "fetch(process.env.WORKER_URL)\n"})
+	if _, text, isError := lab.openChangeFrom("words", "Show the words"); isError {
+		t.Fatal(text)
+	}
+	lab.handOverWith(client)
+	stage := hq.RecipeTierPaths[hq.RecipeTierStage]
+	lab.editRecipeBranch(stage, func(body string) (string, error) {
+		return strings.Replace(body, "http://worker:8080", "http://worker:9090", 1), nil
+	})
+	lab.includeInRecipeBranch()
+
+	lab.handOverWith(client)
+
+	if body := lab.hq.recipeFiles("words")[stage]; bundle.TierVaultValue(body, "app", "WORKER_URL") != "http://worker:9090" {
+		t.Errorf("the Draft that includes a change since holds WORKER_URL as\n%s\nwant the person's", body)
+	}
+}
+
+// includeInRecipeBranch merges a change of main's into "words" of the recipe
+// repository, as a hand-over that includes it does (carryIncluded).
+func (l *hqLab) includeInRecipeBranch() {
+	l.t.Helper()
+	ctx, clone := l.t.Context(), filepath.Join(l.t.TempDir(), "group")
+	git := func(args ...string) {
+		l.hq.git(ctx, clone, append([]string{"-c", "user.name=Mate", "-c", "user.email=mate@example.invalid"}, args...)...)
+	}
+	l.hq.git(ctx, "", "clone", "-q", "-b", "words", l.hq.repoDir(labApp, hq.RecipeRepo), clone)
+	git("checkout", "-q", "-b", "included", "origin/main")
+	git("commit", "-q", "--allow-empty", "-m", zcpTierMessage("Add a part"))
+	git("checkout", "-q", "words")
+	git("merge", "-q", "--no-ff", "-m", zcpTierMessage("Merge #3 into words, which includes it"), "included")
+	git("push", "-q", "origin", "words")
 }
 
 // editRecipeBranch is a person's commit on "words" of the recipe repository.

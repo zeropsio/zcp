@@ -393,34 +393,53 @@ func draftBrought(commits []hq.BranchCommit) (brought map[string][]string, servi
 
 // peoples is which of entries in the tier at path the last of commits to
 // change it, a Draft's branch newest first, is not zcp's: taking one out is a
-// change as writing one is.
+// change as writing one is. A merge changed what none of its parents holds,
+// and what one of them does is whose it was there.
 func peoples(ctx context.Context, scratch *hq.Scratch, commits []hq.BranchCommit, path string, entries []branchEntry) (map[branchEntry]bool, error) {
 	type state struct {
-		value string
-		held  bool
+		value        string
+		held, theirs bool
 	}
-	last, theirs := map[branchEntry]state{}, map[branchEntry]bool{}
-	if len(entries) == 0 {
+	theirs := map[branchEntry]bool{}
+	if len(entries) == 0 || len(commits) == 0 {
 		return theirs, nil
 	}
+	at := make(map[string]map[branchEntry]state, len(commits))
 	for _, commit := range slices.Backward(commits) {
 		body, _, err := scratch.File(ctx, commit.SHA, path)
 		if err != nil {
 			return nil, err
 		}
 		byZcp := strings.Contains(commit.Message, "\n"+draftCarriesTrailer)
-		for _, entry := range entries {
-			value, held, placed := entry.in(body)
-			now := state{value, held}
-			switch {
-			case !placed:
-				// A service that left took its variables with it.
-				delete(last, entry)
-				delete(theirs, entry)
-			case now != last[entry]:
-				last[entry], theirs[entry] = now, !byZcp
+		var parents []map[branchEntry]state
+		for _, parent := range commit.Parents {
+			if was, onBranch := at[parent]; onBranch {
+				parents = append(parents, was)
 			}
 		}
+		if len(parents) == 0 {
+			// It follows main, which lacks the entries.
+			parents = append(parents, nil)
+		}
+		at[commit.SHA] = make(map[branchEntry]state, len(entries))
+		for _, entry := range entries {
+			value, held, placed := entry.in(body)
+			if !placed {
+				// A service that left took its variables with it.
+				continue
+			}
+			now := state{value, held, !byZcp}
+			kept := slices.DeleteFunc(slices.Clone(parents), func(parent map[branchEntry]state) bool {
+				return parent[entry].value != value || parent[entry].held != held
+			})
+			if len(kept) > 0 {
+				now.theirs = slices.ContainsFunc(kept, func(parent map[branchEntry]state) bool { return parent[entry].theirs })
+			}
+			at[commit.SHA][entry] = now
+		}
+	}
+	for entry, last := range at[commits[0].SHA] {
+		theirs[entry] = last.theirs
 	}
 	return theirs, nil
 }
