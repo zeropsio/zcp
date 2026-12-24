@@ -13,13 +13,13 @@ import (
 )
 
 // TestStatusEnvelope_RollbackIds pins the shape: a runtime service with a
-// rollback info entry gets `rollback: {active, backup}` on its snapshot.
+// rollback info entry gets `rollback: {active, previous, kept}` on its snapshot.
 func TestStatusEnvelope_RollbackIds(t *testing.T) {
 	services := []ServiceSnapshot{
 		{Hostname: "appstage", RuntimeClass: topology.RuntimeDynamic},
 	}
 	ApplyRollbackInfo(services, map[string]RollbackInfo{
-		"appstage": {Active: "av-new", Backup: []string{"av-old", "av-older"}},
+		"appstage": {Active: "av-new", Previous: "av-old", Kept: 2},
 	})
 	if services[0].Rollback == nil {
 		t.Fatal("Rollback is nil, want it populated for a runtime service with candidates")
@@ -27,12 +27,8 @@ func TestStatusEnvelope_RollbackIds(t *testing.T) {
 	if services[0].Rollback.Active != "av-new" {
 		t.Errorf("Active = %q, want av-new", services[0].Rollback.Active)
 	}
-	backup := services[0].Rollback.Backup
-	if len(backup) != 2 {
-		t.Fatalf("Backup = %v, want [av-old av-older]", backup)
-	}
-	if backup[0] != "av-old" || backup[1] != "av-older" {
-		t.Errorf("Backup = %v, want [av-old av-older]", backup)
+	if got := services[0].Rollback; got.Previous != "av-old" || got.Kept != 2 {
+		t.Errorf("Rollback = %+v, want previous av-old of 2 kept", got)
 	}
 }
 

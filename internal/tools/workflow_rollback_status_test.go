@@ -7,6 +7,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sync/atomic"
 	"testing"
@@ -25,30 +26,28 @@ func TestAttachRollbackInfo_NilClient_NoOp(t *testing.T) {
 	}
 }
 
-func TestAttachRollbackInfo_RuntimeService_GetsActiveAndBackup(t *testing.T) {
+// WIRE-ROLLBACK — After a rollback to 1 and a new deploy, the version that ran
+// before is 1, not the higher number that was rolled away from.
+// witness: internal/ops/deploy_rollback.go | id == "" || at.After(last) → id == ""
+// witness: internal/ops/deploy_rollback.go | KeptAt:   v.LastUpdate, → KeptAt:   v.Created,
+func TestAttachRollbackInfo_WIRERollback_RunningPreviousAndCount(t *testing.T) {
 	t.Parallel()
+	backup := platform.BuildStatusBackup.Status()
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{{ID: "s1", Name: "appstage"}}).
 		WithServiceAppVersions("s1", []platform.AppVersionEvent{
-			{ID: "av-new", ServiceStackID: "s1", Status: platform.AppVersionStatusActive.Status(), Sequence: 2},
-			{ID: "av-old", ServiceStackID: "s1", Status: platform.BuildStatusBackup.Status(), Sequence: 1},
+			{ID: "av-4", ServiceStackID: "s1", Status: platform.AppVersionStatusActive.Status(), Sequence: 4, Created: "2026-12-24T04:00:00Z", LastUpdate: "2026-12-24T04:01:00Z"},
+			{ID: "av-3", ServiceStackID: "s1", Status: backup, Sequence: 3, Created: "2026-12-24T03:00:00Z", LastUpdate: "2026-12-24T03:30:00Z"},
+			{ID: "av-2", ServiceStackID: "s1", Status: backup, Sequence: 2, Created: "2026-12-24T02:00:00Z", LastUpdate: "2026-12-24T03:01:00Z"},
+			{ID: "av-1", ServiceStackID: "s1", Status: backup, Sequence: 1, Created: "2026-12-24T01:00:00Z", LastUpdate: "2026-12-24T04:01:00Z"},
 		})
 	services := []workflow.ServiceSnapshot{{Hostname: "appstage", RuntimeClass: topology.RuntimeDynamic}}
 
 	attachRollbackInfo(context.Background(), services, mock, "proj-1")
 
-	if services[0].Rollback == nil {
-		t.Fatal("Rollback is nil, want it populated")
-	}
-	if services[0].Rollback.Active != "av-new" {
-		t.Errorf("Active = %q, want av-new", services[0].Rollback.Active)
-	}
-	backup := services[0].Rollback.Backup
-	if len(backup) != 1 {
-		t.Fatalf("Backup = %v, want [av-old]", backup)
-	}
-	if backup[0] != "av-old" {
-		t.Errorf("Backup[0] = %q, want av-old", backup[0])
+	wire, err := json.Marshal(services[0].Rollback)
+	if want := `{"active":"av-4","previous":"av-1","kept":3}`; err != nil || string(wire) != want {
+		t.Errorf("rollback = %s (%v), want %s", wire, err, want)
 	}
 }
 

@@ -330,11 +330,10 @@ type ServiceSnapshot struct {
 	// session — a fresh read every envelope computation.
 	Repo *RepoStatus `json:"repo,omitempty"`
 
-	// Rollback names this service's GF-8 rollback candidates (docs/spec-
-	// workflows.md §8 R2 generalised / §12.6 GF-8) — ids only, so an
-	// agent reads eligible `zerops_deploy targetService=<h> appVersion=<id>`
-	// targets straight off action="status" instead of probing
-	// zerops_deploy with a fake id or round-tripping zerops_events. Nil
+	// Rollback names this service's running version and the one before it
+	// (docs/spec-workflows.md §8 R2 generalised / §12.6 GF-8), so an agent
+	// reads the `zerops_deploy targetService=<h> appVersion=<id>` target
+	// straight off action="status". An older one is on zerops_events. Nil
 	// for managed/unknown-class services and for any runtime service
 	// ApplyRollbackInfo wasn't given a live read for. Populated by the
 	// tools layer via ApplyRollbackInfo, never persisted — a fresh read
@@ -487,16 +486,14 @@ func poolDevServers(leases []LeaseSnapshot, pool string) []topology.DevServerSta
 	return nil
 }
 
-// RollbackInfo is the per-service rollback-candidate id summary (docs/
-// spec-workflows.md §8 R2 / §12.6 GF-8). Active is empty when no
-// appVersion is currently active (a never-deployed service). Backup lists
-// every BACKUP (rollback-eligible) appVersion id, newest first — the
-// SAME candidates ops.AppVersionCandidates and zerops_events'
-// `appVersions` section carry, reduced to ids to keep the envelope small
-// (spec-mate.md §1 reducer rule).
+// RollbackInfo is what a rollback of the service starts from (docs/
+// spec-workflows.md §8 R2 / §12.6 GF-8): the running version, "" when none
+// runs, the one that ran before it (ops.PreviousVersion) and how many
+// versions a rollback can take. zerops_events' `appVersions` lists them all.
 type RollbackInfo struct {
-	Active string   `json:"active,omitempty"`
-	Backup []string `json:"backup,omitempty"`
+	Active   string `json:"active,omitempty"`
+	Previous string `json:"previous,omitempty"`
+	Kept     int    `json:"kept,omitempty"`
 }
 
 // StageVersion is the ACTIVE app version a stage runs (docs/spec-mate.md

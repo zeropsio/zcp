@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -33,6 +34,9 @@ type AppVersionCandidate struct {
 	// Backup marks a rollback-eligible appVersion (platform.BuildStatusBackup)
 	// — the only status ReactivateAppVersion accepts as a target.
 	Backup bool `json:"backup,omitempty"`
+	// KeptAt is the platform's last change of the version. For a kept one that
+	// is the moment another version took over from it.
+	KeptAt string `json:"-"`
 }
 
 // AppVersionCandidates reads serviceID's app-version history via
@@ -67,9 +71,27 @@ func versionCandidates(versions []platform.AppVersionEvent) []AppVersionCandidat
 			Created:  v.Created,
 			Active:   v.Status.Runs(),
 			Backup:   v.Status.Is(platform.BuildStatusBackup),
+			KeptAt:   v.LastUpdate,
 		})
 	}
 	return out
+}
+
+// PreviousVersion is the version that ran before the running one, and how
+// many versions a rollback can take. The highest number does not say it: after
+// a rollback and a new deploy it is the version that was rolled away from.
+func PreviousVersion(candidates []AppVersionCandidate) (id string, kept int) {
+	var last time.Time
+	for _, c := range candidates {
+		if !c.Backup {
+			continue
+		}
+		kept++
+		if at, _ := time.Parse(time.RFC3339Nano, c.KeptAt); id == "" || at.After(last) {
+			id, last = c.ID, at
+		}
+	}
+	return id, kept
 }
 
 // ReactivateAppVersion re-activates a SPECIFIC recorded appVersion of

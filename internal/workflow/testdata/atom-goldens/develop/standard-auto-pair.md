@@ -196,5 +196,5 @@ or older commit without touching the dev working tree, add
 `sha="<commit>"` to a `zerops_deploy` cross-deploy — never on the dev
 self-deploy above. To roll the stage back without a rebuild, re-activate a recorded
 build instead: `zerops_deploy targetService="appstage"
-appVersion="<id>"`, with candidate ids from the status envelope's
-`rollback` block or `zerops_events serviceHostname="appstage"`.
+appVersion="<id>"`, with the status envelope's `rollback.previous`, the build
+that ran before, or an older id from `zerops_events serviceHostname="appstage"`.

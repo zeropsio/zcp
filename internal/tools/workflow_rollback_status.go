@@ -62,14 +62,12 @@ func attachRollbackInfo(ctx context.Context, services []workflow.ServiceSnapshot
 			}
 			var info workflow.RollbackInfo
 			for _, c := range candidates {
-				switch {
-				case c.Active:
+				if c.Active {
 					info.Active = c.ID
-				case c.Backup:
-					info.Backup = append(info.Backup, c.ID)
 				}
 			}
-			if info.Active == "" && len(info.Backup) == 0 {
+			info.Previous, info.Kept = ops.PreviousVersion(candidates)
+			if info.Active == "" && info.Kept == 0 {
 				return
 			}
 
