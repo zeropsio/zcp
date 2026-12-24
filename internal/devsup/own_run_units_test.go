@@ -1,5 +1,3 @@
-//go:build linux || darwin
-
 // Tests for: internal/devsup/own_run.go and the supervisor's use of it.
 package devsup
 

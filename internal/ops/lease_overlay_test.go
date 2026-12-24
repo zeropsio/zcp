@@ -102,7 +102,7 @@ func TestLeaseOverlay_WRLeftKey_AReferenceToAnyOtherKeyIsLeftToTheContainer(t *t
 // its pool, moves with them at every depth, so an unchanged setup reaches the
 // branch's own copy through each of them; one that leads to no leased part, or
 // through a secret of the pool, sets nothing.
-// witness: internal/ops/lease_overlay.go | maps.Copy(own.all, expandedOver(rows, run)) → maps.Copy(own.all, run)
+// witness: internal/ops/lease_overlay.go | 	container := expandedOver(rows, run) → 	container := run
 func TestLeaseOverlay_WRChain_AValueBuiltOnAnotherMovesWithIt(t *testing.T) {
 	t.Parallel()
 	lines := []string{"HQ_HOST: hqstage", "HQ_PORT: \"3000\"", "HQ_URL: http://${HQ_HOST}:${HQ_PORT}", "PUBLIC: ${HQ_URL}/v1", "DEEP: ${PUBLIC}/users",
