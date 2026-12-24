@@ -5938,8 +5938,7 @@ standing) is the one answer to who acts, so a Mate's HQ pass (the repository rec
 turn) answers what it judged of the Mate's own open proposal, as the Mate's state names it
 (`changes[].mergeability`, `changes[].verdict` — Core's refusal to land it at its head — and
 `changes[].next`): in `conflict` with `main` (or `next` the Mate's `merge-main`) — a sibling's
-tier landed first, or `main` changed a tier it changes too (`recipe_tier_changed_on_main`) — the
-recipe reconcile runs again, so the branch takes `main` in and Core lands it
+tier landed first — the recipe reconcile runs again, so the branch takes `main` in and Core lands it
 or closes it as empty — zcp's own proposal, whose composition the Mate's recipe flow runs by itself, unlike a clash of a person's accepted change, repaired only while HQ's conflict notice tells this Mate to (§2.8b B-10, MB-42) — (bootstrap, adopt and develop start leave it to the reconcile that follows them);
 `next` the Mate's `describe` — a refusal HQ names the Mate's to repair, such as `files_past_bound` —
 the pass's report names it for the agent to repair on the branch; `next` `wait-setup` — its tier

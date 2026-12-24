@@ -46,10 +46,9 @@ func (f *fakeHQ) judge(number int, mergeability, verdict string, next *hq.Change
 
 // TestHQPass_RecipeChangeJudged: the pass reads HQ's next move on the Mate's
 // own import-files change. In conflict with main — a sibling's tier landed
-// first — or refused because main changed a tier it changes too (next: the
-// Mate's merge-main), the recipe reconcile runs again: the branch takes main
-// in, so Core lands it or closes it as empty. A refusal HQ names the Mate's to repair
-// (next: the Mate's describe) is named for the agent, never pushed. One Core
+// first (next: the Mate's merge-main) — the recipe reconcile runs again: the
+// branch takes main in, so Core lands it or closes it as empty. A refusal HQ
+// names the Mate's to repair (next: the Mate's describe) is named for the agent, never pushed. One Core
 // still judges (wait-core) is worth no words and no push, except refused
 // validation unavailable, which Core reads again: it waits for HQ, never
 // named a person's. Refused with no next move, nobody may merge it, and the
@@ -75,8 +74,6 @@ func TestHQPass_RecipeChangeJudged(t *testing.T) {
 	}{
 		{name: "conflict", mergeability: hq.MergeConflict, next: &hq.ChangeNext{Who: hq.NextWho{Mate: true, Group: "mate"}, Move: hq.NextMergeMain}, wantPushes: 1, wantMain: true,
 			wantLine: []string{"change #1", "conflict", "main"}},
-		{name: "recipe_tier_changed_on_main", mergeability: hq.MergeClean, verdict: "recipe_tier_changed_on_main", next: &hq.ChangeNext{Who: hq.NextWho{Mate: true, Group: "mate"}, Move: hq.NextMergeMain}, wantPushes: 1, wantMain: true,
-			wantLine: []string{"change #1", "changes a tier main changed too", "main"}},
 		{name: "recipe_setup_not_on_main", mergeability: hq.MergeClean, verdict: "recipe_setup_not_on_main", next: &hq.ChangeNext{Move: hq.NextWaitSetup},
 			wantLine: []string{"setup change #1", "lands it by itself", "a person closes this change"}, wantAgain: []string{"setup change #1"}},
 		{name: "clean", mergeability: hq.MergeClean, next: waitCore},

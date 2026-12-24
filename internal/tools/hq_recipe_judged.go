@@ -23,11 +23,11 @@ import (
 // flow runs by itself; a clash of a person's change in the recipe
 // repository waits for their ask instead (draftTierRepairTurn):
 //
-//   - in conflict with main — a sibling's tier landed first — or refused
-//     because main changed a tier it changes too (next: the Mate's
-//     merge-main) — the recipe reconcile runs again: the branch takes main in
-//     (a commit with main as a second parent, only what main lacks added),
-//     and Core lands it, or closes it as empty once main carries every tier;
+//   - in conflict with main — a sibling's tier landed first (next: the
+//     Mate's merge-main) — the recipe reconcile runs again: the branch takes
+//     main in (a commit with main as a second parent, only what main lacks
+//     added), and Core lands it, or closes it as empty once main carries
+//     every tier;
 //   - a refusal HQ names its Mate's to repair (next: the Mate's describe) —
 //     the pass names it for the agent, who repairs it on the branch;
 //   - held for a setup its repository's main does not declare yet (next:
@@ -50,11 +50,6 @@ const recipeVerdictChangesEnvironments = "recipe_changes_environments"
 // whose head's published-schema verdict HQ could not read; Core reads it
 // again before it judges (HQ's next move wait-core).
 const recipeVerdictValidationUnavailable = "recipe_validation_unavailable"
-
-// recipeVerdictTierChangedOnMain is Core's refusal of a recipe change that
-// merges a tier main changed too since; HQ names it the Mate's merge-main,
-// and the pass says so in its own words.
-const recipeVerdictTierChangedOnMain = "recipe_tier_changed_on_main"
 
 // recipeChangeTurn is a Mate pass's turn for its own open setup change
 // (hq.RecipeProposalTitle in hq.RecipeRepo; for zcp's other proposals only
@@ -89,15 +84,11 @@ func recipeChangeTurn(ctx context.Context, client platform.Client, httpClient op
 		if recipeFollows {
 			return nil
 		}
-		why := "is in conflict with main — a tier landed there first"
-		if recipe.Mergeability != hq.MergeConflict && open.Verdict == recipeVerdictTierChangedOnMain {
-			why = "changes a tier main changed too since"
-		}
 		line := reconcileGroupRecipe(ctx, client, httpClient, rt, stateDir, schemas)
 		if line == "" {
 			line = "it already holds main"
 		}
-		return []string{fmt.Sprintf("the setup change #%d (%s) %s, so zcp composed it again from main: %s", open.Number, where, why, line)}
+		return []string{fmt.Sprintf("the setup change #%d (%s) is in conflict with main — a tier landed there first, so zcp composed it again from main: %s", open.Number, where, line)}
 	case open.Next.Mates(hq.NextDescribe):
 		return []string{fmt.Sprintf("Core did not land the setup change #%d (%s): %s — HQ asks this Mate to repair it on its branch %q (zerops_workflow action=status names HQ's findings) and push the repair there: HQ judges it on that push and takes no hand-over", open.Number, where, cmp.Or(open.Verdict, "HQ holds no pushed head of it"), open.Branch)}
 	case open.Next.Waits(hq.NextWaitSetup):
