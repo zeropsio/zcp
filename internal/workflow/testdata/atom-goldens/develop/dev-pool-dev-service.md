@@ -213,10 +213,12 @@ its own.
   file the install reads in `build.addToRunPrepare` — the lockfile, and in a
   workspace monorepo every member's manifest and the workspace definition —
   so the image rebuilds when one of them changes.
-  A branch whose lockfile differs declares its incremental install as
-  `prepare` in `.zcp/dev-servers.json` (e.g. `npm install --prefer-offline`):
-  acquire runs it after the checkout, before the dev servers start, and
-  reports it; a failed one leaves the lease held. One that ran a minute or
+  Where the lockfile differs, acquire installs from the one nearest each of
+  the pool's servers (npm, pnpm, yarn, bun, Composer) after the checkout,
+  before the dev servers start, and reports it as `prepare`. A repository
+  that needs another command declares it as `prepare` in
+  `.zcp/dev-servers.json` (e.g. `uv sync --frozen`), which then runs alone.
+  A failed one leaves the lease held. One that ran a minute or
   longer means the image lags `main`'s dependencies, so every acquire
   reinstalls them. If acquire reports this, once your draft is open,
   deploy the pool from `main`

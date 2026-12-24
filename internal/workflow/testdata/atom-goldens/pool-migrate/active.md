@@ -224,7 +224,7 @@ pays for them:
 | `image.findings` | what to change |
 |---|---|
 | `deps-lockfile` | list every file the dependency install reads in `build.addToRunPrepare` — the manifest and its lockfile, and in a workspace monorepo every member's manifest and the workspace definition — so `run.prepareCommands` installs from them and the image rebuilds when one of them changes |
-| `deps-baked` | install the dependencies into `/var/www` in `run.prepareCommands`: what it writes survives every reset of a container, and the checkout keeps it. What `build.deployFiles` ships into `/var/www` is wiped by every reset. A branch whose lockfile differs declares its incremental install as `prepare` in `.zcp/dev-servers.json` |
+| `deps-baked` | install the dependencies into `/var/www` in `run.prepareCommands`: what it writes survives every reset of a container, and the checkout keeps it. What `build.deployFiles` ships into `/var/www` is wiped by every reset. An acquire installs from a branch's differing lockfile by itself (npm, pnpm, yarn, bun, Composer); a repository that needs another command declares it as `prepare` in `.zcp/dev-servers.json` |
 
 **Done.** The step is done once nothing is missing and the pool runs an app
 version built after the pool setup last changed (`image.deployed.current`);
