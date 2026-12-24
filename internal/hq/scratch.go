@@ -270,30 +270,70 @@ func (s *Scratch) CommitsSince(ctx context.Context, main, rev string) ([]BranchC
 	return commits, nil
 }
 
+// Line is a line of a file, without the space around it.
+type Line struct{ File, Text string }
+
 // Naming is which of words the files rev holds name as a whole word: each
-// word's files, a binary one left out.
-func (s *Scratch) Naming(ctx context.Context, rev string, words []string) (map[string]map[string]bool, error) {
-	return s.grepped(ctx, rev, words, []string{"-w"})
+// word's lines, a binary file's left out.
+func (s *Scratch) Naming(ctx context.Context, rev string, words []string) (map[string]map[Line]bool, error) {
+	naming := map[string]map[Line]bool{}
+	err := s.grepped(ctx, rev, words, []string{"-w"}, nil, func(file, line string) {
+		for _, word := range words {
+			if !namesWord(line, word) {
+				continue
+			}
+			if naming[word] == nil {
+				naming[word] = map[Line]bool{}
+			}
+			naming[word][Line{file, strings.TrimSpace(line)}] = true
+		}
+	})
+	return naming, err
+}
+
+// namesWord reports whether line holds word as git grep -w finds one: with no
+// letter, digit or underscore beside it.
+func namesWord(line, word string) bool {
+	beside := func(b byte) bool {
+		return b == '_' || '0' <= b && b <= '9' || 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z'
+	}
+	for from := 0; ; {
+		at := strings.Index(line[from:], word)
+		if at < 0 || word == "" {
+			return false
+		}
+		start, end := from+at, from+at+len(word)
+		if (start == 0 || !beside(line[start-1])) && (end == len(line) || !beside(line[end])) {
+			return true
+		}
+		from = start + 1
+	}
 }
 
 // Reading is which of texts the zerops.yaml files rev holds, at any depth,
 // contain as written: each text's files.
 func (s *Scratch) Reading(ctx context.Context, rev string, texts []string) (map[string]map[string]bool, error) {
-	return s.grepped(ctx, rev, texts, nil, ":(glob)**/zerops.yaml", ":(glob)**/zerops.yml")
+	reading := map[string]map[string]bool{}
+	err := s.grepped(ctx, rev, texts, []string{"-o"}, []string{":(glob)**/zerops.yaml", ":(glob)**/zerops.yml"}, func(file, text string) {
+		if reading[text] == nil {
+			reading[text] = map[string]bool{}
+		}
+		reading[text][file] = true
+	})
+	return reading, err
 }
 
-// grepped is which of texts the files rev holds under paths, all when none is
-// given, contain, matched as flags say: each text's files.
-func (s *Scratch) grepped(ctx context.Context, rev string, texts, flags []string, paths ...string) (map[string]map[string]bool, error) {
-	naming := map[string]map[string]bool{}
+// grepped gives found each match of texts in the files rev holds under paths,
+// all when none is given, as flags say to match and print it.
+func (s *Scratch) grepped(ctx context.Context, rev string, texts, flags, paths []string, found func(file, match string)) error {
 	if len(texts) == 0 {
-		return naming, nil
+		return nil
 	}
 	rev, err := s.treeish(ctx, rev)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	args := append([]string{"grep", "-o"}, flags...)
+	args := append([]string{"grep"}, flags...)
 	args = append(args, "-F", "-I", "-z")
 	for _, text := range texts {
 		args = append(args, "-e", text)
@@ -304,22 +344,17 @@ func (s *Scratch) grepped(ctx context.Context, rev string, texts, flags []string
 	}
 	out, err := s.gitRaw(ctx, s.env, nil, args...)
 	if code, exited := GitExitCode(err); exited && code == 1 {
-		return naming, nil
+		return nil
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for line := range strings.SplitSeq(out, "\n") {
-		at, word, found := strings.Cut(line, "\x00")
-		if !found {
-			continue
+		if at, match, ok := strings.Cut(line, "\x00"); ok {
+			found(strings.TrimPrefix(at, rev+":"), match)
 		}
-		if naming[word] == nil {
-			naming[word] = map[string]bool{}
-		}
-		naming[word][strings.TrimPrefix(at, rev+":")] = true
 	}
-	return naming, nil
+	return nil
 }
 
 // unborn is the rev of a branch HQ has no commit on yet: Fetch's head for a

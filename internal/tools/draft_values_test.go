@@ -191,6 +191,53 @@ func TestDraftValues_DVDev_AValueSetOnTheDevHalfAloneReachesEachStage(t *testing
 	}
 }
 
+// Main holds the number as a constant and the Draft reads it from the variable
+// of the same name instead, on that very line: the Draft brings it.
+//
+// witness: internal/tools/draft_values.go | bool { return onMain[key][line] }) → bool { return onMain[key][line] || len(onMain[key]) > 0 })
+func TestDraftValues_DVLine_AConstantOfTheSameNameOnMainIsNoReadingOfIt(t *testing.T) {
+	t.Parallel()
+	lab, client := draftValuesLab(t)
+	client.(*platform.Mock).WithServiceEnv("svc-appdev", []platform.ServiceEnvVar{{Key: "RETURN_DAYS", Content: "30", Type: platform.ServiceEnvUser}})
+	lab.hq.landOnMain("appdev", map[string]string{"returns.js": "const RETURN_DAYS = 14\n"})
+	lab.pushBranch("words", map[string]string{"returns.js": "const RETURN_DAYS = process.env.RETURN_DAYS\n"})
+	if _, text, isError := lab.openChangeFrom("words", "Take returns"); isError {
+		t.Fatal(text)
+	}
+
+	answer := lab.handOverWith(client).Message
+
+	if got := bundle.TierVaultValue(lab.hq.recipeFiles("words")[hq.RecipeTierPaths[hq.RecipeTierStage]], "app", "RETURN_DAYS"); got != "30" {
+		t.Errorf("Stage's RETURN_DAYS = %q, want the dev half's; answer = %q", got, answer)
+	}
+}
+
+// Main changes the line that names a variable while a Draft that touches other
+// files stays behind it: the Draft's older line is not the Draft's own, so it
+// brings nothing.
+//
+// witness: internal/tools/draft_values.go | if !onBase[key][line] { → if !onBase[key][line] || line.File != "" {
+func TestDraftValues_DVBehind_ALineMainChangedSinceIsNotTheDrafts(t *testing.T) {
+	t.Parallel()
+	lab, client := draftValuesLab(t)
+	client.(*platform.Mock).WithServiceEnv("svc-appdev", []platform.ServiceEnvVar{{Key: "RETURN_DAYS", Content: "30", Type: platform.ServiceEnvUser}})
+	lab.hq.landOnMain("appdev", map[string]string{"returns.js": "days(process.env.RETURN_DAYS)\n"})
+	if out, err := lab.devGit().ExecSSH(t.Context(), "appdev", "cd /var/www && git fetch -q origin main && git reset -q --hard FETCH_HEAD"); err != nil {
+		t.Fatalf("starting from main: %v\n%s", err, out)
+	}
+	lab.pushBranch("words", map[string]string{"ui.css": "a{}\n"})
+	lab.hq.landOnMain("appdev", map[string]string{"returns.js": "days(process.env.RETURN_DAYS, 1)\n"})
+	if _, text, isError := lab.openChangeFrom("words", "Style the page"); isError {
+		t.Fatal(text)
+	}
+
+	answer := lab.handOverWith(client).Message
+
+	if strings.Contains(answer, "The Draft brings") || !strings.Contains(answer, "Main's code already names it") {
+		t.Errorf("answer = %q, want nothing brought and the value named as main's", answer)
+	}
+}
+
 // Main's code already names what an agent then set on the dev half alone: the
 // hand-over says main's preview, Stage and Production run without it, and the
 // way it names brings it.
@@ -202,7 +249,7 @@ func TestDraftValues_DVDevMain_AValueMainNamesAndTheDevHalfAloneHoldsIsSaid(t *t
 	lab, client := draftValuesLab(t)
 	client.(*platform.Mock).WithServiceEnv("svc-appdev", []platform.ServiceEnvVar{{Key: "RETURN_DAYS", Content: "30", Type: platform.ServiceEnvUser}})
 	lab.hq.landOnMain("appdev", map[string]string{"returns.js": "days(process.env.RETURN_DAYS)\n"})
-	lab.pushBranch("words", map[string]string{"returns.js": "days(process.env.RETURN_DAYS, 1)\n"})
+	lab.pushBranch("words", map[string]string{"returns.js": "days(process.env.RETURN_DAYS)\nshow()\n"})
 	if _, text, isError := lab.openChangeFrom("words", "Take returns"); isError {
 		t.Fatal(text)
 	}

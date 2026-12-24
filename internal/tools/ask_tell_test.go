@@ -141,7 +141,7 @@ func TestDraftValues_DVLeft_WhatNoTierBringsIsSaidAtTheHandOver(t *testing.T) {
 	})
 	lab.hq.landOnMain("appdev", map[string]string{"index.js": "sign(process.env.API_SHARED_SECRET)\n"})
 	lab.pushBranch("words", map[string]string{
-		"index.js": "sign(process.env.API_SHARED_SECRET, 1)\n",
+		"index.js": "sign(process.env.API_SHARED_SECRET)\nshow()\n",
 		"mail.js":  "send(process.env.SMTP_PASSWORD)\n",
 	})
 	if _, text, isError := lab.openChangeFrom("words", "Mail the words"); isError {

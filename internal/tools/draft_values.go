@@ -440,9 +440,10 @@ func (t valueTier) lacks() map[string][]string {
 }
 
 // draftNames is what code names of the keys main's tiers lack: newly those a
-// Draft names in a file main does not, atAll those it names anywhere, onMain
-// those main names in the same repositories. A managed service is named as
-// serviceRead(host), in a zerops.yaml. on is the branch each of newly was first
+// Draft names on a line that file holds neither on main nor where the Draft
+// left main (a constant main calls by the same name is no reading of it), atAll those it names anywhere,
+// onMain those main names in the same repositories. A managed service is named
+// as serviceRead(host), in a zerops.yaml main's does not read it in. on is the branch each of newly was first
 // found on. files is the Draft's zerops.yaml by repository, and gives the keys
 // its run.envVariables give each service: such a value travels in the code, and
 // Zerops refuses the service's own beside it.
@@ -600,7 +601,24 @@ func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo 
 			words = append(words, key)
 		}
 	}
-	at := func(branch string) (map[string]map[string]bool, error) {
+	named := func(rev string) (map[string]map[hq.Line]bool, error) {
+		named, err := scratch.Naming(ctx, rev, words)
+		if err != nil {
+			return nil, err
+		}
+		read, err := scratch.Reading(ctx, rev, reads)
+		if err != nil {
+			return nil, err
+		}
+		for text, in := range read {
+			named[text] = map[hq.Line]bool{}
+			for file := range in {
+				named[text][hq.Line{File: file}] = true
+			}
+		}
+		return named, nil
+	}
+	at := func(branch string) (map[string]map[hq.Line]bool, error) {
 		tip, found, err := scratch.FetchTip(ctx, branch)
 		if err != nil || !found {
 			return nil, err
@@ -617,16 +635,7 @@ func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo 
 				}
 			}
 		}
-		named, err := scratch.Naming(ctx, tip, words)
-		if err != nil {
-			return nil, err
-		}
-		read, err := scratch.Reading(ctx, tip, reads)
-		if err != nil {
-			return nil, err
-		}
-		maps.Copy(named, read)
-		return named, nil
+		return named(tip)
 	}
 	onMain, err := at(hqBase)
 	if err != nil {
@@ -640,10 +649,26 @@ func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo 
 		if err != nil {
 			return err
 		}
+		added := false
 		for _, key := range keys {
 			n.atAll[key] = n.atAll[key] || len(onBranch[key]) > 0
-			for file := range onBranch[key] {
-				if !onMain[key][file] {
+			maps.DeleteFunc(onBranch[key], func(line hq.Line, _ bool) bool { return onMain[key][line] })
+			added = added || len(onBranch[key]) > 0
+		}
+		if !added {
+			continue
+		}
+		base, err := forkPoint(ctx, scratch, branch)
+		if err != nil {
+			return err
+		}
+		onBase, err := named(base)
+		if err != nil {
+			return err
+		}
+		for _, key := range keys {
+			for line := range onBranch[key] {
+				if !onBase[key][line] {
 					n.newly[key] = true
 					n.on[key] = cmp.Or(n.on[key], branch)
 				}
@@ -651,6 +676,20 @@ func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo 
 		}
 	}
 	return nil
+}
+
+// forkPoint is main's commit branch started from or last took in: a line both
+// hold that main's tip does not is one main changed since, not branch's.
+func forkPoint(ctx context.Context, scratch *hq.Scratch, branch string) (string, error) {
+	main, _, err := scratch.Fetch(ctx, hqBase)
+	if err != nil {
+		return "", err
+	}
+	head, _, err := scratch.Fetch(ctx, branch)
+	if err != nil {
+		return "", err
+	}
+	return scratch.MergeBase(ctx, main, head)
 }
 
 // draftWrite is what a hand-over writes of a Draft's services and variables:
