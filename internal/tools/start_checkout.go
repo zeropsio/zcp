@@ -172,8 +172,9 @@ func (b *pooledBirth) handOver(ctx context.Context, hqc hq.Client, appID, reposi
 		Repository: repository, AppID: appID, Path: filepath.Join(calls.codeBase(), repository+"-code"),
 		Serving: os.Getenv(servingFileEnv), PID: os.Getpid(), Start: workflow.CurrentProcessStartTime(),
 	}
-	var setups []string
+	var setups, stages []string
 	for _, p := range parts {
+		stages = append(stages, p.part)
 		files.Pools = append(files.Pools, p.pool)
 		setups = append(setups, p.part, p.pool)
 	}
@@ -194,6 +195,10 @@ func (b *pooledBirth) handOver(ctx context.Context, hqc hq.Client, appID, reposi
 		drop()
 		return
 	}
+	// The app is written before the acquire that says what the containers note
+	// asks of its code.
+	var notes containersNotes
+	notes.read(b.setups, stages)
 	started := make([]ops.StartedProcess, 0, len(processes))
 	for _, p := range processes {
 		started = append(started, ops.StartedProcess{ProcessID: p.ProcessID, Action: p.ActionName, Status: p.Status, Service: p.Service})
@@ -201,7 +206,7 @@ func (b *pooledBirth) handOver(ctx context.Context, hqc hq.Client, appID, reposi
 	s := &handedStart{call: call, files: files, early: startedEarly{
 		Kind: status.Kind, SessionID: status.SessionID, Intent: status.Intent, Progress: status.Progress,
 		HandedBack: true, Processes: started, Checkout: files.Path,
-		Message:     fmt.Sprintf("The repository %q and its services exist, and Zerops is making the containers; this start goes on by itself. %s is a checkout of the repository: write the whole app there now. Its zerops.yaml holds the setups %s: keep their names and fill them in for the app.", repository, files.Path, strings.Join(setups, ", ")),
+		Message:     fmt.Sprintf("The repository %q and its services exist, and Zerops is making the containers; this start goes on by itself. %s is a checkout of the repository: write the whole app there now. Its zerops.yaml holds the setups %s: keep their names and fill them in for the app. %s", repository, files.Path, strings.Join(setups, ", "), notes.words()),
 		NextActions: fmt.Sprintf("Read zerops_knowledge uri=\"zerops://themes/dev-servers\" and uri=\"zerops://atoms/develop-dev-pool-mate\", then write the app in %s. Install, build and run nothing there: that is the container's. acquire installs what a package.json or a go.mod names before the dev servers start; for other dependencies declare the command as prepare in .zcp/dev-servers.json. Work that has to run first, a generator say, waits for the container: then acquire at once. When the app is written, call zerops_workflow action=\"start\" workflow=\"develop\" and zerops_lease action=\"acquire\" pools=[\"%s\"] branch=\"<your branch>\": they wait for the containers, and acquire brings your files in and says how this start ended.", files.Path, strings.Join(files.Pools, "\", \"")),
 	}}
 	calls.start.Store(s)

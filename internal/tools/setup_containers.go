@@ -189,7 +189,7 @@ func leaseContainersNext(ctx context.Context, deps ops.LeaseDeps, inMate bool, v
 	if err != nil || deps.SSH == nil || !inMate {
 		return ""
 	}
-	var unsaid, several, one []string
+	var notes containersNotes
 	for _, v := range views {
 		if v.Caller {
 			continue
@@ -212,34 +212,47 @@ func leaseContainersNext(ctx context.Context, deps ops.LeaseDeps, inMate bool, v
 		if err != nil || file == "" {
 			continue
 		}
-		doc, err := ops.ParseZeropsYmlContent([]byte(body), "")
-		if err != nil || doc == nil {
+		notes.read(body, setups)
+	}
+	return notes.words()
+}
+
+// containersNotes are the setups that run a program, by their containers note.
+type containersNotes struct{ unsaid, several, one []string }
+
+// read adds those of setups that body, a zerops.yaml, declares.
+func (n *containersNotes) read(body string, setups []string) {
+	doc, err := ops.ParseZeropsYmlContent([]byte(body), "")
+	if err != nil || doc == nil {
+		return
+	}
+	for _, setup := range setups {
+		entry := doc.FindEntry(setup)
+		if entry == nil || entry.RunsStaticFiles() {
 			continue
 		}
-		for _, setup := range setups {
-			entry := doc.FindEntry(setup)
-			if entry == nil || entry.RunsStaticFiles() {
-				continue
-			}
-			switch note := ops.SetupContainers(body, setup); {
-			case !note.Said:
-				unsaid = append(unsaid, setup)
-			case note.One:
-				one = append(one, setup)
-			default:
-				several = append(several, setup)
-			}
+		switch note := ops.SetupContainers(body, setup); {
+		case !note.Said:
+			n.unsaid = append(n.unsaid, setup)
+		case note.One:
+			n.one = append(n.one, setup)
+		default:
+			n.several = append(n.several, setup)
 		}
 	}
+}
+
+// words says what the notes ask of the code; empty where no setup runs a program.
+func (n containersNotes) words() string {
 	var said []string
-	if len(several) > 0 {
-		said = append(said, fmt.Sprintf(containersKeep, strings.Join(several, ", ")))
+	if len(n.several) > 0 {
+		said = append(said, fmt.Sprintf(containersKeep, strings.Join(n.several, ", ")))
 	}
-	if len(one) > 0 {
-		said = append(said, fmt.Sprintf(containersFreed, strings.Join(one, ", ")))
+	if len(n.one) > 0 {
+		said = append(said, fmt.Sprintf(containersFreed, strings.Join(n.one, ", ")))
 	}
-	if len(unsaid) > 0 {
-		said = append(said, fmt.Sprintf(containersAsk, strings.Join(unsaid, ", ")))
+	if len(n.unsaid) > 0 {
+		said = append(said, fmt.Sprintf(containersAsk, strings.Join(n.unsaid, ", ")))
 	}
 	if len(said) > 0 {
 		said = append(said, containersQuiet)

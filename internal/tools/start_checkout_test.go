@@ -171,6 +171,7 @@ func (l *startLab) made() bool {
 // witness: internal/tools/handback.go | own = answer → own = nil
 // witness: internal/tools/start_checkout.go | 		if !over { → 		if over {
 // witness: internal/tools/start_checkout.go | early.Message = rows + → _ = rows +
+// witness: internal/tools/start_checkout.go | notes.read(b.setups, stages) → _ = stages
 func TestStartCheckout_WBEarly_AnswersWithACheckoutWhileZeropsMakesTheContainers(t *testing.T) {
 	statusFile := filepath.Join(t.TempDir(), "status.json")
 	t.Setenv(mate.EnvStatusFile, statusFile)
@@ -183,7 +184,7 @@ func TestStartCheckout_WBEarly_AnswersWithACheckoutWhileZeropsMakesTheContainers
 	if !early.HandedBack || early.SessionID != "s1" || early.Progress.Total != 3 || early.Checkout != l.path || len(early.Processes) != 1 || early.Processes[0].ProcessID != startImport {
 		t.Errorf("early answer %+v", early)
 	}
-	for _, want := range []string{"sitepool", "Install, build and run nothing there", "action=\"acquire\""} {
+	for _, want := range []string{"sitepool", "Install, build and run nothing there", "action=\"acquire\"", "site runs in several containers", topology.SharedRows} {
 		if !strings.Contains(early.Message+early.NextActions, want) {
 			t.Errorf("the early answer does not say %q: %s", want, text)
 		}

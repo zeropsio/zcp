@@ -84,6 +84,8 @@ type pooledBirth struct {
 	// seeded is a main this very birth wrote its first setups on, and status
 	// the bootstrap as it stands: what a start may answer early by (handOver).
 	seeded bool
+	// setups is the zerops.yaml it wrote there.
+	setups string
 	status func() (*workflow.BootstrapResponse, error)
 	// imported runs once Zerops took the parts' import, before anything is
 	// waited for.
@@ -869,7 +871,7 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 	b.progress.say(fmt.Sprintf("asking HQ to land seed #%d of %s", change.Number, full))
 	_, seedErr := repos.SeedChange(ctx, change.Number)
 	if seedErr == nil {
-		b.seeded = true
+		b.seeded, b.setups = true, files["zerops.yaml"]
 		return nil
 	}
 	// A refused ask is not a failure by itself: whoever wrote main meanwhile
