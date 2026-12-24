@@ -170,7 +170,7 @@ func TestRecipeTiersLinks_NPShared_AReadSharedVariableReachesTheTiersProject(t *
 // zerops.yaml on main reads it: the next pass then proposes it to every tier,
 // never with the Mate's own value. A person who closes the proposal is not
 // asked again.
-// witness: internal/tools/hq_recipe_links.go | if declined(recipeSharedTitled) { → if false {
+// witness: internal/tools/hq_recipe_links.go | if t.lacksShared() && !declined(recipeSharedTitled) { → if t.lacksShared() {
 // witness: internal/tools/hq_recipe_links.go | if title != under && written.other == nil && !written.edited { → if false {
 func TestGroupRecipeFollow_NPSharedFollow_ASharedVariableMainReadsIsProposed(t *testing.T) {
 	t.Parallel()
@@ -218,6 +218,42 @@ func TestGroupRecipeFollow_NPSharedFollow_ASharedVariableMainReadsIsProposed(t *
 	lab.hq.closeChange(hq.RecipeRepo, 2)
 	if said := lab.followRecipe(client, "zerops_env", json.RawMessage(`{"action":"set"}`)); lab.hq.changeIn(hq.RecipeRepo, 3) != nil {
 		t.Errorf("a proposal a person closed was made again (said %q)", said)
+	}
+}
+
+// A dev service's pair composes from its checkout, where the Draft's lines are.
+// witness: internal/tools/hq_recipe_links.go | topology.FindEnvRefs(setup.ZeropsYAML) → topology.FindEnvRefs(setup.ZeropsYAML + comp.inputs.Runtimes[0].ZeropsYAMLBody)
+func TestRecipeLinksTurn_NPSharedMain_AVariableOnlyTheCheckoutReadsWaits(t *testing.T) {
+	t.Parallel()
+	lab := newRecipeLab(t)
+	lab.hq.seed(hq.RecipeRepo)
+	if outcome := lab.proposeRecipe(recipeReconcileClient()); outcome.Change != 1 {
+		t.Fatalf("the first recipe was not proposed: %+v", outcome)
+	}
+	lab.hq.mergeChange(hq.RecipeRepo, 1)
+	lab.snapshotMate(t.Context())
+	client := recipeReconcileClient().WithProjectEnv([]platform.ProjectEnvVar{
+		{Key: "API_SHARED_SECRET", Content: "Zk3vQ9xLr7TbN2mWc8JdHs5YgPfA1uEo", Type: platform.ProjectEnvUser, Sensitive: true},
+	})
+	turn := func() string {
+		comp, outcome, ok := composeGroupRecipe(t.Context(), client, lab.hq.client(), lab.rt, lab.stateDir, lab.schemas)
+		if !ok {
+			t.Fatalf("the recipe did not compose: %+v", outcome)
+		}
+		defer comp.close()
+		comp.inputs.Runtimes[0].ZeropsYAMLBody = labZeropsYAMLReading("API_SHARED_SECRET")
+		line, err := recipeLinksTurn(t.Context(), comp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return line
+	}
+	if said := turn(); lab.hq.changeIn(hq.RecipeRepo, 2) != nil {
+		t.Fatalf("a variable main does not read opened change #2 (said %q)", said)
+	}
+	lab.hq.landOnMain("appdev", map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET")})
+	if said := turn(); lab.hq.changeIn(hq.RecipeRepo, 2) == nil {
+		t.Fatalf("a variable main reads was not proposed (said %q)", said)
 	}
 }
 

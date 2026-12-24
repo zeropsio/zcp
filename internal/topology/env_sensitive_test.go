@@ -38,6 +38,36 @@ func TestDefaultSensitive(t *testing.T) {
 	}
 }
 
+// TestDefaultSensitiveValue_ESSetting_ASettingAboutASecretIsPlain — a name
+// that ends in what it says about a secret is a setting, in doubt a secret.
+// witness: internal/topology/env_sensitive.go | if ReadableByDesign(key) || namesSetting(key) { → if ReadableByDesign(key) {
+// witness: internal/topology/env_sensitive.go | readsSecret(key) && opaqueValue(value) → readsSecret(key) && false
+func TestDefaultSensitiveValue_ESSetting_ASettingAboutASecretIsPlain(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		key, value string
+		want       bool
+	}{
+		{"JWT_SECRET_EXPIRES_IN", "7d", false},
+		{"CACHE_KEY_PREFIX", "shop", false},
+		{"TOKEN_TTL_SECONDS", "3600", false},
+		{"SESSION_SECRET_NAME", "sid", false},
+		{"ACCESS_KEY_IN", "x", true},
+		{"PREFIX_KEY", "shop", true},
+		{"PASSWORD_PROD", "shop", true},
+		{"AWS_ACCESS_KEY_ID", "AKIA", true},
+		{"PRIVATE_KEY_FILE", "/app/key", true},
+		{"TOKEN_URL", "https://x", true},
+		{"CACHE_KEY_PREFIX", "hB7nK2mQ9xLr7TbN", true},
+		{"IMAGE_NAME", "hB7nK2mQ9xLr7TbN", false},
+	}
+	for _, tt := range tests {
+		if got := DefaultSensitiveValue(tt.key, tt.value); got != tt.want {
+			t.Errorf("DefaultSensitiveValue(%q, %q) = %v, want %v", tt.key, tt.value, got, tt.want)
+		}
+	}
+}
+
 // TestReadableByDesign — a public name stays readable even when its value is a
 // secret zcp generates; an admin's sign-in password does not.
 func TestReadableByDesign(t *testing.T) {

@@ -127,6 +127,8 @@ func TestRecipeSecret_Rule(t *testing.T) {
 		{name: "a zip code", env: ProjectEnvVar{Key: "ZIP_CODE", Value: "11000"}},
 		{name: "a country code", env: ProjectEnvVar{Key: "COUNTRY_CODE", Value: "CZ"}},
 		{name: "a boolean under a credential's name", env: ProjectEnvVar{Key: "DB_SEED", Value: "true"}},
+		{name: "a secret's lifetime", env: ProjectEnvVar{Key: "JWT_SECRET_EXPIRES_IN", Value: "7d"}},
+		{name: "a key's prefix", env: ProjectEnvVar{Key: "CACHE_KEY_PREFIX", Value: "shop"}},
 		{name: "a PIN's length", env: ProjectEnvVar{Key: "PIN_LENGTH", Value: "6"}},
 		{name: "a webhook's route here", env: ProjectEnvVar{Key: "GITHUB_WEBHOOK_PATH", Value: "/hooks/github"}},
 

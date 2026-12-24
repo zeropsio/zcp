@@ -157,6 +157,10 @@ func (d draftValues) carry(ctx context.Context, deps ops.LeaseDeps, httpClient o
 	if err != nil {
 		return valuesUnread("which services and variables the Draft's code names", err), nil
 	}
+	reads, err := recipeMainReads(ctx, comp)
+	if err != nil {
+		return valuesUnread("the zerops.yaml main of the app's repositories holds", err), nil
+	}
 	wrote := draftWrite{files: map[string]string{}, brought: map[string]bool{}, byHand: map[string]bool{}, services: map[string]bool{}}
 	for i := range tiers.of {
 		if err := wrote.tier(comp, tiers.of[i], names); err != nil {
@@ -176,7 +180,7 @@ func (d draftValues) carry(ctx context.Context, deps ops.LeaseDeps, httpClient o
 			return valuesUnread("the push of the variables to "+d.branch+" of the recipe repository", err), nil
 		}
 	}
-	carry.line = strings.TrimSpace(wrote.words(carry.brings(), names, tiers) + " " + names.leftOpen(comp, tiers, declined))
+	carry.line = strings.TrimSpace(wrote.words(carry.brings(), names, tiers) + " " + names.leftOpen(comp, tiers, reads, declined))
 	if withdrawn := withdrawCarriedProposal(ctx, comp, wrote.brought); withdrawn != "" {
 		carry.line = strings.TrimSpace(carry.line + " " + withdrawn)
 	}
@@ -793,10 +797,10 @@ func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers) st
 
 // leftOpen is what the hand-over's answer says of the values the merged code
 // may run without in another environment, which nothing brings there, "" for
-// none: one main names in its code alone, one set by hand on a service of its
-// own, which no tier carries, and one of declined the Draft's code names.
-func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, declined []string) string {
-	reads := recipeMainReads(comp)
+// none: one main names in its code and reads in no zerops.yaml (reads), one
+// set by hand on a service of its own, which no tier carries, and one of
+// declined the Draft's code names.
+func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, reads map[string]bool, declined []string) string {
 	mains, own := map[string]bool{}, map[branchEntry]bool{}
 	for _, tier := range tiers.of {
 		for _, key := range tier.lacks()[""] {

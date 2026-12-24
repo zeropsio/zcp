@@ -10,6 +10,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
+	"github.com/zeropsio/zcp/internal/recipe"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -126,17 +127,38 @@ func (t recipeTiers) lackedLinks() []string {
 	return slices.Sorted(maps.Keys(keys))
 }
 
-// recipeMainReads is every variable a zerops.yaml on main of the app's
-// repositories reads as ${NAME}. What a Draft reads travels with the Draft
-// (draftValues).
-func recipeMainReads(comp groupRecipeComposition) map[string]bool {
+// lacksShared reports a tier on main lacking a Shared variable the Mate holds.
+func (t recipeTiers) lacksShared() bool {
+	return slices.ContainsFunc(t.composed, func(file recipe.File) bool {
+		body, found := t.main[file.Path]
+		return found && len(bundle.TierProjectValues(body, file.Body, func(string) bool { return true })) > 0
+	})
+}
+
+// recipeMainReads is every variable the zerops.yaml on main of each of the
+// app's repositories reads as ${NAME}, off HQ: a pair's composed body
+// (groupRecipePairYAML) is its checkout's, which holds an open Draft's lines.
+// What a Draft reads travels with the Draft (draftValues).
+func recipeMainReads(ctx context.Context, comp groupRecipeComposition) (map[string]bool, error) {
+	repos, err := comp.state.Repos()
+	if err != nil {
+		return nil, fmt.Errorf("read the app's repositories: %w", err)
+	}
+	main := recipeMainSetupReader(comp.hqc, comp.appID, comp.stateDir)
 	read := map[string]bool{}
-	for _, runtime := range comp.inputs.Runtimes {
-		for _, ref := range topology.FindEnvRefs(runtime.ZeropsYAMLBody) {
+	for _, repo := range repos {
+		if repo.Name == hq.RecipeRepo {
+			continue
+		}
+		setup, err := main(ctx, repo.Name)
+		if err != nil {
+			return nil, err
+		}
+		for _, ref := range topology.FindEnvRefs(setup.ZeropsYAML) {
 			read[ref.Name] = true
 		}
 	}
-	return read
+	return read, nil
 }
 
 // recipeWithLinks is outcome with the pass's turn for the links and the read
@@ -177,9 +199,11 @@ func recipeLinksTurn(ctx context.Context, comp groupRecipeComposition) (string, 
 	declined := func(titled func(string) bool) bool {
 		return !ours && recipeDeclined(ctx, comp.scratch, comp.main, comp.state, titled)
 	}
-	read := recipeMainReads(comp)
-	if declined(recipeSharedTitled) {
-		read = nil
+	var read map[string]bool
+	if t.lacksShared() && !declined(recipeSharedTitled) {
+		if read, err = recipeMainReads(ctx, comp); err != nil {
+			return "", err
+		}
 	}
 	var names draftNames
 	if lacked := t.lackedLinks(); len(lacked) > 0 && !declined(recipeWiringTitled) {

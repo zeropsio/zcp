@@ -21,7 +21,7 @@ type vaultValue struct {
 }
 
 // newVaultValue is a value as zcp writes it into a vault. The name rule
-// decides (topology.DefaultSensitive); a value zcp itself judged a secret —
+// decides (topology.DefaultSensitiveValue); a value zcp itself judged a secret —
 // generated, a placeholder, a value someone flagged sensitive — is sensitive
 // whatever its name, but for a name readable by design (a public key, which a
 // browser bundle ships anyway).
@@ -29,7 +29,7 @@ type vaultValue struct {
 // judged of its key: it holds no secret of its own.
 func newVaultValue(key, value string, secret bool) vaultValue {
 	sensitive := !topology.IsReferenceOnly(value) &&
-		(topology.DefaultSensitive(key) || (secret && !topology.ReadableByDesign(key)))
+		(topology.DefaultSensitiveValue(key, value) || (secret && !topology.ReadableByDesign(key)))
 	return vaultValue{value: value, sensitive: sensitive}
 }
 

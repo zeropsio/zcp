@@ -291,13 +291,13 @@ func TestComposeProjectVault(t *testing.T) {
 		{
 			name: "plain config under a secret-shaped name follows the name rule",
 			envs: []ProjectEnvVar{
-				{Key: "TOKEN_TTL", Value: "3600"},
+				{Key: "TOKEN_COUNT", Value: "3600"},
 			},
 			classifications: map[string]topology.SecretClassification{
-				"TOKEN_TTL": topology.SecretClassPlainConfig,
+				"TOKEN_COUNT": topology.SecretClassPlainConfig,
 			},
 			wantOut: map[string]vaultValue{
-				"TOKEN_TTL": {value: "3600", sensitive: true},
+				"TOKEN_COUNT": {value: "3600", sensitive: true},
 			},
 		},
 	}
