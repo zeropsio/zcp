@@ -63,6 +63,10 @@ type groupMember struct {
 	// checkedOut: a lease zcp held whose checkout had been cut short, checked
 	// out by reuseHeldLease already (resumeHeldCheckout).
 	checkedOut bool
+	// uninstalled is why this acquire installs a held copy again.
+	uninstalled string
+	// finished ends this acquire's hold of the copy's install.
+	finished func()
 	// setupNote is what the lease says of its pool against main's pool setup
 	// (DP-45); "" when they agree or were not compared.
 	setupNote string
@@ -396,6 +400,7 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 		}
 		return LeaseAcquireOutcome{}, err
 	}
+	defer releaseFinishing(members)
 	fresh, base, reused := reuseGroupLeases(ctx, d, members, repoURL, branch, checkoutFrom, recordedBase(group))
 	if !reused {
 		return LeaseAcquireOutcome{}, groupRefusal(ctx, d, members)
@@ -410,7 +415,7 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 			reserveMember(ctx, d, m, repoURL, branch, placement, decision)
 		}
 	})
-	if !failed() && base == "" && len(fresh) != 0 && decision.Start != nil && decision.Start.Base != nil {
+	if !failed() && cutsNewStart(fresh, base, decision) {
 		fresh[0].err = verifyLeaseStart(d.StartSource, app, hqRepo, decision.Start.Base, decision.Head)
 	}
 	if !failed() && d.SSH != nil {
@@ -419,8 +424,7 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 	if failed() {
 		return LeaseAcquireOutcome{}, groupRefusal(ctx, d, members)
 	}
-	renewGroupSupervisors(ctx, d, fresh)
-	keepLeasePlacement(d.StateDir, placement, branch, fresh)
+	keepGroupCopies(ctx, d, placement, repoURL, branch, fresh)
 	// Every member holds the branch: a concurrent acquire of these keys now
 	// finds them, while the prepare and the supervisor run.
 	unlock()
@@ -440,6 +444,22 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 	return LeaseAcquireOutcome{LeaseChange: LeaseChange{Leases: views, Rewired: rewired}, Placed: decision.Said}, nil
 }
 
+// cutsNewStart: the group's first copy cuts the branch from an Accepted
+// version, which is verified once more before it.
+func cutsNewStart(fresh []*groupMember, base string, decision leaseStartDecision) bool {
+	return base == "" && len(fresh) != 0 && fresh[0].uninstalled == "" && decision.Start != nil && decision.Start.Base != nil
+}
+
+// keepGroupCopies is the last work under the acquire's locks: from here the
+// copies are found by another acquire, which leaves their install to this one.
+func keepGroupCopies(ctx context.Context, d LeaseDeps, placement *hq.RepoRef, repoURL, branch string, fresh []*groupMember) {
+	renewGroupSupervisors(ctx, d, fresh)
+	keepLeasePlacement(d.StateDir, placement, branch, fresh)
+	for _, m := range fresh {
+		m.holdFinishing(d.StateDir, repoURL, branch)
+	}
+}
+
 // reuseGroupLeases puts completed copies in held and returns the members
 // the acquire still owns through completion. A resumed cut can supply the
 // exact base its new siblings must use.
@@ -456,6 +476,12 @@ func reuseGroupLeases(ctx context.Context, d LeaseDeps, members []*groupMember, 
 		}
 		if found {
 			m.held = &held
+			continue
+		}
+		if m.uninstalled != "" {
+			m.rec, m.reserved, m.checkedOut, m.view = *checkedOut, true, true, held
+			m.view.Note = joinNotes(m.view.Note, uninstalledNote(m.uninstalled))
+			fresh = append(fresh, m)
 			continue
 		}
 		if checkedOut != nil {
@@ -1105,8 +1131,8 @@ func lockLeaseTargetGroup(ctx context.Context, stateDir string, lease LeaseTarge
 // only the checkout's steps that change no work run in it again; one holding
 // nothing of the agent's — zcp stopped mid-checkout — gets the whole checkout
 // now and is returned not found, for the acquire to finish as a lease it
-// takes (prepare, supervisor, dev servers); one holding anything else is
-// refused. Either way a checkout that ran returns its record as checkedOut,
+// takes (prepare, supervisor, dev servers), as is one whose install did not
+// end well (leaseInstalledRead); one holding anything else is refused. Either way a checkout that ran returns its record as checkedOut,
 // with the base it recorded, which the group's later cuts start from. A parked lease, and a zcp with no ssh, cannot be asked: the lease
 // is reused as it stands.
 func reuseHeldLease(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, branch, base, from string) (held LeaseView, found bool, checkedOut *leaseRecord, err error) {
@@ -1165,11 +1191,19 @@ func reuseHeldLease(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, b
 			case !got.resumed:
 				return LeaseView{}, false, &rec, nil
 			}
-			version, current := heldSupervisorNote(ctx, d, heldView.Alias)
-			heldView.Note = joinNotes(heldView.Note, note, current)
-			heldView.SupervisorVersion = cmp.Or(heldView.SupervisorVersion, version)
+			heldView.Note = joinNotes(heldView.Note, note)
 			heldView.Start = rec.Start
 			heldView.Reused = true
+			if got.uninstalled != "" {
+				if m.holdFinishing(d.StateDir, repoURL, branch) {
+					m.uninstalled = got.uninstalled
+					return *heldView, false, &rec, nil
+				}
+				heldView.Note = joinNotes(heldView.Note, leaseInstallingNote)
+			}
+			version, current := heldSupervisorNote(ctx, d, heldView.Alias)
+			heldView.Note = joinNotes(heldView.Note, current)
+			heldView.SupervisorVersion = cmp.Or(heldView.SupervisorVersion, version)
 			return *heldView, true, &rec, nil
 		}
 		heldView.Reused = true
@@ -1565,7 +1599,7 @@ func groupRefusal(ctx context.Context, d LeaseDeps, members []*groupMember) erro
 	}
 	var back []*groupMember
 	for _, m := range members {
-		if m.reserved {
+		if m.reserved && m.uninstalled == "" {
 			back = append(back, m)
 		}
 	}
@@ -1591,6 +1625,9 @@ func groupRefusal(ctx context.Context, d LeaseDeps, members []*groupMember) erro
 		}
 	}
 	for _, m := range members {
+		if m.uninstalled != "" {
+			extra = append(extra, m.rec.alias()+" was held for this branch before this call and stays held")
+		}
 		if m.held != nil {
 			extra = append(extra, m.held.Alias+" was held for this branch before this call and stays held")
 		}

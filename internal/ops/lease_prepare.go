@@ -103,12 +103,14 @@ func (r leaseCheckoutRead) prepareStep(pool string) (leasePrepareStep, string) {
 func afterLeaseCheckout(ctx context.Context, d LeaseDeps, alias string, v *LeaseView) bool {
 	secrets := leaseSecrets(d, v.Pool)
 	read, note := readLeaseCheckout(ctx, d.SSH, alias, "so zcp ran no prepare command and installed nothing")
+	installed := false
 	if note == "" {
 		step, open := read.prepareStep(v.Pool)
 		if step.command != "" {
 			v.Prepare, note = runLeasePrepare(ctx, d.SSH, alias, v.Pool, step, secrets)
 		}
 		note = joinNotes(open, note)
+		installed = v.Prepare == nil || v.Prepare.OK
 	}
 	supervisorBegun := d.now()
 	r, err := ensureLeaseSupervisor(ctx, d.SSH, alias)
@@ -139,6 +141,11 @@ func afterLeaseCheckout(ctx context.Context, d LeaseDeps, alias string, v *Lease
 		v.Timings.SupervisorMs = d.sinceMs(supervisorBegun)
 	}
 	v.Note = joinNotes(v.Note, note, wireNote, scrubSecrets(leaseSupervisorNote(alias, r, err), secrets), refused, preCheckoutNote(alias, v.PreCheckout), d.supervisorCurrencyNote(alias, r.version))
+	// Last, so a zcp that ends before the servers start leaves the copy not
+	// installed and the next acquire starts them too.
+	if installed {
+		markLeaseInstalled(ctx, d.SSH, alias)
+	}
 	return supervised
 }
 
@@ -301,7 +308,7 @@ func leaseDeclarationCommand(workDir string) string {
 // a scope of its own (ownScopeStep): an install starts as many processes as
 // a repository's checks. Both are shell-quoted.
 func leasePrepareCommand(workDir, prepare string) string {
-	return ownScopeStep(ownScopePrepare) + "cd " + shellQuote(workDir) + " && /bin/sh -c " + shellQuote(prepare) + " </dev/null"
+	return ownScopeStep(ownScopePrepare) + "cd " + shellQuote(workDir) + " || exit; " + leaseBeginInstall() + "/bin/sh -c " + shellQuote(prepare) + " </dev/null 9>&-"
 }
 
 // readLeaseCheckout reads the checked-out declaration and the supervisor's

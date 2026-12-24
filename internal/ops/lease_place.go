@@ -443,7 +443,7 @@ func IntoDraftWords(into LeaseStartInto) string {
 // note.
 func keepLeasePlacement(stateDir string, placement *hq.RepoRef, branch string, fresh []*groupMember) {
 	for _, m := range fresh {
-		if m.rec.Start == nil {
+		if m.rec.Start == nil || m.uninstalled != "" {
 			continue
 		}
 		if err := recordLeasePlacement(stateDir, placement, branch, m.rec.Start); err != nil {

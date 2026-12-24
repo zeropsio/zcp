@@ -15,8 +15,8 @@ import (
 // repository declares no prepare, an acquire installs what the lock file
 // nearest each server names, before the servers start. The package manager
 // compares the lock file with what is installed, so the same one costs about
-// a second and zcp keeps no record of its own (docs/spec-workflows.md §8
-// DP-14).
+// a second; whether the install ended well is the copy's own fact
+// (lease_installed.go, docs/spec-workflows.md §8 DP-14).
 
 // lockInstall is a package manager's install from its lock file. It changes
 // no tracked file, and takes the development dependencies whatever NODE_ENV

@@ -259,6 +259,7 @@ func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope str
 			q(leaseFromMissingMarker+from)+" >&2; exit "+strconv.Itoa(leaseFromMissingExit)+"; }; }")
 	}
 	cut = append(cut,
+		leaseClearInstalled,
 		"if git rev-parse --verify -q "+q("refs/remotes/origin/"+branch)+" >/dev/null; then "+
 			"git checkout -q -f -B "+q(branch)+" --track "+q("origin/"+branch)+"; else "+newBranch+"; fi",
 		"git clean -fd -q",
@@ -348,7 +349,8 @@ func leaseUnsetNote(unset []string) string {
 //     no work run, wherever HEAD is (the agent may be rebasing, bisecting or
 //     on another branch); the answer is leaseResumedMarker and, when origin
 //     lacks the branch, the base it was cut from as the merge base of the
-//     branch and origin/main (leaseBaseMarker).
+//     branch and origin/main (leaseBaseMarker), and whether the copy's
+//     install ended well (leaseInstalledRead).
 //   - a warm clone zcp started is still unsettled, or the work dir has no
 //     local branch and no change (no .git, or a bare `git init`): nothing of
 //     the agent's is there, so the whole checkout runs.
@@ -367,7 +369,7 @@ func leaseResumeCommandFrom(workDir, repo, branch, base, from, hqURL, tokenScope
 	cutBase := "{ git rev-parse -q --verify " + q("refs/remotes/origin/"+branch) + " >/dev/null || " +
 		"{ " + readBase + " && " +
 		"printf '" + leaseBaseMarker + "%s\\n' \"$b\"; } || :; }"
-	resumed := slices.Concat([]string{"echo " + q(leaseResumedMarker), cutBase}, noWork)
+	resumed := slices.Concat([]string{"echo " + q(leaseResumedMarker), cutBase, leaseInstalledRead(branch)}, noWork)
 	// A read that fails (a corrupt index, a lock) is never read as empty:
 	// each $(...) is checked on its own, so a failure leaves the work dir
 	// undecided and the script refuses (leaseUnfinishedExit).
@@ -675,6 +677,8 @@ type leaseCheckedOut struct {
 	warm         string
 	resumed      bool
 	unset        []string
+	// uninstalled is why a resumed copy needs its install again.
+	uninstalled string
 }
 
 // checkoutLease puts the leased container's /var/www on the branch, a new one
@@ -723,7 +727,7 @@ func runLeaseCheckout(ctx context.Context, d LeaseDeps, rec leaseRecord, repo, b
 		}
 		cut, _ := checkoutBase(string(out))
 		return leaseCheckedOut{base: cut, stableNumber: checkoutSlot(string(out)), warm: checkoutWarm(string(out)),
-			resumed: strings.Contains(string(out), leaseResumedMarker), unset: checkoutUnset(string(out))}, nil
+			resumed: strings.Contains(string(out), leaseResumedMarker), unset: checkoutUnset(string(out)), uninstalled: checkoutUninstalled(string(out))}, nil
 	}
 	if exitStatus(err) == leaseUnfinishedExit {
 		pe := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
