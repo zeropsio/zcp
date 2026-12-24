@@ -186,8 +186,9 @@ type Reactivation struct {
 	Done string `json:"done"`
 }
 
-// Follow waits for the process and answers the version as its end left it. The
-// version's pipeline starts with the process, because no build ran.
+// Follow waits for the process and answers the version as its end left it. No
+// build ran, so its pipeline starts with the process and it has no id, by which
+// the log of the build that once made it would be read.
 func (r *Reactivation) Follow(ctx context.Context, client platform.Client) (*platform.AppVersionEvent, error) {
 	TellStarted(ctx, r.Process)
 	final, err := FollowProcess(ctx, client, r.Process.ProcessID, nil)
@@ -195,7 +196,7 @@ func (r *Reactivation) Follow(ctx context.Context, client platform.Client) (*pla
 		return nil, fmt.Errorf("put an app version up on %s: follow process %s: %w", r.Result.TargetService, r.Process.ProcessID, err)
 	}
 	version := &platform.AppVersionEvent{
-		ID: r.Result.AppVersionID, ServiceStackID: r.Result.TargetServiceID, Build: &platform.BuildInfo{PipelineStart: &final.Created},
+		ServiceStackID: r.Result.TargetServiceID, Build: &platform.BuildInfo{PipelineStart: &final.Created},
 	}
 	switch ProcessOutcomeOf(final.Status) {
 	case ProcessFinished:

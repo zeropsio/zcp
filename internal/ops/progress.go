@@ -235,7 +235,7 @@ func PollProcess(
 }
 
 // PollBuild follows the build a deploy started until it ends: the target's
-// newest app version whose sequence is at least the deploy's buildFrom, read
+// first app version from the deploy's buildFrom on (deployBuild), read
 // from the service's direct (non-search) list. A version older than the
 // deploy — the previous ACTIVE one above all — is never its build, so a
 // search that has not yet indexed the new version cannot pass the old one off
@@ -371,25 +371,26 @@ func buildEndedAt(build *platform.AppVersionEvent) string {
 }
 
 // deployBuild is the deploy's build among a service's versions: the one its
-// record names, else the newest whose sequence is at least buildFrom; nil
-// while none is. One a newer version replaced since landed (namedBuild).
+// record names, else the first past its upload from buildFrom on, because a
+// later one is another deploy's; nil while none is listed. One a newer version
+// replaced since landed (namedBuild).
 func deployBuild(versions []platform.AppVersionEvent, deploy *DeployResult) *platform.AppVersionEvent {
 	if deploy.buildID != "" {
 		return namedBuild(versions, deploy.buildID)
 	}
-	var latest *platform.AppVersionEvent
+	var own *platform.AppVersionEvent
 	for i := range versions {
 		if versions[i].Sequence < deploy.buildFrom {
 			continue
 		}
-		if latest == nil || versions[i].Sequence > latest.Sequence {
-			latest = &versions[i]
+		if own == nil || buildAppeared(&versions[i]) && (!buildAppeared(own) || versions[i].Sequence < own.Sequence) {
+			own = &versions[i]
 		}
 	}
-	if latest == nil {
+	if own == nil {
 		return nil
 	}
-	return namedBuild(versions, latest.ID)
+	return namedBuild(versions, own.ID)
 }
 
 // namedBuild is the version id among a service's versions, nil while it is not

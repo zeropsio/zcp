@@ -14,7 +14,7 @@
 //
 // Differs from deploy_error_classification_test.go (which tests SSH
 // transport-error classification): this file pins the post-trigger
-// classifier path through pollDeployBuild → ops.ClassifyDeployFailure.
+// classifier path through followDeploy → ops.ClassifyDeployFailure.
 //
 // Uses `zcp` as the SSH source — the live container running ZCP in
 // the eval project.

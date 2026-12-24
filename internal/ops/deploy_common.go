@@ -131,7 +131,7 @@ type DeployResult struct {
 	// after its build was seen (KeptDeploy); "" follows by buildFrom.
 	buildID string
 	// buildSeen gets the version PollBuild follows once it appears, and again
-	// when a newer one replaces it; nil tells nobody.
+	// when that changes; nil tells nobody.
 	buildSeen func(versionID string)
 }
 

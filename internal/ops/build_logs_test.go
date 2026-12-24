@@ -415,7 +415,7 @@ func (f lateLogFetcher) FetchLogs(ctx context.Context, access *platform.LogAcces
 // VBL-LATE — The log of a version that did not start is read until it tells how
 // the init commands ended, without the lines of the version still serving.
 // witness: internal/ops/build_logs.go | return lines, slices.ContainsFunc(lines, initCommandsEnded), nil → return lines, len(lines) > 0 || slices.ContainsFunc(lines, initCommandsEnded), nil
-// witness: internal/ops/build_logs.go | return cmp.Or(e.ContainerID, e.Container) → return cmp.Or(e.ContainerID, "")
+// witness: internal/ops/build_logs.go | return cmp.Or(e.Container, e.ContainerID) → return cmp.Or(e.ContainerID, "")
 func TestFetchFailedStartLogs_VBLLate_AFailedMigrationIsReadWhole(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		created := time.Now()

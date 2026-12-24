@@ -333,7 +333,7 @@ func TestE2E_LocalDeploy_BuildFailed(t *testing.T) {
 	// Create app with broken build command.
 	appDir := createBrokenBuildApp(t, hostname)
 
-	// Note: with background push, pollDeployBuild may pick up the previous
+	// Note: with background push, followDeploy may pick up the previous
 	// ACTIVE version from startWithoutCode. The broken build happens async.
 	// Instead of checking deploy result, verify via events that a BUILD_FAILED appears.
 	// With non-interactive zcli push, build failures return exit non-zero → DEPLOY_FAILED error.

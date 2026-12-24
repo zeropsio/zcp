@@ -226,9 +226,13 @@ func deployStudioAndWait(ctx context.Context, client platform.Client, projectID 
 	}
 
 	if result.TargetServiceID != "" {
-		if event, perr := ops.PollBuild(ctx, client, result, onProgress); perr != nil {
+		event, perr := ops.PollBuild(ctx, client, result, onProgress)
+		switch {
+		case perr != nil:
 			result.TimedOut = true
-		} else {
+		case !event.Status.Runs():
+			return nil, fmt.Errorf("app version %s does not run: %s", event.ID, event.Status)
+		default:
 			result.BuildStatus = event.Status.String()
 		}
 	}

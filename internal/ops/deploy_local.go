@@ -282,16 +282,20 @@ func DeployLocalFromListing(
 	result := localTriggeredResult(target, targetService, sha, resolvedSHA, versionName, dirty, warnings)
 	result.buildFrom = buildFrom
 	stdout, stderr, err := runner.Run(ctx, zcliEnv, "zcli", args...)
-	if err != nil && !pushMadeBuild(ctx, client, result) {
+	if err != nil && !pushMadeBuild(ctx, client, result, stdout+stderr) {
 		return nil, zcliFailure("zcli push", stdout, stderr, err)
 	}
 	return result, nil
 }
 
-// pushMadeBuild is whether Zerops shows a build of a push that ended with an
-// error. zcli waits for the build it started and fails with it, so the
-// build's own end says what went wrong, and zcli's error does not.
-func pushMadeBuild(ctx context.Context, client platform.Client, deploy *DeployResult) bool {
+// pushMadeBuild is whether Zerops shows the build of a push that asked for one,
+// by zcli's output, and ended with an error. zcli waits for that build and
+// fails with it, so the build's own end says what went wrong, and zcli's error
+// does not.
+func pushMadeBuild(ctx context.Context, client platform.Client, deploy *DeployResult, output string) bool {
+	if !isSSHBuildTriggered(output) {
+		return false
+	}
 	versions, err := client.ListServiceAppVersions(ctx, deploy.TargetServiceID)
 	return err == nil && buildAppeared(deployBuild(versions, deploy))
 }

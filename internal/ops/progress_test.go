@@ -679,6 +679,8 @@ func TestPollProcess_PublicFunction(t *testing.T) {
 }
 
 // witness: internal/ops/progress.go | if versions[i].Sequence < deploy.buildFrom { → if versions[i].Sequence < 0 {
+// witness: internal/ops/progress.go | versions[i].Sequence < own.Sequence) → versions[i].Sequence > own.Sequence)
+// witness: internal/ops/progress.go | if own == nil || buildAppeared(&versions[i]) && ( → if own == nil || (
 func TestPollBuild_BWOwn_OlderActiveVersion_NotTheDeploysBuild(t *testing.T) {
 	t.Parallel()
 
@@ -686,8 +688,12 @@ func TestPollBuild_BWOwn_OlderActiveVersion_NotTheDeploysBuild(t *testing.T) {
 	backup := old
 	backup.Status = platform.BuildStatusBackup.Status()
 	own := func(status string) platform.AppVersionEvent {
-		return platform.AppVersionEvent{ID: "av-own", ServiceStackID: "svc-1", Source: "CLI", Status: platform.ReadVersionStatus(status), Sequence: 8, Build: &platform.BuildInfo{}}
+		return platform.AppVersionEvent{ID: "av-own", ServiceStackID: "svc-1", Source: "CLI", Status: platform.ReadVersionStatus(status), Sequence: 9, Build: &platform.BuildInfo{}}
 	}
+	later := func(status string) platform.AppVersionEvent {
+		return platform.AppVersionEvent{ID: "av-later", ServiceStackID: "svc-1", Source: "CLI", Status: platform.ReadVersionStatus(status), Sequence: 10, Build: &platform.BuildInfo{}}
+	}
+	stuck := platform.AppVersionEvent{ID: "av-stuck", ServiceStackID: "svc-1", Source: "CLI", Status: platform.AppVersionStatusUploading.Status(), Sequence: 8}
 	tests := []struct {
 		name     string
 		reads    [][]platform.AppVersionEvent
@@ -696,6 +702,9 @@ func TestPollBuild_BWOwn_OlderActiveVersion_NotTheDeploysBuild(t *testing.T) {
 	}{
 		{"own build not yet listed, then deployed", [][]platform.AppVersionEvent{{old}, {own("BUILDING"), old}, {own("ACTIVE"), backup}}, "av-own", "ACTIVE"},
 		{"own build failed beside the old active one", [][]platform.AppVersionEvent{{old}, {own(platform.BuildStatusBuildFailed.String()), old}}, "av-own", platform.BuildStatusBuildFailed.String()},
+		{"own build failed beside a later one that runs", [][]platform.AppVersionEvent{{later("ACTIVE"), own("BUILD_FAILED"), old}}, "av-own", "BUILD_FAILED"},
+		{"a later build runs while own one builds", [][]platform.AppVersionEvent{{own("BUILDING"), later("ACTIVE")}, {own("BUILD_FAILED"), later("ACTIVE")}}, "av-own", "BUILD_FAILED"},
+		{"an upload that never ended before own build", [][]platform.AppVersionEvent{{own("ACTIVE"), stuck}}, "av-own", "ACTIVE"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

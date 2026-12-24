@@ -291,6 +291,19 @@ func TestDeployLocal_PushFailed(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/deploy_local.go | if !isSSHBuildTriggered(output) { → if output == "" {
+func TestDeployLocal_BWLaptop_ZCLIThatAskedForNoBuildIsToldInItsOwnWords(t *testing.T) {
+	mock := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "app"}}).
+		WithServiceAppVersions("svc-1", []platform.AppVersionEvent{{ID: "av-colleague", ServiceStackID: "svc-1", Sequence: 9, Status: platform.AppVersionStatusActive.Status(), Build: &platform.BuildInfo{}}})
+	defer OverrideRunnerForTest(&mockRunner{runResults: []runResult{{stderr: "Error: upload refused\n", err: fmt.Errorf("exit status 1")}}})()
+
+	result, err := DeployLocal(t.Context(), mock, "proj-1", localTestAuth(), "app", "", tmpWithZeropsYml(t), "")
+	var pe *platform.PlatformError
+	if !errorAs(err, &pe) || !strings.Contains(pe.Error()+pe.Diagnostic, "upload refused") {
+		t.Fatalf("DeployLocal = %+v, %v, want zcli's own error", result, err)
+	}
+}
+
 func TestDeployLocal_NoTargetService(t *testing.T) {
 	mock := platform.NewMock()
 	mr := &mockRunner{}

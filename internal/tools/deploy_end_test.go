@@ -189,8 +189,11 @@ func newDeployEndProject(t *testing.T, end deployEnd, stateDir string) *deployEn
 	line := func(tag, message string) *platform.MockLogFetcher {
 		return platform.NewMockLogFetcher().WithEntries([]platform.LogEntry{{ID: message, Facility: "local0", Severity: "Error", Timestamp: stamp, Tag: tag, Message: message}})
 	}
+	builds := platform.NewMockLogFetcher().WithEntries([]platform.LogEntry{
+		{ID: "own", Facility: "local0", Severity: "Error", Timestamp: stamp, Tag: "zbuilder@av-1", Message: "error: the build's"},
+		{ID: "old", Facility: "local0", Severity: "Error", Timestamp: stamp, Tag: "zbuilder@av-old", Message: "error: an older build's"}})
 	return &deployEndProject{end: end, stateDir: stateDir, client: client, logs: standupLogSource{
-		"": line("zbuilder@av-1", "error: the build's"), "svc-dev": line("", "error: the container's"), "svc-stage": line("", "error: the container's"), "svc-pool": line("", "error: the container's"),
+		"": builds, "svc-dev": line("", "error: the container's"), "svc-stage": line("", "error: the container's"), "svc-pool": line("", "error: the container's"),
 	}}
 }
 
@@ -286,8 +289,11 @@ func (deployEndZCLI) LookPath(string) (string, error) { return "/usr/local/bin/z
 func (z deployEndZCLI) Run(context.Context, []string, string, ...string) (stdout, stderr string, err error) {
 	z.pushed()
 	status := platform.ReadVersionStatus(z.end.word)
-	if z.end.push != pushWent || z.end.failedPipeline || status.Failed() || status.Cancelled() || status.InProgress() {
+	switch {
+	case z.end.word == "":
 		return "", deployEndWords, errors.New("exit status 1")
+	case z.end.push != pushWent || z.end.failedPipeline || status.Failed() || status.Cancelled() || status.InProgress():
+		return "", "Deploying service\n" + deployEndWords, errors.New("exit status 1")
 	}
 	return "", "", nil
 }
@@ -500,6 +506,7 @@ func TestDeployEnds_DECause_EveryDoorNamesTheSame(t *testing.T) {
 
 // DE-TABLE — Every door tells an end as stored.
 // witness: internal/tools/deploy_end.go | version.Status.String(), string(phase) → version.Status.String(), ""
+// witness: internal/ops/deploy_rollback.go | ServiceStackID: r.Result.TargetServiceID, Build: → ID: r.Result.AppVersionID, ServiceStackID: r.Result.TargetServiceID, Build:
 func TestDeployEnds_DETable_EveryDoorTellsAnEndAsStored(t *testing.T) {
 	const file = "testdata/deploy_ends.jsonl"
 	var now strings.Builder

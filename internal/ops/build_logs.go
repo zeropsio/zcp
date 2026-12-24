@@ -425,7 +425,7 @@ func FetchVersionRuntimeLogs(ctx context.Context, client platform.Client, fetche
 
 // logContainer names the container that wrote a line. Zerops serves a line with
 // its container's hostname and mostly without the container's id.
-func logContainer(e platform.LogEntry) string { return cmp.Or(e.ContainerID, e.Container) }
+func logContainer(e platform.LogEntry) string { return cmp.Or(e.Container, e.ContainerID) }
 
 // containerClockSkew bounds how early a container may stamp its first line
 // before the platform's creation anchor and still be the version's container.

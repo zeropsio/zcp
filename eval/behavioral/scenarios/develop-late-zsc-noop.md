@@ -50,7 +50,7 @@ notableFriction:
       start."
     suspectedCauses:
       - "internal/content/atoms/develop-dynamic-runtime-start-container.md (dev-mode start: convention not surfaced at bootstrap/first-write time)"
-      - "internal/tools/dev_server_migrate.go superviseNewDevSetup (the first deploy writes the supervisor's run.start)"
+      - "internal/tools/dev_server_migrate.go superviseDevSetup (the first deploy writes the supervisor's run.start)"
 ---
 
 Set up a small Node.js API for me on Zerops as service `api`, dev-only — I want to iterate on the code live, no stage, no production yet. Use project `{{projectId}}`. Once it's running, make `GET /` return `200` with a body containing the literal text `zsc-noop-ready`.

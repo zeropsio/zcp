@@ -897,7 +897,7 @@ Deploy modes (self-deploy vs cross-deploy) are orthogonal to workflow modes and 
 - `ACTIVE` → pass
 - `BUILD_FAILED`, `BUILD_VALIDATION_FAILED`, `PREPARING_RUNTIME_FAILED` → fail with the build's log
 - `DEPLOY_FAILED` → fail with the runtime log: the new container did not start
-- `CANCELED` → no failed phase and no log: a person stopped the deploy
+- `CANCELED` → no failed phase: a person stopped the deploy. The build's log goes with it when there was a build
 - Subdomain access check for services with ports
 
 `JavaScript heap out of memory` in build logs is a build memory failure
