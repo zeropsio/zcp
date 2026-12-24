@@ -1186,6 +1186,7 @@ func TestPlanNewPart_NPWords_ThePersonIsNeverHandedAFileOrACommand(t *testing.T)
 // witness: internal/tools/draft_dropped_pool.go | if err := workflow.DeleteServiceMeta(stateDir, m.Hostname); err != nil { → if err := error(nil); err != nil {
 // witness: internal/tools/draft_dropped_pool.go | fresh, err := hqc.ReadMate(hq.MatePartChanges).Changes(repo) → fresh, err := changes, error(nil)
 // witness: internal/tools/draft_dropped_pool.go | return nil, err → return nil, nil
+// witness: internal/tools/draft_dropped_pool.go | if live[i].ID != m.DevPool.ServiceID { → if false {
 // witness: internal/tools/draft_dropped_pool.go | if c.State != hq.ChangeClosed || c.Branch == "" || len(closed) == len(dropped) { → if c.State != hq.ChangeClosed || c.Branch == "" {
 func TestDroppedDraftPools_NPDropped_AClosedDraftsNewPoolIsDeleted(t *testing.T) {
 	t.Parallel()
@@ -1264,6 +1265,13 @@ func TestDroppedDraftPools_NPDropped_AClosedDraftsNewPoolIsDeleted(t *testing.T)
 	}
 	if err := os.Remove(broken); err != nil {
 		t.Fatal(err)
+	}
+	// A service somebody made under the pool's name since: only the recorded
+	// id is the pool's.
+	reused := platform.NewMock().WithProject(&platform.Project{ID: labMate}).WithServices([]platform.ServiceStack{liveRuntime("svc-somebodys", "sitepool", "swarm@1")})
+	if lines := droppedDraftPoolsTurn(t.Context(), reused, labMate, lab.stateDir, hqc, stateOf(dropped, again(hq.ChangeClosed))); reused.CallCount("DeleteService") != 0 ||
+		len(lines) != 1 || !strings.Contains(lines[0], "sitepool is kept") {
+		t.Fatalf("lines = %q, %d deletes: want another service of the pool's name kept and said", lines, reused.CallCount("DeleteService"))
 	}
 	closed := clientOf()
 	lines := droppedDraftPoolsTurn(t.Context(), closed, labMate, lab.stateDir, hqc, stateOf(dropped, again(hq.ChangeClosed)))
