@@ -86,7 +86,7 @@ func walkBrowserSteps(ctx context.Context, steps [][]string, run browserStepExec
 			break
 		}
 	}
-	w.noteOpening(results)
+	w.noteOpening(ctx, results)
 	out, err := json.Marshal(results)
 	if err != nil {
 		return "", w.stderr.String(), w.truncated, fmt.Errorf("marshal steps: %w", err)
@@ -220,14 +220,18 @@ func (w *browserWalk) rememberFailure(step *BrowserStepResult) {
 }
 
 // noteOpening says on the walk's open step what the page's observer saw of the
-// opening: a page of very many scripts, and one opened a second time.
-func (w *browserWalk) noteOpening(results []BrowserStepResult) {
+// opening: a page of very many scripts, one drawn slowly, and one opened a
+// second time.
+func (w *browserWalk) noteOpening(ctx context.Context, results []BrowserStepResult) {
 	opened := slices.IndexFunc(results, func(r BrowserStepResult) bool { return isCommand(r.Command, browserCmdOpen) })
 	if w.page.session == nil || opened < 0 {
 		return
 	}
 	if many := w.page.session.manyScripts(); many != "" {
 		results[opened].Note = joinBrowserNote(results[opened].Note, many)
+	}
+	if slow := w.page.session.drewSlowly(ctx); slow != "" {
+		results[opened].Note = joinBrowserNote(results[opened].Note, slow)
 	}
 	if w.reopened {
 		results[opened].Note = joinBrowserNote(results[opened].Note, browserReopened)

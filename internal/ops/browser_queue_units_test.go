@@ -23,7 +23,7 @@ type queueRunner struct {
 
 func (*queueRunner) LookPath() (string, error) { return "/fake/agent-browser", nil }
 
-func (q *queueRunner) Acquire(context.Context, string) (BrowserTurn, error) {
+func (q *queueRunner) Acquire(context.Context, BrowserAsk) (BrowserTurn, error) {
 	if q.err != nil {
 		return BrowserTurn{Queue: q.queue, Why: q.why}, q.err
 	}
@@ -38,7 +38,7 @@ func (*queueRunner) Run(context.Context, string, time.Duration, []bool) (string,
 func TestBrowserQueue_BQWait_AQueuedCallSaysItsWaitAndWhoItWaitedBehind(t *testing.T) {
 	call := filepath.Join(t.TempDir(), "default.call")
 	synctest.Test(t, func(t *testing.T) {
-		alone, err := waitBrowserTurn(context.Background(), func() (bool, error) { return true, nil }, call)
+		alone, err := waitBrowserTurn(context.Background(), browserQueueLimit, func() (bool, error) { return true, nil }, call)
 		if err != nil || alone.Waited != 0 || alone.Behind != nil {
 			t.Errorf("a call that took the browser at once: %+v, %v; want no wait", alone, err)
 		}
@@ -51,7 +51,7 @@ func TestBrowserQueue_BQWait_AQueuedCallSaysItsWaitAndWhoItWaitedBehind(t *testi
 		}
 		got := make(chan BrowserQueue, 1)
 		go func() {
-			q, err := waitBrowserTurn(context.Background(), func() (bool, error) { return !held.Load(), nil }, call)
+			q, err := waitBrowserTurn(context.Background(), browserQueueLimit, func() (bool, error) { return !held.Load(), nil }, call)
 			if err != nil {
 				t.Errorf("queued call: %v", err)
 			}
@@ -96,7 +96,7 @@ func TestBrowserQueue_BQBusy_ACallWhoseTurnDidNotComeSaysItStoodInAQueue(t *test
 		time.AfterFunc(60*time.Second, func() { publish("toolu_second") })
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
 		defer cancel()
-		_, err := waitBrowserTurn(ctx, func() (bool, error) { return false, nil }, path)
+		_, err := waitBrowserTurn(ctx, browserQueueLimit, func() (bool, error) { return false, nil }, path)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("err = %v, want the deadline", err)
 		}
@@ -105,11 +105,89 @@ func TestBrowserQueue_BQBusy_ACallWhoseTurnDidNotComeSaysItStoodInAQueue(t *test
 				t.Errorf("error = %q, want it to say %q", err, want)
 			}
 		}
-		_, err = waitBrowserTurn(ctx, func() (bool, error) { return false, nil }, path+".none")
+		_, err = waitBrowserTurn(ctx, browserQueueLimit, func() (bool, error) { return false, nil }, path+".none")
 		if err == nil || !strings.Contains(err.Error(), "another call holds the browser") {
 			t.Errorf("error = %v, want a holder without an id called another call", err)
 		}
 	})
+}
+
+// turnRunner gets its turn through waitBrowserTurn once held passed, and keeps
+// how much time its walk was given.
+type turnRunner struct {
+	held   time.Duration
+	call   string
+	left   time.Duration
+	walked bool
+}
+
+func (*turnRunner) LookPath() (string, error) { return "/fake/agent-browser", nil }
+
+func (r *turnRunner) Acquire(ctx context.Context, ask BrowserAsk) (BrowserTurn, error) {
+	free := time.Now().Add(r.held)
+	queue, err := waitBrowserTurn(ctx, ask.Queue, func() (bool, error) { return !time.Now().Before(free), nil }, r.call)
+	return BrowserTurn{Release: func(bool) (string, error) { return "", nil }, Queue: queue}, err
+}
+
+func (r *turnRunner) Run(ctx context.Context, _ string, _ time.Duration, _ []bool) (string, string, bool, error) {
+	deadline, _ := ctx.Deadline()
+	r.left, r.walked = time.Until(deadline), true
+	return `[]`, "", false, nil
+}
+
+// BQ-LIMIT — a call waited 99 s of its 120 s behind another builder's and was
+// cut 21 s into its walk; two more waited 166 s and 233 s and never ran.
+// witness: internal/ops/browser.go | acquireStart.Add(turn.Queue.Waited).Add(timeout) → acquireStart.Add(timeout)
+// witness: internal/ops/browser.go | cmp.Or(input.Queue, browserQueueLimit) → cmp.Or(input.Queue, timeout)
+// witness: internal/ops/verify_render.go | 		Queue:          browserRenderTimeoutSeconds * time.Second, → 		Queue:          0 * time.Second,
+func TestBrowserQueue_BQLimit_ACallsOwnLimitStartsWithItsTurn(t *testing.T) {
+	call := filepath.Join(t.TempDir(), "default.call")
+	batch := func(ctx context.Context) error {
+		_, err := BrowserBatch(ctx, BrowserBatchInput{URL: "https://example.com"})
+		return err
+	}
+	for _, tc := range []struct {
+		name string
+		held time.Duration
+		ask  func(ctx context.Context) error
+		// left is what the walk is given, 0 for a call whose turn never came
+		// after waited.
+		left, waited time.Duration
+	}{
+		{name: "the browser is free", ask: batch, left: 120 * time.Second},
+		{name: "freed after 99 s", held: 99 * time.Second, ask: batch, left: 120 * time.Second},
+		{name: "freed after 233 s", held: 233 * time.Second, ask: batch, left: 120 * time.Second},
+		{name: "never freed", held: time.Hour, ask: batch, waited: 300 * time.Second},
+		{name: "never freed, a short call", held: time.Hour, waited: 300 * time.Second, ask: func(ctx context.Context) error {
+			_, err := BrowserBatch(ctx, BrowserBatchInput{URL: "https://example.com", TimeoutSeconds: 10})
+			return err
+		}},
+		{name: "never freed, a verify's look at the page", held: time.Hour, waited: 30 * time.Second, ask: func(ctx context.Context) error {
+			_, _, _ = renderHTTPRoot(ctx, "https://example.com")
+			return context.DeadlineExceeded
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				runner := &turnRunner{held: tc.held, call: call}
+				defer OverrideBrowserRunnerForTest(runner)()
+				begun := time.Now()
+				err := tc.ask(t.Context())
+				if runner.left != tc.left || runner.walked != (tc.left > 0) {
+					t.Errorf("the walk ran: %v, with %v, want %v", runner.walked, runner.left, tc.left)
+				}
+				if tc.left > 0 {
+					if err != nil {
+						t.Errorf("err = %v", err)
+					}
+					return
+				}
+				if waited := time.Since(begun); waited != tc.waited || !errors.Is(err, context.DeadlineExceeded) {
+					t.Errorf("gave up after %v with %v, want %v and the queue's limit", waited, err, tc.waited)
+				}
+			})
+		})
+	}
 }
 
 // witness: internal/ops/browser.go | 	record.HandBack = browserHandBack(reuse, isolation, err) → 	record.HandBack = ""

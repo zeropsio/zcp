@@ -10,7 +10,7 @@ import (
 
 var errBrowserNeedsLinux = errors.New("the managed browser requires a Linux systemd container")
 
-func (execBrowserRunner) Acquire(context.Context, string) (BrowserTurn, error) {
+func (execBrowserRunner) Acquire(context.Context, BrowserAsk) (BrowserTurn, error) {
 	return BrowserTurn{}, errBrowserNeedsLinux
 }
 

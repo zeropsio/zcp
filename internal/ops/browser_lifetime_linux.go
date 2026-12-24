@@ -69,11 +69,14 @@ func (h browserHost) step(ctx context.Context, args []string) (string, string, e
 	return out.String(), errBuf.String(), err
 }
 
-func (execBrowserRunner) Acquire(ctx context.Context, isolation string) (BrowserTurn, error) {
-	unlock, queue, err := waitBrowserLock(ctx, browserLockPath, browserCallPath)
+func (execBrowserRunner) Acquire(ctx context.Context, ask BrowserAsk) (BrowserTurn, error) {
+	unlock, queue, err := waitBrowserLock(ctx, ask.Queue, browserLockPath, browserCallPath)
 	if err != nil {
 		return BrowserTurn{Queue: queue}, err
 	}
+	isolation, budget := ask.Isolation, ask.Limit
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
 	// The call's turn starts here; a call that died in its own leaves its
 	// file behind, which names nobody now.
 	since := time.Now()
@@ -88,10 +91,6 @@ func (execBrowserRunner) Acquire(ctx context.Context, isolation string) (Browser
 	stateDir := ""
 	if browserKeepsSignIn(isolation, h.home) {
 		stateDir = browserStateDir(h.home)
-	}
-	budget := browserDefaultTimeout
-	if deadline, ok := ctx.Deadline(); ok {
-		budget = time.Until(deadline)
 	}
 	warm, state, err := readWarmBrowser(ctx)
 	if err != nil {

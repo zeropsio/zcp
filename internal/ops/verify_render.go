@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -26,7 +27,7 @@ const (
 	// browserConsoleEntryCap caps each surfaced error message. Stack
 	// traces from minified frontends can be tens of KiB on their own.
 	browserConsoleEntryCap = 500
-	// browserRenderTimeoutSeconds bounds the agent-browser walk that
+	// browserRenderTimeoutSeconds bounds the wait for the browser, and the walk, that
 	// the verify path spawns as best-effort enhancement. Short enough
 	// that a wedged renderer does not block the verify response;
 	// BrowserBatch's own deadline-recovery path kicks in past this.
@@ -63,9 +64,10 @@ func renderHTTPRoot(ctx context.Context, url string) (string, []string, string) 
 		URL:            url,
 		Commands:       [][]string{{"snapshot", "-i"}, {"get", "text", "body"}},
 		TimeoutSeconds: browserRenderTimeoutSeconds,
+		Queue:          browserRenderTimeoutSeconds * time.Second,
 	})
 	if err != nil {
-		// agent-browser missing / browser busy past the deadline / unmarshal of input.
+		// agent-browser missing / browser busy past the queue's limit / unmarshal of input.
 		// Best-effort path: silent no-op.
 		return "", nil, ""
 	}

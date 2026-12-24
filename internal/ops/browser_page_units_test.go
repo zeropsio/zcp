@@ -494,7 +494,7 @@ func TestBrowserPage_BPFailed_AFailedStepCarriesThePagesEarlierFault(t *testing.
 }
 
 // witness: internal/ops/browser.go | 			sig, browserCheckWhatTookEffect, → 			sig, "",
-// witness: internal/ops/browser.go | 			timeout, runErr, len(result.Steps), browserCheckWhatTookEffect, int(browserMaxTimeout.Seconds())) → 			timeout, runErr, len(result.Steps), "", int(browserMaxTimeout.Seconds()))
+// witness: internal/ops/browser.go | 			timeout, runErr, len(result.Steps), browserCheckWhatTookEffect, retry) → 			timeout, runErr, len(result.Steps), "", retry)
 func TestBrowserPage_BPRetry_ACutCallSaysCheckWhatTookEffectFirst(t *testing.T) {
 	wedged := `[{"command":["click","#save"],"success":false,"error":"CDP command timed out: Runtime.callFunctionOn"}]`
 	for _, tc := range []struct {
@@ -856,6 +856,88 @@ func TestBrowserPage_BPFiles_APageOfHundredsOfScriptsSaysHowManyAndWhere(t *test
 				}
 				if !strings.Contains(note, tc.want) || tc.want != "" && !strings.Contains(note, "zerops://themes/dev-servers") {
 					t.Errorf("note = %q, want %q and where its mend is", note, tc.want)
+				}
+			})
+		})
+	}
+}
+
+// BP-DRAWN — three builders spent about 15 minutes finding out that a page of
+// theirs drew one frame a second; the cut call told them to ask for more time.
+// non-parallel: the existing fake DevTools connection replaces browserCDPDial.
+// witness: internal/ops/browser_cdp.go | 	if drawn < browserDrawnLong || drawn < walked/2 { → 	if drawn < walked/2 {
+// witness: internal/ops/browser_cdp.go | 	if drawn < browserDrawnLong || drawn < walked/2 { → 	if drawn < browserDrawnLong {
+// witness: internal/ops/browser_cdp.go | 	if drawn >= p.drawn { → 	if true {
+// witness: internal/ops/browser_cdp.go | 	if p.drawn == browserUnread { → 	if false {
+// witness: internal/ops/browser_cdp.go | context.WithTimeout(context.WithoutCancel(ctx), browserDrawnRead) → context.WithTimeout(ctx, browserDrawnRead)
+// witness: internal/ops/browser.go | strings.Contains(s.Note, browserDrawn) → false
+func TestBrowserPage_BPDrawn_APageChromeDrawsSlowlySaysSo(t *testing.T) {
+	const unread = -1.0
+	for _, tc := range []struct {
+		name string
+		// before and after are the GPU process's CPU seconds at the open and at
+		// the walk's end, took how long the page keeps the call.
+		before, after float64
+		took          time.Duration
+		cut           bool
+		want          string
+	}{
+		{name: "a WebGL page", before: 5, after: 39, took: 55 * time.Second, want: "34 s of CPU time in 55 s"},
+		{name: "a WebGL page that outlasts the call", before: 5, after: 90, took: time.Hour, cut: true, want: "85 s of CPU time in 120 s"},
+		{name: "drawing that is a third of the call", before: 5, after: 25, took: 60 * time.Second},
+		{name: "a short call", before: 5, after: 13, took: 8 * time.Second},
+		{name: "the drawing process started again", before: 40, after: 30, took: 50 * time.Second, want: "30 s of CPU time in 50 s"},
+		{name: "not read at the open", before: unread, after: 90, took: 55 * time.Second},
+		{name: "not read at the end", before: 5, after: unread, took: 55 * time.Second},
+		{name: "not read at the end of a cut call", before: 5, after: unread, took: time.Hour, cut: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				chrome := newFakeChrome().dialedBy(t)
+				chrome.pages["t2"] = "about:blank"
+				reads := 0
+				chrome.drawn = func() (float64, bool) {
+					reads++
+					seconds := tc.before
+					if reads > 1 {
+						seconds = tc.after
+					}
+					return seconds, seconds != unread
+				}
+				b := &tabsBrowser{tabs: []string{"t1", "t2"}, active: "t2"}
+				run := func(ctx context.Context, args []string) (string, string, error) {
+					if slices.Equal(args, []string{"get", "cdp-url"}) {
+						return `{"success":true,"data":{"cdpUrl":"ws://127.0.0.1/devtools/browser/test"}}`, "", nil
+					}
+					if slices.Equal(args, browserPaintWait) {
+						select {
+						case <-ctx.Done():
+							return "", "", ctx.Err()
+						case <-time.After(tc.took):
+						}
+					}
+					return b.run(ctx, args)
+				}
+				const limit = 120 * time.Second
+				ctx, cancel := context.WithTimeout(t.Context(), limit)
+				defer cancel()
+				steps, caller, _ := buildCanonicalBatch("https://example.invalid/", nil, "", false)
+				out, _, _, err := runCallSteps(ctx, steps, run, caller)
+				if errors.Is(err, context.DeadlineExceeded) != tc.cut {
+					t.Fatalf("walk: %v, want a cut call: %v", err, tc.cut)
+				}
+				var result BrowserBatchResult
+				_, _ = classifyRunResult(&result, out, "", err, limit)
+				at := slices.IndexFunc(result.Steps, func(s BrowserStepResult) bool { return isCommand(s.Command, browserCmdOpen) })
+				if at < 0 {
+					t.Fatalf("no open in %s", out)
+				}
+				note := result.Steps[at].Note
+				if (note != "") != (tc.want != "") || !strings.Contains(note, tc.want) {
+					t.Errorf("note = %q, want %q", note, tc.want)
+				}
+				if more := strings.Contains(result.Message, "raise timeoutSeconds"); tc.cut && more != (tc.want == "") {
+					t.Errorf("message = %q, want more time advised only without a slow drawing", result.Message)
 				}
 			})
 		})

@@ -323,6 +323,65 @@ type browserPageSession struct {
 	// from origin for the document the page shows.
 	origin  string
 	scripts map[string]int
+
+	// drawn is the CPU time Chrome's GPU process had used when the page was
+	// opened, at drawnAt; browserUnread when Chrome did not say.
+	drawn   time.Duration
+	drawnAt time.Time
+}
+
+const (
+	browserUnread = time.Duration(-1)
+	// browserDrawnRead bounds one read of the GPU process's CPU time.
+	browserDrawnRead = time.Second
+	// browserDrawnLong is the least drawing a walk names.
+	browserDrawnLong = 10 * time.Second
+)
+
+// browserDrawn heads the note of a page Chrome drew slowly.
+const browserDrawn = "this container has no graphics card, so Chrome draws on the CPU: "
+
+const browserDrawnMend = "drawing this page used %d s of CPU time in %d s. A smaller page draws faster: start the call with [\"set\",\"viewport\",\"640\",\"360\"], and ask for one view a call"
+
+// drawnSoFar is the CPU time Chrome's GPU process has used, browserUnread
+// when Chrome does not say within browserDrawnRead. It outlives ctx: a call
+// cut while its page draws is the one that asks.
+func (c *browserCDP) drawnSoFar(ctx context.Context) time.Duration {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), browserDrawnRead)
+	defer cancel()
+	var chrome struct {
+		Processes []struct {
+			Type    string  `json:"type"`
+			CPUTime float64 `json:"cpuTime"`
+		} `json:"processInfo"`
+	}
+	if c.call(ctx, "", "SystemInfo.getProcessInfo", nil, &chrome) != nil {
+		return browserUnread
+	}
+	for _, process := range chrome.Processes {
+		if process.Type == "GPU" {
+			return time.Duration(process.CPUTime * float64(time.Second))
+		}
+	}
+	return browserUnread
+}
+
+// drewSlowly is the note of a page whose drawing took browserDrawnLong and
+// half of the walk's time, "" for any other or when Chrome did not say.
+func (p *browserPageSession) drewSlowly(ctx context.Context) string {
+	if p.drawn == browserUnread {
+		return ""
+	}
+	walked := time.Since(p.drawnAt)
+	drawn := p.cdp.drawnSoFar(ctx)
+	// A GPU process that crashed counts from 0 again.
+	if drawn >= p.drawn {
+		drawn -= p.drawn
+	}
+	if drawn < browserDrawnLong || drawn < walked/2 {
+		return ""
+	}
+	return browserDrawn + fmt.Sprintf(browserDrawnMend, int(drawn.Seconds()), int(walked.Seconds()))
 }
 
 // browserModuleFault is Chrome's error for a module script that did not load
@@ -376,6 +435,7 @@ func openBrowserPage(ctx context.Context, run browserStepExec, target string) (*
 			// attached session for navigation.
 		}
 	}
+	page.drawn, page.drawnAt = cdp.drawnSoFar(ctx), time.Now()
 	return page, nil
 }
 

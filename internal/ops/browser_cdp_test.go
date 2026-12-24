@@ -43,6 +43,9 @@ type fakeChrome struct {
 	visited      []string
 	nextRequest  int
 	painted      func() bool
+	// drawn is the GPU process's CPU time, false when Chrome leaves the
+	// question unanswered; nil is a Chrome without that process.
+	drawn func() (seconds float64, answers bool)
 }
 
 type pausedNavigation struct {
@@ -202,6 +205,16 @@ func (f *fakeChrome) WriteMessage(_ context.Context, data []byte) error {
 		f.send(map[string]any{"id": nav.id, "result": map[string]any{"frameId": "F1", "loaderId": "L1"}})
 	case "Runtime.evaluate":
 		return f.evaluate(msg.ID, msg.SessionID, msg.Params)
+	case "SystemInfo.getProcessInfo":
+		processes := []map[string]any{{"type": "browser", "cpuTime": 900.0}}
+		if f.drawn != nil {
+			seconds, answers := f.drawn()
+			if !answers {
+				return nil
+			}
+			processes = append(processes, map[string]any{"type": "GPU", "cpuTime": seconds})
+		}
+		reply(map[string]any{"processInfo": processes})
 	default:
 		reply(map[string]any{})
 	}

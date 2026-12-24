@@ -169,7 +169,7 @@ func (*stubBrowserRunner) Run(_ context.Context, _ string, _ time.Duration, _ []
 	return "", "", false, nil
 }
 
-func (*stubBrowserRunner) Acquire(_ context.Context, _ string) (ops.BrowserTurn, error) {
+func (*stubBrowserRunner) Acquire(_ context.Context, _ ops.BrowserAsk) (ops.BrowserTurn, error) {
 	return ops.BrowserTurn{Release: func(bool) (string, error) { return "", nil }}, nil
 }
 

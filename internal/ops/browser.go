@@ -7,6 +7,7 @@ package ops
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -48,9 +49,13 @@ type BrowserBatchInput struct {
 	// the placeholder (browser_env.go).
 	Commands [][]string `json:"commands,omitempty"`
 
-	// TimeoutSeconds bounds the whole call, including the wait for the
-	// browser. Default 120, max 300.
+	// TimeoutSeconds bounds the call from its turn in the browser on.
+	// Default 120, max 300.
 	TimeoutSeconds int `json:"timeoutSeconds,omitempty"`
+
+	// Queue is the longest the call waits for its turn, browserQueueLimit
+	// when 0.
+	Queue time.Duration `json:"-"`
 
 	// Isolation is how much of earlier calls' history the page sees:
 	// BrowserIsolationTab (default), BrowserIsolationFreshContext or
@@ -276,13 +281,20 @@ func parseNetworkRequests(raw json.RawMessage) []NetworkRequest {
 // browserRunner abstracts the container's browser for testability.
 type browserRunner interface {
 	LookPath() (string, error)
-	// Acquire waits, until ctx ends, for the container's browser, readies it
-	// for one call at the given isolation and answers the call's turn.
-	Acquire(ctx context.Context, isolation string) (BrowserTurn, error)
+	// Acquire waits for the container's browser, readies it for the call ask
+	// describes and answers the call's turn.
+	Acquire(ctx context.Context, ask BrowserAsk) (BrowserTurn, error)
 	// Run walks the JSON [][]string batch in stdin; caller marks its caller
 	// commands. It answers with the JSON []BrowserStepResult of the steps
 	// that finished. err is set only when the walk could not finish.
 	Run(ctx context.Context, stdin string, timeout time.Duration, caller []bool) (stdout, stderr string, truncated bool, err error)
+}
+
+// BrowserAsk is what a call asks of the container's browser: Queue is the
+// longest it waits for its turn, Limit the time its turn lasts.
+type BrowserAsk struct {
+	Isolation    string
+	Queue, Limit time.Duration
 }
 
 // BrowserTurn is a call's hold of the container's browser. Release(true)
@@ -575,11 +587,6 @@ func BrowserBatch(ctx context.Context, input BrowserBatchInput) (*BrowserBatchRe
 		return nil, err
 	}
 	timeout := resolveBrowserTimeout(input.TimeoutSeconds)
-	// One deadline bounds the whole call: the wait for the browser, the
-	// walk and the paint wait inside it.
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
 	wantScreenshot := input.Screenshot || input.FullPage
 	screenshotPath, cleanupScreenshot, err := prepareScreenshotTempFile(wantScreenshot)
 	if err != nil {
@@ -608,7 +615,8 @@ func BrowserBatch(ctx context.Context, input BrowserBatchInput) (*BrowserBatchRe
 
 	record := browserCallRecord{Call: input.Call.ID, Isolation: isolation}
 	acquireStart := time.Now()
-	turn, err := browserRun.Acquire(withBrowserCall(ctx, input.Call), isolation)
+	turn, err := browserRun.Acquire(withBrowserCall(ctx, input.Call),
+		BrowserAsk{Isolation: isolation, Queue: cmp.Or(input.Queue, browserQueueLimit), Limit: timeout})
 	record.Acquire = time.Since(acquireStart)
 	// A failed acquire still says how long it queued and why it started fresh.
 	record.Queued, record.Behind, record.Why = turn.Queue.Waited, len(turn.Queue.Behind), turn.Why
@@ -617,6 +625,8 @@ func BrowserBatch(ctx context.Context, input BrowserBatchInput) (*BrowserBatchRe
 		browserCallLog(record.line())
 		return nil, fmt.Errorf("acquire browser: %w", err)
 	}
+	ctx, cancel := context.WithDeadline(ctx, acquireStart.Add(turn.Queue.Waited).Add(timeout))
+	defer cancel()
 	release, fresh, note := turn.Release, turn.Fresh, turn.Note
 	record.Fresh = fresh
 	record.FreeBefore, record.CeilingBefore = readBrowserRAM()
@@ -869,9 +879,12 @@ func classifyRunResult(result *BrowserBatchResult, stdout, stderr string, runErr
 		if strings.TrimSpace(stdout) != "" && json.Unmarshal([]byte(stdout), &result.Steps) == nil {
 			classifyStepErrors(result.Steps)
 		}
-		result.Message = fmt.Sprintf("agent-browser timed out after %s (%v); %d steps finished. The browser is recycled. "+
-			"%s Then retry with a shorter command sequence, or raise timeoutSeconds (max %ds).",
-			timeout, runErr, len(result.Steps), browserCheckWhatTookEffect, int(browserMaxTimeout.Seconds()))
+		retry := fmt.Sprintf("Then retry with a shorter command sequence, or raise timeoutSeconds (max %ds).", int(browserMaxTimeout.Seconds()))
+		if slices.ContainsFunc(result.Steps, func(s BrowserStepResult) bool { return strings.Contains(s.Note, browserDrawn) }) {
+			retry = "Then draw less, as the open step's note says: more time gives a slow drawing more frames, not faster ones."
+		}
+		result.Message = fmt.Sprintf("agent-browser timed out after %s (%v); %d steps finished. The browser is recycled. %s %s",
+			timeout, runErr, len(result.Steps), browserCheckWhatTookEffect, retry)
 		return true, true
 	}
 

@@ -10,6 +10,10 @@ import (
 // browserLockPoll is how often a waiting call retries the browser lock.
 const browserLockPoll = 50 * time.Millisecond
 
+// browserQueueLimit is how long a call waits for its turn: as long as the
+// longest call can hold the browser.
+const browserQueueLimit = browserMaxTimeout
+
 // BrowserQueue is a call's wait for the container's one browser: how long it
 // waited for the lock (0 when it took it at once) and the tool calls that held
 // the browser meanwhile, by id, in the order seen; a holder that published no
@@ -42,10 +46,12 @@ func (q BrowserQueue) busyWords(holder browserCallHolder, now time.Time) string 
 }
 
 // waitBrowserTurn retries take every browserLockPoll until it takes the
-// browser or ctx ends, reading the call file at callPath (publishBrowserCall)
-// after each refused take, and answers the call's wait: how long and behind
-// which calls.
-func waitBrowserTurn(ctx context.Context, take func() (bool, error), callPath string) (BrowserQueue, error) {
+// browser, limit passes or ctx ends, reading the call file at callPath
+// (publishBrowserCall) after each refused take, and answers the call's wait:
+// how long and behind which calls.
+func waitBrowserTurn(ctx context.Context, limit time.Duration, take func() (bool, error), callPath string) (BrowserQueue, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
 	begun := time.Now()
 	var queue BrowserQueue
 	for blocked := false; ; blocked = true {

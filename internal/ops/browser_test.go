@@ -64,11 +64,11 @@ func (f *fakeBrowserRunner) LookPath() (string, error) {
 	return "/usr/local/bin/agent-browser", nil
 }
 
-func (f *fakeBrowserRunner) Acquire(_ context.Context, isolation string) (BrowserTurn, error) {
+func (f *fakeBrowserRunner) Acquire(_ context.Context, ask BrowserAsk) (BrowserTurn, error) {
 	if f.acquireErr != nil {
 		return BrowserTurn{}, f.acquireErr
 	}
-	f.lastIsolation = isolation
+	f.lastIsolation = ask.Isolation
 	return BrowserTurn{Release: func(reuse bool) (string, error) {
 		f.mu.Lock()
 		defer f.mu.Unlock()

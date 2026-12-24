@@ -12,8 +12,8 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// browserShotTimeoutSeconds bounds one page ShootPage pictures: the wait for
-// the browser, the open and the screenshot.
+// browserShotTimeoutSeconds bounds one page ShootPage pictures: the open and
+// the screenshot.
 const browserShotTimeoutSeconds = 60
 
 // browserShotStatusProbe answers the HTTP status of the page's own document

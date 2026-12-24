@@ -25,11 +25,11 @@ type lockingRunner struct {
 
 func (*lockingRunner) LookPath() (string, error) { return "/fake/agent-browser", nil }
 
-func (l *lockingRunner) Acquire(ctx context.Context, _ string) (BrowserTurn, error) {
+func (l *lockingRunner) Acquire(ctx context.Context, ask BrowserAsk) (BrowserTurn, error) {
 	if l.onAcquire != nil {
 		l.onAcquire()
 	}
-	unlock, queue, err := waitBrowserLock(ctx, l.lock, l.call)
+	unlock, queue, err := waitBrowserLock(ctx, ask.Queue, l.lock, l.call)
 	if err != nil {
 		return BrowserTurn{}, err
 	}
@@ -201,64 +201,5 @@ func TestBrowserBatch_CtxCancelWhileLockHeld(t *testing.T) {
 		}
 		close(release)
 		<-done
-	})
-}
-
-// TestBrowserBatch_WaitEndsAtTheCallDeadline pins that queue time counts
-// against timeoutSeconds: a caller that cannot get the browser before its
-// own deadline gets "the browser is busy", not an endless wait.
-func TestBrowserBatch_WaitEndsAtTheCallDeadline(t *testing.T) {
-	lock := filepath.Join(t.TempDir(), "lock")
-	unlock, _, err := waitBrowserLock(context.Background(), lock, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer unlock()
-	defer OverrideBrowserRunnerForTest(&lockingRunner{lock: lock})()
-
-	synctest.Test(t, func(t *testing.T) {
-		const budget = 200 * time.Millisecond
-		ctx, cancel := context.WithTimeout(context.Background(), budget)
-		defer cancel()
-		start := time.Now()
-		_, err := BrowserBatch(ctx, BrowserBatchInput{URL: "https://example.com"})
-		if err == nil || !strings.Contains(err.Error(), "busy") || !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("want a busy error at the deadline, got %v", err)
-		}
-		if waited, want := time.Since(start), budget-budget/6; waited != want {
-			t.Errorf("waited %v, want %v of virtual time", waited, want)
-		}
-	})
-}
-
-// TestBrowserBatch_LateWaiterAnswersBusyWithoutTouchingTheBrowser pins that a
-// waiting call gives up while a sixth of its time is left: one that got the
-// browser with too little time would be cut mid-walk and recycle the warm
-// browser everyone shares, so it answers busy and never runs.
-func TestBrowserBatch_LateWaiterAnswersBusyWithoutTouchingTheBrowser(t *testing.T) {
-	lock := filepath.Join(t.TempDir(), "lock")
-	unlock, _, err := waitBrowserLock(context.Background(), lock, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer unlock()
-	var runs atomic.Int32
-	defer OverrideBrowserRunnerForTest(&lockingRunner{lock: lock, onRun: func() { runs.Add(1) }})()
-
-	synctest.Test(t, func(t *testing.T) {
-		const budget = time.Second
-		ctx, cancel := context.WithTimeout(context.Background(), budget)
-		defer cancel()
-		start := time.Now()
-		_, err := BrowserBatch(ctx, BrowserBatchInput{URL: "https://example.com"})
-		if err == nil || !strings.Contains(err.Error(), "busy") {
-			t.Fatalf("want a busy error, got %v", err)
-		}
-		if runs.Load() != 0 {
-			t.Error("a late waiter must not run on the browser")
-		}
-		if waited, want := time.Since(start), budget-budget/6; waited != want {
-			t.Errorf("waited %v, want %v of virtual time", waited, want)
-		}
 	})
 }

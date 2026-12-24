@@ -264,7 +264,7 @@ type fullPageRunner struct {
 }
 
 func (fullPageRunner) LookPath() (string, error) { return "/fake/agent-browser", nil }
-func (fullPageRunner) Acquire(context.Context, string) (ops.BrowserTurn, error) {
+func (fullPageRunner) Acquire(context.Context, ops.BrowserAsk) (ops.BrowserTurn, error) {
 	return ops.BrowserTurn{Release: func(bool) (string, error) { return "", nil }}, nil
 }
 

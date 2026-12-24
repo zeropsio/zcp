@@ -972,9 +972,9 @@ ends; a caller's `window`, `tab new`, `tab close` and their aliases are stripped
 base tab is always the first, and a caller's tab list or switch reaches only the call's
 tabs (**A call's popups** below). A deadline, cancel, fork exhaustion, unanswered step, CDP wedge or failed
 cleanup stops the service instead; the stop has its own bound, so a cleanup that hung
-on a spinning tab cannot spend it. A waiting call gives up while a sixth of its time
-is left and answers busy, with how long it stood in the queue and which call holds the
-browser, without touching it, so a late waiter is never cut mid-walk. The unit caps memory at 75% of the container's ceiling at its start and
+on a spinning tab cannot spend it. A waiting call's own limit starts with its turn: it waits
+at most 300 s (a verify's look at the page 30 s), then answers busy, with how long it stood
+in the queue and which call holds the browser, without touching it. The unit caps memory at 75% of the container's ceiling at its start and
 sets `OOMScoreAdjust=1000`, so Chrome, not the agent, is the first to die of memory.
 
 Each step answers agent-browser's own `error` text verbatim with an `errorKind` beside it:

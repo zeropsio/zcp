@@ -29,7 +29,7 @@ func (browserAnnotationStub) LookPath() (string, error) { return "/fake/agent-br
 func (browserAnnotationStub) Run(_ context.Context, _ string, _ time.Duration, _ []bool) (string, string, bool, error) {
 	return "", "", false, nil
 }
-func (browserAnnotationStub) Acquire(_ context.Context, _ string) (ops.BrowserTurn, error) {
+func (browserAnnotationStub) Acquire(_ context.Context, _ ops.BrowserAsk) (ops.BrowserTurn, error) {
 	return ops.BrowserTurn{Release: func(bool) (string, error) { return "", nil }}, nil
 }
 

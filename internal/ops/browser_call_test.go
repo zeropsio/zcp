@@ -17,7 +17,7 @@ type callRunner struct {
 
 func (*callRunner) LookPath() (string, error) { return "/fake/agent-browser", nil }
 
-func (c *callRunner) Acquire(ctx context.Context, _ string) (BrowserTurn, error) {
+func (c *callRunner) Acquire(ctx context.Context, _ BrowserAsk) (BrowserTurn, error) {
 	c.held = browserCallOf(ctx)
 	return BrowserTurn{Release: func(bool) (string, error) { return "", nil }}, nil
 }
@@ -146,7 +146,7 @@ func TestPublishBrowserCall_ReplacesThePathInOneRename(t *testing.T) {
 
 // A batch hands the agent's call to the browser's turn, which publishes it
 // as the holder.
-// witness: internal/ops/browser.go | browserRun.Acquire(withBrowserCall(ctx, input.Call), isolation) → browserRun.Acquire(ctx, isolation)
+// witness: internal/ops/browser.go | browserRun.Acquire(withBrowserCall(ctx, input.Call), → browserRun.Acquire(ctx,
 func TestBrowserBatch_HandsTheCallToTheBrowsersTurn(t *testing.T) {
 	// Not parallel: overrides the package's browser runner and scale.
 	runner := &callRunner{}

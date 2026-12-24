@@ -40,7 +40,7 @@ type draftPageRunner struct {
 }
 
 func (*draftPageRunner) LookPath() (string, error) { return "/fake/agent-browser", nil }
-func (*draftPageRunner) Acquire(context.Context, string) (ops.BrowserTurn, error) {
+func (*draftPageRunner) Acquire(context.Context, ops.BrowserAsk) (ops.BrowserTurn, error) {
 	return ops.BrowserTurn{Release: func(bool) (string, error) { return "", nil }}, nil
 }
 
