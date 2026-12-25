@@ -409,7 +409,7 @@ func TestCheckLog_KL5_ReadsTheNamedReviewPartAndKeepsReadFailuresDistinct(t *tes
 }
 
 // witness: internal/tools/hq_check_log.go | b.WriteString(buildCauseWords(lines) + → b.WriteString("" +
-func TestCheckLog_KL5_ABuildLogsKnownCauseIsSaidWithItsRepair(t *testing.T) {
+func TestCheckLog_KLCAUSE_ABuildLogsKnownCauseIsSaidWithItsRepair(t *testing.T) {
 	t.Parallel()
 	client := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc", Name: "stage"}}).
 		WithServiceAppVersions("svc", []platform.AppVersionEvent{{ID: "v1"}}).
@@ -431,7 +431,7 @@ func TestCheckLog_KL5_ABuildLogsKnownCauseIsSaidWithItsRepair(t *testing.T) {
 
 // witness: internal/tools/hq_check_log.go | !p.match.MatchString(line) → false
 // witness: internal/tools/hq_check_log.go | return platform.LogLimitMax → return reviewLogLines
-func TestCheckLog_KL5_APreviewBuildLogIsSearched(t *testing.T) {
+func TestCheckLog_KLSEARCH_APreviewBuildLogIsSearched(t *testing.T) {
 	t.Parallel()
 	entries := make([]platform.LogEntry, 0, 301)
 	entries = append(entries, platform.LogEntry{Facility: "local0", Tag: "zbuilder@v1", Message: "error: failed to spawn helper thread"})
