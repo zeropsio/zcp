@@ -428,8 +428,9 @@ type ReleaseOfferParams struct {
 // release waits there, and HQ refuses the first one while main holds no code,
 // or not the project's setup. Every answer about that first time says it in
 // these words, the app's own ("put it live"): what it takes, who does it,
-// where and what it costs.
-const FirstRelease = "putting it live makes one, out of what main already holds; it merges nothing itself, so the work and the project's setup have to be on main first. A person puts it live on the project's card in Mate, one who works on this project, whose Zerops role allows creating projects and who may merge where the application limits who does: production is a new Zerops project, paid for from then on"
+// where, what it costs and that it starts with none of the application's
+// content.
+const FirstRelease = "putting it live makes one, out of what main already holds; it merges nothing itself, so the work and the project's setup have to be on main first. A person puts it live on the project's card in Mate, one who works on this project, whose Zerops role allows creating projects and who may merge where the application limits who does: production is a new Zerops project, paid for from then on, whose databases and file storage start empty. When the application has content, say so before they put it live and offer to bring it along (zerops_knowledge uri=\"zerops://playbooks/mate-application\", A release)"
 
 // ProposeRelease returns the release that waits (offer, as HQ's Mate state
 // names it; nil when nothing waits) as a release.offer proposal from the

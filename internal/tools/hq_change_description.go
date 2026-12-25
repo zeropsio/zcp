@@ -96,6 +96,9 @@ type changeDescriptionResult struct {
 	// testedAfterAccept is whether a handed-over repository is kept on GitHub:
 	// HQ opens the pull request that runs the repository's tests on Accept.
 	testedAfterAccept bool
+	// domains is what the ready answer says of the person's own domains
+	// leading to the Draft's copies (copyDomainWords).
+	domains string
 }
 
 // handoverPress is what HQ's answer to a handover says the handover started
@@ -475,6 +478,7 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 		if r.testedAfterAccept {
 			r.Message += " The repository's own tests run on GitHub only after that too: tell the person they have not run yet, and call nothing tested that you did not run here."
 		}
+		r.Message += r.domains
 		r.Message += " Leave the Draft's actions to the Mate app. End your turn."
 	case handedOver && current != nil && current.Standing.Draft == nil:
 		r.Message = prefix + ". This version is already accepted. End your turn."
@@ -858,7 +862,9 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		heard = descriptionOutcome(hqc, ref)
 	}
 	result.handover(target.Repo, workcopy.head, step, current, heard, workflow.BornOnDraft(stateDir, number), func() []topology.DevServerState {
-		return readDraftServers(ctx, deps, copies)
+		servers := readDraftServers(ctx, deps, copies)
+		result.domains = copyDomainWords(ctx, deps, copies, servers)
+		return servers
 	})
 	// callerLines after one space each, none when there are none.
 	result.Message = shotWords + workcopy.describedWords() + result.Message + strings.Join(append([]string{""}, callerLines...), " ")

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -42,7 +43,7 @@ func RegisterCheckLog(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, plat
 	}
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_check_log",
-		Description: "Read failing GitHub checks and Preview build parts on your open or merged change; a merged one's GitHub checks are those of its commit on main. Without check or setup, list both; with check, read its GitHub log, optionally from..to or matching match; with setup, read that Preview build's platform log or health observation.",
+		Description: "Read failing GitHub checks and Preview build parts on your open or merged change; a merged one's GitHub checks are those of its commit on main. Without check or setup, list both; with check, read its GitHub log; with setup, read that Preview build's platform log or health observation; from..to and match select a log's lines.",
 		Annotations: &mcp.ToolAnnotations{Title: "Read failing checks and logs", ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: boolPtr(false)},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in CheckLogInput) (*mcp.CallToolResult, any, error) {
 		if in.ExpectedHead != "" && !topology.IsCommitRef(in.ExpectedHead) {
@@ -52,8 +53,9 @@ func RegisterCheckLog(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, plat
 		if in.Check != nil && in.Setup != "" {
 			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter, "Choose either `check` or `setup`.", "")), nil, nil
 		}
-		if in.Setup != "" && (in.From != nil || in.To != nil || in.Match != nil) {
-			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter, "`from`, `to` and `match` select GitHub check logs; a Preview build returns its last lines.", "")), nil, nil
+		pick, err := logPickOf(in)
+		if err != nil {
+			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter, fmt.Sprintf("`match` is no RE2 pattern: %v.", err), "")), nil, nil
 		}
 		client, ok := openHQ(httpClient, rt)
 		if !ok {
@@ -78,7 +80,7 @@ func RegisterCheckLog(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, plat
 			return convertError(refusal), nil, nil
 		}
 		if in.Setup != "" {
-			return textResult(reviewBuildLog(ctx, platformClient, logFetcher, projectID, in.Setup, checks)), nil, nil
+			return textResult(reviewBuildLog(ctx, platformClient, logFetcher, projectID, in.Setup, checks, pick)), nil, nil
 		}
 		text := checkLogText(in.Repo, in.Change, checks, log)
 		if log == nil {
@@ -276,8 +278,70 @@ func currentBuildWords(build, failed *hq.PreviewBuild) string {
 	return b.String()
 }
 
+// logPick selects a Preview build log's lines, as from, to and match do a
+// GitHub check's; its zero value asks for the last lines.
+type logPick struct {
+	from, to int64
+	match    *regexp.Regexp
+}
+
+func logPickOf(in CheckLogInput) (logPick, error) {
+	var pick logPick
+	if in.From != nil {
+		pick.from = *in.From
+	}
+	if in.To != nil {
+		pick.to = *in.To
+	}
+	if in.Setup != "" && in.Match != nil && *in.Match != "" {
+		match, err := regexp.Compile(*in.Match)
+		if err != nil {
+			return logPick{}, err
+		}
+		pick.match = match
+	}
+	return pick, nil
+}
+
+func (p logPick) all() bool { return p.from == 0 && p.to == 0 && p.match == nil }
+
+// read is how many of a log's newest lines the pick is made from: all the
+// platform answers in one read when lines are searched.
+func (p logPick) read() int {
+	if p.all() {
+		return reviewLogLines
+	}
+	return platform.LogLimitMax
+}
+
+// words is what the answer says of lines, the newest of a log called name:
+// its last ones, or the picked ones under their numbers with the counts.
+func (p logPick) words(name string, lines []string) string {
+	if p.all() {
+		return fmt.Sprintf(" Last %s log lines:\n%s", name, strings.Join(lastLines(lines), "\n"))
+	}
+	var picked []string
+	for i, line := range lines {
+		n := int64(i + 1)
+		if n < p.from || (p.to > 0 && n > p.to) || (p.match != nil && !p.match.MatchString(line)) {
+			continue
+		}
+		picked = append(picked, fmt.Sprintf("%d: %s", n, line))
+	}
+	shown := lastLines(picked)
+	head := fmt.Sprintf(" %s log: %d lines read, %d selected, the last %d shown.", name, len(lines), len(picked), len(shown))
+	if len(lines) >= platform.LogLimitMax {
+		head += " The log is longer than one read: these are of its newest lines."
+	}
+	return strings.Join(append([]string{head}, shown...), "\n")
+}
+
+func lastLines(lines []string) []string {
+	return lines[max(0, len(lines)-reviewLogLines):]
+}
+
 // reviewBuildLog reads the setup HQ named, from the platform rather than HQ.
-func reviewBuildLog(ctx context.Context, client platform.Client, fetcher platform.LogFetcher, projectID, setup string, checks hq.ChecksAnswer) string {
+func reviewBuildLog(ctx context.Context, client platform.Client, fetcher platform.LogFetcher, projectID, setup string, checks hq.ChecksAnswer, pick logPick) string {
 	build := checks.PreviewBuild
 	if build == nil {
 		return fmt.Sprintf("No failing Preview build part for setup %s.", setup)
@@ -309,20 +373,17 @@ func reviewBuildLog(ctx context.Context, client platform.Client, fetcher platfor
 			return b.String()
 		}
 		if part.Phase == reviewPhaseDeploy {
-			return b.String() + reviewDeployLog(ctx, client, fetcher, projectID, part)
+			return b.String() + reviewDeployLog(ctx, client, fetcher, projectID, part, pick)
 		}
-		lines, err := ops.FetchVersionBuildLogs(ctx, client, fetcher, projectID, part.Service, part.AppVersionID, 100)
+		lines, err := ops.FetchVersionBuildLogs(ctx, client, fetcher, projectID, part.Service, part.AppVersionID, pick.read())
 		switch {
 		case err != nil:
 			fmt.Fprintf(&b, " The platform log could not be read: %v.", err)
 		case len(lines) == 0:
 			b.WriteString(" The platform keeps no log for this version.")
 		default:
-			b.WriteString(" Last platform log lines:")
-			lines = reviewLogWithoutBanner(lines)
-			for _, line := range lines {
-				fmt.Fprintf(&b, "\n%s", line)
-			}
+			lines = strings.Split(strings.Join(reviewLogWithoutBanner(lines), "\n"), "\n")
+			b.WriteString(pick.words("platform", lines))
 		}
 		return b.String()
 	}
@@ -332,7 +393,7 @@ func reviewBuildLog(ctx context.Context, client platform.Client, fetcher platfor
 // reviewDeployLog is the runtime log of a part whose version was built and
 // failed to deploy: its container's lines since its creation, masked as a
 // failure reason is. Its build log passed, so it does not say why.
-func reviewDeployLog(ctx context.Context, client platform.Client, fetcher platform.LogFetcher, projectID string, part hq.PreviewBuildPart) string {
+func reviewDeployLog(ctx context.Context, client platform.Client, fetcher platform.LogFetcher, projectID string, part hq.PreviewBuildPart, pick logPick) string {
 	serviceID, event, err := ops.FindVersionEvent(ctx, client, projectID, part.Service, part.AppVersionID)
 	var lines []string
 	if err == nil {
@@ -344,17 +405,18 @@ func reviewDeployLog(ctx context.Context, client platform.Client, fetcher platfo
 	case len(lines) == 0:
 		return " The platform keeps no runtime log for this version."
 	}
-	if len(lines) > reviewDeployLogLines {
-		lines = lines[len(lines)-reviewDeployLogLines:]
+	if pick.all() {
+		lines = lastLines(lines)
 	}
 	masked := ops.RedactEnvLogLine(ctx, client, projectID, &platform.ServiceStack{ID: serviceID}, strings.Join(lines, "\n"), reasonRedaction, maskReviewLogCredentials)
 	if masked == "" {
 		return " The platform's runtime log could not be masked, so it is not shown."
 	}
-	return " Last runtime log lines:\n" + masked
+	return pick.words("runtime", strings.Split(masked, "\n"))
 }
 
-const reviewDeployLogLines = 100
+// reviewLogLines is how many lines of a Preview build's log one answer shows.
+const reviewLogLines = 100
 
 // Remove the complete builder startup banner only when it begins the read;
 // a partial tail or unfamiliar output must remain available for diagnosis.

@@ -22,7 +22,7 @@ run:
 - `envVariables`, `envSecrets` and `dotEnvSecrets` in an import YAML are deprecated. Write `vault`. A service-level `envVariables` still creates the values, but each of them is readable.
 - `zerops_env` runs the preprocessor only for a value that contains `<@...>`. It stores any other value as written, so don't escape it.
 - `run.envVariables` apply from the deploy on. A service started with `startWithoutCode` doesn't have them before its first deploy.
-- Set the variable that the framework builds absolute URLs from, such as `APP_URL`, to `${zeropsSubdomain}`. It's the full `https://` address of the service. Otherwise redirects, mail links and signed URLs point to `localhost`.
+- Set the variable that the framework builds absolute URLs from, such as `APP_URL`, to `${zeropsSubdomain}`, the full `https://` address of a service with one HTTP port. With more, it holds one address per line, so write `https://<hostname>-${zeropsSubdomainHost}-<port>.prg1.zerops.app`. Otherwise redirects, mail links and signed URLs point to `localhost`.
 
 ## Services
 

@@ -363,7 +363,7 @@ func TestCheckLog_KL4_ListsReviewPartsBesideGitHub(t *testing.T) {
 }
 
 // witness: internal/tools/hq_check_log.go | if part.Setup != setup { → if part.Setup == setup {
-// witness: internal/tools/hq_check_log.go | projectID, part.Service, part.AppVersionID, 100 → projectID, part.Setup, part.AppVersionID, 100
+// witness: internal/tools/hq_check_log.go | projectID, part.Service, part.AppVersionID, pick.read()) → projectID, part.Setup, part.AppVersionID, pick.read())
 // witness: internal/tools/hq_check_log.go | if part.AppVersionID == "" { → if false {
 func TestCheckLog_KL5_ReadsTheNamedReviewPartAndKeepsReadFailuresDistinct(t *testing.T) {
 	t.Parallel()
@@ -392,7 +392,7 @@ func TestCheckLog_KL5_ReadsTheNamedReviewPartAndKeepsReadFailuresDistinct(t *tes
 			client := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc", Name: "stage"}}).
 				WithServiceAppVersions("svc", []platform.AppVersionEvent{{ID: "v1"}}).
 				WithLogAccess(&platform.LogAccess{URL: "https://logs.example"})
-			got := reviewBuildLog(context.Background(), client, tt.fetcher, "p1", tt.setup, checks)
+			got := reviewBuildLog(context.Background(), client, tt.fetcher, "p1", tt.setup, checks, logPick{})
 			for _, want := range tt.want {
 				if !strings.Contains(got, want) {
 					t.Errorf("answer %q lacks %q", got, want)
@@ -405,6 +405,48 @@ func TestCheckLog_KL5_ReadsTheNamedReviewPartAndKeepsReadFailuresDistinct(t *tes
 				t.Errorf("a part with no version was called a failed read: %q", got)
 			}
 		})
+	}
+}
+
+// witness: internal/tools/hq_check_log.go | !p.match.MatchString(line) → false
+// witness: internal/tools/hq_check_log.go | return platform.LogLimitMax → return reviewLogLines
+func TestCheckLog_KL5_APreviewBuildLogIsSearched(t *testing.T) {
+	t.Parallel()
+	entries := make([]platform.LogEntry, 0, 301)
+	entries = append(entries, platform.LogEntry{Facility: "local0", Tag: "zbuilder@v1", Message: "error: failed to spawn helper thread"})
+	for range 300 {
+		entries = append(entries, platform.LogEntry{Facility: "local0", Tag: "zbuilder@v1", Message: "Compiling"})
+	}
+	client := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc", Name: "stage"}}).
+		WithServiceAppVersions("svc", []platform.AppVersionEvent{{ID: "v1"}}).
+		WithLogAccess(&platform.LogAccess{URL: "https://logs.example"})
+	checks := hq.ChecksAnswer{PreviewBuild: &hq.PreviewBuild{State: hq.PreviewBuildFailed, Parts: []hq.PreviewBuildPart{
+		{PreviewPart: hq.PreviewPart{Repo: "code", Part: "stage", Setup: "api"}, Service: "stage", Outcome: "failed", Phase: "build", AppVersionID: "v1"},
+	}}}
+	match, two := "(?i)ERROR", int64(2)
+	for _, tt := range []struct {
+		name string
+		in   CheckLogInput
+		want string
+	}{
+		{"match", CheckLogInput{Setup: "api", Match: &match}, " platform log: 301 lines read, 1 selected, the last 1 shown.\n1: error: failed to spawn helper thread"},
+		{"range", CheckLogInput{Setup: "api", From: &two, To: &two}, " platform log: 301 lines read, 1 selected, the last 1 shown.\n2: Compiling"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pick, err := logPickOf(tt.in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := reviewBuildLog(context.Background(), client, platform.NewMockLogFetcher().WithEntries(entries), "p1", "api", checks, pick)
+			if !strings.HasSuffix(got, tt.want) {
+				t.Errorf("answer %q lacks %q", got, tt.want)
+			}
+		})
+	}
+	bad := "("
+	if _, err := logPickOf(CheckLogInput{Setup: "api", Match: &bad}); err == nil {
+		t.Error("a pattern that is no RE2 was taken")
 	}
 }
 
@@ -425,7 +467,7 @@ func TestCheckLog_KLDeployLog_ADeployFailureReadsItsRuntimeLog(t *testing.T) {
 		{Facility: "local0", Tag: "zbuilder@v1", Timestamp: "2026-11-26T19:59:00Z", ContainerID: "builder", Message: "build finished"},
 		{Facility: "local0", Tag: "api", Timestamp: "2026-11-26T20:00:05Z", ContainerID: "runtime", Message: "panic: connect https://user:hunter2@db.example refused"},
 	})
-	got := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks)
+	got := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks, logPick{})
 	for _, want := range []string{"phase deploy", "Last runtime log lines:", "panic: connect", "Repair the app in the Draft",
 		"dev copies stay through a failed build", "acquire the Draft's branch again", "hand over an empty commit", "builds the repair with no new press"} {
 		if !strings.Contains(got, want) {
@@ -433,7 +475,7 @@ func TestCheckLog_KLDeployLog_ADeployFailureReadsItsRuntimeLog(t *testing.T) {
 		}
 	}
 	checks.PreviewBuild.Origin = hq.PreviewBuildRebuild
-	if rebuilt := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks); !strings.Contains(rebuilt, "builds the repair with no new press") {
+	if rebuilt := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks, logPick{}); !strings.Contains(rebuilt, "builds the repair with no new press") {
 		t.Errorf("a Rebuild's failure, which keeps the Accept, asks for no repair: %q", rebuilt)
 	}
 	for _, absent := range []string{"build finished", "hunter2"} {
@@ -488,7 +530,7 @@ func TestCheckLog_KL7_LabelsTheLogWithItsOwnHead(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_check_log.go | lines = reviewLogWithoutBanner(lines) → lines = append([]string{}, lines...)
+// witness: internal/tools/hq_check_log.go | strings.Join(reviewLogWithoutBanner(lines), "\n") → strings.Join(lines, "\n")
 func TestCheckLog_KL8_OmitsTheCompleteStartupBanner(t *testing.T) {
 	t.Parallel()
 	const recordedLog = `BUILD appVersionId: yZHABS53Q9AQ3B9rW2vz6A
@@ -555,7 +597,7 @@ source, and unpacking it on the container.
 				WithLogAccess(&platform.LogAccess{URL: "https://logs.example"})
 			fetcher := platform.NewMockLogFetcher().WithEntries([]platform.LogEntry{{Facility: "local0", Tag: "zbuilder@v1", Message: tc.log}})
 			checks := hq.ChecksAnswer{PreviewBuild: &hq.PreviewBuild{Parts: []hq.PreviewBuildPart{{PreviewPart: hq.PreviewPart{Repo: "code", Part: "stage", Setup: "api", Role: topology.PreviewChanged}, Service: "stage", Phase: "build", AppVersionID: "v1", Reason: "failed"}}, Repos: []hq.BuildRepo{{Repo: "code", Head: "head"}}}}
-			got := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks)
+			got := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks, logPick{})
 			const prefix = " Last platform log lines:\n"
 			_, body, found := strings.Cut(got, prefix)
 			if !found || body != tc.want {
