@@ -12,6 +12,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/ops/inventory"
 	"github.com/zeropsio/zcp/internal/ops/wiring"
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -85,6 +86,51 @@ func giveStageCalls(stages []bundle.GroupStage, m *workflow.ServiceMeta, metas [
 			stages[i].ServiceEnvs = append(stages[i].ServiceEnvs, bundle.ProjectEnvVar{Key: name, Value: calls[name]})
 		}
 	}
+}
+
+// mainStageCalls are, by stage, the stageCalls of the plan's parts whose stages
+// this birth imports to run main's code at once: main holds every setup, so no
+// Draft and no recipe brings their calls, and the first build would run without
+// them. Each is written for this project: the public address of a part born
+// beside it is spelled out, since that part's own subdomain variable exists only
+// after its first deploy. Nil for a main with no code of its own.
+func (b *pooledBirth) mainStageCalls(ctx context.Context, parts []pooledPlanPart, live map[string]*platform.ServiceStack) map[string]map[string]string {
+	body := b.main.zeropsYaml
+	if body == "" || b.draft != nil {
+		return nil
+	}
+	// Metas that do not read leave the plan's own parts to be called.
+	metas, _ := workflow.ListServiceMetas(b.d.batch.stateDir)
+	names := wiring.Names{Parts: appParts(metas, b.appID)}
+	if project, err := b.d.batch.client.GetProject(ctx, b.d.batch.projectID); err == nil && project != nil {
+		services := make([]platform.ServiceStack, 0, len(live))
+		for _, hostname := range slices.Sorted(maps.Keys(live)) {
+			services = append(services, *live[hostname])
+		}
+		names.SubdomainHost = ops.ProjectSubdomainHost(ctx, b.d.batch.client, project.SubdomainHost, services)
+	}
+	place := wiring.Place{Rows: map[string]wiring.Row{}}
+	for _, p := range parts {
+		if !slices.Contains(names.Parts, p.stage) {
+			names.Parts = append(names.Parts, p.stage)
+		}
+		row := wiring.Row{Host: p.stage, Addresses: map[int]string{}}
+		for _, port := range ops.SetupHTTPPorts(body, p.part, p.stageType) {
+			if address := ops.BuildSubdomainURL(p.stage, names.SubdomainHost, port); address != "" {
+				row.Addresses[port] = address
+			}
+		}
+		place.Rows[p.stage] = row
+	}
+	out := map[string]map[string]string{}
+	for _, p := range parts {
+		calls := stageCalls(body, p.pool, topology.StageRef{Hostname: p.stage, SetupName: p.part}, names, nil)
+		for name, value := range calls {
+			calls[name] = names.Wire(value, place)
+		}
+		out[p.stage] = calls
+	}
+	return out
 }
 
 // appParts are the hostnames of the main's previews of app's pairs.

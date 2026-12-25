@@ -3177,9 +3177,11 @@ pipeline builds it, so an address a build bakes in is the preview's; its vault v
 each of its builds (*The service*). The copy lives for the deploy alone; zcp writes nothing into any
 repository. A stage has its own variables, not its pool's. While the project does not run it yet (a part a
 change adds, or every part of a first import, whose recipe repository is still empty), no service holds
-them, so the calls its pool's setup declares are its calls: zcp gives them to its Preview, and writes
-them into the entries it composes, each wired to its place
-(`TestStageCalls_SCCalls_AStageIsBornWithTheCallsItsPoolDeclares`,
+them, so the calls its pool's setup declares are its calls: zcp gives them to its Preview, writes
+them into the entries it composes, each wired to its place, and imports a stage with them where `main`
+already holds the parts' setups and runs at once, with no Draft and no recipe before it
+(`TestPooledPlan_PPMainCalls_AStageBuiltFromMainIsBornWithItsCalls`,
+`TestStageCalls_SCCalls_AStageIsBornWithTheCallsItsPoolDeclares`,
 `TestPreviewVault_NPBornCalls_AStandInHasTheCallsItsPoolDeclares`,
 `TestGroupRecipeInputs_RCStageCalls_AStageNotRunYetIsBornWithItsCalls`). Once it runs, a hand-over whose pool
 calls a part nothing on its stage names is refused with the variable to set there (HC-CALLER,

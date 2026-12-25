@@ -74,6 +74,9 @@ type pooledBirth struct {
 	// main is what the birth read of the repository's main, which the
 	// person's first message is said from (birthOf).
 	main birthMain
+	// appID is the application the parts are born into: its other parts are
+	// what theirs may call (mainStageCalls).
+	appID string
 	// named is the repository addresses the bootstrap's task names: their
 	// code comes in before anything is built (originNamedFirst).
 	named []namedAddress
@@ -661,6 +664,7 @@ func (b *pooledBirth) ensurePooledParts(ctx context.Context, parts []pooledPlanP
 	if err != nil {
 		return standupResponse{}, err
 	}
+	b.appID = appID
 	b.timings.RepositoryMs, phase = time.Since(phase).Milliseconds(), time.Now()
 	if err := b.seedOrCheckMain(ctx, hqc, appID, repository, parts, schemas); err != nil {
 		return standupResponse{}, err
@@ -1645,7 +1649,8 @@ func pushSeed(ctx context.Context, scratch *hq.Scratch, opened hq.OpenedChange, 
 // makes it, of every part's pool (the one PoolStanza, at the scale of the
 // project's other part pools: siblingPoolScale) and stage (the part's
 // type, with its memory minimum supplied by ops.Import). Its first build is
-// the commit deploy.
+// the commit deploy. A stage main's own code runs on at once has the calls its
+// pool's setup declares from its birth (mainStageCalls).
 // Services already there are left as they are.
 func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart, deps []workflow.Dependency) error {
 	d := b.d
@@ -1659,6 +1664,7 @@ func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart, d
 	if slices.ContainsFunc(parts, func(p pooledPlanPart) bool { return live[p.pool] == nil }) {
 		vertical = b.siblingPoolScale(ctx, live)
 	}
+	calls := b.mainStageCalls(ctx, parts, live)
 	for _, p := range parts {
 		if live[p.pool] == nil {
 			stanza, err := bundle.PoolStanza{Hostname: p.pool, EnableSubdomainAccess: p.publicAccess != string(topology.PublicAccessNone), Vertical: vertical, ZcpHostname: d.batch.rtInfo.ServiceName}.Render()
@@ -1677,7 +1683,11 @@ func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart, d
 		// A Draft's new part has its pool alone: its stage comes with the
 		// Draft's merge (B-10).
 		if live[p.stage] == nil && b.draft == nil {
-			services = append(services, map[string]any{"hostname": p.stage, "type": p.stageType})
+			stage := map[string]any{"hostname": p.stage, "type": p.stageType}
+			if vault := calls[p.stage]; len(vault) > 0 {
+				stage["vault"] = vault
+			}
+			services = append(services, stage)
 			names = append(names, p.stage)
 		}
 	}

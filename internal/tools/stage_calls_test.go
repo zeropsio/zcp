@@ -12,8 +12,10 @@ import (
 	"github.com/zeropsio/zcp/internal/ops/wiring"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/recipe"
+	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
+	"gopkg.in/yaml.v3"
 )
 
 // SC-CALLS — A part's stage the project does not run yet is given every
@@ -49,6 +51,62 @@ func TestStageCalls_SCCalls_AStageIsBornWithTheCallsItsPoolDeclares(t *testing.T
 			got := stageCalls(body, "webpool", topology.StageRef{Hostname: "webstage", SetupName: "web"}, wiring.Names{Parts: []string{"apistage", "webstage"}}, tt.own)
 			if !maps.Equal(got, tt.want) {
 				t.Errorf("calls = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// PP-MAIN-CALLS — A part born onto a main that holds every setup has its stage
+// imported with the calls its pool's setup declares, a public address of a part
+// born beside it spelled out; one on a Draft or a seeded main imports none.
+// witness: internal/tools/pooled_part.go | stage["vault"] = vault → stage["was"] = vault
+// witness: internal/tools/stage_calls.go | calls[name] = names.Wire(value, place) → calls[name] = value
+func TestPooledPlan_PPMainCalls_AStageBuiltFromMainIsBornWithItsCalls(t *testing.T) {
+	t.Parallel()
+	const body = "zerops:\n  - setup: webpool\n    run:\n      envVariables:\n        API_URL: http://apistage:3000\n        PUBLIC_API: ${apistage_zeropsSubdomain}/v1\n        CMS_URL: http://cmsstage:80\n        LOG: debug\n" +
+		"  - setup: web\n    run:\n      base: nodejs@22\n  - setup: apipool\n    run:\n      base: nodejs@22\n" +
+		"  - setup: api\n    run:\n      base: nodejs@22\n      ports:\n        - port: 3000\n          httpSupport: true\n"
+	for _, tt := range []struct {
+		name string
+		main birthMain
+		want map[string]string
+	}{
+		{name: "main holds every setup", main: birthMain{head: "c1", zeropsYaml: body}, want: map[string]string{
+			"API_URL": "http://apistage:3000", "PUBLIC_API": "https://apistage-a012-3000.prg1.zerops.app/v1", "CMS_URL": "http://cmsstage:80"}},
+		{name: "a seeded main"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stateDir := t.TempDir()
+			if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{
+				Hostname: "cmspool", Mode: topology.PlanModeStandard, BootstrapSession: "test", BootstrappedAt: "2026-12-24", PrimarySetupName: "cmspool",
+				Stages: []topology.StageRef{{Hostname: "cmsstage", SetupName: "cms"}},
+				HQ:     &workflow.HQRepoRef{AppID: labApp, Repo: "cms"}, DevPool: &workflow.DevPoolRef{ServiceID: "svc-cms"},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			client := platform.NewMock().WithImportResult(&platform.ImportResult{}).WithProject(&platform.Project{ID: "p1", SubdomainHost: "a012.prg1.zerops.app"})
+			birth := pooledBirth{main: tt.main, appID: labApp, d: standupDeps{batch: batchDeployer{client: client, projectID: "p1", stateDir: stateDir,
+				rtInfo: runtime.Info{ServiceName: "zcp"},
+			}}}
+			if err := birth.importParts(t.Context(), pooledPartsFromPlan(pooledParts("web", "api")), nil); err != nil {
+				t.Fatalf("import the parts: %v", err)
+			}
+			var imported struct {
+				Services []struct {
+					Hostname string            `yaml:"hostname"`
+					Vault    map[string]string `yaml:"vault"`
+				} `yaml:"services"`
+			}
+			if err := yaml.Unmarshal([]byte(client.CapturedImportYAML), &imported); err != nil {
+				t.Fatalf("decode the import: %v", err)
+			}
+			got := map[string]map[string]string{}
+			for _, svc := range imported.Services {
+				got[svc.Hostname] = svc.Vault
+			}
+			if !maps.Equal(got["webstage"], tt.want) || len(got["apistage"]) > 0 || got["webpool"]["API_URL"] != "" {
+				t.Errorf("imported vaults = %v, want of the calls webstage's alone, %v", got, tt.want)
 			}
 		})
 	}
