@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"sort"
 	"sync"
@@ -33,12 +34,12 @@ import (
 // carries, and which services a runtime reads), a pool migration's retire (a
 // pair keyed by its pool), a deploy to a stage (the type the stage runs as),
 // and any call that moves what zcp's records hold of the pairs
-// (recipePairRecords: a setup recorded, a pair re-keyed or wired) — whatever
-// that call answered, since the record moved. A scale and public access ask
-// for none: they change no tier's shape, a tier main carries is never
-// proposed over for them (recipeReplacements), and a scale has its own
-// proposal (group-recipe scaling=<host>); the next pass carries them into a
-// tier main lacks.
+// (recipePairRecords: a setup recorded, a pair re-keyed or wired, a part closed
+// or opened) — whatever that call answered, since the record moved. A scale
+// asks for none: it changes no tier's shape, a tier main carries is never
+// proposed over for it (recipeReplacements), and it has its own proposal
+// (group-recipe scaling=<host>); the next pass carries it into a tier main
+// lacks.
 //
 // The pass is the one zcp's start runs (groupRecipeUnasked): nobody asked
 // for it, so a proposal a person closed unmerged is not opened again, and it
@@ -229,6 +230,7 @@ const (
 	toolWorkflow    = "zerops_workflow"
 	toolDeploy      = "zerops_deploy"
 	toolDeployBatch = "zerops_deploy_batch"
+	toolSubdomain   = "zerops_subdomain"
 )
 
 // recipeCallOf is what the call of tool with args can change of what the
@@ -255,6 +257,8 @@ func recipeCallOf(tool string, args json.RawMessage, stateDir string) recipeCall
 			return recipeStageHost(stateDir, t.TargetService)
 		})
 		return recipeCall{changes: stage, records: true}
+	case toolSubdomain:
+		return recipeCall{records: true}
 	}
 	return recipeCall{}
 }
@@ -272,7 +276,8 @@ func recipeStageHost(stateDir, host string) bool {
 // recipePairRecord is what the recipe reads of one pair's record: which
 // pairs it carries and waits for (groupRecipeWaits), the repository each
 // builds from, the dev pool that keys it and the dev service that pool took
-// over, and the setups each half builds.
+// over, the setups each half builds, and what the tiers are owed of who can
+// open its parts.
 type recipePairRecord struct {
 	Hostname   string                `json:"hostname"`
 	Complete   bool                  `json:"complete"`
@@ -284,6 +289,7 @@ type recipePairRecord struct {
 	RetiredDev string                `json:"retiredDev,omitempty"`
 	Setup      string                `json:"setup,omitempty"`
 	Stages     []topology.StageRef   `json:"stages,omitempty"`
+	Access     map[string]string     `json:"access,omitempty"`
 }
 
 // recipePairRecords is what zcp's records hold of the pairs that the recipe
@@ -302,6 +308,12 @@ func recipePairRecords(stateDir string) string {
 		}
 		if m.DevIsPool() && m.DevPool.MigratedFrom != nil {
 			record.RetiredDev = m.DevPool.MigratedFrom.Hostname
+		}
+		for host, change := range m.TierAccessOwed {
+			if record.Access == nil {
+				record.Access = map[string]string{}
+			}
+			record.Access[host] = fmt.Sprintf("%s %d", m.PublicAccessFor(host).Intent, change)
 		}
 		records = append(records, record)
 	}

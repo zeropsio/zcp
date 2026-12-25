@@ -162,10 +162,15 @@ func recipeMainReads(ctx context.Context, comp groupRecipeComposition) (map[stri
 }
 
 // recipeWithLinks is outcome with the pass's turn for the links and the read
-// Shared variables main's tiers lack (recipeLinksTurn), after its new parts: while it proposes new parts,
-// which carry their own callers' values, the links wait for a later pass.
+// Shared variables main's tiers lack (recipeLinksTurn), after its new parts and
+// which parts are public (recipeWithAccess): while it proposes one of those, the
+// links wait for a later pass.
 func recipeWithLinks(ctx context.Context, comp groupRecipeComposition, outcome recipeOutcome) recipeOutcome {
 	if outcome.newParts != nil {
+		return outcome
+	}
+	outcome, proposed := recipeWithAccess(ctx, comp, outcome)
+	if proposed {
 		return outcome
 	}
 	line, err := recipeLinksTurn(ctx, comp)

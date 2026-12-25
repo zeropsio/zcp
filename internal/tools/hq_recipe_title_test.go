@@ -47,6 +47,7 @@ func TestRecipeServiceTitle_NPTitle_SaysWhatTheProposalDoes(t *testing.T) {
 // witness: internal/tools/hq_recipe_own.go | |Add \S+(?:(?:, | and )\S+)* to the app's environments| → |
 // witness: internal/tools/hq_recipe_own.go | |Remove \S+(?:(?:, | and )\S+)* from the app's environments →
 // witness: internal/tools/hq_recipe_own.go | |Update \S+(?:(?:, | and )\S+)* in the app's environments| → |
+// witness: internal/tools/hq_recipe_own.go | regexp.QuoteMeta(recipeAccessTitle) → regexp.QuoteMeta(recipeAccessTitle+"!")
 // witness: internal/tools/hq_recipe_own.go | regexp.QuoteMeta(recipeLinksTitle) → regexp.QuoteMeta(recipeLinksTitle+"!")
 // witness: internal/tools/hq_recipe_own.go | |Add \w+ and \d+ more to the app's environments` → `
 // witness: internal/tools/hq_recipe_own.go | regexp.QuoteMeta(recipeVariablesTitle) → regexp.QuoteMeta(recipeVariablesTitle+"!")
@@ -64,6 +65,7 @@ func TestRecipeOwnSubject_NPTitleOwn_EveryTitleZcpGaveIsItsOwn(t *testing.T) {
 		{"Update api and web in the app's environments (#7)", true},
 		{"Update db's size in the app's environments (#8)", true},
 		{"Link the app's parts in its environments (#11)", true},
+		{"Set which parts are public in the app's environments (#15)", true},
 		{"Add the variables the app reads to its environments (#12)", true},
 		{"Add DIGEST_TOKEN to the app's environments (#13)", true},
 		{"Add DIGEST_TOKEN and 3 more to the app's environments (#14)", true},

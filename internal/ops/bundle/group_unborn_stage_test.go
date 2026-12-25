@@ -196,3 +196,42 @@ func TestBuildGroupRecipe_GSKeptClosed_APartKeptClosedSaysSo(t *testing.T) {
 		}
 	}
 }
+
+// TestBuildGroupRecipe_GSDevClosed_ADevHalfKeptClosedSaysSo: the entry of a dev
+// half kept closed says so on the AI Agent tier, whatever its stage's says, and
+// where a pair has no stage, on every tier its dev service stands for the part.
+// witness: internal/ops/bundle/group_shape.go | if r.SubdomainClosed { → if false {
+// witness: internal/ops/bundle/group.go | subdomain: r.SubdomainEnabled, closed: r.SubdomainClosed} → subdomain: r.SubdomainEnabled}
+func TestBuildGroupRecipe_GSDevClosed_ADevHalfKeptClosedSaysSo(t *testing.T) {
+	t.Parallel()
+	pool := poolPart("app", queueRepo, unbornStageYAML, "alpine/static@1.0", "app", nil)
+	alone := GroupRuntime{DevHostname: "app", ServiceType: "nodejs@24", RepoURL: queueRepo, SetupName: "app", ZeropsYAMLBody: unbornStageYAML}
+	for _, tt := range []struct {
+		runtime GroupRuntime
+		// closed is how many entries of each tier say closed.
+		closed map[string]int
+	}{
+		{pool, map[string]int{"AI Agent": 1}},
+		{alone, map[string]int{"AI Agent": 1, "Stage": 1, "Small Production": 1}},
+	} {
+		for _, closed := range []bool{true, false} {
+			tt.runtime.SubdomainClosed = closed
+			layout, _, err := BuildGroupRecipe(GroupRecipeInputs{
+				Name: "site", Title: "site", MateProjectName: "Site - Demo", MateProjectID: "p-demo", CorePackage: "LIGHT",
+				Runtimes: []GroupRuntime{tt.runtime}, ImportServiceTypes: importTypesOfPublication,
+			})
+			if err != nil {
+				t.Fatalf("BuildGroupRecipe: %v", err)
+			}
+			for _, title := range []string{"AI Agent", "Stage", "Small Production"} {
+				want := 0
+				if closed {
+					want = tt.closed[title]
+				}
+				if body := tierDocBody(t, layout, title); strings.Count(body, "enableSubdomainAccess: false") != want {
+					t.Errorf("tier %q of %s kept closed %v, want %d closed entries:\n%s", title, tt.runtime.DevHostname, closed, want, body)
+				}
+			}
+		}
+	}
+}

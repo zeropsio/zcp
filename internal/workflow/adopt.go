@@ -485,8 +485,8 @@ func adoptPair(stateDir string, target BootstrapTarget, date string, devPool *De
 	meta.PrimarySetupName = rt.PrimarySetupName
 	meta.Stages = slices.Clone(stages)
 	meta.DevPool = devPool
-	for _, stage := range rt.ClosedStages {
-		meta.SetPublicAccess(stage, topology.PublicAccessRecord{Intent: topology.PublicAccessNone})
+	for _, half := range rt.ClosedHalves {
+		meta.SetPublicAccess(half, topology.PublicAccessRecord{Intent: topology.PublicAccessNone})
 	}
 	if err := writeTargetMeta(stateDir, target, meta); err != nil {
 		return fmt.Errorf("adopt pair %s: %w", rt.DevHostname, err)

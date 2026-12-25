@@ -917,6 +917,7 @@ func TestPlanNewPart_NPAccess_AStageOpensAsThePlanOpensThePart(t *testing.T) {
 // whose setup serves no HTTP leaves the field out.
 // witness: internal/tools/pooled_draft.go | closed := !public && (takesAddress || !declared) → closed := false && (takesAddress || !declared)
 // witness: internal/tools/pooled_draft.go | closed := !public && (takesAddress || !declared) → closed := !public || (takesAddress && !declared)
+// witness: internal/tools/pooled_draft.go | SubdomainClosed:  !public, → SubdomainClosed:  false,
 func TestPlanNewPart_NPKeptClosed_APartPlannedPrivateIsWrittenClosed(t *testing.T) {
 	t.Parallel()
 	planOpensPart(t, topology.PublicAccessNone, draftPartZeropsYAML, false)
@@ -948,6 +949,9 @@ func planOpensPart(t *testing.T, intent topology.PublicAccessIntent, zeropsYAML 
 			t.Fatal(err)
 		}
 		for _, s := range doc.Services {
+			if _, closed := s["enableSubdomainAccess"]; s["hostname"] == "sitepool" && closed != (intent == topology.PublicAccessNone) {
+				t.Errorf("%s: the dev pool of a part planned %s is written %v", tier.Title, intent, s["enableSubdomainAccess"])
+			}
 			if host, _ := s["hostname"].(string); host == "sitestage" || host == "site" {
 				checked++
 				if s["enableSubdomainAccess"] != want {

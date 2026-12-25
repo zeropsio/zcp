@@ -788,6 +788,7 @@ func (p pooledPlanPart) draftRuntime(repoURL, zeropsYAML, zcpHostname string) bu
 		ServiceType: bundle.PoolType, RepoURL: repoURL, SetupName: p.pool,
 		ZeropsYAMLBody:   zeropsYAML,
 		SubdomainEnabled: public,
+		SubdomainClosed:  !public,
 		ServiceEnvs:      []bundle.ProjectEnvVar{{Key: bundle.PoolSSHIsolationKey, Value: bundle.PoolSSHIsolation(zcpHostname)}},
 	}
 }

@@ -182,3 +182,31 @@ func TestGroupStageOpen_RCStageServes_APartWithNoHTTPIsClosed(t *testing.T) {
 		}
 	}
 }
+
+// TestGroupDevClosed_RCDevClosed_ADevHalfRecordedNoneIsClosed.
+// witness: internal/tools/hq_recipe_inputs.go | if dev.svc.SubdomainEnabled || m.PublicAccessFor(m.Hostname).Intent != topology.PublicAccessNone { → if m.PublicAccessFor(m.Hostname).Intent != topology.PublicAccessNone {
+// witness: internal/tools/hq_recipe_inputs.go | return dev.pool || takesAddress || !declared → return takesAddress || !declared
+// witness: internal/tools/hq_recipe_inputs.go | return dev.pool || takesAddress || !declared → return dev.pool || takesAddress || !declared || true
+func TestGroupDevClosed_RCDevClosed_ADevHalfRecordedNoneIsClosed(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		setup          string
+		intent         topology.PublicAccessIntent
+		pool, on, want bool
+	}{
+		{"app", topology.PublicAccessNone, false, false, true},
+		{"app", topology.PublicAccessNone, true, false, true},
+		{"app", topology.PublicAccessNone, false, true, false},
+		{"app", topology.PublicAccessAuto, false, false, false},
+		{"worker", topology.PublicAccessNone, false, false, false},
+		{"worker", topology.PublicAccessNone, true, false, true},
+		{"unnamed", topology.PublicAccessNone, false, false, true},
+	} {
+		m := &workflow.ServiceMeta{Hostname: "app", Stages: []topology.StageRef{{Hostname: "appstage"}}}
+		m.SetPublicAccess("app", topology.PublicAccessRecord{Intent: tc.intent})
+		dev := groupDevHalf{hostname: "app", setup: tc.setup, pool: tc.pool, svc: ops.ServiceInfo{Type: "nodejs@24", SubdomainEnabled: tc.on}}
+		if got := groupDevClosed(m, dev, stageAccessYAML); got != tc.want {
+			t.Errorf("%+v is closed %v, want %v", tc, got, tc.want)
+		}
+	}
+}

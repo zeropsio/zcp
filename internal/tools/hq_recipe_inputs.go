@@ -186,6 +186,7 @@ func composeGroupRecipeInputs(
 			SetupName:        dev.setup,
 			ZeropsYAMLBody:   yamlBody,
 			SubdomainEnabled: dev.svc.SubdomainEnabled,
+			SubdomainClosed:  groupDevClosed(m, dev, yamlBody),
 			Scaling:          shape.Scaling,
 			ServiceEnvs:      devEnvs,
 		}
@@ -366,6 +367,17 @@ func groupStageOpen(ctx context.Context, client platform.Client, projectID, stat
 	_, rec, err = readPublicAccess(ctx, client, projectID, stateDir, stack, rec, portless)
 	open = rec.Intent != topology.PublicAccessNone
 	return open, !open, err
+}
+
+// groupDevClosed reports whether the dev half of the wired pair m is kept
+// closed on purpose: recorded with no public access, and off. A dev service
+// whose setup serves no HTTP is not: no environment gives it an address.
+func groupDevClosed(m *workflow.ServiceMeta, dev groupDevHalf, zeropsYAML string) bool {
+	if dev.svc.SubdomainEnabled || m.PublicAccessFor(m.Hostname).Intent != topology.PublicAccessNone {
+		return false
+	}
+	takesAddress, declared := ops.SetupTakesAddress(zeropsYAML, dev.setup, dev.svc.Type)
+	return dev.pool || takesAddress || !declared
 }
 
 // recipeMainsOfPass asks each repository's main once per pass, its answer or
@@ -557,6 +569,7 @@ func groupRecipePoolRuntimes(m *workflow.ServiceMeta, parts []ops.PoolPart, dev 
 			SetupName:        part.Pool,
 			ZeropsYAMLBody:   mainYAML,
 			SubdomainEnabled: dev.SubdomainEnabled,
+			SubdomainClosed:  dev.SubdomainClosed,
 			Scaling:          scaling,
 			ServiceEnvs:      envs,
 		})

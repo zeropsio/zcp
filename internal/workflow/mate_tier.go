@@ -83,10 +83,10 @@ type MateTierPair struct {
 	PublicAccess string
 }
 
-// ClosedStages are the pair's stages the tier keeps closed.
-func (p MateTierPair) ClosedStages() []string {
+// ClosedHalves are the pair's services the tier keeps closed.
+func (p MateTierPair) ClosedHalves() []string {
 	var out []string
-	for _, s := range p.Stages {
+	for _, s := range slices.Concat([]MateTierRuntime{p.Dev}, p.Stages, p.DevServices) {
 		if s.KeptClosed {
 			out = append(out, s.Hostname)
 		}

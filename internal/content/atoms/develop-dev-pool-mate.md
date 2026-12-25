@@ -161,7 +161,10 @@ the calling part's stage at the called part's stage hostname
 (`zerops_env action=set serviceHostname="<stage>"`). A stage your Draft adds
 is created by its merge, and zcp gives it, its Preview, Stage and Production
 every call the pool setup declares, each at its own address: set nothing for
-it, and never put a part's address in a Shared variable. The change's previews
+it, and never put a part's address in a Shared variable: it is main's in
+every service and build, and only a Preview zcp builds gets its own there. A
+stage that ran before a part you plan later gets its call of it from zcp
+with the plan, whose answer names it. The change's previews
 get the stage's variables wired to the change's version of each part. The
 Draft whose code names it carries it, as it does a Shared variable:
 `describe-change` writes it for the app's environments on the Draft's

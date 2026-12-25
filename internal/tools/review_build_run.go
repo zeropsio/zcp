@@ -785,7 +785,7 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 func (r *previewRun) readySource(part *previewPart) reviewReadySource {
 	return reviewReadySource{source: r.source(part.binding), binding: part.binding,
 		path: new(string), tree: new(string), check: &ops.ReviewReadiness{}, serves: new(int),
-		wire: r.wire}
+		wire: r.wire, shared: r.sharedInBuild}
 }
 
 // advance applies observations and leaves building parts for follow.
@@ -1567,6 +1567,8 @@ type reviewReadySource struct {
 	serves *int
 	// wire is the change's wiring of a value of the setup.
 	wire func(string) string
+	// shared are the project's variables the change moves, for its build.
+	shared func(context.Context) (map[string]string, error)
 }
 
 // readiness is the HTTP check the candidate's setup deploys with. A source the
@@ -1610,7 +1612,14 @@ func (s reviewReadySource) Open(ctx context.Context, repository, commit string) 
 	yaml := stage.Yaml
 	*s.path, *s.tree, *s.check, *s.serves = stage.Path, opened.Tree, ops.ReviewReadinessOf(yaml, setup), stage.HTTPPort
 	if s.wire != nil {
-		yaml, err = ops.WirePreviewSetup(yaml, setup, s.wire)
+		var shared map[string]string
+		if s.shared != nil {
+			if shared, err = s.shared(ctx); err != nil {
+				_ = opened.Archive.Close()
+				return ops.CommitSource{}, fmt.Errorf("read the project's variables: %w", err)
+			}
+		}
+		yaml, err = ops.WirePreviewSetup(yaml, setup, shared, s.wire)
 		if err != nil {
 			_ = opened.Archive.Close()
 			return ops.CommitSource{}, &reviewSetupError{err: fmt.Errorf("wire the preview: %w", err)}

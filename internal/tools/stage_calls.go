@@ -102,21 +102,39 @@ func (b *pooledBirth) mainStageCalls(ctx context.Context, parts []pooledPlanPart
 	if body == "" {
 		return map[string]map[string]string{}, nil
 	}
-	metas, err := workflow.ListServiceMetas(b.d.batch.stateDir)
+	names, place, _, err := b.whereParts(ctx, parts, live, body)
 	if err != nil {
-		return nil, fmt.Errorf("read this Mate's parts: %w", err)
+		return nil, err
+	}
+	out := map[string]map[string]string{}
+	for _, p := range parts {
+		calls := stageCalls(body, p.pool, topology.StageRef{Hostname: p.stage, SetupName: p.part}, names, nil)
+		for name, value := range calls {
+			calls[name] = names.Wire(value, place)
+		}
+		out[p.stage] = calls
+	}
+	return out, nil
+}
+
+// whereParts are the names of the application's parts, the plan's included, and
+// where each of the plan's is in this project once body, their main, runs
+// there. metas are this Mate's pairs.
+func (b *pooledBirth) whereParts(ctx context.Context, parts []pooledPlanPart, live map[string]*platform.ServiceStack, body string) (names wiring.Names, place wiring.Place, metas []*workflow.ServiceMeta, err error) {
+	if metas, err = workflow.ListServiceMetas(b.d.batch.stateDir); err != nil {
+		return names, place, nil, fmt.Errorf("read this Mate's parts: %w", err)
 	}
 	project, err := b.d.batch.client.GetProject(ctx, b.d.batch.projectID)
 	if err != nil {
-		return nil, fmt.Errorf("read the project: %w", err)
+		return names, place, nil, fmt.Errorf("read the project: %w", err)
 	}
 	services := make([]platform.ServiceStack, 0, len(live))
 	for _, hostname := range slices.Sorted(maps.Keys(live)) {
 		services = append(services, *live[hostname])
 	}
-	names := wiring.Names{Parts: appParts(metas, b.appID),
+	names = wiring.Names{Parts: appParts(metas, b.appID),
 		SubdomainHost: ops.ProjectSubdomainHost(ctx, b.d.batch.client, project.SubdomainHost, services)}
-	place := wiring.Place{Rows: map[string]wiring.Row{}}
+	place = wiring.Place{Rows: map[string]wiring.Row{}}
 	for _, p := range parts {
 		if !slices.Contains(names.Parts, p.stage) {
 			names.Parts = append(names.Parts, p.stage)
@@ -129,15 +147,127 @@ func (b *pooledBirth) mainStageCalls(ctx context.Context, parts []pooledPlanPart
 		}
 		place.Rows[p.stage] = row
 	}
-	out := map[string]map[string]string{}
-	for _, p := range parts {
-		calls := stageCalls(body, p.pool, topology.StageRef{Hostname: p.stage, SetupName: p.part}, names, nil)
-		for name, value := range calls {
-			calls[name] = names.Wire(value, place)
-		}
-		out[p.stage] = calls
+	return names, place, metas, nil
+}
+
+// callNewParts gives each stage of the application that runs already the calls
+// of the plan's parts its pool's setup on main declares: it was born before
+// them, when they pointed at no part. The stage's code is then built again,
+// since a build may read them too; the record of what it gained restarts it
+// where that build does not come. A name the stage or the project holds stays
+// as it is. It answers what the plan's answer says of it, "" for nothing: the
+// parts stand by then, so a call left out is named and never fails the plan.
+func (b *pooledBirth) callNewParts(ctx context.Context, parts []pooledPlanPart, setup recipeRepoSetup, repository string) string {
+	if b.draft != nil || b.main.zeropsYaml == "" {
+		return ""
 	}
-	return out, nil
+	unread := func(err error) string {
+		return fmt.Sprintf(" Whether a part that ran before calls the new ones is not known (%v): compare what its dev pool's setup in zerops.yaml declares with its stage's variables, and set what is missing with zerops_env.", err)
+	}
+	live, err := b.d.liveServices(ctx)
+	if err != nil {
+		return unread(err)
+	}
+	names, place, metas, err := b.whereParts(ctx, parts, live, b.main.zeropsYaml)
+	if err != nil {
+		return unread(err)
+	}
+	shared, err := b.d.batch.client.GetProjectEnv(ctx, b.d.batch.projectID)
+	if err != nil {
+		return unread(err)
+	}
+	var said strings.Builder
+	for _, m := range metas {
+		if m.HQ == nil || m.HQ.AppID != b.appID || !m.DevIsPool() {
+			continue
+		}
+		body := b.main.zeropsYaml
+		if m.HQ.Repo != repository {
+			held, err := setup(ctx, m.HQ.Repo)
+			if err != nil {
+				said.WriteString(unread(err))
+				continue
+			}
+			body = held.ZeropsYAML
+		}
+		for _, stage := range m.Stages {
+			svc := live[stage.Hostname]
+			if svc == nil || slices.ContainsFunc(parts, func(p pooledPlanPart) bool { return p.stage == stage.Hostname }) {
+				continue
+			}
+			held, err := ops.FetchServiceEnv(ctx, b.d.batch.client, svc.ID)
+			if err != nil {
+				said.WriteString(unread(err))
+				continue
+			}
+			own := map[string]string{}
+			for _, v := range held {
+				own[v.Key] = v.Content
+			}
+			calls := stageCalls(body, m.Hostname, stage, names, own)
+			maps.DeleteFunc(calls, func(name, value string) bool {
+				return !slices.ContainsFunc(names.PointsAt(value), func(part string) bool { _, planned := place.Rows[part]; return planned }) ||
+					slices.ContainsFunc(shared, func(v platform.ProjectEnvVar) bool { return v.Key == name })
+			})
+			if len(calls) == 0 {
+				continue
+			}
+			pairs := make([]string, 0, len(calls))
+			for _, name := range slices.Sorted(maps.Keys(calls)) {
+				pairs = append(pairs, name+"="+names.Wire(calls[name], place))
+			}
+			said.WriteString(b.giveCalls(ctx, svc, stage.SetupName, b.appID+"/"+m.HQ.Repo, slices.Sorted(maps.Keys(calls)), pairs))
+		}
+	}
+	return said.String()
+}
+
+// giveCalls stores pairs, the variables keys, on the stage svc and builds the
+// commit it runs again, and answers what the plan's answer says of it.
+func (b *pooledBirth) giveCalls(ctx context.Context, svc *platform.ServiceStack, setup, repository string, keys, pairs []string) string {
+	d, client := b.d, b.d.batch.client
+	b.progress.say("giving " + svc.Name + " its calls of the new parts")
+	named := strings.Join(keys, ", ")
+	gaining := gainingClient{client, gainedIn(d.batch.stateDir), []string{svc.Name}}
+	if err := ops.AddServiceVariables(ctx, gaining, d.batch.projectID, svc.Name, pairs); err != nil {
+		return fmt.Sprintf(" %s does not reach the new parts yet (%v): set %s on it with zerops_env.", svc.Name, err, strings.Join(pairs, ", "))
+	}
+	if !svc.HasDeployedCode() {
+		return fmt.Sprintf(" %s has the variables that reach the new parts now: %s.", svc.Name, named)
+	}
+	commit, err := b.buildAgain(ctx, svc, setup, repository)
+	if err != nil || commit == "" {
+		why := ""
+		if err != nil {
+			why = fmt.Sprintf(" (%v)", err)
+		}
+		return fmt.Sprintf(" %s has the variables that reach the new parts now, %s, and its code is not built with them yet%s: deploy it again.", svc.Name, named, why)
+	}
+	return fmt.Sprintf(" %s, which ran before the new parts, has the variables that reach them now, %s, and its code is being built again with them.", svc.Name, named)
+}
+
+// buildAgain deploys the commit svc runs once more, after any deploy of it under
+// way, and answers that commit: "" for a version no commit names.
+func (b *pooledBirth) buildAgain(ctx context.Context, svc *platform.ServiceStack, setup, repository string) (commit string, err error) {
+	d, client := b.d, b.d.batch.client
+	if err := ops.PrepareDeploy(ctx, client, d.batch.projectID, svc, true); err != nil {
+		return "", fmt.Errorf("prepare the build: %w", err)
+	}
+	// What it runs is read after that wait, so a newer main is never replaced.
+	if svc, err = client.GetService(ctx, svc.ID); err != nil {
+		return "", fmt.Errorf("read what it runs: %w", err)
+	}
+	runs, err := ops.RunningVersion(ctx, client, d.batch.projectID, svc)
+	if err != nil {
+		return "", fmt.Errorf("read what it runs: %w", err)
+	}
+	if commit = topology.AppVersionCommit(runs.Name); commit == "" {
+		return "", nil
+	}
+	_, err = ops.CommitDeploy(ctx, client, d.source, ops.CommitDeployRequest{
+		ServiceID: svc.ID, Hostname: svc.Name, Setup: setup, Repository: repository, Commit: commit,
+	})
+	return commit, err
 }
 
 // appParts are the hostnames of the main's previews of app's pairs.
@@ -188,14 +318,41 @@ func (p *previewValues) sharedCalls(ctx context.Context, given map[string]bool, 
 	}
 	var out []ops.PreviewVaultValue
 	for _, row := range rows {
-		if row.IsSystem() || given[row.Key] || strings.HasPrefix(row.Key, "ZCP_") {
-			continue
-		}
-		if value := wire(row.Content); value != row.Content {
+		if value, moved := sharedAt(row, wire); moved && !given[row.Key] {
 			out = append(out, ops.PreviewVaultValue{Key: row.Key, Value: value, Sensitive: row.Sensitive})
 		}
 	}
 	slices.SortFunc(out, func(a, b ops.PreviewVaultValue) int { return cmp.Compare(a.Key, b.Key) })
+	return out, nil
+}
+
+// sharedAt is the project's variable row at the change's previews, and whether
+// it differs there.
+func sharedAt(row inventory.ProjectEnvVar, wire func(string) string) (string, bool) {
+	if row.IsSystem() || strings.HasPrefix(row.Key, "ZCP_") {
+		return row.Content, false
+	}
+	value := wire(row.Content)
+	return value, value != row.Content
+}
+
+// sharedInBuild are, by name, the project's variables a preview's build has
+// main's value of (ops.WirePreviewSetup), each at the change's previews; a
+// secret is not written into a setup.
+func (r *previewRun) sharedInBuild(ctx context.Context) (map[string]string, error) {
+	out := map[string]string{}
+	if r.values == nil {
+		return out, nil
+	}
+	rows, err := r.values.projectVars(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if value, moved := sharedAt(row, r.wire); moved && !row.Sensitive {
+			out[row.Key] = value
+		}
+	}
 	return out, nil
 }
 

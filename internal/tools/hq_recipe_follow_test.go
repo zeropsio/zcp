@@ -127,11 +127,11 @@ func pairStateDir(t *testing.T) string {
 // variable set or deleted (what a tier carries, and which services a
 // runtime reads), the retire of a pool migration (a pair keyed by its pool),
 // a deploy to a stage (the type it runs as), a hand-over (what its Draft
-// reads); a call that moved what zcp's
+// reads), a part opened or closed (whether each tier serves it publicly); a
+// call that moved what zcp's
 // records hold of the pairs (a setup) asks for one whatever it answered,
-// since the record moved. A call the recipe reads nothing of — a scale and
-// public access, which change no tier's shape, a read, a lease — asks for
-// none.
+// since the record moved. A call the recipe reads nothing of — a scale, a
+// read, a lease — asks for none.
 func TestRecipeFollower_AfterACall_FollowsWhatTheRecipeReads(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

@@ -114,6 +114,8 @@ type SubdomainResult struct {
 	SubdomainUrls []string          `json:"subdomainUrls,omitempty"`
 	NextActions   string            `json:"nextActions,omitempty"`
 	Warnings      []string          `json:"warnings,omitempty"`
+	// AppEnvironments is where else the switch reaches, and where it does not.
+	AppEnvironments string `json:"appEnvironments,omitempty"`
 }
 
 // Subdomain enables or disables the zerops.app subdomain for a service.

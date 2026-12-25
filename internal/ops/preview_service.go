@@ -350,10 +350,14 @@ func BuildMissesVariable(body, setup, name string) bool {
 
 // WirePreviewSetup is body, a zerops.yaml, with setup's run.envVariables and
 // build.envVariables each rewritten by wire (docs/spec-mate.md §2.8e
-// Wiring), so an address the build bakes in is the preview's too. Every other
-// byte of meaning stays: the copy lives for the deploy alone. A setup the
+// Wiring), so an address the build bakes in is the preview's too. shared are
+// the project's variables the preview has a value of its own for, wired: a
+// build reads a project's variable by its plain name, at main's previews, and a
+// variable of the service only as RUNTIME_<name>, so each one the build does
+// not name itself is given there, and a reference to it is written out. Every
+// other byte of meaning stays: the copy lives for the deploy alone. A setup the
 // file does not hold is an error.
-func WirePreviewSetup(body, setup string, wire func(string) string) (string, error) {
+func WirePreviewSetup(body, setup string, shared map[string]string, wire func(string) string) (string, error) {
 	entry, raw, i, err := previewSetupEntry(body, setup)
 	if err != nil {
 		return "", err
@@ -367,6 +371,10 @@ func WirePreviewSetup(body, setup string, wire func(string) string) (string, err
 			}
 		}
 	}
+	build, _ := entry["build"].(map[string]any)
+	if build != nil && len(shared) > 0 {
+		build["envVariables"] = buildWithShared(build["envVariables"], shared)
+	}
 	raw.Zerops[i] = entry
 	encoded, err := yaml.Marshal(raw)
 	if err != nil {
@@ -374,6 +382,31 @@ func WirePreviewSetup(body, setup string, wire func(string) string) (string, err
 	}
 	return string(encoded), nil
 }
+
+// buildWithShared is list, a build's variables, with shared in it.
+func buildWithShared(list any, shared map[string]string) map[string]any {
+	vars := map[string]any{}
+	for name, value := range shared {
+		vars[name] = value
+	}
+	own, _ := list.(map[string]any)
+	for name, value := range own {
+		text, ok := value.(string)
+		if !ok {
+			vars[name] = value
+			continue
+		}
+		vars[name] = previewReference.ReplaceAllStringFunc(text, func(ref string) string {
+			if value, ok := shared[ref[2:len(ref)-1]]; ok {
+				return value
+			}
+			return ref
+		})
+	}
+	return vars
+}
+
+var previewReference = regexp.MustCompile(`\$\{[A-Za-z0-9_]+\}`)
 
 // previewZerops is a zerops.yaml as the preview's copy reads and writes it.
 type previewZerops struct {

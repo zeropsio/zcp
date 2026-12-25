@@ -699,41 +699,48 @@ func TestParseMateTier_ReadsTheVaults(t *testing.T) {
 	}
 }
 
-// TestAdoptPair_MTKeptClosed_AColleaguesMateKeepsAStageClosed: a stage the
-// tier writes closed is adopted with access none, and it alone: its dev half
-// and a stage left open or unsaid stay auto. The pair recorded as one closed
-// the dev copies too, whose previews then had no address.
+// TestAdoptPair_MTKeptClosed_AColleaguesMateKeepsAStageClosed: a service the
+// tier writes closed is adopted with access none, and it alone: a dev half or a
+// stage left open or unsaid stays auto. The pair recorded as one closed the dev
+// copies too, whose previews then had no address; its stages alone opened the
+// dev copies of a part planned closed.
 // witness: internal/workflow/mate_tier.go | KeptClosed: svc.SubdomainAccess != nil && !*svc.SubdomainAccess → KeptClosed: svc.SubdomainAccess != nil
-// witness: internal/workflow/adopt.go | for _, stage := range rt.ClosedStages { → for _, stage := range append(rt.ClosedStages, rt.DevHostname) {
-// witness: internal/workflow/adopt.go | for _, stage := range rt.ClosedStages { → for _, stage := range rt.ClosedStages[:0] {
+// witness: internal/workflow/adopt.go | for _, half := range rt.ClosedHalves { → for _, half := range append(rt.ClosedHalves, rt.DevHostname) {
+// witness: internal/workflow/adopt.go | for _, half := range rt.ClosedHalves { → for _, half := range rt.ClosedHalves[:0] {
+// witness: internal/workflow/mate_tier.go | slices.Concat([]MateTierRuntime{p.Dev}, p.Stages, p.DevServices) → slices.Concat(p.Stages, p.DevServices)
 func TestAdoptPair_MTKeptClosed_AColleaguesMateKeepsAStageClosed(t *testing.T) {
 	t.Parallel()
 	built := "    type: nodejs@24\n    buildFromGit: " + tierHQ + "/git/app-1/app\n"
-	tier, err := ParseMateTier("services:\n  - hostname: apidev\n"+built+"    enableSubdomainAccess: true\n"+
-		"  - hostname: apistage\n"+built+"    enableSubdomainAccess: false\n"+
-		"  - hostname: webstage\n"+built+"    enableSubdomainAccess: true\n"+
-		"  - hostname: jobsstage\n"+built, tierHQ, tierApp)
-	if err != nil || len(tier.Pairs) != 1 {
-		t.Fatalf("%d pairs, %v", len(tier.Pairs), err)
-	}
-	target := BootstrapTarget{Runtime: RuntimeTarget{DevHostname: "apidev", Type: "nodejs@24", BootstrapMode: topology.PlanModeStandard, ClosedStages: tier.Pairs[0].ClosedStages()}}
-	for _, s := range tier.Pairs[0].Stages {
-		target.Runtime.Stages = append(target.Runtime.Stages, topology.StageRef{Hostname: s.Hostname, SetupName: s.Setup})
-	}
-	dir := t.TempDir()
-	if err := AdoptPair(dir, target, "2026-12-25"); err != nil {
-		t.Fatalf("AdoptPair: %v", err)
-	}
-	meta, err := ReadServiceMeta(dir, "apidev")
-	if err != nil || meta == nil {
-		t.Fatalf("read the pair: %+v, %v", meta, err)
-	}
-	for host, want := range map[string]topology.PublicAccessIntent{
-		"apidev": topology.PublicAccessAuto, "apistage": topology.PublicAccessNone,
-		"webstage": topology.PublicAccessAuto, "jobsstage": topology.PublicAccessAuto,
+	for access, want := range map[string]topology.PublicAccessIntent{
+		"    enableSubdomainAccess: true\n": topology.PublicAccessAuto, "": topology.PublicAccessAuto,
+		"    enableSubdomainAccess: false\n": topology.PublicAccessNone,
 	} {
-		if got := meta.PublicAccessFor(host).Intent; got != want {
-			t.Errorf("%s is recorded %q, want %q", host, got, want)
+		tier, err := ParseMateTier("services:\n  - hostname: apidev\n"+built+access+
+			"  - hostname: apistage\n"+built+"    enableSubdomainAccess: false\n"+
+			"  - hostname: webstage\n"+built+"    enableSubdomainAccess: true\n"+
+			"  - hostname: jobsstage\n"+built, tierHQ, tierApp)
+		if err != nil || len(tier.Pairs) != 1 {
+			t.Fatalf("%d pairs, %v", len(tier.Pairs), err)
+		}
+		target := BootstrapTarget{Runtime: RuntimeTarget{DevHostname: "apidev", Type: "nodejs@24", BootstrapMode: topology.PlanModeStandard, ClosedHalves: tier.Pairs[0].ClosedHalves()}}
+		for _, s := range tier.Pairs[0].Stages {
+			target.Runtime.Stages = append(target.Runtime.Stages, topology.StageRef{Hostname: s.Hostname, SetupName: s.Setup})
+		}
+		dir := t.TempDir()
+		if err := AdoptPair(dir, target, "2026-12-25"); err != nil {
+			t.Fatalf("AdoptPair: %v", err)
+		}
+		meta, err := ReadServiceMeta(dir, "apidev")
+		if err != nil || meta == nil {
+			t.Fatalf("read the pair: %+v, %v", meta, err)
+		}
+		for host, want := range map[string]topology.PublicAccessIntent{
+			"apidev": want, "apistage": topology.PublicAccessNone,
+			"webstage": topology.PublicAccessAuto, "jobsstage": topology.PublicAccessAuto,
+		} {
+			if got := meta.PublicAccessFor(host).Intent; got != want {
+				t.Errorf("a dev half written %q: %s is recorded %q, want %q", access, host, got, want)
+			}
 		}
 	}
 }

@@ -2514,7 +2514,7 @@ How zcp does it:
   a runtime of the Mate's project (a stage, `appstage`) or the name a group tier gives one (`app`), read as the name the
   group tiers on `main` give it (`tierHostname`); a host neither tier on `main` carries as a runtime is refused naming
   the ones they carry, as is the call while `main` carries neither. A front door is a part people open: a runtime the
-  tiers open to nobody (no `enableSubdomainAccess: true`) is refused naming the ones they open. A part is composed open as its recorded public access says (docs/spec-workflows.md §8 O3), whether or not its stage runs or its subdomain is on yet. A running stage that differs from its record is read for why, as a deploy reads it, and nothing is recorded; a reason that cannot be read composes no recipe in that pass. A part kept closed is written `enableSubdomainAccess: false`: with the field left out, HQ opens a part with an HTTP port at the first release. A part whose setup on `main` serves no HTTP leaves the field out; one `main` still builds as the template's page is composed as recorded. zcp's key reaches the
+  tiers open to nobody (no `enableSubdomainAccess: true`) is refused naming the ones they open. A part is composed open as its recorded public access says (docs/spec-workflows.md §8 O3), whether or not its stage runs or its subdomain is on yet, and so is its dev copy in the AI Agent tier, a part with no stage included. A running stage that differs from its record is read for why, as a deploy reads it, and nothing is recorded; a reason that cannot be read composes no recipe in that pass. A part kept closed is written `enableSubdomainAccess: false`: with the field left out, HQ opens a part with an HTTP port at the first release. A part whose setup on `main` serves no HTTP leaves the field out; one `main` still builds as the template's page is composed as recorded. zcp's key reaches the
   Mate's own project alone, never a Stage or a Production, so a part an environment opens by hand is one zcp cannot
   see; a person names that one in the file. What `main` names is HQ's reading of the file, the
   Mate state's `frontDoor` (mate-hq `spec/mate-link.md`); zcp never reads the file itself. A front door HQ already
@@ -3186,9 +3186,14 @@ already holds the parts' setups and runs at once, with no Draft and no recipe be
 `TestGroupRecipeInputs_RCStageCalls_AStageNotRunYetIsBornWithItsCalls`). Once it runs, a hand-over whose pool
 calls a part nothing on its stage names is refused with the variable to set there (HC-CALLER,
 EP-UNBORN), and so is one whose
-stage has the variable and builds without it (HC-BUILDREADS). A project's variable that points at a part
+stage has the variable and builds without it (HC-BUILDREADS). A stage that ran before the part it
+calls was planned gets the call with that plan: once the new part stands, zcp stores the variables the
+caller's pool setup points at it with on the caller's stage and builds the commit it runs again, and the
+plan's answer says so (PP-LATER-CALLS). A project's variable that points at a part
 is main's in every service of the project, so a Preview gets it as a variable of its own, wired
-(NP-BORN-CALLS). No table reaches an
+(NP-BORN-CALLS). A build container has a project's variable by its plain name and a service's own only as
+`RUNTIME_<name>`, so a Preview whose build does not declare that name has the wired value written into its
+`build.envVariables` (WR-BUILDSHARED). No table reaches an
 address written in the code, so a hand-over whose code holds one of this project's is refused too
 (HC-CODEADDRESS). A value in a setup's `run.envVariables` beats a service variable of the same key, and
 Zerops refuses the same key on the service, so the setup's values ride the copy, never the service.
@@ -6173,14 +6178,19 @@ container.
   recipe reads, without the agent asking. A call asks for a
   pass once it answers without an error when it is `zerops_import` or `zerops_delete` (the services
   a tier creates), `zerops_env` `set`, `delete` or `ai-key` (what a tier carries, and which services
-  a runtime reads), pool-migrate's `retire` (a pair keyed by its pool), or a `zerops_deploy` or
+  a runtime reads), `zerops_subdomain` (whether each tier serves the part publicly), pool-migrate's `retire` (a pair keyed by its pool), or a `zerops_deploy` or
   `zerops_deploy_batch` that reaches a stage (the type the stage runs as). A deploy or a
   `zerops_workflow` call asks for a pass whatever it answers when it moved what zcp's records hold
   of the pairs: a pair added, finished, re-keyed or wired, its repository, its setup or a stage's
   setup. A deploy writes back the setup it resolved before it builds, so a deploy that failed can
-  move it. A scale and public access ask for none: they change no tier's shape, so no tier main
-  carries is proposed anew for them; a scale has its own proposal (`group-recipe
-  scaling=<host>`); the next pass carries both into a tier main lacks. A change made outside zcp's
+  move it. A scale asks for none: it changes no tier's shape and has its own proposal (`group-recipe
+  scaling=<host>`); the next pass carries it into a tier main lacks. A part opened or closed changes
+  one line of each tier that holds it, `enableSubdomainAccess`, and the pass proposes just that
+  (`hq_recipe_access.go`, NP-ACCESS): the record keeps what the tiers are owed until a pass settles
+  it, also for a part another zcp session switched. A proposal a person closed is not made again
+  (NP-ACCESSDECLINED). HQ switches an environment's address only at the first release of the part
+  there, so one that runs already is switched in that environment, and `zerops_subdomain` says so in
+  its answer (NP-ACCESSCALL). A change made outside zcp's
   tools — a person in the vault, the Zerops GUI — reaches the recipe on the next pass. The server
   tells the follower of every tool call as it starts and, once the handler returned, whether it
   failed; nothing of the pass reaches a tool's answer. The pass runs as the server's background

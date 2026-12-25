@@ -63,7 +63,7 @@ func TestStageCalls_SCCalls_AStageIsBornWithTheCallsItsPoolDeclares(t *testing.T
 // that does not read refuses the import, since a stage is imported once.
 // witness: internal/tools/pooled_part.go | stage["vault"] = vault → stage["was"] = vault
 // witness: internal/tools/stage_calls.go | calls[name] = names.Wire(value, place) → calls[name] = value
-// witness: internal/tools/stage_calls.go | return nil, fmt.Errorf("read the project: %w", err) → return nil, nil
+// witness: internal/tools/stage_calls.go | return names, place, nil, fmt.Errorf("read the project: %w", err) → return names, place, nil, nil
 func TestPooledPlan_PPMainCalls_AStageBuiltFromMainIsBornWithItsCalls(t *testing.T) {
 	t.Parallel()
 	const body = "zerops:\n  - setup: webpool\n    run:\n      envVariables:\n        API_URL: http://apistage:3000\n        PUBLIC_API: ${apistage_zeropsSubdomain}/v1\n        CMS_URL: http://cmsstage:80\n        LOG: debug\n" +
@@ -122,6 +122,108 @@ func TestPooledPlan_PPMainCalls_AStageBuiltFromMainIsBornWithItsCalls(t *testing
 			}
 			if !maps.Equal(got["webstage"], tt.want) || len(got["apistage"]) > 0 || got["webpool"]["API_URL"] != "" {
 				t.Errorf("imported vaults = %v, want of the calls webstage's alone, %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// PP-LATER-CALLS — A part born later is called by the stages that ran before
+// it: each gets the variables its pool's setup points at the new part with, is
+// built again from the commit it runs, and the plan's answer says so. A name it
+// or the project holds stays, and a stage with no such call is left alone.
+// witness: internal/tools/stage_calls.go | return !slices.ContainsFunc(names.PointsAt(value) → return slices.ContainsFunc(names.PointsAt(value)
+// witness: internal/tools/stage_calls.go | return v.Key == name }) → return v.Key == name && false })
+// witness: internal/tools/stage_calls.go | own[v.Key] = v.Content → own[v.Content] = v.Content
+// witness: internal/tools/stage_calls.go | if commit = topology.AppVersionCommit(runs.Name); commit == "" { → if commit = topology.AppVersionCommit(runs.Name); commit != "" {
+// witness: internal/tools/stage_calls.go | gainedIn(d.batch.stateDir), []string{svc.Name}} → gainedIn(d.batch.stateDir), nil}
+func TestPooledPlan_PPLaterCalls_AStageThatRanBeforeCallsTheNewPart(t *testing.T) {
+	t.Parallel()
+	const commit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const body = "zerops:\n  - setup: webpool\n    run:\n      envVariables:\n        API_URL: http://apistage:3000\n        CMS_URL: http://cmsstage:80\n" +
+		"  - setup: web\n    build:\n      base: nodejs@22\n      buildCommands: [\"true\"]\n      deployFiles: ./\n    run:\n      base: nodejs@22\n      start: node .\n" +
+		"  - setup: apipool\n    run:\n      base: nodejs@22\n  - setup: api\n    run:\n      base: nodejs@22\n"
+	for _, tt := range []struct {
+		name          string
+		version       string // webstage's, "" for no code
+		main          string
+		own, project  string // the variable it, or the project, holds
+		draft, broken bool
+		given, built  bool
+		says          string
+	}{
+		{name: "it runs a commit", version: topology.AppVersionPrefix + commit, main: body, given: true, built: true, says: "being built again"},
+		{name: "it runs no commit", version: "by hand", main: body, given: true, says: "deploy it again"},
+		{name: "it runs no code", main: body, given: true, says: "has the variables"},
+		{name: "it holds the name", version: topology.AppVersionPrefix + commit, main: body, own: "API_URL"},
+		{name: "the project holds the name", version: topology.AppVersionPrefix + commit, main: body, project: "API_URL"},
+		{name: "main holds no setups", version: topology.AppVersionPrefix + commit},
+		{name: "the parts ride on a Draft", version: topology.AppVersionPrefix + commit, main: body, draft: true},
+		{name: "Zerops does not take it", version: topology.AppVersionPrefix + commit, main: body, broken: true, says: "set API_URL=http://apistage:3000 on it"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stateDir := t.TempDir()
+			services := make([]platform.ServiceStack, 0, 3)
+			services = append(services, liveRuntime("svc-apistage", "apistage", "nodejs@22"))
+			for _, part := range []string{"web", "cms"} {
+				if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{
+					Hostname: part + "pool", Mode: topology.PlanModeStandard, BootstrapSession: "test", BootstrappedAt: "2026-12-24", PrimarySetupName: part + "pool",
+					Stages: []topology.StageRef{{Hostname: part + "stage", SetupName: part}},
+					HQ:     &workflow.HQRepoRef{AppID: labApp, Repo: "code"}, DevPool: &workflow.DevPoolRef{ServiceID: "svc-" + part},
+				}); err != nil {
+					t.Fatal(err)
+				}
+				stage := liveRuntime("svc-"+part+"stage", part+"stage", "nodejs@22")
+				if tt.version != "" {
+					stage.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "av-" + part, Source: "CLI", Built: true, Name: &tt.version}
+				}
+				services = append(services, stage)
+			}
+			client := platform.NewMock().WithProject(&platform.Project{ID: "p1", SubdomainHost: "a012.prg1.zerops.app"}).WithServices(services).
+				WithProcess(&platform.Process{ID: "proc-envset-svc-webstage", Status: platform.ProcessStatusFinished})
+			if tt.own != "" {
+				client.WithServiceEnv("svc-webstage", []platform.ServiceEnvVar{{Key: tt.own, Content: "x"}})
+			}
+			if tt.project != "" {
+				client.WithProjectEnv([]platform.ProjectEnvVar{{Key: tt.project, Content: "x"}})
+			}
+			if tt.broken {
+				client.WithError("CreateServiceEnvVar", errors.New("no answer"))
+			}
+			birth := pooledBirth{main: birthMain{zeropsYaml: tt.main}, appID: labApp, progress: newStandupProgress(nil), d: standupDeps{
+				source: reviewTestSource{yaml: body, repository: labApp + "/code", commit: commit},
+				batch:  batchDeployer{client: client, projectID: "p1", stateDir: stateDir, rtInfo: runtime.Info{ServiceName: "zcp"}}}}
+			if tt.draft {
+				birth.draft = &planDraft{branch: "add-api"}
+			}
+
+			said := birth.callNewParts(t.Context(), pooledPartsFromPlan(pooledParts("api")), nil, "code")
+
+			held, err := client.GetServiceEnv(t.Context(), "svc-webstage")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var given []string
+			for _, v := range held {
+				if v.Key != tt.own {
+					given = append(given, v.Key+"="+v.Content)
+				}
+			}
+			var want []string
+			if tt.given {
+				want = []string{"API_URL=http://apistage:3000"}
+			}
+			if !slices.Equal(given, want) {
+				t.Errorf("webstage was given %v, want %v", given, want)
+			}
+			if built := client.CallCounts["BuildAndDeployAppVersion"]; (built == 1) != tt.built || built > 1 {
+				t.Errorf("%d builds, want of webstage alone: %v (%s)", built, tt.built, said)
+			}
+			if gained := gainedIn(stateDir).has("webstage"); gained != (tt.given || tt.broken) {
+				t.Errorf("webstage is recorded to start again: %v", gained)
+			}
+			if tt.says == "" && said != "" || !strings.Contains(said, tt.says) || strings.Contains(said, "cmsstage") {
+				t.Errorf("the plan's answer says %q, want %q", said, tt.says)
 			}
 		})
 	}

@@ -264,7 +264,7 @@ func groupRecipePass(
 		return recipeOutcome{Line: recipePassHeldLine(err)}
 	}
 	defer release()
-	pairs := recipePairRecords(stateDir)
+	pairs, accessOwed := recipePairRecords(stateDir), recipeAccessOwedIn(stateDir)
 	if ask == recipePassBeside {
 		if outcome, ok := recipePassWaitedFor(stateDir, asked, pairs); ok {
 			return outcome
@@ -278,6 +278,7 @@ func groupRecipePass(
 		return early
 	}
 	defer comp.close()
+	comp.accessOwed = accessOwed
 	outcome := groupRecipeProposals(ctx, comp, recipeOutcome{Warnings: comp.warnings, Required: early.Required})
 	writeRecipeRecord(stateDir, recipeRequiredRecord{Required: outcome.Required, NewParts: outcome.newParts})
 	if !outcome.unfinished {
@@ -455,8 +456,11 @@ type groupRecipeComposition struct {
 	// pair's migratedFrom): a tier the group keeps may still name one as its
 	// dev half, which no targeted proposal removes.
 	retiredDevs map[string]bool
-	inputs      bundle.GroupRecipeInputs
-	files       []recipe.File
+	// accessOwed is what the Mate's records owed the tiers of who can open its
+	// parts before anything was composed (recipeAccessTurn).
+	accessOwed []recipeAccessOwed
+	inputs     bundle.GroupRecipeInputs
+	files      []recipe.File
 	// tierHosts is, by tier import file, the composer's hostname for each
 	// service of the Mate's project that tier renames (recipe.Tier.Hostnames).
 	tierHosts map[string]map[string]string

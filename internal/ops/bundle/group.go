@@ -94,6 +94,9 @@ type GroupRuntime struct {
 	// is unreachable is not a recipe, so it is carried on every tier rather
 	// than stripped the way launch-production strips it.
 	SubdomainEnabled bool
+	// SubdomainClosed: the dev half is kept closed on purpose, which every
+	// entry that stands for it says (enableSubdomainAccess: false).
+	SubdomainClosed bool
 }
 
 // GroupStage is one stage of a pair: a part of the app, which a group
@@ -555,13 +558,13 @@ type entryFacts struct {
 	serviceType string
 	scaling     *Scaling
 	subdomain   bool
-	// closed is a part's alone (GroupStage.SubdomainClosed).
+	// closed is GroupStage.SubdomainClosed, or a dev half's own.
 	closed bool
 }
 
 // devHalfFacts are a dev service's own facts.
 func devHalfFacts(r GroupRuntime) entryFacts {
-	return entryFacts{serviceType: r.ServiceType, scaling: r.Scaling, subdomain: r.SubdomainEnabled}
+	return entryFacts{serviceType: r.ServiceType, scaling: r.Scaling, subdomain: r.SubdomainEnabled, closed: r.SubdomainClosed}
 }
 
 // groupPartFacts is what a part's runtime is, from its own part: a stage the

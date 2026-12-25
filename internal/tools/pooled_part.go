@@ -89,6 +89,9 @@ type pooledBirth struct {
 	seeded bool
 	// setups is the zerops.yaml it wrote there.
 	setups string
+	// called is what became of the calls of the plan's parts by the stages
+	// that ran before them (callNewParts), for the plan's answer.
+	called string
 	status func() (*workflow.BootstrapResponse, error)
 	// imported runs once Zerops took the parts' import, before anything is
 	// waited for.
@@ -393,7 +396,7 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, schemas 
 	if err != nil {
 		return convertError(pooledPlanUnfinished(err), WithRecoveryStatus())
 	}
-	resp.Message = strings.TrimSpace(pooledPlanStoodLine(mate.StandupHeadline(stood.StandUp), rows, birth.draft) + historyLandedLine(repository, birth.history, birth.file) + " " + resp.Message)
+	resp.Message = strings.TrimSpace(pooledPlanStoodLine(mate.StandupHeadline(stood.StandUp), rows, birth.draft) + birth.called + historyLandedLine(repository, birth.history, birth.file) + " " + resp.Message)
 	return jsonResult(pooledPlanResponse{
 		bootstrapResponse: bootstrapResponse{BootstrapResponse: resp, Envelope: freshEnvelope(ctx, engine.StateDir(), client, projectID, rt)},
 		Parts:             rows,
@@ -632,7 +635,8 @@ func pooledPlanFailed(stood standupResponse) *platform.PlatformError {
 // ensurePooledParts is the parts' whole birth, idempotent: the repository
 // (1), its seed or the check of its setups (2), the import of what the
 // project lacks (3), then the stand-up's pooled build from the plan's tier
-// (4, 5) under the project's one stand-up. A run already holding it answers
+// (4, 5) under the project's one stand-up, and the calls of the new parts by the
+// stages that ran before them (callNewParts). A run already holding it answers
 // with its start and its verdict so far, and nothing is started.
 func (b *pooledBirth) ensurePooledParts(ctx context.Context, parts []pooledPlanPart, deps []workflow.Dependency, repository string, schemas *schema.Schemas) (standupResponse, error) {
 	d := b.d
@@ -694,6 +698,9 @@ func (b *pooledBirth) ensurePooledParts(ctx context.Context, parts []pooledPlanP
 		return &mcp.CallToolResult{}, stood.StandUp
 	})
 	b.timings.StandUpMs = time.Since(phase).Milliseconds()
+	if headline := mate.StandupHeadline(stood.StandUp); headline == mate.HeadlineDone || headline == mate.HeadlineReady {
+		b.called = b.callNewParts(ctx, parts, recipeMainSetupReader(hqc, appID, d.batch.stateDir), repository)
+	}
 	return stood, nil
 }
 

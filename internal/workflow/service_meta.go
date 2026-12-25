@@ -152,6 +152,12 @@ type ServiceMeta struct {
 	// the zero value of PublicAccessRecord (whose Intent would be "").
 	PublicAccess map[string]topology.PublicAccessRecord `json:"publicAccess,omitempty"`
 
+	// TierAccessOwed is each host closed or opened since the application's
+	// recipe last took its public access, with the change of the recipe
+	// repository proposing it, 0 for none yet (OweTierAccess). Adoption owes
+	// none: what it records came from the recipe.
+	TierAccessOwed map[string]int `json:"tierAccessOwed,omitempty"`
+
 	// Repo is the adopt-time baseline marker (docs/spec-workflows.md
 	// §8 GLC-7, G2) — which appVersion was running at adoption and
 	// whether adoption preserved existing history or created a snapshot.
@@ -253,6 +259,26 @@ func (m *ServiceMeta) PublicAccessFor(hostname string) topology.PublicAccessReco
 		return rec
 	}
 	return topology.PublicAccessRecord{Intent: topology.PublicAccessAuto}
+}
+
+// OweTierAccess records that the application's recipe does not have hostname's
+// public access as it is now. A pair without a repository in HQ owes none.
+func (m *ServiceMeta) OweTierAccess(hostname string) {
+	if m.HQ == nil {
+		return
+	}
+	if m.TierAccessOwed == nil {
+		m.TierAccessOwed = map[string]int{}
+	}
+	m.TierAccessOwed[hostname] = 0
+}
+
+// ForgetTierAccess ends what the recipe was owed of hostname.
+func (m *ServiceMeta) ForgetTierAccess(hostname string) {
+	delete(m.TierAccessOwed, hostname)
+	if len(m.TierAccessOwed) == 0 {
+		m.TierAccessOwed = nil
+	}
 }
 
 // SetPublicAccess records the public-access intent for hostname, allocating
@@ -783,6 +809,7 @@ func UpdateServiceMeta(stateDir, hostname string, mutate func(*ServiceMeta) erro
 // ChangePublicAccess is the one writer of the public access of a service in use
 // (docs/spec-workflows.md §8 O3 PA-2): change gets the record as it is under the
 // lock, so a decision made meanwhile is never written over. It answers the record kept.
+// Closing a host, and opening a closed one, owes the recipe the new answer.
 func ChangePublicAccess(stateDir, hostname string, change func(topology.PublicAccessRecord) topology.PublicAccessRecord) (topology.PublicAccessRecord, error) {
 	if stateDir == "" {
 		return topology.PublicAccessRecord{}, ErrServiceMetaNotFound
@@ -795,6 +822,10 @@ func ChangePublicAccess(stateDir, hostname string, change func(topology.PublicAc
 			return ErrSkipWrite
 		}
 		m.SetPublicAccess(hostname, kept)
+		if kept.Intent != was.Intent && (kept.Intent == topology.PublicAccessNone ||
+			was.Intent == topology.PublicAccessNone && kept.Intent == topology.PublicAccessSubdomain) {
+			m.OweTierAccess(hostname)
+		}
 		return nil
 	})
 	if err != nil {

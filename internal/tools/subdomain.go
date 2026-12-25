@@ -134,8 +134,32 @@ func RegisterSubdomain(srv *mcp.Server, client platform.Client, httpClient ops.H
 		if err := errors.Join(unrecorded, recordExplicitPublicAccess(stateDir, input.ServiceHostname, input.Action, failed)); err != nil {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("the choice is not recorded, so a later deploy may switch the subdomain the other way; run it again: %v", err))
 		}
+		if rt.MateEnabled && !failed {
+			result.AppEnvironments = accessInEnvironments(stateDir, input.ServiceHostname, input.Action)
+		}
 		return processResult(result, result.Process, result.Warnings...), nil, nil
 	})
+}
+
+// accessInEnvironments is what a switch of hostname does to the places the
+// application is made in, "" for a service the recipe does not carry. A close
+// is owed to the recipe also when the record held it already: the tiers may
+// have been written before it did.
+func accessInEnvironments(stateDir, hostname, action string) string {
+	owed := false
+	_ = workflow.UpdateServiceMeta(stateDir, hostname, func(m *workflow.ServiceMeta) error {
+		if action == actionDisable {
+			m.OweTierAccess(hostname)
+		}
+		if _, owed = m.TierAccessOwed[hostname]; action != actionDisable {
+			return workflow.ErrSkipWrite
+		}
+		return nil
+	})
+	if !owed {
+		return ""
+	}
+	return "zcp carries this into the app's environments within minutes, for new Mates and environments not live yet; " + accessWhereItRuns + "."
 }
 
 // recordExplicitPublicAccess records what a person asked of a subdomain (E9):

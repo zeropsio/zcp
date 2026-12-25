@@ -636,8 +636,9 @@ func TestPreviewTake_NPBornValues_AStandInHasTheVariablesItsMergeGivesIt(t *test
 // itself stays the setup's.
 // witness: internal/tools/review_build_run.go | 		vault = append(vault, calls...) → 		_ = calls
 // witness: internal/tools/review_build_run.go | return append(vault, shared...), err → return append(vault, shared[:0]...), err
-// witness: internal/tools/stage_calls.go | value != row.Content { → true || value != row.Content {
-// witness: internal/tools/stage_calls.go | row.IsSystem() || given[row.Key] || → row.IsSystem() ||
+// witness: internal/tools/stage_calls.go | return value, value != row.Content → return value, true
+// witness: internal/tools/stage_calls.go | moved && !given[row.Key] { → moved {
+// witness: internal/tools/stage_calls.go | moved && !row.Sensitive { → moved && false {
 func TestPreviewVault_NPBornCalls_AStandInHasTheCallsItsPoolDeclares(t *testing.T) {
 	requireGitForLab(t)
 	t.Parallel()
@@ -679,6 +680,11 @@ func TestPreviewVault_NPBornCalls_AStandInHasTheCallsItsPoolDeclares(t *testing.
 			}
 			if err != nil || !maps.Equal(held, tt.want) {
 				t.Errorf("the site's variables = %v, %v; want %v", held, err, tt.want)
+			}
+			// A build reads the project's name plain, whatever the service holds.
+			shared, err := run.sharedInBuild(t.Context())
+			if want := map[string]string{"WEB_ADDRESS": "http://webc1:3000"}; err != nil || !maps.Equal(shared, want) {
+				t.Errorf("the site's build is given %v, %v; want %v", shared, err, want)
 			}
 		})
 	}

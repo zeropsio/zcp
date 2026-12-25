@@ -246,6 +246,7 @@ func (m *ServiceMeta) onPool(move PoolPairMove) *ServiceMeta {
 	if from.PublicAccess != nil {
 		out.SetPublicAccess(move.Pool, topology.PublicAccessRecord{Intent: from.PublicAccess.Intent})
 	}
+	out.moveTierAccess(dev, move.Pool)
 	out.DevPool = &DevPoolRef{ServiceID: move.PoolServiceID, MigratedFrom: from}
 	out.dropEmptyMaps()
 	return out
@@ -279,9 +280,19 @@ func (m *ServiceMeta) keyedOnDev() (*ServiceMeta, error) {
 		}
 		out.SetPublicAccess(from.Hostname, rec)
 	}
+	out.moveTierAccess(pool, from.Hostname)
 	out.DevPool = nil
 	out.dropEmptyMaps()
 	return out, nil
+}
+
+// moveTierAccess moves what the recipe is owed of from to to, proposed anew
+// under that name.
+func (m *ServiceMeta) moveTierAccess(from, to string) {
+	if _, owed := m.TierAccessOwed[from]; owed {
+		delete(m.TierAccessOwed, from)
+		m.OweTierAccess(to)
+	}
 }
 
 // clone is a copy of m that shares no slice, map or record with it.
@@ -290,6 +301,7 @@ func (m *ServiceMeta) clone() *ServiceMeta {
 	out.Stages = slices.Clone(m.Stages)
 	out.ServesHTTPByHost = maps.Clone(m.ServesHTTPByHost)
 	out.PublicAccess = maps.Clone(m.PublicAccess)
+	out.TierAccessOwed = maps.Clone(m.TierAccessOwed)
 	out.ProdLaunches = slices.Clone(m.ProdLaunches)
 	if m.HQ != nil {
 		hq := *m.HQ
@@ -320,6 +332,9 @@ func (m *ServiceMeta) dropEmptyMaps() {
 	}
 	if len(m.PublicAccess) == 0 {
 		m.PublicAccess = nil
+	}
+	if len(m.TierAccessOwed) == 0 {
+		m.TierAccessOwed = nil
 	}
 }
 
@@ -509,6 +524,7 @@ func (m *ServiceMeta) partOnPool(dev string, p PoolPartMove, pools []string) *Se
 			delete(out.PublicAccess, h)
 		}
 	}
+	maps.DeleteFunc(out.TierAccessOwed, func(h string, _ int) bool { return h != p.Stage && h != p.Pool })
 	out.DevPool.MigratedFrom.Parts = slices.Clone(pools)
 	out.dropEmptyMaps()
 	return out
@@ -569,6 +585,9 @@ func mergeParts(partMetas []*ServiceMeta) (*ServiceMeta, error) {
 			}
 			if rec, ok := m.PublicAccess[stage.Hostname]; ok {
 				out.SetPublicAccess(stage.Hostname, rec)
+			}
+			if _, owed := m.TierAccessOwed[stage.Hostname]; owed {
+				out.OweTierAccess(stage.Hostname)
 			}
 		}
 	}

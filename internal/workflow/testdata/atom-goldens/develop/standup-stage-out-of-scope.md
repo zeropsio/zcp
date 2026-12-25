@@ -62,8 +62,8 @@ run:
 - Another runtime's HTTP endpoint has no env ref: use the internal-DNS
   literal `http://<hostname>:<port>`, http never https.
 - `build.envVariables` is the build's list; there only Shared values and
-  `${host_KEY}` resolve. The build has the service's own value `KEY` as
-  `RUNTIME_KEY`.
+  `${host_KEY}` resolve. The build has a Shared value `KEY` as `KEY`, with no line,
+  and the service's own value as `RUNTIME_KEY`.
 
 A reference nothing provides reaches the app as the literal `${NAME}`
 and fails the deploy preflight — store the value first.

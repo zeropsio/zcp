@@ -25,7 +25,8 @@ import (
 // groupPoolEntry writes a part's dev pool on the AI Agent tier as zcp imports
 // one (PoolStanza; knowledge theme pools-and-box, "A part's dev pool"): its
 // hostname and type, PoolMinContainers, and its live maximum
-// (devsup.PoolContainerCeiling when unread) and vertical scale (poolVertical); the tier
+// (devsup.PoolContainerCeiling when unread) and vertical scale (poolVertical),
+// and closed where the Mate keeps it so (its leases open it otherwise); the tier
 // writes its own service variables beside them (groupPoolVault), the sshIsolation that
 // admits zcp among them. No build and no setup: a
 // pool's first image is deployed from main by the Mate's stand-up, never by
@@ -49,6 +50,9 @@ func groupPoolEntry(r GroupRuntime, priority int) (map[string]any, string) {
 	entry["maxContainers"] = maxContainers
 	if v := poolVertical(r.ServiceType, r.Scaling); v != nil {
 		entry["verticalAutoscaling"] = v
+	}
+	if r.SubdomainClosed {
+		entry["enableSubdomainAccess"] = false
 	}
 	comment := fmt.Sprintf("A dev pool: one container leased per branch of the repository its stage builds from. Its image is that repository's setup %q, deployed from main when the Mate stands up; this import builds nothing.", r.SetupName)
 	return entry, strings.Join(wrapWords(comment, commentWidth-4), "\n")
