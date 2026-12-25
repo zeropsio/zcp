@@ -6,7 +6,7 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
-// witness: internal/workflow/bootstrap_outputs.go | meta.DevPool.ServiceID != existing.DevPool.ServiceID → meta.DevPool.ServiceID == existing.DevPool.ServiceID
+// witness: internal/workflow/bootstrap_outputs.go | pool.ServiceID != existing.DevPool.ServiceID → pool.ServiceID == existing.DevPool.ServiceID
 func TestAdoptPoolPair_METAPOOLSTAMP_APoolBornAgainTakesTheFreshEntry(t *testing.T) {
 	t.Parallel()
 	const stamp = "2026-12-13T16:54:03Z"

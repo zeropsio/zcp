@@ -239,7 +239,7 @@ func TestBootstrapGuide_BGClosing_ThePersonIsToldWhereTheirCodeRuns(t *testing.T
 // BG-FIRSTDRAFT — see bootstrap_guide_SENTENCES.md.
 // witness: internal/workflow/pooled_words.go | trunk := d.TrunkName() → trunk := defaultTrunk
 // witness: internal/workflow/pooled_words.go | + then + closedWords(d.Closed) → + then
-// witness: internal/workflow/bootstrap_outputs.go | meta.BornOnDraft = existing.BornOnDraft → meta.BornOnDraft = nil
+// witness: internal/workflow/bootstrap_outputs.go | if meta.BornOnDraft != nil { → {
 func TestBootstrapGuide_BGFirstDraft_ThePairKeepsTheDraftItWasBornOn(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

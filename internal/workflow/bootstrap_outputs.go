@@ -245,88 +245,67 @@ func writeTargetMeta(stateDir string, target BootstrapTarget, meta *ServiceMeta)
 	})
 }
 
-// mergeExistingMeta preserves user-authored fields on meta during a
-// mode-expansion write so a dev→standard upgrade doesn't silently clear
-// the user's deploy choices or reset deploy history. Mode and the stage
-// hostnames come from the plan and are left untouched.
-//
-// PrimarySetupName and each stage's Setup follow migrate-forward-empty
-// semantics: a non-empty existing value wins (a previously-discovered
-// setup name is the canonical record); an empty existing value lets the
-// fresh meta's value through unchanged (covers the dev→standard
-// expansion where the new stage half's "prod" comes from the fresh meta
-// while the existing "dev" survives on PrimarySetupName).
+// mergeExistingMeta makes meta, a plan's meta for a service already recorded
+// complete, that record with the plan's answers on top. It starts from the
+// record, so a field that no line here names keeps its recorded value.
 func mergeExistingMeta(meta, existing *ServiceMeta) {
-	meta.BootstrappedAt = existing.BootstrappedAt
-	meta.FirstDeployedAt = existing.FirstDeployedAt
-
-	meta.CloseDeployMode = existing.CloseDeployMode
-	meta.CloseDeployModeConfirmed = existing.CloseDeployModeConfirmed
-	meta.GitPushState = existing.GitPushState
-	meta.RemoteURL = existing.RemoteURL
-	meta.BuildIntegration = existing.BuildIntegration
-	// The pair's repository record (HQ's repository, its change) travels with the push state it belongs to: without it an
-	// expanded pair reads as never wired, and the group recipe is never
-	// re-proposed (a Mate's todoapp, 2026-09-17).
-	if meta.HQ == nil {
-		meta.HQ = existing.HQ
+	out := existing.clone()
+	out.Hostname = meta.Hostname
+	out.Mode = meta.Mode
+	out.BootstrapSession = meta.BootstrapSession
+	out.ProvisionedFromGit = existing.ProvisionedFromGit || meta.ProvisionedFromGit
+	if meta.CodeVolume != nil {
+		out.CodeVolume = meta.CodeVolume
+	}
+	if meta.BornOnDraft != nil {
+		out.BornOnDraft = meta.BornOnDraft
 	}
 
-	if existing.PrimarySetupName != "" {
-		meta.PrimarySetupName = existing.PrimarySetupName
+	// A recorded setup name wins over the plan's.
+	if out.PrimarySetupName == "" {
+		out.PrimarySetupName = meta.PrimarySetupName
 	}
-	if meta.CodeVolume == nil {
-		meta.CodeVolume = existing.CodeVolume
-	}
-	if meta.BornOnDraft == nil {
-		meta.BornOnDraft = existing.BornOnDraft
-	}
-	// A pair recorded keyed by its dev pool stays so: a Mate's plan hands the
-	// engine its parts as existing targets, whose provision and close writes
-	// would otherwise read the pair as a dev service.
-	if meta.DevPool == nil {
-		meta.DevPool = existing.DevPool
-	}
-	// A pool-keyed pair recorded again keeps the dev service it moved from.
-	if meta.DevPool != nil && meta.DevPool.MigratedFrom == nil && existing.DevPool != nil {
-		meta.DevPool.MigratedFrom = existing.DevPool.MigratedFrom
-	}
+	out.Stages = slices.Clone(meta.Stages)
 	for _, s := range existing.Stages {
 		if s.SetupName != "" {
-			meta.SetStageSetup(s.Hostname, s.SetupName)
+			out.SetStageSetup(s.Hostname, s.SetupName)
 		}
 	}
-	// Sticky once set either side: the recipe-buildFromGit provenance can't
-	// regress on a later partial write or pair-expansion merge (B4).
-	meta.ProvisionedFromGit = existing.ProvisionedFromGit || meta.ProvisionedFromGit
+	// The verification read the integration of the stages recorded then.
+	if !slices.Equal(existing.StageHostnames(), out.StageHostnames()) {
+		out.BuildIntegrationVerifiedAt = ""
+	}
 
-	// Per-hostname public-access intent (§8 E9): an existing recorded entry
-	// (the user's prior choice, or a stamp from a past auto-enable) survives
-	// a mode-expansion re-plan. A hostname the existing meta never recorded
-	// (e.g. the new stage half of a dev→standard expansion) keeps the fresh
-	// meta's plan-derived value already set by setPlanPublicAccess.
-	// A pool's entry belongs to the service it was recorded on: a pool born
-	// again under its hostname (a new service id) is a service whose
-	// subdomain nobody enabled, so it keeps the fresh plan's entry, as a new
-	// pool does. The old one's stamp, or the none PA-2 reconciled it to once
-	// the old stamp met the new pool's subdomain off, would keep its first
-	// acquire from turning the subdomain on (DP-36).
-	poolReborn := meta.DevPool != nil && existing.DevPool != nil &&
-		meta.DevPool.ServiceID != "" && existing.DevPool.ServiceID != "" &&
-		meta.DevPool.ServiceID != existing.DevPool.ServiceID
-	for hostname, rec := range existing.PublicAccess {
-		if poolReborn && hostname == meta.Hostname {
-			continue
-		}
-		meta.SetPublicAccess(hostname, rec)
-		// What the recipe is owed of the answer travels with the answer.
-		if change, owed := existing.TierAccessOwed[hostname]; owed {
-			meta.OweTierAccess(hostname)
-			if meta.TierAccessOwed != nil {
-				meta.TierAccessOwed[hostname] = change
+	if meta.DevPool != nil {
+		pool := *meta.DevPool
+		if existing.DevPool != nil {
+			if pool.MigratedFrom == nil {
+				pool.MigratedFrom = existing.DevPool.MigratedFrom
+			}
+			// A pool with another service id is a new service: what the old
+			// one's record says of its subdomain and its deploy is not true
+			// of it (DP-36).
+			if pool.ServiceID != "" && existing.DevPool.ServiceID != "" && pool.ServiceID != existing.DevPool.ServiceID {
+				delete(out.PublicAccess, out.Hostname)
+				delete(out.TierAccessOwed, out.Hostname)
+				delete(out.ServesHTTPByHost, out.Hostname)
 			}
 		}
+		out.DevPool = &pool
 	}
+	// The plan answers only for a host without a record of its own.
+	for host, rec := range meta.PublicAccess {
+		if _, recorded := out.PublicAccess[host]; !recorded {
+			out.SetPublicAccess(host, rec)
+		}
+	}
+	for host, serves := range meta.ServesHTTPByHost {
+		if out.ServesHTTPFor(host) == nil {
+			out.SetServesHTTP(host, serves)
+		}
+	}
+	out.dropEmptyMaps()
+	*meta = *out
 }
 
 // setPlanPublicAccess stamps meta.PublicAccess for every half of a target

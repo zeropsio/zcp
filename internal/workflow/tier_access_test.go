@@ -10,8 +10,7 @@ import (
 // witness: internal/workflow/service_meta.go | if kept.Intent != was.Intent && (kept.Intent == topology.PublicAccessNone || → if (kept.Intent == topology.PublicAccessNone ||
 // witness: internal/workflow/service_meta.go | was.Intent == topology.PublicAccessNone && kept.Intent == topology.PublicAccessSubdomain) { → kept.Intent == topology.PublicAccessSubdomain) {
 // witness: internal/workflow/pool_pair.go | 	out.moveTierAccess(dev, move.Pool) →
-// witness: internal/workflow/bootstrap_outputs.go | meta.TierAccessOwed[hostname] = change → _ = change
-// witness: internal/workflow/bootstrap_outputs.go | if change, owed := existing.TierAccessOwed[hostname]; owed { → if change := 0; false {
+// witness: internal/workflow/bootstrap_outputs.go | out := existing.clone() → out := existing.clone(); out.TierAccessOwed = nil
 func TestChangePublicAccess_MetaTierOwed_OnlyAClosingOrAReopening(t *testing.T) {
 	t.Parallel()
 	const none, auto, open, domain = topology.PublicAccessNone, topology.PublicAccessAuto, topology.PublicAccessSubdomain, topology.PublicAccessDomain

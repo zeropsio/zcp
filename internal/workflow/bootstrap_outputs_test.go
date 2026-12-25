@@ -4,6 +4,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1402,71 +1404,84 @@ func TestWriteProvisionMetas_ExpansionPreservesExistingFields(t *testing.T) {
 	}
 }
 
-// TestMergeExistingMeta pins the helper contract: upgrade fields (Mode,
-// StageHostname) stay as set on the new meta; preserved fields come from
-// the existing meta. Unit test so regressions in the helper surface here
-// instead of only in the integration paths above.
-//
-// Phase 2 of the deploy-strategy decomposition extended the preserved
-// set: the new per-pair dimensions (CloseDeployMode +
-// CloseDeployModeConfirmed + GitPushState + RemoteURL + BuildIntegration)
-// AND the legacy strategy fields all carry through expansion. The legacy
-// fields are kept until Phase 10 deletes them post-migration.
-func TestMergeExistingMeta(t *testing.T) {
+// witness: internal/workflow/bootstrap_outputs.go | out := existing.clone() → out := &ServiceMeta{BootstrappedAt: existing.BootstrappedAt}
+func TestMergeExistingMeta_MetaRecordedAgain_KeepsEveryFieldThePlanDoesNotAnswer(t *testing.T) {
 	t.Parallel()
+	existing := &ServiceMeta{}
+	fillEveryField(reflect.ValueOf(existing).Elem())
+	existing.Hostname, existing.Mode = "appdev", topology.PlanModeStandard
+	existing.Stages = []topology.StageRef{{Hostname: "appstage", SetupName: "web"}}
+	existing.PublicAccess = map[string]topology.PublicAccessRecord{"appdev": {Intent: topology.PublicAccessNone}}
 
-	meta := &ServiceMeta{
-		Hostname: "appdev",
-		Mode:     topology.PlanModeStandard,                   // upgrade
-		Stages:   []topology.StageRef{{Hostname: "appstage"}}, // upgrade
-		// Defaults written by writeBootstrapOutputs / writeProvisionMetas
-		// for fresh bootstrap targets — the merge must overwrite these
-		// with the existing values.
-		CloseDeployMode:  topology.CloseModeUnset,
-		GitPushState:     topology.GitPushUnconfigured,
-		BuildIntegration: topology.BuildIntegrationNone,
+	tests := []struct {
+		name       string
+		stages     []topology.StageRef
+		wantStages []topology.StageRef
+		// dropped are the fields besides Stages and BootstrapSession that differ from the record.
+		dropped []string
+	}{
+		{"the same pair", []topology.StageRef{{Hostname: "appstage"}}, existing.Stages, nil},
+		{"another stage", []topology.StageRef{{Hostname: "newstage"}}, []topology.StageRef{{Hostname: "newstage"}}, []string{"BuildIntegrationVerifiedAt"}},
 	}
-	existing := &ServiceMeta{
-		Hostname:                 "appdev",
-		Mode:                     topology.PlanModeDev,
-		BootstrappedAt:           "2026-01-15",
-		FirstDeployedAt:          "2026-01-16T10:00:00Z",
-		CloseDeployMode:          retiredCloseModeGitPush,
-		CloseDeployModeConfirmed: true,
-		GitPushState:             topology.GitPushConfigured,
-		RemoteURL:                "https://github.com/example/app.git",
-		BuildIntegration:         topology.BuildIntegrationWebhook,
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := &ServiceMeta{
+				Hostname: "appdev", Mode: topology.PlanModeStandard, Stages: tt.stages,
+				PublicAccess: map[string]topology.PublicAccessRecord{"appdev": {Intent: topology.PublicAccessAuto}},
+			}
+			mergeExistingMeta(got, existing)
+			if !slices.Equal(got.Stages, tt.wantStages) {
+				t.Errorf("Stages = %+v, want %+v", got.Stages, tt.wantStages)
+			}
+			was, is := reflect.ValueOf(*existing), reflect.ValueOf(*got)
+			for i := range was.NumField() {
+				field := was.Type().Field(i).Name
+				if field == "Stages" || field == "BootstrapSession" {
+					continue
+				}
+				if slices.Contains(tt.dropped, field) {
+					if !is.Field(i).IsZero() {
+						t.Errorf("%s = %v, want it dropped", field, is.Field(i))
+					}
+					continue
+				}
+				if !reflect.DeepEqual(was.Field(i).Interface(), is.Field(i).Interface()) {
+					t.Errorf("%s = %+v, want the recorded %+v", field, is.Field(i), was.Field(i))
+				}
+			}
+		})
 	}
+}
 
-	mergeExistingMeta(meta, existing)
-
-	if meta.Mode != topology.PlanModeStandard {
-		t.Errorf("Mode must stay upgrade value, got %q", meta.Mode)
-	}
-	if meta.FirstStage().Hostname != "appstage" {
-		t.Errorf("StageHostname must stay upgrade value, got %q", meta.FirstStage().Hostname)
-	}
-	if meta.BootstrappedAt != "2026-01-15" {
-		t.Errorf("BootstrappedAt not preserved: got %q", meta.BootstrappedAt)
-	}
-	if meta.FirstDeployedAt != "2026-01-16T10:00:00Z" {
-		t.Errorf("FirstDeployedAt not preserved: got %q", meta.FirstDeployedAt)
-	}
-	// New per-pair dimensions preserved.
-	if meta.CloseDeployMode != retiredCloseModeGitPush {
-		t.Errorf("CloseDeployMode not preserved: got %q", meta.CloseDeployMode)
-	}
-	if !meta.CloseDeployModeConfirmed {
-		t.Error("CloseDeployModeConfirmed not preserved")
-	}
-	if meta.GitPushState != topology.GitPushConfigured {
-		t.Errorf("GitPushState not preserved: got %q", meta.GitPushState)
-	}
-	if meta.RemoteURL != "https://github.com/example/app.git" {
-		t.Errorf("RemoteURL not preserved: got %q", meta.RemoteURL)
-	}
-	if meta.BuildIntegration != topology.BuildIntegrationWebhook {
-		t.Errorf("BuildIntegration not preserved: got %q", meta.BuildIntegration)
+// fillEveryField gives every field under v a non-zero value.
+func fillEveryField(v reflect.Value) {
+	kind := v.Kind()
+	switch {
+	case kind == reflect.String:
+		v.SetString("recorded")
+	case kind == reflect.Bool:
+		v.SetBool(true)
+	case v.CanInt():
+		v.SetInt(1)
+	case kind == reflect.Pointer:
+		v.Set(reflect.New(v.Type().Elem()))
+		fillEveryField(v.Elem())
+	case kind == reflect.Slice:
+		v.Set(reflect.MakeSlice(v.Type(), 1, 1))
+		fillEveryField(v.Index(0))
+	case kind == reflect.Map:
+		v.Set(reflect.MakeMap(v.Type()))
+		key, value := reflect.New(v.Type().Key()).Elem(), reflect.New(v.Type().Elem()).Elem()
+		fillEveryField(key)
+		fillEveryField(value)
+		v.SetMapIndex(key, value)
+	case kind == reflect.Struct:
+		for i := range v.NumField() {
+			fillEveryField(v.Field(i))
+		}
+	default:
+		panic("fillEveryField: no value for " + v.Type().String())
 	}
 }
 
@@ -1515,24 +1530,5 @@ func TestWriteBootstrapOutputs_WritesDeployDecompDefaults(t *testing.T) {
 	}
 	if meta.RemoteURL != "" {
 		t.Errorf("RemoteURL must stay empty on fresh bootstrap, got %q", meta.RemoteURL)
-	}
-}
-
-func TestMergeExistingMetaKeepsThePairsRepositoryRecords(t *testing.T) {
-	t.Parallel()
-	existing := &ServiceMeta{
-		Hostname:     "todoapp",
-		Mode:         topology.PlanModeSimple,
-		GitPushState: topology.GitPushConfigured,
-		RemoteURL:    "https://hq.acme.example/git/a1/todoapp.git",
-		HQ:           &HQRepoRef{AppID: "a1", Repo: "todoapp", WiredAt: "2026-10-01T12:00:00Z"},
-	}
-	meta := &ServiceMeta{Hostname: "todoapp", Stages: []topology.StageRef{{Hostname: "todoappstage"}}, Mode: topology.PlanModeStandard}
-	mergeExistingMeta(meta, existing)
-	if meta.HQ == nil || meta.HQ.Repo != "todoapp" || meta.HQ.WiredAt != existing.HQ.WiredAt {
-		t.Fatalf("an expansion keeps the pair's HQ record, got %+v", meta.HQ)
-	}
-	if meta.GitPushState != topology.GitPushConfigured || meta.RemoteURL != existing.RemoteURL {
-		t.Fatalf("the push state travels with it, got %q %q", meta.GitPushState, meta.RemoteURL)
 	}
 }
