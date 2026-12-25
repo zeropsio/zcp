@@ -179,6 +179,8 @@ type recipeImportService struct {
 	Vault        importVault     `yaml:"vault"`
 	EnvVariables map[string]any  `yaml:"envVariables"`
 	EnvSecrets   map[string]any  `yaml:"envSecrets"`
+	// SubdomainAccess is nil where the document leaves it unsaid.
+	SubdomainAccess *bool `yaml:"enableSubdomainAccess"`
 }
 
 // importVault is a `vault:` block's values, each item read in either form

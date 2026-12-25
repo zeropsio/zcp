@@ -698,3 +698,48 @@ func TestParseMateTier_ReadsTheVaults(t *testing.T) {
 		t.Errorf("stage = %v, want %v", got, wantStage)
 	}
 }
+
+// TestParseMateTier_MTKeptClosed_AColleaguesMateKeepsThePartClosed: a part the
+// tier writes closed is adopted with access none, a pool's and a dev
+// service's; a pair with a stage left unsaid or open stays auto.
+// witness: internal/workflow/mate_tier.go | return s.SubdomainAccess == nil || *s.SubdomainAccess → return true
+// witness: internal/workflow/mate_tier.go | return s.SubdomainAccess == nil || *s.SubdomainAccess → return s.SubdomainAccess != nil && *s.SubdomainAccess
+// witness: internal/workflow/mate_tier.go | PublicAccess: tierPublicAccess([]recipeImportService{m.svc}), → PublicAccess: "",
+// witness: internal/workflow/mate_tier.go | pair.PublicAccess = tierPublicAccess(p.stages) → pair.PublicAccess = ""
+func TestParseMateTier_MTKeptClosed_AColleaguesMateKeepsThePartClosed(t *testing.T) {
+	t.Parallel()
+	const none = string(topology.PublicAccessNone)
+	for _, tc := range []struct{ dev, stage, second, want string }{
+		{dev: "swarm@1", stage: "false", want: none},
+		{dev: "swarm@1", stage: "true"},
+		{dev: "swarm@1"},
+		{dev: "nodejs@24", stage: "false", want: none},
+		{dev: "nodejs@24", stage: "false", second: "false", want: none},
+		{dev: "nodejs@24", stage: "false", second: "true"},
+		{dev: "nodejs@24", stage: "false", second: "unsaid"},
+	} {
+		built := "    buildFromGit: " + tierHQ + "/git/app-1/app\n"
+		dev := "  - hostname: apidev\n    type: " + tc.dev + "\n" + built
+		if tc.dev == "swarm@1" {
+			dev = "  - hostname: apipool\n    type: swarm@1\n"
+		}
+		stage := func(name, access string) string {
+			entry := "  - hostname: " + name + "\n    type: nodejs@24\n" + built
+			if access == "true" || access == "false" {
+				entry += "    enableSubdomainAccess: " + access + "\n"
+			}
+			return entry
+		}
+		body := "services:\n" + dev + stage("apistage", tc.stage)
+		if tc.second != "" {
+			body += stage("jobsstage", tc.second)
+		}
+		tier, err := ParseMateTier(body, tierHQ, tierApp)
+		if err != nil || len(tier.Pairs) != 1 {
+			t.Fatalf("%+v: %d pairs, %v", tc, len(tier.Pairs), err)
+		}
+		if got := tier.Pairs[0].PublicAccess; got != tc.want {
+			t.Errorf("%+v: adopted with access %q, want %q", tc, got, tc.want)
+		}
+	}
+}
