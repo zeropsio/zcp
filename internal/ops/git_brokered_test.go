@@ -250,3 +250,27 @@ func TestParseBrokeredGitArgs_RefusesWorktreeOverrides(t *testing.T) {
 		}
 	}
 }
+
+// GB-CREWREAD — `zcp git <host> -C /var/www/.crew/<builder>` runs reading subcommands only, with no config, no --output and no lock on the builder's copy. Breaks: the Mate cannot see what its builder has made, or changes the copy under the builder's hands.
+// witness: internal/ops/git_brokered.go | return parsed, parsed.checkCrewRead() → return parsed, nil
+// witness: internal/ops/git_brokered.go | argv = append(argv, "--no-optional-locks") → argv = append(argv, "--no-pager")
+func TestParseBrokeredGitArgs_GBCrewRead_ABuildersCopyIsOnlyRead(t *testing.T) {
+	t.Parallel()
+	const dir = "/var/www/.crew/ada"
+	for _, call := range [][]string{{"status", "--short"}, {"log", "-1", "--oneline"}, {"diff", "origin/main"}, {"branch", "--show-current"}} {
+		got, err := ParseBrokeredGitArgs(append([]string{"-C", dir}, call...))
+		if want := append([]string{"--no-optional-locks", "-C", dir}, call...); err != nil || !slices.Equal(got.Argv(), want) {
+			t.Errorf("%q = %q, %v, want %q", call, got.Argv(), err, want)
+		}
+	}
+	for _, call := range [][]string{
+		{"-C", dir, "commit", "-m", "x"}, {"-C", dir, "checkout", "main"}, {"-C", dir, "branch", "-v", "next"},
+		{"-C", dir, "diff", "--output=/tmp/x"}, {"-C", dir, "log", "--outp", "/tmp/x"},
+		{"-C", dir, "-c", "core.fsmonitor=x", "status"}, {"-c", "core.fsmonitor=x", "-C", dir, "status"},
+		{"-C", dir + "/../..", "status"}, {"-C", "/var/www/.crew", "status"},
+	} {
+		if got, err := ParseBrokeredGitArgs(call); err == nil {
+			t.Errorf("%q = %+v, want refused", call, got)
+		}
+	}
+}

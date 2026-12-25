@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/platform"
@@ -37,7 +38,8 @@ type BrokeredGitArgs struct {
 	// Config is each leading `-c <key=value>`, in order.
 	Config []string
 	// Dir is the leading `-C <dir>`, cleaned: an absolute path strictly below
-	// /tmp/ (a dev-side worktree); "" for none.
+	// /tmp/ (a dev-side worktree) or a builder's copy, which is read only; ""
+	// for none.
 	Dir string
 	// Subcommand is the first argument that is no leading option.
 	Subcommand string
@@ -47,7 +49,11 @@ type BrokeredGitArgs struct {
 
 // Argv is git's arguments of the call.
 func (args BrokeredGitArgs) Argv() []string {
-	argv := make([]string, 0, 2+2*len(args.Config)+1+len(args.Rest))
+	argv := make([]string, 0, 3+2*len(args.Config)+1+len(args.Rest))
+	if args.readsCrew() {
+		// A read of a copy its builder works in takes none of its locks.
+		argv = append(argv, "--no-optional-locks")
+	}
 	if args.Dir != "" {
 		argv = append(argv, "-C", args.Dir)
 	}
@@ -62,9 +68,40 @@ func (args BrokeredGitArgs) Argv() []string {
 // live below it, and the checkout itself is reached without -C.
 const brokeredGitDirRoot = "/tmp/"
 
+// brokeredGitCrewRoot holds the copies the Mate's builders work in, one
+// folder each. The Mate reads their state there and changes nothing.
+const brokeredGitCrewRoot = DevRepoRoot + "/.crew/"
+
+// brokeredGitCrewReads are the git subcommands that only read, whatever
+// follows them but --output, which writes a file.
+var brokeredGitCrewReads = []string{
+	"blame", "cat-file", "describe", "diff", "diff-index", "diff-tree", "for-each-ref", "log", "ls-files", "ls-tree",
+	"merge-base", "name-rev", "rev-list", "rev-parse", "shortlog", "show", "status",
+}
+
+func (args BrokeredGitArgs) readsCrew() bool {
+	return strings.HasPrefix(args.Dir, brokeredGitCrewRoot)
+}
+
+// checkCrewRead refuses a call in a builder's copy that may write there. -c
+// is refused with it: a config can name a program git runs.
+func (args BrokeredGitArgs) checkCrewRead() error {
+	reads := slices.Contains(brokeredGitCrewReads, args.Subcommand) ||
+		args.Subcommand == "branch" && slices.Equal(args.Rest, []string{"--show-current"})
+	// git takes any unambiguous start of --output.
+	writes := slices.ContainsFunc(args.Rest, func(arg string) bool {
+		return strings.HasPrefix(arg, "--ou") && arg != "--ours"
+	})
+	if !args.readsCrew() || reads && !writes && len(args.Config) == 0 {
+		return nil
+	}
+	return fmt.Errorf("a builder's copy (%s) is only read: %s, and branch --show-current, with no -c and no --output; its builder makes the changes there", args.Dir, strings.Join(brokeredGitCrewReads, ", "))
+}
+
 // ParseBrokeredGitArgs checks the git argv of a `zcp git` call. Before the
 // subcommand only `-c <key=value>` and a single `-C <dir>` are accepted, the
-// dir cleaned and strictly below /tmp/; every other leading option
+// dir cleaned and strictly below /tmp/, or a builder's copy for a reading
+// subcommand (checkCrewRead); every other leading option
 // (--git-dir, --work-tree, --exec-path, …) is refused, and so is a call with
 // no subcommand. What follows the subcommand is the subcommand's and is not
 // read.
@@ -81,7 +118,7 @@ func ParseBrokeredGitArgs(args []string) (BrokeredGitArgs, error) {
 			parsed.Config = append(parsed.Config, args[i])
 		case arg == "-C":
 			if i+1 >= len(args) {
-				return BrokeredGitArgs{}, errors.New("-C needs a directory under /tmp/ after it")
+				return BrokeredGitArgs{}, errors.New("-C needs a directory under /tmp/ or " + brokeredGitCrewRoot + " after it")
 			}
 			if parsed.Dir != "" {
 				return BrokeredGitArgs{}, errors.New("-C may be given once")
@@ -93,7 +130,7 @@ func ParseBrokeredGitArgs(args []string) (BrokeredGitArgs, error) {
 			}
 			parsed.Dir = dir
 		case strings.HasPrefix(arg, "-"):
-			return BrokeredGitArgs{}, fmt.Errorf("%q is refused before the subcommand: only -c <key>=<value> and -C <dir under /tmp/> are accepted there", arg)
+			return BrokeredGitArgs{}, fmt.Errorf("%q is refused before the subcommand: only -c <key>=<value> and -C <dir under /tmp/ or %s> are accepted there", arg, brokeredGitCrewRoot)
 		case arg == "":
 			return BrokeredGitArgs{}, errors.New("no git subcommand given")
 		default:
@@ -101,19 +138,19 @@ func ParseBrokeredGitArgs(args []string) (BrokeredGitArgs, error) {
 			if rest := args[i+1:]; len(rest) > 0 {
 				parsed.Rest = rest
 			}
-			return parsed, nil
+			return parsed, parsed.checkCrewRead()
 		}
 	}
 	return BrokeredGitArgs{}, errors.New("no git subcommand given")
 }
 
 // brokeredGitDir is dir cleaned, when it is an absolute path strictly below
-// /tmp/ — a dev-side worktree — and refuses anything else: the checkout, /,
+// /tmp/ — a dev-side worktree — or below the builders' copies, and refuses anything else: the checkout, /,
 // /tmp itself, a relative path, or one that climbs out of /tmp/ with "..".
 func brokeredGitDir(dir string) (string, error) {
 	clean := path.Clean(dir)
-	if !path.IsAbs(dir) || !strings.HasPrefix(clean, brokeredGitDirRoot) {
-		return "", fmt.Errorf("-C %q is refused: only an absolute path below %s (a worktree of the checkout) is accepted; the checkout itself is reached without -C", dir, brokeredGitDirRoot)
+	if !path.IsAbs(dir) || (!strings.HasPrefix(clean, brokeredGitDirRoot) && !strings.HasPrefix(clean, brokeredGitCrewRoot)) {
+		return "", fmt.Errorf("-C %q is refused: only an absolute path below %s (a worktree of the checkout) or %s (a builder's copy, only read) is accepted; the checkout itself is reached without -C", dir, brokeredGitDirRoot, brokeredGitCrewRoot)
 	}
 	return clean, nil
 }

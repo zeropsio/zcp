@@ -32,7 +32,7 @@ import (
 // takes. It is a passthrough of git's own streams, so it writes nothing to
 // stdout itself and runs before CLI telemetry.
 
-const gitUsage = "usage: zcp git <host> [-c <key>=<value>]... [-C <dir under /tmp/>] <git subcommand> [<args>...]"
+const gitUsage = "usage: zcp git <host> [-c <key>=<value>]... [-C <dir under /tmp/, or /var/www/.crew/ to read>] <git subcommand> [<args>...]"
 
 // Exit codes of `zcp git` that are not git's own.
 const (
