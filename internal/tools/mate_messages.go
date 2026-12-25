@@ -187,6 +187,10 @@ func mateLabel(projectID, projectName, mateName string) string {
 	return projectID
 }
 
+// awayState is a peer whose link to HQ is closed: HQ knows no more, so it is
+// never called asleep, which would promise that it wakes by itself.
+const awayState = "not running or out of reach"
+
 // peerState is a peer's state in the words delivery uses, in its order:
 // what keeps a message from it first.
 func peerState(p hq.Peer) string {
@@ -194,7 +198,7 @@ func peerState(p hq.Peer) string {
 	case !p.Receives:
 		return "needs an update"
 	case !p.Awake:
-		return "asleep"
+		return awayState
 	case !p.SignedIn:
 		return "its owner not signed in"
 	}
@@ -444,7 +448,7 @@ func sentWords(sent hq.SentMessage) string {
 	const later = " If its answer leaves work of its own running, a follow-up to the answer can come later, once that work is done."
 	switch sent.Delivery {
 	case hq.DeliveryOnWake:
-		return to + " It is asleep, so it gets the message once it wakes. Its answer comes back here then." + later
+		return to + " It is " + awayState + " now, so it gets the message once it is back; if it is stopped, a person starts it on its page in Mate. Its answer comes back here then." + later
 	case hq.DeliveryOnSignIn:
 		return to + " Its owner is not signed in there. Where its project holds a token for Claude Code it can answer now, else it gets the message once its owner signs in. Its answer comes back here then." + later
 	case hq.DeliveryOnUpdate:

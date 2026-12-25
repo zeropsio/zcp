@@ -126,6 +126,23 @@ func TestSentWords_MMToken_AMateWithoutItsOwnersLoginMayAnswerNow(t *testing.T) 
 	}
 }
 
+// HQ's awake is only a live link: a Mate somebody stopped has none either, and
+// comes back only when a person starts it.
+// witness: internal/tools/mate_messages.go | "not running or out of reach" → "asleep"
+// witness: internal/tools/mate_messages.go | ; if it is stopped, a person starts it on its page in Mate. → .
+func TestSentWords_MMAway_AMateWithNoLiveLinkIsNeverSaidToWake(t *testing.T) {
+	t.Parallel()
+	said := sentWords(hq.SentMessage{To: hq.MessageTo{ProjectID: "p-api", MateName: "Finn"}, Delivery: hq.DeliveryOnWake})
+	for _, want := range []string{"not running or out of reach now", "if it is stopped, a person starts it on its page"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("sentWords = %q, want it to say %q", said, want)
+		}
+	}
+	if state := peerState(hq.Peer{Receives: true, SignedIn: true}); state != "not running or out of reach" {
+		t.Errorf("peerState = %q, want it not running or out of reach", state)
+	}
+}
+
 // waitingPeers are Mates of Dana's colleague Jana that the asking Mate,
 // owned by u-dana, reaches as HQ answers it: Finn at once, Kai once a
 // person sends the ask, Lea never, as Jana keeps her to her own Mates.
