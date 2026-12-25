@@ -68,9 +68,10 @@ func TestPlanNewPart_NPGaps_AnotherPartsReadStopsNoPlanAndIsNamed(t *testing.T) 
 
 // witness: internal/tools/hq_recipe.go | inputs.NameGaps = handOver != nil || draft != nil → inputs.NameGaps = draft != nil
 // witness: internal/tools/hq_recipe.go | inputs.NameGaps = handOver != nil || draft != nil → inputs.NameGaps = handOver != nil
-// witness: internal/tools/hq_recipe_gaps.go | = cmp.Or(files[repo], r.ZeropsYAMLBody) → = r.ZeropsYAMLBody
+// witness: internal/tools/hq_recipe_gaps.go | = cmp.Or(files[repo], r.ZeropsYAMLBody) → = cmp.Or(files[repo][:0], r.ZeropsYAMLBody)
 func TestDraftValues_DVGaps_TheChangeThatAddsTheReadNamesIt(t *testing.T) {
 	t.Parallel()
+	requireGitForLab(t)
 	for name, tt := range map[string]struct {
 		main, draft string
 		named       bool
@@ -118,7 +119,7 @@ func TestDraftValues_DVGaps_TheChangeThatAddsTheReadNamesIt(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/app_propose.go | result.Note += gaps + → result.Note +=
+// witness: internal/tools/app_propose.go | result.Note += gaps + → result.Note += gaps[:0] +
 // witness: internal/tools/hq_recipe_gaps.go | kept.Suggestion += note → _ = note
 // witness: internal/tools/hq_recipe_gaps.go | return !strings.HasPrefix(step, recipeHeldBackStep) && !strings.Contains(step, bundle.ClosureRefusal) → return false
 func TestAppPropose_RPGapsAtRelease_ReleaseAndPutLiveNameWhatProductionLacks(t *testing.T) {
