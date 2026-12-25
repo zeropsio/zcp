@@ -52,7 +52,7 @@ func TestBuildGroupRecipe_GSNameGaps_EveryTierComposesAndEachReadIsNamed(t *test
 }
 
 // witness: internal/ops/bundle/group_gaps.go | if testMailCatchers[toolName(host)] { → if false {
-// witness: internal/ops/bundle/group_gaps.go | if u.Hostname == host && testMailCatchers[toolName(repositoryName(u.BuildFromGit))] { → if false {
+// witness: internal/ops/bundle/group_gaps.go | if u.Hostname == host && testMailCatchers[toolName(repositoryName(u.BuildFromGit))] { → if u.Hostname == "" {
 // witness: internal/ops/bundle/group_reads.go | if testMail { → if false {
 func TestBuildGroupRecipe_GSTestMail_ARefusedReadOfAMailCatcherNamesTheRealMailServer(t *testing.T) {
 	t.Parallel()

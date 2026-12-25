@@ -47,7 +47,7 @@ func TestPlanNewPart_NPGaps_AnotherPartsReadStopsNoPlanAndIsNamed(t *testing.T) 
 		t.Errorf("another part's read keeps the new part out of production:\n%s", production)
 	}
 	said := lab.birth.draft.words()
-	if !strings.Contains(said, gaps[0].Read) || !strings.Contains(said, bundle.TestMailWords) || strings.Contains(said, "in Stage, ") {
+	if !strings.Contains(said, gaps[0].Read) || !strings.Contains(said, bundle.TestMailWords) || strings.Contains(said, "Stage, runtime") {
 		t.Errorf("the plan's answer = %q, want production's read alone and what belongs in the mail catcher's place", said)
 	}
 
