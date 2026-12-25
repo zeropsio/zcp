@@ -424,11 +424,12 @@ func TestCheckLog_KLCAUSE_ABuildLogsKnownCauseIsSaidWithItsRepair(t *testing.T) 
 	if got := read("failed to spawn helper thread: Os { code: 11, kind: WouldBlock }"); !strings.Contains(got, "CARGO_BUILD_JOBS=4") {
 		t.Errorf("answer %q does not say how to cap the build's jobs", got)
 	}
-	if got := read("error[E0308]: mismatched types"); strings.Contains(got, "thread") {
-		t.Errorf("answer %q names a cause the log does not", got)
+	if got := read("error[E0308]: mismatched types"); !strings.Contains(got, ": . Last platform log lines:") {
+		t.Errorf("answer %q says a cause the log does not name", got)
 	}
 }
 
+// witness: internal/tools/hq_check_log.go | name, strings.Join(lines, "\n") → name, strings.Join(lastLines(lines), "\n")
 // witness: internal/tools/hq_check_log.go | !p.match.MatchString(line) → false
 // witness: internal/tools/hq_check_log.go | return platform.LogLimitMax → return reviewLogLines
 func TestCheckLog_KLSEARCH_APreviewBuildLogIsSearched(t *testing.T) {
@@ -444,6 +445,11 @@ func TestCheckLog_KLSEARCH_APreviewBuildLogIsSearched(t *testing.T) {
 	checks := hq.ChecksAnswer{PreviewBuild: &hq.PreviewBuild{State: hq.PreviewBuildFailed, Parts: []hq.PreviewBuildPart{
 		{PreviewPart: hq.PreviewPart{Repo: "code", Part: "stage", Setup: "api"}, Service: "stage", Outcome: "failed", Phase: "build", AppVersionID: "v1"},
 	}}}
+	// The container's memory alert stands before the build's own last lines.
+	read := append([]string{"OOM Alert: Process 'next-build' terminated"}, slices.Repeat([]string{"Compiling"}, reviewLogLines)...)
+	if got := (logPick{}).words("platform", read); !strings.Contains(got, "OOM Alert") {
+		t.Error("the lines read lost the container's memory alert")
+	}
 	match, two := "(?i)ERROR", int64(2)
 	for _, tt := range []struct {
 		name string

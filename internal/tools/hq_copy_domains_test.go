@@ -12,6 +12,7 @@ import (
 )
 
 // witness: internal/tools/hq_copy_domains.go | if !ops.IsPlatformSubdomain(domain.Name) → if domain.Name != ""
+// witness: internal/tools/hq_change_description.go | others = append(others, descriptionCopy{name: lease.Alias, root: ops.LeaseWorkDir, branch: lease.Branch, lease: true, pool: lease.Pool → others = append(others, descriptionCopy{name: lease.Alias, root: ops.LeaseWorkDir, branch: lease.Branch, lease: true
 // witness: internal/tools/hq_copy_domains.go | return l.ServiceID == serviceID && → return l.ServiceID != serviceID &&
 func TestCopyDomains_HCCopyDomain_NamesThePersonsDomainOnAClosingCopy(t *testing.T) {
 	t.Parallel()
@@ -39,6 +40,15 @@ func TestCopyDomains_HCCopyDomain_NamesThePersonsDomainOnAClosingCopy(t *testing
 	}
 	if strings.Contains(got, "other-draft.example.com") || strings.Contains(got, "live.example.com") || strings.Contains(got, "zerops.app") {
 		t.Errorf("words = %q name a domain that leads elsewhere or is Zerops' own", got)
+	}
+	writeHQLeaseRecord(t, deps.StateDir, "apppool", 1, targetHQ+"/git/org/app-1/shop.git", "f/shop")
+	writeHQLeaseRecord(t, deps.StateDir, "webpool", 1, targetHQ+"/git/org/app-1/shop.git", "f/shop")
+	others, _, err := branchLeases(deps.StateDir, "app-1", "shop", descriptionCopy{name: "webpool-1", pool: "webpool", branch: "f/shop", lease: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := copyDomainWords(t.Context(), deps, others, servers); !strings.Contains(got, "shop.example.com") {
+		t.Errorf("words for the branch's other copy = %q, want its domain", got)
 	}
 	if got := copyDomainWords(t.Context(), deps, []descriptionCopy{{name: "app", pool: "apppool"}}, servers); got != "" {
 		t.Errorf("words for a copy that does not close = %q, want none", got)

@@ -315,10 +315,11 @@ func (p logPick) read() int {
 }
 
 // words is what the answer says of lines, the newest of a log called name:
-// its last ones, or the picked ones under their numbers with the counts.
+// all that were read, the container's alerts among them, or the picked ones
+// under their numbers with the counts.
 func (p logPick) words(name string, lines []string) string {
 	if p.all() {
-		return fmt.Sprintf(" Last %s log lines:\n%s", name, strings.Join(lastLines(lines), "\n"))
+		return fmt.Sprintf(" Last %s log lines:\n%s", name, strings.Join(lines, "\n"))
 	}
 	var picked []string
 	for i, line := range lines {
@@ -391,10 +392,11 @@ func reviewBuildLog(ctx context.Context, client platform.Client, fetcher platfor
 }
 
 // buildCauseWords is the known cause a build's own lines name and its repair,
-// as a deploy's failure says them; "" when they name none.
+// as a deploy's failure says them; "" when they name none and the classifier
+// answers with the phase alone.
 func buildCauseWords(lines []string) string {
 	cause := ops.ClassifyDeployFailure(ops.FailureInput{Phase: ops.PhaseBuild, BuildLogs: lines})
-	if cause == nil || len(cause.Signals) == 0 {
+	if cause == nil || slices.Contains(cause.Signals, "phase:build") {
 		return ""
 	}
 	return " " + cause.LikelyCause + " " + cause.SuggestedAction

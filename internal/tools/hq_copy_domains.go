@@ -38,7 +38,7 @@ func copyDomainWords(ctx context.Context, deps ops.LeaseDeps, copies []descripti
 			to = strings.Join(meta.StageHostnames(), " or ")
 		}
 		for _, domain := range domainsAt(routings, pool.ID, one.pool, urls) {
-			fmt.Fprintf(&b, " The person's domain %s leads to this Draft's copy %s, which closes after the merge, and the domain then answers 502: tell them so now, and that they move it to %s in Mate's **Addresses** once this is merged.", domain, one.name, to)
+			fmt.Fprintf(&b, " The person's domain %s leads to this Draft's copy %s, which closes once its accepted build passes, and the domain then answers 502: tell them so now, and that they then move it to %s in Mate's **Addresses**.", domain, one.name, to)
 		}
 	}
 	return b.String()

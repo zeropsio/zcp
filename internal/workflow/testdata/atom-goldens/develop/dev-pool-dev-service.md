@@ -214,7 +214,7 @@ its own.
   workspace monorepo every member's manifest and the workspace definition —
   so the image rebuilds when one of them changes. A compiled language bakes
   its dependencies compiled, or every Draft compiles them again for minutes
-  (Rust: `Cargo.toml`, `Cargo.lock` and an empty `src/main.rs`, then the
+  (Rust: `Cargo.toml`, `Cargo.lock` and a `src/main.rs` of `fn main() {}`, then the
   dev server's own `cargo build`).
   Where the lockfile differs, acquire installs from the one nearest each of
   the pool's servers (npm, pnpm, yarn, bun, Composer) after the checkout,

@@ -582,16 +582,16 @@ func ExtractSubdomainURL(ctx context.Context, client platform.Client, svc *platf
 // addEnvRefNotes appends an explanatory note if any service env contains
 // cross-service references, for each SQL service the database name its
 // connectionString leaves out (DI-SQL-DBNAME), and for a service whose
-// subdomain is off that its zeropsSubdomain value is no address
+// subdomain is off and that has no domain, that its zeropsSubdomain value is no address
 // (DI-NO-ADDRESS).
 func addEnvRefNotes(result *DiscoverResult) {
 	refs := false
 	var sql []string
 	for _, svc := range result.Services {
 		for _, env := range svc.Envs {
-			if env["key"] == "zeropsSubdomain" && env["value"] != nil && !svc.SubdomainEnabled {
+			if env["key"] == "zeropsSubdomain" && env["value"] != nil && !svc.SubdomainEnabled && (svc.PublicAccess == nil || len(svc.PublicAccess.Domains) == 0) {
 				result.Notes = append(result.Notes, fmt.Sprintf(
-					"%[1]s answers at no address now, so its `zeropsSubdomain` value is none to give a person: its subdomain is off, on a Stage until the first merged code is deployed. Afterwards `subdomainUrl` here is its address, with the port.", svc.Hostname))
+					"The Zerops subdomain of %[1]s is off, so its `zeropsSubdomain` value is none to give a person; a Stage's opens with its first deploy. Once it is on, `subdomainUrl` here is its address, with the port.", svc.Hostname))
 			}
 			refs = refs || env["isReference"] == true
 			if env["key"] == envKeyConnectionString && isSQLServiceType(svc.Type) {

@@ -370,7 +370,7 @@ func branchLeases(stateDir, appID, repo string, addressed descriptionCopy) ([]de
 			acquiredAt = lease.AcquiredAt
 			continue
 		}
-		others = append(others, descriptionCopy{name: lease.Alias, root: ops.LeaseWorkDir, branch: lease.Branch, lease: true, acquiredAt: lease.AcquiredAt})
+		others = append(others, descriptionCopy{name: lease.Alias, root: ops.LeaseWorkDir, branch: lease.Branch, lease: true, pool: lease.Pool, acquiredAt: lease.AcquiredAt})
 	}
 	return others, acquiredAt, nil
 }
