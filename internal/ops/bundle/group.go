@@ -110,6 +110,9 @@ type GroupStage struct {
 	// SubdomainEnabled says a tier opens the part to the internet, whether or
 	// not the stage runs.
 	SubdomainEnabled bool
+	// SubdomainClosed says the part is kept closed on purpose: it serves HTTP
+	// and its recorded access is none.
+	SubdomainClosed bool
 	// SetupName is the setup the stage builds, as zcp recorded it. Empty on a
 	// pair's only stage is resolved from ZeropsYAMLBody (groupStageSetup) —
 	// never taken from the dev half's on a guess; empty on one of several
@@ -552,6 +555,8 @@ type entryFacts struct {
 	serviceType string
 	scaling     *Scaling
 	subdomain   bool
+	// closed is a part's alone (GroupStage.SubdomainClosed).
+	closed bool
 }
 
 // devHalfFacts are a dev service's own facts.
@@ -570,12 +575,13 @@ func devHalfFacts(r GroupRuntime) entryFacts {
 // part typed after its dev service as the last resort.
 func groupPartFacts(r GroupRuntime, stage *GroupStage, setup string, importTypes []string) (facts entryFacts, warning, why string) {
 	if stage != nil && strings.TrimSpace(stage.ServiceType) != "" {
-		return entryFacts{serviceType: stage.ServiceType, scaling: stage.Scaling, subdomain: stage.SubdomainEnabled}, "", ""
+		return entryFacts{serviceType: stage.ServiceType, scaling: stage.Scaling, subdomain: stage.SubdomainEnabled, closed: stage.SubdomainClosed}, "", ""
 	}
 	if stage == nil && !r.DevPool {
 		return devHalfFacts(r), "", ""
 	}
 	facts.subdomain = stage != nil && stage.SubdomainEnabled
+	facts.closed = stage != nil && stage.SubdomainClosed
 	if !r.DevPool {
 		facts.scaling = r.Scaling
 	}
@@ -1565,8 +1571,13 @@ func groupRuntimeEntry(
 		entry["buildFromGit"] = repo
 		entry["zeropsSetup"] = setupName
 	}
-	if facts.subdomain {
+	switch {
+	case facts.subdomain:
 		entry["enableSubdomainAccess"] = true
+	case facts.closed:
+		// Written: HQ opens a part with an HTTP port whose tier leaves the
+		// field out, as its first release goes live.
+		entry["enableSubdomainAccess"] = false
 	}
 
 	// Reflect the live scaling first (identity), then apply the tier's named

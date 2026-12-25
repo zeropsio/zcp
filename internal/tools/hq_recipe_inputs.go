@@ -169,7 +169,7 @@ func composeGroupRecipeInputs(
 		}
 		giveStageCalls(stages, m, metas, live, yamlBody, dev.setup, project.SubdomainHost)
 		for i, stage := range m.Stages {
-			if stages[i].SubdomainEnabled, err = groupStageOpen(ctx, client, projectID, stateDir, m, stage, dev, live, yamlBody); err != nil {
+			if stages[i].SubdomainEnabled, stages[i].SubdomainClosed, err = groupStageOpen(ctx, client, projectID, stateDir, m, stage, dev, live, yamlBody); err != nil {
 				return bundle.GroupRecipeInputs{}, nil, err
 			}
 		}
@@ -334,13 +334,13 @@ func groupRecipeStages(ctx context.Context, client platform.Client, m *workflow.
 }
 
 // groupStageOpen reports whether a tier opens the part of stage, one of the
-// wired pair m's, to the internet. A setup zeropsYAML builds without an HTTP
-// port is closed. Else the part's recorded public access decides; a running
+// wired pair m's, to the internet, and whether it keeps it closed on purpose.
+// A setup zeropsYAML builds without an HTTP port is neither. Else the part's recorded public access decides; a running
 // stage that is not as recorded has it reconciled first, as a deploy does,
 // and nothing is recorded here. A setup that names no run.base runs on its
 // stage's type, or its dev service's (dev) while the stage does not run, as
 // the composer types it; a pool's is no part's.
-func groupStageOpen(ctx context.Context, client platform.Client, projectID, stateDir string, m *workflow.ServiceMeta, stage topology.StageRef, dev groupDevHalf, live map[string]ops.ServiceInfo, zeropsYAML string) (bool, error) {
+func groupStageOpen(ctx context.Context, client platform.Client, projectID, stateDir string, m *workflow.ServiceMeta, stage topology.StageRef, dev groupDevHalf, live map[string]ops.ServiceInfo, zeropsYAML string) (open, closed bool, err error) {
 	svc, running := live[stage.Hostname]
 	runsOn := svc.Type
 	if !running && !dev.pool {
@@ -348,23 +348,24 @@ func groupStageOpen(ctx context.Context, client platform.Client, projectID, stat
 	}
 	takesAddress, declared := ops.SetupTakesAddress(zeropsYAML, stage.SetupName, runsOn)
 	if declared && !takesAddress {
-		return false, nil
+		return false, false, nil
 	}
 	rec := m.PublicAccessFor(stage.Hostname)
-	open := rec.Intent != topology.PublicAccessNone
+	open = rec.Intent != topology.PublicAccessNone
 	if !running || svc.SubdomainEnabled == open {
-		return open, nil
+		return open, !open, nil
 	}
 	stack, err := client.GetService(ctx, svc.ServiceID)
 	if err != nil {
-		return false, fmt.Errorf("read the public access of %s: %w", stage.Hostname, err)
+		return false, false, fmt.Errorf("read the public access of %s: %w", stage.Hostname, err)
 	}
 	portless := !slices.ContainsFunc(stack.Ports, ops.IsHTTPPort)
 	if portless && !declared {
-		return false, nil
+		return false, false, nil
 	}
 	_, rec, err = readPublicAccess(ctx, client, projectID, stateDir, stack, rec, portless)
-	return rec.Intent != topology.PublicAccessNone, err
+	open = rec.Intent != topology.PublicAccessNone
+	return open, !open, err
 }
 
 // recipeMainsOfPass asks each repository's main once per pass, its answer or

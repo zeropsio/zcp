@@ -93,14 +93,16 @@ func (s stageAt) opens(t *testing.T, setup string, rec *topology.PublicAccessRec
 	if dev.pool {
 		dev.svc.Type = "php-nginx-pool"
 	}
-	open, err := groupStageOpen(t.Context(), client, "p1", dir, m, m.Stages[0], dev, live, stageAccessYAML)
+	open, closed, err := groupStageOpen(t.Context(), client, "p1", dir, m, m.Stages[0], dev, live, stageAccessYAML)
 	switch {
 	case err != nil:
 		return "not composed"
 	case open:
 		return "open"
+	case closed:
+		return "closed"
 	}
-	return "closed"
+	return "no address"
 }
 
 // TestGroupStageOpen_RCStageOpen_ThePartsRecordedAccessDecides (spec-mate
@@ -108,7 +110,7 @@ func (s stageAt) opens(t *testing.T, setup string, rec *topology.PublicAccessRec
 // It broke when a running stage's subdomain alone was read: a recipe composed
 // before zcp switched it on gave every environment the part with no address.
 // witness: internal/tools/hq_recipe_inputs.go | if !running || svc.SubdomainEnabled == open { → if !running || true {
-// witness: internal/tools/hq_recipe_inputs.go | return rec.Intent != topology.PublicAccessNone, err → return svc.SubdomainEnabled, err
+// witness: internal/tools/hq_recipe_inputs.go | return open, !open, err → return svc.SubdomainEnabled, !svc.SubdomainEnabled, err
 func TestGroupStageOpen_RCStageOpen_ThePartsRecordedAccessDecides(t *testing.T) {
 	t.Parallel()
 	const stamp = "2026-12-19T10:00:00Z"
@@ -150,7 +152,7 @@ func TestGroupStageOpen_RCStageOpen_ThePartsRecordedAccessDecides(t *testing.T) 
 }
 
 // TestGroupStageOpen_RCStageServes_APartWithNoHTTPIsClosed: what main builds
-// the part as comes before its record.
+// the part as comes before its record, and nobody kept it closed.
 // witness: internal/tools/hq_recipe_inputs.go | if declared && !takesAddress { → if false && !takesAddress {
 // witness: internal/tools/hq_recipe_inputs.go | if portless && !declared { → if false {
 // witness: internal/tools/hq_recipe_inputs.go | runsOn := svc.Type → runsOn := ""
@@ -163,17 +165,17 @@ func TestGroupStageOpen_RCStageServes_APartWithNoHTTPIsClosed(t *testing.T) {
 		stage stageAt
 		want  string
 	}{
-		{"worker", stageAt{stopped: true}, "closed"},
-		{"worker", stageAt{noPort: true, unread: "GetService"}, "closed"},
+		{"worker", stageAt{stopped: true}, "no address"},
+		{"worker", stageAt{noPort: true, unread: "GetService"}, "no address"},
 		{"page", stageAt{stopped: true}, "open"},
 		{"page", stageAt{noPort: true}, "open"},
 		{"unnamed", stageAt{stopped: true}, "open"},
-		{"unnamed", stageAt{noPort: true}, "closed"},
+		{"unnamed", stageAt{noPort: true}, "no address"},
 		{"unnamed", stageAt{}, "open"},
 		{"untyped", stageAt{runs: "php-nginx@8.4", on: true}, "open"},
-		{"untyped", stageAt{runs: "nodejs@24"}, "closed"},
+		{"untyped", stageAt{runs: "nodejs@24"}, "no address"},
 		{"untyped", stageAt{stopped: true, dev: "php-nginx@8.4"}, "open"},
-		{"untyped", stageAt{stopped: true}, "closed"},
+		{"untyped", stageAt{stopped: true}, "no address"},
 	} {
 		if got := tc.stage.opens(t, tc.setup, nil); got != tc.want {
 			t.Errorf("setup %s with its stage %+v is composed %s, want %s", tc.setup, tc.stage, got, tc.want)

@@ -164,3 +164,35 @@ func TestBuildGroupRecipe_GSUnbornOpen_AStageNotRunYetOpensAsItsPartIsOpened(t *
 		}
 	}
 }
+
+// TestBuildGroupRecipe_GSKeptClosed_APartKeptClosedSaysSo: a part kept closed
+// on purpose is written closed into the Stage and Small Production tiers,
+// whether or not its stage runs; one nobody opened leaves the field out. It
+// broke when a closed part left it out too: HQ reads that as unsaid and
+// opened the API at the first release.
+// witness: internal/ops/bundle/group.go | entry["enableSubdomainAccess"] = false → delete(entry, "enableSubdomainAccess")
+// witness: internal/ops/bundle/group.go | facts.closed = stage != nil && stage.SubdomainClosed → facts.closed = false
+// witness: internal/ops/bundle/group.go | subdomain: stage.SubdomainEnabled, closed: stage.SubdomainClosed} → subdomain: stage.SubdomainEnabled}
+func TestBuildGroupRecipe_GSKeptClosed_APartKeptClosedSaysSo(t *testing.T) {
+	t.Parallel()
+	for _, runs := range []string{"", "alpine/static@1.0"} {
+		for _, closed := range []bool{true, false} {
+			inputs := GroupRecipeInputs{
+				Name: "site", Title: "site", MateProjectName: "Site - Demo", MateProjectID: "p-demo", CorePackage: "LIGHT",
+				Runtimes:           []GroupRuntime{poolPart("app", queueRepo, unbornStageYAML, runs, "app", nil)},
+				ImportServiceTypes: importTypesOfPublication,
+			}
+			inputs.Runtimes[0].Stages[0].SubdomainEnabled, inputs.Runtimes[0].Stages[0].SubdomainClosed = false, closed
+			layout, _, err := BuildGroupRecipe(inputs)
+			if err != nil {
+				t.Fatalf("BuildGroupRecipe: %v", err)
+			}
+			for _, title := range []string{"Stage", "Small Production"} {
+				body := tierDocBody(t, layout, title)
+				if strings.Contains(body, "enableSubdomainAccess: false") != closed || strings.Contains(body, "enableSubdomainAccess: true") {
+					t.Errorf("tier %q of a part whose stage runs %q, kept closed %v:\n%s", title, runs, closed, body)
+				}
+			}
+		}
+	}
+}
