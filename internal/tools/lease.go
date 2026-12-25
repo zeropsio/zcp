@@ -766,6 +766,8 @@ func leasePublicAccess(client platform.Client, projectID, stateDir string) func(
 		var note string
 		if len(result.Warnings) > 0 {
 			note = "the pool's public access: " + strings.Join(result.Warnings, "; ")
+		} else if result.PublicAccess != nil && result.PublicAccess.Note != "" {
+			note = "the pool's public access: " + result.PublicAccess.Note
 		}
 		return result.SubdomainAccessEnabled, note
 	}

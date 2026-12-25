@@ -342,31 +342,44 @@ var _ ops.Mounter = (*stubMounter)(nil)
 // leaves its Stages, the pair's meta and its other stages stay, and the
 // answer names no recipe call: the recipe pass names it while the tiers still
 // carry the part. A pair's only stage stays in it. The record drops
-// the pair's verified build integration and the deleted stage's HTTP answer.
+// what was true of the deleted service alone, and zcp opens a stage made again
+// under the name, unless a person closed the deleted one: a close the record
+// does not hold yet is read before the delete, and without that read nothing
+// is deleted.
 //
 // witness: internal/tools/delete.go | waitCut: cut, Warning: steps.UnmountWarning} → waitCut: cut, Warning: "call group-recipe"}
 // witness: internal/tools/delete.go | m.BuildIntegrationVerifiedAt = "" → _ = m
 // witness: internal/tools/delete.go | delete(m.ServesHTTPByHost, hostname) → _ = hostname
+// witness: internal/tools/delete.go | if _, err := recordMainsPublicAccess(ctx, client, projectID, stateDir, input.ServiceHostname); err != nil { → if err := error(nil); err != nil {
 func TestDeleteTool_NPStageGone_DeletingAStageOfSeveralNamesNoRecipeCall(t *testing.T) {
 	t.Parallel()
+	const stamp = "2026-10-15T12:00:00Z"
+	opened := topology.PublicAccessRecord{Intent: topology.PublicAccessAuto, SubdomainEnabledByZcpAt: stamp}
+	closed := topology.PublicAccessRecord{Intent: topology.PublicAccessNone, SubdomainEnabledByZcpAt: stamp}
+	appstage := []topology.StageRef{{Hostname: "appstage", SetupName: "prod"}}
 	tests := []struct {
 		name       string
 		stages     []topology.StageRef
 		delete     string
+		access     topology.PublicAccessRecord
+		on         bool  // the stage's subdomain at the delete
+		unread     error // of the project's routings
 		wantStages []string
+		wantOpen   bool // zcp opens a stage made again under the name
 	}{
 		{
 			name:       "one stage of three",
 			stages:     []topology.StageRef{{Hostname: "webstage", SetupName: "web"}, {Hostname: "apistage", SetupName: "api"}, {Hostname: "workerstage", SetupName: "worker"}},
 			delete:     "workerstage",
+			access:     opened,
+			on:         true,
 			wantStages: []string{"webstage", "apistage"},
+			wantOpen:   true,
 		},
-		{
-			name:       "the only stage",
-			stages:     []topology.StageRef{{Hostname: "appstage", SetupName: "prod"}},
-			delete:     "appstage",
-			wantStages: []string{"appstage"},
-		},
+		{name: "the only stage", stages: appstage, delete: "appstage", access: opened, on: true, wantStages: []string{"appstage"}, wantOpen: true},
+		{name: "closed by a person", stages: appstage, delete: "appstage", access: closed, wantStages: []string{"appstage"}},
+		{name: "closed by a person, not recorded yet", stages: appstage, delete: "appstage", access: opened, wantStages: []string{"appstage"}},
+		{name: "access not read", stages: appstage, delete: "appstage", access: opened, on: true, unread: platform.NewPlatformError(platform.ErrAPIError, "routings", "")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -377,20 +390,30 @@ func TestDeleteTool_NPStageGone_DeletingAStageOfSeveralNamesNoRecipeCall(t *test
 				Stages: tt.stages, HQ: &workflow.HQRepoRef{AppID: "app-1", Repo: "appdev"},
 				BuildIntegrationVerifiedAt: "2026-10-15T12:00:00Z",
 				ServesHTTPByHost:           map[string]bool{"appdev": true, tt.delete: true},
+				PublicAccess:               map[string]topology.PublicAccessRecord{tt.delete: tt.access},
 			}
 			if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
 				t.Fatalf("WriteServiceMeta: %v", err)
 			}
+			stage := platform.ServiceStack{ID: "svc-1", Name: tt.delete, SubdomainAccess: tt.on, Ports: []platform.Port{{Port: 3000, HTTPSupport: true}}}
 			mock := platform.NewMock().
-				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: tt.delete}}).
+				WithServices([]platform.ServiceStack{stage}).
+				WithService(&stage).
+				WithError("ListPublicHTTPRoutings", tt.unread).
 				WithProcess(&platform.Process{ID: "proc-delete-svc-1", ActionName: "delete", Status: "FINISHED"})
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 			RegisterDelete(srv, mock, "proj-1", stateDir, nil, runtime.Info{}, nil)
 
 			result := callTool(t, srv, "zerops_delete", map[string]any{"serviceHostname": tt.delete, "consent": tt.delete})
 			text := getTextContent(t, result)
-			if result.IsError {
-				t.Fatalf("unexpected IsError: %s", text)
+			if deletes := mock.CallCounts["DeleteService"]; result.IsError != (tt.unread != nil) || (deletes == 0) != (tt.unread != nil) {
+				t.Fatalf("%d services deleted, answer: %s", deletes, text)
+			}
+			if tt.unread != nil {
+				if !strings.Contains(text, "nothing was deleted, call zerops_delete again") {
+					t.Errorf("answer %s: does not say nothing was deleted", text)
+				}
+				return
 			}
 			got, err := workflow.ReadServiceMeta(stateDir, "appdev")
 			if err != nil || got == nil {
@@ -401,6 +424,11 @@ func TestDeleteTool_NPStageGone_DeletingAStageOfSeveralNamesNoRecipeCall(t *test
 			}
 			if got.BuildIntegrationVerifiedAt != "" || got.ServesHTTPFor(tt.delete) != nil || got.ServesHTTPFor("appdev") == nil {
 				t.Errorf("verified %q, serves HTTP %v: want only the dev service's answer kept", got.BuildIntegrationVerifiedAt, got.ServesHTTPByHost)
+			}
+			// A stage made again under the name starts with its subdomain off.
+			remade := topology.PublicAccessObserved{Subdomain: topology.SubdomainOff, Listener: true, Created: "2026-10-16T12:00:00Z"}
+			if rec, _ := topology.ReconcilePublicAccess(got.PublicAccessFor(tt.delete), remade); topology.ShouldAutoEnableSubdomain(rec, remade) != tt.wantOpen {
+				t.Errorf("public access of a stage made again = %+v, want zcp to open it %v", rec, tt.wantOpen)
 			}
 			if strings.Contains(text, "group-recipe") {
 				t.Errorf("answer %s: names a recipe call the tiers may no longer need", text)

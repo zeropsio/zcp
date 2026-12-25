@@ -1195,11 +1195,11 @@ func TestPreviewPass_MRHeal_AStageOnMainWithNoAddressGetsIt(t *testing.T) {
 // The next main with a port gets its address, unless a person switched the
 // subdomain off while the main before had a port, also during the deploy.
 // A person who switches a closed subdomain on again opens it for good.
-// witness: internal/tools/deploy_subdomain.go | obs.Observed.Portless = portless → _ = portless
-// witness: internal/ops/public_access.go | obs.Observed.Asked = switches.asked → _ = switches.asked
+// witness: internal/ops/public_access.go | !slices.ContainsFunc(svc.Ports, IsHTTPPort), → false,
+// witness: internal/ops/public_access.go | obs.Observed.Asked, obs.Observed.FormerAsked = switches.asked, switches.formerAsked → obs.Observed.FormerAsked = switches.formerAsked
 // witness: internal/tools/deploy_subdomain.go | if rec.Intent == topology.PublicAccessNone && !svc.SubdomainAccess { → if rec.Intent == topology.PublicAccessNone {
-// witness: internal/ops/public_access.go | if !created.After(newest) { → if false && !created.After(newest) {
-// witness: internal/ops/public_access.go | (action != liveOpActionSubdomainEnable && action != liveOpActionSubdomainDisable) → action != liveOpActionSubdomainDisable
+// witness: internal/ops/public_access.go | if created.After(newest) { → if true || created.After(newest) {
+// witness: internal/ops/public_access.go | if action != liveOpActionSubdomainEnable && action != liveOpActionSubdomainDisable { → if action != liveOpActionSubdomainDisable {
 // witness: internal/tools/preview_pass.go | || mainNeedsNoAddress(d.stateDir, s.svc)} → }
 // witness: internal/tools/preview_pass.go | if _, err := recordMainsPublicAccess(ctx, d.client, d.rt.ProjectID, d.stateDir, s.svc.Name); err != nil { → if err := error(nil); err != nil {
 func TestPreviewPass_MRFirstPort_MainGetsItsAddressWhenAPortComesBack(t *testing.T) {
@@ -1287,7 +1287,7 @@ func TestPreviewPass_MRFirstPort_MainGetsItsAddressWhenAPortComesBack(t *testing
 	}
 }
 
-// witness: internal/tools/deploy_subdomain.go | if changed && rec.Intent == topology.PublicAccessNone && out.Intent == topology.PublicAccessSubdomain { → if false && changed {
+// witness: internal/tools/deploy_subdomain.go | && !out.Marks(obs.Created) { → && false {
 func TestReconcilePublicAccess_MRPersonOpen_APersonsSwitchOnIsStamped(t *testing.T) {
 	t.Parallel()
 	opened := reconcilePublicAccess(topology.PublicAccessRecord{Intent: topology.PublicAccessNone}, topology.PublicAccessObserved{Subdomain: topology.SubdomainOn})

@@ -456,10 +456,10 @@ func buildHTTPPublicChecks(ctx context.Context, client platform.Client, probe ht
 		return []CheckResult{check}
 	case obs.Observed.Subdomain == topology.SubdomainEnabling:
 		return []CheckResult{{Name: name, Status: CheckPending, Detail: "subdomain is being enabled"}}
-	case intent == topology.PublicAccessDomain || len(obs.Domains) > 0:
+	case len(obs.Domains) > 0:
 		return publicDomainChecks(ctx, probe.doer, obs.Domains)
 	case intent == topology.PublicAccessNone:
-		return []CheckResult{{Name: name, Status: CheckSkip, Detail: "internal-only by intent"}}
+		return []CheckResult{{Name: name, Status: CheckSkip, Detail: "internal-only by intent: " + closedNote(svc.Name)}}
 	case intent == topology.PublicAccessAuto && !listener:
 		return []CheckResult{{Name: name, Status: CheckSkip, Detail: "subdomain is enabled automatically once the dev server runs"}}
 	case intent == topology.PublicAccessAuto && listener:

@@ -364,7 +364,7 @@ func groupStageOpen(ctx context.Context, client platform.Client, projectID, stat
 	if portless && !declared {
 		return false, false, nil
 	}
-	_, rec, err = readPublicAccess(ctx, client, projectID, stateDir, stack, rec, portless)
+	_, rec, err = readPublicAccess(ctx, client, projectID, stateDir, stack, rec)
 	open = rec.Intent != topology.PublicAccessNone
 	return open, !open, err
 }

@@ -2,155 +2,68 @@ package topology
 
 import "testing"
 
-// witness: internal/topology/public_access.go | off && (open || rec.Intent == PublicAccessDomain): → off && open:
+// The rows of the table in docs/spec-workflows.md §8 O3.
+//
 // witness: internal/topology/public_access.go | running && obs.Asked != SubdomainOff: → running:
 // witness: internal/topology/public_access.go | running && obs.Asked != SubdomainOff: → (running || true) && obs.Asked != SubdomainOff:
 // witness: internal/topology/public_access.go | running && obs.Asked != SubdomainOff: → running && false:
-// witness: internal/topology/public_access.go | case open && off && obs.Asked == SubdomainOff: → case false:
+// witness: internal/topology/public_access.go | case obs.Asked == SubdomainOff: → case false:
+// witness: internal/topology/public_access.go | case marked && obs.Asked != SubdomainOn && !obs.Portless: → case false:
+// witness: internal/topology/public_access.go | case marked && obs.Asked != SubdomainOn && !obs.Portless: → case marked && !obs.Portless:
+// witness: internal/topology/public_access.go | marked := rec.Marks(obs.Created) → marked := rec.SubdomainEnabledByZcpAt != ""
+// witness: internal/topology/public_access.go | obs.FormerAsked == SubdomainOff: → false:
+// witness: internal/topology/public_access.go | !marked && !wished && obs.Asked == "" → !marked && (wished || true) && obs.Asked == ""
+// witness: internal/topology/public_access.go | !marked && !wished && obs.Asked == "" → !marked && !wished
+// witness: internal/topology/public_access.go | !marked.Before(born.Truncate(time.Second)) → !marked.Before(born)
 func TestReconcilePublicAccess_PAReconcile_Transitions(t *testing.T) {
 	t.Parallel()
-	cases := []struct {
-		name       string
-		rec        PublicAccessRecord
-		obs        PublicAccessObserved
-		wantIntent PublicAccessIntent
-		wantChange bool
-	}{
-		{
-			name:       "stamped domain removed with subdomain off",
-			rec:        PublicAccessRecord{Intent: PublicAccessDomain, SubdomainEnabledByZcpAt: "2026-01-01T00:00:00Z"},
-			obs:        PublicAccessObserved{Subdomain: SubdomainOff, Listener: true},
-			wantIntent: PublicAccessNone,
-			wantChange: true,
-		},
-		{
-			name:       "auto+stamp+off => none, changed",
-			rec:        PublicAccessRecord{Intent: PublicAccessAuto, SubdomainEnabledByZcpAt: "2026-01-01T00:00:00Z"},
-			obs:        PublicAccessObserved{Subdomain: SubdomainOff},
-			wantIntent: PublicAccessNone,
-			wantChange: true,
-		},
-		{
-			name:       "subdomain+stamp+off => none, changed",
-			rec:        PublicAccessRecord{Intent: PublicAccessSubdomain, SubdomainEnabledByZcpAt: "2026-01-01T00:00:00Z"},
-			obs:        PublicAccessObserved{Subdomain: SubdomainOff},
-			wantIntent: PublicAccessNone,
-			wantChange: true,
-		},
-		{
-			name:       "auto+nostamp+off => auto, unchanged",
-			rec:        PublicAccessRecord{Intent: PublicAccessAuto},
-			obs:        PublicAccessObserved{Subdomain: SubdomainOff},
-			wantIntent: PublicAccessAuto,
-			wantChange: false,
-		},
-		{
-			name:       "auto+stamp+off+domains => domain",
-			rec:        PublicAccessRecord{Intent: PublicAccessAuto, SubdomainEnabledByZcpAt: "2026-01-01T00:00:00Z"},
-			obs:        PublicAccessObserved{Subdomain: SubdomainOff, Domains: []string{"example.com"}},
-			wantIntent: PublicAccessDomain,
-			wantChange: true,
-		},
-		{
-			name:       "unstamped domain removed with subdomain off",
-			rec:        PublicAccessRecord{Intent: PublicAccessDomain},
-			obs:        PublicAccessObserved{Subdomain: SubdomainOff},
-			wantIntent: PublicAccessAuto,
-			wantChange: true,
-		},
-		{
-			name:       "stamped domain removed with subdomain on",
-			rec:        PublicAccessRecord{Intent: PublicAccessDomain, SubdomainEnabledByZcpAt: "2026-01-01T00:00:00Z"},
-			obs:        PublicAccessObserved{Subdomain: SubdomainOn},
-			wantIntent: PublicAccessAuto,
-			wantChange: true,
-		},
-		{
-			name:       "stamped domain removed with subdomain enabling",
-			rec:        PublicAccessRecord{Intent: PublicAccessDomain, SubdomainEnabledByZcpAt: "2026-01-01T00:00:00Z"},
-			obs:        PublicAccessObserved{Subdomain: SubdomainEnabling},
-			wantIntent: PublicAccessAuto,
-			wantChange: true,
-		},
-		{
-			name:       "stamped, off, no port, domain removed => none",
-			rec:        PublicAccessRecord{Intent: PublicAccessDomain, SubdomainEnabledByZcpAt: "2026-01-01T00:00:00Z"},
-			obs:        PublicAccessObserved{Subdomain: SubdomainOff, Portless: true},
-			wantIntent: PublicAccessNone,
-			wantChange: true,
-		},
-		{
-			name:       "none+stamp+off, no port => none, unchanged",
-			rec:        PublicAccessRecord{Intent: PublicAccessNone, SubdomainEnabledByZcpAt: "2026-01-01T00:00:00Z"},
-			obs:        PublicAccessObserved{Subdomain: SubdomainOff, Portless: true},
-			wantIntent: PublicAccessNone,
-			wantChange: false,
-		},
-		{
-			name:       "none+off => none, unchanged",
-			rec:        PublicAccessRecord{Intent: PublicAccessNone},
-			obs:        PublicAccessObserved{Subdomain: SubdomainOff},
-			wantIntent: PublicAccessNone,
-			wantChange: false,
-		},
-		{
-			name:       "none, on => subdomain",
-			rec:        PublicAccessRecord{Intent: PublicAccessNone, SubdomainEnabledByZcpAt: "2026-01-01T00:00:00Z"},
-			obs:        PublicAccessObserved{Subdomain: SubdomainOn},
-			wantIntent: PublicAccessSubdomain,
-			wantChange: true,
-		},
-		{
-			name:       "none, still on while a person's switch-off runs => none, unchanged",
-			rec:        PublicAccessRecord{Intent: PublicAccessNone, SubdomainEnabledByZcpAt: "2026-01-01T00:00:00Z"},
-			obs:        PublicAccessObserved{Subdomain: SubdomainOn, Asked: SubdomainOff},
-			wantIntent: PublicAccessNone,
-			wantChange: false,
-		},
-		{
-			name:       "auto+nostamp+off, asked off => none",
-			rec:        PublicAccessRecord{Intent: PublicAccessAuto},
-			obs:        PublicAccessObserved{Subdomain: SubdomainOff, Asked: SubdomainOff},
-			wantIntent: PublicAccessNone,
-			wantChange: true,
-		},
-		{
-			name:       "none, off, asked on before the close => none, unchanged",
-			rec:        PublicAccessRecord{Intent: PublicAccessNone},
-			obs:        PublicAccessObserved{Subdomain: SubdomainOff, Asked: SubdomainOn},
-			wantIntent: PublicAccessNone,
-			wantChange: false,
-		},
-		{
-			name:       "none+domains => domain",
-			rec:        PublicAccessRecord{Intent: PublicAccessNone},
-			obs:        PublicAccessObserved{Domains: []string{"example.com"}},
-			wantIntent: PublicAccessDomain,
-			wantChange: true,
-		},
+	const born, before, since = "2026-12-20T10:00:00.5Z", "2026-12-01T10:00:00Z", "2026-12-20T10:00:00Z"
+	record := func(intent PublicAccessIntent, mark string) PublicAccessRecord {
+		return PublicAccessRecord{Intent: intent, SubdomainEnabledByZcpAt: mark}
 	}
-
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			want := c.rec
-			want.Intent = c.wantIntent
-			out, changed := ReconcilePublicAccess(c.rec, c.obs)
-			if out != want {
-				t.Errorf("record = %+v, want %+v", out, want)
+	const auto, opened, none = PublicAccessAuto, PublicAccessSubdomain, PublicAccessNone
+	const on, off, enabling = SubdomainOn, SubdomainOff, SubdomainEnabling
+	for _, tc := range []struct {
+		name string
+		rec  PublicAccessRecord
+		obs  PublicAccessObserved
+		want PublicAccessRecord
+	}{
+		{"new", record(auto, ""), PublicAccessObserved{Subdomain: off}, record(auto, "")},
+		{"on, and nothing new", record(auto, since), PublicAccessObserved{Subdomain: on}, record(auto, since)},
+		{"closed by a person, the switch no more listed", record(auto, since), PublicAccessObserved{Subdomain: off}, record(none, since)},
+		{"opened by a person, then closed", record(opened, since), PublicAccessObserved{Subdomain: off}, record(none, since)},
+		{"closed by a person before zcp saw it on", record(auto, ""), PublicAccessObserved{Subdomain: off, Asked: off}, record(none, "")},
+		{"closed by a person while the version has no port", record(auto, since), PublicAccessObserved{Subdomain: off, Asked: off, Portless: true}, record(none, since)},
+		{"zcp's switch-on failed", record(auto, since), PublicAccessObserved{Subdomain: off, Asked: on}, record(auto, "")},
+		{"closed", record(none, since), PublicAccessObserved{Subdomain: off}, record(none, since)},
+		{"closed, asked on before the close", record(none, ""), PublicAccessObserved{Subdomain: off, Asked: on}, record(none, "")},
+		{"closed, then opened by a person", record(none, since), PublicAccessObserved{Subdomain: on}, record(opened, since)},
+		{"closed, being opened by a person", record(none, since), PublicAccessObserved{Subdomain: enabling, Asked: on}, record(opened, since)},
+		{"closed, its switch-off still running", record(none, since), PublicAccessObserved{Subdomain: on, Asked: off}, record(none, since)},
+		{"made again", record(auto, before), PublicAccessObserved{Subdomain: off}, record(auto, "")},
+		{"opened by a person, made again", record(opened, before), PublicAccessObserved{Subdomain: off}, record(opened, "")},
+		{"closed, then made again", record(none, before), PublicAccessObserved{Subdomain: off}, record(none, before)},
+		{"closed in Zerops unread, then made again", record(auto, before), PublicAccessObserved{Subdomain: off, FormerAsked: off}, record(none, before)},
+		{"never marked, closed unread, then made again", record(auto, ""), PublicAccessObserved{Subdomain: off, FormerAsked: off}, record(none, "")},
+		{"asked open before it was made again", record(opened, ""), PublicAccessObserved{Subdomain: off, FormerAsked: off}, record(opened, "")},
+		{"made again and on once, after a close of the one before", record(auto, since), PublicAccessObserved{Subdomain: off, Asked: on, FormerAsked: off, Portless: true}, record(auto, "")},
+	} {
+		tc.obs.Created = born
+		for _, domains := range [][]string{nil, {"shop.example.com"}} {
+			tc.obs.Domains = domains
+			got, changed := ReconcilePublicAccess(tc.rec, tc.obs)
+			if got != tc.want || changed != (tc.want != tc.rec) {
+				t.Errorf("%s, domains %v: recorded %+v, changed %t, want %+v", tc.name, domains, got, changed, tc.want)
 			}
-			if changed != c.wantChange {
-				t.Errorf("changed = %v, want %v", changed, c.wantChange)
+			if again, more := ReconcilePublicAccess(got, tc.obs); again != got || more {
+				t.Errorf("%s, domains %v: read again it is recorded %+v, want %+v", tc.name, domains, again, got)
 			}
-			again, changedAgain := ReconcilePublicAccess(out, c.obs)
-			if again != out || changedAgain {
-				t.Errorf("second reconcile = %+v, changed = %v, want %+v, changed = false", again, changedAgain, out)
-			}
-		})
+		}
 	}
 }
 
-// witness: internal/topology/public_access.go | (obs.Asked == SubdomainOn || obs.Portless): → obs.Asked == SubdomainOn:
+// witness: internal/topology/public_access.go | obs.Asked != SubdomainOn && !obs.Portless: → obs.Asked != SubdomainOn:
 func TestReconcilePublicAccess_PAPortless_ClearsTheStampAndKeepsTheIntent(t *testing.T) {
 	t.Parallel()
 	for _, intent := range []PublicAccessIntent{PublicAccessAuto, PublicAccessSubdomain} {
@@ -226,8 +139,8 @@ func TestShouldAutoEnableSubdomain_Table(t *testing.T) {
 	}
 }
 
-// TestDeriveAdoptedIntent_Table pins PA-6's adopt rule: domains win, then
-// an observed-on subdomain, else auto.
+// TestDeriveAdoptedIntent_Table pins PA-6's adopt rule: an observed-on
+// subdomain, else auto; a custom domain is never recorded.
 func TestDeriveAdoptedIntent_Table(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -235,11 +148,11 @@ func TestDeriveAdoptedIntent_Table(t *testing.T) {
 		obs  PublicAccessObserved
 		want PublicAccessIntent
 	}{
-		{"domains => domain", PublicAccessObserved{Domains: []string{"example.com"}}, PublicAccessDomain},
+		{"domains => auto", PublicAccessObserved{Domains: []string{"example.com"}}, PublicAccessAuto},
 		{"on => subdomain", PublicAccessObserved{Subdomain: SubdomainOn}, PublicAccessSubdomain},
 		{"off => auto", PublicAccessObserved{Subdomain: SubdomainOff}, PublicAccessAuto},
 		{"enabling => auto", PublicAccessObserved{Subdomain: SubdomainEnabling}, PublicAccessAuto},
-		{"domains win over on", PublicAccessObserved{Subdomain: SubdomainOn, Domains: []string{"example.com"}}, PublicAccessDomain},
+		{"on beside domains => subdomain", PublicAccessObserved{Subdomain: SubdomainOn, Domains: []string{"example.com"}}, PublicAccessSubdomain},
 	}
 
 	for _, c := range cases {

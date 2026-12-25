@@ -146,18 +146,17 @@ func recordMainsPublicAccess(ctx context.Context, client platform.Client, projec
 	if rec.Intent == topology.PublicAccessNone && !svc.SubdomainAccess { // a close that holds
 		return portless, nil
 	}
-	_, _, err = recordPublicAccess(ctx, client, projectID, stateDir, svc, rec, portless)
+	_, _, err = recordPublicAccess(ctx, client, projectID, stateDir, svc, rec)
 	return portless, err
 }
 
 // readPublicAccess observes svc's public access and answers rec, its record,
 // reconciled with what it saw. It records nothing.
-func readPublicAccess(ctx context.Context, client platform.Client, projectID, stateDir string, svc *platform.ServiceStack, rec topology.PublicAccessRecord, portless bool) (ops.PublicAccessObservation, topology.PublicAccessRecord, error) {
+func readPublicAccess(ctx context.Context, client platform.Client, projectID, stateDir string, svc *platform.ServiceStack, rec topology.PublicAccessRecord) (ops.PublicAccessObservation, topology.PublicAccessRecord, error) {
 	obs, err := ops.ObservePublicAccess(ctx, client, projectID, svc)
 	if err != nil {
 		return obs, rec, fmt.Errorf("read the public access of %s: %w", svc.Name, err)
 	}
-	obs.Observed.Portless = portless
 	if rec.Intent == topology.PublicAccessNone && obs.Observed.Subdomain == topology.SubdomainOn {
 		if switchOnKept(stateDir, svc.Name) { // zcp opened it, and its undo is still to come
 			return obs, rec, nil
@@ -172,8 +171,8 @@ func readPublicAccess(ctx context.Context, client platform.Client, projectID, st
 // recordPublicAccess observes svc's public access and records what it says of
 // rec, the record read before. A record changed meanwhile is kept as it is: the
 // observation is older than that decision. A service with no record gets rec reconciled.
-func recordPublicAccess(ctx context.Context, client platform.Client, projectID, stateDir string, svc *platform.ServiceStack, rec topology.PublicAccessRecord, portless bool) (ops.PublicAccessObservation, topology.PublicAccessRecord, error) {
-	obs, reconciled, err := readPublicAccess(ctx, client, projectID, stateDir, svc, rec, portless)
+func recordPublicAccess(ctx context.Context, client platform.Client, projectID, stateDir string, svc *platform.ServiceStack, rec topology.PublicAccessRecord) (ops.PublicAccessObservation, topology.PublicAccessRecord, error) {
+	obs, reconciled, err := readPublicAccess(ctx, client, projectID, stateDir, svc, rec)
 	if err != nil {
 		return obs, rec, err
 	}
@@ -190,21 +189,20 @@ func recordPublicAccess(ctx context.Context, client platform.Client, projectID, 
 }
 
 // reconcilePublicAccess is topology.ReconcilePublicAccess for a record to be
-// kept. A subdomain a person switched on is stamped as zerops_subdomain enable
-// stamps it, so zcp never switches it on again once a person closes it.
+// kept. An address that is on and bears no mark of its service gets one, whoever
+// opened it, so a person's close is told from a new service also once Zerops
+// lists the switch no more.
 func reconcilePublicAccess(rec topology.PublicAccessRecord, obs topology.PublicAccessObserved) topology.PublicAccessRecord {
-	out, changed := topology.ReconcilePublicAccess(rec, obs)
-	if changed && rec.Intent == topology.PublicAccessNone && out.Intent == topology.PublicAccessSubdomain {
+	out, _ := topology.ReconcilePublicAccess(rec, obs)
+	if out.Intent != topology.PublicAccessNone && obs.Subdomain == topology.SubdomainOn && !out.Marks(obs.Created) {
 		out = stampedPublicAccess(out)
 	}
 	return out
 }
 
-// stampedPublicAccess marks a subdomain switched on now, unless it is marked.
+// stampedPublicAccess marks a subdomain on now.
 func stampedPublicAccess(rec topology.PublicAccessRecord) topology.PublicAccessRecord {
-	if rec.SubdomainEnabledByZcpAt == "" {
-		rec.SubdomainEnabledByZcpAt = time.Now().UTC().Format(time.RFC3339)
-	}
+	rec.SubdomainEnabledByZcpAt = time.Now().UTC().Format(time.RFC3339)
 	return rec
 }
 
@@ -251,7 +249,7 @@ func ensurePublicAccessAt(
 		listener = *listenerOverride
 	}
 
-	obs, rec, err := recordPublicAccess(ctx, client, projectID, stateDir, svc, meta.PublicAccessFor(hostname), false)
+	obs, rec, err := recordPublicAccess(ctx, client, projectID, stateDir, svc, meta.PublicAccessFor(hostname))
 	if err != nil {
 		result.Warnings = append(result.Warnings,
 			fmt.Sprintf("observe public access failed%s: %v (subdomain state unknown)", platform.ClassOf(err).Note(), err))
@@ -330,12 +328,7 @@ func ensurePublicAccessAt(
 		obs.Observed.Subdomain = topology.SubdomainOn
 		obs.URL = result.SubdomainURL
 	}
-	result.PublicAccess = &ops.PublicAccessSummary{
-		Intent:    string(rec.Intent),
-		Subdomain: string(obs.Observed.Subdomain),
-		URL:       result.SubdomainURL,
-		Domains:   obs.Observed.Domains,
-	}
+	result.PublicAccess = ops.SummarizePublicAccess(hostname, rec, obs.Observed, result.SubdomainURL)
 
 	// HTTP readiness wait. Skip when the route was already live before this
 	// call (meta present — an unmeta'd already-on state can't prove the L7

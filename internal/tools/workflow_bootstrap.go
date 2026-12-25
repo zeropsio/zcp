@@ -420,7 +420,7 @@ func buildRuntimeURLs(ctx context.Context, client platform.Client, projectID str
 		if obsErr == nil {
 			if obs, ok := obsAll[svc.Name]; ok {
 				runtimeURL.PublicAccess = &workflow.RuntimeURLPublicAccess{
-					Intent:    string(topology.DeriveAdoptedIntent(obs.Observed)),
+					Intent:    string(topology.PublicAccessRecord{Intent: topology.DeriveAdoptedIntent(obs.Observed)}.Shown(obs.Observed.Domains)),
 					Subdomain: string(obs.Observed.Subdomain),
 					URL:       obs.URL,
 					Domains:   obs.Observed.Domains,

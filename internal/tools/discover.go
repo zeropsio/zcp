@@ -165,12 +165,11 @@ func enrichWithMetaStatus(result *ops.DiscoverResult, stateDir string, activity 
 			continue
 		}
 		rec := idx[s.Hostname].PublicAccessFor(s.Hostname)
-		observed := topology.PublicAccessObserved{
-			Subdomain: topology.SubdomainState(s.PublicAccess.Subdomain),
-			Domains:   s.PublicAccess.Domains,
+		reconciled, _ := topology.ReconcilePublicAccess(rec, s.PublicAccess.Observed)
+		s.PublicAccess = ops.SummarizePublicAccess(s.Hostname, reconciled, s.PublicAccess.Observed, s.PublicAccess.URL)
+		if idx[s.Hostname] == nil {
+			s.PublicAccess.Note = "" // a change's preview is opened by zcp alone
 		}
-		reconciled, _ := topology.ReconcilePublicAccess(rec, observed)
-		s.PublicAccess.Intent = string(reconciled.Intent)
 	}
 
 	// Services planned by an alive bootstrap session but not yet meta-stamped

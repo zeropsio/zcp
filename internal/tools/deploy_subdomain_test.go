@@ -11,6 +11,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -57,7 +59,7 @@ func autoEnableTestMockWithType(t *testing.T, subdomainOn bool, typeVersion stri
 		Name:            autoEnableTestHostname,
 		ProjectID:       "proj-1",
 		SubdomainAccess: subdomainOn,
-		Ports:           []platform.Port{{Port: 3000, Protocol: "tcp"}},
+		Ports:           []platform.Port{{Port: 3000, Protocol: "tcp", Scheme: "http"}},
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{
 			ServiceStackTypeCategoryName: "USER",
 			ServiceStackTypeVersionName:  typeVersion,
@@ -84,7 +86,7 @@ func systemStackMock(t *testing.T, category string) *platform.Mock {
 		ID:        autoEnableTestServiceID,
 		Name:      autoEnableTestHostname,
 		ProjectID: "proj-1",
-		Ports:     []platform.Port{{Port: 3000, Protocol: "tcp"}},
+		Ports:     []platform.Port{{Port: 3000, Protocol: "tcp", Scheme: "http"}},
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{
 			ServiceStackTypeCategoryName: category,
 		},
@@ -317,11 +319,9 @@ func TestEnsurePublicAccess_Stamped_UserDisabled_NeverReenables(t *testing.T) {
 	}
 }
 
-// TestEnsurePublicAccess_CustomDomain_NoEnable_IntentDomain pins PA-3:
-// domains routed to this service always win over auto-enable, and the
-// persisted intent records "domain" so future calls skip the auto-enable
-// predicate cheaply (no need to re-derive from the routing list each time
-// — though O3 still reads it live everywhere else).
+// TestEnsurePublicAccess_CustomDomain_NoEnable_IntentDomain pins PA-3: a
+// domain routed to this service wins over auto-enable, the answer shows it,
+// and the record keeps the person's intent.
 func TestEnsurePublicAccess_CustomDomain_NoEnable_IntentDomain(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -346,8 +346,8 @@ func TestEnsurePublicAccess_CustomDomain_NoEnable_IntentDomain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FindServiceMeta: %v", err)
 	}
-	if got := meta.PublicAccessFor("app").Intent; got != topology.PublicAccessDomain {
-		t.Errorf("Intent = %q, want %q (PA-3 reconcile)", got, topology.PublicAccessDomain)
+	if got := meta.PublicAccessFor("app").Intent; got != topology.PublicAccessAuto || result.PublicAccess.Intent != string(topology.PublicAccessDomain) {
+		t.Errorf("recorded %q, shown %q, want auto and domain (PA-3)", got, result.PublicAccess.Intent)
 	}
 }
 
@@ -595,7 +595,7 @@ func TestEnsurePublicAccess_StageCrossDeploy_EnablesForStage(t *testing.T) {
 		ID:        "svc-stage",
 		Name:      "appstage",
 		ProjectID: "proj-1",
-		Ports:     []platform.Port{{Port: 3000, Protocol: "tcp"}},
+		Ports:     []platform.Port{{Port: 3000, Protocol: "tcp", Scheme: "http"}},
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{
 			ServiceStackTypeCategoryName: "USER",
 		},
@@ -604,7 +604,7 @@ func TestEnsurePublicAccess_StageCrossDeploy_EnablesForStage(t *testing.T) {
 		WithServices([]platform.ServiceStack{
 			{ID: "svc-dev", Name: "appdev",
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER"},
-				Ports:                []platform.Port{{Port: 3000, Protocol: "tcp"}}},
+				Ports:                []platform.Port{{Port: 3000, Protocol: "tcp", Scheme: "http"}}},
 			stageSvc,
 		}).
 		WithService(&stageSvc).
@@ -875,6 +875,121 @@ func TestEnsurePublicAccess_MRCloseWins_APersonsCloseOutlastsZcpsOwnSwitch(t *te
 		}
 		if on, off := mock.CallCounts["EnableSubdomainAccess"], mock.CallCounts["DisableSubdomainAccess"]; on != tc.enable || off != tc.disable {
 			t.Errorf("%s: switched on %d and off %d times, want %d and %d", tc.name, on, off, tc.enable, tc.disable)
+		}
+	}
+}
+
+// discoveredNote is what zerops_discover says of how the test's service is opened.
+func discoveredNote(t *testing.T, client platform.Client, stateDir string) string {
+	t.Helper()
+	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+	RegisterDiscover(srv, client, "proj-1", stateDir, nil)
+	var out ops.DiscoverResult
+	if err := json.Unmarshal([]byte(getTextContent(t, callTool(t, srv, "zerops_discover", map[string]any{"service": autoEnableTestHostname}))), &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Services) != 1 || out.Services[0].PublicAccess == nil {
+		t.Fatalf("discover = %+v, want the service's public access", out.Services)
+	}
+	return out.Services[0].PublicAccess.Note
+}
+
+// The rows of the table in docs/spec-workflows.md §8 O3 as deploys see them:
+// zcp's looks at one name, each at the service that has it then.
+//
+// witness: internal/ops/public_access.go | 			Created:   svc.Created, →
+// witness: internal/tools/discover.go | if idx[s.Hostname] == nil { → if false {
+// witness: internal/tools/lease.go | } else if result.PublicAccess != nil && result.PublicAccess.Note != "" { → } else if false {
+// witness: internal/ops/public_access.go | if created.After(formerNewest) { → if false && created.After(formerNewest) {
+// witness: internal/ops/public_access.go | if rec.Intent == topology.PublicAccessNone && obs.Subdomain == topology.SubdomainOff { → if false {
+// witness: internal/tools/deploy_subdomain.go | && !out.Marks(obs.Created) { → && out.SubdomainEnabledByZcpAt == "" {
+// witness: internal/tools/deploy_subdomain.go | && obs.Subdomain == topology.SubdomainOn && !out.Marks → && obs.Subdomain != topology.SubdomainOff && !out.Marks
+// witness: internal/tools/deploy_subdomain.go | 	rec.SubdomainEnabledByZcpAt = time.Now().UTC().Format(time.RFC3339) → 	if rec.SubdomainEnabledByZcpAt == "" { rec.SubdomainEnabledByZcpAt = time.Now().UTC().Format(time.RFC3339) }
+func TestEnsurePublicAccess_MRMadeAgain_OnlyAPersonsCloseKeepsAnAddressClosed(t *testing.T) {
+	// non-parallel: the HTTP readiness wait's bounds are the package's.
+	defer ops.OverrideHTTPReadyConfigForTest(time.Millisecond, 50*time.Millisecond)()
+	const before = "2026-12-01T10:00:00Z"
+	opened := topology.PublicAccessRecord{Intent: topology.PublicAccessAuto, SubdomainEnabledByZcpAt: before}
+	type look struct {
+		made     string // when the service that has the name now was created
+		on       bool
+		domain   bool
+		portless bool // the version it runs has no HTTP port, so Zerops refuses a switch-on
+		switches []platform.Process
+		enable   bool // the person calls zerops_subdomain enable first
+		enabled  int  // zcp's switch-ons by the end of the look
+	}
+	closedOf := func(id string) []platform.Process {
+		return []platform.Process{{ID: "p-off", ActionName: "stack.disableSubdomainAccess", Status: platform.ProcessStatusFinished, Created: "2026-12-20T09:00:00Z",
+			ServiceStacks: []platform.ServiceStackRef{{ID: id, Name: autoEnableTestHostname}}}}
+	}
+	switchingOn := []platform.Process{{ID: "p-on", ActionName: "stack.enableSubdomainAccess", Status: platform.ProcessStatusRunning, Created: "2026-12-20T10:01:00Z",
+		ServiceStacks: []platform.ServiceStackRef{{ID: autoEnableTestServiceID, Name: autoEnableTestHostname}}}}
+	const first, again = "2026-11-30T10:00:00Z", "2026-12-20T10:00:00Z"
+	for _, tc := range []struct {
+		name  string
+		rec   topology.PublicAccessRecord
+		looks []look
+		want  topology.PublicAccessIntent
+	}{
+		{"made again, then closed", opened, []look{{made: again, enabled: 1}, {made: again, enabled: 1}}, topology.PublicAccessNone},
+		{"made again with its subdomain on, then closed", opened, []look{{made: again, on: true}, {made: again}}, topology.PublicAccessNone},
+		{"opened by its import, then closed", topology.PublicAccessRecord{Intent: topology.PublicAccessAuto}, []look{{made: again, on: true}, {made: again}}, topology.PublicAccessNone},
+		{"made again, opened by a person, then closed", opened, []look{{made: again, on: true, enable: true}, {made: again}}, topology.PublicAccessNone},
+		{"opened by its import, then a version without a port came and went", topology.PublicAccessRecord{Intent: topology.PublicAccessAuto}, []look{{made: again, on: true}, {made: again, portless: true, enabled: 1}, {made: again, enabled: 2}}, topology.PublicAccessAuto},
+		{"its import's switch-on failed", topology.PublicAccessRecord{Intent: topology.PublicAccessAuto}, []look{{made: again, switches: switchingOn}, {made: again, enabled: 1}}, topology.PublicAccessAuto},
+		{"closed beside a custom domain, which goes later", opened, []look{{made: first, domain: true}, {made: first}}, topology.PublicAccessNone},
+		{"closed in Zerops unread, deleted and made again", opened, []look{{made: again, switches: closedOf("svc-before")}, {made: again}}, topology.PublicAccessNone},
+		{"another service was closed", opened, []look{{made: again, on: true, switches: []platform.Process{{ID: "p", ActionName: "stack.disableSubdomainAccess", Created: "2026-12-20T09:00:00Z", ServiceStacks: []platform.ServiceStackRef{{ID: "svc-other", Name: "other"}}}}}}, topology.PublicAccessAuto},
+	} {
+		dir := t.TempDir()
+		writeMetaWithPublicAccess(t, dir, topology.PlanModeStandard, tc.rec)
+		mock := autoEnableTestMock(t, false)
+		var result *ops.DeployResult
+		for i, l := range tc.looks {
+			svc := platform.ServiceStack{ID: autoEnableTestServiceID, Name: autoEnableTestHostname, ProjectID: "proj-1", Created: l.made, SubdomainAccess: l.on,
+				Ports: []platform.Port{{Port: 3000, Protocol: "tcp", Scheme: "http"}}, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER"}}
+			var refused error
+			if l.portless {
+				svc.Ports, refused = nil, &platform.PlatformError{Code: platform.ErrAPIError, Message: "not http", APICode: apiCodeServiceStackIsNotHTTP}
+			}
+			mock.WithError("EnableSubdomainAccess", refused)
+			routing := platform.PublicHTTPRouting{ID: "routing-1", Locations: []platform.PublicHTTPLocation{{Path: "/", Port: 3000, ServiceID: autoEnableTestServiceID}}}
+			if l.domain {
+				routing.Domains = []platform.PublicHTTPDomain{{Name: "example.com"}}
+			}
+			mock.WithServices([]platform.ServiceStack{svc}).WithService(&svc).WithProjectProcesses(l.switches).WithPublicHTTPRoutings(routing)
+			if l.enable {
+				if err := recordExplicitPublicAccess(dir, autoEnableTestHostname, actionEnable, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result = &ops.DeployResult{}
+			ensurePublicAccess(t.Context(), mock, okHTTP, "proj-1", dir, autoEnableTestHostname, result)
+			if got := mock.CallCounts["EnableSubdomainAccess"]; got != l.enabled {
+				t.Errorf("%s: after look %d zcp switched it on %d times, want %d", tc.name, i+1, got, l.enabled)
+			}
+		}
+		meta, err := workflow.FindServiceMeta(dir, autoEnableTestHostname)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := meta.PublicAccessFor(autoEnableTestHostname).Intent; got != tc.want {
+			t.Errorf("%s: recorded %q, want %q", tc.name, got, tc.want)
+		}
+		notes := map[string]string{"deploy": result.PublicAccess.Note}
+		if tc.want == topology.PublicAccessNone {
+			_, notes["lease"] = leasePublicAccess(mock, "proj-1", dir)(t.Context(), autoEnableTestHostname)
+			notes["discover"] = discoveredNote(t, mock, dir)
+		}
+		for from, note := range notes {
+			if told := strings.Contains(note, "zerops_subdomain action=\"enable\""); told != (tc.want == topology.PublicAccessNone) {
+				t.Errorf("%s: the note of %s is %q", tc.name, from, note)
+			}
+		}
+		mock.WithProjectProcesses(closedOf(autoEnableTestServiceID))
+		if note := discoveredNote(t, mock, ""); note != "" { // a service zcp has no record of, as a change's preview
+			t.Errorf("%s: discover advises %q of a service with no record", tc.name, note)
 		}
 	}
 }

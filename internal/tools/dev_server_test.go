@@ -50,7 +50,7 @@ func TestDevServerStart_Success_EnablesSubdomainOnce(t *testing.T) {
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{
 			{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
-				Ports: []platform.Port{{Port: 3000, Protocol: "tcp"}},
+				Ports: []platform.Port{{Port: 3000, Protocol: "tcp", Scheme: "http"}},
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{
 					ServiceStackTypeCategoryName: "USER",
 					ServiceStackTypeVersionName:  "nodejs@22",
@@ -58,7 +58,7 @@ func TestDevServerStart_Success_EnablesSubdomainOnce(t *testing.T) {
 		}).
 		WithService(&platform.ServiceStack{
 			ID: "svc-1", Name: "appdev", ProjectID: "proj-1",
-			Ports: []platform.Port{{Port: 3000, Protocol: "tcp"}},
+			Ports: []platform.Port{{Port: 3000, Protocol: "tcp", Scheme: "http"}},
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{
 				ServiceStackTypeCategoryName: "USER",
 				ServiceStackTypeVersionName:  "nodejs@22",
@@ -141,7 +141,7 @@ func TestDevServer_RunningOnlyWhereChecked(t *testing.T) {
 			dir := t.TempDir()
 			mock := platform.NewMock().
 				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
-					Ports: []platform.Port{{Port: 3000, Protocol: "tcp"}}}}).
+					Ports: []platform.Port{{Port: 3000, Protocol: "tcp", Scheme: "http"}}}}).
 				WithService(&platform.ServiceStack{ID: "svc-1", Name: "appdev", ProjectID: "proj-1"})
 			c := devservertest.NewSupervised(`{"version":1,"servers":[{"name":"appdev","port":3000,"command":"npm run start:dev","cwd":"."}]}`)
 			c.Logs = map[string][]string{"appdev": {"line 1", "line 2"}}

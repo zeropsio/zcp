@@ -965,6 +965,7 @@ func parseMeta(data []byte) (*ServiceMeta, error) {
 		return nil, err
 	}
 	foldLegacyCloseMode(&meta)
+	foldRecordedDomain(&meta)
 	dropRemoteCredential(&meta)
 	return &meta, nil
 }
@@ -989,8 +990,9 @@ func dropRemoteCredential(meta *ServiceMeta) {
 // stageSetupName), and that later releases kept writing beside stages: a meta
 // without stages gets its one stage from them, and every meta carrying them is
 // written again without them (spec-mate §2.8a.4). The retired git-push
-// close-mode: the meta is written again with it folded (foldLegacyCloseMode).
-// A meta carrying neither is not touched, and a baseDir without metas is not
+// close-mode and a recorded custom domain: the meta is written again with them
+// folded (foldLegacyCloseMode, foldRecordedDomain). A meta carrying none of
+// these is not touched, and a baseDir without metas is not
 // created. Every start of a zcp that reads metas runs it (serve, and the Mate
 // unit's start), so no reader knows the old keys.
 func MigrateServiceMetas(baseDir string) error {
@@ -1011,7 +1013,7 @@ func MigrateServiceMetas(baseDir string) error {
 			if err != nil {
 				return fmt.Errorf("migrate service meta %s: %w", name, err)
 			}
-			if !migrated && !carriesRetiredCloseMode(clean) {
+			if !migrated && !carriesRetiredCloseMode(clean) && !carriesRecordedDomain(clean) {
 				continue
 			}
 			meta, err := parseMeta(clean)
@@ -1113,6 +1115,34 @@ func foldLegacyCloseMode(meta *ServiceMeta) {
 	meta.CloseDeployMode = topology.CloseModeAuto
 	if meta.Mode == topology.PlanModeLocalOnly {
 		meta.CloseDeployMode = topology.CloseModeManual
+	}
+}
+
+// carriesRecordedDomain is whether a meta's JSON records a custom domain as a
+// public-access intent.
+func carriesRecordedDomain(data []byte) bool {
+	var raw ServiceMeta
+	if json.Unmarshal(data, &raw) != nil {
+		return false
+	}
+	for _, rec := range raw.PublicAccess {
+		if rec.Intent == topology.PublicAccessDomain {
+			return true
+		}
+	}
+	return false
+}
+
+// foldRecordedDomain is the one-way migration of a custom domain an older zcp
+// recorded as the intent, over a person's close and over a wish alike. It folds
+// to none: a subdomain that is on reads as opened by a person, and any other
+// stays closed until one opens it.
+func foldRecordedDomain(meta *ServiceMeta) {
+	for host, rec := range meta.PublicAccess {
+		if rec.Intent == topology.PublicAccessDomain {
+			rec.Intent = topology.PublicAccessNone
+			meta.PublicAccess[host] = rec
+		}
 	}
 }
 

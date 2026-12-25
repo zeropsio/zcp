@@ -199,7 +199,7 @@ func Subdomain(
 	} else {
 		if !detail.SubdomainAccess {
 			// A switch-on that still runs would open the subdomain after this answer.
-			switches, err := readSubdomainSwitches(ctx, client, projectID, svc.ID)
+			switches, err := readSubdomainSwitches(ctx, client, projectID, svc.ID, "")
 			if err != nil {
 				return nil, fmt.Errorf("read whether %s is being switched on: %w", hostname, err)
 			}

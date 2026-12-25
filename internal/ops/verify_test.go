@@ -836,8 +836,8 @@ func TestVerify_PublicAccess_Matrix_Table(t *testing.T) {
 		if httpPublic.Recovery != nil {
 			t.Errorf("Recovery = %+v, want nil", httpPublic.Recovery)
 		}
-		if httpPublic.Detail != "internal-only by intent" {
-			t.Errorf("Detail = %q, want %q", httpPublic.Detail, "internal-only by intent")
+		if want := `internal-only by intent: ` + closedNote("app"); httpPublic.Detail != want {
+			t.Errorf("Detail = %q, want %q", httpPublic.Detail, want)
 		}
 		if result.Status == StatusDegraded {
 			t.Errorf("Status = %q, want not degraded", result.Status)
@@ -858,7 +858,7 @@ func TestVerify_PublicAccess_Matrix_Table(t *testing.T) {
 				},
 			})
 		result, err := VerifyWithMeta(context.Background(), mock, platform.NewMockLogFetcher(), alwaysOKHTTPDoer{}, "proj-1", "app",
-			RuntimeMeta{}, PublicAccessInput{Record: topology.PublicAccessRecord{Intent: topology.PublicAccessDomain}})
+			RuntimeMeta{}, PublicAccessInput{Record: topology.PublicAccessRecord{Intent: topology.PublicAccessNone}})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}

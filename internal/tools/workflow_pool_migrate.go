@@ -995,7 +995,8 @@ func renderPoolStanza(ctx context.Context, client platform.Client, dev platform.
 // intent, reconciled with the dev's observed subdomain (docs/spec-workflows.md
 // §8 O3) — on unless the person switched the dev's public access off.
 func poolMigratePublicAccess(meta *workflow.ServiceMeta, dev platform.ServiceStack) bool {
-	observed := topology.PublicAccessObserved{Subdomain: topology.SubdomainOff}
+	observed := topology.PublicAccessObserved{Subdomain: topology.SubdomainOff, Created: dev.Created,
+		Portless: !slices.ContainsFunc(dev.Ports, ops.IsHTTPPort)}
 	if dev.SubdomainAccess {
 		observed.Subdomain = topology.SubdomainOn
 	}

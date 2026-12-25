@@ -7,6 +7,7 @@ import (
 )
 
 // witness: internal/workflow/bootstrap_outputs.go | pool.ServiceID != existing.DevPool.ServiceID → pool.ServiceID == existing.DevPool.ServiceID
+// witness: internal/workflow/bootstrap_outputs.go | if existing.PublicAccessFor(out.Hostname).Intent != topology.PublicAccessNone { → {
 func TestAdoptPoolPair_METAPOOLSTAMP_APoolBornAgainTakesTheFreshEntry(t *testing.T) {
 	t.Parallel()
 	const stamp = "2026-12-13T16:54:03Z"
@@ -18,7 +19,7 @@ func TestAdoptPoolPair_METAPOOLSTAMP_APoolBornAgainTakesTheFreshEntry(t *testing
 		want         topology.PublicAccessRecord
 	}{
 		{"born again: the old pool's stamp is not carried", stamped, "pool-new", topology.PublicAccessRecord{Intent: topology.PublicAccessAuto}},
-		{"born again: the none the old stamp reconciled to is not carried", topology.PublicAccessRecord{Intent: topology.PublicAccessNone}, "pool-new", topology.PublicAccessRecord{Intent: topology.PublicAccessAuto}},
+		{"born again: a person's close is carried", topology.PublicAccessRecord{Intent: topology.PublicAccessNone}, "pool-new", topology.PublicAccessRecord{Intent: topology.PublicAccessNone}},
 		{"the same pool recorded again keeps its entry", stamped, "pool-old", stamped},
 	}
 	for _, tt := range tests {
@@ -46,7 +47,7 @@ func TestAdoptPoolPair_METAPOOLSTAMP_APoolBornAgainTakesTheFreshEntry(t *testing
 				t.Fatalf("ReadServiceMeta: %v, %v", meta, err)
 			}
 			if got := meta.PublicAccess["apppool"]; got != tt.want {
-				t.Errorf("the pool's entry = %+v, want %+v: an entry of another service keeps the acquire from enabling the subdomain, and the preview answers 502", got, tt.want)
+				t.Errorf("the pool's entry = %+v, want %+v", got, tt.want)
 			}
 			if got := meta.PublicAccess["appstage"]; got != stamped {
 				t.Errorf("the stage's entry = %+v, want %+v: the stage is the same service", got, stamped)

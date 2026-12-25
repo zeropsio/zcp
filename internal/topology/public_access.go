@@ -1,5 +1,7 @@
 package topology
 
+import "time"
+
 // PublicAccessIntent is the user's persisted intent for whether a runtime is
 // publicly reachable — orthogonal to the live observed state (docs/spec-
 // workflows.md §8 O3/E9). "" is NOT a valid PublicAccessIntent value; callers
@@ -14,8 +16,8 @@ const (
 	PublicAccessAuto PublicAccessIntent = "auto"
 	// PublicAccessSubdomain records the user's choice of a Zerops subdomain.
 	PublicAccessSubdomain PublicAccessIntent = "subdomain"
-	// PublicAccessDomain means a custom domain routes to this service
-	// (PA-3) — derived only, never planned; domains always win.
+	// PublicAccessDomain is what is shown of a service a custom domain routes to
+	// (PA-3). It is read live and never recorded.
 	PublicAccessDomain PublicAccessIntent = "domain"
 	// PublicAccessNone means the runtime is internal-only by intent — planned
 	// so, or a person switched the subdomain off, here or in Zerops (PA-2). It
@@ -70,6 +72,10 @@ type PublicAccessObserved struct {
 	// Asked is what the newest request to switch the subdomain asked for: on, off,
 	// or "" when the request is unknown.
 	Asked SubdomainState
+	// FormerAsked is Asked of the services that had this one's name before it.
+	FormerAsked SubdomainState
+	// Created is when Zerops created the service, RFC 3339.
+	Created string
 }
 
 // PublicAccessRecord is what ServiceMeta persists per hostname (E9): the
@@ -77,49 +83,59 @@ type PublicAccessObserved struct {
 // public access is read live (O3).
 type PublicAccessRecord struct {
 	Intent PublicAccessIntent `json:"intent"`
-	// SubdomainEnabledByZcpAt is the RFC3339 timestamp of zcp's one-time
-	// auto-enable (PA-1). While it is set, zcp never auto-enables again for
-	// this hostname (PA-2).
+	// SubdomainEnabledByZcpAt is the mark that the subdomain was on, the RFC 3339
+	// time zcp switched it on or first saw it on. While it is set, zcp never
+	// switches it on again (PA-2). It is of the service that ran then: one older
+	// than the service says nothing of it (Marks).
 	SubdomainEnabledByZcpAt string `json:"subdomainEnabledByZcpAt,omitempty"`
 }
 
-// ReconcilePublicAccess applies PA-2/PA-3 to a stored record given a fresh
-// live observation. Pure — no I/O, no clock reads. Returns the reconciled
-// record and whether it differs from rec (so callers can skip a write when
-// nothing changed). The same observation leaves the reconciled record unchanged.
-//
-// Rules, in order:
-//  1. Domains ≠ ∅ ⇒ Intent = domain (PA-3) — domains win over everything.
-//  2. Intent = none ∧ observed on or enabling ∧ Asked ≠ off ⇒ Intent =
-//     subdomain (PA-2 — a person switched it on again). A request alone never
-//     opens it: a close of a subdomain already off leaves no request behind.
-//  3. Observed off ∧ Asked off ∧ Intent ∈ {auto, subdomain} ⇒ Intent = none
-//     (PA-2 — a person switched it off, stamped or not).
-//  4. Stamped ∧ observed off ∧ Intent ∈ {auto, subdomain} ∧ (Asked on ∨
-//     Portless) ⇒ the stamp is cleared (PA-2 — Zerops switched it off with the
-//     port, nobody did).
-//  5. Stamped ∧ observed off ∧ Intent ∈ {auto, subdomain, domain} ⇒ Intent = none
-//     (PA-2 — the user switched it off after zcp's one-time auto-enable).
-//  6. Remaining domain intent ⇒ Intent = auto (PA-3 — the domain was removed).
-//  7. Otherwise unchanged.
+// Marks reports whether the record's mark is of the service created then, and
+// not of one that had its name before. A creation time not known is this one's.
+func (r PublicAccessRecord) Marks(created string) bool {
+	if r.SubdomainEnabledByZcpAt == "" {
+		return false
+	}
+	marked, err := time.Parse(time.RFC3339, r.SubdomainEnabledByZcpAt)
+	if err != nil {
+		return true
+	}
+	born, err := time.Parse(time.RFC3339, created)
+	return err != nil || !marked.Before(born.Truncate(time.Second))
+}
+
+// Shown is the intent a surface shows: a routed custom domain goes before what
+// is recorded (PA-3).
+func (r PublicAccessRecord) Shown(domains []string) PublicAccessIntent {
+	if len(domains) > 0 {
+		return PublicAccessDomain
+	}
+	return r.Intent
+}
+
+// ReconcilePublicAccess applies the table of docs/spec-workflows.md §8 O3 to a
+// stored record given a fresh live observation. Pure — no I/O, no clock reads.
+// Returns the reconciled record and whether it differs from rec. The same
+// observation leaves the reconciled record unchanged. A custom domain changes
+// nothing: a close is recorded with one too.
 func ReconcilePublicAccess(rec PublicAccessRecord, obs PublicAccessObserved) (PublicAccessRecord, bool) {
 	out := rec
-	off := obs.Subdomain == SubdomainOff
 	open := rec.Intent == PublicAccessAuto || rec.Intent == PublicAccessSubdomain
 	running := obs.Subdomain == SubdomainOn || obs.Subdomain == SubdomainEnabling
+	marked := rec.Marks(obs.Created)
+	wished := rec.Intent == PublicAccessSubdomain && rec.SubdomainEnabledByZcpAt == ""
 	switch {
-	case len(obs.Domains) > 0:
-		out.Intent = PublicAccessDomain
 	case rec.Intent == PublicAccessNone && running && obs.Asked != SubdomainOff:
-		out.Intent = PublicAccessSubdomain
-	case open && off && obs.Asked == SubdomainOff:
-		out.Intent = PublicAccessNone
-	case rec.SubdomainEnabledByZcpAt != "" && open && off && (obs.Asked == SubdomainOn || obs.Portless):
+		out.Intent = PublicAccessSubdomain // a person opened it
+	case !open || obs.Subdomain != SubdomainOff:
+	case obs.Asked == SubdomainOff:
+		out.Intent = PublicAccessNone // a person closed it
+	case !marked && !wished && obs.Asked == "" && obs.FormerAsked == SubdomainOff:
+		out.Intent = PublicAccessNone // a person closed the service that had the name
+	case marked && obs.Asked != SubdomainOn && !obs.Portless:
+		out.Intent = PublicAccessNone // it was on, and nothing but a person switches it off
+	default: // new, or Zerops switched it off with the port
 		out.SubdomainEnabledByZcpAt = ""
-	case rec.SubdomainEnabledByZcpAt != "" && off && (open || rec.Intent == PublicAccessDomain):
-		out.Intent = PublicAccessNone
-	case rec.Intent == PublicAccessDomain:
-		out.Intent = PublicAccessAuto
 	}
 	return out, out != rec
 }
@@ -137,12 +153,9 @@ func ShouldAutoEnableSubdomain(rec PublicAccessRecord, obs PublicAccessObserved)
 }
 
 // DeriveAdoptedIntent is PA-6's adopt rule: derive the persisted intent from
-// observed state alone (an adopted service has no prior recorded intent).
-// Domains win; else an observed-on subdomain becomes subdomain; else auto.
+// observed state alone (an adopted service has no prior recorded intent): an
+// observed-on subdomain becomes subdomain, else auto.
 func DeriveAdoptedIntent(obs PublicAccessObserved) PublicAccessIntent {
-	if len(obs.Domains) > 0 {
-		return PublicAccessDomain
-	}
 	if obs.Subdomain == SubdomainOn {
 		return PublicAccessSubdomain
 	}

@@ -48,6 +48,25 @@ type PublicAccessSummary struct {
 	Subdomain string   `json:"subdomain"`         // on|off|enabling
 	URL       string   `json:"url,omitempty"`     // subdomain URL when Subdomain==on
 	Domains   []string `json:"domains,omitempty"` // custom domains routed to the service
+	// Note is how a closed subdomain is opened (closedNote).
+	Note string `json:"note,omitempty"`
+	// Observed is what the summary was read from.
+	Observed topology.PublicAccessObserved `json:"-"`
+}
+
+// SummarizePublicAccess is the summary of hostname's recorded access and what
+// was observed of it.
+func SummarizePublicAccess(hostname string, rec topology.PublicAccessRecord, obs topology.PublicAccessObserved, url string) *PublicAccessSummary {
+	out := &PublicAccessSummary{Intent: string(rec.Shown(obs.Domains)), Subdomain: string(obs.Subdomain), URL: url, Domains: obs.Domains, Observed: obs}
+	if rec.Intent == topology.PublicAccessNone && obs.Subdomain == topology.SubdomainOff {
+		out.Note = closedNote(hostname)
+	}
+	return out
+}
+
+// closedNote says how a closed subdomain is opened: zcp never does it by itself.
+func closedNote(hostname string) string {
+	return fmt.Sprintf("its subdomain is kept closed; once the person wants it public, zerops_subdomain action=\"enable\" serviceHostname=%q opens it", hostname)
 }
 
 // PublicAccessObservation is svc's live public-access state (§8 O3): the
@@ -93,7 +112,7 @@ func ObservePublicAccess(ctx context.Context, client platform.Client, projectID 
 	var switches subdomainSwitches
 	if !svc.SubdomainAccess {
 		var err error
-		if switches, err = readSubdomainSwitches(ctx, client, projectID, svc.ID); err != nil {
+		if switches, err = readSubdomainSwitches(ctx, client, projectID, svc.ID, svc.Name); err != nil {
 			return PublicAccessObservation{}, fmt.Errorf("observe public access: %w", err)
 		}
 		subdomain = topology.SubdomainOff
@@ -108,7 +127,7 @@ func ObservePublicAccess(ctx context.Context, client platform.Client, projectID 
 	}
 
 	obs := buildPublicAccessObservation(ctx, client, projectID, svc, subdomain, routings)
-	obs.Observed.Asked = switches.asked
+	obs.Observed.Asked, obs.Observed.FormerAsked = switches.asked, switches.formerAsked
 	return obs, nil
 }
 
@@ -210,6 +229,8 @@ func buildPublicAccessObservation(
 		Observed: topology.PublicAccessObserved{
 			Subdomain: subdomain,
 			Domains:   names,
+			Created:   svc.Created,
+			Portless:  !slices.ContainsFunc(svc.Ports, IsHTTPPort),
 		},
 		URL:     url,
 		Domains: routes,
@@ -234,7 +255,7 @@ func IsPlatformSubdomain(domain string) bool {
 // AskedSubdomain answers what the newest request to switch serviceID's
 // subdomain asked for (subdomainSwitches.asked), and its process.
 func AskedSubdomain(ctx context.Context, client platform.Client, projectID, serviceID string) (asked topology.SubdomainState, processID string, err error) {
-	switches, err := readSubdomainSwitches(ctx, client, projectID, serviceID)
+	switches, err := readSubdomainSwitches(ctx, client, projectID, serviceID, "")
 	return switches.asked, switches.newest, err
 }
 
@@ -247,36 +268,48 @@ type subdomainSwitches struct {
 	asked topology.SubdomainState
 	// newest is that request's process.
 	newest string
+	// formerAsked is asked of other services that had the name, which the list
+	// keeps after they are deleted. Deleting a service switches nothing.
+	formerAsked topology.SubdomainState
 	// enabling is the process that is switching the subdomain on now, or "".
 	enabling string
 }
 
-func readSubdomainSwitches(ctx context.Context, client platform.Client, projectID, serviceID string) (subdomainSwitches, error) {
+func readSubdomainSwitches(ctx context.Context, client platform.Client, projectID, serviceID, name string) (subdomainSwitches, error) {
 	processes, err := client.GetProjectProcessesDirect(ctx, projectID)
 	if err != nil {
 		return subdomainSwitches{}, fmt.Errorf("list the project's processes: %w", err)
 	}
-	var newest time.Time
+	var newest, formerNewest time.Time
 	var out subdomainSwitches
 	for _, p := range processes {
 		action := actionNameMap[p.ActionName]
-		if (action != liveOpActionSubdomainEnable && action != liveOpActionSubdomainDisable) ||
-			!slices.ContainsFunc(p.ServiceStacks, func(s platform.ServiceStackRef) bool { return s.ID == serviceID }) {
+		if action != liveOpActionSubdomainEnable && action != liveOpActionSubdomainDisable {
+			continue
+		}
+		its := slices.ContainsFunc(p.ServiceStacks, func(s platform.ServiceStackRef) bool { return s.ID == serviceID })
+		if !its && !slices.ContainsFunc(p.ServiceStacks, func(s platform.ServiceStackRef) bool { return name != "" && s.Name == name }) {
 			continue
 		}
 		created, err := time.Parse(time.RFC3339, p.Created)
 		if err != nil {
 			return subdomainSwitches{}, fmt.Errorf("parse the start of process %s %q: %w", p.ID, p.Created, err)
 		}
+		asked := topology.SubdomainOff
+		if action == liveOpActionSubdomainEnable {
+			asked = topology.SubdomainOn
+		}
+		if !its {
+			if created.After(formerNewest) {
+				formerNewest, out.formerAsked = created, asked
+			}
+			continue
+		}
 		if action == liveOpActionSubdomainEnable && IsProcessLive(p.Status) {
 			out.enabling = p.ID
 		}
-		if !created.After(newest) {
-			continue
-		}
-		newest, out.newest, out.asked = created, p.ID, topology.SubdomainOff
-		if action == liveOpActionSubdomainEnable {
-			out.asked = topology.SubdomainOn
+		if created.After(newest) {
+			newest, out.newest, out.asked = created, p.ID, asked
 		}
 	}
 	return out, nil

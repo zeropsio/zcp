@@ -2618,7 +2618,8 @@ How zcp does it:
 - Removal. `zerops_delete` deletes a service only with the person's explicit consent: a call
   whose `consent` does not name the service is refused (`CONSENT_REQUIRED`) and deletes nothing,
   so the agent asks first. With it, a stage of a pair with several leaves `Stages[]`; a pair's
-  only stage stays in it. The record keeps neither the deleted stage's HTTP answer nor the pair's
+  only stage stays in it. Whether a person closed its address is read before the delete, and without
+  that read nothing is deleted (docs/spec-workflows.md §8 O3). The record keeps neither the deleted stage's HTTP answer nor the pair's
   verified build integration, which were true of that service alone. The answer names no recipe call: status names it while the
   tiers still carry the part, and nothing once a merged change took it out.
 - Managed service. One a Draft's code reads travels with that Draft (§2.8b B-11) and is no change of
@@ -2980,7 +2981,9 @@ running `main` with no address, so a stage the stand-up made without one gets it
 for `main` to move. Once is zcp's own record (the stage's `subdomainEnabledByZcpAt`): Zerops keeps
 about a day of a subdomain's switches, so one zcp switched on that is off while its version has an
 HTTP port, with no switch in that history, is never switched on again: a person closed it. Zerops itself switches
-the subdomain off when a version with no HTTP port goes live. zcp then drops the record and keeps the
+the subdomain off when a version with no HTTP port goes live. The record is of the service that ran
+then: a stage deleted and made again under its name is switched on like a new one, unless a person
+closed the one before (MR-MADEAGAIN). After a version with no port zcp drops the record and keeps the
 intent, so the next `main` with a port gets its address (MR-FIRSTPORT). A person's switch-off runs a
 `stack.disableSubdomainAccess` process and Zerops's own does not, so the newest request to
 switch the subdomain, however it ended, says whether a person closed it. A person who switches a closed or planned-private subdomain on

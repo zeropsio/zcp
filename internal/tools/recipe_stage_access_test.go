@@ -45,6 +45,7 @@ type stageAt struct {
 	noPort  bool
 	asked   string // the newest request in the project's history
 	running bool   // that request still runs
+	domain  bool   // a custom domain is routed to it
 	undo    bool   // zcp's own switch-on waits for its undo
 	unread  string // the read that fails
 }
@@ -65,11 +66,11 @@ func (s stageAt) opens(t *testing.T, setup string, rec *topology.PublicAccessRec
 	client := platform.NewMock().WithServices([]platform.ServiceStack{stack}).WithService(&stack)
 	if rec != nil {
 		m.SetPublicAccess("appstage", *rec)
-		if rec.Intent == topology.PublicAccessDomain {
-			client.WithPublicHTTPRoutings(platform.PublicHTTPRouting{ID: "r1",
-				Domains:   []platform.PublicHTTPDomain{{Name: "shop.example.com"}},
-				Locations: []platform.PublicHTTPLocation{{Path: "/", Port: 3000, ServiceID: id}}})
-		}
+	}
+	if s.domain {
+		client.WithPublicHTTPRoutings(platform.PublicHTTPRouting{ID: "r1",
+			Domains:   []platform.PublicHTTPDomain{{Name: "shop.example.com"}},
+			Locations: []platform.PublicHTTPLocation{{Path: "/", Port: 3000, ServiceID: id}}})
 	}
 	if s.asked != "" {
 		status := platform.ProcessStatusFinished
@@ -119,7 +120,7 @@ func TestGroupStageOpen_RCStageOpen_ThePartsRecordedAccessDecides(t *testing.T) 
 		{Intent: topology.PublicAccessAuto},
 		{Intent: topology.PublicAccessAuto, SubdomainEnabledByZcpAt: stamp},
 		{Intent: topology.PublicAccessSubdomain, SubdomainEnabledByZcpAt: stamp},
-		{Intent: topology.PublicAccessDomain},
+		{Intent: topology.PublicAccessNone}, // with a custom domain
 		{Intent: topology.PublicAccessNone},
 	}
 	for _, tc := range []struct {
@@ -127,19 +128,20 @@ func TestGroupStageOpen_RCStageOpen_ThePartsRecordedAccessDecides(t *testing.T) 
 		// want is per record above.
 		want [6]string
 	}{
-		{stageAt{name: "does not run", stopped: true}, [6]string{"open", "open", "open", "open", "open", "closed"}},
-		{stageAt{name: "runs a version with no port", noPort: true}, [6]string{"open", "open", "open", "open", "open", "closed"}},
+		{stageAt{name: "does not run", stopped: true}, [6]string{"open", "open", "open", "open", "closed", "closed"}},
+		{stageAt{name: "runs a version with no port", noPort: true}, [6]string{"open", "open", "open", "open", "closed", "closed"}},
 		{stageAt{name: "is on", on: true}, [6]string{"open", "open", "open", "open", "open", "open"}},
-		{stageAt{name: "is on, a person's switch-off runs", on: true, asked: "disable", running: true}, [6]string{"open", "open", "open", "open", "open", "closed"}},
-		{stageAt{name: "is being switched on", asked: "enable", running: true}, [6]string{"open", "open", "open", "open", "open", "closed"}},
-		{stageAt{name: "is off, the history says nothing"}, [6]string{"open", "open", "closed", "closed", "open", "closed"}},
-		{stageAt{name: "is off, zcp's switch-on sent, its answer lost", asked: "enable"}, [6]string{"open", "open", "open", "open", "open", "closed"}},
-		{stageAt{name: "is off, a person switched it off", asked: "disable"}, [6]string{"closed", "closed", "closed", "closed", "open", "closed"}},
-		{stageAt{name: "is off, its history not read", unread: "GetProjectProcessesDirect"}, [6]string{"not composed", "not composed", "not composed", "not composed", "not composed", "closed"}},
-		{stageAt{name: "is off, the stage not read", unread: "GetService"}, [6]string{"not composed", "not composed", "not composed", "not composed", "not composed", "closed"}},
-		{stageAt{name: "is on, its history not read", on: true, unread: "GetProjectProcessesDirect"}, [6]string{"open", "open", "open", "open", "open", "not composed"}},
+		{stageAt{name: "is on, a person's switch-off runs", on: true, asked: "disable", running: true}, [6]string{"open", "open", "open", "open", "closed", "closed"}},
+		{stageAt{name: "is being switched on", asked: "enable", running: true}, [6]string{"open", "open", "open", "open", "closed", "closed"}},
+		{stageAt{name: "is off, the history says nothing"}, [6]string{"open", "open", "closed", "closed", "closed", "closed"}},
+		{stageAt{name: "is off, zcp's switch-on sent, its answer lost", asked: "enable"}, [6]string{"open", "open", "open", "open", "closed", "closed"}},
+		{stageAt{name: "is off, a person switched it off", asked: "disable"}, [6]string{"closed", "closed", "closed", "closed", "closed", "closed"}},
+		{stageAt{name: "is off, its history not read", unread: "GetProjectProcessesDirect"}, [6]string{"not composed", "not composed", "not composed", "not composed", "closed", "closed"}},
+		{stageAt{name: "is off, the stage not read", unread: "GetService"}, [6]string{"not composed", "not composed", "not composed", "not composed", "closed", "closed"}},
+		{stageAt{name: "is on, its history not read", on: true, unread: "GetProjectProcessesDirect"}, [6]string{"open", "open", "open", "open", "not composed", "not composed"}},
 	} {
 		for i, rec := range records {
+			tc.stage.domain = i == 4
 			if got := tc.stage.opens(t, "app", rec); got != tc.want[i] {
 				t.Errorf("a stage that %s, recorded %+v, is composed %s, want %s", tc.stage.name, rec, got, tc.want[i])
 			}

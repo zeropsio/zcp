@@ -488,8 +488,13 @@ func TestPoolMigrate_Provision_StanzaCarriesTheDevsPublicAccess(t *testing.T) {
 			f.meta.SetPublicAccess("appdev", topology.PublicAccessRecord{Intent: topology.PublicAccessNone})
 		}},
 		{name: "zcp enabled the dev's subdomain once and the person switched it off since", mutate: func(f *poolMigrateFixture) {
+			f.services[0].Ports = []platform.Port{{Port: 3000, Protocol: "tcp", Scheme: "http"}}
 			f.meta.SetPublicAccess("appdev", topology.PublicAccessRecord{Intent: topology.PublicAccessAuto, SubdomainEnabledByZcpAt: "2026-10-24T09:00:00Z"})
 		}},
+		{name: "the dev's subdomain went with the port of its version", mutate: func(f *poolMigrateFixture) {
+			f.services[0].Ports = nil
+			f.meta.SetPublicAccess("appdev", topology.PublicAccessRecord{Intent: topology.PublicAccessAuto, SubdomainEnabledByZcpAt: "2026-10-24T09:00:00Z"})
+		}, want: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -13,13 +13,12 @@ import (
 // witness: internal/workflow/bootstrap_outputs.go | out := existing.clone() → out := existing.clone(); out.TierAccessOwed = nil
 func TestChangePublicAccess_MetaTierOwed_OnlyAClosingOrAReopening(t *testing.T) {
 	t.Parallel()
-	const none, auto, open, domain = topology.PublicAccessNone, topology.PublicAccessAuto, topology.PublicAccessSubdomain, topology.PublicAccessDomain
+	const none, auto, open = topology.PublicAccessNone, topology.PublicAccessAuto, topology.PublicAccessSubdomain
 	for _, tc := range []struct {
 		was, now topology.PublicAccessIntent
 		owed     bool
 	}{
-		{auto, none, true}, {open, none, true}, {domain, none, true}, {none, open, true},
-		{none, domain, false}, {auto, open, false}, {open, domain, false},
+		{auto, none, true}, {open, none, true}, {none, open, true}, {auto, open, false},
 	} {
 		dir := t.TempDir()
 		m := &ServiceMeta{Hostname: "appdev", Mode: topology.PlanModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}},

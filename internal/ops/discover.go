@@ -329,12 +329,7 @@ func isHTTPClassService(svc *platform.ServiceStack) bool {
 // layer discover wrapper overlays the persisted intent when a meta index is
 // available (ops must not import workflow — layering rule).
 func publicAccessSummaryFromObservation(obs PublicAccessObservation) *PublicAccessSummary {
-	return &PublicAccessSummary{
-		Intent:    string(topology.DeriveAdoptedIntent(obs.Observed)),
-		Subdomain: string(obs.Observed.Subdomain),
-		URL:       obs.URL,
-		Domains:   obs.Observed.Domains,
-	}
+	return SummarizePublicAccess("", topology.PublicAccessRecord{Intent: topology.DeriveAdoptedIntent(obs.Observed)}, obs.Observed, obs.URL)
 }
 
 func buildSummaryServiceInfo(svc *platform.ServiceStack) ServiceInfo {
