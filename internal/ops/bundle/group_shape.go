@@ -106,6 +106,14 @@ func DevOnlyRepository(buildFromGit string) bool {
 
 func devOnlyName(name string) bool { return devOnlyTools[toolName(name)] }
 
+// toolName is a hostname or a repository's name as devOnlyTools spells a
+// tool: our own recipes and guides keep its repository as recipe-<tool> or
+// <tool>-app.
+func toolName(name string) string {
+	name = strings.TrimSuffix(strings.TrimPrefix(strings.ToLower(name), "recipe-"), "-app")
+	return strings.NewReplacer("-", "", "_", "", ".", "").Replace(name)
+}
+
 // tierStampLine is zcp's mark on a tier it composed: the Mate project it was
 // composed from and the digest of the file with the mark taken out.
 var tierStampLine = regexp.MustCompile(`(?m)^# zcp-recipe: (\S+) sha256=([0-9a-f]{64})\n`)

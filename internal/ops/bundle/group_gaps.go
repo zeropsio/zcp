@@ -64,11 +64,3 @@ func repositoryName(buildFromGit string) string {
 	}
 	return strings.TrimSuffix(path.Base(strings.TrimSuffix(parsed.Path, "/")), ".git")
 }
-
-// toolName is a hostname or a repository's name as devOnlyTools spells a
-// tool: our own recipes and guides keep its repository as recipe-<tool> or
-// <tool>-app.
-func toolName(name string) string {
-	name = strings.TrimSuffix(strings.TrimPrefix(strings.ToLower(name), "recipe-"), "-app")
-	return strings.NewReplacer("-", "", "_", "", ".", "").Replace(name)
-}
