@@ -129,6 +129,48 @@ func requestVaultValue(ctx context.Context, client platform.Client, projectID, s
 	return jsonResult(answer)
 }
 
+// envActionWithdraw is zerops_env's action that closes a request whose person
+// said no in the chat instead of on its card.
+const envActionWithdraw = "withdraw"
+
+// envWithdrawResult is the answer to a withdraw: the ask Mate's engine closes,
+// named by its key and vault as the request named it.
+type envWithdrawResult struct {
+	Withdrawn   ops.WithdrawnAsk `json:"withdrawn"`
+	NextActions string           `json:"nextActions"`
+}
+
+// withdrawVaultValue answers action=withdraw for the vault resolveEnvTarget
+// settled. The person's no in the chat is a decline like the card's own: the
+// record keeps it, so no hand-over brings the value and a repeat asks nobody
+// until again=true. An ask with no record still open is withdrawn all the
+// same, since its card may stand.
+func withdrawVaultValue(options envOptions, input EnvInput) *mcp.CallToolResult {
+	req, err := ops.WithdrawEnvRequest(input.ServiceHostname, input.Project.Bool(), input.Key)
+	if err != nil {
+		return convertError(err)
+	}
+	if options.stateDir != "" {
+		if _, err := ops.DeclineVaultAsk(options.stateDir, req, time.Now()); err != nil {
+			return convertError(err)
+		}
+	}
+	return jsonResult(envWithdrawResult{
+		Withdrawn: ops.WithdrawnAsk{Key: req.Key, Scope: req.Scope, ServiceHostname: req.ServiceHostname},
+		NextActions: fmt.Sprintf("The request for %s is closed and no longer waits on the person; no message follows. %sGo on without the value. "+
+			"If they later want to give it, ask again with again=true.", req.Key, withdrawnDraftWords(req)),
+	})
+}
+
+// withdrawnDraftWords names what a withdrawn Shared value leaves behind: a
+// Draft handed over while it was asked for still brings it, empty.
+func withdrawnDraftWords(req *ops.EnvRequestResult) string {
+	if req.Scope != ops.EnvRequestScopeShared {
+		return ""
+	}
+	return "If you handed a Draft over since you asked, hand it over again: it still brings the value, empty. "
+}
+
 // withdrawAsks forgets the asks recorded for the Shared keys input deletes, so
 // a hand-over brings none of them empty (askedValues), and answers the keys
 // left to delete: an asked one the project does not hold is done. One the
@@ -216,7 +258,7 @@ func requestedWords(req *ops.EnvRequestResult, restart string) string {
 		waiting = fmt.Sprintf("Now waiting on the person for a new %s (%s) to replace the saved one; the saved value stays until they save.", req.Label, req.Key)
 	}
 	return fmt.Sprintf("%s Tell them in one sentence why you need it, and nothing about how they give it. Never ask for the value in the chat. "+
-		"A message of its own tells you how it ended: saved to %s, or declined. %s%s Continue with what does not need it, or end your turn.",
+		"A message of its own tells you how it ended: saved to %s, or declined. "+ops.SaidNoWords(`zerops_env action="withdraw"`)+"%s%s Continue with what does not need it, or end your turn.",
 		waiting, vaultPlace(req), declinedWords(req), restart) + ops.CardPlace
 }
 
@@ -226,7 +268,7 @@ func alreadyAskedWords(req *ops.EnvRequestResult, askedAt, restart string) strin
 	return fmt.Sprintf("The person's prompt for the %s (%s) is already open, asked %s: do not ask again. "+
 		"Tell them in one sentence that it waits for them, never how they give it. Never ask for the value in the chat. "+
 		"A message of its own tells you how it ended: saved to %s, or declined; if one already said declined and they now want to give it, ask again with again=true. "+
-		"%s%s Continue with what does not need it, or end your turn.",
+		ops.SaidNoWords(`zerops_env action="withdraw"`)+"%s%s Continue with what does not need it, or end your turn.",
 		req.Label, req.Key, askedAt, vaultPlace(req), declinedWords(req), restart) + ops.CardPlace
 }
 

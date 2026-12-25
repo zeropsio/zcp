@@ -37,6 +37,7 @@ type AppProposeEnvInput struct {
 	Key      string   `json:"key"                jsonschema:"The variable's name as the vault keeps it. With scope service, the name the app reads. With scope project, the name that zerops.yaml run.envVariables references: APP_KEY: ${APP_KEY_SECRET}, never KEY: ${KEY}."`
 	Value    string   `json:"value,omitempty"    jsonschema:"A plain value; never with secret, never a secret."`
 	Secret   bool     `json:"secret,omitempty"   jsonschema:"true asks the person for a secret (a password, key or signing secret): they type or generate it on the card and it is saved hidden. Pass no value."`
+	Withdraw bool     `json:"withdraw,omitempty" jsonschema:"With secret: closes its open card once the person says no in the chat. Same project, scope, service and key as the request; reason may be a word."`
 	Restart  []string `json:"restart,omitempty"  jsonschema:"Hostnames of the services that read it, which the card restarts once it is set or saved: name them for a project value; a service's own value restarts that service. Only a running one restarts."`
 	Generate string   `json:"generate,omitempty" jsonschema:"With secret, for a random secret (a session, auth or app key): <@generateRandomString(<32>)> (16 to 1024 characters) or <@generateRandomInt(<min>, <max>)>, nothing else. The card makes it in the person's browser at one press. Omit it for a value from outside, such as a provider's API key."`
 	Reason   string   `json:"reason"             jsonschema:"Why, in one sentence, for the person deciding. Never a value."`
@@ -87,6 +88,17 @@ func appEnvRestartNote(raw json.RawMessage) string {
 	return note
 }
 
+// withdrawSecret closes the ask for a secret the person refused in the chat.
+func withdrawSecret(ctx context.Context, src ops.AppSource, in AppProposeEnvInput) (*mcp.CallToolResult, any, error) {
+	closed, err := ops.WithdrawSecretAsk(ctx, src, ops.SecretAskInput{
+		Project: in.Project, Scope: in.Scope, Service: in.Service, Key: in.Key,
+	})
+	if err != nil {
+		return appAnswer(nil, err)
+	}
+	return jsonResult(closed), nil, nil
+}
+
 // RegisterAppPropose registers a Mate's proposal tools for its application's
 // stage and production, checked against HQ's observation, its reveal of a
 // hidden value there or in its own project, and its asks toward a release:
@@ -119,6 +131,9 @@ func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, r
 		Description: "Propose a variable in stage or production, for every app or one service. Plain: once approved, their client sets it and restarts the running services in restart (a service's own: that service). Secret (secret=true, no value): the card asks the person, saves it hidden, restarts likewise; a message says how it ended. Never ask for it in the chat.",
 		Annotations: orgPropose("Propose a variable"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in AppProposeEnvInput) (*mcp.CallToolResult, any, error) {
+		if in.Withdraw {
+			return withdrawSecret(ctx, src, in)
+		}
 		if err := src.ofDraft(ctx, strings.TrimSpace(in.Service), strings.TrimSpace(in.Key)); err != nil {
 			return convertError(err), nil, nil
 		}

@@ -73,9 +73,32 @@ type SecretAsk struct {
 // the person is asked, AlreadySet when the environment holds the key, which
 // opens no card.
 type SecretAskResult struct {
-	Requested   *SecretAsk `json:"requested,omitempty"`
-	AlreadySet  *SecretAsk `json:"alreadySet,omitempty"`
-	NextActions string     `json:"nextActions"`
+	Requested  *SecretAsk `json:"requested,omitempty"`
+	AlreadySet *SecretAsk `json:"alreadySet,omitempty"`
+	// Withdrawn is the ask the person refused in the chat, whose card closes.
+	Withdrawn   *WithdrawnAsk `json:"withdrawn,omitempty"`
+	NextActions string        `json:"nextActions"`
+}
+
+// WithdrawSecretAsk names the open ask for a secret of the Mate's
+// application's stage or production that the person refused in the chat, for
+// Mate's engine to close. It writes nothing and reads only the environment.
+func WithdrawSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*SecretAskResult, error) {
+	req, err := WithdrawEnvRequest(in.Service, strings.TrimSpace(in.Scope) == OrgScopeProject, in.Key)
+	if err != nil {
+		return nil, err
+	}
+	env, err := appEnvironment(ctx, src, in.Project)
+	if err != nil {
+		return nil, err
+	}
+	return &SecretAskResult{
+		Withdrawn: &WithdrawnAsk{
+			Key: req.Key, Scope: req.Scope, ServiceHostname: req.ServiceHostname,
+			Environment: &SecretAskEnvironment{Kind: env.Kind, ProjectID: env.ProjectID, Name: env.Name},
+		},
+		NextActions: fmt.Sprintf("The request for %s in %s is closed and no longer waits on the person; no message follows. Go on without it; ask again only when they want to give it.", req.Key, env.Name),
+	}, nil
 }
 
 // ProposeSecretAsk checks an ask for a secret in the Mate's application's
@@ -335,7 +358,7 @@ func secretAskWords(ask SecretAsk) string {
 	}
 	return fmt.Sprintf("Now waiting on the person for %s in %s: %s%s "+
 		"Tell them in one sentence why it is needed, and nothing about how they give it: the card is where it is given, so never ask for the value in the chat. "+
-		"A message of its own tells you how it ended: saved to %s (naming a service that did not restart, and why), or declined. Once saved, read zerops_observe action=logs for %s before you say it works. "+
+		"A message of its own tells you how it ended: saved to %s (naming a service that did not restart, and why), or declined. "+SaidNoWords("zerops_propose_env withdraw=true")+"Once saved, read zerops_observe action=logs for %s before you say it works. "+
 		"%s",
 		ask.Key, ask.Environment.Name, made, restarted, secretAskPlace(ask), ask.Environment.Name, read) + CardPlace
 }

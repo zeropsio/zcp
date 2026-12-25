@@ -190,6 +190,40 @@ func validateRequestKey(key string) error {
 	return nil
 }
 
+// WithdrawnAsk names the ask a withdraw closes, by the key, the vault and, for
+// a secret of stage or production, the environment its request named: Mate's
+// engine closes the open card that matches all of them. Never a value.
+type WithdrawnAsk struct {
+	Key             string                `json:"key"`
+	Scope           EnvRequestScope       `json:"scope"`
+	ServiceHostname string                `json:"serviceHostname,omitempty"`
+	Environment     *SecretAskEnvironment `json:"environment,omitempty"`
+}
+
+// SaidNoWords is the agent's step when the person refuses in the chat what a
+// card asks them for: the card hears nothing of the chat, so it would go on
+// calling them until call closes it.
+func SaidNoWords(call string) string {
+	return fmt.Sprintf("If they say no in the chat instead, close it with %s, same key and place, or it keeps calling them. ", call)
+}
+
+// WithdrawEnvRequest names the ask for key in the project's vault, or in the
+// service hostname's.
+func WithdrawEnvRequest(hostname string, project bool, key string) (*EnvRequestResult, error) {
+	key, hostname = strings.TrimSpace(key), strings.TrimSpace(hostname)
+	if err := validateRequestKey(key); err != nil {
+		return nil, err
+	}
+	if project {
+		return &EnvRequestResult{Key: key, Scope: EnvRequestScopeShared}, nil
+	}
+	if hostname == "" || strings.ContainsAny(hostname, "/\\\x00") {
+		return nil, platform.NewPlatformError(platform.ErrInvalidParameter,
+			"withdraw needs the vault the value was asked for", "Pass serviceHostname, project=true or mate=true, as the request did.")
+	}
+	return &EnvRequestResult{Key: key, Scope: EnvRequestScopeService, ServiceHostname: hostname}, nil
+}
+
 // ValidateRequestWords refuses a label or a why the person could not read in
 // one line: none, more than one line, or longer than a name or a short line.
 // A second line is where a value pasted by mistake would hide.

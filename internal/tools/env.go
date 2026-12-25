@@ -75,8 +75,8 @@ func envInputSchema(orgAIKey, asks bool) *jsonschema.Schema {
 	if asks {
 		target = "Service to operate on; required for get/set/delete/request unless project=true or mate=true. Not for generate-dotenv, which takes setup."
 		mate = flexBoolSchema("true: your own vault, the Mate's, instead of a service's or the Shared — values only you read (a test sign-in, a key for your own tools); no app reads it. Use one as `{{env:KEY}}` in a zerops_browser command, or `zcp with KEY -- <command>` for a command that reads KEY from its environment.")
-		actions = []any{"get", "set", "delete", "request", "generate-dotenv"}
-		actionDescription = "get: keys + ${host_var} refs — reference a value as $VAR by name, never paste it. set: upsert KEY=VALUE pairs. delete: remove keys. request: ask the person, when the feature using it is being built, for a value only they have; it goes to the vault, never the chat. generate-dotenv: writes a resolved .env from a local zerops.yaml."
+		actions = []any{"get", "set", "delete", envActionRequest, envActionWithdraw, "generate-dotenv"}
+		actionDescription = "get: keys + ${host_var} refs — reference a value as $VAR by name, never paste it. set: upsert KEY=VALUE pairs. delete: remove keys. request: ask the person, when the feature using it is being built, for a value only they have; it goes to the vault, never the chat. withdraw: close that open request once the person says no in the chat. generate-dotenv: writes a resolved .env from a local zerops.yaml."
 	}
 	if orgAIKey {
 		actions = append(actions, "ai-key")
@@ -94,7 +94,7 @@ func envInputSchema(orgAIKey, asks bool) *jsonschema.Schema {
 		},
 		"key": {
 			Type:        "string",
-			Description: "request: the key's name.",
+			Description: "request/withdraw: the key's name.",
 		},
 		"label": {
 			Type:        "string",
@@ -110,7 +110,7 @@ func envInputSchema(orgAIKey, asks bool) *jsonschema.Schema {
 			Type:        "string",
 			Description: fmt.Sprintf("replace: what is wrong with the saved value; the person reads it. At most %d characters together with why.", ops.RequestWhyMax),
 		},
-		"again": flexBoolSchema("request: ask anew after a message said declined."),
+		"again": flexBoolSchema("request: ask anew after it was declined or withdrawn."),
 		"setup": {
 			Type:        "string",
 			Description: "generate-dotenv: name of the zerops.yaml setup block to render. Recipe / multi-setup yaml uses setup names like 'dev', 'prod', 'worker' that are not always service hostnames. Empty + single-block yaml: auto-pick. Empty + multi-block yaml: refuses with the available names.",
@@ -269,7 +269,7 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 	actions := "get (keys), set (upsert), delete, generate-dotenv (local .env)"
 	if options.asks {
 		vaults = "a service's own (serviceHostname), the Shared (project=true) or yours alone (mate=true: a test sign-in, a key for your own tools; no app reads it)"
-		actions = "get (keys), set (upsert), delete, request (a value only the person has; never ask in chat), generate-dotenv (local .env)"
+		actions = "get (keys), set (upsert), delete, request (a value only the person has; never ask in chat), withdraw (a request the person refused in chat), generate-dotenv (local .env)"
 	}
 	if options.aiKey != nil {
 		actions += ", ai-key (the organization's AI key into the Shared vault, unseen)"
@@ -389,6 +389,15 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 				return convertError(err), nil, nil
 			}
 			return requestVaultValue(ctx, client, projectID, selfHostname, options, input), nil, nil
+		case envActionWithdraw:
+			if !options.asks {
+				return noAskCard(input.Key), nil, nil
+			}
+			input, err := resolveEnvTarget(input, selfHostname, options.asks)
+			if err != nil {
+				return convertError(err), nil, nil
+			}
+			return withdrawVaultValue(options, input), nil, nil
 		case "generate-dotenv":
 			if err := refuseMateTarget(input); err != nil {
 				return convertError(err), nil, nil
@@ -412,7 +421,7 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 		case "":
 			return convertError(platform.NewPlatformError(
 				platform.ErrInvalidParameter, "Action is required",
-				"Use get, set, delete, request, or generate-dotenv")), nil, nil
+				"Use get, set, delete, request, withdraw, or generate-dotenv")), nil, nil
 		default:
 			// Invalid-action errors guided agents toward generate-dotenv in the
 			// past, which fails from arbitrary working directories (see LOG.txt
@@ -420,7 +429,7 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 			// meant (get) and at zerops_discover for bulk reads.
 			return convertError(platform.NewPlatformError(
 				platform.ErrInvalidParameter, "Invalid action '"+input.Action+"'",
-				"Valid actions: get, set, delete, request, generate-dotenv. To read env vars for a service use get (or zerops_discover includeEnvs=true for all services at once). generate-dotenv is only for writing a local .env file from a local zerops.yaml.")), nil, nil
+				"Valid actions: get, set, delete, request, withdraw, generate-dotenv. To read env vars for a service use get (or zerops_discover includeEnvs=true for all services at once). generate-dotenv is only for writing a local .env file from a local zerops.yaml.")), nil, nil
 		}
 	})
 }

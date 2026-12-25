@@ -188,3 +188,38 @@ func TestGroupRecipeFollow_NPUnsetDeclined_NoStepAsksForADeclinedValue(t *testin
 		t.Errorf("required = %q, want a declined value asked for no more", steps)
 	}
 }
+
+// witness: internal/tools/env_request.go | ops.DeclineVaultAsk(options.stateDir, req, time.Now()) → ops.DeclineVaultAsk(options.stateDir, req, time.Time{})
+// witness: internal/tools/env_request.go | Scope: req.Scope, ServiceHostname: req.ServiceHostname}, → Scope: req.Scope},
+func TestEnvWithdraw_AskWithdrawn_ANoInTheChatClosesTheRequest(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+	RegisterEnv(srv, platform.NewMock(), "proj-1", "zcp", WithVaultAsks(stateDir))
+	asked := parseRequest(t, callTool(t, srv, "zerops_env", kioskRequest(nil)))
+	if !strings.Contains(asked.NextActions, `action="withdraw"`) {
+		t.Errorf("the request does not say what to do on a no in the chat: %s", asked.NextActions)
+	}
+
+	withdraw := func(args map[string]any) envWithdrawResult {
+		t.Helper()
+		args["action"] = "withdraw"
+		var got envWithdrawResult
+		if err := json.Unmarshal([]byte(resultText(t, callTool(t, srv, "zerops_env", args))), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got, want := withdraw(map[string]any{"project": true, "key": "KIOSK_GOOGLE_CLIENT_ID"}).Withdrawn, (ops.WithdrawnAsk{Key: "KIOSK_GOOGLE_CLIENT_ID", Scope: ops.EnvRequestScopeShared}); got != want {
+		t.Errorf("withdrawn = %+v, want %+v", got, want)
+	}
+	if got, want := withdraw(map[string]any{"mate": true, "key": "TEST_PASSWORD"}).Withdrawn, (ops.WithdrawnAsk{Key: "TEST_PASSWORD", Scope: ops.EnvRequestScopeService, ServiceHostname: "zcp"}); got != want {
+		t.Errorf("withdrawn = %+v, want %+v", got, want)
+	}
+	if got := parseRequest(t, callTool(t, srv, "zerops_env", kioskRequest(nil))); got.Requested != nil {
+		t.Errorf("a repeat after the withdraw asked the person: %+v", got)
+	}
+	if got := parseRequest(t, callTool(t, srv, "zerops_env", kioskRequest(map[string]any{"again": true}))); got.Requested == nil {
+		t.Errorf("again=true = %+v, want a fresh ask", got)
+	}
+}

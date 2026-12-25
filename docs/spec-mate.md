@@ -4318,7 +4318,11 @@ the values those entries reference.
   answered once the vault holds the key written since it was asked (another row, or the held row's
   `lastUpdate` later); a decline the server tells zcp stays on the record, so a
   repeat answers `declined` (when, RFC 3339) and asks nobody
-  (`TestAskDeclined_AskDeclined_ADeclinedValueIsAskedForAgainOnlyOnPurpose`); `again=true` asks after a message said declined, and `action=delete` of a Shared key only asked for forgets the ask, one already declined staying declined, so no Draft brings it (B-11). The save writes the vault
+  (`TestAskDeclined_AskDeclined_ADeclinedValueIsAskedForAgainOnlyOnPurpose`); `again=true` asks after a message said declined, and `action=delete` of a Shared key only asked for forgets the ask, one already declined staying declined, so no Draft brings it (B-11). A person who says no in
+  the chat instead of on the card is a decline too: `action=withdraw` with the key and vault of the request keeps it on
+  the record the same way and answers `withdrawn` (`key`, `scope`, `serviceHostname`), on which the engine closes the
+  open card and wakes nobody; `zerops_propose_env withdraw=true` does it for a secret, naming its `environment` too
+  (`TestEnvWithdraw_AskWithdrawn_ANoInTheChatClosesTheRequest`). The save writes the vault
   from the person's client and the engine words the `saved` message, so zcp never sees it.
   The person's client restarts the running readers. The `saved` answer lists successful restarts
   (`restarted`) and any failure with its reason (`notRestarted`). A failed restart offers Try again

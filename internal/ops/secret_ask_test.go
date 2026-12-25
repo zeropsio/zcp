@@ -252,3 +252,24 @@ func TestSecretGenerate_ExpandsAsTheCardMakesIt(t *testing.T) {
 		t.Errorf("expanded %q, want an integer in [10, 12]", out)
 	}
 }
+
+// witness: internal/ops/secret_ask.go | Key: req.Key, Scope: req.Scope, ServiceHostname: req.ServiceHostname, → Key: req.Key, Scope: req.Scope,
+func TestWithdrawSecretAsk_SAWithdrawn_NamesTheAskItsRequestOpened(t *testing.T) {
+	t.Parallel()
+	in := SecretAskInput{Project: "pStage", Scope: "service", Service: "api", Key: "STRIPE_SECRET_KEY", Reason: "checkout needs it"}
+	asked, err := ProposeSecretAsk(context.Background(), newTestApp(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(asked.NextActions, "zerops_propose_env withdraw=true") {
+		t.Errorf("the request does not say what to do on a no in the chat: %s", asked.NextActions)
+	}
+	got, err := WithdrawSecretAsk(context.Background(), newTestApp(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := WithdrawnAsk{Key: asked.Requested.Key, Scope: asked.Requested.Scope, ServiceHostname: asked.Requested.ServiceHostname, Environment: &asked.Requested.Environment}
+	if got.Requested != nil || !reflect.DeepEqual(*got.Withdrawn, want) {
+		t.Errorf("withdrawn = %+v, want %+v", got.Withdrawn, want)
+	}
+}
