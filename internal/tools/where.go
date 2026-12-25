@@ -48,6 +48,7 @@ type whereEvent struct {
 	ownStage          *workflow.WhereOwnStage
 	repos             []workflow.WhereRepo
 	state             *hq.MateState
+	asks              []ops.VaultAsk
 	err               error
 }
 
@@ -74,6 +75,7 @@ type whereGatherer struct {
 	hqReads      map[string]whereEvent
 	repairDue    bool
 	repairFailed []string
+	openAsks     []ops.VaultAsk
 	ownStage     *workflow.WhereOwnStage
 	repos        []workflow.WhereRepo
 	// mate is the Mate's state: this where's own read once it answered, else
@@ -108,7 +110,7 @@ func newWhereGatherer(deps ops.LeaseDeps, rt runtime.Info, aliases []string, now
 	}
 	return &whereGatherer{
 		deps: deps, rt: rt, aliases: aliases, now: now,
-		events: make(chan whereEvent, 256), pending: 2,
+		events: make(chan whereEvent, 256), pending: 3,
 		branches: map[string]whereEvent{},
 		servers:  map[string]ops.DevServerRead{}, work: map[string]ops.DevServerRead{},
 		refs: map[string]whereEvent{}, hqReads: map[string]whereEvent{},
@@ -189,6 +191,27 @@ func (g *whereGatherer) start(ctx context.Context) {
 		changes, _, _, standing, state := statusHQChanges(g.rt, deps.StateDir, g.now, read, false)
 		g.send(ctx, whereEvent{kind: "changes", changes: changes, standing: standing, repairDue: state != nil && tierRepairDue(*state), repairFailed: tierRepairFailures(state, deps.StateDir), ownStage: whereOwnStage(state), repos: whereRepos(state), state: state})
 	}()
+	go func() {
+		g.send(ctx, whereEvent{kind: "asks", asks: ops.OpenAsks(ctx, deps.Client, deps.ProjectID, deps.StateDir)})
+	}()
+}
+
+// openAskNotices names the vault values the person was asked for and has not
+// given, with how a no said in the chat closes one: a session may still hold
+// the ask's answer and the tool's words of a zcp that could not close it.
+func openAskNotices(asks []ops.VaultAsk) []string {
+	if len(asks) == 0 {
+		return nil
+	}
+	places := make([]string, 0, len(asks))
+	for _, ask := range asks {
+		places = append(places, vaultPlace(&ops.EnvRequestResult{Key: ask.Key, Scope: ask.Scope, ServiceHostname: ask.ServiceHostname}))
+	}
+	first := fmt.Sprintf("project=true key=%q", asks[0].Key)
+	if asks[0].Scope == ops.EnvRequestScopeService {
+		first = fmt.Sprintf("serviceHostname=%q key=%q", asks[0].ServiceHostname, asks[0].Key)
+	}
+	return []string{"Vault values that wait on the person: " + strings.Join(places, ", ") + ". One they said no to in the chat, now or earlier, you close yourself (zerops_env action=\"" + envActionWithdraw + "\" " + first + "), or its card keeps calling them; never tell them to decline it."}
 }
 
 // whereAsksAgain is whether a failed read of the project is made again: one
@@ -230,7 +253,7 @@ func (g *whereGatherer) projectUnread(reason string) {
 func (g *whereGatherer) render() string {
 	facts := g.facts()
 	answer := workflow.RenderWhere(facts)
-	if notices := slices.Concat(g.repairFailed, g.notices()); len(notices) > 0 {
+	if notices := slices.Concat(g.repairFailed, openAskNotices(g.openAsks), g.notices()); len(notices) > 0 {
 		answer = strings.TrimRight(answer, "\n") + "\n" + strings.Join(notices, "\n")
 	}
 	if standing := withAsks(g.standing, askedWords(g.deps.StateDir, g.mate(), g.changes, facts, answer)); standing != "" {
@@ -309,6 +332,9 @@ func (g *whereGatherer) process(ctx context.Context, event whereEvent) {
 		g.pending--
 		g.changes, g.standing, g.repairDue, g.repairFailed, g.ownStage, g.repos = event.changes, event.standing, event.repairDue, event.repairFailed, event.ownStage, event.repos
 		g.mate = func() *hq.MateState { return event.state }
+	case "asks":
+		g.pending--
+		g.openAsks = event.asks
 	case "branch":
 		g.pending--
 		g.branches[event.host] = event

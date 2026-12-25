@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/platform"
 )
 
 // VaultAsk is an ask a request opened in Mate (docs/spec-mate.md §5.8):
@@ -88,13 +91,19 @@ func ReadVaultAsk(stateDir string, req *EnvRequestResult) (ask VaultAsk, found b
 // and the declined ones. One a person answered since stays recorded until the
 // next request for its key, so a reader drops those the project holds.
 func SharedAsks(stateDir string) ([]VaultAsk, error) {
-	paths, err := filepath.Glob(filepath.Join(stateDir, vaultAsksDir, "shared.*.json"))
+	return recordedAsks(stateDir, "shared.*.json")
+}
+
+// recordedAsks are the asks recorded in the files names matches, by name. A
+// key holds no dot, so it is the last part of its file's name (vaultAskPath).
+func recordedAsks(stateDir, names string) ([]VaultAsk, error) {
+	paths, err := filepath.Glob(filepath.Join(stateDir, vaultAsksDir, names))
 	if err != nil {
 		return nil, fmt.Errorf("list the open asks: %w", err)
 	}
 	var asks []VaultAsk
 	for _, path := range paths {
-		key := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "shared."), ".json")
+		key := strings.TrimPrefix(filepath.Ext(strings.TrimSuffix(path, ".json")), ".")
 		data, err := os.ReadFile(path)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -107,6 +116,35 @@ func SharedAsks(stateDir string) ([]VaultAsk, error) {
 		}
 	}
 	return asks, nil
+}
+
+// OpenAsks are the asks that still wait on the person, in every vault: not
+// declined, and their vault, read now, does not hold the key written since.
+// One it does hold is answered, so its record is forgotten. An ask whose vault
+// was not read is left out: whether it waits is not known.
+func OpenAsks(ctx context.Context, client platform.Client, projectID, stateDir string) []VaultAsk {
+	recorded, _ := recordedAsks(stateDir, "*.json")
+	var open []VaultAsk
+	for _, ask := range recorded {
+		if !ask.DeclinedAt.IsZero() {
+			continue
+		}
+		req, err := EnvRequest(ctx, client, projectID, EnvRequestInput{
+			Hostname: ask.ServiceHostname, Project: ask.Scope == EnvRequestScopeShared, Key: ask.Key, Label: ask.Label, Why: "an ask read again",
+		})
+		if err != nil {
+			continue
+		}
+		if !ask.AnsweredBy(req) {
+			open = append(open, ask)
+			continue
+		}
+		// The agent may have asked anew since the record was listed.
+		if now, found, err := ReadVaultAsk(stateDir, req); err == nil && found && now.AskedAt.Equal(ask.AskedAt) {
+			_ = ForgetVaultAsk(stateDir, req)
+		}
+	}
+	return open
 }
 
 // parseVaultAsk decodes a record of the ask for key; ok is false for one
