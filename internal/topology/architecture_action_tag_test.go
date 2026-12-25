@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testrace"
 )
 
 // actionTagViolation is one struct field named Action whose json tag key
@@ -117,7 +119,7 @@ func jsonTagKey(tag *ast.BasicLit) string {
 	return strings.Split(jsonTag, ",")[0]
 }
 
-// TestActionJSONTag_ToolInputStructsUseActionKey pins spec T10: every
+// TestArchitecture_ARActionTag_ToolInputsNameTheirActionAction pins spec T10: every
 // internal/tools *Input struct field named Action carries json tag
 // "action" (allowing ",omitempty"). internal/server's actionPeek
 // (telemetry.go) unmarshals raw.Arguments into a struct whose single field
@@ -125,8 +127,12 @@ func jsonTagKey(tag *ast.BasicLit) string {
 // field is tagged anything else silently breaks that peek — the emitted
 // tool_call event's action field goes empty rather than erroring, so this
 // can drift undetected without a structural pin.
-func TestActionJSONTag_ToolInputStructsUseActionKey(t *testing.T) {
+// witness: internal/tools/manage.go | json:"action" → json:"act"
+func TestArchitecture_ARActionTag_ToolInputsNameTheirActionAction(t *testing.T) {
 	t.Parallel()
+	if testrace.Enabled {
+		t.Skip("a repository scan: T1 runs it without -race, which checks nothing here (testrace)")
+	}
 
 	violations, err := scanInputStructActionTags("../tools")
 	if err != nil {

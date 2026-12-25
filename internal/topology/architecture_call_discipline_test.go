@@ -120,7 +120,7 @@ func scanForMethodCalls(roots []string, methods map[string]bool) ([]directClient
 	return violations, nil
 }
 
-// TestNoDirectClientCallsInToolsEvalCmd pins the CLAUDE.md
+// TestArchitecture_ARClientCalls_ToolsEvalAndCmdReachZeropsThroughOps pins the
 // "tools/eval reach platform via ops" convention. tools/, eval/, and
 // cmd/ MUST NOT call client.ListServicesDirect or client.GetServiceEnv
 // directly; they go through ops.{ListProjectServicesDirect,LookupService,
@@ -133,8 +133,12 @@ func scanForMethodCalls(roots []string, methods map[string]bool) ([]directClient
 // The matching depguard rule covers IMPORTS; this test covers CALLS,
 // catching the "import the package via the workflow allowlist but
 // reach a forbidden method" scenario the import lint cannot see.
-func TestNoDirectClientCallsInToolsEvalCmd(t *testing.T) {
+// witness: internal/tools/stage_calls.go | shared, err := inventory.FetchProjectEnvs(ctx, b.d.batch.client, b.d.batch.projectID) → shared, err := b.d.batch.client.GetProjectEnv(ctx, b.d.batch.projectID)
+func TestArchitecture_ARClientCalls_ToolsEvalAndCmdReachZeropsThroughOps(t *testing.T) {
 	t.Parallel()
+	if testrace.Enabled {
+		t.Skip("a repository scan: T1 runs it without -race, which checks nothing here (testrace)")
+	}
 
 	// Test file lives in internal/topology/. ../tools, ../eval are
 	// siblings; ../../cmd is two levels up from topology.
@@ -159,7 +163,7 @@ func TestNoDirectClientCallsInToolsEvalCmd(t *testing.T) {
 }
 
 // TestNoDirectClientCallsScanner_FiresOnFixture is the lint engine's
-// self-test: TestNoDirectClientCallsInToolsEvalCmd above only proves
+// self-test: TestArchitecture_ARClientCalls_ToolsEvalAndCmdReachZeropsThroughOps above only proves
 // the production tree is clean today. If the AST inspector is broken
 // (wrong selector pattern, wrong method name list, miscounted nodes),
 // the production scan would silently return zero violations and the

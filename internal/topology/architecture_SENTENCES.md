@@ -5,3 +5,5 @@
 - AR-STDOUT — No package under internal/ writes to stdout outside the JSON-RPC path. Breaks: a stray write corrupts the MCP STDIO framing and the client drops the session.
 - AR-USERDATA — The raw app-version userData read has one caller, ops.AppVersionEnvVars. Breaks: another caller re-reads the raw list and shows intrinsic variables or loses the Sensitive mark.
 - AR-HANDLER-STATE — The MCP handler packages (tools, authoring publish, analyze and port) declare no zero-value package var. Breaks: one MCP call's data leaks into the next and the call no longer computes its envelope from scratch.
+- AR-CLIENT-CALLS — tools, eval and cmd read services and their variables through ops, never by the client's ListServicesDirect, GetServiceEnv or GetProjectEnv. Breaks: a raw read hands a value on without its secret mark, or takes a failed read for an empty one.
+- AR-ACTION-TAG — Every tool input's Action field is called `action` in JSON. Breaks: the telemetry of that tool's calls loses which action ran, with no error.
