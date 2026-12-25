@@ -76,7 +76,7 @@ func TestBuildGroupRecipe_WRTier_ABareHostnameValueNamesTheTiersPart(t *testing.
 func TestBuildGroupRecipe_GSDraftPart_AValueNamingAPartOfAnotherDraftReadsRightInEveryTier(t *testing.T) {
 	t.Parallel()
 	in := groupInputsFixture()
-	in.DraftParts = []DraftPart{{DevHostname: "sitepool", Stages: []string{"sitestage", "sitejobsstage"}}, {DevHostname: "clashpool", Stages: []string{"apistage"}}, {DevHostname: "dbpool", Stages: []string{"dbstage"}},
+	in.DraftParts = []DraftPart{{DevHostname: "sitepool", Stages: []string{"sitestage", "sitejobsstage"}}, {DevHostname: "clashpool", Stages: []string{"apistage"}}, {DevHostname: "dbpool", Stages: []string{"dbstage", "dbjobsstage"}},
 		// A new stage of the pair the recipe carries: its dev half keeps the
 		// name the carried stage gives it.
 		{DevHostname: "apidev", Stages: []string{"apijobsstage"}}}
@@ -85,6 +85,7 @@ func TestBuildGroupRecipe_GSDraftPart_AValueNamingAPartOfAnotherDraftReadsRightI
 		"SITE_HOST": "sitepool",
 		"JOBS_URL":  "http://sitejobsstage:8080",
 		"DB_PAGE":   "http://dbstage:8080",
+		"DB_HOST":   "dbpool",
 		"API_HOST":  "apidev",
 		"API_JOBS":  "http://apijobsstage:8080",
 	}
@@ -100,6 +101,7 @@ func TestBuildGroupRecipe_GSDraftPart_AValueNamingAPartOfAnotherDraftReadsRightI
 		"SITE_HOST": "site",
 		"JOBS_URL":  "http://sitejobs:8080",
 		"DB_PAGE":   "http://dbstage:8080",
+		"DB_HOST":   "dbpool",
 		"API_HOST":  "api",
 		"API_JOBS":  "http://apijobs:8080",
 	}
