@@ -341,8 +341,8 @@ var _ ops.Mounter = (*stubMounter)(nil)
 // Deleting one preview of a pair of several leaves the pair: the stage
 // leaves its Stages, the pair's meta and its other stages stay, and the
 // answer names no recipe call: the recipe pass names it while the tiers still
-// carry the part. A pair's only stage stays in it. The record keeps nothing
-// that was true of the deleted service alone.
+// carry the part. A pair's only stage stays in it. The record drops
+// the pair's verified build integration and the deleted stage's HTTP answer.
 //
 // witness: internal/tools/delete.go | waitCut: cut, Warning: steps.UnmountWarning} → waitCut: cut, Warning: "call group-recipe"}
 // witness: internal/tools/delete.go | m.BuildIntegrationVerifiedAt = "" → _ = m
