@@ -906,7 +906,7 @@ func TestPlanNewPart_NPTierRead_ThePlanSaysHowToReadTheTierEntries(t *testing.T)
 // setups: site, its stage's, and sitepool, its dev pool's.
 const draftPartZeropsYAML = "zerops:\n  - setup: site\n    build:\n      base: nodejs@22\n      deployFiles: ./\n    run:\n      base: nodejs@22\n      ports:\n        - port: 3000\n          httpSupport: true\n      start: node index.js\n  - setup: sitepool\n    run:\n      base: nodejs@22\n      start: zsc noop\n"
 
-// witness: internal/tools/pooled_draft.go | Stages:      []bundle.GroupStage{{Hostname: p.stage, SetupName: p.part, ServiceType: p.stageType, SubdomainEnabled: public, SubdomainClosed: closed}}, → Stages:      []bundle.GroupStage{{Hostname: p.stage, SetupName: p.part}},
+// witness: internal/tools/pooled_draft.go | Stages:      []bundle.GroupStage{{Hostname: p.stage, SetupName: p.part, ServiceType: p.stageType, SubdomainEnabled: public, SubdomainClosed: closed}}, → Stages:      []bundle.GroupStage{{Hostname: p.stage, SetupName: p.part, SubdomainClosed: closed}},
 func TestPlanNewPart_NPAccess_AStageOpensAsThePlanOpensThePart(t *testing.T) {
 	t.Parallel()
 	planOpensPart(t, topology.PublicAccessSubdomain, draftPartZeropsYAML, true)
