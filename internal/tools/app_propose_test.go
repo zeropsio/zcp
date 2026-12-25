@@ -319,7 +319,7 @@ func TestAppPropose_Release_OverMCP_ProposesWhatWaitsOrSaysNothingDoes(t *testin
 			want:  map[string]any{"kind": "release.offer", "summary": "Release v1.4.0 to production", "projectId": "P_MATE", "projectName": "Tea Shop", "reason": "The three changes are merged"},
 		},
 		{name: "nothing waits, or an older HQ", refusal: "Nothing waits for release"},
-		{name: "no production yet", facts: `,"mates":1,"production":null`, refusal: ops.FirstRelease},
+		{name: "no production yet", facts: `,"mates":1,"production":null`, refusal: "putting it live makes one, out of what main already holds"},
 		{name: "a production, nothing waits", facts: `,"mates":1,"production":"zerops"`, refusal: "Nothing waits for release"},
 	}
 	for _, tt := range tests {

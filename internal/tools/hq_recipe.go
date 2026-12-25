@@ -817,7 +817,7 @@ func composeGroupRecipePass(
 		return groupRecipeComposition{}, outcome, false
 	}
 	comp.inputs, comp.warnings, comp.devOnly = inputs, outcome.Warnings, layout.DevOnly
-	comp.environments, comp.gaps = environments, openGaps(layout.Gaps, comp.waiting)
+	comp.environments, comp.gaps = environments, layout.Gaps
 	comp.keepTiers(layout)
 	return comp, outcome, true
 }

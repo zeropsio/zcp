@@ -38,32 +38,21 @@ func recipeGapWords(gaps []recipe.Gap, standing map[string]string) string {
 	return "The app's code reads a service some of its environments do not run, which blocks nothing here and has to be settled before that code goes live there: " + strings.Join(reads, "; ") + ". " + bundle.GapWay(renamed, mail) + ". Tell the person so in a plain sentence."
 }
 
-// openGaps are gaps less the reads of a part that comes in by itself once its
-// setup is on main (recipeWaitingLine): such a read is right as it is.
-func openGaps(gaps []recipe.Gap, waiting []recipeWaitingPart) []recipe.Gap {
-	return slices.DeleteFunc(gaps, func(gap recipe.Gap) bool {
-		return slices.ContainsFunc(waiting, func(p recipeWaitingPart) bool {
-			return p.Host == gap.Service || bundle.GroupPromotedHostname(p.Host) == gap.Service
-		})
-	})
-}
-
 // lacks says which service of a part's added hosts the tier at path does not
 // run as body holds it, "" for none: such a part stays out of that tier.
 func (t recipeTiers) lacks(path, body string, added []string) string {
 	for _, gap := range t.gaps {
 		if gap.Path == path && slices.Contains(added, gap.Runtime) && !bundle.TierListsService(body, gap.Service) {
-			return fmt.Sprintf("%s reads %q, which it does not run", gap.Runtime, gap.Service)
+			return fmt.Sprintf("%s reads %q, which it does not run. %s", gap.Runtime, gap.Service, bundle.GapWay(gap.Renamed, gap.TestMail))
 		}
 	}
 	return ""
 }
 
 // zeropsFiles is read, the Draft's zerops.yaml by repository, or what its
-// branch holds where nothing asked for them: only a project running a tool of
-// its own, or code with a gap already, can have one.
+// branch holds where nothing asked for them.
 func (d *draftValues) zeropsFiles(ctx context.Context, comp groupRecipeComposition, read map[string]string) map[string]string {
-	if len(read) > 0 || len(comp.gaps)+len(comp.inputs.Utilities) == 0 {
+	if len(read) > 0 {
 		return read
 	}
 	files, setups := map[string]string{}, d.setups(comp.hqc, comp.appID)
@@ -94,7 +83,7 @@ func (c groupRecipeComposition) gapsOf(files map[string]string) []recipe.Gap {
 	if err != nil {
 		return c.gaps
 	}
-	return openGaps(layout.Gaps, c.waiting)
+	return layout.Gaps
 }
 
 // recipeGapSteps are those of the last recipe pass's required steps that name
@@ -113,7 +102,7 @@ func withRecipeGaps(stateDir string, noProduction bool, err error) (note string,
 	if len(steps) == 0 {
 		return "", err
 	}
-	note = " Before it goes live, tell the person what would not work in Production, and settle it first: " + strings.Join(steps, " ")
+	note = " The last look at the setup found reads an environment does not run. If the code changed since, call zerops_workflow action=\"group-recipe\" first. What still stands, tell the person before it goes live, and settle it first: " + strings.Join(steps, " ")
 	if said, ok := err.(*platform.PlatformError); ok && noProduction { //nolint:errorlint // the refusal itself, never one it wraps
 		kept := *said
 		kept.Suggestion += note

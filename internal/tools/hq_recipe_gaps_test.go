@@ -11,7 +11,6 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
-	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/recipe"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -150,7 +149,7 @@ func TestAppPropose_RPGapsAtRelease_ReleaseAndPutLiveNameWhatProductionLacks(t *
 			RegisterAppPropose(srv, fake.Client(), "P_MATE", runtime.Info{InContainer: true, MateEnabled: true}, stateDir)
 			result := callTool(t, srv, "zerops_propose_release", map[string]any{"reason": "The changes are merged"})
 			said := result.Content[0].(*mcp.TextContent).Text
-			if result.IsError != tt.refused || tt.refused && !strings.Contains(said, ops.FirstRelease) {
+			if result.IsError != tt.refused || tt.refused && !strings.Contains(said, "No production yet") {
 				t.Fatalf("error=%v: %s", result.IsError, said)
 			}
 			if !strings.Contains(said, "MAIL_URL") || !strings.Contains(said, bundle.TestMailWords) || strings.Contains(said, other) {
