@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -346,6 +347,7 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 			continue
 		case fate == previewDelete:
 			_ = ops.RecordPreview(ctx, d.stateDir, svc.ID, nil)
+			_ = ops.ForgetVersionPages(ctx, d.stateDir, svc.ID)
 		}
 		acted = true
 		if process != nil && process.ID != "" {
@@ -702,6 +704,9 @@ func (s mainStage) deploy(ctx context.Context, d devGitDeps, source ops.DeploySo
 	})
 	if err != nil {
 		return "", fmt.Errorf("could not deploy main to %s: %w", s.svc.Name, err)
+	}
+	if err := ops.RecordVersionPages(ctx, d.stateDir, s.svc.ID, s.setup, result); err != nil {
+		fmt.Fprintf(os.Stderr, "zcp: main's deploy to %s: %v\n", s.svc.Name, err)
 	}
 	return result.ProcessID, nil
 }

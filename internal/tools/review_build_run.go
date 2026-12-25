@@ -888,6 +888,9 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 		if err := ops.RecordPreview(ctx, r.d.stateDir, part.svc.ID, &record); err != nil && r.report.log != nil {
 			r.report.log(fmt.Sprintf("Preview build %s: record %s: %v", r.report.buildID, part.svc.Name, err))
 		}
+		if err := ops.RecordVersionPages(ctx, r.d.stateDir, part.svc.ID, part.binding.part.Setup, res); err != nil && r.report.log != nil {
+			r.report.log(fmt.Sprintf("Preview build %s: %s: %v", r.report.buildID, part.svc.Name, err))
+		}
 		return submitAccepted, nil
 	}
 	var conflict *ops.MergeConflictError

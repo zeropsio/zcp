@@ -3372,8 +3372,8 @@ pages?, pagesAt?}`:
 | `appVersionId` | `preview` and `main`: the service's active version |
 | `acquiredAt` | `dev` on a lease: the acquisition the run belongs to |
 | `listeners` | where it listens, `[{server?, port, state}]`: a copy's dev servers with a port, each by its own status (`running`, `starting` as `building`, `stopped` as `asleep`, `crashed` as `failed`) and never more awake than the run; a preview's or stage's HTTP ports in the run's state. Absent while unread |
-| `pages` | the service's pages (§2.8g `Project`): `dev` from its copy's checkout, `undescribed` when it has no page file and `unknown` when the file is unread; `main` `unknown` while no read proves its active version's commit; `preview` none |
-| `pagesAt` | with described pages: `{commit, dirty?}`, the checkout they were read at |
+| `pages` | the service's pages (§2.8g `Project`): `dev` from its copy's checkout, `undescribed` when it has no page file and `unknown` when the file is unread; `preview` and `main` as the deploy source of its active version states them, which zcp records at each deploy it makes (`version-pages.json`); a version it holds none of, deployed before it kept them or whose commit it cannot tell, is `unknown` on `main` and absent on a `preview` (MR-VERSIONPAGES) |
+| `pagesAt` | with described pages: `{commit, dirty?}`: the checkout they were read at, or the run's `commit` for a `preview` and `main` |
 
 No new field carries an address. The value is bounded to 48 KiB encoded, so the Mate server's
 64 KiB frame holds it with its envelope: past the bound, pages are given up largest first, each to

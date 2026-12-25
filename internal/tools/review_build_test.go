@@ -1634,6 +1634,7 @@ func (p *previewProject) DeleteService(ctx context.Context, id string) (*platfor
 type reviewTestSource struct {
 	yaml       string
 	devServers string
+	pageFile   string
 	err        error
 	repository string // app/code when empty
 	commit     string // any when empty
@@ -1651,7 +1652,7 @@ func (s reviewTestSource) Open(_ context.Context, repository, commit string) (op
 	if repository != cmp.Or(s.repository, "app/code") {
 		return ops.CommitSource{}, errors.New("wrong repository")
 	}
-	return ops.CommitSource{Tree: reviewTestTree, ZeropsYaml: s.yaml, DevServersJSON: s.devServers, Archive: io.NopCloser(strings.NewReader(""))}, nil
+	return ops.CommitSource{Tree: reviewTestTree, ZeropsYaml: s.yaml, DevServersJSON: s.devServers, PageFile: s.pageFile, Archive: io.NopCloser(strings.NewReader(""))}, nil
 }
 
 func previewAnswerProgress(t *testing.T, req *http.Request) (hq.PreviewBuildProgress, *http.Response) {

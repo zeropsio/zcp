@@ -118,9 +118,9 @@ type Run struct {
 	// a preview's or main's preview's HTTP-scheme ports. Nil is not said; an
 	// empty list is none.
 	Listeners *[]RunListener `json:"listeners,omitempty"`
-	// Pages are a dev copy's or main's preview's service's pages, read at
-	// PagesAt; PagesAt is present exactly when Pages is present and not
-	// unknown. A preview's run carries no pages.
+	// Pages are the service's pages, read at PagesAt; PagesAt is present
+	// exactly when Pages is present and not unknown. A preview whose version
+	// zcp holds no pages of carries none.
 	Pages   *links.ServicePages `json:"pages,omitempty"`
 	PagesAt *RunPagesAt         `json:"pagesAt,omitempty"`
 }

@@ -37,6 +37,9 @@ type CommitDeployResult struct {
 	// BuildRequested is true once the platform was asked to build and deploy,
 	// even when its answer was lost.
 	BuildRequested bool
+	// PageFile is the source's file of pages, empty when it has none; nil on a
+	// joined build, whose source this run never read.
+	PageFile *string
 }
 
 // CommitDeploy builds a commit HQ holds into a service with no container's
@@ -250,13 +253,13 @@ func (r commitRun) submit(ctx context.Context, source DeploySource, req CommitDe
 	process, err := r.client.BuildAndDeployAppVersion(ctx, versionID, opened.ZeropsYaml, req.Setup)
 	switch {
 	case err == nil:
-		return CommitDeployResult{AppVersionID: versionID, ProcessID: process.ID, Commit: req.Commit}, true, nil
+		return CommitDeployResult{AppVersionID: versionID, ProcessID: process.ID, Commit: req.Commit, PageFile: &opened.PageFile}, true, nil
 	case platform.ClassOf(err) == platform.ClassUnreachable:
 		// No answer: the build may have started. The version stays; a live
 		// process for it is the build, else the next run finds the version
 		// UPLOADING and removes it.
 		if found, ok, readErr := r.inFlight(ctx, name); readErr == nil && ok && found.AppVersionID == versionID {
-			found.Commit = req.Commit
+			found.Commit, found.PageFile = req.Commit, &opened.PageFile
 			return found, true, nil
 		}
 		return CommitDeployResult{AppVersionID: versionID, Commit: req.Commit}, true, err

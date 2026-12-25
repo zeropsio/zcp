@@ -478,6 +478,11 @@ func (d standupDeps) commitDeployOne(ctx context.Context, sp *standupPair, s poo
 		})
 		return false
 	}
+	if s.kind == mate.RowStage {
+		if err := ops.RecordVersionPages(ctx, d.batch.stateDir, svc.ID, s.setup, res); err != nil {
+			fmt.Fprintf(os.Stderr, "zcp: stand-up: %s: %v\n", s.host, err)
+		}
+	}
 	rows.set(s.host, func(in *ops.StandupRowInput) {
 		in.Commit, in.AppVersionID, in.ProcessID = res.Commit, res.AppVersionID, res.ProcessID
 	})

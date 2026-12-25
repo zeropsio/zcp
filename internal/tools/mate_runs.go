@@ -30,6 +30,7 @@ type mateRunsRead struct {
 	metas     []*workflow.ServiceMeta
 	copies    *mate.CopyStatus
 	records   map[string]ops.PreviewRecord
+	pages     map[string][]ops.VersionPages
 	services  []platform.ServiceStack
 	processes []platform.Process
 	previews  []ops.PreviewService
@@ -107,6 +108,7 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 		if record, ok := read.records[svc.ID]; ok && svc.ActiveAppVersion != nil && record.AppVersionID == svc.ActiveAppVersion.ID && record.Commit != "" {
 			run.Commit = &record.Commit
 		}
+		read.versionPages(&run)
 		run = read.served(run, &svc, before(run))
 		run.Listeners = httpListeners(svc.Ports, run.State)
 		runs = append(runs, run)
@@ -120,8 +122,8 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 		svc := read.services[i]
 		unborn := !svc.HasDeployedCode()
 		run := mate.Run{Slot: mate.RunMain, Repo: part.repo, Part: stage, Setup: part.setup, Host: stage, ServiceID: svc.ID,
-			// Main's pages are read at its active version's commit, which
-			// this read does not prove: unknown, never undescribed.
+			// A version zcp holds no pages of (versionPages) is unknown,
+			// never undescribed.
 			Pages: &links.ServicePages{State: links.StateUnknown}}
 		if svc.ActiveAppVersion != nil {
 			run.AppVersionID = svc.ActiveAppVersion.ID
@@ -129,6 +131,7 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 		if commit := topology.AppVersionCommit(read.names[svc.ID]); commit != "" {
 			run.Commit = &commit
 		}
+		read.versionPages(&run)
 		run = read.served(run, &svc, before(run))
 		// A stage with no code yet runs nothing, so it is said only while
 		// its first version builds or after that version failed (a read
@@ -151,6 +154,19 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 		runs = append(runs, run)
 	}
 	return fitMateRuns(orderMateRuns(runs, read.records, read.copyCalls, read.changes), mateRunsBudget)
+}
+
+// versionPages gives a preview's or main's preview's run the pages its active
+// version was deployed with, read at the commit it runs. A version whose
+// deploy zcp holds no pages of, or whose commit is not known, leaves run as it is.
+func (r mateRunsRead) versionPages(run *mate.Run) {
+	if run.Commit == nil || run.AppVersionID == "" {
+		return
+	}
+	versions := r.pages[run.ServiceID]
+	if i := slices.IndexFunc(versions, func(v ops.VersionPages) bool { return v.AppVersionID == run.AppVersionID }); i >= 0 {
+		run.Pages, run.PagesAt = &versions[i].Pages, &mate.RunPagesAt{Commit: *run.Commit}
+	}
 }
 
 // served is run with svc's state (stateOf) and address: an enabled subdomain
@@ -694,6 +710,7 @@ func (p mateRuns) publish(ctx context.Context) {
 		read.copies = copies
 		read.metas, _ = workflow.ListServiceMetas(p.stateDir)
 		read.records, _ = ops.ReadPreviewRecords(p.stateDir)
+		read.pages, _ = ops.ReadVersionPages(p.stateDir)
 		read.changes, _ = workflow.ListHQChanges(p.stateDir)
 		read.copyCalls = draftCopyCalls(p.stateDir)
 		if p.launch {
@@ -726,6 +743,7 @@ func publishMateDevRuns(ctx context.Context, stateDir, statusPath string) error 
 		read := mateRunsRead{copies: copies, err: errZeropsNotAsked}
 		read.metas, _ = workflow.ListServiceMetas(stateDir)
 		read.records, _ = ops.ReadPreviewRecords(stateDir)
+		read.pages, _ = ops.ReadVersionPages(stateDir)
 		read.changes, _ = workflow.ListHQChanges(stateDir)
 		read.copyCalls = draftCopyCalls(stateDir)
 		runs := mateRunsOf(read, stored)

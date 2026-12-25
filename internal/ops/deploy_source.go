@@ -14,6 +14,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/links"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -46,6 +47,9 @@ type CommitSource struct {
 	// DevServersJSON is the commit's optional .zcp/dev-servers.json, read
 	// from the same tree as ZeropsYaml and before .deployignore.
 	DevServersJSON string
+	// PageFile is the commit's optional file of pages (links.Path), read from
+	// the same tree; empty when the commit has none.
+	PageFile string
 	// Tree is the Git tree before .deployignore and setup adjustments.
 	Tree string
 }
@@ -267,6 +271,10 @@ func (g sourceGit) openMerge(ctx context.Context, repoURL, main, head string) (C
 	if err != nil {
 		return CommitSource{}, err
 	}
+	pageFile, err := g.optionalBlob(ctx, tree, links.Path)
+	if err != nil {
+		return CommitSource{}, err
+	}
 	empty := filepath.Join(g.dir, "no-worktree")
 	if err := os.Mkdir(empty, 0o700); err != nil {
 		return CommitSource{}, fmt.Errorf("review source worktree: %w", err)
@@ -279,7 +287,7 @@ func (g sourceGit) openMerge(ctx context.Context, repoURL, main, head string) (C
 	if err != nil {
 		return CommitSource{}, err
 	}
-	return CommitSource{Archive: archive, ZeropsYaml: yaml, DevServersJSON: devServers, Tree: tree}, nil
+	return CommitSource{Archive: archive, ZeropsYaml: yaml, DevServersJSON: devServers, PageFile: pageFile, Tree: tree}, nil
 }
 
 // removeLeftScratches removes the scratch directories of deploy sources
@@ -345,6 +353,10 @@ func (g sourceGit) open(ctx context.Context, repoURL, commit string) (CommitSour
 	if err != nil {
 		return CommitSource{}, err
 	}
+	pageFile, err := g.optionalBlob(ctx, commit, links.Path)
+	if err != nil {
+		return CommitSource{}, err
+	}
 	empty := filepath.Join(g.dir, "no-worktree")
 	if err := os.Mkdir(empty, 0o700); err != nil {
 		return CommitSource{}, &deployError{class: platform.ClassFailed, step: "deploy source", err: err}
@@ -357,7 +369,7 @@ func (g sourceGit) open(ctx context.Context, repoURL, commit string) (CommitSour
 	if err != nil {
 		return CommitSource{}, err
 	}
-	return CommitSource{Archive: archive, ZeropsYaml: yaml, DevServersJSON: devServers}, nil
+	return CommitSource{Archive: archive, ZeropsYaml: yaml, DevServersJSON: devServers, PageFile: pageFile}, nil
 }
 
 // optionalBlob reads name from commit without making its absence an error.
