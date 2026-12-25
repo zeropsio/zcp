@@ -185,9 +185,10 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh bool) EditStep {
 	if len(copies) == 0 {
 		return MissingEditCopyStep("", nil)
 	}
-	if workcopy := copies[0]; workcopy.Elsewhere != "" {
-		return EditStep{Action: editOtherBranch, Copy: workcopy.Name, Branch: workcopy.Leased, Reason: workcopy.Elsewhere}
-	} else if workcopy.Unread != "" {
+	if on := copies[0]; on.Elsewhere != "" {
+		return EditStep{Action: editOtherBranch, Copy: on.Name, Branch: on.Leased, Reason: on.Elsewhere}
+	}
+	if workcopy := copies[0]; workcopy.Unread != "" {
 		return EditStep{Action: EditUnknown, Copy: workcopy.Name, Reason: workcopy.Unread}
 	} else if workcopy.Ref == nil {
 		return EditStep{Action: EditUnknown, Copy: workcopy.Name, Reason: "branch ref was not read"}
