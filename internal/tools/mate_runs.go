@@ -743,7 +743,6 @@ func publishMateDevRuns(ctx context.Context, stateDir, statusPath string) error 
 		read := mateRunsRead{copies: copies, err: errZeropsNotAsked}
 		read.metas, _ = workflow.ListServiceMetas(stateDir)
 		read.records, _ = ops.ReadPreviewRecords(stateDir)
-		read.pages, _ = ops.ReadVersionPages(stateDir)
 		read.changes, _ = workflow.ListHQChanges(stateDir)
 		read.copyCalls = draftCopyCalls(stateDir)
 		runs := mateRunsOf(read, stored)

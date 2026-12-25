@@ -1652,7 +1652,7 @@ func (s reviewTestSource) Open(_ context.Context, repository, commit string) (op
 	if repository != cmp.Or(s.repository, "app/code") {
 		return ops.CommitSource{}, errors.New("wrong repository")
 	}
-	return ops.CommitSource{Tree: reviewTestTree, ZeropsYaml: s.yaml, DevServersJSON: s.devServers, PageFile: s.pageFile, Archive: io.NopCloser(strings.NewReader(""))}, nil
+	return ops.CommitSource{Tree: reviewTestTree, ZeropsYaml: s.yaml, DevServersJSON: s.devServers, PageFile: &s.pageFile, Archive: io.NopCloser(strings.NewReader(""))}, nil
 }
 
 func previewAnswerProgress(t *testing.T, req *http.Request) (hq.PreviewBuildProgress, *http.Response) {
@@ -4121,6 +4121,7 @@ func TestPreviewBuild_RBVaultAgain_EachBuildAppliesTheVaultsValuesAgain(t *testi
 }
 
 // witness: internal/tools/review_build_run.go | r.deleteUntaken(ctx, bindings) → _ = bindings
+// witness: internal/tools/review_build_run.go | 		_ = ops.ForgetVersionPages(ctx, r.d.stateDir, preview.Service.ID) → 		_ = preview
 // witness: internal/tools/review_build_run.go | if mark.Number != r.work.build.Number || slices.ContainsFunc(bindings → if slices.ContainsFunc(bindings
 func TestPreviewBuild_RBShrank_APassDeletesThePreviewsOfUntakenParts(t *testing.T) {
 	t.Parallel()
@@ -4149,6 +4150,9 @@ func TestPreviewBuild_RBShrank_APassDeletesThePreviewsOfUntakenParts(t *testing.
 				WithServiceEnv("other", previewTestMark(8, "workerstage")).
 				WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: platform.ReadVersionStatus(tc.status)}}).
 				WithProjectProcesses([]platform.Process{process})
+			if err := ops.RecordVersionPages(t.Context(), d.stateDir, "worker", "worker", ops.CommitDeployResult{AppVersionID: "v", PageFile: new(string)}); err != nil {
+				t.Fatal(err)
+			}
 			project := &previewProject{Mock: mock}
 			d.client = project
 			report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
@@ -4163,6 +4167,13 @@ func TestPreviewBuild_RBShrank_APassDeletesThePreviewsOfUntakenParts(t *testing.
 			}
 			if result.Outcome != tc.want || !slices.Equal(project.deleted, tc.deleted) {
 				t.Errorf("a %s build deleted %q, want %q", result.Outcome, project.deleted, tc.deleted)
+			}
+			pages, err := ops.ReadVersionPages(d.stateDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, kept := pages["worker"]; kept == (tc.deleted != nil) {
+				t.Errorf("a %s build keeps the pages of worker's versions = %v", result.Outcome, kept)
 			}
 		})
 	}

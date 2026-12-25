@@ -1375,9 +1375,14 @@ func (r *previewRun) deleteUntaken(ctx context.Context, bindings []previewBindin
 		}) {
 			continue
 		}
-		if _, err := r.d.client.DeleteService(ctx, preview.Service.ID); err != nil && r.report.log != nil {
-			r.report.log(fmt.Sprintf("Preview build %s: delete %s, a part it no longer takes: %v", r.report.buildID, preview.Service.Name, err))
+		if _, err := r.d.client.DeleteService(ctx, preview.Service.ID); err != nil {
+			if r.report.log != nil {
+				r.report.log(fmt.Sprintf("Preview build %s: delete %s, a part it no longer takes: %v", r.report.buildID, preview.Service.Name, err))
+			}
+			continue
 		}
+		_ = ops.RecordPreview(ctx, r.d.stateDir, preview.Service.ID, nil)
+		_ = ops.ForgetVersionPages(ctx, r.d.stateDir, preview.Service.ID)
 	}
 }
 

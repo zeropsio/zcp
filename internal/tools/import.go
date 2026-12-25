@@ -122,7 +122,7 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 	}
 	addFollowedTool(srv, &mcp.Tool{
 		Name:        "zerops_import",
-		Description: "REQUIRES active workflow context (zerops_workflow bootstrap/develop). Import services from YAML into the project. project.vault applies the project's values first; other project.* fields are rejected. A secret-shaped name without its own `sensitive` goes in sensitive, project and services alike. The API validates server-side and returns apiMeta on errors. Blocks until all processes complete; returns final statuses (FINISHED/FAILED).",
+		Description: "REQUIRES active workflow context (zerops_workflow bootstrap/develop), or a held working copy. Import services from YAML into the project. project.vault applies the project's values first; other project.* fields are rejected. A secret-shaped name without its own `sensitive` goes in sensitive, project and services alike. The API validates and returns apiMeta on errors. Blocks until all processes complete; returns final statuses (FINISHED/FAILED).",
 		InputSchema: importInputSchema(),
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Import services from YAML",

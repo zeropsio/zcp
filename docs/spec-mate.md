@@ -3377,7 +3377,7 @@ pages?, pagesAt?}`:
 | `appVersionId` | `preview` and `main`: the service's active version |
 | `acquiredAt` | `dev` on a lease: the acquisition the run belongs to |
 | `listeners` | where it listens, `[{server?, port, state}]`: a copy's dev servers with a port, each by its own status (`running`, `starting` as `building`, `stopped` as `asleep`, `crashed` as `failed`) and never more awake than the run; a preview's or stage's HTTP ports in the run's state. Absent while unread |
-| `pages` | the service's pages (§2.8g `Project`): `dev` from its copy's checkout, `undescribed` when it has no page file and `unknown` when the file is unread; `preview` and `main` as the deploy source of its active version states them, which zcp records at each deploy it makes (`version-pages.json`); a version it holds none of, deployed before it kept them or whose commit it cannot tell, is `unknown` on `main` and absent on a `preview` (MR-VERSIONPAGES) |
+| `pages` | the service's pages (§2.8g `Project`): `dev` from its copy's checkout, `undescribed` when it has no page file and `unknown` when the file is unread; `preview` and `main` as the deploy source of its active version states them, which zcp records at each deploy it makes (`version-pages.json`); a version it holds none of or whose commit it cannot tell is `unknown` on `main` and absent on a `preview` (MR-VERSIONPAGES) |
 | `pagesAt` | with described pages: `{commit, dirty?}`: the checkout they were read at, or the run's `commit` for a `preview` and `main` |
 
 No new field carries an address. The value is bounded to 48 KiB encoded, so the Mate server's
@@ -3580,8 +3580,8 @@ declares, or `{setup, path, port?}`, a path for this result only, each with an o
 a path, a port only with a path, and two items that would read alike on one service need captions of
 their own (a declared page reads apart by its key) (HC-TRY-SHAPE); an item of the described repository
 names a setup its zerops.yaml declares, else the refusal names those (HC-TRY-SETUP). An item naming a
-declared page goes to HQ as that page's path at the described head, captioned with its words or the page's label, since only a
-dev copy's run carries pages and the Preview must open it too (HC-TRY-OPENABLE). HQ is the one owner
+declared page goes to HQ as that page's path at the described head, captioned with its words or the page's label, since a
+Preview whose run carries no pages must open it too (HC-TRY-OPENABLE). HQ is the one owner
 of what a valid Try is (a path's rule, an identity, a length): its refusal of the edit is relayed with
 its reason, never as "the same input again" (HC-TRY-REFUSED). zcp sends it as the edit's `try` beside `body`, `{repo, setup, page?, path?, port?,
 caption?}` with `repo` always named, and `[]` when the describe gives none, since a Try ends with the

@@ -3,13 +3,15 @@ package ops
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/links"
 )
 
-// witness: internal/ops/deploy_source.go | DevServersJSON: devServers, PageFile: pageFile, Tree: tree} → DevServersJSON: devServers, PageFile: pageFile[:0], Tree: tree}
-// witness: internal/ops/deploy_source.go | DevServersJSON: devServers, PageFile: pageFile}, nil → DevServersJSON: devServers, PageFile: pageFile[:0]}, nil
+// witness: internal/ops/deploy_source.go | g.readPageFile(ctx, tree) → nil
+// witness: internal/ops/deploy_source.go | g.readPageFile(ctx, commit) → nil
+// witness: internal/ops/deploy_source.go | raw, err := g.optionalBlob(ctx, commit, links.Path) → raw, _ := g.optionalBlob(ctx, commit, links.Path); var err error
 func TestDeploySource_PWPageFile_ACommitAndAMergedCandidateCarryTheirTreesPages(t *testing.T) {
 	t.Parallel()
 	source := t.TempDir()
@@ -37,6 +39,10 @@ func TestDeploySource_PWPageFile_ACommitAndAMergedCandidateCarryTheirTreesPages(
 	put(".deployignore", ".zcp\n")
 	git("commit", "-q", "-m", "The menu")
 	head := git("rev-parse", "HEAD")
+	git("rm", "-q", links.Path)
+	put(links.Path+"/x", "not a file\n")
+	git("commit", "-q", "-m", "A directory in its place")
+	unreadable := git("rev-parse", "HEAD")
 	git("checkout", "-q", "main")
 	put("main.txt", "moved on\n")
 	git("commit", "-q", "-m", "Main moved")
@@ -45,19 +51,20 @@ func TestDeploySource_PWPageFile_ACommitAndAMergedCandidateCarryTheirTreesPages(
 	for _, tc := range []struct {
 		name string
 		open func(sourceGit) (CommitSource, error)
-		want string
+		want *string
 	}{
-		{"a commit with a file its deploy leaves out", func(g sourceGit) (CommitSource, error) { return g.open(t.Context(), source, head) }, menu},
-		{"a commit with none", func(g sourceGit) (CommitSource, error) { return g.open(t.Context(), source, bare) }, ""},
-		{"a change merged onto main", func(g sourceGit) (CommitSource, error) { return g.openMerge(t.Context(), source, main, head) }, menu},
+		{"a commit with a file its deploy leaves out", func(g sourceGit) (CommitSource, error) { return g.open(t.Context(), source, head) }, &menu},
+		{"a commit with none", func(g sourceGit) (CommitSource, error) { return g.open(t.Context(), source, bare) }, new(string)},
+		{"a commit whose file cannot be read", func(g sourceGit) (CommitSource, error) { return g.open(t.Context(), source, unreadable) }, nil},
+		{"a change merged onto main", func(g sourceGit) (CommitSource, error) { return g.openMerge(t.Context(), source, main, head) }, &menu},
 	} {
 		opened, err := tc.open(sourceGit{dir: t.TempDir(), env: append(os.Environ(), "LC_ALL=C")})
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
 		_ = opened.Archive.Close()
-		if opened.PageFile != tc.want {
-			t.Errorf("%s: page file %q, want %q", tc.name, opened.PageFile, tc.want)
+		if !reflect.DeepEqual(opened.PageFile, tc.want) {
+			t.Errorf("%s: page file %v, want %v", tc.name, opened.PageFile, tc.want)
 		}
 	}
 }
