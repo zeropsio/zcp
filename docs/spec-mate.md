@@ -6541,6 +6541,16 @@ group environment has, while one that carries neither — production over a shar
 own (`TestBuildGroupRecipe_PoolMonorepoPreviewVariants_StageAndProductionBuildTheBases`). A framed stage setup that extends no other is built framed, and the pass
 says so (MB-40).
 
+**An app's sign-in works in the pane.** A browser drops, in a frame on another site, every cookie
+that is not `SameSite=None; Secure; Partitioned`, and a framework's default is `Lax`. The dev copy's
+preview forward (§2.8a.2) sets the three on every cookie an https answer sets, so no app and no
+framework carries a setting for it (`TestPreview_PVCookie_AnAppsCookieIsKeptInTheFrame`). No live app
+is weakened: the forward runs only in dev containers, and Stage, Previews and Production are served
+without it, with the cookies the app wrote. What it gives up is the `SameSite` protection of the dev
+copy itself, which holds development data; `Partitioned` still keeps a cookie set in the pane out of
+every other site's frame. A cookie the page's own script sets, and a sign-in provider that refuses
+frames, still need a new tab. For a stage or a Preview the playbook has Mate's preview variant carry it.
+
 **A Mate's git.** A Mate's code reaches its
 repository by plain git, as on a laptop: the agent brings `main` up to date, cuts a branch of its
 own, commits and pushes it, and `main` moves only by a merge — a person's in HQ, or GitHub's for a

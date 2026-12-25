@@ -663,6 +663,8 @@ func httpTarget(t *testing.T, release <-chan struct{}) int {
 			w.Header().Set("Content-Type", "text/html")
 			w.Header().Set("X-Frame-Options", "DENY")
 			_, _ = io.WriteString(w, "<p>framed</p>")
+		case "/cookie":
+			w.Header().Set("Set-Cookie", "sid=1; Path=/; SameSite=Lax")
 		case "/stream":
 			_, _ = io.WriteString(w, "one")
 			_ = http.NewResponseController(w).Flush()
@@ -855,6 +857,24 @@ func TestForward_PVFraming_AnAnswerThatLimitsFramingIsRecorded(t *testing.T) {
 	}
 	if fr := seen.readFraming(); fr == nil || fr.Path != "/fr%61med" {
 		t.Fatalf("framing = %+v, want the escaped path /fr%%61med", fr)
+	}
+}
+
+// TestForward_PVCookie_AnHTTPSAnswersCookieReachesTheBrowserForTheFrame: the
+// cookie a server sets passes the forward as one the preview pane keeps.
+// witness: internal/devsup/forward_http_unix.go | 			frameCookies(res.Request, res.Header) → 			_ = res.Header
+func TestForward_PVCookie_AnHTTPSAnswersCookieReachesTheBrowserForTheFrame(t *testing.T) {
+	t.Parallel()
+	listen := freePort(t)
+	f, err := openForward("web", listen, httpTarget(t, nil), &previewSeen{}, forwardAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(f.close)
+	resp := dialKept(t, listen).ask("/cookie", "X-Forwarded-Proto: https")
+	defer resp.Body.Close()
+	if got := resp.Header.Get("Set-Cookie"); got != "sid=1; Path=/; SameSite=None; Secure; Partitioned" {
+		t.Fatalf("Set-Cookie = %q, want it kept in a frame", got)
 	}
 }
 

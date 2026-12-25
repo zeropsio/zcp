@@ -388,6 +388,64 @@ func writeAnswer(w io.Writer, code int, header []string, body []byte) error {
 	return nil
 }
 
+// frameCookies makes the cookies of an answer to req ones a browser keeps in
+// Mate's preview pane: the pane is a frame on another site, where a browser
+// drops every cookie that is not SameSite=None; Secure; Partitioned. The
+// forward serves dev servers only, so no live app's cookie passes here. A
+// plain http request keeps the app's own cookies, since a browser refuses a
+// Secure one there.
+func frameCookies(req *http.Request, h http.Header) {
+	set := h.Values("Set-Cookie")
+	if len(set) == 0 || !strings.EqualFold(req.Header.Get("X-Forwarded-Proto"), "https") {
+		return
+	}
+	var out []string
+	for _, line := range set {
+		name, framed, unframed := frameCookie(line)
+		// A browser keeps a cookie of that name set before, without
+		// Partitioned, beside the new one and sends both: a sign-in or a
+		// sign-out would read the old one.
+		if _, err := req.Cookie(name); err == nil && unframed != "" {
+			out = append(out, unframed)
+		}
+		out = append(out, framed)
+	}
+	h["Set-Cookie"] = out
+}
+
+// frameCookie is one Set-Cookie line's cookie name, the line as the pane
+// keeps it and the line that ends its unpartitioned namesake, empty for a
+// cookie the app itself already partitions.
+func frameCookie(line string) (name, framed, unframed string) {
+	pair, attrs, _ := strings.Cut(line, ";")
+	name, _, _ = strings.Cut(pair, "=")
+	name = strings.TrimSpace(name)
+	kept := make([]string, 1, 1+strings.Count(line, ";"))
+	kept[0] = strings.TrimSpace(pair)
+	scope := []string{name + "="}
+	partitioned := false
+	for attr := range strings.SplitSeq(attrs, ";") {
+		attr = strings.TrimSpace(attr)
+		key, _, _ := strings.Cut(attr, "=")
+		switch strings.ToLower(strings.TrimSpace(key)) {
+		case "", "samesite", "secure":
+			continue
+		case "partitioned":
+			partitioned = true
+			continue
+		case "path", "domain":
+			scope = append(scope, attr)
+		}
+		kept = append(kept, attr)
+	}
+	framed = strings.Join(append(kept, "SameSite=None", "Secure", "Partitioned"), "; ")
+	if partitioned {
+		return name, framed, ""
+	}
+	unframed = strings.Join(append(scope, "Max-Age=0", "SameSite=None", "Secure"), "; ")
+	return name, framed, unframed
+}
+
 // framingOf is the framing an answer's headers limit, for an HTML answer
 // that sends X-Frame-Options or a Content-Security-Policy frame-ancestors;
 // false for any other answer. A report-only policy limits nothing.

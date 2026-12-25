@@ -422,6 +422,36 @@ func TestPreview_PVFraming_AnHTMLAnswerThatLimitsFramingIsRecorded(t *testing.T)
 	}
 }
 
+// witness: internal/devsup/preview.go | framed = strings.Join(append(kept, "SameSite=None", "Secure", "Partitioned"), "; ") → framed = strings.Join(append(kept, "SameSite=None", "Secure"), "; ")
+func TestPreview_PVCookie_AnAppsCookieIsKeptInTheFrame(t *testing.T) {
+	t.Parallel()
+	const framed = "; SameSite=None; Secure; Partitioned"
+	for _, tc := range []struct {
+		name, proto, sent string
+		set, want         []string
+	}{
+		{"a framework's default", "https", "",
+			[]string{"sid=a=b; Path=/; HttpOnly; SameSite=Lax", "csrftoken=x; expires=Sat, 26 Dec 2026 10:00:00 GMT; Path=/"},
+			[]string{"sid=a=b; Path=/; HttpOnly" + framed, "csrftoken=x; expires=Sat, 26 Dec 2026 10:00:00 GMT; Path=/" + framed}},
+		{"a namesake the browser holds ends first", "https", "sid=old",
+			[]string{"sid=new; path=/; secure; samesite=strict"},
+			[]string{"sid=; path=/; Max-Age=0; SameSite=None; Secure", "sid=new; path=/" + framed}},
+		{"the app partitions it itself", "https", "sid=old",
+			[]string{"sid=new; Path=/; Partitioned; Secure; SameSite=None"},
+			[]string{"sid=new; Path=/" + framed}},
+		{"plain http", "http", "sid=old",
+			[]string{"sid=new; Path=/; SameSite=Lax"},
+			[]string{"sid=new; Path=/; SameSite=Lax"}},
+	} {
+		req := &http.Request{Header: http.Header{"X-Forwarded-Proto": {tc.proto}, "Cookie": {tc.sent}}}
+		h := http.Header{"Set-Cookie": tc.set}
+		frameCookies(req, h)
+		if got := h.Values("Set-Cookie"); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: Set-Cookie = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
 // witness: internal/devsup/preview.go | "Content-Type: text/html; charset=utf-8", PageMarkHeader + ": " + pageMark(v)} → "Content-Type: text/html; charset=utf-8"}
 // witness: internal/devsup/preview.go | 	h.Set(PageMarkHeader, pageMark(v)) → 	h.Set(PageMarkHeader, "")
 func TestPreview_PVMarkHead_TheHoldingPagesAnswerCarriesItsMark(t *testing.T) {

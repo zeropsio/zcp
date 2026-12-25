@@ -76,6 +76,7 @@ func (f *forward) newHTTPProxy(ctx context.Context) *httpProxy {
 				fr.Path = framedPath(res.Request.URL)
 				f.seen.framed(fr)
 			}
+			frameCookies(res.Request, res.Header)
 			return nil
 		},
 		ErrorLog: quiet,
