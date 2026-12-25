@@ -38,7 +38,10 @@ its own.
   is gone. Bake the part's dependencies into `/var/www` there, listing every
   file the install reads in `build.addToRunPrepare` — the lockfile, and in a
   workspace monorepo every member's manifest and the workspace definition —
-  so the image rebuilds when one of them changes.
+  so the image rebuilds when one of them changes. A compiled language bakes
+  its dependencies compiled, or every Draft compiles them again for minutes
+  (Rust: `Cargo.toml`, `Cargo.lock` and an empty `src/main.rs`, then the
+  dev server's own `cargo build`).
   Where the lockfile differs, acquire installs from the one nearest each of
   the pool's servers (npm, pnpm, yarn, bun, Composer) after the checkout,
   before the dev servers start, and reports it as `prepare`. A repository
@@ -66,7 +69,10 @@ its own.
   core or many child processes can use them up: SSH to the lease then fails
   with `fork/exec /bin/bash: resource temporarily unavailable` while memory
   is fine, and the lease may then neither release nor restart cleanly. Cap
-  the build's parallelism; a stage build runs in a container of its own.
+  the build's parallelism. A stage or Preview build runs in a container of
+  its own, which holds 300 on Ubuntu, 2000 on Alpine: cap it in that setup's
+  `build.envVariables` too (`CARGO_BUILD_JOBS: 4` for Rust, `GOMAXPROCS: 4`
+  for Go, any tool that starts a job per core by its own setting).
 - A lease that stops answering is reported to the person at once, never
   waited on or polled in a loop: `zerops_lease action=status` marks it
   `notAnswering` with why — at its process limit nothing new starts in it
