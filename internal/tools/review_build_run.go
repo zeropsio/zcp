@@ -837,7 +837,7 @@ func (r *previewRun) create(ctx context.Context, part *previewPart) previewSeen 
 	if err != nil {
 		return part.wait(importUnasked, "could not read the part's own vault values: "+previewReason(err.Error()))
 	}
-	closed, err := partClosed(r.d.stateDir, part.binding.part.Part)
+	closed, err := partClosed(r.d.stateDir, part.binding.part.Part, services)
 	if err != nil {
 		return part.wait(importUnasked, "could not read the part's public access: "+previewReason(err.Error()))
 	}
@@ -1165,7 +1165,7 @@ const previewSettleBound = 5 * time.Minute
 
 // probe checks the active candidate through its service's private hostname,
 // its subdomain enabled first where the candidate serves HTTP and the part is
-// not closed to the internet (partClosed), whose preview's goes. Whether it does
+// not closed to the internet (partClosed), and disabled where it is. Whether it does
 // is the candidate's own prepared setup's answer (servesHTTP), never its
 // main's preview's. A part with no HTTP port passes on its active candidate
 // and a running service, with no probe.
@@ -1204,7 +1204,11 @@ func (r *previewRun) probe(ctx context.Context, part *previewPart) (string, stri
 		r.trees[repo] = *source.tree
 	}
 	port, serves := *source.serves, source.servesHTTP()
-	closed, err := partClosed(r.d.stateDir, part.binding.part.Part)
+	services, err := ops.ListProjectServicesDirect(ctx, r.d.client, r.d.rt.ProjectID)
+	if err != nil {
+		return reviewUnavailable, "could not read the project's services"
+	}
+	closed, err := partClosed(r.d.stateDir, part.binding.part.Part, services)
 	switch {
 	case err != nil:
 		return reviewUnavailable, "could not read the part's public access"

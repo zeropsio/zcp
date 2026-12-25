@@ -53,17 +53,6 @@ func TestPreviewImport_RBClosedBorn_AClosedPartsPreviewIsBornClosed(t *testing.T
 	}
 }
 
-// disableCalls names the services whose subdomain was switched off, in turn.
-type disableCalls struct {
-	*platform.Mock
-	off []string
-}
-
-func (c *disableCalls) DisableSubdomainAccess(ctx context.Context, id string) (*platform.Process, error) {
-	c.off = append(c.off, id)
-	return c.Mock.DisableSubdomainAccess(ctx, id)
-}
-
 // witness: internal/tools/review_build_run.go | case closed && svc.SubdomainAccess: → case closed && false:
 // witness: internal/tools/review_build_run.go | if serves && !closed { → if serves {
 // witness: internal/tools/review_build_run.go | case serves && !closed: → case serves:
@@ -107,26 +96,106 @@ func TestPreviewProbe_RBClosedBuild_AClosedPartsPreviewHasNoAddress(t *testing.T
 	}
 }
 
-// witness: internal/tools/subdomain.go | if preview.Mark.Part != part || → if preview.Mark.Part == part ||
-func TestSubdomainTool_RBClosedFollows_ACloseReachesTheChangesPreviews(t *testing.T) {
+// witness: internal/tools/subdomain.go | return svc.Name == part && svc.SubdomainAccess → return svc.Name == part && false
+func TestPartClosed_RBClosedReopened_AMainsPreviewSwitchedOnInZeropsIsOpen(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	closedTestPart(t, dir, topology.PublicAccessSubdomain)
-	service := func(name string) platform.ServiceStack {
-		return platform.ServiceStack{ID: name, Name: name, ProjectID: "project", SubdomainAccess: true, Status: platform.ReadServiceStatus("ACTIVE"),
-			Ports: []platform.Port{{Port: 3000, Protocol: "tcp"}}}
+	closedTestPart(t, dir, topology.PublicAccessNone)
+	for _, tc := range []struct {
+		name     string
+		services []platform.ServiceStack
+		closed   bool
+	}{
+		{"off", []platform.ServiceStack{{Name: "apistage"}, {Name: "webstage", SubdomainAccess: true}}, true},
+		{"switched on in Zerops", []platform.ServiceStack{{Name: "apistage", SubdomainAccess: true}}, false},
+		{"not run yet", nil, true},
+	} {
+		if closed, err := partClosed(dir, "apistage", tc.services); err != nil || closed != tc.closed {
+			t.Errorf("%s: closed %t, %v; want %t", tc.name, closed, err, tc.closed)
+		}
 	}
+}
+
+// switchCalls names the services whose subdomain was switched, in turn.
+type switchCalls struct {
+	*platform.Mock
+	made []string
+}
+
+func (c *switchCalls) EnableSubdomainAccess(ctx context.Context, id string) (*platform.Process, error) {
+	c.made = append(c.made, "enable "+id)
+	return c.Mock.EnableSubdomainAccess(ctx, id)
+}
+
+func (c *switchCalls) DisableSubdomainAccess(ctx context.Context, id string) (*platform.Process, error) {
+	c.made = append(c.made, "disable "+id)
+	return c.Mock.DisableSubdomainAccess(ctx, id)
+}
+
+// switchTestTool registers zerops_subdomain in a Mate whose project has the
+// services named, public as asked, each at a version: apic7 and webc7 are
+// change #7's previews of apistage and webstage.
+func switchTestTool(t *testing.T, dir string, public bool, names ...string) (*mcp.Server, *switchCalls) {
+	t.Helper()
 	mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).
-		WithServices([]platform.ServiceStack{service("apistage"), service("apic7"), service("webc7")}).
 		WithServiceEnv("apic7", previewTestMark(7, "apistage")).WithServiceEnv("webc7", previewTestMark(7, "webstage"))
-	for _, id := range []string{"apistage", "apic7", "webc7"} {
-		mock.WithProcess(&platform.Process{ID: "proc-subdomain-disable-" + id, Status: platform.ProcessStatusFinished})
+	services := make([]platform.ServiceStack, 0, len(names))
+	for _, name := range names {
+		services = append(services, platform.ServiceStack{ID: name, Name: name, ProjectID: "project", SubdomainAccess: public,
+			Status: platform.ReadServiceStatus("ACTIVE"), Ports: []platform.Port{{Port: 3000, Protocol: "tcp", Scheme: "http"}},
+			ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "v-" + name}})
+		for _, action := range []string{actionEnable, actionDisable} {
+			mock.WithProcess(&platform.Process{ID: "proc-subdomain-" + action + "-" + name, Status: platform.ProcessStatusFinished})
+		}
 	}
-	client := &disableCalls{Mock: mock}
+	client := &switchCalls{Mock: mock.WithServices(services)}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterSubdomain(srv, client, okHTTP, "project", dir, runtime.Info{MateEnabled: true})
-	callTool(t, srv, "zerops_subdomain", map[string]any{"serviceHostname": "apistage", "action": "disable"})
-	if want := []string{"apistage", "apic7"}; !slices.Equal(client.off, want) {
-		t.Errorf("switched off %q, want %q", client.off, want)
+	return srv, client
+}
+
+// witness: internal/tools/subdomain.go | if preview.Mark.Part != part || → if preview.Mark.Part == part ||
+func TestSubdomainTool_RBClosedFollows_ASwitchReachesTheChangesPreviews(t *testing.T) {
+	t.Parallel()
+	for _, action := range []string{actionDisable, actionEnable} {
+		dir := t.TempDir()
+		closedTestPart(t, dir, topology.PublicAccessNone)
+		srv, client := switchTestTool(t, dir, action == actionDisable, "apistage", "apic7", "webc7")
+		callTool(t, srv, "zerops_subdomain", map[string]any{"serviceHostname": "apistage", "action": action})
+		if want := []string{action + " apistage", action + " apic7"}; !slices.Equal(client.made, want) {
+			t.Errorf("switched %q, want %q", client.made, want)
+		}
+	}
+}
+
+// witness: internal/tools/subdomain.go | unborn := rt.MateEnabled && err != nil → unborn := false && err != nil
+func TestSubdomainTool_RBClosedUnborn_AStageThatComesWithTheMergeIsSwitched(t *testing.T) {
+	t.Parallel()
+	for action, before := range map[string]topology.PublicAccessIntent{actionEnable: topology.PublicAccessNone, actionDisable: topology.PublicAccessSubdomain} {
+		dir := t.TempDir()
+		if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{Hostname: "apipool", Mode: topology.PlanModeStandard,
+			Stages: []topology.StageRef{{Hostname: "apistage"}}, BootstrapSession: "s", BootstrappedAt: "2026-12-25",
+			PublicAccess: map[string]topology.PublicAccessRecord{"apistage": {Intent: before}}}); err != nil {
+			t.Fatal(err)
+		}
+		srv, client := switchTestTool(t, dir, action == actionDisable, "apipool", "apic7")
+		result := callTool(t, srv, "zerops_subdomain", map[string]any{"serviceHostname": "apistage", "action": action})
+		if want := []string{action + " apic7"}; result.IsError || !slices.Equal(client.made, want) {
+			t.Errorf("%s: switched %q, want %q; answer %s", action, client.made, want, getTextContent(t, result))
+		}
+		meta, err := workflow.FindServiceMeta(dir, "apistage")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := topology.PublicAccessRecord{Intent: topology.PublicAccessSubdomain}
+		if action == actionDisable {
+			want.Intent = topology.PublicAccessNone
+		}
+		if got := meta.PublicAccessFor("apistage"); got != want {
+			t.Errorf("%s: recorded %+v, want %+v", action, got, want)
+		}
+		if srv, _ := switchTestTool(t, dir, false, "apipool"); !callTool(t, srv, "zerops_subdomain", map[string]any{"serviceHostname": "nostage", "action": action}).IsError {
+			t.Errorf("%s of a service nobody recorded was answered as recorded", action)
+		}
 	}
 }

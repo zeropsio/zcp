@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -58,6 +59,11 @@ func RegisterSubdomain(srv *mcp.Server, client platform.Client, httpClient ops.H
 			unrecorded = recordExplicitPublicAccess(stateDir, input.ServiceHostname, input.Action, false)
 		}
 		result, err := ops.Subdomain(ctx, client, projectID, input.ServiceHostname, input.Action)
+		unborn := rt.MateEnabled && err != nil && stageNotRunYet(stateDir, input.ServiceHostname, err)
+		if unborn {
+			result, err = &ops.SubdomainResult{Hostname: input.ServiceHostname, Action: input.Action, Status: subdomainRecorded,
+				NextActions: input.ServiceHostname + " does not run yet: it comes with its Draft's merge and takes this from there. The Draft's Preview of it is switched now unless a warning names it, one not built yet follows at its build."}, nil
+		}
 		if err != nil {
 			return convertError(err), nil, nil
 		}
@@ -128,51 +134,79 @@ func RegisterSubdomain(srv *mcp.Server, client platform.Client, httpClient ops.H
 					fmt.Sprintf("subdomain %s not HTTP-ready after wait: %v (agent may need to retry verify)", probeURL, err))
 			}
 		}
-		if input.Action == actionEnable {
+		if input.Action == actionEnable && !unborn {
 			result.NextActions = nextActionSubdomainEnable
 		}
-		if err := errors.Join(unrecorded, recordExplicitPublicAccess(stateDir, input.ServiceHostname, input.Action, failed)); err != nil {
+		// A stage that does not run yet is left unstamped: its first version gets
+		// the address asked for.
+		if err := errors.Join(unrecorded, recordExplicitPublicAccess(stateDir, input.ServiceHostname, input.Action, failed || unborn)); err != nil {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("the choice is not recorded, so a later deploy may switch the subdomain the other way; run it again: %v", err))
 		}
 		if rt.MateEnabled && !failed {
 			result.AppEnvironments = accessInEnvironments(stateDir, input.ServiceHostname, input.Action)
-			if input.Action == actionDisable {
-				result.Warnings = append(result.Warnings, closePreviewsOf(ctx, client, projectID, input.ServiceHostname)...)
-			}
+			result.Warnings = append(result.Warnings, switchPreviewsOf(ctx, client, projectID, input.ServiceHostname, input.Action)...)
+			publishMateRuns(ctx, client, projectID, stateDir, rt)
 		}
 		return processResult(result, result.Process, result.Warnings...), nil, nil
 	})
 }
 
-// partClosed reports a part whose main's preview is closed to the internet
-// (intent none, §8 O3): the previews of its changes are closed with it.
-func partClosed(stateDir, part string) (bool, error) {
+// subdomainRecorded is the status of a switch asked of a stage that does not
+// run yet: the choice is recorded and its first version follows it.
+const subdomainRecorded = "recorded"
+
+// stageNotRunYet reports that err is the project not having hostname, a stage
+// whose pair is recorded: a part a Draft adds, whose stage comes with the merge.
+func stageNotRunYet(stateDir, hostname string, err error) bool {
+	var pe *platform.PlatformError
+	if !errors.As(err, &pe) || pe.Code != platform.ErrServiceNotFound {
+		return false
+	}
+	meta, err := workflow.FindServiceMeta(stateDir, hostname)
+	if err != nil {
+		return false
+	}
+	_, stage := meta.StageFor(hostname)
+	return stage
+}
+
+// partClosed reports a part closed to the internet (intent none, §8 O3), whose
+// changes' previews are closed with it. A main's preview among services that
+// reads on was opened in Zerops after the close (PA-2), so the part is open.
+func partClosed(stateDir, part string, services []platform.ServiceStack) (bool, error) {
 	meta, err := workflow.FindServiceMeta(stateDir, part)
 	if err != nil {
 		return false, fmt.Errorf("read the public-access record of %s: %w", part, err)
 	}
-	return meta != nil && meta.PublicAccessFor(part).Intent == topology.PublicAccessNone, nil
+	if meta.PublicAccessFor(part).Intent != topology.PublicAccessNone {
+		return false, nil
+	}
+	return !slices.ContainsFunc(services, func(svc platform.ServiceStack) bool { return svc.Name == part && svc.SubdomainAccess }), nil
 }
 
-// closePreviewsOf closes the standing previews of changes to part, just
-// closed, and names each that may still be public.
-func closePreviewsOf(ctx context.Context, client platform.Client, projectID, part string) []string {
+// switchPreviewsOf gives the standing previews of changes to part what was just
+// asked of it, and names each that may not have followed. One that has no
+// deployed version, or serves no HTTP, takes an opening at its next build.
+func switchPreviewsOf(ctx context.Context, client platform.Client, projectID, part, action string) []string {
 	var left []string
+	const until = "it follows at its next build, or run this again"
 	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
 	if err == nil {
 		var previews []ops.PreviewService
 		previews, err = ops.ReadPreviewServices(ctx, client, services)
 		for _, preview := range previews {
-			if preview.Mark.Part != part || !preview.Service.SubdomainAccess {
+			svc := preview.Service
+			if preview.Mark.Part != part ||
+				action == actionEnable && (!svc.HasDeployedCode() || !slices.ContainsFunc(svc.Ports, ops.IsHTTPPort)) {
 				continue
 			}
-			if _, err := switchPublicSubdomain(ctx, client, projectID, preview.Service.Name, actionDisable, nil); err != nil {
-				left = append(left, fmt.Sprintf("the preview %s of change #%d may still be public until it is built again or its change ends: %v", preview.Service.Name, preview.Mark.Number, err))
+			if _, err := switchPublicSubdomain(ctx, client, projectID, svc.Name, action, nil); err != nil {
+				left = append(left, fmt.Sprintf("the preview %s of change #%d may still be as it was; %s: %v", svc.Name, preview.Mark.Number, until, err))
 			}
 		}
 	}
 	if err != nil {
-		left = append(left, fmt.Sprintf("a change's preview of %s may still be public until it is built again or its change ends: %v", part, err))
+		left = append(left, fmt.Sprintf("a change's preview of %s may still be as it was; %s: %v", part, until, err))
 	}
 	return left
 }
