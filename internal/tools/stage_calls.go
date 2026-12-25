@@ -3,6 +3,7 @@ package tools
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -93,22 +94,28 @@ func giveStageCalls(stages []bundle.GroupStage, m *workflow.ServiceMeta, metas [
 // Draft and no recipe brings their calls, and the first build would run without
 // them. Each is written for this project: the public address of a part born
 // beside it is spelled out, since that part's own subdomain variable exists only
-// after its first deploy. Nil for a main with no code of its own.
-func (b *pooledBirth) mainStageCalls(ctx context.Context, parts []pooledPlanPart, live map[string]*platform.ServiceStack) map[string]map[string]string {
+// after its first deploy. None for a main with no code of its own. A read that
+// failed is answered as one: a stage is imported once, so a call it left out
+// would stay out.
+func (b *pooledBirth) mainStageCalls(ctx context.Context, parts []pooledPlanPart, live map[string]*platform.ServiceStack) (map[string]map[string]string, error) {
 	body := b.main.zeropsYaml
-	if body == "" || b.draft != nil {
-		return nil
+	if body == "" {
+		return map[string]map[string]string{}, nil
 	}
-	// Metas that do not read leave the plan's own parts to be called.
-	metas, _ := workflow.ListServiceMetas(b.d.batch.stateDir)
-	names := wiring.Names{Parts: appParts(metas, b.appID)}
-	if project, err := b.d.batch.client.GetProject(ctx, b.d.batch.projectID); err == nil && project != nil {
-		services := make([]platform.ServiceStack, 0, len(live))
-		for _, hostname := range slices.Sorted(maps.Keys(live)) {
-			services = append(services, *live[hostname])
-		}
-		names.SubdomainHost = ops.ProjectSubdomainHost(ctx, b.d.batch.client, project.SubdomainHost, services)
+	metas, err := workflow.ListServiceMetas(b.d.batch.stateDir)
+	if err != nil {
+		return nil, fmt.Errorf("read this Mate's parts: %w", err)
 	}
+	project, err := b.d.batch.client.GetProject(ctx, b.d.batch.projectID)
+	if err != nil {
+		return nil, fmt.Errorf("read the project: %w", err)
+	}
+	services := make([]platform.ServiceStack, 0, len(live))
+	for _, hostname := range slices.Sorted(maps.Keys(live)) {
+		services = append(services, *live[hostname])
+	}
+	names := wiring.Names{Parts: appParts(metas, b.appID),
+		SubdomainHost: ops.ProjectSubdomainHost(ctx, b.d.batch.client, project.SubdomainHost, services)}
 	place := wiring.Place{Rows: map[string]wiring.Row{}}
 	for _, p := range parts {
 		if !slices.Contains(names.Parts, p.stage) {
@@ -130,7 +137,7 @@ func (b *pooledBirth) mainStageCalls(ctx context.Context, parts []pooledPlanPart
 		}
 		out[p.stage] = calls
 	}
-	return out
+	return out, nil
 }
 
 // appParts are the hostnames of the main's previews of app's pairs.

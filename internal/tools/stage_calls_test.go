@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -58,22 +59,26 @@ func TestStageCalls_SCCalls_AStageIsBornWithTheCallsItsPoolDeclares(t *testing.T
 
 // PP-MAIN-CALLS — A part born onto a main that holds every setup has its stage
 // imported with the calls its pool's setup declares, a public address of a part
-// born beside it spelled out; one on a Draft or a seeded main imports none.
+// born beside it spelled out; one on a seeded main imports none, and a project
+// that does not read refuses the import, since a stage is imported once.
 // witness: internal/tools/pooled_part.go | stage["vault"] = vault → stage["was"] = vault
 // witness: internal/tools/stage_calls.go | calls[name] = names.Wire(value, place) → calls[name] = value
+// witness: internal/tools/stage_calls.go | return nil, fmt.Errorf("read the project: %w", err) → return nil, nil
 func TestPooledPlan_PPMainCalls_AStageBuiltFromMainIsBornWithItsCalls(t *testing.T) {
 	t.Parallel()
 	const body = "zerops:\n  - setup: webpool\n    run:\n      envVariables:\n        API_URL: http://apistage:3000\n        PUBLIC_API: ${apistage_zeropsSubdomain}/v1\n        CMS_URL: http://cmsstage:80\n        LOG: debug\n" +
 		"  - setup: web\n    run:\n      base: nodejs@22\n  - setup: apipool\n    run:\n      base: nodejs@22\n" +
 		"  - setup: api\n    run:\n      base: nodejs@22\n      ports:\n        - port: 3000\n          httpSupport: true\n"
 	for _, tt := range []struct {
-		name string
-		main birthMain
-		want map[string]string
+		name   string
+		main   birthMain
+		unread bool
+		want   map[string]string
 	}{
 		{name: "main holds every setup", main: birthMain{head: "c1", zeropsYaml: body}, want: map[string]string{
 			"API_URL": "http://apistage:3000", "PUBLIC_API": "https://apistage-a012-3000.prg1.zerops.app/v1", "CMS_URL": "http://cmsstage:80"}},
 		{name: "a seeded main"},
+		{name: "a project that does not read", main: birthMain{head: "c1", zeropsYaml: body}, unread: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -89,7 +94,17 @@ func TestPooledPlan_PPMainCalls_AStageBuiltFromMainIsBornWithItsCalls(t *testing
 			birth := pooledBirth{main: tt.main, appID: labApp, d: standupDeps{batch: batchDeployer{client: client, projectID: "p1", stateDir: stateDir,
 				rtInfo: runtime.Info{ServiceName: "zcp"},
 			}}}
-			if err := birth.importParts(t.Context(), pooledPartsFromPlan(pooledParts("web", "api")), nil); err != nil {
+			if tt.unread {
+				client.WithError("GetProject", errors.New("no answer"))
+			}
+			err := birth.importParts(t.Context(), pooledPartsFromPlan(pooledParts("web", "api")), nil)
+			if tt.unread {
+				if err == nil || client.CapturedImportYAML != "" {
+					t.Errorf("an unread project imported the parts (err %v):\n%s", err, client.CapturedImportYAML)
+				}
+				return
+			}
+			if err != nil {
 				t.Fatalf("import the parts: %v", err)
 			}
 			var imported struct {

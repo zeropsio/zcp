@@ -1664,7 +1664,10 @@ func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart, d
 	if slices.ContainsFunc(parts, func(p pooledPlanPart) bool { return live[p.pool] == nil }) {
 		vertical = b.siblingPoolScale(ctx, live)
 	}
-	calls := b.mainStageCalls(ctx, parts, live)
+	calls, err := b.mainStageCalls(ctx, parts, live)
+	if err != nil {
+		return platform.NewPlatformError(platform.ErrAPIError, fmt.Sprintf("Could not tell what the parts call on main: %v.", err), "Nothing was imported. Send the same plan again.")
+	}
 	for _, p := range parts {
 		if live[p.pool] == nil {
 			stanza, err := bundle.PoolStanza{Hostname: p.pool, EnableSubdomainAccess: p.publicAccess != string(topology.PublicAccessNone), Vertical: vertical, ZcpHostname: d.batch.rtInfo.ServiceName}.Render()
