@@ -44,6 +44,7 @@ func settlementLeaseDeps(dir string, ssh ops.SSHDeployer) ops.LeaseDeps {
 // non-parallel: terminal release publishes through the process environment.
 // witness: internal/tools/hq_lease_completion.go | lease.AcquiredAfter(change.UpdatedAt) → false
 // witness: internal/tools/hq_lease_completion.go | return !lease.CutBranch → return false
+// witness: internal/tools/hq_lease_completion.go | 	if err != nil || answer != nil { → 	if true {
 // witness: internal/ops/lease_group.go | return m.lost == "" && m.guard.lost == "" && !m.settled → return m.lost == "" && m.guard.lost == "" && false
 func TestLeaseRelease_LRSettled_ReleasesOnlyTheAnsweredHead(t *testing.T) {
 	const repo, branch, alias = "appdev", "feature", "webpool-1"
@@ -53,6 +54,9 @@ func TestLeaseRelease_LRSettled_ReleasesOnlyTheAnsweredHead(t *testing.T) {
 		// settledAt is when HQ's change on the branch settled; the copy was
 		// taken at 10:00.
 		settledAt string
+		// unreported is the state of HQ's change on a branch its inventory
+		// answer does not name; "none" for no change either.
+		unreported string
 		// tracked: the branch was on origin when the copy was taken.
 		tracked                               bool
 		hqDown, downAtConfirm, dirty, release bool
@@ -68,7 +72,10 @@ func TestLeaseRelease_LRSettled_ReleasesOnlyTheAnsweredHead(t *testing.T) {
 		{name: "same head on another branch", answer: hq.ChangeMerged, checkoutBranch: "next"},
 		{name: "accepted and open", answer: hq.ChangeOpen},
 		{name: "explicit unknown", answer: hq.InventoryBranchUnknown},
-		{name: "no answer despite recent merge"},
+		{name: "never reported, merged", unreported: hq.ChangeMerged, release: true},
+		{name: "never reported, merged before it was taken", unreported: hq.ChangeMerged, settledAt: "2026-10-25T09:59:59.5Z"},
+		{name: "never reported, open", unreported: hq.ChangeOpen},
+		{name: "never reported, no change", unreported: "none"},
 		{name: "HQ unavailable", answer: hq.ChangeMerged, hqDown: true},
 		{name: "HQ unavailable at confirmation", answer: hq.ChangeMerged, downAtConfirm: true},
 		{name: "unsaved work at the merged head", answer: hq.ChangeMerged, dirty: true},
@@ -89,9 +96,12 @@ func TestLeaseRelease_LRSettled_ReleasesOnlyTheAnsweredHead(t *testing.T) {
 				}
 			}
 			state := hq.MateFacts{Rev: 12, AppID: &app}
-			if tc.answer == "" {
-				state.Changes = []hq.MateChange{{Branch: branch, State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: repo, Head: &head}}}}
-			} else {
+			switch tc.unreported {
+			case "none":
+			case hq.ChangeMerged, hq.ChangeOpen:
+				tc.answer = tc.unreported
+				state.Changes = []hq.MateChange{{Branch: branch, State: tc.unreported, UpdatedAt: "2026-10-25T10:00:00.5Z", Repos: []hq.ChangeRepo{{Repo: repo, Head: &head}}}}
+			default:
 				answer := hq.InventoryBranch{Repo: repo, Branch: branch, State: tc.answer}
 				if tc.answer != hq.InventoryBranchUnknown {
 					answer.Head = &head

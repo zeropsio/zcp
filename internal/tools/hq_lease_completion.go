@@ -171,7 +171,7 @@ func releaseSettledLeases(
 	}
 	var lines []string
 	for _, group := range leaseGroupsOnHQ(stateDir, *appID) {
-		answer, err := frame.InventoryBranch(group.repo, group.branch)
+		answer, err := settledAnswer(frame, group.repo, group.branch)
 		if err != nil {
 			continue
 		}
@@ -198,7 +198,7 @@ func releaseSettledLeases(
 			if err != nil || currentApp == nil || *currentApp != *appID {
 				return false
 			}
-			latest, err := read.InventoryBranch(group.repo, group.branch)
+			latest, err := settledAnswer(read, group.repo, group.branch)
 			if err != nil {
 				return false
 			}
@@ -234,6 +234,27 @@ func releaseSettledLeases(
 		}
 	}
 	return append(lines, releaseOrphanCallers(ctx, stateDir, *appID, release)...)
+}
+
+// settledAnswer is what HQ says of the Mate's branch in repo: its inventory
+// answer, or, for a branch the Mate never reported, its newest change there
+// once merged or closed. A parked or slow copy keeps its branch out of the
+// report, and HQ answers only what was reported.
+func settledAnswer(read hq.MateRead, repo, branch string) (*hq.InventoryBranch, error) {
+	answer, err := read.InventoryBranch(repo, branch)
+	if err != nil || answer != nil {
+		return answer, err
+	}
+	change, err := read.ChangeOn(repo, branch)
+	if err != nil || change == nil || (change.State != hq.ChangeMerged && change.State != hq.ChangeClosed) {
+		return nil, err
+	}
+	at, _ := change.In(repo)
+	head := at.LandedHead
+	if head == nil {
+		head = at.Head
+	}
+	return &hq.InventoryBranch{Repo: repo, Branch: branch, State: change.State, Head: head}, nil
 }
 
 // maybeTakenAfter reports whether the agent may have taken the copy when the
@@ -554,7 +575,7 @@ func followLeaseSettlement(ctx context.Context, d devGitDeps, self func() hq.Mat
 		return []string{read.Standing()}
 	}
 	lines := releaseSettledLeases(ctx, d.stateDir, read, func() hq.MateRead {
-		return hqc.ReadMate(hq.MatePartInventoryBranches)
+		return hqc.ReadMate(hq.MatePartChanges, hq.MatePartInventoryBranches)
 	}, d.release, true)
 	if d.client != nil && d.ssh != nil {
 		if err := pruneSettledBranches(ctx, d, hqc.Address(), read); err != nil {
@@ -586,7 +607,7 @@ func acquireSettlement(deps ops.LeaseDeps, rt runtime.Info) func(ctx context.Con
 	read := func(parts ...hq.MatePart) hq.MateRead { return hqIdentity(rt).ReadMate(parts...) }
 	return func(ctx context.Context, repo, branch string) {
 		releaseSettledLeases(ctx, deps.StateDir, read(hq.MatePartRepos, hq.MatePartChanges, hq.MatePartInventoryBranches), func() hq.MateRead {
-			return read(hq.MatePartInventoryBranches)
+			return read(hq.MatePartChanges, hq.MatePartInventoryBranches)
 		}, releaseOthers(release, repo, branch), false)
 	}
 }

@@ -125,25 +125,40 @@ func TestGroupRecipe_RPWaitStage_OneStageOfAPairWaitsAlone(t *testing.T) {
 	if outcome.Change != 0 || len(outcome.Required) != 0 {
 		t.Errorf("the pass = %+v, want nothing proposed or required of the part main builds", outcome)
 	}
-	if answer, text := lab.proposeService(client, "workerstage"); answer != nil || !strings.Contains(text, "has no setup") {
+	// The first recipe holds the pair without the waiting stage.
+	first := newRecipeLab(t)
+	first.hq.unbornRecipe()
+	client = addWorker(t, first)
+	first.hq.landOnMain("appdev", map[string]string{"zerops.yaml": setupsYAML("api", "prod")})
+	if outcome = first.proposeRecipe(client); outcome.Change != 1 {
+		t.Fatalf("the first recipe was not proposed: %+v", outcome)
+	}
+	if len(tiersListing(first, recipeBranch(1), "app")) == 0 || len(tiersListing(first, recipeBranch(1), "worker")) != 0 {
+		t.Errorf("the first recipe = %+v, want the app without its waiting worker", outcome)
+	}
+	if answer, text := lab.proposeService(recipeReconcileClient(workerStage), "workerstage"); answer != nil || !strings.Contains(text, "has no setup") {
 		t.Errorf("service=workerstage = %s, want why it waits", text)
 	}
 }
 
 // The dev half's setup is named again in a Draft, so main lacks the new name:
 // the running part stays in the recipe and nothing is proposed.
-// witness: internal/tools/hq_recipe_waiting.go | if !r.DevPool && !runs && waits( → if !r.DevPool && waits(
+// witness: internal/tools/hq_recipe_waiting.go | if !r.DevPool && !runs && waits( → if !r.DevPool && (runs || !runs) && waits(
 // witness: internal/tools/hq_recipe_waiting.go | case carried.host(at, host) || → case
 func TestGroupRecipe_RPWaitCarried_ASetupNamedAgainLeavesNoRunningPartOut(t *testing.T) {
 	requireGitForLab(t)
 	t.Parallel()
 	lab, _ := newPartsLab(t)
 	lab.hq.landOnMain("appdev", map[string]string{"zerops.yaml": setupsYAML("prod")})
+	mateTier := hq.RecipeTierPaths[hq.RecipeTierMate]
 	for _, named := range []struct {
 		what   string
 		rename func(m *workflow.ServiceMeta)
 	}{
 		{"the dev half's", func(m *workflow.ServiceMeta) { m.PrimarySetupName = "devnext" }},
+		{"the dev half's, on a dev half main does not know,", func(*workflow.ServiceMeta) {
+			lab.hq.landOnMain(hq.RecipeRepo, map[string]string{mateTier: strings.ReplaceAll(lab.hq.recipeFiles("main")[mateTier], "hostname: appdev\n", "hostname: appolddev\n")})
+		}},
 		{"the stage's too", func(m *workflow.ServiceMeta) { m.Stages[0].SetupName = "prodnext" }},
 	} {
 		if err := workflow.UpdateServiceMeta(lab.stateDir, "appdev", func(m *workflow.ServiceMeta) error {
