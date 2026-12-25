@@ -8,8 +8,8 @@ import (
 	"github.com/zeropsio/zcp/internal/links"
 )
 
-// witness: internal/ops/deploy_source.go | DevServersJSON: devServers, PageFile: pageFile, Tree: tree} → DevServersJSON: devServers, Tree: tree}
-// witness: internal/ops/deploy_source.go | DevServersJSON: devServers, PageFile: pageFile}, nil → DevServersJSON: devServers}, nil
+// witness: internal/ops/deploy_source.go | DevServersJSON: devServers, PageFile: pageFile, Tree: tree} → DevServersJSON: devServers, PageFile: pageFile[:0], Tree: tree}
+// witness: internal/ops/deploy_source.go | DevServersJSON: devServers, PageFile: pageFile}, nil → DevServersJSON: devServers, PageFile: pageFile[:0]}, nil
 func TestDeploySource_PWPageFile_ACommitAndAMergedCandidateCarryTheirTreesPages(t *testing.T) {
 	t.Parallel()
 	source := t.TempDir()
