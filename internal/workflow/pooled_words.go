@@ -58,6 +58,8 @@ type BirthDraft struct {
 	// Pageless is a Draft whose every part is internal-only: no address is
 	// promised for it.
 	Pageless bool `json:"pageless,omitempty"`
+	// Closed are the parts born with no public address.
+	Closed []string `json:"closed,omitempty"`
 	// Trunk is PooledBirth.Trunk.
 	Trunk string `json:"trunk,omitempty"`
 }
@@ -70,7 +72,40 @@ func (p *ServicePlan) birthDraft() *BirthDraft {
 	pageless := len(p.Targets) > 0 && !slices.ContainsFunc(p.Targets, func(t BootstrapTarget) bool {
 		return t.Runtime.PublicAccess != string(topology.PublicAccessNone)
 	})
-	return &BirthDraft{Number: p.Birth.Draft, MainEmpty: p.Birth.MainEmpty, OnGitHub: p.Birth.OnGitHub, Pageless: pageless, Trunk: p.Birth.Trunk}
+	return &BirthDraft{Number: p.Birth.Draft, MainEmpty: p.Birth.MainEmpty, OnGitHub: p.Birth.OnGitHub, Pageless: pageless, Closed: p.closedParts(), Trunk: p.Birth.Trunk}
+}
+
+// closedParts are the plan's parts it gives no public address.
+func (p *ServicePlan) closedParts() []string {
+	var closed []string
+	for _, t := range p.Targets {
+		if t.Runtime.PublicAccess != string(topology.PublicAccessNone) {
+			continue
+		}
+		part := t.Runtime.DevHostname
+		if _, name, ok := StageOfPool(part); ok {
+			part = name
+		}
+		closed = append(closed, part)
+	}
+	return closed
+}
+
+// closedWords tell the person which parts nobody outside can open, so a part
+// something of theirs calls is not found closed by its failing; "" for none.
+func closedWords(closed []string) string {
+	if len(closed) == 0 {
+		return ""
+	}
+	quoted := make([]string, len(closed))
+	for i, part := range closed {
+		quoted[i] = "`" + part + "`"
+	}
+	it := "it"
+	if len(closed) > 1 {
+		it = "them"
+	}
+	return " Only the app itself reaches " + andList(quoted) + ", nobody outside can. If something else should call " + it + " too, tell me and I open " + it + "."
 }
 
 // BornOnDraft is the birth of a pair of this Mate on Draft number; nil when
@@ -130,12 +165,12 @@ func (d BirthDraft) FirstWords() string {
 	if d.OnGitHub {
 		look += " It goes to GitHub as a pull request."
 	}
-	return first + "\n\n" + look + " Once it is on " + trunk + ", it runs from there" + then
+	return first + "\n\n" + look + " Once it is on " + trunk + ", it runs from there" + then + closedWords(d.Closed)
 }
 
 // servedWords are the message about code main runs as it is, each part at its
 // address; addresses maps a stage to it, and a stage without one has no page.
-func servedWords(served []PooledStage, addresses map[string]string, onGitHub bool, trunk string) string {
+func servedWords(served []PooledStage, addresses map[string]string, closed []string, onGitHub bool, trunk string) string {
 	where := "It is on " + trunk + " now."
 	if onGitHub {
 		where = "It is on " + trunk + " in your GitHub repository."
@@ -173,7 +208,7 @@ func servedWords(served []PooledStage, addresses map[string]string, onGitHub boo
 		second = append(second, "What you add to "+trunk+" on GitHub builds here by itself.")
 	}
 	second = append(second, nextIsADraft)
-	return runs + " " + where + " " + nothingToApprove + "\n\n" + strings.Join(second, " ")
+	return runs + " " + where + " " + nothingToApprove + closedWords(closed) + "\n\n" + strings.Join(second, " ")
 }
 
 // andList joins items as a sentence lists them.
@@ -282,6 +317,9 @@ func PooledClosing(plan *ServicePlan, urls []RuntimeURL, unresolved []string) st
 		return "No stage is known to run the person's code: give them no address and never say it runs before you opened it and saw it. `zerops_discover` names each stage's state."
 	}
 
+	servedClosed := slices.DeleteFunc(plan.closedParts(), func(part string) bool {
+		return !slices.ContainsFunc(served, func(s PooledStage) bool { return s.Part == part })
+	})
 	var sb strings.Builder
 	if len(unread) > 0 {
 		fmt.Fprintf(&sb, "Read the address of %s first: it is not listed below yet (`zerops_discover`). ", andList(unread))
@@ -291,7 +329,7 @@ func PooledClosing(plan *ServicePlan, urls []RuntimeURL, unresolved []string) st
 	} else {
 		sb.WriteString("This is")
 	}
-	sb.WriteString(" your whole message to the person:\n\n" + Quoted(servedWords(served, addresses, onGitHub, trunk)) + "\n\n" + personWordsRules(trunk))
+	sb.WriteString(" your whole message to the person:\n\n" + Quoted(servedWords(served, addresses, servedClosed, onGitHub, trunk)) + "\n\n" + personWordsRules(trunk))
 	if len(waiting) > 0 {
 		fmt.Fprintf(&sb, " Between its two paragraphs say in one sentence what does not run yet and why, and that you are fixing it in a Draft: %s. Then fix it in this turn on a lease's branch.", andList(not))
 	}

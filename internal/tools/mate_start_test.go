@@ -31,7 +31,9 @@ func (f *pooledPlanFixture) startCall(t *testing.T, engine *workflow.Engine, inp
 func shortParts(names ...string) []workflow.BootstrapTarget {
 	plan := make([]workflow.BootstrapTarget, 0, len(names))
 	for _, n := range names {
-		plan = append(plan, workflow.BootstrapTarget{Runtime: workflow.RuntimeTarget{DevHostname: n + "pool", Type: "nodejs@22"}})
+		plan = append(plan, workflow.BootstrapTarget{Runtime: workflow.RuntimeTarget{
+			DevHostname: n + "pool", Type: "nodejs@22", PublicAccess: string(topology.PublicAccessSubdomain),
+		}})
 	}
 	return plan
 }

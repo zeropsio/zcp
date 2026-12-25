@@ -319,7 +319,7 @@ func pooledPlanRows(stood standupResponse) []pooledPlanRow {
 // birth already did their work, so one call answers the finished bootstrap.
 func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, schemas *schema.Schemas, input WorkflowInput, steps bootstrapSteps, birth *pooledBirth) *mcp.CallToolResult {
 	client, projectID, rt := steps.client, steps.projectID, steps.rt
-	parts, repository, pe := checkPooledPlan(input, schemas, rt.MateEnabled)
+	parts, repository, pe := checkPooledPlan(input, schemas, rt.MateEnabled, engine.StateDir())
 	if pe != nil {
 		return convertError(pe, WithRecoveryStatus())
 	}
@@ -396,7 +396,7 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, schemas 
 	if err != nil {
 		return convertError(pooledPlanUnfinished(err), WithRecoveryStatus())
 	}
-	resp.Message = strings.TrimSpace(pooledPlanStoodLine(mate.StandupHeadline(stood.StandUp), rows, birth.draft) + birth.called + historyLandedLine(repository, birth.history, birth.file) + " " + resp.Message)
+	resp.Message = strings.TrimSpace(pooledPlanStoodLine(mate.StandupHeadline(stood.StandUp), rows, birth.draft) + closedLine(parts) + birth.called + historyLandedLine(repository, birth.history, birth.file) + " " + resp.Message)
 	return jsonResult(pooledPlanResponse{
 		bootstrapResponse: bootstrapResponse{BootstrapResponse: resp, Envelope: freshEnvelope(ctx, engine.StateDir(), client, projectID, rt)},
 		Parts:             rows,
@@ -406,7 +406,7 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, schemas 
 
 // checkPooledPlan is a Mate's plan read before anything is recorded: its
 // parts and the one HQ repository they share, or why it cannot be taken.
-func checkPooledPlan(input WorkflowInput, schemas *schema.Schemas, inMate bool) (parts []pooledPlanPart, repository string, refused *platform.PlatformError) {
+func checkPooledPlan(input WorkflowInput, schemas *schema.Schemas, inMate bool, stateDir string) (parts []pooledPlanPart, repository string, refused *platform.PlatformError) {
 	if pe := matePooledPlanError(input.Plan, inMate); pe != nil {
 		return nil, "", pe
 	}
@@ -419,6 +419,9 @@ func checkPooledPlan(input WorkflowInput, schemas *schema.Schemas, inMate bool) 
 		return nil, "", pe
 	}
 	parts = pooledPartsFromPlan(input.Plan)
+	if pe := unsaidAccess(parts, stateDir); pe != nil {
+		return nil, "", pe
+	}
 	repository = pooledPlanRepository(input.Repository, parts)
 	if repository == "" {
 		return nil, "", platform.NewPlatformError(
@@ -427,6 +430,48 @@ func checkPooledPlan(input WorkflowInput, schemas *schema.Schemas, inMate bool) 
 			"Re-submit the same plan with repository=\"<name>\", the HQ repository its parts share; parts of different repositories are planned in separate bootstraps.")
 	}
 	return parts, repository, nil
+}
+
+// unsaidAccess refuses a plan of parts beside each other that leaves open who
+// calls one of them: a part with an HTTP port opens to the internet by
+// default, so one only the others call would answer anybody because nobody
+// said otherwise. A part alone in the project keeps the default, being what
+// people open; records that do not read count as parts beside it.
+func unsaidAccess(parts []pooledPlanPart, stateDir string) *platform.PlatformError {
+	beside := len(parts) > 1
+	if !beside {
+		metas, err := workflow.ListServiceMetas(stateDir)
+		beside = err != nil || slices.ContainsFunc(metas, func(m *workflow.ServiceMeta) bool {
+			return m.Hostname != parts[0].pool && !slices.Contains(m.StageHostnames(), parts[0].stage)
+		})
+	}
+	var unsaid []string
+	for _, p := range parts {
+		if p.publicAccess == "" || p.publicAccess == string(topology.PublicAccessAuto) {
+			unsaid = append(unsaid, p.pool)
+		}
+	}
+	if !beside || len(unsaid) == 0 {
+		return nil
+	}
+	return platform.NewPlatformError(platform.ErrInvalidParameter,
+		fmt.Sprintf("Plan validation failed: the app has several parts and the plan does not say who calls %s. Nothing was touched.", strings.Join(unsaid, ", ")),
+		"Read in the code who calls each part, then send the same plan with publicAccess in its runtime: \"subdomain\" for one a browser or anything outside the project calls (a page, an API the page's own script calls, a webhook), \"none\" for one only the other parts' servers call and for a worker. Where neither the code nor the person says it, \"none\", and tell the person.")
+}
+
+// closedLine is what the plan's answer says of its parts with no public
+// address; "" for none.
+func closedLine(parts []pooledPlanPart) string {
+	var closed []string
+	for _, p := range parts {
+		if p.publicAccess == string(topology.PublicAccessNone) {
+			closed = append(closed, p.part)
+		}
+	}
+	if len(closed) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" No public address, as planned: %s. Where the code did not settle who calls it, the person must read in your message that nobody outside can open it and that you open it when they say so.", strings.Join(closed, ", "))
 }
 
 // finishPooledPlan completes the steps left after a pooled plan's discover,

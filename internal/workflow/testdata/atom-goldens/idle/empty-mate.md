@@ -34,7 +34,11 @@ types or its names. The same call sent again goes on where it stopped.
   pages a build makes take `ubuntu/nodejs@24` with `"stageType": "ubuntu/static@1.0"`;
   PHP takes `ubuntu/php-nginx@<version>`. A version Zerops lacks is refused with
   those it has.
-- **Internal only**: `"publicAccess": "none"` in `runtime`.
+- **Who calls it**: with several parts, or one beside a part that runs, each
+  `runtime` says `publicAccess`, as its code shows: `"subdomain"` for a part a
+  browser or anything outside calls (a page, an API the page's own script calls,
+  a webhook), `"none"` for one only the other parts' servers call, and a worker.
+  Where neither the code nor the person says it: `"none"`, and tell them.
 
 Every part runs in two or more containers from its first Preview on, and a
 deploy replaces them all: what must last or be shared lives in a service of

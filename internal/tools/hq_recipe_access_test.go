@@ -71,7 +71,7 @@ func newLandedRecipeLab(t *testing.T) *hqLab {
 
 // witness: internal/tools/hq_recipe_links.go | outcome, proposed := recipeWithAccess(ctx, comp, outcome) → proposed := false
 // witness: internal/tools/hq_recipe_access.go | name := tierHostname(tierHosts, file.Path, o.host) → name := o.host
-func TestGroupRecipe_NPAccess_APartClosedLaterIsClosedInEveryTier(t *testing.T) {
+func TestGroupRecipe_NPAccessLater_APartClosedLaterIsClosedInEveryTier(t *testing.T) {
 	t.Parallel()
 	lab := newLandedRecipeLab(t)
 	main := lab.hq.recipeFiles("main")

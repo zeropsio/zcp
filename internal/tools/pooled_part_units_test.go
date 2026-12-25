@@ -112,6 +112,7 @@ func pooledParts(names ...string) []workflow.BootstrapTarget {
 	for _, n := range names {
 		plan = append(plan, workflow.BootstrapTarget{Runtime: workflow.RuntimeTarget{
 			DevHostname: n + "pool", ExplicitStage: n + "stage", Type: "nodejs@22", BootstrapMode: topology.PlanModeStandard,
+			PublicAccess: string(topology.PublicAccessSubdomain),
 		}})
 	}
 	return plan
@@ -781,6 +782,57 @@ func TestPooledPlan_PPPublic_ThePlansIntentReachesThePool(t *testing.T) {
 				t.Errorf("the stand-up's pair carries publicAccess %q, want %q: the pool is recorded with another intent than the plan's", got, tt.publicAccess)
 			}
 		})
+	}
+}
+
+// PP-WHOCALLS — see pooled_part_SENTENCES.md.
+// witness: internal/tools/pooled_part.go | beside := len(parts) > 1 → beside := false
+// witness: internal/tools/pooled_part.go | p.publicAccess == "" || p.publicAccess == string(topology.PublicAccessAuto) → p.publicAccess == ""
+// witness: internal/tools/pooled_part.go | return m.Hostname != parts[0].pool && → return m.Hostname == parts[0].pool &&
+func TestPooledPlan_PPWhoCalls_PartsBesideEachOtherSayWhoCallsThem(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name    string
+		access  []string // of web, api
+		running string   // a part the project runs already
+		refused string
+	}{
+		{name: "neither says", access: []string{"", ""}, refused: "who calls webpool, apipool"},
+		{name: "the api leaves it to the default", access: []string{"subdomain", "auto"}, refused: "who calls apipool"},
+		{name: "both say", access: []string{"subdomain", "none"}},
+		{name: "alone in the project", access: []string{""}},
+		{name: "a part joins one that runs", access: []string{""}, running: "api", refused: "who calls webpool"},
+		{name: "the same part sent again", access: []string{""}, running: "web"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newPooledPlanFixture(t)
+			if tt.running != "" {
+				writePoolPair(t, f.dir, tt.running)
+			}
+			plan := pooledParts([]string{"web", "api"}[:len(tt.access)]...)
+			for i, access := range tt.access {
+				plan[i].Runtime.PublicAccess = access
+			}
+			_, _, pe := checkPooledPlan(WorkflowInput{Plan: plan, Repository: "shop"}, nil, true, f.dir)
+			switch {
+			case tt.refused == "" && pe != nil:
+				t.Fatalf("refused: %v", pe)
+			case tt.refused != "" && (pe == nil || !strings.Contains(pe.Message, tt.refused+".")):
+				t.Fatalf("refusal = %v, want one naming %q: a part only the others call opens to anybody", pe, tt.refused)
+			}
+		})
+	}
+}
+
+// writePoolPair records part's pool with its stage as a pair of this Mate.
+func writePoolPair(t *testing.T, dir, part string) {
+	t.Helper()
+	if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{
+		Hostname: part + "pool", Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: part + "stage"}},
+		BootstrappedAt: "2026-12-24", DevPool: &workflow.DevPoolRef{ServiceID: part + "-id"},
+	}); err != nil {
+		t.Fatalf("write %s's record: %v", part, err)
 	}
 }
 

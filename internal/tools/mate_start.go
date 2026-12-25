@@ -61,7 +61,7 @@ func handleMateStart(ctx context.Context, engine *workflow.Engine, input Workflo
 		schemas = steps.schemaCache.Get(ctx)
 	}
 	input.Plan = completedMatePlan(input.Plan)
-	_, repository, pe := checkPooledPlan(input, schemas, steps.rt.MateEnabled)
+	_, repository, pe := checkPooledPlan(input, schemas, steps.rt.MateEnabled, engine.StateDir())
 	if pe != nil {
 		return convertError(pe, WithRecoveryStatus())
 	}

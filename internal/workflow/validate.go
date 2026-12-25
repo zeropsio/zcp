@@ -192,7 +192,7 @@ type RuntimeTarget struct {
 	// the default one-time subdomain auto-enable. "domain" is DERIVE-ONLY
 	// (adopt sets it from observed custom domains) and is rejected here by
 	// ValidateBootstrapTargets — an agent-authored plan cannot request it.
-	PublicAccess string `json:"publicAccess,omitempty" jsonschema:"auto (default) | subdomain | none = internal-only, never public. Other values are rejected."`
+	PublicAccess string `json:"publicAccess,omitempty" jsonschema:"auto (default) | subdomain | none = internal-only, never public. Other values are rejected. In a Mate each of several parts says subdomain (a browser or anything outside calls it) or none (only the other parts' servers do)."`
 	// ClosedHalves are the pair's services the recipe's tier keeps closed:
 	// their record is none whatever PublicAccess says of the pair. Only the
 	// stand-up's adopt sets it.

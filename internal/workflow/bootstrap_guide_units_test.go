@@ -164,6 +164,7 @@ func TestBootstrapGuide_BGPooled_ClosingSaysWhatWasBuiltWhere(t *testing.T) {
 
 // BG-CLOSING — see bootstrap_guide_SENTENCES.md.
 // witness: internal/workflow/pooled_words.go | placeholder = true → placeholder = false
+// witness: internal/workflow/pooled_words.go | nothingToApprove + closedWords(closed) → nothingToApprove
 // witness: internal/workflow/pooled_words.go | if born.MainEmpty { → if !born.MainEmpty {
 // witness: internal/workflow/pooled_words.go | cmp.Or(p.Birth.Trunk, defaultTrunk) → defaultTrunk
 func TestBootstrapGuide_BGClosing_ThePersonIsToldWhereTheirCodeRuns(t *testing.T) {
@@ -194,6 +195,8 @@ func TestBootstrapGuide_BGClosing_ThePersonIsToldWhereTheirCodeRuns(t *testing.T
 			want: []string{"code is on trunk and does not run yet", "The code is on trunk, but"}, never: []string{" main"}},
 		{name: "several parts, one with no page", plan: ServicePlan{Birth: &PooledBirth{Stages: []PooledStage{stage("web", StageShowsMain, ""), stage("api", StageShowsMain, ""), stage("worker", StageShowsMain, "")}}},
 			want: []string{"Done, it runs: `api` at [this address](https://api.example), `web`, which has no page, and `worker`, which has no page. It is on main now.", "The address stays"}},
+		{name: "a part planned closed", plan: ServicePlan{Targets: []BootstrapTarget{{Runtime: RuntimeTarget{DevHostname: "apppool", PublicAccess: "subdomain"}}, {Runtime: RuntimeTarget{DevHostname: "webpool", PublicAccess: "none"}}}, Birth: &PooledBirth{Stages: []PooledStage{runs, stage("web", StageShowsMain, "")}}},
+			want: []string{"`web`, which has no page", "nothing to approve. Only the app itself reaches `web`, nobody outside can. If something else should call it too, tell me and I open it.\n"}},
 		{name: "one of two does not run", plan: ServicePlan{Birth: &PooledBirth{Stages: []PooledStage{runs, stage("api", "", "it lacks a database.")}}},
 			want: []string{"Done, it runs at [this address](https://app.example)", "`api` (it lacks a database)", "fix it in this turn"}, never: []string{"end your turn"}},
 		{name: "none runs", plan: ServicePlan{Birth: &PooledBirth{Stages: []PooledStage{stage("app", "", "it lacks a database.")}}},
@@ -235,6 +238,7 @@ func TestBootstrapGuide_BGClosing_ThePersonIsToldWhereTheirCodeRuns(t *testing.T
 
 // BG-FIRSTDRAFT — see bootstrap_guide_SENTENCES.md.
 // witness: internal/workflow/pooled_words.go | trunk := d.TrunkName() → trunk := defaultTrunk
+// witness: internal/workflow/pooled_words.go | + then + closedWords(d.Closed) → + then
 // witness: internal/workflow/bootstrap_outputs.go | meta.BornOnDraft = existing.BornOnDraft → meta.BornOnDraft = nil
 func TestBootstrapGuide_BGFirstDraft_ThePairKeepsTheDraftItWasBornOn(t *testing.T) {
 	t.Parallel()
@@ -246,6 +250,7 @@ func TestBootstrapGuide_BGFirstDraft_ThePairKeepsTheDraftItWasBornOn(t *testing.
 		{BirthDraft{Number: 2, OnGitHub: true}, "Done, it runs in Draft #2. The main branch of your GitHub repository is as it was. The Draft adds the settings it runs with here.\n\nHave a look at it. It goes to GitHub as a pull request. Once it is on main, it runs from there, at a new address that stays and that you can send on."},
 		{BirthDraft{Number: 2, OnGitHub: true, Trunk: "trunk"}, "Done, it runs in Draft #2. The trunk branch of your GitHub repository is as it was. The Draft adds the settings it runs with here.\n\nHave a look at it. It goes to GitHub as a pull request. Once it is on trunk, it runs from there, at a new address that stays and that you can send on."},
 		{BirthDraft{Number: 1, Pageless: true}, "Done, it runs in Draft #1. Your code is on main as it was. The Draft adds the settings it runs with here.\n\nIt has no page to open. Once it is on main, it runs from there."},
+		{BirthDraft{Number: 1, Closed: []string{"api", "mail"}}, "Done, it runs in Draft #1. Your code is on main as it was. The Draft adds the settings it runs with here.\n\nHave a look at it. Once it is on main, it runs from there, at a new address that stays and that you can send on. Only the app itself reaches `api` and `mail`, nobody outside can. If something else should call them too, tell me and I open them."},
 		{BirthDraft{Number: 1, OnGitHub: true, MainEmpty: true}, "Done, it runs in Draft #1. The repository was empty, so there is nothing on main yet.\n\nHave a look at it. It goes to GitHub as a pull request. Once it is on main, it runs from there, at a new address that stays and that you can send on."},
 	} {
 		if got := tc.birth.FirstWords(); got != tc.want {
