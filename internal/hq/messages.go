@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"time"
 )
 
 // A Mate messages its person's other Mates through HQ (docs/spec-mate.md
@@ -29,6 +30,16 @@ type Peer struct {
 	OwnerName   string `json:"ownerName"`
 	// Computer is a Mate's that is not Awake, nil where HQ gave none.
 	Computer *MateComputer `json:"computer,omitempty"`
+	// Limit is the usage limit an Awake Mate is held at now, nil for none
+	// and from an older HQ.
+	Limit *MateLimit `json:"limit,omitempty"`
+}
+
+// MateLimit is a usage limit of its agent that holds a Mate: what waits for
+// it goes on once it resets.
+type MateLimit struct {
+	// ResetsAt is when, nil where the provider does not say.
+	ResetsAt *time.Time `json:"resetsAt,omitempty"`
 }
 
 // MateComputer is what Zerops said of a Mate's computer at HQ's answer: the
@@ -107,6 +118,8 @@ type SentMessage struct {
 	Delivery string    `json:"delivery"`
 	// Computer is the asked Mate's, as a Peer's.
 	Computer *MateComputer `json:"computer,omitempty"`
+	// Limit is the asked Mate's, as a Peer's.
+	Limit *MateLimit `json:"limit,omitempty"`
 }
 
 // Why HQ lists a Mate as unreached.

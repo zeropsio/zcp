@@ -5562,7 +5562,7 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
   after them the unreached Mates HQ answers, apart: those whose ask waits for a person's Send
   (`reason: "send"`), then those not askable from here (`"owner_only"`, and every one an HQ without
   `reason` lists), each with HQ's words on why and the way on. The state is the first of these that holds: "needs an update" (it is
-  below HQ's version floor, §2.8e *Which Mate HQ serves*), its computer's word where its link to HQ is closed ("stopped", "being stopped", "starting", "restarting", "running, but out of HQ's reach", or "not running or out of reach" without `computer`; one Zerops says does not run is told so before an update it needs), "its owner not signed in" (no login
+  below HQ's version floor, §2.8e *Which Mate HQ serves*), its computer's word where its link to HQ is closed ("stopped", "being stopped", "starting", "restarting", "running, but out of HQ's reach", or "not running or out of reach" without `computer`; one Zerops says does not run is told so before an update it needs), "awake, at its usage limit until …" (`limit`, HQ's word of when a running Mate's usage limit resets, in UTC; an ask to it is kept and it gets to it then), "its owner not signed in" (no login
   of it has the owner as its present signer), else "awake". HQ's peers do not mark the person's
   Chief, so zcp names the peer whose project the `chief` of the Mate's state (§2.8) names as "your
   person's Chief"; no state heard marks none.

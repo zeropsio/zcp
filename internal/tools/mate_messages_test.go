@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -169,6 +170,27 @@ func TestSentWords_MMAway_AMateWithNoLiveLinkIsNeverSaidToWake(t *testing.T) {
 		if said := sentWords(hq.SentMessage{Delivery: delivery, Computer: c.computer}); !strings.Contains(said, c.until) {
 			t.Errorf("sentWords of %+v, %s = %q, want it to say %q", *c.computer, delivery, said, c.until)
 		}
+	}
+}
+
+// witness: internal/tools/mate_messages.go | 	if sent.Limit != nil { → 	if false {
+// witness: internal/tools/mate_messages.go | 	case p.Limit != nil: → 	case false:
+func TestSentWords_MMLimit_AMateAtItsLimitIsSaidToWaitUntilItResets(t *testing.T) {
+	t.Parallel()
+	resets := time.Date(2026, 3, 4, 16, 20, 0, 0, time.FixedZone("CET", 3600))
+	limit := &hq.MateLimit{ResetsAt: &resets}
+	const until = "at its usage limit until 2026-03-04 15:20 UTC"
+	if said := sentWords(hq.SentMessage{Delivery: hq.DeliveryNow, Limit: limit}); !strings.Contains(said, until) {
+		t.Errorf("sentWords = %q, want it to say %q", said, until)
+	}
+	if said := sentWords(hq.SentMessage{Delivery: hq.DeliveryNow}); strings.Contains(said, "limit") {
+		t.Errorf("sentWords of a Mate at no limit = %q", said)
+	}
+	if said := sentWords(hq.SentMessage{Delivery: hq.DeliveryNow, Limit: &hq.MateLimit{}}); !strings.Contains(said, "when that resets is not known") {
+		t.Errorf("sentWords of a limit without a reset = %q", said)
+	}
+	if state := peerState(hq.Peer{Awake: true, Receives: true, SignedIn: true, Limit: limit}); state != "awake, "+until {
+		t.Errorf("peerState = %q, want it awake, %s", state, until)
 	}
 }
 

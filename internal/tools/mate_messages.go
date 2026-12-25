@@ -222,8 +222,19 @@ func peerState(p hq.Peer) string {
 		return awayMate(p.Computer).state
 	case !p.SignedIn:
 		return "its owner not signed in"
+	case p.Limit != nil:
+		return "awake, " + limitWords(p.Limit)
 	}
 	return "awake"
+}
+
+// limitWords say a Mate stands at its usage limit and until when, in UTC,
+// where its provider says when.
+func limitWords(limit *hq.MateLimit) string {
+	if limit.ResetsAt == nil {
+		return "at its usage limit, and when that resets is not known"
+	}
+	return "at its usage limit until " + limit.ResetsAt.UTC().Format("2006-01-02 15:04") + " UTC"
 }
 
 // stands is whether Zerops says the computer does not run now.
@@ -481,6 +492,9 @@ func sentWords(sent hq.SentMessage) string {
 		return to + " Its owner is not signed in there. Where its project holds a token for Claude Code it can answer now, else it gets the message once its owner signs in. Its answer comes back here then." + later
 	case hq.DeliveryOnUpdate:
 		return to + " It needs an update, so it gets the message once it updates. Its answer comes back here then." + later
+	}
+	if sent.Limit != nil {
+		return to + " It is " + limitWords(sent.Limit) + ". It gets to the message by itself after that, which you tell the person. Its answer comes back here then." + later
 	}
 	return to + " Its answer comes back to this conversation as a new message after your turn; do not wait or poll for it." + later
 }
