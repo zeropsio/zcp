@@ -149,6 +149,27 @@ func AppVersionEnvVars(ctx context.Context, client platform.Client, svc platform
 	return client.GetAppVersionUserData(ctx, svc.ActiveAppVersion.ID)
 }
 
+// comingVersionEnvVars returns the yaml-baked run.envVariables of the version
+// the slim /env (env) mirrors where that is not the active one: from the start
+// of a build it names the version being built (its SYSTEM appVersionId), half
+// a minute and more before that version is active. Nil when it mirrors the
+// active one.
+func comingVersionEnvVars(ctx context.Context, client platform.Client, svc platform.ServiceStack, env []platform.ServiceEnvVar) ([]platform.ServiceEnvVar, error) {
+	if topology.IsManagedService(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) {
+		return nil, nil
+	}
+	for _, row := range env {
+		if row.Key != "appVersionId" || !row.IsSystem() {
+			continue
+		}
+		if row.Content == "" || svc.ActiveAppVersion != nil && svc.ActiveAppVersion.ID == row.Content {
+			return nil, nil
+		}
+		return client.GetAppVersionUserData(ctx, row.Content)
+	}
+	return nil, nil
+}
+
 // IsRuntimeNeverDeployed reports a runtime service no code was ever deployed
 // into (platform.ServiceStack.HasDeployedCode): no active app version yet, or
 // the placeholder a startWithoutCode import leaves ACTIVE. Its yaml-baked

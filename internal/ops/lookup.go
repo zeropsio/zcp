@@ -112,6 +112,11 @@ func fetchServiceEnvLayers(ctx context.Context, client platform.Client, serviceI
 	if err != nil {
 		return serviceEnvLayers{}, fmt.Errorf("yaml-baked env vars for %s: %w", serviceID, err)
 	}
+	coming, err := comingVersionEnvVars(ctx, client, *svc, all)
+	if err != nil {
+		return serviceEnvLayers{}, fmt.Errorf("yaml-baked env vars of the version %s is building: %w", serviceID, err)
+	}
+	yamlBaked = slices.Concat(yamlBaked, coming)
 	yamlKeys := make(map[string]struct{}, len(yamlBaked))
 	for _, v := range yamlBaked {
 		yamlKeys[v.Key] = struct{}{}

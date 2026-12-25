@@ -67,6 +67,21 @@ func branchReach(t *testing.T, client platform.Client, body, version string) Lea
 	return r
 }
 
+// BE-BUILDING — While the pool builds a version from main, a copy still gets the values its branch sets: Zerops lists the coming version's variables on the pool from the build's start, and no container has them yet.
+// witness: internal/ops/env_effective.go | if row.Key != "appVersionId" || !row.IsSystem() { → if row.Key != "" || !row.IsSystem() {
+func TestLeaseBranchEnv_BEBuilding_TheBuildingVersionsVariablesAreNotThePools(t *testing.T) {
+	t.Parallel()
+	const ref = "${db_connectionString}/${db_dbName}"
+	coming := []platform.ServiceEnvVar{{Key: "DATABASE_URL", Content: ref, Type: platform.ServiceEnvUser}}
+	client := branchClient(nil, nil).WithAppVersionUserData("v3", coming).WithServiceEnv("svc-web", []platform.ServiceEnvVar{
+		{Key: "appVersionId", Content: "v3", Type: platform.ServiceEnvSystem}, coming[0],
+	})
+	r := branchReach(t, client, branchYAML("DATABASE_URL: "+ref), "v2")
+	if want := map[string]string{"DATABASE_URL": branchEnvValue + "/db"}; !maps.Equal(r.overlay, want) {
+		t.Errorf("the copy's servers start with %v while its pool builds, want its branch's values", slices.Sorted(maps.Keys(r.overlay)))
+	}
+}
+
 // BE-SET — A copy gets each run variable its own zerops.yaml sets otherwise
 // than the version its container was created from, resolved from the services
 // and the Shared values of its project; what the two set alike is not set, so

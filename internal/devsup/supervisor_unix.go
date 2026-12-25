@@ -1178,7 +1178,9 @@ func (s *Supervisor) SetEnv(env map[string]string) error {
 
 // restartForEnv restarts, a Stagger apart, every live server whose group
 // started under another overlay than the current one, until none is left; an
-// overlay set meanwhile is picked up by the same loop.
+// overlay set meanwhile is picked up by the same loop. A server that crashed
+// under another overlay and waits for its one more start takes it now: what it
+// crashed for may be the values it lacked.
 func (s *Supervisor) restartForEnv() {
 	for i := 0; ; i++ {
 		if i > 0 {
@@ -1200,7 +1202,7 @@ func (s *Supervisor) restartOneForEnv() bool {
 	name := ""
 	if !s.closed {
 		for _, n := range slices.Sorted(maps.Keys(s.servers)) {
-			if sv := s.servers[n]; sv.g != nil && sv.desired == DesiredRunning && !maps.Equal(sv.env, s.env) {
+			if sv := s.servers[n]; (sv.g != nil || sv.retryPending && sv.taskLimit == nil) && sv.desired == DesiredRunning && !maps.Equal(sv.env, s.env) {
 				name = n
 				break
 			}

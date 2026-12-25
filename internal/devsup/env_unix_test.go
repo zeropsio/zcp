@@ -130,6 +130,27 @@ func TestSupervisor_EnvOverlay_AppliedAtEveryStart(t *testing.T) {
 	}
 }
 
+// EO-RETRY — A server that crashed before the overlay came and waits for its one more start takes it as soon as the overlay is set.
+// witness: internal/devsup/supervisor_unix.go | sv.retryPending && sv.taskLimit == nil) && → false) &&
+func TestSupervisorEnvOverlay_EORetry_ACrashedServersOneMoreStartIsNow(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.window = time.Minute
+	r.declare(Server{Name: "web", Command: "[ \"$NEEDED\" = yes ] || exit 1; exec sleep 60"})
+	s := r.supervisor()
+	s.Boot()
+	eventually(t, "web to crash without its value", func() bool {
+		return mustServer(t, s.State(), "web").Status == StatusCrashed
+	})
+	if err := s.SetEnv(map[string]string{"NEEDED": "yes"}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "web to run with its value", func() bool {
+		sv := mustServer(t, s.State(), "web")
+		return sv.Restarts == 1 && sv.Status != StatusCrashed && sv.Pid != 0
+	})
+}
+
 // zcp re-sends the overlay before every start; only a change restarts what
 // runs, each running server once, and a server that is not running is not
 // started by it.
@@ -140,10 +161,12 @@ func TestSupervisor_EnvOverlay_ChangeRestartsRunningServersOnce(t *testing.T) {
 	adm := r.envServer("admin", admin)
 	adm.Autostart = autostart(false)
 	r.declare(r.envServer("web", web), r.envServer("api", api), adm, Server{Name: "job", Command: helperCmd(t, "exit", "CODE=1")})
+	r.window = 100 * time.Millisecond
 	s := r.supervisor()
 	s.Boot()
-	eventually(t, "web and api to listen and job to crash", func() bool {
-		return listening(web) && listening(api) && mustServer(t, s.State(), "job").Status == StatusCrashed
+	eventually(t, "web and api to listen and job to crash on its one more start too", func() bool {
+		job := mustServer(t, s.State(), "job")
+		return listening(web) && listening(api) && job.Status == StatusCrashed && job.Restarts == 1 && !job.RetryPending
 	})
 	startedWith(t, r.state, "web", "env HQ_HOST unset")
 	before := s.State()
@@ -171,8 +194,8 @@ func TestSupervisor_EnvOverlay_ChangeRestartsRunningServersOnce(t *testing.T) {
 	if sv := mustServer(t, after, "admin"); sv.Status != StatusStopped || sv.StartedAt != nil || listening(admin) {
 		t.Errorf("the overlay started a stopped server: %+v", sv)
 	}
-	if sv := mustServer(t, after, "job"); sv.Status != StatusCrashed || sv.Restarts != 0 {
-		t.Errorf("the overlay started a crashed server: %+v", sv)
+	if sv := mustServer(t, after, "job"); sv.Status != StatusCrashed || sv.Restarts != 1 {
+		t.Errorf("the overlay started a server that had crashed for good: %+v", sv)
 	}
 	kept, err := ReadState(r.state)
 	if err != nil {
