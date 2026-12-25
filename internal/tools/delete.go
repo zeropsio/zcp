@@ -140,7 +140,7 @@ func finishDelete(ctx context.Context, client platform.Client, projectID, stateD
 	// Best-effort: clean up service meta after successful delete+poll.
 	if stateDir != "" && ops.ProcessOutcomeOf(finalProc.Status) == ops.ProcessFinished &&
 		(!takenUp || !nameTakenAgain(ctx, client, projectID, steps.Hostname, finalProc)) {
-		forgetStageOfSeveral(stateDir, steps.Hostname)
+		forgetStage(stateDir, steps.Hostname)
 		if delErr := workflow.DeleteServiceMeta(stateDir, steps.Hostname); delErr != nil {
 			fmt.Fprintf(os.Stderr, "zcp: delete service meta %s: %v\n", steps.Hostname, delErr)
 		}
@@ -179,18 +179,23 @@ func nameTakenAgain(ctx context.Context, client platform.Client, projectID, host
 	})
 }
 
-// forgetStageOfSeveral takes a deleted stage out of its pair when the pair
-// has others: the pair stays, one part fewer (spec-mate §2.8a.4). A pair's
-// only stage is left as it always was. Whether the group recipe's tiers still
+// forgetStage takes from the pair's record what was true of the deleted stage's
+// service alone: the verified build integration and whether it answers HTTP. A
+// stage of several leaves the pair too (spec-mate §2.8a.4), and a pair's only
+// stage stays in it. Whether the group recipe's tiers still
 // carry the part is the recipe pass's to say (recipePartSteer): status names
 // the call while they do, and nothing once a change took it out.
-func forgetStageOfSeveral(stateDir, hostname string) {
+func forgetStage(stateDir, hostname string) {
 	meta, err := workflow.FindServiceMeta(stateDir, hostname)
-	if err != nil || meta == nil || meta.Hostname == hostname || len(meta.Stages) < 2 {
+	if err != nil || meta == nil || !slices.Contains(meta.StageHostnames(), hostname) {
 		return
 	}
 	if err := workflow.UpdateServiceMeta(stateDir, meta.Hostname, func(m *workflow.ServiceMeta) error {
-		m.Stages = slices.DeleteFunc(m.Stages, func(s topology.StageRef) bool { return s.Hostname == hostname })
+		m.BuildIntegrationVerifiedAt = ""
+		delete(m.ServesHTTPByHost, hostname)
+		if len(m.Stages) > 1 {
+			m.Stages = slices.DeleteFunc(m.Stages, func(s topology.StageRef) bool { return s.Hostname == hostname })
+		}
 		return nil
 	}); err != nil {
 		fmt.Fprintf(os.Stderr, "zcp: forget stage %s of %s: %v\n", hostname, meta.Hostname, err)

@@ -341,9 +341,12 @@ var _ ops.Mounter = (*stubMounter)(nil)
 // Deleting one preview of a pair of several leaves the pair: the stage
 // leaves its Stages, the pair's meta and its other stages stay, and the
 // answer names no recipe call: the recipe pass names it while the tiers still
-// carry the part. A pair's only stage keeps today's answer.
+// carry the part. A pair's only stage stays in it. The record keeps nothing
+// that was true of the deleted service alone.
 //
 // witness: internal/tools/delete.go | waitCut: cut, Warning: steps.UnmountWarning} → waitCut: cut, Warning: "call group-recipe"}
+// witness: internal/tools/delete.go | m.BuildIntegrationVerifiedAt = "" → _ = m
+// witness: internal/tools/delete.go | delete(m.ServesHTTPByHost, hostname) → _ = hostname
 func TestDeleteTool_NPStageGone_DeletingAStageOfSeveralNamesNoRecipeCall(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -372,6 +375,8 @@ func TestDeleteTool_NPStageGone_DeletingAStageOfSeveralNamesNoRecipeCall(t *test
 			meta := &workflow.ServiceMeta{
 				Hostname: "appdev", Mode: topology.PlanModeStandard, BootstrapSession: "s1", BootstrappedAt: "2026-10-14T12:00:00Z",
 				Stages: tt.stages, HQ: &workflow.HQRepoRef{AppID: "app-1", Repo: "appdev"},
+				BuildIntegrationVerifiedAt: "2026-10-15T12:00:00Z",
+				ServesHTTPByHost:           map[string]bool{"appdev": true, tt.delete: true},
 			}
 			if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
 				t.Fatalf("WriteServiceMeta: %v", err)
@@ -393,6 +398,9 @@ func TestDeleteTool_NPStageGone_DeletingAStageOfSeveralNamesNoRecipeCall(t *test
 			}
 			if hosts := got.StageHostnames(); !slices.Equal(hosts, tt.wantStages) {
 				t.Errorf("stages = %v, want %v", hosts, tt.wantStages)
+			}
+			if got.BuildIntegrationVerifiedAt != "" || got.ServesHTTPFor(tt.delete) != nil || got.ServesHTTPFor("appdev") == nil {
+				t.Errorf("verified %q, serves HTTP %v: want only the dev service's answer kept", got.BuildIntegrationVerifiedAt, got.ServesHTTPByHost)
 			}
 			if strings.Contains(text, "group-recipe") {
 				t.Errorf("answer %s: names a recipe call the tiers may no longer need", text)

@@ -16,11 +16,7 @@ import (
 //
 // Mode-expansion path: when the plan upgrades an existing runtime's
 // bootstrapMode (dev/simple → standard) with IsExisting=true, the existing
-// ServiceMeta is merged rather than overwritten — BootstrappedAt, the
-// per-pair dimensions (CloseDeployMode + CloseDeployModeConfirmed +
-// GitPushState + RemoteURL + BuildIntegration), and FirstDeployedAt are
-// preserved so the user's prior choices and deploy history survive the
-// mode upgrade. See §9.1 of spec-workflows.md.
+// ServiceMeta stays and takes the plan's answers (mergeExistingMeta).
 func (e *Engine) writeBootstrapOutputs(state *WorkflowState) {
 	if state.Bootstrap == nil || state.Bootstrap.Plan == nil {
 		return
@@ -105,12 +101,9 @@ func (e *Engine) writeBootstrapOutputs(state *WorkflowState) {
 // writeBootstrapOutputs overwrites with full metas.
 // Only runtime services get metas — managed deps are API-authoritative.
 //
-// Expansion path: when an existing complete meta is detected for the
-// target hostname, merge in its preserved fields so the intermediate
-// (partial) write doesn't lose BootstrappedAt / CloseDeployMode /
-// GitPushState / BuildIntegration. Without this, a crash between
-// provision and close would leave the service looking like a brand-new
-// bootstrap instead of a mode-upgrade.
+// Expansion path: a complete meta recorded for the target hostname stays and
+// takes the plan's answers (mergeExistingMeta). A crash between provision and
+// close then leaves a recorded service, not a new one.
 func (e *Engine) writeProvisionMetas(state *WorkflowState) {
 	if state.Bootstrap == nil || state.Bootstrap.Plan == nil {
 		return
@@ -233,8 +226,7 @@ func firstStageHostname(stages []topology.StageRef) string {
 // writeTargetMeta is the constructive write of a target's meta, atomic under
 // .services.lock. For an existing service already recorded complete (a mode
 // expansion, or a second adoption) the read+merge+write is one critical
-// section so a concurrent dimension write isn't clobbered, and the user's
-// authored fields survive by merging the on-disk meta onto the constructed one.
+// section so a concurrent dimension write isn't clobbered.
 func writeTargetMeta(stateDir string, target BootstrapTarget, meta *ServiceMeta) error {
 	return UpsertServiceMeta(stateDir, meta.Hostname, func(m *ServiceMeta, existed bool) error {
 		if target.Runtime.IsExisting && existed && m.IsComplete() {

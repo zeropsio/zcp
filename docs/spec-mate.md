@@ -2618,7 +2618,8 @@ How zcp does it:
 - Removal. `zerops_delete` deletes a service only with the person's explicit consent: a call
   whose `consent` does not name the service is refused (`CONSENT_REQUIRED`) and deletes nothing,
   so the agent asks first. With it, a stage of a pair with several leaves `Stages[]`; a pair's
-  only stage keeps today's behaviour. The answer names no recipe call: status names it while the
+  only stage stays in it. The record keeps neither the deleted stage's HTTP answer nor the pair's
+  verified build integration, which were true of that service alone. The answer names no recipe call: status names it while the
   tiers still carry the part, and nothing once a merged change took it out.
 - Managed service. One a Draft's code reads travels with that Draft (§2.8b B-11) and is no change of
   its own: the pass is silent about it, and the call below for it is refused naming the Draft
