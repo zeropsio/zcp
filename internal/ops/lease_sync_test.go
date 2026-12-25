@@ -545,6 +545,7 @@ func TestLeaseSync_MemberNotFastForwarded_NamedNotFailed(t *testing.T) {
 // origin moved on, or its rules refused the branch — or that cannot reach
 // the source refuses the sync naming why, and no member is touched; never a
 // retry with force.
+// witness: internal/ops/lease_sync.go | (topology.HQNotNow(summary) || topology.HQNotNow(output)) → strings.Contains(summary, "Git workspace is")
 func TestLeaseSync_PushRefused_NothingFastForwarded(t *testing.T) {
 	t.Parallel()
 	ref := "refs/heads/" + syncBranch + ":refs/heads/" + syncBranch
@@ -593,6 +594,32 @@ func TestLeaseSync_PushRefused_NothingFastForwarded(t *testing.T) {
 			wantMsg:   []string{"hqpool-3", "Git workspace is full, try again in a minute"},
 			wantSugg:  []string{"sync the same branch", "zerops_lease action=sync lease=hqpool-3"},
 			notInSugg: "branch of your own",
+		},
+		{
+			name: "HQ's box does not answer the push now",
+			repo: leaseHQRepo,
+			answer: func(t *testing.T) syncAnswer {
+				t.Helper()
+				out := "@@zcp-sync commit " + syncTo + "\nTo " + leaseHQRepo + "\n!\t" + ref + "\t[remote rejected] (repo_unavailable: The repository's box did not answer, try again in a minute)\nDone\n"
+				return syncAnswer{out: out, err: sshFailure(out, exitError(t, 1))}
+			},
+			code:      platform.ErrSSHDeployFailed,
+			wantMsg:   []string{"hqpool-3", "HQ cannot take branch", "did not answer"},
+			wantSugg:  []string{"sync the same branch", "zerops_lease action=sync lease=hqpool-3"},
+			notInSugg: "branch of your own",
+		},
+		{
+			name: "HQ does not serve the repository before the push",
+			repo: leaseHQRepo,
+			answer: func(t *testing.T) syncAnswer {
+				t.Helper()
+				out := "@@zcp-sync commit " + syncTo + "\nremote: repo_unavailable: The repository's box did not answer, try again in a minute\nfatal: unable to access '" + leaseHQRepo + "/': The requested URL returned error: 503\n"
+				return syncAnswer{out: out, err: sshFailure(out, exitError(t, 128))}
+			},
+			code:      platform.ErrSSHDeployFailed,
+			wantMsg:   []string{"hqpool-3", "HQ cannot take branch"},
+			wantSugg:  []string{"sync the same branch"},
+			notInSugg: "url",
 		},
 		{
 			name: "the source does not answer ssh",

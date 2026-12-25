@@ -818,6 +818,9 @@ func classifyCheckoutFailure(err error, onHQ bool) (code, suggestion string) {
 		out = strings.ToLower(sshErr.Output)
 	}
 	switch {
+	case onHQ && topology.HQNotNow(out):
+		return platform.ErrSSHDeployFailed,
+			"HQ does not serve the repository for now: nothing is wrong with its address, the branch or the credential. Wait a minute, then make the same call again"
 	case containsAny(out, "could not read username", "could not read password", "terminal prompts disabled"):
 		if onHQ {
 			return platform.ErrPrerequisiteMissing, hqLeaseCredentialSuggestion("git asked for a credential and nothing answered it: that git ran outside zcp's relayed session (a plain ssh or git), which stores no credential in the container")

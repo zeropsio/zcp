@@ -413,6 +413,17 @@ func TestClassifyCheckoutFailure_WarmCloneThatWouldNotStop(t *testing.T) {
 			t.Errorf("%q: code %s, suggestion %q — want SSH_DEPLOY_FAILED saying to acquire again", msg, code, suggestion)
 		}
 	}
+	// Another host's same words are not HQ's.
+	// witness: internal/ops/lease_checkout.go | 	case onHQ && topology.HQNotNow(out): → 	case onHQ && false && topology.HQNotNow(out):
+	t.Run("HQ does not serve the repository for now: the same call again", func(t *testing.T) {
+		t.Parallel()
+		said := "remote: repo_unavailable: The repository's box did not answer, try again in a minute\nfatal: unable to access: The requested URL returned error: 503\n"
+		for _, onHQ := range []bool{true, false} {
+			if _, suggestion := classifyCheckoutFailure(sshFailure(said, exitError(t, 128)), onHQ); strings.Contains(suggestion, "same call again") != onHQ {
+				t.Errorf("onHQ %v: suggestion %q", onHQ, suggestion)
+			}
+		}
+	})
 }
 
 // TestLeaseWarmCloneCommand_CredentialNeverInIt: the clone authenticates as a
