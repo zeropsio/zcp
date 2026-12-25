@@ -829,6 +829,7 @@ func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branche
 			input.Unread = "checkout has no commit"
 		case workcopy.Lease && branch.value != workcopy.Branch:
 			input.Unread = "checkout branch differs from the lease"
+			input.Leased, input.Elsewhere = workcopy.Branch, branch.value
 		case workcopy.WorkUnread != "":
 			input.Unread = "working copy was not read"
 		default:

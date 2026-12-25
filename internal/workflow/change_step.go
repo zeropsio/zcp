@@ -20,6 +20,7 @@ const (
 	editTakeGitHub          = "take GitHub's commits"
 	editBlocked             = "blocked"
 	editRuleStopped         = "rule stopped"
+	editOtherBranch         = "choose the branch"
 )
 
 // EditChange is HQ's open change as answered now, read for one of its
@@ -200,6 +201,8 @@ func (step EditStep) words() (state, do string) {
 		return fmt.Sprintf("handed over at %s (change #%d)", ShortEditHead(step.Head), step.Number), ""
 	case EditAccepting:
 		return fmt.Sprintf("Mate shows the Preview build and merge outcome for draft #%d at %s. End your turn", step.Number, ShortEditHead(step.Head)), ""
+	case editOtherBranch:
+		return step.otherBranchWords()
 	case editDescribe:
 		return step.Subject + " is not handed over",
 			"verify its push, then " + HandoverCall(step.Copy, step.Branch, step.Head) +
@@ -258,6 +261,19 @@ func (step EditStep) words() (state, do string) {
 		return step.Action + " in " + step.Copy, ""
 	}
 	return step.Action, ""
+}
+
+// otherBranchWords are for a lease whose checkout holds another branch than
+// the lease is for: go on with either, or give the copy back, which the
+// release refuses while it would lose work.
+func (step EditStep) otherBranchWords() (state, do string) {
+	do = fmt.Sprintf("to go on with %q, run %s. If you are done with it, give the copy back: `zerops_lease action=release lease=%s`, which refuses while anything would be lost",
+		step.Branch, step.git("checkout "+step.Branch), step.Copy)
+	if step.Reason != mainBranch {
+		do += fmt.Sprintf(". To go on with %q, commit and push it (%s), give this copy back and acquire %q",
+			step.Reason, step.git("push -u origin "+step.Reason), step.Reason)
+	}
+	return fmt.Sprintf("the copy has %q checked out, while its lease is for %q", step.Reason, step.Branch), do
 }
 
 // in is the place of the step's work.

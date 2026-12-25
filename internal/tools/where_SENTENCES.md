@@ -18,6 +18,7 @@
 - WG-ONEREAD — One where answer reads the Mate's state in HQ once, for its lease starts and its changes alike. Breaks: every turn's where asks HQ for the Mate's changes twice.
 - WG-FRESH — A copy's edit step uses HQ's answer to this call; without that answer the change or its absence remains unknown.
 - WG-HEAD — A detached checkout and an unborn branch say which branch or commit is absent instead of saying the checkout did not answer.
+- WG-OTHERBRANCH — A lease whose checkout holds another branch names both and the call for each way on: back to the lease's branch, giving the copy back, or its own copy for the other branch. Breaks: every turn of a day says only that the step is unknown, and the copy stays taken.
 - WG-GROUP — An unread lease does not hide work in another copy, but no copy is handed over until its branch group is read.
 - WG-FAILURESTEP — HQ's failed draft reaches the copy's edit step through the one decider of a change's next step (`workflow.ChangeStep`), so the agent repairs that draft.
 - WG-FAILEDREPO — A failed Draft directs a repair only to copies of a repository its Preview build failed in; a repository whose parts passed is handed over. Breaks: the agent repairs, or reports as failed, a repository that passed.

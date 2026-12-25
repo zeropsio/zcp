@@ -152,6 +152,9 @@ type EditCopy struct {
 	Dirty  bool
 	Unread string
 	Ref    *topology.BranchRef
+	// Leased is the lease's branch where Elsewhere, another one, is checked
+	// out; both "" where the checkout holds its lease's branch.
+	Leased, Elsewhere string
 }
 
 // EditStep is the next action and the copy that needs it.
@@ -182,7 +185,9 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh bool) EditStep {
 	if len(copies) == 0 {
 		return MissingEditCopyStep("", nil)
 	}
-	if workcopy := copies[0]; workcopy.Unread != "" {
+	if workcopy := copies[0]; workcopy.Elsewhere != "" {
+		return EditStep{Action: editOtherBranch, Copy: workcopy.Name, Branch: workcopy.Leased, Reason: workcopy.Elsewhere}
+	} else if workcopy.Unread != "" {
 		return EditStep{Action: EditUnknown, Copy: workcopy.Name, Reason: workcopy.Unread}
 	} else if workcopy.Ref == nil {
 		return EditStep{Action: EditUnknown, Copy: workcopy.Name, Reason: "branch ref was not read"}

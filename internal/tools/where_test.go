@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -475,6 +476,25 @@ func TestWhere_WGFresh_UnansweredReadCannotOpenChange(t *testing.T) {
 	planWhereEdits(&facts, map[string]string{"pool-1": "app"}, branches, refs, nil, nil)
 	if got := facts.Copies[0].Step; got == nil || got.Action != workflow.EditUnknown || got.Reason != "HQ was not read" || facts.Copies[0].HasHQ {
 		t.Errorf("an unanswered absence was accepted: %+v", facts.Copies[0])
+	}
+}
+
+// WG-OTHERBRANCH — A lease whose checkout holds another branch names both and the call for each way on.
+// witness: internal/tools/where.go | input.Leased, input.Elsewhere = workcopy.Branch, branch.value → input.Leased = workcopy.Branch
+func TestWhere_WGOtherBranch_NamesTheWaysOn(t *testing.T) {
+	t.Parallel()
+	for checkedOut, push := range map[string]bool{"next": true, "main": false} {
+		facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{{Name: "pool-4", Part: "web", Branch: "feature", Lease: true, State: "held", HasHQ: true}}}
+		planWhereEdits(&facts, map[string]string{"pool-4": "app"}, map[string]whereEvent{"pool-4": {value: checkedOut, head: "head"}}, nil, nil, nil)
+		words := facts.Copies[0].Step.Words()
+		for _, want := range []string{strconv.Quote(checkedOut) + " checked out", "zcp git pool-4 checkout feature", "zerops_lease action=release lease=pool-4"} {
+			if !strings.Contains(words, want) {
+				t.Errorf("on %s: %q lacks %q", checkedOut, words, want)
+			}
+		}
+		if strings.Contains(words, "push -u origin "+checkedOut) != push {
+			t.Errorf("on %s: %q, want its push named: %t", checkedOut, words, push)
+		}
 	}
 }
 
