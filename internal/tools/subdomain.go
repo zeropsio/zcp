@@ -136,9 +136,45 @@ func RegisterSubdomain(srv *mcp.Server, client platform.Client, httpClient ops.H
 		}
 		if rt.MateEnabled && !failed {
 			result.AppEnvironments = accessInEnvironments(stateDir, input.ServiceHostname, input.Action)
+			if input.Action == actionDisable {
+				result.Warnings = append(result.Warnings, closePreviewsOf(ctx, client, projectID, input.ServiceHostname)...)
+			}
 		}
 		return processResult(result, result.Process, result.Warnings...), nil, nil
 	})
+}
+
+// partClosed reports a part whose main's preview is closed to the internet
+// (intent none, §8 O3): the previews of its changes are closed with it.
+func partClosed(stateDir, part string) (bool, error) {
+	meta, err := workflow.FindServiceMeta(stateDir, part)
+	if err != nil {
+		return false, fmt.Errorf("read the public-access record of %s: %w", part, err)
+	}
+	return meta != nil && meta.PublicAccessFor(part).Intent == topology.PublicAccessNone, nil
+}
+
+// closePreviewsOf closes the standing previews of changes to part, just
+// closed, and names each that may still be public.
+func closePreviewsOf(ctx context.Context, client platform.Client, projectID, part string) []string {
+	var left []string
+	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
+	if err == nil {
+		var previews []ops.PreviewService
+		previews, err = ops.ReadPreviewServices(ctx, client, services)
+		for _, preview := range previews {
+			if preview.Mark.Part != part || !preview.Service.SubdomainAccess {
+				continue
+			}
+			if _, err := switchPublicSubdomain(ctx, client, projectID, preview.Service.Name, actionDisable, nil); err != nil {
+				left = append(left, fmt.Sprintf("the preview %s of change #%d may still be public until it is built again or its change ends: %v", preview.Service.Name, preview.Mark.Number, err))
+			}
+		}
+	}
+	if err != nil {
+		left = append(left, fmt.Sprintf("a change's preview of %s may still be public until it is built again or its change ends: %v", part, err))
+	}
+	return left
 }
 
 // accessInEnvironments is what a switch of hostname does to the places the

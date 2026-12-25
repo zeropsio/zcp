@@ -3118,7 +3118,7 @@ change (its number, which names it in its application, HQ's protocol, Changes), 
 
 **The service.** zcp imports it with the type of the part's main's preview, as many containers as its setup's note says (*The containers note*), its mark,
 its part's own vault values, those the change's merge brings it by the AI Agent tier on the change's branch and the part, the project and the setup lack, a secret drawn anew as a reference to the pool's
-(`TestPreviewVault_RBPool_AValueTheMergeBringsReachesThePreview`), and, for a setup with an HTTP port, `enableSubdomainAccess`; nothing
+(`TestPreviewVault_RBPool_AValueTheMergeBringsReachesThePreview`), and, for a setup with an HTTP port, `enableSubdomainAccess`, unless the part is closed to the internet (its main's preview has intent `none`): its preview has no address either, and closing the part closes its standing previews (`TestPreviewProbe_RBClosedBuild_AClosedPartsPreviewHasNoAddress`, `TestSubdomainTool_RBClosedFollows_ACloseReachesTheChangesPreviews`); nothing
 else is set on it. The vault values are the service variables of the part's main's preview as the
 vault holds them, each wired (*Wiring*) — a value the platform withholds from zcp's key (a project-scoped key
 reads every sensitive value masked, `docs/spec-zerops-env-lifecycle.md` §7) goes in as a sensitive reference

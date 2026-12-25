@@ -837,9 +837,13 @@ func (r *previewRun) create(ctx context.Context, part *previewPart) previewSeen 
 	if err != nil {
 		return part.wait(importUnasked, "could not read the part's own vault values: "+previewReason(err.Error()))
 	}
+	closed, err := partClosed(r.d.stateDir, part.binding.part.Part)
+	if err != nil {
+		return part.wait(importUnasked, "could not read the part's public access: "+previewReason(err.Error()))
+	}
 	mark := topology.PreviewMark{Number: build.Number, Part: part.binding.part.Part, Role: part.binding.part.Role}
 	err = ops.ImportPreviewService(ctx, r.d.client, r.d.rt.ProjectID, name,
-		part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, vault, part.binding.http, max(1, part.binding.containers))
+		part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, vault, part.binding.http && !closed, max(1, part.binding.containers))
 	if err == nil || platform.ClassOf(err) == platform.ClassUnreachable {
 		part.imported = true
 		return part.wait(importAsked, "")
@@ -1160,7 +1164,8 @@ func (r *previewRun) failureReason(ctx context.Context, part *previewPart, statu
 const previewSettleBound = 5 * time.Minute
 
 // probe checks the active candidate through its service's private hostname,
-// its subdomain enabled first where the candidate serves HTTP. Whether it does
+// its subdomain enabled first where the candidate serves HTTP and the part is
+// not closed to the internet (partClosed), whose preview's goes. Whether it does
 // is the candidate's own prepared setup's answer (servesHTTP), never its
 // main's preview's. A part with no HTTP port passes on its active candidate
 // and a running service, with no probe.
@@ -1199,7 +1204,15 @@ func (r *previewRun) probe(ctx context.Context, part *previewPart) (string, stri
 		r.trees[repo] = *source.tree
 	}
 	port, serves := *source.serves, source.servesHTTP()
-	if serves {
+	closed, err := partClosed(r.d.stateDir, part.binding.part.Part)
+	switch {
+	case err != nil:
+		return reviewUnavailable, "could not read the part's public access"
+	case closed && svc.SubdomainAccess:
+		if _, err := switchPublicSubdomain(ctx, r.d.client, r.d.rt.ProjectID, svc.Name, actionDisable, nil); err != nil {
+			return reviewUnavailable, "could not disable the preview's subdomain"
+		}
+	case serves && !closed:
 		if _, err := switchPublicSubdomain(ctx, r.d.client, r.d.rt.ProjectID, svc.Name, actionEnable, nil); err != nil {
 			return reviewUnavailable, "could not enable the preview's subdomain"
 		}
@@ -1214,7 +1227,7 @@ func (r *previewRun) probe(ctx context.Context, part *previewPart) (string, stri
 	}
 	switch probe.Outcome {
 	case previewOK:
-		if serves {
+		if serves && !closed {
 			result.Address = r.address(ctx, svc, port)
 		}
 		return previewOK, ""

@@ -3806,7 +3806,7 @@ func TestPreviewState_RBWire_AcceptedHeadAndQueuedBuildAreIndependent(t *testing
 // witness: internal/tools/review_build_run.go | mark := topology.PreviewMark{Number: build.Number, → mark := topology.PreviewMark{Number: build.Number + 1,
 // witness: internal/tools/review_build_run.go | if mark.Number == v.change.Number && mark.Part == part.Part && mark.Role == part.Role { → if mark.Part == part.Part && mark.Role == part.Role {
 // witness: internal/tools/review_build_run.go | if err == nil || platform.ClassOf(err) == platform.ClassUnreachable { → if err == nil {
-// witness: internal/tools/review_build_run.go | part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, vault, part.binding.http, max( → "nodejs@20", mark, vault, part.binding.http, max(
+// witness: internal/tools/review_build_run.go | part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, vault, part.binding.http && !closed, max( → "nodejs@20", mark, vault, part.binding.http && !closed, max(
 func TestPreviewPass_RBCreate_APartWithoutAPreviewGetsOne(t *testing.T) {
 	t.Parallel()
 	other := func(name string) platform.ServiceStack {
