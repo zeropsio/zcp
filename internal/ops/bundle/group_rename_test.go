@@ -72,7 +72,7 @@ func TestBuildGroupRecipe_WRTier_ABareHostnameValueNamesTheTiersPart(t *testing.
 // witness: internal/ops/bundle/group.go | addDraftRenames(renames, inputs.DraftParts, → addDraftRenames(renames, nil,
 // witness: internal/ops/bundle/group_rename.go | if taken[name] || platform → if platform
 // witness: internal/ops/bundle/group_rename.go | half != name && (half == stage || i == 0) { → half != name && (half == stage || i >= 0) {
-// witness: internal/ops/bundle/group_rename.go | !runs && half → half
+// witness: internal/ops/bundle/group_rename.go | !runs && half → (runs || !runs) && half
 func TestBuildGroupRecipe_GSDraftPart_AValueNamingAPartOfAnotherDraftReadsRightInEveryTier(t *testing.T) {
 	t.Parallel()
 	in := groupInputsFixture()
