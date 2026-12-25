@@ -193,6 +193,10 @@ type RuntimeTarget struct {
 	// (adopt sets it from observed custom domains) and is rejected here by
 	// ValidateBootstrapTargets — an agent-authored plan cannot request it.
 	PublicAccess string `json:"publicAccess,omitempty" jsonschema:"auto (default) | subdomain | none = internal-only, never public. Other values are rejected."`
+	// ClosedStages are the stages of Stages the recipe's tier keeps closed:
+	// their record is none whatever PublicAccess says of the pair. Only the
+	// stand-up's adopt sets it.
+	ClosedStages []string `json:"-"`
 	// CodeVolume records the pair as variant B: its repository on a shared
 	// local-storage service mounted under /var/www in the dev half and in
 	// every further dev service it names. Derive-only and never published:

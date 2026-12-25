@@ -780,9 +780,11 @@ func recipeTierFileBodies(tiers []recipeServiceTier) map[string]string {
 // stands in for a part's — the pool admitting zcpHostname over SSH.
 func (p pooledPlanPart) draftRuntime(repoURL, zeropsYAML, zcpHostname string) bundle.GroupRuntime {
 	public := p.publicAccess != string(topology.PublicAccessNone)
+	takesAddress, declared := ops.SetupTakesAddress(zeropsYAML, p.part, p.stageType)
+	closed := !public && (takesAddress || !declared)
 	return bundle.GroupRuntime{
 		DevHostname: p.pool, DevPool: true,
-		Stages:      []bundle.GroupStage{{Hostname: p.stage, SetupName: p.part, ServiceType: p.stageType, SubdomainEnabled: public}},
+		Stages:      []bundle.GroupStage{{Hostname: p.stage, SetupName: p.part, ServiceType: p.stageType, SubdomainEnabled: public, SubdomainClosed: closed}},
 		ServiceType: bundle.PoolType, RepoURL: repoURL, SetupName: p.pool,
 		ZeropsYAMLBody:   zeropsYAML,
 		SubdomainEnabled: public,

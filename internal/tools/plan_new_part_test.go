@@ -906,15 +906,35 @@ func TestPlanNewPart_NPTierRead_ThePlanSaysHowToReadTheTierEntries(t *testing.T)
 // setups: site, its stage's, and sitepool, its dev pool's.
 const draftPartZeropsYAML = "zerops:\n  - setup: site\n    build:\n      base: nodejs@22\n      deployFiles: ./\n    run:\n      base: nodejs@22\n      ports:\n        - port: 3000\n          httpSupport: true\n      start: node index.js\n  - setup: sitepool\n    run:\n      base: nodejs@22\n      start: zsc noop\n"
 
-// witness: internal/tools/pooled_draft.go | Stages:      []bundle.GroupStage{{Hostname: p.stage, SetupName: p.part, ServiceType: p.stageType, SubdomainEnabled: public}}, → Stages:      []bundle.GroupStage{{Hostname: p.stage, SetupName: p.part}},
+// witness: internal/tools/pooled_draft.go | Stages:      []bundle.GroupStage{{Hostname: p.stage, SetupName: p.part, ServiceType: p.stageType, SubdomainEnabled: public, SubdomainClosed: closed}}, → Stages:      []bundle.GroupStage{{Hostname: p.stage, SetupName: p.part}},
 func TestPlanNewPart_NPAccess_AStageOpensAsThePlanOpensThePart(t *testing.T) {
 	t.Parallel()
+	planOpensPart(t, topology.PublicAccessSubdomain, draftPartZeropsYAML, true)
+}
+
+// TestPlanNewPart_NPKeptClosed_APartPlannedPrivateIsWrittenClosed: a new part
+// planned with access none is written closed into every tier of its Draft; one
+// whose setup serves no HTTP leaves the field out.
+// witness: internal/tools/pooled_draft.go | closed := !public && (takesAddress || !declared) → closed := false && (takesAddress || !declared)
+// witness: internal/tools/pooled_draft.go | closed := !public && (takesAddress || !declared) → closed := !public || (takesAddress && !declared)
+func TestPlanNewPart_NPKeptClosed_APartPlannedPrivateIsWrittenClosed(t *testing.T) {
+	t.Parallel()
+	planOpensPart(t, topology.PublicAccessNone, draftPartZeropsYAML, false)
+	worker := strings.Replace(draftPartZeropsYAML, "      ports:\n        - port: 3000\n          httpSupport: true\n", "", 1)
+	planOpensPart(t, topology.PublicAccessNone, worker, nil)
+}
+
+// planOpensPart holds the access every tier of a new part's Draft writes for
+// it, planned with intent over zeropsYAML, against want: nil where the field
+// is left out.
+func planOpensPart(t *testing.T, intent topology.PublicAccessIntent, zeropsYAML string, want any) {
+	t.Helper()
 	plan := pooledParts("site")
-	plan[0].Runtime.PublicAccess = string(topology.PublicAccessSubdomain)
+	plan[0].Runtime.PublicAccess = string(intent)
 	part := pooledPartsFromPlan(plan)[0]
 	layout, _, err := bundle.BuildGroupRecipe(bundle.GroupRecipeInputs{
 		Name:     "app",
-		Runtimes: []bundle.GroupRuntime{part.draftRuntime("https://example.invalid/acme/app", draftPartZeropsYAML, "zcp")},
+		Runtimes: []bundle.GroupRuntime{part.draftRuntime("https://example.invalid/acme/app", zeropsYAML, "zcp")},
 	})
 	if err != nil {
 		t.Fatalf("compose: %v", err)
@@ -930,8 +950,8 @@ func TestPlanNewPart_NPAccess_AStageOpensAsThePlanOpensThePart(t *testing.T) {
 		for _, s := range doc.Services {
 			if host, _ := s["hostname"].(string); host == "sitestage" || host == "site" {
 				checked++
-				if s["enableSubdomainAccess"] != true {
-					t.Errorf("%s: %s opens to nobody, want the plan's subdomain access:\n%s", tier.Title, host, tier.ImportYAML)
+				if s["enableSubdomainAccess"] != want {
+					t.Errorf("%s: %s planned %s is written %v, want %v:\n%s", tier.Title, host, intent, s["enableSubdomainAccess"], want, tier.ImportYAML)
 				}
 			}
 		}

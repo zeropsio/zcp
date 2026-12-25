@@ -311,7 +311,7 @@ func decideFrontDoor(tierHosts map[string]map[string]string, runtimes, public []
 			opened = "they open " + strings.Join(public, ", ")
 		}
 		return frontDoorVerdict{
-			refusal: fmt.Sprintf("the Stage and Small Production tiers on main of the recipe repository %q open %s to nobody (no `enableSubdomainAccess`), and a front door is a part people open; %s.", hq.RecipeRepo, name, opened),
+			refusal: fmt.Sprintf("the Stage and Small Production tiers on main of the recipe repository %q open %s to nobody (no `enableSubdomainAccess: true`), and a front door is a part people open; %s.", hq.RecipeRepo, name, opened),
 			next:    "Name one of the parts they open. A part an environment opens by hand is one zcp cannot see: the person names it in " + hq.RecipeFrontDoorPath + " on main of the recipe repository.",
 		}
 	}

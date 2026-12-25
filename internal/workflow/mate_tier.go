@@ -44,6 +44,9 @@ type MateTierRuntime struct {
 	// vault, or the deprecated envVariables and envSecrets — which a build
 	// lifts as ${RUNTIME_X}.
 	Envs map[string]string
+	// KeptClosed says the tier writes it closed on purpose
+	// (enableSubdomainAccess: false).
+	KeptClosed bool
 }
 
 // MateTierPair is a pair built from one of the application's repositories:
@@ -75,10 +78,20 @@ type MateTierPair struct {
 	DevPool bool
 	// PublicAccess is a pooled plan's public-access intent for both halves
 	// (docs/spec-workflows.md §8 O3 PA-6), recorded when the pair is first
-	// adopted; for a pair read from the recipe's tier none where the tier
-	// writes its every stage closed (enableSubdomainAccess: false), else
-	// empty (auto).
+	// adopted; empty (auto) for a pair read from the recipe's tier, whose
+	// halves say their own (MateTierRuntime.KeptClosed).
 	PublicAccess string
+}
+
+// ClosedStages are the pair's stages the tier keeps closed.
+func (p MateTierPair) ClosedStages() []string {
+	var out []string
+	for _, s := range p.Stages {
+		if s.KeptClosed {
+			out = append(out, s.Hostname)
+		}
+	}
+	return out
 }
 
 // FirstStage is the pair's first stage.
@@ -251,7 +264,6 @@ func ParseMateTier(importYAML, address, appID string, recorded ...*ServiceMeta) 
 			for _, stage := range p.stages {
 				pair.Stages = append(pair.Stages, mateTierRuntime(stage))
 			}
-			pair.PublicAccess = tierPublicAccess(p.stages)
 			if len(p.devServices) > 0 {
 				pair.CodeVolume = keep.volume
 			}
@@ -270,7 +282,6 @@ func ParseMateTier(importYAML, address, appID string, recorded ...*ServiceMeta) 
 				tier.Pairs = append(tier.Pairs, MateTierPair{
 					Repository: repo, RepoName: name, DevPool: true,
 					Dev: mateTierRuntime(pool.svc), Stages: []MateTierRuntime{mateTierRuntime(m.svc)},
-					PublicAccess: tierPublicAccess([]recipeImportService{m.svc}),
 				})
 				continue
 			}
@@ -460,17 +471,8 @@ func mateTierRuntime(svc recipeImportService) MateTierRuntime {
 	if setup == "" {
 		setup = svc.Hostname
 	}
-	return MateTierRuntime{Hostname: svc.Hostname, Type: svc.Type, Setup: setup, Priority: svc.Priority, Envs: serviceEnvs(svc)}
-}
-
-// tierPublicAccess is the public access a tier gives a pair of stages: none
-// where it writes each closed, else empty (auto).
-func tierPublicAccess(stages []recipeImportService) string {
-	open := func(s recipeImportService) bool { return s.SubdomainAccess == nil || *s.SubdomainAccess }
-	if len(stages) == 0 || slices.ContainsFunc(stages, open) {
-		return ""
-	}
-	return string(topology.PublicAccessNone)
+	return MateTierRuntime{Hostname: svc.Hostname, Type: svc.Type, Setup: setup, Priority: svc.Priority, Envs: serviceEnvs(svc),
+		KeptClosed: svc.SubdomainAccess != nil && !*svc.SubdomainAccess}
 }
 
 // serviceEnvs is a service's own variables as the tier writes them, its

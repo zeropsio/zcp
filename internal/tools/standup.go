@@ -977,6 +977,7 @@ func (d standupDeps) adopt(sp *standupPair, deps []workflow.Dependency) (workflo
 			IsExisting:       true,
 			PrimarySetupName: p.Dev.Setup,
 			PublicAccess:     p.PublicAccess,
+			ClosedStages:     p.ClosedStages(),
 		},
 		Dependencies: deps,
 	}
