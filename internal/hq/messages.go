@@ -27,6 +27,35 @@ type Peer struct {
 	// user id and name ("" when Zerops lists none, and from an older HQ).
 	OwnerUserID string `json:"ownerUserId"`
 	OwnerName   string `json:"ownerName"`
+	// Computer is a Mate's that is not Awake, nil where HQ gave none.
+	Computer *MateComputer `json:"computer,omitempty"`
+}
+
+// MateComputer is what Zerops said of a Mate's computer at HQ's answer: the
+// status of its project and of its containers, in Zerops' words.
+type MateComputer struct {
+	Project    string          `json:"project"`
+	Containers []MateContainer `json:"containers"`
+}
+
+// MateContainer is one container of a Mate.
+type MateContainer struct {
+	Status string `json:"status"`
+}
+
+// Status is the one word a Mate's computer stands at, "" when none is known:
+// its project's while that is not ACTIVE, else its container's, as Mate's
+// screens read it.
+func (c *MateComputer) Status() string {
+	switch {
+	case c == nil:
+		return ""
+	case c.Project != "ACTIVE":
+		return c.Project
+	case len(c.Containers) == 0:
+		return ""
+	}
+	return c.Containers[0].Status
 }
 
 // MessageAttachment is an excerpt a message carries beside its words.
@@ -76,6 +105,8 @@ type SentMessage struct {
 	Hop      int       `json:"hop"`
 	To       MessageTo `json:"to"`
 	Delivery string    `json:"delivery"`
+	// Computer is the asked Mate's, as a Peer's.
+	Computer *MateComputer `json:"computer,omitempty"`
 }
 
 // Why HQ lists a Mate as unreached.

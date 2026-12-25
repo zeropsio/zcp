@@ -5551,7 +5551,7 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
   after them the unreached Mates HQ answers, apart: those whose ask waits for a person's Send
   (`reason: "send"`), then those not askable from here (`"owner_only"`, and every one an HQ without
   `reason` lists), each with HQ's words on why and the way on. The state is the first of these that holds: "needs an update" (it is
-  below HQ's version floor, §2.8e *Which Mate HQ serves*), "not running or out of reach" (its link to HQ is closed), "its owner not signed in" (no login
+  below HQ's version floor, §2.8e *Which Mate HQ serves*), its computer's word where its link to HQ is closed ("stopped", "being stopped", "starting", "restarting", "running, but out of HQ's reach", or "not running or out of reach" without `computer`; one Zerops says does not run is told so before an update it needs), "its owner not signed in" (no login
   of it has the owner as its present signer), else "awake". HQ's peers do not mark the person's
   Chief, so zcp names the peer whose project the `chief` of the Mate's state (§2.8) names as "your
   person's Chief"; no state heard marks none.
@@ -5578,11 +5578,11 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
 **The routes,** under `Authorization: Project <ZCP_API_KEY>`; the key names the sending Mate.
 
 - `GET /api/mate/peers` → `200 { "mates": [{ "projectId", "projectName", "mateName", "awake",
-  "receives", "signedIn", "ownerUserId", "ownerName" }], "unreached": [{ "projectId", "projectName",
+  "receives", "signedIn", "ownerUserId", "ownerName", "computer"? }], "unreached": [{ "projectId", "projectName",
   "mateName", "ownerUserId", "ownerName", "reason", "lacking", "words" }] }`, each by Mate name, then project name. A caller with no owner gets empty lists.
 - `POST /api/mate/messages` with `{ "to": <projectId>, "words": <1–8000 characters>,
   "attachment"?: { "title": <1–200 characters>, "text": <1–40000 bytes> }, "serving"?: { "message"?: <id> } }` → `201 { "id",
-  "chainId", "hop", "to", "delivery" }`. `delivery` is, first that holds: `on-update` when the
+  "chainId", "hop", "to", "delivery", "computer"? }`. `computer`, of a Mate whose link is closed, is `{ "project", "containers": [{ "status" }] }` in Zerops' words, absent where Zerops did not tell HQ in time. `delivery` is, first that holds: `on-update` when the
   receiver is below HQ's version floor, `on-wake` when its link is closed, `on-sign-in`
   when no login of it has the owner as its present signer, else `now`. Refusals are `{ code,
   reason }`: `400 invalid/to|words|attachment|serving` (serving: a message HQ does not hold for the sender's project), `413 too_large` (a body over 64 KiB),

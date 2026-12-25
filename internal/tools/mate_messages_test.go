@@ -129,7 +129,9 @@ func TestSentWords_MMToken_AMateWithoutItsOwnersLoginMayAnswerNow(t *testing.T) 
 // HQ's awake is only a live link: a Mate somebody stopped has none either, and
 // comes back only when a person starts it.
 // witness: internal/tools/mate_messages.go | "not running or out of reach" → "asleep"
-// witness: internal/tools/mate_messages.go | ; if it is stopped, a person starts it on its page in Mate. → .
+// witness: internal/tools/mate_messages.go | ; if it is stopped, a person starts it on its page in Mate" → "
+// witness: internal/tools/mate_messages.go | return away{"stopped", startedByAPerson} → return away{"stopped", "once it is back"}
+// witness: internal/hq/messages.go | case c.Project != "ACTIVE": → case false:
 func TestSentWords_MMAway_AMateWithNoLiveLinkIsNeverSaidToWake(t *testing.T) {
 	t.Parallel()
 	said := sentWords(hq.SentMessage{To: hq.MessageTo{ProjectID: "p-api", MateName: "Finn"}, Delivery: hq.DeliveryOnWake})
@@ -140,6 +142,33 @@ func TestSentWords_MMAway_AMateWithNoLiveLinkIsNeverSaidToWake(t *testing.T) {
 	}
 	if state := peerState(hq.Peer{Receives: true, SignedIn: true}); state != "not running or out of reach" {
 		t.Errorf("peerState = %q, want it not running or out of reach", state)
+	}
+	// With its computer named, the agent says the word the screens say.
+	at := func(project, container string) *hq.MateComputer {
+		return &hq.MateComputer{Project: project, Containers: []hq.MateContainer{{Status: container}}}
+	}
+	for _, c := range []struct {
+		computer     *hq.MateComputer
+		receives     bool
+		state, until string
+	}{
+		{at("ACTIVE", "STOPPED"), true, "stopped", "once a person starts it"},
+		{at("STOPPED", "ACTIVE"), true, "stopped", "once a person starts it"},
+		{at("ACTIVE", "STOPPED"), false, "stopped", "once a person starts it"},
+		{at("ACTIVE", "STARTING"), true, "starting", "once it runs"},
+		{at("ACTIVE", "ACTIVE"), true, "running, but out of HQ's reach", "once it is back"},
+		{at("ACTIVE", "ACTIVE"), false, "needs an update", "once it updates"},
+	} {
+		if state := peerState(hq.Peer{Receives: c.receives, SignedIn: true, Computer: c.computer}); state != c.state {
+			t.Errorf("peerState of %+v, receives %v = %q, want %q", *c.computer, c.receives, state, c.state)
+		}
+		delivery := hq.DeliveryOnWake
+		if !c.receives {
+			delivery = hq.DeliveryOnUpdate
+		}
+		if said := sentWords(hq.SentMessage{Delivery: delivery, Computer: c.computer}); !strings.Contains(said, c.until) {
+			t.Errorf("sentWords of %+v, %s = %q, want it to say %q", *c.computer, delivery, said, c.until)
+		}
 	}
 }
 

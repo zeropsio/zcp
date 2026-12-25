@@ -187,22 +187,49 @@ func mateLabel(projectID, projectName, mateName string) string {
 	return projectID
 }
 
-// awayState is a peer whose link to HQ is closed: HQ knows no more, so it is
-// never called asleep, which would promise that it wakes by itself.
-const awayState = "not running or out of reach"
+// away is a Mate whose link to HQ is closed, as the agent is told it: the
+// word Mate's screens say of it, and what a message to it waits for.
+type away struct{ state, until string }
+
+const startedByAPerson = "once a person starts it on its page in Mate, which you tell the person"
+
+// awayMate is away for the status its computer stands at. It is never called
+// asleep, which would promise that a stopped Mate wakes by itself.
+func awayMate(computer *hq.MateComputer) away {
+	switch status := platform.ReadServiceStatus(computer.Status()); {
+	case status.Is(platform.ServiceStatusStopped):
+		return away{"stopped", startedByAPerson}
+	case status.Is(platform.ServiceStatusStopping):
+		return away{"being stopped", startedByAPerson}
+	case status.Is(platform.ServiceStatusStarting):
+		return away{"starting", "once it runs"}
+	case status.Is(platform.ServiceStatusRestarting):
+		return away{"restarting", "once it runs"}
+	case status.Is(platform.ServiceStatusActive):
+		return away{"running, but out of HQ's reach", "once it is back"}
+	}
+	return away{"not running or out of reach", "once it is back; if it is stopped, a person starts it on its page in Mate"}
+}
 
 // peerState is a peer's state in the words delivery uses, in its order:
-// what keeps a message from it first.
+// what keeps a message from it first. A Mate that Zerops says does not run
+// is told so before the update it also needs.
 func peerState(p hq.Peer) string {
 	switch {
-	case !p.Receives:
+	case !p.Awake && !p.Receives && !stands(p.Computer), p.Awake && !p.Receives:
 		return "needs an update"
 	case !p.Awake:
-		return awayState
+		return awayMate(p.Computer).state
 	case !p.SignedIn:
 		return "its owner not signed in"
 	}
 	return "awake"
+}
+
+// stands is whether Zerops says the computer does not run now.
+func stands(computer *hq.MateComputer) bool {
+	status := computer.Status()
+	return status != "" && !platform.ReadServiceStatus(status).Is(platform.ServiceStatusActive)
 }
 
 // peerLines lists peers one per line, the one whose project is chief (""
@@ -446,9 +473,10 @@ func waitingNote(label string) string {
 func sentWords(sent hq.SentMessage) string {
 	to := "Sent to " + mateLabel(sent.To.ProjectID, sent.To.ProjectName, sent.To.MateName) + "."
 	const later = " If its answer leaves work of its own running, a follow-up to the answer can come later, once that work is done."
+	if gone := awayMate(sent.Computer); sent.Delivery == hq.DeliveryOnWake || stands(sent.Computer) {
+		return to + " It is " + gone.state + " now, so it gets the message " + gone.until + ". Its answer comes back here then." + later
+	}
 	switch sent.Delivery {
-	case hq.DeliveryOnWake:
-		return to + " It is " + awayState + " now, so it gets the message once it is back; if it is stopped, a person starts it on its page in Mate. Its answer comes back here then." + later
 	case hq.DeliveryOnSignIn:
 		return to + " Its owner is not signed in there. Where its project holds a token for Claude Code it can answer now, else it gets the message once its owner signs in. Its answer comes back here then." + later
 	case hq.DeliveryOnUpdate:
