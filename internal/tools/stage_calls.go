@@ -172,7 +172,7 @@ func (b *pooledBirth) callNewParts(ctx context.Context, parts []pooledPlanPart, 
 	if err != nil {
 		return unread(err)
 	}
-	shared, err := b.d.batch.client.GetProjectEnv(ctx, b.d.batch.projectID)
+	shared, err := inventory.FetchProjectEnvs(ctx, b.d.batch.client, b.d.batch.projectID)
 	if err != nil {
 		return unread(err)
 	}
