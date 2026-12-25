@@ -75,7 +75,7 @@ type previewObservation struct {
 // previewNextReport is the report state machine. A report replaces the visible
 // steps, so a part can complete its current phase or start its next one. Older
 // observations and duplicates cannot change what was already acknowledged.
-// What does not answer has three retry times.
+// What does not answer is tried again at reviewRetryDelay's times.
 func previewNextReport(last hq.PreviewBuildProgress, observed previewObservation) (*hq.PreviewBuildProgress, hq.PreviewBuildState) {
 	next := last
 	next.Sequence++
@@ -402,15 +402,15 @@ func limitPreviewReason(reason string) string {
 }
 
 // reviewRetryDelay bounds the retries of one thing that does not answer: a
-// service we do not own is retried after 10 s, 1 min and 5 min.
+// service we do not own is retried after 10 s, 20 s and 40 s, then every minute for five minutes,
+// so its answer waits a minute at most for the next try. Nothing tells the
+// Mate that it answers again.
 func reviewRetryDelay(tries int) time.Duration {
-	switch tries {
-	case 0:
-		return 10 * time.Second
-	case 1:
+	switch {
+	case tries < 3:
+		return 10 * time.Second << tries
+	case tries < 8:
 		return time.Minute
-	case 2:
-		return 5 * time.Minute
 	default:
 		return 0
 	}

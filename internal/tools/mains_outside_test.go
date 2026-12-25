@@ -416,10 +416,10 @@ func TestPreviewPass_MRAskAgain_AnUnansweredPassIsAskedAgainAndThenEnds(t *testi
 		left    string
 	}{
 		{"asked again", 1, "", 70 * time.Second, "brought, told"},
-		{"asked again twice", 2, "", 130 * time.Second, "brought, told"},
+		{"asked again twice", 2, "", 90 * time.Second, "brought, told"},
 		{"the same main heard before the next try", 1, main, 70 * time.Second, "brought, told"},
 		{"main moved before the next try", 1, moved, 65 * time.Second, "brought, told"},
-		{"every try unanswered", 4, "", 370 * time.Second, "not brought, closed, told"},
+		{"every try unanswered", 9, "", 370 * time.Second, "not brought, closed, told"},
 	} {
 		synctest.Test(t, func(t *testing.T) {
 			start := time.Now()

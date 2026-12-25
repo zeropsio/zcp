@@ -2777,9 +2777,9 @@ three causes and for nothing else:
 
 | Row | Wait | Tries | Ends |
 | --- | --- | --- | --- |
-| W2 | Zerops or a part's service does not answer | 10 s, 1 min and 5 min | unavailable |
-| W3 | HQ does not answer | its own 10 s, 1 min and 5 min | unavailable |
-| W4 | HQ did not answer a sent Take | its own 10 s, 1 min and 5 min | the run says so, and each wake sends the Take once more while HQ's state shows the build queued; HQ's refusal of it ends the sending |
+| W2 | Zerops or a part's service does not answer | 10 s, 20 s and 40 s, then every minute for five minutes | unavailable |
+| W3 | HQ does not answer | its own, at the same times | unavailable |
+| W4 | HQ did not answer a sent Take | its own, at the same times | the run says so, and each wake sends the Take once more while HQ's state shows the build queued; HQ's refusal of it ends the sending |
 
 A wait spends no try of another. Every part a run did not see failed is read again when its wait
 ends.
@@ -3236,7 +3236,7 @@ Main's previews are brought to `main` beside the passes, for the newest read not
 read's stops, deletes and wakes wait for a stage's deploy: a merged change's previews go at its
 `change-ended` while the stage still builds the merge. It runs on no clock but one: only the service's start
 and a delivery trigger it (§0 rule 4), and what Zerops or HQ did not answer about main's previews is
-asked again after 10 seconds, a minute and five minutes
+asked again after 10 s, 20 s and 40 s, then every minute for five minutes
 (`TestPreviewPass_MRAskAgain_AnUnansweredPassIsAskedAgainAndThenEnds`). A preview
 HQ's state wants and Zerops no longer holds has no run; the next build of its change makes it again.
 A zcp restart never builds `main` twice: a pass that finds a build of `main` running on a main's

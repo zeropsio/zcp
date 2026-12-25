@@ -910,6 +910,9 @@ func previewTestDeps(t *testing.T) devGitDeps {
 		HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
 }
 
+// previewRetryWaits are the waits between the nine tries of what does not answer.
+var previewRetryWaits = []time.Duration{10 * time.Second, 20 * time.Second, 40 * time.Second, time.Minute, time.Minute, time.Minute, time.Minute, time.Minute}
+
 // rung is a retry clock's alarm whose time came.
 func rung() <-chan struct{} {
 	ready := make(chan struct{}, 1)
@@ -1000,7 +1003,7 @@ func TestPreviewTake_RBEmpty_StageLessAcceptCarriesSnapshot(t *testing.T) {
 // witness: internal/tools/review_build_take.go | && woken && queued; → && woken && !queued;
 func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesHQsState(t *testing.T) {
 	t.Parallel()
-	const saysSpent = "Preview build build-1: HQ answered none of 4 Takes, so zcp sends the next one when HQ answers again: hq unavailable: hq /api/mate/preview-builds/build-1/take: no answer: unexpected EOF"
+	const saysSpent = "Preview build build-1: HQ answered none of 9 Takes, so zcp sends the next one when HQ answers again: hq unavailable: hq /api/mate/preview-builds/build-1/take: no answer: unexpected EOF"
 	const saysUnsent = "run Preview build build-1: execute Preview build: admit Preview build: receive the Preview take: retry Preview take: preview build unavailable after its retries: hq unavailable: unavailable"
 	const unrecorded = "run Preview build build-1: execute Preview build: admit Preview build: receive the Preview take: HQ did not record this Preview take"
 	for _, tc := range []struct {
@@ -1016,16 +1019,16 @@ func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesHQsState(t *testing.T) {
 		{[]outsideEnd{endUnwritten, endAnswered}, "", 0, "passed after 1m11s, sent 2, copies end", saysEnded},
 		{[]outsideEnd{endUnwritten, endWritten}, "", 0, "passed after 1m11s, sent 2, copies end", saysEnded},
 		{[]outsideEnd{endUnwritten, endZCP}, "", 0, "passed after 1m11s, sent 2, copies stay", ""},
-		{[]outsideEnd{endUnwritten, endUnwritten}, "", 0, "passed after 2m11s, sent 3, copies end", saysEnded},
-		{[]outsideEnd{endUnwritten, endUnwritten, endUnwritten, endUnwritten}, "", 0, "unavailable not_taken after 2h0m0s, sent 4, copies stay",
+		{[]outsideEnd{endUnwritten, endUnwritten}, "", 0, "passed after 1m31s, sent 3, copies end", saysEnded},
+		{slices.Repeat([]outsideEnd{endUnwritten}, 9), "", 0, "unavailable not_taken after 2h0m0s, sent 9, copies stay",
 			saysSpent},
-		{[]outsideEnd{endUnwritten, endUnwritten, endUnwritten, endUnwritten}, "", time.Hour, "passed after 1h1m1s, sent 5, copies end", saysSpent + "\n" + saysEnded},
-		{[]outsideEnd{endUnwritten, endUnwritten, endUnwritten, endUnwritten, endUnwritten}, "", time.Hour, "unavailable not_taken after 2h0m0s, sent 5, copies stay",
-			saysSpent + "\n" + strings.Replace(saysSpent, "4 Takes", "5 Takes", 1)},
+		{slices.Repeat([]outsideEnd{endUnwritten}, 9), "", time.Hour, "passed after 1h1m1s, sent 10, copies end", saysSpent + "\n" + saysEnded},
+		{slices.Repeat([]outsideEnd{endUnwritten}, 10), "", time.Hour, "unavailable not_taken after 2h0m0s, sent 10, copies stay",
+			saysSpent + "\n" + strings.Replace(saysSpent, "9 Takes", "10 Takes", 1)},
 		{[]outsideEnd{endUnwritten}, "", 5 * time.Second, "passed after 1m11s, sent 2, copies end", saysEnded},
-		{[]outsideEnd{endRefused, endRefused, endRefused, endRefused}, "unavailable", 0, "unavailable not_taken after 2h0m0s, sent 4, copies stay", saysUnsent},
-		{[]outsideEnd{endRefused, endRefused, endRefused, endRefused}, "unavailable", time.Hour, "passed after 1h1m1s, sent 5, copies end", saysUnsent + "\n" + saysEnded},
-		{[]outsideEnd{endUnwritten, endRefused}, "unavailable", 0, "passed after 2m11s, sent 3, copies end", saysEnded},
+		{slices.Repeat([]outsideEnd{endRefused}, 9), "unavailable", 0, "unavailable not_taken after 2h0m0s, sent 9, copies stay", saysUnsent},
+		{slices.Repeat([]outsideEnd{endRefused}, 9), "unavailable", time.Hour, "passed after 1h1m1s, sent 10, copies end", saysUnsent + "\n" + saysEnded},
+		{[]outsideEnd{endUnwritten, endRefused}, "unavailable", 0, "passed after 1m31s, sent 3, copies end", saysEnded},
 		{[]outsideEnd{endUnwritten, endRefused}, "build_taken", 0, "passed after 1m11s, sent 2, copies end", saysEnded},
 		{[]outsideEnd{endUnwritten, endRefused}, takenBefore, 0, "passed after 1m11s, sent 2, copies stay", unrecorded},
 		{[]outsideEnd{endUnwritten, endRefused}, "build_ended", 0, "stopped after 10s, sent 2, copies stay", ""},
@@ -1062,7 +1065,7 @@ func TestPreviewTake_RBTakeRetry_PreWriteFailureRetriesWithCurrentMain(t *testin
 		{name: "connection refused", transport: syscall.ECONNREFUSED, failedWrites: 1},
 		{name: "main moved", status: 409, body: hqtest.Change(t, "take.main-moved"), nextMain: newMain, failedWrites: 1},
 		{name: "already taken", status: 409, body: hqtest.Change(t, "take.build-taken"), failedWrites: 1, wantErr: true},
-		{name: "HQ remains unavailable", status: 503, body: hqUnavailableBody, failedWrites: 4, wantErr: true},
+		{name: "HQ remains unavailable", status: 503, body: hqUnavailableBody, failedWrites: 9, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1108,7 +1111,7 @@ func TestPreviewTake_RBTakeRetry_PreWriteFailureRetriesWithCurrentMain(t *testin
 					wantWaits = nil
 				case hqUnavailableBody:
 					if tc.wantErr {
-						wantWaits = []time.Duration{10 * time.Second, time.Minute, 5 * time.Minute}
+						wantWaits = previewRetryWaits
 						if !errors.Is(err, errPreviewRetriesSpent) {
 							t.Fatalf("exhausted Take = %v, want unavailable", err)
 						}
@@ -1177,7 +1180,8 @@ func TestReviewRetry_RBRetry_Unavailable_IsBounded(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	last := hq.PreviewBuildProgress{TakeID: "take-1", Steps: []hq.PreviewBuildStep{{Part: "apistage", Phase: "build", State: "started"}}}
-	for tries, retryAt := range []string{"2026-11-28T12:00:10Z", "2026-11-28T12:01:00Z", "2026-11-28T12:05:00Z", ""} {
+	for tries, retryAt := range []string{"2026-11-28T12:00:10Z", "2026-11-28T12:00:20Z", "2026-11-28T12:00:40Z", "2026-11-28T12:01:00Z", "2026-11-28T12:01:00Z",
+		"2026-11-28T12:01:00Z", "2026-11-28T12:01:00Z", "2026-11-28T12:01:00Z", ""} {
 		next, outcome := previewNextReport(last, previewObservation{unavailable: true, tries: tries, now: at})
 		switch {
 		case retryAt == "":
@@ -2944,7 +2948,7 @@ func TestPreviewBuild_RBSource_UnreachableGit_ReportsTheSourceFailure(t *testing
 				if _, err := report.complete(t.Context(), result, runErr); err != nil {
 					t.Fatal(err)
 				}
-				outcome, phase, state, tries := "unavailable", "", "started", 3
+				outcome, phase, state, tries := "unavailable", "", "started", len(previewRetryWaits)
 				if tc.refused {
 					outcome, phase, state, tries = "failed", tc.phase, "failed", 0
 				}
@@ -3032,14 +3036,14 @@ func TestPreviewWaits_RBOwnTries_EachCausePaysOnlyForItself(t *testing.T) {
 				waits = append(waits, at.Sub(start))
 				return rung(), nil
 			}}}
-		for range 3 {
+		for range previewRetryWaits {
 			if again, err := report.unavailableWait(t.Context()); err != nil || !again {
 				t.Fatalf("unavailable wait %v, %v", again, err)
 			}
 		}
 		again, err := report.unavailableWait(t.Context())
-		if want := []time.Duration{10 * time.Second, 10 * time.Second, time.Minute, 5 * time.Minute}; err != nil || again || !slices.Equal(waits, want) {
-			t.Errorf("waits %v, again %t, %v; want HQ's 10 s and Zerops's own three %v", waits, again, err, want)
+		if want := append([]time.Duration{10 * time.Second}, previewRetryWaits...); err != nil || again || !slices.Equal(waits, want) {
+			t.Errorf("waits %v, again %t, %v; want HQ's 10 s and all of Zerops's own %v", waits, again, err, want)
 		}
 	})
 }
@@ -3112,7 +3116,7 @@ func TestPreviewWatch_RBHQProgress_TransientProgressSettlesOnTheRetryClock(t *te
 		outcome           hq.PreviewBuildState
 	}{
 		{"progress recovers", "failed", false, 1, []time.Duration{0, 10 * time.Second}, hq.PreviewBuildFailed},
-		{"Take and progress share the retry budget", "not_run", true, 3, []time.Duration{10 * time.Second, 70 * time.Second, 370 * time.Second}, hq.PreviewBuildUnavailable},
+		{"Take and progress share the retry budget", "not_run", true, 8, []time.Duration{10 * time.Second, 30 * time.Second, 70 * time.Second, 130 * time.Second, 190 * time.Second, 250 * time.Second, 310 * time.Second, 370 * time.Second}, hq.PreviewBuildUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -3220,7 +3224,7 @@ func TestPreviewFinish_RBFinish_ReplaysTheSameResult(t *testing.T) {
 		{name: "lost answer", failures: 1},
 		{name: "gateway error", status: http.StatusBadGateway, failures: 1},
 		{name: "HQ unavailable", status: http.StatusServiceUnavailable, failures: 1},
-		{name: "HQ still unavailable", status: http.StatusServiceUnavailable, failures: 4},
+		{name: "HQ still unavailable", status: http.StatusServiceUnavailable, failures: 9},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -3239,7 +3243,7 @@ func TestPreviewFinish_RBFinish_ReplaysTheSameResult(t *testing.T) {
 					if err != nil {
 						return nil, err
 					}
-					if tc.failures == 4 && attempt == 5 {
+					if tc.failures == 9 && attempt == 10 {
 						var finish hq.PreviewBuildFinish
 						if err := json.Unmarshal(body, &finish); err != nil {
 							return nil, err
@@ -3273,10 +3277,10 @@ func TestPreviewFinish_RBFinish_ReplaysTheSameResult(t *testing.T) {
 				}}}
 				finished, err := report.complete(t.Context(), result, nil)
 				want := hq.PreviewBuildPassed
-				if tc.failures == 4 {
+				if tc.failures == 9 {
 					want = hq.PreviewBuildUnavailable
 				}
-				delays := []time.Duration{10 * time.Second, time.Minute, 5 * time.Minute}
+				delays := previewRetryWaits
 				if err != nil || finished.Outcome != want || settled != want || !slices.Equal(waits, delays[:min(tc.failures, len(delays))]) {
 					t.Errorf("Finish settled %q, retries %v, error %v", settled, waits, err)
 				}
