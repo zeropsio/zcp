@@ -558,6 +558,9 @@ func handleGroupRecipeService(
 		if reason == "" {
 			reason = outcome.Line
 		}
+		if waits := recipeWaitingHost(outcome.waiting, host); waits != "" {
+			return recipeWaitingRefusal(waits), nil, nil
+		}
 		return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
 			"The service proposal was not made: "+reason,
 			"Retry once this Mate is linked to its HQ and a pair has its repository there."), WithRecoveryStatus()), nil, nil
@@ -591,9 +594,7 @@ func handleGroupRecipeService(
 			return withdrawRecipeService(ctx, comp, open, host), nil, nil
 		}
 		if waits := recipeWaitingHost(comp.waiting, host); !found && waits != "" {
-			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
-				"The service proposal was not made: "+waits+".",
-				"Merge a change whose zerops.yaml declares the setup; nothing else is needed."), WithRecoveryStatus()), nil, nil
+			return recipeWaitingRefusal(waits), nil, nil
 		}
 		if !found {
 			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
@@ -662,17 +663,21 @@ func serviceProposalFailed(err error) *mcp.CallToolResult {
 		"Retry the call; the project is unaffected."), WithRecoveryStatus())
 }
 
+// recipeWaitingRefusal is a service= call for a part that waits for its setup
+// on main (recipeWaitingHost).
+func recipeWaitingRefusal(waits string) *mcp.CallToolResult {
+	return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
+		"The service proposal was not made: "+waits+".",
+		"Merge a change whose zerops.yaml declares the setup; nothing else is needed."), WithRecoveryStatus())
+}
+
 // withdrawRecipeService is a service= call for host while the Mate's open
 // change in the recipe repository is host's proposal and nothing names host
 // any more — a managed service the Mate has since deleted: the change is
 // brought to main's tree under its title, so it adds nothing and Core closes
 // it.
 func withdrawRecipeService(ctx context.Context, comp groupRecipeComposition, open *hq.MateChange, host string) *mcp.CallToolResult {
-	written, err := writeRecipeChange(ctx, comp, open, *open.Title,
-		"recipe: "+host+" withdrawn, from "+comp.inputs.MateProjectName,
-		func(context.Context, *hq.Scratch, string, []string) (map[string]string, error) {
-			return map[string]string{}, nil
-		})
+	written, err := writeRecipeWithdrawal(ctx, comp, open, host)
 	if err != nil {
 		return serviceProposalFailed(err)
 	}
@@ -711,6 +716,13 @@ func recipeNewPartsTurn(ctx context.Context, comp groupRecipeComposition) (line 
 	hosts, proposed := recipeNewPartsProposal(t, func(host string) bool {
 		return recipeDeclined(ctx, comp.scratch, comp.main, comp.state, func(title string) bool { return slices.Contains(recipeTitleHosts(title), host) })
 	})
+	if moot := recipeMootAddition(comp, t); moot != nil {
+		line, err := withdrawRecipeAddition(ctx, comp, moot)
+		if len(hosts) > 0 {
+			parts = &recipeNewParts{Hosts: hosts}
+		}
+		return line, parts, err
+	}
 	if len(hosts) == 0 {
 		return "", nil, nil
 	}
@@ -741,6 +753,31 @@ func recipeNewPartsTurn(ctx context.Context, comp groupRecipeComposition) (line 
 			named, hqBase, hq.RecipeRepo, parts.Change, parts.ChangeURL, strings.Join(serviceTierEdits(tiers), "; "), recipeLanding, strings.TrimSuffix(refusedServiceTiers(tiers)+unwiredCallerValues(tiers), ".")), parts, nil
 	}
 	return "", parts, nil
+}
+
+// withdrawRecipeAddition brings moot (recipeMootAddition) to main's tree, so
+// it adds nothing and Core closes it; one a person edited stays theirs.
+func withdrawRecipeAddition(ctx context.Context, comp groupRecipeComposition, moot *hq.MateChange) (string, error) {
+	named := strings.Join(recipeTitleHosts(*moot.Title), ", ")
+	written, err := writeRecipeWithdrawal(ctx, comp, moot, named)
+	switch {
+	case err != nil:
+		return "", err
+	case written.edited:
+		return strings.TrimSuffix(recipeEditedLine(moot.Number, comp.hqc.ChangeURL(comp.appID, moot.Number)), "."), nil
+	case !written.pushed:
+		return "", nil
+	}
+	return fmt.Sprintf("%s is no part of the app any more, so change #%d of the recipe repository %q, which proposed it, now adds nothing and closes by itself", named, moot.Number, hq.RecipeRepo), nil
+}
+
+// writeRecipeWithdrawal brings open to main's tree under its title.
+func writeRecipeWithdrawal(ctx context.Context, comp groupRecipeComposition, open *hq.MateChange, named string) (recipeWrite, error) {
+	return writeRecipeChange(ctx, comp, open, *open.Title,
+		"recipe: "+named+" withdrawn, from "+comp.inputs.MateProjectName,
+		func(context.Context, *hq.Scratch, string, []string) (map[string]string, error) {
+			return map[string]string{}, nil
+		})
 }
 
 // recipeNewPartsProposal is the one proposal of new parts a pass makes:

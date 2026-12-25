@@ -6019,20 +6019,23 @@ reconcile runs where the metas are complete.
 
 **What a proposal waits for.** A part whose setup `main` of its repository lacks is left out of the
 proposal, so it holds back nobody else, and is named wherever the pass speaks (the record
-`group-recipe.json`, `waiting`); one a tier on `main` already carries is never left out. A pair's
+`group-recipe.json`, `waiting`); one a tier on `main` already carries, by its setup or by its hostname, is never left out. A pair's
 stages wait each alone (`hq_recipe_waiting.go`, `recipeMain.leaveOutWaiting`).
 
 | State | What it waits for | Who ends it | What the person hears |
 |---|---|---|---|
 | Every part waits and `group`'s `main` lacks a tier | the first setup on any code `main`; the proposal is open with every part | a person merges the first change of the app, and the next pass writes the same proposal without the parts still waiting | the agent tells them the setup comes with their first merge |
-| Some part has its setup, another waits | nothing: Core lands the proposal without the waiting part | the pass, on the move of a code `main` | the agent names the part and says it needs a change with its setup merged, when they ask for it in Stage or Production |
+| Some part has its setup, another waits | nothing: Core lands the proposal without the waiting part, unless another part's setup reads it: then the recipe waits for the setup too, and the required step says to leave the reading | the pass, on the move of a code `main` | the agent names the part and says it needs a change with its setup merged, when they ask for it in Stage or Production |
 | The waiting part's setup reaches `main` | nothing: the next pass proposes it as a new part | the pass, on that move | nothing |
+| An open "Add" proposal of a part that is none any more (deleted, or a tool zcp knows since) | nothing: the pass brings it to main's tree, and Core closes it | the pass | nothing |
 | The waiting part is deleted | nothing: the next pass composes without it and forgets it | the person or the agent, by deleting it | nothing |
 | `main` dropped a setup an open proposal builds (`wait-setup`) | the setup on `main` again | a person, by merging a change that brings it or closing the proposal; a later pass composes the part out | the agent tells them both |
 | The app's last part is deleted while its proposal is open | nothing waits behind it, since the Mate has no part to propose | a person closes it, or the next part moves it forward | nothing |
 | A person closed the proposal | a person's ask | a person | nothing: no pass opens it again at start |
 
-(`TestGroupRecipe_RPWaitPart_ATemporaryPartHoldsNoEnvironmentBack`,
+(`TestGroupRecipe_RPWaitCarried_ASetupNamedAgainLeavesNoRunningPartOut`,
+`TestGroupRecipe_RPMootAdd_AProposalOfAPartThatIsGoneAddsNothing`,
+`TestGroupRecipe_RPWaitPart_ATemporaryPartHoldsNoEnvironmentBack`,
 `TestGroupRecipe_RPWaitStage_OneStageOfAPairWaitsAlone`)
 
 **Published-schema validation before proposal.** Every generated tier and the exact final bytes

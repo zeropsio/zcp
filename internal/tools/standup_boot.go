@@ -160,13 +160,6 @@ func failedOnAnotherService(tier workflow.MateTier, statusPath string) bool {
 			failed = append(failed, s.Hostname)
 		}
 	}
-	if v := st.Standup.Verdict; v != nil {
-		for _, r := range v.Rows {
-			if r.State != mate.RowDone {
-				failed = append(failed, r.Hostname)
-			}
-		}
-	}
 	return len(failed) > 0 && !slices.ContainsFunc(failed, func(host string) bool { return ofTier[host] })
 }
 

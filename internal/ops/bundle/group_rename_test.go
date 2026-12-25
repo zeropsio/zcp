@@ -71,16 +71,22 @@ func TestBuildGroupRecipe_WRTier_ABareHostnameValueNamesTheTiersPart(t *testing.
 // not given, and the AI Agent tier keeps the value as the Mate runs it.
 // witness: internal/ops/bundle/group.go | addDraftRenames(renames, inputs.DraftParts, → addDraftRenames(renames, nil,
 // witness: internal/ops/bundle/group_rename.go | if taken[name] || platform → if platform
-// witness: internal/ops/bundle/group_rename.go | if half != name && (half == stage || i == 0) { → if half != name && (half == stage || i >= 0) {
+// witness: internal/ops/bundle/group_rename.go | half != name && (half == stage || i == 0) { → half != name && (half == stage || i >= 0) {
+// witness: internal/ops/bundle/group_rename.go | !runs && half → half
 func TestBuildGroupRecipe_GSDraftPart_AValueNamingAPartOfAnotherDraftReadsRightInEveryTier(t *testing.T) {
 	t.Parallel()
 	in := groupInputsFixture()
-	in.DraftParts = []DraftPart{{DevHostname: "sitepool", Stages: []string{"sitestage", "sitejobsstage"}}, {DevHostname: "clashpool", Stages: []string{"apistage"}}, {DevHostname: "dbpool", Stages: []string{"dbstage"}}}
+	in.DraftParts = []DraftPart{{DevHostname: "sitepool", Stages: []string{"sitestage", "sitejobsstage"}}, {DevHostname: "clashpool", Stages: []string{"apistage"}}, {DevHostname: "dbpool", Stages: []string{"dbstage"}},
+		// A new stage of the pair the recipe carries: its dev half keeps the
+		// name the carried stage gives it.
+		{DevHostname: "apidev", Stages: []string{"apijobsstage"}}}
 	written := map[string]string{
 		"SITE_URL":  "https://sitestage-${zeropsSubdomainHost}-3000.prg1.zerops.app",
 		"SITE_HOST": "sitepool",
 		"JOBS_URL":  "http://sitejobsstage:8080",
 		"DB_PAGE":   "http://dbstage:8080",
+		"API_HOST":  "apidev",
+		"API_JOBS":  "http://apijobsstage:8080",
 	}
 	for key, value := range written {
 		in.ProjectEnvs = append(in.ProjectEnvs, ProjectEnvVar{Key: key, Value: value})
@@ -94,6 +100,8 @@ func TestBuildGroupRecipe_GSDraftPart_AValueNamingAPartOfAnotherDraftReadsRightI
 		"SITE_HOST": "site",
 		"JOBS_URL":  "http://sitejobs:8080",
 		"DB_PAGE":   "http://dbstage:8080",
+		"API_HOST":  "api",
+		"API_JOBS":  "http://apijobs:8080",
 	}
 	for tier, want := range map[string]map[string]string{"AI Agent": written, "Stage": merged, "Small Production": merged} {
 		body := tierBody(t, layout.Tiers, tier)

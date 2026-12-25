@@ -43,7 +43,8 @@ type DraftPart struct {
 // stage's (nameGroupParts) — so a value naming the part reads right whichever
 // of the two Drafts merges first. A name another service of the group
 // environments has (taken) is no name of the part: the value stays as
-// written.
+// written. A half renames already names is of a pair the recipe carries, a
+// stage of which alone is left out, and keeps its name.
 func addDraftRenames(renames map[string]string, parts []DraftPart, taken map[string]bool) {
 	for _, part := range parts {
 		for i, stage := range part.Stages {
@@ -52,7 +53,7 @@ func addDraftRenames(renames map[string]string, parts []DraftPart, taken map[str
 				continue
 			}
 			for _, half := range []string{stage, part.DevHostname} {
-				if half != name && (half == stage || i == 0) {
+				if _, runs := renames[half]; !runs && half != name && (half == stage || i == 0) {
 					renames[half] = name
 				}
 			}

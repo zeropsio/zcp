@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -34,21 +35,35 @@ func recipeRepoNames(wired []*workflow.ServiceMeta, address, orgID, appID string
 	return names
 }
 
-// tierRuntimes are the parts some tier on main carries, the AI Agent tier
-// among them; whole says that main has every tier.
-func (m recipeMain) tierRuntimes(ctx context.Context, place func(string) string) (map[recipePart]bool, bool, error) {
-	carried, whole := map[recipePart]bool{}, true
+// recipeCarried is what the tiers on main carry, the AI Agent tier among
+// them: each part by its setup, and by the hostname it runs under, which
+// tells a part whose setup was named again since.
+type recipeCarried struct {
+	parts map[recipePart]bool
+	hosts map[hq.RecipeBuild]bool
+}
+
+// host reports whether a tier runs a service of repo under hostname.
+func (c recipeCarried) host(repo, hostname string) bool {
+	return c.hosts[hq.RecipeBuild{Repo: repo, Host: hostname}]
+}
+
+// tierRuntimes are the parts some tier on main carries; whole says that main
+// has every tier.
+func (m recipeMain) tierRuntimes(ctx context.Context, place func(string) string) (recipeCarried, bool, error) {
+	carried, whole := recipeCarried{parts: map[recipePart]bool{}, hosts: map[hq.RecipeBuild]bool{}}, true
 	if m.head == "" {
 		return carried, false, nil
 	}
 	for _, path := range hq.RecipeTierPaths {
 		body, found, err := m.scratch.File(ctx, m.head, path)
 		if err != nil {
-			return nil, false, fmt.Errorf("could not read %q of the recipe repository %q (%w)", path, hq.RecipeRepo, err)
+			return recipeCarried{}, false, fmt.Errorf("could not read %q of the recipe repository %q (%w)", path, hq.RecipeRepo, err)
 		}
 		whole = whole && found
 		for _, held := range bundle.HeldRuntimes(body, place) {
-			carried[recipePart{held.RepoURL, held.SetupName}] = true
+			carried.parts[recipePart{held.RepoURL, held.SetupName}] = true
+			carried.hosts[hq.RecipeBuild{Repo: held.RepoURL, Host: held.Hostname}] = true
 		}
 	}
 	return carried, whole, nil
@@ -79,11 +94,11 @@ func (m recipeMain) leaveOutWaiting(ctx context.Context, comp groupRecipeComposi
 			return nil, fmt.Errorf("whether main has the setup of %s cannot be told: %w", r.DevHostname, err)
 		}
 		doc, parseErr := ops.ParseZeropsYmlContent([]byte(setup.ZeropsYAML), "zerops.yaml")
-		waits := func(name string) bool {
-			at := comp.tierRepo(r.RepoURL)
+		at := comp.tierRepo(r.RepoURL)
+		waits := func(host, name string) bool {
 			environment := bundle.GroupEnvironmentSetup(r, name)
 			switch {
-			case carried[recipePart{at, name}] || carried[recipePart{at, environment}]:
+			case carried.host(at, host) || carried.parts[recipePart{at, name}] || carried.parts[recipePart{at, environment}]:
 				return false
 			case setup.ZeropsYAML == "":
 				return true
@@ -92,19 +107,20 @@ func (m recipeMain) leaveOutWaiting(ctx context.Context, comp groupRecipeComposi
 			}
 			return doc.FindEntry(name) == nil || doc.FindEntry(environment) == nil
 		}
-		if !r.DevPool && waits(r.SetupName) {
-			host := r.DevHostname
-			if len(r.Stages) > 0 {
-				host = r.Stages[0].Hostname
+		// A pair a stage of which runs from a tier is not new, whatever its
+		// dev half builds by now.
+		runs := slices.ContainsFunc(r.Stages, func(stage bundle.GroupStage) bool { return carried.host(at, stage.Hostname) })
+		if !r.DevPool && !runs && waits(r.DevHostname, r.SetupName) {
+			for _, host := range recipePairNames(r) {
+				waiting = append(waiting, recipeWaitingPart{Host: host, Repo: repo, Setup: r.SetupName})
 			}
-			waiting = append(waiting, recipeWaitingPart{Host: host, Repo: repo, Setup: r.SetupName})
 			left = append(left, leftOutPart(r, r.Stages))
 			continue
 		}
-		var runs, out []bundle.GroupStage
+		var stays, out []bundle.GroupStage
 		for _, stage := range r.Stages {
-			if !waits(stage.SetupName) {
-				runs = append(runs, stage)
+			if !waits(stage.Hostname, stage.SetupName) {
+				stays = append(stays, stage)
 				continue
 			}
 			out = append(out, stage)
@@ -113,8 +129,8 @@ func (m recipeMain) leaveOutWaiting(ctx context.Context, comp groupRecipeComposi
 		if len(out) > 0 {
 			left = append(left, leftOutPart(r, out))
 		}
-		if len(out) == 0 || len(runs) > 0 {
-			r.Stages = runs
+		if len(out) == 0 || len(stays) > 0 {
+			r.Stages = stays
 			kept = append(kept, r)
 		}
 	}
@@ -145,6 +161,19 @@ func (m recipeMain) composeWithoutWaiting(ctx context.Context, comp *groupRecipe
 	}
 	outcome.Warnings = append(outcome.Warnings, said)
 	return true
+}
+
+// recipePairNames are what a pair is called by: its stages, or its dev half when it
+// has none.
+func recipePairNames(r bundle.GroupRuntime) []string {
+	if len(r.Stages) == 0 {
+		return []string{r.DevHostname}
+	}
+	hosts := make([]string, 0, len(r.Stages))
+	for _, stage := range r.Stages {
+		hosts = append(hosts, stage.Hostname)
+	}
+	return hosts
 }
 
 func leftOutPart(r bundle.GroupRuntime, stages []bundle.GroupStage) bundle.DraftPart {
@@ -185,4 +214,41 @@ func recipeWaitingHost(parts []recipeWaitingPart, host string) string {
 		return ""
 	}
 	return recipeWaitingLine(parts[i : i+1])
+}
+
+// recipeWaitingReads is what a recipe refused for reading a part left out
+// (bundle.TierClosureError) adds to its step: the reading is right, and ends
+// waiting with the part. "" when it reads none of parts.
+func recipeWaitingReads(refusal *bundle.TierClosureError, parts []recipeWaitingPart) string {
+	read := slices.DeleteFunc(slices.Clone(parts), func(p recipeWaitingPart) bool {
+		return !slices.ContainsFunc(refusal.Reads, func(line string) bool {
+			return strings.Contains(line, strconv.Quote(p.Host)) || strings.Contains(line, strconv.Quote(bundle.GroupPromotedHostname(p.Host)))
+		})
+	})
+	if len(read) == 0 {
+		return ""
+	}
+	return " Leave what reads it as it is: " + recipeWaitingLine(read) + ", and the recipe is proposed then."
+}
+
+// recipeMootAddition is the Mate's open proposal adding only services that
+// are no part of the app any more: a tool zcp has learnt to know since, or a
+// part deleted. Nothing would finish it, and every other proposal of the Mate
+// would wait behind it. Nil for any other change.
+func recipeMootAddition(comp groupRecipeComposition, t recipeTiers) *hq.MateChange {
+	open := openRecipeChange(comp.state)
+	if open == nil || open.Title == nil || !strings.HasPrefix(*open.Title, recipeServiceTitleForms[0][0]) {
+		return nil
+	}
+	hosts := recipeTitleHosts(*open.Title)
+	if len(hosts) == 0 || slices.ContainsFunc(hosts, func(host string) bool {
+		part, found := t.partOf(host)
+		return recipeManagedService(comp, host) ||
+			found && slices.ContainsFunc(t.runtimes, func(r bundle.GroupRuntime) bool { return t.place(r.RepoURL) == part.repo }) ||
+			slices.ContainsFunc(t.runtimes, func(r bundle.GroupRuntime) bool { return r.DevHostname == host }) ||
+			slices.ContainsFunc(comp.inputs.DraftParts, func(p bundle.DraftPart) bool { return p.DevHostname == host || slices.Contains(p.Stages, host) })
+	}) {
+		return nil
+	}
+	return open
 }

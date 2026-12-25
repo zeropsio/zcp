@@ -782,7 +782,7 @@ func composeGroupRecipePass(
 		// the composer's words, until a pass composes.
 		var unclosed *bundle.TierClosureError
 		if errors.As(err, &unclosed) {
-			outcome.Required = append(outcome.Required, recipeClosureStep(unclosed))
+			outcome.Required = append(outcome.Required, recipeClosureStep(unclosed, comp.waiting))
 		}
 		outcome.Line = fmt.Sprintf("the group recipe does not compose yet (%v).", err)
 		return groupRecipeComposition{}, outcome, false

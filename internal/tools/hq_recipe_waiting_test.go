@@ -109,7 +109,7 @@ func TestGroupRecipe_RPWaitPart_ATemporaryPartHoldsNoEnvironmentBack(t *testing.
 }
 
 // A stage beside one main builds waits alone, and the call for it says so.
-// witness: internal/tools/hq_recipe_waiting.go | 		if len(out) == 0 || len(runs) > 0 { → 		if len(out) == 0 {
+// witness: internal/tools/hq_recipe_waiting.go | 		if len(out) == 0 || len(stays) > 0 { → 		if len(out) == 0 {
 func TestGroupRecipe_RPWaitStage_OneStageOfAPairWaitsAlone(t *testing.T) {
 	requireGitForLab(t)
 	t.Parallel()
@@ -127,5 +127,73 @@ func TestGroupRecipe_RPWaitStage_OneStageOfAPairWaitsAlone(t *testing.T) {
 	}
 	if answer, text := lab.proposeService(client, "workerstage"); answer != nil || !strings.Contains(text, "has no setup") {
 		t.Errorf("service=workerstage = %s, want why it waits", text)
+	}
+}
+
+// The dev half's setup is named again in a Draft, so main lacks the new name:
+// the running part stays in the recipe and nothing is proposed.
+// witness: internal/tools/hq_recipe_waiting.go | if !r.DevPool && !runs && waits( → if !r.DevPool && waits(
+// witness: internal/tools/hq_recipe_waiting.go | case carried.host(at, host) || → case
+func TestGroupRecipe_RPWaitCarried_ASetupNamedAgainLeavesNoRunningPartOut(t *testing.T) {
+	requireGitForLab(t)
+	t.Parallel()
+	lab, _ := newPartsLab(t)
+	lab.hq.landOnMain("appdev", map[string]string{"zerops.yaml": setupsYAML("prod")})
+	for _, named := range []struct {
+		what   string
+		rename func(m *workflow.ServiceMeta)
+	}{
+		{"the dev half's", func(m *workflow.ServiceMeta) { m.PrimarySetupName = "devnext" }},
+		{"the stage's too", func(m *workflow.ServiceMeta) { m.Stages[0].SetupName = "prodnext" }},
+	} {
+		if err := workflow.UpdateServiceMeta(lab.stateDir, "appdev", func(m *workflow.ServiceMeta) error {
+			named.rename(m)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		outcome := lab.proposeRecipe(lab.mock)
+		if waiting := readRecipeRecord(lab.stateDir).Waiting; len(waiting) != 0 || lab.hq.changeIn(hq.RecipeRepo, 2) != nil {
+			t.Errorf("%s setup named again: waiting %+v, outcome %+v, want the part kept and nothing proposed", named.what, waiting, outcome)
+		}
+	}
+}
+
+// An open "Add" proposal of a part the Mate no longer has is brought to
+// main's tree, which Core closes, so the Mate's other proposals go on.
+// witness: internal/tools/hq_recipe_parts.go | if moot := recipeMootAddition(comp, t); moot != nil { → if moot := recipeMootAddition(comp, t); moot != nil && false {
+func TestGroupRecipe_RPMootAdd_AProposalOfAPartThatIsGoneAddsNothing(t *testing.T) {
+	requireGitForLab(t)
+	t.Parallel()
+	lab, _ := newPartsLab(t)
+	client := addWorker(t, lab)
+	if outcome := lab.proposeRecipe(client); len(tiersListing(lab, recipeBranch(2), "workerstage")) == 0 {
+		t.Fatalf("the new part was not proposed: %+v", outcome)
+	}
+	if outcome := lab.proposeRecipe(client); len(tiersListing(lab, recipeBranch(2), "workerstage")) == 0 {
+		t.Fatalf("a part the Mate still has was withdrawn: %+v", outcome)
+	}
+	if err := workflow.UpdateServiceMeta(lab.stateDir, "appdev", func(m *workflow.ServiceMeta) error {
+		m.Stages = m.Stages[:1]
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	outcome := lab.proposeRecipe(lab.mock)
+	if !equalFiles(lab.hq.recipeFiles(recipeBranch(2)), lab.hq.recipeFiles("main")) || !strings.Contains(outcome.Line, "no part of the app any more") {
+		t.Errorf("change #2 still proposes a part that is gone: %+v", outcome)
+	}
+}
+
+// witness: internal/tools/hq_recipe_waiting.go | 	if len(read) == 0 { → 	if true {
+func TestRecipeRequired_RPWaitRead_AReadOfAWaitingPartIsLeftAsItIs(t *testing.T) {
+	t.Parallel()
+	refusal := &bundle.TierClosureError{Recipe: "app", Reads: []string{`tier "Stage": runtime "app" builds setup "prod", whose WORKER names "worker"`}}
+	waiting := []recipeWaitingPart{{Host: "workerstage", Repo: "worker", Setup: "worker"}}
+	if step := recipeClosureStep(refusal, waiting); !strings.Contains(step, "Leave what reads it as it is") {
+		t.Errorf("step = %q, want the reading left for the setup's merge", step)
+	}
+	if step := recipeClosureStep(refusal, []recipeWaitingPart{{Host: "jobs"}}); strings.Contains(step, "Leave what reads it") {
+		t.Errorf("step = %q, want no word of a part nothing reads", step)
 	}
 }

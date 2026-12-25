@@ -89,8 +89,10 @@ func recipeRequiredStep(blockers []bundle.GroupRecipeBlocker, pooled map[string]
 // composer words it — per tier the runtime, the setup, the variable and the
 // service, and the way out, carrying the service in that tier or the setup
 // reading it no more — and the call that tries again.
-func recipeClosureStep(refusal *bundle.TierClosureError) string {
-	return refusal.Error() + ". " + recipeRequiredAgain
+// A read of a part left out until its setup is on main waits with it
+// (recipeWaitingReads).
+func recipeClosureStep(refusal *bundle.TierClosureError, waiting []recipeWaitingPart) string {
+	return refusal.Error() + "." + recipeWaitingReads(refusal, waiting) + " " + recipeRequiredAgain
 }
 
 // recipeLeftOutSteps are the required steps for this Mate's services the
