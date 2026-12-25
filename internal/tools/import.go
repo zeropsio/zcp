@@ -151,8 +151,10 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 		}
 		// After the refusals above: a document no workflow can import is not
 		// worth starting one for.
-		if blocked := requireWorkflowContext(engine, stateDir, recipeProbe); blocked != nil {
-			return blocked, nil, nil
+		if !importDuringEdit(rt, stateDir) {
+			if blocked := requireWorkflowContext(engine, stateDir, recipeProbe); blocked != nil {
+				return blocked, nil, nil
+			}
 		}
 		overridden, err := ops.IdentifyOverrideTargets(ctx, client, projectID, input.Content, input.Override.Bool())
 		if err != nil {

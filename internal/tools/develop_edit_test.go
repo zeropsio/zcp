@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -552,6 +553,44 @@ func TestPoolOnlyBriefing_WD14_SelectsThePlacementGuidance(t *testing.T) {
 				if strings.Contains(text, not) {
 					t.Errorf("says %q:\n%s", not, text)
 				}
+			}
+		})
+	}
+}
+
+// witness: internal/tools/guard.go | return err == nil && len(held) > 0 → return err == nil && len(held) < 0
+func TestImport_WD16_AHeldCopyIsTheEditsWorkflow(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		mate, held bool
+		blocked    bool
+	}{
+		{"a Mate with a held copy", true, true, false},
+		{"a Mate that started nothing", true, false, true},
+		{"a held copy outside a Mate", false, true, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if tt.held {
+				writeLeaseRecordFile(t, dir, "devpool", "svc-pool", "c-3", 3, "feat-x")
+			}
+			mock := platform.NewMock().
+				WithImportResult(&platform.ImportResult{ProjectID: "proj-1", ServiceStacks: []platform.ImportedServiceStack{
+					{ID: "svc-1", Name: "mailpit", Processes: []platform.Process{{ID: "p-1", ActionName: "serviceStackImport", Status: "RUNNING"}}},
+				}}).
+				WithProcess(&platform.Process{ID: "p-1", Status: platform.ProcessStatusFinished})
+			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+			RegisterImport(srv, mock, "proj-1", workflow.NewEngine(dir, workflow.EnvContainer, nil), dir, nil, runtime.Info{MateEnabled: tt.mate})
+			result := callTool(t, srv, "zerops_import", map[string]any{"content": "services:\n  - hostname: mailpit\n    type: go@1\n"})
+			text := getTextContent(t, result)
+			if got := strings.Contains(text, "WORKFLOW_REQUIRED"); got != tt.blocked {
+				t.Errorf("import blocked for want of a workflow = %v, want %v: %s", got, tt.blocked, text)
+			}
+			if !tt.blocked && result.IsError {
+				t.Errorf("import failed: %s", text)
 			}
 		})
 	}

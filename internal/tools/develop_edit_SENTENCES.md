@@ -13,3 +13,4 @@
 - WD-13 — An edit briefing uses the caller's project and lease envelope and reads the selected work from it without fetching the project again. Breaks: each status call repeats a project read or discards the copies it already saw.
 - WD-14 — A pool-only develop start answers the pool's loop outside a Mate, and in one the edit guidance its status answers. Breaks: an unpaired Mate is told to stage-check each change, or a start pastes the handbook the Mate's other answers name as a page.
 - WD-15 — A Mate decides an edit before consulting an active bootstrap, while a deploy still waits for that bootstrap. Breaks: a bootstrap refuses an unrelated edit or a deploy interrupts the active bootstrap.
+- WD-16 — An import passes the workflow guard in a Mate that holds a working copy, and outside a Mate a held copy opens nothing. Breaks: a Mate that started its edit cannot add a service the edit needs, and the person sees the import fail.

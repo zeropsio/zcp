@@ -32,6 +32,17 @@ type RecipeSessionProbe interface {
 	CoversHost(host string) bool
 }
 
+// importDuringEdit is a Mate that holds a working copy: its develop start
+// answered the edit briefing, which opens no session, so the held copy is what
+// says a workflow was started. A record that cannot be read says nothing.
+func importDuringEdit(rt runtime.Info, stateDir string) bool {
+	if !rt.MateEnabled || stateDir == "" {
+		return false
+	}
+	held, err := ops.LeaseBranches(stateDir)
+	return err == nil && len(held) > 0
+}
+
 // requireWorkflowContext checks that the agent is in an active workflow:
 // either a bootstrap / develop session, an open work session for the
 // current process, or a live v3 recipe session. Used by mount + import
