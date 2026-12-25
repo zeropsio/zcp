@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -133,6 +134,7 @@ func TestPooledPlan_PPMainCalls_AStageBuiltFromMainIsBornWithItsCalls(t *testing
 // or the project holds stays, and a stage with no such call is left alone.
 // witness: internal/tools/stage_calls.go | return !slices.ContainsFunc(names.PointsAt(value) → return slices.ContainsFunc(names.PointsAt(value)
 // witness: internal/tools/stage_calls.go | return v.Key == name }) → return v.Key == name && false })
+// witness: internal/tools/stage_calls.go | stageCalls(body, cmp.Or(m.PrimarySetupName, m.Hostname) → stageCalls(body, cmp.Or(m.Hostname)
 // witness: internal/tools/stage_calls.go | own[v.Key] = v.Content → own[v.Content] = v.Content
 // witness: internal/tools/stage_calls.go | if commit = topology.AppVersionCommit(runs.Name); commit == "" { → if commit = topology.AppVersionCommit(runs.Name); commit != "" {
 // witness: internal/tools/stage_calls.go | gainedIn(d.batch.stateDir), []string{svc.Name}} → gainedIn(d.batch.stateDir), nil}
@@ -147,12 +149,14 @@ func TestPooledPlan_PPLaterCalls_AStageThatRanBeforeCallsTheNewPart(t *testing.T
 		version       string // webstage's, "" for no code
 		main          string
 		own, project  string // the variable it, or the project, holds
+		setup         string // its pool's setup, "" for the pool's name
 		draft, broken bool
 		given, built  bool
 		says          string
 	}{
 		{name: "it runs a commit", version: topology.AppVersionPrefix + commit, main: body, given: true, built: true, says: "being built again"},
 		{name: "it runs no commit", version: "by hand", main: body, given: true, says: "deploy it again"},
+		{name: "its pool keeps its dev service's setup", version: topology.AppVersionPrefix + commit, main: strings.ReplaceAll(body, "webpool", "webdev"), setup: "webdev", given: true, built: true, says: "being built again"},
 		{name: "it runs no code", main: body, given: true, says: "has the variables"},
 		{name: "it holds the name", version: topology.AppVersionPrefix + commit, main: body, own: "API_URL"},
 		{name: "the project holds the name", version: topology.AppVersionPrefix + commit, main: body, project: "API_URL"},
@@ -167,7 +171,7 @@ func TestPooledPlan_PPLaterCalls_AStageThatRanBeforeCallsTheNewPart(t *testing.T
 			services = append(services, liveRuntime("svc-apistage", "apistage", "nodejs@22"))
 			for _, part := range []string{"web", "cms"} {
 				if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{
-					Hostname: part + "pool", Mode: topology.PlanModeStandard, BootstrapSession: "test", BootstrappedAt: "2026-12-24", PrimarySetupName: part + "pool",
+					Hostname: part + "pool", Mode: topology.PlanModeStandard, BootstrapSession: "test", BootstrappedAt: "2026-12-24", PrimarySetupName: cmp.Or(tt.setup, part+"pool"),
 					Stages: []topology.StageRef{{Hostname: part + "stage", SetupName: part}},
 					HQ:     &workflow.HQRepoRef{AppID: labApp, Repo: "code"}, DevPool: &workflow.DevPoolRef{ServiceID: "svc-" + part},
 				}); err != nil {

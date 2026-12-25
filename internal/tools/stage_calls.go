@@ -204,7 +204,7 @@ func (b *pooledBirth) callNewParts(ctx context.Context, parts []pooledPlanPart, 
 			for _, v := range held {
 				own[v.Key] = v.Content
 			}
-			calls := stageCalls(body, m.Hostname, stage, names, own)
+			calls := stageCalls(body, cmp.Or(m.PrimarySetupName, m.Hostname), stage, names, own)
 			maps.DeleteFunc(calls, func(name, value string) bool {
 				return !slices.ContainsFunc(names.PointsAt(value), func(part string) bool { _, planned := place.Rows[part]; return planned }) ||
 					slices.ContainsFunc(shared, func(v platform.ProjectEnvVar) bool { return v.Key == name })

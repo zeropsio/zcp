@@ -319,6 +319,13 @@ func mergeExistingMeta(meta, existing *ServiceMeta) {
 			continue
 		}
 		meta.SetPublicAccess(hostname, rec)
+		// What the recipe is owed of the answer travels with the answer.
+		if change, owed := existing.TierAccessOwed[hostname]; owed {
+			meta.OweTierAccess(hostname)
+			if meta.TierAccessOwed != nil {
+				meta.TierAccessOwed[hostname] = change
+			}
+		}
 	}
 }
 

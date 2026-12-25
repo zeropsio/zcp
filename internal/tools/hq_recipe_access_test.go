@@ -135,7 +135,8 @@ func TestGroupRecipe_NPAccessDeclined_AClosedProposalIsNotMadeAgain(t *testing.T
 	}
 }
 
-// witness: internal/tools/hq_recipe_access.go | if want == "" && !closed || want == strconv.FormatBool(closed) { → if want == "" && !closed || want != strconv.FormatBool(closed) {
+// witness: internal/tools/hq_recipe_access.go | !closed && !o.pool || want == strconv.FormatBool(closed) { → !closed && !o.pool || want != strconv.FormatBool(closed) {
+// witness: internal/tools/hq_recipe_access.go | if want == "" && !closed && !o.pool || → if want == "" && !closed ||
 func TestRecipeTiersAccess_NPAccessWaits_AnAnswerNotServedYetStaysOwed(t *testing.T) {
 	t.Parallel()
 	path := hq.RecipeTierPaths[hq.RecipeTierMate]
@@ -152,12 +153,31 @@ func TestRecipeTiersAccess_NPAccessWaits_AnAnswerNotServedYetStaysOwed(t *testin
 		{"asked closed, main silent", "none", closed, "", true, false},
 		{"asked open, main closed", "subdomain", open, closed, true, false},
 		{"asked open, main open", "subdomain", open, open, false, true},
+		{"a pool asked open, main closed", "subdomain", "", closed, true, false},
+		{"a pool asked open, main silent", "subdomain", "", "", false, true},
+		{"a pool asked open, still closed", "subdomain", closed, closed, false, false},
+		{"a pool asked closed, main silent", "none", closed, "", true, false},
 	} {
 		tiers := recipeTiers{composed: []recipe.File{{Path: path, Body: entry(tc.composed)}}, main: map[string]string{path: entry(tc.main)}}
-		_, lacked, held := tiers.access([]recipeAccessOwed{{host: "appstage", intent: tc.intent}}, nil)
+		_, lacked, held := tiers.access([]recipeAccessOwed{{host: "appstage", intent: tc.intent, pool: strings.HasPrefix(tc.name, "a pool")}}, nil)
 		if lacked["appstage"] != tc.lacked || held["appstage"] != tc.held {
 			t.Errorf("%s: lacked %v, held %v, want %v and %v", tc.name, lacked, held, tc.lacked, tc.held)
 		}
+	}
+}
+
+// witness: internal/tools/hq_recipe_access.go | case lacked[o.host] && !written.edited: → case lacked[o.host]:
+func TestGroupRecipe_NPAccessEdited_AnAnswerAPersonsBranchLacksStaysOwed(t *testing.T) {
+	t.Parallel()
+	lab := newLandedRecipeLab(t)
+	lab.asks(topology.PublicAccessNone)
+	lab.proposeRecipe(lab.serves(false))
+	lab.hq.editRecipeChange(2, recipeProdTier, theMatesWords, "recipe: production in our own words")
+	lab.asks(topology.PublicAccessSubdomain)
+	lab.asks(topology.PublicAccessNone)
+	lab.proposeRecipe(lab.serves(false))
+	if owed := recipeAccessOwedIn(lab.stateDir); len(owed) != 1 || owed[0].change != 0 {
+		t.Errorf("the recipe is owed %+v, want the answer still owed under no change: the branch a person edited does not take it", owed)
 	}
 }
 

@@ -324,6 +324,7 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, schemas 
 		return convertError(pe, WithRecoveryStatus())
 	}
 	targets := pooledPlanTargets(input.Plan)
+	open := keepOpenParts(parts, targets, engine.StateDir())
 	state, err := engine.GetState()
 	if err != nil || state.Bootstrap == nil || !state.Bootstrap.Active {
 		return convertError(platform.NewPlatformError(
@@ -396,7 +397,7 @@ func handleMatePooledPlan(ctx context.Context, engine *workflow.Engine, schemas 
 	if err != nil {
 		return convertError(pooledPlanUnfinished(err), WithRecoveryStatus())
 	}
-	resp.Message = strings.TrimSpace(pooledPlanStoodLine(mate.StandupHeadline(stood.StandUp), rows, birth.draft) + closedLine(parts) + birth.called + historyLandedLine(repository, birth.history, birth.file) + " " + resp.Message)
+	resp.Message = strings.TrimSpace(pooledPlanStoodLine(mate.StandupHeadline(stood.StandUp), rows, birth.draft) + closedLine(parts) + openLine(open) + birth.called + historyLandedLine(repository, birth.history, birth.file) + " " + resp.Message)
 	return jsonResult(pooledPlanResponse{
 		bootstrapResponse: bootstrapResponse{BootstrapResponse: resp, Envelope: freshEnvelope(ctx, engine.StateDir(), client, projectID, rt)},
 		Parts:             rows,
@@ -472,6 +473,41 @@ func closedLine(parts []pooledPlanPart) string {
 		return ""
 	}
 	return fmt.Sprintf(" No public address, as planned: %s. Where the code did not settle who calls it, the person must read in your message that nobody outside can open it and that you open it when they say so.", strings.Join(closed, ", "))
+}
+
+// keepOpenParts gives a part the plan closes, that a finished birth recorded
+// open, its recorded access in parts and targets, and answers those: its record
+// keeps it open, as somebody may use it from outside, so nothing may say it is
+// closed.
+func keepOpenParts(parts []pooledPlanPart, targets []workflow.BootstrapTarget, stateDir string) (open []string) {
+	metas, err := workflow.ListServiceMetas(stateDir)
+	if err != nil {
+		return nil
+	}
+	for i, p := range parts {
+		if p.publicAccess != string(topology.PublicAccessNone) {
+			continue
+		}
+		for _, m := range metas {
+			rec, said := m.PublicAccess[p.stage]
+			if m.Hostname != p.pool || !m.IsComplete() || !said || rec.Intent == topology.PublicAccessNone {
+				continue
+			}
+			parts[i].publicAccess = string(topology.PublicAccessSubdomain)
+			targets[i].Runtime.PublicAccess = parts[i].publicAccess
+			open = append(open, p.part)
+		}
+	}
+	return open
+}
+
+// openLine is what the plan's answer says of the parts keepOpenParts kept
+// open; "" for none.
+func openLine(open []string) string {
+	if len(open) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" Still public, though the plan closes it: %s, which was open before and may be used from outside. Where the person wants it closed, zerops_subdomain action=\"disable\" does it.", strings.Join(open, ", "))
 }
 
 // finishPooledPlan completes the steps left after a pooled plan's discover,

@@ -28,10 +28,12 @@ import (
 const recipeAccessTitle = "Set which parts are public in the app's environments"
 
 // recipeAccessOwed is a part whose closing or opening the tiers do not have
-// yet: change is the proposal carrying it, 0 for none yet.
+// yet: change is the proposal carrying it, 0 for none yet. pool is whether it
+// is a dev pool, which a tier says is public by saying nothing of it.
 type recipeAccessOwed struct {
 	host, intent string
 	change       int
+	pool         bool
 }
 
 // recipeAccessOwedIn is what stateDir's records owe the tiers, by host.
@@ -43,7 +45,7 @@ func recipeAccessOwedIn(stateDir string) []recipeAccessOwed {
 	var owed []recipeAccessOwed
 	for _, m := range metas {
 		for _, host := range slices.Sorted(maps.Keys(m.TierAccessOwed)) {
-			owed = append(owed, recipeAccessOwed{host: host, intent: string(m.PublicAccessFor(host).Intent), change: m.TierAccessOwed[host]})
+			owed = append(owed, recipeAccessOwed{host: host, intent: string(m.PublicAccessFor(host).Intent), change: m.TierAccessOwed[host], pool: m.DevIsPool() && host == m.Hostname})
 		}
 	}
 	return owed
@@ -74,10 +76,11 @@ func (t recipeTiers) access(owed []recipeAccessOwed, tierHosts map[string]map[st
 			}
 			want := bundle.TierPublicAccess(file.Body, name)
 			closed := o.intent == string(topology.PublicAccessNone)
-			if want == "" && !closed || want == strconv.FormatBool(closed) {
+			now := bundle.TierPublicAccess(body, name)
+			if want == "" && !closed && !o.pool || want == strconv.FormatBool(closed) {
 				continue
 			}
-			if want == "" || want == bundle.TierPublicAccess(body, name) {
+			if want == now || want == "" && (closed || now != strconv.FormatBool(false)) {
 				held[o.host] = true
 				continue
 			}
@@ -88,9 +91,9 @@ func (t recipeTiers) access(owed []recipeAccessOwed, tierHosts map[string]map[st
 				continue
 			}
 			tier.body = edited
-			word := "closes "
-			if want == flexBoolTrue {
-				word = "opens "
+			word := "opens "
+			if closed {
+				word = "closes "
 			}
 			tier.edits = append(tier.edits, word+name)
 		}
@@ -157,7 +160,7 @@ func recipeAccessTurn(ctx context.Context, comp groupRecipeComposition) (line st
 			switch {
 			case held[o.host], lacked[o.host] && written.number == 0:
 				err = errors.Join(err, settleTierAccess(comp.stateDir, o, false, 0))
-			case lacked[o.host]:
+			case lacked[o.host] && !written.edited:
 				err = errors.Join(err, settleTierAccess(comp.stateDir, o, true, written.number))
 			}
 		}

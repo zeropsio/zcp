@@ -825,6 +825,46 @@ func TestPooledPlan_PPWhoCalls_PartsBesideEachOtherSayWhoCallsThem(t *testing.T)
 	}
 }
 
+// PP-KEEPSOPEN — see pooled_part_SENTENCES.md.
+// witness: internal/tools/pooled_part.go | !m.IsComplete() || !said || rec.Intent == topology.PublicAccessNone { → !m.IsComplete() || !said && false || rec.Intent == topology.PublicAccessNone {
+// witness: internal/tools/pooled_part.go | parts[i].publicAccess = string(topology.PublicAccessSubdomain) → parts[i].publicAccess = string(topology.PublicAccessNone)
+func TestPooledPlan_PPKeepsOpen_APartRecordedOpenIsNeverCalledClosed(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, was string // api's record, "" for none of its access, "new" for no record
+		open      bool
+	}{
+		{"recorded open", "subdomain", true},
+		{"recorded with the default", "auto", true},
+		{"recorded closed", "none", false},
+		{"recorded with nothing of it", "", false},
+		{"a new part", "new", false},
+	} {
+		dir := t.TempDir()
+		if tt.was != "new" {
+			writePoolPair(t, dir, "api")
+		}
+		if intent, ok := topology.ParsePublicAccessIntent(tt.was); ok && tt.was != "" {
+			if err := workflow.UpdateServiceMeta(dir, "apipool", func(m *workflow.ServiceMeta) error {
+				m.SetPublicAccess("apistage", topology.PublicAccessRecord{Intent: intent})
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		plan := pooledParts("web", "api")
+		plan[1].Runtime.PublicAccess = "none"
+		parts, targets := pooledPartsFromPlan(plan), pooledPlanTargets(plan)
+
+		said := openLine(keepOpenParts(parts, targets, dir))
+
+		closed := closedLine(parts)
+		if strings.Contains(closed, "api") == tt.open || strings.Contains(said, "Still public") != tt.open || (targets[1].Runtime.PublicAccess == "none") == tt.open {
+			t.Errorf("%s: the answer says closed %q and open %q, want api open: %v", tt.name, closed, said, tt.open)
+		}
+	}
+}
+
 // writePoolPair records part's pool with its stage as a pair of this Mate.
 func writePoolPair(t *testing.T, dir, part string) {
 	t.Helper()

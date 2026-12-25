@@ -36,7 +36,7 @@ func publicAccessOf(lines []string, host string) (line int, value string) {
 }
 
 // SplicePublicAccess returns mainBody with host's enableSubdomainAccess set to
-// value, every other line kept; one main writes otherwise than true or false is
+// value, or without the line for "", every other line kept; one main writes otherwise than true or false is
 // refused, and a host main does not name leaves mainBody as it is.
 func SplicePublicAccess(mainBody, host, value string) (string, error) {
 	lines := strings.Split(mainBody, "\n")
@@ -48,6 +48,11 @@ func SplicePublicAccess(mainBody, host, value string) (string, error) {
 	switch {
 	case line >= 0 && now == "":
 		return mainBody, fmt.Errorf("%s's enableSubdomainAccess is not written as true or false (line %d) — edit it by hand", host, line+1)
+	case value == "":
+		if line >= 0 {
+			lines = slices.Delete(lines, line, line+1)
+		}
+		return strings.Join(lines, "\n"), nil
 	case line >= 0:
 		lines[line] = publicAccessLine.ReplaceAllString(lines[line], "${1}"+value+"${3}")
 		return strings.Join(lines, "\n"), nil

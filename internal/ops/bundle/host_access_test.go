@@ -14,6 +14,7 @@ func TestSplicePublicAccess_GSPublicAccess_OneLineOfOneService(t *testing.T) {
 	}{
 		{"closed", "    enableSubdomainAccess: true # the shop\n", "false", "true", "    enableSubdomainAccess: false # the shop\n", false},
 		{"opened", "    enableSubdomainAccess: false\n", "true", "false", "    enableSubdomainAccess: true\n", false},
+		{"said no more", "    enableSubdomainAccess: false\n", "", "false", "", false},
 		{"said nothing", "", "false", "", "    enableSubdomainAccess: false\n", false},
 		{"a key of the same name inside another", "    vault:\n      enableSubdomainAccess: true\n", "false", "", "    vault:\n      enableSubdomainAccess: true\n    enableSubdomainAccess: false\n", false},
 		{"written another way", "    enableSubdomainAccess: ${OPEN}\n", "false", "", "    enableSubdomainAccess: ${OPEN}\n", true},

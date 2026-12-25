@@ -101,11 +101,11 @@ func closedWords(closed []string) string {
 	for i, part := range closed {
 		quoted[i] = "`" + part + "`"
 	}
-	it := "it"
+	has, it := "has", "it"
 	if len(closed) > 1 {
-		it = "them"
+		has, it = "have", "them"
 	}
-	return " Only the app itself reaches " + andList(quoted) + ", nobody outside can. If something else should call " + it + " too, tell me and I open " + it + "."
+	return " " + andList(quoted) + " " + has + " no public address, so nobody outside the app can open " + it + ". If something else should, tell me and I give " + it + " one."
 }
 
 // BornOnDraft is the birth of a pair of this Mate on Draft number; nil when
