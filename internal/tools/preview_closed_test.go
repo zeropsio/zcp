@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -196,6 +197,23 @@ func TestSubdomainTool_RBClosedUnborn_AStageThatComesWithTheMergeIsSwitched(t *t
 		}
 		if srv, _ := switchTestTool(t, dir, false, "apipool"); !callTool(t, srv, "zerops_subdomain", map[string]any{"serviceHostname": "nostage", "action": action}).IsError {
 			t.Errorf("%s of a service nobody recorded was answered as recorded", action)
+		}
+	}
+}
+
+// witness: internal/tools/subdomain.go | if err != nil || svc == nil || !svc.SubdomainAccess { → if err != nil || svc == nil || svc.SubdomainAccess {
+func TestSubdomainTool_RBClosedDevCopy_ACloseNamesTheDevCopyThatStaysPublic(t *testing.T) {
+	t.Parallel()
+	for _, public := range []bool{true, false} {
+		dir := t.TempDir()
+		if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{Hostname: "apipool", Mode: topology.PlanModeStandard,
+			Stages: []topology.StageRef{{Hostname: "apistage"}}, BootstrapSession: "s", BootstrappedAt: "2026-12-25"}); err != nil {
+			t.Fatal(err)
+		}
+		srv, client := switchTestTool(t, dir, public, "apipool", "apistage")
+		text := getTextContent(t, callTool(t, srv, "zerops_subdomain", map[string]any{"serviceHostname": "apistage", "action": actionDisable}))
+		if strings.Contains(text, "apipool is still public") != public || slices.Contains(client.made, "disable apipool") {
+			t.Errorf("apipool public %t: switched %q, answer %s", public, client.made, text)
 		}
 	}
 }

@@ -143,6 +143,9 @@ func RegisterSubdomain(srv *mcp.Server, client platform.Client, httpClient ops.H
 			result.Warnings = append(result.Warnings, fmt.Sprintf("the choice is not recorded, so a later deploy may switch the subdomain the other way; run it again: %v", err))
 		}
 		if rt.MateEnabled && !failed {
+			if input.Action == actionDisable {
+				result.Warnings = append(result.Warnings, devCopyStillPublic(ctx, client, projectID, stateDir, input.ServiceHostname)...)
+			}
 			result.AppEnvironments = accessInEnvironments(stateDir, input.ServiceHostname, input.Action)
 			result.Warnings = append(result.Warnings, switchPreviewsOf(ctx, client, projectID, input.ServiceHostname, input.Action)...)
 			publishMateRuns(ctx, client, projectID, stateDir, rt)
@@ -168,6 +171,22 @@ func stageNotRunYet(stateDir, hostname string, err error) bool {
 	}
 	_, stage := meta.StageFor(hostname)
 	return stage
+}
+
+// devCopyStillPublic says that the dev service or dev pool of the stage just
+// closed keeps an address of its own, and how it is closed: nobody closed it,
+// and a Draft being worked on may be looked at there.
+func devCopyStillPublic(ctx context.Context, client platform.Client, projectID, stateDir, stage string) []string {
+	meta, err := workflow.FindServiceMeta(stateDir, stage)
+	if err != nil || meta == nil || meta.Hostname == stage {
+		return nil
+	}
+	dev := meta.Hostname
+	svc, err := ops.LookupService(ctx, client, projectID, dev)
+	if err != nil || svc == nil || !svc.SubdomainAccess {
+		return nil
+	}
+	return []string{fmt.Sprintf("%s is still public: whoever has its address reaches this part's dev copy while one runs. Tell the person, and close it with zerops_subdomain action=disable serviceHostname=%s if they want it closed there too", dev, dev)}
 }
 
 // partClosed reports a part closed to the internet (intent none, §8 O3), whose
