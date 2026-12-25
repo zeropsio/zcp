@@ -44,7 +44,7 @@ func copyDomainWords(ctx context.Context, deps ops.LeaseDeps, copies []descripti
 	return b.String()
 }
 
-// domainsAt are the domains of routings that lead to a port of service
+// domainsAt are the person's own domains of routings that lead to a port of service
 // serviceID, hostname, which one of urls serves.
 func domainsAt(routings []platform.PublicHTTPRouting, serviceID, hostname string, urls []string) []string {
 	var domains []string
@@ -57,7 +57,9 @@ func domainsAt(routings []platform.PublicHTTPRouting, serviceID, hostname string
 			continue
 		}
 		for _, domain := range routing.Domains {
-			domains = append(domains, domain.Name)
+			if !ops.IsPlatformSubdomain(domain.Name) {
+				domains = append(domains, domain.Name)
+			}
 		}
 	}
 	return domains

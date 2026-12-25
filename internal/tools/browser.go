@@ -230,6 +230,10 @@ func browserToolResult(result *ops.BrowserBatchResult) *mcp.CallToolResult {
 // network tail can run to hundreds of thousands of chars.
 const browserTextCap = 20000
 
+// browserCutNote ends an output that was cut. It gives the way to the rest that
+// every agent has: a crewmate's gate refuses the file fullResult names.
+const browserCutNote = "… (cut) For the rest, ask for one part: [\"snapshot\",\"-s\",\"<sel>\"], [\"get\",\"text\",\"<sel>\"], or an eval that returns less."
+
 // shortBrowserResult is the result as the model reads it. Within
 // browserTextCap it is the whole result; past it, the whole result goes to a
 // temp file the reply names (fullResult) when it can be written and each step
@@ -242,9 +246,9 @@ func shortBrowserResult(result *ops.BrowserBatchResult) any {
 	}
 	short := *result
 	short.FullResult = saveBrowserResult(whole)
-	note := "… (cut)"
+	note := browserCutNote
 	if short.FullResult != "" {
-		note = "… (cut; the whole result is in fullResult)"
+		note += " The whole result is in fullResult."
 	}
 	for limit := browserTextCap; ; limit /= 2 {
 		short.Steps = make([]ops.BrowserStepResult, len(result.Steps))

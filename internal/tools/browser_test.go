@@ -143,6 +143,9 @@ func TestBrowserToolResult_LongOutputIsCutAndTheWholeResultIsInAFile(t *testing.
 	if len(shown.NetworkOutput) == 0 || len(shown.NetworkOutput) >= 400 || shown.NetworkOutput[0].URL != "https://appdev.example.invalid/api/item/0" {
 		t.Errorf("the reply must keep the first failed requests, not all 400: got %d", len(shown.NetworkOutput))
 	}
+	if !strings.Contains(shown.Steps[0].Result, `["snapshot","-s","<sel>"]`) {
+		t.Errorf("a cut output must give the way to the rest without the file, which a crewmate cannot open: …%s", shown.Steps[0].Result[max(0, len(shown.Steps[0].Result)-300):])
+	}
 	saved, err := os.ReadFile(shown.FullResult)
 	if err != nil || !bytes.Equal(saved, whole) {
 		t.Errorf("fullResult %q must hold the whole result (%d chars): got %d chars, %v", shown.FullResult, len(whole), len(saved), err)

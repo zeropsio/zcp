@@ -11,6 +11,7 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
+// witness: internal/tools/hq_copy_domains.go | if !ops.IsPlatformSubdomain(domain.Name) → if domain.Name != ""
 // witness: internal/tools/hq_copy_domains.go | return l.ServiceID == serviceID && → return l.ServiceID != serviceID &&
 func TestCopyDomains_HCCopyDomain_NamesThePersonsDomainOnAClosingCopy(t *testing.T) {
 	t.Parallel()
@@ -27,6 +28,7 @@ func TestCopyDomains_HCCopyDomain_NamesThePersonsDomainOnAClosingCopy(t *testing
 			routing("r1", "shop.example.com", "svc-pool", 4001),
 			routing("r2", "other-draft.example.com", "svc-pool", 4002),
 			routing("r3", "live.example.com", "svc-stage", 4001),
+			routing("r4", "apppool-1ca1-4001.prg1.zerops.app", "svc-pool", 4001),
 		)
 	deps := ops.LeaseDeps{Client: client, ProjectID: "p1", StateDir: t.TempDir()}
 	servers := []topology.DevServerState{{Status: string(devsup.StatusRunning), URL: "https://apppool-1ca1-4001.prg1.zerops.app"}}
@@ -35,8 +37,8 @@ func TestCopyDomains_HCCopyDomain_NamesThePersonsDomainOnAClosingCopy(t *testing
 	if !strings.Contains(got, "shop.example.com") || !strings.Contains(got, "apppool-1") || !strings.Contains(got, "**Addresses**") {
 		t.Errorf("words = %q, want the domain on this copy and where to move it", got)
 	}
-	if strings.Contains(got, "other-draft.example.com") || strings.Contains(got, "live.example.com") {
-		t.Errorf("words = %q name a domain that leads elsewhere", got)
+	if strings.Contains(got, "other-draft.example.com") || strings.Contains(got, "live.example.com") || strings.Contains(got, "zerops.app") {
+		t.Errorf("words = %q name a domain that leads elsewhere or is Zerops' own", got)
 	}
 	if got := copyDomainWords(t.Context(), deps, []descriptionCopy{{name: "app", pool: "apppool"}}, servers); got != "" {
 		t.Errorf("words for a copy that does not close = %q, want none", got)
