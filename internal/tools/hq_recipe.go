@@ -100,6 +100,9 @@ type recipeOutcome struct {
 	// newParts is what the pass left of this Mate's new parts, recorded
 	// beside Required for status (recipeNewPartsSteps); nil when none.
 	newParts *recipeNewParts
+	// waiting are the parts the pass left out until their setup is on main
+	// (leaveOutWaiting), recorded beside Required for status.
+	waiting []recipeWaitingPart
 	// declined is an unasked pass that found a person closed the proposal
 	// unmerged (recipeDeclinedAtStart): nothing is proposed, and no wake
 	// asks again until a code repository's main moves.
@@ -273,14 +276,14 @@ func groupRecipePass(
 	comp, early, ok := composeGroupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, ask == recipePassUnasked, nil, nil)
 	if !ok {
 		if early.decided {
-			writeRecipeRecord(stateDir, recipeRequiredRecord{Required: early.Required})
+			writeRecipeRecord(stateDir, recipeRequiredRecord{Required: early.Required, Waiting: early.waiting})
 		}
 		return early
 	}
 	defer comp.close()
 	comp.accessOwed = accessOwed
 	outcome := groupRecipeProposals(ctx, comp, recipeOutcome{Warnings: comp.warnings, Required: early.Required})
-	writeRecipeRecord(stateDir, recipeRequiredRecord{Required: outcome.Required, NewParts: outcome.newParts})
+	writeRecipeRecord(stateDir, recipeRequiredRecord{Required: outcome.Required, NewParts: outcome.newParts, Waiting: early.waiting})
 	if !outcome.unfinished {
 		writeRecipePassDone(stateDir, recipePassDone{Ended: time.Now(), Pairs: pairs, Line: outcome.Line, Required: outcome.Required})
 	}
@@ -459,8 +462,10 @@ type groupRecipeComposition struct {
 	// accessOwed is what the Mate's records owed the tiers of who can open its
 	// parts before anything was composed (recipeAccessTurn).
 	accessOwed []recipeAccessOwed
-	inputs     bundle.GroupRecipeInputs
-	files      []recipe.File
+	// waiting are the parts left out until their setup is on main.
+	waiting []recipeWaitingPart
+	inputs  bundle.GroupRecipeInputs
+	files   []recipe.File
 	// tierHosts is, by tier import file, the composer's hostname for each
 	// service of the Mate's project that tier renames (recipe.Tier.Hostnames).
 	tierHosts map[string]map[string]string
@@ -710,20 +715,15 @@ func composeGroupRecipePass(
 	var environments []appEnvironment
 	mainRead.Go(func() { open(repo.AppID) })
 	keysRead.Go(func() { environments = recipeEnvironments(ctx, app) })
+	setups := recipeMainsOfPass{read: recipeMainSetupReader(hqc, repo.AppID, stateDir), setups: map[string]recipeMainRead{}}.of
 	inputs, readWarnings, err := composeGroupRecipeInputs(ctx, client, rt.ProjectID, recipeName(appName, repo.AppID),
-		recipePairMountRoot, hqc.Address(), hqc.OrgID(), repo.AppID, rt.ServiceName, stateDir, metas, wired, recipeMainSetupReader(hqc, repo.AppID, stateDir), handOver.setups(hqc, repo.AppID), app)
+		recipePairMountRoot, hqc.Address(), hqc.OrgID(), repo.AppID, rt.ServiceName, stateDir, metas, wired, setups, handOver.setups(hqc, repo.AppID), app)
 	outcome.Warnings = append(outcome.Warnings, readWarnings...)
 	if err != nil {
 		outcome.Line = fmt.Sprintf("the group recipe is not proposed yet (%v) — retrying on the next pass.", err)
 		return groupRecipeComposition{}, outcome, false
 	}
-	// A part the project runs already is composed from its live services: a
-	// plan's part of the same pool is the same part, never a second one.
-	for _, r := range draft {
-		if !slices.ContainsFunc(inputs.Runtimes, func(own bundle.GroupRuntime) bool { return own.DevHostname == r.DevHostname }) {
-			inputs.Runtimes = append(inputs.Runtimes, r)
-		}
-	}
+	inputs.Runtimes = withPlannedParts(inputs.Runtimes, draft)
 	// What serves only this Mate is the person's choice, kept beside the other
 	// recipe records: every pass composes with it.
 	if inputs.MateOnly, err = readRecipeChoices(stateDir); err != nil {
@@ -736,18 +736,19 @@ func composeGroupRecipePass(
 		return groupRecipeComposition{}, outcome, false
 	}
 	comp := groupRecipeComposition{hqc: hqc, appID: repo.AppID, state: state, scratch: main.scratch, main: main.head, paths: main.paths, mateID: rt.ProjectID, stateDir: stateDir, retiredDevs: map[string]bool{}}
-	for _, m := range wired {
-		if m.DevIsPool() && m.DevPool.MigratedFrom != nil {
-			comp.retiredDevs[m.DevPool.MigratedFrom.Hostname] = true
-		}
-	}
+	comp.retireMigrated(wired)
 	if err := main.tellWhatItHolds(ctx, &comp, &inputs); err != nil {
 		outcome.Line = err.Error() + " — retrying on the next pass."
 		return groupRecipeComposition{}, outcome, false
 	}
+	// A hand-over's and a plan's parts bring their setup with their Draft.
+	if handOver == nil && draft == nil &&
+		!main.composeWithoutWaiting(ctx, &comp, &inputs, &outcome, recipeRepoNames(wired, hqc.Address(), hqc.OrgID(), repo.AppID), setups) {
+		return groupRecipeComposition{}, outcome, false
+	}
 	repos, err := read.Repos()
 	if err == nil {
-		inputs.Utilities, err = recipeUtilityAppBuilds(ctx, inputs.Utilities, repos, hqc.Address(), hqc.OrgID(), repo.AppID, recipeMainSetupReader(hqc, repo.AppID, stateDir))
+		inputs.Utilities, err = recipeUtilityAppBuilds(ctx, inputs.Utilities, repos, hqc.Address(), hqc.OrgID(), repo.AppID, setups)
 	}
 	if err != nil {
 		outcome.Line = fmt.Sprintf("the group recipe is not proposed yet (%v) — retrying on the next pass.", err)
@@ -815,6 +816,27 @@ func composeGroupRecipePass(
 	comp.environments = environments
 	comp.keepTiers(layout)
 	return comp, outcome, true
+}
+
+// withPlannedParts are the project's runtimes and a plan's new ones. A part
+// the project runs already is composed from its live services: a plan's part
+// of the same pool is the same part, never a second one.
+func withPlannedParts(own, planned []bundle.GroupRuntime) []bundle.GroupRuntime {
+	for _, r := range planned {
+		if !slices.ContainsFunc(own, func(o bundle.GroupRuntime) bool { return o.DevHostname == r.DevHostname }) {
+			own = append(own, r)
+		}
+	}
+	return own
+}
+
+// retireMigrated keeps the dev services wired's pools took the place of.
+func (c *groupRecipeComposition) retireMigrated(wired []*workflow.ServiceMeta) {
+	for _, m := range wired {
+		if m.DevIsPool() && m.DevPool.MigratedFrom != nil {
+			c.retiredDevs[m.DevPool.MigratedFrom.Hostname] = true
+		}
+	}
 }
 
 // keepTiers keeps what layout composed each tier with, by the tier's import

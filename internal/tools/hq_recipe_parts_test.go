@@ -50,10 +50,28 @@ func newPartsLab(t *testing.T) (*hqLab, map[string]string) {
 	return lab, lab.hq.recipeFiles("main")
 }
 
+// setupsYAML is a zerops.yaml declaring each setup on Node.js.
+func setupsYAML(setups ...string) string {
+	var b strings.Builder
+	b.WriteString("zerops:\n")
+	for _, setup := range setups {
+		b.WriteString("  - setup: " + setup + "\n    run:\n      base: nodejs@22\n      start: node server.js\n")
+	}
+	return b.String()
+}
+
+// labWorkerSetup declares the worker's setup after a zerops.yaml's others.
+const labWorkerSetup = "  - setup: worker\n    run:\n      base: nodejs@22\n      start: node server.js\n"
+
 // addWorker makes the lab's pair two parts: a worker stage, its setup
-// recorded, running in the project.
+// recorded and on main, running in the project.
 func addWorker(t *testing.T, lab *hqLab) platform.Client {
 	t.Helper()
+	lab.hq.landOnMain("appdev", map[string]string{"zerops.yaml": setupsYAML("prod", "worker")})
+	// The Mate's checkout follows main, so a branch cut from it holds them.
+	if out, err := lab.devGit().ExecSSH(t.Context(), "appdev", "cd /var/www && git pull -q --ff-only origin main"); err != nil {
+		t.Fatalf("follow main: %v\n%s", err, out)
+	}
 	if err := workflow.UpdateServiceMeta(lab.stateDir, "appdev", func(m *workflow.ServiceMeta) error {
 		m.Stages = append(m.Stages, topology.StageRef{Hostname: "workerstage", SetupName: "worker"})
 		return nil
@@ -252,6 +270,7 @@ func TestGroupRecipeService_NPWhole_OneOfSeveralNewPartsMovesTheirChange(t *test
 	requireGitForLab(t)
 	t.Parallel()
 	lab, _ := newPartsLab(t)
+	lab.hq.landOnMain("appdev", map[string]string{"zerops.yaml": setupsYAML("prod", "worker", "jobs")})
 	if err := workflow.UpdateServiceMeta(lab.stateDir, "appdev", func(m *workflow.ServiceMeta) error {
 		m.Stages = append(m.Stages, topology.StageRef{Hostname: "workerstage", SetupName: "worker"}, topology.StageRef{Hostname: "jobsstage", SetupName: "jobs"})
 		return nil
@@ -316,7 +335,7 @@ const recipePreviewYAML = `zerops:
 `
 
 // RP-DRAFTRUNS
-// witness: internal/tools/hq_recipe.go | if !slices.ContainsFunc(inputs.Runtimes, func(own bundle.GroupRuntime) bool { return own.DevHostname == r.DevHostname }) { → if true {
+// witness: internal/tools/hq_recipe.go | if !slices.ContainsFunc(own, func(o bundle.GroupRuntime) bool { return o.DevHostname == r.DevHostname }) { → if true {
 func TestGroupRecipe_RPDraftRuns_ADraftPartTheProjectRunsComposesOnce(t *testing.T) {
 	lab, _ := newPartsLab(t)
 	lab.snapshotMate(t.Context())
@@ -362,6 +381,7 @@ func composeLabWithYAML(t *testing.T, lab *hqLab, client platform.Client, yaml s
 func TestGroupRecipeService_PreviewVariant_IsThePartOfTheSetupItExtends(t *testing.T) {
 	t.Run("a stage that starts deploying the variant changes no part", func(t *testing.T) {
 		lab, _ := newPartsLab(t)
+		lab.hq.landOnMain("appdev", map[string]string{"zerops.yaml": recipePreviewYAML})
 		if err := workflow.UpdateServiceMeta(lab.stateDir, "appdev", func(m *workflow.ServiceMeta) error {
 			m.SetStageSetup("appstage", "preview")
 			return nil
@@ -379,6 +399,7 @@ func TestGroupRecipeService_PreviewVariant_IsThePartOfTheSetupItExtends(t *testi
 	})
 	t.Run("a part gained with a variant is one proposal over every tier", func(t *testing.T) {
 		lab, _ := newPartsLab(t)
+		lab.hq.landOnMain("appdev", map[string]string{"zerops.yaml": recipePreviewYAML})
 		if err := workflow.UpdateServiceMeta(lab.stateDir, "appdev", func(m *workflow.ServiceMeta) error {
 			m.Stages = append(m.Stages, topology.StageRef{Hostname: "workerstage", SetupName: "workerpreview"})
 			return nil

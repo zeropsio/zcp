@@ -2317,7 +2317,8 @@ up exactly as before.
     repository, one runtime that is no stage is the dev half of every stage the repository builds
     (variant A, a stage per part), and otherwise each stage pairs with the runtime named like it,
     each dev service holding its own checkout, else with its part's dev pool named like it
-    (`apistage` → `apipool`). The pair's stages put the one named like the dev half
+    (`apistage` → `apipool`); a stage whose pool the tier holds, with no dev service named like
+    it, is that pool's before any of this (`TestParseMateTier_MTPoolStage_AToolBesideAPooledPartTakesNoStage`). The pair's stages put the one named like the dev half
     first, then the tier's order (`TestParseMateTier_OneDevHalfTakesEveryStageOfItsRepository`,
     `TestParseMateTier_SeveralDevServicesBesideALocalStorageService_PairByName`,
     `TestStandup_FreshTierWithALocalStorageService_SetsUpNoCodeVolume`).
@@ -2453,7 +2454,7 @@ How zcp does it:
   comment names `main`'s setup named after the pool. The composer warns once per pair so written,
   naming the pair, its pools and the repository. Otherwise the pair is written as it runs.
   A utility that is a Mate's own dev tooling — a mail catcher, a database admin UI, by its
-  hostname or its repository's name — stays on the AI Agent tier; Stage and Small Production
+  hostname or its repository's name (`recipe-<tool>` and `<tool>-app` too) — stays on the AI Agent tier; Stage and Small Production
   leave it out and say so, and a variable naming it is there for a person to set (*A value naming a
   service the tier leaves out*, below).
   So does what serves the Mate itself, read from what the project shows rather than a name: a
@@ -5981,9 +5982,9 @@ builds a setup `main` of its repository does not declare yet (`recipe_setup_not_
 lands it once that `main` declares it (`zeropsio/mate-hq:spec/structure.md`) — the pass says so,
 naming each service, repository and setup HQ names (`changes[].unbuilt`) and the open change
 carrying them when HQ names one (the standing's `with`), that its only ways out are the setup
-reaching `main` — that change merged, or the setup committed there — or a person closing it, since a
-tier that builds the service no more is the part proposed again while the Mate's other recipe
-proposals wait behind it, and pushes nothing more for it, for any proposal zcp titled;
+reaching `main` — that change merged, or the setup committed there — or a person closing it, both to
+be told to the person, and pushes nothing more for it, for any proposal zcp titled (*What a proposal
+waits for*, below, says when one still waits here);
 `next` `wait-core` (Core still judges its head) is worth no words, except refused
 `recipe_validation_unavailable` (HQ could not read or validate its head, and Core reads it again):
 it waits for HQ, and the pass says so; refused with no `next`, nobody may merge it, and the pass
@@ -6015,6 +6016,24 @@ by its stand-up, §2.8b B-2), every Mate of an application reaches all of its
 repositories in HQ (a hostname names one repository there), and the repository reconcile puts the
 checkout on `main` — a checkout with no commit of its own takes `main`'s tree. The adopt-time
 reconcile runs where the metas are complete.
+
+**What a proposal waits for.** A part whose setup `main` of its repository lacks is left out of the
+proposal, so it holds back nobody else, and is named wherever the pass speaks (the record
+`group-recipe.json`, `waiting`); one a tier on `main` already carries is never left out. A pair's
+stages wait each alone (`hq_recipe_waiting.go`, `recipeMain.leaveOutWaiting`).
+
+| State | What it waits for | Who ends it | What the person hears |
+|---|---|---|---|
+| Every part waits and `group`'s `main` lacks a tier | the first setup on any code `main`; the proposal is open with every part | a person merges the first change of the app, and the next pass writes the same proposal without the parts still waiting | the agent tells them the setup comes with their first merge |
+| Some part has its setup, another waits | nothing: Core lands the proposal without the waiting part | the pass, on the move of a code `main` | the agent names the part and says it needs a change with its setup merged, when they ask for it in Stage or Production |
+| The waiting part's setup reaches `main` | nothing: the next pass proposes it as a new part | the pass, on that move | nothing |
+| The waiting part is deleted | nothing: the next pass composes without it and forgets it | the person or the agent, by deleting it | nothing |
+| `main` dropped a setup an open proposal builds (`wait-setup`) | the setup on `main` again | a person, by merging a change that brings it or closing the proposal; a later pass composes the part out | the agent tells them both |
+| The app's last part is deleted while its proposal is open | nothing waits behind it, since the Mate has no part to propose | a person closes it, or the next part moves it forward | nothing |
+| A person closed the proposal | a person's ask | a person | nothing: no pass opens it again at start |
+
+(`TestGroupRecipe_RPWaitPart_ATemporaryPartHoldsNoEnvironmentBack`,
+`TestGroupRecipe_RPWaitStage_OneStageOfAPairWaitsAlone`)
 
 **Published-schema validation before proposal.** Every generated tier and the exact final bytes
 of a targeted scaling or service proposal are checked against the cached published Zerops import

@@ -744,3 +744,23 @@ func TestAdoptPair_MTKeptClosed_AColleaguesMateKeepsAStageClosed(t *testing.T) {
 		}
 	}
 }
+
+// A tool built from the application's repository beside a pooled part is no
+// dev half of the part's stage: the stage is its own pool's, as recorded.
+// witness: internal/workflow/mate_tier.go | if stageOfPoolAlone(m.svc, repo, members, pools, keep) { → if false {
+func TestParseMateTier_MTPoolStage_AToolBesideAPooledPartTakesNoStage(t *testing.T) {
+	t.Parallel()
+	const built = "    type: nodejs@24\n    buildFromGit: https://hq.acme.example/git/app-1/app\n"
+	tier, err := ParseMateTier("services:\n  - hostname: mailpit\n"+built+"    zeropsSetup: mailpit\n"+
+		"  - hostname: apppool\n    type: swarm@1\n"+
+		"  - hostname: appstage\n"+built+"    zeropsSetup: app\n", tierHQ, tierApp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tier.Pairs) != 1 || !tier.Pairs[0].DevPool || tier.Pairs[0].Dev.Hostname != "apppool" || tier.Pairs[0].FirstStage().Hostname != "appstage" {
+		t.Errorf("pairs = %+v, want apppool with appstage alone", tier.Pairs)
+	}
+	if len(tier.Skipped) != 1 || tier.Skipped[0].Hostname != "mailpit" || tier.Skipped[0].Reason != MateTierSkipUnpaired {
+		t.Errorf("skipped = %+v, want mailpit, unpaired", tier.Skipped)
+	}
+}

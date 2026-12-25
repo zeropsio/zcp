@@ -92,14 +92,16 @@ var devOnlyTools = map[string]bool{
 
 // devOnlyUtility reports a utility that is a Mate's own dev tooling: its
 // hostname, or the name of the public repository it is built from (with a
-// recipe's `recipe-` prefix dropped), names one of devOnlyTools.
+// recipe's `recipe-` prefix or an app repository's `-app` suffix dropped),
+// names one of devOnlyTools.
 func devOnlyUtility(u GroupUtility) bool {
 	return devOnlyName(u.Hostname) || DevOnlyRepository(u.BuildFromGit)
 }
 
 // DevOnlyRepository reports a build address whose repository's name (with a
-// recipe's `recipe-` prefix dropped) names one of devOnlyTools, such as the
-// bundled mailpit recipe's https://github.com/zeropsio/recipe-mailpit.
+// recipe's `recipe-` prefix or an app repository's `-app` suffix dropped)
+// names one of devOnlyTools, such as the bundled mailpit recipe's
+// https://github.com/zeropsio/recipe-mailpit.
 func DevOnlyRepository(buildFromGit string) bool {
 	parsed, err := url.Parse(strings.TrimSpace(buildFromGit))
 	if err != nil || parsed.Path == "" {
@@ -109,7 +111,8 @@ func DevOnlyRepository(buildFromGit string) bool {
 }
 
 func devOnlyName(name string) bool {
-	name = strings.TrimPrefix(strings.ToLower(name), "recipe-")
+	// Our own recipes and guides keep a tool's repository as <tool>-app.
+	name = strings.TrimSuffix(strings.TrimPrefix(strings.ToLower(name), "recipe-"), "-app")
 	name = strings.NewReplacer("-", "", "_", "", ".", "").Replace(name)
 	return devOnlyTools[name]
 }

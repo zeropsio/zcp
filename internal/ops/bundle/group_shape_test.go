@@ -341,6 +341,7 @@ func TestBuildGroupRecipe_DevOnlyUtilities_OnlyInTheAIAgentTier(t *testing.T) {
 	}{
 		{"mailpit by its recipe", GroupUtility{Hostname: "mail", ServiceType: "alpine@3.24", BuildFromGit: "https://github.com/zeropsio/recipe-mailpit"}, true},
 		{"mailpit by its hostname", GroupUtility{Hostname: "mailpit", ServiceType: "alpine@3.24", BuildFromGit: "https://github.com/acme/mail-catcher"}, true},
+		{"mailpit by the repository our recipes build it from", GroupUtility{Hostname: "mail", ServiceType: "go@1", BuildFromGit: "https://github.com/zerops-recipe-apps/mailpit-app"}, true},
 		{"adminer", GroupUtility{Hostname: "adminer", ServiceType: "php-apache@8.3", BuildFromGit: "https://github.com/zeropsio/recipe-adminer"}, true},
 		{"an image proxy", GroupUtility{Hostname: "imgproxy", ServiceType: "ubuntu@24.04", BuildFromGit: "https://github.com/acme/imgproxy"}, false},
 	}

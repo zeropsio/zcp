@@ -86,6 +86,15 @@ func mateOwnHosts(inputs GroupRecipeInputs) map[string]bool {
 			delete(hosts, key(stage.Hostname))
 		}
 	}
+	// A part left out until main knows it is the app's all the same.
+	for _, part := range inputs.DraftParts {
+		if len(part.Stages) == 0 {
+			delete(hosts, key(part.DevHostname))
+		}
+		for _, stage := range part.Stages {
+			delete(hosts, key(stage))
+		}
+	}
 	for _, m := range inputs.ManagedServices {
 		delete(hosts, key(m.Hostname))
 	}

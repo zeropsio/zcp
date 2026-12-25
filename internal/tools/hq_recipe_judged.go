@@ -33,8 +33,9 @@ import (
 //   - held for a setup its repository's main does not declare yet (next:
 //     wait-setup) — Core lands it by itself once main does, so zcp pushes
 //     nothing and says what it waits for, each service, repository and setup
-//     as HQ names them (hq.MateChange.Unbuilt), and that it waits for ever if
-//     that setup never reaches main;
+//     as HQ names them (hq.MateChange.Unbuilt), to tell the person; a pass
+//     leaves such a part out of its proposal (recipeMain.leaveOutWaiting), so
+//     only a first merge's proposal or a setup main dropped since waits here;
 //   - one Core still judges (next: wait-core) is worth no words;
 //   - a refusal with no next move waits for HQ, which could not read or
 //     validate its head: zcp pushes nothing for it, and the pass says so;
@@ -115,7 +116,7 @@ func recipeChangeTurn(ctx context.Context, client platform.Client, httpClient op
 // Taking the service out of the tier is none: the next pass proposes the
 // part again, and the Mate's other recipe proposals wait behind this one.
 func recipeSetupWaitLine(open *hq.MateChange, where string) string {
-	return fmt.Sprintf("Core has not landed the setup change #%d (%s): %s; zcp pushes nothing more for it, and the Mate's other setup proposals wait behind it. It leaves the wait only when the setup reaches main — the code change carrying it merged, or the setup committed to that repository's main — or when a person closes this change in HQ",
+	return fmt.Sprintf("Core has not landed the setup change #%d (%s): %s; zcp pushes nothing more for it, and the Mate's other setup proposals wait behind it. It leaves the wait only when the setup reaches main — the code change carrying it merged, or the setup committed to that repository's main — or when a person closes this change in HQ: tell the person both",
 		open.Number, where, workflow.RecipeSetupWait(open.Unbuilt, open.Standing.SetupCarrier()))
 }
 

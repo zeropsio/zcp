@@ -49,6 +49,8 @@ const recipeRequiredFile = "group-recipe.json"
 type recipeRequiredRecord struct {
 	Required []string        `json:"required,omitempty"`
 	NewParts *recipeNewParts `json:"newParts,omitempty"`
+	// Waiting are the parts left out until their setup is on main.
+	Waiting []recipeWaitingPart `json:"waiting,omitempty"`
 }
 
 // recipeRequiredStep is the required step for the tiers main lacks (tiers,
@@ -238,12 +240,13 @@ func readRecipeRecord(stateDir string) recipeRequiredRecord {
 }
 
 // recipeStatusSteps are the steps status shows of the last recipe pass's
-// record: the required ones, then the new parts' (recipeNewPartsSteps), then
-// where the Mate's recipe changes stand (recipeJudgedSteps), state the Mate's
-// state as status heard it, nil when it was not.
+// record: the required ones, then the new parts' (recipeNewPartsSteps), the
+// parts left out until their setup is on main (recipeWaitingSteps), then where
+// the Mate's recipe changes stand (recipeJudgedSteps), state the Mate's state
+// as status heard it, nil when it was not.
 func recipeStatusSteps(stateDir string, state *hq.MateState) []string {
 	record := readRecipeRecord(stateDir)
-	return slices.Concat(record.Required, recipeNewPartsSteps(record.NewParts, state), recipeJudgedSteps(stateDir, state))
+	return slices.Concat(record.Required, recipeNewPartsSteps(record.NewParts, state), recipeWaitingSteps(record.Waiting), recipeJudgedSteps(stateDir, state))
 }
 
 // writeRecipeRecord records the pass's verdict, and removes the record when
@@ -251,7 +254,7 @@ func recipeStatusSteps(stateDir string, state *hq.MateState) []string {
 // status the step until the next pass, never the pass.
 func writeRecipeRecord(stateDir string, record recipeRequiredRecord) {
 	path := filepath.Join(stateDir, hqStateDir, recipeRequiredFile)
-	if len(record.Required) == 0 && record.NewParts == nil {
+	if len(record.Required) == 0 && record.NewParts == nil && len(record.Waiting) == 0 {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			fmt.Fprintf(os.Stderr, "zcp: group recipe record: %v\n", err)
 		}

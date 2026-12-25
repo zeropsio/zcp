@@ -590,6 +590,11 @@ func handleGroupRecipeService(
 		if !found && recipeProposesOnly(open, host) {
 			return withdrawRecipeService(ctx, comp, open, host), nil, nil
 		}
+		if waits := recipeWaitingHost(comp.waiting, host); !found && waits != "" {
+			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
+				"The service proposal was not made: "+waits+".",
+				"Merge a change whose zerops.yaml declares the setup; nothing else is needed."), WithRecoveryStatus()), nil, nil
+		}
 		if !found {
 			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
 				fmt.Sprintf("The service proposal was not made: this Mate's project runs no managed service %q, and neither this Mate's recipe nor the tiers on %q of the recipe repository %q name a service %q built from a repository with a setup.", host, hqBase, hq.RecipeRepo, host),

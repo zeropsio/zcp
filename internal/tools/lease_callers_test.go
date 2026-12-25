@@ -436,6 +436,7 @@ func TestMateRuns_DC7_ACallersCopyRunsAsItsChangesCaller(t *testing.T) {
 		copies: &mate.CopyStatus{Leases: []mate.LeaseCopyStatus{
 			{Alias: "apipool-1", Pool: "apipool", Branch: "feature/cart", State: mate.CopyRunning},
 			{Alias: "webpool-2", Pool: "webpool", Branch: "feature/cart", State: mate.CopyRunning, Caller: true},
+			{Alias: "webpool-3", Pool: "webpool", Branch: "feature/not-handed-over", State: mate.CopyRunning, Caller: true},
 		}},
 		changes: []workflow.HQChange{{AppID: "app", Number: 15, Repos: []string{"api"}, Branch: "feature/cart"}},
 		err:     errZeropsNotAsked}
@@ -445,6 +446,9 @@ func TestMateRuns_DC7_ACallersCopyRunsAsItsChangesCaller(t *testing.T) {
 	}
 	if web := got["webpool-2"]; web.Role != string(topology.PreviewCaller) || web.Change != 15 {
 		t.Errorf("the caller's copy runs with role %q in change %d, want %q in 15", web.Role, web.Change, topology.PreviewCaller)
+	}
+	if early, ok := got["webpool-3"]; !ok || early.Role != "" || early.Change != 0 {
+		t.Errorf("a caller's copy of a branch with no change runs with role %q in change %d, want it reported with neither: HQ refuses the whole report otherwise", early.Role, early.Change)
 	}
 	if api := got["apipool-1"]; api.Role != "" || api.Change != 0 {
 		t.Errorf("the agent's copy runs with role %q in change %d, want neither", api.Role, api.Change)

@@ -166,7 +166,9 @@ type MateTier struct {
 // Pairs are formed per repository by zcp's naming convention, never by a
 // setup's name — a group names its setups after the pair (`medusadev`,
 // `medusaprod`). A stage is a runtime whose hostname ends in `stage`
-// (IsStageHostname). A repository with one other runtime is one pair: that
+// (IsStageHostname). A stage whose part has its dev pool in the tier and no
+// runtime named like it is that pool's (stageOfPoolAlone). Of the rest, a
+// repository with one other runtime is one pair: that
 // runtime is the dev half and every stage is one of its stages, a part each
 // (docs/spec-mate.md §2.8a.4). Otherwise each stage pairs with the runtime
 // named like it (`apistage` → `apidev` or `api`). A stage left without a dev
@@ -254,11 +256,17 @@ func ParseMateTier(importYAML, address, appID string, recorded ...*ServiceMeta) 
 	for _, repo := range order {
 		members := byRepo[repo]
 		_, name, _ := hq.RepoOf(repo, address, appID)
-		runtimes := make([]recipeImportService, len(members))
-		for i, m := range members {
-			runtimes[i] = m.svc
+		runtimes := make([]recipeImportService, 0, len(members))
+		pooled := map[string]bool{}
+		for _, m := range members {
+			if stageOfPoolAlone(m.svc, repo, members, pools, keep) {
+				pooled[m.svc.Hostname] = true
+				continue
+			}
+			runtimes = append(runtimes, m.svc)
 		}
 		pairs, unpaired := pairRepositoryRuntimes(runtimes, keep)
+		maps.Copy(unpaired, pooled)
 		for _, p := range pairs {
 			pair := MateTierPair{Repository: repo, RepoName: name, Dev: mateTierRuntime(p.dev)}
 			for _, stage := range p.stages {
@@ -369,6 +377,20 @@ func partPool(stage recipeImportService, repo string, pools map[string]tierServi
 		return tierService{}, false
 	}
 	return pool, true
+}
+
+// stageOfPoolAlone reports a stage whose part has its dev pool in the tier
+// and no dev service named like it: the pool is its other half, whatever
+// else the repository builds, such as a tool beside the parts.
+func stageOfPoolAlone(stage recipeImportService, repo string, members []tierService, pools map[string]tierService, keep codeVolumeKept) bool {
+	if _, ok := partPool(stage, repo, pools); !ok {
+		return false
+	}
+	_, part, _ := PoolOfStage(stage.Hostname)
+	return !slices.ContainsFunc(members, func(m tierService) bool {
+		h := m.svc.Hostname
+		return h == part || h == part+devHostnameSuffix || (keep.dev != "" && h == keep.dev)
+	})
 }
 
 // repositoryPair is one pair of a repository's runtimes.

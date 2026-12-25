@@ -259,7 +259,7 @@ func TestDraftValues_DVCarry_ADraftsVariablesTravelWithItAndNowhereElse(t *testi
 	t.Parallel()
 	lab, client := draftValuesLab(t)
 	main := lab.hq.recipeFiles("main")
-	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET"), "worker.js": "fetch(process.env.WORKER_URL)\n"})
+	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET") + labWorkerSetup, "worker.js": "fetch(process.env.WORKER_URL)\n"})
 	opened, text, isError := lab.openChangeFrom("words", "Show the words")
 	if isError {
 		t.Fatal(text)
@@ -302,7 +302,7 @@ func TestDraftValues_DVCarry_ADraftsVariablesTravelWithItAndNowhereElse(t *testi
 		t.Error("a hand-over that brings the same wrote the branch again")
 	}
 
-	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET"), "worker.js": "\n"})
+	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET") + labWorkerSetup, "worker.js": "\n"})
 	lab.handOverWith(client)
 	if body := lab.hq.recipeFiles("words")[hq.RecipeTierPaths[hq.RecipeTierStage]]; bundle.TierHoldsValue(body, "app", "WORKER_URL") || !bundle.TierHoldsValue(body, "", "API_SHARED_SECRET") {
 		t.Errorf("the Draft no longer names WORKER_URL, its branch holds:\n%s", body)
@@ -311,7 +311,7 @@ func TestDraftValues_DVCarry_ADraftsVariablesTravelWithItAndNowhereElse(t *testi
 		t.Errorf("description = %q, want the dropped variable gone", got)
 	}
 
-	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("OTHER")})
+	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("OTHER") + labWorkerSetup})
 	lab.handOverWith(client)
 	if got := lab.hq.recipeFiles("words"); !maps.Equal(got, main) {
 		t.Error("the Draft names none of them any more, and its branch in the recipe repository differs from main")

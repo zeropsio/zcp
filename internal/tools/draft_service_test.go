@@ -135,7 +135,7 @@ func TestDraftValues_DVDeclined_AValueAPersonDeclinedLeavesTheDraftOnceDeleted(t
 	t.Parallel()
 	lab, client := draftValuesLab(t)
 	main := lab.hq.recipeFiles("main")
-	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("MAIL_API_KEY")})
+	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("MAIL_API_KEY") + labWorkerSetup})
 	opened, text, isError := lab.openChangeFrom("words", "Mail the words")
 	if isError {
 		t.Fatal(text)

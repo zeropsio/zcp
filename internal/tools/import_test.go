@@ -336,6 +336,7 @@ func TestImportTool_RefusesAZcpServiceIntoAMate(t *testing.T) {
 // straight from git (any host) is refused before anything applies, naming
 // the ask; outside a Mate, or without buildFromGit, the import goes on.
 // witness: internal/tools/import.go | if len(builds) == 0 { → if len(builds) >= 0 {
+// witness: internal/ops/bundle/group_shape.go | strings.ToLower(name), "recipe-"), "-app") → strings.ToLower(name), "recipe-"), "")
 func TestImportTool_IMGitBuild_RefusesAGitBuildIntoAMate(t *testing.T) {
 	t.Parallel()
 	const gitYAML = "project:\n  envVariables:\n    A: b\nservices:\n  - hostname: docs\n    type: nodejs@22\n    buildFromGit: https://github.com/zeropsio/docs@kh-mate\n"
@@ -352,6 +353,8 @@ func TestImportTool_IMGitBuild_RefusesAGitBuildIntoAMate(t *testing.T) {
 		{"a build address with a credential", true, "services:\n  - hostname: api\n    type: nodejs@22\n    buildFromGit: https://x-access-token:sekret-9f3a@github.com/acme/api\n", true},
 		{"a git build beside a service whose type is no string", true, "project:\n  envVariables:\n    A: b\nservices:\n  - hostname: api\n    type: nodejs@22\n    buildFromGit: https://github.com/acme/api\n  - hostname: odd\n    type:\n      name: nodejs\n", true},
 		{"the bundled mailpit utility into a Mate", true, mailpitImportYAML(t), false},
+		{"mailpit from the repository our recipes build it from", true, "services:\n  - hostname: mailpit\n    type: go@1\n    buildFromGit: https://github.com/zerops-recipe-apps/mailpit-app\n", false},
+		{"an app repository that is no dev tool", true, "services:\n  - hostname: shop\n    type: go@1\n    buildFromGit: https://github.com/zerops-recipe-apps/shop-app\n", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

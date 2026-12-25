@@ -2,6 +2,7 @@ package tools
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -369,6 +370,36 @@ func TestStandup_NPStageFailed_TheAgentsCallBuildsAFailedMainAgain(t *testing.T)
 		d := standupDeps{batch: batchDeployer{client: mock, projectID: "p1"}, runBound: c.bound}
 		if got := d.stageDeployFailed(t.Context(), &svc, c.repo); got != c.want {
 			t.Errorf("%s: builds again %t, want %t", c.name, got, c.want)
+		}
+	}
+}
+
+// witness: internal/tools/standup_boot.go | return len(failed) > 0 && !slices.ContainsFunc( → return false && !slices.ContainsFunc(
+func TestStandupBoot_SBLeftFailure_AFailureOfAServiceNoPartRunsIsJudgedAgain(t *testing.T) {
+	t.Parallel()
+	failed := func(hosts ...string) mate.StandupStatus {
+		st := mate.StandupStatus{State: mate.StandupFailed}
+		for _, host := range hosts {
+			st.Services = append(st.Services, mate.StandupService{Hostname: host, State: mate.StepFailed})
+		}
+		return st
+	}
+	for _, tc := range []struct {
+		name string
+		st   mate.StandupStatus
+		want bool
+	}{
+		{"failed on a tool the tier pairs with nothing", failed("mailpit"), true},
+		{"failed on a part of the tier", failed("mailpit", "apistage"), false},
+		{"failed naming no service", failed(), false},
+		{"done", mate.StandupStatus{State: mate.StandupDone}, false},
+	} {
+		path := filepath.Join(t.TempDir(), "status.json")
+		if err := mate.UpdateStandup(path, func(st *mate.StandupStatus) { *st = tc.st }); err != nil {
+			t.Fatal(err)
+		}
+		if got := failedOnAnotherService(bootTier, path); got != tc.want {
+			t.Errorf("%s: judged again = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

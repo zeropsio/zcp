@@ -265,8 +265,9 @@ func mateDevRuns(copies *mate.CopyStatus, parts map[string]mateRunPart, poolSlee
 			State: devRunState(lease.State), Address: devRunAddress(lease.State, lease.DevServers),
 			ServiceID: ids[lease.Pool], AcquiredAt: lease.AcquiredAt}
 		if lease.Caller {
-			run.Role = string(topology.PreviewCaller)
+			// HQ refuses a whole report that names a caller of no change.
 			if i := slices.IndexFunc(changes, func(c workflow.HQChange) bool { return c.Branch == lease.Branch }); i >= 0 {
+				run.Role = string(topology.PreviewCaller)
 				run.Change = changes[i].Number
 			}
 		}

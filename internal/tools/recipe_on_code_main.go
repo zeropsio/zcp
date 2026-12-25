@@ -16,8 +16,9 @@ import (
 
 // KeepRecipeOnCodeMain runs the unasked recipe pass (groupRecipeUnasked) in
 // the Mate's own service when a code repository's main moves while the
-// recipe repository has no main or a dev pool's stage is not in the project
-// yet, and at the first read in either state (docs/spec-mate.md §2.8b B-2,
+// recipe repository has no main, a dev pool's stage is not in the project
+// yet or the last pass left a part out until its setup is on main
+// (leaveOutWaiting), and at the first read in any of them (docs/spec-mate.md §2.8b B-2,
 // B-10). A Draft that brings a part while the recipe repository has no tier
 // carries only the part's setups, and the recipe's proposal composes the part
 // from main once it merges; that proposal only adds, so HQ lands it by
@@ -43,7 +44,7 @@ func KeepRecipeOnCodeMain(ctx context.Context, env func() func(string) string, s
 		if !ok {
 			return true
 		}
-		if recipeHasMain && !recipeAwaitsStage(ctx, d) {
+		if recipeHasMain && len(readRecipeRecord(d.stateDir).Waiting) == 0 && !recipeAwaitsStage(ctx, d) {
 			return true
 		}
 		if schemas == nil {

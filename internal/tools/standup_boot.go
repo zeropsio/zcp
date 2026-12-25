@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -29,7 +30,8 @@ const standupBootBound = 20 * time.Minute
 // standupBootRead it reads the live services and the HQ tier. Where a pooled
 // part has no build — a pool or a stage of it the project lacks, which the
 // run imports from the tier, or one with no active version, whatever earlier
-// versions failed or were cancelled — it takes the
+// versions failed or were cancelled — or the recorded stand-up failed only on
+// services no part of the tier runs (failedOnAnotherService), it takes the
 // project's one stand-up, writes the verdict with every pooled row building,
 // and returns the rest of the run: import what the project lacks, adopt,
 // ensure each pool's bearer,
@@ -110,7 +112,7 @@ func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProg
 		}
 	}
 	tier := src.tier
-	if !pooledPartToBuild(tier, live) {
+	if !pooledPartToBuild(tier, live) && !failedOnAnotherService(tier, d.statusPath) {
 		progress.say("did not run: every pooled service has a build")
 		return nil
 	}
@@ -136,6 +138,36 @@ func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProg
 		progress.st().end("")
 		progress.say(fmt.Sprintf("ended %s; %s", outcome.verdict.Headline, standupPooledNext(outcome)))
 	}
+}
+
+// failedOnAnotherService reports a recorded stand-up that failed only on
+// services no part of the tier runs: nobody builds one again, so the failure
+// would stand for ever, and a run judges the parts the tier has.
+func failedOnAnotherService(tier workflow.MateTier, statusPath string) bool {
+	st, err := mate.ReadStatus(statusPath)
+	if err != nil || st.Standup.State != mate.StandupFailed {
+		return false
+	}
+	ofTier := map[string]bool{}
+	for _, p := range tier.Pairs {
+		for _, rt := range append([]workflow.MateTierRuntime{p.Dev}, p.Stages...) {
+			ofTier[rt.Hostname] = true
+		}
+	}
+	var failed []string
+	for _, s := range st.Standup.Services {
+		if s.State == mate.StepFailed {
+			failed = append(failed, s.Hostname)
+		}
+	}
+	if v := st.Standup.Verdict; v != nil {
+		for _, r := range v.Rows {
+			if r.State != mate.RowDone {
+				failed = append(failed, r.Hostname)
+			}
+		}
+	}
+	return len(failed) > 0 && !slices.ContainsFunc(failed, func(host string) bool { return ofTier[host] })
 }
 
 // pooledPartToBuild reports a pooled part of the tier whose pool or a stage
