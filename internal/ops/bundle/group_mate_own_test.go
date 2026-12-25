@@ -772,9 +772,9 @@ func TestBuildGroupRecipe_GSReleased_ProductionCarriesOnlyTheAppsOwnCode(t *test
 	}
 }
 
-// witness: internal/ops/bundle/group_reads.go | 		if out[gap.read.host] { → 		if false {
-func TestBuildGroupRecipe_GSHeldBack_AReadOfAHelperProductionLacksHoldsBackProductionAlone(t *testing.T) {
-	t.Parallel()
+// kioskReadingItsHelper is the kiosk whose stage reads a helper the person
+// carries in every tier and production, whose release cannot create it, lacks.
+func kioskReadingItsHelper() GroupRecipeInputs {
 	in := kioskAsItRuns()
 	in.Utilities = []GroupUtility{{Hostname: "mailpit", ServiceType: "alpine@3.21", BuildFromGit: "https://github.com/zerops-recipe-apps/mailpit-app"}}
 	in.MateOnly = map[string]bool{"mailpit": false}
@@ -782,7 +782,13 @@ func TestBuildGroupRecipe_GSHeldBack_AReadOfAHelperProductionLacksHoldsBackProdu
 	in.Runtimes[0].ZeropsYAMLBody = strings.Replace(kioskZeropsYAML,
 		"        S3_ENDPOINT: ${storage_apiUrl}\n  - setup: agentrunner\n",
 		"        S3_ENDPOINT: ${storage_apiUrl}\n        SMTP_URL: smtp://mailpit:1025\n  - setup: agentrunner\n", 1)
-	layout, _, err := BuildGroupRecipe(in)
+	return in
+}
+
+// witness: internal/ops/bundle/group_reads.go | 		if out[gap.read.host] { → 		if false {
+func TestBuildGroupRecipe_GSHeldBack_AReadOfAHelperProductionLacksHoldsBackProductionAlone(t *testing.T) {
+	t.Parallel()
+	layout, _, err := BuildGroupRecipe(kioskReadingItsHelper())
 	if err != nil {
 		t.Fatalf("BuildGroupRecipe: %v, want Small Production held back and every other tier proposed", err)
 	}

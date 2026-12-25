@@ -104,7 +104,7 @@ func withdrawSecret(ctx context.Context, src ops.AppSource, in AppProposeEnvInpu
 // hidden value there or in its own project, and its asks toward a release:
 // creating the services production lacks, and the release. A Mate's client
 // draws the card, so they are Mate-gated like every mate-shaped effect (§2.0).
-func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, rt runtime.Info) {
+func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, rt runtime.Info, stateDir string) {
 	if !rt.InContainer || !rt.MateEnabled {
 		return
 	}
@@ -195,6 +195,7 @@ func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, r
 			return convertError(err), nil, nil
 		}
 		result, err := ops.ProposeRelease(projectID, application, uuid.NewString, offer, noProduction, in.Reason)
+		gaps, err := withRecipeGaps(stateDir, noProduction, err)
 		// The card is the person's to see, and in an application that limits
 		// who merges the release may not be theirs to press.
 		if result != nil {
@@ -203,7 +204,7 @@ func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, r
 			if tier, err := src.ProductionTier(ctx); err == nil {
 				result.Note += ops.ReleaseSetupNote(tier)
 			}
-			result.Note += mergeGuidanceOf(hqIdentity(src.rt).ReadMate(hq.MatePartApp)).note()
+			result.Note += gaps + mergeGuidanceOf(hqIdentity(src.rt).ReadMate(hq.MatePartApp)).note()
 		}
 		return orgAnswer(result, err)
 	})

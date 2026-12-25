@@ -189,6 +189,8 @@ type recipeTiers struct {
 	runtimes    []bundle.GroupRuntime
 	retiredDevs map[string]bool
 	place       func(repoURL string) string
+	// gaps are what the composed tiers' runtimes read and their tier lacks.
+	gaps []recipe.Gap
 }
 
 // readRecipeTiers reads the tiers comp's main holds beside its composition.
@@ -358,6 +360,10 @@ func (t recipeTiers) plan(parts []recipePart) []recipeServiceTier {
 			edited, added, removed, err := t.tierEdit(file.Body, tier.body, part)
 			if err != nil {
 				refused = append(refused, err.Error())
+				continue
+			}
+			if why := t.lacks(file.Path, edited, added); why != "" {
+				refused = append(refused, why)
 				continue
 			}
 			tier.body = edited

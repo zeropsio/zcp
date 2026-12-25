@@ -124,6 +124,10 @@ type Layout struct {
 	// carries a runtime that reads a service zcp's own rule leaves out of
 	// it. main keeps its own of each. Composed upstream; no file carries it.
 	HeldBack []HeldTier
+	// Gaps are the reads of a service their tier does not carry, of a layout
+	// composed to name them (bundle.GroupRecipeInputs.NameGaps); any other
+	// is refused, or holds its tier back. No file carries them.
+	Gaps []Gap
 	// DevOnly are the values no tier's stage gets, since each names an address
 	// only this Mate has. Composed upstream; no file carries it.
 	DevOnly []DevValue
@@ -133,6 +137,15 @@ type Layout struct {
 // whose value names Address, a service only this Mate runs.
 type DevValue struct {
 	Dev, Stage, Key, Address string
+}
+
+// Gap is a runtime of a tier whose setup reads a service the tier does not
+// carry: the tier's import file and title, the runtime and the service by
+// hostname, the read in the composer's words, whether the tier runs that
+// service under another name, and whether it only catches test mail.
+type Gap struct {
+	Path, Title, Runtime, Service, Read string
+	Renamed, TestMail                   bool
 }
 
 // HeldTier is a tier the composer does not propose (Layout.HeldBack): its

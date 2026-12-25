@@ -150,7 +150,7 @@ func TestAppPropose_OverMCP_ProposesFromObservationAndRunsNothing(t *testing.T) 
 			hqtest.Link(t, fake.URL, "P_MATE", "good")
 			observeTestProfile(t)
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
-			RegisterAppPropose(srv, fake.Client(), "P_MATE", runtime.Info{InContainer: true, MateEnabled: true})
+			RegisterAppPropose(srv, fake.Client(), "P_MATE", runtime.Info{InContainer: true, MateEnabled: true}, "")
 			if tt.refusal != "" {
 				result := callTool(t, srv, tt.tool, tt.args)
 				if text := result.Content[0].(*mcp.TextContent).Text; !result.IsError || !strings.Contains(text, tt.refusal) {
@@ -185,7 +185,7 @@ func TestAppPropose_NoObserveAuthorization_SaysSoWithoutARequest(t *testing.T) {
 	defer fake.Close()
 	hqtest.Link(t, fake.URL, "P_MATE", "good")
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
-	RegisterAppPropose(srv, fake.Client(), "P_MATE", runtime.Info{InContainer: true, MateEnabled: true})
+	RegisterAppPropose(srv, fake.Client(), "P_MATE", runtime.Info{InContainer: true, MateEnabled: true}, "")
 	result := callTool(t, srv, "zerops_propose_service", map[string]any{"project": "production", "service": "api", "action": "restart", "reason": "stuck"})
 	text := result.Content[0].(*mcp.TextContent).Text
 	if !result.IsError || reads.Load() != 0 {
@@ -209,7 +209,7 @@ func TestRevealPropose_OverMCP_ProposesANameNeverAValue(t *testing.T) {
 	hqtest.Link(t, fake.URL, "P_MATE", "good")
 	observeTestProfile(t)
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
-	RegisterAppPropose(srv, fake.Client(), "P_MATE", runtime.Info{InContainer: true, MateEnabled: true})
+	RegisterAppPropose(srv, fake.Client(), "P_MATE", runtime.Info{InContainer: true, MateEnabled: true}, "")
 
 	result := callTool(t, srv, "zerops_propose_reveal", map[string]any{
 		"environment": "production", "service": "api", "key": "DATABASE_PASSWORD", "label": "the database password", "reason": "to connect from the laptop",
@@ -272,7 +272,7 @@ func TestAppPropose_CreateService_OverMCP_ProposesWhatProductionLacks(t *testing
 	hqtest.Link(t, fake.URL, "P_MATE", "good")
 	observeTestProfile(t)
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
-	RegisterAppPropose(srv, fake.Client(), "P_MATE", runtime.Info{InContainer: true, MateEnabled: true})
+	RegisterAppPropose(srv, fake.Client(), "P_MATE", runtime.Info{InContainer: true, MateEnabled: true}, "")
 
 	proposal := appProposal(t, callTool(t, srv, "zerops_propose_create_service", map[string]any{
 		"services": []string{"db"}, "reason": "The People change keeps invitations in a database",
@@ -340,7 +340,7 @@ func TestAppPropose_Release_OverMCP_ProposesWhatWaitsOrSaysNothingDoes(t *testin
 			t.Setenv("HOME", t.TempDir())
 			hqtest.Link(t, fake.URL, "P_MATE", "good")
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
-			RegisterAppPropose(srv, fake.Client(), "P_MATE", runtime.Info{InContainer: true, MateEnabled: true})
+			RegisterAppPropose(srv, fake.Client(), "P_MATE", runtime.Info{InContainer: true, MateEnabled: true}, "")
 			result := callTool(t, srv, "zerops_propose_release", map[string]any{"reason": "The three changes are merged"})
 			if tt.refusal != "" {
 				if text := result.Content[0].(*mcp.TextContent).Text; !result.IsError || !strings.Contains(text, tt.refusal) {

@@ -450,7 +450,7 @@ func (s *Server) registerMateCards(httpClient *http.Client, projectID, stateDir 
 	}
 	tools.RegisterOrigin(s.server, httpClient, projectID, stateDir)
 	tools.RegisterMirror(s.server, httpClient, projectID)
-	tools.RegisterAppPropose(s.server, httpClient, projectID, s.rtInfo)
+	tools.RegisterAppPropose(s.server, httpClient, projectID, s.rtInfo, stateDir)
 	tools.RegisterMcpPropose(s.server, projectID, s.rtInfo)
 	_ = tools.RegisterMateMessages(s.server, httpClient, s.rtInfo)
 	tools.RegisterBoard(s.server, httpClient, s.rtInfo)

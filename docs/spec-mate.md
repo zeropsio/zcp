@@ -2485,7 +2485,8 @@ How zcp does it:
   warning naming why (production uses the real service in its place). What Small Production on `main` carries already stays as
   written: a release judges a service's code only where it creates it. A tier that carries a runtime
   whose setup reads a utility it leaves out is not proposed — `main` keeps its own — and the pass
-  makes that a required step naming each read and why; every other tier is proposed. The composer
+  makes that a required step naming each read and why; every other tier is proposed. A plan's new
+  parts and a hand-over go on beside such a read and name it (docs/spec-workflows.md §8 PS-3a). The composer
   refuses, naming it, a Small Production body that would still carry a service a release cannot
   create.
 - Choice. `zerops_workflow action="group-recipe" mateOnly={"<host>": true}` records, at the
@@ -6429,8 +6430,8 @@ again from the same zerops.yaml. A managed service keeps its live scale (Small P
 production profile replaces a profile-bearing one's), an object storage its size and its policy when
 the platform names it (a custom policy's document can hold a secret, so it stays out, said), a type
 with no HA variant stays single-node there; a standalone runtime built from a public repository — no
-pair records it, no dev/stage sibling runs beside it (mailpit) — is written as it runs on every
-tier, its build URL — a runtime's too — bare of any credential and absent when the URL carried one;
+pair records it, no dev/stage sibling runs beside it — is written as it runs on every tier its
+rule allows (a Mate's dev tooling, such as mailpit, on the AI Agent tier alone), its build URL — a runtime's too — bare of any credential and absent when the URL carried one;
 a finished pair the repository pass will still wire, or a dev/stage pair zcp has not adopted, holds
 the recipe back, while a pair no pass will wire (its own remote, an unfinished bootstrap) is left
 out, said; the group environments' values name their own runtimes, rewritten by the one wiring

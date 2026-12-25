@@ -484,6 +484,9 @@ type groupRecipeComposition struct {
 	// unplaced are the variables left out of every tier until the service whose
 	// address they hold runs here (bundle.UnplacedAddress).
 	unplaced []bundle.UnplacedAddress
+	// gaps are what a tier's runtimes read and the tier lacks, of a plan's or
+	// a hand-over's composition (recipe.Layout.Gaps).
+	gaps []recipe.Gap
 	// environments are the app's Stages and Production (recipeEnvironments).
 	environments []appEnvironment
 	warnings     []string
@@ -771,6 +774,7 @@ func composeGroupRecipePass(
 		outcome.Warnings = append(outcome.Warnings, unplacedWords(address)+" Once it runs, the Draft whose code names the variable brings it.")
 	}
 	inputs = inputs.Without(comp.unplaced)
+	inputs.NameGaps = handOver != nil || draft != nil
 	layout, warnings, err := bundle.BuildGroupRecipe(inputs)
 	// A tier main lacks that the recipe cannot propose is a step the
 	// Mate's setup is not done without: required, until a pass proposes it.
@@ -813,7 +817,7 @@ func composeGroupRecipePass(
 		return groupRecipeComposition{}, outcome, false
 	}
 	comp.inputs, comp.warnings, comp.devOnly = inputs, outcome.Warnings, layout.DevOnly
-	comp.environments = environments
+	comp.environments, comp.gaps = environments, openGaps(layout.Gaps, comp.waiting)
 	comp.keepTiers(layout)
 	return comp, outcome, true
 }

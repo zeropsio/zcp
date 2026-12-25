@@ -196,6 +196,11 @@ func (d draftValues) carry(ctx context.Context, deps ops.LeaseDeps, httpClient o
 	told := slices.Concat(wrote.told, names.unsetOnServices(comp, tiers))
 	carry.line = strings.TrimSpace(wrote.words(carry.brings(), names, tiers, comp) + " " + names.leftOpen(comp, tiers, reads, declined))
 	carry.line = strings.TrimSpace(carry.line + " " + comp.valueWords(told))
+	standing := map[string]string{}
+	for _, tier := range tiers.of {
+		standing[tier.path] = tier.held
+	}
+	carry.line = strings.TrimSpace(carry.line + " " + recipeGapWords(comp.gapsOf(d.zeropsFiles(ctx, comp, names.files)), standing))
 	if withdrawn := withdrawCarriedProposal(ctx, comp, wrote.brought); withdrawn != "" {
 		carry.line = strings.TrimSpace(carry.line + " " + withdrawn)
 	}

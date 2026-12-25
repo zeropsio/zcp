@@ -195,6 +195,11 @@ type GroupRecipeInputs struct {
 	// A setup a tier builds that reads one the tier does not carry refuses
 	// the recipe (groupTierClosure); none names nothing to refuse.
 	ProjectHostnames []string
+	// NameGaps composes every tier and names such a read (recipe.Layout.Gaps)
+	// instead of refusing the recipe or holding a tier back: the composition
+	// of a plan's new parts and of a hand-over, which nothing here may block
+	// for a read another part makes.
+	NameGaps bool
 	// HAIncapable names the managed services whose type the platform ships no
 	// `:ha` variant of: the tier that promotes the rest keeps them single-node.
 	HAIncapable []string
@@ -353,7 +358,8 @@ func checkGroupRuntimes(name string, runtimes []GroupRuntime) error {
 // recipe with no tier left is an error the reconcile reports and retries — a tier that
 // lands on the group repo stays there, so an absent one is proposed later
 // and a wrong one never heals. So is a tier that reads a service it does not
-// carry, which refuses the whole recipe as a *TierClosureError.
+// carry, which refuses the whole recipe as a *TierClosureError, or is named
+// where the caller asks for that (GroupRecipeInputs.NameGaps).
 func BuildGroupRecipe(inputs GroupRecipeInputs) (recipe.Layout, []string, error) {
 	if strings.TrimSpace(inputs.Name) == "" {
 		return recipe.Layout{}, nil, fmt.Errorf("group recipe: Name required (the group's slug)")
@@ -466,8 +472,7 @@ func BuildGroupRecipe(inputs GroupRecipeInputs) (recipe.Layout, []string, error)
 	}
 	withheld := map[string][]string{}
 	carriedBoxes := map[string]bool{}
-	var unclosed []string
-	renamed := false
+	var gaps []recipe.Gap
 	var kept []keptAddress
 	var notes []orderNote
 	for _, policy := range groupTiers {
@@ -481,8 +486,8 @@ func BuildGroupRecipe(inputs GroupRecipeInputs) (recipe.Layout, []string, error)
 		if err != nil {
 			return recipe.Layout{}, nil, fmt.Errorf("group recipe %q: tier %q: %w", inputs.Name, policy.title, err)
 		}
-		if len(tier.heldBack) > 0 {
-			layout.HeldBack = append(layout.HeldBack, recipe.HeldTier{Title: policy.title, Why: groupHeldBackWhy(tier)})
+		if len(tier.heldBack) > 0 && !inputs.NameGaps {
+			layout.HeldBack = append(layout.HeldBack, recipe.HeldTier{Title: policy.title, Why: plan.groupHeldBackWhy(tier)})
 			continue
 		}
 		body, err := plan.tierBody(policy, tier)
@@ -493,8 +498,7 @@ func BuildGroupRecipe(inputs GroupRecipeInputs) (recipe.Layout, []string, error)
 		for _, host := range tier.boxes {
 			carriedBoxes[host] = true
 		}
-		unclosed = append(unclosed, tier.unclosed...)
-		renamed = renamed || tier.renamed
+		gaps = append(gaps, plan.tierGaps(policy, slices.Concat(tier.unclosed, tier.heldBack))...)
 		kept = append(kept, tier.kept...)
 		notes = append(notes, tier.notes...)
 		layout.Tiers = append(layout.Tiers, recipe.Tier{
@@ -511,9 +515,10 @@ func BuildGroupRecipe(inputs GroupRecipeInputs) (recipe.Layout, []string, error)
 		})
 	}
 
-	if len(unclosed) > 0 {
-		return recipe.Layout{}, nil, &TierClosureError{Recipe: inputs.Name, Reads: unclosed, Renamed: renamed}
+	if len(gaps) > 0 && !inputs.NameGaps {
+		return recipe.Layout{}, nil, closureRefusal(inputs.Name, gaps)
 	}
+	layout.Gaps = gaps
 
 	var reasons []string
 	for _, r := range runtimes {
@@ -918,9 +923,7 @@ type groupTier struct {
 	without  func(value string, runs []string) (rest, names string, public bool)
 	warnings []string
 	boxes    []string
-	unclosed []string
-	// renamed is whether one names a part the tier runs under another name.
-	renamed bool
+	unclosed []closureGap
 	// heldBack are the reads, by a runtime it carries, of a utility zcp's
 	// rule leaves out of it (groupTierClosure): the tier is not proposed
 	// while one stands (recipe.Layout.HeldBack), and no other tier waits.
@@ -1118,7 +1121,7 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 		}
 		services = append(services, yamlItem{comment: r.comment, fields: orderedFields(r.entry, serviceKeyOrder)})
 	}
-	unclosed, heldBack, renamed := groupTierClosure(plan.reader, readers, tierHostnames(services), plan.projectServices, policy.title, out, addresses.renames)
+	unclosed, heldBack := groupTierClosure(plan.reader, readers, tierHostnames(services), plan.projectServices, out, addresses.renames)
 
 	project := groupProjectFields(inputs, policy, addresses.writer("", ""))
 	toSet := unsetValues(policy, addresses.unset)
@@ -1131,7 +1134,7 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 	if err != nil {
 		return groupTier{}, err
 	}
-	return groupTier{body: body, without: addresses.withoutRunning, hosts: hosts, leftOut: leftOut, outside: outside, toSet: toSet, links: unsetValues(policy, addresses.linked), warnings: warnings, boxes: carriedBoxes, unclosed: unclosed, renamed: renamed, heldBack: heldBack, kept: addresses.kept, notes: notes}, nil
+	return groupTier{body: body, without: addresses.withoutRunning, hosts: hosts, leftOut: leftOut, outside: outside, toSet: toSet, links: unsetValues(policy, addresses.linked), warnings: warnings, boxes: carriedBoxes, unclosed: unclosed, heldBack: heldBack, kept: addresses.kept, notes: notes}, nil
 }
 
 // groupProjectFields is a tier's project: its name, its core and its vault, the
@@ -1823,19 +1826,23 @@ func hostSet(hosts []string) map[string]bool {
 // carries, of a utility it leaves out, and why that utility stays out
 // (utilityOut). The way out is the person's: the helper built where a
 // release can create it, or the setup reading it no more.
-func groupHeldBackWhy(tier groupTier) string {
+func (plan groupPlan) groupHeldBackWhy(tier groupTier) string {
 	reads := make([]string, 0, len(tier.heldBack))
 	var whys []string
+	mail := ""
 	seen := map[string]bool{}
 	for _, gap := range tier.heldBack {
+		if plan.catchesTestMail(gap.read.host) {
+			mail = ". " + TestMailWords
+		}
 		reads = append(reads, gap.String())
 		if host := gap.read.host; !seen[host] {
 			seen[host] = true
 			whys = append(whys, fmt.Sprintf("%q stays out of it because %s", host, cmp.Or(tier.leftOut[host], tier.outside[host])))
 		}
 	}
-	return fmt.Sprintf("%s, and an environment made from it would start an app that cannot reach it; %s. Until the helper is built where a release can create it, or the setup reads it no more, production is made from the tier main holds",
-		strings.Join(reads, "; "), strings.Join(whys, "; "))
+	return fmt.Sprintf("%s, and an environment made from it would start an app that cannot reach it; %s. Until the helper is built where a release can create it, or the setup reads it no more, production is made from the tier main holds%s",
+		strings.Join(reads, "; "), strings.Join(whys, "; "), mail)
 }
 
 // releaseCreates reports whether HQ's release review creates the service

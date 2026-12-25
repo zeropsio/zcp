@@ -2,8 +2,6 @@ package bundle
 
 import (
 	"fmt"
-	"net/url"
-	"path"
 	"regexp"
 	"sort"
 	"strings"
@@ -103,19 +101,10 @@ func devOnlyUtility(u GroupUtility) bool {
 // names one of devOnlyTools, such as the bundled mailpit recipe's
 // https://github.com/zeropsio/recipe-mailpit.
 func DevOnlyRepository(buildFromGit string) bool {
-	parsed, err := url.Parse(strings.TrimSpace(buildFromGit))
-	if err != nil || parsed.Path == "" {
-		return false
-	}
-	return devOnlyName(strings.TrimSuffix(path.Base(strings.TrimSuffix(parsed.Path, "/")), ".git"))
+	return devOnlyName(repositoryName(buildFromGit))
 }
 
-func devOnlyName(name string) bool {
-	// Our own recipes and guides keep a tool's repository as <tool>-app.
-	name = strings.TrimSuffix(strings.TrimPrefix(strings.ToLower(name), "recipe-"), "-app")
-	name = strings.NewReplacer("-", "", "_", "", ".", "").Replace(name)
-	return devOnlyTools[name]
-}
+func devOnlyName(name string) bool { return devOnlyTools[toolName(name)] }
 
 // tierStampLine is zcp's mark on a tier it composed: the Mate project it was
 // composed from and the digest of the file with the mark taken out.

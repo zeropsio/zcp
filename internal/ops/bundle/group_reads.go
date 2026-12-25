@@ -220,15 +220,29 @@ type TierClosureError struct {
 	Reads  []string
 	// Renamed is set when a read names a part the tier runs under another name.
 	Renamed bool
+	// TestMail is set when a read names a test mail catcher.
+	TestMail bool
 }
 
+// ClosureRefusal is what every TierClosureError says, whatever it names.
+const ClosureRefusal = "a tier carries a runtime whose setup reads a service this Mate's project runs and the tier does not carry"
+
 func (e *TierClosureError) Error() string {
+	return fmt.Sprintf("group recipe %q: "+ClosureRefusal+", so an environment made from it would start an app that cannot reach it — nothing is proposed until every tier carries what its runtimes read: %s. %s",
+		e.Recipe, strings.Join(e.Reads, "; "), GapWay(e.Renamed, e.TestMail))
+}
+
+// GapWay is the way out of a read its tier lacks: of a part the tier runs
+// under another name when renamed, of a test mail catcher when testMail.
+func GapWay(renamed, testMail bool) string {
 	way := "Carry the service in that tier (the warnings say why it is left out) or stop the setup reading it"
-	if e.Renamed {
+	if renamed {
 		way += ". A part has another name in each environment, so its address cannot stand in a setup: give the calling stage a variable with the value it reads now, under a name the setup does not use (`zerops_env action=\"set\"` on that stage), which each tier writes with its own name. Then have the setup read that variable in a Draft: `${NAME}` in run.envVariables, `${RUNTIME_NAME}` in build.envVariables"
 	}
-	return fmt.Sprintf("group recipe %q: a tier carries a runtime whose setup reads a service this Mate's project runs and the tier does not carry, so an environment made from it would start an app that cannot reach it — nothing is proposed until every tier carries what its runtimes read: %s. %s",
-		e.Recipe, strings.Join(e.Reads, "; "), way)
+	if testMail {
+		way += ". " + TestMailWords
+	}
+	return way
 }
 
 // StageNamesInSetup is each variable of setup, in body, that reaches one of
@@ -257,16 +271,23 @@ func StageNamesInSetup(body, setup string, names wiring.Names) (built string, re
 type closureGap struct {
 	reader tierReader
 	read   serviceRead
+	// runsAs is the name the tier runs that service under, "" for none.
+	runsAs string
 }
 
 // String says the gap as `runtime "<host>" builds setup "<setup>", whose
-// <variable> names "<service>"` — a dev pool "deploys" the setup instead.
+// <variable> names "<service>"`, and the name the tier runs it under — a dev
+// pool "deploys" the setup instead.
 func (g closureGap) String() string {
 	builds := fmt.Sprintf("runtime %q builds", g.reader.hostname)
 	if g.reader.pool {
 		builds = fmt.Sprintf("dev pool %q deploys", g.reader.hostname)
 	}
-	return fmt.Sprintf("%s setup %q, whose %s names %q", builds, g.reader.setup, g.read.variable, g.read.host)
+	said := fmt.Sprintf("%s setup %q, whose %s names %q", builds, g.reader.setup, g.read.variable, g.read.host)
+	if g.runsAs != "" {
+		said += fmt.Sprintf(", which the tier runs as %q", g.runsAs)
+	}
+	return said
 }
 
 // closureGaps is each read by a reader — by the setup it builds — of a
@@ -292,27 +313,22 @@ func closureGaps(sr *serviceReader, readers []tierReader, carried, project map[s
 	return out
 }
 
-// groupTierClosure is each gap of a tier (closureGaps) said as `tier
-// "<title>": <gap>` — `tier "<title>": runtime "<host>" builds setup
-// "<setup>", whose <variable> names "<service>"` — in the tier's order,
+// groupTierClosure is each gap of a tier (closureGaps), in the tier's order,
 // but a gap reading a utility zcp's rule leaves out of the tier (out),
 // which holds the tier back instead (heldBack) and refuses no other tier. A
-// gap naming a part the tier runs under another name (renames) says that name
-// and sets renamed.
-func groupTierClosure(sr *serviceReader, readers []tierReader, carried, project map[string]bool, title string, out map[string]bool, renames map[string]string) (unclosed []string, heldBack []closureGap, renamed bool) {
+// gap naming a part the tier runs under another name (renames) says that name.
+func groupTierClosure(sr *serviceReader, readers []tierReader, carried, project map[string]bool, out map[string]bool, renames map[string]string) (unclosed, heldBack []closureGap) {
 	for _, gap := range closureGaps(sr, readers, carried, project) {
 		if out[gap.read.host] {
 			heldBack = append(heldBack, gap)
 			continue
 		}
-		line := fmt.Sprintf("tier %q: %s", title, gap)
 		if name := renames[gap.read.host]; carried[name] {
-			line += fmt.Sprintf(", which the tier runs as %q", name)
-			renamed = true
+			gap.runsAs = name
 		}
-		unclosed = append(unclosed, line)
+		unclosed = append(unclosed, gap)
 	}
-	return unclosed, heldBack, renamed
+	return unclosed, heldBack
 }
 
 // tierHostnames is the hostnames a tier's services carry.

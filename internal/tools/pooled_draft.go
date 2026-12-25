@@ -69,6 +69,7 @@ type draftComposition struct {
 	files       []recipe.File
 	runtimes    []bundle.GroupRuntime
 	retiredDevs map[string]bool
+	gaps        []recipe.Gap
 }
 
 // composeRecipe composes the recipe with the parts in draft: the composer's
@@ -83,7 +84,7 @@ func (b *pooledBirth) composeRecipe(ctx context.Context, draft []bundle.GroupRun
 		return draftComposition{}, errors.New(strings.TrimSuffix(cmp.Or(outcome.Line, outcome.Blocked, "the recipe did not compose"), "."))
 	}
 	defer comp.close()
-	return draftComposition{files: comp.files, runtimes: comp.inputs.Runtimes, retiredDevs: comp.retiredDevs}, nil
+	return draftComposition{files: comp.files, runtimes: comp.inputs.Runtimes, retiredDevs: comp.retiredDevs, gaps: comp.gaps}, nil
 }
 
 // conversationBranch is the branch the calling conversation's lease holds:
@@ -698,7 +699,7 @@ func (b *pooledBirth) draftTierEdits(ctx context.Context, repos partRepositories
 	if onBranch {
 		base = head
 	}
-	t := recipeTiers{composed: recipeTierFiles(composed.files), main: map[string]string{}, runtimes: composed.runtimes, retiredDevs: composed.retiredDevs,
+	t := recipeTiers{composed: recipeTierFiles(composed.files), main: map[string]string{}, runtimes: composed.runtimes, retiredDevs: composed.retiredDevs, gaps: composed.gaps,
 		place: func(u string) string { return hq.TierRepoURLAt(id.Origin, id.OrgID, appID, u) }}
 	for _, file := range t.composed {
 		body, held, err := gs.File(ctx, base, file.Path)
@@ -744,11 +745,13 @@ func (b *pooledBirth) draftTierEdits(ctx context.Context, repos partRepositories
 	if unwired := unwiredCallerValues(tiers); unwired != "" {
 		group.note = strings.TrimSpace(group.note + unwired)
 	}
-	if len(serviceTierEdits(tiers)) == 0 {
+	edited := len(serviceTierEdits(tiers)) > 0
+	if !edited && group.note == "" {
+		group.note = fmt.Sprintf("The recipe repository %q's tiers carry the parts already.", hq.RecipeRepo)
+	}
+	group.note = strings.TrimSpace(group.note + " " + recipeGapWords(t.gaps, t.main))
+	if !edited {
 		gs.Close()
-		if group.note == "" {
-			group.note = fmt.Sprintf("The recipe repository %q's tiers carry the parts already.", hq.RecipeRepo)
-		}
 		return group, nil
 	}
 	group.scratch = gs

@@ -218,10 +218,13 @@ func recipeEnvironments(ctx context.Context, app observedApp) []appEnvironment {
 func recipeHeldBackSteps(layout recipe.Layout) []string {
 	steps := make([]string, 0, len(layout.HeldBack))
 	for _, held := range layout.HeldBack {
-		steps = append(steps, fmt.Sprintf("the group recipe does not propose %s: %s. %s", held.Title, held.Why, recipeRequiredAgain))
+		steps = append(steps, fmt.Sprintf(recipeHeldBackStep+"%s: %s. %s", held.Title, held.Why, recipeRequiredAgain))
 	}
 	return steps
 }
+
+// recipeHeldBackStep begins each of them.
+const recipeHeldBackStep = "the group recipe does not propose "
 
 // recipeRequiredAgain ends each required step of the group recipe: the call
 // that tries again once the step is done.
