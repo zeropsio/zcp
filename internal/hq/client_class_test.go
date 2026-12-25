@@ -23,7 +23,7 @@ func TestErrorClass_E9_HQNotServingIsUnreachableAndItsNoIsRefused(t *testing.T) 
 		{fmt.Errorf("open repo: %w", &UnavailableError{Code: "unavailable"}), platform.ClassUnreachable},
 		{fmt.Errorf("observe: %w", &RefusedError{Status: http.StatusServiceUnavailable, Code: "zerops_unavailable", Reason: ReasonNoCredential}), platform.ClassRefused},
 		// HQ's words for a repository it cannot serve now come through git alone, with no status beside them.
-		{fmt.Errorf("fetch: %w", &gitError{args: "fetch", said: "fatal: remote error: Git workspace is full, try again in a minute"}), platform.ClassUnreachable},
+		{fmt.Errorf("fetch: %w", &gitError{args: "fetch", said: "fatal: remote error: repo_unavailable: Git workspace is full, try again in a minute"}), platform.ClassUnreachable},
 		{fmt.Errorf("fetch: %w", &gitError{args: "fetch", said: "fatal: remote error: repo_unavailable: The repository's box did not answer, try again in a minute"}), platform.ClassUnreachable},
 		{fmt.Errorf("fetch: %w", &gitError{args: "fetch", said: "fatal: remote error: The repository needs a larger git box"}), platform.ClassFailed},
 	}

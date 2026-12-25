@@ -545,7 +545,7 @@ func TestLeaseSync_MemberNotFastForwarded_NamedNotFailed(t *testing.T) {
 // origin moved on, or its rules refused the branch — or that cannot reach
 // the source refuses the sync naming why, and no member is touched; never a
 // retry with force.
-// witness: internal/ops/lease_sync.go | (topology.HQNotNow(summary) || topology.HQNotNow(output)) → strings.Contains(summary, "Git workspace is")
+// witness: internal/ops/lease_sync.go | (topology.HQNotNow(summary) || topology.HQNotNow(output)) → topology.HQNotNow(output) && false
 func TestLeaseSync_PushRefused_NothingFastForwarded(t *testing.T) {
 	t.Parallel()
 	ref := "refs/heads/" + syncBranch + ":refs/heads/" + syncBranch
@@ -587,7 +587,7 @@ func TestLeaseSync_PushRefused_NothingFastForwarded(t *testing.T) {
 			repo: leaseHQRepo,
 			answer: func(t *testing.T) syncAnswer {
 				t.Helper()
-				out := "@@zcp-sync commit " + syncTo + "\nTo " + leaseHQRepo + "\n!\t" + ref + "\t[remote rejected] (Git workspace is full, try again in a minute)\nDone\n"
+				out := "@@zcp-sync commit " + syncTo + "\nTo " + leaseHQRepo + "\n!\t" + ref + "\t[remote rejected] (repo_unavailable: Git workspace is full, try again in a minute)\nDone\n"
 				return syncAnswer{out: out, err: sshFailure(out, exitError(t, 1))}
 			},
 			code:      platform.ErrSSHDeployFailed,
