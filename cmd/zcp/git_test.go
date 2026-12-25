@@ -549,6 +549,7 @@ func TestRunGitCmd_GLNoRecord_RefusedWithAcquire(t *testing.T) {
 	}
 }
 
+// witness: cmd/zcp/git.go | slices.Equal(args.Rest, []string{lease.Branch}) → slices.Contains(args.Rest, lease.Branch)
 // witness: cmd/zcp/git.go | gitChangesLeaseBranch(gitArgs) && platform.ValidateLeaseAlias(host) == nil → gitChangesLeaseBranch(gitArgs) && platform.ValidateLeaseAlias(host) != nil
 func TestRunGitCmd_GLLeaseBranch_RefusesWithAcquire(t *testing.T) {
 	t.Parallel()
@@ -562,12 +563,24 @@ func TestRunGitCmd_GLLeaseBranch_RefusesWithAcquire(t *testing.T) {
 		{"switch branches", []string{"apppool-3", "switch", "next"}, true},
 		{"check out a file", []string{"apppool-3", "checkout", "origin/main", "--", "index.html"}, false},
 		{"switch in a temporary worktree", []string{"apppool-3", "-C", "/tmp/wt-next", "switch", "next"}, false},
+		{"go back to the lease's branch", []string{"apppool-3", "checkout", "feat"}, false},
+		{"switch back to the lease's branch", []string{"apppool-3", "switch", "feat"}, false},
+		{"force back to the lease's branch", []string{"apppool-3", "checkout", "-f", "feat"}, true},
+		{"reset the lease's branch", []string{"apppool-3", "checkout", "-B", "feat"}, true},
 		{"start a classic branch", []string{"appdev", "checkout", "-b", "next"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			stateDir := t.TempDir()
 			writeGitLeaseRecord(t, stateDir, false)
+			path := filepath.Join(stateDir, "leases", "apppool-3.json")
+			body, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, bytes.Replace(body, []byte("{"), []byte(`{"branch":"feat",`), 1), 0o600); err != nil {
+				t.Fatal(err)
+			}
 			ssh := &fakeGitSSH{run: func(io.Reader, io.Writer, io.Writer) (int, error) { return 42, nil }}
 			deps, stdout, stderr := gitTestDeps(stateDir, ssh)
 			built := 0

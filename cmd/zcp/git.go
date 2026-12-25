@@ -232,7 +232,7 @@ func runGitCmd(ctx context.Context, args []string, d gitCmdDeps) int {
 	if host == d.rt.ServiceName {
 		return refuse(fmt.Sprintf("%q is this container itself; %s", host, d.hostVerb().elsewhere))
 	}
-	if gitChangesLeaseBranch(gitArgs) && platform.ValidateLeaseAlias(host) == nil {
+	if gitChangesLeaseBranch(gitArgs) && platform.ValidateLeaseAlias(host) == nil && !gitReturnsToLeaseBranch(gitArgs, d.stateDir, host) {
 		pool, _, _ := strings.Cut(host, "-")
 		return refuse(fmt.Sprintf("Lease %s keeps the branch it was acquired for. For another branch, use zerops_lease action=acquire pool=%q branch=<branch>. To check out files, pass -- before the paths.", host, pool))
 	}
@@ -349,6 +349,13 @@ func gitChangesLeaseBranch(args ops.BrokeredGitArgs) bool {
 	}
 	separator := slices.Index(args.Rest, "--")
 	return separator < 0 || separator == len(args.Rest)-1
+}
+
+// gitReturnsToLeaseBranch is a call that puts the lease's checkout back on
+// the lease's own branch and names nothing else.
+func gitReturnsToLeaseBranch(args ops.BrokeredGitArgs, stateDir, host string) bool {
+	lease, held, err := ops.LeaseTarget(stateDir, host)
+	return err == nil && held && lease.Branch != "" && slices.Equal(args.Rest, []string{lease.Branch})
 }
 
 // gitRefuse says why a call is refused, in one line, and is its exit code.

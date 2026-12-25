@@ -1902,19 +1902,26 @@ func refuseSleepingPool(ctx context.Context, d LeaseDeps, group []leaseRecord) e
 	return nil
 }
 
+// releaseConfirmed is confirm's answer on the group's leases; a release with
+// none to ask is confirmed.
+func releaseConfirmed(group []leaseRecord, confirm func([]LeaseTargetInfo) bool) bool {
+	if confirm == nil {
+		return true
+	}
+	targets := make([]LeaseTargetInfo, 0, len(group))
+	for _, r := range group {
+		targets = append(targets, r.targetInfo())
+	}
+	return confirm(targets)
+}
+
 func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch string, force bool, confirm func([]LeaseTargetInfo) bool, settledHead string, pressed bool) (LeaseChange, error) {
 	group, err := groupToRelease(ctx, d, repo, branch, pressed)
 	if err != nil {
 		return LeaseChange{}, err
 	}
-	if confirm != nil {
-		targets := make([]LeaseTargetInfo, 0, len(group))
-		for _, r := range group {
-			targets = append(targets, r.targetInfo())
-		}
-		if !confirm(targets) {
-			return LeaseChange{}, nil
-		}
+	if !releaseConfirmed(group, confirm) {
+		return LeaseChange{}, nil
 	}
 	members := make([]*releaseMember, 0, len(group))
 	for _, r := range group {
@@ -1929,6 +1936,9 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 			m.lost = m.verdict.why
 		}
 	})
+	if kept, ok := keptWhileParked(d, members, settledHead); ok && !pressed {
+		return LeaseChange{}, kept.err
+	}
 	if !force {
 		// The guards reach each container through its alias: put back a
 		// stanza another call or a redeploy lost before any of them runs.
@@ -1955,6 +1965,7 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 			m.guard.woken = m.wake.started
 		})
 		if release, err := branchReleaseGuard(d, members, repo, branch); !release {
+			keepParked(ctx, d, members, settledHead, false, err)
 			// A lease the release's own steps found ended is lost whatever
 			// becomes of the branch: those records go now, with their alias
 			// and mount.
@@ -2004,6 +2015,7 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 			return m.lost == "" && m.guard.lost == "" && !m.settled
 		})
 		if release, err := branchReleaseGuard(d, members, repo, branch); !release || moved {
+			keepParked(ctx, d, members, settledHead, moved, err)
 			err = dropEndedOnCall(ctx, d, members, reparkMembers(ctx, d, members, err))
 			after, note := rewireGroupAfterFailure(ctx, d, members, siblings, rewired, false)
 			err = withNote(err, note)

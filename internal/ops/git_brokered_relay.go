@@ -588,7 +588,8 @@ func buildRelayedGitCommand(dir string, args BrokeredGitArgs, nonce string, stdi
 	}
 	b.WriteString("cd " + ShellQuote(dir) + " || exit 128; ")
 	b.WriteString("GIT_ALLOW_PROTOCOL=" + ShellQuote(allowProtocol) + " GIT_TERMINAL_PROMPT=0 git")
-	argv := make([]string, 0, 2*len(args.Config)+2+14+1+len(args.Rest))
+	argv := make([]string, 0, 1+2*len(args.Config)+2+14+1+len(args.Rest))
+	argv = append(argv, args.locks()...)
 	for _, c := range args.Config {
 		argv = append(argv, "-c", c)
 	}

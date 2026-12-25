@@ -253,7 +253,8 @@ func TestParseBrokeredGitArgs_RefusesWorktreeOverrides(t *testing.T) {
 
 // GB-CREWREAD — `zcp git <host> -C /var/www/.crew/<builder>` runs reading subcommands only, with no config, no --output and no lock on the builder's copy. Breaks: the Mate cannot see what its builder has made, or changes the copy under the builder's hands.
 // witness: internal/ops/git_brokered.go | return parsed, parsed.checkCrewRead() → return parsed, nil
-// witness: internal/ops/git_brokered.go | argv = append(argv, "--no-optional-locks") → argv = append(argv, "--no-pager")
+// witness: internal/ops/git_brokered.go | return []string{"--no-optional-locks"} → return []string{"--no-pager"}
+// witness: internal/ops/git_brokered_relay.go | 	argv = append(argv, args.locks()...) → 	argv = append(argv, args.Config...)
 func TestParseBrokeredGitArgs_GBCrewRead_ABuildersCopyIsOnlyRead(t *testing.T) {
 	t.Parallel()
 	const dir = "/var/www/.crew/ada"
@@ -261,6 +262,9 @@ func TestParseBrokeredGitArgs_GBCrewRead_ABuildersCopyIsOnlyRead(t *testing.T) {
 		got, err := ParseBrokeredGitArgs(append([]string{"-C", dir}, call...))
 		if want := append([]string{"--no-optional-locks", "-C", dir}, call...); err != nil || !slices.Equal(got.Argv(), want) {
 			t.Errorf("%q = %q, %v, want %q", call, got.Argv(), err, want)
+		}
+		if relayed := buildRelayedGitCommand(dir, got, "n0nce", false, "https"); !strings.Contains(relayed, "--no-optional-locks") {
+			t.Errorf("%q relayed = %q, want no optional locks", call, relayed)
 		}
 	}
 	for _, call := range [][]string{

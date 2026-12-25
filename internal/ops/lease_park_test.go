@@ -682,6 +682,53 @@ func TestLeaseReleaseGroup_ParkedMember_StartedAndStoppedAgainOnRefusal(t *testi
 	}
 }
 
+// witness: internal/ops/lease_group.go | if kept, ok := keptWhileParked(d, members, settledHead); ok && !pressed { → if kept, ok := keptWhileParked(d, nil, settledHead); ok && !pressed {
+// witness: internal/ops/lease_park.go | 	forgetParked(d, rec) → 	_ = rec
+func TestLeaseReleaseGroup_LPSettledParked_StartsAKeptCopyOnce(t *testing.T) {
+	t.Parallel()
+	gf := newGroupFixture(t)
+	gf.heldGroup(t)
+	park := func() {
+		t.Helper()
+		if _, err := LeasePark(context.Background(), gf.deps, "webpool-7"); err != nil {
+			t.Fatalf("park webpool-7: %v", err)
+		}
+	}
+	starts := func() (n int) {
+		gf.web.mu.Lock()
+		defer gf.web.mu.Unlock()
+		for _, p := range gf.web.powers {
+			if p == "ACTIVE c-webpool-7" {
+				n++
+			}
+		}
+		return n
+	}
+	settle := func() {
+		t.Helper()
+		_, err := LeaseReleaseGroupAtHead(context.Background(), gf.deps, testRepo, "feat", "0123456789abcdef0123456789abcdef01234567",
+			func([]LeaseTargetInfo) bool { return true })
+		if err == nil || !strings.Contains(err.Error(), "webpool-7 holds") {
+			t.Fatalf("err = %v, want the branch kept for webpool-7's work", err)
+		}
+	}
+	park()
+	gf.answerGuard(nil, map[string]int{"webpool-7": 1})
+	settle()
+	settle()
+	if got := starts(); got != 1 {
+		t.Errorf("two settlements started the parked copy %d times, want once", got)
+	}
+	if _, err := LeaseUnpark(context.Background(), gf.deps, "webpool-7"); err != nil {
+		t.Fatalf("unpark: %v", err)
+	}
+	park()
+	settle()
+	if got := starts(); got != 3 {
+		t.Errorf("starts after an unpark and a new park = %d, want the unpark's and one more read", got)
+	}
+}
+
 // TestLeaseAcquire_ParkedLeaseOfTheKey_ReusedNotASecond: an acquire of a
 // repository, branch and pool zcp holds a parked lease of returns that lease,
 // reused and parked — never a second container.

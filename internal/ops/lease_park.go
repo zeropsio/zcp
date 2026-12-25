@@ -244,6 +244,7 @@ func LeaseUnpark(ctx context.Context, d LeaseDeps, alias string) (LeaseView, err
 	if err != nil {
 		return LeaseView{}, err
 	}
+	forgetParked(d, rec)
 	if err := wakeLeasePools(ctx, d, alias); err != nil {
 		return LeaseView{}, err
 	}

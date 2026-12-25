@@ -50,10 +50,7 @@ type BrokeredGitArgs struct {
 // Argv is git's arguments of the call.
 func (args BrokeredGitArgs) Argv() []string {
 	argv := make([]string, 0, 3+2*len(args.Config)+1+len(args.Rest))
-	if args.readsCrew() {
-		// A read of a copy its builder works in takes none of its locks.
-		argv = append(argv, "--no-optional-locks")
-	}
+	argv = append(argv, args.locks()...)
 	if args.Dir != "" {
 		argv = append(argv, "-C", args.Dir)
 	}
@@ -75,8 +72,17 @@ const brokeredGitCrewRoot = DevRepoRoot + "/.crew/"
 // brokeredGitCrewReads are the git subcommands that only read, whatever
 // follows them but --output, which writes a file.
 var brokeredGitCrewReads = []string{
-	"blame", "cat-file", "describe", "diff", "diff-index", "diff-tree", "for-each-ref", "log", "ls-files", "ls-tree",
-	"merge-base", "name-rev", "rev-list", "rev-parse", "shortlog", "show", "status",
+	"blame", "cat-file", "describe", "diff", "diff-files", "diff-index", "diff-tree", "for-each-ref", "log", "ls-files", "ls-tree",
+	"merge-base", "name-rev", "rev-list", "rev-parse", "shortlog", "show", "show-ref", "status",
+}
+
+// locks is git's option that keeps a read of a copy its builder works in from
+// taking that copy's locks; none for any other call.
+func (args BrokeredGitArgs) locks() []string {
+	if args.readsCrew() {
+		return []string{"--no-optional-locks"}
+	}
+	return nil
 }
 
 func (args BrokeredGitArgs) readsCrew() bool {
