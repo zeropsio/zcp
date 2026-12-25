@@ -383,11 +383,21 @@ func reviewBuildLog(ctx context.Context, client platform.Client, fetcher platfor
 			b.WriteString(" The platform keeps no log for this version.")
 		default:
 			lines = strings.Split(strings.Join(reviewLogWithoutBanner(lines), "\n"), "\n")
-			b.WriteString(pick.words("platform", lines))
+			b.WriteString(buildCauseWords(lines) + pick.words("platform", lines))
 		}
 		return b.String()
 	}
 	return fmt.Sprintf("No failing Preview build part for setup %s.", setup)
+}
+
+// buildCauseWords is the known cause a build's own lines name and its repair,
+// as a deploy's failure says them; "" when they name none.
+func buildCauseWords(lines []string) string {
+	cause := ops.ClassifyDeployFailure(ops.FailureInput{Phase: ops.PhaseBuild, BuildLogs: lines})
+	if cause == nil || len(cause.Signals) == 0 {
+		return ""
+	}
+	return " " + cause.LikelyCause + " " + cause.SuggestedAction
 }
 
 // reviewDeployLog is the runtime log of a part whose version was built and

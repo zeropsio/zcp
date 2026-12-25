@@ -408,6 +408,27 @@ func TestCheckLog_KL5_ReadsTheNamedReviewPartAndKeepsReadFailuresDistinct(t *tes
 	}
 }
 
+// witness: internal/tools/hq_check_log.go | b.WriteString(buildCauseWords(lines) + → b.WriteString("" +
+func TestCheckLog_KL5_ABuildLogsKnownCauseIsSaidWithItsRepair(t *testing.T) {
+	t.Parallel()
+	client := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc", Name: "stage"}}).
+		WithServiceAppVersions("svc", []platform.AppVersionEvent{{ID: "v1"}}).
+		WithLogAccess(&platform.LogAccess{URL: "https://logs.example"})
+	checks := hq.ChecksAnswer{PreviewBuild: &hq.PreviewBuild{State: hq.PreviewBuildFailed, Parts: []hq.PreviewBuildPart{
+		{PreviewPart: hq.PreviewPart{Repo: "code", Part: "stage", Setup: "api"}, Service: "stage", Outcome: "failed", Phase: "build", AppVersionID: "v1"},
+	}}}
+	read := func(line string) string {
+		fetcher := platform.NewMockLogFetcher().WithEntries([]platform.LogEntry{{Facility: "local0", Tag: "zbuilder@v1", Message: line}})
+		return reviewBuildLog(context.Background(), client, fetcher, "p1", "api", checks, logPick{})
+	}
+	if got := read("failed to spawn helper thread: Os { code: 11, kind: WouldBlock }"); !strings.Contains(got, "CARGO_BUILD_JOBS=4") {
+		t.Errorf("answer %q does not say how to cap the build's jobs", got)
+	}
+	if got := read("error[E0308]: mismatched types"); strings.Contains(got, "thread") {
+		t.Errorf("answer %q names a cause the log does not", got)
+	}
+}
+
 // witness: internal/tools/hq_check_log.go | !p.match.MatchString(line) → false
 // witness: internal/tools/hq_check_log.go | return platform.LogLimitMax → return reviewLogLines
 func TestCheckLog_KL5_APreviewBuildLogIsSearched(t *testing.T) {

@@ -378,7 +378,7 @@ func TestThemes_PoolsAndBox_DevPool_ThreadLimit_FactsPresent(t *testing.T) {
 	const heading = "A part's dev pool"
 	sub := strings.Join(strings.Fields(poolsAndBoxSection(t, store, heading)), " ")
 	for _, fact := range []string{
-		"error = 11", "Failed to create", "ELIXIR_ERL_OPTIONS", "+S 4:4",
+		"error = 11", "Failed to create", "ELIXIR_ERL_OPTIONS", "+S 4:4", "300 processes and threads", "CARGO_BUILD_JOBS=4",
 	} {
 		if !strings.Contains(sub, fact) {
 			t.Errorf("%q section missing fact %q", heading, fact)

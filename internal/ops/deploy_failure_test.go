@@ -1041,6 +1041,22 @@ func TestAVMHittingTheThreadLimitIsNamedWithTheCapOnItsThreads(t *testing.T) {
 			}
 		})
 	}
+	for _, line := range []string{
+		"failed to spawn helper thread: Os { code: 11, kind: WouldBlock, message: \"Resource temporarily unavailable\" }",
+		"error: could not execute process `rustc` (never executed): Resource temporarily unavailable (os error 11)",
+		"RuntimeError: can't start new thread",
+		"make: fork: Resource temporarily unavailable",
+	} {
+		got := ClassifyDeployFailure(FailureInput{Phase: PhaseBuild, BuildLogs: []string{line, "error: linking with `cc` failed: exit status: 1"}})
+		if got == nil || !slices.Contains(got.Signals, "build:thread-limit") || !strings.Contains(got.SuggestedAction, "CARGO_BUILD_JOBS=4") {
+			t.Errorf("%q classified as %+v, want the thread limit and the cap on jobs", line, got)
+		}
+	}
+	for _, line := range []string{"E: Could not get lock /var/lib/dpkg/lock (11: Resource temporarily unavailable)", "connect: Connection refused (os error 111)"} {
+		if got := ClassifyDeployFailure(FailureInput{Phase: PhaseBuild, BuildLogs: []string{line}}); got != nil && slices.Contains(got.Signals, "build:thread-limit") {
+			t.Errorf("%q was taken for the thread limit", line)
+		}
+	}
 	// The generic prepare advice names the limit too, for a log the signal
 	// does not read.
 	baseline := ClassifyDeployFailure(FailureInput{Phase: PhasePrepare, BuildLogs: []string{"some prepare chatter"}})

@@ -52,8 +52,8 @@ func buildSignalLibrary() []failureSignal {
 		// BUILD phase
 		// =================================================================
 		{
-			// A VM that starts a thread per core it sees — the Erlang VM
-			// under Elixir — runs into the container's task limit: thread
+			// A tool that starts a job or thread per core it sees — cargo,
+			// the Erlang VM — runs into the container's task limit: thread
 			// creation fails with EAGAIN ("error = 11"). Narrow, so first.
 			id:         "build:thread-limit",
 			phases:     []DeployFailurePhase{PhaseBuild},
@@ -555,16 +555,19 @@ func buildOOMKilled(match string) *topology.DeployFailureClassification {
 	}
 }
 
-// threadLimitRegex reads a thread the container's task limit refused: the
-// Erlang VM's "Failed to create dirty cpu scheduler thread …, error = 11"
-// (EAGAIN), and any other runtime's "Failed to create … thread".
-var threadLimitRegex = regexp.MustCompile(`(?:Failed to create [^\n]*thread|\berror = 11\b)`)
+// threadLimitRegex reads a thread or process the container's task limit
+// refused, by each runtime's words: the Erlang VM's "Failed to create dirty cpu
+// scheduler thread …, error = 11", rustc's "failed to spawn helper thread" and
+// "os error 11", Python's "can't start new thread", a shell's or make's fork.
+// A lock held elsewhere is EAGAIN too ("Could not get lock"), so the bare
+// "Resource temporarily unavailable" is not read.
+var threadLimitRegex = regexp.MustCompile(`(?i:failed to (?:create|spawn) [^\n]*thread|can't start new thread|\b(?:v?fork|pthread_create|spawn)\b[^\n]*Resource temporarily unavailable)|\b(?:os )?error (?:= )?11\b`)
 
-// threadLimitAdvice is how a VM's threads are capped in the build and the
-// prepare: the Erlang VM sizes its schedulers by the cores it sees.
-const threadLimitAdvice = "Cap the VM's threads for the command that failed: for Elixir/Erlang set `ELIXIR_ERL_OPTIONS=\"+S 4:4 +SDcpu 2:2 +A 4\"` " +
-	"(4 schedulers, 2 dirty CPU schedulers, 4 async threads) in build.envVariables for a build command, or on the command itself in run.prepareCommands " +
-	"(`ELIXIR_ERL_OPTIONS=\"+S 4:4 +SDcpu 2:2 +A 4\" mix deps.compile`); for another runtime, its own worker or thread-count setting."
+// threadLimitAdvice is how the jobs and threads of a build or a prepare are
+// capped. The limits were read inside build containers on 2026-12-25.
+const threadLimitAdvice = "A build container and run.prepareCommands allow 300 processes and threads together on Ubuntu, 2000 on Alpine; the compiler and the linker are not at fault. " +
+	"Cap the tool at four, in build.envVariables for a build command, on the command itself in run.prepareCommands: `CARGO_BUILD_JOBS=4` (Rust), `MAKEFLAGS=-j4`, `GOMAXPROCS=4` (Go), " +
+	"`ELIXIR_ERL_OPTIONS=\"+S 4:4 +SDcpu 2:2 +A 4\"` (Elixir, Erlang), or another tool's own jobs or workers option."
 
 func buildThreadLimit(match string) *topology.DeployFailureClassification {
 	return &topology.DeployFailureClassification{
