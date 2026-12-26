@@ -195,18 +195,21 @@ func TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody(t *testing.T) {
 // witness: internal/ops/bundle/group_env.go | return lists && hasKey(held[place].LeftEmpty, key) → return lists && place == host && hasKey(held[place].LeftEmpty, key)
 func TestProposeSecretAsk_SALeftEmpty_TheAgentHearsNoValueComes(t *testing.T) {
 	t.Parallel()
-	for name, in := range map[string]SecretAskInput{
-		"the project's":           {Project: "production", Scope: "project", Key: "AUTH_SECRET", Reason: "r"},
-		"Shared, which api reads": {Project: "production", Scope: "service", Service: "api", Key: "AUTH_SECRET", Reason: "r"},
+	for name, tt := range map[string]struct {
+		in   SecretAskInput
+		give string
+	}{
+		"the project's":           {SecretAskInput{Project: "production", Scope: "project", Key: "AUTH_SECRET", Reason: "r"}, "they give it a value themselves in Production's variables"},
+		"Shared, which api reads": {SecretAskInput{Project: "production", Scope: "service", Service: "api", Key: "AUTH_SECRET", Reason: "r"}, "they add AUTH_SECRET on the service api itself in Zerops and leave the Shared one"},
 	} {
 		app := newTestApp()
 		app.keys, app.leftEmpty = map[string][]string{"pProd": {"AUTH_SECRET"}}, map[string][]string{"pProd": {"auth_secret"}}
-		got, err := ProposeSecretAsk(context.Background(), app, in)
+		got, err := ProposeSecretAsk(context.Background(), app, tt.in)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if got.Requested != nil || !strings.Contains(got.NextActions, "left AUTH_SECRET empty in Production on purpose, so nobody was asked") {
-			t.Errorf("%s: %+v, want nobody asked and the value said to be left empty", name, got)
+		if got.Requested != nil || !strings.Contains(got.NextActions, "left AUTH_SECRET empty in Production on purpose, so nobody was asked") || !strings.Contains(got.NextActions, tt.give) {
+			t.Errorf("%s: %+v, want nobody asked, the value said to be left empty and %q", name, got, tt.give)
 		}
 	}
 }

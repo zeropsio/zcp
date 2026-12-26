@@ -223,8 +223,12 @@ func environmentHolds(ctx context.Context, src AppSource, projectID, hostname, k
 // among its Shared variables with shared, or a person said it stays empty.
 func secretHeldWords(ask SecretAsk, held heldThere) string {
 	if held.leftEmpty {
+		give := fmt.Sprintf("they give it a value themselves in %s's variables in Zerops", ask.Environment.Name)
+		if held.shared && ask.Scope == EnvRequestScopeService {
+			give = fmt.Sprintf("they add %s on the service %s itself in Zerops and leave the Shared one, which other services may read", ask.Key, ask.ServiceHostname)
+		}
 		return fmt.Sprintf("A person left %s empty in %s on purpose, so nobody was asked: it has no value there. Make the code work without one; "+
-			"where it cannot, tell the person why, and that they add it themselves in %s's variables in Zerops.", ask.Key, ask.Environment.Name, ask.Environment.Name)
+			"where it cannot, tell the person why, and that %s.", ask.Key, ask.Environment.Name, give)
 	}
 	declared, wrong := "", fmt.Sprintf("If that value is wrong, tell the person which one and why, and that they change it themselves in %s's variables in Zerops. ", ask.Environment.Name)
 	switch {
