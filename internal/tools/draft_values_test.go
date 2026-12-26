@@ -731,6 +731,7 @@ func twoRepositoriesLab(t *testing.T, dev, stage string) (*hqLab, *platform.Mock
 // witness: internal/tools/hq_recipe.go | comp.inputs = inputs → comp.inputs.Name = inputs.Name
 func TestDraftValues_DVRepo_AServicesVariableFollowsTheCodeOfItsOwnRepository(t *testing.T) {
 	t.Parallel()
+	requireGitForLab(t)
 	for _, tt := range []struct{ name, dev, stage, there string }{
 		{"names of its own", "webdev", "webstage", "web"},
 		{"a name of the other part's", "appstagedev", "appstagestage", "appstage"},
