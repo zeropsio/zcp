@@ -95,6 +95,7 @@ func TestHandoverTiers_HCIncludes_OneMergeLandsAnIncludedPartsEntries(t *testing
 // witness: internal/tools/draft_part_removal.go | len(named) == 0 && !entries { → len(named) == 0 && (entries || !entries) {
 func TestHandoverTiers_HCIncludeOut_AnIncludedPartTheDraftTakesOutIsInNoTier(t *testing.T) {
 	t.Parallel()
+	requireGitForLab(t)
 	for _, tc := range []struct{ name, zeropsYAML string }{
 		{"its setups gone", "zerops:\n  - setup: api\n    run:\n      start: node index.js\n"},
 		{"the whole file gone", ""},
