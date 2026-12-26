@@ -103,9 +103,13 @@ func matePooledPlanError(plan []workflow.BootstrapTarget, mate bool) *platform.P
 		if ok {
 			continue
 		}
+		name := fmt.Sprintf("target %q", rt.DevHostname)
+		if pool == "" {
+			name, pool, stage = "a target without a usable devHostname", "<part>pool", "<part>stage"
+		}
 		pe := platform.NewPlatformError(
 			platform.ErrInvalidParameter,
-			fmt.Sprintf("Plan validation failed: target %q: this Mate keeps its code in HQ and creates each part of the app as a dev pool beside its stage, so a runtime is planned as devHostname %q, stageHostname %q, bootstrapMode \"standard\"", rt.DevHostname, pool, stage),
+			fmt.Sprintf("Plan validation failed: %s: this Mate keeps its code in HQ and creates each part of the app as a dev pool beside its stage, so a runtime is planned as devHostname %q, stageHostname %q, bootstrapMode \"standard\"", name, pool, stage),
 			fmt.Sprintf("Re-submit the plan with devHostname %q, stageHostname %q, the same type %q and bootstrapMode \"standard\" for this target; the call creates the repository, the pool and the stage. %s", pool, stage, rt.Type, matePooledPlanKeeps),
 		)
 		pe.Subcode = platform.SubcodeWorkerPlanShape

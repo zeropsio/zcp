@@ -1174,3 +1174,22 @@ func TestHistoryTitle_PPOutsideTitle_BoundedForHQ(t *testing.T) {
 		}
 	}
 }
+
+// witness: internal/tools/hq_pair.go | if pool == "" { → if false {
+func TestPooledPlan_PPUnnamed_ATargetWithoutANameIsToldTheShape(t *testing.T) {
+	t.Parallel()
+	for _, plan := range [][]workflow.BootstrapTarget{
+		{{Runtime: workflow.RuntimeTarget{Type: "nodejs@24"}}},
+		{{Runtime: workflow.RuntimeTarget{Type: "nodejs@24", ExplicitStage: "web"}}},
+	} {
+		refused := matePooledPlanError(plan, true)
+		if refused == nil {
+			t.Fatal("a target without a devHostname is taken")
+		}
+		for _, said := range []string{refused.Message, refused.Suggestion} {
+			if strings.Contains(said, `devHostname ""`) || !strings.Contains(said, `devHostname "<part>pool", stageHostname "<part>stage"`) {
+				t.Errorf("said %q, want the names a part takes", said)
+			}
+		}
+	}
+}
