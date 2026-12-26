@@ -46,7 +46,7 @@ func (a observedApp) ofDraft(ctx context.Context, host, key string) error {
 		}
 		for _, held := range bundle.HeldRuntimes(read.ImportYAML, place) {
 			if _, repo, ok := hq.RepoOf(held.RepoURL, hqc.Address(), *state.app); ok && held.Hostname == host {
-				at = names.byRepo[repo]
+				at = names.byRepo[repo].movedOut(held.SetupName)
 			}
 		}
 	}

@@ -142,6 +142,7 @@ type movedAtBuildsEnd struct {
 	*platform.Mock
 	ended func()
 	runs  bool
+	lose  bool
 }
 
 func (c *movedAtBuildsEnd) GetProcess(ctx context.Context, id string) (*platform.Process, error) {
@@ -157,6 +158,15 @@ func (c *movedAtBuildsEnd) CreateServiceEnvVar(ctx context.Context, serviceID, k
 		return nil, &platform.PlatformError{Code: platform.ErrAPIError, APICode: "userDataDuplicateKey", Message: "not unique"}
 	}
 	return c.Mock.CreateServiceEnvVar(ctx, serviceID, key, content, sensitive)
+}
+
+// ListServicesDirect loses the first read once main's build ended with lose.
+func (c *movedAtBuildsEnd) ListServicesDirect(ctx context.Context, projectID string) ([]platform.ServiceStack, error) {
+	if c.runs && c.lose {
+		c.lose = false
+		return nil, &platform.PlatformError{Code: platform.ErrNetworkError, Message: "connection reset"}
+	}
+	return c.Mock.ListServicesDirect(ctx, projectID)
 }
 
 // witness: internal/tools/preview_pass.go | 	if len(values.moved) == 0 { → 	if len(values.moved) >= 0 {
@@ -239,13 +249,22 @@ func TestPreviewPass_MRValuesMoved_AVariableMainMovedToTheRecipeIsThereOnceMainR
 // witness: internal/tools/tier_values.go | !ended && moved.version == runningVersionID(svc) { → moved.version == runningVersionID(svc) {
 // witness: internal/tools/preview_pass.go | if stage.step == mainLeave { → if false {
 // witness: internal/ops/import_tier.go | owned = layers.mirrored → owned = layers.yamlOwned
+// witness: internal/tools/preview_pass.go | return waits && slices.Contains(end.left, name) → return false && waits
+// witness: internal/tools/preview_pass.go | found.seen == seenFailed && !found.status.Cancelled() → found.seen == seenFailed
 func TestPreviewPass_MRValuesFailed_MainThatFailedWithoutTheMovedVariableIsBuiltOnceMoreWithIt(t *testing.T) {
 	t.Parallel()
 	main, older, group := strings.Repeat("c", 40), strings.Repeat("b", 40), strings.Repeat("4", 40)
 	for _, tc := range []struct {
 		name   string
 		failed bool // before this zcp started
-	}{{"in the pass that built main", false}, {"zcp started anew since", true}} {
+		lose   bool // the read of the services once main's build ended
+		status platform.VersionStatus
+	}{
+		{"in the pass that built main", false, false, platform.BuildStatusDeployFailed.Status()},
+		{"zcp started anew since", true, false, platform.BuildStatusDeployFailed.Status()},
+		{"the read after main's build lost", false, true, platform.BuildStatusDeployFailed.Status()},
+		{"stopped by a person", false, false, platform.AppVersionStatusCanceled.Status()},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
@@ -268,10 +287,11 @@ func TestPreviewPass_MRValuesFailed_MainThatFailedWithoutTheMovedVariableIsBuilt
 					WithProcess(&platform.Process{ID: "proc-envset-" + svc.ID, Status: platform.ProcessStatusFinished})
 				client := &movedAtBuildsEnd{Mock: mock, ended: func() {
 					now := slices.Clone(versions)
-					now[0].Status = platform.BuildStatusDeployFailed.Status()
+					now[0].Status = tc.status
 					mock.WithServiceEnv(svc.ID, []platform.ServiceEnvVar{keep, {ID: "version", Key: "appVersionId", Content: "v-main", Type: platform.ServiceEnvSystem}}).
 						WithServiceAppVersions(svc.ID, now).WithAppVersionEvents(now).WithProjectProcesses(nil)
 				}}
+				client.lose = tc.lose
 				if tc.failed {
 					client.runs = true
 					client.ended()
@@ -294,7 +314,7 @@ func TestPreviewPass_MRValuesFailed_MainThatFailedWithoutTheMovedVariableIsBuilt
 				read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}, {Name: hq.RecipeRepo, MainHead: &group}}})
 				var values tierValues
 				first := previewMainsPass(t.Context(), d, read, &values, nil)
-				second := previewMainsPass(t.Context(), d, read, &values, nil)
+				second := previewMainsPass(t.Context(), d, read, &values, first.done)
 				said := slices.Concat(first.lines, second.lines)
 				did := make([]string, 0, len(said))
 				for _, line := range said {
@@ -302,8 +322,12 @@ func TestPreviewPass_MRValuesFailed_MainThatFailedWithoutTheMovedVariableIsBuilt
 						did = append(did, step)
 					}
 				}
-				if want := []string{"added the variables TOKEN, which the application's recipe declares,", "could not deploy main"}; !slices.Equal(did, want) || mock.CallCount("CreateServiceEnvVar") != 1 {
-					t.Errorf("two passes did %q, want %q once: main built once more, over TOKEN (said %q)", did, want, said)
+				want := []string{"added the variables TOKEN, which the application's recipe declares,", "could not deploy main"}
+				if tc.status.Cancelled() {
+					want = want[:1]
+				}
+				if !slices.Equal(did, want) || mock.CallCount("CreateServiceEnvVar") != 1 {
+					t.Errorf("two passes did %q, want %q once: main that failed built once more, over TOKEN (said %q)", did, want, said)
 				}
 			})
 		})

@@ -715,9 +715,9 @@ func (t valueTier) kept() map[string][]string {
 
 // draftNames is what code names of the keys main's tiers lack: newly those a
 // Draft names on a line that file holds neither on main nor where the Draft
-// left main (a constant main calls by the same name is no reading of it) and
-// moved, those it names whose value it takes out of zerops.yaml, where main
-// gives it still; atAll those it names anywhere,
+// left main (a constant main calls by the same name is no reading of it); moved,
+// by setup, those it names whose value it takes out of that setup, where main
+// gives it still (movedOut); atAll those it names anywhere,
 // onMain those main names in the same repositories. A managed service is named
 // as serviceRead(host), in a zerops.yaml main's does not read it in. on is the branch each of newly was first
 // found on. files is the Draft's zerops.yaml by repository, and gives the keys
@@ -727,14 +727,14 @@ func (t valueTier) kept() map[string][]string {
 // from its environment.
 type draftNames struct {
 	newly, atAll, onMain map[string]bool
-	moved                map[string]bool
+	moved                map[string]map[string]bool
 	constant, readOnMain map[string]bool
 	on, files            map[string]string
 	gives                map[string]map[string]map[string]bool
-	// byRepo is the same of each repository alone, and repoOf the repository
-	// each service is built from (at), by tier as gives is (inTiers).
-	byRepo map[string]draftNames
-	repoOf map[string]map[string]string
+	// byRepo is the same of each repository alone, and builtFrom the repository
+	// and setup each service is built from (at), by tier as gives is (inTiers).
+	byRepo    map[string]draftNames
+	builtFrom map[string]map[string]repoSetup
 	// services are the project's: a reference is of the longest name it fits.
 	services []string
 }
@@ -742,23 +742,45 @@ type draftNames struct {
 // newDraftNames is what no code names yet, its Draft's setup files going to
 // files.
 func newDraftNames(files map[string]string) draftNames {
-	return draftNames{newly: map[string]bool{}, moved: map[string]bool{}, atAll: map[string]bool{}, onMain: map[string]bool{}, constant: map[string]bool{}, readOnMain: map[string]bool{}, on: map[string]string{}, files: files, byRepo: map[string]draftNames{}}
+	return draftNames{newly: map[string]bool{}, moved: map[string]map[string]bool{}, atAll: map[string]bool{}, onMain: map[string]bool{}, constant: map[string]bool{}, readOnMain: map[string]bool{}, on: map[string]string{}, files: files, byRepo: map[string]draftNames{}}
 }
+
+// repoSetup is the setup of a repository's zerops.yaml a service is built from,
+// "" for one zcp cannot tell.
+type repoSetup struct{ repo, setup string }
 
 // at is what the repository names that host of the tier at path, "" for this
 // Mate, is built from, whose code alone reads host's own variables: every
 // repository's for the project ("") and for a host zcp knows no repository of.
 func (n draftNames) at(path, host string) draftNames {
-	if repo, known := n.repoOf[path][host]; known {
-		return n.byRepo[repo]
+	if from, known := n.builtFrom[path][host]; known {
+		return n.byRepo[from.repo].movedOut(from.setup)
 	}
 	return n
 }
 
-// add adds what repo names, one, to n.
+// movedOut is n, one repository's, for the code setup runs, or for every setup
+// of it with "": what the Draft takes out of that setup it newly names there,
+// where main has no use for the variable yet.
+func (n draftNames) movedOut(setup string) draftNames {
+	n.newly, n.onMain = maps.Clone(n.newly), maps.Clone(n.onMain)
+	for of, keys := range n.moved {
+		if setup != "" && of != setup {
+			continue
+		}
+		for key := range keys {
+			n.newly[key], n.onMain[key] = true, false
+		}
+	}
+	return n
+}
+
+// add adds what repo names, one, to n: a key another repository's main reads
+// stays main's, whatever a Draft takes out of one's.
 func (n draftNames) add(repo string, one draftNames) {
 	n.byRepo[repo] = one
-	for _, of := range [][2]map[string]bool{{n.newly, one.newly}, {n.moved, one.moved}, {n.atAll, one.atAll}, {n.onMain, one.onMain}, {n.constant, one.constant}, {n.readOnMain, one.readOnMain}} {
+	one = one.movedOut("")
+	for _, of := range [][2]map[string]bool{{n.newly, one.newly}, {n.atAll, one.atAll}, {n.onMain, one.onMain}, {n.constant, one.constant}, {n.readOnMain, one.readOnMain}} {
 		for key, named := range of[1] {
 			of[0][key] = of[0][key] || named
 		}
@@ -796,7 +818,7 @@ func (n draftNames) mainReadsService(host string, tiers ...string) bool {
 // main's own, whatever a Draft adds, and so is one main names in a way zcp
 // cannot tell.
 func (n draftNames) brings(key string) bool {
-	return n.newly[key] && (!n.onMain[key] || n.moved[key] || n.constant[key] && !n.readOnMain[key])
+	return n.newly[key] && (!n.onMain[key] || n.constant[key] && !n.readOnMain[key])
 }
 
 // environmentWord is what a line reading the environment has in it in the
@@ -861,20 +883,21 @@ func (c groupRecipeComposition) serviceNames() []string {
 	return names
 }
 
-// repoOf is the repository each runtime of comp's is built from (inTiers).
-func (c groupRecipeComposition) repoOf() map[string]map[string]string {
-	repos := map[string]string{}
+// builtFrom is what each runtime of comp's is built from (inTiers).
+func (c groupRecipeComposition) builtFrom() map[string]map[string]repoSetup {
+	from := map[string]repoSetup{}
 	for _, r := range c.inputs.Runtimes {
 		_, repo, ok := hq.RepoOf(r.RepoURL, c.hqc.Address(), c.appID)
 		if !ok {
 			continue
 		}
-		repos[r.DevHostname] = repo
+		from[r.DevHostname] = repoSetup{repo, r.SetupName}
+		setups := bundle.StageSetups(r)
 		for _, stage := range r.Stages {
-			repos[stage.Hostname] = repo
+			from[stage.Hostname] = repoSetup{repo, setups[stage.Hostname]}
 		}
 	}
-	return inTiers(c, repos)
+	return inTiers(c, from)
 }
 
 // inTiers is of, a fact of each runtime by its hostname here, by the import
@@ -971,7 +994,7 @@ func namesInCode(ctx context.Context, comp groupRecipeComposition, keys []string
 // the version they start on, numbered 0 for main: a line it holds is not theirs.
 func readDraftNames(ctx context.Context, comp groupRecipeComposition, branches map[string][]string, under hq.ChangeBase, keys []string, files map[string]string) (draftNames, error) {
 	names := newDraftNames(files)
-	names.repoOf, names.services = comp.repoOf(), comp.serviceNames()
+	names.builtFrom, names.services = comp.builtFrom(), comp.serviceNames()
 	if len(keys) == 0 {
 		return names, nil
 	}
@@ -1096,18 +1119,18 @@ func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo 
 		if err != nil {
 			return err
 		}
-		var taken map[string]bool
+		var taken map[string]map[string]bool
 		if inSetup && onBranch != nil {
 			if taken, err = takenOut(ctx, scratch, hqBase, branch); err != nil {
 				return err
 			}
+			stillNamed(taken, onBranch, keys)
 		}
-		maps.DeleteFunc(taken, func(key string, _ bool) bool { return len(onBranch[key]) == 0 })
-		added := false
+		added := len(taken) > 0
 		for _, key := range keys {
 			n.atAll[key] = n.atAll[key] || len(onBranch[key]) > 0
 			maps.DeleteFunc(onBranch[key], func(line hq.Line, _ bool) bool { return onMain[key][line] || onUnder[key][line] })
-			added = added || taken[key] || len(onBranch[key]) > 0
+			added = added || len(onBranch[key]) > 0
 		}
 		if !added {
 			continue
@@ -1120,17 +1143,16 @@ func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo 
 		if err != nil {
 			return err
 		}
-		var since map[string]bool
 		if len(taken) > 0 {
-			if since, err = takenOut(ctx, scratch, base, branch); err != nil {
+			since, err := takenOut(ctx, scratch, base, branch)
+			if err != nil {
 				return err
 			}
+			n.moves(branch, taken, since)
 		}
 		for _, key := range keys {
-			moved := taken[key] && since[key]
-			n.moved[key] = n.moved[key] || moved
 			maps.DeleteFunc(onBranch[key], func(line hq.Line, _ bool) bool { return onBase[key][line] })
-			if moved || len(onBranch[key]) > 0 {
+			if len(onBranch[key]) > 0 {
 				n.newly[key] = true
 				n.on[key] = cmp.Or(n.on[key], branch)
 			}
@@ -1139,9 +1161,35 @@ func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo 
 	return nil
 }
 
-// takenOut is the variables the zerops.yaml files of rev give a setup in its
-// run.envVariables and the same setup on branch no longer gets.
-func takenOut(ctx context.Context, scratch *hq.Scratch, rev, branch string) (map[string]bool, error) {
+// moves records what branch takes out of each setup: what main gives it still
+// (taken) and gave it where branch left main (since).
+func (n draftNames) moves(branch string, taken, since map[string]map[string]bool) {
+	for setup := range taken {
+		for key := range taken[setup] {
+			if !since[setup][key] {
+				continue
+			}
+			if n.moved[setup] == nil {
+				n.moved[setup] = map[string]bool{}
+			}
+			n.moved[setup][key] = true
+			n.on[key] = cmp.Or(n.on[key], branch)
+		}
+	}
+}
+
+// stillNamed leaves in taken those of keys the branch names.
+func stillNamed(taken map[string]map[string]bool, onBranch map[string]map[hq.Line]bool, keys []string) {
+	for setup := range taken {
+		maps.DeleteFunc(taken[setup], func(key string, _ bool) bool { return len(onBranch[key]) == 0 || !slices.Contains(keys, key) })
+	}
+	maps.DeleteFunc(taken, func(_ string, keys map[string]bool) bool { return len(keys) == 0 })
+}
+
+// takenOut is the variables the zerops.yaml rev's services are built from gives
+// each setup in its run.envVariables and the same setup on branch no longer
+// gets, by setup.
+func takenOut(ctx context.Context, scratch *hq.Scratch, rev, branch string) (map[string]map[string]bool, error) {
 	was, err := scratch.SetupFiles(ctx, rev)
 	if err != nil {
 		return nil, err
@@ -1150,11 +1198,7 @@ func takenOut(ctx context.Context, scratch *hq.Scratch, rev, branch string) (map
 	if err != nil {
 		return nil, err
 	}
-	taken := map[string]bool{}
-	for file, body := range was {
-		maps.Copy(taken, bundle.RunKeysTaken(body, files[file]))
-	}
-	return taken, nil
+	return bundle.RunKeysTaken(cmp.Or(was["zerops.yaml"], was["zerops.yml"]), cmp.Or(files["zerops.yaml"], files["zerops.yml"])), nil
 }
 
 // forkPoint is main's commit branch started from or last took in: a line both

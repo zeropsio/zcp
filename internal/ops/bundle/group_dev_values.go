@@ -54,14 +54,24 @@ func carryDevValues(runtimes []GroupRuntime, parts map[string][]groupPart, proje
 // zerops.yaml's run.envVariables, by the stage's hostname; none for a stage
 // whose setup cannot be told without a guess.
 func StageRunKeys(r GroupRuntime) map[string]map[string]bool {
-	setups, _ := groupPartSetups(r)
 	keys := make(map[string]map[string]bool, len(r.Stages))
-	for i, stage := range r.Stages {
-		if i < len(setups) {
-			keys[stage.Hostname] = SetupRunKeys(r.ZeropsYAMLBody, setups[i])
-		}
+	for host, setup := range StageSetups(r) {
+		keys[host] = SetupRunKeys(r.ZeropsYAMLBody, setup)
 	}
 	return keys
+}
+
+// StageSetups is the setup of each of r's stages by its hostname; none for a
+// stage whose setup cannot be told without a guess.
+func StageSetups(r GroupRuntime) map[string]string {
+	setups, _ := groupPartSetups(r)
+	of := make(map[string]string, len(r.Stages))
+	for i, stage := range r.Stages {
+		if i < len(setups) {
+			of[stage.Hostname] = setups[i]
+		}
+	}
+	return of
 }
 
 // mateOwnAddress is what of value names one of hosts, services only the Mate

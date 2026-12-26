@@ -499,6 +499,10 @@ func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead, value
 	}
 	// A variable main moved from its zerops.yaml to the tier is free only once a build of main ended.
 	if services, err = ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID); err != nil {
+		end.done = slices.DeleteFunc(end.done, func(name string) bool {
+			_, waits := values.moved[name]
+			return waits && slices.Contains(end.left, name)
+		})
 		return end.failed(fmt.Errorf("could not read the project's services for the variables main moved to the application's recipe: %w", err))
 	}
 	added, gained, again, err := values.addMoved(ctx, d, services, end.left)
@@ -725,8 +729,8 @@ func (s mainStage) look(ctx context.Context, d devGitDeps) (mainLook, error) {
 	case found.seen == seenAbsent:
 		at.seen = mainOther
 	default:
-		// A version that gave way to another lacked no variable: what a person put there stays.
-		at.seen, at.gained = mainEnded, at.gained && found.seen == seenFailed
+		// A version that gave way to another, or that a person stopped, lacked no variable: their choice stays.
+		at.seen, at.gained = mainEnded, at.gained && found.seen == seenFailed && !found.status.Cancelled()
 		at.ended = fmt.Errorf("main's version %s does not run on %s (%s), which keeps the commit it runs until main moves",
 			found.id, s.svc.Name, cmp.Or(found.status.String(), "its build ended"))
 	}

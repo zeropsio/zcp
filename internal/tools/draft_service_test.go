@@ -377,12 +377,20 @@ func TestAppPropose_DVSecret_ADraftsSecretIsAskedForAfterTheMerge(t *testing.T) 
 // Main of one part reads a key that a Draft of the other part alone brings to
 // its own.
 //
-// witness: internal/tools/draft_secret.go | at = names.byRepo[repo] → _ = repo
+// witness: internal/tools/draft_secret.go | at = names.byRepo[repo].movedOut(held.SetupName) → _ = repo
+// witness: internal/tools/draft_values.go | 	one = one.movedOut("") → 	one = one.movedOut("none")
+// witness: internal/ops/bundle/group_reads.go | if !gives[key] { → if len(gives) >= 0 {
 func TestAppPropose_DVSecretRepo_AServicesSecretFollowsTheCodeOfItsOwnRepository(t *testing.T) {
 	t.Parallel()
 	lab, _ := twoRepositoriesLab(t, "webdev", "webstage")
-	lab.hq.landOnMain("webdev", map[string]string{"mail.js": "send(process.env.SMTP_PASSWORD)\n"})
-	lab.pushBranch("words", map[string]string{"zerops.yaml": setupsYAML("api", "prod"), "index.js": "send(process.env.SMTP_PASSWORD, process.env.STRIPE_KEY)\n"})
+	lab.hq.landOnMain("webdev", map[string]string{"mail.js": "send(process.env.SMTP_PASSWORD, process.env.HOOK_KEY)\n"})
+	kept := strings.ReplaceAll(setupsYAML("api", "prod"), "      start:", "      envVariables:\n        KEPT_KEY: x\n      start:")
+	given := strings.ReplaceAll(kept, "KEPT_KEY: x\n", "KEPT_KEY: x\n        HOOK_KEY: x\n        PAGE_KEY: x\n")
+	lab.hq.landOnMain("appdev", map[string]string{"zerops.yaml": given, "hook.js": "hook(process.env.HOOK_KEY, process.env.PAGE_KEY, process.env.KEPT_KEY)\n"})
+	if out, err := lab.devGit().ExecSSH(t.Context(), "appdev", "cd /var/www && git fetch -q origin main && git reset -q --hard FETCH_HEAD"); err != nil {
+		t.Fatalf("starting from main: %v\n%s", err, out)
+	}
+	lab.pushBranch("words", map[string]string{"zerops.yaml": kept, "index.js": "send(process.env.SMTP_PASSWORD, process.env.STRIPE_KEY)\n"})
 	if _, text, isError := lab.openChangeFrom("words", "Send the words"); isError {
 		t.Fatal(text)
 	}
@@ -400,6 +408,17 @@ func TestAppPropose_DVSecretRepo_AServicesSecretFollowsTheCodeOfItsOwnRepository
 	}
 	if err := app.ofDraft(t.Context(), "", "STRIPE_KEY"); err == nil {
 		t.Error("a key of the project only a Draft names goes to the person, want it asked for after the merge")
+	}
+	for _, of := range []struct{ host, key string }{{"app", "HOOK_KEY"}, {"", "PAGE_KEY"}} {
+		if err := app.ofDraft(t.Context(), of.host, of.key); err == nil {
+			t.Errorf("%s of %q, which main's zerops.yaml gives till the Draft merges, goes to the person", of.key, of.host)
+		}
+	}
+	if err := app.ofDraft(t.Context(), "", "KEPT_KEY"); err != nil {
+		t.Errorf("a key the Draft's zerops.yaml gives as main's does = %v, want the card", err)
+	}
+	if err := app.ofDraft(t.Context(), "", "HOOK_KEY"); err != nil {
+		t.Errorf("a Shared key web's main reads, which a Draft takes out of app's zerops.yaml = %v, want the card", err)
 	}
 }
 

@@ -130,10 +130,10 @@ func SetupRunKeys(body, setup string) map[string]bool {
 	return keys
 }
 
-// RunKeysTaken is the names one of was's setups gives in its run.envVariables
-// that the same setup of body does not.
-func RunKeysTaken(was, body string) map[string]bool {
-	taken, setups := map[string]bool{}, readSetups(body)
+// RunKeysTaken is the names each of was's setups gives in its run.envVariables
+// that the same setup of body does not, by setup.
+func RunKeysTaken(was, body string) map[string]map[string]bool {
+	taken, setups := map[string]map[string]bool{}, readSetups(body)
 	for setup := range readSetups(was) {
 		if _, declared := setups[setup]; !declared {
 			continue
@@ -141,7 +141,10 @@ func RunKeysTaken(was, body string) map[string]bool {
 		gives := SetupRunKeys(body, setup)
 		for key := range SetupRunKeys(was, setup) {
 			if !gives[key] {
-				taken[key] = true
+				if taken[setup] == nil {
+					taken[setup] = map[string]bool{}
+				}
+				taken[setup][key] = true
 			}
 		}
 	}

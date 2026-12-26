@@ -561,8 +561,8 @@ func TestDraftValues_DVDevMain_AValueMainNamesAndTheDevHalfAloneHoldsIsSaid(t *t
 // out, its value set where the code runs instead: no line of the Draft names
 // the variable, and the merged code needs it everywhere.
 //
-// witness: internal/tools/draft_values.go | moved := taken[key] && since[key] → moved := false && taken[key] && since[key]
-// witness: internal/ops/bundle/group_reads.go | if !gives[key] { → if len(gives) >= 0 {
+// witness: internal/tools/draft_values.go | n.moved[setup][key] = true → n.moved[setup][key] = false; delete(n.moved, setup)
+// witness: internal/tools/draft_values.go | if setup != "" && of != setup { → if setup == "none" && of != setup {
 func TestDraftValues_DVMoved_AVariableTakenOutOfTheCodesSettingsTravels(t *testing.T) {
 	t.Parallel()
 	lab, client := draftValuesLab(t)
@@ -591,6 +591,11 @@ func TestDraftValues_DVMoved_AVariableTakenOutOfTheCodesSettingsTravels(t *testi
 		body := lab.hq.recipeFiles("words")[hq.RecipeTierPaths[tier]]
 		if got := bundle.TierVaultValue(body, host, "RETURN_DAYS"); got != "30" {
 			t.Errorf("the %s tier gives %s RETURN_DAYS %q, want the dev half's:\n%s", tier, host, got, body)
+		}
+		for _, worker := range []string{"worker", "workerstage"} {
+			if bundle.TierHoldsValue(body, worker, "RETURN_DAYS") {
+				t.Errorf("the %s tier gives %s RETURN_DAYS, whose setup never had it:\n%s", tier, worker, body)
+			}
 		}
 	}
 }
@@ -860,8 +865,8 @@ func twoRepositoriesLab(t *testing.T, dev, stage string) (*hqLab, *platform.Mock
 // of one part's code alone names them. The second part's names are its own, or
 // one of them is, in another tier, the first part's.
 //
-// witness: internal/tools/draft_values.go | if repo, known := n.repoOf[path][host]; known { → if repo, known := n.repoOf[path][host]; known && repo == "" {
-// witness: internal/tools/draft_values.go | if repo, known := n.repoOf[path][host]; known { → if repo, known := n.repoOf[hq.RecipeTierPaths[hq.RecipeTierStage]][host]; known {
+// witness: internal/tools/draft_values.go | if from, known := n.builtFrom[path][host]; known { → if from, known := n.builtFrom[path][host]; known && from.repo == "" {
+// witness: internal/tools/draft_values.go | if from, known := n.builtFrom[path][host]; known { → if from, known := n.builtFrom[hq.RecipeTierPaths[hq.RecipeTierStage]][host]; known {
 // witness: internal/tools/hq_recipe_required.go | names.at(tier.ImportPath(), u.Host).brings(u.Key) → names.brings(u.Key)
 // witness: internal/tools/hq_recipe.go | comp.inputs = inputs → comp.inputs.Name = inputs.Name
 func TestDraftValues_DVRepo_AServicesVariableFollowsTheCodeOfItsOwnRepository(t *testing.T) {
