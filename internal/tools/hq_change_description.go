@@ -9,6 +9,7 @@ import (
 	"maps"
 	"math"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -1756,7 +1757,8 @@ func wordsOverHeld(ctx context.Context, hqc hq.Client, stateDir string, target c
 
 // heldWords is the newest description of change: the one the ledger (kept)
 // holds because HQ did not confirm it, else HQ's own, else the one HQ hides
-// since a push or a working note, whose commits it does not name.
+// since a push or a working note, whose commits it does not name. Where no
+// Draft stands its Try is the accepted version's.
 func heldWords(change hq.Change, kept []workflow.HQChange) wordsOver {
 	words := wordsOver{held: true, text: strings.TrimSpace(change.Body), heads: change.Heads()}
 	if change.Revision != nil {
@@ -1766,6 +1768,8 @@ func heldWords(change hq.Change, kept []workflow.HQChange) wordsOver {
 		if change.Revision.Try != nil {
 			words.try = *change.Revision.Try
 		}
+	} else if change.AcceptedVersion != nil {
+		words.try = change.AcceptedVersion.Try
 	}
 	for _, c := range kept {
 		if c.Number == change.Number && c.Description != nil {
@@ -1796,12 +1800,12 @@ func withoutEndPictures(text string) string {
 	return strings.Join(lines, "\n")
 }
 
-// isPictureLine: line opens with a picture, as HQ holds one or as the agent
+// pictureLine is a line of pictures alone, as HQ holds one or as the agent
 // writes it.
-func isPictureLine(line string) bool {
-	line = strings.TrimSpace(line)
-	return strings.HasPrefix(line, "<img ") || strings.HasPrefix(line, "![")
-}
+var pictureLine = regexp.MustCompile(`^(?:(?:<img (?:[^>"]|"[^"]*")*>|!\[.*?\]\([^)]*\))\s*)+$`)
+
+// isPictureLine: line holds pictures and no words beside them.
+func isPictureLine(line string) bool { return pictureLine.MatchString(strings.TrimSpace(line)) }
 
 // linesWithout is held's lines that text does not carry, cut at
 // replacedMaxRunes. A picture's line and one a hand-over wrote are left out:

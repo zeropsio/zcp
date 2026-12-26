@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -37,6 +38,15 @@ func takeOutTier(appURL string, agent bool) string {
 	return body.String()
 }
 
+// zcpsTier reports whether body, as fileAt reads it without its last line's
+// end, is as zcp of this Mate wrote it.
+func zcpsTier(body string) bool {
+	return slices.ContainsFunc([]string{"", "\n"}, func(end string) bool {
+		mate, intact, _ := bundle.TierStamp(body + end)
+		return intact && mate == labMate
+	})
+}
+
 // takeOutLab is a lab whose app declares the parts site and press on main,
 // both in every tier of the recipe's main, and whose Draft "take-press"
 // drops press's setups and was handed its tiers' removal; with its HQ
@@ -55,7 +65,7 @@ func takeOutLab(t *testing.T) (lab *newPartLab, hqc hq.Client, draft hq.OpenedCh
 	lab.hq.landOnMain("app", map[string]string{"zerops.yaml": takeOutZeropsYAML})
 	bodies = map[string]string{}
 	for tier, path := range hq.RecipeTierPaths {
-		bodies[path] = takeOutTier(appURL, tier == hq.RecipeTierMate)
+		bodies[path] = bundle.StampTier(takeOutTier(appURL, tier == hq.RecipeTierMate), labMate)
 	}
 	lab.hq.landOnMain(hq.RecipeRepo, bodies)
 	if err := workflow.WriteServiceMeta(lab.stateDir, &workflow.ServiceMeta{Hostname: "presspool", HQ: &workflow.HQRepoRef{AppID: labApp, Repo: "app"},
@@ -69,7 +79,8 @@ func takeOutLab(t *testing.T) (lab *newPartLab, hqc hq.Client, draft hq.OpenedCh
 	return lab, hqc, draft, head, bodies
 }
 
-// witness: internal/tools/draft_part_removal.go | if topology.SameRepoURL(r.RepoURL, url) && slices.Contains(setups, r.SetupName) { → if topology.SameRepoURL(r.RepoURL, url) && !slices.Contains(setups, r.SetupName) {
+// witness: internal/tools/draft_part_removal.go | if slices.Contains(d.dropped, r.SetupName) { → if !slices.Contains(d.dropped, r.SetupName) {
+// witness: internal/tools/draft_part_removal.go | bundle.KeepStamp(edited, body) → edited
 func TestCarryDroppedParts_NPTakeOut_ADraftThatDropsAPartsSetupRemovesItsTierEntries(t *testing.T) {
 	t.Parallel()
 	lab, hqc, draft, head, bodies := takeOutLab(t)
@@ -101,6 +112,9 @@ func TestCarryDroppedParts_NPTakeOut_ADraftThatDropsAPartsSetupRemovesItsTierEnt
 				t.Errorf("%s on the Draft's branch lost %s:\n%s", path, host, body)
 			}
 		}
+		if !zcpsTier(body) {
+			t.Errorf("%s on the Draft's branch lost zcp's mark:\n%s", path, body)
+		}
 	}
 	if !strings.Contains(removal.line, "press") || !strings.Contains(removal.line, "one Merge lands both") {
 		t.Errorf("line = %q, want the parts taken out and how they land named", removal.line)
@@ -115,7 +129,7 @@ func TestCarryDroppedParts_NPTakeOut_ADraftThatDropsAPartsSetupRemovesItsTierEnt
 	}
 }
 
-// witness: internal/tools/draft_part_removal.go | return slices.DeleteFunc(declared.SetupNames(), func(setup string) bool { return kept.FindEntry(setup) != nil }), nil → return slices.DeleteFunc(declared.SetupNames(), func(setup string) bool { return kept.FindEntry(setup) == nil }), nil
+// witness: internal/tools/draft_part_removal.go | return kept.FindEntry(setup) != nil }) → return kept.FindEntry(setup) == nil })
 func TestCarryDroppedParts_NPKeepsParts_ADraftDroppingNoSetupWritesNothing(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, true)
@@ -145,6 +159,38 @@ func TestCarryDroppedParts_NPKeepsParts_ADraftDroppingNoSetupWritesNothing(t *te
 	}
 	if code := lab.hq.codeChangeOn(hq.RecipeRepo, "polish"); code != nil && slices.Contains(code.Joined, hq.RecipeRepo) {
 		t.Error("the recipe repository joined a Draft that takes nothing out")
+	}
+}
+
+// The Draft added the part shop itself and took its setup out again, while
+// main's tiers name press, whose setup main's own code no longer declares.
+//
+// witness: internal/tools/draft_part_removal.go | return !held && d.declares != nil → return d.declares != nil
+// witness: internal/tools/draft_part_removal.go | len(named) == 0 && !entries { → len(named) == 0 && (entries || !entries) {
+func TestCarryDroppedParts_NPUndone_APartTheDraftAddedAndRemovedLeavesItsTiers(t *testing.T) {
+	t.Parallel()
+	lab, hqc, draft, head, bodies := takeOutLab(t)
+	appURL, err := hqc.RepoURL(labApp, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lab.hq.landOnMain("app", map[string]string{"zerops.yaml": takenOutZeropsYAML})
+	added := map[string]string{}
+	for path, body := range bodies {
+		added[path] = bundle.StampTier(body+"  - hostname: shop\n    type: nodejs@22\n    buildFromGit: "+appURL+"\n    zeropsSetup: shop\n", labMate)
+	}
+	entries := lab.hq.pushBranch(hq.RecipeRepo, hqBase, "take-press", added)
+
+	removal, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Take press out", "take-press", map[string]string{"app": head, hq.RecipeRepo: entries})
+
+	if err != nil || removal.head == "" || !strings.Contains(removal.line, "shop") || strings.Contains(removal.line, "press,") || strings.Contains(removal.line, "production") {
+		t.Fatalf("removal = %+v, %v; want shop taken out, and nothing said of production", removal, err)
+	}
+	for _, path := range hq.RecipeTierPaths {
+		body := lab.fileAt(hq.RecipeRepo, "refs/heads/take-press", path)
+		if strings.Contains(body, "hostname: shop\n") || !strings.Contains(body, "zeropsSetup: press") {
+			t.Errorf("%s on the Draft's branch =\n%s\nwant press as main holds it, and no shop", path, body)
+		}
 	}
 }
 

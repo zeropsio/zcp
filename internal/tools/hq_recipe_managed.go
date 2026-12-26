@@ -214,7 +214,7 @@ func recipeManagedSteer(ctx context.Context, comp groupRecipeComposition) (strin
 	}
 	var waits string
 	if len(unread) > 0 {
-		waits = fmt.Sprintf("no code reads %s yet, so the app's environments stay without: a service a Draft's zerops.yaml reads, as ${<service>_hostname}, travels with that Draft when it is handed over. Only when the person asks for one there by itself, call zerops_workflow action=\"group-recipe\" service=<hostname>", strings.Join(unread, ", "))
+		waits = fmt.Sprintf("no code reads %s yet, so the app's environments stay without: a service a Draft's zerops.yaml reads, as ${<service>_hostname} or an address like <service>:6379, travels with that Draft when it is handed over. Only when the person asks for one there by itself, call zerops_workflow action=\"group-recipe\" service=<hostname>", strings.Join(unread, ", "))
 	}
 	if len(calls)+len(byHand) == 0 {
 		return waits, nil

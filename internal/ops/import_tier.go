@@ -218,20 +218,27 @@ func TierServiceVariablesToAdd(tierYAML, hostname string, own, shared []string) 
 	return pairs, flags, err
 }
 
+// TierServiceAdded is what AddTierServiceVariables did: Added are the keys it
+// stored, Waiting those the zerops.yaml of the version the service runs gives.
+// Zerops refuses such a key until a version without it runs.
+type TierServiceAdded struct{ Added, Waiting []string }
+
 // AddTierServiceVariables adds to the service the variables the tier brings
-// it (TierServiceVariablesToAdd) and names the keys it added.
-func AddTierServiceVariables(ctx context.Context, client platform.Client, projectID, tierYAML string, svc platform.ServiceStack) ([]string, error) {
+// it (TierServiceVariablesToAdd), of only alone when it names any.
+func AddTierServiceVariables(ctx context.Context, client platform.Client, projectID, tierYAML string, svc platform.ServiceStack, only []string) (TierServiceAdded, error) {
+	var done TierServiceAdded
 	// A tier that writes nothing on the service leaves Zerops unasked.
-	if pairs, _, err := TierServiceVariablesToAdd(tierYAML, svc.Name, nil, nil); err != nil || len(pairs) == 0 {
-		return nil, err
+	declared, _, err := TierServiceVariablesToAdd(tierYAML, svc.Name, nil, nil)
+	if err != nil || len(declared) == 0 {
+		return done, err
 	}
 	own, err := FetchServiceEnv(ctx, client, svc.ID)
 	if err != nil {
-		return nil, fmt.Errorf("read %s's variables: %w", svc.Name, err)
+		return done, fmt.Errorf("read %s's variables: %w", svc.Name, err)
 	}
 	shared, err := client.GetProjectEnv(ctx, projectID)
 	if err != nil {
-		return nil, fmt.Errorf("read the project's variables: %w", err)
+		return done, fmt.Errorf("read the project's variables: %w", err)
 	}
 	ownKeys, sharedKeys := make([]string, 0, len(own)), make([]string, 0, len(shared))
 	for _, v := range own {
@@ -240,15 +247,58 @@ func AddTierServiceVariables(ctx context.Context, client platform.Client, projec
 	for _, v := range shared {
 		sharedKeys = append(sharedKeys, v.Key)
 	}
+	yamls := map[string]bool{}
+	if slices.ContainsFunc(declared, func(pair string) bool { return holdsKey(ownKeys, pairKey(pair)) }) {
+		layers, err := fetchServiceEnvLayers(ctx, client, svc.ID)
+		if err != nil {
+			return done, err
+		}
+		for key := range layers.yamlOwned {
+			yamls[strings.ToUpper(key)] = true
+		}
+		ownKeys = slices.DeleteFunc(ownKeys, func(key string) bool { return yamls[strings.ToUpper(key)] })
+	}
 	pairs, flags, err := TierServiceVariablesToAdd(tierYAML, svc.Name, ownKeys, sharedKeys)
-	if err != nil || len(pairs) == 0 {
-		return nil, err
-	}
-	keys, err := addTierPairs(ctx, client, projectID, svc.Name, pairs, flags)
 	if err != nil {
-		return keys, fmt.Errorf("add the tier's variables to %s: %w", svc.Name, err)
+		return done, err
 	}
-	return keys, nil
+	var free []string
+	for _, pair := range pairs {
+		key := pairKey(pair)
+		switch {
+		case len(only) > 0 && !holdsKey(only, key):
+		case yamls[strings.ToUpper(key)]:
+			done.Waiting = append(done.Waiting, key)
+		default:
+			free = append(free, pair)
+		}
+	}
+	if len(free) == 0 {
+		return done, nil
+	}
+	done.Added, err = addTierPairs(ctx, client, projectID, svc.Name, free, flags)
+	if err != nil {
+		return done, fmt.Errorf("add the tier's variables to %s: %w", svc.Name, err)
+	}
+	// A build's own version stands in for the running one in the service's
+	// variables, so a key the running one gives shows first at its refusal.
+	for _, pair := range free {
+		if key := pairKey(pair); !holdsKey(done.Added, key) {
+			done.Waiting = append(done.Waiting, key)
+		}
+	}
+	return done, nil
+}
+
+// pairKey is the key of a KEY=value pair.
+func pairKey(pair string) string {
+	key, _, _ := strings.Cut(pair, "=")
+	return key
+}
+
+// holdsKey is whether keys hold key, in any case.
+func holdsKey(keys []string, key string) bool {
+	return slices.ContainsFunc(keys, func(held string) bool { return strings.EqualFold(held, key) })
 }
 
 // AddServiceVariables stores pairs (KEY=value) on the service hostname names

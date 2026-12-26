@@ -33,8 +33,19 @@ const (
 
 // tierValues is what the pass over main's previews last brought of the tier's
 // values: mains are the mains it asked HQ for the tier at, head the recipe's
-// main HQ answered then, both "" for none yet.
-type tierValues struct{ mains, head string }
+// main HQ answered then, both "" for none yet. tier is that tier, and moved the
+// variables of it that wait for a service's next version, by service.
+type tierValues struct {
+	mains, head, tier string
+	moved             map[string]movedValues
+}
+
+// movedValues are the variables main took out of a service's zerops.yaml into
+// the tier, while the service ran version, whose zerops.yaml still gives them.
+type movedValues struct {
+	version string
+	keys    []string
+}
 
 // bring gives the project, and each of services, the variables main's AI Agent
 // tier declares and they lack, once per main of the recipe repository. It asks
@@ -111,10 +122,11 @@ func (v *tierValues) try(ctx context.Context, d devGitDeps, hqc hq.Client, servi
 	if len(keys) > 0 {
 		lines = append(lines, "added the variables "+strings.Join(keys, ", ")+", which the application's recipe declares, to the project")
 	}
+	v.tier, v.moved = tier.ImportYAML, map[string]movedValues{}
 	for _, svc := range services {
-		keys, err := ops.AddTierServiceVariables(ctx, gainingClient{d.client, gained, []string{svc.Name}}, d.rt.ProjectID, tier.ImportYAML, svc)
-		if len(keys) > 0 {
-			lines = append(lines, "added the variables "+strings.Join(keys, ", ")+", which the application's recipe declares, to "+svc.Name)
+		line, _, err := v.addTo(ctx, d, svc, nil)
+		if line != "" {
+			lines = append(lines, line)
 		}
 		failed = errors.Join(failed, err)
 	}
@@ -122,6 +134,47 @@ func (v *tierValues) try(ctx context.Context, d devGitDeps, hqc hq.Client, servi
 		v.head = tier.MainHead
 	}
 	return lines, failed
+}
+
+// addTo gives svc the tier's variables it lacks, of only alone when it names
+// any, and keeps in moved those its running version still gives. gained is
+// whether it stored one.
+func (v *tierValues) addTo(ctx context.Context, d devGitDeps, svc platform.ServiceStack, only []string) (line string, gained bool, err error) {
+	done, err := ops.AddTierServiceVariables(ctx, gainingClient{d.client, gainedIn(d.stateDir), []string{svc.Name}}, d.rt.ProjectID, v.tier, svc, only)
+	if len(done.Added) > 0 {
+		line = "added the variables " + strings.Join(done.Added, ", ") + ", which the application's recipe declares, to " + svc.Name
+	}
+	switch {
+	case len(done.Waiting) > 0:
+		v.moved[svc.Name] = movedValues{version: runningVersionID(svc), keys: done.Waiting}
+	case err == nil:
+		delete(v.moved, svc.Name)
+	}
+	return line, len(done.Added) > 0, err
+}
+
+// addMoved gives each of services that runs another version since the
+// variables that waited for one, and names the services that gained any.
+func (v *tierValues) addMoved(ctx context.Context, d devGitDeps, services []platform.ServiceStack) (lines, gained []string, err error) {
+	for _, svc := range services {
+		moved, waits := v.moved[svc.Name]
+		if !waits || moved.version == runningVersionID(svc) {
+			continue
+		}
+		line, added, failed := v.addTo(ctx, d, svc, moved.keys)
+		if added {
+			lines, gained = append(lines, line), append(gained, svc.Name)
+		}
+		err = errors.Join(err, failed)
+	}
+	return lines, gained, err
+}
+
+func runningVersionID(svc platform.ServiceStack) string {
+	if svc.ActiveAppVersion == nil {
+		return ""
+	}
+	return svc.ActiveAppVersion.ID
 }
 
 // gainedStages is the record of the services that gained a value and have not

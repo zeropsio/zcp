@@ -118,6 +118,100 @@ func TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode(t *testing.T
 	}
 }
 
+// movedAtBuildsEnd is a client whose stage gives TOKEN from its zerops.yaml
+// until main's build ends: Zerops refuses the key till then.
+type movedAtBuildsEnd struct {
+	*platform.Mock
+	ended func()
+	runs  bool
+}
+
+func (c *movedAtBuildsEnd) GetProcess(ctx context.Context, id string) (*platform.Process, error) {
+	if id == "build" && !c.runs {
+		c.runs = true
+		c.ended()
+	}
+	return c.Mock.GetProcess(ctx, id)
+}
+
+func (c *movedAtBuildsEnd) CreateServiceEnvVar(ctx context.Context, serviceID, key, content string, sensitive bool) (*platform.Process, error) {
+	if !c.runs {
+		return nil, &platform.PlatformError{Code: platform.ErrAPIError, APICode: "userDataDuplicateKey", Message: "not unique"}
+	}
+	return c.Mock.CreateServiceEnvVar(ctx, serviceID, key, content, sensitive)
+}
+
+// witness: internal/tools/preview_pass.go | 	if len(values.moved) == 0 { → 	if len(values.moved) >= 0 {
+// witness: internal/tools/preview_pass.go | restarted := keepMainsOnMain(ctx, d, read, *app, services, others) → restarted := mainsEnd{}; _ = others
+// witness: internal/ops/import_tier.go | 		if key := pairKey(pair); !holdsKey(done.Added, key) { → 		if key := pairKey(pair); key == "" {
+func TestPreviewPass_MRValuesMoved_AVariableMainMovedToTheRecipeIsThereOnceMainRuns(t *testing.T) {
+	t.Parallel()
+	main, older := strings.Repeat("c", 40), strings.Repeat("b", 40)
+	for _, tc := range []struct {
+		name string
+		env  []platform.ServiceEnvVar
+	}{
+		{"read while the older version's yaml is mirrored", []platform.ServiceEnvVar{{ID: "yaml", Key: "TOKEN", Content: "old", Type: platform.ServiceEnvUser}}},
+		{"read once the build's version is mirrored", []platform.ServiceEnvVar{{ID: "version", Key: "appVersionId", Content: "v-main", Type: platform.ServiceEnvSystem}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				svc := runsTestService("apistage", 3000, "v-old")
+				svc.ProjectID = "project"
+				svc.ServiceStackTypeInfo = platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER", ServiceStackTypeVersionName: "nodejs@22"}
+				versions := []platform.AppVersionEvent{
+					{ID: "v-main", ServiceStackID: svc.ID, Status: platform.BuildStatusBuilding.Status(), Name: "zcp " + main},
+					{ID: "v-old", ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + older},
+				}
+				build := platform.Process{ID: "build", ActionName: "stack.build", Status: platform.ProcessStatusRunning,
+					ServiceStacks: []platform.ServiceStackRef{{ID: svc.ID}}, AppVersion: &platform.ProcessAppVersion{ID: "v-main", Name: "zcp " + main}}
+				mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithServices([]platform.ServiceStack{svc}).WithService(&svc).
+					WithServiceEnv(svc.ID, tc.env).WithAppVersionUserData("v-old", []platform.ServiceEnvVar{{Key: "TOKEN", Content: "old"}}).
+					WithServiceAppVersions(svc.ID, versions).WithAppVersionEvents(versions).
+					WithProjectProcesses([]platform.Process{build}).
+					WithProcess(&platform.Process{ID: "build", Status: platform.ProcessStatusFinished}).
+					WithProcess(&platform.Process{ID: "proc-envset-" + svc.ID, Status: platform.ProcessStatusFinished}).
+					WithProcess(&platform.Process{ID: "proc-restart-" + svc.ID, Status: platform.ProcessStatusFinished})
+				client := &movedAtBuildsEnd{Mock: mock, ended: func() {
+					runs, now := svc, slices.Clone(versions)
+					runs.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "v-main", Source: "GIT", Built: true}
+					now[0].Status, now[1].Status = platform.AppVersionStatusActive.Status(), platform.ReadVersionStatus("BACKUP")
+					mock.WithServices([]platform.ServiceStack{runs}).WithService(&runs).WithServiceEnv(svc.ID, nil).
+						WithServiceAppVersions(svc.ID, now).WithAppVersionEvents(now).WithProjectProcesses(nil)
+				}}
+				meta := runsTestPair("api", "", "")
+				meta.Stages = []topology.StageRef{{Hostname: svc.Name, SetupName: "api"}}
+				stateDir := t.TempDir()
+				if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
+					t.Fatal(err)
+				}
+				group := strings.Repeat("4", 40)
+				tier := "project:\n  name: shop\nservices:\n  - hostname: apistage\n    type: nodejs@22\n    vault:\n      TOKEN: new\n"
+				d := devGitDeps{client: client, stateDir: stateDir, httpClient: checkLogDoer(func(req *http.Request) (*http.Response, error) {
+					if req.URL.Path != "/api/mate/recipe/mate" {
+						return previewTestRefusal(http.StatusNotFound, "{}"), nil
+					}
+					return previewTestAnswer(`{"state":"present","mainHead":"` + group + `","importYaml":` + mustJSON(t, tier) + `}`), nil
+				}), rt: runtime.Info{ProjectID: "project",
+					HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
+				app := "app"
+				read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}, {Name: hq.RecipeRepo, MainHead: &group}}})
+				var values tierValues
+				for pass := 1; pass <= 2; pass++ {
+					end := previewMainsPass(t.Context(), d, read, &values, nil)
+					if set, restarts := mock.CallCount("CreateServiceEnvVar"), mock.CallCount("RestartService"); set != 1 || restarts != 1 {
+						t.Errorf("after pass %d TOKEN was written %d times and apistage restarted %d times, want once each (said %q, unread %q)", pass, set, restarts, end.lines, end.unread)
+					}
+					if !slices.Equal(end.done, []string{svc.Name}) {
+						t.Errorf("pass %d brought %q to main, want apistage once", pass, end.done)
+					}
+				}
+			})
+		})
+	}
+}
+
 // A Merge over the code and the recipe reaches the read one main at a time,
 // the code's first: the variable is there before that main is deployed.
 //

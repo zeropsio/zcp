@@ -443,9 +443,12 @@ func lackedServices(comp groupRecipeComposition, body, composed string) []string
 	return lacks
 }
 
-// serviceRead begins every reference to a variable of the service host, in a
-// zerops.yaml and in a tier alike.
-func serviceRead(host string) string { return "${" + host + "_" }
+// serviceRead is the key draftNames holds a read of the service host under: no
+// variable's name, since a zerops.yaml reads a service by a variable of it or
+// by its address (bundle.ServicesRead).
+func serviceRead(host string) string { return serviceReadPrefix + host }
+
+const serviceReadPrefix = "service "
 
 // draftBrought is what the commits' trailers say zcp brought onto a Draft's
 // branch: keys by service, the project's under "", and the services it added.
@@ -587,6 +590,8 @@ type draftNames struct {
 	// each service is built from (at), by tier as gives is (inTiers).
 	byRepo map[string]draftNames
 	repoOf map[string]map[string]string
+	// services are the project's: a reference is of the longest name it fits.
+	services []string
 }
 
 // newDraftNames is what no code names yet, its Draft's setup files going to
@@ -622,15 +627,18 @@ func (n draftNames) add(repo string, one draftNames) {
 // which main's t lacks, given body, the tier with the values it brings: its
 // zerops.yaml newly reads the service, or body does and main's t does not.
 func (n draftNames) carriesService(t valueTier, body, host string) bool {
-	read := serviceRead(host)
-	return n.newly[read] || strings.Contains(body, read) && !strings.Contains(t.main, read)
+	return n.newly[serviceRead(host)] || n.readsService(body, host) && !n.readsService(t.main, host)
+}
+
+// readsService reports whether body, a tier's, reads the service host.
+func (n draftNames) readsService(body, host string) bool {
+	return bundle.ServicesRead(body, append(slices.Clone(n.services), host))[host]
 }
 
 // mainReadsService reports whether main reads the managed service host: its
 // code's zerops.yaml does, or one of tiers, main's.
 func (n draftNames) mainReadsService(host string, tiers ...string) bool {
-	read := serviceRead(host)
-	return n.onMain[read] || slices.ContainsFunc(tiers, func(body string) bool { return strings.Contains(body, read) })
+	return n.onMain[serviceRead(host)] || slices.ContainsFunc(tiers, func(body string) bool { return n.readsService(body, host) })
 }
 
 // brings reports whether an open Draft's merge brings main a line that names
@@ -655,7 +663,7 @@ func mainLine(line hq.Line, key string) (constant, read bool) {
 	if configFile.MatchString(line.File) || environmentWord.MatchString(line.Text) {
 		return false, true
 	}
-	named := regexp.QuoteMeta(key) + `\b['"]?\s*`
+	named := "(?:" + bundle.RuntimeLiftPrefix + ")?" + regexp.QuoteMeta(key) + `\b['"]?\s*`
 	fixed := regexp.MustCompile(`\b` + named + "(:?\\s*\\w+\\s*)?(=>|:=|=|:)\\s*['\"`\\d]|\\bdefine\\(\\s*['\"]" + named + ",")
 	return fixed.MatchString(line.Text), false
 }
@@ -682,6 +690,22 @@ func (c groupRecipeComposition) givenIn(files map[string]string) map[string]map[
 		maps.Copy(gives, bundle.StageRunKeys(r))
 	}
 	return inTiers(c, gives)
+}
+
+// serviceNames are the hostnames of comp's runtimes, their stages and managed
+// services.
+func (c groupRecipeComposition) serviceNames() []string {
+	names := make([]string, 0, len(c.inputs.ManagedServices)+2*len(c.inputs.Runtimes))
+	for _, m := range c.inputs.ManagedServices {
+		names = append(names, m.Hostname)
+	}
+	for _, r := range c.inputs.Runtimes {
+		names = append(names, r.DevHostname)
+		for _, stage := range r.Stages {
+			names = append(names, stage.Hostname)
+		}
+	}
+	return names
 }
 
 // repoOf is the repository each runtime of comp's is built from (inTiers).
@@ -793,7 +817,7 @@ func namesInCode(ctx context.Context, comp groupRecipeComposition, keys []string
 // keys, and fills files, unless nil, with each branch's zerops.yaml.
 func readDraftNames(ctx context.Context, comp groupRecipeComposition, branches map[string][]string, keys []string, files map[string]string) (draftNames, error) {
 	names := newDraftNames(files)
-	names.repoOf = comp.repoOf()
+	names.repoOf, names.services = comp.repoOf(), comp.serviceNames()
 	if len(keys) == 0 {
 		return names, nil
 	}
@@ -802,6 +826,7 @@ func readDraftNames(ctx context.Context, comp groupRecipeComposition, branches m
 			continue
 		}
 		one := newDraftNames(files)
+		one.services = names.services
 		if err := one.read(ctx, comp, repo, branches[repo], keys); err != nil {
 			return draftNames{}, fmt.Errorf("%s: %w", repo, err)
 		}
@@ -817,12 +842,13 @@ func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo 
 		return err
 	}
 	defer scratch.Close()
-	var words, reads []string
+	// A build has a variable of its service under the lifted name alone.
+	var words, hosts []string
 	for _, key := range keys {
-		if strings.HasPrefix(key, "${") {
-			reads = append(reads, key)
+		if host, service := strings.CutPrefix(key, serviceReadPrefix); service {
+			hosts = append(hosts, host)
 		} else {
-			words = append(words, key)
+			words = append(words, key, bundle.RuntimeLiftPrefix+key)
 		}
 	}
 	named := func(rev string) (map[string]map[hq.Line]bool, error) {
@@ -830,14 +856,32 @@ func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo 
 		if err != nil {
 			return nil, err
 		}
-		read, err := scratch.Reading(ctx, rev, reads)
+		for _, key := range keys {
+			for line := range named[bundle.RuntimeLiftPrefix+key] {
+				if named[key] == nil {
+					named[key] = map[hq.Line]bool{}
+				}
+				named[key][line] = true
+			}
+		}
+		if len(hosts) == 0 {
+			return named, nil
+		}
+		files, err := scratch.SetupFiles(ctx, rev)
 		if err != nil {
 			return nil, err
 		}
-		for text, in := range read {
-			named[text] = map[hq.Line]bool{}
-			for file := range in {
-				named[text][hq.Line{File: file}] = true
+		for file, body := range files {
+			read := bundle.ServicesRead(body, slices.Concat(n.services, hosts))
+			for _, host := range hosts {
+				if !read[host] {
+					continue
+				}
+				key := serviceRead(host)
+				if named[key] == nil {
+					named[key] = map[hq.Line]bool{}
+				}
+				named[key][hq.Line{File: file}] = true
 			}
 		}
 		return named, nil

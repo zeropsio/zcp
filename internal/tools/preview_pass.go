@@ -476,6 +476,7 @@ func unanswered(err error) bool {
 // (keepMainsOnMain), the stages of done passed by; a read without the
 // application brings none. The variables the recipe's main declares come first
 // (values): while one could not be added, main's code is deployed nowhere here.
+// One the running version's zerops.yaml still gives comes after main's deploy.
 func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead, values *tierValues, done []string) mainsEnd {
 	app, err := read.App()
 	if err != nil || app == nil {
@@ -491,7 +492,31 @@ func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead, value
 	}
 	end := keepMainsOnMain(ctx, d, read, *app, services, done)
 	end.lines = append(added, end.lines...)
-	return end
+	if len(values.moved) == 0 {
+		return end
+	}
+	// A variable main moved from its zerops.yaml to the tier is free only once main runs.
+	if services, err = ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID); err != nil {
+		return end.failed(fmt.Errorf("could not read the project's services for the variables main moved to the application's recipe: %w", err))
+	}
+	added, gained, err := values.addMoved(ctx, d, services)
+	end.lines = append(end.lines, added...)
+	if err != nil {
+		end = end.failed(fmt.Errorf("could not add the variables main moved to the application's recipe: %w", err))
+	}
+	if len(gained) == 0 {
+		return end
+	}
+	var others []string
+	for _, svc := range services {
+		if !slices.Contains(gained, svc.Name) {
+			others = append(others, svc.Name)
+		}
+	}
+	restarted := keepMainsOnMain(ctx, d, read, *app, services, others)
+	return mainsEnd{lines: append(end.lines, restarted.lines...), unread: append(end.unread, restarted.unread...),
+		done:     append(slices.DeleteFunc(end.done, func(name string) bool { return slices.Contains(gained, name) }), restarted.done...),
+		followed: end.followed || restarted.followed}
 }
 
 // keepMainsOnMain brings each main's preview not in done to its repository's

@@ -1143,7 +1143,7 @@ func TestPlanNewPart_NPJoined_AJoinHQAnswersWithAnotherChangeIsRefused(t *testin
 }
 
 // witness: internal/tools/draft_tier_repair.go | Parents: []string{head, main}, → Parents: []string{head},
-// witness: internal/tools/draft_tier_repair.go | files[path] = edited → files[path] = mainBody
+// witness: internal/tools/draft_tier_repair.go | files[path] = bundle.KeepStamp(edited, mainBody, body) → files[path] = mainBody
 // witness: internal/tools/draft_tier_repair.go | r.Repo == hq.RecipeRepo && r.Mergeability == hq.MergeConflict }) && → r.Repo == hq.RecipeRepo && r.Mergeability != hq.MergeConflict }) &&
 func TestDraftTierRepair_NPClash_ZcpMergesTheRecipesMainIntoTheDraft(t *testing.T) {
 	t.Parallel()
@@ -1242,6 +1242,53 @@ func editDraftTier(t *testing.T, lab *newPartLab, hqc hq.Client, next string) (p
 }
 
 const draftDB, draftDBInHA = "    type: postgresql@18\n", "    type: postgresql@18\n    mode: HA\n"
+
+// Two Drafts of one Mate write the same tiers, each with zcp's mark.
+//
+// witness: internal/tools/draft_tier_repair.go | bundle.KeepStamp(edited, mainBody, body) → edited
+// witness: internal/ops/bundle/group_shape.go | if !intact || (i > 0 && id != mate) { → if !intact && i < 0 {
+func TestDraftTierRepair_NPClashMark_ATierZcpWroteOnBothSidesStaysZcps(t *testing.T) {
+	t.Parallel()
+	lab, hqc, app, _ := clashedDraftLab(t, "Adds the site.")
+	scratch, err := hqc.OpenScratch(t.Context(), labApp, hq.RecipeRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer scratch.Close()
+	at, _, err := scratch.Fetch(t.Context(), "add-site")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const other = "another-mate"
+	wrote := map[string]string{hq.RecipeTierStage: labMate, hq.RecipeTierMate: labMate, hq.RecipeTierProduction: other}
+	mains, drafts := map[string]string{}, map[string]string{}
+	for tier, path := range hq.RecipeTierPaths {
+		mains[path] = bundle.StampTier(lab.fileAt(hq.RecipeRepo, "refs/heads/main", path)+"\n", wrote[tier])
+		drafts[path] = bundle.StampTier(lab.fileAt(hq.RecipeRepo, "refs/heads/add-site", path)+"\n", labMate)
+	}
+	handEdited := hq.RecipeTierPaths[hq.RecipeTierStage]
+	mains[handEdited] += "# a person's note\n"
+	lab.hq.landAs(hq.RecipeRepo, "Ada", "ada@example.invalid", "Mark the tiers", mains)
+	recipe, err := pushDraftCommit(t.Context(), scratch, at, "add-site", drafts, "Mark the tiers\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lines := draftTierRepairTurn(t.Context(), hqc, clashedDraft(hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingConflict, Notice: "taken"}}, app, recipe, false), "")
+
+	if len(lines) != 1 || !strings.Contains(lines[0], "zcp merged main in") {
+		t.Fatalf("lines = %q, want the repair said", lines)
+	}
+	for tier, path := range hq.RecipeTierPaths {
+		body := lab.fileAt(hq.RecipeRepo, "refs/heads/add-site", path)
+		if !bundle.TierListsService(body, "cache") || !bundle.TierListsService(body, "sitestage") {
+			t.Errorf("%s lost a side's service:\n%s", path, body)
+		}
+		if zcps := zcpsTier(body); zcps != (tier == hq.RecipeTierMate) {
+			t.Errorf("%s is zcp's: %v, want it only where this Mate's zcp wrote both sides", path, zcps)
+		}
+	}
+}
 
 // witness: internal/tools/draft_tier_repair.go | bundle.KeepTierEdits(mainBody, baseBody, body, chosen) → bundle.KeepTierEdits(mainBody, baseBody, mainBody, chosen)
 func TestDraftTierRepair_NPOwnEdit_TheAgentsTierEditIsKept(t *testing.T) {

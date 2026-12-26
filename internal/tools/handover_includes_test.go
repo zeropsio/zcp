@@ -9,6 +9,8 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // includesLab is a lab whose Draft #1 on add-site adds the part site, its
@@ -82,6 +84,37 @@ func TestHandoverTiers_HCIncludes_OneMergeLandsAnIncludedPartsEntries(t *testing
 	again, _ := handOver(ask.Heads)
 	if now := lab.refHead(hq.RecipeRepo, "refs/heads/page"); now != head || strings.Contains(again.line, "#1") {
 		t.Errorf("handed over again: branch at %q, line %q; want nothing written over %q", now, again.line, head)
+	}
+}
+
+// The included Draft adds the part site; this one, on top of it, takes it out.
+//
+// sentence: HC-INCLUDEOUT
+//
+// witness: internal/tools/draft_part_removal.go | len(named) == 0 && !entries { → len(named) == 0 && (entries || !entries) {
+func TestHandoverTiers_HCIncludeOut_AnIncludedPartTheDraftTakesOutIsInNoTier(t *testing.T) {
+	t.Parallel()
+	lab, hqc, state, heads := includesLab(t, "add-site")
+	heads["app"] = lab.hq.pushBranch("app", "page", "page", map[string]string{"zerops.yaml": "zerops:\n  - setup: api\n    run:\n      start: node index.js\n"})
+	if err := workflow.WriteServiceMeta(lab.stateDir, &workflow.ServiceMeta{Hostname: "sitepool", HQ: &workflow.HQRepoRef{AppID: labApp, Repo: "app"},
+		DevPool: &workflow.DevPoolRef{ServiceID: "svc-sitepool"}, Stages: []topology.StageRef{{Hostname: "sitestage", SetupName: "site"}}}); err != nil {
+		t.Fatal(err)
+	}
+	ask := &handoverAsk{Handover: true, Heads: heads}
+
+	_, err := handoverTiers(t.Context(), hqc, ops.LeaseDeps{StateDir: lab.stateDir}, lab.hq.client(), runtime.Info{}, serverWork{},
+		changeTarget{AppID: labApp, Repo: "app"}, state, 2, "page", ask, nil)
+
+	if err != nil {
+		t.Fatalf("hand-over: %v", err)
+	}
+	for _, path := range hq.RecipeTierPaths {
+		if body := lab.fileAt(hq.RecipeRepo, ask.Heads[hq.RecipeRepo], path); strings.Contains(body, "hostname: sitestage\n") || !strings.Contains(body, "hostname: apistage\n") {
+			t.Errorf("%s names the setup the Draft's code does not declare, or lost main's own:\n%s", path, body)
+		}
+	}
+	if body := lab.fileAt(hq.RecipeRepo, ask.Heads[hq.RecipeRepo], hq.RecipeTierPaths[hq.RecipeTierMate]); strings.Contains(body, "hostname: sitepool\n") {
+		t.Errorf("the AI Agent tier keeps the part's dev pool:\n%s", body)
 	}
 }
 

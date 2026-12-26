@@ -117,6 +117,8 @@ func TestDescribeChange_HCWorkNote_KeepsTheDraftWorking(t *testing.T) {
 // witness: internal/tools/hq_change_description.go | if c.Description.Try != nil { → if true { words.try = nil }; if false {
 // witness: internal/tools/hq_change_description.go | Heads: ask.Heads, Try: &try} → Heads: ask.Heads}
 // witness: internal/tools/hq_change_description.go | if len(given) == 0 && len(w.try) > 0 { → if false {
+// witness: internal/tools/hq_change_description.go | words.try = change.AcceptedVersion.Try → words.try = nil
+// witness: internal/tools/hq_change_description.go | pictureLine.MatchString(strings.TrimSpace(line)) → strings.HasPrefix(strings.TrimSpace(line), "<img ")
 func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeverLostSilently(t *testing.T) {
 	t.Parallel()
 	const held = "Adds the item count.\n\nThe Pay button makes a real write.\n<img src=\"/a/1\" width=\"720\">"
@@ -127,11 +129,13 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 		unsentTry                *[]hq.TryItem // the pages kept with them, nil from an older zcp
 		lost                     bool          // HQ did not answer the first describe, which gives two pages
 		unread                   bool
-		wantTry                  int // HQ holds one page
+		accepted                 bool // HQ holds an accepted version and no Draft after it
+		wantTry                  int  // HQ holds one page
 		wantBody, wantReplaced   string
 		wantRefusal, wantMessage string
 	}{
 		{name: "none given keeps the change's own", held: held, wantBody: held, wantTry: 1},
+		{name: "none given on an accepted change", held: held, accepted: true, wantBody: held, wantTry: 1},
 		{name: "none given and newer words HQ did not take", held: held, unsent: "Sorted, too.", wantBody: "Sorted, too.", wantTry: 1},
 		{name: "none given and newer words with their own pages", held: held, unsent: "Sorted, too.", unsentTry: &[]hq.TryItem{{}, {}}, wantBody: "Sorted, too.", wantTry: 2},
 		{name: "none given and newer words without a page", held: held, unsent: "Sorted, too.", unsentTry: &[]hq.TryItem{}, wantBody: "Sorted, too."},
@@ -142,6 +146,8 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 			wantBody: "Adds the item count.\nSorted.", wantReplaced: "The Pay button makes a real write."},
 		{name: "a new one names what it leaves out of the words before the push", earlier: held, description: "Adds the item count.",
 			wantBody: "Adds the item count.", wantReplaced: "The Pay button makes a real write."},
+		{name: "a new one names the words beside a picture it leaves out", held: "Adds the item count.\n<img src=\"/a/1\" width=\"720\"> The Pay button makes a real write.", description: "Adds the item count.",
+			wantBody: "Adds the item count.", wantReplaced: "<img src=\"/a/1\" width=\"720\"> The Pay button makes a real write."},
 		{name: "none given and words from before the push", earlier: held, wantRefusal: platform.ErrInvalidParameter, wantMessage: "The Pay button makes a real write."},
 		{name: "a new one over an unreadable change", unread: true, description: "Sorted.", wantBody: "Sorted."},
 	} {
@@ -178,6 +184,17 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 					t.Fatal(err)
 				}
 				change["revision"].(map[string]any)["heldBody"] = tc.earlier
+				if raw, err = json.Marshal(change); err != nil {
+					t.Fatal(err)
+				}
+				rig.open = string(raw)
+			}
+			if tc.accepted {
+				if err := json.Unmarshal([]byte(rig.open), &change); err != nil {
+					t.Fatal(err)
+				}
+				change["acceptedVersion"] = map[string]any{"number": 1, "repos": change["repos"], "try": change["revision"].(map[string]any)["try"]}
+				delete(change, "revision")
 				if raw, err = json.Marshal(change); err != nil {
 					t.Fatal(err)
 				}

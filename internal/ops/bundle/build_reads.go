@@ -14,8 +14,8 @@ import (
 // waits for nothing. Both the recipe writer (the tier's priorities) and the
 // stand-up (the order it deploys a new Mate's halves in) read it here.
 
-// runtimeLiftPrefix is how a build names one of the runtime's own variables.
-const runtimeLiftPrefix = "RUNTIME_"
+// RuntimeLiftPrefix is how a build names one of the runtime's own variables.
+const RuntimeLiftPrefix = "RUNTIME_"
 
 // BuildReadValues returns the values a zerops.yaml's build reads for setup
 // ("" for every setup): each of its build.envVariables — with those of the
@@ -47,7 +47,7 @@ func BuildReadValues(body, setup string, serviceEnvs map[string]string) []string
 		for _, value := range sortedStringValues(build) {
 			values = append(values, value)
 			for _, name := range parseDollarBraceRefs(value) {
-				lifted, ok := strings.CutPrefix(name, runtimeLiftPrefix)
+				lifted, ok := strings.CutPrefix(name, RuntimeLiftPrefix)
 				if !ok {
 					continue
 				}

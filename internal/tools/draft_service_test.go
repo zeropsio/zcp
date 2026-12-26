@@ -95,6 +95,52 @@ func TestDraftValues_DVService_AManagedServiceTravelsWithTheDraftThatReadsIt(t *
 	}
 }
 
+// witness: internal/ops/bundle/group_reads.go | if address.MatchString(value) { → if address.MatchString(value) && false {
+func TestDraftValues_DVServiceAddress_AServiceReadByItsAddressTravelsAlike(t *testing.T) {
+	t.Parallel()
+	lab, _ := newPartsLab(t)
+	lab.pushBranch("words", map[string]string{"zerops.yaml": strings.ReplaceAll(labZeropsYAMLReading("X"), "SECRET: ${X}", "CACHE_ENDPOINT: cache:6379")})
+	opened, text, isError := lab.openChangeFrom("words", "Keep the words")
+	if isError {
+		t.Fatal(text)
+	}
+
+	answer := lab.handOverWith(recipeReconcileClient(labCache()))
+
+	if got := lab.hq.changeIn("appdev", opened.PullRequest).Body; !strings.Contains(got, "Brings the service `cache` to the app's environments when it merges.") {
+		t.Fatalf("description = %q (said %q), want the cache named", got, answer.Message)
+	}
+	for _, path := range hq.RecipeTierPaths {
+		if body := lab.hq.recipeFiles("words")[path]; !bundle.TierListsService(body, "cache") {
+			t.Errorf("%s of the Draft lacks the cache its code calls at cache:6379:\n%s", path, body)
+		}
+	}
+}
+
+// witness: internal/tools/draft_values.go | words = append(words, key, bundle.RuntimeLiftPrefix+key) → words = append(words, key)
+func TestDraftValues_DVLifted_AVariableOnlyTheBuildReadsTravelsWithTheDraft(t *testing.T) {
+	t.Parallel()
+	lab, client := draftValuesLab(t)
+	built := strings.ReplaceAll(labZeropsYAMLReading("X"), "    run:\n      base: nodejs@22\n      envVariables:\n        SECRET: ${X}\n",
+		"    build:\n      base: nodejs@22\n      envVariables:\n        VITE_API_URL: ${RUNTIME_WORKER_URL}\n    run:\n      base: nodejs@22\n")
+	lab.pushBranch("words", map[string]string{"zerops.yaml": built + labWorkerSetup})
+	opened, text, isError := lab.openChangeFrom("words", "Call the worker")
+	if isError {
+		t.Fatal(text)
+	}
+
+	answer := lab.handOverWith(client)
+
+	if got := lab.hq.changeIn("appdev", opened.PullRequest).Body; !strings.Contains(got, "`WORKER_URL`") {
+		t.Fatalf("description = %q (said %q), want WORKER_URL named", got, answer.Message)
+	}
+	for _, path := range hq.RecipeTierPaths {
+		if body := lab.hq.recipeFiles("words")[path]; !strings.Contains(body, "WORKER_URL:") {
+			t.Errorf("%s of the Draft lacks WORKER_URL, which its build reads:\n%s", path, body)
+		}
+	}
+}
+
 // witness: internal/tools/hq_recipe.go | append(slices.Clip(held), askedValues(stateDir, held)...) → held
 func TestDraftValues_DVAsked_AValueAPersonHasNotSavedYetTravelsUnset(t *testing.T) {
 	t.Parallel()

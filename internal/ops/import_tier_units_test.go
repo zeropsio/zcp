@@ -204,7 +204,8 @@ services:
 			WithProcess(&platform.Process{ID: "proc-envset-svc-web", Status: status})
 	}
 	add := func(mock platform.Client) ([]string, error) {
-		return AddTierServiceVariables(t.Context(), mock, "proj-1", tier, svc)
+		done, err := AddTierServiceVariables(t.Context(), mock, "proj-1", tier, svc, nil)
+		return done.Added, err
 	}
 	own := platform.ServiceEnvVar{Key: "own", Content: "the service's own"}
 	want := []string{"API_URL", "LOG_LEVEL", "SESSION_KEY"}

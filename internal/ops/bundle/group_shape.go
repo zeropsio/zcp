@@ -149,6 +149,24 @@ func TierStamp(body string) (mateID string, intact, stamped bool) {
 	return mateID, !tierStampLine.MatchString(rest) && sha256Hex(rest) == digest, true
 }
 
+// KeepStamp is edited, which zcp made of the tiers from, with zcp's mark put
+// on it anew when each of them still is as zcp wrote it for the same Mate
+// (TierStamp); else edited as it is, its mark broken by the edit.
+func KeepStamp(edited string, from ...string) string {
+	var mate string
+	for i, body := range from {
+		id, intact, _ := TierStamp(body)
+		if !intact || (i > 0 && id != mate) {
+			return edited
+		}
+		mate = id
+	}
+	if mate == "" {
+		return edited
+	}
+	return StampTier(edited, mate)
+}
+
 // TierShape is what a tier creates, one line per service, sorted: a runtime
 // built from a repository by its part — the repository, the setup and its
 // type — and every other service by its hostname and type. Two tiers differ

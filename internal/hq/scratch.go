@@ -317,17 +317,13 @@ func namesWord(line, word string) bool {
 	}
 }
 
-// Reading is which of texts the zerops.yaml files rev holds, at any depth,
-// contain as written: each text's files.
-func (s *Scratch) Reading(ctx context.Context, rev string, texts []string) (map[string]map[string]bool, error) {
-	reading := map[string]map[string]bool{}
-	err := s.grepped(ctx, rev, texts, []string{"-o"}, []string{":(glob)**/zerops.yaml", ":(glob)**/zerops.yml"}, func(file, text string) {
-		if reading[text] == nil {
-			reading[text] = map[string]bool{}
-		}
-		reading[text][file] = true
+// SetupFiles is the zerops.yaml files rev holds, at any depth, by path.
+func (s *Scratch) SetupFiles(ctx context.Context, rev string) (map[string]string, error) {
+	files := map[string]string{}
+	err := s.grepped(ctx, rev, []string{""}, nil, []string{":(glob)**/zerops.yaml", ":(glob)**/zerops.yml"}, func(file, line string) {
+		files[file] += line + "\n"
 	})
-	return reading, err
+	return files, err
 }
 
 // grepped gives found each match of texts in the files rev holds under paths,

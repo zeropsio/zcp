@@ -136,7 +136,7 @@ func (t recipeTiers) lacksShared() bool {
 }
 
 // recipeMainReads is every variable the zerops.yaml on main of each of the
-// app's repositories reads as ${NAME}, off HQ: a pair's composed body
+// app's repositories reads as ${NAME}, a build's ${RUNTIME_NAME} among them, off HQ: a pair's composed body
 // (groupRecipePairYAML) is its checkout's, which holds an open Draft's lines.
 // What a Draft reads travels with the Draft (draftValues).
 func recipeMainReads(ctx context.Context, comp groupRecipeComposition) (map[string]bool, error) {
@@ -155,7 +155,7 @@ func recipeMainReads(ctx context.Context, comp groupRecipeComposition) (map[stri
 			return nil, err
 		}
 		for _, ref := range topology.FindEnvRefs(setup.ZeropsYAML) {
-			read[ref.Name] = true
+			read[ref.Name], read[strings.TrimPrefix(ref.Name, bundle.RuntimeLiftPrefix)] = true, true
 		}
 	}
 	return read, nil

@@ -398,9 +398,11 @@ func (d *draftDrops) setup(ctx context.Context, body, host string) (string, erro
 			if err != nil {
 				return "", err
 			}
-			if setups[url], err = droppedSetups(ctx, d.hqc, d.app, repo, d.change.Branch, head); err != nil {
+			code, err := readDraftSetups(ctx, d.hqc, d.app, repo, d.change.Branch, head)
+			if err != nil {
 				return "", fmt.Errorf("which setups the change drops in %s: %w", repo, err)
 			}
+			setups[url] = code.dropped
 		}
 		d.setups = setups
 	}
@@ -568,7 +570,7 @@ func mergedTiers(ctx context.Context, scratch *hq.Scratch, head, main string, ke
 			disputes = append(disputes, tierDispute{title: title, stamp: stamp, TierDispute: d})
 		}
 		if edited != mainBody {
-			files[path] = edited
+			files[path] = bundle.KeepStamp(edited, mainBody, body)
 		}
 	}
 	return draftTierMerge{files: files, gone: gone, gained: gained, disputes: disputes}, nil
