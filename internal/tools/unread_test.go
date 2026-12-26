@@ -80,15 +80,25 @@ func TestHandBack_PFWrote_TheCallIsHandedBackAndTheWaitBringsItsEnd(t *testing.T
 	}
 }
 
-// cutOn asks personWrote about a call on what, with the file as it stands.
+// cutOn asks personWrote about a call on what, with the file as it stands. A
+// call that is not cut ends once personWrote waits for the next message.
 func cutOn(h *HandedCalls, ended <-chan struct{}, what ...string) bool {
-	readOnce, cancel := context.WithCancel(context.Background())
-	cancel()
-	return h.personWrote(readOnce, nil, what, ended)
+	call, end := context.WithCancel(context.Background())
+	defer end()
+	waits := make(chan struct{})
+	go func() {
+		select {
+		case waits <- struct{}{}:
+			end()
+		case <-call.Done():
+		}
+	}()
+	return h.personWrote(call, waits, what, ended)
 }
 
 // witness: internal/tools/unread.go | return !c.on[w] → return c.id == id
 // witness: internal/tools/unread.go | return !c.on[w] → return len(c.on) == 0
+// witness: internal/tools/unread.go | if ctx.Err() != nil { → if false {
 func TestHandBack_PFWroteOnce_OneMessageCutsEachCallAndNoneTwice(t *testing.T) {
 	t.Parallel()
 	h := &HandedCalls{Unread: filepath.Join(t.TempDir(), "serving.unread")}
@@ -100,6 +110,11 @@ func TestHandBack_PFWroteOnce_OneMessageCutsEachCallAndNoneTwice(t *testing.T) {
 	close(ended)
 	if cutOn(h, ended, "p-1") {
 		t.Error("a call that ended was handed back")
+	}
+	over, end := context.WithCancel(t.Context())
+	end()
+	if h.personWrote(over, nil, []string{"p-1"}, nil) {
+		t.Error("message-1 cut a wait that ended")
 	}
 	if !cutOn(h, nil, "p-1") {
 		t.Error("the call on p-1 holds while message-1 waits")

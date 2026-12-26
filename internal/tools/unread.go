@@ -88,6 +88,9 @@ func (h *HandedCalls) personWrote(ctx context.Context, wakes <-chan struct{}, wh
 			return false
 		default:
 		}
+		if ctx.Err() != nil {
+			return false
+		}
 		if id != "" && h.cut.cuts(id, what) {
 			return true
 		}
