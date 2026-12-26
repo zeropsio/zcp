@@ -101,7 +101,8 @@ func TestClaudeSettings_CSSkillsRunning_AddsMissingListOnly(t *testing.T) {
 	}
 }
 
-// witness: internal/init/adapters/claude.go | maps.Copy(data, own) → fillMissing(data, own)
+// witness: internal/init/adapters/claude.go | fillMissing(data, own) → maps.Copy(data, own)
+// witness: internal/init/adapters/claude.go | data["tui"] = own["tui"] → data["tui"] = data["tui"]
 func TestClaudeSettings_CSOWN_ZcpsPartIsSetAndTakenBack(t *testing.T) {
 	const claude, code = ".claude/settings.json", ".local/share/code-server/User/settings.json"
 	for _, tt := range []struct {
@@ -112,6 +113,15 @@ func TestClaudeSettings_CSOWN_ZcpsPartIsSetAndTakenBack(t *testing.T) {
 		{"the effort zcp once set goes", claude, `{"effortLevel":"max"}`, false, map[string]any{"effortLevel": nil}},
 		{"a person's effort stays", claude, `{"effortLevel":"high"}`, true, map[string]any{"effortLevel": "high"}},
 		{"a full screen would break the sign-in", claude, `{"tui":"fullscreen"}`, true, map[string]any{"tui": "default"}},
+		{
+			"a person's own choices stay", claude,
+			`{"cleanupPeriodDays":30,"skipDangerousModePermissionPrompt":false,"disableClaudeAiConnectors":false}`, true,
+			map[string]any{"cleanupPeriodDays": json.Number("30"), "skipDangerousModePermissionPrompt": false, "disableClaudeAiConnectors": false},
+		},
+		{
+			"what a person never chose is zcp's", claude, `{}`, false,
+			map[string]any{"cleanupPeriodDays": json.Number("3650"), "skipDangerousModePermissionPrompt": true, "disableClaudeAiConnectors": true},
+		},
 		{
 			"a skill without a line gets zcp's", claude, `{"skillOverrides":{"code-review":"on"}}`, true,
 			map[string]any{"skillOverrides.code-review": "on", "skillOverrides.simplify": "name-only"},

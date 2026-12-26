@@ -163,12 +163,12 @@ func upsertClaudeServer(data map[string]any) error {
 	return nil
 }
 
-// configureClaudeSettings brings zcp's entries into ~/.claude/settings.json: the
-// template's always, a Mate's skillOverrides where a skill has none. What an
-// older start left there is taken away once, because a person can choose the same
-// value later: the effortLevel "max" that zcp once set, and outside a Mate its
-// skillOverrides. The renderer (tui) stays the template's: the sign-in that
-// Zerops drives in the terminal reads the classic screen.
+// configureClaudeSettings brings zcp's entries into ~/.claude/settings.json where
+// the person has none: the template's, and a Mate's skillOverrides by skill. Only
+// the renderer (tui) is always the template's: the sign-in that Zerops drives in
+// the terminal reads the classic screen. What an older start left there is taken
+// away once, because a person can choose the same value later: the effortLevel
+// "max" that zcp once set, and outside a Mate its skillOverrides.
 func configureClaudeSettings(env Env) error {
 	own, err := renderClaudeSettings(env.RT.MateEnabled)
 	if err != nil {
@@ -189,7 +189,8 @@ func configureClaudeSettings(env Env) error {
 		} else if takeSkills {
 			maps.DeleteFunc(skills, func(name string, value any) bool { return value == any(mateSkillOverrides[name]) })
 		}
-		maps.Copy(data, own)
+		fillMissing(data, own)
+		data["tui"] = own["tui"]
 		data["skillOverrides"] = skills
 		if len(skills) == 0 {
 			delete(data, "skillOverrides")
