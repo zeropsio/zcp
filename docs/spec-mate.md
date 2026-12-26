@@ -1510,7 +1510,8 @@ The agent places new work with `place: {grouping, needs, work}` instead: `groupi
 `unrelated`, `needs` is `none` or `change:<N>` (work that needs #N's code). A new branch with no
 place beside an open Draft of this Mate refuses before anything is reserved. #N is any open Draft
 of this Mate in the application: in a repository where it holds no commit yet, an acquire of #N's
-branch starts it from main. `same-draft` otherwise answers
+branch starts it from main. A Draft whose `base` HQ names stays in one repository (HQ refuses the join
+with `base_one_repo`), so work placed into it elsewhere is refused. `same-draft` otherwise answers
 `placed: {into, branch, setToMerge}` and reserves nothing new: the work goes on #N's branch and is
 handed over with `handoverScope: "added"`, which ends a merge wish the Draft holds (an Accept the
 failed build kept); a repair of that Draft's own work is `"repair"`. HQ refuses added work with `409 build_open` while
@@ -1521,7 +1522,8 @@ acquires nothing and the agent tells the person to accept #N first. `separate` b
 Draft asks the person: `requested.start` also carries `why: "same-files"` and `places`
 (`{place: into|on|main, change, version, without}`), and an `into:<N>` answer is acquired with
 `grouping: same-draft:<N>`, which asks again when #N was set to merge since the card, unless the card
-said so already. HQ's `newDraft` speaks of work outside a task, and the
+said so already. On a card asked for on an offered Draft's own branch, `requested.start` names no `branch`
+and every other answer takes a new one: a branch that exists keeps its start. HQ's `newDraft` speaks of work outside a task, and the
 task is bound only after the acquire, so a new branch starts whatever it says: while it is not
 `admitted`, `nextActions` tell the agent that work outside a task waits on its branch. Each start answers its one sentence as `placed`. A `combine` is sent to HQ at the open
 as `combine`, and a placement kept past the branch's leases is read back at its open (zcp

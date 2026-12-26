@@ -168,7 +168,7 @@ func TestMateRuns_MRRuns_NamesWhatRunsInItsOrder(t *testing.T) {
 // The classic stand-up names a stage by its checkout, `main <7 hex>`: HQ, which
 // holds the repository's commits, tells the whole one, and a main that moved on
 // takes it back from no run.
-// witness: internal/tools/mate_runs.go | heads: func() map[string][]string { return mainHeads(hqIdentity(rt).ReadMate(hq.MatePartRepos)) }, → heads: nil,
+// witness: internal/tools/mate_runs.go | 		heads: mainHeadsFor(rt), → 		heads: nil,
 // witness: internal/tools/mate_runs.go | known = append(known, *before.Commit) → known = append(known, "")
 func TestMateRuns_MRShortName_AStageNamedByItsCheckoutSaysItsWholeCommit(t *testing.T) {
 	stateDir, path := t.TempDir(), filepath.Join(t.TempDir(), "status.json")

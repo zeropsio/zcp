@@ -50,6 +50,7 @@ func TestLeaseStart_LPPlaceInput_ReadsGroupingNeedsAndWork(t *testing.T) {
 // that is set to merge says the added work ends that wish, and into works on
 // that Draft's branch in one call. Into any other Draft names the place again,
 // so a Merge the person pressed since the card is asked about.
+// witness: internal/tools/lease.go | if p.Place == placeInto && p.Branch != "" && p.Branch == offer.Branch { → if false {
 // witness: internal/tools/lease.go | if p.SetToMerge { → if true {
 // witness: internal/tools/lease.go | if p.SetToMerge { → if false {
 // witness: internal/tools/lease.go | case p.Place == placeOn && p.Version == 0: → case false:
@@ -74,6 +75,11 @@ func TestLeaseStart_LPPlaceAnswers_IntoAndCards(t *testing.T) {
 		if !strings.Contains(merge, want) {
 			t.Errorf("set-to-merge card %s lacks %s", merge, want)
 		}
+	}
+	own := resultText(t, leaseStartOffer(&ops.LeaseStartOffer{Repo: "web", Branch: "cake", Ask: &ops.LeaseStartAsk{Reason: ops.StartNothingInCommon, Work: "Order page"},
+		Why: ops.PlaceWhySetToMerge, Places: []ops.LeaseStartPlace{{Place: "into", Change: 3, Branch: "cake", SetToMerge: true}, {Place: "main", Without: []int{3}}}}))
+	if strings.Contains(own, `"branch":"cake"`) || !strings.Contains(own, `acquire a new branch, never \"cake\", which is #3's`) {
+		t.Errorf("card asked for on #3's own branch %s sends its other answers there", own)
 	}
 	if waits := resultText(t, leaseStartOffer(&ops.LeaseStartOffer{Repo: "web", Ask: &ops.LeaseStartAsk{Work: "x"}, Waits: "It waits."})); !strings.Contains(waits, `"nextActions":"It waits. `) {
 		t.Errorf("card %s does not say what waits", waits)

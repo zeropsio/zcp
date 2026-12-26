@@ -308,10 +308,19 @@ type MateChange struct {
 	NewerThanAccepted bool   `json:"newerThanAccepted,omitempty"`
 	StartPlace        string `json:"startPlace,omitempty"`
 	Combines          []int  `json:"combines,omitempty"`
+	// Base is the change whose Accepted version an own open change declares it
+	// starts on, nil for main: HQ keeps such a change in one repository.
+	Base *ChangeBase `json:"base,omitempty"`
 	// Problems and RecipeValidation are HQ's findings for this head, absent
 	// from an older HQ. zcp reports them without judging validity itself.
 	Problems         []Problem         `json:"problems,omitempty"`
 	RecipeValidation *RecipeValidation `json:"recipeValidation,omitempty"`
+}
+
+// ChangeBase is the Accepted version a change declares it starts on.
+type ChangeBase struct {
+	Number  int `json:"number"`
+	Version int `json:"version"`
 }
 
 // ChangeRepo is what a change is in one repository it touches: its working

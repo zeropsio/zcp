@@ -253,6 +253,9 @@ func leaseStartOffer(offer *ops.LeaseStartOffer) *mcp.CallToolResult {
 		// Branch is the new branch the work starts on, which z3 reads as optional.
 		Branch string `json:"branch,omitempty"`
 	}{ID: rand.Text(), Repo: choices.Repo, Work: offer.Ask.Work, Candidates: choices.Candidates, Likely: likely, Reason: offer.Ask.Reason, Branch: offer.Branch}
+	if _, taken := offeredDraftOn(offer); taken {
+		question.Branch = ""
+	}
 	if len(offer.Places) > 0 {
 		question.Why = offer.Why
 		if intoEndsMerge(offer.Places) {
@@ -284,6 +287,18 @@ func intoEndsMerge(places []ops.LeaseStartPlace) bool {
 	return into
 }
 
+// offeredDraftOn is the Draft the card offers to add to whose own branch the
+// acquire named: no other answer may start there, since a branch that exists
+// keeps its start.
+func offeredDraftOn(offer *ops.LeaseStartOffer) (ops.LeaseStartPlace, bool) {
+	for _, p := range offer.Places {
+		if p.Place == placeInto && p.Branch != "" && p.Branch == offer.Branch {
+			return p, true
+		}
+	}
+	return ops.LeaseStartPlace{}, false
+}
+
 // placedCardActions tells the agent what to say beside the card and how each
 // answer acquires in one call (LP-PLACE-ANSWERS): a card that says adding work
 // to a Draft ends its merge wish asks nothing again; any other Draft's into is
@@ -291,6 +306,9 @@ func intoEndsMerge(places []ops.LeaseStartPlace) bool {
 // (LP-PLACE-HELD). A card waiting on a Draft's Accept hands that Draft over first.
 func placedCardActions(offer *ops.LeaseStartOffer) string {
 	answers := `When the answer is main, acquire with base="main". For change:<number>@<version>, acquire with base={"change":number,"version":version}; the version is the one in the answer, which can be newer than the one listed.`
+	if p, taken := offeredDraftOn(offer); taken {
+		answers += fmt.Sprintf(" For either, acquire a new branch, never %q, which is #%d's.", p.Branch, p.Change)
+	}
 	var first, into string
 	work := "its name in a few words"
 	if offer.Ask != nil && offer.Ask.Work != "" {

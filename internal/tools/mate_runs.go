@@ -191,6 +191,11 @@ func (r mateRunsRead) shortNamed() bool {
 	return false
 }
 
+// mainHeadsFor reads mainHeads from the HQ of the container rt.
+func mainHeadsFor(rt runtime.Info) func() map[string][]string {
+	return func() map[string][]string { return mainHeads(hqIdentity(rt).ReadMate(hq.MatePartRepos)) }
+}
+
 // mainHeads are the commits HQ names of each repository's main: the one its
 // main's preview runs and main's own; none from a read HQ did not answer.
 func mainHeads(read hq.MateRead) map[string][]string {
@@ -853,7 +858,7 @@ func publishMateRuns(ctx context.Context, client platform.Client, projectID, sta
 		return
 	}
 	p := mateRuns{client: client, projectID: projectID, stateDir: stateDir, statusPath: mate.StatusFilePath(),
-		heads: func() map[string][]string { return mainHeads(hqIdentity(rt).ReadMate(hq.MatePartRepos)) },
+		heads: mainHeadsFor(rt),
 		log:   func(line string) { fmt.Fprintf(os.Stderr, "[zcp] %s\n", line) }}
 	p.publish(context.WithoutCancel(ctx))
 }
@@ -885,7 +890,9 @@ func PublishMateRunsAtBoot(ctx context.Context, env func() func(string) string, 
 		log(fmt.Sprintf("the runs are not kept: %v", err))
 		return
 	}
-	p.launch = false
+	// The launch's own publish asks HQ nothing: HQ may take longer to answer
+	// than that publish has.
+	p.launch, p.heads = false, mainHeadsFor(rt)
 	go func() {
 		// Reads on pushes alone, without a wait's own clock: the keeper's
 		// value heals at the next connect, and a fleet's keepers reading every

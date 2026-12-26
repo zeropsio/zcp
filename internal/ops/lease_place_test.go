@@ -222,10 +222,10 @@ func TestLeaseStart_LPPlaceNewDraft_StartsPastTheLimitSayingWhatWaits(t *testing
 		want           string
 		waits          string
 	}{
-		{"too many open", "too_many_open", LeasePlace{Grouping: PlaceUnrelated, Work: "x"}, "main", "#3 and #8"},
+		{"too many open", "too_many_open", LeasePlace{Grouping: PlaceUnrelated, Work: "x"}, "main", "until fewer Drafts outside a task are open"},
 		{"no owner", "mate_has_no_owner", LeasePlace{Grouping: PlaceUnrelated, Work: "x"}, "main", "no person owns"},
 		{"a reason zcp does not know", "paused", LeasePlace{Grouping: PlaceUnrelated, Work: "x"}, "main", "paused"},
-		{"the card says it too", "too_many_open", LeasePlace{Grouping: PlaceSeparate, Work: "x"}, "card", "#3 and #8"},
+		{"the card says it too", "too_many_open", LeasePlace{Grouping: PlaceSeparate, Work: "x"}, "card", "until fewer Drafts outside a task are open"},
 		{"into opens none", "too_many_open", LeasePlace{Grouping: PlaceSameDraft, Into: 3, Work: "x"}, "into", ""},
 		{"admitted", hq.NewDraftAdmitted, LeasePlace{Grouping: PlaceUnrelated, Work: "x"}, "main", ""},
 	} {
@@ -262,6 +262,7 @@ func draftElsewhere(kind string) hq.MateChange {
 // not touch yet, whose copy starts the Draft's branch from main.
 // witness: internal/ops/lease_place.go | if c != nil && !slices.ContainsFunc( → if false && !slices.ContainsFunc(
 // witness: internal/ops/lease_place.go | if joined != nil && placed.Into.Number == joined.Number { → if false {
+// witness: internal/ops/lease_place.go | 		if c.Base != nil { → 		if false {
 func TestLeaseStart_LPPlaceSecondRepo_ADraftTakesWorkInARepositoryItDoesNotTouch(t *testing.T) {
 	t.Parallel()
 	into := func(n int) LeaseStartRequest {
@@ -295,6 +296,12 @@ func TestLeaseStart_LPPlaceSecondRepo_ADraftTakesWorkInARepositoryItDoesNotTouch
 	// The answer of that card names no place; a Draft here changes nothing.
 	if got, err := acquire(t, "work-8", "", LeaseStartRequest{}, draftElsewhere(hq.DraftAccepting), ownDraft(3, "")); err != nil || got.Offer != nil || len(got.Leases) != 1 || got.Placed != "Adding this to #8." {
 		t.Fatalf("#8's branch with no place = %+v, %v; want a lease and its sentence", got, err)
+	}
+	based := draftElsewhere("")
+	based.Base = &hq.ChangeBase{Number: 5, Version: 1}
+	var pe *platform.PlatformError
+	if got, err := acquire(t, "work-8", "", into(8), based); !errors.As(err, &pe) || !strings.Contains(pe.Message, "#8 starts on #5's Accepted version") {
+		t.Fatalf("#8 on another change's version = %+v, %v; want told it stays in its repository", got, err)
 	}
 	merged := draftElsewhere("")
 	merged.State = hq.ChangeMerged

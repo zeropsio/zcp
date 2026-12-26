@@ -109,20 +109,16 @@ func refuseUnplaced(open []hq.MateChange) error {
 
 // newDraftWaits tells the agent of a new branch whose Draft HQ would not open
 // now outside a task: the branch starts, since the task its work may belong to
-// is bound only after the acquire, and HQ decides at the open. open are this
-// Mate's open Drafts in the application; "" while HQ admits one or names no
-// answer (an older HQ).
-func newDraftWaits(newDraft string, open []hq.MateChange) string {
+// is bound only after the acquire, and HQ decides at the open. "" while HQ
+// admits one or names no answer (an older HQ).
+func newDraftWaits(newDraft string) string {
 	var why string
 	until := "HQ opens one again"
 	switch newDraft {
 	case "", hq.NewDraftAdmitted:
 		return ""
 	case "too_many_open":
-		why, until = "this Mate has as many Drafts open as it may", "one of them is merged or stopped"
-		if len(open) > 0 {
-			why += " (" + changeNumbers(open) + ")"
-		}
+		why, until = "this Mate has as many Drafts open outside a task as it may", "fewer Drafts outside a task are open"
 	case "mate_has_no_owner":
 		why, until = "no person owns this Mate", "the Mate has an owner"
 	default:
@@ -164,8 +160,8 @@ func placeInto(c hq.MateChange) LeaseStartPlace {
 
 // decidePlace turns the agent's placement into a place (lease_SENTENCES.md
 // LP-PLACE-*). own is this Mate's changes the place chooses among
-// (placementChanges), candidates the
-// Accepted versions work can start on and setting the person's default.
+// (placementChanges), candidates the Accepted versions work can start on and
+// setting the person's default.
 func decidePlace(candidates []hq.StartCandidate, setting string, place LeasePlace, own []hq.MateChange) (placeDecision, error) {
 	open := ownOpenDrafts(own)
 	switch place.Grouping {
@@ -350,7 +346,8 @@ func impliedNeedsPlace(candidates []hq.StartCandidate, own []hq.MateChange, bran
 
 // placementChanges are this Mate's changes in repo and, for work placed into a
 // Draft, that Draft wherever in the application it is: a Draft takes work in a
-// repository it does not touch yet.
+// repository it does not touch yet, unless it starts on another change's
+// version, which HQ keeps in one repository.
 func placementChanges(read hq.MateRead, repo string, place *LeasePlace) ([]hq.MateChange, error) {
 	own, err := read.Changes(repo)
 	if err != nil {
@@ -364,19 +361,25 @@ func placementChanges(read hq.MateRead, repo string, place *LeasePlace) ([]hq.Ma
 		return nil, leaseStartUnavailable(err.Error())
 	}
 	if c != nil && !slices.ContainsFunc(own, func(o hq.MateChange) bool { return o.Number == c.Number }) {
+		if c.Base != nil {
+			return nil, platform.NewPlatformError(platform.ErrInvalidParameter,
+				fmt.Sprintf("Nothing was acquired: #%d starts on #%d's Accepted version, and HQ keeps such a Draft in one repository.", c.Number, c.Base.Number),
+				"Place it separate: with needs change:N it starts on that change's Accepted version, otherwise from main.")
+		}
 		own = append(slices.Clone(own), *c)
 	}
 	return own, nil
 }
 
 // draftWithoutBranch is this Mate's open Draft on branch that holds no commit
-// in repo: a copy taken there starts its branch from main. Nil for none.
+// in repo and may join it (no Base): a copy taken there starts its branch from
+// main. Nil for none.
 func draftWithoutBranch(read hq.MateRead, repo, branch string) (*hq.MateChange, error) {
 	c, err := read.ChangeOn("", branch)
 	if err != nil {
 		return nil, leaseStartUnavailable(err.Error())
 	}
-	if c == nil || len(ownOpenDrafts([]hq.MateChange{*c})) == 0 ||
+	if c == nil || c.Base != nil || len(ownOpenDrafts([]hq.MateChange{*c})) == 0 ||
 		slices.ContainsFunc(c.Repos, func(r hq.ChangeRepo) bool { return r.Repo == repo && r.Head != nil }) {
 		return nil, nil //nolint:nilnil // no such Draft is an answer
 	}
@@ -426,8 +429,7 @@ func placeNewBranch(read hq.MateRead, candidates []hq.StartCandidate, preference
 		return leaseStartDecision{}, &LeaseStartOffer{Repo: repo, Into: placed.Into}, true, nil
 	}
 	newDraft, _ := read.NewDraft()
-	all, _ := read.Changes("")
-	waits := newDraftWaits(newDraft, ownOpenDrafts(all))
+	waits := newDraftWaits(newDraft)
 	if placed.Ask {
 		card := placedCard(repo, candidates, request.Place.Work, placed)
 		card.Waits = waits
