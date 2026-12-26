@@ -5144,7 +5144,9 @@ reports a failure. Branch release remains available under DP-35.
 The sshfs mount is still where the agent, the editor and every non-git tool read and write files —
 writes through it are write-through (a create/edit/delete made on zcp is visible to a host-side
 `git status`/`git diff` immediately, measured) and a host-side change reaches the
-mount's file **content** and **path lookups** just as fast. What lags is **directory listings and
+mount's file **content** and **path lookups** just as fast. Every mount zcp makes, a lease's and a
+service's, carries `attr_timeout=0`: with the kernel's own 1 s, a program that stats or maps a file
+right after it grew on the service reads it cut to its old length. What lags is **directory listings and
 stale entries** specifically — a fixed 20 s `dcache_timeout` sshfs default the product mount does not
 override, because weakening it costs 3–27× on `git status`. No watcher works over the mount either:
 `inotify` never fires for a host-side change (only for a write made *through* the mount itself), so

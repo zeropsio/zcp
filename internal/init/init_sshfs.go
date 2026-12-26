@@ -221,8 +221,8 @@ func printUnverifiedLease(alias, why string) {
 
 // serviceMountOptions are the sshfs options of a service mount made at boot
 // (ZCP_SSHFS_HOSTNAMES); a lease mount takes platform.SSHFSMountOptions, the
-// options acquire used.
-const serviceMountOptions = "ConnectTimeout=5,StrictHostKeyChecking=no,ServerAliveInterval=15,ServerAliveCountMax=3"
+// options acquire used. Both hold attr_timeout=0, for the reason given there.
+const serviceMountOptions = "ConnectTimeout=5,StrictHostKeyChecking=no,ServerAliveInterval=15,ServerAliveCountMax=3,attr_timeout=0"
 
 // mountSSHFS creates a directory and a zsc unit for one SSHFS mount.
 //

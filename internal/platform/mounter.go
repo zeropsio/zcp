@@ -25,8 +25,9 @@ const (
 // rewritten to stay inside the mount. `zcp init` restores a lease mount with
 // the same options acquire used. ConnectTimeout: a new container's IPv6 address
 // is not reachable for its first seconds, and without the bound ssh waits on
-// it while the IPv4 one answers.
-const SSHFSMountOptions = "reconnect,ConnectTimeout=5,StrictHostKeyChecking=no,ServerAliveInterval=15,ServerAliveCountMax=3,transform_symlinks,no_check_root"
+// it while the IPv4 one answers. attr_timeout=0: the kernel keeps no file size,
+// so a file that grew on the service is never read cut to its old one.
+const SSHFSMountOptions = "reconnect,ConnectTimeout=5,StrictHostKeyChecking=no,ServerAliveInterval=15,ServerAliveCountMax=3,transform_symlinks,no_check_root,attr_timeout=0"
 
 // SystemMounter implements ops.Mounter using real system commands.
 // Only works on Zerops containers where sshfs, zsc, and /proc/mounts are available.

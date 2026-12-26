@@ -413,6 +413,39 @@ func TestInitSSHFS_LeaseMount_SameOptionsAsAcquire(t *testing.T) {
 	}
 }
 
+// A boot's service mount and its lease mount both tell the kernel to keep no
+// file size.
+// witness: internal/init/init_sshfs.go | ServerAliveCountMax=3,attr_timeout=0 → ServerAliveCountMax=3
+// witness: internal/platform/mounter.go | no_check_root,attr_timeout=0 → no_check_root
+func TestInitSSHFS_InitMountSize_EveryMountKeepsNoFileSize(t *testing.T) {
+	// Not parallel — mutates commandRunner and the sshfs/lease package vars.
+	stateDir := t.TempDir()
+	zcpinit.SetSSHFSMountBase(t.TempDir())
+	zcpinit.SetLeaseStateDir(stateDir)
+	zcpinit.SetLeaseAliasFile(filepath.Join(t.TempDir(), "zcp-leases.conf"))
+	t.Cleanup(func() { zcpinit.ResetSSHFSMountBase(); zcpinit.ResetLeaseStateDir(); zcpinit.ResetLeaseAliasFile() })
+	t.Setenv("ZCP_SSHFS_HOSTNAMES", "appdev")
+	writeLeaseRecordFile(t, stateDir, "apppool", 3, "node-id-3.runtime.apppool.zerops")
+	mounts := map[string]bool{}
+	zcpinit.SetCommandRunner(func(_ string, args ...string) error {
+		joined := strings.Join(args, " ")
+		for _, host := range []string{"appdev", "apppool-3"} {
+			if strings.Contains(joined, "unit create sshfs-"+host) {
+				mounts[host] = strings.Contains(joined, ",attr_timeout=0 ")
+			}
+		}
+		return nil
+	})
+	t.Cleanup(func() { zcpinit.ResetCommandRunner() })
+
+	if err := zcpinit.RunSSHFS(zcpinit.WithLeaseCheck(leaseCheckOurs)); err != nil {
+		t.Fatalf("RunSSHFS() error: %v", err)
+	}
+	if !mounts["appdev"] || !mounts["apppool-3"] {
+		t.Errorf("mounts with attr_timeout=0 = %v, want the service's and the lease's", mounts)
+	}
+}
+
 // TestInitSSHFS_ParkedLease_SkippedNotFatal: a lease whose container its
 // orchestrator lists stopped and reserved is parked (DP-28) — the orchestrator
 // is the only source of that, so every lease is asked, the parked one too —
