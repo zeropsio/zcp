@@ -1293,17 +1293,18 @@
       "body": {
         "standing": {
           "draft": {
-            "kind": "accepting",
-            "reason": "waiting",
-            "wait": "offline"
+            "kind": "ready",
+            "note": "after failure"
           },
           "change": null
         },
         "may": [],
         "asks": false,
         "next": {
-          "who": null,
-          "move": "wait-mate"
+          "who": [
+            "alice"
+          ],
+          "move": "accept"
         },
         "open": null,
         "authorUserId": "alice",
@@ -1317,23 +1318,6 @@
           "state": "ready"
         },
         "versions": [],
-        "previewBuild": {
-          "id": "build-7",
-          "number": 9,
-          "repos": [
-            {
-              "repo": "code",
-              "head": "7777777777777777777777777777777777777777"
-            },
-            {
-              "repo": "web",
-              "head": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
-            }
-          ],
-          "origin": "accept",
-          "state": "queued",
-          "at": "2026-11-28T12:00:00Z"
-        },
         "appId": "app",
         "number": 9,
         "mateProjectId": "project",
