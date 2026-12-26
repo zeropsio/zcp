@@ -852,6 +852,9 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 		if err := b.fileHistoryIn(ctx, scratch, full); err != nil {
 			return err
 		}
+		if err := b.addressHistoryIn(ctx, scratch, full, repository); err != nil {
+			return err
+		}
 		return b.checkWrittenMain(ctx, repos, scratch, appID, repository, head, parts, schemas)
 	case ops.SeedMainUnborn:
 		return unbornMainRefusal(repos, full, repository)
@@ -1086,6 +1089,60 @@ func (b *pooledBirth) fileHistoryIn(ctx context.Context, scratch *hq.Scratch, fu
 		"Nothing was opened, written or imported. Send the same call with a repository name of its own for this code.")
 }
 
+// addressHistoryIn refuses a call whose code comes from an address outside
+// GitHub when full's main already holds other code, as fileHistoryIn refuses a
+// file. It takes the record of that address back, so a repository name of its
+// own can have it. A call that names no code goes on when the address no longer
+// answers, since its history may be in main already.
+func (b *pooledBirth) addressHistoryIn(ctx context.Context, scratch *hq.Scratch, full, repository string) error {
+	kept, err := keptOutsideGitHub(b.d.batch.stateDir, full, repository)
+	if err != nil || kept == nil || !kept.Unasked {
+		return err
+	}
+	shared, readable, err := sharesHistory(ctx, scratch, full, kept)
+	switch {
+	case shared:
+		return nil
+	case err != nil && readable:
+		return err
+	case err != nil && strings.TrimSpace(b.code) == "":
+		return nil
+	case err != nil:
+		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("%s already holds code, and the history of %s could not be read (%v), so it is unknown whether that code is in it.", full, kept.URL, err),
+			"Nothing was opened, written or imported. Mate reads only a repository anyone may read: once the address answers, send the same call again, or send it with code=\"new\" when these parts do not need that code.")
+	}
+	if err := letGoOfUnasked(b.d.batch.stateDir, repository, ""); err != nil {
+		return err
+	}
+	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		fmt.Sprintf("%s already holds code of its own, so the history of %s cannot become its %s.", full, kept.URL, hqBase),
+		"Nothing was opened, written or imported. Send the same call with a repository name of its own for this code, or with code=\"new\" when these parts do not need it.")
+}
+
+// sharesHistory is whether full's main and the code at kept have a commit in
+// common: the address may have moved on since its history became main. An
+// address that holds no commit has nothing main lacks. readable is false when
+// the address did not answer.
+func sharesHistory(ctx context.Context, scratch *hq.Scratch, full string, kept *workflow.HQOriginLetGoRecord) (in, readable bool, err error) {
+	head, err := scratch.FetchAddress(ctx, kept.URL, kept.Ref)
+	switch {
+	case errors.Is(err, hq.ErrAddressEmpty):
+		return true, true, nil
+	case err != nil:
+		return false, false, fmt.Errorf("read %s: %w", kept.URL, err)
+	}
+	main, _, err := scratch.Fetch(ctx, hqBase)
+	if err != nil {
+		return false, true, pooledHQError("Could not read "+full+"'s "+hqBase+" from HQ", err)
+	}
+	base, err := scratch.MergeBase(ctx, head, main)
+	if err != nil {
+		return false, true, pooledHQError("Could not compare "+full+"'s "+hqBase+" with the history of "+kept.URL, err)
+	}
+	return base != "", true, nil
+}
+
 // onMain is whether full's main holds the commit head, already in scratch.
 func onMain(ctx context.Context, scratch *hq.Scratch, full, head string) (bool, error) {
 	main, _, err := scratch.Fetch(ctx, hqBase)
@@ -1161,7 +1218,7 @@ func (b *pooledBirth) codeBesideParts(ctx context.Context, plan *workflow.Servic
 		return "", true
 	}
 	if file == nil {
-		taken, err := addressTaken(b.d.batch.stateDir, hqc, plan.Repository, address)
+		taken, err := addressTaken(ctx, b.d.batch.stateDir, hqc, scratch, full, plan.Repository, address)
 		switch {
 		case err != nil:
 			return unread(err)
@@ -1185,15 +1242,16 @@ func (b *pooledBirth) codeBesideParts(ctx context.Context, plan *workflow.Servic
 }
 
 // addressTaken is whether url is the address repository's code comes from: its
-// origin in HQ, or the address outside GitHub its birth took.
-func addressTaken(stateDir string, repos partRepositories, repository, url string) (bool, error) {
+// origin in HQ, or an address outside GitHub kept for it whose history main has.
+func addressTaken(ctx context.Context, stateDir string, repos partRepositories, scratch *hq.Scratch, full, repository, url string) (bool, error) {
 	kept, err := keptOutsideGitHub(stateDir, repository, repository)
 	if err != nil {
 		return false, err
 	}
 	if kept != nil {
 		if was := repositoryAddresses(kept.URL); topology.SameRepoURL(kept.URL, url) || len(was) > 0 && topology.SameRepoURL(was[0].URL, url) {
-			return true, nil
+			in, _, err := sharesHistory(ctx, scratch, full, kept)
+			return in, err
 		}
 	}
 	rows, err := repos.ReadMate(hq.MatePartRepos).Repos()

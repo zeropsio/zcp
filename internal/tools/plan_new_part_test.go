@@ -434,6 +434,100 @@ func TestPlanNewPart_NPEmptyApp_ANewRepositoryOfAStandingAppRidesOnTheDraft(t *t
 	}
 }
 
+// personsRepository is a repository outside GitHub with two commits on its
+// branch pages, and its head.
+func personsRepository(t *testing.T, lab *newPartLab) (dir, head string) {
+	t.Helper()
+	dir = filepath.Join(t.TempDir(), "outside")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lab.hq.git(t.Context(), "", "init", "-q", "-b", "pages", dir)
+	for i := range 2 {
+		head = personCommits(t, lab, dir, fmt.Sprintf("Page %d", i+1))
+	}
+	return dir, head
+}
+
+// personCommits commits a page in dir and answers the commit.
+func personCommits(t *testing.T, lab *newPartLab, dir, page string) string {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<p>"+page+"</p>\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lab.hq.git(t.Context(), dir, "add", "-A")
+	lab.hq.git(t.Context(), dir, "-c", "user.name=Ada", "-c", "user.email=ada@example.invalid", "commit", "-qm", page)
+	return lab.hq.git(t.Context(), dir, "rev-parse", "HEAD")
+}
+
+// witness: internal/tools/pooled_part.go | if err := b.addressHistoryIn(ctx, scratch, full, repository); err != nil { → if err := error(nil); err != nil {
+// witness: internal/tools/pooled_part.go | base != "", true, nil → base == head, true, nil
+// witness: internal/tools/pooled_part.go | if err := letGoOfUnasked(b.d.batch.stateDir, repository, ""); err != nil { → if err := error(nil); err != nil {
+func TestPlanNewPart_PPAddressOther_AMainWithOtherCodeRefusesTheAddress(t *testing.T) {
+	t.Parallel()
+	named := func(lab *newPartLab, url string) {
+		t.Helper()
+		if err := workflow.RecordHQOriginKept(lab.stateDir, workflow.HQOriginAsk{URL: url, Repo: "app", Ref: "pages"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refuses := func(lab *newPartLab, want string) {
+		t.Helper()
+		main := lab.refHead("app", "refs/heads/main")
+		var refused *platform.PlatformError
+		if err := lab.plan(); !errors.As(err, &refused) || !strings.Contains(refused.Message, want) {
+			t.Errorf("an address over other code: %v, want %q", err, want)
+		}
+		if after := lab.refHead("app", "refs/heads/main"); after != main || lab.birth.draft != nil {
+			t.Errorf("the refused plan moved main from %s to %s, draft %+v", main, after, lab.birth.draft)
+		}
+	}
+	keeps := func(lab *newPartLab) bool {
+		t.Helper()
+		kept, err := keptOutsideGitHub(lab.stateDir, "acme/app", "app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return kept != nil
+	}
+
+	other := newNewPartLabOn(t, false, map[string]string{"index.html": "<p>ours</p>\n"})
+	outside, _ := personsRepository(t, other)
+	named(other, outside)
+	refuses(other, "already holds code of its own")
+	if keeps(other) {
+		t.Error("the refused address stays recorded as the source of the repository's code")
+	}
+	// An address that does not answer refuses the call that names it, and no
+	// other: a repository born from it takes its next parts.
+	gone := filepath.Join(t.TempDir(), "gone")
+	named(other, gone)
+	other.birth.code = gone
+	refuses(other, "could not be read")
+	other.birth.code = ""
+	if err := other.plan(); err != nil {
+		t.Errorf("parts of a repository whose address no longer answers: %v", err)
+	}
+
+	// The address moved on after its history became main.
+	born := newNewPartLabOn(t, false, nil)
+	born.hq.mu.Lock()
+	born.hq.lands = true
+	born.hq.mu.Unlock()
+	outside, _ = personsRepository(t, born)
+	named(born, outside)
+	if err := born.plan(); err != nil {
+		t.Fatal(err)
+	}
+	personCommits(t, born, outside, "Page 3")
+	if err := born.plan(); err != nil {
+		t.Errorf("a repository born from an address that moved on: %v", err)
+	}
+	if !keeps(born) {
+		t.Error("the address the repository was born from is forgotten")
+	}
+}
+
 // witness: internal/tools/pooled_part.go | 		case b.file != nil || kept != nil: → 		case b.file != nil:
 // witness: internal/tools/pooled_part.go | 	_, landErr := repos.SeedChange(ctx, change.Number) → 	landErr := error(nil)
 // witness: internal/tools/pooled_part.go | 	if source == "" { → 	if true {
@@ -444,20 +538,7 @@ func TestPlanNewPart_PPOutsideHistory_TheKeptAddressesHistoryLandsAsMainBeforeTh
 	lab.hq.lands = true
 	lab.hq.mu.Unlock()
 	root := lab.refHead("app", "refs/heads/main")
-	// The person's repository outside GitHub, two commits on its own branch.
-	outside := filepath.Join(t.TempDir(), "outside")
-	if err := os.MkdirAll(outside, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	lab.hq.git(t.Context(), "", "init", "-q", "-b", "pages", outside)
-	for i, body := range []string{"<p>one</p>\n", "<p>two</p>\n"} {
-		if err := os.WriteFile(filepath.Join(outside, "index.html"), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		lab.hq.git(t.Context(), outside, "add", "-A")
-		lab.hq.git(t.Context(), outside, "-c", "user.name=Ada", "-c", "user.email=ada@example.invalid", "commit", "-qm", fmt.Sprintf("Page %d", i+1))
-	}
-	history := lab.hq.git(t.Context(), outside, "rev-parse", "HEAD")
+	outside, history := personsRepository(t, lab)
 	if err := workflow.RecordHQOriginAnswered(lab.stateDir, workflow.HQOriginAsk{URL: outside, Repo: "app", Ref: "pages"}, true); err != nil {
 		t.Fatal(err)
 	}
@@ -592,8 +673,8 @@ func TestPlanNewPart_PPFileBeside_TheAnswerSaysWhatBecameOfTheFile(t *testing.T)
 // witness: internal/tools/pooled_part.go | 		case taken: → 		case !taken:
 // witness: internal/tools/pooled_part.go | 		if len(named) != 1 { → 		if len(named) > 1 {
 // witness: internal/tools/pooled_part.go | return r.Name == repository && r.Origin != nil && topology.SameRepoURL(r.Origin.URL, url) → return r.Name == repository && r.Origin != nil
-func TestPlanNewPart_PPAddressBeside_TheAnswerSaysWhatBecameOfTheAddress(t *testing.T) {
-	t.Parallel()
+// witness: internal/tools/pooled_part.go | in, _, err := sharesHistory(ctx, scratch, full, kept) → _, _, err := sharesHistory(ctx, scratch, full, kept); in := true
+func TestPlanNewPart_PPAddressBeside_TheAnswerSaysWhatBecameOfTheAddress(t *testing.T) { //nolint:paralleltest // t.Setenv
 	const own, other = "https://gitlab.com/acme/shop", "https://gitlab.com/acme/old-shop"
 	plan := &workflow.ServicePlan{Repository: "app", Targets: pooledPlanTargets(pooledParts("site"))}
 	says := func(lab *newPartLab, code, want string) {
@@ -608,8 +689,25 @@ func TestPlanNewPart_PPAddressBeside_TheAnswerSaysWhatBecameOfTheAddress(t *test
 	if err := workflow.RecordHQOriginKept(lab.stateDir, workflow.HQOriginAsk{URL: own, Repo: "app"}); err != nil {
 		t.Fatal(err)
 	}
-	says(lab, own+"/-/tree/develop", "already comes from")
+	outside, _ := personsRepository(t, lab)
+	config := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(config, []byte("[url \""+outside+"\"]\n\tinsteadOf = "+own+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	says(lab, own, own+" is not in: main of \"app\" already holds other code")
 	says(lab, other, "is not in")
+	born := newNewPartLabOn(t, false, nil)
+	born.hq.mu.Lock()
+	born.hq.lands = true
+	born.hq.mu.Unlock()
+	if err := workflow.RecordHQOriginKept(born.stateDir, workflow.HQOriginAsk{URL: own, Repo: "app"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := born.plan(); err != nil {
+		t.Fatal(err)
+	}
+	says(born, own+"/-/tree/develop", "already comes from")
 	for _, code := range []string{"", codeNew} {
 		if said, empty := lab.birth.codeBesideParts(t.Context(), plan, code); said != "" || empty {
 			t.Errorf("code %q is spoken of: %s", code, said)
@@ -627,7 +725,7 @@ func TestPlanNewPart_PPAddressBeside_TheAnswerSaysWhatBecameOfTheAddress(t *test
 		return stateReadRepos{read: hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "app", Origin: origin}}})}
 	}
 	for url, want := range map[string]bool{own: true, other: false} {
-		if taken, err := addressTaken(t.TempDir(), facts(&hq.RepoOrigin{URL: own}), "app", url); err != nil || taken != want {
+		if taken, err := addressTaken(t.Context(), t.TempDir(), facts(&hq.RepoOrigin{URL: own}), nil, "acme/app", "app", url); err != nil || taken != want {
 			t.Errorf("HQ names %s, and %s reads taken %v: %v", own, url, taken, err)
 		}
 	}
