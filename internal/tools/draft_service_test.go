@@ -156,7 +156,6 @@ func TestDraftValues_DVLifted_AVariableOnlyTheBuildReadsTravelsWithTheDraft(t *t
 }
 
 // witness: internal/tools/hq_recipe.go | withAsked(stateDir, held) → held
-// witness: internal/tools/hq_recipe_inputs.go | && (env.Sensitive || env.Value != "") → && (true || env.Value != "")
 // witness: internal/tools/hq_recipe_inputs.go | return append(kept, asked...) → _ = kept; return append(held, asked...)
 func TestDraftValues_DVAsked_AValueAPersonHasNotSavedYetTravelsUnset(t *testing.T) {
 	t.Parallel()

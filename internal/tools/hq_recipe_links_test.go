@@ -299,6 +299,7 @@ func TestGroupRecipeFollow_NPDrawnAnew_ASecretZcpDrewIsDrawnAnewEverywhere(t *te
 
 // witness: internal/tools/hq_recipe.go | if unset != "" { → if false {
 // witness: internal/tools/hq_recipe_unset.go | holdsValue(own, key) → false
+// witness: internal/tools/hq_recipe_inputs.go | && (env.Sensitive || env.Value != "") → && (true || env.Value != "")
 func TestGroupRecipeFollow_NPUnsetHere_AMateLackingAHandSetSecretAsksForIt(t *testing.T) {
 	t.Parallel()
 	lab := newRecipeLab(t)
