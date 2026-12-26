@@ -218,17 +218,28 @@ func recipeWaitingHost(parts []recipeWaitingPart, host string) string {
 
 // recipeWaitingReads is what a recipe refused for reading a part left out
 // (bundle.TierClosureError) adds to its step: the reading is right, and ends
-// waiting with the part. "" when it reads none of parts.
+// waiting with the part. "" when it reads none of parts by the name every
+// environment runs it under.
 func recipeWaitingReads(refusal *bundle.TierClosureError, parts []recipeWaitingPart) string {
 	read := slices.DeleteFunc(slices.Clone(parts), func(p recipeWaitingPart) bool {
 		return !slices.ContainsFunc(refusal.Reads, func(line string) bool {
-			return strings.Contains(line, strconv.Quote(p.Host)) || strings.Contains(line, strconv.Quote(bundle.GroupPromotedHostname(p.Host)))
+			return strings.Contains(line, "names "+strconv.Quote(bundle.GroupPromotedHostname(p.Host)))
 		})
 	})
 	if len(read) == 0 {
 		return ""
 	}
 	return " Leave what reads it as it is: " + recipeWaitingLine(read) + ", and the recipe is proposed then."
+}
+
+// readsStageNames reports whether refusal reads one of parts by its Stage's own
+// name, which no environment has: that reading is refused after the merge too.
+func readsStageNames(refusal *bundle.TierClosureError, parts []recipeWaitingPart) bool {
+	return slices.ContainsFunc(parts, func(p recipeWaitingPart) bool {
+		return bundle.GroupPromotedHostname(p.Host) != p.Host && slices.ContainsFunc(refusal.Reads, func(line string) bool {
+			return strings.Contains(line, "names "+strconv.Quote(p.Host))
+		})
+	})
 }
 
 // recipeMootAddition is the Mate's open proposal adding only services that

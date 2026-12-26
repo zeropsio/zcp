@@ -92,7 +92,9 @@ func recipeRequiredStep(blockers []bundle.GroupRecipeBlocker, pooled map[string]
 // A read of a part left out until its setup is on main waits with it
 // (recipeWaitingReads).
 func recipeClosureStep(refusal *bundle.TierClosureError, waiting []recipeWaitingPart) string {
-	return refusal.Error() + "." + recipeWaitingReads(refusal, waiting) + " " + recipeRequiredAgain
+	said := *refusal
+	said.Renamed = said.Renamed || readsStageNames(refusal, waiting)
+	return said.Error() + "." + recipeWaitingReads(refusal, waiting) + " " + recipeRequiredAgain
 }
 
 // recipeLeftOutSteps are the required steps for this Mate's services the

@@ -201,6 +201,8 @@ func TestGroupRecipe_RPMootAdd_AProposalOfAPartThatIsGoneAddsNothing(t *testing.
 }
 
 // witness: internal/tools/hq_recipe_waiting.go | 	if len(read) == 0 { → 	if true {
+// witness: internal/tools/hq_recipe_waiting.go | strconv.Quote(bundle.GroupPromotedHostname(p.Host)) → strconv.Quote(p.Host)
+// witness: internal/tools/hq_recipe_required.go | said.Renamed || readsStageNames(refusal, waiting) → said.Renamed
 func TestRecipeRequired_RPWaitRead_AReadOfAWaitingPartIsLeftAsItIs(t *testing.T) {
 	t.Parallel()
 	refusal := &bundle.TierClosureError{Recipe: "app", Reads: []string{`tier "Stage": runtime "app" builds setup "prod", whose WORKER names "worker"`}}
@@ -210,5 +212,9 @@ func TestRecipeRequired_RPWaitRead_AReadOfAWaitingPartIsLeftAsItIs(t *testing.T)
 	}
 	if step := recipeClosureStep(refusal, []recipeWaitingPart{{Host: "jobs"}}); strings.Contains(step, "Leave what reads it") {
 		t.Errorf("step = %q, want no word of a part nothing reads", step)
+	}
+	byStage := &bundle.TierClosureError{Recipe: "app", Reads: []string{`tier "Stage": runtime "app" builds setup "prod", whose WORKER names "workerstage"`}}
+	if step := recipeClosureStep(byStage, waiting); strings.Contains(step, "Leave what reads it") || !strings.Contains(step, "A part has another name in each environment") {
+		t.Errorf("step = %q, want the way out of a Stage's name, which no merge makes right", step)
 	}
 }
