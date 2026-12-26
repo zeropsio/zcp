@@ -56,9 +56,9 @@ func TestParsePreviewMark_CPMark_OnlyAWholeMarkReads(t *testing.T) {
 	}
 }
 
-// witness: internal/topology/app_version_name.go | return strings.HasPrefix(commit, short) → return false
+// witness: internal/topology/app_version_name.go | return short != "" && strings.HasPrefix(commit, short) → return short != "" && false
 // witness: internal/topology/app_version_name.go | if IsCommitID(name) { → if false {
-// witness: internal/topology/app_version_name.go | len(short) != shortCommitLen { → len(short) > shortCommitLen {
+// witness: internal/topology/app_version_name.go | len(short) != shortCommitLen || → len(short) > shortCommitLen ||
 func TestVersionBuiltFrom_CPBuiltFrom_NamesOfEveryDeployOfTheCommit(t *testing.T) {
 	t.Parallel()
 	const main = "5e0d1c3b9a8f7e6d5c4b3a2918071625f4e3d2c1"
