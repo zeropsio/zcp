@@ -437,18 +437,22 @@ func retrySafeOnOverride(state ops.RecoveryState) bool {
 
 // buildImportRetryCall constructs the complete corrective for the import-override
 // gate (R6-P4): the SAME zerops_import call — referencing the agent's own
-// filePath/content, never regenerated YAML — with override=true + a pre-filled
+// filePath/content, never regenerated YAML — with the call's own override + a pre-filled
 // confirmDestructive, plus per-target patch hints (startWithoutCode:true where
 // the target's live status lacks an ACTIVE version). Pasted back with the named
 // edits applied, it clears the gate and reaches ACTIVE in one call rather than
 // re-landing in READY_TO_DEPLOY (the double-reimport the laravel agent hit).
 func buildImportRetryCall(input ImportInput, filePath string, targets []string, diagnoses []TargetDiagnosis) *RetryCall {
 	args := map[string]any{
-		"override": true,
 		"confirmDestructive": map[string]any{
 			"operation":           importOverrideOperation,
 			"acknowledgedTargets": append([]string{}, targets...),
 		},
+	}
+	// An override of the whole call would replace the services only an entry
+	// left alone.
+	if input.Override.Bool() {
+		args["override"] = true
 	}
 	if len(input.Consent) > 0 {
 		args["consent"] = input.Consent

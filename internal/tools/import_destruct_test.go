@@ -587,6 +587,32 @@ func TestImportOverride_IMOverrideFile_TheRetryNamesTheCallersFile(t *testing.T)
 	}
 }
 
+// witness: internal/tools/import.go | if input.Override.Bool() { → if !input.Override.Bool() {
+func TestImportOverride_IMOverrideEntry_TheRetryReplacesNoMoreThanTheCall(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		args  map[string]any
+		whole bool
+	}{
+		"by the entry": {map[string]any{"content": "services:\n" + ovrIdle + "    override: true\n" + ovrAPI}, false},
+		"by the call":  {map[string]any{"content": "services:\n" + ovrIdle, "override": true}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			srv, _ := overrideFixture(t)
+			var wire ErrorWire
+			text := getTextContent(t, callTool(t, srv, "zerops_import", tt.args))
+			if err := json.Unmarshal([]byte(text), &wire); err != nil || wire.WouldDestroy == nil || wire.WouldDestroy.Retry == nil {
+				t.Fatalf("no retry in the answer: %s", text)
+			}
+			_, args := wire.WouldDestroy.Retry.Args["override"]
+			if said := strings.Contains(wire.Suggestion, "override=true"); args != tt.whole || said != tt.whole {
+				t.Errorf("override of the whole import: in the retry %v, in the words %v, want %v: %s", args, said, tt.whole, text)
+			}
+		})
+	}
+}
+
 func TestImport_AcknowledgedOverrideProceeds(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().

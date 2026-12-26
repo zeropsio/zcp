@@ -236,6 +236,9 @@ func suggestionForFirstCallRefusal(expected DiagnosedDestruction) string {
 	if tool == "" {
 		return fallback
 	}
+	if expected.Retry.Args["override"] == true {
+		paramPrefix = "override=true "
+	}
 	type ackPayload struct {
 		Operation           string   `json:"operation"`
 		AcknowledgedTargets []string `json:"acknowledgedTargets"`
@@ -267,7 +270,7 @@ var retryShapes = map[string]struct {
 	tool        string
 	paramPrefix string
 }{
-	importOverrideOperation: {tool: "zerops_import", paramPrefix: "override=true "},
+	importOverrideOperation: {tool: "zerops_import"},
 	launchResetOperation:    {tool: "zerops_workflow", paramPrefix: `action="reset" workflow="launch-production" productionProjectName="<your-target-name>" `},
 }
 
