@@ -452,6 +452,9 @@ type groupRecipeComposition struct {
 	// since (recipeOwnedTiers).
 	mateID string
 	owned  map[string]bool
+	// onto is the head the open change's new tree was made from, "" for one made
+	// from main alone: a write refuses a branch that holds another by then.
+	onto string
 	// stateDir is zcp's state directory, where it keeps what it last pushed
 	// on each recipe change (recipePushedDir).
 	stateDir string
@@ -1124,6 +1127,9 @@ func writeRecipeChange(ctx context.Context, comp groupRecipeComposition, open *h
 		if head, _, err = scratch.Fetch(ctx, write.branch); err != nil {
 			return recipeWrite{}, fmt.Errorf("could not read change #%d of the recipe repository %q (%w)", write.number, hq.RecipeRepo, err)
 		}
+	}
+	if comp.onto != "" && head != comp.onto {
+		return recipeWrite{}, fmt.Errorf("change #%d moved meanwhile; hand the Draft over again", write.number)
 	}
 	// The branch is zcp's only while it holds what zcp last pushed there
 	// (hq_recipe_respect.go): anyone else's commit makes the change theirs.

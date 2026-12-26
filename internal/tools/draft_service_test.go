@@ -402,7 +402,7 @@ func TestDraftValues_DVDeclined_AValueAPersonDeclinedLeavesTheDraftOnceDeleted(t
 	}
 }
 
-// witness: internal/tools/hq_recipe_managed.go | if branch == "" || names.mainReadsService(host, mains...) { → if branch == "" || true || names.mainReadsService(host, mains...) {
+// witness: internal/tools/hq_recipe_managed.go | if names.mainReadsService(host, mains...) { → if true || names.mainReadsService(host, mains...) {
 // witness: internal/tools/hq_recipe_managed.go | if !names.mainReadsService(m.Hostname, mains...) { → if false && !names.mainReadsService(m.Hostname, mains...) {
 func TestGroupRecipeService_DVOneWay_AServiceADraftReadsIsNoChangeOfItsOwn(t *testing.T) {
 	t.Parallel()

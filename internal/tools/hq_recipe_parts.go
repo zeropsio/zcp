@@ -578,15 +578,15 @@ func handleGroupRecipeService(
 	var title string
 	var tiers []recipeServiceTier
 	if recipeManagedService(comp, host) {
-		if err := managedOnDraft(ctx, comp, host); err != nil {
+		planned, err := planRecipeManaged(ctx, comp, host)
+		if err != nil {
+			return serviceProposalFailed(err), nil, nil
+		}
+		if planned, err = managedOnDraft(ctx, comp, host, planned); err != nil {
 			var said *platform.PlatformError
 			if errors.As(err, &said) {
 				return convertError(said, WithRecoveryStatus()), nil, nil
 			}
-			return serviceProposalFailed(err), nil, nil
-		}
-		planned, err := planRecipeManaged(ctx, comp, host)
-		if err != nil {
 			return serviceProposalFailed(err), nil, nil
 		}
 		tiers, title = planned, recipeProposalTitle(open, planned, host)
@@ -683,7 +683,7 @@ func recipeWaitingRefusal(waits string) *mcp.CallToolResult {
 // brought to main's tree under its title, so it adds nothing and Core closes
 // it.
 func withdrawRecipeService(ctx context.Context, comp groupRecipeComposition, open *hq.MateChange, host string) *mcp.CallToolResult {
-	written, err := writeRecipeWithdrawal(ctx, comp, open, host, "from "+comp.inputs.MateProjectName)
+	written, err := writeRecipeWithdrawal(ctx, comp, open, nil, host, "from "+comp.inputs.MateProjectName)
 	if err != nil {
 		return serviceProposalFailed(err)
 	}
@@ -765,7 +765,7 @@ func recipeNewPartsTurn(ctx context.Context, comp groupRecipeComposition) (line 
 // it adds nothing and Core closes it; one a person edited stays theirs.
 func withdrawRecipeAddition(ctx context.Context, comp groupRecipeComposition, moot *hq.MateChange) (string, error) {
 	named := strings.Join(recipeTitleHosts(*moot.Title), ", ")
-	written, err := writeRecipeWithdrawal(ctx, comp, moot, named, "from "+comp.inputs.MateProjectName)
+	written, err := writeRecipeWithdrawal(ctx, comp, moot, nil, named, "from "+comp.inputs.MateProjectName)
 	switch {
 	case err != nil:
 		return "", err
@@ -778,13 +778,10 @@ func withdrawRecipeAddition(ctx context.Context, comp groupRecipeComposition, mo
 }
 
 // writeRecipeWithdrawal brings open, which proposes named, to main's tree
-// under its title.
-func writeRecipeWithdrawal(ctx context.Context, comp groupRecipeComposition, open *hq.MateChange, named, why string) (recipeWrite, error) {
+// under its title, but for the tiers it keeps.
+func writeRecipeWithdrawal(ctx context.Context, comp groupRecipeComposition, open *hq.MateChange, kept []recipeServiceTier, named, why string) (recipeWrite, error) {
 	return writeRecipeChange(ctx, comp, open, *open.Title,
-		"recipe: "+named+" withdrawn, "+why,
-		func(context.Context, *hq.Scratch, string, []string) (map[string]string, error) {
-			return map[string]string{}, nil
-		})
+		"recipe: "+named+" withdrawn, "+why, recipeTierBodies(kept))
 }
 
 // recipeNewPartsProposal is the one proposal of new parts a pass makes:

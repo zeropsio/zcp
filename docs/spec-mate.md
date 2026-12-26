@@ -2685,7 +2685,18 @@ How zcp does it:
   unless none is made from them. A proposal a person closed unmerged is not named again until a later recipe change of the Mate's
   merges. The change is titled `Add <host> to the app's environments`. The call for a service the
   project no longer runs, while its proposal is the open change, withdraws it under its title: the
-  change is brought to `main`'s tree.
+  change is brought to `main`'s tree. A Draft carries a service tier by tier, and so takes it out of the
+  service's own open proposal: a hand-over withdraws the proposal in each tier the Draft's branch lists the
+  service in, whoever wrote it there, and keeps it, over `main` as it is now, in every other tier it still
+  adds it to; only with no tier left does the proposal equal `main` and close. The answer names both. A
+  tier given up does not come back by itself when the Draft closes or reads the service no more: the call for
+  the service proposes it again, and leaves out each tier an open Draft still carries it in, unless `main`'s
+  code reads it. A tier zcp cannot write anew over `main` leaves the proposal whole, the answer naming it; so
+  does a proposal another hand-over moved meanwhile
+  (`TestDraftValues_DVProposalTier_ADraftTakesTheProposalOutOfItsOwnTiersAlone`,
+  `TestDraftValues_DVProposalKept_ATierZcpCannotWriteAgainKeepsTheProposalWhole`,
+  `TestDraftValues_DVProposalMoved_AWriteFromAnOlderHeadIsRefused`,
+  `TestGroupRecipeService_DVProposalAsked_ATierADraftCarriesIsNotProposedBesideIt`).
 - Tier header. Every tier says it also takes a managed service the Mate's project gained; an app
   with more than one part — parts counted per repository, so a monorepo of pool-keyed pairs is one
   app of several parts — says it also takes a part's service added or removed and a link between

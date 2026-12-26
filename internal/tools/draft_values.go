@@ -244,7 +244,7 @@ func (d draftValues) carry(ctx context.Context, deps ops.LeaseDeps, httpClient o
 		standing[tier.path] = tier.held
 	}
 	carry.line = strings.TrimSpace(carry.line + " " + recipeGapWords(comp.gapsOf(d.zeropsFiles(ctx, comp, names.files)), standing))
-	if withdrawn := withdrawCarriedProposal(ctx, comp, wrote.brought); withdrawn != "" {
+	if withdrawn := withdrawCarriedProposal(ctx, comp, wrote.bodies(tiers.of)); withdrawn != "" {
 		carry.line = strings.TrimSpace(carry.line + " " + withdrawn)
 	}
 	return carry, nil
@@ -1562,27 +1562,120 @@ func withoutTierService(body, host string) string {
 	return body
 }
 
-// withdrawCarriedProposal withdraws the Mate's open recipe change that
-// proposes nothing but managed services the Draft now brings (brought): a
-// person is asked once for one piece of work. Its line says so, "" when there
-// is none; one a person or the agent edited stays.
-func withdrawCarriedProposal(ctx context.Context, comp groupRecipeComposition, brought map[branchEntry]bool) string {
+// bodies is each tier as the hand-over leaves it on the Draft's branch, by path.
+func (w *draftWrite) bodies(tiers []valueTier) map[string]string {
+	bodies := make(map[string]string, len(tiers))
+	for _, t := range tiers {
+		bodies[t.path] = t.held
+		if body, wrote := w.files[t.path]; wrote {
+			bodies[t.path] = body
+		}
+	}
+	return bodies
+}
+
+// withdrawCarriedProposal takes out of the Mate's open proposal of a managed
+// service each tier the Draft carries that service in, whoever wrote it there
+// (onDraft, the Draft's tiers by path): a person is asked once for one piece
+// of work. Every other tier it proposes stays proposed, over main as it is
+// now, and one that keeps no tier adds nothing. Its line says so, "" when
+// there is nothing to take out; a proposal a person or the agent edited stays.
+func withdrawCarriedProposal(ctx context.Context, comp groupRecipeComposition, onDraft map[string]string) string {
 	open := openRecipeChange(comp.state)
 	if open == nil || open.Title == nil {
 		return ""
 	}
 	hosts := recipeTitleHosts(*open.Title)
-	if len(hosts) == 0 || slices.ContainsFunc(hosts, func(host string) bool { return !brought[branchEntry{host: host}] }) {
+	if len(hosts) == 0 || slices.ContainsFunc(hosts, func(host string) bool {
+		return !recipeManagedService(comp, host) && !slices.ContainsFunc(comp.inputs.Utilities, func(u bundle.GroupUtility) bool { return u.Hostname == host })
+	}) {
 		return ""
 	}
-	written, err := writeRecipeWithdrawal(ctx, comp, open, strings.Join(hosts, ", "), "a Draft brings it")
+	split, err := splitProposal(ctx, comp, open.Branch, hosts, onDraft)
+	if err == nil && len(split.carried) == 0 {
+		return ""
+	}
+	var written recipeWrite
+	if err == nil {
+		comp.onto = split.head
+		written, err = writeRecipeWithdrawal(ctx, comp, open, split.kept, strings.Join(hosts, ", "), "a Draft brings it to "+strings.Join(split.carried, ", "))
+	}
 	switch {
 	case err != nil:
-		return fmt.Sprintf("Change #%d of the recipe repository proposes %s too and could not be withdrawn: %v.", open.Number, namedKeys(hosts), err)
+		return fmt.Sprintf("Change #%d of the recipe repository proposes %s too and could not be withdrawn where the Draft brings it: %v.", open.Number, namedKeys(hosts), err)
 	case written.edited:
 		return fmt.Sprintf("Change #%d of the recipe repository proposes %s too and holds a commit zcp did not write, so zcp leaves it: it lands or closes in HQ.", open.Number, namedKeys(hosts))
+	case len(split.kept) == 0:
+		return fmt.Sprintf("Change #%d of the recipe repository, which proposed %s by itself, is withdrawn: the Draft brings it.", open.Number, namedKeys(hosts))
 	}
-	return fmt.Sprintf("Change #%d of the recipe repository, which proposed %s by itself, is withdrawn: the Draft brings it.", open.Number, namedKeys(hosts))
+	return fmt.Sprintf("Change #%d of the recipe repository, which proposes %s by itself, no longer adds it to %s, where the Draft brings it, and still adds it to %s, where the Draft does not. Should the Draft close unmerged, zerops_workflow action=\"group-recipe\" service=%q proposes it in each again.",
+		open.Number, namedKeys(hosts), strings.Join(split.carried, ", "), strings.Join(tierTitles(split.kept), ", "), hosts[0])
+}
+
+// proposalSplit is a proposal of a service, at head, beside a Draft: the tiers
+// where the Draft carries all it adds, by title, and the others it adds to,
+// written over main.
+type proposalSplit struct {
+	head    string
+	carried []string
+	kept    []recipeServiceTier
+}
+
+// splitProposal splits the proposal of hosts on branch by onDraft, the tiers of
+// a Draft by path. A tier it gave up to an earlier Draft is in neither half.
+func splitProposal(ctx context.Context, comp groupRecipeComposition, branch string, hosts []string, onDraft map[string]string) (proposalSplit, error) {
+	head, found, err := comp.scratch.Fetch(ctx, branch)
+	if err != nil || !found {
+		return proposalSplit{}, err
+	}
+	split := proposalSplit{head: head}
+	var refused error
+	for _, path := range slices.Sorted(maps.Values(hq.RecipeTierPaths)) {
+		main, _, err := comp.scratch.File(ctx, comp.main, path)
+		if err != nil {
+			return proposalSplit{}, err
+		}
+		proposed, _, err := comp.scratch.File(ctx, head, path)
+		if err != nil {
+			return proposalSplit{}, err
+		}
+		adds := slices.DeleteFunc(slices.Clone(hosts), func(host string) bool {
+			return !bundle.TierListsService(proposed, host) || bundle.TierListsService(main, host)
+		})
+		if len(adds) == 0 {
+			continue
+		}
+		if !slices.ContainsFunc(adds, func(host string) bool { return !bundle.TierListsService(onDraft[path], host) }) {
+			split.carried = append(split.carried, tierTitle(path))
+			continue
+		}
+		composed := ""
+		if at := slices.IndexFunc(comp.files, func(f recipe.File) bool { return f.Path == path }); at >= 0 {
+			composed = comp.files[at].Body
+		}
+		body := main
+		for _, host := range adds {
+			// Left out, the tier would leave the proposal with nobody told.
+			if body, err = bundle.AddTierServiceInRank(body, composed, host); err != nil {
+				refused = cmp.Or(refused, fmt.Errorf("%s keeps it and zcp cannot write it there: %w", tierTitle(path), err))
+				break
+			}
+		}
+		split.kept = append(split.kept, recipeServiceTier{path: path, body: body, added: adds})
+	}
+	if len(split.carried) == 0 {
+		return split, nil
+	}
+	return split, refused
+}
+
+// tierTitles is the titles of tiers.
+func tierTitles(tiers []recipeServiceTier) []string {
+	titles := make([]string, 0, len(tiers))
+	for _, tier := range tiers {
+		titles = append(titles, tierTitle(tier.path))
+	}
+	return titles
 }
 
 // carried is the variables the Draft brings, by name.

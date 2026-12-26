@@ -308,21 +308,71 @@ func withoutDraftServices(ctx context.Context, comp groupRecipeComposition, miss
 	return kept, nil
 }
 
-// managedOnDraft refuses the proposal of the managed service host by itself
-// while an open Draft of this Mate reads it and main does not: it travels with
-// that Draft. nil for any other.
-func managedOnDraft(ctx context.Context, comp groupRecipeComposition, host string) error {
+// managedOnDraft is planned, the proposal of the managed service host by
+// itself, without the tiers an open Draft of this Mate carries it in: it
+// travels with that Draft there. While a Draft's own code reads it, or Drafts
+// carry it in every tier planned, it is refused. One main reads waits for none.
+func managedOnDraft(ctx context.Context, comp groupRecipeComposition, host string, planned []recipeServiceTier) ([]recipeServiceTier, error) {
 	names, mains, err := managedReads(ctx, comp)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	if names.mainReadsService(host, mains...) {
+		return planned, nil
 	}
 	branch := names.on[serviceRead(host)]
-	if branch == "" || names.mainReadsService(host, mains...) {
-		return nil
+	if branch == "" {
+		return withoutCarriedTiers(ctx, comp, host, planned)
 	}
-	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+	return nil, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		fmt.Sprintf("The service proposal was not made: %s reads %s and main does not, so %s travels with it (refused): a second change would add it to Stage and Production without the code that uses it.", comp.state.draftOn(branch), host, host),
 		"Hand that Draft over: zcp writes the service on its branch, its description names it, and the merge creates it in every environment before the code runs there.")
+}
+
+// withoutCarriedTiers is planned without the tiers an open Draft's branch lists
+// host in, each named with its Draft.
+func withoutCarriedTiers(ctx context.Context, comp groupRecipeComposition, host string, planned []recipeServiceTier) ([]recipeServiceTier, error) {
+	changes, err := comp.state.Changes("")
+	if err != nil {
+		return nil, err
+	}
+	var carriedBy string
+	for _, c := range changes {
+		if c.State != hq.ChangeOpen || c.Recipe() {
+			continue
+		}
+		head, found, err := comp.scratch.Fetch(ctx, c.Branch)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			continue
+		}
+		for i, tier := range planned {
+			if len(tier.added) == 0 {
+				continue
+			}
+			body, _, err := comp.scratch.File(ctx, head, tier.path)
+			if err != nil {
+				return nil, err
+			}
+			if !bundle.TierListsService(body, host) {
+				continue
+			}
+			main, _, err := comp.scratch.File(ctx, comp.main, tier.path)
+			if err != nil {
+				return nil, err
+			}
+			carriedBy = comp.state.draftOn(c.Branch)
+			planned[i] = recipeServiceTier{path: tier.path, body: main, refused: carriedBy + " brings it there"}
+		}
+	}
+	if carriedBy != "" && len(serviceTierEdits(planned)) == 0 {
+		return nil, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("The service proposal was not made: %s brings %s to the app's environments, so it travels with that Draft (refused).", carriedBy, host),
+			"Nothing to propose while that Draft is open. If its code needs the service no more, hand the Draft over again and repeat the call.")
+	}
+	return planned, nil
 }
 
 // draftOn names the Mate's open Draft on branch.
