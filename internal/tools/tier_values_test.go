@@ -514,6 +514,44 @@ func TestPreviewPass_MRValuesStored_APassBetweenTheRecordAndTheValueLeavesTheRes
 	})
 }
 
+// witness: internal/tools/preview_pass.go | end.owed = err != nil → end.owed = false
+func TestPreviewPass_MRValuesKept_ARestartThatFailedIsMadeByTheNextPass(t *testing.T) {
+	t.Parallel()
+	refused := platform.NewPlatformError(platform.ErrAPIError, "refused", "")
+	failed := &platform.Process{ID: "proc-restart-apistage-id", Status: platform.ProcessStatusFailed}
+	for _, tc := range []struct {
+		name string
+		fail func(*platform.Mock)
+		heal func(*platform.Mock)
+	}{
+		{"refused", func(m *platform.Mock) { m.WithError("RestartService", refused) }, func(m *platform.Mock) { m.WithError("RestartService", nil) }},
+		{"ended as failed", func(m *platform.Mock) { m.WithProcess(failed) }, func(m *platform.Mock) {
+			m.WithProcess(&platform.Process{ID: failed.ID, Status: platform.ProcessStatusFinished})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				d, client, services, pass := gainingStages(t, strings.Repeat("c", 40))
+				if err := gainedIn(d.stateDir).add([]string{"apistage"}); err != nil {
+					t.Fatal(err)
+				}
+				tc.fail(client.Mock)
+				if end := pass(services); len(end.lines)+len(end.unread) == 0 {
+					t.Error("the pass says nothing of the restart that failed")
+				}
+				tc.heal(client.Mock)
+				for range 2 {
+					pass(services)
+				}
+				if got := client.CallCount("RestartService"); got != 2 {
+					t.Errorf("%d restarts, want the failed one and one more", got)
+				}
+			})
+		})
+	}
+}
+
 // witness: internal/tools/preview_pass.go | err := migrateGained(d.stateDir); err != nil → err := error(nil); err != nil
 func TestPreviewPass_MRValuesOlder_ARestartOwedInTheOlderRecordIsKept(t *testing.T) {
 	t.Parallel()

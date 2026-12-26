@@ -530,8 +530,8 @@ func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead, value
 // keepMainsOnMain brings each main's preview not in done to its repository's
 // main (keepOnMain). The stages are worked at once, at most buildsAtOnce of
 // them, and answered in their order. One that ends with an answer is owed no
-// restart for what it gained before its look, and is looked at again while it
-// gained a variable since (gainedStages).
+// restart for what it gained before its look, unless that restart failed, and is
+// looked at again while it gained a variable since (gainedStages).
 func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app string, services []platform.ServiceStack, done []string) mainsEnd {
 	metas, err := workflow.ListServiceMetas(d.stateDir)
 	if err != nil {
@@ -566,7 +566,7 @@ func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app st
 			for more := true; more; {
 				end := stage.keepOnMain(ctx, d, source, app)
 				end.followed = end.followed || ends[n].followed
-				if ends[n] = end; end.step == mainAskAgain {
+				if ends[n] = end; end.step == mainAskAgain || end.owed {
 					return
 				}
 				err := gained.settle(stage.svc.Name)
@@ -675,6 +675,7 @@ type stageEnd struct {
 	step     mainStep
 	why      error
 	followed bool
+	owed     bool // its restart was refused or failed: the next pass makes it
 }
 
 // keepOnMain looks at the stage once and takes each next step (nextMainStep)
@@ -695,6 +696,7 @@ func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.Depl
 			return end
 		case mainRestart:
 			at.gained, err = false, s.restart(ctx, d)
+			end.owed = err != nil
 		case mainOpen:
 			at.addressed, err = true, s.open(ctx, d)
 		case mainFollow:
