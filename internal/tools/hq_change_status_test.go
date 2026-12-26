@@ -49,6 +49,7 @@ func statusWithStanding(t *testing.T, state string, version int, standing string
 	return repos[0].Changes[0]
 }
 
+// witness: internal/workflow/hq_changes_status.go | kind = "ready, waiting until the person accepts it" → kind = "ready"
 // witness: internal/workflow/hq_changes_status.go | if standing.Draft != nil { → if standing.Draft != nil && standing.Change == nil {
 func TestStatus_HCStanding_ReportsHQsTwoSides(t *testing.T) {
 	t.Parallel()
@@ -58,10 +59,10 @@ func TestStatus_HCStanding_ReportsHQsTwoSides(t *testing.T) {
 		labels                []string
 	}{
 		{"working", "open", "draft.working", 0, []string{"draft working"}},
-		{"ready", "open", "draft.ready", 0, []string{"draft ready"}},
-		{"after failure", "open", "draft.ready.after-failure", 0, []string{"draft ready (after failure)"}},
-		{"stopped", "open", "draft.ready.stopped", 0, []string{"draft ready (stopped)"}},
-		{"could not build", "open", "draft.ready.could-not-build", 0, []string{"draft ready (could not build)"}},
+		{"ready", "open", "draft.ready", 0, []string{"draft ready, waiting until the person accepts it"}},
+		{"after failure", "open", "draft.ready.after-failure", 0, []string{"draft ready, waiting until the person accepts it (after failure)"}},
+		{"stopped", "open", "draft.ready.stopped", 0, []string{"draft ready, waiting until the person accepts it (stopped)"}},
+		{"could not build", "open", "draft.ready.could-not-build", 0, []string{"draft ready, waiting until the person accepts it (could not build)"}},
 		{"building", "open", "draft.accepting.building", 0, []string{"draft accepting (building)"}},
 		{"offline", "open", "draft.accepting.waiting", 0, []string{"draft accepting (waiting, offline)"}},
 		{"retryAt", "open", "draft.accepting.unavailable", 0, []string{"draft accepting (unavailable, 2026-11-28T12:00:00Z)"}},
@@ -80,7 +81,7 @@ func TestStatus_HCStanding_ReportsHQsTwoSides(t *testing.T) {
 		{"rebuild failed", "open", "change.rebuild-failed", 1, []string{"accepted version 1", "change Preview rebuild failed"}},
 		{"waiting for checks", "open", "change.github-wait.checks", 1, []string{"accepted version 1", "change waiting for GitHub (checks)"}},
 		{"waiting for review", "open", "change.github-wait.review", 1, []string{"accepted version 1", "change waiting for GitHub (review)"}},
-		{"newer work on both sides despite conflict and failing checks fields", "open", "change.newer-work", 1, []string{"draft ready", "accepted version 1", "change with a newer draft"}},
+		{"newer work on both sides despite conflict and failing checks fields", "open", "change.newer-work", 1, []string{"draft ready, waiting until the person accepts it", "accepted version 1", "change with a newer draft"}},
 		{"mergeable with notes", "open", "change.mergeable", 2, []string{"accepted version 2", "change mergeable (checks state (failing))"}},
 		{"neither side", "open", "neither", 3, []string{"accepted version 3"}},
 	} {

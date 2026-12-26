@@ -82,6 +82,10 @@ func changeStandingLabel(subject string, side *hq.StandingSide, checks string) s
 	}
 	kind := side.Kind
 	switch kind {
+	case hq.DraftReady:
+		if subject == "draft" {
+			kind = "ready, waiting until the person accepts it"
+		}
 	case "rebuild-failed":
 		kind = "Preview rebuild failed"
 	case "github-wait":
