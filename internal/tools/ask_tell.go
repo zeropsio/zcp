@@ -73,7 +73,7 @@ func AskHeld(ctx context.Context, deps AskDeps, asked AskedValue) (AskHeldResult
 	if err != nil {
 		return AskHeldResult{}, err
 	}
-	return AskHeldResult{Held: found && ask.AnsweredBy(now)}, nil
+	return AskHeldResult{Held: found && now.AlreadySet && ask.AnsweredBy(now)}, nil
 }
 
 // AskDeclinedResult answers the Mate server's tell of a decline: whether an ask

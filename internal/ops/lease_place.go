@@ -230,7 +230,7 @@ func lackedBy(c hq.MateChange, needs int, own []hq.MateChange) int {
 		return 0
 	}
 	for range own {
-		if c.Number == needs || c.Base != nil && c.Base.Number == needs {
+		if c.Number == needs || slices.Contains(c.Combines, needs) || c.Base != nil && c.Base.Number == needs {
 			return 0
 		}
 		if c.Base == nil {
@@ -421,14 +421,14 @@ func placeNewBranch(read hq.MateRead, candidates []hq.StartCandidate, preference
 	if err != nil {
 		return leaseStartDecision{}, nil, true, err
 	}
-	join := func() (leaseStartDecision, *LeaseStartOffer, bool, error) {
+	join := func(into LeaseStartInto) (leaseStartDecision, *LeaseStartOffer, bool, error) {
 		decision := startOn(candidates, nil)
-		decision.Said = IntoDraftWords(LeaseStartInto{Number: joined.Number, Branch: joined.Branch})
+		decision.Said = IntoDraftWords(into)
 		return decision, nil, true, nil
 	}
 	if request.Place == nil {
 		if joined != nil && from == "" {
-			return join()
+			return join(LeaseStartInto{Number: joined.Number, Branch: joined.Branch})
 		}
 		if open := ownOpenDrafts(own); len(open) > 0 {
 			return leaseStartDecision{}, nil, true, refuseUnplaced(open)
@@ -445,7 +445,7 @@ func placeNewBranch(read hq.MateRead, candidates []hq.StartCandidate, preference
 		return leaseStartDecision{}, nil, true, err
 	case placed.Into != nil:
 		if joined != nil && placed.Into.Number == joined.Number {
-			return join()
+			return join(*placed.Into)
 		}
 		return leaseStartDecision{}, &LeaseStartOffer{Repo: repo, Into: placed.Into}, true, nil
 	}

@@ -20,7 +20,8 @@ import (
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
-// witness: internal/tools/ask_tell.go | return AskHeldResult{Held: found && ask.AnsweredBy(now)}, nil → return AskHeldResult{Held: found || ask.AnsweredBy(now)}, nil
+// witness: internal/tools/ask_tell.go | Held: found && now.AlreadySet && ask.AnsweredBy(now) → Held: found && now.AlreadySet && (true || ask.AnsweredBy(now))
+// witness: internal/tools/ask_tell.go | Held: found && now.AlreadySet && → Held: found &&
 // witness: internal/ops/vault_ask.go | _ = rewriteVaultAsk(stateDir, req, now) → _ = ForgetVaultAsk(stateDir, req)
 // witness: internal/tools/env_request.go | ops.MarkVaultAskAnswered(options.stateDir, req, recorded) → _ = ops.ForgetVaultAsk(options.stateDir, req)
 // witness: internal/tools/ask_tell.go | return AskHeldResult{}, errVariablesUnlisted → return AskHeldResult{}, nil
@@ -79,6 +80,10 @@ func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
 		sees(seen.StateDir)
 		if got, err := AskHeld(t.Context(), seen, AskedValue{Key: key, Replace: true}); err != nil || !got.Held {
 			t.Errorf("after %s saw the new value the card reads %+v, %v; want it held", name, got, err)
+		}
+		seen.Client = platform.NewMock()
+		if got, err := AskHeld(t.Context(), seen, AskedValue{Key: key, Replace: true}); err != nil || got.Held {
+			t.Errorf("after %s saw the new value and the person removed it the card reads %+v, %v; want it not held", name, got, err)
 		}
 	}
 }

@@ -242,12 +242,7 @@ func rewriteVaultAsk(stateDir string, req *EnvRequestResult, ask VaultAsk) error
 	if err != nil {
 		return fmt.Errorf("encode the ask: %w", err)
 	}
-	path := vaultAskPath(stateDir, req)
-	tmp := path + ".next"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return fmt.Errorf("write the ask: %w", err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := atomicWriteFile(vaultAskPath(stateDir, req), data); err != nil {
 		return fmt.Errorf("replace the ask: %w", err)
 	}
 	return nil

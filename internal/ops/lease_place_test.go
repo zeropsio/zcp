@@ -89,6 +89,7 @@ func runPlaceCases(t *testing.T, cases []placeCase) {
 // witness: internal/ops/lease_place.go | Lacks: lackedBy(c, place.Needs, own) → Lacks: 0
 // witness: internal/ops/lease_place.go | mine && needed.OnMain() → mine && !needed.OnMain()
 // witness: internal/ops/lease_place.go | c.Base != nil && c.Base.Number == needs → false
+// witness: internal/ops/lease_place.go | slices.Contains(c.Combines, needs) → false
 func TestLeaseStart_LPPlaceInto_AddsOnlyToOwnOpenDrafts(t *testing.T) {
 	t.Parallel()
 	same := LeasePlace{Grouping: PlaceSameDraft, Into: 3, Work: "Cake filter"}
@@ -104,6 +105,8 @@ func TestLeaseStart_LPPlaceInto_AddsOnlyToOwnOpenDrafts(t *testing.T) {
 	}
 	onFive := ownDraft(3, hq.DraftReady)
 	onFive.Base = &hq.ChangeBase{Number: 5, Version: 1}
+	combined := ownDraft(3, hq.DraftReady)
+	combined.Combines = []int{5}
 	for _, tc := range []struct {
 		name  string
 		draft hq.MateChange
@@ -113,6 +116,7 @@ func TestLeaseStart_LPPlaceInto_AddsOnlyToOwnOpenDrafts(t *testing.T) {
 		{"the needed Draft is another", ownDraft(3, hq.DraftReady), ownDraft(5, hq.DraftReady), 5},
 		{"the Draft starts on it", onFive, ownDraft(5, hq.DraftReady), 0},
 		{"the Draft starts on a teammate's", onFive, ownDraft(6, hq.DraftReady), 0},
+		{"the Draft combines it", combined, ownDraft(5, hq.DraftReady), 0},
 		{"main holds it", ownDraft(3, hq.DraftReady), hq.MateChange{Number: 5, State: hq.ChangeMerged}, 0},
 	} {
 		d, err := decidePlace(nil, hq.NewWorkAsk, LeasePlace{Grouping: PlaceSameDraft, Into: 3, Needs: 5, Work: "Cake filter"}, []hq.MateChange{tc.draft, tc.needs})
@@ -286,6 +290,7 @@ func draftElsewhere(kind string) hq.MateChange {
 // not touch yet, whose copy starts the Draft's branch from main.
 // witness: internal/ops/lease_place.go | if c != nil && !slices.ContainsFunc( → if false && !slices.ContainsFunc(
 // witness: internal/ops/lease_place.go | if joined != nil && placed.Into.Number == joined.Number { → if false {
+// witness: internal/ops/lease_place.go | return join(*placed.Into) → return join(LeaseStartInto{Number: placed.Into.Number})
 // witness: internal/ops/lease_place.go | 		if c.Base != nil { → 		if false {
 func TestLeaseStart_LPPlaceSecondRepo_ADraftTakesWorkInARepositoryItDoesNotTouch(t *testing.T) {
 	t.Parallel()
@@ -310,6 +315,11 @@ func TestLeaseStart_LPPlaceSecondRepo_ADraftTakesWorkInARepositoryItDoesNotTouch
 	}
 	if got, err := acquire(t, "work-8", "", into(8), draftElsewhere("")); err != nil || got.Offer != nil || len(got.Leases) != 1 || got.Leases[0].Start == nil || got.Leases[0].Start.Base != nil || got.Placed != "Adding this to #8." {
 		t.Fatalf("#8's branch placed into #8 = %+v, %v; want a lease from main and its sentence", got, err)
+	}
+	needing := into(8)
+	needing.Place.Needs = 3
+	if got, err := acquire(t, "work-8", "", needing, draftElsewhere(""), ownDraft(3, "")); err != nil || !strings.Contains(got.Placed, "#3") {
+		t.Fatalf("#8's branch for work that needs #3 = %+v, %v; want #3 named", got, err)
 	}
 	if got, err := acquire(t, "work-8", groupBase, into(8), draftElsewhere("")); err != nil || got.Offer != nil || got.Placed != "Adding this to #8." {
 		t.Fatalf("#8's pushed branch placed into #8 = %+v, %v; want its sentence", got, err)
