@@ -112,7 +112,7 @@ func leaseStartInput(input LeaseInput) (ops.LeaseStartRequest, error) {
 	}
 	switch {
 	case len(input.Base) != 0:
-		if input.Ask != nil || input.Combine != nil || input.Place != nil {
+		if input.Ask != nil || input.Combine != nil {
 			return refuse("Choose one of base, place, ask or combine.")
 		}
 		request.Base = &topology.ChangeVersion{}
@@ -125,6 +125,17 @@ func leaseStartInput(input LeaseInput) (ops.LeaseStartRequest, error) {
 				return refuse("Base is main or a change and its Accepted version.")
 			}
 			request.Base.Number, request.Base.Version = base.Change, base.Version
+		}
+		if input.Place != nil {
+			place, refusal := leasePlaceOf(*input.Place)
+			if refusal != "" {
+				return refuse(refusal)
+			}
+			// The person's choice of start stands: a place that names the same
+			// one adds nothing, and any other contradicts it.
+			if place.Grouping == ops.PlaceSameDraft || place.Needs != request.Base.Number {
+				return refuse("Base and place name different starts: state the one the work starts from.")
+			}
 		}
 	case input.Place != nil:
 		if input.Ask != nil || input.Combine != nil {
@@ -324,11 +335,11 @@ func placedCardActions(offer *ops.LeaseStartOffer) string {
 			}
 			into += fmt.Sprintf(" For into:%d, acquire branch=%q with place={\"grouping\":\"same-draft:%d\",\"needs\":\"none\",\"work\":%q} first, also when a lease holds that branch: it asks again if #%d was set to merge since this card.", p.Change, p.Branch, p.Change, work, p.Change)
 		case p.Place == placeOn && p.Version == 0:
-			first += fmt.Sprintf("This work needs #%d's code, which no Accepted version holds yet. Finish #%d and hand it over now if it is not handed over (%s), so the person can accept it: accept #%d first and this work starts as its own Draft on it, or it goes into #%d. ", p.Change, p.Change, workflow.HandoverCall("", p.Branch, ""), p.Change, p.Change)
+			first += fmt.Sprintf("This work needs #%d's code, which no Accepted version holds yet. Finish #%d and hand it over now if it is not handed over (%s), so the person can accept it: accept #%d first and this work starts as its own Draft on it, or it goes into #%d. ", p.Change, p.Change, workflow.HandoverCall("<the copy of that branch you worked in>", p.Branch, ""), p.Change, p.Change)
 		}
 	}
 	if into != "" {
-		into += " Hand work added to a Draft over with " + workflow.HandoverAddedCall("", "", "") + "."
+		into += " Hand work added to a Draft over with " + workflow.HandoverAddedCall("<the copy you worked in>", "", "") + "."
 	}
 	if first == "" {
 		return "Say one sentence that you asked where to start in the card, then end your turn. " + answers + into + ops.CardPlace
@@ -372,7 +383,7 @@ func leaseIntoAnswerSaid(into ops.LeaseStartInto, served string) *mcp.CallToolRe
 	return jsonResult(map[string]any{
 		"placed": map[string]any{"into": into.Number, "branch": into.Branch},
 		"nextActions": fmt.Sprintf("%s%s Nothing was acquired on a new branch: work in the lease that holds %q, or acquire branch=%q with place grouping=\"same-draft:%d\". Hand the work over with %s.",
-			say, ops.IntoDraftWords(into), into.Branch, into.Branch, into.Number, workflow.HandoverAddedCall("", into.Branch, "")),
+			say, ops.IntoDraftWords(into), into.Branch, into.Branch, into.Number, workflow.HandoverAddedCall("<that lease>", into.Branch, "")),
 	})
 }
 

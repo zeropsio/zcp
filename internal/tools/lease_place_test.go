@@ -7,10 +7,13 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // The agent's place reads as grouping, needs and work, and nothing else is
-// read as one; a place beside base, ask or combine is refused.
+// read as one. A base beside a place that names the same start is the start; one
+// that names another, and a place beside ask or combine, is refused.
+// witness: internal/tools/lease.go | place.Grouping == ops.PlaceSameDraft || place.Needs != request.Base.Number → place.Grouping == ops.PlaceSameDraft
 // witness: internal/tools/lease.go | return n, ok && err == nil && n > 0 → return n, ok && err == nil
 func TestLeaseStart_LPPlaceInput_ReadsGroupingNeedsAndWork(t *testing.T) {
 	t.Parallel()
@@ -35,8 +38,26 @@ func TestLeaseStart_LPPlaceInput_ReadsGroupingNeedsAndWork(t *testing.T) {
 		}
 	}
 	place := &leasePlaceInput{Grouping: "separate", Needs: "none", Work: "x"}
-	if _, err := leaseStartInput(LeaseInput{Place: place, Base: json.RawMessage(`"main"`)}); err == nil {
-		t.Error("place beside base was read")
+	onDraft := &leasePlaceInput{Grouping: "separate", Needs: "change:3", Work: "x"}
+	into := &leasePlaceInput{Grouping: "same-draft:3", Needs: "none", Work: "x"}
+	for _, tc := range []struct {
+		base  string
+		place *leasePlaceInput
+		want  *topology.ChangeVersion
+	}{
+		{`"main"`, place, &topology.ChangeVersion{}},
+		{`{"change":3,"version":2}`, onDraft, &topology.ChangeVersion{Number: 3, Version: 2}},
+		{`"main"`, onDraft, nil},
+		{`{"change":3,"version":2}`, place, nil},
+		{`"main"`, into, nil},
+	} {
+		request, err := leaseStartInput(LeaseInput{Place: tc.place, Base: json.RawMessage(tc.base)})
+		if (err != nil) != (tc.want == nil) || request.Place != nil || !reflect.DeepEqual(request.Base, tc.want) {
+			t.Errorf("base %s beside place %+v = %+v, %v; want base %+v", tc.base, *tc.place, request, err, tc.want)
+		}
+	}
+	if _, err := leaseStartInput(LeaseInput{Place: place, Combine: []int{3}}); err == nil {
+		t.Error("place beside combine was read")
 	}
 	if request, err := leaseStartInput(LeaseInput{Place: place}); err != nil || request.Place == nil || request.Place.Grouping != ops.PlaceSeparate {
 		t.Errorf("place alone = %+v, %v", request, err)
