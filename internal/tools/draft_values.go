@@ -237,20 +237,25 @@ func (d draftValues) carry(ctx context.Context, deps ops.LeaseDeps, httpClient o
 		}
 	}
 	told := slices.Concat(wrote.told, names.unsetOnServices(comp, tiers))
-	carry.line = strings.TrimSpace(wrote.words(carry.brings(), names, tiers, comp) + d.waiting(names, tiers) + " " + names.leftOpen(comp, tiers, reads, declined))
+	// A branch HQ does not count as this Draft's merges with nothing: a closed
+	// Draft leaves its own under the name.
+	change, err := comp.state.Change(d.number)
+	joined := len(wrote.files) > 0 || (err == nil && change != nil && change.Touches(hq.RecipeRepo))
+	var adds map[string][]string
+	if joined {
+		adds = wrote.adds(tiers.of)
+	}
+	carry.line = strings.TrimSpace(wrote.words(carry.brings(), names, tiers, comp, adds) + d.waiting(names, tiers) + " " + names.leftOpen(comp, tiers, reads, declined))
 	carry.line = strings.TrimSpace(carry.line + " " + comp.valueWords(told))
 	standing := map[string]string{}
 	for _, tier := range tiers.of {
 		standing[tier.path] = tier.held
 	}
 	carry.line = strings.TrimSpace(carry.line + " " + recipeGapWords(comp.gapsOf(d.zeropsFiles(ctx, comp, names.files)), standing))
-	// A branch HQ does not count as this Draft's merges with nothing: a closed
-	// Draft leaves its own under the name.
-	change, err := comp.state.Change(d.number)
-	if len(wrote.files) == 0 && (err != nil || change == nil || !change.Touches(hq.RecipeRepo)) {
+	if !joined {
 		return carry, nil
 	}
-	if withdrawn := withdrawCarriedProposal(ctx, comp, wrote.adds(tiers.of)); withdrawn != "" {
+	if withdrawn := withdrawCarriedProposal(ctx, comp, adds); withdrawn != "" {
 		carry.line = strings.TrimSpace(carry.line + " " + withdrawn)
 	}
 	return carry, nil
@@ -1769,8 +1774,9 @@ func (w *draftWrite) message() string {
 }
 
 // words is what the hand-over's answer says of what the Draft brings (brings),
-// "" when it brings nothing and nothing is left to do.
-func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers, comp groupRecipeComposition) string {
+// "" when it brings nothing and nothing is left to do. adds is the services the
+// merge adds by tier path.
+func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers, comp groupRecipeComposition, adds map[string][]string) string {
 	var said []string
 	if brings != "" {
 		line := fmt.Sprintf("The Draft brings %s: it is written for the app's environments on the Draft's branch, and the description names it. None of it leaves this Mate before the merge.", strings.TrimSuffix(brings, ","))
@@ -1810,10 +1816,21 @@ func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers, co
 		said = append(said, "A commit on the Draft's branch took these out, so this hand-over leaves them out: "+strings.Join(slices.Sorted(slices.Values(w.left)), ", ")+". Write one there again if that environment needs it.")
 	}
 	if unnamed := names.unnamed(tiers); len(unnamed) > 0 {
-		said = append(said, fmt.Sprintf("Set or asked for here and named nowhere in this Draft's code or main's: %s. If this change needs one, such as a value a framework reads by its name alone, write that name in a comment in zerops.yaml, commit, push and hand over again; otherwise it stays in this Mate.", namedKeys(unnamed)))
+		said = append(said, fmt.Sprintf("Set or asked for here and named nowhere in this Draft's code or main's, in the repositories this Draft touches: %s. If this change needs one, such as a value a framework reads by its name alone, write that name in a comment in zerops.yaml, commit, push and hand over again; otherwise this hand-over adds it to no environment.", namedKeys(unnamed)))
 	}
 	if unread := names.unread(tiers); len(unread) > 0 {
-		said = append(said, fmt.Sprintf("Runs here and is read by no zerops.yaml of this Draft or of main: %s. If this change needs it, read its address there as ${<service>_hostname}, commit, push and hand over again; otherwise it stays in this Mate.", namedKeys(unread)))
+		said = append(said, fmt.Sprintf("Runs here and is read by no zerops.yaml, this Draft's or main's, in the repositories this Draft touches: %s. If this change needs it, read its address there as ${<service>_hostname}, commit, push and hand over again; otherwise this hand-over adds it to no environment.", namedKeys(unread)))
+		for _, host := range unread {
+			var in []string
+			for _, tier := range tiers.of {
+				if slices.Contains(adds[tier.path], host) {
+					in = append(in, tierTitle(tier.path))
+				}
+			}
+			if len(in) > 0 {
+				said = append(said, fmt.Sprintf("The Draft's own branch of the recipe repository adds %s to %s, so the merge brings it there.", namedKeys([]string{host}), strings.Join(in, ", ")))
+			}
+		}
 	}
 	return strings.Join(said, " ")
 }

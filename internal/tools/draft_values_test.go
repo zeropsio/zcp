@@ -386,7 +386,7 @@ func TestDraftValues_DVCarry_ADraftsVariablesTravelWithItAndNowhereElse(t *testi
 	if got := lab.hq.changeIn("appdev", opened.PullRequest).Body; !strings.Contains(got, brings) {
 		t.Errorf("description = %q, want %q in it", got, brings)
 	}
-	if !strings.Contains(answer.Message, "None of it leaves this Mate before the merge") || !strings.Contains(answer.Message, "main's: `SCRATCH_NOTE`.") {
+	if !strings.Contains(answer.Message, "None of it leaves this Mate before the merge") || !strings.Contains(answer.Message, "in the repositories this Draft touches: `SCRATCH_NOTE`.") {
 		t.Errorf("answer = %q, want what travels and what is named nowhere", answer.Message)
 	}
 

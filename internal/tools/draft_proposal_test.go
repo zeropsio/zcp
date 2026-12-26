@@ -128,7 +128,7 @@ var labMailCode = map[string]string{"mail.js": "send(process.env.SMTP_HOST)\n"}
 // witness: internal/tools/draft_values.go | if !slices.ContainsFunc(adds, func(host string) bool { return !slices.Contains(onDraft[path], host) }) { → if true {
 // witness: internal/tools/draft_values.go | return bundle.TierListsService(forked, host) || bundle.TierListsService(main, host) → return bundle.TierListsService(main, host)
 // witness: internal/tools/draft_values.go | body = wrote → _ = wrote
-// witness: internal/tools/draft_values.go | if len(wrote.files) == 0 && (err != nil || change == nil || !change.Touches(hq.RecipeRepo)) { → if err != nil && change != nil {
+// witness: internal/tools/draft_values.go | if !joined { → if err != nil && change != nil {
 func TestDraftValues_DVProposalTier_ADraftTakesTheProposalOutOfItsOwnTiersAlone(t *testing.T) {
 	t.Parallel()
 	requireGitForLab(t)
@@ -301,6 +301,50 @@ func TestDraftValues_DVProposalTier_ADraftTakesTheProposalOutOfItsOwnTiersAlone(
 			t.Errorf("answer = %q, want the proposal left and said", answer)
 		}
 	})
+}
+
+// witness: internal/tools/draft_values.go | if joined { → if !joined {
+func TestDraftValues_DVUnread_AHandOverSaysWhereItLookedAndWhatItsBranchAdds(t *testing.T) {
+	t.Parallel()
+	requireGitForLab(t)
+	brings := " adds `cache` to " + tierNames(stageTier)
+	for _, row := range []struct {
+		name         string
+		hand, joined bool
+	}{
+		{name: "nothing adds it"},
+		{name: "a person's commit adds it to Stage", hand: true, joined: true},
+		{name: "a closed Draft's branch adds it", hand: true},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			client := recipeReconcileClient(labCache()).
+				WithProjectEnv([]platform.ProjectEnvVar{{Key: "LOOSE_KEY", Content: "one", Type: platform.ProjectEnvUser}})
+			lab, _ := newPartsLab(t)
+			if row.hand {
+				lab.cacheByHand("words", []string{stageTier})
+			}
+			lab.draftOnBranch("words", map[string]string{"words.js": "one\n"})
+			if row.joined {
+				lab.joinRecipe("words")
+			}
+			answer := lab.handOverWith(client).Message
+			for _, want := range []string{
+				"Runs here and is read by no zerops.yaml, this Draft's or main's, in the repositories this Draft touches: `cache`.",
+				"in the repositories this Draft touches: `LOOSE_KEY`.",
+			} {
+				if !strings.Contains(answer, want) {
+					t.Errorf("answer = %q, want %q", answer, want)
+				}
+			}
+			if strings.Contains(answer, "stays in this Mate") {
+				t.Errorf("answer = %q says what it did not read", answer)
+			}
+			if got := strings.Contains(answer, brings); got != row.joined {
+				t.Errorf("answer says the branch adds the cache to Stage: %v, want %v (%q)", got, row.joined, answer)
+			}
+		})
+	}
 }
 
 // witness: internal/tools/draft_values.go | return names.mainReadsService(host, mains...) }) → return false && names.mainReadsService(host, mains...) })
