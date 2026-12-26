@@ -76,9 +76,9 @@ func AskHeld(ctx context.Context, deps AskDeps, asked AskedValue) (AskHeldResult
 	return AskHeldResult{Held: found && now.AlreadySet && ask.AnsweredBy(now)}, nil
 }
 
-// AskDeclinedResult answers the Mate server's tell of a decline: whether an ask
-// open then took it (false: none was, a tell repeated, or the agent asked anew
-// since).
+// AskDeclinedResult answers the Mate server's tell of a decline: whether the ask
+// of the declined card took it (false: none is open, a tell repeated, or the
+// agent asked anew since the card opened).
 type AskDeclinedResult struct {
 	Key      string `json:"key"`
 	Declined bool   `json:"declined"`

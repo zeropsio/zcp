@@ -485,8 +485,8 @@ func serviceEnvVariablesWarnings(doc map[string]any) []string {
 // markServiceSecrets writes the name rule into each service's own values:
 // its envSecrets move into its vault, and every vault value whose name says
 // secret (topology.DefaultSensitive) and that carries no flag of its own becomes
-// `{value, sensitive: true}`. A key in both keeps its vault entry. Reports
-// whether anything changed.
+// `{value, sensitive: true}`. An empty value goes plain, as writtenSensitive
+// says. A key in both keeps its vault entry. Reports whether anything changed.
 func markServiceSecrets(doc map[string]any) (bool, error) {
 	services, ok := doc["services"].([]any)
 	if !ok {
@@ -517,6 +517,13 @@ func markServiceSecrets(doc map[string]any) (bool, error) {
 			item, err := parseVaultItem("services["+hostname+"].vault", key, raw)
 			if err != nil {
 				return false, err
+			}
+			if item.value == "" {
+				if item.sensitive != nil && *item.sensitive {
+					vault[key] = ""
+					changed = true
+				}
+				continue
 			}
 			if item.sensitive != nil || !topology.DefaultSensitiveValue(key, item.value) {
 				continue

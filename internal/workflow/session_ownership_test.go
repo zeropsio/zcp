@@ -515,7 +515,7 @@ func TestBootstrapOwnership_SO10_SkipThatFinishesEndsTheSession(t *testing.T) {
 	}
 }
 
-// witness: internal/workflow/work_session.go | if BegunBefore(ws, attempt.AttemptedAt) { → if false {
+// witness: internal/workflow/work_session.go | if earlier { → if false {
 // witness: internal/workflow/work_session.go | return err == nil && begun.Before(created) → return err == nil && !begun.After(created)
 func TestRecordDeployAttempt_SO11_AnEarlierTasksDeployDoesNotCountForThisOne(t *testing.T) {
 	dir := t.TempDir()
@@ -529,7 +529,7 @@ func TestRecordDeployAttempt_SO11_AnEarlierTasksDeployDoesNotCountForThisOne(t *
 	}
 	record := func(began string) int {
 		t.Helper()
-		if err := RecordDeployAttempt(dir, "appdev", DeployAttempt{AttemptedAt: began, SucceededAt: "2026-12-26T10:05:00Z"}); err != nil {
+		if err := RecordDeployAttempt(dir, "appdev", DeployAttempt{AttemptedAt: began, SucceededAt: "2026-12-26T10:05:00Z"}); err != nil && !errors.Is(err, ErrBegunBeforeTask) {
 			t.Fatal(err)
 		}
 		loaded, err := LoadWorkSession(dir, ws.PID)

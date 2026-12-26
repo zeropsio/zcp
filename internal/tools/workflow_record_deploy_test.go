@@ -49,7 +49,7 @@ func TestRecordDeploy_BWRecordPush_RefusesABuildOlderThanThePush(t *testing.T) {
 }
 
 // witness: internal/tools/workflow_record_deploy.go | AttemptedAt:  begun, → AttemptedAt:  time.Now().UTC().Format(time.RFC3339),
-// witness: internal/tools/workflow_record_deploy.go | workflow.BegunBefore(ws, begun) { → false {
+// witness: internal/tools/workflow_record_deploy.go | case errors.Is(recordErr, workflow.ErrBegunBeforeTask): → case false:
 // witness: internal/tools/workflow_record_deploy.go | first(finished, build.LastUpdate, build.Created) → first(build.LastUpdate, finished, build.Created)
 func TestRecordDeploy_BWRecordTime_CountsForTheTaskItBeganIn(t *testing.T) {
 	const taskOpened = "2026-12-23T03:00:00Z"
@@ -81,6 +81,13 @@ func TestRecordDeploy_BWRecordTime_CountsForTheTaskItBeganIn(t *testing.T) {
 		attempts := now.Deploys["app"]
 		if counts != (len(attempts) == 1) {
 			t.Errorf("a build of %s: the task holds %+v", created, attempts)
+		}
+		other := workflow.NewWorkSession("proj-1", string(workflow.EnvContainer), "another part", []string{"web"})
+		if err := workflow.SaveWorkSession(dir, other); err != nil {
+			t.Fatal(err)
+		}
+		if result, _, err := handleRecordDeploy(t.Context(), client, nil, "proj-1", dir, WorkflowInput{TargetService: "app"}, runtime.Info{}); err != nil || strings.Contains(getTextContent(t, result), "does not count") {
+			t.Errorf("a service outside the task is told of the task's deploy: %v", err)
 		}
 		if counts && len(attempts) == 1 && (attempts[0].AttemptedAt != "2026-12-23T03:59:00Z" || attempts[0].SucceededAt != "2026-12-23T04:01:00Z") {
 			t.Errorf("the attempt = %+v, want the build's own times", attempts[0])

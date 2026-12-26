@@ -85,6 +85,7 @@ func RegisterVerify(srv *mcp.Server, client platform.Client, fetcher platform.Lo
 			IdempotentHint: true,
 		},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, input VerifyInput) (*mcp.CallToolResult, any, error) {
+		asked := time.Now()
 		if input.ServiceHostname == "" {
 			before := readStageVersions(ctx, client, projectID, stateDir, rt.MateEnabled, false)
 			result, err := ops.VerifyAllWithMeta(ctx, client, fetcher, httpClient, projectID, runtimeMetaResolver(stateDir), publicAccessResolver(stateDir))
@@ -97,7 +98,7 @@ func RegisterVerify(srv *mcp.Server, client platform.Client, fetcher platform.Lo
 			}
 			after := readStageVersions(ctx, client, projectID, stateDir, rt.MateEnabled, true)
 			session, _ := workflow.CurrentWorkSession(stateDir)
-			recordVerifyAllToWorkSession(stateDir, result)
+			recordVerifyAllToWorkSession(stateDir, result, asked)
 			var notes []string
 			for i := range result.Services {
 				if note := stageVerifyNote(result.Services[i].Hostname, before, after, session); note != "" {
@@ -156,7 +157,7 @@ func RegisterVerify(srv *mcp.Server, client platform.Client, fetcher platform.Lo
 		checkBox(ctx, result)
 		after := readStageVersions(ctx, client, projectID, stateDir, rt.MateEnabled, true)
 		session, _ := workflow.CurrentWorkSession(stateDir)
-		recordVerifyToWorkSession(stateDir, result)
+		recordVerifyToWorkSession(stateDir, result, asked)
 		resp := verifyResponse{
 			VerifyResult:     result,
 			WorkSessionState: sessionAnnotationsForRuntime(stateDir, rt),
@@ -584,18 +585,19 @@ func partsWithoutDevServerNote(ctx context.Context, ssh ops.SSHDeployer, rt runt
 }
 
 // recordVerifyToWorkSession records one service verify result as a WorkSession attempt.
-// Pass = summary "healthy" status; fail = first failing check detail.
+// Pass = summary "healthy" status; fail = first failing check detail. Its time is when the verify was asked for,
+// so one begun before a deploy landed does not vouch for that deploy.
 //
 // On failure the FailureClass is populated from the failing check's name —
 // `service_running` → FailureClassStart (container not up); HTTP-shape
 // checks → FailureClassVerify; everything else → FailureClassVerify as
 // the catch-all for verify-time failures.
-func recordVerifyToWorkSession(stateDir string, r *ops.VerifyResult) {
+func recordVerifyToWorkSession(stateDir string, r *ops.VerifyResult, asked time.Time) {
 	if r == nil {
 		return
 	}
 	attempt := workflow.VerifyAttempt{
-		AttemptedAt: time.Now().UTC().Format(time.RFC3339),
+		AttemptedAt: asked.UTC().Format(time.RFC3339),
 	}
 	// Auto-close counts a verify as passed when the service is operationally
 	// up — healthy, OR degraded only by a cosmetic http_root 4xx (REST API
@@ -656,12 +658,12 @@ func classifyVerifyFailure(r *ops.VerifyResult) topology.FailureClass {
 
 // recordVerifyAllToWorkSession records results for every service verified
 // by VerifyAllWithMeta. Each service appends one attempt.
-func recordVerifyAllToWorkSession(stateDir string, r *ops.VerifyAllResult) {
+func recordVerifyAllToWorkSession(stateDir string, r *ops.VerifyAllResult, asked time.Time) {
 	if r == nil {
 		return
 	}
 	for i := range r.Services {
-		recordVerifyToWorkSession(stateDir, &r.Services[i])
+		recordVerifyToWorkSession(stateDir, &r.Services[i], asked)
 	}
 }
 

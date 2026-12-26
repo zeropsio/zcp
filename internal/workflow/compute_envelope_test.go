@@ -299,6 +299,7 @@ func TestComputeEnvelope_ServiceDeployedFlag(t *testing.T) {
 
 			if tt.recordDeploy {
 				ws := NewWorkSession("p1", string(EnvContainer), "test", []string{tt.meta.Hostname})
+				ws.CreatedAt = fixedTime.Format(time.RFC3339)
 				if err := SaveWorkSession(dir, ws); err != nil {
 					t.Fatalf("SaveWorkSession: %v", err)
 				}

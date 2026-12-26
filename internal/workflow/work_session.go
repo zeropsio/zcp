@@ -127,6 +127,10 @@ var workSessionMu sync.Mutex
 // single-source-of-truth invariant (spec-work-session.md §7.5).
 var ErrHostnameOutOfScope = errors.New("hostname is not in work session scope")
 
+// ErrBegunBeforeTask is returned by RecordDeployAttempt for a deploy of a
+// service of the task that began before the task opened.
+var ErrBegunBeforeTask = errors.New("the deploy began before the open task")
+
 // inScope reports whether hostname is declared in ws.Services.
 func inScope(ws *WorkSession, hostname string) bool {
 	return slices.Contains(ws.Services, hostname)
@@ -301,7 +305,7 @@ func NewWorkSession(projectID, environment, intent string, services []string) *W
 // No-op when no work session exists.
 // Returns ErrHostnameOutOfScope when hostname is not declared in ws.Services.
 // An attempt begun before the session is an earlier task's: only the first
-// deploy it lands is marked.
+// deploy it lands is marked, and ErrBegunBeforeTask is returned.
 func RecordDeployAttempt(stateDir, hostname string, attempt DeployAttempt) error {
 	workSessionMu.Lock()
 	defer workSessionMu.Unlock()
@@ -313,14 +317,15 @@ func RecordDeployAttempt(stateDir, hostname string, attempt DeployAttempt) error
 	if ws == nil {
 		return nil
 	}
-	if BegunBefore(ws, attempt.AttemptedAt) {
-		if attempt.SucceededAt != "" {
-			_ = stampFirstDeployedAt(stateDir, hostname)
-		}
-		return nil
+	earlier := begunBefore(ws, attempt.AttemptedAt)
+	if earlier && attempt.SucceededAt != "" {
+		_ = stampFirstDeployedAt(stateDir, hostname)
 	}
 	if !inResolvedScope(stateDir, ws, hostname) {
 		return fmt.Errorf("%w: %q", ErrHostnameOutOfScope, hostname)
+	}
+	if earlier {
+		return fmt.Errorf("%w (%s)", ErrBegunBeforeTask, ws.CreatedAt)
 	}
 	if ws.Deploys == nil {
 		ws.Deploys = map[string][]DeployAttempt{}
@@ -354,9 +359,9 @@ func RecordDeployAttempt(stateDir, hostname string, attempt DeployAttempt) error
 	return SaveWorkSession(stateDir, ws)
 }
 
-// BegunBefore reports whether something begun at the time at precedes ws;
+// begunBefore reports whether something begun at the time at precedes ws;
 // false when either time does not read.
-func BegunBefore(ws *WorkSession, at string) bool {
+func begunBefore(ws *WorkSession, at string) bool {
 	begun, err := time.Parse(time.RFC3339, at)
 	if err != nil {
 		return false

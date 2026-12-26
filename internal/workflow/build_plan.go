@@ -192,11 +192,11 @@ func needsVerify(ws *WorkSessionSummary, host string) bool {
 //
 // Strict Before, so a same-RFC3339-second tie counts as CURRENT: timestamp
 // granularity is 1s, the legitimate verify-immediately-after-deploy order is
-// plausible, and the dangerous inverse (a verify completing within the same
+// plausible, and the dangerous inverse (a verify asked for within the same
 // second a multi-second build+poll returns) is vanishingly rare and self-heals
-// via a re-verify. Compares completion moments — .At is SucceededAt / PassedAt
-// via the envelope projection (deployAttemptsToInfo / verifyAttemptsToInfo),
-// never attempt-start. Both-zero .At (no parseable stamps) is not stale.
+// via a re-verify. Compares .At via the envelope projection
+// (deployAttemptsToInfo / verifyAttemptsToInfo): when the deploy landed and
+// when the verify was asked for. Both-zero .At (no parseable stamps) is not stale.
 func staleVerify(deploys, verifies []AttemptInfo) bool {
 	return lastAttempt(verifies).At.Before(lastAttempt(deploys).At)
 }

@@ -1138,3 +1138,20 @@ func TestVerify_Box_OrchestratorCheck(t *testing.T) {
 		})
 	}
 }
+
+// witness: internal/tools/verify.go | AttemptedAt: asked.UTC() → AttemptedAt: time.Now().UTC()
+func TestRecordVerify_BWVerifyTime_TakesTheTimeItWasAskedFor(t *testing.T) {
+	dir := t.TempDir()
+	if err := workflow.SaveWorkSession(dir, workflow.NewWorkSession("proj-1", string(workflow.EnvContainer), "ship it", []string{"app"})); err != nil {
+		t.Fatal(err)
+	}
+	asked := time.Date(2026, 12, 23, 4, 0, 0, 0, time.UTC)
+	recordVerifyAllToWorkSession(dir, &ops.VerifyAllResult{Services: []ops.VerifyResult{{Hostname: "app", Status: ops.StatusHealthy}}}, asked)
+	ws, err := workflow.CurrentWorkSession(dir)
+	if err != nil || len(ws.Verifies["app"]) != 1 {
+		t.Fatalf("session = %+v, %v", ws, err)
+	}
+	if got := ws.Verifies["app"][0].PassedAt; got != "2026-12-23T04:00:00Z" {
+		t.Errorf("passed at %s, want when it was asked for", got)
+	}
+}

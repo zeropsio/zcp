@@ -432,7 +432,7 @@ On invocation:
 ### 7.2 `zerops_verify`
 
 Same pattern. Records `verifies[hostname]`:
-- Per-check success → `verifies[hostname]` append `VerifyAttempt{PassedAt, Passed: true}`.
+- Per-check success → `verifies[hostname]` append `VerifyAttempt{PassedAt, Passed: true}`, `passedAt` being when the verify was asked for: one begun before a deploy landed does not vouch for it.
 - Failure → `Passed: false, Summary: reason`.
 
 `RecordVerifyAttempt` does NOT mutate ServiceMeta. `FirstDeployedAt` is stamped

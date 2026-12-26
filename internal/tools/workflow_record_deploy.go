@@ -175,17 +175,17 @@ func handleRecordDeploy(
 	// fails).
 	if firstAt != "" {
 		begun, landed := buildTimes(judged, time.Now())
-		if ws, err := workflow.CurrentWorkSession(stateDir); err == nil && ws != nil && workflow.BegunBefore(ws, begun) {
-			resp.Warnings = append(resp.Warnings,
-				fmt.Sprintf("record-deploy: this build began before the open task (%s), so it does not count as the task's deploy. Deploy the task's own change.", ws.CreatedAt))
-		}
 		recordErr := workflow.RecordDeployAttempt(stateDir, input.TargetService, workflow.DeployAttempt{
 			AttemptedAt:  begun,
 			SucceededAt:  landed,
 			Strategy:     "record-deploy",
 			AppVersionID: judged.ID,
 		})
-		if recordErr != nil && !errors.Is(recordErr, workflow.ErrHostnameOutOfScope) {
+		switch {
+		case errors.Is(recordErr, workflow.ErrBegunBeforeTask):
+			resp.Warnings = append(resp.Warnings,
+				fmt.Sprintf("record-deploy: this build began at %s, before the open task, so it does not count as the task's deploy. Deploy the task's own change.", begun))
+		case recordErr != nil && !errors.Is(recordErr, workflow.ErrHostnameOutOfScope):
 			resp.Warnings = append(resp.Warnings,
 				"record-deploy: meta stamp ok, work-session record-keeping failed: "+recordErr.Error())
 		}

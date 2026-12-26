@@ -995,6 +995,10 @@ func TestImport_ServiceSecrets_FollowTheNameRule(t *testing.T) {
       KEEP_TOKEN:
         value: t
         sensitive: false
+      EMPTY_SECRET: ""
+      EMPTY_TOKEN:
+        value: ""
+        sensitive: true
     envSecrets:
       DB_PASSWORD: s2
       LOG_LEVEL: info
@@ -1025,6 +1029,8 @@ func TestImport_ServiceSecrets_FollowTheNameRule(t *testing.T) {
 		"PORT_NAME":      nil,
 		"ADMIN_PASSWORD": true,
 		"LOG_LEVEL":      nil,
+		"EMPTY_SECRET":   nil,
+		"EMPTY_TOKEN":    nil,
 	} {
 		if got := sensitive(key); got != want {
 			t.Errorf("%s sensitive = %v, want %v (vault %v)", key, got, want, vault[key])

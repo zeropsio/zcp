@@ -285,6 +285,7 @@ func TestRecordDeployAttempt_StampsFirstDeployedAt(t *testing.T) {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
 	ws := NewWorkSession("p", "container", "deploy", []string{"appdev"})
+	ws.CreatedAt = "2026-04-19T08:00:00Z"
 	if err := SaveWorkSession(dir, ws); err != nil {
 		t.Fatalf("save: %v", err)
 	}
