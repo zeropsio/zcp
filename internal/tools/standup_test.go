@@ -1293,6 +1293,27 @@ func TestStandup_TheRuntimesAreReadAgainWhenTheWaitEnds(t *testing.T) {
 	})
 }
 
+// A call that ends while a runtime is being created has seen no runtime up, so
+// no pair of it is adopted.
+// witness: internal/tools/standup.go | return nil, ctx.Err() → return live, nil
+func TestStandup_SBCallEnd_ACallThatEndsInTheWaitNamesNoRuntime(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		client := upAtClient{Client: platform.NewMock(), start: time.Now(), upAt: time.Hour}
+		d := standupDeps{
+			batch:       batchDeployer{client: client, projectID: "p1"},
+			runtimeWait: standupRuntimeWait,
+			session:     newStandupPushes(func(context.Context) <-chan struct{} { return nil }),
+		}
+		ctx, stop := context.WithTimeout(t.Context(), 2*time.Second)
+		defer stop()
+		tier := workflow.MateTier{Pairs: []workflow.MateTierPair{{Dev: workflow.MateTierRuntime{Hostname: "appdev"}}}}
+		if live, err := d.awaitRuntimes(ctx, tier, nil); err == nil || live != nil {
+			t.Fatalf("live = %+v, %v; want the end of the call said", live, err)
+		}
+	})
+}
+
 // buildingClient is the platform while an earlier call's build of a stage is
 // still running: the process is live until it is first read, and from then on
 // the stage runs the code it built.

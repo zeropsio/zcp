@@ -720,7 +720,8 @@ func (s mainStage) look(ctx context.Context, d devGitDeps) (mainLook, error) {
 	case found.seen == seenAbsent:
 		at.seen = mainOther
 	default:
-		at.seen = mainEnded
+		// A version that gave way to another lacked no variable: what a person put there stays.
+		at.seen, at.gained = mainEnded, at.gained && found.seen == seenFailed
 		at.ended = fmt.Errorf("main's version %s does not run on %s (%s), which keeps the commit it runs until main moves",
 			found.id, s.svc.Name, cmp.Or(found.status.String(), "its build ended"))
 	}

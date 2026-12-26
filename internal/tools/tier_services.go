@@ -115,6 +115,11 @@ func addTierServices(ctx context.Context, client platform.Client, projectID, sta
 	}
 	// Until each runs the tier is not taken, so main's code that reads it waits.
 	for start := time.Now(); ; {
+		// Zerops takes a service it failed to create off the list again.
+		gone := slices.DeleteFunc(lacks(), func(host string) bool { return slices.Contains(created, host) })
+		if len(gone) > 0 {
+			return nil, fmt.Errorf("%s was being created beside this run and is not there any more: the next try creates it", strings.Join(gone, ", "))
+		}
 		i := slices.IndexFunc(live, func(svc platform.ServiceStack) bool {
 			return slices.Contains(listed, svc.Name) && !slices.Contains(taken, svc.Name) && svc.Status.Settling()
 		})
@@ -129,7 +134,11 @@ func addTierServices(ctx context.Context, client platform.Client, projectID, sta
 			return nil, ctx.Err()
 		case <-time.After(watch.LookPause(time.Since(start))):
 		}
-		if live, err = ops.ListProjectServicesDirect(ctx, client, projectID); err != nil {
+		look, err := ops.ListProjectServicesDirect(ctx, client, projectID)
+		switch {
+		case err == nil:
+			live = look
+		case ctx.Err() != nil || platform.ClassOf(err) != platform.ClassUnreachable:
 			return nil, fmt.Errorf("read the project's services: %w", err)
 		}
 	}
@@ -193,11 +202,17 @@ func writeHosts(path string, hosts []string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("record %s: %w", filepath.Base(path), err)
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	// Two runs may write at once, each its own file beside.
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
 		return fmt.Errorf("record %s: %w", filepath.Base(path), err)
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	_, err = tmp.Write(data)
+	if err = errors.Join(err, tmp.Close()); err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
 		return fmt.Errorf("record %s: %w", filepath.Base(path), err)
 	}
 	return nil

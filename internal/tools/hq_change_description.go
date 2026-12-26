@@ -1146,7 +1146,7 @@ func readBornStage(ctx context.Context, hqc hq.Client, appID string, state hq.Ma
 // reads beside its setup's once it is created: its tier entry's, and the calls
 // zcp gives it by its dev pool's setup (dev), as the change that brings the
 // stage declares them (stageCalls). This change brings it, by body, unless the
-// Draft it starts on or main (before) declares its setup already; an entry on
+// Draft it starts on or main (before) declares that setup already; an entry on
 // the recipe's main takes this change's calls too, since its hand-over writes
 // them there.
 func bornStageValues(ctx context.Context, deps ops.LeaseDeps, repo, before, body, dev string, at topology.StageRef, names wiring.Names, born bornReader) (stageGiven, error) {
@@ -1159,10 +1159,12 @@ func bornStageValues(ctx context.Context, deps ops.LeaseDeps, repo, before, body
 	}
 	given, err := givenBeside(ctx, deps, read.own)
 	given.unborn = true
+	// The pool's setup tells who brings the part, as it does for the Draft's tier (draftParts).
+	setup := cmp.Or(dev, at.SetupName)
 	switch {
-	case declaresSetup(read.under, at.SetupName):
+	case declaresSetup(read.under, setup):
 		body, given.comesWith = read.under, fmt.Sprintf("Draft #%d, which this one starts on,", read.base)
-	case !read.entry && declaresSetup(before, at.SetupName):
+	case !read.entry && declaresSetup(before, setup):
 		body, given.comesWith = before, defaultTrackedRef
 	}
 	maps.Copy(given.own, stageCalls(body, dev, at, names, given.own))

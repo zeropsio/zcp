@@ -280,6 +280,9 @@ func (c handoverCopy) callerRefusal(ctx context.Context, file, body, dev string,
 	way := fmt.Sprintf("Set it on the stage: zerops_env action=\"set\" serviceHostname=%q variables=[%s] sensitive=false.%s zcp writes each Preview, Stage and Production its own address there, which it cannot do in a hidden value.",
 		at.Hostname, strings.Join(set, ", "), taken)
 	switch {
+	case values.comesWith == defaultTrackedRef:
+		way = fmt.Sprintf("%s does not run yet: its code is on main, and it is created once a person merges the change of %q that adds its entry. Where none is open, zerops_workflow action=\"group-recipe\" proposes one. Hand this change over once %s runs, and the check then names the variable to set there.",
+			at.Hostname, hq.RecipeRepo, at.Hostname)
 	case values.comesWith != "":
 		way = fmt.Sprintf("%s does not run yet: it comes with %s and is created without a call this change adds. Hand this change over once %s runs, and the check then names the variable to set there.",
 			at.Hostname, values.comesWith, at.Hostname)

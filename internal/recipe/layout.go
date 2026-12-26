@@ -98,8 +98,11 @@ type Tier struct {
 // tier runs that service under — both "" for the project's own. Names is the
 // service of the Mate's project its value names and the tier does not run, ""
 // for a secret, and Beside the keys set beside it, as a sentence lists them.
+// Given says that the tier on main gives it a value, so only an environment
+// that holds it empty lacks one.
 type Unset struct {
 	Owner, Host, Key, Names, Beside string
+	Given                           bool
 }
 
 // ImportPath is the tier's import file, relative to the recipe root.

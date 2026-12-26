@@ -773,7 +773,7 @@ func (d standupDeps) awaitRuntimes(ctx context.Context, tier workflow.MateTier, 
 		select {
 		case <-waitCtx.Done():
 			if ctx.Err() != nil {
-				return live, nil
+				return nil, ctx.Err()
 			}
 			return d.liveServices(ctx)
 		case <-wakes:

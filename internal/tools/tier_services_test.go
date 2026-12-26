@@ -87,6 +87,10 @@ type besideImport struct {
 	during  []platform.ServiceStack
 	looks   int
 	refused bool
+	// lost is a look Zerops does not answer; gone, that the other run's services
+	// fail and leave the list.
+	lost int
+	gone bool
 }
 
 func (c *besideImport) ImportServices(ctx context.Context, project, content string) (*platform.ImportResult, error) {
@@ -108,6 +112,12 @@ func (c *besideImport) ListServicesDirect(ctx context.Context, _ string) ([]plat
 	if c.refused {
 		c.looks++
 	}
+	if c.lost > 0 && c.looks == c.lost {
+		return nil, &platform.PlatformError{Code: platform.ErrAPITimeout, Message: "no answer"}
+	}
+	if c.gone && c.looks > 2 {
+		return nil, nil
+	}
 	for i := range live {
 		if c.looks > 3 {
 			live[i].Status = platform.ReadServiceStatus("ACTIVE")
@@ -122,6 +132,8 @@ func (c *besideImport) ListServicesDirect(ctx context.Context, _ string) ([]plat
 //
 // witness: internal/tools/tier_services.go | if len(left) == len(gained) { → if true {
 // witness: internal/tools/tier_services.go | time.Since(start) > tierServiceWait → true
+// witness: internal/tools/tier_services.go | if len(gone) > 0 { → if false {
+// witness: internal/tools/tier_services.go | case ctx.Err() != nil || platform → case true || platform
 func TestAddTierServices_MRServicesBeside_TheRunThatComesSecondTakesTheOthersService(t *testing.T) {
 	t.Parallel()
 	const tier = "project:\n  name: shop\nservices:\n  - hostname: cache\n    type: valkey:single@7\n    mode: NON_HA\n  - hostname: queue\n    type: valkey:single@7\n    mode: NON_HA\n"
@@ -133,15 +145,19 @@ func TestAddTierServices_MRServicesBeside_TheRunThatComesSecondTakesTheOthersSer
 		name    string
 		during  []platform.ServiceStack
 		created []string
+		lost    int
+		gone    bool
 	}{
-		{"the other creates both", []platform.ServiceStack{creating("cache"), creating("queue")}, nil},
-		{"the other creates the cache alone", []platform.ServiceStack{creating("cache")}, []string{"queue"}},
+		{"the other creates both", []platform.ServiceStack{creating("cache"), creating("queue")}, nil, 0, false},
+		{"the other creates the cache alone", []platform.ServiceStack{creating("cache")}, []string{"queue"}, 0, false},
+		{"one look goes unanswered", []platform.ServiceStack{creating("cache"), creating("queue")}, nil, 2, false},
+		{"the other fails to create them", []platform.ServiceStack{creating("cache"), creating("queue")}, nil, 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				client := &besideImport{Mock: platform.NewMock().WithProject(&platform.Project{ID: "project"}).
-					WithImportResult(&platform.ImportResult{ProjectID: "project"}), during: tc.during}
+					WithImportResult(&platform.ImportResult{ProjectID: "project"}), during: tc.during, lost: tc.lost, gone: tc.gone}
 				stateDir := t.TempDir()
 				path := filepath.Join(stateDir, hqStateDir, tierServicesFile)
 				if err := writeHosts(path, []string{}); err != nil {
@@ -150,6 +166,13 @@ func TestAddTierServices_MRServicesBeside_TheRunThatComesSecondTakesTheOthersSer
 
 				created, err := addTierServices(t.Context(), client, "project", stateDir, "", tier)
 
+				if tc.gone {
+					data, readErr := os.ReadFile(path)
+					if err == nil || !strings.Contains(err.Error(), "cache, queue") || readErr != nil || string(data) != "[]" {
+						t.Errorf("answered %v and recorded %s (%v), want the services named and the record left for the next try", err, data, readErr)
+					}
+					return
+				}
 				if err != nil || !slices.Equal(created, tc.created) {
 					t.Fatalf("created %q (%v), want %q", created, err, tc.created)
 				}

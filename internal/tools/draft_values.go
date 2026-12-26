@@ -1085,7 +1085,7 @@ func (w *draftWrite) mendWords() string {
 			case m.Rest:
 				line += ": this Draft takes that address out and keeps the others."
 			case m.Public:
-				line += ": this Draft takes it out, and nobody is asked for one."
+				line += ": this Draft leaves it empty, and nobody is asked for one."
 			default:
 				line += ": this Draft takes it out."
 			}
@@ -1157,6 +1157,7 @@ func (w *draftWrite) tier(comp groupRecipeComposition, t valueTier, names draftN
 				continue
 			}
 			told := toldValue{entry: entry, tier: t.path, unset: host == "" && slices.Contains(byHand, key)}
+			told.nothing = !told.unset && bundle.TierVaultValue(edited.body, host, key) == ""
 			if at := slices.IndexFunc(comp.tierToSet[t.path], func(u recipe.Unset) bool { return u.Host == host && u.Key == key }); told.unset && at >= 0 {
 				told.names = comp.tierToSet[t.path][at].Names
 			}

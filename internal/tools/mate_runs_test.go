@@ -892,7 +892,7 @@ func TestPreviewPass_MRWakeDraft_ADraftWhosePoolDidNotWakeIsSaidNotStarted(t *te
 }
 
 // witness: internal/tools/preview_pass.go | if !born && !at.gained { → if false {
-// witness: internal/tools/preview_pass.go | at.seen = mainEnded → at.seen = mainOther
+// witness: internal/tools/preview_pass.go | at.seen, at.gained = mainEnded, → at.seen, at.gained = mainOther,
 // witness: internal/tools/preview_pass.go | || slices.Contains(done, stage.Hostname) { → {
 // witness: internal/tools/preview_pass.go | if topology.VersionBuiltFrom(running.Name, s.main) { → if topology.AppVersionCommit(running.Name) == s.main {
 // witness: internal/ops/version_name.go | if processes, err = client.GetProjectProcessesDirect(ctx, projectID); err != nil { → if err == nil {

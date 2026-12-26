@@ -21,7 +21,7 @@ import (
 // SMTP_PASSWORD alone; HQ reads none of
 // stage's keys, so Stage's step keeps every value; a tier whose values are
 // all held, api's own LOG_LEVEL by the Shared one it reads, asks for nothing.
-// witness: internal/ops/bundle/group_env.go | if len(held) == 0 || slices.ContainsFunc(held, lacks) { → if true || slices.ContainsFunc(held, lacks) {
+// witness: internal/ops/bundle/group_env.go | if len(held) == 0 && !u.Given || slices.ContainsFunc(held, lacks) { → if true || slices.ContainsFunc(held, lacks) {
 // witness: internal/ops/bundle/group_env.go | return "", hasKey(held[""].Keys, key) → return "", false
 func TestRecipeToSetSteps_RPToSet_AsksOnlyForWhatTheEnvironmentLacks(t *testing.T) {
 	// non-parallel: the Mate's identity and profile are the process environment.
