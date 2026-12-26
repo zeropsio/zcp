@@ -122,8 +122,9 @@ const (
 // handoverPressOf reads what the handover started from HQ's standing of the
 // change before it (before, nil when the Mate's state named none) and in the
 // handover's answer: an Acceptance the Draft did not have before the write
-// was opened by it.
-func handoverPressOf(before *hq.MateChange, answer hq.Change) handoverPress {
+// was opened by it. Added work that ended the acceptance itself (scope) starts
+// nothing: acceptEndedWords says it.
+func handoverPressOf(scope string, before *hq.MateChange, answer hq.Change) handoverPress {
 	draftKind := func(s hq.ChangeStanding) string {
 		if s.Draft == nil {
 			return ""
@@ -131,6 +132,8 @@ func handoverPressOf(before *hq.MateChange, answer hq.Change) handoverPress {
 		return s.Draft.Kind
 	}
 	switch {
+	case scope == hq.ScopeAdded && before != nil && before.ProtectsAcceptance():
+		return pressedNothing
 	case draftKind(answer.Standing) == hq.DraftAccepting && (before == nil || draftKind(before.Standing) != hq.DraftAccepting):
 		return pressedAccept
 	case draftKind(answer.Standing) == hq.DraftReady && answer.Standing.Draft.Note == hq.DraftNoteAfterFailure:
@@ -898,7 +901,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	}
 	result.Handover = answer.Handover
 	before, _ := state.Change(number)
-	result.pressed = handoverPressOf(before, answer)
+	result.pressed = handoverPressOf(ask.Scope, before, answer)
 	result.testedAfterAccept = anyOnGitHub(state, ask.Heads)
 	step, current, copies := readHandoverStep(ctx, deps, hqc, target, workcopy, func() *hq.MateState { return &state })
 	var heard *hq.MateChange

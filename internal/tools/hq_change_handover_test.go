@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -555,19 +556,23 @@ func TestDescribeChange_HCHandover_SendsTheHeadsAndReadsTheAcknowledgement(t *te
 // builds with no person's press; once the failed builds ended that Accept, it
 // says the repair waits for the person's. An Acceptance the Draft already had
 // before the handover is no press of the handover's.
-// witness: internal/tools/hq_change_description.go | result.pressed = handoverPressOf(before, answer) → result.pressed = handoverPressOf(before, hq.Change{})
+// witness: internal/tools/hq_change_description.go | result.pressed = handoverPressOf(ask.Scope, before, answer) → result.pressed = handoverPressOf(ask.Scope, before, hq.Change{})
 // witness: internal/tools/hq_change_description.go | && (before == nil || draftKind(before.Standing) != hq.DraftAccepting) → && true
 // witness: internal/tools/hq_change_description.go | case r.pressed == pressedAfterFailure && r.Handover != nil: → case false:
+// witness: internal/tools/hq_change_description.go | case scope == hq.ScopeAdded && before != nil && before.ProtectsAcceptance(): → case false:
 func TestDescribeChange_RPRepair_TheRepairsHandoverSaysItBuildsAgain(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, before, answer string
+		added                bool
 		want, never          []string
 	}{
 		{name: "a kept acceptance builds the repair", before: "draft.failed", answer: "draft.accepting.building",
 			want: []string{"handed over at", "HQ accepted it again in this handover", "builds with no person's press"}, never: []string{"Tell the author", "waits for the person's"}},
 		{name: "an ended acceptance waits for the person", before: "draft.failed", answer: "draft.ready.after-failure",
 			want: []string{"handed over at", "ended the acceptance they kept", "waits for the person's", "tell the author"}, never: []string{"accepted it again"}},
+		{name: "added work ends a kept acceptance", before: "draft.failed", answer: "draft.ready.after-failure", added: true,
+			want: []string{"This added work ended the acceptance"}, never: []string{"failed builds", "accepted it again"}},
 		{name: "an acceptance from before the handover", before: "draft.accepting.building", answer: "draft.accepting.building",
 			never: []string{"accepted it again", "waits for the person's"}},
 	} {
@@ -577,8 +582,12 @@ func TestDescribeChange_RPRepair_TheRepairsHandoverSaysItBuildsAgain(t *testing.
 				return previewTestAnswer(withStanding(t, hqtest.Change(t, "edit.handover"), tc.answer)), nil
 			})
 			state := hqtest.DraftState("code")
-			rig.d.rt.HQ.HTTP.(*stateAnswerHQ).set(strings.Replace(state, `"previewBuild":null`, `"standing":`+hqtest.Standing(t, tc.before)+`,"previewBuild":null`, 1))
-			body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Repairs the item count.", "handover": true, "handoverScope": hq.ScopeRepair})
+			rig.d.rt.HQ.HTTP.(*stateAnswerHQ).set(strings.Replace(state, `"previewBuild":null`, `"standing":`+hqtest.Standing(t, tc.before)+`,"acceptKept":`+strconv.FormatBool(tc.added)+`,"previewBuild":null`, 1))
+			scope := hq.ScopeRepair
+			if tc.added {
+				scope = hq.ScopeAdded
+			}
+			body, failed := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Repairs the item count.", "handover": true, "handoverScope": scope})
 			var answer changeDescriptionResult
 			if err := json.Unmarshal([]byte(body), &answer); err != nil || failed || answer.Handover == nil {
 				t.Fatalf("repair handover = %s, want HQ's acknowledgement", body)
