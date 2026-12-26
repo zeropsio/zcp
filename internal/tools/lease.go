@@ -649,7 +649,7 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 		calls := handedCallsOf(ctx)
 		joined, started = join.into(ctx, deps.StateDir, calls.codeBase(), change.Leases[0]), calls.startEnd()
 	}
-	next := joinNext(joined, takenLeaseWords(deps.StateDir, change.Leases), idleTakeWords(idle), mateTookWords(took), waits, leaseAcquireNext(change.Leases, change.Rewired, rt.MateEnabled), leaseContainersNext(ctx, deps, rt.MateEnabled, change.Leases), leaseRewireNext(change.Rewired), leaseHandoverStep(ctx, deps, httpClient, rt, change.Leases),
+	next := joinNext(joined, takenLeaseWords(deps.StateDir, change.Leases), idleTakeWords(idle), mateTookWords(took), waits, leaseAcquireNext(change.Leases, change.Rewired, rt.MateEnabled), leaseOwnRowsNext(ctx, deps, rt.MateEnabled, change.Leases), leaseContainersNext(ctx, deps, rt.MateEnabled, change.Leases), leaseRewireNext(change.Rewired), leaseHandoverStep(ctx, deps, httpClient, rt, change.Leases),
 		strings.Join(acquiredCallers(ctx, draftCallersFor(deps, httpClient, rt), work, change.Leases), " "))
 	return jsonResult(leaseToolResult{
 		Action: input.Action, Leases: change.Leases, Rewired: change.Rewired, Placed: change.Placed,
