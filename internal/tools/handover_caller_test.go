@@ -19,7 +19,6 @@ import (
 // witness: internal/tools/handover_preview.go | delete(calls, at.Hostname) → delete(calls, "")
 // witness: internal/tools/handover_preview.go | drop(setupCalls(body, at.SetupName, names)) → drop(nil)
 // witness: internal/tools/handover_preview.go | drop(setupCalls(before, dev, names)) → drop(setupCalls(before[:0], dev, names))
-// witness: internal/tools/handover_preview.go | for _, part := range names.PointsAt(value) { → for _, part := range names.PointsAt(value[:0]) {
 // witness: internal/tools/hq_change_description.go | for _, row := range shared { → for _, row := range shared[:0] {
 // witness: internal/tools/handover_preview.go | name = "<NAME>" → name += ""
 // witness: internal/tools/hq_change_description.go | if err := added.callerRefusal( → if err := held.callerRefusal(

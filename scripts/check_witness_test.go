@@ -259,7 +259,7 @@ func TestUnbuildable_WRBuild_NamesTheCompilersErrorAndKeepsTheRest(t *testing.T)
 	}
 }
 
-// witness: scripts/check-witness.go | return len(items) - len(missed) - len(notes), append(problems, missed...), notes, err → return len(items), append(problems, missed...), notes, err
+// witness: scripts/check-witness.go | return len(items) - len(missed) - len(skipped), slices.Concat → return len(items) - len(skipped), slices.Concat
 func TestReplayFiles_WRFile_CaughtUncompiledAndStaleWitnessesOfAnUncommittedFile(t *testing.T) {
 	root := fixtureModule(t)
 	write(t, root, "calc/calc_test.go", `package calc
@@ -282,7 +282,7 @@ func TestStale(t *testing.T) {}
 // witness: calc/calc.go | return n * 2 → return n * 4
 func TestMissed(t *testing.T) {}
 `)
-	caught, problems, _, err := repo{root: root}.replayFiles(t.Context(), []string{"calc/calc_test.go"})
+	caught, problems, err := repo{root: root}.replayFiles(t.Context(), map[string][]int{"calc/calc_test.go": nil})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,6 +291,101 @@ func TestMissed(t *testing.T) {}
 		!strings.Contains(problems[1], "TestUncompiled witness") || !strings.Contains(problems[1], "the mutation does not compile: calc.go:5:33: ") ||
 		!strings.Contains(problems[2], "TestMissed witness") || !strings.Contains(problems[2], "the mutation does not fail the case") {
 		t.Fatalf("want one caught, then the stale, the uncompiled and the missed one named, got %d and %q", caught, problems)
+	}
+}
+
+// witness: scripts/check-witness.go | if slices.Contains(lines, line) { → if len(lines) > 0 {
+// witness: scripts/check-witness.go | if !found[line] { → if false {
+func TestReplayFiles_WROne_OnlyTheNamedWitnessCommentIsCheckedAndReplayed(t *testing.T) {
+	root := fixtureModule(t)
+	write(t, root, "calc/calc_test.go", `package calc
+
+import "testing"
+
+// witness: calc/calc.go | return n * 2 → return n * 3
+// witness: calc/calc.go | n * 2 → n + n
+func TestTwo(t *testing.T) {
+	if Double(1) != 2 {
+		t.Fatal("wrong double")
+	}
+}
+
+// witness: calc/calc.go | return n * 9 → return n
+func TestStale(t *testing.T) {}
+`)
+	for _, tt := range []struct {
+		line, caught  int
+		problem, fail string
+	}{
+		{line: 5, caught: 1},
+		{line: 6, problem: "n * 2 → n + n\" is not witnessed: the mutation does not fail the case"},
+		{line: 7, fail: "calc/calc_test.go:7 holds no witness comment of a case"},
+	} {
+		caught, problems, err := repo{root: root}.replayFiles(t.Context(), map[string][]int{"calc/calc_test.go": {tt.line}})
+		if tt.fail != "" {
+			if err == nil || !strings.Contains(err.Error(), tt.fail) {
+				t.Errorf("line %d: want the error %q, got %v", tt.line, tt.fail, err)
+			}
+			continue
+		}
+		if err != nil || caught != tt.caught || (tt.problem == "") != (len(problems) == 0) || len(problems) > 1 || !strings.Contains(strings.Join(problems, ""), tt.problem) {
+			t.Errorf("line %d: want %d caught and the problem %q, got %d, %q, %v", tt.line, tt.caught, tt.problem, caught, problems, err)
+		}
+	}
+}
+
+// witness: scripts/check-witness.go | slices.Concat(problems, missed, skipped) → slices.Concat(problems, missed)
+// witness: scripts/check-witness.go | g.replay(ctx, items, false) → g.replay(ctx, items, true)
+func TestReplayFiles_WRSkip_ASkippedCaseIsAProblemAndAShortSkipIsReplayed(t *testing.T) {
+	root := fixtureModule(t)
+	write(t, root, "calc/calc_test.go", `package calc
+
+import "testing"
+
+// witness: calc/calc.go | return n * 2 → return n * 3
+func TestSkips(t *testing.T) { t.Skip() }
+
+// witness: calc/calc.go | return n * 2 → return n * 4
+func TestLong(t *testing.T) {
+	if testing.Short() {
+		t.Skip()
+	}
+	if Double(1) != 2 {
+		t.Fatal("wrong double")
+	}
+}
+`)
+	caught, problems, err := repo{root: root}.replayFiles(t.Context(), map[string][]int{"calc/calc_test.go": nil})
+	if err != nil || caught != 1 || len(problems) != 1 || !strings.Contains(problems[0], "TestSkips") || !strings.HasSuffix(problems[0], "not replayed: the case skips.") {
+		t.Fatalf("want TestLong caught and TestSkips a problem, got %d, %q, %v", caught, problems, err)
+	}
+}
+
+// witness: scripts/check-witness.go | func(b string) bool { return within(e.test, b) || within(b, e.test) } → func(b string) bool { return false }
+// witness: scripts/check-witness.go | if labGitErrorLine.MatchString(e.text) { → if false {
+func TestFailure_WRGit_WhatFollowsAnUnrecordedGitStepIsNoAssertion(t *testing.T) {
+	const unrecorded, asserted = "lab_git_test.go:678: lab git: no recorded answer for git show", "a_test.go:9: want the entry"
+	for _, tt := range []struct {
+		name   string
+		errors []testError
+		text   string
+		missed bool
+	}{
+		{"asserted", []testError{{"TestA/x", asserted}}, asserted, false},
+		{"git alone", []testError{{"TestA/x", unrecorded}}, unrecorded, true},
+		{"git, then its case", []testError{{"TestA/x", unrecorded}, {"TestA/x", asserted}}, unrecorded, true},
+		{"git of the parent, then its subtest", []testError{{"TestA", unrecorded}, {"TestA/x", asserted}}, unrecorded, true},
+		{"asserted, then git", []testError{{"TestA/x", asserted}, {"TestA/x", unrecorded}}, asserted, false},
+		{"git of a sibling", []testError{{"TestA/x", unrecorded}, {"TestA/y", asserted}}, asserted, false},
+		{"another case", []testError{{"TestAb", unrecorded}, {"TestA", asserted}}, asserted, false},
+	} {
+		if text, missed := (testRun{errors: tt.errors}).failure("TestA"); text != tt.text || missed != tt.missed {
+			t.Errorf("%s: got %q, %t, want %q, %t", tt.name, text, missed, tt.text, tt.missed)
+		}
+	}
+	lab, err := os.ReadFile("../internal/tools/lab_git_test.go")
+	if err != nil || !strings.Contains(string(lab), `Errorf("`+labGitError+"no recorded answer for") {
+		t.Fatalf("want the lab to open its errors with %q, %v", labGitError, err)
 	}
 }
 

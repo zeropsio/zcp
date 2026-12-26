@@ -6,7 +6,7 @@
 // deleted file a `Drops-test-file: <path>` trailer.
 //
 //	go run scripts/check-witness.go --base <rev> [--head <rev>] [--compile] [--replay] [--units]
-//	go run scripts/check-witness.go replay <test file>...
+//	go run scripts/check-witness.go replay <test file>[:<line>]...
 //
 // It checks a range: a commit about to be made (.githooks/commit-msg), a pushed
 // range (scripts/witness-check.sh in pre-push), a landing (scripts/gate), and CI's.
@@ -17,7 +17,9 @@
 // which a plain `go test` never runs, get the static checks only.
 // With --units, new untagged top-level cases must map to a unit ID.
 //
-// The replay form proves every witness of the named files as they are on disk, committed or not.
+// The replay form proves every witness of the named files as they are on disk, committed or not;
+// a line names one witness comment, and only that one is checked and replayed. Unlike --replay it
+// also runs the cases that skip under -short, and a skipped case is a problem.
 package main
 
 import (
@@ -100,6 +102,8 @@ type testCase struct {
 	// own witnesses sit directly above the case; witnesses adds the
 	// enclosing cases' ones, which cover every subtest declared inside.
 	own, witnesses []string
+	// ownLines holds the source line of each own witness.
+	ownLines []int
 	// suite marks a case declaring literal subtests: they are its cases.
 	suite bool
 	line  int
@@ -122,6 +126,32 @@ func (f testFile) witnessLines() map[string]bool {
 		}
 	}
 	return lines
+}
+
+// only is f with the witness comments at the given lines and no other; it refuses a line that holds
+// no witness comment of a case.
+func (f testFile) only(file string, lines []int) (testFile, error) {
+	kept, found := f, map[int]bool{}
+	kept.cases = nil
+	for _, c := range f.cases {
+		var own []string
+		var at []int
+		for i, line := range c.ownLines {
+			if slices.Contains(lines, line) {
+				own, at, found[line] = append(own, c.own[i]), append(at, line), true
+			}
+		}
+		if len(own) > 0 {
+			c.own, c.witnesses, c.ownLines = own, own, at
+			kept.cases = append(kept.cases, c)
+		}
+	}
+	for _, line := range lines {
+		if !found[line] {
+			return testFile{}, fmt.Errorf("%s:%d holds no witness comment of a case: name the line of a `%s` comment", file, line, strings.TrimSpace(witnessMarker))
+		}
+	}
+	return kept, nil
 }
 
 // subtestName mirrors the testing package's rewrite of a t.Run name.
@@ -226,22 +256,22 @@ func collectCases(file string, src []byte) (testFile, error) {
 			}
 		}
 	}
-	witnessesAbove := func(line int) []string {
-		var found []string
+	witnessesAbove := func(line int) (found []string, lines []int) {
 		for l := line - 1; ; l-- {
 			text, ok := comments[l]
 			if !ok {
-				return found
+				return found, lines
 			}
 			if trimmed := strings.TrimLeft(text, " \t"); strings.HasPrefix(trimmed, "witness: ") {
 				found = append([]string{strings.TrimRight(trimmed[len("witness: "):], " \t")}, found...)
+				lines = append([]int{l}, lines...)
 			}
 		}
 	}
 	var visit func(body ast.Node, parent int, inherited []string)
 	add := func(title string, line int, inherited []string) int {
-		own := witnessesAbove(line)
-		result.cases = append(result.cases, testCase{title: title, own: own,
+		own, ownLines := witnessesAbove(line)
+		result.cases = append(result.cases, testCase{title: title, own: own, ownLines: ownLines,
 			witnesses: append(slices.Clone(own), inherited...), line: line})
 		return len(result.cases) - 1
 	}
@@ -691,11 +721,15 @@ type testEvent struct {
 	Action string `json:"action"`
 	Test   string `json:"test"`
 	Output string `json:"output"`
+	// OutputType is "error" on the first line a case reports with Error or Fatal.
+	OutputType string `json:"outputType"`
 }
 
 type runner struct {
 	root string
 	env  []string
+	// short runs the cases with -short, where one that skips is not replayed.
+	short bool
 	// bound is a mutated run's -timeout from its package's unmutated wall time (hungBound).
 	bound func(unmutated time.Duration) time.Duration
 	// cacheProg is the GOCACHEPROG argv of a mutated run without its own directory (serveCache);
@@ -707,6 +741,7 @@ type runner struct {
 // time and whether its test binary ended itself at -timeout.
 type testRun struct {
 	actions map[string]string
+	errors  []testError
 	output  string
 	wall    time.Duration
 	hung    bool
@@ -731,12 +766,50 @@ var timedOut = []string{"panic: test timed out after ", "*** Test killed with "}
 
 func (t testRun) failedWithin(title string) bool {
 	for test, action := range t.actions {
-		if action == "fail" && (test == title || strings.HasPrefix(test, title+"/")) {
+		if action == "fail" && within(test, title) {
 			return true
 		}
 	}
 	return false
 }
+
+func within(test, title string) bool {
+	return test == title || strings.HasPrefix(test, title+"/")
+}
+
+// testError is what a case reported with Error or Fatal, in the run's order.
+type testError struct{ test, text string }
+
+// labGitError opens an error of the fake HQ lab (internal/tools/lab_git_test.go): the run asked git
+// for something the case's recording does not hold.
+const labGitError = "lab git: "
+
+var labGitErrorLine = regexp.MustCompile(`^\S+\.go:\d+: ` + regexp.QuoteMeta(labGitError))
+
+// failure is what failed the case: its first assertion, or the panic that ended it. missed is true
+// when the lab's recording failed it instead: what a case asserts after an unrecorded git step tells
+// nothing about the mutation.
+func (t testRun) failure(title string) (text string, missed bool) {
+	var broken []string
+	for _, e := range t.errors {
+		if !within(e.test, title) {
+			continue
+		}
+		if labGitErrorLine.MatchString(e.text) {
+			broken, text = append(broken, e.test), cmp.Or(text, e.text)
+			continue
+		}
+		if !slices.ContainsFunc(broken, func(b string) bool { return within(e.test, b) || within(b, e.test) }) {
+			return e.text, false
+		}
+	}
+	if len(broken) > 0 {
+		return text, true
+	}
+	return panicLine.FindString(t.output), false
+}
+
+var panicLine = regexp.MustCompile(`(?m)^panic: .*$`)
 
 // compilerError is the first compiler error the run printed, after ": ", or "".
 func (t testRun) compilerError() string {
@@ -762,7 +835,10 @@ func (t testRun) tail(lines int) string {
 // there instead of the shared cache; a timeout of 0 leaves go test's default.
 func (r runner) goTest(ctx context.Context, pkg, pattern, overlay, cache string, timeout time.Duration) (testRun, error) {
 	// CI vets every package on main; a replay reads only its case's verdict.
-	args := []string{"test", "-vet=off", "-short", "-count=1", "-json", "-run", pattern}
+	args := []string{"test", "-vet=off", "-count=1", "-json", "-run", pattern}
+	if r.short {
+		args = append(args, "-short")
+	}
 	if timeout > 0 {
 		args = append(args, "-timeout", timeout.String())
 	}
@@ -798,6 +874,9 @@ func (r runner) goTest(ctx context.Context, pkg, pattern, overlay, cache string,
 			continue
 		}
 		text.WriteString(event.Output)
+		if event.OutputType == "error" {
+			run.errors = append(run.errors, testError{event.Test, strings.TrimSpace(event.Output)})
+		}
 		if event.Test != "" && (event.Action == "pass" || event.Action == "fail" || event.Action == "skip") {
 			run.actions[event.Test] = event.Action
 		}
@@ -848,7 +927,11 @@ func (r runner) replay(ctx context.Context, items []replayItem) (problems, notes
 		switch unmutated[pkg].actions[item.title] {
 		case "pass":
 		case "skip":
-			notes = append(notes, where+" not replayed: the case skips under -short.")
+			why := "the case skips"
+			if r.short {
+				why += " under -short"
+			}
+			notes = append(notes, where+" not replayed: "+why+".")
 			continue
 		case "":
 			problems = append(problems, where+": the unmutated run does not run the case"+unmutated[pkg].compilerError()+".")
@@ -870,7 +953,14 @@ func (r runner) replay(ctx context.Context, items []replayItem) (problems, notes
 			continue
 		}
 		if run.failedWithin(item.title) {
-			fmt.Fprintf(os.Stderr, "check-witness: replayed red: %s\n", where)
+			failure, missed := run.failure(item.title)
+			if missed {
+				problems = append(problems, fmt.Sprintf(
+					"%s is not witnessed: the mutation asks git for what the recording does not hold, which is no assertion of the case (%s=live replays it on real git): %s",
+					where, labGitEnv, failure))
+				continue
+			}
+			fmt.Fprintf(os.Stderr, "check-witness: replayed red: %s by %s\n", where, cmp.Or(failure, "no message"))
 			continue
 		}
 		problems = append(problems, fmt.Sprintf(
@@ -911,7 +1001,7 @@ func (r runner) mutated(ctx context.Context, scratch, pkg string, item replayIte
 	if err := os.WriteFile(copied, changed, info.Mode().Perm()); err != nil {
 		return testRun{}, fmt.Errorf("replay mutate owner: %w", err)
 	}
-	copyRunner := runner{root: tree, env: r.env, cacheProg: r.cacheProg, bound: r.bound}
+	copyRunner := runner{root: tree, env: r.env, short: r.short, cacheProg: r.cacheProg, bound: r.bound}
 	overlay, err := copyRunner.overlay(scratch, item, map[string][]byte{})
 	if err != nil {
 		return testRun{}, err
@@ -1434,10 +1524,14 @@ func (g repo) replayable(ctx context.Context, head string, items []replayItem) e
 }
 
 const usage = "usage: check-witness --base <rev> [--head <rev>] [--via <rev>]... [--compile] [--replay] [--units]\n" +
-	"       check-witness replay <test file> [<test file>]"
+	"       check-witness replay <test file>[:<line of a witness comment>] [<test file>[:<line>]]"
 
-// replay runs the items' cases under their mutations in the repository's working tree.
-func (g repo) replay(ctx context.Context, items []replayItem) (problems, notes []string, err error) {
+// labGitEnv chooses the fake HQ lab's git (internal/tools/lab_git_test.go).
+const labGitEnv = "ZCP_LAB_GIT"
+
+// replay runs the items' cases under their mutations in the repository's working tree; short runs
+// them with -short.
+func (g repo) replay(ctx context.Context, items []replayItem, short bool) (problems, notes []string, err error) {
 	if len(items) == 0 {
 		return nil, nil, nil
 	}
@@ -1450,31 +1544,41 @@ func (g repo) replay(ctx context.Context, items []replayItem) (problems, notes [
 		name, _, _ := strings.Cut(kv, "=")
 		return slices.Contains(strings.Fields(local), name)
 	})
+	// A case under a mutation never writes its recording.
+	if os.Getenv(labGitEnv) == "record" {
+		env = append(env, labGitEnv+"=replay")
+	}
 	cacheProg, err := mutantCache(ctx, env)
 	if err != nil {
 		return nil, nil, err
 	}
-	return runner{root: g.root, env: env, cacheProg: cacheProg, bound: hungBound}.replay(ctx, items)
+	return runner{root: g.root, env: env, short: short, cacheProg: cacheProg, bound: hungBound}.replay(ctx, items)
 }
 
-// replayFiles replays every witness of the named test files, read with their owners from disk (WR-FILE).
-// Files are relative to the repository's root; caught counts the witnesses whose mutation failed the case.
-func (g repo) replayFiles(ctx context.Context, files []string) (caught int, problems, notes []string, err error) {
+// replayFiles replays the witness comments at the given lines of each named test file, or all of them
+// where it gives none, read with their owners from disk (WR-FILE, WR-ONE). Files are relative to the
+// repository's root; caught counts the witnesses whose mutation failed the case.
+func (g repo) replayFiles(ctx context.Context, files map[string][]int) (caught int, problems []string, err error) {
 	in := input{head: map[string]testFile{}, owner: func(owner string) ([]byte, bool) {
 		src, err := os.ReadFile(filepath.Join(g.root, filepath.FromSlash(owner)))
 		return src, err == nil
 	}}
-	for _, file := range files {
+	for _, file := range sortedKeys(files) {
 		if !isTestFile(file) {
-			return 0, nil, nil, fmt.Errorf("%s is not a _test.go file", file)
+			return 0, nil, fmt.Errorf("%s is not a _test.go file", file)
 		}
 		src, err := os.ReadFile(filepath.Join(g.root, filepath.FromSlash(file)))
 		if err != nil {
-			return 0, nil, nil, fmt.Errorf("test file: %w", err)
+			return 0, nil, fmt.Errorf("test file: %w", err)
 		}
 		parsed, err := collectCases(file, src)
 		if err != nil {
-			return 0, nil, nil, err
+			return 0, nil, err
+		}
+		if lines := files[file]; len(lines) > 0 {
+			if parsed, err = parsed.only(file, lines); err != nil {
+				return 0, nil, err
+			}
 		}
 		in.head[file] = parsed
 		if parsed.live {
@@ -1490,19 +1594,27 @@ func (g repo) replayFiles(ctx context.Context, files []string) (caught int, prob
 	unbuilt, items, err := unbuildable(ctx, g.root, items)
 	problems = append(problems, unbuilt...)
 	if err != nil {
-		return 0, problems, nil, err
+		return 0, problems, err
 	}
-	missed, notes, err := g.replay(ctx, items)
-	return len(items) - len(missed) - len(notes), append(problems, missed...), notes, err
+	missed, skipped, err := g.replay(ctx, items, false)
+	return len(items) - len(missed) - len(skipped), slices.Concat(problems, missed, skipped), err
 }
 
-// runReplay is the replay command: the named files, relative to the working directory.
+var lineSuffix = regexp.MustCompile(`:(\d+)$`)
+
+// runReplay is the replay command: the named files, relative to the working directory, or one witness
+// comment of each by its line.
 func runReplay(ctx context.Context, g repo, args []string) (int, error) {
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
 		return 2, errors.New(usage)
 	}
-	files := make([]string, 0, len(args))
+	files := map[string][]int{}
 	for _, arg := range args {
+		line := 0
+		if at := lineSuffix.FindStringSubmatchIndex(arg); at != nil {
+			line, _ = strconv.Atoi(arg[at[2]:at[3]])
+			arg = arg[:at[0]]
+		}
 		abs, err := filepath.Abs(arg)
 		if err != nil {
 			return 1, fmt.Errorf("test file %s: %w", arg, err)
@@ -1515,16 +1627,23 @@ func runReplay(ctx context.Context, g repo, args []string) (int, error) {
 		if err != nil || !filepath.IsLocal(file) {
 			return 1, fmt.Errorf("test file %s is outside the repository %s", arg, g.root)
 		}
-		files = append(files, filepath.ToSlash(file))
+		file = filepath.ToSlash(file)
+		lines, named := files[file]
+		switch {
+		case line == 0, named && len(lines) == 0:
+			files[file] = nil
+		default:
+			files[file] = append(lines, line)
+		}
 	}
-	caught, problems, notes, err := g.replayFiles(ctx, files)
-	for _, line := range append(notes, problems...) {
+	caught, problems, err := g.replayFiles(ctx, files)
+	for _, line := range problems {
 		fmt.Fprintln(os.Stderr, line)
 	}
 	if err != nil {
 		return 1, err
 	}
-	fmt.Fprintf(os.Stderr, "check-witness: %d witnesses caught, %d skipped, %d problems\n", caught, len(notes), len(problems))
+	fmt.Fprintf(os.Stderr, "check-witness: %d witnesses caught, %d problems\n", caught, len(problems))
 	if len(problems) > 0 {
 		return 1, nil
 	}
@@ -1586,7 +1705,7 @@ func run(ctx context.Context) (int, error) {
 		problems = append(problems, unbuilt...)
 	}
 	if *doReplay {
-		missed, notes, err := g.replay(ctx, items)
+		missed, notes, err := g.replay(ctx, items, true)
 		if err != nil {
 			return 1, err
 		}
