@@ -1184,7 +1184,7 @@ func TestAnOOMAlertInTheRuntimeLogIsClassifiedAsOutOfMemory(t *testing.T) {
 func TestClassifyDeployFailure_ZFTold_ZeropsOwnFailureIsNotPutOnTheCode(t *testing.T) {
 	t.Parallel()
 	cls := ClassifyDeployFailure(FailureInput{Phase: PhaseBuild, BuildLogs: []string{"npm ERR! missing script: build"}, ZeropsProcess: "proc-9"})
-	if cls == nil || cls.Category != topology.FailureClassOther || !strings.Contains(cls.LikelyCause, "Zerops itself") || !strings.Contains(cls.LikelyCause, "proc-9") || !strings.Contains(cls.SuggestedAction, "again") {
+	if cls == nil || cls.Category != topology.FailureClassBuild || !strings.Contains(cls.LikelyCause, "Zerops itself") || !strings.Contains(cls.LikelyCause, "proc-9") || !strings.Contains(cls.SuggestedAction, "again") {
 		t.Fatalf("a build Zerops failed is told as %+v", cls)
 	}
 }

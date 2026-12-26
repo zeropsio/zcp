@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -87,13 +88,22 @@ func ZeropsFailed(p platform.Process) bool {
 	return ProcessOutcomeOf(p.Status) == ProcessFailed && zeropsOwnErrors.MatchString(p.ErrorCode)
 }
 
-// ZeropsFailedVersion is the process that drove version and that Zerops itself
-// failed, "" when none did.
+// ZeropsFailedVersion is the newest process that drove version when Zerops
+// itself failed it, "" otherwise.
 func ZeropsFailedVersion(processes []platform.Process, version string) string {
-	for _, p := range processes {
-		if version != "" && p.AppVersion != nil && p.AppVersion.ID == version && ZeropsFailed(p) {
-			return p.ID
+	var newest *platform.Process
+	var at time.Time
+	for i, p := range processes {
+		if version == "" || p.AppVersion == nil || p.AppVersion.ID != version {
+			continue
+		}
+		created, _ := parseTimestamp(p.Created)
+		if newest == nil || created.After(at) {
+			newest, at = &processes[i], created
 		}
 	}
-	return ""
+	if newest == nil || !ZeropsFailed(*newest) {
+		return ""
+	}
+	return newest.ID
 }

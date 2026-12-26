@@ -482,12 +482,15 @@ func (d standupDeps) commitDeployOne(ctx context.Context, sp *standupPair, s poo
 		}
 		delay := zeropsFailedWaits[try]
 		progress.say(fmt.Sprintf("Zerops itself failed the build of %s, which is built again in %s", s.host, delay))
+		var failed ops.StandupRowInput
 		rows.set(s.host, func(in *ops.StandupRowInput) {
+			failed = *in
 			in.AppVersionStatus, in.ProcessStatus, in.ZeropsFailed = platform.VersionStatus{}, "", false
 			in.Class, in.Cause = "", ""
 		})
 		select {
 		case <-ctx.Done():
+			rows.set(s.host, func(in *ops.StandupRowInput) { *in = failed })
 			return started
 		case <-time.After(delay):
 		}

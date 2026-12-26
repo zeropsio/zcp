@@ -98,6 +98,10 @@ func previewNextReport(last hq.PreviewBuildProgress, observed previewObservation
 	if index >= 0 {
 		previous = last.Steps[index]
 	}
+	if last.Wait != "" && index >= 0 && step == previous && step.State == previewStarted {
+		next.Wait, next.RetryAt = "", ""
+		return &next, hq.PreviewBuildBuilding
+	}
 	if step.State == previewStarted {
 		if index >= 0 && (previous.State != previewPassed || previewPhaseOrder(step.Phase) != previewPhaseOrder(previous.Phase)+1) {
 			return nil, hq.PreviewBuildBuilding

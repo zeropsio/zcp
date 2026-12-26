@@ -259,7 +259,7 @@ func TestLatestFailedAppVersionContext_ZFToldlater_NamesTheProcessZeropsFailed(t
 			WithProjectProcesses([]platform.Process{{ID: "proc-9", ActionName: "stack.build", Status: platform.ProcessStatusFailed, ErrorCode: "500",
 				ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1", Name: "api"}}, AppVersion: &platform.ProcessAppVersion{ID: "av-1"}}})
 		got, err := LatestFailedAppVersionContext(context.Background(), client, nil, "p-1", "api")
-		if err != nil || got == nil || got.FailureClass != topology.FailureClassOther || !strings.Contains(got.FailureCause, "proc-9") {
+		if err != nil || got == nil || got.FailureClass != topology.FailureClassBuild || !strings.Contains(got.FailureCause, "proc-9") {
 			t.Errorf("%s: %+v, %v; want Zerops' own failure naming proc-9", status, got, err)
 		}
 	}

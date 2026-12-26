@@ -87,9 +87,6 @@ func endedAttempt(attempt workflow.DeployAttempt, result *ops.DeployResult, at s
 			attempt.Error = "integration build " + result.Status
 		}
 		attempt.FailureClass = failedPhaseClass(platform.VersionPhase(result.FailedPhase))
-		if c := result.FailureClassification; c != nil && c.Category == topology.FailureClassOther {
-			attempt.FailureClass = c.Category
-		}
 	}
 	return attempt
 }

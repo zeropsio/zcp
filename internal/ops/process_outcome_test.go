@@ -46,6 +46,7 @@ func TestProcessOutcome_BWOutcome_EveryStatusReadsAsOneOutcome(t *testing.T) {
 
 // witness: internal/ops/process_outcome.go | ^(internalServerError|5\d\d)$ → ^(internalServerError)$
 // witness: internal/ops/process_outcome.go | ProcessOutcomeOf(p.Status) == ProcessFailed && zerops → zerops
+// witness: internal/ops/process_outcome.go | created.After(at) → at.After(created)
 func TestZeropsFailed_ZFOwn_OnlyZeropsOwnErrorIsNotThePersons(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -74,5 +75,12 @@ func TestZeropsFailed_ZFOwn_OnlyZeropsOwnErrorIsNotThePersons(t *testing.T) {
 	}
 	if got := ZeropsFailedVersion([]platform.Process{{ID: "p", Status: "FAILED", ErrorCode: "500", AppVersion: &platform.ProcessAppVersion{ID: "other"}}}, "v"); got != "" {
 		t.Errorf("another version's process %q is taken for v's", got)
+	}
+	again := []platform.Process{
+		{ID: "first", Status: "FAILED", ErrorCode: "500", Created: "2026-12-26T17:00:00Z", AppVersion: &platform.ProcessAppVersion{ID: "v"}},
+		{ID: "second", Status: "FAILED", ErrorCode: "commandExec", Created: "2026-12-26T17:05:00Z", AppVersion: &platform.ProcessAppVersion{ID: "v"}},
+	}
+	if got := ZeropsFailedVersion(again, "v"); got != "" {
+		t.Errorf("the code failed v after process %q, which still speaks for it", got)
 	}
 }

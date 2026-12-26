@@ -1176,6 +1176,7 @@ func TestPreviewReport_RBProgress_OnlyLaterStepsAdvance(t *testing.T) {
 
 // witness: internal/tools/review_build.go | next.Wait = previewWaitUnavailable → next.Wait = ""
 // witness: internal/tools/review_build.go | delay := reviewRetryDelay(observed.tries) → delay := reviewRetryDelay(observed.tries + 1)
+// witness: internal/tools/review_build.go | if last.Wait != "" && index >= 0 && step == previous → if false && step == previous
 func TestReviewRetry_RBRetry_Unavailable_IsBounded(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
@@ -1193,6 +1194,10 @@ func TestReviewRetry_RBRetry_Unavailable_IsBounded(t *testing.T) {
 		default:
 			last = *next
 		}
+	}
+	again, _ := previewNextReport(last, previewObservation{step: last.Steps[0]})
+	if again == nil || again.Wait != "" || again.RetryAt != "" || !slices.Equal(again.Steps, last.Steps) {
+		t.Errorf("the part goes on after the wait and the report is %+v, want one without the wait", again)
 	}
 }
 
