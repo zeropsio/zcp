@@ -922,7 +922,7 @@ func TestPreviewPass_MRMains_DeploysMainWhereNoVersionOfItIs(t *testing.T) {
 		{built("standstage", "v-stand"), []platform.AppVersionEvent{{ID: "v-stand", Status: platform.AppVersionStatusActive.Status(), Name: "main " + main[:7]}}, false},
 		{built("barestage", "v-bare"), []platform.AppVersionEvent{{ID: "v-bare", Status: platform.AppVersionStatusActive.Status(), Name: main}}, false},
 		{built("dirtystage", "v-dirty"), []platform.AppVersionEvent{{ID: "v-dirty", Status: platform.AppVersionStatusActive.Status(), Name: "main " + main[:7] + "-dirty"}}, true},
-		{unborn, nil, false},
+		{unborn, []platform.AppVersionEvent{{ID: "v-unborn", Status: platform.BuildStatusDeployFailed.Status(), Name: "zcp " + main}}, false},
 		// Zerops names a service by its last deploy, here a failed one of another commit: what runs is still told.
 		{built("afterfailstage", "v-old4"), []platform.AppVersionEvent{
 			{ID: "v-fail4", Status: platform.BuildStatusDeployFailed.Status(), Name: "zcp " + strings.Repeat("d", 40)},
