@@ -70,6 +70,10 @@ func manifestInstalls() map[string]lockInstall {
 	}
 }
 
+// writtenLocks is the lock files manifestInstalls write. Every copy of a
+// branch writes its own until one of them is committed.
+func writtenLocks() []string { return []string{goSum, "package-lock.json"} }
+
 // checkoutDependencies is what a checkout's install is chosen from: the lock
 // files by their folder, the manifests that still wait for theirs, those of them yarn 2 or later wrote, the folders of
 // dependencies tracked in git, the manifests the branch changed since main, and

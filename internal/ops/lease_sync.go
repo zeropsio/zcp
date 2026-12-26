@@ -422,7 +422,8 @@ func (d LeaseDeps) syncPushRefusal(err error, alias, branch string, onHQ bool, s
 // commits origin's lacks: own <count>, nothing else done; otherwise
 // `git merge --ff-only` to origin's commit, answering to <commit>, or, when
 // git refuses (it never overwrites a local change), its words and blocked
-// <exit>. Up to date or fast-forwarded, a branch that tracks nothing yet is
+// <exit>. The lock files an install wrote here (writtenLocks), not yet in git,
+// give way to the ones those commits add. Up to date or fast-forwarded, a branch that tracks nothing yet is
 // set to track origin's; a fast-forward that changed .zcp/dev-servers.json
 // also answers declaration, and a copy whose install those commits leave
 // behind says so (leaseInstalledRead). A checkout on another branch answers head
@@ -443,7 +444,9 @@ func leaseSyncMemberCommand(branch string) string {
 		"track() { " + read + " rev-parse -q --verify " + q(branch+"@{upstream}") + " >/dev/null 2>&1 || git -C " + wd + " branch -q --set-upstream-to=" + q("origin/"+branch) + " >/dev/null 2>&1 || :; }",
 		`if [ "$h" = "$t" ]; then track; ` + mark("up-to-date") + `; exit 0; fi`,
 		"if ! " + read + ` merge-base --is-ancestor "$h" "$t"; then ` + mark("own $("+read+` rev-list --count "$t..$h")`) + `; exit 0; fi`,
+		yieldWrittenLocks(wd),
 		`m=$(LC_ALL=C git -C ` + wd + ` merge --ff-only -q "$t" 2>&1); c=$?`,
+		`locks "$c"`,
 		`if [ "$c" -ne 0 ]; then printf '%s\n' "$m"; ` + mark("blocked $c") + `; exit 0; fi`,
 		"track",
 		"if ! " + read + ` diff --quiet "$h" "$t" -- ` + q(devsup.DeclarationPath) + "; then " + mark("declaration") + "; fi",
@@ -451,6 +454,22 @@ func leaseSyncMemberCommand(branch string) string {
 		mark("to $t"),
 		"cd " + wd + " && " + leaseInstalledRead(branch),
 	}, "\n")
+}
+
+// yieldWrittenLocks moves each file of writtenLocks that git does not track in
+// wd, and that the commits from $h to $t add, out of the merge's way. It
+// defines locks <exit of the merge>, which removes them once the merge took
+// the added ones, and puts them back otherwise.
+func yieldWrittenLocks(wd string) string {
+	paths := make([]string, 0, 2)
+	for _, name := range writtenLocks() {
+		paths = append(paths, shellQuote("*"+name))
+	}
+	aside := shellQuote(".zcp-aside")
+	each := func(do string) string { return `printf '%s\n' "$l" | while IFS= read -r f; do ` + do + "; done" }
+	return "l=$(cd " + wd + ` && GIT_OPTIONAL_LOCKS=0 git -c core.quotePath=false diff --name-only --no-renames --diff-filter=A "$h" "$t" -- ` + strings.Join(paths, " ") +
+		` | while IFS= read -r f; do if [ -f "$f" ] && [ -z "$(git ls-files -- "$f")" ] && mv -- "$f" "$f"` + aside + `; then printf '%s\n' "$f"; fi; done)` + "\n" +
+		`locks() { [ -n "$l" ] || return 0; (cd ` + wd + ` && if [ "$1" -eq 0 ]; then ` + each(`rm -f -- "$f"`+aside) + "; else " + each(`mv -- "$f"`+aside+` "$f"`) + "; fi); }"
 }
 
 // fastForwardMember runs one other lease's step (leaseSyncMemberCommand) and

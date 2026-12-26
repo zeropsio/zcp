@@ -329,6 +329,55 @@ func TestLeaseSyncScript_RealGit_GroupOfOne_PushesOnly(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/lease_sync.go | yieldWrittenLocks(wd), → "locks() { :; }",
+// witness: internal/ops/lease_sync.go | if [ "$1" -eq 0 ]; then → if [ "$1" -ge 0 ]; then
+func TestLeaseSyncScript_RealGit_OwnLockFile_GivesWayToTheCommittedOne(t *testing.T) {
+	t.Parallel()
+	sc := newSyncClones(t)
+	write := func(alias, file, body string) {
+		t.Helper()
+		path := filepath.Join(sc.dirs[alias], file)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(body), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(alias, file string) string {
+		t.Helper()
+		body, err := os.ReadFile(filepath.Join(sc.dirs[alias], file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(body)
+	}
+	// Each copy's install wrote its lock files; the source's are committed.
+	for _, alias := range []string{"hqpool-3", "webpool-7", "apipool-2"} {
+		write(alias, "package-lock.json", "written in "+alias)
+		write(alias, "api v2/go.sum", "written in "+alias)
+	}
+	write("apipool-2", "notes.txt", "the agent's own")
+	c1 := sc.commit(t, "hqpool-3", "notes.txt", "committed")
+	v := sc.syncFromHQ(t)
+
+	if got := sc.head(t, "webpool-7"); got != c1 {
+		t.Errorf("webpool-7 is at %s, want %s: %+v", got, c1, v)
+	}
+	for _, file := range []string{"package-lock.json", "api v2/go.sum"} {
+		if got := read("webpool-7", file); got != "written in hqpool-3" {
+			t.Errorf("webpool-7's %s is %q, want the committed one", file, got)
+		}
+		// Another file in the way: the copy stays as it was, its lock files too.
+		if got := read("apipool-2", file); got != "written in apipool-2" {
+			t.Errorf("apipool-2's %s is %q, want its own back", file, got)
+		}
+	}
+	if got := read("apipool-2", "notes.txt"); got != "the agent's own" || sc.head(t, "apipool-2") != sc.mainSHA {
+		t.Errorf("apipool-2 moved over the agent's file: %q", got)
+	}
+	if left := gitIn(t, sc.dirs["webpool-7"], "status", "--porcelain"); left != "" {
+		t.Errorf("webpool-7 is left with %s", left)
+	}
+}
+
 // memberAnswers records what each member's sync step answered.
 type memberAnswers struct {
 	SSHDeployer
