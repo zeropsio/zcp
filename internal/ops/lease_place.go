@@ -282,7 +282,7 @@ func placeOnNeeded(candidates []hq.StartCandidate, n int, own []hq.MateChange) (
 	if !mine {
 		return placeDecision{}, platform.NewPlatformError(platform.ErrInvalidParameter,
 			fmt.Sprintf("Nothing was acquired: #%d is not this Mate's open Draft, and no Accepted version of it holds its current work.", n),
-			fmt.Sprintf("If #%d has merged, its work is on main: acquire again with needs none. If it is a teammate's open Draft, tell the person it needs accepting first; a teammate's Draft is never added to.", n))
+			fmt.Sprintf("If #%d has merged, its work is on main: acquire again with needs none. If it is a teammate's open Draft in one code repository, tell the person it needs accepting first; on one that spans several no Draft starts, so start the work once #%d has merged. A teammate's Draft is never added to.", n, n))
 	}
 	return placeDecision{leaseStartDecision: leaseStartDecision{Ask: true}, Why: PlaceWhyNeeds, Places: []LeaseStartPlace{
 		placeInto(c), {Place: "on", Change: n},

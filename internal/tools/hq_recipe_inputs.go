@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"net/url"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -883,7 +882,7 @@ func groupRecipeUtility(ctx context.Context, client platform.Client, svc ops.Ser
 	if err != nil {
 		return nil, nil, fmt.Errorf("could not read where %s is built from: %w", svc.Hostname, err)
 	}
-	if !isPublicGitHost(shape.PublicGitURL) {
+	if !ops.IsPublicGitHost(shape.PublicGitURL) {
 		return nil, []string{fmt.Sprintf(
 			"runtime %q is not in the recipe: it has no repository in HQ yet and was not built from a public one", svc.Hostname)}, nil
 	}
@@ -905,19 +904,6 @@ func groupRecipeUtility(ctx context.Context, client platform.Client, svc ops.Ser
 		Scaling:          shape.Scaling,
 		ServiceEnvs:      envs,
 	}, warnings, nil
-}
-
-// publicGitHosts are the hosts an import's buildFromGit can clone from
-// without a credential.
-var publicGitHosts = map[string]bool{"github.com": true, "gitlab.com": true}
-
-// isPublicGitHost reports a repository URL on a public git host.
-func isPublicGitHost(raw string) bool {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil {
-		return false
-	}
-	return publicGitHosts[strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")]
 }
 
 // firstNonEmptySetup picks the first setup-block name that is there. The

@@ -35,8 +35,8 @@ import (
 //
 // A managed service rides with it the same way: one main's tiers lack and the
 // Draft's zerops.yaml, or a value the Draft brings, newly reads as
-// ${<host>_…} (serviceRead). A service built from a public repository rides
-// into the AI Agent tier with the value that names it (valueTier.utilities).
+// ${<host>_…} (serviceRead), and a service built from a public repository with the
+// value that names it (valueTier.utilities).
 
 // draftValuesBound bounds the carry's reads and writes inside the hand-over's
 // own (describeWriteBound).
@@ -91,7 +91,7 @@ const namedKeysForm = "`[^`]+`(?:(?:, | and )`[^`]+`)*"
 type draftCarry struct {
 	head, line     string
 	services, keys []string
-	// mates are the services the Draft brings to a new Mate alone.
+	// mates are the services the Draft brings to the app's Mates alone.
 	mates []string
 	// mended are the variables the Draft corrects in main's tiers
 	// (draftWrite.mends).
@@ -127,7 +127,7 @@ func (c draftCarry) described(text string) string {
 	text = withMarkedLines(text, draftValuesLine, lines)
 	lines = nil
 	if len(c.mates) > 0 {
-		lines = []string{"Gives every new Mate of the app " + namedKeys(c.mates) + " to run when it merges; Stage and Production do not get it."}
+		lines = []string{"Gives every other Mate of the app " + namedKeys(c.mates) + " to run when it merges; Stage and Production do not get it."}
 	}
 	text = withMarkedLines(text, draftMatesLine, lines)
 	lines = nil
@@ -138,8 +138,9 @@ func (c draftCarry) described(text string) string {
 }
 
 // draftMatesLine is the line of the change's description naming the services
-// the Draft brings to a new Mate alone (draftCarry.mates).
-var draftMatesLine = regexp.MustCompile("^Gives every new Mate of the app " + namedKeysForm + " to run when it merges; Stage and Production do not get it\\.$")
+// the Draft brings to the app's Mates alone (draftCarry.mates), in its wording
+// before too.
+var draftMatesLine = regexp.MustCompile("^Gives every (?:new|other) Mate of the app " + namedKeysForm + " to run when it merges; Stage and Production do not get it\\.$")
 
 // draftMendsLine is the line of the change's description naming the variables
 // the Draft corrects in main's tiers (draftCarry.mended).
@@ -329,8 +330,8 @@ type valueTier struct {
 	// services are the managed services main's body lacks of the composition;
 	// brought those of them an earlier hand-over added to the branch.
 	services, brought []string
-	// utilities are the services built from a public repository that this
-	// Mate's composition gives a new Mate and main's AI Agent tier lacks.
+	// utilities are the services built from a public repository main's body
+	// lacks of the composition.
 	utilities []string
 	// theirs are the entries a person or the agent changed last on the
 	// branch (peoples): one they hold stays as it is, one they took out
@@ -445,13 +446,7 @@ func (d draftValues) tiers(ctx context.Context, comp groupRecipeComposition) (va
 			}
 		}
 		tier.services = slices.DeleteFunc(lackedServices(comp, main, file.Body), func(host string) bool { return bundle.TierListsService(tier.under, host) })
-		if file.Path == hq.RecipeTierPaths[hq.RecipeTierMate] {
-			for _, u := range comp.inputs.Utilities {
-				if bundle.TierListsService(file.Body, u.Hostname) && !bundle.TierListsService(main, u.Hostname) && !bundle.TierListsService(tier.under, u.Hostname) {
-					tier.utilities = append(tier.utilities, u.Hostname)
-				}
-			}
-		}
+		tier.utilities = slices.DeleteFunc(lackedUtilities(comp, main, file.Body), func(host string) bool { return bundle.TierListsService(tier.under, host) })
 		forked, _, err := comp.scratch.File(ctx, fork, file.Path)
 		if err != nil {
 			return valueTiers{}, err
@@ -576,6 +571,19 @@ func lackedServices(comp groupRecipeComposition, body, composed string) []string
 	for _, m := range comp.inputs.ManagedServices {
 		if bundle.TierListsService(composed, m.Hostname) && !bundle.TierListsService(body, m.Hostname) {
 			lacks = append(lacks, m.Hostname)
+		}
+	}
+	return lacks
+}
+
+// lackedUtilities is lackedServices of the services built from a public
+// repository. composed leaves a mail catcher out of every tier but the AI Agent
+// one.
+func lackedUtilities(comp groupRecipeComposition, body, composed string) []string {
+	var lacks []string
+	for _, u := range comp.inputs.Utilities {
+		if bundle.TierListsService(composed, u.Hostname) && !bundle.TierListsService(body, u.Hostname) {
+			lacks = append(lacks, u.Hostname)
 		}
 	}
 	return lacks
@@ -1496,8 +1504,8 @@ func (w *draftWrite) managed(t valueTier, edited *recipeServiceTier, names draft
 	return nil
 }
 
-// matesAlone is the services the Draft brings to a new Mate and to no other
-// environment.
+// matesAlone is the services the Draft brings to the app's Mates and to no
+// other environment.
 func (w *draftWrite) matesAlone() []string {
 	alone := slices.DeleteFunc(slices.Clone(w.mates), func(host string) bool { return w.services[host] })
 	slices.Sort(alone)
@@ -1646,7 +1654,7 @@ func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers, co
 		said = append(said, line)
 	}
 	if mates := w.matesAlone(); len(mates) > 0 {
-		said = append(said, "Every new Mate of the app gets "+namedKeys(mates)+" to run with the merge, which the description says; Stage and Production do not.")
+		said = append(said, "Every other Mate of the app gets "+namedKeys(mates)+" to run with the merge, which the description says; Stage and Production do not.")
 	}
 	if mended := w.mendWords(); mended != "" {
 		said = append(said, mended)

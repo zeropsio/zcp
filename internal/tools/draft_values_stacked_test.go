@@ -97,7 +97,7 @@ func TestDraftValues_DVStacked_ADraftOnAnotherBringsItsOwnVariablesAlone(t *test
 	}
 }
 
-// witness: internal/tools/draft_values.go | host string) bool { return bundle.TierListsService(tier.under, host) }) → host string) bool { return bundle.TierListsService(main, host) })
+// witness: internal/tools/draft_values.go | lackedServices(comp, main, file.Body), func(host string) bool { return bundle.TierListsService(tier.under, host) }) → lackedServices(comp, main, file.Body), func(host string) bool { return bundle.TierListsService(main, host) })
 func TestDraftValues_DVStackedService_AServiceTheOtherBringsIsNotBroughtTwice(t *testing.T) {
 	t.Parallel()
 	lab, _ := draftValuesLab(t)

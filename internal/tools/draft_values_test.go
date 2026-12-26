@@ -800,19 +800,25 @@ func TestGroupRecipeFollow_DVPass_TheItselfPassLeavesADraftsVariablesToIt(t *tes
 // A tier composed anew for a new shape carries what main's code needs and
 // none of what a waiting Draft or nothing names.
 //
+// witness: internal/tools/hq_recipe_own.go | || bundle.TierGainsAddress(body, composed, host) → || false
 // witness: internal/tools/hq_recipe_own.go | if file.Body, err = withoutDraftValues(ctx, comp, file.Path, mainBody, file.Body); err != nil { → if err != nil {
 func TestGroupRecipe_DVAnew_ATierProposedAnewLeavesADraftsVariablesToIt(t *testing.T) {
 	t.Parallel()
 	lab, _ := draftValuesLab(t)
-	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET"), "worker.js": "fetch(process.env.WORKER_URL)\n"})
+	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET"), "worker.js": "fetch(process.env.WORKER_URL, process.env.IMAGES_URL)\n"})
 	if _, text, isError := lab.openChangeFrom("words", "Show the words"); isError {
 		t.Fatal(text)
 	}
+	const recipes = "https://github.com/zerops-recipe-apps/"
 	cache := platform.ServiceStack{ID: "svc-cache", Name: "cache", Status: platform.ReadServiceStatus("ACTIVE"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey:single@7", ServiceStackTypeCategoryName: "USER"}}
 	lab.hq.landOnMain("appdev", map[string]string{"zerops.yaml": labZeropsYAMLReading("cache_hostname") + "  - setup: worker\n    run:\n      base: nodejs@22\n      start: node worker.js\n"})
-	outcome := lab.proposeRecipe(recipeReconcileClient(workerStage, cache).WithProjectEnv([]platform.ProjectEnvVar{
+	outcome := lab.proposeRecipe(recipeReconcileClient(workerStage, cache,
+		publicBuildRuntime("svc-imgproxy", "imgproxy", "alpine@3.21", recipes+"imgproxy-app"),
+		publicBuildRuntime("svc-search", "search", "alpine@3.21", recipes+"search-app"),
+	).WithProjectEnv([]platform.ProjectEnvVar{
 		{Key: "API_SHARED_SECRET", Content: draftValueOwn, Type: platform.ProjectEnvUser, Sensitive: true},
+		{Key: "IMAGES_URL", Content: "http://imgproxy:8080", Type: platform.ProjectEnvUser},
 	}).WithServiceEnv("svc-appstage", []platform.ServiceEnvVar{
 		{Key: "WORKER_URL", Content: "http://workerstage:8080", Type: platform.ServiceEnvUser},
 	}))
@@ -824,8 +830,11 @@ func TestGroupRecipe_DVAnew_ATierProposedAnewLeavesADraftsVariablesToIt(t *testi
 		if !strings.Contains(body, "hostname: cache") {
 			t.Errorf("%s lacks the new service:\n%s", path, body)
 		}
-		if strings.Contains(body, "API_SHARED_SECRET") || strings.Contains(body, "WORKER_URL") {
-			t.Errorf("%s carries the waiting Draft's variables:\n%s", path, body)
+		if strings.Contains(body, "API_SHARED_SECRET") || strings.Contains(body, "WORKER_URL") || strings.Contains(body, "imgproxy:8080") || bundle.TierListsService(body, "imgproxy") {
+			t.Errorf("%s carries the waiting Draft's variables, or a service only they name:\n%s", path, body)
+		}
+		if path == hq.RecipeTierPaths[hq.RecipeTierMate] && !bundle.TierListsService(body, "search") {
+			t.Errorf("%s lost a service no value names:\n%s", path, body)
 		}
 	}
 }

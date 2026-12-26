@@ -95,12 +95,12 @@ func TestDraftValues_DVService_AManagedServiceTravelsWithTheDraftThatReadsIt(t *
 	}
 }
 
-// A new Mate gets a mail catcher and its address, with the cache the catcher
+// Every other Mate gets a mail catcher and its address, with the cache the catcher
 // itself reads, or none of them.
 //
 // witness: internal/tools/draft_values.go | w.mates = edited.added → _ = edited.added
 // witness: internal/tools/draft_values.go | 		body = withoutTierService(body, host) → 		_ = withoutTierService(body, host)
-// witness: internal/tools/draft_values.go | tier.utilities = append(tier.utilities, u.Hostname) → _ = u
+// witness: internal/tools/draft_values.go | lacks = append(lacks, u.Hostname) → _ = u
 // witness: internal/tools/draft_values.go | if slices.Contains(t.utilities, host) && bundle.TierGainsAddress(t.main, body, host) { → if slices.Contains(t.utilities, host) {
 func TestDraftValues_DVUtility_AMailCatcherTravelsWithItsAddressToANewMate(t *testing.T) {
 	t.Parallel()
@@ -118,7 +118,7 @@ func TestDraftValues_DVUtility_AMailCatcherTravelsWithItsAddressToANewMate(t *te
 	if isError {
 		t.Fatal(text)
 	}
-	const described = "Gives every new Mate of the app `cache` and `mailpit` to run when it merges; Stage and Production do not get it."
+	const described = "Gives every other Mate of the app `cache` and `mailpit` to run when it merges; Stage and Production do not get it."
 
 	// The second hand-over finds what the first one wrote.
 	for range 2 {
@@ -145,8 +145,48 @@ func TestDraftValues_DVUtility_AMailCatcherTravelsWithItsAddressToANewMate(t *te
 	if body := lab.hq.recipeFiles("words")[hq.RecipeTierPaths[hq.RecipeTierMate]]; bundle.TierListsService(body, "mailpit") || bundle.TierListsService(body, "cache") || strings.Contains(body, "SMTP_HOST") {
 		t.Errorf("the Draft names SMTP_HOST no more, and its AI Agent tier keeps the mail catcher, its cache or its address:\n%s", body)
 	}
-	if got := lab.hq.changeIn("appdev", opened.PullRequest).Body; strings.Contains(got, "Gives every new Mate") {
+	if got := lab.hq.changeIn("appdev", opened.PullRequest).Body; strings.Contains(got, "Gives every other Mate") {
 		t.Errorf("description = %q, want no service named", got)
+	}
+}
+
+// Stage runs an image proxy as a database, and Small Production creates none
+// from another application's code: it holds neither the service nor its address.
+//
+// witness: internal/tools/draft_values.go | lackedUtilities(comp, main, file.Body), func(host string) bool { return → lackedUtilities(comp, main, file.Body), func(host string) bool { return file.Path != hq.RecipeTierPaths[hq.RecipeTierMate] ||
+func TestDraftValues_DVUtilityStage_AnImageProxyTravelsWithItsAddressAsADatabase(t *testing.T) {
+	t.Parallel()
+	lab, _ := newPartsLab(t)
+	client := recipeReconcileClient(publicBuildRuntime("svc-imgproxy", "imgproxy", "alpine@3.21", "https://github.com/zerops-recipe-apps/imgproxy-app")).
+		WithProjectEnv([]platform.ProjectEnvVar{{Key: "IMAGES_URL", Content: "http://imgproxy:8080", Type: platform.ProjectEnvUser}})
+	lab.pushBranch("words", map[string]string{"images.js": "resize(process.env.IMAGES_URL)\n"})
+	opened, text, isError := lab.openChangeFrom("words", "Resize the pictures")
+	if isError {
+		t.Fatal(text)
+	}
+
+	answer := lab.handOverWith(client)
+
+	for tier, path := range hq.RecipeTierPaths {
+		body, runs := lab.hq.recipeFiles("words")[path], tier != hq.RecipeTierProduction
+		if address := strings.Contains(body, "imgproxy:8080"); address != runs || bundle.TierListsService(body, "imgproxy") != runs {
+			t.Errorf("%s: the image proxy and its address, want both %v (said %q):\n%s", path, runs, answer.Message, body)
+		}
+		if runs && !strings.Contains(body, "buildFromGit: https://github.com/zerops-recipe-apps/imgproxy-app") {
+			t.Errorf("%s does not say what builds the image proxy:\n%s", path, body)
+		}
+	}
+	const described = "Brings the service `imgproxy`, with `IMAGES_URL`, to the app's environments when it merges."
+	if got := lab.hq.changeIn("appdev", opened.PullRequest).Body; !strings.Contains(got, described) || strings.Contains(got, "Gives every") {
+		t.Errorf("description = %q, want %q alone", got, described)
+	}
+
+	lab.pushBranch("words", map[string]string{"images.js": "show()\n"})
+	lab.handOverWith(client)
+	for _, path := range hq.RecipeTierPaths {
+		if body := lab.hq.recipeFiles("words")[path]; bundle.TierListsService(body, "imgproxy") || strings.Contains(body, "IMAGES_URL") {
+			t.Errorf("%s keeps the image proxy or its address, which the Draft names no more:\n%s", path, body)
+		}
 	}
 }
 

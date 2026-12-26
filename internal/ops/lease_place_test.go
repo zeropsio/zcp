@@ -176,6 +176,7 @@ func TestLeaseStart_LPPlaceSeparate_AsksThePersonOnTheirOpenDraftsFiles(t *testi
 // (merged, or landed with another) starts from main; a multi-repository
 // change and a teammate's unaccepted Draft are refused.
 // witness: internal/ops/lease_place.go | if ready { → if ready || i >= 0 {
+// witness: internal/ops/lease_place.go | open Draft in one code repository, tell → open Draft, tell
 func TestLeaseStart_LPPlaceNeeds_StartsOnlyOnTheNeededAcceptedWork(t *testing.T) {
 	t.Parallel()
 	needs3 := LeasePlace{Grouping: PlaceSeparate, Needs: 3, Work: "Order page"}
@@ -199,6 +200,12 @@ func TestLeaseStart_LPPlaceNeeds_StartsOnlyOnTheNeededAcceptedWork(t *testing.T)
 		{name: "row 11 teammate's unaccepted Draft", place: needs3, want: "refused"},
 		{name: "row 13 several repositories", own: []hq.MateChange{multi}, place: needs3, want: "refused", said: "several code repositories"},
 	})
+	// HQ names no working Draft of a teammate, so the refusal says both.
+	_, err := decidePlace(nil, hq.NewWorkAsk, needs3, nil)
+	var refused *platform.PlatformError
+	if !errors.As(err, &refused) || !strings.Contains(refused.Suggestion, "in one code repository, tell the person it needs accepting first") || !strings.Contains(refused.Suggestion, "on one that spans several no Draft starts, so start the work once #3 has merged") {
+		t.Errorf("a teammate's Draft is refused with %+v, want accepting first only for one code repository", refused)
+	}
 	d, _ := decidePlace(nil, hq.NewWorkAsk, needs3, []hq.MateChange{unaccepted})
 	want := []LeaseStartPlace{{Place: "into", Change: 3, Branch: "work-3"}, {Place: "on", Change: 3}}
 	if !reflect.DeepEqual(d.Places, want) {

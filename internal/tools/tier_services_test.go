@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -77,6 +78,51 @@ func theServicesAMergeBroughtOnceEach(t *testing.T) {
 	if got, err := take(tier("db", "gone", "cache", "queue")); err != nil || len(got) != 0 {
 		t.Errorf("the queue runs = %v, %v, want the tier taken", got, err)
 	}
+}
+
+// A service built from a public repository comes as a managed one does, with its
+// build. A Mate whose record is older than those creates none of the tier it
+// stands on, and one whose build failed holds main back no longer.
+//
+// witness: internal/tools/tier_services.go | takenUtilities = utilities → takenUtilities = nil
+// witness: internal/tools/tier_services.go | || !svc.Status.Is(platform.ServiceStatusReadyToDeploy) → || true
+func TestAddTierServices_MRServicesPublic_AServiceBuiltFromAPublicRepositoryComesAlike(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		tier := func(hosts ...string) string {
+			var body strings.Builder
+			body.WriteString("project:\n  name: shop\nservices:\n  - hostname: appstage\n    type: nodejs@22\n    buildFromGit: https://hq.example/git/org/app/api\n    zeropsSetup: app\n")
+			for _, host := range hosts {
+				fmt.Fprintf(&body, "  - hostname: %s\n    type: alpine@3.21\n    buildFromGit: https://github.com/example/%[1]s\n", host)
+			}
+			return body.String()
+		}
+		mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).
+			WithImportResult(&platform.ImportResult{ProjectID: "project"})
+		stateDir := t.TempDir()
+		if err := writeHosts(filepath.Join(stateDir, hqStateDir, tierServicesFile), []string{}); err != nil {
+			t.Fatal(err)
+		}
+		take := func(tierYAML string) ([]string, error) {
+			return addTierServices(t.Context(), mock, "project", stateDir, "", tierYAML)
+		}
+
+		if got, err := take(tier("mailpit")); err != nil || len(got) != 0 || mock.CallCount("ImportServices") != 0 {
+			t.Fatalf("the tier an older record stands on = %v, %v, %d imports, want it recorded alone", got, err, mock.CallCount("ImportServices"))
+		}
+		got, err := take(tier("mailpit", "imgproxy"))
+		if err != nil || !slices.Equal(got, []string{"imgproxy"}) {
+			t.Fatalf("the tier a merge brought an image proxy to = %v, %v, want the image proxy", got, err)
+		}
+		if y := mock.CapturedImportYAML; !strings.Contains(y, "buildFromGit: https://github.com/example/imgproxy") || strings.Contains(y, "mailpit") {
+			t.Errorf("imported:\n%s\nwant the image proxy alone, with its build", y)
+		}
+
+		mock.WithServices([]platform.ServiceStack{{ID: "svc-search", Name: "search", ProjectID: "project", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")}})
+		if got, err := take(tier("mailpit", "imgproxy", "search")); err != nil || len(got) != 0 {
+			t.Errorf("a service whose build failed = %v, %v, want the tier taken", got, err)
+		}
+	})
 }
 
 // besideImport is a client whose import meets the one another run of zcp sent
@@ -191,7 +237,7 @@ func TestAddTierServices_MRServicesBeside_TheRunThatComesSecondTakesTheOthersSer
 // first tier another Mate's work brings; one that took a tier keeps its record.
 //
 // witness: internal/tools/tier_values.go | standsOnNoTier(d.stateDir) → error(nil)
-// witness: internal/tools/tier_services.go | !errors.Is(err, fs.ErrNotExist) { → false {
+// witness: internal/tools/tier_services.go | _, err := os.Stat(path) → err := error(fs.ErrNotExist)
 func TestTierValues_MRServicesFirst_TheFirstMainsServicesComeToAMateOlderThanIt(t *testing.T) {
 	t.Parallel()
 	main := strings.Repeat("c", 40)

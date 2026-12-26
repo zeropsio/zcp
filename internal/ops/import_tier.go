@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -19,10 +20,24 @@ import (
 // and stage are imported without them, as a new Mate's birth imports a stage.
 var tierCodeKeys = []string{"buildFromGit", "zeropsSetup", "startWithoutCode"}
 
+// publicGitHosts are the hosts an import's buildFromGit can clone from
+// without a credential.
+var publicGitHosts = map[string]bool{"github.com": true, "gitlab.com": true}
+
+// IsPublicGitHost reports a repository URL on a public git host.
+func IsPublicGitHost(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	return publicGitHosts[strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")]
+}
+
 // TierServicesImport is the import of the named services from an
 // application's tier as its text reads (docs/spec-mate.md §2.8b B-2): each
 // entry as the tier writes it — type, scale, vault, priority — without its
-// build, under the tier's preprocessor line. No other service and no project
+// build, unless a public repository's, which the platform builds itself, under
+// the tier's preprocessor line. No other service and no project
 // block: the project's variables are the project's own. Refuses a hostname
 // the tier does not name.
 func TierServicesImport(tierYAML string, hostnames []string) (string, error) {
@@ -40,8 +55,10 @@ func TierServicesImport(tierYAML string, hostnames []string) (string, error) {
 		if !slices.Contains(hostnames, hostname) || slices.Contains(found, hostname) {
 			continue
 		}
-		for _, key := range tierCodeKeys {
-			delete(entry, key)
+		if build, _ := entry["buildFromGit"].(string); !IsPublicGitHost(build) {
+			for _, key := range tierCodeKeys {
+				delete(entry, key)
+			}
 		}
 		services = append(services, entry)
 		found = append(found, hostname)

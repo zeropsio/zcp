@@ -38,11 +38,20 @@ services:
       API_TOKEN: <@generateRandomString(<24>)>
   - hostname: shoppool
     type: swarm@1
+  - hostname: mailpit
+    type: alpine@3.21
+    buildFromGit: https://github.com/example/mailpit-app
+    zeropsSetup: mailpit
 `
 
 // witness: internal/ops/import_tier.go | var tierCodeKeys = []string{"buildFromGit", "zeropsSetup", "startWithoutCode"} → var tierCodeKeys = []string{"startWithoutCode"}
+// witness: internal/ops/import_tier.go | !IsPublicGitHost(build) { → !IsPublicGitHost(build) || true {
 func TestTierServicesImport_IMTierPart_TheTiersEntriesWithoutTheirBuild(t *testing.T) {
 	t.Parallel()
+	public, err := TierServicesImport(tierWithParts, []string{"mailpit"})
+	if err != nil || !strings.Contains(public, "buildFromGit: https://github.com/example/mailpit-app") || !strings.Contains(public, "zeropsSetup: mailpit") {
+		t.Errorf("a service built from a public repository lost its build (%v):\n%s", err, public)
+	}
 	content, err := TierServicesImport(tierWithParts, []string{"apipool", "apistage"})
 	if err != nil {
 		t.Fatal(err)

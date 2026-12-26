@@ -20,8 +20,8 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
-// A managed service a merged Draft brought (draftValues) is in main's AI Agent
-// tier, which a new Mate is made from. A Mate made before the merge gets it
+// A service a merged Draft brought (draftValues), managed or built from a public
+// repository, is in main's AI Agent tier, which a new Mate is made from. A Mate made before the merge gets it
 // from here, before main's code that reads it is deployed in its project
 // (docs/spec-mate.md §2.8e). It is given only the services the tier gained
 // since this Mate last took it: one its agent or a person deleted here since
@@ -31,13 +31,19 @@ import (
 // services of the tier this Mate last took.
 const tierServicesFile = "tier-services.json"
 
+// tierUtilitiesFile keeps the services built from a public repository the same
+// way. A Mate that took a tier before zcp kept it holds the first file alone,
+// and creates none of those that tier lists.
+const tierUtilitiesFile = "tier-utilities.json"
+
 // tierServiceWait bounds the wait for a service another run or an earlier try
 // created.
 const tierServiceWait = 5 * time.Minute
 
-// tierManagedServices are the managed services a tier lists, a code volume
-// left out: zcp sets up none (docs/spec-mate.md §2.8a.4a).
-func tierManagedServices(tierYAML string) ([]string, error) {
+// tierServices are the managed services a tier lists, a code volume left out:
+// zcp sets up none (docs/spec-mate.md §2.8a.4a), and its utilities, the services
+// the platform builds from a public repository.
+func tierServices(tierYAML string) (managed, utilities []string, err error) {
 	var doc struct {
 		Services []struct {
 			Hostname     string `yaml:"hostname"`
@@ -46,19 +52,39 @@ func tierManagedServices(tierYAML string) ([]string, error) {
 		} `yaml:"services"`
 	}
 	if err := yaml.Unmarshal([]byte(tierYAML), &doc); err != nil {
-		return nil, fmt.Errorf("read the tier: %w", err)
+		return nil, nil, fmt.Errorf("read the tier: %w", err)
 	}
-	hosts := []string{}
+	managed, utilities = []string{}, []string{}
 	for _, svc := range doc.Services {
-		if svc.BuildFromGit == nil && topology.IsManagedService(svc.Type) && !topology.IsLocalStorageType(svc.Type) {
-			hosts = append(hosts, strings.TrimSpace(svc.Hostname))
+		build, _ := svc.BuildFromGit.(string)
+		switch host := strings.TrimSpace(svc.Hostname); {
+		case ops.IsPublicGitHost(build):
+			utilities = append(utilities, host)
+		case svc.BuildFromGit == nil && topology.IsManagedService(svc.Type) && !topology.IsLocalStorageType(svc.Type):
+			managed = append(managed, host)
 		}
 	}
-	slices.Sort(hosts)
-	return hosts, nil
+	slices.Sort(managed)
+	slices.Sort(utilities)
+	return managed, utilities, nil
 }
 
-// addTierServices creates the managed services the tier gained since this Mate
+// takenHosts is the record at path; kept is false where there is none.
+func takenHosts(path string) (hosts []string, kept bool, err error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(data, &hosts)
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("read the services this Mate took from the recipe (%s): %w", path, err)
+	}
+	return hosts, true, nil
+}
+
+// addTierServices creates the services the tier gained since this Mate
 // last took it and the project lacks, waits until they run, and names them.
 // The stand-up and the pass over main's previews may do so at once: a service
 // the other one created is waited for like its own.
@@ -66,23 +92,30 @@ func tierManagedServices(tierYAML string) ([]string, error) {
 // at when zcp began to keep this record: it creates none. A Mate that saw its
 // application without a recipe has a record already (standsOnNoTier).
 func addTierServices(ctx context.Context, client platform.Client, projectID, stateDir, bearerOn, tierYAML string) ([]string, error) {
-	listed, err := tierManagedServices(tierYAML)
+	managed, utilities, err := tierServices(tierYAML)
 	if err != nil {
 		return nil, err
 	}
-	path := filepath.Join(stateDir, hqStateDir, tierServicesFile)
-	var taken []string
-	data, err := os.ReadFile(path)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return nil, writeHosts(path, listed)
-	case err != nil:
-		return nil, fmt.Errorf("read the services this Mate took from the recipe: %w", err)
+	path, utilitiesPath := filepath.Join(stateDir, hqStateDir, tierServicesFile), filepath.Join(stateDir, hqStateDir, tierUtilitiesFile)
+	take := func() error {
+		return errors.Join(writeHosts(utilitiesPath, utilities), writeHosts(path, managed))
 	}
-	if err := json.Unmarshal(data, &taken); err != nil {
-		return nil, fmt.Errorf("read the services this Mate took from the recipe (%s): %w", path, err)
+	taken, kept, err := takenHosts(path)
+	if err != nil {
+		return nil, err
 	}
-	if slices.Equal(listed, taken) {
+	if !kept {
+		return nil, take()
+	}
+	takenUtilities, kept, err := takenHosts(utilitiesPath)
+	if err != nil {
+		return nil, err
+	}
+	if !kept {
+		takenUtilities = utilities
+	}
+	listed := slices.Concat(managed, utilities)
+	if taken = slices.Concat(taken, takenUtilities); kept && slices.Equal(listed, taken) {
 		return nil, nil
 	}
 	live, err := ops.ListProjectServicesDirect(ctx, client, projectID)
@@ -121,10 +154,12 @@ func addTierServices(ctx context.Context, client platform.Client, projectID, sta
 			return nil, fmt.Errorf("%s was being created beside this run and is not there any more: the next try creates it", strings.Join(gone, ", "))
 		}
 		i := slices.IndexFunc(live, func(svc platform.ServiceStack) bool {
-			return slices.Contains(listed, svc.Name) && !slices.Contains(taken, svc.Name) && svc.Status.Settling()
+			// A utility whose build failed stays ready to deploy.
+			built := slices.Contains(managed, svc.Name) || !svc.Status.Is(platform.ServiceStatusReadyToDeploy)
+			return slices.Contains(listed, svc.Name) && !slices.Contains(taken, svc.Name) && built && svc.Status.Settling()
 		})
 		if i < 0 {
-			return created, writeHosts(path, listed)
+			return created, take()
 		}
 		if time.Since(start) > tierServiceWait {
 			return nil, fmt.Errorf("%s does not run yet (%s)", live[i].Name, live[i].Status)
@@ -148,11 +183,17 @@ func addTierServices(ctx context.Context, client platform.Client, projectID, sta
 // application has none, so the first tier another Mate's work brings to main
 // gives it that tier's services; a Mate that took one keeps its record.
 func standsOnNoTier(stateDir string) error {
-	path := filepath.Join(stateDir, hqStateDir, tierServicesFile)
-	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
-		return err
+	for _, name := range []string{tierUtilitiesFile, tierServicesFile} {
+		path := filepath.Join(stateDir, hqStateDir, name)
+		_, err := os.Stat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			err = writeHosts(path, []string{})
+		}
+		if err != nil {
+			return err
+		}
 	}
-	return writeHosts(path, []string{})
+	return nil
 }
 
 // importTierServices imports hosts as the tier writes them and names the

@@ -121,15 +121,16 @@ func recipeReplacements(ctx context.Context, comp groupRecipeComposition) ([]rec
 // withoutDraftValues is composed, this Mate's composition of the tier at path,
 // which main holds, without the values and the managed services main's lacks and main's
 // code does not need: those are a Draft's or nobody's, and a Draft's reach the
-// tier with it (draftValues).
+// tier with it (draftValues). A service built from a public repository goes
+// with the values left out that name it; one nothing names stays.
 func withoutDraftValues(ctx context.Context, comp groupRecipeComposition, path, mainBody, composed string) (string, error) {
 	lacks := valueTier{path: path, main: mainBody, bare: mainBody, composed: composed}.lacks()
-	services := lackedServices(comp, mainBody, composed)
+	services, utilities := lackedServices(comp, mainBody, composed), lackedUtilities(comp, mainBody, composed)
 	keys := make([]string, 0, len(lacks)+len(services))
 	for _, lacked := range lacks {
 		keys = append(keys, lacked...)
 	}
-	for _, host := range services {
+	for _, host := range slices.Concat(services, utilities) {
 		keys = append(keys, serviceRead(host))
 	}
 	slices.Sort(keys)
@@ -141,6 +142,15 @@ func withoutDraftValues(ctx context.Context, comp groupRecipeComposition, path, 
 	for _, host := range slices.Sorted(maps.Keys(lacks)) {
 		held := slices.DeleteFunc(lacks[host], func(key string) bool { return names.mainNeeds(path, host, key) })
 		if body, err = bundle.RemoveTierVaultValues(body, host, held); err != nil {
+			return "", err
+		}
+	}
+	for _, host := range utilities {
+		drafts := names.on[serviceRead(host)] != "" || bundle.TierGainsAddress(body, composed, host)
+		if !drafts || names.onMain[serviceRead(host)] || bundle.TierGainsAddress("", body, host) {
+			continue
+		}
+		if body, err = bundle.RemoveTierService(body, host); err != nil {
 			return "", err
 		}
 	}
