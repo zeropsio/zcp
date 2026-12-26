@@ -1347,7 +1347,7 @@ func (r browserCallRecord) line() string {
 	case r.Fresh:
 		acquire = "fresh"
 	}
-	page := "open"
+	page := browserCmdOpen
 	switch {
 	case r.Resumed && r.Failed != "":
 		page = "miss"

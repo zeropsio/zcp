@@ -57,6 +57,11 @@ func (l *hqLab) cacheByHand(branch string, steps ...[]string) {
 			if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 				l.t.Fatal(err)
 			}
+			// A rewrite of the same bytes is one the lab's listing sees only
+			// when the clock ticked since, so its key would differ by run.
+			if was, err := os.ReadFile(file); err == nil && string(was) == body {
+				continue
+			}
 			if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
 				l.t.Fatal(err)
 			}
