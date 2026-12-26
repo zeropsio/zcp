@@ -628,7 +628,7 @@ func planLeaseStart(ctx context.Context, source LeaseStartSource, remote, branch
 		}
 	}
 	if request.Place != nil || (request.Base == nil && request.Ask == nil && request.Combine == nil) {
-		if decision, offer, placed, err := placeNewBranch(read, candidates, preference, repo, from, request); placed || err != nil {
+		if decision, offer, placed, err := placeNewBranch(read, candidates, preference, repo, branch, from, request); placed || err != nil {
 			return decision, offer, err
 		}
 	}

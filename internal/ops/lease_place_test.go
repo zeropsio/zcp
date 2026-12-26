@@ -232,7 +232,7 @@ func TestLeaseStart_LPPlaceNewDraft_StartsPastTheLimitSayingWhatWaits(t *testing
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			gf, state := newStartGroup(t)
-			state.Changes, state.NewDraft = []hq.MateChange{ownDraft(3, ""), draftElsewhere(8, "")}, tc.newDraft
+			state.Changes, state.NewDraft = []hq.MateChange{ownDraft(3, ""), draftElsewhere("")}, tc.newDraft
 			got, err := LeaseAcquireStart(t.Context(), gf.deps, []string{groupHQPool}, startTestRepo, startTestBranch, "", LeaseStartRequest{Place: &tc.place})
 			if err != nil {
 				t.Fatalf("acquire = %v, want no refusal", err)
@@ -251,11 +251,56 @@ func TestLeaseStart_LPPlaceNewDraft_StartsPastTheLimitSayingWhatWaits(t *testing
 	}
 }
 
-// draftElsewhere is ownDraft in the application's other repository.
-func draftElsewhere(n int, kind string) hq.MateChange {
-	c := ownDraft(n, kind)
+// draftElsewhere is open Draft #8 in the application's other repository.
+func draftElsewhere(kind string) hq.MateChange {
+	c := ownDraft(8, kind)
 	c.Repos[0].Repo = "api"
 	return c
+}
+
+// A Draft is the application's: work goes into it from a repository it does
+// not touch yet, whose copy starts the Draft's branch from main.
+// witness: internal/ops/lease_place.go | if c != nil && !slices.ContainsFunc( → if false && !slices.ContainsFunc(
+// witness: internal/ops/lease_place.go | if joined != nil && placed.Into.Number == joined.Number { → if false {
+func TestLeaseStart_LPPlaceSecondRepo_ADraftTakesWorkInARepositoryItDoesNotTouch(t *testing.T) {
+	t.Parallel()
+	into := func(n int) LeaseStartRequest {
+		return LeaseStartRequest{Place: &LeasePlace{Grouping: PlaceSameDraft, Into: n, Work: "x"}}
+	}
+	acquire := func(t *testing.T, branch, onOrigin string, request LeaseStartRequest, changes ...hq.MateChange) (LeaseAcquireOutcome, error) {
+		t.Helper()
+		gf, state := newStartGroup(t)
+		gf.deps.StartSource.Ref = func(context.Context, string, string) (string, error) { return onOrigin, nil }
+		state.Changes = changes
+		gf.ssh.setHandler(func(_, command string) ([]byte, error) {
+			if strings.Contains(command, "fetch -q --prune --filter=blob:none origin") {
+				return leaseCheckoutAnswer(command, leaseBaseMarker+groupBase+"\n"), nil
+			}
+			return nil, nil
+		})
+		return LeaseAcquireStart(t.Context(), gf.deps, []string{groupHQPool}, startTestRepo, branch, "", request)
+	}
+	if got, err := acquire(t, startTestBranch, "", into(8), draftElsewhere("")); err != nil || got.Offer == nil || got.Offer.Into == nil || got.Offer.Into.Branch != "work-8" {
+		t.Fatalf("another branch placed into #8 = %+v, %v; want #8's branch named", got.Offer, err)
+	}
+	if got, err := acquire(t, "work-8", "", into(8), draftElsewhere("")); err != nil || got.Offer != nil || len(got.Leases) != 1 || got.Leases[0].Start == nil || got.Leases[0].Start.Base != nil || got.Placed != "Adding this to #8." {
+		t.Fatalf("#8's branch placed into #8 = %+v, %v; want a lease from main and its sentence", got, err)
+	}
+	if got, err := acquire(t, "work-8", groupBase, into(8), draftElsewhere("")); err != nil || got.Offer != nil || got.Placed != "Adding this to #8." {
+		t.Fatalf("#8's pushed branch placed into #8 = %+v, %v; want its sentence", got, err)
+	}
+	if got, err := acquire(t, "work-8", "", into(8), draftElsewhere(hq.DraftAccepting)); err != nil || got.Offer == nil || got.Offer.Why != PlaceWhySetToMerge {
+		t.Fatalf("#8 set to merge = %+v, %v; want the card", got.Offer, err)
+	}
+	// The answer of that card names no place; a Draft here changes nothing.
+	if got, err := acquire(t, "work-8", "", LeaseStartRequest{}, draftElsewhere(hq.DraftAccepting), ownDraft(3, "")); err != nil || got.Offer != nil || len(got.Leases) != 1 || got.Placed != "Adding this to #8." {
+		t.Fatalf("#8's branch with no place = %+v, %v; want a lease and its sentence", got, err)
+	}
+	merged := draftElsewhere("")
+	merged.State = hq.ChangeMerged
+	if got, err := acquire(t, "work-8", "", into(8), merged); err == nil {
+		t.Fatalf("a merged #8 took work: %+v", got)
+	}
 }
 
 // An acquire of a new branch that states no place while this Mate has an

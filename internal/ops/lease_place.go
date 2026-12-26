@@ -163,7 +163,8 @@ func placeInto(c hq.MateChange) LeaseStartPlace {
 }
 
 // decidePlace turns the agent's placement into a place (lease_SENTENCES.md
-// LP-PLACE-*). own is this Mate's changes in the repository, candidates the
+// LP-PLACE-*). own is this Mate's changes the place chooses among
+// (placementChanges), candidates the
 // Accepted versions work can start on and setting the person's default.
 func decidePlace(candidates []hq.StartCandidate, setting string, place LeasePlace, own []hq.MateChange) (placeDecision, error) {
 	open := ownOpenDrafts(own)
@@ -172,7 +173,7 @@ func decidePlace(candidates []hq.StartCandidate, setting string, place LeasePlac
 		c, ok := ownChange(open, place.Into)
 		if !ok {
 			return placeDecision{}, platform.NewPlatformError(platform.ErrInvalidParameter,
-				fmt.Sprintf("Nothing was acquired: #%d is not an open Draft of this Mate in this repository, and work is never added to another Mate's or a teammate's Draft.", place.Into),
+				fmt.Sprintf("Nothing was acquired: #%d is not an open Draft of this Mate, and work is never added to another Mate's or a teammate's Draft.", place.Into),
 				"Place it separate: with needs change:N it starts on that change's Accepted version, otherwise from main.")
 		}
 		if DraftSetToMerge(c) {
@@ -347,16 +348,64 @@ func impliedNeedsPlace(candidates []hq.StartCandidate, own []hq.MateChange, bran
 	return nil
 }
 
-// placeNewBranch places a new branch by the agent's placement (decidePlace).
-// With none it refuses while this Mate has an open Draft in the repository
-// (no silent main), and otherwise leaves the start to decideStart (placed
-// false).
-func placeNewBranch(read hq.MateRead, candidates []hq.StartCandidate, preference, repo, from string, request LeaseStartRequest) (leaseStartDecision, *LeaseStartOffer, bool, error) {
+// placementChanges are this Mate's changes in repo and, for work placed into a
+// Draft, that Draft wherever in the application it is: a Draft takes work in a
+// repository it does not touch yet.
+func placementChanges(read hq.MateRead, repo string, place *LeasePlace) ([]hq.MateChange, error) {
 	own, err := read.Changes(repo)
 	if err != nil {
-		return leaseStartDecision{}, nil, true, leaseStartUnavailable(err.Error())
+		return nil, leaseStartUnavailable(err.Error())
+	}
+	if place == nil || place.Grouping != PlaceSameDraft {
+		return own, nil
+	}
+	c, err := read.Change(place.Into)
+	if err != nil {
+		return nil, leaseStartUnavailable(err.Error())
+	}
+	if c != nil && !slices.ContainsFunc(own, func(o hq.MateChange) bool { return o.Number == c.Number }) {
+		own = append(slices.Clone(own), *c)
+	}
+	return own, nil
+}
+
+// draftWithoutBranch is this Mate's open Draft on branch that holds no commit
+// in repo: a copy taken there starts its branch from main. Nil for none.
+func draftWithoutBranch(read hq.MateRead, repo, branch string) (*hq.MateChange, error) {
+	c, err := read.ChangeOn("", branch)
+	if err != nil {
+		return nil, leaseStartUnavailable(err.Error())
+	}
+	if c == nil || len(ownOpenDrafts([]hq.MateChange{*c})) == 0 ||
+		slices.ContainsFunc(c.Repos, func(r hq.ChangeRepo) bool { return r.Repo == repo && r.Head != nil }) {
+		return nil, nil //nolint:nilnil // no such Draft is an answer
+	}
+	return c, nil
+}
+
+// placeNewBranch places a new branch by the agent's placement (decidePlace).
+// The branch of an open Draft with no commit in this repository is that
+// Draft's work, placed or not. Any other with no placement is refused while
+// this Mate has an open Draft in the repository (no silent main), and
+// otherwise leaves the start to decideStart (placed false).
+func placeNewBranch(read hq.MateRead, candidates []hq.StartCandidate, preference, repo, branch, from string, request LeaseStartRequest) (leaseStartDecision, *LeaseStartOffer, bool, error) {
+	own, err := placementChanges(read, repo, request.Place)
+	if err != nil {
+		return leaseStartDecision{}, nil, true, err
+	}
+	joined, err := draftWithoutBranch(read, repo, branch)
+	if err != nil {
+		return leaseStartDecision{}, nil, true, err
+	}
+	join := func() (leaseStartDecision, *LeaseStartOffer, bool, error) {
+		decision := startOn(candidates, nil)
+		decision.Said = IntoDraftWords(LeaseStartInto{Number: joined.Number, Branch: joined.Branch})
+		return decision, nil, true, nil
 	}
 	if request.Place == nil {
+		if joined != nil && from == "" {
+			return join()
+		}
 		if open := ownOpenDrafts(own); len(open) > 0 {
 			return leaseStartDecision{}, nil, true, refuseUnplaced(open)
 		}
@@ -371,6 +420,9 @@ func placeNewBranch(read hq.MateRead, candidates []hq.StartCandidate, preference
 	case err != nil:
 		return leaseStartDecision{}, nil, true, err
 	case placed.Into != nil:
+		if joined != nil && placed.Into.Number == joined.Number {
+			return join()
+		}
 		return leaseStartDecision{}, &LeaseStartOffer{Repo: repo, Into: placed.Into}, true, nil
 	}
 	newDraft, _ := read.NewDraft()
@@ -398,9 +450,9 @@ func placeOnPushedBranch(source LeaseStartSource, branch, app, repo string, requ
 	if err != nil {
 		return leaseStartDecision{}, nil, err
 	}
-	own, err := read.Changes(repo)
+	own, err := placementChanges(read, repo, request.Place)
 	if err != nil {
-		return leaseStartDecision{}, nil, leaseStartUnavailable(err.Error())
+		return leaseStartDecision{}, nil, err
 	}
 	placed, err := decidePlace(candidates, preference, *request.Place, own)
 	switch {

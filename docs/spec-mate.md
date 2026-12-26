@@ -1508,7 +1508,9 @@ Mate server that does not read it shows the question without it.
 The agent places new work with `place: {grouping, needs, work}` instead: `grouping` is
 `same-draft:<N>` (work the person judges with this Mate's open Draft #N), `separate` or
 `unrelated`, `needs` is `none` or `change:<N>` (work that needs #N's code). A new branch with no
-place beside an open Draft of this Mate refuses before anything is reserved. `same-draft` answers
+place beside an open Draft of this Mate refuses before anything is reserved. #N is any open Draft
+of this Mate in the application: in a repository where it holds no commit yet, an acquire of #N's
+branch starts it from main. `same-draft` otherwise answers
 `placed: {into, branch, setToMerge}` and reserves nothing new: the work goes on #N's branch and is
 handed over with `handoverScope: "added"`, which ends a merge wish the Draft holds (an Accept the
 failed build kept); a repair of that Draft's own work is `"repair"`. HQ refuses added work with `409 build_open` while
