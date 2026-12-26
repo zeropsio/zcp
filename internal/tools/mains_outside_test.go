@@ -216,10 +216,11 @@ func (w *mainsWorld) build(ctx context.Context) platform.Process {
 	time.AfterFunc(w.takes, func() {
 		ended := process
 		ended.Status = platform.ProcessStatusFinished
-		w.WithProcess(&ended).WithProjectProcesses([]platform.Process{ended})
 		w.versions(platform.AppVersionStatusActive)
 		w.serve(ctx, "main", w.version())
 		w.brought = time.Now()
+		// Last: a pass that reads the end acts at once, beside the writes above.
+		w.WithProjectProcesses([]platform.Process{ended}).WithProcess(&ended)
 	})
 	return process
 }
