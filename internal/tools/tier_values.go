@@ -221,7 +221,8 @@ func (g gainedStages) add(names []string) error {
 }
 
 // take is whether name gained a value it has not started with, by this pass's
-// record or one an earlier pass took and did not settle.
+// record or one an earlier pass took and did not settle; true beside an error,
+// so that an unread record is not settled.
 func (g gainedStages) take(name string) (bool, error) {
 	err := os.Rename(g.gained(name), g.taken(name))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -231,7 +232,7 @@ func (g gainedStages) take(name string) (bool, error) {
 		return false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("could not read whether %s is to restart: %w", name, err)
+		return true, fmt.Errorf("could not read whether %s is to restart: %w", name, err)
 	}
 	return true, nil
 }

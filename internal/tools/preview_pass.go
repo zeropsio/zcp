@@ -530,7 +530,7 @@ func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead, value
 // keepMainsOnMain brings each main's preview not in done to its repository's
 // main (keepOnMain). The stages are worked at once, at most buildsAtOnce of
 // them, and answered in their order. One that ends with an answer is owed no
-// restart for what it gained before its look, unless that restart failed, and is
+// restart for what it gained before its look, unless a step to it failed, and is
 // looked at again while it gained a variable since (gainedStages).
 func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app string, services []platform.ServiceStack, done []string) mainsEnd {
 	metas, err := workflow.ListServiceMetas(d.stateDir)
@@ -675,7 +675,7 @@ type stageEnd struct {
 	step     mainStep
 	why      error
 	followed bool
-	owed     bool // its restart was refused or failed: the next pass makes it
+	owed     bool // it still runs without a variable it gained: the next pass goes on
 }
 
 // keepOnMain looks at the stage once and takes each next step (nextMainStep)
@@ -687,7 +687,7 @@ func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.Depl
 		case unanswered(err):
 			at.seen = mainUnread
 		case err != nil:
-			end.step, end.why = mainLeave, err
+			end.step, end.why, end.owed = mainLeave, err, at.gained
 			return end
 		}
 		switch step := nextMainStep(at.seen, at.gained, at.addressed); step {
@@ -695,8 +695,8 @@ func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.Depl
 			end.step, end.why = step, cmp.Or(err, at.ended)
 			return end
 		case mainRestart:
-			at.gained, err = false, s.restart(ctx, d)
-			end.owed = err != nil
+			err = s.restart(ctx, d)
+			at.gained = err != nil
 		case mainOpen:
 			at.addressed, err = true, s.open(ctx, d)
 		case mainFollow:
@@ -713,7 +713,8 @@ func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.Depl
 // main's version on it, on a stage without code too once it gained a variable:
 // its first build may have failed for the lack of it. A stopped stage starts
 // with every variable it gained, so a stage that gained one is read again: the
-// pass may have listed it before it started.
+// pass may have listed it before it started. One Zerops reloads or scales keeps
+// what it started with.
 func (s mainStage) look(ctx context.Context, d devGitDeps) (mainLook, error) {
 	gained, err := s.gained.take(s.svc.Name)
 	at := mainLook{gained: gained, addressed: s.svc.SubdomainAccess || mainNeedsNoAddress(d.stateDir, s.svc)}
@@ -736,7 +737,7 @@ func (s mainStage) look(ctx context.Context, d devGitDeps) (mainLook, error) {
 			return at, fmt.Errorf("could not tell which commit %s runs: %w", s.svc.Name, err)
 		}
 		if topology.VersionBuiltFrom(running.Name, s.main) {
-			at.seen, at.gained = mainRuns, at.gained && s.svc.IsLive()
+			at.seen, at.gained = mainRuns, at.gained && startedBefore(s.svc)
 			return at, nil
 		}
 	}
@@ -747,7 +748,7 @@ func (s mainStage) look(ctx context.Context, d devGitDeps) (mainLook, error) {
 	case found.seen == seenLive:
 		at.seen, at.build = mainBuilds, found.process
 	case found.seen == seenActive:
-		at.seen, at.gained = mainRuns, at.gained && s.svc.IsLive()
+		at.seen, at.gained = mainRuns, at.gained && startedBefore(s.svc)
 	case found.seen == seenUnbuilt:
 		at.seen = mainOther
 	case found.seen == seenAbsent && !born:
@@ -761,6 +762,12 @@ func (s mainStage) look(ctx context.Context, d devGitDeps) (mainLook, error) {
 			found.id, s.svc.Name, cmp.Or(found.status.String(), "its build ended"))
 	}
 	return at, nil
+}
+
+// startedBefore is whether svc may run on what it held at its last start: live,
+// or on its way there.
+func startedBefore(svc *platform.ServiceStack) bool {
+	return svc.IsLive() || svc.Status.Settling()
 }
 
 // deploy commit-deploys main to the stage and answers the build's process.
