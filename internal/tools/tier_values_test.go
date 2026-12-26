@@ -21,7 +21,7 @@ import (
 // witness: internal/tools/preview_pass.go | gained: s.svc.IsLive() && s.gained.has(s.svc.Name), → gained: false,
 // witness: internal/tools/tier_values.go | mains.String() == v.mains { → mains.String() == "" {
 // witness: internal/tools/preview_pass.go | added, err := values.bring( → added, _ := values.bring(
-// witness: internal/tools/standup.go | gainingClient{d.batch.client, gainedIn(d.batch.stateDir), slices.Collect(maps.Keys(live))} → d.batch.client
+// witness: internal/tools/standup.go | gainingClient{d.batch.client, gainedIn(d.batch.stateDir), slices.Collect(maps.Keys(live))} → gainingClient{d.batch.client, gainedIn(d.batch.stateDir), slices.Collect(maps.Keys(live))[:0]}
 func TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode(t *testing.T) {
 	t.Parallel()
 	main, older := strings.Repeat("c", 40), strings.Repeat("b", 40)

@@ -626,7 +626,7 @@ func (l *hqLab) editRecipeBranch(path string, edit func(body string) (string, er
 // link or a Shared variable once main's code names it and main's tiers lack
 // it.
 //
-// witness: internal/tools/draft_values.go | return at.onMain[key] && (host == "" || !at.newly[key]) → return true
+// witness: internal/tools/draft_values.go | return at.onMain[key] && (host == "" || !at.newly[key]) → return at.onMain != nil
 // witness: internal/tools/hq_recipe.go | 	if handOver != nil { → 	if true {
 func TestGroupRecipeFollow_DVPass_TheItselfPassLeavesADraftsVariablesToIt(t *testing.T) {
 	t.Parallel()
