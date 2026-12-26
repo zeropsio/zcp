@@ -181,7 +181,7 @@ func recipeToSetOnMain(ctx context.Context, comp groupRecipeComposition, layout 
 			if u.Host == "" {
 				return !bundle.TierHoldsValue(body, "", u.Key)
 			}
-			return !bundle.TierListsService(body, u.Host) || names.brings(u.Key)
+			return !bundle.TierListsService(body, u.Host) || names.at(u.Host).brings(u.Key)
 		})
 	}
 	return layout, nil

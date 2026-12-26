@@ -17,6 +17,8 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/recipe"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // draftValueOwn is a secret this Mate's project holds, which no tier may.
@@ -242,7 +244,7 @@ func (l *hqLab) handOverWith(client platform.Client) changeDescriptionResult {
 	l.t.Helper()
 	l.snapshotMate(l.t.Context())
 	res, _, err := handleDescribeChange(context.Background(), l.hq.client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir, GitRelay: l.gitRelay, Client: client}, l.rt,
-		serverWork{schemas: l.schemas}, WorkflowInput{Branch: "words", Description: describedWords, Handover: true})
+		serverWork{schemas: l.schemas}, WorkflowInput{Service: "appdev", Branch: "words", Description: describedWords, Handover: true})
 	if err != nil || res.IsError {
 		l.t.Fatalf("hand-over = %v, %s", err, resultText(l.t, res))
 	}
@@ -328,7 +330,7 @@ func TestDraftValues_DVCarry_ADraftsVariablesTravelWithItAndNowhereElse(t *testi
 //
 // witness: internal/tools/hq_recipe.go | inputs.DevValues = true → inputs.DevValues = false
 // witness: internal/tools/draft_values.go | return !n.gives[host][key] && ( → return (
-// witness: internal/tools/draft_values.go | if n.newly[value.Key] && !n.gives → if false && !n.gives
+// witness: internal/tools/draft_values.go | if n.at(value.Stage).newly[value.Key] && !n.gives → if false && !n.gives
 // witness: internal/tools/draft_values.go | host == unset.Host && comp.devHolding(entry) != "" { → host == unset.Host && comp.devHolding(entry) == "-" {
 // witness: internal/tools/draft_values.go | if w.drawn[held] { → if false {
 func TestDraftValues_DVDev_AValueSetOnTheDevHalfAloneReachesEachStage(t *testing.T) {
@@ -624,7 +626,7 @@ func (l *hqLab) editRecipeBranch(path string, edit func(body string) (string, er
 // link or a Shared variable once main's code names it and main's tiers lack
 // it.
 //
-// witness: internal/tools/draft_values.go | return n.onMain[key] && (host == "" || !n.newly[key]) → return true
+// witness: internal/tools/draft_values.go | return at.onMain[key] && (host == "" || !at.newly[key]) → return true
 // witness: internal/tools/hq_recipe.go | 	if handOver != nil { → 	if true {
 func TestGroupRecipeFollow_DVPass_TheItselfPassLeavesADraftsVariablesToIt(t *testing.T) {
 	t.Parallel()
@@ -686,5 +688,82 @@ func TestGroupRecipe_DVAnew_ATierProposedAnewLeavesADraftsVariablesToIt(t *testi
 		if strings.Contains(body, "API_SHARED_SECRET") || strings.Contains(body, "WORKER_URL") {
 			t.Errorf("%s carries the waiting Draft's variables:\n%s", path, body)
 		}
+	}
+}
+
+// twoRepositoriesLab is a lab whose app is two parts, each with a repository
+// of its own, the recipe of both on main, and a client over both.
+func twoRepositoriesLab(t *testing.T) (*hqLab, *platform.Mock) {
+	t.Helper()
+	lab := newRecipeLab(t)
+	labHistory(t, lab.addPair("webdev", "webstage"), map[string]string{"zerops.yaml": setupsYAML("web")})
+	lab.wire()
+	if err := workflow.UpdateServiceMeta(lab.stateDir, "webdev", func(m *workflow.ServiceMeta) error {
+		m.PrimarySetupName = "web"
+		m.SetStageSetup("webstage", "web")
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	lab.hq.landOnMain("appdev", map[string]string{"zerops.yaml": setupsYAML("api", "prod")})
+	lab.hq.landOnMain("webdev", map[string]string{"zerops.yaml": setupsYAML("web")})
+	lab.hq.seed(hq.RecipeRepo)
+	web := func(name string) platform.ServiceStack {
+		service := workerStage
+		service.ID, service.Name = "svc-"+name, name
+		return service
+	}
+	client := recipeReconcileClient(web("webdev"), web("webstage"))
+	if outcome := lab.proposeRecipe(client); outcome.Change != 1 {
+		t.Fatalf("the first recipe was not proposed: %+v", outcome)
+	}
+	lab.hq.mergeChange(hq.RecipeRepo, 1)
+	return lab, client
+}
+
+// Two parts in two repositories hold a variable of the same name, and a Draft
+// of one part's code alone names it.
+//
+// witness: internal/tools/draft_values.go | if repo, known := n.repoOf[host]; known { → if repo, known := n.repoOf[host]; known && repo == "" {
+// witness: internal/tools/hq_recipe_required.go | names.at(u.Host).brings(u.Key) → names.brings(u.Key)
+func TestDraftValues_DVRepo_AServicesVariableFollowsTheCodeOfItsOwnRepository(t *testing.T) {
+	t.Parallel()
+	lab, client := twoRepositoriesLab(t)
+	client.WithServiceEnv("svc-appstage", []platform.ServiceEnvVar{{Key: "RETURN_DAYS", Content: "30", Type: platform.ServiceEnvUser}}).
+		WithServiceEnv("svc-webstage", []platform.ServiceEnvVar{{Key: "RETURN_DAYS", Content: "7", Type: platform.ServiceEnvUser}}).
+		WithServiceEnv("svc-webdev", []platform.ServiceEnvVar{{Key: "API_URL", Content: "http://webdev:3000", Type: platform.ServiceEnvUser}})
+	lab.hq.landOnMain("webdev", map[string]string{"mail.js": "send(process.env.SMTP_PASSWORD)\n"})
+	lab.pushBranch("words", map[string]string{"zerops.yaml": setupsYAML("api", "prod"), "returns.js": "days(process.env.RETURN_DAYS, process.env.API_URL)\nsend(process.env.SMTP_PASSWORD)\n"})
+	if _, text, isError := lab.openChangeFrom("words", "Take returns"); isError {
+		t.Fatal(text)
+	}
+
+	answer := lab.handOverWith(client).Message
+
+	path := hq.RecipeTierPaths[hq.RecipeTierStage]
+	body := lab.hq.recipeFiles("words")[path]
+	if got := bundle.TierVaultValue(body, "app", "RETURN_DAYS"); got != "30" {
+		t.Errorf("Stage's app has RETURN_DAYS %q, want what its stage here holds:\n%s", got, body)
+	}
+	if !bundle.TierListsService(body, "web") || bundle.TierHoldsValue(body, "web", "RETURN_DAYS") {
+		t.Errorf("Stage's web has a RETURN_DAYS, which no code of web's names:\n%s", body)
+	}
+	if strings.Contains(answer, "API_URL") {
+		t.Errorf("answer = %q, want nothing of a value of web's its code does not name", answer)
+	}
+
+	lab.snapshotMate(t.Context())
+	comp, outcome, ok := composeGroupRecipe(t.Context(), client, lab.hq.client(), lab.rt, lab.stateDir, lab.schemas)
+	if !ok {
+		t.Fatalf("the recipe does not compose: %+v", outcome)
+	}
+	defer comp.close()
+	stage := recipe.Tier{Index: 3, Title: "Stage", ToSet: []recipe.Unset{{Host: "app", Key: "SMTP_PASSWORD"}, {Host: "web", Key: "SMTP_PASSWORD"}}}
+	got, err := recipeToSetOnMain(t.Context(), comp, recipe.Layout{Tiers: []recipe.Tier{stage}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := stage.ToSet[1:]; !slices.Equal(got.Tiers[0].ToSet, want) {
+		t.Errorf("asked for %+v, want %+v: main reads web's alone, the Draft brings app's", got.Tiers[0].ToSet, want)
 	}
 }
