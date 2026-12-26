@@ -37,8 +37,8 @@ func webPart(t *testing.T) string {
 	return stateDir
 }
 
-// witness: internal/tools/setup_containers.go | case !note.Said && (!before.Said || entry.RunsStaticFiles()): → case !note.Said && entry.RunsStaticFiles():
-// witness: internal/tools/setup_containers.go | (!before.Said || entry.RunsStaticFiles()) → !before.Said
+// witness: internal/tools/setup_containers.go | (!before.Said || entry.RunsStaticFiles(func() string { return typeOf(stage.Hostname) })): → entry.RunsStaticFiles(func() string { return typeOf(stage.Hostname) }):
+// witness: internal/tools/setup_containers.go | (!before.Said || entry.RunsStaticFiles(func() string { return typeOf(stage.Hostname) })) → (!before.Said || typeOf("") != "")
 func TestHandover_SCHandover_TheContainersNote_IsKeptAndATurnedOneIsSaid(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -138,12 +138,14 @@ func TestHandover_SCDescription_ATurnedPartsLine_StandsOnceAboveThePictures(t *t
 
 // witness: internal/tools/setup_containers.go | if v.Caller { → if !v.Caller {
 // witness: internal/tools/setup_containers.go | deps.SSH == nil || !inMate { → deps.SSH == nil {
-// witness: internal/tools/setup_containers.go | if entry == nil || entry.RunsStaticFiles() { → if entry == nil {
+// witness: internal/tools/setup_containers.go | entry == nil || entry.RunsStaticFiles(func() string { return typeOf(stage.Hostname) }) → entry == nil
+// witness: internal/ops/deploy_validate.go | base = serviceType() → base = ""
 // witness: internal/tools/setup_containers.go | case note.One: → case !note.One:
 func TestAcquireLease_SCAsk_APartsNote_IsAskedForOrKept(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name, body string
+		stageType  string
 		caller     bool
 		outside    bool
 		want       string
@@ -152,6 +154,8 @@ func TestAcquireLease_SCAsk_APartsNote_IsAskedForOrKept(t *testing.T) {
 		{name: "several", body: severalYAML, want: "web runs in several containers"},
 		{name: "one", body: oneYAML, want: "web runs in one container"},
 		{name: "a static page that says nothing", body: staticYAML},
+		{name: "a page whose static base only its service says", body: unsaidYAML, stageType: "static"},
+		{name: "a program whose base only its service says", body: unsaidYAML, stageType: "nodejs@24", want: "says in how many containers web may run"},
 		{name: "a static page that says several", body: severalYAML + "    run:\n      base: static\n"},
 		{name: "a caller's copy, whose code this work does not change", body: unsaidYAML, caller: true},
 		{name: "outside a Mate", body: unsaidYAML, outside: true},
@@ -159,7 +163,8 @@ func TestAcquireLease_SCAsk_APartsNote_IsAskedForOrKept(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			next := leaseContainersNext(context.Background(), ops.LeaseDeps{StateDir: webPart(t), SSH: catSSH{"@@zcp-file zerops.yaml\n" + tt.body}}, !tt.outside,
+			client := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "s", Name: "webstage", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: tt.stageType}}})
+			next := leaseContainersNext(context.Background(), ops.LeaseDeps{Client: client, StateDir: webPart(t), SSH: catSSH{"@@zcp-file zerops.yaml\n" + tt.body}}, !tt.outside,
 				[]ops.LeaseView{{Pool: "webpool", Alias: "web-1", Caller: tt.caller}})
 			if tt.want == "" && next != "" || !strings.Contains(next, tt.want) {
 				t.Errorf("want %q said, got %q", tt.want, next)

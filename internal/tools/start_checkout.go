@@ -20,6 +20,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -172,9 +173,12 @@ func (b *pooledBirth) handOver(ctx context.Context, hqc hq.Client, appID, reposi
 		Repository: repository, AppID: appID, Path: filepath.Join(calls.codeBase(), repository+ops.StartCheckoutSuffix),
 		Serving: os.Getenv(servingFileEnv), PID: os.Getpid(), Start: workflow.CurrentProcessStartTime(),
 	}
-	var setups, stages []string
+	var setups []string
+	var stages []topology.StageRef
+	types := map[string]string{}
 	for _, p := range parts {
-		stages = append(stages, p.part)
+		stages = append(stages, topology.StageRef{Hostname: p.stage, SetupName: p.part})
+		types[p.stage] = p.stageType
 		files.Pools = append(files.Pools, p.pool)
 		setups = append(setups, p.part, p.pool)
 	}
@@ -202,7 +206,7 @@ func (b *pooledBirth) handOver(ctx context.Context, hqc hq.Client, appID, reposi
 	// The app is written before the acquire that says what the containers note
 	// asks of its code.
 	var notes containersNotes
-	notes.read(b.setups, stages)
+	notes.read(b.setups, stages, func(hostname string) string { return types[hostname] })
 	started := make([]ops.StartedProcess, 0, len(processes))
 	for _, p := range processes {
 		started = append(started, ops.StartedProcess{ProcessID: p.ProcessID, Action: p.ActionName, Status: p.Status, Service: p.Service})

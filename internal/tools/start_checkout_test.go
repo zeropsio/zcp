@@ -171,7 +171,7 @@ func (l *startLab) made() bool {
 // witness: internal/tools/handback.go | own = answer → own = nil
 // witness: internal/tools/start_checkout.go | 		if !over { → 		if over {
 // witness: internal/tools/start_checkout.go | early.Message = rows + → _ = rows +
-// witness: internal/tools/start_checkout.go | notes.read(b.setups, stages) → _ = stages
+// witness: internal/tools/start_checkout.go | notes.read(b.setups, stages, func(hostname string) string { return types[hostname] }) → _, _ = stages, types
 func TestStartCheckout_WBEarly_AnswersWithACheckoutWhileZeropsMakesTheContainers(t *testing.T) {
 	statusFile := filepath.Join(t.TempDir(), "status.json")
 	t.Setenv(mate.EnvStatusFile, statusFile)
@@ -477,7 +477,7 @@ func TestStartCheckout_WBKept_ACommitThatDidNotGoToHQIsKept(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/start_checkout.go | meta == nil || !meta.IsComplete() { → false {
+// witness: internal/tools/start_checkout.go | meta == nil || !meta.IsComplete() { → meta == nil && false {
 // witness: internal/tools/start_checkout.go | "No container was taken. "+files.stay()+" "+next → next
 // witness: internal/hq/checkout.go | return ErrBranchMoved → return err
 // witness: internal/hq/checkout.go | strings.HasPrefix(mode, "160000 ") → strings.HasPrefix(mode, "160001 ")

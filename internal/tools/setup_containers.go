@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -83,6 +84,7 @@ func handoverContainers(ctx context.Context, deps ops.LeaseDeps, appID, repo str
 	if err != nil || doc == nil {
 		return handoverSaid{}, nil //nolint:nilerr // the deploy checks name what does not parse
 	}
+	typeOf := serviceTypes(ctx, deps)
 	var base *string
 	for _, stage := range reviewStages(metas, appID, repo) {
 		setup := stage.SetupName
@@ -111,7 +113,7 @@ func handoverContainers(ctx context.Context, deps ops.LeaseDeps, appID, repo str
 		}
 		switch {
 		case several:
-		case !note.Said && (!before.Said || entry.RunsStaticFiles()):
+		case !note.Said && (!before.Said || entry.RunsStaticFiles(func() string { return typeOf(stage.Hostname) })):
 		case !note.Said:
 			return handoverSaid{}, platform.NewPlatformError(platform.ErrInvalidZeropsYml,
 				fmt.Sprintf("Not handed over: %s lost the line that sets in how many containers %s runs.", file, setup),
@@ -189,46 +191,72 @@ func leaseContainersNext(ctx context.Context, deps ops.LeaseDeps, inMate bool, v
 	if err != nil || deps.SSH == nil || !inMate {
 		return ""
 	}
+	typeOf := serviceTypes(ctx, deps)
 	var notes containersNotes
 	for _, v := range views {
 		if v.Caller {
 			continue
 		}
-		var setups []string
+		var stages []topology.StageRef
 		for _, m := range metas {
 			if m == nil || m.Hostname != v.Pool {
 				continue
 			}
 			for _, s := range m.Stages {
 				if s.SetupName != "" {
-					setups = append(setups, s.SetupName)
+					stages = append(stages, s)
 				}
 			}
 		}
-		if len(setups) == 0 {
+		if len(stages) == 0 {
 			continue
 		}
 		file, body, err := ops.ReadRepoConfigFile(ctx, deps.SSH, v.Alias, ops.LeaseWorkDir)
 		if err != nil || file == "" {
 			continue
 		}
-		notes.read(body, setups)
+		notes.read(body, stages, typeOf)
 	}
 	return notes.words()
+}
+
+// serviceTypes answers a service's type by its hostname, "" for one it cannot
+// tell. The project's services are read once, when the first is asked for.
+func serviceTypes(ctx context.Context, deps ops.LeaseDeps) func(hostname string) string {
+	services := sync.OnceValue(func() []platform.ServiceStack {
+		if deps.Client == nil {
+			return nil
+		}
+		read, err := ops.ListProjectServicesDirect(ctx, deps.Client, deps.ProjectID)
+		if err != nil {
+			return nil
+		}
+		return read
+	})
+	return func(hostname string) string {
+		for _, s := range services() {
+			if s.Name == hostname {
+				return s.ServiceStackTypeInfo.ServiceStackTypeVersionName
+			}
+		}
+		return ""
+	}
 }
 
 // containersNotes are the setups that run a program, by their containers note.
 type containersNotes struct{ unsaid, several, one []string }
 
-// read adds those of setups that body, a zerops.yaml, declares.
-func (n *containersNotes) read(body string, setups []string) {
+// read adds the setups of stages that body, a zerops.yaml, declares; typeOf
+// answers a stage's service type.
+func (n *containersNotes) read(body string, stages []topology.StageRef, typeOf func(hostname string) string) {
 	doc, err := ops.ParseZeropsYmlContent([]byte(body), "")
 	if err != nil || doc == nil {
 		return
 	}
-	for _, setup := range setups {
+	for _, stage := range stages {
+		setup := stage.SetupName
 		entry := doc.FindEntry(setup)
-		if entry == nil || entry.RunsStaticFiles() {
+		if entry == nil || entry.RunsStaticFiles(func() string { return typeOf(stage.Hostname) }) {
 			continue
 		}
 		switch note := ops.SetupContainers(body, setup); {

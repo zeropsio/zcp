@@ -304,9 +304,14 @@ func (e ZeropsYmlEntry) HasImplicitWebServer() bool {
 }
 
 // RunsStaticFiles reports whether the setup runs no program of the app: its web
-// server only serves the files the build made.
-func (e ZeropsYmlEntry) RunsStaticFiles() bool {
-	return topology.RuntimeClassFor(e.Run.Base) == topology.RuntimeStatic
+// server only serves the files the build made. A setup without run.base runs on
+// the type of its service, which serviceType reads.
+func (e ZeropsYmlEntry) RunsStaticFiles(serviceType func() string) bool {
+	base := e.Run.Base
+	if base == "" {
+		base = serviceType()
+	}
+	return topology.RuntimeClassFor(base) == topology.RuntimeStatic
 }
 
 // WorksIn reports whether the setup's run treats dir — a folder under
