@@ -3,6 +3,7 @@ package tools
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -13,6 +14,9 @@ import (
 	"github.com/zeropsio/zcp/internal/schema"
 	"github.com/zeropsio/zcp/internal/topology"
 )
+
+// errLaunchRuntimeGone refuses a launch of a runtime the project does not run.
+var errLaunchRuntimeGone = errors.New("the project runs no such service, though zcp's record of the app names it")
 
 // composeLaunchBundleInputs builds the LaunchBundleInputs payload for
 // the composer from a list of resolved runtimes + gate-validated
@@ -78,7 +82,7 @@ func composeLaunchBundleInputs(
 		runtimeHost := cmp.Or(r.StageHostname, launchRuntimeHost(r))
 		runtimeSvc := findRuntimeServiceByHostname(discover, runtimeHost)
 		if runtimeSvc == nil {
-			return bundle.LaunchBundleInputs{}, nil, fmt.Errorf("composeLaunchBundleInputs: runtime %q not found in source-project discover output", runtimeHost)
+			return bundle.LaunchBundleInputs{}, nil, fmt.Errorf("%w: %q", errLaunchRuntimeGone, runtimeHost)
 		}
 		yamlBody, sha, readErr := composeRuntimeSource(ctx, sshDeployer, rt, r, check)
 		if readErr != nil {

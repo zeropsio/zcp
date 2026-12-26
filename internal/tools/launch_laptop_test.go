@@ -83,7 +83,7 @@ func TestLaunchFromLaptop_LSLaptopStages_TheNamedStageIsLaunched(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/launch_promotables.go | ok && len(meta.Stages) > 1 && stage.SetupName → false && stage.SetupName
+// witness: internal/tools/launch_promotables.go | if meta.ProdSetupName != "" && len(meta.Stages) < 2 { → if meta.ProdSetupName != "" && ok {
 func TestLaunchFromLaptop_LSLaptopRecorded_AnotherStagesRecordedSetupIsNotUsed(t *testing.T) {
 	client := pLP3MockClient().WithServices([]platform.ServiceStack{launchService("app", "nodejs@22"), launchService("worker", "python@3.12")})
 	launched := func(m *workflow.ServiceMeta) {
@@ -177,6 +177,54 @@ func TestLaptopPush_LSLaptopSetup_ThePushOfTheProjectRecordsNoSetup(t *testing.T
 		if meta, err := workflow.FindServiceMeta(stateDir, "myproject"); err != nil || meta.PrimarySetupName != own {
 			t.Errorf("setup after the push = %q, %v, want %q", meta.PrimarySetupName, err, own)
 		}
+	}
+}
+
+// Production of one stage records its setup on the pair; the next launch, of
+// another stage, does not take it.
+// witness: internal/tools/launch_promotables.go | if meta.ProdSetupName != "" && len(meta.Stages) < 2 { → if meta.ProdSetupName != "" {
+func TestLaunchFromDevPair_LSNamedStageSetup_AnotherStagesRecordedSetupIsNotTaken(t *testing.T) {
+	stateDir := t.TempDir()
+	installLaunchGateReady(t, stateDir, "appdev", canonicalLaunchTestRemoteURL, func(m *workflow.ServiceMeta) {
+		m.Mode = topology.PlanModeStandard
+		m.Stages = []topology.StageRef{{Hostname: "appstage", SetupName: "web"}, {Hostname: "jobsstage", SetupName: "jobs"}}
+	})
+	setupOf := func(host string) string {
+		meta, err := workflow.FindServiceMeta(stateDir, host)
+		if err != nil || meta == nil {
+			t.Fatalf("record of %s = %v, %v", host, meta, err)
+		}
+		setup, _ := resolveLaunchSetupName(LaunchPromotableInput{Hostname: host}, "", meta)
+		return setup
+	}
+	jobs := setupOf("jobsstage")
+	recordProdLaunchBackRefs(stateDir, &launchState{TargetProjectID: "prod-1", TargetProjectName: "shop-prod"},
+		[]resolvedLaunchRuntime{{ChoiceHostname: "jobsstage", PushHostname: "appdev", StageHostname: "jobsstage", ProdHostname: "jobs", SetupName: jobs}})
+	if meta, err := workflow.FindServiceMeta(stateDir, "appdev"); err != nil || meta.ProdSetupName != "jobs" {
+		t.Fatalf("the launch recorded %+v, %v; want its setup on the pair", meta, err)
+	}
+	if got := setupOf("appdev"); got != "web" {
+		t.Errorf("the pair's launch after its jobs stage's builds setup %q, want its first stage's", got)
+	}
+}
+
+// A stage zcp's record names and the project no longer runs is refused by name.
+// witness: internal/tools/workflow_launch_production.go | } else if errors.Is(composeErr, errLaunchRuntimeGone) { → } else if errors.Is(composeErr, errLaunchRuntimeGone) && false {
+func TestLaunchFromDevPair_LSStageGone_IsNotReadyToLaunch(t *testing.T) {
+	stateDir := t.TempDir()
+	installLaunchGateReady(t, stateDir, "appdev", canonicalLaunchTestRemoteURL, func(m *workflow.ServiceMeta) {
+		m.Mode = topology.PlanModeStandard
+		m.Stages = []topology.StageRef{{Hostname: "appstage"}, {Hostname: "jobsstage"}}
+	})
+	client := pLP3MockClient().WithServices([]platform.ServiceStack{launchService("appdev", "nodejs@22"), launchService("appstage", "nodejs@22")})
+	input := pLP3CompleteInput()
+	input.TargetService = "jobsstage"
+	result, _, err := handleLaunchProduction(t.Context(), "source-project-id", client, nil, nil, input, stateDir, pLP3ContainerRuntime(), pLP3SSHFrozen(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := extractText(result); strings.Contains(text, `"status":"ready-to-launch"`) || !strings.Contains(text, "jobsstage") || !strings.Contains(text, "runs no such service") {
+		t.Errorf("a stage the project does not run:\n%s", text)
 	}
 }
 

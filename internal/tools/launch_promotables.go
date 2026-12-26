@@ -197,8 +197,8 @@ const (
 //
 //	per-promotable ProdSetupNameOverride →
 //	workflow-level ProdSetupNameOverride →
-//	the named stage's setup, when one of several stages is launched →
-//	source meta.ProdSetupName (recorded at a prior launch finalize) →
+//	source meta.ProdSetupName (recorded at a prior launch finalize, of a
+//	  pair with one stage) →
 //	source meta's stage setup (the promoted stage's, else the first stage's) →
 //	source meta.PrimarySetupName →
 //	"prod" legacy default (deferred from full P5; see
@@ -218,10 +218,7 @@ func resolveLaunchSetupName(p LaunchPromotableInput, workflowOverride string, me
 		stage, ok := meta.StageFor(p.Hostname)
 		// ProdSetupName is one for the pair: with several stages it may be
 		// another stage's.
-		if ok && len(meta.Stages) > 1 && stage.SetupName != "" {
-			return stage.SetupName, setupProvenanceStageSetup
-		}
-		if meta.ProdSetupName != "" {
+		if meta.ProdSetupName != "" && len(meta.Stages) < 2 {
 			return meta.ProdSetupName, setupProvenanceRecordedProd
 		}
 		if !ok {

@@ -466,6 +466,8 @@ func handleLaunchProduction(
 						readyBundleInputs = bundleInputs
 					}
 					readyComposeErr = bundleErr
+				} else if errors.Is(composeErr, errLaunchRuntimeGone) {
+					readyComposeErr = composeErr
 				}
 			}
 		}
