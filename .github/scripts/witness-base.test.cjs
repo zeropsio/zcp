@@ -10,7 +10,8 @@ const runOf = (id, sha, extra = {}) => ({ id, head_sha: sha, head_branch: 'main'
 const releaseOf = (sha, conclusion) => ({ id: 0, head_sha: sha, head_branch: 'v1.0.0', event: 'push',
   head_repository: { full_name: 'zeropsio/zcp' }, status: 'completed', conclusion });
 
-function api({ runs = [], releases = [], jobs = {}, error }) {
+// unreadable: the commits whose CI runs cannot be listed; a run whose jobs are an Error answers it.
+function api({ runs = [], releases = [], jobs = {}, unreadable = [], error }) {
   const reads = [];
   const github = { rest: { actions: { listWorkflowRuns: 'runs', listJobsForWorkflowRun: 'jobs' } },
     paginate: async (method, params) => {
@@ -22,9 +23,11 @@ function api({ runs = [], releases = [], jobs = {}, error }) {
       }
       if (method === 'runs') {
         assert.equal(params.workflow_id, 'ci.yml');
+        if (unreadable.includes(params.head_sha)) throw new Error('HTTP 502');
         return runs.filter(run => run.head_sha === params.head_sha);
       }
       assert.equal(params.filter, 'all', 'every attempt of a run counts');
+      if (jobs[params.run_id] instanceof Error) throw jobs[params.run_id];
       return jobs[params.run_id] ?? [];
     } };
   return { github, reads };
@@ -103,14 +106,26 @@ test('A parent with no history before it is the base', async () => {
   assert.deepEqual([result.base, result.pushes], [P, []]);
 });
 
-test('An unreadable API widens the range to the bound of the walk and does not fail the run', async () => {
-  const result = await range({ error: { message: 'HTTP 502' } }, { tags: [Q] });
-  assert.equal(result.base, bound, 'an unconfirmed tag proves nothing');
-  assert.match(result.warnings[0], /widened to z+, the bound of the walk, at a+: HTTP 502/);
+test('A cancelled push whose jobs cannot be read stays a push of the range', async () => {
+  const result = await range({ runs: [runOf(1, A, { conclusion: 'cancelled' }), runOf(2, P)],
+    jobs: { 1: new Error('HTTP 502'), 2: [witness('success')] } });
+  assert.deepEqual([result.base, result.pushes], [P, [A]]);
+  assert.match(result.warnings[0], /a+.*HTTP 502/);
 });
 
-test('A tagged parent whose release lookup fails stays in the range with the pushes found so far', async () => {
+test('A commit whose runs cannot be listed counts as a push, and the walk goes on', async () => {
+  const result = await range({ runs: [runOf(1, A, { conclusion: 'cancelled' }), runOf(2, P)],
+    unreadable: [A], jobs: { 2: [witness('success')] } });
+  assert.deepEqual([result.base, result.pushes], [P, [A]]);
+});
+
+test('An unreadable API widens the range to the bound of the walk, every commit a push, and does not fail the run', async () => {
+  const result = await range({ error: { message: 'HTTP 502' } }, { tags: [Q] });
+  assert.deepEqual([result.base, result.pushes], [bound, [A, P, Q]], 'an unconfirmed tag proves nothing');
+});
+
+test('A tagged parent whose release lookup fails stays in the range as a push', async () => {
   const result = await range({ error: { message: 'HTTP 502', after: 3 }, runs: [runOf(1, A)], jobs: { 1: [] } },
     { ancestors: [A, P, Q, R, bound], tags: [A, P] });
-  assert.deepEqual([result.base, result.pushes], [bound, [A]]);
+  assert.deepEqual([result.base, result.pushes], [bound, [A, P, Q, R]]);
 });

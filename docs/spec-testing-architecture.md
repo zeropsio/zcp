@@ -206,10 +206,10 @@ passed its check, or on which a release succeeded, so a commit whose run was
 cancelled by a newer push, or whose check was skipped or red, stays in the next
 range. A case that a push inside the range ended with and the range's last commit
 lacks needs a drop trailer, though neither end holds it. The check also runs when
-a push reuses a verdict and when a release checks a commit in full. When the
-runs cannot be read, or no commit among the last 200 first-parent commits is
-proven, the range starts 200 commits back.
-Decision: A push never proves less than every commit since the last passed witness check, and an unreadable lookup widens the range, never fails or shrinks it.
+a push reuses a verdict and when a release checks a commit in full. A commit whose
+runs cannot be read counts as an unproven push. If no commit among the last 200
+first-parent commits is proven, the range starts 200 commits back.
+Decision: A push never proves less than every commit since the last passed witness check, and an unreadable lookup widens the range, never shrinks it or drops a push from it.
 
 Build runs per platform and vet per pair of tag sets, each under a job that
 keeps the name `build` or `vet` and passes only when every part passed. Each Go
