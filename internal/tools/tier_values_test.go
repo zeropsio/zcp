@@ -421,6 +421,7 @@ func (c *gainsDuring) CreateProjectEnv(ctx context.Context, projectID, key, cont
 	return c.Mock.CreateProjectEnv(ctx, projectID, key, content, sensitive)
 }
 
+// witness: internal/tools/preview_pass.go | more, err = gained.take(stage.svc.Name) → more = false
 // witness: internal/tools/tier_values.go | err := os.Remove(g.taken(name)); → err := errors.Join(os.Remove(g.taken(name)), os.Remove(g.gained(name)));
 func TestPreviewPass_MRValuesDuring_AStageThatGainsOneDuringThePassKeepsItsRestart(t *testing.T) {
 	t.Parallel()
@@ -434,8 +435,8 @@ func TestPreviewPass_MRValuesDuring_AStageThatGainsOneDuringThePassKeepsItsResta
 		restarts [3]int // after each pass, all of them so far
 	}{
 		{"another stage, as this one restarts", []string{"apistage", "sleepstage"}, false, "shopstage", [3]int{2, 3, 3}, [3]int{1, 2, 2}},
-		{"the stage itself, while the pass reads what it runs", nil, true, "apistage", [3]int{1, 1, 1}, [3]int{0, 1, 1}},
-		{"the stage itself once more, as it restarts", []string{"apistage"}, false, "apistage", [3]int{2, 3, 3}, [3]int{1, 2, 2}},
+		{"the stage itself, while the pass reads what it runs", nil, true, "apistage", [3]int{1, 1, 1}, [3]int{1, 1, 1}},
+		{"the stage itself once more, as it restarts", []string{"apistage"}, false, "apistage", [3]int{2, 3, 3}, [3]int{2, 2, 2}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

@@ -534,7 +534,8 @@ func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead, value
 // keepMainsOnMain brings each main's preview not in done to its repository's
 // main (keepOnMain). The stages are worked at once, at most buildsAtOnce of
 // them, and answered in their order. One that ends with an answer is owed no
-// restart for what it gained before its look (gainedStages).
+// restart for what it gained before its look, and is looked at again while it
+// gained a variable since (gainedStages).
 func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app string, services []platform.ServiceStack, done []string) mainsEnd {
 	metas, err := workflow.ListServiceMetas(d.stateDir)
 	if err != nil {
@@ -563,12 +564,20 @@ func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app st
 		group.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			ends[n] = stage.keepOnMain(ctx, d, source, app)
-			if ends[n].step == mainAskAgain {
-				return
-			}
-			if err := gained.settle(stage.svc.Name); err != nil {
-				ends[n].why = errors.Join(ends[n].why, err)
+			for more := true; more; {
+				end := stage.keepOnMain(ctx, d, source, app)
+				end.followed = end.followed || ends[n].followed
+				if ends[n] = end; end.step == mainAskAgain {
+					return
+				}
+				err := gained.settle(stage.svc.Name)
+				if err == nil {
+					more, err = gained.take(stage.svc.Name)
+				}
+				if err != nil {
+					ends[n].why = errors.Join(end.why, err)
+					return
+				}
 			}
 		})
 	}
