@@ -64,6 +64,11 @@ test('An older version that finishes after a newer one, or a backport, is publis
   assert.deepEqual([result.releases['v9.724.1'], result.latest], ['published', 'v9.725.0']);
 });
 
+test('A published release that is no version does not count as newer', t => {
+  const result = publish(t, 'v9.725.0', { releases: published('v9.724.0', 'zcp-tools', 'weekly'), latest: 'v9.724.0' });
+  assert.equal(result.latest, 'v9.725.0');
+});
+
 test('A manual patch of the newest version becomes Latest', t => {
   const result = publish(t, 'v9.725.1', { releases: published('v9.724.0', 'v9.725.0'), latest: 'v9.725.0' });
   assert.equal(result.latest, 'v9.725.1');

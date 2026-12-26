@@ -195,7 +195,7 @@ jobs:
           gh release upload "$TAG" ./builds/* ./install.sh
           newest() {
             published=$(gh release list --limit 100 --exclude-drafts --exclude-pre-releases --json tagName -q '.[].tagName') || return 1
-            printf '%s\n' "$published" "$TAG" | sort -V | tail -n 1
+            printf '%s\n' "$published" "$TAG" | grep '^v[0-9]' | sort -V | tail -n 1
           }
           newest=$(newest)
           if [ "$newest" = "$TAG" ]; then
