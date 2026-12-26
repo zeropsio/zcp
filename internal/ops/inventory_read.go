@@ -5,7 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -55,16 +58,24 @@ func inventoryTargets(services []InventoryService, records []leaseRecord) map[st
 	return targets
 }
 
+// errInventoryAsleep is a place that runs nothing, alone or with its pool: its
+// copies stay as last reported.
+var errInventoryAsleep = errors.New("the place is asleep")
+
 type inventoryReceipt struct {
 	host    string
 	git     *inventoryGitRead
 	servers []inventoryServer
 	content *inventoryContentRead
+	// silent is why the host gives no lines.
+	silent error
 }
 
 func (r inventoryReceipt) apply(reads map[string]inventoryHostRead) {
 	read := reads[r.host]
 	switch {
+	case r.silent != nil:
+		read.silent = r.silent
 	case r.git != nil:
 		read.answered = true
 		read.checkouts = r.git.checkouts
@@ -112,24 +123,35 @@ observe:
 			break observe
 		}
 	}
-	for _, read := range reads {
-		if read.answered {
+	var silent []string
+	for _, host := range slices.Sorted(maps.Keys(reads)) {
+		read := reads[host]
+		if read.answered || errors.Is(read.silent, errInventoryAsleep) {
 			return inventoryLines(reads), nil
 		}
+		why := "no answer in time"
+		if read.silent != nil {
+			why = read.silent.Error()
+		}
+		silent = append(silent, host+": "+why)
 	}
-	return Inventory{}, errors.New("inventory: no host answered")
+	return Inventory{}, fmt.Errorf("inventory: no host answered: %s", strings.Join(silent, "; "))
 }
 
 func readInventoryHost(ctx context.Context, d LeaseDeps, target inventoryTarget, sources inventoryContentSources, receipts chan<- inventoryReceipt, readers *sync.WaitGroup) {
 	if target.lease != nil {
-		lease := readLeaseOwnership(ctx, d, *target.lease)
+		lease, asleep := readInventoryLease(ctx, d, *target.lease)
 		switch {
 		case ctx.Err() != nil:
 			return
 		case lease.own.lost():
 			receipts <- inventoryReceipt{host: target.host, git: &inventoryGitRead{}}
 			return
-		case lease.own != leaseOurs || parkedContainer(lease.container):
+		case asleep:
+			receipts <- inventoryReceipt{host: target.host, silent: errInventoryAsleep}
+			return
+		case lease.own != leaseOurs:
+			receipts <- inventoryReceipt{host: target.host, silent: errors.New(lease.why)}
 			return
 		}
 	}
@@ -143,7 +165,8 @@ func readInventoryHost(ctx context.Context, d LeaseDeps, target inventoryTarget,
 		}
 	})
 	git, err := readInventoryGit(ctx, d.SSH, target.host, target.root)
-	if err != nil || ctx.Err() != nil {
+	if err != nil {
+		receipts <- inventoryReceipt{host: target.host, silent: err}
 		return
 	}
 	receipts <- inventoryReceipt{host: target.host, git: &git}
@@ -154,6 +177,22 @@ func readInventoryHost(ctx context.Context, d LeaseDeps, target inventoryTarget,
 			receipts <- inventoryReceipt{host: target.host, content: &content}
 		}
 	}
+}
+
+// readInventoryLease checks a place's reservation. A stopped pool's
+// orchestrator answers nothing until the deadline, so it is not asked.
+func readInventoryLease(ctx context.Context, d LeaseDeps, rec leaseRecord) (lease leaseVerdict, asleep bool) {
+	rp, gone, err := recordPool(ctx, d, rec)
+	switch {
+	case gone != "":
+		return leaseVerdict{own: leaseGone, why: gone}, false
+	case err != nil:
+		return leaseVerdict{own: leaseUnverified, why: errorNote(err), err: err}, false
+	case poolStopped(rp.svc.Status):
+		return leaseVerdict{}, true
+	}
+	lease = renewOwnership(ctx, d, rp, rec)
+	return lease, lease.own == leaseOurs && parkedContainer(lease.container)
 }
 
 func readInventoryServers(ctx context.Context, d LeaseDeps, target inventoryTarget) []inventoryServer {

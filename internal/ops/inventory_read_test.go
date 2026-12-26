@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -171,5 +172,96 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 				t.Fatal("inventory changed a container's reservation or state")
 			}
 		})
+	}
+}
+
+// witness: internal/ops/inventory_read.go | case poolStopped(rp.svc.Status): → case false:
+func TestInventory_INAsleep_APlaceAsleepIsUnansweredAndAFailedReadSaysWhy(t *testing.T) {
+	t.Parallel()
+	pool := func(status string) []platform.ServiceStack {
+		return []platform.ServiceStack{{
+			ID: "svc-pool", Name: testPoolHost, Status: platform.ReadServiceStatus(status),
+			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"},
+		}}
+	}
+	for _, tt := range []struct {
+		name, pool, place, wantErr string
+	}{
+		{name: "a parked place", pool: "ACTIVE", place: platform.SwarmContainerStopped},
+		{name: "a stopped pool", pool: "STOPPED", place: "ACTIVE"},
+		{name: "a running place whose Git read fails", pool: "ACTIVE", place: "ACTIVE", wantErr: "no host answered: devpool-3: read inventory Git facts: no Git"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fx := newLeaseFixture(t)
+			if err := writeLeaseRecordLocked(fx.stateDir, leaseRecord{
+				PoolHostname: testPoolHost, PoolServiceID: "svc-pool", ContainerID: "c-3", ContainerNumber: 3,
+				ContainerHostname: "node-id-3.runtime.devpool.zerops", Lease: testLease, Branch: "feat",
+				HQ: &hq.RepoRef{AppID: "app", Repo: "app"},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			place := reservedContainer("c-3", 3)
+			place.Status = tt.place
+			fx.swarm.containers = []platform.SwarmContainer{place}
+			fx.deps.Client = platform.NewMock().WithProject(&platform.Project{ID: "p1", Name: "proj"}).WithServices(pool(tt.pool)).
+				WithServiceEnv("svc-pool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: testPoolToken, Sensitive: true}})
+			fx.deps.SSH = &ctxSSH{fn: func(context.Context, string, string) ([]byte, error) {
+				if tt.wantErr == "" {
+					t.Error("inventory read a sleeping place over SSH")
+				}
+				return nil, errors.New("no Git")
+			}}
+
+			got, err := ReadInventory(context.Background(), fx.stateDir, hq.HeardMateRead(hq.MateFacts{}), nil, func(context.Context) (LeaseDeps, error) { return fx.deps, nil })
+			if tt.wantErr != "" {
+				if err == nil || !strings.HasSuffix(err.Error(), tt.wantErr) {
+					t.Errorf("error = %v, want %s", err, tt.wantErr)
+				}
+				return
+			}
+			if want := (Inventory{Hosts: []InventoryHost{{Host: "devpool-3"}}, Lines: []InventoryLine{}}); err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("inventory = %+v, error = %v, want %+v", got, err, want)
+			}
+		})
+	}
+}
+
+// Ubuntu 22.04 brings Git 2.34, whose worktree list knows no -z.
+// witness: internal/ops/inventory_git.go | worktree list --porcelain) && printf → worktree list --porcelain -z) && printf
+func TestReadInventoryGit_INOldGit_ReadsWorktreesByLines(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, linked := filepath.Join(root, "tree"), filepath.Join(root, "linked copy")
+	runGit(t, root, "init", "-q", "-b", "main", tree)
+	runGit(t, tree, "config", "user.email", "mate@example.invalid")
+	runGit(t, tree, "config", "user.name", "mate")
+	runGit(t, tree, "commit", "-q", "--allow-empty", "-m", "base")
+	runGit(t, tree, "worktree", "add", "-q", "-b", "side", linked)
+	if err := os.WriteFile(filepath.Join(linked, "note"), []byte("unsaved"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(root, "bin")
+	if err := os.Mkdir(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := "#!/bin/sh\ncase \"$*\" in *'worktree list'*-z*) echo 'unknown switch z' >&2; exit 129;; esac\nexec '" + git + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(old), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	read, err := readInventoryGit(context.Background(), localShell{}, "pool-1", tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(read.checkouts) != 2 || read.checkouts[0].path != tree || read.checkouts[1].path != linked || read.checkouts[1].branch != "side" || read.checkouts[1].unsaved != 1 {
+		t.Errorf("checkouts = %+v, want %s and %s with one unsaved file", read.checkouts, tree, linked)
 	}
 }

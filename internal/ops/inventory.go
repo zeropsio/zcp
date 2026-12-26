@@ -38,6 +38,7 @@ type InventoryLine struct {
 type inventoryHostRead struct {
 	app, repo, leaseRoot string
 	answered             bool
+	silent               error
 	checkouts            []inventoryCheckout
 	branches             []inventoryBranch
 	servers              []inventoryServer

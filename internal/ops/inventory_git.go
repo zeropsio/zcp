@@ -63,7 +63,10 @@ printf '@@ inventory\000'
 if [ -e "$tree/.git" ] || [ -L "$tree/.git" ]; then
 	common=$(git -C "$tree" rev-parse --path-format=absolute --git-common-dir) || exit 1
 	main=$(ref_tip refs/remotes/origin/main) || exit 1
-	(git -C "$tree" worktree list --porcelain -z && printf '@@ branches\000') |
+	# Git before 2.36 lists worktrees by lines alone.
+	(git -C "$tree" worktree list --porcelain -z 2>/dev/null || {
+		lines=$(git -C "$tree" worktree list --porcelain) && printf '%s\n' "$lines" | tr '\n' '\000'
+	} && printf '@@ branches\000') |
 		xargs -0 /bin/sh -c "$2" sh "$common" || exit 1
 	branches=$(git -C "$tree" for-each-ref --format='%(objectname) %(refname:strip=2)' \
 		${main:+--no-merged="$main"} refs/heads) || exit 1

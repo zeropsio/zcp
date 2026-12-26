@@ -2910,8 +2910,9 @@ The Mate server calls `zcp inventory --json` only when that capability is listed
 The last stdout line on exit 0 is `{readAt, hosts: [{host, answered}], lines: [line]}`.
 `readAt` is the start of the read in RFC 3339 UTC. A Mate with no repository has empty `hosts`
 and `lines`. A host that did not answer has `answered: false` and contributes no lines. The
-reader can retain its previous lines for those hosts. If the read fails before any host can
-be observed, zcp exits 1 with `{"error":"<words>"}`.
+reader can retain its previous lines for those hosts. A place that is parked, or whose pool is
+stopped, is such a host. If no host could be observed, zcp exits 1 with `{"error":"<words>"}`,
+which name each host and why it gave nothing.
 
 A line is `{repo, host, branch, head, kind, alias?, path?, unsaved, unpushed, address?}`.
 `repo` is the repository's name in the application, and `host` is the service hostname or
