@@ -240,40 +240,49 @@ func TestDraftValues_DVLifted_AVariableOnlyTheBuildReadsTravelsWithTheDraft(t *t
 // witness: internal/tools/hq_recipe_inputs.go | return append(kept, asked...) → _ = kept; return append(held, asked...)
 func TestDraftValues_DVAsked_AValueAPersonHasNotSavedYetTravelsUnset(t *testing.T) {
 	t.Parallel()
-	lab, _ := draftValuesLab(t)
-	// A person saved the key with nothing in it.
-	client := recipeReconcileClient(workerStage).WithProjectEnv([]platform.ProjectEnvVar{
-		{Key: "API_SHARED_SECRET", Content: draftValueOwn, Type: platform.ProjectEnvUser, Sensitive: true},
-		{Key: "MAIL_API_KEY", Type: platform.ProjectEnvUser},
-	})
-	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("MAIL_API_KEY")})
-	opened, text, isError := lab.openChangeFrom("words", "Mail the words")
-	if isError {
-		t.Fatal(text)
-	}
-	for _, req := range []*ops.EnvRequestResult{
-		{Key: "MAIL_API_KEY", Scope: ops.EnvRequestScopeShared},
-		{Key: "API_SHARED_SECRET", Scope: ops.EnvRequestScopeShared},
-		{Key: "WORKER_KEY", Scope: ops.EnvRequestScopeService, ServiceHostname: "appstage"},
+	for _, tc := range []struct {
+		name  string
+		saved []platform.ProjectEnvVar
+	}{
+		{name: "nothing saved"},
+		{name: "saved with nothing in it", saved: []platform.ProjectEnvVar{{Key: "MAIL_API_KEY", Type: platform.ProjectEnvUser}}},
 	} {
-		if _, _, err := ops.ClaimVaultAsk(lab.stateDir, req, ops.NewVaultAsk(req, time.Now())); err != nil {
-			t.Fatal(err)
-		}
-	}
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			lab, _ := draftValuesLab(t)
+			client := recipeReconcileClient(workerStage).WithProjectEnv(append([]platform.ProjectEnvVar{
+				{Key: "API_SHARED_SECRET", Content: draftValueOwn, Type: platform.ProjectEnvUser, Sensitive: true},
+			}, tc.saved...))
+			lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("MAIL_API_KEY")})
+			opened, text, isError := lab.openChangeFrom("words", "Mail the words")
+			if isError {
+				t.Fatal(text)
+			}
+			for _, req := range []*ops.EnvRequestResult{
+				{Key: "MAIL_API_KEY", Scope: ops.EnvRequestScopeShared},
+				{Key: "API_SHARED_SECRET", Scope: ops.EnvRequestScopeShared},
+				{Key: "WORKER_KEY", Scope: ops.EnvRequestScopeService, ServiceHostname: "appstage"},
+			} {
+				if _, _, err := ops.ClaimVaultAsk(lab.stateDir, req, ops.NewVaultAsk(req, time.Now())); err != nil {
+					t.Fatal(err)
+				}
+			}
 
-	answer := lab.handOverWith(client)
+			answer := lab.handOverWith(client)
 
-	for _, path := range hq.RecipeTierPaths {
-		body := lab.hq.recipeFiles("words")[path]
-		if !strings.Contains(body, "MAIL_API_KEY: {value: \"\", sensitive: true}") || strings.Count(body, "MAIL_API_KEY:") != 1 {
-			t.Errorf("%s of the Draft, want MAIL_API_KEY held empty for a person, once:\n%s", path, body)
-		}
-	}
-	if got := lab.hq.changeIn("appdev", opened.PullRequest).Body; !strings.Contains(got, "Brings `MAIL_API_KEY` to") {
-		t.Errorf("description = %q (said %q), want the key named", got, answer.Message)
-	}
-	if !strings.Contains(answer.Message, "`MAIL_API_KEY`: Stage and Production have none") || strings.Contains(answer.Message, "WORKER_KEY") {
-		t.Errorf("answer = %q, want the person's own value named and no other ask", answer.Message)
+			for _, path := range hq.RecipeTierPaths {
+				body := lab.hq.recipeFiles("words")[path]
+				if !strings.Contains(body, "MAIL_API_KEY: {value: \"\", sensitive: true}") || strings.Count(body, "MAIL_API_KEY:") != 1 {
+					t.Errorf("%s of the Draft, want MAIL_API_KEY held empty for a person, once:\n%s", path, body)
+				}
+			}
+			if got := lab.hq.changeIn("appdev", opened.PullRequest).Body; !strings.Contains(got, "Brings `MAIL_API_KEY` to") {
+				t.Errorf("description = %q (said %q), want the key named", got, answer.Message)
+			}
+			if !strings.Contains(answer.Message, "`MAIL_API_KEY`: Stage and Production have none") || strings.Contains(answer.Message, "WORKER_KEY") {
+				t.Errorf("answer = %q, want the person's own value named and no other ask", answer.Message)
+			}
+		})
 	}
 }
 

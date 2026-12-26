@@ -241,6 +241,24 @@ func TestPlanNewPart_NPOwnDraft_ANewConversationsPartNeverJoinsAnUnrelatedDraft(
 	if d := lab.birth.draft; d.number != number || lab.hq.openCount("app") != 2 {
 		t.Errorf("the plan sent again went on #%d with %d open, want #%d and 2", d.number, lab.hq.openCount("app"), number)
 	}
+
+	// A plan whose setups never reached the Draft it opened, sent again by
+	// another conversation.
+	lab.parts, lab.birth.d.born = pooledPartsFromPlan(pooledParts("blog")), &bornDrafts{}
+	lab.hq.refuseWith(http.StatusServiceUnavailable, "unavailable", "", 1, func(r *http.Request) bool {
+		return strings.Contains(r.URL.Path, "/app.git") && strings.Contains(r.URL.Path, "git-receive-pack")
+	})
+	if err := lab.plan(); err == nil {
+		t.Fatal("the plan passed though the push of its setups failed")
+	}
+	lab.snapshotMate(t.Context())
+	lab.birth.d.born = &bornDrafts{}
+	if err := lab.plan(); err != nil {
+		t.Fatalf("the plan sent again after its push failed: %v", err)
+	}
+	if open := lab.hq.openCount("app"); open != 3 {
+		t.Errorf("%d Drafts are open after the plan was sent again, want the 3 it left", open)
+	}
 }
 
 // NP-OWN-DRAFT-FULL — With as many Drafts open as HQ keeps a Mate, a plan of
@@ -604,8 +622,12 @@ func TestPlanNewPart_PPFileHistory_TheAttachedBundleLandsAsMainOnce(t *testing.T
 		t.Errorf("the answer says %q of the history", said)
 	}
 	// The same call again, its answer lost: main holds the history already.
+	lab.birth.history = ""
 	if err := lab.plan(); err != nil {
 		t.Errorf("the same plan again: %v", err)
+	}
+	if said := historyLandedLine("app", lab.birth.history, lab.birth.file); !strings.Contains(said, "the file app.bundle") {
+		t.Errorf("the answer of the same plan again says %q of the history", said)
 	}
 	if again := lab.refHead("app", "refs/heads/main"); again != main {
 		t.Errorf("main moved from %s to %s", main, again)
@@ -839,7 +861,7 @@ func TestPlanNewPart_NPElsewhere_APartAnotherDraftCarriesIsRefused(t *testing.T)
 	}
 }
 
-// witness: internal/tools/pooled_draft.go | if drafted { → if drafted && false {
+// witness: internal/tools/pooled_draft.go | tiered := group.scratch != nil → tiered := group.scratch != nil && len(files) > 0
 func TestPlanNewPart_NPHealed_APlanSentAgainWritesTheHalfItLacked(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, true)
@@ -1497,6 +1519,7 @@ func TestDraftTierRepair_NPClashFrozen_AHandedOverDraftIsLeftAsHandedOver(t *tes
 	}{
 		{name: "an open Acceptance", standing: draftStanding(hq.DraftAccepting)},
 		{name: "a code repository clashing too", standing: draftStanding(hq.DraftReady), appClash: true},
+		{name: "a told clash, a code repository clashing too", standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingConflict, Notice: "taken"}}, appClash: true},
 		{name: "a blocked Draft", standing: draftStanding(hq.DraftBlocked)},
 		{name: "a ready Draft, not yet accepted", standing: draftStanding(hq.DraftReady)},
 		{name: "a Draft whose Accept build failed", standing: draftStanding(hq.DraftFailed)},

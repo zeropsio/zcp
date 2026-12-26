@@ -630,6 +630,7 @@ func TestDescribeChange_HCParts_AHandoverSendsTheStatedPartsAndNothingUnstated(t
 		{name: "a part by its dev half", parts: "apidev", want: []hq.PartRef{{Repo: "code", Part: "apistage"}}},
 		{name: "a part by its dev half and its preview", parts: "apidev,apistage", want: []hq.PartRef{{Repo: "code", Part: "apistage"}}},
 		{name: "a part no pair records", parts: "apistage,dbstage", refused: true, says: "dbstage"},
+		{name: "a part no pair records, stated twice", parts: "dbstage,dbstage", refused: true, says: "dbstage"},
 		{name: "a setup several parts build with", parts: "prod", refused: true, says: "prod"},
 		{name: "a repository of several parts", parts: "code", refused: true, says: "code"},
 	} {
