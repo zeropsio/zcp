@@ -17,7 +17,7 @@ import (
 	"github.com/zeropsio/zcp/internal/testexec"
 )
 
-// witness: internal/ops/inventory_git.go | GIT_OPTIONAL_LOCKS=0 → GIT_OPTIONAL_LOCKS=1
+// witness: internal/ops/inventory_git.go | export LC_ALL=C GIT_OPTIONAL_LOCKS=0 → export LC_ALL=C GIT_OPTIONAL_LOCKS=1
 func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 	t.Parallel()
 	const alias = "devpool-3"
@@ -98,7 +98,7 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 				if strings.Contains(cmd, "@@zcp-devsup declaration") {
 					return []byte("@@zcp-devsup version 127\n@@zcp-devsup listen 0\n@@zcp-devsup declaration 1\n"), nil
 				}
-				if !strings.Contains(cmd, "GIT_OPTIONAL_LOCKS=0") || strings.Contains(cmd, " fetch ") {
+				if !strings.Contains(cmd, "export LC_ALL=C GIT_OPTIONAL_LOCKS=0") || strings.Contains(cmd, " fetch ") {
 					t.Error("inventory's Git read could acquire a lock or fetch")
 					return nil, errors.New("unexpected Git command")
 				}

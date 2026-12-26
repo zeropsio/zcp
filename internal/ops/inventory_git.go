@@ -41,7 +41,7 @@ for field do
 		'worktree '*)
 			tree=${field#worktree }
 			[ -e "$tree/.git" ] || [ -L "$tree/.git" ] || continue
-			actual=$(git -C "$tree" rev-parse --path-format=absolute --git-common-dir) || exit 1
+			actual=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" rev-parse --path-format=absolute --git-common-dir) || exit 1
 			[ "$actual" = "$common" ] || continue
 ` + body + `;;
 	esac
@@ -49,7 +49,9 @@ done
 [ -n "$listed" ]
 `
 	// Git before 2.36 lists worktrees by lines alone.
-	return "({ " + list + " -z 2>/dev/null || { lines=$(" + list + ") && printf '%s\\n' \"$lines\" | tr '\\n' '\\000'; }; } && printf '@@ listed\\000') | " +
+	// The leading space keeps a caller's $(…) from opening with $((, which dash
+	// and busybox read as arithmetic.
+	return " ({ " + list + " -z 2>/dev/null || { lines=$(" + list + ") && printf '%s\\n' \"$lines\" | tr '\\n' '\\000'; }; } && printf '@@ listed\\000') | " +
 		"xargs -0 /bin/sh -c " + shellQuote(walk) + " sh \"$(" + leaseGitRead + root + " rev-parse --path-format=absolute --git-common-dir)\""
 }
 

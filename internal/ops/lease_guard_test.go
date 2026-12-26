@@ -27,7 +27,11 @@ type localCheckoutSSH struct {
 func (s *localCheckoutSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, error) {
 	s.commands = append(s.commands, command)
 	local := strings.ReplaceAll(command, shellQuote(LeaseWorkDir), shellQuote(s.dir))
-	cmd := exec.CommandContext(ctx, "sh", "-c", local)
+	shell := "sh"
+	if dash, err := exec.LookPath("dash"); err == nil {
+		shell = dash // Reads as an Alpine container's login shell does, which bash as sh does not.
+	}
+	cmd := exec.CommandContext(ctx, shell, "-c", local)
 	env := []string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null"}
 	for _, kv := range os.Environ() {
 		switch {
@@ -89,6 +93,7 @@ func guardFile(t *testing.T, tree, name string) {
 }
 
 // witness: internal/ops/lease_checkout.go | "--remotes=origin --remotes=" + gitKeptRemote → "--remotes=origin"
+// witness: internal/ops/inventory_git.go | return " ({ " + list → return "({ " + list
 func TestLeaseReleaseGuard_LPGuardAccepted_TheVersionIsNoWorkOfTheCopy(t *testing.T) {
 	t.Parallel()
 	deps, rec, work := guardFixture(t)

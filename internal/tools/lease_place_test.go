@@ -11,9 +11,9 @@ import (
 )
 
 // The agent's place reads as grouping, needs and work, and nothing else is
-// read as one. A base beside a place that names the same start is the start; one
-// that names another, and a place beside ask or combine, is refused.
-// witness: internal/tools/lease.go | place.Grouping == ops.PlaceSameDraft || place.Needs != request.Base.Number → place.Grouping == ops.PlaceSameDraft
+// read as one. Base main beside a place that starts from main is the start; any
+// other base beside a place, and a place beside ask or combine, is refused.
+// witness: internal/tools/lease.go | place.Needs != 0 || request.Base.Number != 0 → place.Needs != 0
 // witness: internal/tools/lease.go | return n, ok && err == nil && n > 0 → return n, ok && err == nil
 func TestLeaseStart_LPPlaceInput_ReadsGroupingNeedsAndWork(t *testing.T) {
 	t.Parallel()
@@ -46,7 +46,7 @@ func TestLeaseStart_LPPlaceInput_ReadsGroupingNeedsAndWork(t *testing.T) {
 		want  *topology.ChangeVersion
 	}{
 		{`"main"`, place, &topology.ChangeVersion{}},
-		{`{"change":3,"version":2}`, onDraft, &topology.ChangeVersion{Number: 3, Version: 2}},
+		{`{"change":3,"version":2}`, onDraft, nil},
 		{`"main"`, onDraft, nil},
 		{`{"change":3,"version":2}`, place, nil},
 		{`"main"`, into, nil},

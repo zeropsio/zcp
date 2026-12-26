@@ -131,10 +131,10 @@ func leaseStartInput(input LeaseInput) (ops.LeaseStartRequest, error) {
 			if refusal != "" {
 				return refuse(refusal)
 			}
-			// The person's choice of start stands: a place that names the same
-			// one adds nothing, and any other contradicts it.
-			if place.Grouping == ops.PlaceSameDraft || place.Needs != request.Base.Number {
-				return refuse("Base and place name different starts: state the one the work starts from.")
+			// Beside main alone: whether a change's version is still its newest
+			// is what the placement checks and a base does not.
+			if place.Grouping == ops.PlaceSameDraft || place.Needs != 0 || request.Base.Number != 0 {
+				return refuse("Base stands beside place only where both start from main: base=\"main\" and a place that needs none and joins no Draft. State one of them.")
 			}
 		}
 	case input.Place != nil:
