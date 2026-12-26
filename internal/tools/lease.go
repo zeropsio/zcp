@@ -335,7 +335,7 @@ func placedCardActions(offer *ops.LeaseStartOffer) string {
 			}
 			into += fmt.Sprintf(" For into:%d, acquire branch=%q with place={\"grouping\":\"same-draft:%d\",\"needs\":\"none\",\"work\":%q} first, also when a lease holds that branch: it asks again if #%d was set to merge since this card.", p.Change, p.Branch, p.Change, work, p.Change)
 		case p.Place == placeOn && p.Version == 0:
-			first += fmt.Sprintf("This work needs #%d's code, which no Accepted version holds yet. Finish #%d and hand it over now if it is not handed over (%s), so the person can accept it: accept #%d first and this work starts as its own Draft on it, or it goes into #%d. ", p.Change, p.Change, workflow.HandoverCall("<the copy of that branch you worked in>", p.Branch, ""), p.Change, p.Change)
+			first += fmt.Sprintf("This work needs #%d's code, which no Accepted version holds yet. Finish #%d and hand it over now if it is not handed over (%s), so the person can accept it: accept #%d first and this work starts as its own Draft on it, or it goes into #%d. ", p.Change, p.Change, workflow.HandoverCall(fmt.Sprintf("<the copy that holds #%d>", p.Change), p.Branch, ""), p.Change, p.Change)
 		}
 	}
 	if into != "" {
