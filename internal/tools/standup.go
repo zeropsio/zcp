@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -692,7 +693,10 @@ func (d standupDeps) importAbsentParts(ctx context.Context, src standupSource, p
 			variablesTried = true
 			var keys []string
 			if variablesErr = bringServices(); variablesErr == nil {
-				keys, variablesErr = ops.AddTierProjectVariables(ctx, d.batch.client, d.batch.projectID, src.tierYAML)
+				// A part that runs already may read one too: the pass over main's
+				// previews restarts it from this record.
+				gaining := gainingClient{d.batch.client, gainedIn(d.batch.stateDir), slices.Collect(maps.Keys(live))}
+				keys, variablesErr = ops.AddTierProjectVariables(ctx, gaining, d.batch.projectID, src.tierYAML)
 			}
 			if len(keys) > 0 {
 				progress.say("added the tier's project variables " + strings.Join(keys, ", ") + ": this project lacked them")

@@ -21,6 +21,7 @@ import (
 // witness: internal/tools/preview_pass.go | gained: s.svc.IsLive() && s.gained.has(s.svc.Name), → gained: false,
 // witness: internal/tools/tier_values.go | mains.String() == v.mains { → mains.String() == "" {
 // witness: internal/tools/preview_pass.go | added, err := values.bring( → added, _ := values.bring(
+// witness: internal/tools/standup.go | gainingClient{d.batch.client, gainedIn(d.batch.stateDir), slices.Collect(maps.Keys(live))} → d.batch.client
 func TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode(t *testing.T) {
 	t.Parallel()
 	main, older := strings.Repeat("c", 40), strings.Repeat("b", 40)
@@ -39,13 +40,15 @@ func TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode(t *testing.T
 		wantSet      int
 		wantRestarts int
 		wantDeploy   bool
+		standup      bool // it adds a new part and the variable first
 	}{
-		{"main's code not here yet: a secret and a link, then the deploy", tier(secret, link), older, "ACTIVE", nil, 2, 0, true},
-		{"main's code runs already: one restart for both", tier(secret, link), main, "ACTIVE", nil, 2, 1, false},
-		{"main's code runs already: a secret of the project alone", tier(secret, ""), main, "ACTIVE", nil, 1, 1, false},
-		{"a stage that sleeps starts with it", tier("", link), main, "STOPPED", nil, 1, 0, false},
-		{"nothing lacking", tier("", ""), main, "ACTIVE", nil, 0, 0, false},
-		{"Zerops refuses the secret: main waits", tier(secret, ""), older, "ACTIVE", errors.New("refused"), 0, 0, false},
+		{"main's code not here yet: a secret and a link, then the deploy", tier(secret, link), older, "ACTIVE", nil, 2, 0, true, false},
+		{"main's code runs already: one restart for both", tier(secret, link), main, "ACTIVE", nil, 2, 1, false, false},
+		{"main's code runs already: a secret of the project alone", tier(secret, ""), main, "ACTIVE", nil, 1, 1, false, false},
+		{"main's code runs already: the stand-up of a new part added the secret", tier(secret, "") + "  - hostname: shoppool\n    type: swarm@1\n", main, "ACTIVE", nil, 1, 1, false, true},
+		{"a stage that sleeps starts with it", tier("", link), main, "STOPPED", nil, 1, 0, false, false},
+		{"nothing lacking", tier("", ""), main, "ACTIVE", nil, 0, 0, false, false},
+		{"Zerops refuses the secret: main waits", tier(secret, ""), older, "ACTIVE", errors.New("refused"), 0, 0, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -79,6 +82,13 @@ func TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode(t *testing.T
 					HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
 				app := "app"
 				read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}, {Name: hq.RecipeRepo, MainHead: &group}}})
+				if tc.standup {
+					part := workflow.MateTierPair{DevPool: true, Dev: workflow.MateTierRuntime{Hostname: "shoppool"}}
+					standupDeps{batch: batchDeployer{client: mock.WithImportResult(&platform.ImportResult{}), projectID: "project", stateDir: stateDir}}.
+						importAbsentParts(t.Context(), standupSource{tierYAML: tc.tier, tier: workflow.MateTier{Pairs: []workflow.MateTierPair{part}}},
+							[]*standupPair{{pair: part}}, newStandupProgress(nil))
+					mock.WithProjectEnv([]platform.ProjectEnvVar{{ID: "env-1", Key: "SHARED"}})
+				}
 				var values tierValues
 				lines := previewMainsPass(t.Context(), d, read, &values, nil).lines
 
