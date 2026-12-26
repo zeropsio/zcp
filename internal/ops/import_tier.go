@@ -251,8 +251,8 @@ func AddTierServiceVariables(ctx context.Context, client platform.Client, projec
 	return keys, nil
 }
 
-// AddServiceVariables stores pairs (KEY=value) on the service hostname names and
-// waits until Zerops has them.
+// AddServiceVariables stores pairs (KEY=value) on the service hostname names
+// and waits until Zerops has them. A key the service holds keeps its value.
 func AddServiceVariables(ctx context.Context, client platform.Client, projectID, hostname string, pairs []string) error {
 	_, err := addTierPairs(ctx, client, projectID, hostname, pairs, nil)
 	return err
@@ -260,16 +260,16 @@ func AddServiceVariables(ctx context.Context, client platform.Client, projectID,
 
 // addTierPairs stores pairs on the service hostname names, on the project for
 // "", and waits until Zerops has them: a restart before then starts without
-// them. It names the keys it stored, also when that wait fails.
+// them. A key saved there since the caller's read keeps its value. It names
+// the keys it stored, also when that wait fails.
 func addTierPairs(ctx context.Context, client platform.Client, projectID, hostname string, pairs []string, flags map[string]bool) ([]string, error) {
-	set, err := EnvSetEach(ctx, client, projectID, hostname, hostname == "", pairs, flags)
+	set, err := envAddEach(ctx, client, projectID, hostname, hostname == "", pairs, flags)
 	if err != nil {
 		return nil, err
 	}
-	keys := make([]string, 0, len(pairs))
-	for _, pair := range pairs {
-		key, _, _ := strings.Cut(pair, "=")
-		keys = append(keys, key)
+	keys := make([]string, 0, len(set.Stored))
+	for _, v := range set.Stored {
+		keys = append(keys, v.Key)
 	}
 	if set.Process == nil || set.Process.ID == "" {
 		return keys, nil

@@ -25,8 +25,8 @@ import (
 // it deploys main (docs/spec-mate.md §2.8e).
 
 // tierValueTries and tierValueRest are how often one pass tries to add the
-// tier's values, and what it waits between: a stand-up may add the same one
-// beside it, and the next try finds it held.
+// tier's values, and what it waits between: a stand-up may create the same
+// service beside it, and the next try finds it there.
 const (
 	tierValueTries = 3
 	tierValueRest  = 2 * time.Second

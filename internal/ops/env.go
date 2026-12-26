@@ -18,6 +18,10 @@ import (
 // key; spec §1). Surfaced raw it's cryptic — EnvSet translates it.
 const apiCodeUserDataDuplicateKey = "userDataDuplicateKey"
 
+// apiCodeProjectEnvDuplicateKey is the Zerops API error for a create of a
+// project variable whose key the project holds, in any case.
+const apiCodeProjectEnvDuplicateKey = "projectEnvDuplicateKey"
+
 // apiCodeUserDataDeleteForbidden is the Zerops API error for a DELETE on a
 // yaml-baked run.envVariables key's read-only mirror on the slim service
 // env (spec-zerops-env-lifecycle.md §1, [LIVE 08-21]: since 2026-08 those
@@ -306,7 +310,7 @@ func EnvSet(
 ) (*EnvSetResult, error) {
 	return envSet(ctx, client, projectID, hostname, isProject, variables, func(key, value string) bool {
 		return resolveSensitive(key, value, sensitive)
-	})
+	}, false)
 }
 
 // EnvSetEach is EnvSet with a flag per key: the one in flags, else the name
@@ -321,12 +325,30 @@ func EnvSetEach(
 	variables []string,
 	flags map[string]bool,
 ) (*EnvSetResult, error) {
-	return envSet(ctx, client, projectID, hostname, isProject, variables, func(key, value string) bool {
+	return envSet(ctx, client, projectID, hostname, isProject, variables, sensitiveEach(flags), false)
+}
+
+// envAddEach is EnvSetEach that replaces nothing: a key already held keeps its
+// value and is left out of Stored.
+func envAddEach(
+	ctx context.Context,
+	client platform.Client,
+	projectID string,
+	hostname string,
+	isProject bool,
+	variables []string,
+	flags map[string]bool,
+) (*EnvSetResult, error) {
+	return envSet(ctx, client, projectID, hostname, isProject, variables, sensitiveEach(flags), true)
+}
+
+func sensitiveEach(flags map[string]bool) func(key, value string) bool {
+	return func(key, value string) bool {
 		if flag, ok := flags[key]; ok {
 			return flag
 		}
 		return topology.DefaultSensitiveValue(key, value)
-	})
+	}
 }
 
 func envSet(
@@ -337,6 +359,7 @@ func envSet(
 	isProject bool,
 	variables []string,
 	sensitiveOf func(key, value string) bool,
+	addOnly bool,
 ) (*EnvSetResult, error) {
 	if hostname == "" && !isProject {
 		return nil, platform.NewPlatformError(platform.ErrInvalidUsage,
@@ -376,7 +399,7 @@ func envSet(
 		if err := refuseOpenProject(pairs); err != nil {
 			return nil, err
 		}
-		res, err := setProjectEnvs(ctx, client, projectID, pairs, sensitiveOf)
+		res, err := setProjectEnvs(ctx, client, projectID, pairs, sensitiveOf, addOnly)
 		if err != nil {
 			return nil, err
 		}
@@ -410,9 +433,14 @@ func envSet(
 	// delete below sees userDataDeleteForbidden instead. Both translate to
 	// the same actionable "edit zerops.yaml + redeploy" message via
 	// yamlOwnedKeyError.
-	existing, err := client.GetServiceEnv(ctx, svc.ID)
-	if err != nil {
-		return nil, err
+	//
+	// addOnly reads and deletes nothing: Zerops refuses a create of a held key,
+	// so a value saved since the caller's own read stays.
+	var existing []platform.ServiceEnvVar
+	if !addOnly {
+		if existing, err = client.GetServiceEnv(ctx, svc.ID); err != nil {
+			return nil, err
+		}
 	}
 
 	var lastProc *platform.Process
@@ -433,6 +461,9 @@ func envSet(
 		// caller said: a plain copy reads back in clear to every token.
 		flag := sensitiveOf(p.Key, p.Value) || isPoolOrBoxCredential(p.Key, serviceType)
 		proc, setErr := client.CreateServiceEnvVar(ctx, svc.ID, p.Key, p.Value, flag)
+		if addOnly && hasAPICode(setErr, apiCodeUserDataDuplicateKey) {
+			continue
+		}
 		if setErr != nil {
 			if hasAPICode(setErr, apiCodeUserDataDuplicateKey) && !replaced {
 				return nil, yamlOwnedKeyError(p.Key, hostname)
@@ -453,15 +484,18 @@ func envSet(
 // setProjectEnvs upserts project-level env vars. The platform API only
 // exposes CREATE + DELETE, so existing keys are delete-then-created; new
 // keys are created directly. Returns the last process plus the full list
-// of stored pairs so the caller can verify what was written.
-func setProjectEnvs(ctx context.Context, client platform.Client, projectID string, pairs []envPair, sensitiveOf func(key, value string) bool) (*EnvSetResult, error) {
-	existing, err := client.GetProjectEnv(ctx, projectID)
-	if err != nil {
-		return nil, err
-	}
-	existingByKey := make(map[string]string, len(existing))
-	for _, e := range existing {
-		existingByKey[e.Key] = e.ID
+// of stored pairs so the caller can verify what was written. addOnly is
+// envSet's.
+func setProjectEnvs(ctx context.Context, client platform.Client, projectID string, pairs []envPair, sensitiveOf func(key, value string) bool, addOnly bool) (*EnvSetResult, error) {
+	existingByKey := map[string]string{}
+	if !addOnly {
+		existing, err := client.GetProjectEnv(ctx, projectID)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range existing {
+			existingByKey[e.Key] = e.ID
+		}
 	}
 
 	var lastProc *platform.Process
@@ -477,6 +511,9 @@ func setProjectEnvs(ctx context.Context, client platform.Client, projectID strin
 		}
 		flag := sensitiveOf(p.Key, p.Value)
 		proc, setErr := client.CreateProjectEnv(ctx, projectID, p.Key, p.Value, flag)
+		if addOnly && hasAPICode(setErr, apiCodeProjectEnvDuplicateKey) {
+			continue
+		}
 		if setErr != nil {
 			if replaced {
 				return nil, fmt.Errorf("project env key %q: write failed after the previous value was already removed — re-run zerops_env set to restore it: %w", p.Key, setErr)

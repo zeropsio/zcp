@@ -104,6 +104,7 @@ services:
 
 // witness: internal/ops/import_tier.go | if key == "" || seen[strings.ToUpper(key)] || has(key) { → if key == "" || seen[strings.ToUpper(key)] {
 // witness: internal/ops/import_tier.go | held[strings.ToUpper(v.Key)] = true → held[v.Key] = true
+// witness: internal/ops/import_tier.go | set, err := envAddEach( → set, err := EnvSetEach(
 func TestTierProjectVariables_IMTierVars_TheProjectGetsOnlyWhatItLacks(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().WithProjectEnv([]platform.ProjectEnvVar{
@@ -132,6 +133,13 @@ func TestTierProjectVariables_IMTierVars_TheProjectGetsOnlyWhatItLacks(t *testin
 	}
 	if c := created["SHOP_SECRET"]; !c.Sensitive || len(c.Content) != 24 || strings.Contains(c.Content, "<@") {
 		t.Errorf("SHOP_SECRET = %+v, want a generated 24-character secret, marked sensitive", c)
+	}
+	saving := &savingClient{Mock: platform.NewMock().WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusFinished}), key: "API_URL"}
+	if keys, err := AddTierProjectVariables(t.Context(), saving, "proj-1", tierWithVariables); err != nil || !slices.Equal(keys, []string{"APP_KEY", "CART_TTL", "SHOP_SECRET"}) {
+		t.Errorf("a person saves API_URL after the read: added %v (%v), want the other three", keys, err)
+	}
+	if n := saving.CallCount("DeleteProjectEnv"); n != 0 {
+		t.Errorf("a person's API_URL was deleted %d times, want it kept", n)
 	}
 	none, err := AddTierProjectVariables(context.Background(), platform.NewMock().WithProjectEnv([]platform.ProjectEnvVar{
 		{Key: "API_URL"}, {Key: "shop_secret"}, {Key: "App_Key"}, {Key: "CART_TTL"},
@@ -168,6 +176,7 @@ services: []
 
 // witness: internal/ops/import_tier.go | if !doc.Project.declares(key) { → if doc.Project.declares(key) {
 // witness: internal/ops/import_tier.go | if ProcessOutcomeOf(stored.Status) != ProcessFinished { → if ProcessOutcomeOf(stored.Status) == ProcessFinished {
+// witness: internal/ops/env.go | if addOnly && hasAPICode(setErr, apiCodeUserDataDuplicateKey) { → if false {
 func TestTierServiceVariables_IMTierSvc_AServiceGetsOnlyWhatItLacks(t *testing.T) {
 	t.Parallel()
 	tier := `#zeropsPreprocessor=on
@@ -194,7 +203,7 @@ services:
 			WithProjectEnv([]platform.ProjectEnvVar{{Key: "LOG_LEVEL", Content: "info"}, {Key: "moved", Content: "by the Mate"}}).
 			WithProcess(&platform.Process{ID: "proc-envset-svc-web", Status: status})
 	}
-	add := func(mock *platform.Mock) ([]string, error) {
+	add := func(mock platform.Client) ([]string, error) {
 		return AddTierServiceVariables(t.Context(), mock, "proj-1", tier, svc)
 	}
 	own := platform.ServiceEnvVar{Key: "own", Content: "the service's own"}
@@ -205,8 +214,53 @@ services:
 	if keys, err := add(mockOf(platform.ProcessStatusFailed, own)); err == nil || !slices.Equal(keys, want) {
 		t.Errorf("a write Zerops did not finish answers %v (%v), want its keys and the failure", keys, err)
 	}
+	saving := &savingClient{Mock: mockOf(platform.ProcessStatusFinished, own), key: "API_URL"}
+	if keys, err := add(saving); err != nil || !slices.Equal(keys, []string{"LOG_LEVEL", "SESSION_KEY"}) {
+		t.Errorf("a person saves API_URL after the read: added %v (%v), want the other two", keys, err)
+	}
+	if n := saving.CallCount("DeleteUserData"); n != 0 {
+		t.Errorf("a person's API_URL was deleted %d times, want it kept", n)
+	}
 	held := mockOf(platform.ProcessStatusFinished, own, platform.ServiceEnvVar{Key: "API_URL"}, platform.ServiceEnvVar{Key: "LOG_LEVEL"}, platform.ServiceEnvVar{Key: "SESSION_KEY"})
 	if keys, err := add(held); err != nil || len(keys) != 0 {
 		t.Errorf("a service holding every variable got %v (%v), want nothing added", keys, err)
 	}
+}
+
+// savingClient has a person save key right after the first read of the
+// variables, and refuses a second row of it as Zerops does.
+type savingClient struct {
+	*platform.Mock
+	key                        string
+	serviceReads, projectReads int
+}
+
+func (c *savingClient) GetServiceEnv(ctx context.Context, serviceID string) ([]platform.ServiceEnvVar, error) {
+	held, err := c.Mock.GetServiceEnv(ctx, serviceID)
+	if c.serviceReads++; c.serviceReads > 1 {
+		held = append(slices.Clone(held), platform.ServiceEnvVar{ID: "saved", Key: c.key, Content: "a person's", Type: platform.ServiceEnvUser})
+	}
+	return held, err
+}
+
+func (c *savingClient) GetProjectEnv(ctx context.Context, projectID string) ([]platform.ProjectEnvVar, error) {
+	held, err := c.Mock.GetProjectEnv(ctx, projectID)
+	if c.projectReads++; c.projectReads > 1 {
+		held = append(slices.Clone(held), platform.ProjectEnvVar{ID: "saved", Key: c.key, Content: "a person's"})
+	}
+	return held, err
+}
+
+func (c *savingClient) CreateServiceEnvVar(ctx context.Context, serviceID, key, content string, sensitive bool) (*platform.Process, error) {
+	if key == c.key {
+		return nil, &platform.PlatformError{Code: platform.ErrAPIError, APICode: "userDataDuplicateKey", Message: "not unique"}
+	}
+	return c.Mock.CreateServiceEnvVar(ctx, serviceID, key, content, sensitive)
+}
+
+func (c *savingClient) CreateProjectEnv(ctx context.Context, projectID, key, content string, sensitive bool) (*platform.Process, error) {
+	if key == c.key {
+		return nil, &platform.PlatformError{Code: platform.ErrAPIError, APICode: "projectEnvDuplicateKey", Message: "not unique"}
+	}
+	return c.Mock.CreateProjectEnv(ctx, projectID, key, content, sensitive)
 }

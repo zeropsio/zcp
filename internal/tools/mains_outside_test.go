@@ -365,7 +365,6 @@ func TestPreviewPass_MRUnread_EveryAnswerOfThePassHasItsEnd(t *testing.T) {
 			{"services 1", "not brought, told", "brought, told", ""},
 			{"tier 1", "brought", "brought", ""},
 			{"shared 1", "brought", "brought", ""},
-			{"shared 2", "brought", "brought", ""},
 			{"set 1", "brought", "brought", ""},
 			{"process 1", "brought", "brought", ""},
 			{"restart 1", "not brought, told", "brought, told", ""},
