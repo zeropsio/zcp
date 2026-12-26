@@ -94,14 +94,10 @@ func unsavedWorkOf(ctx context.Context, d LeaseDeps, alias string, w unsavedWork
 }
 
 // leaseUnpushedListCommand lists, read-only, the commits leaseUnpushedCommand
-// counts — every local branch and HEAD, none origin's branches reach — newest
-// first, the first leaseGuardFileLimit as "<short sha> <subject>".
+// counts, newest first, the first leaseGuardFileLimit as "<short sha>
+// <subject>".
 func leaseUnpushedListCommand() string {
-	wd := shellQuote(LeaseWorkDir)
-	log := " log --format=" + shellQuote("%h %s") + " -n " + strconv.Itoa(leaseGuardFileLimit)
-	return "if " + leaseGitRead + wd + " rev-parse -q --verify HEAD >/dev/null 2>&1; then " +
-		leaseGitRead + wd + log + " --branches HEAD --not --remotes=origin; else " +
-		leaseGitRead + wd + log + " --branches --not --remotes=origin; fi"
+	return leaseUnsavedCommits("log --format=" + shellQuote("%h %s") + " -n " + strconv.Itoa(leaseGuardFileLimit))
 }
 
 // What a release did with a lease's container (LeaseView.ReleaseOutcome).

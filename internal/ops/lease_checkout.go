@@ -246,7 +246,7 @@ func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope str
 		ref := fmt.Sprintf("refs/changes/%d/versions/%d/head", rec.Start.Base.Number, rec.Start.Base.Version)
 		// Keep the verified head among known remote objects so the release
 		// guard counts only the agent's own unpushed commits.
-		kept := fmt.Sprintf("refs/remotes/zcp-kept/%d/%d", rec.Start.Base.Number, rec.Start.Base.Version)
+		kept := fmt.Sprintf("refs/remotes/"+gitKeptRemote+"/%d/%d", rec.Start.Base.Number, rec.Start.Base.Version)
 		newBranch = "{ GIT_TERMINAL_PROMPT=0 git fetch -q --no-tags --no-recurse-submodules --filter=blob:none origin " + q(ref+":"+kept) +
 			" || exit " + strconv.Itoa(leaseStartFetchExit) + "; } && " +
 			"{ " + verifyFetchedCommit(rec.StartHead) + " || exit " + strconv.Itoa(leaseStartHeadMismatchExit) + "; } && " + newBranch
@@ -1025,27 +1025,51 @@ func describeUnsaved(files []string, count, unpushed int) string {
 // bytes (live, 2026-10-23) — so a read writes nothing there.
 const leaseGitRead = "GIT_OPTIONAL_LOCKS=0 git -C "
 
-// leaseUnsavedFilesCommand is the guard's first read of the container's
-// /var/www: its uncommitted and untracked files git does not ignore, one
-// `git status --porcelain` line each (parseUnsavedFiles). The release guard
-// and the status read (leaseActivityCommand) both run it, so they agree on
-// what is unsaved.
-func leaseUnsavedFilesCommand() string {
+// gitKeptRemote is the refs/remotes folder an Accepted version's head is kept
+// under; no remote has its name, so a fetch --prune of origin leaves it.
+const gitKeptRemote = "zcp-kept"
+
+// gitSavedRefs names, for rev-list and log, the commits that outlive a copy:
+// what origin's branches reach and the Accepted versions HQ holds.
+const gitSavedRefs = "--remotes=origin --remotes=" + gitKeptRemote
+
+// leaseCheckoutFilesCommand reads the uncommitted and untracked files git does
+// not ignore in the container's /var/www alone, one `git status --porcelain`
+// line each (parseUnsavedFiles).
+func leaseCheckoutFilesCommand() string {
 	return leaseGitRead + shellQuote(LeaseWorkDir) + " status --porcelain"
 }
 
-// leaseUnpushedCommand is the guard's second read: how many commits are on no
-// remote branch (parseUnpushedCount). A reset takes every commit in /var/www,
-// so it counts what every local branch and HEAD reach — work left on a branch
-// HEAD is not on, or on a detached HEAD, included — and none that origin's
-// branches reach. HEAD is named only when it resolves: an unborn one (no
-// commit yet, or an orphan branch) is no revision, while the branches still
-// count — 0 in a checkout with no commit at all.
+// leaseUnsavedFilesCommand is the guard's first read of the container:
+// leaseCheckoutFilesCommand, then the same lines of every linked worktree,
+// wherever it stands, under its own path. The release guard and the status
+// read (leaseActivityCommand) both run it, so they agree on what is unsaved.
+func leaseUnsavedFilesCommand() string {
+	return leaseCheckoutFilesCommand() + " && " + eachCheckout(shellQuote(LeaseWorkDir), `
+gitdir=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" rev-parse --absolute-git-dir) || exit 1
+[ "$gitdir" != "$common" ] || continue
+files=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" status --porcelain) || exit 1
+[ -z "$files" ] || printf '%s\n' "$files" | tree="$tree" awk '{print substr($0, 1, 3) ENVIRON["tree"] "/" substr($0, 4)}'`)
+}
+
+// leaseHeadsCommand prints the commit every checkout of the container's
+// repository stands on (eachCheckout), none for one with no commit yet.
+func leaseHeadsCommand() string {
+	return eachCheckout(shellQuote(LeaseWorkDir), `
+GIT_OPTIONAL_LOCKS=0 git -C "$tree" rev-parse -q --verify HEAD || [ "$?" -eq 1 ] || exit 1`)
+}
+
+// leaseUnsavedCommits runs git's listing (rev-list, log) over the commits a
+// reset of the container would take: what every local branch and every
+// checkout's HEAD reach, and no saved ref does (gitSavedRefs).
+func leaseUnsavedCommits(listing string) string {
+	return "heads=$(" + leaseHeadsCommand() + ") && " + leaseGitRead + shellQuote(LeaseWorkDir) + " " + listing + " --branches $heads --not " + gitSavedRefs
+}
+
+// leaseUnpushedCommand is the guard's second read: how many commits only the
+// container holds (leaseUnsavedCommits, parseUnpushedCount).
 func leaseUnpushedCommand() string {
-	wd := shellQuote(LeaseWorkDir)
-	return "if " + leaseGitRead + wd + " rev-parse -q --verify HEAD >/dev/null 2>&1; then " +
-		leaseGitRead + wd + " rev-list --count --branches HEAD --not --remotes=origin; else " +
-		leaseGitRead + wd + " rev-list --count --branches --not --remotes=origin; fi"
+	return leaseUnsavedCommits("rev-list --count")
 }
 
 // parseUnsavedFiles reads leaseUnsavedFilesCommand's answer: one file per
@@ -1074,9 +1098,19 @@ func parseUnpushedCount(out string) (int, error) {
 	return n, nil
 }
 
-// readUnsavedWork reads, over ssh, the uncommitted and untracked files and the
-// commits on no remote branch of the container's /var/www, writing nothing
-// into it (leaseGitRead).
+// readCheckoutFiles reads, over ssh, the uncommitted and untracked files of the
+// container's /var/www alone, writing nothing into it (leaseGitRead).
+func readCheckoutFiles(ctx context.Context, ssh SSHDeployer, alias string) ([]string, error) {
+	out, err := ssh.ExecSSH(ctx, alias, leaseCheckoutFilesCommand())
+	if err != nil {
+		return nil, fmt.Errorf("git status: %w", err)
+	}
+	return parseUnsavedFiles(string(out)), nil
+}
+
+// readUnsavedWork reads, over ssh, the uncommitted and untracked files of every
+// checkout in the container and the commits only it holds, writing nothing
+// into them (leaseGitRead).
 func readUnsavedWork(ctx context.Context, ssh SSHDeployer, alias string) (unsavedWork, error) {
 	var w unsavedWork
 	out, err := ssh.ExecSSH(ctx, alias, leaseUnsavedFilesCommand())
@@ -1160,8 +1194,8 @@ func leaseGuardFetchCommand() string {
 const leaseMainHoldsMark = "main-holds-them"
 
 // leaseMainHoldsCommand asks whether origin's main already holds what the
-// checkout's unpushed commits change: for each local branch tip and HEAD
-// that reaches a commit origin's branches do not, the change from its merge
+// container's unpushed commits change: for each local branch tip and each
+// checkout's HEAD that reaches a commit no saved ref does, the change from its merge
 // base with main to the tip must reverse-apply cleanly onto main's tree. A
 // change merged as a squash or a rebase keeps its content, not its commits,
 // so counted by commit it reads as work a release would lose, and HQ's
@@ -1185,11 +1219,11 @@ func leaseMainHoldsCommand() string {
 		g + " rev-parse -q --verify \"$main\" >/dev/null 2>&1 || exit 0; " +
 		"tmp=$(mktemp -d) || " + fail + "; trap 'rm -rf \"$tmp\"' EXIT; " +
 		// The tips: a listing that fails ends the compare as not run, never
-		// as "held" over no tips; an unborn HEAD (rev-parse's 1) has none.
+		// as "held" over no tips.
 		"heads=$(" + g + " for-each-ref --format='%(objectname)' refs/heads) || " + fail + "; " +
-		"head=$(" + g + " rev-parse -q --verify HEAD); case $? in 0|1) ;; *) " + fail + ";; esac; " +
-		"for tip in $(printf '%s\\n%s\\n' \"$head\" \"$heads\" | sort -u); do " +
-		"[ \"$(" + g + " rev-list --count \"$tip\" --not --remotes=origin)\" = 0 ] && continue; " +
+		"copies=$(" + leaseHeadsCommand() + ") || " + fail + "; " +
+		"for tip in $(printf '%s\\n%s\\n' \"$copies\" \"$heads\" | sort -u); do " +
+		"[ \"$(" + g + " rev-list --count \"$tip\" --not " + gitSavedRefs + ")\" = 0 ] && continue; " +
 		answer("mb=$("+g+" merge-base \"$main\" \"$tip\")") +
 		g + " diff --binary \"$mb\" \"$tip\" > \"$tmp/change\" || " + fail + "; " +
 		"[ -s \"$tmp/change\" ] || continue; " +

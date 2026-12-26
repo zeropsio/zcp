@@ -249,12 +249,12 @@ func syncGroup(stateDir string, rec leaseRecord) ([]LeaseTargetInfo, error) {
 }
 
 // checkSyncSource refuses a source whose checkout holds uncommitted or
-// untracked files, read with the release guard's own read (readUnsavedWork)
-// and named as it names them: zcp commits nothing (GF-2). Its commits on no
-// remote branch are what the sync pushes.
+// untracked files (readCheckoutFiles), named as the release guard names them:
+// zcp commits nothing (GF-2). Its commits on no remote branch are what the sync
+// pushes, and a linked worktree's files are no part of it.
 func checkSyncSource(ctx context.Context, d LeaseDeps, rec leaseRecord) error {
 	alias := rec.alias()
-	w, err := readUnsavedWork(ctx, d.SSH, alias)
+	files, err := readCheckoutFiles(ctx, d.SSH, alias)
 	if err != nil {
 		if why, ok := leaseNotAnswering(err); ok {
 			return leaseNotAnsweringError(alias, why, "nothing was pushed and no other lease was touched", err)
@@ -265,11 +265,11 @@ func checkSyncSource(ctx context.Context, d LeaseDeps, rec leaseRecord) error {
 		pe.Cause = err
 		return pe
 	}
-	if len(w.files) == 0 {
+	if len(files) == 0 {
 		return nil
 	}
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-		fmt.Sprintf("Lease %s holds %s, so nothing was pushed", alias, unsavedWork{files: w.files}.describe()),
+		fmt.Sprintf("Lease %s holds %s, so nothing was pushed", alias, unsavedWork{files: files}.describe()),
 		fmt.Sprintf("Commit them there (%s), or discard them (zcp does not commit for you), then sync again: %s", d.gitCall(alias, "commit"), LeaseSyncCall(alias)))
 }
 
@@ -623,8 +623,8 @@ func memberFailure(m *LeaseSyncMember, err error, onHQ bool) {
 }
 
 // blockedMember records a fast-forward git refused: local changes in the way
-// when git says the merge would overwrite them — named with the release
-// guard's own read of the checkout — else a failure in git's words.
+// when git says the merge would overwrite them — named from a read of the
+// checkout (readCheckoutFiles) — else a failure in git's words.
 func blockedMember(ctx context.Context, ssh SSHDeployer, m *LeaseSyncMember, a leaseSyncAnswer, again string) {
 	said := strings.Join(a.rest, " ")
 	if !strings.Contains(said, "would be overwritten by merge") {
@@ -634,8 +634,8 @@ func blockedMember(ctx context.Context, ssh SSHDeployer, m *LeaseSyncMember, a l
 	}
 	m.Outcome = LeaseSyncLocalChangesInTheWay
 	what := "uncommitted or untracked files"
-	if w, err := readUnsavedWork(ctx, ssh, m.Alias); err == nil && len(w.files) > 0 {
-		what = unsavedWork{files: w.files}.describe()
+	if files, err := readCheckoutFiles(ctx, ssh, m.Alias); err == nil && len(files) > 0 {
+		what = unsavedWork{files: files}.describe()
 	} else {
 		what += " (" + boundedText(said) + ")"
 	}

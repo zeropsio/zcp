@@ -8,52 +8,12 @@ package ops
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/zeropsio/zcp/internal/platform"
 )
-
-// localCheckoutSSH runs the guard's commands in a real checkout the way ssh
-// hands them to the container's shell, with /var/www standing for dir, and
-// answers as SystemSSHDeployer does: stdout and stderr together, a failure as
-// an *SSHExecError carrying them. path, when set, goes first on PATH.
-type localCheckoutSSH struct {
-	dir      string
-	path     string
-	commands []string
-}
-
-func (s *localCheckoutSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, error) {
-	s.commands = append(s.commands, command)
-	local := strings.ReplaceAll(command, shellQuote(LeaseWorkDir), shellQuote(s.dir))
-	cmd := exec.CommandContext(ctx, "sh", "-c", local)
-	env := []string{"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null"}
-	for _, kv := range os.Environ() {
-		switch {
-		case strings.HasPrefix(kv, "GIT_"):
-		case s.path != "" && strings.HasPrefix(kv, "PATH="):
-			env = append(env, "PATH="+s.path+string(os.PathListSeparator)+strings.TrimPrefix(kv, "PATH="))
-		default:
-			env = append(env, kv)
-		}
-	}
-	cmd.Env = env
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return out, &platform.SSHExecError{Hostname: host, Output: string(out), Err: err}
-	}
-	return out, nil
-}
-
-// ExecSSHStdin answers one command as ExecSSH does; the input is not read.
-func (s *localCheckoutSSH) ExecSSHStdin(ctx context.Context, host, command string, _ []byte) ([]byte, error) {
-	return s.ExecSSH(ctx, host, command)
-}
 
 // indexIdentity is the inode and modification time of a checkout's
 // .git/index: a rewrite gives it a new inode (git renames index.lock over it)

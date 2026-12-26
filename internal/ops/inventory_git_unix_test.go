@@ -13,7 +13,7 @@ import (
 
 // A branch cut from another one that is in Git holds only its own commits: the other's are never
 // counted as work this copy alone holds, whatever its own branch is called.
-// witness: internal/ops/inventory_git.go | rev-list --count "$1" --not --remotes=origin → rev-list --count "$1" --not refs/remotes/origin/main
+// witness: internal/ops/inventory_git.go | rev-list --count "$1" --not ` + gitSavedRefs + ` → rev-list --count "$1" --not refs/remotes/origin/main
 func TestReadInventoryGit_BranchNeverPushed_CountsOnlyWhatGitLacks(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

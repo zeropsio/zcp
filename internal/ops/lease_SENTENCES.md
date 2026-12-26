@@ -44,6 +44,9 @@
 - LP-STOPPED — A lease whose container the orchestrator renews while stopping or starting it (a park, an unpark) stays ours.
 - LP-UNVERIFIED — A renew the orchestrator did not answer (any error that is not unknown-lease or container-not-found) is unverified: neither ours nor lost, so nothing reaches the container and its record stays.
 - LP-DIRTY-BRANCH — Releasing a branch whose one lease holds uncommitted files or unpushed commits refuses the whole branch and releases none.
+- LP-GUARD-ACCEPTED — A copy's commits that an Accepted version HQ keeps already holds are no unsaved work, wherever zcp counts them; one own commit on top counts as one. Breaks: a copy that holds nothing of its own is refused its release, and the agent learns to force every one.
+- LP-GUARD-WORKTREES — A release reads every checkout of the container's repository: a changed file in a separate worktree refuses it, named by its path, and so does a commit there that is on no branch. Breaks: work the agent wrote outside the main checkout is deleted without a word.
+- LP-GUARD-SYNC — A sync asks only the copy it pushes from: a separate worktree's uncommitted files hold no sync back. Breaks: a sync is refused over files it would never push.
 - LP-UNCHECKED-BRANCH — Releasing a branch where one lease could not be checked for unsaved work refuses the whole branch.
 - LP-HQ-HINT — A lease of an HQ repository answers git outside zcp with its hint alone: its checkout's helper list starts empty, so a helper the Mate's own git config holds for HQ never answers ahead of it.
 - LP-HQ-HINT-OLD — A lease mounted before its hint carried that reset gets the reset, and the hint after it, when zcp writes the Mate's own HQ helper; a second write leaves one hint. Breaks: plain git in an older lease's mount answers with the Mate's key ahead of the lease's own. Breaks: the Mate's shell on a lease's mount reaches HQ around zcp git, or a hint never shows.

@@ -452,12 +452,12 @@ func TestLeaseSync_LocalChangesInTheWay_LeftUntouched(t *testing.T) {
 	}
 	read := false
 	for _, c := range remote.sent("webpool-7") {
-		if c == leaseUnsavedFilesCommand() {
+		if c == leaseCheckoutFilesCommand() {
 			read = true
 		}
 	}
 	if !read {
-		t.Errorf("the files were not read with the release guard's own read; sent %v", remote.sent("webpool-7"))
+		t.Errorf("the checkout's files were not read; sent %v", remote.sent("webpool-7"))
 	}
 }
 

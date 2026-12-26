@@ -17,7 +17,7 @@ import (
 	"github.com/zeropsio/zcp/internal/testexec"
 )
 
-// witness: internal/ops/inventory_git.go | GIT_OPTIONAL_LOCKS=0 → GIT_OPTIONAL_LOCKS=1
+// witness: internal/ops/inventory_git.go | export LC_ALL=C GIT_OPTIONAL_LOCKS=0 → export LC_ALL=C GIT_OPTIONAL_LOCKS=1
 func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 	t.Parallel()
 	const alias = "devpool-3"
@@ -229,7 +229,7 @@ func TestInventory_INAsleep_APlaceAsleepIsUnansweredAndAFailedReadSaysWhy(t *tes
 }
 
 // Ubuntu 22.04 brings Git 2.34, whose worktree list knows no -z.
-// witness: internal/ops/inventory_git.go | worktree list --porcelain) && printf → worktree list --porcelain -z) && printf
+// witness: internal/ops/inventory_git.go | { lines=$(" + list + ") → { lines=$(" + list + " -z)
 func TestReadInventoryGit_INOldGit_ReadsWorktreesByLines(t *testing.T) {
 	git, err := exec.LookPath("git")
 	if err != nil {

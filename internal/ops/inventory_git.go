@@ -19,55 +19,67 @@ ref_tip() {
 }
 unsent() {
 	if [ -z "$1" ]; then echo 0
-	else git -C "$tree" rev-list --count "$1" --not --remotes=origin
+	else git -C "$tree" rev-list --count "$1" --not ` + gitSavedRefs + `
 	fi
 }
 `
 
-// Worktree paths and the facts sent back over SSH are NUL-delimited. The
-// marker after worktree list travels through xargs so a failed list cannot
-// look like a successful empty section.
-const inventoryWorktreeScript = inventoryGitRefs + `
-common=$1
+// eachCheckout is the shell that runs body once in every checkout of the
+// repository at root, a shell word: root's own and each linked worktree still
+// on disk, its path in $tree. It fails when the list or any body fails. Paths
+// travel NUL-delimited, and the marker after the list tells a failed list from
+// an empty one.
+func eachCheckout(root, body string) string {
+	list := leaseGitRead + root + " worktree list --porcelain"
+	walk := `
+common=$1 listed=
+[ -n "$common" ] || exit 1
 shift
 for field do
 	case "$field" in
-		'@@ branches') printf '@@ branches\000';;
+		'@@ listed') listed=1;;
 		'worktree '*)
 			tree=${field#worktree }
 			[ -e "$tree/.git" ] || [ -L "$tree/.git" ] || continue
-			actual=$(git -C "$tree" rev-parse --path-format=absolute --git-common-dir) || exit 1
+			actual=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" rev-parse --path-format=absolute --git-common-dir) || exit 1
 			[ "$actual" = "$common" ] || continue
-			status=$(git -C "$tree" -c core.fsmonitor=false status --porcelain=v2 --branch --untracked-files=all --no-renames) || exit 1
-			facts=$(printf '%s\n' "$status" | awk '
-				/^# branch.oid / {head=$3}
-				/^# branch.head / {branch=$3}
-				/^[12u?] / {unsaved++}
-				END {if (head == "" || branch == "") exit 1; print branch, head, unsaved+0}
-			') || exit 1
-			IFS=' ' read -r branch head unsaved <<EOF
-$facts
-EOF
-			[ "$head" != '(initial)' ] || head=
-			[ "$branch" != '(detached)' ] || branch=HEAD
-			unpushed=$(unsent "$head") || exit 1
-			printf '%s\000' "$tree" "$branch" "$head" "$unsaved" "$unpushed";;
+` + body + `;;
 	esac
 done
+[ -n "$listed" ]
 `
+	// Git before 2.36 lists worktrees by lines alone.
+	return "({ " + list + " -z 2>/dev/null || { lines=$(" + list + ") && printf '%s\\n' \"$lines\" | tr '\\n' '\\000'; }; } && printf '@@ listed\\000') | " +
+		"xargs -0 /bin/sh -c " + shellQuote(walk) + " sh \"$(" + leaseGitRead + root + " rev-parse --path-format=absolute --git-common-dir)\""
+}
 
-const inventoryGitScript = inventoryGitRefs + `
+// inventoryCheckoutFacts prints one checkout's facts for parseInventoryGit,
+// NUL-delimited.
+const inventoryCheckoutFacts = `
+status=$(git -C "$tree" -c core.fsmonitor=false status --porcelain=v2 --branch --untracked-files=all --no-renames) || exit 1
+facts=$(printf '%s\n' "$status" | awk '
+	/^# branch.oid / {head=$3}
+	/^# branch.head / {branch=$3}
+	/^[12u?] / {unsaved++}
+	END {if (head == "" || branch == "") exit 1; print branch, head, unsaved+0}
+') || exit 1
+IFS=' ' read -r branch head unsaved <<EOF
+$facts
+EOF
+[ "$head" != '(initial)' ] || head=
+[ "$branch" != '(detached)' ] || branch=HEAD
+unpushed=$(unsent "$head") || exit 1
+printf '%s\000' "$tree" "$branch" "$head" "$unsaved" "$unpushed"`
+
+func inventoryGitScript() string {
+	return inventoryGitRefs + `
 export LC_ALL=C GIT_OPTIONAL_LOCKS=0 GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=''
 tree=$1
 printf '@@ inventory\000'
 if [ -e "$tree/.git" ] || [ -L "$tree/.git" ]; then
-	common=$(git -C "$tree" rev-parse --path-format=absolute --git-common-dir) || exit 1
 	main=$(ref_tip refs/remotes/origin/main) || exit 1
-	# Git before 2.36 lists worktrees by lines alone.
-	(git -C "$tree" worktree list --porcelain -z 2>/dev/null || {
-		lines=$(git -C "$tree" worktree list --porcelain) && printf '%s\n' "$lines" | tr '\n' '\000'
-	} && printf '@@ branches\000') |
-		xargs -0 /bin/sh -c "$2" sh "$common" || exit 1
+	` + eachCheckout(`"$tree"`, inventoryGitRefs+inventoryCheckoutFacts) + ` || exit 1
+	printf '@@ branches\000'
 	branches=$(git -C "$tree" for-each-ref --format='%(objectname) %(refname:strip=2)' \
 		${main:+--no-merged="$main"} refs/heads) || exit 1
 	while IFS=' ' read -r head branch; do
@@ -82,6 +94,7 @@ else
 fi
 printf '@@ done\000'
 `
+}
 
 type inventoryGitRead struct {
 	checkouts []inventoryCheckout
@@ -107,7 +120,7 @@ func (r inventoryGitRead) crewBacking(target inventoryTarget) (backing, lane str
 }
 
 func readInventoryGit(ctx context.Context, ssh SSHDeployer, host, root string) (inventoryGitRead, error) {
-	cmd := "/bin/sh -c " + shellQuote(inventoryGitScript) + " sh " + shellQuote(root) + " " + shellQuote(inventoryWorktreeScript)
+	cmd := "/bin/sh -c " + shellQuote(inventoryGitScript()) + " sh " + shellQuote(root)
 	output, err := ssh.ExecSSH(ctx, host, cmd)
 	if err != nil {
 		return inventoryGitRead{}, fmt.Errorf("read inventory Git facts: %w", err)
