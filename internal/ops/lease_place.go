@@ -269,7 +269,7 @@ func placeOnNeeded(candidates []hq.StartCandidate, n int, own []hq.MateChange) (
 	}
 	if mine && c.StartPlace == hq.StartPlaceMultiRepository {
 		return placeDecision{}, platform.NewPlatformError(platform.ErrInvalidParameter,
-			fmt.Sprintf("Nothing was acquired: #%d spans several repositories, so no Draft starts on it.", n),
+			fmt.Sprintf("Nothing was acquired: #%d spans several code repositories, so no Draft starts on it.", n),
 			fmt.Sprintf("Add the work to #%d (place same-draft:%d), or start it once #%d has merged.", n, n, n))
 	}
 	i := startCandidate(candidates, n)

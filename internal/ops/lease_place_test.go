@@ -197,7 +197,7 @@ func TestLeaseStart_LPPlaceNeeds_StartsOnlyOnTheNeededAcceptedWork(t *testing.T)
 		{name: "closed", own: []hq.MateChange{{Number: 3, State: hq.ChangeClosed}}, place: needs3, want: "refused", said: "was closed"},
 		{name: "row 11 teammate's Accepted version", candidates: []hq.StartCandidate{{Number: 3, AcceptedVersion: 2}}, place: needs3, want: "on:3@2"},
 		{name: "row 11 teammate's unaccepted Draft", place: needs3, want: "refused"},
-		{name: "row 13 several repositories", own: []hq.MateChange{multi}, place: needs3, want: "refused", said: "several repositories"},
+		{name: "row 13 several repositories", own: []hq.MateChange{multi}, place: needs3, want: "refused", said: "several code repositories"},
 	})
 	d, _ := decidePlace(nil, hq.NewWorkAsk, needs3, []hq.MateChange{unaccepted})
 	want := []LeaseStartPlace{{Place: "into", Change: 3, Branch: "work-3"}, {Place: "on", Change: 3}}

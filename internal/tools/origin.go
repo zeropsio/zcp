@@ -431,7 +431,7 @@ func originNoPartWords(repo string, noPart, held bool) string {
 	if held {
 		when = "HQ holds its code"
 	}
-	return fmt.Sprintf("%s and no part of the app exists yet, so there is no dev copy to take it into: read it from HQ with `zcp repo %[2]s` (its files) and `zcp repo %[2]s <path>…` (a file or a folder), plan the parts from what it holds with zerops_workflow workflow=\"bootstrap\" — never guess its stack or ask the person what it is written in — and take the code as below in the dev copy bootstrap makes. ", when, repo)
+	return fmt.Sprintf("%s and no part of the app exists yet, so there is no dev copy to take it into: read it from HQ with `zcp repo %[2]s` (its files) and `zcp repo %[2]s <path>…` (a file or a folder), plan the parts from what it holds with zerops_workflow action=\"start\" workflow=\"bootstrap\" route=\"classic\" — never guess its stack or ask the person what it is written in — and take the code as below in the dev copy bootstrap makes. ", when, repo)
 }
 
 // connectedRealignment is, for a repository kept on GitHub, the one change

@@ -48,7 +48,7 @@ func TestGroupRecipePass_RPWaited_TakesTheResultItWaitedFor(t *testing.T) {
 			}, func(*http.Request) {})
 
 			if tt.cut {
-				lab.hq.refuseWith(http.StatusConflict, "conflict", reasonBaseOneRepo, 1, func(r *http.Request) bool {
+				lab.hq.refuseWith(http.StatusConflict, "conflict", reasonBranchInOtherRepo, 1, func(r *http.Request) bool {
 					return r.Method == http.MethodPost && r.URL.Path == "/api/mate/changes"
 				})
 			}

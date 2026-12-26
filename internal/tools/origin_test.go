@@ -660,7 +660,8 @@ func TestOriginRequest_ORNoPart_TheCodeIsReadFromHQBeforeAnyDevCopy(t *testing.T
 				}
 				return
 			}
-			if !strings.Contains(got.NextActions, tc.want) || !strings.Contains(got.NextActions, "never guess its stack") {
+			if !strings.Contains(got.NextActions, tc.want) || !strings.Contains(got.NextActions, "never guess its stack") ||
+				!strings.Contains(got.NextActions, `action="start" workflow="bootstrap" route="classic"`) {
 				t.Errorf("next actions lack %q: %s", tc.want, got.NextActions)
 			}
 		})
