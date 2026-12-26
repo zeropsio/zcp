@@ -36,7 +36,7 @@ step() {
   local name=$1 outcome=passed took TIMEFORMAT='%R %U %S'
   shift
   { took=$({ time "$@" >&3 2>&3; } 2>&1); } 3>"$logs/$name.log" || { outcome=caught; red+=" $name"; }
-  [ $outcome = caught ] || { grep ' not replayed: ' "$logs/$name.log"; echo "PASS $name: $(tail -n 1 "$logs/$name.log")"; } >&2
+  [ $outcome = caught ] || { grep ' not replayed: ' "$logs/$name.log" | grep -v '^check-witness: replayed red: '; echo "PASS $name: $(tail -n 1 "$logs/$name.log")"; } >&2
   [ -n "${MATE_GATE_CHECKS_LOG:-}" ] || return 0
   awk -v at="$(date '+%Y-%m-%d %H:%M %Z')" -v who="${MATE_GATE_CHECKS_WHO:-gate}" -v name="$name" -v outcome="$outcome" \
     '{ printf "%s\t%s\tgate %s\t%s\t%.3f\t%.2f\n", at, who, name, outcome, $1 / 60, $2 + $3 }' \

@@ -334,6 +334,36 @@ func TestStale(t *testing.T) {}
 	}
 }
 
+// witness: scripts/check-witness.go | if named && (len(lines) == 0) → if named && false && (len(lines) == 0)
+// witness: scripts/check-witness.go | selected, arg = []int{line}, arg[:at[0]] → _, arg = line, arg[:at[0]]
+func TestRunReplay_WRLine_AnInvalidLineNeverReplaysTheWholeFile(t *testing.T) {
+	root := fixtureModule(t)
+	write(t, root, "calc/calc_test.go", `package calc
+
+import "testing"
+
+// witness: calc/calc.go | return n * 2 → return n * 3
+func TestTwo(t *testing.T) {
+	if Double(1) != 2 {
+		t.Fatal("wrong double")
+	}
+}
+`)
+	file := filepath.Join(root, "calc/calc_test.go")
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{file + ":0"}, "calc/calc_test.go:0 holds no witness comment"},
+		{[]string{file + ":6", file}, "named with a line and without one"},
+		{[]string{file, file + ":5"}, "named with a line and without one"},
+	} {
+		if code, err := runReplay(t.Context(), repo{root: root}, tt.args); code != 1 || err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%q: want exit 1 and the error %q, got %d, %v", tt.args, tt.want, code, err)
+		}
+	}
+}
+
 // witness: scripts/check-witness.go | slices.Concat(problems, missed, skipped) → slices.Concat(problems, missed)
 // witness: scripts/check-witness.go | g.replay(ctx, items, false) → g.replay(ctx, items, true)
 func TestReplayFiles_WRSkip_ASkippedCaseIsAProblemAndAShortSkipIsReplayed(t *testing.T) {

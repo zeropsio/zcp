@@ -780,15 +780,15 @@ func within(test, title string) bool {
 // testError is what a case reported with Error or Fatal, in the run's order.
 type testError struct{ test, text string }
 
-// labGitError opens an error of the fake HQ lab (internal/tools/lab_git_test.go): the run asked git
-// for something the case's recording does not hold.
+// labGitError opens an error of the fake HQ lab (internal/tools/lab_git_test.go): the run and the
+// case's recording differ.
 const labGitError = "lab git: "
 
 var labGitErrorLine = regexp.MustCompile(`^\S+\.go:\d+: ` + regexp.QuoteMeta(labGitError))
 
 // failure is what failed the case: its first assertion, or the panic that ended it. missed is true
-// when the lab's recording failed it instead: what a case asserts after an unrecorded git step tells
-// nothing about the mutation.
+// when the lab's recording failed it first: what a case asserts after that tells nothing about the
+// mutation.
 func (t testRun) failure(title string) (text string, missed bool) {
 	var broken []string
 	for _, e := range t.errors {
@@ -956,7 +956,7 @@ func (r runner) replay(ctx context.Context, items []replayItem) (problems, notes
 			failure, missed := run.failure(item.title)
 			if missed {
 				problems = append(problems, fmt.Sprintf(
-					"%s is not witnessed: the mutation asks git for what the recording does not hold, which is no assertion of the case (%s=live replays it on real git): %s",
+					"%s is not witnessed: the lab's git recording failed the case before any assertion of it did (%s=live replays it on real git): %s",
 					where, labGitEnv, failure))
 				continue
 			}
@@ -1610,10 +1610,13 @@ func runReplay(ctx context.Context, g repo, args []string) (int, error) {
 	}
 	files := map[string][]int{}
 	for _, arg := range args {
-		line := 0
+		var selected []int
 		if at := lineSuffix.FindStringSubmatchIndex(arg); at != nil {
-			line, _ = strconv.Atoi(arg[at[2]:at[3]])
-			arg = arg[:at[0]]
+			line, err := strconv.Atoi(arg[at[2]:at[3]])
+			if err != nil {
+				return 1, fmt.Errorf("line of %s: %w", arg, err)
+			}
+			selected, arg = []int{line}, arg[:at[0]]
 		}
 		abs, err := filepath.Abs(arg)
 		if err != nil {
@@ -1629,12 +1632,10 @@ func runReplay(ctx context.Context, g repo, args []string) (int, error) {
 		}
 		file = filepath.ToSlash(file)
 		lines, named := files[file]
-		switch {
-		case line == 0, named && len(lines) == 0:
-			files[file] = nil
-		default:
-			files[file] = append(lines, line)
+		if named && (len(lines) == 0) != (len(selected) == 0) {
+			return 1, fmt.Errorf("%s is named with a line and without one: keep one form", file)
 		}
+		files[file] = append(lines, selected...)
 	}
 	caught, problems, err := g.replayFiles(ctx, files)
 	for _, line := range problems {
