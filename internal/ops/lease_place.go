@@ -107,24 +107,28 @@ func refuseUnplaced(open []hq.MateChange) error {
 		fmt.Sprintf("Acquire again with place, not base or ask: for a Draft of its own that needs #%[1]d's code, place={\"grouping\":\"separate\",\"needs\":\"change:%[1]d\",\"work\":\"its name in a few words\"}. grouping is same-draft:%[1]d when the person judges it together with #%[1]d, separate for a Draft of its own, unrelated when it shares nothing with any; needs is change:%[1]d when it needs #%[1]d's code, else none.", open[0].Number))
 }
 
-// newDraftRefusal is HQ's no to a new Draft of this Mate, "" admitted or
-// unread (an older HQ).
-func newDraftRefusal(newDraft string, open []hq.MateChange) error {
+// newDraftWaits tells the agent of a new branch whose Draft HQ would not open
+// now outside a task: the branch starts, since the task its work may belong to
+// is bound only after the acquire, and HQ decides at the open. open are this
+// Mate's open Drafts in the application; "" while HQ admits one or names no
+// answer (an older HQ).
+func newDraftWaits(newDraft string, open []hq.MateChange) string {
+	var why string
+	until := "HQ opens one again"
 	switch newDraft {
 	case "", hq.NewDraftAdmitted:
-		return nil
+		return ""
 	case "too_many_open":
-		return platform.NewPlatformError(platform.ErrInvalidParameter,
-			fmt.Sprintf("Nothing was acquired: HQ takes no new Draft of this Mate now, as it already has as many open as it may (%s in this repository).", changeNumbers(open)),
-			"Add the work to an open Draft (place same-draft:N), or tell the person a Draft has to be merged or stopped first.")
+		why, until = "this Mate has as many Drafts open as it may", "one of them is merged or stopped"
+		if len(open) > 0 {
+			why += " (" + changeNumbers(open) + ")"
+		}
 	case "mate_has_no_owner":
-		return platform.NewPlatformError(platform.ErrInvalidParameter,
-			"Nothing was acquired: HQ takes no new Draft of this Mate, as no person owns the Mate.",
-			"Tell the person the Mate needs an owner in Mate before it opens new work.")
+		why, until = "no person owns this Mate", "the Mate has an owner"
+	default:
+		why = newDraft
 	}
-	return platform.NewPlatformError(platform.ErrInvalidParameter,
-		fmt.Sprintf("Nothing was acquired: HQ takes no new Draft of this Mate now (%s).", newDraft),
-		"Add the work to an open Draft (place same-draft:N), or tell the person why no new Draft opens.")
+	return fmt.Sprintf("HQ opens a new Draft of this Mate only for a Board task now: %s. Work outside a task stays on its branch until %s, so tell the person before you build it, or add it to an open Draft (place same-draft:N).", why, until)
 }
 
 // placeDecision is decidePlace's answer: a start (Start, with Said, its one
@@ -160,9 +164,8 @@ func placeInto(c hq.MateChange) LeaseStartPlace {
 
 // decidePlace turns the agent's placement into a place (lease_SENTENCES.md
 // LP-PLACE-*). own is this Mate's changes in the repository, candidates the
-// Accepted versions work can start on, setting the person's default and
-// newDraft HQ's admission of a new Draft.
-func decidePlace(candidates []hq.StartCandidate, setting string, place LeasePlace, own []hq.MateChange, newDraft string) (placeDecision, error) {
+// Accepted versions work can start on and setting the person's default.
+func decidePlace(candidates []hq.StartCandidate, setting string, place LeasePlace, own []hq.MateChange) (placeDecision, error) {
 	open := ownOpenDrafts(own)
 	switch place.Grouping {
 	case PlaceSameDraft:
@@ -173,16 +176,13 @@ func decidePlace(candidates []hq.StartCandidate, setting string, place LeasePlac
 				"Place it separate: with needs change:N it starts on that change's Accepted version, otherwise from main.")
 		}
 		if DraftSetToMerge(c) {
-			return setToMergeCard(c, open, newDraft), nil
+			return setToMergeCard(c, open), nil
 		}
 		return placeDecision{Into: &LeaseStartInto{Number: c.Number, Branch: c.Branch}}, nil
 	case PlaceUnrelated:
 		if place.Needs != 0 {
 			return placeDecision{}, platform.NewPlatformError(platform.ErrInvalidParameter,
 				fmt.Sprintf("Unrelated work needs nothing of #%d.", place.Needs), "Place work that needs a change's code separate with needs change:N.")
-		}
-		if err := newDraftRefusal(newDraft, open); err != nil {
-			return placeDecision{}, err
 		}
 		d := placeDecision{leaseStartDecision: startOn(candidates, nil)}
 		if len(open) > 0 {
@@ -195,9 +195,6 @@ func decidePlace(candidates []hq.StartCandidate, setting string, place LeasePlac
 	default:
 		return placeDecision{}, platform.NewPlatformError(platform.ErrInvalidParameter,
 			"Place needs grouping same-draft:N, separate or unrelated.", "Acquire again with a valid place.")
-	}
-	if err := newDraftRefusal(newDraft, open); err != nil {
-		return placeDecision{}, err
 	}
 	if place.Needs != 0 {
 		return placeOnNeeded(candidates, place.Needs, own)
@@ -228,19 +225,14 @@ func decidePlace(candidates []hq.StartCandidate, setting string, place LeasePlac
 
 // setToMergeCard is work placed into an own Draft whose Accept is open or
 // kept: the added work would end that merge wish, so it goes in only on the
-// person's word, beside a new Draft from main while HQ admits one (synthesis
-// §2.3, line 60).
-func setToMergeCard(c hq.MateChange, open []hq.MateChange, newDraft string) placeDecision {
-	d := placeDecision{leaseStartDecision: leaseStartDecision{Ask: true}, Why: PlaceWhySetToMerge,
-		Places: []LeaseStartPlace{placeInto(c)}}
-	if newDraftRefusal(newDraft, open) == nil {
-		without := make([]int, 0, len(open))
-		for _, o := range open {
-			without = append(without, o.Number)
-		}
-		d.Places = append(d.Places, LeaseStartPlace{Place: "main", Without: without})
+// person's word, beside a new Draft from main (synthesis §2.3, line 60).
+func setToMergeCard(c hq.MateChange, open []hq.MateChange) placeDecision {
+	without := make([]int, 0, len(open))
+	for _, o := range open {
+		without = append(without, o.Number)
 	}
-	return d
+	return placeDecision{leaseStartDecision: leaseStartDecision{Ask: true}, Why: PlaceWhySetToMerge,
+		Places: []LeaseStartPlace{placeInto(c), {Place: "main", Without: without}}}
 }
 
 // placeOnNeeded starts work that needs change n's code: on n's Accepted
@@ -374,18 +366,23 @@ func placeNewBranch(read hq.MateRead, candidates []hq.StartCandidate, preference
 		return leaseStartDecision{}, nil, true, platform.NewPlatformError(platform.ErrInvalidParameter,
 			"A placed new branch starts where its place says, never from a commit.", "Leave from out and acquire again with place.")
 	}
-	newDraft, _ := read.NewDraft()
-	placed, err := decidePlace(candidates, preference, *request.Place, own, newDraft)
+	placed, err := decidePlace(candidates, preference, *request.Place, own)
 	switch {
 	case err != nil:
 		return leaseStartDecision{}, nil, true, err
 	case placed.Into != nil:
 		return leaseStartDecision{}, &LeaseStartOffer{Repo: repo, Into: placed.Into}, true, nil
-	case placed.Ask:
-		return leaseStartDecision{}, placedCard(repo, candidates, request.Place.Work, placed), true, nil
+	}
+	newDraft, _ := read.NewDraft()
+	all, _ := read.Changes("")
+	waits := newDraftWaits(newDraft, ownOpenDrafts(all))
+	if placed.Ask {
+		card := placedCard(repo, candidates, request.Place.Work, placed)
+		card.Waits = waits
+		return leaseStartDecision{}, card, true, nil
 	}
 	decision := placed.leaseStartDecision
-	decision.Said = placed.Said
+	decision.Said, decision.Waits = placed.Said, waits
 	return decision, nil, true, nil
 }
 
@@ -405,7 +402,7 @@ func placeOnPushedBranch(source LeaseStartSource, branch, app, repo string, requ
 	if err != nil {
 		return leaseStartDecision{}, nil, leaseStartUnavailable(err.Error())
 	}
-	placed, err := decidePlace(candidates, preference, *request.Place, own, "")
+	placed, err := decidePlace(candidates, preference, *request.Place, own)
 	switch {
 	case err != nil:
 		return leaseStartDecision{}, nil, err

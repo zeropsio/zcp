@@ -1518,8 +1518,9 @@ the candidate is not `newerThanAccepted`; otherwise it answers `placed: {waitsFo
 acquires nothing and the agent tells the person to accept #N first. `separate` beside an open
 Draft asks the person: `requested.start` also carries `why: "same-files"` and `places`
 (`{place: into|on|main, change, version, without}`), and an `into:<N>` answer is acquired with
-`grouping: same-draft:<N>`. A place that opens a new Draft refuses when HQ's `newDraft` is not
-`admitted`. Each start answers its one sentence as `placed`. A `combine` is sent to HQ at the open
+`grouping: same-draft:<N>`. HQ's `newDraft` speaks of work outside a task, and the
+task is bound only after the acquire, so a new branch starts whatever it says: while it is not
+`admitted`, `nextActions` tell the agent that work outside a task waits on its branch. Each start answers its one sentence as `placed`. A `combine` is sent to HQ at the open
 as `combine`, and a placement kept past the branch's leases is read back at its open (zcp
 `internal/ops/lease_place.go`).
 

@@ -229,6 +229,8 @@ type LeaseStartOffer struct {
 	Into   *LeaseStartInto
 	// Branch is the new branch the acquire names, which the card shows.
 	Branch string
+	// Waits is what the agent is told of a new Draft beside the card (newDraftWaits).
+	Waits string
 }
 
 type LeaseAcquireOutcome struct {
@@ -236,6 +238,8 @@ type LeaseAcquireOutcome struct {
 	Offer *LeaseStartOffer
 	// Placed is the placement's one sentence for the person (decidePlace).
 	Placed string
+	// Waits is what the agent is told of the new Draft it starts (newDraftWaits).
+	Waits string
 	// Took are the idle changes whose copies the acquire released from a full
 	// pool for its own (DP-9).
 	Took []IdleTake
@@ -441,7 +445,7 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 		}
 		views = append(views, m.view)
 	}
-	return LeaseAcquireOutcome{LeaseChange: LeaseChange{Leases: views, Rewired: rewired}, Placed: decision.Said}, nil
+	return LeaseAcquireOutcome{LeaseChange: LeaseChange{Leases: views, Rewired: rewired}, Placed: decision.Said, Waits: decision.Waits}, nil
 }
 
 // cutsNewStart: the group's first copy cuts the branch from an Accepted

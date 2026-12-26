@@ -73,6 +73,9 @@ func TestLeaseStart_LPPlaceAnswers_IntoAndCards(t *testing.T) {
 			t.Errorf("set-to-merge card %s lacks %s", merge, want)
 		}
 	}
+	if waits := resultText(t, leaseStartOffer(&ops.LeaseStartOffer{Repo: "web", Ask: &ops.LeaseStartAsk{Work: "x"}, Waits: "It waits."})); !strings.Contains(waits, `"nextActions":"It waits. `) {
+		t.Errorf("card %s does not say what waits", waits)
+	}
 	mixed := resultText(t, leaseStartOffer(&ops.LeaseStartOffer{Repo: "web", Ask: &ops.LeaseStartAsk{Reason: ops.StartNothingInCommon, Work: "Order page"},
 		Why: ops.PlaceWhySameFiles, Places: []ops.LeaseStartPlace{{Place: "into", Change: 3, Branch: "cake", SetToMerge: true}, {Place: "into", Change: 4, Branch: "pie"}}}))
 	for _, want := range []string{`"why":"same-files"`, "#3 is set to merge", `acquire branch=\"pie\" with no place`} {

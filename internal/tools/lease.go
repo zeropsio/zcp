@@ -264,7 +264,7 @@ func leaseStartOffer(offer *ops.LeaseStartOffer) *mcp.CallToolResult {
 	}
 	return jsonResult(map[string]any{
 		"requested":   map[string]any{"start": question},
-		"nextActions": placedCardActions(offer),
+		"nextActions": joinNext(offer.Waits, placedCardActions(offer)),
 	})
 }
 
@@ -572,7 +572,10 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 		// The refusal names every pool: it does not identify which token failed.
 		return join.refused(convertError(withLeaseSSHStderr(err), WithMatePoolCredential(rt.MateEnabled, pools...))), nil, nil
 	}
-	took := ""
+	took, waits := "", change.Waits
+	if change.Offer != nil {
+		waits = change.Offer.Waits
+	}
 	if rt.MateEnabled && mateCardOffer(change.Offer) && answersMateAsk() {
 		// No person watches a turn that answers a Mate's ask: it takes
 		// the likely start in place of the card (LA-MATE-PRINCIPAL). An
@@ -600,7 +603,7 @@ func acquireLease(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTPDo
 		calls := handedCallsOf(ctx)
 		joined, started = join.into(ctx, deps.StateDir, calls.codeBase(), change.Leases[0]), calls.startEnd()
 	}
-	next := joinNext(joined, takenLeaseWords(deps.StateDir, change.Leases), idleTakeWords(idle), mateTookWords(took), leaseAcquireNext(change.Leases, change.Rewired, rt.MateEnabled), leaseContainersNext(ctx, deps, rt.MateEnabled, change.Leases), leaseRewireNext(change.Rewired), leaseHandoverStep(ctx, deps, httpClient, rt, change.Leases),
+	next := joinNext(joined, takenLeaseWords(deps.StateDir, change.Leases), idleTakeWords(idle), mateTookWords(took), waits, leaseAcquireNext(change.Leases, change.Rewired, rt.MateEnabled), leaseContainersNext(ctx, deps, rt.MateEnabled, change.Leases), leaseRewireNext(change.Rewired), leaseHandoverStep(ctx, deps, httpClient, rt, change.Leases),
 		strings.Join(acquiredCallers(ctx, draftCallersFor(deps, httpClient, rt), work, change.Leases), " "))
 	return jsonResult(leaseToolResult{
 		Action: input.Action, Leases: change.Leases, Rewired: change.Rewired, Placed: change.Placed,

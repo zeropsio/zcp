@@ -23,7 +23,6 @@ type placeCase struct {
 	own        []hq.MateChange
 	candidates []hq.StartCandidate
 	setting    string
-	newDraft   string
 	place      LeasePlace
 	// want: "into:N", "main", "on:N@v", "card" (same files), "card:<why>", or "refused".
 	want string
@@ -71,7 +70,7 @@ func runPlaceCases(t *testing.T, cases []placeCase) {
 			if setting == "" {
 				setting = hq.NewWorkAsk
 			}
-			d, err := decidePlace(tc.candidates, setting, tc.place, tc.own, tc.newDraft)
+			d, err := decidePlace(tc.candidates, setting, tc.place, tc.own)
 			if got := placeOutcome(d, err); got != tc.want {
 				t.Fatalf("place %+v = %s (%v), want %s", tc.place, got, err, tc.want)
 			}
@@ -83,9 +82,8 @@ func runPlaceCases(t *testing.T, cases []placeCase) {
 }
 
 // Rows 1, 5 and 11: work the person judges with an open Draft goes into it,
-// a Draft set to merge is the person's card (into it, or main while HQ
-// admits a new Draft), and another Mate's or a teammate's Draft is never
-// added to.
+// a Draft set to merge is the person's card (into it, or main), and another
+// Mate's or a teammate's Draft is never added to.
 // witness: internal/ops/lease_place.go | if !ok { → if !ok && false {
 // witness: internal/ops/lease_place.go | if DraftSetToMerge(c) { → if false {
 func TestLeaseStart_LPPlaceInto_AddsOnlyToOwnOpenDrafts(t *testing.T) {
@@ -101,13 +99,10 @@ func TestLeaseStart_LPPlaceInto_AddsOnlyToOwnOpenDrafts(t *testing.T) {
 	if got := IntoDraftWords(LeaseStartInto{Number: 3}); got != "Adding this to #3." {
 		t.Fatalf("into words = %q", got)
 	}
-	d, _ := decidePlace(nil, hq.NewWorkAsk, same, []hq.MateChange{ownDraft(3, hq.DraftAccepting)}, "")
+	d, _ := decidePlace(nil, hq.NewWorkAsk, same, []hq.MateChange{ownDraft(3, hq.DraftAccepting)})
 	want := []LeaseStartPlace{{Place: "into", Change: 3, Branch: "work-3", SetToMerge: true}, {Place: "main", Without: []int{3}}}
 	if !reflect.DeepEqual(d.Places, want) {
 		t.Fatalf("set-to-merge card = %+v, want %+v", d.Places, want)
-	}
-	if d, _ := decidePlace(nil, hq.NewWorkAsk, same, []hq.MateChange{ownDraft(3, hq.DraftAccepting)}, "too_many_open"); len(d.Places) != 1 {
-		t.Fatalf("set-to-merge card while HQ admits no new Draft = %+v, want into alone", d.Places)
 	}
 }
 
@@ -137,12 +132,12 @@ func TestLeaseStart_LPPlaceSeparate_AsksThePersonOnTheirOpenDraftsFiles(t *testi
 		{name: "row 4 setting main", setting: hq.NewWorkMain, own: []hq.MateChange{ownDraft(7, "")}, place: separate, want: "main", said: "will not show #7's work"},
 		{name: "no open Draft", place: separate, want: "main"},
 	})
-	d, _ := decidePlace([]hq.StartCandidate{{Number: 2, AcceptedVersion: 3}}, hq.NewWorkAsk, separate, []hq.MateChange{ownDraft(7, "")}, "")
+	d, _ := decidePlace([]hq.StartCandidate{{Number: 2, AcceptedVersion: 3}}, hq.NewWorkAsk, separate, []hq.MateChange{ownDraft(7, "")})
 	want := []LeaseStartPlace{{Place: "into", Change: 7, Branch: "work-7"}, {Place: "on", Change: 2, Version: 3}, {Place: "main", Without: []int{7}}}
 	if !reflect.DeepEqual(d.Places, want) {
 		t.Fatalf("card places = %+v, want %+v", d.Places, want)
 	}
-	if d, _ := decidePlace(nil, hq.NewWorkAsk, separate, []hq.MateChange{ownDraft(3, hq.DraftAccepting), ownDraft(7, "")}, ""); !d.Places[0].SetToMerge || d.Places[1].SetToMerge {
+	if d, _ := decidePlace(nil, hq.NewWorkAsk, separate, []hq.MateChange{ownDraft(3, hq.DraftAccepting), ownDraft(7, "")}); !d.Places[0].SetToMerge || d.Places[1].SetToMerge {
 		t.Fatalf("card places = %+v, want #3 alone set to merge", d.Places)
 	}
 }
@@ -176,7 +171,7 @@ func TestLeaseStart_LPPlaceNeeds_StartsOnlyOnTheNeededAcceptedWork(t *testing.T)
 		{name: "row 11 teammate's unaccepted Draft", place: needs3, want: "refused"},
 		{name: "row 13 several repositories", own: []hq.MateChange{multi}, place: needs3, want: "refused", said: "several repositories"},
 	})
-	d, _ := decidePlace(nil, hq.NewWorkAsk, needs3, []hq.MateChange{unaccepted}, "")
+	d, _ := decidePlace(nil, hq.NewWorkAsk, needs3, []hq.MateChange{unaccepted})
 	want := []LeaseStartPlace{{Place: "into", Change: 3, Branch: "work-3"}, {Place: "on", Change: 3}}
 	if !reflect.DeepEqual(d.Places, want) {
 		t.Fatalf("needs card = %+v, want %+v", d.Places, want)
@@ -213,17 +208,54 @@ func TestLeaseStart_LPPlaceHeld_HeldBranchAnswersItsPlace(t *testing.T) {
 	}
 }
 
-// A placement that opens a new Draft while HQ admits none is refused naming
-// why; work into an open Draft still goes.
-// witness: internal/ops/lease_place.go | case "too_many_open": → case "too_many_open_not":
-func TestLeaseStart_LPPlaceNewDraft_RefusesANewDraftHQWouldNotOpen(t *testing.T) {
+// HQ's limit on this Mate's Drafts outside a task never refuses a new
+// branch: the task the work may belong to is bound only after the acquire.
+// The agent is told what waits, on the start and on the person's card; work
+// into an open Draft is told nothing.
+// witness: internal/ops/lease_place.go | decision.Said, decision.Waits = placed.Said, waits → decision.Said = placed.Said
+// witness: internal/ops/lease_place.go | card.Waits = waits → card.Waits = ""
+func TestLeaseStart_LPPlaceNewDraft_StartsPastTheLimitSayingWhatWaits(t *testing.T) {
 	t.Parallel()
-	runPlaceCases(t, []placeCase{
-		{name: "too many open", newDraft: "too_many_open", own: []hq.MateChange{ownDraft(3, "")}, place: LeasePlace{Grouping: PlaceUnrelated, Work: "x"}, want: "refused", said: "as many open"},
-		{name: "no owner", newDraft: "mate_has_no_owner", place: LeasePlace{Grouping: PlaceSeparate, Work: "x"}, want: "refused", said: "no person owns"},
-		{name: "into still goes", newDraft: "too_many_open", own: []hq.MateChange{ownDraft(3, "")}, place: LeasePlace{Grouping: PlaceSameDraft, Into: 3, Work: "x"}, want: "into:3"},
-		{name: "admitted", newDraft: hq.NewDraftAdmitted, place: LeasePlace{Grouping: PlaceUnrelated, Work: "x"}, want: "main"},
-	})
+	for _, tc := range []struct {
+		name, newDraft string
+		place          LeasePlace
+		want           string
+		waits          string
+	}{
+		{"too many open", "too_many_open", LeasePlace{Grouping: PlaceUnrelated, Work: "x"}, "main", "#3 and #8"},
+		{"no owner", "mate_has_no_owner", LeasePlace{Grouping: PlaceUnrelated, Work: "x"}, "main", "no person owns"},
+		{"a reason zcp does not know", "paused", LeasePlace{Grouping: PlaceUnrelated, Work: "x"}, "main", "paused"},
+		{"the card says it too", "too_many_open", LeasePlace{Grouping: PlaceSeparate, Work: "x"}, "card", "#3 and #8"},
+		{"into opens none", "too_many_open", LeasePlace{Grouping: PlaceSameDraft, Into: 3, Work: "x"}, "into", ""},
+		{"admitted", hq.NewDraftAdmitted, LeasePlace{Grouping: PlaceUnrelated, Work: "x"}, "main", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gf, state := newStartGroup(t)
+			state.Changes, state.NewDraft = []hq.MateChange{ownDraft(3, ""), draftElsewhere(8, "")}, tc.newDraft
+			got, err := LeaseAcquireStart(t.Context(), gf.deps, []string{groupHQPool}, startTestRepo, startTestBranch, "", LeaseStartRequest{Place: &tc.place})
+			if err != nil {
+				t.Fatalf("acquire = %v, want no refusal", err)
+			}
+			kind, waits := "main", got.Waits
+			if got.Offer != nil {
+				kind, waits = "card", got.Offer.Waits
+				if got.Offer.Into != nil {
+					kind = "into"
+				}
+			}
+			if kind != tc.want || (waits == "") != (tc.waits == "") || !strings.Contains(waits, tc.waits) {
+				t.Fatalf("acquire = %s saying %q, want %s saying %q", kind, waits, tc.want, tc.waits)
+			}
+		})
+	}
+}
+
+// draftElsewhere is ownDraft in the application's other repository.
+func draftElsewhere(n int, kind string) hq.MateChange {
+	c := ownDraft(n, kind)
+	c.Repos[0].Repo = "api"
+	return c
 }
 
 // An acquire of a new branch that states no place while this Mate has an

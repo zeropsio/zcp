@@ -46,6 +46,9 @@ type leaseStartDecision struct {
 	Ask   bool
 	// Said is the placement's one sentence to the agent (decidePlace).
 	Said string
+	// Waits is what the agent is told of a new Draft HQ would not open now
+	// outside a task (newDraftWaits).
+	Waits string
 }
 
 func decideStart(candidates []hq.StartCandidate, setting string, request LeaseStartRequest, repo string, own []hq.MateChange) (leaseStartDecision, error) {
