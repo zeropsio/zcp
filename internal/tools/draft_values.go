@@ -715,7 +715,9 @@ func (t valueTier) kept() map[string][]string {
 
 // draftNames is what code names of the keys main's tiers lack: newly those a
 // Draft names on a line that file holds neither on main nor where the Draft
-// left main (a constant main calls by the same name is no reading of it), atAll those it names anywhere,
+// left main (a constant main calls by the same name is no reading of it) and
+// moved, those it names whose value it takes out of zerops.yaml, where main
+// gives it still; atAll those it names anywhere,
 // onMain those main names in the same repositories. A managed service is named
 // as serviceRead(host), in a zerops.yaml main's does not read it in. on is the branch each of newly was first
 // found on. files is the Draft's zerops.yaml by repository, and gives the keys
@@ -725,6 +727,7 @@ func (t valueTier) kept() map[string][]string {
 // from its environment.
 type draftNames struct {
 	newly, atAll, onMain map[string]bool
+	moved                map[string]bool
 	constant, readOnMain map[string]bool
 	on, files            map[string]string
 	gives                map[string]map[string]map[string]bool
@@ -739,7 +742,7 @@ type draftNames struct {
 // newDraftNames is what no code names yet, its Draft's setup files going to
 // files.
 func newDraftNames(files map[string]string) draftNames {
-	return draftNames{newly: map[string]bool{}, atAll: map[string]bool{}, onMain: map[string]bool{}, constant: map[string]bool{}, readOnMain: map[string]bool{}, on: map[string]string{}, files: files, byRepo: map[string]draftNames{}}
+	return draftNames{newly: map[string]bool{}, moved: map[string]bool{}, atAll: map[string]bool{}, onMain: map[string]bool{}, constant: map[string]bool{}, readOnMain: map[string]bool{}, on: map[string]string{}, files: files, byRepo: map[string]draftNames{}}
 }
 
 // at is what the repository names that host of the tier at path, "" for this
@@ -755,7 +758,7 @@ func (n draftNames) at(path, host string) draftNames {
 // add adds what repo names, one, to n.
 func (n draftNames) add(repo string, one draftNames) {
 	n.byRepo[repo] = one
-	for _, of := range [][2]map[string]bool{{n.newly, one.newly}, {n.atAll, one.atAll}, {n.onMain, one.onMain}, {n.constant, one.constant}, {n.readOnMain, one.readOnMain}} {
+	for _, of := range [][2]map[string]bool{{n.newly, one.newly}, {n.moved, one.moved}, {n.atAll, one.atAll}, {n.onMain, one.onMain}, {n.constant, one.constant}, {n.readOnMain, one.readOnMain}} {
 		for key, named := range of[1] {
 			of[0][key] = of[0][key] || named
 		}
@@ -788,11 +791,12 @@ func (n draftNames) mainReadsService(host string, tiers ...string) bool {
 }
 
 // brings reports whether an open Draft's merge brings main a line that names
-// key, a variable main has no use for yet: nothing there names it, or a constant
-// of main's has that name. One main reads is main's own, whatever a Draft adds,
-// and so is one main names in a way zcp cannot tell.
+// key, a variable main has no use for yet: nothing there names it, a constant of
+// main's has that name, or main's zerops.yaml still gives it. One main reads is
+// main's own, whatever a Draft adds, and so is one main names in a way zcp
+// cannot tell.
 func (n draftNames) brings(key string) bool {
-	return n.newly[key] && (!n.onMain[key] || n.constant[key] && !n.readOnMain[key])
+	return n.newly[key] && (!n.onMain[key] || n.moved[key] || n.constant[key] && !n.readOnMain[key])
 }
 
 // environmentWord is what a line reading the environment has in it in the
@@ -801,6 +805,9 @@ var environmentWord = regexp.MustCompile(`(?i)env(iron)?\b`)
 
 // configFile is a file that only ever names variables.
 var configFile = regexp.MustCompile(`(^|/)\.env[^/]*$|\.(ya?ml|json)$`)
+
+// setupFile is a repository's zerops.yaml, at any depth.
+var setupFile = regexp.MustCompile(`(^|/)zerops\.ya?ml$`)
 
 // mainLine reports whether line, one of main's that names key, gives it a fixed
 // value in the code (constant) or reads it from the environment (read). Neither
@@ -1063,9 +1070,11 @@ func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo 
 	if err != nil {
 		return err
 	}
+	inSetup := false
 	for _, key := range keys {
 		n.onMain[key] = n.onMain[key] || len(onMain[key]) > 0
 		for line := range onMain[key] {
+			inSetup = inSetup || setupFile.MatchString(line.File)
 			constant, read := mainLine(line, key)
 			n.constant[key], n.readOnMain[key] = n.constant[key] || constant, n.readOnMain[key] || read
 		}
@@ -1087,11 +1096,18 @@ func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo 
 		if err != nil {
 			return err
 		}
+		var taken map[string]bool
+		if inSetup && onBranch != nil {
+			if taken, err = takenOut(ctx, scratch, hqBase, branch); err != nil {
+				return err
+			}
+		}
+		maps.DeleteFunc(taken, func(key string, _ bool) bool { return len(onBranch[key]) == 0 })
 		added := false
 		for _, key := range keys {
 			n.atAll[key] = n.atAll[key] || len(onBranch[key]) > 0
 			maps.DeleteFunc(onBranch[key], func(line hq.Line, _ bool) bool { return onMain[key][line] || onUnder[key][line] })
-			added = added || len(onBranch[key]) > 0
+			added = added || taken[key] || len(onBranch[key]) > 0
 		}
 		if !added {
 			continue
@@ -1104,16 +1120,41 @@ func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo 
 		if err != nil {
 			return err
 		}
+		var since map[string]bool
+		if len(taken) > 0 {
+			if since, err = takenOut(ctx, scratch, base, branch); err != nil {
+				return err
+			}
+		}
 		for _, key := range keys {
-			for line := range onBranch[key] {
-				if !onBase[key][line] {
-					n.newly[key] = true
-					n.on[key] = cmp.Or(n.on[key], branch)
-				}
+			moved := taken[key] && since[key]
+			n.moved[key] = n.moved[key] || moved
+			maps.DeleteFunc(onBranch[key], func(line hq.Line, _ bool) bool { return onBase[key][line] })
+			if moved || len(onBranch[key]) > 0 {
+				n.newly[key] = true
+				n.on[key] = cmp.Or(n.on[key], branch)
 			}
 		}
 	}
 	return nil
+}
+
+// takenOut is the variables the zerops.yaml files of rev give a setup in its
+// run.envVariables and the same setup on branch no longer gets.
+func takenOut(ctx context.Context, scratch *hq.Scratch, rev, branch string) (map[string]bool, error) {
+	was, err := scratch.SetupFiles(ctx, rev)
+	if err != nil {
+		return nil, err
+	}
+	files, err := scratch.SetupFiles(ctx, branch)
+	if err != nil {
+		return nil, err
+	}
+	taken := map[string]bool{}
+	for file, body := range was {
+		maps.Copy(taken, bundle.RunKeysTaken(body, files[file]))
+	}
+	return taken, nil
 }
 
 // forkPoint is main's commit branch started from or last took in: a line both

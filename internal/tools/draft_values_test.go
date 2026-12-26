@@ -505,7 +505,7 @@ func TestDraftValues_DVLine_AConstantOfTheSameNameOnMainIsNoReadingOfIt(t *testi
 // files stays behind it: the Draft's older line is not the Draft's own, so it
 // brings nothing.
 //
-// witness: internal/tools/draft_values.go | if !onBase[key][line] { → if !onBase[key][line] || line.File != "" {
+// witness: internal/tools/draft_values.go | bool { return onBase[key][line] }) → bool { return onBase[key][line] && line.File == "" })
 func TestDraftValues_DVBehind_ALineMainChangedSinceIsNotTheDrafts(t *testing.T) {
 	t.Parallel()
 	lab, client := draftValuesLab(t)
@@ -554,6 +554,44 @@ func TestDraftValues_DVDevMain_AValueMainNamesAndTheDevHalfAloneHoldsIsSaid(t *t
 	}
 	if got := bundle.TierVaultValue(lab.hq.recipeFiles("words")[hq.RecipeTierPaths[hq.RecipeTierStage]], "app", "RETURN_DAYS"); got != "30" {
 		t.Errorf("Stage's RETURN_DAYS = %q, want the dev half's", got)
+	}
+}
+
+// Main's zerops.yaml gives a variable its value and the Draft takes that line
+// out, its value set where the code runs instead: no line of the Draft names
+// the variable, and the merged code needs it everywhere.
+//
+// witness: internal/tools/draft_values.go | moved := taken[key] && since[key] → moved := false && taken[key] && since[key]
+// witness: internal/ops/bundle/group_reads.go | if !gives[key] { → if len(gives) >= 0 {
+func TestDraftValues_DVMoved_AVariableTakenOutOfTheCodesSettingsTravels(t *testing.T) {
+	t.Parallel()
+	lab, client := draftValuesLab(t)
+	client.(*platform.Mock).WithServiceEnv("svc-appdev", []platform.ServiceEnvVar{{Key: "RETURN_DAYS", Content: "30", Type: platform.ServiceEnvUser}})
+	taken := labZeropsYAMLReading("OTHER") + labWorkerSetup
+	given := strings.ReplaceAll(taken, "envVariables:\n", "envVariables:\n        RETURN_DAYS: 14\n")
+	lab.hq.landOnMain("appdev", map[string]string{"zerops.yaml": given, "returns.js": "days(process.env.RETURN_DAYS)\n"})
+	if out, err := lab.devGit().ExecSSH(t.Context(), "appdev", "cd /var/www && git fetch -q origin main && git reset -q --hard FETCH_HEAD"); err != nil {
+		t.Fatalf("starting from main: %v\n%s", err, out)
+	}
+	lab.pushBranch("words", map[string]string{"ui.css": "a{}\n"})
+	if _, text, isError := lab.openChangeFrom("words", "Take returns"); isError {
+		t.Fatal(text)
+	}
+	if answer := lab.handOverWith(client).Message; strings.Contains(answer, "The Draft brings") || strings.Contains(answer, "holds `RETURN_DAYS` and appstage") {
+		t.Errorf("answer = %q, want nothing said of a variable the code gives appstage", answer)
+	}
+
+	lab.pushBranch("words", map[string]string{"zerops.yaml": taken})
+	answer := lab.handOverWith(client).Message
+
+	if !strings.Contains(answer, "The Draft brings `RETURN_DAYS`") {
+		t.Fatalf("answer = %q, want the variable named as brought", answer)
+	}
+	for tier, host := range map[string]string{hq.RecipeTierMate: "appstage", hq.RecipeTierStage: "app", hq.RecipeTierProduction: "app"} {
+		body := lab.hq.recipeFiles("words")[hq.RecipeTierPaths[tier]]
+		if got := bundle.TierVaultValue(body, host, "RETURN_DAYS"); got != "30" {
+			t.Errorf("the %s tier gives %s RETURN_DAYS %q, want the dev half's:\n%s", tier, host, got, body)
+		}
 	}
 }
 

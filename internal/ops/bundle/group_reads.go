@@ -130,6 +130,24 @@ func SetupRunKeys(body, setup string) map[string]bool {
 	return keys
 }
 
+// RunKeysTaken is the names one of was's setups gives in its run.envVariables
+// that the same setup of body does not.
+func RunKeysTaken(was, body string) map[string]bool {
+	taken, setups := map[string]bool{}, readSetups(body)
+	for setup := range readSetups(was) {
+		if _, declared := setups[setup]; !declared {
+			continue
+		}
+		gives := SetupRunKeys(body, setup)
+		for key := range SetupRunKeys(was, setup) {
+			if !gives[key] {
+				taken[key] = true
+			}
+		}
+	}
+	return taken
+}
+
 // setupVariables is setup's build.envVariables, then its run.envVariables,
 // each with those of the setups it extends, by key. None for a body that does
 // not parse or a setup it does not declare.
