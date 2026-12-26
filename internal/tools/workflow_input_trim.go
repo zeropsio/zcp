@@ -61,7 +61,7 @@ var mateTrimmedClauses = []struct{ field, old, next string }{
 	{"action", "release (in a Mate: hand off to the person; otherwise: tag + push user-confirmed releaseVersion from a clean, pushed source; pass service and omit releaseVersion for guidance)", "release (hands off to the person in Mate)"},
 	{"closeMode", " Delivery via git push is a separate dimension — run action=git-push-setup (works under either close-mode).", ""},
 	{"service", "action=git-push-setup, action=build-integration, ", ""},
-	{"targetService", "; workflow=\"launch-production\" (the runtime service to promote into the new production project — pair-keyed dev-half hostname; a stage-half is normalized to the dev half)", ""},
+	{"targetService", "; workflow=\"launch-production\" (the runtime service to promote into the new production project — pair-keyed dev-half hostname; in a container a stage-half is normalized to the dev half)", ""},
 }
 
 // trimForMate drops mateTrimmedClauses from a Mate container's zerops_workflow

@@ -56,7 +56,7 @@ func laptopLaunchOf(t *testing.T, client platform.Client, project, targetService
 
 // A laptop's project linked to its stage is launched from the stage, whether
 // the call names the stage or the project.
-// witness: internal/tools/launch_promotables.go | if meta.DevIsPool() || (meta != nil && meta.Mode == topology.PlanModeLocalStage) { → if meta.DevIsPool() || (meta != nil && meta.Mode == topology.PlanModeLocalOnly) {
+// witness: internal/tools/launch_promotables.go | return meta.DevIsPool() || (meta != nil && meta.Mode == topology.PlanModeLocalStage) → return meta.DevIsPool() || (meta != nil && meta.Mode == topology.PlanModeLocalOnly)
 func TestLaunchFromLaptop_LSLaptop_TheLinkedStageIsLaunched(t *testing.T) {
 	for _, target := range []string{"app", "myproject"} {
 		t.Run(target, func(t *testing.T) {
@@ -71,7 +71,7 @@ func TestLaunchFromLaptop_LSLaptop_TheLinkedStageIsLaunched(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/launch_source_context.go | len(meta.Stages) == 1 → true
+// witness: internal/tools/launch_source_context.go | !launchesStage(meta) → true
 func TestLaunchFromLaptop_LSLaptopStages_TheNamedStageIsLaunched(t *testing.T) {
 	client := pLP3MockClient().WithServices([]platform.ServiceStack{launchService("app", "nodejs@22"), launchService("worker", "python@3.12")})
 	stages := func(m *workflow.ServiceMeta) { m.Stages = []topology.StageRef{{Hostname: "app"}, {Hostname: "worker"}} }
@@ -80,6 +80,21 @@ func TestLaunchFromLaptop_LSLaptopStages_TheNamedStageIsLaunched(t *testing.T) {
 
 	if !strings.Contains(text, `"services":[{"hostname":"worker","type":"python@3.12","role":"runtime"`) {
 		t.Errorf("production is not made from the named stage:\n%s", text)
+	}
+}
+
+// witness: internal/tools/launch_promotables.go | ok && launchesStage(meta) && len(meta.Stages) > 1 → false
+func TestLaunchFromLaptop_LSLaptopRecorded_AnotherStagesRecordedSetupIsNotUsed(t *testing.T) {
+	client := pLP3MockClient().WithServices([]platform.ServiceStack{launchService("app", "nodejs@22"), launchService("worker", "python@3.12")})
+	launched := func(m *workflow.ServiceMeta) {
+		m.Stages = []topology.StageRef{{Hostname: "app", SetupName: "app-setup"}, {Hostname: "worker", SetupName: "prod"}}
+		m.ProdSetupName = "app-setup"
+	}
+
+	text := laptopLaunchOf(t, client, "myproject", "worker", withMetaMode(topology.PlanModeLocalStage), launched)
+
+	if !strings.Contains(text, "ready-to-launch") || strings.Contains(text, "app-setup") {
+		t.Errorf("the worker is not launched with its own setup:\n%s", text)
 	}
 }
 

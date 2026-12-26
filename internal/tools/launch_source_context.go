@@ -255,7 +255,7 @@ func pairDevHostname(meta *workflow.ServiceMeta, hostname string) string {
 // normalizeTargetServiceForLaunch resolves the user-supplied
 // targetService through the pair-keyed ServiceMeta index and returns
 // the canonical dev-half hostname (= ServiceMeta primary key). When
-// the user supplied the stage-half of a standard pair, this returns
+// the user supplied the stage-half of a container's pair, this returns
 // the corresponding dev-half — both halves of a pair share the same
 // git source and setup blocks, so promotion accepts either. When the
 // hostname isn't part of any tracked pair, returns the input unchanged
@@ -273,10 +273,9 @@ func normalizeTargetServiceForLaunch(stateDir, targetService string) string {
 	if err != nil || meta == nil {
 		return targetService
 	}
-	// The meta's key says nothing of which stage was named. A pool-keyed pair
-	// launches its stage (P-LP-17), and one of several stages has a setup, or
-	// on a laptop a service (P-LP-23), of its own.
-	if isStageOf(meta, targetService) && !meta.DevIsPool() && len(meta.Stages) == 1 {
+	// Where the stage itself is launched its name stays: the key would launch
+	// the first stage for any other.
+	if isStageOf(meta, targetService) && !launchesStage(meta) {
 		return meta.Hostname
 	}
 	return targetService

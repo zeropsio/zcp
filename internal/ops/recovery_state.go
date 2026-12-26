@@ -283,7 +283,7 @@ func deriveRecoveryThen(state RecoveryState, hostname string) string {
 		)
 	case (state.Shape == topology.RecoveryFailedBuild || state.Shape == topology.RecoveryStuckBuilding) &&
 		state.GitProvisioned && !state.HasContainer:
-		return "fix the cause, then re-import the same buildFromGit entry with override=true — " +
+		return "fix the cause, then re-import the same buildFromGit entry with override=true on that entry alone — " +
 			"nothing deployed is lost (no version ever activated); the platform has no in-place git rebuild"
 	default:
 		return fmt.Sprintf(

@@ -27,8 +27,7 @@ type resolvedLaunchRuntime struct {
 	ProdHostname string
 	// SetupName is the zerops.yaml setup block this runtime resolves
 	// in production. Resolved per the resolveLaunchSetupName cascade
-	// (overrides → meta.ProdSetupName → the stage's setup →
-	// meta.PrimarySetupName → legacy "prod" default).
+	// below.
 	SetupName string
 	// SetupProvenance names which cascade source produced SetupName
 	// (setupProvenance* constants). Display/consent metadata: the
@@ -138,10 +137,7 @@ func resolveLaunchRuntimes(stateDir string, input WorkflowInput) []resolvedLaunc
 			}
 		}
 		runtimeHost := pushHost
-		// On a laptop the push source is the working directory and the
-		// meta's hostname is the project's name, so the stage is the only
-		// service there is.
-		if meta.DevIsPool() || (meta != nil && meta.Mode == topology.PlanModeLocalStage) {
+		if launchesStage(meta) {
 			stage, ok := meta.StageFor(p.Hostname)
 			if !ok {
 				stage = meta.FirstStage()
@@ -166,6 +162,13 @@ func resolveLaunchRuntimes(stateDir string, input WorkflowInput) []resolvedLaunc
 	return out
 }
 
+// launchesStage reports whether the pair is promoted by its stage: a dev pool
+// is no source (P-LP-17), and a laptop's record is keyed by the project's
+// name, so the stage is the only service there is (P-LP-23).
+func launchesStage(meta *workflow.ServiceMeta) bool {
+	return meta.DevIsPool() || (meta != nil && meta.Mode == topology.PlanModeLocalStage)
+}
+
 // Setup-name provenance labels — surfaced on the ready-to-launch
 // consent preview so the operator sees WHERE each runtime's production
 // setup name came from. Dev-promoted and legacy-default resolutions
@@ -184,6 +187,7 @@ const (
 //
 //	per-promotable ProdSetupNameOverride →
 //	workflow-level ProdSetupNameOverride →
+//	the named stage's setup, when one of several stages is launched →
 //	source meta.ProdSetupName (recorded at a prior launch finalize) →
 //	source meta's stage setup (the promoted stage's, else the first stage's) →
 //	source meta.PrimarySetupName →
@@ -201,10 +205,15 @@ func resolveLaunchSetupName(p LaunchPromotableInput, workflowOverride string, me
 		return workflowOverride, setupProvenanceOverride
 	}
 	if meta != nil {
+		stage, ok := meta.StageFor(p.Hostname)
+		// ProdSetupName is one for the pair: with several stages it may be
+		// another stage's.
+		if ok && launchesStage(meta) && len(meta.Stages) > 1 && stage.SetupName != "" {
+			return stage.SetupName, setupProvenanceStageSetup
+		}
 		if meta.ProdSetupName != "" {
 			return meta.ProdSetupName, setupProvenanceRecordedProd
 		}
-		stage, ok := meta.StageFor(p.Hostname)
 		if !ok {
 			stage = meta.FirstStage()
 		}

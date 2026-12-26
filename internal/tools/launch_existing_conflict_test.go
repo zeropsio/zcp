@@ -187,7 +187,7 @@ func TestLaunchExistingProject_LTExcluded_TheProjectsOwnDatabaseIsNoConflict(t *
 	}
 }
 
-// witness: internal/ops/bundle/helpers.go | gitLines = append(gitLines, r.SourceHostname+":"+r.GitCommitSHA) → gitLines = append(gitLines, r.ProdHostname+":"+r.GitCommitSHA)
+// witness: internal/ops/bundle/helpers.go | gitLines = append(gitLines, r.SourceName+":"+r.GitCommitSHA) → gitLines = append(gitLines, r.ProdHostname+":"+r.GitCommitSHA)
 func TestLaunchExistingProject_LTRename_AnotherNameIsNoSourceChange(t *testing.T) {
 	// non-parallel: setExistingProdTokenClientFactory mutates package state.
 	stateDir := t.TempDir()

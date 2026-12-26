@@ -280,9 +280,9 @@ func computeSourceSnapshotMulti(inputs LaunchBundleInputs) SourceSnapshot {
 	yamlLines := make([]string, 0, len(inputs.Runtimes))
 	svcLines := make([]string, 0, len(inputs.Runtimes)+len(inputs.ManagedServices))
 	for _, r := range inputs.Runtimes {
-		gitLines = append(gitLines, r.SourceHostname+":"+r.GitCommitSHA)
-		yamlLines = append(yamlLines, r.SourceHostname+":"+sha256Hex(r.ZeropsYAMLBody))
-		svcLines = append(svcLines, r.SourceHostname+":"+r.ServiceType)
+		gitLines = append(gitLines, r.SourceName+":"+r.GitCommitSHA)
+		yamlLines = append(yamlLines, r.SourceName+":"+sha256Hex(r.ZeropsYAMLBody))
+		svcLines = append(svcLines, r.SourceName+":"+r.ServiceType)
 	}
 	for _, m := range inputs.ManagedServices {
 		svcLines = append(svcLines, m.Hostname+":"+m.Type)

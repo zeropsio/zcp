@@ -6,4 +6,5 @@
 - LS-LAPTOP-ACTIONS — After a launch from a laptop, the command that sets the production token in GitHub reads it from the linked service it is staged on, and takes the GitHub token from the person. Breaks: the command asks a host named after the project, which does not exist, so production never gets a release.
 - LS-LAPTOP-SETUP — A git push from a laptop that names the project leaves the setup in the laptop's record as it is. Breaks: the record says `dev`, and a launch whose service records no setup makes production from it.
 - LS-LAPTOP-STAGES — A launch from a laptop linked to several Zerops services launches the one the call names. Breaks: production is made from another part of the app than the one the person asked for.
+- LS-LAPTOP-RECORDED — A launch of one of several services linked to a laptop builds it with its own setup, also after another of them was launched. Breaks: production runs one part of the app on the service of another.
 - LS-LAPTOP-NAME — A launch from a laptop carries a database that has the same name as the laptop's project. Breaks: production starts without its database, and nothing says so.

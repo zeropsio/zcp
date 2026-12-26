@@ -98,6 +98,15 @@ func TestResolveLaunchSetupName_CascadePrecedence(t *testing.T) {
 			wantProvenance: setupProvenanceRecordedProd,
 		},
 		{
+			name:       "a named stage's setup beats the one recorded for its sibling",
+			promotable: LaunchPromotableInput{Hostname: "webstage"},
+			meta: &workflow.ServiceMeta{Mode: topology.PlanModeLocalStage, ProdSetupName: "prod-api", Stages: []topology.StageRef{
+				{Hostname: "apistage", SetupName: "prod-api"}, {Hostname: "webstage", SetupName: "prod-web"},
+			}},
+			want:           "prod-web",
+			wantProvenance: setupProvenanceStageSetup,
+		},
+		{
 			name:           "meta.PrimarySetupName when stage empty",
 			promotable:     LaunchPromotableInput{Hostname: "app"},
 			meta:           &workflow.ServiceMeta{PrimarySetupName: "primary-name"},

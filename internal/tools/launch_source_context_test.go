@@ -326,7 +326,7 @@ func TestNormalizeTargetServiceForLaunch_StageInputCollapsesToDev(t *testing.T) 
 	t.Parallel()
 	stateDir := writeRuntimeMeta(t, &workflow.ServiceMeta{
 		Hostname:       "appdev",
-		Stages:         []topology.StageRef{{Hostname: "appstage"}},
+		Stages:         []topology.StageRef{{Hostname: "apistage"}, {Hostname: "appstage"}},
 		Mode:           topology.ModeStandard,
 		BootstrappedAt: "2026-05-01T00:00:00Z",
 	})

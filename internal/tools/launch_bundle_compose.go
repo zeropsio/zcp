@@ -108,7 +108,7 @@ func composeLaunchBundleInputs(
 			consent = runtimeScaling[runtimeHost]
 		}
 		bundleRuntimes = append(bundleRuntimes, bundle.LaunchRuntimeInput{
-			SourceHostname:  runtimeHost,
+			SourceName:      derivePromotedProdHostname(runtimeHost),
 			ProdHostname:    r.ProdHostname,
 			ServiceType:     runtimeSvc.Type,
 			SetupName:       r.SetupName,
