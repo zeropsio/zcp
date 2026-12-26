@@ -632,7 +632,7 @@ func BrowserBatch(ctx context.Context, input BrowserBatchInput) (*BrowserBatchRe
 	record.FreeBefore, record.CeilingBefore = readBrowserRAM()
 
 	start := time.Now()
-	stdout, stderr, truncated, runErr := browserRun.Run(ctx, string(stdinBytes), timeout, caller)
+	stdout, stderr, truncated, runErr := browserRun.Run(withBrowserStepTimes(ctx, &record.Times), string(stdinBytes), timeout, caller)
 	duration := time.Since(start)
 	// Everything below reads the walk's answer without the values it was given.
 	answer, runErr := envUse.takeBack(stdout, stderr, truncated, runErr)
@@ -1282,11 +1282,13 @@ func OverrideBrowserCallLogForTest(fn func(string)) func() {
 }
 
 // browserCallRecord is what one call spent where: its wait for the browser,
-// how it got one and why, the RAM it found, its walk and the hand-back. Bytes are -1 where the container's memory could not be read and
-// 1<<62 where the ceiling is unbounded.
+// how it got one and why, the RAM it found, its walk, the time of each kind of
+// step in it and the hand-back. Bytes are -1 where the container's memory could
+// not be read and 1<<62 where the ceiling is unbounded.
 type browserCallRecord struct {
 	Call, Isolation                string
 	Queued, Acquire, Walk, Release time.Duration
+	Times                          browserStepTimes
 	Behind, Steps, FailedSteps     int
 	Fresh                          bool
 	Why, HandBack, Failed          string
@@ -1316,9 +1318,9 @@ func (r browserCallRecord) line() string {
 	if r.Failed != "" {
 		return line
 	}
-	return line + fmt.Sprintf(" freeBefore=%s ceiling=%s walkMs=%d steps=%d failedSteps=%d handBack=%s releaseMs=%d",
+	return line + fmt.Sprintf(" freeBefore=%s ceiling=%s walkMs=%d openMs=%d waitMs=%d questionMs=%d pictureMs=%d otherMs=%d steps=%d failedSteps=%d handBack=%s releaseMs=%d",
 		browserBytes(r.FreeBefore), browserBytes(r.CeilingBefore),
-		ms(r.Walk), r.Steps, r.FailedSteps, r.HandBack, ms(r.Release))
+		ms(r.Walk), ms(r.Times.Open), ms(r.Times.Wait), ms(r.Times.Question), ms(r.Times.Picture), ms(r.Times.Other), r.Steps, r.FailedSteps, r.HandBack, ms(r.Release))
 }
 
 // readBrowserRAM is the container's free memory below its brake and its

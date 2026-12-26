@@ -951,7 +951,7 @@ func TestBrowserPage_BPDrawn_APageChromeDrawsSlowlySaysSo(t *testing.T) {
 // witness: internal/ops/browser_warm.go | 	return args + ",availableHoverTypes=2, → 	return args + ",
 func TestBrowserPage_BPMouse_AContainersBrowserSaysItHasAMouse(t *testing.T) {
 	t.Parallel()
-	const hovers = "--disable-back-forward-cache,--blink-settings=primaryHoverType=2"
+	const hovers = "--disable-back-forward-cache," + browserDrawArgs + ",--blink-settings=primaryHoverType=2"
 	const mouse = hovers + ",availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"
 	for _, tc := range []struct{ name, version, want string }{
 		{"today's", "agent-browser 0.45.1\n", mouse},
@@ -966,6 +966,33 @@ func TestBrowserPage_BPMouse_AContainersBrowserSaysItHasAMouse(t *testing.T) {
 				t.Errorf("env = %v, want %q", env, tc.want)
 			}
 		})
+	}
+}
+
+// BP-MESA — a 3D game's visit took 31 to 34 s of a crew's time, half of it drawing.
+// witness: internal/ops/browser_warm.go | --use-angle=gl-egl → --use-angle=swiftshader
+// witness: internal/ops/browser_warm.go | 		"LIBGL_ALWAYS_SOFTWARE=1", → 		"LIBGL_ALWAYS_SOFTWARE=0",
+// witness: internal/ops/browser_warm.go | --disable-gpu-rasterization, →
+// witness: internal/ops/browser_warm.go | limitWebglMaxTextureSizeTo8192 → limitWebglMaxTextureSizeTo16384
+func TestBrowserPage_BPMesa_OnlyThreeDContentIsDrawnWithMesa(t *testing.T) {
+	t.Parallel()
+	env := browserEnv("/home/zerops", "/usr/bin", "agent-browser 0.45.1")
+	at := slices.IndexFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "AGENT_BROWSER_ARGS=") })
+	if at < 0 {
+		t.Fatalf("env = %v, want Chrome's flags", env)
+	}
+	flags := strings.Split(strings.TrimPrefix(env[at], "AGENT_BROWSER_ARGS="), ",")
+	for _, want := range []string{"--use-gl=angle", "--use-angle=gl-egl", "--ignore-gpu-blocklist",
+		"--disable-gpu-compositing", "--disable-gpu-rasterization", "--disable-accelerated-2d-canvas",
+		"--enable-angle-features=limitWebglMaxTextureSizeTo8192"} {
+		if !slices.Contains(flags, want) {
+			t.Errorf("flags = %q, want %q", flags, want)
+		}
+	}
+	for _, want := range []string{"LIBGL_ALWAYS_SOFTWARE=1", "EGL_PLATFORM=surfaceless"} {
+		if !slices.Contains(env, want) {
+			t.Errorf("env = %q, want %q", env, want)
+		}
 	}
 }
 

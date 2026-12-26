@@ -949,7 +949,14 @@ removes on every stop; the sign-in outlives it apart (§2.6c). The daemon exits 
 environment built by one function, the same for every isolation, because agent-browser
 restarts a daemon whose settings differ from its client's; it names no agent-browser
 session, so agent-browser itself never restores or saves a sign-in
-(`TestBrowserEnv_IdenticalForTheBrowserAndEveryStep`).
+(`TestBrowserEnv_IdenticalForTheBrowserAndEveryStep`). In that environment Chrome draws a page's
+3D content with Mesa, which the image carries with a library Chrome needs, and the rest of a page
+without it, where Mesa is slower; without Mesa's driver Chrome falls back to its own SwiftShader.
+A page is offered textures of at most 8192 pixels, as SwiftShader offered it: with Mesa's own
+16384 a page that sizes its shadow map by the offer ran Chrome out of memory in a 2 GB container.
+Measured in a container on 26 December 2026, one visit to a real 3D game: 32–34 s with
+SwiftShader, 25–30 s with Mesa the first time in a browser and 11–17 s after that
+(`TestBrowserPage_BPMesa_OnlyThreeDContentIsDrawnWithMesa`).
 
 A call waits on one container-wide `flock` until its own deadline, then fails as
 busy. It reuses the warm browser only if the browser is running, the last call in
@@ -965,8 +972,10 @@ that followed within that time relaunched Chrome and restored the sign-in; a bro
 whose use in one window falls to a tenth of a CPU is kept, one still above it at 4 s is
 recycled. Otherwise it starts a fresh one. Every call that asks for the browser writes one line to the container's
 system log as `zcp-browser`: its wait for the browser, the browser reused or started fresh
-and why, the free memory and ceiling before the RAM grant and the grant, its walk and how it
-left the browser, so a slow call or a relaunch is readable from outside the agent's session. Each step is its own `agent-browser --json`
+and why, the free memory and ceiling before the RAM grant and the grant, its walk with the
+milliseconds of each kind of step in it (opening the page, waits, questions, pictures, the
+rest) and how it left the browser, never an address or a command's argument, so a
+slow call or a relaunch is readable from outside the agent's session. Each step is its own `agent-browser --json`
 process, so a deadline or cancel keeps the finished steps. A call clears the
 daemon-wide logs, opens its own tab, and closes every tab but the base one when it
 ends; a caller's `window`, `tab new`, `tab close` and their aliases are stripped, so the

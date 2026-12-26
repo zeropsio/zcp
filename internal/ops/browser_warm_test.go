@@ -368,7 +368,9 @@ func TestBrowserEnv_IdenticalForTheBrowserAndEveryStep(t *testing.T) {
 		"AGENT_BROWSER_SOCKET_DIR=" + browserRuntimeDir,
 		"AGENT_BROWSER_SESSION=default",
 		"AGENT_BROWSER_IDLE_TIMEOUT_MS=1200000",
-		"AGENT_BROWSER_ARGS=--disable-back-forward-cache,--blink-settings=primaryHoverType=2",
+		"AGENT_BROWSER_ARGS=--disable-back-forward-cache," + browserDrawArgs + ",--blink-settings=primaryHoverType=2",
+		"LIBGL_ALWAYS_SOFTWARE=1",
+		"EGL_PLATFORM=surfaceless",
 	}
 	if !slices.Equal(env, want) {
 		t.Errorf("env = %v, want %v", env, want)

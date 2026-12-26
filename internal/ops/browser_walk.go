@@ -78,7 +78,10 @@ func walkBrowserSteps(ctx context.Context, steps [][]string, run browserStepExec
 		}
 		var result BrowserStepResult
 		var ends bool
-		if result, ends, walkErr = w.step(ctx, at, step, at < len(caller) && caller[at]); walkErr != nil {
+		begun := time.Now()
+		result, ends, walkErr = w.step(ctx, at, step, at < len(caller) && caller[at])
+		addBrowserStepTime(ctx, step, time.Since(begun))
+		if walkErr != nil {
 			break
 		}
 		results = append(results, result)

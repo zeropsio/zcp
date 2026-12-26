@@ -66,6 +66,10 @@ func browserEnv(home, path, version string) []string {
 		// same args on every command keep agent-browser's launch hash, so
 		// it never relaunches Chrome for them.
 		"AGENT_BROWSER_ARGS=" + browserChromeArgs(version),
+		// Mesa, which Chrome draws 3D content with, renders on the CPU and
+		// into memory: a container has no graphics card and no display.
+		"LIBGL_ALWAYS_SOFTWARE=1",
+		"EGL_PLATFORM=surfaceless",
 	}
 }
 
@@ -74,11 +78,23 @@ func browserEnv(home, path, version string) []string {
 // pages.
 const browserWholeArgs = "v0.39.2"
 
+// browserDrawArgs make Chrome draw 3D content with the image's Mesa, about
+// twice as fast as Chrome's own SwiftShader. The last three keep the rest of a
+// page off it, where Mesa is slower; without Mesa Chrome takes SwiftShader.
+const browserDrawArgs = "--use-gl=angle,--use-angle=gl-egl,--ignore-gpu-blocklist," +
+	"--disable-gpu-compositing,--disable-gpu-rasterization,--disable-accelerated-2d-canvas," +
+	browserTextureLimit
+
+// browserTextureLimit offers a page the largest texture SwiftShader offered.
+// Mesa offers 16384, and a page that sizes its shadows by the offer then ran
+// Chrome out of the memory of a 2 GB container.
+const browserTextureLimit = "--enable-angle-features=limitWebglMaxTextureSizeTo8192"
+
 // browserChromeArgs are the Chrome flags the warm browser runs with, for what
 // agent-browser --version answered. A container has no mouse, so Chrome would
 // tell a page that nothing can hover, as a phone does.
 func browserChromeArgs(version string) string {
-	args := "--disable-back-forward-cache,--blink-settings=primaryHoverType=2"
+	args := "--disable-back-forward-cache," + browserDrawArgs + ",--blink-settings=primaryHoverType=2"
 	number := version[strings.LastIndexByte(strings.TrimSpace(version), ' ')+1:]
 	if semver.Compare("v"+strings.TrimSpace(number), browserWholeArgs) < 0 {
 		return args

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -59,6 +60,46 @@ func withBrowserCall(ctx context.Context, call BrowserCall) context.Context {
 func browserCallOf(ctx context.Context) BrowserCall {
 	call, _ := ctx.Value(browserCallKey{}).(BrowserCall)
 	return call
+}
+
+// browserStepTimes is how long a call's walk spent in each kind of step.
+type browserStepTimes struct {
+	Open, Wait, Question, Picture, Other time.Duration
+}
+
+type browserStepTimesKey struct{}
+
+// withBrowserStepTimes hands the runner's walk times to fill. They stay apart
+// from the walk's answer, which is the agent's.
+func withBrowserStepTimes(ctx context.Context, times *browserStepTimes) context.Context {
+	return context.WithValue(ctx, browserStepTimesKey{}, times)
+}
+
+// addBrowserStepTime adds took to the kind of step in the call's times. The
+// first-paint wait belongs to the open; the closing reports, a click and a
+// setting are Other.
+func addBrowserStepTime(ctx context.Context, step []string, took time.Duration) {
+	times, _ := ctx.Value(browserStepTimesKey{}).(*browserStepTimes)
+	if times == nil {
+		return
+	}
+	own, _ := browserCommandArgs(step)
+	name := ""
+	if len(own) > 0 {
+		name = step[own[0]]
+	}
+	kind := &times.Other
+	switch {
+	case name == browserCmdOpen || slices.Equal(step, browserPaintWait):
+		kind = &times.Open
+	case name == browserCmdWait:
+		kind = &times.Wait
+	case name == browserCmdScreenshot:
+		kind = &times.Picture
+	case name == browserCmdEval || name == browserCmdGet || name == browserCmdSnapshot || name == "is":
+		kind = &times.Question
+	}
+	*kind += took
 }
 
 // publishBrowserCall writes, while the call holds the browser lock, that

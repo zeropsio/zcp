@@ -198,10 +198,10 @@ func TestBrowserQueue_BQLog_EveryCallWritesOneLineOfWhereItsTimeWent(t *testing.
 	line := browserCallRecord{
 		Call: "toolu_1", Isolation: BrowserIsolationTab, Queued: 3 * time.Second, Behind: 1, Acquire: 5500 * time.Millisecond,
 		Fresh: true, Why: "no browser was running", FreeBefore: 930 << 20, CeilingBefore: 2048 << 20,
-		Walk: 9 * time.Second, Steps: 7, FailedSteps: 1, HandBack: "warm", Release: 200 * time.Millisecond,
+		Walk: 9 * time.Second, Times: browserStepTimes{Open: 5 * time.Second, Wait: 2 * time.Second, Question: time.Second, Picture: 800 * time.Millisecond, Other: 200 * time.Millisecond}, Steps: 7, FailedSteps: 1, HandBack: "warm", Release: 200 * time.Millisecond,
 	}.line()
 	for _, want := range []string{"call=toolu_1", "isolation=tab", "queuedMs=3000", "behind=1", "acquireMs=5500", `acquire=fresh "no browser was running"`,
-		"freeBefore=930MiB", "ceiling=2048MiB", "walkMs=9000", "steps=7", "failedSteps=1", "handBack=warm", "releaseMs=200"} {
+		"freeBefore=930MiB", "ceiling=2048MiB", "walkMs=9000", "openMs=5000 waitMs=2000 questionMs=1000 pictureMs=800 otherMs=200", "steps=7", "failedSteps=1", "handBack=warm", "releaseMs=200"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("line %q lacks %q", line, want)
 		}
@@ -254,6 +254,57 @@ func TestBrowserQueue_BQLog_EveryCallWritesOneLineOfWhereItsTimeWent(t *testing.
 					t.Errorf("line %q lacks %q", lines[0], want)
 				}
 			}
+		})
+	}
+}
+
+// BQ-TIMES — why a crew's visits took 42 s could be read only out of people's conversations.
+// witness: internal/ops/browser_walk.go | 		addBrowserStepTime(ctx, step, time.Since(begun)) → 		addBrowserStepTime(ctx, step, time.Since(begun)/2)
+// witness: internal/ops/browser_call.go | || slices.Equal(step, browserPaintWait): → || slices.Equal(step, browserDefaultViewport):
+// non-parallel: swaps the package's browser runner and call log
+func TestBrowserQueue_BQTimes_TheTimeOfEachKindOfStepAndNoAddress(t *testing.T) {
+	// The 700 ms question the walk asks after the open is part of the open.
+	took := map[string]time.Duration{"open": 3 * time.Second, "wait": 2 * time.Second, "eval": 700 * time.Millisecond, "get": 300 * time.Millisecond,
+		"screenshot": 400 * time.Millisecond, "click": 50 * time.Millisecond}
+	for _, tc := range []struct {
+		name string
+		last []string
+		want string
+	}{
+		{"a whole walk", []string{"click", "#secret-button"}, "openMs=5700 waitMs=2000 questionMs=1000 pictureMs=400 otherMs=50 "},
+		{"a wait the call's limit cut", []string{"wait", "--text", "never"}, "openMs=5700 waitMs=53300 questionMs=1000 pictureMs=0 otherMs=0 "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				run := func(ctx context.Context, args []string) (string, string, error) {
+					d := took[args[0]]
+					if slices.Contains(args, "never") {
+						d = time.Hour
+					}
+					select {
+					case <-ctx.Done():
+						return "", "", ctx.Err()
+					case <-time.After(d):
+						return `{"success":true,"data":null,"error":null}`, "", nil
+					}
+				}
+				var lines []string
+				defer OverrideBrowserCallLogForTest(func(l string) { lines = append(lines, l) })()
+				defer OverrideBrowserRunnerForTest(&walkRunner{exec: run})()
+				_, err := BrowserBatch(t.Context(), BrowserBatchInput{URL: "https://shop.example.com/cart", TimeoutSeconds: 60, Screenshot: true,
+					Commands: [][]string{{"wait", "#cart"}, {"eval", "document.title"}, {"get", "text", "#cart"}, tc.last}})
+				if err != nil || len(lines) != 1 {
+					t.Fatalf("lines = %q, err = %v", lines, err)
+				}
+				if !strings.Contains(lines[0], tc.want) {
+					t.Errorf("line %q lacks %q", lines[0], tc.want)
+				}
+				for _, private := range []string{"shop.example", "cart", "secret-button", "title"} {
+					if strings.Contains(lines[0], private) {
+						t.Errorf("line %q names %q", lines[0], private)
+					}
+				}
+			})
 		})
 	}
 }
