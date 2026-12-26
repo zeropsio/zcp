@@ -1176,13 +1176,13 @@ func groupProjectFields(inputs GroupRecipeInputs, policy groupTierPolicy, w valu
 // unsetValues are the values a group tier leaves for a person to set
 // (recipe.Tier.ToSet): the header says them to whoever creates the
 // environment, and the pass asks the agent for each the environment does not
-// hold yet. The AI Agent tier's are the Mate's own, and name none.
+// hold yet. The AI Agent tier's are those naming a service it cannot build.
 func unsetValues(policy groupTierPolicy, unset []unsetValue) []recipe.Unset {
-	if policy.pairs {
-		return nil
-	}
 	values := make([]recipe.Unset, 0, len(unset))
 	for _, u := range unset {
+		if policy.pairs && u.names == "" {
+			continue
+		}
 		values = append(values, recipe.Unset{Owner: u.owner, Host: u.host, Key: u.key, Names: u.names, Beside: u.beside})
 	}
 	return values

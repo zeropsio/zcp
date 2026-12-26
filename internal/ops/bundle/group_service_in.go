@@ -31,6 +31,9 @@ func (plan groupPlan) serviceIn(policy groupTierPolicy, host string) tierService
 	if slices.ContainsFunc(plan.inputs.DraftParts, func(p DraftPart) bool { return p.DevHostname == host || slices.Contains(p.Stages, host) }) {
 		return runs
 	}
+	if policy.pairs && slices.Contains(plan.inputs.MainTiers[policy.importPath()], host) {
+		return runs
+	}
 	if i := slices.IndexFunc(plan.utilities, func(u GroupUtility) bool { return u.Hostname == host }); i >= 0 {
 		if left, why, lasting := plan.utilityOut(policy, plan.utilities[i]); left && (why == "" || lasting) {
 			return tierService{mateOnly: plan.mateOnly[host]}

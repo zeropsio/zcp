@@ -887,13 +887,13 @@ func (m recipeMain) leaveForeignAddresses(ctx context.Context, comp *groupRecipe
 		outcome.Warnings = append(outcome.Warnings, unplacedWords(address)+" Once it runs, the Draft whose code names the variable brings it.")
 	}
 	*inputs = inputs.Without(comp.unplaced)
-	return m.readOtherMates(ctx, inputs)
+	return m.readOtherMates(ctx, *comp, inputs)
 }
 
 // readOtherMates gives inputs what main tells of the application's other Mates:
 // the services of its AI Agent tier, those a value main holds addresses, and what
 // each tier lists.
-func (m recipeMain) readOtherMates(ctx context.Context, inputs *bundle.GroupRecipeInputs) error {
+func (m recipeMain) readOtherMates(ctx context.Context, comp groupRecipeComposition, inputs *bundle.GroupRecipeInputs) error {
 	inputs.MainTiers = map[string][]string{}
 	for _, tier := range []string{hq.RecipeTierMate, hq.RecipeTierStage, hq.RecipeTierProduction} {
 		path := hq.RecipeTierPaths[tier]
@@ -904,10 +904,15 @@ func (m recipeMain) readOtherMates(ctx context.Context, inputs *bundle.GroupReci
 		if err != nil {
 			return fmt.Errorf("could not read %q of the recipe repository %q (%w)", path, hq.RecipeRepo, err)
 		}
-		inputs.MainTiers[path] = bundle.TierHostnames(body)
+		listed := bundle.TierHostnames(body)
 		if tier == hq.RecipeTierMate {
-			inputs.OtherMates = slices.Clone(inputs.MainTiers[path])
+			inputs.OtherMates = slices.Clone(listed)
+			// A tier this Mate wrote is composed anew, so what it lists of this project proves nothing.
+			if comp.owned[path] {
+				listed = slices.DeleteFunc(listed, func(host string) bool { return slices.Contains(inputs.ProjectHostnames, host) })
+			}
 		}
+		inputs.MainTiers[path] = listed
 	}
 	for _, address := range inputs.UnplacedAddresses() {
 		inputs.OtherMates = append(inputs.OtherMates, address.Service)

@@ -526,9 +526,12 @@ func unsetSecrets(unset []unsetValue, mate string) string {
 // tier does not give), "" when none is left. A value main's tier gives reaches
 // an environment that lacks the key, never one that holds it empty: the
 // tier's header says them to whoever creates the environment, the agent asks
-// for each once the application lists it. mate names the Mate they were set
-// by hand in.
+// for each once the application lists it. A Mate asks for its own, so the AI
+// Agent tier has no step. mate names the Mate they were set by hand in.
 func UnsetStep(tier recipe.Tier, mate string, held []map[string]HeldKeys) string {
+	if tier.ImportPath() == groupTiers[0].importPath() {
+		return ""
+	}
 	var unset []unsetValue
 	for _, u := range tier.ToSet {
 		lacks := func(keys map[string]HeldKeys) bool {

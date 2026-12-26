@@ -1158,13 +1158,8 @@ func (w *draftWrite) tier(comp groupRecipeComposition, t valueTier, names draftN
 			}
 			told := toldValue{entry: entry, tier: t.path, unset: host == "" && slices.Contains(byHand, key)}
 			told.nothing = !told.unset && bundle.TierVaultValue(edited.body, host, key) == ""
-			// The AI Agent tier's are asked for in the Mate made from it; Stage says what they name.
-			toSet := comp.tierToSet[t.path]
-			if t.path == hq.RecipeTierPaths[hq.RecipeTierMate] {
-				toSet = comp.tierToSet[hq.RecipeTierPaths[hq.RecipeTierStage]]
-			}
-			if at := slices.IndexFunc(toSet, func(u recipe.Unset) bool { return u.Host == host && u.Key == key }); told.unset && at >= 0 {
-				told.names = toSet[at].Names
+			if at := slices.IndexFunc(comp.tierToSet[t.path], func(u recipe.Unset) bool { return u.Host == host && u.Key == key }); told.unset && at >= 0 {
+				told.names = comp.tierToSet[t.path][at].Names
 			}
 			w.told = append(w.told, told)
 		}
@@ -1380,14 +1375,15 @@ func (n draftNames) unsetOnServices(comp groupRecipeComposition, tiers valueTier
 // may run without in another environment, which nothing brings there, "" for
 // none: one main names in its code and reads in no zerops.yaml (reads), one
 // main names that a dev half alone holds, one set by hand on a service of its
-// own, which no tier carries, and one of declined the Draft's code names.
+// own, which no tier carries, one there naming a service the AI Agent tier
+// lacks, and one of declined the Draft's code names.
 func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, reads map[string]bool, declined []string) string {
 	mains, own, here := map[string]bool{}, map[branchEntry]bool{}, map[branchEntry]bool{}
 	type absentValue struct {
 		entry branchEntry
 		names string
 	}
-	onDev, links := map[branchEntry]bool{}, map[absentValue]bool{}
+	onDev, links, lost := map[branchEntry]bool{}, map[absentValue]bool{}, map[absentValue]bool{}
 	for _, tier := range tiers.of {
 		lacks := tier.lacks()
 		for host, keys := range lacks {
@@ -1410,6 +1406,9 @@ func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, read
 			}
 		}
 		for _, unset := range comp.tierToSet[tier.path] {
+			if unset.Host != "" && tier.path == hq.RecipeTierPaths[hq.RecipeTierMate] && n.carries(tier, unset.Host, unset.Key) {
+				lost[absentValue{branchEntry{unset.Host, unset.Key}, unset.Names}] = true
+			}
 			if unset.Host != "" && unset.Names == "" && n.carries(tier, unset.Host, unset.Key) && !bundle.TierHoldsValue(tier.held, unset.Host, unset.Key) {
 				own[branchEntry{unset.Host, unset.Key}] = true
 				for stage, host := range comp.tierHosts[tier.path] {
@@ -1430,7 +1429,11 @@ func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, read
 	for _, entry := range slices.SortedFunc(maps.Keys(own), compareEntries) {
 		said = append(said, fmt.Sprintf("The value of %s is set by hand on the service %s itself and is copied nowhere, so every other Mate runs the merged code without it until its person sets it there.", namedKeys([]string{entry.key}), entry.host))
 	}
-	for _, link := range slices.SortedFunc(maps.Keys(links), func(a, b absentValue) int { return compareEntries(a.entry, b.entry) }) {
+	byEntry := func(a, b absentValue) int { return compareEntries(a.entry, b.entry) }
+	for _, value := range slices.SortedFunc(maps.Keys(lost), byEntry) {
+		said = append(said, fmt.Sprintf("%s on the service %s names %s, which the recipe creates in no Mate, so every other Mate runs the merged code without it, or with the Shared variable of that name, until its person sets it on the service there.", namedKeys([]string{value.entry.key}), value.entry.host, value.names))
+	}
+	for _, link := range slices.SortedFunc(maps.Keys(links), byEntry) {
 		said = append(said, fmt.Sprintf("%s holds the public address of %s, which only this Mate runs, so Stage and Production get no value of it, now or with the merge, and nobody is asked for one. If the merged code needs an address there, tell the person to set it.", namedKeys([]string{link.entry.key}), link.names))
 	}
 	for _, entry := range slices.SortedFunc(maps.Keys(here), compareEntries) {

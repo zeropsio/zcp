@@ -6398,7 +6398,9 @@ service, by its reference, its name or its address:
 
 A mail catcher no tier can build, having no public repository, is one a Mate alone runs all the same, and
 so is a runtime the person keeps for this Mate. The AI Agent tier leaves the value of either out as well,
-since a Mate made from it would not run the service; the header says so and the new Mate asks for it. A part that serves only this Mate is named by its dev half
+since a Mate made from it would not run the service, unless that tier on `main` creates one another Mate
+brought. A tier composed whole says so in its header. The new Mate asks for a Shared one; a service's own
+is left out, and the hand-over says that every other Mate runs without it. A part that serves only this Mate is named by its dev half
 too. A public address counts in both its forms, with the Mate's own label or `${zeropsSubdomainHost}`.
 
 A value left out is written and asked for as a secret set by hand is, empty in the project's vault

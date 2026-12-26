@@ -14,7 +14,7 @@ import (
 // recipeUnsetHere is the required step for the Shared secrets the application
 // has that this Mate's project lacks, "" for none. The AI Agent tier on main
 // names each empty: a person set it in another Mate, or it names a service that
-// Mate alone runs, so its value goes to no other project, so the stand-up adds nothing (ops.TierProjectVariablesToAdd)
+// Mate alone runs. The stand-up adds none of them (ops.TierProjectVariablesToAdd),
 // and code reading it breaks here once main carries it. The person is asked
 // before that, by the card that writes this project's vault, and not again for
 // one of declined.
