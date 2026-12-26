@@ -71,8 +71,7 @@ func serviceHostnameFromLine(line string) (string, bool) {
 	if !strings.HasPrefix(trimmed, "- hostname:") {
 		return "", false
 	}
-	host := strings.TrimSpace(strings.TrimPrefix(trimmed, "- hostname:"))
-	host = strings.Trim(host, `"'`)
+	host := yamlLineValue(strings.TrimPrefix(trimmed, "- hostname:"))
 	if host == "" {
 		return "", false
 	}

@@ -41,6 +41,7 @@ func TestGitPushBuildWatch_Decisions(t *testing.T) {
 				t.Fatal(err)
 			}
 			ws := workflow.NewWorkSession("proj-1", string(workflow.EnvContainer), "ship it", []string{"appstage"})
+			ws.CreatedAt = "1999-12-31T00:00:00Z" // before the test clock's start
 			if err := workflow.SaveWorkSession(stateDir, ws); err != nil {
 				t.Fatal(err)
 			}

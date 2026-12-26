@@ -20,7 +20,9 @@ func TestRecordDeploy_BWRecordPush_RefusesABuildOlderThanThePush(t *testing.T) {
 		Stages: []topology.StageRef{{Hostname: "app", SetupName: "app"}, {Hostname: "worker", SetupName: "worker"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := workflow.SaveWorkSession(dir, workflow.NewWorkSession("proj-1", string(workflow.EnvContainer), "ship it", []string{"appdev", "app"})); err != nil {
+	ws := workflow.NewWorkSession("proj-1", string(workflow.EnvContainer), "ship it", []string{"appdev", "app"})
+	ws.CreatedAt = "2026-12-23T03:00:00Z"
+	if err := workflow.SaveWorkSession(dir, ws); err != nil {
 		t.Fatal(err)
 	}
 	if err := workflow.RecordDeployAttempt(dir, "appdev", workflow.DeployAttempt{AttemptedAt: "2026-12-23T04:00:10Z", Strategy: deployStrategyGitPush}); err != nil {

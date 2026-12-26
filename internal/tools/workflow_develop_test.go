@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -709,8 +710,8 @@ func TestHandleDevelopBriefing_NewIntent_AutoClosesPrior(t *testing.T) {
 	}
 	// Simulate some attempt history on task A.
 	_ = workflow.RecordDeployAttempt(dir, "appdev", workflow.DeployAttempt{
-		AttemptedAt: "2026-04-21T10:00:00Z",
-		SucceededAt: "2026-04-21T10:00:30Z",
+		AttemptedAt: time.Now().UTC().Format(time.RFC3339),
+		SucceededAt: time.Now().UTC().Format(time.RFC3339),
 	})
 
 	// Second start — task B with different intent.
@@ -764,8 +765,8 @@ func TestHandleDevelopBriefing_SameIntent_Idempotent(t *testing.T) {
 		t.Fatalf("first start: %v", err)
 	}
 	_ = workflow.RecordDeployAttempt(dir, "appdev", workflow.DeployAttempt{
-		AttemptedAt: "2026-04-21T10:00:00Z",
-		SucceededAt: "2026-04-21T10:00:30Z",
+		AttemptedAt: time.Now().UTC().Format(time.RFC3339),
+		SucceededAt: time.Now().UTC().Format(time.RFC3339),
 	})
 	t.Cleanup(func() { _ = workflow.DeleteWorkSession(dir, os.Getpid()) })
 

@@ -36,4 +36,4 @@
 - WG-OPENSTEP — The open's reply asks for a description only when this call did not already supply it.
 - WG-ONCE — A dev-server notice follows the turn's answer once: its key is marked said in the state dir. Breaks: the same crash is said every turn.
 - WG-UNWRITTEN — A seen file that cannot be written says nothing rather than a notice every turn.
-- WG-ASKS — Where names every vault value the person was asked for that is neither declined nor in its vault, with the call that closes one they refused in the chat, on each turn while it waits; an ask its vault answers is forgotten. Breaks: a person says no in the chat, a session older than the call never learns of it, and the card keeps calling them.
+- WG-ASKS — Where names every vault value the person was asked for that is neither declined nor in its vault, with the call that closes one they refused in the chat, on each turn while it waits; an ask its vault answers counts as asked no more. Breaks: a person says no in the chat, a session older than the call never learns of it, and the card keeps calling them.

@@ -40,6 +40,9 @@ type LeasePlace struct {
 type LeaseStartInto struct {
 	Number int
 	Branch string
+	// Lacks is the change whose code the work needs and Number does not start
+	// on, 0 for none.
+	Lacks int
 }
 
 // The card's why (LP-PLACE-*): separate work on an open Draft's files, work
@@ -175,7 +178,7 @@ func decidePlace(candidates []hq.StartCandidate, setting string, place LeasePlac
 		if DraftSetToMerge(c) {
 			return setToMergeCard(c, open), nil
 		}
-		return placeDecision{Into: &LeaseStartInto{Number: c.Number, Branch: c.Branch}}, nil
+		return placeDecision{Into: &LeaseStartInto{Number: c.Number, Branch: c.Branch, Lacks: lackedBy(c, place.Needs, own)}}, nil
 	case PlaceUnrelated:
 		if place.Needs != 0 {
 			return placeDecision{}, platform.NewPlatformError(platform.ErrInvalidParameter,
@@ -218,6 +221,24 @@ func decidePlace(candidates []hq.StartCandidate, setting string, place LeasePlac
 	}
 	d.Places = append(d.Places, LeaseStartPlace{Place: "main", Without: without})
 	return d, nil
+}
+
+// lackedBy is needs while neither main nor a change Draft c starts on is known
+// to hold its code, 0 otherwise.
+func lackedBy(c hq.MateChange, needs int, own []hq.MateChange) int {
+	if needed, mine := ownChange(own, needs); needs == 0 || mine && needed.OnMain() {
+		return 0
+	}
+	for range own {
+		if c.Number == needs || c.Base != nil && c.Base.Number == needs {
+			return 0
+		}
+		if c.Base == nil {
+			break
+		}
+		c, _ = ownChange(own, c.Base.Number)
+	}
+	return needs
 }
 
 // setToMergeCard is work placed into an own Draft whose Accept is open or
@@ -486,6 +507,9 @@ func placedCard(repo string, candidates []hq.StartCandidate, work string, placed
 
 // IntoDraftWords is the one sentence of work added to an open Draft.
 func IntoDraftWords(into LeaseStartInto) string {
+	if into.Lacks != 0 {
+		return fmt.Sprintf("Adding this to #%[1]d, which does not start on #%[2]d: the code of #%[2]d this work needs may not be there yet.", into.Number, into.Lacks)
+	}
 	return fmt.Sprintf("Adding this to #%d.", into.Number)
 }
 

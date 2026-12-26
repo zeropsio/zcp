@@ -12,6 +12,8 @@ import (
 )
 
 // witness: internal/ops/setup_containers.go | why += " " + text → why += ""
+// witness: internal/ops/setup_containers.go | if text := strings.TrimSpace(item); text == "" || → if text := strings.TrimSpace(item); text == "" &&
+// witness: internal/ops/setup_containers.go | strings.Cut(" "+m[1], " #") → strings.Cut(m[1], " #")
 func TestSetupContainers_SCRead_TheSharedCases_ReadAsTheTableSays(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile("testdata/setup_containers.json")

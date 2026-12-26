@@ -33,6 +33,7 @@ func TestL1AutoClose_PushBuildVerifyChain(t *testing.T) {
 	}
 
 	ws := NewWorkSession("p", "container", "test", []string{"appdev"})
+	ws.CreatedAt = time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
 	if err := SaveWorkSession(dir, ws); err != nil {
 		t.Fatalf("save: %v", err)
 	}

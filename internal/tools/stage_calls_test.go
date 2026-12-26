@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/ops/wiring"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -63,7 +65,7 @@ func TestStageCalls_SCCalls_AStageIsBornWithTheCallsItsPoolDeclares(t *testing.T
 // born beside it spelled out; one on a seeded main imports none, and a project
 // that does not read refuses the import, since a stage is imported once.
 // witness: internal/tools/pooled_part.go | stage["vault"] = vault → stage["was"] = vault
-// witness: internal/tools/stage_calls.go | calls[name] = names.Wire(value, place) → calls[name] = value
+// witness: internal/tools/stage_calls.go | calls[name] = names.Wire(value, place) → calls[name], _ = value, place
 // witness: internal/tools/stage_calls.go | return names, place, nil, fmt.Errorf("read the project: %w", err) → return names, place, nil, nil
 func TestPooledPlan_PPMainCalls_AStageBuiltFromMainIsBornWithItsCalls(t *testing.T) {
 	t.Parallel()
@@ -136,7 +138,8 @@ func TestPooledPlan_PPMainCalls_AStageBuiltFromMainIsBornWithItsCalls(t *testing
 // witness: internal/tools/stage_calls.go | return v.Key == name }) → return v.Key == name && false })
 // witness: internal/tools/stage_calls.go | stageCalls(body, cmp.Or(m.PrimarySetupName, m.Hostname) → stageCalls(body, cmp.Or(m.Hostname)
 // witness: internal/tools/stage_calls.go | own[v.Key] = v.Content → own[v.Content] = v.Content
-// witness: internal/tools/stage_calls.go | if commit = topology.AppVersionCommit(runs.Name); commit == "" { → if commit = topology.AppVersionCommit(runs.Name); commit != "" {
+// witness: internal/tools/stage_calls.go | path.Base(repository), nil); commit == "" { → path.Base(repository), nil); commit != "" {
+// witness: internal/tools/stage_calls.go | heads = mainHeads(d.identity().ReadMate(hq.MatePartRepos)) → heads = nil
 // witness: internal/tools/stage_calls.go | gainedIn(d.batch.stateDir), []string{svc.Name}} → gainedIn(d.batch.stateDir), nil}
 // witness: internal/tools/stage_calls.go | if len(stored) == 0 { → if stored == nil {
 func TestPooledPlan_PPLaterCalls_AStageThatRanBeforeCallsTheNewPart(t *testing.T) {
@@ -154,9 +157,12 @@ func TestPooledPlan_PPLaterCalls_AStageThatRanBeforeCallsTheNewPart(t *testing.T
 		draft, broken bool
 		taken         bool // Zerops holds the name by now, whatever a read said
 		given, built  bool
+		heads         bool // HQ names the commit as main's
 		says          string
 	}{
 		{name: "it runs a commit", version: topology.AppVersionPrefix + commit, main: body, given: true, built: true, says: "being built again"},
+		{name: "it runs main's short name", version: "main " + commit[:7], main: body, heads: true, given: true, built: true, says: "being built again"},
+		{name: "it runs a short name HQ does not hold", version: "main bbbbbbb", main: body, heads: true, given: true, says: "deploy it again"},
 		{name: "it runs no commit", version: "by hand", main: body, given: true, says: "deploy it again"},
 		{name: "its pool keeps its dev service's setup", version: topology.AppVersionPrefix + commit, main: strings.ReplaceAll(body, "webpool", "webdev"), setup: "webdev", given: true, built: true, says: "being built again"},
 		{name: "it runs no code", main: body, given: true, says: "has the variables"},
@@ -203,6 +209,11 @@ func TestPooledPlan_PPLaterCalls_AStageThatRanBeforeCallsTheNewPart(t *testing.T
 			birth := pooledBirth{main: birthMain{zeropsYaml: tt.main}, appID: labApp, progress: newStandupProgress(nil), d: standupDeps{
 				source: reviewTestSource{yaml: body, repository: labApp + "/code", commit: commit},
 				batch:  batchDeployer{client: client, projectID: "p1", stateDir: stateDir, rtInfo: runtime.Info{ServiceName: "zcp"}}}}
+			if tt.heads {
+				id := hqIdentity(runtime.Info{HQ: &runtime.HQLink{Origin: "https://hq.example.test", ProjectID: "p1", Key: "key", StatePath: filepath.Join(t.TempDir(), "state.json"),
+					HTTP: hqtest.StateHQ(`{"rev":1,"projectId":"p1","appId":"`+labApp+`","repos":[{"name":"code","mainHead":"`+commit+`"}]}`, nil)}})
+				birth.d.identity = func() hq.Identity { return id }
+			}
 			if tt.draft {
 				birth.draft = &planDraft{branch: "add-api"}
 			}

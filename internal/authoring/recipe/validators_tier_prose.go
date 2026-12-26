@@ -261,12 +261,12 @@ func parseYAMLServiceBlocks(body string) []yamlServiceBlock {
 		case strings.HasPrefix(trimmed, "- hostname:"):
 			flush()
 			current = &yamlServiceBlock{
-				hostname:         strings.TrimSpace(strings.TrimPrefix(trimmed, "- hostname:")),
+				hostname:         yamlLineValue(strings.TrimPrefix(trimmed, "- hostname:")),
 				precedingComment: strings.Join(commentBuf, " "),
 			}
 			commentBuf = nil
 		case current != nil && strings.HasPrefix(trimmed, "type:"):
-			current.serviceType = strings.TrimSpace(strings.TrimPrefix(trimmed, "type:"))
+			current.serviceType = yamlLineValue(strings.TrimPrefix(trimmed, "type:"))
 			current.serviceKind = serviceKindForType(current.serviceType)
 			// Derive mode from the deployment variant — the modern authoritative
 			// HA encoding (`:single`→NON_HA, `:ha`→HA). A legacy `mode:` line, if
@@ -275,12 +275,12 @@ func parseYAMLServiceBlocks(body string) []yamlServiceBlock {
 				current.mode = variantMode(current.serviceType)
 			}
 		case current != nil && strings.HasPrefix(trimmed, "mode:"):
-			current.mode = strings.TrimSpace(strings.TrimPrefix(trimmed, "mode:"))
+			current.mode = yamlLineValue(strings.TrimPrefix(trimmed, "mode:"))
 		case current != nil && strings.HasPrefix(trimmed, "minContainers:"):
-			n, _ := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(trimmed, "minContainers:")))
+			n, _ := strconv.Atoi(yamlLineValue(strings.TrimPrefix(trimmed, "minContainers:")))
 			current.minContainers = n
 		case current != nil && strings.HasPrefix(trimmed, "objectStorageSize:"):
-			n, _ := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(trimmed, "objectStorageSize:")))
+			n, _ := strconv.Atoi(yamlLineValue(strings.TrimPrefix(trimmed, "objectStorageSize:")))
 			current.objectStorageSize = n
 			current.serviceKind = kindStorage
 		case trimmed == "":
@@ -293,6 +293,13 @@ func parseYAMLServiceBlocks(body string) []yamlServiceBlock {
 	}
 	flush()
 	return out
+}
+
+// yamlLineValue is the value in rest, what a YAML line holds after its key,
+// without a trailing comment and quotes.
+func yamlLineValue(rest string) string {
+	value, _, _ := strings.Cut(" "+rest, " #")
+	return strings.Trim(strings.TrimSpace(value), `"'`)
 }
 
 // variantMode maps a composite type's deployment variant back to the legacy

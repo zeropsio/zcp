@@ -32,7 +32,7 @@ var (
 	becauseWord        = regexp.MustCompile(`(?i)^because\b[\s,:]*`)
 	setupItemLine      = regexp.MustCompile(`^(\s*)-\s+setup:\s*["']?([^"'\s#]+)["']?\s*(?:#.*)?$`)
 	extendsLine        = regexp.MustCompile(`^\s+extends:\s*(.*)$`)
-	listItemLine       = regexp.MustCompile(`^\s*-\s+([^:]+)$`)
+	listItemLine       = regexp.MustCompile(`^\s*-\s+["']?([^"'\s:#]+)["']?\s*(?:#.*)?$`)
 )
 
 // SetupContainers is the containers note of setup in body, a zerops.yaml: the
@@ -98,12 +98,15 @@ func extendedSetups(below []string) []string {
 		if m == nil {
 			continue
 		}
-		value, _, _ := strings.Cut(m[1], " #")
+		value, _, _ := strings.Cut(" "+m[1], " #")
 		for name := range strings.SplitSeq(strings.Trim(strings.TrimSpace(value), "[]"), ",") {
 			names = append(names, name)
 		}
 		if strings.TrimSpace(value) == "" {
 			for _, item := range below[i+1:] {
+				if text := strings.TrimSpace(item); text == "" || strings.HasPrefix(text, "#") {
+					continue
+				}
 				n := listItemLine.FindStringSubmatch(item)
 				if n == nil {
 					break

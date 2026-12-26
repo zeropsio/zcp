@@ -14,7 +14,8 @@ import (
 
 // witness: internal/tools/where.go | openAskNotices(g.openAsks), → openAskNotices(nil),
 // witness: internal/tools/where.go | if asks[0].Scope == ops.EnvRequestScopeService { → if false {
-// witness: internal/ops/vault_ask.go | 		if !ask.DeclinedAt.IsZero() { → 		if false {
+// witness: internal/ops/vault_ask.go | 		if !ask.DeclinedAt.IsZero() || !ask.AnsweredAt.IsZero() { → 		if !ask.AnsweredAt.IsZero() {
+// witness: internal/ops/vault_ask.go | return !ask.AnsweredAt.IsZero() }), err → return false }), err
 // witness: internal/ops/vault_ask.go | 		if !ask.AnsweredBy(req) { → 		if req != nil {
 func TestWhere_WGAsks_NamesTheValuesThatStillWait(t *testing.T) {
 	t.Parallel()
@@ -67,7 +68,7 @@ func TestWhere_WGAsks_NamesTheValuesThatStillWait(t *testing.T) {
 			})
 			open, _ := ops.SharedAsks(dir)
 			if tc.name == "saved" && len(open) != 0 {
-				t.Errorf("a saved value's ask stays recorded: %v", open)
+				t.Errorf("a saved value's ask still counts as asked: %v", open)
 			}
 		})
 	}

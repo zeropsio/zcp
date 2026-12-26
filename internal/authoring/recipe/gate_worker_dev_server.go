@@ -141,8 +141,7 @@ func extractDevRunBase(yaml string) string {
 		// `- setup:` shape can be `- setup: dev` or `- setup: prod`,
 		// always with a `- ` prefix when at the entry-list level.
 		if rest, ok := strings.CutPrefix(trimmed, "- setup:"); ok {
-			val := strings.TrimSpace(rest)
-			val = strings.Trim(val, "\"'")
+			val := yamlLineValue(rest)
 			// Match canonical "dev" and legacy "<host>dev" shapes used
 			// by older recipes. "prod" / "stage" / "appstage" don't
 			// match. Be permissive on the suffix to catch transitional
@@ -177,9 +176,7 @@ func extractDevRunBase(yaml string) string {
 			continue
 		}
 		if rest, ok := strings.CutPrefix(trimmed, "base:"); ok {
-			val := strings.TrimSpace(rest)
-			val = strings.Trim(val, "\"'")
-			return val
+			return yamlLineValue(rest)
 		}
 	}
 	return ""

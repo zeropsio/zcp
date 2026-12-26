@@ -86,6 +86,9 @@ func runPlaceCases(t *testing.T, cases []placeCase) {
 // Mate's or a teammate's Draft is never added to.
 // witness: internal/ops/lease_place.go | if !ok { → if !ok && false {
 // witness: internal/ops/lease_place.go | if DraftSetToMerge(c) { → if false {
+// witness: internal/ops/lease_place.go | Lacks: lackedBy(c, place.Needs, own) → Lacks: 0
+// witness: internal/ops/lease_place.go | mine && needed.OnMain() → mine && !needed.OnMain()
+// witness: internal/ops/lease_place.go | c.Base != nil && c.Base.Number == needs → false
 func TestLeaseStart_LPPlaceInto_AddsOnlyToOwnOpenDrafts(t *testing.T) {
 	t.Parallel()
 	same := LeasePlace{Grouping: PlaceSameDraft, Into: 3, Work: "Cake filter"}
@@ -98,6 +101,27 @@ func TestLeaseStart_LPPlaceInto_AddsOnlyToOwnOpenDrafts(t *testing.T) {
 	})
 	if got := IntoDraftWords(LeaseStartInto{Number: 3}); got != "Adding this to #3." {
 		t.Fatalf("into words = %q", got)
+	}
+	onFive := ownDraft(3, hq.DraftReady)
+	onFive.Base = &hq.ChangeBase{Number: 5, Version: 1}
+	for _, tc := range []struct {
+		name  string
+		draft hq.MateChange
+		needs hq.MateChange
+		lacks int
+	}{
+		{"the needed Draft is another", ownDraft(3, hq.DraftReady), ownDraft(5, hq.DraftReady), 5},
+		{"the Draft starts on it", onFive, ownDraft(5, hq.DraftReady), 0},
+		{"the Draft starts on a teammate's", onFive, ownDraft(6, hq.DraftReady), 0},
+		{"main holds it", ownDraft(3, hq.DraftReady), hq.MateChange{Number: 5, State: hq.ChangeMerged}, 0},
+	} {
+		d, err := decidePlace(nil, hq.NewWorkAsk, LeasePlace{Grouping: PlaceSameDraft, Into: 3, Needs: 5, Work: "Cake filter"}, []hq.MateChange{tc.draft, tc.needs})
+		if err != nil || d.Into == nil || d.Into.Lacks != tc.lacks {
+			t.Fatalf("%s: placed %+v, %v; want into #3 lacking %d", tc.name, d.Into, err, tc.lacks)
+		}
+		if said := IntoDraftWords(*d.Into); strings.Contains(said, "#5") != (tc.lacks != 0) {
+			t.Errorf("%s: said %q", tc.name, said)
+		}
 	}
 	d, _ := decidePlace(nil, hq.NewWorkAsk, same, []hq.MateChange{ownDraft(3, hq.DraftAccepting)})
 	want := []LeaseStartPlace{{Place: "into", Change: 3, Branch: "work-3", SetToMerge: true}, {Place: "main", Without: []int{3}}}
@@ -336,7 +360,7 @@ func TestLeaseStart_LPPlaceUnplaced_NoSilentMainBesideAnOpenDraft(t *testing.T) 
 	}
 }
 
-// witness: internal/ops/lease_group.go | 	keepLeasePlacement(d.StateDir, placement, branch, fresh) → 	defer keepLeasePlacement(d.StateDir, placement, branch, fresh)
+// witness: internal/ops/lease_group.go | 	keepLeasePlacement(d.StateDir, placement, branch, fresh) → 	_ = placement
 func TestLeaseAcquire_LPPlaceFirst_KeepsThePlacementBeforeThePrepare(t *testing.T) {
 	t.Parallel()
 	gf, _ := newStartGroup(t)

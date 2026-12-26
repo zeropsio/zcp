@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 
@@ -265,7 +266,11 @@ func (b *pooledBirth) buildAgain(ctx context.Context, svc *platform.ServiceStack
 	if err != nil {
 		return "", fmt.Errorf("read what it runs: %w", err)
 	}
-	if commit = topology.AppVersionCommit(runs.Name); commit == "" {
+	var heads map[string][]string
+	if topology.VersionShortCommit(runs.Name) != "" && d.identity != nil {
+		heads = mainHeads(d.identity().ReadMate(hq.MatePartRepos))
+	}
+	if commit = (mateRunsRead{heads: heads}).builtFrom(runs.Name, path.Base(repository), nil); commit == "" {
 		return "", nil
 	}
 	_, err = ops.CommitDeploy(ctx, client, d.source, ops.CommitDeployRequest{

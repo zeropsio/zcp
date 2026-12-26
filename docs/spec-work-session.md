@@ -422,6 +422,8 @@ On invocation:
    container+standard pair stamps the same dev-keyed meta file; standard-mode
    first-deploy therefore exits regardless of which half deployed first (see
    `spec-workflows.md` D2c).
+   An attempt begun before the open session was created is an earlier task's:
+   it stamps the meta and is not appended.
 5. On failure: update last attempt `Error = err.Message`.
 6. Update `LastActivityAt = now`.
 7. Cap `deploys[hostname]` at last 10 entries.

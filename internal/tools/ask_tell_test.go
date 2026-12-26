@@ -21,6 +21,8 @@ import (
 )
 
 // witness: internal/tools/ask_tell.go | return AskHeldResult{Held: found && ask.AnsweredBy(now)}, nil → return AskHeldResult{Held: found || ask.AnsweredBy(now)}, nil
+// witness: internal/ops/vault_ask.go | _ = rewriteVaultAsk(stateDir, req, now) → _ = ForgetVaultAsk(stateDir, req)
+// witness: internal/tools/env_request.go | ops.MarkVaultAskAnswered(options.stateDir, req, recorded) → _ = ops.ForgetVaultAsk(options.stateDir, req)
 // witness: internal/tools/ask_tell.go | return AskHeldResult{}, errVariablesUnlisted → return AskHeldResult{}, nil
 // witness: internal/tools/ask_tell.go | bundle.EnvironmentHolds(places, asked.Service, asked.Key) → bundle.EnvironmentHolds(map[string][]string{asked.Service: places[asked.Service]}, asked.Service, asked.Key)
 func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
@@ -53,6 +55,30 @@ func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
 		got, err := AskHeld(t.Context(), deps, tt.asked)
 		if got.Held != tt.held || (err != nil) != tt.fails {
 			t.Errorf("%s = %+v, %v; want held %t, failing %t", tt.name, got, err, tt.held, tt.fails)
+		}
+	}
+	old := *replaced
+	old.HeldChanged = kioskChangedAt.Add(-time.Hour)
+	for name, sees := range map[string]func(dir string){
+		"a call that names what waits": func(dir string) {
+			if open := ops.OpenAsks(t.Context(), deps.Client, "P_MATE", dir); len(open) != 0 {
+				t.Errorf("an answered ask still waits: %+v", open)
+			}
+		},
+		"the agent's repeat": func(dir string) {
+			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+			RegisterEnv(srv, deps.Client, "P_MATE", "", WithVaultAsks(dir))
+			callTool(t, srv, "zerops_env", kioskRequest(nil))
+		},
+	} {
+		seen := deps
+		seen.StateDir = t.TempDir()
+		if _, _, err := ops.ClaimVaultAsk(seen.StateDir, &old, ops.NewVaultAsk(&old, time.Now())); err != nil {
+			t.Fatal(err)
+		}
+		sees(seen.StateDir)
+		if got, err := AskHeld(t.Context(), seen, AskedValue{Key: key, Replace: true}); err != nil || !got.Held {
+			t.Errorf("after %s saw the new value the card reads %+v, %v; want it held", name, got, err)
 		}
 	}
 }

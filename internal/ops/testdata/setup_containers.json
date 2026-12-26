@@ -163,6 +163,46 @@
     "preview": 1
   },
   {
+    "name": "an extended setup with a comment after its name",
+    "file": [
+      "zerops:",
+      "  # containers: one, because it polls.",
+      "  - setup: jobs",
+      "  - setup: web",
+      "  - setup: app",
+      "    extends:",
+      "      - web",
+      "      - jobs # polling worker: one only"
+    ],
+    "setup": "app",
+    "said": true,
+    "one": true,
+    "why": "it polls.",
+    "preview": 1
+  },
+  {
+    "name": "comments and blank lines between extended setups",
+    "file": [
+      "zerops:",
+      "  # containers: one, because it polls.",
+      "  - setup: jobs",
+      "  - setup: web",
+      "  - setup: app",
+      "    extends: # the bases",
+      "      # the page",
+      "      - \"web\"",
+      "",
+      "      - 'jobs'",
+      "    run:",
+      "      base: nodejs@24"
+    ],
+    "setup": "app",
+    "said": true,
+    "one": true,
+    "why": "it polls.",
+    "preview": 1
+  },
+  {
     "name": "its own note stands over the extended one",
     "file": [
       "zerops:",

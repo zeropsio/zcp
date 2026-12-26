@@ -300,6 +300,8 @@ func NewWorkSession(projectID, environment, intent string, services []string) *W
 // otherwise Error is set. Mutates and saves the current-PID work session.
 // No-op when no work session exists.
 // Returns ErrHostnameOutOfScope when hostname is not declared in ws.Services.
+// An attempt begun before the session is an earlier task's: only the first
+// deploy it lands is marked.
 func RecordDeployAttempt(stateDir, hostname string, attempt DeployAttempt) error {
 	workSessionMu.Lock()
 	defer workSessionMu.Unlock()
@@ -309,6 +311,12 @@ func RecordDeployAttempt(stateDir, hostname string, attempt DeployAttempt) error
 		return err
 	}
 	if ws == nil {
+		return nil
+	}
+	if begunBefore(ws, attempt.AttemptedAt) {
+		if attempt.SucceededAt != "" {
+			_ = stampFirstDeployedAt(stateDir, hostname)
+		}
 		return nil
 	}
 	if !inResolvedScope(stateDir, ws, hostname) {
@@ -344,6 +352,17 @@ func RecordDeployAttempt(stateDir, hostname string, attempt DeployAttempt) error
 		_ = stampFirstDeployedAt(stateDir, hostname)
 	}
 	return SaveWorkSession(stateDir, ws)
+}
+
+// begunBefore reports whether something begun at the time at precedes ws;
+// false when either time does not read.
+func begunBefore(ws *WorkSession, at string) bool {
+	begun, err := time.Parse(time.RFC3339, at)
+	if err != nil {
+		return false
+	}
+	created, err := time.Parse(time.RFC3339, ws.CreatedAt)
+	return err == nil && begun.Before(created)
 }
 
 // stampFirstDeployedAt writes FirstDeployedAt on the meta for hostname if

@@ -41,8 +41,7 @@ func hasPriorityServices(yaml string) bool {
 		if !strings.HasPrefix(trimmed, "priority:") {
 			continue
 		}
-		value := strings.TrimSpace(strings.TrimPrefix(trimmed, "priority:"))
-		value = strings.Trim(value, `"'`)
+		value := yamlLineValue(strings.TrimPrefix(trimmed, "priority:"))
 		n, err := strconv.Atoi(value)
 		if err == nil && n >= 10 {
 			return true
@@ -61,8 +60,7 @@ func hasPriorityJustificationBlock(yaml string) bool {
 			firstService = i
 		}
 		if firstHighPriority == -1 && strings.HasPrefix(trimmed, "priority:") {
-			value := strings.TrimSpace(strings.TrimPrefix(trimmed, "priority:"))
-			value = strings.Trim(value, `"'`)
+			value := yamlLineValue(strings.TrimPrefix(trimmed, "priority:"))
 			if n, err := strconv.Atoi(value); err == nil && n >= 10 {
 				firstHighPriority = i
 				break

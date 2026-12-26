@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,6 +34,9 @@ type VaultAsk struct {
 	// DeclinedAt is when the person declined it, as the Mate's server told
 	// (DeclineVaultAsk); zero while it is open.
 	DeclinedAt time.Time `json:"declinedAt,omitzero"`
+	// AnsweredAt is when its vault was seen to answer it; the record stays,
+	// because the ask's card may still ask whether it was (zcp ask held).
+	AnsweredAt time.Time `json:"answeredAt,omitzero"`
 }
 
 // vaultAsksDir holds one record per open ask, by key and vault.
@@ -51,6 +55,9 @@ func NewVaultAsk(req *EnvRequestResult, now time.Time) VaultAsk {
 // row), or the held row changed since (a value replaced in place keeps its
 // id). The person saved it, or the agent set it — either way the ask is done.
 func (a VaultAsk) AnsweredBy(req *EnvRequestResult) bool {
+	if !a.AnsweredAt.IsZero() {
+		return true
+	}
 	if req.HeldID == "" {
 		return false
 	}
@@ -88,10 +95,11 @@ func ReadVaultAsk(stateDir string, req *EnvRequestResult) (ask VaultAsk, found b
 }
 
 // SharedAsks are the asks recorded for the project's vault, by key: the open
-// and the declined ones. One a person answered since stays recorded until the
-// next request for its key, so a reader drops those the project holds.
+// and the declined ones. One a person answered since is left out only once
+// that was seen (MarkVaultAskAnswered), so a reader drops those the project holds.
 func SharedAsks(stateDir string) ([]VaultAsk, error) {
-	return recordedAsks(stateDir, "shared.*.json")
+	asks, err := recordedAsks(stateDir, "shared.*.json")
+	return slices.DeleteFunc(asks, func(ask VaultAsk) bool { return !ask.AnsweredAt.IsZero() }), err
 }
 
 // recordedAsks are the asks recorded in the files names matches, by name. A
@@ -120,13 +128,13 @@ func recordedAsks(stateDir, names string) ([]VaultAsk, error) {
 
 // OpenAsks are the asks that still wait on the person, in every vault: not
 // declined, and their vault, read now, does not hold the key written since.
-// One it does hold is answered, so its record is forgotten. An ask whose vault
+// One it does hold is answered, and its record says so. An ask whose vault
 // was not read is left out: whether it waits is not known.
 func OpenAsks(ctx context.Context, client platform.Client, projectID, stateDir string) []VaultAsk {
 	recorded, _ := recordedAsks(stateDir, "*.json")
 	var open []VaultAsk
 	for _, ask := range recorded {
-		if !ask.DeclinedAt.IsZero() {
+		if !ask.DeclinedAt.IsZero() || !ask.AnsweredAt.IsZero() {
 			continue
 		}
 		req, err := EnvRequest(ctx, client, projectID, EnvRequestInput{
@@ -139,10 +147,7 @@ func OpenAsks(ctx context.Context, client platform.Client, projectID, stateDir s
 			open = append(open, ask)
 			continue
 		}
-		// The agent may have asked anew since the record was listed.
-		if now, found, err := ReadVaultAsk(stateDir, req); err == nil && found && now.AskedAt.Equal(ask.AskedAt) {
-			_ = ForgetVaultAsk(stateDir, req)
-		}
+		MarkVaultAskAnswered(stateDir, req, ask)
 	}
 	return open
 }
@@ -202,6 +207,17 @@ func ClaimVaultAsk(stateDir string, req *EnvRequestResult, ask VaultAsk) (held V
 	return VaultAsk{}, false, fmt.Errorf("record the open ask: %s keeps a record that does not parse", path)
 }
 
+// MarkVaultAskAnswered records that the vault of req answered ask, unless the
+// agent asked anew since ask was read. A failed write leaves it to the next read.
+func MarkVaultAskAnswered(stateDir string, req *EnvRequestResult, ask VaultAsk) {
+	now, found, err := ReadVaultAsk(stateDir, req)
+	if err != nil || !found || !now.AskedAt.Equal(ask.AskedAt) || !now.AnsweredAt.IsZero() {
+		return
+	}
+	now.AnsweredAt = time.Now().UTC()
+	_ = rewriteVaultAsk(stateDir, req, now)
+}
+
 // DeclineVaultAsk records the person's decline, made at the time at, of the
 // ask for req's key and vault. False when no ask was open then: none is recorded, it is declined
 // already, or the agent asked anew since, which the decline does not answer.
@@ -210,27 +226,35 @@ func DeclineVaultAsk(stateDir string, req *EnvRequestResult, at time.Time) (bool
 		return false, err
 	}
 	ask, found, err := ReadVaultAsk(stateDir, req)
-	if err != nil || !found || !ask.DeclinedAt.IsZero() || ask.AskedAt.After(at) {
+	if err != nil || !found || !ask.DeclinedAt.IsZero() || !ask.AnsweredAt.IsZero() || ask.AskedAt.After(at) {
 		return false, err
 	}
 	ask.DeclinedAt = at.UTC()
-	data, err := json.Marshal(ask)
-	if err != nil {
-		return false, fmt.Errorf("encode the declined ask: %w", err)
-	}
-	path := vaultAskPath(stateDir, req)
-	tmp := path + ".declined"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return false, fmt.Errorf("record the declined ask: %w", err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := rewriteVaultAsk(stateDir, req, ask); err != nil {
 		return false, fmt.Errorf("record the declined ask: %w", err)
 	}
 	return true, nil
 }
 
-// ForgetVaultAsk removes the record of the ask for req's key and vault: it
-// was answered, or the agent asks again after a decline.
+// rewriteVaultAsk puts ask in the place of the record of req's key and vault.
+func rewriteVaultAsk(stateDir string, req *EnvRequestResult, ask VaultAsk) error {
+	data, err := json.Marshal(ask)
+	if err != nil {
+		return fmt.Errorf("encode the ask: %w", err)
+	}
+	path := vaultAskPath(stateDir, req)
+	tmp := path + ".next"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return fmt.Errorf("write the ask: %w", err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return fmt.Errorf("replace the ask: %w", err)
+	}
+	return nil
+}
+
+// ForgetVaultAsk removes the record of the ask for req's key and vault: the
+// agent asks anew, or takes the ask back.
 func ForgetVaultAsk(stateDir string, req *EnvRequestResult) error {
 	if err := os.Remove(vaultAskPath(stateDir, req)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("forget the open ask: %w", err)

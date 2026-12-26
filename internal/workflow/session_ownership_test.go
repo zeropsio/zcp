@@ -514,3 +514,37 @@ func TestBootstrapOwnership_SO10_SkipThatFinishesEndsTheSession(t *testing.T) {
 		t.Fatalf("a later complete = %+v, %v; want the retained terminal progress", resp, err)
 	}
 }
+
+// witness: internal/workflow/work_session.go | if begunBefore(ws, attempt.AttemptedAt) { → if false {
+// witness: internal/workflow/work_session.go | return err == nil && begun.Before(created) → return err == nil && !begun.After(created)
+func TestRecordDeployAttempt_SO11_AnEarlierTasksDeployDoesNotCountForThisOne(t *testing.T) {
+	dir := t.TempDir()
+	if err := WriteServiceMeta(dir, &ServiceMeta{Hostname: "appdev", Mode: topology.PlanModeDev, BootstrappedAt: "2026-12-20T10:00:00Z", BootstrapSession: "sess-1"}); err != nil {
+		t.Fatal(err)
+	}
+	ws := NewWorkSession("p", "container", "the next task", []string{"appdev"})
+	ws.CreatedAt = "2026-12-26T10:00:00Z"
+	if err := SaveWorkSession(dir, ws); err != nil {
+		t.Fatal(err)
+	}
+	record := func(began string) int {
+		t.Helper()
+		if err := RecordDeployAttempt(dir, "appdev", DeployAttempt{AttemptedAt: began, SucceededAt: "2026-12-26T10:05:00Z"}); err != nil {
+			t.Fatal(err)
+		}
+		loaded, err := LoadWorkSession(dir, ws.PID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(loaded.Deploys["appdev"])
+	}
+	if got := record("2026-12-26T09:58:00Z"); got != 0 {
+		t.Errorf("a deploy begun before the task counts for it: %d attempts", got)
+	}
+	if meta, err := ReadServiceMeta(dir, "appdev"); err != nil || meta.FirstDeployedAt == "" {
+		t.Errorf("the landed deploy did not mark the service as deployed: %+v, %v", meta, err)
+	}
+	if got := record("2026-12-26T10:00:00Z"); got != 1 {
+		t.Errorf("the task's own deploy left %d attempts, want 1", got)
+	}
+}

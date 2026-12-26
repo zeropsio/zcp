@@ -1512,7 +1512,8 @@ place beside an open Draft of this Mate refuses before anything is reserved. #N 
 of this Mate in the application: in a repository where it holds no commit yet, an acquire of #N's
 branch starts it from main. A Draft whose `base` HQ names stays in one repository (HQ refuses the join
 with `base_one_repo`), so work placed into it elsewhere is refused. `same-draft` otherwise answers
-`placed: {into, branch, setToMerge}` and reserves nothing new: the work goes on #N's branch and is
+`placed: {into, branch, setToMerge}` and reserves nothing new, its words naming the `needs` change that
+neither main nor #N's start holds: the work goes on #N's branch and is
 handed over with `handoverScope: "added"`, which ends a merge wish the Draft holds (an Accept the
 failed build kept); a repair of that Draft's own work is `"repair"`. HQ refuses added work with `409 build_open` while
 a build of the change is queued or running, and zcp tells the agent to wait for its end. `unrelated` starts from main.
