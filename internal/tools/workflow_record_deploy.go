@@ -174,9 +174,14 @@ func handleRecordDeploy(
 	// (record-deploy stays successful even if the work-session write
 	// fails).
 	if firstAt != "" {
+		begun, landed := buildTimes(judged, time.Now())
+		if ws, err := workflow.CurrentWorkSession(stateDir); err == nil && ws != nil && workflow.BegunBefore(ws, begun) {
+			resp.Warnings = append(resp.Warnings,
+				fmt.Sprintf("record-deploy: this build began before the open task (%s), so it does not count as the task's deploy. Deploy the task's own change.", ws.CreatedAt))
+		}
 		recordErr := workflow.RecordDeployAttempt(stateDir, input.TargetService, workflow.DeployAttempt{
-			AttemptedAt:  time.Now().UTC().Format(time.RFC3339),
-			SucceededAt:  time.Now().UTC().Format(time.RFC3339),
+			AttemptedAt:  begun,
+			SucceededAt:  landed,
 			Strategy:     "record-deploy",
 			AppVersionID: judged.ID,
 		})
@@ -299,6 +304,24 @@ func recordDeployBuildStatusGate(
 			"Inspect via zerops_events serviceHostname=\""+targetService+"\" — record-deploy only proceeds when the latest appVersion shows Status=ACTIVE."),
 			WithRecoveryStatus())
 	}
+}
+
+// buildTimes is when build began and landed, as the work session records them;
+// now for a time Zerops does not name.
+func buildTimes(build platform.AppVersionEvent, now time.Time) (begun, landed string) {
+	first := func(times ...string) string {
+		for _, at := range times {
+			if t, err := time.Parse(time.RFC3339, at); err == nil {
+				return t.UTC().Format(time.RFC3339)
+			}
+		}
+		return now.UTC().Format(time.RFC3339)
+	}
+	finished := ""
+	if build.Build != nil && build.Build.PipelineFinish != nil {
+		finished = *build.Build.PipelineFinish
+	}
+	return first(build.Created), first(finished, build.LastUpdate, build.Created)
 }
 
 // buildCreated names a build by its version and when it was created.

@@ -90,7 +90,8 @@ func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/vault_ask.go | || ask.AskedAt.After(at) { → {
+// witness: internal/ops/vault_ask.go | || ask.AskedAt.Truncate(time.Millisecond).After(opened) { → {
+// witness: internal/ops/vault_ask.go | ask.AskedAt.Truncate(time.Millisecond).After(opened) → ask.AskedAt.After(opened)
 // witness: internal/tools/env_request.go | if declined { → if false {
 // witness: internal/tools/env_request.go | if done && (isHeld || ask.DeclinedAt.IsZero()) { → if done && (isHeld || ask.DeclinedAt.IsZero() || done) {
 func TestAskDeclined_AskDeclined_ADeclinedValueIsAskedForAgainOnlyOnPurpose(t *testing.T) {
@@ -108,8 +109,9 @@ func TestAskDeclined_AskDeclined_ADeclinedValueIsAskedForAgainOnlyOnPurpose(t *t
 		}
 	}
 
-	tell(before, false) // of an ask before this one
-	tell(time.Now(), true)
+	tell(before, false) // of the card of an ask before this one, whenever it was pressed
+	first, _, _ := ops.ReadVaultAsk(stateDir, asked.request())
+	tell(first.AskedAt.Truncate(time.Millisecond), true)
 	tell(time.Now(), false)
 
 	var answer envRequestResult
@@ -126,6 +128,7 @@ func TestAskDeclined_AskDeclined_ADeclinedValueIsAskedForAgainOnlyOnPurpose(t *t
 	if got := parseRequest(t, callTool(t, srv, "zerops_env", kioskRequest(map[string]any{"again": true}))); got.Requested == nil || got.AlreadyAsked != "" {
 		t.Errorf("again=true = %+v, want a fresh ask", got)
 	}
+	tell(first.AskedAt, false) // the first card, still on the screen
 	if _, err := AskDeclined(stateDir, AskedValue{Key: "K", Service: "../x"}, time.Now()); err == nil {
 		t.Error("a service that is a path was taken")
 	}

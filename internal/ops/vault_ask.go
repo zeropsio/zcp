@@ -218,18 +218,19 @@ func MarkVaultAskAnswered(stateDir string, req *EnvRequestResult, ask VaultAsk) 
 	_ = rewriteVaultAsk(stateDir, req, now)
 }
 
-// DeclineVaultAsk records the person's decline, made at the time at, of the
-// ask for req's key and vault. False when no ask was open then: none is recorded, it is declined
-// already, or the agent asked anew since, which the decline does not answer.
-func DeclineVaultAsk(stateDir string, req *EnvRequestResult, at time.Time) (bool, error) {
+// DeclineVaultAsk records the person's decline of the ask for req's key and
+// vault whose card opened at the time opened. False when that ask is not open:
+// none is recorded, it is declined already, or the agent asked anew after the
+// card opened, whatever the time the person pressed.
+func DeclineVaultAsk(stateDir string, req *EnvRequestResult, opened time.Time) (bool, error) {
 	if err := validateRequestKey(req.Key); err != nil {
 		return false, err
 	}
 	ask, found, err := ReadVaultAsk(stateDir, req)
-	if err != nil || !found || !ask.DeclinedAt.IsZero() || !ask.AnsweredAt.IsZero() || ask.AskedAt.After(at) {
+	if err != nil || !found || !ask.DeclinedAt.IsZero() || !ask.AnsweredAt.IsZero() || ask.AskedAt.Truncate(time.Millisecond).After(opened) {
 		return false, err
 	}
-	ask.DeclinedAt = at.UTC()
+	ask.DeclinedAt = time.Now().UTC()
 	if err := rewriteVaultAsk(stateDir, req, ask); err != nil {
 		return false, fmt.Errorf("record the declined ask: %w", err)
 	}

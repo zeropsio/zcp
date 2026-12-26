@@ -267,6 +267,13 @@ type EnvDeleteResult struct {
 	NextActions string            `json:"nextActions,omitempty"`
 }
 
+// writtenSensitive is the flag the pair p is stored with. An empty value is
+// plain whatever its name: there is nothing to hide, and a hidden one could
+// not be told from a given one.
+func writtenSensitive(p envPair, sensitiveOf func(key, value string) bool) bool {
+	return p.Value != "" && sensitiveOf(p.Key, p.Value)
+}
+
 // resolveSensitive is the flag one value is written with: the caller's, else
 // the default (topology.DefaultSensitiveValue: plain for wiring, else by name).
 func resolveSensitive(key, value string, sensitive *bool) bool {
@@ -290,7 +297,7 @@ func resolveSensitive(key, value string, sensitive *bool) bool {
 // sensitive is the flag every key is written with; nil picks it per key by
 // name (topology.DefaultSensitive). A Swarm pool's or a Zerops Box's own
 // credential (isPoolOrBoxCredential) is written sensitive whatever the flag
-// says. Every write sends it explicitly — the platform's
+// says, and an empty value plain (writtenSensitive). Every write sends it explicitly — the platform's
 // update without the flag turns a sensitive value plain
 // (spec-zerops-env-lifecycle.md §7), and a replace here is a fresh create.
 //
@@ -459,7 +466,7 @@ func envSet(
 		}
 		// A pool's or a Box's own credential stays a secret whatever the
 		// caller said: a plain copy reads back in clear to every token.
-		flag := sensitiveOf(p.Key, p.Value) || isPoolOrBoxCredential(p.Key, serviceType)
+		flag := writtenSensitive(p, sensitiveOf) || isPoolOrBoxCredential(p.Key, serviceType)
 		proc, setErr := client.CreateServiceEnvVar(ctx, svc.ID, p.Key, p.Value, flag)
 		if addOnly && hasAPICode(setErr, apiCodeUserDataDuplicateKey) {
 			continue
@@ -509,7 +516,7 @@ func setProjectEnvs(ctx context.Context, client platform.Client, projectID strin
 			}
 			replaced = true
 		}
-		flag := sensitiveOf(p.Key, p.Value)
+		flag := writtenSensitive(p, sensitiveOf)
 		proc, setErr := client.CreateProjectEnv(ctx, projectID, p.Key, p.Value, flag)
 		if addOnly && hasAPICode(setErr, apiCodeProjectEnvDuplicateKey) {
 			continue

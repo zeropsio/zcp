@@ -313,7 +313,7 @@ func RecordDeployAttempt(stateDir, hostname string, attempt DeployAttempt) error
 	if ws == nil {
 		return nil
 	}
-	if begunBefore(ws, attempt.AttemptedAt) {
+	if BegunBefore(ws, attempt.AttemptedAt) {
 		if attempt.SucceededAt != "" {
 			_ = stampFirstDeployedAt(stateDir, hostname)
 		}
@@ -354,9 +354,9 @@ func RecordDeployAttempt(stateDir, hostname string, attempt DeployAttempt) error
 	return SaveWorkSession(stateDir, ws)
 }
 
-// begunBefore reports whether something begun at the time at precedes ws;
+// BegunBefore reports whether something begun at the time at precedes ws;
 // false when either time does not read.
-func begunBefore(ws *WorkSession, at string) bool {
+func BegunBefore(ws *WorkSession, at string) bool {
 	begun, err := time.Parse(time.RFC3339, at)
 	if err != nil {
 		return false

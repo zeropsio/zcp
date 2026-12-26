@@ -134,7 +134,7 @@ type WorkSession struct {
 }
 
 type DeployAttempt struct {
-    AttemptedAt string `json:"attemptedAt"`
+    AttemptedAt string `json:"attemptedAt"`           // a "record-deploy" takes its build's own times
     SucceededAt string `json:"succeededAt,omitempty"`
     Setup       string `json:"setup,omitempty"`       // dev | prod
     Strategy    string `json:"strategy,omitempty"`    // "zcli" (default zcli push) | "git-push" | "record-deploy" (external bridge)

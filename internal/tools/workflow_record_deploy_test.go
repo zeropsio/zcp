@@ -48,6 +48,46 @@ func TestRecordDeploy_BWRecordPush_RefusesABuildOlderThanThePush(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/workflow_record_deploy.go | AttemptedAt:  begun, → AttemptedAt:  time.Now().UTC().Format(time.RFC3339),
+// witness: internal/tools/workflow_record_deploy.go | workflow.BegunBefore(ws, begun) { → false {
+// witness: internal/tools/workflow_record_deploy.go | first(finished, build.LastUpdate, build.Created) → first(build.LastUpdate, finished, build.Created)
+func TestRecordDeploy_BWRecordTime_CountsForTheTaskItBeganIn(t *testing.T) {
+	const taskOpened = "2026-12-23T03:00:00Z"
+	finish := "2026-12-23T04:01:00.200Z"
+	for created, counts := range map[string]bool{"2026-12-23T02:59:00.900Z": false, "2026-12-23T03:59:00.900Z": true} {
+		dir := t.TempDir()
+		if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{Hostname: "app", Mode: topology.PlanModeSimple, BootstrappedAt: "2026-11-25"}); err != nil {
+			t.Fatal(err)
+		}
+		ws := workflow.NewWorkSession("proj-1", string(workflow.EnvContainer), "ship it", []string{"app"})
+		ws.CreatedAt = taskOpened
+		if err := workflow.SaveWorkSession(dir, ws); err != nil {
+			t.Fatal(err)
+		}
+		client := aiKeyMock().WithServiceAppVersions("svc-app", []platform.AppVersionEvent{
+			{ID: "av-2", ServiceStackID: "svc-app", Source: "GIT", Status: platform.AppVersionStatusActive.Status(), Sequence: 2,
+				Build: &platform.BuildInfo{PipelineFinish: &finish}, Created: created, LastUpdate: "2026-12-23T09:00:00Z"}})
+		result, _, err := handleRecordDeploy(t.Context(), client, nil, "proj-1", dir, WorkflowInput{TargetService: "app"}, runtime.Info{})
+		if err != nil || result.IsError {
+			t.Fatalf("a build of %s: %v, %s", created, err, getTextContent(t, result))
+		}
+		if says := strings.Contains(getTextContent(t, result), "does not count as the task's deploy"); says == counts {
+			t.Errorf("a build of %s: the answer says it does not count: %t", created, says)
+		}
+		now, err := workflow.CurrentWorkSession(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		attempts := now.Deploys["app"]
+		if counts != (len(attempts) == 1) {
+			t.Errorf("a build of %s: the task holds %+v", created, attempts)
+		}
+		if counts && len(attempts) == 1 && (attempts[0].AttemptedAt != "2026-12-23T03:59:00Z" || attempts[0].SucceededAt != "2026-12-23T04:01:00Z") {
+			t.Errorf("the attempt = %+v, want the build's own times", attempts[0])
+		}
+	}
+}
+
 // witness: internal/tools/workflow_record_deploy.go | if !built { → if built {
 func TestRecordDeploy_BWRecord_ReadsTheServicesOwnVersionList(t *testing.T) {
 	t.Parallel()

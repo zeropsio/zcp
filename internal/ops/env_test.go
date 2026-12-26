@@ -221,6 +221,22 @@ func TestEnvSet_SensitiveFlag(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/env.go | return p.Value != "" && sensitiveOf(p.Key, p.Value) → return sensitiveOf(p.Key, p.Value)
+func TestEnvSet_SAEmptyPlain_AnEmptyValueHidesNothing(t *testing.T) {
+	t.Parallel()
+	hidden := true
+	for _, host := range []string{"", "api"} {
+		mock := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1"}})
+		res, err := EnvSet(t.Context(), mock, "proj-1", host, host == "", []string{"STRIPE_SECRET=", "MAIL_KEY=x"}, &hidden)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Stored) != 2 || res.Stored[0].Sensitive || !res.Stored[1].Sensitive {
+			t.Errorf("on %q stored = %+v, want the empty one plain and the given one hidden", host, res.Stored)
+		}
+	}
+}
+
 // TestEnvSet_PoolAndBoxCredentials_AlwaysSensitive: a Swarm pool's API_TOKEN
 // and ADMIN_TOKEN and a Zerops Box's ZBOX_ variables are credentials, so a set
 // writes them sensitive even when the caller says plain; the pool's and the

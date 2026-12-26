@@ -13,7 +13,7 @@ import (
 	"github.com/zeropsio/zcp/internal/tools"
 )
 
-// witness: cmd/zcp/ask.go | answer, err = tools.AskDeclined(deps.StateDir, asked, declinedAt) → answer, err = tools.AskDeclined(deps.StateDir, asked, declinedAt.AddDate(-1, 0, 0))
+// witness: cmd/zcp/ask.go | answer, err = tools.AskDeclined(deps.StateDir, asked, openedAt) → answer, err = tools.AskDeclined(deps.StateDir, asked, openedAt.AddDate(-1, 0, 0))
 // witness: cmd/zcp/ask.go | asked.Environment != "" && asked.Replace { → false {
 func TestAskCmd_AskCmd_AnswersByExitCode(t *testing.T) {
 	t.Parallel()

@@ -295,7 +295,7 @@ func TestWhichCommit_WCRecord_ARecordedDeployHasItsOwnVersionsCommit(t *testing.
 	recordDeploy := func(t *testing.T, dir string) {
 		t.Helper()
 		client := aiKeyMock().WithServiceAppVersions("svc-app", []platform.AppVersionEvent{
-			{ID: "v-2", ServiceStackID: "svc-app", Source: "CLI", Status: platform.AppVersionStatusActive.Status(), Sequence: 2, Build: &platform.BuildInfo{}, Created: "2026-12-23T04:00:00Z"}})
+			{ID: "v-2", ServiceStackID: "svc-app", Source: "CLI", Status: platform.AppVersionStatusActive.Status(), Sequence: 2, Build: &platform.BuildInfo{}, Created: time.Now().UTC().Format(time.RFC3339)}})
 		if result, _, err := handleRecordDeploy(t.Context(), client, nil, "proj-1", dir, WorkflowInput{TargetService: "app"}, runtime.Info{}); err != nil || result.IsError {
 			t.Fatalf("record-deploy: %v, %s", err, getTextContent(t, result))
 		}

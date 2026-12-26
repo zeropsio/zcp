@@ -50,16 +50,16 @@ func runAskCmd(args []string, stdout io.Writer, live func(keyed bool) (tools.Ask
 		fs.StringVar(&asked.Environment, "environment", "", "the project of the stage or production it was asked for")
 		fs.BoolVar(&asked.Replace, "replace", false, "the ask replaces a held value")
 	} else {
-		fs.StringVar(&at, "at", "", "when the person declined")
+		fs.StringVar(&at, "at", "", "when the declined card opened")
 	}
 	asJSON := fs.Bool("json", false, "answer as JSON")
 	if err := fs.Parse(args[1:]); err != nil || fs.NArg() > 0 || !*asJSON || strings.TrimSpace(asked.Key) == "" || asked.Environment != "" && asked.Replace {
 		return misused()
 	}
-	var declinedAt time.Time
+	var openedAt time.Time
 	if verb == askDeclined {
 		var err error
-		if declinedAt, err = time.Parse(time.RFC3339, at); err != nil {
+		if openedAt, err = time.Parse(time.RFC3339, at); err != nil {
 			return misused()
 		}
 	}
@@ -69,7 +69,7 @@ func runAskCmd(args []string, stdout io.Writer, live func(keyed bool) (tools.Ask
 	}
 	var answer any
 	if verb == askDeclined {
-		answer, err = tools.AskDeclined(deps.StateDir, asked, declinedAt)
+		answer, err = tools.AskDeclined(deps.StateDir, asked, openedAt)
 	} else {
 		ctx, cancel := context.WithTimeout(context.Background(), askBudget)
 		defer cancel()

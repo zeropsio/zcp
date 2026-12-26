@@ -84,16 +84,16 @@ type AskDeclinedResult struct {
 	Declined bool   `json:"declined"`
 }
 
-// AskDeclined applies the Mate server's tell that the person declined, at the
-// time at, the ask for a value of the Mate's own (docs/mate-contract.md, The value asks):
+// AskDeclined applies the Mate server's tell that the person declined the ask
+// for a value of the Mate's own whose card opened at the time opened (docs/mate-contract.md, The value asks):
 // no Draft handed over after it brings the value to another environment
 // (declinedValues), and a repeat asks nobody until the agent asks again on
 // purpose.
-func AskDeclined(stateDir string, asked AskedValue, at time.Time) (AskDeclinedResult, error) {
+func AskDeclined(stateDir string, asked AskedValue, opened time.Time) (AskDeclinedResult, error) {
 	if strings.ContainsAny(asked.Service, "/\\\x00") {
 		return AskDeclinedResult{}, errors.New("the service is no hostname")
 	}
-	declined, err := ops.DeclineVaultAsk(stateDir, asked.request(), at)
+	declined, err := ops.DeclineVaultAsk(stateDir, asked.request(), opened)
 	if err != nil {
 		return AskDeclinedResult{}, fmt.Errorf("the decline of %s: %w", asked.Key, err)
 	}

@@ -249,12 +249,13 @@ written since the ask. It writes nothing.
   never "not held".
 
 `zcp ask declined --key <KEY> [--service <hostname>] --at <RFC 3339> --json` tells zcp that the person
-declined, at that time, the ask for a value of the Mate's own. zcp keeps it on the ask's record: no Draft
+declined the ask for a value of the Mate's own whose card opened at that time, not when they pressed: an old
+card never ends a newer ask. zcp keeps it on the ask's record: no Draft
 handed over after it brings the value, no required step asks for it, and a repeat of the request asks nobody
 until the agent asks again on purpose. The tell is safe to repeat.
 
-- Exit 0 answers `{"key":"…","declined":true}`; `declined` is false when no ask was open at that
-  time (the tell repeated, or the agent asked anew since).
+- Exit 0 answers `{"key":"…","declined":true}`; `declined` is false when that ask is not
+  open (the tell repeated, or the agent asked anew since the card opened).
 - Exit 1 answers `{"error":"…","code":"…"}` for bad usage or a record that could not be written.
 
 ## Touchpoints

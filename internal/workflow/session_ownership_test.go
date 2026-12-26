@@ -515,7 +515,7 @@ func TestBootstrapOwnership_SO10_SkipThatFinishesEndsTheSession(t *testing.T) {
 	}
 }
 
-// witness: internal/workflow/work_session.go | if begunBefore(ws, attempt.AttemptedAt) { → if false {
+// witness: internal/workflow/work_session.go | if BegunBefore(ws, attempt.AttemptedAt) { → if false {
 // witness: internal/workflow/work_session.go | return err == nil && begun.Before(created) → return err == nil && !begun.After(created)
 func TestRecordDeployAttempt_SO11_AnEarlierTasksDeployDoesNotCountForThisOne(t *testing.T) {
 	dir := t.TempDir()
