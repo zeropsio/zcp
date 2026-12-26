@@ -127,7 +127,7 @@ func recipeLeftOutSteps(layout recipe.Layout) []string {
 func recipeToSetSteps(layout recipe.Layout, mate string, environments []appEnvironment) []string {
 	var steps []string
 	for _, tier := range layout.Tiers {
-		var held []map[string][]string
+		var held []map[string]bundle.HeldKeys
 		for _, env := range environments {
 			if env.tier == tier.ImportPath() {
 				held = append(held, env.keys)

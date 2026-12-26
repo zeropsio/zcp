@@ -200,7 +200,7 @@ func revealTestApp() *revealApp {
 // refused, naming the place and the key and where the value is added; names
 // that could not be read refuse nothing, and the note says so, never that
 // the value is there.
-// witness: internal/ops/reveal_proposal.go | if err == nil && !slices.Contains(keys, key) { → if err == nil && len(keys) < 0 {
+// witness: internal/ops/reveal_proposal.go | if err == nil && !slices.Contains(keys.Keys, key) { → if err == nil && len(keys.Keys) < 0 {
 func TestProposeReveal_RVNames_ReadsThePlacesNames(t *testing.T) {
 	t.Parallel()
 	in := RevealInput{Environment: "production", Key: "ADMIN_PASSWORD", Label: "the shop admin's password", Reason: "to sign in to the admin"}

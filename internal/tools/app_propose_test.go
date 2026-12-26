@@ -70,7 +70,7 @@ func appObserveHQ(t *testing.T, environments ...string) (*httptest.Server, func(
 				body = `{"code":"invalid"}`
 				break
 			}
-			body = observeTestWire(t, "variables", `{"projectId":"P_PROD","variables":[{"serviceId":null,"name":null,"keys":["LOG_LEVEL"]},{"serviceId":"S_API","name":"api","keys":["DATABASE_PASSWORD"]}]}`, http.StatusOK)
+			body = observeTestWire(t, "variables", `{"projectId":"P_PROD","variables":[{"serviceId":null,"name":null,"keys":["LOG_LEVEL","MAIL_KEY"],"empty":["MAIL_KEY"]},{"serviceId":"S_API","name":"api","keys":["DATABASE_PASSWORD"]}]}`, http.StatusOK)
 		default:
 			t.Errorf("unexpected observation %q", in.Action)
 		}

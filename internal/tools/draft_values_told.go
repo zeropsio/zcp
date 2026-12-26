@@ -27,7 +27,7 @@ type appEnvironment struct {
 	name, asks string
 	// keys are the variables it holds by service, the project's under "";
 	// nil where they were not read.
-	keys map[string][]string
+	keys map[string]bundle.HeldKeys
 }
 
 // appEnvironmentKinds are the environments an app has, in the order they are
@@ -131,9 +131,10 @@ func (c groupRecipeComposition) valueRow(entry branchEntry, values []toldValue) 
 		}
 		value := values[at]
 		names = cmp.Or(names, value.names)
-		holds, _ := bundle.EnvironmentHolds(env.keys, entry.host, entry.key)
+		// An empty one stays as it is too: HQ writes and asks only for a key the environment lacks.
+		_, lists := bundle.EnvironmentLists(env.keys, entry.host, entry.key)
 		switch {
-		case holds:
+		case lists:
 			keeps = append(keeps, env.name)
 		case value.unset:
 			lacks, asks = append(lacks, env.name), append(asks, env.asks)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
@@ -310,11 +311,13 @@ var errVariablesUnlisted = errors.New("HQ's variable keys do not list the place"
 
 // placeVariables is one place of HQ's `variables` answer
 // (zeropsio/mate-hq:spec/observe.md): the project's own (ServiceID and Name
-// nil) or a service's, with its keys and never a value.
+// nil) or a service's, with its keys and those of them that are empty, never a
+// value. An HQ before that list sends none.
 type placeVariables struct {
 	ServiceID *string  `json:"serviceId"`
 	Name      *string  `json:"name"`
 	Keys      []string `json:"keys"`
+	Empty     []string `json:"empty"`
 }
 
 func (a observedApp) variables(ctx context.Context, projectID string) ([]placeVariables, error) {
@@ -330,33 +333,33 @@ func (a observedApp) variables(ctx context.Context, projectID string) ([]placeVa
 // VariableKeys reads the keys of the place's variables through HQ's
 // observation, which answers keys only: the project's own (serviceID "") or
 // the service's.
-func (a observedApp) VariableKeys(ctx context.Context, projectID, serviceID string) ([]string, error) {
+func (a observedApp) VariableKeys(ctx context.Context, projectID, serviceID string) (bundle.HeldKeys, error) {
 	places, err := a.variables(ctx, projectID)
 	if err != nil {
-		return nil, err
+		return bundle.HeldKeys{}, err
 	}
 	for _, place := range places {
 		if place.ServiceID == nil && serviceID == "" || place.ServiceID != nil && *place.ServiceID == serviceID {
-			return place.Keys, nil
+			return bundle.HeldKeys{Keys: place.Keys, Empty: place.Empty}, nil
 		}
 	}
-	return nil, errVariablesUnlisted
+	return bundle.HeldKeys{}, errVariablesUnlisted
 }
 
 // KeysByName are the keys of every place of an environment by the service's
 // hostname, "" for the project's own: what a tier's values are matched by.
-func (a observedApp) KeysByName(ctx context.Context, projectID string) (map[string][]string, error) {
+func (a observedApp) KeysByName(ctx context.Context, projectID string) (map[string]bundle.HeldKeys, error) {
 	places, err := a.variables(ctx, projectID)
 	if err != nil {
 		return nil, err
 	}
-	keys := make(map[string][]string, len(places))
+	keys := make(map[string]bundle.HeldKeys, len(places))
 	for _, place := range places {
 		name := ""
 		if place.Name != nil {
 			name = *place.Name
 		}
-		keys[name] = place.Keys
+		keys[name] = bundle.HeldKeys{Keys: place.Keys, Empty: place.Empty}
 	}
 	return keys, nil
 }

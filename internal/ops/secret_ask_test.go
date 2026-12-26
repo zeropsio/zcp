@@ -149,26 +149,30 @@ func TestProposeSecretAsk_RefusesWhatIsNotThere(t *testing.T) {
 // could not be read ask as if it were not held.
 // witness: internal/ops/secret_ask.go | err == nil && held { → err != nil && held {
 // witness: internal/ops/secret_ask.go | src.VariableKeys(ctx, projectID, services[i].ID); → src.VariableKeys(ctx, projectID, "");
+// witness: internal/ops/bundle/group_env.go | !hasKey(held[place].Empty, key) → !(false && hasKey(held[place].Empty, key))
+// witness: internal/ops/bundle/group_env.go | if hasKey(held[host].Keys, key) { → if hasKey(held[host].Keys, key) && !hasKey(held[host].Empty, key) {
 // witness: internal/ops/secret_ask.go | names[""], err = src.VariableKeys(ctx, projectID, ""); → _, err = src.VariableKeys(ctx, projectID, "");
 func TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody(t *testing.T) {
 	t.Parallel()
 	project := SecretAskInput{Project: "production", Scope: "project", Key: "AUTH_SECRET", Reason: "r"}
 	service := SecretAskInput{Project: "pStage", Scope: "service", Service: "api", Key: "AUTH_SECRET", Reason: "r"}
 	for _, tt := range []struct {
-		name string
-		in   SecretAskInput
-		keys map[string][]string
-		err  error
-		held bool
+		name        string
+		in          SecretAskInput
+		keys, empty map[string][]string
+		err         error
+		held        bool
 	}{
-		{"the project holds it", project, map[string][]string{"pProd": {"auth_secret"}}, nil, true},
-		{"the service holds it", service, map[string][]string{"sStageApi": {"AUTH_SECRET"}}, nil, true},
-		{"Shared holds it, which the service reads", service, map[string][]string{"pStage": {"AUTH_SECRET"}}, nil, true},
-		{"another service holds it", service, map[string][]string{"sStageWeb": {"AUTH_SECRET"}}, nil, false},
-		{"unread", project, map[string][]string{"pProd": {"AUTH_SECRET"}}, errors.New("refused"), false},
+		{"the project holds it", project, map[string][]string{"pProd": {"auth_secret"}}, nil, nil, true},
+		{"the service holds it", service, map[string][]string{"sStageApi": {"AUTH_SECRET"}}, nil, nil, true},
+		{"Shared holds it, which the service reads", service, map[string][]string{"pStage": {"AUTH_SECRET"}}, nil, nil, true},
+		{"another service holds it", service, map[string][]string{"sStageWeb": {"AUTH_SECRET"}}, nil, nil, false},
+		{"unread", project, map[string][]string{"pProd": {"AUTH_SECRET"}}, nil, errors.New("refused"), false},
+		{"the project holds it empty", project, map[string][]string{"pProd": {"AUTH_SECRET"}}, map[string][]string{"pProd": {"auth_secret"}}, nil, false},
+		{"the service's own empty one hides the Shared one", service, map[string][]string{"sStageApi": {"AUTH_SECRET"}, "pStage": {"AUTH_SECRET"}}, map[string][]string{"sStageApi": {"AUTH_SECRET"}}, nil, false},
 	} {
 		app := newTestApp()
-		app.keys, app.keysErr = tt.keys, tt.err
+		app.keys, app.empty, app.keysErr = tt.keys, tt.empty, tt.err
 		got, err := ProposeSecretAsk(context.Background(), app, tt.in)
 		if err != nil {
 			t.Fatalf("%s: %v", tt.name, err)
@@ -176,7 +180,7 @@ func TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody(t *testing.T) {
 		if held := got.AlreadySet != nil; held != tt.held || held == (got.Requested != nil) || held != strings.Contains(got.NextActions, "nobody was asked") {
 			t.Errorf("%s: %+v, want held %t", tt.name, got, tt.held)
 		}
-		if ofService := tt.keys["sStageApi"] != nil; ofService != strings.Contains(got.NextActions, "a line of api's zerops.yaml") {
+		if ofService := tt.held && tt.keys["sStageApi"] != nil; ofService != strings.Contains(got.NextActions, "a line of api's zerops.yaml") {
 			t.Errorf("%s: %q, want a service's key said to be maybe a declared line", tt.name, got.NextActions)
 		}
 		if ofShared := tt.held && tt.keys["pStage"] != nil; ofShared != strings.Contains(got.NextActions, "a Shared variable there, which api reads too") {

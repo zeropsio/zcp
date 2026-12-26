@@ -203,7 +203,7 @@ func ProposeReveal(ctx context.Context, src AppSource, newID func() string, mate
 		place, serviceID = fmt.Sprintf("%s of %s", s.Name, env.Name), s.ID
 	}
 	keys, err := src.VariableKeys(ctx, env.ProjectID, serviceID)
-	if err == nil && !slices.Contains(keys, key) {
+	if err == nil && !slices.Contains(keys.Keys, key) {
 		return nil, invalid(fmt.Sprintf("%s holds no %s, so there is nothing to show", place, key), revealMissingHint(environment))
 	}
 	result, rerr := revealResult(newID, reason, p, s, summary, params)

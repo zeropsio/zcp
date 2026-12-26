@@ -25,7 +25,8 @@ import (
 // witness: internal/ops/vault_ask.go | _ = rewriteVaultAsk(stateDir, req, now) → _ = ForgetVaultAsk(stateDir, req)
 // witness: internal/tools/env_request.go | ops.MarkVaultAskAnswered(options.stateDir, req, recorded) → _ = ops.ForgetVaultAsk(options.stateDir, req)
 // witness: internal/tools/ask_tell.go | return AskHeldResult{}, errVariablesUnlisted → return AskHeldResult{}, nil
-// witness: internal/tools/ask_tell.go | bundle.EnvironmentHolds(places, asked.Service, asked.Key) → bundle.EnvironmentHolds(map[string][]string{asked.Service: places[asked.Service]}, asked.Service, asked.Key)
+// witness: internal/tools/app_propose.go | keys[name] = bundle.HeldKeys{Keys: place.Keys, Empty: place.Empty} → keys[name] = bundle.HeldKeys{Keys: place.Keys}
+// witness: internal/tools/ask_tell.go | bundle.EnvironmentHolds(places, asked.Service, asked.Key) → bundle.EnvironmentHolds(map[string]bundle.HeldKeys{asked.Service: places[asked.Service]}, asked.Service, asked.Key)
 func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
 	const key = "KIOSK_GOOGLE_CLIENT_ID"
 	fake, _ := appObserveHQ(t)
@@ -49,6 +50,7 @@ func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
 		{"an environment's", AskedValue{Key: "log_level", Environment: "P_PROD"}, true, false},
 		{"an environment service's", AskedValue{Key: "DATABASE_PASSWORD", Service: "api", Environment: "P_PROD"}, true, false},
 		{"a Shared one the service reads too", AskedValue{Key: "LOG_LEVEL", Service: "api", Environment: "P_PROD"}, true, false},
+		{"an environment's with no value", AskedValue{Key: "mail_key", Environment: "P_PROD"}, false, false},
 		{"neither the service's nor Shared", AskedValue{Key: "OTHER", Service: "api", Environment: "P_PROD"}, false, false},
 		{"a key too long for its own label", AskedValue{Key: "OTHER_" + strings.Repeat("LONG_", 13) + "KEY"}, false, false},
 		{"a service not listed", AskedValue{Key: "LOG_LEVEL", Service: "web", Environment: "P_PROD"}, false, true},

@@ -36,7 +36,8 @@ func TestWhere_WGAsks_NamesTheValuesThatStillWait(t *testing.T) {
 			starts + "Shared/SHOP_EMAIL, Shared/SHOP_PASSWORD. One they said no to in the chat, now or earlier, you close yourself (zerops_env action=\"withdraw\" project=true key=\"SHOP_EMAIL\")"},
 		{"a service's own", []ops.VaultAsk{api}, nil, starts + "api/STRIPE_KEY. One they said no to in the chat, now or earlier, you close yourself (zerops_env action=\"withdraw\" serviceHostname=\"api\" key=\"STRIPE_KEY\")"},
 		{"declined", []ops.VaultAsk{declined}, nil, ""},
-		{"saved", []ops.VaultAsk{shared("SHOP_EMAIL")}, []platform.ProjectEnvVar{{ID: "e1", Key: "SHOP_EMAIL"}}, ""},
+		{"saved", []ops.VaultAsk{shared("SHOP_EMAIL")}, []platform.ProjectEnvVar{{ID: "e1", Key: "SHOP_EMAIL", Content: "a@b.c"}}, ""},
+		{"saved with no value", []ops.VaultAsk{shared("SHOP_EMAIL")}, []platform.ProjectEnvVar{{ID: "e1", Key: "SHOP_EMAIL"}}, starts + "Shared/SHOP_EMAIL"},
 		{"none asked", nil, nil, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

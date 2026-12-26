@@ -79,18 +79,19 @@ func TestDraftValues_DVAbsent_AValueNamingWhatStageLacksIsAskedForInWords(t *tes
 }
 
 // toldEnvironments are Stage A, Stage B and Production, each holding the
-// Shared keys held names under it.
+// Shared keys held names under it, empty: one with no value stays as it is too.
 func toldEnvironments(held map[string][]string) []appEnvironment {
 	environments, _ := namedEnvironments([]ops.AppEnvironment{
 		{Kind: ops.AppEnvironmentStage, Name: "A"}, {Kind: ops.AppEnvironmentStage, Name: "B"}, {Kind: ops.AppEnvironmentProduction, Name: "Live"},
 	})
 	for i, name := range []string{"A", "B", "Production"} {
-		environments[i].keys = map[string][]string{"": held[name]}
+		environments[i].keys = map[string]bundle.HeldKeys{"": {Keys: held[name], Empty: held[name]}}
 	}
 	return environments
 }
 
-// witness: internal/tools/draft_values_told.go | 		case holds: → 		case holds && false:
+// witness: internal/tools/draft_values_told.go | 		case lists: → 		case lists && false:
+// witness: internal/tools/draft_values_told.go | _, lists := bundle.EnvironmentLists( → lists, _ := bundle.EnvironmentHolds(
 // witness: internal/tools/draft_values_told.go | 			if len(made) > 1 { → 			if false {
 func TestDraftValues_DVHeldThere_AnEnvironmentsOwnValueIsNotAskedFor(t *testing.T) {
 	t.Parallel()

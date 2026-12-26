@@ -59,6 +59,14 @@ func TestEnvRequest_Answers(t *testing.T) {
 			want: EnvRequestResult{Label: label, Why: purpose, Key: "MAIL_FROM", Scope: EnvRequestScopeService, ServiceHostname: "api", AlreadySet: true, HeldID: "s1", HeldChanged: heldAt},
 		},
 		{
+			name: "service, a plain row with no value is not set", hostname: "api", key: "MAIL_REPLY_TO",
+			want: EnvRequestResult{Label: label, Why: purpose, Key: "MAIL_REPLY_TO", Scope: EnvRequestScopeService, ServiceHostname: "api"},
+		},
+		{
+			name: "service, a sensitive row reads empty and is set", hostname: "api", key: "MAIL_PASSWORD",
+			want: EnvRequestResult{Label: label, Why: purpose, Key: "MAIL_PASSWORD", Scope: EnvRequestScopeService, ServiceHostname: "api", Sensitive: true, AlreadySet: true, HeldID: "s3", HeldChanged: heldAt},
+		},
+		{
 			name: "project wins over a hostname", hostname: "api", project: true, key: "MAIL_FROM",
 			want: EnvRequestResult{Label: label, Why: purpose, Key: "MAIL_FROM", Scope: EnvRequestScopeShared},
 		},
@@ -69,7 +77,8 @@ func TestEnvRequest_Answers(t *testing.T) {
 			mock := platform.NewMock().
 				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1"}}).
 				WithProjectEnv([]platform.ProjectEnvVar{{ID: "p1", Key: "OPENAI_API_KEY", Content: "sk-live", Sensitive: true, LastUpdate: heldAt}}).
-				WithServiceEnv("svc-1", []platform.ServiceEnvVar{{ID: "s1", Key: "MAIL_FROM", Content: "a@b.c", Type: platform.ServiceEnvUser, LastUpdate: heldAt}})
+				WithServiceEnv("svc-1", []platform.ServiceEnvVar{{ID: "s1", Key: "MAIL_FROM", Content: "a@b.c", Type: platform.ServiceEnvUser, LastUpdate: heldAt},
+					{ID: "s2", Key: "MAIL_REPLY_TO", Type: platform.ServiceEnvUser, LastUpdate: heldAt}, {ID: "s3", Key: "MAIL_PASSWORD", Sensitive: true, Type: platform.ServiceEnvUser, LastUpdate: heldAt}})
 
 			got, err := EnvRequest(context.Background(), mock, "proj-1", EnvRequestInput{Hostname: tt.hostname, Project: tt.project, Key: tt.key, Label: label, Why: purpose, Sensitive: tt.sensitive})
 			if err != nil {

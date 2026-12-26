@@ -182,11 +182,11 @@ func ProposeSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*S
 	return &SecretAskResult{Requested: &ask, NextActions: secretAskWords(ask)}, nil
 }
 
-// environmentHolds reports whether the environment projectID holds key for the
+// environmentHolds reports whether the environment projectID holds a value under key for the
 // service hostname, or for the project with "" (bundle.EnvironmentHolds). The
 // service's own keys are read first: one found there settles it.
 func environmentHolds(ctx context.Context, src AppSource, projectID, hostname, key string) (held, shared bool, err error) {
-	names := map[string][]string{}
+	names := map[string]bundle.HeldKeys{}
 	if hostname != "" {
 		services, err := src.Services(ctx, projectID)
 		if err != nil {
@@ -199,8 +199,9 @@ func environmentHolds(ctx context.Context, src AppSource, projectID, hostname, k
 		if names[hostname], err = src.VariableKeys(ctx, projectID, services[i].ID); err != nil {
 			return false, false, err
 		}
-		if own, _ := bundle.EnvironmentHolds(names, hostname, key); own {
-			return true, false, nil
+		if _, own := bundle.EnvironmentLists(names, hostname, key); own {
+			held, _ := bundle.EnvironmentHolds(names, hostname, key)
+			return held, false, nil
 		}
 	}
 	if names[""], err = src.VariableKeys(ctx, projectID, ""); err != nil {

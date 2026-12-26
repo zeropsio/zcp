@@ -16,12 +16,13 @@ import (
 )
 
 // TestRecipeToSetSteps_RPToSet_AsksOnlyForWhatTheEnvironmentLacks: the
-// person has set production's LOG_LEVEL and api's DATABASE_PASSWORD, so
-// Small Production's step asks for SMTP_PASSWORD alone; HQ reads none of
+// person has set production's LOG_LEVEL and api's DATABASE_PASSWORD, and
+// MAIL_KEY stands there empty, so Small Production's step asks for it and
+// SMTP_PASSWORD alone; HQ reads none of
 // stage's keys, so Stage's step keeps every value; a tier whose values are
 // all held, api's own LOG_LEVEL by the Shared one it reads, asks for nothing.
 // witness: internal/ops/bundle/group_env.go | if len(held) == 0 || slices.ContainsFunc(held, lacks) { → if true || slices.ContainsFunc(held, lacks) {
-// witness: internal/ops/bundle/group_env.go | return in(""), in("") → return false, false
+// witness: internal/ops/bundle/group_env.go | return "", hasKey(held[""].Keys, key) → return "", false
 func TestRecipeToSetSteps_RPToSet_AsksOnlyForWhatTheEnvironmentLacks(t *testing.T) {
 	// non-parallel: the Mate's identity and profile are the process environment.
 	fake, asked := appObserveHQ(t)
@@ -34,6 +35,7 @@ func TestRecipeToSetSteps_RPToSet_AsksOnlyForWhatTheEnvironmentLacks(t *testing.
 		{Key: "LOG_LEVEL"},
 		{Owner: `runtime "api"`, Host: "api", Key: "DATABASE_PASSWORD"},
 		{Owner: `runtime "api"`, Host: "api", Key: "SMTP_PASSWORD"},
+		{Key: "MAIL_KEY"},
 	}}
 	steps := recipeToSetSteps(recipe.Layout{Tiers: []recipe.Tier{stage, production}}, "shop - Ana", recipeEnvironments(context.Background(), app))
 	if len(steps) != 2 {
@@ -42,7 +44,7 @@ func TestRecipeToSetSteps_RPToSet_AsksOnlyForWhatTheEnvironmentLacks(t *testing.
 	if !strings.HasPrefix(steps[0], `Stage — Set before this environment can work: DATABASE_PASSWORD in runtime "api".`) {
 		t.Errorf("Stage's step = %q, want every value kept while stage's keys are unread", steps[0])
 	}
-	if !strings.HasPrefix(steps[1], `Small Production — Set before this environment can work: SMTP_PASSWORD in runtime "api".`) {
+	if !strings.HasPrefix(steps[1], `Small Production — Set before this environment can work: MAIL_KEY in the project; SMTP_PASSWORD in runtime "api".`) {
 		t.Errorf("Small Production's step = %q, want only the value production lacks", steps[1])
 	}
 
@@ -59,7 +61,7 @@ func TestRecipeToSetSteps_RPToSet_AsksOnlyForWhatTheEnvironmentLacks(t *testing.
 	}
 }
 
-// witness: internal/ops/bundle/group_env.go | slices.ContainsFunc(held, lacks) → !slices.ContainsFunc(held, func(keys map[string][]string) bool { return !lacks(keys) })
+// witness: internal/ops/bundle/group_env.go | slices.ContainsFunc(held, lacks) → !slices.ContainsFunc(held, func(keys map[string]HeldKeys) bool { return !lacks(keys) })
 func TestRecipeToSetSteps_RPToSetEach_AValueOneStageLacksIsAsked(t *testing.T) {
 	// non-parallel: the Mate's identity and profile are the process environment.
 	keys := map[string]string{"P_ONE": `["BOTH","ONLY_ONE"]`, "P_TWO": `["both"]`}
@@ -88,11 +90,11 @@ func TestRecipeToSetSteps_RPToSetEach_AValueOneStageLacksIsAsked(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/bundle/group_env.go | return strings.EqualFold(name, key) → return name == key
+// witness: internal/ops/bundle/group_env.go | return strings.EqualFold(name, key) }) → return name == key })
 func TestRecipeToSetSteps_RPToSetCase_AHeldKeyMatchesCaseAside(t *testing.T) {
 	t.Parallel()
 	tier := recipe.Tier{Index: 4, Title: "Small Production", ToSet: []recipe.Unset{{Key: "SMTP_PASSWORD"}}}
-	if got := bundle.UnsetStep(tier, "shop - Ana", []map[string][]string{{"": {"smtp_password"}}}); got != "" {
+	if got := bundle.UnsetStep(tier, "shop - Ana", []map[string]bundle.HeldKeys{{"": {Keys: []string{"smtp_password"}}}}); got != "" {
 		t.Errorf("step = %q, want none: production holds the key, cased its own way", got)
 	}
 }

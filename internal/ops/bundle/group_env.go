@@ -526,10 +526,10 @@ func unsetSecrets(unset []unsetValue, mate string) string {
 // tier's header says them to whoever creates the environment, the agent asks
 // for each once the application lists it. mate names the Mate they were set
 // by hand in.
-func UnsetStep(tier recipe.Tier, mate string, held []map[string][]string) string {
+func UnsetStep(tier recipe.Tier, mate string, held []map[string]HeldKeys) string {
 	var unset []unsetValue
 	for _, u := range tier.ToSet {
-		lacks := func(keys map[string][]string) bool { holds, _ := EnvironmentHolds(keys, u.Host, u.Key); return !holds }
+		lacks := func(keys map[string]HeldKeys) bool { holds, _ := EnvironmentHolds(keys, u.Host, u.Key); return !holds }
 		if len(held) == 0 || slices.ContainsFunc(held, lacks) {
 			unset = append(unset, unsetValue{owner: u.Owner, host: u.Host, key: u.Key, names: u.Names, beside: u.Beside})
 		}
@@ -541,19 +541,33 @@ func UnsetStep(tier recipe.Tier, mate string, held []map[string][]string) string
 	return fmt.Sprintf("%s — %s Once the application lists that environment (zerops_observe action=environments), ask the person for each with zerops_propose_env secret=true.", tier.Title, line)
 }
 
-// EnvironmentHolds reports whether an environment holds key for its service
-// host, or for its project with "": the service's own, or a Shared one, which
-// a service reads too (shared) and one of its own would replace for it. held
-// is the environment's keys by hostname, "" for the Shared ones, matched case
-// aside as the platform compares keys. Every "is it set there" asks this.
-func EnvironmentHolds(held map[string][]string, host, key string) (holds, shared bool) {
-	in := func(place string) bool {
-		return slices.ContainsFunc(held[place], func(name string) bool { return strings.EqualFold(name, key) })
+// HeldKeys are the keys of the variables one place holds, never a value.
+// Empty are those of them that stand there with no value.
+type HeldKeys struct{ Keys, Empty []string }
+
+// EnvironmentHolds reports whether an environment holds a value under key for
+// its service host, or for its project with "": the service's own, or a Shared
+// one, which a service reads too (shared). An empty one is no value, and a
+// service's own empty one hides the Shared one from it. Every "is it set
+// there" asks this.
+func EnvironmentHolds(held map[string]HeldKeys, host, key string) (holds, shared bool) {
+	place, lists := EnvironmentLists(held, host, key)
+	return lists && !hasKey(held[place].Empty, key), lists && place != host
+}
+
+// EnvironmentLists reports the place whose key the service host reads, "" for
+// the Shared variables, and whether there is one, with a value or without. held
+// is the environment's keys by hostname, matched case aside as the platform
+// compares keys.
+func EnvironmentLists(held map[string]HeldKeys, host, key string) (place string, lists bool) {
+	if hasKey(held[host].Keys, key) {
+		return host, true
 	}
-	if in(host) {
-		return true, false
-	}
-	return in(""), in("")
+	return "", hasKey(held[""].Keys, key)
+}
+
+func hasKey(names []string, key string) bool {
+	return slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(name, key) })
 }
 
 // joinAnd joins words as a sentence lists them: `A`, `A and B`, `A, B and C`.

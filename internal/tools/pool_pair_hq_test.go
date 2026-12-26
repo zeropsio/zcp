@@ -785,8 +785,8 @@ func (a productionApp) Services(context.Context, string) ([]platform.ServiceStac
 	return a.services, nil
 }
 
-func (a productionApp) VariableKeys(context.Context, string, string) ([]string, error) {
-	return nil, errors.New("no variables are read here")
+func (a productionApp) VariableKeys(context.Context, string, string) (bundle.HeldKeys, error) {
+	return bundle.HeldKeys{}, errors.New("no variables are read here")
 }
 
 // witness: internal/tools/hq_recipe_taken_out.go | case svc.Status.Is(platform.ServiceStatusStopped, → case svc.Status.Is(platform.ServiceStatusActive,
