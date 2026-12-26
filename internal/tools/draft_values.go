@@ -42,16 +42,30 @@ import (
 const draftValuesBound = time.Minute
 
 // draftCarriesTrailer names, on the commit that brings them, the values zcp
-// wrote for the Draft as <service>/<KEY>, the project's under draftProject,
-// and the managed services it added by hostname alone, carriesNone where it
+// wrote for the Draft as <service>/<KEY>, the project's under draftProject and
+// those of a service of that name under draftProjectService, and the managed
+// services it added by hostname alone, carriesNone where it
 // brings none. Every commit zcp writes to a Draft's tiers bears it: it is how a
 // later hand-over tells zcp's commits from a person's or the agent's, whose
 // author is the same.
 const (
 	draftCarriesTrailer = "Zcp-Carries: "
 	draftProject        = "project"
+	draftProjectService = "service:project"
 	carriesNone         = "-"
 )
+
+// carried is e as the trailer names it (draftCarriesTrailer).
+func (e branchEntry) carried() string {
+	if e.key == "" {
+		return e.host
+	}
+	host := cmp.Or(e.host, draftProject)
+	if e.host == draftProject {
+		host = draftProjectService
+	}
+	return host + "/" + e.key
+}
 
 // zcpTierMessage is message on a commit of zcp's own to a Draft's tiers,
 // carrying carries.
@@ -174,7 +188,7 @@ func (d draftValues) carry(ctx context.Context, deps ops.LeaseDeps, httpClient o
 	if err != nil {
 		return valuesUnread("the zerops.yaml main of the app's repositories holds", err), nil
 	}
-	wrote := draftWrite{files: map[string]string{}, brought: map[string]bool{}, services: map[string]bool{}, drawn: map[string]bool{}}
+	wrote := draftWrite{files: map[string]string{}, brought: map[branchEntry]bool{}, services: map[string]bool{}, drawn: map[branchEntry]bool{}}
 	for i := range tiers.of {
 		if err := wrote.tier(comp, tiers.of[i], names); err != nil {
 			return valuesUnread("the recipe repository's tiers", err), nil
@@ -451,8 +465,11 @@ func draftBrought(commits []hq.BranchCommit) (brought map[string][]string, servi
 					}
 					continue
 				}
-				if host == draftProject {
+				switch host {
+				case draftProject:
 					host = ""
+				case draftProjectService:
+					host = draftProject
 				}
 				if !slices.Contains(brought[host], key) {
 					brought[host] = append(brought[host], key)
@@ -908,10 +925,10 @@ func forkPoint(ctx context.Context, scratch *hq.Scratch, branch string) (string,
 type draftWrite struct {
 	files          map[string]string
 	edits, unwired []string
-	brought        map[string]bool
+	brought        map[branchEntry]bool
 	services       map[string]bool
 	// drawn are those of brought whose value each environment draws anew.
-	drawn map[string]bool
+	drawn map[branchEntry]bool
 	// left is each entry the Draft would bring that someone took out of its
 	// tier on the branch, as the answer names it.
 	left []string
@@ -1080,13 +1097,13 @@ func (w *draftWrite) tier(comp groupRecipeComposition, t valueTier, names draftN
 			if !bundle.TierHoldsValue(edited.body, host, key) {
 				continue
 			}
-			entry := cmp.Or(host, draftProject) + "/" + key
+			entry := branchEntry{host, key}
 			w.brought[entry] = true
 			if strings.Contains(bundle.TierVaultValue(edited.body, host, key), "<@") {
 				w.drawn[entry] = true
 				continue
 			}
-			told := toldValue{entry: branchEntry{host, key}, tier: t.path, unset: host == "" && slices.Contains(byHand, key)}
+			told := toldValue{entry: entry, tier: t.path, unset: host == "" && slices.Contains(byHand, key)}
 			if at := slices.IndexFunc(comp.tierToSet[t.path], func(u recipe.Unset) bool { return u.Host == host && u.Key == key }); told.unset && at >= 0 {
 				told.names = comp.tierToSet[t.path][at].Names
 			}
@@ -1128,7 +1145,7 @@ func (w *draftWrite) managed(t valueTier, edited *recipeServiceTier, names draft
 	for _, host := range t.brought {
 		if names.carriesService(t, withoutTierService(edited.body, host), host) {
 			edited.added = append(edited.added, host)
-			w.brought[host] = true
+			w.brought[branchEntry{host: host}] = true
 			continue
 		}
 		body, err := bundle.RemoveTierService(edited.body, host)
@@ -1148,7 +1165,7 @@ func (w *draftWrite) managed(t valueTier, edited *recipeServiceTier, names draft
 		}
 		edited.body = body
 		edited.added = append(edited.added, host)
-		w.brought[host] = true
+		w.brought[branchEntry{host: host}] = true
 	}
 	return nil
 }
@@ -1176,13 +1193,13 @@ func withoutTierService(body, host string) string {
 // proposes nothing but managed services the Draft now brings (brought): a
 // person is asked once for one piece of work. Its line says so, "" when there
 // is none; one a person or the agent edited stays.
-func withdrawCarriedProposal(ctx context.Context, comp groupRecipeComposition, brought map[string]bool) string {
+func withdrawCarriedProposal(ctx context.Context, comp groupRecipeComposition, brought map[branchEntry]bool) string {
 	open := openRecipeChange(comp.state)
 	if open == nil || open.Title == nil {
 		return ""
 	}
 	hosts := recipeTitleHosts(*open.Title)
-	if len(hosts) == 0 || slices.ContainsFunc(hosts, func(host string) bool { return !brought[host] }) {
+	if len(hosts) == 0 || slices.ContainsFunc(hosts, func(host string) bool { return !brought[branchEntry{host: host}] }) {
 		return ""
 	}
 	written, err := writeRecipeChange(ctx, comp, open, *open.Title, "recipe: "+strings.Join(hosts, ", ")+" withdrawn, a Draft brings it",
@@ -1199,8 +1216,8 @@ func withdrawCarriedProposal(ctx context.Context, comp groupRecipeComposition, b
 func (w *draftWrite) carried() []string {
 	keys := map[string]bool{}
 	for entry := range w.brought {
-		if _, key, ok := strings.Cut(entry, "/"); ok {
-			keys[key] = true
+		if entry.key != "" {
+			keys[entry.key] = true
 		}
 	}
 	return slices.Sorted(maps.Keys(keys))
@@ -1225,8 +1242,13 @@ func (w *draftWrite) message() string {
 	case len(w.brought) == 0:
 		return zcpTierMessage("Take what the Draft brought out of the app's environments\n\nThe Draft's code no longer names it.")
 	}
+	carries := make([]string, 0, len(w.brought))
+	for entry := range w.brought {
+		carries = append(carries, entry.carried())
+	}
+	slices.Sort(carries)
 	return zcpTierMessage("Bring what the Draft needs to the app's environments\n\n"+strings.TrimSpace(strings.Join(w.edits, "\n")+"\n"+strings.TrimSpace(mended+"\n"+returned)),
-		slices.Sorted(maps.Keys(w.brought))...)
+		carries...)
 }
 
 // words is what the hand-over's answer says of what the Draft brings (brings),
@@ -1239,13 +1261,13 @@ func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers, co
 			line += " A secret drawn at random is drawn anew in each."
 		}
 		fromDev := map[[2]string][]string{}
-		for _, held := range slices.Sorted(maps.Keys(w.brought)) {
+		for _, held := range slices.SortedFunc(maps.Keys(w.brought), compareEntries) {
 			if w.drawn[held] {
 				continue
 			}
-			host, key, _ := strings.Cut(held, "/")
-			if dev := comp.devHolding(branchEntry{host, key}); dev != "" {
-				fromDev[[2]string{dev, host}] = append(fromDev[[2]string{dev, host}], key)
+			if dev := comp.devHolding(held); dev != "" {
+				half := [2]string{dev, held.host}
+				fromDev[half] = append(fromDev[half], held.key)
 			}
 		}
 		var more strings.Builder

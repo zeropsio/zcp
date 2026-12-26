@@ -767,3 +767,37 @@ func TestDraftValues_DVRepo_AServicesVariableFollowsTheCodeOfItsOwnRepository(t 
 		t.Errorf("asked for %+v, want %+v: main reads web's alone, the Draft brings app's", got.Tiers[0].ToSet, want)
 	}
 }
+
+// witness: internal/tools/draft_values.go | if e.host == draftProject { → if false {
+func TestDraftValues_DVHostProject_AServiceNamedProjectIsNotTheProject(t *testing.T) {
+	t.Parallel()
+	lab := newRecipeLab(t)
+	lab.hq.seed(hq.RecipeRepo)
+	project := workerStage
+	project.ID, project.Name = "svc-projectstage", "projectstage"
+	if outcome := lab.proposeRecipe(addWorkerAs(t, lab, project)); outcome.Change != 1 {
+		t.Fatalf("the first recipe was not proposed: %+v", outcome)
+	}
+	lab.hq.mergeChange(hq.RecipeRepo, 1)
+	client := recipeReconcileClient(project).
+		WithProjectEnv([]platform.ProjectEnvVar{{Key: "SITE_NAME", Content: "Shop", Type: platform.ProjectEnvUser}}).
+		WithServiceEnv("svc-projectstage", []platform.ServiceEnvVar{{Key: "RETURN_DAYS", Content: "30", Type: platform.ServiceEnvUser}})
+	stage := hq.RecipeTierPaths[hq.RecipeTierStage]
+	main := lab.hq.recipeFiles("main")[stage]
+	lab.pushBranch("words", map[string]string{"returns.js": "days(process.env.RETURN_DAYS, process.env.SITE_NAME)\n"})
+	if _, text, isError := lab.openChangeFrom("words", "Take returns"); isError {
+		t.Fatal(text)
+	}
+
+	lab.handOverWith(client)
+
+	body := lab.hq.recipeFiles("words")[stage]
+	if got := bundle.TierVaultValue(body, "project", "RETURN_DAYS"); got != "30" || !bundle.TierHoldsValue(body, "", "SITE_NAME") {
+		t.Fatalf("Stage's service project has RETURN_DAYS %q, want 30, and the project SITE_NAME:\n%s", got, body)
+	}
+	lab.pushBranch("words", map[string]string{"returns.js": "\n"})
+	lab.handOverWith(client)
+	if body := lab.hq.recipeFiles("words")[stage]; body != main {
+		t.Errorf("the Draft names neither any more, its branch holds:\n%s", body)
+	}
+}

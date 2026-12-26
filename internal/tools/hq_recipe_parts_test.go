@@ -67,18 +67,24 @@ const labWorkerSetup = "  - setup: worker\n    run:\n      base: nodejs@22\n    
 // recorded and on main, running in the project.
 func addWorker(t *testing.T, lab *hqLab) platform.Client {
 	t.Helper()
+	return addWorkerAs(t, lab, workerStage)
+}
+
+// addWorkerAs is addWorker with the worker's stage as given.
+func addWorkerAs(t *testing.T, lab *hqLab, stage platform.ServiceStack) platform.Client {
+	t.Helper()
 	lab.hq.landOnMain("appdev", map[string]string{"zerops.yaml": setupsYAML("prod", "worker")})
 	// The Mate's checkout follows main, so a branch cut from it holds them.
 	if out, err := lab.devGit().ExecSSH(t.Context(), "appdev", "cd /var/www && git pull -q --ff-only origin main"); err != nil {
 		t.Fatalf("follow main: %v\n%s", err, out)
 	}
 	if err := workflow.UpdateServiceMeta(lab.stateDir, "appdev", func(m *workflow.ServiceMeta) error {
-		m.Stages = append(m.Stages, topology.StageRef{Hostname: "workerstage", SetupName: "worker"})
+		m.Stages = append(m.Stages, topology.StageRef{Hostname: stage.Name, SetupName: "worker"})
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return recipeReconcileClient(workerStage)
+	return recipeReconcileClient(stage)
 }
 
 // proposeService is the agent's group-recipe service=host over the lab.
