@@ -207,8 +207,9 @@ passed its check, or on which a release succeeded, so a commit whose run was
 cancelled by a newer push, or whose check was skipped or red, stays in the next
 range. A case that a push inside the range ended with and the range's last commit
 lacks needs a drop trailer, though neither end holds it. The check also runs when
-a push reuses a verdict and when a release checks a commit in full. A commit whose
-runs cannot be read counts as an unproven push. If no commit among the last 200
+a push reuses a verdict and when a release checks a commit in full. A push
+counts from its CI run or from the branch's push log, and a commit for which either
+cannot be read counts as an unproven push. If no commit among the last 200
 first-parent commits is proven, the range starts 200 commits back.
 Decision: A push never proves less than every commit since the last passed witness check, and an unreadable lookup widens the range, never shrinks it or drops a push from it.
 

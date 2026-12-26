@@ -27,9 +27,11 @@ if (verb === 'view') {
 if (verb === 'delete') delete state.releases[tag];
 if (verb === 'create') state.releases[tag] = 'draft';
 if (verb === 'upload') state.assets = rest.slice(1).filter(arg => arg.startsWith('./'));
+if (process.argv[2] === 'api') console.log(state.latest);
 if (verb === 'list') console.log(Object.keys(state.releases).filter(name => state.releases[name] === 'published').join('\\n'));
 if (verb === 'edit') {
-  if (state.meanwhile) { state.releases[state.meanwhile] = 'published'; state.latest = state.meanwhile; delete state.meanwhile; }
+  const newer = state.meanwhile?.shift();
+  if (newer) { state.releases[newer] = 'published'; state.latest = newer; }
   if (has('--draft=false')) state.releases[tag] = 'published';
   if (has('--latest') || has('--latest=true')) state.latest = tag;
 }
@@ -75,9 +77,19 @@ test('A manual patch of the newest version becomes Latest', t => {
 });
 
 test('A newer version published between the read and the publication keeps Latest', t => {
-  const result = publish(t, 'v9.724.1', { releases: published('v9.724.0'), latest: 'v9.724.0', meanwhile: 'v9.725.0' });
+  const result = publish(t, 'v9.724.1', { releases: published('v9.724.0'), latest: 'v9.724.0', meanwhile: ['v9.725.0'] });
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual([result.releases['v9.724.1'], result.latest], ['published', 'v9.725.0']);
+});
+
+test('A version published while Latest is handed over gets it', t => {
+  const result = publish(t, 'v9.724.1', { releases: published('v9.724.0'), latest: 'v9.724.0', meanwhile: ['v9.725.0', 'v9.726.0'] });
+  assert.equal(result.latest, 'v9.726.0');
+});
+
+test('A re-run finishes a handover of Latest that failed', t => {
+  const result = publish(t, 'v9.724.1', { releases: published('v9.724.1', 'v9.725.0'), latest: 'v9.724.1' });
+  assert.deepEqual([result.status, result.latest], [0, 'v9.725.0']);
 });
 
 test('A halted newer version, a pre-release, does not keep the next one from Latest', t => {
@@ -97,5 +109,5 @@ test('A re-run makes a draft again and leaves a published release as it is', t =
   const redone = publish(t, 'v9.725.0', { releases: { 'v9.725.0': 'draft' } });
   assert.deepEqual([redone.releases['v9.725.0'], redone.latest], ['published', 'v9.725.0']);
   const kept = publish(t, 'v9.724.0', { releases: published('v9.724.0', 'v9.725.0'), latest: 'v9.725.0' });
-  assert.deepEqual([kept.status, kept.calls, kept.latest], [0, ['view'], 'v9.725.0']);
+  assert.deepEqual([kept.status, kept.releases['v9.724.0'], kept.latest], [0, 'published', 'v9.725.0']);
 });

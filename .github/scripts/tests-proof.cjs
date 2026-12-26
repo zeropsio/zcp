@@ -15,14 +15,15 @@ function isMainTestsRun(run, repo, sha) {
     run.head_branch === 'main' && run.head_repository?.full_name === `${repo.owner}/${repo.repo}`;
 }
 
-// testedDigest reads the corpus digest of the run's newest preparation. A re-run of failed jobs
-// alone tests the archive of an earlier attempt.
+// testedDigest reads the corpus digest of the last preparation up to the run's attempt: a re-run of
+// failed jobs alone tests the archive of an earlier attempt.
 async function testedDigest(github, repo, run) {
   const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
     ...repo, run_id: run.id, per_page: 100,
   });
   const corpora = artifacts.map(item => CORPUS.exec(item.name))
-    .filter(match => match && match[1] === run.head_sha && match[2] === String(run.id));
+    .filter(match => match && match[1] === run.head_sha && match[2] === String(run.id) &&
+      Number(match[3]) <= (run.run_attempt ?? 1));
   return corpora.sort((a, b) => b[3] - a[3])[0]?.[4];
 }
 
@@ -42,7 +43,7 @@ async function requireTests(github, repo, sha, digest, { wait = ms => new Promis
     const going = runs.find(item => item.status !== 'completed');
     if (!going && green.length) {
       throw new Error(`Tests of ${sha} did not test the knowledge corpus ${digest} of this release: ` +
-        `${green[0].html_url}. Release a newer commit of main`);
+        `${green[0].html_url}. Release a newer commit of main, or re-run all jobs of these Tests and then of this release`);
     }
     if (!going && runs.length) throw new Error(`Tests of ${sha} ended ${runs[0].conclusion}: ${runs[0].html_url}`);
     if (now() >= deadline) {

@@ -19,6 +19,20 @@ async function pushRuns(github, repo, sha, branch) {
     ['push', 'workflow_dispatch'].includes(run.event) && own(run, repo));
 }
 
+// pushTips lists the commits the branch's newest pushes started from and ended on: a push can lack a
+// run in the listing. 300 pushes reach past the 200 commits of the walk.
+async function pushTips(github, repo, branch) {
+  let read = 0;
+  const pushes = await github.paginate('GET /repos/{owner}/{repo}/activity', {
+    ...repo, ref: `refs/heads/${branch}`, per_page: 100,
+  }, (response, done) => {
+    read += response.data.length;
+    if (read >= 300) done();
+    return response.data;
+  });
+  return new Set(pushes.flatMap(push => [push.before, push.after]));
+}
+
 async function witnessPassed(github, repo, run) {
   const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
     ...repo, run_id: run.id, filter: 'all', per_page: 100,
@@ -41,12 +55,18 @@ async function witnessRange(github, repo, { ancestors, tags, branch, warn }) {
   const pushes = [];
   const tagged = new Set(tags);
   const walked = ancestors.slice(0, -1);
+  let tips;
+  try {
+    tips = await pushTips(github, repo, branch);
+  } catch (error) {
+    warn(`Every commit of the witness range counts as a push, because the pushes of ${branch} cannot be read: ${error.message}`);
+  }
   for (const sha of walked) {
     let push = true;
     try {
       if (tagged.has(sha) && await released(github, repo, sha)) return { base: sha, pushes };
       const runs = await pushRuns(github, repo, sha, branch);
-      push = runs.length > 0;
+      push = !tips || tips.has(sha) || runs.length > 0;
       for (const run of runs) {
         if (await witnessPassed(github, repo, run)) return { base: sha, pushes };
       }

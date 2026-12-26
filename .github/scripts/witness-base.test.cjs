@@ -11,10 +11,16 @@ const releaseOf = (sha, conclusion) => ({ id: 0, head_sha: sha, head_branch: 'v1
   head_repository: { full_name: 'zeropsio/zcp' }, status: 'completed', conclusion });
 
 // unreadable: the commits whose CI runs cannot be listed; a run whose jobs are an Error answers it.
-function api({ runs = [], releases = [], jobs = {}, unreadable = [], error }) {
+// activity: the branch's pushes as [before, after], or the Error their listing answers.
+function api({ runs = [], releases = [], jobs = {}, unreadable = [], activity = [], error }) {
   const reads = [];
   const github = { rest: { actions: { listWorkflowRuns: 'runs', listJobsForWorkflowRun: 'jobs' } },
     paginate: async (method, params) => {
+      if (method === 'GET /repos/{owner}/{repo}/activity') {
+        assert.equal(params.ref, 'refs/heads/main');
+        if (error || activity instanceof Error) throw new Error((error ?? activity).message);
+        return activity.map(([before, after]) => ({ before, after }));
+      }
       if (error && reads.length >= (error.after ?? 0)) throw new Error(error.message);
       reads.push(method === 'runs' ? params.workflow_id : method);
       if (method === 'runs' && params.workflow_id === 'release.yml') {
@@ -60,6 +66,19 @@ test('A witness check that passed before its run was cancelled proves its range'
   const result = await range({ runs: [runOf(1, A, { conclusion: 'cancelled' })], jobs: { 1: [witness('success')] } });
   assert.deepEqual([result.base, result.pushes], [A, []]);
   assert.deepEqual(result.reads, ['ci.yml', 'jobs'], 'the walk stops at the first proven ancestor');
+});
+
+test('A push whose CI run is missing from the listing is still a push of the range', async () => {
+  for (const activity of [[[P, A]], [[A, 'b'.repeat(40)]]]) {
+    const result = await range({ runs: [runOf(2, P)], jobs: { 2: [witness('success')] }, activity });
+    assert.deepEqual([result.base, result.pushes], [P, [A]]);
+  }
+});
+
+test('Pushes that cannot be listed leave no commit of the range out', async () => {
+  const result = await range({ runs: [runOf(2, P)], jobs: { 2: [witness('success')] }, activity: new Error('HTTP 502') });
+  assert.deepEqual([result.base, result.pushes], [P, [A]]);
+  assert.match(result.warnings[0], /pushes of main cannot be read.*HTTP 502/);
 });
 
 test('A commit inside a push, not its tip, is no via', async () => {

@@ -51,6 +51,11 @@ test('green Tests of another corpus, or of none, refuse the release and name the
   }
 });
 
+test('An attempt started after the green one was read does not change its corpus', async () => {
+  await release({ listed: [[run(18, 'completed', 'success', { run_attempt: 1 })]],
+    corpora: { 18: [corpus(18, 1, digest), corpus(18, 2, 'c'.repeat(64))] } });
+});
+
 test('Tests whose failed jobs were re-run count with the corpus of the attempt that prepared it', async () => {
   const listed = [[run(17, 'completed', 'success', { run_attempt: 2 })]];
   await release({ listed });
