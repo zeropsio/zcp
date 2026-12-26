@@ -36,6 +36,10 @@ func shortNames(t *testing.T, rt runtime.Info) *strings.Replacer {
 	if err != nil {
 		t.Fatal(err)
 	}
+	zshenv, err := content.GetTemplate("zshenv")
+	if err != nil {
+		t.Fatal(err)
+	}
 	const begin, end = "<!-- ZCP:BEGIN -->", "<!-- ZCP:END -->"
 	return strings.NewReplacer(
 		"{RULES}", managedBlock(begin, rules, end),
@@ -46,8 +50,9 @@ func shortNames(t *testing.T, rt runtime.Info) *strings.Replacer {
 		"{IMPORT}", "@AGENTS.md\n",
 		"{HISTORY}", historyBlock,
 		"{SSH}", managedBlock("# ZCP:BEGIN", ssh, "# ZCP:END"),
-		"{OLDSSH}", managedBlock("# ZCP:BEGIN", "old", "# ZCP:END"),
-		"{BEGINSSH}", "# ZCP:BEGIN\n",
+		"{ZSHENV}", managedBlock("# ZCP:BEGIN", zshenv, "# ZCP:END"),
+		"{OLDBLOCK}", managedBlock("# ZCP:BEGIN", "old", "# ZCP:END"),
+		"{BEGINBLOCK}", "# ZCP:BEGIN\n",
 	)
 }
 
@@ -337,23 +342,38 @@ func TestAgentContext_OFONEFILE_RulesOnceAndNoInclude(t *testing.T) {
 
 // witness: internal/init/init.go | return upsertManagedSection(path, block, shellMarkerBegin, shellMarkerEnd) → return errors.Join(os.Remove(path), os.WriteFile(path, []byte(block), 0o644))
 func TestSSHConfig_OFSSH_PersonsPartStays(t *testing.T) {
-	const config = "home/.ssh/config"
+	personsPartStays(t, "home/.ssh/config", "../../else/file", "{SSH}", zcpinit.GenerateSSHConfig)
+}
+
+// witness: internal/init/init.go | filepath.Join(runtime.HomeDir(), ".zshenv") → filepath.Join(runtime.HomeDir(), ".zshrc")
+func TestAgentsShell_OFZSHENV_PersonsPartStays(t *testing.T) {
+	personsPartStays(t, "home/.zshenv", "../else/file", "{ZSHENV}", zcpinit.GenerateAgentsShell)
+}
+
+// personsPartStays runs write twice over the file config in each state a person
+// can leave it in. link leads from config's folder to else/file, and section is
+// zcp's section of the file.
+func personsPartStays(t *testing.T, config, link, section string, write func(string, runtime.Info) error) {
+	t.Helper()
 	rows := []struct {
 		name    string
 		files   tree
 		changes tree
 	}{
-		{"none", nil, tree{config: "0644 {SSH}"}},
-		{"no block", tree{config: "0600 Host mine"}, tree{config: "0600 Host mine\n\n{SSH}"}},
-		{"an old block", tree{config: "0600 Host mine\n{OLDSSH}Host below\n"}, tree{config: "0600 Host mine\n{SSH}Host below\n"}},
-		{"a link", tree{config: "-> ../../else/ssh", "else/ssh": "0600 {OLDSSH}Host mine\n"}, tree{"else/ssh": "0600 {SSH}Host mine\n"}},
-		{"a link to nothing", tree{config: "-> ../../else/ssh", "else/": "0755"}, tree{"else/ssh": "0644 {SSH}"}},
-		{"a begin marker without an end", tree{config: "0644 {BEGINSSH}old\nHost mine\n"}, tree{config: "0644 {BEGINSSH}old\nHost mine\n\n{SSH}"}},
+		{"none", nil, tree{config: "0644 " + section}},
+		{"no block", tree{config: "0600 mine"}, tree{config: "0600 mine\n\n" + section}},
+		{"an old block", tree{config: "0600 mine\n{OLDBLOCK}below\n"}, tree{config: "0600 mine\n" + section + "below\n"}},
+		{"a link", tree{config: "-> " + link, "else/file": "0600 {OLDBLOCK}mine\n"}, tree{"else/file": "0600 " + section + "mine\n"}},
+		{"a link to nothing", tree{config: "-> " + link, "else/": "0755"}, tree{"else/file": "0644 " + section}},
+		{"a begin marker without an end", tree{config: "0644 {BEGINBLOCK}old\nmine\n"}, tree{config: "0644 {BEGINBLOCK}old\nmine\n\n" + section}},
 	}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
 			root, names := t.TempDir(), shortNames(t, runtime.Info{})
 			row.files.layOut(t, root, names)
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(root, config)), 0o755); err != nil {
+				t.Fatal(err)
+			}
 			t.Setenv("HOME", filepath.Join(root, "home"))
 			want := maps.Clone(row.files)
 			if want == nil {
@@ -361,7 +381,7 @@ func TestSSHConfig_OFSSH_PersonsPartStays(t *testing.T) {
 			}
 			maps.Copy(want, row.changes)
 			for _, run := range []string{"first", "second"} {
-				if err := zcpinit.GenerateSSHConfig("", runtime.Info{InContainer: true}); err != nil {
+				if err := write("", runtime.Info{InContainer: true}); err != nil {
 					t.Fatalf("%s init: %v", run, err)
 				}
 				if diff := want.diff(t, root, names); diff != "" {

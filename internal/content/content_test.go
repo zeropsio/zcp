@@ -22,6 +22,7 @@ func TestGetTemplate_AllTemplates(t *testing.T) {
 		{"agents_local.md"},
 		{"mcp-config.json"},
 		{"ssh-config"},
+		{"zshenv"},
 		{"settings-local.json"},
 		{"vscode-settings.json"},
 		{"vscode-bootstrap-package.json"},

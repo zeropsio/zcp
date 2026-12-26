@@ -1,0 +1,3 @@
+# In a command of Claude Code or Codex, a pattern without a match and a word that starts with "=" stay as written.
+# An interactive shell skips this line.
+[[ ! -o interactive && -n ${CLAUDECODE-}${CODEX_THREAD_ID-} ]] && setopt no_nomatch no_equals

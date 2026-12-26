@@ -14,6 +14,7 @@ import (
 var (
 	GenerateAgentContext = generateAgentContext
 	GenerateSSHConfig    = generateSSHConfig
+	GenerateAgentsShell  = generateAgentsShell
 )
 
 // Command runner overrides.

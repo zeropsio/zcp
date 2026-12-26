@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	// Shell-comment markers used in files parsed as shell config (e.g. SSH config).
+	// Shell-comment markers used in files where "#" starts a comment (~/.ssh/config, ~/.zshenv).
 	shellMarkerBegin = "# ZCP:BEGIN"
 	shellMarkerEnd   = "# ZCP:END"
 	// HTML-comment markers used in files rendered as markdown (e.g. CLAUDE.md).
@@ -112,6 +112,7 @@ func Run(baseDir string, rt runtime.Info, opts ...Option) error {
 	if rt.InContainer {
 		// Container: SSH config + per-agent adapter dispatch.
 		steps = append(steps, step{"SSH config", generateSSHConfig, "SSH into project services needs a hand-written config entry"})
+		steps = append(steps, step{"Agents' shell", generateAgentsShell, "zsh drops an agent's whole command when a pattern in it matches no file"})
 		// A redeploy replaces the container: the lease aliases and mounts
 		// are gone while the records and reservations live on. This is the
 		// boot step that runs (`zcp init sshfs` is not in the boot
@@ -606,18 +607,26 @@ func generateSettingsLocal(baseDir string, _ runtime.Info) error {
 }
 
 func generateSSHConfig(_ string, _ runtime.Info) error {
-	tmpl, err := content.GetTemplate("ssh-config")
-	if err != nil {
-		return err
-	}
-
-	home := runtime.HomeDir()
-	dir := filepath.Join(home, ".ssh")
+	dir := filepath.Join(runtime.HomeDir(), ".ssh")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
+	return upsertTemplate(filepath.Join(dir, "config"), "ssh-config")
+}
 
-	path := filepath.Join(dir, "config")
+// generateAgentsShell writes zcp's section of ~/.zshenv. Claude Code and Codex
+// start a new zsh for each command, and that zsh reads the file, so an open
+// session has the section at its next command.
+func generateAgentsShell(_ string, _ runtime.Info) error {
+	return upsertTemplate(filepath.Join(runtime.HomeDir(), ".zshenv"), "zshenv")
+}
+
+// upsertTemplate writes a template as zcp's section of the file at path.
+func upsertTemplate(path, template string) error {
+	tmpl, err := content.GetTemplate(template)
+	if err != nil {
+		return err
+	}
 	block := shellMarkerBegin + "\n" + strings.TrimRight(tmpl, "\n") + "\n" + shellMarkerEnd + "\n"
 	return upsertManagedSection(path, block, shellMarkerBegin, shellMarkerEnd)
 }

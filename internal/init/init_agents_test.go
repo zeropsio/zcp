@@ -34,6 +34,7 @@ const (
 // environment it is given, and nothing else of theirs changes.
 // witness: internal/init/init_container.go | LookPath: look, → LookPath: adapters.DefaultLookPath,
 // witness: internal/init/init_container.go | 	}, true) → 	}, false)
+// witness: internal/init/init_container.go | if err := generateAgentsShell(baseDir, rt); err != nil { → if err := error(nil); err != nil {
 func TestRunAgentAdapters_AARefresh_WritesOnlyTheServerEntries(t *testing.T) {
 	home := t.TempDir()
 	bin := t.TempDir()
@@ -107,6 +108,10 @@ func TestRunAgentAdapters_AARefresh_WritesOnlyTheServerEntries(t *testing.T) {
 	hooks, _ := set["hooks"].(map[string]any)
 	if set["model"] != "opus" || hooks["Stop"] == nil || set["skillOverrides"] == nil || len(set) != 3 {
 		t.Errorf("~/.claude/settings.json = %v, want the person's model and hooks and zcp's skillOverrides", set)
+	}
+
+	if zshenv, err := os.ReadFile(filepath.Join(home, ".zshenv")); err != nil || !strings.Contains(string(zshenv), "setopt no_nomatch") {
+		t.Errorf("~/.zshenv has no section for the agents' shell (err %v):\n%s", err, zshenv)
 	}
 
 	// A second release finds nothing to change and writes no file, so a

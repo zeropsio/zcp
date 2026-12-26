@@ -5787,6 +5787,12 @@ entries and keys zcp alone owns, each file only when it changes, finding the age
 (the live env store), so a release that changes an agent's entry reaches a running Mate without a restart; OpenCode reads it when the Mate next starts its
 OpenCode server (`internal/init/init_agents_SENTENCES.md`, `cmd/zcp/work_agents_SENTENCES.md` WA-CONFIG).
 
+At the same two moments zcp writes its section of `~/.zshenv`; `zcp init` does so in a container that is no Mate
+too. Claude Code and Codex start a
+new zsh for each command and mark it (`CLAUDECODE`, `CODEX_THREAD_ID`). There a pattern that matches no file stays
+as written, as in bash, where zsh would drop the whole command. A person's interactive shell keeps zsh's rules.
+The person's own lines in the file stay (OF-ZSHENV).
+
 ### Invariants
 
 | ID | Invariant |
