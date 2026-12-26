@@ -6,7 +6,6 @@ package tools
 
 import (
 	"encoding/json"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -272,22 +271,6 @@ func TestGroupRecipeEdit_RPEditJoin_ACodeChangesBranchTakesTheEditIntoThatChange
 	kept := hqChanges(lab.stateDir)
 	if i := slices.IndexFunc(kept, func(c workflow.HQChange) bool { return c.Number == number }); i < 0 || !kept[i].Touches("appdev") || !kept[i].Touches(hq.RecipeRepo) {
 		t.Errorf("ledger = %+v, want change #%d touching both repositories", kept, number)
-	}
-}
-
-// witness: internal/tools/hq_recipe_edit.go | refused.Reason == reasonBaseOneRepo: → refused.Reason == "":
-func TestGroupRecipeEdit_RPEditBased_AChangeOnAnothersVersionIsRefusedForAnotherBranch(t *testing.T) {
-	t.Parallel()
-	lab := newScalingLab(t)
-	lab.hq.failing, lab.hq.failStatus, lab.hq.failCode, lab.hq.failReason = 1, http.StatusConflict, "conflict", reasonBaseOneRepo
-	lab.hq.failOn = func(r *http.Request) bool {
-		return r.Method == http.MethodPost && r.URL.Path == "/api/mate/changes"
-	}
-
-	answer, text, refused := lab.editRecipe(scalingRecipeClient(1, 0.25), "feature", "Lean production")
-
-	if answer != nil || !refused || !strings.Contains(text, "built on another change's Accepted version") || !strings.Contains(text, "Name another branch") || strings.Contains(text, "Call again") {
-		t.Errorf("answer = %s, want a refusal naming another branch", text)
 	}
 }
 

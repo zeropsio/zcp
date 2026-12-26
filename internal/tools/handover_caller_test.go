@@ -24,7 +24,8 @@ import (
 // witness: internal/tools/handover_preview.go | name = "<NAME>" → name += ""
 // witness: internal/tools/hq_change_description.go | if err := added.callerRefusal( → if err := held.callerRefusal(
 // witness: internal/tools/handover_preview.go | 	case values.unborn: → 	case false:
-// witness: internal/tools/hq_change_description.go | case declaresSetup(read.under, setup): → case false:
+// witness: internal/tools/hq_change_description.go | case !read.entry && declaresSetup(read.under, setup): → case false:
+// witness: internal/tools/hq_change_description.go | case !read.entry && declaresSetup(read.under → case declaresSetup(read.under
 // witness: internal/tools/hq_change_description.go | case !read.entry && declaresSetup(before, setup): → case false:
 // witness: internal/tools/hq_change_description.go | setup := cmp.Or(dev, at.SetupName) → setup := at.SetupName
 // witness: internal/tools/hq_change_description.go | case !read.entry && declaresSetup(before → case declaresSetup(before
@@ -67,6 +68,7 @@ func TestHandover_HCCaller_ACallTheStageHasNoAddressForIsRefused(t *testing.T) {
 		{name: "a stage main brings, before a recipe of it", pool: public, born: true, comes: "main", refused: true, way: "created once a person merges the change of \"group\" that adds its entry"},
 		{name: "a stage main brings, its entry on the recipe's main", pool: public, born: true, comes: "main", onMain: true},
 		{name: "a stage the Draft under this one brings", pool: public, born: true, comes: "base", refused: true, way: "it comes with Draft #5, which this one starts on, and"},
+		{name: "a stage the Draft under this one brings, its entry on the recipe's main", pool: public, born: true, comes: "base", onMain: true},
 		{name: "a stage this change brings, whose own setup main has already", pool: public, born: true, comes: "main", bare: true},
 		{name: "a stage this change brings, whose own setup the Draft under it has", pool: public, born: true, comes: "base", bare: true},
 		{name: "a call the Draft under this one makes too", pool: public, before: public, born: true, comes: "base"},

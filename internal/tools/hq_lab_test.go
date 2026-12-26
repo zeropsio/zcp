@@ -614,7 +614,7 @@ func (f *fakeHQ) self(ctx context.Context) map[string]any {
 		}
 		key := fmt.Sprintf("%s#%d", c.Repo, c.Number)
 		// HQ stores a change's branch by its short name.
-		change := hq.MateChange{Number: c.Number, State: c.State, LandedWith: c.LandedWith, Branch: strings.TrimPrefix(c.Branch, "refs/heads/"), Handed: f.handed[key], Repos: []hq.ChangeRepo{{Repo: c.Repo, Head: head, MergedSha: c.MergedSha, LandedHead: c.LandedHead}}}
+		change := hq.MateChange{Number: c.Number, State: c.State, LandedWith: c.LandedWith, Branch: strings.TrimPrefix(c.Branch, "refs/heads/"), Handed: f.handed[key], Base: c.Base, Repos: []hq.ChangeRepo{{Repo: c.Repo, Head: head, MergedSha: c.MergedSha, LandedHead: c.LandedHead}}}
 		if !f.untitled {
 			change.Title = &c.Title
 		}
@@ -747,6 +747,7 @@ type labChange struct {
 	Head, MergedSha, LandedHead *string
 	Mergeability                string
 	Behind                      bool
+	Base                        *hq.ChangeBase
 }
 
 // wireChange is a change as HQ answers it: the fake keeps full refs for its

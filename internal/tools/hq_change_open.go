@@ -384,8 +384,8 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, target changeTarget, tit
 				"Push this work to a branch of your own under another name and open a draft on it.")
 		case reasonBaseOneRepo:
 			refusal := platform.NewPlatformError(platform.ErrInvalidParameter,
-				fmt.Sprintf("Nothing was opened in %q. A change built on another change's Accepted version stays in its one repository, so the change on %q cannot span %q too.", target.Repo, branch, target.Repo),
-				"Push this work to a branch of its own under another name and open a draft on it, or start the branch from main so its change can span several repositories.")
+				fmt.Sprintf("Nothing was opened in %q. A change built on another change's Accepted version stays in its one code repository, so the change on %q cannot span %q too.", target.Repo, branch, target.Repo),
+				"Push this work to a branch of its own under another name and open a draft on it, or start the branch from main so its change can span several code repositories.")
 			refusal.APICode = reasonBaseOneRepo
 			return hq.OpenedChange{}, "", refusal
 		case reasonCombineNotOwn:
@@ -676,7 +676,7 @@ func mateNeedsUpdate(code, nothing, again string) *platform.PlatformError {
 }
 
 // reasonBaseOneRepo is HQ's reason for an open that would make a change
-// built on another change's Accepted version span a second repository.
+// built on another change's Accepted version span a second code repository.
 const reasonBaseOneRepo = "base_one_repo"
 
 // tooManyOpen refuses an open past as many open changes as HQ keeps the Mate

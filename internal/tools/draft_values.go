@@ -147,11 +147,28 @@ func namedKeys(keys []string) string {
 }
 
 // draftValues is the Draft a hand-over carries the variables of: change number,
-// titled title, on branch, at heads in each repository it touches.
+// titled title, on branch, at heads in each repository it touches. under is the
+// Accepted version it starts on (openBase): what that one brings is its own.
 type draftValues struct {
 	number        int
 	title, branch string
 	heads         map[string]string
+	under         hq.ChangeBase
+}
+
+// openBase is the Accepted version that change number starts on, numbered 0
+// for none and once state holds that change settled. Another Mate's is not in
+// state: HQ clears the base of a change once it settles.
+func openBase(state hq.MateState, number int) (hq.ChangeBase, error) {
+	change, err := state.Change(number)
+	if err != nil || change == nil || change.Base == nil {
+		return hq.ChangeBase{}, err
+	}
+	base, err := state.Change(change.Base.Number)
+	if err != nil || base != nil && base.State != hq.ChangeOpen {
+		return hq.ChangeBase{}, err
+	}
+	return *change.Base, nil
 }
 
 // carry brings the Draft's services and variables onto its branch in the
@@ -208,7 +225,7 @@ func (d draftValues) carry(ctx context.Context, deps ops.LeaseDeps, httpClient o
 		}
 	}
 	told := slices.Concat(wrote.told, names.unsetOnServices(comp, tiers))
-	carry.line = strings.TrimSpace(wrote.words(carry.brings(), names, tiers, comp) + " " + names.leftOpen(comp, tiers, reads, declined))
+	carry.line = strings.TrimSpace(wrote.words(carry.brings(), names, tiers, comp) + d.waiting(names, tiers) + " " + names.leftOpen(comp, tiers, reads, declined))
 	carry.line = strings.TrimSpace(carry.line + " " + comp.valueWords(told))
 	standing := map[string]string{}
 	for _, tier := range tiers.of {
@@ -219,6 +236,33 @@ func (d draftValues) carry(ctx context.Context, deps ops.LeaseDeps, httpClient o
 		carry.line = strings.TrimSpace(carry.line + " " + withdrawn)
 	}
 	return carry, nil
+}
+
+// waiting is what the hand-over's answer says of the variables the Draft names
+// on a service that comes with the one it starts on, after one space, "" for
+// none.
+func (d draftValues) waiting(names draftNames, tiers valueTiers) string {
+	waits := map[branchEntry]bool{}
+	for _, tier := range tiers.of {
+		for host, keys := range tier.waits {
+			for _, key := range keys {
+				if names.at(tier.path, host).newly[key] && !names.gives[tier.path][host][key] {
+					waits[branchEntry{host, key}] = true
+				}
+			}
+		}
+	}
+	if len(waits) == 0 {
+		return ""
+	}
+	var said []string
+	for _, entry := range slices.SortedFunc(maps.Keys(waits), compareEntries) {
+		said = append(said, fmt.Sprintf("%s of %s", namedKeys([]string{entry.key}), entry.host))
+	}
+	if tiers.clash {
+		return fmt.Sprintf(" Not written yet, since main gained the service and holds an entry this Draft changed its own way: %s. Hand this Draft over again once its conflict in the recipe repository %q is settled and before it merges, or the merged code runs without it in every other environment.", strings.Join(said, ", "), hq.RecipeRepo)
+	}
+	return fmt.Sprintf(" Not written yet, since the service comes with Draft #%d, which this one starts on: %s. Hand this Draft over again once #%d merged and before this one does, or the merged code runs without it in every other environment.", d.under.Number, strings.Join(said, ", "), d.under.Number)
 }
 
 // setups reads a repository's setup files off the Draft's branch there; none
@@ -262,6 +306,12 @@ func valuesUnread(what string, err error) draftCarry {
 // stands, and this Mate's composition of it.
 type valueTier struct {
 	path, main, bare, held, composed string
+	// under is the tier in the version this Draft starts on, main's where there
+	// is none: what it holds comes to main before this Draft.
+	under string
+	// waits are the variables of the services the Draft's branch has no entry
+	// for yet: one only under lists, or one main gained where the two clash.
+	waits map[string][]string
 	// owned is whether held carries zcp's mark for this Mate intact, which
 	// then follows the edit.
 	owned bool
@@ -309,6 +359,9 @@ func (t valueTier) tookOut(e branchEntry) bool {
 type valueTiers struct {
 	base string
 	of   []valueTier
+	// clash is whether main gained a service the branch lacks and does not
+	// merge into it: a person settles what the two hold their own way.
+	clash bool
 }
 
 // tiers reads the tiers main holds beside the Draft's branch and comp.
@@ -322,16 +375,24 @@ func (d draftValues) tiers(ctx context.Context, comp groupRecipeComposition) (va
 	if err != nil {
 		return valueTiers{}, err
 	}
-	fork := comp.main
+	fork, under := comp.main, ""
+	var stacked bool
+	if d.under.Number != 0 {
+		if under, stacked, err = comp.scratch.FetchVersion(ctx, d.under); err != nil {
+			return valueTiers{}, err
+		}
+	}
 	var brought map[string][]string
 	var services []string
 	var commits []hq.BranchCommit
 	if onBranch {
-		out.base = head
-		if fork, err = comp.scratch.MergeBase(ctx, head, comp.main); err != nil {
+		if out.base, out.clash, err = withMainServices(ctx, comp, read.main, head); err != nil {
 			return valueTiers{}, err
 		}
-		if commits, err = comp.scratch.CommitsSince(ctx, comp.main, head); err != nil {
+		if fork, err = comp.scratch.MergeBase(ctx, out.base, comp.main); err != nil {
+			return valueTiers{}, err
+		}
+		if commits, err = comp.scratch.CommitsSince(ctx, comp.main, out.base); err != nil {
 			return valueTiers{}, err
 		}
 		brought, services = draftBrought(commits)
@@ -345,7 +406,21 @@ func (d draftValues) tiers(ctx context.Context, comp groupRecipeComposition) (va
 		if !onMain || !found {
 			continue
 		}
-		tier := valueTier{path: file.Path, main: main, held: held, bare: held, composed: file.Body}
+		tier := valueTier{path: file.Path, main: main, held: held, bare: held, composed: file.Body, under: main}
+		if stacked {
+			body, found, err := comp.scratch.File(ctx, under, file.Path)
+			if err != nil {
+				return valueTiers{}, err
+			}
+			if found {
+				tier.under, tier.waits = body, bundle.TierOwnValues(body, file.Body)
+				maps.DeleteFunc(tier.waits, func(host string, _ []string) bool { return bundle.TierListsService(main, host) })
+			}
+		}
+		if out.clash {
+			tier.waits = bundle.TierOwnValues(main, file.Body)
+			maps.DeleteFunc(tier.waits, func(host string, _ []string) bool { return bundle.TierListsService(held, host) })
+		}
 		mate, intact, _ := bundle.TierStamp(held)
 		tier.owned = intact && mate == comp.mateID
 		for _, host := range slices.Sorted(maps.Keys(brought)) {
@@ -355,12 +430,12 @@ func (d draftValues) tiers(ctx context.Context, comp groupRecipeComposition) (va
 				return valueTiers{}, fmt.Errorf("%s: %w", tierTitle(file.Path), err)
 			}
 		}
-		tier.services = lackedServices(comp, main, file.Body)
+		tier.services = slices.DeleteFunc(lackedServices(comp, main, file.Body), func(host string) bool { return bundle.TierListsService(tier.under, host) })
 		forked, _, err := comp.scratch.File(ctx, fork, file.Path)
 		if err != nil {
 			return valueTiers{}, err
 		}
-		if tier.mends, tier.undone, err = tierMends(main, held, forked, comp.tierWithout[file.Path]); err != nil {
+		if tier.mends, tier.undone, err = tierMends(main, held, forked, tier.under, comp.tierWithout[file.Path]); err != nil {
 			return valueTiers{}, fmt.Errorf("%s: %w", tierTitle(file.Path), err)
 		}
 		for _, host := range services {
@@ -376,12 +451,51 @@ func (d draftValues) tiers(ctx context.Context, comp groupRecipeComposition) (va
 	return out, nil
 }
 
+// withMainServices is the head of a Draft's branch in the recipe repository a
+// hand-over writes on: head, or main merged into it (mergedTiers), not pushed
+// yet, where a tier of main's (mains, by path) gained a service since head left
+// it, which has no entry on head to write a variable to. clash is whether the
+// two hold an entry their own way, which leaves head as it is.
+func withMainServices(ctx context.Context, comp groupRecipeComposition, mains map[string]string, head string) (at string, clash bool, err error) {
+	fork, err := comp.scratch.MergeBase(ctx, head, comp.main)
+	if err != nil || fork == comp.main {
+		return head, false, err
+	}
+	gained := false
+	for _, path := range slices.Sorted(maps.Keys(mains)) {
+		held, _, err := comp.scratch.File(ctx, head, path)
+		if err != nil {
+			return "", false, err
+		}
+		forked, _, err := comp.scratch.File(ctx, fork, path)
+		if err != nil {
+			return "", false, err
+		}
+		gained = gained || slices.ContainsFunc(bundle.TierHostnames(mains[path]), func(host string) bool {
+			return !bundle.TierListsService(held, host) && !bundle.TierListsService(forked, host)
+		})
+	}
+	if !gained {
+		return head, false, nil
+	}
+	merge, err := mergedTiers(ctx, comp.scratch, head, comp.main, nil, false, nil)
+	if err != nil {
+		return "", false, err
+	}
+	if slices.ContainsFunc(merge.disputes, func(d tierDispute) bool { return !d.Settled }) {
+		return head, true, nil
+	}
+	at, err = merge.commitOn(ctx, comp.scratch, head, comp.main, fmt.Sprintf("Merge %s, keeping the Draft's tier edits", hqBase))
+	return at, false, err
+}
+
 // tierMends are what main's tier holds of a service that neither it nor held,
 // the same tier on the Draft's branch, runs. undone are the values the branch
 // lacks addresses of, each naming a service one of the two runs now. A value
 // that differs between main and fork, the tier the branch started from, is in
-// neither: main changed it since, and the merge brings that.
-func tierMends(main, held, fork string, without func(string, []string) (string, string, bool)) (mends, undone []bundle.TierMend, err error) {
+// neither: main changed it since, and the merge brings that. One that differs
+// between main and under, the tier the Draft starts on, is that one's to mend.
+func tierMends(main, held, fork, under string, without func(string, []string) (string, string, bool)) (mends, undone []bundle.TierMend, err error) {
 	if without == nil {
 		return nil, nil, nil
 	}
@@ -396,7 +510,7 @@ func tierMends(main, held, fork string, without func(string, []string) (string, 
 	if err != nil {
 		return nil, nil, err
 	}
-	mends = slices.DeleteFunc(mends, func(m bundle.TierMend) bool { return !as(fork, main, m) })
+	mends = slices.DeleteFunc(mends, func(m bundle.TierMend) bool { return !as(fork, main, m) || !as(under, main, m) })
 	all, err := bundle.TierMends(main, func(string, []string) (rest, names string, public bool) { return "", "", false })
 	if err != nil {
 		return nil, nil, err
@@ -550,21 +664,25 @@ func (t valueTier) lacks() map[string][]string {
 		lacks[""] = shared
 	}
 	for host := range lacks {
-		lacks[host] = slices.DeleteFunc(lacks[host], func(key string) bool { return bundle.TierHoldsValue(t.main, host, key) })
+		lacks[host] = slices.DeleteFunc(lacks[host], func(key string) bool {
+			return bundle.TierHoldsValue(t.main, host, key) || bundle.TierHoldsValue(t.under, host, key)
+		})
 	}
 	maps.DeleteFunc(lacks, func(_ string, keys []string) bool { return len(keys) == 0 })
 	return lacks
 }
 
-// kept is what a person changed of the values zcp brought that this Mate's
-// composition holds no more, keyed as lacks.
+// kept is what a person changed of the values zcp brought that lacks does not
+// name: this Mate's composition holds it no more, or under came to hold it.
+// Keyed as lacks.
 func (t valueTier) kept() map[string][]string {
 	kept := map[string][]string{}
 	for _, e := range slices.SortedFunc(maps.Keys(t.theirs), compareEntries) {
 		if !t.theirs[e] || e.key == "" || !bundle.TierHoldsValue(t.held, e.host, e.key) {
 			continue
 		}
-		if !slices.ContainsFunc([]string{t.main, t.bare, t.composed}, func(body string) bool { return bundle.TierHoldsValue(body, e.host, e.key) }) {
+		writes := bundle.TierHoldsValue(t.composed, e.host, e.key) && !bundle.TierHoldsValue(t.under, e.host, e.key)
+		if !writes && !bundle.TierHoldsValue(t.main, e.host, e.key) && !bundle.TierHoldsValue(t.bare, e.host, e.key) {
 			kept[e.host] = append(kept[e.host], e.key)
 		}
 	}
@@ -762,7 +880,7 @@ func (d draftValues) names(ctx context.Context, comp groupRecipeComposition, tie
 		lacking[address.Key] = true
 	}
 	for _, tier := range tiers.of {
-		for _, values := range []map[string][]string{tier.lacks(), tier.kept()} {
+		for _, values := range []map[string][]string{tier.lacks(), tier.kept(), tier.waits} {
 			for _, keys := range values {
 				for _, key := range keys {
 					lacking[key] = true
@@ -782,7 +900,7 @@ func (d draftValues) names(ctx context.Context, comp groupRecipeComposition, tie
 	for repo := range d.heads {
 		branches[repo] = []string{d.branch}
 	}
-	names, err := readDraftNames(ctx, comp, branches, slices.Sorted(maps.Keys(lacking)), map[string]string{})
+	names, err := readDraftNames(ctx, comp, branches, d.under, slices.Sorted(maps.Keys(lacking)), map[string]string{})
 	names.gives = comp.givenIn(names.files)
 	return names, err
 }
@@ -810,12 +928,13 @@ func namesInCode(ctx context.Context, comp groupRecipeComposition, keys []string
 			branches[in.Repo] = append(branches[in.Repo], change.Branch)
 		}
 	}
-	return readDraftNames(ctx, comp, branches, keys, nil)
+	return readDraftNames(ctx, comp, branches, hq.ChangeBase{}, keys, nil)
 }
 
 // readDraftNames reads main and the given branches of each code repository for
-// keys, and fills files, unless nil, with each branch's zerops.yaml.
-func readDraftNames(ctx context.Context, comp groupRecipeComposition, branches map[string][]string, keys []string, files map[string]string) (draftNames, error) {
+// keys, and fills files, unless nil, with each branch's zerops.yaml. under is
+// the version they start on, numbered 0 for main: a line it holds is not theirs.
+func readDraftNames(ctx context.Context, comp groupRecipeComposition, branches map[string][]string, under hq.ChangeBase, keys []string, files map[string]string) (draftNames, error) {
 	names := newDraftNames(files)
 	names.repoOf, names.services = comp.repoOf(), comp.serviceNames()
 	if len(keys) == 0 {
@@ -827,7 +946,7 @@ func readDraftNames(ctx context.Context, comp groupRecipeComposition, branches m
 		}
 		one := newDraftNames(files)
 		one.services = names.services
-		if err := one.read(ctx, comp, repo, branches[repo], keys); err != nil {
+		if err := one.read(ctx, comp, repo, branches[repo], under, keys); err != nil {
 			return draftNames{}, fmt.Errorf("%s: %w", repo, err)
 		}
 		names.add(repo, one)
@@ -835,8 +954,9 @@ func readDraftNames(ctx context.Context, comp groupRecipeComposition, branches m
 	return names, nil
 }
 
-// read adds what repo names of keys, on main and at the tip of each branch.
-func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo string, branches, keys []string) error {
+// read adds what repo names of keys, on main and at the tip of each branch,
+// which start on under (readDraftNames).
+func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo string, branches []string, under hq.ChangeBase, keys []string) error {
 	scratch, err := comp.hqc.OpenScratch(ctx, comp.appID, repo)
 	if err != nil {
 		return err
@@ -922,6 +1042,18 @@ func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo 
 			n.constant[key], n.readOnMain[key] = n.constant[key] || constant, n.readOnMain[key] || read
 		}
 	}
+	var onUnder map[string]map[hq.Line]bool
+	if under.Number != 0 {
+		tip, found, err := scratch.FetchVersion(ctx, under)
+		if err != nil {
+			return err
+		}
+		if found {
+			if onUnder, err = named(tip); err != nil {
+				return err
+			}
+		}
+	}
 	for _, branch := range branches {
 		onBranch, err := at(branch)
 		if err != nil {
@@ -930,7 +1062,7 @@ func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo 
 		added := false
 		for _, key := range keys {
 			n.atAll[key] = n.atAll[key] || len(onBranch[key]) > 0
-			maps.DeleteFunc(onBranch[key], func(line hq.Line, _ bool) bool { return onMain[key][line] })
+			maps.DeleteFunc(onBranch[key], func(line hq.Line, _ bool) bool { return onMain[key][line] || onUnder[key][line] })
 			added = added || len(onBranch[key]) > 0
 		}
 		if !added {

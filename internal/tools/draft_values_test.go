@@ -324,13 +324,19 @@ func TestDraftValues_DVConstant_AConstantIsToldFromAReading(t *testing.T) {
 	}
 }
 
-// handOverWith is describe-change with handover for the change on branch
-// "words", its variables read through client.
+// handOverWith is handOverOn for the change on branch "words".
 func (l *hqLab) handOverWith(client platform.Client) changeDescriptionResult {
+	l.t.Helper()
+	return l.handOverOn("words", client)
+}
+
+// handOverOn is describe-change with handover for the change on branch, its
+// variables read through client.
+func (l *hqLab) handOverOn(branch string, client platform.Client) changeDescriptionResult {
 	l.t.Helper()
 	l.snapshotMate(l.t.Context())
 	res, _, err := handleDescribeChange(context.Background(), l.hq.client(), ops.LeaseDeps{SSH: l.ssh, StateDir: l.stateDir, GitRelay: l.gitRelay, Client: client}, l.rt,
-		serverWork{schemas: l.schemas}, WorkflowInput{Service: "appdev", Branch: "words", Description: describedWords, Handover: true})
+		serverWork{schemas: l.schemas}, WorkflowInput{Service: "appdev", Branch: branch, Description: describedWords, Handover: true})
 	if err != nil || res.IsError {
 		l.t.Fatalf("hand-over = %v, %s", err, resultText(l.t, res))
 	}
@@ -477,7 +483,7 @@ func TestDraftValues_DVDev_AValueSetOnTheDevHalfAloneReachesEachStage(t *testing
 // Main holds the number as a constant and the Draft reads it from the variable
 // of the same name instead, on that very line: the Draft brings it.
 //
-// witness: internal/tools/draft_values.go | bool { return onMain[key][line] }) → bool { return onMain[key][line] || len(onMain[key]) > 0 })
+// witness: internal/tools/draft_values.go | bool { return onMain[key][line] || onUnder[key][line] }) → bool { return onMain[key][line] || onUnder[key][line] || len(onMain[key]) > 0 })
 func TestDraftValues_DVLine_AConstantOfTheSameNameOnMainIsNoReadingOfIt(t *testing.T) {
 	t.Parallel()
 	lab, client := draftValuesLab(t)
@@ -688,7 +694,11 @@ func (l *hqLab) includeInRecipeBranch() {
 // editRecipeBranch is a person's commit on "words" of the recipe repository.
 func (l *hqLab) editRecipeBranch(path string, edit func(body string) (string, error)) {
 	l.t.Helper()
-	const branch = "words"
+	l.editRecipeOn("words", path, edit)
+}
+
+func (l *hqLab) editRecipeOn(branch, path string, edit func(body string) (string, error)) {
+	l.t.Helper()
 	ctx, clone := l.t.Context(), filepath.Join(l.t.TempDir(), "group")
 	l.hq.git(ctx, "", "clone", "-q", "-b", branch, l.hq.repoDir(labApp, hq.RecipeRepo), clone)
 	body := l.hq.recipeFiles(branch)[path]

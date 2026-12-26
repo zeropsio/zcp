@@ -3,6 +3,7 @@
 package tools
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -157,7 +158,7 @@ func TestDraftValues_DVMendBranch_WhatTheBranchListsDecides(t *testing.T) {
 		"the Draft takes worker out": {held: "services:\n  - hostname: api\n    type: nodejs@22\n"},
 		"the Draft adds the service": {held: main + "  - hostname: mailpit\n    type: alpine@3.21\n"},
 	} {
-		mends, _, err := tierMends(main, tt.held, main, without)
+		mends, _, err := tierMends(main, tt.held, main, main, without)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -178,7 +179,8 @@ func TestDraftValues_DVMendBranch_WhatTheBranchListsDecides(t *testing.T) {
 // witness: internal/tools/draft_values.go | if back, err := m.Undone(body, t.main); err == nil { → if back, err := m.Undone(body, t.main); err == nil && false {
 // witness: internal/tools/draft_values.go | if t.theirs[branchEntry{m.Host, m.Key}] || !placed → if !placed
 // witness: internal/tools/draft_values.go | !stands && as(fork, main, m) && !as( → !stands && !as(
-// witness: internal/tools/draft_values.go | return !as(fork, main, m) }) → return !as(main, main, m) })
+// witness: internal/tools/draft_values.go | return !as(fork, main, m) || → return !as(main, main, m) ||
+// witness: internal/tools/draft_values.go | || !as(under, main, m) }) → || !as(main, main, m) })
 func TestDraftValues_DVMendUndone_AValueRightAgainIsMainsAgain(t *testing.T) {
 	t.Parallel()
 	const api = "services:\n  - hostname: api\n    type: nodejs@22\n"
@@ -197,6 +199,7 @@ func TestDraftValues_DVMendUndone_AValueRightAgainIsMainsAgain(t *testing.T) {
 	runsIt := func(value string, _ []string) (rest, names string, public bool) { return value, "", false }
 	for name, tt := range map[string]struct {
 		main, held, fork string
+		under            string
 		without          func(string, []string) (string, string, bool)
 		theirs, corrects bool
 		want             string
@@ -210,9 +213,10 @@ func TestDraftValues_DVMendUndone_AValueRightAgainIsMainsAgain(t *testing.T) {
 		"the branch holds another value":     {main: list, held: strings.Replace(cut, "api:80", "api:81", 1), fork: list, without: runsIt, want: strings.Replace(cut, "api:80", "api:81", 1)},
 		"this Mate dropped the service":      {main: main, held: mended, fork: main, without: runsIt, want: mended},
 		"main holds a right one since":       {main: main + mailpit, held: without, fork: without, without: leavesOut, want: without},
+		"the Draft under it corrects it":     {main: main, held: main, fork: main, under: mended, without: leavesOut, want: main},
 		"main holds a wrong one since":       {main: api + "    vault:\n      SMTP_HOST: mailpit\n", held: api, fork: api, without: leavesOut, want: api},
 	} {
-		mends, undone, err := tierMends(tt.main, tt.held, tt.fork, tt.without)
+		mends, undone, err := tierMends(tt.main, tt.held, tt.fork, cmp.Or(tt.under, tt.main), tt.without)
 		if err != nil {
 			t.Fatal(err)
 		}

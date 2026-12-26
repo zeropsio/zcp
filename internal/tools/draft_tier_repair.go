@@ -398,7 +398,11 @@ func (d *draftDrops) setup(ctx context.Context, body, host string) (string, erro
 			if err != nil {
 				return "", err
 			}
-			code, err := readDraftSetups(ctx, d.hqc, d.app, repo, d.change.Branch, head)
+			var under hq.ChangeBase
+			if d.change.Base != nil {
+				under = *d.change.Base
+			}
+			code, err := readDraftSetups(ctx, d.hqc, d.app, repo, d.change.Branch, head, under)
 			if err != nil {
 				return "", fmt.Errorf("which setups the change drops in %s: %w", repo, err)
 			}

@@ -157,9 +157,6 @@ func groupRecipeEdit(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.In
 		return none, branchNotOwn(branch)
 	case errors.As(err, &refused) && refused.Reason == "invalid_ref":
 		return none, notABranchName(branch)
-	case errors.As(err, &refused) && refused.Reason == reasonBaseOneRepo:
-		return none, refuse(platform.ErrInvalidParameter, fmt.Sprintf("your open code change on %q is built on another change's Accepted version, so it stays in its one repository and %q cannot join it.", branch, hq.RecipeRepo),
-			"Name another branch: the tier edit is then a recipe change of its own.")
 	case err != nil:
 		failure := refuse(platform.ErrAPIError, fmt.Sprintf("HQ did not open a change in %q (%v).", hq.RecipeRepo, err), "Call again; nothing changed.")
 		failure.Cause = err

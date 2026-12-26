@@ -368,7 +368,7 @@ func impliedNeedsPlace(candidates []hq.StartCandidate, own []hq.MateChange, bran
 // placementChanges are this Mate's changes in repo and, for work placed into a
 // Draft, that Draft wherever in the application it is: a Draft takes work in a
 // repository it does not touch yet, unless it starts on another change's
-// version, which HQ keeps in one repository.
+// version, which HQ keeps in one code repository.
 func placementChanges(read hq.MateRead, repo string, place *LeasePlace) ([]hq.MateChange, error) {
 	own, err := read.Changes(repo)
 	if err != nil {
@@ -384,7 +384,7 @@ func placementChanges(read hq.MateRead, repo string, place *LeasePlace) ([]hq.Ma
 	if c != nil && !slices.ContainsFunc(own, func(o hq.MateChange) bool { return o.Number == c.Number }) {
 		if c.Base != nil {
 			return nil, platform.NewPlatformError(platform.ErrInvalidParameter,
-				fmt.Sprintf("Nothing was acquired: #%d starts on #%d's Accepted version, and HQ keeps such a Draft in one repository.", c.Number, c.Base.Number),
+				fmt.Sprintf("Nothing was acquired: #%d starts on #%d's Accepted version, and HQ keeps such a Draft in one code repository.", c.Number, c.Base.Number),
 				"Place it separate: with needs change:N it starts on that change's Accepted version, otherwise from main.")
 		}
 		own = append(slices.Clone(own), *c)

@@ -510,8 +510,8 @@ type OpenedChange struct {
 // An open change keeps its title and branch. EditChange can retitle it.
 // HQ refuses a branch another Mate's open change holds (409,
 // reason "branch_taken"), a code repository joining a recipe change
-// (409, reason "branch_in_other_repo"), a join of a change built on another
-// change's version (409, reason "base_one_repo"), a branch it keeps for
+// (409, reason "branch_in_other_repo"), a code repository joining a change
+// built on another change's version (409, reason "base_one_repo"), a branch it keeps for
 // itself — `main`, a full ref, its mate/ namespace (409, reason
 // "protected_ref") — one its git does not take (400, reason "invalid_ref"),
 // and a change past as many as it keeps a Mate open in its application

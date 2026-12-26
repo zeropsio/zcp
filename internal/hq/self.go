@@ -309,7 +309,8 @@ type MateChange struct {
 	StartPlace        string `json:"startPlace,omitempty"`
 	Combines          []int  `json:"combines,omitempty"`
 	// Base is the change whose Accepted version an own open change declares it
-	// starts on, nil for main: HQ keeps such a change in one repository.
+	// starts on, nil for main: HQ keeps such a change in one code
+	// repository, beside which it may bring its part of the recipe repository.
 	Base *ChangeBase `json:"base,omitempty"`
 	// Problems and RecipeValidation are HQ's findings for this head, absent
 	// from an older HQ. zcp reports them without judging validity itself.

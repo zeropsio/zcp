@@ -44,18 +44,18 @@ type draftRemoval struct {
 // carryDroppedParts writes, on branch of the recipe repository, the removal
 // of every tier service the Draft's code drops the setup of (above): the
 // Draft is change number, titled title, at heads in each repository it
-// touches. A tier already without them is written nothing; a read or a
+// touches, and starts on under (openBase). A tier already without them is written nothing; a read or a
 // write HQ did not answer leaves the hand-over to go on, its line asking for
 // it again; a join HQ refuses (the Draft closed meanwhile) refuses the
 // hand-over.
-func carryDroppedParts(ctx context.Context, hqc hq.Client, stateDir, appID string, number int, title, branch string, heads map[string]string) (draftRemoval, error) {
+func carryDroppedParts(ctx context.Context, hqc hq.Client, stateDir, appID string, number int, title, branch string, under hq.ChangeBase, heads map[string]string) (draftRemoval, error) {
 	code := map[string]draftSetups{}
 	var named []string
 	for _, repo := range slices.Sorted(maps.Keys(heads)) {
 		if repo == hq.RecipeRepo {
 			continue
 		}
-		setups, err := readDraftSetups(ctx, hqc, appID, repo, branch, heads[repo])
+		setups, err := readDraftSetups(ctx, hqc, appID, repo, branch, heads[repo], under)
 		if err != nil {
 			return removalUnread(fmt.Sprintf("which setups the Draft drops in %s", repo), err), nil
 		}
@@ -144,7 +144,7 @@ const takeOutTitle = "Remove what the Draft takes out from the app's environment
 // draftSetups is what a Draft's code in one repository makes of its setups.
 type draftSetups struct {
 	// dropped are the setups main declares and declared where the Draft left
-	// it, and the Draft does not.
+	// it, the version it starts on declares too, and the Draft does not.
 	dropped []string
 	// declares is the Draft's zerops file, empty for none and nil for one that
 	// does not read.
@@ -173,8 +173,9 @@ func (d draftSetups) declared(r bundle.HeldRuntime) bool {
 // branch with no zerops file declares none; a main with no zerops file that
 // reads, or a branch whose file does not read, drops nothing: the Accept build
 // refuses that file. A setup main gained since the branch left it is another
-// Draft's work, no drop of this one's.
-func readDraftSetups(ctx context.Context, hqc hq.Client, appID, repo, branch, head string) (draftSetups, error) {
+// Draft's work, no drop of this one's, and so is one that under, the version
+// the Draft starts on, lacks.
+func readDraftSetups(ctx context.Context, hqc hq.Client, appID, repo, branch, head string, under hq.ChangeBase) (draftSetups, error) {
 	scratch, err := hqc.OpenScratch(ctx, appID, repo)
 	if err != nil {
 		return draftSetups{}, err
@@ -207,6 +208,19 @@ func readDraftSetups(ctx context.Context, hqc hq.Client, appID, repo, branch, he
 			return draftSetups{}, err
 		}
 		dropped = slices.DeleteFunc(dropped, func(setup string) bool { return left != nil && left.FindEntry(setup) == nil })
+	}
+	if len(dropped) > 0 && under.Number != 0 {
+		tip, found, err := scratch.FetchVersion(ctx, under)
+		if err != nil {
+			return draftSetups{}, err
+		}
+		if found {
+			below, err := setupsAt(ctx, scratch, tip)
+			if err != nil {
+				return draftSetups{}, err
+			}
+			dropped = slices.DeleteFunc(dropped, func(setup string) bool { return below != nil && below.FindEntry(setup) == nil })
+		}
 	}
 	return draftSetups{dropped: dropped, declares: kept}, nil
 }

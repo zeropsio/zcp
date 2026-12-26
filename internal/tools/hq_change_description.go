@@ -1023,7 +1023,11 @@ func handoverRemoval(ctx context.Context, hqc hq.Client, stateDir string, target
 	if !ask.Handover {
 		return draftRemoval{}, nil
 	}
-	removal, err := carryDroppedParts(ctx, hqc, stateDir, target.AppID, number, titleIn(state, number), branch, ask.Heads)
+	under, err := openBase(state, number)
+	if err != nil {
+		return draftRemoval{}, err
+	}
+	removal, err := carryDroppedParts(ctx, hqc, stateDir, target.AppID, number, titleIn(state, number), branch, under, ask.Heads)
 	if err != nil {
 		return draftRemoval{}, err
 	}
@@ -1095,7 +1099,12 @@ func handoverValues(ctx context.Context, deps ops.LeaseDeps, httpClient ops.HTTP
 	if !ask.Handover {
 		return draftCarry{}, nil
 	}
-	carry, err := draftValues{number: number, title: titleIn(state, number), branch: branch, heads: ask.Heads}.carry(ctx, deps, httpClient, rt, work, target.AppID)
+	under, err := openBase(state, number)
+	if err != nil {
+		return draftCarry{}, err
+	}
+	draft := draftValues{number: number, title: titleIn(state, number), branch: branch, heads: ask.Heads, under: under}
+	carry, err := draft.carry(ctx, deps, httpClient, rt, work, target.AppID)
 	if err != nil {
 		return draftCarry{}, err
 	}
@@ -1169,15 +1178,24 @@ func readBornStage(ctx context.Context, hqc hq.Client, appID string, state hq.Ma
 	if err != nil || change == nil || change.Base == nil {
 		return born, err
 	}
-	base, err := state.Change(change.Base.Number)
+	base, err := openBase(state, number)
 	if err != nil {
 		return born, err
 	}
-	branch := defaultTrackedRef // what a settled base brought
-	if base != nil && base.State == hq.ChangeOpen {
-		branch = base.Branch
+	scratch, err := hqc.OpenScratch(ctx, appID, repo)
+	if err != nil {
+		return born, err
 	}
-	under, err := (&draftValues{branch: branch, heads: map[string]string{repo: ""}}).setups(hqc, appID)(ctx, repo)
+	defer scratch.Close()
+	fetch := func() (string, bool, error) { return scratch.FetchVersion(ctx, base) }
+	if base.Number == 0 {
+		fetch = func() (string, bool, error) { return scratch.FetchTip(ctx, hqBase) } // what a settled base brought
+	}
+	tip, found, err := fetch()
+	if err != nil || !found {
+		return born, err
+	}
+	under, err := recipeSetupAt(ctx, scratch, tip)
 	if err != nil {
 		return born, err
 	}
@@ -1205,7 +1223,7 @@ func bornStageValues(ctx context.Context, deps ops.LeaseDeps, repo, before, body
 	// The pool's setup tells who brings the part, as it does for the Draft's tier (draftParts).
 	setup := cmp.Or(dev, at.SetupName)
 	switch {
-	case declaresSetup(read.under, setup):
+	case !read.entry && declaresSetup(read.under, setup):
 		body, given.comesWith = read.under, fmt.Sprintf("Draft #%d, which this one starts on,", read.base)
 	case !read.entry && declaresSetup(before, setup):
 		body, given.comesWith = before, defaultTrackedRef

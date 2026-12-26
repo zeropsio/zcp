@@ -86,7 +86,7 @@ func TestCarryDroppedParts_NPTakeOut_ADraftThatDropsAPartsSetupRemovesItsTierEnt
 	t.Parallel()
 	lab, hqc, draft, head, bodies := takeOutLab(t)
 
-	removal, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Take press out", "take-press", map[string]string{"app": head})
+	removal, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Take press out", "take-press", hq.ChangeBase{}, map[string]string{"app": head})
 	if err != nil {
 		t.Fatalf("carry: %v", err)
 	}
@@ -124,7 +124,7 @@ func TestCarryDroppedParts_NPTakeOut_ADraftThatDropsAPartsSetupRemovesItsTierEnt
 		t.Error("the recipe's main was written")
 	}
 
-	again, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Take press out", "take-press", map[string]string{"app": head, hq.RecipeRepo: removal.head})
+	again, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Take press out", "take-press", hq.ChangeBase{}, map[string]string{"app": head, hq.RecipeRepo: removal.head})
 	if err != nil || again.head != "" {
 		t.Errorf("the hand-over again = %+v, %v; want nothing written over a branch that holds the removal", again, err)
 	}
@@ -150,7 +150,7 @@ func TestCarryDroppedParts_NPKeepsParts_ADraftDroppingNoSetupWritesNothing(t *te
 	}
 	head := lab.hq.pushAppBranch("polish", map[string]string{"index.js": "console.log('polished')\n"})
 
-	removal, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Polish the site", "polish", map[string]string{"app": head})
+	removal, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Polish the site", "polish", hq.ChangeBase{}, map[string]string{"app": head})
 
 	if err != nil || removal.head != "" || removal.line != "" {
 		t.Errorf("removal = %+v, %v; want nothing for a Draft that keeps every setup", removal, err)
@@ -182,7 +182,7 @@ func TestCarryDroppedParts_NPUndone_APartTheDraftAddedAndRemovedLeavesItsTiers(t
 	}
 	entries := lab.hq.pushBranch(hq.RecipeRepo, hqBase, "take-press", added)
 
-	removal, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Take press out", "take-press", map[string]string{"app": head, hq.RecipeRepo: entries})
+	removal, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Take press out", "take-press", hq.ChangeBase{}, map[string]string{"app": head, hq.RecipeRepo: entries})
 
 	if err != nil || removal.head == "" || !strings.Contains(removal.line, "shop") || strings.Contains(removal.line, "press,") || strings.Contains(removal.line, "production") {
 		t.Fatalf("removal = %+v, %v; want shop taken out, and nothing said of production", removal, err)
@@ -199,7 +199,7 @@ func TestCarryDroppedParts_NPUndone_APartTheDraftAddedAndRemovedLeavesItsTiers(t
 func TestDraftTierRepair_NPTakeOutClash_TheRepairKeepsWhatTheDraftTookOut(t *testing.T) {
 	t.Parallel()
 	lab, hqc, draft, head, bodies := takeOutLab(t)
-	if _, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Take press out", "take-press", map[string]string{"app": head}); err != nil {
+	if _, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Take press out", "take-press", hq.ChangeBase{}, map[string]string{"app": head}); err != nil {
 		t.Fatalf("carry: %v", err)
 	}
 	// A sibling's change lands a cache on the recipe's main after the
@@ -243,7 +243,7 @@ func TestDraftTierRepair_NPTakeOutClash_TheRepairKeepsWhatTheDraftTookOut(t *tes
 func TestDraftTierRepair_NPDropAsked_KeepingAPartWhoseSetupTheCodeDropsSaysWhatItCosts(t *testing.T) {
 	t.Parallel()
 	lab, hqc, draft, head, bodies := takeOutLab(t)
-	removal, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Take press out", "take-press", map[string]string{"app": head})
+	removal, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Take press out", "take-press", hq.ChangeBase{}, map[string]string{"app": head})
 	if err != nil {
 		t.Fatalf("carry: %v", err)
 	}
@@ -280,7 +280,7 @@ func TestCarryDroppedParts_NPLandedSince_APartAnotherDraftLandedMeanwhileStays(t
 	}
 	lab.hq.landOnMain(hq.RecipeRepo, landed)
 
-	removal, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Take press out", "take-press", map[string]string{"app": head})
+	removal, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Take press out", "take-press", hq.ChangeBase{}, map[string]string{"app": head})
 
 	if err != nil || removal.head == "" {
 		t.Fatalf("removal = %+v, %v; want press taken out", removal, err)
@@ -303,7 +303,7 @@ func TestCarryDroppedParts_NPGivenBack_APartWhoseSetupsComeBackIsInTheTiersAgain
 		if entries != "" {
 			heads[hq.RecipeRepo] = entries
 		}
-		removal, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Take press out", "take-press", heads)
+		removal, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Take press out", "take-press", hq.ChangeBase{}, heads)
 		if err != nil {
 			t.Fatalf("%s: %v", what, err)
 		}
@@ -339,5 +339,18 @@ func TestCarryDroppedParts_NPGivenBack_APartWhoseSetupsComeBackIsInTheTiersAgain
 	entries = lab.hq.pushBranch(hq.RecipeRepo, "take-press", "take-press", map[string]string{stage: byHand})
 	if again := handOver("a person's own edit"); again.head != "" {
 		t.Errorf("the hand-over wrote %+v over what a person took out", again)
+	}
+}
+
+// witness: internal/tools/draft_part_removal.go | return below != nil && below.FindEntry(setup) == nil → return below != nil && below.FindEntry(setup) == nil && false
+func TestCarryDroppedParts_NPTakeOutUnder_APartTheDraftUnderItTakesOutIsNotTakenOutTwice(t *testing.T) {
+	t.Parallel()
+	lab, hqc, draft, head, _ := takeOutLab(t)
+	lab.hq.git(t.Context(), lab.hq.repoDir(labApp, "app"), "update-ref", "refs/changes/9/versions/2/head", head)
+
+	removal, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Polish the site", "take-press", hq.ChangeBase{Number: 9, Version: 2}, map[string]string{"app": head})
+
+	if err != nil || removal.head != "" || removal.line != "" {
+		t.Fatalf("removal = %+v, %v; want none: the Draft under it takes press out", removal, err)
 	}
 }

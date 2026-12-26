@@ -927,7 +927,7 @@ func TestOpenChange_HCBaseOneRepo_NamesTheRefusal(t *testing.T) {
 	}
 	var refusal ErrorWire
 	if err := json.Unmarshal([]byte(resultText(t, res)), &refusal); err != nil || refusal.APICode != "base_one_repo" ||
-		!strings.Contains(refusal.Error, "stays in its one repository") {
+		!strings.Contains(refusal.Error, "stays in its one code repository") {
 		t.Fatalf("refusal = %+v, %v, want base_one_repo named", refusal, err)
 	}
 	if kept := hqChanges(dir); len(kept) != 0 {

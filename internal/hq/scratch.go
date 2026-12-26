@@ -142,8 +142,18 @@ var errNoSuchRef = errors.New("no such branch")
 // read past it fails) and is git's own unshallow on a scratch that is not
 // shallow, where --unshallow is refused.
 func (s *Scratch) Fetch(ctx context.Context, branch string) (head string, found bool, err error) {
-	ref := "refs/heads/" + branch
-	if _, err := s.git(ctx, nil, "fetch", "-q", "--no-tags", "--depth=2147483647", s.url, "+"+ref+":"+ref); err != nil {
+	return s.fetchRef(ctx, "refs/heads/"+branch, "--depth=2147483647")
+}
+
+// FetchVersion is FetchTip of the Accepted version a change starts on: HQ
+// keeps its head in each repository that version holds, whichever Mate's it is
+// and after its branch moved on or went.
+func (s *Scratch) FetchVersion(ctx context.Context, version ChangeBase) (head string, found bool, err error) {
+	return s.fetchRef(ctx, fmt.Sprintf("refs/changes/%d/versions/%d/head", version.Number, version.Version), "--depth=1")
+}
+
+func (s *Scratch) fetchRef(ctx context.Context, ref, depth string) (head string, found bool, err error) {
+	if _, err := s.git(ctx, nil, "fetch", "-q", "--no-tags", depth, s.url, "+"+ref+":"+ref); err != nil {
 		if errors.Is(err, errNoSuchRef) {
 			return "", false, nil
 		}
@@ -169,15 +179,7 @@ func (s *Scratch) RemoteHead(ctx context.Context, branch string) (head string, f
 // found is false when HQ has no such branch. Fetch's twin for a read of a
 // file at the tip of a repository whose history is large.
 func (s *Scratch) FetchTip(ctx context.Context, branch string) (head string, found bool, err error) {
-	ref := "refs/heads/" + branch
-	if _, err := s.git(ctx, nil, "fetch", "-q", "--no-tags", "--depth=1", s.url, "+"+ref+":"+ref); err != nil {
-		if errors.Is(err, errNoSuchRef) {
-			return "", false, nil
-		}
-		return "", false, err
-	}
-	head, err = s.git(ctx, nil, "rev-parse", "--verify", ref+"^{commit}")
-	return head, err == nil, err
+	return s.fetchRef(ctx, "refs/heads/"+branch, "--depth=1")
 }
 
 // FetchAddress takes the whole history of ref (its HEAD for "") from
