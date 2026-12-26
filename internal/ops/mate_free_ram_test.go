@@ -7,7 +7,7 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// witness: internal/ops/mate_free_ram.go | fillOmittedAutoscaling(&params, cur, false, false) → fillOmittedAutoscaling(&params, cur, true, false)
+// witness: internal/ops/mate_free_ram.go | fillOmittedAutoscaling(&params, svc, false, false) → fillOmittedAutoscaling(&params, svc, true, false)
 func TestMateFreeRAMParams_MFBlock_OnlyTheReserveChanges(t *testing.T) {
 	t.Parallel()
 	f := func(v float64) *float64 { return &v }

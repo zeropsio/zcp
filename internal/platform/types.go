@@ -231,6 +231,10 @@ type AutoscalingParams struct {
 	VerticalMinFreeRAMPct   *float64
 	VerticalMinFreeCPUCores *float64
 	VerticalMinFreeCPUPct   *float64
+	// Profile and ProfileOverrides are the service's scaling profile. Zerops
+	// clears a profile that the write leaves out.
+	Profile          string
+	ProfileOverrides map[string]any
 }
 
 // Process represents an async operation tracked by Zerops.

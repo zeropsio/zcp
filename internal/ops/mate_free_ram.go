@@ -60,6 +60,6 @@ func mateFreeRAMParams(svc *platform.ServiceStack) (platform.AutoscalingParams, 
 		floor := mateMinRAMFloorGB
 		params.VerticalMinRAM = &floor
 	}
-	fillOmittedAutoscaling(&params, cur, false, false)
+	fillOmittedAutoscaling(&params, svc, false, false)
 	return params, true
 }

@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/zeropsio/zerops-go/dto/input/body"
@@ -334,6 +335,15 @@ func buildAutoscalingBody(params AutoscalingParams) body.Autoscaling {
 	// The old defensive resend ("nil mode causes 'mode update forbidden'")
 	// is no longer needed: the field doesn't exist to be nulled.
 	result := body.Autoscaling{}
+	if params.Profile != "" {
+		result.AutoscalingProfileId = types.NewStringNull(params.Profile)
+	}
+	if len(params.ProfileOverrides) > 0 {
+		// The overrides were read from JSON, so they always marshal.
+		if raw, err := json.Marshal(params.ProfileOverrides); err == nil {
+			result.AutoscalingProfileOverrides = raw
+		}
+	}
 	_ = params.ServiceMode // ServiceMode is now ignored at this site; see scale handler if explicit Mode change is needed.
 
 	var vert *body.VerticalAutoscalingNullable

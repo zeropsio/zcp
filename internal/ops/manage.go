@@ -163,7 +163,7 @@ func Scale(ctx context.Context, client platform.Client, projectID, hostname stri
 		return nil, err
 	}
 	apiParams := buildAutoscalingParams(params)
-	fillOmittedAutoscaling(&apiParams, current.CustomAutoscaling,
+	fillOmittedAutoscaling(&apiParams, current,
 		containerCountFixed(serviceType), topology.IsPoolType(serviceType))
 	apiParams.ServiceMode = svc.Mode
 	// A raise of a dev pool's maximum past the preview ports it opens is
@@ -356,15 +356,18 @@ func effectiveAutoscaling(svc *platform.ServiceStack) *platform.CustomAutoscalin
 	return svc.CustomAutoscaling
 }
 
-// fillOmittedAutoscaling fills each field the request leaves out from cur.
-// A zero in cur is a field the platform did not return, so it stays out and
+// fillOmittedAutoscaling fills each field the request leaves out from what
+// svc holds of its own: its customAutoscaling and its scaling profile. A zero
+// there is a field the platform did not return, so it stays out and
 // the platform default applies. A memory size the platform would refuse as
 // input (more than 3 decimal places) can only be its own default, so it
 // stays out too. A managed service's container count is fixed by its
 // variant, and a Box is a single VM, so none is sent for them. A pool
 // may legitimately sit at zero containers, so its zero minimum is sent back
 // whenever the service did return its container counts.
-func fillOmittedAutoscaling(p *platform.AutoscalingParams, cur *platform.CustomAutoscaling, countFixed, pool bool) {
+func fillOmittedAutoscaling(p *platform.AutoscalingParams, svc *platform.ServiceStack, countFixed, pool bool) {
+	p.Profile, p.ProfileOverrides = svc.Profile, svc.ProfileOverrides
+	cur := svc.CustomAutoscaling
 	if cur == nil {
 		return
 	}

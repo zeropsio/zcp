@@ -163,7 +163,7 @@ func setContainers(ctx context.Context, client platform.Client, serviceID string
 		return nil
 	}
 	params := platform.AutoscalingParams{ServiceMode: service.Mode, HorizontalMinCount: &want, HorizontalMaxCount: &want}
-	fillOmittedAutoscaling(&params, service.CustomAutoscaling, false, false)
+	fillOmittedAutoscaling(&params, service, false, false)
 	process, err := client.SetAutoscaling(ctx, service.ID, params)
 	if err != nil {
 		return fmt.Errorf("scale: %w", err)
