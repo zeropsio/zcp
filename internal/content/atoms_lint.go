@@ -366,11 +366,24 @@ func lintChangePresses(file, body string, line int) []AtomLintViolation {
 	if mateFacing(file, body) {
 		violations = append(violations, lintPressPattern(file, body, line, mateContractBreaks, "change-contract")...)
 	}
+	for _, broken := range toldCommandBreaks {
+		violations = append(violations, lintPressPattern(file, body, line, broken.pattern, broken.category)...)
+	}
 	// A bare literal also names the HTTP header.
 	if file != mateAcceptAtom && body != "Accept" {
 		violations = append(violations, lintPressPattern(file, body, line, acceptGuidance, "accept-guidance")...)
 	}
 	return violations
+}
+
+// toldCommandBreaks are commands that fail or leak when an agent runs them as
+// its texts tell them.
+var toldCommandBreaks = []struct {
+	category string
+	pattern  *regexp.Regexp
+}{
+	// CI gets a token of its own: zcp's key never becomes a repository secret.
+	{"command-zcp-key-in-ci", regexp.MustCompile(`(?:gh secret set|\bZEROPS_TOKEN\b)[^\n]*\bZCP_API_KEY\b`)},
 }
 
 func lintPressPattern(file, body string, line int, pattern *regexp.Regexp, category string) []AtomLintViolation {

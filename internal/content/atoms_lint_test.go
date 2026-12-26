@@ -806,3 +806,27 @@ func TestAtomAuthoringLint_ALContract_MateTextKeepsTheChangeContract(t *testing.
 		})
 	}
 }
+
+// witness: internal/content/atoms_lint.go | gh secret set|\bZEROPS_TOKEN → gh secret put|\bZEROPS_TOKEN
+func TestAtomAuthoringLint_ALCommands_ToldCommandsWork(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, line, want string
+	}{
+		{name: "zcp's key as a CI secret", line: `gh secret set CI_TOKEN -b "$ZCP_API_KEY" -R owner/repo`, want: "command-zcp-key-in-ci"},
+		{name: "the CI token named as zcp's key", line: "`ZEROPS_TOKEN` is the same token as `ZCP_API_KEY`.", want: "command-zcp-key-in-ci"},
+		{name: "a CI token of its own", line: `gh secret set ZEROPS_TOKEN -b "<the CI token the user provides>" -R owner/repo`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var got string
+			for _, v := range lintChangePresses("atoms/x.md", tc.line+"\n", 1) {
+				got += v.Category
+			}
+			if got != tc.want {
+				t.Errorf("%s: violations %q, want %q", tc.line, got, tc.want)
+			}
+		})
+	}
+}

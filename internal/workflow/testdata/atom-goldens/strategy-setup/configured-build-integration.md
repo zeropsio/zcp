@@ -64,27 +64,11 @@ selection, the compact wrapper action also works:
 
 ## 3. Add the GitHub Actions secrets
 
-**`ZEROPS_TOKEN` is the same Zerops PAT as `ZCP_API_KEY` — DON'T generate a new one.** ZCP already holds the value; reusing it as the GitHub secret keeps one credential, one rotation surface, one revocation path. Generating a separate PAT just for Actions doubles the long-lived credential count without any security gain.
+**`ZEROPS_TOKEN` is a Zerops access token the USER mints for CI, never ZCP's own key**: `NO_ACCESS` at the organization, `BASIC_USER` on the target project only (app.zerops.io → Access Token Management). Single-project blast radius, revocable without touching ZCP. The value comes from the user. NEVER substitute a container/env variable or read `.mcp.json`: ZCP's key belongs to ZCP's project and must not leave it.
 
 **Recommended GitHub PAT shape**: a fine-grained PAT scoped ONLY to `{owner}/{repo}` with `Contents: Read and write` (commit/push the workflow file in step 2) + `Workflows: Read and write` (REQUIRED — `.github/workflows/` pushes are rejected without it) + `Secrets: Read and write` (the `gh secret set` in step 3) + `Actions: Read` and `Checks: Read` (watch the run with `gh run list` / `gh run watch`). Create or edit it at <https://github.com/settings/personal-access-tokens>. Under **Repository access** select **Only select repositories** → `{owner}/{repo}`, NOT **Public repositories** (read-only — cannot push). Single-repo blast radius — the agent can only manipulate this one repository. GitHub fine-grained PATs require an expiration; pick the longest you're comfortable with (max 1 year) and set a calendar reminder to regenerate before it lapses.
 
-Two `gh secret set` invocations wire both secrets in one shot. The exact form depends on where ZCP runs:
-
-**Container** (ZCP runs inside a Zerops container; `ZCP_API_KEY` is in the container env):
-
-```
-gh secret set ZEROPS_TOKEN -b "$ZCP_API_KEY" -R {owner}/{repo}
-gh secret set ZEROPS_SERVICE_ID -b "{serviceId}" -R {owner}/{repo}
-```
-
-**Local** (ZCP runs from the dev workstation; `ZCP_API_KEY` lives in `.mcp.json` alongside the MCP server config):
-
-```
-gh secret set ZEROPS_TOKEN -b "$(jq -r '.mcpServers.zerops.env.ZCP_API_KEY' .mcp.json)" -R {owner}/{repo}
-gh secret set ZEROPS_SERVICE_ID -b "{serviceId}" -R {owner}/{repo}
-```
-
-In both cases the `ZCP_API_KEY` value substitutes in via the shell at expansion time — the literal token never crosses the MCP wire (so it never lands in chat logs / transcripts). The GitHub PAT used by `gh` itself only needs `Secrets: Read and write` on the one repo; it's the credential `gh` reads from its own keychain, not anything ZCP holds.
+The confirm response's `secrets` list carries one ready `gh secret set` command per secret, with the repository and the service ID filled in and `GH_TOKEN` passed per invocation. Run each as given, replacing a `<…>` placeholder with the value it names: the CI token the user provides goes into the `ZEROPS_TOKEN` command.
 
 ## 4. Mark the integration configured
 
