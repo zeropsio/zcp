@@ -9,15 +9,15 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// DefaultLeaseAliasFile is the root-read ssh config zcp keeps the lease
-// aliases in. Ubuntu's /etc/ssh/ssh_config includes ssh_config.d/*.conf, so
-// root's sshfs resolves the same aliases as the zerops user (an alias in
-// ~zerops/.ssh/config is invisible to root).
+// DefaultLeaseAliasFile is the ssh config zcp keeps the lease aliases in.
+// Ubuntu's /etc/ssh/ssh_config includes ssh_config.d/*.conf, so every ssh and
+// sshfs of the zerops user resolves them whatever its HOME.
 const DefaultLeaseAliasFile = "/etc/ssh/ssh_config.d/zcp-leases.conf"
 
 // leaseAliasFileHeader opens the managed file; a file with no leases is just
@@ -76,7 +76,7 @@ func (h LeaseHost) aliasFile() string {
 }
 
 // renderLeaseAliases renders one stanza per record, sorted by alias. The file
-// is root-read ssh config, so every alias and hostname is checked against the
+// is read by every ssh on the host, so every alias and hostname is checked against the
 // strict shapes first and one bad record refuses the whole render: nothing is
 // returned for a partial set. The error never echoes the offending hostname.
 func renderLeaseAliases(records []leaseRecord) (string, error) {
@@ -94,8 +94,7 @@ func renderLeaseAliases(records []leaseRecord) (string, error) {
 		b.WriteString("\nHost " + r.alias() + "\n")
 		b.WriteString("    HostName " + r.ContainerHostname + "\n")
 		// The options of zcp's own ssh config template. %i keys the control
-		// socket by local uid: root's sshfs and the zerops user must not share
-		// one socket path (the socket is owned by whoever opened it).
+		// socket by local uid, as a socket belongs to whoever opened it.
 		b.WriteString("    User zerops\n")
 		b.WriteString("    StrictHostKeyChecking no\n")
 		b.WriteString("    UserKnownHostsFile /dev/null\n")
@@ -124,7 +123,10 @@ const leaseAliasStagingSuffix = ".new"
 // one directory, so a reader (any ssh, through its include) sees the old file
 // or the new one, never one still being made. The content is written to a
 // private file in the lease directory first (sudo is handed paths, never
-// content), and only after every stanza passed both validators. With no
+// content), and only after every stanza passed both validators. The file
+// belongs to the user zcp runs as: ssh takes an included file only from root
+// or its own user, and in an agent's sandbox (a user namespace, as Codex's)
+// root's files show another owner. With no
 // records the file is the bare header, which removes every alias.
 func InstallLeaseAliases(ctx context.Context, run CommandRunner, stateDir, dest string) error {
 	if run == nil {
@@ -162,7 +164,8 @@ func InstallLeaseAliases(ctx context.Context, run CommandRunner, stateDir, dest 
 		return fmt.Errorf("close %s: %w", tmp.Name(), err)
 	}
 	staging := dest + leaseAliasStagingSuffix
-	if err := run(ctx, "sudo", "-n", "install", "-m", "0644", "-o", "root", "-g", "root", tmp.Name(), staging); err != nil {
+	owner := strconv.Itoa(os.Getuid())
+	if err := run(ctx, "sudo", "-n", "install", "-m", "0644", "-o", owner, "-g", "root", tmp.Name(), staging); err != nil {
 		return fmt.Errorf("install %s: %w", staging, err)
 	}
 	if err := run(ctx, "sudo", "-n", "mv", "-f", staging, dest); err != nil {

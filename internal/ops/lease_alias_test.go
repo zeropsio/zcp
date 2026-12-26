@@ -187,7 +187,9 @@ func TestLeaseAliasInstall_UsesArgvSudoNoShell(t *testing.T) {
 // ("Can't open user config file …/zcp-leases.conf: Permission denied", live
 // 2026-10-24). The file is installed beside the alias file under a name the
 // include does not match, then renamed over it: a rename within one directory
-// is atomic, so a reader sees the old file or the new one.
+// is atomic, so a reader sees the old file or the new one. It belongs to the
+// user zcp runs as: owned by root, every ssh in Codex's sandbox ended with "Bad
+// owner or permissions" on it (live 2026-12-26).
 func TestLeaseAliasInstall_StagesThenRenamesIntoPlace(t *testing.T) {
 	t.Parallel()
 
@@ -214,8 +216,9 @@ func TestLeaseAliasInstall_StagesThenRenamesIntoPlace(t *testing.T) {
 		t.Fatalf("commands = %q, want the install to a staging file, then its rename over the alias file", ran)
 	}
 	install := ran[0]
-	if want := []string{"sudo", "-n", "install", "-m", "0644", "-o", "root", "-g", "root"}; len(install) != len(want)+2 || !slices.Equal(install[:len(want)], want) || install[len(install)-1] != staging {
-		t.Errorf("first command = %q, want sudo -n install -m 0644 -o root -g root <tmp> %s", install, staging)
+	owner := strconv.Itoa(os.Getuid())
+	if want := []string{"sudo", "-n", "install", "-m", "0644", "-o", owner, "-g", "root"}; len(install) != len(want)+2 || !slices.Equal(install[:len(want)], want) || install[len(install)-1] != staging {
+		t.Errorf("first command = %q, want sudo -n install -m 0644 -o %s -g root <tmp> %s", install, owner, staging)
 	}
 	if want := []string{"sudo", "-n", "mv", "-f", staging, dest}; !slices.Equal(ran[1], want) {
 		t.Errorf("second command = %q, want %q", ran[1], want)
