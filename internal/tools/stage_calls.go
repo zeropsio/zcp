@@ -233,8 +233,7 @@ func (b *pooledBirth) callNewParts(ctx context.Context, parts []pooledPlanPart, 
 func (b *pooledBirth) giveCalls(ctx context.Context, svc *platform.ServiceStack, setup, repository string, pairs []string) string {
 	d, client := b.d, b.d.batch.client
 	b.progress.say("giving " + svc.Name + " its calls of the new parts")
-	gaining := gainingClient{client, gainedIn(d.batch.stateDir), []string{svc.Name}}
-	stored, err := ops.AddServiceVariables(ctx, gaining, d.batch.projectID, svc.Name, pairs)
+	stored, err := ops.AddServiceVariables(ctx, gaining(client, d.batch.stateDir, []string{svc.Name}), d.batch.projectID, svc.Name, pairs)
 	if err != nil {
 		return fmt.Sprintf(" %s does not reach the new parts yet (%v): set %s on it with zerops_env.", svc.Name, err, strings.Join(pairs, ", "))
 	}

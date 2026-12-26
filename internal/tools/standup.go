@@ -685,9 +685,9 @@ func (d standupDeps) importAbsentParts(ctx context.Context, src standupSource, p
 			// What the new part reads may be a service or a variable that came into
 			// the tier with it. A part that runs already may read the variable too:
 			// the pass over main's previews restarts it from this record.
-			gaining := gainingClient{d.batch.client, gainedIn(d.batch.stateDir), slices.Collect(maps.Keys(live))}
+			client := gaining(d.batch.client, d.batch.stateDir, slices.Collect(maps.Keys(live)))
 			var keys, added []string
-			keys, added, variablesErr = addTierToProject(ctx, gaining, d.batch.projectID, d.batch.stateDir, bearerService(d.batch.rtInfo), src.tierYAML)
+			keys, added, variablesErr = addTierToProject(ctx, client, d.batch.projectID, d.batch.stateDir, bearerService(d.batch.rtInfo), src.tierYAML)
 			if len(keys) > 0 {
 				progress.say("added the tier's project variables " + strings.Join(keys, ", ") + ": this project lacked them")
 			}

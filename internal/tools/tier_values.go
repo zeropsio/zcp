@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -114,7 +115,7 @@ func (v *tierValues) try(ctx context.Context, d devGitDeps, hqc hq.Client, servi
 	for _, svc := range services {
 		names = append(names, svc.Name)
 	}
-	keys, added, failed := addTierToProject(ctx, gainingClient{d.client, gainedIn(d.stateDir), names}, d.rt.ProjectID, d.stateDir, bearerService(d.rt), tier.ImportYAML)
+	keys, added, failed := addTierToProject(ctx, gaining(d.client, d.stateDir, names), d.rt.ProjectID, d.stateDir, bearerService(d.rt), tier.ImportYAML)
 	if len(keys) > 0 {
 		lines = append(lines, "added the variables "+strings.Join(keys, ", ")+", which the application's recipe declares, to the project")
 	}
@@ -143,7 +144,7 @@ func (v *tierValues) try(ctx context.Context, d devGitDeps, hqc hq.Client, servi
 // moved stays as it was, to be tried again. ended is whether main's version on
 // svc ended without going active. gained is whether it stored one.
 func (v *tierValues) addTo(ctx context.Context, d devGitDeps, svc platform.ServiceStack, only []string, ended bool) (line string, gained bool, err error) {
-	done, err := ops.AddTierServiceVariables(ctx, gainingClient{d.client, gainedIn(d.stateDir), []string{svc.Name}}, d.rt.ProjectID, v.tier, svc, only, ended)
+	done, err := ops.AddTierServiceVariables(ctx, gaining(d.client, d.stateDir, []string{svc.Name}), d.rt.ProjectID, v.tier, svc, only, ended)
 	if len(done.Added) > 0 {
 		line = "added the variables " + strings.Join(done.Added, ", ") + ", which the application's recipe declares, to " + svc.Name
 	}
@@ -269,32 +270,55 @@ func migrateGained(stateDir string) error {
 
 // gainingClient records names, the services a value reaches, before Zerops is
 // asked to store it, so a lost answer loses no restart. It records them again
-// afterwards: a pass may have restarted them between the two, without the value.
+// once Zerops has it: a restart before then starts without the value.
 type gainingClient struct {
 	platform.Client
-	gained gainedStages
-	names  []string
+	gained  gainedStages
+	names   []string
+	storing *sync.Map // the processes that store a value
+}
+
+func gaining(client platform.Client, stateDir string, names []string) gainingClient {
+	return gainingClient{Client: client, gained: gainedIn(stateDir), names: names, storing: &sync.Map{}}
 }
 
 func (c gainingClient) CreateProjectEnv(ctx context.Context, projectID, key, content string, sensitive bool) (*platform.Process, error) {
-	return c.gaining(func() (*platform.Process, error) {
+	return c.store(func() (*platform.Process, error) {
 		return c.Client.CreateProjectEnv(ctx, projectID, key, content, sensitive)
 	})
 }
 
 func (c gainingClient) CreateServiceEnvVar(ctx context.Context, serviceID, key, content string, sensitive bool) (*platform.Process, error) {
-	return c.gaining(func() (*platform.Process, error) {
+	return c.store(func() (*platform.Process, error) {
 		return c.Client.CreateServiceEnvVar(ctx, serviceID, key, content, sensitive)
 	})
 }
 
-func (c gainingClient) gaining(store func() (*platform.Process, error)) (*platform.Process, error) {
+func (c gainingClient) store(ask func() (*platform.Process, error)) (*platform.Process, error) {
 	if err := c.gained.add(c.names); err != nil {
 		return nil, err
 	}
-	process, err := store()
+	process, err := ask()
+	if err != nil && !unanswered(err) {
+		return process, err // refused: nothing is stored
+	}
+	if process != nil && process.ID != "" {
+		c.storing.Store(process.ID, true)
+	}
 	if again := c.gained.add(c.names); err == nil {
 		err = again
+	}
+	return process, err
+}
+
+// GetProcess records names once more when the process storing a value ended.
+func (c gainingClient) GetProcess(ctx context.Context, id string) (*platform.Process, error) {
+	process, err := c.Client.GetProcess(ctx, id)
+	if err != nil || process == nil || !ops.ProcessOutcomeOf(process.Status).Ended() {
+		return process, err
+	}
+	if _, stores := c.storing.LoadAndDelete(id); stores {
+		err = c.gained.add(c.names)
 	}
 	return process, err
 }

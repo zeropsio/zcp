@@ -123,11 +123,6 @@ func keepMatePreviews(ctx context.Context, deps func(context.Context) (devGitDep
 		defer close(beside)
 		keepMainsBeside(ctx, deps, mainReads, mains, log)
 	}()
-	if d, ok := deps(ctx); ok {
-		if err := migrateGained(d.stateDir); err != nil {
-			log("preview pass: " + err.Error())
-		}
-	}
 	defer func() {
 		close(mainReads)
 		<-beside
@@ -543,6 +538,9 @@ func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app st
 		return mainsEnd{}.failed(fmt.Errorf("could not read the stage records: %w", err))
 	}
 	source := ops.NewHQDeploySource(d.httpClient, hqIdentity(d.rt))
+	if err := migrateGained(d.stateDir); err != nil {
+		return mainsEnd{}.failed(err)
+	}
 	gained := gainedIn(d.stateDir)
 	var stages []mainStage
 	for _, meta := range metas {
@@ -576,7 +574,7 @@ func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app st
 					more, err = gained.take(stage.svc.Name)
 				}
 				if err != nil {
-					ends[n].why = errors.Join(end.why, err)
+					ends[n].step, ends[n].why = mainAskAgain, errors.Join(end.why, err)
 					return
 				}
 			}
@@ -712,12 +710,18 @@ func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.Depl
 // look reads what the stage runs and, when that is not main, what became of
 // main's version on it, on a stage without code too once it gained a variable:
 // its first build may have failed for the lack of it. A stopped stage starts
-// with every variable it gained.
+// with every variable it gained, so a stage that gained one is read again: the
+// pass may have listed it before it started.
 func (s mainStage) look(ctx context.Context, d devGitDeps) (mainLook, error) {
 	gained, err := s.gained.take(s.svc.Name)
 	at := mainLook{gained: gained, addressed: s.svc.SubdomainAccess || mainNeedsNoAddress(d.stateDir, s.svc)}
 	if err != nil {
 		return at, err
+	}
+	if at.gained {
+		if s.svc, err = d.client.GetService(ctx, s.svc.ID); err != nil {
+			return at, fmt.Errorf("could not read a stage that gained a variable: %w", err)
+		}
 	}
 	born := s.svc.HasDeployedCode()
 	if !born && !at.gained {

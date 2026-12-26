@@ -15,6 +15,7 @@ import (
 	"testing/synctest"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -26,7 +27,7 @@ import (
 // witness: internal/tools/preview_pass.go | mainEnded, at.gained && found.seen == seenFailed → mainEnded, at.gained
 // witness: internal/tools/tier_values.go | mains.String() == v.mains { → mains.String() == "" {
 // witness: internal/tools/preview_pass.go | added, err := values.bring( → added, _ := values.bring(
-// witness: internal/tools/standup.go | gainingClient{d.batch.client, gainedIn(d.batch.stateDir), slices.Collect(maps.Keys(live))} → gainingClient{d.batch.client, gainedIn(d.batch.stateDir), slices.Collect(maps.Keys(live))[:0]}
+// witness: internal/tools/standup.go | gaining(d.batch.client, d.batch.stateDir, slices.Collect(maps.Keys(live))) → gaining(d.batch.client, d.batch.stateDir, slices.Collect(maps.Keys(live))[:0])
 func TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode(t *testing.T) {
 	t.Parallel()
 	main, older := strings.Repeat("c", 40), strings.Repeat("b", 40)
@@ -385,13 +386,22 @@ func TestPreviewPass_MRValuesOrder_TheCodesMainHeardBeforeTheRecipes(t *testing.
 	})
 }
 
-// gainsDuring is a client that calls gain once: with atLook as the pass reads
-// which version a stage runs, otherwise as a restart was asked for.
+// gainsDuring is a client that calls gain once, at one of the moments below.
 type gainsDuring struct {
 	*platform.Mock
-	atLook bool
-	gain   func()
+	at   gainMoment
+	gain func()
 }
+
+type gainMoment uint8
+
+const (
+	asItRestarts  gainMoment = iota // the restart is asked for
+	asItRestarted                   // the restart ended, and the pass does not know yet
+	atItsLook                       // the pass reads which version the stage runs
+	beforeStored                    // the value is asked for
+	whileStored                     // Zerops took the value and has not stored it
+)
 
 func (c *gainsDuring) once() {
 	if gain := c.gain; gain != nil {
@@ -401,27 +411,37 @@ func (c *gainsDuring) once() {
 }
 
 func (c *gainsDuring) GetProjectProcessesDirect(ctx context.Context, projectID string) ([]platform.Process, error) {
-	if c.atLook {
+	if c.at == atItsLook {
 		c.once()
 	}
 	return c.Mock.GetProjectProcessesDirect(ctx, projectID)
 }
 
-func (c *gainsDuring) RestartService(ctx context.Context, id string) (*platform.Process, error) {
-	process, err := c.Mock.RestartService(ctx, id)
-	if !c.atLook {
+func (c *gainsDuring) GetProcess(ctx context.Context, id string) (*platform.Process, error) {
+	process, err := c.Mock.GetProcess(ctx, id)
+	if c.at == asItRestarted && strings.HasPrefix(id, "proc-restart-") || c.at == whileStored && id == "proc-projenvset" {
 		c.once()
 	}
 	return process, err
 }
 
-// CreateProjectEnv calls gain before the value is stored.
+func (c *gainsDuring) RestartService(ctx context.Context, id string) (*platform.Process, error) {
+	process, err := c.Mock.RestartService(ctx, id)
+	if c.at == asItRestarts {
+		c.once()
+	}
+	return process, err
+}
+
 func (c *gainsDuring) CreateProjectEnv(ctx context.Context, projectID, key, content string, sensitive bool) (*platform.Process, error) {
-	c.once()
+	if c.at == beforeStored {
+		c.once()
+	}
 	return c.Mock.CreateProjectEnv(ctx, projectID, key, content, sensitive)
 }
 
 // witness: internal/tools/preview_pass.go | more, err = gained.take(stage.svc.Name) → more = false
+// witness: internal/tools/preview_pass.go | if s.svc, err = d.client.GetService(ctx, s.svc.ID); err != nil { → if err != nil {
 // witness: internal/tools/tier_values.go | err := os.Remove(g.taken(name)); → err := errors.Join(os.Remove(g.taken(name)), os.Remove(g.gained(name)));
 func TestPreviewPass_MRValuesDuring_AStageThatGainsOneDuringThePassKeepsItsRestart(t *testing.T) {
 	t.Parallel()
@@ -429,14 +449,17 @@ func TestPreviewPass_MRValuesDuring_AStageThatGainsOneDuringThePassKeepsItsResta
 	for _, tc := range []struct {
 		name     string
 		owed     []string // before the first pass
-		atLook   bool
-		gains    string
+		at       gainMoment
+		gains    string // "" for none
+		woke     bool   // the pass listed the stage while it was stopped
 		stages   [3]int // the services each pass finds
 		restarts [3]int // after each pass, all of them so far
 	}{
-		{"another stage, as this one restarts", []string{"apistage", "sleepstage"}, false, "shopstage", [3]int{2, 3, 3}, [3]int{1, 2, 2}},
-		{"the stage itself, while the pass reads what it runs", nil, true, "apistage", [3]int{1, 1, 1}, [3]int{1, 1, 1}},
-		{"the stage itself once more, as it restarts", []string{"apistage"}, false, "apistage", [3]int{2, 3, 3}, [3]int{2, 2, 2}},
+		{"another stage, as this one restarts", []string{"apistage", "sleepstage"}, asItRestarts, "shopstage", false, [3]int{2, 3, 3}, [3]int{1, 2, 2}},
+		{"the stage itself, while the pass reads what it runs", nil, atItsLook, "apistage", false, [3]int{1, 1, 1}, [3]int{1, 1, 1}},
+		{"the stage itself once more, as it restarts", []string{"apistage"}, asItRestarts, "apistage", false, [3]int{2, 3, 3}, [3]int{2, 2, 2}},
+		{"the stage itself once more, as its restart ended", []string{"apistage"}, asItRestarted, "apistage", false, [3]int{2, 3, 3}, [3]int{2, 2, 2}},
+		{"the stage itself, which started since the pass listed it", []string{"apistage"}, asItRestarts, "", true, [3]int{1, 1, 1}, [3]int{1, 1, 1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -445,10 +468,17 @@ func TestPreviewPass_MRValuesDuring_AStageThatGainsOneDuringThePassKeepsItsResta
 				if err := gainedIn(d.stateDir).add(tc.owed); err != nil {
 					t.Fatal(err)
 				}
-				client.atLook, client.gain = tc.atLook, func() {
-					if err := gainedIn(d.stateDir).add([]string{tc.gains}); err != nil {
-						t.Error(err)
+				client.at = tc.at
+				if tc.gains != "" {
+					client.gain = func() {
+						if err := gainedIn(d.stateDir).add([]string{tc.gains}); err != nil {
+							t.Error(err)
+						}
 					}
+				}
+				if tc.woke {
+					services = slices.Clone(services)
+					services[0].Status = platform.ReadServiceStatus("STOPPED")
 				}
 				for n, want := range tc.restarts {
 					end := pass(services[:tc.stages[n]])
@@ -461,24 +491,30 @@ func TestPreviewPass_MRValuesDuring_AStageThatGainsOneDuringThePassKeepsItsResta
 	}
 }
 
-// witness: internal/tools/tier_values.go | if again := c.gained.add(c.names); err == nil { → if again := error(nil); err == nil {
+// witness: internal/tools/tier_values.go | 		err = c.gained.add(c.names) → 		err = nil
 func TestPreviewPass_MRValuesStored_APassBetweenTheRecordAndTheValueLeavesTheRestart(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		d, client, services, pass := gainingStages(t, strings.Repeat("c", 40))
-		client.gain = func() { pass(services) }
-		gaining := gainingClient{client, gainedIn(d.stateDir), []string{"apistage"}}
-		if _, err := gaining.CreateProjectEnv(t.Context(), "project", "SHARED", "x", true); err != nil {
-			t.Fatal(err)
-		}
-		pass(services)
-		if got := client.CallCount("RestartService"); got != 2 {
-			t.Errorf("%d restarts, want one before the value was stored and one with it", got)
+		for _, at := range []gainMoment{beforeStored, whileStored} {
+			d, client, services, pass := gainingStages(t, strings.Repeat("c", 40))
+			client.at, client.gain = at, func() { pass(services) }
+			stores := gaining(client, d.stateDir, []string{"apistage"})
+			process, err := stores.CreateProjectEnv(t.Context(), "project", "SHARED", "x", true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ops.PollProcess(t.Context(), stores, process.ID, nil); err != nil {
+				t.Fatal(err)
+			}
+			pass(services)
+			if got := client.CallCount("RestartService"); got != 2 {
+				t.Errorf("a pass at moment %d: %d restarts, want one before the value was stored and one with it", at, got)
+			}
 		}
 	})
 }
 
-// witness: internal/tools/preview_pass.go | err := migrateGained(d.stateDir); err != nil → err := error(nil); err != nil && d.client != nil
+// witness: internal/tools/preview_pass.go | err := migrateGained(d.stateDir); err != nil → err := error(nil); err != nil
 func TestPreviewPass_MRValuesOlder_ARestartOwedInTheOlderRecordIsKept(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -486,10 +522,7 @@ func TestPreviewPass_MRValuesOlder_ARestartOwedInTheOlderRecordIsKept(t *testing
 		if err := os.WriteFile(filepath.Join(d.stateDir, "preview-gained.json"), []byte(`["apistage"]`), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		reads := make(chan hq.MateRead)
-		close(reads)
 		for range 2 {
-			keepMatePreviews(t.Context(), func(context.Context) (devGitDeps, bool) { return d, true }, reads, NewPreviewMains(), nil, func(line string) { t.Log(line) })
 			pass(services)
 		}
 		if got := client.CallCount("RestartService"); got != 1 {

@@ -292,7 +292,7 @@ func (w *mainsWorld) end() string {
 
 // witness: internal/tools/preview_pass.go | tries+1, time.After(delay) → tries+1, nil
 // witness: internal/tools/review_build_run.go | case ctx.Err() == nil && platform.ClassOf(err).WaitedOn(): → case false:
-// witness: internal/tools/tier_values.go | gainingClient{d.client, gainedIn(d.stateDir), names} → gainingClient{d.client, gainedIn(d.stateDir), nil}
+// witness: internal/tools/tier_values.go | gaining(d.client, d.stateDir, names) → gaining(d.client, d.stateDir, nil)
 func TestPreviewPass_MRUnread_EveryAnswerOfThePassHasItsEnd(t *testing.T) {
 	t.Parallel()
 	// unwritten is the end of a lost answer; an act whose lost answer Zerops
@@ -367,6 +367,7 @@ func TestPreviewPass_MRUnread_EveryAnswerOfThePassHasItsEnd(t *testing.T) {
 			{"shared 1", "brought", "brought", ""},
 			{"set 1", "brought", "brought", ""},
 			{"process 1", "brought", "brought", ""},
+			{"service 1", "not brought, told", "brought, told", ""},
 			{"restart 1", "not brought, told", "brought, told", ""},
 			{"process 2", "brought, told", "brought", ""},
 		}},

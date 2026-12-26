@@ -140,7 +140,7 @@ func TestPooledPlan_PPMainCalls_AStageBuiltFromMainIsBornWithItsCalls(t *testing
 // witness: internal/tools/stage_calls.go | own[v.Key] = v.Content → own[v.Content] = v.Content
 // witness: internal/tools/stage_calls.go | path.Base(repository), nil); commit == "" { → path.Base(repository), nil); commit != "" {
 // witness: internal/tools/stage_calls.go | heads = mainHeads(d.identity().ReadMate(hq.MatePartRepos)) → heads = nil
-// witness: internal/tools/stage_calls.go | gainedIn(d.batch.stateDir), []string{svc.Name}} → gainedIn(d.batch.stateDir), nil}
+// witness: internal/tools/stage_calls.go | gaining(client, d.batch.stateDir, []string{svc.Name}) → gaining(client, d.batch.stateDir, nil)
 // witness: internal/tools/stage_calls.go | if len(stored) == 0 { → if stored == nil {
 func TestPooledPlan_PPLaterCalls_AStageThatRanBeforeCallsTheNewPart(t *testing.T) {
 	t.Parallel()
