@@ -442,17 +442,25 @@ func TestPreviewPass_MRAskAgain_AnUnansweredPassIsAskedAgainAndThenEnds(t *testi
 }
 
 // witness: internal/tools/preview_pass.go | if !errors.As(err, &runs) { → if !errors.As(err, &runs) || runs != nil {
-func TestPreviewPass_MRFollow_ABuildOfMainIsFollowedToItsEndHoweverLong(t *testing.T) {
+// witness: internal/tools/preview_pass.go | waitPreviewProcess(ctx, client, id, processUntil, nil) → waitPreviewProcess(ctx, client, id, func(platform.Process) time.Time { return time.Now().Add(standupBuildWait) }, nil)
+func TestPreviewPass_MRFollow_ABuildOfMainIsFollowedToItsEndOrItsLimit(t *testing.T) {
 	t.Parallel()
 	for _, from := range []string{fromOlderMain, fromBuilding} {
-		for _, takes := range []time.Duration{time.Minute, 25 * time.Minute, 90 * time.Minute} {
+		for _, tc := range []struct {
+			takes, settles time.Duration
+			left           string
+		}{
+			{time.Minute, time.Minute, "brought"},
+			{25 * time.Minute, 25 * time.Minute, "brought"},
+			{1000 * time.Hour, previewProcessLimit, "not brought, closed, told"}, // its process stays RUNNING
+		} {
 			synctest.Test(t, func(t *testing.T) {
 				start := time.Now()
-				w := newMainsWorld(t, from, takes, nil)
-				time.Sleep(takes)
+				w := newMainsWorld(t, from, tc.takes, nil)
+				time.Sleep(tc.settles)
 				left := w.end()
-				if settled := w.settled.Sub(start); left != "brought" || settled < takes || settled > takes+time.Minute {
-					t.Errorf("main's preview %s, built in %s: %s, settled after %s (said %q)", from, takes, left, settled, w.lines)
+				if settled := w.settled.Sub(start); left != tc.left || settled < tc.settles || settled > tc.settles+time.Minute {
+					t.Errorf("main's preview %s, built in %s: %s, settled after %s (said %q)", from, tc.takes, left, settled, w.lines)
 				}
 			})
 		}

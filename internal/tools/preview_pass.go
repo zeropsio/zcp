@@ -775,12 +775,17 @@ func (s mainStage) deploy(ctx context.Context, d devGitDeps, source ops.DeploySo
 	return result.ProcessID, nil
 }
 
-// followToEnd waits for process id to end, however long Zerops says it runs.
+// followToEnd waits for process id to end, or until it runs past
+// previewProcessLimit: no real process does, so what waits for main's previews
+// goes on.
 func followToEnd(ctx context.Context, client ops.ProcessGetter, id string) (ops.ProcessOutcome, error) {
 	for {
-		outcome, err := waitPreviewProcess(ctx, client, id, func(platform.Process) time.Time { return time.Now().Add(standupBuildWait) }, nil)
+		outcome, err := waitPreviewProcess(ctx, client, id, processUntil, nil)
 		var runs *previewWaitBoundError
 		if !errors.As(err, &runs) {
+			return outcome, err
+		}
+		if runs.stuck {
 			return outcome, err
 		}
 	}
