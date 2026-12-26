@@ -199,3 +199,41 @@ func TestDraftValues_DVStackedKept_AValueAPersonCorrectedStaysOnceTheOtherHoldsI
 		t.Errorf("Stage's WORKER_URL = %q, want the person's", got)
 	}
 }
+
+// Main's zerops.yaml gives RETURN_DAYS, and one of the two Drafts takes it out.
+//
+// witness: internal/tools/draft_values.go | stands = tip → _ = tip
+func TestDraftValues_DVStackedMoved_AVariableTravelsWithTheDraftThatTookItOut(t *testing.T) {
+	t.Parallel()
+	requireGitForLab(t)
+	for name, underTakes := range map[string]bool{"the Draft under it takes it out": true, "it takes it out itself": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			lab, client := draftValuesLab(t)
+			taken := labZeropsYAMLReading("OTHER") + labWorkerSetup
+			given := strings.ReplaceAll(taken, "envVariables:\n", "envVariables:\n        RETURN_DAYS: 14\n")
+			lab.hq.landOnMain("appdev", map[string]string{"zerops.yaml": given, "returns.js": "days(process.env.RETURN_DAYS)\n"})
+			if out, err := lab.devGit().ExecSSH(t.Context(), "appdev", "cd /var/www && git fetch -q origin main && git reset -q --hard FETCH_HEAD"); err != nil {
+				t.Fatalf("starting from main: %v\n%s", err, out)
+			}
+			first, second := given+"# words\n", taken
+			if underTakes {
+				first = taken
+			}
+			lab.pushBranch("words", map[string]string{"zerops.yaml": first})
+			under, text, isError := lab.openChangeFrom("words", "Show the words")
+			if isError {
+				t.Fatal(text)
+			}
+			lab.handOverWith(client)
+			client.(*platform.Mock).WithServiceEnv("svc-appstage", []platform.ServiceEnvVar{{Key: "RETURN_DAYS", Content: "30", Type: platform.ServiceEnvUser}})
+			lab.stackOn(under.PullRequest, map[string]string{"zerops.yaml": second, "ui.css": "a{}\n"})
+
+			answer := lab.handOverOn("above", client).Message
+
+			if brings := strings.Contains(answer, "The Draft brings `RETURN_DAYS`"); brings == underTakes {
+				t.Errorf("the Draft on top brings RETURN_DAYS: %v, want %v (said %q)", brings, !underTakes, answer)
+			}
+		})
+	}
+}

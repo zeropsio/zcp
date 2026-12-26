@@ -1093,16 +1093,17 @@ func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo 
 	if err != nil {
 		return err
 	}
-	inSetup := false
 	for _, key := range keys {
 		n.onMain[key] = n.onMain[key] || len(onMain[key]) > 0
 		for line := range onMain[key] {
-			inSetup = inSetup || setupFile.MatchString(line.File)
 			constant, read := mainLine(line, key)
 			n.constant[key], n.readOnMain[key] = n.constant[key] || constant, n.readOnMain[key] || read
 		}
 	}
+	// stands is what the branches are laid over: a setting taken out of it is
+	// theirs, one the Draft under them took out already is not.
 	var onUnder map[string]map[hq.Line]bool
+	stands := hqBase
 	if under.Number != 0 {
 		tip, found, err := scratch.FetchVersion(ctx, under)
 		if err != nil {
@@ -1112,19 +1113,18 @@ func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo 
 			if onUnder, err = named(tip); err != nil {
 				return err
 			}
+			stands = tip
 		}
 	}
+	inSetup := inSetupFile(onMain) || inSetupFile(onUnder)
 	for _, branch := range branches {
 		onBranch, err := at(branch)
 		if err != nil {
 			return err
 		}
-		var taken map[string]map[string]bool
-		if inSetup && onBranch != nil {
-			if taken, err = takenOut(ctx, scratch, hqBase, branch); err != nil {
-				return err
-			}
-			stillNamed(taken, onBranch, keys)
+		taken, err := takenStillNamed(ctx, scratch, stands, branch, inSetup, onBranch, keys)
+		if err != nil {
+			return err
 		}
 		added := len(taken) > 0
 		for _, key := range keys {
@@ -1143,13 +1143,13 @@ func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo 
 		if err != nil {
 			return err
 		}
-		if len(taken) > 0 {
-			since, err := takenOut(ctx, scratch, base, branch)
-			if err != nil {
+		since := taken
+		if len(taken) > 0 && stands == hqBase {
+			if since, err = takenOut(ctx, scratch, base, branch); err != nil {
 				return err
 			}
-			n.moves(branch, taken, since)
 		}
+		n.moves(branch, taken, since)
 		for _, key := range keys {
 			maps.DeleteFunc(onBranch[key], func(line hq.Line, _ bool) bool { return onBase[key][line] })
 			if len(onBranch[key]) > 0 {
@@ -1161,8 +1161,20 @@ func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo 
 	return nil
 }
 
-// moves records what branch takes out of each setup: what main gives it still
-// (taken) and gave it where branch left main (since).
+// inSetupFile reports whether named holds a line of a zerops.yaml.
+func inSetupFile(named map[string]map[hq.Line]bool) bool {
+	for _, lines := range named {
+		for line := range lines {
+			if setupFile.MatchString(line.File) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// moves records what branch takes out of each setup: what it is laid over gives
+// it still (taken) and gave it where branch left main (since).
 func (n draftNames) moves(branch string, taken, since map[string]map[string]bool) {
 	for setup := range taken {
 		for key := range taken[setup] {
@@ -1178,12 +1190,22 @@ func (n draftNames) moves(branch string, taken, since map[string]map[string]bool
 	}
 }
 
-// stillNamed leaves in taken those of keys the branch names.
-func stillNamed(taken map[string]map[string]bool, onBranch map[string]map[hq.Line]bool, keys []string) {
+// takenStillNamed is what branch takes out of the settings of what it stands
+// on, those of keys its code (onBranch) still names; nothing unless inSetup, a
+// zerops.yaml under it naming one at all.
+func takenStillNamed(ctx context.Context, scratch *hq.Scratch, stands, branch string, inSetup bool, onBranch map[string]map[hq.Line]bool, keys []string) (map[string]map[string]bool, error) {
+	if !inSetup || onBranch == nil {
+		return map[string]map[string]bool{}, nil
+	}
+	taken, err := takenOut(ctx, scratch, stands, branch)
+	if err != nil {
+		return nil, err
+	}
 	for setup := range taken {
 		maps.DeleteFunc(taken[setup], func(key string, _ bool) bool { return len(onBranch[key]) == 0 || !slices.Contains(keys, key) })
 	}
 	maps.DeleteFunc(taken, func(_ string, keys map[string]bool) bool { return len(keys) == 0 })
+	return taken, nil
 }
 
 // takenOut is the variables the zerops.yaml rev's services are built from gives
