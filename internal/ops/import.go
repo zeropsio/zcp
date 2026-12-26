@@ -625,8 +625,12 @@ func (p projectValues) write(ctx context.Context, client platform.Client, projec
 		key, _, _ := strings.Cut(pair, "=")
 		keys = append(keys, key)
 	}
-	if _, err := EnvSetEach(ctx, client, projectID, "", true, p.pairs, p.flags); err != nil {
-		return nil, withNote(fmt.Errorf("apply project values from import: %w", err), "some of the project's values from this import may be written already: "+strings.Join(keys, ", "))
+	if sent, err := EnvSetEach(ctx, client, projectID, "", true, p.pairs, p.flags); err != nil {
+		err = fmt.Errorf("apply project values from import: %w", err)
+		if sent == nil {
+			return nil, err
+		}
+		return nil, withNote(err, "some of the project's values from this import may be written already: "+strings.Join(keys, ", "))
 	}
 	return keys, nil
 }

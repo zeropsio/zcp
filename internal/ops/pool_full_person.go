@@ -3,12 +3,14 @@ package ops
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // LeasePoolFullError carries the pool reading behind a refused acquire.
@@ -94,6 +96,9 @@ func (e *LeasePoolFullError) words(agent bool) (message, suggestion string) {
 	}
 	if agent {
 		suggestion = agentSuggestion
+		if held := u.heldByIgnored(); held != "" {
+			suggestion += " " + held + "."
+		}
 	}
 	switch {
 	case e.capped:
@@ -109,6 +114,15 @@ func (e *LeasePoolFullError) words(agent bool) (message, suggestion string) {
 		suggestion += fmt.Sprintf(" raise the pool's maximum containers in Zerops (up to %d). Each new container needs its preview port declared in the pool's run.ports first.", devsup.PoolContainerCeiling)
 	}
 	return message, suggestion
+}
+
+// heldByIgnored says how the agent frees the copies that files git ignores
+// keep, "" where none is.
+func (u poolUsage) heldByIgnored() string {
+	if !slices.ContainsFunc(u.yours, func(v LeaseView) bool { return v.Unsaved != nil && v.Unsaved.Ignored > 0 }) {
+		return ""
+	}
+	return "Look yourself at each file git ignores that keeps a copy: " + topology.IgnoredWaysOut + ". A copy of a merged change that holds nothing more goes at the next acquire"
 }
 
 func takenContainers(n int) string {

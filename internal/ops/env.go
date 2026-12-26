@@ -408,7 +408,7 @@ func envSet(
 		}
 		res, err := setProjectEnvs(ctx, client, projectID, pairs, sensitiveOf, addOnly)
 		if err != nil {
-			return nil, err
+			return res, err
 		}
 		res.Scope = EnvRequestScopeShared
 		return res, nil
@@ -491,7 +491,8 @@ func envSet(
 // setProjectEnvs upserts project-level env vars: a person's key is deleted and
 // created again, and one Zerops made with the project (envIsolation) is
 // updated in place, since Zerops refuses to delete it. Returns the last
-// process and every stored pair; addOnly is envSet's.
+// process and every stored pair, also beside an error once a write was sent;
+// addOnly is envSet's.
 func setProjectEnvs(ctx context.Context, client platform.Client, projectID string, pairs []envPair, sensitiveOf func(key, value string) bool, addOnly bool) (*EnvSetResult, error) {
 	existingByKey := map[string]platform.ProjectEnvVar{}
 	if !addOnly {
@@ -513,6 +514,7 @@ func setProjectEnvs(ctx context.Context, client platform.Client, projectID strin
 
 	var lastProc *platform.Process
 	stored := make([]StoredEnv, 0, len(pairs))
+	written := func() *EnvSetResult { return &EnvSetResult{Process: lastProc, Stored: stored} }
 
 	for _, p := range pairs {
 		replaced := false
@@ -520,14 +522,14 @@ func setProjectEnvs(ctx context.Context, client platform.Client, projectID strin
 			if held.Type == platform.ProjectEnvSystem {
 				proc, err := client.UpdateProjectEnv(ctx, held.ID, p.Key, p.Value, held.Sensitive)
 				if err != nil {
-					return nil, err
+					return written(), err
 				}
 				lastProc = proc
 				stored = append(stored, StoredEnv{Key: p.Key, Value: p.Value, Replaced: true, Sensitive: held.Sensitive, Generated: p.generated})
 				continue
 			}
 			if _, delErr := client.DeleteProjectEnv(ctx, held.ID); delErr != nil {
-				return nil, delErr
+				return written(), delErr
 			}
 			replaced = true
 		}
@@ -538,14 +540,14 @@ func setProjectEnvs(ctx context.Context, client platform.Client, projectID strin
 		}
 		if setErr != nil {
 			if replaced {
-				return nil, fmt.Errorf("project env key %q: write failed after the previous value was already removed — re-run zerops_env set to restore it: %w", p.Key, setErr)
+				return written(), fmt.Errorf("project env key %q: write failed after the previous value was already removed — re-run zerops_env set to restore it: %w", p.Key, setErr)
 			}
-			return nil, setErr
+			return written(), setErr
 		}
 		lastProc = proc
 		stored = append(stored, StoredEnv{Key: p.Key, Value: p.Value, Replaced: replaced, Sensitive: flag, Generated: p.generated})
 	}
-	return &EnvSetResult{Process: lastProc, Stored: stored}, nil
+	return written(), nil
 }
 
 // EnvSetService writes one service-scope env var on the given service ID —

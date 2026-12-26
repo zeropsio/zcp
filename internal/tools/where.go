@@ -864,6 +864,12 @@ func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branche
 		} else if !fresh {
 			workcopy.HasHQ = false // Without this call's answer, absence is unknown.
 		}
+		if fresh && change == nil && input.Unread == "" && !input.Dirty {
+			if landed := landedCopy(state, repos[workcopy.Name], branches[workcopy.Name]); landed != nil {
+				workcopy.Change, workcopy.Settled = landed, true
+				continue
+			}
+		}
 		group := []workflow.EditCopy{input}
 		if workcopy.Lease {
 			for _, other := range facts.Copies {
@@ -879,7 +885,32 @@ func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branche
 		}
 		step := workflow.PlanEdit(group, change, fresh)
 		workcopy.Step = &step
+		workcopy.Settled = step.Action == workflow.EditHandedOver && change != nil && change.Standing.Draft == nil && change.AcceptedHead == change.Head
 	}
+}
+
+// landedCopy is the change whose landing on main took a copy's branch at the
+// head the copy stands on; nil for none, or for newer commits in the copy.
+func landedCopy(mate mateStateOf, repo string, at whereEvent) *workflow.HQChangeLine {
+	if mate == nil {
+		return nil
+	}
+	state := mate()
+	if state == nil {
+		return nil
+	}
+	app, err := state.App()
+	if err != nil || app == nil {
+		return nil
+	}
+	change, err := state.ChangeOn(repo, at.value)
+	if err != nil || change == nil {
+		return nil
+	}
+	if head := settledHeadIn(*change, repo); head == nil || *head != at.head {
+		return nil
+	}
+	return landedOn(state, *app, repo, at.value)
 }
 
 func whereServers(reads map[string]ops.DevServerRead, host string) ([]topology.DevServerState, string) {

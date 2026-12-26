@@ -521,6 +521,42 @@ func TestWhere_WGHead_NamesAbsentBranchOrCommit(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/where.go | head == nil || *head != at.head → head == nil
+// witness: internal/tools/where.go | change.Standing.Draft == nil && change.AcceptedHead == change.Head → change.Standing.Draft != nil
+func TestWhere_WGSettled_ACopyWhoseWorkHQTook(t *testing.T) {
+	t.Parallel()
+	const app = "app-1"
+	head := "head"
+	merged := hq.MateChange{Number: 7, Branch: "feature", State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: "app", Head: &head, LandedHead: &head}}}
+	open := func(standing string) *hq.Change {
+		return &hq.Change{Number: 7, Branch: "feature", Standing: recordedStanding(t, standing), Repos: []hq.ChangeRepo{{Repo: "app", Head: &head}},
+			AcceptedVersion: &hq.AcceptedVersion{Repos: []hq.AcceptedRepo{{Repo: "app", Head: head}}}}
+	}
+	for _, tt := range []struct {
+		name, at string
+		open     *hq.Change
+		settled  bool
+		want     string
+	}{
+		{name: "merged", at: head, settled: true, want: "change #7 merged"},
+		{name: "newer commits after the merge", at: "newer", want: "no change yet"},
+		{name: "accepted", at: head, open: open("change.mergeable"), settled: true, want: "handed over"},
+		{name: "a Draft", at: head, open: open("draft.ready"), want: "handed over"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			id := app
+			state := statePtr(hq.MateFacts{AppID: &id, Changes: []hq.MateChange{merged}})
+			facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{{Name: "pool-1", Part: "api", Branch: "feature", Lease: true, State: "held", HasHQ: true, Unsaved: &topology.LeaseUnsaved{Files: []string{"!! uploads/"}, FileCount: 1, Ignored: 1}}}}
+			planWhereEdits(&facts, map[string]string{"pool-1": "app"}, map[string]whereEvent{"pool-1": {value: "feature", head: tt.at}},
+				map[string]whereEvent{"pool-1": {ref: &topology.BranchRef{Head: tt.at, Published: true}}}, map[string]whereEvent{"pool-1": {change: tt.open}}, func() *hq.MateState { return state })
+			if got := facts.Copies[0]; got.Settled != tt.settled || !strings.Contains(workflow.RenderWhere(facts), tt.want) {
+				t.Errorf("settled %v, step %+v, want %v and %q in:\n%s", got.Settled, got.Step, tt.settled, tt.want, workflow.RenderWhere(facts))
+			}
+		})
+	}
+}
+
 // witness: internal/tools/where.go | repos[other.Name] != repos[workcopy.Name] → repos[other.Name] == repos[workcopy.Name]
 func TestWhere_WGGroup_UnreadOtherCopyPreventsHandover(t *testing.T) {
 	t.Parallel()

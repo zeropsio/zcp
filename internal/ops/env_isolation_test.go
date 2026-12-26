@@ -13,6 +13,7 @@ import (
 // witness: internal/ops/import.go | if err := refuseOpenServices(doc); err != nil { → if err := refuseOpenServices(nil); err != nil {
 // witness: internal/ops/env_isolation.go | value = item["value"] → value = item["content"]
 // witness: internal/ops/env_isolation.go | case strings.HasPrefix(serviceType, zcpTypePrefix): → case serviceType == zcpTypePrefix:
+// witness: internal/ops/import.go | if sent == nil { → if sent != nil && sent == nil {
 func TestImport_IMOpenPool_APoolIsNeverOpenedToTheWholeProject(t *testing.T) {
 	t.Parallel()
 	services := []platform.ServiceStack{
@@ -45,6 +46,9 @@ func TestImport_IMOpenPool_APoolIsNeverOpenedToTheWholeProject(t *testing.T) {
 				}
 				if err == nil || !strings.Contains(err.Error(), tc.opened) {
 					t.Errorf("%s: err = %v, want a refusal naming %s", what, err, tc.opened)
+				}
+				if err != nil && strings.Contains(err.Error(), "may be written already") {
+					t.Errorf("%s: err = %v, says a value may be written where none was sent", what, err)
 				}
 				if len(client.CapturedProjectEnvCreations) != 0 {
 					t.Errorf("%s: the value beside it was written: %+v", what, client.CapturedProjectEnvCreations)

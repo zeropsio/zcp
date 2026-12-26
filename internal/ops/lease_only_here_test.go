@@ -8,18 +8,20 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // witness: internal/ops/lease_only_here.go | w.ignored = append(w.ignored, entry) → _ = entry
+// witness: internal/ops/pool_full_person.go | suggestion += " " + held + "." → _ = held
 // witness: internal/ops/lease_only_here.go | w.stashes = append(w.stashes, stash) → _ = stash
-// witness: internal/ops/lease_only_here.go | if madeAgain(entry, built) { → if madeAgain(entry, built) && false {
+// witness: internal/ops/lease_only_here.go | if madeAgain(entry, projects, built) { → if madeAgain(entry, projects, built) && false {
 // witness: internal/ops/lease_only_here.go | !path.IsAbs(named) && !isEnvFile(named) → !path.IsAbs(named)
 func TestLeaseStatus_LPOnlyHere_NamesWhatNoBranchHolds(t *testing.T) {
 	t.Parallel()
 	yaml := func(lines ...string) []string {
 		return strings.Split("@@ tree \n@@ yaml "+strings.Join(lines, "\n@@ yaml "), "\n")
 	}
-	const goes, stays, ask = "it holds no unsaved work: zerops_lease action=release lease=devpool-3", "but a release would lose ", "ask the person which of it they need"
+	const goes, stays, ask = "it holds no unsaved work: zerops_lease action=release lease=devpool-3", "but a release would lose ", topology.IgnoredWaysOut
 	for _, tt := range []struct {
 		name string
 		here []string // the read's answer about what the checkouts hold
@@ -32,7 +34,7 @@ func TestLeaseStatus_LPOnlyHere_NamesWhatNoBranchHolds(t *testing.T) {
 		{name: "what an install, a build or a tool writes again",
 			here: append(yaml("zerops:", "  - setup: app", "    build:", "      cache: true", "      deployFiles: dist-app/~",
 				"      buildCommands:", "        - echo \"window.API_URL='$API_URL'\" > config.js"),
-				"!! apps/api/.pnp.cjs", "!! tmp/pids/server.pid", "!! apps/api/log/", "!! server.log",
+				"!! apps/api/.pnp.cjs", "@@ code packages/ui/", "!! tmp/pids/server.pid", "!! server.log",
 				"!! node_modules/", "!! packages/ui/dist/", "!! apps/web/next-env.d.ts", "!! dist-app/", "!! config.js", "!! storage/logs/app.log", "!! storage/framework/views/a.php", "!! .gradle/", "!! tsconfig.tsbuildinfo"),
 			status: []string{goes}, refusal: []string{"nothing unsaved)"}, banned: "would lose"},
 		{name: "uploads", here: []string{"@@ tree ", "!! node_modules/", "!! uploads/"},
@@ -74,6 +76,9 @@ func TestLeaseStatus_LPOnlyHere_NamesWhatNoBranchHolds(t *testing.T) {
 			guard := parseUnsavedWork(strings.Join(tt.here, "\n"))
 			if guard.any() != (tt.guard != nil) {
 				t.Errorf("the guard holds the copy: %v, want %v", guard.any(), tt.guard != nil)
+			}
+			if says := strings.Contains(full.Suggestion, topology.IgnoredWaysOut); says != (tt.guard != nil) {
+				t.Errorf("the refusal's suggestion %q says the ways out: %v, want %v", full.Suggestion, says, tt.guard != nil)
 			}
 			var refused *platform.PlatformError
 			errors.As(unsavedWorkRefusal("devpool-3", guard, true), &refused)

@@ -37,8 +37,9 @@ out and Accept builds every part of the change's repositories.
 Once the Accept's build passes and its previews answer, the Draft's dev
 copies end: until then the person keeps the Draft's address to open. A copy
 holding work of its own (uncommitted, unpushed, stashed, or a data file git
-ignores) stays until the change merges or is
-dropped. Work after a passed Accept takes a new dev copy: acquire the Draft's
+ignores) stays, also after the merge, until it holds none: the turn's first
+lines name the files. Delete a generated one, or name its path under
+`build.cache` in zerops.yaml. Work after a passed Accept takes a new dev copy: acquire the Draft's
 branch again.
 After a passing build, its push is newer work: it voids the Accept, stops the
 previews, and the card opens your new copy until the next Accept builds it.

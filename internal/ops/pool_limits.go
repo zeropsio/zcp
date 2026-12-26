@@ -322,6 +322,9 @@ func poolFullRefusal(ctx context.Context, d LeaseDeps, rp *resolvedPool, se *pla
 			advice = append(advice, "zerops_lease action=status lists the pool's leases", capitalize(raise))
 		}
 	}
+	if held := u.heldByIgnored(); held != "" {
+		advice = append(advice, held)
+	}
 	out := platform.NewPlatformError(platform.ErrAPIError, msg, strings.Join(advice, ". ")+".")
 	out.APICode = se.Reason
 	out.Cause = se

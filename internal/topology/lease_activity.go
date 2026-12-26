@@ -1,5 +1,18 @@
 package topology
 
+import (
+	"fmt"
+	"strings"
+)
+
+// IgnoredMark is git's own mark for a path it ignores, which leads such a path
+// in LeaseUnsaved.Files.
+const IgnoredMark = "!! "
+
+// IgnoredWaysOut is what an agent does with an ignored file or folder that
+// keeps a copy and that a program makes again.
+const IgnoredWaysOut = "if generated, delete it, or name its path under build.cache in zerops.yaml, where every later copy then goes by itself"
+
 // ChangeVersion identifies the Accepted version of a change in its repository.
 type ChangeVersion struct {
 	Number  int `json:"number"`
@@ -69,6 +82,20 @@ func (u *LeaseUnsaved) Commits() int { return u.UnpushedCommits - u.Stashes }
 
 // Any reports whether a release would lose anything.
 func (u *LeaseUnsaved) Any() bool { return u.FileCount > 0 || u.UnpushedCommits > 0 }
+
+// IgnoredNames names the first shown of the ignored files and counts the rest.
+func (u *LeaseUnsaved) IgnoredNames(shown int) []string {
+	var names []string
+	for _, line := range u.Files {
+		if name, ok := strings.CutPrefix(line, IgnoredMark); ok && len(names) < shown {
+			names = append(names, name)
+		}
+	}
+	if more := u.Ignored - len(names); more > 0 {
+		names = append(names, fmt.Sprintf("%d more", more))
+	}
+	return names
+}
 
 // Add counts what v holds into u.
 func (u *LeaseUnsaved) Add(v *LeaseUnsaved) {

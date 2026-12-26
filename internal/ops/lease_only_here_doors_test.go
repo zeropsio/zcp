@@ -23,7 +23,6 @@ import (
 // witness: internal/ops/lease_only_here.go | [ ! -L "$at" ] || exit 0 → :
 // witness: internal/ops/lease_only_here.go | --show-toplevel --git-common-dir)" != "$at$nl$common" ] → --git-common-dir)" != "$common" ]
 // witness: internal/ops/lease_only_here.go | [ -z "$names" ]; then exit 0 → [ -z "$names" ]; then :
-// witness: internal/ops/lease_only_here.go | !strings.Contains(p, "/") && strings.HasSuffix(p, ".log") → strings.HasSuffix(p, ".log")
 // witness: internal/ops/lease_only_here.go | if (key in ENVIRON && ENVIRON[key] == value) next → for (k in ENVIRON) if (ENVIRON[k] == value) next
 // witness: internal/ops/inventory_git.go | [ ! -d "$at" ] || [ -x "$at" ] || { echo "$at cannot be opened" >&2; exit 1; } → :
 // witness: internal/ops/lease_checkout.go | onlyDiagnostics(err) → err
@@ -165,6 +164,62 @@ func TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout(t *testing.
 		}
 	}
 	t.Run("a file beside the crew's worktrees", crewLanesGoAlone)
+}
+
+// TestLeaseRelease_LPMadeAgain_OnlyWhatAProgramMakesGoes is the whole rule for
+// what git ignores, one kind a row. A path that answers wrong belongs to one of
+// these kinds; a framework's own folder is declared, not added to a list.
+// witness: internal/ops/lease_only_here.go | len(parts) == 1 && strings.HasSuffix(p, ".log") → strings.HasSuffix(p, ".log")
+// witness: internal/ops/lease_only_here.go | slices.Contains(topLogs, parts[0]) → slices.ContainsFunc(parts, func(name string) bool { return slices.Contains(topLogs, name) })
+// witness: internal/ops/lease_only_here.go | strings.HasPrefix(inside, folder+"/") → strings.Contains("/"+inside, "/"+folder+"/")
+// witness: internal/ops/lease_only_here.go | projects = append(projects, folder) → _ = folder
+// witness: internal/ops/lease_only_here.go | case slices.Contains(built, p), → case false,
+func TestLeaseRelease_LPMadeAgain_OnlyWhatAProgramMakesGoes(t *testing.T) {
+	const goes, stays = true, false
+	deps, rec, work := guardFixture(t)
+	putIn(t, work, "apps/api/package.json", "{}")
+	putIn(t, work, "apps/shop/composer.json", "{}")
+	putIn(t, work, "zerops.yaml", "zerops:\n  - setup: app\n    build:\n      cache: [node_modules, .generated]\n      deployFiles: [apps/api/.server/~, package.json]\n")
+	gitIn(t, work, "add", "-A")
+	gitIn(t, work, "commit", "-q", "-m", "two projects")
+	gitIn(t, work, "push", "-q", "origin", "HEAD")
+	deps.SSH = &localCheckoutSSH{dir: work}
+	for _, row := range []struct {
+		kind  string
+		goes  bool
+		paths []string // a folder ends in a slash
+	}{
+		{"an installed package", goes, []string{"node_modules/", "apps/api/node_modules/", "vendor/", "apps/shop/vendor/", ".venv/"}},
+		{"build output beneath its project", goes, []string{"dist/", "apps/api/dist/", "apps/api/build/index.js", "apps/shop/public/build/", "app.tsbuildinfo"}},
+		{"the same word in another folder", stays, []string{"uploads/build/", "uploads/out/", "media/vendor/", "apps/dist/"}},
+		{"a tool's cache", goes, []string{".cache/", "apps/api/.next/", "apps/api/.turbo/", "src/__pycache__/"}},
+		{"a log at its maker's place", goes, []string{"server.log", "log/", "logs/", "logs/app/today.txt", "storage/logs/laravel.log", "apps/shop/storage/logs/laravel.log"}},
+		{"a log elsewhere", stays, []string{"uploads/logs/diagnostic.log", "apps/api/server.log", "apps/api/logs/", "uploads/import.log"}},
+		{"a person's folder or file", stays, []string{"uploads/", "storage/app/", "public/uploads/", "data/", "dev.db", "notes.txt"}},
+		{"a framework's folder not declared", stays, []string{".framework/", "apps/api/.framework/", "apps/shop/.generated/"}},
+		{"the same declared in zerops.yaml", goes, []string{".generated/", "apps/api/.server/"}},
+	} {
+		for _, name := range row.paths {
+			t.Run(row.kind+", "+name, func(t *testing.T) {
+				writeAt(t, filepath.Join(work, ".git", "info", "exclude"), "/"+name+"\n", time.Now())
+				file := name
+				if strings.HasSuffix(name, "/") {
+					file += "a.txt"
+				}
+				putIn(t, work, file, "x")
+				_, err := guardLeaseRelease(context.Background(), deps, rec)
+				if row.goes && err != nil {
+					t.Errorf("guard = %v, want the copy to go", err)
+				}
+				if !row.goes && (err == nil || !strings.HasSuffix(err.Error(), "git ignores: "+name)) {
+					t.Errorf("guard = %v, want it to name %s", err, name)
+				}
+				if err := os.Remove(filepath.Join(work, file)); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
 }
 
 // crewLanesGoAlone: a clean linked worktree in .crew/ goes, and so does the

@@ -17,9 +17,10 @@ import (
 // `git status --porcelain` line. ignoredMark is git's own, for a path it
 // ignores.
 const (
-	ignoredMark = "!! "
+	ignoredMark = topology.IgnoredMark
 	stashMark   = "@@ stash "
 	treeMark    = "@@ tree "
+	codeMark    = "@@ code "
 	yamlMark    = "@@ yaml "
 )
 
@@ -27,24 +28,40 @@ const (
 // names.
 const ignoredNamesShown = 3
 
-// madeNames are the files and folders an install, a build or a tool writes
-// again wherever they stand.
-var madeNames = []string{
-	"node_modules", "vendor", ".venv", "venv", "deps", "__pycache__",
-	"dist", "build", "out", "bin", "obj", "target", "_build",
+// The lists below hold what every project makes again, never one framework's
+// folder: an entry they miss keeps its copy, and the project's zerops.yaml
+// names it (builtPaths).
+
+// toolNames are the files and folders an install or a tool writes, under a
+// name no person gives a folder of their own, wherever they stand.
+var toolNames = []string{
+	"node_modules", ".venv", "__pycache__",
 	".next", ".nuxt", ".output", ".svelte-kit", ".astro", ".vite", ".turbo", ".cache",
 	".angular", ".gradle", ".parcel-cache", ".pytest_cache", ".mypy_cache", ".ruff_cache",
-	"coverage", ".nyc_output", ".eslintcache", ".DS_Store", "next-env.d.ts",
-	".yarn", ".pnp.cjs", ".pnp.loader.mjs", "log", "logs",
+	".nyc_output", ".eslintcache", ".DS_Store", "next-env.d.ts",
+	".yarn", ".pnp.cjs", ".pnp.loader.mjs",
 }
 
-// madeFolders are the folders a framework fills again inside one that also
-// holds a person's files.
-var madeFolders = []string{"storage/framework", "bootstrap/cache", "var/cache", "tmp/cache", "tmp/pids", "public/hot"}
+// toolSuffixes end the files a compiler writes.
+var toolSuffixes = []string{".pyc", ".tsbuildinfo"}
 
-// madeSuffixes end the files a compiler writes again. A .log file is a run's
-// at a checkout's top alone: below, a person may have put it there.
-var madeSuffixes = []string{".pyc", ".tsbuildinfo"}
+// projectFolders are what an install, a build or a run writes right beneath a
+// project's own folder. Elsewhere the same word may be a person's folder
+// (uploads/build).
+var projectFolders = []string{
+	"vendor", "venv", "deps", "dist", "build", "out", "bin", "obj", "target", "_build", "coverage",
+	"public/build", "public/hot", "storage/framework", "storage/logs", "bootstrap/cache", "var/cache", "tmp/cache", "tmp/pids",
+}
+
+// topLogs are the log folders a run writes at a checkout's top, beside its
+// *.log files. A log anywhere else may be a person's upload.
+var topLogs = []string{"log", "logs"}
+
+// manifests are the tracked files that make their folder a project's own.
+var manifests = []string{
+	"package.json", "deno.json", "composer.json", "go.mod", "Cargo.toml", "pyproject.toml", "requirements.txt",
+	"Gemfile", "mix.exs", "pom.xml", "build.gradle", "build.gradle.kts", "*.csproj",
+}
 
 // leaseUnsavedFilesCommand is the guard's first read of the container
 // (parseUnsavedWork): leaseCheckoutFilesCommand, the repository's stashes, then
@@ -58,12 +75,12 @@ func leaseUnsavedFilesCommand() string {
 }
 
 // checkoutOnlyHere prints, for the checkout at $tree, the changed files of a
-// linked worktree under its own path, and what git ignores there with the
-// checkout's zerops.yaml. Four ignored entries are not printed: a symlink, an
+// linked worktree under its own path, and what git ignores there with its
+// projects' folders beneath the top (manifests) and its zerops.yaml. Four ignored entries are not printed: a symlink, an
 // empty folder, a linked worktree of the same repository, and an env file whose
 // every line stands elsewhere (envStandsElsewhere). A folder that holds such a worktree is
 // printed as what stands in it beside the worktree.
-const checkoutOnlyHere = `
+var checkoutOnlyHere = `
 gitdir=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" rev-parse --absolute-git-dir) || exit 1
 shown=
 if [ "$gitdir" != "$common" ]; then
@@ -77,6 +94,7 @@ ignored=$(printf '%s\n' "$ignored" | sed -n 's/^!! //p')
 nl='
 '
 worktrees=$(printf '%s\n' "$@" | sed -n 's/^worktree //p')
+code=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" -c core.quotePath=false ls-files -- ` + manifestSpecs() + `) || exit 1
 ` + envStandsElsewhere + `
 own() (
 	at=$tree/${1%/}
@@ -97,6 +115,7 @@ own() (
 	printf '!! %s\n' "$1"
 )
 printf '` + treeMark + `%s\n' "$shown"
+printf '%s\n' "$code" | sed -n 's|/[^/]*$|/|p' | sort -u | sed 's/^/` + codeMark + `/'
 printf '%s\n' "$ignored" | while IFS= read -r entry; do own "$entry" || exit 1; done || exit 1
 for config in zerops.yaml zerops.yml; do
 	[ -f "$tree/$config" ] || continue
@@ -104,6 +123,15 @@ for config in zerops.yaml zerops.yml; do
 	echo
 	break
 done`
+
+// manifestSpecs are git's pathspecs of manifests, for a shell.
+func manifestSpecs() string {
+	specs := make([]string, 0, len(manifests))
+	for _, name := range manifests {
+		specs = append(specs, shellQuote(":(glob)**/"+name))
+	}
+	return strings.Join(specs, " ")
+}
 
 // envStandsElsewhere defines elsewhere, which succeeds for an env file that
 // holds nothing of its own: each line is empty, stands in a tracked env file
@@ -154,11 +182,11 @@ func diagnosticLines(out string) string {
 func parseUnsavedWork(out string) unsavedWork {
 	var w unsavedWork
 	var tree string
-	var entries, config []string
+	var entries, projects, config []string
 	closeTree := func() {
 		built := builtPaths(strings.Join(config, "\n"))
 		for _, entry := range entries {
-			if madeAgain(entry, built) {
+			if madeAgain(entry, projects, built) {
 				continue
 			}
 			if tree != "" {
@@ -166,7 +194,7 @@ func parseUnsavedWork(out string) unsavedWork {
 			}
 			w.ignored = append(w.ignored, entry)
 		}
-		entries, config = nil, nil
+		entries, projects, config = nil, nil, nil
 	}
 	seen := map[string]bool{}
 	for line := range strings.SplitSeq(out, "\n") {
@@ -174,6 +202,8 @@ func parseUnsavedWork(out string) unsavedWork {
 		if next, ok := strings.CutPrefix(line+" ", treeMark); ok {
 			closeTree()
 			tree = strings.TrimSuffix(next, " ")
+		} else if folder, ok := strings.CutPrefix(line, codeMark); ok {
+			projects = append(projects, folder)
 		} else if body, ok := strings.CutPrefix(line, yamlMark); ok {
 			config = append(config, body)
 		} else if stash, ok := strings.CutPrefix(line, stashMark); ok {
@@ -197,14 +227,23 @@ func isEnvFile(p string) bool {
 }
 
 // madeAgain reports whether an install, a build or a tool writes the ignored
-// entry again.
-func madeAgain(entry string, built []string) bool {
+// entry again. projects are the folders beneath the checkout's top that hold a
+// project, each ending in a slash; built is builtPaths. In doubt it says no.
+func madeAgain(entry string, projects, built []string) bool {
 	p := strings.TrimSuffix(strings.Trim(entry, `"`), "/")
-	return slices.Contains(built, p) ||
-		!strings.Contains(p, "/") && strings.HasSuffix(p, ".log") ||
-		slices.ContainsFunc(strings.Split(p, "/"), func(name string) bool { return slices.Contains(madeNames, name) }) ||
-		slices.ContainsFunc(madeFolders, func(folder string) bool { return strings.Contains("/"+p+"/", "/"+folder+"/") }) ||
-		slices.ContainsFunc(madeSuffixes, func(suffix string) bool { return strings.HasSuffix(p, suffix) })
+	parts := strings.Split(p, "/")
+	switch {
+	case slices.Contains(built, p),
+		slices.ContainsFunc(parts, func(name string) bool { return slices.Contains(toolNames, name) }),
+		slices.ContainsFunc(toolSuffixes, func(suffix string) bool { return strings.HasSuffix(p, suffix) }),
+		len(parts) == 1 && strings.HasSuffix(p, ".log"),
+		slices.Contains(topLogs, parts[0]):
+		return true
+	}
+	return slices.ContainsFunc(append([]string{""}, projects...), func(project string) bool {
+		inside, ok := strings.CutPrefix(p+"/", project)
+		return ok && slices.ContainsFunc(projectFolders, func(folder string) bool { return strings.HasPrefix(inside, folder+"/") })
+	})
 }
 
 // describeOnlyHere names the stashes and the ignored files of u, the first
@@ -223,16 +262,7 @@ func describeOnlyHere(u *topology.LeaseUnsaved, shown int) string {
 		if u.Ignored > 1 {
 			what = fmt.Sprintf("%d files or folders git ignores: ", u.Ignored)
 		}
-		var names []string
-		for _, line := range u.Files {
-			if name, ok := strings.CutPrefix(line, ignoredMark); ok && len(names) < shown {
-				names = append(names, name)
-			}
-		}
-		if more := u.Ignored - len(names); more > 0 {
-			names = append(names, fmt.Sprintf("%d more", more))
-		}
-		parts = append(parts, what+joinAnd(names))
+		parts = append(parts, what+joinAnd(u.IgnoredNames(shown)))
 	}
 	return joinAnd(parts)
 }

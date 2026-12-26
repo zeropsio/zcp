@@ -249,12 +249,16 @@ func settledAnswer(read hq.MateRead, repo, branch string) (*hq.InventoryBranch, 
 	if err != nil || change == nil || (change.State != hq.ChangeMerged && change.State != hq.ChangeClosed) {
 		return nil, err
 	}
+	return &hq.InventoryBranch{Repo: repo, Branch: branch, State: change.State, Head: settledHeadIn(*change, repo)}, nil
+}
+
+// settledHeadIn is the head the settled change ended at in repo.
+func settledHeadIn(change hq.MateChange, repo string) *string {
 	at, _ := change.In(repo)
-	head := at.LandedHead
-	if head == nil {
-		head = at.Head
+	if at.LandedHead != nil {
+		return at.LandedHead
 	}
-	return &hq.InventoryBranch{Repo: repo, Branch: branch, State: change.State, Head: head}, nil
+	return at.Head
 }
 
 // maybeTakenAfter reports whether the agent may have taken the copy when the

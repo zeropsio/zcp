@@ -73,8 +73,9 @@ its containers away from the app.
    next acquire creates a container). It refuses while it holds
    anything only it holds, naming it: commits on no remote branch,
    uncommitted files, stashes, and files git ignores that no install or
-   build writes again (uploads, a database file). `force=true` discards
-   them, so ask the person first.
+   build writes again (uploads, a database file). A generated one: delete
+   it, or name its path under `build.cache` in zerops.yaml, and later copies
+   go by themselves. `force=true` discards the rest, so ask the person first.
 
 `zerops_lease action=status` lists your leases: `held`, `parked` (stopped
 and kept), `unmounted` (the record has no alias or mount), `lost` (its

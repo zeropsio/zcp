@@ -142,7 +142,11 @@ type WhereCopy struct {
 	Step               *EditStep
 	BranchRef          *topology.BranchRef
 	NothingToHandOver  bool
-	BaseUnpushed       *int
+	// Settled is whether HQ took the copy's work: its change is accepted at
+	// the copy's head with no newer Draft, or landed there. zcp then lets the
+	// copy go unless it alone holds something.
+	Settled      bool
+	BaseUnpushed *int
 }
 
 // EditCopy is the checkout and branch ref as read for this call.
@@ -672,6 +676,24 @@ func (c WhereCopy) PoolDownWords() string {
 	return "its pool " + c.Pool + " is starting, and a call to the copy waits for it"
 }
 
+// whereIgnoredShown is how many of a copy's ignored files its line names.
+const whereIgnoredShown = 3
+
+// whereIgnored names the n files git ignores that only the copy holds.
+func whereIgnored(worktree WhereCopy, n, limit int) string {
+	names := worktree.Unsaved.IgnoredNames(whereIgnoredShown)
+	if limit > 0 {
+		for i := range names {
+			names[i] = whereClip(names[i], 80)
+		}
+	}
+	only := fmt.Sprintf("%d %s only here that git ignores: %s", n, whereCountWord(n, "file"), strings.Join(names, ", "))
+	if worktree.Settled {
+		only += " (they keep this copy: " + topology.IgnoredWaysOut + ")"
+	}
+	return only
+}
+
 // whereCopyLine is one copy's line. named is whether the conversation holds it,
 // others whether another one does, which its step then only stands for.
 func whereCopyLine(worktree WhereCopy, named, others bool, limit int) string {
@@ -708,7 +730,7 @@ func whereCopyLine(worktree WhereCopy, named, others bool, limit int) string {
 			unsaved = append(unsaved, fmt.Sprintf("%d stashed %s", n, whereCountWord(n, "change")))
 		}
 		if n := worktree.Unsaved.Ignored; n > 0 {
-			unsaved = append(unsaved, fmt.Sprintf("%d %s only here that git ignores", n, whereCountWord(n, "file")))
+			unsaved = append(unsaved, whereIgnored(worktree, n, limit))
 		}
 		if len(unsaved) > 0 {
 			work = strings.Join(unsaved, ", ")

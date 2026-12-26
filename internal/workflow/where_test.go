@@ -181,6 +181,37 @@ func TestWhere_WHCounts_NamesSingularAndPluralWork(t *testing.T) {
 	}
 }
 
+// witness: internal/workflow/where.go | if worktree.Settled { → if !worktree.Settled {
+// witness: internal/workflow/where.go | strings.Join(names, ", ")) → "")
+func TestWhere_WHOnlyHere_NamesTheFilesAndOnceSettledTheWaysOut(t *testing.T) {
+	t.Parallel()
+	const waysOut = "if generated, delete it, or name its path under build.cache in zerops.yaml"
+	for _, tc := range []struct {
+		name    string
+		change  *HQChangeLine
+		settled bool
+	}{
+		{name: "while the work goes on", change: &HQChangeLine{Number: 7}},
+		{name: "once it merged", change: &HQChangeLine{Number: 7, Merged: true}, settled: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			held := &topology.LeaseUnsaved{Files: []string{"!! .medusa/", "!! uploads/", "!! dev.db", "!! a/" + strings.Repeat("b", 400)}, FileCount: 4, Ignored: 4}
+			got := RenderWhere(WhereFacts{LeaseAliases: []string{"pool-1"}, Copies: []WhereCopy{{Name: "pool-1", Part: "api", Branch: "feat", Lease: true, State: "held", HasHQ: true,
+				Unsaved: held, Change: tc.change, Settled: tc.settled, DevServers: []topology.DevServerState{}}}})
+			if !strings.Contains(got, "4 files only here that git ignores: .medusa/, uploads/, dev.db, 1 more") {
+				t.Errorf("where = %q, want the files named", got)
+			}
+			if strings.Contains(got, waysOut) != tc.settled {
+				t.Errorf("where = %q, says the ways out: %v, want %v", got, !tc.settled, tc.settled)
+			}
+			if tc.settled && !strings.Contains(got, "change #7 merged") {
+				t.Errorf("where = %q, want the merge said", got)
+			}
+		})
+	}
+}
+
 // WH-UNREAD — A fact that was not read says not read with why, never clean, none or nothing.
 // witness: internal/workflow/where.go | work = "working copy not read (no answer)" → work = "clean"
 func TestWhere_WHUNREAD_ExplainsMissingFacts(t *testing.T) {
