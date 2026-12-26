@@ -443,11 +443,11 @@ func keepMainsBeside(ctx context.Context, deps func(context.Context) (devGitDeps
 
 // mainsEnd is how one pass over main's previews ended: lines is what it did
 // beside its deploys and what it left with the reason, unread what Zerops or
-// HQ did not answer, done the stages that run main or were left, and followed
-// whether it started or followed a deploy.
+// HQ did not answer, done the stages that run main or were left, left those of
+// them that do not run it, and followed whether it started or followed a deploy.
 type mainsEnd struct {
-	lines, unread, done []string
-	followed            bool
+	lines, unread, done, left []string
+	followed                  bool
 }
 
 // failed is the end with what the pass could not do: asked again when err
@@ -476,7 +476,9 @@ func unanswered(err error) bool {
 // (keepMainsOnMain), the stages of done passed by; a read without the
 // application brings none. The variables the recipe's main declares come first
 // (values): while one could not be added, main's code is deployed nowhere here.
-// One the running version's zerops.yaml still gives comes after main's deploy.
+// One the running version's zerops.yaml still gives comes after main's deploy:
+// a stage main runs on restarts with it, and one main failed on, as it may for
+// the lack of it, is built once more.
 func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead, values *tierValues, done []string) mainsEnd {
 	app, err := read.App()
 	if err != nil || app == nil {
@@ -495,14 +497,14 @@ func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead, value
 	if len(values.moved) == 0 {
 		return end
 	}
-	// A variable main moved from its zerops.yaml to the tier is free only once main runs.
+	// A variable main moved from its zerops.yaml to the tier is free only once a build of main ended.
 	if services, err = ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID); err != nil {
 		return end.failed(fmt.Errorf("could not read the project's services for the variables main moved to the application's recipe: %w", err))
 	}
-	added, gained, left, err := values.addMoved(ctx, d, services)
+	added, gained, again, err := values.addMoved(ctx, d, services, end.left)
 	end.lines = append(end.lines, added...)
 	if err != nil {
-		end.done = slices.DeleteFunc(end.done, func(name string) bool { return slices.Contains(left, name) })
+		end.done = slices.DeleteFunc(end.done, func(name string) bool { return slices.Contains(again, name) })
 		end = end.failed(fmt.Errorf("could not add the variables main moved to the application's recipe: %w", err))
 	}
 	if len(gained) == 0 {
@@ -567,6 +569,9 @@ func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app st
 		end.followed = end.followed || stage.followed
 		if stage.step != mainAskAgain {
 			end.done = append(end.done, stages[n].svc.Name)
+		}
+		if stage.step == mainLeave {
+			end.left = append(end.left, stages[n].svc.Name)
 		}
 		if stage.why != nil {
 			end = end.failed(stage.why)

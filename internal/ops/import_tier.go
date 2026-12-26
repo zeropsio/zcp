@@ -224,8 +224,11 @@ func TierServiceVariablesToAdd(tierYAML, hostname string, own, shared []string) 
 type TierServiceAdded struct{ Added, Waiting []string }
 
 // AddTierServiceVariables adds to the service the variables the tier brings
-// it (TierServiceVariablesToAdd), of only alone when it names any.
-func AddTierServiceVariables(ctx context.Context, client platform.Client, projectID, tierYAML string, svc platform.ServiceStack, only []string) (TierServiceAdded, error) {
+// it (TierServiceVariablesToAdd), of only alone when it names any. ended is a
+// service whose newest version ended without going active: Zerops then takes a
+// key that version's zerops.yaml does not give, though the running one's does
+// (docs/spec-zerops-env-lifecycle.md §2).
+func AddTierServiceVariables(ctx context.Context, client platform.Client, projectID, tierYAML string, svc platform.ServiceStack, only []string, ended bool) (TierServiceAdded, error) {
 	var done TierServiceAdded
 	// A tier that writes nothing on the service leaves Zerops unasked.
 	declared, _, err := TierServiceVariablesToAdd(tierYAML, svc.Name, nil, nil)
@@ -253,7 +256,11 @@ func AddTierServiceVariables(ctx context.Context, client platform.Client, projec
 		if err != nil {
 			return done, err
 		}
-		for key := range layers.yamlOwned {
+		owned := layers.yamlOwned
+		if ended {
+			owned = layers.mirrored
+		}
+		for key := range owned {
 			yamls[strings.ToUpper(key)] = true
 		}
 		ownKeys = slices.DeleteFunc(ownKeys, func(key string) bool { return yamls[strings.ToUpper(key)] })

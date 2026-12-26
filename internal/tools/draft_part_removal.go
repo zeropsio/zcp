@@ -253,7 +253,7 @@ type tierRemovals struct {
 // code (by its repository's address) takes out (draftSetups.takesOut), main
 // being the recipe's main, and on the AI Agent tier the dev pool pools pairs
 // with a removed stage; and gives back what restoredTier does.
-func droppedTierEdits(ctx context.Context, gs *hq.Scratch, main, base string, code map[string]draftSetups, pools map[string]string, place func(string) string) (tierRemovals, error) {
+func droppedTierEdits(ctx context.Context, gs *hq.Scratch, main, base string, code map[string]draftSetups, pools devPools, place func(string) string) (tierRemovals, error) {
 	out := tierRemovals{files: map[string]string{}}
 	var commits []hq.BranchCommit
 	if base != main {
@@ -293,7 +293,7 @@ func droppedTierEdits(ctx context.Context, gs *hq.Scratch, main, base string, co
 		if path == hq.RecipeTierPaths[hq.RecipeTierMate] {
 			withPools := func(hosts []string) []string {
 				for _, stage := range slices.Clone(hosts) {
-					if pool := pools[stage]; pool != "" && bundle.TierListsService(body, pool) && !slices.Contains(hosts, pool) {
+					if pool := pools.of(body, stage); pool != "" && !slices.Contains(hosts, pool) {
 						hosts = append(hosts, pool)
 					}
 				}
@@ -337,7 +337,7 @@ func droppedTierEdits(ctx context.Context, gs *hq.Scratch, main, base string, co
 // pool; and those services by hostname. commits are the branch's, newest first:
 // whoever took a service out last decides, so one a person or the agent took
 // out stays out.
-func restoredTier(ctx context.Context, gs *hq.Scratch, commits []hq.BranchCommit, path, body string, code map[string]draftSetups, pools map[string]string, place func(string) string) (edited string, restored []string, err error) {
+func restoredTier(ctx context.Context, gs *hq.Scratch, commits []hq.BranchCommit, path, body string, code map[string]draftSetups, pools devPools, place func(string) string) (edited string, restored []string, err error) {
 	edited = body
 	settled := map[string]bool{}
 	for _, commit := range commits {
@@ -364,7 +364,7 @@ func restoredTier(ctx context.Context, gs *hq.Scratch, commits []hq.BranchCommit
 			for url, setups := range code {
 				if topology.SameRepoURL(r.RepoURL, url) && setups.declared(r) {
 					back[r.Hostname] = true
-					back[pools[r.Hostname]] = true
+					back[pools.of(was, r.Hostname)] = true
 				}
 			}
 		}
@@ -387,10 +387,26 @@ func restoredTier(ctx context.Context, gs *hq.Scratch, commits []hq.BranchCommit
 	return edited, restored, nil
 }
 
-// pairedPools is, by stage hostname, the dev pool each pool-keyed pair this
-// Mate records develops that stage in.
-func pairedPools(stateDir string) map[string]string {
-	pools := map[string]string{}
+// devPools is, by stage hostname, the dev pool each pool-keyed pair this Mate
+// records develops that stage in.
+type devPools map[string]string
+
+// of is the dev pool body lists beside stage, "" for none: the recorded pair's,
+// or by the tier's own naming (workflow.PoolOfStage) where this Mate holds no
+// record of the pair, as once the agent deleted the pool.
+func (p devPools) of(body, stage string) string {
+	if pool := p[stage]; pool != "" && bundle.TierListsService(body, pool) {
+		return pool
+	}
+	if pool, _, ok := workflow.PoolOfStage(stage); ok && bundle.TierListsPool(body, pool) {
+		return pool
+	}
+	return ""
+}
+
+// pairedPools reads this Mate's devPools.
+func pairedPools(stateDir string) devPools {
+	pools := devPools{}
 	metas, err := workflow.ListServiceMetas(stateDir)
 	if err != nil {
 		return pools

@@ -89,10 +89,12 @@ func FetchServiceUserEnvs(ctx context.Context, client platform.Client, serviceID
 
 // serviceEnvLayers is a service's slim env read (masked rows marked, as
 // FetchServiceEnv leaves them) beside the keys its active app-version's
-// zerops.yaml owns.
+// zerops.yaml owns, and that of the version it builds. mirrored are those of
+// the version the slim env mirrors alone, which is no longer the active one
+// once a build of a newer version ended without going active.
 type serviceEnvLayers struct {
-	all       []platform.ServiceEnvVar
-	yamlOwned map[string]struct{}
+	all                 []platform.ServiceEnvVar
+	yamlOwned, mirrored map[string]struct{}
 }
 
 // fetchServiceEnvLayers reads the two surfaces FetchServiceUserEnvs
@@ -116,12 +118,19 @@ func fetchServiceEnvLayers(ctx context.Context, client platform.Client, serviceI
 	if err != nil {
 		return serviceEnvLayers{}, fmt.Errorf("yaml-baked env vars of the version %s is building: %w", serviceID, err)
 	}
-	yamlBaked = slices.Concat(yamlBaked, coming)
-	yamlKeys := make(map[string]struct{}, len(yamlBaked))
-	for _, v := range yamlBaked {
-		yamlKeys[v.Key] = struct{}{}
+	mirrored := yamlBaked
+	if version := mirroredVersion(all); version != "" && (svc.ActiveAppVersion == nil || svc.ActiveAppVersion.ID != version) {
+		mirrored = coming
 	}
-	return serviceEnvLayers{all: all, yamlOwned: yamlKeys}, nil
+	return serviceEnvLayers{all: all, yamlOwned: envKeySet(slices.Concat(yamlBaked, coming)), mirrored: envKeySet(mirrored)}, nil
+}
+
+func envKeySet(vars []platform.ServiceEnvVar) map[string]struct{} {
+	keys := make(map[string]struct{}, len(vars))
+	for _, v := range vars {
+		keys[v.Key] = struct{}{}
+	}
+	return keys
 }
 
 // user is the user-set layer: USER (or untyped) rows whose key the

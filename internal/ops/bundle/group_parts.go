@@ -213,6 +213,16 @@ func TierListsService(body, host string) bool {
 	return ok && slices.ContainsFunc(services, func(svc map[string]any) bool { return svc["hostname"] == host })
 }
 
+// TierListsPool reports whether body lists host as a Swarm pool that builds
+// nothing, as a part's dev pool stands in a tier.
+func TierListsPool(body, host string) bool {
+	services, ok := tierServices(body)
+	return ok && slices.ContainsFunc(services, func(svc map[string]any) bool {
+		kind, _ := svc["type"].(string)
+		return svc["hostname"] == host && topology.IsPoolType(kind) && svc["buildFromGit"] == nil
+	})
+}
+
 // TierHostnames are a tier file's services by hostname, in its order; none
 // for a file that does not parse.
 func TierHostnames(body string) []string {

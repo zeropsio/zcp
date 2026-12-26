@@ -159,23 +159,29 @@ func comingVersionEnvVars(ctx context.Context, client platform.Client, svc platf
 	if topology.IsManagedService(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) {
 		return nil, nil
 	}
-	for _, row := range env {
-		if row.Key != "appVersionId" || !row.IsSystem() {
-			continue
-		}
-		if row.Content == "" || svc.ActiveAppVersion != nil && svc.ActiveAppVersion.ID == row.Content {
-			return nil, nil
-		}
-		vars, err := client.GetAppVersionUserData(ctx, row.Content)
-		if hasAPICode(err, apiCodeAppVersionNotFound) {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, fmt.Errorf("read app version %s: %w", row.Content, err)
-		}
-		return vars, nil
+	version := mirroredVersion(env)
+	if version == "" || svc.ActiveAppVersion != nil && svc.ActiveAppVersion.ID == version {
+		return nil, nil
 	}
-	return nil, nil
+	vars, err := client.GetAppVersionUserData(ctx, version)
+	if hasAPICode(err, apiCodeAppVersionNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read app version %s: %w", version, err)
+	}
+	return vars, nil
+}
+
+// mirroredVersion is the version the slim /env (env) mirrors the yaml of, by
+// its SYSTEM appVersionId, "" for none named.
+func mirroredVersion(env []platform.ServiceEnvVar) string {
+	for _, row := range env {
+		if row.Key == "appVersionId" && row.IsSystem() {
+			return row.Content
+		}
+	}
+	return ""
 }
 
 // IsRuntimeNeverDeployed reports a runtime service no code was ever deployed

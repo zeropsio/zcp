@@ -407,7 +407,7 @@ func TestPlanNewPart_NPEmptyKept_AnEmptyRepositoryKeptOnGitHubCarriesThePartsOnT
 // NP-EMPTY-APP — A new empty repository of an app whose recipe stands gets no
 // seed: the parts ride on the Draft, whose recipe branch carries their tier
 // entries, and neither main moves.
-// witness: internal/tools/pooled_part.go | 		if stands { → 		if false {
+// witness: internal/tools/pooled_part.go | 		if stands { → 		if stands && false {
 func TestPlanNewPart_NPEmptyApp_ANewRepositoryOfAStandingAppRidesOnTheDraft(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLabOn(t, true, nil)
@@ -576,7 +576,7 @@ func TestPlanNewPart_PPOutsideHistory_TheKeptAddressesHistoryLandsAsMainBeforeTh
 }
 
 // witness: internal/tools/pooled_part.go | if err := b.fileHistoryIn(ctx, scratch, full); err != nil { → if err := error(nil); err != nil {
-// witness: internal/tools/pooled_part.go | 	if in { → 	if false {
+// witness: internal/tools/pooled_part.go | 	if in { → 	if in && false {
 func TestPlanNewPart_PPFileHistory_TheAttachedBundleLandsAsMainOnce(t *testing.T) {
 	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("testdata", "history.bundle"))
@@ -612,7 +612,7 @@ func TestPlanNewPart_PPFileHistory_TheAttachedBundleLandsAsMainOnce(t *testing.T
 	}
 }
 
-// witness: internal/tools/pooled_part.go | 	if in { → 	if true {
+// witness: internal/tools/pooled_part.go | 	if in { → 	if in || true {
 func TestPlanNewPart_PPFileOther_AMainWithOtherCodeRefusesTheFile(t *testing.T) {
 	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("testdata", "history.bundle"))
@@ -631,7 +631,7 @@ func TestPlanNewPart_PPFileOther_AMainWithOtherCodeRefusesTheFile(t *testing.T) 
 	}
 }
 
-// witness: internal/tools/pooled_part.go | if holds != ops.SeedMainWritten { → if false {
+// witness: internal/tools/pooled_part.go | if holds != ops.SeedMainWritten { → if holds != ops.SeedMainWritten && false {
 // witness: internal/tools/pooled_part.go | 	case in: → 	case !in:
 // witness: internal/tools/pooled_part.go | It is unknown whether main of → main lacks the file of
 func TestPlanNewPart_PPFileBeside_TheAnswerSaysWhatBecameOfTheFile(t *testing.T) {
@@ -1483,7 +1483,7 @@ func clashedDraft(standing hq.ChangeStanding, app, recipe string, appClash bool)
 	}}})
 }
 
-// witness: internal/tools/draft_tier_repair.go | 	if !change.ClashTold() { → 	if false {
+// witness: internal/tools/draft_tier_repair.go | 	if !change.ClashTold() { → 	if !change.ClashTold() && false {
 // witness: internal/hq/changes.go | 	return s != nil && s.Notice != "" && (s.Kind == StandingConflict || s.Kind == StandingNotMerged) → 	return s != nil && s.Notice != ""
 // witness: internal/tools/draft_tier_repair.go | 		!slices.ContainsFunc(repos, func(r hq.ChangeRepo) bool { return r.Repo != hq.RecipeRepo && r.Mergeability == hq.MergeConflict }) → 		true
 // witness: internal/tools/draft_tier_repair.go | 	case draft.Kind == hq.DraftWorking: → 	case draft.Kind != "":
@@ -2022,7 +2022,7 @@ func TestDroppedDraftPools_NPDroppedRepair_AClosedRepairDraftsPoolIsDeleted(t *t
 }
 
 // NP-MAIN — see plan_new_part_SENTENCES.md.
-// witness: internal/tools/pooled_part.go | case b.main.head == "", err == nil && !builds: → case false:
+// witness: internal/tools/pooled_part.go | case b.main.head == "", err == nil && !builds: → case false && builds:
 // witness: internal/tools/pooled_part.go | b.main = birthMain{firstSetup: held.declaration == "", → b.main = birthMain{firstSetup: held.declaration != "",
 func TestPlanNewPart_NPMain_TheBirthKnowsWhatEachStageShows(t *testing.T) {
 	requireGitForLab(t)

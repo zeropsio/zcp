@@ -230,6 +230,86 @@ func TestPreviewPass_MRValuesMoved_AVariableMainMovedToTheRecipeIsThereOnceMainR
 	}
 }
 
+// Zerops takes no key the running version's zerops.yaml gives before a build
+// of the next one, and a write beside that build reaches no container of it: so
+// main, which needs the key to become ready, fails once. From then on the key
+// is free, though the older version runs on (docs/spec-zerops-env-lifecycle.md
+// §2).
+//
+// witness: internal/tools/tier_values.go | !ended && moved.version == runningVersionID(svc) { → moved.version == runningVersionID(svc) {
+// witness: internal/tools/preview_pass.go | if stage.step == mainLeave { → if false {
+// witness: internal/ops/import_tier.go | owned = layers.mirrored → owned = layers.yamlOwned
+func TestPreviewPass_MRValuesFailed_MainThatFailedWithoutTheMovedVariableIsBuiltOnceMoreWithIt(t *testing.T) {
+	t.Parallel()
+	main, older, group := strings.Repeat("c", 40), strings.Repeat("b", 40), strings.Repeat("4", 40)
+	for _, tc := range []struct {
+		name   string
+		failed bool // before this zcp started
+	}{{"in the pass that built main", false}, {"zcp started anew since", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				svc := runsTestService("apistage", 3000, "v-old")
+				svc.ProjectID = "project"
+				svc.ServiceStackTypeInfo = platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER", ServiceStackTypeVersionName: "nodejs@22"}
+				versions := []platform.AppVersionEvent{
+					{ID: "v-main", ServiceStackID: svc.ID, Status: platform.BuildStatusBuilding.Status(), Name: "zcp " + main},
+					{ID: "v-old", ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + older},
+				}
+				build := platform.Process{ID: "build", ActionName: "stack.build", Status: platform.ProcessStatusRunning,
+					ServiceStacks: []platform.ServiceStackRef{{ID: svc.ID}}, AppVersion: &platform.ProcessAppVersion{ID: "v-main", Name: "zcp " + main}}
+				keep := platform.ServiceEnvVar{ID: "keep", Key: "KEEP", Content: "own", Type: platform.ServiceEnvUser}
+				mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithServices([]platform.ServiceStack{svc}).WithService(&svc).
+					WithServiceEnv(svc.ID, []platform.ServiceEnvVar{keep, {ID: "yaml", Key: "TOKEN", Content: "old", Type: platform.ServiceEnvUser}}).
+					WithAppVersionUserData("v-old", []platform.ServiceEnvVar{{Key: "TOKEN", Content: "old"}}).
+					WithServiceAppVersions(svc.ID, versions).WithAppVersionEvents(versions).
+					WithProjectProcesses([]platform.Process{build}).
+					WithProcess(&platform.Process{ID: "build", Status: platform.ProcessStatusFailed}).
+					WithProcess(&platform.Process{ID: "proc-envset-" + svc.ID, Status: platform.ProcessStatusFinished})
+				client := &movedAtBuildsEnd{Mock: mock, ended: func() {
+					now := slices.Clone(versions)
+					now[0].Status = platform.BuildStatusDeployFailed.Status()
+					mock.WithServiceEnv(svc.ID, []platform.ServiceEnvVar{keep, {ID: "version", Key: "appVersionId", Content: "v-main", Type: platform.ServiceEnvSystem}}).
+						WithServiceAppVersions(svc.ID, now).WithAppVersionEvents(now).WithProjectProcesses(nil)
+				}}
+				if tc.failed {
+					client.runs = true
+					client.ended()
+				}
+				meta := runsTestPair("api", "", "")
+				meta.Stages = []topology.StageRef{{Hostname: svc.Name, SetupName: "api"}}
+				stateDir := t.TempDir()
+				if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
+					t.Fatal(err)
+				}
+				tier := "project:\n  name: shop\nservices:\n  - hostname: apistage\n    type: nodejs@22\n    vault:\n      TOKEN: new\n      KEEP: new\n"
+				d := devGitDeps{client: client, stateDir: stateDir, httpClient: checkLogDoer(func(req *http.Request) (*http.Response, error) {
+					if req.URL.Path != "/api/mate/recipe/mate" {
+						return previewTestRefusal(http.StatusNotFound, "{}"), nil
+					}
+					return previewTestAnswer(`{"state":"present","mainHead":"` + group + `","importYaml":` + mustJSON(t, tier) + `}`), nil
+				}), rt: runtime.Info{ProjectID: "project",
+					HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
+				app := "app"
+				read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}, {Name: hq.RecipeRepo, MainHead: &group}}})
+				var values tierValues
+				first := previewMainsPass(t.Context(), d, read, &values, nil)
+				second := previewMainsPass(t.Context(), d, read, &values, nil)
+				said := slices.Concat(first.lines, second.lines)
+				did := make([]string, 0, len(said))
+				for _, line := range said {
+					if step, _, _ := strings.Cut(line, " to apistage"); strings.HasPrefix(line, "added ") || strings.HasPrefix(line, "could not deploy") {
+						did = append(did, step)
+					}
+				}
+				if want := []string{"added the variables TOKEN, which the application's recipe declares,", "could not deploy main"}; !slices.Equal(did, want) || mock.CallCount("CreateServiceEnvVar") != 1 {
+					t.Errorf("two passes did %q, want %q once: main built once more, over TOKEN (said %q)", did, want, said)
+				}
+			})
+		})
+	}
+}
+
 // A Merge over the code and the recipe reaches the read one main at a time,
 // the code's first: the variable is there before that main is deployed.
 //
@@ -409,7 +489,7 @@ func TestPreviewPass_MRValuesGone_AVariableOfATierTakenAwayIsWrittenNowhere(t *t
 }
 
 // witness: internal/tools/tier_values.go | 	case err != nil: → 	case err != nil && len(done.Waiting) == 0:
-// witness: internal/tools/preview_pass.go | return slices.Contains(left, name) → return false && slices.Contains(left, name)
+// witness: internal/tools/preview_pass.go | return slices.Contains(again, name) → return false && slices.Contains(again, name)
 func TestPreviewPass_MRValuesAgain_AMovedVariableWhoseWriteWasLostIsTriedAgain(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

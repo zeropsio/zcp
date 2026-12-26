@@ -68,7 +68,7 @@ func branchReach(t *testing.T, client platform.Client, body, version string) Lea
 }
 
 // BE-BUILDING — While the pool builds a version from main, a copy still gets the values its branch sets: Zerops lists the coming version's variables on the pool from the build's start, and no container has them yet.
-// witness: internal/ops/env_effective.go | if row.Key != "appVersionId" || !row.IsSystem() { → if row.Key != "" || !row.IsSystem() {
+// witness: internal/ops/env_effective.go | if row.Key == "appVersionId" && row.IsSystem() { → if row.Key == "" && row.IsSystem() {
 func TestLeaseBranchEnv_BEBuilding_TheBuildingVersionsVariablesAreNotThePools(t *testing.T) {
 	t.Parallel()
 	const ref = "${db_connectionString}/${db_dbName}"

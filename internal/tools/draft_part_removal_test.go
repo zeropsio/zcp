@@ -293,7 +293,7 @@ func TestCarryDroppedParts_NPLandedSince_APartAnotherDraftLandedMeanwhileStays(t
 }
 
 // witness: internal/tools/draft_part_removal.go | !strings.HasPrefix(commit.Message, takeOutTitle) || → !strings.HasPrefix(commit.Message, takeOutTitle) && false ||
-// witness: internal/tools/draft_part_removal.go | back[pools[r.Hostname]] = true → back[""] = true
+// witness: internal/tools/draft_part_removal.go | back[pools.of(was, r.Hostname)] = true → back[pools.of(now, r.Hostname)] = true
 func TestCarryDroppedParts_NPGivenBack_APartWhoseSetupsComeBackIsInTheTiersAgain(t *testing.T) {
 	t.Parallel()
 	lab, hqc, draft, head, bodies := takeOutLab(t)
@@ -352,5 +352,37 @@ func TestCarryDroppedParts_NPTakeOutUnder_APartTheDraftUnderItTakesOutIsNotTaken
 
 	if err != nil || removal.head != "" || removal.line != "" {
 		t.Fatalf("removal = %+v, %v; want none: the Draft under it takes press out", removal, err)
+	}
+}
+
+// The agent deleted the part's dev pool, and zcp its pair's record with it,
+// before the Draft was handed over.
+//
+// witness: internal/tools/draft_part_removal.go | if pool, _, ok := workflow.PoolOfStage(stage); ok && → if pool, _, ok := workflow.PoolOfStage(stage); ok && false &&
+func TestCarryDroppedParts_NPPoolGone_APartWhosePoolWasDeletedFirstLeavesWithItsPool(t *testing.T) {
+	t.Parallel()
+	lab, hqc, draft, head, _ := takeOutLab(t)
+	if err := workflow.DeleteServiceMeta(lab.stateDir, "presspool"); err != nil {
+		t.Fatal(err)
+	}
+	mateTier := func() string {
+		return lab.fileAt(hq.RecipeRepo, "refs/heads/take-press", hq.RecipeTierPaths[hq.RecipeTierMate])
+	}
+
+	removal, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Take press out", "take-press", hq.ChangeBase{}, map[string]string{"app": head})
+
+	if err != nil || removal.head == "" {
+		t.Fatalf("removal = %+v, %v; want press taken out", removal, err)
+	}
+	if got, want := bundle.TierHostnames(mateTier()), []string{"db", "apistage", "sitepool", "sitestage"}; !slices.Equal(got, want) {
+		t.Errorf("the AI Agent tier on the Draft's branch lists %q, want %q: every new Mate would create press's pool", got, want)
+	}
+
+	head = lab.hq.pushBranch("app", "take-press", "take-press", map[string]string{"zerops.yaml": takeOutZeropsYAML})
+	if _, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Take press out", "take-press", hq.ChangeBase{}, map[string]string{"app": head, hq.RecipeRepo: removal.head}); err != nil {
+		t.Fatal(err)
+	}
+	if tier := mateTier(); !bundle.TierListsService(tier, "presspool") || !bundle.TierListsService(tier, "pressstage") {
+		t.Errorf("the AI Agent tier lists %q once the Draft declares press again, want its pool and its stage back", bundle.TierHostnames(tier))
 	}
 }

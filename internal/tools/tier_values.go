@@ -130,7 +130,7 @@ func (v *tierValues) try(ctx context.Context, d devGitDeps, hqc hq.Client, servi
 	}
 	v.tier, v.moved = tier.ImportYAML, map[string]movedValues{}
 	for _, svc := range services {
-		line, _, err := v.addTo(ctx, d, svc, nil)
+		line, _, err := v.addTo(ctx, d, svc, nil, false)
 		if line != "" {
 			lines = append(lines, line)
 		}
@@ -144,9 +144,10 @@ func (v *tierValues) try(ctx context.Context, d devGitDeps, hqc hq.Client, servi
 
 // addTo gives svc the tier's variables it lacks, of only alone when it names
 // any, and keeps in moved those its running version still gives; after an error
-// moved stays as it was, to be tried again. gained is whether it stored one.
-func (v *tierValues) addTo(ctx context.Context, d devGitDeps, svc platform.ServiceStack, only []string) (line string, gained bool, err error) {
-	done, err := ops.AddTierServiceVariables(ctx, gainingClient{d.client, gainedIn(d.stateDir), []string{svc.Name}}, d.rt.ProjectID, v.tier, svc, only)
+// moved stays as it was, to be tried again. ended is whether main's version on
+// svc ended without going active. gained is whether it stored one.
+func (v *tierValues) addTo(ctx context.Context, d devGitDeps, svc platform.ServiceStack, only []string, ended bool) (line string, gained bool, err error) {
+	done, err := ops.AddTierServiceVariables(ctx, gainingClient{d.client, gainedIn(d.stateDir), []string{svc.Name}}, d.rt.ProjectID, v.tier, svc, only, ended)
 	if len(done.Added) > 0 {
 		line = "added the variables " + strings.Join(done.Added, ", ") + ", which the application's recipe declares, to " + svc.Name
 	}
@@ -160,16 +161,18 @@ func (v *tierValues) addTo(ctx context.Context, d devGitDeps, svc platform.Servi
 	return line, len(done.Added) > 0, err
 }
 
-// addMoved gives each of services that runs another version since the
-// variables that waited for one, and names the services that gained any, and
-// those left for the next try, which restarts them.
-func (v *tierValues) addMoved(ctx context.Context, d devGitDeps, services []platform.ServiceStack) (lines, gained, unread []string, err error) {
+// addMoved gives each of services that runs another version since, or is one of
+// left, where main's version did not go active, the variables that waited for
+// one: main's version may have failed for the lack of them. It names the
+// services that gained any, and those for the next try, which restarts them.
+func (v *tierValues) addMoved(ctx context.Context, d devGitDeps, services []platform.ServiceStack, left []string) (lines, gained, unread []string, err error) {
 	for _, svc := range services {
 		moved, waits := v.moved[svc.Name]
-		if !waits || moved.version == runningVersionID(svc) {
+		ended := slices.Contains(left, svc.Name)
+		if !waits || !ended && moved.version == runningVersionID(svc) {
 			continue
 		}
-		line, added, failed := v.addTo(ctx, d, svc, moved.keys)
+		line, added, failed := v.addTo(ctx, d, svc, moved.keys, ended)
 		if added {
 			lines = append(lines, line)
 		}
