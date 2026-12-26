@@ -10,44 +10,49 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// witness: internal/ops/lease_only_here.go | o.ignored = append(o.ignored, entry) → _ = entry
-// witness: internal/ops/lease_only_here.go | parts = append(parts, ignoredNotChecked) → _ = parts
+// witness: internal/ops/lease_only_here.go | w.ignored = append(w.ignored, entry) → _ = entry
+// witness: internal/ops/lease_only_here.go | w.stashes = append(w.stashes, stash) → _ = stash
+// witness: internal/ops/lease_only_here.go | if madeAgain(entry, built) { → if madeAgain(entry, built) && false {
 func TestLeaseStatus_LPOnlyHere_NamesWhatNoBranchHolds(t *testing.T) {
 	t.Parallel()
-	const release = "zerops_lease action=release lease=devpool-3"
+	yaml := func(lines ...string) []string {
+		return strings.Split("@@ tree \n@@ yaml "+strings.Join(lines, "\n@@ yaml "), "\n")
+	}
+	const goes, stays, ask = "it holds no unsaved work: zerops_lease action=release lease=devpool-3", "but a release would lose ", "ask the person which of it they need"
 	for _, tt := range []struct {
 		name string
-		here string // the read's only-here part
-		// status and refusal are what an idle lease's status and a full pool's
-		// refusal say of it.
-		status, refusal []string
-		banned          string
+		here []string // the read's answer about what the checkouts hold
+		// status, refusal and guard are what an idle lease's status, a full
+		// pool's refusal and a refused release say of it; guard nil: it goes.
+		status, refusal, guard []string
+		banned                 string
 	}{
-		{name: "nothing", here: onlyHerePart(0),
-			status: []string{release + " branch=feat-a frees its container"}, refusal: []string{"nothing unsaved)"}, banned: "deletes for good"},
-		{name: "what an install or a build writes again", here: onlyHerePart(0, "!! node_modules/", "!! packages/ui/dist/", "!! apps/web/next-env.d.ts", "!! dist-app/", "!! config.js",
-			"@@zcp-file zerops.yaml", "zerops:", "  - setup: app", "    build:", "      cache: true", "      deployFiles: dist-app/~",
-			"      buildCommands:", "        - echo \"window.API_URL='$API_URL'\" > config.js"),
-			status: []string{release + " branch=feat-a frees its container"}, refusal: []string{"nothing unsaved)"}, banned: "deletes for good"},
-		{name: "uploads", here: onlyHerePart(0, "!! node_modules/", "!! uploads/", "@@zcp-file -"),
-			status:  []string{"deletes for good what only this copy holds: 1 file or folder git ignores: uploads/. Ask the person before " + release, "action=park"},
-			refusal: []string{"idle 2 d, 1 file or folder git ignores: uploads/)", "deletes for good what only this copy holds: 1 file or folder git ignores: uploads/."}, banned: "nothing unsaved"},
-		{name: "many, and a stash", here: onlyHerePart(0, "refs/stash", "!! .env", "!! data/", "!! dev.db", "!! storage/app/a.png", "!! storage/app/b.png"),
-			status:  []string{"a git stash and 5 files or folders git ignores: .env, data/, dev.db and 2 more"},
-			refusal: []string{"a git stash and 5 files or folders git ignores: .env, data/, dev.db and 2 more"}, banned: "nothing unsaved"},
-		{name: "what zerops.yaml does not name whole", here: onlyHerePart(0, "!! public/uploads/", "@@zcp-file zerops.yaml", "zerops:", "  - setup: app", "    build:", "      deployFiles: [public, ./, ./~]"),
-			status: []string{"git ignores: public/uploads/"}, refusal: []string{"git ignores: public/uploads/"}, banned: "nothing unsaved"},
-		{name: "a zerops.yaml that does not parse", here: onlyHerePart(0, "!! dist/", "!! data/", "@@zcp-file zerops.yaml", "zerops: ["),
-			status: []string{"1 file or folder git ignores: data/"}, refusal: []string{"1 file or folder git ignores: data/"}, banned: "dist"},
-		{name: "the read failed", here: onlyHerePart(128),
-			status: []string{"zcp could not check the copy for files git ignores and stashes", "Ask the person before " + release}, refusal: []string{"nothing unsaved, files git ignores not checked)", "zcp could not check the copy for files git ignores and stashes"}},
-		{name: "the answer was cut", here: "@@zcp-lease only-here\n!! node_modules/\n",
-			status: []string{"zcp could not check the copy"}, refusal: []string{"files git ignores not checked"}},
+		{name: "nothing", status: []string{goes}, refusal: []string{"nothing unsaved)"}, banned: "would lose"},
+		{name: "what an install, a build or a tool writes again",
+			here: append(yaml("zerops:", "  - setup: app", "    build:", "      cache: true", "      deployFiles: dist-app/~",
+				"      buildCommands:", "        - echo \"window.API_URL='$API_URL'\" > config.js"),
+				"!! node_modules/", "!! packages/ui/dist/", "!! apps/web/next-env.d.ts", "!! dist-app/", "!! config.js", "!! storage/logs/app.log", "!! storage/framework/views/a.php", "!! .gradle/", "!! tsconfig.tsbuildinfo"),
+			status: []string{goes}, refusal: []string{"nothing unsaved)"}, banned: "would lose"},
+		{name: "uploads", here: []string{"@@ tree ", "!! node_modules/", "!! uploads/"},
+			status:  []string{stays + "1 file or folder git ignores: uploads/. ", ask, "action=park"},
+			refusal: []string{"idle 2 d, 1 file or folder git ignores: uploads/)"}, guard: []string{"would lose: 1 file or folder git ignores: uploads/", ask, "force=true"}, banned: "nothing unsaved"},
+		{name: "many, a stash and a linked worktree", here: []string{"@@ stash stash@{0}: WIP on feat-a", "@@ tree ", "!! .env", "!! data/", "!! dev.db", "@@ tree /var/www/.crew/crew1-menu", "!! node_modules/", "!! storage/app/a.png"},
+			status:  []string{"a git stash and 4 files or folders git ignores: .env, data/, dev.db and 1 more", "git stash apply"},
+			refusal: []string{"a git stash and 4 files or folders git ignores: .env, data/, dev.db and 1 more"},
+			guard:   []string{".env, data/, dev.db and /var/www/.crew/crew1-menu/storage/app/a.png", "git stash apply"}, banned: "nothing unsaved"},
+		{name: "a changed file beside an ignored one", here: []string{"?? notes.md", "@@ tree ", "!! dev.db"},
+			status: []string{"1 uncommitted or untracked file(s) (?? notes.md) and 1 file or folder git ignores: dev.db", "Commit"}, refusal: []string{"1 file or folder git ignores: dev.db"},
+			guard: []string{"1 uncommitted or untracked file(s) (?? notes.md) and 1 file or folder git ignores: dev.db"}, banned: "nothing unsaved"},
+		{name: "what zerops.yaml does not name whole", here: append(yaml("zerops:", "  - setup: app", "    build:", "      deployFiles: [public, ./, ./~]"), "!! public/uploads/"),
+			status: []string{"git ignores: public/uploads/"}, refusal: []string{"git ignores: public/uploads/"}, guard: []string{"public/uploads/"}, banned: "nothing unsaved"},
+		{name: "one checkout's zerops.yaml says nothing of another's", here: append(append(yaml("zerops:", "  - setup: app", "    build:", "      deployFiles: site/~"), "!! site/"), "@@ tree /side", "!! site/"),
+			status: []string{"1 file or folder git ignores: /side/site/"}, refusal: []string{"/side/site/"}, guard: []string{"/side/site/"}, banned: "nothing unsaved"},
+		{name: "a zerops.yaml that does not parse", here: append(yaml("zerops: ["), "!! dist/", "!! data/"),
+			status: []string{"1 file or folder git ignores: data/"}, refusal: []string{"1 file or folder git ignores: data/"}, guard: []string{"data/"}, banned: "dist"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			answer := strings.Replace(idleAnswer(before(48), nil, 0, time.Time{}, 0), onlyHerePart(0), tt.here, 1)
-			fx := idleFixture(t, before(200), answer)
+			fx := idleFixture(t, before(200), idleAnswer(before(48), tt.here, 0, time.Time{}, 0))
 			v := statusLease(t, fx)
 			if v.Idle == nil {
 				t.Fatalf("devpool-3 = %+v / %+v, want it marked idle", v, v.Activity)
@@ -62,11 +67,22 @@ func TestLeaseStatus_LPOnlyHere_NamesWhatNoBranchHolds(t *testing.T) {
 				t.Fatalf("acquire = %v, want the full pool's refusal", err)
 			}
 			message, suggestion := full.PersonWords()
-			agent, person := full.Message+" "+full.Suggestion, message+" "+suggestion
+			guard := parseUnsavedWork(strings.Join(tt.here, "\n"))
+			if guard.any() != (tt.guard != nil) {
+				t.Errorf("the guard holds the copy: %v, want %v", guard.any(), tt.guard != nil)
+			}
+			var refused *platform.PlatformError
+			errors.As(unsavedWorkRefusal("devpool-3", guard, true), &refused)
 			for _, said := range []struct {
 				by, text string
 				want     []string
-			}{{"status", v.Idle.Next, tt.status}, {"the refusal", agent, tt.refusal}, {"the person's refusal", person, tt.refusal}} {
+			}{
+				{"status", v.Idle.Next, tt.status}, {"the refusal", full.Message + " " + full.Suggestion, tt.refusal},
+				{"the person's refusal", message + " " + suggestion, tt.refusal}, {"the guard", refused.Message + " " + refused.Suggestion, tt.guard},
+			} {
+				if said.want == nil {
+					continue
+				}
 				for _, want := range said.want {
 					if !strings.Contains(said.text, want) {
 						t.Errorf("%s %q lacks %q", said.by, said.text, want)

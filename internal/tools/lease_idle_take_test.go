@@ -151,7 +151,7 @@ func newIdleTakePool(t *testing.T) idleTakePool {
 	ssh := &leaseStubSSH{fn: func(command string) ([]byte, error) {
 		switch {
 		case strings.Contains(command, "@@zcp-lease activity"):
-			return []byte("@@zcp-lease activity 1792756800 \n@@zcp-lease status\n@@zcp-lease unpushed\n0\n@@zcp-lease only-here\n\n@@zcp-lease only-here-read 0\n@@zcp-lease preview\n" +
+			return []byte("@@zcp-lease activity 1792756800 \n@@zcp-lease status\n@@zcp-lease unpushed\n0\n@@zcp-lease preview\n" +
 				`{"version":"v9.500.0","formats":[1],"capabilities":["env","activity"]}` + "\n@@zcp-devsup version 0\n" +
 				`{"format":1,"declaration":{"version":1},"servers":{}}` + "\n@@zcp-devsup status 0\n"), nil
 		case strings.Contains(command, "rev-list --count"):

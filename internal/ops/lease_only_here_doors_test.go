@@ -1,0 +1,171 @@
+package ops
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/zeropsio/zcp/internal/platform"
+)
+
+// TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout: run by a
+// real shell in real checkouts, the guard every release passes and the read a
+// full pool takes a copy by answer the same of each copy, its work standing in
+// the main checkout or in a linked one.
+// witness: internal/ops/lease_only_here.go | stash list --format= → stash list -n 0 --format=
+// witness: internal/ops/lease_only_here.go | --untracked-files=all --ignored=matching → --untracked-files=all
+// witness: internal/ops/lease_only_here.go | ! elsewhere "$at" || exit 0 → exit 0
+// witness: internal/ops/lease_only_here.go | -- ':(glob)*env*' → -- ':(glob)*none*'
+// witness: internal/ops/lease_only_here.go | [ ! -L "$at" ] || exit 0 → :
+// witness: internal/ops/inventory_git.go | [ ! -d "$at" ] || [ -x "$at" ] || { echo "$at cannot be opened" >&2; exit 1; } → :
+// witness: internal/ops/lease_checkout.go | onlyDiagnostics(err) → err
+// witness: internal/ops/lease_activity.go | diagnosticLines(r.status) → r.status
+func TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout(t *testing.T) {
+	t.Setenv("APP_DB_PASSWORD", "generated-by-zerops")
+	put := func(t *testing.T, dir, name, content string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeAt(t, filepath.Join(dir, name), content, time.Now())
+	}
+	lock := func(t *testing.T, path string) {
+		t.Helper()
+		if os.Geteuid() == 0 {
+			t.Skip("root reads everything")
+		}
+		if err := os.Chmod(path, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(path, 0o755) })
+	}
+	ordinary := func(t *testing.T, at string) {
+		t.Helper()
+		put(t, at, "node_modules/a/index.js", "x")
+		put(t, at, "apps/web/node_modules/b/index.js", "x")
+		put(t, at, "site/index.html", "x")
+		put(t, at, ".env", "# database\nDB_HOST=db\n\nexport DB_PASSWORD=\"generated-by-zerops\"\nMAIL_KEY=")
+		if err := os.Symlink(filepath.Join(at, "node_modules"), filepath.Join(at, "uploads")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tt := range []struct {
+		name    string
+		arrange func(t *testing.T, at string)
+		holds   string // what the refusal names; "" = the copy goes
+		unread  bool   // the copy stays because it could not be read
+	}{
+		{name: "an ordinary copy", arrange: ordinary},
+		{name: "a stash", arrange: func(t *testing.T, at string) {
+			t.Helper()
+			put(t, at, "app.txt", "half done")
+			gitIn(t, at, "stash", "push", "-q")
+		}, holds: "a git stash"},
+		{name: "an uploads folder", arrange: func(t *testing.T, at string) {
+			t.Helper()
+			ordinary(t, at)
+			if err := os.Remove(filepath.Join(at, "uploads")); err != nil {
+				t.Fatal(err)
+			}
+			put(t, at, "uploads/me.png", "x")
+		}, holds: "1 file or folder git ignores: %suploads/"},
+		{name: "a database file", arrange: func(t *testing.T, at string) { t.Helper(); put(t, at, "dev.db", "x") }, holds: "1 file or folder git ignores: %sdev.db"},
+		{name: "an env file with a value of its own", arrange: func(t *testing.T, at string) {
+			t.Helper()
+			put(t, at, ".env", "DB_HOST=db\nSTRIPE_KEY=typed-by-hand\n")
+		}, holds: "1 file or folder git ignores: %s.env"},
+		{name: "an env file nobody may read", arrange: func(t *testing.T, at string) {
+			t.Helper()
+			put(t, at, ".env", "DB_HOST=db\n")
+			lock(t, filepath.Join(at, ".env"))
+		}, holds: "1 file or folder git ignores: %s.env"},
+		{name: "a checkout nobody may read", arrange: func(t *testing.T, at string) {
+			t.Helper()
+			lock(t, at)
+		}, unread: true},
+	} {
+		for _, linked := range []bool{false, true} {
+			where := "main checkout"
+			if linked {
+				where = "linked checkout"
+			}
+			t.Run(tt.name+", "+where, func(t *testing.T) {
+				_, rec, work := guardFixture(t)
+				work, err := filepath.EvalSymlinks(work)
+				if err != nil {
+					t.Fatal(err)
+				}
+				writeAt(t, filepath.Join(work, ".git", "info", "exclude"), "node_modules/\nuploads\n*.db\n/site/\n.env\n.crew/\n", time.Now())
+				put(t, work, "zerops.yaml", "zerops:\n  - setup: app\n    build:\n      deployFiles: ./site/~\n")
+				put(t, work, ".env.example", "# database\nDB_HOST=db\nDB_PASSWORD=\n")
+				gitIn(t, work, "add", "-A")
+				gitIn(t, work, "commit", "-q", "-m", "env example")
+				gitIn(t, work, "push", "-q", "origin", "HEAD")
+				at, prefix := work, ""
+				if linked {
+					at = filepath.Join(work, ".crew", "crew1-menu")
+					prefix = at + "/"
+					gitIn(t, work, "worktree", "add", "-q", "--detach", at)
+				}
+				tt.arrange(t, at)
+
+				ssh := &localCheckoutSSH{dir: work, path: withFakeSupervisor(t, gnuStatPath(t), 0)}
+				deps := newLeaseFixture(t).deps
+				deps.SSH = activityCheckout{ssh, t.Context()}
+				_, err = guardLeaseRelease(context.Background(), deps, rec)
+				facts := readLeaseFacts(context.Background(), deps, rec)
+				status := facts.unsaved
+
+				holds := strings.ReplaceAll(tt.holds, "%s", prefix)
+				switch {
+				case tt.unread:
+					if err == nil || status != nil {
+						t.Errorf("guard = %v, status read %+v, want neither read", err, status)
+					}
+					if linked && (!strings.Contains(facts.activity.Note, at) || strings.Contains(facts.activity.Note, "@@ ")) {
+						t.Errorf("status note %q, want the reason to name %s and nothing read before it", facts.activity.Note, at)
+					}
+					var failed *platform.SSHExecError
+					if !errors.As(err, &failed) || !strings.Contains(failed.Output, at) || strings.Contains(failed.Output, "@@ ") {
+						t.Errorf("guard = %+v, want the reason to name %s and nothing read before it", failed, at)
+					}
+				case holds == "":
+					if err != nil || status == nil || status.Any() {
+						t.Errorf("guard = %v, status read %+v, want the copy free to go", err, status)
+					}
+				default:
+					if err == nil || !strings.HasSuffix(err.Error(), "would lose: "+holds) {
+						t.Errorf("guard = %v, want it to name %q alone", err, holds)
+					}
+					if status == nil || describeUnsaved(status, leaseGuardFileLimit) != holds {
+						t.Errorf("status read %+v, want %q", status, holds)
+					}
+				}
+				if err != nil && strings.Contains(err.Error(), "typed-by-hand") {
+					t.Errorf("the refusal tells an env file's content: %v", err)
+				}
+			})
+		}
+	}
+	t.Run("a file beside the crew's worktrees", func(t *testing.T) {
+		deps, rec, work := guardFixture(t)
+		work, err := filepath.EvalSymlinks(work)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeAt(t, filepath.Join(work, ".git", "info", "exclude"), ".crew/\n", time.Now())
+		gitIn(t, work, "worktree", "add", "-q", "--detach", filepath.Join(work, ".crew", "crew1-menu"))
+		deps.SSH = &localCheckoutSSH{dir: work}
+		if _, err := guardLeaseRelease(context.Background(), deps, rec); err != nil {
+			t.Errorf("guard = %v, want a clean lane to go", err)
+		}
+		put(t, work, ".crew/notes.md", "x")
+		if _, err := guardLeaseRelease(context.Background(), deps, rec); err == nil || !strings.HasSuffix(err.Error(), "git ignores: .crew/notes.md") {
+			t.Errorf("guard = %v, want .crew/notes.md alone", err)
+		}
+	})
+}

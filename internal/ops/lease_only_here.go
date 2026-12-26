@@ -1,142 +1,235 @@
 package ops
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
-// The lines that frame the only-here part of a checkout read
-// (leaseOnlyHereCommand). The second carries the part's exit status.
+// The marks of leaseUnsavedFilesCommand's lines that are no
+// `git status --porcelain` line. ignoredMark is git's own, for a path it
+// ignores.
 const (
-	leaseOnlyHereMarker = "@@zcp-lease only-here"
-	leaseOnlyHereRead   = "@@zcp-lease only-here-read "
+	ignoredMark = "!! "
+	stashMark   = "@@ stash "
+	treeMark    = "@@ tree "
+	yamlMark    = "@@ yaml "
 )
 
-// ignoredNamesShown is how many of a copy's ignored files a text names.
+// ignoredNamesShown is how many of a copy's ignored files a list of copies
+// names.
 const ignoredNamesShown = 3
 
-// ignoredNotChecked stands in a list for a copy whose answer did not come.
-const ignoredNotChecked = "files git ignores not checked"
-
-// installedOrBuilt are the folders an install or a build writes again. An
-// ignored file or folder that is neither here nor named by zerops.yaml
-// (builtPaths) counts as somebody's data.
-var installedOrBuilt = []string{
+// madeNames are the files and folders an install, a build or a tool writes
+// again wherever they stand.
+var madeNames = []string{
 	"node_modules", "vendor", ".venv", "venv", "deps", "__pycache__",
 	"dist", "build", "out", "bin", "obj", "target", "_build",
 	".next", ".nuxt", ".output", ".svelte-kit", ".astro", ".vite", ".turbo", ".cache",
+	".angular", ".gradle", ".parcel-cache", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+	"coverage", ".nyc_output", ".eslintcache", ".DS_Store", "next-env.d.ts",
 }
 
-// typedByNext is the one file Next.js writes again beside an app's code.
-const typedByNext = "next-env.d.ts"
+// madeFolders are the folders a framework fills again inside one that also
+// holds a person's files.
+var madeFolders = []string{"storage/framework", "bootstrap/cache", "var/cache", "tmp/cache"}
 
-// onlyHere is what a copy holds that its branch does not, and that the release
-// guard does not read: a release deletes it for good. nil is a copy whose
-// answer did not come, never one that holds nothing.
-type onlyHere struct {
-	stash bool
-	// ignored are the files and folders git ignores that no install and no
-	// build writes again.
-	ignored []string
+// madeSuffixes end the files a run or a compiler writes again.
+var madeSuffixes = []string{".log", ".pyc", ".tsbuildinfo"}
+
+// leaseUnsavedFilesCommand is the guard's first read of the container
+// (parseUnsavedWork): leaseCheckoutFilesCommand, the repository's stashes, then
+// every checkout's own lines (checkoutOnlyHere). The release guard and the
+// status read (leaseActivityCommand) both run it, so they agree on what only
+// the copy holds.
+func leaseUnsavedFilesCommand() string {
+	return leaseCheckoutFilesCommand() + " && " +
+		leaseGitRead + shellQuote(LeaseWorkDir) + " stash list --format=" + shellQuote(stashMark+"%gd: %gs") + " && " +
+		eachCheckout(shellQuote(LeaseWorkDir), checkoutOnlyHere)
 }
 
-// none reports a copy that was read and holds nothing of its own.
-func (o *onlyHere) none() bool {
-	return o != nil && !o.stash && len(o.ignored) == 0
-}
+// checkoutOnlyHere prints, for the checkout at $tree, the changed files of a
+// linked worktree under its own path, and what git ignores there with the
+// checkout's zerops.yaml. Three ignored entries are not printed: a symlink, a
+// linked worktree of the same repository, and an env file whose every line
+// stands elsewhere (envStandsElsewhere). A folder that holds such a worktree is
+// printed as what stands in it beside the worktree.
+const checkoutOnlyHere = `
+gitdir=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" rev-parse --absolute-git-dir) || exit 1
+shown=
+if [ "$gitdir" != "$common" ]; then
+	shown=$tree
+	files=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" status --porcelain) || exit 1
+	[ -z "$files" ] || printf '%s\n' "$files" | tree="$tree" awk '{print substr($0, 1, 3) ENVIRON["tree"] "/" substr($0, 4)}'
+fi
+ignored=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" -c core.quotePath=false status --porcelain --untracked-files=all --ignored=matching) || exit 1
+ignored=$(printf '%s\n' "$ignored" | sed -n 's/^!! //p')
+[ -n "$ignored" ] || continue
+nl='
+'
+worktrees=$(printf '%s\n' "$@" | sed -n 's/^worktree //p')
+` + envStandsElsewhere + `
+own() (
+	at=$tree/${1%/}
+	case "$nl$worktrees$nl" in
+		*"$nl$at$nl"*)
+			[ "$(GIT_OPTIONAL_LOCKS=0 git -C "$at" rev-parse --path-format=absolute --git-common-dir)" != "$common" ] || exit 0;;
+		*"$nl$at/"*)
+			[ -r "$at" ] && [ -x "$at" ] || { echo "$at cannot be opened" >&2; exit 1; }
+			for child in "$at"/* "$at"/.[!.]* "$at"/..?*; do
+				[ -e "$child" ] || [ -L "$child" ] || continue
+				own "${child#"$tree"/}" || exit 1
+			done
+			exit 0;;
+	esac
+	[ ! -L "$at" ] || exit 0
+	case "${at##*/}" in .env | .env.*) ! elsewhere "$at" || exit 0;; esac
+	printf '!! %s\n' "$1"
+)
+printf '` + treeMark + `%s\n' "$shown"
+printf '%s\n' "$ignored" | while IFS= read -r entry; do own "$entry" || exit 1; done || exit 1
+for config in zerops.yaml zerops.yml; do
+	[ -f "$tree/$config" ] || continue
+	sed 's/^/` + yamlMark + `/' "$tree/$config" || exit 1
+	echo
+	break
+done`
 
-// text names what the copy holds: a few names and how many more. It is "" for
-// a copy that holds nothing of its own or was not read.
-func (o *onlyHere) text() string {
-	if o == nil {
-		return ""
-	}
-	var parts []string
-	if o.stash {
-		parts = append(parts, "a git stash")
-	}
-	if n := len(o.ignored); n > 0 {
-		what := "1 file or folder git ignores: "
-		if n > 1 {
-			what = fmt.Sprintf("%d files or folders git ignores: ", n)
+// envStandsElsewhere defines elsewhere, which succeeds for an env file that
+// holds nothing of its own: each line is empty, stands in a tracked env file
+// beside it, or sets a value the container's environment has. It prints
+// nothing of the file, and a file it cannot read holds something.
+const envStandsElsewhere = `
+elsewhere() {
+	{ GIT_OPTIONAL_LOCKS=0 git -C "${1%/*}" grep -h '' -- ':(glob)*env*'; echo '@@ copy'; cat "$1" && printf '\n@@ end\n'; } 2>/dev/null | awk '
+		{ sub(/\r$/, ""); sub(/^[ \t]+/, ""); sub(/[ \t]+$/, "") }
+		!copy && $0 == "@@ copy" { copy = 1; for (k in ENVIRON) if (7 < length(ENVIRON[k])) live[ENVIRON[k]] = 1; next }
+		!copy { known[$0] = 1; next }
+		$0 == "@@ end" { whole = 1; next }
+		$0 == "" || $0 in known { next }
+		{
+			sub(/^export[ \t]+/, "")
+			if (match($0, /^[A-Za-z_][A-Za-z0-9_]*=/)) {
+				key = substr($0, 1, RLENGTH - 1); value = substr($0, RLENGTH + 1)
+				if (value ~ /^".*"$/ || value ~ /^\047.*\047$/) value = substr(value, 2, length(value) - 2)
+				if (value == "" || value in live || (key in ENVIRON && ENVIRON[key] == value)) next
+			}
+			own = 1
 		}
-		names := o.ignored
-		if n > ignoredNamesShown {
-			names = append(slices.Clone(names[:ignoredNamesShown]), fmt.Sprintf("%d more", n-ignoredNamesShown))
+		END { exit own || !whole }'
+}
+`
+
+// onlyDiagnostics is err without the lines leaseUnsavedFilesCommand answered
+// before it failed: they bury the reason and carry zerops.yaml's content.
+func onlyDiagnostics(err error) error {
+	var failed *platform.SSHExecError
+	if !errors.As(err, &failed) {
+		return err
+	}
+	said := *failed
+	said.Output = diagnosticLines(failed.Output)
+	return &said
+}
+
+func diagnosticLines(out string) string {
+	return strings.Join(slices.DeleteFunc(strings.Split(out, "\n"), func(line string) bool {
+		return strings.HasPrefix(line, ignoredMark) || strings.HasPrefix(line, "@@ ")
+	}), "\n")
+}
+
+// parseUnsavedWork reads leaseUnsavedFilesCommand's answer. A line it does not
+// know counts as a file: git's word about a folder it could not open is one.
+func parseUnsavedWork(out string) unsavedWork {
+	var w unsavedWork
+	var tree string
+	var entries, config []string
+	closeTree := func() {
+		built := builtPaths(strings.Join(config, "\n"))
+		for _, entry := range entries {
+			if madeAgain(entry, built) {
+				continue
+			}
+			if tree != "" {
+				entry = tree + "/" + entry
+			}
+			w.ignored = append(w.ignored, entry)
+		}
+		entries, config = nil, nil
+	}
+	seen := map[string]bool{}
+	for line := range strings.SplitSeq(out, "\n") {
+		line = strings.TrimRight(line, "\r ")
+		if next, ok := strings.CutPrefix(line+" ", treeMark); ok {
+			closeTree()
+			tree = strings.TrimSuffix(next, " ")
+		} else if body, ok := strings.CutPrefix(line, yamlMark); ok {
+			config = append(config, body)
+		} else if stash, ok := strings.CutPrefix(line, stashMark); ok {
+			w.stashes = append(w.stashes, stash)
+		} else if entry, ok := strings.CutPrefix(line, ignoredMark); ok {
+			entries = append(entries, entry)
+		} else if line != "" && line != strings.TrimSpace(yamlMark) && !seen[line] {
+			seen[line] = true
+			w.files = append(w.files, line)
+		}
+	}
+	closeTree()
+	return w
+}
+
+// madeAgain reports whether an install, a build or a tool writes the ignored
+// entry again.
+func madeAgain(entry string, built []string) bool {
+	p := strings.TrimSuffix(strings.Trim(entry, `"`), "/")
+	return slices.Contains(built, p) ||
+		slices.ContainsFunc(strings.Split(p, "/"), func(name string) bool { return slices.Contains(madeNames, name) }) ||
+		slices.ContainsFunc(madeFolders, func(folder string) bool { return strings.Contains("/"+p+"/", "/"+folder+"/") }) ||
+		slices.ContainsFunc(madeSuffixes, func(suffix string) bool { return strings.HasSuffix(p, suffix) })
+}
+
+// describeOnlyHere names the stashes and the ignored files of u, the first
+// shown of them by name; "" for none.
+func describeOnlyHere(u *topology.LeaseUnsaved, shown int) string {
+	var parts []string
+	switch u.Stashes {
+	case 0:
+	case 1:
+		parts = append(parts, "a git stash")
+	default:
+		parts = append(parts, fmt.Sprintf("%d git stashes", u.Stashes))
+	}
+	if u.Ignored > 0 {
+		what := "1 file or folder git ignores: "
+		if u.Ignored > 1 {
+			what = fmt.Sprintf("%d files or folders git ignores: ", u.Ignored)
+		}
+		var names []string
+		for _, line := range u.Files {
+			if name, ok := strings.CutPrefix(line, ignoredMark); ok && len(names) < shown {
+				names = append(names, name)
+			}
+		}
+		if more := u.Ignored - len(names); more > 0 {
+			names = append(names, fmt.Sprintf("%d more", more))
 		}
 		parts = append(parts, what+joinAnd(names))
 	}
 	return joinAnd(parts)
 }
 
-// beside is a copy's unsaved work as a list of copies says it, unsaved being
-// the counts the release guard reads ("" for none), and what only the copy
-// holds.
-func (o *onlyHere) beside(unsaved string) string {
-	parts := slices.DeleteFunc([]string{unsaved, o.text()}, func(p string) bool { return p == "" })
-	if len(parts) == 0 {
-		parts = append(parts, "nothing unsaved")
-	}
-	if o == nil {
-		parts = append(parts, ignoredNotChecked)
-	}
-	return strings.Join(parts, ", ")
-}
-
-// releaseCost is what a release deletes for good beside the work the release
-// guard reads, as a clause; "" when that is nothing.
-func (o *onlyHere) releaseCost() string {
-	switch {
-	case o == nil:
-		return "zcp could not check the copy for files git ignores and stashes, which a release deletes for good"
-	case o.none():
-		return ""
-	}
-	return "a release deletes for good what only this copy holds: " + o.text()
-}
-
-// leaseOnlyHereCommand reads what git ignores in the checkout, its stash and
-// its zerops.yaml. The last line says whether every read ran.
-func leaseOnlyHereCommand() string {
-	g := leaseGitRead + shellQuote(LeaseWorkDir)
-	return "echo " + shellQuote(leaseOnlyHereMarker) + "; " +
-		g + " for-each-ref --format='%(refname)' refs/stash 2>/dev/null && " +
-		g + " -c core.quotePath=false status --porcelain --untracked-files=all --ignored=matching 2>/dev/null && " +
-		"( " + readZeropsYAMLCmd(LeaseWorkDir) + " ); c=$?; echo; echo \"" + leaseOnlyHereRead + "$c\""
-}
-
-// parseOnlyHere reads leaseOnlyHereCommand's answer. It is nil when the answer
-// was cut or one of its reads failed.
-func parseOnlyHere(part string) *onlyHere {
-	at := strings.LastIndex(part, leaseOnlyHereRead)
-	if at < 0 || strings.TrimSpace(part[at+len(leaseOnlyHereRead):]) != "0" {
-		return nil
-	}
-	facts, config, _ := strings.Cut(part[:at], "@@zcp-file ")
-	_, config, _ = strings.Cut(config, "\n")
-	built := builtPaths(config)
-	o := &onlyHere{}
-	for line := range strings.SplitSeq(facts, "\n") {
-		line = strings.TrimRight(line, "\r")
-		if strings.HasPrefix(line, "refs/stash") {
-			o.stash = true
-		}
-		if entry, ok := strings.CutPrefix(line, "!! "); ok && !madeAgain(entry, built) {
-			o.ignored = append(o.ignored, entry)
-		}
-	}
-	return o
-}
-
-// madeAgain reports whether an install or a build writes the ignored entry
-// again.
-func madeAgain(entry string, built []string) bool {
-	p := strings.TrimSuffix(strings.Trim(entry, `"`), "/")
-	return path.Base(p) == typedByNext || slices.Contains(built, p) ||
-		slices.ContainsFunc(strings.Split(p, "/"), func(name string) bool { return slices.Contains(installedOrBuilt, name) })
+// briefUnsaved is u as a list of copies says it: counts, the caller's words for
+// its changed files and commits, then what describeOnlyHere names.
+func briefUnsaved(counts string, u *topology.LeaseUnsaved) string {
+	parts := slices.DeleteFunc([]string{counts, describeOnlyHere(u, ignoredNamesShown)}, func(p string) bool { return p == "" })
+	return cmp.Or(strings.Join(parts, ", "), "nothing unsaved")
 }
 
 // writtenTo finds the file a shell command writes its output to, as the

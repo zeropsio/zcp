@@ -43,18 +43,40 @@ type LeaseActivity struct {
 }
 
 // LeaseUnsaved is what releasing a held lease would lose, as the release
-// guard reads it (docs/spec-workflows.md §8 DP-4): uncommitted and untracked
-// files git does not ignore, and commits on no remote branch. Files git
-// ignores and stashes are not in it, and a release loses them too. A clean
-// checkout reads as zeros; an unread one has no LeaseUnsaved at all.
+// guard reads it (docs/spec-workflows.md §8 DP-4): what only
+// the lease's checkouts hold. A copy that holds nothing reads as zeros; an
+// unread one has no LeaseUnsaved at all.
 type LeaseUnsaved struct {
-	// Files are the first `git status --porcelain` lines, at most as many as
-	// a refused release names.
+	// Files are the first changed files (`git status --porcelain` lines), then
+	// the first ignored ones ("!! <path>"), as many of each as a refusal names.
 	Files []string `json:"files,omitempty"`
-	// FileCount is how many lines git status answered, Files included.
+	// FileCount is how many changed and ignored files there are.
 	FileCount int `json:"fileCount"`
-	// UnpushedCommits is how many commits are on no remote branch.
+	// Ignored is how many of FileCount git ignores and nothing makes again.
+	Ignored int `json:"ignored,omitempty"`
+	// UnpushedCommits is how many commits are on no remote branch, stashes
+	// included.
 	UnpushedCommits int `json:"unpushedCommits"`
+	// Stashes is how many of UnpushedCommits are stashes.
+	Stashes int `json:"stashes,omitempty"`
+}
+
+// ChangedFiles is how many files are uncommitted or untracked.
+func (u *LeaseUnsaved) ChangedFiles() int { return u.FileCount - u.Ignored }
+
+// Commits is how many commits are on no remote branch, stashes left out.
+func (u *LeaseUnsaved) Commits() int { return u.UnpushedCommits - u.Stashes }
+
+// Any reports whether a release would lose anything.
+func (u *LeaseUnsaved) Any() bool { return u.FileCount > 0 || u.UnpushedCommits > 0 }
+
+// Add counts what v holds into u.
+func (u *LeaseUnsaved) Add(v *LeaseUnsaved) {
+	u.Files = append(u.Files, v.Files...)
+	u.FileCount += v.FileCount
+	u.Ignored += v.Ignored
+	u.UnpushedCommits += v.UnpushedCommits
+	u.Stashes += v.Stashes
 }
 
 // BranchRef compares a checkout's head to its own branch on origin. A

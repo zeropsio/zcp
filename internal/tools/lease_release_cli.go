@@ -86,8 +86,9 @@ type LeaseRefusedEntry struct {
 }
 
 // LeaseUnsavedEntry is a lease's unsaved work: its uncommitted and untracked
-// files (`git status --porcelain` lines) and its commits on no remote branch
-// ("<short sha> <subject>"), the first 20 of each.
+// files (`git status --porcelain` lines) and the ignored ones only it holds
+// ("!! <path>"), its commits on no remote branch ("<short sha> <subject>") and
+// its stashes ("stash@{0}: …"), the first 20 of each.
 type LeaseUnsavedEntry struct {
 	Files   []string `json:"files"`
 	Commits []string `json:"commits"`

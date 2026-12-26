@@ -691,10 +691,10 @@ func whereCopyLine(worktree WhereCopy, named, others bool, limit int) string {
 		work = "working copy not read (no answer)"
 	case worktree.Lease:
 		var unsaved []string
-		if worktree.Unsaved.FileCount > 0 {
-			unsaved = append(unsaved, fmt.Sprintf("%d %s uncommitted", worktree.Unsaved.FileCount, whereCountWord(worktree.Unsaved.FileCount, "file")))
+		if n := worktree.Unsaved.ChangedFiles(); n > 0 {
+			unsaved = append(unsaved, fmt.Sprintf("%d %s uncommitted", n, whereCountWord(n, "file")))
 		}
-		unpushed := worktree.Unsaved.UnpushedCommits
+		unpushed := worktree.Unsaved.Commits()
 		if worktree.Step != nil {
 			unpushed = 0
 			if worktree.BranchRef != nil {
@@ -703,6 +703,12 @@ func whereCopyLine(worktree WhereCopy, named, others bool, limit int) string {
 		}
 		if unpushed > 0 {
 			unsaved = append(unsaved, fmt.Sprintf("%d %s unpushed", unpushed, whereCountWord(unpushed, "commit")))
+		}
+		if n := worktree.Unsaved.Stashes; n > 0 {
+			unsaved = append(unsaved, fmt.Sprintf("%d stashed %s", n, whereCountWord(n, "change")))
+		}
+		if n := worktree.Unsaved.Ignored; n > 0 {
+			unsaved = append(unsaved, fmt.Sprintf("%d %s only here that git ignores", n, whereCountWord(n, "file")))
 		}
 		if len(unsaved) > 0 {
 			work = strings.Join(unsaved, ", ")

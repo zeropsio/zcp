@@ -116,17 +116,16 @@ func Import(
 
 	// Process project: block if present — K12 in the validation-plumbing
 	// plan, extended by Fix B1. Whitelist policy: only `envVariables` is
-	// supported at import time — apply it via the existing project-env
-	// channel (EnvSet), then strip the project: key before the YAML goes
+	// supported at import time — it goes through the existing project-env
+	// channel (EnvSet), and the project: key is stripped before the YAML goes
 	// to the API. Any other project.* field (preprocessor, scaling, name,
 	// ...) still rejects with the specific IMPORT_HAS_PROJECT code instead
 	// of the generic projectImport error, because the resolution ("remove
 	// it, use project creation instead") is unambiguous.
 	//
-	// Reject-before-mutate: unsupported keys are checked FIRST, before any
-	// EnvSet call, so a rejected import never leaves a partially-applied
-	// project block behind.
-	projectEnvsSet, hasProject, err := applyProjectBlock(ctx, client, projectID, doc)
+	// The block is only read here; its values are written last, right before
+	// the services are sent (IM-PROJECT-LAST).
+	values, hasProject, err := takeProjectBlock(doc)
 	if err != nil {
 		return nil, err
 	}
@@ -199,6 +198,15 @@ func Import(
 		return nil, err
 	}
 
+	projectEnvsSet, err := values.write(ctx, client, projectID)
+	if err != nil {
+		return nil, err
+	}
+	written := ""
+	if len(projectEnvsSet) > 0 {
+		written = "the project's values from this import are already written: " + strings.Join(projectEnvsSet, ", ")
+	}
+
 	sent := time.Now()
 	result, err := client.ImportServices(ctx, projectID, yamlContent)
 	fmt.Fprintf(os.Stderr, "[zcp] import of %s into project %s answered in %d ms (err %v)\n", strings.Join(hostnames, ", "), projectID, time.Since(sent).Milliseconds(), err)
@@ -206,12 +214,12 @@ func Import(
 		// No answer within the request bound (IM-UNANSWERED): the answer says
 		// so and nothing else. zcp looks nothing up and sends nothing again;
 		// the import may or may not be running.
-		return nil, platform.NewPlatformError(platform.ErrZeropsWriteUncertain,
+		return nil, withNote(platform.NewPlatformError(platform.ErrZeropsWriteUncertain,
 			fmt.Sprintf("Zerops did not answer the import of %s into project %s within %s (%v). The import may or may not be running.", strings.Join(hostnames, ", "), projectID, platform.DefaultAPITimeout, err),
-			"Nothing was sent again. Read the project's services with zerops_discover before any new import.")
+			"Nothing was sent again. Read the project's services with zerops_discover before any new import."), written)
 	}
 	if err != nil {
-		return nil, err
+		return nil, withNote(err, written)
 	}
 
 	var processes []ImportProcessOutput
@@ -553,66 +561,72 @@ func preprocessorHeader(content string) string {
 	return ""
 }
 
-// applyProjectBlock applies an import's project block — K12 in the
-// validation-plumbing plan, extended by Fix B1 and the vault: only `vault`
-// and `envVariables` are supported at import time, applied through the
-// project-env channel (EnvSetEach) before the block is stripped from the
-// YAML sent to the API. Any other project.* field rejects with the specific
-// IMPORT_HAS_PROJECT code, before anything is written.
-func applyProjectBlock(
-	ctx context.Context,
-	client platform.Client,
-	projectID string,
-	doc map[string]any,
-) ([]string, bool, error) {
+// projectValues are the values an import's project block sets.
+type projectValues struct {
+	pairs []string        // KEY=value, in key order
+	flags map[string]bool // the keys that say themselves whether they are sensitive
+}
+
+// takeProjectBlock takes the project block out of an import's document, and
+// writes nothing. Only `vault` and `envVariables` are supported at import time;
+// any other project.* field rejects with the specific IMPORT_HAS_PROJECT code.
+func takeProjectBlock(doc map[string]any) (projectValues, bool, error) {
 	projectBlock, hasProject := doc["project"].(map[string]any)
 	if !hasProject {
-		return nil, false, nil
+		return projectValues{}, false, nil
 	}
-	var projectEnvsSet []string
 	for key := range projectBlock {
 		if key != "envVariables" && key != "vault" {
-			return nil, false, platform.NewPlatformError(
+			return projectValues{}, false, platform.NewPlatformError(
 				platform.ErrImportHasProject,
 				fmt.Sprintf("import YAML project.%s is not supported at import time — zerops_import operates within the existing project", key),
 				"Remove project."+key+" — only project.vault (and the deprecated project.envVariables) is supported inline (applied automatically before services are created). Other project.* fields belong to project creation (zcli or web UI). To set them on the existing project first, use `zerops_env action=\"set\" project=true variables=[\"<KEY>=<value>\"]` (preprocessor directives like `<@generateRandomString(<32>)>` are passed literally and evaluated server-side).",
 			)
 		}
 	}
-	// Every value first, then one write pass: a refused item never leaves
-	// half a block behind, and generated values share one expansion store.
-	var pairs []string
-	flags := map[string]bool{}
+	values := projectValues{flags: map[string]bool{}}
+	keys := map[string]bool{}
 	if envVarsRaw, ok := projectBlock["envVariables"].(map[string]any); ok {
 		for k, v := range envVarsRaw {
-			pairs = append(pairs, fmt.Sprintf("%s=%v", k, v))
+			keys[k] = true
+			values.pairs = append(values.pairs, fmt.Sprintf("%s=%v", k, v))
 		}
 	}
 	if vaultRaw, ok := projectBlock["vault"].(map[string]any); ok {
 		for k, raw := range vaultRaw {
 			item, err := parseVaultItem("project.vault", k, raw)
 			if err != nil {
-				return nil, false, err
+				return projectValues{}, false, err
 			}
-			pairs = append(pairs, k+"="+item.value)
+			if keys[k] {
+				return projectValues{}, false, platform.NewPlatformError(platform.ErrInvalidImportYml,
+					fmt.Sprintf("import YAML sets %s twice: in project.vault and in project.envVariables", k),
+					"Keep it in project.vault only (project.envVariables is deprecated). Nothing was written.")
+			}
+			values.pairs = append(values.pairs, k+"="+item.value)
 			if item.sensitive != nil {
-				flags[k] = *item.sensitive
+				values.flags[k] = *item.sensitive
 			}
 		}
 	}
-	if len(pairs) > 0 {
-		sort.Strings(pairs) // deterministic ordering — map iteration is not
-		if _, err := EnvSetEach(ctx, client, projectID, "", true, pairs, flags); err != nil {
-			return nil, false, fmt.Errorf("apply project values from import: %w", err)
-		}
-		projectEnvsSet = make([]string, 0, len(pairs))
-		for _, pair := range pairs {
-			key, _, _ := strings.Cut(pair, "=")
-			projectEnvsSet = append(projectEnvsSet, key)
-		}
-		sort.Strings(projectEnvsSet)
-	}
-
+	sort.Strings(values.pairs) // deterministic ordering — map iteration is not
 	delete(doc, "project")
-	return projectEnvsSet, true, nil
+	return values, true, nil
+}
+
+// write sets the values in one pass through the project-env channel, so
+// generated ones share one expansion store, and returns their keys.
+func (p projectValues) write(ctx context.Context, client platform.Client, projectID string) ([]string, error) {
+	if len(p.pairs) == 0 {
+		return nil, nil
+	}
+	if _, err := EnvSetEach(ctx, client, projectID, "", true, p.pairs, p.flags); err != nil {
+		return nil, fmt.Errorf("apply project values from import: %w", err)
+	}
+	keys := make([]string, 0, len(p.pairs))
+	for _, pair := range p.pairs {
+		key, _, _ := strings.Cut(pair, "=")
+		keys = append(keys, key)
+	}
+	return keys, nil
 }

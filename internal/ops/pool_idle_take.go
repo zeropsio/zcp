@@ -134,7 +134,7 @@ func copyIdle(ctx context.Context, d LeaseDeps, rec leaseRecord, since time.Time
 	facts := readLeaseFacts(ctx, d, rec)
 	v := rec.view(LeaseStateHeld)
 	v.Activity, v.Unsaved = facts.activity, facts.unsaved
-	return livenessOf(v).idle(since.Add(leaseIdleAfter)) && releasable(v) && facts.onlyHere.none()
+	return livenessOf(v).idle(since.Add(leaseIdleAfter)) && releasable(v)
 }
 
 // removalRunning reports whether the pool's orchestrator is removing one of

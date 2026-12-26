@@ -1223,3 +1223,43 @@ func TestImport_IMPoolBearer_AMateWritesTheBearerOfEachPoolItCreates(t *testing.
 		})
 	}
 }
+
+// witness: internal/ops/import.go | values, hasProject, err := takeProjectBlock(doc) → values, hasProject, err := takeProjectBlock(doc); _, _ = values.write(ctx, client, projectID)
+// witness: internal/ops/import.go | 			if keys[k] { → 			if false {
+// witness: internal/ops/import.go | 		return nil, withNote(err, written) → 		return nil, err
+func TestImport_IMProjectLast_ARefusedImportWritesNoProjectValue(t *testing.T) {
+	t.Parallel()
+	const project = "project:\n  vault:\n    MAIL_HOST: mailpit\n"
+	const api = "services:\n  - hostname: api\n    type: nodejs@22\n"
+	for _, tt := range []struct {
+		name, content string
+		answer        error // what Zerops answers the import with
+		want          []string
+		written       int
+	}{
+		{name: "a service's value zcp refuses", content: project + api + "    vault:\n      KEY: {sensitive: true}\n", want: []string{"services[api].vault.KEY has no value"}},
+		{name: "a key set in both fields", content: project + "  envVariables:\n    MAIL_HOST: other\n" + api, want: []string{"sets MAIL_HOST twice"}},
+		{name: "an import Zerops refuses", content: project + api, answer: platform.NewPlatformError(platform.ErrAPIError, "mode is not valid", ""),
+			want: []string{"mode is not valid", "already written: MAIL_HOST"}, written: 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			mock := importMock()
+			if tt.answer != nil {
+				mock = mock.WithError("ImportServices", tt.answer)
+			}
+			_, err := Import(context.Background(), mock, "proj-1", tt.content, "", false, "")
+			if err == nil {
+				t.Fatal("the import passed, want it refused")
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error %q lacks %q", err, want)
+				}
+			}
+			if got := len(mock.CapturedProjectEnvCreations); got != tt.written {
+				t.Errorf("%d project values written, want %d: %+v", got, tt.written, mock.CapturedProjectEnvCreations)
+			}
+		})
+	}
+}

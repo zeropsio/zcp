@@ -73,10 +73,6 @@ func (e *LeasePoolFullError) words(agent bool) (message, suggestion string) {
 		name := u.nameWork(candidate)
 		suggestion = "You can ask your Mate to release the copy for " + name + " if you no longer need it."
 		agentSuggestion = fmt.Sprintf("Offer to release the copy for %s. With the person's agreement, use %s.", name, leaseReleaseCallOf(candidate.Alias, candidate.Branch))
-		if cost := candidate.onlyHere.releaseCost(); cost != "" {
-			suggestion += " But " + cost + "."
-			agentSuggestion += " Tell the person that " + cost + "."
-		}
 	case u.read && len(u.yours) > 0:
 		suggestion = "Keep the work in its copy. Save and push any changes before asking your Mate to release a copy you no longer need."
 		agentSuggestion = "Tell the person what the checkout check found. Keep each copy until you can confirm its work is saved and pushed and the person agrees to release it."
@@ -220,13 +216,13 @@ func personActivity(v LeaseView, now time.Time) string {
 		return when + ", unsaved work unknown"
 	}
 	var counts []string
-	if n := v.Unsaved.FileCount; n > 0 {
+	if n := v.Unsaved.ChangedFiles(); n > 0 {
 		counts = append(counts, countedWork(n, "uncommitted or untracked file"))
 	}
-	if n := v.Unsaved.UnpushedCommits; n > 0 {
+	if n := v.Unsaved.Commits(); n > 0 {
 		counts = append(counts, countedWork(n, "unpushed commit"))
 	}
-	return when + ", " + v.onlyHere.beside(joinAnd(counts))
+	return when + ", " + briefUnsaved(joinAnd(counts), v.Unsaved)
 }
 
 func countedWork(n int, what string) string {

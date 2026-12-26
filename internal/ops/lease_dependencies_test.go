@@ -309,9 +309,9 @@ func TestLeaseInstall_LPDepsEach_AFailedInstallStopsNoOther(t *testing.T) {
 func TestLeaseInstall_LPDepsClean_LeavesNoUnsavedWork(t *testing.T) {
 	t.Parallel()
 	_, _, note, ssh := installedCheckout(t)
-	unsaved, err := ssh.ExecSSH(context.Background(), "devpool-3", leaseUnsavedFilesCommand())
-	if err != nil || len(unsaved) != 0 {
-		t.Errorf("unsaved work = %q (%v), want none", unsaved, err)
+	out, err := ssh.ExecSSH(context.Background(), "devpool-3", leaseUnsavedFilesCommand())
+	if unsaved := parseUnsavedWork(string(out)); err != nil || unsaved.any() {
+		t.Errorf("unsaved work = %+v (%v), want none", unsaved, err)
 	}
 	for _, want := range []string{"api/node_modules", "web/node_modules", "web/part/node_modules", "php/vendor", ".gitignore"} {
 		if !strings.Contains(note, want) {

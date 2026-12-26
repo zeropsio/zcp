@@ -149,6 +149,27 @@ func TestLeaseCheckout_AnswersTheContainersStableNumber(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/lease_checkout.go | git for-each-ref refs/heads refs/stash → git for-each-ref refs/heads
+func TestLeaseCheckout_LPResumeStash_AStashIsTheAgentsWork(t *testing.T) {
+	t.Parallel()
+	origin, _, _ := originWithBranches(t)
+	work := t.TempDir()
+	runCheckout(t, work, origin, "feat")
+	gitIn(t, work, "checkout", "-q", "--detach")
+	gitIn(t, work, "branch", "-q", "-D", "feat")
+	guardFile(t, work, "half-done.txt")
+	gitIn(t, work, "stash", "push", "-q", "--include-untracked")
+
+	cmd := exec.CommandContext(t.Context(), "sh", "-c", leaseResumeCommandFrom(work, origin, "other", "", "", "", "", leaseRecord{}, false)) //nolint:gosec // zcp's own command over test paths
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+	if out, err := cmd.CombinedOutput(); exitStatus(err) != leaseUnfinishedExit {
+		t.Errorf("resume = %v, want exit %d with nothing changed: %s", err, leaseUnfinishedExit, out)
+	}
+	if got := gitIn(t, work, "stash", "list"); !strings.Contains(got, "stash@{0}") {
+		t.Errorf("stash list = %q, want the stash kept", got)
+	}
+}
+
 // witness: internal/ops/lease_checkout.go | unsetOnFail(leaseIgnoreCommand(), → unsetOnFail("true",
 // witness: internal/hq/checkout.go | strings.TrimSuffix(glob, "/**")) → strings.TrimSuffix(glob, "env"))
 func TestLeaseCheckout_LPSecret_AddAllTakesNoSecretFile(t *testing.T) {

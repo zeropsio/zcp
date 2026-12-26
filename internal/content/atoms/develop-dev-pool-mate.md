@@ -101,8 +101,10 @@ its containers away from the app.
    container is reset as the pool's warm container, or removed when the pool
    already has one, it runs an outdated version, or the pool is full (its
    next acquire creates a container). It refuses while it holds
-   commits on no remote branch or uncommitted files, naming them;
-   `force=true` discards them. Files git ignores and stashes go either way.
+   anything only it holds, naming it: commits on no remote branch,
+   uncommitted files, stashes, and files git ignores that no install or
+   build writes again (uploads, a database file). `force=true` discards
+   them, so ask the person first.
 
 `zerops_lease action=status` lists your leases: `held`, `parked` (stopped
 and kept), `unmounted` (the record has no alias or mount), `lost` (its

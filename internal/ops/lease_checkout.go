@@ -380,7 +380,7 @@ func leaseUnsetNote(unset []string) string {
 //     branch and origin/main (leaseBaseMarker), and whether the copy's
 //     install ended well (leaseInstalledRead).
 //   - a warm clone zcp started is still unsettled, or the work dir has no
-//     local branch and no change (no .git, or a bare `git init`): nothing of
+//     local branch, stash or change (no .git, or a bare `git init`): nothing of
 //     the agent's is there, so the whole checkout runs.
 //   - anything else, a git read that fails included: exit
 //     leaseUnfinishedExit, nothing changed.
@@ -402,7 +402,7 @@ func leaseResumeCommandFrom(workDir, repo, branch, base, from, hqURL, tokenScope
 	// each $(...) is checked on its own, so a failure leaves the work dir
 	// undecided and the script refuses (leaseUnfinishedExit).
 	nothingOfTheAgents := "{ [ -f .git/" + leaseWarmStateFile + " ] || [ ! -e .git ] || " +
-		"{ r=$(git for-each-ref refs/heads) && s=$(git status --porcelain) && [ -z \"$r$s\" ]; }; }"
+		"{ r=$(git for-each-ref refs/heads refs/stash) && s=$(git status --porcelain) && [ -z \"$r$s\" ]; }; }"
 	return strings.Join(head, " && ") + " && if git rev-parse -q --verify " + ref + " >/dev/null 2>&1; then " +
 		strings.Join(resumed, " && ") + "; elif " + nothingOfTheAgents + "; then " +
 		strings.Join(slices.Concat(cut, noWork), " && ") + "; else echo " +
@@ -984,37 +984,65 @@ func handBackOutcome(alias string, view LeaseView, err error) (what, next string
 	return "the container was released with a reset, and the lease was removed", leaseGoneNext
 }
 
-// unsavedWork is what a release would lose from a container.
+// unsavedWork is what only a container's checkouts hold, so a release would
+// lose it: the one answer every release reads (inspectUnsavedWork).
 type unsavedWork struct {
 	files    []string // git status --porcelain lines
+	ignored  []string // paths git ignores that nothing writes again (madeAgain)
+	stashes  []string // "stash@{0}: <what git says of it>"
 	unpushed int      // commits on no remote branch, from any local branch or HEAD
 }
 
-func (w unsavedWork) any() bool { return len(w.files) > 0 || w.unpushed > 0 }
-
-// describe names the work: the files (the first leaseGuardFileLimit of them)
-// and the count of commits on no remote branch.
-func (w unsavedWork) describe() string {
-	return describeUnsaved(w.files, len(w.files), w.unpushed)
+func (w unsavedWork) any() bool {
+	return w.view().Any()
 }
 
-// describeUnsaved names unsaved work as a refused release does: count files —
-// the first leaseGuardFileLimit of files by name — and unpushed commits.
-func describeUnsaved(files []string, count, unpushed int) string {
+// describe names the work as a refused release does (describeUnsaved).
+func (w unsavedWork) describe() string { return describeUnsaved(w.view(), leaseGuardFileLimit) }
+
+// unsavedOf is what the status read's two parts, the guard's own reads, found.
+func unsavedOf(checkouts string, unpushed int) *topology.LeaseUnsaved {
+	w := parseUnsavedWork(checkouts)
+	w.unpushed = unpushed
+	return w.view()
+}
+
+// view is the work as the wire carries it: an ignored path is a file with git's
+// mark for it, a stash is a commit on no remote branch, and both are also
+// counted apart.
+func (w unsavedWork) view() *topology.LeaseUnsaved {
+	files := slices.Clone(w.files[:min(len(w.files), leaseGuardFileLimit)])
+	for _, name := range w.ignored[:min(len(w.ignored), leaseGuardFileLimit)] {
+		files = append(files, ignoredMark+name)
+	}
+	return &topology.LeaseUnsaved{
+		Files: files, FileCount: len(w.files) + len(w.ignored), Ignored: len(w.ignored),
+		UnpushedCommits: w.unpushed + len(w.stashes), Stashes: len(w.stashes),
+	}
+}
+
+// describeUnsaved names unsaved work as a refused release does: its changed
+// files and the first ignored of its ignored ones by name, and how many stashes
+// and unpushed commits (the listed ones named) there are.
+func describeUnsaved(u *topology.LeaseUnsaved, ignored int, listed ...string) string {
 	var parts []string
-	if count > 0 {
-		shown := files
-		if len(shown) > leaseGuardFileLimit {
-			shown = shown[:leaseGuardFileLimit]
-		}
+	if count := u.ChangedFiles(); count > 0 {
+		shown := slices.DeleteFunc(slices.Clone(u.Files), func(line string) bool { return strings.HasPrefix(line, ignoredMark) })
 		more := ""
 		if count > len(shown) {
 			more = fmt.Sprintf(", first %d shown", len(shown))
 		}
 		parts = append(parts, fmt.Sprintf("%d uncommitted or untracked file(s) (%s%s)", count, strings.Join(shown, ", "), more))
 	}
-	if unpushed > 0 {
-		parts = append(parts, fmt.Sprintf("%d commit(s) on no remote branch", unpushed))
+	if n := u.Commits(); n > 0 {
+		commits := fmt.Sprintf("%d commit(s) on no remote branch", n)
+		if len(listed) > 0 {
+			commits += " (" + strings.Join(listed, "; ") + ")"
+		}
+		parts = append(parts, commits)
+	}
+	if only := describeOnlyHere(u, ignored); only != "" {
+		parts = append(parts, only)
 	}
 	return strings.Join(parts, " and ")
 }
@@ -1040,18 +1068,6 @@ func leaseCheckoutFilesCommand() string {
 	return leaseGitRead + shellQuote(LeaseWorkDir) + " status --porcelain"
 }
 
-// leaseUnsavedFilesCommand is the guard's first read of the container:
-// leaseCheckoutFilesCommand, then the same lines of every linked worktree,
-// wherever it stands, under its own path. The release guard and the status
-// read (leaseActivityCommand) both run it, so they agree on what is unsaved.
-func leaseUnsavedFilesCommand() string {
-	return leaseCheckoutFilesCommand() + " && " + eachCheckout(shellQuote(LeaseWorkDir), `
-gitdir=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" rev-parse --absolute-git-dir) || exit 1
-[ "$gitdir" != "$common" ] || continue
-files=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" status --porcelain) || exit 1
-[ -z "$files" ] || printf '%s\n' "$files" | tree="$tree" awk '{print substr($0, 1, 3) ENVIRON["tree"] "/" substr($0, 4)}'`)
-}
-
 // leaseHeadsCommand prints the commit every checkout of the container's
 // repository stands on (eachCheckout), none for one with no commit yet.
 func leaseHeadsCommand() string {
@@ -1072,7 +1088,7 @@ func leaseUnpushedCommand() string {
 	return leaseUnsavedCommits("rev-list --count")
 }
 
-// parseUnsavedFiles reads leaseUnsavedFilesCommand's answer: one file per
+// parseUnsavedFiles reads leaseCheckoutFilesCommand's answer: one file per
 // non-empty line.
 func parseUnsavedFiles(out string) []string {
 	var files []string
@@ -1108,16 +1124,16 @@ func readCheckoutFiles(ctx context.Context, ssh SSHDeployer, alias string) ([]st
 	return parseUnsavedFiles(string(out)), nil
 }
 
-// readUnsavedWork reads, over ssh, the uncommitted and untracked files of every
-// checkout in the container and the commits only it holds, writing nothing
-// into them (leaseGitRead).
+// readUnsavedWork reads, over ssh, what only the container's checkouts hold,
+// writing nothing into them (leaseGitRead). A read that fails is an error,
+// never an empty answer.
 func readUnsavedWork(ctx context.Context, ssh SSHDeployer, alias string) (unsavedWork, error) {
 	var w unsavedWork
 	out, err := ssh.ExecSSH(ctx, alias, leaseUnsavedFilesCommand())
 	if err != nil {
-		return w, fmt.Errorf("git status: %w", err)
+		return w, fmt.Errorf("git status: %w", onlyDiagnostics(err))
 	}
-	w.files = parseUnsavedFiles(string(out))
+	w = parseUnsavedWork(string(out))
 	out, err = ssh.ExecSSH(ctx, alias, leaseUnpushedCommand())
 	if err != nil {
 		return w, fmt.Errorf("git rev-list: %w", err)
@@ -1141,8 +1157,8 @@ type leaseGuardResult struct {
 	woken bool
 }
 
-// guardLeaseRelease refuses a release that would lose work (DP-4): commits on
-// no remote branch, or uncommitted/untracked files (inspectUnsavedWork).
+// guardLeaseRelease refuses a release that would lose work (DP-4,
+// inspectUnsavedWork).
 func guardLeaseRelease(ctx context.Context, d LeaseDeps, rec leaseRecord) (leaseGuardResult, error) {
 	guard, w, err := inspectUnsavedWork(ctx, d, rec)
 	if err != nil {
@@ -1399,7 +1415,24 @@ func leasePoolGoneWhy(ctx context.Context, d LeaseDeps, rec leaseRecord) string 
 func unsavedWorkRefusal(alias string, w unsavedWork, onHQ bool) error {
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		fmt.Sprintf("Lease %s holds work that releasing would lose: %s", alias, w.describe()),
-		fmt.Sprintf("%s, or release with force=true to discard it: zerops_lease action=release lease=%s force=true", saveWorkHint(onHQ, "the container"), alias))
+		fmt.Sprintf("%s, or once the person agreed to lose it, release with force=true: zerops_lease action=release lease=%s force=true", keepWorkHint(w.view(), onHQ, "the container"), alias))
+}
+
+// keepWorkHint is how to keep what u names, held in where: a commit and a push
+// for changed files and commits (saveWorkHint), and what a commit does not
+// take on its own, a stash and an ignored file.
+func keepWorkHint(u *topology.LeaseUnsaved, onHQ bool, where string) string {
+	var hints []string
+	if u.ChangedFiles() > 0 || u.Commits() > 0 {
+		hints = append(hints, saveWorkHint(onHQ, where))
+	}
+	if u.Stashes > 0 {
+		hints = append(hints, "A stash is on no branch: commit what is needed of it (`git stash apply`), then drop it (`git stash drop`)")
+	}
+	if u.Ignored > 0 {
+		hints = append(hints, "No commit takes what git ignores: ask the person which of it they need, add that with `git add -f` or copy it out of "+where+", and delete it there")
+	}
+	return strings.Join(hints, ". ")
 }
 
 // saveWorkHint is how to keep a lease's unsaved work: commit and push it from

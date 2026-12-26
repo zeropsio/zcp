@@ -2336,7 +2336,8 @@ func branchReleaseGuard(d LeaseDeps, members []*releaseMember, repo, branch stri
 		return false, unsavedWorkRefusal(m.rec.alias(), m.work, IsHQRemote(m.rec.Repo, d.hqAddress()))
 	}
 	var states, fixes []string
-	var unsaved, unchecked, onHQ bool
+	var unchecked, onHQ bool
+	var unsaved topology.LeaseUnsaved
 	for _, m := range members {
 		alias := m.rec.alias()
 		switch {
@@ -2352,7 +2353,7 @@ func branchReleaseGuard(d LeaseDeps, members []*releaseMember, repo, branch stri
 				fixes = append(fixes, "For "+alias+": "+strings.TrimSuffix(pe.Suggestion, "."))
 			}
 		case m.work.any():
-			unsaved = true
+			unsaved.Add(m.work.view())
 			onHQ = onHQ || IsHQRemote(m.rec.Repo, d.hqAddress())
 			states = append(states, alias+" holds "+m.work.describe())
 		default:
@@ -2361,17 +2362,17 @@ func branchReleaseGuard(d LeaseDeps, members []*releaseMember, repo, branch stri
 	}
 	var why string
 	switch {
-	case unsaved && unchecked:
+	case unsaved.Any() && unchecked:
 		why = fmt.Sprintf("Branch %s's leases hold work that releasing would lose and not every one could be checked", branch)
-	case unsaved:
+	case unsaved.Any():
 		why = fmt.Sprintf("Branch %s's leases hold work that releasing would lose", branch)
 	default:
 		why = fmt.Sprintf("Not every lease of branch %s could be checked for unsaved work", branch)
 	}
-	if unsaved {
-		fixes = append([]string{saveWorkHint(onHQ, "each container that holds it")}, fixes...)
+	if unsaved.Any() {
+		fixes = append([]string{keepWorkHint(&unsaved, onHQ, "each container that holds it")}, fixes...)
 	}
-	fixes = append(fixes, "Or release with force=true to discard whatever every lease of the branch holds: "+LeaseReleaseBranchCall(branch, repo, true))
+	fixes = append(fixes, "Or once the person agreed to lose whatever every lease of the branch holds, release with force=true: "+LeaseReleaseBranchCall(branch, repo, true))
 	return false, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		why+", so none of them was released: "+strings.Join(states, "; "),
 		strings.Join(fixes, ". "))

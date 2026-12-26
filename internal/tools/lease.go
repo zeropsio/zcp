@@ -94,7 +94,7 @@ func leaseInputSchema() *jsonschema.Schema {
 		}, "grouping", "needs", "work")),
 		"repo":  {Type: "string", Description: "acquire: https clone URL; default the pool's recorded repository. release: the branch's, if several."},
 		"lease": {Type: "string", Description: "release, sync, park, unpark: the lease alias <pool>-<number> from acquire or status (not a secret)."},
-		"force": flexBoolSchema("release: discard unpushed commits and uncommitted files (default false: refused while any exist)."),
+		"force": flexBoolSchema("release: discard what only the copy holds (unpushed commits, uncommitted files, stashes, data files git ignores; default false: refused while any exist)."),
 	}, "action")
 }
 
@@ -685,7 +685,7 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "zerops_lease",
 		Description: "Lease a Swarm pool (swarm@1) container per branch. acquire checks the branch out into /var/www of a clean container <pool>-<number>; " +
-			"status lists leases; release resets or removes it, refusing on unpushed or uncommitted work unless force=true; " +
+			"status lists leases; release resets or removes it, refusing while it alone holds work (unpushed, uncommitted, stashed, ignored data) unless force=true; " +
 			"sync pushes a lease's commits to the branch's other leases; park/unpark stops/starts it, keeping its files; rollout replaces free outdated containers. In-project only.",
 		InputSchema: leaseInputSchema(),
 		Annotations: &mcp.ToolAnnotations{

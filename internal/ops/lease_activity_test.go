@@ -96,12 +96,12 @@ func TestLeaseActivity_CommandIsReadOnly(t *testing.T) {
 	}
 	for _, write := range []string{" add ", " commit", " checkout", " reset", " clean", " stash", "update-index", " gc", " fetch", " pull",
 		"rm ", "mv ", "touch ", "mkdir", "tee ", "chmod", "sudo"} {
-		if strings.Contains(cmd, write) {
+		if strings.Contains(strings.ReplaceAll(cmd, " stash list --format='"+stashMark, " "), write) {
 			t.Errorf("command contains %q, which writes: %s", write, cmd)
 		}
 	}
 	for _, m := range regexp.MustCompile(`[0-9]?>\s*(&[0-9]|[^\s;|)"]+)`).FindAllStringSubmatch(cmd, -1) {
-		if m[1] != "/dev/null" && m[1] != "&1" {
+		if m[1] != "/dev/null" && m[1] != "&1" && m[1] != "&2" {
 			t.Errorf("command redirects into %q; a read writes nowhere: %s", m[1], cmd)
 		}
 	}
@@ -785,13 +785,7 @@ func idleAnswer(changed time.Time, porcelain []string, unpushed int, lastConn ti
 	if !lastConn.IsZero() {
 		last = lastConn.UTC().Format(time.RFC3339)
 	}
-	return string(checkoutAnswer(changed.Unix(), "", porcelain, unpushed)) + onlyHerePart(0) + previewPart(capableVersion, 0, previewState(last, intPtr(open)), 0)
-}
-
-// onlyHerePart is the read's answer about what only the copy holds: facts are
-// its lines (a stash's ref, "!! " entries, the config file), exit the part's.
-func onlyHerePart(exit int, facts ...string) string {
-	return "@@zcp-lease only-here\n" + strings.Join(facts, "\n") + "\n@@zcp-lease only-here-read " + strconv.Itoa(exit) + "\n"
+	return string(checkoutAnswer(changed.Unix(), "", porcelain, unpushed)) + previewPart(capableVersion, 0, previewState(last, intPtr(open)), 0)
 }
 
 // idleFixture is devpool holding lease #3 of testRepo's feat-a, acquired at
@@ -842,7 +836,7 @@ func TestLeaseStatus_IdleNothingUnsaved_NamesTheRelease(t *testing.T) {
 			answer: idleAnswer(before(72), nil, 0, before(25), 0), wantSince: before(25), wantFor: "for 25 h"},
 		{name: "exactly 24 h", answer: idleAnswer(before(24), nil, 0, time.Time{}, 0), wantSince: before(24), wantFor: "for 24 h"},
 		{name: "no dev server on a preview port: the checkout decides",
-			answer:    string(checkoutAnswer(before(80).Unix(), "", nil, 0)) + onlyHerePart(0) + previewPart(capableVersion, 0, noPreviewServer, 0),
+			answer:    string(checkoutAnswer(before(80).Unix(), "", nil, 0)) + previewPart(capableVersion, 0, noPreviewServer, 0),
 			wantSince: before(80), wantFor: "for 3 d"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -857,7 +851,7 @@ func TestLeaseStatus_IdleNothingUnsaved_NamesTheRelease(t *testing.T) {
 			if v.Idle.Since != tt.wantSince.UTC().Format(time.RFC3339) {
 				t.Errorf("idle since %s, want %s", v.Idle.Since, tt.wantSince.UTC().Format(time.RFC3339))
 			}
-			for _, want := range []string{tt.wantFor, "no uncommitted, untracked or unpushed work", "zerops_lease action=release lease=devpool-3 branch="} {
+			for _, want := range []string{tt.wantFor, "it holds no unsaved work", "zerops_lease action=release lease=devpool-3 branch="} {
 				if !strings.Contains(v.Idle.Next, want) {
 					t.Errorf("idle next %q lacks %q", v.Idle.Next, want)
 				}

@@ -36,7 +36,8 @@ out and Accept builds every part of the change's repositories.
 
 Once the Accept's build passes and its previews answer, the Draft's dev
 copies end: until then the person keeps the Draft's address to open. A copy
-holding uncommitted or unpushed work stays until the change merges or is
+holding work of its own (uncommitted, unpushed, stashed, or a data file git
+ignores) stays until the change merges or is
 dropped. Work after a passed Accept takes a new dev copy: acquire the Draft's
 branch again.
 After a passing build, its push is newer work: it voids the Accept, stops the

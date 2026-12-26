@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // A branch release refused for unsaved work (docs/spec-workflows.md §8 DP-4,
@@ -19,17 +20,26 @@ import (
 // PREREQUISITE_MISSING one, unchanged, and carries the work beside it.
 
 // LeaseUnsavedWork is one lease's unsaved work as the refused release read
-// it: the first leaseGuardFileLimit `git status --porcelain` lines and how
-// many there are, and the first leaseGuardFileLimit commits on no remote
-// branch ("<short sha> <subject>") and how many there are. Commits may list
-// fewer than CommitCount when git could not list them; the count is the
-// guard's.
+// it (topology.LeaseUnsaved), with its first leaseGuardFileLimit commits on no
+// remote branch ("<short sha> <subject>") and its stashes ("stash@{0}: …").
+// Commits may list fewer than CommitCount when git could not list them; the
+// count is the guard's.
 type LeaseUnsavedWork struct {
 	Alias       string
 	Files       []string
 	FileCount   int
+	Ignored     int
 	Commits     []string
 	CommitCount int
+	Stashes     int
+}
+
+// Describe names the work as the refusal does, its commits by subject.
+func (w LeaseUnsavedWork) Describe() string {
+	commits := slices.DeleteFunc(slices.Clone(w.Commits), func(line string) bool { return strings.HasPrefix(line, "stash@{") })
+	return describeUnsaved(&topology.LeaseUnsaved{
+		Files: w.Files, FileCount: w.FileCount, Ignored: w.Ignored, UnpushedCommits: w.CommitCount, Stashes: w.Stashes,
+	}, leaseGuardFileLimit, commits...)
 }
 
 // LeaseUnsavedError is a branch release refused because a lease holds work
@@ -80,16 +90,14 @@ func unsavedRefusal(ctx context.Context, d LeaseDeps, members []*releaseMember, 
 // LeaseUnsavedWork, its commits on no remote branch listed when it counted
 // any.
 func unsavedWorkOf(ctx context.Context, d LeaseDeps, alias string, w unsavedWork) LeaseUnsavedWork {
-	files := w.files
-	if len(files) > leaseGuardFileLimit {
-		files = files[:leaseGuardFileLimit]
-	}
-	out := LeaseUnsavedWork{Alias: alias, Files: slices.Clone(files), FileCount: len(w.files), CommitCount: w.unpushed}
+	u := w.view()
+	out := LeaseUnsavedWork{Alias: alias, Files: u.Files, FileCount: u.FileCount, Ignored: u.Ignored, CommitCount: u.UnpushedCommits, Stashes: u.Stashes}
 	if w.unpushed > 0 && d.SSH != nil {
 		if listed, err := d.SSH.ExecSSH(ctx, alias, leaseUnpushedListCommand()); err == nil {
 			out.Commits = parseUnsavedFiles(string(listed))
 		}
 	}
+	out.Commits = append(out.Commits, w.stashes[:min(len(w.stashes), leaseGuardFileLimit)]...)
 	return out
 }
 

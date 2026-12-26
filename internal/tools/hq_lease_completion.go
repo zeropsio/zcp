@@ -526,18 +526,7 @@ func settlementWords(answer hq.InventoryBranch, head string, group leaseGroupOnH
 func unsavedWorkWords(refusal *ops.LeaseUnsavedError) string {
 	parts := make([]string, 0, len(refusal.Leases)+1)
 	for _, lease := range refusal.Leases {
-		var holds []string
-		if lease.FileCount > 0 {
-			holds = append(holds, fmt.Sprintf("%d uncommitted or untracked file(s) (%s)", lease.FileCount, strings.Join(lease.Files, ", ")))
-		}
-		if lease.CommitCount > 0 {
-			commits := fmt.Sprintf("%d commit(s) on no remote branch", lease.CommitCount)
-			if len(lease.Commits) > 0 {
-				commits += " (" + strings.Join(lease.Commits, "; ") + ")"
-			}
-			holds = append(holds, commits)
-		}
-		parts = append(parts, lease.Alias+" holds "+strings.Join(holds, " and "))
+		parts = append(parts, lease.Alias+" holds "+lease.Describe())
 	}
 	if len(refusal.Unread) > 0 {
 		parts = append(parts, strings.Join(refusal.Unread, ", ")+" could not be checked")

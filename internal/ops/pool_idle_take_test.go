@@ -80,8 +80,7 @@ func daysAgo(n float64) time.Time {
 	return idleNow.Add(-time.Duration(n * 24 * float64(time.Hour)))
 }
 
-// witness: internal/ops/pool_idle_take.go | return livenessOf(v).idle(since.Add(leaseIdleAfter)) && releasable(v) && facts.onlyHere.none() → return releasable(v)
-// witness: internal/ops/pool_idle_take.go | && facts.onlyHere.none() → && facts.onlyHere != nil
+// witness: internal/ops/pool_idle_take.go | return livenessOf(v).idle(since.Add(leaseIdleAfter)) && releasable(v) → return releasable(v)
 func TestLeaseAcquire_LPFullTake_ReleasesOnlyAnIdleChangesCopies(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -91,8 +90,6 @@ func TestLeaseAcquire_LPFullTake_ReleasesOnlyAnIdleChangesCopies(t *testing.T) {
 		files       []string
 		unpushed    int
 		connections int
-		here        []string // what only the copy holds, as its read answers it
-		hereExit    int
 		unread      bool
 		talks       bool
 		unknown     bool
@@ -104,12 +101,12 @@ func TestLeaseAcquire_LPFullTake_ReleasesOnlyAnIdleChangesCopies(t *testing.T) {
 		{name: "used today", changed: daysAgo(0.9)},
 		{name: "unsaved file", changed: daysAgo(3), files: []string{"?? notes.md"}},
 		{name: "unpushed commit", changed: daysAgo(3), unpushed: 1},
-		{name: "stash", changed: daysAgo(3), here: []string{"refs/stash"}},
-		{name: "uploads git ignores", changed: daysAgo(3), here: []string{"!! uploads/"}},
-		{name: "what git ignores was not read", changed: daysAgo(3), hereExit: 128},
-		{name: "ignored, and an install or a build writes it again", changed: daysAgo(3), take: true, here: []string{
-			"!! node_modules/", "!! apps/web/node_modules/", "!! next-env.d.ts", "!! .next/", "!! storage/cache/", "!! public/app/",
-			"@@zcp-file zerops.yaml", "zerops:", "  - setup: app", "    build:", "      cache: [node_modules, storage/cache]", "      deployFiles:", "        - ./public/app/~", "        - ./"}},
+		{name: "stash", changed: daysAgo(3), files: []string{"@@ stash stash@{0}: WIP on office-hours"}},
+		{name: "uploads git ignores", changed: daysAgo(3), files: []string{"@@ tree ", "!! uploads/"}},
+		{name: "a database file in a linked worktree", changed: daysAgo(3), files: []string{"@@ tree /var/www/.crew/crew1-menu", "!! dev.db"}},
+		{name: "ignored, and an install or a build writes it again", changed: daysAgo(3), take: true, files: []string{
+			"@@ tree ", "!! node_modules/", "!! apps/web/node_modules/", "!! next-env.d.ts", "!! .next/", "!! storage/cache/", "!! public/app/",
+			"@@ yaml zerops:", "@@ yaml   - setup: app", "@@ yaml     build:", "@@ yaml       cache: [node_modules, storage/cache]", "@@ yaml       deployFiles:", "@@ yaml         - ./public/app/~", "@@ yaml         - ./"}},
 		{name: "open preview", changed: daysAgo(3), connections: 1},
 		{name: "unread", changed: daysAgo(3), unread: true},
 		{name: "its conversation talks", changed: daysAgo(3), talks: true},
@@ -142,8 +139,7 @@ func TestLeaseAcquire_LPFullTake_ReleasesOnlyAnIdleChangesCopies(t *testing.T) {
 					case tt.unread:
 						return nil, errors.New("checkout unavailable")
 					case command == leaseActivityCommand():
-						answer := idleAnswer(changed, tt.files, tt.unpushed, time.Time{}, tt.connections)
-						return []byte(strings.Replace(answer, onlyHerePart(0), onlyHerePart(tt.hereExit, tt.here...), 1)), nil
+						return []byte(idleAnswer(changed, tt.files, tt.unpushed, time.Time{}, tt.connections)), nil
 					case command == leaseUnpushedCommand():
 						return []byte("0"), nil
 					}

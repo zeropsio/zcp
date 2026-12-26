@@ -42,6 +42,37 @@ func settlementLeaseDeps(dir string, ssh ops.SSHDeployer) ops.LeaseDeps {
 }
 
 // non-parallel: terminal release publishes through the process environment.
+// witness: internal/ops/lease_checkout.go | return w.view().Any() → return len(w.files) > 0 || w.unpushed > 0
+func TestLeaseRelease_LRSettledUnsaved_AMergeKeepsWhatOnlyTheCopyHolds(t *testing.T) {
+	const branch, alias = "feature", "webpool-1"
+	app, head := "app-1", hqtest.PreviewHead
+	for _, tc := range onlyHereWork {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("ZCP_MATE_ENABLED", "1")
+			t.Setenv(mate.EnvStatusFile, filepath.Join(dir, "status.json"))
+			writeHQLeaseRecord(t, dir, "webpool", 1, leaseReleaseHQRepo, branch)
+			state := hq.MateFacts{Rev: 12, AppID: &app,
+				InventoryBranches: []hq.InventoryBranch{{Repo: "appdev", Branch: branch, State: hq.ChangeMerged, Head: &head}}}
+			frame := hq.HeardMateRead(state)
+			ssh := &settlementSSH{checkout: checkoutSSH{head: head, branch: branch, work: "checkout-clean"}}
+			ssh.files = map[string]string{alias: tc.read}
+			deps := settlementLeaseDeps(dir, ssh)
+			release := func(ctx context.Context, repo, branch, head string, confirm func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
+				return ops.LeaseReleaseGroupAtHead(ctx, deps, repo, branch, head, confirm)
+			}
+			lines := releaseSettledLeases(t.Context(), dir, frame, func() hq.MateRead { return frame }, release, true)
+			if records := leaseRecordsLeft(t, dir); !slices.Equal(records, []string{alias}) {
+				t.Fatalf("held = %v, lines = %q, want the copy kept", records, lines)
+			}
+			if len(lines) != 1 || !strings.Contains(lines[0], alias+" holds "+tc.said) {
+				t.Errorf("release lines = %q, want %q", lines, tc.said)
+			}
+		})
+	}
+}
+
+// non-parallel: terminal release publishes through the process environment.
 // witness: internal/tools/hq_lease_completion.go | lease.AcquiredAfter(change.UpdatedAt) → false
 // witness: internal/tools/hq_lease_completion.go | return !lease.CutBranch → return false
 // witness: internal/tools/hq_lease_completion.go | 	if err != nil || answer != nil { → 	if true {

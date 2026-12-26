@@ -119,7 +119,7 @@ func TestLeaseReleaseGuard_LPGuardAccepted_TheVersionIsNoWorkOfTheCopy(t *testin
 	}
 }
 
-// witness: internal/ops/lease_checkout.go | return leaseCheckoutFilesCommand() + " && " + → return leaseCheckoutFilesCommand() + " || " +
+// witness: internal/ops/lease_only_here.go | shellQuote(stashMark+"%gd: %gs") + " && " + → shellQuote(stashMark+"%gd: %gs") + " || " +
 // witness: internal/ops/lease_checkout.go | "copies=$(" + leaseHeadsCommand() + ") → "copies=$(true)
 func TestLeaseReleaseGuard_LPGuardWorktrees_WorkElsewhereOnTheContainerIsRead(t *testing.T) {
 	t.Parallel()

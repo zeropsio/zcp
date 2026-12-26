@@ -236,7 +236,7 @@ func TestThemes_PoolsAndBox_DevPool_WarmAndIdle_FactsPresent(t *testing.T) {
 		// Releasing: nothing acts on idleness; ask before releasing another
 		// conversation's lease; what no guard counts.
 		"Nothing releases", "ask the person", "this conversation did not take",
-		"Files git ignores", "stashes",
+		"files git ignores", "stashes", "alone holds",
 	} {
 		if !strings.Contains(sub, fact) {
 			t.Errorf("%q section missing fact %q", heading, fact)

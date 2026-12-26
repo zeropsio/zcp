@@ -26,7 +26,8 @@ unsent() {
 
 // eachCheckout is the shell that runs body once in every checkout of the
 // repository at root, a shell word: root's own and each linked worktree still
-// on disk, its path in $tree. It fails when the list or any body fails. Paths
+// on disk, its path in $tree. It fails when the list or any body fails, and when
+// a folder it may not enter hides whether a checkout is on disk. Paths
 // travel NUL-delimited, and the marker after the list tells a failed list from
 // an empty one.
 func eachCheckout(root, body string) string {
@@ -40,7 +41,12 @@ for field do
 		'@@ listed') listed=1;;
 		'worktree '*)
 			tree=${field#worktree }
-			[ -e "$tree/.git" ] || [ -L "$tree/.git" ] || continue
+			if ! [ -e "$tree/.git" ] && ! [ -L "$tree/.git" ]; then
+				at=$tree
+				until [ -e "$at" ]; do at=${at%/*}; at=${at:-/}; done
+				[ ! -d "$at" ] || [ -x "$at" ] || { echo "$at cannot be opened" >&2; exit 1; }
+				continue
+			fi
 			actual=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" rev-parse --path-format=absolute --git-common-dir) || exit 1
 			[ "$actual" = "$common" ] || continue
 ` + body + `;;

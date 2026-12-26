@@ -130,14 +130,27 @@ func TestPreviewTake_LRAccept_APassedAcceptReleasesTheChangesDevCopies(t *testin
 // non-parallel: a release publishes through the process environment.
 // witness: internal/tools/hq_lease_completion.go | 	return ops.LeaseReleaseGroupAccepted(ctx, deps, repo, branch, confirm) → 	return ops.LeaseReleaseGroupChange(ctx, deps, repo, branch, true)
 func TestPreviewTake_LRAcceptUnsaved_UnsavedWorkKeepsItsCopy(t *testing.T) {
-	held, lines := acceptTakeRig(t, hq.PreviewBuildAccept, map[string]string{"webpool-1": "?? local.txt\n"})
-	if !slices.Equal(held, []string{"apipool-2", "webpool-1"}) {
-		t.Fatalf("held after the Accept's take = %v, lines %q; want webpool-1 kept for its unsaved work and api's copy released", held, lines)
+	for _, tc := range onlyHereWork {
+		t.Run(tc.name, func(t *testing.T) {
+			held, lines := acceptTakeRig(t, hq.PreviewBuildAccept, map[string]string{"webpool-1": tc.read})
+			if !slices.Equal(held, []string{"apipool-2", "webpool-1"}) {
+				t.Fatalf("held after the Accept's take = %v, lines %q; want webpool-1 kept for its unsaved work and api's copy released", held, lines)
+			}
+			said := strings.Join(lines, "\n")
+			if !strings.Contains(said, "webpool-1 holds "+tc.said) || !strings.Contains(said, "until the change merges or is dropped") {
+				t.Errorf("lines = %q, want the kept copy named with its work and when it ends", lines)
+			}
+		})
 	}
-	said := strings.Join(lines, "\n")
-	if !strings.Contains(said, "webpool-1") || !strings.Contains(said, "local.txt") || !strings.Contains(said, "until the change merges or is dropped") {
-		t.Errorf("lines = %q, want the kept copy named with its work and when it ends", lines)
-	}
+}
+
+// onlyHereWork is what a copy's checkouts may alone hold, as the guard's read
+// answers it, and how the refused release says it.
+var onlyHereWork = []struct{ name, read, said string }{
+	{"a changed file", "?? local.txt\n", "1 uncommitted or untracked file(s) (?? local.txt)"},
+	{"a stash", "@@ stash stash@{0}: WIP on feature\n", "a git stash"},
+	{"uploads", "@@ tree \n!! node_modules/\n!! uploads/\n", "1 file or folder git ignores: uploads/"},
+	{"a database file in a linked worktree", "@@ tree /var/www/.crew/crew1-menu\n!! dev.db\n", "1 file or folder git ignores: /var/www/.crew/crew1-menu/dev.db"},
 }
 
 // non-parallel: a release publishes through the process environment.
