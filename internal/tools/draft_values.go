@@ -1158,8 +1158,13 @@ func (w *draftWrite) tier(comp groupRecipeComposition, t valueTier, names draftN
 			}
 			told := toldValue{entry: entry, tier: t.path, unset: host == "" && slices.Contains(byHand, key)}
 			told.nothing = !told.unset && bundle.TierVaultValue(edited.body, host, key) == ""
-			if at := slices.IndexFunc(comp.tierToSet[t.path], func(u recipe.Unset) bool { return u.Host == host && u.Key == key }); told.unset && at >= 0 {
-				told.names = comp.tierToSet[t.path][at].Names
+			// The AI Agent tier's are asked for in the Mate made from it; Stage says what they name.
+			toSet := comp.tierToSet[t.path]
+			if t.path == hq.RecipeTierPaths[hq.RecipeTierMate] {
+				toSet = comp.tierToSet[hq.RecipeTierPaths[hq.RecipeTierStage]]
+			}
+			if at := slices.IndexFunc(toSet, func(u recipe.Unset) bool { return u.Host == host && u.Key == key }); told.unset && at >= 0 {
+				told.names = toSet[at].Names
 			}
 			w.told = append(w.told, told)
 		}

@@ -42,17 +42,18 @@ func draftValuesLab(t *testing.T) (*hqLab, platform.Client) {
 	})
 }
 
-// witness: internal/tools/draft_values.go | told.names = comp.tierToSet[t.path][at].Names → _ = at
+// witness: internal/tools/draft_values.go | told.names = toSet[at].Names → _ = at
+// witness: internal/tools/draft_values.go | if t.path == hq.RecipeTierPaths[hq.RecipeTierMate] { → if false {
 // witness: internal/tools/draft_values.go | unset: true, names: unset.Names}) → unset: true})
 // witness: internal/tools/draft_values.go | links[absentValue{branchEntry{link.Host, link.Key}, link.Names}] = true → links[absentValue{branchEntry{link.Host, link.Key}, link.Names}] = false; clear(links)
 func TestDraftValues_DVAbsent_AValueNamingWhatStageLacksIsAskedForInWords(t *testing.T) {
 	t.Parallel()
 	lab, _ := draftValuesLab(t)
-	client := recipeReconcileClient(workerStage, publicBuildRuntime("svc-mailpit", "mailpit", "alpine@3.21", "https://github.com/zerops-recipe-apps/mailpit-app")).
+	client := recipeReconcileClient(workerStage, publicBuildRuntime("svc-mailpit", "mailpit", "alpine@3.21", "https://github.com/zerops-recipe-apps/mailpit-app"), publicBuildRuntime("svc-mailhog", "mailhog", "alpine@3.21", "")).
 		WithProject(&platform.Project{ID: labMate, Name: "acme-mate-1", Status: "ACTIVE", SubdomainHost: "a012.prg1.zerops.app"}).
-		WithProjectEnv([]platform.ProjectEnvVar{{Key: "SMTP_HOST", Content: "mailpit", Type: platform.ProjectEnvUser}, {Key: "INBOX_URL", Content: "https://mailpit-a012-8025.prg1.zerops.app", Type: platform.ProjectEnvUser}}).
+		WithProjectEnv([]platform.ProjectEnvVar{{Key: "SMTP_HOST", Content: "mailpit", Type: platform.ProjectEnvUser}, {Key: "HOG_HOST", Content: "mailhog", Type: platform.ProjectEnvUser}, {Key: "INBOX_URL", Content: "https://mailpit-a012-8025.prg1.zerops.app", Type: platform.ProjectEnvUser}}).
 		WithServiceEnv("svc-appstage", []platform.ServiceEnvVar{{Key: "MAIL_URL", Content: "smtp://mailpit:1025", Type: platform.ServiceEnvUser}})
-	lab.pushBranch("words", map[string]string{"worker.js": "send(process.env.SMTP_HOST, process.env.MAIL_URL, process.env.INBOX_URL)\n"})
+	lab.pushBranch("words", map[string]string{"worker.js": "send(process.env.SMTP_HOST, process.env.MAIL_URL, process.env.INBOX_URL, process.env.HOG_HOST)\n"})
 	if _, text, isError := lab.openChangeFrom("words", "Send the words"); isError {
 		t.Fatal(text)
 	}
@@ -64,6 +65,9 @@ func TestDraftValues_DVAbsent_AValueNamingWhatStageLacksIsAskedForInWords(t *tes
 		if carries := strings.Contains(body, "mailpit:1025"); carries != (tier == hq.RecipeTierMate) {
 			t.Errorf("%s holds the mail catcher's address: %v, want it in a Mate alone:\n%s", path, carries, body)
 		}
+		if !strings.Contains(body, "HOG_HOST: {value: \"\"") {
+			t.Errorf("%s misses HOG_HOST, written empty since no tier builds mailhog:\n%s", path, body)
+		}
 	}
 	if body := lab.hq.recipeFiles("words")[hq.RecipeTierPaths[hq.RecipeTierProduction]]; !strings.Contains(body, "INBOX_URL: \"\"\n") {
 		t.Errorf("Production's tier misses INBOX_URL, written empty and asked of nobody:\n%s", body)
@@ -71,6 +75,7 @@ func TestDraftValues_DVAbsent_AValueNamingWhatStageLacksIsAskedForInWords(t *tes
 	for _, want := range []string{
 		"`SMTP_HOST`: Stage and Production have none and it is not copied, so Mate itself asks for it after the merge, on Stage and in the release review.",
 		"`MAIL_URL` on app: Stage and Production have none and it is not copied, so you ask for it after the merge",
+		"Where mailhog does not run, `HOG_HOST` takes",
 		"Where mailpit does not run, `SMTP_HOST` and `MAIL_URL` on app take",
 		"`INBOX_URL` holds the public address of mailpit, which only this Mate runs",
 		absentInstead,
@@ -78,6 +83,9 @@ func TestDraftValues_DVAbsent_AValueNamingWhatStageLacksIsAskedForInWords(t *tes
 		if !strings.Contains(answer.Message, want) {
 			t.Errorf("answer = %q, want %q in it", answer.Message, want)
 		}
+	}
+	if strings.Contains(answer.Message, "you asked for here") {
+		t.Errorf("answer = %q, takes a value a tier leaves out for one the person was asked for", answer.Message)
 	}
 }
 
@@ -212,7 +220,7 @@ func TestDraftValues_DVUnplaced_AnAddressSetBeforeItsServiceWaitsForIt(t *testin
 // A Mate that does not run the mail catcher composes from what main says of it:
 // the variable stays on the AI Agent tier alone, and main's lines stay.
 //
-// witness: internal/tools/hq_recipe.go | inputs.OtherMates = bundle.TierHostnames(body) → _ = body
+// witness: internal/tools/hq_recipe.go | inputs.OtherMates = slices.Clone(inputs.MainTiers[path]) → _ = path
 // witness: internal/ops/bundle/group_mend.go | slices.Concat(runs, t.elsewhere) → runs
 func TestDraftValues_DVElsewhere_AMateWithoutTheServiceBringsItsAddressToNoStage(t *testing.T) {
 	t.Parallel()

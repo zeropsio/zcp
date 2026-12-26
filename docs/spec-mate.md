@@ -6397,7 +6397,8 @@ service, by its reference, its name or its address:
 | in a Mate and on Stage, production using another | the AI Agent tier and Stage carry it | Small Production carries none, and it is set there by a person |
 
 A mail catcher no tier can build, having no public repository, is one a Mate alone runs all the same, and
-so is a runtime the person keeps for this Mate. A part that serves only this Mate is named by its dev half
+so is a runtime the person keeps for this Mate. The AI Agent tier leaves the value of either out as well,
+since a Mate made from it would not run the service; the header says so and the new Mate asks for it. A part that serves only this Mate is named by its dev half
 too. A public address counts in both its forms, with the Mate's own label or `${zeropsSubdomainHost}`.
 
 A value left out is written and asked for as a secret set by hand is, empty in the project's vault
@@ -6418,8 +6419,8 @@ value goes to no tier, from zcp's own setup changes or a Draft, and the answer s
 brings it by the table above. A variable a tier on `main` already holds stays.
 
 A Mate may hold the address of a service only another Mate of the application runs. Its composition
-judges that value by the tier on `main`: Stage and Small Production keep it where the tier lists the
-service, under the name a part has there, and leave it out by the same table where it does not. One
+judges that value by the tier on `main`: each tier keeps it where it lists the service, Stage and Small
+Production under the name a part has there, and leaves it out by the same table where it does not. One
 function says for every service whether a tier runs it and as what (`groupPlan.serviceIn`).
 
 A tier on `main` that already holds such a value, written before this rule, is corrected by the next

@@ -904,11 +904,10 @@ func (m recipeMain) readOtherMates(ctx context.Context, inputs *bundle.GroupReci
 		if err != nil {
 			return fmt.Errorf("could not read %q of the recipe repository %q (%w)", path, hq.RecipeRepo, err)
 		}
-		if tier == hq.RecipeTierMate {
-			inputs.OtherMates = bundle.TierHostnames(body)
-			continue
-		}
 		inputs.MainTiers[path] = bundle.TierHostnames(body)
+		if tier == hq.RecipeTierMate {
+			inputs.OtherMates = slices.Clone(inputs.MainTiers[path])
+		}
 	}
 	for _, address := range inputs.UnplacedAddresses() {
 		inputs.OtherMates = append(inputs.OtherMates, address.Service)

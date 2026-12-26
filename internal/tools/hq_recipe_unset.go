@@ -13,8 +13,8 @@ import (
 
 // recipeUnsetHere is the required step for the Shared secrets the application
 // has that this Mate's project lacks, "" for none. The AI Agent tier on main
-// names each empty: a person set it in another Mate, whose value goes to no
-// other project, so the stand-up adds nothing (ops.TierProjectVariablesToAdd)
+// names each empty: a person set it in another Mate, or it names a service that
+// Mate alone runs, so its value goes to no other project, so the stand-up adds nothing (ops.TierProjectVariablesToAdd)
 // and code reading it breaks here once main carries it. The person is asked
 // before that, by the card that writes this project's vault, and not again for
 // one of declined.
@@ -33,5 +33,5 @@ func recipeUnsetHere(ctx context.Context, main recipeMain, own []bundle.ProjectE
 	if err != nil || len(unset) == 0 {
 		return "", err
 	}
-	return fmt.Sprintf("The application has Shared secrets this project lacks: %s. Each was set by hand in another Mate and is never copied, so the app's code that reads one breaks here once main carries it. Ask the person for each now with zerops_env action=\"request\" project=true key=\"<KEY>\", and leave out one they declined. If the stage's deploy of main failed without it, zerops_standup builds main there again once it is saved.", strings.Join(unset, ", ")), nil
+	return fmt.Sprintf("The application has Shared secrets this project lacks: %s. Each was set by hand in another Mate, or names a service only that Mate runs, and is never copied, so the app's code that reads one breaks here once main carries it. Ask the person for each now with zerops_env action=\"request\" project=true key=\"<KEY>\", and leave out one they declined. If the stage's deploy of main failed without it, zerops_standup builds main there again once it is saved.", strings.Join(unset, ", ")), nil
 }

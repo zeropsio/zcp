@@ -212,7 +212,7 @@ type GroupRecipeInputs struct {
 	// whatever it is built from: production may run it already.
 	ReleasedHosts []string
 	// OtherMates are the services other Mates of the application run, as main
-	// tells them, and MainTiers what each group tier on main lists, by its import
+	// tells them, and MainTiers what each tier on main lists, by its import
 	// file (groupPlan.serviceIn).
 	OtherMates []string
 	MainTiers  map[string][]string
@@ -957,9 +957,6 @@ func (plan groupPlan) addressWriter(policy groupTierPolicy, promote func(string)
 	}
 	if promote != nil {
 		t.renames = plan.promoter.renames
-	}
-	if policy.pairs {
-		return t
 	}
 	own, _ := plan.inputs.projectValues()
 	for _, u := range plan.utilities {

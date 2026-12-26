@@ -2,6 +2,7 @@ package bundle
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -26,7 +27,7 @@ func TestBuildGroupRecipe_GSAbsent_AValueNamingAServiceTheTierLeavesOut(t *testi
 	t.Parallel()
 	mailpit := GroupUtility{Hostname: "mailpit", ServiceType: "alpine@3.21", BuildFromGit: "https://github.com/zerops-recipe-apps/mailpit-app"}
 	search := GroupUtility{Hostname: "search", ServiceType: "ubuntu@24.04", BuildFromGit: "https://github.com/acme/search"}
-	const carried, asked, leftOut = "carried", "asked", "empty"
+	const carried, asked, leftOut, inHeader = "carried", "asked", "empty", "said in the header alone"
 	tests := []struct {
 		name, value, names string
 		stage, production  string
@@ -90,7 +91,10 @@ func TestBuildGroupRecipe_GSAbsent_AValueNamingAServiceTheTierLeavesOut(t *testi
 					case "Small Production":
 						want = tt.production
 					case "AI Agent":
-						if want = carried; owner != "" {
+						if want = carried; tt.unbuilt && tt.names != "" {
+							want = inHeader
+						}
+						if owner != "" {
 							host = "kioskstage"
 						}
 					}
@@ -114,6 +118,11 @@ func TestBuildGroupRecipe_GSAbsent_AValueNamingAServiceTheTierLeavesOut(t *testi
 							if !strings.Contains(step, says) {
 								t.Errorf("tier %q's step does not say %q: %s", tier.Title, says, step)
 							}
+						}
+					case inHeader:
+						header := strings.Join(strings.Fields(strings.ReplaceAll(tier.ImportYAML, "#", "")), " ")
+						if got != "" || written != (owner == "") || asks || !strings.Contains(header, fmt.Sprintf("it names %q, a service this environment does not run", tt.names)) {
+							t.Errorf("tier %q: %q (written %v), asked %v; want no value and the header naming %s", tier.Title, got, written, asks, tt.names)
 						}
 					case leftOut:
 						if got != "" || !written || asks || !strings.Contains(tier.ImportYAML, "SMTP_ADDRESS: \"\"\n") {

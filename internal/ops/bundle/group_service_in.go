@@ -5,7 +5,7 @@ import (
 	"slices"
 )
 
-// tierService is a service of the application as one group tier has it.
+// tierService is a service of the application as one tier has it.
 type tierService struct {
 	// name is the tier's name for it, "" where the tier leaves it out for good.
 	name string
@@ -13,14 +13,17 @@ type tierService struct {
 	mateOnly bool
 }
 
-// serviceIn is whether policy's group tier runs host, a service of this Mate or
-// of another one, and under which name. A part answers for both its halves, and
+// serviceIn is whether policy's tier runs host, a service of this Mate or of
+// another one, and under which name. A part answers for both its halves, and
 // the name of a dev tool decides only where no part has it. A service a step of
 // the Mate's brings back is not left out (recipe.Tier.LeftOut).
 func (plan groupPlan) serviceIn(policy groupTierPolicy, host string) tierService {
-	runs := tierService{name: cmp.Or(plan.promoter.renames[host], host)}
+	runs := tierService{name: host}
+	if !policy.pairs {
+		runs.name = cmp.Or(plan.promoter.renames[host], host)
+	}
 	if part, found := plan.partOf(host); found {
-		if part.mateWired && part.leftOut == "" {
+		if !policy.pairs && part.mateWired && part.leftOut == "" {
 			return tierService{mateOnly: true}
 		}
 		return runs
@@ -43,6 +46,9 @@ func (plan groupPlan) serviceIn(policy groupTierPolicy, host string) tierService
 			return runs
 		}
 		return tierService{mateOnly: !slices.ContainsFunc(groupTiers, func(tier groupTierPolicy) bool { return !tier.pairs && onMain(tier) })}
+	}
+	if policy.pairs && slices.ContainsFunc(plan.managed, func(m ManagedServiceEntry) bool { return m.Hostname == host }) {
+		return runs
 	}
 	if mateOnly, said := plan.inputs.MateOnly[host]; mateOnly || plan.mateOnly[host] || !said && devOnlyName(host) {
 		return tierService{mateOnly: true}
@@ -86,8 +92,8 @@ func (in GroupRecipeInputs) promotedElsewhere(others []string) []DraftPart {
 	var parts []DraftPart
 	for _, host := range others {
 		name := GroupPromotedHostname(host)
-		for _, listed := range in.MainTiers {
-			if name != host && slices.Contains(listed, name) && !slices.Contains(listed, host) {
+		for path, listed := range in.MainTiers {
+			if path != groupTiers[0].importPath() && name != host && slices.Contains(listed, name) && !slices.Contains(listed, host) {
 				parts = append(parts, DraftPart{DevHostname: host, Stages: []string{host}})
 				break
 			}
