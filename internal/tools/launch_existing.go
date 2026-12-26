@@ -584,6 +584,8 @@ func mutateProjectEnvs(
 //   - Exclude        → dropped entirely (stale env, user-chosen).
 //   - Unset / unknown → source value verbatim + warning.
 //
+// A hidden value is never copied verbatim (bundle.HeldBack).
+//
 // Returns the emissions, the per-env warnings, and an error if random
 // generation itself fails (crypto/rand exhaustion — practically
 // unreachable, but propagated rather than swallowed).
@@ -595,6 +597,11 @@ func applyClassificationToProjectEnvs(
 	var warnings []string
 	for _, env := range envs {
 		bucket := classifications[env.Key]
+		if warning, held := bundle.HeldBack("env", env, bucket); held {
+			out = append(out, projectEnvEmission{Key: env.Key, Value: bundle.ExternalSecretPlaceholder, Sensitive: true})
+			warnings = append(warnings, warning)
+			continue
+		}
 		switch bucket {
 		case topology.SecretClassInfrastructure, topology.SecretClassExclude:
 			// Infrastructure re-emits from the target's managed services;

@@ -1715,6 +1715,8 @@ Per-env classification protocol (LLM-driven, no hardcoded heuristics in Go) — 
 | `external-secret` | Third-party SDK call (Stripe, OpenAI, Mailgun, GitHub, …). | `{value: REPLACE_ME, sensitive: true}` placeholder; new project owner sets the real key. |
 | `plain-config` | Literal runtime config (LOG_LEVEL, NODE_ENV, FEATURE_FLAGS). | Verbatim (sensitive when the name reads as a secret). |
 
+A hidden value never leaves the source project, whatever its bucket and whether the project or a service holds it: one marked sensitive, or withheld from ZCP's token, is written as `REPLACE_ME` with `sensitive: true`, and a warning says why. Launch follows the same rule, also into a given project. One owner: `bundle.HeldBack`.
+
 The handler emits the per-env review table on `classify-prompt`; the agent fetches values separately via `zerops_discover`, classifies, and re-calls with the populated map. Phase 3 redaction: classify-prompt rows carry `key` + `currentBucket` + server-computed `suggestedBucket` + `rationale` — no raw value field. `suggestedBucket` is name-pattern-derived (`envclass.ClassifyProjectEnv.Bias` plus the exact-key `topology.IsClassifyInfrastructure` allowlist for `ZCP_API_KEY` / `ZCP_AGENT_TYPE` / `ZCP_AGENT_TYPES` / `ZCP_AGENTS` / `GIT_TOKEN` / `ZCP_LAUNCH_TOKEN` — the last is the staged single-token launch secret whose bundle-drop is part of P-LP-14); the value never enters the computation.
 
 ### 9.4 Invariants

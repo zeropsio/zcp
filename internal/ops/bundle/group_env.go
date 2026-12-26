@@ -263,7 +263,7 @@ func recipeSecret(env ProjectEnvVar) (secret, setAgain bool) {
 	if value == "" {
 		return env.Sensitive || (recipeCredentialName(env.Key) && !recipePublicName(env.Key)), false
 	}
-	flagged := env.Sensitive || value == platform.MaskedEnvValue
+	flagged := env.hidden()
 	// A public name is public only for a value that is no key: a private key
 	// or a vendor's secret under NEXT_PUBLIC_ is a secret in the wrong place.
 	public := recipePublicName(env.Key) && !recipePrivateKeyShape.MatchString(value) && !matchesAny(recipeExternalShapes, value)

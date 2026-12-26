@@ -5,8 +5,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/zeropsio/zcp/internal/platform"
 )
 
 // A value of the Mate's project may name the public address of one of its
@@ -196,7 +194,7 @@ func (m mateAddressReader) public(value string) string {
 // value look secret (mateAddressReader.public) — but a value the platform
 // flags sensitive or reads back masked is judged as it is.
 func tierSecret(env ProjectEnvVar, mate mateAddressReader) (secret, setAgain bool) {
-	if !env.Sensitive && env.Value != platform.MaskedEnvValue {
+	if !env.hidden() {
 		env.Value = mate.public(env.Value)
 	}
 	return recipeSecret(env)

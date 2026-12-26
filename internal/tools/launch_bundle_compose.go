@@ -192,7 +192,7 @@ func serviceUserEnvsToBundleSecrets(envs []platform.ServiceEnvVar) []bundle.Proj
 		if topology.IsClassifyInfrastructure(e.Key) {
 			continue
 		}
-		out = append(out, bundle.ProjectEnvVar{Key: e.Key, Value: e.Content})
+		out = append(out, bundle.ProjectEnvVar{Key: e.Key, Value: e.Content, Sensitive: e.Sensitive, Masked: e.Masked})
 	}
 	return out
 }

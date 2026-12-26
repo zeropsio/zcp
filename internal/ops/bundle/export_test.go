@@ -262,7 +262,7 @@ func TestComposeProjectVault(t *testing.T) {
 			wantOut: map[string]vaultValue{
 				"WEBHOOK_URL": {value: "REPLACE_ME", sensitive: true},
 			},
-			wantWarnSubstr: []string{"WEBHOOK_URL", "sensitive value"},
+			wantWarnSubstr: []string{"WEBHOOK_URL", "hidden in the source project"},
 		},
 		{
 			name: "a generated admin sign-in password is a secret the person shows in Mate's vault",

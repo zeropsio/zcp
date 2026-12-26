@@ -11,10 +11,12 @@ type ProjectEnvVar struct {
 	Key   string
 	Value string
 	// Sensitive is the platform's sensitive flag. The group recipe reads it
-	// as one signal among several (recipeSecret); export and launch classify
-	// every variable, and a sensitive one never carries its value into the
-	// bundle whatever its bucket (composeProjectVault).
+	// as one signal among several (recipeSecret); export and launch carry no
+	// sensitive value, whatever its bucket (HeldBack).
 	Sensitive bool
+	// Masked reports a value the platform withheld from zcp's token: the row
+	// exists and Value is not its value.
+	Masked bool
 	// Generated reports a value zcp drew at random for the app
 	// (ops.GeneratedEnv): any random value serves it, whatever its name, so
 	// the group recipe writes it generated. Only the group recipe reads it.

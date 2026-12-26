@@ -61,13 +61,9 @@ func composeProjectVault(
 
 	for _, env := range envs {
 		bucket := classifications[env.Key]
-		// A sensitive value is a person's write-only secret: no bucket that
-		// would carry the value verbatim gets it — the placeholder does.
-		if env.Sensitive && env.Value != "" && emitsValueVerbatim(bucket) {
+		if warning, held := HeldBack("env", env, bucket); held {
 			out[env.Key] = newVaultValue(env.Key, ExternalSecretPlaceholder, true)
-			warnings = append(warnings, fmt.Sprintf(
-				"env %q: sensitive value — set to placeholder %q in target yaml; the person sets the real value in the new project's vault before the runtime depends on it",
-				env.Key, ExternalSecretPlaceholder))
+			warnings = append(warnings, warning)
 			continue
 		}
 		switch bucket {
@@ -128,6 +124,11 @@ func composeServiceVault(
 	var warnings []string
 
 	for _, env := range envs {
+		if warning, held := HeldBack("service env", env, classifications[env.Key]); held {
+			out[env.Key] = newVaultValue(env.Key, ExternalSecretPlaceholder, true)
+			warnings = append(warnings, warning)
+			continue
+		}
 		switch classifications[env.Key] {
 		case topology.SecretClassInfrastructure, topology.SecretClassExclude:
 			// Infrastructure resolves at re-import via the managed service
@@ -312,19 +313,4 @@ func hashProjectEnvs(envs []ProjectEnvVar) string {
 	}
 	sort.Strings(pairs)
 	return sha256Hex(strings.Join(pairs, "\n"))
-}
-
-// emitsValueVerbatim reports whether a classification bucket carries the
-// source value into the bundle as-is (plain-config, unclassified, or an
-// unknown bucket that falls back to plain-config).
-func emitsValueVerbatim(bucket topology.SecretClassification) bool {
-	switch bucket {
-	case topology.SecretClassInfrastructure, topology.SecretClassExclude,
-		topology.SecretClassAutoSecret, topology.SecretClassExternalSecret:
-		return false
-	case topology.SecretClassPlainConfig, topology.SecretClassUnset:
-		return true
-	default:
-		return true
-	}
 }
