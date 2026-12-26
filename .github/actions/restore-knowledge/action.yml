@@ -7,12 +7,18 @@ inputs:
   digest:
     description: Expected SHA-256 of corpus.tar
     required: true
+  run-id:
+    description: The workflow run that holds the artifact; this run when empty
+    default: ''
 runs:
   using: composite
   steps:
     - uses: actions/download-artifact@v7
       with:
         name: ${{ inputs.artifact }}
+        run-id: ${{ inputs.run-id || github.run_id }}
+        # Another run's artifact is read through the API; without a token the action reads this run's.
+        github-token: ${{ inputs.run-id && github.token || '' }}
         path: ${{ runner.temp }}/knowledge
     - name: Verify and restore corpus
       shell: bash

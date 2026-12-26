@@ -11,11 +11,15 @@ on:
       reuse-ci:
         type: boolean
         default: false
+    # The corpus the commit was checked on: the archive of the CI run whose verdict stands
+    # (corpus-run-id names that run), or the one this run prepared (corpus-run-id is empty).
     outputs:
+      corpus-run-id:
+        value: ${{ jobs.verdict.outputs.run-id }}
       corpus-artifact:
-        value: ${{ jobs.knowledge.outputs.artifact }}
+        value: ${{ jobs.verdict.outputs.artifact || jobs.knowledge.outputs.artifact }}
       corpus-digest:
-        value: ${{ jobs.knowledge.outputs.digest }}
+        value: ${{ jobs.verdict.outputs.digest || jobs.knowledge.outputs.digest }}
 
 permissions:
   contents: read
@@ -71,9 +75,10 @@ jobs:
               core.info(`No green CI verdict for tree ${SOURCE_TREE}; checking it in full`);
             }
 
+  # Skipped in a release that found a verdict: its builds restore that run's archive.
   knowledge:
     needs: verdict
-    if: ${{ !cancelled() && needs.verdict.result != 'failure' }}
+    if: ${{ !cancelled() && needs.verdict.result != 'failure' && !(inputs.reuse-ci && needs.verdict.outputs.artifact != '') }}
     uses: ./.github/workflows/knowledge.yml
     with:
       proof-run-id: ${{ needs.verdict.outputs.run-id }}
@@ -329,11 +334,11 @@ jobs:
 
   # Witness lines, drop trailers and unit admission (scripts/check-witness.go) for every commit
   # no earlier run proved: also on a push that reused a verdict, and in a release that checks in
-  # full. A release that reused a verdict skips it: that verdict required it (select-corpus.cjs).
+  # full. A release that found a verdict skips it with the corpus: that verdict required it (select-corpus.cjs).
   witness:
     name: witness
     needs: knowledge
-    if: ${{ !cancelled() && needs.knowledge.result == 'success' && (!inputs.reuse-ci || needs.knowledge.outputs.reused != 'true') }}
+    if: ${{ !cancelled() && needs.knowledge.result == 'success' }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v5

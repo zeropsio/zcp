@@ -5,24 +5,27 @@ const { join } = require('node:path');
 
 // The release's real github-script step, run on finite API answers.
 const workflow = readFileSync(join(__dirname, '../workflows/release.yml'), 'utf8');
+const digest = 'b'.repeat(64);
 const script = workflow.split('Require green Tests of this commit\n        uses: actions/github-script@v7')[1]
   .split('          script: |\n')[1].split('\n\n')[0].split('\n').map(line => line.slice(12)).join('\n');
-const step = new (Object.getPrototypeOf(async function () {}).constructor)('github', 'context', 'core', 'require', script);
+const step = new (Object.getPrototypeOf(async function () {}).constructor)('github', 'context', 'core', 'process', 'require', script);
 
 const sha = 'a'.repeat(40);
 const repo = { owner: 'zeropsio', repo: 'zcp' };
 const run = (id, status, conclusion, more = {}) => ({ id, status, conclusion, head_sha: sha, head_branch: 'main',
   event: 'push', head_repository: { full_name: 'zeropsio/zcp' }, html_url: `https://github.com/zeropsio/zcp/actions/runs/${id}`, ...more });
 
-// listed: what each listing answers in turn (the last repeats).
-async function release({ listed }) {
+const corpus = (id, attempt, tested) => ({ name: `knowledge-v1-${sha}-${id}-${attempt}-${tested}` });
+
+// listed: what each listing answers in turn (the last repeats); corpora: a run's archives, by run id.
+async function release({ listed, corpora = {} }) {
   const lists = [...listed];
   const infos = [];
   let clock = 0;
   const github = {
-    rest: { actions: { listWorkflowRuns: 'runs' } },
+    rest: { actions: { listWorkflowRuns: 'runs', listWorkflowRunArtifacts: 'artifacts' } },
     paginate: async (method, params) => {
-      assert.equal(method, 'runs');
+      if (method === 'artifacts') return corpora[params.run_id] ?? [corpus(params.run_id, 1, digest)];
       assert.equal(params.workflow_id, 'tests.yml');
       assert.equal(params.head_sha, sha);
       return lists.length > 1 ? lists.shift() : lists[0];
@@ -30,15 +33,29 @@ async function release({ listed }) {
   };
   const { requireTests } = require('./tests-proof.cjs');
   const req = (name) => name === './.github/scripts/tests-proof.cjs'
-    ? { requireTests: (g, r, s) => requireTests(g, r, s, { wait: async ms => { clock += ms; }, now: () => clock }) }
+    ? { requireTests: (g, r, s, d) => requireTests(g, r, s, d, { wait: async ms => { clock += ms; }, now: () => clock }) }
     : require(name);
-  await step(github, { repo, sha }, { info: line => infos.push(line) }, req);
+  await step(github, { repo, sha }, { info: line => infos.push(line) }, { env: { CORPUS_DIGEST: digest } }, req);
   return infos;
 }
 
 test('a green Tests run of the commit lets the release go on', async () => {
   const infos = await release({ listed: [[run(7, 'completed', 'success')]] });
-  assert.match(infos[0], /are green: .*runs\/7/);
+  assert.match(infos[0], /are green on the corpus b+: .*runs\/7/);
+});
+
+test('green Tests of another corpus, or of none, refuse the release and name the run', async () => {
+  for (const archives of [[corpus(16, 1, 'c'.repeat(64))], []]) {
+    await assert.rejects(release({ listed: [[run(16, 'completed', 'success')]], corpora: { 16: archives } }),
+      /did not test the knowledge corpus b+ of this release: .*runs\/16/);
+  }
+});
+
+test('Tests whose failed jobs were re-run count with the corpus of the attempt that prepared it', async () => {
+  const listed = [[run(17, 'completed', 'success', { run_attempt: 2 })]];
+  await release({ listed });
+  await assert.rejects(release({ listed, corpora: { 17: [corpus(17, 1, digest), corpus(17, 2, 'c'.repeat(64))] } }),
+    /did not test the knowledge corpus/);
 });
 
 test('a red Tests run of the commit refuses the release and names the run', async () => {

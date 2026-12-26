@@ -58,6 +58,7 @@ jobs:
         with:
           artifact: ${{ needs.validation.outputs.corpus-artifact }}
           digest: ${{ needs.validation.outputs.corpus-digest }}
+          run-id: ${{ needs.validation.outputs.corpus-run-id }}
 
       # The container binary carries the release loader for the crossing (internal/crossing): its two
       # binaries and release.json, fetched by the pinned sha256. An empty
@@ -116,10 +117,11 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: go run ./cmd/mate-release-check
 
-  # The green Tests run of this exact commit, waited for (bounded); any other verdict refuses the
-  # release and names the run (tests-proof.cjs).
+  # The green Tests run of this exact commit and corpus, waited for (bounded); any other verdict
+  # refuses the release and names the run (tests-proof.cjs).
   tests:
     name: Require green Tests of this commit
+    needs: validation
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     steps:
@@ -127,11 +129,14 @@ jobs:
 
       - name: Require green Tests of this commit
         uses: actions/github-script@v7
+        env:
+          CORPUS_DIGEST: ${{ needs.validation.outputs.corpus-digest }}
         with:
           script: |
             const { requireTests } = require('./.github/scripts/tests-proof.cjs');
-            const run = await requireTests(github, context.repo, context.sha);
-            core.info(`Tests of ${context.sha} are green: ${run.html_url}`);
+            const digest = process.env.CORPUS_DIGEST;
+            const run = await requireTests(github, context.repo, context.sha, digest);
+            core.info(`Tests of ${context.sha} are green on the corpus ${digest}: ${run.html_url}`);
 
   release:
     name: Create release

@@ -150,6 +150,10 @@ test('Release corpus download and digest verification fail closed', () => {
   assert.match(consumerIf('t1'), /needs\.knowledge\.outputs\.reused != 'true'/, 'proven corpus skips release t1');
   assert.match(ci, /proof-run-id: \$\{\{ needs\.verdict\.outputs\.run-id \}\}\n\s+proof-artifact: \$\{\{ needs\.verdict\.outputs\.artifact \}\}\n\s+proof-digest: \$\{\{ needs\.verdict\.outputs\.digest \}\}/,
     'the corpus restored is the verdict found');
+  assert.match(consumerIf('knowledge'), /!\(inputs\.reuse-ci && needs\.verdict\.outputs\.artifact != ''\)/,
+    'a release that found a verdict publishes no second archive');
+  assert.match(releaseWorkflow, /run-id: \$\{\{ needs\.validation\.outputs\.corpus-run-id \}\}/,
+    'its builds restore the archive of the run whose verdict stands');
   assert.match(workflow, /reused: \$\{\{ steps\.verify\.outcome == 'success' \}\}/);
 });
 

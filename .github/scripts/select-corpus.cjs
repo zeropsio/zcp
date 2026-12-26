@@ -111,4 +111,4 @@ async function requireCorpus(github, repo, sha, wait = ms => new Promise(resolve
   return completedProof;
 }
 
-module.exports = { selectCorpus, selectTreeCorpus, requireCorpus };
+module.exports = { CORPUS, selectCorpus, selectTreeCorpus, requireCorpus };

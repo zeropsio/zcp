@@ -196,8 +196,9 @@ lines, and runs T1 as a blocking job; it runs no other test. Every other test
 suite runs in the `Tests` workflow (`.github/workflows/tests.yml`) after each
 push to `main` and on dispatch, every package once in one of two jobs
 balanced by measured package time (`.github/scripts/test-shard.cjs`); it blocks no landing, a release of a commit waits
-for that commit's green `Tests` run (`release.yml`, job `tests`, bounded at 20
-minutes, refusing with the reason), and a red run is fixed forward.
+for that commit's green `Tests` run on the corpus the release embeds (`release.yml`,
+job `tests`, bounded at 20 minutes, refusing with the reason), and a red run is fixed
+forward.
 Decision: T1 runs whole in the gate and in every CI run and blocks landing; every other test suite runs after each push to `main`, blocks no landing, and a release waits for its green run on the released commit.
 
 CI's witness check covers every commit no earlier CI run of the same branch
@@ -243,9 +244,11 @@ Decision: Releasing a commit whose CI already passed does not rerun its checks; 
 Decision: A commit without a green CI verdict is never released unless the release checked it in full itself.
 
 Missing proof, a failed CI verdict, expired/unavailable artifacts, and digest
-mismatches block release. A cancelled CI run (a newer push to main cancels the
+mismatches block release. So does a green `Tests` run on another corpus, because CI
+and `Tests` each pull their own. A cancelled CI run (a newer push to main cancels the
 older runs) is no verdict: the release checks the commit in full itself. Normal CI prepares and validates its own archive;
-release binaries use the archive from the successful CI run. Release jobs set up Go
+release binaries embed the archive of the successful CI run, restored from that run
+and not published again. Release jobs set up Go
 without its cache.
 Decision: A release build that cannot restore its Go cache builds without it rather than waiting.
 
