@@ -476,6 +476,7 @@ func TestPlanEdit_WHHanded_ReadyOrAcceptedAtHead(t *testing.T) {
 	unknown := EditStep{Action: EditUnknown, Reason: "HQ has not reported this draft ready or accepted"}
 	runEditCases(t, []editPlanCase{
 		{name: "ready", copies: copies, change: &EditChange{Number: 7, Head: "head", Standing: draftStanding(hq.DraftReady)}, fresh: true, want: handed("Draft #7")},
+		{name: "a failed Draft HQ asks nothing of its Mate for", copies: copies, change: &EditChange{Number: 7, Head: "head", Standing: draftStanding(hq.DraftFailed)}, fresh: true, want: handed("Draft #7")},
 		{name: "accepted", copies: copies, change: &EditChange{Number: 7, Head: "head", AcceptedHead: "head"}, fresh: true, want: handed("Change #7")},
 		{name: "accepted at another head", copies: copies, change: &EditChange{Number: 7, Head: "head", AcceptedHead: "old"}, fresh: true, want: unknown},
 	})
@@ -525,11 +526,13 @@ func TestPlanEdit_WHRepair_FailedAcceptAtHead(t *testing.T) {
 // witness: internal/workflow/change_step.go | ". It builds again under the person's kept acceptance" → ""
 // witness: internal/workflow/change_step.go | case c.RecipeClashOnly && side.ClashTold(): → case false:
 // witness: internal/workflow/change_step.go | s.KeptAccept = draft == nil → s.KeptAccept = true
+// witness: internal/workflow/change_step.go | side.Kind == hq.StandingConflict: → true:
 func TestPlanEdit_WHConflict_EndsRepairWithDescriptionOfThePushedHead(t *testing.T) {
 	t.Parallel()
 	const accepted = "aa0db2f75b8ff6d84565d776c6967fc2d7530762"
 	const repaired = "aeab739e24f93a386063142a73426ca7dcf633b70"
 	merge := &hq.ChangeNext{Move: hq.NextMergeMain, Who: hq.NextWho{Mate: true, Group: "mate"}}
+	oldClash := hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingNotMerged, Reason: hq.StandingConflict}}
 	clash := func(draft, notice string) hq.ChangeStanding {
 		standing := draftStanding(draft)
 		if draft == "" {
@@ -557,6 +560,10 @@ func TestPlanEdit_WHConflict_EndsRepairWithDescriptionOfThePushedHead(t *testing
 			[]string{"a newer Draft of it waits for the person"}, true},
 		{"accepted conflict HQ did not tell", accepted, accepted, clash("", ""), nil, false, editConflictWaits,
 			[]string{"HQ has not told this Mate to repair it", "change nothing on it for the clash"}, true},
+		{"a Merge a clash stopped, main clean since", accepted, accepted, oldClash, nil, false, EditHandedOver,
+			[]string{"handed over at aa0db2f"}, true},
+		{"a Merge a clash stopped, still clashing", accepted, accepted, oldClash, merge, false, editRepairConflict,
+			[]string{"merge origin/main in"}, true},
 		{"pushed repair draft", repaired, repaired, clash(hq.DraftWorking, "taken"), nil, false, editDescribe,
 			[]string{`action="describe-change" handover=true service="appdev" branch="fix-items" expectedHead="` + repaired + `" try=[{setup, path, caption} of each page to open]`}, false},
 		{"checkout moved", accepted, repaired, clash("", "taken"), merge, false, EditUnknown,

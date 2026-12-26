@@ -141,11 +141,13 @@ type LeaseStartPlace struct {
 	// EndsAccept is an into whose Draft a person's Accept rides on
 	// (hq.MateChange.ProtectsAcceptance): the added work ends it, which the card says.
 	EndsAccept bool
+	// AcceptWish is how far that Accept goes (hq.MateChange.AcceptWish).
+	AcceptWish string
 }
 
 // placeInto is the row that adds the work to open Draft c.
 func placeInto(c hq.MateChange) LeaseStartPlace {
-	return LeaseStartPlace{Place: "into", Change: c.Number, Branch: c.Branch, EndsAccept: c.ProtectsAcceptance()}
+	return LeaseStartPlace{Place: "into", Change: c.Number, Branch: c.Branch, EndsAccept: c.ProtectsAcceptance(), AcceptWish: c.AcceptWish}
 }
 
 // decidePlace turns the agent's placement into a place (lease_SENTENCES.md

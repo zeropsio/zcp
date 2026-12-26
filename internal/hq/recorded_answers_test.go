@@ -33,7 +33,7 @@ var unread = map[string][]string{
 
 // changeUnread are the fields of HQ's change zcp reads with no type, in every
 // answer that carries the change as a Mate's branch read gives it.
-var changeUnread = []string{"may", "asks", "open", "authorUserId", "versions", "ready", "comments", "repos[].mergeRoute", "mergeRoute", "repo", "head", "mergedSha", "landedHead", "mergeability", "behind", "revision.text", "revision.head"}
+var changeUnread = []string{"acceptWish", "may", "asks", "open", "authorUserId", "versions", "ready", "comments", "repos[].mergeRoute", "mergeRoute", "repo", "head", "mergedSha", "landedHead", "mergeability", "behind", "revision.text", "revision.head"}
 
 // acceptedUnread are the fields of an Accepted version zcp reads with no type.
 var acceptedUnread = []string{"title", "acceptedAt", "acceptedBy", "text", "body", "buildId", "latestBuildId", "snapshot", "head", "main", "builtTree", "headRef", "builtRef", "repos[].main", "repos[].builtTree", "repos[].headRef", "repos[].builtRef"}

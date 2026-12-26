@@ -577,6 +577,7 @@
     },
     "state.change.queued": {
       "acceptKept": false,
+      "acceptWish": "change",
       "asks": false,
       "authorUserId": "alice",
       "branch": "feature",
@@ -682,6 +683,7 @@
     },
     "state.change.building": {
       "acceptKept": false,
+      "acceptWish": "change",
       "asks": false,
       "authorUserId": "alice",
       "branch": "feature",
@@ -1096,6 +1098,7 @@
             "move": "accept"
           },
           "open": null,
+          "acceptWish": "change",
           "authorUserId": "alice",
           "revision": {
             "heads": {
@@ -1401,6 +1404,7 @@
     },
     "state.change.pushed-by-person.described": {
       "acceptKept": true,
+      "acceptWish": "change",
       "asks": false,
       "authorUserId": "alice",
       "branch": "both",

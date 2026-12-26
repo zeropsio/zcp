@@ -109,8 +109,7 @@ func ChangeStep(c EditChange) EditStep {
 		s := handed(editRepairConflict)
 		s.KeptAccept = draft == nil
 		return s
-	case draft == nil && side != nil && !c.Elsewhere.Clash &&
-		(side.Kind == hq.StandingConflict || (side.Kind == hq.StandingNotMerged && side.Reason == hq.StandingConflict)):
+	case draft == nil && side != nil && !c.Elsewhere.Clash && side.Kind == hq.StandingConflict:
 		s := handed(editConflictWaits)
 		if c.RecipeClashOnly {
 			s.Reason = hq.RecipeRepo

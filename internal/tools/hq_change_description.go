@@ -94,6 +94,8 @@ type changeDescriptionResult struct {
 	Message  string       `json:"message"`
 	// pressed is what HQ pressed in this call's handover (handoverPressOf).
 	pressed handoverPress
+	// scope is the handover's scope as the Mate said it (hq.ScopeRepair, hq.ScopeAdded), "" for none.
+	scope string
 	// testedAfterAccept is whether a handed-over repository is kept on GitHub:
 	// HQ opens the pull request that runs the repository's tests on Accept.
 	testedAfterAccept bool
@@ -113,9 +115,8 @@ const (
 	// write — the acceptance a failed build kept, or an automated Mate's
 	// rule — so it builds with no person's press.
 	pressedAccept
-	// pressedAfterFailure: the Draft reads ready after a failure, the
-	// acceptance its failed builds kept having ended, so the repair waits for
-	// the person's.
+	// pressedAfterFailure: the Draft reads ready after a failure and no
+	// acceptance stands on it, so what was handed over waits for the person's.
 	pressedAfterFailure
 )
 
@@ -140,6 +141,17 @@ func handoverPressOf(scope string, before *hq.MateChange, answer hq.Change) hand
 		return pressedAfterFailure
 	}
 	return pressedNothing
+}
+
+// scopeWork names what a handover of the scope handed over, as the Mate said it.
+func scopeWork(scope string) string {
+	switch scope {
+	case hq.ScopeRepair:
+		return "this repair"
+	case hq.ScopeAdded:
+		return "this added work"
+	}
+	return "this version"
 }
 
 // handedRevision is HQ's Draft revision as a handover passes it to Mate:
@@ -514,7 +526,7 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 	case r.pressed == pressedAccept && r.Handover != nil:
 		r.Message = fmt.Sprintf("%s and handed over at %s. HQ accepted it again in this handover, so it builds with no person's press: Mate shows its outcome. End your turn.", prefix, at)
 	case r.pressed == pressedAfterFailure && r.Handover != nil:
-		r.Message = fmt.Sprintf("%s and handed over at %s. Its failed builds ended the acceptance they kept, so this repair waits for the person's: tell the author about #%d as your instructions' \"Words for the person\" say, and leave the Draft's actions to the Mate app. End your turn.", prefix, at, number)
+		r.Message = fmt.Sprintf("%s and handed over at %s. No acceptance stands on it since its failed build, so %s waits for the person's: tell the author about #%d as your instructions' \"Words for the person\" say, and leave the Draft's actions to the Mate app. End your turn.", prefix, at, scopeWork(r.scope), number)
 	case handedOver && current != nil && step.Told():
 		r.Message = fmt.Sprintf("%s and handed over at %s. %s.", prefix, at, step.Words())
 	case handedOver && current != nil &&
@@ -902,6 +914,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	result.Handover = answer.Handover
 	before, _ := state.Change(number)
 	result.pressed = handoverPressOf(ask.Scope, before, answer)
+	result.scope = ask.Scope
 	result.testedAfterAccept = anyOnGitHub(state, ask.Heads)
 	step, current, copies := readHandoverStep(ctx, deps, hqc, target, workcopy, func() *hq.MateState { return &state })
 	var heard *hq.MateChange

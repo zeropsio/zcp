@@ -137,8 +137,10 @@ func TestLeaseStart_LPPlaceInto_AddsOnlyToOwnOpenDrafts(t *testing.T) {
 			t.Errorf("%s: said %q", tc.name, said)
 		}
 	}
-	d, _ := decidePlace(nil, hq.NewWorkAsk, same, []hq.MateChange{ownDraft(3, hq.DraftAccepting)})
-	want := []LeaseStartPlace{{Place: "into", Change: 3, Branch: "work-3", EndsAccept: true}, {Place: "main", Without: []int{3}}}
+	accepting := ownDraft(3, hq.DraftAccepting)
+	accepting.AcceptWish = hq.AcceptAlone
+	d, _ := decidePlace(nil, hq.NewWorkAsk, same, []hq.MateChange{accepting})
+	want := []LeaseStartPlace{{Place: "into", Change: 3, Branch: "work-3", EndsAccept: true, AcceptWish: hq.AcceptAlone}, {Place: "main", Without: []int{3}}}
 	if !reflect.DeepEqual(d.Places, want) {
 		t.Fatalf("set-to-merge card = %+v, want %+v", d.Places, want)
 	}
@@ -161,7 +163,7 @@ func TestLeaseStart_LPPlaceUnrelated_StartsFromMainSayingWhy(t *testing.T) {
 // the person's word: a card with into, the Accepted versions and main
 // without the open Drafts; the setting main says it will not show them.
 // witness: internal/ops/lease_place.go | if setting == hq.NewWorkMain { → if true {
-// witness: internal/ops/lease_place.go | EndsAccept: c.ProtectsAcceptance()} → EndsAccept: false}
+// witness: internal/ops/lease_place.go | EndsAccept: c.ProtectsAcceptance(), → EndsAccept: false,
 func TestLeaseStart_LPPlaceSeparate_AsksThePersonOnTheirOpenDraftsFiles(t *testing.T) {
 	t.Parallel()
 	separate := LeasePlace{Grouping: PlaceSeparate, Work: "Cake sizes"}

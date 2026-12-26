@@ -75,6 +75,7 @@ func TestLeaseStart_LPPlaceInput_ReadsGroupingNeedsAndWork(t *testing.T) {
 // witness: internal/tools/lease.go | if p.EndsAccept { → if true {
 // witness: internal/tools/lease.go | if p.EndsAccept { → if false {
 // witness: internal/tools/lease.go | case p.Place == placeOn && p.Version == 0: → case false:
+// witness: internal/tools/lease.go | case hq.AcceptAlone: → case "none":
 func TestLeaseStart_LPPlaceAnswers_IntoAndCards(t *testing.T) {
 	t.Parallel()
 	into := resultText(t, leaseStartOffer(&ops.LeaseStartOffer{Into: &ops.LeaseStartInto{Number: 3, Branch: "cake"}}))
@@ -95,6 +96,16 @@ func TestLeaseStart_LPPlaceAnswers_IntoAndCards(t *testing.T) {
 	for _, want := range []string{`"why":"set-to-merge"`, "ends that acceptance", `acquire branch=\"cake\" with no place`, `handoverScope=\"added\"`} {
 		if !strings.Contains(merge, want) {
 			t.Errorf("set-to-merge card %s lacks %s", merge, want)
+		}
+	}
+	for wish, goes := range map[string]string{
+		"change": "#3 holds a person's acceptance, and its merge waits for a person. Adding",
+		"merge":  "#3 holds a person's acceptance and merges by itself once its build passes. Adding",
+		"live":   "#3 holds a person's acceptance and merges by itself once its build passes. Adding",
+		"":       "#3 holds a person's acceptance. Adding",
+	} {
+		if said := placedCardActions(&ops.LeaseStartOffer{Places: []ops.LeaseStartPlace{{Place: "into", Change: 3, Branch: "cake", EndsAccept: true, AcceptWish: wish}}}); !strings.Contains(said, goes) {
+			t.Errorf("wish %q says %q, want %q", wish, said, goes)
 		}
 	}
 	own := resultText(t, leaseStartOffer(&ops.LeaseStartOffer{Repo: "web", Branch: "cake", Ask: &ops.LeaseStartAsk{Reason: ops.StartNothingInCommon, Work: "Order page"},

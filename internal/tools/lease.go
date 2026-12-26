@@ -282,8 +282,8 @@ func leaseStartOffer(offer *ops.LeaseStartOffer) *mcp.CallToolResult {
 	})
 }
 
-// intoEndsMerge is whether every Draft the card offers to add to is set to
-// merge, which z3's card says under each such row for the whole card's why. A
+// intoEndsMerge is whether every Draft the card offers to add to holds a person's
+// Accept, which z3's card says under each such row for the whole card's why. A
 // card that mixes them leaves it to the sentence beside it (placedCardActions).
 func intoEndsMerge(places []ops.LeaseStartPlace) bool {
 	into := false
@@ -310,6 +310,17 @@ func offeredDraftOn(offer *ops.LeaseStartOffer) (ops.LeaseStartPlace, bool) {
 	return ops.LeaseStartPlace{}, false
 }
 
+// acceptGoes says what follows the Accept a Draft holds, "" while HQ does not say.
+func acceptGoes(wish string) string {
+	switch wish {
+	case "":
+		return ""
+	case hq.AcceptAlone:
+		return ", and its merge waits for a person"
+	}
+	return " and merges by itself once its build passes"
+}
+
 // placedCardActions tells the agent what to say beside the card and how each
 // answer acquires in one call (LP-PLACE-ANSWERS): a card that says adding work
 // to a Draft ends its Accept asks nothing again; any other Draft's into is
@@ -330,7 +341,7 @@ func placedCardActions(offer *ops.LeaseStartOffer) string {
 		case p.Place == placeInto:
 			if p.EndsAccept {
 				into += fmt.Sprintf(" For into:%d, work on #%d's branch %q (the lease that holds it, or acquire branch=%q with no place).", p.Change, p.Change, p.Branch, p.Branch)
-				first += fmt.Sprintf("#%d holds a person's acceptance, so adding this work to it ends that acceptance and the person accepts #%d again. ", p.Change, p.Change)
+				first += fmt.Sprintf("#%d holds a person's acceptance%s. Adding this work to it ends that acceptance, and the person accepts #%d again. ", p.Change, acceptGoes(p.AcceptWish), p.Change)
 				continue
 			}
 			into += fmt.Sprintf(" For into:%d, acquire branch=%q with place={\"grouping\":\"same-draft:%d\",\"needs\":\"none\",\"work\":%q} first, also when a lease holds that branch: it asks again if #%d was accepted since this card.", p.Change, p.Branch, p.Change, work, p.Change)

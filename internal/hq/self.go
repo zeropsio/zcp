@@ -282,6 +282,10 @@ type MateChange struct {
 	// AcceptKept is a person's Accept that HQ keeps for the Mate's repair of what stopped it (a failed build, a clash
 	// with main): the repair handed over lands under it. False from an HQ that does not say.
 	AcceptKept bool `json:"acceptKept,omitempty"`
+	// AcceptWish is how far that Accept, or the one whose build is open, goes: AcceptAlone builds and leaves the merge
+	// to a person, any other wish merges by itself once the build passes. "" while no Accept stands, and from an HQ
+	// that does not say.
+	AcceptWish string `json:"acceptWish,omitempty"`
 	// PreviewBuild is HQ's latest build of the working heads on an open change.
 	PreviewBuild *PreviewBuild `json:"previewBuild,omitempty"`
 	// Previews is whether the open change's previews run (PreviewsRun) or are
@@ -320,6 +324,9 @@ type MateChange struct {
 	Problems         []Problem         `json:"problems,omitempty"`
 	RecipeValidation *RecipeValidation `json:"recipeValidation,omitempty"`
 }
+
+// AcceptAlone is the wish of an Accept that merges nothing by itself (MateChange.AcceptWish).
+const AcceptAlone = "change"
 
 // ProtectsAcceptance is whether a person's Accept rides on the change's Draft, its build open or the Accept kept for
 // its repair: added work handed over ends that Accept, and the person accepts again.
