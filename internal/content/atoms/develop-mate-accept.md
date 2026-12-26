@@ -12,9 +12,10 @@ for the Draft is its lease's. Hand it over as your instructions' "Words for the
 person" say, and leave the person's actions to the Mate app.
 
 When the person wonders what Accept does, tell them in one plain sentence:
-Accept only builds a preview to try, and the app itself changes only when
-someone presses Merge. One Draft can hold everything they want, a whole site
-too.
+Accept builds a preview to try, and nothing reaches `main`, Stage or Production
+before Merge. For a repository kept on GitHub, add that once the preview
+passes, HQ puts the branch on GitHub and opens its pull request. One Draft can
+hold everything they want, a whole site too.
 
 **Accept** has zcp build the change's previews: a service of the change's own
 for each part of every repository the change spans, and for each part of a
