@@ -218,8 +218,8 @@ func leaseCheckoutStartCommand(workDir, repo, branch, base, from, hqURL, tokenSc
 // leaseCheckoutSteps are a checkout command's steps in three runs: head
 // enters the work dir and takes its flock; cut settles a warm clone, fetches
 // and puts the work dir on the branch — every step that changes work; noWork
-// are the steps after the cut that change none: the git identity, the
-// credential helpers and the stable number. from is the branch a branch new to
+// are the steps after the cut that change none: the git identity, the ignore
+// lines (leaseIgnoreCommand), the credential helpers and the stable number. from is the branch a branch new to
 // origin is cut from instead of main when base is no commit id ("" for main).
 // A from origin does not have fails the command naming it (exit
 // leaseFromMissingExit), whatever the branch: nothing is cut from another
@@ -287,6 +287,7 @@ func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope str
 	// A fresh pool container carries no git identity; the agent's first
 	// commit needs one (set-if-absent, never over the image's).
 	noWork = []string{unsetOnFail(gitIdentityEnsureFragment(), "the git identity (user.name, user.email)")}
+	noWork = append(noWork, unsetOnFail(leaseIgnoreCommand(), "the rule that keeps a .env out of commits (.git/info/exclude)"))
 	if persist := leaseCredentialHelperConfig(repo, hqURL, tokenScope); persist != "" {
 		noWork = append(noWork, unsetOnFail(persist, "the credential helper git fetches and pushes with"))
 	}
@@ -297,6 +298,19 @@ func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope str
 	// the container knows it (leaseSlotMarker).
 	noWork = append(noWork, `printf '`+leaseSlotMarker+`%s\n' "${ZEROPS_StableNumber:-}"`)
 	return head, cut, noWork
+}
+
+// leaseIgnoreCommand adds what no commit of a start takes (hq.Ignores) to the
+// copy's own exclude file, once each. git then leaves such a file out of an
+// `add -A`, whatever the repository's .gitignore lacks; a tracked one, one the
+// .gitignore takes back and one added with -f stay as git treats them.
+func leaseIgnoreCommand() string {
+	lines := make([]string, 0, 4)
+	for _, line := range hq.Ignores() {
+		lines = append(lines, shellQuote(line))
+	}
+	return `( x="$(git rev-parse --git-path info/exclude)" && mkdir -p "${x%/*}" && for p in ` + strings.Join(lines, " ") +
+		`; do grep -qxF -- "$p" "$x" 2>/dev/null || printf '\n%s\n' "$p" >>"$x" || exit 1; done )`
 }
 
 // combineLeaseBranch verifies all source heads before cutting. Each sibling

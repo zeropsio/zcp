@@ -5,6 +5,7 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -146,4 +147,65 @@ func TestLeaseCheckout_AnswersTheContainersStableNumber(t *testing.T) {
 			}
 		})
 	}
+}
+
+// witness: internal/ops/lease_checkout.go | unsetOnFail(leaseIgnoreCommand(), → unsetOnFail("true",
+// witness: internal/hq/checkout.go | strings.TrimSuffix(glob, "/**")) → strings.TrimSuffix(glob, "env"))
+func TestLeaseCheckout_LPSecret_AddAllTakesNoSecretFile(t *testing.T) {
+	t.Parallel()
+	origin, _, _ := originWithBranches(t)
+	run := func(command string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "sh", "-c", command)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	write := func(dir, file, body string) {
+		t.Helper()
+		path := filepath.Join(dir, file)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(body), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	staged := func(dir, want string) {
+		t.Helper()
+		gitIn(t, dir, "add", "-A")
+		if got := strings.Join(strings.Fields(gitIn(t, dir, "diff", "--cached", "--name-only")), " "); got != want {
+			t.Errorf("add -A staged %q, want %q", got, want)
+		}
+	}
+	fill := func(dir string) {
+		for _, file := range []string{".env", "api/.env", "api/.env.local", "api/.env.test.local", "node_modules/x/index.js", ".env.example", "api/main.ts"} {
+			write(dir, file, "KEY=1")
+		}
+	}
+	resume := func(dir, branch string) {
+		run(leaseResumeCommandFrom(dir, origin, branch, "", "", "", "", leaseRecord{}, false))
+	}
+
+	fresh := imageLeftovers(t)
+	runCheckout(t, fresh, origin, "brand-new")
+	fill(fresh)
+	staged(fresh, ".env.example api/main.ts")
+	resume(fresh, "brand-new")
+	exclude, err := os.ReadFile(filepath.Join(fresh, ".git", "info", "exclude"))
+	if err != nil || strings.Count(string(exclude), "**/.env\n") != 1 {
+		t.Errorf("a copy acquired again holds %q (%v), want each line once", exclude, err)
+	}
+	gitIn(t, fresh, "add", "-f", ".env")
+	gitIn(t, fresh, "commit", "-qm", "on purpose")
+	write(fresh, ".env", "KEY=2")
+	staged(fresh, ".env")
+
+	// A copy an older zcp cut has no such line until its next acquire.
+	held := imageLeftovers(t)
+	runCheckout(t, held, origin, "held")
+	if err := os.Remove(filepath.Join(held, ".git", "info", "exclude")); err != nil {
+		t.Fatal(err)
+	}
+	resume(held, "held")
+	fill(held)
+	staged(held, ".env.example api/main.ts")
 }

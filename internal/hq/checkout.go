@@ -58,6 +58,15 @@ func (w *Checkout) Clone(ctx context.Context, name, email string) error {
 // what an install makes, and files that hold secrets.
 var notCommitted = []string{"**/node_modules/**", "**/.env", "**/.env.local", "**/.env.*.local"}
 
+// Ignores is notCommitted as lines of a git exclude file.
+func Ignores() []string {
+	lines := make([]string, 0, len(notCommitted))
+	for _, glob := range notCommitted {
+		lines = append(lines, strings.TrimSuffix(glob, "/**"))
+	}
+	return lines
+}
+
 // pathspecs is notCommitted as git takes it, with magic such as "glob".
 func pathspecs(magic string) []string {
 	specs := make([]string, 0, len(notCommitted))

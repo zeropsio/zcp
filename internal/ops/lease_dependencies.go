@@ -251,8 +251,8 @@ func joinInstalls(commands []string) string {
 
 // leaseInstallCommand runs the installs zcp chose as leasePrepareCommand
 // does. Several do not depend on each other: each runs, only a failed one's
-// output is printed, and its exit is the answer. The dependency folders git
-// does not ignore then go to the copy's own exclude file, since what zcp
+// output is printed, and its exit is the answer. The dependency folders no
+// .gitignore names then go to the copy's own exclude file, since what zcp
 // wrote is no unsaved work, and are named to zcp (cutUnignored).
 func leaseInstallCommand(workDir string, commands []string) string {
 	script := commands[0]
@@ -264,8 +264,8 @@ func leaseInstallCommand(workDir string, commands []string) string {
 		script += "exit $zcp_failed"
 	}
 	return leasePrepareCommand(workDir, script) + "; zcp_exit=$?; " +
-		"git -c core.quotePath=false ls-files --others --directory --exclude-standard | grep -E '(^|/)(" + nodeModules + "|" + composerVendor + ")/$' | while IFS= read -r zcp_dir; do " +
-		`mkdir -p "$(git rev-parse --git-path info)" && printf '/%s\n' "$zcp_dir" >>"$(git rev-parse --git-path info/exclude)"; ` +
+		"git -c core.quotePath=false ls-files --others --directory --exclude-per-directory=.gitignore | grep -E '(^|/)(" + nodeModules + "|" + composerVendor + ")/$' | while IFS= read -r zcp_dir; do " +
+		`x="$(git rev-parse --git-path info/exclude)"; grep -qxF -- "/$zcp_dir" "$x" 2>/dev/null || { mkdir -p "${x%/*}" && printf '/%s\n' "$zcp_dir" >>"$x"; }; ` +
 		"printf '\\n" + unignoredMarker + "%s\\n' \"$zcp_dir\"; done; exit $zcp_exit"
 }
 

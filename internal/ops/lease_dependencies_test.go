@@ -235,8 +235,8 @@ func TestLeaseAcquire_LPDepsTwo_AsksWhichPackageManagerIsMeant(t *testing.T) {
 }
 
 // installedCheckout runs the acquire's read and install for real in a
-// repository whose web part's npm fails and whose api part has a lock file of
-// yarn 4; neither ignores its dependencies.
+// repository whose web part's npm fails, whose api part has a lock file of
+// yarn 4 and whose php part has Composer's; none ignores its dependencies.
 func installedCheckout(t *testing.T) (dir string, p *LeasePrepare, note string, ssh *leaseSSH) {
 	t.Helper()
 	bin := t.TempDir()
@@ -244,6 +244,8 @@ func installedCheckout(t *testing.T) (dir string, p *LeasePrepare, note string, 
 	for name, content := range map[string]string{
 		filepath.Join(bin, "npm"):                       "#!/bin/sh\nmkdir -p node_modules/ms part/node_modules/ms && echo x > node_modules/ms/index.js && echo x > part/node_modules/ms/index.js\necho half >&2\nexit 1\n",
 		filepath.Join(bin, "yarn"):                      "#!/bin/sh\nmkdir node_modules && echo \"$@\" > node_modules/ran\necho whole\n",
+		filepath.Join(bin, "composer"):                  "#!/bin/sh\nmkdir vendor && echo x > vendor/autoload.php\n",
+		filepath.Join(dir, "php", "composer.lock"):      "{}",
 		filepath.Join(dir, "web", "package-lock.json"):  "{}",
 		filepath.Join(dir, "web", "part", "index.js"):   "x",
 		filepath.Join(dir, "api", "yarn.lock"):          "__metadata:\n  version: 8\n",
@@ -259,6 +261,11 @@ func installedCheckout(t *testing.T) (dir string, p *LeasePrepare, note string, 
 	gitIn(t, dir, "init", "-q")
 	gitIn(t, dir, "add", "-A")
 	gitIn(t, dir, "commit", "-qm", "main")
+	ignore := exec.CommandContext(t.Context(), "sh", "-c", leaseIgnoreCommand()) //nolint:gosec // running the composed command is the test
+	ignore.Dir = dir
+	if out, err := ignore.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
 	ssh = &leaseSSH{}
 	ssh.setHandler(func(host, command string) ([]byte, error) {
 		cmd := exec.CommandContext(context.Background(), "sh", "-c", strings.ReplaceAll(command, shellQuote(LeaseWorkDir), shellQuote(dir))) //nolint:gosec // running the composed command is the test
@@ -273,7 +280,7 @@ func installedCheckout(t *testing.T) (dir string, p *LeasePrepare, note string, 
 	if !read.dependencies.tracked["docs/vendor"] {
 		t.Errorf("tracked = %v, want docs/vendor", read.dependencies.tracked)
 	}
-	read.declaration = &devsup.Declaration{Servers: []devsup.Server{{Name: "web", Cwd: "web/part"}, {Name: "api", Cwd: "api"}}}
+	read.declaration = &devsup.Declaration{Servers: []devsup.Server{{Name: "web", Cwd: "web/part"}, {Name: "api", Cwd: "api"}, {Name: "php", Cwd: "php"}}}
 	step, two := read.prepareStep("devpool")
 	if open != "" || two != "" || !step.chosen {
 		t.Fatalf("step = %+v, notes %q %q", step, open, two)
@@ -297,6 +304,7 @@ func TestLeaseInstall_LPDepsEach_AFailedInstallStopsNoOther(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/lease_dependencies.go | --exclude-per-directory=.gitignore → --exclude-standard
 // witness: internal/ops/lease_dependencies.go | printf '/%s\n' "$zcp_dir" >> → printf '#%s\n' "$zcp_dir" >>
 func TestLeaseInstall_LPDepsClean_LeavesNoUnsavedWork(t *testing.T) {
 	t.Parallel()
@@ -305,7 +313,7 @@ func TestLeaseInstall_LPDepsClean_LeavesNoUnsavedWork(t *testing.T) {
 	if err != nil || len(unsaved) != 0 {
 		t.Errorf("unsaved work = %q (%v), want none", unsaved, err)
 	}
-	for _, want := range []string{"api/node_modules", "web/node_modules", "web/part/node_modules", ".gitignore"} {
+	for _, want := range []string{"api/node_modules", "web/node_modules", "web/part/node_modules", "php/vendor", ".gitignore"} {
 		if !strings.Contains(note, want) {
 			t.Errorf("note %q lacks %q", note, want)
 		}
