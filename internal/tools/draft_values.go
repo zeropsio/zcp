@@ -1575,12 +1575,12 @@ func withdrawCarriedProposal(ctx context.Context, comp groupRecipeComposition, b
 	if len(hosts) == 0 || slices.ContainsFunc(hosts, func(host string) bool { return !brought[branchEntry{host: host}] }) {
 		return ""
 	}
-	written, err := writeRecipeChange(ctx, comp, open, *open.Title, "recipe: "+strings.Join(hosts, ", ")+" withdrawn, a Draft brings it",
-		func(context.Context, *hq.Scratch, string, []string) (map[string]string, error) {
-			return map[string]string{}, nil
-		})
-	if err != nil || written.edited || written.other != nil {
-		return fmt.Sprintf("Change #%d of the recipe repository proposes %s too: once this Draft is merged it adds nothing.", open.Number, namedKeys(hosts))
+	written, err := writeRecipeWithdrawal(ctx, comp, open, strings.Join(hosts, ", "), "a Draft brings it")
+	switch {
+	case err != nil:
+		return fmt.Sprintf("Change #%d of the recipe repository proposes %s too and could not be withdrawn: %v.", open.Number, namedKeys(hosts), err)
+	case written.edited:
+		return fmt.Sprintf("Change #%d of the recipe repository proposes %s too and holds a commit zcp did not write, so zcp leaves it: it lands or closes in HQ.", open.Number, namedKeys(hosts))
 	}
 	return fmt.Sprintf("Change #%d of the recipe repository, which proposed %s by itself, is withdrawn: the Draft brings it.", open.Number, namedKeys(hosts))
 }

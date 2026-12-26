@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -16,6 +16,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/recipe"
 )
 
 // A Mate's recipe change is zcp's only while its branch holds what zcp last
@@ -32,9 +33,9 @@ import (
 // only when what it composes differs from that tree — never because the
 // branch differs from the composition. A change no record names — pushed by a
 // zcp from before the record, or handed over from a Mate that is gone — is
-// read once by zcp's mark (bundle.TierStamp): it is zcp's while every tier
-// file it changes beyond the main it last took in is exactly as a zcp wrote
-// it, and the record is kept from then on.
+// read once, file by file (recipeFileIsZcps): it is zcp's while every file it
+// changes beyond the main it last took in is exactly as a zcp wrote it, and
+// the record is kept from then on. One more file, or one fewer, is a person's.
 
 // recipePushedDir keeps, per change, the tree zcp last pushed on it:
 // <stateDir>/hq-recipe-pushed/<appID>-<number>.json.
@@ -130,9 +131,9 @@ func writeRecipePushed(stateDir, appID string, number int, tree string, landing 
 
 // recipeChangeIsZcps reports whether the branch of change number, at head,
 // still holds what zcp last pushed there: its tree the recorded one, or, with
-// no record, every tier file it changes beyond its merge base with main
-// carrying an intact zcp mark.
-func recipeChangeIsZcps(ctx context.Context, comp groupRecipeComposition, number int, head string) (bool, error) {
+// no record, every file it changes beyond its merge base with main written by a
+// zcp (recipeFileIsZcps) or on main as it stands there.
+func recipeChangeIsZcps(ctx context.Context, comp groupRecipeComposition, number int, head string, written map[string]string) (bool, error) {
 	held, err := comp.scratch.Tree(ctx, head)
 	if err != nil {
 		return false, err
@@ -144,31 +145,48 @@ func recipeChangeIsZcps(ctx context.Context, comp groupRecipeComposition, number
 	if err != nil {
 		return false, err
 	}
-	paths := make([]string, 0, len(hq.RecipeTierPaths))
-	for _, path := range hq.RecipeTierPaths {
-		paths = append(paths, path)
+	was, err := comp.scratch.Blobs(ctx, base)
+	if err != nil {
+		return false, err
 	}
-	sort.Strings(paths)
-	for _, path := range paths {
-		body, found, err := comp.scratch.File(ctx, head, path)
-		if err != nil {
-			return false, err
+	now, err := comp.scratch.Blobs(ctx, head)
+	if err != nil {
+		return false, err
+	}
+	landed, err := comp.scratch.Blobs(ctx, comp.main)
+	if err != nil {
+		return false, err
+	}
+	for path := range was {
+		if _, kept := now[path]; !kept {
+			return false, nil // zcp takes no file out
 		}
-		if !found {
+	}
+	for _, path := range slices.Sorted(maps.Keys(now)) {
+		if now[path] == was[path] || now[path] == landed[path] {
 			continue
 		}
-		was, wasFound, err := comp.scratch.File(ctx, base, path)
-		if err != nil {
+		if own, err := recipeFileIsZcps(ctx, comp, head, path, written); err != nil || !own {
 			return false, err
-		}
-		if wasFound && was == body {
-			continue
-		}
-		if _, intact, stamped := bundle.TierStamp(body); !stamped || !intact {
-			return false, nil
 		}
 	}
 	return true, nil
+}
+
+// recipeFileIsZcps is whether path as head holds it is zcp's: a tier by its
+// intact mark; another file, which carries none, by its words, those zcp writes
+// there now (written) or composes from the project.
+func recipeFileIsZcps(ctx context.Context, comp groupRecipeComposition, head, path string, written map[string]string) (bool, error) {
+	body, _, err := comp.scratch.File(ctx, head, path)
+	if err != nil {
+		return false, err
+	}
+	if slices.Contains(slices.Collect(maps.Values(hq.RecipeTierPaths)), path) {
+		_, intact, stamped := bundle.TierStamp(body)
+		return stamped && intact, nil
+	}
+	now, writes := written[path]
+	return writes && now == body || slices.Contains(comp.files, recipe.File{Path: path, Body: body}), nil
 }
 
 // recipeEditedLine is what a pass says of change number, at url, whose

@@ -683,7 +683,7 @@ func recipeWaitingRefusal(waits string) *mcp.CallToolResult {
 // brought to main's tree under its title, so it adds nothing and Core closes
 // it.
 func withdrawRecipeService(ctx context.Context, comp groupRecipeComposition, open *hq.MateChange, host string) *mcp.CallToolResult {
-	written, err := writeRecipeWithdrawal(ctx, comp, open, host)
+	written, err := writeRecipeWithdrawal(ctx, comp, open, host, "from "+comp.inputs.MateProjectName)
 	if err != nil {
 		return serviceProposalFailed(err)
 	}
@@ -765,7 +765,7 @@ func recipeNewPartsTurn(ctx context.Context, comp groupRecipeComposition) (line 
 // it adds nothing and Core closes it; one a person edited stays theirs.
 func withdrawRecipeAddition(ctx context.Context, comp groupRecipeComposition, moot *hq.MateChange) (string, error) {
 	named := strings.Join(recipeTitleHosts(*moot.Title), ", ")
-	written, err := writeRecipeWithdrawal(ctx, comp, moot, named)
+	written, err := writeRecipeWithdrawal(ctx, comp, moot, named, "from "+comp.inputs.MateProjectName)
 	switch {
 	case err != nil:
 		return "", err
@@ -777,10 +777,11 @@ func withdrawRecipeAddition(ctx context.Context, comp groupRecipeComposition, mo
 	return fmt.Sprintf("%s is no part of the app any more, so change #%d of the recipe repository %q, which proposed it, now adds nothing and closes by itself", named, moot.Number, hq.RecipeRepo), nil
 }
 
-// writeRecipeWithdrawal brings open to main's tree under its title.
-func writeRecipeWithdrawal(ctx context.Context, comp groupRecipeComposition, open *hq.MateChange, named string) (recipeWrite, error) {
+// writeRecipeWithdrawal brings open, which proposes named, to main's tree
+// under its title.
+func writeRecipeWithdrawal(ctx context.Context, comp groupRecipeComposition, open *hq.MateChange, named, why string) (recipeWrite, error) {
 	return writeRecipeChange(ctx, comp, open, *open.Title,
-		"recipe: "+named+" withdrawn, from "+comp.inputs.MateProjectName,
+		"recipe: "+named+" withdrawn, "+why,
 		func(context.Context, *hq.Scratch, string, []string) (map[string]string, error) {
 			return map[string]string{}, nil
 		})

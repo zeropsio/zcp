@@ -5,6 +5,8 @@ package tools
 
 import (
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -571,5 +573,115 @@ func TestGroupRecipe_DVToSet_APersonIsAskedForMainsValuesAlone(t *testing.T) {
 		if strings.Contains(steps, drawn) != at.asked || strings.Contains(steps, "OWN_DRAWN") {
 			t.Errorf("%s: steps = %q, want DRAWN asked %t", name, steps, at.asked)
 		}
+	}
+}
+
+// witness: internal/tools/hq_recipe_respect.go | _, kept := now[path]; !kept { → _, kept := now[path]; !kept && false {
+// witness: internal/tools/hq_recipe_respect.go | recipe.File{Path: path, Body: body}), nil → recipe.File{Path: path, Body: body}) || true, nil
+func TestDraftValues_DVInherited_AProposalAPersonWroteInIsLeftAsItIs(t *testing.T) {
+	t.Parallel()
+	stage := hq.RecipeTierPaths[hq.RecipeTierStage]
+	for _, tc := range []struct {
+		name string
+		edit map[string]string // on the open proposal, "" for a deleted file
+		left bool
+	}{
+		{"untouched", nil, false},
+		{"a README beside the tier", map[string]string{"3 — Stage/README.md": "What Stage is for.\n"}, true},
+		{"notes of their own", map[string]string{"NOTES.md": "Ask before a merge.\n"}, true},
+		{"a tier taken out", map[string]string{stage: ""}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			lab := newRecipeLab(t)
+			lab.hq.seed(hq.RecipeRepo)
+			lab.mustPropose(lab.mock)
+			lab.hq.mergeChange(hq.RecipeRepo, 1)
+			client := recipeReconcileClient(labCache())
+			proposed, text := lab.proposeService(client, "cache")
+			if proposed == nil {
+				t.Fatal(text)
+			}
+			branch := strings.TrimPrefix(proposed.Branch, "refs/heads/")
+			lab.commitAs([2]string{"Person", "person@example.invalid"}, branch, tc.edit)
+			lab.inheritRecipeChanges()
+			before := lab.hq.recipeFiles(branch)
+			lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("cache_hostname")})
+			if _, text, isError := lab.openChangeFrom("words", "Keep the words"); isError {
+				t.Fatal(text)
+			}
+
+			answer := lab.handOverWith(client).Message
+
+			if got := maps.Equal(lab.hq.recipeFiles(branch), before); got != tc.left {
+				t.Errorf("the proposal left as it was = %v, want %v (said %q)", got, tc.left, answer)
+			}
+			if !tc.left && !maps.Equal(lab.hq.recipeFiles(branch), lab.hq.recipeFiles("main")) {
+				t.Errorf("the withdrawn proposal differs from main: %v", diffPaths(lab.hq.recipeFiles("main"), lab.hq.recipeFiles(branch)))
+			}
+			if want := "zcp leaves it"; strings.Contains(answer, want) != tc.left {
+				t.Errorf("the hand-over says %q, want %q there: %v", answer, want, tc.left)
+			}
+		})
+	}
+
+	// The Mate's agent commits with zcp's own identity.
+	for who, as := range map[string][2]string{
+		"a person":         {"Person", "person@example.invalid"},
+		"the Mate's agent": {ops.DeployGitIdentity.Name, ops.DeployGitIdentity.Email},
+	} {
+		t.Run("the setup's README, reworded by "+who, func(t *testing.T) {
+			t.Parallel()
+			lab := newRecipeLab(t)
+			branch := recipeBranch(lab.mustPropose(lab.mock))
+			lab.commitAs(as, branch, map[string]string{"3 — Stage/README.md": "What Stage is for.\n"})
+			lab.inheritRecipeChanges()
+
+			outcome := lab.proposeRecipe(recipeReconcileClient(labCache()))
+
+			if got := lab.hq.recipeFiles(branch)["3 — Stage/README.md"]; got != "What Stage is for.\n" {
+				t.Errorf("the README reads %q (said %q)", got, outcome.Line)
+			}
+		})
+	}
+}
+
+// commitAs is a commit on branch of the recipe repository by who, a name and
+// an email, each file as files gives it, one given "" taken out; none for no
+// files.
+func (l *hqLab) commitAs(who [2]string, branch string, files map[string]string) {
+	l.t.Helper()
+	if len(files) == 0 {
+		return
+	}
+	ctx, clone := l.t.Context(), filepath.Join(l.t.TempDir(), "group")
+	l.hq.git(ctx, "", "clone", "-q", "-b", branch, l.hq.repoDir(labApp, hq.RecipeRepo), clone)
+	for path, body := range files {
+		if body == "" {
+			l.hq.git(ctx, clone, "rm", "-q", path)
+			continue
+		}
+		// The clone is not on disk while the lab replays its recording.
+		file := filepath.Join(clone, path)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			l.t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+			l.t.Fatal(err)
+		}
+	}
+	l.hq.git(ctx, clone, "add", "-A")
+	l.hq.git(ctx, clone, "-c", "user.name="+who[0], "-c", "user.email="+who[1], "commit", "-qm", "An edit")
+	if out, err := l.hq.lab.combined(ctx, "", append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "FAKE_HQ_AS_HQ=1"), "git", "-C", clone, "push", "-q", "origin", branch); err != nil {
+		l.t.Fatalf("the person's push: %v\n%s", err, out)
+	}
+}
+
+// inheritRecipeChanges leaves this Mate without a record of what zcp pushed,
+// as one that took the changes over from a Mate that is gone.
+func (l *hqLab) inheritRecipeChanges() {
+	l.t.Helper()
+	if err := os.RemoveAll(filepath.Join(l.stateDir, recipePushedDir)); err != nil {
+		l.t.Fatal(err)
 	}
 }

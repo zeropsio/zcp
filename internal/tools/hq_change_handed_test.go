@@ -9,6 +9,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -28,7 +29,7 @@ func (l *hqLab) status() string {
 func TestGroupRecipe_AHandedProposalMovesOnItsOwnBranch(t *testing.T) {
 	t.Parallel()
 	lab := newRecipeLab(t)
-	number := lab.hq.handOver(hq.RecipeRepo, hq.RecipeProposalTitle, "", map[string]string{"NOTES.md": "the gone Mate's start\n"})
+	number := lab.hq.handOver(hq.RecipeRepo, hq.RecipeProposalTitle, "", map[string]string{recipeStageTier: bundle.StampTier("project:\n  name: shop\n", "p-gone")})
 	handedHead := lab.hq.recipeHead("mate/p-gone/1")
 
 	outcome := lab.proposeRecipe(lab.mock)

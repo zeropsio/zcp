@@ -6195,8 +6195,11 @@ container.
   differs from that tree, never because the branch differs from the composition. Who authored a
   commit tells nothing — the agent's commits carry zcp's own robot identity — and neither does its
   subject. A change no record names — pushed by a zcp from before the record, or handed over from a
-  Mate that is gone — is zcp's while every tier file it changes beyond its merge base with main
-  carries an intact zcp mark (any Mate's, `Scratch.MergeBase`), and is recorded from then on; a
+  Mate that is gone — is zcp's while a zcp wrote every file it changes beyond its merge base with main
+  (`Scratch.MergeBase`): a tier carries an intact zcp mark (any Mate's), another file reads word for word as zcp composes it,
+  and one main already holds as it is counts for either. A file added, a README reworded, by a person
+  or the Mate's agent, or a tier taken out makes it theirs, and so does a README in an older zcp's words
+  (`TestDraftValues_DVInherited_AProposalAPersonWroteInIsLeftAsItIs`). It is recorded from then on; a
   record that cannot be written leaves the change read as someone else's, which pushes nothing over
   anything. Their edit lands by HQ's rule as they leave it, and a tier it edited is no tier of
   zcp's own once on main. Named limit: a change an older zcp pushed into a tier its mark does not

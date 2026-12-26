@@ -1128,7 +1128,7 @@ func writeRecipeChange(ctx context.Context, comp groupRecipeComposition, open *h
 	// The branch is zcp's only while it holds what zcp last pushed there
 	// (hq_recipe_respect.go): anyone else's commit makes the change theirs.
 	if head != "" {
-		own, err := recipeChangeIsZcps(ctx, comp, write.number, head)
+		own, err := recipeChangeIsZcps(ctx, comp, write.number, head, written)
 		if err != nil {
 			return recipeWrite{}, fmt.Errorf("could not read change #%d of the recipe repository %q (%w)", write.number, hq.RecipeRepo, err)
 		}
