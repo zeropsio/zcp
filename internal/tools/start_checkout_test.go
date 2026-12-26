@@ -383,7 +383,7 @@ func TestStartCheckout_WBWait_TheEndComesOnce(t *testing.T) {
 	}
 }
 
-// witness: internal/hq/checkout.go | ":(exclude,glob)**/.env", → ":(exclude,glob)**/.environment",
+// witness: internal/hq/checkout.go | "**/.env", → "**/.environment",
 // witness: internal/tools/start_checkout.go | if err := os.Symlink(mount, j.files.Path); err != nil { → if err := os.Symlink(kept, j.files.Path); err != nil {
 // witness: internal/tools/start_checkout.go | checkout.Push(ctx, join.head, branch) → checkout.Push(ctx, join.head, "other")
 func TestStartCheckout_WBJoin_TheFilesGoToTheBranchAndTheLeaseTakesTheirPlace(t *testing.T) {
@@ -414,6 +414,43 @@ func TestStartCheckout_WBJoin_TheFilesGoToTheBranchAndTheLeaseTakesTheirPlace(t 
 	}
 	if again, refused := joinStart(l.ctx(), l.stateDir, l.hq.client(), l.rt, []string{"sitepool"}, "kanban"); again != nil || refused != nil {
 		t.Error("a second acquire brings the files in again")
+	}
+}
+
+// witness: internal/hq/checkout.go | "reset", "-q", base → "rev-parse", "-q", base
+// witness: internal/hq/checkout.go | if holding != "" { → if holding == "-" {
+func TestStartCheckout_WBSecret_WhatTheAgentStagedOrCommittedItselfStaysOut(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"staged", "committed"} {
+		l := newStartLab(t)
+		l.started()
+		l.stood()
+		l.writes(map[string]string{"README.md": "first\n"})
+		l.hq.git(t.Context(), l.path, "add", "-A")
+		l.hq.git(t.Context(), l.path, "commit", "-q", "-m", "First")
+		l.writes(map[string]string{"server.js": "ok\n", ".env": "KEY=1\n", "api/.env.local": "KEY=2\n"})
+		l.hq.git(t.Context(), l.path, "add", "-A")
+		if name == "committed" {
+			l.hq.git(t.Context(), l.path, "commit", "-q", "-m", "Everything")
+			l.writes(map[string]string{"late.js": "ok\n"})
+		}
+		join, refused := joinStart(l.ctx(), l.stateDir, l.hq.client(), l.rt, []string{"sitepool"}, "kanban")
+		if refused != nil || join == nil {
+			t.Fatalf("%s: the join answered %v", name, refused)
+		}
+		repo := l.hq.repoDir(labApp, "app")
+		if files := l.hq.git(t.Context(), repo, "log", "--format=%s", "--name-only", "kanban"); strings.Contains(files, ".env") || !strings.Contains(files, "First") || !strings.Contains(files, "server.js") {
+			t.Errorf("%s: the branch's history in HQ holds %s", name, files)
+		}
+		said := join.into(t.Context(), l.stateDir, l.calls.CodeBase, ops.LeaseView{Alias: "sitepool-1", Pool: "sitepool"})
+		for file, body := range map[string]string{".env": "KEY=1\n", "api/.env.local": "KEY=2\n"} {
+			if raw, err := os.ReadFile(filepath.Join(l.path+".left", file)); err != nil || string(raw) != body {
+				t.Errorf("%s: %s is not kept: %v", name, file, err)
+			}
+		}
+		if !strings.Contains(said, "No commit took .env, api/") {
+			t.Errorf("%s: the acquire says %s", name, said)
+		}
 	}
 }
 

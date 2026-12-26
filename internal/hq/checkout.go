@@ -56,7 +56,16 @@ func (w *Checkout) Clone(ctx context.Context, name, email string) error {
 
 // notCommitted is what a commit of everything leaves in the working copy:
 // what an install makes, and files that hold secrets.
-var notCommitted = []string{":(exclude,glob)**/node_modules/**", ":(exclude,glob)**/.env", ":(exclude,glob)**/.env.local", ":(exclude,glob)**/.env.*.local"}
+var notCommitted = []string{"**/node_modules/**", "**/.env", "**/.env.local", "**/.env.*.local"}
+
+// pathspecs is notCommitted as git takes it, with magic such as "glob".
+func pathspecs(magic string) []string {
+	specs := make([]string, 0, len(notCommitted))
+	for _, glob := range notCommitted {
+		specs = append(specs, ":("+magic+")"+glob)
+	}
+	return specs
+}
 
 // NestedRepositoryError is a directory of the working copy that is a
 // repository of its own, whose files no commit of the copy can hold.
@@ -67,9 +76,22 @@ func (e *NestedRepositoryError) Error() string {
 }
 
 // Save commits everything written in the working copy but notCommitted, and
-// answers its head and whether that is past main.
+// answers its head and whether that is past main. No commit past main holds
+// notCommitted: what is staged is staged anew, and a commit that holds such a
+// file is replaced, with the commits after it, by this one.
 func (w *Checkout) Save(ctx context.Context, message string) (head string, ahead bool, err error) {
-	if _, err := w.git.git(ctx, nil, append([]string{"add", "-A", "--", "."}, notCommitted...)...); err != nil {
+	holding, err := w.git.git(ctx, nil, append([]string{"rev-list", "--topo-order", "--full-history", "HEAD", "--not", "refs/remotes/origin/main", "--"}, pathspecs("glob")...)...)
+	if err != nil {
+		return "", false, err
+	}
+	base := "HEAD"
+	if holding != "" {
+		base = holding[strings.LastIndex(holding, "\n")+1:] + "^"
+	}
+	if _, err := w.git.git(ctx, nil, "reset", "-q", base); err != nil {
+		return "", false, err
+	}
+	if _, err := w.git.git(ctx, nil, append([]string{"add", "-A", "--", "."}, pathspecs("exclude,glob")...)...); err != nil {
 		// git takes no repository without a commit in, and says so of its path.
 		if before, _, unborn := strings.Cut(err.Error(), "/' does not have a commit checked out"); unborn {
 			return "", false, &NestedRepositoryError{Path: before[strings.LastIndex(before, "'")+1:]}
