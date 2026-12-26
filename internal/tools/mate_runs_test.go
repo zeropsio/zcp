@@ -1030,7 +1030,7 @@ func TestPreviewPass_MRHeld_AHeldStageRunsItsPinNeverTheMovedMain(t *testing.T) 
 	}
 }
 
-// witness: internal/tools/preview_pass.go | at, err = mainLook{seen: mainRuns}, s.follow(ctx, d, at.build) → at, err = mainLook{seen: mainRuns}, nil
+// witness: internal/tools/preview_pass.go | err = s.follow(ctx, d, at.build); err == nil { → err = nil; err == nil {
 // witness: internal/tools/preview_pass.go | 	case found.seen == seenLive: → 	case found.seen == seenFailed:
 // witness: internal/tools/preview_pass.go | at.addressed, err = true, s.open(ctx, d) → at.addressed, err = true, nil
 func TestPreviewPass_MRRejoin_ALiveBuildOfMainIsWaitedForAndNotBuiltAgain(t *testing.T) {

@@ -279,10 +279,10 @@ func (s *Scratch) CommitsSince(ctx context.Context, main, rev string) ([]BranchC
 	return commits, nil
 }
 
-// Removed is each file a commit of rev's history that main's does not hold
-// took out, one there again included.
-func (s *Scratch) Removed(ctx context.Context, main, rev string) ([]string, error) {
-	args := []string{"log", "-z", "--format=", "--name-only", "--no-renames", "--diff-filter=D", rev}
+// Added is each file a commit of rev's history that main's does not hold put
+// in, one no longer there included.
+func (s *Scratch) Added(ctx context.Context, main, rev string) ([]string, error) {
+	args := []string{"log", "-z", "--format=", "--name-only", "--no-renames", "--diff-filter=A", rev}
 	if main != unborn {
 		args = append(args, "^"+main)
 	}

@@ -577,7 +577,7 @@ func TestGroupRecipe_DVToSet_APersonIsAskedForMainsValuesAlone(t *testing.T) {
 }
 
 // witness: internal/tools/hq_recipe_respect.go | _, kept := now[path]; !kept { → _, kept := now[path]; !kept && false {
-// witness: internal/tools/hq_recipe_respect.go | return !back → return !back && false
+// witness: internal/tools/hq_recipe_respect.go | return !kept → return !kept && false
 // witness: internal/tools/hq_recipe_respect.go | recipe.File{Path: path, Body: body}), nil → recipe.File{Path: path, Body: body}) || true, nil
 func TestDraftValues_DVInherited_AProposalAPersonWroteInIsLeftAsItIs(t *testing.T) {
 	t.Parallel()

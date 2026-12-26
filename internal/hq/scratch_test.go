@@ -525,17 +525,20 @@ func TestScratch_SCBranchReads_MessagesAndNames(t *testing.T) {
 	if none, err := scratch.CommitsSince(ctx, head, head); err != nil || len(none) != 0 {
 		t.Errorf("CommitsSince of itself = %q, %v", none, err)
 	}
-	without, err := scratch.TreeWith(ctx, head, nil, "ř.yaml")
+	// A merge of main takes the file out, so neither side of its diff to main shows it.
+	moved := commit("main moved", map[string]string{"main.txt": "x\n"}, main)
+	merged, err := scratch.Tree(ctx, moved)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cut, err := scratch.Commit(ctx, CommitSpec{Tree: without, Parents: []string{head}, Message: "cut", Name: "Mate", Email: "mate@example.invalid"})
+	cut, err := scratch.Commit(ctx, CommitSpec{Tree: merged, Parents: []string{head, moved}, Message: "merge", Name: "Mate", Email: "mate@example.invalid"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, since := range []string{main, unborn} {
-		if removed, err := scratch.Removed(ctx, since, cut); err != nil || !slices.Equal(removed, []string{"ř.yaml"}) {
-			t.Errorf("Removed since %q = %q, %v", since, removed, err)
+	for since, want := range map[string][]string{moved: {"logo.png", "ř.yaml"}, unborn: {"logo.png", "main.txt", "src/a b.ts", "ř.yaml"}} {
+		added, err := scratch.Added(ctx, since, cut)
+		if slices.Sort(added); err != nil || !slices.Equal(added, want) {
+			t.Errorf("Added since %q = %q, %v, want %q", since, added, err, want)
 		}
 	}
 	naming, err := scratch.Naming(ctx, head, []string{"API_URL", "TOKEN", "NOBODY"})

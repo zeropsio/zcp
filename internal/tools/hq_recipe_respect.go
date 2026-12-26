@@ -170,14 +170,14 @@ func recipeChangeIsZcps(ctx context.Context, comp groupRecipeComposition, number
 			return false, err
 		}
 	}
-	removed, err := comp.scratch.Removed(ctx, comp.main, head)
+	added, err := comp.scratch.Added(ctx, comp.main, head)
 	if err != nil {
 		return false, err
 	}
 	// Whether zcp or a person took a proposed file out, the change does not say: it is left as theirs.
-	return !slices.ContainsFunc(removed, func(path string) bool {
-		_, back := now[path]
-		return !back
+	return !slices.ContainsFunc(added, func(path string) bool {
+		_, kept := now[path]
+		return !kept
 	}), nil
 }
 

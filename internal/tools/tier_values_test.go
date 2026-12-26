@@ -516,13 +516,17 @@ func TestPreviewPass_MRValuesStored_APassBetweenTheRecordAndTheValueLeavesTheRes
 }
 
 // witness: internal/tools/preview_pass.go | mainLeave, err, at.gained → mainLeave, err, false
-// witness: internal/tools/preview_pass.go | return svc.IsLive() || svc.Status.Settling() → return svc.IsLive()
+// witness: internal/tools/preview_pass.go | return !svc.Status.Is( → return svc.IsLive() && !svc.Status.Is(
+// witness: internal/tools/preview_pass.go | if err = s.follow(ctx, d, at.build); err == nil { → if err = s.follow(ctx, d, at.build); true {
 func TestPreviewPass_MRValuesKept_ARestartThatFailedIsMadeByTheNextPass(t *testing.T) {
 	t.Parallel()
 	refused := platform.NewPlatformError(platform.ErrAPIError, "refused", "")
 	failed := &platform.Process{ID: "proc-restart-apistage-id", Status: platform.ProcessStatusFailed}
-	reloading := runsTestService("apistage", 3000, "v-1")
-	reloading.Status = platform.ReadServiceStatus("RELOADING")
+	as := func(m *platform.Mock, status string) *platform.Mock {
+		svc := runsTestService("apistage", 3000, "v-1")
+		svc.Status = platform.ReadServiceStatus(status)
+		return m.WithService(&svc)
+	}
 	for _, tc := range []struct {
 		name     string
 		fail     func(*platform.Mock)
@@ -530,11 +534,11 @@ func TestPreviewPass_MRValuesKept_ARestartThatFailedIsMadeByTheNextPass(t *testi
 		restarts int
 	}{
 		{"refused", func(m *platform.Mock) { m.WithError("RestartService", refused) }, func(m *platform.Mock) { m.WithError("RestartService", nil) }, 2},
-		{"ended as failed", func(m *platform.Mock) { m.WithProcess(failed) }, func(m *platform.Mock) {
+		{"ended as failed, and so does the stage", func(m *platform.Mock) { as(m, "ACTION_FAILED").WithProcess(failed) }, func(m *platform.Mock) {
 			m.WithProcess(&platform.Process{ID: failed.ID, Status: platform.ProcessStatusFinished})
 		}, 2},
 		{"the stage's read refused", func(m *platform.Mock) { m.WithError("GetService", refused) }, func(m *platform.Mock) { m.WithError("GetService", nil) }, 1},
-		{"refused as the stage reloads", func(m *platform.Mock) { m.WithService(&reloading).WithError("RestartService", refused) },
+		{"refused as the stage reloads", func(m *platform.Mock) { as(m, "RELOADING").WithError("RestartService", refused) },
 			func(m *platform.Mock) { m.WithService(nil).WithError("RestartService", nil) }, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -559,25 +563,45 @@ func TestPreviewPass_MRValuesKept_ARestartThatFailedIsMadeByTheNextPass(t *testi
 		})
 	}
 
-	t.Run("main's build refused on a stage it failed on", func(t *testing.T) {
-		t.Parallel()
+	asksForMain := func(t *testing.T, status, first string) {
+		t.Helper()
 		synctest.Test(t, func(t *testing.T) {
 			main := strings.Repeat("c", 40)
 			d, client, services, pass := gainingStages(t, main)
-			versions := []platform.AppVersionEvent{
-				{ID: "v-1", ServiceStackID: "apistage-id", Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + strings.Repeat("a", 40)},
-				{ID: "v-9", ServiceStackID: "apistage-id", Status: platform.BuildStatusBuildFailed.Status(), Name: "zcp " + main},
+			of := func(status string) {
+				versions := []platform.AppVersionEvent{
+					{ID: "v-1", ServiceStackID: "apistage-id", Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + strings.Repeat("a", 40)},
+					{ID: "v-9", ServiceStackID: "apistage-id", Status: platform.ReadVersionStatus(status), Name: "zcp " + main},
+				}
+				client.WithAppVersionEvents(versions).WithServiceAppVersions("apistage-id", versions)
 			}
-			client.WithAppVersionEvents(versions).WithServiceAppVersions("apistage-id", versions)
+			of(status)
+			if status == "BUILDING" {
+				build := platform.Process{ID: "proc-build", ActionName: "stack.build", Status: platform.ProcessStatusRunning,
+					ServiceStacks: []platform.ServiceStackRef{{ID: "apistage-id", Name: "apistage"}}, AppVersion: &platform.ProcessAppVersion{ID: "v-9", Name: "zcp " + main}}
+				client.WithProjectProcesses([]platform.Process{build})
+				build.Status = platform.ProcessStatusFailed
+				client.WithProcess(&build)
+			}
 			if err := gainedIn(d.stateDir).add([]string{"apistage"}); err != nil {
 				t.Fatal(err)
 			}
-			for n := range 2 {
-				if end := pass(services[:1]); !strings.Contains(strings.Join(end.lines, "\n"), "could not deploy main to apistage") {
-					t.Errorf("pass %d asks for no build of main (said %q, unread %q)", n+1, end.lines, end.unread)
+			for n, says := range []string{first, "could not deploy main to apistage"} {
+				if end := pass(services[:1]); !strings.Contains(strings.Join(end.lines, "\n"), says) {
+					t.Errorf("pass %d said %q, unread %q, want %q", n+1, end.lines, end.unread, says)
 				}
+				client.WithProjectProcesses(nil)
+				of("BUILD_FAILED")
 			}
 		})
+	}
+	t.Run("main's build refused on a stage it failed on", func(t *testing.T) {
+		t.Parallel()
+		asksForMain(t, "BUILD_FAILED", "could not deploy main to apistage")
+	})
+	t.Run("a build of main under way as the variable came, then failed", func(t *testing.T) {
+		t.Parallel()
+		asksForMain(t, "BUILDING", "main's deploy proc-build to apistage")
 	})
 }
 

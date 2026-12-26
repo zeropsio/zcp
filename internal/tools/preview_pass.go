@@ -701,10 +701,13 @@ func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.Depl
 			at.addressed, err = true, s.open(ctx, d)
 		case mainFollow:
 			end.followed = true
-			at, err = mainLook{seen: mainRuns}, s.follow(ctx, d, at.build)
+			if err = s.follow(ctx, d, at.build); err == nil {
+				at = mainLook{seen: mainRuns}
+			}
 		case mainDeploy:
 			at.seen = mainBuilds
 			at.build, err = s.deploy(ctx, d, source, app)
+			at.gained = at.gained && err != nil // this build has every variable it gained: its failure is main's own
 		}
 	}
 }
@@ -764,10 +767,11 @@ func (s mainStage) look(ctx context.Context, d devGitDeps) (mainLook, error) {
 	return at, nil
 }
 
-// startedBefore is whether svc may run on what it held at its last start: live,
-// or on its way there.
+// startedBefore is whether svc may run on what it held at its last start: any
+// but one that is stopped or goes, which reads its variables when it starts.
 func startedBefore(svc *platform.ServiceStack) bool {
-	return svc.IsLive() || svc.Status.Settling()
+	return !svc.Status.Is(platform.ServiceStatusStopping, platform.ServiceStatusStopped, platform.ServiceStatusDeleting, platform.ServiceStatusDeleted,
+		platform.ServiceStatusServiceStopping, platform.ServiceStatusServiceStopped, platform.ServiceStatusServiceDeleting, platform.ServiceStatusServiceDeleted)
 }
 
 // deploy commit-deploys main to the stage and answers the build's process.
