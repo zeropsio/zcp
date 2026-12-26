@@ -28,7 +28,7 @@ func recipeUnsetHere(ctx context.Context, main recipeMain, own []bundle.ProjectE
 		return "", fmt.Errorf("could not read %q of the recipe repository %q (%w)", path, hq.RecipeRepo, err)
 	}
 	unset, err := ops.TierProjectVariablesToSet(body, func(key string) bool {
-		return slices.Contains(declined, key) || slices.ContainsFunc(own, func(env bundle.ProjectEnvVar) bool { return strings.EqualFold(env.Key, key) })
+		return slices.Contains(declined, key) || holdsValue(own, key)
 	})
 	if err != nil || len(unset) == 0 {
 		return "", err

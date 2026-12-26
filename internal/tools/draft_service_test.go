@@ -155,10 +155,17 @@ func TestDraftValues_DVLifted_AVariableOnlyTheBuildReadsTravelsWithTheDraft(t *t
 	}
 }
 
-// witness: internal/tools/hq_recipe.go | append(slices.Clip(held), askedValues(stateDir, held)...) → held
+// witness: internal/tools/hq_recipe.go | withAsked(stateDir, held) → held
+// witness: internal/tools/hq_recipe_inputs.go | && (env.Sensitive || env.Value != "") → && (true || env.Value != "")
+// witness: internal/tools/hq_recipe_inputs.go | return append(kept, asked...) → _ = kept; return append(held, asked...)
 func TestDraftValues_DVAsked_AValueAPersonHasNotSavedYetTravelsUnset(t *testing.T) {
 	t.Parallel()
-	lab, client := draftValuesLab(t)
+	lab, _ := draftValuesLab(t)
+	// A person saved the key with nothing in it.
+	client := recipeReconcileClient(workerStage).WithProjectEnv([]platform.ProjectEnvVar{
+		{Key: "API_SHARED_SECRET", Content: draftValueOwn, Type: platform.ProjectEnvUser, Sensitive: true},
+		{Key: "MAIL_API_KEY", Type: platform.ProjectEnvUser},
+	})
 	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("MAIL_API_KEY")})
 	opened, text, isError := lab.openChangeFrom("words", "Mail the words")
 	if isError {
@@ -178,8 +185,8 @@ func TestDraftValues_DVAsked_AValueAPersonHasNotSavedYetTravelsUnset(t *testing.
 
 	for _, path := range hq.RecipeTierPaths {
 		body := lab.hq.recipeFiles("words")[path]
-		if !strings.Contains(body, "MAIL_API_KEY: {value: \"\", sensitive: true}") {
-			t.Errorf("%s of the Draft, want MAIL_API_KEY held empty for a person:\n%s", path, body)
+		if !strings.Contains(body, "MAIL_API_KEY: {value: \"\", sensitive: true}") || strings.Count(body, "MAIL_API_KEY:") != 1 {
+			t.Errorf("%s of the Draft, want MAIL_API_KEY held empty for a person, once:\n%s", path, body)
 		}
 	}
 	if got := lab.hq.changeIn("appdev", opened.PullRequest).Body; !strings.Contains(got, "Brings `MAIL_API_KEY` to") {

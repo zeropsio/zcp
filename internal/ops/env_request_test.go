@@ -67,6 +67,14 @@ func TestEnvRequest_Answers(t *testing.T) {
 			want: EnvRequestResult{Label: label, Why: purpose, Key: "MAIL_PASSWORD", Scope: EnvRequestScopeService, ServiceHostname: "api", Sensitive: true, AlreadySet: true, HeldID: "s3", HeldChanged: heldAt},
 		},
 		{
+			name: "service, an empty line of its zerops.yaml is set, since no person can fill it", hostname: "api", key: "MAIL_BCC",
+			want: EnvRequestResult{Label: label, Why: purpose, Key: "MAIL_BCC", Scope: EnvRequestScopeService, ServiceHostname: "api", AlreadySet: true, HeldID: "s4", HeldChanged: heldAt},
+		},
+		{
+			name: "service, already set in another case", hostname: "api", key: "mail_from",
+			want: EnvRequestResult{Label: label, Why: purpose, Key: "mail_from", Scope: EnvRequestScopeService, ServiceHostname: "api", AlreadySet: true, HeldID: "s1", HeldChanged: heldAt},
+		},
+		{
 			name: "project wins over a hostname", hostname: "api", project: true, key: "MAIL_FROM",
 			want: EnvRequestResult{Label: label, Why: purpose, Key: "MAIL_FROM", Scope: EnvRequestScopeShared},
 		},
@@ -75,10 +83,13 @@ func TestEnvRequest_Answers(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			mock := platform.NewMock().
-				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1"}}).
+				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
+					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}, ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "av-1"}}}).
+				WithAppVersionUserData("av-1", []platform.ServiceEnvVar{{Key: "MAIL_BCC"}}).
 				WithProjectEnv([]platform.ProjectEnvVar{{ID: "p1", Key: "OPENAI_API_KEY", Content: "sk-live", Sensitive: true, LastUpdate: heldAt}}).
 				WithServiceEnv("svc-1", []platform.ServiceEnvVar{{ID: "s1", Key: "MAIL_FROM", Content: "a@b.c", Type: platform.ServiceEnvUser, LastUpdate: heldAt},
-					{ID: "s2", Key: "MAIL_REPLY_TO", Type: platform.ServiceEnvUser, LastUpdate: heldAt}, {ID: "s3", Key: "MAIL_PASSWORD", Sensitive: true, Type: platform.ServiceEnvUser, LastUpdate: heldAt}})
+					{ID: "s2", Key: "MAIL_REPLY_TO", Type: platform.ServiceEnvUser, LastUpdate: heldAt}, {ID: "s3", Key: "MAIL_PASSWORD", Sensitive: true, Type: platform.ServiceEnvUser, LastUpdate: heldAt},
+					{ID: "s4", Key: "MAIL_BCC", Type: platform.ServiceEnvUser, LastUpdate: heldAt}})
 
 			got, err := EnvRequest(context.Background(), mock, "proj-1", EnvRequestInput{Hostname: tt.hostname, Project: tt.project, Key: tt.key, Label: label, Why: purpose, Sensitive: tt.sensitive})
 			if err != nil {

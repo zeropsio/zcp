@@ -763,7 +763,7 @@ func composeGroupRecipePass(
 	inputs.ImportServiceTypes = recipeImportServiceTypes(ctx, schemas)
 	held := inputs.ProjectEnvs
 	if handOver != nil {
-		inputs.ProjectEnvs = append(slices.Clip(held), askedValues(stateDir, held)...)
+		inputs.ProjectEnvs = withAsked(stateDir, held)
 		inputs.DevValues = true
 	}
 	if comp.unplaced, err = main.lacking(ctx, inputs.UnplacedAddresses()); err != nil {

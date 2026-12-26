@@ -298,7 +298,7 @@ func TestGroupRecipeFollow_NPDrawnAnew_ASecretZcpDrewIsDrawnAnewEverywhere(t *te
 }
 
 // witness: internal/tools/hq_recipe.go | if unset != "" { → if false {
-// witness: internal/tools/hq_recipe_unset.go | strings.EqualFold(env.Key, key) → false
+// witness: internal/tools/hq_recipe_unset.go | holdsValue(own, key) → false
 func TestGroupRecipeFollow_NPUnsetHere_AMateLackingAHandSetSecretAsksForIt(t *testing.T) {
 	t.Parallel()
 	lab := newRecipeLab(t)
@@ -316,6 +316,9 @@ func TestGroupRecipeFollow_NPUnsetHere_AMateLackingAHandSetSecretAsksForIt(t *te
 	}
 	if !asked(recipeReconcileClient()) {
 		t.Errorf("required = %q, want PARTNER_TOKEN asked of the person", readRecipeRecord(lab.stateDir).Required)
+	}
+	if !asked(recipeReconcileClient().WithProjectEnv([]platform.ProjectEnvVar{{ID: "row-1", Key: "PARTNER_TOKEN", Type: platform.ProjectEnvUser}})) {
+		t.Errorf("required = %q, want PARTNER_TOKEN asked of a Mate that holds it with no value", readRecipeRecord(lab.stateDir).Required)
 	}
 	if asked(holding) {
 		t.Errorf("a Mate holding PARTNER_TOKEN asks for it: %q", readRecipeRecord(lab.stateDir).Required)

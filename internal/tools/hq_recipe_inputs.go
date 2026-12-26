@@ -778,12 +778,30 @@ func declinedValues(stateDir string, held []bundle.ProjectEnvVar) []string {
 	return declined
 }
 
-// unsavedAsks are the recorded asks for the project's variables held lacks.
+// holdsValue is whether envs hold a value under key, in any case: an empty
+// plain variable is a key nobody gave one.
+func holdsValue(envs []bundle.ProjectEnvVar, key string) bool {
+	return slices.ContainsFunc(envs, func(env bundle.ProjectEnvVar) bool {
+		return strings.EqualFold(env.Key, key) && (env.Sensitive || env.Value != "")
+	})
+}
+
+// withAsked is held with the values a person was asked for, each in place of
+// the empty variable that stands under its key.
+func withAsked(stateDir string, held []bundle.ProjectEnvVar) []bundle.ProjectEnvVar {
+	asked := askedValues(stateDir, held)
+	kept := slices.DeleteFunc(slices.Clone(held), func(env bundle.ProjectEnvVar) bool {
+		return slices.ContainsFunc(asked, func(ask bundle.ProjectEnvVar) bool { return strings.EqualFold(ask.Key, env.Key) })
+	})
+	return append(kept, asked...)
+}
+
+// unsavedAsks are the recorded asks for the project's variables held has no
+// value of.
 func unsavedAsks(stateDir string, held []bundle.ProjectEnvVar) []ops.VaultAsk {
 	asks, _ := ops.SharedAsks(stateDir)
 	return slices.DeleteFunc(asks, func(ask ops.VaultAsk) bool {
-		return isControlPlaneEnv(ask.Key) ||
-			slices.ContainsFunc(held, func(env bundle.ProjectEnvVar) bool { return strings.EqualFold(env.Key, ask.Key) })
+		return isControlPlaneEnv(ask.Key) || holdsValue(held, ask.Key)
 	})
 }
 

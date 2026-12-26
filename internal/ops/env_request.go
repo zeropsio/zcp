@@ -339,6 +339,16 @@ func EnvRequest(ctx context.Context, client platform.Client, projectID string, i
 			return nil, fmt.Errorf("read %s's vault: %w", svc.Name, err)
 		}
 		markAlreadySet(result, envs)
+		if row := slices.IndexFunc(envs, func(e platform.ServiceEnvVar) bool { return strings.EqualFold(e.Key, key) }); row >= 0 && !result.AlreadySet {
+			// The empty row may mirror a line of the service's zerops.yaml, which no person's write changes.
+			layers, err := fetchServiceEnvLayers(ctx, client, svc.ID)
+			if err != nil {
+				return nil, fmt.Errorf("read %s's vault: %w", svc.Name, err)
+			}
+			if _, owned := layers.yamlOwned[envs[row].Key]; owned {
+				markHeld(result, envs[row])
+			}
+		}
 	}
 	if in.Replace && result.AlreadySet {
 		return replacing(result, in.ReplaceWhy, asked)
@@ -363,17 +373,23 @@ func replacing(result *EnvRequestResult, replaceWhy string, asked bool) (*EnvReq
 	return result, nil
 }
 
-// markAlreadySet flags the result when envs hold a value under the key, taking
-// the stored row's sensitive flag, its id and when it last changed — never its
-// value. An empty plain row is a key nobody gave a value.
+// markAlreadySet flags the result when envs hold a value under the key, in any
+// case as the platform compares keys. An empty plain row is a key nobody gave a
+// value.
 func markAlreadySet[T platform.EnvAccessor](result *EnvRequestResult, envs []T) {
 	for _, e := range envs {
-		if e.GetKey() == result.Key && (e.IsSensitive() || e.GetContent() != "") {
-			result.AlreadySet = true
-			result.Sensitive = e.IsSensitive()
-			result.HeldID = e.GetID()
-			result.HeldChanged = e.GetLastUpdate()
+		if strings.EqualFold(e.GetKey(), result.Key) && (e.IsSensitive() || e.GetContent() != "") {
+			markHeld(result, e)
 			return
 		}
 	}
+}
+
+// markHeld takes the stored row's sensitive flag, its id and when it last
+// changed — never its value.
+func markHeld(result *EnvRequestResult, row platform.EnvAccessor) {
+	result.AlreadySet = true
+	result.Sensitive = row.IsSensitive()
+	result.HeldID = row.GetID()
+	result.HeldChanged = row.GetLastUpdate()
 }
