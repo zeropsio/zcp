@@ -623,6 +623,55 @@ func TestRunBrowserSteps_ServerErrorPage_SkipsTheCallersCommands(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/browser_walk.go | case w.page.serverStatus >= 500 && !isReportingCommand(step) && !w.readsErrorPage(step): → case w.page.serverStatus >= 500 && !isReportingCommand(step):
+func TestRunBrowserSteps_BPErrorPage_ReadsRunAndActionsDoNot(t *testing.T) {
+	run := func(_ context.Context, args []string) (string, string, error) {
+		switch {
+		case args[0] == "eval" && slices.Equal(args, browserDocumentProbe):
+			return `{"success":true,"data":{"origin":"u","result":{"status":500,"mark":"","says":""}},"error":null}`, "", nil
+		case args[0] == "get":
+			return `{"success":true,"data":{"text":"ParseError welcome.blade.php:55"},"error":null}`, "", nil
+		}
+		return `{"success":true,"data":{"ok":true},"error":null}`, "", nil
+	}
+	reads := [][]string{{"snapshot", "-i"}, {"get", "text", "body"}, {"is", "visible", "body"}}
+	acts := [][]string{{"wait", "--text", "Pricing"}, {"click", "#buy"}, {"eval", "document.title"}}
+	steps := append([][]string{{"open", "https://app-a001-3000.prg1.zerops.app/"}, browserPaintWait}, reads...)
+
+	got := walkedSteps(t, append(steps, acts...), run)
+	for i, step := range got[2:] {
+		if i < len(reads) {
+			if !step.Success || !strings.Contains(step.Note, "HTTP 500") {
+				t.Errorf("read %v = %+v, want it run with a note of HTTP 500", step.Command, step)
+			}
+			continue
+		}
+		if step.Success || step.ErrorKind != ErrorKindServerError {
+			t.Errorf("%v = %+v, want a server-error step that did not run", step.Command, step)
+		}
+	}
+	if text := extractBodyText(got); text != "ParseError welcome.blade.php:55" {
+		t.Errorf("body text = %q, want the error page's", text)
+	}
+	if verdict := pageVerdict(walkedSteps(t, steps, run)); !strings.Contains(verdict, "HTTP 500") {
+		t.Errorf("a walk that only read says %q, want the page's HTTP 500", verdict)
+	}
+}
+
+// walkedSteps walks steps over run and answers their results.
+func walkedSteps(t *testing.T, steps [][]string, run browserStepExec) []BrowserStepResult {
+	t.Helper()
+	stdout, _, _, err := runBrowserSteps(context.Background(), steps, run)
+	if err != nil {
+		t.Fatalf("walk: %v", err)
+	}
+	var got []BrowserStepResult
+	if jerr := json.Unmarshal([]byte(stdout), &got); jerr != nil || len(got) != len(steps) {
+		t.Fatalf("every step must come back in its place, got %s (%v)", stdout, jerr)
+	}
+	return got
+}
+
 // TestRunBrowserSteps_HealthyPage_RunsEveryCommand pins that the document's
 // status read after the first paint is no step of the walk and changes
 // nothing on a page that answered 200.

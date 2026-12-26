@@ -581,7 +581,7 @@ func TestE2E_LaunchSingleTokenLifecycle(t *testing.T) {
 		"acknowledgedTargets": []string{prodProjectName, prodProjectID},
 	}
 	resetText := s.mustCallSuccess("zerops_workflow", resetArgs)
-	if !strings.Contains(resetText, prodProjectID) || !strings.Contains(resetText, "deletion initiated") {
+	if !strings.Contains(resetText, `"deletedProjectId":"`+prodProjectID+`"`) || !strings.Contains(resetText, `"deleteProcessId":"`) {
 		t.Fatalf("acked reset must initiate the prod project deletion: %s", maskSecrets(resetText, env))
 	}
 	prodDeleted = true

@@ -3,7 +3,7 @@
 // Tests for: e2e — zerops_verify rendered-text augmentation against the
 // live agent-browser daemon in the ZCP container.
 //
-// These tests pin the contract that http_root carries body_text from a
+// These tests pin the contract that http_public carries body_text from a
 // real browser walk so framework error pages (Laravel Ignition,
 // Symfony, Rails) surface as searchable text — not just "HTTP 500".
 //
@@ -14,7 +14,7 @@
 // The "broken Blade" case is opt-in via env var: it requires a service
 // pre-staged with a deliberately broken Blade template (e.g. a
 // `@if(...)@endif@if(...)@endif` mash). Stage once, point the env var
-// at the service hostname, and the test pins that http_root surfaces
+// at the service hostname, and the test pins that http_public surfaces
 // the Ignition stack frame's identifying tokens.
 //
 //	ZCP_E2E_VERIFY_BROKEN_BLADE_SERVICE=appdev /tmp/e2e-test -test.run TestVerifyRenderedText_BrokenBlade -test.v
@@ -58,20 +58,20 @@ func parseVerify(t *testing.T, text string) verifyResultJSON {
 	return v
 }
 
-func findHTTPRootCheck(t *testing.T, v verifyResultJSON) (httpStatus int, bodyText string, consoleErrors []string) {
+func findHTTPPublicCheck(t *testing.T, v verifyResultJSON) (httpStatus int, bodyText string, consoleErrors []string) {
 	t.Helper()
 	for _, c := range v.Checks {
-		if c.Name == "http_root" {
+		if c.Name == "http_public" {
 			return c.HTTPStatus, c.BodyText, c.ConsoleErrors
 		}
 	}
-	t.Fatalf("http_root check not found in verify result: %+v", v)
+	t.Fatalf("http_public check not found in verify result: %+v", v)
 	return 0, "", nil
 }
 
 // TestVerifyRenderedText_BrokenBlade pins that a 5xx response from a
 // Laravel app with a deliberately broken Blade template surfaces the
-// Ignition error page's identifying tokens via http_root.body_text.
+// Ignition error page's identifying tokens via http_public.body_text.
 //
 // Skipped when ZCP_E2E_VERIFY_BROKEN_BLADE_SERVICE is unset — staging
 // requires a hand-broken weather.blade.php (or equivalent) in the app
@@ -91,18 +91,18 @@ func TestVerifyRenderedText_BrokenBlade(t *testing.T) {
 	})
 	v := parseVerify(t, verifyText)
 
-	httpStatus, bodyText, _ := findHTTPRootCheck(t, v)
+	httpStatus, bodyText, _ := findHTTPPublicCheck(t, v)
 	if httpStatus < 500 || httpStatus >= 600 {
-		t.Fatalf("http_root.httpStatus = %d, want 5xx (broken Blade should render Ignition page); raw: %s", httpStatus, verifyText)
+		t.Fatalf("http_public.httpStatus = %d, want 5xx (broken Blade should render Ignition page); raw: %s", httpStatus, verifyText)
 	}
 	if bodyText == "" {
-		t.Fatalf("http_root.bodyText is empty — agent-browser walk should surface the Ignition page; raw: %s", verifyText)
+		t.Fatalf("http_public.bodyText is empty — agent-browser walk should surface the Ignition page; raw: %s", verifyText)
 	}
 
 	wantSubstrings := []string{"ParseError", "endif", "blade.php"}
 	for _, want := range wantSubstrings {
 		if !strings.Contains(bodyText, want) {
-			t.Errorf("http_root.bodyText missing %q\nbodyText: %s", want, bodyText)
+			t.Errorf("http_public.bodyText missing %q\nbodyText: %s", want, bodyText)
 		}
 	}
 }
@@ -128,14 +128,14 @@ func TestVerifyRenderedText_HappyPath(t *testing.T) {
 	})
 	v := parseVerify(t, verifyText)
 
-	httpStatus, bodyText, _ := findHTTPRootCheck(t, v)
+	httpStatus, bodyText, _ := findHTTPPublicCheck(t, v)
 	if httpStatus == 0 {
-		t.Fatalf("http_root did not connect (httpStatus=0); raw: %s", verifyText)
+		t.Fatalf("http_public did not connect (httpStatus=0); raw: %s", verifyText)
 	}
 	if httpStatus >= 500 {
 		t.Fatalf("expected non-5xx for healthy service, got %d; raw: %s", httpStatus, verifyText)
 	}
 	if bodyText == "" {
-		t.Fatalf("http_root.bodyText must be populated for a 2xx-3xx-4xx response (rendered-state contract); raw: %s", verifyText)
+		t.Fatalf("http_public.bodyText must be populated for a 2xx-3xx-4xx response (rendered-state contract); raw: %s", verifyText)
 	}
 }

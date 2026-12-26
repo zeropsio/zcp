@@ -371,6 +371,7 @@ const (
 	boxAPICodeNoActiveContainer = "serviceStackNoActiveContainer"
 	boxAPICodeNotFound          = "serviceStackNotFound"
 	boxAPICodeNoPermission      = "insufficientPermissions"
+	boxAPICodeNotInSudo         = "notInSudoMode"
 )
 
 // boxReachRetryable reports a refusal the orchestrator outgrows: a container
@@ -417,6 +418,9 @@ func boxReachProblem(host string, err error) (string, string) {
 	case errors.As(err, &be) && be.Status == http.StatusUnauthorized:
 		return "zproxy refused zcp's access to the Box (401) even with a freshly minted one",
 			fmt.Sprintf("Call %s again; if it persists, ZBOX_WORKSPACE_API_KEY may have changed without a reload: reload the Box (zerops_manage action=reload serviceHostname=%s keeps running sandboxes), then %s", setup, host, setup)
+	case errors.As(err, &pe) && pe.APICode == boxAPICodeNotInSudo:
+		return "zcp's Zerops token is not in sudo mode, and Zerops opens a Box's API only to one that is (" + boxErrText(err) + ")",
+			"Ask the person to create a token with `sudo: true` and ADMIN on this project only, and to set it as ZCP_API_KEY, then " + setup
 	case errors.As(err, &pe) && (pe.Code == platform.ErrPermissionDenied || pe.APICode == boxAPICodeNoPermission):
 		return "zcp's Zerops token may not open the Box's API: ui-access needs BasicUser or above on the project (" + boxErrText(err) + ")",
 			"Ask the person to give this zcp's token BasicUser or above on the project, then " + setup

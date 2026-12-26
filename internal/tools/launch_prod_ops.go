@@ -109,7 +109,7 @@ func handleLaunchProdOps(
 		), WithRecoveryStatus()), nil, nil
 	}
 	if launchKey == "" {
-		msg := fmt.Sprintf("prod-ops could not resolve the launch-window token: no launchKey was passed and the staged %s secret is absent on %q (the token is never persisted — it lives only inside each request)", ops.LaunchTokenEnvKey, state.tokenHost())
+		msg := fmt.Sprintf("prod-ops could not resolve the launch-window token: no launchKey was passed and the staged %s secret on %q is absent or hidden from zcp's key (the token is never persisted — it lives only inside each request)", ops.LaunchTokenEnvKey, state.tokenHost())
 		if !state.WindowClosedAt.IsZero() {
 			msg = fmt.Sprintf("the launch window for %q was closed by action=\"confirm-production\" at %s — the staged %s secret is deleted, so prod-ops has no token to work with", input.ProductionProjectName, state.WindowClosedAt.UTC().Format("2006-01-02T15:04:05Z"), ops.LaunchTokenEnvKey)
 		}

@@ -263,16 +263,15 @@ type browserAnswer struct {
 }
 
 // ownStep answers a step the walk does not hand agent-browser as written,
-// and reports whether it did and whether the caller's command ran. A page
-// whose server answered 5xx runs none of the caller's commands: each would
-// wait or fail on the error page; the
-// screenshot and the canned tail still run, to show it. A walk that lost
+// and reports whether it did and whether the caller's command ran. On a page
+// whose server answered 5xx only a command that reads it runs, with the
+// screenshot and the canned tail: any other would wait or fail on it. A walk that lost
 // track of its tabs runs no step that acts on a page: it could run in the
 // base tab; the canned tail still runs, the screenshot would show an unknown
 // tab. A caller's tab command lists or switches the call's tabs only.
 func (w *browserWalk) ownStep(ctx context.Context, step []string) (BrowserStepResult, bool, bool) {
 	switch {
-	case w.page.serverStatus >= 500 && !isReportingCommand(step):
+	case w.page.serverStatus >= 500 && !isReportingCommand(step) && !w.readsErrorPage(step):
 		msg := w.page.notRun()
 		return BrowserStepResult{Command: step, Error: &msg, ErrorKind: ErrorKindServerError}, true, false
 	case w.tabs != nil && w.tabs.lost && (!isReportingCommand(step) || isCommand(step, browserCmdScreenshot)):
@@ -457,6 +456,9 @@ func (w *browserWalk) outlivesWedge(ctx context.Context, last *BrowserStepResult
 // the caller's commands. Once the page has loaded, a tab a caller's step opened
 // becomes the call's, and last carries what the tabs noted.
 func (w *browserWalk) settle(ctx context.Context, step []string, last *BrowserStepResult) {
+	if w.readsErrorPage(step) {
+		last.Note = joinBrowserNote(last.Note, fmt.Sprintf(browserReadOnError, w.page.serverStatus))
+	}
 	paintWait := slices.Equal(step, browserPaintWait)
 	w.loading = w.loading && (isSetViewport(step) || isCommand(step, browserCmdOpen) || paintWait)
 	if w.tabs != nil && w.loading {
@@ -485,6 +487,7 @@ func (w *browserWalk) settle(ctx context.Context, step []string, last *BrowserSt
 				last.ErrorKind = ErrorKindServerError
 			}
 		}
+		w.page.drewError = w.page.serverStatus >= 500
 	}
 	w.loading = w.loading && !paintWait
 	if w.tabs != nil && !w.loading && !isReportingCommand(step) {
@@ -591,8 +594,10 @@ type browserPage struct {
 	url          string
 	slow         bool
 	serverStatus int
-	devsup       bool
-	session      *browserPageSession
+	// drewError: the browser shows the 5xx answer's own document.
+	drewError bool
+	devsup    bool
+	session   *browserPageSession
 }
 
 const devsupPageNotePrefix = "zcp-devsup page: "
@@ -681,13 +686,25 @@ func (p *browserPage) answeredSlowly(ctx context.Context, step *BrowserStepResul
 // browserSlowPageMarker heads the note a slow-page open's error carries.
 const browserSlowPageMarker = "slow page: "
 
+// browserReadOnError is the note of a command that read a server-error page.
+const (
+	browserReadOnErrorHead = "read on a page that answered "
+	browserReadOnError     = browserReadOnErrorHead + "HTTP %d, a server error"
+)
+
+// readsErrorPage reports whether step reads the server-error page the browser
+// shows: get, is or snapshot. A wait is none: it would run out there.
+func (w *browserWalk) readsErrorPage(step []string) bool {
+	return w.page.drewError && browserReadOnly(step) && !isCommand(step, browserCmdWait)
+}
+
 // notRun is the error of a caller's command a server-error page did not run.
 func (p *browserPage) notRun() string {
 	return fmt.Sprintf("not run: the page answered HTTP %d, a server error", p.serverStatus)
 }
 
 // isReportingCommand reports whether a step only reports on the page — the
-// screenshot and the canned tail — and so runs on a server-error page too.
+// screenshot and the canned tail — and so runs on every server-error page.
 func isReportingCommand(cmd []string) bool {
 	return isCommand(cmd, browserCmdScreenshot) || isCommand(cmd, browserCmdErrors) ||
 		isCommand(cmd, browserCmdConsole) || isCommand(cmd, browserCmdNetwork)

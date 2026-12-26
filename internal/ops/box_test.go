@@ -474,6 +474,15 @@ func TestBoxSetup_Failures(t *testing.T) {
 			wantIn: []string{"BasicUser"},
 		},
 		{
+			name: "zcp's token is not in sudo mode",
+			fake: &fakeBox{},
+			mock: func(m *platform.Mock) {
+				m.WithError("MintBoxAccess", &platform.PlatformError{Code: platform.ErrPermissionDenied, APICode: "notInSudoMode", Message: "Re-authentication via password or any 2FA method is required to perform this action."})
+			},
+			wantStatus: BoxSetupFailed, wantCalls: []string{"Ping"},
+			wantIn: []string{"not in sudo mode", "sudo: true", "ZCP_API_KEY", "zerops_box action=setup serviceHostname=box1"},
+		},
+		{
 			name: "the Box is gone",
 			fake: &fakeBox{},
 			mock: func(m *platform.Mock) {

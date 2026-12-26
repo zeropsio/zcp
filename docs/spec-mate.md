@@ -1000,8 +1000,9 @@ request's time to first byte and status, the walk goes on, a later unanswered st
 is `slow-page` too, and the service is kept; a request that gets no answer leaves the open
 `wedge`), `server-error`
 (the page answered 5xx — the document's status read once after the first-paint wait, never a
-step, or that plain request's — so each caller command after it comes back as a `server-error`
-step that did not run while the screenshot and the canned tail run, and the service is kept),
+step, or that plain request's — so a caller command after it that waits or acts comes back as a
+`server-error` step that did not run. The screenshot and the canned tail run, and so do `get`,
+`is` and `snapshot` on the error page itself, each noting the status. The service is kept),
 `page-not-loaded` (a caller's polling `wait` that zcp ended because the page's own document
 threw "Failed to fetch dynamically imported module" at least 2 s before and the page has drawn
 nothing: nothing asks for that module again until the page is opened again. The call opens it

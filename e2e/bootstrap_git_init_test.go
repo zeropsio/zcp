@@ -105,9 +105,9 @@ func TestE2E_InitServiceGit(t *testing.T) {
 		}
 	}
 
-	// GLC-1: zcp never seeds `.git/info/exclude` or writes a `.gitignore` —
-	// the agent owns the repo's ignore rules, guided.
-	excludeOut, err := sshExec(t, hostname, "cat /var/www/.git/info/exclude 2>/dev/null && echo EXCLUDE-END || echo EXCLUDE-END")
+	// GLC-1: zcp never seeds `.git/info/exclude` or writes a `.gitignore`.
+	// The comment lines there are git's own template.
+	excludeOut, err := sshExec(t, hostname, "grep -v '^#' /var/www/.git/info/exclude 2>/dev/null; echo EXCLUDE-END")
 	if err == nil {
 		before, _, _ := strings.Cut(excludeOut, "EXCLUDE-END")
 		if strings.TrimSpace(before) != "" {

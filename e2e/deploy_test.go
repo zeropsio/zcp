@@ -187,14 +187,12 @@ func TestE2E_Deploy_CrossService(t *testing.T) {
 	suffix := randomSuffix()
 	devHostname := "zcpddev" + suffix
 	stageHostname := "zcpdstg" + suffix
-	deployDir := "/tmp/crossdeploy" + suffix
 
 	t.Cleanup(func() {
 		s.callTool("zerops_workflow", map[string]any{"action": "reset"})
 		ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 		defer cancel()
 		cleanupServices(ctx, h.client, h.projectID, devHostname, stageHostname)
-		_, _ = sshExec(t, "zcp", fmt.Sprintf("rm -rf %s", deployDir))
 	})
 
 	step := 0
@@ -216,20 +214,19 @@ func TestE2E_Deploy_CrossService(t *testing.T) {
 `, devHostname, stageHostname)
 	bootstrapPairForDeploy(t, s, devHostname, stageHostname, "nodejs@22", importYAML)
 
-	// --- Step 4: Write app to zcp deploy dir (source for cross-deploy) ---
+	// --- Step 4: Write app to the dev service (source for cross-deploy) ---
 	// zerops.yml setup must match TARGET hostname (stage), not source.
 	step++
-	logStep(t, step, "writing app to zcp:%s (setup=%s)", deployDir, stageHostname)
-	writeAppViaSSH(t, "zcp", deployDir, minimalZeropsYml(stageHostname), minimalServerJS)
-	t.Log("  App written to zcp")
+	logStep(t, step, "writing app to %s:/var/www (setup=%s)", devHostname, stageHostname)
+	writeAppViaSSH(t, devHostname, "/var/www", minimalZeropsYml(stageHostname), minimalServerJS)
+	t.Log("  App written")
 
-	// --- Step 5: Cross-deploy: zcp → stage ---
+	// --- Step 5: Cross-deploy: dev → stage ---
 	step++
-	logStep(t, step, "zerops_deploy source=zcp target=%s", stageHostname)
+	logStep(t, step, "zerops_deploy source=%s target=%s", devHostname, stageHostname)
 	deployText := s.mustCallSuccess("zerops_deploy", map[string]any{
-		"sourceService": "zcp",
+		"sourceService": devHostname,
 		"targetService": stageHostname,
-		"workingDir":    deployDir,
 	})
 
 	var deployResult struct {

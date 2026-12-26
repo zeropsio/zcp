@@ -173,13 +173,12 @@ func TestRecord(t *testing.T) {
 		}
 	}
 
-	leaks, err := countLeaks(recordingsDir, scrub.secrets)
+	leaks, err := leakedFields(recordingsDir, scrub.secrets)
 	if err != nil {
 		t.Fatalf("leak check: %v", err)
 	}
-	t.Logf("leak check: %d matches of the account's email, token prefix and %d live values", leaks, len(scrub.secrets))
-	if leaks != 0 {
-		t.Fatalf("leak check: %d matches in %s; the scrubber misses a field", leaks, recordingsDir)
+	if len(leaks) != 0 {
+		t.Fatalf("leak check: %d fields of %s still hold a live value: %s", len(leaks), recordingsDir, strings.Join(leaks, ", "))
 	}
 }
 
@@ -314,7 +313,8 @@ func (s *recordScrubber) placeholderID(id string) string {
 	return p
 }
 
-// label maps a live zone label or subdomain host to a same-length placeholder.
+// label maps a live zone label, subdomain host or person's name to a
+// same-length placeholder: a zcp key can be named as its project is.
 func (s *recordScrubber) label(live string) {
 	if live == "" || s.labels[live] != "" {
 		return
@@ -368,7 +368,9 @@ func (s *recordScrubber) collect(key string, v any) {
 			s.label(strings.SplitN(x, ".", 2)[0])
 		case key == "zeropsSubdomainHost":
 			s.label(x)
-		case secretKey.MatchString(key) || personKey.MatchString(key) || accountURLKey.MatchString(key):
+		case personKey.MatchString(key):
+			s.label(x)
+		case secretKey.MatchString(key) || accountURLKey.MatchString(key):
 			s.secret(x)
 		}
 	}
@@ -425,22 +427,45 @@ func (s *recordScrubber) str(key, v string) string {
 	return ipv4Pattern.ReplaceAllString(v, placeholderIPv4)
 }
 
-// countLeaks counts, over every recording, the occurrences of the account's
-// email, the key's prefix and every live value the scrubber replaced.
-func countLeaks(dir string, secrets []string) (int, error) {
+// leakedFields names, over every recording, the fields that hold the account's
+// email, the key's prefix or a live value the scrubber replaced elsewhere. It
+// names a value by its length only.
+func leakedFields(dir string, secrets []string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return 0, fmt.Errorf("read %s: %w", dir, err)
+		return nil, fmt.Errorf("read %s: %w", dir, err)
 	}
-	count := 0
+	var leaks []string
 	for _, e := range entries {
 		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
 		if err != nil {
-			return 0, fmt.Errorf("read %s: %w", e.Name(), err)
+			return nil, fmt.Errorf("read %s: %w", e.Name(), err)
 		}
-		for _, secret := range secrets {
-			count += bytes.Count(data, []byte(secret))
+		var recorded any
+		if err := json.Unmarshal(data, &recorded); err != nil {
+			return nil, fmt.Errorf("decode %s: %w", e.Name(), err)
 		}
+		var walk func(path string, v any)
+		walk = func(path string, v any) {
+			switch x := v.(type) {
+			case map[string]any:
+				for k, child := range x {
+					walk(path+"."+k, child)
+				}
+			case []any:
+				for i, child := range x {
+					walk(fmt.Sprintf("%s[%d]", path, i), child)
+				}
+			case string:
+				for _, secret := range secrets {
+					if strings.Contains(x, secret) {
+						leaks = append(leaks, fmt.Sprintf("%s (%d characters)", path, len(secret)))
+					}
+				}
+			}
+		}
+		walk(e.Name(), recorded)
 	}
-	return count, nil
+	sort.Strings(leaks)
+	return leaks, nil
 }

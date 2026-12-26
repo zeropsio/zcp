@@ -24,14 +24,12 @@ import (
 )
 
 func TestE2E_DeployPrepareCommandsFailed(t *testing.T) {
-	const sourceHost = "zcp"
-	requireSSH(t, sourceHost)
+	requireSSH(t, "zcp")
 	h := newHarness(t)
 	s := newSession(t, h.srv)
 
 	suffix := randomSuffix()
 	appHostname := "zcppf" + suffix
-	deployDir := "/tmp/prepfail" + suffix
 
 	// Register cleanup.
 	t.Cleanup(func() {
@@ -39,7 +37,6 @@ func TestE2E_DeployPrepareCommandsFailed(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 		defer cancel()
 		cleanupServices(ctx, h.client, h.projectID, appHostname)
-		_, _ = sshExec(t, sourceHost, fmt.Sprintf("rm -rf %s", deployDir))
 	})
 
 	step := 0
@@ -56,9 +53,9 @@ func TestE2E_DeployPrepareCommandsFailed(t *testing.T) {
 	bootstrapDevServiceForDeploy(t, s, appHostname, "nodejs@22", importYAML, nil)
 	t.Log("  Service ready")
 
-	// --- Step 4: Write app with broken prepareCommands to zcp ---
+	// --- Step 4: Write app with broken prepareCommands ---
 	step++
-	logStep(t, step, "writing app with broken prepareCommands to %s:%s", sourceHost, deployDir)
+	logStep(t, step, "writing app with broken prepareCommands to %s:/var/www", appHostname)
 
 	// zerops.yml with valid build but broken run.prepareCommands.
 	zeropsYml := fmt.Sprintf(`zerops:
@@ -82,27 +79,25 @@ func TestE2E_DeployPrepareCommandsFailed(t *testing.T) {
 http.createServer((req, res) => res.end("ok")).listen(3000);
 `
 
-	writeAppViaSSH(t, sourceHost, deployDir, zeropsYml, serverJS)
+	writeAppViaSSH(t, appHostname, "/var/www", zeropsYml, serverJS)
 
 	// Verify the broken prepareCommand is in the written file.
-	out, err := sshExec(t, sourceHost, fmt.Sprintf("cat %s/zerops.yml", deployDir))
+	out, err := sshExec(t, appHostname, "cat /var/www/zerops.yml")
 	if err != nil {
 		t.Fatalf("verify zerops.yml: %s (%v)", out, err)
 	}
 	if !strings.Contains(out, "nonexistent_prepare_cmd_xyz_12345") {
 		t.Fatalf("broken prepareCommand not found in zerops.yml: %s", out)
 	}
-	t.Log("  App with broken prepareCommands written to zcp")
+	t.Log("  App with broken prepareCommands written")
 
 	// --- Step 5: Deploy and measure time ---
 	step++
-	logStep(t, step, "zerops_deploy sourceService=zcp targetService=%s workingDir=%s", appHostname, deployDir)
+	logStep(t, step, "zerops_deploy targetService=%s", appHostname)
 
 	deployStart := time.Now()
 	deployResult := s.callTool("zerops_deploy", map[string]any{
-		"sourceService": sourceHost,
 		"targetService": appHostname,
-		"workingDir":    deployDir,
 	})
 	deployDuration := time.Since(deployStart)
 

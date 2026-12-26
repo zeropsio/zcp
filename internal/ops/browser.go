@@ -848,17 +848,14 @@ var browserHTTPStatus = regexp.MustCompile(`HTTP (\d{3})`)
 func pageVerdict(steps []BrowserStepResult) string {
 	open := ""
 	for _, s := range steps {
+		if status := serverErrorStatus(s); status != "" {
+			return fmt.Sprintf("The page answered HTTP %s, a server error: a command after it that does more than read it (get, is, snapshot) did not run; its screenshot, errors, console and network requests did. "+
+				"Read the server's logs (zerops_logs, or zerops_dev_server action=logs hostname=\"<service>\" for a dev server), fix it, then call again.", status)
+		}
 		if s.Error == nil {
 			continue
 		}
 		switch {
-		case s.ErrorKind == ErrorKindServerError:
-			status := "5xx"
-			if m := browserHTTPStatus.FindStringSubmatch(*s.Error); m != nil {
-				status = m[1]
-			}
-			return fmt.Sprintf("The page answered HTTP %s, a server error: the commands after it did not run; its screenshot, errors, console and network requests did. "+
-				"Read the server's logs (zerops_logs, or zerops_dev_server action=logs hostname=\"<service>\" for a dev server), fix it, then call again.", status)
 		case open != "" || !isCommand(s.Command, browserCmdOpen):
 		case s.ErrorKind == ErrorKindSlowPage:
 			_, note, _ := strings.Cut(*s.Error, browserSlowPageMarker)
@@ -874,6 +871,21 @@ func pageVerdict(steps []BrowserStepResult) string {
 		}
 	}
 	return open
+}
+
+// serverErrorStatus is the 5xx status a step met, in a command that did not
+// run for it or in a read of the error page; "" for a step that met none.
+func serverErrorStatus(s BrowserStepResult) string {
+	said := s.Note
+	if s.ErrorKind == ErrorKindServerError && s.Error != nil {
+		said = *s.Error
+	} else if !strings.Contains(said, browserReadOnErrorHead) {
+		return ""
+	}
+	if m := browserHTTPStatus.FindStringSubmatch(said); m != nil {
+		return m[1]
+	}
+	return "5xx"
 }
 
 // browserOpenUnloaded is what an open that did not end on its own says of the

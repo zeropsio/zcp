@@ -17,12 +17,12 @@ var testServicePrefixes = []string{
 	"zcppf", "zcpdpl", "zcpddev", "zcpdstg", "zcpld", // deploy_test, deploy_local_test, deploy_prepare_fail_test, deploy_failure_classification_e2_test, env_generate_test
 	"zcpvrt", "zcpvdb", // verify_test.go
 	"zcpsub", "zcpbl", // subdomain_test.go, deploy_failure_classification_e2_test.go (BuildPhase)
-	"zcpmnt", "zcpapp", // import_provenance_test.go
+	"zcpapp",         // import_provenance_test.go
 	"zcpsl",          // subdomain_lifecycle_test.go
 	"zcpex", "zcped", // export_multi_test.go
-	"zcpstl", // launch_single_token_test.go
-	"lrv",    // laravel_recipe_test.go
-	"zcpifl", // inflight_detection_test.go
+	"zcpstl",           // launch_single_token_test.go
+	"lrv",              // laravel_recipe_test.go
+	"zcpifl", "zcpifw", // inflight_detection_test.go
 	"tmpbox", // box_setup_test.go
 }
 

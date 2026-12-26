@@ -16,11 +16,8 @@
 // transport-error classification): this file pins the post-trigger
 // classifier path through followDeploy → ops.ClassifyDeployFailure.
 //
-// Uses `zcp` as the SSH source — the live container running ZCP in
-// the eval project.
-// `zcp` is the default ZCP_HOST in the Makefile and the SSH source for
-// every e2e test in this package; override via `ZCP_HOST=<hostname>
-// make e2e-zcp` when targeting a different runtime.
+// Each deploy runs from the new service itself, the only source zcp accepts
+// for a dev service.
 //
 // Prerequisites:
 //   - ZCP_API_KEY set (extract from .mcp.json on local dev box)
@@ -35,8 +32,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -44,43 +39,23 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
-// resetLocalAdoptionState removes the local .zcp/state/services directory so
-// the requireAdoption gate skips on a fresh-test run. Without this the gate
-// rejects every new hostname imported during the test as "not adopted".
-// Cleanup-safe: ignored when the dir doesn't exist.
-func resetLocalAdoptionState(t *testing.T) {
-	t.Helper()
-	cwd, err := os.Getwd()
-	if err != nil {
-		return
-	}
-	_ = os.RemoveAll(filepath.Join(cwd, ".zcp", "state", "services"))
-	_ = os.RemoveAll(filepath.Join(cwd, ".zcp", "state", "sessions"))
-	_ = os.RemoveAll(filepath.Join(cwd, ".zcp", "state", "registry.json"))
-}
-
-const failureClassSourceHost = "zcp"
-
 // TestE2E_FailureClassification_BuildPhase pins ticket E2: a BUILD_FAILED
 // deploy response carries a failureClassification block with category=
 // "build" and a matching signal id (build:command-not-found for the
 // canonical "missing binary" failure).
 func TestE2E_FailureClassification_BuildPhase(t *testing.T) {
-	requireSSH(t, failureClassSourceHost)
-	resetLocalAdoptionState(t)
+	requireSSH(t, "zcp")
 	h := newHarness(t)
 	s := newSession(t, h.srv)
 
 	suffix := randomSuffix()
 	appHostname := "zcpbl" + suffix // matches build_logs prefix → orphan cleanup eligible
-	deployDir := "/tmp/e2fcbuild" + suffix
 
 	t.Cleanup(func() {
 		s.callTool("zerops_workflow", map[string]any{"action": "reset"})
 		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 		defer cancel()
 		cleanupServices(ctx, h.client, h.projectID, appHostname)
-		_, _ = sshExec(t, failureClassSourceHost, fmt.Sprintf("rm -rf %s", deployDir))
 	})
 
 	step := 0
@@ -96,7 +71,7 @@ func TestE2E_FailureClassification_BuildPhase(t *testing.T) {
 	bootstrapDevServiceForDeploy(t, s, appHostname, "nodejs@22", importYAML, nil)
 
 	step++
-	logStep(t, step, "stage broken zerops.yml on %s:%s", failureClassSourceHost, deployDir)
+	logStep(t, step, "stage broken zerops.yml on %s:/var/www", appHostname)
 	brokenYml := fmt.Sprintf(`zerops:
   - setup: %s
     build:
@@ -112,14 +87,12 @@ func TestE2E_FailureClassification_BuildPhase(t *testing.T) {
           httpSupport: true
       start: node server.js
 `, appHostname)
-	writeAppViaSSH(t, failureClassSourceHost, deployDir, brokenYml, "console.log(1);")
+	writeAppViaSSH(t, appHostname, "/var/www", brokenYml, "console.log(1);")
 
 	step++
-	logStep(t, step, "zerops_deploy %s → %s (expect BUILD_FAILED)", failureClassSourceHost, appHostname)
+	logStep(t, step, "zerops_deploy %s (expect BUILD_FAILED)", appHostname)
 	deployRes := s.callTool("zerops_deploy", map[string]any{
-		"sourceService": failureClassSourceHost,
 		"targetService": appHostname,
-		"workingDir":    deployDir,
 	})
 	if deployRes.IsError {
 		t.Fatalf("zerops_deploy returned MCP error (unexpected): %s", truncate(getE2ETextContent(t, deployRes), 500))
@@ -202,21 +175,18 @@ func TestE2E_FailureClassification_BuildPhase(t *testing.T) {
 // signal=prepare:missing-sudo. Pins that the prepare-phase signal library
 // matches what real Zerops emits for apt-get-without-sudo failures.
 func TestE2E_FailureClassification_PrepareSudoMissing(t *testing.T) {
-	requireSSH(t, failureClassSourceHost)
-	resetLocalAdoptionState(t)
+	requireSSH(t, "zcp")
 	h := newHarness(t)
 	s := newSession(t, h.srv)
 
 	suffix := randomSuffix()
 	appHostname := "zcppf" + suffix // matches prepare_fail prefix → orphan cleanup eligible
-	deployDir := "/tmp/e2fcprep" + suffix
 
 	t.Cleanup(func() {
 		s.callTool("zerops_workflow", map[string]any{"action": "reset"})
 		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 		defer cancel()
 		cleanupServices(ctx, h.client, h.projectID, appHostname)
-		_, _ = sshExec(t, failureClassSourceHost, fmt.Sprintf("rm -rf %s", deployDir))
 	})
 
 	step := 0
@@ -232,7 +202,7 @@ func TestE2E_FailureClassification_PrepareSudoMissing(t *testing.T) {
 	bootstrapDevServiceForDeploy(t, s, appHostname, "nodejs@22", importYAML, nil)
 
 	step++
-	logStep(t, step, "stage broken prepareCommands on %s:%s", failureClassSourceHost, deployDir)
+	logStep(t, step, "stage broken prepareCommands on %s:/var/www", appHostname)
 	// nonexistent_prepare_cmd produces "command not found" / "No such file
 	// or directory" — that path matches the prepare:missing-sudo regex
 	// branch ("must be root" / "Operation not permitted"), so the actual
@@ -254,14 +224,12 @@ func TestE2E_FailureClassification_PrepareSudoMissing(t *testing.T) {
           httpSupport: true
       start: node server.js
 `, appHostname)
-	writeAppViaSSH(t, failureClassSourceHost, deployDir, prepFail, "console.log(1);")
+	writeAppViaSSH(t, appHostname, "/var/www", prepFail, "console.log(1);")
 
 	step++
 	logStep(t, step, "zerops_deploy (expect PREPARING_RUNTIME_FAILED)")
 	deployRes := s.callTool("zerops_deploy", map[string]any{
-		"sourceService": failureClassSourceHost,
 		"targetService": appHostname,
-		"workingDir":    deployDir,
 	})
 	if deployRes.IsError {
 		t.Fatalf("zerops_deploy returned MCP error (unexpected): %s", truncate(getE2ETextContent(t, deployRes), 500))

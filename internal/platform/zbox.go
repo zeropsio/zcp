@@ -72,10 +72,10 @@ type boxUIAccessAnswer struct {
 // MintBoxAccess mints a zproxy access to the Box service serviceID with this
 // client's own Zerops token: POST /service-stack/{id}/ui-access, posted by
 // hand on the SDK's authorized transport (the route is not in the SDK).
-// Minting needs BasicUser or above on the project, which a Mate's
-// project-scoped token has (live, 2026-10-24). A refusal keeps the
-// platform's code (serviceStackNoActiveContainer right after a create or on a
-// stopped Box, insufficientPermissions, serviceStackNotFound) in APICode. An
+// Minting needs BasicUser or above on the project and a token in sudo mode
+// (live, 2026-12-26). A refusal keeps the platform's code
+// (serviceStackNoActiveContainer right after a create or on a stopped Box,
+// insufficientPermissions, notInSudoMode, serviceStackNotFound) in APICode. An
 // answer zcp cannot use is refused without its body, which carries the token.
 func (z *ZeropsClient) MintBoxAccess(ctx context.Context, serviceID string) (BoxAccess, error) {
 	u := "/api/rest/public/service-stack/" + url.PathEscape(serviceID) + "/ui-access"
