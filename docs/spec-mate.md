@@ -2985,7 +2985,9 @@ takes what the first created and waits for it up to five minutes
 (`TestAddTierServices_MRServicesBeside_TheRunThatComesSecondTakesTheOthersService`)
 (`TestAddTierServices_MRServices_TheServicesAMergeBroughtOnceEach`). While Zerops or HQ refuses that, `main` is
 deployed nowhere here and the next read tries again. A running stage that gained one and has no deploy coming is restarted once, also
-when zcp ended before that (`preview-gained.json` in its state directory); a
+when zcp ended before that (`preview-gained/` in its state directory, a file per service); one gained while a pass
+looks at the stage or restarts it is the next pass's
+(`TestPreviewPass_MRValuesDuring_AStageThatGainsOneDuringThePassKeepsItsRestart`); a
 pool never is (`TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode`). A key the service still holds from the version it runs,
 as `main` moved it from `zerops.yaml` to the tier, is written once `main`'s deploy took it away, with one restart
 (`TestPreviewPass_MRValuesMoved_AVariableMainMovedToTheRecipeIsThereOnceMainRuns`), or once `main` failed there, as it does where it

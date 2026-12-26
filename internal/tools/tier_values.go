@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -190,82 +190,111 @@ func runningVersionID(svc platform.ServiceStack) string {
 }
 
 // gainedStages is the record of the services that gained a value and have not
-// started since, in zcp's state directory: it stands before the value is
-// stored, so neither a lost answer nor zcp's end loses their restart.
-type gainedStages struct {
-	mu   sync.Mutex
-	path string
+// started since, one file each in a directory of zcp's state directory. A pass
+// moves a service's file aside before it looks at the service (take) and
+// removes that one alone (settle), so a value gained meanwhile leaves its own
+// file. zcp's processes write it at once, and no write reads what another wrote.
+type gainedStages struct{ dir string }
+
+func gainedIn(stateDir string) gainedStages {
+	return gainedStages{dir: filepath.Join(stateDir, "preview-gained")}
 }
 
-func gainedIn(stateDir string) *gainedStages {
-	return &gainedStages{path: filepath.Join(stateDir, "preview-gained.json")}
-}
+func (g gainedStages) gained(name string) string { return filepath.Join(g.dir, name) }
+func (g gainedStages) taken(name string) string  { return filepath.Join(g.dir, name+".taken") }
 
-// names is the record, none when zcp cannot read it.
-func (g *gainedStages) names() []string {
-	raw, err := os.ReadFile(g.path)
-	if err != nil {
+// add records that each of names gained a value.
+func (g gainedStages) add(names []string) error {
+	if len(names) == 0 {
 		return nil
 	}
-	var names []string
-	if json.Unmarshal(raw, &names) != nil {
-		return nil
+	if err := os.MkdirAll(g.dir, 0o700); err != nil {
+		return fmt.Errorf("record the services to restart: %w", err)
 	}
-	return names
-}
-
-func (g *gainedStages) has(name string) bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return slices.Contains(g.names(), name)
-}
-
-// add records names.
-func (g *gainedStages) add(names []string) error {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	held := g.names()
-	all := slices.Clone(held)
 	for _, name := range names {
-		if !slices.Contains(all, name) {
-			all = append(all, name)
+		if err := os.WriteFile(g.gained(name), nil, 0o600); err != nil {
+			return fmt.Errorf("record that %s is to restart: %w", name, err)
 		}
 	}
-	if len(all) == len(held) {
-		return nil
-	}
-	return writeHosts(g.path, all)
+	return nil
 }
 
-// drop takes name, started since, off the record.
-func (g *gainedStages) drop(name string) error {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	held := g.names()
-	if !slices.Contains(held, name) {
+// take is whether name gained a value it has not started with, by this pass's
+// record or one an earlier pass took and did not settle.
+func (g gainedStages) take(name string) (bool, error) {
+	err := os.Rename(g.gained(name), g.taken(name))
+	if errors.Is(err, fs.ErrNotExist) {
+		_, err = os.Stat(g.taken(name))
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("could not read whether %s is to restart: %w", name, err)
+	}
+	return true, nil
+}
+
+// settle ends what take answered for name.
+func (g gainedStages) settle(name string) error {
+	if err := os.Remove(g.taken(name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("record that %s needs no restart: %w", name, err)
+	}
+	return nil
+}
+
+// migrateGained moves the record of a zcp that kept it as one JSON list,
+// preview-gained.json, to a file per service.
+func migrateGained(stateDir string) error {
+	path := filepath.Join(stateDir, "preview-gained.json")
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	return writeHosts(g.path, slices.DeleteFunc(held, func(other string) bool { return other == name }))
+	if err != nil {
+		return fmt.Errorf("read the services to restart: %w", err)
+	}
+	var names []string
+	if err := json.Unmarshal(raw, &names); err != nil {
+		return fmt.Errorf("read the services to restart from %s: %w", path, err)
+	}
+	if err := gainedIn(stateDir).add(names); err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil {
+		return fmt.Errorf("remove the services to restart: %w", err)
+	}
+	return nil
 }
 
 // gainingClient records names, the services a value reaches, before Zerops is
-// asked to store it.
+// asked to store it, so a lost answer loses no restart. It records them again
+// afterwards: a pass may have restarted them between the two, without the value.
 type gainingClient struct {
 	platform.Client
-	gained *gainedStages
+	gained gainedStages
 	names  []string
 }
 
 func (c gainingClient) CreateProjectEnv(ctx context.Context, projectID, key, content string, sensitive bool) (*platform.Process, error) {
-	if err := c.gained.add(c.names); err != nil {
-		return nil, err
-	}
-	return c.Client.CreateProjectEnv(ctx, projectID, key, content, sensitive)
+	return c.gaining(func() (*platform.Process, error) {
+		return c.Client.CreateProjectEnv(ctx, projectID, key, content, sensitive)
+	})
 }
 
 func (c gainingClient) CreateServiceEnvVar(ctx context.Context, serviceID, key, content string, sensitive bool) (*platform.Process, error) {
+	return c.gaining(func() (*platform.Process, error) {
+		return c.Client.CreateServiceEnvVar(ctx, serviceID, key, content, sensitive)
+	})
+}
+
+func (c gainingClient) gaining(store func() (*platform.Process, error)) (*platform.Process, error) {
 	if err := c.gained.add(c.names); err != nil {
 		return nil, err
 	}
-	return c.Client.CreateServiceEnvVar(ctx, serviceID, key, content, sensitive)
+	process, err := store()
+	if again := c.gained.add(c.names); err == nil {
+		err = again
+	}
+	return process, err
 }

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -19,7 +21,7 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// witness: internal/tools/preview_pass.go | gained: s.gained.has(s.svc.Name), → gained: false,
+// witness: internal/tools/preview_pass.go | gained, err := s.gained.take(s.svc.Name) → gained, err := false, error(nil)
 // witness: internal/tools/preview_pass.go | if !born && !at.gained { → if !born {
 // witness: internal/tools/preview_pass.go | mainEnded, at.gained && found.seen == seenFailed → mainEnded, at.gained
 // witness: internal/tools/tier_values.go | mains.String() == v.mains { → mains.String() == "" {
@@ -383,58 +385,146 @@ func TestPreviewPass_MRValuesOrder_TheCodesMainHeardBeforeTheRecipes(t *testing.
 	})
 }
 
-// gainsAtRestart is a client whose restart of a stage meets the stand-up of
-// another giving that one a variable.
-type gainsAtRestart struct {
-	platform.Client
-	stateDir string
+// gainsDuring is a client that calls gain once: with atLook as the pass reads
+// which version a stage runs, otherwise as a restart was asked for.
+type gainsDuring struct {
+	*platform.Mock
+	atLook bool
+	gain   func()
 }
 
-func (c gainsAtRestart) RestartService(ctx context.Context, id string) (*platform.Process, error) {
-	synctest.Wait() // the pass's other stages have ended
-	if err := gainedIn(c.stateDir).add([]string{"shopstage"}); err != nil {
-		return nil, err
+func (c *gainsDuring) once() {
+	if gain := c.gain; gain != nil {
+		c.gain = nil
+		gain()
 	}
-	return c.Client.RestartService(ctx, id)
 }
 
-// witness: internal/tools/preview_pass.go | err := gained.drop(stage.svc.Name) → err := os.Remove(gained.path)
-// witness: internal/tools/preview_pass.go | err := gained.drop(stage.svc.Name) → err := error(nil)
+func (c *gainsDuring) GetProjectProcessesDirect(ctx context.Context, projectID string) ([]platform.Process, error) {
+	if c.atLook {
+		c.once()
+	}
+	return c.Mock.GetProjectProcessesDirect(ctx, projectID)
+}
+
+func (c *gainsDuring) RestartService(ctx context.Context, id string) (*platform.Process, error) {
+	process, err := c.Mock.RestartService(ctx, id)
+	if !c.atLook {
+		c.once()
+	}
+	return process, err
+}
+
+// CreateProjectEnv calls gain before the value is stored.
+func (c *gainsDuring) CreateProjectEnv(ctx context.Context, projectID, key, content string, sensitive bool) (*platform.Process, error) {
+	c.once()
+	return c.Mock.CreateProjectEnv(ctx, projectID, key, content, sensitive)
+}
+
+// witness: internal/tools/tier_values.go | err := os.Remove(g.taken(name)); → err := errors.Join(os.Remove(g.taken(name)), os.Remove(g.gained(name)));
 func TestPreviewPass_MRValuesDuring_AStageThatGainsOneDuringThePassKeepsItsRestart(t *testing.T) {
 	t.Parallel()
 	main := strings.Repeat("c", 40)
+	for _, tc := range []struct {
+		name     string
+		owed     []string // before the first pass
+		atLook   bool
+		gains    string
+		stages   [3]int // the services each pass finds
+		restarts [3]int // after each pass, all of them so far
+	}{
+		{"another stage, as this one restarts", []string{"apistage", "sleepstage"}, false, "shopstage", [3]int{2, 3, 3}, [3]int{1, 2, 2}},
+		{"the stage itself, while the pass reads what it runs", nil, true, "apistage", [3]int{1, 1, 1}, [3]int{0, 1, 1}},
+		{"the stage itself once more, as it restarts", []string{"apistage"}, false, "apistage", [3]int{2, 3, 3}, [3]int{1, 2, 2}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				d, client, services, pass := gainingStages(t, main)
+				if err := gainedIn(d.stateDir).add(tc.owed); err != nil {
+					t.Fatal(err)
+				}
+				client.atLook, client.gain = tc.atLook, func() {
+					if err := gainedIn(d.stateDir).add([]string{tc.gains}); err != nil {
+						t.Error(err)
+					}
+				}
+				for n, want := range tc.restarts {
+					end := pass(services[:tc.stages[n]])
+					if got := client.CallCount("RestartService"); got != want {
+						t.Errorf("%d restarts after pass %d, want %d (said %q)", got, n+1, want, end.lines)
+					}
+				}
+			})
+		})
+	}
+}
+
+// witness: internal/tools/tier_values.go | if again := c.gained.add(c.names); err == nil { → if again := error(nil); err == nil {
+func TestPreviewPass_MRValuesStored_APassBetweenTheRecordAndTheValueLeavesTheRestart(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		svc, asleep := runsTestService("apistage", 3000, "v-1"), runsTestService("sleepstage", 3000, "v-2")
-		asleep.Status = platform.ReadServiceStatus("STOPPED")
-		versions := []platform.AppVersionEvent{{ID: "v-1", ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + main}}
-		slept := []platform.AppVersionEvent{{ID: "v-2", ServiceStackID: asleep.ID, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + main}}
-		mock := platform.NewMock().WithServices([]platform.ServiceStack{svc, asleep}).WithServiceAppVersions(svc.ID, versions).
-			WithServiceAppVersions(asleep.ID, slept).WithAppVersionEvents(append(slices.Clone(versions), slept...)).
-			WithProcess(&platform.Process{ID: "proc-restart-" + svc.ID, Status: platform.ProcessStatusFinished})
-		meta := runsTestPair("api", "", "")
-		meta.Stages = []topology.StageRef{{Hostname: svc.Name, SetupName: "api"}, {Hostname: asleep.Name, SetupName: "api"}}
-		stateDir := t.TempDir()
-		if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
+		d, client, services, pass := gainingStages(t, strings.Repeat("c", 40))
+		client.gain = func() { pass(services) }
+		gaining := gainingClient{client, gainedIn(d.stateDir), []string{"apistage"}}
+		if _, err := gaining.CreateProjectEnv(t.Context(), "project", "SHARED", "x", true); err != nil {
 			t.Fatal(err)
 		}
-		if err := gainedIn(stateDir).add([]string{svc.Name, asleep.Name}); err != nil {
-			t.Fatal(err)
-		}
-		app := "app"
-		read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
-		d := devGitDeps{client: gainsAtRestart{mock, stateDir}, stateDir: stateDir, httpClient: checkLogDoer(func(*http.Request) (*http.Response, error) {
-			return previewTestRefusal(http.StatusNotFound, "{}"), nil
-		}), rt: runtime.Info{ProjectID: "project"}}
-
-		lines := keepMainsOnMain(t.Context(), d, read, app, []platform.ServiceStack{svc, asleep}, nil).lines
-
-		if got := mock.CallCount("RestartService"); got != 1 {
-			t.Fatalf("%d restarts, want 1 (said %q)", got, lines)
-		}
-		if gained := gainedIn(stateDir).names(); !slices.Equal(gained, []string{"shopstage"}) {
-			t.Errorf("still to be restarted: %q, want shopstage alone", gained)
+		pass(services)
+		if got := client.CallCount("RestartService"); got != 2 {
+			t.Errorf("%d restarts, want one before the value was stored and one with it", got)
 		}
 	})
+}
+
+// witness: internal/tools/preview_pass.go | err := migrateGained(d.stateDir); err != nil → err := error(nil); err != nil && d.client != nil
+func TestPreviewPass_MRValuesOlder_ARestartOwedInTheOlderRecordIsKept(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		d, client, services, pass := gainingStages(t, strings.Repeat("c", 40))
+		if err := os.WriteFile(filepath.Join(d.stateDir, "preview-gained.json"), []byte(`["apistage"]`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		reads := make(chan hq.MateRead)
+		close(reads)
+		for range 2 {
+			keepMatePreviews(t.Context(), func(context.Context) (devGitDeps, bool) { return d, true }, reads, NewPreviewMains(), nil, func(line string) { t.Log(line) })
+			pass(services)
+		}
+		if got := client.CallCount("RestartService"); got != 1 {
+			t.Errorf("%d restarts for the one owed before the update, want 1", got)
+		}
+	})
+}
+
+// gainingStages is a Mate whose stages apistage and shopstage run main and
+// whose sleepstage is stopped on it, with a pass over the stages it is given.
+func gainingStages(t *testing.T, main string) (d devGitDeps, client *gainsDuring, services []platform.ServiceStack, pass func([]platform.ServiceStack) mainsEnd) {
+	t.Helper()
+	services = []platform.ServiceStack{runsTestService("apistage", 3000, "v-1"), runsTestService("sleepstage", 3000, "v-2"), runsTestService("shopstage", 3000, "v-3")}
+	services[1].Status = platform.ReadServiceStatus("STOPPED")
+	mock := platform.NewMock().WithServices(services).WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusFinished})
+	meta := runsTestPair("api", "", "")
+	meta.Stages = nil
+	all := make([]platform.AppVersionEvent, 0, len(services))
+	for _, svc := range services {
+		version := platform.AppVersionEvent{ID: svc.ActiveAppVersion.ID, ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + main}
+		all = append(all, version)
+		mock.WithServiceAppVersions(svc.ID, []platform.AppVersionEvent{version}).WithProcess(&platform.Process{ID: "proc-restart-" + svc.ID, Status: platform.ProcessStatusFinished})
+		meta.Stages = append(meta.Stages, topology.StageRef{Hostname: svc.Name, SetupName: "api"})
+	}
+	client = &gainsDuring{Mock: mock.WithAppVersionEvents(all)}
+	d = devGitDeps{client: client, stateDir: t.TempDir(), httpClient: checkLogDoer(func(*http.Request) (*http.Response, error) {
+		return previewTestRefusal(http.StatusNotFound, "{}"), nil
+	}), rt: runtime.Info{ProjectID: "project"}}
+	if err := workflow.WriteServiceMeta(d.stateDir, meta); err != nil {
+		t.Fatal(err)
+	}
+	app := "app"
+	read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
+	return d, client, services, func(services []platform.ServiceStack) mainsEnd {
+		return keepMainsOnMain(t.Context(), d, read, app, services, nil)
+	}
 }
 
 // mustJSON is text as a JSON string.

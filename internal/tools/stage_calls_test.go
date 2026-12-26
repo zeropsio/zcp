@@ -240,8 +240,8 @@ func TestPooledPlan_PPLaterCalls_AStageThatRanBeforeCallsTheNewPart(t *testing.T
 			if built := client.CallCounts["BuildAndDeployAppVersion"]; (built == 1) != tt.built || built > 1 {
 				t.Errorf("%d builds, want of webstage alone: %v (%s)", built, tt.built, said)
 			}
-			if gained := gainedIn(stateDir).has("webstage"); gained != (tt.given || tt.broken || tt.taken) {
-				t.Errorf("webstage is recorded to start again: %v", gained)
+			if gained, err := gainedIn(stateDir).take("webstage"); err != nil || gained != (tt.given || tt.broken || tt.taken) {
+				t.Errorf("webstage is recorded to start again: %v, %v", gained, err)
 			}
 			if tt.says == "" && said != "" || !strings.Contains(said, tt.says) || strings.Contains(said, "cmsstage") {
 				t.Errorf("the plan's answer says %q, want %q", said, tt.says)

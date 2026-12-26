@@ -143,7 +143,7 @@ var whichCommitAnswers = []struct {
 		t.Helper()
 		svc, client := at.running()
 		d := devGitDeps{client: client, stateDir: t.TempDir(), rt: runtime.Info{ProjectID: "project"}}
-		look, err := mainStage{svc: svc, main: strings.Repeat("a", 40), gained: &gainedStages{}}.look(t.Context(), d)
+		look, err := mainStage{svc: svc, main: strings.Repeat("a", 40), gained: gainedIn(t.TempDir())}.look(t.Context(), d)
 		switch {
 		case unanswered(err):
 			return "asks again: " + err.Error()

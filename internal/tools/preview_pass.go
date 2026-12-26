@@ -123,6 +123,11 @@ func keepMatePreviews(ctx context.Context, deps func(context.Context) (devGitDep
 		defer close(beside)
 		keepMainsBeside(ctx, deps, mainReads, mains, log)
 	}()
+	if d, ok := deps(ctx); ok {
+		if err := migrateGained(d.stateDir); err != nil {
+			log("preview pass: " + err.Error())
+		}
+	}
 	defer func() {
 		close(mainReads)
 		<-beside
@@ -529,7 +534,7 @@ func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead, value
 // keepMainsOnMain brings each main's preview not in done to its repository's
 // main (keepOnMain). The stages are worked at once, at most buildsAtOnce of
 // them, and answered in their order. One that ends with an answer is owed no
-// restart (gainedStages).
+// restart for what it gained before its look (gainedStages).
 func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app string, services []platform.ServiceStack, done []string) mainsEnd {
 	metas, err := workflow.ListServiceMetas(d.stateDir)
 	if err != nil {
@@ -562,7 +567,7 @@ func keepMainsOnMain(ctx context.Context, d devGitDeps, read hq.MateRead, app st
 			if ends[n].step == mainAskAgain {
 				return
 			}
-			if err := gained.drop(stage.svc.Name); err != nil {
+			if err := gained.settle(stage.svc.Name); err != nil {
 				ends[n].why = errors.Join(ends[n].why, err)
 			}
 		})
@@ -643,7 +648,7 @@ func nextMainStep(seen mainSeen, gained, addressed bool) mainStep {
 type mainStage struct {
 	svc               *platform.ServiceStack
 	setup, repo, main string
-	gained            *gainedStages
+	gained            gainedStages
 }
 
 // mainLook is one look at a main's preview: what nextMainStep asks, with the
@@ -699,8 +704,11 @@ func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.Depl
 // its first build may have failed for the lack of it. A stopped stage starts
 // with every variable it gained.
 func (s mainStage) look(ctx context.Context, d devGitDeps) (mainLook, error) {
-	at := mainLook{gained: s.gained.has(s.svc.Name),
-		addressed: s.svc.SubdomainAccess || mainNeedsNoAddress(d.stateDir, s.svc)}
+	gained, err := s.gained.take(s.svc.Name)
+	at := mainLook{gained: gained, addressed: s.svc.SubdomainAccess || mainNeedsNoAddress(d.stateDir, s.svc)}
+	if err != nil {
+		return at, err
+	}
 	born := s.svc.HasDeployedCode()
 	if !born && !at.gained {
 		at.seen = mainNone
@@ -779,7 +787,7 @@ func (s mainStage) follow(ctx context.Context, d devGitDeps, process string) err
 	case outcome != ops.ProcessFinished:
 		return fmt.Errorf("main's deploy %s to %s %s", process, s.svc.Name, outcome)
 	}
-	return s.gained.drop(s.svc.Name)
+	return s.gained.settle(s.svc.Name)
 }
 
 // restart starts the stage again with the variables it gained: it runs main
@@ -797,7 +805,7 @@ func (s mainStage) restart(ctx context.Context, d devGitDeps) error {
 			return fmt.Errorf("%s's restart for its new variables %s", s.svc.Name, outcome)
 		}
 	}
-	return s.gained.drop(s.svc.Name)
+	return s.gained.settle(s.svc.Name)
 }
 
 // open is PA-1's hook on the stage once it runs main (openMainsAddress): its

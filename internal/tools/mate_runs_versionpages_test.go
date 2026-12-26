@@ -52,7 +52,7 @@ func TestMateRuns_MRVersionPages_APreviewAndMainSayThePagesTheirVersionWasBuiltW
 			t.Helper()
 			stage := runsTestService("apistage", 3000, "v-older")
 			d := devGitDeps{client: stageMock(&stage), stateDir: stateDir, rt: runtime.Info{ProjectID: "project"}}
-			if _, err := (mainStage{svc: &stage, setup: "api", repo: "code", main: commit, gained: &gainedStages{}}).deploy(t.Context(), d, source, "app"); err != nil {
+			if _, err := (mainStage{svc: &stage, setup: "api", repo: "code", main: commit, gained: gainedIn(t.TempDir())}).deploy(t.Context(), d, source, "app"); err != nil {
 				t.Fatal(err)
 			}
 			return stage, version
