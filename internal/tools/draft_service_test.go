@@ -40,7 +40,7 @@ func draftServiceLab(t *testing.T) (*hqLab, platform.Client, int) {
 
 // witness: internal/tools/draft_values.go | for _, host := range slices.Concat(t.utilities, t.services) { → for _, host := range t.utilities {
 // witness: internal/tools/draft_values.go | || w.leaves(t, branchEntry{host: host}) { → || false {
-// witness: internal/tools/draft_values.go | 	for _, host := range t.brought { → 	for _, host := range t.brought[:0] {
+// witness: internal/tools/draft_values.go | body, err := bundle.RemoveTierService(edited.body, host) → body, err := edited.body, error(nil)
 func TestDraftValues_DVService_AManagedServiceTravelsWithTheDraftThatReadsIt(t *testing.T) {
 	t.Parallel()
 	lab, client, number := draftServiceLab(t)
@@ -95,31 +95,37 @@ func TestDraftValues_DVService_AManagedServiceTravelsWithTheDraftThatReadsIt(t *
 	}
 }
 
-// A new Mate gets a mail catcher and its address, or neither.
+// A new Mate gets a mail catcher and its address, with the cache the catcher
+// itself reads, or none of them.
 //
+// witness: internal/tools/draft_values.go | w.mates = edited.added → _ = edited.added
+// witness: internal/tools/draft_values.go | 		body = withoutTierService(body, host) → 		_ = withoutTierService(body, host)
 // witness: internal/tools/draft_values.go | tier.utilities = append(tier.utilities, u.Hostname) → _ = u
 // witness: internal/tools/draft_values.go | if slices.Contains(t.utilities, host) && bundle.TierGainsAddress(t.main, body, host) { → if slices.Contains(t.utilities, host) {
 func TestDraftValues_DVUtility_AMailCatcherTravelsWithItsAddressToANewMate(t *testing.T) {
 	t.Parallel()
 	lab, _ := newPartsLab(t)
 	client := recipeReconcileClient(
+		labCache(),
 		publicBuildRuntime("svc-mailpit", "mailpit", "alpine@3.21", "https://github.com/zerops-recipe-apps/mailpit-app"),
 		publicBuildRuntime("svc-search", "search", "alpine@3.21", "https://github.com/zerops-recipe-apps/search-app"),
 	).WithProjectEnv([]platform.ProjectEnvVar{
 		{Key: "SMTP_HOST", Content: "mailpit", Type: platform.ProjectEnvUser},
 		{Key: "SEARCH_HOST", Content: "search", Type: platform.ProjectEnvUser},
-	})
+	}).WithServiceEnv("svc-mailpit", []platform.ServiceEnvVar{{Key: "MAIL_INDEX", Content: "redis://cache:6379", Type: platform.ServiceEnvUser}})
 	lab.pushBranch("words", map[string]string{"mail.js": "send(process.env.SMTP_HOST)\n"})
-	if _, text, isError := lab.openChangeFrom("words", "Mail the words"); isError {
+	opened, text, isError := lab.openChangeFrom("words", "Mail the words")
+	if isError {
 		t.Fatal(text)
 	}
+	const described = "Gives every new Mate of the app `cache` and `mailpit` to run when it merges; Stage and Production do not get it."
 
 	// The second hand-over finds what the first one wrote.
 	for range 2 {
 		answer := lab.handOverWith(client)
 		for tier, path := range hq.RecipeTierPaths {
 			body, inMate := lab.hq.recipeFiles("words")[path], tier == hq.RecipeTierMate
-			if address := strings.Contains(body, "SMTP_HOST: mailpit\n"); address != inMate || bundle.TierListsService(body, "mailpit") != inMate {
+			if address := strings.Contains(body, "SMTP_HOST: mailpit\n"); address != inMate || bundle.TierListsService(body, "mailpit") != inMate || bundle.TierListsService(body, "cache") != inMate {
 				t.Errorf("%s: the mail catcher and its address, want both in a new Mate and neither elsewhere (said %q):\n%s", path, answer.Message, body)
 			}
 			if inMate && !strings.Contains(body, "buildFromGit: https://github.com/zerops-recipe-apps/mailpit-app") {
@@ -129,12 +135,44 @@ func TestDraftValues_DVUtility_AMailCatcherTravelsWithItsAddressToANewMate(t *te
 				t.Errorf("%s gained a service no value of the Draft names:\n%s", path, body)
 			}
 		}
+		if got := lab.hq.changeIn("appdev", opened.PullRequest).Body; strings.Count(got, described) != 1 {
+			t.Errorf("description = %q, want once %q", got, described)
+		}
 	}
 
 	lab.pushBranch("words", map[string]string{"mail.js": "log('no mail')\n"})
 	lab.handOverWith(client)
-	if body := lab.hq.recipeFiles("words")[hq.RecipeTierPaths[hq.RecipeTierMate]]; bundle.TierListsService(body, "mailpit") || strings.Contains(body, "SMTP_HOST") {
-		t.Errorf("the Draft names SMTP_HOST no more, and its AI Agent tier keeps the mail catcher or its address:\n%s", body)
+	if body := lab.hq.recipeFiles("words")[hq.RecipeTierPaths[hq.RecipeTierMate]]; bundle.TierListsService(body, "mailpit") || bundle.TierListsService(body, "cache") || strings.Contains(body, "SMTP_HOST") {
+		t.Errorf("the Draft names SMTP_HOST no more, and its AI Agent tier keeps the mail catcher, its cache or its address:\n%s", body)
+	}
+	if got := lab.hq.changeIn("appdev", opened.PullRequest).Body; strings.Contains(got, "Gives every new Mate") {
+		t.Errorf("description = %q, want no service named", got)
+	}
+}
+
+// The trailer names a service without its tier, so one somebody added to Stage
+// is told from the one zcp added to the AI Agent tier.
+//
+// witness: internal/tools/draft_values.go | return tier.theirs[branchEntry{host: host}] → return false
+func TestDraftValues_DVUtilityTheirs_AMailCatcherAddedToStageByHandStays(t *testing.T) {
+	t.Parallel()
+	lab, _ := newPartsLab(t)
+	client := recipeReconcileClient(publicBuildRuntime("svc-mailpit", "mailpit", "alpine@3.21", "https://github.com/zerops-recipe-apps/mailpit-app")).
+		WithProjectEnv([]platform.ProjectEnvVar{{Key: "SMTP_HOST", Content: "mailpit", Type: platform.ProjectEnvUser}})
+	lab.pushBranch("words", map[string]string{"mail.js": "send(process.env.SMTP_HOST)\n"})
+	if _, text, isError := lab.openChangeFrom("words", "Mail the words"); isError {
+		t.Fatal(text)
+	}
+	lab.handOverWith(client)
+	stage, mate := hq.RecipeTierPaths[hq.RecipeTierStage], lab.hq.recipeFiles("words")[hq.RecipeTierPaths[hq.RecipeTierMate]]
+	lab.editRecipeBranch(stage, func(body string) (string, error) { return bundle.AddTierServiceInRank(body, mate, "mailpit") })
+
+	answer := lab.handOverWith(client)
+
+	for _, path := range []string{stage, hq.RecipeTierPaths[hq.RecipeTierMate]} {
+		if body := lab.hq.recipeFiles("words")[path]; !bundle.TierListsService(body, "mailpit") {
+			t.Errorf("%s lost the mail catcher (said %q):\n%s", path, answer.Message, body)
+		}
 	}
 }
 

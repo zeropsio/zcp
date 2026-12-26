@@ -35,7 +35,8 @@ import (
 //
 // A managed service rides with it the same way: one main's tiers lack and the
 // Draft's zerops.yaml, or a value the Draft brings, newly reads as
-// ${<host>_…} (serviceRead).
+// ${<host>_…} (serviceRead). A service built from a public repository rides
+// into the AI Agent tier with the value that names it (valueTier.utilities).
 
 // draftValuesBound bounds the carry's reads and writes inside the hand-over's
 // own (describeWriteBound).
@@ -43,9 +44,8 @@ const draftValuesBound = time.Minute
 
 // draftCarriesTrailer names, on the commit that brings them, the values zcp
 // wrote for the Draft as <service>/<KEY>, the project's under draftProject and
-// those of a service of that name under draftProjectService, and the managed
-// services it added by hostname alone, carriesNone where it
-// brings none. Every commit zcp writes to a Draft's tiers bears it: it is how a
+// those of a service of that name under draftProjectService, and the services
+// it added by hostname alone, carriesNone where it brings none. Every commit zcp writes to a Draft's tiers bears it: it is how a
 // later hand-over tells zcp's commits from a person's or the agent's, whose
 // author is the same.
 const (
@@ -91,6 +91,8 @@ const namedKeysForm = "`[^`]+`(?:(?:, | and )`[^`]+`)*"
 type draftCarry struct {
 	head, line     string
 	services, keys []string
+	// mates are the services the Draft brings to a new Mate alone.
+	mates []string
 	// mended are the variables the Draft corrects in main's tiers
 	// (draftWrite.mends).
 	mended []string
@@ -124,11 +126,20 @@ func (c draftCarry) described(text string) string {
 	}
 	text = withMarkedLines(text, draftValuesLine, lines)
 	lines = nil
+	if len(c.mates) > 0 {
+		lines = []string{"Gives every new Mate of the app " + namedKeys(c.mates) + " to run when it merges; Stage and Production do not get it."}
+	}
+	text = withMarkedLines(text, draftMatesLine, lines)
+	lines = nil
 	if len(c.mended) > 0 {
 		lines = []string{"Corrects " + namedKeys(c.mended) + " in the app's environments, where it names a service they do not run."}
 	}
 	return withMarkedLines(text, draftMendsLine, lines)
 }
+
+// draftMatesLine is the line of the change's description naming the services
+// the Draft brings to a new Mate alone (draftCarry.mates).
+var draftMatesLine = regexp.MustCompile("^Gives every new Mate of the app " + namedKeysForm + " to run when it merges; Stage and Production do not get it\\.$")
 
 // draftMendsLine is the line of the change's description naming the variables
 // the Draft corrects in main's tiers (draftCarry.mended).
@@ -211,7 +222,7 @@ func (d draftValues) carry(ctx context.Context, deps ops.LeaseDeps, httpClient o
 			return valuesUnread("the recipe repository's tiers", err), nil
 		}
 	}
-	carry := draftCarry{read: true, services: slices.Sorted(maps.Keys(wrote.services)), keys: wrote.carried(), mended: wrote.mendedKeys(false)}
+	carry := draftCarry{read: true, services: slices.Sorted(maps.Keys(wrote.services)), keys: wrote.carried(), mates: wrote.matesAlone(), mended: wrote.mendedKeys(false)}
 	if len(wrote.files) > 0 {
 		if err := joinRecipeToDraft(ctx, comp.hqc, d.number, cmp.Or(d.title, "Add variables"), d.branch); err != nil {
 			var said *platform.PlatformError
@@ -456,6 +467,9 @@ func (d draftValues) tiers(ctx context.Context, comp groupRecipeComposition) (va
 		if tier.theirs, err = peoples(ctx, comp.scratch, commits, file.Path, main, tier.entries(brought)); err != nil {
 			return valueTiers{}, err
 		}
+		// The trailer names a service for every tier: one someone added to this
+		// tier by hand is theirs.
+		tier.brought = slices.DeleteFunc(tier.brought, func(host string) bool { return tier.theirs[branchEntry{host: host}] })
 		out.of = append(out.of, tier)
 	}
 	return out, nil
@@ -549,7 +563,7 @@ func (t valueTier) entries(brought map[string][]string) []branchEntry {
 	for _, mend := range slices.Concat(t.mends, t.undone) {
 		entries[branchEntry{mend.Host, mend.Key}] = true
 	}
-	for _, lacked := range slices.Concat(t.services, t.utilities) {
+	for _, lacked := range slices.Concat(t.services, t.utilities, t.brought) {
 		entries[branchEntry{host: lacked}] = true
 	}
 	return slices.Collect(maps.Keys(entries))
@@ -1126,6 +1140,8 @@ type draftWrite struct {
 	edits, unwired []string
 	brought        map[branchEntry]bool
 	services       map[string]bool
+	// mates are the services brought to the AI Agent tier.
+	mates []string
 	// drawn are those of brought whose value each environment draws anew.
 	drawn map[branchEntry]bool
 	// left is each entry the Draft would bring that someone took out of its
@@ -1317,6 +1333,8 @@ func (w *draftWrite) tier(comp groupRecipeComposition, t valueTier, names draftN
 		for _, host := range bundle.TierHostnames(body) {
 			w.services[host] = w.services[host] || !bundle.TierListsService(t.main, host)
 		}
+	} else {
+		w.mates = edited.added
 	}
 	maps.DeleteFunc(w.services, func(_ string, adds bool) bool { return !adds })
 	switch {
@@ -1342,8 +1360,9 @@ func (w *draftWrite) tier(comp groupRecipeComposition, t valueTier, names draftN
 // reads as the branch holds it, and none an earlier one added that it reads no
 // more.
 func (w *draftWrite) managed(t valueTier, edited *recipeServiceTier, names draftNames) error {
+	needs := names.needs(t, edited.body)
 	for _, host := range t.brought {
-		if names.carriesService(t, withoutTierService(edited.body, host), host) {
+		if needs[host] {
 			edited.added = append(edited.added, host)
 			w.brought[branchEntry{host: host}] = true
 			continue
@@ -1354,9 +1373,8 @@ func (w *draftWrite) managed(t valueTier, edited *recipeServiceTier, names draft
 		}
 		edited.body = body
 	}
-	// A utility first: its own variables may read a managed service.
 	for _, host := range slices.Concat(t.utilities, t.services) {
-		if bundle.TierListsService(edited.body, host) || !names.carriesService(t, edited.body, host) || w.leaves(t, branchEntry{host: host}) {
+		if bundle.TierListsService(edited.body, host) || !needs[host] || w.leaves(t, branchEntry{host: host}) {
 			continue
 		}
 		body, err := bundle.AddTierServiceInRank(edited.body, t.composed, host)
@@ -1369,6 +1387,45 @@ func (w *draftWrite) managed(t valueTier, edited *recipeServiceTier, names draft
 		w.brought[branchEntry{host: host}] = true
 	}
 	return nil
+}
+
+// matesAlone is the services the Draft brings to a new Mate and to no other
+// environment.
+func (w *draftWrite) matesAlone() []string {
+	alone := slices.DeleteFunc(slices.Clone(w.mates), func(host string) bool { return w.services[host] })
+	slices.Sort(alone)
+	return alone
+}
+
+// needs is which services the Draft brings to t, given body, its edit with the
+// values: each those values or the code read, and each the variables of one of
+// these read in turn. One an earlier hand-over added counts by that alone.
+func (n draftNames) needs(t valueTier, body string) map[string]bool {
+	needs := map[string]bool{}
+	for _, host := range t.brought {
+		body = withoutTierService(body, host)
+	}
+	for grew := true; grew; {
+		grew = false
+		for _, host := range slices.Concat(t.brought, t.utilities, t.services) {
+			if needs[host] || !n.carriesService(t, body, host) {
+				continue
+			}
+			needs[host], grew = true, true
+			if t.tookOut(branchEntry{host: host}) {
+				continue
+			}
+			from := t.composed
+			if slices.Contains(t.brought, host) {
+				from = t.held
+			}
+			// One the edit cannot place brings nothing of its own.
+			if with, err := bundle.AddTierServiceInRank(body, from, host); err == nil {
+				body = with
+			}
+		}
+	}
+	return needs
 }
 
 // leaves reports whether e, which the Draft would bring to t, stays out of it
@@ -1480,6 +1537,9 @@ func (w *draftWrite) words(brings string, names draftNames, tiers valueTiers, co
 			line += " If the person declines one you asked for here, hand over again."
 		}
 		said = append(said, line)
+	}
+	if mates := w.matesAlone(); len(mates) > 0 {
+		said = append(said, "Every new Mate of the app gets "+namedKeys(mates)+" to run with the merge, which the description says; Stage and Production do not.")
 	}
 	if mended := w.mendWords(); mended != "" {
 		said = append(said, mended)

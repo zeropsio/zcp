@@ -1919,7 +1919,7 @@ func linesWithout(held, text string) string {
 	var gone []string
 	for line := range strings.Lines(held) {
 		line = strings.TrimSpace(line)
-		if line != "" && !isPictureLine(line) && !oneContainerLine.MatchString(line) && !draftValuesLine.MatchString(line) && !strings.Contains(text, line) {
+		if line != "" && !isPictureLine(line) && !oneContainerLine.MatchString(line) && !draftValuesLine.MatchString(line) && !draftMatesLine.MatchString(line) && !strings.Contains(text, line) {
 			gone = append(gone, line)
 		}
 	}
