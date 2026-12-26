@@ -75,6 +75,9 @@ type SecretAsk struct {
 type SecretAskResult struct {
 	Requested  *SecretAsk `json:"requested,omitempty"`
 	AlreadySet *SecretAsk `json:"alreadySet,omitempty"`
+	// LeftEmpty is true where what AlreadySet names stands empty because a
+	// person said it stays so: Mate's chat then says that, not that it is set.
+	LeftEmpty bool `json:"leftEmpty,omitempty"`
 	// Withdrawn is the ask the person refused in the chat, whose card closes.
 	Withdrawn   *WithdrawnAsk `json:"withdrawn,omitempty"`
 	NextActions string        `json:"nextActions"`
@@ -177,7 +180,7 @@ func ProposeSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*S
 	ask.NotRunning = notRunning
 	ask.Generate = generate
 	if held, err := environmentHolds(ctx, src, env.ProjectID, hostname, key); err == nil && held.holds {
-		return &SecretAskResult{AlreadySet: &ask, NextActions: secretHeldWords(ask, held)}, nil
+		return &SecretAskResult{AlreadySet: &ask, LeftEmpty: held.leftEmpty, NextActions: secretHeldWords(ask, held)}, nil
 	}
 	return &SecretAskResult{Requested: &ask, NextActions: secretAskWords(ask)}, nil
 }

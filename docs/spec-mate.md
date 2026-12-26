@@ -3899,7 +3899,7 @@ recorded there. The agent asks this way whenever stage or production needs a sec
 release whose `zerops.yml` reads one that environment lacks, after a crash naming a missing value —
 never in the chat: the card takes it. A key that environment holds is asked of nobody, since the answer would
 replace a value in use (an encryption key), and a service's ask is met by a Shared one it reads too: zcp answers `{"alreadySet": {…}, "nextActions"}` with the ask's
-fields, and names it cannot read ask as if it were not held (`TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody`).
+fields (and `"leftEmpty": true` where a person said it stays empty there), and names it cannot read ask as if it were not held (`TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody`).
 A refused or unavailable observation answers in
 `zerops_observe`'s words; nothing is minted at HQ, and the decision is HQ's as for any card.
 A standalone zcp that observes through a configured HQ never registers them: no client draws its

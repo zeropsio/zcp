@@ -177,7 +177,7 @@ func TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", tt.name, err)
 		}
-		if held := got.AlreadySet != nil; held != tt.held || held == (got.Requested != nil) || held != strings.Contains(got.NextActions, "nobody was asked") {
+		if held := got.AlreadySet != nil; got.LeftEmpty || held != tt.held || held == (got.Requested != nil) || held != strings.Contains(got.NextActions, "nobody was asked") {
 			t.Errorf("%s: %+v, want held %t", tt.name, got, tt.held)
 		}
 		if ofService := tt.held && tt.keys["sStageApi"] != nil; ofService != strings.Contains(got.NextActions, "a line of api's zerops.yaml") {
@@ -192,6 +192,7 @@ func TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody(t *testing.T) {
 }
 
 // witness: internal/ops/secret_ask.go | if held.leftEmpty { → if false {
+// witness: internal/ops/secret_ask.go | LeftEmpty: held.leftEmpty → LeftEmpty: false
 // witness: internal/ops/bundle/group_env.go | return lists && hasKey(held[place].LeftEmpty, key) → return lists && place == host && hasKey(held[place].LeftEmpty, key)
 func TestProposeSecretAsk_SALeftEmpty_TheAgentHearsNoValueComes(t *testing.T) {
 	t.Parallel()
@@ -208,7 +209,7 @@ func TestProposeSecretAsk_SALeftEmpty_TheAgentHearsNoValueComes(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if got.Requested != nil || !strings.Contains(got.NextActions, "left AUTH_SECRET empty in Production on purpose, so nobody was asked") || !strings.Contains(got.NextActions, tt.give) {
+		if got.Requested != nil || !got.LeftEmpty || !strings.Contains(got.NextActions, "left AUTH_SECRET empty in Production on purpose, so nobody was asked") || !strings.Contains(got.NextActions, tt.give) {
 			t.Errorf("%s: %+v, want nobody asked, the value said to be left empty and %q", name, got, tt.give)
 		}
 	}
