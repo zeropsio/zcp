@@ -279,10 +279,10 @@ func (s *Scratch) CommitsSince(ctx context.Context, main, rev string) ([]BranchC
 	return commits, nil
 }
 
-// Added is each file a commit of rev's history that main's does not hold put
-// in, one no longer there included.
-func (s *Scratch) Added(ctx context.Context, main, rev string) ([]string, error) {
-	args := []string{"log", "-z", "--format=", "--name-only", "--no-renames", "--diff-filter=A", rev}
+// CameOrWent is each file a commit of rev's history that main's does not hold
+// put in or took out; a merge's are those none of its parents gives it.
+func (s *Scratch) CameOrWent(ctx context.Context, main, rev string) ([]string, error) {
+	args := []string{"log", "-z", "--format=", "--name-only", "--no-renames", "-c", "--diff-filter=AD", rev}
 	if main != unborn {
 		args = append(args, "^"+main)
 	}

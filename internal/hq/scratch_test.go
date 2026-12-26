@@ -525,20 +525,31 @@ func TestScratch_SCBranchReads_MessagesAndNames(t *testing.T) {
 	if none, err := scratch.CommitsSince(ctx, head, head); err != nil || len(none) != 0 {
 		t.Errorf("CommitsSince of itself = %q, %v", none, err)
 	}
-	// A merge of main takes the file out, so neither side of its diff to main shows it.
-	moved := commit("main moved", map[string]string{"main.txt": "x\n"}, main)
-	merged, err := scratch.Tree(ctx, moved)
-	if err != nil {
-		t.Fatal(err)
+	// Files that come and go: one main had and the branch took out, one a merge
+	// took out, one a merge put in and another took out, and main's own, which none did.
+	join := func(files map[string]string, parents ...string) string {
+		t.Helper()
+		tree, err := scratch.TreeWith(ctx, unborn, files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rev, err := scratch.Commit(ctx, CommitSpec{Tree: tree, Parents: parents, Message: "m", Name: "Mate", Email: "mate@example.invalid"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rev
 	}
-	cut, err := scratch.Commit(ctx, CommitSpec{Tree: merged, Parents: []string{head, moved}, Message: "merge", Name: "Mate", Email: "mate@example.invalid"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for since, want := range map[string][]string{moved: {"logo.png", "ř.yaml"}, unborn: {"logo.png", "main.txt", "src/a b.ts", "ř.yaml"}} {
-		added, err := scratch.Added(ctx, since, cut)
-		if slices.Sort(added); err != nil || !slices.Equal(added, want) {
-			t.Errorf("Added since %q = %q, %v, want %q", since, added, err, want)
+	begun := join(map[string]string{"had": "x\n", "mains": "x\n"})
+	first := join(map[string]string{"mains": "x\n", "own": "x\n"}, begun)
+	without := join(map[string]string{"new": "x\n"}, begun)
+	second := join(map[string]string{"new": "x\n", "met": "x\n"}, first, without)
+	last := join(map[string]string{"new": "x\n", "later": "x\n"}, without)
+	tip := join(map[string]string{"new": "x\n", "later": "x\n"}, second, last)
+	for since, want := range map[string][]string{last: {"had", "met", "own"}, unborn: {"had", "later", "mains", "met", "new", "own"}} {
+		passed, err := scratch.CameOrWent(ctx, since, tip)
+		slices.Sort(passed)
+		if passed = slices.Compact(passed); err != nil || !slices.Equal(passed, want) {
+			t.Errorf("CameOrWent since %q = %q, %v, want %q", since, passed, err, want)
 		}
 	}
 	naming, err := scratch.Naming(ctx, head, []string{"API_URL", "TOKEN", "NOBODY"})
