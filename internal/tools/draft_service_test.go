@@ -192,7 +192,7 @@ func TestGroupRecipeService_DVAlone_AServiceNoCodeReadsIsProposedOnlyWhenAsked(t
 	}
 }
 
-// witness: internal/tools/draft_secret.go | if err != nil || !names.brings(key) { → if true {
+// witness: internal/tools/draft_secret.go | if !at.brings(key) { → if true {
 // witness: internal/tools/draft_values.go | n.constant[key] && !n.readOnMain[key] → n.constant[key] && false
 func TestAppPropose_DVSecret_ADraftsSecretIsAskedForAfterTheMerge(t *testing.T) {
 	t.Parallel()
@@ -224,6 +224,35 @@ func TestAppPropose_DVSecret_ADraftsSecretIsAskedForAfterTheMerge(t *testing.T) 
 	lab.snapshotMate(t.Context())
 	if err := app.ofDraft(t.Context(), "app", "SMTP_PASSWORD"); err != nil {
 		t.Errorf("once merged = %v, want the card", err)
+	}
+}
+
+// Main of one part reads a key that a Draft of the other part alone brings to
+// its own.
+//
+// witness: internal/tools/draft_secret.go | at = names.byRepo[repo] → _ = repo
+func TestAppPropose_DVSecretRepo_AServicesSecretFollowsTheCodeOfItsOwnRepository(t *testing.T) {
+	t.Parallel()
+	lab, _ := twoRepositoriesLab(t, "webdev", "webstage")
+	lab.hq.landOnMain("webdev", map[string]string{"mail.js": "send(process.env.SMTP_PASSWORD)\n"})
+	lab.pushBranch("words", map[string]string{"zerops.yaml": setupsYAML("api", "prod"), "index.js": "send(process.env.SMTP_PASSWORD, process.env.STRIPE_KEY)\n"})
+	if _, text, isError := lab.openChangeFrom("words", "Send the words"); isError {
+		t.Fatal(text)
+	}
+	app := observedApp{doer: lab.hq.client(), rt: lab.rt}
+	lab.snapshotMate(t.Context())
+
+	if err := app.ofDraft(t.Context(), "app", "SMTP_PASSWORD"); err == nil || !strings.Contains(err.Error(), "this Mate's Draft #") {
+		t.Errorf("a secret of app only a Draft names = %v, want it refused naming the Draft", err)
+	}
+	if err := app.ofDraft(t.Context(), "web", "SMTP_PASSWORD"); err != nil {
+		t.Errorf("a secret web's main reads = %v, want the card", err)
+	}
+	if err := app.ofDraft(t.Context(), "web", "STRIPE_KEY"); err != nil {
+		t.Errorf("a key no code of web names = %v, want the card", err)
+	}
+	if err := app.ofDraft(t.Context(), "", "STRIPE_KEY"); err == nil {
+		t.Error("a key of the project only a Draft names goes to the person, want it asked for after the merge")
 	}
 }
 
