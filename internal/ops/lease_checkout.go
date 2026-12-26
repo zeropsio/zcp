@@ -1430,7 +1430,7 @@ func keepWorkHint(u *topology.LeaseUnsaved, onHQ bool, where string) string {
 		hints = append(hints, "A stash is on no branch: commit what is needed of it (`git stash apply`), then drop it (`git stash drop`)")
 	}
 	if u.Ignored > 0 {
-		hints = append(hints, "No commit takes what git ignores: ask the person which of it they need, add that with `git add -f` or copy it out of "+where+", and delete it there")
+		hints = append(hints, "No commit takes what git ignores: ask the person which of it they need, add that with `git add -f` or copy it out of "+where+", and delete it there. An env file never goes into git: set the values the app needs with zerops_env")
 	}
 	return strings.Join(hints, ". ")
 }

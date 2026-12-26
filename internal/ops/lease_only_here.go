@@ -35,14 +35,16 @@ var madeNames = []string{
 	".next", ".nuxt", ".output", ".svelte-kit", ".astro", ".vite", ".turbo", ".cache",
 	".angular", ".gradle", ".parcel-cache", ".pytest_cache", ".mypy_cache", ".ruff_cache",
 	"coverage", ".nyc_output", ".eslintcache", ".DS_Store", "next-env.d.ts",
+	".yarn", ".pnp.cjs", ".pnp.loader.mjs", "log", "logs",
 }
 
 // madeFolders are the folders a framework fills again inside one that also
 // holds a person's files.
-var madeFolders = []string{"storage/framework", "bootstrap/cache", "var/cache", "tmp/cache"}
+var madeFolders = []string{"storage/framework", "bootstrap/cache", "var/cache", "tmp/cache", "tmp/pids", "public/hot"}
 
-// madeSuffixes end the files a run or a compiler writes again.
-var madeSuffixes = []string{".log", ".pyc", ".tsbuildinfo"}
+// madeSuffixes end the files a compiler writes again. A .log file is a run's
+// at a checkout's top alone: below, a person may have put it there.
+var madeSuffixes = []string{".pyc", ".tsbuildinfo"}
 
 // leaseUnsavedFilesCommand is the guard's first read of the container
 // (parseUnsavedWork): leaseCheckoutFilesCommand, the repository's stashes, then
@@ -57,9 +59,9 @@ func leaseUnsavedFilesCommand() string {
 
 // checkoutOnlyHere prints, for the checkout at $tree, the changed files of a
 // linked worktree under its own path, and what git ignores there with the
-// checkout's zerops.yaml. Three ignored entries are not printed: a symlink, a
-// linked worktree of the same repository, and an env file whose every line
-// stands elsewhere (envStandsElsewhere). A folder that holds such a worktree is
+// checkout's zerops.yaml. Four ignored entries are not printed: a symlink, an
+// empty folder, a linked worktree of the same repository, and an env file whose
+// every line stands elsewhere (envStandsElsewhere). A folder that holds such a worktree is
 // printed as what stands in it beside the worktree.
 const checkoutOnlyHere = `
 gitdir=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" rev-parse --absolute-git-dir) || exit 1
@@ -80,7 +82,7 @@ own() (
 	at=$tree/${1%/}
 	case "$nl$worktrees$nl" in
 		*"$nl$at$nl"*)
-			[ "$(GIT_OPTIONAL_LOCKS=0 git -C "$at" rev-parse --path-format=absolute --git-common-dir)" != "$common" ] || exit 0;;
+			[ "$(GIT_OPTIONAL_LOCKS=0 git -C "$at" rev-parse --path-format=absolute --show-toplevel --git-common-dir)" != "$at$nl$common" ] || exit 0;;
 		*"$nl$at/"*)
 			[ -r "$at" ] && [ -x "$at" ] || { echo "$at cannot be opened" >&2; exit 1; }
 			for child in "$at"/* "$at"/.[!.]* "$at"/..?*; do
@@ -90,6 +92,7 @@ own() (
 			exit 0;;
 	esac
 	[ ! -L "$at" ] || exit 0
+	if [ -d "$at" ] && names=$(ls -A "$at" 2>/dev/null) && [ -z "$names" ]; then exit 0; fi
 	case "${at##*/}" in .env | .env.*) ! elsewhere "$at" || exit 0;; esac
 	printf '!! %s\n' "$1"
 )
@@ -104,13 +107,14 @@ done`
 
 // envStandsElsewhere defines elsewhere, which succeeds for an env file that
 // holds nothing of its own: each line is empty, stands in a tracked env file
-// beside it, or sets a value the container's environment has. It prints
+// beside it, or sets a variable the container's environment has to its value
+// there: the same value under another name is a mapping only the file holds. It prints
 // nothing of the file, and a file it cannot read holds something.
 const envStandsElsewhere = `
 elsewhere() {
 	{ GIT_OPTIONAL_LOCKS=0 git -C "${1%/*}" grep -h '' -- ':(glob)*env*'; echo '@@ copy'; cat "$1" && printf '\n@@ end\n'; } 2>/dev/null | awk '
 		{ sub(/\r$/, ""); sub(/^[ \t]+/, ""); sub(/[ \t]+$/, "") }
-		!copy && $0 == "@@ copy" { copy = 1; for (k in ENVIRON) if (7 < length(ENVIRON[k])) live[ENVIRON[k]] = 1; next }
+		!copy && $0 == "@@ copy" { copy = 1; next }
 		!copy { known[$0] = 1; next }
 		$0 == "@@ end" { whole = 1; next }
 		$0 == "" || $0 in known { next }
@@ -119,7 +123,7 @@ elsewhere() {
 			if (match($0, /^[A-Za-z_][A-Za-z0-9_]*=/)) {
 				key = substr($0, 1, RLENGTH - 1); value = substr($0, RLENGTH + 1)
 				if (value ~ /^".*"$/ || value ~ /^\047.*\047$/) value = substr(value, 2, length(value) - 2)
-				if (value == "" || value in live || (key in ENVIRON && ENVIRON[key] == value)) next
+				if (key in ENVIRON && ENVIRON[key] == value) next
 			}
 			own = 1
 		}
@@ -185,11 +189,19 @@ func parseUnsavedWork(out string) unsavedWork {
 	return w
 }
 
+// isEnvFile: what an env file holds is read line by line (envStandsElsewhere),
+// also where a build command writes one.
+func isEnvFile(p string) bool {
+	base := path.Base(p)
+	return base == ".env" || strings.HasPrefix(base, ".env.")
+}
+
 // madeAgain reports whether an install, a build or a tool writes the ignored
 // entry again.
 func madeAgain(entry string, built []string) bool {
 	p := strings.TrimSuffix(strings.Trim(entry, `"`), "/")
 	return slices.Contains(built, p) ||
+		!strings.Contains(p, "/") && strings.HasSuffix(p, ".log") ||
 		slices.ContainsFunc(strings.Split(p, "/"), func(name string) bool { return slices.Contains(madeNames, name) }) ||
 		slices.ContainsFunc(madeFolders, func(folder string) bool { return strings.Contains("/"+p+"/", "/"+folder+"/") }) ||
 		slices.ContainsFunc(madeSuffixes, func(suffix string) bool { return strings.HasSuffix(p, suffix) })
@@ -254,7 +266,7 @@ func builtPaths(body string) []string {
 		}
 		for _, named := range names {
 			named, _, _ = strings.Cut(named, "~")
-			if named = path.Clean(strings.TrimRight(named, "/*")); named != "." && !path.IsAbs(named) {
+			if named = path.Clean(strings.TrimRight(named, "/*")); named != "." && !path.IsAbs(named) && !isEnvFile(named) {
 				paths = append(paths, named)
 			}
 		}

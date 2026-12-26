@@ -13,6 +13,7 @@ import (
 // witness: internal/ops/lease_only_here.go | w.ignored = append(w.ignored, entry) → _ = entry
 // witness: internal/ops/lease_only_here.go | w.stashes = append(w.stashes, stash) → _ = stash
 // witness: internal/ops/lease_only_here.go | if madeAgain(entry, built) { → if madeAgain(entry, built) && false {
+// witness: internal/ops/lease_only_here.go | !path.IsAbs(named) && !isEnvFile(named) → !path.IsAbs(named)
 func TestLeaseStatus_LPOnlyHere_NamesWhatNoBranchHolds(t *testing.T) {
 	t.Parallel()
 	yaml := func(lines ...string) []string {
@@ -31,6 +32,7 @@ func TestLeaseStatus_LPOnlyHere_NamesWhatNoBranchHolds(t *testing.T) {
 		{name: "what an install, a build or a tool writes again",
 			here: append(yaml("zerops:", "  - setup: app", "    build:", "      cache: true", "      deployFiles: dist-app/~",
 				"      buildCommands:", "        - echo \"window.API_URL='$API_URL'\" > config.js"),
+				"!! apps/api/.pnp.cjs", "!! tmp/pids/server.pid", "!! apps/api/log/", "!! server.log",
 				"!! node_modules/", "!! packages/ui/dist/", "!! apps/web/next-env.d.ts", "!! dist-app/", "!! config.js", "!! storage/logs/app.log", "!! storage/framework/views/a.php", "!! .gradle/", "!! tsconfig.tsbuildinfo"),
 			status: []string{goes}, refusal: []string{"nothing unsaved)"}, banned: "would lose"},
 		{name: "uploads", here: []string{"@@ tree ", "!! node_modules/", "!! uploads/"},
@@ -47,6 +49,8 @@ func TestLeaseStatus_LPOnlyHere_NamesWhatNoBranchHolds(t *testing.T) {
 			status: []string{"git ignores: public/uploads/"}, refusal: []string{"git ignores: public/uploads/"}, guard: []string{"public/uploads/"}, banned: "nothing unsaved"},
 		{name: "one checkout's zerops.yaml says nothing of another's", here: append(append(yaml("zerops:", "  - setup: app", "    build:", "      deployFiles: site/~"), "!! site/"), "@@ tree /side", "!! site/"),
 			status: []string{"1 file or folder git ignores: /side/site/"}, refusal: []string{"/side/site/"}, guard: []string{"/side/site/"}, banned: "nothing unsaved"},
+		{name: "an env file a build command writes", here: append(yaml("zerops:", "  - setup: app", "    build:", "      buildCommands:", "        - echo KEY=$KEY > .env"), "!! .env"),
+			status: []string{"git ignores: .env", "never goes into git"}, refusal: []string{"git ignores: .env"}, guard: []string{".env", "zerops_env"}, banned: "nothing unsaved"},
 		{name: "a zerops.yaml that does not parse", here: append(yaml("zerops: ["), "!! dist/", "!! data/"),
 			status: []string{"1 file or folder git ignores: data/"}, refusal: []string{"1 file or folder git ignores: data/"}, guard: []string{"data/"}, banned: "dist"},
 	} {

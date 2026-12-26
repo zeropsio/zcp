@@ -1227,6 +1227,7 @@ func TestImport_IMPoolBearer_AMateWritesTheBearerOfEachPoolItCreates(t *testing.
 // witness: internal/ops/import.go | values, hasProject, err := takeProjectBlock(doc) → values, hasProject, err := takeProjectBlock(doc); _, _ = values.write(ctx, client, projectID)
 // witness: internal/ops/import.go | 			if keys[k] { → 			if false {
 // witness: internal/ops/import.go | 		return nil, withNote(err, written) → 		return nil, err
+// witness: internal/ops/import.go | may be written already: "+strings.Join(keys, ", ") → "
 func TestImport_IMProjectLast_ARefusedImportWritesNoProjectValue(t *testing.T) {
 	t.Parallel()
 	const project = "project:\n  vault:\n    MAIL_HOST: mailpit\n"
@@ -1234,6 +1235,7 @@ func TestImport_IMProjectLast_ARefusedImportWritesNoProjectValue(t *testing.T) {
 	for _, tt := range []struct {
 		name, content string
 		answer        error // what Zerops answers the import with
+		refused       error // what Zerops answers a project value with
 		want          []string
 		written       int
 	}{
@@ -1241,12 +1243,17 @@ func TestImport_IMProjectLast_ARefusedImportWritesNoProjectValue(t *testing.T) {
 		{name: "a key set in both fields", content: project + "  envVariables:\n    MAIL_HOST: other\n" + api, want: []string{"sets MAIL_HOST twice"}},
 		{name: "an import Zerops refuses", content: project + api, answer: platform.NewPlatformError(platform.ErrAPIError, "mode is not valid", ""),
 			want: []string{"mode is not valid", "already written: MAIL_HOST"}, written: 1},
+		{name: "a project value Zerops refuses", content: project + api, refused: platform.NewPlatformError(platform.ErrAPIError, "key is not valid", ""),
+			want: []string{"key is not valid", "may be written already: MAIL_HOST"}, written: 1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			mock := importMock()
 			if tt.answer != nil {
 				mock = mock.WithError("ImportServices", tt.answer)
+			}
+			if tt.refused != nil {
+				mock = mock.WithError("CreateProjectEnv", tt.refused)
 			}
 			_, err := Import(context.Background(), mock, "proj-1", tt.content, "", false, "")
 			if err == nil {
