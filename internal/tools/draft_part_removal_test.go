@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"testing"
@@ -258,5 +259,85 @@ func TestDraftTierRepair_NPDropAsked_KeepingAPartWhoseSetupTheCodeDropsSaysWhatI
 
 	if len(lines) != 1 || !strings.Contains(lines[0], `the branch: removed it, as this change's code drops the setup "press" it builds: with main's, every release is refused`) {
 		t.Errorf("lines = %q, want what keeping main's press costs said with the question", lines)
+	}
+}
+
+// Another Draft landed the part shop, its setup and its tier entries, after
+// this one left main.
+//
+// witness: internal/tools/draft_part_removal.go | return left != nil && left.FindEntry(setup) == nil → return left != nil && false
+func TestCarryDroppedParts_NPLandedSince_APartAnotherDraftLandedMeanwhileStays(t *testing.T) {
+	t.Parallel()
+	lab, hqc, draft, head, bodies := takeOutLab(t)
+	appURL, err := hqc.RepoURL(labApp, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lab.hq.landOnMain("app", map[string]string{"zerops.yaml": takeOutZeropsYAML + "  - setup: shop\n    run:\n      start: zsc noop --silent\n"})
+	landed := map[string]string{}
+	for path, body := range bodies {
+		landed[path] = body + "  - hostname: shop\n    type: nodejs@22\n    buildFromGit: " + appURL + "\n    zeropsSetup: shop\n"
+	}
+	lab.hq.landOnMain(hq.RecipeRepo, landed)
+
+	removal, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Take press out", "take-press", map[string]string{"app": head})
+
+	if err != nil || removal.head == "" {
+		t.Fatalf("removal = %+v, %v; want press taken out", removal, err)
+	}
+	for _, path := range hq.RecipeTierPaths {
+		if body := lab.fileAt(hq.RecipeRepo, "refs/heads/take-press", path); !strings.Contains(body, "hostname: shop\n") || strings.Contains(body, "zeropsSetup: press\n") {
+			t.Errorf("%s on the Draft's branch =\n%s\nwant shop as main holds it, and no press", path, body)
+		}
+	}
+}
+
+// witness: internal/tools/draft_part_removal.go | !strings.HasPrefix(commit.Message, takeOutTitle) || → !strings.HasPrefix(commit.Message, takeOutTitle) && false ||
+// witness: internal/tools/draft_part_removal.go | back[pools[r.Hostname]] = true → back[""] = true
+func TestCarryDroppedParts_NPGivenBack_APartWhoseSetupsComeBackIsInTheTiersAgain(t *testing.T) {
+	t.Parallel()
+	lab, hqc, draft, head, bodies := takeOutLab(t)
+	entries := ""
+	handOver := func(what string) draftRemoval {
+		heads := map[string]string{"app": head}
+		if entries != "" {
+			heads[hq.RecipeRepo] = entries
+		}
+		removal, err := carryDroppedParts(t.Context(), hqc, lab.stateDir, labApp, draft.Change.Number, "Take press out", "take-press", heads)
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		entries = cmp.Or(removal.head, entries)
+		return removal
+	}
+	handOver("the removal")
+
+	head = lab.hq.pushBranch("app", "take-press", "take-press", map[string]string{"zerops.yaml": takeOutZeropsYAML})
+	back := handOver("the setups back")
+
+	for path, held := range bodies {
+		body := lab.fileAt(hq.RecipeRepo, "refs/heads/take-press", path)
+		for _, host := range bundle.TierHostnames(held) {
+			if !bundle.TierListsService(body, host) {
+				t.Errorf("%s on the Draft's branch lacks %s, whose setup its code declares again (said %q):\n%s", path, host, back.line, body)
+			}
+		}
+		if !zcpsTier(body) {
+			t.Errorf("%s on the Draft's branch lost zcp's mark:\n%s", path, body)
+		}
+	}
+	if !strings.Contains(back.line, "press") || strings.Contains(back.line, "production") {
+		t.Errorf("line = %q, want press said given back", back.line)
+	}
+
+	// A person takes it out of Stage by hand: that stands.
+	stage := hq.RecipeTierPaths[hq.RecipeTierStage]
+	byHand, err := bundle.RemoveTierService(lab.fileAt(hq.RecipeRepo, "refs/heads/take-press", stage), "press")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries = lab.hq.pushBranch(hq.RecipeRepo, "take-press", "take-press", map[string]string{stage: byHand})
+	if again := handOver("a person's own edit"); again.head != "" {
+		t.Errorf("the hand-over wrote %+v over what a person took out", again)
 	}
 }

@@ -663,7 +663,7 @@ func mainLine(line hq.Line, key string) (constant, read bool) {
 	if configFile.MatchString(line.File) || environmentWord.MatchString(line.Text) {
 		return false, true
 	}
-	named := "(?:" + bundle.RuntimeLiftPrefix + ")?" + regexp.QuoteMeta(key) + `\b['"]?\s*`
+	named := regexp.QuoteMeta(key) + `\b['"]?\s*`
 	fixed := regexp.MustCompile(`\b` + named + "(:?\\s*\\w+\\s*)?(=>|:=|=|:)\\s*['\"`\\d]|\\bdefine\\(\\s*['\"]" + named + ",")
 	return fixed.MatchString(line.Text), false
 }
@@ -842,7 +842,8 @@ func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo 
 		return err
 	}
 	defer scratch.Close()
-	// A build has a variable of its service under the lifted name alone.
+	// A build has a variable of its service under the lifted name alone
+	// (bundle.BuildLifts).
 	var words, hosts []string
 	for _, key := range keys {
 		if host, service := strings.CutPrefix(key, serviceReadPrefix); service {
@@ -856,15 +857,8 @@ func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo 
 		if err != nil {
 			return nil, err
 		}
-		for _, key := range keys {
-			for line := range named[bundle.RuntimeLiftPrefix+key] {
-				if named[key] == nil {
-					named[key] = map[hq.Line]bool{}
-				}
-				named[key][line] = true
-			}
-		}
-		if len(hosts) == 0 {
+		lifted := slices.ContainsFunc(keys, func(key string) bool { return len(named[bundle.RuntimeLiftPrefix+key]) > 0 })
+		if len(hosts) == 0 && !lifted {
 			return named, nil
 		}
 		files, err := scratch.SetupFiles(ctx, rev)
@@ -872,6 +866,18 @@ func (n draftNames) read(ctx context.Context, comp groupRecipeComposition, repo 
 			return nil, err
 		}
 		for file, body := range files {
+			lifts := bundle.BuildLifts(body)
+			for _, key := range keys {
+				for line := range named[bundle.RuntimeLiftPrefix+key] {
+					if line.File != file || !lifts[key] {
+						continue
+					}
+					if named[key] == nil {
+						named[key] = map[hq.Line]bool{}
+					}
+					named[key][line] = true
+				}
+			}
 			read := bundle.ServicesRead(body, slices.Concat(n.services, hosts))
 			for _, host := range hosts {
 				if !read[host] {

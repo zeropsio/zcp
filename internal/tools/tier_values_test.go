@@ -324,3 +324,89 @@ func mustJSON(t *testing.T, text string) string {
 	}
 	return string(b)
 }
+
+// refusedOnce is a client whose first write of a service's variable is stored
+// nowhere and answers nothing.
+type refusedOnce struct {
+	*platform.Mock
+	asked bool
+}
+
+func (c *refusedOnce) CreateServiceEnvVar(ctx context.Context, serviceID, key, content string, sensitive bool) (*platform.Process, error) {
+	if !c.asked {
+		c.asked = true
+		return nil, &platform.PlatformError{Code: platform.ErrNetworkError, Message: "connection reset"}
+	}
+	return c.Mock.CreateServiceEnvVar(ctx, serviceID, key, content, sensitive)
+}
+
+// movedWaiting is a project whose stage apistage runs main, whose zerops.yaml
+// still gives KEEP, while TOKEN and KEEP of the tier waited for that version;
+// HQ answers the tier as tier.
+func movedWaiting(t *testing.T, tier string) (mock *platform.Mock, d devGitDeps, read hq.MateRead, values tierValues) {
+	t.Helper()
+	main, group := strings.Repeat("c", 40), strings.Repeat("4", 40)
+	svc := runsTestService("apistage", 3000, "v-main")
+	svc.ProjectID = "project"
+	svc.ServiceStackTypeInfo = platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER", ServiceStackTypeVersionName: "nodejs@22"}
+	versions := []platform.AppVersionEvent{{ID: "v-main", ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + main}}
+	mock = platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithServices([]platform.ServiceStack{svc}).WithService(&svc).
+		WithServiceEnv(svc.ID, []platform.ServiceEnvVar{{ID: "yaml", Key: "KEEP", Content: "yaml", Type: platform.ServiceEnvUser}}).
+		WithAppVersionUserData("v-main", []platform.ServiceEnvVar{{Key: "KEEP", Content: "yaml"}}).
+		WithServiceAppVersions(svc.ID, versions).WithAppVersionEvents(versions).
+		WithProcess(&platform.Process{ID: "proc-envset-" + svc.ID, Status: platform.ProcessStatusFinished}).
+		WithProcess(&platform.Process{ID: "proc-restart-" + svc.ID, Status: platform.ProcessStatusFinished})
+	meta := runsTestPair("api", "", "")
+	meta.Stages = []topology.StageRef{{Hostname: svc.Name, SetupName: "api"}}
+	stateDir := t.TempDir()
+	if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
+		t.Fatal(err)
+	}
+	d = devGitDeps{client: mock, stateDir: stateDir, httpClient: checkLogDoer(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path != "/api/mate/recipe/mate" {
+			return previewTestRefusal(http.StatusNotFound, "{}"), nil
+		}
+		return previewTestAnswer(tier), nil
+	}), rt: runtime.Info{ProjectID: "project",
+		HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
+	app := "app"
+	read = hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}, {Name: hq.RecipeRepo, MainHead: &group}}})
+	return mock, d, read, tierValues{head: strings.Repeat("3", 40),
+		tier:  "services:\n  - hostname: apistage\n    type: nodejs@22\n    vault:\n      TOKEN: new\n      KEEP: new\n",
+		moved: map[string]movedValues{svc.Name: {version: "v-old", keys: []string{"TOKEN", "KEEP"}}}}
+}
+
+// witness: internal/tools/tier_values.go | v.head, v.tier, v.moved = "", "", nil → _ = v.tier
+func TestPreviewPass_MRValuesGone_AVariableOfATierTakenAwayIsWrittenNowhere(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		mock, d, read, values := movedWaiting(t, `{"state":"absent"}`)
+
+		end := previewMainsPass(t.Context(), d, read, &values, nil)
+
+		if set := mock.CallCount("CreateServiceEnvVar"); set != 0 || !slices.Equal(end.done, []string{"apistage"}) {
+			t.Errorf("wrote %d variables of a tier main no longer holds, brought %q to main; want none, and apistage (said %q, unread %q)", set, end.done, end.lines, end.unread)
+		}
+	})
+}
+
+// witness: internal/tools/tier_values.go | 	case err != nil: → 	case err != nil && len(done.Waiting) == 0:
+// witness: internal/tools/preview_pass.go | return slices.Contains(left, name) → return false && slices.Contains(left, name)
+func TestPreviewPass_MRValuesAgain_AMovedVariableWhoseWriteWasLostIsTriedAgain(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		mock, d, read, values := movedWaiting(t, "")
+		d.client = &refusedOnce{Mock: mock}
+		values.mains = "api " + strings.Repeat("c", 40) + "\n" + hq.RecipeRepo + " " + strings.Repeat("4", 40) + "\n"
+
+		end := previewMainsPass(t.Context(), d, read, &values, nil)
+
+		if len(end.done) != 0 || len(end.unread) == 0 || !slices.Equal(values.moved["apistage"].keys, []string{"TOKEN", "KEEP"}) {
+			t.Fatalf("after the lost write done %q, unread %q, waiting %q; want apistage asked again with both", end.done, end.unread, values.moved)
+		}
+		end = previewMainsPass(t.Context(), d, read, &values, end.done)
+		if set := mock.CallCount("CreateServiceEnvVar"); set != 1 || !slices.Equal(end.done, []string{"apistage"}) || mock.CallCount("RestartService") == 0 {
+			t.Errorf("TOKEN was stored %d times, apistage restarted %d times, brought %q to main; want it stored once and apistage started with it (said %q, unread %q)", set, mock.CallCount("RestartService"), end.done, end.lines, end.unread)
+		}
+	})
+}

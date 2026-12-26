@@ -499,9 +499,10 @@ func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead, value
 	if services, err = ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID); err != nil {
 		return end.failed(fmt.Errorf("could not read the project's services for the variables main moved to the application's recipe: %w", err))
 	}
-	added, gained, err := values.addMoved(ctx, d, services)
+	added, gained, left, err := values.addMoved(ctx, d, services)
 	end.lines = append(end.lines, added...)
 	if err != nil {
+		end.done = slices.DeleteFunc(end.done, func(name string) bool { return slices.Contains(left, name) })
 		end = end.failed(fmt.Errorf("could not add the variables main moved to the application's recipe: %w", err))
 	}
 	if len(gained) == 0 {

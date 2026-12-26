@@ -2,6 +2,7 @@ package bundle
 
 import (
 	"maps"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -16,6 +17,41 @@ import (
 
 // RuntimeLiftPrefix is how a build names one of the runtime's own variables.
 const RuntimeLiftPrefix = "RUNTIME_"
+
+// liftedName is a lifted name as a build's command or variable spells it.
+var liftedName = regexp.MustCompile(`\b` + RuntimeLiftPrefix + `([A-Za-z0-9_]+)`)
+
+// BuildLifts is the runtime's own variables the build section of any setup of
+// a zerops.yaml names lifted. Elsewhere such a name is a variable of its own.
+// A body that does not parse lifts none.
+func BuildLifts(body string) map[string]bool {
+	lifts := map[string]bool{}
+	var doc struct {
+		Zerops []struct {
+			Build yaml.Node `yaml:"build"`
+		} `yaml:"zerops"`
+	}
+	if yaml.Unmarshal([]byte(body), &doc) != nil {
+		return lifts
+	}
+	var walk func(node *yaml.Node)
+	walk = func(node *yaml.Node) {
+		if node.Kind == yaml.ScalarNode {
+			for _, name := range liftedName.FindAllStringSubmatch(node.Value, -1) {
+				lifts[name[1]] = true
+			}
+		}
+		for i, child := range node.Content {
+			if node.Kind != yaml.MappingNode || i%2 == 1 {
+				walk(child)
+			}
+		}
+	}
+	for _, setup := range doc.Zerops {
+		walk(&setup.Build)
+	}
+	return lifts
+}
 
 // BuildReadValues returns the values a zerops.yaml's build reads for setup
 // ("" for every setup): each of its build.envVariables — with those of the

@@ -68,6 +68,7 @@ func (v *tierValues) bring(ctx context.Context, d devGitDeps, read hq.MateRead, 
 		}
 	}
 	if !recipe {
+		*v = tierValues{}
 		return nil, standsOnNoTier(d.stateDir)
 	}
 	if mains.String() == v.mains {
@@ -101,7 +102,12 @@ func (v *tierValues) try(ctx context.Context, d devGitDeps, hqc hq.Client, servi
 	if err != nil {
 		return nil, fmt.Errorf("read the application's tier: %w", err)
 	}
-	if tier.State != hq.RecipePresent || tier.MainHead == v.head {
+	if tier.State != hq.RecipePresent {
+		// What the tier declared and a service still waited for went with it.
+		v.head, v.tier, v.moved = "", "", nil
+		return nil, nil
+	}
+	if tier.MainHead == v.head {
 		return nil, nil
 	}
 	// A value of the tier may read a service that came with it, so the
@@ -137,25 +143,27 @@ func (v *tierValues) try(ctx context.Context, d devGitDeps, hqc hq.Client, servi
 }
 
 // addTo gives svc the tier's variables it lacks, of only alone when it names
-// any, and keeps in moved those its running version still gives. gained is
-// whether it stored one.
+// any, and keeps in moved those its running version still gives; after an error
+// moved stays as it was, to be tried again. gained is whether it stored one.
 func (v *tierValues) addTo(ctx context.Context, d devGitDeps, svc platform.ServiceStack, only []string) (line string, gained bool, err error) {
 	done, err := ops.AddTierServiceVariables(ctx, gainingClient{d.client, gainedIn(d.stateDir), []string{svc.Name}}, d.rt.ProjectID, v.tier, svc, only)
 	if len(done.Added) > 0 {
 		line = "added the variables " + strings.Join(done.Added, ", ") + ", which the application's recipe declares, to " + svc.Name
 	}
 	switch {
+	case err != nil:
 	case len(done.Waiting) > 0:
 		v.moved[svc.Name] = movedValues{version: runningVersionID(svc), keys: done.Waiting}
-	case err == nil:
+	default:
 		delete(v.moved, svc.Name)
 	}
 	return line, len(done.Added) > 0, err
 }
 
 // addMoved gives each of services that runs another version since the
-// variables that waited for one, and names the services that gained any.
-func (v *tierValues) addMoved(ctx context.Context, d devGitDeps, services []platform.ServiceStack) (lines, gained []string, err error) {
+// variables that waited for one, and names the services that gained any, and
+// those left for the next try, which restarts them.
+func (v *tierValues) addMoved(ctx context.Context, d devGitDeps, services []platform.ServiceStack) (lines, gained, unread []string, err error) {
 	for _, svc := range services {
 		moved, waits := v.moved[svc.Name]
 		if !waits || moved.version == runningVersionID(svc) {
@@ -163,11 +171,16 @@ func (v *tierValues) addMoved(ctx context.Context, d devGitDeps, services []plat
 		}
 		line, added, failed := v.addTo(ctx, d, svc, moved.keys)
 		if added {
-			lines, gained = append(lines, line), append(gained, svc.Name)
+			lines = append(lines, line)
 		}
-		err = errors.Join(err, failed)
+		switch {
+		case failed != nil:
+			unread, err = append(unread, svc.Name), errors.Join(err, failed)
+		case added:
+			gained = append(gained, svc.Name)
+		}
 	}
-	return lines, gained, err
+	return lines, gained, unread, err
 }
 
 func runningVersionID(svc platform.ServiceStack) string {

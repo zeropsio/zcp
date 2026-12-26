@@ -31,6 +31,7 @@ import (
 // repository, which joins the Draft. One Merge then lands both. An entry only
 // that branch holds goes too once the Draft's code does not declare its setup:
 // the Draft, or one it includes, added the part and it was taken out again.
+// What an earlier hand-over removed comes back with its setup (restoredTier).
 
 // draftRemoval is what a hand-over wrote for the parts its Draft takes out:
 // the commit on the Draft's branch in the recipe repository ("" when
@@ -75,7 +76,7 @@ func carryDroppedParts(ctx context.Context, hqc hq.Client, stateDir, appID strin
 		return removalUnread("the recipe repository", err), nil
 	}
 	defer gs.Close()
-	main, found, err := gs.FetchTip(ctx, hqBase)
+	main, found, err := gs.Fetch(ctx, hqBase)
 	if err != nil {
 		return removalUnread("the recipe repository's "+hqBase, err), nil
 	}
@@ -83,7 +84,7 @@ func carryDroppedParts(ctx context.Context, hqc hq.Client, stateDir, appID strin
 		return draftRemoval{}, nil
 	}
 	base := main
-	head, onBranch, err := gs.FetchTip(ctx, branch)
+	head, onBranch, err := gs.Fetch(ctx, branch)
 	if err != nil {
 		return removalUnread("the branch "+branch+" of the recipe repository", err), nil
 	}
@@ -108,11 +109,14 @@ func carryDroppedParts(ctx context.Context, hqc hq.Client, stateDir, appID strin
 		}
 		return removalUnread("the recipe repository's join", err), nil
 	}
-	why := "Remove what the Draft takes out from the app's environments\n\n"
-	if len(named) > 0 {
-		why += fmt.Sprintf("The Draft drops the setups %s, which these services build.", strings.Join(named, "; "))
-	} else {
-		why += "The Draft's code does not declare the setups these services build."
+	var why string
+	switch {
+	case len(edits.mains)+len(edits.drafts) == 0:
+		why = "Give back the parts the Draft's code declares again"
+	case len(named) > 0:
+		why = takeOutTitle + fmt.Sprintf("\n\nThe Draft drops the setups %s, which these services build.", strings.Join(named, "; "))
+	default:
+		why = takeOutTitle + "\n\nThe Draft's code does not declare the setups these services build."
 	}
 	commit, err := pushDraftCommit(ctx, gs, base, branch, edits.files, zcpTierMessage(why))
 	if err != nil {
@@ -126,14 +130,24 @@ func carryDroppedParts(ctx context.Context, hqc hq.Client, stateDir, appID strin
 	if len(edits.drafts) > 0 {
 		said = append(said, fmt.Sprintf("The Draft's code no longer declares the setups of services only %q of the recipe repository %q named: zcp removed them there (%s). No environment had them.", branch, hq.RecipeRepo, strings.Join(edits.drafts, "; ")))
 	}
+	if len(edits.restored) > 0 {
+		said = append(said, fmt.Sprintf("The Draft's code declares again the setups of services zcp had removed on %q of the recipe repository %q: zcp gave them back there (%s).", branch, hq.RecipeRepo, strings.Join(edits.restored, "; ")))
+	}
 	return draftRemoval{head: commit, line: strings.Join(said, " ") + line}, nil
 }
 
+// takeOutTitle titles each commit that removes what a Draft's code takes out,
+// by which a later hand-over tells such a removal from a person's or the
+// agent's (restoredTier).
+const takeOutTitle = "Remove what the Draft takes out from the app's environments"
+
 // draftSetups is what a Draft's code in one repository makes of its setups.
 type draftSetups struct {
-	// dropped are the setups main declares and the Draft does not.
+	// dropped are the setups main declares and declared where the Draft left
+	// it, and the Draft does not.
 	dropped []string
-	// declares is the Draft's zerops file, nil for none.
+	// declares is the Draft's zerops file, empty for none and nil for one that
+	// does not read.
 	declares *ops.ZeropsYmlDoc
 }
 
@@ -150,10 +164,16 @@ func (d draftSetups) takesOut(r bundle.HeldRuntime, onMain []bundle.HeldRuntime)
 	return !held && d.declares != nil && d.declares.FindEntry(r.SetupName) == nil, false
 }
 
-// readDraftSetups reads repo's setups at head, on branch, beside main's. Every
-// one main declares is dropped where the branch has no zerops file. A main
-// with no zerops file that reads, or a branch whose file does not read, drops
-// nothing: the Accept build refuses that file.
+// declared reports whether the Draft's code declares the setup of r.
+func (d draftSetups) declared(r bundle.HeldRuntime) bool {
+	return d.declares != nil && d.declares.FindEntry(r.SetupName) != nil
+}
+
+// readDraftSetups reads repo's setups at head, on branch, beside main's. A
+// branch with no zerops file declares none; a main with no zerops file that
+// reads, or a branch whose file does not read, drops nothing: the Accept build
+// refuses that file. A setup main gained since the branch left it is another
+// Draft's work, no drop of this one's.
 func readDraftSetups(ctx context.Context, hqc hq.Client, appID, repo, branch, head string) (draftSetups, error) {
 	scratch, err := hqc.OpenScratch(ctx, appID, repo)
 	if err != nil {
@@ -167,48 +187,67 @@ func readDraftSetups(ctx context.Context, hqc hq.Client, appID, repo, branch, he
 	if _, _, err := scratch.FetchTip(ctx, branch); err != nil {
 		return draftSetups{}, err
 	}
-	declared := &ops.ZeropsYmlDoc{}
+	var onMain, kept *ops.ZeropsYmlDoc
 	if found {
-		onMain, err := readSetupFiles(ctx, scratch, main)
+		if onMain, err = setupsAt(ctx, scratch, main); err != nil {
+			return draftSetups{}, err
+		}
+	}
+	if kept, err = setupsAt(ctx, scratch, head); err != nil || kept == nil {
+		return draftSetups{}, err
+	}
+	dropped := slices.DeleteFunc(onMain.SetupNames(), func(setup string) bool { return kept.FindEntry(setup) != nil })
+	if len(dropped) > 0 {
+		base, err := forkPoint(ctx, scratch, branch)
 		if err != nil {
 			return draftSetups{}, err
 		}
-		if doc, err := ops.ParseZeropsYmlContent([]byte(onMain.zeropsYaml), ""); onMain.zeropsYaml != "" && err == nil {
-			declared = doc
+		left, err := setupsAt(ctx, scratch, base)
+		if err != nil {
+			return draftSetups{}, err
 		}
+		dropped = slices.DeleteFunc(dropped, func(setup string) bool { return left != nil && left.FindEntry(setup) == nil })
 	}
-	held, err := readSetupFiles(ctx, scratch, head)
+	return draftSetups{dropped: dropped, declares: kept}, nil
+}
+
+// setupsAt is the zerops file rev holds: empty for none, nil for one that does
+// not read.
+func setupsAt(ctx context.Context, scratch *hq.Scratch, rev string) (*ops.ZeropsYmlDoc, error) {
+	held, err := readSetupFiles(ctx, scratch, rev)
 	if err != nil {
-		return draftSetups{}, err
+		return nil, err
 	}
-	if held.zeropsYaml == "" {
-		return draftSetups{dropped: declared.SetupNames()}, nil
-	}
-	kept, err := ops.ParseZeropsYmlContent([]byte(held.zeropsYaml), "")
+	doc, err := ops.ParseZeropsYmlContent([]byte(held.zeropsYaml), "")
 	if err != nil {
-		return draftSetups{}, nil
+		return nil, nil //nolint:nilerr,nilnil // a file that does not read is an answer, not a failed read
 	}
-	return draftSetups{
-		dropped:  slices.DeleteFunc(declared.SetupNames(), func(setup string) bool { return kept.FindEntry(setup) != nil }),
-		declares: kept,
-	}, nil
+	return doc, nil
 }
 
 // tierRemovals are the tier files with a Draft's parts taken out, by path;
 // the removals by tier of what main's tiers hold (mains) and of what only the
-// Draft's branch holds (drafts); and the tiers whose entries the edit cannot
-// read, which are left as they are.
+// Draft's branch holds (drafts); what an earlier removal took out and the
+// Draft's code declares again (restored); and the tiers whose entries the edit
+// cannot read, which are left as they are.
 type tierRemovals struct {
-	files                  map[string]string
-	mains, drafts, refused []string
+	files                            map[string]string
+	mains, drafts, restored, refused []string
 }
 
 // droppedTierEdits takes out of the tiers at base each service the Draft's
 // code (by its repository's address) takes out (draftSetups.takesOut), main
 // being the recipe's main, and on the AI Agent tier the dev pool pools pairs
-// with a removed stage.
+// with a removed stage; and gives back what restoredTier does.
 func droppedTierEdits(ctx context.Context, gs *hq.Scratch, main, base string, code map[string]draftSetups, pools map[string]string, place func(string) string) (tierRemovals, error) {
 	out := tierRemovals{files: map[string]string{}}
+	var commits []hq.BranchCommit
+	if base != main {
+		var err error
+		if commits, err = gs.CommitsSince(ctx, main, base); err != nil {
+			return tierRemovals{}, err
+		}
+	}
 	for _, path := range slices.Sorted(slices.Values(recipeTierPathList())) {
 		body, held, err := gs.File(ctx, base, path)
 		if err != nil {
@@ -248,7 +287,10 @@ func droppedTierEdits(ctx context.Context, gs *hq.Scratch, main, base string, co
 			}
 			mains, drafts = withPools(mains), withPools(drafts)
 		}
-		edited := body
+		edited, restored, err := restoredTier(ctx, gs, commits, path, body, code, pools, place)
+		if err != nil {
+			return tierRemovals{}, err
+		}
 		for _, host := range slices.Concat(mains, drafts) {
 			if edited, err = bundle.RemoveTierService(edited, host); err != nil {
 				out.refused = append(out.refused, fmt.Sprintf("%s: %v", tierTitle(path), err))
@@ -268,8 +310,67 @@ func droppedTierEdits(ctx context.Context, gs *hq.Scratch, main, base string, co
 		if len(drafts) > 0 {
 			out.drafts = append(out.drafts, removes(drafts))
 		}
+		if len(restored) > 0 {
+			out.restored = append(out.restored, fmt.Sprintf("%s: gives back %s", tierTitle(path), strings.Join(restored, ", ")))
+		}
 	}
 	return out, nil
+}
+
+// restoredTier is body, the tier at path on a Draft's branch, with each service
+// a commit of zcp's own removal took out of it (takeOutTitle) that the Draft's
+// code declares the setup of again, as it stood before, a stage with its dev
+// pool; and those services by hostname. commits are the branch's, newest first:
+// whoever took a service out last decides, so one a person or the agent took
+// out stays out.
+func restoredTier(ctx context.Context, gs *hq.Scratch, commits []hq.BranchCommit, path, body string, code map[string]draftSetups, pools map[string]string, place func(string) string) (edited string, restored []string, err error) {
+	edited = body
+	settled := map[string]bool{}
+	for _, commit := range commits {
+		if len(commit.Parents) == 0 {
+			continue
+		}
+		was, _, err := gs.File(ctx, commit.Parents[0], path)
+		if err != nil {
+			return "", nil, err
+		}
+		now, _, err := gs.File(ctx, commit.SHA, path)
+		if err != nil {
+			return "", nil, err
+		}
+		if was == now {
+			continue
+		}
+		out := slices.DeleteFunc(bundle.TierHostnames(was), func(host string) bool { return bundle.TierListsService(now, host) })
+		back := map[string]bool{}
+		for _, r := range bundle.HeldRuntimes(was, place) {
+			if !strings.HasPrefix(commit.Message, takeOutTitle) || !slices.Contains(out, r.Hostname) || settled[r.Hostname] || bundle.TierListsService(body, r.Hostname) {
+				continue
+			}
+			for url, setups := range code {
+				if topology.SameRepoURL(r.RepoURL, url) && setups.declared(r) {
+					back[r.Hostname] = true
+					back[pools[r.Hostname]] = true
+				}
+			}
+		}
+		before := was
+		for _, host := range out {
+			if back[host] && !settled[host] && !bundle.TierListsService(body, host) {
+				restored = append(restored, host)
+			} else if before, err = bundle.RemoveTierService(before, host); err != nil {
+				return "", nil, fmt.Errorf("%s: %w", tierTitle(path), err)
+			}
+			settled[host] = true
+		}
+		if len(back) > 0 {
+			var open []bundle.TierDispute
+			if edited, open = bundle.KeepTierEdits(edited, now, before, nil); len(open) > 0 {
+				return "", nil, fmt.Errorf("%s: %s could not be given back", tierTitle(path), open[0].Part)
+			}
+		}
+	}
+	return edited, restored, nil
 }
 
 // pairedPools is, by stage hostname, the dev pool each pool-keyed pair this

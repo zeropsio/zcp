@@ -87,34 +87,62 @@ func TestHandoverTiers_HCIncludes_OneMergeLandsAnIncludedPartsEntries(t *testing
 	}
 }
 
-// The included Draft adds the part site; this one, on top of it, takes it out.
+// The included Draft adds the part site; this one, on top of it, takes it out,
+// and then takes it back in.
 //
 // sentence: HC-INCLUDEOUT
 //
 // witness: internal/tools/draft_part_removal.go | len(named) == 0 && !entries { → len(named) == 0 && (entries || !entries) {
 func TestHandoverTiers_HCIncludeOut_AnIncludedPartTheDraftTakesOutIsInNoTier(t *testing.T) {
 	t.Parallel()
-	lab, hqc, state, heads := includesLab(t, "add-site")
-	heads["app"] = lab.hq.pushBranch("app", "page", "page", map[string]string{"zerops.yaml": "zerops:\n  - setup: api\n    run:\n      start: node index.js\n"})
-	if err := workflow.WriteServiceMeta(lab.stateDir, &workflow.ServiceMeta{Hostname: "sitepool", HQ: &workflow.HQRepoRef{AppID: labApp, Repo: "app"},
-		DevPool: &workflow.DevPoolRef{ServiceID: "svc-sitepool"}, Stages: []topology.StageRef{{Hostname: "sitestage", SetupName: "site"}}}); err != nil {
-		t.Fatal(err)
-	}
-	ask := &handoverAsk{Handover: true, Heads: heads}
+	for _, tc := range []struct{ name, zeropsYAML string }{
+		{"its setups gone", "zerops:\n  - setup: api\n    run:\n      start: node index.js\n"},
+		{"the whole file gone", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			lab, hqc, state, heads := includesLab(t, "add-site")
+			if err := workflow.WriteServiceMeta(lab.stateDir, &workflow.ServiceMeta{Hostname: "sitepool", HQ: &workflow.HQRepoRef{AppID: labApp, Repo: "app"},
+				DevPool: &workflow.DevPoolRef{ServiceID: "svc-sitepool"}, Stages: []topology.StageRef{{Hostname: "sitestage", SetupName: "site"}}}); err != nil {
+				t.Fatal(err)
+			}
+			handOver := func(zeropsYAML string) (carry draftCarry, tiers map[string]string) {
+				t.Helper()
+				heads["app"] = lab.hq.pushBranch("app", "page", "page", map[string]string{"zerops.yaml": zeropsYAML})
+				ask := &handoverAsk{Handover: true, Heads: heads}
+				carry, err := handoverTiers(t.Context(), hqc, ops.LeaseDeps{StateDir: lab.stateDir}, lab.hq.client(), runtime.Info{}, serverWork{},
+					changeTarget{AppID: labApp, Repo: "app"}, state, 2, "page", ask, nil)
+				if err != nil {
+					t.Fatalf("hand-over: %v", err)
+				}
+				tiers = map[string]string{}
+				for _, path := range hq.RecipeTierPaths {
+					tiers[path] = lab.fileAt(hq.RecipeRepo, ask.Heads[hq.RecipeRepo], path)
+				}
+				return carry, tiers
+			}
+			declared := lab.fileAt("app", "refs/heads/page", "zerops.yaml")
+			agent := hq.RecipeTierPaths[hq.RecipeTierMate]
 
-	_, err := handoverTiers(t.Context(), hqc, ops.LeaseDeps{StateDir: lab.stateDir}, lab.hq.client(), runtime.Info{}, serverWork{},
-		changeTarget{AppID: labApp, Repo: "app"}, state, 2, "page", ask, nil)
+			_, tiers := handOver(tc.zeropsYAML)
 
-	if err != nil {
-		t.Fatalf("hand-over: %v", err)
-	}
-	for _, path := range hq.RecipeTierPaths {
-		if body := lab.fileAt(hq.RecipeRepo, ask.Heads[hq.RecipeRepo], path); strings.Contains(body, "hostname: sitestage\n") || !strings.Contains(body, "hostname: apistage\n") {
-			t.Errorf("%s names the setup the Draft's code does not declare, or lost main's own:\n%s", path, body)
-		}
-	}
-	if body := lab.fileAt(hq.RecipeRepo, ask.Heads[hq.RecipeRepo], hq.RecipeTierPaths[hq.RecipeTierMate]); strings.Contains(body, "hostname: sitepool\n") {
-		t.Errorf("the AI Agent tier keeps the part's dev pool:\n%s", body)
+			for path, body := range tiers {
+				if strings.Contains(body, "hostname: sitestage\n") || path == agent && strings.Contains(body, "hostname: sitepool\n") {
+					t.Errorf("%s names the part the Draft's code does not declare:\n%s", path, body)
+				}
+				if tc.zeropsYAML != "" && !strings.Contains(body, "hostname: apistage\n") {
+					t.Errorf("%s lost main's own part:\n%s", path, body)
+				}
+			}
+
+			carry, tiers := handOver(declared)
+
+			for path, body := range tiers {
+				if !strings.Contains(body, "hostname: sitestage\n") || !strings.Contains(body, "hostname: apistage\n") || path == agent && !strings.Contains(body, "hostname: sitepool\n") {
+					t.Errorf("%s lacks a part the Draft's code declares again (said %q):\n%s", path, carry.line, body)
+				}
+			}
+		})
 	}
 }
 

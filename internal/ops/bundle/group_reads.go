@@ -159,44 +159,63 @@ func setupVariables(body, setup string) []setupVariable {
 	return out
 }
 
+// variableBlocks are the fields of a zerops.yaml and of a tier that hold
+// variables, whose values alone may be a service's address: in a command
+// `@redis/client` is a package and `redis:7` an image.
+var variableBlocks = map[string]bool{"envVariables": true, "envSecrets": true, "dotEnvSecrets": true, "vault": true}
+
 // ServicesRead is which of hosts the values of a YAML body read, a
-// zerops.yaml's or a tier's, in any of its fields. A body that does not parse
-// is read line by line.
+// zerops.yaml's or a tier's: by a variable of the service in any of its
+// fields, by its address in a variable's value. A body that does not parse is
+// read line by line, for the first alone.
 func ServicesRead(body string, hosts []string) map[string]bool {
 	read := map[string]bool{}
 	sr := newServiceReader(hosts)
-	add := func(value string) {
-		for _, host := range sr.hostsIn(value) {
+	add := func(hosts []string) {
+		for _, host := range hosts {
 			read[host] = true
 		}
 	}
 	var doc yaml.Node
 	if yaml.Unmarshal([]byte(body), &doc) != nil {
 		for line := range strings.SplitSeq(body, "\n") {
-			add(line)
+			add(sr.referencedIn(line))
 		}
 		return read
 	}
-	var walk func(node *yaml.Node)
-	walk = func(node *yaml.Node) {
-		if node.Kind == yaml.ScalarNode {
-			add(node.Value)
+	var walk func(node *yaml.Node, variable bool)
+	walk = func(node *yaml.Node, variable bool) {
+		switch {
+		case node.Kind == yaml.ScalarNode && variable:
+			add(sr.hostsIn(node.Value))
+		case node.Kind == yaml.ScalarNode:
+			add(sr.referencedIn(node.Value))
 		}
-		for _, child := range node.Content {
-			walk(child)
+		for i, child := range node.Content {
+			block := node.Kind == yaml.MappingNode && i%2 == 1 && variableBlocks[node.Content[i-1].Value]
+			walk(child, variable || block)
 		}
 	}
-	walk(&doc)
+	walk(&doc, false)
 	return read
+}
+
+// referencedIn is the hostnames one value reads by a variable of theirs.
+func (sr *serviceReader) referencedIn(value string) []string {
+	var hosts []string
+	for _, name := range parseDollarBraceRefs(value) {
+		if ref := longestHostPrefix(name, sr.refHosts); ref != "" {
+			hosts = append(hosts, sr.byRef[ref])
+		}
+	}
+	return hosts
 }
 
 // hostsIn is the hostnames one value reads, sorted.
 func (sr *serviceReader) hostsIn(value string) []string {
 	found := map[string]bool{}
-	for _, name := range parseDollarBraceRefs(value) {
-		if ref := longestHostPrefix(name, sr.refHosts); ref != "" {
-			found[sr.byRef[ref]] = true
-		}
+	for _, host := range sr.referencedIn(value) {
+		found[host] = true
 	}
 	for host, address := range sr.addresses {
 		if address.MatchString(value) {

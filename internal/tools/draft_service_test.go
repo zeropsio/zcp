@@ -99,11 +99,18 @@ func TestDraftValues_DVService_AManagedServiceTravelsWithTheDraftThatReadsIt(t *
 func TestDraftValues_DVServiceAddress_AServiceReadByItsAddressTravelsAlike(t *testing.T) {
 	t.Parallel()
 	lab, _ := newPartsLab(t)
-	lab.pushBranch("words", map[string]string{"zerops.yaml": strings.ReplaceAll(labZeropsYAMLReading("X"), "SECRET: ${X}", "CACHE_ENDPOINT: cache:6379")})
+	// A package and an image of the service's name are no address of it.
+	named := strings.ReplaceAll(labZeropsYAMLReading("X"), "    run:\n", "    build:\n      buildCommands:\n        - npm install @cache/client\n        - docker pull cache:7\n    run:\n")
+	lab.pushBranch("words", map[string]string{"zerops.yaml": named})
 	opened, text, isError := lab.openChangeFrom("words", "Keep the words")
 	if isError {
 		t.Fatal(text)
 	}
+	lab.handOverWith(recipeReconcileClient(labCache()))
+	if got := lab.hq.changeIn("appdev", opened.PullRequest).Body; strings.Contains(got, "Brings ") {
+		t.Errorf("description = %q, want no service named for a package and an image", got)
+	}
+	lab.pushBranch("words", map[string]string{"zerops.yaml": strings.ReplaceAll(named, "SECRET: ${X}", "CACHE_ENDPOINT: cache:6379")})
 
 	answer := lab.handOverWith(recipeReconcileClient(labCache()))
 
@@ -118,16 +125,23 @@ func TestDraftValues_DVServiceAddress_AServiceReadByItsAddressTravelsAlike(t *te
 }
 
 // witness: internal/tools/draft_values.go | words = append(words, key, bundle.RuntimeLiftPrefix+key) → words = append(words, key)
+// witness: internal/tools/draft_values.go | if line.File != file || !lifts[key] { → if line.File != file && !lifts[key] {
 func TestDraftValues_DVLifted_AVariableOnlyTheBuildReadsTravelsWithTheDraft(t *testing.T) {
 	t.Parallel()
 	lab, client := draftValuesLab(t)
 	built := strings.ReplaceAll(labZeropsYAMLReading("X"), "    run:\n      base: nodejs@22\n      envVariables:\n        SECRET: ${X}\n",
 		"    build:\n      base: nodejs@22\n      envVariables:\n        VITE_API_URL: ${RUNTIME_WORKER_URL}\n    run:\n      base: nodejs@22\n")
-	lab.pushBranch("words", map[string]string{"zerops.yaml": built + labWorkerSetup})
+	// Outside a build the lifted name is a variable of its own.
+	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("RUNTIME_WORKER_URL") + labWorkerSetup, "call.js": "fetch(process.env.RUNTIME_WORKER_URL)\n"})
 	opened, text, isError := lab.openChangeFrom("words", "Call the worker")
 	if isError {
 		t.Fatal(text)
 	}
+	lab.handOverWith(client)
+	if got := lab.hq.changeIn("appdev", opened.PullRequest).Body; strings.Contains(got, "WORKER_URL") {
+		t.Errorf("description = %q, want WORKER_URL left: no build reads it", got)
+	}
+	lab.pushBranch("words", map[string]string{"zerops.yaml": built + labWorkerSetup})
 
 	answer := lab.handOverWith(client)
 

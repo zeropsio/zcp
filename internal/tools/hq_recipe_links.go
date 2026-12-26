@@ -155,8 +155,9 @@ func recipeMainReads(ctx context.Context, comp groupRecipeComposition) (map[stri
 			return nil, err
 		}
 		for _, ref := range topology.FindEnvRefs(setup.ZeropsYAML) {
-			read[ref.Name], read[strings.TrimPrefix(ref.Name, bundle.RuntimeLiftPrefix)] = true, true
+			read[ref.Name] = true
 		}
+		maps.Copy(read, bundle.BuildLifts(setup.ZeropsYAML))
 	}
 	return read, nil
 }
