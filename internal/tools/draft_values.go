@@ -536,6 +536,21 @@ func (t valueTier) lacks() map[string][]string {
 	return lacks
 }
 
+// kept is what a person changed of the values zcp brought that this Mate's
+// composition holds no more, keyed as lacks.
+func (t valueTier) kept() map[string][]string {
+	kept := map[string][]string{}
+	for _, e := range slices.SortedFunc(maps.Keys(t.theirs), compareEntries) {
+		if !t.theirs[e] || e.key == "" || !bundle.TierHoldsValue(t.held, e.host, e.key) {
+			continue
+		}
+		if !slices.ContainsFunc([]string{t.main, t.bare, t.composed}, func(body string) bool { return bundle.TierHoldsValue(body, e.host, e.key) }) {
+			kept[e.host] = append(kept[e.host], e.key)
+		}
+	}
+	return kept
+}
+
 // draftNames is what code names of the keys main's tiers lack: newly those a
 // Draft names on a line that file holds neither on main nor where the Draft
 // left main (a constant main calls by the same name is no reading of it), atAll those it names anywhere,
@@ -646,9 +661,11 @@ func (d draftValues) names(ctx context.Context, comp groupRecipeComposition, tie
 		lacking[address.Key] = true
 	}
 	for _, tier := range tiers.of {
-		for _, keys := range tier.lacks() {
-			for _, key := range keys {
-				lacking[key] = true
+		for _, values := range []map[string][]string{tier.lacks(), tier.kept()} {
+			for _, keys := range values {
+				for _, key := range keys {
+					lacking[key] = true
+				}
 			}
 		}
 		for _, unset := range comp.tierToSet[tier.path] {
@@ -959,6 +976,9 @@ func (w *draftWrite) mendWords() string {
 // corrects there.
 func (w *draftWrite) tier(comp groupRecipeComposition, t valueTier, names draftNames) error {
 	values := t.lacks()
+	for host, keys := range t.kept() {
+		values[host] = append(values[host], keys...)
+	}
 	for host := range values {
 		values[host] = slices.DeleteFunc(values[host], func(key string) bool {
 			return !names.carries(t, host, key) || w.leaves(t, branchEntry{host, key})

@@ -467,6 +467,7 @@ func TestDraftValues_DVDevMain_AValueMainNamesAndTheDevHalfAloneHoldsIsSaid(t *t
 // hand-over after that leaves it, also one that changes the rest.
 //
 // witness: internal/tools/draft_values.go | now := state{value, held, !byZcp} → now := state{value, held, !byZcp && !placed}
+// witness: internal/tools/draft_values.go | kept[e.host] = append(kept[e.host], e.key) → _ = kept
 func TestDraftValues_DVKept_AValueAPersonChangedOnTheBranchStays(t *testing.T) {
 	t.Parallel()
 	lab, client := draftValuesLab(t)
@@ -500,6 +501,13 @@ func TestDraftValues_DVKept_AValueAPersonChangedOnTheBranchStays(t *testing.T) {
 	lab.pushBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("API_SHARED_SECRET")})
 	lab.handOverWith(client)
 	holds("after one that brings it back", "held")
+
+	client.(*platform.Mock).WithServiceEnv("svc-appstage", nil)
+	answer := lab.handOverWith(client).Message
+	holds("after one in a Mate that lacks the variable", "held")
+	if !strings.Contains(answer, "The Draft brings `API_SHARED_SECRET` and `WORKER_URL`") {
+		t.Errorf("answer = %q, want the person's value named as brought", answer)
+	}
 
 	lab.pushBranch("words", map[string]string{"worker.js": "\n"})
 	lab.handOverWith(client)
