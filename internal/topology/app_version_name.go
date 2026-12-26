@@ -40,9 +40,16 @@ func VersionBuiltFrom(name, commit string) bool {
 	if IsCommitID(name) {
 		return name == commit
 	}
+	short := VersionShortCommit(name)
+	return short != "" && strings.HasPrefix(commit, short)
+}
+
+// VersionShortCommit is the first seven characters of the commit a checkout
+// deploy's name carries, "" for every other name.
+func VersionShortCommit(name string) string {
 	label, short, ok := strings.Cut(name, " ")
-	if !ok || label == "" || len(short) != shortCommitLen {
-		return false
+	if !ok || label == "" || len(short) != shortCommitLen || strings.Trim(short, "0123456789abcdef") != "" {
+		return ""
 	}
-	return strings.HasPrefix(commit, short)
+	return short
 }

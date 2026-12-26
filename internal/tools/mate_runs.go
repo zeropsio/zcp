@@ -34,11 +34,12 @@ type mateRunsRead struct {
 	services  []platform.ServiceStack
 	processes []platform.Process
 	previews  []ops.PreviewService
-	failed    map[string]bool   // service ID: its newest version failed
-	unread    map[string]bool   // service ID: its versions could not be read
-	names     map[string]string // service ID: its active version's name
-	failures  map[string]string // service ID: its newest version's name, while that version failed
-	addresses map[string]string // service ID: its subdomain's address, while enabled
+	failed    map[string]bool     // service ID: its newest version failed
+	unread    map[string]bool     // service ID: its versions could not be read
+	heads     map[string][]string // repository: the commits HQ names of its main (mainHeads), read only for a short name
+	names     map[string]string   // service ID: its active version's name
+	failures  map[string]string   // service ID: its newest version's name, while that version failed
+	addresses map[string]string   // service ID: its subdomain's address, while enabled
 	// changes is the change ledger, which names the change a copy's branch
 	// serves.
 	changes []workflow.HQChange
@@ -128,7 +129,7 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 		if svc.ActiveAppVersion != nil {
 			run.AppVersionID = svc.ActiveAppVersion.ID
 		}
-		if commit := topology.AppVersionCommit(read.names[svc.ID]); commit != "" {
+		if commit := read.builtFrom(read.names[svc.ID], part.repo, before(run)); commit != "" {
 			run.Commit = &commit
 		}
 		read.versionPages(&run)
@@ -145,7 +146,7 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 			run.Address = ""
 		}
 		if run.State == mate.RunFailed {
-			run.FailedCommit = topology.AppVersionCommit(read.failures[svc.ID])
+			run.FailedCommit = read.builtFrom(read.failures[svc.ID], part.repo, before(run))
 			if old := before(run); run.FailedCommit == "" && read.unread[svc.ID] && old != nil && old.State == mate.RunFailed {
 				run.FailedCommit = old.FailedCommit
 			}
@@ -154,6 +155,58 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 		runs = append(runs, run)
 	}
 	return fitMateRuns(orderMateRuns(runs, read.records, read.copyCalls, read.changes), mateRunsBudget)
+}
+
+// builtFrom is the whole commit the version named name was built from, "" when
+// zcp cannot tell: the name's own, or the commit a checkout's short name begins,
+// among HQ's heads of repo and what the run before held.
+func (r mateRunsRead) builtFrom(name, repo string, before *mate.Run) string {
+	if commit := topology.AppVersionCommit(name); commit != "" {
+		return commit
+	}
+	known := slices.Clone(r.heads[repo])
+	if before != nil {
+		if before.Commit != nil {
+			known = append(known, *before.Commit)
+		}
+		known = append(known, before.FailedCommit)
+	}
+	i := slices.IndexFunc(known, func(commit string) bool { return topology.VersionBuiltFrom(name, commit) })
+	if i < 0 {
+		return ""
+	}
+	return known[i]
+}
+
+// shortNamed is whether a version read is named by a short commit, which only
+// HQ's heads tell whole.
+func (r mateRunsRead) shortNamed() bool {
+	for _, names := range []map[string]string{r.names, r.failures} {
+		for _, name := range names {
+			if topology.VersionShortCommit(name) != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// mainHeads are the commits HQ names of each repository's main: the one its
+// main's preview runs and main's own; none from a read HQ did not answer.
+func mainHeads(read hq.MateRead) map[string][]string {
+	repos, err := read.Repos()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[zcp] read the commits HQ names of main: %v\n", err)
+		return nil
+	}
+	heads := make(map[string][]string, len(repos))
+	for _, repo := range repos {
+		heads[repo.Name] = []string{repo.Stage()}
+		if repo.MainHead != nil {
+			heads[repo.Name] = append(heads[repo.Name], *repo.MainHead)
+		}
+	}
+	return heads
 }
 
 // versionPages gives a preview's or main's preview's run the pages its active
@@ -598,7 +651,10 @@ type mateRuns struct {
 	unread                          error // why client cannot read
 	projectID, stateDir, statusPath string
 	log                             func(string)
-	launch                          bool // the launch's first publish: the value stored is the previous launch's
+	// heads reads the commits HQ names of each repository's main (mainHeads);
+	// nil for a publish that asks HQ nothing.
+	heads  func() map[string][]string
+	launch bool // the launch's first publish: the value stored is the previous launch's
 }
 
 // mateRunsReadAgain is how long a read Zerops answered as transient waits to
@@ -705,6 +761,9 @@ func (p mateRuns) publish(ctx context.Context) {
 		if zerops.err != nil {
 			fmt.Fprintf(os.Stderr, "[zcp] read what runs: %v\n", zerops.err)
 		}
+		if p.heads != nil && zerops.shortNamed() {
+			zerops.heads = p.heads()
+		}
 	}
 	if err := ops.PublishMateRuns(ctx, p.stateDir, p.statusPath, readZerops, func(_ context.Context, copies *mate.CopyStatus, stored []mate.Run) []mate.Run {
 		read := zerops
@@ -794,7 +853,8 @@ func publishMateRuns(ctx context.Context, client platform.Client, projectID, sta
 		return
 	}
 	p := mateRuns{client: client, projectID: projectID, stateDir: stateDir, statusPath: mate.StatusFilePath(),
-		log: func(line string) { fmt.Fprintf(os.Stderr, "[zcp] %s\n", line) }}
+		heads: func() map[string][]string { return mainHeads(hqIdentity(rt).ReadMate(hq.MatePartRepos)) },
+		log:   func(line string) { fmt.Fprintf(os.Stderr, "[zcp] %s\n", line) }}
 	p.publish(context.WithoutCancel(ctx))
 }
 

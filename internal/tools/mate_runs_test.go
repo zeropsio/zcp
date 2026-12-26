@@ -165,7 +165,55 @@ func TestMateRuns_MRRuns_NamesWhatRunsInItsOrder(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/mate_runs.go | 			run.FailedCommit = topology.AppVersionCommit(read.failures[svc.ID]) → 			run.FailedCommit = ""
+// The classic stand-up names a stage by its checkout, `main <7 hex>`: HQ, which
+// holds the repository's commits, tells the whole one, and a main that moved on
+// takes it back from no run.
+// witness: internal/tools/mate_runs.go | heads: func() map[string][]string { return mainHeads(hqIdentity(rt).ReadMate(hq.MatePartRepos)) }, → heads: nil,
+// witness: internal/tools/mate_runs.go | known = append(known, *before.Commit) → known = append(known, "")
+func TestMateRuns_MRShortName_AStageNamedByItsCheckoutSaysItsWholeCommit(t *testing.T) {
+	stateDir, path := t.TempDir(), filepath.Join(t.TempDir(), "status.json")
+	t.Setenv(mate.EnvStatusFile, path)
+	if err := workflow.WriteServiceMeta(stateDir, runsTestPair("api", "", "apistage")); err != nil {
+		t.Fatal(err)
+	}
+	first, moved := strings.Repeat("c", 40), strings.Repeat("d", 40)
+	for _, step := range []struct {
+		what, name, stage, main string
+		want                    *string
+	}{
+		{"a commit HQ does not hold", "main " + first[:7], moved, moved, nil},
+		{"the main it was cut from", "main " + first[:7], first, first, &first},
+		{"main moved on", "main " + first[:7], moved, moved, &first},
+		{"the stage HQ pins behind main", "main " + moved[:7], moved, strings.Repeat("e", 40), &moved},
+		{"a tree with unsaved work", "main " + moved[:7] + "-dirty", moved, moved, nil},
+	} {
+		stage := runsTestService("apistage", 3000, "v-stand")
+		versions := []platform.AppVersionEvent{{ID: "v-stand", ServiceStackID: stage.ID, Status: platform.AppVersionStatusActive.Status(), Name: step.name}}
+		mock := platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: runsTestSubdomainHost}).
+			WithServices([]platform.ServiceStack{stage}).
+			WithServiceAppVersions(stage.ID, versions).WithAppVersionEvents(versions)
+		rt := runtime.Info{MateEnabled: true, ProjectID: "project", HQ: &runtime.HQLink{Origin: "https://hq.example.test", ProjectID: "project", Key: "key",
+			StatePath: filepath.Join(t.TempDir(), "state.json"),
+			HTTP:      hqtest.StateHQ(`{"rev":1,"projectId":"project","appId":"app","repos":[{"name":"api","mainHead":"`+step.main+`","stageHead":"`+step.stage+`"}]}`, nil)}}
+		publishMateRuns(t.Context(), mock, "project", stateDir, rt)
+		status, err := mate.ReadStatus(path)
+		if err != nil || status.Runs == nil || len(*status.Runs) != 1 {
+			t.Fatalf("%s: status = %+v, %v; want main's preview alone", step.what, status, err)
+		}
+		if got := (*status.Runs)[0].Commit; !reflect.DeepEqual(got, step.want) {
+			t.Errorf("%s: %q says commit %v, want %v", step.what, step.name, sayCommit(got), sayCommit(step.want))
+		}
+	}
+}
+
+func sayCommit(commit *string) string {
+	if commit == nil {
+		return "none"
+	}
+	return *commit
+}
+
+// witness: internal/tools/mate_runs.go | 			run.FailedCommit = read.builtFrom(read.failures[svc.ID], part.repo, before(run)) → 			run.FailedCommit = ""
 func TestMateRuns_MRFailedCommit_AFailedMainsPreviewNamesTheCommitThatFailed(t *testing.T) {
 	t.Parallel()
 	api := runsTestPair("api", "", "apistage")
