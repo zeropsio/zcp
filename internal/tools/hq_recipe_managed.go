@@ -329,10 +329,10 @@ func managedOnDraft(ctx context.Context, comp groupRecipeComposition, host strin
 		"Hand that Draft over: zcp writes the service on its branch, its description names it, and the merge creates it in every environment before the code runs there.")
 }
 
-// withoutCarriedTiers is planned without the tiers an open Draft's branch lists
-// host in, each named with its Draft.
+// withoutCarriedTiers is planned without the tiers an open Draft's branch adds
+// host to, each named with its Draft.
 func withoutCarriedTiers(ctx context.Context, comp groupRecipeComposition, host string, planned []recipeServiceTier) ([]recipeServiceTier, error) {
-	changes, err := comp.state.Changes("")
+	changes, err := comp.state.Changes(hq.RecipeRepo)
 	if err != nil {
 		return nil, err
 	}
@@ -352,16 +352,12 @@ func withoutCarriedTiers(ctx context.Context, comp groupRecipeComposition, host 
 			if len(tier.added) == 0 {
 				continue
 			}
-			body, _, err := comp.scratch.File(ctx, head, tier.path)
+			adds, main, err := branchAdditions(ctx, comp, head, tier.path)
 			if err != nil {
 				return nil, err
 			}
-			if !bundle.TierListsService(body, host) {
+			if !slices.Contains(adds, host) {
 				continue
-			}
-			main, _, err := comp.scratch.File(ctx, comp.main, tier.path)
-			if err != nil {
-				return nil, err
 			}
 			carriedBy = comp.state.draftOn(c.Branch)
 			planned[i] = recipeServiceTier{path: tier.path, body: main, refused: carriedBy + " brings it there"}
@@ -369,7 +365,7 @@ func withoutCarriedTiers(ctx context.Context, comp groupRecipeComposition, host 
 	}
 	if carriedBy != "" && len(serviceTierEdits(planned)) == 0 {
 		return nil, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("The service proposal was not made: %s brings %s to the app's environments, so it travels with that Draft (refused).", carriedBy, host),
+			fmt.Sprintf("The service proposal was not made: %s brings %s, so it travels with that Draft (refused).%s", carriedBy, host, refusedServiceTiers(planned)),
 			"Nothing to propose while that Draft is open. If its code needs the service no more, hand the Draft over again and repeat the call.")
 	}
 	return planned, nil

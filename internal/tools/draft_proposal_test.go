@@ -66,6 +66,19 @@ func (l *hqLab) cacheByHand(branch string, steps ...[]string) {
 	l.hq.git(ctx, clone, "push", "-q", "origin", branch)
 }
 
+// joinRecipe has the recipe repository join the open Draft on branch, as an
+// edit of the recipe on it does.
+func (l *hqLab) joinRecipe(branch string) {
+	l.t.Helper()
+	hqc, ok := openHQ(l.hq.client(), l.rt)
+	if !ok {
+		l.t.Fatal("no HQ")
+	}
+	if _, err := hqc.OpenChange(l.t.Context(), hq.RecipeRepo, "Work on "+branch, branch); err != nil {
+		l.t.Fatal(err)
+	}
+}
+
 // cacheAdded is the tiers branch of the recipe repository adds the cache to.
 func (l *hqLab) cacheAdded(branch string) string {
 	l.t.Helper()
@@ -98,11 +111,16 @@ func mailClient() platform.Client {
 		WithServiceEnv("svc-mailpit", []platform.ServiceEnvVar{{Key: "MAIL_INDEX", Content: "redis://cache:6379", Type: platform.ServiceEnvUser}})
 }
 
+// cacheFlowProduction is a Production tier on one line, which zcp's edit
+// cannot write a service into.
+const cacheFlowProduction = "project:\n  name: acme\nservices: [{hostname: db, type: postgresql@18, priority: 10}, {hostname: app, type: nodejs@22, priority: 1}]\n"
+
 var labMailCode = map[string]string{"mail.js": "send(process.env.SMTP_HOST)\n"}
 
-// witness: internal/tools/draft_values.go | if !slices.ContainsFunc(adds, func(host string) bool { return !bundle.TierListsService(onDraft[path], host) }) { → if true {
-// witness: internal/tools/draft_values.go | return !bundle.TierListsService(proposed, host) || bundle.TierListsService(main, host) → return proposed == "" || bundle.TierListsService(main, host)
-// witness: internal/tools/draft_values.go | bodies[t.path] = body → _ = body
+// witness: internal/tools/draft_values.go | if !slices.ContainsFunc(adds, func(host string) bool { return !slices.Contains(onDraft[path], host) }) { → if true {
+// witness: internal/tools/draft_values.go | return bundle.TierListsService(forked, host) || bundle.TierListsService(main, host) → return bundle.TierListsService(main, host)
+// witness: internal/tools/draft_values.go | body = wrote → _ = wrote
+// witness: internal/tools/draft_values.go | if len(wrote.files) == 0 && (err != nil || change == nil || !change.Touches(hq.RecipeRepo)) { → if err != nil && change != nil {
 func TestDraftValues_DVProposalTier_ADraftTakesTheProposalOutOfItsOwnTiersAlone(t *testing.T) {
 	t.Parallel()
 	requireGitForLab(t)
@@ -183,6 +201,7 @@ func TestDraftValues_DVProposalTier_ADraftTakesTheProposalOutOfItsOwnTiersAlone(
 		lab, proposal := proposedCacheLab(t, client)
 		lab.cacheByHand("words", []string{agentTier, stageTier, productionTier}, []string{agentTier, stageTier})
 		lab.draftOnBranch("words", map[string]string{"zerops.yaml": labZeropsYAMLReading("cache_hostname")})
+		lab.joinRecipe("words")
 		answer := lab.handOverWith(client).Message
 		if got, want := lab.cacheAdded("words")+" / "+lab.cacheAdded(proposal), tierNames(agentTier, stageTier)+" / "+tierNames(productionTier); got != want {
 			t.Errorf("Draft / proposal add the cache to %q, want %q (said %q)", got, want, answer)
@@ -201,6 +220,7 @@ func TestDraftValues_DVProposalTier_ADraftTakesTheProposalOutOfItsOwnTiersAlone(
 			lab.cacheByHand("words", []string{stageTier})
 			lab.cacheByHand("letters", []string{productionTier})
 			first := lab.draftOnBranch("words", map[string]string{"words.js": "one\n"})
+			lab.joinRecipe("words")
 			answer := lab.handOverWith(client).Message
 			if got, want := lab.cacheAdded(proposal), tierNames(agentTier, productionTier); got != want {
 				t.Fatalf("after the first Draft the proposal adds the cache to %q, want %q (said %q)", got, want, answer)
@@ -211,12 +231,56 @@ func TestDraftValues_DVProposalTier_ADraftTakesTheProposalOutOfItsOwnTiersAlone(
 				lab.hq.landOnMain(hq.RecipeRepo, map[string]string{stage: lab.hq.recipeFiles("words")[stage]})
 			}
 			lab.draftOnBranch("letters", map[string]string{"letters.js": "two\n"})
+			lab.joinRecipe("letters")
 			answer = lab.handOverOn("letters", client).Message
 			if got, want := lab.cacheAdded(proposal), tierNames(agentTier); got != want {
 				t.Errorf("after the second Draft the proposal adds the cache to %q, want %q (said %q)", got, want, answer)
 			}
 		})
 	}
+
+	t.Run("a closed Draft's branch under a new one's name", func(t *testing.T) {
+		t.Parallel()
+		client := recipeReconcileClient(labCache())
+		lab, proposal := proposedCacheLab(t, client)
+		lab.cacheByHand("words", []string{stageTier})
+		lab.draftOnBranch("words", map[string]string{"words.js": "one\n"})
+		answer := lab.handOverWith(client).Message
+		if got, want := lab.cacheAdded(proposal), tierNames(agentTier, stageTier, productionTier); got != want {
+			t.Errorf("the proposal adds the cache to %q, want %q (said %q)", got, want, answer)
+		}
+		if _, text := lab.proposeService(client, "cache"); lab.cacheAdded(proposal) != tierNames(agentTier, stageTier, productionTier) {
+			t.Errorf("service=cache = %s, want every tier proposed", text)
+		}
+	})
+
+	t.Run("main took it out of Stage since", func(t *testing.T) {
+		t.Parallel()
+		client := mailClient()
+		lab, _ := newPartsLab(t)
+		stage := hq.RecipeTierPaths[stageTier]
+		without := lab.hq.recipeFiles("main")
+		lab.cacheByHand("seed", []string{stageTier})
+		lab.hq.landOnMain(hq.RecipeRepo, map[string]string{stage: lab.hq.recipeFiles("seed")[stage]})
+		// The first Draft leaves main while Stage runs the cache; so does the proposal.
+		lab.draftOnBranch("letters", map[string]string{"letters.js": "two\n"})
+		lab.joinRecipe("letters")
+		lab.cacheByHand("letters")
+		proposed, text := lab.proposeService(client, "cache")
+		if proposed == nil {
+			t.Fatal(text)
+		}
+		proposal := strings.TrimPrefix(proposed.Branch, "refs/heads/")
+		lab.hq.landOnMain(hq.RecipeRepo, map[string]string{stage: without[stage]})
+		lab.draftOnBranch("words", labMailCode)
+		answer := lab.handOverWith(client).Message
+		if got, want := lab.cacheAdded(proposal), tierNames(productionTier); got != want {
+			t.Errorf("the proposal adds the cache to %q, want %q (said %q)", got, want, answer)
+		}
+		if _, text := lab.proposeService(client, "cache"); lab.cacheAdded(proposal) != tierNames(stageTier, productionTier) {
+			t.Errorf("service=cache = %s, want Stage proposed, since no Draft adds it there", text)
+		}
+	})
 
 	t.Run("a person wrote in the proposal", func(t *testing.T) {
 		t.Parallel()
@@ -237,7 +301,7 @@ func TestDraftValues_DVProposalKept_ATierZcpCannotWriteAgainKeepsTheProposalWhol
 	client := mailClient()
 	lab, proposal := proposedCacheLab(t, client)
 	before := lab.hq.recipeFiles(proposal)
-	lab.hq.landOnMain(hq.RecipeRepo, map[string]string{hq.RecipeTierPaths[productionTier]: "project:\n  name: acme\nservices: [{hostname: db, type: postgresql@18, priority: 10}, {hostname: app, type: nodejs@22, priority: 1}]\n"})
+	lab.hq.landOnMain(hq.RecipeRepo, map[string]string{hq.RecipeTierPaths[productionTier]: cacheFlowProduction})
 	lab.draftOnBranch("words", labMailCode)
 
 	answer := lab.handOverWith(client).Message
@@ -260,7 +324,7 @@ func TestDraftValues_DVProposalMoved_AWriteFromAnOlderHeadIsRefused(t *testing.T
 		t.Fatal("nothing composed")
 	}
 	defer comp.close()
-	stale, err := splitProposal(t.Context(), comp, proposal, []string{"cache"}, map[string]string{hq.RecipeTierPaths[stageTier]: lab.hq.recipeFiles(proposal)[hq.RecipeTierPaths[stageTier]]})
+	stale, err := splitProposal(t.Context(), comp, proposal, []string{"cache"}, map[string][]string{hq.RecipeTierPaths[stageTier]: {"cache"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,5 +354,22 @@ func TestGroupRecipeService_DVProposalAsked_ATierADraftCarriesIsNotProposedBesid
 	}
 	if got, want := lab.cacheAdded(strings.TrimPrefix(asked.Branch, "refs/heads/")), tierNames(stageTier, productionTier); got != want {
 		t.Errorf("service=cache adds it to %q, want %q: %s", got, want, text)
+	}
+}
+
+// witness: internal/tools/hq_recipe_managed.go | carriedBy, host, refusedServiceTiers(planned)), → carriedBy, host, ""),
+func TestGroupRecipeService_DVProposalAllCarried_TheRefusalNamesTheTierLeftToAPerson(t *testing.T) {
+	t.Parallel()
+	client := recipeReconcileClient(labCache())
+	lab, _ := newPartsLab(t)
+	lab.hq.landOnMain(hq.RecipeRepo, map[string]string{hq.RecipeTierPaths[productionTier]: cacheFlowProduction})
+	lab.cacheByHand("words", []string{agentTier, stageTier})
+	lab.draftOnBranch("words", map[string]string{"words.js": "one\n"})
+	lab.joinRecipe("words")
+
+	asked, text := lab.proposeService(client, "cache")
+
+	if asked != nil || !strings.Contains(text, "travels with that Draft") || !strings.Contains(text, tierNames(productionTier)+" (") {
+		t.Errorf("service=cache = %s, want it refused and Production named", text)
 	}
 }

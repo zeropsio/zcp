@@ -244,7 +244,13 @@ func (d draftValues) carry(ctx context.Context, deps ops.LeaseDeps, httpClient o
 		standing[tier.path] = tier.held
 	}
 	carry.line = strings.TrimSpace(carry.line + " " + recipeGapWords(comp.gapsOf(d.zeropsFiles(ctx, comp, names.files)), standing))
-	if withdrawn := withdrawCarriedProposal(ctx, comp, wrote.bodies(tiers.of)); withdrawn != "" {
+	// A branch HQ does not count as this Draft's merges with nothing: a closed
+	// Draft leaves its own under the name.
+	change, err := comp.state.Change(d.number)
+	if len(wrote.files) == 0 && (err != nil || change == nil || !change.Touches(hq.RecipeRepo)) {
+		return carry, nil
+	}
+	if withdrawn := withdrawCarriedProposal(ctx, comp, wrote.adds(tiers.of)); withdrawn != "" {
 		carry.line = strings.TrimSpace(carry.line + " " + withdrawn)
 	}
 	return carry, nil
@@ -318,6 +324,9 @@ func valuesUnread(what string, err error) draftCarry {
 // stands, and this Mate's composition of it.
 type valueTier struct {
 	path, main, bare, held, composed string
+	// forked is the tier where the branch left main: what it holds, the merge
+	// adds to nothing.
+	forked string
 	// under is the tier in the version this Draft starts on, main's where there
 	// is none: what it holds comes to main before this Draft.
 	under string
@@ -451,6 +460,7 @@ func (d draftValues) tiers(ctx context.Context, comp groupRecipeComposition) (va
 		if err != nil {
 			return valueTiers{}, err
 		}
+		tier.forked = forked
 		if tier.mends, tier.undone, err = tierMends(main, held, forked, tier.under, comp.tierWithout[file.Path]); err != nil {
 			return valueTiers{}, fmt.Errorf("%s: %w", tierTitle(file.Path), err)
 		}
@@ -1562,25 +1572,54 @@ func withoutTierService(body, host string) string {
 	return body
 }
 
-// bodies is each tier as the hand-over leaves it on the Draft's branch, by path.
-func (w *draftWrite) bodies(tiers []valueTier) map[string]string {
-	bodies := make(map[string]string, len(tiers))
+// adds is the services the merge of the Draft's branch adds to each tier, by
+// path, as the hand-over leaves it.
+func (w *draftWrite) adds(tiers []valueTier) map[string][]string {
+	adds := make(map[string][]string, len(tiers))
 	for _, t := range tiers {
-		bodies[t.path] = t.held
-		if body, wrote := w.files[t.path]; wrote {
-			bodies[t.path] = body
+		body := t.held
+		if wrote, ok := w.files[t.path]; ok {
+			body = wrote
 		}
+		adds[t.path] = tierAdditions(body, t.forked, t.main)
 	}
-	return bodies
+	return adds
+}
+
+// tierAdditions is the services a merge of body, a tier of a branch that left
+// main where it held forked, adds to main. One forked lists is none: main took
+// it out since, and the merge leaves it out.
+func tierAdditions(body, forked, main string) []string {
+	return slices.DeleteFunc(bundle.TierHostnames(body), func(host string) bool {
+		return bundle.TierListsService(forked, host) || bundle.TierListsService(main, host)
+	})
+}
+
+// branchAdditions is tierAdditions of the tier at path on head, a branch's in
+// the recipe repository, with the tier as main holds it.
+func branchAdditions(ctx context.Context, comp groupRecipeComposition, head, path string) (added []string, main string, err error) {
+	fork, err := comp.scratch.MergeBase(ctx, head, comp.main)
+	if err != nil {
+		return nil, "", err
+	}
+	bodies := make([]string, 0, 3)
+	for _, at := range []string{head, fork, comp.main} {
+		body, _, err := comp.scratch.File(ctx, at, path)
+		if err != nil {
+			return nil, "", err
+		}
+		bodies = append(bodies, body)
+	}
+	return tierAdditions(bodies[0], bodies[1], bodies[2]), bodies[2], nil
 }
 
 // withdrawCarriedProposal takes out of the Mate's open proposal of a managed
 // service each tier the Draft carries that service in, whoever wrote it there
-// (onDraft, the Draft's tiers by path): a person is asked once for one piece
+// (onDraft, the services it adds by tier path): a person is asked once for one piece
 // of work. Every other tier it proposes stays proposed, over main as it is
 // now, and one that keeps no tier adds nothing. Its line says so, "" when
 // there is nothing to take out; a proposal a person or the agent edited stays.
-func withdrawCarriedProposal(ctx context.Context, comp groupRecipeComposition, onDraft map[string]string) string {
+func withdrawCarriedProposal(ctx context.Context, comp groupRecipeComposition, onDraft map[string][]string) string {
 	open := openRecipeChange(comp.state)
 	if open == nil || open.Title == nil {
 		return ""
@@ -1621,9 +1660,9 @@ type proposalSplit struct {
 	kept    []recipeServiceTier
 }
 
-// splitProposal splits the proposal of hosts on branch by onDraft, the tiers of
-// a Draft by path. A tier it gave up to an earlier Draft is in neither half.
-func splitProposal(ctx context.Context, comp groupRecipeComposition, branch string, hosts []string, onDraft map[string]string) (proposalSplit, error) {
+// splitProposal splits the proposal of hosts on branch by onDraft, the services
+// a Draft adds by tier path. A tier it gave up to an earlier Draft is in neither half.
+func splitProposal(ctx context.Context, comp groupRecipeComposition, branch string, hosts []string, onDraft map[string][]string) (proposalSplit, error) {
 	head, found, err := comp.scratch.Fetch(ctx, branch)
 	if err != nil || !found {
 		return proposalSplit{}, err
@@ -1631,21 +1670,15 @@ func splitProposal(ctx context.Context, comp groupRecipeComposition, branch stri
 	split := proposalSplit{head: head}
 	var refused error
 	for _, path := range slices.Sorted(maps.Values(hq.RecipeTierPaths)) {
-		main, _, err := comp.scratch.File(ctx, comp.main, path)
+		proposed, main, err := branchAdditions(ctx, comp, head, path)
 		if err != nil {
 			return proposalSplit{}, err
 		}
-		proposed, _, err := comp.scratch.File(ctx, head, path)
-		if err != nil {
-			return proposalSplit{}, err
-		}
-		adds := slices.DeleteFunc(slices.Clone(hosts), func(host string) bool {
-			return !bundle.TierListsService(proposed, host) || bundle.TierListsService(main, host)
-		})
+		adds := slices.DeleteFunc(slices.Clone(hosts), func(host string) bool { return !slices.Contains(proposed, host) })
 		if len(adds) == 0 {
 			continue
 		}
-		if !slices.ContainsFunc(adds, func(host string) bool { return !bundle.TierListsService(onDraft[path], host) }) {
+		if !slices.ContainsFunc(adds, func(host string) bool { return !slices.Contains(onDraft[path], host) }) {
 			split.carried = append(split.carried, tierTitle(path))
 			continue
 		}
