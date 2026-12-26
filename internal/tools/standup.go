@@ -670,15 +670,6 @@ func (d standupDeps) importAbsentParts(ctx context.Context, src standupSource, p
 		variablesTried bool
 		variablesErr   error
 	)
-	// What the new part reads may be a managed service that came into the tier
-	// with it.
-	bringServices := func() error {
-		added, err := addTierServices(ctx, d.batch.client, d.batch.projectID, d.batch.stateDir, bearerService(d.batch.rtInfo), src.tierYAML)
-		if len(added) > 0 {
-			progress.say("created " + strings.Join(added, ", ") + " from the tier: this project lacked them")
-		}
-		return err
-	}
 	for _, sp := range pairs {
 		absent := pooledServicesToImport(sp.pair, live)
 		if len(absent) == 0 {
@@ -691,15 +682,17 @@ func (d standupDeps) importAbsentParts(ctx context.Context, src standupSource, p
 		}
 		if !variablesTried {
 			variablesTried = true
-			var keys []string
-			if variablesErr = bringServices(); variablesErr == nil {
-				// A part that runs already may read one too: the pass over main's
-				// previews restarts it from this record.
-				gaining := gainingClient{d.batch.client, gainedIn(d.batch.stateDir), slices.Collect(maps.Keys(live))}
-				keys, variablesErr = ops.AddTierProjectVariables(ctx, gaining, d.batch.projectID, src.tierYAML)
-			}
+			// What the new part reads may be a service or a variable that came into
+			// the tier with it. A part that runs already may read the variable too:
+			// the pass over main's previews restarts it from this record.
+			gaining := gainingClient{d.batch.client, gainedIn(d.batch.stateDir), slices.Collect(maps.Keys(live))}
+			var keys, added []string
+			keys, added, variablesErr = addTierToProject(ctx, gaining, d.batch.projectID, d.batch.stateDir, bearerService(d.batch.rtInfo), src.tierYAML)
 			if len(keys) > 0 {
 				progress.say("added the tier's project variables " + strings.Join(keys, ", ") + ": this project lacked them")
+			}
+			if len(added) > 0 {
+				progress.say("created " + strings.Join(added, ", ") + " from the tier: this project lacked them")
 			}
 		}
 		if variablesErr != nil {

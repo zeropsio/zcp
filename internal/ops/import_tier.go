@@ -37,7 +37,9 @@ func IsPublicGitHost(raw string) bool {
 // application's tier as its text reads (docs/spec-mate.md §2.8b B-2): each
 // entry as the tier writes it — type, scale, vault, priority — without its
 // build, unless a public repository's, which the platform builds itself, under
-// the tier's preprocessor line. No other service and no project
+// the tier's preprocessor line, or one of its own where the tier has none and
+// an entry holds a directive, as HQ's birth writes it: a service a Draft brings
+// joins a tier that may have had none. No other service and no project
 // block: the project's variables are the project's own. Refuses a hostname
 // the tier does not name.
 func TierServicesImport(tierYAML string, hostnames []string) (string, error) {
@@ -72,7 +74,11 @@ func TierServicesImport(tierYAML string, hostnames []string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("write the import: %w", err)
 	}
-	return preprocessorHeader(tierYAML) + string(content), nil
+	header := preprocessorHeader(tierYAML)
+	if header == "" && strings.Contains(string(content), "<@") {
+		header = "#zeropsPreprocessor=on\n"
+	}
+	return header + string(content), nil
 }
 
 // TierProjectVariablesToAdd are the variables of the tier's project block

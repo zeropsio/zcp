@@ -84,6 +84,20 @@ func takenHosts(path string) (hosts []string, kept bool, err error) {
 	return hosts, true, nil
 }
 
+// addTierToProject gives the project the tier's variables it lacks, then the
+// services it gained (addTierServices), and names both. The variables come
+// first: a service reads them only as it starts, and one built from a public
+// repository may need them; a variable naming a service not there yet is read
+// by the stages, which are deployed or restarted after both.
+func addTierToProject(ctx context.Context, client platform.Client, projectID, stateDir, bearerOn, tierYAML string) (keys, created []string, err error) {
+	keys, err = ops.AddTierProjectVariables(ctx, client, projectID, tierYAML)
+	if err != nil {
+		return keys, nil, err
+	}
+	created, err = addTierServices(ctx, client, projectID, stateDir, bearerOn, tierYAML)
+	return keys, created, err
+}
+
 // addTierServices creates the services the tier gained since this Mate
 // last took it and the project lacks, waits until they run, and names them.
 // The stand-up and the pass over main's previews may do so at once: a service
@@ -153,10 +167,13 @@ func addTierServices(ctx context.Context, client platform.Client, projectID, sta
 		if len(gone) > 0 {
 			return nil, fmt.Errorf("%s was being created beside this run and is not there any more: the next try creates it", strings.Join(gone, ", "))
 		}
+		building, err := firstBuilds(ctx, client, projectID, live, utilities)
+		if err != nil {
+			return nil, err
+		}
 		i := slices.IndexFunc(live, func(svc platform.ServiceStack) bool {
-			// A utility whose build failed stays ready to deploy.
-			built := slices.Contains(managed, svc.Name) || !svc.Status.Is(platform.ServiceStatusReadyToDeploy)
-			return slices.Contains(listed, svc.Name) && !slices.Contains(taken, svc.Name) && built && svc.Status.Settling()
+			ended := slices.Contains(utilities, svc.Name) && svc.Status.Is(platform.ServiceStatusReadyToDeploy) && len(building[svc.Name]) == 0
+			return slices.Contains(listed, svc.Name) && !slices.Contains(taken, svc.Name) && !ended && svc.Status.Settling()
 		})
 		if i < 0 {
 			return created, take()
@@ -177,6 +194,25 @@ func addTierServices(ctx context.Context, client platform.Client, projectID, sta
 			return nil, fmt.Errorf("read the project's services: %w", err)
 		}
 	}
+}
+
+// firstBuilds is what still runs on each of utilities that is ready to deploy:
+// a service has that status through its first build and after one that failed.
+func firstBuilds(ctx context.Context, client platform.Client, projectID string, live []platform.ServiceStack, utilities []string) (map[string][]ops.LiveOp, error) {
+	hosts := map[string]string{}
+	for _, svc := range live {
+		if slices.Contains(utilities, svc.Name) && svc.Status.Is(platform.ServiceStatusReadyToDeploy) {
+			hosts[svc.ID] = svc.Name
+		}
+	}
+	if len(hosts) == 0 {
+		return map[string][]ops.LiveOp{}, nil
+	}
+	building, err := ops.ProjectActivity(ctx, client, projectID, hosts)
+	if err != nil {
+		return nil, fmt.Errorf("read what runs in the project: %w", err)
+	}
+	return building, nil
 }
 
 // standsOnNoTier records that this Mate took no service of the recipe while its

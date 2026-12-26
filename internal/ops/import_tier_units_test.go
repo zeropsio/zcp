@@ -45,6 +45,7 @@ services:
 `
 
 // witness: internal/ops/import_tier.go | var tierCodeKeys = []string{"buildFromGit", "zeropsSetup", "startWithoutCode"} → var tierCodeKeys = []string{"startWithoutCode"}
+// witness: internal/ops/import_tier.go | header == "" && strings.Contains(string(content), "<@") → false
 // witness: internal/ops/import_tier.go | !IsPublicGitHost(build) { → !IsPublicGitHost(build) || true {
 func TestTierServicesImport_IMTierPart_TheTiersEntriesWithoutTheirBuild(t *testing.T) {
 	t.Parallel()
@@ -58,6 +59,13 @@ func TestTierServicesImport_IMTierPart_TheTiersEntriesWithoutTheirBuild(t *testi
 	}
 	if preprocessorHeader(content) == "" {
 		t.Errorf("the import lost the tier's preprocessor line:\n%s", content)
+	}
+	_, headless, _ := strings.Cut(tierWithParts, "\n")
+	if bare, err := TierServicesImport(headless, []string{"apistage"}); err != nil || preprocessorHeader(bare) == "" {
+		t.Errorf("a generated secret of a tier without the preprocessor line would be stored as written (%v):\n%s", err, bare)
+	}
+	if bare, err := TierServicesImport(headless, []string{"apipool"}); err != nil || preprocessorHeader(bare) != "" {
+		t.Errorf("an import with nothing to generate got a preprocessor line (%v):\n%s", err, bare)
 	}
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(content), &doc); err != nil {

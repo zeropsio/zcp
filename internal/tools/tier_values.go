@@ -110,23 +110,19 @@ func (v *tierValues) try(ctx context.Context, d devGitDeps, hqc hq.Client, servi
 	if tier.MainHead == v.head {
 		return nil, nil
 	}
-	// A value of the tier may read a service that came with it, so the
-	// services come first.
-	added, err := addTierServices(ctx, d.client, d.rt.ProjectID, d.stateDir, bearerService(d.rt), tier.ImportYAML)
-	if err != nil {
-		return nil, fmt.Errorf("the application's recipe: %w", err)
-	}
-	if len(added) > 0 {
-		lines = append(lines, "created "+strings.Join(added, ", ")+", which the application's recipe lists, in the project")
-	}
 	names := make([]string, 0, len(services))
 	for _, svc := range services {
 		names = append(names, svc.Name)
 	}
-	gained := gainedIn(d.stateDir)
-	keys, failed := ops.AddTierProjectVariables(ctx, gainingClient{d.client, gained, names}, d.rt.ProjectID, tier.ImportYAML)
+	keys, added, failed := addTierToProject(ctx, gainingClient{d.client, gainedIn(d.stateDir), names}, d.rt.ProjectID, d.stateDir, bearerService(d.rt), tier.ImportYAML)
 	if len(keys) > 0 {
 		lines = append(lines, "added the variables "+strings.Join(keys, ", ")+", which the application's recipe declares, to the project")
+	}
+	if len(added) > 0 {
+		lines = append(lines, "created "+strings.Join(added, ", ")+", which the application's recipe lists, in the project")
+	}
+	if failed != nil {
+		return lines, fmt.Errorf("the application's recipe: %w", failed)
 	}
 	v.tier, v.moved = tier.ImportYAML, map[string]movedValues{}
 	for _, svc := range services {

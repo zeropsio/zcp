@@ -85,7 +85,8 @@ func theServicesAMergeBroughtOnceEach(t *testing.T) {
 // stands on, and one whose build failed holds main back no longer.
 //
 // witness: internal/tools/tier_services.go | takenUtilities = utilities → takenUtilities = nil
-// witness: internal/tools/tier_services.go | || !svc.Status.Is(platform.ServiceStatusReadyToDeploy) → || true
+// witness: internal/tools/tier_services.go | && !ended && → && (!ended || true) &&
+// witness: internal/tools/tier_services.go | len(building[svc.Name]) == 0 → len(building[""]) == 0
 func TestAddTierServices_MRServicesPublic_AServiceBuiltFromAPublicRepositoryComesAlike(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -119,8 +120,56 @@ func TestAddTierServices_MRServicesPublic_AServiceBuiltFromAPublicRepositoryCome
 		}
 
 		mock.WithServices([]platform.ServiceStack{{ID: "svc-search", Name: "search", ProjectID: "project", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")}})
+		mock.WithProjectProcesses([]platform.Process{{ID: "proc-build", ActionName: "stack.build", Status: platform.ProcessStatusRunning,
+			ServiceStacks: []platform.ServiceStackRef{{ID: "svc-search", Name: "search"}}}})
+		if _, err := take(tier("mailpit", "imgproxy", "search")); err == nil || !strings.Contains(err.Error(), "search does not run yet") {
+			t.Errorf("a service still in its first build = %v, want the tier not taken yet", err)
+		}
+		mock.WithProjectProcesses(nil)
 		if got, err := take(tier("mailpit", "imgproxy", "search")); err != nil || len(got) != 0 {
 			t.Errorf("a service whose build failed = %v, %v, want the tier taken", got, err)
+		}
+	})
+}
+
+// orderedCalls is a client that keeps the order in which a tier's variables and
+// services were written.
+type orderedCalls struct {
+	*platform.Mock
+	order []string
+}
+
+func (c *orderedCalls) CreateProjectEnv(ctx context.Context, projectID, key, content string, sensitive bool) (*platform.Process, error) {
+	c.order = append(c.order, key)
+	return c.Mock.CreateProjectEnv(ctx, projectID, key, content, sensitive)
+}
+
+func (c *orderedCalls) ImportServices(ctx context.Context, projectID, content string) (*platform.ImportResult, error) {
+	c.order = append(c.order, "services")
+	return c.Mock.ImportServices(ctx, projectID, content)
+}
+
+// A service a tier brings finds the project's variables that came with it as it
+// first starts.
+//
+// witness: internal/tools/tier_services.go | keys, err = ops.AddTierProjectVariables( → _, _ = addTierServices(ctx, client, projectID, stateDir, bearerOn, tierYAML); keys, err = ops.AddTierProjectVariables(
+func TestAddTierToProject_MRServicesAfter_TheVariablesAreThereBeforeTheServiceStarts(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		client := &orderedCalls{Mock: platform.NewMock().WithProject(&platform.Project{ID: "project"}).
+			WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusFinished}).
+			WithImportResult(&platform.ImportResult{ProjectID: "project"})}
+		stateDir := t.TempDir()
+		if err := standsOnNoTier(stateDir); err != nil {
+			t.Fatal(err)
+		}
+		const tier = "project:\n  name: shop\n  vault:\n    IMGPROXY_KEY: shared\nservices:\n  - hostname: imgproxy\n    type: alpine@3.21\n    buildFromGit: https://github.com/example/imgproxy\n"
+		keys, created, err := addTierToProject(t.Context(), client, "project", stateDir, "", tier)
+		if err != nil || !slices.Equal(keys, []string{"IMGPROXY_KEY"}) || !slices.Equal(created, []string{"imgproxy"}) {
+			t.Fatalf("added %q and created %q (%v), want the key and the image proxy", keys, created, err)
+		}
+		if want := []string{"IMGPROXY_KEY", "services"}; !slices.Equal(client.order, want) {
+			t.Errorf("written in the order %q, want %q", client.order, want)
 		}
 	})
 }
