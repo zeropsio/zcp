@@ -204,7 +204,7 @@ func runCases(root string, cases []unit.Case) error {
 						name = "package " + e.Package
 					}
 					// A package and a parent case fail with the case that says why.
-					if reason := firstReason(output[key]); reason != "" {
+					if reason := reasonOf(output[key]); reason != "" {
 						reasons = append(reasons, name+": "+reason)
 					} else {
 						failed = append(failed, name)
@@ -241,14 +241,17 @@ func runCases(root string, cases []unit.Case) error {
 
 var (
 	reasonStart   = regexp.MustCompile(`^\s*[^\s:]+_test\.go:\d+: |^panic: |^knowledge corpus not synced`)
+	endOfReason   = regexp.MustCompile(`^(---|===|FAIL|[^\s:]+_test\.go:\d+: )`)
 	compilerError = regexp.MustCompile(`^\S+\.go:\d+:\d+: `)
 )
 
-// firstReason is the first line that says why, with its next two lines, on one line, or "".
-func firstReason(out *bytes.Buffer) string {
+// reasonOf is the first line that says why and the last one, each with its next two lines, on one line, or "".
+// A case logs its steps in the same form, so the first alone may be a step that passed.
+func reasonOf(out *bytes.Buffer) string {
 	if out == nil {
 		return ""
 	}
+	var reasons []string
 	lines := strings.Split(out.String(), "\n")
 	for i, line := range lines {
 		if !reasonStart.MatchString(line) {
@@ -256,14 +259,17 @@ func firstReason(out *bytes.Buffer) string {
 		}
 		said := []string{strings.TrimSpace(line)}
 		for _, next := range lines[i+1 : min(i+3, len(lines))] {
-			if next = strings.TrimSpace(next); next == "" || strings.HasPrefix(next, "---") || strings.HasPrefix(next, "===") || strings.HasPrefix(next, "FAIL") {
+			if next = strings.TrimSpace(next); next == "" || endOfReason.MatchString(next) {
 				break
 			}
 			said = append(said, next)
 		}
-		return strings.Join(said, " ")
+		reasons = append(reasons, strings.Join(said, " "))
 	}
-	return ""
+	if len(reasons) > 2 {
+		reasons = []string{reasons[0], reasons[len(reasons)-1]}
+	}
+	return strings.Join(reasons, " ... ")
 }
 
 // packageRun is one package's go test -json run: its stdout, its CPU (user + sys, test binary

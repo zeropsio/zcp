@@ -20,6 +20,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
@@ -534,13 +535,19 @@ func newWitnesses(in input) []replayItem {
 // names each with the compiler's first error, without a test run (WR-BUILD).
 func unbuildable(ctx context.Context, root string, items []replayItem) (problems []string, kept []replayItem, err error) {
 	compilers := map[string]func(name string, source []byte) error{}
+	built := map[string]map[string]bool{}
 	for _, item := range items {
-		owner := item.witness.owner
-		if path.Ext(owner) != ".go" {
+		owner, dir, testDir := item.witness.owner, path.Dir(item.witness.owner), path.Dir(item.file)
+		if built[testDir] == nil {
+			if built[testDir], err = builtWith(ctx, root, testDir); err != nil {
+				return nil, nil, err
+			}
+		}
+		// A case that only reads its owner (WR-SCAN) can fail under a mutation that does not compile.
+		if path.Ext(owner) != ".go" || !built[testDir][dir] {
 			kept = append(kept, item)
 			continue
 		}
-		dir := path.Dir(owner)
 		if _, ok := compilers[dir]; !ok {
 			if compilers[dir], err = packageCompiler(ctx, root, dir); err != nil {
 				return nil, nil, err
@@ -559,6 +566,24 @@ func unbuildable(ctx context.Context, root string, items []replayItem) (problems
 		kept = append(kept, item)
 	}
 	return problems, kept, nil
+}
+
+// builtWith is the repository's directories whose packages the tests of dir compile.
+func builtWith(ctx context.Context, root, dir string) (map[string]bool, error) {
+	cmd := exec.CommandContext(ctx, "go", "list", "-e", "-deps", "-test", "-f", "{{with .Module}}{{if .Main}}{{$.ImportPath}} {{.Path}}{{end}}{{end}}", "./"+dir) //nolint:gosec // argv, no shell
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("go list -test %s: %w", dir, err)
+	}
+	dirs := map[string]bool{}
+	for line := range strings.Lines(string(out)) {
+		// A package built for a test reads "path [test] module".
+		if fields := strings.Fields(line); len(fields) > 1 {
+			dirs[cmp.Or(strings.TrimPrefix(strings.TrimPrefix(fields[0], fields[len(fields)-1]), "/"), ".")] = true
+		}
+	}
+	return dirs, nil
 }
 
 // importsBeyond says whether the file imports a package outside its package's present dependencies:
@@ -1425,6 +1450,12 @@ func run(ctx context.Context) (int, error) {
 		}
 	}
 	problems := check(in)
+	// What is known is said even when a later step cannot run.
+	defer func() {
+		for _, problem := range problems {
+			fmt.Fprintln(os.Stderr, problem)
+		}
+	}()
 	var items []replayItem
 	if *doCompile || *doReplay {
 		// One that does not apply is a problem already.
@@ -1460,9 +1491,6 @@ func run(ctx context.Context) (int, error) {
 		for _, note := range notes {
 			fmt.Fprintln(os.Stderr, "check-witness: "+note)
 		}
-	}
-	for _, problem := range problems {
-		fmt.Fprintln(os.Stderr, problem)
 	}
 	if len(problems) > 0 {
 		return 1, nil

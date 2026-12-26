@@ -14,7 +14,7 @@
 # Every check runs, so one red run names every red one. Green exits 0 with nothing on stdout; red
 # exits 1 with the red checks on one stdout line (` witness t1`, each with a leading space;
 # scripts/land puts it into its `gate` refusal). Everything else goes to stderr: a green check's last
-# line, then the red checks with why (scripts/gate-red.sh). Their logs stay on red. go test compiles every
+# line and the witnesses it could not replay, then the red checks with why (scripts/gate-red.sh). Their logs stay on red. go test compiles every
 # non-ignored file on disk, so the gate judges the tree as it is; scripts/land refuses untracked files
 # before calling it. The gate holds its checks itself: a landing may run with git hooks off.
 set -uo pipefail
@@ -36,7 +36,7 @@ step() {
   local name=$1 outcome=passed took TIMEFORMAT='%R %U %S'
   shift
   { took=$({ time "$@" >&3 2>&3; } 2>&1); } 3>"$logs/$name.log" || { outcome=caught; red+=" $name"; }
-  [ $outcome = caught ] || echo "PASS $name: $(tail -n 1 "$logs/$name.log")" >&2
+  [ $outcome = caught ] || { grep ' not replayed: ' "$logs/$name.log"; echo "PASS $name: $(tail -n 1 "$logs/$name.log")"; } >&2
   [ -n "${MATE_GATE_CHECKS_LOG:-}" ] || return 0
   awk -v at="$(date '+%Y-%m-%d %H:%M %Z')" -v who="${MATE_GATE_CHECKS_WHO:-gate}" -v name="$name" -v outcome="$outcome" \
     '{ printf "%s\t%s\tgate %s\t%s\t%.3f\t%.2f\n", at, who, name, outcome, $1 / 60, $2 + $3 }' \

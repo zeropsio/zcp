@@ -5,7 +5,7 @@
 set -uo pipefail
 logs=$1; shift
 # What the go tool prints after a reason, and a witness that held, say nothing about the red.
-reasons() { grep -vE '^(exit status [0-9]+|FAIL([[:space:]].*)?|[[:space:]]*)$|" witnessed: .* under it\.$|^check-witness: replayed red: ' "$logs/$1.log"; }
+reasons() { grep -vE '^(exit status [0-9]+|FAIL([[:space:]].*)?|[[:space:]]*)$|^check-witness: replayed red: ' "$logs/$1.log"; }
 shown=0
 for name in "$@"; do
   echo "FAIL $name ($logs/$name.log)"

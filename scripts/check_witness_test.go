@@ -244,8 +244,8 @@ func TestReplay_MutationBreaksBuild_NotWitnessed(t *testing.T) {
 // witness: scripts/check-witness.go | if failure := compilers[dir](path.Base(owner), changed); failure != nil { → if failure := compilers[dir](path.Base(owner), changed); failure == nil {
 func TestUnbuildable_WRBuild_NamesTheCompilersErrorAndKeepsTheRest(t *testing.T) {
 	root := fixtureModule(t)
-	items := make([]replayItem, 0, 4)
-	for _, text := range []string{`calc/calc.go | return n * 2 → return "2"`, "calc/calc.go | return n * 2 → return n * 3", "calc/label.txt | zcp → mcp", "calc/calc.go | package calc → package calc; import _ \"os\""} {
+	items := make([]replayItem, 0, 5)
+	for _, text := range []string{`calc/calc.go | return n * 2 → return "2"`, "calc/calc.go | return n * 2 → return n * 3", "calc/label.txt | zcp → mcp", "calc/calc.go | package calc → package calc; import _ \"os\"", `scan/scan.go | "zcp" → zcp`} {
 		w, _ := parseWitness(text)
 		items = append(items, replayItem{file: "calc/calc_test.go", title: "TestDouble", text: text, line: 5, witness: w})
 	}
@@ -254,8 +254,8 @@ func TestUnbuildable_WRBuild_NamesTheCompilersErrorAndKeepsTheRest(t *testing.T)
 		t.Fatal(err)
 	}
 	want := `calc/calc_test.go:5: TestDouble witness "calc/calc.go | return n * 2 → return \"2\"" is not witnessed: the mutation does not compile: calc.go:5:33: cannot use "2" (untyped string constant) as int value in return statement`
-	if !slices.Equal(problems, []string{want}) || len(kept) != 3 {
-		t.Fatalf("want %q and the three mutations left to the replay kept, got %q and %+v", want, problems, kept)
+	if !slices.Equal(problems, []string{want}) || len(kept) != 4 {
+		t.Fatalf("want %q and the four mutations left to the replay kept, got %q and %+v", want, problems, kept)
 	}
 }
 
