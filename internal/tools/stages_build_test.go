@@ -167,7 +167,7 @@ func TestGitPushBuildWatch_PairWithThreeStages_DeliveredOnlyWhenEveryStageLands(
 			name:          "a stage whose build failed keeps the push undelivered and names what landed",
 			statuses:      map[string]string{"svc-web": "ACTIVE", "svc-api": "BUILD_FAILED", "svc-worker": "ACTIVE"},
 			wantStatus:    "PUSHED",
-			wantActions:   `Landed and recorded on webstage and workerstage (ACTIVE). The integration build on "apistage" finished BUILD_FAILED.`,
+			wantActions:   `Landed on webstage and workerstage (ACTIVE). On apistage: `,
 			wantBuildStat: "BUILD_FAILED",
 		},
 	}

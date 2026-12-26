@@ -152,7 +152,7 @@ func TestHandleLocalGitPush_DirtyTree_Warns(t *testing.T) {
 // prerelease-internal-testing-2026-04-29). The pre-fix path stamped
 // FirstDeployedAt synchronously on git-push success, racing ahead of
 // the actual async build landing. After the fix, push success records
-// an in-flight DeployAttempt (no SucceededAt) and the response carries
+// an open DeployAttempt and the response carries
 // NextActions guidance pointing the agent at zerops_events +
 // record-deploy. FirstDeployedAt must NOT be stamped at this stage.
 func TestHandleLocalGitPush_DoesNotStampDeployed(t *testing.T) {
@@ -449,8 +449,8 @@ func TestHandleLocalGitPush_WebhookIntegration_StillRecordsInFlightAttempt(t *te
 	if len(attempts) != 1 {
 		t.Fatalf("Deploys[myproject] = %+v, want exactly 1 in-flight attempt", attempts)
 	}
-	if attempts[0].SucceededAt != "" {
-		t.Errorf("in-flight attempt should have no SucceededAt yet, got %+v", attempts[0])
+	if !attempts[0].End.Open() {
+		t.Errorf("in-flight attempt should be open, got %+v", attempts[0])
 	}
 }
 

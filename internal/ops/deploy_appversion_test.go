@@ -305,6 +305,7 @@ func followed(client platform.Client) func(*Reactivation, error) (*platform.AppV
 		if err != nil {
 			return nil, err
 		}
-		return put.Follow(context.Background(), client)
+		version, _, err := put.Follow(context.Background(), client)
+		return version, err
 	}
 }

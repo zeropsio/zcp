@@ -38,19 +38,19 @@ func TestStageVerify_SVFIdentity_StableVersionAndCaller(t *testing.T) {
 		relation                   stageRelation
 		commit                     string
 	}{
-		{"same deploy", "v1", "v1", "abcdef0", workflow.DeployAttempt{AppVersionID: "v1", SHA: "abcdef012345"}, stageSame, "abcdef012345"},
-		{"other deploy", "v1", "v1", "abcdef0", workflow.DeployAttempt{AppVersionID: "v2", SHA: "1234567"}, stageOther, "abcdef0"},
+		{"same deploy", "v1", "v1", "abcdef0", workflow.DeployAttempt{End: landed("v1", ""), SHA: "abcdef012345"}, stageSame, "abcdef012345"},
+		{"other deploy", "v1", "v1", "abcdef0", workflow.DeployAttempt{End: landed("v2", ""), SHA: "1234567"}, stageOther, "abcdef0"},
 		{"no last deploy", "v1", "v1", "abcdef0", workflow.DeployAttempt{}, stageNoLast, "abcdef0"},
-		{"dirty deploy", "v1", "v1", "abcdef0", workflow.DeployAttempt{AppVersionID: "v1", SHA: "abcdef0", Dirty: true}, stageSame, ""},
-		{"no commit", "v1", "v1", "", workflow.DeployAttempt{AppVersionID: "v1"}, stageSame, ""},
-		{"moved", "v1", "v2", "abcdef0", workflow.DeployAttempt{AppVersionID: "v1"}, stageMoved, "abcdef0"},
+		{"dirty deploy", "v1", "v1", "abcdef0", workflow.DeployAttempt{End: landed("v1", ""), SHA: "abcdef0", Dirty: true}, stageSame, ""},
+		{"no commit", "v1", "v1", "", workflow.DeployAttempt{End: landed("v1", "")}, stageSame, ""},
+		{"moved", "v1", "v2", "abcdef0", workflow.DeployAttempt{End: landed("v1", "")}, stageMoved, "abcdef0"},
 		{"unreadable before", "", "v1", "", workflow.DeployAttempt{}, stageUnknown, ""},
 		{"unreadable after", "v1", "", "", workflow.DeployAttempt{}, stageUnknown, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			relation := stageVersionRelation(tt.before, tt.after, tt.last.AppVersionID)
+			relation := stageVersionRelation(tt.before, tt.after, tt.last.End.Version())
 			if relation != tt.relation {
 				t.Errorf("relation = %v, want %v", relation, tt.relation)
 			}

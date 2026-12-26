@@ -230,8 +230,8 @@ func oneStatusLine(s string) string {
 
 // standupStepForPhase is the step a failed deploy stopped at: a build or its
 // runtime preparation is the build; the new container's init is the deploy.
-func standupStepForPhase(failedPhase string) string {
-	if failedPhase == "init" {
+func standupStepForPhase(failed platform.VersionPhase) string {
+	if failed == platform.VersionPhaseInit {
 		return mate.StepDeploy
 	}
 	return mate.StepBuild

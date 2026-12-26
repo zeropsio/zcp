@@ -77,8 +77,8 @@ func TestStateEnvelope_JSONRoundtrip(t *testing.T) {
 				Intent:    "add login",
 				Services:  []string{"appdev"},
 				CreatedAt: fixed,
-				Deploys: map[string][]AttemptInfo{
-					"appdev": {{At: fixed, Success: true, Iteration: 1}},
+				Deploys: map[string][]DeployInfo{
+					"appdev": {{At: fixed, End: up, Iteration: 1}},
 				},
 			},
 			Generated: fixed,

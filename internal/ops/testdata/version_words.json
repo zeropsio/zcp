@@ -31,22 +31,6 @@
     "WAITING_TO_BUILD": "true",
     "WAITING_TO_DEPLOY": "false"
   },
-  "build failed": {
-    "ACTIVE": "false",
-    "BACKUP": "false",
-    "BUILDING": "false",
-    "BUILD_FAILED": "true",
-    "BUILD_VALIDATION_FAILED": "true",
-    "CANCELED": "true",
-    "DEPLOYING": "false",
-    "DEPLOY_FAILED": "true",
-    "PREPARING_RUNTIME": "false",
-    "PREPARING_RUNTIME_FAILED": "true",
-    "SOME_NEW_WORD": "false",
-    "UPLOADING": "false",
-    "WAITING_TO_BUILD": "false",
-    "WAITING_TO_DEPLOY": "false"
-  },
   "build in progress": {
     "ACTIVE": "false",
     "BACKUP": "false",

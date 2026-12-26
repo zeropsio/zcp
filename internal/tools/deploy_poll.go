@@ -1,11 +1,13 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/deployend"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -23,44 +25,51 @@ func deployFollowUpContext(ctx context.Context) context.Context {
 
 const buildContainerSource = "build_container"
 
-// followDeploy waits for the build of a sent deploy and tells in result how it
+// FollowDeploy waits for the build of a sent deploy and tells in result how it
 // ended. An empty configFile keeps the config file's usual name in the advice.
 // A deploy to a pool reaches only the containers the pool creates later, so
 // none is probed by the pool's hostname (docs/spec-workflows.md §8 DP-7, PS-3).
-func (d KeptCallDeps) followDeploy(ctx context.Context, result *ops.DeployResult, configFile string, onProgress ops.ProgressCallback) {
+func (d KeptCallDeps) FollowDeploy(ctx context.Context, result *ops.DeployResult, configFile string, onProgress ops.ProgressCallback) {
 	if result.TargetServiceID == "" {
 		return
 	}
 	version, err := ops.PollBuild(ctx, d.Client, result, onProgress)
-	if version != nil {
-		result.AppVersionID, result.BuildStatus = version.ID, version.Status.String()
-	}
 	var pushEnded *ops.PushEndedError
 	switch {
 	case errors.As(err, &pushEnded):
-		// zcli's own exit, before Zerops showed a build: the deploy failed
-		// with zcli's words (BW-PUSH-END).
-		result.Status = deployStatusPushFailed
-		result.FailedPhase = "push"
+		// zcli's own exit, before Zerops showed a build (BW-PUSH-END).
+		result.SetEnd(notSent(result.TargetService, pushEnded, "", configFile, pushEndedNext))
 		result.Message = pushEnded.Error()
-		result.Suggestion = "Zerops showed no build of this deploy: fix what zcli names and deploy again. When zcli says Zerops did not answer, read zerops_events first: a build of this version may still start."
-		result.NextActions = result.Suggestion
 	case err != nil:
-		// The build runs on: the result keeps BUILD_TRIGGERED and names it, so
-		// the caller follows it.
-		build := "the build of this deploy"
-		if version != nil {
-			build += " (app version " + version.ID + ")"
-		}
-		cut := waitCutBy(ctx, err, build, fmt.Sprintf(`zerops_process action="wait" service=%q`, result.TargetService))
-		result.TimedOut, result.Refused = cut.TimedOut, cut.Refused
-	case version.Status.Runs():
+		result.SetEnd(deployend.Unseen(result.TargetService, version, refusedRead(ctx, err, "the build of this deploy"), time.Now()))
+	case version.Status.Runs() && !version.PipelineFailed():
 		result.BuildDuration = calcBuildDuration(version)
+		result.SetEnd(deployend.Read(result.TargetService, version, deployend.Cause{}, time.Now()))
 		d.tellRunning(ctx, result, version)
 	default:
 		result.BuildDuration = calcBuildDuration(version)
-		d.tellFailedEnd(ctx, result, version, configFile, 50)
+		d.tellFailedEnd(ctx, result, version, nil, configFile, 50)
 	}
+}
+
+// pushEndedNext is the step after a push that zcli ended before a build showed.
+const pushEndedNext = "Zerops showed no build of this deploy: fix what zcli names and deploy again. When zcli says Zerops did not answer, read zerops_events first: a build of this version may still start."
+
+// notSent is the end of a deploy whose push err ended before a build; next is
+// the step when the classifier has none of its own.
+func notSent(target string, err error, strategy, configFile, next string) deployend.End {
+	class := topology.FailureClassNetwork
+	if c := classifyTransportError(err, strategy, configFile); c != nil {
+		class = c.Category
+		next = cmp.Or(next, c.SuggestedAction)
+	}
+	return deployend.NotSent(target, class, err.Error(), next, time.Now())
+}
+
+// refusedRead is why a wait on what could not read its end, "" when only its
+// time ran out.
+func refusedRead(ctx context.Context, err error, what string) string {
+	return waitCutBy(ctx, err, what, "").Refused
 }
 
 // tellRunning writes into result that version runs on its target: only what
@@ -68,8 +77,6 @@ func (d KeptCallDeps) followDeploy(ctx context.Context, result *ops.DeployResult
 // NextActions alone, because the message cannot tell a dev server that is
 // still to be started from an app that runs (invariant DS-01).
 func (d KeptCallDeps) tellRunning(ctx context.Context, result *ops.DeployResult, version *platform.AppVersionEvent) {
-	result.Status = platform.BuildStatusDeployed
-	result.MonitorHint = ""
 	switch {
 	case result.SHA != "" && result.Dirty:
 		// "deployed commit X" would claim exactly X's tree shipped
@@ -115,10 +122,6 @@ func (d KeptCallDeps) tellRunning(ctx context.Context, result *ops.DeployResult,
 	}
 	result.NextActions = deployNextActionsFor(ctx, d.SSH, root, result, mode, class)
 }
-
-// deployStatusPushFailed is a deploy whose zcli push failed after its upload
-// and before Zerops showed its build.
-const deployStatusPushFailed = "PUSH_FAILED"
 
 // platformBuildToken is Zerops' "build": a live operation's action
 // (standup_status.go) and a zerops.yaml setup-block key

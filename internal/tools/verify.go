@@ -257,7 +257,7 @@ func stageVerifyNote(host string, before, after map[string]stageVersion, session
 			last = attempts[len(attempts)-1]
 		}
 	}
-	relation := stageVersionRelation(prior.id, current.id, last.AppVersionID)
+	relation := stageVersionRelation(prior.id, current.id, last.End.Version())
 	switch relation {
 	case stageUnknown:
 		return fmt.Sprintf("Stage %s: the version checked could not be read.", host)

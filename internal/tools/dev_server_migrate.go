@@ -20,6 +20,8 @@ import (
 // setup needs the supervisor"): nothing is asked of the user and nothing stays
 // on the old SSH path.
 type devServerMigration struct {
+	// redeployed is that the redeploy went up; until then host runs as before.
+	redeployed                      bool
 	hostname, setup, yamlFile, name string
 	// landed says where zcp's edit of both files went (landOwnEdit).
 	landed   string
@@ -48,6 +50,9 @@ func (m *devServerMigration) sentence() string {
 // supervisor did not finish; the files are written, so a zerops_deploy after
 // the fix completes it.
 const reasonMigrationDeployFailed = "supervisor_redeploy_failed"
+
+// reasonMigrationDeployOpen: the end of that redeploy is not known yet.
+const reasonMigrationDeployOpen = "supervisor_redeploy_open"
 
 // reasonCrewWorkUnsaved: the move onto the supervisor waits because a crew
 // copy holds work its redeploy would lose.
@@ -116,14 +121,18 @@ func migrateToSupervisor(ctx context.Context, req *mcp.CallToolRequest, d DevSer
 	}
 	say("moving " + host + " onto the dev-server supervisor: redeploying it once")
 	deployed := redeployForSupervisor(ctx, onProgress, d, host, setup, root, &m.times)
-	if deployed.Status != platform.BuildStatusDeployed {
+	if end := deployed.End; !end.Deployed() {
+		reason, finishes := reasonMigrationDeployFailed, "Once "+host+" is deployed, the supervisor starts the server."
+		if end.Open() {
+			reason, finishes = reasonMigrationDeployOpen, "Once it goes up, the supervisor starts the server."
+		}
 		return m, &ops.DevServerResult{
-			Action: p.Action, Hostname: host, Reason: reasonMigrationDeployFailed,
-			Message: fmt.Sprintf("The redeploy of %s that brings up the supervisor ended %s — read zerops_events and the build log. %s and %s are written; once fixed, zerops_deploy targetService=%s finishes the move and the supervisor starts the server.",
-				host, deployed.Status, file, devsup.DeclarationPath, host),
+			Action: p.Action, Hostname: host, Reason: reason,
+			Message: fmt.Sprintf("The redeploy that brings up the supervisor: %s. %s and %s are written. %s %s",
+				end.Line(), file, devsup.DeclarationPath, deployed.NextActions, finishes),
 		}, nil
 	}
-	m.warnings = deployed.Warnings
+	m.redeployed, m.warnings = true, deployed.Warnings
 	say(fmt.Sprintf("%s redeployed in %s; starting its dev server under the supervisor", host, time.Since(began).Round(time.Second)))
 	started := time.Now()
 	result, err := ops.ExecuteDevServer(ctx, d.SSH, d.Client, d.ProjectID, p)
@@ -148,8 +157,8 @@ func (s DevsupSource) URL() (string, error) {
 type devSetupMove struct {
 	// sentence says what changed, "" when nothing did.
 	sentence string
-	// failedSentence replaces sentence on a deploy that did not succeed, when
-	// what sentence says the deploy does depends on its success.
+	// failedSentence replaces sentence on a deploy that did not go up, when
+	// what sentence says the deploy does depends on that.
 	failedSentence string
 }
 
@@ -157,7 +166,7 @@ type devSetupMove struct {
 // build) says about the dev setup: a deploy that neither succeeded nor is
 // still building installed nothing.
 func (m devSetupMove) told(result *ops.DeployResult) string {
-	if m.failedSentence != "" && (result == nil || (result.Status != platform.BuildStatusDeployed && !result.EndUnknown())) {
+	if m.failedSentence != "" && (result == nil || !result.End.Deployed() && !result.End.Open()) {
 		return m.failedSentence
 	}
 	return m.sentence
@@ -270,12 +279,14 @@ func redeployForSupervisor(ctx context.Context, onProgress ops.ProgressCallback,
 	result, err := ops.DeploySSH(ctx, d.Client, d.ProjectID, d.SSH, *d.AuthInfo, host, host, setup, workingDir, "")
 	times.PushMillis = time.Since(pushed).Milliseconds()
 	if err != nil {
-		refusedPush(d.StateDir, host, attempt, err, "")
-		return &ops.DeployResult{TargetService: host, Status: err.Error()}
+		refused := &ops.DeployResult{TargetService: host}
+		end, _ := refusedPush(d.StateDir, host, attempt, err, "")
+		refused.SetEnd(end)
+		return refused
 	}
 	built := time.Now()
 	calls := KeptCallDeps{Client: d.Client, HTTPClient: d.HTTPClient, SSH: d.SSH, LogFetcher: d.LogFetcher, ProjectID: d.ProjectID, StateDir: d.StateDir, RtInfo: d.RtInfo}
-	calls.followDeploy(ctx, result, "", onProgress)
+	calls.FollowDeploy(ctx, result, "", onProgress)
 	times.BuildMillis, times.BuildDuration = time.Since(built).Milliseconds(), result.BuildDuration
 	calls.endDeploy(ctx, sentDeploy{Target: host, Result: result, Attempt: attempt})
 	return result

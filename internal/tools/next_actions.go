@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/ops"
-	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -114,21 +113,4 @@ func deployNextActionsFor(ctx context.Context, ssh ops.SSHDeployer, root string,
 	}
 	b.WriteString(" Then run zerops_verify.")
 	return b.String()
-}
-
-// deploySuggestionForStatus is the suggestion of a deploy that ended in status
-// with no failed phase, because then the classifier has none to give.
-func deploySuggestionForStatus(status platform.VersionStatus) string {
-	if status.Cancelled() {
-		return "Deploy was canceled. Re-run zerops_deploy."
-	}
-	return fmt.Sprintf("Deploy ended with status %s — inspect failedPhase + the logs in the response, then redeploy.", status)
-}
-
-// deployNextActionForStatus is the next action beside deploySuggestionForStatus.
-func deployNextActionForStatus(status platform.VersionStatus) string {
-	if status.Cancelled() {
-		return "Re-run zerops_deploy."
-	}
-	return "Address the failure shown in the response, then re-run zerops_deploy."
 }

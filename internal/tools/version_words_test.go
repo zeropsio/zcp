@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/deployend"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -17,6 +19,8 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
+
+var clockOfNow = regexp.MustCompile(`\d\d:\d\d UTC`)
 
 // versionWordAnswers is what every reader of this package answers to each word
 // an app version's status can be: Zerops' thirteen, and one it may add later.
@@ -30,8 +34,8 @@ var versionWordAnswers = []struct {
 		t.Helper()
 		var said string
 		synctest.Test(t, func(t *testing.T) {
-			result := &ops.DeployResult{Status: "BUILD_TRIGGERED", TargetService: versionWordService.Name, TargetServiceID: versionWordService.ID}
-			KeptCallDeps{Client: versionWordClient(word, time.Now()), LogFetcher: versionWordLogs(time.Now()), ProjectID: "proj-1"}.followDeploy(t.Context(), result, "", nil)
+			result := &ops.DeployResult{TargetService: versionWordService.Name, TargetServiceID: versionWordService.ID}
+			KeptCallDeps{Client: versionWordClient(word, time.Now()), LogFetcher: versionWordLogs(time.Now()), ProjectID: "proj-1"}.FollowDeploy(t.Context(), result, "", nil)
 			class := ""
 			if c := result.FailureClassification; c != nil {
 				class = string(c.Category)
@@ -41,9 +45,6 @@ var versionWordAnswers = []struct {
 		})
 		return said
 	}},
-	{"attempt a deploy records", func(_ *testing.T, word platform.VersionStatus) string {
-		return string(failedPhaseClass(ops.FailedPhase(&platform.AppVersionEvent{Status: word})))
-	}},
 	{"git push that followed its integration build", func(t *testing.T, word platform.VersionStatus) string {
 		t.Helper()
 		var said string
@@ -51,8 +52,9 @@ var versionWordAnswers = []struct {
 		synctest.Test(t, func(t *testing.T) {
 			result := &ops.GitPushResult{Status: "PUSHED"}
 			d := KeptCallDeps{Client: versionWordClient(word, time.Now()), LogFetcher: versionWordLogs(time.Now()), ProjectID: "proj-1", StateDir: stateDir}
-			steps := &gitPushSteps{Result: result, Input: DeploySSHInput{TargetService: "appdev"}, PushedAt: time.Now()}
-			watchIntegrationBuildOn(t.Context(), d, steps, false, nil, nil, &workflow.ServiceMeta{}, versionWordService.Name, "run record-deploy.", result)
+			steps := gitPushSteps{Result: result, Input: DeploySSHInput{TargetService: "appdev"}, PushedAt: time.Now()}
+			built := []*ops.DeployResult{d.watchIntegrationBuildOn(t.Context(), &steps, nil, nil, versionWordService.Name)}
+			tellPushEnds(&steps, built, topology.BuildIntegrationActions, false)
 			class := ""
 			if c := result.FailureClassification; c != nil {
 				class = string(c.Category)
@@ -63,17 +65,11 @@ var versionWordAnswers = []struct {
 	}},
 	{"record-deploy", func(t *testing.T, word platform.VersionStatus) string {
 		t.Helper()
-		_, refused := recordDeployBuildStatusGate(context.Background(), versionWordClient(word, versionWordCreated), "proj-1", versionWordService.Name, time.Time{})
-		if refused == nil {
-			return "recorded"
+		result, _, refused := KeptCallDeps{Client: versionWordClient(word, versionWordCreated), ProjectID: "proj-1"}.readDeployEnd(context.Background(), versionWordService.Name, deployend.End{}, time.Time{})
+		if refused != nil {
+			t.Fatal(resultText(t, refused))
 		}
-		var answer struct {
-			Error string `json:"error"`
-		}
-		if err := json.Unmarshal([]byte(resultText(t, refused)), &answer); err != nil {
-			t.Fatal(err)
-		}
-		return "refused: " + answer.Error
+		return clockOfNow.ReplaceAllString(result.End.Line()+" Next: "+result.End.Next(), "HH:MM UTC")
 	}},
 	{"version a change's preview sees", func(t *testing.T, word platform.VersionStatus) string {
 		t.Helper()

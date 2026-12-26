@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/auth"
+	"github.com/zeropsio/zcp/internal/deployend"
 	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -418,7 +419,7 @@ func deploySSH(
 		// session: the upload's output still says the build started.
 		if isSSHBuildTriggered(string(uploaded) + string(output)) {
 			// SSH connection dropped after successful zcli push (common exit 255).
-			// Build was submitted — let followDeploy take over.
+			// Build was submitted — let FollowDeploy take over.
 			return outcome.result(fmt.Sprintf("Build triggered from %s to %s (SSH session closed after push)", sourceService, targetService)), nil
 		}
 		return nil, classifySSHError(err, sourceService, targetService)
@@ -498,20 +499,17 @@ type sshDeployOutcome struct {
 	pushEnd func(context.Context) pushWord
 }
 
-// result is the BUILD_TRIGGERED DeployResult carrying message.
+// result is the open DeployResult carrying message.
 func (o sshDeployOutcome) result(message string) *DeployResult {
 	if o.toPool {
 		message += PoolDeployNote(o.target.Name, o.poolLease)
 	}
-	return &DeployResult{
-		Status:            "BUILD_TRIGGERED",
+	result := &DeployResult{
 		Mode:              "ssh",
 		SourceService:     o.sourceService,
 		TargetService:     o.targetService,
 		TargetServiceID:   o.target.ID,
 		TargetServiceType: o.target.ServiceStackTypeInfo.ServiceStackTypeVersionName,
-		Message:           appendPreflightNote(message, o.notCarried, o.envFiles),
-		MonitorHint:       "Build runs asynchronously. Poll zerops_events for build/deploy FINISHED status.",
 		Warnings:          o.warnings,
 		SHA:               o.resolvedSHA,
 		Dirty:             o.dirty,
@@ -525,6 +523,9 @@ func (o sshDeployOutcome) result(message string) *DeployResult {
 		buildFrom:                o.buildFrom,
 		pushEnd:                  o.pushEnd,
 	}
+	result.SetEnd(deployend.Unseen(result.TargetService, nil, "", time.Now()))
+	result.Message = appendPreflightNote(message, o.notCarried, o.envFiles)
+	return result
 }
 
 // workingTreeHead is what a working-tree deploy records of its source's

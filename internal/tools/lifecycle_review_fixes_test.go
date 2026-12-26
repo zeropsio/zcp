@@ -43,7 +43,7 @@ func TestHandleDevelopBriefing_DerivedAutoComplete_SameIntent_StartsFresh(t *tes
 	}
 
 	// Drive appdev green -> the session is DERIVED auto-complete (unstamped).
-	_ = workflow.RecordDeployAttempt(dir, "appdev", workflow.DeployAttempt{AttemptedAt: "t", SucceededAt: "t"})
+	_ = workflow.RecordDeployAttempt(dir, "appdev", workflow.DeployAttempt{AttemptedAt: "t", End: landed("v1", "t")})
 	_ = workflow.RecordVerifyAttempt(dir, "appdev", workflow.VerifyAttempt{AttemptedAt: "t", PassedAt: "t", Passed: true})
 
 	ws, _ := workflow.CurrentWorkSession(dir)

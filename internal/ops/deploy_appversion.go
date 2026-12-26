@@ -117,7 +117,7 @@ func RedeployLastAppVersion(
 	}
 
 	return &Reactivation{
-		Result:  &DeployResult{Mode: "appversion", TargetService: hostname, TargetServiceID: svc.ID},
+		Result:  &DeployResult{Mode: "appversion", TargetService: hostname, TargetServiceID: svc.ID, AppVersionID: newest.ID},
 		Process: StartedProcess{ProcessID: proc.ID, Action: proc.ActionName, Status: proc.Status, Service: hostname},
 		Done:    fmt.Sprintf("Successfully redeployed the built artifact to %s.", hostname),
 	}, nil

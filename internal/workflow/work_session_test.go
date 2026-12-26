@@ -35,7 +35,7 @@ func TestWorkSession_SaveLoad_RoundTrip(t *testing.T) {
 				CreatedAt:      time.Now().UTC().Format(time.RFC3339),
 				LastActivityAt: time.Now().UTC().Format(time.RFC3339),
 				Deploys: map[string][]DeployAttempt{
-					"web": {{AttemptedAt: "2026-04-17T10:00:00Z", SucceededAt: "2026-04-17T10:01:00Z", Setup: "dev"}},
+					"web": {{AttemptedAt: "2026-04-17T10:00:00Z", End: landed("", "2026-04-17T10:01:00Z"), Setup: "dev"}},
 				},
 				Verifies: map[string][]VerifyAttempt{
 					"web": {{AttemptedAt: "2026-04-17T10:02:00Z", PassedAt: "2026-04-17T10:02:30Z", Summary: "HTTP 200", Passed: true}},
@@ -111,11 +111,10 @@ func TestRecordDeployAttempt_DirtyField_PersistsThroughRecord(t *testing.T) {
 	}
 
 	if err := RecordDeployAttempt(dir, "web", DeployAttempt{
-		AttemptedAt:  "t",
-		SucceededAt:  "t",
-		SHA:          "abc123",
-		AppVersionID: "av-1",
-		Dirty:        true,
+		AttemptedAt: "t",
+		End:         landed("av-1", "t"),
+		SHA:         "abc123",
+		Dirty:       true,
 	}); err != nil {
 		t.Fatalf("RecordDeployAttempt: %v", err)
 	}
@@ -161,7 +160,7 @@ func TestRecordDeployAttempt_AppendsAndCaps(t *testing.T) {
 			for i := 0; i < tt.n; i++ {
 				err := RecordDeployAttempt(dir, "web", DeployAttempt{
 					AttemptedAt: time.Now().UTC().Format(time.RFC3339),
-					Error:       "build failed",
+					End:         failed(platform.BuildStatusBuildFailed, ""),
 				})
 				if err != nil {
 					t.Fatalf("record: %v", err)
@@ -290,10 +289,10 @@ func TestRecordDeployAttempt_StampsFirstDeployedAt(t *testing.T) {
 		t.Fatalf("save: %v", err)
 	}
 
-	// Failed attempt: no SucceededAt → no stamp.
+	// A failed deploy stamps nothing.
 	if err := RecordDeployAttempt(dir, "appdev", DeployAttempt{
 		AttemptedAt: "2026-04-19T09:00:00Z",
-		Error:       "boom",
+		End:         failed(platform.BuildStatusBuildFailed, "boom"),
 	}); err != nil {
 		t.Fatalf("RecordDeployAttempt (fail): %v", err)
 	}
@@ -302,10 +301,10 @@ func TestRecordDeployAttempt_StampsFirstDeployedAt(t *testing.T) {
 		t.Errorf("failed deploy must not stamp FirstDeployedAt, got %q", got.FirstDeployedAt)
 	}
 
-	// Successful attempt: SucceededAt set → stamp fires.
+	// One that went up stamps.
 	if err := RecordDeployAttempt(dir, "appdev", DeployAttempt{
 		AttemptedAt: "2026-04-19T09:01:00Z",
-		SucceededAt: "2026-04-19T09:02:00Z",
+		End:         landed("", "2026-04-19T09:02:00Z"),
 	}); err != nil {
 		t.Fatalf("RecordDeployAttempt (success): %v", err)
 	}
@@ -318,7 +317,7 @@ func TestRecordDeployAttempt_StampsFirstDeployedAt(t *testing.T) {
 	first := got.FirstDeployedAt
 	if err := RecordDeployAttempt(dir, "appdev", DeployAttempt{
 		AttemptedAt: "2026-04-19T10:00:00Z",
-		SucceededAt: "2026-04-19T10:01:00Z",
+		End:         landed("", "2026-04-19T10:01:00Z"),
 	}); err != nil {
 		t.Fatalf("RecordDeployAttempt (second success): %v", err)
 	}
@@ -352,7 +351,7 @@ func TestRecordDeployAttempt_StampsViaStageHostname(t *testing.T) {
 
 	if err := RecordDeployAttempt(dir, "appstage", DeployAttempt{
 		AttemptedAt: "t",
-		SucceededAt: "t+1",
+		End:         landed("", "t+1"),
 	}); err != nil {
 		t.Fatalf("RecordDeployAttempt: %v", err)
 	}
@@ -379,7 +378,7 @@ func TestEvaluateAutoClose(t *testing.T) {
 			"deploy failed",
 			&WorkSession{
 				Services: []string{"web"},
-				Deploys:  map[string][]DeployAttempt{"web": {{AttemptedAt: "t", Error: "x"}}},
+				Deploys:  map[string][]DeployAttempt{"web": {{AttemptedAt: "t", End: failed(platform.BuildStatusBuildFailed, "x")}}},
 			},
 			false,
 		},
@@ -387,7 +386,7 @@ func TestEvaluateAutoClose(t *testing.T) {
 			"deployed not verified",
 			&WorkSession{
 				Services: []string{"web"},
-				Deploys:  map[string][]DeployAttempt{"web": {{AttemptedAt: "t", SucceededAt: "t"}}},
+				Deploys:  map[string][]DeployAttempt{"web": {{AttemptedAt: "t", End: landed("", "t")}}},
 			},
 			false,
 		},
@@ -395,7 +394,7 @@ func TestEvaluateAutoClose(t *testing.T) {
 			"deployed + verified",
 			&WorkSession{
 				Services: []string{"web"},
-				Deploys:  map[string][]DeployAttempt{"web": {{AttemptedAt: "t", SucceededAt: "t"}}},
+				Deploys:  map[string][]DeployAttempt{"web": {{AttemptedAt: "t", End: landed("", "t")}}},
 				Verifies: map[string][]VerifyAttempt{"web": {{AttemptedAt: "t", PassedAt: "t", Passed: true}}},
 			},
 			true,
@@ -405,8 +404,8 @@ func TestEvaluateAutoClose(t *testing.T) {
 			&WorkSession{
 				Services: []string{"web", "api"},
 				Deploys: map[string][]DeployAttempt{
-					"web": {{AttemptedAt: "t", SucceededAt: "t"}},
-					"api": {{AttemptedAt: "t", SucceededAt: "t"}},
+					"web": {{AttemptedAt: "t", End: landed("", "t")}},
+					"api": {{AttemptedAt: "t", End: landed("", "t")}},
 				},
 				Verifies: map[string][]VerifyAttempt{
 					"web": {{AttemptedAt: "t", PassedAt: "t", Passed: true}},
@@ -472,7 +471,7 @@ func TestEvaluateAutoClose_CloseDeployModeGate(t *testing.T) {
 			}
 			ws := &WorkSession{
 				Services: []string{"web"},
-				Deploys:  map[string][]DeployAttempt{"web": {{AttemptedAt: "t", SucceededAt: "t"}}},
+				Deploys:  map[string][]DeployAttempt{"web": {{AttemptedAt: "t", End: landed("", "t")}}},
 				Verifies: map[string][]VerifyAttempt{"web": {{AttemptedAt: "t", PassedAt: "t", Passed: true}}},
 			}
 			got := EvaluateAutoClose(dir, ws)
@@ -494,7 +493,7 @@ func TestRecordVerifyAttempt_VerifyAfterDeploy_TriggersAutoClose(t *testing.T) {
 	t1 := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
 	// Pre-seed a succeeded deploy at t1.
 	ws.Deploys = map[string][]DeployAttempt{
-		"web": {{AttemptedAt: t1, SucceededAt: t1, Setup: "dev"}},
+		"web": {{AttemptedAt: t1, End: landed("", t1), Setup: "dev"}},
 	}
 	if err := SaveWorkSession(dir, ws); err != nil {
 		t.Fatalf("save: %v", err)
@@ -535,7 +534,7 @@ func TestRecordDeployAttempt_DeployAfterVerify_DoesNotAutoClose(t *testing.T) {
 	}
 	// Deploy succeeds AFTER the verify → verify is stale → not ready.
 	t2 := time.Now().UTC().Format(time.RFC3339)
-	if err := RecordDeployAttempt(dir, "web", DeployAttempt{AttemptedAt: t2, SucceededAt: t2, Setup: "dev"}); err != nil {
+	if err := RecordDeployAttempt(dir, "web", DeployAttempt{AttemptedAt: t2, End: landed("", t2), Setup: "dev"}); err != nil {
 		t.Fatalf("record deploy: %v", err)
 	}
 	loaded, err := LoadWorkSession(dir, os.Getpid())
@@ -554,7 +553,7 @@ func TestServiceAutoCloseReady_VerifyOrdering(t *testing.T) {
 	t.Parallel()
 	mk := func(deployAt, verifyAt string) *WorkSession {
 		return &WorkSession{
-			Deploys:  map[string][]DeployAttempt{"web": {{AttemptedAt: deployAt, SucceededAt: deployAt}}},
+			Deploys:  map[string][]DeployAttempt{"web": {{AttemptedAt: deployAt, End: landed("", deployAt)}}},
 			Verifies: map[string][]VerifyAttempt{"web": {{AttemptedAt: verifyAt, PassedAt: verifyAt, Passed: true}}},
 		}
 	}
@@ -795,13 +794,13 @@ func TestEvaluateAutoClose_GitPushStandardPair(t *testing.T) {
 				Verifies: map[string][]VerifyAttempt{},
 			}
 			if tc.devDeployed {
-				ws.Deploys["appdev"] = []DeployAttempt{{AttemptedAt: "t", SucceededAt: "t"}}
+				ws.Deploys["appdev"] = []DeployAttempt{{AttemptedAt: "t", End: landed("", "t")}}
 			}
 			if tc.devVerified {
 				ws.Verifies["appdev"] = []VerifyAttempt{{AttemptedAt: "t", PassedAt: "t", Passed: true}}
 			}
 			if tc.stageDeployed {
-				ws.Deploys["appstage"] = []DeployAttempt{{AttemptedAt: "t", SucceededAt: "t"}}
+				ws.Deploys["appstage"] = []DeployAttempt{{AttemptedAt: "t", End: landed("", "t")}}
 			}
 			if tc.stageVerified {
 				ws.Verifies["appstage"] = []VerifyAttempt{{AttemptedAt: "t", PassedAt: "t", Passed: true}}
@@ -891,7 +890,7 @@ func TestResolvedDeployTargets_DeadHostnameDropped(t *testing.T) {
 		if EvaluateAutoClose(dir, ws) {
 			t.Errorf("scope %v: closed before the stage deployed", scope)
 		}
-		ws.Deploys["appstage"] = []DeployAttempt{{AttemptedAt: "2026-10-23T10:00:00Z", SucceededAt: "2026-10-23T10:00:00Z"}}
+		ws.Deploys["appstage"] = []DeployAttempt{{AttemptedAt: "2026-10-23T10:00:00Z", End: landed("", "2026-10-23T10:00:00Z")}}
 		ws.Verifies["appstage"] = []VerifyAttempt{{AttemptedAt: "2026-10-23T10:01:00Z", PassedAt: "2026-10-23T10:01:00Z", Passed: true}}
 		if !EvaluateAutoClose(dir, ws) {
 			t.Errorf("scope %v: still open with the stage deployed and verified", scope)

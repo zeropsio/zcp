@@ -199,48 +199,35 @@ func renderProgressAndBlockers(b *strings.Builder, env StateEnvelope) {
 	hasActivity := len(ws.Deploys) > 0 || len(ws.Verifies) > 0
 
 	type hostStatus struct {
-		host       string
-		deployText string
-		verifyText string
-		deployOK   bool
-		verifyOK   bool
+		host, deployText, verifyText string
 	}
 	// RC-B: the completion denominator is the REQUIRED services only. Deferred /
 	// out-of-scope services stay visible (Progress line + a reminder) but never
 	// gate auto-close, so "iterate dev only, leave staging" reads honestly
 	// instead of stalling forever at 0/2.
-	statuses := make([]hostStatus, 0, len(ws.Services))
-	var pending []string
-	var excluded []string
-	needsDeploy := false
-	needsVerify := false
-
+	var statuses []hostStatus
+	var pending, excluded []string
 	for _, host := range ws.Services {
 		if role := ws.Roles[host]; role != "" && role != RoleRequired {
 			excluded = append(excluded, fmt.Sprintf("%s (%s)", host, role))
+		}
+	}
+	steps := map[string]serviceStep{}
+	for _, step := range developSteps(env) {
+		steps[step.host] = step
+	}
+	for _, host := range plannedHosts(env) {
+		if !host.required {
 			continue
 		}
-		deploys := ws.Deploys[host]
-		verifies := ws.Verifies[host]
-		st := hostStatus{host: host}
-		st.deployText, st.deployOK = lastAttemptText(deploys, "deploy")
-		st.verifyText, st.verifyOK = lastAttemptText(verifies, "verify")
-		// A verify that passed before the latest deploy is stale — the deploy
-		// replaced the container (B3/F60). Demote it so the blocker line and
-		// the auto-close gate agree the service still needs re-verify.
-		if st.verifyOK && staleVerify(deploys, verifies) {
-			st.verifyOK = false
-			st.verifyText = "verify stale (passed before the last deploy — re-verify)"
+		deploys, verifies := ws.Deploys[host.name], ws.Verifies[host.name]
+		st := hostStatus{host: host.name, deployText: "deploy pending", verifyText: verifyText(deploys, verifies)}
+		if len(deploys) > 0 {
+			st.deployText = lastOf(deploys).End.Says()
 		}
 		statuses = append(statuses, st)
-		if st.deployOK && st.verifyOK {
-			continue
-		}
-		pending = append(pending, host)
-		if !st.deployOK {
-			needsDeploy = true
-		} else if !st.verifyOK {
-			needsVerify = true
+		if _, left := steps[host.name]; left {
+			pending = append(pending, host.name)
 		}
 	}
 
@@ -264,7 +251,7 @@ func renderProgressAndBlockers(b *strings.Builder, env StateEnvelope) {
 		ready := required - len(pending)
 		fmt.Fprintf(b, "→ Auto-close blocked: %d/%d ready, pending %s.",
 			ready, required, strings.Join(pending, ", "))
-		if next := blockerNextAction(pending[0], needsDeploy, needsVerify, env); next != "" {
+		if next := blockerNextAction(developSteps(env)[0], env); next != "" {
 			fmt.Fprintf(b, " %s", next)
 		}
 		fmt.Fprintln(b)
@@ -318,56 +305,54 @@ func CloseModeCallExample(hosts []string) string {
 	return fmt.Sprintf(`zerops_workflow action="close-mode" closeMode={%s}`, strings.Join(pairs, ","))
 }
 
-// lastAttemptText returns the human-readable "<kind> <state>" suffix for
-// the last attempt of a host and whether that attempt succeeded. Shared
-// between the Progress line rendering and the blocker-gate counters.
-//
-// On failure, the Reason from AttemptInfo (when populated) appears after
-// the "<kind> failed" prefix so the LLM sees the actionable diagnosis
-// without a separate logs round-trip. Phase 1 (C1) of the pipeline-repair
-// plan: this is the surface that recovers the failed-deploy reason
-// post-compaction.
-func lastAttemptText(attempts []AttemptInfo, kind string) (string, bool) {
-	if len(attempts) == 0 {
-		return kind + " pending", false
+// verifyText is what a host's Progress line says of its verify. One that passed
+// before the last deploy says nothing of the container that runs (B3/F60).
+func verifyText(deploys []DeployInfo, verifies []VerifyInfo) string {
+	last := lastOf(verifies)
+	switch {
+	case len(verifies) == 0:
+		return "verify pending"
+	case last.Success && staleVerify(deploys, verifies):
+		return "verify stale (passed before the last deploy — re-verify)"
+	case last.Success:
+		return "verify ok"
+	case last.Reason != "":
+		return "verify failed: " + last.Reason
 	}
-	last := attempts[len(attempts)-1]
-	if last.Success {
-		return kind + " ok", true
-	}
-	if last.Reason != "" {
-		return kind + " failed: " + last.Reason, false
-	}
-	return kind + " failed", false
+	return "verify failed"
 }
 
-// blockerNextAction suggests the concrete tool call that clears the
-// first blocker. Deploy always precedes verify (no point verifying an
-// un-deployed service), so the suggestion order follows that. The
-// default branch is unreachable while callers gate on len(pending) > 0.
-// A stage whose pair's dev half is a pool gets the call the plan names for
-// it (poolStageDeployNext), never a deploy with no source.
-func blockerNextAction(host string, needsDeploy, needsVerify bool, env StateEnvelope) string {
-	switch {
-	case needsDeploy:
-		if next := poolStageDeployNext(host, env); next != "" {
-			return next
-		}
-		// In a Mate zcp alone deploys the stage, and the plan names the lease.
-		if env.Mate && ResolveWithLeases(snapshotByHostname(env.Services, host), env.Services, env.LeaseList()).SourcePool != "" {
-			return ""
-		}
-		// RC-A′ / F8: state WHY deploy is needed. A live SSHFS/dev-server edit
-		// is visible now but is NOT in the deployed artefact — it reverts on the
-		// next container cycle. Deploy is what makes the change durable, even
-		// when it already renders. Without this rationale agents read the hint
-		// as redundant for an already-visible edit and ship a phantom change.
-		return fmt.Sprintf("Next: zerops_deploy targetService=%q (un-deployed edits revert on a container cycle — deploy makes the change durable)", host)
-	case needsVerify:
-		return fmt.Sprintf("Next: zerops_verify serviceHostname=%q", host)
-	default:
+// blockerNextAction is the call that clears the first blocker, the plan's
+// Primary. A stage whose pair's dev half is a pool gets the call the plan names
+// for it (poolStageDeployNext), never a deploy with no source.
+func blockerNextAction(step serviceStep, env StateEnvelope) string {
+	switch step.kind {
+	case stepVerify:
+		return fmt.Sprintf("Next: zerops_verify serviceHostname=%q", step.host)
+	case stepOpen:
+		return "Next: " + step.end.Next()
+	case stepEnded, stepDeploy:
+	}
+	ended := ""
+	if step.kind == stepEnded {
+		ended = "Next: " + step.end.Next()
+	}
+	if next := poolStageDeployNext(step.host, env); next != "" {
+		return strings.TrimSpace(ended + " " + next)
+	}
+	// In a Mate zcp alone deploys the stage, and the plan names the lease.
+	if env.Mate && ResolveWithLeases(snapshotByHostname(env.Services, step.host), env.Services, env.LeaseList()).SourcePool != "" {
 		return ""
 	}
+	if ended != "" {
+		return ended
+	}
+	// RC-A′ / F8: state WHY deploy is needed. A live SSHFS/dev-server edit
+	// is visible now but is NOT in the deployed artefact — it reverts on the
+	// next container cycle. Deploy is what makes the change durable, even
+	// when it already renders. Without this rationale agents read the hint
+	// as redundant for an already-visible edit and ship a phantom change.
+	return fmt.Sprintf("Next: zerops_deploy targetService=%q (un-deployed edits revert on a container cycle — deploy makes the change durable)", step.host)
 }
 
 // poolStageDeployNext is the auto-close line's deploy call for host when its

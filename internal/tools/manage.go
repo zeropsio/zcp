@@ -114,7 +114,7 @@ type waitCut struct {
 }
 
 // waitCutBy reads err, a wait's error on what ("process <id>"); again is the
-// call that asks for its end later.
+// call that asks for its end later, "" when the caller names it itself.
 func waitCutBy(ctx context.Context, err error, what, again string) waitCut {
 	var pe *platform.PlatformError
 	known := errors.As(err, &pe)
@@ -128,7 +128,11 @@ func waitCutBy(ctx context.Context, err error, what, again string) waitCut {
 	if known {
 		words = fmt.Sprintf("%s (%s)", pe.Message, pe.Code)
 	}
-	return waitCut{Refused: fmt.Sprintf("Zerops refused to read %s: %s. Its end is not known; ask again with %s.", what, words, again)}
+	refused := fmt.Sprintf("Zerops refused to read %s: %s", what, words)
+	if again != "" {
+		refused += ". Its end is not known; ask again with " + again + "."
+	}
+	return waitCut{Refused: refused}
 }
 
 // pollManageProcess waits for a process to end and returns its final state. A

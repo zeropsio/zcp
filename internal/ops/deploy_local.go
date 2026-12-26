@@ -9,8 +9,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/auth"
+	"github.com/zeropsio/zcp/internal/deployend"
 	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -52,7 +54,7 @@ func OverrideRunnerForTest(r commandRunner) func() {
 //
 // Uses --service-id and --project-id flags for non-interactive mode (no TTY needed).
 // zcli push blocks until the build pipeline completes. The tool handler
-// (followDeploy) then reads the build's end via API.
+// (FollowDeploy) then reads the build's end via API.
 //
 // zcli gets a folder that holds only what may leave the machine
 // (docs/spec-local-dev.md §5) and --no-git, so it sends the folder as it is.
@@ -223,7 +225,7 @@ func DeployLocalFromListing(
 	defer cleanupTemp()
 
 	// 5. Push with explicit --service-id + --project-id → non-interactive (no TTY needed).
-	// zcli blocks until build+deploy completes, then followDeploy confirms via API.
+	// zcli blocks until build+deploy completes, then FollowDeploy confirms via API.
 	args := []string{
 		"push",
 		"--service-id", target.ID,
@@ -304,7 +306,7 @@ func zcliFailure(command, stdout, stderr string, err error) *platform.PlatformEr
 	}
 }
 
-// localTriggeredResult is the BUILD_TRIGGERED result of a local push. A
+// localTriggeredResult is the open result of a local push. A
 // deploy whose target is a pool says it changes only the containers the pool
 // creates after it (docs/spec-workflows.md §8 DP-7).
 func localTriggeredResult(target *platform.ServiceStack, targetService, sha, resolvedSHA, versionName string, dirty bool, warnings []string) *DeployResult {
@@ -317,14 +319,11 @@ func localTriggeredResult(target *platform.ServiceStack, targetService, sha, res
 	if toPool {
 		message += PoolDeployNote(targetService, "")
 	}
-	return &DeployResult{
-		Status:            "BUILD_TRIGGERED",
+	result := &DeployResult{
 		Mode:              "local",
 		TargetService:     targetService,
 		TargetServiceID:   target.ID,
 		TargetServiceType: serviceType,
-		Message:           message,
-		MonitorHint:       "Build runs asynchronously. Poll zerops_events for build/deploy FINISHED status.",
 		Warnings:          warnings,
 		SHA:               resolvedSHA,
 		Dirty:             dirty,
@@ -332,6 +331,9 @@ func localTriggeredResult(target *platform.ServiceStack, targetService, sha, res
 
 		ReachesNewContainersOnly: toPool,
 	}
+	result.SetEnd(deployend.Unseen(result.TargetService, nil, "", time.Now()))
+	result.Message = message
+	return result
 }
 
 // ConfigAtCommitLocal is the parsed config file of sha that a local deploy

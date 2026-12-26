@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/auth"
+	"github.com/zeropsio/zcp/internal/deployend"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -52,13 +53,16 @@ type DeployBatchEntryResult struct {
 	ErrorDiagnostic string              `json:"errorDiagnostic,omitempty"`
 	ErrorClass      platform.ErrorClass `json:"errorClass,omitempty"`
 	Err             error               `json:"-"`
-	StartedAt       string              `json:"startedAt"`
-	EndedAt         string              `json:"endedAt"`
+	// End is how the deploy of an entry without a Result ended; a Result has its own.
+	End       deployend.End `json:"end,omitzero"`
+	StartedAt string        `json:"startedAt"`
+	EndedAt   string        `json:"endedAt"`
 }
 
 // failed sets the entry's failure from err.
 func (e *DeployBatchEntryResult) failed(err error) {
 	e.Err = err
+	e.End = deployend.NotSent(e.Target.TargetService, "", err.Error(), "", time.Now())
 	e.Error = err.Error()
 	e.ErrorClass = platform.ClassOf(err)
 	var pe *platform.PlatformError
@@ -70,15 +74,18 @@ func (e *DeployBatchEntryResult) failed(err error) {
 }
 
 // DeployBatchResult aggregates per-target outcomes for a zerops_deploy_batch
-// call. Summary is a short human-readable line ("3/3 succeeded" /
-// "2/3 succeeded, 1 failed") suitable for direct agent consumption.
+// call. Summary counts the entries by how they ended ("1 deployed, 1 still
+// building").
 type DeployBatchResult struct {
 	BatchID   string                   `json:"batchId"`
 	Entries   []DeployBatchEntryResult `json:"entries"`
 	Succeeded int                      `json:"succeeded"`
-	Failed    int                      `json:"failed"`
-	Summary   string                   `json:"summary"`
-	DurationS float64                  `json:"durationSeconds"`
+	// Failed counts the entries that ended without their version up, Open those
+	// whose end zcp did not see.
+	Failed    int     `json:"failed"`
+	Open      int     `json:"open,omitempty"`
+	Summary   string  `json:"summary"`
+	DurationS float64 `json:"durationSeconds"`
 }
 
 // DeployBatchSSH deploys each target in its own goroutine and blocks until
@@ -90,7 +97,7 @@ type DeployBatchResult struct {
 // Failure semantics: per-target failures do NOT cancel sibling deploys —
 // each target runs to completion independently. A target whose kickoff
 // errors records the error in its entry and the batch continues. The
-// aggregate summary reports succeeded/failed counts so the agent can apply
+// aggregate summary counts the entries by how they ended so the agent can apply
 // targeted fixes to specific failing targets rather than rolling back the
 // whole cluster.
 //
@@ -187,19 +194,23 @@ func DeployBatchSSH(
 		BatchID: batchID,
 		Entries: entries,
 	}
-	for i := range entries {
-		e := entries[i]
-		if e.Error != "" || e.Result == nil || e.Result.Status != "DEPLOYED" {
-			out.Failed++
-			continue
+	ends := make([]deployend.End, 0, len(entries))
+	for _, e := range entries {
+		end := e.End
+		if e.Result != nil {
+			end = e.Result.End
 		}
-		out.Succeeded++
+		ends = append(ends, end)
+		switch {
+		case end.Deployed():
+			out.Succeeded++
+		case end.Open():
+			out.Open++
+		default:
+			out.Failed++
+		}
 	}
 	out.DurationS = time.Since(startedAt).Seconds()
-	if out.Failed == 0 {
-		out.Summary = fmt.Sprintf("%d/%d succeeded", out.Succeeded, len(targets))
-	} else {
-		out.Summary = fmt.Sprintf("%d/%d succeeded, %d failed", out.Succeeded, len(targets), out.Failed)
-	}
+	out.Summary = deployend.Tally(ends)
 	return out
 }

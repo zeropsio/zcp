@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/deployend"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -63,40 +64,17 @@ type WorkSession struct {
 	CloseReason    string                     `json:"closeReason,omitempty"`
 }
 
-// DeployAttempt is one zerops_deploy invocation for a hostname.
-//
-// FailureClass is populated by the deploy handler when an error occurs,
-// using the operation result to classify the failure (build / start /
-// network / config / other). Empty when the deploy succeeded. The envelope
-// projection (deployAttemptsToInfo) carries this to AttemptInfo so the
-// LLM sees a typed category alongside the human-readable Error.
+// DeployAttempt is one deploy of a hostname that this task made or recorded.
 type DeployAttempt struct {
-	AttemptedAt  string                `json:"attemptedAt"`
-	SucceededAt  string                `json:"succeededAt,omitempty"`
-	Setup        string                `json:"setup,omitempty"`
-	Strategy     string                `json:"strategy,omitempty"`
-	Error        string                `json:"error,omitempty"`
-	FailureClass topology.FailureClass `json:"failureClass,omitempty"`
-	// SHA and AppVersionID mirror ops.DeployResult's fields for a zcp
-	// deploy attempt (docs/spec-workflows.md §4.9) — set both for an
-	// explicit deploy-from-commit AND for a working-tree deploy whose
-	// source had a git repo with a reachable HEAD; empty only when the
-	// source had no repo at all.
-	SHA          string `json:"sha,omitempty"`
-	AppVersionID string `json:"appVersionId,omitempty"`
-	// Dirty mirrors ops.DeployResult.Dirty: true when this attempt shipped
-	// uncommitted changes on top of SHA (working-tree path only — a
-	// deploy-from-commit is always Dirty=false).
+	AttemptedAt string        `json:"attemptedAt"`
+	Setup       string        `json:"setup,omitempty"`
+	Strategy    string        `json:"strategy,omitempty"`
+	End         deployend.End `json:"end"`
+	// SHA is the commit of the deployed tree, "" when its source had no
+	// repository (docs/spec-workflows.md §4.9).
+	SHA string `json:"sha,omitempty"`
+	// Dirty is true when uncommitted changes shipped on top of SHA.
 	Dirty bool `json:"dirty,omitempty"`
-}
-
-// DeployBuildInFlightError is the Error of an attempt whose build was still
-// running when the poll timed out: not finished, neither ok nor failed.
-const DeployBuildInFlightError = "deploy build still running at poll timeout — check zerops_events, then record-deploy"
-
-// InFlight reports an attempt that has not finished: its poll timed out.
-func (a DeployAttempt) InFlight() bool {
-	return a.SucceededAt == "" && a.Error == DeployBuildInFlightError
 }
 
 // VerifyAttempt is one zerops_verify invocation for a hostname.
@@ -299,10 +277,9 @@ func NewWorkSession(projectID, environment, intent string, services []string) *W
 	}
 }
 
-// RecordDeployAttempt appends (or updates the last) deploy attempt for a hostname.
-// If result indicates success, the existing attempt's SucceededAt is set;
-// otherwise Error is set. Mutates and saves the current-PID work session.
-// No-op when no work session exists.
+// RecordDeployAttempt writes down one deploy of hostname in the current
+// session, in the order the deploys began: an earlier one that ends last does
+// not replace the end of a later one. Without a session it is a no-op.
 // Returns ErrHostnameOutOfScope when hostname is not declared in ws.Services.
 // An attempt begun before the session is an earlier task's: only the first
 // deploy it lands is marked, and ErrBegunBeforeTask is returned.
@@ -318,7 +295,7 @@ func RecordDeployAttempt(stateDir, hostname string, attempt DeployAttempt) error
 		return nil
 	}
 	earlier := begunBefore(ws, attempt.AttemptedAt)
-	if earlier && attempt.SucceededAt != "" {
+	if earlier && attempt.End.Deployed() {
 		_ = stampFirstDeployedAt(stateDir, hostname)
 	}
 	if !inResolvedScope(stateDir, ws, hostname) {
@@ -330,20 +307,23 @@ func RecordDeployAttempt(stateDir, hostname string, attempt DeployAttempt) error
 	if ws.Deploys == nil {
 		ws.Deploys = map[string][]DeployAttempt{}
 	}
+	deploys := ws.Deploys[hostname]
 	// A version is built from one tree: an attempt that names no commit has
 	// the one an earlier attempt named for the same version, and no other's.
-	if attempt.SHA == "" && attempt.AppVersionID != "" {
-		for _, earlier := range slices.Backward(ws.Deploys[hostname]) {
-			if earlier.AppVersionID == attempt.AppVersionID && earlier.SHA != "" {
+	if version := attempt.End.Version(); attempt.SHA == "" && version != "" {
+		for _, earlier := range slices.Backward(deploys) {
+			if earlier.End.Version() == version && earlier.SHA != "" {
 				attempt.SHA, attempt.Dirty = earlier.SHA, earlier.Dirty
 				break
 			}
 		}
 	}
-	ws.Deploys[hostname] = append(ws.Deploys[hostname], attempt)
-	if len(ws.Deploys[hostname]) > workSessionMaxHist {
-		ws.Deploys[hostname] = ws.Deploys[hostname][len(ws.Deploys[hostname])-workSessionMaxHist:]
+	at := len(deploys)
+	for at > 0 && begunAfter(deploys[at-1].AttemptedAt, attempt.AttemptedAt) {
+		at--
 	}
+	deploys = slices.Insert(deploys, at, attempt)
+	ws.Deploys[hostname] = deploys[max(0, len(deploys)-workSessionMaxHist):]
 	ws.LastActivityAt = time.Now().UTC().Format(time.RFC3339)
 	// Auto-complete is DERIVED at read time (DeriveCloseState), not stamped here —
 	// so the gate can never desync from what's displayed (the old inline stamp +
@@ -353,10 +333,63 @@ func RecordDeployAttempt(stateDir, hostname string, attempt DeployAttempt) error
 	// meta so the fact survives session closure. Only the first successful
 	// deploy stamps (idempotent). FindServiceMeta resolves both halves
 	// of a container+standard dev/stage pair to the single meta file.
-	if attempt.SucceededAt != "" {
+	if attempt.End.Deployed() {
 		_ = stampFirstDeployedAt(stateDir, hostname)
 	}
 	return SaveWorkSession(stateDir, ws)
+}
+
+// OpenDeploy is the last deploy of hostname in ws whose end is not known yet.
+// One before a deploy that made a version is no longer asked about; a refused
+// one, of which nothing was built, hides none.
+func OpenDeploy(ws *WorkSession, hostname string) (DeployAttempt, bool) {
+	if ws == nil {
+		return DeployAttempt{}, false
+	}
+	for _, attempt := range slices.Backward(ws.Deploys[hostname]) {
+		if attempt.End.Open() {
+			return attempt, true
+		}
+		if attempt.End.Version() != "" {
+			break
+		}
+	}
+	return DeployAttempt{}, false
+}
+
+// SettleDeploy writes how open, a deploy OpenDeploy answered, ended. A version
+// that open did not name yet may be built from another commit than its own.
+func SettleDeploy(stateDir, hostname string, open DeployAttempt, end deployend.End) error {
+	workSessionMu.Lock()
+	defer workSessionMu.Unlock()
+
+	ws, err := CurrentWorkSession(stateDir)
+	if err != nil || ws == nil {
+		return err
+	}
+	for i := range slices.Backward(ws.Deploys[hostname]) {
+		attempt := &ws.Deploys[hostname][i]
+		if !attempt.End.Open() || attempt.AttemptedAt != open.AttemptedAt || attempt.End.Version() != open.End.Version() {
+			continue
+		}
+		if attempt.End.Version() == "" && end.Version() != "" {
+			attempt.SHA, attempt.Dirty = "", false
+		}
+		attempt.End = end
+		if end.Deployed() {
+			_ = stampFirstDeployedAt(stateDir, hostname)
+		}
+		ws.LastActivityAt = time.Now().UTC().Format(time.RFC3339)
+		return SaveWorkSession(stateDir, ws)
+	}
+	return nil
+}
+
+// begunAfter is false when either time does not read.
+func begunAfter(one, other string) bool {
+	a, errA := time.Parse(time.RFC3339, one)
+	b, errB := time.Parse(time.RFC3339, other)
+	return errA == nil && errB == nil && a.After(b)
 }
 
 // begunBefore reports whether something begun at the time at precedes ws;
@@ -447,16 +480,14 @@ func TouchWorkSession(stateDir string) error {
 	return SaveWorkSession(stateDir, ws)
 }
 
-// HasSuccessfulDeployFor reports whether ws recorded a successful deploy for
-// the specific hostname: a deploy attempt with a non-empty SucceededAt. Used
-// by envelope derivation to decide Deployed. Empty hostname or nil ws returns
-// false.
+// HasSuccessfulDeployFor reports whether ws recorded a deploy of hostname that
+// went up. Envelope derivation decides Deployed by it.
 func HasSuccessfulDeployFor(ws *WorkSession, hostname string) bool {
 	if ws == nil || hostname == "" {
 		return false
 	}
 	for _, a := range ws.Deploys[hostname] {
-		if a.SucceededAt != "" {
+		if a.End.Deployed() {
 			return true
 		}
 	}
@@ -660,7 +691,7 @@ func AutoCloseProgressOf(stateDir string, ws *WorkSession) *AutoCloseProgress {
 // Extracted to keep the two paths reading off the same definition of "ready".
 func serviceAutoCloseReady(ws *WorkSession, host string) bool {
 	deploys := ws.Deploys[host]
-	if len(deploys) == 0 || deploys[len(deploys)-1].SucceededAt == "" {
+	if len(deploys) == 0 || !deploys[len(deploys)-1].End.Deployed() {
 		return false
 	}
 	verifies := ws.Verifies[host]

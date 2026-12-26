@@ -98,9 +98,6 @@ func TestDeployTool_SSHMode(t *testing.T) {
 	if parsed.BuildStatus != "ACTIVE" {
 		t.Errorf("buildStatus = %s, want ACTIVE", parsed.BuildStatus)
 	}
-	if parsed.MonitorHint != "" {
-		t.Errorf("monitorHint should be empty after successful deploy, got %q", parsed.MonitorHint)
-	}
 	if !parsed.SSHReady {
 		t.Error("expected SSHReady=true after successful deploy with SSH deployer")
 	}
@@ -147,7 +144,7 @@ func TestDeployIntoDerivedClosedSession_SucceedsAndRecords(t *testing.T) {
 	// test pins "derived-closed sessions accept new deploys", not verify
 	// ordering (TestServiceAutoCloseReady_VerifyOrdering owns that).
 	futureVerify := time.Now().UTC().Add(time.Hour).Format(time.RFC3339)
-	ws.Deploys = map[string][]workflow.DeployAttempt{"appdev": {{AttemptedAt: now, SucceededAt: now}}}
+	ws.Deploys = map[string][]workflow.DeployAttempt{"appdev": {{AttemptedAt: now, End: landed("v1", now)}}}
 	ws.Verifies = map[string][]workflow.VerifyAttempt{"appdev": {{AttemptedAt: futureVerify, PassedAt: futureVerify, Passed: true}}}
 	if err := workflow.SaveWorkSession(stateDir, ws); err != nil {
 		t.Fatalf("SaveWorkSession: %v", err)
@@ -194,7 +191,7 @@ func TestDeployIntoDerivedClosedSession_SucceedsAndRecords(t *testing.T) {
 	if len(attempts) != 2 {
 		t.Fatalf("recorded deploy attempts = %d, want 2: %+v", len(attempts), attempts)
 	}
-	if attempts[1].SucceededAt == "" {
+	if !attempts[1].End.Deployed() {
 		t.Errorf("second deploy should be recorded as successful, got %+v", attempts[1])
 	}
 }
@@ -1792,7 +1789,7 @@ func TestDeployTool_GitPush_RecordsServesHTTPFromSetup(t *testing.T) {
 // returned, which made ServiceSnapshot.Deployed report true while the
 // platform-side build (BuildIntegration={webhook,actions}) was still
 // running async. Agents then verified against stale state. After the
-// fix, push success records an in-flight DeployAttempt (no SucceededAt)
+// fix, push success records an in-flight DeployAttempt (an open end)
 // without auto-stamping; the response carries NextActions naming
 // zerops_events + record-deploy as the bridge.
 func TestDeployTool_GitPush_DoesNotStampDeployed(t *testing.T) {
@@ -1858,14 +1855,8 @@ func TestDeployTool_GitPush_DoesNotStampDeployed(t *testing.T) {
 
 // TestDeployTool_GitPush_NoFutureBuild_NeverRecordsDanglingAttempt pins the
 // fix for the observed-live bug: a push to a remote with no
-// BuildIntegration wired (nothing rebuilds the target) used to unconditionally record an in-flight workflow.DeployAttempt (no
-// SucceededAt, no Error, no FailureClass) under deploys.<pushSource> before
-// even knowing whether anything would ever resolve it. Neither case has a
-// completion mechanism — no build watch runs, no record-deploy bridge is
-// offered — so the attempt sat there forever, and deployAttemptsToInfo
-// (compute_envelope.go) renders any SucceededAt=="" attempt as
-// Success:false: a permanent, unexplained "failed deploy" on the push
-// source. A git-push that no build follows is delivery, not a deploy of
+// BuildIntegration wired (nothing rebuilds the target) used to record an open
+// workflow.DeployAttempt that nothing would ever settle. A git-push that no build follows is delivery, not a deploy of
 // that service, so it must not appear in Deploys at all for these two
 // cases. The genuine async path (BuildIntegration=webhook/actions, a real
 // build watch that can resolve or hand off to record-deploy) keeps
@@ -2034,15 +2025,15 @@ func TestDeployTool_GitPush_TrackableDestination_FailureStillRecordsAttempt(t *t
 		t.Fatalf("LoadWorkSession: %v", err)
 	}
 	attempts := loaded.Deploys["appdev"]
-	if len(attempts) != 1 || attempts[0].Error == "" || attempts[0].FailureClass == "" {
-		t.Errorf("Deploys[appdev] = %+v, want one failed attempt with Error+FailureClass", attempts)
+	if len(attempts) != 1 || !attempts[0].End.Failed() || attempts[0].End.Class() == "" {
+		t.Errorf("Deploys[appdev] = %+v, want one failed attempt with its class", attempts)
 	}
 }
 
 // TestDeployTool_GitPush_WebhookIntegration_StillRecordsInFlightAttempt pins
 // that the genuine async path is unchanged by the fix above: when the target
 // has a ZCP-managed BuildIntegration wired, a successful push still records
-// an in-flight DeployAttempt (no SucceededAt) — the build watch (or, on
+// an in-flight DeployAttempt (an open end) — the build watch (or, on
 // timeout/compaction, the manual record-deploy bridge) is what can complete
 // it later.
 func TestDeployTool_GitPush_WebhookIntegration_StillRecordsInFlightAttempt(t *testing.T) {
@@ -2095,8 +2086,8 @@ func TestDeployTool_GitPush_WebhookIntegration_StillRecordsInFlightAttempt(t *te
 	if len(attempts) != 1 {
 		t.Fatalf("Deploys[appdev] = %+v, want exactly 1 in-flight attempt", attempts)
 	}
-	if attempts[0].SucceededAt != "" {
-		t.Errorf("in-flight attempt should have no SucceededAt yet, got %+v", attempts[0])
+	if !attempts[0].End.Open() {
+		t.Errorf("in-flight attempt should be open, got %+v", attempts[0])
 	}
 }
 

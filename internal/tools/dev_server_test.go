@@ -191,7 +191,7 @@ func migrationToolServer(t *testing.T, c ops.SSHDeployer, buildStatus string) (*
 	}); err != nil {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
-	mock := platform.NewMock().
+	mock := platform.NewMock().WithPushes(make(chan struct{})).
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "bun@1.3"}}}).
 		WithAppVersionEvents([]platform.AppVersionEvent{
@@ -588,7 +588,7 @@ func TestDevServer_MigrationRedeployFails(t *testing.T) {
 	if a.Running || a.Reason != reasonMigrationDeployFailed {
 		t.Fatalf("answer = %+v, want %s", a, reasonMigrationDeployFailed)
 	}
-	if !strings.Contains(a.Message, "zerops_deploy targetService=appdev finishes the move") || !strings.Contains(c.YAML, "start: zcp-devsup run") {
+	if !strings.Contains(a.Message, "Once appdev is deployed, the supervisor starts the server.") || !strings.Contains(c.YAML, "start: zcp-devsup run") {
 		t.Errorf("message = %q, want the written files and the way to finish", a.Message)
 	}
 }

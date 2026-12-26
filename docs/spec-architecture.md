@@ -62,6 +62,10 @@ not a Zerops API concept.
   constants used by the bootstrap planner; kept as aliases until call
   sites are migrated, after which aliases are deletable).
 
+**Beside it**: `internal/deployend/` holds `End`, how one deploy of one service
+ended and what comes next. It imports `platform` and `topology` alone, so ops,
+workflow and tools hand on the same value.
+
 **Promotion rule**: any new type that ops AND workflow both need belongs
 here — never in workflow/. Any new predicate over Zerops type strings
 belongs here.

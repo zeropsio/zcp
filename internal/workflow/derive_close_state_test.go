@@ -10,7 +10,7 @@ func TestDeriveCloseState(t *testing.T) {
 	t.Run("derived auto-complete: all declared green, NOT persisted on disk", func(t *testing.T) {
 		dir := t.TempDir()
 		ws := NewWorkSession("p", "container", "task", []string{"web"})
-		ws.Deploys = map[string][]DeployAttempt{"web": {{AttemptedAt: "t", SucceededAt: "t"}}}
+		ws.Deploys = map[string][]DeployAttempt{"web": {{AttemptedAt: "t", End: landed("", "t")}}}
 		ws.Verifies = map[string][]VerifyAttempt{"web": {{AttemptedAt: "t", PassedAt: "t", Passed: true}}}
 		closed, _, reason := DeriveCloseState(dir, ws)
 		if !closed || reason != CloseReasonAutoComplete {
@@ -24,7 +24,7 @@ func TestDeriveCloseState(t *testing.T) {
 	t.Run("Blocker-2: declared scope is the denominator — one of two declared green stays active", func(t *testing.T) {
 		dir := t.TempDir()
 		ws := NewWorkSession("p", "container", "task", []string{"web", "api"})
-		ws.Deploys = map[string][]DeployAttempt{"web": {{AttemptedAt: "t", SucceededAt: "t"}}}
+		ws.Deploys = map[string][]DeployAttempt{"web": {{AttemptedAt: "t", End: landed("", "t")}}}
 		ws.Verifies = map[string][]VerifyAttempt{"web": {{AttemptedAt: "t", PassedAt: "t", Passed: true}}}
 		// api (declared) has no deploy/verify — the task is NOT complete. A
 		// deployed-so-far footprint would have fired here (the Blocker-2 trap).
@@ -71,7 +71,7 @@ func TestIsOpen(t *testing.T) {
 	t.Run("derived auto-complete -> not open (ClosedAt still unstamped)", func(t *testing.T) {
 		dir := t.TempDir()
 		ws := NewWorkSession("p", "container", "task", []string{"web"})
-		ws.Deploys = map[string][]DeployAttempt{"web": {{AttemptedAt: "t", SucceededAt: "t"}}}
+		ws.Deploys = map[string][]DeployAttempt{"web": {{AttemptedAt: "t", End: landed("", "t")}}}
 		ws.Verifies = map[string][]VerifyAttempt{"web": {{AttemptedAt: "t", PassedAt: "t", Passed: true}}}
 		if ws.ClosedAt != "" {
 			t.Fatal("precondition: ClosedAt must be unstamped")

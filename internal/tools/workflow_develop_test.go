@@ -712,7 +712,7 @@ func TestHandleDevelopBriefing_NewIntent_AutoClosesPrior(t *testing.T) {
 	// Simulate some attempt history on task A.
 	_ = workflow.RecordDeployAttempt(dir, "appdev", workflow.DeployAttempt{
 		AttemptedAt: time.Now().UTC().Format(time.RFC3339),
-		SucceededAt: time.Now().UTC().Format(time.RFC3339),
+		End:         landed("v1", time.Now().UTC().Format(time.RFC3339)),
 	})
 
 	// Second start — task B with different intent.
@@ -774,7 +774,7 @@ func TestDevelop_WDRefusedKeeps_ARefusedStartLeavesTheOpenSession(t *testing.T) 
 			if result := start(WorkflowInput{Intent: "task A", Scope: []string{"appdev"}}); result.IsError {
 				t.Fatalf("first start: %s", extractText(result))
 			}
-			if err := workflow.RecordDeployAttempt(dir, "appdev", workflow.DeployAttempt{AttemptedAt: time.Now().UTC().Format(time.RFC3339), Error: "build failed"}); err != nil {
+			if err := workflow.RecordDeployAttempt(dir, "appdev", workflow.DeployAttempt{AttemptedAt: time.Now().UTC().Format(time.RFC3339), End: notBuilt("build failed")}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -831,7 +831,7 @@ func TestHandleDevelopBriefing_SameIntent_Idempotent(t *testing.T) {
 	}
 	_ = workflow.RecordDeployAttempt(dir, "appdev", workflow.DeployAttempt{
 		AttemptedAt: time.Now().UTC().Format(time.RFC3339),
-		SucceededAt: time.Now().UTC().Format(time.RFC3339),
+		End:         landed("v1", time.Now().UTC().Format(time.RFC3339)),
 	})
 	t.Cleanup(func() { _ = workflow.DeleteWorkSession(dir, os.Getpid()) })
 

@@ -318,7 +318,7 @@ func (d batchDeployer) deploy(ctx context.Context, onProgress ops.ProgressCallba
 			kept[t.TargetService] = call
 			keptMu.Unlock()
 		}
-		calls.followDeploy(ctx, sent, t.ConfigFile, onProgress)
+		calls.FollowDeploy(ctx, sent, t.ConfigFile, onProgress)
 	}
 
 	result := ops.DeployBatchSSH(
@@ -331,13 +331,13 @@ func (d batchDeployer) deploy(ctx context.Context, onProgress ops.ProgressCallba
 		entry := &result.Entries[i]
 		ended := steps(entry.Target, entry.StartedAt)
 		if entry.Err != nil {
-			refusedPush(d.stateDir, entry.Target.TargetService, ended.Attempt, entry.Err, entry.Target.ConfigFile)
+			entry.End, _ = refusedPush(d.stateDir, entry.Target.TargetService, ended.Attempt, entry.Err, entry.Target.ConfigFile)
 			entry.ErrorSuggestion = strings.TrimSpace(entry.ErrorSuggestion + " " + moves[entry.Target.TargetService].told(nil))
 			continue
 		}
 		ended.Deploy.Result = entry.Result
 		sent := ended.sent(d.sshDeployer)
-		sent.EndedAt, sent.StandUp = entry.EndedAt, !d.keep
+		sent.StandUp = !d.keep
 		calls.endDeploy(ctx, sent)
 		kept[entry.Target.TargetService].done()
 	}

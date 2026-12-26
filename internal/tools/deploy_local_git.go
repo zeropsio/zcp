@@ -13,6 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/auth"
+	"github.com/zeropsio/zcp/internal/deployend"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -108,39 +109,14 @@ func localGitRunner(ctx context.Context, workingDir string) ops.GitRunner {
 // fails fast instead of hanging the MCP channel.
 func handleLocalGitPush(ctx context.Context, client platform.Client, projectID string, authInfo auth.Info, input DeployLocalInput, stateDir string) *mcp.CallToolResult {
 	hostname := input.TargetService
-	attempt := workflow.DeployAttempt{
-		AttemptedAt: time.Now().UTC().Format(time.RFC3339),
-		Setup:       input.Setup,
-		Strategy:    deployStrategyGitPush,
-	}
-	// record stamps the FailureClass alongside the error message so the
-	// envelope projection surfaces both. Pre-flight git/config gates are
-	// FailureClassConfig (user repo state); the actual git push failure is
-	// FailureClassNetwork (transport to the remote). YAML validation is
-	// FailureClassConfig.
-	//
-	// GF-13, extended to the failure side (judge review, item 5): a
-	// destination with no wired BuildIntegration must not record a FAILED
-	// attempt either — nothing will ever record a successful one there to
-	// supersede it, so the failure would sit as a permanent, unexplained
-	// placeholder exactly like the in-flight one GF-13 already blocks on
-	// the success side (localGitPushTrackable, below). No HQ-remote leg
-	// here, unlike the container path's gitPushDestinationTrackable: a
-	// local git-push never targets this Mate's own HQ (no Mate exists on a
-	// developer's own machine). The error is still returned to the
-	// agent unconditionally.
-	record := func(errMsg string, class topology.FailureClass) {
-		attempt.Error = errMsg
-		attempt.FailureClass = class
-		if !gitPushBuildIntegrationConfigured(stateDir, hostname) {
-			return
-		}
-		_ = workflow.RecordDeployAttempt(stateDir, hostname, attempt)
+	// A push no build can ever follow records no failure either (GF-13).
+	refused := func(said string, class topology.FailureClass) deployend.End {
+		return refusedGitPush(stateDir, hostname, input.Setup, said, class, gitPushBuildIntegrationConfigured(stateDir, hostname))
 	}
 
 	// Meta-based source-of-push + setup-state pre-flight (deploy-decomp P4).
 	// Parity with handleGitPush — local + container reject identical shapes.
-	if blocked := gitPushMetaPreflight(stateDir, hostname, record, false); blocked != nil {
+	if blocked := gitPushMetaPreflight(stateDir, hostname, refused, false); blocked != nil {
 		return blocked
 	}
 
@@ -160,7 +136,7 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 	var warnings []string
 	resp, msg, class, skipped := localGitPushPreDeployValidate(ctx, client, projectID, stateDir, hostname, input.Setup, workingDir)
 	if resp != nil {
-		record(msg, class)
+		refused(msg, class)
 		return resp
 	}
 	if skipped != "" {
@@ -168,7 +144,7 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 	}
 
 	// 1–2. The working dir is a git repo with a commit on HEAD.
-	if blocked := localGitRepoPreflight(ctx, workingDir, record); blocked != nil {
+	if blocked := localGitRepoPreflight(ctx, workingDir, refused); blocked != nil {
 		return blocked
 	}
 
@@ -183,28 +159,28 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 	current := topology.RepoURLWithoutCredential(strings.TrimSpace(currentOrigin))
 	switch {
 	case current == "" && effectiveRemote == "":
-		record("no origin + no remoteUrl + no stamped meta.RemoteURL", topology.FailureClassConfig)
+		end := refused("no origin + no remoteUrl + no stamped meta.RemoteURL", topology.FailureClassConfig)
 		return convertError(platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("no origin remote configured (git said: %v), no remoteUrl provided, and no remote stamped in service meta", originErr),
 			"Either configure origin in your repo (git remote add origin <url>), pass remoteUrl=<url> on this call, or run zerops_workflow action=\"git-push-setup\" service=<hostname> remoteUrl=<url> first.",
-		), WithRecoveryStatus())
+		), WithRecoveryStatus(), WithEnd(end))
 	case current == "" && effectiveRemote != "":
 		if _, err := runGit(ctx, workingDir, "remote", "add", "origin", effectiveRemote); err != nil {
-			record(fmt.Sprintf("git remote add origin failed: %v", err), topology.FailureClassConfig)
+			end := refused(fmt.Sprintf("git remote add origin failed: %v", err), topology.FailureClassConfig)
 			return convertError(platform.NewPlatformError(
 				platform.ErrInvalidParameter,
 				fmt.Sprintf("git remote add origin %s failed: %v", effectiveRemote, err),
 				"",
-			), WithRecoveryStatus())
+			), WithRecoveryStatus(), WithEnd(end))
 		}
 	case current != "" && input.RemoteURL != "" && topology.CanonicalRepoURL(current) != topology.CanonicalRepoURL(effectiveRemote):
-		record("remoteUrl mismatch with existing origin", topology.FailureClassConfig)
+		end := refused("remoteUrl mismatch with existing origin", topology.FailureClassConfig)
 		return convertError(platform.NewPlatformError(
 			platform.ErrInvalidParameter,
 			fmt.Sprintf("origin is %q, you passed remoteUrl=%q — ZCP won't silently rewrite the remote", current, effectiveRemote),
 			"Reconcile manually (git remote set-url origin <url>) or re-run without remoteUrl to use the configured origin.",
-		), WithRecoveryStatus())
+		), WithRecoveryStatus(), WithEnd(end))
 	}
 
 	// 4. Resolve branch.
@@ -212,12 +188,12 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 	if branch == "" {
 		out, err := runGit(ctx, workingDir, "rev-parse", "--abbrev-ref", "HEAD")
 		if err != nil {
-			record(fmt.Sprintf("detect branch: %v", err), topology.FailureClassConfig)
+			end := refused(fmt.Sprintf("detect branch: %v", err), topology.FailureClassConfig)
 			return convertError(platform.NewPlatformError(
 				platform.ErrPrerequisiteMissing,
 				fmt.Sprintf("could not detect branch in %s: %v", workingDir, err),
 				"Pass branch=<name> explicitly, or check your repo state.",
-			), WithRecoveryStatus())
+			), WithRecoveryStatus(), WithEnd(end))
 		}
 		branch = strings.TrimSpace(out)
 	}
@@ -231,16 +207,16 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 
 	withKey, err := filesWithKeyInPush(ctx, workingDir, branch, keyOf(authInfo))
 	if err != nil {
-		return handleLocalGitPushFailure(ctx, hostname, effectiveRemote, branch, workingDir, err, record)
+		return handleLocalGitPushFailure(ctx, hostname, effectiveRemote, branch, workingDir, err, refused)
 	}
 	if len(withKey) > 0 {
 		names := strings.Join(withKey, ", ")
-		record("commits hold a key: "+names, topology.FailureClassConfig)
+		end := refused("commits hold a key: "+names, topology.FailureClassConfig)
 		return convertError(platform.NewPlatformError(
 			platform.ErrPreflightFailed,
 			fmt.Sprintf("nothing was pushed: commits of %s that origin does not have hold %s with this project's key or passwords", branch, names),
 			"Take it out of those commits too, since a push sends every one of them (git commit --amend, or a rebase). "+ops.KeyInGitAdvice(withKey),
-		), WithRecoveryStatus())
+		), WithRecoveryStatus(), WithEnd(end))
 	}
 
 	// 6. Push with prompt disabled so credential failures are fast and visible.
@@ -248,12 +224,13 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 	// status line ("Everything up-to-date") to stderr, not stdout — unlike
 	// every other command this file runs, whose callers parse a clean
 	// stdout (branch name, porcelain status).
+	pushedAt := time.Now()
 	pushOut, pushErrOut, pushErr := runGitPushCapture(ctx, workingDir,
 		[]string{"GIT_TERMINAL_PROMPT=0"},
 		"push", "origin", branch,
 	)
 	if pushErr != nil {
-		return handleLocalGitPushFailure(ctx, hostname, effectiveRemote, branch, workingDir, pushErr, record)
+		return handleLocalGitPushFailure(ctx, hostname, effectiveRemote, branch, workingDir, pushErr, refused)
 	}
 
 	status2 := "PUSHED"
@@ -270,27 +247,16 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 		Message:   message,
 	}
 
-	// See the extended rationale comment at the matching site in
-	// internal/tools/deploy_git_push.go. Local git-push has the same
-	// async-build-vs-stamp gap as the container path; auto-stamping
-	// FirstDeployedAt on push success made Deployed=true race ahead of the
-	// actual build. So we record the in-flight push attempt (no
-	// SucceededAt) and require explicit record-deploy after the agent
-	// observes Status=ACTIVE on zerops_events. The result.NextActions text
-	// below names that bridge.
-	//
-	// That placeholder is only honest when something can later resolve it.
-	// The local path runs no build watch of its own — a wired
-	// BuildIntegration (webhook/actions) is the only resolver, via the
-	// manual record-deploy bridge — and nothing was transmitted on
-	// NOTHING_TO_PUSH. Recording it for either leaves a permanent,
-	// unexplained "failed deploy" on the push source (GF-13,
-	// docs/spec-workflows.md §12.6). Unlike the container path there is no
-	// HQ-remote case here: a local git-push never targets this Mate's own
-	// HQ (no Mate exists on a developer's own machine).
+	// The push is a deploy only when a build can follow it (GF-13,
+	// docs/spec-workflows.md §12.6). No watch follows it here: its ends stay
+	// open until record-deploy reads them.
 	if localGitPushTrackable(status2, gitPushBuildIntegrationConfigured(stateDir, hostname)) {
-		if err := workflow.RecordDeployAttempt(stateDir, hostname, attempt); err != nil {
-			warnings = append(warnings, fmt.Sprintf("the push is not recorded as an in-flight deploy of %q, so record-deploy has nothing to resolve: %v", hostname, err))
+		if err := recordGitPush(stateDir, hostname, input.Setup, pushedAt); err != nil {
+			warnings = append(warnings, fmt.Sprintf("the push from %q is not recorded as a deploy in the work session, so status does not ask how it ended: %v", hostname, err))
+		}
+		meta, _ := workflow.FindServiceMeta(stateDir, hostname)
+		for _, target := range deployBuildHosts(hostname, anticipatedBuilds(meta)) {
+			result.Ends = append(result.Ends, deployend.Unseen(target, nil, "", pushedAt))
 		}
 	}
 
@@ -317,28 +283,28 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 }
 
 // localGitRepoPreflight refuses a working dir that is no git repo or has no
-// commit on HEAD, in git's own words; nil when both hold. record is invoked
+// commit on HEAD, in git's own words; nil when both hold. refused is invoked
 // once on a refusal.
-func localGitRepoPreflight(ctx context.Context, workingDir string, record func(string, topology.FailureClass)) *mcp.CallToolResult {
+func localGitRepoPreflight(ctx context.Context, workingDir string, refused func(string, topology.FailureClass) deployend.End) *mcp.CallToolResult {
 	// 1. git repo check. MCP handlers surface the failure in the
 	// CallToolResult (convertError) and return a nil outer error.
 	if _, err := runGit(ctx, workingDir, "rev-parse", "--is-inside-work-tree"); err != nil {
-		record("working dir is not a git repo: "+err.Error(), topology.FailureClassConfig)
+		end := refused("working dir is not a git repo: "+err.Error(), topology.FailureClassConfig)
 		return convertError(platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("workingDir %q is not a git repository: git said: %v", workingDir, err),
 			"Initialize git first: git init && git add -A && git commit -m '<message>'. Then retry.",
-		), WithRecoveryStatus())
+		), WithRecoveryStatus(), WithEnd(end))
 	}
 
 	// 2. HEAD has commits.
 	if _, err := runGit(ctx, workingDir, "rev-parse", "HEAD"); err != nil {
-		record("no commits on HEAD: "+err.Error(), topology.FailureClassConfig)
+		end := refused("no commits on HEAD: "+err.Error(), topology.FailureClassConfig)
 		return convertError(platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("git-push requires at least one commit on HEAD: git said: %v", err),
 			"Commit your changes first: git add -A && git commit -m '<message>'. Then retry.",
-		), WithRecoveryStatus())
+		), WithRecoveryStatus(), WithEnd(end))
 	}
 	return nil
 }
@@ -394,7 +360,7 @@ func localGitTreeWarning(ctx context.Context, workingDir string) string {
 }
 
 // localGitPushTrackable reports whether a completed local git-push should
-// record an in-flight DeployAttempt under the push source: something must
+// be recorded as a deploy of what it builds: something must
 // have transmitted (status != statusNothingToPush), and a wired
 // BuildIntegration must exist to later resolve it — the local path runs no
 // build watch of its own, only the manual record-deploy bridge names one.
@@ -408,10 +374,10 @@ func localGitPushTrackable(status string, buildIntegrationConfigured bool) bool 
 // network / config) and, for a non-fast-forward rejection, branches to the
 // structured GIT_PUSH_NON_FAST_FORWARD path (GF-11) instead of the generic
 // ErrDeployFailed — parity with the container path's equivalent branch in
-// handleGitPush. record is invoked exactly once.
+// handleGitPush. refused is invoked exactly once.
 func handleLocalGitPushFailure(
 	ctx context.Context, hostname, effectiveRemote, branch, workingDir string,
-	pushErr error, record func(string, topology.FailureClass),
+	pushErr error, refused func(string, topology.FailureClass) deployend.End,
 ) *mcp.CallToolResult {
 	// runGitWithEnv folds the real git stderr into pushErr.Error() (its
 	// first return is stdout only — git writes push progress/rejection
@@ -433,23 +399,24 @@ func handleLocalGitPushFailure(
 	// force-pushes or merges on its own to resolve it.
 	if ops.IsNonFastForwardRejection(detail) {
 		rejection := classifyGitPushNonFastForward(localGitRunner(ctx, workingDir), effectiveRemote, branch)
-		record(fmt.Sprintf("git push rejected non-fast-forward: %s", detail), topology.FailureClassConfig)
+		end := refused(fmt.Sprintf("git push rejected non-fast-forward: %s", detail), topology.FailureClassConfig)
 		return convertError(
 			newGitPushNonFastForwardError(hostname, detail),
 			WithFailureClassification(classification),
 			WithGitPushRejection(rejection),
 			WithRecoveryStatus(),
+			WithEnd(end),
 		)
 	}
 
-	record(fmt.Sprintf("git push: %v", pushErr), category)
+	end := refused(fmt.Sprintf("git push: %v", pushErr), category)
 	return convertError(&platform.PlatformError{
 		Code:       platform.ErrDeployFailed,
 		Message:    fmt.Sprintf("git push origin %s failed%s: %s", branch, platform.ClassOf(pushErr).Note(), detail),
 		Suggestion: "git's own words are above (whole in diagnostic); the failureClassification says what to try.",
 		Diagnostic: pushErr.Error(),
 		Cause:      pushErr,
-	}, WithRecoveryStatus(), WithFailureClassification(classification))
+	}, WithRecoveryStatus(), WithFailureClassification(classification), WithEnd(end))
 }
 
 // localGitPushResponse wraps the local git-push result with the

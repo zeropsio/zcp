@@ -135,10 +135,9 @@ type WorkSession struct {
 
 type DeployAttempt struct {
     AttemptedAt string `json:"attemptedAt"`           // a "record-deploy" takes its build's own times
-    SucceededAt string `json:"succeededAt,omitempty"`
     Setup       string `json:"setup,omitempty"`       // dev | prod
     Strategy    string `json:"strategy,omitempty"`    // "zcli" (default zcli push) | "git-push" | "record-deploy" (external bridge)
-    Error       string `json:"error,omitempty"`
+    End         deployend.End `json:"end"`            // how it ended, or that it is still open (docs/spec-workflows.md §4.6)
 }
 
 type VerifyAttempt struct {
@@ -414,8 +413,9 @@ On invocation:
    (current PID) OR stateful session. Hard error otherwise.
 2. Record attempt immediately: `deploys[hostname]` append `DeployAttempt{AttemptedAt: now, Setup, Strategy}`.
 3. Execute deploy as today.
-4. On success: update last attempt `SucceededAt = now`, then
-   `RecordDeployAttempt` calls `stampFirstDeployedAt` — the FIRST successful
+4. Settle that attempt in place with how it ended (`End`); an attempt keeps its place by `AttemptedAt`, so an
+   earlier deploy that ends last does not hide a later one's end. A deployed one makes
+   `RecordDeployAttempt` call `stampFirstDeployedAt` — the FIRST successful
    deploy writes `FirstDeployedAt` on the ServiceMeta (idempotent first-stamp:
    `UpdateServiceMeta` skips the write via `ErrSkipWrite` if it is already set).
    This is the durable signal that exits the first-deploy branch on the next
@@ -426,10 +426,9 @@ On invocation:
    `spec-workflows.md` D2c).
    An attempt begun before the open session was created is an earlier task's:
    it stamps the meta and is not appended.
-5. On failure: update last attempt `Error = err.Message`.
-6. Update `LastActivityAt = now`.
-7. Cap `deploys[hostname]` at last 10 entries.
-8. Auto-complete is DERIVED at read time (§7.5), not stamped here.
+5. Update `LastActivityAt = now`.
+6. Cap `deploys[hostname]` at last 10 entries.
+7. Auto-complete is DERIVED at read time (§7.5), not stamped here.
 
 ### 7.2 `zerops_verify`
 
@@ -473,7 +472,7 @@ autoClose = len(Services) > 0 &&
     # evidence recorded at the resolved build target, e.g. the stage half of a
     # dev-scoped pair), NOT the raw Services list.
     for all h in ResolvedDeployTargets(stateDir, ws):    # serviceAutoCloseReady(ws, h):
-        last(deploys[h]).SucceededAt != "" &&
+        last(deploys[h]).End.Deployed() &&
         last(verifies[h]).Passed == true &&
         # staleVerify: the passing verify must NOT predate the latest successful
         # deploy — a later deploy replaced the container, so the prior PASS is
@@ -572,10 +571,10 @@ post-first-deploy.
 
 ### 9.2 Deploy-fail-fix-redeploy
 
-1. Work session active. Deploy api → build fails. `deploys.api = [{AttemptedAt, Error: "build timeout"}]`.
-2. Next `action="status"` shows: `api ✗ 1 attempt (last: build timeout)`.
+1. Work session active. Deploy api → build fails. `deploys.api = [{AttemptedAt, End: failed-by-change}]`.
+2. Next `action="status"` shows the end's sentence and its next step, for example `api: deploy failed in the build`.
 3. LLM reads logs, fixes code.
-4. Deploy api → success. `deploys.api = [{fail}, {AttemptedAt, SucceededAt}]`.
+4. Deploy api → success. `deploys.api = [{fail}, {AttemptedAt, End: deployed}]`.
 5. Next `action="status"` shows: `api ✓ (after 2 attempts)`.
 
 ### 9.3 Mid-work infrastructure change (add redis)

@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/zeropsio/zcp/internal/deployend"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -94,8 +96,8 @@ type gitPushPrerequisites struct {
 // shared by handleGitPush (container) and handleLocalGitPush (local).
 // Returns a CallToolResult ready to return verbatim from the caller, or
 // nil when checks pass / no meta exists (legacy services without metas
-// pass through). recordAttempt is invoked exactly once on the failure
-// branch so each caller stays the canonical site of attempt persistence.
+// pass through). refused records the refusal and is invoked exactly once on
+// the failure branch.
 //
 // FindServiceMeta honors the pair-keyed invariant: a stage-hostname
 // targetService resolves to the dev-keyed meta — and PushSourceCheckFor
@@ -107,7 +109,7 @@ type gitPushPrerequisites struct {
 // Introduced by deploy-decomp P4 (handler validation phase).
 func gitPushMetaPreflight(
 	stateDir, targetService string,
-	recordAttempt func(string, topology.FailureClass),
+	refused func(string, topology.FailureClass) deployend.End,
 	mate bool,
 ) *mcp.CallToolResult {
 	meta, _ := workflow.FindServiceMeta(stateDir, targetService)
@@ -127,51 +129,51 @@ func gitPushMetaPreflight(
 				poolPairLeaseAcquire(meta, "<branch>"), mateStageRule)
 		}
 		refusal := poolPairRefusal("git-push from "+targetService, targetService, meta, next)
-		recordAttempt(refusal.Message, topology.FailureClassConfig)
-		return convertError(refusal, WithRecoveryStatus())
+		end := refused(refusal.Message, topology.FailureClassConfig)
+		return convertError(refusal, WithRecoveryStatus(), WithEnd(end))
 	}
 	switch meta.PushSourceCheckFor(targetService) {
 	case topology.PushSourceOK:
 		// proceed to GitPushState check below
 	case topology.PushSourceIsStageHalf:
-		recordAttempt("targetService is the stage half of a pair", topology.FailureClassConfig)
+		end := refused("targetService is the stage half of a pair", topology.FailureClassConfig)
 		return convertError(platform.NewPlatformError(
 			platform.ErrInvalidParameter,
 			fmt.Sprintf("git-push target %q is the stage half of a pair (build target, never push source); push from the dev half %q instead", targetService, meta.Hostname),
 			fmt.Sprintf("Retry with: zerops_deploy targetService=%q strategy=\"git-push\"", meta.Hostname),
-		), WithRecoveryStatus())
+		), WithRecoveryStatus(), WithEnd(end))
 	case topology.PushSourceModeUnsupported:
-		recordAttempt(fmt.Sprintf("targetService mode %q does not support push-git", meta.Mode), topology.FailureClassConfig)
+		end := refused(fmt.Sprintf("targetService mode %q does not support push-git", meta.Mode), topology.FailureClassConfig)
 		return convertError(platform.NewPlatformError(
 			platform.ErrInvalidParameter,
 			fmt.Sprintf("git-push target %q is in mode %q which does not support push-git (only Standard/Simple/LocalStage/LocalOnly do)", targetService, meta.Mode),
 			modeExpansionAdvice,
-		), WithRecoveryStatus())
+		), WithRecoveryStatus(), WithEnd(end))
 	case topology.PushSourceUnknownHost:
-		recordAttempt("targetService not part of meta scope", topology.FailureClassConfig)
+		end := refused("targetService not part of meta scope", topology.FailureClassConfig)
 		return convertError(platform.NewPlatformError(
 			platform.ErrServiceNotFound,
 			fmt.Sprintf("git-push target %q is not part of meta scope keyed at %q", targetService, meta.Hostname),
 			"The meta lookup matched a different service. Verify the hostname or re-run bootstrap on the right pair.",
-		), WithRecoveryStatus())
+		), WithRecoveryStatus(), WithEnd(end))
 	default:
 		// Defensive: future PushSourceResult variants must be classified
 		// explicitly. Falling through silently as if OK would let a new
 		// rejection case slip past validation.
-		recordAttempt("internal classifier returned an unexpected PushSourceResult", topology.FailureClassConfig)
+		end := refused("internal classifier returned an unexpected PushSourceResult", topology.FailureClassConfig)
 		return convertError(platform.NewPlatformError(
 			platform.ErrInvalidParameter,
 			fmt.Sprintf("internal classifier returned an unexpected PushSourceResult for target %q — please file a bug", targetService),
 			"Run zerops_workflow action=\"status\" to recover and report the issue.",
-		), WithRecoveryStatus())
+		), WithRecoveryStatus(), WithEnd(end))
 	}
 	if meta.GitPushState != topology.GitPushConfigured {
-		recordAttempt(fmt.Sprintf("git-push not configured (state=%s)", meta.GitPushState), topology.FailureClassConfig)
+		end := refused(fmt.Sprintf("git-push not configured (state=%s)", meta.GitPushState), topology.FailureClassConfig)
 		return convertError(platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("git-push not configured for service %q (current state: %s)", targetService, meta.GitPushState),
 			fmt.Sprintf("Run zerops_workflow action=\"git-push-setup\" service=%q first to set up the GIT_TOKEN service secret, credential helper, and remote URL.", targetService),
-		), WithRecoveryStatus())
+		), WithRecoveryStatus(), WithEnd(end))
 	}
 	return nil
 }
@@ -463,59 +465,31 @@ func handleGitPush(
 	stateDir string,
 	rt runtime.Info,
 ) *mcp.CallToolResult {
-	attempt := workflow.DeployAttempt{
-		AttemptedAt: time.Now().UTC().Format(time.RFC3339),
-		Setup:       input.Setup,
-		Strategy:    deployStrategyGitPush,
-	}
-	// recordAttempt accepts the error string and a FailureClass so each
-	// failure point classifies the recovery shape: pre-flight checks tied
-	// to git/network are FailureClassNetwork; missing GIT_TOKEN /
-	// committed-code are FailureClassConfig; YAML validation is
-	// FailureClassConfig; the actual push failure is FailureClassNetwork
-	// (transport-layer failure to reach the remote).
-	//
-	// GF-13, extended to the failure side (judge review, item 5): a
-	// destination nothing can ever resolve — a repository in this Mate's HQ
-	// (nothing builds from it) or no BuildIntegration wired — must not record
-	// a FAILED attempt either, for the identical reason GF-13 already
-	// blocked the success side from recording an in-flight one there: no
-	// later pass would EVER record a successful attempt to supersede it, so
-	// the failure would sit as a permanent, unexplained "failed deploy" on
-	// the push source forever. The error itself is still returned to the
-	// agent unconditionally — only the dangling placeholder is skipped.
-	// gitPushDestinationTrackable recomputes fresh on every call (this
-	// closure fires from points before effectiveRemote's own local is even
-	// resolved), mirroring the exact predicate the success path already
-	// uses at the trackable gate below.
-	recordAttempt := func(err string, class topology.FailureClass) {
-		attempt.Error = err
-		attempt.FailureClass = class
-		if !gitPushDestinationTrackable(stateDir, input.TargetService, input.RemoteURL, rt) {
-			return
-		}
-		_ = workflow.RecordDeployAttempt(stateDir, input.TargetService, attempt)
+	// A push no build can ever follow records no failure either: nothing would
+	// record a later success over it (GF-13).
+	refused := func(said string, class topology.FailureClass) deployend.End {
+		return refusedGitPush(stateDir, input.TargetService, input.Setup, said, class, gitPushDestinationTrackable(stateDir, input.TargetService, input.RemoteURL, rt))
 	}
 
 	if sshDeployer == nil {
-		recordAttempt("SSH deployer not configured", topology.FailureClassConfig)
+		end := refused("SSH deployer not configured", topology.FailureClassConfig)
 		return convertError(platform.NewPlatformError(
 			platform.ErrNotImplemented,
 			"SSH deployer not configured",
 			"git-push requires a running Zerops container with SSH access",
-		))
+		), WithEnd(end))
 	}
 	if input.TargetService == "" {
-		recordAttempt("targetService missing", topology.FailureClassConfig)
+		end := refused("targetService missing", topology.FailureClassConfig)
 		return convertError(platform.NewPlatformError(
 			platform.ErrInvalidParameter,
 			"targetService is required for git-push",
 			"Provide the hostname of the service to push from",
-		))
+		), WithEnd(end))
 	}
 
 	// Meta-based source-of-push + setup-state pre-flight (deploy-decomp P4).
-	if blocked := gitPushMetaPreflight(stateDir, input.TargetService, recordAttempt, rt.MateEnabled); blocked != nil {
+	if blocked := gitPushMetaPreflight(stateDir, input.TargetService, refused, rt.MateEnabled); blocked != nil {
 		return blocked
 	}
 
@@ -531,8 +505,8 @@ func handleGitPush(
 	// whatever the remote.
 	if meta, _ := workflow.FindServiceMeta(stateDir, hostname); hqPairWired(meta) || hqRemoteOfThisMate(effectiveRemote, rt) {
 		refusal := hqGitPushRefusal(hostname, rt.MateEnabled)
-		recordAttempt(refusal.Message, topology.FailureClassConfig)
-		return convertError(refusal, WithRecoveryStatus())
+		end := refused(refusal.Message, topology.FailureClassConfig)
+		return convertError(refusal, WithRecoveryStatus(), WithEnd(end))
 	}
 	branch := resolveTrackedBranch(stateDir, input.TargetService, input.Branch)
 
@@ -547,16 +521,16 @@ func handleGitPush(
 	committedOut, err := sshDeployer.ExecSSH(ctx, hostname, committedCodeCheckCmd(workingDir))
 	if err != nil {
 		pe := gitPushCheckFailure(err, committedOut, hostname, "the committed-code check")
-		recordAttempt(pe.Message, topology.FailureClassNetwork)
-		return convertError(pe)
+		end := refused(pe.Message, topology.FailureClassNetwork)
+		return convertError(pe, WithEnd(end))
 	}
 	if strings.TrimSpace(string(committedOut)) != "1" {
-		recordAttempt("no committed code at workingDir", topology.FailureClassConfig)
+		end := refused("no committed code at workingDir", topology.FailureClassConfig)
 		return convertError(platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,
 			"git-push requires committed code at "+workingDir+" on "+hostname,
 			"Commit your changes on the container first: ssh "+hostname+` "cd `+workingDir+` && git add -A && git commit -m 'your message'". Then retry.`,
-		))
+		), WithEnd(end))
 	}
 
 	// Dirty-tree probe (F1a): committedCodeCheckCmd proved a commit EXISTS, not
@@ -584,11 +558,11 @@ func handleGitPush(
 	tokenOut, err := sshDeployer.ExecSSH(ctx, hostname, gitTokenCheckCmd)
 	if err != nil {
 		pe := gitPushCheckFailure(err, tokenOut, hostname, "the GIT_TOKEN check")
-		recordAttempt(pe.Message, topology.FailureClassNetwork)
-		return convertError(pe)
+		end := refused(pe.Message, topology.FailureClassNetwork)
+		return convertError(pe, WithEnd(end))
 	}
 	if strings.TrimSpace(string(tokenOut)) == "0" {
-		recordAttempt("GIT_TOKEN missing in container session", topology.FailureClassCredential)
+		refused("GIT_TOKEN missing in container session", topology.FailureClassCredential)
 		// Lean diagnose: fresh SSH sessions read the LIVE platform env
 		// (no restart coupling — spec-git-delivery-target §4), so a
 		// missing $GIT_TOKEN in this session means the service env
@@ -631,12 +605,12 @@ func handleGitPush(
 	if yamlErr == nil && yamlContent != "" {
 		setupName := input.Setup
 		if resolvedSetup, recordErr := recordDeploySetupMetaFromContent(stateDir, hostname, input.Setup, yamlContent); recordErr != nil {
-			recordAttempt(fmt.Sprintf("deployed setup metadata record failed: %v", recordErr), topology.FailureClassConfig)
+			end := refused(fmt.Sprintf("deployed setup metadata record failed: %v", recordErr), topology.FailureClassConfig)
 			return convertError(platform.NewPlatformError(
 				platform.ErrPreflightFailed,
 				fmt.Sprintf("failed to record deployed setup metadata for %s: %v", hostname, recordErr),
 				"Retry after the local .zcp/state directory is writable; verify needs this metadata to distinguish HTTP services from workers.",
-			), WithRecoveryStatus())
+			), WithRecoveryStatus(), WithEnd(end))
 		} else if resolvedSetup != "" {
 			setupName = resolvedSetup
 		}
@@ -652,8 +626,8 @@ func handleGitPush(
 		}
 		if target != nil {
 			if vErr := ops.ValidatePreDeployContent(ctx, client, target, setupName, yamlContent); vErr != nil {
-				recordAttempt(fmt.Sprintf("zerops.yaml validation failed: %v", vErr), topology.FailureClassConfig)
-				return convertError(vErr)
+				end := refused(fmt.Sprintf("zerops.yaml validation failed: %v", vErr), topology.FailureClassConfig)
+				return convertError(vErr, WithEnd(end))
 			}
 			// Env-var pre-flight (deploy-decomp P4 R5 / DEPLOY-3): the build
 			// pipeline that runs on the remote's receipt of this push consumes
@@ -661,7 +635,7 @@ func handleGitPush(
 			// cause silent build failures. Shared with the local git-push path
 			// (handleLocalGitPush) so both surface the same actionable feedback.
 			if resp, detail := gitPushEnvRefPreflight(ctx, client, projectID, hostname, setupName, yamlContent); resp != nil {
-				recordAttempt(fmt.Sprintf("env-var pre-flight failed: %s", detail), topology.FailureClassConfig)
+				refused(fmt.Sprintf("env-var pre-flight failed: %s", detail), topology.FailureClassConfig)
 				return resp
 			}
 		}
@@ -711,16 +685,17 @@ func handleGitPush(
 		// zcp never force-pushes or merges on its own to resolve it.
 		if ops.IsNonFastForwardRejection(detail) {
 			rejection := classifyGitPushNonFastForward(sshGitRunner(ctx, sshDeployer, hostname, workingDir), effectiveRemote, branch)
-			recordAttempt(fmt.Sprintf("git-push rejected non-fast-forward: %s", detail), topology.FailureClassConfig)
+			end := refused(fmt.Sprintf("git-push rejected non-fast-forward: %s", detail), topology.FailureClassConfig)
 			return convertError(
 				newGitPushNonFastForwardError(hostname, detail),
 				WithFailureClassification(classification),
 				WithGitPushRejection(rejection),
 				WithRecoveryStatus(),
+				WithEnd(end),
 			)
 		}
 
-		recordAttempt(fmt.Sprintf("git-push failed: %s", detail), category)
+		end := refused(fmt.Sprintf("git-push failed: %s", detail), category)
 		failed := "git-push from " + hostname + " failed" + platform.ClassOf(err).Note()
 		pushErr := platform.NewPlatformError(
 			platform.ErrSSHDeployFailed,
@@ -728,7 +703,7 @@ func handleGitPush(
 			"See the git error above and `failureClassification` for the specific fix. Common cases: non-fast-forward pushes are classified as GIT_PUSH_NON_FAST_FORWARD, not this generic error; protected branch (the ref was refused by a pre-receive hook, NOT a credential fault) → push a topic branch and open a pull request, and do not rotate the token; auth rejected → re-run zerops_workflow action=\"git-push-setup\" with a fresh PAT; GIT_TOKEN missing → restart the runtime via zerops_manage action=\"restart\" then retry.",
 		)
 		pushErr.Cause = err
-		return convertError(pushErr, WithFailureClassification(classification))
+		return convertError(pushErr, WithFailureClassification(classification), WithEnd(end))
 	}
 
 	result := &ops.GitPushResult{
@@ -744,30 +719,12 @@ func handleGitPush(
 		result.Message = fmt.Sprintf("Nothing to push from %s — remote is up to date", hostname)
 	}
 
-	// The pre-fix path stamped attempt.SucceededAt = time.Now() right here,
-	// which RecordDeployAttempt then propagated to FirstDeployedAt via
-	// stampFirstDeployedAt (work_session.go:220). For
-	// BuildIntegration ∈ {webhook, actions} the build was still async at
-	// this point — meta.IsDeployed() flipped true while the actual deploy
-	// hadn't landed yet. Agents observed Deployed=true post-push, ran
-	// zerops_verify against stale state, and retried. So we record the
-	// in-flight push attempt (no SucceededAt) and require explicit
-	// record-deploy after the agent observes Status=ACTIVE on
-	// zerops_events. The result.NextActions text below names that bridge.
-	//
-	// That placeholder is only honest when SOMETHING can later resolve it
-	// (the build watch below, or its manual record-deploy fallback). Two
-	// outcomes have no such resolver — nothing was transmitted
-	// (statusNothingToPush), or the target has no ZCP-managed
-	// BuildIntegration wired at all — and recording it there left a
-	// permanent, unexplained "failed deploy" (Success:false, no Reason) on the
-	// push source forever. A git-push that no build follows is delivery, not
-	// a deploy of that service, so those cases record nothing (GF-13,
-	// docs/spec-workflows.md §12.6). A push to this Mate's HQ never reaches
-	// here (hqGitPushRefusal).
+	// The push is recorded as a deploy only when a build can follow it (GF-13,
+	// docs/spec-workflows.md §12.6): something was sent, and an integration
+	// builds from it.
 	trackable := result.Status != statusNothingToPush && gitPushBuildIntegrationConfigured(stateDir, input.TargetService)
 	if trackable {
-		_ = workflow.RecordDeployAttempt(stateDir, input.TargetService, attempt)
+		_ = recordGitPush(stateDir, input.TargetService, input.Setup, pushedAt)
 	}
 
 	// The dirty-tree warning (F1a) leads: it names work that did NOT ship.
@@ -865,13 +822,10 @@ type deployGitPushResponse struct {
 	Envelope *workflow.StateEnvelope `json:"envelope,omitempty"`
 }
 
-// finishGitPushWithBuildWatch is the §6.1 build watch: after a successful
-// push it resolves the build target, watches the integration-triggered
-// build to terminal, and mutates the GitPushResult in place —
-// DELIVERED + auto-record on ACTIVE; build logs + classification on
-// FAILED; honest push-landed-build-not-observed otherwise. The manual
-// zerops_events + record-deploy bridge survives only as the recovery
-// path (watch timeout, compaction).
+// finishGitPushWithBuildWatch follows every build an integration makes of the
+// push to its end (spec-git-delivery-target §6.1), records each on the service
+// it builds, and tells them in the push's result. A push that nothing builds
+// from says what the agent can do instead.
 func finishGitPushWithBuildWatch(ctx context.Context, d KeptCallDeps, steps *gitPushSteps, takenUp bool, kept *keptCall, onProgress ops.ProgressCallback) {
 	input, result := steps.Input, steps.Result
 	manualBridge := fmt.Sprintf(
@@ -911,73 +865,88 @@ func finishGitPushWithBuildWatch(ctx context.Context, d KeptCallDeps, steps *git
 		result.NextActions = manualBridge
 		return
 	}
-	if len(builds) == 1 {
-		watchIntegrationBuildOn(ctx, d, steps, takenUp, kept, onProgress, meta, buildHost, manualBridge, result)
-		return
+	// One commit, all parts (spec-mate §2.8a): every stage builds from the push.
+	built := make([]*ops.DeployResult, 0, len(builds))
+	for _, build := range builds {
+		one := d.watchIntegrationBuildOn(ctx, steps, kept, onProgress, build.Hostname)
+		attempt := gitPushAttempt(input.Setup, steps.PushedAt)
+		attempt.End = one.End
+		recordPushEnd(d.StateDir, build.Hostname, attempt, takenUp)
+		built = append(built, one)
 	}
-	// One commit, all parts (spec-mate §2.8a): every stage builds from the
-	// push. Each is watched and recorded on its own; the first that did not
-	// land decides what the agent does next.
-	var landed []topology.StageRef
-	var pending *ops.GitPushResult
-	for _, b := range builds {
-		one := &ops.GitPushResult{}
-		watchIntegrationBuildOn(ctx, d, steps, takenUp, kept, onProgress, meta, b.Hostname, manualBridge, one)
-		result.Warnings = append(result.Warnings, one.Warnings...)
-		if one.Status == gitPushStatusDelivered {
-			landed = append(landed, b)
-		} else if pending == nil {
-			pending = one
+	tellPushEnds(steps, built, meta.BuildIntegration, takenUp)
+}
+
+// gitPushAttempt is a push made at pushedAt as a deploy of what it builds.
+func gitPushAttempt(setup string, pushedAt time.Time) workflow.DeployAttempt {
+	return workflow.DeployAttempt{AttemptedAt: pushedAt.UTC().Format(time.RFC3339), Strategy: deployStrategyGitPush, Setup: setup}
+}
+
+// recordGitPush records a push from source that went out, on each service an
+// integration builds from it. Its end is open until a build is read.
+func recordGitPush(stateDir, source, setup string, pushedAt time.Time) error {
+	meta, _ := workflow.FindServiceMeta(stateDir, source)
+	var failed error
+	for _, target := range deployBuildHosts(source, anticipatedBuilds(meta)) {
+		attempt := gitPushAttempt(setup, pushedAt)
+		attempt.End = deployend.Unseen(target, nil, "", pushedAt)
+		failed = errors.Join(failed, workflow.RecordDeployAttempt(stateDir, target, attempt))
+	}
+	return failed
+}
+
+// refusedGitPush is the end of a push from source that did not go out. It is
+// recorded on each service the push would have built, unless record is false.
+func refusedGitPush(stateDir, source, setup, said string, class topology.FailureClass, record bool) deployend.End {
+	now := time.Now()
+	attempt := gitPushAttempt(setup, now)
+	meta, _ := workflow.FindServiceMeta(stateDir, source)
+	fix := fmt.Sprintf("Fix what the reason names, then push again: zerops_deploy targetService=%q strategy=\"git-push\".", source)
+	var first deployend.End
+	for i, target := range deployBuildHosts(source, anticipatedBuilds(meta)) {
+		attempt.End = deployend.NotSent(target, class, said, fix, now)
+		if i == 0 {
+			first = attempt.End
+		}
+		if record {
+			_ = workflow.RecordDeployAttempt(stateDir, target, attempt)
 		}
 	}
-	if pending == nil {
-		result.Status = gitPushStatusDelivered
-		result.BuildObserved = true
-		result.BuildStatus = platform.AppVersionStatusActive.String()
-		result.AutoRecorded = true
-		result.VerifyTarget = buildHost
-		result.Message = fmt.Sprintf(
-			"Code pushed from %s and the integration builds landed on %s (ACTIVE). Deploys auto-recorded — no record-deploy ack needed.",
-			input.TargetService, hostList(builds),
-		)
-		result.NextActions = fmt.Sprintf("Run zerops_verify on each of %s for runtime state.", hostList(builds))
+	return first
+}
+
+// recordPushEnd records how the build of a push on target ended, in place of
+// the open attempt recordGitPush left when the work session holds it.
+func recordPushEnd(stateDir, target string, attempt workflow.DeployAttempt, takenUp bool) {
+	ws, _ := workflow.CurrentWorkSession(stateDir)
+	if open, isOpen := workflow.OpenDeploy(ws, target); isOpen && open.AttemptedAt == attempt.AttemptedAt {
+		_ = workflow.SettleDeploy(stateDir, target, open, attempt.End)
 		return
 	}
-	result.BuildObserved = pending.BuildObserved
-	result.BuildStatus = pending.BuildStatus
-	result.BuildLogs, result.RuntimeLogs = pending.BuildLogs, pending.RuntimeLogs
-	result.FailureClassification = pending.FailureClassification
-	result.NextActions = pending.NextActions
-	if len(landed) > 0 {
-		result.NextActions = fmt.Sprintf("Landed and recorded on %s (ACTIVE). ", hostList(landed)) + result.NextActions
-	}
+	recordEndedAttempt(stateDir, target, attempt, takenUp)
 }
 
 // gitPushStatusDelivered is a push whose integration build landed ACTIVE.
 const gitPushStatusDelivered = "DELIVERED"
 
-// watchIntegrationBuildOn watches the integration build the push triggered on
-// buildHost to terminal and writes what became of it into result:
-// DELIVERED + auto-record on ACTIVE; the failed phase's log and class on FAILED;
-// honest push-landed-build-not-observed otherwise.
-func watchIntegrationBuildOn(
-	ctx context.Context,
-	d KeptCallDeps,
-	steps *gitPushSteps,
-	takenUp bool,
-	kept *keptCall,
-	onProgress ops.ProgressCallback,
-	meta *workflow.ServiceMeta,
-	buildHost, manualBridge string,
-	result *ops.GitPushResult,
-) {
-	svc, lookupErr := ops.LookupService(ctx, d.Client, d.ProjectID, buildHost)
-	if lookupErr != nil || svc == nil {
-		result.NextActions = manualBridge
-		return
+// watchIntegrationBuildOn follows the build an integration makes of the push
+// on buildHost and tells how it ended.
+func (d KeptCallDeps) watchIntegrationBuildOn(ctx context.Context, steps *gitPushSteps, kept *keptCall, onProgress ops.ProgressCallback, buildHost string) *ops.DeployResult {
+	result := &ops.DeployResult{TargetService: buildHost}
+	unseen := func(last *platform.AppVersionEvent, err error) *ops.DeployResult {
+		refusal := ""
+		if err != nil {
+			refusal = refusedRead(ctx, err, "the build of this push")
+		}
+		result.SetEnd(deployend.Unseen(buildHost, last, refusal, time.Now()))
+		return result
 	}
-
-	watch, watchErr := ops.WatchIntegrationBuild(ctx, d.Client, svc.ID, ops.IntegrationPush{At: steps.PushedAt, BuildID: steps.Builds[buildHost],
+	service, err := ops.LookupService(ctx, d.Client, d.ProjectID, buildHost)
+	if err != nil {
+		return unseen(nil, err)
+	}
+	result.TargetServiceID = service.ID
+	watch, err := ops.WatchIntegrationBuild(ctx, d.Client, service.ID, ops.IntegrationPush{At: steps.PushedAt, BuildID: steps.Builds[buildHost],
 		Seen: func(versionID string) {
 			if steps.Builds == nil {
 				steps.Builds = map[string]string{}
@@ -985,68 +954,88 @@ func watchIntegrationBuildOn(
 			steps.Builds[buildHost] = versionID
 			kept.noteSteps(*steps)
 		}}, onProgress)
-	if watchErr != nil {
-		// Read failure — the push itself landed; degrade to the bridge.
-		result.Warnings = append(result.Warnings, fmt.Sprintf("build watch read failed: %v", watchErr))
-		result.NextActions = manualBridge
-		return
-	}
-
-	attempt := workflow.DeployAttempt{AttemptedAt: steps.PushedAt.Format(time.RFC3339), Strategy: deployStrategyGitPush, Setup: steps.Input.Setup}
 	switch {
-	case !watch.Observed:
-		result.BuildStatus = "NOT_OBSERVED"
-		result.NextActions = fmt.Sprintf(
-			"Push landed but no integration build appeared on %q within the discovery window. The %q integration may be slow (Actions runner spin-up) or broken — check the repo's CI runs / the service's dashboard pipeline, then %s",
-			buildHost, meta.BuildIntegration, manualBridge,
-		)
-	case watch.TimedOut:
-		result.BuildObserved = true
-		result.BuildStatus = watch.Event.Status.String()
-		result.NextActions = fmt.Sprintf(
-			"Integration build observed on %q (status %s) but did not finish within the watch window. %s",
-			buildHost, watch.Event.Status, manualBridge,
-		)
-	case watch.Event.Status.Runs() && !ops.BuildFailed(watch.Event):
-		result.Status = gitPushStatusDelivered
-		result.BuildObserved = true
-		result.BuildStatus = watch.Event.Status.String()
-		result.AutoRecorded = true
-		result.VerifyTarget = buildHost
-		result.Message = fmt.Sprintf(
-			"Code pushed from %s and the integration build landed on %s (ACTIVE). Deploy auto-recorded — no record-deploy ack needed.",
-			steps.Input.TargetService, buildHost,
-		)
-		result.NextActions = fmt.Sprintf("Run zerops_verify serviceHostname=%q for runtime state.", buildHost)
-		// Auto-record: the platform observation IS the record-deploy
-		// bridge (derivation over agent memory). Recorded on the BUILD
-		// TARGET hostname — the same target the manual bridge names.
-		landed := &ops.DeployResult{Status: platform.BuildStatusDeployed, AppVersionID: watch.Event.ID}
-		recordEndedAttempt(d.StateDir, buildHost, endedAttempt(attempt, landed, time.Now().UTC().Format(time.RFC3339)), takenUp)
+	case err != nil || !watch.Observed || watch.TimedOut:
+		return unseen(watch.Event, err)
+	case watch.Event.Status.Runs() && !watch.Event.PipelineFailed():
+		result.SetEnd(deployend.Read(buildHost, watch.Event, deployend.Cause{}, time.Now()))
 	default:
-		ended := &ops.DeployResult{TargetService: buildHost, TargetServiceID: svc.ID, AppVersionID: watch.Event.ID}
-		d.tellFailedEnd(ctx, ended, watch.Event, steps.ConfigFile, 100)
-		result.BuildObserved = true
-		result.BuildStatus = ended.Status
-		result.BuildLogs, result.RuntimeLogs = ended.BuildLogs, ended.RuntimeLogs
-		result.FailureClassification = ended.FailureClassification
-		result.NextActions = failedIntegrationBuildNext(buildHost, ended)
-		recordEndedAttempt(d.StateDir, buildHost, endedAttempt(attempt, ended, ""), takenUp)
+		d.tellFailedEnd(ctx, result, watch.Event, nil, steps.ConfigFile, 100)
 	}
+	return result
 }
 
-// failedIntegrationBuildNext is what follows a push whose build on buildHost
-// did not land.
-func failedIntegrationBuildNext(buildHost string, ended *ops.DeployResult) string {
-	if ended.FailedPhase == "" {
-		return fmt.Sprintf("The integration build on %q finished %s, so the pushed commit does not run there. Run that build again in its integration, or push a new commit.", buildHost, ended.Status)
+// tellPushEnds writes into the push's result how each build of it ended: the
+// open ones first, then the failed and cancelled ones, then the deployed. A
+// failed one leads what the agent does next.
+func tellPushEnds(steps *gitPushSteps, built []*ops.DeployResult, integration topology.BuildIntegration, takenUp bool) {
+	source, result := steps.Input.TargetService, steps.Result
+	var open, failed, cancelled, landed []*ops.DeployResult
+	for _, one := range built {
+		result.Warnings = append(result.Warnings, one.Warnings...)
+		switch {
+		case one.End.Deployed():
+			landed = append(landed, one)
+		case one.End.Open():
+			open = append(open, one)
+		case one.End.Failed():
+			failed = append(failed, one)
+		default:
+			cancelled = append(cancelled, one)
+		}
 	}
-	logs := "buildLogs"
-	if ended.FailedPhase == string(platform.VersionPhaseInit) {
-		logs = "runtimeLogs"
+	for _, one := range slices.Concat(open, failed, cancelled, landed) {
+		result.Ends = append(result.Ends, one.End)
 	}
-	return fmt.Sprintf(
-		"The integration build on %q finished %s. Read failureClassification first; %s carry the diagnostic depth. Fix, commit, and push again.",
-		buildHost, ended.Status, logs,
-	)
+	landedOn := make([]topology.StageRef, 0, len(landed))
+	for _, one := range landed {
+		landedOn = append(landedOn, topology.StageRef{Hostname: one.TargetService})
+	}
+	pending := slices.Concat(failed, cancelled, open)
+	first := slices.Concat(pending, landed)[0]
+	result.BuildStatus, result.BuildObserved = first.BuildStatus, first.End.Version() != ""
+	if len(pending) == 0 {
+		result.Status = gitPushStatusDelivered
+		result.VerifyTarget = first.TargetService
+		result.AutoRecorded = !takenUp
+		recorded := ""
+		if len(landed) == 1 {
+			if !takenUp {
+				recorded = " Deploy auto-recorded — no record-deploy ack needed."
+			}
+			result.Message = fmt.Sprintf("Code pushed from %s and the integration build landed on %s (ACTIVE).%s", source, first.TargetService, recorded)
+			result.NextActions = fmt.Sprintf("Run zerops_verify serviceHostname=%q for runtime state.", first.TargetService)
+			return
+		}
+		if !takenUp {
+			recorded = " Deploys auto-recorded — no record-deploy ack needed."
+		}
+		result.Message = fmt.Sprintf("Code pushed from %s and the integration builds landed on %s (ACTIVE).%s", source, hostList(landedOn), recorded)
+		result.NextActions = fmt.Sprintf("Run zerops_verify on each of %s for runtime state.", hostList(landedOn))
+		return
+	}
+	result.BuildLogs, result.RuntimeLogs = first.BuildLogs, first.RuntimeLogs
+	result.FailureClassification = first.FailureClassification
+	var said, next []string
+	if result.Message != "" {
+		said = append(said, result.Message)
+	}
+	if len(landed) > 0 {
+		next = append(next, fmt.Sprintf("Landed on %s (ACTIVE).", hostList(landedOn)))
+	}
+	for _, one := range pending {
+		said = append(said, one.End.Line())
+		step := one.End.Next()
+		if len(built) > 1 {
+			step = "On " + one.TargetService + ": " + step
+		}
+		next = append(next, step)
+	}
+	if len(failed)+len(cancelled) > 0 {
+		next = append(next, "A fix goes out as a commit and a new push; the same commit again is that build run again in its integration.")
+	}
+	if slices.ContainsFunc(open, func(one *ops.DeployResult) bool { return one.End.Version() == "" }) {
+		next = append(next, fmt.Sprintf("When no build shows, check the repository's CI runs and the service's pipeline: the %q integration may be slow or broken.", integration))
+	}
+	result.Message, result.NextActions = strings.Join(said, ". "), strings.Join(next, " ")
 }

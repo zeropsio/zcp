@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -34,7 +35,10 @@ type deployEnd struct {
 	failedPipeline bool
 	// unread is a version zcp may not read.
 	unread bool
-	push   pushFate
+	// zeropsFailed is a build that Zerops itself failed, processesUnread one
+	// zcp cannot read that of.
+	zeropsFailed, processesUnread bool
+	push                          pushFate
 }
 
 // pushFate is what became of the push itself.
@@ -58,6 +62,8 @@ var deployEnds = []deployEnd{
 	{name: "ACTIVE, a newer version replaced it since", word: "BACKUP"},
 	{name: "BUILD_VALIDATION_FAILED", word: "BUILD_VALIDATION_FAILED"},
 	{name: "BUILD_FAILED", word: "BUILD_FAILED"},
+	{name: "BUILD_FAILED by Zerops itself", word: "BUILD_FAILED", zeropsFailed: true},
+	{name: "BUILD_FAILED, the processes not read", word: "BUILD_FAILED", processesUnread: true},
 	{name: "PREPARING_RUNTIME_FAILED", word: "PREPARING_RUNTIME_FAILED"},
 	{name: "DEPLOY_FAILED", word: "DEPLOY_FAILED"},
 	{name: "CANCELED", word: "CANCELED"},
@@ -213,6 +219,12 @@ func (p *deployEndProject) pushed(target string) {
 	if p.end.unread {
 		p.client.WithError("ListServiceAppVersions", errDeployEndRefused)
 	}
+	if p.end.zeropsFailed {
+		p.client.WithProjectProcesses([]platform.Process{{ID: "proc-build-1", Status: platform.ProcessStatusFailed, ErrorCode: "internalServerError", Created: at, AppVersion: &platform.ProcessAppVersion{ID: "av-1"}}})
+	}
+	if p.end.processesUnread {
+		p.client.WithError("GetProjectProcessesDirect", errDeployEndRefused)
+	}
 }
 
 // ssh is the dev service whose zcli pushes to target.
@@ -330,9 +342,9 @@ func triggered(mode, source, target string) ops.KeptDeploy {
 	if target == "webpool" {
 		sent += ops.PoolDeployNote(target, "")
 	}
-	return ops.KeptDeploy{BuildFrom: 1, BuildID: "av-1", Result: &ops.DeployResult{Status: "BUILD_TRIGGERED", Mode: mode, SourceService: source, TargetService: target,
+	return ops.KeptDeploy{BuildFrom: 1, BuildID: "av-1", Result: &ops.DeployResult{Mode: mode, SourceService: source, TargetService: target,
 		TargetServiceID: deployEndIDs[target], TargetServiceType: runs, ReachesNewContainersOnly: target == "webpool",
-		Message: sent, MonitorHint: "Build runs asynchronously. Poll zerops_events for build/deploy FINISHED status."}}
+		Message: sent}}
 }
 
 func (p *deployEndProject) takenUp(t *testing.T, tool string, ssh ops.SSHDeployer, steps any) any {
@@ -436,6 +448,14 @@ type deployTold struct {
 var deployEndNames = strings.NewReplacer("from appdev", "from SOURCE", "service=\\\"appdev\\\"", "service=\\\"PAIR\\\"", "appstage", "TARGET", "webpool", "TARGET", "appdev", "TARGET",
 	"svc-stage", "TARGET-ID", "svc-pool", "TARGET-ID", "svc-dev", "TARGET-ID")
 
+// deployStatusLines is what action="status" says of the deploy afterwards, and
+// what it names next.
+var deployStatusLines = map[string]*regexp.Regexp{
+	"status says":  regexp.MustCompile(`(?m)^Progress:\n  - (.+)$`),
+	"status next":  regexp.MustCompile(`(?m)^→ Auto-close blocked: .*? Next: (.+)$`),
+	"status names": regexp.MustCompile(`(?m)^  ▸ Primary: (.+)$`),
+}
+
 // told is each field of what door says of end, and under "recorded" what it
 // wrote down of the attempt. The project's state and the services' names are
 // left out: they are the same at every end.
@@ -449,7 +469,8 @@ func (door deployDoor) told(t *testing.T, end deployEnd) map[string]any {
 	var told map[string]any
 	stateDir := t.TempDir()
 	synctest.Test(t, func(t *testing.T) {
-		said := door.tell(t, newDeployEndProject(t, end, stateDir))
+		p := newDeployEndProject(t, end, stateDir)
+		said := door.tell(t, p)
 		if _, isText := said.(string); !isText {
 			raw, err := json.Marshal(said)
 			if err != nil {
@@ -461,6 +482,14 @@ func (door deployDoor) told(t *testing.T, end deployEnd) map[string]any {
 		if err != nil {
 			t.Fatal(err)
 		}
+		session.Services = slices.Sorted(maps.Keys(session.Deploys))
+		if err := workflow.SaveWorkSession(stateDir, session); err != nil {
+			t.Fatal(err)
+		}
+		status, _, err := handleLifecycleStatus(t.Context(), workflow.NewEngine(stateDir, workflow.EnvContainer, nil), p.client, "proj-1", runtime.Info{InContainer: true}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
 		raw, err := json.Marshal(slices.Concat(slices.Collect(maps.Values(session.Deploys))...))
 		if err != nil {
 			t.Fatal(err)
@@ -468,6 +497,11 @@ func (door deployDoor) told(t *testing.T, end deployEnd) map[string]any {
 		answer, recorded := deployEndNames.Replace(said.(string)), deployEndNames.Replace(string(raw))
 		if err := json.Unmarshal([]byte(strings.TrimSuffix(strings.TrimSpace(answer), "}")+`,"recorded":`+recorded+"}"), &told); err != nil {
 			t.Fatalf("%v: %s, %s", err, answer, recorded)
+		}
+		for field, line := range deployStatusLines {
+			if found := line.FindStringSubmatch(getTextContent(t, status)); found != nil && len(session.Deploys) > 0 {
+				told[field] = deployEndNames.Replace(found[1])
+			}
 		}
 		for _, field := range []string{"envelope", "workSessionState", "mode", "sourceService", "targetService", "targetServiceId", "targetServiceType", "target"} {
 			delete(told, field)
@@ -477,7 +511,7 @@ func (door deployDoor) told(t *testing.T, end deployEnd) map[string]any {
 }
 
 // DE-CAUSE — Every door names the phase that failed and shows its log.
-// witness: internal/tools/deploy_git_push.go | ended.BuildLogs, ended.RuntimeLogs → ended.BuildLogs, nil
+// witness: internal/tools/deploy_git_push.go | first.BuildLogs, first.RuntimeLogs → first.BuildLogs, nil
 func TestDeployEnds_DECause_EveryDoorNamesTheSame(t *testing.T) {
 	causes := map[string]string{
 		"BUILD_VALIDATION_FAILED": "class build, the build's log", "BUILD_FAILED": "class build, the build's log", "BUILDING, its pipeline marked failed": "class build, the build's log",
@@ -510,7 +544,7 @@ func TestDeployEnds_DECause_EveryDoorNamesTheSame(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/deploy_end.go | if left := result.AfterFailure(); left != "" { → if left := result.AfterFailure(); false {
+// witness: internal/ops/deploy_common.go | if left := r.AfterFailure(); left != "" && end.Failed() { → if left := r.AfterFailure(); left != "" && end.Open() {
 func TestDeployEnds_DELeft_AFailedDeployNamesWhatGitIgnores(t *testing.T) {
 	for _, word := range []string{"BUILD_FAILED", "DEPLOY_FAILED", "ACTIVE"} {
 		for _, ignores := range []bool{true, false} {
@@ -548,8 +582,8 @@ func TestDeployEnds_DELeft_AFailedDeployNamesWhatGitIgnores(t *testing.T) {
 }
 
 // DE-TABLE — Every door tells an end as stored.
-// witness: internal/tools/deploy_end.go | version.Status.String(), string(phase) → version.Status.String(), ""
-// witness: internal/ops/deploy_rollback.go | ServiceStackID: r.Result.TargetServiceID, Build: → ID: r.Result.AppVersionID, ServiceStackID: r.Result.TargetServiceID, Build:
+// witness: internal/tools/deploy_end.go | cause.ZeropsProcess = ops.ZeropsFailedVersion(processes, version.ID) → _ = processes
+// witness: internal/ops/deploy_rollback.go | version.Status = platform.BuildStatusDeployFailed.Status() → version.Status = platform.BuildStatusBuildFailed.Status()
 func TestDeployEnds_DETable_EveryDoorTellsAnEndAsStored(t *testing.T) {
 	const file = "testdata/deploy_ends.jsonl"
 	var now strings.Builder
@@ -567,6 +601,20 @@ func TestDeployEnds_DETable_EveryDoorTellsAnEndAsStored(t *testing.T) {
 				}
 				lines[at].Doors = append(lines[at].Doors, door.name)
 			}
+		}
+		recorded := map[string][]string{}
+		for _, line := range lines {
+			attempts, _ := line.Value.([]any)
+			if line.Field != "recorded" || len(attempts) == 0 {
+				continue
+			}
+			word := attempts[0].(map[string]any)["end"].(map[string]any)["word"].(string)
+			recorded[word] = append(recorded[word], line.Doors...)
+		}
+		// A rollback reads its process: an answer lost before it began names no
+		// process, and one that has not ended runs, whatever its word.
+		if len(recorded) != 1 && end.push != pushAnswerLost && end.word != "SOME_NEW_WORD" {
+			t.Errorf("%s: the doors record %v, want one word", end.name, recorded)
 		}
 		slices.SortStableFunc(lines, func(a, b deployTold) int { return strings.Compare(a.Field, b.Field) })
 		for _, line := range lines {
@@ -606,7 +654,7 @@ func TestTellFailedEnd_DEWhy_ABuildsCauseIsTold(t *testing.T) {
 	entries := []platform.LogEntry{entry("npm error Missing: left-pad@1.3.0 from lock file"), entry("npm error Usage: npm ci"), entry("npm error Run npm help ci")}
 	d := KeptCallDeps{Client: platform.NewMock().WithLogAccess(&platform.LogAccess{URL: "https://log.example.com"}), LogFetcher: platform.NewMockLogFetcher().WithEntries(entries), ProjectID: "p1"}
 	var result ops.DeployResult
-	d.tellFailedEnd(t.Context(), &result, &platform.AppVersionEvent{ID: "av", Status: platform.BuildStatusBuildFailed.Status(), Build: &platform.BuildInfo{PipelineStart: &started}}, "", 1)
+	d.tellFailedEnd(t.Context(), &result, &platform.AppVersionEvent{ID: "av", Status: platform.BuildStatusBuildFailed.Status(), Build: &platform.BuildInfo{PipelineStart: &started}}, nil, "", 1)
 	if want := []string{entries[0].Message, entries[2].Message}; !slices.Equal(result.BuildLogs, want) {
 		t.Errorf("build log = %q, want %q", result.BuildLogs, want)
 	}

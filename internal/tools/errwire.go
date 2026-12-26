@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/zeropsio/zcp/internal/deployend"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -57,6 +58,9 @@ type ErrorWire struct {
 	// Populated via WithFailureClassification — handlers that aren't
 	// deploy-related leave it nil.
 	FailureClassification *topology.DeployFailureClassification `json:"failureClassification,omitempty"`
+
+	// End is how the deploy this error ended, ended.
+	End deployend.End `json:"end,omitzero"`
 
 	// WouldDestroy carries the structured "what's about to be erased"
 	// payload on a diagnose-before-destruct refusal (ErrDiagnosisRequired).
@@ -181,6 +185,11 @@ func WithFailureClassification(c *topology.DeployFailureClassification) ErrorOpt
 		}
 		w.FailureClassification = c
 	}
+}
+
+// WithEnd attaches how the deploy that err refused ended.
+func WithEnd(end deployend.End) ErrorOption {
+	return func(w *ErrorWire) { w.End = end }
 }
 
 // WithGitPushRejection attaches the structured GIT_PUSH_NON_FAST_FORWARD

@@ -20,9 +20,6 @@ var versionWordAnswers = []struct {
 	reader string
 	answer func(t *testing.T, word platform.VersionStatus) string
 }{
-	{"build failed", func(_ *testing.T, word platform.VersionStatus) string {
-		return fmt.Sprint(BuildFailed(&platform.AppVersionEvent{Status: word}))
-	}},
 	{"build wait ends", func(_ *testing.T, word platform.VersionStatus) string {
 		return fmt.Sprint(isBuildTerminal(&platform.AppVersionEvent{Status: word}))
 	}},

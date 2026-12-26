@@ -93,8 +93,8 @@ func TestRenderStatus_DevModeActive_SurfacesTransience(t *testing.T) {
 			WorkSession: &WorkSessionSummary{
 				Intent:   "weather dashboard",
 				Services: []string{"appdev"},
-				Deploys:  map[string][]AttemptInfo{"appdev": {{Success: true}}},
-				Verifies: map[string][]AttemptInfo{"appdev": {{Success: true}}},
+				Deploys:  map[string][]DeployInfo{"appdev": {{End: up}}},
+				Verifies: map[string][]VerifyInfo{"appdev": {{Success: true}}},
 			},
 		},
 	})

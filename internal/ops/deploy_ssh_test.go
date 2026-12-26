@@ -122,9 +122,6 @@ func TestDeploy_SSHMode_Success(t *testing.T) {
 			if result.Status != "BUILD_TRIGGERED" {
 				t.Errorf("status = %s, want BUILD_TRIGGERED", result.Status)
 			}
-			if result.MonitorHint == "" {
-				t.Error("monitorHint should not be empty")
-			}
 			if result.Mode != tt.wantMode {
 				t.Errorf("mode = %s, want %s", result.Mode, tt.wantMode)
 			}

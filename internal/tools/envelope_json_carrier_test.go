@@ -40,13 +40,13 @@ func TestJSONCarriers_WireContract(t *testing.T) {
 	}{
 		{
 			"deployLocalResponse",
-			deployLocalResponse{DeployResult: &ops.DeployResult{Status: "ACTIVE"}, Envelope: &env},
-			deployLocalResponse{DeployResult: &ops.DeployResult{Status: "ACTIVE"}},
+			deployLocalResponse{DeployResult: &ops.DeployResult{Mode: "ssh"}, Envelope: &env},
+			deployLocalResponse{DeployResult: &ops.DeployResult{Mode: "ssh"}},
 		},
 		{
 			"deploySSHResponse",
-			deploySSHResponse{DeployResult: &ops.DeployResult{Status: "ACTIVE"}, Envelope: &env},
-			deploySSHResponse{DeployResult: &ops.DeployResult{Status: "ACTIVE"}},
+			deploySSHResponse{DeployResult: &ops.DeployResult{Mode: "ssh"}, Envelope: &env},
+			deploySSHResponse{DeployResult: &ops.DeployResult{Mode: "ssh"}},
 		},
 		{
 			"deployGitPushResponse",

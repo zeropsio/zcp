@@ -5,7 +5,7 @@ phases: [strategy-setup]
 gitPushStates: [unconfigured, broken]
 environments: [container]
 title: "Configure git-push capability on the container"
-references-fields: [ops.DeployResult.Status, ops.DeployResult.Warnings, ops.DeployResult.FailureClassification]
+references-fields: [ops.GitPushResult.Status, ops.DeployResult.Warnings, ops.DeployResult.FailureClassification]
 ---
 Runtime containers have no user credentials, so pushes to an external git remote run under `GIT_TOKEN`. Collect three inputs, then one tool call that **verifies the token works against the remote before writing any project state**, then commit + push.
 

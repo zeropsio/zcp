@@ -23,8 +23,7 @@ import (
 // FirstDeployedAt is the durable "has this service seen a real code deploy"
 // signal. Stamped from two events (plan phase A.3):
 //
-//  1. A deploy attempt recorded in the work session lands with SucceededAt
-//     set — stamp here so the fact persists after the session closes.
+//  1. A deploy attempt recorded in the work session went up — stamp here so the fact persists after the session closes.
 //  2. Auto-adoption observes platform Status=ACTIVE on a pre-existing
 //     service — stamp at adoption so services deployed before ZCP touched
 //     them don't get stuck at "never deployed" (the fizzy-export bug).

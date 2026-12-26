@@ -82,6 +82,19 @@ func fetchServiceBuildLog(
 	return result, nil
 }
 
+// ServiceBuild is the version versionID of a service from its direct list, or
+// its newest build when versionID is "" or no longer listed. nil is none.
+func ServiceBuild(ctx context.Context, client platform.Client, serviceID, versionID string) (*platform.AppVersionEvent, error) {
+	versions, err := client.ListServiceAppVersions(ctx, serviceID)
+	if err != nil {
+		return nil, fmt.Errorf("list app versions: %w", err)
+	}
+	if named := namedBuild(versions, versionID); versionID != "" && named != nil {
+		return named, nil
+	}
+	return newestBuild(versions), nil
+}
+
 // NewestServiceBuild is the service's newest version that carries a build,
 // from its direct list: what else ran in the project never hides it. false
 // is none.
@@ -90,10 +103,17 @@ func NewestServiceBuild(ctx context.Context, client platform.Client, serviceID s
 	if err != nil {
 		return platform.AppVersionEvent{}, false, fmt.Errorf("list app versions: %w", err)
 	}
-	for i := range versions {
-		if !isStartWithoutCodeEvent(&versions[i]) {
-			return versions[i], true, nil
-		}
+	if newest := newestBuild(versions); newest != nil {
+		return *newest, true, nil
 	}
 	return platform.AppVersionEvent{}, false, nil
+}
+
+func newestBuild(versions []platform.AppVersionEvent) *platform.AppVersionEvent {
+	for i := range versions {
+		if !isStartWithoutCodeEvent(&versions[i]) {
+			return &versions[i]
+		}
+	}
+	return nil
 }

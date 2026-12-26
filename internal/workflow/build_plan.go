@@ -1,8 +1,10 @@
 package workflow
 
 import (
+	"cmp"
 	"slices"
 
+	"github.com/zeropsio/zcp/internal/deployend"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -12,7 +14,7 @@ import (
 // Branching; first match wins:
 //
 //  1. develop-closed-auto    → close + start-next
-//  2. develop-active, deploy pending anywhere → deploy (Primary), for that svc
+//  2. develop-active, a deploy open, failed or missing → its next step
 //  3. develop-active, verify pending anywhere → verify
 //  4. develop-active, all green                → close (explicit)
 //  5. bootstrap-active                         → continue-bootstrap (route-specific)
@@ -24,11 +26,8 @@ import (
 // The recipe route progresses under bootstrap-active (branch 5); there is no
 // separate PhaseRecipeActive branch.
 //
-// Note: "last attempt failed" doesn't get its own branch — branches 2 and 3
-// already match those cases. needsDeploy/needsVerify both key off
-// `!attempts[last].Success`, so a failed service gets a deploy or verify
-// action pointed at it. The atom layer (develop-checklist + the
-// deploy-iteration atoms) surfaces the diagnosis guidance.
+// Within branches 2 and 3 a deploy still open comes first, then one that
+// failed, then a service with no deploy, then a verify (serviceStep).
 //
 // Any branch whose precondition is not met falls through — no fallbacks,
 // no defaults. If the envelope hits no branch, an empty Plan is returned,
@@ -69,118 +68,145 @@ func planDevelopClosed() Plan {
 	}
 }
 
-// planDevelopActive handles the develop-active phase. Deploy gaps beat
-// verify gaps across the whole scope: any service needing deploy wins
-// Primary before a service with deploy ok + verify pending is considered.
-// PerService lists every pending service; green services are omitted.
-//
-// When the most recent deploy/verify for the chosen host carries a
-// FailureClass + Reason, the per-host action's Rationale references the
-// failure shape (Phase 1 C1 of the pipeline-repair plan) so post-compaction
-// recovery sees "build failed: timeout — fix and redeploy" instead of
-// generic "deploy this service" wording.
+// planDevelopActive handles the develop-active phase. PerService lists every
+// service with a step left; green services are omitted.
 func planDevelopActive(env StateEnvelope) Plan {
-	perService := perServiceDevelopActions(env)
-	if env.WorkSession != nil {
-		for _, host := range plannedHosts(env) {
-			if needsDeploy(env.WorkSession, host) {
-				last := lastAttempt(env.WorkSession.Deploys[host])
-				return Plan{Primary: deployActionFor(host, last, env), PerService: perService}
-			}
-		}
-		for _, host := range plannedHosts(env) {
-			if needsVerify(env.WorkSession, host) {
-				last := lastAttempt(env.WorkSession.Verifies[host])
-				return Plan{Primary: verifyActionFor(host, last), PerService: perService}
-			}
+	steps := developSteps(env)
+	if len(steps) == 0 {
+		// Every service deployed + verified but the session isn't auto-closed
+		// (can happen with a mixed attempt history). Fall back to explicit close.
+		return Plan{
+			Primary: NextAction{
+				Label:     "Close develop session",
+				Tool:      "zerops_workflow",
+				Args:      map[string]string{"action": "close", "workflow": "develop"},
+				Rationale: "All scope services are deployed and verified.",
+			},
 		}
 	}
-	// Every service deployed + verified but the session isn't auto-closed
-	// (can happen with a mixed attempt history). Fall back to explicit close.
-	return Plan{
-		Primary: NextAction{
-			Label:     "Close develop session",
-			Tool:      "zerops_workflow",
-			Args:      map[string]string{"action": "close", "workflow": "develop"},
-			Rationale: "All scope services are deployed and verified.",
-		},
+	perService := make(map[string]NextAction, len(steps))
+	for _, step := range steps {
+		perService[step.host] = step.action
 	}
+	return Plan{Primary: steps[0].action, PerService: perService}
 }
 
-// perServiceDevelopActions returns a hostname → next-action map for every
-// scope service still pending work (deploy or verify). Green services are
-// dropped so the render layer only prints remaining work. Returns nil for
-// empty scopes or all-green so callers can treat absence as "nothing to
-// list".
-func perServiceDevelopActions(env StateEnvelope) map[string]NextAction {
-	if env.WorkSession == nil || len(env.WorkSession.Services) == 0 {
+// stepKind orders the steps of a task: an open deploy may still change what
+// follows it, and there is nothing to verify before a deploy.
+type stepKind int
+
+const (
+	stepOpen stepKind = iota
+	stepEnded
+	stepDeploy
+	stepVerify
+)
+
+// serviceStep is what one service of the task needs next.
+type serviceStep struct {
+	host     string
+	kind     stepKind
+	end      deployend.End
+	action   NextAction
+	required bool
+}
+
+// developSteps is the next step of every planned service that has one left,
+// the task's first: required services before deferred ones, then by kind.
+func developSteps(env StateEnvelope) []serviceStep {
+	if env.WorkSession == nil {
 		return nil
 	}
-	out := make(map[string]NextAction, len(env.WorkSession.Services))
+	var steps []serviceStep
 	for _, host := range plannedHosts(env) {
-		switch {
-		case needsDeploy(env.WorkSession, host):
-			out[host] = deployActionFor(host, lastAttempt(env.WorkSession.Deploys[host]), env)
-		case needsVerify(env.WorkSession, host):
-			out[host] = verifyActionFor(host, lastAttempt(env.WorkSession.Verifies[host]))
+		if step, left := developStep(host.name, env); left {
+			step.required = host.required
+			steps = append(steps, step)
 		}
 	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
+	slices.SortStableFunc(steps, func(a, b serviceStep) int {
+		if a.required != b.required {
+			if a.required {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(a.kind, b.kind)
+	})
+	return steps
 }
 
-// plannedHosts is the session's services a plan may point at: every declared
-// service except one left out of scope ("leave the stage as it is", RC-B) —
-// that one stays visible as a reminder, never as a deploy or verify step —
-// and a pool that is its pair's dev half, which nothing deploys or verifies
-// as one container (its stage deploys from a lease of it).
-func plannedHosts(env StateEnvelope) []string {
+// developStep is what host needs next, false when it is deployed and verified.
+func developStep(host string, env StateEnvelope) (serviceStep, bool) {
 	ws := env.WorkSession
-	hosts := make([]string, 0, len(ws.Services))
+	step := serviceStep{host: host}
+	deploys, verifies := ws.Deploys[host], ws.Verifies[host]
+	switch last := lastOf(deploys); {
+	case len(deploys) == 0:
+		step.kind, step.action = stepDeploy, deployActionFor(host, "No successful deploy recorded for this service.", env)
+	case last.End.Open():
+		tool, args := last.End.Call()
+		step.kind, step.end = stepOpen, last.End
+		step.action = NextAction{Label: "Learn how the deploy of " + host + " ended", Tool: tool, Args: args, Rationale: last.End.Line() + ". " + last.End.Next()}
+	case last.End.Cancelled():
+		step.kind, step.end = stepEnded, last.End
+		step.action = NextAction{Label: last.End.Next(), Rationale: last.End.Line() + "."}
+	case !last.End.Deployed():
+		step.kind, step.end = stepEnded, last.End
+		step.action = deployActionFor(host, last.End.Line()+". "+last.End.Next(), env)
+	case !lastOf(verifies).Success || staleVerify(deploys, verifies):
+		step.kind, step.action = stepVerify, verifyActionFor(host, lastOf(verifies))
+	default:
+		return serviceStep{}, false
+	}
+	return step, true
+}
+
+// plannedHosts is the session's services a plan may point at, with whether the
+// task needs each. A service that is only pushed from stands as the services
+// its pushes build, as in ResolvedDeployTargets. One left out of scope ("leave
+// the stage as it is", RC-B) is no step, nor is a pool that is its pair's dev
+// half: its stage deploys from a lease of it.
+func plannedHosts(env StateEnvelope) []plannedHost {
+	ws := env.WorkSession
+	hosts := make([]plannedHost, 0, len(ws.Services))
 	for _, host := range ws.Services {
-		if ws.Roles[host] == RoleOutOfScope || snapshotByHostname(env.Services, host).DevIsPool {
+		target := snapshotByHostname(env.Services, host)
+		if ws.Roles[host] == RoleOutOfScope || target.DevIsPool {
 			continue
 		}
-		hosts = append(hosts, host)
+		required := ws.Roles[host] == "" || ws.Roles[host] == RoleRequired
+		built := []string{host}
+		if builds := Resolve(target, env.Services).Builds(); len(builds) > 0 {
+			built = built[:0]
+			for _, build := range builds {
+				built = append(built, build.Hostname)
+			}
+		}
+		for _, name := range built {
+			at := slices.IndexFunc(hosts, func(h plannedHost) bool { return h.name == name })
+			if at < 0 {
+				hosts = append(hosts, plannedHost{name: name, required: required})
+				continue
+			}
+			hosts[at].required = hosts[at].required || required
+		}
 	}
 	return hosts
 }
 
-// lastAttempt returns the most recent attempt or a zero AttemptInfo when
-// the slice is empty. Used by deployActionFor / verifyActionFor to phrase
-// failure-aware Rationale text without nil checks at call sites.
-func lastAttempt(attempts []AttemptInfo) AttemptInfo {
+type plannedHost struct {
+	name     string
+	required bool
+}
+
+// lastOf is the most recent attempt, zero when there is none.
+func lastOf[T any](attempts []T) T {
 	if len(attempts) == 0 {
-		return AttemptInfo{}
+		var none T
+		return none
 	}
 	return attempts[len(attempts)-1]
-}
-
-// lastSucceeded returns true when attempts has at least one entry and the
-// most recent one succeeded. The shared "has a green-tipped history"
-// predicate — used by both the develop Primary dispatch and the PerService
-// classifier. A failed last attempt (even after prior successes) counts as
-// "not succeeded" because the agent's next action is retry.
-func lastSucceeded(attempts []AttemptInfo) bool {
-	return len(attempts) > 0 && attempts[len(attempts)-1].Success
-}
-
-// needsDeploy reports whether host needs a (re-)deploy: no attempts, or the
-// last one failed.
-func needsDeploy(ws *WorkSessionSummary, host string) bool {
-	return !lastSucceeded(ws.Deploys[host])
-}
-
-// needsVerify reports whether host needs verification: deploy ok but
-// verify missing or last one failed. Services still needing a deploy
-// return false here so the deploy branch in planDevelopActive fires first.
-// Also true when the last passing verify is STALE (it predates the latest
-// successful deploy — see staleVerify): a redeploy re-opens verify.
-func needsVerify(ws *WorkSessionSummary, host string) bool {
-	deploys, verifies := ws.Deploys[host], ws.Verifies[host]
-	return lastSucceeded(deploys) && (!lastSucceeded(verifies) || staleVerify(deploys, verifies))
 }
 
 // staleVerify reports whether the latest passing verify predates the latest
@@ -197,8 +223,8 @@ func needsVerify(ws *WorkSessionSummary, host string) bool {
 // via a re-verify. Compares .At via the envelope projection
 // (deployAttemptsToInfo / verifyAttemptsToInfo): when the deploy landed and
 // when the verify was asked for. Both-zero .At (no parseable stamps) is not stale.
-func staleVerify(deploys, verifies []AttemptInfo) bool {
-	return lastAttempt(verifies).At.Before(lastAttempt(deploys).At)
+func staleVerify(deploys []DeployInfo, verifies []VerifyInfo) bool {
+	return lastOf(verifies).At.Before(lastOf(deploys).At)
 }
 
 // planBootstrapActive points at action=status: it answers the current step's
@@ -288,12 +314,8 @@ func idlePools(env StateEnvelope) []string {
 // text is centralized. Every Args map uses explicit strings (not constants)
 // to match the MCP wire format literally.
 
-// deployActionFor returns a deploy NextAction whose Rationale reflects the
-// most recent attempt. Empty/successful last → generic "no successful deploy
-// recorded" wording. Failed last with FailureClass → wording naming the
-// failure shape ("Last attempt: build failed — <reason>") so the LLM has
-// the recovery context inline. The Reason text is included verbatim so a
-// post-compaction `action="status"` reconstructs the actionable diagnosis.
+// deployActionFor returns the deploy NextAction of host, rationale saying why
+// it is due.
 //
 // Stage half of a standard pair (Mode=stage AND a matching dev half exists
 // in services with StageHostname=host) emits a CROSS-deploy:
@@ -316,7 +338,7 @@ func idlePools(env StateEnvelope) []string {
 // A stage whose pair's dev half is a pool deploys from a held lease of the
 // pool (env.Leases); with none held the step is acquiring one, and with
 // several held it is choosing the work's lease — never a deploy from the pool.
-func deployActionFor(host string, last AttemptInfo, env StateEnvelope) NextAction {
+func deployActionFor(host, rationale string, env StateEnvelope) NextAction {
 	target := snapshotByHostname(env.Services, host)
 	intent := ResolveWithLeases(target, env.Services, env.LeaseList())
 	if env.Mate && intent.SourcePool != "" && intent.Delivery != DeployDeliveryManual {
@@ -331,7 +353,6 @@ func deployActionFor(host string, last AttemptInfo, env StateEnvelope) NextActio
 		}
 		return leaseFirstAction(host, intent.SourcePool)
 	}
-	rationale := deployRationale(last)
 	if intent.SourcePool != "" && intent.PushSource != "" {
 		rationale += " It deploys from " + intent.PushSource + ", a lease of its dev pool " + intent.SourcePool + "."
 	}
@@ -424,7 +445,7 @@ func pairDevHalf(host string, services []ServiceSnapshot) (ServiceSnapshot, bool
 // last verify carries Reason + FailureClass, the Rationale names the
 // failing check class so the LLM picks targeted recovery (e.g. "verify
 // failed — http_root: 502" → check the route, not the start command).
-func verifyActionFor(host string, last AttemptInfo) NextAction {
+func verifyActionFor(host string, last VerifyInfo) NextAction {
 	return NextAction{
 		Label:     "Verify " + host,
 		Tool:      "zerops_verify",
@@ -433,23 +454,7 @@ func verifyActionFor(host string, last AttemptInfo) NextAction {
 	}
 }
 
-// deployRationale phrases the deploy NextAction.Rationale based on the
-// last attempt's outcome. The class-prefix wording keeps the LLM's plan-
-// dispatch deterministic across attempt iterations: same Reason+class
-// always produces the same Rationale string, satisfying the compaction-
-// safety invariant.
-func deployRationale(last AttemptInfo) string {
-	if last.At.IsZero() || last.Success {
-		return "No successful deploy recorded for this service."
-	}
-	prefix := failureClassPrefix(last.FailureClass)
-	if last.Reason == "" {
-		return prefix + "."
-	}
-	return prefix + ": " + last.Reason + ". Fix and redeploy."
-}
-
-func verifyRationale(last AttemptInfo) string {
+func verifyRationale(last VerifyInfo) string {
 	if last.At.IsZero() {
 		return "Deploy succeeded but verify has not passed yet."
 	}
@@ -467,7 +472,7 @@ func verifyRationale(last AttemptInfo) string {
 }
 
 // failureClassPrefix maps a FailureClass to a short human-readable phrase
-// for the deploy/verify Rationale. Unknown / unset returns the generic
+// for the verify Rationale. Unknown / unset returns the generic
 // "Last attempt failed" — the Reason text still carries the actionable
 // content so the agent isn't blocked on missing classification.
 func failureClassPrefix(class topology.FailureClass) string {

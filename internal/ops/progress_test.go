@@ -592,7 +592,7 @@ func errorAs(err error, target any) bool {
 
 // --- Defensive polling tests ---
 
-// witness: internal/ops/progress.go | return BuildFailed(event) || event.Status.Runs() → return BuildFailed(event) || event.Status.Runs() || !event.Status.InProgress()
+// witness: internal/ops/progress.go | return event.PipelineFailed() || event.Status.Runs() → return event.PipelineFailed() || event.Status.Runs() || !event.Status.InProgress()
 func TestPollBuild_BWUnknown_AStatusZcpDoesNotKnowRunsTheWaitToItsBound(t *testing.T) {
 	t.Parallel()
 	seq := newBuildSequencer("UNKNOWN_FUTURE_STATUS")

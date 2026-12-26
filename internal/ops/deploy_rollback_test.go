@@ -32,7 +32,7 @@ func TestReactivateAppVersion_Backup_Reactivates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReactivateAppVersion: %v", err)
 	}
-	version, err := put.Follow(context.Background(), client)
+	version, _, err := put.Follow(context.Background(), client)
 	if err != nil {
 		t.Fatalf("Follow: %v", err)
 	}

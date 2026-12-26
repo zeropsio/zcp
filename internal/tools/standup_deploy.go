@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -49,7 +48,7 @@ import (
 // as the new container replaces the old one (the "common exit 255") under a
 // cross-deploy that may then dial a container still starting. After its dev
 // half, the stage deploys once that build succeeded and its new container
-// answered SSH (followDeploy waits for it), reads what that build
+// answered SSH (FollowDeploy waits for it), reads what that build
 // deployed — the whole repository, deployFiles [.] — and is skipped when the
 // dev half failed, whose stage would only fail the same way. A half whose
 // wait ended with something it reads not standing says what it waited for.
@@ -555,7 +554,7 @@ func recordStandupStep(status *standupStatus, entry ops.DeployBatchEntryResult, 
 	case deploy.Status == standupInFlight:
 		status.step(host, mate.StepBuild, mate.StepRunning, "", "")
 	case entry.Result != nil:
-		status.step(host, standupStepForPhase(entry.Result.FailedPhase), mate.StepFailed, "", deploy.Reason)
+		status.step(host, standupStepForPhase(entry.Result.End.Phase()), mate.StepFailed, "", deploy.Reason)
 	default:
 		status.step(host, mate.StepBuild, mate.StepFailed, "", deploy.Reason)
 	}
@@ -598,21 +597,21 @@ func standupDeployFrom(entry ops.DeployBatchEntryResult) *standupDeploy {
 		return &standupDeploy{Status: standupDeployFailed, Reason: "the deploy did not start: " + entry.Error}
 	case r == nil:
 		return &standupDeploy{Status: standupDeployFailed, Reason: "the deploy reported nothing"}
-	case r.Status == platform.BuildStatusDeployed:
+	case r.End.Deployed():
 		url := r.SubdomainURL
 		if url == "" && r.PublicAccess != nil {
 			url = r.PublicAccess.URL
 		}
 		return &standupDeploy{Status: standupDeployed, AppVersionID: r.AppVersionID, BuildDuration: r.BuildDuration, URL: url,
 			Message: r.Message, Warnings: r.Warnings, next: r.NextActions}
-	case r.EndUnknown():
+	case r.End.Open():
 		return &standupDeploy{Status: standupInFlight,
-			Reason:  cmp.Or(r.Refused, "the build is still running past the poll's budget; the platform finishes it — a second zerops_standup waits for it and carries on"),
+			Reason:  r.End.Says() + ". A second zerops_standup waits for a build that still runs and carries on.",
 			Message: r.Message, Warnings: r.Warnings}
 	}
 	deploy := &standupDeploy{
 		Status:        standupDeployFailed,
-		Reason:        fmt.Sprintf("the deploy ended %s", r.Status),
+		Reason:        r.End.Says(),
 		Message:       r.Message,
 		Warnings:      r.Warnings,
 		BuildDuration: r.BuildDuration,
@@ -622,9 +621,6 @@ func standupDeployFrom(entry ops.DeployBatchEntryResult) *standupDeploy {
 	}
 	if c := r.FailureClassification; c != nil {
 		deploy.Failure = &standupFailure{Category: string(c.Category), LikelyCause: c.LikelyCause, SuggestedAction: c.SuggestedAction}
-		if c.LikelyCause != "" {
-			deploy.Reason += ": " + c.LikelyCause
-		}
 	}
 	return deploy
 }

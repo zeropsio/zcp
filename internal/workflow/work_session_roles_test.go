@@ -84,7 +84,7 @@ func TestEvaluateAutoClose_OutOfScopeStage(t *testing.T) {
 		Services: []string{"appdev", "appstage"},
 		Roles:    map[string]string{"appstage": RoleOutOfScope},
 		Deploys: map[string][]DeployAttempt{
-			"appdev": {{AttemptedAt: "t", SucceededAt: "t"}},
+			"appdev": {{AttemptedAt: "t", End: landed("", "t")}},
 		},
 		Verifies: map[string][]VerifyAttempt{
 			"appdev": {{AttemptedAt: "t", PassedAt: "t", Passed: true}},

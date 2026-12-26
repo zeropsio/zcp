@@ -235,7 +235,7 @@ A git that is there and does not answer stops the deploy, since zcp cannot tell 
 
 ### Build Polling
 
-`followDeploy()` (`tools/deploy_poll.go`) and `endDeploy()` (`tools/deploy_end.go`) are shared: every door that sends code follows its build and tells its end through them, in both modes. `sshDeployer` can be nil (WaitSSHReady skipped).
+`FollowDeploy()` (`tools/deploy_poll.go`) and `endDeploy()` (`tools/deploy_end.go`) are shared: every door that sends code follows its build and tells its end through them, in both modes. `sshDeployer` can be nil (WaitSSHReady skipped).
 
 ---
 

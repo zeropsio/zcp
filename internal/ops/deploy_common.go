@@ -5,33 +5,32 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/deployend"
 	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // DeployResult contains the outcome of a deploy operation (shared by SSH and local modes).
 type DeployResult struct {
-	Status            string   `json:"status"`
+	// End is how the deploy ended, as far as Zerops told. Old says it in the old
+	// fields, which only SetEnd writes and nothing here reads.
+	End deployend.End `json:"end,omitzero"`
+	deployend.Old
+
 	Mode              string   `json:"mode"` // "ssh" or "local"
 	SourceService     string   `json:"sourceService,omitempty"`
 	TargetService     string   `json:"targetService"`
 	TargetServiceID   string   `json:"targetServiceId"`
 	TargetServiceType string   `json:"targetServiceType,omitempty"`
 	Message           string   `json:"message"`
-	MonitorHint       string   `json:"monitorHint,omitempty"`
-	BuildStatus       string   `json:"buildStatus,omitempty"`
 	BuildDuration     string   `json:"buildDuration,omitempty"`
-	Suggestion        string   `json:"suggestion,omitempty"`
 	SSHReady          bool     `json:"sshReady,omitempty"`
-	TimedOut          bool     `json:"timedOut,omitempty"`
-	Refused           string   `json:"refused,omitempty"` // Zerops refused to read the build, in its words
 	NextActions       string   `json:"nextActions,omitempty"`
 	Warnings          []string `json:"warnings,omitempty"`
 	BuildLogs         []string `json:"buildLogs,omitempty"`       // last N lines of build container output (BUILD_FAILED, PREPARING_RUNTIME_FAILED)
 	BuildLogsSource   string   `json:"buildLogsSource,omitempty"` // "build_container" or empty
 	RuntimeLogs       []string `json:"runtimeLogs,omitempty"`     // last N lines of runtime container output (DEPLOY_FAILED — initCommand stderr)
 	RuntimeLogsSource string   `json:"runtimeLogsSource,omitempty"`
-	FailedPhase       string   `json:"failedPhase,omitempty"` // "build" | "prepare" | "init" — which lifecycle phase failed
 
 	// SubdomainAccessEnabled is true when the L7 subdomain route is active
 	// for the target service at deploy-response time. Set by the deploy
@@ -54,7 +53,7 @@ type DeployResult struct {
 	// FailureClassification is populated by the deploy handler on any
 	// non-success outcome (build/prepare/init failures) so the agent has
 	// a structured next-step instead of having to parse buildLogs/
-	// runtimeLogs/failedPhase prose. Nil on success or when no
+	// runtimeLogs prose. Nil on success or when no
 	// classification was attempted (e.g. early MCP/transport errors that
 	// route through convertError instead of producing a DeployResult).
 	// Pattern library + classifier in deploy_failure.go +
@@ -74,7 +73,7 @@ type DeployResult struct {
 	// is always Dirty=false there. docs/spec-workflows.md §4.9.
 	Dirty bool `json:"dirty,omitempty"`
 	// AppVersionID is the platform appVersion id this build produced,
-	// filled by followDeploy once the build event resolves. Empty
+	// filled by FollowDeploy once the build event resolves. Empty
 	// until then, or on a failed/timed-out build. The tools layer threads
 	// SHA + AppVersionID into the recorded deploy attempt.
 	AppVersionID string `json:"appVersionId,omitempty"`
@@ -163,21 +162,24 @@ func (k KeptDeploy) Resumed() *DeployResult {
 	return k.Result
 }
 
-// EndUnknown reports a deploy whose build zcp did not see end: its wait ran
-// out (TimedOut) or Zerops refused to read the build (Refused). The build may
-// still run, so it is never recorded as failed.
-func (r *DeployResult) EndUnknown() bool { return r.TimedOut || r.Refused != "" }
+// SetEnd writes down how the deploy ended, its version, and what comes next. A
+// deployed one's next step is its caller's, because it depends on the target.
+func (r *DeployResult) SetEnd(end deployend.End) {
+	r.End, r.Old = end, end.Old()
+	if id := end.Version(); id != "" {
+		r.AppVersionID = id
+	}
+	if end.Deployed() {
+		return
+	}
+	r.Message, r.NextActions = end.Line(), end.Next()
+	if left := r.AfterFailure(); left != "" && end.Failed() {
+		r.NextActions += " " + left
+		r.Suggestion = r.NextActions
+	}
+}
 
 // GitPushResult contains the outcome of a git-push deploy operation.
-//
-// NextActions is the post-push guidance the agent must follow before any
-// subsequent zerops_verify / close cadence: git-push transmitted bytes
-// but the build is async, so the deploy hasn't actually landed yet.
-// Agent must watch the async build via zerops_events and explicitly
-// call zerops_workflow action="record-deploy" once Status=ACTIVE so
-// FirstDeployedAt stamps. Without that bridge, ServiceSnapshot.Deployed
-// stays false and verify/close gates won't progress. Pre-fix the handler
-// auto-stamped on push, racing the async build.
 type GitPushResult struct {
 	Status      string   `json:"status"`                // "DELIVERED" (build watched to ACTIVE) | "PUSHED" | "NOTHING_TO_PUSH"
 	RemoteURL   string   `json:"remoteUrl,omitempty"`   // The remote URL used
@@ -194,10 +196,13 @@ type GitPushResult struct {
 	// more than one: every stage of a pair (spec-mate §2.8a). BuildTarget is
 	// the first.
 	BuildTargets  []string `json:"buildTargets,omitempty"`
-	BuildStatus   string   `json:"buildStatus,omitempty"`   // last observed appVersion status
+	BuildStatus   string   `json:"buildStatus,omitempty"`   // the last read status of the build that leads the answer
 	BuildObserved bool     `json:"buildObserved,omitempty"` // an integration build appeared
 	AutoRecorded  bool     `json:"autoRecorded,omitempty"`  // ACTIVE build auto-recorded (record-deploy bridge not needed)
 	VerifyTarget  string   `json:"verifyTarget,omitempty"`  // hostname to verify after a landed build
+
+	// Ends is how each build of the push ended, the open ones first.
+	Ends []deployend.End `json:"ends,omitempty"`
 
 	// Failure depth on a FAILED integration build — same agents-read-first
 	// contract as DeployResult.

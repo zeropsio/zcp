@@ -6,7 +6,7 @@ modes: [dev, simple, standard, local-stage]
 deployStates: [never-deployed]
 multiService: aggregate
 title: "First deploy — execution rules"
-references-fields: [ops.DeployResult.Status, ops.DeployResult.BuildLogs, ops.DeployResult.RuntimeLogs, ops.DeployResult.FailedPhase, ops.DeployResult.FailureClassification, ops.DeployResult.PublicAccess]
+references-fields: [ops.DeployResult.End, ops.DeployResult.BuildLogs, ops.DeployResult.RuntimeLogs, ops.DeployResult.FailureClassification, ops.DeployResult.PublicAccess]
 ---
 
 ### Run the first deploy
@@ -16,17 +16,16 @@ The Zerops container is empty until the deploy call lands, so probing
 its subdomain or (in container env) SSHing into it first will fail or
 hit a platform placeholder — deploy first, then inspect. `zerops_deploy`
 batches build + runtime container provision + start. The call returns
-when build completes; runtime container start is a separate phase
-surfaced by `failureClassification.failedPhase` if it fails — read
-that field rather than waiting on a fixed timeout.
+when the deploy ends, or while it still runs once the call's wait is
+over. Its `end` says which: `end.line` is how the deploy ended,
+`end.next` what comes next. "Still building" and "not known" are not
+failures: do what `end.next` names before any other deploy.
 
-If `status` is non-success, read `failureClassification` first — it
-carries the matched `category`, `likelyCause`, and `suggestedAction`
-distilled from the logs. Only fall through to `buildLogs` /
-`runtimeLogs` when the classification is missing or its
-`suggestedAction` doesn't match what you observe. A second attempt on
-the same broken `zerops.yaml` burns another deploy slot without new
-information.
+For a deploy that failed, `failureClassification` carries the matched
+`category`, `likelyCause` and `suggestedAction` distilled from the
+logs. Read `buildLogs` / `runtimeLogs` when it is missing or does not
+match what you observe. A second attempt on the same broken
+`zerops.yaml` burns another deploy slot without new information.
 
 The subdomain switches on once, automatically, the first moment the
 platform can accept it — right after this deploy succeeds, for a

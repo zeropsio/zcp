@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -53,10 +54,10 @@ func fixtureEnvelope() StateEnvelope {
 			Services:  []string{"apidev"},
 			Roles:     map[string]string{"apidev": "required"},
 			CreatedAt: at,
-			Deploys: map[string][]AttemptInfo{
-				"apidev": {{At: at, Success: true, Iteration: 1, Setup: "api"}},
+			Deploys: map[string][]DeployInfo{
+				"apidev": {{At: at, End: up, Iteration: 1, Setup: "api"}},
 			},
-			Verifies: map[string][]AttemptInfo{
+			Verifies: map[string][]VerifyInfo{
 				"apidev": {{At: at, Success: true, Iteration: 1, Summary: "healthy"}},
 			},
 		},
@@ -135,8 +136,8 @@ func TestAppendEnvelope_BlockShape(t *testing.T) {
 	if err := json.Unmarshal([]byte(jsonLine), &probe); err != nil {
 		t.Errorf("envelope body is not valid JSON: %v\n%s", err, jsonLine)
 	}
-	// json.Marshal is compact — no indentation whitespace after a colon.
-	if strings.Contains(jsonLine, ": ") {
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, []byte(jsonLine)); err != nil || compact.String() != jsonLine {
 		t.Errorf("envelope JSON is not compact:\n%s", jsonLine)
 	}
 

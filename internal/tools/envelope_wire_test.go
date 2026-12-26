@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -102,6 +103,22 @@ func TestRenderDevelopBriefing_TextCarriesEnvelope(t *testing.T) {
 	}
 }
 
+type lastAttempt struct {
+	count     int
+	success   bool
+	iteration int
+}
+
+// lastOf is how many attempts each host of got has, and what read says of its last.
+func lastOf[T any](got map[string][]T, read func(T) (bool, int)) map[string]lastAttempt {
+	out := map[string]lastAttempt{}
+	for host, attempts := range got {
+		success, iteration := read(attempts[len(attempts)-1])
+		out[host] = lastAttempt{len(attempts), success, iteration}
+	}
+	return out
+}
+
 // TestEnvelope_AttemptHistory_OnlyStatusCarriesItWhole: a reply other than
 // action="status" carries only each host's last deploy and verify attempt,
 // keeping every host that has one, while action="status" carries the whole
@@ -125,12 +142,12 @@ func TestEnvelope_AttemptHistory_OnlyStatusCarriesItWhole(t *testing.T) {
 	ws := workflow.NewWorkSession("proj-3", string(workflow.EnvContainer), "ship it", []string{"apidev", "webdev"})
 	ws.Deploys = map[string][]workflow.DeployAttempt{
 		"apidev": {
-			{AttemptedAt: "2026-10-16T10:00:00Z", Error: "build failed"},
-			{AttemptedAt: "2026-10-16T10:05:00Z", Error: "build failed again"},
-			{AttemptedAt: "2026-10-16T10:10:00Z", SucceededAt: "2026-10-16T10:11:00Z"},
+			{AttemptedAt: "2026-10-16T10:00:00Z", End: notBuilt("build failed")},
+			{AttemptedAt: "2026-10-16T10:05:00Z", End: notBuilt("build failed again")},
+			{AttemptedAt: "2026-10-16T10:10:00Z", End: landed("v1", "2026-10-16T10:11:00Z")},
 		},
 		"webdev": {
-			{AttemptedAt: "2026-10-16T10:20:00Z", Error: "start failed"},
+			{AttemptedAt: "2026-10-16T10:20:00Z", End: notBuilt("start failed")},
 		},
 	}
 	ws.Verifies = map[string][]workflow.VerifyAttempt{
@@ -154,29 +171,14 @@ func TestEnvelope_AttemptHistory_OnlyStatusCarriesItWhole(t *testing.T) {
 		}
 		return env.WorkSession
 	}
-	type last struct {
-		count     int
-		success   bool
-		iteration int
-	}
-	check := func(t *testing.T, kind string, got map[string][]workflow.AttemptInfo, want map[string]last) {
+	check := func(t *testing.T, kind string, got, want map[string]lastAttempt) {
 		t.Helper()
-		if len(got) != len(want) {
-			t.Errorf("%s hosts: got %d %v, want %d", kind, len(got), got, len(want))
-		}
-		for host, w := range want {
-			attempts := got[host]
-			if len(attempts) != w.count {
-				t.Errorf("%s[%s]: got %d attempts, want %d", kind, host, len(attempts), w.count)
-				continue
-			}
-			final := attempts[len(attempts)-1]
-			if final.Success != w.success || final.Iteration != w.iteration {
-				t.Errorf("%s[%s] last attempt: got success=%v iteration=%d, want success=%v iteration=%d",
-					kind, host, final.Success, final.Iteration, w.success, w.iteration)
-			}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %+v, want %+v", kind, got, want)
 		}
 	}
+	deploy := func(d workflow.DeployInfo) (bool, int) { return d.End.Deployed(), d.Iteration }
+	verify := func(v workflow.VerifyInfo) (bool, int) { return v.Success, v.Iteration }
 
 	replies := map[string]func(t *testing.T) *mcp.CallToolResult{
 		"the develop briefing": func(t *testing.T) *mcp.CallToolResult {
@@ -200,11 +202,11 @@ func TestEnvelope_AttemptHistory_OnlyStatusCarriesItWhole(t *testing.T) {
 		t.Run(name+" carries only the last attempt per host", func(t *testing.T) {
 			t.Parallel()
 			got := wireOf(t, reply(t))
-			check(t, "deploys", got.Deploys, map[string]last{
+			check(t, "deploys", lastOf(got.Deploys, deploy), map[string]lastAttempt{
 				"apidev": {count: 1, success: true, iteration: 3},
 				"webdev": {count: 1, success: false, iteration: 1},
 			})
-			check(t, "verifies", got.Verifies, map[string]last{
+			check(t, "verifies", lastOf(got.Verifies, verify), map[string]lastAttempt{
 				"apidev": {count: 1, success: true, iteration: 2},
 			})
 		})
@@ -217,11 +219,11 @@ func TestEnvelope_AttemptHistory_OnlyStatusCarriesItWhole(t *testing.T) {
 			t.Fatalf("handleLifecycleStatus: %v", err)
 		}
 		got := wireOf(t, result)
-		check(t, "deploys", got.Deploys, map[string]last{
+		check(t, "deploys", lastOf(got.Deploys, deploy), map[string]lastAttempt{
 			"apidev": {count: 3, success: true, iteration: 3},
 			"webdev": {count: 1, success: false, iteration: 1},
 		})
-		check(t, "verifies", got.Verifies, map[string]last{
+		check(t, "verifies", lastOf(got.Verifies, verify), map[string]lastAttempt{
 			"apidev": {count: 2, success: true, iteration: 2},
 		})
 	})

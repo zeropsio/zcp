@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -647,8 +648,8 @@ func developIterationScenarios() []matrixScenario {
 	successfulHistory := func(host string) *WorkSessionSummary {
 		return &WorkSessionSummary{
 			Intent: "iterate feature", Services: []string{host}, CreatedAt: now,
-			Deploys:  map[string][]AttemptInfo{host: {{At: now, Success: true, Iteration: 1}}},
-			Verifies: map[string][]AttemptInfo{host: {{At: now, Success: true, Iteration: 1}}},
+			Deploys:  map[string][]DeployInfo{host: {{At: now, End: up, Iteration: 1}}},
+			Verifies: map[string][]VerifyInfo{host: {{At: now, Success: true, Iteration: 1}}},
 		}
 	}
 	return []matrixScenario{
@@ -697,8 +698,8 @@ func developCloseModeScenarios() []matrixScenario {
 	deployed := func(host string) *WorkSessionSummary {
 		return &WorkSessionSummary{
 			Intent: "feature-x", Services: []string{host}, CreatedAt: now,
-			Deploys:  map[string][]AttemptInfo{host: {{At: now, Success: true, Iteration: 1}}},
-			Verifies: map[string][]AttemptInfo{host: {{At: now, Success: true, Iteration: 1}}},
+			Deploys:  map[string][]DeployInfo{host: {{At: now, End: up, Iteration: 1}}},
+			Verifies: map[string][]VerifyInfo{host: {{At: now, Success: true, Iteration: 1}}},
 		}
 	}
 	return []matrixScenario{
@@ -781,8 +782,8 @@ func developGitPushMatrixScenarios() []matrixScenario {
 	deployed := func(host string) *WorkSessionSummary {
 		return &WorkSessionSummary{
 			Intent: "ci/cd", Services: []string{host}, CreatedAt: now,
-			Deploys:  map[string][]AttemptInfo{host: {{At: now, Success: true, Iteration: 1}}},
-			Verifies: map[string][]AttemptInfo{host: {{At: now, Success: true, Iteration: 1}}},
+			Deploys:  map[string][]DeployInfo{host: {{At: now, End: up, Iteration: 1}}},
+			Verifies: map[string][]VerifyInfo{host: {{At: now, Success: true, Iteration: 1}}},
 		}
 	}
 	mk := func(name, desc string, closeMode topology.CloseDeployMode, push topology.GitPushState, integ topology.BuildIntegration) matrixScenario {
@@ -827,17 +828,16 @@ func developFailureTierScenarios() []matrixScenario {
 	const sec = "9. Develop — failure tiers"
 	now := time.Now().UTC()
 	failedDeploys := func(host string, n int) *WorkSessionSummary {
-		attempts := make([]AttemptInfo, 0, n)
+		attempts := make([]DeployInfo, 0, n)
 		for i := range n {
-			attempts = append(attempts, AttemptInfo{
-				At: now, Iteration: i + 1, Success: false,
-				Reason:       "build failed: dependency conflict",
-				FailureClass: topology.FailureClass("build"),
+			attempts = append(attempts, DeployInfo{
+				At: now, Iteration: i + 1,
+				End: failed(platform.BuildStatusBuildFailed, "dependency conflict"),
 			})
 		}
 		return &WorkSessionSummary{
 			Intent: "fix bug", Services: []string{host}, CreatedAt: now,
-			Deploys: map[string][]AttemptInfo{host: attempts},
+			Deploys: map[string][]DeployInfo{host: attempts},
 		}
 	}
 	mk := func(name, desc string, n int) matrixScenario {
@@ -909,11 +909,11 @@ func developMultiServiceScenarios() []matrixScenario {
 				},
 				WorkSession: &WorkSessionSummary{
 					Intent: "feature", Services: []string{"apidev", "webdev"}, CreatedAt: now,
-					Deploys: map[string][]AttemptInfo{
-						"apidev": {{At: now, Success: true, Iteration: 1}},
-						"webdev": {{At: now, Success: true, Iteration: 1}},
+					Deploys: map[string][]DeployInfo{
+						"apidev": {{At: now, End: up, Iteration: 1}},
+						"webdev": {{At: now, End: up, Iteration: 1}},
 					},
-					Verifies: map[string][]AttemptInfo{
+					Verifies: map[string][]VerifyInfo{
 						"apidev": {{At: now, Success: true, Iteration: 1}},
 						"webdev": {{At: now, Success: true, Iteration: 1}},
 					},
@@ -950,10 +950,10 @@ func developMultiServiceScenarios() []matrixScenario {
 				},
 				WorkSession: &WorkSessionSummary{
 					Intent: "fix login appdev", Services: []string{"appdev"}, CreatedAt: now,
-					Deploys: map[string][]AttemptInfo{
-						"appdev": {{At: now, Success: true, Iteration: 1}},
+					Deploys: map[string][]DeployInfo{
+						"appdev": {{At: now, End: up, Iteration: 1}},
 					},
-					Verifies: map[string][]AttemptInfo{
+					Verifies: map[string][]VerifyInfo{
 						"appdev": {{At: now, Success: true, Iteration: 1}},
 					},
 				},
@@ -1047,8 +1047,8 @@ func developClosedScenarios() []matrixScenario {
 				WorkSession: &WorkSessionSummary{
 					Intent: "feature", Services: []string{"appdev"},
 					CreatedAt: now, ClosedAt: ptrTime(now), CloseReason: "auto-complete",
-					Deploys:  map[string][]AttemptInfo{"appdev": {{At: now, Success: true, Iteration: 1}}},
-					Verifies: map[string][]AttemptInfo{"appdev": {{At: now, Success: true, Iteration: 1}}},
+					Deploys:  map[string][]DeployInfo{"appdev": {{At: now, End: up, Iteration: 1}}},
+					Verifies: map[string][]VerifyInfo{"appdev": {{At: now, Success: true, Iteration: 1}}},
 				},
 			},
 		},

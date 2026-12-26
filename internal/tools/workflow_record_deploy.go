@@ -4,324 +4,237 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/zeropsio/zcp/internal/deployend"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
-	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // recordDeployResult is the structured response of action="record-deploy".
 //
-// SubdomainAccessEnabled / SubdomainURL surface the result of the
-// auto-enable side-effect (deploy-strategy decomposition Phase 7): when
-// stamping FirstDeployedAt also unblocks subdomain auto-enable for an
-// eligible mode, the response carries the L7 route activation outcome
-// alongside the stamp confirmation. Warnings carries any non-fatal
-// auto-enable / probe issues so the agent can recover without a
-// separate zerops_subdomain round-trip.
-//
-// WorkSessionState mirrors the deploy/verify response shape (F5 closure):
-// record-deploy mutates the per-PID Work Session by appending a synthetic
-// successful DeployAttempt, so the response surfaces the session state
-// post-mutation. The agent learns immediately whether this ack auto-closed
-// the session (every scope service deployed+verified) without a separate
-// status round-trip. nil when no session is open or the hostname is
-// out-of-scope.
+// SubdomainAccessEnabled / SubdomainURL are the outcome of the public access
+// that a service's first deploy turns on. WorkSessionState is the session after
+// the write, nil when none is open.
 type recordDeployResult struct {
-	Hostname               string            `json:"hostname"`
-	Stamped                bool              `json:"stamped"`
-	FirstDeployedAt        string            `json:"firstDeployedAt"`
-	Build                  string            `json:"build,omitempty"` // the build recorded and when it was created
-	Note                   string            `json:"note,omitempty"`
-	SubdomainAccessEnabled bool              `json:"subdomainAccessEnabled,omitempty"`
-	SubdomainURL           string            `json:"subdomainUrl,omitempty"`
-	Warnings               []string          `json:"warnings,omitempty"`
-	WorkSessionState       *WorkSessionState `json:"workSessionState,omitempty"`
+	Hostname               string                                `json:"hostname"`
+	Stamped                bool                                  `json:"stamped"`
+	FirstDeployedAt        string                                `json:"firstDeployedAt"`
+	Build                  string                                `json:"build,omitempty"` // the build read and when it was created
+	End                    deployend.End                         `json:"end,omitzero"`
+	Note                   string                                `json:"note,omitempty"`
+	NextActions            string                                `json:"nextActions,omitempty"`
+	FailureClassification  *topology.DeployFailureClassification `json:"failureClassification,omitempty"`
+	BuildLogs              []string                              `json:"buildLogs,omitempty"`
+	RuntimeLogs            []string                              `json:"runtimeLogs,omitempty"`
+	SubdomainAccessEnabled bool                                  `json:"subdomainAccessEnabled,omitempty"`
+	SubdomainURL           string                                `json:"subdomainUrl,omitempty"`
+	Warnings               []string                              `json:"warnings,omitempty"`
+	WorkSessionState       *WorkSessionState                     `json:"workSessionState,omitempty"`
 }
 
-// handleRecordDeploy bridges deploys that happened outside ZCP (zcli,
-// CI/CD, custom platform calls, or async builds triggered by a prior
-// zerops_deploy strategy="git-push") to MCP-tracked state by stamping
-// the service meta's FirstDeployedAt. After this call the develop
-// envelope reports Deployed=true for the host, develop atoms gated on
-// `deployStates: [never-deployed]` (e.g. develop-record-external-deploy)
-// stop firing, and the Plan moves on from "Deploy" guidance.
-//
-// Workflow-less by design: external deployers happen outside any session
-// life-cycle. Idempotent — re-stamping is a no-op that returns the
-// existing timestamp. Missing meta returns a non-error response noting
-// the service is not yet bootstrapped/adopted (nothing to stamp).
-//
-// Work-session bridge: when a develop session is active for the
-// hostname, record-deploy ALSO appends a synthetic successful
-// DeployAttempt so the per-session Plan dispatch (needsDeploy /
-// EvaluateAutoClose) moves on. Without this, the in-flight push attempt
-// recorded by zerops_deploy strategy="git-push" stays as the LAST
-// attempt and the Plan keeps emitting "Deploy" guidance even after the
-// agent has acked the deploy. Out-of-scope hostnames silently no-op
-// (workflow-less ack of a service outside the current scope).
-//
-// Phase 7 of the deploy-strategy decomposition: on successful stamp
-// (stamped=true), call ensurePublicAccess so the L7 route lands
-// alongside the deploy stamp — same auto-enable behaviour the in-tree
-// deploy paths get on first deploy. Eligibility and idempotency are
-// checked inside ensurePublicAccess; record-deploy stays a no-op
-// at the platform layer when the subdomain is already enabled or the
-// mode doesn't qualify (e.g. ModeLocalOnly).
-//
-// Required input: TargetService (the runtime hostname whose meta to stamp).
-func handleRecordDeploy(
-	ctx context.Context,
-	client platform.Client,
-	httpClient ops.HTTPDoer,
-	projectID, stateDir string,
-	input WorkflowInput,
-	rt runtime.Info,
-) (*mcp.CallToolResult, any, error) {
+// recordDeployStrategy labels a deploy that only record-deploy wrote down.
+const recordDeployStrategy = "record-deploy"
+
+// handleRecordDeploy reads how a deploy of the target service ended and writes
+// that down, whatever it is: one whose end zcp did not see, or one made outside
+// zcp (zcli, CI/CD). The deploy it reads is the session's own open one, or the
+// service's newest build. It needs no work session, and only a deploy that went
+// up stamps the service's first deploy and turns on its public access.
+func handleRecordDeploy(ctx context.Context, d KeptCallDeps, input WorkflowInput) (*mcp.CallToolResult, any, error) {
 	if input.TargetService == "" {
 		return convertError(platform.NewPlatformError(
 			platform.ErrInvalidParameter,
 			"action=\"record-deploy\" requires targetService",
-			"Pass targetService=\"<hostname>\" — the runtime service whose external deploy you are acknowledging."), WithRecoveryStatus()), nil, nil
+			"Pass targetService=\"<hostname>\" — the runtime service whose deploy you ask about."), WithRecoveryStatus()), nil, nil
+	}
+	host, others := recordedHost(d.StateDir, input.TargetService)
+	resp := recordDeployResult{Hostname: host}
+	if host != input.TargetService {
+		resp.Warnings = append(resp.Warnings,
+			fmt.Sprintf("record-deploy: input targetService=%q is a push source; its push builds the build target %q. Reading %q. Pass the build-target hostname directly next time.",
+				input.TargetService, host, host))
+	}
+	if len(others) > 0 {
+		resp.Warnings = append(resp.Warnings,
+			"record-deploy: the push also builds "+strings.Join(others, ", ")+", whose end is not written down yet. Call record-deploy for each of them too.")
 	}
 
-	// Phase 4: redirect to build target. For a standard pair under
-	// git-push, the agent pushed from the dev half but Zerops rebuilt the
-	// stage half — record-deploy must stamp the build target (where the
-	// deploy actually landed), not the push source. resolveBuildTargetForHost
-	// returns the resolved hostname; auto-correct with a warning so the
-	// agent learns the right hostname for next time. Simple/single-runtime
-	// modes resolve to self → no redirect.
-	originalTarget := input.TargetService
-	buildHost, _ := resolveBuildTargetForHost(stateDir, input.TargetService)
-	redirected := false
-	if buildHost != "" && buildHost != input.TargetService {
-		input.TargetService = buildHost
-		redirected = true
+	ws, _ := workflow.CurrentWorkSession(d.StateDir)
+	open, isOpen := workflow.OpenDeploy(ws, host)
+	meta, _ := workflow.FindServiceMeta(d.StateDir, host)
+	if meta == nil && !isOpen {
+		resp.Note = "no service meta found — service is not yet bootstrapped or adopted; record-deploy is a no-op"
+		resp.WorkSessionState = sessionAnnotationsForRuntime(d.StateDir, d.RtInfo)
+		return jsonResult(resp), nil, nil
+	}
+	ended, version, refusal := d.readDeployEnd(ctx, host, open.End, lastPushTo(ws, host))
+	if refusal != nil {
+		return refusal, nil, nil
+	}
+	end := ended.End
+	resp.End, resp.Build = end, buildCreated(*version)
+	resp.FailureClassification, resp.BuildLogs, resp.RuntimeLogs = ended.FailureClassification, ended.BuildLogs, ended.RuntimeLogs
+	if meta != nil {
+		resp.FirstDeployedAt = meta.FirstDeployedAt
 	}
 
-	// Build-status pre-flight: gate on the latest appVersion event being
-	// ACTIVE before stamping or appending a synthetic deploy attempt to the
-	// work session. Push transmits ≠ build lands; agents that ack too early
-	// flip Deployed=true while the webhook/actions build is still running,
-	// then verify against stale code and (worst case) auto-close against an
-	// unfinished deploy. The atom layer (`develop-build-observe`) tells the
-	// agent to wait for ACTIVE before calling record-deploy — this is the
-	// defense-in-depth.
-	//
-	// F1 fix (round-3 audit): the gate ran ONLY when meta.FirstDeployedAt
-	// was empty (first record-deploy on a never-stamped service). Iterating
-	// agents who ran zerops_deploy strategy="git-push" repeatedly and acked
-	// each push with record-deploy bypassed the gate after the first stamp,
-	// allowing every subsequent ack to write a synthetic SucceededAt for a
-	// build that may still be in flight. Drop the FirstDeployedAt condition
-	// so the gate runs on EVERY record-deploy that has a meta to read.
-	//
-	// Skipped when client is nil (test/mock setup with no platform reach)
-	// or when no meta exists yet (handled by the no-op response below).
-	var judged platform.AppVersionEvent // the build this call judged
-	if client != nil {
-		meta, _ := workflow.FindServiceMeta(stateDir, input.TargetService)
-		if meta != nil {
-			var blocked *mcp.CallToolResult
-			if judged, blocked = recordDeployBuildStatusGate(ctx, client, projectID, input.TargetService, lastPushTo(stateDir, input.TargetService)); blocked != nil {
-				return blocked, nil, nil
-			}
+	if end.Deployed() {
+		stamped, firstAt, err := workflow.RecordExternalDeploy(d.StateDir, host)
+		if err != nil {
+			return convertError(platform.NewPlatformError(
+				platform.ErrPermissionDenied,
+				"failed to record external deploy: "+err.Error(),
+				"Check ZCP state directory permissions; meta is written under .zcp/state/services/<hostname>.json."),
+				WithRecoveryStatus()), nil, err
+		}
+		resp.Stamped, resp.FirstDeployedAt = stamped, firstAt
+		resp.Note = "already stamped — no change"
+		if stamped {
+			resp.Note = "FirstDeployedAt freshly stamped — ServiceSnapshot.Deployed flips to true on next envelope build"
+		}
+	} else {
+		resp.Note, resp.NextActions = end.Line(), end.Next()
+		if version.Status.Is(platform.AppVersionStatusUploading) && version.Build == nil {
+			resp.NextActions += " When it stays so, look at what sent it: an upload that was cut never becomes a build, and then a new deploy of " + host + " is right."
 		}
 	}
 
-	stamped, firstAt, recordErr := workflow.RecordExternalDeploy(stateDir, input.TargetService)
-	if recordErr != nil {
-		return convertError(platform.NewPlatformError(
-			platform.ErrPermissionDenied,
-			"failed to record external deploy: "+recordErr.Error(),
-			"Check ZCP state directory permissions; meta is written under .zcp/state/services/<hostname>.json."),
-			WithRecoveryStatus()), nil, recordErr
-	}
-
-	resp := recordDeployResult{
-		Hostname:        input.TargetService,
-		Stamped:         stamped,
-		FirstDeployedAt: firstAt,
-	}
-	if judged.ID != "" {
-		resp.Build = buildCreated(judged)
+	begun := buildBegan(*version, time.Now())
+	var err error
+	if isOpen && (open.End.Version() == "" || open.End.Version() == end.Version()) {
+		err = workflow.SettleDeploy(d.StateDir, host, open, end)
+	} else {
+		err = workflow.RecordDeployAttempt(d.StateDir, host, workflow.DeployAttempt{AttemptedAt: begun, Strategy: recordDeployStrategy, End: end})
 	}
 	switch {
-	case firstAt == "" && !stamped:
-		resp.Note = "no service meta found — service is not yet bootstrapped or adopted; record-deploy is a no-op"
-	case stamped:
-		resp.Note = "FirstDeployedAt freshly stamped — ServiceSnapshot.Deployed flips to true on next envelope build"
-	default:
-		resp.Note = "already stamped — no change"
-	}
-	if redirected {
+	case errors.Is(err, workflow.ErrBegunBeforeTask):
 		resp.Warnings = append(resp.Warnings,
-			fmt.Sprintf("record-deploy: input targetService=%q is a push source; the deploy landed on build target %q. Stamping %q. Pass the build-target hostname directly next time.",
-				originalTarget, input.TargetService, input.TargetService))
+			fmt.Sprintf("record-deploy: this build began at %s, before the open task, so it does not count as the task's deploy. Deploy the task's own change.", begun))
+	case err != nil && !errors.Is(err, workflow.ErrHostnameOutOfScope):
+		resp.Warnings = append(resp.Warnings, "record-deploy: work-session record-keeping failed: "+err.Error())
 	}
 
-	// Work-session bridge: append a synthetic successful DeployAttempt so
-	// the per-session Plan dispatch reflects the ack. RecordDeployAttempt
-	// returns ErrHostnameOutOfScope when the hostname isn't in the current
-	// session's scope — that's a legitimate workflow-less ack of an
-	// out-of-scope deploy; we ignore it. Other errors are best-effort
-	// (record-deploy stays successful even if the work-session write
-	// fails).
-	if firstAt != "" {
-		begun, landed := buildTimes(judged, time.Now())
-		recordErr := workflow.RecordDeployAttempt(stateDir, input.TargetService, workflow.DeployAttempt{
-			AttemptedAt:  begun,
-			SucceededAt:  landed,
-			Strategy:     "record-deploy",
-			AppVersionID: judged.ID,
-		})
-		switch {
-		case errors.Is(recordErr, workflow.ErrBegunBeforeTask):
-			resp.Warnings = append(resp.Warnings,
-				fmt.Sprintf("record-deploy: this build began at %s, before the open task, so it does not count as the task's deploy. Deploy the task's own change.", begun))
-		case recordErr != nil && !errors.Is(recordErr, workflow.ErrHostnameOutOfScope):
-			resp.Warnings = append(resp.Warnings,
-				"record-deploy: meta stamp ok, work-session record-keeping failed: "+recordErr.Error())
-		}
-	}
-
-	// Phase 7: auto-enable subdomain on a fresh stamp (matches the in-tree
-	// deploy paths). ensurePublicAccess mutates a *ops.DeployResult,
-	// so build a synthetic and copy fields back. Eligibility, idempotency,
-	// and platform-side check-before-enable all live inside the helper.
-	// Append (not replace) the helper's warnings so any earlier work-
-	// session bridge warning above survives.
-	if stamped && client != nil && httpClient != nil {
+	if resp.Stamped && d.HTTPClient != nil {
 		dr := &ops.DeployResult{}
-		ensurePublicAccess(ctx, client, httpClient, projectID, stateDir, input.TargetService, dr)
+		ensurePublicAccess(ctx, d.Client, d.HTTPClient, d.ProjectID, d.StateDir, host, dr)
 		resp.SubdomainAccessEnabled = dr.SubdomainAccessEnabled
 		resp.SubdomainURL = dr.SubdomainURL
 		resp.Warnings = append(resp.Warnings, dr.Warnings...)
 	}
 
-	resp.WorkSessionState = sessionAnnotationsForRuntime(stateDir, rt)
+	resp.WorkSessionState = sessionAnnotationsForRuntime(d.StateDir, d.RtInfo)
 
 	// Typed output stays nil: Claude Code REPLACES the model-facing text
 	// with structuredContent when the SDK marshals one (docs/spec-mate.md).
 	return jsonResult(resp), nil, nil
 }
 
-// lastPushTo is when this session last pushed a repository whose build lands
-// on buildHost, zero when it did not.
-func lastPushTo(stateDir, buildHost string) time.Time {
+// recordedHost is the service whose deploy a record-deploy of asked is about:
+// asked itself while a deploy of it is open, the service its push builds
+// otherwise. others are the further stages whose end that push still owes.
+func recordedHost(stateDir, asked string) (host string, others []string) {
+	ws, _ := workflow.CurrentWorkSession(stateDir)
+	if _, open := workflow.OpenDeploy(ws, asked); open {
+		return asked, nil
+	}
+	if meta, _ := workflow.FindServiceMeta(stateDir, asked); meta != nil && meta.Hostname == asked {
+		var owed []string
+		for _, build := range deployBuildHosts(asked, anticipatedBuilds(meta)) {
+			if push, open := workflow.OpenDeploy(ws, build); open && push.Strategy == deployStrategyGitPush {
+				owed = append(owed, build)
+			}
+		}
+		if len(owed) > 0 {
+			return owed[0], owed[1:]
+		}
+	}
+	if build, _ := resolveBuildTargetForHost(stateDir, asked); build != "" {
+		return build, nil
+	}
+	return asked, nil
+}
+
+// lastPushTo is when ws last pushed a commit that host builds from, or sent a
+// deploy of host that is still open. It is zero when it did neither.
+func lastPushTo(ws *workflow.WorkSession, host string) time.Time {
 	var last time.Time
-	ws, err := workflow.CurrentWorkSession(stateDir)
-	if err != nil || ws == nil {
+	if ws == nil {
 		return last
 	}
-	for source, attempts := range ws.Deploys {
-		meta, _ := workflow.FindServiceMeta(stateDir, source)
-		if source != buildHost && !slices.Contains(deployBuildHosts(source, anticipatedBuilds(meta)), buildHost) {
-			continue
-		}
-		for _, attempt := range attempts {
-			at, err := time.Parse(time.RFC3339, attempt.AttemptedAt)
-			if err == nil && attempt.Strategy == deployStrategyGitPush && (attempt.Error == "" || attempt.InFlight()) && at.After(last) {
-				last = at
-			}
+	for _, attempt := range ws.Deploys[host] {
+		at, err := time.Parse(time.RFC3339, attempt.AttemptedAt)
+		counts := attempt.End.Open() || attempt.Strategy == deployStrategyGitPush && attempt.End.Deployed()
+		if err == nil && counts && at.After(last) {
+			last = at
 		}
 	}
 	return last
 }
 
-// recordDeployBuildStatusGate reads the target service's newest build from
-// its own version list and refuses the record-deploy when the build
-// has not landed (status != ACTIVE), or is older than pushedAt: the push's
-// own build has not appeared yet. Returns the build it let pass, or a
-// CallToolResult ready for verbatim return.
-//
-// Status mapping:
-//   - `ACTIVE`                                 → proceed (build landed)
-//   - `BUILDING` / `DEPLOYING` / `PREPARING_*` → refuse, agent must wait
-//   - `BUILD_FAILED` / `DEPLOY_FAILED` / `*_FAILED` / `CANCELED` → refuse
-//   - no build of the service                  → refuse (nothing to record)
-//
-// A read Zerops did not answer refuses with the error.
-func recordDeployBuildStatusGate(
-	ctx context.Context,
-	client platform.Client,
-	projectID, targetService string, pushedAt time.Time,
-) (platform.AppVersionEvent, *mcp.CallToolResult) {
-	var latest, none platform.AppVersionEvent
-	built := false
-	service, err := ops.LookupService(ctx, client, projectID, targetService)
-	if err == nil {
-		latest, built, err = ops.NewestServiceBuild(ctx, client, service.ID)
+// readDeployEnd reads from Zerops how a deploy of host ended: the one open
+// names, or host's newest build when it names none. A newest build older than
+// pushedAt is no answer, because the push's own has not appeared yet. The
+// refusal is ready to return and says that the end is not known.
+func (d KeptCallDeps) readDeployEnd(ctx context.Context, host string, open deployend.End, pushedAt time.Time) (*ops.DeployResult, *platform.AppVersionEvent, *mcp.CallToolResult) {
+	refuse := func(said, suggestion string, end deployend.End) (*ops.DeployResult, *platform.AppVersionEvent, *mcp.CallToolResult) {
+		return nil, nil, convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, "record-deploy: "+said, suggestion), WithRecoveryStatus(), WithEnd(end))
 	}
+	notRead := func(err error) (*ops.DeployResult, *platform.AppVersionEvent, *mcp.CallToolResult) {
+		return refuse("the build of "+host+" could not be read: "+err.Error(),
+			"Retry record-deploy, or call zerops_events to inspect the latest appVersion status.",
+			deployend.Unseen(host, nil, err.Error(), time.Now()))
+	}
+	service, err := ops.LookupService(ctx, d.Client, d.ProjectID, host)
 	if err != nil {
-		return none, convertError(platform.NewPlatformError(
-			platform.ErrPrerequisiteMissing,
-			"record-deploy: the build of "+targetService+" could not be read: "+err.Error(),
-			"Retry record-deploy, or call zerops_events to inspect the latest appVersion status."),
-			WithRecoveryStatus())
+		return notRead(err)
 	}
-	if !built {
-		return none, convertError(platform.NewPlatformError(
-			platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("record-deploy: no build found for service %q — there is nothing to record yet", targetService),
-			"Push first via zerops_deploy strategy=\"git-push\" (or wait for the external deployer to run), then poll zerops_events until appVersion shows Status=ACTIVE before calling record-deploy."),
-			WithRecoveryStatus())
+	result := &ops.DeployResult{TargetService: host, TargetServiceID: service.ID}
+	var version *platform.AppVersionEvent
+	var by *platform.Process // puts an older version up again
+	if open.Open() && open.Process() != "" {
+		if by, err = d.Client.GetProcess(ctx, open.Process()); err != nil {
+			return notRead(err)
+		}
+		version = ops.ReactivatedVersion(service.ID, open.Version(), by)
+	} else if version, err = ops.ServiceBuild(ctx, d.Client, service.ID, open.Version()); err != nil {
+		return notRead(err)
 	}
-	judged := buildCreated(latest)
-	created, createdErr := time.Parse(time.RFC3339, latest.Created)
-	switch {
-	case createdErr == nil && created.Before(pushedAt):
-		return none, convertError(platform.NewPlatformError(
-			platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("record-deploy: the newest build of %s (%s, %s) is older than the push of %s: the build of that push has not appeared yet",
-				targetService, judged, latest.Status, pushedAt.UTC().Format(time.RFC3339)),
-			"Poll zerops_events serviceHostname=\""+targetService+"\" until a build created after the push reports Status=ACTIVE, then re-run record-deploy. If none appears, the push started no build: check the repository's integration."),
-			WithRecoveryStatus())
-	case latest.Status.Runs():
-		return latest, nil
-	case latest.Status.InProgress():
-		return none, convertError(platform.NewPlatformError(
-			platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("record-deploy: latest appVersion is still in flight (status=%s) — wait for ACTIVE before recording the deploy", latest.Status),
-			"Poll zerops_events serviceHostname=\""+targetService+"\" until the topmost appVersion event reports Status=ACTIVE, then re-run record-deploy. Pushes transmit instantly; webhook/actions builds run for tens of seconds."),
-			WithRecoveryStatus())
-	case latest.Status.Failed(), latest.Status.Cancelled():
-		return none, convertError(platform.NewPlatformError(
-			platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("record-deploy: latest appVersion did not land successfully (status=%s) — there is no successful deploy to record", latest.Status),
-			"Read the failing build/deploy event's `failureClass` + `failureCause` via zerops_events serviceHostname=\""+targetService+"\" for the cause (a failed build started no runtime process, so zerops_logs is empty), fix the issue, push again, and call record-deploy after the next build reaches Status=ACTIVE. NOTE: this may also be a stale event from a previous failed attempt — if you've just pushed again, poll zerops_events again until the new build event appears at the top before retrying."),
-			WithRecoveryStatus())
-	default:
-		return none, convertError(platform.NewPlatformError(
-			platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("record-deploy: unexpected appVersion status %q for service %q", latest.Status, targetService),
-			"Inspect via zerops_events serviceHostname=\""+targetService+"\" — record-deploy only proceeds when the latest appVersion shows Status=ACTIVE."),
-			WithRecoveryStatus())
+	unseen := deployend.Unseen(host, nil, "", time.Now())
+	if version == nil {
+		return refuse(fmt.Sprintf("no build found for service %q — there is nothing to record yet", host),
+			"Push first via zerops_deploy strategy=\"git-push\" (or wait for the external deployer to run), then call record-deploy again.", unseen)
 	}
+	created, createdErr := time.Parse(time.RFC3339, version.Created)
+	if createdErr == nil && created.Before(pushedAt) && version.ID != open.Version() {
+		return refuse(fmt.Sprintf("the newest build of %s (%s, %s) is older than the push of %s: the build of that push has not appeared yet",
+			host, buildCreated(*version), version.Status, pushedAt.UTC().Format(time.RFC3339)),
+			"Poll zerops_events serviceHostname=\""+host+"\" until a build created after the push appears, then call record-deploy again. If none appears, the push started no build: check the repository's integration.", unseen)
+	}
+	if version.PipelineFailed() {
+		d.tellFailedEnd(ctx, result, version, by, "", 50)
+		return result, version, nil
+	}
+	end := deployend.Read(host, version, deployend.Cause{}, time.Now())
+	if by != nil {
+		end = end.ByProcess(by.ID)
+	}
+	result.SetEnd(end)
+	return result, version, nil
 }
 
-// buildTimes is when build began and landed, as the work session records them;
-// now for a time Zerops does not name.
-func buildTimes(build platform.AppVersionEvent, now time.Time) (begun, landed string) {
-	first := func(times ...string) string {
-		for _, at := range times {
-			if t, err := time.Parse(time.RFC3339, at); err == nil {
-				return t.UTC().Format(time.RFC3339)
-			}
-		}
-		return now.UTC().Format(time.RFC3339)
+// buildBegan is when build began, as the work session records it; now when
+// Zerops does not name it.
+func buildBegan(build platform.AppVersionEvent, now time.Time) string {
+	if at, err := time.Parse(time.RFC3339, build.Created); err == nil {
+		now = at
 	}
-	finished := ""
-	if build.Build != nil && build.Build.PipelineFinish != nil {
-		finished = *build.Build.PipelineFinish
-	}
-	return first(build.Created), first(finished, build.LastUpdate, build.Created)
+	return now.UTC().Format(time.RFC3339)
 }
 
 // buildCreated names a build by its version and when it was created.

@@ -122,7 +122,7 @@ func TestVersionBuildLog_VBL3_UsesOnlyTheNamedPublicStageRouting(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/logs_build.go | return versions[i], true, nil → return platform.AppVersionEvent{ID: versions[i].ID, Status: versions[i].Status}, true, nil
+// witness: internal/ops/logs_build.go | return &versions[i] → return &platform.AppVersionEvent{ID: versions[i].ID, Status: versions[i].Status}
 func TestServiceBuildLog_VBLDirect_LatestBuild_ReadsDirectBuildFacts(t *testing.T) {
 	t.Parallel()
 	const (

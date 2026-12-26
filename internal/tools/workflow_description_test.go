@@ -102,9 +102,9 @@ func TestSessionAnnotation_WDHandoff_OnlyStandaloneStageChange(t *testing.T) {
 				}
 			}
 			ws := &workflow.WorkSession{PID: os.Getpid(), Services: []string{"appdev", "appstage"},
-				Deploys: map[string][]workflow.DeployAttempt{"appdev": {{SucceededAt: "2026-01-01T00:00:00Z"}}}}
+				Deploys: map[string][]workflow.DeployAttempt{"appdev": {{End: landed("v1", "2026-01-01T00:00:00Z")}}}}
 			if tc.stage {
-				ws.Deploys["appstage"] = []workflow.DeployAttempt{{SucceededAt: "2026-01-01T00:00:00Z"}}
+				ws.Deploys["appstage"] = []workflow.DeployAttempt{{End: landed("v1", "2026-01-01T00:00:00Z")}}
 			}
 			if tc.closed {
 				ws.ClosedAt, ws.CloseReason = "2026-01-01T00:00:00Z", workflow.CloseReasonAutoComplete

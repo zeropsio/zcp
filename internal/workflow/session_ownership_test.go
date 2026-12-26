@@ -529,7 +529,7 @@ func TestRecordDeployAttempt_SO11_AnEarlierTasksDeployDoesNotCountForThisOne(t *
 	}
 	record := func(began string) int {
 		t.Helper()
-		if err := RecordDeployAttempt(dir, "appdev", DeployAttempt{AttemptedAt: began, SucceededAt: "2026-12-26T10:05:00Z"}); err != nil && !errors.Is(err, ErrBegunBeforeTask) {
+		if err := RecordDeployAttempt(dir, "appdev", DeployAttempt{AttemptedAt: began, End: landed("", "2026-12-26T10:05:00Z")}); err != nil && !errors.Is(err, ErrBegunBeforeTask) {
 			t.Fatal(err)
 		}
 		loaded, err := LoadWorkSession(dir, ws.PID)

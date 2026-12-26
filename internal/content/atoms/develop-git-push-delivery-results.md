@@ -10,16 +10,17 @@ deployStates: [deployed]
 multiService: aggregate
 reference: true
 title: "Git-push results — response status, what runs the build, after DELIVERED"
-references-fields: [ops.GitPushResult.Status, ops.GitPushResult.BuildTarget, ops.GitPushResult.BuildStatus, ops.GitPushResult.AutoRecorded]
+references-fields: [ops.GitPushResult.Status, ops.GitPushResult.BuildTarget, ops.GitPushResult.Ends, ops.GitPushResult.AutoRecorded]
 ---
 
-A `zerops_deploy strategy="git-push"` call pushes HEAD to the configured remote and then follows the integration build on the build target until it settles:
+A `zerops_deploy strategy="git-push"` call pushes HEAD to the configured remote and then follows the integration build on every build target. `ends` holds one entry per target: its `line` says how that build ended, its `next` what comes next.
 
 | Response `status` | Meaning |
 |---|---|
-| `"DELIVERED"` | Push landed AND the integration build reached an active app version. The response carries `buildTarget` + `buildStatus`, and `autoRecorded: true` means the session already counts this as the build target's deploy evidence — no follow-up call needed. |
-| `"PUSHED"` + failed `buildStatus` | The push landed but the build failed. The same response carries `failureClassification` (category + cause + suggested action) and `buildLogs` — read the classification first, fix, commit, push again. |
-| `"PUSHED"` + build not observed | No integration build appeared inside the watch window. Either `buildIntegration=none` (see below) or the CI is slow — check `zerops_events serviceHostname="<build-target>"` later. |
+| `"DELIVERED"` | Push landed AND the integration build reached an active app version. The response carries `buildTarget`, and `autoRecorded: true` means the session already counts this as the build target's deploy evidence — no follow-up call needed. |
+| `"PUSHED"` + an end that failed | The push landed but that build failed. The same response carries `failureClassification` (category + cause + suggested action) and `buildLogs` — read the classification first, fix, commit, push again. |
+| `"PUSHED"` + an end that is not known or still runs | The call stopped waiting before the build ended; with none seen, the CI is slow or runs no build. Do what the end's `next` names: it reads this push's build, and another push would only start one more. |
+| `"PUSHED"` without `ends` | `buildIntegration=none` (see below): nothing builds the push. |
 
 ## What runs the build depends on `buildIntegration`
 
@@ -31,4 +32,4 @@ A `zerops_deploy strategy="git-push"` call pushes HEAD to the configured remote 
 
 ## After "DELIVERED"
 
-Verify the build target: `zerops_verify serviceHostname="<build-target>"`. Deploy evidence for the session is already in place when the response said `autoRecorded: true`; `zerops_workflow action="record-deploy" targetService="<build-target>"` is only the recovery call for a build that landed OUTSIDE the watch window (confirm the app version via `zerops_events` first, then record).
+Verify the build target: `zerops_verify serviceHostname="<build-target>"`. Deploy evidence for the session is already in place when the response said `autoRecorded: true`; `zerops_workflow action="record-deploy" targetService="<build-target>"` reads how a build ended that the call did not follow to its end, and writes that down.

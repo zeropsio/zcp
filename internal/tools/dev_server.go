@@ -187,9 +187,11 @@ func RegisterDevServer(srv *mcp.Server, d DevServerDeps) {
 			}
 		}
 		if migration != nil {
-			resp.MigratedToSupervisor = true
+			resp.MigratedToSupervisor = migration.redeployed
 			resp.MigrationTimes = &migration.times
-			resp.Message = migration.sentence() + " " + resp.Message
+			if migration.redeployed {
+				resp.Message = migration.sentence() + " " + resp.Message
+			}
 			resp.Warnings = append(resp.Warnings, migration.warnings...)
 		}
 		// PA-1's second hook (docs/spec-workflows.md §8 O3): a start/restart

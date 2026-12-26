@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -159,8 +159,7 @@ func TestHandleRecordDeploy_RedirectsDevToStage(t *testing.T) {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
 
-	// nil client skips the build-status gate (test runs without platform).
-	result, _, err := handleRecordDeploy(context.Background(), nil, nil, "", dir, WorkflowInput{TargetService: "appdev"}, runtime.Info{})
+	result, _, err := handleRecordDeploy(context.Background(), KeptCallDeps{Client: oneBuildOf("appstage"), ProjectID: "proj-1", StateDir: dir}, WorkflowInput{TargetService: "appdev"})
 	if err != nil {
 		t.Fatalf("handleRecordDeploy: %v", err)
 	}
@@ -178,6 +177,14 @@ func TestHandleRecordDeploy_RedirectsDevToStage(t *testing.T) {
 	}
 }
 
+// oneBuildOf is a project whose service host runs its one build.
+func oneBuildOf(host string) *platform.Mock {
+	return platform.NewMock().
+		WithServices([]platform.ServiceStack{{ID: "svc", Name: host, Status: platform.ReadServiceStatus("ACTIVE")}}).
+		WithServiceAppVersions("svc", []platform.AppVersionEvent{{ID: "av-1", ServiceStackID: "svc", Status: platform.AppVersionStatusActive.Status(),
+			Created: "2026-05-19T10:00:00Z", Build: &platform.BuildInfo{}}})
+}
+
 // TestHandleRecordDeploy_SimpleNoRedirect verifies simple/single-runtime
 // hosts stamp themselves with no warning.
 func TestHandleRecordDeploy_SimpleNoRedirect(t *testing.T) {
@@ -192,7 +199,7 @@ func TestHandleRecordDeploy_SimpleNoRedirect(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
-	result, _, err := handleRecordDeploy(context.Background(), nil, nil, "", dir, WorkflowInput{TargetService: "api"}, runtime.Info{})
+	result, _, err := handleRecordDeploy(context.Background(), KeptCallDeps{Client: oneBuildOf("api"), ProjectID: "proj-1", StateDir: dir}, WorkflowInput{TargetService: "api"})
 	if err != nil {
 		t.Fatalf("handleRecordDeploy: %v", err)
 	}

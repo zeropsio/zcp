@@ -8,6 +8,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/zeropsio/zcp/internal/deployend"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/workflow"
@@ -51,18 +52,17 @@ func reactivateOn(ctx context.Context, client platform.Client, projectID, hostna
 // Once Zerops took the request the call is kept, so another zcp finishes it.
 func runAppVersion(ctx context.Context, d KeptCallDeps, target, setup, appVersion, mode string) *mcp.CallToolResult {
 	steps := appVersionSteps{Target: target, Public: appVersion == appVersionLatest,
-		Attempt: workflow.DeployAttempt{AttemptedAt: time.Now().UTC().Format(time.RFC3339), Strategy: deployStrategyRollbackLabel, AppVersionID: appVersion}}
+		Attempt: workflow.DeployAttempt{AttemptedAt: time.Now().UTC().Format(time.RFC3339), Strategy: deployStrategyRollbackLabel}}
 	var err error
 	if steps.Public {
-		steps.Attempt.Strategy, steps.Attempt.AppVersionID, steps.Attempt.Setup = deployStrategyAppVersionLabel, "", setup
+		steps.Attempt.Strategy, steps.Attempt.Setup = deployStrategyAppVersionLabel, setup
 		steps.Put, err = ops.RedeployLastAppVersion(ctx, d.Client, d.ProjectID, target, setup)
 	} else {
 		steps.Put, err = reactivateOn(ctx, d.Client, d.ProjectID, target, appVersion)
 	}
 	if err != nil {
-		steps.Attempt.Error = err.Error()
-		_ = workflow.RecordDeployAttempt(d.StateDir, target, steps.Attempt)
-		return convertError(err, WithRecoveryStatus())
+		end, _ := refusedPush(d.StateDir, target, steps.Attempt, err, "")
+		return convertError(err, WithEnd(end), WithRecoveryStatus())
 	}
 	steps.Put.Result.Mode = mode
 
@@ -88,20 +88,20 @@ type appVersionSteps struct {
 // finishAppVersion follows the process that puts the version up to its end and
 // does the steps after it; takenUp is a call another zcp began.
 func finishAppVersion(ctx context.Context, d KeptCallDeps, steps appVersionSteps, takenUp bool) *mcp.CallToolResult {
-	result := steps.Put.Result
-	version, err := steps.Put.Follow(ctx, d.Client)
-	var running *ops.StillRunningError
+	result, process := steps.Put.Result, steps.Put.Process.ProcessID
+	version, proc, err := steps.Put.Follow(ctx, d.Client)
 	switch {
-	case errors.As(err, &running):
-		result.TimedOut, result.Message = true, running.Error()
 	case err != nil:
-		steps.Attempt.Error = err.Error()
-		recordEndedAttempt(d.StateDir, steps.Target, steps.Attempt, takenUp)
-		return convertError(err, WithRecoveryStatus())
+		last := &platform.AppVersionEvent{ID: result.AppVersionID}
+		if running := (*ops.StillRunningError)(nil); errors.As(err, &running) {
+			last.Status = platform.BuildStatusDeploying.Status()
+		}
+		result.SetEnd(deployend.Unseen(steps.Target, last, refusedRead(ctx, err, "process "+process), time.Now()).ByProcess(process))
 	case version.Status.Runs():
-		result.Status, result.Message = platform.BuildStatusDeployed, steps.Put.Done
+		result.SetEnd(deployend.Read(steps.Target, version, deployend.Cause{}, time.Now()).ByProcess(process))
+		result.Message = steps.Put.Done
 	default:
-		d.tellFailedEnd(ctx, result, version, "", 50)
+		d.tellFailedEnd(ctx, result, version, proc, "", 50)
 	}
 	d.endDeploy(ctx, sentDeploy{Target: steps.Target, Result: result, Attempt: steps.Attempt, TakenUp: takenUp, Public: steps.Public})
 	return jsonResult(deploySSHResponse{

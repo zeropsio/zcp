@@ -42,7 +42,7 @@ func TestL1AutoClose_PushBuildVerifyChain(t *testing.T) {
 	// auto-recorded the success attempt on the BUILD TARGET (appstage).
 	buildAt := time.Now().UTC().Add(-30 * time.Second).Format(time.RFC3339)
 	if err := RecordDeployAttempt(dir, "appstage", DeployAttempt{
-		AttemptedAt: buildAt, SucceededAt: buildAt, Strategy: "git-push", Setup: "prod",
+		AttemptedAt: buildAt, End: landed("", buildAt), Strategy: "git-push", Setup: "prod",
 	}); err != nil {
 		t.Fatalf("record deploy: %v", err)
 	}

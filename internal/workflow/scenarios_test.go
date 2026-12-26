@@ -579,10 +579,10 @@ func TestScenario_StandardPair_FirstDeploy_PromoteToStage(t *testing.T) {
 			Intent:    "first deploy + promote to stage",
 			Services:  []string{"appdev", "appstage"},
 			CreatedAt: now.Add(-10 * time.Minute),
-			Deploys: map[string][]AttemptInfo{
-				"appdev": {{At: now.Add(-5 * time.Minute), Success: true, Iteration: 1}},
+			Deploys: map[string][]DeployInfo{
+				"appdev": {{At: now.Add(-5 * time.Minute), End: up, Iteration: 1}},
 			},
-			Verifies: map[string][]AttemptInfo{
+			Verifies: map[string][]VerifyInfo{
 				"appdev": {{At: now.Add(-3 * time.Minute), Success: true, Iteration: 1}},
 			},
 		},
@@ -618,9 +618,9 @@ func TestScenario_S6_DevelopDeployOKPendingVerify(t *testing.T) {
 			Intent:    "add /health endpoint",
 			Services:  []string{"appdev"},
 			CreatedAt: now.Add(-5 * time.Minute),
-			Deploys: map[string][]AttemptInfo{
+			Deploys: map[string][]DeployInfo{
 				"appdev": {
-					{At: now.Add(-2 * time.Minute), Success: true, Iteration: 1},
+					{At: now.Add(-2 * time.Minute), End: up, Iteration: 1},
 				},
 			},
 			// No Verifies map → needsVerify("appdev") fires after deploy ok.
@@ -899,8 +899,8 @@ func TestScenario_S13_GitPushDeliveryGating(t *testing.T) {
 				Intent:    "iterate on the configured pair",
 				Services:  []string{"appdev"},
 				CreatedAt: now,
-				Deploys:   map[string][]AttemptInfo{"appdev": {{At: now, Success: true, Iteration: 1}}},
-				Verifies:  map[string][]AttemptInfo{"appdev": {{At: now, Success: true, Iteration: 1}}},
+				Deploys:   map[string][]DeployInfo{"appdev": {{At: now, End: up, Iteration: 1}}},
+				Verifies:  map[string][]VerifyInfo{"appdev": {{At: now, Success: true, Iteration: 1}}},
 			},
 		}
 	}
@@ -1115,11 +1115,11 @@ func TestScenario_S8_DevelopIterationFailure(t *testing.T) {
 			Intent:    "fix auth flow",
 			Services:  []string{"appdev"},
 			CreatedAt: now.Add(-10 * time.Minute),
-			Deploys: map[string][]AttemptInfo{
+			Deploys: map[string][]DeployInfo{
 				"appdev": {
-					{At: now.Add(-8 * time.Minute), Success: true, Iteration: 1},
-					{At: now.Add(-5 * time.Minute), Success: false, Iteration: 2},
-					{At: now.Add(-2 * time.Minute), Success: false, Iteration: 3},
+					{At: now.Add(-8 * time.Minute), End: up, Iteration: 1},
+					{At: now.Add(-5 * time.Minute), End: failed(platform.BuildStatusBuildFailed, ""), Iteration: 2},
+					{At: now.Add(-2 * time.Minute), End: failed(platform.BuildStatusBuildFailed, ""), Iteration: 3},
 				},
 			},
 		},

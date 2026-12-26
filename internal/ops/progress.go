@@ -307,12 +307,14 @@ func pollBuildFollowing(
 		}()
 	}
 	told := ""
+	var seen *platform.AppVersionEvent
 	read := func(ctx context.Context) (*platform.AppVersionEvent, bool, error) {
 		versions, err := client.ListServiceAppVersions(ctx, serviceStackID)
 		if err != nil {
 			return nil, false, fmt.Errorf("poll build for service %s: %w", serviceStackID, err)
 		}
 		build := deployBuild(versions, deploy)
+		seen = build
 		if buildAppeared(build) {
 			if deploy.buildSeen != nil && build.ID != told {
 				told = build.ID
@@ -339,6 +341,9 @@ func pollBuildFollowing(
 		timeout: cfg.timeout, pushes: client.Pushes, also: pushEnded, read: read, waiting: waiting,
 		name: "build on service " + serviceStackID, endedAt: buildEndedAt,
 	}.await(ctx)
+	if err != nil && build == nil {
+		build = seen // a refused read answers nothing of the build it was following
+	}
 	if errors.Is(err, errWaitUp) {
 		return build, platform.NewPlatformError(
 			platform.ErrAPITimeout,
@@ -426,35 +431,11 @@ func isStartWithoutCodeEvent(ev *platform.AppVersionEvent) bool {
 	return ev.Source == platform.AppVersionSourceNone && ev.Build == nil
 }
 
-// BuildFailed reports an observed pipeline failure or cancellation. The
-// pipelineFailed timestamp is authoritative even when the status has not
-// caught up.
-func BuildFailed(event *platform.AppVersionEvent) bool {
-	return event.Build != nil && event.Build.PipelineFailed != nil || event.Status.Failed() || event.Status.Cancelled()
-}
-
-// FailedPhase is the phase in which a version's pipeline failed, "" when none
-// did or a person cancelled it. Zerops can mark the pipeline as failed before
-// the status says so: then the status still names the phase that ran.
-func FailedPhase(event *platform.AppVersionEvent) platform.VersionPhase {
-	if phase := event.Status.FailedPhase(); phase != "" || !BuildFailed(event) || event.Status.Cancelled() {
-		return phase
-	}
-	switch {
-	case event.Status.Is(platform.BuildStatusDeploying):
-		return platform.VersionPhaseInit
-	case event.Status.Is(platform.BuildStatusPreparingRuntime):
-		return platform.VersionPhasePrepare
-	default:
-		return platform.VersionPhaseBuild
-	}
-}
-
 // isBuildTerminal is whether a build has ended: ACTIVE, or failed or
-// canceled (BuildFailed). A status zcp does not know has not ended, so a wait
+// cancelled (PipelineFailed). A status zcp does not know has not ended, so a wait
 // on it runs to its bound.
 func isBuildTerminal(event *platform.AppVersionEvent) bool {
-	return BuildFailed(event) || event.Status.Runs()
+	return event.PipelineFailed() || event.Status.Runs()
 }
 
 func pollProcess(

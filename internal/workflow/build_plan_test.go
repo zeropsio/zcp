@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/deployend"
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -250,7 +252,7 @@ func TestBuildPlan_DevelopActiveDeployPending_StageHalf_CrossDeploy(t *testing.T
 	env.WorkSession = &WorkSessionSummary{
 		Intent:   "promote first deploy",
 		Services: []string{"appstage"},
-		Deploys:  map[string][]AttemptInfo{},
+		Deploys:  map[string][]DeployInfo{},
 	}
 	plan := BuildPlan(env)
 
@@ -283,7 +285,7 @@ func TestBuildPlan_DevelopActiveDeployPending_DevHalf_SelfDeploy(t *testing.T) {
 	env.WorkSession = &WorkSessionSummary{
 		Intent:   "first deploy",
 		Services: []string{"appdev"},
-		Deploys:  map[string][]AttemptInfo{},
+		Deploys:  map[string][]DeployInfo{},
 	}
 	plan := BuildPlan(env)
 
@@ -306,18 +308,19 @@ func TestBuildPlan_DevelopActiveDeployPending_DevHalf_SelfDeploy(t *testing.T) {
 func TestBuildPlan_DevelopActive_OutOfScopeStageHalf(t *testing.T) {
 	t.Parallel()
 
-	green := map[string][]AttemptInfo{"appdev": {{Success: true}}}
+	deployed := map[string][]DeployInfo{"appdev": {{End: up}}}
+	verified := map[string][]VerifyInfo{"appdev": {{Success: true}}}
 	tests := []struct {
 		name       string
-		deploys    map[string][]AttemptInfo
-		verifies   map[string][]AttemptInfo
+		deploys    map[string][]DeployInfo
+		verifies   map[string][]VerifyInfo
 		wantTool   string
 		wantTarget string
 		wantAction string
 	}{
-		{name: "dev half pending", deploys: map[string][]AttemptInfo{}, wantTool: "zerops_deploy", wantTarget: "appdev"},
-		{name: "dev half deployed, verify pending", deploys: green, wantTool: "zerops_verify"},
-		{name: "dev half green", deploys: green, verifies: green, wantTool: "zerops_workflow", wantAction: "close"},
+		{name: "dev half pending", deploys: map[string][]DeployInfo{}, wantTool: "zerops_deploy", wantTarget: "appdev"},
+		{name: "dev half deployed, verify pending", deploys: deployed, wantTool: "zerops_verify"},
+		{name: "dev half green", deploys: deployed, verifies: verified, wantTool: "zerops_workflow", wantAction: "close"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -364,8 +367,8 @@ func TestBuildPlan_DevelopActiveVerifyPending(t *testing.T) {
 	env.WorkSession = &WorkSessionSummary{
 		Intent:   "fix login",
 		Services: []string{"appdev"},
-		Deploys: map[string][]AttemptInfo{
-			"appdev": {{Success: true, Iteration: 1}},
+		Deploys: map[string][]DeployInfo{
+			"appdev": {{End: up, Iteration: 1}},
 		},
 	}
 	plan := BuildPlan(env)
@@ -381,10 +384,10 @@ func TestBuildPlan_DevelopActiveAllGreenSuggestsClose(t *testing.T) {
 	env.WorkSession = &WorkSessionSummary{
 		Intent:   "fix login",
 		Services: []string{"appdev"},
-		Deploys: map[string][]AttemptInfo{
-			"appdev": {{Success: true}},
+		Deploys: map[string][]DeployInfo{
+			"appdev": {{End: up}},
 		},
-		Verifies: map[string][]AttemptInfo{
+		Verifies: map[string][]VerifyInfo{
 			"appdev": {{Success: true}},
 		},
 	}
@@ -401,10 +404,10 @@ func TestBuildPlan_DevelopActiveFailedAttemptRoutesToLogs(t *testing.T) {
 	env.WorkSession = &WorkSessionSummary{
 		Intent:   "ship release",
 		Services: []string{"appdev"},
-		Deploys: map[string][]AttemptInfo{
-			"appdev": {{Success: true}, {Success: false, Iteration: 2}},
+		Deploys: map[string][]DeployInfo{
+			"appdev": {{End: up}, {End: failed(platform.BuildStatusBuildFailed, ""), Iteration: 2}},
 		},
-		Verifies: map[string][]AttemptInfo{
+		Verifies: map[string][]VerifyInfo{
 			"appdev": {{Success: true}},
 		},
 	}
@@ -464,8 +467,8 @@ func TestBuildPlan_PerServicePopulatedMultiScope(t *testing.T) {
 	env.WorkSession = &WorkSessionSummary{
 		Intent:   "ship multi-service",
 		Services: []string{"apidev", "webdev"},
-		Deploys: map[string][]AttemptInfo{
-			"apidev": {{Success: true, Iteration: 1}},
+		Deploys: map[string][]DeployInfo{
+			"apidev": {{End: up, Iteration: 1}},
 		},
 		// webdev has no deploy yet → deploy action
 		// apidev has deploy ok, no verify → verify action
@@ -492,10 +495,10 @@ func TestBuildPlan_PerServiceSkipsGreen(t *testing.T) {
 	env.WorkSession = &WorkSessionSummary{
 		Intent:   "mixed",
 		Services: []string{"apidev", "webdev"},
-		Deploys: map[string][]AttemptInfo{
-			"apidev": {{Success: true, Iteration: 1}},
+		Deploys: map[string][]DeployInfo{
+			"apidev": {{End: up, Iteration: 1}},
 		},
-		Verifies: map[string][]AttemptInfo{
+		Verifies: map[string][]VerifyInfo{
 			"apidev": {{Success: true, Iteration: 1}},
 		},
 	}
@@ -539,10 +542,10 @@ func TestBuildPlan_PerServiceNilWhenAllGreen(t *testing.T) {
 	env.WorkSession = &WorkSessionSummary{
 		Intent:   "done",
 		Services: []string{"appdev"},
-		Deploys: map[string][]AttemptInfo{
-			"appdev": {{Success: true}},
+		Deploys: map[string][]DeployInfo{
+			"appdev": {{End: up}},
 		},
-		Verifies: map[string][]AttemptInfo{
+		Verifies: map[string][]VerifyInfo{
 			"appdev": {{Success: true}},
 		},
 	}
@@ -566,27 +569,23 @@ func TestBuildPlan_FailureTargetedRationale(t *testing.T) {
 
 	cases := []struct {
 		name           string
-		failureClass   topology.FailureClass
-		reason         string
+		end            deployend.End
 		wantInRational []string
 	}{
 		{
 			name:           "build_failure",
-			failureClass:   topology.FailureClassBuild,
-			reason:         "build timeout after 15min",
+			end:            failed(platform.BuildStatusBuildFailed, "build timeout after 15min"),
 			wantInRational: []string{"build", "timeout"},
 		},
 		{
 			name:           "start_failure",
-			failureClass:   topology.FailureClassStart,
-			reason:         "container didn't start",
+			end:            failed(platform.BuildStatusDeployFailed, "container didn't start"),
 			wantInRational: []string{"start", "didn't start"},
 		},
 		{
 			name:           "config_failure",
-			failureClass:   topology.FailureClassConfig,
-			reason:         "zerops.yaml: deployFiles required",
-			wantInRational: []string{"config", "deployFiles"},
+			end:            deployend.NotSent("apidev", topology.FailureClassConfig, "zerops.yaml: deployFiles required", "", time.Time{}),
+			wantInRational: []string{"failed", "deployFiles"},
 		},
 	}
 
@@ -599,12 +598,10 @@ func TestBuildPlan_FailureTargetedRationale(t *testing.T) {
 				WorkSession: &WorkSessionSummary{
 					Intent:   "fix",
 					Services: []string{"apidev"},
-					Deploys: map[string][]AttemptInfo{
+					Deploys: map[string][]DeployInfo{
 						"apidev": {{
-							At:           time.Date(2026, 4, 26, 10, 0, 0, 0, time.UTC),
-							Success:      false,
-							Reason:       tc.reason,
-							FailureClass: tc.failureClass,
+							At:  time.Date(2026, 4, 26, 10, 0, 0, 0, time.UTC),
+							End: tc.end,
 						}},
 					},
 				},
@@ -674,7 +671,7 @@ func TestBuildPlan_PoolDevHalf_NoDeployStep(t *testing.T) {
 			env.WorkSession = &WorkSessionSummary{
 				Intent:   "ship the change",
 				Services: []string{"apppool", "appstage"},
-				Deploys:  map[string][]AttemptInfo{},
+				Deploys:  map[string][]DeployInfo{},
 			}
 			plan := BuildPlan(env)
 			if plan.Primary.Tool != tc.wantTool || !reflect.DeepEqual(plan.Primary.Args, tc.wantArgs) {
@@ -697,8 +694,8 @@ func TestBuildPlan_PoolDevHalf_NoDeployStep(t *testing.T) {
 	env.WorkSession = &WorkSessionSummary{
 		Intent:   "ship the change",
 		Services: []string{"apppool", "appstage"},
-		Deploys:  map[string][]AttemptInfo{"appstage": {{At: at, Success: true}}},
-		Verifies: map[string][]AttemptInfo{"appstage": {{At: at, Success: true}}},
+		Deploys:  map[string][]DeployInfo{"appstage": {{At: at, End: up}}},
+		Verifies: map[string][]VerifyInfo{"appstage": {{At: at, Success: true}}},
 	}
 	if plan := BuildPlan(env); plan.Primary.Args["action"] != "close" || plan.PerService != nil {
 		t.Errorf("plan = %+v, want close with nothing per service", plan)

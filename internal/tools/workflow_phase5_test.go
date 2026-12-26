@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/deployend"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
@@ -251,8 +252,9 @@ func TestHandleGitPush_RejectsUnconfiguredState(t *testing.T) {
 	}
 
 	captured := make([]string, 0, 1)
-	recordAttempt := func(err string, _ topology.FailureClass) {
+	recordAttempt := func(err string, _ topology.FailureClass) deployend.End {
 		captured = append(captured, err)
+		return deployend.End{}
 	}
 	result := gitPushMetaPreflight(stateDir, "appdev", recordAttempt, false)
 	if result == nil {
@@ -292,8 +294,9 @@ func TestGitPushMetaPreflight_PassesAfterSetup(t *testing.T) {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
 	captured := make([]string, 0, 1)
-	record := func(err string, _ topology.FailureClass) {
+	record := func(err string, _ topology.FailureClass) deployend.End {
 		captured = append(captured, err)
+		return deployend.End{}
 	}
 	if blocked := gitPushMetaPreflight(stateDir, "appdev", record, false); blocked != nil {
 		body := getTextContent(t, blocked)
@@ -768,8 +771,8 @@ func TestHandleCloseMode_FiresAutoCloseWhenScopeReady(t *testing.T) {
 	// Pre-seed work session with both halves deployed + verified.
 	ws := workflow.NewWorkSession("p", "container", "test", []string{"appdev", "appstage"})
 	ws.Deploys = map[string][]workflow.DeployAttempt{
-		"appdev":   {{AttemptedAt: "t", SucceededAt: "t", Setup: "dev"}},
-		"appstage": {{AttemptedAt: "t", SucceededAt: "t", Setup: "prod"}},
+		"appdev":   {{AttemptedAt: "t", End: landed("v1", "t"), Setup: "dev"}},
+		"appstage": {{AttemptedAt: "t", End: landed("v1", "t"), Setup: "prod"}},
 	}
 	ws.Verifies = map[string][]workflow.VerifyAttempt{
 		"appdev":   {{AttemptedAt: "t", PassedAt: "t", Passed: true}},
@@ -847,8 +850,8 @@ func TestHandleCloseMode_StaysOpenWhenManualBlocks(t *testing.T) {
 	}
 	ws := workflow.NewWorkSession("p", "container", "test", []string{"appdev", "appstage"})
 	ws.Deploys = map[string][]workflow.DeployAttempt{
-		"appdev":   {{AttemptedAt: "t", SucceededAt: "t", Setup: "dev"}},
-		"appstage": {{AttemptedAt: "t", SucceededAt: "t", Setup: "prod"}},
+		"appdev":   {{AttemptedAt: "t", End: landed("v1", "t"), Setup: "dev"}},
+		"appstage": {{AttemptedAt: "t", End: landed("v1", "t"), Setup: "prod"}},
 	}
 	ws.Verifies = map[string][]workflow.VerifyAttempt{
 		"appdev":   {{AttemptedAt: "t", PassedAt: "t", Passed: true}},

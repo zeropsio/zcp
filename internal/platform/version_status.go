@@ -136,6 +136,29 @@ func (s VersionStatus) InProgress() bool {
 // bound; neither has BACKUP, which says a newer version runs.
 func (s VersionStatus) Ended() bool { return s.Runs() || s.Failed() || s.Cancelled() }
 
+// PipelineFailed reports a version whose pipeline failed or was cancelled. Zerops
+// can mark the pipeline as failed before the status says so.
+func (e *AppVersionEvent) PipelineFailed() bool {
+	return e.Build != nil && e.Build.PipelineFailed != nil || e.Status.Failed() || e.Status.Cancelled()
+}
+
+// FailedPhase is the phase in which the version's pipeline failed, "" when none
+// did or it was cancelled. A status behind its pipeline still names the phase
+// that ran.
+func (e *AppVersionEvent) FailedPhase() VersionPhase {
+	if phase := e.Status.FailedPhase(); phase != "" || !e.PipelineFailed() || e.Status.Cancelled() {
+		return phase
+	}
+	switch {
+	case e.Status.Is(BuildStatusDeploying):
+		return VersionPhaseInit
+	case e.Status.Is(BuildStatusPreparingRuntime):
+		return VersionPhasePrepare
+	default:
+		return VersionPhaseBuild
+	}
+}
+
 // Known reports whether the status is a word of the list.
 func (s VersionStatus) Known() bool { return s.word != VersionWordUnknown }
 

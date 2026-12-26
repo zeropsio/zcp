@@ -284,7 +284,7 @@ func TestSessionAnnotations_OpenScopeGreenUnsetCloseMode_SurfacesReason(t *testi
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
 	ws := workflow.NewWorkSession("proj-1", string(workflow.EnvContainer), "done but unset", []string{"appdev"})
-	ws.Deploys = map[string][]workflow.DeployAttempt{"appdev": {{AttemptedAt: now, SucceededAt: now}}}
+	ws.Deploys = map[string][]workflow.DeployAttempt{"appdev": {{AttemptedAt: now, End: landed("v1", now)}}}
 	ws.Verifies = map[string][]workflow.VerifyAttempt{"appdev": {{AttemptedAt: now, PassedAt: now, Passed: true}}}
 	if err := workflow.SaveWorkSession(dir, ws); err != nil {
 		t.Fatalf("SaveWorkSession: %v", err)

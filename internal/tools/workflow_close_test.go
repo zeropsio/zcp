@@ -40,8 +40,8 @@ func closeTestEngine(t *testing.T) (*workflow.Engine, string) {
 }
 
 // seedOpenWorkSession writes a work session with the given deploy history.
-// `deploySucceeded` controls whether the single deploy attempt carries a
-// non-empty SucceededAt — informational since the guard is gone but still
+// `deploySucceeded` controls whether the single deploy attempt went
+// up — informational since the guard is gone but still
 // useful to confirm close doesn't care about deploy state either way.
 func seedOpenWorkSession(t *testing.T, dir string, deploySucceeded bool) {
 	t.Helper()
@@ -49,7 +49,7 @@ func seedOpenWorkSession(t *testing.T, dir string, deploySucceeded bool) {
 	ws := workflow.NewWorkSession("proj1", string(workflow.EnvContainer), "test intent", []string{"appdev"})
 	if deploySucceeded {
 		ws.Deploys = map[string][]workflow.DeployAttempt{
-			"appdev": {{AttemptedAt: now, SucceededAt: now, Setup: "dev"}},
+			"appdev": {{AttemptedAt: now, End: landed("v1", now), Setup: "dev"}},
 		}
 	}
 	if err := workflow.SaveWorkSession(dir, ws); err != nil {
@@ -65,7 +65,7 @@ func seedAutoClosedSession(t *testing.T, dir string) {
 	now := time.Now().UTC().Format(time.RFC3339)
 	ws := workflow.NewWorkSession("proj1", string(workflow.EnvContainer), "done", []string{"appdev"})
 	ws.Deploys = map[string][]workflow.DeployAttempt{
-		"appdev": {{AttemptedAt: now, SucceededAt: now}},
+		"appdev": {{AttemptedAt: now, End: landed("v1", now)}},
 	}
 	ws.Verifies = map[string][]workflow.VerifyAttempt{
 		"appdev": {{AttemptedAt: now, PassedAt: now, Passed: true}},

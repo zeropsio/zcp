@@ -305,7 +305,7 @@ func TestComputeEnvelope_ServiceDeployedFlag(t *testing.T) {
 				}
 				if err := RecordDeployAttempt(dir, tt.meta.Hostname, DeployAttempt{
 					AttemptedAt: fixedTime.Format(time.RFC3339),
-					SucceededAt: fixedTime.Format(time.RFC3339),
+					End:         landed("", fixedTime.Format(time.RFC3339)),
 				}); err != nil {
 					t.Fatalf("RecordDeployAttempt: %v", err)
 				}
@@ -685,11 +685,10 @@ func TestAttemptInfo_PreservesFailureContext(t *testing.T) {
 		CreatedAt: "2026-04-26T09:00:00Z",
 		Deploys: map[string][]DeployAttempt{
 			"apidev": {{
-				AttemptedAt:  "2026-04-26T10:00:00Z",
-				Setup:        "dev",
-				Strategy:     "git-push",
-				Error:        "build timeout after 15 minutes",
-				FailureClass: topology.FailureClassBuild,
+				AttemptedAt: "2026-04-26T10:00:00Z",
+				Setup:       "dev",
+				Strategy:    "git-push",
+				End:         failed(platform.BuildStatusBuildFailed, "build timeout after 15 minutes"),
 			}},
 		},
 		Verifies: map[string][]VerifyAttempt{
@@ -708,11 +707,11 @@ func TestAttemptInfo_PreservesFailureContext(t *testing.T) {
 	}
 
 	gotDeploy := summary.Deploys["apidev"][0]
-	if gotDeploy.Reason != "build timeout after 15 minutes" {
-		t.Errorf("deploy Reason: got %q, want %q", gotDeploy.Reason, "build timeout after 15 minutes")
+	if want := "deploy failed in the build: build timeout after 15 minutes"; gotDeploy.End.Says() != want {
+		t.Errorf("deploy: got %q, want %q", gotDeploy.End.Says(), want)
 	}
-	if gotDeploy.FailureClass != topology.FailureClassBuild {
-		t.Errorf("deploy FailureClass: got %q, want %q", gotDeploy.FailureClass, topology.FailureClassBuild)
+	if gotDeploy.End.Class() != topology.FailureClassBuild {
+		t.Errorf("deploy class: got %q, want %q", gotDeploy.End.Class(), topology.FailureClassBuild)
 	}
 	if gotDeploy.Setup != "dev" {
 		t.Errorf("deploy Setup: got %q, want %q", gotDeploy.Setup, "dev")
@@ -752,12 +751,11 @@ func TestAttemptInfo_CarriesSHAAndAppVersionID(t *testing.T) {
 		CreatedAt: "2026-04-26T09:00:00Z",
 		Deploys: map[string][]DeployAttempt{
 			"apistage": {{
-				AttemptedAt:  "2026-04-26T10:00:00Z",
-				SucceededAt:  "2026-04-26T10:02:00Z",
-				Setup:        "stage",
-				Strategy:     "zcli",
-				SHA:          "abc123def456",
-				AppVersionID: "av-99",
+				AttemptedAt: "2026-04-26T10:00:00Z",
+				End:         landed("av-99", "2026-04-26T10:02:00Z"),
+				Setup:       "stage",
+				Strategy:    "zcli",
+				SHA:         "abc123def456",
 			}},
 		},
 	}
@@ -771,23 +769,14 @@ func TestAttemptInfo_CarriesSHAAndAppVersionID(t *testing.T) {
 	if gotDeploy.SHA != "abc123def456" {
 		t.Errorf("deploy SHA: got %q, want %q", gotDeploy.SHA, "abc123def456")
 	}
-	if gotDeploy.AppVersionID != "av-99" {
-		t.Errorf("deploy AppVersionID: got %q, want %q", gotDeploy.AppVersionID, "av-99")
+	if gotDeploy.End.Version() != "av-99" {
+		t.Errorf("deploy version: got %q, want %q", gotDeploy.End.Version(), "av-99")
 	}
 }
 
-// TestAttemptInfo_SuccessLeavesFailureFieldsEmpty pins the inverse: a
-// successful attempt MUST NOT carry Reason/FailureClass — those are
-// failure-only signals. Setup/Strategy persist; Summary persists for
-// verifies (e.g. "healthy").
-//
-// The fixture deliberately seeds non-zero Error and FailureClass values
-// on the SUCCESSFUL attempts (a stale carry-over from an earlier failed
-// retry that later succeeded — possible if a caller mutates the same
-// DeployAttempt struct in-place, or in test fixtures that copy across
-// states). The projection MUST drop them. Without this stale-seed shape,
-// the test would still pass even if the projection's `if !info.Success`
-// guard were removed — defeating its purpose as a regression guard.
+// TestAttemptInfo_SuccessLeavesFailureFieldsEmpty pins that a verify that
+// passed drops the failure class an earlier one left, and that a deploy that
+// went up tells no failure in the old fields.
 func TestAttemptInfo_SuccessLeavesFailureFieldsEmpty(t *testing.T) {
 	t.Parallel()
 
@@ -798,13 +787,9 @@ func TestAttemptInfo_SuccessLeavesFailureFieldsEmpty(t *testing.T) {
 		Deploys: map[string][]DeployAttempt{
 			"apidev": {{
 				AttemptedAt: "2026-04-26T10:00:00Z",
-				SucceededAt: "2026-04-26T10:02:00Z",
+				End:         landed("", "2026-04-26T10:02:00Z"),
 				Setup:       "dev",
 				Strategy:    "git-push",
-				// Stale failure fields from a previous failed retry.
-				// Projection MUST drop them on Success=true.
-				Error:        "stale: build timeout",
-				FailureClass: topology.FailureClassBuild,
 			}},
 		},
 		Verifies: map[string][]VerifyAttempt{
@@ -932,7 +917,7 @@ func TestDeriveDeployed_AStageThePlatformStillListsReadyToDeployIsNotDeployed(t 
 		Stages:          []topology.StageRef{{Hostname: "vetsstage", SetupName: "vets"}, {Hostname: "gatewaystage", SetupName: "gateway"}},
 		FirstDeployedAt: "2026-10-16T07:28:20Z",
 	}
-	ws := &WorkSession{Deploys: map[string][]DeployAttempt{"gatewaystage": {{SucceededAt: "2026-10-16T07:40:00Z"}}}}
+	ws := &WorkSession{Deploys: map[string][]DeployAttempt{"gatewaystage": {{End: landed("", "2026-10-16T07:40:00Z")}}}}
 	cases := []struct {
 		host, status string
 		want         bool

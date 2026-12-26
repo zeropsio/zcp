@@ -71,16 +71,16 @@ func TestGitPushBuildWatch_Decisions(t *testing.T) {
 					t.Fatalf("ASSERTION: push remains landed without claiming deployment success; got %+v", result)
 				}
 				if tc.failure {
-					if !result.BuildObserved || result.BuildStatus != tc.status || result.FailureClassification == nil || result.FailureClassification.Category != topology.FailureClassBuild ||
-						!slices.Equal(result.BuildLogs, []string{"/bin/sh: 1: thisbinaryisnotreal_xy42: not found"}) || !strings.Contains(result.NextActions, "finished "+tc.status) ||
+					if len(result.Ends) != 1 || !result.BuildObserved || result.BuildStatus != tc.status || result.FailureClassification == nil || result.FailureClassification.Category != topology.FailureClassBuild ||
+						!slices.Equal(result.BuildLogs, []string{"/bin/sh: 1: thisbinaryisnotreal_xy42: not found"}) || !strings.Contains(result.NextActions, result.Ends[0].Next()) ||
 						time.Since(pushedAt) != 0 || progress != 0 {
 						t.Fatalf("ASSERTION: observed failure must reach Git-push classification and exact build logs immediately; got result=%+v progress=%d elapsed=%s", result, progress, time.Since(pushedAt))
 					}
 					attempts := loaded.Deploys["appstage"]
-					if len(attempts) != 1 || attempts[0].Error != "integration build "+tc.status || attempts[0].SucceededAt != "" || attempts[0].FailureClass != topology.FailureClassBuild {
+					if len(attempts) != 1 || !attempts[0].End.Failed() || attempts[0].End.Version() != "ours" || attempts[0].End.Class() != topology.FailureClassBuild {
 						t.Fatalf("ASSERTION: recorded outcome must be this observed build failure; got %+v", attempts)
 					}
-				} else if result.BuildObserved || result.BuildStatus != "NOT_OBSERVED" || result.FailureClassification != nil || len(result.BuildLogs) != 0 || len(loaded.Deploys["appstage"]) != 0 || !strings.Contains(result.NextActions, "Push landed but no integration build appeared") {
+				} else if result.BuildObserved || len(result.Ends) != 1 || !result.Ends[0].Open() || result.Ends[0].Version() != "" || result.FailureClassification != nil || len(result.BuildLogs) != 0 || !strings.Contains(result.NextActions, result.Ends[0].Next()) {
 					t.Fatalf("ASSERTION: observation expiry must remain landed and unconfirmed with no failed build; got %+v attempts=%+v", result, loaded.Deploys)
 				}
 			})

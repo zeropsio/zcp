@@ -31,6 +31,7 @@ var allowedImports = map[string]internalImports{
 	"platform/watch":   {imports: "httpc"},
 	"platform/apitest": {imports: "platform"},
 	"topology":         {},
+	"deployend":        {imports: "platform topology"},
 	"httpc":            {},
 	"runtime":          {},
 	"release":          {},
@@ -61,8 +62,8 @@ var allowedImports = map[string]internalImports{
 	"mate":       {imports: "hq httpc links loader platform release runtime schema topology update"},
 	"auth":       {imports: "hq mate platform runtime", tests: "ops"},
 	// Layer 3: workflow decides, ops acts; neither imports the other, tools or authoring.
-	"workflow":          {imports: "capture content hq httpc knowledge platform runtime schema topology"},
-	"ops":               {imports: "auth content devsup hq httpc links mate ops/bundle ops/git ops/inventory ops/wiring platform platform/watch preprocess runtime schema topology update", tests: "hq/hqtest ops/devservertest ops/origintest"},
+	"workflow":          {imports: "capture content deployend hq httpc knowledge platform runtime schema topology"},
+	"ops":               {imports: "auth content deployend devsup hq httpc links mate ops/bundle ops/git ops/inventory ops/wiring platform platform/watch preprocess runtime schema topology update", tests: "hq/hqtest ops/devservertest ops/origintest"},
 	"ops/bundle":        {imports: "devsup ops/wiring platform recipe schema topology", tests: "preprocess"},
 	"ops/git":           {imports: "platform"},
 	"ops/inventory":     {imports: "platform"},
@@ -71,7 +72,7 @@ var allowedImports = map[string]internalImports{
 	"ops/origintest":    {},
 	"envclass":          {imports: "ops/inventory platform topology"},
 	// Layer 4: the MCP handlers, the server, init, and zcp work, which runs the side work.
-	"tools":         {imports: "auth content devsup envclass hq httpc knowledge links mate ops ops/bundle ops/git ops/inventory ops/wiring platform platform/watch preprocess recipe runtime schema topology update workflow", tests: "hq/hqtest ops/devservertest ops/origintest server"},
+	"tools":         {imports: "auth content deployend devsup envclass hq httpc knowledge links mate ops ops/bundle ops/git ops/inventory ops/wiring platform platform/watch preprocess recipe runtime schema topology update workflow", tests: "hq/hqtest ops/devservertest ops/origintest server"},
 	"server":        {imports: "auth authoring/port authoring/recipe capture content httpc knowledge ops platform runtime schema telemetry telemetry/wire tools workflow", tests: "hq hq/hqtest ops/devservertest topology"},
 	"init":          {imports: "content hq init/adapters loader mate ops platform runtime update workflow", tests: "topology"},
 	"init/adapters": {imports: "content dataconsole/extension runtime"},

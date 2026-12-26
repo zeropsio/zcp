@@ -287,23 +287,21 @@ func TestWhichCommit_WCReaders_EveryReaderAnswersEachCellAsStored(t *testing.T) 
 	}
 }
 
-// witness: internal/workflow/work_session.go | earlier.AppVersionID == attempt.AppVersionID → earlier.InFlight()
-// witness: internal/tools/workflow_record_deploy.go | AppVersionID: judged.ID → AppVersionID: ""
+// witness: internal/workflow/work_session.go | if earlier.End.Version() == version && earlier.SHA != "" { → if earlier.SHA != "" {
+// witness: internal/workflow/work_session.go | attempt.SHA, attempt.Dirty = "", false → _ = attempt
 func TestWhichCommit_WCRecord_ARecordedDeployHasItsOwnVersionsCommit(t *testing.T) {
 	commit := strings.Repeat("a", 40)
-	const inFlight = workflow.DeployBuildInFlightError
 	recordDeploy := func(t *testing.T, dir string) {
 		t.Helper()
 		client := aiKeyMock().WithServiceAppVersions("svc-app", []platform.AppVersionEvent{
 			{ID: "v-2", ServiceStackID: "svc-app", Source: "CLI", Status: platform.AppVersionStatusActive.Status(), Sequence: 2, Build: &platform.BuildInfo{}, Created: time.Now().UTC().Format(time.RFC3339)}})
-		if result, _, err := handleRecordDeploy(t.Context(), client, nil, "proj-1", dir, WorkflowInput{TargetService: "app"}, runtime.Info{}); err != nil || result.IsError {
+		if result, _, err := handleRecordDeploy(t.Context(), KeptCallDeps{Client: client, ProjectID: "proj-1", StateDir: dir}, WorkflowInput{TargetService: "app"}); err != nil || result.IsError {
 			t.Fatalf("record-deploy: %v, %s", err, getTextContent(t, result))
 		}
 	}
 	rollback := func(t *testing.T, dir string) {
 		t.Helper()
-		recordEndedAttempt(dir, "app", endedAttempt(workflow.DeployAttempt{Strategy: deployStrategyRollbackLabel, AppVersionID: "v-2"},
-			&ops.DeployResult{Status: platform.BuildStatusDeployed}, "2026-12-23T04:10:00Z"), false)
+		recordEndedAttempt(dir, "app", workflow.DeployAttempt{AttemptedAt: time.Now().UTC().Format(time.RFC3339), Strategy: deployStrategyRollbackLabel, End: landed("v-2", "2026-12-23T04:10:00Z")}, false)
 	}
 	for _, tc := range []struct {
 		name   string
@@ -312,15 +310,15 @@ func TestWhichCommit_WCRecord_ARecordedDeployHasItsOwnVersionsCommit(t *testing.
 		commit string
 		dirty  bool
 	}{
-		{"record-deploy of the version whose wait ran out", []workflow.DeployAttempt{{Error: inFlight, SHA: commit, AppVersionID: "v-2"}}, recordDeploy, commit, false},
-		{"the same from a dirty tree", []workflow.DeployAttempt{{Error: inFlight, SHA: commit, Dirty: true, AppVersionID: "v-2"}}, recordDeploy, commit, true},
-		{"the same with a refused deploy between", []workflow.DeployAttempt{{Error: inFlight, SHA: commit, AppVersionID: "v-2"}, {Error: "refused"}}, recordDeploy, commit, false},
-		{"record-deploy of another version", []workflow.DeployAttempt{{Error: inFlight, SHA: commit, AppVersionID: "v-1"}}, recordDeploy, "", false},
-		{"record-deploy after a deploy whose version was not seen", []workflow.DeployAttempt{{Error: inFlight, SHA: commit}}, recordDeploy, "", false},
-		{"record-deploy after a deploy that ended", []workflow.DeployAttempt{{SucceededAt: "2026-12-23T03:00:00Z", SHA: commit, AppVersionID: "v-1"}}, recordDeploy, "", false},
+		{"record-deploy of the version whose wait ran out", []workflow.DeployAttempt{{End: stillBuilding("v-2"), SHA: commit}}, recordDeploy, commit, false},
+		{"the same from a dirty tree", []workflow.DeployAttempt{{End: stillBuilding("v-2"), SHA: commit, Dirty: true}}, recordDeploy, commit, true},
+		{"the same with a refused deploy between", []workflow.DeployAttempt{{End: stillBuilding("v-2"), SHA: commit}, {End: notBuilt("refused")}}, recordDeploy, commit, false},
+		{"record-deploy of another version", []workflow.DeployAttempt{{End: stillBuilding("v-1"), SHA: commit}}, recordDeploy, "", false},
+		{"record-deploy after a deploy whose version was not seen", []workflow.DeployAttempt{{End: stillBuilding(""), SHA: commit}}, recordDeploy, "", false},
+		{"record-deploy after a deploy that ended", []workflow.DeployAttempt{{End: landed("v-1", "2026-12-23T03:00:00Z"), SHA: commit}}, recordDeploy, "", false},
 		{"record-deploy alone", nil, recordDeploy, "", false},
-		{"a rollback while another version builds", []workflow.DeployAttempt{{Error: inFlight, SHA: commit, AppVersionID: "v-1"}}, rollback, "", false},
-		{"a rollback to a version deployed here", []workflow.DeployAttempt{{SucceededAt: "2026-12-23T03:00:00Z", SHA: commit, AppVersionID: "v-2"}, {Error: inFlight, AppVersionID: "v-1"}}, rollback, commit, false},
+		{"a rollback while another version builds", []workflow.DeployAttempt{{End: stillBuilding("v-1"), SHA: commit}}, rollback, "", false},
+		{"a rollback to a version deployed here", []workflow.DeployAttempt{{End: landed("v-2", "2026-12-23T03:00:00Z"), SHA: commit}, {End: stillBuilding("v-1")}}, rollback, commit, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -340,9 +338,14 @@ func TestWhichCommit_WCRecord_ARecordedDeployHasItsOwnVersionsCommit(t *testing.
 			if err != nil || ws == nil {
 				t.Fatalf("session: %v, %v", ws, err)
 			}
-			got := ws.Deploys["app"][len(ws.Deploys["app"])-1]
-			if got.AppVersionID != "v-2" || got.SHA != tc.commit || got.Dirty != tc.dirty {
-				t.Errorf("recorded version %q, commit %q, dirty %v; want v-2, %q, %v", got.AppVersionID, got.SHA, got.Dirty, tc.commit, tc.dirty)
+			var got workflow.DeployAttempt
+			for _, attempt := range ws.Deploys["app"] {
+				if attempt.End.Version() == "v-2" {
+					got = attempt
+				}
+			}
+			if got.End.Version() != "v-2" || got.SHA != tc.commit || got.Dirty != tc.dirty {
+				t.Errorf("recorded version %q, commit %q, dirty %v; want v-2, %q, %v", got.End.Version(), got.SHA, got.Dirty, tc.commit, tc.dirty)
 			}
 		})
 	}

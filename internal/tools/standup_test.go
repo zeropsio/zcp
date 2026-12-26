@@ -960,7 +960,7 @@ func TestStandup_TheModelIsTheBackup(t *testing.T) {
 			setup:       func(f *standupFixture) { f.failBuild("svc-medusadev") },
 			wantStandUp: standupPartial,
 			want: map[string]string{
-				"medusadev":      "BUILD_FAILED",
+				"medusadev":      "deploy failed in the build",
 				"medusastage":    "medusadev did not deploy",
 				"nextstorestage": standupQueued,
 			},
@@ -978,7 +978,7 @@ func TestStandup_TheModelIsTheBackup(t *testing.T) {
 			},
 			wantStandUp: standupPartial,
 			want: map[string]string{
-				"medusastage":    "BUILD_FAILED",
+				"medusastage":    "deploy failed in the build",
 				"nextstorestage": "waits for medusastage, which did not stand up",
 			},
 			wantPushes: []string{"medusadev → svc-medusastage (medusaprod)"},
@@ -1574,7 +1574,7 @@ func TestStandup_WritesItsProgressForTheRunCard(t *testing.T) {
 			calls:     1,
 			wantState: mate.StandupFailed, wantPhase: mate.PhaseDevelopment, wantEnded: true,
 			wantRows:  []string{"medusadev=build/failed", "medusastage=build/failed", "nextstoredev=verify/done", "nextstorestage=build/pending"},
-			wantError: "medusadev: the deploy ended BUILD_FAILED",
+			wantError: "medusadev: deploy failed in the build",
 		},
 		{
 			name:      "a refusal fails the call with its reason",

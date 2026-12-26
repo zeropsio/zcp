@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/deployend"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -567,47 +568,41 @@ type WorkSessionSummary struct {
 	// Empty / absent entry = required. Render uses it to count the completion
 	// denominator over required services only and to surface deferred /
 	// out-of-scope services as reminders rather than blockers (RC-B).
-	Roles       map[string]string        `json:"roles,omitempty"`
-	CreatedAt   time.Time                `json:"createdAt"`
-	ClosedAt    *time.Time               `json:"closedAt,omitempty"`
-	CloseReason string                   `json:"closeReason,omitempty"`
-	Deploys     map[string][]AttemptInfo `json:"deploys,omitempty"`
-	Verifies    map[string][]AttemptInfo `json:"verifies,omitempty"`
+	Roles       map[string]string       `json:"roles,omitempty"`
+	CreatedAt   time.Time               `json:"createdAt"`
+	ClosedAt    *time.Time              `json:"closedAt,omitempty"`
+	CloseReason string                  `json:"closeReason,omitempty"`
+	Deploys     map[string][]DeployInfo `json:"deploys,omitempty"`
+	Verifies    map[string][]VerifyInfo `json:"verifies,omitempty"`
 }
 
-// AttemptInfo is a single deploy/verify record as projected into the
-// envelope. Carries enough diagnostic data that `action="status"`
-// reconstructs why an attempt failed without a separate logs round-trip.
-//
-// `Reason` is the failure message (empty when Success=true). `FailureClass`
-// is a typed category populated at the record site where the failure mode
-// is known from the operation result; it is informational — the LLM reads
-// `Reason` for human content, while `BuildPlan` may key off `FailureClass`
-// to phrase a targeted Primary rationale.
-//
-// `Setup` and `Strategy` are deploy-only; `Summary` is verify-only (the
-// brief outcome string, e.g. "healthy" or the failing check name). The
-// projection drops empty values via `omitempty` to keep envelope JSON
-// stable across attempt types.
-type AttemptInfo struct {
+// DeployInfo is a DeployAttempt as the envelope carries it.
+type DeployInfo struct {
+	// At is when the deploy went up, or when one that did not began.
+	At           time.Time     `json:"at"`
+	Iteration    int           `json:"iteration"`
+	Setup        string        `json:"setup,omitempty"`
+	Strategy     string        `json:"strategy,omitempty"`
+	End          deployend.End `json:"end"`
+	SHA          string        `json:"sha,omitempty"`
+	AppVersionID string        `json:"appVersionId,omitempty"`
+	Dirty        bool          `json:"dirty,omitempty"`
+	// Success, Reason and FailureClass tell End to the released web, which
+	// requires them until it reads end.
+	Success      bool                  `json:"success"`
+	Reason       string                `json:"reason,omitempty"`
+	FailureClass topology.FailureClass `json:"failureClass,omitempty"`
+}
+
+// VerifyInfo is a VerifyAttempt as the envelope carries it. Summary is its
+// brief outcome; Reason and FailureClass are set only for one that failed.
+type VerifyInfo struct {
 	At           time.Time             `json:"at"`
 	Success      bool                  `json:"success"`
 	Iteration    int                   `json:"iteration"`
-	Setup        string                `json:"setup,omitempty"`
-	Strategy     string                `json:"strategy,omitempty"`
 	Reason       string                `json:"reason,omitempty"`
 	FailureClass topology.FailureClass `json:"failureClass,omitempty"`
 	Summary      string                `json:"summary,omitempty"`
-	// SHA and AppVersionID mirror DeployAttempt's fields for a zcp deploy
-	// attempt (docs/spec-workflows.md §4.9) — set for an explicit
-	// deploy-from-commit AND for a working-tree deploy whose source had a
-	// git repo with a reachable HEAD. Deploy-only, both empty when the
-	// source had no repo at all, and for every verify attempt.
-	SHA          string `json:"sha,omitempty"`
-	AppVersionID string `json:"appVersionId,omitempty"`
-	// Dirty mirrors DeployAttempt.Dirty: true when this attempt shipped
-	// uncommitted changes on top of SHA. Deploy-only.
-	Dirty bool `json:"dirty,omitempty"`
 }
 
 // BootstrapSessionSummary is the bootstrap projection on the envelope used

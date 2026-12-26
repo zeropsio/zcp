@@ -38,11 +38,6 @@ const deployStrategyManualLabel = "manual"
 // message + classifyTransportError calls.
 const deployStrategyZCLILabel = "zcli"
 
-// deployBuildInFlightMsg is the DeployAttempt.Error recorded when the build
-// is still running at poll timeout (not failed) — shared by the ssh, local,
-// and batch deploy paths so the agent gets the same in-flight guidance.
-const deployBuildInFlightMsg = workflow.DeployBuildInFlightError
-
 // deployStrategyAppVersionLabel is the DeployAttempt.Strategy label for the
 // R2 in-place appVersion-redeploy recovery path (docs/spec-workflows.md §8
 // R2) — distinct from deployStrategyZCLILabel so attempt history tells the
@@ -484,7 +479,7 @@ func runDeploySSHZCLIPush(
 	result, err := ops.DeploySSHFromListing(ctx, client, projectID, sshDeployer, leaseDeployGit(sshDeployer, httpClient, rtInfo), *authInfo, stateDir, services,
 		input.SourceService, input.TargetService, input.Setup, input.WorkingDir, input.SHA)
 	if err != nil {
-		classification := refusedPush(stateDir, input.TargetService, attempt, err, configFile)
+		end, classification := refusedPush(stateDir, input.TargetService, attempt, err, configFile)
 		// R2 (docs/spec-workflows.md §8): a self-deploy SSH failure
 		// against a never-activated buildFromGit target (no container
 		// to source from at all) can never succeed on retry — override
@@ -497,7 +492,7 @@ func runDeploySSHZCLIPush(
 				w.Suggestion = strings.TrimSpace(w.Suggestion + " " + told)
 			}
 		}
-		return convertError(err, WithRecoveryStatus(), WithFailureClassification(classification), WithSuggestion(suggestion), toldMove)
+		return convertError(err, WithRecoveryStatus(), WithFailureClassification(classification), WithSuggestion(suggestion), toldMove, WithEnd(end))
 	}
 
 	ctx = deployFollowUpContext(ctx)
@@ -556,7 +551,7 @@ func (steps deploySSHSteps) sent(ssh ops.SSHDeployer) sentDeploy {
 // deployed service needs after it; takenUp is a deploy another zcp began.
 func finishDeploySSH(ctx context.Context, d KeptCallDeps, steps deploySSHSteps, takenUp bool, onProgress ops.ProgressCallback) *mcp.CallToolResult {
 	result := steps.Deploy.Result
-	d.followDeploy(ctx, result, steps.ConfigFile, onProgress)
+	d.FollowDeploy(ctx, result, steps.ConfigFile, onProgress)
 	sent := steps.sent(d.SSH)
 	sent.TakenUp = takenUp
 	d.endDeploy(ctx, sent)
@@ -572,7 +567,7 @@ func finishDeploySSH(ctx context.Context, d KeptCallDeps, steps deploySSHSteps, 
 // whatever its source: the build changed the pool's image, it updated no
 // container, and existing ones — a lease the deploy came from included
 // (lease, empty for any other source) — keep their version until the pool is
-// rolled out. followDeploy's own wording ("Successfully deployed", a
+// rolled out. FollowDeploy's own wording ("Successfully deployed", a
 // verify pointer) speaks of a running service and does not apply to a pool.
 // Releasing and acquiring again can hand back the same outdated container,
 // so only the rollout puts free containers on this version.

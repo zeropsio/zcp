@@ -740,13 +740,13 @@ func buildWorkSessionSummary(stateDir string, ws *WorkSession) *WorkSessionSumma
 		summary.CloseReason = reason
 	}
 	if len(ws.Deploys) > 0 {
-		summary.Deploys = make(map[string][]AttemptInfo, len(ws.Deploys))
+		summary.Deploys = make(map[string][]DeployInfo, len(ws.Deploys))
 		for host, attempts := range ws.Deploys {
 			summary.Deploys[host] = deployAttemptsToInfo(attempts)
 		}
 	}
 	if len(ws.Verifies) > 0 {
-		summary.Verifies = make(map[string][]AttemptInfo, len(ws.Verifies))
+		summary.Verifies = make(map[string][]VerifyInfo, len(ws.Verifies))
 		for host, attempts := range ws.Verifies {
 			summary.Verifies[host] = verifyAttemptsToInfo(attempts)
 		}
@@ -754,27 +754,25 @@ func buildWorkSessionSummary(stateDir string, ws *WorkSession) *WorkSessionSumma
 	return summary
 }
 
-// deployAttemptsToInfo projects persisted deploy attempts into the envelope
-// shape. Carries Setup/Strategy unconditionally (informational on both
-// success and failure) and Reason/FailureClass only when the attempt
-// failed — the LLM treats absence of those fields as "this attempt
-// succeeded; nothing to recover from".
-func deployAttemptsToInfo(attempts []DeployAttempt) []AttemptInfo {
-	out := make([]AttemptInfo, 0, len(attempts))
+// deployAttemptsToInfo projects persisted deploy attempts into the envelope shape.
+func deployAttemptsToInfo(attempts []DeployAttempt) []DeployInfo {
+	out := make([]DeployInfo, 0, len(attempts))
 	for i, a := range attempts {
-		info := AttemptInfo{
-			At:           parseOrZero(firstNonEmpty(a.SucceededAt, a.AttemptedAt)),
-			Success:      a.SucceededAt != "",
+		info := DeployInfo{
+			At:           parseOrZero(a.AttemptedAt),
 			Iteration:    i + 1,
 			Setup:        a.Setup,
 			Strategy:     a.Strategy,
+			End:          a.End,
 			SHA:          a.SHA,
-			AppVersionID: a.AppVersionID,
+			AppVersionID: a.End.Version(),
 			Dirty:        a.Dirty,
+			Success:      a.End.Deployed(),
 		}
-		if !info.Success {
-			info.Reason = a.Error
-			info.FailureClass = a.FailureClass
+		if info.Success {
+			info.At = a.End.At()
+		} else {
+			info.Reason, info.FailureClass = a.End.Says(), a.End.Class()
 		}
 		out = append(out, info)
 	}
@@ -786,10 +784,10 @@ func deployAttemptsToInfo(attempts []DeployAttempt) []AttemptInfo {
 // (e.g. "healthy") and fail (the failing check name + detail). Reason and
 // FailureClass duplicate Summary on failure so render/plan code can branch
 // on the same fields used for deploy attempts.
-func verifyAttemptsToInfo(attempts []VerifyAttempt) []AttemptInfo {
-	out := make([]AttemptInfo, 0, len(attempts))
+func verifyAttemptsToInfo(attempts []VerifyAttempt) []VerifyInfo {
+	out := make([]VerifyInfo, 0, len(attempts))
 	for i, a := range attempts {
-		info := AttemptInfo{
+		info := VerifyInfo{
 			At:        parseOrZero(firstNonEmpty(a.PassedAt, a.AttemptedAt)),
 			Success:   a.Passed,
 			Iteration: i + 1,

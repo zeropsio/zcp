@@ -100,7 +100,7 @@ func TestRenderStatus_ProgressOnlyWhenActive(t *testing.T) {
 			session: &WorkSessionSummary{
 				Intent:   "done",
 				Services: []string{"appdev"},
-				Deploys:  map[string][]AttemptInfo{"appdev": {{Success: true}}},
+				Deploys:  map[string][]DeployInfo{"appdev": {{End: up}}},
 				ClosedAt: timePtr(time.Date(2026, 4, 19, 1, 0, 0, 0, time.UTC)),
 			},
 			wantShown: false,
@@ -110,7 +110,7 @@ func TestRenderStatus_ProgressOnlyWhenActive(t *testing.T) {
 			session: &WorkSessionSummary{
 				Intent:   "fix",
 				Services: []string{"appdev"},
-				Deploys:  map[string][]AttemptInfo{"appdev": {{Success: true}}},
+				Deploys:  map[string][]DeployInfo{"appdev": {{End: up}}},
 			},
 			wantShown: true,
 		},
@@ -164,10 +164,10 @@ func TestRenderStatus_CloseModeDecisionInHead(t *testing.T) {
 			t.Parallel()
 			ws := &WorkSessionSummary{Intent: "build", Services: []string{"appdev"}}
 			if tt.deployOK {
-				ws.Deploys = map[string][]AttemptInfo{"appdev": {{Success: true, At: time.Date(2026, 6, 8, 10, 0, 0, 0, time.UTC)}}}
+				ws.Deploys = map[string][]DeployInfo{"appdev": {{End: up, At: time.Date(2026, 6, 8, 10, 0, 0, 0, time.UTC)}}}
 			}
 			if tt.verifyOK {
-				ws.Verifies = map[string][]AttemptInfo{"appdev": {{Success: true, At: time.Date(2026, 6, 8, 10, 1, 0, 0, time.UTC)}}}
+				ws.Verifies = map[string][]VerifyInfo{"appdev": {{Success: true, At: time.Date(2026, 6, 8, 10, 1, 0, 0, time.UTC)}}}
 			}
 			out := RenderStatus(Response{
 				Envelope: StateEnvelope{
@@ -464,12 +464,10 @@ func TestRenderStatus_DeployFailureShowsReason(t *testing.T) {
 			WorkSession: &WorkSessionSummary{
 				Intent:   "fix",
 				Services: []string{"apidev"},
-				Deploys: map[string][]AttemptInfo{
+				Deploys: map[string][]DeployInfo{
 					"apidev": {{
-						At:           time.Date(2026, 4, 26, 10, 0, 0, 0, time.UTC),
-						Success:      false,
-						Reason:       "build timeout after 15 minutes",
-						FailureClass: topology.FailureClassBuild,
+						At:  time.Date(2026, 4, 26, 10, 0, 0, 0, time.UTC),
+						End: failed(platform.BuildStatusBuildFailed, "build timeout after 15 minutes"),
 					}},
 				},
 			},
@@ -496,13 +494,13 @@ func TestRenderStatus_VerifyFailureShowsReason(t *testing.T) {
 			WorkSession: &WorkSessionSummary{
 				Intent:   "fix",
 				Services: []string{"apidev"},
-				Deploys: map[string][]AttemptInfo{
+				Deploys: map[string][]DeployInfo{
 					"apidev": {{
-						At:      time.Date(2026, 4, 26, 10, 0, 0, 0, time.UTC),
-						Success: true,
+						At:  time.Date(2026, 4, 26, 10, 0, 0, 0, time.UTC),
+						End: up,
 					}},
 				},
-				Verifies: map[string][]AttemptInfo{
+				Verifies: map[string][]VerifyInfo{
 					"apidev": {{
 						At:           time.Date(2026, 4, 26, 10, 5, 0, 0, time.UTC),
 						Success:      false,
@@ -534,13 +532,13 @@ func TestRenderStatus_SuccessNoReasonText(t *testing.T) {
 			WorkSession: &WorkSessionSummary{
 				Intent:   "ok",
 				Services: []string{"apidev"},
-				Deploys: map[string][]AttemptInfo{
+				Deploys: map[string][]DeployInfo{
 					"apidev": {{
-						At:      time.Date(2026, 4, 26, 10, 0, 0, 0, time.UTC),
-						Success: true,
+						At:  time.Date(2026, 4, 26, 10, 0, 0, 0, time.UTC),
+						End: up,
 					}},
 				},
-				Verifies: map[string][]AttemptInfo{
+				Verifies: map[string][]VerifyInfo{
 					"apidev": {{
 						At:      time.Date(2026, 4, 26, 10, 5, 0, 0, time.UTC),
 						Success: true,
@@ -669,8 +667,8 @@ func TestRenderStatus_BlockersLineWhenPending(t *testing.T) {
 			name: "all-green",
 			session: &WorkSessionSummary{
 				Services: []string{"appdev"},
-				Deploys:  map[string][]AttemptInfo{"appdev": {{Success: true}}},
-				Verifies: map[string][]AttemptInfo{"appdev": {{Success: true}}},
+				Deploys:  map[string][]DeployInfo{"appdev": {{End: up}}},
+				Verifies: map[string][]VerifyInfo{"appdev": {{Success: true}}},
 			},
 			wantAbsent: []string{"Auto-close blocked"},
 		},
@@ -685,11 +683,11 @@ func TestRenderStatus_BlockersLineWhenPending(t *testing.T) {
 			name: "verify-pending",
 			session: &WorkSessionSummary{
 				Services: []string{"appdev", "appstage"},
-				Deploys: map[string][]AttemptInfo{
-					"appdev":   {{Success: true}},
-					"appstage": {{Success: true}},
+				Deploys: map[string][]DeployInfo{
+					"appdev":   {{End: up}},
+					"appstage": {{End: up}},
 				},
-				Verifies: map[string][]AttemptInfo{
+				Verifies: map[string][]VerifyInfo{
 					"appdev": {{Success: true}},
 				},
 			},

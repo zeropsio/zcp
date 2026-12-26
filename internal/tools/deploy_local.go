@@ -195,8 +195,8 @@ func RegisterDeployLocal(
 		result, err := ops.DeployLocalFromListing(ctx, client, projectID, *authInfo, listedServices(),
 			input.TargetService, input.Setup, input.WorkingDir, input.SHA)
 		if err != nil {
-			classification := refusedPush(stateDir, input.TargetService, attempt, err, "")
-			return convertError(err, WithRecoveryStatus(), WithFailureClassification(classification)), nil, nil
+			end, classification := refusedPush(stateDir, input.TargetService, attempt, err, "")
+			return convertError(err, WithRecoveryStatus(), WithFailureClassification(classification), WithEnd(end)), nil, nil
 		}
 
 		onProgress := buildProgressCallback(ctx, req)
@@ -233,7 +233,7 @@ type deployLocalSteps struct {
 func finishDeployLocal(ctx context.Context, d KeptCallDeps, steps deployLocalSteps, takenUp bool, onProgress ops.ProgressCallback) *mcp.CallToolResult {
 	d.SSH, d.RtInfo = nil, runtime.Info{}
 	result := steps.Deploy.Result
-	d.followDeploy(ctx, result, "", onProgress)
+	d.FollowDeploy(ctx, result, "", onProgress)
 	shipped := localShipped(steps.WorkingDir, result)
 	d.endDeploy(ctx, sentDeploy{Target: steps.Target, Result: result, Attempt: steps.Attempt, TakenUp: takenUp, Shipped: &shipped, Public: true})
 	return jsonResult(deployLocalResponse{

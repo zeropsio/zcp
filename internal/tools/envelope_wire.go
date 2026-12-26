@@ -64,11 +64,11 @@ func replyEnvelope(env workflow.StateEnvelope) workflow.StateEnvelope {
 	return env
 }
 
-func lastAttempts(byHost map[string][]workflow.AttemptInfo) map[string][]workflow.AttemptInfo {
+func lastAttempts[T any](byHost map[string][]T) map[string][]T {
 	if byHost == nil {
 		return nil
 	}
-	out := make(map[string][]workflow.AttemptInfo, len(byHost))
+	out := make(map[string][]T, len(byHost))
 	for host, attempts := range byHost {
 		out[host] = attempts[max(len(attempts)-1, 0):]
 	}

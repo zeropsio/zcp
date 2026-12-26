@@ -94,6 +94,7 @@ func WatchIntegrationBuild(
 		if ev == nil {
 			ev = res.Event
 		}
+		res.Event = ev
 		tellBuildStarted(ctx, client, ev)
 		return ev, isBuildTerminal(ev), nil
 	}

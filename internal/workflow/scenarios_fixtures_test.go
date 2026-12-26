@@ -431,7 +431,7 @@ func developGoldenScenarios() []goldenScenario {
 					Intent:    "deploy",
 					Services:  []string{"appdev"},
 					CreatedAt: time.Date(2026, 5, 2, 10, 0, 0, 0, time.UTC),
-					Deploys: map[string][]AttemptInfo{
+					Deploys: map[string][]DeployInfo{
 						"appdev": {
 							{At: time.Date(2026, 5, 2, 10, 5, 0, 0, time.UTC), Iteration: 1, Reason: "build failed"},
 							{At: time.Date(2026, 5, 2, 10, 10, 0, 0, time.UTC), Iteration: 2, Reason: "start failed"},

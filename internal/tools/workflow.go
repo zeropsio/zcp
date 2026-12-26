@@ -627,13 +627,13 @@ func WithPoolOrchestratorsForWorkflow(swarm ops.SwarmFactory) WorkflowOption {
 
 // handleEngineFreeAction answers the actions that run without the workflow
 // engine; a nil result means input.Action is not one of them.
-func handleEngineFreeAction(ctx context.Context, projectID string, client platform.Client, httpClient ops.HTTPDoer, input WorkflowInput, stateDir string, rt runtime.Info) (*mcp.CallToolResult, any, error) {
+func handleEngineFreeAction(ctx context.Context, projectID string, client platform.Client, httpClient ops.HTTPDoer, logFetcher platform.LogFetcher, input WorkflowInput, stateDir string, rt runtime.Info) (*mcp.CallToolResult, any, error) {
 	// record-deploy bridges manual deployers (zcli, CI/CD outside MCP) to
 	// MCP-tracked state by stamping FirstDeployedAt on the meta. Workflow-
 	// less — runs without an active session because external deployers may
 	// have happened before any develop session existed.
 	if input.Action == "record-deploy" {
-		return handleRecordDeploy(ctx, client, httpClient, projectID, stateDir, input, rt)
+		return handleRecordDeploy(ctx, KeptCallDeps{Client: client, HTTPClient: httpClient, LogFetcher: logFetcher, ProjectID: projectID, StateDir: stateDir, RtInfo: rt}, input)
 	}
 	// connect-computer is stateless: every call re-reads the Mate's
 	// `computer status` (workflow_connect_computer.go), so it needs no engine.
@@ -645,7 +645,7 @@ func handleEngineFreeAction(ctx context.Context, projectID string, client platfo
 
 func handleWorkflowAction(ctx context.Context, projectID string, engine *workflow.Engine, client platform.Client, httpClient ops.HTTPDoer, schemaCache *schema.Cache, logFetcher platform.LogFetcher, input WorkflowInput, stateDir, selfHostname string, mounter ops.Mounter, sshDeployer ops.SSHDeployer, rt runtime.Info, apiHost string, birth *pooledBirth, swarm ops.SwarmFactory, work serverWork) (*mcp.CallToolResult, any, error) {
 	work.schemas = schemaCache
-	if result, _, err := handleEngineFreeAction(ctx, projectID, client, httpClient, input, stateDir, rt); result != nil || err != nil {
+	if result, _, err := handleEngineFreeAction(ctx, projectID, client, httpClient, logFetcher, input, stateDir, rt); result != nil || err != nil {
 		return result, nil, err
 	}
 	if hqRepositoryActionsRefused(rt) && hqRepositoryActions[input.Action] {
