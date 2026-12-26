@@ -69,6 +69,37 @@ func TestImport_IMOpenPool_APoolIsNeverOpenedToTheWholeProject(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/env.go | if held.Type == platform.ProjectEnvSystem { → if held.Type == "" {
+// witness: internal/ops/env.go | held.Type == platform.ProjectEnvSystem && !held.Editable → held.Type == ""
+func TestImport_IMSystemKey_AKeyZeropsMadeIsUpdatedOrNothingIsWritten(t *testing.T) {
+	t.Parallel()
+	project := func() *platform.Mock {
+		return platform.NewMock().
+			WithProjectEnv([]platform.ProjectEnvVar{
+				{ID: "env-iso", Key: "envIsolation", Content: "service", Type: platform.ProjectEnvSystem, Editable: true},
+				{ID: "env-host", Key: "zeropsSubdomainHost", Content: "abc", Type: platform.ProjectEnvSystem},
+			}).
+			WithError("DeleteProjectEnv", platform.NewPlatformError(platform.ErrInvalidParameter, "Deleting system userData is forbidden", ""))
+	}
+
+	client := project()
+	result, err := EnvSet(t.Context(), client, "proj", "", true, []string{"BESIDE=1", "envIsolation=service service@api"}, nil)
+	if err != nil || len(result.Stored) != 2 || !result.Stored[1].Replaced {
+		t.Errorf("set beside envIsolation = %+v, %v; want both stored", result, err)
+	}
+	if envs, _ := client.GetProjectEnv(t.Context(), "proj"); envs[0].Content != "service service@api" {
+		t.Errorf("envIsolation = %q, want the new rules in its own entry", envs[0].Content)
+	}
+
+	client = project()
+	if _, err := EnvSet(t.Context(), client, "proj", "", true, []string{"BESIDE=1", "zeropsSubdomainHost=x"}, nil); err == nil || !strings.Contains(err.Error(), "nothing was changed") {
+		t.Errorf("a key nobody can change: err = %v, want a refusal", err)
+	}
+	if len(client.CapturedProjectEnvCreations) != 0 {
+		t.Errorf("the value beside a refused key was written: %+v", client.CapturedProjectEnvCreations)
+	}
+}
+
 // witness: internal/ops/env_isolation.go | return strings.Join(append(rules, grant), " "), false, false → return grant, false, false
 func TestAdmitContainerToProjectEnv_ProjectNotAdmittingTheContainer_GainsItKeepingEveryOtherRule(t *testing.T) {
 	t.Parallel()

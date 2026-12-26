@@ -488,20 +488,28 @@ func envSet(
 	return &EnvSetResult{Process: lastProc, Stored: stored, Scope: EnvRequestScopeService, ServiceHostname: svc.Name}, nil
 }
 
-// setProjectEnvs upserts project-level env vars. The platform API only
-// exposes CREATE + DELETE, so existing keys are delete-then-created; new
-// keys are created directly. Returns the last process plus the full list
+// setProjectEnvs upserts project-level env vars: a person's key is deleted and
+// created again, a new one created, and one Zerops made with the project
+// (envIsolation) updated in place, since Zerops refuses to delete it. One it
+// does not let anybody change is refused before any pair is written. Returns the last process plus the full list
 // of stored pairs so the caller can verify what was written. addOnly is
 // envSet's.
 func setProjectEnvs(ctx context.Context, client platform.Client, projectID string, pairs []envPair, sensitiveOf func(key, value string) bool, addOnly bool) (*EnvSetResult, error) {
-	existingByKey := map[string]string{}
+	existingByKey := map[string]platform.ProjectEnvVar{}
 	if !addOnly {
 		existing, err := client.GetProjectEnv(ctx, projectID)
 		if err != nil {
 			return nil, err
 		}
 		for _, e := range existing {
-			existingByKey[e.Key] = e.ID
+			existingByKey[e.Key] = e
+		}
+	}
+	for _, p := range pairs {
+		if held, ok := existingByKey[p.Key]; ok && held.Type == platform.ProjectEnvSystem && !held.Editable {
+			return nil, platform.NewPlatformError(platform.ErrInvalidParameter,
+				fmt.Sprintf("%s is a value Zerops keeps for the project and nobody can change it, so nothing was changed", p.Key),
+				"Leave it out, or store the value under another name.")
 		}
 	}
 
@@ -510,8 +518,17 @@ func setProjectEnvs(ctx context.Context, client platform.Client, projectID strin
 
 	for _, p := range pairs {
 		replaced := false
-		if envID, ok := existingByKey[p.Key]; ok {
-			if _, delErr := client.DeleteProjectEnv(ctx, envID); delErr != nil {
+		if held, ok := existingByKey[p.Key]; ok {
+			if held.Type == platform.ProjectEnvSystem {
+				proc, err := client.UpdateProjectEnv(ctx, held.ID, p.Key, p.Value, held.Sensitive)
+				if err != nil {
+					return nil, err
+				}
+				lastProc = proc
+				stored = append(stored, StoredEnv{Key: p.Key, Value: p.Value, Replaced: true, Sensitive: held.Sensitive, Generated: p.generated})
+				continue
+			}
+			if _, delErr := client.DeleteProjectEnv(ctx, held.ID); delErr != nil {
 				return nil, delErr
 			}
 			replaced = true
