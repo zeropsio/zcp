@@ -1617,7 +1617,8 @@ func branchAdditions(ctx context.Context, comp groupRecipeComposition, head, pat
 // service each tier the Draft carries that service in, whoever wrote it there
 // (onDraft, the services it adds by tier path): a person is asked once for one piece
 // of work. Every other tier it proposes stays proposed, over main as it is
-// now, and one that keeps no tier adds nothing. Its line says so, "" when
+// now, and one that keeps no tier adds nothing. A service main reads itself
+// stays proposed in every tier. Its line says so, "" when
 // there is nothing to take out; a proposal a person or the agent edited stays.
 func withdrawCarriedProposal(ctx context.Context, comp groupRecipeComposition, onDraft map[string][]string) string {
 	open := openRecipeChange(comp.state)
@@ -1631,6 +1632,9 @@ func withdrawCarriedProposal(ctx context.Context, comp groupRecipeComposition, o
 		return ""
 	}
 	split, err := splitProposal(ctx, comp, open.Branch, hosts, onDraft)
+	if err == nil && len(split.carried) > 0 {
+		split, err = splitUnreadByMain(ctx, comp, open.Branch, hosts, onDraft)
+	}
 	if err == nil && len(split.carried) == 0 {
 		return ""
 	}
@@ -1649,6 +1653,20 @@ func withdrawCarriedProposal(ctx context.Context, comp groupRecipeComposition, o
 	}
 	return fmt.Sprintf("Change #%d of the recipe repository, which proposes %s by itself, no longer adds it to %s, where the Draft brings it, and still adds it to %s, where the Draft does not. Should the Draft close unmerged, zerops_workflow action=\"group-recipe\" service=%q proposes it in each again.",
 		open.Number, namedKeys(hosts), strings.Join(split.carried, ", "), strings.Join(tierTitles(split.kept), ", "), hosts[0])
+}
+
+// splitUnreadByMain is splitProposal with no tier given up of a service main
+// reads itself: that one waits for no Draft (managedOnDraft).
+func splitUnreadByMain(ctx context.Context, comp groupRecipeComposition, branch string, hosts []string, onDraft map[string][]string) (proposalSplit, error) {
+	names, mains, err := managedReads(ctx, comp)
+	if err != nil {
+		return proposalSplit{}, err
+	}
+	travels := make(map[string][]string, len(onDraft))
+	for path, adds := range onDraft {
+		travels[path] = slices.DeleteFunc(slices.Clone(adds), func(host string) bool { return names.mainReadsService(host, mains...) })
+	}
+	return splitProposal(ctx, comp, branch, hosts, travels)
 }
 
 // proposalSplit is a proposal of a service, at head, beside a Draft: the tiers

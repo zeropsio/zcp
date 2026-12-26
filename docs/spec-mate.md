@@ -2693,9 +2693,12 @@ How zcp does it:
   adds it to; only with no tier left does the proposal equal `main` and close. The answer names both. A
   tier given up does not come back by itself when the Draft closes or reads the service no more: the call for
   the service proposes it again, and leaves out each tier an open Draft still carries it in, unless `main`'s
-  code reads it. A tier zcp cannot write anew over `main` leaves the proposal whole, the answer naming it; so
-  does a proposal another hand-over moved meanwhile
+  code reads it. A service `main`'s code or tiers read waits for no Draft, so a hand-over withdraws its proposal in
+  no tier. A tier zcp cannot write anew over `main` leaves the proposal whole, the answer naming it; so
+  does a proposal another hand-over moved meanwhile. Named limit: a `service=` call planned before a hand-over's
+  withdrawal and pushed after it writes the withdrawn tier back; repeating the call corrects it
   (`TestDraftValues_DVProposalTier_ADraftTakesTheProposalOutOfItsOwnTiersAlone`,
+  `TestDraftValues_DVProposalMain_AServiceMainReadsStaysProposedInEveryTier`,
   `TestDraftValues_DVProposalKept_ATierZcpCannotWriteAgainKeepsTheProposalWhole`,
   `TestDraftValues_DVProposalMoved_AWriteFromAnOlderHeadIsRefused`,
   `TestGroupRecipeService_DVProposalAsked_ATierADraftCarriesIsNotProposedBesideIt`,

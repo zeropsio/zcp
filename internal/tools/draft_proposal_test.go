@@ -303,6 +303,28 @@ func TestDraftValues_DVProposalTier_ADraftTakesTheProposalOutOfItsOwnTiersAlone(
 	})
 }
 
+// witness: internal/tools/draft_values.go | return names.mainReadsService(host, mains...) }) → return false && names.mainReadsService(host, mains...) })
+func TestDraftValues_DVProposalMain_AServiceMainReadsStaysProposedInEveryTier(t *testing.T) {
+	t.Parallel()
+	requireGitForLab(t)
+	for _, repo := range []string{"appdev", "webdev"} {
+		t.Run("main of "+repo+" reads it", func(t *testing.T) {
+			t.Parallel()
+			client := recipeReconcileClient(labCache())
+			lab, proposal := proposedCacheLab(t, client)
+			lab.hq.landOnMain(repo, map[string]string{"zerops.yaml": labZeropsYAMLReading("cache_hostname")})
+			lab.cacheByHand("words", []string{stageTier})
+			lab.draftOnBranch("words", map[string]string{"words.js": "one\n"})
+			lab.joinRecipe("words")
+			before := lab.hq.recipeFiles(proposal)
+			answer := lab.handOverWith(client).Message
+			if lab.cacheAdded("words") != tierNames(stageTier) || !maps.Equal(lab.hq.recipeFiles(proposal), before) || strings.Contains(answer, "by itself") {
+				t.Errorf("the proposal adds the cache to %q, want it left whole (said %q)", lab.cacheAdded(proposal), answer)
+			}
+		})
+	}
+}
+
 // witness: internal/tools/draft_values.go | return split, refused → return split, nil
 func TestDraftValues_DVProposalKept_ATierZcpCannotWriteAgainKeepsTheProposalWhole(t *testing.T) {
 	t.Parallel()
