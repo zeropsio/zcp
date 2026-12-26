@@ -285,20 +285,26 @@ func intoEndsMerge(places []ops.LeaseStartPlace) bool {
 }
 
 // placedCardActions tells the agent what to say beside the card and how each
-// answer acquires in one call (LP-PLACE-ANSWERS): the first card already says
-// that adding work to a Draft set to merge ends its merge wish, so into works
-// on that Draft's branch and asks nothing again; a card waiting on a Draft's
-// Accept hands that Draft over first.
+// answer acquires in one call (LP-PLACE-ANSWERS): a card that says adding work
+// to a Draft ends its merge wish asks nothing again; any other Draft's into is
+// placed again, which asks when the person pressed Merge since the card
+// (LP-PLACE-HELD). A card waiting on a Draft's Accept hands that Draft over first.
 func placedCardActions(offer *ops.LeaseStartOffer) string {
 	answers := `When the answer is main, acquire with base="main". For change:<number>@<version>, acquire with base={"change":number,"version":version}; the version is the one in the answer, which can be newer than the one listed.`
 	var first, into string
+	work := "its name in a few words"
+	if offer.Ask != nil && offer.Ask.Work != "" {
+		work = offer.Ask.Work
+	}
 	for _, p := range offer.Places {
 		switch {
 		case p.Place == placeInto:
-			into += fmt.Sprintf(" For into:%d, work on #%d's branch %q (the lease that holds it, or acquire branch=%q with no place).", p.Change, p.Change, p.Branch, p.Branch)
 			if p.SetToMerge {
+				into += fmt.Sprintf(" For into:%d, work on #%d's branch %q (the lease that holds it, or acquire branch=%q with no place).", p.Change, p.Change, p.Branch, p.Branch)
 				first += fmt.Sprintf("#%d is set to merge, so adding this work to it ends that wish and the person accepts #%d again. ", p.Change, p.Change)
+				continue
 			}
+			into += fmt.Sprintf(" For into:%d, acquire branch=%q with place={\"grouping\":\"same-draft:%d\",\"needs\":\"none\",\"work\":%q} first, also when a lease holds that branch: it asks again if #%d was set to merge since this card.", p.Change, p.Branch, p.Change, work, p.Change)
 		case p.Place == placeOn && p.Version == 0:
 			first += fmt.Sprintf("This work needs #%d's code, which no Accepted version holds yet. Finish #%d and hand it over now if it is not handed over (%s), so the person can accept it: accept #%d first and this work starts as its own Draft on it, or it goes into #%d. ", p.Change, p.Change, workflow.HandoverCall("", p.Branch, ""), p.Change, p.Change)
 		}

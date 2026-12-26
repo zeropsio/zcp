@@ -48,7 +48,9 @@ func TestLeaseStart_LPPlaceInput_ReadsGroupingNeedsAndWork(t *testing.T) {
 // for the old one; a card waiting on a Draft hands it over first and tells
 // the person to accept it first; whatever the card asks for, a Draft in it
 // that is set to merge says the added work ends that wish, and into works on
-// that Draft's branch in one call.
+// that Draft's branch in one call. Into any other Draft names the place again,
+// so a Merge the person pressed since the card is asked about.
+// witness: internal/tools/lease.go | if p.SetToMerge { → if true {
 // witness: internal/tools/lease.go | if p.SetToMerge { → if false {
 // witness: internal/tools/lease.go | case p.Place == placeOn && p.Version == 0: → case false:
 func TestLeaseStart_LPPlaceAnswers_IntoAndCards(t *testing.T) {
@@ -61,7 +63,7 @@ func TestLeaseStart_LPPlaceAnswers_IntoAndCards(t *testing.T) {
 	}
 	needs := resultText(t, leaseStartOffer(&ops.LeaseStartOffer{Repo: "web", Ask: &ops.LeaseStartAsk{Reason: ops.StartNothingInCommon, Work: "Order page"},
 		Why: ops.PlaceWhyNeeds, Places: []ops.LeaseStartPlace{{Place: "into", Change: 3, Branch: "cake"}, {Place: "on", Change: 3}}}))
-	for _, want := range []string{`"why":"needs"`, `{"place":"on","change":3}`, "hand it over now", "accept #3 first", "End your turn", `acquire branch=\"cake\" with no place`} {
+	for _, want := range []string{`"why":"needs"`, `{"place":"on","change":3}`, "hand it over now", "accept #3 first", "End your turn", `acquire branch=\"cake\" with place={\"grouping\":\"same-draft:3\",\"needs\":\"none\",\"work\":\"Order page\"}`} {
 		if !strings.Contains(needs, want) {
 			t.Errorf("needs card %s lacks %s", needs, want)
 		}
@@ -78,7 +80,7 @@ func TestLeaseStart_LPPlaceAnswers_IntoAndCards(t *testing.T) {
 	}
 	mixed := resultText(t, leaseStartOffer(&ops.LeaseStartOffer{Repo: "web", Ask: &ops.LeaseStartAsk{Reason: ops.StartNothingInCommon, Work: "Order page"},
 		Why: ops.PlaceWhySameFiles, Places: []ops.LeaseStartPlace{{Place: "into", Change: 3, Branch: "cake", SetToMerge: true}, {Place: "into", Change: 4, Branch: "pie"}}}))
-	for _, want := range []string{`"why":"same-files"`, "#3 is set to merge", `acquire branch=\"pie\" with no place`} {
+	for _, want := range []string{`"why":"same-files"`, "#3 is set to merge", `acquire branch=\"cake\" with no place`, `acquire branch=\"pie\" with place={\"grouping\":\"same-draft:4\"`} {
 		if !strings.Contains(mixed, want) {
 			t.Errorf("card with one Draft set to merge %s lacks %s", mixed, want)
 		}
