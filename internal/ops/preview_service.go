@@ -188,16 +188,6 @@ func importOneService(ctx context.Context, client platform.Client, projectID str
 	if err != nil {
 		return fmt.Errorf("import %s: %w", hostname, err)
 	}
-	if len(result.ServiceErrors) > 0 {
-		said := make([]string, 0, len(result.ServiceErrors))
-		for _, e := range result.ServiceErrors {
-			said = append(said, fmt.Sprintf("%s (%s)", e.Message, e.Code))
-		}
-		refused := platform.NewPlatformError(platform.ErrInvalidImportYml,
-			fmt.Sprintf("Zerops refused the import of %s: %s", hostname, strings.Join(said, "; ")), "")
-		refused.APICode = result.ServiceErrors[0].Code // Zerops's own answer: a refusal, never a wait
-		return refused
-	}
 	return waitPreviewImport(ctx, client, hostname, result.Processes)
 }
 

@@ -472,7 +472,7 @@ func TestNextMainStep_MRStep_EachThingSeenHasOneNextStep(t *testing.T) {
 		{mainUnread, [4]mainStep{mainAskAgain, mainAskAgain, mainAskAgain, mainAskAgain}},
 		{mainRuns, [4]mainStep{mainKeep, mainOpen, mainRestart, mainRestart}},
 		{mainBuilds, [4]mainStep{mainFollow, mainFollow, mainFollow, mainFollow}},
-		{mainEnded, [4]mainStep{mainLeave, mainLeave, mainLeave, mainLeave}},
+		{mainEnded, [4]mainStep{mainLeave, mainLeave, mainDeploy, mainDeploy}},
 		{mainOther, [4]mainStep{mainDeploy, mainDeploy, mainDeploy, mainDeploy}},
 		{mainNone, [4]mainStep{mainKeep, mainKeep, mainKeep, mainKeep}},
 	} {

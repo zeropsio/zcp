@@ -19,7 +19,8 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// witness: internal/tools/preview_pass.go | gained: s.svc.IsLive() && s.gained.has(s.svc.Name), → gained: false,
+// witness: internal/tools/preview_pass.go | gained: s.gained.has(s.svc.Name), → gained: false,
+// witness: internal/tools/preview_pass.go | if !born && !at.gained { → if !born {
 // witness: internal/tools/tier_values.go | mains.String() == v.mains { → mains.String() == "" {
 // witness: internal/tools/preview_pass.go | added, err := values.bring( → added, _ := values.bring(
 // witness: internal/tools/standup.go | gainingClient{d.batch.client, gainedIn(d.batch.stateDir), slices.Collect(maps.Keys(live))} → gainingClient{d.batch.client, gainedIn(d.batch.stateDir), slices.Collect(maps.Keys(live))[:0]}
@@ -42,14 +43,19 @@ func TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode(t *testing.T
 		wantRestarts int
 		wantDeploy   bool
 		standup      bool // it adds a new part and the variable first
+		failed       bool // main's build failed on the stage, runs "" for its first
 	}{
-		{"main's code not here yet: a secret and a link, then the deploy", tier(secret, link), older, "ACTIVE", nil, 2, 0, true, false},
-		{"main's code runs already: one restart for both", tier(secret, link), main, "ACTIVE", nil, 2, 1, false, false},
-		{"main's code runs already: a secret of the project alone", tier(secret, ""), main, "ACTIVE", nil, 1, 1, false, false},
-		{"main's code runs already: the stand-up of a new part added the secret", tier(secret, "") + "  - hostname: shoppool\n    type: swarm@1\n", main, "ACTIVE", nil, 1, 1, false, true},
-		{"a stage that sleeps starts with it", tier("", link), main, "STOPPED", nil, 1, 0, false, false},
-		{"nothing lacking", tier("", ""), main, "ACTIVE", nil, 0, 0, false, false},
-		{"Zerops refuses the secret: main waits", tier(secret, ""), older, "ACTIVE", errors.New("refused"), 0, 0, false, false},
+		{"main's code not here yet: a secret and a link, then the deploy", tier(secret, link), older, "ACTIVE", nil, 2, 0, true, false, false},
+		{"main's code runs already: one restart for both", tier(secret, link), main, "ACTIVE", nil, 2, 1, false, false, false},
+		{"main's code runs already: a secret of the project alone", tier(secret, ""), main, "ACTIVE", nil, 1, 1, false, false, false},
+		{"main's code runs already: the stand-up of a new part added the secret", tier(secret, "") + "  - hostname: shoppool\n    type: swarm@1\n", main, "ACTIVE", nil, 1, 1, false, true, false},
+		{"a stage that sleeps starts with it", tier("", link), main, "STOPPED", nil, 1, 0, false, false, false},
+		{"main failed here for the lack of the secret: it is built once more", tier(secret, ""), older, "ACTIVE", nil, 1, 0, true, false, true},
+		{"main failed here for another reason", tier("", ""), older, "ACTIVE", nil, 0, 0, false, false, true},
+		{"the stage's first build failed for the lack of the secret", tier(secret, ""), "", "READY_TO_DEPLOY", nil, 1, 0, true, false, true},
+		{"a stage waiting for its first build is the stand-up's", tier(secret, ""), "", "READY_TO_DEPLOY", nil, 1, 0, false, false, false},
+		{"nothing lacking", tier("", ""), main, "ACTIVE", nil, 0, 0, false, false, false},
+		{"Zerops refuses the secret: main waits", tier(secret, ""), older, "ACTIVE", errors.New("refused"), 0, 0, false, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -57,6 +63,12 @@ func TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode(t *testing.T
 				svc := runsTestService("apistage", 3000, "v-1")
 				svc.ProjectID, svc.Status = "project", platform.ReadServiceStatus(tc.status)
 				versions := []platform.AppVersionEvent{{ID: "v-1", ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + tc.runs}}
+				if tc.runs == "" {
+					svc.ActiveAppVersion, versions = nil, nil
+				}
+				if tc.failed {
+					versions = append(versions, platform.AppVersionEvent{ID: "v-2", ServiceStackID: svc.ID, Status: platform.BuildStatusBuildFailed.Status(), Name: "zcp " + main})
+				}
 				mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithServices([]platform.ServiceStack{svc}).
 					WithServiceAppVersions(svc.ID, versions).WithAppVersionEvents(versions).
 					WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusFinished}).
@@ -109,9 +121,12 @@ func TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode(t *testing.T
 				if tc.refused != nil {
 					return
 				}
-				previewMainsPass(t.Context(), d, read, &values, nil)
+				next := previewMainsPass(t.Context(), d, read, &values, nil).lines
 				if got := mock.CallCount("RestartService"); reads != 1 || got != tc.wantRestarts {
 					t.Errorf("the next read of the same main read the tier %d times and restarted %d times, want once and %d", reads, got, tc.wantRestarts)
+				}
+				if tc.failed && slices.ContainsFunc(next, func(line string) bool { return strings.HasPrefix(line, "could not deploy main") }) {
+					t.Errorf("the next read of the same main built the failed main again: %q", next)
 				}
 			})
 		})

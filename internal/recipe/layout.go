@@ -82,7 +82,7 @@ type Tier struct {
 	// whose values are the Mate's own. Composed upstream with ImportYAML; the
 	// tier's header says them too.
 	ToSet []Unset
-	// Links are the variables the tier leaves out and asks nobody for: each
+	// Links are the variables the tier writes empty and asks nobody for: each
 	// holds the public address of Names, which only the Mate runs. Composed
 	// upstream with ImportYAML; no file carries it.
 	Links []Unset

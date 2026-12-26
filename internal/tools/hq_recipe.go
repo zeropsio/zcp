@@ -473,7 +473,7 @@ type groupRecipeComposition struct {
 	// (recipe.Tier.ToSet).
 	tierToSet map[string][]recipe.Unset
 	// tierLinks is, by tier import file, the links to a page of the Mate's own
-	// it leaves out (recipe.Tier.Links).
+	// it leaves empty (recipe.Tier.Links).
 	tierLinks map[string][]recipe.Unset
 	// tierWithout is, by tier import file, what the tier leaves of a value
 	// main already holds (recipe.Tier.Without).

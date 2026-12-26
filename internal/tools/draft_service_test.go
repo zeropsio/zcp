@@ -230,8 +230,8 @@ func TestDraftValues_DVDeclined_AValueAPersonDeclinedLeavesTheDraftOnceDeleted(t
 	}
 }
 
-// witness: internal/tools/hq_recipe_managed.go | if branch == "" || names.mainReadsService(host, mains...) { → if true {
-// witness: internal/tools/hq_recipe_managed.go | if !names.mainReadsService(m.Hostname, mains...) { → if false {
+// witness: internal/tools/hq_recipe_managed.go | if branch == "" || names.mainReadsService(host, mains...) { → if branch == "" || true || names.mainReadsService(host, mains...) {
+// witness: internal/tools/hq_recipe_managed.go | if !names.mainReadsService(m.Hostname, mains...) { → if false && !names.mainReadsService(m.Hostname, mains...) {
 func TestGroupRecipeService_DVOneWay_AServiceADraftReadsIsNoChangeOfItsOwn(t *testing.T) {
 	t.Parallel()
 	lab, client, _ := draftServiceLab(t)
@@ -322,16 +322,21 @@ func TestAppPropose_DVSecretRepo_AServicesSecretFollowsTheCodeOfItsOwnRepository
 	}
 }
 
-// witness: internal/tools/hq_recipe_required.go | return !bundle.TierListsService(body, u.Host) || names.at(tier.ImportPath(), u.Host).brings(u.Key) → return false
+// witness: internal/tools/hq_recipe_required.go | return !bundle.TierListsService(body, u.Host) || → return false && !bundle.TierListsService(body, u.Host) || false &&
 // witness: internal/tools/hq_recipe_required.go | return !bundle.TierHoldsValue(body, "", u.Key) → return false
+// witness: internal/tools/hq_recipe_required.go | u.Names == "" && bundle.TierGivesValue(body, u.Host, u.Key) → false
+// witness: internal/tools/hq_recipe_required.go | u.Names == "" && bundle → bundle
 func TestGroupRecipe_DVToSet_APersonIsAskedForMainsValuesAlone(t *testing.T) {
 	t.Parallel()
 	lab, client := draftValuesLab(t)
 	stage := recipe.Tier{Index: 3, Title: "Stage", ToSet: []recipe.Unset{
 		{Key: "MAINS"}, {Key: "DRAFTS"}, {Host: "app", Key: "SMTP_PASSWORD"}, {Host: "app", Key: "STRIPE_KEY"}, {Host: "app", Key: "MAIL_TOKEN"}, {Host: "app", Key: "SIGNING_KEY"}, {Host: "cache", Key: "CACHE_TOKEN"},
+		{Key: "DRAWN"}, {Host: "app", Key: "OWN_DRAWN"}, {Key: "MAIL_HOST", Names: "mailpit"},
 	}}
 	body := lab.hq.recipeFiles("main")[stage.ImportPath()]
-	lab.hq.landOnMain(hq.RecipeRepo, map[string]string{stage.ImportPath(): strings.Replace(body, "services:\n", "  vault:\n    MAINS: \"\"\nservices:\n", 1)})
+	lab.hq.landOnMain(hq.RecipeRepo, map[string]string{stage.ImportPath(): strings.NewReplacer(
+		"services:\n", "  vault:\n    MAINS: \"\"\n    DRAWN: {value: <@generateRandomString(<24>)>, sensitive: true}\n    MAIL_HOST: mailpit\nservices:\n",
+		"hostname: app\n", "hostname: app\n    vault:\n      OWN_DRAWN: <@generateRandomString(<24>)>\n").Replace(body)})
 	lab.hq.landOnMain("appdev", map[string]string{"names.js": "const MAIL_TOKEN = \"mail\"\nsign(process.env.SIGNING_KEY)\n"})
 	lab.pushBranch("words", map[string]string{"index.js": "send(process.env.SMTP_PASSWORD, process.env.DRAFTS, process.env.MAIL_TOKEN, process.env.SIGNING_KEY)\n"})
 	if _, text, isError := lab.openChangeFrom("words", "Send the words"); isError {
@@ -353,7 +358,7 @@ func TestGroupRecipe_DVToSet_APersonIsAskedForMainsValuesAlone(t *testing.T) {
 	for _, u := range got.Tiers[0].ToSet {
 		keys = append(keys, u.Key)
 	}
-	if want := []string{"MAINS", "STRIPE_KEY", "SIGNING_KEY"}; !slices.Equal(keys, want) {
-		t.Errorf("asked for %q, want %q: a Draft's come with its merge", keys, want)
+	if want := []string{"MAINS", "STRIPE_KEY", "SIGNING_KEY", "MAIL_HOST"}; !slices.Equal(keys, want) {
+		t.Errorf("asked for %q, want %q: a Draft's come with its merge, and Zerops draws what main's tier generates", keys, want)
 	}
 }

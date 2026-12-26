@@ -189,9 +189,11 @@ func TestPlanNewPart_NPNoLease_APlanWithNoLeaseGoesOnTheMatesDefaultChange(t *te
 
 // NP-OWN-DRAFT — A plan of a conversation holding no lease never joins an
 // open Draft of other work: its parts get a Draft of their own, cut from
-// main, on a branch named after the first of them that nothing stands on, and
-// the same plan sent again, by any conversation, finds that Draft; a part the
-// same conversation plans next goes onto the Draft it opened.
+// main, on a branch named after the first of them and this Mate's project that
+// nothing stands on, and the same plan sent again, by any conversation, finds
+// that Draft; a part the same conversation plans next goes onto the Draft it
+// opened.
+// witness: internal/tools/pooled_draft.go | own := base + "-" + shortProject(b.d.batch.projectID) → own := base
 // witness: internal/tools/pooled_draft.go | 	if len(open) == 0 { → 	if true {
 // witness: internal/tools/pooled_draft.go | 		if !left { → 		if !left || n > 0 {
 // witness: internal/tools/pooled_draft.go | c.Title != nil && *c.Title == title → false
@@ -205,15 +207,15 @@ func TestPlanNewPart_NPOwnDraft_ANewConversationsPartNeverJoinsAnUnrelatedDraft(
 	lab.snapshotMate(t.Context())
 	before := lab.refHead("app", "refs/heads/"+unrelated)
 	// A closed Draft of an earlier try left its branch.
-	lab.hq.git(t.Context(), lab.hq.repoDir(labApp, "app"), "update-ref", "refs/heads/add-site", lab.refHead("app", "refs/heads/main"))
+	lab.hq.git(t.Context(), lab.hq.repoDir(labApp, "app"), "update-ref", "refs/heads/add-site-pmate", lab.refHead("app", "refs/heads/main"))
 
 	if err := lab.plan(); err != nil {
 		t.Fatalf("plan: %v", err)
 	}
 
 	d := lab.birth.draft
-	if d == nil || d.branch != "add-site-2" || !strings.Contains(d.words(), "apart from #1") {
-		t.Fatalf("draft = %+v, want one of its own on add-site-2, said apart from #1", d)
+	if d == nil || d.branch != "add-site-pmate-2" || !strings.Contains(d.words(), "apart from #1") {
+		t.Fatalf("draft = %+v, want one of its own on add-site-pmate-2, said apart from #1", d)
 	}
 	if got := lab.refHead("app", "refs/heads/"+unrelated); got != before {
 		t.Errorf("the unrelated Draft moved from %s to %s", before, got)
@@ -274,16 +276,16 @@ func TestPlanNewPart_NPOwnDraftName_ANameHeldElsewhereIsPassed(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, false)
 	lab.hq.openUnrelated(t)
-	lab.hq.openElsewhere("web", "add-site")
-	lab.hq.openForAnotherMate("app", "add-site-2")
+	lab.hq.openElsewhere("web", "add-site-pmate")
+	lab.hq.openForAnotherMate("app", "add-site-pmate-2")
 	lab.snapshotMate(t.Context())
 
 	if err := lab.plan(); err != nil {
 		t.Fatalf("plan: %v", err)
 	}
 
-	if d := lab.birth.draft; d == nil || d.branch != "add-site-3" || d.number == 2 {
-		t.Fatalf("draft = %+v, want one of its own on add-site-3", d)
+	if d := lab.birth.draft; d == nil || d.branch != "add-site-pmate-3" || d.number == 2 {
+		t.Fatalf("draft = %+v, want one of its own on add-site-pmate-3", d)
 	}
 }
 
@@ -303,8 +305,8 @@ func TestPlanNewPart_NPOwnDraftRepair_MainsBrokenPoolIsNotFixedOnOtherWork(t *te
 	for range 2 {
 		err := lab.plan()
 		var refusal *platform.PlatformError
-		if !errors.As(err, &refusal) || !strings.Contains(refusal.Suggestion, "git push origin add-site") {
-			t.Fatalf("plan = %+v, want the fix named on the parts' own branch add-site", err)
+		if !errors.As(err, &refusal) || !strings.Contains(refusal.Suggestion, "git push origin add-site-pmate") {
+			t.Fatalf("plan = %+v, want the fix named on the parts' own branch add-site-pmate", err)
 		}
 		lab.snapshotMate(t.Context())
 	}

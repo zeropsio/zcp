@@ -769,6 +769,21 @@ func TierHoldsValue(body, host, key string) bool {
 	return holds
 }
 
+// TierGivesValue is whether a tier file's service host, its project for "",
+// gives key a value in its vault, a generator among them; one left empty
+// waits for a person.
+func TierGivesValue(body, host, key string) bool {
+	vault := tierVaults(body)[host]
+	if host == "" {
+		vault = tierProjectVault(body)
+	}
+	value := vault[key]
+	if entry, ok := value.(map[string]any); ok {
+		value = entry["value"]
+	}
+	return value != nil && value != ""
+}
+
 // TierVaultValue is the entry a tier file's service host, its project for "",
 // sets key to in its vault, "" when it sets none.
 func TierVaultValue(body, host, key string) string {

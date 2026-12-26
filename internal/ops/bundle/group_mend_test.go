@@ -7,8 +7,8 @@ import (
 )
 
 // witness: internal/ops/bundle/group_mend.go | 		delete(tier.absent, host) → 		_ = host
-// witness: internal/ops/bundle/group_mend.go | sensitive: sensitive || rest == ""} → sensitive: sensitive}
-// witness: internal/ops/bundle/group_mend.go | if mend.Rest || host == "" && !public { → if mend.Rest {
+// witness: internal/ops/bundle/group_mend.go | (sensitive || rest == "")}} → sensitive}}
+// witness: internal/ops/bundle/group_mend.go | if mend.Rest || host == "" || public { → if mend.Rest || public {
 func TestTierMends_GSMend_AValueMainHoldsIsLeftAsTheComposerWouldLeaveIt(t *testing.T) {
 	t.Parallel()
 	const services = "services:\n  - hostname: api\n    type: nodejs@22\n    vault:\n"
@@ -43,5 +43,32 @@ func TestTierMends_GSMend_AValueMainHoldsIsLeftAsTheComposerWouldLeaveIt(t *test
 	slices.Sort(keys)
 	if body != after+cache || !reflect.DeepEqual(keys, []string{"HOSTS", "LINKS", "OWN", "PAIR", "SMTP_HOST"}) {
 		t.Errorf("mended %q to\n%s\nwant\n%s", keys, body, after+cache)
+	}
+}
+
+// witness: internal/ops/bundle/group_mend.go | host == "" || public { → host == "" {
+// witness: internal/ops/bundle/group_mend.go | sensitive: !public && → sensitive: true ||
+func TestTierMends_GSMendLink_ALinkToTheMatesOwnPageIsLeftEmpty(t *testing.T) {
+	t.Parallel()
+	const held = "project:\n  vault:\n    INBOX_URL: {value: https://mailpit.example, sensitive: true}\nservices:\n  - hostname: api\n    type: nodejs@22\n    vault:\n      INBOX_URL: https://mailpit.example\n"
+	const want = "project:\n  vault:\n    INBOX_URL: \"\"\nservices:\n  - hostname: api\n    type: nodejs@22\n    vault:\n      INBOX_URL: \"\"\n"
+	without := func(value string, _ []string) (rest, names string, public bool) {
+		if value == "" {
+			return "", "", false
+		}
+		return "", "mailpit", true
+	}
+	mends, err := TierMends(held, without)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := held
+	for _, mend := range mends {
+		if body, err = mend.In(body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if body != want {
+		t.Errorf("mended to\n%s\nwant\n%s", body, want)
 	}
 }

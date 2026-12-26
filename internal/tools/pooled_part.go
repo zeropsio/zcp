@@ -1866,19 +1866,6 @@ func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart, d
 	if err != nil {
 		return fmt.Errorf("import %s: %w", strings.Join(names, ", "), err)
 	}
-	if len(result.ServiceErrors) > 0 {
-		said := make([]string, 0, len(result.ServiceErrors))
-		for _, e := range result.ServiceErrors {
-			message := e.Message
-			if words := platform.APIMetaWords(e.Meta); words != "" {
-				message += " (" + words + ")"
-			}
-			said = append(said, fmt.Sprintf("%s: %s (%s)", e.Service, message, e.Code))
-		}
-		return platform.NewPlatformError(platform.ErrInvalidImportYml,
-			fmt.Sprintf("The platform did not create every service of the import of %s: %s.", strings.Join(names, ", "), strings.Join(said, "; ")),
-			"The repository and its main stay. Fix what the platform names, then send the same plan again; it continues from here.")
-	}
 	if b.imported != nil {
 		b.imported(result.Processes)
 	}

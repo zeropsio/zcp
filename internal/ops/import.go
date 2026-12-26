@@ -18,27 +18,14 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
-// ServiceImportError represents an error for a specific service during import.
-// Meta carries server-sent field-level detail for this service's rejection
-// (same shape as PlatformError.APIMeta — see internal/platform/errors.go).
-// When non-nil the LLM reads apiMeta[].metadata for the failing fields
-// instead of guessing from the generic Message.
-type ServiceImportError struct {
-	Service string                 `json:"service"`
-	Code    string                 `json:"code"`
-	Message string                 `json:"message"`
-	Meta    []platform.APIMetaItem `json:"meta,omitempty"`
-}
-
 // ImportResult is returned after a successful API import.
 type ImportResult struct {
-	ProjectID     string                `json:"projectId"`
-	ProjectName   string                `json:"projectName"`
-	Processes     []ImportProcessOutput `json:"processes"`
-	ServiceErrors []ServiceImportError  `json:"serviceErrors,omitempty"`
-	Warnings      []string              `json:"warnings,omitempty"`
-	Summary       string                `json:"summary,omitempty"`
-	NextActions   string                `json:"nextActions,omitempty"`
+	ProjectID   string                `json:"projectId"`
+	ProjectName string                `json:"projectName"`
+	Processes   []ImportProcessOutput `json:"processes"`
+	Warnings    []string              `json:"warnings,omitempty"`
+	Summary     string                `json:"summary,omitempty"`
+	NextActions string                `json:"nextActions,omitempty"`
 	// ProjectEnvsSet lists the keys applied from an inline project.vault or project.envVariables
 	// block (Fix B1), sorted for deterministic output. Empty when the import
 	// YAML carried no project: block.
@@ -254,7 +241,7 @@ func Import(
 
 // writeCreatedPoolBearers writes, on zcp's service selfID, the bearer
 // reference of each pool out created: a pool-typed service of doc with a
-// process of its own and no service error. A write that fails is a warning
+// process of its own. A write that fails is a warning
 // naming the variable; the pool's leases are refused until zcp's next start
 // writes it. selfID "" writes nothing.
 func writeCreatedPoolBearers(ctx context.Context, client platform.Client, selfID string, doc map[string]any, out *ImportResult) {

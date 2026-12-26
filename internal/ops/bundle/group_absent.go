@@ -22,7 +22,9 @@ import (
 //
 // A value that is nothing but the public address of what only this Mate runs is
 // the exception that asks for nothing: a link to a page of the Mate's own (the
-// mail catcher's inbox), which no other environment has. It is left out and said.
+// mail catcher's inbox), which no other environment has. It is written empty and
+// no secret, and said: HQ asks a person for a key the released code reads and
+// no file holds.
 //
 // A service a step of the Mate's brings back (recipe.Tier.LeftOut) is no such
 // one: its value is right again with it.
@@ -86,7 +88,7 @@ func (w vaultWriter) without(value string) (rest, names string, public bool) {
 	return strings.TrimSpace(strings.Join(kept, ",")), "", false
 }
 
-// leftPublic records that the tier leaves out key, whose value is the public
+// leftPublic records that the tier leaves key empty, whose value is the public
 // address of host (recipe.Tier.Links) — once, on the write that renders the tier.
 func (w vaultWriter) leftPublic(key, host string) {
 	if !w.tier.collecting {
@@ -94,12 +96,12 @@ func (w vaultWriter) leftPublic(key, host string) {
 	}
 }
 
-// linkWarnings says each variable the tier left out for being a link to a page
+// linkWarnings says each variable the tier left empty for being a link to a page
 // of the Mate's own (leftPublic).
 func (t *tierAddresses) linkWarnings() []string {
 	said := make([]string, 0, len(t.linked))
 	for _, u := range t.linked {
-		said = append(said, fmt.Sprintf("%s leaves %s out of %s: its value is the public address of %q in the Mate's own project, a service this environment does not run. If the app needs an address there, set it on that environment",
+		said = append(said, fmt.Sprintf("%s leaves %s empty in %s: its value is the public address of %q in the Mate's own project, a service this environment does not run. If the app needs an address there, set it on that environment",
 			t.title, u.key, cmp.Or(u.owner, "the project"), u.names))
 	}
 	return said

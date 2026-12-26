@@ -167,7 +167,11 @@ func composeGroupRecipeInputs(
 		if err = cmp.Or(devEnvsErr, stagesErr, err); err != nil {
 			return bundle.GroupRecipeInputs{}, nil, err
 		}
-		giveStageCalls(stages, m, metas, live, yamlBody, dev.setup, project.SubdomainHost)
+		drafted, err := pass.draftOfUnborn(ctx, m, live)
+		if err != nil {
+			return bundle.GroupRecipeInputs{}, nil, err
+		}
+		giveStageCalls(stages, m, metas, live, []string{drafted, yamlBody}, dev.setup, project.SubdomainHost)
 		for i, stage := range m.Stages {
 			if stages[i].SubdomainEnabled, stages[i].SubdomainClosed, err = groupStageOpen(ctx, client, projectID, stateDir, m, stage, dev, live, yamlBody); err != nil {
 				return bundle.GroupRecipeInputs{}, nil, err
@@ -421,6 +425,20 @@ func (p recipeMainsOfPass) forPart(ctx context.Context, m *workflow.ServiceMeta,
 		return p, fmt.Errorf("whether the Draft declares the setup of %s cannot be told: %w", m.Hostname, err)
 	}
 	return recipeMainsOfPass{read: p.read, setups: map[string]recipeMainRead{m.HQ.Repo: {setup: setup}}}, nil
+}
+
+// draftOfUnborn is the zerops.yaml the Draft being handed over brings the wired
+// pair m's repository, whose calls a stage the project does not run yet is
+// created with; "" for a pass, and for a pair whose stages all run.
+func (p recipeMainsOfPass) draftOfUnborn(ctx context.Context, m *workflow.ServiceMeta, live map[string]ops.ServiceInfo) (string, error) {
+	if p.draft == nil || !slices.ContainsFunc(m.Stages, func(at topology.StageRef) bool { _, running := live[at.Hostname]; return !running }) {
+		return "", nil
+	}
+	setup, err := p.draft(ctx, m.HQ.Repo)
+	if err != nil {
+		return "", fmt.Errorf("what the Draft gives the stage of %s cannot be told: %w", m.Hostname, err)
+	}
+	return setup.ZeropsYAML, nil
 }
 
 // groupRecipePartOffMain says why the dev pool keying the wired pair m is

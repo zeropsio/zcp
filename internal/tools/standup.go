@@ -712,20 +712,8 @@ func (d standupDeps) importAbsentParts(ctx context.Context, src standupSource, p
 			continue
 		}
 		progress.say("importing " + strings.Join(absent, ", ") + " from the tier: this project lacks them")
-		result, err := ops.Import(ctx, d.batch.client, d.batch.projectID, content, "", false, bearerService(d.batch.rtInfo))
-		switch {
-		case err != nil:
+		if _, err := ops.Import(ctx, d.batch.client, d.batch.projectID, content, "", false, bearerService(d.batch.rtInfo)); err != nil {
 			refuse(platform.ClassOf(err), fmt.Sprintf("the import of %s from the tier failed: %s", strings.Join(absent, ", "), platform.WordsOf(err)))
-		case len(result.ServiceErrors) > 0:
-			said := make([]string, 0, len(result.ServiceErrors))
-			for _, e := range result.ServiceErrors {
-				message := e.Message
-				if words := platform.APIMetaWords(e.Meta); words != "" {
-					message += " (" + words + ")"
-				}
-				said = append(said, fmt.Sprintf("%s: %s (%s)", e.Service, message, e.Code))
-			}
-			refuse(platform.ClassRefused, fmt.Sprintf("the platform refused the import of %s from the tier: %s", strings.Join(absent, ", "), strings.Join(said, "; ")))
 		}
 	}
 }

@@ -10,11 +10,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/platform/watch"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -28,6 +30,10 @@ import (
 // tierServicesFile keeps, beside the other records of HQ's state, the managed
 // services of the tier this Mate last took.
 const tierServicesFile = "tier-services.json"
+
+// tierServiceWait bounds the wait for a service another run or an earlier try
+// created.
+const tierServiceWait = 5 * time.Minute
 
 // tierManagedServices are the managed services a tier lists, a code volume
 // left out: zcp sets up none (docs/spec-mate.md §2.8a.4a).
@@ -54,6 +60,8 @@ func tierManagedServices(tierYAML string) ([]string, error) {
 
 // addTierServices creates the managed services the tier gained since this Mate
 // last took it and the project lacks, waits until they run, and names them.
+// The stand-up and the pass over main's previews may do so at once: a service
+// the other one created is waited for like its own.
 // The first tier a Mate takes is the one it was made from, or the one it stood
 // at when zcp began to keep this record: it creates none. A Mate that saw its
 // application without a recipe has a record already (standsOnNoTier).
@@ -81,22 +89,50 @@ func addTierServices(ctx context.Context, client platform.Client, projectID, sta
 	if err != nil {
 		return nil, fmt.Errorf("read the project's services: %w", err)
 	}
-	gained := slices.DeleteFunc(slices.Clone(listed), func(host string) bool {
-		return slices.Contains(taken, host) || slices.ContainsFunc(live, func(svc platform.ServiceStack) bool { return svc.Name == host })
-	})
-	if len(gained) > 0 {
-		if err := importTierServices(ctx, client, projectID, bearerOn, tierYAML, gained); err != nil {
-			return nil, fmt.Errorf("create %s: %w", strings.Join(gained, ", "), err)
+	lacks := func() []string {
+		return slices.DeleteFunc(slices.Clone(listed), func(host string) bool {
+			return slices.Contains(taken, host) || slices.ContainsFunc(live, func(svc platform.ServiceStack) bool { return svc.Name == host })
+		})
+	}
+	var created []string
+	for gained := lacks(); len(gained) > 0; {
+		processes, refused := importTierServices(ctx, client, projectID, bearerOn, tierYAML, gained)
+		if refused == nil {
+			if err := waitTierImport(ctx, client, processes); err != nil {
+				return nil, fmt.Errorf("create %s: %w", strings.Join(gained, ", "), err)
+			}
+			created = gained
+			break
+		}
+		if live, err = ops.ListProjectServicesDirect(ctx, client, projectID); err != nil {
+			return nil, fmt.Errorf("read the project's services: %w", err)
+		}
+		left := lacks()
+		if len(left) == len(gained) {
+			return nil, fmt.Errorf("create %s: %w", strings.Join(gained, ", "), refused)
+		}
+		gained = left
+	}
+	// Until each runs the tier is not taken, so main's code that reads it waits.
+	for start := time.Now(); ; {
+		i := slices.IndexFunc(live, func(svc platform.ServiceStack) bool {
+			return slices.Contains(listed, svc.Name) && !slices.Contains(taken, svc.Name) && svc.Status.Settling()
+		})
+		if i < 0 {
+			return created, writeHosts(path, listed)
+		}
+		if time.Since(start) > tierServiceWait {
+			return nil, fmt.Errorf("%s does not run yet (%s)", live[i].Name, live[i].Status)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(watch.LookPause(time.Since(start))):
+		}
+		if live, err = ops.ListProjectServicesDirect(ctx, client, projectID); err != nil {
+			return nil, fmt.Errorf("read the project's services: %w", err)
 		}
 	}
-	// One an earlier try created may not run yet: until it does the tier is
-	// not taken, so main's code that reads it waits.
-	for _, svc := range live {
-		if slices.Contains(listed, svc.Name) && !slices.Contains(taken, svc.Name) && svc.Status.Settling() {
-			return nil, fmt.Errorf("%s does not run yet (%s)", svc.Name, svc.Status)
-		}
-	}
-	return gained, writeHosts(path, listed)
 }
 
 // standsOnNoTier records that this Mate took no service of the recipe while its
@@ -110,21 +146,25 @@ func standsOnNoTier(stateDir string) error {
 	return writeHosts(path, []string{})
 }
 
-// importTierServices imports hosts as the tier writes them and waits until
-// each runs.
-func importTierServices(ctx context.Context, client platform.Client, projectID, bearerOn, tierYAML string, hosts []string) error {
+// importTierServices imports hosts as the tier writes them and names the
+// processes that create them.
+func importTierServices(ctx context.Context, client platform.Client, projectID, bearerOn, tierYAML string, hosts []string) (processes []string, err error) {
 	content, err := ops.TierServicesImport(tierYAML, hosts)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	result, err := ops.Import(ctx, client, projectID, content, "", false, bearerOn)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	processes := make([]string, 0, len(result.Processes))
 	for _, p := range result.Processes {
 		processes = append(processes, p.ProcessID)
 	}
+	return processes, nil
+}
+
+// waitTierImport waits until the import's processes ended.
+func waitTierImport(ctx context.Context, client platform.Client, processes []string) error {
 	if len(processes) == 0 {
 		return nil
 	}

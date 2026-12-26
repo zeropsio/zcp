@@ -65,6 +65,9 @@ func TestDraftValues_DVAbsent_AValueNamingWhatStageLacksIsAskedForInWords(t *tes
 			t.Errorf("%s holds the mail catcher's address: %v, want it in a Mate alone:\n%s", path, carries, body)
 		}
 	}
+	if body := lab.hq.recipeFiles("words")[hq.RecipeTierPaths[hq.RecipeTierProduction]]; !strings.Contains(body, "INBOX_URL: \"\"\n") {
+		t.Errorf("Production's tier misses INBOX_URL, written empty and asked of nobody:\n%s", body)
+	}
 	for _, want := range []string{
 		"`SMTP_HOST`: Stage and Production have none and it is not copied, so Mate itself asks for it after the merge, on Stage and in the release review.",
 		"`MAIL_URL` on app: Stage and Production have none and it is not copied, so you ask for it after the merge",

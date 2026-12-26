@@ -54,7 +54,7 @@ func TestHandover_HCBuildReads_AnAddressTheBuildMissesIsRefused(t *testing.T) {
 				}}
 			err := held.callerRefusal(t.Context(), "zerops.yaml", body, "webpool", topology.StageRef{Hostname: "webstage", SetupName: "web"},
 				wiring.Names{Parts: []string{"apistage", "webstage"}, SubdomainHost: "3ca5.prg1.zerops.app"},
-				func(context.Context) (stageGiven, error) {
+				func(context.Context, string) (stageGiven, error) {
 					return stageGiven{own: map[string]string{"API_URL": address}}, nil
 				})
 			if !tt.refused {

@@ -912,8 +912,8 @@ func handedOverAsk(ctx context.Context, hqc hq.Client, deps ops.LeaseDeps, state
 	}
 	checked, err := handoverCopiesRefusal(ctx, deps, target, number, copies,
 		ops.Affecting{Touched: slices.Sorted(maps.Keys(heads)), Stated: ask.Parts},
-		func(ctx context.Context, stage string) ([]platform.ServiceEnvVar, error) {
-			return bornVariables(ctx, hqc, target.AppID, recipe, stage)
+		func(ctx context.Context, repo, stage string) (bornStage, error) {
+			return readBornStage(ctx, hqc, target.AppID, state, number, recipe, repo, stage)
 		})
 	if err != nil {
 		return ask, checked, err
@@ -1114,23 +1114,65 @@ func stageGivenValues(ctx context.Context, deps ops.LeaseDeps, serviceID string)
 	return givenBeside(ctx, deps, own)
 }
 
+// readBornStage is what brings stage, which the project does not run yet, to
+// the merge of change number beside that change's own files.
+func readBornStage(ctx context.Context, hqc hq.Client, appID string, state hq.MateState, number int, recipe hq.BuildRepo, repo, stage string) (bornStage, error) {
+	own, entry, err := bornVariables(ctx, hqc, appID, recipe, stage)
+	if err != nil {
+		return bornStage{}, err
+	}
+	born := bornStage{own: own, entry: entry && recipe.Main != ""}
+	change, err := state.Change(number)
+	if err != nil || change == nil || change.Base == nil {
+		return born, err
+	}
+	base, err := state.Change(change.Base.Number)
+	if err != nil {
+		return born, err
+	}
+	branch := defaultTrackedRef // what a settled base brought
+	if base != nil && base.State == hq.ChangeOpen {
+		branch = base.Branch
+	}
+	under, err := (&draftValues{branch: branch, heads: map[string]string{repo: ""}}).setups(hqc, appID)(ctx, repo)
+	if err != nil {
+		return born, err
+	}
+	born.base, born.under = change.Base.Number, under.ZeropsYAML
+	return born, nil
+}
+
 // bornStageValues are the values a main's preview the project does not run yet
-// reads beside its setup's once the merge creates it: its tier entry's, none
-// while the application's recipe has no tier, and the calls zcp gives it by its
-// dev pool's setup (dev) in body (stageCalls).
-func bornStageValues(ctx context.Context, deps ops.LeaseDeps, body, dev string, at topology.StageRef, names wiring.Names, born bornReader) (stageGiven, error) {
-	var own []platform.ServiceEnvVar
+// reads beside its setup's once it is created: its tier entry's, and the calls
+// zcp gives it by its dev pool's setup (dev), as the change that brings the
+// stage declares them (stageCalls). This change brings it, by body, unless the
+// Draft it starts on or main (before) declares its setup already; an entry on
+// the recipe's main takes this change's calls too, since its hand-over writes
+// them there.
+func bornStageValues(ctx context.Context, deps ops.LeaseDeps, repo, before, body, dev string, at topology.StageRef, names wiring.Names, born bornReader) (stageGiven, error) {
+	var read bornStage
 	if born != nil {
-		read, err := born(ctx, at.Hostname)
-		if err != nil {
+		var err error
+		if read, err = born(ctx, repo, at.Hostname); err != nil {
 			return stageGiven{}, err
 		}
-		own = read
 	}
-	given, err := givenBeside(ctx, deps, own)
+	given, err := givenBeside(ctx, deps, read.own)
 	given.unborn = true
+	switch {
+	case declaresSetup(read.under, at.SetupName):
+		body, given.comesWith = read.under, fmt.Sprintf("Draft #%d, which this one starts on,", read.base)
+	case !read.entry && declaresSetup(before, at.SetupName):
+		body, given.comesWith = before, defaultTrackedRef
+	}
 	maps.Copy(given.own, stageCalls(body, dev, at, names, given.own))
 	return given, err
+}
+
+// declaresSetup reports whether body, a zerops.yaml, declares setup.
+func declaresSetup(body, setup string) bool {
+	doc, err := ops.ParseZeropsYmlContent([]byte(body), "")
+	return err == nil && doc.FindEntry(setup) != nil
 }
 
 // givenBeside is own, a stage's variables, with the project's.
@@ -1228,8 +1270,8 @@ func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, 
 		if err != nil {
 			added := held
 			added.asked.Added = append(slices.Clone(held.asked.Added), hq.PartRef{Repo: repo, Part: stage.Hostname})
-			given := func(ctx context.Context) (stageGiven, error) {
-				return bornStageValues(ctx, deps, body, poolSetupOf(metas, pool), stage, names, held.born)
+			given := func(ctx context.Context, before string) (stageGiven, error) {
+				return bornStageValues(ctx, deps, repo, before, body, poolSetupOf(metas, pool), stage, names, held.born)
 			}
 			if err := added.stageNamesRefusal(ctx, file, body, poolSetupOf(metas, pool), true, stage, names); err != nil {
 				return "", err
@@ -1242,7 +1284,7 @@ func handoverDeployChecks(ctx context.Context, deps ops.LeaseDeps, appID, repo, 
 		if err := held.stageNamesRefusal(ctx, file, body, poolSetupOf(metas, pool), false, stage, names); err != nil {
 			return "", err
 		}
-		given := func(ctx context.Context) (stageGiven, error) {
+		given := func(ctx context.Context, _ string) (stageGiven, error) {
 			return stageGivenValues(ctx, deps, target.ID)
 		}
 		if err := held.callerRefusal(ctx, file, body, poolSetupOf(metas, pool), stage, names, given); err != nil {

@@ -4,6 +4,7 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -20,6 +22,10 @@ import (
 // witness: internal/tools/tier_services.go | && svc.Status.Settling() → && false
 func TestAddTierServices_MRServices_TheServicesAMergeBroughtOnceEach(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, theServicesAMergeBroughtOnceEach)
+}
+
+func theServicesAMergeBroughtOnceEach(t *testing.T) {
 	tier := func(hosts ...string) string {
 		var b strings.Builder
 		b.WriteString("project:\n  name: shop\nservices:\n  - hostname: appstage\n    type: nodejs@22\n")
@@ -70,6 +76,91 @@ func TestAddTierServices_MRServices_TheServicesAMergeBroughtOnceEach(t *testing.
 	mock.WithServices([]platform.ServiceStack{service("svc-db", "db", "ACTIVE"), service("svc-queue", "queue", "ACTIVE")})
 	if got, err := take(tier("db", "gone", "cache", "queue")); err != nil || len(got) != 0 {
 		t.Errorf("the queue runs = %v, %v, want the tier taken", got, err)
+	}
+}
+
+// besideImport is a client whose import meets the one another run of zcp sent
+// first: Zerops refuses it, and lists the services the other run creates
+// until each runs.
+type besideImport struct {
+	*platform.Mock
+	during  []platform.ServiceStack
+	looks   int
+	refused bool
+}
+
+func (c *besideImport) ImportServices(ctx context.Context, project, content string) (*platform.ImportResult, error) {
+	if c.refused {
+		return c.Mock.ImportServices(ctx, project, content)
+	}
+	c.refused = true
+	c.WithServices(append(c.services(ctx), c.during...))
+	return nil, &platform.PlatformError{Code: platform.ErrAPIError, APICode: "serviceStackNameUnavailable", Message: "the name is taken"}
+}
+
+func (c *besideImport) services(ctx context.Context) []platform.ServiceStack {
+	live, _ := c.Mock.ListServicesDirect(ctx, "project")
+	return live
+}
+
+func (c *besideImport) ListServicesDirect(ctx context.Context, _ string) ([]platform.ServiceStack, error) {
+	live := slices.Clone(c.services(ctx))
+	if c.refused {
+		c.looks++
+	}
+	for i := range live {
+		if c.looks > 3 {
+			live[i].Status = platform.ReadServiceStatus("ACTIVE")
+		}
+	}
+	return live, nil
+}
+
+// The stand-up and the pass over main's previews bring one tier at once: the
+// run Zerops refuses goes on with the other's service once it runs, and
+// creates what the other did not.
+//
+// witness: internal/tools/tier_services.go | if len(left) == len(gained) { → if true {
+// witness: internal/tools/tier_services.go | time.Since(start) > tierServiceWait → true
+func TestAddTierServices_MRServicesBeside_TheRunThatComesSecondTakesTheOthersService(t *testing.T) {
+	t.Parallel()
+	const tier = "project:\n  name: shop\nservices:\n  - hostname: cache\n    type: valkey:single@7\n    mode: NON_HA\n  - hostname: queue\n    type: valkey:single@7\n    mode: NON_HA\n"
+	creating := func(name string) platform.ServiceStack {
+		return platform.ServiceStack{ID: "svc-" + name, Name: name, ProjectID: "project", Status: platform.ReadServiceStatus("CREATING"),
+			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "valkey:single@7", ServiceStackTypeCategoryName: "USER"}}
+	}
+	for _, tc := range []struct {
+		name    string
+		during  []platform.ServiceStack
+		created []string
+	}{
+		{"the other creates both", []platform.ServiceStack{creating("cache"), creating("queue")}, nil},
+		{"the other creates the cache alone", []platform.ServiceStack{creating("cache")}, []string{"queue"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				client := &besideImport{Mock: platform.NewMock().WithProject(&platform.Project{ID: "project"}).
+					WithImportResult(&platform.ImportResult{ProjectID: "project"}), during: tc.during}
+				stateDir := t.TempDir()
+				path := filepath.Join(stateDir, hqStateDir, tierServicesFile)
+				if err := writeHosts(path, []string{}); err != nil {
+					t.Fatal(err)
+				}
+
+				created, err := addTierServices(t.Context(), client, "project", stateDir, "", tier)
+
+				if err != nil || !slices.Equal(created, tc.created) {
+					t.Fatalf("created %q (%v), want %q", created, err, tc.created)
+				}
+				if client.looks < 4 {
+					t.Errorf("the tier passed as taken while a service was still being created")
+				}
+				if data, err := os.ReadFile(path); err != nil || !strings.Contains(string(data), "cache") {
+					t.Errorf("recorded %s (%v), want the tier taken", data, err)
+				}
+			})
+		})
 	}
 }
 

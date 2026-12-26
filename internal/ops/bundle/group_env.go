@@ -424,6 +424,7 @@ func groupVaultFields(envs []ProjectEnvVar, w valueWriter) []yamlField {
 				rest, names, public := w.without(value)
 				if public {
 					w.leftPublic(env.Key, names)
+					fields = append(fields, yamlField{key: env.Key, value: vaultValue{}})
 					continue
 				}
 				if names != "" {

@@ -73,8 +73,10 @@ func stageCalls(body, pool string, at topology.StageRef, names wiring.Names, own
 
 // giveStageCalls gives each stage of the wired pair m the project does not run
 // yet its stageCalls, so the tiers carry them and the merge creates the stage
-// with them; the composer wires each tier's. metas are the project's pairs.
-func giveStageCalls(stages []bundle.GroupStage, m *workflow.ServiceMeta, metas []*workflow.ServiceMeta, live map[string]ops.ServiceInfo, body, pool, subdomainHost string) {
+// with them; the composer wires each tier's. metas are the project's pairs, and
+// bodies the zerops.yaml files that declare the calls, the first one's first:
+// the Draft's being handed over, then main's.
+func giveStageCalls(stages []bundle.GroupStage, m *workflow.ServiceMeta, metas []*workflow.ServiceMeta, live map[string]ops.ServiceInfo, bodies []string, pool, subdomainHost string) {
 	if !m.DevIsPool() {
 		return
 	}
@@ -83,7 +85,10 @@ func giveStageCalls(stages []bundle.GroupStage, m *workflow.ServiceMeta, metas [
 		if _, running := live[stage.Hostname]; running {
 			continue
 		}
-		calls := stageCalls(body, pool, stage, names, nil)
+		calls := map[string]string{}
+		for _, body := range bodies {
+			maps.Copy(calls, stageCalls(body, pool, stage, names, calls))
+		}
 		for _, name := range slices.Sorted(maps.Keys(calls)) {
 			stages[i].ServiceEnvs = append(stages[i].ServiceEnvs, bundle.ProjectEnvVar{Key: name, Value: calls[name]})
 		}

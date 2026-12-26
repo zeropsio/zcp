@@ -10,15 +10,17 @@ import (
 // a variable naming a service of the Mate's project against where that service
 // runs — on development alone, on every tier, or on Stage with something else
 // in its place on Production. A tier that runs it carries the value; one that
-// does not leaves it for a person to set and says what it names.
+// does not leaves it for a person to set and says what it names; a link to a
+// page of the Mate's own is written empty and no secret, so HQ asks nobody.
 //
+// witness: internal/ops/bundle/group_env.go | fields = append(fields, yamlField{key: env.Key, value: vaultValue{}}) →
 // witness: internal/ops/bundle/group_absent.go | 	if len(t.absent) == 0 { → 	if len(t.absent) >= 0 {
 // witness: internal/ops/bundle/group_absent.go | len(kept) == len(items) || other { → len(kept) == len(items) || other && false {
 func TestBuildGroupRecipe_GSAbsent_AValueNamingAServiceTheTierLeavesOut(t *testing.T) {
 	t.Parallel()
 	mailpit := GroupUtility{Hostname: "mailpit", ServiceType: "alpine@3.21", BuildFromGit: "https://github.com/zerops-recipe-apps/mailpit-app"}
 	search := GroupUtility{Hostname: "search", ServiceType: "ubuntu@24.04", BuildFromGit: "https://github.com/acme/search"}
-	const carried, asked, leftOut = "carried", "asked", "left out"
+	const carried, asked, leftOut = "carried", "asked", "empty"
 	tests := []struct {
 		name, value, names string
 		stage, production  string
@@ -90,11 +92,11 @@ func TestBuildGroupRecipe_GSAbsent_AValueNamingAServiceTheTierLeavesOut(t *testi
 							}
 						}
 					case leftOut:
-						if written || asks {
-							t.Errorf("tier %q: %q (written %v), asked %v; want it left out, nobody asked", tier.Title, got, written, asks)
+						if got != "" || !written || asks || !strings.Contains(tier.ImportYAML, "SMTP_ADDRESS: \"\"\n") {
+							t.Errorf("tier %q: %q (written %v), asked %v; want it empty and no secret, nobody asked", tier.Title, got, written, asks)
 						}
 						if !slices.ContainsFunc(warnings, func(w string) bool {
-							return strings.HasPrefix(w, tier.Title+" leaves SMTP_ADDRESS out of") && strings.Contains(w, tt.names)
+							return strings.HasPrefix(w, tier.Title+" leaves SMTP_ADDRESS empty in") && strings.Contains(w, tt.names)
 						}) {
 							t.Errorf("no warning says that %s leaves it out: %v", tier.Title, warnings)
 						}

@@ -14,7 +14,8 @@ import (
 // TierMend is one vault value of a tier that names a service the tier does not
 // run, Names, and what the tier takes instead: nothing (left), the project's
 // written empty for a person to set, or a list's other addresses (Rest). Public
-// reports a link to what only this Mate runs, which nobody is asked for.
+// reports a link to what only this Mate runs, written empty and no secret,
+// which nobody is asked for.
 type TierMend struct {
 	Host, Key, Names string
 	Rest, Public     bool
@@ -46,8 +47,8 @@ func TierMends(body string, without func(value string, runs []string) (rest, nam
 				continue
 			}
 			mend := TierMend{Host: host, Key: key, Names: names, Public: public, Rest: rest != ""}
-			if mend.Rest || host == "" && !public {
-				written, err := yaml.Marshal(map[string]vaultValue{key: {value: rest, sensitive: sensitive || rest == ""}})
+			if mend.Rest || host == "" || public {
+				written, err := yaml.Marshal(map[string]vaultValue{key: {value: rest, sensitive: !public && (sensitive || rest == "")}})
 				if err != nil {
 					return nil, err
 				}

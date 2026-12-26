@@ -155,21 +155,22 @@ func bornTier(ctx context.Context, recipe hq.BuildRepo, hostname string, read fu
 }
 
 // bornVariables are the variables hostname is born with (bornTier), a secret
-// each environment draws as its tier writes it; none where no entry names it.
-func bornVariables(ctx context.Context, hqc hq.Client, app string, recipe hq.BuildRepo, hostname string) (rows []platform.ServiceEnvVar, err error) {
+// each environment draws as its tier writes it, and
+// whether an entry names it.
+func bornVariables(ctx context.Context, hqc hq.Client, app string, recipe hq.BuildRepo, hostname string) (rows []platform.ServiceEnvVar, entry bool, err error) {
 	tier, err := bornTier(ctx, recipe, hostname, func(ctx context.Context, commit string) (string, error) { return agentTierAt(ctx, hqc, app, commit) })
 	if err != nil || tier == "" {
-		return nil, err
+		return nil, false, err
 	}
 	pairs, sensitive, err := ops.TierServiceVariablesToAdd(tier, hostname, nil, nil)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	for _, pair := range pairs {
 		key, value, _ := strings.Cut(pair, "=")
 		rows = append(rows, platform.ServiceEnvVar{Key: key, Content: value, Sensitive: sensitive[key]})
 	}
-	return rows, nil
+	return rows, true, nil
 }
 
 // mergeTier is the AI Agent tier by which the change's merge gives part's

@@ -601,9 +601,9 @@ const (
 )
 
 // nextMainStep is the one answer to what the pass saw of a main's preview:
-// gained is a variable it runs without, addressed an address it has or needs
-// not. Main is never built twice: a build of it is followed, and one that
-// ended without going active is left.
+// gained is a variable it runs or was built without, addressed an address it
+// has or needs not. Main is built again only for a variable it gained since:
+// a build of it is followed, and one that ended without going active is left.
 func nextMainStep(seen mainSeen, gained, addressed bool) mainStep {
 	switch seen {
 	case mainRuns:
@@ -617,6 +617,9 @@ func nextMainStep(seen mainSeen, gained, addressed bool) mainStep {
 	case mainBuilds:
 		return mainFollow
 	case mainEnded:
+		if gained {
+			return mainDeploy
+		}
 		return mainLeave
 	case mainOther:
 		return mainDeploy
@@ -683,21 +686,26 @@ func (s mainStage) keepOnMain(ctx context.Context, d devGitDeps, source ops.Depl
 }
 
 // look reads what the stage runs and, when that is not main, what became of
-// main's version on it. A stopped stage starts with every variable it gained.
+// main's version on it, on a stage without code too once it gained a variable:
+// its first build may have failed for the lack of it. A stopped stage starts
+// with every variable it gained.
 func (s mainStage) look(ctx context.Context, d devGitDeps) (mainLook, error) {
-	at := mainLook{gained: s.svc.IsLive() && s.gained.has(s.svc.Name),
+	at := mainLook{gained: s.gained.has(s.svc.Name),
 		addressed: s.svc.SubdomainAccess || mainNeedsNoAddress(d.stateDir, s.svc)}
-	if !s.svc.HasDeployedCode() {
+	born := s.svc.HasDeployedCode()
+	if !born && !at.gained {
 		at.seen = mainNone
 		return at, nil
 	}
-	running, err := ops.RunningVersion(ctx, d.client, d.rt.ProjectID, s.svc)
-	if err != nil {
-		return at, fmt.Errorf("could not tell which commit %s runs: %w", s.svc.Name, err)
-	}
-	if topology.VersionBuiltFrom(running.Name, s.main) {
-		at.seen = mainRuns
-		return at, nil
+	if born {
+		running, err := ops.RunningVersion(ctx, d.client, d.rt.ProjectID, s.svc)
+		if err != nil {
+			return at, fmt.Errorf("could not tell which commit %s runs: %w", s.svc.Name, err)
+		}
+		if topology.VersionBuiltFrom(running.Name, s.main) {
+			at.seen, at.gained = mainRuns, at.gained && s.svc.IsLive()
+			return at, nil
+		}
 	}
 	_, found, err := reviewReadStageVersion(ctx, d, s.svc.ID, s.main)
 	switch {
@@ -706,7 +714,9 @@ func (s mainStage) look(ctx context.Context, d devGitDeps) (mainLook, error) {
 	case found.seen == seenLive:
 		at.seen, at.build = mainBuilds, found.process
 	case found.seen == seenActive:
-		at.seen = mainRuns
+		at.seen, at.gained = mainRuns, at.gained && s.svc.IsLive()
+	case found.seen == seenAbsent && !born:
+		at.seen = mainNone
 	case found.seen == seenAbsent:
 		at.seen = mainOther
 	default:

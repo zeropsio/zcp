@@ -254,6 +254,7 @@ func TestPooledPlan_PPLaterCalls_AStageThatRanBeforeCallsTheNewPart(t *testing.T
 // calls its dev pool's setup declares, in every environment with that
 // environment's own name of the part.
 // witness: internal/tools/stage_calls.go | if _, running := live[stage.Hostname]; running { → if _, running := live[stage.Hostname]; !running {
+// witness: internal/tools/hq_recipe_inputs.go | []string{drafted, yamlBody} → []string{drafted[:0], yamlBody}
 func TestGroupRecipeInputs_RCStageCalls_AStageNotRunYetIsBornWithItsCalls(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
@@ -276,10 +277,15 @@ func TestGroupRecipeInputs_RCStageCalls_AStageNotRunYetIsBornWithItsCalls(t *tes
 	}
 	const body = "zerops:\n  - setup: webpool\n    run:\n      base: nodejs@22\n      envVariables:\n        API_URL: http://apistage:3000\n  - setup: web\n    run:\n      base: nodejs@22\n      start: node .\n" +
 		"  - setup: apipool\n    run:\n      base: nodejs@22\n  - setup: api\n    run:\n      base: nodejs@22\n      start: node .\n"
+	// The Draft being handed over adds a call to a part main holds already.
+	drafted := strings.Replace(body, "- setup: apipool\n    run:\n      base: nodejs@22\n", "- setup: apipool\n    run:\n      base: nodejs@22\n      envVariables:\n        WEB_URL: http://webstage:3000\n", 1)
 	client := platform.NewMock().WithProject(&platform.Project{ID: "p1", Name: "acme-mate-1", Status: "ACTIVE", Mode: "SERIOUS"}).WithServices(services)
 
 	inputs, warnings, err := composeGroupRecipeInputs(t.Context(), client, "p1", "acme", t.TempDir(), testHQAddress, testHQOrg, labApp, "zcp", "", metas, metas,
-		func(context.Context, string) (recipeMainSetup, error) { return recipeMainSetup{ZeropsYAML: body}, nil }, nil, nil)
+		func(context.Context, string) (recipeMainSetup, error) { return recipeMainSetup{ZeropsYAML: body}, nil },
+		func(context.Context, string) (recipeMainSetup, error) {
+			return recipeMainSetup{ZeropsYAML: drafted}, nil
+		}, nil)
 	if err != nil {
 		t.Fatalf("composeGroupRecipeInputs: %v (warnings %v)", err, warnings)
 	}
@@ -287,11 +293,15 @@ func TestGroupRecipeInputs_RCStageCalls_AStageNotRunYetIsBornWithItsCalls(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	for place, want := range map[string]string{hq.RecipeTierMate: "API_URL: http://apistage:3000", hq.RecipeTierStage: "API_URL: http://api:3000", hq.RecipeTierProduction: "API_URL: http://api:3000"} {
+	for place, want := range map[string][]string{
+		hq.RecipeTierMate:       {"API_URL: http://apistage:3000", "WEB_URL: http://webstage:3000"},
+		hq.RecipeTierStage:      {"API_URL: http://api:3000", "WEB_URL: http://web:3000"},
+		hq.RecipeTierProduction: {"API_URL: http://api:3000", "WEB_URL: http://web:3000"},
+	} {
 		i := slices.IndexFunc(layout.Tiers, func(tier recipe.Tier) bool {
 			return strings.Contains(hq.RecipeTierPaths[place], " — "+tier.Title+"/")
 		})
-		if i < 0 || !strings.Contains(layout.Tiers[i].ImportYAML, want) {
+		if i < 0 || slices.ContainsFunc(want, func(call string) bool { return !strings.Contains(layout.Tiers[i].ImportYAML, call) }) {
 			t.Errorf("the %s tier misses %q: %+v", place, want, layout.Tiers)
 		}
 	}

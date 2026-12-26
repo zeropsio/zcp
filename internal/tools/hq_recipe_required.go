@@ -141,9 +141,9 @@ func recipeToSetSteps(layout recipe.Layout, mate string, environments []appEnvir
 }
 
 // recipeToSetOnMain is layout with the values its tiers leave for a person to
-// set, less those that are not main's yet: a Draft's reach Stage and
-// Production with its merge, and are asked for then (docs/spec-mate.md §2.8b,
-// B-11). Main's tier writes a project's empty; a service's own it never
+// set, less those main's tier gives a value already, and those that are not
+// main's yet: a Draft's reach Stage and Production with its merge, and are
+// asked for then (docs/spec-mate.md §2.8b, B-11). Main's tier writes a project's empty; a service's own it never
 // lists, so it is the open Draft's that brings a line naming it. A tier
 // main lacks keeps all of its own: it comes with them.
 func recipeToSetOnMain(ctx context.Context, comp groupRecipeComposition, layout recipe.Layout) (recipe.Layout, error) {
@@ -178,6 +178,11 @@ func recipeToSetOnMain(ctx context.Context, comp groupRecipeComposition, layout 
 			continue
 		}
 		layout.Tiers[i].ToSet = slices.DeleteFunc(slices.Clone(tier.ToSet), func(u recipe.Unset) bool {
+			// Zerops draws a generator's value in each environment made from main's tier. An address of a service
+			// the tier leaves out (Names) stays the person's.
+			if u.Names == "" && bundle.TierGivesValue(body, u.Host, u.Key) {
+				return true
+			}
 			if u.Host == "" {
 				return !bundle.TierHoldsValue(body, "", u.Key)
 			}

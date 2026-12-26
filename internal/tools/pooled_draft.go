@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
@@ -144,9 +145,9 @@ func (b *bornDrafts) keep(full, branch string) {
 // earlier send of this plan did, by its title or, once it is retitled, by a
 // part's setups on a branch zcp named; with neither, a Draft of their own —
 // the Mate's default change ("") while no Draft is open in the repository,
-// else a new branch named after the first part that nothing stands on yet. A
-// branch names one open change in the whole application, so a change of any
-// repository holds its name, and so does one HQ said is another Mate's
+// else a new branch named after the first part and this Mate's project that
+// nothing stands on yet. A branch names one open change in the whole
+// application, so a change of any repository holds its name, and so does one HQ said is another Mate's
 // (taken). drafted are the parts main lacks, whose setups on a branch tell
 // the plan's own Draft. apart are the open Drafts it does not join.
 func (b *pooledBirth) draftBranch(ctx context.Context, repos partRepositories, scratch *hq.Scratch, full, repository, title string, named, drafted []pooledPlanPart, taken map[string]bool) (branch string, apart []hq.MateChange, err error) {
@@ -174,7 +175,7 @@ func (b *pooledBirth) draftBranch(ctx context.Context, repos partRepositories, s
 			return c.Branch, nil, nil
 		}
 	}
-	base := "add-" + named[0].part
+	base := "add-" + named[0].part // all of the name an earlier zcp gave
 	for _, c := range open {
 		if c.Title != nil && *c.Title == title {
 			return c.Branch, nil, nil
@@ -190,10 +191,11 @@ func (b *pooledBirth) draftBranch(ctx context.Context, repos partRepositories, s
 			return c.Branch, nil, nil
 		}
 	}
+	own := base + "-" + shortProject(b.d.batch.projectID)
 	for n := 1; ; n++ {
-		branch = base
+		branch = own
 		if n > 1 {
-			branch = fmt.Sprintf("%s-%d", base, n)
+			branch = fmt.Sprintf("%s-%d", own, n)
 		}
 		if taken[branch] || slices.ContainsFunc(everywhere, func(c hq.MateChange) bool { return hq.ChangeIsOpen(c.State) && c.Branch == branch }) {
 			continue
@@ -206,6 +208,19 @@ func (b *pooledBirth) draftBranch(ctx context.Context, repos partRepositories, s
 			return branch, open, nil
 		}
 	}
+}
+
+// shortProject is the end of projectID in letters and digits: a branch named
+// with it is this Mate's alone, on a person's GitHub too, where a branch of
+// theirs under the same name would keep the accepted Draft from arriving.
+func shortProject(projectID string) string {
+	id := strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, projectID)
+	return id[max(0, len(id)-6):]
 }
 
 // branchCarries is whether branch holds a pool setup of one of the parts,

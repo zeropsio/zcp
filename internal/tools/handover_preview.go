@@ -40,19 +40,31 @@ type handoverCopy struct {
 	addresses func(ctx context.Context, label string) (map[string][]string, error)
 	// names says whether the copy's committed code holds word.
 	names func(ctx context.Context, word string) (bool, error)
-	// born are the variables the merge gives a main's preview the project does
-	// not run yet by its tier entry (bornVariables).
+	// born is what brings a main's preview the project does not run yet, beside
+	// this change's own files (readBornStage).
 	born bornReader
 }
 
-type bornReader func(ctx context.Context, stage string) ([]platform.ServiceEnvVar, error)
+type bornReader func(ctx context.Context, repo, stage string) (bornStage, error)
+
+// bornStage is what brings a main's preview the project does not run yet: own,
+// the variables of its tier entry; entry, that the recipe's main has one; and
+// under, the zerops.yaml of base, the Draft the change starts on, "" for main.
+type bornStage struct {
+	own   []platform.ServiceEnvVar
+	entry bool
+	base  int
+	under string
+}
 
 // stageGiven is what a main's preview reads beside its setup's: its service's
 // own variables and the project's, each by name. unborn: the project does not
 // run it yet, and own are the ones the merge gives it (bornStageValues).
+// comesWith names what brings an unborn stage, "" for this change.
 type stageGiven struct {
 	own, shared map[string]string
 	unborn      bool
+	comesWith   string
 }
 
 func readHandoverCopy(ctx context.Context, deps ops.LeaseDeps, repo string, number int, held descriptionCopy, asked ops.Affecting, born bornReader) handoverCopy {
@@ -194,7 +206,7 @@ func (c handoverCopy) stageNamesRefusal(ctx context.Context, file, body, dev str
 // misses reaches no page either (buildReadError). What the pool's setup called
 // before the branch is no work of this change's; a read that failed refuses
 // nothing.
-func (c handoverCopy) callerRefusal(ctx context.Context, file, body, dev string, at topology.StageRef, names wiring.Names, given func(context.Context) (stageGiven, error)) error {
+func (c handoverCopy) callerRefusal(ctx context.Context, file, body, dev string, at topology.StageRef, names wiring.Names, given func(ctx context.Context, before string) (stageGiven, error)) error {
 	if !c.asked.Changed(hq.PartRef{Repo: c.repo, Part: at.Hostname}) || c.before == nil {
 		return nil
 	}
@@ -214,7 +226,7 @@ func (c handoverCopy) callerRefusal(ctx context.Context, file, body, dev string,
 		return nil //nolint:nilerr // the Preview itself shows it
 	}
 	drop(setupCalls(before, dev, names))
-	values, err := given(ctx)
+	values, err := given(ctx, before)
 	if err != nil {
 		return nil //nolint:nilerr // the Preview itself shows it
 	}
@@ -267,7 +279,11 @@ func (c handoverCopy) callerRefusal(ctx context.Context, file, body, dev string,
 	}
 	way := fmt.Sprintf("Set it on the stage: zerops_env action=\"set\" serviceHostname=%q variables=[%s] sensitive=false.%s zcp writes each Preview, Stage and Production its own address there, which it cannot do in a hidden value.",
 		at.Hostname, strings.Join(set, ", "), taken)
-	if values.unborn {
+	switch {
+	case values.comesWith != "":
+		way = fmt.Sprintf("%s does not run yet: it comes with %s and is created without a call this change adds. Hand this change over once %s runs, and the check then names the variable to set there.",
+			at.Hostname, values.comesWith, at.Hostname)
+	case values.unborn:
 		way = fmt.Sprintf("%s runs once this change merges, and zcp gives it, its Preview, Stage and Production each their own address of every part setup %s calls, by the variable declared there, unless setup %s declares one of that name in run.envVariables or its entry in %q holds one. So take %s out of there; or, where it holds something else, declare the address in setup %s under a name neither uses and read that one.",
 			at.Hostname, dev, at.SetupName, hq.RecipeRepo, strings.Join(callNames(calls), ", "), dev)
 	}
