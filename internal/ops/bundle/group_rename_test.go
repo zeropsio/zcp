@@ -69,7 +69,7 @@ func TestBuildGroupRecipe_WRTier_ABareHostnameValueNamesTheTiersPart(t *testing.
 // naming it is written in Stage and Small Production under the name the part
 // gets there once its Draft merges; a name another service of theirs has is
 // not given, and the AI Agent tier keeps the value as the Mate runs it.
-// witness: internal/ops/bundle/group.go | addDraftRenames(renames, inputs.DraftParts, → addDraftRenames(renames, nil,
+// witness: internal/ops/bundle/group.go | slices.Concat(inputs.DraftParts, inputs.promotedElsewhere(otherMates)) → slices.Concat(inputs.promotedElsewhere(otherMates))
 // witness: internal/ops/bundle/group_rename.go | if taken[name] || platform → if platform
 // witness: internal/ops/bundle/group_rename.go | half != name && (half == stage || i == 0) { → half != name && (half == stage || i >= 0) {
 // witness: internal/ops/bundle/group_rename.go | !runs && half → (runs || !runs) && half

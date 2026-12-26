@@ -157,7 +157,7 @@ func TestDraftValues_DVOwnStays_APlainValueSetThereBeforeIsNamed(t *testing.T) {
 // runs, no tier of the first recipe holds the address; the Draft whose code
 // names it brings it as the tiers judge it.
 //
-// witness: internal/tools/hq_recipe.go | inputs = inputs.Without(comp.unplaced) → _ = inputs.Without(comp.unplaced)
+// witness: internal/tools/hq_recipe.go | *inputs = inputs.Without(comp.unplaced) → _ = inputs.Without(comp.unplaced)
 // witness: internal/tools/hq_recipe.go | return bundle.TierHoldsValue(body, host, address.Key) → return bundle.TierHoldsValue("", host, address.Key)
 // witness: internal/tools/draft_values.go | if n.newly[address.Key] { → if n.newly[address.Key] && false {
 func TestDraftValues_DVUnplaced_AnAddressSetBeforeItsServiceWaitsForIt(t *testing.T) {
@@ -206,6 +206,73 @@ func TestDraftValues_DVUnplaced_AnAddressSetBeforeItsServiceWaitsForIt(t *testin
 		if !bundle.TierHoldsValue(file.Body, "", "SMTP_HOST") {
 			t.Errorf("composed again, %s lost the variable main holds:\n%s", file.Path, file.Body)
 		}
+	}
+}
+
+// A Mate that does not run the mail catcher composes from what main says of it:
+// the variable stays on the AI Agent tier alone, and main's lines stay.
+//
+// witness: internal/tools/hq_recipe.go | inputs.OtherMates = bundle.TierHostnames(body) → _ = body
+// witness: internal/ops/bundle/group_mend.go | slices.Concat(runs, t.elsewhere) → runs
+func TestDraftValues_DVElsewhere_AMateWithoutTheServiceBringsItsAddressToNoStage(t *testing.T) {
+	t.Parallel()
+	lab := newRecipeLab(t)
+	lab.hq.seed(hq.RecipeRepo)
+	const page = "https://mailpit-${zeropsSubdomainHost}-8025.prg1.zerops.app"
+	shared := []platform.ProjectEnvVar{{Key: "MAIL_PAGE", Content: page, Type: platform.ProjectEnvUser}}
+	own := []platform.ServiceEnvVar{{Key: "SMTP_HOST", Content: "mailpit", Type: platform.ServiceEnvUser}, {Key: "SMTP_URL", Content: "smtp://mailpit:1025", Type: platform.ServiceEnvUser}}
+	client := func(extra ...platform.ServiceStack) platform.Client {
+		return recipeReconcileClient(extra...).
+			WithProjectEnv(shared).
+			WithServiceEnv("svc-appstage", own)
+	}
+	compose := func(client platform.Client) *groupRecipeComposition {
+		t.Helper()
+		comp, outcome, ok := composeGroupRecipe(t.Context(), client, lab.hq.client(), lab.rt, lab.stateDir, lab.schemas)
+		if !ok {
+			t.Fatalf("the recipe did not compose: %+v", outcome)
+		}
+		t.Cleanup(comp.close)
+		return &comp
+	}
+	mailpit := publicBuildRuntime("svc-mailpit", "mailpit", "alpine@3.21", "https://github.com/zerops-recipe-apps/mailpit-app")
+	main := map[string]string{}
+	for _, file := range compose(client(mailpit)).files {
+		main[file.Path] = file.Body
+	}
+	lab.hq.landOnMain(hq.RecipeRepo, main)
+
+	// Two lists main does not hold yet, the mail catcher first and last.
+	shared = []platform.ProjectEnvVar{
+		shared[0],
+		{Key: "ORIGINS", Content: page + ",https://app.example.com", Type: platform.ProjectEnvUser},
+		{Key: "ORIGINS_LAST", Content: "https://app.example.com," + page, Type: platform.ProjectEnvUser},
+	}
+	comp := compose(client())
+	// Without its own values, main's AI Agent tier alone tells of the mail catcher.
+	own = nil
+	for _, composed := range []*groupRecipeComposition{comp, compose(client())} {
+		for _, file := range recipeTierFiles(composed.files) {
+			var values strings.Builder
+			values.WriteString(bundle.TierVaultValue(file.Body, "", "MAIL_PAGE"))
+			for _, key := range []string{"ORIGINS", "ORIGINS_LAST"} {
+				list := bundle.TierVaultValue(file.Body, "", key)
+				if !strings.Contains(list, "https://app.example.com") {
+					t.Errorf("%s: %s lost the app's own origin: %q", file.Path, key, list)
+				}
+				values.WriteString(list)
+			}
+			for _, host := range bundle.TierHostnames(file.Body) {
+				values.WriteString(bundle.TierVaultValue(file.Body, host, "SMTP_HOST") + bundle.TierVaultValue(file.Body, host, "SMTP_URL"))
+			}
+			if inMate := file.Path == hq.RecipeTierPaths[hq.RecipeTierMate]; strings.Contains(values.String(), "mailpit") != inMate {
+				t.Errorf("%s names mailpit: %v, want %v:\n%s", file.Path, !inMate, inMate, file.Body)
+			}
+		}
+	}
+	stage := hq.RecipeTierPaths[hq.RecipeTierStage]
+	if rest, _, _ := comp.tierWithout[stage]("smtp://mailpit:1025", nil); rest != "smtp://mailpit:1025" {
+		t.Errorf("a Mate that does not run the mail catcher corrects main's value to %q", rest)
 	}
 }
 

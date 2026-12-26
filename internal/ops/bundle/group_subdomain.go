@@ -306,6 +306,8 @@ type tierAddresses struct {
 	// (leavesOut).
 	services *serviceReader
 	absent   map[string]bool
+	// elsewhere are those of absent that only other Mates run.
+	elsewhere []string
 	// linked are the variables left out for naming one of absent by its
 	// public address alone (leftPublic).
 	linked []unsetValue

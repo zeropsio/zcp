@@ -9,7 +9,7 @@ import (
 // witness: internal/ops/bundle/group_unplaced.go | (?::\d+)?(?:[/?#]|$) → (?:[:/?#]|$)
 // witness: internal/ops/bundle/group_unplaced.go | if found == nil && hostKey.MatchString( → if found == nil && addressKey.MatchString(
 // witness: internal/ops/bundle/group_unplaced.go | && !recipeBoolean.MatchString(value) → && value != ""
-// witness: internal/ops/bundle/group_unplaced.go | hosts, lists = append(hosts, stage.Hostname), → hosts, lists = append(hosts, "x"),
+// witness: internal/ops/bundle/group_unplaced.go | hosts, envs = append(hosts, stage.Hostname), → hosts, envs = append(hosts, "x"),
 func TestGroupRecipeInputs_GSUnplaced_AnAddressOfNoServiceIsHeldBack(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -21,6 +21,8 @@ func TestGroupRecipeInputs_GSUnplaced_AnAddressOfNoServiceIsHeldBack(t *testing.
 		{"MAILER_DSN", "smtp://user:pass@mailpit:1025", true},
 		{"MAIL_API", "http://mailpit:8025/api", true},
 		{"MAIL_URL", "mailpit:1025", true},
+		{"ORIGINS", "https://mailpit-${zeropsSubdomainHost}-8025.prg1.zerops.app,https://app.example.com", false},
+		{"PARTNER_URL", "https://partner-${zeropsSubdomainHost}.example.com", false},
 		{"SMTP_HOST", "db", false},
 		{"API_URL", "http://appstage:3000", false},
 		{"SMTP_HOST", "smtp.example.com", false},

@@ -41,15 +41,9 @@ func (in GroupRecipeInputs) UnplacedAddresses() []UnplacedAddress {
 	if len(in.ProjectHostnames) == 0 {
 		return nil
 	}
-	hosts, lists := slices.Clone(in.ProjectHostnames), [][]ProjectEnvVar{in.ProjectEnvs}
-	for _, r := range in.Runtimes {
-		hosts, lists = append(hosts, r.DevHostname), append(lists, r.ServiceEnvs)
-		for _, stage := range r.Stages {
-			hosts, lists = append(hosts, stage.Hostname), append(lists, stage.ServiceEnvs)
-		}
-	}
+	hosts, envs := in.projectValues()
 	var unplaced []UnplacedAddress
-	for _, env := range slices.Concat(lists...) {
+	for _, env := range envs {
 		if service := addressedService(env); service != "" && !slices.Contains(hosts, service) {
 			unplaced = append(unplaced, UnplacedAddress{env.Key, service})
 		}
@@ -58,6 +52,19 @@ func (in GroupRecipeInputs) UnplacedAddresses() []UnplacedAddress {
 		return cmp.Or(cmp.Compare(a.Key, b.Key), cmp.Compare(a.Service, b.Service))
 	})
 	return slices.Compact(unplaced)
+}
+
+// projectValues are the services the project runs and the variables of the
+// project and of its runtimes.
+func (in GroupRecipeInputs) projectValues() (hosts []string, envs []ProjectEnvVar) {
+	hosts, envs = slices.Clone(in.ProjectHostnames), slices.Clone(in.ProjectEnvs)
+	for _, r := range in.Runtimes {
+		hosts, envs = append(hosts, r.DevHostname), append(envs, r.ServiceEnvs...)
+		for _, stage := range r.Stages {
+			hosts, envs = append(hosts, stage.Hostname), append(envs, stage.ServiceEnvs...)
+		}
+	}
+	return hosts, envs
 }
 
 // Without is in without the variables that hold one of unplaced.

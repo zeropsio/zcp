@@ -766,14 +766,10 @@ func composeGroupRecipePass(
 		inputs.ProjectEnvs = withAsked(stateDir, held)
 		inputs.DevValues = true
 	}
-	if comp.unplaced, err = main.lacking(ctx, inputs.UnplacedAddresses()); err != nil {
+	if err := main.leaveForeignAddresses(ctx, &comp, &inputs, &outcome); err != nil {
 		outcome.Line = err.Error() + " — retrying on the next pass."
 		return groupRecipeComposition{}, outcome, false
 	}
-	for _, address := range comp.unplaced {
-		outcome.Warnings = append(outcome.Warnings, unplacedWords(address)+" Once it runs, the Draft whose code names the variable brings it.")
-	}
-	inputs = inputs.Without(comp.unplaced)
 	inputs.NameGaps = handOver != nil || draft != nil
 	layout, warnings, err := bundle.BuildGroupRecipe(inputs)
 	// A tier main lacks that the recipe cannot propose is a step the
@@ -879,6 +875,45 @@ func (m recipeMain) lacking(ctx context.Context, unplaced []bundle.UnplacedAddre
 		})
 	}
 	return unplaced, nil
+}
+
+// leaveForeignAddresses takes the addresses of services the project does not run out of
+// inputs, or names them there where main shows another Mate runs the service.
+func (m recipeMain) leaveForeignAddresses(ctx context.Context, comp *groupRecipeComposition, inputs *bundle.GroupRecipeInputs, outcome *recipeOutcome) (err error) {
+	if comp.unplaced, err = m.lacking(ctx, inputs.UnplacedAddresses()); err != nil {
+		return err
+	}
+	for _, address := range comp.unplaced {
+		outcome.Warnings = append(outcome.Warnings, unplacedWords(address)+" Once it runs, the Draft whose code names the variable brings it.")
+	}
+	*inputs = inputs.Without(comp.unplaced)
+	return m.readOtherMates(ctx, inputs)
+}
+
+// readOtherMates gives inputs what main tells of the application's other Mates:
+// the services of its AI Agent tier, those a value main holds addresses, and what
+// each tier lists.
+func (m recipeMain) readOtherMates(ctx context.Context, inputs *bundle.GroupRecipeInputs) error {
+	inputs.MainTiers = map[string][]string{}
+	for _, tier := range []string{hq.RecipeTierMate, hq.RecipeTierStage, hq.RecipeTierProduction} {
+		path := hq.RecipeTierPaths[tier]
+		if !slices.Contains(m.paths, path) {
+			continue
+		}
+		body, _, err := m.scratch.File(ctx, m.head, path)
+		if err != nil {
+			return fmt.Errorf("could not read %q of the recipe repository %q (%w)", path, hq.RecipeRepo, err)
+		}
+		if tier == hq.RecipeTierMate {
+			inputs.OtherMates = bundle.TierHostnames(body)
+			continue
+		}
+		inputs.MainTiers[path] = bundle.TierHostnames(body)
+	}
+	for _, address := range inputs.UnplacedAddresses() {
+		inputs.OtherMates = append(inputs.OtherMates, address.Service)
+	}
+	return nil
 }
 
 // unplacedWords says why no environment gets the variable yet.

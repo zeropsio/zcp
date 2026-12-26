@@ -12,9 +12,9 @@ import (
 func TestTierMends_GSMend_AValueMainHoldsIsLeftAsTheComposerWouldLeaveIt(t *testing.T) {
 	t.Parallel()
 	const services = "services:\n  - hostname: api\n    type: nodejs@22\n    vault:\n"
-	const before = "# a person's words\nproject:\n  vault:\n    # where mail goes\n    SMTP_HOST: mailpit\n    SMTP_PORT: \"1025\"\n    HOSTS: mailpit:1025,db:5432\n    CACHE: cache\n    LINKS: '[\"http://shop\",\"http://mailpit:8025\"]'\n" +
+	const before = "# a person's words\nproject:\n  vault:\n    # where mail goes\n    SMTP_HOST: mailpit\n    SMTP_PORT: \"1025\"\n    HOSTS: mailpit:1025,db:5432\n    CACHE: cache\n    ORIGINS: https://mailpit-${zeropsSubdomainHost}-8025.prg1.zerops.app,https://shop.example,capacitor://localhost\n    LINKS: '[\"http://shop\",\"http://mailpit:8025\"]'\n" +
 		"    PAIR:\n      value: smtp://mailpit:1025\n      sensitive: false\n    LIKE: mailpitish\n" + services + "      OWN: mailpit\n      MODE: live\n"
-	const after = "# a person's words\nproject:\n  vault:\n    # where mail goes\n    SMTP_HOST: {value: \"\", sensitive: true}\n    SMTP_PORT: \"1025\"\n    HOSTS: db:5432\n    CACHE: cache\n    LINKS: {value: \"\", sensitive: true}\n" +
+	const after = "# a person's words\nproject:\n  vault:\n    # where mail goes\n    SMTP_HOST: {value: \"\", sensitive: true}\n    SMTP_PORT: \"1025\"\n    HOSTS: db:5432\n    CACHE: cache\n    ORIGINS: https://shop.example,capacitor://localhost\n    LINKS: {value: \"\", sensitive: true}\n" +
 		"    PAIR: {value: \"\", sensitive: true}\n    LIKE: mailpitish\n" + services + "      MODE: live\n"
 	const cache = "  - hostname: cache\n    type: valkey@7.2\n"
 	hosts := []string{"api", "db", "cache", "mailpit"}
@@ -41,7 +41,7 @@ func TestTierMends_GSMend_AValueMainHoldsIsLeftAsTheComposerWouldLeaveIt(t *test
 		keys = append(keys, mend.Key)
 	}
 	slices.Sort(keys)
-	if body != after+cache || !reflect.DeepEqual(keys, []string{"HOSTS", "LINKS", "OWN", "PAIR", "SMTP_HOST"}) {
+	if body != after+cache || !reflect.DeepEqual(keys, []string{"HOSTS", "LINKS", "ORIGINS", "OWN", "PAIR", "SMTP_HOST"}) {
 		t.Errorf("mended %q to\n%s\nwant\n%s", keys, body, after+cache)
 	}
 }

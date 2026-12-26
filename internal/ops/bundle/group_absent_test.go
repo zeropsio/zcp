@@ -1,6 +1,7 @@
 package bundle
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"testing"
@@ -15,7 +16,12 @@ import (
 //
 // witness: internal/ops/bundle/group_env.go | fields = append(fields, yamlField{key: env.Key, value: vaultValue{}}) →
 // witness: internal/ops/bundle/group_absent.go | 	if len(t.absent) == 0 { → 	if len(t.absent) >= 0 {
-// witness: internal/ops/bundle/group_absent.go | len(kept) == len(items) || other { → len(kept) == len(items) || other && false {
+// witness: internal/ops/bundle/group_absent.go | if found == nil || connection && found[1] == "" { → if found == nil {
+// witness: internal/ops/bundle/group_absent.go | (?:([A-Za-z][A-Za-z0-9+.-]*)://)? → (?:(https?)://)?
+// witness: internal/ops/bundle/group_service_in.go | 				part = parts[0] → 				_ = parts[0]
+// witness: internal/ops/bundle/group_service_in.go | if part, found := plan.partOf(host); found { → if part, found := plan.partOf(host); found && part.mateWired {
+// witness: internal/ops/bundle/group_service_in.go | || !said && devOnlyName(host) { → || said && devOnlyName(host) {
+// witness: internal/ops/bundle/group_absent.go | 	value = strings.ReplaceAll(value, subdomainHostReference, label) → 	_ = subdomainHostReference
 func TestBuildGroupRecipe_GSAbsent_AValueNamingAServiceTheTierLeavesOut(t *testing.T) {
 	t.Parallel()
 	mailpit := GroupUtility{Hostname: "mailpit", ServiceType: "alpine@3.21", BuildFromGit: "https://github.com/zerops-recipe-apps/mailpit-app"}
@@ -27,6 +33,8 @@ func TestBuildGroupRecipe_GSAbsent_AValueNamingAServiceTheTierLeavesOut(t *testi
 		stageValue         string
 		choices            map[string]bool
 		released           []string
+		unbuilt            bool
+		pair               string
 	}{
 		{name: "development only, by hostname", value: "mailpit", names: "mailpit", stage: asked, production: asked},
 		{name: "development only, by address", value: "smtp://mailpit:1025", names: "mailpit", stage: asked, production: asked},
@@ -37,6 +45,15 @@ func TestBuildGroupRecipe_GSAbsent_AValueNamingAServiceTheTierLeavesOut(t *testi
 		{name: "development only, its page", value: "https://mailpit-a012-8025.prg1.zerops.app/inbox", names: "mailpit", stage: leftOut, production: leftOut},
 		{name: "development only, among others by spaces", value: "https://shop.example https://mailpit-a012-8025.prg1.zerops.app", names: "mailpit", stage: asked, production: asked},
 		{name: "replaced on production, by its public address", value: "https://search-a012-7700.prg1.zerops.app", names: "search", stage: carried, production: asked},
+		{name: "development only, by the public address any project reads", value: "https://mailpit-${zeropsSubdomainHost}-8025.prg1.zerops.app", names: "mailpit", stage: leftOut, production: leftOut},
+		{name: "a mail catcher from no public repository", value: "smtp://mailpit:1025", names: "mailpit", stage: asked, production: asked, unbuilt: true},
+		{name: "a runtime from no public repository a person keeps here", value: "http://search:7700", names: "search", stage: asked, production: asked, unbuilt: true, choices: map[string]bool{"search": true}},
+		{name: "a runtime from no public repository nobody spoke of", value: "http://search:7700", stage: carried, production: carried, unbuilt: true},
+		{name: "a part of this Mate alone, by its dev half", value: "http://toolsdev:3000", names: "toolsdev", stage: asked, production: asked, choices: map[string]bool{"toolsstage": true}},
+		{name: "a part of every tier, by its dev half", value: "http://toolsdev:3000", stage: carried, production: carried, stageValue: "http://tools:3000"},
+		{name: "a part of every tier whose dev half is named as a mail catcher", value: "http://maildev:3000", stage: carried, production: carried, stageValue: "http://mail:3000", pair: "mail"},
+		{name: "development only, first of a list with an app's origin", value: "https://mailpit-${zeropsSubdomainHost}-8025.prg1.zerops.app,https://shop.example,capacitor://localhost", stage: carried, production: carried, stageValue: "https://shop.example,capacitor://localhost"},
+		{name: "development only, last of a list with an app's origin", value: "capacitor://localhost,https://*.shop.example,https://mailpit-a012-8025.prg1.zerops.app", stage: carried, production: carried, stageValue: "capacitor://localhost,https://*.shop.example"},
 		{name: "a word that only looks like it", value: "mailpit-like", stage: carried, production: carried},
 		{name: "replaced on production", value: "http://search:7700", names: "search", stage: carried, production: asked},
 		{name: "on every tier", value: "http://search:7700", stage: carried, production: carried, released: []string{"search"}},
@@ -47,8 +64,15 @@ func TestBuildGroupRecipe_GSAbsent_AValueNamingAServiceTheTierLeavesOut(t *testi
 			t.Run(tt.name+"/"+owner, func(t *testing.T) {
 				t.Parallel()
 				in := kioskAsItRuns()
-				in.Utilities = []GroupUtility{mailpit, search}
-				in.ProjectHostnames = append(in.ProjectHostnames, "mailpit", "search")
+				if !tt.unbuilt {
+					in.Utilities = []GroupUtility{mailpit, search}
+				}
+				tools := in.Runtimes[0]
+				pair := cmp.Or(tt.pair, "tools")
+				tools.DevHostname, tools.RepoURL = pair+"dev", "https://hq.example/git/org/kiosk/toolsdev.git"
+				tools.Stages = []GroupStage{{Hostname: pair + "stage", SetupName: "prod", ServiceType: "nodejs@22"}}
+				in.Runtimes = append(in.Runtimes, tools)
+				in.ProjectHostnames = append(in.ProjectHostnames, "mailpit", "search", pair+"dev", pair+"stage")
 				in.MateOnly, in.ReleasedHosts = tt.choices, tt.released
 				vars := []ProjectEnvVar{{Key: "SMTP_ADDRESS", Value: tt.value}, {Key: "SMTP_PORT", Value: "1025"}}
 				if owner == "" {

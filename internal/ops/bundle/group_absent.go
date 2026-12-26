@@ -3,6 +3,7 @@ package bundle
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -51,7 +52,10 @@ func (t *tierAddresses) absentIn(value string) (host string, public bool) {
 	if at := slices.IndexFunc(inside, out); at >= 0 {
 		return inside[at], false
 	}
-	for _, a := range t.mate.in(value) {
+	// An address written for any project reads as one of the Mate's own.
+	label, hosts := cmp.Or(t.mate.label, "label"), hostSet(slices.Collect(maps.Keys(t.absent)))
+	value = strings.ReplaceAll(value, subdomainHostReference, label)
+	for _, a := range mateAddresses(value, label, hosts) {
 		if out(a.host) {
 			path := value[a.end:]
 			return a.host, t.absent[a.host] && a.start == 0 && (path == "" || path[0] == '/' && !strings.ContainsAny(path, " ,;"))
@@ -60,9 +64,25 @@ func (t *tierAddresses) absentIn(value string) (host string, public bool) {
 	return "", false
 }
 
-// listedAddress is one address of a list: a host or a reference to one, with an
-// http scheme, a port and a path or not.
-var listedAddress = regexp.MustCompile(`^\s*(?:https?://)?(?:[\w.-]|\$\{\w+\})+(?::(?:\d+|\$\{\w+\}))?(?:/[\w./-]*)?\s*$`)
+// listedAddress is one address of a list: a host or a reference to one, with a
+// scheme, a port and a path or not.
+var listedAddress = regexp.MustCompile(`^\s*(?:([A-Za-z][A-Za-z0-9+.-]*)://)?(?:[\w.*-]|\$\{\w+\})+(?::(?:\d+|\$\{\w+\}))?(?:/[\w./-]*)?\s*$`)
+
+// listedAddresses are the addresses of value, a list of whole ones; any other
+// text is one piece. A host with no scheme after one of a scheme but the web's
+// goes on a connection string (`kafka://a:9092,b:9092`).
+func listedAddresses(value string) []string {
+	items, connection := strings.Split(value, ","), false
+	for _, item := range items {
+		found := listedAddress.FindStringSubmatch(item)
+		if found == nil || connection && found[1] == "" {
+			return []string{value}
+		}
+		scheme := strings.ToLower(found[1])
+		connection = connection || scheme != "" && scheme != "http" && scheme != "https"
+	}
+	return items
+}
 
 // without is value less the addresses of a list that name a service the tier
 // leaves out; names is that service when nothing of the value is left, and
@@ -72,7 +92,7 @@ func (w vaultWriter) without(value string) (rest, names string, public bool) {
 	if names == "" {
 		return value, "", false
 	}
-	items, links := strings.Split(value, ","), 0
+	items, links := listedAddresses(value), 0
 	kept := slices.DeleteFunc(slices.Clone(items), func(item string) bool {
 		host, link := w.tier.absentIn(item)
 		if link {
@@ -81,8 +101,7 @@ func (w vaultWriter) without(value string) (rest, names string, public bool) {
 		return host != ""
 	})
 	public = links == len(items)
-	other := slices.ContainsFunc(items, func(item string) bool { return !listedAddress.MatchString(item) })
-	if len(kept) == 0 || len(kept) == len(items) || other {
+	if len(kept) == 0 || len(kept) == len(items) {
 		return "", names, public
 	}
 	return strings.TrimSpace(strings.Join(kept, ",")), "", false

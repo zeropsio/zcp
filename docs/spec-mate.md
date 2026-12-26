@@ -6394,6 +6394,10 @@ service, by its reference, its name or its address:
 | in a Mate only (a mail catcher) | the AI Agent tier carries the value | Stage and Small Production carry no value, and it is a value for a person to set |
 | in a Mate and on Stage, production using another | the AI Agent tier and Stage carry it | Small Production carries none, and it is set there by a person |
 
+A mail catcher no tier can build, having no public repository, is one a Mate alone runs all the same, and
+so is a runtime the person keeps for this Mate. A part that serves only this Mate is named by its dev half
+too. A public address counts in both its forms, with the Mate's own label or `${zeropsSubdomainHost}`.
+
 A value left out is written and asked for as a secret set by hand is, empty in the project's vault
 and left out of a service's, and the header says which service it names, that it takes the address of
 what the environment uses in its place, and which variables beside it (a port, a user) were set for
@@ -6410,6 +6414,11 @@ An agent may set the address before it creates the service, when nobody can tell
 value goes to no tier, from zcp's own setup changes or a Draft, and the answer says so
 (`GroupRecipeInputs.UnplacedAddresses`). Once the service runs, the Draft whose code names the variable
 brings it by the table above. A variable a tier on `main` already holds stays.
+
+A Mate may hold the address of a service only another Mate of the application runs. Its composition
+judges that value by the tier on `main`: Stage and Small Production keep it where the tier lists the
+service, under the name a part has there, and leave it out by the same table where it does not. One
+function says for every service whether a tier runs it and as what (`groupPlan.serviceIn`).
 
 A tier on `main` that already holds such a value, written before this rule, is corrected by the next
 hand-over of any Draft of that application, on that Draft's branch and by the same table

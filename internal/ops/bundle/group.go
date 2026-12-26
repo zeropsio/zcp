@@ -211,6 +211,11 @@ type GroupRecipeInputs struct {
 	// release creates it, so the tier keeps a utility it carries as written,
 	// whatever it is built from: production may run it already.
 	ReleasedHosts []string
+	// OtherMates are the services other Mates of the application run, as main
+	// tells them, and MainTiers what each group tier on main lists, by its import
+	// file (groupPlan.serviceIn).
+	OtherMates []string
+	MainTiers  map[string][]string
 	// ImportServiceTypes are the service types the published import schema
 	// lists: a stage that does not run is typed by its setup's run.base in
 	// the spelling an import creates it with (stageTypeOfRunBase). None
@@ -317,6 +322,11 @@ var groupTiers = []groupTierPolicy{
 		minContainers: runtimeProductionMinContainers, cpuMode: runtimeProductionCPUMode,
 		projectSuffix: "production", released: true,
 	},
+}
+
+// importPath is the tier's import file in the recipe repository.
+func (p groupTierPolicy) importPath() string {
+	return recipe.Tier{Index: p.index, Title: p.title}.ImportPath()
 }
 
 // checkGroupRuntimes refuses runtimes, sorted by dev hostname, that lack
@@ -454,13 +464,14 @@ func BuildGroupRecipe(inputs GroupRecipeInputs) (recipe.Layout, []string, error)
 		haIncapable[host] = true
 	}
 	renames := pairRenames(runtimes, parts)
-	addDraftRenames(renames, inputs.DraftParts, groupEnvironmentHosts(parts, managed, utilities, boxes))
+	otherMates := inputs.runElsewhere()
+	addDraftRenames(renames, slices.Concat(inputs.DraftParts, inputs.promotedElsewhere(otherMates)), groupEnvironmentHosts(parts, managed, utilities, boxes))
 	plan := groupPlan{
 		inputs: inputs, runtimes: runtimes, utilities: utilities, mateOnly: mateOnly,
 		managed: managed, haIncapable: haIncapable, parts: parts, ranking: ranking,
 		promoter: newPairPromoter(renames),
 		boxes:    boxes, reader: reader, projectServices: projectServices,
-		mate: mate, releasedHosts: hostSet(inputs.ReleasedHosts),
+		mate: mate, releasedHosts: hostSet(inputs.ReleasedHosts), otherMates: otherMates,
 	}
 
 	layout := recipe.Layout{
@@ -897,6 +908,8 @@ type groupPlan struct {
 	// releasedHosts are the services Small Production on main carries
 	// (GroupRecipeInputs.ReleasedHosts).
 	releasedHosts map[string]bool
+	// otherMates are the services only other Mates run (runElsewhere).
+	otherMates []string
 }
 
 // groupTier is one composed tier: its import.yaml, its warnings, the Boxes
@@ -944,6 +957,22 @@ func (plan groupPlan) addressWriter(policy groupTierPolicy, promote func(string)
 	}
 	if promote != nil {
 		t.renames = plan.promoter.renames
+	}
+	if policy.pairs {
+		return t
+	}
+	own, _ := plan.inputs.projectValues()
+	for _, u := range plan.utilities {
+		own = append(own, u.Hostname)
+	}
+	for _, host := range slices.Concat(own, plan.otherMates) {
+		if in := plan.serviceIn(policy, host); in.name == "" {
+			t.leavesOut(host, in.mateOnly)
+		}
+	}
+	if len(plan.otherMates) > 0 {
+		t.elsewhere = plan.otherMates
+		t.services = newServiceReader(slices.Concat(slices.Sorted(maps.Keys(plan.projectServices)), plan.otherMates))
 	}
 	return t
 }
@@ -1042,8 +1071,6 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 			for _, part := range plan.parts[r.DevHostname] {
 				if part.leftOut != "" {
 					leftOut[firstNonBlank(part.stage, r.DevHostname)] = part.leftOut
-				} else if part.mateWired {
-					addresses.leavesOut(part.stage, true)
 				}
 				if part.hostname != "" && !part.mateWired {
 					halves = append(halves, half{part.hostname, part.environmentSetup, part.envs, part.facts})
@@ -1077,7 +1104,6 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 	for _, host := range slices.Sorted(maps.Keys(outside)) {
 		warnings = append(warnings, fmt.Sprintf("%s leaves %q out: %s", policy.title, host, outside[host]))
 	}
-	plan.leaveUtilitiesOut(policy, addresses)
 	ranked, readers = append(ranked, utilities...), append(readers, utilityReaders...)
 	for _, m := range plan.managed {
 		if !policy.pairs && plan.mateOnly[m.Hostname] {
@@ -1148,16 +1174,6 @@ func groupProjectFields(inputs GroupRecipeInputs, policy groupTierPolicy, w valu
 		project = append(project, yamlField{key: "vault", value: vault})
 	}
 	return project
-}
-
-// leaveUtilitiesOut tells t each utility policy's tier leaves out for good, not
-// one a step of the Mate's brings back.
-func (plan groupPlan) leaveUtilitiesOut(policy groupTierPolicy, t *tierAddresses) {
-	for _, u := range plan.utilities {
-		if left, why, lasting := plan.utilityOut(policy, u); left && (why == "" || lasting) {
-			t.leavesOut(u.Hostname, plan.mateOnly[u.Hostname])
-		}
-	}
 }
 
 // unsetValues are the values a group tier leaves for a person to set
