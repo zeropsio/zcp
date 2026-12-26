@@ -41,7 +41,7 @@ for field do
 		'worktree '*)
 			tree=${field#worktree }
 			[ -e "$tree/.git" ] || [ -L "$tree/.git" ] || continue
-			actual=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" rev-parse --path-format=absolute --git-common-dir) || exit 1
+			actual=$(git -C "$tree" rev-parse --path-format=absolute --git-common-dir) || exit 1
 			[ "$actual" = "$common" ] || continue
 ` + body + `;;
 	esac

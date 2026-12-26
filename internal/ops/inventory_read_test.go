@@ -17,7 +17,7 @@ import (
 	"github.com/zeropsio/zcp/internal/testexec"
 )
 
-// witness: internal/ops/inventory_git.go | export LC_ALL=C GIT_OPTIONAL_LOCKS=0 → export LC_ALL=C GIT_OPTIONAL_LOCKS=1
+// witness: internal/ops/inventory_git.go | GIT_OPTIONAL_LOCKS=0 → GIT_OPTIONAL_LOCKS=1
 func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 	t.Parallel()
 	const alias = "devpool-3"
