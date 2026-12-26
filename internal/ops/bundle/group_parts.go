@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -55,7 +56,8 @@ func HeldRuntimes(body string, place func(repoURL string) string) []HeldRuntime 
 
 // AddTierService returns mainBody with composedBody's entry for host — its
 // comment lines included — added to its services: after the entry named
-// after when main names it, last otherwise. A main that already lists host
+// after when main names it, last otherwise, the first of a main whose services
+// are empty. A main that already lists host
 // is returned as it is; one whose services are no list of `- hostname:`
 // items, or whose edit would read back as anything but main with that one
 // service added, is refused, never written.
@@ -64,6 +66,12 @@ func AddTierService(mainBody, composedBody, host, after string) (string, error) 
 		return addTierService(body, composedBody, host, after)
 	})
 }
+
+// emptyServicesLine is the services key of a tier that lists none: what is
+// left once its last service was removed, or an empty list. Under a key whose
+// entries the splice does not read, addVerified keeps the edit only if it
+// reads back as those and the one added.
+var emptyServicesLine = regexp.MustCompile(`^services:\s*(\[\s*\])?\s*(#.*)?$`)
 
 // addTierService is AddTierService on a body with LF line endings.
 func addTierService(mainBody, composedBody, host, after string) (string, error) {
@@ -95,12 +103,15 @@ func addTierService(mainBody, composedBody, host, after string) (string, error) 
 			_, at = hostEntryRange(lines, m[2])
 		}
 	}
-	if at < 0 {
+	out := make([]string, 0, len(lines)+len(entry)+1)
+	if at >= 0 {
+		out = append(append(out, lines[:at]...), "")
+	} else if at = slices.IndexFunc(lines, emptyServicesLine.MatchString) + 1; at > 0 {
+		dash = entryIndent
+		out = append(append(out, lines[:at-1]...), "services:")
+	} else {
 		return mainBody, fmt.Errorf("its services are no list of `- hostname:` items the edit reads — add %s by hand", host)
 	}
-	out := make([]string, 0, len(lines)+len(entry)+1)
-	out = append(out, lines[:at]...)
-	out = append(out, "")
 	out = append(out, reindent(entry, dash-entryIndent)...)
 	out = append(out, lines[at:]...)
 	return strings.Join(out, "\n"), nil
@@ -143,9 +154,6 @@ func addTierServiceInRank(mainBody, composedBody, host string) (string, error) {
 			before = leadingComments(lines, start)
 			break
 		}
-	}
-	if dash < 0 {
-		return mainBody, fmt.Errorf("its services are no list of `- hostname:` items the edit reads — add %s by hand", host)
 	}
 	if before < 0 {
 		return addTierService(mainBody, composedBody, host, "")
@@ -627,7 +635,7 @@ func addsOnly(mainBody, edited, host string) bool {
 	}
 	delete(before, "services")
 	delete(after, "services")
-	return added == 1 && reflect.DeepEqual(kept, was) && reflect.DeepEqual(before, after)
+	return added == 1 && (len(was) == 0 || reflect.DeepEqual(kept, was)) && reflect.DeepEqual(before, after)
 }
 
 // inLineEnding runs edit on body with LF line endings and gives its result

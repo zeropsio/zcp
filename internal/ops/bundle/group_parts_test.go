@@ -109,8 +109,8 @@ func TestTierService_AddOrRemove_OnlyThatService(t *testing.T) {
 }
 
 // A service added with no sibling of its repository to follow goes last in
-// the tier's services; a tier the splice cannot read is refused, never
-// written.
+// the tier's services, or first in a tier whose services all went; a tier the
+// splice cannot read is refused, never written.
 func TestTierService_NoAnchorOrUnreadable(t *testing.T) {
 	t.Parallel()
 	got, err := AddTierService(handEditedStage, composedWorker, "worker", "")
@@ -119,6 +119,24 @@ func TestTierService_NoAnchorOrUnreadable(t *testing.T) {
 	}
 	if !strings.HasSuffix(got, "    priority: 5\n\n  - hostname: worker\n    type: nodejs@22\n    priority: 1\n    zeropsSetup: worker\n    buildFromGit: https://hq.example.com/git/app-1/appdev\n    minContainers: 1\n    vault:\n      QUEUE: jobs\n") {
 		t.Errorf("worker is not appended last:\n%s", got)
+	}
+	worker := "  - hostname: worker\n    type: nodejs@22\n    priority: 1\n    zeropsSetup: worker\n    buildFromGit: https://hq.example.com/git/app-1/appdev\n    minContainers: 1\n    vault:\n      QUEUE: jobs\n"
+	alone := "project:\n  name: x\nservices:\n" + worker
+	emptied, err := RemoveTierService(alone, "worker")
+	if err != nil {
+		t.Fatalf("RemoveTierService: %v", err)
+	}
+	for _, empty := range []string{emptied, "project:\n  name: x\nservices: []\n"} {
+		if back, err := AddTierService(empty, composedWorker, "worker", "shop"); err != nil || strings.TrimRight(back, "\n") != strings.TrimRight(alone, "\n") {
+			t.Errorf("a tier whose services are empty takes worker = %v\n%s\nwant\n%s", err, back, alone)
+		}
+		if back, err := AddTierServiceInRank(empty, composedWorker, "worker"); err != nil || strings.TrimRight(back, "\n") != strings.TrimRight(alone, "\n") {
+			t.Errorf("a tier whose services are empty takes worker in its rank = %v\n%s\nwant\n%s", err, back, alone)
+		}
+	}
+	unread := "services:\n  - type: nodejs@22\n    hostname: shop\n"
+	if got, err := AddTierService(unread, composedWorker, "worker", ""); err == nil && !TierListsService(got, "shop") {
+		t.Errorf("a service whose entry the splice cannot read was lost:\n%s", got)
 	}
 	flow := "project:\n  name: x\nservices: [{hostname: shop, type: nodejs@22}]\n"
 	if _, err := AddTierService(flow, composedWorker, "worker", ""); err == nil {
