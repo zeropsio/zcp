@@ -808,6 +808,9 @@ func TestAtomAuthoringLint_ALContract_MateTextKeepsTheChangeContract(t *testing.
 }
 
 // witness: internal/content/atoms_lint.go | gh secret set|\bZEROPS_TOKEN → gh secret put|\bZEROPS_TOKEN
+// witness: internal/content/atoms_lint.go | -[a-zA-Z]*E → -[a-zA-Z]*Q
+// witness: internal/content/atoms_lint.go | (?:rg|grep) → (?:rgx|grepx)
+// witness: internal/content/atoms_lint.go | sudo apt-get install\b → sudo apt-get add\b
 func TestAtomAuthoringLint_ALCommands_ToldCommandsWork(t *testing.T) {
 	t.Parallel()
 
@@ -817,6 +820,11 @@ func TestAtomAuthoringLint_ALCommands_ToldCommandsWork(t *testing.T) {
 		{name: "zcp's key as a CI secret", line: `gh secret set CI_TOKEN -b "$ZCP_API_KEY" -R owner/repo`, want: "command-zcp-key-in-ci"},
 		{name: "the CI token named as zcp's key", line: "`ZEROPS_TOKEN` is the same token as `ZCP_API_KEY`.", want: "command-zcp-key-in-ci"},
 		{name: "a CI token of its own", line: `gh secret set ZEROPS_TOKEN -b "<the CI token the user provides>" -R owner/repo`},
+		{name: "rg with grep's -E", line: `rg -nE 'process\.env' src/`, want: "command-rg-encoding"},
+		{name: "a bar escaped in a search", line: `grep -rnE 'stripe\|openai' src/`, want: "command-escaped-bar"},
+		{name: "a search that finds either", line: `zcp git api grep --untracked -nE 'stripe|openai'`},
+		{name: "an apt install alone", line: "On Ubuntu run `sudo apt-get install -y zip`.", want: "command-apt-without-update"},
+		{name: "an apt install after its update", line: "sudo apt-get update && sudo apt-get install -y zip"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

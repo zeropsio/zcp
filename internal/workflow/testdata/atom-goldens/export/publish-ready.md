@@ -72,11 +72,10 @@ On error, read `failureClassification.category`:
 
 ## 4. Verify the bundle re-imports
 
-The push succeeds before the destination project actually builds. After the push lands, validate end-to-end by re-importing on a fresh project:
+The push succeeds before the destination project actually builds. After the push lands, validate end-to-end by re-importing on a fresh project. The import creates that project under the name in the yaml, which ZCP's own key cannot do: the user runs it where `zcli` is logged in as them, in a fresh clone of the repository:
 
 ```
-zcli project project-create --name <fresh-name> --org <your-org>
-zcli project project-import --working-dir /tmp/<fresh-clone> --file zerops-project-import.yaml
+zcli project project-import zerops-project-import.yaml --org-id <org-id>
 ```
 
 The destination project should boot with the same managed services, the same envs (with classifications applied), and the runtime built from `buildFromGit:`. If the destination project fails at runtime with an unresolved `${...}` reference, the bundle missed an env — re-classify and re-publish.

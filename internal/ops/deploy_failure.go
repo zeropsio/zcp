@@ -193,7 +193,7 @@ func baselineForPhase(in FailureInput) *topology.DeployFailureClassification {
 			SuggestedAction: "Diagnose via appVersion.status (DEPLOY_FAILED) + activationDate (null), NOT service.status " +
 				"(it stays ACTIVE on the old version). Read the new container's runtime log (deploy response `runtimeLogs`, " +
 				"else zerops_logs for the deploy target with since=10m), NOT buildLogs. " +
-				"Common causes: a build-time cache that baked /build/source paths (move e.g. `artisan config:cache` from buildCommands to run.initCommands), " +
+				"Common causes: a build-time cache that baked /build/source paths (move e.g. `php artisan config:cache` from buildCommands to run.initCommands), " +
 				"DB connectivity during migration, missing env vars at container start, or too little memory to start.",
 			Signals: []string{"phase:init"},
 		}

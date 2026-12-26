@@ -33,5 +33,5 @@ before deciding.
 
 **Don't run `git init` on the ZCP-side mount**: over SSHFS it creates
 root-owned `.git/objects/`, which the runtime's `git add` cannot write.
-Recovery: `ssh <hostname> "sudo rm -rf
-/var/www/.git"` — the next redeploy re-initializes it.
+Recovery, which the next redeploy re-initializes:
+`ssh <hostname> "sudo rm -rf /var/www/.git"`.

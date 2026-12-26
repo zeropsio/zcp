@@ -77,8 +77,8 @@ var agentGitSurfaces = map[string]string{
 // with why.
 var agentGitContentAllowed = map[string]map[string]string{
 	"atoms/develop-git-push-delivery.md": {
-		"`git -C <workingDir> add -A && git commit -m '<msg>'` on a dev machine": "local mode: git in the dev machine's own working directory, no mount",
-		"never run `git push --force`":                                           "names the force-push it forbids",
+		"`git -C <workingDir> add -A && git -C <workingDir> commit -m '<msg>'` on a dev machine": "local mode: git in the dev machine's own working directory, no mount",
+		"never run `git push --force`": "names the force-push it forbids",
 	},
 }
 
@@ -331,7 +331,7 @@ var agentGitOutsideAMate = []struct {
 }{
 	{
 		file:  "atoms/develop-git-push-delivery.md",
-		plain: []string{"The call refuses an empty tree or uncommitted changes — commit first (`ssh <host> \"cd <repo dir> && git add -A && git commit -m '<msg>'\"` for the runtime container (`/var/www`, or the code volume's `mountPath`) `git -C <workingDir> add -A && git commit -m '<msg>'` on a dev machine). It pushes HEAD to the configured remote and then follows the integration build on the build target until it settles."},
+		plain: []string{"The call refuses an empty tree or uncommitted changes — commit first (`ssh <host> \"cd <repo dir> && git add -A && git commit -m '<msg>'\"` for the runtime container (`/var/www`, or the code volume's `mountPath`) `git -C <workingDir> add -A && git -C <workingDir> commit -m '<msg>'` on a dev machine). It pushes HEAD to the configured remote and then follows the integration build on the build target until it settles."},
 		mate:  []string{"`zcp git <host> add -A && zcp git <host> commit -m '<msg>'`"},
 	},
 	{

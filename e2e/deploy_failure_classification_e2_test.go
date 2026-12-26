@@ -290,7 +290,7 @@ func TestE2E_FailureClassification_PrepareSudoMissing(t *testing.T) {
 	// fires (i.e. the classifier ran end-to-end).
 	signals := parsed.FailureClassification.Signals
 	matched := false
-	for _, want := range []string{"prepare:missing-sudo", "prepare:wrong-pkg-name", "prepare:php-extension-missing", "phase:prepare"} {
+	for _, want := range []string{"prepare:missing-sudo", "prepare:wrong-pkg-name", "prepare:apt-package-not-found", "prepare:php-extension-missing", "phase:prepare"} {
 		if signalsContain(signals, want) {
 			matched = true
 			break

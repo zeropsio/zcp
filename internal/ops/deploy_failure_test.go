@@ -61,6 +61,17 @@ func TestClassifyDeployFailure_Build(t *testing.T) {
 			wantNotInSuggestedAction: "Install the binary",
 		},
 		{
+			name: "apt-without-update",
+			input: FailureInput{
+				Phase:     PhaseBuild,
+				BuildLogs: []string{"E: Package 'sqlite3' has no installation candidate"},
+			},
+			wantCategory:          topology.FailureClassBuild,
+			wantSignal:            "build:apt-package-not-found",
+			wantInCause:           "index is empty",
+			wantInSuggestedAction: "sudo apt-get update && sudo apt-get install",
+		},
+		{
 			name: "npm-package-missing",
 			input: FailureInput{
 				Phase:     PhaseBuild,
@@ -243,10 +254,19 @@ func TestClassifyDeployFailure_Prepare(t *testing.T) {
 			name: "wrong-pkg-name",
 			input: FailureInput{
 				Phase:     PhasePrepare,
-				BuildLogs: []string{"E: Unable to locate package imagemagick-dev"},
+				BuildLogs: []string{"ERROR: unable to select packages: imagemagick-devel (no such package):"},
 			},
 			wantCategory: topology.FailureClassStart,
 			wantSignal:   "prepare:wrong-pkg-name",
+		},
+		{
+			name: "apt-without-update",
+			input: FailureInput{
+				Phase:     PhasePrepare,
+				BuildLogs: []string{"E: Unable to locate package php8.4-gd"},
+			},
+			wantCategory: topology.FailureClassStart,
+			wantSignal:   "prepare:apt-package-not-found",
 		},
 		{
 			name: "php-extension-prefix",

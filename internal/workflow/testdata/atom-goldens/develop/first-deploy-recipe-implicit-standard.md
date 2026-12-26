@@ -126,7 +126,7 @@ target is deployed + verified, the work session auto-closes.
   db name**; append `/${db_dbName}` for Prisma / Drizzle / sqlx /
   SQLAlchemy / Sequelize (worked example in the env-var-model atom).
 - **Prisma `migrate dev` P3014** — shadow DB needs DDL the regular user
-  lacks: use `prisma db push` for fresh schemas, or pass the
+  lacks: use `npx prisma db push` for fresh schemas, or pass the
   `${db_superUser}:${db_superUserPassword}` URL for that one call.
 - **Elevated DDL** — `superUser`/`superUserPassword`, only when DDL
   needs them.
@@ -351,8 +351,8 @@ before deciding.
 
 **Don't run `git init` on the ZCP-side mount**: over SSHFS it creates
 root-owned `.git/objects/`, which the runtime's `git add` cannot write.
-Recovery: `ssh <hostname> "sudo rm -rf
-/var/www/.git"` — the next redeploy re-initializes it.
+Recovery, which the next redeploy re-initializes:
+`ssh <hostname> "sudo rm -rf /var/www/.git"`.
 
 ---
 

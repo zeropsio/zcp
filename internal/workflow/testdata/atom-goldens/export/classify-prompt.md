@@ -91,14 +91,33 @@ Literal runtime config. **Privacy flag**: real emails (`MAIL_FROM_ADDRESS=ops@ac
 
 ## Source-tree grep commands
 
-Use `rg -n` (ripgrep) for paste-safe alternation; `grep -RInE` is the equivalent fallback. Both expand `(a|b)` without backslash quoting.
+Each command searches tracked and untracked files of the service's checkout and leaves ignored ones out. No match prints nothing and exits 1.
 
-| Language | Find env read | Find SDK + encryption |
-|---|---|---|
-| Node | `rg -n 'process\.env\.<KEY>' src/` | `rg -nE '(stripe\|openai\|mailgun\|@octokit)' src/`; `rg -nE '(jwt\.sign\|bcrypt\|crypto\.create)' src/` |
-| Python | `rg -n 'os\.(environ\|getenv)' .` | `rg -nE 'import (stripe\|openai\|mailgun)' .`; `rg -nE '(Fernet\|signing\.dumps\|cryptography\.fernet)' .` |
-| PHP | `rg -n "env\('<KEY>'\)" app/ config/` | `rg -nE 'Stripe\\\|OpenAI\\\|Mailgun\\' app/`; `rg -nE 'Crypt::\|Hash::' app/` |
-| Go | `rg -n 'os\.Getenv\("<KEY>"\)' .` | `rg -nE '(crypto/\|jwt\.New)' .` |
+Find where the app reads a key:
+
+```
+# Node
+zcp git {targetHostname} grep --untracked -nE 'process\.env\.<KEY>'
+# Python
+zcp git {targetHostname} grep --untracked -nE 'os\.(environ|getenv).*<KEY>'
+# PHP
+zcp git {targetHostname} grep --untracked -nE 'env\(.<KEY>'
+# Go
+zcp git {targetHostname} grep --untracked -nE 'os\.Getenv\("<KEY>"\)'
+```
+
+Find third-party SDKs and encryption:
+
+```
+# Node
+zcp git {targetHostname} grep --untracked -nE 'stripe|openai|mailgun|@octokit|jwt\.sign|bcrypt|crypto\.create'
+# Python
+zcp git {targetHostname} grep --untracked -nE '(import|from) (stripe|openai|mailgun)|Fernet|signing\.dumps'
+# PHP
+zcp git {targetHostname} grep --untracked -nE 'Stripe|OpenAI|Mailgun|Crypt::|Hash::'
+# Go
+zcp git {targetHostname} grep --untracked -nE 'crypto/|jwt\.New|stripe-go|openai-go'
+```
 
 Trace one alias hop — wrapper modules that re-export an SDK still count. Beyond two hops, ask the user instead of guessing.
 

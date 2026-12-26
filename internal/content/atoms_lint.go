@@ -384,6 +384,12 @@ var toldCommandBreaks = []struct {
 }{
 	// CI gets a token of its own: zcp's key never becomes a repository secret.
 	{"command-zcp-key-in-ci", regexp.MustCompile(`(?:gh secret set|\bZEROPS_TOKEN\b)[^\n]*\bZCP_API_KEY\b`)},
+	// ripgrep's -E names an encoding, and its patterns are extended without it.
+	{"command-rg-encoding", regexp.MustCompile(`\brg\s+(?:-\S+\s+)*-[a-zA-Z]*E`)},
+	// Extended patterns read \| as a literal bar, also when a table's cell needs the backslash.
+	{"command-escaped-bar", regexp.MustCompile(`\b(?:rg|grep)\s[^\n\x60]*\\\|`)},
+	// A new container's package index is empty: an install follows an update, "… && sudo apt-get install".
+	{"command-apt-without-update", regexp.MustCompile(`(?m)(?:^|[^ \n]|[^&\n] )sudo apt-get install\b`)},
 }
 
 func lintPressPattern(file, body string, line int, pattern *regexp.Regexp, category string) []AtomLintViolation {

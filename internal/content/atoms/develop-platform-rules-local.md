@@ -38,7 +38,7 @@ foreground php artisan serve    ← same
 ```
 
 Use the framework's normal dev command — bun, vite, npm run dev,
-artisan serve, rails server, mix phx.server, etc. — wrapped in your
+php artisan serve, rails server, mix phx.server, etc. — wrapped in your
 agent's backgrounding API. Probe via `curl` from a separate
 foreground call once the background task is up.
 

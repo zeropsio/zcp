@@ -134,6 +134,20 @@ func buildSignalLibrary() []failureSignal {
 			requireLog: true,
 			build:      buildOOMKilled,
 		},
+		{
+			id:         "build:apt-package-not-found",
+			phases:     []DeployFailurePhase{PhaseBuild},
+			logRegex:   aptPackageNotFoundRegex,
+			requireLog: true,
+			build:      buildAptPackageNotFound,
+		},
+		{
+			id:         "build:wrong-pkg-name",
+			phases:     []DeployFailurePhase{PhaseBuild},
+			logRegex:   wrongPackageRegex,
+			requireLog: true,
+			build:      buildWrongPackage,
+		},
 
 		// =================================================================
 		// PREPARE phase
@@ -156,16 +170,24 @@ func buildSignalLibrary() []failureSignal {
 			build:      prepareMissingSudo,
 		},
 		{
+			// Before the signals that blame the package's name.
+			id:         "prepare:apt-package-not-found",
+			phases:     []DeployFailurePhase{PhasePrepare},
+			logRegex:   aptPackageNotFoundRegex,
+			requireLog: true,
+			build:      prepareAptPackageNotFound,
+		},
+		{
 			id:         "prepare:php-extension-missing",
 			phases:     []DeployFailurePhase{PhasePrepare},
-			logRegex:   regexp.MustCompile(`(?i)(?:ERROR: unable to select packages:\s*php\d*-\S+|E: Unable to locate package php\d*-\S+|E: Unable to locate package php-\S+|No package php\d*-\S+ available)`),
+			logRegex:   regexp.MustCompile(`(?i)(?:ERROR: unable to select packages:\s*php\d*-\S+|No package php\d*-\S+ available)`),
 			requireLog: true,
 			build:      preparePHPExtension,
 		},
 		{
 			id:         "prepare:wrong-pkg-name",
 			phases:     []DeployFailurePhase{PhasePrepare},
-			logRegex:   regexp.MustCompile(`(?:ERROR: unable to select packages|E: Unable to locate package|No package matching)`),
+			logRegex:   wrongPackageRegex,
 			requireLog: true,
 			build:      prepareWrongPackage,
 		},
@@ -600,12 +622,43 @@ func prepareMissingSudo(_ string) *topology.DeployFailureClassification {
 	}
 }
 
-func prepareWrongPackage(_ string) *topology.DeployFailureClassification {
+var (
+	// apt names a package either way when its index does not list it.
+	aptPackageNotFoundRegex = regexp.MustCompile(`E: (?:Unable to locate package|Package '[^']+' has no installation candidate)`)
+	wrongPackageRegex       = regexp.MustCompile(`(?:ERROR: unable to select packages|No package matching)`)
+)
+
+func buildAptPackageNotFound(_ string) *topology.DeployFailureClassification {
+	return aptPackageNotFound(topology.FailureClassBuild, "build:apt-package-not-found")
+}
+
+func prepareAptPackageNotFound(_ string) *topology.DeployFailureClassification {
+	return aptPackageNotFound(topology.FailureClassStart, "prepare:apt-package-not-found")
+}
+
+func aptPackageNotFound(category topology.FailureClass, signal string) *topology.DeployFailureClassification {
 	return &topology.DeployFailureClassification{
-		Category:        topology.FailureClassStart,
-		LikelyCause:     "Package manager couldn't find a requested package — likely wrong name for the runtime base distro.",
-		SuggestedAction: "Check the package's exact name on Alpine/Debian (e.g. `php84-pdo_pgsql` on Alpine, not `php-pgsql`).",
-		Signals:         []string{"prepare:wrong-pkg-name"},
+		Category:        category,
+		LikelyCause:     "apt does not know the requested package. A new container's package index is empty, so apt finds no package until `apt-get update` has run in it.",
+		SuggestedAction: "Install with `sudo apt-get update && sudo apt-get install -y <package>` in prepareCommands. If an update already runs before the install, the package's name is wrong for this Ubuntu release.",
+		Signals:         []string{signal},
+	}
+}
+
+func buildWrongPackage(_ string) *topology.DeployFailureClassification {
+	return wrongPackage(topology.FailureClassBuild, "build:wrong-pkg-name")
+}
+
+func prepareWrongPackage(_ string) *topology.DeployFailureClassification {
+	return wrongPackage(topology.FailureClassStart, "prepare:wrong-pkg-name")
+}
+
+func wrongPackage(category topology.FailureClass, signal string) *topology.DeployFailureClassification {
+	return &topology.DeployFailureClassification{
+		Category:        category,
+		LikelyCause:     "The package manager does not know a requested package: its name is likely wrong for the base distro.",
+		SuggestedAction: "Check the package's exact name on that distro (e.g. `php84-pdo_pgsql` on Alpine, not `php-pgsql`).",
+		Signals:         []string{signal},
 	}
 }
 
