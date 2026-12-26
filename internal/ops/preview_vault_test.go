@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/platform"
@@ -57,5 +58,59 @@ func TestApplyPreviewVault_PWDrawn_ALaterBuildKeepsTheSecretDrawnFirst(t *testin
 
 	if err != nil {
 		t.Errorf("ApplyPreviewVault = %v, want the row it holds kept", err)
+	}
+}
+
+// goneVersion is a client whose read of app version "gone" fails with err.
+type goneVersion struct {
+	*platform.Mock
+	err error
+}
+
+func (c goneVersion) GetAppVersionUserData(ctx context.Context, id string) ([]platform.ServiceEnvVar, error) {
+	if id == "gone" {
+		return nil, c.err
+	}
+	return c.Mock.GetAppVersionUserData(ctx, id)
+}
+
+// PW-GONEVERSION — A service whose appVersionId names a version Zerops deleted
+// is read with its active version's variables alone; any other failure to read
+// the named version is still an error.
+// witness: internal/ops/env_effective.go | if hasAPICode(err, apiCodeAppVersionNotFound) { → if false {
+func TestFetchServiceUserEnvs_PWGoneVersion_ADeletedVersionStopsNoRead(t *testing.T) {
+	t.Parallel()
+	deleted := platform.NewPlatformError(platform.ErrAPIError, "App version not found", "")
+	deleted.APICode = "appVersionNotFound"
+	for _, tc := range []struct {
+		name   string
+		err    error
+		want   []string
+		failed bool
+	}{
+		{name: "a deleted version", err: deleted, want: []string{"OWN"}},
+		{name: "a version Zerops does not answer for", err: errors.New("no answer"), failed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			baked := platform.ServiceEnvVar{Key: "PORT", Content: "3000", Type: platform.ServiceEnvUser}
+			client := goneVersion{err: tc.err, Mock: platform.NewMock().
+				WithServices([]platform.ServiceStack{{ID: "svc", Name: "apistage", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "active"}}}).
+				WithAppVersionUserData("active", []platform.ServiceEnvVar{baked}).
+				WithServiceEnv("svc", []platform.ServiceEnvVar{
+					{Key: "appVersionId", Content: "gone", Type: platform.ServiceEnvSystem}, baked, {Key: "OWN", Content: "x", Type: platform.ServiceEnvUser},
+				})}
+			rows, err := FetchServiceUserEnvs(t.Context(), client, "svc")
+			if (err != nil) != tc.failed {
+				t.Fatalf("FetchServiceUserEnvs = %v, want failed %v", err, tc.failed)
+			}
+			got := make([]string, 0, len(rows))
+			for _, row := range rows {
+				got = append(got, row.Key)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("the service's own variables = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

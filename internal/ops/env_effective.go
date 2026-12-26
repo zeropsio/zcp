@@ -153,7 +153,8 @@ func AppVersionEnvVars(ctx context.Context, client platform.Client, svc platform
 // the slim /env (env) mirrors where that is not the active one: from the start
 // of a build it names the version being built (its SYSTEM appVersionId), half
 // a minute and more before that version is active. Nil when it mirrors the
-// active one.
+// active one, or a deleted one: Zerops keeps the appVersionId of a version
+// that was deleted before it became active.
 func comingVersionEnvVars(ctx context.Context, client platform.Client, svc platform.ServiceStack, env []platform.ServiceEnvVar) ([]platform.ServiceEnvVar, error) {
 	if topology.IsManagedService(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) {
 		return nil, nil
@@ -165,7 +166,14 @@ func comingVersionEnvVars(ctx context.Context, client platform.Client, svc platf
 		if row.Content == "" || svc.ActiveAppVersion != nil && svc.ActiveAppVersion.ID == row.Content {
 			return nil, nil
 		}
-		return client.GetAppVersionUserData(ctx, row.Content)
+		vars, err := client.GetAppVersionUserData(ctx, row.Content)
+		if hasAPICode(err, apiCodeAppVersionNotFound) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read app version %s: %w", row.Content, err)
+		}
+		return vars, nil
 	}
 	return nil, nil
 }

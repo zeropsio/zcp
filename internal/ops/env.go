@@ -27,6 +27,10 @@ const apiCodeUserDataDuplicateKey = "userDataDuplicateKey"
 // create-side userDataDuplicateKey.
 const apiCodeUserDataDeleteForbidden = "userDataDeleteForbidden"
 
+// apiCodeAppVersionNotFound is the Zerops API error for a read of an app
+// version that was deleted.
+const apiCodeAppVersionNotFound = "appVersionNotFound"
+
 // yamlOwnedKeyError is the actionable guidance returned when a service-scope
 // env write collides with a key owned by zerops.yaml run.envVariables —
 // either CreateServiceEnvVar hit userDataDuplicateKey (the key already
