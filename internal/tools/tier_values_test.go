@@ -3,6 +3,7 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -162,6 +163,59 @@ func TestPreviewPass_MRValuesOrder_TheCodesMainHeardBeforeTheRecipes(t *testing.
 		previewMainsPass(t.Context(), d, heard(main, recipeMain), &values, nil)
 		if set, restarts := mock.CallCount("CreateProjectEnv"), mock.CallCount("RestartService"); set != 1 || restarts != 0 {
 			t.Errorf("the recipe's main heard after wrote %d variables and restarted %d times, want 1 and none", set, restarts)
+		}
+	})
+}
+
+// gainsAtRestart is a client whose restart of a stage meets the stand-up of
+// another giving that one a variable.
+type gainsAtRestart struct {
+	platform.Client
+	stateDir string
+}
+
+func (c gainsAtRestart) RestartService(ctx context.Context, id string) (*platform.Process, error) {
+	if err := gainedIn(c.stateDir).add([]string{"shopstage"}); err != nil {
+		return nil, err
+	}
+	return c.Client.RestartService(ctx, id)
+}
+
+// witness: internal/tools/preview_pass.go | err := gained.drop(stage.svc.Name) → err := os.Remove(gained.path)
+// witness: internal/tools/preview_pass.go | err := gained.drop(stage.svc.Name) → err := error(nil)
+func TestPreviewPass_MRValuesDuring_AStageThatGainsOneDuringThePassKeepsItsRestart(t *testing.T) {
+	t.Parallel()
+	main := strings.Repeat("c", 40)
+	synctest.Test(t, func(t *testing.T) {
+		svc, asleep := runsTestService("apistage", 3000, "v-1"), runsTestService("sleepstage", 3000, "v-2")
+		asleep.Status = platform.ReadServiceStatus("STOPPED")
+		versions := []platform.AppVersionEvent{{ID: "v-1", ServiceStackID: svc.ID, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + main}}
+		slept := []platform.AppVersionEvent{{ID: "v-2", ServiceStackID: asleep.ID, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + main}}
+		mock := platform.NewMock().WithServices([]platform.ServiceStack{svc, asleep}).WithServiceAppVersions(svc.ID, versions).
+			WithServiceAppVersions(asleep.ID, slept).WithAppVersionEvents(append(slices.Clone(versions), slept...)).
+			WithProcess(&platform.Process{ID: "proc-restart-" + svc.ID, Status: platform.ProcessStatusFinished})
+		meta := runsTestPair("api", "", "")
+		meta.Stages = []topology.StageRef{{Hostname: svc.Name, SetupName: "api"}, {Hostname: asleep.Name, SetupName: "api"}}
+		stateDir := t.TempDir()
+		if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
+			t.Fatal(err)
+		}
+		if err := gainedIn(stateDir).add([]string{svc.Name, asleep.Name}); err != nil {
+			t.Fatal(err)
+		}
+		app := "app"
+		read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
+		d := devGitDeps{client: gainsAtRestart{mock, stateDir}, stateDir: stateDir, httpClient: checkLogDoer(func(*http.Request) (*http.Response, error) {
+			return previewTestRefusal(http.StatusNotFound, "{}"), nil
+		}), rt: runtime.Info{ProjectID: "project"}}
+
+		lines := keepMainsOnMain(t.Context(), d, read, app, []platform.ServiceStack{svc, asleep}, nil).lines
+
+		if got := mock.CallCount("RestartService"); got != 1 {
+			t.Fatalf("%d restarts, want 1 (said %q)", got, lines)
+		}
+		if gained := gainedIn(stateDir).names(); !slices.Equal(gained, []string{"shopstage"}) {
+			t.Errorf("still to be restarted: %q, want shopstage alone", gained)
 		}
 	})
 }

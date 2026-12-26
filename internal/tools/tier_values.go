@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -182,16 +181,6 @@ func (g *gainedStages) drop(name string) error {
 		return nil
 	}
 	return writeHosts(g.path, slices.DeleteFunc(held, func(other string) bool { return other == name }))
-}
-
-// clear ends the record.
-func (g *gainedStages) clear() error {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if err := os.Remove(g.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("end the record of the previews that gained a variable: %w", err)
-	}
-	return nil
 }
 
 // gainingClient records names, the services a value reaches, before Zerops is
