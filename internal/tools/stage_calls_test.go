@@ -138,6 +138,7 @@ func TestPooledPlan_PPMainCalls_AStageBuiltFromMainIsBornWithItsCalls(t *testing
 // witness: internal/tools/stage_calls.go | own[v.Key] = v.Content → own[v.Content] = v.Content
 // witness: internal/tools/stage_calls.go | if commit = topology.AppVersionCommit(runs.Name); commit == "" { → if commit = topology.AppVersionCommit(runs.Name); commit != "" {
 // witness: internal/tools/stage_calls.go | gainedIn(d.batch.stateDir), []string{svc.Name}} → gainedIn(d.batch.stateDir), nil}
+// witness: internal/tools/stage_calls.go | if len(stored) == 0 { → if stored == nil {
 func TestPooledPlan_PPLaterCalls_AStageThatRanBeforeCallsTheNewPart(t *testing.T) {
 	t.Parallel()
 	const commit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -151,6 +152,7 @@ func TestPooledPlan_PPLaterCalls_AStageThatRanBeforeCallsTheNewPart(t *testing.T
 		own, project  string // the variable it, or the project, holds
 		setup         string // its pool's setup, "" for the pool's name
 		draft, broken bool
+		taken         bool // Zerops holds the name by now, whatever a read said
 		given, built  bool
 		says          string
 	}{
@@ -162,6 +164,7 @@ func TestPooledPlan_PPLaterCalls_AStageThatRanBeforeCallsTheNewPart(t *testing.T
 		{name: "the project holds the name", version: topology.AppVersionPrefix + commit, main: body, project: "API_URL"},
 		{name: "main holds no setups", version: topology.AppVersionPrefix + commit},
 		{name: "the parts ride on a Draft", version: topology.AppVersionPrefix + commit, main: body, draft: true},
+		{name: "a person saved the name meanwhile", version: topology.AppVersionPrefix + commit, main: body, taken: true},
 		{name: "Zerops does not take it", version: topology.AppVersionPrefix + commit, main: body, broken: true, says: "set API_URL=http://apistage:3000 on it"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -194,6 +197,9 @@ func TestPooledPlan_PPLaterCalls_AStageThatRanBeforeCallsTheNewPart(t *testing.T
 			if tt.broken {
 				client.WithError("CreateServiceEnvVar", errors.New("no answer"))
 			}
+			if tt.taken {
+				client.WithError("CreateServiceEnvVar", &platform.PlatformError{Code: platform.ErrAPIError, APICode: "userDataDuplicateKey", Message: "not unique"})
+			}
 			birth := pooledBirth{main: birthMain{zeropsYaml: tt.main}, appID: labApp, progress: newStandupProgress(nil), d: standupDeps{
 				source: reviewTestSource{yaml: body, repository: labApp + "/code", commit: commit},
 				batch:  batchDeployer{client: client, projectID: "p1", stateDir: stateDir, rtInfo: runtime.Info{ServiceName: "zcp"}}}}
@@ -223,7 +229,7 @@ func TestPooledPlan_PPLaterCalls_AStageThatRanBeforeCallsTheNewPart(t *testing.T
 			if built := client.CallCounts["BuildAndDeployAppVersion"]; (built == 1) != tt.built || built > 1 {
 				t.Errorf("%d builds, want of webstage alone: %v (%s)", built, tt.built, said)
 			}
-			if gained := gainedIn(stateDir).has("webstage"); gained != (tt.given || tt.broken) {
+			if gained := gainedIn(stateDir).has("webstage"); gained != (tt.given || tt.broken || tt.taken) {
 				t.Errorf("webstage is recorded to start again: %v", gained)
 			}
 			if tt.says == "" && said != "" || !strings.Contains(said, tt.says) || strings.Contains(said, "cmsstage") {

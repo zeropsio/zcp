@@ -252,10 +252,10 @@ func AddTierServiceVariables(ctx context.Context, client platform.Client, projec
 }
 
 // AddServiceVariables stores pairs (KEY=value) on the service hostname names
-// and waits until Zerops has them. A key the service holds keeps its value.
-func AddServiceVariables(ctx context.Context, client platform.Client, projectID, hostname string, pairs []string) error {
-	_, err := addTierPairs(ctx, client, projectID, hostname, pairs, nil)
-	return err
+// and waits until Zerops has them, and names the keys it stored: one the
+// service holds keeps its value.
+func AddServiceVariables(ctx context.Context, client platform.Client, projectID, hostname string, pairs []string) ([]string, error) {
+	return addTierPairs(ctx, client, projectID, hostname, pairs, nil)
 }
 
 // addTierPairs stores pairs on the service hostname names, on the project for

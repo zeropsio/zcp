@@ -216,22 +216,26 @@ func (b *pooledBirth) callNewParts(ctx context.Context, parts []pooledPlanPart, 
 			for _, name := range slices.Sorted(maps.Keys(calls)) {
 				pairs = append(pairs, name+"="+names.Wire(calls[name], place))
 			}
-			said.WriteString(b.giveCalls(ctx, svc, stage.SetupName, b.appID+"/"+m.HQ.Repo, slices.Sorted(maps.Keys(calls)), pairs))
+			said.WriteString(b.giveCalls(ctx, svc, stage.SetupName, b.appID+"/"+m.HQ.Repo, pairs))
 		}
 	}
 	return said.String()
 }
 
-// giveCalls stores pairs, the variables keys, on the stage svc and builds the
-// commit it runs again, and answers what the plan's answer says of it.
-func (b *pooledBirth) giveCalls(ctx context.Context, svc *platform.ServiceStack, setup, repository string, keys, pairs []string) string {
+// giveCalls stores pairs on the stage svc and builds the commit it runs again,
+// and answers what the plan's answer says of it: "" when it holds each by now.
+func (b *pooledBirth) giveCalls(ctx context.Context, svc *platform.ServiceStack, setup, repository string, pairs []string) string {
 	d, client := b.d, b.d.batch.client
 	b.progress.say("giving " + svc.Name + " its calls of the new parts")
-	named := strings.Join(keys, ", ")
 	gaining := gainingClient{client, gainedIn(d.batch.stateDir), []string{svc.Name}}
-	if err := ops.AddServiceVariables(ctx, gaining, d.batch.projectID, svc.Name, pairs); err != nil {
+	stored, err := ops.AddServiceVariables(ctx, gaining, d.batch.projectID, svc.Name, pairs)
+	if err != nil {
 		return fmt.Sprintf(" %s does not reach the new parts yet (%v): set %s on it with zerops_env.", svc.Name, err, strings.Join(pairs, ", "))
 	}
+	if len(stored) == 0 {
+		return ""
+	}
+	named := strings.Join(stored, ", ")
 	if !svc.HasDeployedCode() {
 		return fmt.Sprintf(" %s has the variables that reach the new parts now: %s.", svc.Name, named)
 	}
