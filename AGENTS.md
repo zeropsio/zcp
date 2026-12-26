@@ -75,9 +75,9 @@ L1 `platform/` → L2 `topology/` → L3 peers `workflow/` + `ops/` → L4 `cmd/
 
 ## Tests
 
-`scripts/gate` replays new witnesses, rejects new untagged cases outside units, and runs T1 (`go run ./scripts/t1`). Lint, vet, every platform's build and govulncheck (`make vulncheck`: a reachable advisory or a new one fails it) run in CI on `main`; fix a red one forward. An ID in `*_SENTENCES.md` names one untagged `Test*` whose second `_` segment is the ID without hyphens, case-insensitive (`SV-READY` ↔ `TestStandupVerdict_SVReady_…`). The `Tests` workflow runs every other suite after each push to `main`, blocking no landing; a release of a commit waits for that commit's green `Tests` run; fix a red run forward. Run other tests locally only at a maintainer's request (`make test*`, `scripts/check-changed.sh --tests`).
+`scripts/gate` replays new witnesses, rejects new untagged cases outside units, and runs T1 (`go run ./scripts/t1`); a red one ends with why. Lint, vet, every platform's build and govulncheck (`make vulncheck`: a reachable advisory or a new one fails it) run in CI on `main`; fix a red one forward. An ID in `*_SENTENCES.md` names one untagged `Test*` whose second `_` segment is the ID without hyphens, case-insensitive (`SV-READY` ↔ `TestStandupVerdict_SVReady_…`). The `Tests` workflow runs every other suite after each push to `main`, blocking no landing; a release of a commit waits for that commit's green `Tests` run; fix a red run forward. Run other tests locally only at a maintainer's request (`make test*`, `scripts/check-changed.sh --tests`).
 
-Write table-driven `Test{Op}_{Scenario}_{Result}` cases and honor `testing.Short()` in long tests. Use `t.Parallel()` only with safe global state. `scripts/check-witness.go` checks witness lines and drop trailers for staged commits and pushed ranges. New tool → also `annotations_test.go`.
+Write table-driven `Test{Op}_{Scenario}_{Result}` cases and honor `testing.Short()` in long tests. Use `t.Parallel()` only with safe global state. `scripts/check-witness.go` checks witness lines and drop trailers for each commit (`.githooks/commit-msg`, with the unit IDs and whether each new witness's mutation compiles) and pushed ranges. New tool → also `annotations_test.go`.
 
 Use `e2e/recordings/` for Zerops response shapes. Write recordings with `go test ./e2e -tags e2e -run TestRecord` and decode them via `internal/platform`'s RC-DECODE. The zcp↔Mate seam's live install case is `TestMateInstall_Release_Serves`.
 
@@ -85,7 +85,7 @@ What HQ answers a Mate's key is `internal/hq/hqtest/recordings/`: the answers HQ
 
 What git answers the fake HQ lab (`internal/tools/hq_lab_test.go`) is `internal/tools/testdata/labgit/`, one recording per case (`lab_git_test.go`): replayed, a case starts no git and its fake HQ still judges every recorded git request. A case whose git steps changed fails naming the command; re-record it with `ZCP_LAB_GIT=record go test ./internal/tools -run '^<case>$'`. A lab case without its recording fails, in T1 and in a plain `go test`. `ZCP_LAB_GIT=live` is the seam check against real git, zcp's own git as the process production runs, outside CI.
 
-`make check-changed` checks staged witness lines and lints affected packages before commit. Use `scripts/check-changed.sh --base <ref>` for a review range and `--plan` for its selection. `make lint-fast` and `make lint-local` lint all packages.
+`make check-changed` lints the packages the staged diff affects before commit. Use `scripts/check-changed.sh --base <ref>` for a review range and `--plan` for its selection. `make lint-fast` and `make lint-local` lint all packages.
 
 ## Knowledge sync
 

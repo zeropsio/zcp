@@ -1,6 +1,6 @@
 #!/bin/bash
-# Pre-commit hook: witness lines and native lint selected from the staged diff;
-# no tests run (they run only when the owner explicitly asks).
+# Pre-commit hook: native lint selected from the staged diff; no tests run (they run only
+# when the owner explicitly asks). The witnesses are commit-msg's, which reads the message too.
 # Install: git config core.hooksPath .githooks (done by make setup)
 
 set -euo pipefail

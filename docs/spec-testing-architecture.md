@@ -341,6 +341,10 @@ Decision: local checks run native affected-package lint and no test; `--tests` a
 runs the selection's `-short` tests, only on the owner's explicit request. Pre-push
 runs only the static witness checks of the pushed range and must not repeat lint.
 
+Decision: `.githooks/commit-msg` refuses a commit whose witnesses, drop trailers or unit
+IDs the gate would refuse. It checks the commit about to be made, message included, in a
+throwaway worktree, and compiles each new witness's mutation; it runs no test.
+
 Decision: with `--tests`, when a selected package exits before running tests with the exact
 `knowledge.UnsyncedCorpusMessage` guard, local changed checks report that package
 as `not run locally: knowledge corpus not synced — run make sync; CI runs it`.

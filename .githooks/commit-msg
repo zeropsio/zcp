@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Commit-msg hook: refuses a commit whose witnesses, drop trailers or unit ids scripts/gate would refuse, with
+# the gate's own words; no tests run. The check reads commits, so the commit to be is written without a ref and
+# checked in a throwaway worktree. A commit it cannot prepare passes: the gate judges it.
+# Install: git config core.hooksPath .githooks (done by make setup)
+set -uo pipefail
+skip() { echo "commit-msg: not checked, the gate will: $1" >&2; exit 0; }
+git rev-parse -q --verify origin/main >/dev/null || skip "there is no origin/main"
+parents=(-p HEAD)
+# An amended commit replaces HEAD. A hook learns that only from the command that started it.
+case " $(ps -ww -o args= -p $PPID 2>/dev/null) " in
+  *" --amend "*) parents=(); for p in $(git rev-parse 'HEAD^@'); do parents+=(-p "$p"); done ;;
+esac
+for p in $(cat "$(git rev-parse --git-path MERGE_HEAD)" 2>/dev/null); do parents+=(-p "$p"); done
+commit=$(sed '/^# -* >8 -*$/,$d' "$1" | git stripspace --strip-comments |
+  git commit-tree "$(git write-tree)" ${parents[@]+"${parents[@]}"}) || skip "the commit could not be written"
+# Git points a hook at the index and directory of the commit in the making; the check works in its own.
+unset $(git rev-parse --local-env-vars)
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/commit-msg.XXXXXX") || skip "no temporary directory"
+root=$PWD
+trap 'cd "$root"; git worktree remove --force "$scratch/tree" 2>/dev/null; rm -rf "$scratch"' EXIT
+trap 'exit 130' INT TERM HUP
+git worktree add -q --detach "$scratch/tree" "$commit" >&2 || skip "no worktree for it"
+export GOFLAGS=-trimpath
+go version >/dev/null 2>&1 || skip "go does not run here"
+cd "$scratch/tree" && [ -f scripts/check-witness.go ] || skip "it has no witness check"
+red=0
+go run ./scripts/t1 -ids >"$scratch/ids" 2>&1 || { red=1; grep -v '^exit status ' "$scratch/ids" >&2; }
+go run scripts/check-witness.go --base origin/main --head HEAD --compile --units >"$scratch/witness" 2>&1 ||
+  { red=1; grep -v '^exit status ' "$scratch/witness" >&2; }
+[ $red = 1 ] || exit 0
+echo "commit-msg: refused: the gate would refuse this commit for the lines above" >&2
+exit 1

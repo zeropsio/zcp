@@ -3,6 +3,7 @@
 // scripts/gate calls it; run it from anywhere in a worktree:
 //
 //	go run ./scripts/t1
+//	go run ./scripts/t1 -ids    maps the ids to their cases and runs none (.githooks/commit-msg)
 //
 // A unit id is a line of a tracked *_SENTENCES.md that starts with the id and " — " (optionally
 // after "- "). Its case is the one top-level Test function in a tracked *_test.go without a
@@ -11,8 +12,8 @@
 // before anything runs; one go test command per package selects its cases and reuses cached package
 // results.
 // It prints the go commands' CPU (user + sys, the test binaries included) and the wall time; neither is a
-// verdict, since on a shared machine both measure the machine. Everything goes to stderr; the last
-// line is "T1: N cases, CPU (user + sys) C.Cs, wall W.Ws".
+// verdict, since on a shared machine both measure the machine. Everything goes to stderr. A red run ends
+// with one line per failed case and its first assertion.
 package main
 
 import (
@@ -22,12 +23,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
 	"path"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -51,6 +54,8 @@ func main() {
 }
 
 func run() error {
+	idsOnly := flag.Bool("ids", false, "map the unit ids to their cases and run none")
+	flag.Parse()
 	root, err := gitOut("", "rev-parse", "--show-toplevel")
 	if err != nil {
 		return fmt.Errorf("find worktree: %w", err)
@@ -93,6 +98,10 @@ func run() error {
 	}
 	if len(cases) == 0 {
 		return fmt.Errorf("no unit ids in any tracked *_SENTENCES.md")
+	}
+	if *idsOnly {
+		fmt.Fprintf(os.Stderr, "T1: %d unit ids name one case each.\n", len(cases))
+		return nil
 	}
 
 	return runCases(root, cases)
@@ -150,7 +159,7 @@ func runCases(root string, cases []unit.Case) error {
 	wall := time.Since(started)
 
 	output := map[string]*bytes.Buffer{} // package + "\x00" + test → its output
-	var failed, runErrs []string
+	var failed, reasons, runErrs []string
 	passed := 0
 	cachedPackages := 0
 	for i, r := range runs {
@@ -170,6 +179,10 @@ func runCases(root string, cases []unit.Case) error {
 			switch e.Action {
 			case "build-output":
 				fmt.Fprint(os.Stderr, e.Output)
+				// Every package that imports the broken one reports the same line.
+				if reason := "build: " + strings.TrimSpace(e.Output); compilerError.MatchString(e.Output) && !slices.Contains(reasons, reason) {
+					reasons = append(reasons, reason)
+				}
 			case "output":
 				if e.Test == "" && strings.HasPrefix(e.Output, "ok  \t"+e.Package+"\t(cached)") {
 					cachedPackages++
@@ -186,10 +199,15 @@ func runCases(root string, cases []unit.Case) error {
 					if b := output[key]; b != nil {
 						fmt.Fprint(os.Stderr, b.String())
 					}
+					name := e.Package + " " + e.Test
 					if e.Test == "" {
-						failed = append(failed, "package "+e.Package)
+						name = "package " + e.Package
+					}
+					// A package and a parent case fail with the case that says why.
+					if reason := firstReason(output[key]); reason != "" {
+						reasons = append(reasons, name+": "+reason)
 					} else {
-						failed = append(failed, e.Package+" "+e.Test)
+						failed = append(failed, name)
 					}
 				}
 			}
@@ -199,7 +217,10 @@ func runCases(root string, cases []unit.Case) error {
 		}
 	}
 
+	fmt.Fprintf(os.Stderr, "T1 cache hits: %d of %d packages\n", cachedPackages, len(dirs))
+	fmt.Fprintf(os.Stderr, "T1: %d cases, CPU (user + sys) %.1fs, wall %.1fs\n", len(cases), cpu.Seconds(), wall.Seconds())
 	var red []string
+	failed = append(failed, reasons...)
 	for _, f := range failed {
 		fmt.Fprintln(os.Stderr, "T1 FAIL:", f)
 	}
@@ -212,12 +233,37 @@ func runCases(root string, cases []unit.Case) error {
 	if passed != len(cases) && len(failed) == 0 {
 		red = append(red, fmt.Sprintf("%d of %d cases passed", passed, len(cases)))
 	}
-	fmt.Fprintf(os.Stderr, "T1 cache hits: %d of %d packages\n", cachedPackages, len(dirs))
-	fmt.Fprintf(os.Stderr, "T1: %d cases, CPU (user + sys) %.1fs, wall %.1fs\n", len(cases), cpu.Seconds(), wall.Seconds())
 	if len(red) > 0 {
 		return fmt.Errorf("red: %s", strings.Join(red, "; "))
 	}
 	return nil
+}
+
+var (
+	reasonStart   = regexp.MustCompile(`^\s*[^\s:]+_test\.go:\d+: |^panic: |^knowledge corpus not synced`)
+	compilerError = regexp.MustCompile(`^\S+\.go:\d+:\d+: `)
+)
+
+// firstReason is the first line that says why, with its next two lines, on one line, or "".
+func firstReason(out *bytes.Buffer) string {
+	if out == nil {
+		return ""
+	}
+	lines := strings.Split(out.String(), "\n")
+	for i, line := range lines {
+		if !reasonStart.MatchString(line) {
+			continue
+		}
+		said := []string{strings.TrimSpace(line)}
+		for _, next := range lines[i+1 : min(i+3, len(lines))] {
+			if next = strings.TrimSpace(next); next == "" || strings.HasPrefix(next, "---") || strings.HasPrefix(next, "===") || strings.HasPrefix(next, "FAIL") {
+				break
+			}
+			said = append(said, next)
+		}
+		return strings.Join(said, " ")
+	}
+	return ""
 }
 
 // packageRun is one package's go test -json run: its stdout, its CPU (user + sys, test binary

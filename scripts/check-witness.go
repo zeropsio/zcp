@@ -5,14 +5,13 @@
 // a removed test name carries a `Drops-test: <name> — <class>` trailer or its
 // deleted file a `Drops-test-file: <path>` trailer.
 //
-//	go run scripts/check-witness.go                                   # staged commit
-//	go run scripts/check-witness.go --base <rev> [--head <rev>] [--replay] [--units]  # pushed range
+//	go run scripts/check-witness.go --base <rev> [--head <rev>] [--compile] [--replay] [--units]
 //
-// The staged form (make check-changed, pre-commit) checks touched test files
-// only: drop trailers live in a commit message that does not exist yet. The
-// range form (scripts/witness-check.sh in pre-push, and CI) also checks
-// witnesses in untouched test files that name an owner touched in the range
-// and the drop trailers. With --replay, each new witness of a short test must
+// It checks a range: a commit about to be made (.githooks/commit-msg), a pushed
+// range (scripts/witness-check.sh in pre-push), a landing (scripts/gate), and CI's.
+// Witnesses in untouched test files that name an owner touched in the range are
+// checked too. With --compile, each new witness's mutation must compile; no test
+// runs. With --replay, it must compile and each new witness of a short test must
 // make its case fail; tests behind a live suite's build tag (e2e, api),
 // which a plain `go test` never runs, get the static checks only.
 // With --units, new untagged top-level cases must map to a unit ID.
@@ -30,8 +29,10 @@ import (
 	"fmt"
 	"go/ast"
 	"go/build/constraint"
+	"go/importer"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"io"
 	"maps"
 	"os"
@@ -529,6 +530,124 @@ func newWitnesses(in input) []replayItem {
 	return items
 }
 
+// unbuildable takes out of the items those whose mutation leaves its owner's package uncompilable and
+// names each with the compiler's first error, without a test run (WR-BUILD).
+func unbuildable(ctx context.Context, root string, items []replayItem) (problems []string, kept []replayItem, err error) {
+	compilers := map[string]func(name string, source []byte) error{}
+	for _, item := range items {
+		owner := item.witness.owner
+		if path.Ext(owner) != ".go" {
+			kept = append(kept, item)
+			continue
+		}
+		dir := path.Dir(owner)
+		if _, ok := compilers[dir]; !ok {
+			if compilers[dir], err = packageCompiler(ctx, root, dir); err != nil {
+				return nil, nil, err
+			}
+		}
+		source, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(owner)))
+		if err != nil {
+			return nil, nil, fmt.Errorf("witness owner: %w", err)
+		}
+		changed := bytes.Replace(source, []byte(item.witness.old), []byte(item.witness.next), 1)
+		if failure := compilers[dir](path.Base(owner), changed); failure != nil {
+			problems = append(problems, fmt.Sprintf("%s:%d: %s witness %q is not witnessed: the mutation does not compile: %v",
+				item.file, item.line, item.title, item.text, failure))
+			continue
+		}
+		kept = append(kept, item)
+	}
+	return problems, kept, nil
+}
+
+// importsBeyond says whether the file imports a package outside its package's present dependencies:
+// only the replay can compile that one.
+func importsBeyond(file *ast.File, exports map[string]string) bool {
+	return slices.ContainsFunc(file.Imports, func(spec *ast.ImportSpec) bool {
+		imported, _ := strconv.Unquote(spec.Path.Value)
+		return exports[imported] == "" && imported != "unsafe"
+	})
+}
+
+// packageCompiler type-checks a package with one of its files replaced and gives the compiler's first
+// error. It finds none in a package that does not compile as it stands or needs cgo: the replay judges it.
+func packageCompiler(ctx context.Context, root, dir string) (func(name string, source []byte) error, error) {
+	unjudged := func(string, []byte) error { return nil }
+	cmd := exec.CommandContext(ctx, "go", "list", "-e", "-export", "-deps", "-json=ImportPath,Export,DepOnly,GoFiles,CgoFiles,Module", "./"+dir) //nolint:gosec // argv, no shell
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("go list %s: %w", dir, err)
+	}
+	type listed struct {
+		ImportPath string   `json:"ImportPath"` //nolint:tagliatelle // go list wire format
+		Export     string   `json:"Export"`     //nolint:tagliatelle // go list wire format
+		DepOnly    bool     `json:"DepOnly"`    //nolint:tagliatelle // go list wire format
+		GoFiles    []string `json:"GoFiles"`    //nolint:tagliatelle // go list wire format
+		CgoFiles   []string `json:"CgoFiles"`   //nolint:tagliatelle // go list wire format
+		Module     *struct {
+			GoVersion string `json:"GoVersion"` //nolint:tagliatelle // go list wire format
+		} `json:"Module"` //nolint:tagliatelle // go list wire format
+	}
+	exports, own := map[string]string{}, listed{}
+	for decoder := json.NewDecoder(bytes.NewReader(out)); ; {
+		var p listed
+		if err := decoder.Decode(&p); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			return nil, fmt.Errorf("go list %s: %w", dir, err)
+		}
+		exports[p.ImportPath] = p.Export
+		if !p.DepOnly {
+			own = p
+		}
+	}
+	if len(own.GoFiles) == 0 || len(own.CgoFiles) > 0 {
+		return unjudged, nil
+	}
+	fset, sources := token.NewFileSet(), map[string]*ast.File{}
+	for _, name := range own.GoFiles {
+		file, err := parser.ParseFile(fset, filepath.Join(root, filepath.FromSlash(dir), name), nil, parser.SkipObjectResolution)
+		if err != nil {
+			return unjudged, nil //nolint:nilerr // the package does not compile as it stands
+		}
+		sources[name] = file
+	}
+	config := types.Config{Importer: importer.ForCompiler(fset, "gc", func(imported string) (io.ReadCloser, error) {
+		return os.Open(exports[imported])
+	})}
+	if own.Module != nil && own.Module.GoVersion != "" {
+		config.GoVersion = "go" + own.Module.GoVersion
+	}
+	checked := func(name string, file *ast.File) error {
+		files := []*ast.File{file}
+		for _, other := range own.GoFiles {
+			if other != name {
+				files = append(files, sources[other])
+			}
+		}
+		_, err := config.Check(own.ImportPath, fset, files, nil)
+		return err //nolint:wrapcheck // the compiler's own words
+	}
+	if first := own.GoFiles[0]; checked(first, sources[first]) != nil {
+		return unjudged, nil //nolint:nilerr // the package does not compile as it stands
+	}
+	return func(name string, source []byte) error {
+		if sources[name] == nil {
+			return nil
+		}
+		file, err := parser.ParseFile(fset, name, source, parser.SkipObjectResolution)
+		if err != nil {
+			return err //nolint:wrapcheck // the compiler's own words
+		}
+		if importsBeyond(file, exports) {
+			return nil
+		}
+		return checked(name, file)
+	}, nil
+}
+
 // runPattern selects exactly the case: each -run level is anchored.
 func runPattern(title string) string {
 	parts := strings.Split(title, "/")
@@ -589,6 +708,21 @@ func (t testRun) failedWithin(title string) bool {
 		}
 	}
 	return false
+}
+
+// compilerError is the first compiler error the run printed, after ": ", or "".
+func (t testRun) compilerError() string {
+	if found := compilerLine.FindStringSubmatch(t.output); found != nil {
+		return ": " + found[1]
+	}
+	return ""
+}
+
+var compilerLine = regexp.MustCompile(`(?m)^(?:[^\s:]*/)?([^\s/:]+\.go:\d+:\d+: .*)$`)
+
+// printTail prints a failed replay's last lines at once: the problems follow every tail, where a red gate is read.
+func printTail(where string, run testRun) {
+	fmt.Fprintf(os.Stderr, "check-witness: the run of %s ended:\n%s\n", where, run.tail(15))
 }
 
 func (t testRun) tail(lines int) string {
@@ -689,8 +823,8 @@ func (r runner) replay(ctx context.Context, items []replayItem) (problems, notes
 			notes = append(notes, where+" not replayed: the case skips under -short.")
 			continue
 		case "":
-			problems = append(problems, fmt.Sprintf("%s: the unmutated run does not run the case:\n%s",
-				where, unmutated[pkg].tail(15)))
+			problems = append(problems, where+": the unmutated run does not run the case"+unmutated[pkg].compilerError()+".")
+			printTail(where, unmutated[pkg])
 			continue
 		default:
 			problems = append(problems, where+": the case fails without the mutation.")
@@ -712,8 +846,8 @@ func (r runner) replay(ctx context.Context, items []replayItem) (problems, notes
 			continue
 		}
 		problems = append(problems, fmt.Sprintf(
-			"%s is not witnessed: the mutation does not fail the case (a build error does not count):\n%s",
-			where, run.tail(15)))
+			"%s is not witnessed: the mutation does not fail the case (a build error does not count)%s.", where, run.compilerError()))
+		printTail(where, run)
 	}
 	return problems, notes, nil
 }
@@ -1092,23 +1226,6 @@ func (g repo) ownerAt(ctx context.Context, prefix string) func(string) ([]byte, 
 	}
 }
 
-// staged reads the commit being made: the index against HEAD.
-func (g repo) staged(ctx context.Context) (input, error) {
-	files, err := g.changed(ctx, "--cached")
-	if err != nil {
-		return input{}, err
-	}
-	basePrefix := "HEAD:"
-	if _, err := g.git(ctx, "rev-parse", "--verify", "-q", "HEAD"); err != nil {
-		basePrefix = ""
-	}
-	base, head, err := g.sides(ctx, files, basePrefix, ":")
-	if err != nil {
-		return input{}, err
-	}
-	return input{base: base, head: head, owner: g.ownerAt(ctx, ":")}, nil
-}
-
 // span reads a range: base is the merge base of the given base and head; vias are the
 // revisions inside it that earlier pushes ended on.
 func (g repo) span(ctx context.Context, baseRef, headRef string, vias ...string) (input, string, error) {
@@ -1283,27 +1400,22 @@ func (g repo) replayable(ctx context.Context, head string, items []replayItem) e
 func run(ctx context.Context) (int, error) {
 	baseRef := flag.String("base", "", "check the range from the merge base of this revision to --head")
 	headRef := flag.String("head", "HEAD", "the range's last revision")
-	doReplay := flag.Bool("replay", false, "replay new witnesses of short tests (range mode)")
-	doUnits := flag.Bool("units", false, "require new untagged cases to map to a unit ID (range mode)")
+	doCompile := flag.Bool("compile", false, "require new witnesses' mutations to compile, without running a test")
+	doReplay := flag.Bool("replay", false, "replay new witnesses of short tests")
+	doUnits := flag.Bool("units", false, "require new untagged cases to map to a unit ID")
 	var vias []string
 	flag.Func("via", "a revision inside the range an earlier push ended on; a case it held needs a drop trailer too (repeatable)",
 		func(rev string) error { vias = append(vias, rev); return nil })
 	flag.Parse()
-	if flag.NArg() != 0 || (*baseRef == "" && (*doReplay || *doUnits || *headRef != "HEAD" || len(vias) > 0)) {
-		return 2, errors.New("usage: check-witness [--base <rev> [--head <rev>] [--via <rev>]... [--replay] [--units]]")
+	if flag.NArg() != 0 || *baseRef == "" {
+		return 2, errors.New("usage: check-witness --base <rev> [--head <rev>] [--via <rev>]... [--compile] [--replay] [--units]")
 	}
 	top, err := exec.CommandContext(ctx, "git", "rev-parse", "--show-toplevel").Output()
 	if err != nil {
 		return 1, fmt.Errorf("repository root: %w", err)
 	}
 	g := repo{root: strings.TrimSpace(string(top))}
-	var in input
-	head := ""
-	if *baseRef == "" {
-		in, err = g.staged(ctx)
-	} else {
-		in, head, err = g.span(ctx, *baseRef, *headRef, vias...)
-	}
+	in, head, err := g.span(ctx, *baseRef, *headRef, vias...)
 	if err != nil {
 		return 1, err
 	}
@@ -1313,11 +1425,20 @@ func run(ctx context.Context) (int, error) {
 		}
 	}
 	problems := check(in)
-	if len(problems) == 0 && *doReplay {
-		items := newWitnesses(in)
+	var items []replayItem
+	if *doCompile || *doReplay {
+		// One that does not apply is a problem already.
+		items = slices.DeleteFunc(newWitnesses(in), func(item replayItem) bool { return in.witnessProblem(item.text) != "" })
 		if err := g.replayable(ctx, head, items); err != nil {
 			return 1, err
 		}
+		var unbuilt []string
+		if unbuilt, items, err = unbuildable(ctx, g.root, items); err != nil {
+			return 1, err
+		}
+		problems = append(problems, unbuilt...)
+	}
+	if *doReplay && len(items) > 0 {
 		local, err := g.git(ctx, "rev-parse", "--local-env-vars")
 		if err != nil {
 			return 1, err
@@ -1327,15 +1448,15 @@ func run(ctx context.Context) (int, error) {
 			name, _, _ := strings.Cut(kv, "=")
 			return slices.Contains(strings.Fields(local), name)
 		})
-		var notes []string
 		cacheProg, err := mutantCache(ctx, env)
 		if err != nil {
 			return 1, err
 		}
-		problems, notes, err = runner{root: g.root, env: env, cacheProg: cacheProg, bound: hungBound}.replay(ctx, items)
+		missed, notes, err := runner{root: g.root, env: env, cacheProg: cacheProg, bound: hungBound}.replay(ctx, items)
 		if err != nil {
 			return 1, err
 		}
+		problems = append(problems, missed...)
 		for _, note := range notes {
 			fmt.Fprintln(os.Stderr, "check-witness: "+note)
 		}

@@ -270,6 +270,11 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
+    except subprocess.CalledProcessError as error:
+        # A refusal ends with why: a long list of packages, named above already, would hide it.
+        command = error.cmd if len(error.cmd) <= 8 else [*error.cmd[:2], f"... {len(error.cmd) - 2} more"]
+        print(f"check-changed: {command} exited {error.returncode}; the lines above say why", file=sys.stderr)
+        sys.exit(1)
+    except (OSError, ValueError, RuntimeError) as error:
         print(f"check-changed: {error}", file=sys.stderr)
         sys.exit(1)

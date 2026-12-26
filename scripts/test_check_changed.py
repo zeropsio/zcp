@@ -169,8 +169,7 @@ class CheckChangedTests(unittest.TestCase):
         subprocess.run(["git", "add", "internal/unrelated/new.go"], cwd=self.root,
                        env=self.env, check=True)
         (self.bin / "go").write_text(
-            # go run is the witness check: it reads the hook's index like the selector does.
-            '#!/bin/sh\nif [ "$1" = run ]; then exit 0; fi\nif [ "$1" = list ]; then cat "$GRAPH"; '
+            '#!/bin/sh\nif [ "$1" = list ]; then cat "$GRAPH"; '
             'else if [ -n "${GIT_DIR:-}${GIT_INDEX_FILE:-}" ]; then '
             'echo "Git hook environment leaked into checks" >&2; exit 19; fi; '
             'echo "go $*" >> "$CALLS"; exit "${TEST_EXIT:-0}"; fi\n')

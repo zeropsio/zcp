@@ -30,7 +30,7 @@ setup: ## Bootstrap development environment (install all tools)
 	@jq --version
 	@echo "==> Setup complete."
 
-check-changed: ## Run witness lines and native lint of affected packages (staged diff)
+check-changed: ## Run native lint of affected packages (staged diff)
 	./scripts/check-changed.sh
 
 test: ## Run all tests (the Tests workflow runs them after each push to main)
