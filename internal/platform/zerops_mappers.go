@@ -85,8 +85,12 @@ func mapProcess(p output.Process) Process {
 	// then ": " and its message, wherever publicMeta gave no reason. Some
 	// failures carry their reason only there (an enable-subdomain-access with
 	// no http port ends FAILED with publicMeta null and error noSubdomainPorts).
+	errorCode := ""
+	if p.Error != nil {
+		errorCode = p.Error.Code.Native()
+	}
 	if failReason == nil && p.Error != nil {
-		if code := p.Error.Code.Native(); code != "" {
+		if code := errorCode; code != "" {
 			fr := code
 			if msg := p.Error.Message.Native(); msg != "" {
 				fr += ": " + msg
@@ -97,7 +101,7 @@ func mapProcess(p output.Process) Process {
 	// A build cancelled while it runs ends FAILED with error buildCanceled
 	// (CANCELING left the process status in zerops-go v1.0.31): it is a
 	// cancellation, not a failure, so it reads as CANCELED.
-	if status == ProcessStatusFailed && p.Error != nil && p.Error.Code.Native() == processErrorBuildCanceled {
+	if status == ProcessStatusFailed && errorCode == processErrorBuildCanceled {
 		status = ProcessStatusCanceled
 	}
 
@@ -134,6 +138,7 @@ func mapProcess(p output.Process) Process {
 		Started:       started,
 		Finished:      finished,
 		FailReason:    failReason,
+		ErrorCode:     errorCode,
 		CreatedByUser: user,
 		AppVersion:    appVersion,
 	}

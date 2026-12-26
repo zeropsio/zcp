@@ -247,3 +247,20 @@ func TestLatestFailedAppVersionContext_WaitingToBuildFallback(t *testing.T) {
 		}
 	})
 }
+
+// witness: internal/ops/failed_context.go | if id := ZeropsFailedVersion(processes, appVersions[i].ID); id != "" { → if id := ZeropsFailedVersion(nil, appVersions[i].ID); id != "" {
+// witness: internal/ops/failed_context.go | ZeropsProcess: ZeropsFailedVersion(processes, av.ID) → ZeropsProcess: ZeropsFailedVersion(processes, "")
+func TestLatestFailedAppVersionContext_ZFToldlater_NamesTheProcessZeropsFailed(t *testing.T) {
+	t.Parallel()
+	for _, status := range []platform.VersionStatus{platform.BuildStatusWaitingToBuild.Status(), platform.BuildStatusBuildFailed.Status()} {
+		client := platform.NewMock().
+			WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api"}}).
+			WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ServiceStackID: "svc-1", Source: "GIT", Status: status, Created: "2026-05-05T10:00:00Z"}}).
+			WithProjectProcesses([]platform.Process{{ID: "proc-9", ActionName: "stack.build", Status: platform.ProcessStatusFailed, ErrorCode: "500",
+				ServiceStacks: []platform.ServiceStackRef{{ID: "svc-1", Name: "api"}}, AppVersion: &platform.ProcessAppVersion{ID: "av-1"}}})
+		got, err := LatestFailedAppVersionContext(context.Background(), client, nil, "p-1", "api")
+		if err != nil || got == nil || got.FailureClass != topology.FailureClassOther || !strings.Contains(got.FailureCause, "proc-9") {
+			t.Errorf("%s: %+v, %v; want Zerops' own failure naming proc-9", status, got, err)
+		}
+	}
+}

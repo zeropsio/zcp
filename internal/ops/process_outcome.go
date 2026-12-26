@@ -1,7 +1,9 @@
 package ops
 
 import (
+	"errors"
 	"fmt"
+	"regexp"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -69,4 +71,29 @@ func ProcessEndError(status string, failReason *string) error {
 		said += ": " + *failReason
 	}
 	return fmt.Errorf("%s", said)
+}
+
+// ErrZeropsFailed is a process Zerops itself failed: its own error, not the
+// code's or the configuration's, so the same step may be done again.
+var ErrZeropsFailed = errors.New("Zerops itself failed it, not the code") //nolint:staticcheck // Zerops is a name.
+
+// zeropsOwnErrors are the error codes of a process that say Zerops' own side
+// failed: its internal error, named or as an HTTP server status.
+var zeropsOwnErrors = regexp.MustCompile(`^(internalServerError|5\d\d)$`)
+
+// ZeropsFailed reports whether Zerops itself failed the process. It is the one
+// reading of that: every other failed process is the person's to fix.
+func ZeropsFailed(p platform.Process) bool {
+	return ProcessOutcomeOf(p.Status) == ProcessFailed && zeropsOwnErrors.MatchString(p.ErrorCode)
+}
+
+// ZeropsFailedVersion is the process that drove version and that Zerops itself
+// failed, "" when none did.
+func ZeropsFailedVersion(processes []platform.Process, version string) string {
+	for _, p := range processes {
+		if version != "" && p.AppVersion != nil && p.AppVersion.ID == version && ZeropsFailed(p) {
+			return p.ID
+		}
+	}
+	return ""
 }

@@ -43,3 +43,36 @@ func TestProcessOutcome_BWOutcome_EveryStatusReadsAsOneOutcome(t *testing.T) {
 		}
 	}
 }
+
+// witness: internal/ops/process_outcome.go | ^(internalServerError|5\d\d)$ → ^(internalServerError)$
+// witness: internal/ops/process_outcome.go | ProcessOutcomeOf(p.Status) == ProcessFailed && zerops → zerops
+func TestZeropsFailed_ZFOwn_OnlyZeropsOwnErrorIsNotThePersons(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		status, code string
+		want         bool
+	}{
+		{"FAILED", "500", true},
+		{"FAILED", "503", true},
+		{"FAILED", "internalServerError", true},
+		{"FAILED", "commandExec", false},
+		{"FAILED", "containerAction", false},
+		{"FAILED", "zeropsYamlSetupNotFound", false},
+		{"FAILED", "5000", false},
+		{"FAILED", "400", false},
+		{"FAILED", "", false},
+		{"CANCELED", "500", false},
+		{"RUNNING", "500", false},
+	} {
+		p := platform.Process{ID: "p", Status: tc.status, ErrorCode: tc.code, AppVersion: &platform.ProcessAppVersion{ID: "v"}}
+		if got := ZeropsFailed(p); got != tc.want {
+			t.Errorf("%s %q is Zerops' own: %t, want %t", tc.status, tc.code, got, tc.want)
+		}
+		if got := ZeropsFailedVersion([]platform.Process{p}, "v") == "p"; got != tc.want {
+			t.Errorf("%s %q names the version's process: %t, want %t", tc.status, tc.code, got, tc.want)
+		}
+	}
+	if got := ZeropsFailedVersion([]platform.Process{{ID: "p", Status: "FAILED", ErrorCode: "500", AppVersion: &platform.ProcessAppVersion{ID: "other"}}}, "v"); got != "" {
+		t.Errorf("another version's process %q is taken for v's", got)
+	}
+}

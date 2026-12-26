@@ -243,6 +243,9 @@ type Process struct {
 	Started       *string           `json:"started,omitempty"`
 	Finished      *string           `json:"finished,omitempty"`
 	FailReason    *string           `json:"failReason,omitempty"`
+	// ErrorCode is the code of Zerops' own error of a process that did not
+	// finish, "" when it gave none.
+	ErrorCode string `json:"errorCode,omitempty"`
 	// CreatedByUser is the person whose act started it, nil for Zerops' own.
 	// Only the timeline shows it.
 	CreatedByUser *UserRef `json:"-"`

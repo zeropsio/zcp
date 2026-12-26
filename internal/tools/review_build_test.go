@@ -1377,6 +1377,8 @@ func TestPreviewPart_RBPart_ChangesOnlyByItsRows(t *testing.T) {
 		{[]previewPartState{partUnread, partSubmitted}, seenLive, partBuilding},
 		{[]previewPartState{partUnread, partSubmitted, partBuilding}, seenActive, partProbing},
 		{[]previewPartState{partUnread, partSubmitted, partBuilding}, seenFailed, partFailed},
+		{[]previewPartState{partUnread}, seenUnbuilt, partToSubmit},
+		{[]previewPartState{partSubmitted, partBuilding}, seenUnbuilt, partUnread},
 		{[]previewPartState{partToSubmit}, submitAccepted, partBuilding},
 		{[]previewPartState{partToSubmit}, submitLost, partSubmitted},
 		{[]previewPartState{partToSubmit}, submitRefused, partFailed},
@@ -3646,7 +3648,7 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/review_build.go | case state == partUnread && seen == seenAbsent: → case reading && seen == seenAbsent:
+// witness: internal/tools/review_build.go | case state == partUnread && (seen == seenAbsent || seen == seenUnbuilt): → case reading && (seen == seenAbsent || seen == seenUnbuilt):
 func TestPreviewDeploy_RBSubmission_AnUnansweredSubmissionIsNeverRepeated(t *testing.T) {
 	t.Parallel()
 	for _, alreadySubmitted := range []bool{false, true} {

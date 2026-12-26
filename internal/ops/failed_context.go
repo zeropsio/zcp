@@ -106,9 +106,13 @@ func LatestFailedAppVersionContext(
 		if fetcher != nil {
 			buildLogs = FetchBuildLogs(ctx, client, fetcher, projectID, &av, 200)
 		}
+		processes, err := client.GetProjectProcessesDirect(ctx, projectID)
+		if err != nil {
+			return nil, err
+		}
 		cls := ClassifyDeployFailure(FailureInput{
 			Phase:     DeployFailurePhase(av.Status.FailedPhase()),
-			BuildLogs: buildLogs,
+			BuildLogs: buildLogs, ZeropsProcess: ZeropsFailedVersion(processes, av.ID),
 		})
 		if cls == nil {
 			continue
@@ -133,6 +137,12 @@ func LatestFailedAppVersionContext(
 		processes, perr := client.GetProjectProcessesDirect(ctx, projectID)
 		if perr != nil {
 			return nil, perr
+		}
+		for i := range appVersions {
+			if id := ZeropsFailedVersion(processes, appVersions[i].ID); id != "" {
+				cls := ClassifyDeployFailure(FailureInput{ZeropsProcess: id})
+				return &FailedDeployContext{FailureClass: cls.Category, FailureCause: cls.LikelyCause}, nil
+			}
 		}
 		if failedBuildProcessForStack(processes, serviceStackID) {
 			return &FailedDeployContext{

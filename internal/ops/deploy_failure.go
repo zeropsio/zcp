@@ -66,6 +66,9 @@ type FailureInput struct {
 	// ("zerops.yaml" or "zerops.yml"); the classification's own text names
 	// it. "" keeps the text as written.
 	ConfigFile string
+	// ZeropsProcess is the process Zerops itself failed (ZeropsFailedVersion),
+	// "" for a failure of the code or its configuration.
+	ZeropsProcess string
 }
 
 // ClassifyDeployFailure inspects a FailureInput and returns the best matching
@@ -78,6 +81,14 @@ type FailureInput struct {
 // Pattern library is in deploy_failure_signals.go. New failure modes get a
 // new signal entry there; classification logic stays in this function.
 func ClassifyDeployFailure(in FailureInput) *topology.DeployFailureClassification {
+	if in.ZeropsProcess != "" {
+		return &topology.DeployFailureClassification{
+			Category:        topology.FailureClassOther,
+			LikelyCause:     "Zerops itself failed the build, not the code (Zerops process " + in.ZeropsProcess + " ended with an internal error).",
+			SuggestedAction: "Deploy the same code again, with nothing changed. If it fails the same way again, tell the user that Zerops fails it and name the process " + in.ZeropsProcess + ".",
+			Signals:         []string{"zerops:internal-error"},
+		}
+	}
 	if in.Phase == "" {
 		return nil
 	}

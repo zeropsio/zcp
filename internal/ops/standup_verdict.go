@@ -21,6 +21,8 @@ type StandupRowInput struct {
 	AppVersionStatus platform.VersionStatus
 	ProcessID        string
 	ProcessStatus    string
+	// ZeropsFailed is that Zerops itself failed the process (ZeropsFailed).
+	ZeropsFailed bool
 	// BearerResolves is read for a pool row only.
 	BearerResolves bool
 	// Pool is a stage row's part's pool, whose row says whether the stage
@@ -128,6 +130,8 @@ func versionFailed(version platform.VersionStatus, processStatus string) bool {
 func failedVersionVerdict(in StandupRowInput, leasable bool) (cause, next string) {
 	version := in.AppVersionStatus
 	switch {
+	case in.ZeropsFailed:
+		return "Zerops itself failed the build, not the code.", rerunStep
 	case version.Is(platform.BuildStatusDeployFailed):
 		service := "The stage"
 		if in.Kind == mate.RowPool {

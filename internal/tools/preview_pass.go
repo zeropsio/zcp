@@ -468,9 +468,10 @@ func (e mainsEnd) failed(err error) mainsEnd {
 
 // unanswered is whether err leaves open what stands at Zerops or HQ, so only
 // asking again tells: no answer, a write whose answer was lost, a version
-// without its name, or zcp's own end. A refusal is an answer.
+// without its name, a build Zerops itself failed, or zcp's own end. A refusal
+// is an answer.
 func unanswered(err error) bool {
-	if platform.ClassOf(err).WaitedOn() || platform.IsUncertain(err) || errors.Is(err, ops.ErrVersionNotNamed) || errors.Is(err, context.Canceled) {
+	if platform.ClassOf(err).WaitedOn() || platform.IsUncertain(err) || errors.Is(err, ops.ErrVersionNotNamed) || errors.Is(err, ops.ErrZeropsFailed) || errors.Is(err, context.Canceled) {
 		return true
 	}
 	var joined interface{ Unwrap() []error }
@@ -741,6 +742,8 @@ func (s mainStage) look(ctx context.Context, d devGitDeps) (mainLook, error) {
 		at.seen, at.build = mainBuilds, found.process
 	case found.seen == seenActive:
 		at.seen, at.gained = mainRuns, at.gained && s.svc.IsLive()
+	case found.seen == seenUnbuilt:
+		at.seen = mainOther
 	case found.seen == seenAbsent && !born:
 		at.seen = mainNone
 	case found.seen == seenAbsent:
@@ -799,6 +802,9 @@ func (s mainStage) follow(ctx context.Context, d devGitDeps, process string) err
 	case err != nil:
 		return fmt.Errorf("could not see main's deploy %s end: %w", process, err)
 	case outcome != ops.ProcessFinished:
+		if ended, err := d.client.GetProcess(ctx, process); err == nil && ended != nil && ops.ZeropsFailed(*ended) {
+			return fmt.Errorf("main's deploy %s to %s: %w", process, s.svc.Name, ops.ErrZeropsFailed)
+		}
 		return fmt.Errorf("main's deploy %s to %s %s", process, s.svc.Name, outcome)
 	}
 	return s.gained.settle(s.svc.Name)

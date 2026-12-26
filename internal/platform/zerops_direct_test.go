@@ -113,7 +113,15 @@ func TestGetProcess_ErrorCodeFoldsIntoFailReason(t *testing.T) {
 		body           string
 		wantStatus     string
 		wantFailReason string
+		wantCode       string
 	}{
+		{
+			name:           "Zerops' own error",
+			body:           `{"id":"proc-1","status":"FAILED","actionName":"stack.build","publicMeta":null,"error":{"code":"500","message":"Internal Server Error"}}`,
+			wantStatus:     "FAILED",
+			wantFailReason: "500: Internal Server Error",
+			wantCode:       "500",
+		},
 		{
 			name:           "publicMeta null, error present",
 			body:           `{"id":"proc-1","status":"FAILED","actionName":"stack.create","publicMeta":null,"error":{"code":"serviceStackTypeNotFound","message":"service stack type not found"}}`,
@@ -168,6 +176,9 @@ func TestGetProcess_ErrorCodeFoldsIntoFailReason(t *testing.T) {
 			}
 			if p.Status != tt.wantStatus {
 				t.Errorf("Status = %q, want %q", p.Status, tt.wantStatus)
+			}
+			if tt.wantCode != "" && p.ErrorCode != tt.wantCode {
+				t.Errorf("ErrorCode = %q, want %q", p.ErrorCode, tt.wantCode)
 			}
 			got := ""
 			if p.FailReason != nil {

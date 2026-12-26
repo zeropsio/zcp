@@ -379,8 +379,8 @@ func TestEnvelope_DeployHistory_SuppliedForNonRunning_Table(t *testing.T) {
 	if got, ok := dh["appdev"]; ok {
 		t.Errorf("appdev (RUNNING) must carry no deployHistory entry, got %q", got)
 	}
-	if got := mock.CallCounts["GetProjectProcessesDirect"]; got != 2 {
-		t.Errorf("GetProjectProcessesDirect calls: want 2 (freshsvc+failedsvc only, never appdev/RUNNING), got %d", got)
+	if got := mock.CallCounts["GetProjectProcessesDirect"]; got != 3 {
+		t.Errorf("GetProjectProcessesDirect calls: want 3 (freshsvc once, failedsvc once more for whose failure it is, never appdev/RUNNING), got %d", got)
 	}
 }
 

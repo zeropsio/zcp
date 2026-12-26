@@ -87,6 +87,9 @@ func endedAttempt(attempt workflow.DeployAttempt, result *ops.DeployResult, at s
 			attempt.Error = "integration build " + result.Status
 		}
 		attempt.FailureClass = failedPhaseClass(platform.VersionPhase(result.FailedPhase))
+		if c := result.FailureClassification; c != nil && c.Category == topology.FailureClassOther {
+			attempt.FailureClass = c.Category
+		}
 	}
 	return attempt
 }
@@ -149,9 +152,14 @@ func (d KeptCallDeps) tellFailedEnd(ctx context.Context, result *ops.DeployResul
 			result.BuildLogsSource = buildContainerSource
 		}
 	}
-	if phase != "" {
+	zeropsProcess := ""
+	if processes, err := d.Client.GetProjectProcessesDirect(ctx, d.ProjectID); err == nil {
+		zeropsProcess = ops.ZeropsFailedVersion(processes, version.ID)
+	}
+	if phase != "" || zeropsProcess != "" {
 		result.FailureClassification = ops.ClassifyDeployFailure(ops.FailureInput{
 			Phase: ops.DeployFailurePhase(phase), BuildLogs: logs, RuntimeLogs: result.RuntimeLogs, ConfigFile: configFile,
+			ZeropsProcess: zeropsProcess,
 		})
 	}
 	result.Suggestion = deploySuggestionForStatus(version.Status)

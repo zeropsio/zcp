@@ -701,12 +701,17 @@ type previewPart struct {
 
 func (p *previewPart) settled() bool { return p.state == partPassed || p.state == partFailed }
 
+// zeropsFailedBuild is why a part whose candidate's build Zerops itself failed
+// waits to be built again.
+const zeropsFailedBuild = "Zerops itself failed the build, not the change"
+
 // previewUnansweredReason is the end of a build whose tries are spent: each
 // part still waiting, why, and the Zerops process it waited on (RB-RETRY).
 func previewUnansweredReason(parts []previewPart) string {
 	// The parts and their processes come first, so the reason's length bound
 	// cuts the whys, never a process id.
 	var waiting, why []string
+	lead := zeropsFailedBuild
 	for i := range parts {
 		part := &parts[i]
 		if part.settled() || part.reason == "" {
@@ -717,12 +722,18 @@ func previewUnansweredReason(parts []previewPart) string {
 			line += " (Zerops process " + id + ")"
 		}
 		waiting = append(waiting, line)
+		if part.reason != zeropsFailedBuild {
+			lead = "a part's preview did not answer"
+		}
 		why = append(why, part.result.Part+": "+part.reason)
 	}
 	if len(waiting) == 0 {
 		return "a part's preview did not answer"
 	}
-	return previewReason("a part's preview did not answer: " + strings.Join(waiting, ", ") + ". " + strings.Join(why, "; "))
+	if lead == zeropsFailedBuild {
+		return previewReason(lead + ": " + strings.Join(waiting, ", "))
+	}
+	return previewReason(lead + ": " + strings.Join(waiting, ", ") + ". " + strings.Join(why, "; "))
 }
 
 // wait is an observation that leaves the part to another pass, and why.
@@ -1028,6 +1039,8 @@ func (r *previewRun) readBuiltCandidate(ctx context.Context, part *previewPart, 
 	}
 	part.svc, part.found = svc, found
 	switch {
+	case found.seen == seenUnbuilt:
+		return part.wait(seenUnbuilt, zeropsFailedBuild)
 	case found.seen == seenFailed || outcome != ops.ProcessFinished:
 		return seenFailed
 	case found.seen == seenActive:

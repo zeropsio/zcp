@@ -233,3 +233,13 @@ func TestStandupVerdict_SVStageCause_FailedStartup_ExplainsItToThePerson(t *test
 		})
 	}
 }
+
+// witness: internal/ops/standup_verdict.go | case in.ZeropsFailed: → case false:
+func TestStandupVerdict_ZFToldrow_ZeropsOwnFailureAsksNobodyToFixTheCode(t *testing.T) {
+	t.Parallel()
+	row := StandupRowOf(StandupRowInput{Hostname: "apistage", Kind: mate.RowStage, Commit: "3f1c2a9", AppVersionID: "v",
+		AppVersionStatus: platform.BuildStatusBuildFailed.Status(), ProcessID: "proc-9", ProcessStatus: "FAILED", ZeropsFailed: true})
+	if row.State != mate.RowFailed || !strings.Contains(row.Cause, "Zerops itself") || row.ProcessID != "proc-9" || row.Next != rerunStep {
+		t.Fatalf("a build Zerops failed reads %+v", row)
+	}
+}

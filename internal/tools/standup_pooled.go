@@ -120,6 +120,13 @@ func (r *standupVerdictRows) set(host string, change func(*ops.StandupRowInput))
 	r.status.verdict(r.verdictLocked())
 }
 
+// failedByZerops is whether Zerops itself failed the service's last build.
+func (r *standupVerdictRows) failedByZerops(host string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.inputs[host].ZeropsFailed
+}
+
 // endBuilding ends the run's verdict: every row still building is failed as
 // unreachable — nothing is lost, the next run waits on what is in flight —
 // in why's words, and the verdict is written once more.
@@ -405,7 +412,7 @@ func (d standupDeps) stageDeployFailed(ctx context.Context, svc *platform.Servic
 	}
 	reads := devGitDeps{client: d.batch.client, rt: runtime.Info{ProjectID: d.batch.projectID}}
 	_, found, err := reviewReadStageVersion(ctx, reads, svc.ID, repo.Stage())
-	return err == nil && found.seen == seenFailed
+	return err == nil && (found.seen == seenFailed || found.seen == seenUnbuilt)
 }
 
 // rowTargetOf is the commit row s is built at: a pool's, and a Draft's new
@@ -464,9 +471,35 @@ func (d standupDeps) keepBuilt(ctx context.Context, s pooledService, svc *platfo
 // commitDeployOne submits one commit deploy and follows it to its end: the
 // row building with its version and process, then done or failed from the
 // version's status, a failure with its build log's last lines (F5). A zcp
-// build of this commit already in flight is joined. Answers whether a build
-// started or was joined.
+// build of this commit already in flight is joined. A build Zerops itself
+// failed is made again after each of zeropsFailedWaits. Answers whether a
+// build started or was joined.
 func (d standupDeps) commitDeployOne(ctx context.Context, sp *standupPair, s pooledService, svc *platform.ServiceStack, commit string, rows *standupVerdictRows, progress *standupProgress) bool {
+	for try := 0; ; try++ {
+		started := d.commitDeployOnce(ctx, sp, s, svc, commit, rows, progress)
+		if try == len(zeropsFailedWaits) || !rows.failedByZerops(s.host) {
+			return started
+		}
+		delay := zeropsFailedWaits[try]
+		progress.say(fmt.Sprintf("Zerops itself failed the build of %s, which is built again in %s", s.host, delay))
+		rows.set(s.host, func(in *ops.StandupRowInput) {
+			in.AppVersionStatus, in.ProcessStatus, in.ZeropsFailed = platform.VersionStatus{}, "", false
+			in.Class, in.Cause = "", ""
+		})
+		select {
+		case <-ctx.Done():
+			return started
+		case <-time.After(delay):
+		}
+	}
+}
+
+// zeropsFailedWaits are the waits before a build Zerops itself failed is made
+// again.
+var zeropsFailedWaits = []time.Duration{10 * time.Second, time.Minute, 5 * time.Minute}
+
+// commitDeployOnce is one try of commitDeployOne.
+func (d standupDeps) commitDeployOnce(ctx context.Context, sp *standupPair, s pooledService, svc *platform.ServiceStack, commit string, rows *standupVerdictRows, progress *standupProgress) bool {
 	progress.say(fmt.Sprintf("building %s at %s into %s", sp.repository, shortCommit(commit), s.host))
 	rows.set(s.host, func(in *ops.StandupRowInput) { in.Commit, in.Class, in.Cause = commit, "", "" })
 	res, err := ops.CommitDeploy(ctx, d.batch.client, d.source, ops.CommitDeployRequest{
@@ -491,12 +524,17 @@ func (d standupDeps) commitDeployOne(ctx context.Context, sp *standupPair, s poo
 		return true
 	}
 	version := d.appVersion(ctx, svc.ID, res.AppVersionID)
+	zeropsFailed := false
+	if ops.ProcessOutcomeOf(processStatus) == ops.ProcessFailed && res.ProcessID != "" {
+		process, err := d.batch.client.GetProcess(ctx, res.ProcessID)
+		zeropsFailed = err == nil && process != nil && ops.ZeropsFailed(*process)
+	}
 	var failureLogs []string
 	if version != nil && ops.StandupRowOf(ops.StandupRowInput{AppVersionStatus: version.Status, ProcessStatus: processStatus}).State == mate.RowFailed {
 		failureLogs = d.failedVersionLogs(ctx, svc, version)
 	}
 	rows.set(s.host, func(in *ops.StandupRowInput) {
-		in.ProcessStatus, in.FailureLogs = processStatus, failureLogs
+		in.ProcessStatus, in.FailureLogs, in.ZeropsFailed = processStatus, failureLogs, zeropsFailed
 		if version == nil {
 			in.Class = platform.ClassUnreachable
 			in.Cause = fmt.Sprintf("The deployed version of %s could not be read.", s.host)

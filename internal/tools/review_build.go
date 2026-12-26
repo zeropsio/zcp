@@ -251,6 +251,7 @@ const (
 	seenLive                        // its candidate's build is live
 	seenActive
 	seenFailed
+	seenUnbuilt   // Zerops itself failed its candidate's build
 	importAsked   // the import was answered, or asked and its answer lost
 	importRefused // no hostname is free, or Zerops refused the import
 	importUnasked
@@ -285,8 +286,10 @@ func nextPart(state previewPartState, seen previewSeen) previewPartState {
 		return partFailed
 	case reading && seen == seenLive && state != partBuilding:
 		return partBuilding
-	case state == partUnread && seen == seenAbsent:
+	case state == partUnread && (seen == seenAbsent || seen == seenUnbuilt):
 		return partToSubmit
+	case reading && seen == seenUnbuilt:
+		return partUnread
 	case state == partToSubmit && seen == submitAccepted:
 		return partBuilding
 	case state == partToSubmit && seen == submitRefused:
@@ -347,6 +350,9 @@ func reviewVersionOf(head, service, active string, versions []platform.AppVersio
 			if p.AppVersion != nil && p.AppVersion.ID == v.ID && ops.ProcessOutcomeOf(p.Status) == ops.ProcessFailed && reviewTouches(p, service) {
 				failed = true
 			}
+		}
+		if id := ops.ZeropsFailedVersion(processes, v.ID); id != "" && !v.Status.Cancelled() {
+			return reviewVersion{seen: seenUnbuilt, id: v.ID, process: id, status: v.Status, created: v.Created}
 		}
 		if failed {
 			return reviewVersion{seen: seenFailed, id: v.ID, status: v.Status, build: v.Build, created: v.Created}
