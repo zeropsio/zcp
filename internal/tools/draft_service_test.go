@@ -1,5 +1,5 @@
-// Tests for: tools/draft_values.go, tools/draft_secret.go: the managed service
-// a Draft's code reads travels with the Draft, and no secret of Stage or
+// Tests for: tools/draft_values.go, tools/draft_secret.go: the service a
+// Draft's code reads or its values name travels with the Draft, and no secret of Stage or
 // Production is asked for before the merge (recipe_parts_SENTENCES.md).
 package tools
 
@@ -38,7 +38,7 @@ func draftServiceLab(t *testing.T) (*hqLab, platform.Client, int) {
 	return lab, recipeReconcileClient(labCache()), opened.PullRequest
 }
 
-// witness: internal/tools/draft_values.go | 	for _, host := range t.services { → 	for _, host := range t.services[:0] {
+// witness: internal/tools/draft_values.go | for _, host := range slices.Concat(t.utilities, t.services) { → for _, host := range t.utilities {
 // witness: internal/tools/draft_values.go | || w.leaves(t, branchEntry{host: host}) { → || false {
 // witness: internal/tools/draft_values.go | 	for _, host := range t.brought { → 	for _, host := range t.brought[:0] {
 func TestDraftValues_DVService_AManagedServiceTravelsWithTheDraftThatReadsIt(t *testing.T) {
@@ -92,6 +92,49 @@ func TestDraftValues_DVService_AManagedServiceTravelsWithTheDraftThatReadsIt(t *
 	lab.handOverWith(client)
 	if got := lab.hq.changeIn("appdev", number).Body; strings.Contains(got, "Brings ") {
 		t.Errorf("description = %q, want nothing brought: main lists the cache", got)
+	}
+}
+
+// A new Mate gets a mail catcher and its address, or neither.
+//
+// witness: internal/tools/draft_values.go | tier.utilities = append(tier.utilities, u.Hostname) → _ = u
+// witness: internal/tools/draft_values.go | if slices.Contains(t.utilities, host) && bundle.TierGainsAddress(t.main, body, host) { → if slices.Contains(t.utilities, host) {
+func TestDraftValues_DVUtility_AMailCatcherTravelsWithItsAddressToANewMate(t *testing.T) {
+	t.Parallel()
+	lab, _ := newPartsLab(t)
+	client := recipeReconcileClient(
+		publicBuildRuntime("svc-mailpit", "mailpit", "alpine@3.21", "https://github.com/zerops-recipe-apps/mailpit-app"),
+		publicBuildRuntime("svc-search", "search", "alpine@3.21", "https://github.com/zerops-recipe-apps/search-app"),
+	).WithProjectEnv([]platform.ProjectEnvVar{
+		{Key: "SMTP_HOST", Content: "mailpit", Type: platform.ProjectEnvUser},
+		{Key: "SEARCH_HOST", Content: "search", Type: platform.ProjectEnvUser},
+	})
+	lab.pushBranch("words", map[string]string{"mail.js": "send(process.env.SMTP_HOST)\n"})
+	if _, text, isError := lab.openChangeFrom("words", "Mail the words"); isError {
+		t.Fatal(text)
+	}
+
+	// The second hand-over finds what the first one wrote.
+	for range 2 {
+		answer := lab.handOverWith(client)
+		for tier, path := range hq.RecipeTierPaths {
+			body, inMate := lab.hq.recipeFiles("words")[path], tier == hq.RecipeTierMate
+			if address := strings.Contains(body, "SMTP_HOST: mailpit\n"); address != inMate || bundle.TierListsService(body, "mailpit") != inMate {
+				t.Errorf("%s: the mail catcher and its address, want both in a new Mate and neither elsewhere (said %q):\n%s", path, answer.Message, body)
+			}
+			if inMate && !strings.Contains(body, "buildFromGit: https://github.com/zerops-recipe-apps/mailpit-app") {
+				t.Errorf("%s does not say what builds the mail catcher:\n%s", path, body)
+			}
+			if bundle.TierListsService(body, "search") {
+				t.Errorf("%s gained a service no value of the Draft names:\n%s", path, body)
+			}
+		}
+	}
+
+	lab.pushBranch("words", map[string]string{"mail.js": "log('no mail')\n"})
+	lab.handOverWith(client)
+	if body := lab.hq.recipeFiles("words")[hq.RecipeTierPaths[hq.RecipeTierMate]]; bundle.TierListsService(body, "mailpit") || strings.Contains(body, "SMTP_HOST") {
+		t.Errorf("the Draft names SMTP_HOST no more, and its AI Agent tier keeps the mail catcher or its address:\n%s", body)
 	}
 }
 

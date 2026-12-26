@@ -64,6 +64,26 @@ func (t *tierAddresses) absentIn(value string) (host string, public bool) {
 	return "", false
 }
 
+// TierGainsAddress reports whether body, a tier file, holds a value main's does
+// not that names the service host as absentIn reads it. The service's own
+// variables are none.
+func TierGainsAddress(main, body, host string) bool {
+	tier := &tierAddresses{services: newServiceReader([]string{host})}
+	tier.leavesOut(host, true)
+	vaults, held := tierVaults(body), tierVaults(main)
+	vaults[""], held[""] = tierProjectVault(body), tierProjectVault(main)
+	delete(vaults, host)
+	for owner, vault := range vaults {
+		for key, value := range vault {
+			text := vaultText(value)
+			if names, _ := tier.absentIn(text); names != "" && text != vaultText(held[owner][key]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // listedAddress is one address of a list: a host or a reference to one, with a
 // scheme, a port and a path or not.
 var listedAddress = regexp.MustCompile(`^\s*(?:([A-Za-z][A-Za-z0-9+.-]*)://)?(?:[\w.*-]|\$\{\w+\})+(?::(?:\d+|\$\{\w+\}))?(?:/[\w./-]*)?\s*$`)

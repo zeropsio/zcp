@@ -318,6 +318,9 @@ type valueTier struct {
 	// services are the managed services main's body lacks of the composition;
 	// brought those of them an earlier hand-over added to the branch.
 	services, brought []string
+	// utilities are the services built from a public repository that this
+	// Mate's composition gives a new Mate and main's AI Agent tier lacks.
+	utilities []string
 	// theirs are the entries a person or the agent changed last on the
 	// branch (peoples): one they hold stays as it is, one they took out
 	// stays out.
@@ -431,6 +434,13 @@ func (d draftValues) tiers(ctx context.Context, comp groupRecipeComposition) (va
 			}
 		}
 		tier.services = slices.DeleteFunc(lackedServices(comp, main, file.Body), func(host string) bool { return bundle.TierListsService(tier.under, host) })
+		if file.Path == hq.RecipeTierPaths[hq.RecipeTierMate] {
+			for _, u := range comp.inputs.Utilities {
+				if bundle.TierListsService(file.Body, u.Hostname) && !bundle.TierListsService(main, u.Hostname) && !bundle.TierListsService(tier.under, u.Hostname) {
+					tier.utilities = append(tier.utilities, u.Hostname)
+				}
+			}
+		}
 		forked, _, err := comp.scratch.File(ctx, fork, file.Path)
 		if err != nil {
 			return valueTiers{}, err
@@ -539,7 +549,7 @@ func (t valueTier) entries(brought map[string][]string) []branchEntry {
 	for _, mend := range slices.Concat(t.mends, t.undone) {
 		entries[branchEntry{mend.Host, mend.Key}] = true
 	}
-	for _, lacked := range t.services {
+	for _, lacked := range slices.Concat(t.services, t.utilities) {
 		entries[branchEntry{host: lacked}] = true
 	}
 	return slices.Collect(maps.Keys(entries))
@@ -741,10 +751,14 @@ func (n draftNames) add(repo string, one draftNames) {
 	}
 }
 
-// carriesService reports whether the Draft brings the managed service host,
-// which main's t lacks, given body, the tier with the values it brings: its
-// zerops.yaml newly reads the service, or body does and main's t does not.
+// carriesService reports whether the Draft brings the service host, which
+// main's t lacks, given body, the tier with the values it brings: its
+// zerops.yaml newly reads the service, or body does and main's t does not. A
+// utility comes with any value body gains that names it, as the hostname alone.
 func (n draftNames) carriesService(t valueTier, body, host string) bool {
+	if slices.Contains(t.utilities, host) && bundle.TierGainsAddress(t.main, body, host) {
+		return true
+	}
 	return n.newly[serviceRead(host)] || n.readsService(body, host) && !n.readsService(t.main, host)
 }
 
@@ -892,7 +906,7 @@ func (d draftValues) names(ctx context.Context, comp groupRecipeComposition, tie
 				lacking[unset.Key] = true
 			}
 		}
-		for _, host := range tier.services {
+		for _, host := range slices.Concat(tier.services, tier.utilities) {
 			lacking[serviceRead(host)] = true
 		}
 	}
@@ -1323,10 +1337,10 @@ func (w *draftWrite) tier(comp groupRecipeComposition, t valueTier, names draftN
 	return nil
 }
 
-// managed writes the managed services the Draft brings to edited, t's edit:
-// each it reads where it lacks it, one an earlier hand-over added and the
-// Draft still reads as the branch holds it, and none an earlier one added that
-// it reads no more.
+// managed writes the services the Draft brings to edited, t's edit: each it
+// reads where it lacks it, one an earlier hand-over added and the Draft still
+// reads as the branch holds it, and none an earlier one added that it reads no
+// more.
 func (w *draftWrite) managed(t valueTier, edited *recipeServiceTier, names draftNames) error {
 	for _, host := range t.brought {
 		if names.carriesService(t, withoutTierService(edited.body, host), host) {
@@ -1340,7 +1354,8 @@ func (w *draftWrite) managed(t valueTier, edited *recipeServiceTier, names draft
 		}
 		edited.body = body
 	}
-	for _, host := range t.services {
+	// A utility first: its own variables may read a managed service.
+	for _, host := range slices.Concat(t.utilities, t.services) {
 		if bundle.TierListsService(edited.body, host) || !names.carriesService(t, edited.body, host) || w.leaves(t, branchEntry{host: host}) {
 			continue
 		}
