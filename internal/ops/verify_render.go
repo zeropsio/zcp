@@ -34,13 +34,22 @@ const (
 	browserRenderTimeoutSeconds = 30
 )
 
+// renderedPage is what a browser walk read of a page. errorStatus is the 5xx
+// status its document answered, "" for none.
+type renderedPage struct {
+	bodyText      string
+	consoleErrors []string
+	keptSignIn    string
+	errorStatus   string
+}
+
 // renderHTTPRoot drives a bounded agent-browser walk against url and
-// returns (bodyText, consoleErrors, keptSignIn). keptSignIn is the walk's
+// returns what the page rendered. keptSignIn is the walk's
 // own word on a kept sign-in its new browser could not restore, passed on
 // whatever the render gave (BrowserBatchResult.KeptSignIn); the others are
 // best-effort:
 // on any failure (agent-browser missing, fork recovery, CDP wedge, JSON
-// shape mismatch, ctx cancel) the function returns ("", nil) without
+// shape mismatch, ctx cancel) the function returns none of them, without
 // surfacing an error. The verify path treats absence as the normal
 // fallback — never as a degraded signal.
 //
@@ -55,9 +64,9 @@ const (
 // invisible to textContent on rendered DOM (the browser itself
 // suppresses them) which is what the spec wanted "innerText" to
 // guarantee.
-func renderHTTPRoot(ctx context.Context, url string) (string, []string, string) {
+func renderHTTPRoot(ctx context.Context, url string) renderedPage {
 	if strings.TrimSpace(url) == "" {
-		return "", nil, ""
+		return renderedPage{}
 	}
 
 	result, err := BrowserBatch(ctx, BrowserBatchInput{
@@ -69,7 +78,7 @@ func renderHTTPRoot(ctx context.Context, url string) (string, []string, string) 
 	if err != nil {
 		// agent-browser missing / browser busy past the queue's limit / unmarshal of input.
 		// Best-effort path: silent no-op.
-		return "", nil, ""
+		return renderedPage{}
 	}
 	// A partial walk never claims rendered text. Fork exhaustion, a deadline,
 	// an unanswered step and a CDP wedge all recycle the browser; a parse
@@ -77,12 +86,26 @@ func renderHTTPRoot(ctx context.Context, url string) (string, []string, string) 
 	// message is no such signal: a walk with a failed step or a slow open
 	// carries one and still read what rendered.
 	if result.BrowserRecycled {
-		return "", nil, result.KeptSignIn
+		return renderedPage{keptSignIn: result.KeptSignIn}
 	}
 
-	bodyText := extractBodyText(result.Steps)
-	consoleErrors := extractConsoleErrors(result.ErrorsOutput)
-	return bodyText, consoleErrors, result.KeptSignIn
+	return renderedPage{
+		bodyText:      extractBodyText(result.Steps),
+		consoleErrors: extractConsoleErrors(result.ErrorsOutput),
+		keptSignIn:    result.KeptSignIn,
+		errorStatus:   readErrorStatus(result.Steps),
+	}
+}
+
+// readErrorStatus is the 5xx status of the server-error page the steps read,
+// "" when they read none. The dev server supervisor's own page is none.
+func readErrorStatus(steps []BrowserStepResult) string {
+	for _, s := range steps {
+		if s.Success && strings.Contains(s.Note, browserReadOnErrorHead) {
+			return serverErrorStatus(s)
+		}
+	}
+	return ""
 }
 
 // extractBodyText pulls the `get text body` step's text field out of

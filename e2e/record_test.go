@@ -282,11 +282,12 @@ var (
 type recordScrubber struct {
 	ids     map[string]string
 	labels  map[string]string
+	names   map[string]string
 	secrets []string
 }
 
 func newRecordScrubber(token string, info *auth.Info) *recordScrubber {
-	s := &recordScrubber{ids: map[string]string{}, labels: map[string]string{}}
+	s := &recordScrubber{ids: map[string]string{}, labels: map[string]string{}, names: map[string]string{}}
 	prefix := token
 	if len(prefix) > 8 {
 		prefix = prefix[:8]
@@ -313,14 +314,23 @@ func (s *recordScrubber) placeholderID(id string) string {
 	return p
 }
 
-// label maps a live zone label, subdomain host or person's name to a
-// same-length placeholder: a zcp key can be named as its project is.
+// label maps a live zone label or subdomain host to a same-length placeholder.
 func (s *recordScrubber) label(live string) {
 	if live == "" || s.labels[live] != "" {
 		return
 	}
 	s.labels[live] = strings.Repeat("0", len(live))
 	s.secrets = append(s.secrets, live)
+}
+
+// name registers a person's or key's name. A field that is the name alone is
+// replaced (a key can be named as its project is); one that holds it among
+// other text fails the leak check, for a short name can be part of anything.
+func (s *recordScrubber) name(live string) {
+	if live != "" && live != placeholderName {
+		s.names[live] = strings.Repeat("0", len(live))
+		s.secrets = append(s.secrets, live)
+	}
 }
 
 // secret registers a removed value with the leak check.
@@ -369,7 +379,7 @@ func (s *recordScrubber) collect(key string, v any) {
 		case key == "zeropsSubdomainHost":
 			s.label(x)
 		case personKey.MatchString(key):
-			s.label(x)
+			s.name(x)
 		case secretKey.MatchString(key) || accountURLKey.MatchString(key):
 			s.secret(x)
 		}
@@ -416,6 +426,9 @@ func (s *recordScrubber) str(key, v string) string {
 		return placeholderTime
 	case ipv6Pattern.MatchString(v) && strings.Count(v, ":") >= 2:
 		return placeholderIPv6
+	}
+	if p, ok := s.names[v]; ok {
+		return p
 	}
 	for id, p := range s.ids {
 		v = strings.ReplaceAll(v, id, p)

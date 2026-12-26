@@ -181,7 +181,8 @@ func TestRenderHTTPRoot_PopulatesBodyAndErrors(t *testing.T) {
 	fake := &fakeBrowserRunner{runStdout: stdout}
 	defer OverrideBrowserRunnerForTest(fake)()
 
-	body, errs, _ := renderHTTPRoot(context.Background(), url)
+	page := renderHTTPRoot(context.Background(), url)
+	body, errs := page.bodyText, page.consoleErrors
 	if !strings.Contains(body, "ParseError") || !strings.Contains(body, "weather.blade.php") {
 		t.Errorf("body = %q, want to contain ParseError + weather.blade.php", body)
 	}
@@ -193,14 +194,15 @@ func TestRenderHTTPRoot_PopulatesBodyAndErrors(t *testing.T) {
 // A render whose browser could not restore all of the kept sign-in still
 // reads the page, and passes the browser's word on to the check, so the
 // agent learns the walk ran without it.
-// witness: internal/ops/verify_render.go | 	return bodyText, consoleErrors, result.KeptSignIn → 	return bodyText, consoleErrors, ""
+// witness: internal/ops/verify_render.go | 		keptSignIn:    result.KeptSignIn, → 		keptSignIn:    "",
 func TestRenderHTTPRoot_AKeptSignInNote_KeepsTheRenderAndIsPassedOn(t *testing.T) {
 	const note = "The kept sign-in could not be restored."
 	url := "https://probe.example.com/"
 	fake := &fakeBrowserRunner{runStdout: makeRenderStdout(t, url, "Hello from the page", nil), fresh: true, note: note}
 	defer OverrideBrowserRunnerForTest(fake)()
 
-	body, _, kept := renderHTTPRoot(context.Background(), url)
+	page := renderHTTPRoot(context.Background(), url)
+	body, kept := page.bodyText, page.keptSignIn
 	if body != "Hello from the page" || kept != note {
 		t.Errorf("render with a kept sign-in note: body=%q keptSignIn=%q", body, kept)
 	}
@@ -210,7 +212,8 @@ func TestRenderHTTPRoot_AgentBrowserMissing_Silent(t *testing.T) {
 	fake := &fakeBrowserRunner{lookPathErr: errAgentBrowserMissing()}
 	defer OverrideBrowserRunnerForTest(fake)()
 
-	body, errs, _ := renderHTTPRoot(context.Background(), "https://x/")
+	page := renderHTTPRoot(context.Background(), "https://x/")
+	body, errs := page.bodyText, page.consoleErrors
 	if body != "" || errs != nil {
 		t.Errorf("missing agent-browser must yield empty result; got body=%q errs=%v", body, errs)
 	}
@@ -225,14 +228,16 @@ func TestRenderHTTPRoot_ForkExhaustion_Silent(t *testing.T) {
 	}
 	defer OverrideBrowserRunnerForTest(fake)()
 
-	body, errs, _ := renderHTTPRoot(context.Background(), "https://x/")
+	page := renderHTTPRoot(context.Background(), "https://x/")
+	body, errs := page.bodyText, page.consoleErrors
 	if body != "" || errs != nil {
 		t.Errorf("fork recovery must yield empty result; got body=%q errs=%v", body, errs)
 	}
 }
 
 func TestRenderHTTPRoot_EmptyURL_Silent(t *testing.T) {
-	body, errs, _ := renderHTTPRoot(context.Background(), "   ")
+	page := renderHTTPRoot(context.Background(), "   ")
+	body, errs := page.bodyText, page.consoleErrors
 	if body != "" || errs != nil {
 		t.Errorf("empty URL must yield empty result; got body=%q errs=%v", body, errs)
 	}
@@ -261,9 +266,8 @@ func TestVerify_HTTPRoot_AttachesRenderedBodyOn500(t *testing.T) {
 	if check.HTTPStatus != 500 {
 		t.Fatalf("checkHTTPRoot status = %d, want 500", check.HTTPStatus)
 	}
-	bodyText, consoleErrors, _ := renderHTTPRoot(context.Background(), srv.URL+"/")
-	check.BodyText = bodyText
-	check.ConsoleErrors = consoleErrors
+	page := renderHTTPRoot(context.Background(), srv.URL+"/")
+	check.BodyText, check.ConsoleErrors = page.bodyText, page.consoleErrors
 
 	if !strings.Contains(check.BodyText, "ParseError") {
 		t.Errorf("BodyText = %q, want to contain ParseError", check.BodyText)
@@ -287,9 +291,8 @@ func TestVerify_HTTPRoot_NoBodyTextWhenAgentBrowserMissing(t *testing.T) {
 	defer OverrideBrowserRunnerForTest(fake)()
 
 	check := checkHTTPRoot(context.Background(), srv.Client(), srv.URL+"/")
-	bodyText, consoleErrors, _ := renderHTTPRoot(context.Background(), srv.URL+"/")
-	check.BodyText = bodyText
-	check.ConsoleErrors = consoleErrors
+	page := renderHTTPRoot(context.Background(), srv.URL+"/")
+	check.BodyText, check.ConsoleErrors = page.bodyText, page.consoleErrors
 
 	if check.Status != CheckPass {
 		t.Errorf("Status = %q, want pass", check.Status)

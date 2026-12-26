@@ -163,7 +163,7 @@ func TestBrowserQueue_BQLimit_ACallsOwnLimitStartsWithItsTurn(t *testing.T) {
 			return err
 		}},
 		{name: "never freed, a verify's look at the page", held: time.Hour, waited: 30 * time.Second, ask: func(ctx context.Context) error {
-			_, _, _ = renderHTTPRoot(ctx, "https://example.com")
+			_ = renderHTTPRoot(ctx, "https://example.com")
 			return context.DeadlineExceeded
 		}},
 	} {

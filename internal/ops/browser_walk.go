@@ -695,7 +695,8 @@ const (
 // readsErrorPage reports whether step reads the server-error page the browser
 // shows: get, is or snapshot. A wait is none: it would run out there.
 func (w *browserWalk) readsErrorPage(step []string) bool {
-	return w.page.drewError && browserReadOnly(step) && !isCommand(step, browserCmdWait)
+	own, _ := browserCommandArgs(step)
+	return w.page.drewError && browserReadOnly(step) && step[own[0]] != browserCmdWait
 }
 
 // notRun is the error of a caller's command a server-error page did not run.

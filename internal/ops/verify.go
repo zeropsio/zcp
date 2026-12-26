@@ -770,8 +770,14 @@ func leasePreviewCheck(ctx context.Context, preview LeasePreviewProbe, alias, po
 		// rendered, as the stage's http_root does. An empty page with an
 		// uncaught error is an app that did not start — or one that renders
 		// late, which a look in the browser tells apart.
-		check.BodyText, check.ConsoleErrors, check.KeptSignIn = renderHTTPRoot(ctx, url+"/")
-		if check.BodyText == "" && len(check.ConsoleErrors) > 0 {
+		page := renderHTTPRoot(ctx, url+"/")
+		check.BodyText, check.ConsoleErrors, check.KeptSignIn = page.bodyText, page.consoleErrors, page.keptSignIn
+		switch {
+		case page.errorStatus != "":
+			check.Status = CheckFail
+			check.Detail = fmt.Sprintf("%s answers, but the page at %s/ answers HTTP %s, a server error; bodyText and the server's log (zerops_dev_server action=logs hostname=%q name=%q) say why",
+				probePath(s.HealthPath), url, page.errorStatus, alias, s.Name)
+		case check.BodyText == "" && len(check.ConsoleErrors) > 0:
 			check.Status = CheckFail
 			check.Detail = fmt.Sprintf("the page arrived, but the browser found it empty with an uncaught error: %s. Look at %s/ with zerops_browser; a page that stays blank needs its dev server restarted (zerops_dev_server action=restart hostname=%q name=%q), and when a fresh one stays blank too, the branch's code breaks it",
 				firstLine(check.ConsoleErrors[0]), url, alias, s.Name)

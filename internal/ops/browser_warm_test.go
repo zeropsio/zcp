@@ -4,11 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/devsup"
+	"github.com/zeropsio/zcp/internal/platform"
 )
 
 // answer is one scripted agent-browser --json reply.
@@ -625,20 +630,11 @@ func TestRunBrowserSteps_ServerErrorPage_SkipsTheCallersCommands(t *testing.T) {
 
 // witness: internal/ops/browser_walk.go | case w.page.serverStatus >= 500 && !isReportingCommand(step) && !w.readsErrorPage(step): → case w.page.serverStatus >= 500 && !isReportingCommand(step):
 func TestRunBrowserSteps_BPErrorPage_ReadsRunAndActionsDoNot(t *testing.T) {
-	run := func(_ context.Context, args []string) (string, string, error) {
-		switch {
-		case args[0] == "eval" && slices.Equal(args, browserDocumentProbe):
-			return `{"success":true,"data":{"origin":"u","result":{"status":500,"mark":"","says":""}},"error":null}`, "", nil
-		case args[0] == "get":
-			return `{"success":true,"data":{"text":"ParseError welcome.blade.php:55"},"error":null}`, "", nil
-		}
-		return `{"success":true,"data":{"ok":true},"error":null}`, "", nil
-	}
 	reads := [][]string{{"snapshot", "-i"}, {"get", "text", "body"}, {"is", "visible", "body"}}
-	acts := [][]string{{"wait", "--text", "Pricing"}, {"click", "#buy"}, {"eval", "document.title"}}
+	acts := [][]string{{"wait", "--text", "Pricing"}, {"--json", "wait", "--text", "Pricing"}, {"click", "#buy"}, {"eval", "document.title"}}
 	steps := append([][]string{{"open", "https://app-a001-3000.prg1.zerops.app/"}, browserPaintWait}, reads...)
 
-	got := walkedSteps(t, append(steps, acts...), run)
+	got := walkedSteps(t, append(steps, acts...), errorPageRun)
 	for i, step := range got[2:] {
 		if i < len(reads) {
 			if !step.Success || !strings.Contains(step.Note, "HTTP 500") {
@@ -653,9 +649,49 @@ func TestRunBrowserSteps_BPErrorPage_ReadsRunAndActionsDoNot(t *testing.T) {
 	if text := extractBodyText(got); text != "ParseError welcome.blade.php:55" {
 		t.Errorf("body text = %q, want the error page's", text)
 	}
-	if verdict := pageVerdict(walkedSteps(t, steps, run)); !strings.Contains(verdict, "HTTP 500") {
+	if verdict := pageVerdict(walkedSteps(t, steps, errorPageRun)); !strings.Contains(verdict, "HTTP 500") {
 		t.Errorf("a walk that only read says %q, want the page's HTTP 500", verdict)
 	}
+}
+
+// A lease whose health address answers 200 is still broken when its page is a
+// server error, also one with text on it.
+// witness: internal/ops/verify.go | case page.errorStatus != "": → case page.errorStatus == "never":
+func TestLeasePreviewCheck_BPPreview5XX_FailsThoughHealthPasses(t *testing.T) {
+	pool := platform.ServiceStack{ID: "svc-pool", Name: "webpool", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"), SubdomainAccess: true,
+		Ports: []platform.Port{{Port: 9003, Protocol: "tcp"}}, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}}
+	mock := platform.NewMock().WithServices([]platform.ServiceStack{pool}).WithService(&pool).
+		WithProject(&platform.Project{ID: "proj-1", Name: "proj", Status: "ACTIVE", SubdomainHost: "abc1.prg1.zerops.app"})
+	steps, err := json.Marshal(walkedSteps(t, [][]string{{"open", "https://webpool-abc1-9003.prg1.zerops.app/"}, browserPaintWait,
+		{"snapshot", "-i"}, {"get", "text", "body"}, {"errors"}, {"console"}, {"network", "requests"}}, errorPageRun))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer OverrideBrowserRunnerForTest(&fakeBrowserRunner{runStdout: string(steps)})()
+
+	check, ok := leasePreviewCheck(context.Background(), LeasePreviewProbe{Client: mock, ProjectID: "proj-1", HTTP: okDoer{}}, "webpool-3", "webpool",
+		devsup.Server{Name: "web", HealthPath: "/health"}, devsup.ServerState{Status: devsup.StatusRunning, PreviewPort: 9003})
+	if !ok || check.Status != CheckFail || !strings.Contains(check.Detail, "HTTP 500") || check.BodyText != "ParseError welcome.blade.php:55" {
+		t.Fatalf("check = %+v (asked %v), want a fail that names HTTP 500 and carries the page's text", check, ok)
+	}
+}
+
+// okDoer answers every request 200.
+type okDoer struct{}
+
+func (okDoer) Do(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("ok"))}, nil
+}
+
+// errorPageRun answers a walk on a page that answered 500 with an exception.
+func errorPageRun(_ context.Context, args []string) (string, string, error) {
+	switch {
+	case slices.Equal(args, browserDocumentProbe):
+		return `{"success":true,"data":{"origin":"u","result":{"status":500,"mark":"","says":""}},"error":null}`, "", nil
+	case args[0] == "get":
+		return `{"success":true,"data":{"text":"ParseError welcome.blade.php:55"},"error":null}`, "", nil
+	}
+	return `{"success":true,"data":{"ok":true},"error":null}`, "", nil
 }
 
 // walkedSteps walks steps over run and answers their results.

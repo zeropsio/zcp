@@ -23,9 +23,11 @@ import (
 // mateStatus is what the case reads of `zcp mate status --json`.
 type mateStatus struct {
 	Latest string `json:"latest"`
+	Error  string `json:"error"`
 	Loader *struct {
-		Serving   string `json:"serving"`
-		Enabled   bool   `json:"enabled"`
+		Serving string `json:"serving"`
+		// Enabled absent is on (the loader's contract).
+		Enabled   *bool `json:"enabled"`
 		Committed struct {
 			Mate struct {
 				Version string `json:"version"`
@@ -40,8 +42,8 @@ func TestMateInstall_Release_Serves(t *testing.T) {
 	if _, err := exec.LookPath("zcp"); err != nil {
 		t.Skip("zcp not found: the case runs in a zcp container")
 	}
-	if before := readMateStatus(t); before.Loader == nil || !before.Loader.Enabled {
-		t.Skip("no Mate is enabled in this container")
+	if before := readMateStatus(t); before.Loader == nil || before.Loader.Enabled != nil && !*before.Loader.Enabled {
+		t.Skipf("the loader reports no enabled Mate in this container: %q", before.Error)
 	}
 
 	runLoaderRequest(t, "update", "--targets", "mate")
