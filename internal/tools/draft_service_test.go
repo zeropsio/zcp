@@ -227,7 +227,7 @@ func TestAppPropose_DVSecret_ADraftsSecretIsAskedForAfterTheMerge(t *testing.T) 
 	}
 }
 
-// witness: internal/tools/hq_recipe_required.go | return !bundle.TierListsService(body, u.Host) || names.at(u.Host).brings(u.Key) → return false
+// witness: internal/tools/hq_recipe_required.go | return !bundle.TierListsService(body, u.Host) || names.at(tier.ImportPath(), u.Host).brings(u.Key) → return false
 // witness: internal/tools/hq_recipe_required.go | return !bundle.TierHoldsValue(body, "", u.Key) → return false
 func TestGroupRecipe_DVToSet_APersonIsAskedForMainsValuesAlone(t *testing.T) {
 	t.Parallel()

@@ -794,6 +794,8 @@ func composeGroupRecipePass(
 	outcome.Warnings = append(outcome.Warnings, warnings...)
 	outcome.Required = append(outcome.Required, recipeLeftOutSteps(layout)...)
 	outcome.Required = append(outcome.Required, recipeHeldBackSteps(layout)...)
+	comp.inputs = inputs
+	comp.keepTiers(layout)
 	keysRead.Wait()
 	asked, err := recipeToSetOnMain(ctx, comp, layout)
 	if err != nil {
@@ -816,9 +818,8 @@ func composeGroupRecipePass(
 		outcome.Line = err.Error() + "."
 		return groupRecipeComposition{}, outcome, false
 	}
-	comp.inputs, comp.warnings, comp.devOnly = inputs, outcome.Warnings, layout.DevOnly
+	comp.warnings, comp.devOnly = outcome.Warnings, layout.DevOnly
 	comp.environments, comp.gaps = environments, layout.Gaps
-	comp.keepTiers(layout)
 	return comp, outcome, true
 }
 

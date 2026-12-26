@@ -47,7 +47,7 @@ func TestRecipeTiersLinks_NPLinks_AStagesLinkReachesEveryTierWiredForIt(t *testi
 			paths[hq.RecipeTierProduction]: tierBody("shop-production", dbEntry, callerApp("app", ""), tierEntry("api", "nodejs@22", shopRepo, "api")),
 		},
 	}
-	planned, _ := tiers.links(func(_, key string) bool { return key != "UNNEEDED_URL" }, func(string) bool { return false })
+	planned, _ := tiers.links(func(_, _, key string) bool { return key != "UNNEEDED_URL" }, func(string) bool { return false })
 	want := []string{"0 — AI Agent: gives appstage API_URL", "4 — Small Production: gives app API_URL"}
 	if got := serviceTierEdits(planned); !slices.Equal(got, want) {
 		t.Errorf("edits = %q, want %q", got, want)
@@ -158,7 +158,7 @@ func TestRecipeTiersLinks_NPShared_AReadSharedVariableReachesTheTiersProject(t *
 			t.Parallel()
 			own := tiers
 			own.main = map[string]string{path: tt.main}
-			planned, carried := own.links(func(string, string) bool { return true }, reads)
+			planned, carried := own.links(func(string, string, string) bool { return true }, reads)
 			if !slices.Equal(carried, tt.carried) || len(planned) != 1 || planned[0].body != tt.want {
 				t.Errorf("carried = %v, tiers = %+v, want\n%s", carried, planned, tt.want)
 			}

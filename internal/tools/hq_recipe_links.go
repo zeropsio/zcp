@@ -87,7 +87,7 @@ func recipeWiringTitled(title string) bool {
 // lack (bundle.TierLinkValues) and needs names, and the Shared variables its
 // project lacks and reads names, added as the composer wires them for
 // that tier; carried is the variables so added, by name.
-func (t recipeTiers) links(needs func(host, key string) bool, reads func(key string) bool) (tiers []recipeServiceTier, carried []string) {
+func (t recipeTiers) links(needs func(path, host, key string) bool, reads func(key string) bool) (tiers []recipeServiceTier, carried []string) {
 	for _, file := range t.composed {
 		body, found := t.main[file.Path]
 		if !found {
@@ -96,7 +96,7 @@ func (t recipeTiers) links(needs func(host, key string) bool, reads func(key str
 		tier := recipeServiceTier{path: file.Path, body: body}
 		values := bundle.TierLinkValues(body, file.Body)
 		for host := range values {
-			values[host] = slices.DeleteFunc(values[host], func(key string) bool { return !needs(host, key) })
+			values[host] = slices.DeleteFunc(values[host], func(key string) bool { return !needs(file.Path, host, key) })
 		}
 		maps.DeleteFunc(values, func(_ string, keys []string) bool { return len(keys) == 0 })
 		if shared := bundle.TierProjectValues(body, file.Body, reads); len(shared) > 0 {

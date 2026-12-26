@@ -582,11 +582,11 @@ type draftNames struct {
 	newly, atAll, onMain map[string]bool
 	constant, readOnMain map[string]bool
 	on, files            map[string]string
-	gives                map[string]map[string]bool
+	gives                map[string]map[string]map[string]bool
 	// byRepo is the same of each repository alone, and repoOf the repository
-	// each service is built from (at).
+	// each service is built from (at), by tier as gives is (inTiers).
 	byRepo map[string]draftNames
-	repoOf map[string]string
+	repoOf map[string]map[string]string
 }
 
 // newDraftNames is what no code names yet, its Draft's setup files going to
@@ -595,11 +595,11 @@ func newDraftNames(files map[string]string) draftNames {
 	return draftNames{newly: map[string]bool{}, atAll: map[string]bool{}, onMain: map[string]bool{}, constant: map[string]bool{}, readOnMain: map[string]bool{}, on: map[string]string{}, files: files, byRepo: map[string]draftNames{}}
 }
 
-// at is what the repository host is built from names, whose code alone reads
-// host's own variables: every repository's for the project ("") and for a host
-// zcp knows no repository of.
-func (n draftNames) at(host string) draftNames {
-	if repo, known := n.repoOf[host]; known {
+// at is what the repository names that host of the tier at path, "" for this
+// Mate, is built from, whose code alone reads host's own variables: every
+// repository's for the project ("") and for a host zcp knows no repository of.
+func (n draftNames) at(path, host string) draftNames {
+	if repo, known := n.repoOf[path][host]; known {
 		return n.byRepo[repo]
 	}
 	return n
@@ -663,14 +663,14 @@ func mainLine(line hq.Line, key string) (constant, read bool) {
 // carries reports whether the Draft brings key to host's entry of t. A service
 // main's tier does not list comes with the Draft, so its variables do too.
 func (n draftNames) carries(t valueTier, host, key string) bool {
-	at := n.at(host)
-	return !n.gives[host][key] && (at.newly[key] || at.atAll[key] && host != "" && !bundle.TierListsService(t.main, host))
+	at := n.at(t.path, host)
+	return !n.gives[t.path][host][key] && (at.newly[key] || at.atAll[key] && host != "" && !bundle.TierListsService(t.main, host))
 }
 
 // givenIn is the keys the merged zerops.yaml gives each runtime of comp's in
-// its setup's run.envVariables, by the hostname each tier runs it under: files,
-// the Draft's by repository, else the one the runtime is composed from.
-func (c groupRecipeComposition) givenIn(files map[string]string) map[string]map[string]bool {
+// its setup's run.envVariables (inTiers): files, the Draft's by repository,
+// else the one the runtime is composed from.
+func (c groupRecipeComposition) givenIn(files map[string]string) map[string]map[string]map[string]bool {
 	gives := map[string]map[string]bool{}
 	for _, r := range c.inputs.Runtimes {
 		_, repo, ok := hq.RepoOf(r.RepoURL, c.hqc.Address(), c.appID)
@@ -679,22 +679,13 @@ func (c groupRecipeComposition) givenIn(files map[string]string) map[string]map[
 		}
 		r.ZeropsYAMLBody = cmp.Or(files[repo], r.ZeropsYAMLBody)
 		gives[r.DevHostname] = bundle.SetupRunKeys(r.ZeropsYAMLBody, r.SetupName)
-		onStage := bundle.StageRunKeys(r)
-		for _, stage := range r.Stages {
-			gives[stage.Hostname] = onStage[stage.Hostname]
-			for _, hosts := range c.tierHosts {
-				if host := hosts[stage.Hostname]; host != "" {
-					gives[host] = gives[stage.Hostname]
-				}
-			}
-		}
+		maps.Copy(gives, bundle.StageRunKeys(r))
 	}
-	return gives
+	return inTiers(c, gives)
 }
 
-// repoOf is the repository each runtime of comp's is built from, by the
-// hostname each tier runs it under.
-func (c groupRecipeComposition) repoOf() map[string]string {
+// repoOf is the repository each runtime of comp's is built from (inTiers).
+func (c groupRecipeComposition) repoOf() map[string]map[string]string {
 	repos := map[string]string{}
 	for _, r := range c.inputs.Runtimes {
 		_, repo, ok := hq.RepoOf(r.RepoURL, c.hqc.Address(), c.appID)
@@ -704,20 +695,32 @@ func (c groupRecipeComposition) repoOf() map[string]string {
 		repos[r.DevHostname] = repo
 		for _, stage := range r.Stages {
 			repos[stage.Hostname] = repo
-			for _, hosts := range c.tierHosts {
-				if host := hosts[stage.Hostname]; host != "" {
-					repos[host] = repo
-				}
+		}
+	}
+	return inTiers(c, repos)
+}
+
+// inTiers is of, a fact of each runtime by its hostname here, by the import
+// file of each tier and the hostname that tier runs it under, and by "" as it
+// is here: one tier's name for a runtime may be another runtime's elsewhere.
+func inTiers[V any](c groupRecipeComposition, of map[string]V) map[string]map[string]V {
+	tiers := map[string]map[string]V{"": of}
+	for path, hosts := range c.tierHosts {
+		tiers[path] = maps.Clone(of)
+		for here, host := range hosts {
+			if fact, known := of[here]; known {
+				tiers[path][host] = fact
 			}
 		}
 	}
-	return repos
+	return tiers
 }
 
-// mainNeeds reports whether main's code needs host's key: it names it, and for
-// a service's own value no open Draft names it anew, whose variable it may be.
-func (n draftNames) mainNeeds(host, key string) bool {
-	at := n.at(host)
+// mainNeeds reports whether main's code needs key of the tier at path's host:
+// it names it, and for a service's own value no open Draft names it anew, whose
+// variable it may be.
+func (n draftNames) mainNeeds(path, host, key string) bool {
+	at := n.at(path, host)
 	return at.onMain[key] && (host == "" || !at.newly[key])
 }
 
@@ -1332,10 +1335,10 @@ func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, read
 	for _, tier := range tiers.of {
 		lacks := tier.lacks()
 		for host, keys := range lacks {
-			at := n.at(host)
+			at := n.at(tier.path, host)
 			for _, key := range keys {
 				entry := branchEntry{host, key}
-				if at.atAll[key] && at.onMain[key] && !at.newly[key] && !n.gives[host][key] && !tier.tookOut(entry) && comp.devHolding(entry) != "" {
+				if at.atAll[key] && at.onMain[key] && !at.newly[key] && !n.gives[tier.path][host][key] && !tier.tookOut(entry) && comp.devHolding(entry) != "" {
 					onDev[entry] = true
 				}
 			}
@@ -1379,7 +1382,7 @@ func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, read
 	}
 	lone := map[recipe.DevValue][]string{}
 	for _, value := range comp.devOnly {
-		if n.at(value.Stage).newly[value.Key] && !n.gives[value.Stage][value.Key] {
+		if n.at("", value.Stage).newly[value.Key] && !n.gives[""][value.Stage][value.Key] {
 			of := recipe.DevValue{Dev: value.Dev, Key: value.Key, Address: value.Address}
 			lone[of] = append(lone[of], value.Stage)
 		}

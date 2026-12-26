@@ -106,7 +106,7 @@ func recipeReplacements(ctx context.Context, comp groupRecipeComposition) ([]rec
 		if !found || slices.Equal(bundle.TierShape(mainBody), bundle.TierShape(file.Body)) {
 			continue
 		}
-		if file.Body, err = withoutDraftValues(ctx, comp, mainBody, file.Body); err != nil {
+		if file.Body, err = withoutDraftValues(ctx, comp, file.Path, mainBody, file.Body); err != nil {
 			return nil, fmt.Errorf("%s of the recipe repository %q: %w", file.Path, hq.RecipeRepo, err)
 		}
 		// What is left out may be all that differed.
@@ -118,12 +118,12 @@ func recipeReplacements(ctx context.Context, comp groupRecipeComposition) ([]rec
 	return replaced, nil
 }
 
-// withoutDraftValues is composed, this Mate's composition of a tier main
-// holds, without the values and the managed services main's lacks and main's
+// withoutDraftValues is composed, this Mate's composition of the tier at path,
+// which main holds, without the values and the managed services main's lacks and main's
 // code does not need: those are a Draft's or nobody's, and a Draft's reach the
 // tier with it (draftValues).
-func withoutDraftValues(ctx context.Context, comp groupRecipeComposition, mainBody, composed string) (string, error) {
-	lacks := valueTier{main: mainBody, bare: mainBody, composed: composed}.lacks()
+func withoutDraftValues(ctx context.Context, comp groupRecipeComposition, path, mainBody, composed string) (string, error) {
+	lacks := valueTier{path: path, main: mainBody, bare: mainBody, composed: composed}.lacks()
 	services := lackedServices(comp, mainBody, composed)
 	keys := make([]string, 0, len(lacks)+len(services))
 	for _, lacked := range lacks {
@@ -139,7 +139,7 @@ func withoutDraftValues(ctx context.Context, comp groupRecipeComposition, mainBo
 	}
 	body := composed
 	for _, host := range slices.Sorted(maps.Keys(lacks)) {
-		held := slices.DeleteFunc(lacks[host], func(key string) bool { return names.mainNeeds(host, key) })
+		held := slices.DeleteFunc(lacks[host], func(key string) bool { return names.mainNeeds(path, host, key) })
 		if body, err = bundle.RemoveTierVaultValues(body, host, held); err != nil {
 			return "", err
 		}
