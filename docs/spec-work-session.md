@@ -298,8 +298,10 @@ never offered.
 3. Create Work Session for current PID — strategy is **not** a gate. If
    one already exists:
    - Same intent → return fresh briefing, do not reset history.
-   - Different intent → return current state + asks: "Close current
-     session first: `zerops_workflow action=close workflow=develop`".
+   - Different intent → replaced by the new session, unless a service of
+     its scope has a manual or unset close-mode: then the start asks to
+     close it or to repeat the call with `force=true`. It is replaced only
+     when the new scope and roles are accepted; a refused start leaves it.
 4. Register in registry (`work-{pid}` entry).
 5. Write `.zcp/state/work/{pid}.json`.
 6. Return briefing via the atom pipeline. Strategy surfaces through

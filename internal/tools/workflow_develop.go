@@ -224,17 +224,6 @@ func handleDevelopBriefing(ctx context.Context, engine *workflow.Engine, client 
 			}), nil, nil
 		}
 	}
-	// Replace any stale session before opening the next: an OPEN session we were
-	// cleared to discard (different intent, auto-eligible or force=true), OR a
-	// DERIVED auto-complete session (done — IsOpen was false above). Delete +
-	// unregister so the fresh RegisterSession below leaves no duplicate registry
-	// entry. "1 task = 1 session" invariant; data loss is limited to in-session
-	// attempt history — git + platform hold the durable record.
-	if existing != nil {
-		_ = workflow.DeleteWorkSession(engine.StateDir(), os.Getpid())
-		_ = workflow.UnregisterSession(engine.StateDir(), workflow.WorkSessionID(os.Getpid()))
-	}
-
 	// Scope is a required explicit input at start. No derivation from metas,
 	// no "latest bootstrap targets", no fallback. Agent names the services
 	// this task works on — the invariant CLAUDE.md promises: "auto-closes
@@ -577,6 +566,9 @@ func startDevelopSession(engine *workflow.Engine, projectID string, input Workfl
 			fmt.Sprintf("Failed to save work session: %v", err),
 			""), WithRecoveryStatus())
 	}
+	// The save above replaced any earlier session of this process; its entry
+	// goes only now, so a refused start leaves both.
+	_ = workflow.UnregisterSession(engine.StateDir(), workflow.WorkSessionID(os.Getpid()))
 	_ = workflow.RegisterSession(engine.StateDir(), workflow.SessionEntry{
 		SessionID: workflow.WorkSessionID(os.Getpid()),
 		PID:       os.Getpid(),

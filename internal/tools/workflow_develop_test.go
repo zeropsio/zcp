@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -735,6 +736,70 @@ func TestHandleDevelopBriefing_NewIntent_AutoClosesPrior(t *testing.T) {
 	}
 	if len(wsB.Deploys) != 0 {
 		t.Errorf("new session must start clean, has deploys: %+v", wsB.Deploys)
+	}
+}
+
+// witness: internal/tools/workflow_develop.go | roles, err := developRoles( → _ = workflow.DeleteWorkSession(engine.StateDir(), os.Getpid()); roles, err := developRoles(
+// witness: internal/tools/workflow_develop.go | scope, err := validateDevelopScope( → _ = workflow.UnregisterSession(engine.StateDir(), workflow.WorkSessionID(os.Getpid())); scope, err := validateDevelopScope(
+func TestDevelop_WDRefusedKeeps_ARefusedStartLeavesTheOpenSession(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		input WorkflowInput
+	}{
+		{name: "no scope", input: WorkflowInput{Intent: "task B"}},
+		{name: "a service the project does not have", input: WorkflowInput{Intent: "task B", Scope: []string{"typo"}}},
+		{name: "every service out of scope", input: WorkflowInput{Intent: "task B", Scope: []string{"appdev"}, OutOfScope: []string{"appdev"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			engine := workflow.NewEngine(dir, workflow.EnvContainer, nil)
+			if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{
+				Hostname: "appdev", Mode: topology.PlanModeDev, BootstrapSession: "sess1",
+				BootstrappedAt: "2026-04-18", CloseDeployMode: topology.CloseModeAuto,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			client := platform.NewMock().WithServices([]platform.ServiceStack{
+				{ID: "svc-appdev", Name: "appdev", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
+			})
+			start := func(input WorkflowInput) *mcp.CallToolResult {
+				result, _, err := handleDevelopBriefing(t.Context(), engine, client, "proj1", input, runtime.Info{InContainer: true}, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return result
+			}
+			if result := start(WorkflowInput{Intent: "task A", Scope: []string{"appdev"}}); result.IsError {
+				t.Fatalf("first start: %s", extractText(result))
+			}
+			if err := workflow.RecordDeployAttempt(dir, "appdev", workflow.DeployAttempt{AttemptedAt: time.Now().UTC().Format(time.RFC3339), Error: "build failed"}); err != nil {
+				t.Fatal(err)
+			}
+
+			if result := start(tc.input); !result.IsError {
+				t.Fatalf("the start was not refused: %s", extractText(result))
+			}
+
+			session, err := workflow.CurrentWorkSession(dir)
+			if err != nil || session == nil || session.Intent != "task A" || len(session.Deploys["appdev"]) != 1 {
+				t.Errorf("the open session or its attempts are gone: %+v, %v", session, err)
+			}
+			registered, err := workflow.ListSessions(dir)
+			if err != nil || len(registered) != 1 || registered[0].Intent != "task A" {
+				t.Errorf("registry = %+v, %v", registered, err)
+			}
+
+			if result := start(WorkflowInput{Intent: "task B", Scope: []string{"appdev"}}); result.IsError {
+				t.Fatalf("a valid start: %s", extractText(result))
+			}
+			session, _ = workflow.CurrentWorkSession(dir)
+			registered, _ = workflow.ListSessions(dir)
+			if session == nil || session.Intent != "task B" || len(session.Deploys) != 0 || len(registered) != 1 || registered[0].Intent != "task B" {
+				t.Errorf("task A is not replaced: %+v, %+v", session, registered)
+			}
+		})
 	}
 }
 
