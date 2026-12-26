@@ -249,8 +249,9 @@ func PushAppSource(cfg *sync.Config, slug, suffix, appDir string, dryRun bool) (
 	_ = runGit(appDir, "remote", "set-url", "origin", repoURL)
 
 	// Stage all, commit if needed, push.
-	_ = runGit(appDir, "add", "-A")
-	_ = runGit(appDir, "diff-index", "--quiet", "HEAD", "--")
+	if err := stageAppSource(appDir); err != nil {
+		return sync.PushResult{Slug: slug, Status: sync.Error}, err
+	}
 	_ = runGit(appDir, "commit", "-q", "-m", "recipe: "+slug)
 
 	if err := runGit(appDir, "push", "-u", "origin", "HEAD"); err != nil {
@@ -258,6 +259,16 @@ func PushAppSource(cfg *sync.Config, slug, suffix, appDir string, dryRun bool) (
 	}
 
 	return sync.PushResult{Slug: slug, Status: sync.Created, PRURL: "https://github.com/" + fullRepo}, nil
+}
+
+// stageAppSource stages everything in appDir but installed packages and files
+// that hold secrets, whatever its .gitignore says and whatever was staged.
+func stageAppSource(appDir string) error {
+	if err := runGit(appDir, "reset", "-q"); err != nil {
+		return err
+	}
+	return runGit(appDir, "add", "-A", "--", ".", ":(exclude,glob)**/node_modules/**",
+		":(exclude,glob)**/.env", ":(exclude,glob)**/.env.local", ":(exclude,glob)**/.env.*.local")
 }
 
 // runGit runs a git command in the given directory.

@@ -1,6 +1,46 @@
 package publish
 
-import "testing"
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+)
+
+// witness: internal/authoring/publish/publish_recipe.go | runGit(appDir, "reset", "-q") → runGit(appDir, "status", "-s")
+// witness: internal/authoring/publish/publish_recipe.go | ":(exclude,glob)**/.env", → ":(exclude,glob)**/none",
+func TestStageAppSource_RPSecret_TheSourceGoesWithoutItsSecrets(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for _, file := range []string{".env", ".env.example", "api/.env", "api/.env.local", "api/.env.test.local", "api/main.ts", "node_modules/x/index.js"} {
+		path := filepath.Join(dir, file)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(file), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"add", ".env"}} {
+		if err := runGit(dir, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := stageAppSource(dir); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.CommandContext(t.Context(), "git", "ls-files")
+	cmd.Dir = dir
+	staged, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(staged); got != ".env.example\napi/main.ts\n" {
+		t.Errorf("the push takes %q, want the source and .env.example alone", got)
+	}
+}
 
 // TestRepoNameForPublish asserts the pure naming helper that drives
 // multi-repo recipe publish. Default (empty) suffix preserves the
