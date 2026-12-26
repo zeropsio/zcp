@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -257,15 +258,18 @@ func parseBrowserMarker(raw string) (string, time.Duration) {
 	return state, time.Duration(nsec)
 }
 
+// browserClearSteps clear the logs earlier calls left.
+var browserClearSteps = [][]string{
+	{browserCmdConsole, "--clear"},
+	{browserCmdErrors, "--clear"},
+	{browserCmdNetwork, browserSubcmdRequests, "--clear"},
+}
+
 // browserSetupSteps ready the browser for one call: clear the logs earlier
 // calls left (they are daemon-wide), then open the call's own tab — in the
 // warm default context, or in a fresh browser context.
 func browserSetupSteps(isolation string) [][]string {
-	steps := [][]string{
-		{browserCmdConsole, "--clear"},
-		{browserCmdErrors, "--clear"},
-		{browserCmdNetwork, browserSubcmdRequests, "--clear"},
-	}
+	steps := slices.Clone(browserClearSteps)
 	if isolation == BrowserIsolationFreshContext {
 		return append(steps, []string{"window", "new"})
 	}
@@ -274,8 +278,8 @@ func browserSetupSteps(isolation string) [][]string {
 
 // browserCleanupSteps end a call from its `tab list` answer: switch to the
 // base tab first (closing beside a hung active tab stalls), then close every
-// other tab, popups included.
-func browserCleanupSteps(tabList string) ([][]string, error) {
+// other tab but keep, popups included.
+func browserCleanupSteps(tabList, keep string) ([][]string, error) {
 	var answer struct {
 		Success bool `json:"success"`
 		Data    struct {
@@ -292,6 +296,9 @@ func browserCleanupSteps(tabList string) ([][]string, error) {
 	}
 	steps := [][]string{{"tab", answer.Data.Tabs[0].TabID}}
 	for _, tab := range answer.Data.Tabs[1:] {
+		if tab.TabID == keep {
+			continue
+		}
 		steps = append(steps, []string{"tab", "close", tab.TabID})
 	}
 	return steps, nil
@@ -319,13 +326,13 @@ func walkBrowser(ctx context.Context, steps [][]string, run browserStepExec) err
 	return nil
 }
 
-// closeCallTabs closes every tab but the base one.
-func closeCallTabs(ctx context.Context, run browserStepExec) error {
+// closeCallTabs closes every tab but the base one and keep, "" for none.
+func closeCallTabs(ctx context.Context, run browserStepExec, keep string) error {
 	list, _, err := run(ctx, []string{"tab", "list"})
 	if err != nil {
 		return fmt.Errorf("tab list: %w", err)
 	}
-	steps, err := browserCleanupSteps(list)
+	steps, err := browserCleanupSteps(list, keep)
 	if err != nil {
 		return err
 	}
@@ -335,13 +342,14 @@ func closeCallTabs(ctx context.Context, run browserStepExec) error {
 // handBackBrowser readies the browser for the next call after a clean one:
 // it saves the sign-in into stateDir when the browser keeps one ("" when it
 // does not; presencePath is the browser's presence, browserPresence, and
-// ownTab the call's own tab), closes the call's tabs, and only then marks the
+// ownTab the call's own tab), closes the call's tabs but keptTab, the page it
+// keeps ("" for none), and only then marks the
 // browser idle, so a call that follows finds the save done. The save has its
 // own bound; one that fails or runs out is logged and hands the browser back
 // all the same: the last good save stands, and the browser is not restarted.
 // note is what the call's result says when the save found Chrome relaunched
 // empty during the call.
-func handBackBrowser(ctx context.Context, run browserStepExec, stateDir, presencePath, ownTab string, markIdle func(context.Context) error) (note string, err error) {
+func handBackBrowser(ctx context.Context, run browserStepExec, stateDir, presencePath, ownTab, keptTab string, markIdle func(context.Context) error) (note string, err error) {
 	if stateDir != "" {
 		sctx, cancel := context.WithTimeout(ctx, browserSignInSaveTimeout)
 		err := saveBrowserSignIn(sctx, run, stateDir, presencePath, ownTab, time.Now())
@@ -353,7 +361,7 @@ func handBackBrowser(ctx context.Context, run browserStepExec, stateDir, presenc
 			note = browserSignInLostInTheCall
 		}
 	}
-	if err := closeCallTabs(ctx, run); err != nil {
+	if err := closeCallTabs(ctx, run, keptTab); err != nil {
 		return note, err
 	}
 	return note, markIdle(ctx)

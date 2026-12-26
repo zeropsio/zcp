@@ -974,7 +974,7 @@ recycled. Otherwise it starts a fresh one. Every call that asks for the browser 
 system log as `zcp-browser`: its wait for the browser, the browser reused or started fresh
 and why, the free memory and ceiling before the RAM grant and the grant, its walk with the
 milliseconds of each kind of step in it (opening the page, waits, questions, pictures, the
-rest) and how it left the browser, never an address or a command's argument, so a
+rest), whether it opened its page or went on in a kept one, and how it left the browser, never an address or a command's argument, so a
 slow call or a relaunch is readable from outside the agent's session. Each step is its own `agent-browser --json`
 process, so a deadline or cancel keeps the finished steps. A call clears the
 daemon-wide logs, opens its own tab, and closes every tab but the base one when it
@@ -1059,6 +1059,22 @@ into the runtime directory, and dangles (no stream) while no browser runs; besid
 stream zcp names the tool call that holds the browser (§5.6, C-16). No
 process-name sweep or PID has kill authority. Raw browser tools and provider
 lifetimes are outside this service.
+
+**A kept page.** A call with `keep` leaves its page open for one later call: its result's
+`page` names it, and a call with that `page` and the same `url` goes on in it, with nothing
+opened, reloaded or resized. The url must be the one it was opened at, since a client that
+limits who may look at an address (a crewmate) judges the url a call names. Between the two
+calls the page is frozen (agent-browser's `tab keep frozen`): its scripts, timers and drawing
+stand still, so the idle-CPU check above holds for it too. A container keeps one: any other call
+that opens a page closes it first, and one that is gone, or that Chrome discarded and loaded
+again, is refused before anything runs, never quietly opened anew. A page is not kept, and
+`notKept` says why, after a call that typed an `{{env:KEY}}` value (a later call that does not
+name the key would read it), one that ended unclean or did not open its page, and one that left
+less than 256 MB below the container's brake. A call that goes on in a page keeps it again only
+with `keep`. It is recorded in the browser's runtime folder, so it ends with the browser, at the
+latest after 20 idle minutes. Measured in a test container on a real 3D game: 32 s for the visit
+that opened it, 4 s for the question after it, the page holding about 400 MB meanwhile
+(`browser_keep_SENTENCES.md`).
 
 **A call's popups.** A call's tabs are its own tab, which the setup opened, and every
 tab its pages open during the call — a sign-in provider's popup, a `target=_blank` link;
@@ -1294,7 +1310,8 @@ zcp's `zcpLastUsed`), so every kept sign-in carries over.
   navigation, and the call's own page still loading an image that never answers — took
   53–70 ms, with no request to any of their servers. agent-browser saves nothing itself:
   no periodic save and no save as its daemon exits idle. Nothing is lost by that: a page
-  runs only inside a call, and every clean call ends with a save. A browser zcp stops — a
+  runs only inside a call, a kept page (§2.6b) is frozen before the call's save, and every
+  clean call ends with a save. A browser zcp stops — a
   recycle after an unclean call or a wedge, `new-browser`, the max age, a `fresh-context`
   call's end — saves nothing: the last good save stands
   (`TestHandBackBrowser_SavesTheSignInBeforeTheBrowserGoesIdle`,

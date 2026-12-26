@@ -62,6 +62,12 @@ type BrowserBatchInput struct {
 	// BrowserIsolationNewBrowser.
 	Isolation string `json:"isolation,omitempty"`
 
+	// Keep leaves the page open, frozen, for a later call; its name comes back
+	// in BrowserBatchResult.Page. Page is such a name: the call goes on in that
+	// page, opened at the same URL, instead of opening it.
+	Keep bool   `json:"keep,omitempty"`
+	Page string `json:"page,omitempty"`
+
 	// Screenshot, when true, inserts a screenshot step right
 	// after Commands and before the errors/console/network-requests
 	// tail. The captured PNG is returned via BrowserBatchResult.Screenshot.
@@ -189,6 +195,10 @@ type BrowserBatchResult struct {
 	// ones included. It never marks the call itself failed.
 	FailedSteps int    `json:"failedSteps,omitempty"`
 	Message     string `json:"message,omitempty"`
+	// Page names the page this call kept; NotKept is why it kept none though
+	// it was asked to.
+	Page    string `json:"page,omitempty"`
+	NotKept string `json:"notKept,omitempty"`
 	// KeptSignIn is set only on the call whose browser was started for it
 	// and could not restore all of the kept sign-in: what was not restored
 	// and what to do. A later call on the same browser does not repeat it,
@@ -292,9 +302,11 @@ type browserRunner interface {
 
 // BrowserAsk is what a call asks of the container's browser: Queue is the
 // longest it waits for its turn, Limit the time its turn lasts.
+// Page names the kept page the call goes on in, "" for one it opens at URL.
 type BrowserAsk struct {
 	Isolation    string
 	Queue, Limit time.Duration
+	Page, URL    string
 }
 
 // BrowserTurn is a call's hold of the container's browser. Release(true)
@@ -305,7 +317,10 @@ type BrowserAsk struct {
 // Queue is the call's wait for the browser before its turn.
 type BrowserTurn struct {
 	Release func(reuse bool) (note string, err error)
-	Fresh   bool
+	// KeepPage, called before a Release(true), keeps the call's page for a
+	// later call and answers its name.
+	KeepPage func() (name string, err error)
+	Fresh    bool
 	// Why is why the call got a fresh browser; "" when the warm one served.
 	Why   string
 	Note  string
@@ -586,6 +601,11 @@ func BrowserBatch(ctx context.Context, input BrowserBatchInput) (*BrowserBatchRe
 	if err != nil {
 		return nil, err
 	}
+	if (input.Keep && isolation == BrowserIsolationFreshContext) || (input.Page != "" && isolation != BrowserIsolationTab) {
+		return nil, platform.NewPlatformError(platform.ErrInvalidParameter,
+			fmt.Sprintf("isolation %q ends the browser a kept page lives in; nothing ran", isolation),
+			"Omit isolation for a call with keep or page.")
+	}
 	timeout := resolveBrowserTimeout(input.TimeoutSeconds)
 	wantScreenshot := input.Screenshot || input.FullPage
 	screenshotPath, cleanupScreenshot, err := prepareScreenshotTempFile(wantScreenshot)
@@ -595,6 +615,9 @@ func BrowserBatch(ctx context.Context, input BrowserBatchInput) (*BrowserBatchRe
 	defer cleanupScreenshot()
 
 	written, caller, refused := buildCanonicalBatch(input.URL, input.Commands, screenshotPath, input.FullPage)
+	if input.Page != "" {
+		written, caller = withoutOpening(written, caller)
+	}
 	// Before the browser is asked for: a refused placeholder runs nothing.
 	batch, envUse, err := substituteBrowserEnv(written, input.EnvStorePath, input.InMate)
 	if err != nil {
@@ -613,10 +636,10 @@ func BrowserBatch(ctx context.Context, input BrowserBatchInput) (*BrowserBatchRe
 		)
 	}
 
-	record := browserCallRecord{Call: input.Call.ID, Isolation: isolation}
+	record := browserCallRecord{Call: input.Call.ID, Isolation: isolation, Resumed: input.Page != ""}
 	acquireStart := time.Now()
 	turn, err := browserRun.Acquire(withBrowserCall(ctx, input.Call),
-		BrowserAsk{Isolation: isolation, Queue: cmp.Or(input.Queue, browserQueueLimit), Limit: timeout})
+		BrowserAsk{Isolation: isolation, Queue: cmp.Or(input.Queue, browserQueueLimit), Limit: timeout, Page: input.Page, URL: input.URL})
 	record.Acquire = time.Since(acquireStart)
 	// A failed acquire still says how long it queued and why it started fresh.
 	record.Queued, record.Behind, record.Why = turn.Queue.Waited, len(turn.Queue.Behind), turn.Why
@@ -656,13 +679,22 @@ func BrowserBatch(ctx context.Context, input BrowserBatchInput) (*BrowserBatchRe
 	// agent-browser cannot dispose a browser context, so the browser that
 	// holds a fresh context ends with the call instead of keeping it.
 	releaseStart := time.Now()
+	if input.Keep {
+		if result.NotKept = browserNotKept(result.Steps, reuse, envUse.redactor != nil, browserHasRoomToKeep()); result.NotKept == "" {
+			result.Page, result.NotKept = keepBrowserPage(turn)
+		}
+	}
 	releaseNote, err := release(reuse && isolation != BrowserIsolationFreshContext)
 	record.Release = time.Since(releaseStart)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "zerops_browser: browser release: %v\n", err)
+		if result.Page != "" {
+			result.Page, result.NotKept = "", browserKeepFailed
+		}
 	}
+	record.Kept = result.Page != ""
 	record.Walk, record.Steps, record.FailedSteps = duration, len(result.Steps), countFailedSteps(result.Steps)
-	record.HandBack = browserHandBack(reuse, isolation, err)
+	record.HandBack = browserHandBack(reuse, record.Kept, isolation, err)
 	browserCallLog(record.line())
 	if !done && runErr == nil {
 		for _, step := range result.Steps {
@@ -1290,7 +1322,7 @@ type browserCallRecord struct {
 	Queued, Acquire, Walk, Release time.Duration
 	Times                          browserStepTimes
 	Behind, Steps, FailedSteps     int
-	Fresh                          bool
+	Fresh, Resumed, Kept           bool
 	Why, HandBack, Failed          string
 	FreeBefore, CeilingBefore      int64
 }
@@ -1312,9 +1344,16 @@ func (r browserCallRecord) line() string {
 	case r.Fresh:
 		acquire = "fresh"
 	}
+	page := "open"
+	switch {
+	case r.Resumed && r.Failed != "":
+		page = "miss"
+	case r.Resumed:
+		page = "hit"
+	}
 	ms := func(d time.Duration) int64 { return d.Milliseconds() }
-	line := fmt.Sprintf("zerops_browser call=%s isolation=%s queuedMs=%d behind=%d acquireMs=%d acquire=%s",
-		call, r.Isolation, ms(r.Queued), r.Behind, ms(r.Acquire), acquire)
+	line := fmt.Sprintf("zerops_browser call=%s isolation=%s page=%s queuedMs=%d behind=%d acquireMs=%d acquire=%s",
+		call, r.Isolation, page, ms(r.Queued), r.Behind, ms(r.Acquire), acquire)
 	if r.Failed != "" {
 		return line
 	}
@@ -1360,7 +1399,7 @@ const (
 )
 
 // browserHandBack words how the call left the browser.
-func browserHandBack(reuse bool, isolation string, err error) string {
+func browserHandBack(reuse, kept bool, isolation string, err error) string {
 	switch {
 	case err != nil:
 		return "failed " + strconv.Quote(err.Error())
@@ -1368,6 +1407,8 @@ func browserHandBack(reuse bool, isolation string, err error) string {
 		return "recycled"
 	case isolation == BrowserIsolationFreshContext:
 		return browserHandBackStopped
+	case kept:
+		return "warm kept"
 	}
 	return "warm"
 }

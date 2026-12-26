@@ -190,7 +190,7 @@ func TestBrowserQueue_BQLimit_ACallsOwnLimitStartsWithItsTurn(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/browser.go | 	record.HandBack = browserHandBack(reuse, isolation, err) → 	record.HandBack = ""
+// witness: internal/ops/browser.go | 	record.HandBack = browserHandBack(reuse, record.Kept, isolation, err) → 	record.HandBack = ""
 // witness: internal/ops/browser.go | 	record.Queued, record.Behind, record.Why = turn.Queue.Waited, len(turn.Queue.Behind), turn.Why → 	record.Queued, record.Behind, record.Why = 0, 0, ""
 // witness: internal/ops/browser.go | 	case b >= 1<<62: → 	case b == 0 || b >= 1<<62:
 // witness: internal/ops/browser.go | 	brake := high → 	brake := maxB

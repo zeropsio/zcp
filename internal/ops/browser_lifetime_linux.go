@@ -29,6 +29,9 @@ const (
 	// browserPresencePath is the running browser's presence of the kept
 	// sign-in (browserPresence); it dies with the service.
 	browserPresencePath = browserRuntimeDir + "/zcp-signin.json"
+	// browserKeptPagePath names the page a call kept (keptBrowserPage); it
+	// dies with the service.
+	browserKeptPagePath = browserRuntimeDir + "/zcp-page.json"
 	// browserCallPath names the call that holds the browser
 	// (publishBrowserCall); beside the stream's port, it dies with the
 	// service.
@@ -87,6 +90,14 @@ func (execBrowserRunner) Acquire(ctx context.Context, ask BrowserAsk) (BrowserTu
 	// file behind, which names nobody now.
 	since := time.Now()
 	withdrawBrowserCall(browserCallPath)
+	// A page that is gone is refused before anything starts or stops.
+	var resumed keptBrowserPage
+	if ask.Page != "" {
+		if resumed, err = keptPageAsked(browserKeptPagePath, ask.Page, ask.URL); err != nil {
+			unlock()
+			return BrowserTurn{Queue: queue}, err
+		}
+	}
 	h, err := newBrowserHost(ctx)
 	if err != nil {
 		unlock()
@@ -122,12 +133,20 @@ func (execBrowserRunner) Acquire(ctx context.Context, ask BrowserAsk) (BrowserTu
 	if !reused {
 		why = browserFreshReason(warm, isolation, budget, settled, signInHeld)
 	}
+	if ask.Page != "" && !reused {
+		unlock()
+		return BrowserTurn{Queue: queue, Why: why}, keptPageGone(ask.Page)
+	}
 	fresh := false
 	note := ""
 	// ownTab is the call's own tab, the one its setup opened: the hand-back's
 	// save reads its page's origin. ownTarget is its CDP target.
 	ownTab, ownTarget := "", ""
 	setup := func() (err error) {
+		if ask.Page != "" {
+			ownTab, ownTarget = resumed.TabID, resumed.TargetID
+			return h.resume(ctx, resumed)
+		}
 		ownTab, ownTarget, err = h.setup(ctx, isolation)
 		return err
 	}
@@ -151,7 +170,7 @@ func (execBrowserRunner) Acquire(ctx context.Context, ask BrowserAsk) (BrowserTu
 	}
 	if reused {
 		err = setup()
-		if err != nil {
+		if err != nil && ask.Page == "" {
 			// The warm browser did not answer; one fresh start is the retry.
 			why = "the warm browser did not answer its setup"
 			err = ready(true)
@@ -172,10 +191,20 @@ func (execBrowserRunner) Acquire(ctx context.Context, ask BrowserAsk) (BrowserTu
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "zerops_browser: %v\n", err)
 	}
+	keptTab := ""
+	keepPage := func() (string, error) {
+		kctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), browserReleaseTimeout)
+		defer cancel()
+		name, err := keepCallPage(kctx, h.step, browserKeptPagePath, keptBrowserPage{Name: ask.Page, URL: ask.URL, TabID: ownTab, TargetID: ownTarget})
+		if err == nil {
+			keptTab = ownTab
+		}
+		return name, err
+	}
 	saveNote := ""
 	handBack := func(rctx context.Context) error {
 		var err error
-		saveNote, err = handBackBrowser(rctx, h.step, stateDir, browserPresencePath, ownTab, func(mctx context.Context) error {
+		saveNote, err = handBackBrowser(rctx, h.step, stateDir, browserPresencePath, ownTab, keptTab, func(mctx context.Context) error {
 			w, _, err := readWarmBrowser(mctx)
 			if err != nil {
 				return err
@@ -190,17 +219,33 @@ func (execBrowserRunner) Acquire(ctx context.Context, ask BrowserAsk) (BrowserTu
 		err := releaseBrowser(ctx, reuse, browserReleaseTimeout, handBack, stopBrowser)
 		return saveNote, err
 	}
-	return BrowserTurn{Release: release, Fresh: fresh, Why: why, Note: note, Queue: queue}, nil
+	return BrowserTurn{Release: release, KeepPage: keepPage, Fresh: fresh, Why: why, Note: note, Queue: queue}, nil
 }
 
-// setup marks the browser busy (a caller that dies mid-call leaves it so,
-// and the next call recycles), links the Mate's stream endpoint, and opens
-// the call's tab, which it answers with its CDP target.
-func (h browserHost) setup(ctx context.Context, isolation string) (string, string, error) {
+// begin marks the browser busy (a caller that dies mid-call leaves it so,
+// and the next call recycles) and links the Mate's stream endpoint.
+func (h browserHost) begin() error {
 	if err := writeBrowserMarker(browserMarkerBusy); err != nil {
+		return err
+	}
+	return linkBrowserStream(h.home)
+}
+
+// resume begins a call in the page an earlier one kept.
+func (h browserHost) resume(ctx context.Context, kept keptBrowserPage) error {
+	if err := h.begin(); err != nil {
+		return err
+	}
+	return resumeKeptPage(ctx, h.step, browserKeptPagePath, kept)
+}
+
+// setup begins a call, closes the page an earlier one kept, and opens the
+// call's tab, which it answers with its CDP target.
+func (h browserHost) setup(ctx context.Context, isolation string) (string, string, error) {
+	if err := h.begin(); err != nil {
 		return "", "", err
 	}
-	if err := linkBrowserStream(h.home); err != nil {
+	if err := dropKeptPage(ctx, h.step, browserKeptPagePath); err != nil {
 		return "", "", err
 	}
 	return readyCallTab(ctx, isolation, h.step)

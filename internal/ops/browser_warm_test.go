@@ -486,7 +486,7 @@ func TestBrowserSetupSteps_OneStepPerIsolation(t *testing.T) {
 // then close every other tab, popups included.
 func TestBrowserCleanupSteps_CloseEveryTabButTheBase(t *testing.T) {
 	list := `{"success":true,"data":{"tabs":[{"tabId":"t1","url":"about:blank"},{"tabId":"t4","url":"https://example.com"},{"tabId":"t5","url":"https://example.com/popup"}]},"error":null}`
-	got, err := browserCleanupSteps(list)
+	got, err := browserCleanupSteps(list, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -494,7 +494,7 @@ func TestBrowserCleanupSteps_CloseEveryTabButTheBase(t *testing.T) {
 	if !slices.EqualFunc(got, want, slices.Equal) {
 		t.Errorf("cleanup = %v, want %v", got, want)
 	}
-	if _, err := browserCleanupSteps(`{"success":false,"error":"daemon gone"}`); err == nil {
+	if _, err := browserCleanupSteps(`{"success":false,"error":"daemon gone"}`, ""); err == nil {
 		t.Error("an unreadable tab list must fail the cleanup, so the browser is recycled")
 	}
 }
@@ -674,7 +674,7 @@ func TestHandBackBrowser_SavesTheSignInBeforeTheBrowserGoesIdle(t *testing.T) {
 	dir := readyStateDir(t)
 	var seen [][]string
 	keptWhenIdle := ""
-	_, err := handBackBrowser(t.Context(), browserOn(&seen, "t2 http://127.0.0.1:18731/"), dir, presenceIn(t, browserPresence{CookiesHeld: true}), "t2", func(context.Context) error {
+	_, err := handBackBrowser(t.Context(), browserOn(&seen, "t2 http://127.0.0.1:18731/"), dir, presenceIn(t, browserPresence{CookiesHeld: true}), "t2", "", func(context.Context) error {
 		keptWhenIdle = keptState(t, dir)
 		return nil
 	})
@@ -704,7 +704,7 @@ func TestHandBackBrowser_AFailedSaveStillHandsTheBrowserBack(t *testing.T) {
 		return browserOn(new([][]string), "t2 http://127.0.0.1:18731/")(ctx, args)
 	}
 	idle := false
-	_, err := handBackBrowser(t.Context(), unreached, dir, presenceIn(t, browserPresence{CookiesHeld: true}), "t2", func(context.Context) error {
+	_, err := handBackBrowser(t.Context(), unreached, dir, presenceIn(t, browserPresence{CookiesHeld: true}), "t2", "", func(context.Context) error {
 		idle = true
 		return nil
 	})
@@ -723,7 +723,7 @@ func TestHandBackBrowser_AnotherChromeThanTheListedOneSaysTheSignInWasNotKept(t 
 	dir := readyStateDir(t)
 	writeKept(t, dir)
 	note, err := handBackBrowser(t.Context(), browserOn(new([][]string), "t3 http://127.0.0.1:18731/"), dir,
-		presenceIn(t, browserPresence{CookiesHeld: true}), "t3", func(context.Context) error { return nil })
+		presenceIn(t, browserPresence{CookiesHeld: true}), "t3", "", func(context.Context) error { return nil })
 	if err != nil || note != browserSignInLostInTheCall {
 		t.Errorf("another Chrome: note=%q err=%v", note, err)
 	}
@@ -752,7 +752,7 @@ func TestHandBackBrowser_AChromeRelaunchedDuringTheCallSavesNothing(t *testing.T
 	writeKept(t, dir)
 	presence := presenceIn(t, browserPresence{CookiesHeld: true, Opened: []string{"http://127.0.0.1:18731"}, BaseTarget: "A7E47918804A4FDA"})
 	newFakeChrome().dialedBy(t)
-	note, err := handBackBrowser(t.Context(), browserOn(new([][]string), "t2 http://127.0.0.1:18731/"), dir, presence, "t2", func(context.Context) error { return nil })
+	note, err := handBackBrowser(t.Context(), browserOn(new([][]string), "t2 http://127.0.0.1:18731/"), dir, presence, "t2", "", func(context.Context) error { return nil })
 	if err != nil || note == "" {
 		t.Errorf("a relaunched Chrome: note=%q err=%v", note, err)
 	}

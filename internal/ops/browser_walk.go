@@ -61,7 +61,10 @@ func runCallSteps(ctx context.Context, steps [][]string, run browserStepExec, ca
 }
 
 func walkBrowserSteps(ctx context.Context, steps [][]string, run browserStepExec, followTabs bool, caller []bool) (string, string, bool, error) {
-	w := browserWalk{run: run, stderr: &capBuffer{cap: browserOutputCap}, followTabs: followTabs, loading: followTabs}
+	// A batch that opens nothing goes on in the page an earlier call kept, which
+	// is never opened again: its state is what the call came back for.
+	goesOn := followTabs && !slices.ContainsFunc(steps, func(step []string) bool { return isCommand(step, browserCmdOpen) })
+	w := browserWalk{run: run, stderr: &capBuffer{cap: browserOutputCap}, followTabs: followTabs, loading: followTabs && !goesOn, acted: goesOn}
 	defer func() {
 		if w.page.session != nil {
 			w.page.session.cdp.close()
@@ -69,6 +72,9 @@ func walkBrowserSteps(ctx context.Context, steps [][]string, run browserStepExec
 	}()
 	if followTabs {
 		w.tabs = startBrowserCallTabs(ctx, run, w.stderr)
+	}
+	if goesOn {
+		w.observe(ctx)
 	}
 	results := make([]BrowserStepResult, 0, len(steps))
 	var walkErr error
@@ -176,12 +182,18 @@ func (w *browserWalk) readyPage(ctx context.Context, step []string) error {
 	if len(step) > 1 {
 		w.page.url = step[1]
 	}
-	if w.tabs != nil {
-		setupCtx, cancel := context.WithTimeout(ctx, browserLivenessTimeout)
-		w.page.session, _ = openBrowserPage(setupCtx, w.run, w.tabs.ownTarget)
-		cancel()
-	}
+	w.observe(ctx)
 	return ctx.Err()
+}
+
+// observe starts the observer of the call's own page.
+func (w *browserWalk) observe(ctx context.Context) {
+	if w.tabs == nil {
+		return
+	}
+	setupCtx, cancel := context.WithTimeout(ctx, browserLivenessTimeout)
+	defer cancel()
+	w.page.session, _ = openBrowserPage(setupCtx, w.run, w.tabs.ownTarget)
 }
 
 // answer asks step and answers what it got, whether that was cut, and whether
