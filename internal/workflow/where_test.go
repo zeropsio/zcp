@@ -506,9 +506,10 @@ func TestPlanEdit_WHRepair_FailedAcceptAtHead(t *testing.T) {
 	repair := EditStep{Action: editRepairPreview, Subject: "Draft #7", Repo: "app", Copy: "appdev", Head: "head", Number: 7}
 	newer := repair
 	newer.Subject = "Change #7"
+	mateDescribes := &hq.ChangeNext{Move: hq.NextDescribe, Who: hq.NextWho{Mate: true, Group: "mate"}}
 	runEditCases(t, []editPlanCase{
-		{name: "first Accept failed", copies: copies, change: &EditChange{Number: 7, Repo: "app", Head: "head", Standing: draftStanding(hq.DraftFailed)}, fresh: true, want: repair},
-		{name: "new draft failed", copies: copies, change: &EditChange{Number: 7, Repo: "app", Head: "head", Standing: draftStanding(hq.DraftFailed), AcceptedHead: "old"}, fresh: true, want: newer},
+		{name: "first Accept failed", copies: copies, change: &EditChange{Number: 7, Repo: "app", Head: "head", Standing: draftStanding(hq.DraftFailed), Next: mateDescribes}, fresh: true, want: repair},
+		{name: "new draft failed", copies: copies, change: &EditChange{Number: 7, Repo: "app", Head: "head", Standing: draftStanding(hq.DraftFailed), Next: mateDescribes, AcceptedHead: "old"}, fresh: true, want: newer},
 	})
 	for _, want := range []string{`zerops_check_log repo="app" change=7 expectedHead="head"`, "Fix the app in appdev",
 		"verify its original readiness check in that Draft", "Ask before changing the check", "Keep the person's deployment instructions", "push and hand it over", "handover=true"} {

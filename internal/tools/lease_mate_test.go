@@ -33,7 +33,7 @@ func TestMateServedStart_LAMatePrincipal_TakesTheLikelyStart(t *testing.T) {
 		{"needs: into the Draft the work names", &ops.LeaseStartOffer{Ask: ask, Why: ops.PlaceWhyNeeds,
 			Places: []ops.LeaseStartPlace{{Place: "into", Change: 3, Branch: "cake"}, {Place: "on", Change: 3}}},
 			ops.LeaseStartRequest{Place: &ops.LeasePlace{Grouping: ops.PlaceSameDraft, Into: 3, Work: "Cake sizes"}}, "added to #3", true},
-		{"set to merge: asked back, even beside main", &ops.LeaseStartOffer{Ask: ask, Why: ops.PlaceWhySetToMerge,
+		{"it holds an Accept: asked back, even beside main", &ops.LeaseStartOffer{Ask: ask, Why: ops.PlaceWhySetToMerge,
 			Places: []ops.LeaseStartPlace{{Place: "into", Change: 3, Branch: "cake"}, {Place: "main", Without: []int{3}}}}, ops.LeaseStartRequest{}, "", false},
 		{"ask: the likely Accepted version", &ops.LeaseStartOffer{Ask: &ops.LeaseStartAsk{Work: "x", Likely: 5, Reason: ops.StartSameFiles},
 			Candidates: []hq.StartCandidate{{Number: 5, AcceptedVersion: 2}}},

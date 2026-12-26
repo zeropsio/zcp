@@ -30,7 +30,7 @@ func TestCardTools_CPOnce_EveryCardsResultLeavesItsPlaceToMate(t *testing.T) {
 		"a value to add":          requestedWords(&ops.EnvRequestResult{}, ""),
 		"a value already asked":   alreadyAskedWords(&ops.EnvRequestResult{}, "", ""),
 		"where work starts":       placedCardActions(&ops.LeaseStartOffer{}),
-		"where a Draft continues": placedCardActions(&ops.LeaseStartOffer{Places: []ops.LeaseStartPlace{{Place: placeInto, Change: 4, SetToMerge: true}}}),
+		"where a Draft continues": placedCardActions(&ops.LeaseStartOffer{Places: []ops.LeaseStartPlace{{Place: placeInto, Change: 4, EndsAccept: true}}}),
 		"an ask to be sent":       waitingNote("Ada"),
 		"a repository to connect": mirror.NextActions,
 		"a task for the board":    board(step),

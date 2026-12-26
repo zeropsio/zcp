@@ -47,7 +47,7 @@ type LeaseStartInto struct {
 
 // The card's why (LP-PLACE-*): separate work on an open Draft's files, work
 // that needs a Draft no Accepted version holds yet, and work into a Draft
-// set to merge.
+// a person's Accept rides on (hq.MateChange.ProtectsAcceptance).
 const (
 	PlaceWhySameFiles  = "same-files"
 	PlaceWhyNeeds      = "needs"
@@ -73,19 +73,6 @@ func ownChange(own []hq.MateChange, number int) (hq.MateChange, bool) {
 		return hq.MateChange{}, false
 	}
 	return own[i], true
-}
-
-// DraftSetToMerge is a Draft whose Accept is open (building) or kept (its
-// failed build is the Mate's to repair): new work on it ends that Accept.
-func DraftSetToMerge(c hq.MateChange) bool {
-	if c.Standing.Draft == nil {
-		return false
-	}
-	switch c.Standing.Draft.Kind {
-	case hq.DraftAccepting, hq.DraftFailed:
-		return true
-	}
-	return false
 }
 
 func changeNumbers(changes []hq.MateChange) string {
@@ -151,14 +138,14 @@ type LeaseStartPlace struct {
 	Version int
 	Without []int
 	Branch  string
-	// SetToMerge is an into whose Draft is set to merge (DraftSetToMerge):
-	// the added work ends that merge wish, which the card says.
-	SetToMerge bool
+	// EndsAccept is an into whose Draft a person's Accept rides on
+	// (hq.MateChange.ProtectsAcceptance): the added work ends it, which the card says.
+	EndsAccept bool
 }
 
 // placeInto is the row that adds the work to open Draft c.
 func placeInto(c hq.MateChange) LeaseStartPlace {
-	return LeaseStartPlace{Place: "into", Change: c.Number, Branch: c.Branch, SetToMerge: DraftSetToMerge(c)}
+	return LeaseStartPlace{Place: "into", Change: c.Number, Branch: c.Branch, EndsAccept: c.ProtectsAcceptance()}
 }
 
 // decidePlace turns the agent's placement into a place (lease_SENTENCES.md
@@ -175,8 +162,8 @@ func decidePlace(candidates []hq.StartCandidate, setting string, place LeasePlac
 				fmt.Sprintf("Nothing was acquired: #%d is not an open Draft of this Mate, and work is never added to another Mate's or a teammate's Draft.", place.Into),
 				"Place it separate: with needs change:N it starts on that change's Accepted version, otherwise from main.")
 		}
-		if DraftSetToMerge(c) {
-			return setToMergeCard(c, open), nil
+		if c.ProtectsAcceptance() {
+			return endsAcceptCard(c, open), nil
 		}
 		return placeDecision{Into: &LeaseStartInto{Number: c.Number, Branch: c.Branch, Lacks: lackedBy(c, place.Needs, own)}}, nil
 	case PlaceUnrelated:
@@ -241,10 +228,10 @@ func lackedBy(c hq.MateChange, needs int, own []hq.MateChange) int {
 	return needs
 }
 
-// setToMergeCard is work placed into an own Draft whose Accept is open or
-// kept: the added work would end that merge wish, so it goes in only on the
+// endsAcceptCard is work placed into an own Draft whose Accept is open or
+// kept: the added work would end that Accept, so it goes in only on the
 // person's word, beside a new Draft from main (synthesis §2.3, line 60).
-func setToMergeCard(c hq.MateChange, open []hq.MateChange) placeDecision {
+func endsAcceptCard(c hq.MateChange, open []hq.MateChange) placeDecision {
 	without := make([]int, 0, len(open))
 	for _, o := range open {
 		without = append(without, o.Number)

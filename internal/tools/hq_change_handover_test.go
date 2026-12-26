@@ -1047,16 +1047,18 @@ func (s callSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, err
 }
 
 // A handover states its scope: added work is sent as scope added and, on a
-// Draft set to merge, the answer says the merge wish ended; a repair is sent
+// Draft that holds a person's Accept, the answer says it ended; a repair is sent
 // as repair; a scope off a handover or of another word is refused before HQ
-// is asked, as is a handover saying no scope on a Draft set to merge. The
+// is asked, as is a handover saying no scope on a Draft that holds a person's Accept. The
 // declared combination is sent as stated.
 // witness: internal/tools/hq_change_description.go | edit.Scope = ask.Scope → edit.Scope = ""
-// witness: internal/tools/hq_change_description.go | if scope != "" || before == nil || !ops.DraftSetToMerge(*before) { → if before == nil || true {
-// witness: internal/tools/hq_change_description.go | if scope != hq.ScopeAdded || before == nil || !ops.DraftSetToMerge(*before) { → if true {
+// witness: internal/tools/hq_change_description.go | if scope != "" || before == nil || !before.ProtectsAcceptance() { → if before == nil || true {
+// witness: internal/tools/hq_change_description.go | if scope != hq.ScopeAdded || before == nil || !before.ProtectsAcceptance() { → if true {
 func TestDescribeChange_HCScope_SendsTheHandoversScopeAndCombination(t *testing.T) {
 	t.Parallel()
 	const accepting = `{"projectId":"project","rev":1,"chief":null,"appId":"app","repos":[{"name":"code","mainHead":"` + hqtest.PreviewMain + `"}],"changes":[{"number":7,"repos":[{"repo":"code","head":"` + hqtest.PreviewHead + `"}],"branch":"feature","state":"open","previewBuild":null,"standing":{"draft":{"kind":"accepting"},"change":null}}],"previewBuilds":[]}`
+	kept := strings.Replace(accepting, `"standing":{"draft":{"kind":"accepting"}`, `"acceptKept":true,"standing":{"draft":{"kind":"working"}`, 1)
+	over := strings.Replace(accepting, `{"kind":"accepting"}`, `{"kind":"failed"}`, 1)
 	for _, tc := range []struct {
 		name, scope, state string
 		handover           bool
@@ -1064,12 +1066,17 @@ func TestDescribeChange_HCScope_SendsTheHandoversScopeAndCombination(t *testing.
 		refused, ended     bool
 	}{
 		{name: "added", scope: hq.ScopeAdded, handover: true},
-		{name: "added on a Draft set to merge", scope: hq.ScopeAdded, handover: true, state: accepting, ended: true},
-		{name: "repair on a Draft set to merge", scope: hq.ScopeRepair, handover: true, state: accepting},
+		{name: "added on a Draft that holds a person's Accept", scope: hq.ScopeAdded, handover: true, state: accepting, ended: true},
+		{name: "repair on a Draft that holds a person's Accept", scope: hq.ScopeRepair, handover: true, state: accepting},
 		{name: "combination", handover: true, combine: []int{4}},
 		{name: "scope without a handover", scope: hq.ScopeAdded, refused: true},
 		{name: "another word", scope: "more", handover: true, refused: true},
-		{name: "no scope on a Draft set to merge", handover: true, state: accepting, refused: true},
+		{name: "no scope on a Draft that holds a person's Accept", handover: true, state: accepting, refused: true},
+		{name: "added on a repair whose Accept HQ keeps", scope: hq.ScopeAdded, handover: true, state: kept, ended: true},
+		{name: "repair whose Accept HQ keeps", scope: hq.ScopeRepair, handover: true, state: kept},
+		{name: "no scope on a repair whose Accept HQ keeps", handover: true, state: kept, refused: true},
+		{name: "no scope on a failed Draft whose Accept ended", handover: true, state: over},
+		{name: "added on a failed Draft whose Accept ended", scope: hq.ScopeAdded, handover: true, state: over},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1103,8 +1110,8 @@ func TestDescribeChange_HCScope_SendsTheHandoversScopeAndCombination(t *testing.
 			if tc.combine == nil && edits[0].Combine != nil {
 				t.Fatalf("combine sent %v undeclared", *edits[0].Combine)
 			}
-			if got := strings.Contains(body, "ended #7's merge wish"); got != tc.ended {
-				t.Fatalf("handover = %s; merge wish ended said %v, want %v", body, got, tc.ended)
+			if got := strings.Contains(body, "ended the acceptance #7 had"); got != tc.ended {
+				t.Fatalf("handover = %s; ended Accept said %v, want %v", body, got, tc.ended)
 			}
 		})
 	}

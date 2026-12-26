@@ -554,7 +554,7 @@ func TestWhere_WGFailureStep_FreshFailureReachesPlanner(t *testing.T) {
 			facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{{Name: "appdev", Branch: "feature", HasHQ: true}}}
 			branches := map[string]whereEvent{"appdev": {value: "feature", head: tt.checkout}}
 			refs := map[string]whereEvent{"appdev": {ref: &topology.BranchRef{Head: tt.checkout, Published: true}}}
-			reads := map[string]whereEvent{"appdev": {change: &hq.Change{Number: 7, Standing: recordedStanding(t, "draft.failed"), Repos: []hq.ChangeRepo{{Repo: "app", Head: &head}}}}}
+			reads := map[string]whereEvent{"appdev": {change: &hq.Change{Number: 7, Standing: recordedStanding(t, "draft.failed"), Next: &hq.ChangeNext{Move: hq.NextDescribe, Who: hq.NextWho{Mate: true, Group: "mate"}}, Repos: []hq.ChangeRepo{{Repo: "app", Head: &head}}}}}
 			planWhereEdits(&facts, map[string]string{"appdev": "app"}, branches, refs, reads, nil)
 			if step := facts.Copies[0].Step; step == nil || !strings.Contains(step.Words(), tt.want) {
 				t.Fatalf("step = %+v, want %q", step, tt.want)

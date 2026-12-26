@@ -1512,17 +1512,17 @@ place beside an open Draft of this Mate refuses before anything is reserved. #N 
 of this Mate in the application: in a repository where it holds no commit yet, an acquire of #N's
 branch starts it from main. A Draft whose `base` HQ names stays in one code repository (HQ refuses the join
 with `base_one_repo`), so work placed into it elsewhere is refused. `same-draft` otherwise answers
-`placed: {into, branch, setToMerge}` and reserves nothing new, its words naming the `needs` change that
+`placed: {into, branch}` and reserves nothing new, its words naming the `needs` change that
 neither main nor #N's start holds: the work goes on #N's branch and is
-handed over with `handoverScope: "added"`, which ends a merge wish the Draft holds (an Accept the
-failed build kept); a repair of that Draft's own work is `"repair"`. HQ refuses added work with `409 build_open` while
+handed over with `handoverScope: "added"`, which ends the Accept the Draft holds (its build
+open, or one HQ keeps for the repair and says as `acceptKept`); a repair of that Draft's own work is `"repair"`. HQ refuses added work with `409 build_open` while
 a build of the change is queued or running, and zcp tells the agent to wait for its end. `unrelated` starts from main.
 `needs: change:<N>` starts on #N's Accepted version only while HQ's `startPlace` is `accepted` and
 the candidate is not `newerThanAccepted`; otherwise it answers `placed: {waitsFor, branch}`,
 acquires nothing and the agent tells the person to accept #N first. `separate` beside an open
 Draft asks the person: `requested.start` also carries `why: "same-files"` and `places`
 (`{place: into|on|main, change, version, without}`), and an `into:<N>` answer is acquired with
-`grouping: same-draft:<N>`, which asks again when #N was set to merge since the card, unless the card
+`grouping: same-draft:<N>`, which asks again when #N was accepted since the card, unless the card
 said so already. On a card asked for on an offered Draft's own branch, `requested.start` names no `branch`
 and every other answer takes a new one: a branch that exists keeps its start. HQ's `newDraft` speaks of work outside a task, and the
 task is bound only after the acquire, so a new branch starts whatever it says: while it is not
@@ -1535,7 +1535,7 @@ draws no card: no person watches it. zcp acquires the likely start in its place:
 from main where the card offers one, else the Draft the work names (`into`), else the asked
 likely Accepted version, and its `nextActions` tell the agent to say in its answer which start it
 took and to ask the asker there when another start would change the work. A card with no such
-start (work into a Draft set to merge, whose added work ends the person's merge wish) acquires
+start (work into a Draft that holds a person's Accept, which added work ends) acquires
 nothing and the question goes back in the answer; an acquire without an ask still answers its
 candidates' list (zcp `internal/tools/lease.go` mateServedStart).
 

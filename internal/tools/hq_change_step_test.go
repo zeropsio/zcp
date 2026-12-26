@@ -27,7 +27,7 @@ func recordedStandings(t *testing.T) []string {
 
 // witness: internal/tools/hq_change_step.go | change := mateEditChange(state, s, in) → change := mateEditChange(state, hq.MateChange{Number: s.Number, Repos: s.Repos}, in)
 // witness: internal/tools/hq_change_step.go | step.Copy, step.Lease = leases[0], true → step.Copy = leases[0]
-// witness: internal/workflow/change_step.go | draft.Kind == hq.DraftFailed && c.Next == nil { → draft.Kind == hq.DraftFailed {
+// witness: internal/workflow/change_step.go | return c.Next.Mates(hq.NextDescribe) && → return (c.Next == nil || c.Next.Mates(hq.NextDescribe)) &&
 // witness: internal/workflow/change_step.go | (draft == nil || kind == hq.DraftWorking || kind == hq.DraftReady) → (draft == nil || kind == hq.DraftWorking)
 func TestChangeStep_HCOneStep_EveryAnswerSaysTheSame(t *testing.T) {
 	t.Parallel()
@@ -70,6 +70,7 @@ func TestChangeStep_HCOneStep_EveryAnswerSaysTheSame(t *testing.T) {
 		row{name: "a clash of an accepted change", standing: told, next: mateNext(hq.NextMergeMain), accepted: head, action: "repair conflict"},
 		row{name: "a clash of a Draft", standing: toldDraft, next: mateNext(hq.NextMergeMain), action: "repair conflict"},
 		row{name: "a failed check", standing: recordedStanding(t, "draft.failed"), next: mateNext(hq.NextDescribe), action: "repair failed Preview"},
+		row{name: "a failed check nobody is asked to repair", standing: recordedStanding(t, "draft.failed"), action: workflow.EditHandedOver},
 		row{name: "a failed check its people decide on", standing: recordedStanding(t, "draft.failed"), next: &hq.ChangeNext{Move: "accept", Who: hq.NextWho{People: []string{"alice"}}}, action: workflow.EditHandedOver},
 		row{name: "a newer Draft whose GitHub branch diverged", standing: hq.ChangeStanding{Draft: recordedStanding(t, "draft.ready").Draft, Change: recordedStanding(t, "change.sending.diverged").Change}, accepted: older, action: "take GitHub's commits"},
 		row{name: "a failed rebuild", standing: recordedStanding(t, "change.rebuild-failed"), next: mateNext(hq.NextDescribe), accepted: head, action: "repair failed Preview"},
@@ -178,7 +179,7 @@ func TestChangeStep_HCStepUnread_AnUnreadStateSaysSo(t *testing.T) {
 func TestAskedWords_HCStepOthers_AnotherConversationsCopyAsksNothing(t *testing.T) {
 	t.Parallel()
 	head, app := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", labApp
-	s := hq.MateChange{Number: 7, State: hq.ChangeOpen, Branch: "feature", Standing: recordedStanding(t, "draft.failed"), Repos: []hq.ChangeRepo{{Repo: "code", Head: &head}}}
+	s := hq.MateChange{Number: 7, State: hq.ChangeOpen, Branch: "feature", Standing: recordedStanding(t, "draft.failed"), Next: &hq.ChangeNext{Move: hq.NextDescribe, Who: hq.NextWho{Mate: true, Group: "mate"}}, Repos: []hq.ChangeRepo{{Repo: "code", Head: &head}}}
 	state := hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{s}})
 	copies := []workflow.WhereCopy{{Name: "pool-1", Branch: "feature", Lease: true, Change: &workflow.HQChangeLine{Number: 7}}}
 	for alias, want := range map[string]int{"pool-1": 1, "pool-2": 0} {

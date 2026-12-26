@@ -576,7 +576,7 @@ func startOutsideHQ(request *LeaseStartRequest, branch, from string) error {
 
 // heldGroupStart is the start of a branch the group already holds: its kept
 // start, and work placed into a Draft answered as on a pushed branch, which
-// names another Draft's branch or is the card of a Draft set to merge
+// names another Draft's branch or is the card of a Draft that holds a person's Accept
 // (LP-PLACE-HELD).
 func heldGroupStart(source LeaseStartSource, r leaseRecord, choosesStart bool, branch, app, repo string, request *LeaseStartRequest) (leaseStartDecision, *LeaseStartOffer, error) {
 	decision := leaseStartDecision{Start: r.Start, Head: r.StartHead, Merge: r.Combine}

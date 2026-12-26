@@ -35,9 +35,9 @@ its containers away from the app.
    `needs` `change:<N>` when it needs #N's code, else `none`; `work`, its
    name in a few words. Say the answer's `placed` sentence. On `placed.into`,
    work on that branch and hand over with `handoverScope: added` (a fix of
-   that Draft's own work is `repair`; on a Draft set to merge every handover
+   that Draft's own work is `repair`; on a Draft that holds a person's acceptance every handover
    says one of them, also in a lease you already hold). Work that needs an
-   unaccepted Draft, or goes into a Draft set to merge, answers `requested.start`:
+   unaccepted Draft, or goes into a Draft that holds a person's acceptance, answers `requested.start`:
    do what its `nextActions` says. When the person names a starting base, pass
    `base` with `main` or the chosen `change` and `version` instead. On
    `candidates.start` with no Draft open, call acquire with `ask`, `work`,

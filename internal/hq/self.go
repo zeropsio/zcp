@@ -279,6 +279,9 @@ type MateChange struct {
 	// AcceptedVersion is the latest Accepted version's number, 0 before
 	// Accept.
 	AcceptedVersion int `json:"acceptedVersion,omitempty"`
+	// AcceptKept is a person's Accept that HQ keeps for the Mate's repair of what stopped it (a failed build, a clash
+	// with main): the repair handed over lands under it. False from an HQ that does not say.
+	AcceptKept bool `json:"acceptKept,omitempty"`
 	// PreviewBuild is HQ's latest build of the working heads on an open change.
 	PreviewBuild *PreviewBuild `json:"previewBuild,omitempty"`
 	// Previews is whether the open change's previews run (PreviewsRun) or are
@@ -316,6 +319,12 @@ type MateChange struct {
 	// from an older HQ. zcp reports them without judging validity itself.
 	Problems         []Problem         `json:"problems,omitempty"`
 	RecipeValidation *RecipeValidation `json:"recipeValidation,omitempty"`
+}
+
+// ProtectsAcceptance is whether a person's Accept rides on the change's Draft, its build open or the Accept kept for
+// its repair: added work handed over ends that Accept, and the person accepts again.
+func (c MateChange) ProtectsAcceptance() bool {
+	return c.AcceptKept || c.Standing.Draft != nil && c.Standing.Draft.Kind == DraftAccepting
 }
 
 // ChangeBase is the Accepted version a change declares it starts on.

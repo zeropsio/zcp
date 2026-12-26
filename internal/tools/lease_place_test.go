@@ -68,12 +68,12 @@ func TestLeaseStart_LPPlaceInput_ReadsGroupingNeedsAndWork(t *testing.T) {
 // the card carries its why and places for the new card and its candidates
 // for the old one; a card waiting on a Draft hands it over first and tells
 // the person to accept it first; whatever the card asks for, a Draft in it
-// that is set to merge says the added work ends that wish, and into works on
+// that holds a person's Accept says the added work ends that Accept, and into works on
 // that Draft's branch in one call. Into any other Draft names the place again,
 // so a Merge the person pressed since the card is asked about.
 // witness: internal/tools/lease.go | if p.Place == placeInto && p.Branch != "" && p.Branch == offer.Branch { → if false {
-// witness: internal/tools/lease.go | if p.SetToMerge { → if true {
-// witness: internal/tools/lease.go | if p.SetToMerge { → if false {
+// witness: internal/tools/lease.go | if p.EndsAccept { → if true {
+// witness: internal/tools/lease.go | if p.EndsAccept { → if false {
 // witness: internal/tools/lease.go | case p.Place == placeOn && p.Version == 0: → case false:
 func TestLeaseStart_LPPlaceAnswers_IntoAndCards(t *testing.T) {
 	t.Parallel()
@@ -91,14 +91,14 @@ func TestLeaseStart_LPPlaceAnswers_IntoAndCards(t *testing.T) {
 		}
 	}
 	merge := resultText(t, leaseStartOffer(&ops.LeaseStartOffer{Repo: "web", Ask: &ops.LeaseStartAsk{Reason: ops.StartNothingInCommon, Work: "Order page"},
-		Why: ops.PlaceWhySameFiles, Places: []ops.LeaseStartPlace{{Place: "into", Change: 3, Branch: "cake", SetToMerge: true}, {Place: "main", Without: []int{3}}}}))
-	for _, want := range []string{`"why":"set-to-merge"`, "ends that wish", `acquire branch=\"cake\" with no place`, `handoverScope=\"added\"`} {
+		Why: ops.PlaceWhySameFiles, Places: []ops.LeaseStartPlace{{Place: "into", Change: 3, Branch: "cake", EndsAccept: true}, {Place: "main", Without: []int{3}}}}))
+	for _, want := range []string{`"why":"set-to-merge"`, "ends that acceptance", `acquire branch=\"cake\" with no place`, `handoverScope=\"added\"`} {
 		if !strings.Contains(merge, want) {
 			t.Errorf("set-to-merge card %s lacks %s", merge, want)
 		}
 	}
 	own := resultText(t, leaseStartOffer(&ops.LeaseStartOffer{Repo: "web", Branch: "cake", Ask: &ops.LeaseStartAsk{Reason: ops.StartNothingInCommon, Work: "Order page"},
-		Why: ops.PlaceWhySetToMerge, Places: []ops.LeaseStartPlace{{Place: "into", Change: 3, Branch: "cake", SetToMerge: true}, {Place: "main", Without: []int{3}}}}))
+		Why: ops.PlaceWhySetToMerge, Places: []ops.LeaseStartPlace{{Place: "into", Change: 3, Branch: "cake", EndsAccept: true}, {Place: "main", Without: []int{3}}}}))
 	if strings.Contains(own, `"branch":"cake"`) || !strings.Contains(own, `acquire a new branch, never \"cake\", which is #3's`) {
 		t.Errorf("card asked for on #3's own branch %s sends its other answers there", own)
 	}
@@ -106,10 +106,10 @@ func TestLeaseStart_LPPlaceAnswers_IntoAndCards(t *testing.T) {
 		t.Errorf("card %s does not say what waits", waits)
 	}
 	mixed := resultText(t, leaseStartOffer(&ops.LeaseStartOffer{Repo: "web", Ask: &ops.LeaseStartAsk{Reason: ops.StartNothingInCommon, Work: "Order page"},
-		Why: ops.PlaceWhySameFiles, Places: []ops.LeaseStartPlace{{Place: "into", Change: 3, Branch: "cake", SetToMerge: true}, {Place: "into", Change: 4, Branch: "pie"}}}))
-	for _, want := range []string{`"why":"same-files"`, "#3 is set to merge", `acquire branch=\"cake\" with no place`, `acquire branch=\"pie\" with place={\"grouping\":\"same-draft:4\"`} {
+		Why: ops.PlaceWhySameFiles, Places: []ops.LeaseStartPlace{{Place: "into", Change: 3, Branch: "cake", EndsAccept: true}, {Place: "into", Change: 4, Branch: "pie"}}}))
+	for _, want := range []string{`"why":"same-files"`, "#3 holds a person's acceptance", `acquire branch=\"cake\" with no place`, `acquire branch=\"pie\" with place={\"grouping\":\"same-draft:4\"`} {
 		if !strings.Contains(mixed, want) {
-			t.Errorf("card with one Draft set to merge %s lacks %s", mixed, want)
+			t.Errorf("card with one Draft that holds an Accept %s lacks %s", mixed, want)
 		}
 	}
 	card := resultText(t, leaseStartOffer(&ops.LeaseStartOffer{Repo: "web",

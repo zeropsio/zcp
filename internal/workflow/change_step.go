@@ -135,13 +135,9 @@ func ChangeStep(c EditChange) EditStep {
 }
 
 // failedPreview is whether c's Preview failed and its repair is the Mate's: a
-// failed Draft unless HQ gives the next move to its people, a stopped Draft or
-// an accepted change's failed rebuild once HQ says the Mate moves next.
+// Draft or an accepted change's failed rebuild that HQ says the Mate moves next.
 func failedPreview(c EditChange) bool {
 	draft, side := c.Standing.Draft, c.Standing.Change
-	if draft != nil && draft.Kind == hq.DraftFailed && c.Next == nil {
-		return true
-	}
 	return c.Next.Mates(hq.NextDescribe) &&
 		(draft != nil || (side != nil && side.Kind == hq.StandingRebuildFailed))
 }

@@ -913,7 +913,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	// callerLines after one space each, none when there are none.
 	result.Message = shotWords + workcopy.describedWords() + result.Message + strings.Join(append([]string{""}, callerLines...), " ")
 	result.Message += checked.reply + carry.line + recipeBranchHanded(hqc, target.AppID, workcopy.branch, ask.Heads)
-	result.Message = mergeWishEndedWords(ask.Scope, before, number) + result.Message
+	result.Message = acceptEndedWords(ask.Scope, before, number) + result.Message
 	return jsonResult(result), nil, nil
 }
 
@@ -996,13 +996,13 @@ func handoverCopiesRefusal(ctx context.Context, deps ops.LeaseDeps, target chang
 // reasonBuildOpen is HQ's refusal of added work while a build runs.
 const reasonBuildOpen = "build_open"
 
-// mergeWishEndedWords is what a handover of added work says first when the
-// Draft was set to merge: HQ ended that wish (HC-SCOPE); "" otherwise.
-func mergeWishEndedWords(scope string, before *hq.MateChange, number int) string {
-	if scope != hq.ScopeAdded || before == nil || !ops.DraftSetToMerge(*before) {
+// acceptEndedWords is what a handover of added work says first when a person's
+// Accept rode on the Draft: HQ ended that Accept (HC-SCOPE); "" otherwise.
+func acceptEndedWords(scope string, before *hq.MateChange, number int) string {
+	if scope != hq.ScopeAdded || before == nil || !before.ProtectsAcceptance() {
 		return ""
 	}
-	return fmt.Sprintf("This added work ended #%d's merge wish: it waits for the person to judge it again, so say so in one sentence. ", number)
+	return fmt.Sprintf("This added work ended the acceptance #%d had: it waits for the person to judge it again, so say so in one sentence. ", number)
 }
 
 // describedWords is what a description's answer says first of the copy it
@@ -2292,7 +2292,7 @@ func copyIn(ctx context.Context, deps ops.LeaseDeps, appID, repo, branch string)
 }
 
 // handoverAskOf is a handover's ask: its heads, the parts it states and its
-// scope, refused when a Draft set to merge hears no scope.
+// scope, refused when a Draft that holds a person's Accept hears no scope.
 func handoverAskOf(stateDir, appID string, state hq.MateState, number int, heads map[string]string, input WorkflowInput) (*handoverAsk, error) {
 	stated, err := statedParts(stateDir, appID, state, number, heads, input.Parts)
 	if err != nil {
@@ -2304,16 +2304,16 @@ func handoverAskOf(stateDir, appID string, state hq.MateState, number int, heads
 	return &handoverAsk{Heads: heads, Parts: stated, Handover: true, Scope: input.HandoverScope}, nil
 }
 
-// unsaidScopeRefusal refuses a handover that says no scope on a Draft set to
-// merge, before HQ is asked: HQ reads an unsaid scope as added work and ends the
-// wish, so a repair would silently cost the person their press.
+// unsaidScopeRefusal refuses a handover that says no scope on a Draft that
+// holds a person's Accept, before HQ is asked: HQ reads an unsaid scope as added work and ends the
+// Accept, so a repair would silently cost the person their press.
 func unsaidScopeRefusal(scope string, state hq.MateState, number int) *platform.PlatformError {
 	before, _ := state.Change(number)
-	if scope != "" || before == nil || !ops.DraftSetToMerge(*before) {
+	if scope != "" || before == nil || !before.ProtectsAcceptance() {
 		return nil
 	}
 	return platform.NewPlatformError(platform.ErrInvalidParameter,
-		fmt.Sprintf("#%d is set to merge, so its handover says what it holds: a repair keeps the merge wish, added work ends it. Nothing was handed over.", number),
+		fmt.Sprintf("#%d holds a person's acceptance, so its handover says what it brings: a repair keeps that acceptance, added work ends it. Nothing was handed over.", number),
 		fmt.Sprintf(`Call describe-change again with handoverScope="repair" when the work only fixes #%d's failed check or clash with main, handoverScope="added" for anything new; tell the person in one sentence that added work waits for them to judge #%d again.`, number, number))
 }
 

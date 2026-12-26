@@ -289,7 +289,7 @@ func intoEndsMerge(places []ops.LeaseStartPlace) bool {
 	into := false
 	for _, p := range places {
 		if p.Place == placeInto {
-			if !p.SetToMerge {
+			if !p.EndsAccept {
 				return false
 			}
 			into = true
@@ -312,8 +312,8 @@ func offeredDraftOn(offer *ops.LeaseStartOffer) (ops.LeaseStartPlace, bool) {
 
 // placedCardActions tells the agent what to say beside the card and how each
 // answer acquires in one call (LP-PLACE-ANSWERS): a card that says adding work
-// to a Draft ends its merge wish asks nothing again; any other Draft's into is
-// placed again, which asks when the person pressed Merge since the card
+// to a Draft ends its Accept asks nothing again; any other Draft's into is
+// placed again, which asks when the person accepted it since the card
 // (LP-PLACE-HELD). A card waiting on a Draft's Accept hands that Draft over first.
 func placedCardActions(offer *ops.LeaseStartOffer) string {
 	answers := `When the answer is main, acquire with base="main". For change:<number>@<version>, acquire with base={"change":number,"version":version}; the version is the one in the answer, which can be newer than the one listed.`
@@ -328,12 +328,12 @@ func placedCardActions(offer *ops.LeaseStartOffer) string {
 	for _, p := range offer.Places {
 		switch {
 		case p.Place == placeInto:
-			if p.SetToMerge {
+			if p.EndsAccept {
 				into += fmt.Sprintf(" For into:%d, work on #%d's branch %q (the lease that holds it, or acquire branch=%q with no place).", p.Change, p.Change, p.Branch, p.Branch)
-				first += fmt.Sprintf("#%d is set to merge, so adding this work to it ends that wish and the person accepts #%d again. ", p.Change, p.Change)
+				first += fmt.Sprintf("#%d holds a person's acceptance, so adding this work to it ends that acceptance and the person accepts #%d again. ", p.Change, p.Change)
 				continue
 			}
-			into += fmt.Sprintf(" For into:%d, acquire branch=%q with place={\"grouping\":\"same-draft:%d\",\"needs\":\"none\",\"work\":%q} first, also when a lease holds that branch: it asks again if #%d was set to merge since this card.", p.Change, p.Branch, p.Change, work, p.Change)
+			into += fmt.Sprintf(" For into:%d, acquire branch=%q with place={\"grouping\":\"same-draft:%d\",\"needs\":\"none\",\"work\":%q} first, also when a lease holds that branch: it asks again if #%d was accepted since this card.", p.Change, p.Branch, p.Change, work, p.Change)
 		case p.Place == placeOn && p.Version == 0:
 			first += fmt.Sprintf("This work needs #%d's code, which no Accepted version holds yet. Finish #%d and hand it over now if it is not handed over (%s), so the person can accept it: accept #%d first and this work starts as its own Draft on it, or it goes into #%d. ", p.Change, p.Change, workflow.HandoverCall(fmt.Sprintf("<the copy that holds #%d>", p.Change), p.Branch, ""), p.Change, p.Change)
 		}
@@ -1122,7 +1122,7 @@ func mateServedStart(offer *ops.LeaseStartOffer) (start ops.LeaseStartRequest, w
 		return ops.LeaseStartRequest{}, "", false
 	}
 	if offer.Why == ops.PlaceWhySetToMerge {
-		// Work into a Draft set to merge ends the person's merge wish, and
+		// Work into a Draft that holds a person's Accept ends it, and
 		// its card's main names a new Draft its branch never is: the
 		// asker chooses.
 		return ops.LeaseStartRequest{}, "", false
