@@ -14,6 +14,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 // witness: internal/ops/inventory_git.go | GIT_OPTIONAL_LOCKS=0 → GIT_OPTIONAL_LOCKS=1
@@ -252,7 +253,7 @@ func TestReadInventoryGit_INOldGit_ReadsWorktreesByLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := "#!/bin/sh\ncase \"$*\" in *'worktree list'*-z*) echo 'unknown switch z' >&2; exit 129;; esac\nexec '" + git + "' \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(old), 0o700); err != nil {
+	if err := testexec.WriteFile(filepath.Join(bin, "git"), []byte(old), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
