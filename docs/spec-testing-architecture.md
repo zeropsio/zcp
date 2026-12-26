@@ -252,8 +252,12 @@ and not published again. Release jobs set up Go
 without its cache.
 Decision: A release build that cannot restore its Go cache builds without it rather than waiting.
 
+GitHub's Latest is the newest published version that is not a pre-release, whichever
+release finishes last (`release.yml`, step `Create GitHub release`).
+Decision: An older version is published whole and never takes Latest from a newer one by itself.
+
 The daily/manual live Schema Drift workflow remains separate.
-Offline proof selection, restoration and witness-range witnesses live in `.github/scripts/*.test.cjs`; CI's `witness` job runs them and blocks.
+Offline proof selection, restoration, witness-range and publication witnesses live in `.github/scripts/*.test.cjs`; CI's `witness` job runs them and blocks.
 
 ---
 

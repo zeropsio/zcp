@@ -177,18 +177,33 @@ jobs:
       - name: Write release.json
         run: chmod +x ./builds/zcp-linux-amd64 && ./tools/release-json.sh "${{ github.ref_name }}" ./builds
 
-      # Publication: a draft, every asset uploaded (never --clobber), then published as latest, so
-      # HQ and releases/latest/download/release.json see the release only whole.
+      # Publication: a draft, every asset uploaded (never --clobber), then published, so HQ and
+      # releases/latest/download/release.json see the release only whole. Latest is the newest
+      # published version that is not halted (a pre-release), whichever release finishes last.
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
         run: |
           # a re-run after a failed upload: a draft nobody sees is made again whole; a published
           # release is already whole and stays as it is
-          draft=$(gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" --json isDraft -q .isDraft 2>/dev/null || true)
-          if [ "$draft" = "false" ]; then echo "release ${{ github.ref_name }} is published already"; exit 0; fi
-          if [ "$draft" = "true" ]; then gh release delete "${{ github.ref_name }}" --yes --repo "${{ github.repository }}"; fi
-          gh release create "${{ github.ref_name }}" --draft --repo "${{ github.repository }}" \
-            --title "${{ github.ref_name }}" --generate-notes
-          gh release upload "${{ github.ref_name }}" ./builds/* ./install.sh --repo "${{ github.repository }}"
-          gh release edit "${{ github.ref_name }}" --draft=false --latest --repo "${{ github.repository }}"
+          draft=$(gh release view "$TAG" --json isDraft -q .isDraft 2>/dev/null || true)
+          if [ "$draft" = "false" ]; then echo "release $TAG is published already"; exit 0; fi
+          if [ "$draft" = "true" ]; then gh release delete "$TAG" --yes; fi
+          gh release create "$TAG" --draft --title "$TAG" --generate-notes
+          gh release upload "$TAG" ./builds/* ./install.sh
+          newest() {
+            published=$(gh release list --limit 100 --exclude-drafts --exclude-pre-releases --json tagName -q '.[].tagName') || return 1
+            printf '%s\n' "$published" "$TAG" | sort -V | tail -n 1
+          }
+          newest=$(newest)
+          if [ "$newest" = "$TAG" ]; then
+            gh release edit "$TAG" --draft=false --latest
+            # a newer release may have been published since the read: Latest goes back to it
+            newest=$(newest)
+            if [ "$newest" != "$TAG" ]; then gh release edit "$newest" --latest; fi
+          else
+            gh release edit "$TAG" --draft=false --latest=false
+            echo "::notice::$TAG is published; Latest stays with the newer $newest"
+          fi

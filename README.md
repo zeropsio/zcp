@@ -242,7 +242,8 @@ release, end the pin (`zcp mate pin --end`): the loader then replaces every dev 
 
 From a clean checkout at `origin/main`, run `make release` for a minor bump, `make release-patch`
 for a patch, or `make release V=x.y.z` for a specific version. The tag starts the GitHub release
-workflow, which publishes every release as the latest at once.
+workflow, which publishes the release at once and makes it Latest. If a newer version is published
+already, Latest stays with that one; `gh release edit v<version> --latest` gives it to an older version.
 
 Release automation runs `make release-after-ci V=x.y.z` in a clean checkout of the exact
 `origin/main` commit that passed main CI. It checks for a compatible published Mate before
