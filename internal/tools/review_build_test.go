@@ -4030,7 +4030,7 @@ func TestPreviewImport_RBVault_ThePartsOwnValuesReachItsPreviewWired(t *testing.
 		return reply, nil
 	}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
 	run := previewTestRun(t, d, &report, reviewTestSource{yaml: "zerops: [{setup: api}]"})
-	previewTestValues(&run, mock, previewTestVault, "zerops: [{setup: api, run: {envVariables: {PORT: '3000'}}}]")
+	previewTestValues(&run, mock, previewTestVault, "zerops: [{setup: base, run: {envVariables: {PORT: '3000', WEB_URL: 'http://base'}}}, {setup: api, extends: base, run: {envVariables: {WEB_URL: null}}}]")
 	if _, _, err := previewTestPass(t, &run, previewTestBinding(), partUnread); err != nil {
 		t.Fatal(err)
 	}

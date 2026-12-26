@@ -125,29 +125,13 @@ func mateAddresses(value, label string, hosts map[string]bool) []mateAddress {
 }
 
 // setupHTTPPorts is the HTTP ports — run.ports items with httpSupport on,
-// sorted — that setup of a zerops.yaml body declares: its own, else those of
-// the one setup it extends. None when neither declares run.ports, the setup
-// extends several, or the body does not parse.
+// sorted — that setup of a zerops.yaml body runs with, as the platform
+// resolves its extends. None when it has no run.ports or the body does not
+// parse.
 func setupHTTPPorts(body, setup string) []int {
-	entries := zeropsYAMLSetupEntries(body)
-	for seen := map[string]bool{}; setup != "" && !seen[setup]; {
-		seen[setup] = true
-		entry, ok := entries[setup]
-		if !ok {
-			return nil
-		}
-		if run, ok := entry["run"].(map[string]any); ok {
-			if list, ok := run["ports"].([]any); ok {
-				return httpPorts(list)
-			}
-		}
-		bases := yamlExtendsNames(entry["extends"])
-		if len(bases) != 1 {
-			return nil
-		}
-		setup = bases[0]
-	}
-	return nil
+	run, _ := resolvedSetup(body, setup)["run"].(map[string]any)
+	list, _ := run["ports"].([]any)
+	return httpPorts(list)
 }
 
 // httpPorts is the ports of a run.ports list whose httpSupport is on,

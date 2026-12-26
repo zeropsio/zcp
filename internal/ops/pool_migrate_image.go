@@ -12,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/zeropsio/zcp/internal/devsup"
+	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -441,7 +442,7 @@ func poolMigrateSetupContent(config, setup string) (string, bool) {
 	if err := yaml.Unmarshal([]byte(config), &raw); err != nil {
 		return "", false
 	}
-	for _, s := range ResolveExtends(raw.Zerops) {
+	for _, s := range bundle.ResolveExtends(raw.Zerops) {
 		if name, _ := s["setup"].(string); name != setup {
 			continue
 		}

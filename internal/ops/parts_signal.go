@@ -9,6 +9,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -186,7 +187,7 @@ func readYAMLSetups(data []byte, isDev func(string) bool, sig *PartsSignal) {
 	}
 	extended := map[string]bool{}
 	for _, e := range doc.Zerops {
-		for _, base := range ExtendsNames(e.Extends) {
+		for _, base := range bundle.ExtendsNames(e.Extends) {
 			extended[base] = true
 		}
 	}

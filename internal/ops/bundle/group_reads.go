@@ -105,26 +105,16 @@ func (sr *serviceReader) reads(body, setup string) []serviceRead {
 // (`run.envVariables.BOX_API_URL`) and its value.
 type setupVariable struct{ name, value string }
 
-// readSetups is body's setups by name, none for one that does not parse.
-func readSetups(body string) map[string]buildReadSetup {
-	var doc struct {
-		Zerops []buildReadSetup `yaml:"zerops"`
-	}
-	if err := yaml.Unmarshal([]byte(body), &doc); err != nil {
-		return nil
-	}
-	bySetup := make(map[string]buildReadSetup, len(doc.Zerops))
-	for _, s := range doc.Zerops {
-		bySetup[s.Setup] = s
-	}
-	return bySetup
+// SetupRunKeys is the names setup's run.envVariables gives in body, its
+// extends resolved, whatever each value's type.
+func SetupRunKeys(body, setup string) map[string]bool {
+	return runKeys(resolvedSetup(body, setup))
 }
 
-// SetupRunKeys is the names setup's run.envVariables gives in body, those of
-// the setups it extends among them, whatever each value's type.
-func SetupRunKeys(body, setup string) map[string]bool {
+// runKeys is the names a resolved setup's run.envVariables gives.
+func runKeys(entry map[string]any) map[string]bool {
 	keys := map[string]bool{}
-	for key := range inheritedVars(readSetups(body), setup, func(x buildReadSetup) map[string]any { return x.Run.EnvVariables }, map[string]bool{}) {
+	for key := range blockVars(entry, "run") {
 		keys[key] = true
 	}
 	return keys
@@ -133,13 +123,15 @@ func SetupRunKeys(body, setup string) map[string]bool {
 // RunKeysTaken is the names each of was's setups gives in its run.envVariables
 // that the same setup of body does not, by setup.
 func RunKeysTaken(was, body string) map[string]map[string]bool {
-	taken, setups := map[string]map[string]bool{}, readSetups(body)
-	for setup := range readSetups(was) {
-		if _, declared := setups[setup]; !declared {
+	taken := map[string]map[string]bool{}
+	for _, entry := range resolvedSetups(was) {
+		setup, _ := entry["setup"].(string)
+		now := resolvedSetup(body, setup)
+		if now == nil {
 			continue
 		}
-		gives := SetupRunKeys(body, setup)
-		for key := range SetupRunKeys(was, setup) {
+		gives := runKeys(now)
+		for key := range runKeys(entry) {
 			if !gives[key] {
 				if taken[setup] == nil {
 					taken[setup] = map[string]bool{}
@@ -152,28 +144,16 @@ func RunKeysTaken(was, body string) map[string]map[string]bool {
 }
 
 // setupVariables is setup's build.envVariables, then its run.envVariables,
-// each with those of the setups it extends, by key. None for a body that does
-// not parse or a setup it does not declare.
+// its extends resolved, by key. None for a body that does not parse or a
+// setup it does not declare.
 func setupVariables(body, setup string) []setupVariable {
-	if strings.TrimSpace(body) == "" || strings.TrimSpace(setup) == "" {
-		return nil
-	}
-	bySetup := readSetups(body)
-	if _, declared := bySetup[setup]; !declared {
-		return nil
-	}
-	blocks := []struct {
-		name string
-		vars map[string]any
-	}{
-		{"build.envVariables", inheritedVars(bySetup, setup, func(x buildReadSetup) map[string]any { return x.Build.EnvVariables }, map[string]bool{})},
-		{"run.envVariables", inheritedVars(bySetup, setup, func(x buildReadSetup) map[string]any { return x.Run.EnvVariables }, map[string]bool{})},
-	}
+	entry := resolvedSetup(body, setup)
 	var out []setupVariable
-	for _, block := range blocks {
-		for _, key := range slices.Sorted(maps.Keys(block.vars)) {
-			if value, ok := block.vars[key].(string); ok {
-				out = append(out, setupVariable{name: block.name + "." + key, value: value})
+	for _, block := range []string{"build", "run"} {
+		vars := blockVars(entry, block)
+		for _, key := range slices.Sorted(maps.Keys(vars)) {
+			if value, ok := vars[key].(string); ok {
+				out = append(out, setupVariable{name: block + ".envVariables." + key, value: value})
 			}
 		}
 	}

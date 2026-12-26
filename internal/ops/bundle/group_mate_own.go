@@ -314,7 +314,7 @@ func setupText(body, setup string) string {
 			return body
 		}
 		b.Write(text)
-		queue = append(queue, yamlExtendsNames(entry["extends"])...)
+		queue = append(queue, ExtendsNames(entry["extends"])...)
 	}
 	return b.String()
 }

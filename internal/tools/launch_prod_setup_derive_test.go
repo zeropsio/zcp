@@ -318,7 +318,7 @@ func yamlStringValues(v any) []string {
 // that the proposed setup stands on its own: the source setup's bases are
 // merged in, and a base is never the template while a setup that extends it is.
 //
-// witness: internal/tools/launch_prod_setup_derive.go | range ops.ResolveExtends(setups) → range setups
+// witness: internal/tools/launch_prod_setup_derive.go | range bundle.ResolveExtends(setups) → range setups
 func TestLaunchSource_LSEXTENDS_ProposedBlockCarriesWhatItsSourceExtends(t *testing.T) {
 	t.Parallel()
 	const base = `zerops:

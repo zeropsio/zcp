@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 	"gopkg.in/yaml.v3"
@@ -684,4 +685,23 @@ func hasImplicitWebServer(runBase string, buildBases []string) bool {
 		}
 	}
 	return false
+}
+
+// decodeResolved decodes data's setups with extends resolved into doc.
+func decodeResolved(data []byte, doc *ZeropsYmlDoc) error {
+	var raw struct {
+		Zerops []map[string]any `yaml:"zerops"`
+	}
+	if err := yaml.Unmarshal(data, &raw); err != nil {
+		return fmt.Errorf("read setups: %w", err)
+	}
+	b, err := yaml.Marshal(map[string]any{"zerops": bundle.ResolveExtends(raw.Zerops)})
+	if err != nil {
+		return fmt.Errorf("resolve extends: %w", err)
+	}
+	doc.Zerops = nil
+	if err := yaml.Unmarshal(b, doc); err != nil {
+		return fmt.Errorf("resolve extends: %w", err)
+	}
+	return nil
 }

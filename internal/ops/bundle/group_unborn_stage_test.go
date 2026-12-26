@@ -88,10 +88,11 @@ func TestBuildGroupRecipe_GSUnbornType_AStageNotRunYetIsTypedAsAnImportCreatesIt
 }
 
 // TestSetupRunBase_GSUnbornInherit_BaseAndOSAreEachTheNearestSetupsThatNamesThem: a setup's run.base and
-// its run.os are each read from the nearest setup of its extends chain that
-// names it, so a child naming only the OS over a parent naming the base is
-// typed on the child's OS, and the other way round.
-// witness: internal/ops/bundle/group.go | if o, ok := run["os"].(string); ok && runOS == "" { → if o, ok := run["os"].(string); ok && base == "" && runOS == "" {
+// its run.os are read as the platform resolves its extends, so a child naming
+// only the OS over a parent naming the base is typed on the child's OS, the
+// other way round, and by the last of several parents that names one.
+// witness: internal/ops/bundle/group.go | runOS, _ = run["os"].(string) → runOS = ""
+// witness: internal/ops/bundle/extends.go | out = mergeYAML(out, resolve(p, path)) → out = resolve(p, path)
 func TestSetupRunBase_GSUnbornInherit_BaseAndOSAreEachTheNearestSetupsThatNamesThem(t *testing.T) {
 	t.Parallel()
 	const body = `zerops:
@@ -113,12 +114,18 @@ func TestSetupRunBase_GSUnbornInherit_BaseAndOSAreEachTheNearestSetupsThatNamesT
     extends: nowhere
     run:
       os: ubuntu
+  - setup: both
+    extends: [base, osbase]
+  - setup: later
+    extends: [base, web]
 `
 	for _, tc := range []struct{ setup, base, runOS string }{
 		{"app", "nodejs@24", "ubuntu"},
 		{"web", "static@1.0", "ubuntu"},
 		{"base", "nodejs@24", ""},
 		{"lost", "", ""},
+		{"both", "nodejs@24", "ubuntu"},
+		{"later", "static@1.0", "ubuntu"},
 	} {
 		if base, runOS := setupRunBase(body, tc.setup); base != tc.base || runOS != tc.runOS {
 			t.Errorf("setupRunBase(%q) = (%q, %q), want (%q, %q)", tc.setup, base, runOS, tc.base, tc.runOS)

@@ -1,7 +1,6 @@
-package ops
+package bundle
 
 import (
-	"fmt"
 	"maps"
 	"slices"
 
@@ -91,21 +90,34 @@ func mergeYAML(base, over map[string]any) map[string]any {
 	return out
 }
 
-// decodeResolved decodes data's setups with extends resolved into doc.
-func decodeResolved(data []byte, doc *ZeropsYmlDoc) error {
-	var raw struct {
+// resolvedSetups is a zerops.yaml's setups in their order, each as the
+// platform resolves its extends. None for a body that does not parse.
+func resolvedSetups(body string) []map[string]any {
+	var doc struct {
 		Zerops []map[string]any `yaml:"zerops"`
 	}
-	if err := yaml.Unmarshal(data, &raw); err != nil {
-		return fmt.Errorf("read setups: %w", err)
+	if yaml.Unmarshal([]byte(body), &doc) != nil {
+		return nil
 	}
-	b, err := yaml.Marshal(map[string]any{"zerops": ResolveExtends(raw.Zerops)})
-	if err != nil {
-		return fmt.Errorf("resolve extends: %w", err)
+	return ResolveExtends(doc.Zerops)
+}
+
+// resolvedSetup is setup of a zerops.yaml as the platform resolves its
+// extends, nil when the body does not parse or does not declare it.
+func resolvedSetup(body, setup string) map[string]any {
+	var found map[string]any
+	for _, entry := range resolvedSetups(body) {
+		if name, ok := entry["setup"].(string); ok && name != "" && name == setup {
+			found = entry
+		}
 	}
-	doc.Zerops = nil
-	if err := yaml.Unmarshal(b, doc); err != nil {
-		return fmt.Errorf("resolve extends: %w", err)
-	}
-	return nil
+	return found
+}
+
+// blockVars is the variables a resolved setup's block, "build" or "run",
+// gives.
+func blockVars(entry map[string]any, block string) map[string]any {
+	section, _ := entry[block].(map[string]any)
+	vars, _ := section["envVariables"].(map[string]any)
+	return vars
 }

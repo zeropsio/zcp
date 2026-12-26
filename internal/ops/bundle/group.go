@@ -643,37 +643,17 @@ func stageTypeOfRunBase(base, runOS string, importTypes []string) string {
 	return base
 }
 
-// setupRunBase is the run.base a zerops.yaml's setup names — its own, else
-// that of the one setup it extends — "" when neither names one or the body
-// does not parse; runOS is the deprecated run.os beside that run.base.
+// setupRunBase is the run.base a zerops.yaml's setup runs on, as the platform
+// resolves its extends, "" when it names none or the body does not parse;
+// runOS is the deprecated run.os beside that run.base.
 func setupRunBase(body, setup string) (base, runOS string) {
-	entries := zeropsYAMLSetupEntries(body)
-	for seen := map[string]bool{}; setup != "" && !seen[setup] && (base == "" || runOS == ""); {
-		seen[setup] = true
-		entry, ok := entries[setup]
-		if !ok {
-			break
-		}
-		// Each field is the nearest setup's that declares it: a child's
-		// run.os over a parent's run.base, as the platform merges them.
-		if run, ok := entry["run"].(map[string]any); ok {
-			if b, ok := run["base"].(string); ok && base == "" {
-				base = strings.TrimSpace(b)
-			}
-			if o, ok := run["os"].(string); ok && runOS == "" {
-				runOS = strings.TrimSpace(o)
-			}
-		}
-		bases := yamlExtendsNames(entry["extends"])
-		if len(bases) != 1 {
-			break
-		}
-		setup = bases[0]
-	}
-	if base == "" {
+	run, _ := resolvedSetup(body, setup)["run"].(map[string]any)
+	base, _ = run["base"].(string)
+	if base = strings.TrimSpace(base); base == "" {
 		return "", ""
 	}
-	return base, runOS
+	runOS, _ = run["os"].(string)
+	return base, strings.TrimSpace(runOS)
 }
 
 // PublicBuildSetup picks the setup of a public repository's zerops.yaml that

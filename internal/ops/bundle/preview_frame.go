@@ -189,7 +189,7 @@ func groupEnvironmentSetup(r GroupRuntime, setup string) (environmentSetup, warn
 	if !framed && !namesZeropsSubdomainAddress(entry) {
 		return setup, ""
 	}
-	if bases := yamlExtendsNames(entry["extends"]); len(bases) == 1 && bases[0] != setup {
+	if bases := ExtendsNames(entry["extends"]); len(bases) == 1 && bases[0] != setup {
 		if base, declared := entries[bases[0]]; declared {
 			if _, baseFramed := WithoutMateFraming(base["run"]); !baseFramed {
 				return bases[0], ""
@@ -259,23 +259,4 @@ func zeropsYAMLSetupEntries(body string) map[string]map[string]any {
 		}
 	}
 	return entries
-}
-
-// yamlExtendsNames names the setups an `extends` value names: a scalar or a
-// list.
-func yamlExtendsNames(v any) []string {
-	switch v := v.(type) {
-	case string:
-		return []string{v}
-	case []any:
-		out := make([]string, 0, len(v))
-		for _, item := range v {
-			if name, ok := item.(string); ok {
-				out = append(out, name)
-			}
-		}
-		return out
-	default:
-		return nil
-	}
 }

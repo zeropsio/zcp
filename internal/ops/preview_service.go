@@ -10,6 +10,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -411,7 +412,7 @@ func previewSetupEntry(body, setup string) (map[string]any, previewZerops, int, 
 	if err := yaml.Unmarshal([]byte(body), &raw); err != nil {
 		return nil, raw, 0, fmt.Errorf("read the preview's setup: %w", err)
 	}
-	resolved := ResolveExtends(raw.Zerops)
+	resolved := bundle.ResolveExtends(raw.Zerops)
 	i := slices.IndexFunc(resolved, func(entry map[string]any) bool { return entry["setup"] == setup })
 	if i < 0 {
 		return nil, raw, 0, fmt.Errorf("setup %s is not in the version's zerops.yaml", setup)

@@ -6,8 +6,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 )
 
 // A tier creates the service a runtime reads through ${<host>_zeropsSubdomain}
@@ -229,41 +227,15 @@ func subdomainRefHost(name string) (host string, ok bool) {
 }
 
 // setupSubdomainRefs is each ${<host>_zeropsSubdomain} reference in the
-// build and run variables of setup of a zerops.yaml body, with those of the
-// setups it extends: the variable (`run.envVariables.API_URL`) and the
-// hostname as the reference spells it, by variable. A body that does not
-// parse, or a setup it does not declare, has none.
+// variables setup of a zerops.yaml body builds and runs with (setupVariables):
+// the variable (`run.envVariables.API_URL`) and the hostname as the reference
+// spells it, by variable.
 func setupSubdomainRefs(body, setup string) [][2]string {
-	var doc struct {
-		Zerops []buildReadSetup `yaml:"zerops"`
-	}
-	if strings.TrimSpace(body) == "" || yaml.Unmarshal([]byte(body), &doc) != nil {
-		return nil
-	}
-	bySetup := make(map[string]buildReadSetup, len(doc.Zerops))
-	for _, s := range doc.Zerops {
-		bySetup[s.Setup] = s
-	}
-	if _, declared := bySetup[setup]; !declared {
-		return nil
-	}
 	var out [][2]string
-	for _, block := range []struct {
-		name string
-		vars map[string]any
-	}{
-		{"build.envVariables", inheritedVars(bySetup, setup, func(x buildReadSetup) map[string]any { return x.Build.EnvVariables }, map[string]bool{})},
-		{"run.envVariables", inheritedVars(bySetup, setup, func(x buildReadSetup) map[string]any { return x.Run.EnvVariables }, map[string]bool{})},
-	} {
-		for _, key := range slices.Sorted(maps.Keys(block.vars)) {
-			value, ok := block.vars[key].(string)
-			if !ok {
-				continue
-			}
-			for _, name := range parseDollarBraceRefs(value) {
-				if host, ok := subdomainRefHost(name); ok {
-					out = append(out, [2]string{block.name + "." + key, host})
-				}
+	for _, v := range setupVariables(body, setup) {
+		for _, name := range parseDollarBraceRefs(v.value) {
+			if host, ok := subdomainRefHost(name); ok {
+				out = append(out, [2]string{v.name, host})
 			}
 		}
 	}

@@ -7,7 +7,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 )
 
@@ -109,17 +108,17 @@ func deriveProdSetupBlock(sourceYAMLBody, setupName string) (block string, frame
 // shape closer to production. Tests pin both priorities to catch
 // regressions in either direction.
 //
-// The setup is returned as the platform resolves it (ops.ResolveExtends).
+// The setup is returned as the platform resolves it (bundle.ResolveExtends).
 //
 // Returns nil when no non-prod block is found (caller surfaces the
 // generic prod-setup-missing guidance).
 func pickProdSetupTemplate(setups []map[string]any) map[string]any {
 	extended := make([]string, 0, len(setups))
 	for _, m := range setups {
-		extended = append(extended, ops.ExtendsNames(m["extends"])...)
+		extended = append(extended, bundle.ExtendsNames(m["extends"])...)
 	}
 	var dev, stage, firstNonProd, firstWhole map[string]any
-	for _, m := range ops.ResolveExtends(setups) {
+	for _, m := range bundle.ResolveExtends(setups) {
 		name, _ := m["setup"].(string)
 		if name == setupNameProd {
 			continue

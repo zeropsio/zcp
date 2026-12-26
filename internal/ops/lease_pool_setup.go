@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
 	"gopkg.in/yaml.v3"
 )
@@ -226,7 +227,7 @@ func setupRunVariables(body, setup string) (vars map[string]string, found bool, 
 			setups = append(setups, s)
 		}
 	}
-	for _, s := range ResolveExtends(setups) {
+	for _, s := range bundle.ResolveExtends(setups) {
 		if name, _ := s["setup"].(string); name != setup {
 			continue
 		}
