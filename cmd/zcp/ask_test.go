@@ -23,7 +23,7 @@ func TestAskCmd_AskCmd_AnswersByExitCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	live := func(bool) (tools.AskDeps, error) {
-		return tools.AskDeps{Client: platform.NewMock().WithProjectEnv([]platform.ProjectEnvVar{{ID: "p", Key: "SET_KEY"}}), RT: runtime.Info{ProjectID: "proj-1"}, StateDir: stateDir}, nil
+		return tools.AskDeps{Client: platform.NewMock().WithProjectEnv([]platform.ProjectEnvVar{{ID: "p", Key: "SET_KEY", Content: "value"}}), RT: runtime.Info{ProjectID: "proj-1"}, StateDir: stateDir}, nil
 	}
 	at := time.Now().Add(time.Second).Format(time.RFC3339Nano)
 	for _, tt := range []struct {
