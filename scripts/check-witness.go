@@ -6,6 +6,7 @@
 // deleted file a `Drops-test-file: <path>` trailer.
 //
 //	go run scripts/check-witness.go --base <rev> [--head <rev>] [--compile] [--replay] [--units]
+//	go run scripts/check-witness.go replay <test file>...
 //
 // It checks a range: a commit about to be made (.githooks/commit-msg), a pushed
 // range (scripts/witness-check.sh in pre-push), a landing (scripts/gate), and CI's.
@@ -15,6 +16,8 @@
 // make its case fail; tests behind a live suite's build tag (e2e, api),
 // which a plain `go test` never runs, get the static checks only.
 // With --units, new untagged top-level cases must map to a unit ID.
+//
+// The replay form proves every witness of the named files as they are on disk, committed or not.
 package main
 
 import (
@@ -1104,6 +1107,15 @@ func writeGitPointer(gitDir, dst string, then error) error {
 // repo reads revisions through git.
 type repo struct{ root string }
 
+// here is the repository of the working directory.
+func here(ctx context.Context) (repo, error) {
+	top, err := exec.CommandContext(ctx, "git", "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		return repo{}, fmt.Errorf("repository root: %w", err)
+	}
+	return repo{root: strings.TrimSpace(string(top))}, nil
+}
+
 // command is git with argv in the repository; no shell parses it.
 func (g repo) command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "git", args...)
@@ -1421,8 +1433,113 @@ func (g repo) replayable(ctx context.Context, head string, items []replayItem) e
 	return nil
 }
 
+const usage = "usage: check-witness --base <rev> [--head <rev>] [--via <rev>]... [--compile] [--replay] [--units]\n" +
+	"       check-witness replay <test file> [<test file>]"
+
+// replay runs the items' cases under their mutations in the repository's working tree.
+func (g repo) replay(ctx context.Context, items []replayItem) (problems, notes []string, err error) {
+	if len(items) == 0 {
+		return nil, nil, nil
+	}
+	local, err := g.git(ctx, "rev-parse", "--local-env-vars")
+	if err != nil {
+		return nil, nil, err
+	}
+	// Tests create their own repositories; a hook's GIT_DIR would point them at ours.
+	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return slices.Contains(strings.Fields(local), name)
+	})
+	cacheProg, err := mutantCache(ctx, env)
+	if err != nil {
+		return nil, nil, err
+	}
+	return runner{root: g.root, env: env, cacheProg: cacheProg, bound: hungBound}.replay(ctx, items)
+}
+
+// replayFiles replays every witness of the named test files, read with their owners from disk (WR-FILE).
+// Files are relative to the repository's root; caught counts the witnesses whose mutation failed the case.
+func (g repo) replayFiles(ctx context.Context, files []string) (caught int, problems, notes []string, err error) {
+	in := input{head: map[string]testFile{}, owner: func(owner string) ([]byte, bool) {
+		src, err := os.ReadFile(filepath.Join(g.root, filepath.FromSlash(owner)))
+		return src, err == nil
+	}}
+	for _, file := range files {
+		if !isTestFile(file) {
+			return 0, nil, nil, fmt.Errorf("%s is not a _test.go file", file)
+		}
+		src, err := os.ReadFile(filepath.Join(g.root, filepath.FromSlash(file)))
+		if err != nil {
+			return 0, nil, nil, fmt.Errorf("test file: %w", err)
+		}
+		parsed, err := collectCases(file, src)
+		if err != nil {
+			return 0, nil, nil, err
+		}
+		in.head[file] = parsed
+		if parsed.live {
+			problems = append(problems, file+": not replayed: a plain go test never runs a file behind the build tag "+strings.Join(liveTags, " or ")+".")
+		} else if len(parsed.witnessLines()) == 0 {
+			problems = append(problems, file+": no case has a witness line.")
+		}
+	}
+	items := slices.DeleteFunc(newWitnesses(in), func(item replayItem) bool { return in.witnessProblem(item.text) != "" })
+	// The files are their own base: only their witness lines are judged.
+	in.base = in.head
+	problems = append(problems, check(in)...)
+	unbuilt, items, err := unbuildable(ctx, g.root, items)
+	problems = append(problems, unbuilt...)
+	if err != nil {
+		return 0, problems, nil, err
+	}
+	missed, notes, err := g.replay(ctx, items)
+	return len(items) - len(missed) - len(notes), append(problems, missed...), notes, err
+}
+
+// runReplay is the replay command: the named files, relative to the working directory.
+func runReplay(ctx context.Context, g repo, args []string) (int, error) {
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		return 2, errors.New(usage)
+	}
+	files := make([]string, 0, len(args))
+	for _, arg := range args {
+		abs, err := filepath.Abs(arg)
+		if err != nil {
+			return 1, fmt.Errorf("test file %s: %w", arg, err)
+		}
+		// Git prints its root with symlinks resolved.
+		if abs, err = filepath.EvalSymlinks(abs); err != nil {
+			return 1, fmt.Errorf("test file %s: %w", arg, err)
+		}
+		file, err := filepath.Rel(g.root, abs)
+		if err != nil || !filepath.IsLocal(file) {
+			return 1, fmt.Errorf("test file %s is outside the repository %s", arg, g.root)
+		}
+		files = append(files, filepath.ToSlash(file))
+	}
+	caught, problems, notes, err := g.replayFiles(ctx, files)
+	for _, line := range append(notes, problems...) {
+		fmt.Fprintln(os.Stderr, line)
+	}
+	if err != nil {
+		return 1, err
+	}
+	fmt.Fprintf(os.Stderr, "check-witness: %d witnesses caught, %d skipped, %d problems\n", caught, len(notes), len(problems))
+	if len(problems) > 0 {
+		return 1, nil
+	}
+	return 0, nil
+}
+
 // run reads ctx, cancelled on SIGINT or SIGTERM, so an in-place mutation is restored before exit.
 func run(ctx context.Context) (int, error) {
+	if len(os.Args) > 1 && os.Args[1] == "replay" {
+		g, err := here(ctx)
+		if err != nil {
+			return 1, err
+		}
+		return runReplay(ctx, g, os.Args[2:])
+	}
 	baseRef := flag.String("base", "", "check the range from the merge base of this revision to --head")
 	headRef := flag.String("head", "HEAD", "the range's last revision")
 	doCompile := flag.Bool("compile", false, "require new witnesses' mutations to compile, without running a test")
@@ -1433,13 +1550,12 @@ func run(ctx context.Context) (int, error) {
 		func(rev string) error { vias = append(vias, rev); return nil })
 	flag.Parse()
 	if flag.NArg() != 0 || *baseRef == "" {
-		return 2, errors.New("usage: check-witness --base <rev> [--head <rev>] [--via <rev>]... [--compile] [--replay] [--units]")
+		return 2, errors.New(usage)
 	}
-	top, err := exec.CommandContext(ctx, "git", "rev-parse", "--show-toplevel").Output()
+	g, err := here(ctx)
 	if err != nil {
-		return 1, fmt.Errorf("repository root: %w", err)
+		return 1, err
 	}
-	g := repo{root: strings.TrimSpace(string(top))}
 	in, head, err := g.span(ctx, *baseRef, *headRef, vias...)
 	if err != nil {
 		return 1, err
@@ -1469,21 +1585,8 @@ func run(ctx context.Context) (int, error) {
 		}
 		problems = append(problems, unbuilt...)
 	}
-	if *doReplay && len(items) > 0 {
-		local, err := g.git(ctx, "rev-parse", "--local-env-vars")
-		if err != nil {
-			return 1, err
-		}
-		// Tests create their own repositories; a hook's GIT_DIR would point them at ours.
-		env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
-			name, _, _ := strings.Cut(kv, "=")
-			return slices.Contains(strings.Fields(local), name)
-		})
-		cacheProg, err := mutantCache(ctx, env)
-		if err != nil {
-			return 1, err
-		}
-		missed, notes, err := runner{root: g.root, env: env, cacheProg: cacheProg, bound: hungBound}.replay(ctx, items)
+	if *doReplay {
+		missed, notes, err := g.replay(ctx, items)
 		if err != nil {
 			return 1, err
 		}

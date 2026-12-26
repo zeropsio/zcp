@@ -259,6 +259,41 @@ func TestUnbuildable_WRBuild_NamesTheCompilersErrorAndKeepsTheRest(t *testing.T)
 	}
 }
 
+// witness: scripts/check-witness.go | return len(items) - len(missed) - len(notes), append(problems, missed...), notes, err → return len(items), append(problems, missed...), notes, err
+func TestReplayFiles_WRFile_CaughtUncompiledAndStaleWitnessesOfAnUncommittedFile(t *testing.T) {
+	root := fixtureModule(t)
+	write(t, root, "calc/calc_test.go", `package calc
+
+import "testing"
+
+// witness: calc/calc.go | return n * 2 → return n * 3
+func TestCaught(t *testing.T) {
+	if Double(1) != 2 {
+		t.Fatal()
+	}
+}
+
+// witness: calc/calc.go | return n * 2 → return "2"
+func TestUncompiled(t *testing.T) {}
+
+// witness: calc/calc.go | return n * 9 → return n
+func TestStale(t *testing.T) {}
+
+// witness: calc/calc.go | return n * 2 → return n * 4
+func TestMissed(t *testing.T) {}
+`)
+	caught, problems, _, err := repo{root: root}.replayFiles(t.Context(), []string{"calc/calc_test.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if caught != 1 || len(problems) != 3 ||
+		!strings.Contains(problems[0], "return n * 9 → return n\" old text occurs 0 times in calc/calc.go") ||
+		!strings.Contains(problems[1], "TestUncompiled witness") || !strings.Contains(problems[1], "the mutation does not compile: calc.go:5:33: ") ||
+		!strings.Contains(problems[2], "TestMissed witness") || !strings.Contains(problems[2], "the mutation does not fail the case") {
+		t.Fatalf("want one caught, then the stale, the uncompiled and the missed one named, got %d and %q", caught, problems)
+	}
+}
+
 // witness: scripts/check-witness.go | return strings.Join(parts, "/") → return strings.Join(parts, "/") + "/^$"
 func TestReplay_TableDrivenFunctionWitness_RedThroughSubtest(t *testing.T) {
 	if _, problems := replayOne(t, "TestDouble", "calc/calc.go | return n * 2 → return n * 3"); len(problems) != 0 {
