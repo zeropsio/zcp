@@ -71,7 +71,7 @@ func (t recipeTiers) access(owed []recipeAccessOwed, tierHosts map[string]map[st
 		tier := recipeAccessTier{path: file.Path, body: body}
 		for _, o := range owed {
 			name := tierHostname(tierHosts, file.Path, o.host)
-			if !bundle.TierNamesHost(body, name) {
+			if !bundle.TierListsService(body, name) {
 				continue
 			}
 			want := bundle.TierPublicAccess(file.Body, name)

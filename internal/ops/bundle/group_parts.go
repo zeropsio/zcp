@@ -92,7 +92,7 @@ func addTierService(mainBody, composedBody, host, after string) (string, error) 
 				continue
 			}
 			dash = len(m[1])
-			_, at = hostEntryRange(lines, strings.Trim(m[2], `"'`))
+			_, at = hostEntryRange(lines, m[2])
 		}
 	}
 	if at < 0 {
@@ -138,7 +138,7 @@ func addTierServiceInRank(mainBody, composedBody, host string) (string, error) {
 			continue
 		}
 		dash = len(m[1])
-		start, end := hostEntryRange(lines, strings.Trim(m[2], `"'`))
+		start, end := hostEntryRange(lines, m[2])
 		if start == i && entryPriority(lines[start:end]) < rank {
 			before = leadingComments(lines, start)
 			break
@@ -517,7 +517,7 @@ func addedVaultKeys(was, now map[string]any) (keys []string, only bool) {
 // it is not written so.
 func tierPartRange(lines []string, part string) (int, int) {
 	if part == "" {
-		if at := slices.Index(lines, "services:"); at >= 0 {
+		if at := slices.IndexFunc(lines, func(line string) bool { return opensBlock(line, "services") }); at >= 0 {
 			return 0, at
 		}
 		return -1, -1
@@ -985,7 +985,7 @@ func vaultHolderRange(lines []string, host string) (int, int) {
 	if host != "" {
 		return hostEntryRange(lines, host)
 	}
-	start := slices.Index(lines, "project:")
+	start := slices.IndexFunc(lines, func(line string) bool { return opensBlock(line, "project") })
 	if start < 0 {
 		return -1, -1
 	}
@@ -1008,7 +1008,7 @@ func vaultHolderRange(lines []string, host string) (int, int) {
 func vaultBlockRange(lines []string, start, end int) (int, int) {
 	field := indentOf(lines[start]) + 2
 	for i := start + 1; i < end; i++ {
-		if indentOf(lines[i]) != field || strings.TrimSpace(lines[i]) != "vault:" {
+		if indentOf(lines[i]) != field || !opensBlock(strings.TrimSpace(lines[i]), "vault") {
 			continue
 		}
 		to := i + 1

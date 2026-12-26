@@ -837,7 +837,7 @@ func TestSubdomainTool_EnableDisable_RecordsIntent_Table(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/subdomain.go | case failed: → case failed && false:
+// witness: internal/tools/subdomain.go | input.ServiceHostname, !failed && !unborn) → input.ServiceHostname, !unborn)
 // witness: internal/tools/subdomain.go | subdomainIsOn(ctx, client, result.ServiceID) { → true {
 // witness: internal/tools/subdomain.go | failed = outcome == ops.ProcessFailed || outcome == ops.ProcessCanceled → failed = outcome != ops.ProcessFinished
 func TestSubdomainTool_MRWish_AFailedSwitchOnIsNoClose(t *testing.T) {

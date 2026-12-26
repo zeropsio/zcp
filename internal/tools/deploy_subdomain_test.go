@@ -960,7 +960,7 @@ func TestEnsurePublicAccess_MRMadeAgain_OnlyAPersonsCloseKeepsAnAddressClosed(t 
 			}
 			mock.WithServices([]platform.ServiceStack{svc}).WithService(&svc).WithProjectProcesses(l.switches).WithPublicHTTPRoutings(routing)
 			if l.enable {
-				if err := recordExplicitPublicAccess(dir, autoEnableTestHostname, actionEnable, false); err != nil {
+				if err := recordExplicitPublicAccess(dir, autoEnableTestHostname, actionEnable); err != nil {
 					t.Fatal(err)
 				}
 			}

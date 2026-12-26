@@ -166,6 +166,26 @@ func TestRecipeTiersAccess_NPAccessWaits_AnAnswerNotServedYetStaysOwed(t *testin
 	}
 }
 
+// witness: internal/tools/hq_recipe_access.go | tier.refused = append(tier.refused, err.Error()) → _ = err
+// witness: internal/ops/bundle/host_scaling.go | (?:\s+#.*)?\s*$ → \s*$
+func TestRecipeTiersAccess_NPAccessShape_NoTierIsPassedOver(t *testing.T) {
+	t.Parallel()
+	path := hq.RecipeTierPaths[hq.RecipeTierMate]
+	composed := []recipe.File{{Path: path, Body: "services:\n  - hostname: appstage\n    enableSubdomainAccess: false\n"}}
+	for _, tc := range []struct {
+		name, main    string
+		edits, refuse int
+	}{
+		{"a comment after its hostname", "services:\n  - hostname: appstage # the shop\n    enableSubdomainAccess: true\n", 1, 0},
+		{"its type before its hostname", "services:\n  - type: nodejs@22\n    hostname: appstage\n    enableSubdomainAccess: true\n", 0, 1},
+	} {
+		tiers, lacked, _ := recipeTiers{composed: composed, main: map[string]string{path: tc.main}}.access([]recipeAccessOwed{{host: "appstage", intent: "none"}}, nil)
+		if len(tiers) != 1 || !lacked["appstage"] || len(tiers[0].edits) != tc.edits || len(tiers[0].refused) != tc.refuse {
+			t.Errorf("%s: tiers %+v, lacked %v, want %d edits and %d refused", tc.name, tiers, lacked, tc.edits, tc.refuse)
+		}
+	}
+}
+
 // witness: internal/tools/hq_recipe_access.go | case lacked[o.host] && !written.edited: → case lacked[o.host]:
 func TestGroupRecipe_NPAccessEdited_AnAnswerAPersonsBranchLacksStaysOwed(t *testing.T) {
 	t.Parallel()
@@ -221,7 +241,7 @@ func TestRecipeFollower_NPAccessCall_AClosingAsksForAPass(t *testing.T) {
 			f, passes := newFollowedPasses(t, stateDir, 0)
 			var said string
 			call(t, f, toolSubdomain, map[string]any{"serviceHostname": "appstage", "action": tc.action}, func() {
-				if err := recordExplicitPublicAccess(stateDir, "appstage", tc.action, false); err != nil {
+				if err := recordExplicitPublicAccess(stateDir, "appstage", tc.action); err != nil {
 					t.Error(err)
 				}
 				said = accessInEnvironments(stateDir, "appstage", tc.action)

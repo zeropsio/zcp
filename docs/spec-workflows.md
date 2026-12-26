@@ -1383,6 +1383,7 @@ keeps zcp from switching the subdomain on.
 | Its import, or a person in Zerops, opened it | either | on, no mark | the intent, marked at that read | nothing |
 | `zerops_subdomain enable` | the person | the call | `subdomain`, marked | opens it |
 | `zerops_subdomain disable` | the person | the call | `none` | closes it |
+| Closed while a `zerops_subdomain enable` still runs | the person | `none` at that call's end | `none` | switches it off again and opens no further preview |
 | Closed in Zerops | the person | off, the newest switch asked for off | `none` | keeps it closed |
 | Closed in Zerops, the switch no longer listed | the person | off, marked, the version has an HTTP port | `none` | keeps it closed |
 | Opened in Zerops after a close | the person | on, no newer switch asked for off | `subdomain`, marked | nothing |

@@ -217,3 +217,62 @@ func TestSubdomainTool_RBClosedDevCopy_ACloseNamesTheDevCopyThatStaysPublic(t *t
 		}
 	}
 }
+
+// closedMeanwhile is a client that has a person close apistage while the
+// process named during runs, after which apistage reads on.
+type closedMeanwhile struct {
+	*switchCalls
+	during  string
+	closing func()
+	closed  bool
+}
+
+func (c *closedMeanwhile) GetProcess(ctx context.Context, processID string) (*platform.Process, error) {
+	if !c.closed && processID == "proc-subdomain-enable-"+c.during {
+		c.closing()
+		c.closed = true
+	}
+	return c.switchCalls.GetProcess(ctx, processID)
+}
+
+func (c *closedMeanwhile) GetService(ctx context.Context, serviceID string) (*platform.ServiceStack, error) {
+	svc, err := c.switchCalls.GetService(ctx, serviceID)
+	if err != nil {
+		return nil, err
+	}
+	read := *svc
+	read.SubdomainAccess = c.closed && serviceID == "apistage"
+	return &read, nil
+}
+
+// witness: internal/tools/subdomain.go | return topology.PublicAccessRecord{Intent: topology.PublicAccessSubdomain} → return rec
+// witness: internal/tools/subdomain.go | case unrecorded == nil: → case false:
+// witness: internal/tools/subdomain.go | if closed { → if false {
+// witness: internal/tools/subdomain.go | err != nil || closed { → err != nil && closed {
+func TestSubdomainTool_MRCloseAfter_AnOlderSwitchOnOpensNothing(t *testing.T) {
+	t.Parallel()
+	for during, want := range map[string][]string{
+		"apistage": {"enable apistage", "disable apistage"},
+		"apic7":    {"enable apistage", "enable apic7"},
+	} {
+		dir := t.TempDir()
+		closedTestPart(t, dir, topology.PublicAccessNone)
+		_, calls := switchTestTool(t, dir, false, "apistage", "apic7", "apic8")
+		calls.WithServiceEnv("apic8", previewTestMark(8, "apistage"))
+		client := &closedMeanwhile{switchCalls: calls, during: during}
+		srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+		RegisterSubdomain(srv, client, okHTTP, "project", dir, runtime.Info{MateEnabled: true})
+		client.closing = func() {
+			callTool(t, srv, "zerops_subdomain", map[string]any{"serviceHostname": "apistage", "action": actionDisable})
+		}
+		answer := getTextContent(t, callTool(t, srv, "zerops_subdomain", map[string]any{"serviceHostname": "apistage", "action": actionEnable}))
+		meta, err := workflow.FindServiceMeta(dir, "apistage")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := meta.PublicAccessFor("apistage").Intent; got != topology.PublicAccessNone || !slices.Equal(client.made, want) ||
+			strings.Contains(answer, "stays closed") != (during == "apistage") {
+			t.Errorf("closed while %s was switched on: recorded %q, switched %q, want none and %q; answer %s", during, got, client.made, want, answer)
+		}
+	}
+}

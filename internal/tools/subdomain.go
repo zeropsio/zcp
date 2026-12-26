@@ -56,7 +56,7 @@ func RegisterSubdomain(srv *mcp.Server, client platform.Client, httpClient ops.H
 		// at the same moment sees it, and again after it, over what a pass read between.
 		var unrecorded error
 		if input.Action == actionDisable {
-			unrecorded = recordExplicitPublicAccess(stateDir, input.ServiceHostname, input.Action, false)
+			unrecorded = recordExplicitPublicAccess(stateDir, input.ServiceHostname, input.Action)
 		}
 		result, err := ops.Subdomain(ctx, client, projectID, input.ServiceHostname, input.Action)
 		unborn := rt.MateEnabled && err != nil && stageNotRunYet(stateDir, input.ServiceHostname, err)
@@ -66,6 +66,11 @@ func RegisterSubdomain(srv *mcp.Server, client platform.Client, httpClient ops.H
 		}
 		if err != nil {
 			return convertError(err), nil, nil
+		}
+		// An opening is recorded once Zerops took it, before its end is awaited, so
+		// a close after it is told from the one it ended.
+		if input.Action == actionEnable {
+			unrecorded = recordExplicitPublicAccess(stateDir, input.ServiceHostname, input.Action)
 		}
 		failed := false
 		if result.Process != nil && result.Process.ID != "" {
@@ -137,17 +142,31 @@ func RegisterSubdomain(srv *mcp.Server, client platform.Client, httpClient ops.H
 		if input.Action == actionEnable && !unborn {
 			result.NextActions = nextActionSubdomainEnable
 		}
-		// A stage that does not run yet is left unstamped: its first version gets
-		// the address asked for.
-		if err := errors.Join(unrecorded, recordExplicitPublicAccess(stateDir, input.ServiceHostname, input.Action, failed || unborn)); err != nil {
+		closed := false
+		switch {
+		case input.Action == actionDisable:
+			unrecorded = errors.Join(unrecorded, recordExplicitPublicAccess(stateDir, input.ServiceHostname, input.Action))
+		case unrecorded == nil:
+			// A switch-on that failed, and one of a stage that does not run yet, is
+			// left unstamped: the next version gets the address asked for.
+			_, closed, unrecorded = settleSwitchedOn(ctx, client, projectID, stateDir, input.ServiceHostname, !failed && !unborn)
+			if errors.Is(unrecorded, workflow.ErrServiceMetaNotFound) {
+				unrecorded = nil
+			}
+		}
+		if err := unrecorded; err != nil {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("the choice is not recorded, so a later deploy may switch the subdomain the other way; run it again: %v", err))
 		}
-		if rt.MateEnabled && !failed {
+		if closed {
+			result.NextActions = ""
+			result.Warnings = append(result.Warnings, fmt.Sprintf("%s was closed while this switched it on, so it is switched off again and stays closed; enable it again once the person wants it public", input.ServiceHostname))
+		}
+		if rt.MateEnabled && !failed && !closed {
 			if input.Action == actionDisable {
 				result.Warnings = append(result.Warnings, devCopyStillPublic(ctx, client, projectID, stateDir, input.ServiceHostname)...)
 			}
 			result.AppEnvironments = accessInEnvironments(stateDir, input.ServiceHostname, input.Action)
-			result.Warnings = append(result.Warnings, switchPreviewsOf(ctx, client, projectID, input.ServiceHostname, input.Action)...)
+			result.Warnings = append(result.Warnings, switchPreviewsOf(ctx, client, projectID, stateDir, input.ServiceHostname, input.Action)...)
 			publishMateRuns(ctx, client, projectID, stateDir, rt)
 		}
 		return processResult(result, result.Process, result.Warnings...), nil, nil
@@ -205,8 +224,9 @@ func partClosed(stateDir, part string, services []platform.ServiceStack) (bool, 
 
 // switchPreviewsOf gives the standing previews of changes to part what was just
 // asked of it, and names each that may not have followed. One that has no
-// deployed version, or serves no HTTP, takes an opening at its next build.
-func switchPreviewsOf(ctx context.Context, client platform.Client, projectID, part, action string) []string {
+// deployed version, or serves no HTTP, takes an opening at its next build. A
+// close of part meanwhile ends an opening.
+func switchPreviewsOf(ctx context.Context, client platform.Client, projectID, stateDir, part, action string) []string {
 	var left []string
 	const until = "it follows at its next build, or run this again"
 	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
@@ -218,6 +238,11 @@ func switchPreviewsOf(ctx context.Context, client platform.Client, projectID, pa
 			if preview.Mark.Part != part ||
 				action == actionEnable && (!svc.HasDeployedCode() || !slices.ContainsFunc(svc.Ports, ops.IsHTTPPort)) {
 				continue
+			}
+			if action == actionEnable {
+				if closed, err := partClosed(stateDir, part, nil); err != nil || closed {
+					return left
+				}
 			}
 			if _, err := switchPublicSubdomain(ctx, client, projectID, svc.Name, action, nil); err != nil {
 				left = append(left, fmt.Sprintf("the preview %s of change #%d may still be as it was; %s: %v", svc.Name, preview.Mark.Number, until, err))
@@ -252,22 +277,15 @@ func accessInEnvironments(stateDir, hostname, action string) string {
 }
 
 // recordExplicitPublicAccess records what a person asked of a subdomain (E9):
-// disable ⇒ none, enable ⇒ subdomain. An enable is stamped as zcp's one
-// switch-on, also when its end was not seen, so a later off is a person's close.
-// One that failed is left unstamped: the next version with an HTTP port gets the
-// address asked for.
+// disable ⇒ none, enable ⇒ subdomain, unstamped until its end is settled
+// (settleSwitchedOn).
 // A service with no record is a silent no-op.
-func recordExplicitPublicAccess(stateDir, hostname, action string, failed bool) error {
+func recordExplicitPublicAccess(stateDir, hostname, action string) error {
 	_, err := workflow.ChangePublicAccess(stateDir, hostname, func(rec topology.PublicAccessRecord) topology.PublicAccessRecord {
-		switch {
-		case action == actionDisable:
-			rec.Intent = topology.PublicAccessNone
-		case failed:
-			rec = topology.PublicAccessRecord{Intent: topology.PublicAccessSubdomain}
-		default:
-			rec.Intent = topology.PublicAccessSubdomain
-			rec = stampedPublicAccess(rec)
+		if action == actionEnable {
+			return topology.PublicAccessRecord{Intent: topology.PublicAccessSubdomain}
 		}
+		rec.Intent = topology.PublicAccessNone
 		return rec
 	})
 	if errors.Is(err, workflow.ErrServiceMetaNotFound) {

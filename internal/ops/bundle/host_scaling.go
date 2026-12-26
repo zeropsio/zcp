@@ -27,7 +27,7 @@ type ScalingChange struct {
 
 // SpliceHostScaling returns mainBody with host's verticalAutoscaling block
 // replaced by composedBody's (inserted when main's entry has none). A host
-// either body does not name, or a composed entry with no block, leaves
+// either body does not list, or a composed entry with no block, leaves
 // mainBody as it is. A shape the splice does not read safely in main's
 // entry — a flow mapping, a comment on or inside the block or at a column
 // inside the entry, a second block — is refused with the reason, and main is
@@ -36,7 +36,7 @@ func SpliceHostScaling(mainBody, composedBody, host string) (string, error) {
 	mainLines := strings.Split(mainBody, "\n")
 	start, end := hostEntryRange(mainLines, host)
 	if start < 0 {
-		return mainBody, nil
+		return mainBody, unreadEntry(mainBody, host)
 	}
 	block := hostScalingBlock(strings.Split(composedBody, "\n"), host)
 	if len(block) == 0 {
@@ -151,20 +151,30 @@ func HostScalingChanges(mainBody, composedBody, host string) []ScalingChange {
 	return changes
 }
 
-// TierNamesHost reports whether a tier file has an entry for host.
-func TierNamesHost(body, host string) bool {
-	start, _ := hostEntryRange(strings.Split(body, "\n"), host)
-	return start >= 0
+// unreadEntry refuses an edit of a service the tier lists in a shape
+// hostEntryRange does not read; nil for one the tier lacks.
+func unreadEntry(body, host string) error {
+	if !TierListsService(body, host) {
+		return nil
+	}
+	return fmt.Errorf("%s's entry does not start with a `- hostname:` line, which the edit needs — edit it by hand", host)
 }
 
-var hostnameLine = regexp.MustCompile(`^(\s*)- hostname:\s*(\S+)\s*$`)
+var hostnameLine = regexp.MustCompile(`^(\s*)- hostname:\s*["']?([^\s"'#]+)["']?(?:\s+#.*)?\s*$`)
+
+// opensBlock reports whether line is key's own line with its block under it.
+func opensBlock(line, key string) bool {
+	rest, ok := strings.CutPrefix(line, key+":")
+	value := strings.TrimSpace(rest)
+	return ok && (value == "" || value != rest && value[0] == '#')
+}
 
 // hostEntryRange is the [start, end) lines of host's services[] item; -1
 // when the body names no such host.
 func hostEntryRange(lines []string, host string) (int, int) {
 	for i, line := range lines {
 		m := hostnameLine.FindStringSubmatch(line)
-		if m == nil || strings.Trim(m[2], `"'`) != host {
+		if m == nil || m[2] != host {
 			continue
 		}
 		dash := len(m[1])
@@ -192,7 +202,7 @@ func hostEntryRange(lines []string, host string) (int, int) {
 func scalingBlockRange(lines []string, start, end int) (int, int) {
 	field := indentOf(lines[start]) + 2
 	for i := start + 1; i < end; i++ {
-		if indentOf(lines[i]) != field || strings.TrimSpace(lines[i]) != "verticalAutoscaling:" {
+		if indentOf(lines[i]) != field || !opensBlock(strings.TrimSpace(lines[i]), "verticalAutoscaling") {
 			continue
 		}
 		to := i + 1

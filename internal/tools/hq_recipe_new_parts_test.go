@@ -416,7 +416,9 @@ func TestPlanRecipeService_NPCallers_ANewPartsCallersGainTheValuesThatReachIt(t 
 		{name: "an entry as the composer writes it", production: callerApp("app", ""),
 			wantProduction: map[string]string{"API_HOST": "http://api:8080"}, wantEdit: "4 — Small Production: adds api, gives app API_HOST"},
 		{name: "a comment after its hostname", production: "  - hostname: app # the landing page\n" + entry,
-			wantEdit: "4 — Small Production: adds api", wantUnwired: true},
+			wantProduction: map[string]string{"API_HOST": "http://api:8080"}, wantEdit: "4 — Small Production: adds api, gives app API_HOST"},
+		{name: "a comment after its vault", production: tierEntry("app", "nodejs@22", shopRepo, "app") + "    vault: # its own\n      GREETING: hello\n",
+			wantProduction: map[string]string{"GREETING": "hello", "API_HOST": "http://api:8080"}, wantEdit: "4 — Small Production: adds api, gives app API_HOST"},
 		{name: "its type before its hostname", production: "  - type: nodejs@22\n    hostname: app\n    buildFromGit: " + shopRepo + "\n    zeropsSetup: app\n    priority: 0\n",
 			wantEdit: "4 — Small Production: adds api", wantUnwired: true},
 		{name: "an inline vault", production: tierEntry("app", "nodejs@22", shopRepo, "app") + "    vault: {GREETING: hello}\n",
@@ -437,7 +439,7 @@ func TestPlanRecipeService_NPCallers_ANewPartsCallersGainTheValuesThatReachIt(t 
 			if refused := refusedServiceTiers(planned); refused != "" {
 				t.Errorf("refused:%s", refused)
 			}
-			if got := unwiredCallerValues(planned); strings.Contains(got, unwired) != tc.wantUnwired {
+			if got := unwiredCallerValues(planned); strings.Contains(got, unwired) != tc.wantUnwired || strings.Contains(got, "3 — Stage") {
 				t.Errorf("unwired = %q, want it naming %q: %v", got, unwired, tc.wantUnwired)
 			}
 			// The person who merges the proposal reads its message.

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -12,9 +13,11 @@ var publicAccessLine = regexp.MustCompile(`^(\s*enableSubdomainAccess:\s*)(true|
 // TierPublicAccess is what a tier says of host's public address: "true",
 // "false", or "" for an entry that says nothing and a host the tier has not.
 func TierPublicAccess(body, host string) string {
-	lines := strings.Split(body, "\n")
-	if line, value := publicAccessOf(lines, host); line >= 0 {
-		return value
+	services, _ := tierServices(body)
+	for _, svc := range services {
+		if open, said := svc["enableSubdomainAccess"].(bool); said && svc["hostname"] == host {
+			return strconv.FormatBool(open)
+		}
 	}
 	return ""
 }
@@ -36,13 +39,14 @@ func publicAccessOf(lines []string, host string) (line int, value string) {
 }
 
 // SplicePublicAccess returns mainBody with host's enableSubdomainAccess set to
-// value, or without the line for "", every other line kept; one main writes otherwise than true or false is
-// refused, and a host main does not name leaves mainBody as it is.
+// value, or without the line for "", every other line kept. A value or an entry
+// written in a shape the edit does not read is refused, and a host main does
+// not list leaves mainBody as it is.
 func SplicePublicAccess(mainBody, host, value string) (string, error) {
 	lines := strings.Split(mainBody, "\n")
 	start, end := hostEntryRange(lines, host)
 	if start < 0 {
-		return mainBody, nil
+		return mainBody, unreadEntry(mainBody, host)
 	}
 	line, now := publicAccessOf(lines, host)
 	switch {

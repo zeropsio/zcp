@@ -86,7 +86,7 @@ func planRecipeScaling(ctx context.Context, scratch *hq.Scratch, main string, fi
 			continue
 		}
 		name := tierHostname(tierHosts, file.Path, host)
-		if !bundle.TierNamesHost(mainBody, name) {
+		if !bundle.TierListsService(mainBody, name) {
 			plan.absent = append(plan.absent, tierTitle(file.Path))
 			continue
 		}

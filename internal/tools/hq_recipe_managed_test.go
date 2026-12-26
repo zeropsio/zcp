@@ -188,7 +188,7 @@ func TestGroupRecipeService_DatabaseAndCache_EachProposedInTurn(t *testing.T) {
 		t.Fatalf("service=cache once the database merged = %s", text)
 	}
 	for path, body := range lab.hq.recipeFiles(recipeBranch(3)) {
-		if _, tier := runtimeOnly[path]; tier && (!bundle.TierNamesHost(body, "db") || !bundle.TierNamesHost(body, "cache")) {
+		if _, tier := runtimeOnly[path]; tier && (!bundle.TierListsService(body, "db") || !bundle.TierListsService(body, "cache")) {
 			t.Errorf("%s does not list both the database and the cache:\n%s", path, body)
 		}
 	}
