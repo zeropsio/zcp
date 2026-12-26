@@ -65,8 +65,10 @@ func TestToolsList_UF1_AMateIsNotOfferedFieldsItRefuses(t *testing.T) {
 					t.Errorf("%s: field %s offered = %v, want %v", tc.name, field, ok, tc.offered)
 				}
 			}
-			if properties["action"] == nil {
-				t.Errorf("%s: action is not offered", tc.name)
+			for _, field := range []string{"action", "runtimeScaling"} {
+				if properties[field] == nil {
+					t.Errorf("%s: %s is not offered", tc.name, field)
+				}
 			}
 		}
 		if !found {

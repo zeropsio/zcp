@@ -3161,7 +3161,7 @@ func TestBrokeredGit_Relay_PushToGitHub_RefusedWithoutAskingHQ(t *testing.T) {
 					"zcp git: this push asked for ", "/acme/shop, which zcp git answers for reads only and never inside a push, so no token was asked for it",
 					"HQ alone does", "`zcp git appdev push origin <branch>`", `action="open-change"`,
 					"HQ puts the change's branch on GitHub and opens its pull request there — when GitHub already holds a branch of that name, continue it: fetch it by its GitHub address and merge FETCH_HEAD into your branch before the push to origin",
-					"GitHub's default branch moves only by a merge",
+					"GitHub's default branch and one its rules keep for pull requests move only by a merge: cut a branch of your own from its tip instead",
 					"Should origin itself still name GitHub — status's `checkoutOrigin` says so — develop's start points it at HQ",
 				} {
 					if !strings.Contains(run.stderr, want) {

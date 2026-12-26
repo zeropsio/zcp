@@ -1017,7 +1017,7 @@ func TestBuildAgentsMD_Container_AnAIFeatureRunsOnTheOrganizationsKey(t *testing
 			}
 			for _, want := range []string{
 				`zerops_env action="ai-key"`, "Never print, log or commit a key",
-				"If the person names an AI provider, build with that one and ask for its key with `zerops_env action=\"request\"`, never in the conversation",
+				"If the person names another AI provider, build with that one and ask for its key with `zerops_env action=\"request\"`, never in the conversation",
 				"never propose a provider yourself",
 			} {
 				if strings.Contains(out, want) != tc.want {

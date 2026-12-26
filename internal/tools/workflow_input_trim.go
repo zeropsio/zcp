@@ -21,7 +21,6 @@ var mateRefusedFields = []string{
 	"mergeStrategy",
 	"corePackage",
 	"skipBuildIntegration",
-	"runtimeScaling",
 	"existingProjectId",
 	"skipPipelineSetup",
 	"skipStageRecommendation",

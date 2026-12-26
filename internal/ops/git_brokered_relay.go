@@ -1156,7 +1156,7 @@ func gitHubPushRefused(host, repo string, mirror bool) string {
 		"Push the branch to origin, its repository in HQ (`zcp git %s push origin <branch>`), and open its change "+
 		"(`zerops_workflow action=\"open-change\" branch=\"<branch>\" title=\"<what it does>\"`): "+
 		"HQ puts the change's branch on GitHub and opens its pull request there — when GitHub already holds a branch of that name, continue it: fetch it by its GitHub address and merge FETCH_HEAD into your branch before the push to origin. "+
-		"GitHub's default branch moves only by a merge. "+
+		"GitHub's default branch and one its rules keep for pull requests move only by a merge: cut a branch of your own from its tip instead. "+
 		"Should origin itself still name GitHub — status's `checkoutOrigin` says so — develop's start points it at HQ: start develop, then push",
 		host)
 }
