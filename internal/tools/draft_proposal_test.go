@@ -46,7 +46,7 @@ func (l *hqLab) cacheByHand(branch string, steps ...[]string) {
 	ctx, clone := l.t.Context(), filepath.Join(l.t.TempDir(), "group")
 	l.hq.git(ctx, "", "clone", "-q", "-b", "main", l.hq.repoDir(labApp, hq.RecipeRepo), clone)
 	l.hq.git(ctx, clone, "checkout", "-q", "-b", branch)
-	main := l.hq.recipeFiles("main")
+	main, wrote := l.hq.recipeFiles("main"), map[string]string{}
 	for _, tiers := range steps {
 		for tier, path := range hq.RecipeTierPaths {
 			body := main[path]
@@ -58,10 +58,13 @@ func (l *hqLab) cacheByHand(branch string, steps ...[]string) {
 				l.t.Fatal(err)
 			}
 			// A rewrite of the same bytes is one the lab's listing sees only
-			// when the clock ticked since, so its key would differ by run.
-			if was, err := os.ReadFile(file); err == nil && string(was) == body {
+			// when the clock ticked since, so its key would differ by run. It
+			// asks what an earlier step wrote, never the disk: a replay's clone
+			// has no files.
+			if wrote[file] == body {
 				continue
 			}
+			wrote[file] = body
 			if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
 				l.t.Fatal(err)
 			}
