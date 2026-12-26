@@ -193,26 +193,23 @@ func (c descriptionCopy) servesDraft() bool {
 	return c.checkout == "" || c.atPushed
 }
 
-// readDescriptionCopy reads Git before a change operation reaches HQ. A
-// classic dev half holding another branch is no copy of the named branch;
-// with fromPushed (a describe: words need no working tree) the branch's
-// pushed head stands in for it, as one dev service moves between the Mate's
-// drafts and an older draft is described where it is no longer checked out.
-func readDescriptionCopy(ctx context.Context, deps ops.LeaseDeps, target changeTarget, named string, fromPushed bool) (descriptionCopy, error) {
-	ssh, stateDir := deps.SSH, deps.StateDir
+// descriptionCandidates are the copies that can hold target's work, by zcp's
+// own records: the lease or dev service the call named, else the branch's
+// leases, else the repository's dev services.
+func descriptionCandidates(stateDir string, target changeTarget, named string) ([]descriptionCopy, error) {
 	var candidates []descriptionCopy
 	switch {
 	case target.Lease != "":
 		candidates = append(candidates, descriptionCopy{
 			name: target.Lease, root: ops.LeaseWorkDir, lease: true,
-			pool: target.leasePool, acquiredAt: target.leaseAcquiredAt,
+			branch: target.Branch, pool: target.leasePool, acquiredAt: target.leaseAcquiredAt,
 		})
 	case named != "" && target.Pair != nil && !target.Pair.DevIsPool():
 		candidates = append(candidates, descriptionCopy{name: target.Pair.Hostname})
 	default:
 		leases, err := ops.LeaseBranches(stateDir)
 		if err != nil {
-			return descriptionCopy{}, fmt.Errorf("read the branch's leases: %w", err)
+			return nil, fmt.Errorf("read the branch's leases: %w", err)
 		}
 		for _, lease := range leases {
 			ref, placed := copyRepo(nil, &lease)
@@ -220,12 +217,12 @@ func readDescriptionCopy(ctx context.Context, deps ops.LeaseDeps, target changeT
 				(named != "" && target.Pair != nil && lease.Pool != target.Pair.Hostname) {
 				continue
 			}
-			candidates = append(candidates, descriptionCopy{name: lease.Alias, root: ops.LeaseWorkDir, lease: true, pool: lease.Pool, acquiredAt: lease.AcquiredAt})
+			candidates = append(candidates, descriptionCopy{name: lease.Alias, root: ops.LeaseWorkDir, branch: lease.Branch, lease: true, pool: lease.Pool, acquiredAt: lease.AcquiredAt})
 		}
 		if len(candidates) == 0 && named == "" {
 			metas, err := workflow.ListServiceMetas(stateDir)
 			if err != nil {
-				return descriptionCopy{}, fmt.Errorf("read the repository's dev services: %w", err)
+				return nil, fmt.Errorf("read the repository's dev services: %w", err)
 			}
 			for _, meta := range metas {
 				if hqPairWired(meta) && meta.HQ.AppID == target.AppID && meta.HQ.Repo == target.Repo && !meta.DevIsPool() {
@@ -233,6 +230,42 @@ func readDescriptionCopy(ctx context.Context, deps ops.LeaseDeps, target changeT
 				}
 			}
 		}
+	}
+	return candidates, nil
+}
+
+// handoverService is the copy a told handover call names for target's work,
+// where the open named the service named. Several copies stand as a
+// placeholder listing them, since zcp cannot tell which one the agent works
+// in; "" where no copy is known. route comes back in the copy where that is
+// one lease.
+func handoverService(stateDir string, target changeTarget, named string, route repoRoute) (string, repoRoute) {
+	copies, err := descriptionCandidates(stateDir, target, named)
+	switch {
+	case err != nil || len(copies) == 0:
+		return "", route
+	case len(copies) == 1 && copies[0].lease:
+		return copies[0].name, route.inLease(copies[0].name)
+	case len(copies) == 1:
+		return copies[0].name, route
+	}
+	names := make([]string, 0, len(copies))
+	for _, c := range copies {
+		names = append(names, c.name)
+	}
+	return "<" + strings.Join(names, " or ") + ", the copy with the work>", route
+}
+
+// readDescriptionCopy reads Git before a change operation reaches HQ. A
+// classic dev half holding another branch is no copy of the named branch;
+// with fromPushed (a describe: words need no working tree) the branch's
+// pushed head stands in for it, as one dev service moves between the Mate's
+// drafts and an older draft is described where it is no longer checked out.
+func readDescriptionCopy(ctx context.Context, deps ops.LeaseDeps, target changeTarget, named string, fromPushed bool) (descriptionCopy, error) {
+	ssh, stateDir := deps.SSH, deps.StateDir
+	candidates, err := descriptionCandidates(stateDir, target, named)
+	if err != nil {
+		return descriptionCopy{}, err
 	}
 	workcopy, err := uniqueDescriptionCopy(candidates)
 	if err != nil {
@@ -338,7 +371,17 @@ func missingLeaseDescriptionCopy(message, branch, pool string) error {
 
 func uniqueDescriptionCopy(candidates []descriptionCopy) (descriptionCopy, error) {
 	if len(candidates) > 1 {
-		return descriptionCopy{}, errors.New("several copies can hold these words: name the addressed lease or dev service")
+		names := make([]string, 0, len(candidates))
+		for _, c := range candidates {
+			name := c.name + " (dev service)"
+			if c.lease {
+				name = fmt.Sprintf("%s (pool %s, branch %q)", c.name, c.pool, c.branch)
+			}
+			names = append(names, name)
+		}
+		return descriptionCopy{}, platform.NewPlatformError(platform.ErrInvalidParameter,
+			"Several copies can hold these words: "+reposList(names)+". Nothing was written.",
+			fmt.Sprintf("Call again with service set to the copy you worked in, such as service=%q.", candidates[0].name))
 	}
 	if len(candidates) == 0 {
 		return descriptionCopy{}, nil
@@ -1387,7 +1430,7 @@ func workingNoteWords(name string, workcopy descriptionCopy, standing hq.ChangeS
 	if workcopy.dirty {
 		words += fmt.Sprintf(" %s holds uncommitted work.", workcopy.name)
 	}
-	return words + ` When the requested work is done, commit and push it, then hand over with ` + workflow.HandoverCall("", "", "") + `.`
+	return words + ` When the requested work is done, commit and push it, then hand over with ` + workflow.HandoverCall(workcopy.name, workcopy.branch, "") + `.`
 }
 
 // describedPick is the change a describe writes on: the one open-change

@@ -101,6 +101,7 @@ func handleOpenChange(
 	branch := target.Branch
 	place := repoDevHost(stateDir, target.AppID, target.Repo).readingCopy(classicCopyRead(ctx, ops.LeaseDeps{SSH: ssh, StateDir: stateDir}, rt), target.Repo)
 	route := changeRoute(stateDir, target, place)
+	handTo, route := handoverService(stateDir, target, input.Service, route)
 	var result changeOpenResult
 	result.Service, result.Parts = changeService(stateDir, target, input.Service, branch)
 	opening, unlock, err := holdOpenLease(ctx, stateDir, hqc, target, input.Service, rt.MateEnabled)
@@ -160,7 +161,7 @@ func handleOpenChange(
 		result.PullRequestURL = hqc.ChangeURL(target.AppID, h.Number)
 		result.Message = sentenceOf(handedWork(route, target.Repo, h)) + fmt.Sprintf(" It holds the work on %q, so nothing else was opened.", branch)
 		if workcopy == nil {
-			result.Message += ` Hand it over with ` + workflow.HandoverCall("", branch, "") + ` (markdown) once the requested work is committed and pushed; a describe-change without handover is a working note and moves nothing.`
+			result.Message += ` Hand it over with ` + workflow.HandoverCall(handTo, branch, "") + ` (markdown) once the requested work is committed and pushed; a describe-change without handover is a working note and moves nothing.`
 		}
 		result.Message += applicationOpenedWords(state) + mergeGuidanceOf(read).note()
 		unlock()
@@ -212,7 +213,7 @@ func handleOpenChange(
 	}
 	unlock()
 	learnSettled()
-	result.Message = openChangeWords(target, origin, route, handed, opened, lostNote, read, workcopy != nil)
+	result.Message = openChangeWords(target, origin, route, handTo, handed, opened, lostNote, read, workcopy != nil)
 	if workcopy != nil {
 		pick := changePick{Number: number, Branch: result.Branch, Title: opened.Change.Title, Name: openedChangeName(target, opened, &state), Created: opened.Created}
 		described, _, err := describeChange(ctx, httpClient, deps, rt, work, input, workcopy, &pick)
@@ -472,7 +473,8 @@ func openedChangeName(target changeTarget, opened hq.OpenedChange, state *hq.Mat
 
 // openChangeWords explains the opened or existing change and where its work
 // goes, with merge and production guidance from the read before the open.
-func openChangeWords(target changeTarget, origin string, route repoRoute, handed []hq.MateChange, opened hq.OpenedChange, lostNote string, read hq.MateRead, describing bool) string {
+// handTo is the service its handover call names (handoverService).
+func openChangeWords(target changeTarget, origin string, route repoRoute, handTo string, handed []hq.MateChange, opened hq.OpenedChange, lostNote string, read hq.MateRead, describing bool) string {
 	var state *hq.MateState
 	if heard, err := read.State(); err == nil {
 		state = &heard
@@ -485,14 +487,14 @@ func openChangeWords(target changeTarget, origin string, route repoRoute, handed
 		words := fmt.Sprintf("%s on %q now spans %s: this open added %q to it, so its one check covers the parts together and its one merge lands them in order.",
 			name, branch, reposList(opened.Change.RepoNames()), target.Repo)
 		if !describing {
-			words += fmt.Sprintf(" Push the work in %q to it (%s), never force-pushing, and hand the change over again with %s so it says what it does in every repository.", target.Repo, route.git("push origin "+branch), workflow.HandoverCall("", branch, ""))
+			words += fmt.Sprintf(" Push the work in %q to it (%s), never force-pushing, and hand the change over again with %s so it says what it does in every repository.", target.Repo, route.git("push origin "+branch), workflow.HandoverCall(handTo, branch, ""))
 		}
 		return lostNote + words + guide.note()
 	}
 	if !opened.Created {
 		words := fmt.Sprintf("%s on %q is already open: it stays.", name, branch)
 		if !describing {
-			words += fmt.Sprintf(" Push to it (%s), never force-pushing, and hand the new draft work over with %s once the push is ready.", route.git("push origin "+branch), workflow.HandoverCall("", branch, ""))
+			words += fmt.Sprintf(" Push to it (%s), never force-pushing, and hand the new draft work over with %s once the push is ready.", route.git("push origin "+branch), workflow.HandoverCall(handTo, branch, ""))
 		}
 		return lostNote + words + guide.note()
 	}
@@ -508,7 +510,7 @@ func openChangeWords(target changeTarget, origin string, route repoRoute, handed
 	if describing {
 		words += "."
 	} else {
-		words += fmt.Sprintf(": push the work there (%s) — never force-push — and once the requested work is committed and pushed, hand it over with %s (markdown).", route.git("push origin "+branch), workflow.HandoverCall("", branch, ""))
+		words += fmt.Sprintf(": push the work there (%s) — never force-push — and once the requested work is committed and pushed, hand it over with %s (markdown).", route.git("push origin "+branch), workflow.HandoverCall(handTo, branch, ""))
 	}
 	opens := ""
 	if state != nil {

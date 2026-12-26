@@ -106,7 +106,7 @@ func TestOpenChange_HCOpenWords_NamesTheDraftUntilAccept(t *testing.T) {
 			opened := hq.OpenedChange{Created: tc.created, Change: hq.Change{Number: 7, Branch: "feature", State: hq.ChangeOpen, Standing: tc.standing, Repos: []hq.ChangeRepo{{Repo: "web"}}}}
 			target := changeTarget{AppID: app, Repo: "web", Branch: "feature"}
 			state := hq.MateFacts{AppID: &app, Changes: tc.known}
-			if got := openChangeWords(target, "", repoRoute{}, nil, opened, "", hq.HeardMateRead(state), true); !strings.HasPrefix(got, tc.want) {
+			if got := openChangeWords(target, "", repoRoute{}, "", nil, opened, "", hq.HeardMateRead(state), true); !strings.HasPrefix(got, tc.want) {
 				t.Errorf("open answer = %q, want it to start with %q", got, tc.want)
 			}
 		})
@@ -402,6 +402,54 @@ func openTaskState(t *testing.T, repo, task string, start ...*topology.LeaseStar
 	}}
 	writeOpenTaskState(t, rt, "[]")
 	return dir, rt
+}
+
+// Two pools hold one branch of a repository: the call the open tells names the
+// copy the open was made from, and that copy is the one its describe reads.
+// witness: internal/tools/hq_change_open.go | handTo, route := handoverService(stateDir, target, input.Service, route) → handTo := ""
+// witness: internal/tools/hq_change_description.go | name = fmt.Sprintf("%s (pool %s, branch %q)", c.name, c.pool, c.branch) → name = c.name
+func TestOpenChange_HCOpenCopy_TheToldCallNamesTheCopy(t *testing.T) {
+	// non-parallel: openHQ reads the live identity before the supplied link.
+	for _, tc := range []struct{ name, service, told string }{
+		{"from a lease", "devpool-3", `service="devpool-3" branch="feature"`},
+		{"from the branch", "", `service="<devpool-3 or webpool-2, the copy with the work>" branch="feature"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, rt := openTaskState(t, openTaskRepo, "")
+			writeContractLeaseRecord(t, dir, "webpool", "svc-web", "c-web", 2, openTaskBranch, openTaskOrigin+"/git/org/app/"+openTaskRepo, "", &hq.RepoRef{AppID: "app", Repo: openTaskRepo})
+			doer := checkLogDoer(func(*http.Request) (*http.Response, error) {
+				return taskOpenAnswer(http.StatusOK, `{"change":{"number":7,"repos":[{"repo":"web"}],"branch":"feature","state":"open"},"created":true}`), nil
+			})
+			res, _, err := handleOpenChange(t.Context(), doer, ops.LeaseDeps{StateDir: dir}, rt, serverWork{}, WorkflowInput{Service: tc.service, Branch: openTaskBranch, Title: "The work"})
+			if err != nil || res.IsError {
+				t.Fatalf("open = %v, %v", res, err)
+			}
+			var answer changeOpenResult
+			if err := json.Unmarshal([]byte(resultText(t, res)), &answer); err != nil || !strings.Contains(answer.Message, tc.told) {
+				t.Fatalf("open says %q (%v), want its call to say %s", answer.Message, err, tc.told)
+			}
+			target, err := resolveChangeTarget(dir, changeAsk{Service: tc.service, Branch: openTaskBranch, Verb: "describe"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			copies, err := descriptionCandidates(dir, target, tc.service)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := uniqueDescriptionCopy(copies)
+			if tc.service != "" {
+				if err != nil || got.name != tc.service {
+					t.Fatalf("the told call reads copy %q, %v; want %s", got.name, err, tc.service)
+				}
+				return
+			}
+			for _, want := range []string{`devpool-3 (pool devpool, branch "feature")`, `webpool-2 (pool webpool, branch "feature")`} {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("refusal %v does not name %s", err, want)
+				}
+			}
+		})
+	}
 }
 
 // witness: internal/tools/hq_change_open.go | case "base_moved", "base_not_held": → case "base_moved":
@@ -758,7 +806,7 @@ func TestOpenChange_InARepositoryKeptOnGitHubThePullRequestIsHQs(t *testing.T) {
 		},
 		{
 			name:    "kept in HQ",
-			message: "Draft #1 is open in \"appdev\" for the branch \"fix-login\": push the work there (`zcp git appdev push origin fix-login`) — never force-push — and once the requested work is committed and pushed, hand it over with zerops_workflow action=\"describe-change\" handover=true branch=\"fix-login\" expectedHead=<the commit you pushed> try=[{setup, path, caption} of each page to open] description=\"…\" (markdown).",
+			message: "Draft #1 is open in \"appdev\" for the branch \"fix-login\": push the work there (`zcp git appdev push origin fix-login`) — never force-push — and once the requested work is committed and pushed, hand it over with zerops_workflow action=\"describe-change\" handover=true service=\"appdev\" branch=\"fix-login\" expectedHead=<the commit you pushed> try=[{setup, path, caption} of each page to open] description=\"…\" (markdown).",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
