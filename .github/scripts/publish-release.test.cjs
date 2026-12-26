@@ -27,9 +27,9 @@ if (verb === 'view') {
 if (verb === 'delete') delete state.releases[tag];
 if (verb === 'create') state.releases[tag] = 'draft';
 if (verb === 'upload') state.assets = rest.slice(1).filter(arg => arg.startsWith('./'));
-if (process.argv[2] === 'api') console.log(state.latest);
 if (verb === 'list') console.log(Object.keys(state.releases).filter(name => state.releases[name] === 'published').join('\\n'));
 if (verb === 'edit') {
+  if (state.failsAfterEdit) state.fails = state.failsAfterEdit;
   const newer = state.meanwhile?.shift();
   if (newer) { state.releases[newer] = 'published'; state.latest = newer; }
   if (has('--draft=false')) state.releases[tag] = 'published';
@@ -87,9 +87,12 @@ test('A version published while Latest is handed over gets it', t => {
   assert.equal(result.latest, 'v9.726.0');
 });
 
-test('A re-run finishes a handover of Latest that failed', t => {
-  const result = publish(t, 'v9.724.1', { releases: published('v9.724.1', 'v9.725.0'), latest: 'v9.724.1' });
-  assert.deepEqual([result.status, result.latest], [0, 'v9.725.0']);
+test('A handover of Latest that fails says how to finish it, and a re-run keeps the Latest a person chose', t => {
+  const failed = publish(t, 'v9.724.1', { releases: published('v9.724.0'), latest: 'v9.724.0', failsAfterEdit: 'list' });
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stdout, /::error::v9\.724\.1 is published.*gh release edit <newest version> --latest/);
+  const chosen = publish(t, 'v9.724.1', { releases: published('v9.724.1', 'v9.725.0'), latest: 'v9.724.1' });
+  assert.deepEqual([chosen.status, chosen.latest], [0, 'v9.724.1']);
 });
 
 test('A halted newer version, a pre-release, does not keep the next one from Latest', t => {
@@ -109,5 +112,5 @@ test('A re-run makes a draft again and leaves a published release as it is', t =
   const redone = publish(t, 'v9.725.0', { releases: { 'v9.725.0': 'draft' } });
   assert.deepEqual([redone.releases['v9.725.0'], redone.latest], ['published', 'v9.725.0']);
   const kept = publish(t, 'v9.724.0', { releases: published('v9.724.0', 'v9.725.0'), latest: 'v9.725.0' });
-  assert.deepEqual([kept.status, kept.releases['v9.724.0'], kept.latest], [0, 'published', 'v9.725.0']);
+  assert.deepEqual([kept.status, kept.calls, kept.latest], [0, ['view'], 'v9.725.0']);
 });

@@ -43,7 +43,7 @@ async function requireTests(github, repo, sha, digest, { wait = ms => new Promis
     const going = runs.find(item => item.status !== 'completed');
     if (!going && green.length) {
       throw new Error(`Tests of ${sha} did not test the knowledge corpus ${digest} of this release: ` +
-        `${green[0].html_url}. Release a newer commit of main, or re-run all jobs of these Tests and then of this release`);
+        `${green[0].html_url}. Release a newer commit of main`);
     }
     if (!going && runs.length) throw new Error(`Tests of ${sha} ended ${runs[0].conclusion}: ${runs[0].html_url}`);
     if (now() >= deadline) {

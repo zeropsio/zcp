@@ -59,7 +59,7 @@ async function witnessRange(github, repo, { ancestors, tags, branch, warn }) {
   try {
     tips = await pushTips(github, repo, branch);
   } catch (error) {
-    warn(`Every commit of the witness range counts as a push, because the pushes of ${branch} cannot be read: ${error.message}`);
+    warn(`Every commit of the witness range counts as a push, because the pushes of ${branch} cannot be read; if the check asks for a trailer nobody owes, re-run this job: ${error.message}`);
   }
   for (const sha of walked) {
     let push = true;
