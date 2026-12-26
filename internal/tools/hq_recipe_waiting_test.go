@@ -11,6 +11,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/recipe"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -201,11 +202,16 @@ func TestGroupRecipe_RPMootAdd_AProposalOfAPartThatIsGoneAddsNothing(t *testing.
 }
 
 // witness: internal/tools/hq_recipe_waiting.go | 	if len(read) == 0 { → 	if true {
-// witness: internal/tools/hq_recipe_waiting.go | strconv.Quote(bundle.GroupPromotedHostname(p.Host)) → strconv.Quote(p.Host)
+// witness: internal/tools/hq_recipe_waiting.go | 	return bundle.GroupPromotedHostname(p.Host) → 	return p.Host + bundle.GroupPromotedHostname("")
+// witness: internal/tools/hq_recipe_waiting.go | 	if gap.OwnNames { → 	if false {
+// witness: internal/tools/hq_recipe_waiting.go | 	if readsStageNames(refusal, parts) { → 	if false {
 // witness: internal/tools/hq_recipe_required.go | said.Renamed || readsStageNames(refusal, waiting) → said.Renamed
 func TestRecipeRequired_RPWaitRead_AReadOfAWaitingPartIsLeftAsItIs(t *testing.T) {
 	t.Parallel()
-	refusal := &bundle.TierClosureError{Recipe: "app", Reads: []string{`tier "Stage": runtime "app" builds setup "prod", whose WORKER names "worker"`}}
+	reads := func(gaps ...recipe.Gap) *bundle.TierClosureError {
+		return &bundle.TierClosureError{Recipe: "app", Gaps: gaps}
+	}
+	refusal := reads(recipe.Gap{Title: "Stage", Service: "worker"})
 	waiting := []recipeWaitingPart{{Host: "workerstage", Repo: "worker", Setup: "worker"}}
 	if step := recipeClosureStep(refusal, waiting); !strings.Contains(step, "Leave what reads it as it is") {
 		t.Errorf("step = %q, want the reading left for the setup's merge", step)
@@ -213,8 +219,16 @@ func TestRecipeRequired_RPWaitRead_AReadOfAWaitingPartIsLeftAsItIs(t *testing.T)
 	if step := recipeClosureStep(refusal, []recipeWaitingPart{{Host: "jobs"}}); strings.Contains(step, "Leave what reads it") {
 		t.Errorf("step = %q, want no word of a part nothing reads", step)
 	}
-	byStage := &bundle.TierClosureError{Recipe: "app", Reads: []string{`tier "Stage": runtime "app" builds setup "prod", whose WORKER names "workerstage"`}}
-	if step := recipeClosureStep(byStage, waiting); strings.Contains(step, "Leave what reads it") || !strings.Contains(step, "A part has another name in each environment") {
+	const another = "A part has another name in each environment"
+	ofMate, inStage := recipe.Gap{Title: "AI Agent", Service: "workerstage", OwnNames: true}, recipe.Gap{Title: "Stage", Service: "workerstage"}
+	if step := recipeClosureStep(reads(ofMate), waiting); !strings.Contains(step, "Leave what reads it as it is") || strings.Contains(step, another) {
+		t.Errorf("step = %q, want the Stage's own name left in the tier that keeps it", step)
+	}
+	if step := recipeClosureStep(reads(ofMate, inStage), waiting); !strings.Contains(step, "Leave what a dev pool reads as it is") || !strings.Contains(step, another) {
+		t.Errorf("step = %q, want the pool's reading left and the way out of the Stage setup's", step)
+	}
+	byStage := reads(inStage)
+	if step := recipeClosureStep(byStage, waiting); strings.Contains(step, "Leave what reads it") || !strings.Contains(step, another) {
 		t.Errorf("step = %q, want the way out of a Stage's name, which no merge makes right", step)
 	}
 }

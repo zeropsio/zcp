@@ -39,7 +39,7 @@ func (plan groupPlan) tierGaps(policy groupTierPolicy, reads []closureGap) []rec
 		gaps = append(gaps, recipe.Gap{
 			Path:  recipe.Tier{Index: policy.index, Title: policy.title}.ImportPath(),
 			Title: policy.title, Runtime: gap.reader.hostname, Service: gap.read.host, Read: gap.String(),
-			Renamed: gap.runsAs != "", TestMail: plan.catchesTestMail(gap.read.host),
+			Renamed: gap.runsAs != "", TestMail: plan.catchesTestMail(gap.read.host), OwnNames: policy.pairs,
 		})
 	}
 	return gaps
@@ -47,7 +47,7 @@ func (plan groupPlan) tierGaps(policy groupTierPolicy, reads []closureGap) []rec
 
 // closureRefusal is the refusal of a recipe whose tiers hold gaps.
 func closureRefusal(name string, gaps []recipe.Gap) *TierClosureError {
-	refusal := &TierClosureError{Recipe: name}
+	refusal := &TierClosureError{Recipe: name, Gaps: gaps}
 	for _, gap := range gaps {
 		refusal.Reads = append(refusal.Reads, fmt.Sprintf("tier %q: %s", gap.Title, gap.Read))
 		refusal.Renamed, refusal.TestMail = refusal.Renamed || gap.Renamed, refusal.TestMail || gap.TestMail

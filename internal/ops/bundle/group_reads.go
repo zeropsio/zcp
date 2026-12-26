@@ -11,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/zeropsio/zcp/internal/ops/wiring"
+	"github.com/zeropsio/zcp/internal/recipe"
 )
 
 // What a tier's runtimes read of the project's services.
@@ -269,6 +270,8 @@ func writtenValues(envs []ProjectEnvVar, promote func(string) string, mate mateA
 type TierClosureError struct {
 	Recipe string
 	Reads  []string
+	// Gaps are the same reads, each with its tier and service.
+	Gaps []recipe.Gap
 	// Renamed is set when a read names a part the tier runs under another name.
 	Renamed bool
 	// TestMail is set when a read names a test mail catcher.

@@ -4,6 +4,7 @@ package bundle
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -174,6 +175,9 @@ func TestBuildGroupRecipe_TierClosure_MateOwnRuntimesReadsNeverRefuse(t *testing
 // words — which stay the composer's, the reads it names among them: one per
 // tier, each naming the tier, the runtime, the setup, the variable and the
 // service. A refusal for anything else is not one.
+// Each read says whether its tier keeps the parts' own names, as only the AI
+// Agent tier does.
+// witness: internal/ops/bundle/group_gaps.go | OwnNames: policy.pairs → OwnNames: !policy.pairs
 func TestBuildGroupRecipe_TierClosure_RefusalIsATierClosureError(t *testing.T) {
 	t.Parallel()
 	plain := map[string]string{"NATS_PORT": "${broker_port}"}
@@ -192,6 +196,21 @@ func TestBuildGroupRecipe_TierClosure_RefusalIsATierClosureError(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), strings.Join(want, "; ")) || !strings.Contains(err.Error(), "or stop the setup reading it") {
 		t.Errorf("the refusal does not say the reads and the way out as the composer words them:\n%s", err)
+	}
+
+	orphan := map[string]string{"ORPHAN_URL": "http://orphan:3000"}
+	if _, _, err := BuildGroupRecipe(closureInputs(setupVars{name: "runnerdev", vars: orphan}, setupVars{name: "runnerprod", vars: orphan})); !errors.As(err, &unclosed) {
+		t.Fatalf("err = %v, want a *TierClosureError", err)
+	}
+	var titles []string
+	for _, gap := range unclosed.Gaps {
+		titles = append(titles, gap.Title)
+		if gap.Service != "orphan" || gap.OwnNames != (gap.Title == "AI Agent") {
+			t.Errorf("gap = %+v, want orphan read, under the parts' own names in the AI Agent tier only", gap)
+		}
+	}
+	if titles = slices.Compact(titles); strings.Join(titles, ", ") != "AI Agent, Stage, Small Production" {
+		t.Errorf("tiers with the read = %q, want each", titles)
 	}
 
 	other := closureInputs(setupVars{name: "runnerdev", vars: plain}, setupVars{name: "runnerprod", vars: plain})

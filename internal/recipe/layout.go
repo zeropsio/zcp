@@ -145,10 +145,11 @@ type DevValue struct {
 // Gap is a runtime of a tier whose setup reads a service the tier does not
 // carry: the tier's import file and title, the runtime and the service by
 // hostname, the read in the composer's words, whether the tier runs that
-// service under another name, and whether it only catches test mail.
+// service under another name, and whether it only catches test mail. OwnNames
+// is a tier that runs each part under its name in this project.
 type Gap struct {
 	Path, Title, Runtime, Service, Read string
-	Renamed, TestMail                   bool
+	Renamed, TestMail, OwnNames         bool
 }
 
 // HeldTier is a tier the composer does not propose (Layout.HeldBack): its

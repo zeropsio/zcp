@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
+	"github.com/zeropsio/zcp/internal/recipe"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -218,28 +218,38 @@ func recipeWaitingHost(parts []recipeWaitingPart, host string) string {
 
 // recipeWaitingReads is what a recipe refused for reading a part left out
 // (bundle.TierClosureError) adds to its step: the reading is right, and ends
-// waiting with the part. "" when it reads none of parts by the name every
-// environment runs it under.
+// waiting with the part. "" when it reads none of parts by the name the tier
+// runs it under.
 func recipeWaitingReads(refusal *bundle.TierClosureError, parts []recipeWaitingPart) string {
 	read := slices.DeleteFunc(slices.Clone(parts), func(p recipeWaitingPart) bool {
-		return !slices.ContainsFunc(refusal.Reads, func(line string) bool {
-			return strings.Contains(line, "names "+strconv.Quote(bundle.GroupPromotedHostname(p.Host)))
-		})
+		return !slices.ContainsFunc(refusal.Gaps, func(gap recipe.Gap) bool { return gap.Service == nameInTier(p, gap) })
 	})
 	if len(read) == 0 {
 		return ""
+	}
+	if readsStageNames(refusal, parts) {
+		return " Leave what a dev pool reads as it is: " + recipeWaitingLine(read) + "."
 	}
 	return " Leave what reads it as it is: " + recipeWaitingLine(read) + ", and the recipe is proposed then."
 }
 
 // readsStageNames reports whether refusal reads one of parts by its Stage's own
-// name, which no environment has: that reading is refused after the merge too.
+// name in a tier that gives it another: that reading is refused after the merge
+// too.
 func readsStageNames(refusal *bundle.TierClosureError, parts []recipeWaitingPart) bool {
 	return slices.ContainsFunc(parts, func(p recipeWaitingPart) bool {
-		return bundle.GroupPromotedHostname(p.Host) != p.Host && slices.ContainsFunc(refusal.Reads, func(line string) bool {
-			return strings.Contains(line, "names "+strconv.Quote(p.Host))
+		return slices.ContainsFunc(refusal.Gaps, func(gap recipe.Gap) bool {
+			return gap.Service == p.Host && nameInTier(p, gap) != p.Host
 		})
 	})
+}
+
+// nameInTier is the name gap's tier runs p's Stage under.
+func nameInTier(p recipeWaitingPart, gap recipe.Gap) string {
+	if gap.OwnNames {
+		return p.Host
+	}
+	return bundle.GroupPromotedHostname(p.Host)
 }
 
 // recipeMootAddition is the Mate's open proposal adding only services that
