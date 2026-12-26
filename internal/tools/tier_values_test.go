@@ -175,6 +175,7 @@ type gainsAtRestart struct {
 }
 
 func (c gainsAtRestart) RestartService(ctx context.Context, id string) (*platform.Process, error) {
+	synctest.Wait() // the pass's other stages have ended
 	if err := gainedIn(c.stateDir).add([]string{"shopstage"}); err != nil {
 		return nil, err
 	}

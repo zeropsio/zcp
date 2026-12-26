@@ -128,11 +128,9 @@ func (v *tierValues) try(ctx context.Context, d devGitDeps, hqc hq.Client, servi
 // started since, in zcp's state directory: it stands before the value is
 // stored, so neither a lost answer nor zcp's end loses their restart.
 type gainedStages struct {
+	mu   sync.Mutex
 	path string
 }
-
-// gainedMu guards the record, which the pass and a stand-up write at once.
-var gainedMu sync.Mutex
 
 func gainedIn(stateDir string) *gainedStages {
 	return &gainedStages{path: filepath.Join(stateDir, "preview-gained.json")}
@@ -152,15 +150,15 @@ func (g *gainedStages) names() []string {
 }
 
 func (g *gainedStages) has(name string) bool {
-	gainedMu.Lock()
-	defer gainedMu.Unlock()
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	return slices.Contains(g.names(), name)
 }
 
 // add records names.
 func (g *gainedStages) add(names []string) error {
-	gainedMu.Lock()
-	defer gainedMu.Unlock()
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	held := g.names()
 	all := slices.Clone(held)
 	for _, name := range names {
@@ -176,8 +174,8 @@ func (g *gainedStages) add(names []string) error {
 
 // drop takes name, started since, off the record.
 func (g *gainedStages) drop(name string) error {
-	gainedMu.Lock()
-	defer gainedMu.Unlock()
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	held := g.names()
 	if !slices.Contains(held, name) {
 		return nil
