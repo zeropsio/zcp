@@ -530,6 +530,7 @@
       }
     },
     "state.change.unaccepted": {
+      "acceptKept": false,
       "asks": false,
       "authorUserId": "alice",
       "branch": "feature",
@@ -575,6 +576,7 @@
       "updatedAt": "2026-11-28T12:00:00Z"
     },
     "state.change.queued": {
+      "acceptKept": false,
       "asks": false,
       "authorUserId": "alice",
       "branch": "feature",
@@ -679,6 +681,7 @@
       }
     },
     "state.change.building": {
+      "acceptKept": false,
       "asks": false,
       "authorUserId": "alice",
       "branch": "feature",
@@ -793,6 +796,7 @@
       }
     },
     "state.change.accepted": {
+      "acceptKept": false,
       "acceptedVersion": 1,
       "asks": false,
       "authorUserId": "alice",
@@ -840,6 +844,7 @@
       "updatedAt": "2026-11-28T12:00:00Z"
     },
     "state.change.diverged": {
+      "acceptKept": false,
       "acceptedVersion": 1,
       "asks": false,
       "authorUserId": "alice",
@@ -1234,6 +1239,7 @@
       }
     },
     "state.change.pushed-by-person": {
+      "acceptKept": false,
       "asks": false,
       "authorUserId": "alice",
       "branch": "both",
@@ -1394,6 +1400,7 @@
       }
     },
     "state.change.pushed-by-person.described": {
+      "acceptKept": true,
       "asks": false,
       "authorUserId": "alice",
       "branch": "both",
@@ -1478,6 +1485,7 @@
       "updatedAt": "2026-11-28T12:00:00Z"
     },
     "state.change.setup-wait": {
+      "acceptKept": false,
       "asks": false,
       "authorUserId": "alice",
       "branch": "mate/10",
@@ -1847,6 +1855,7 @@
       }
     },
     "state.change.recipe-invalid": {
+      "acceptKept": false,
       "asks": false,
       "authorUserId": null,
       "branch": "setup",
