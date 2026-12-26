@@ -311,13 +311,18 @@ var errVariablesUnlisted = errors.New("HQ's variable keys do not list the place"
 
 // placeVariables is one place of HQ's `variables` answer
 // (zeropsio/mate-hq:spec/observe.md): the project's own (ServiceID and Name
-// nil) or a service's, with its keys and those of them that are empty, never a
-// value. An HQ before that list sends none.
+// nil) or a service's, with its keys and those of them that are empty or that a
+// person said stay empty, never a value. An HQ before a list sends none.
 type placeVariables struct {
 	ServiceID *string  `json:"serviceId"`
 	Name      *string  `json:"name"`
 	Keys      []string `json:"keys"`
 	Empty     []string `json:"empty"`
+	LeftEmpty []string `json:"leftEmpty"`
+}
+
+func (p placeVariables) held() bundle.HeldKeys {
+	return bundle.HeldKeys{Keys: p.Keys, Empty: p.Empty, LeftEmpty: p.LeftEmpty}
 }
 
 func (a observedApp) variables(ctx context.Context, projectID string) ([]placeVariables, error) {
@@ -340,7 +345,7 @@ func (a observedApp) VariableKeys(ctx context.Context, projectID, serviceID stri
 	}
 	for _, place := range places {
 		if place.ServiceID == nil && serviceID == "" || place.ServiceID != nil && *place.ServiceID == serviceID {
-			return bundle.HeldKeys{Keys: place.Keys, Empty: place.Empty}, nil
+			return place.held(), nil
 		}
 	}
 	return bundle.HeldKeys{}, errVariablesUnlisted
@@ -359,7 +364,7 @@ func (a observedApp) KeysByName(ctx context.Context, projectID string) (map[stri
 		if place.Name != nil {
 			name = *place.Name
 		}
-		keys[name] = bundle.HeldKeys{Keys: place.Keys, Empty: place.Empty}
+		keys[name] = place.held()
 	}
 	return keys, nil
 }

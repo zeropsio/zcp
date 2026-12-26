@@ -147,11 +147,11 @@ func TestProposeSecretAsk_RefusesWhatIsNotThere(t *testing.T) {
 // TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody: a card's answer would replace
 // the value the environment runs on, so a key it holds opens none; names that
 // could not be read ask as if it were not held.
-// witness: internal/ops/secret_ask.go | err == nil && held { → err != nil && held {
+// witness: internal/ops/secret_ask.go | err == nil && held.holds { → err != nil && held.holds {
 // witness: internal/ops/secret_ask.go | src.VariableKeys(ctx, projectID, services[i].ID); → src.VariableKeys(ctx, projectID, "");
 // witness: internal/ops/bundle/group_env.go | !hasKey(held[place].Empty, key) → !(false && hasKey(held[place].Empty, key))
 // witness: internal/ops/bundle/group_env.go | if hasKey(held[host].Keys, key) { → if hasKey(held[host].Keys, key) && !hasKey(held[host].Empty, key) {
-// witness: internal/ops/secret_ask.go | names[""], err = src.VariableKeys(ctx, projectID, ""); → _, err = src.VariableKeys(ctx, projectID, "");
+// witness: internal/ops/secret_ask.go | names[""] = shared → _ = shared
 func TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody(t *testing.T) {
 	t.Parallel()
 	project := SecretAskInput{Project: "production", Scope: "project", Key: "AUTH_SECRET", Reason: "r"}
@@ -187,6 +187,26 @@ func TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody(t *testing.T) {
 			t.Errorf("%s: %q, want a Shared key said to be one the service reads", tt.name, got.NextActions)
 		} else if ofShared == strings.Contains(got.NextActions, "change it themselves") && tt.held {
 			t.Errorf("%s: %q, want a Shared value other services read left alone", tt.name, got.NextActions)
+		}
+	}
+}
+
+// witness: internal/ops/secret_ask.go | if held.leftEmpty { → if false {
+// witness: internal/ops/bundle/group_env.go | return lists && hasKey(held[place].LeftEmpty, key) → return lists && place == host && hasKey(held[place].LeftEmpty, key)
+func TestProposeSecretAsk_SALeftEmpty_TheAgentHearsNoValueComes(t *testing.T) {
+	t.Parallel()
+	for name, in := range map[string]SecretAskInput{
+		"the project's":           {Project: "production", Scope: "project", Key: "AUTH_SECRET", Reason: "r"},
+		"Shared, which api reads": {Project: "production", Scope: "service", Service: "api", Key: "AUTH_SECRET", Reason: "r"},
+	} {
+		app := newTestApp()
+		app.keys, app.leftEmpty = map[string][]string{"pProd": {"AUTH_SECRET"}}, map[string][]string{"pProd": {"auth_secret"}}
+		got, err := ProposeSecretAsk(context.Background(), app, in)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got.Requested != nil || !strings.Contains(got.NextActions, "left AUTH_SECRET empty in Production on purpose, so nobody was asked") {
+			t.Errorf("%s: %+v, want nobody asked and the value said to be left empty", name, got)
 		}
 	}
 }

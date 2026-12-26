@@ -244,7 +244,9 @@ project's; in the stage or production `--environment` names, as HQ observes it, 
 own project. In a stage or production a Shared value meets a service's ask too, since the service reads it. An empty plain variable a person can write is no value: it is not held, while an empty line of a service's `zerops.yaml` is. `--replace` marks an ask for a new value over a held one of the Mate's own: held is then a value
 written since the ask. It writes nothing.
 
-- Exit 0 answers `{"held":true}` or `{"held":false}`.
+- Exit 0 answers `{"held":true}` or `{"held":false}`. In a stage or production `"leftEmpty":true` beside
+  `"held":true` says a person said the variable stays empty there (a release or a Stage's "Leave empty"): the ask is
+  over, and the agent hears that no value comes.
 - Exit 1 answers `{"error":"…","code":"…"}` for bad usage or a place that could not be read, which is
   never "not held".
 

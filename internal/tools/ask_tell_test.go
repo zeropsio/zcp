@@ -25,7 +25,9 @@ import (
 // witness: internal/ops/vault_ask.go | _ = rewriteVaultAsk(stateDir, req, now) → _ = ForgetVaultAsk(stateDir, req)
 // witness: internal/tools/env_request.go | ops.MarkVaultAskAnswered(options.stateDir, req, recorded) → _ = ops.ForgetVaultAsk(options.stateDir, req)
 // witness: internal/tools/ask_tell.go | return AskHeldResult{}, errVariablesUnlisted → return AskHeldResult{}, nil
-// witness: internal/tools/app_propose.go | keys[name] = bundle.HeldKeys{Keys: place.Keys, Empty: place.Empty} → keys[name] = bundle.HeldKeys{Keys: place.Keys}
+// witness: internal/tools/app_propose.go | keys[name] = place.held() → keys[name] = bundle.HeldKeys{Keys: place.Keys}
+// witness: internal/tools/app_propose.go | Empty: p.Empty, LeftEmpty: p.LeftEmpty} → Empty: p.Empty}
+// witness: internal/tools/ask_tell.go | LeftEmpty: held && bundle.EnvironmentLeftEmpty( → LeftEmpty: false && bundle.EnvironmentLeftEmpty(
 // witness: internal/tools/ask_tell.go | bundle.EnvironmentHolds(places, asked.Service, asked.Key) → bundle.EnvironmentHolds(map[string]bundle.HeldKeys{asked.Service: places[asked.Service]}, asked.Service, asked.Key)
 func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
 	const key = "KIOSK_GOOGLE_CLIENT_ID"
@@ -51,6 +53,7 @@ func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
 		{"an environment service's", AskedValue{Key: "DATABASE_PASSWORD", Service: "api", Environment: "P_PROD"}, true, false},
 		{"a Shared one the service reads too", AskedValue{Key: "LOG_LEVEL", Service: "api", Environment: "P_PROD"}, true, false},
 		{"an environment's with no value", AskedValue{Key: "mail_key", Environment: "P_PROD"}, false, false},
+		{"one a person said stays empty", AskedValue{Key: "blank_key", Service: "api", Environment: "P_PROD"}, true, false},
 		{"neither the service's nor Shared", AskedValue{Key: "OTHER", Service: "api", Environment: "P_PROD"}, false, false},
 		{"a key too long for its own label", AskedValue{Key: "OTHER_" + strings.Repeat("LONG_", 13) + "KEY"}, false, false},
 		{"a service not listed", AskedValue{Key: "LOG_LEVEL", Service: "web", Environment: "P_PROD"}, false, true},
@@ -58,6 +61,9 @@ func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
 		got, err := AskHeld(t.Context(), deps, tt.asked)
 		if got.Held != tt.held || (err != nil) != tt.fails {
 			t.Errorf("%s = %+v, %v; want held %t, failing %t", tt.name, got, err, tt.held, tt.fails)
+		}
+		if leftEmpty := tt.asked.Key == "blank_key"; got.LeftEmpty != leftEmpty {
+			t.Errorf("%s = %+v; want left empty %t", tt.name, got, leftEmpty)
 		}
 	}
 	old := *replaced

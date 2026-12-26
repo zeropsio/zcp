@@ -176,48 +176,60 @@ func ProposeSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*S
 	}
 	ask.NotRunning = notRunning
 	ask.Generate = generate
-	if held, shared, err := environmentHolds(ctx, src, env.ProjectID, hostname, key); err == nil && held {
-		return &SecretAskResult{AlreadySet: &ask, NextActions: secretHeldWords(ask, shared)}, nil
+	if held, err := environmentHolds(ctx, src, env.ProjectID, hostname, key); err == nil && held.holds {
+		return &SecretAskResult{AlreadySet: &ask, NextActions: secretHeldWords(ask, held)}, nil
 	}
 	return &SecretAskResult{Requested: &ask, NextActions: secretAskWords(ask)}, nil
 }
 
+// heldThere is how an environment holds a key: at all, among its Shared
+// variables, and with no value because a person said so.
+type heldThere struct{ holds, shared, leftEmpty bool }
+
 // environmentHolds reports whether the environment projectID holds a value under key for the
 // service hostname, or for the project with "" (bundle.EnvironmentHolds). The
 // service's own keys are read first: one found there settles it.
-func environmentHolds(ctx context.Context, src AppSource, projectID, hostname, key string) (held, shared bool, err error) {
+func environmentHolds(ctx context.Context, src AppSource, projectID, hostname, key string) (heldThere, error) {
 	names := map[string]bundle.HeldKeys{}
+	found := func() heldThere {
+		holds, shared := bundle.EnvironmentHolds(names, hostname, key)
+		return heldThere{holds, shared, bundle.EnvironmentLeftEmpty(names, hostname, key)}
+	}
 	if hostname != "" {
 		services, err := src.Services(ctx, projectID)
 		if err != nil {
-			return false, false, err
+			return heldThere{}, err
 		}
 		i := slices.IndexFunc(services, func(s platform.ServiceStack) bool { return s.Name == hostname })
 		if i < 0 {
-			return false, false, invalid(fmt.Sprintf("no service %q there", hostname), "")
+			return heldThere{}, invalid(fmt.Sprintf("no service %q there", hostname), "")
 		}
 		if names[hostname], err = src.VariableKeys(ctx, projectID, services[i].ID); err != nil {
-			return false, false, err
+			return heldThere{}, err
 		}
 		if _, own := bundle.EnvironmentLists(names, hostname, key); own {
-			held, _ := bundle.EnvironmentHolds(names, hostname, key)
-			return held, false, nil
+			return found(), nil
 		}
 	}
-	if names[""], err = src.VariableKeys(ctx, projectID, ""); err != nil {
-		return false, false, err
+	shared, err := src.VariableKeys(ctx, projectID, "")
+	if err != nil {
+		return heldThere{}, err
 	}
-	held, shared = bundle.EnvironmentHolds(names, hostname, key)
-	return held, shared, nil
+	names[""] = shared
+	return found(), nil
 }
 
 // secretHeldWords: nothing was asked, since the environment holds the key,
-// among its Shared variables with shared.
-func secretHeldWords(ask SecretAsk, shared bool) string {
+// among its Shared variables with shared, or a person said it stays empty.
+func secretHeldWords(ask SecretAsk, held heldThere) string {
+	if held.leftEmpty {
+		return fmt.Sprintf("A person left %s empty in %s on purpose, so nobody was asked: it has no value there. Make the code work without one; "+
+			"where it cannot, tell the person why, and that they add it themselves in %s's variables in Zerops.", ask.Key, ask.Environment.Name, ask.Environment.Name)
+	}
 	declared, wrong := "", fmt.Sprintf("If that value is wrong, tell the person which one and why, and that they change it themselves in %s's variables in Zerops. ", ask.Environment.Name)
 	switch {
 	case ask.Scope != EnvRequestScopeService:
-	case shared:
+	case held.shared:
 		declared = fmt.Sprintf("It is a Shared variable there, which %s reads too. ", ask.ServiceHostname)
 		wrong = fmt.Sprintf("If %s needs another value than that, tell the person why, and that they add %s on the service %s itself in Zerops and leave the Shared one, which other services may read. ", ask.ServiceHostname, ask.Key, ask.ServiceHostname)
 	default:

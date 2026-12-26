@@ -553,8 +553,9 @@ func UnsetStep(tier recipe.Tier, mate string, held []map[string]HeldKeys) string
 }
 
 // HeldKeys are the keys of the variables one place holds, never a value.
-// Empty are those of them that stand there with no value.
-type HeldKeys struct{ Keys, Empty []string }
+// Empty are those of them that stand there with no value, LeftEmpty those a
+// person said stay so: none of Empty, and nobody is asked for them.
+type HeldKeys struct{ Keys, Empty, LeftEmpty []string }
 
 // EnvironmentHolds reports whether an environment holds a value under key for
 // its service host, or for its project with "": the service's own, or a Shared
@@ -564,6 +565,13 @@ type HeldKeys struct{ Keys, Empty []string }
 func EnvironmentHolds(held map[string]HeldKeys, host, key string) (holds, shared bool) {
 	place, lists := EnvironmentLists(held, host, key)
 	return lists && !hasKey(held[place].Empty, key), lists && place != host
+}
+
+// EnvironmentLeftEmpty reports whether what the service host reads under key,
+// or its project with "", stands there with no value because a person said so.
+func EnvironmentLeftEmpty(held map[string]HeldKeys, host, key string) bool {
+	place, lists := EnvironmentLists(held, host, key)
+	return lists && hasKey(held[place].LeftEmpty, key)
 }
 
 // EnvironmentLists reports the place whose key the service host reads, "" for

@@ -26,7 +26,9 @@ type testApp struct {
 	read     []string
 	keys     map[string][]string
 	empty    map[string][]string
-	keysErr  error
+	// leftEmpty are those a person said stay empty.
+	leftEmpty map[string][]string
+	keysErr   error
 }
 
 func (a *testApp) Environments(context.Context) (AppEnvironments, error) {
@@ -41,7 +43,7 @@ func (a *testApp) VariableKeys(_ context.Context, projectID, serviceID string) (
 		return bundle.HeldKeys{}, a.keysErr
 	}
 	place := cmp.Or(serviceID, projectID)
-	return bundle.HeldKeys{Keys: a.keys[place], Empty: a.empty[place]}, nil
+	return bundle.HeldKeys{Keys: a.keys[place], Empty: a.empty[place], LeftEmpty: a.leftEmpty[place]}, nil
 }
 
 func (a *testApp) Services(_ context.Context, projectID string) ([]platform.ServiceStack, error) {

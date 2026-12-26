@@ -39,8 +39,11 @@ func (a AskedValue) request() *ops.EnvRequestResult {
 }
 
 // AskHeldResult answers whether the asked value is there, never the value.
+// LeftEmpty is one of a stage or production nobody is asked for since a person
+// said it stays empty.
 type AskHeldResult struct {
-	Held bool `json:"held"`
+	Held      bool `json:"held"`
+	LeftEmpty bool `json:"leftEmpty,omitempty"`
 }
 
 // AskHeld answers the Mate server's question whether an open ask's value has
@@ -58,7 +61,7 @@ func AskHeld(ctx context.Context, deps AskDeps, asked AskedValue) (AskHeldResult
 			return AskHeldResult{}, errVariablesUnlisted
 		}
 		held, _ := bundle.EnvironmentHolds(places, asked.Service, asked.Key)
-		return AskHeldResult{Held: held}, nil
+		return AskHeldResult{Held: held, LeftEmpty: held && bundle.EnvironmentLeftEmpty(places, asked.Service, asked.Key)}, nil
 	}
 	now, err := ops.EnvRequest(ctx, deps.Client, deps.RT.ProjectID, ops.EnvRequestInput{
 		Hostname: asked.Service, Project: asked.Service == "", Key: asked.Key, Label: "Asked value", Why: "whether it is set",
