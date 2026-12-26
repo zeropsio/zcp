@@ -28,6 +28,7 @@ import (
 //  5. NAME is `<host>_<KEY>` of a service in the project → that service's
 //     value.
 //  6. Nothing → the default of `${NAME:-default}`, else the literal `${NAME}`.
+//     A variable that exists empty is something: it gives its empty value.
 
 // EnvRefKind classifies one `${NAME}` reference of a run entry.
 type EnvRefKind int

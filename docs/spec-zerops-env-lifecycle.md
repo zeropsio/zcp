@@ -93,7 +93,7 @@ A process has its service's own vault values by their names, so ZCP asks for no 
 | `${app_hostname}`, `${host_KEY}` | that service's value |
 | `KEY: ${KEY}`, also with a default or a modifier | the **literal** `${KEY}` — for a Shared key too — and every other entry of S referencing `KEY` gets the literal as well |
 | `${NAME}` nothing provides | the literal `${NAME}` |
-| `${NAME:-default}` | the value of `NAME`, or the default if nothing provides it |
+| `${NAME:-default}` | the value of `NAME`, or the default if nothing provides it; a `NAME` that exists with an empty value gives that empty value, **not** the default `[LIVE 2026-12-26]` |
 | `${NAME\|upper}`, `${NAME:-default\|upper}` | the same, changed by each modifier in order (`topology.EnvRef.Modify`) |
 
 - **Build** `[LIVE 2026-10-07]`: in `build.envVariables`, `${SHARED}` resolves; S's **own** vault value `${OWN}` does NOT (literal) — the build runs in a separate container.
