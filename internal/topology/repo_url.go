@@ -125,6 +125,19 @@ func RepoIdentity(remote string) string {
 	return CanonicalRepoURL(u.String())
 }
 
+// publicGitHosts are the hosts an import's buildFromGit can clone from
+// without a credential.
+var publicGitHosts = map[string]bool{"github.com": true, "gitlab.com": true}
+
+// IsPublicGitHost reports a repository URL on a public git host.
+func IsPublicGitHost(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	return publicGitHosts[strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")]
+}
+
 // SameRepoURL reports whether two addresses name the same repository: equal
 // in canonical form (CanonicalRepoURL) but for case, which hosts like GitHub
 // ignore in the host, owner and name.

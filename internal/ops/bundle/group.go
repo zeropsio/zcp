@@ -676,6 +676,51 @@ func setupRunBase(body, setup string) (base, runOS string) {
 	return base, runOS
 }
 
+// PublicBuildSetup picks the setup of a public repository's zerops.yaml that
+// built a running service: the one named like its hostname, which the platform
+// takes by itself, else the only one, else the only one whose run.base is the
+// service's type. known is false where none of them tells it, or the body
+// declares none.
+func PublicBuildSetup(body, hostname, serviceType string) (setup string, declared []string, known bool) {
+	declared, _ = setupNamesInZeropsYAML(body)
+	if slices.Contains(declared, hostname) {
+		return hostname, declared, true
+	}
+	if len(declared) == 1 {
+		return declared[0], declared, true
+	}
+	var typed []string
+	for _, name := range declared {
+		if base, runOS := setupRunBase(body, name); runBaseIsType(base, runOS, serviceType) {
+			typed = append(typed, name)
+		}
+	}
+	if len(typed) != 1 {
+		return "", declared, false
+	}
+	return typed[0], declared, true
+}
+
+// runBaseIsType reports whether a setup of run.base, and of the deprecated
+// run.os, runs on a live service of serviceType, as the platform spells it: on
+// the OS the setup names, any where it names none, and of its version, any
+// where it names none — `static` runs on `alpine/static@1.0`.
+func runBaseIsType(base, runOS, serviceType string) bool {
+	bare := func(typ string) (osName, name, version string) {
+		osName = topology.OSPrefix(typ)
+		name, version, _ = strings.Cut(strings.TrimPrefix(typ, osName+"/"), "@")
+		return osName, name, version
+	}
+	osName, name, version := bare(strings.TrimSpace(base))
+	if osName == "" {
+		osName = strings.ToLower(strings.TrimSpace(runOS))
+	}
+	liveOS, liveName, liveVersion := bare(serviceType)
+	return name != "" && name == liveName &&
+		(osName == "" || liveOS == "" || osName == liveOS) &&
+		(version == "" || version == "latest" || version == liveVersion)
+}
+
 // groupPartSetups names the setup of each of a runtime's parts, in Stages
 // order: a pair with one stage or none has one part, whose setup
 // groupStageSetup names; a pair of several takes each stage's recorded

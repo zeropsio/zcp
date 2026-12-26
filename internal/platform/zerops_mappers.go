@@ -225,12 +225,8 @@ func mapActiveAppVersion(av *output.GetAppVersion) *ActiveAppVersionDigest {
 			GitURL:     av.PublicGitSource.GitUrl.String(),
 			BranchName: av.PublicGitSource.BranchName.String(),
 		}
-		if explicit, ok := av.PublicGitSource.ExplicitSetup.Get(); ok {
-			b := explicit.Native()
-			out.PublicGitSourceExplicitSet = &b
-		}
 	}
-	if out.ID == "" && out.GithubIntegrationSetup == "" && out.PublicGitSourceExplicitSet == nil && out.PublicGitSource == nil {
+	if out.ID == "" && out.GithubIntegrationSetup == "" && out.PublicGitSource == nil {
 		return nil
 	}
 	return out

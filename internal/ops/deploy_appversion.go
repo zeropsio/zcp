@@ -224,6 +224,11 @@ func rawZeropsYamlURL(gitURL, branch string) (string, error) {
 // host (cascade step 3). Package var so tests stub the network.
 var rawGitYamlFetcher = defaultRawGitYamlFetcher
 
+// errRawYamlAbsent is a public git host's answer that the repository serves
+// no zerops.yaml at the branch — the file, the branch or the repository is
+// not there — as opposed to a host that did not answer.
+var errRawYamlAbsent = errors.New("no zerops.yaml there")
+
 func defaultRawGitYamlFetcher(ctx context.Context, rawURL string) (string, error) {
 	const maxBytes = 1 << 20
 	timeoutCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -237,6 +242,9 @@ func defaultRawGitYamlFetcher(ctx context.Context, rawURL string) (string, error
 		return "", fmt.Errorf("raw git fetch: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return "", fmt.Errorf("raw git fetch: HTTP %d: %w", resp.StatusCode, errRawYamlAbsent)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("raw git fetch: HTTP %d", resp.StatusCode)
 	}

@@ -110,9 +110,8 @@ type ServiceStack struct {
 //
 // Plan: plans/setup-name-local-canonical-2026-05-27.md §SDK surface.
 type ActiveAppVersionDigest struct {
-	ID                         string `json:"id,omitempty"`
-	GithubIntegrationSetup     string `json:"githubIntegrationSetup,omitempty"`
-	PublicGitSourceExplicitSet *bool  `json:"publicGitSourceExplicitSetup,omitempty"`
+	ID                     string `json:"id,omitempty"`
+	GithubIntegrationSetup string `json:"githubIntegrationSetup,omitempty"`
 	// Name is the name its deploy gave the version, "" for a version without
 	// one; nil when the read does not tell it.
 	Name            *string              `json:"name,omitempty"`

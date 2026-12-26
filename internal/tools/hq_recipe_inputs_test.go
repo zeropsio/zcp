@@ -29,12 +29,10 @@ func liveRuntime(id, name, typ string) platform.ServiceStack {
 // publicBuildRuntime is a runtime whose active version an import built from a
 // public repository.
 func publicBuildRuntime(id, name, typ, gitURL string) platform.ServiceStack {
-	explicit := false
 	svc := liveRuntime(id, name, typ)
 	svc.ActiveAppVersion = &platform.ActiveAppVersionDigest{
 		ID: "av-" + name, Source: "GIT", Built: true,
-		PublicGitSource:            &platform.AppVersionGitSource{GitURL: gitURL, BranchName: "main"},
-		PublicGitSourceExplicitSet: &explicit,
+		PublicGitSource: &platform.AppVersionGitSource{GitURL: gitURL, BranchName: "main"},
 	}
 	return svc
 }

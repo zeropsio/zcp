@@ -46,7 +46,7 @@ services:
 
 // witness: internal/ops/import_tier.go | var tierCodeKeys = []string{"buildFromGit", "zeropsSetup", "startWithoutCode"} → var tierCodeKeys = []string{"startWithoutCode"}
 // witness: internal/ops/import_tier.go | header == "" && strings.Contains(string(content), "<@") → false
-// witness: internal/ops/import_tier.go | !IsPublicGitHost(build) { → !IsPublicGitHost(build) || true {
+// witness: internal/ops/import_tier.go | !topology.IsPublicGitHost(build) { → !topology.IsPublicGitHost(build) || true {
 func TestTierServicesImport_IMTierPart_TheTiersEntriesWithoutTheirBuild(t *testing.T) {
 	t.Parallel()
 	public, err := TierServicesImport(tierWithParts, []string{"mailpit"})

@@ -2460,6 +2460,13 @@ How zcp does it:
   its subdomain, its service variables and `sshIsolation` admitting the composing zcp service; its
   comment names `main`'s setup named after the pool. The composer warns once per pair so written,
   naming the pair, its pools and the repository. Otherwise the pair is written as it runs.
+  A utility's entry names the setup of its public repository that built it. The platform returns none
+  and builds the one named after the hostname where an entry names none, so the composer reads that
+  repository's zerops.yaml on its default branch, which a tier builds (`ops.ReadPublicBuildSetup`): the setup named after the hostname, else the
+  only one, else the only one whose `run.base` is the service's type. Where none of these tells it, or
+  the repository serves no zerops.yaml, the entry names no setup, with a warning; a git host that does
+  not answer stops the pass. A utility is no part of the app, setup or not (`bundle.HeldRuntimes`):
+  only a Draft that names it brings it.
   A utility that is a Mate's own dev tooling — a mail catcher, a database admin UI, by its
   hostname or its repository's name (`recipe-<tool>` and `<tool>-app` too) — stays on the AI Agent tier; Stage and Small Production
   leave it out and say so, and a variable naming it is there for a person to set (*A value naming a

@@ -231,6 +231,22 @@ func TestRecipeNewParts_NPAgentTier_APartOnlyTheAIAgentTierHoldsIsNew(t *testing
 	}
 }
 
+// A Draft alone brings a utility into the tiers.
+//
+// witness: internal/ops/bundle/group_parts.go | if private || topology.IsPublicGitHost(repo) { → if private {
+func TestRecipeNewParts_NPUtility_AUtilityWithASetupIsNoPart(t *testing.T) {
+	t.Parallel()
+	tiers := newPartsTiers(false)
+	want := tiers.newParts()
+	for i := range tiers.composed {
+		tiers.composed[i].Body += "\n" + tierEntry("imgproxy", "alpine@3.21", "https://github.com/zerops-recipe-apps/static-hello-world-app", "prod")
+	}
+
+	if got := tiers.newParts(); len(want) == 0 || !slices.Equal(got, want) {
+		t.Errorf("new parts = %+v beside an image proxy, want %+v", got, want)
+	}
+}
+
 // witness: internal/tools/hq_recipe_parts.go | case !carried: → case !carried && part.setup == "":
 func TestPlanRecipeService_NPHandWritten_ATierPeopleWroteStaysAsWritten(t *testing.T) {
 	t.Parallel()

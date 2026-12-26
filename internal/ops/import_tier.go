@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // tierCodeKeys are the keys that give a tier's runtime its build. A Mate's
@@ -19,19 +19,6 @@ import (
 // platform cannot clone the application's repositories in HQ, so its pool
 // and stage are imported without them, as a new Mate's birth imports a stage.
 var tierCodeKeys = []string{"buildFromGit", "zeropsSetup", "startWithoutCode"}
-
-// publicGitHosts are the hosts an import's buildFromGit can clone from
-// without a credential.
-var publicGitHosts = map[string]bool{"github.com": true, "gitlab.com": true}
-
-// IsPublicGitHost reports a repository URL on a public git host.
-func IsPublicGitHost(raw string) bool {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil {
-		return false
-	}
-	return publicGitHosts[strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")]
-}
 
 // TierServicesImport is the import of the named services from an
 // application's tier as its text reads (docs/spec-mate.md §2.8b B-2): each
@@ -57,7 +44,7 @@ func TierServicesImport(tierYAML string, hostnames []string) (string, error) {
 		if !slices.Contains(hostnames, hostname) || slices.Contains(found, hostname) {
 			continue
 		}
-		if build, _ := entry["buildFromGit"].(string); !IsPublicGitHost(build) {
+		if build, _ := entry["buildFromGit"].(string); !topology.IsPublicGitHost(build) {
 			for _, key := range tierCodeKeys {
 				delete(entry, key)
 			}

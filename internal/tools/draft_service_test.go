@@ -190,6 +190,46 @@ func TestDraftValues_DVUtilityStage_AnImageProxyTravelsWithItsAddressAsADatabase
 	}
 }
 
+// The platform builds a service whose entry names no setup from the one named
+// like its hostname, which a repository of ours that declares `prod` and
+// `dev` does not have.
+//
+// witness: internal/tools/hq_recipe_inputs.go | SetupName:        setup.Name, → SetupName:        "",
+func TestDraftValues_DVUtilitySetup_AnImageProxyTravelsWithTheSetupThatBuiltIt(t *testing.T) {
+	t.Parallel()
+	requireGitForLab(t)
+	const repo = "https://github.com/zerops-recipe-apps/static-hello-world-app"
+	for _, tt := range []struct{ name, serviceType, setup string }{
+		{"the setup of its type", "alpine/static@1.0", "prod"},
+		{"the other setup of its type", "ubuntu/nodejs@24", "dev"},
+		{"no setup of its type", "go@1", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			lab, _ := newPartsLab(t)
+			client := recipeReconcileClient(publicBuildRuntime("svc-imgproxy", "imgproxy", tt.serviceType, repo)).
+				WithProjectEnv([]platform.ProjectEnvVar{{Key: "IMAGES_URL", Content: "http://imgproxy:8080", Type: platform.ProjectEnvUser}})
+			lab.pushBranch("words", map[string]string{"images.js": "resize(process.env.IMAGES_URL)\n"})
+			if _, text, isError := lab.openChangeFrom("words", "Resize the pictures"); isError {
+				t.Fatal(text)
+			}
+
+			answer := lab.handOverWith(client)
+
+			for _, tier := range []string{hq.RecipeTierMate, hq.RecipeTierStage} {
+				body := lab.hq.recipeFiles("words")[hq.RecipeTierPaths[tier]]
+				_, entry, _ := strings.Cut(body, "- hostname: imgproxy\n")
+				entry, _, _ = strings.Cut(entry, "\n\n")
+				_, setup, _ := strings.Cut(entry, "zeropsSetup: ")
+				setup, _, _ = strings.Cut(setup, "\n")
+				if !strings.Contains(entry, "buildFromGit: "+repo) || setup != tt.setup || !strings.Contains(body, "imgproxy:8080") {
+					t.Errorf("%s: want the image proxy built with %q beside its address (said %q):\n%s", tier, tt.setup, answer.Message, body)
+				}
+			}
+		})
+	}
+}
+
 // The trailer names a service without its tier, so one somebody added to Stage
 // is told from the one zcp added to the AI Agent tier.
 //

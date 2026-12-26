@@ -58,7 +58,7 @@ func tierServices(tierYAML string) (managed, utilities []string, err error) {
 	for _, svc := range doc.Services {
 		build, _ := svc.BuildFromGit.(string)
 		switch host := strings.TrimSpace(svc.Hostname); {
-		case ops.IsPublicGitHost(build):
+		case topology.IsPublicGitHost(build):
 			utilities = append(utilities, host)
 		case svc.BuildFromGit == nil && topology.IsManagedService(svc.Type) && !topology.IsLocalStorageType(svc.Type):
 			managed = append(managed, host)

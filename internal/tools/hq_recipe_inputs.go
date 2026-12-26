@@ -259,14 +259,11 @@ func groupRecipeOtherServices(ctx context.Context, client platform.Client, servi
 			// (groupRecipeWaits): a pair is never a utility.
 			continue
 		default:
-			utility, utilityWarnings, err := groupRecipeUtility(ctx, client, svc, stateDir)
+			utilityWarnings, err := groupRecipeUtility(ctx, client, svc, stateDir, inputs)
 			if err != nil {
 				return nil, err
 			}
 			warnings = append(warnings, utilityWarnings...)
-			if utility != nil {
-				inputs.Utilities = append(inputs.Utilities, *utility)
-			}
 		}
 	}
 	return warnings, nil
@@ -875,35 +872,47 @@ func groupRecipeManaged(ctx context.Context, client platform.Client, svc ops.Ser
 	return entry, warnings, nil
 }
 
-// groupRecipeUtility reads a standalone runtime: a utility when its active
-// version was built from a public repository, left out and said otherwise.
-func groupRecipeUtility(ctx context.Context, client platform.Client, svc ops.ServiceInfo, stateDir string) (*bundle.GroupUtility, []string, error) {
+// groupRecipeUtility gives inputs a standalone runtime: a utility when its
+// active version was built from a public repository, left out and said
+// otherwise. A setup nothing tells is said, and the entry names none.
+func groupRecipeUtility(ctx context.Context, client platform.Client, svc ops.ServiceInfo, stateDir string, inputs *bundle.GroupRecipeInputs) ([]string, error) {
 	shape, err := ops.FetchServiceShape(ctx, client, svc.ServiceID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("could not read where %s is built from: %w", svc.Hostname, err)
+		return nil, fmt.Errorf("could not read where %s is built from: %w", svc.Hostname, err)
 	}
-	if !ops.IsPublicGitHost(shape.PublicGitURL) {
-		return nil, []string{fmt.Sprintf(
+	if !topology.IsPublicGitHost(shape.PublicGitURL) {
+		return []string{fmt.Sprintf(
 			"runtime %q is not in the recipe: it has no repository in HQ yet and was not built from a public one", svc.Hostname)}, nil
 	}
 	envs, err := groupRecipeServiceEnvs(ctx, client, svc, stateDir)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
+	}
+	setup, err := ops.ReadPublicBuildSetup(ctx, shape, svc.Hostname, svc.Type)
+	if err != nil {
+		return nil, fmt.Errorf("could not read which setup %s is built with: %w", svc.Hostname, err)
 	}
 	var warnings []string
-	if shape.ExplicitSetup {
+	switch {
+	case len(setup.Unknown) > 0:
 		warnings = append(warnings, fmt.Sprintf(
-			"utility %q was built with a zeropsSetup the platform does not return, so the tiers name none and the platform builds the setup named %q",
+			"utility %q: its repository %s declares the setups %s, none named %q, and nothing tells which one built it, so the tiers name none and its build fails in another environment — import it under the name of its setup",
+			svc.Hostname, topology.RepoIdentity(shape.PublicGitURL), strings.Join(setup.Unknown, ", "), svc.Hostname))
+	case setup.Unread:
+		warnings = append(warnings, fmt.Sprintf(
+			"utility %q: no zerops.yaml was found in its public repository, so the tiers name no setup and the platform builds the one named %q",
 			svc.Hostname, svc.Hostname))
 	}
-	return &bundle.GroupUtility{
+	inputs.Utilities = append(inputs.Utilities, bundle.GroupUtility{
 		Hostname:         svc.Hostname,
 		ServiceType:      svc.Type,
 		BuildFromGit:     shape.PublicGitURL,
+		SetupName:        setup.Name,
 		SubdomainEnabled: svc.SubdomainEnabled,
 		Scaling:          shape.Scaling,
 		ServiceEnvs:      envs,
-	}, warnings, nil
+	})
+	return warnings, nil
 }
 
 // firstNonEmptySetup picks the first setup-block name that is there. The

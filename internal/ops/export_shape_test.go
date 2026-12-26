@@ -13,7 +13,6 @@ import (
 // and — for a runtime built from a public repository — that repository.
 func TestFetchServiceShape(t *testing.T) {
 	t.Parallel()
-	explicit := true
 	tests := []struct {
 		name string
 		svc  platform.ServiceStack
@@ -30,9 +29,8 @@ func TestFetchServiceShape(t *testing.T) {
 			name: "a runtime built from a public repository",
 			svc: platform.ServiceStack{ID: "mailpit", ActiveAppVersion: &platform.ActiveAppVersionDigest{
 				ID: "av1", PublicGitSource: &platform.AppVersionGitSource{GitURL: "https://github.com/zerops-recipe-apps/mailpit-app", BranchName: "main"},
-				PublicGitSourceExplicitSet: &explicit,
 			}},
-			want: ServiceShape{PublicGitURL: "https://github.com/zerops-recipe-apps/mailpit-app", ExplicitSetup: true},
+			want: ServiceShape{PublicGitURL: "https://github.com/zerops-recipe-apps/mailpit-app", AppVersionID: "av1"},
 		},
 		{
 			name: "no active version, no scale read",
@@ -48,7 +46,7 @@ func TestFetchServiceShape(t *testing.T) {
 			if err != nil {
 				t.Fatalf("FetchServiceShape: %v", err)
 			}
-			if got.Profile != tt.want.Profile || got.PublicGitURL != tt.want.PublicGitURL || got.ExplicitSetup != tt.want.ExplicitSetup {
+			if got.Profile != tt.want.Profile || got.PublicGitURL != tt.want.PublicGitURL || got.AppVersionID != tt.want.AppVersionID {
 				t.Errorf("shape = %+v, want %+v", got, tt.want)
 			}
 			if (got.Scaling == nil) != (tt.want.Scaling == nil) || (got.Scaling != nil && *got.Scaling != *tt.want.Scaling) {

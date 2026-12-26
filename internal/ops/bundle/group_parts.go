@@ -39,8 +39,8 @@ func HeldRuntimes(body string, place func(repoURL string) string) []HeldRuntime 
 			continue
 		}
 		repo, private := publicRepoURL(repo)
-		if private {
-			continue
+		if private || topology.IsPublicGitHost(repo) {
+			continue // a public repository's service is a utility, no part of the app
 		}
 		held = append(held, HeldRuntime{Hostname: host, RepoURL: place(repo), SetupName: setup})
 	}

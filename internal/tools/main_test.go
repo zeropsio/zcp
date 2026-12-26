@@ -1,16 +1,20 @@
 package tools
 
 import (
+	"context"
 	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/testgit"
 )
 
@@ -24,6 +28,7 @@ import (
 //   - GIT_SSL_CAINFO: zcp's own git against a fake HQ trusts its
 //     certificate, one fixed certificate for every httptest TLS server.
 //   - ZCP_STATUS_FILE: no case writes the machine's own Mate status file.
+//   - a public repository's zerops.yaml is read from publicRepositoryYAML.
 //   - the step-4c session-auth loop tries twice without a pause.
 //
 // zcp runs its own binary for some work (`zcp git <alias>` as the git relay,
@@ -43,6 +48,20 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	os.Exit(code)
+}
+
+// publicRepositoryYAML is the zerops.yaml of a public repository the package's
+// tests build from: one setup named like the repository without its `-app`
+// and hyphens, or the `prod` and `dev` most of our recipes' applications declare.
+func publicRepositoryYAML(_ context.Context, rawURL string) (string, error) {
+	if _, err := url.Parse(rawURL); err != nil {
+		return "", err
+	}
+	name := strings.ReplaceAll(strings.TrimSuffix(path.Base(strings.TrimSuffix(rawURL, "/HEAD/zerops.yaml")), "-app"), "-", "")
+	if name == "statichelloworld" {
+		return "zerops:\n  - setup: prod\n    run:\n      base: static\n  - setup: dev\n    run:\n      base: nodejs@24\n      os: ubuntu\n", nil
+	}
+	return "zerops:\n  - setup: " + name + "\n    run:\n      base: alpine@3.21\n", nil
 }
 
 func runPackageTests(m *testing.M) (int, error) {
@@ -65,5 +84,6 @@ func runPackageTests(m *testing.M) (int, error) {
 		return 0, err
 	}
 	gitPushSessionAuthAttempts, gitPushSessionAuthDelay = 2, 0
+	defer ops.OverridePublicBuildYamlForTest(publicRepositoryYAML)()
 	return testgit.Run(m), nil
 }

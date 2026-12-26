@@ -63,9 +63,8 @@ type ServiceShape struct {
 	// PublicGitURL is the public repository an import's buildFromGit built
 	// the active version from, "" for any other origin.
 	PublicGitURL string
-	// ExplicitSetup reports that the build named its zeropsSetup — which
-	// the platform does not return — rather than defaulting to the hostname.
-	ExplicitSetup bool
+	// AppVersionID is the active version the build made.
+	AppVersionID string
 }
 
 // FetchServiceShape reads a service's ServiceShape.
@@ -77,7 +76,7 @@ func FetchServiceShape(ctx context.Context, client platform.Client, serviceID st
 	shape := ServiceShape{Scaling: scalingFromStack(detail), Profile: detail.Profile, ProfileOverrides: detail.ProfileOverrides}
 	if av := detail.ActiveAppVersion; av != nil && av.PublicGitSource != nil {
 		shape.PublicGitURL = strings.TrimSpace(av.PublicGitSource.GitURL)
-		shape.ExplicitSetup = av.PublicGitSourceExplicitSet != nil && *av.PublicGitSourceExplicitSet
+		shape.AppVersionID = av.ID
 	}
 	return shape, nil
 }
