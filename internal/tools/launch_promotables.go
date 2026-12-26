@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -47,6 +48,10 @@ type resolvedLaunchRuntime struct {
 	// someone's lease among them — reads the pool's service env. "" for a
 	// pool-keyed pair with no stage, which the gate refuses before any read.
 	RuntimeHostname string
+	// StageHostname is the stage the call named of a pair with several: what
+	// runs in production is that stage's type, variables and scale. "" for
+	// every other pair.
+	StageHostname string
 }
 
 // promotableHostnameSuffixes is the canonical list of mode suffixes
@@ -144,9 +149,13 @@ func resolveLaunchRuntimes(stateDir string, input WorkflowInput) []resolvedLaunc
 			}
 			runtimeHost = stage.Hostname
 		}
+		stageHost := ""
+		if stage, ok := meta.StageFor(p.Hostname); ok && len(meta.Stages) > 1 {
+			stageHost = stage.Hostname
+		}
 		prodHost := strings.TrimSpace(p.ProdHostname)
 		if prodHost == "" {
-			prodHost = derivePromotedProdHostname(runtimeHost)
+			prodHost = derivePromotedProdHostname(cmp.Or(stageHost, runtimeHost))
 		}
 		setupName, setupProvenance := resolveLaunchSetupName(p, workflowOverride, meta)
 		out = append(out, resolvedLaunchRuntime{
@@ -157,6 +166,7 @@ func resolveLaunchRuntimes(stateDir string, input WorkflowInput) []resolvedLaunc
 			SetupProvenance: setupProvenance,
 			DevIsPool:       meta.DevIsPool(),
 			RuntimeHostname: runtimeHost,
+			StageHostname:   stageHost,
 		})
 	}
 	return out
@@ -208,7 +218,7 @@ func resolveLaunchSetupName(p LaunchPromotableInput, workflowOverride string, me
 		stage, ok := meta.StageFor(p.Hostname)
 		// ProdSetupName is one for the pair: with several stages it may be
 		// another stage's.
-		if ok && launchesStage(meta) && len(meta.Stages) > 1 && stage.SetupName != "" {
+		if ok && len(meta.Stages) > 1 && stage.SetupName != "" {
 			return stage.SetupName, setupProvenanceStageSetup
 		}
 		if meta.ProdSetupName != "" {

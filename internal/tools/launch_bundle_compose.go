@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -74,7 +75,7 @@ func composeLaunchBundleInputs(
 		if check == nil || check.MetaRemoteURL == "" {
 			return bundle.LaunchBundleInputs{}, nil, fmt.Errorf("composeLaunchBundleInputs: runtime %q has empty gate-validated RepoURL — gate must run before compose", r.PushHostname)
 		}
-		runtimeHost := launchRuntimeHost(r)
+		runtimeHost := cmp.Or(r.StageHostname, launchRuntimeHost(r))
 		runtimeSvc := findRuntimeServiceByHostname(discover, runtimeHost)
 		if runtimeSvc == nil {
 			return bundle.LaunchBundleInputs{}, nil, fmt.Errorf("composeLaunchBundleInputs: runtime %q not found in source-project discover output", runtimeHost)

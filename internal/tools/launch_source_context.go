@@ -273,9 +273,9 @@ func normalizeTargetServiceForLaunch(stateDir, targetService string) string {
 	if err != nil || meta == nil {
 		return targetService
 	}
-	// Where the stage itself is launched its name stays: the key would launch
-	// the first stage for any other.
-	if isStageOf(meta, targetService) && !launchesStage(meta) {
+	// Where the stage itself is launched, or is one of several, its name stays:
+	// the key would launch the first stage for any other.
+	if isStageOf(meta, targetService) && !launchesStage(meta) && len(meta.Stages) == 1 {
 		return meta.Hostname
 	}
 	return targetService

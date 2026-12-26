@@ -71,7 +71,7 @@ func TestLaunchFromLaptop_LSLaptop_TheLinkedStageIsLaunched(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/launch_source_context.go | !launchesStage(meta) → true
+// witness: internal/tools/launch_source_context.go | !launchesStage(meta) && len(meta.Stages) == 1 → true
 func TestLaunchFromLaptop_LSLaptopStages_TheNamedStageIsLaunched(t *testing.T) {
 	client := pLP3MockClient().WithServices([]platform.ServiceStack{launchService("app", "nodejs@22"), launchService("worker", "python@3.12")})
 	stages := func(m *workflow.ServiceMeta) { m.Stages = []topology.StageRef{{Hostname: "app"}, {Hostname: "worker"}} }
@@ -83,7 +83,7 @@ func TestLaunchFromLaptop_LSLaptopStages_TheNamedStageIsLaunched(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/launch_promotables.go | ok && launchesStage(meta) && len(meta.Stages) > 1 → false
+// witness: internal/tools/launch_promotables.go | ok && len(meta.Stages) > 1 && stage.SetupName → false && stage.SetupName
 func TestLaunchFromLaptop_LSLaptopRecorded_AnotherStagesRecordedSetupIsNotUsed(t *testing.T) {
 	client := pLP3MockClient().WithServices([]platform.ServiceStack{launchService("app", "nodejs@22"), launchService("worker", "python@3.12")})
 	launched := func(m *workflow.ServiceMeta) {
@@ -177,5 +177,29 @@ func TestLaptopPush_LSLaptopSetup_ThePushOfTheProjectRecordsNoSetup(t *testing.T
 		if meta, err := workflow.FindServiceMeta(stateDir, "myproject"); err != nil || meta.PrimarySetupName != own {
 			t.Errorf("setup after the push = %q, %v, want %q", meta.PrimarySetupName, err, own)
 		}
+	}
+}
+
+// witness: internal/tools/launch_bundle_compose.go | cmp.Or(r.StageHostname, launchRuntimeHost(r)) → cmp.Or(launchRuntimeHost(r), r.StageHostname)
+// witness: internal/tools/launch_promotables.go | derivePromotedProdHostname(cmp.Or(stageHost, runtimeHost)) → derivePromotedProdHostname(cmp.Or(runtimeHost, stageHost))
+func TestLaunchFromDevPair_LSNamedStage_TheNamedStageIsLaunched(t *testing.T) {
+	stateDir := t.TempDir()
+	installLaunchGateReady(t, stateDir, "appdev", canonicalLaunchTestRemoteURL, func(m *workflow.ServiceMeta) {
+		m.Mode = topology.PlanModeStandard
+		m.Stages = []topology.StageRef{{Hostname: "appstage"}, {Hostname: "jobsstage"}}
+	})
+	client := pLP3MockClient().WithServices([]platform.ServiceStack{
+		launchService("appdev", "nodejs@22"), launchService("appstage", "nodejs@22"), launchService("jobsstage", "python@3.12"),
+	})
+	input := pLP3CompleteInput()
+	input.TargetService = "jobsstage"
+
+	result, _, err := handleLaunchProduction(t.Context(), "source-project-id", client, nil, nil, input, stateDir, pLP3ContainerRuntime(), pLP3SSHFrozen(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := extractText(result)
+	if !strings.Contains(text, "ready-to-launch") || !strings.Contains(text, `"hostname":"jobs","type":"python@3.12","role":"runtime"`) {
+		t.Errorf("production is not made from the named stage:\n%s", text)
 	}
 }
