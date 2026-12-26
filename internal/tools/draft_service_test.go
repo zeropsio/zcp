@@ -580,6 +580,7 @@ func TestGroupRecipe_DVToSet_APersonIsAskedForMainsValuesAlone(t *testing.T) {
 // witness: internal/tools/hq_recipe_respect.go | recipe.File{Path: path, Body: body}), nil → recipe.File{Path: path, Body: body}) || true, nil
 func TestDraftValues_DVInherited_AProposalAPersonWroteInIsLeftAsItIs(t *testing.T) {
 	t.Parallel()
+	requireGitForLab(t)
 	stage := hq.RecipeTierPaths[hq.RecipeTierStage]
 	for _, tc := range []struct {
 		name string
