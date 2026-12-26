@@ -170,7 +170,15 @@ func recipeChangeIsZcps(ctx context.Context, comp groupRecipeComposition, number
 			return false, err
 		}
 	}
-	return true, nil
+	removed, err := comp.scratch.Removed(ctx, comp.main, head)
+	if err != nil {
+		return false, err
+	}
+	// Whether zcp or a person took a proposed file out, the change does not say: it is left as theirs.
+	return !slices.ContainsFunc(removed, func(path string) bool {
+		_, back := now[path]
+		return !back
+	}), nil
 }
 
 // recipeFileIsZcps is whether path as head holds it is zcp's: a tier by its

@@ -279,6 +279,20 @@ func (s *Scratch) CommitsSince(ctx context.Context, main, rev string) ([]BranchC
 	return commits, nil
 }
 
+// Removed is each file a commit of rev's history that main's does not hold
+// took out, one there again included.
+func (s *Scratch) Removed(ctx context.Context, main, rev string) ([]string, error) {
+	args := []string{"log", "-z", "--format=", "--name-only", "--no-renames", "--diff-filter=D", rev}
+	if main != unborn {
+		args = append(args, "^"+main)
+	}
+	out, err := s.gitRaw(ctx, s.env, nil, args...)
+	if err != nil {
+		return nil, err
+	}
+	return strings.FieldsFunc(out, func(r rune) bool { return r == 0 || r == '\n' }), nil
+}
+
 // Line is a line of a file, without the space around it.
 type Line struct{ File, Text string }
 

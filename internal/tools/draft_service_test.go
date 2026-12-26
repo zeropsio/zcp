@@ -577,6 +577,7 @@ func TestGroupRecipe_DVToSet_APersonIsAskedForMainsValuesAlone(t *testing.T) {
 }
 
 // witness: internal/tools/hq_recipe_respect.go | _, kept := now[path]; !kept { → _, kept := now[path]; !kept && false {
+// witness: internal/tools/hq_recipe_respect.go | return !back → return !back && false
 // witness: internal/tools/hq_recipe_respect.go | recipe.File{Path: path, Body: body}), nil → recipe.File{Path: path, Body: body}) || true, nil
 func TestDraftValues_DVInherited_AProposalAPersonWroteInIsLeftAsItIs(t *testing.T) {
 	t.Parallel()
@@ -625,6 +626,20 @@ func TestDraftValues_DVInherited_AProposalAPersonWroteInIsLeftAsItIs(t *testing.
 			}
 		})
 	}
+
+	t.Run("a tier the proposal adds, taken out", func(t *testing.T) {
+		t.Parallel()
+		lab := newRecipeLab(t)
+		branch := recipeBranch(lab.mustPropose(lab.mock))
+		lab.commitAs([2]string{"Person", "person@example.invalid"}, branch, map[string]string{stage: ""})
+		lab.inheritRecipeChanges()
+
+		outcome := lab.proposeRecipe(recipeReconcileClient(labCache()))
+
+		if _, back := lab.hq.recipeFiles(branch)[stage]; back {
+			t.Errorf("zcp puts the tier a person took out back (said %q)", outcome.Line)
+		}
+	})
 
 	// The Mate's agent commits with zcp's own identity.
 	for who, as := range map[string][2]string{

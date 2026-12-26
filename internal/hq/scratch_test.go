@@ -525,6 +525,19 @@ func TestScratch_SCBranchReads_MessagesAndNames(t *testing.T) {
 	if none, err := scratch.CommitsSince(ctx, head, head); err != nil || len(none) != 0 {
 		t.Errorf("CommitsSince of itself = %q, %v", none, err)
 	}
+	without, err := scratch.TreeWith(ctx, head, nil, "ř.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cut, err := scratch.Commit(ctx, CommitSpec{Tree: without, Parents: []string{head}, Message: "cut", Name: "Mate", Email: "mate@example.invalid"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, since := range []string{main, unborn} {
+		if removed, err := scratch.Removed(ctx, since, cut); err != nil || !slices.Equal(removed, []string{"ř.yaml"}) {
+			t.Errorf("Removed since %q = %q, %v", since, removed, err)
+		}
+	}
 	naming, err := scratch.Naming(ctx, head, []string{"API_URL", "TOKEN", "NOBODY"})
 	if err != nil || len(naming) != 2 || !maps.Equal(naming["API_URL"], map[Line]bool{{"src/a b.ts", "use(API_URL, API_URL)"}: true, {"src/a b.ts", "API_URL"}: true}) || !maps.Equal(naming["TOKEN"], map[Line]bool{{"ř.yaml", "API_URL_OLD: ${TOKEN}"}: true}) {
 		t.Errorf("Naming = %v, %v", naming, err)

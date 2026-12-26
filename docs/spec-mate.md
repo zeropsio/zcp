@@ -6198,7 +6198,9 @@ container.
   Mate that is gone — is zcp's while a zcp wrote every file it changes beyond its merge base with main
   (`Scratch.MergeBase`): a tier carries an intact zcp mark (any Mate's), another file reads word for word as zcp composes it,
   and one main already holds as it is counts for either. A file added, a README reworded, by a person
-  or the Mate's agent, or a tier taken out makes it theirs, and so does a README in an older zcp's words
+  or the Mate's agent, or a tier taken out, one the change itself added included (`Scratch.Removed`), makes it theirs. So does a
+  file zcp itself took out of its proposal, and a README in the words of an older zcp, of the application's former name or of
+  another set of tiers
   (`TestDraftValues_DVInherited_AProposalAPersonWroteInIsLeftAsItIs`). It is recorded from then on; a
   record that cannot be written leaves the change read as someone else's, which pushes nothing over
   anything. Their edit lands by HQ's rule as they leave it, and a tier it edited is no tier of
