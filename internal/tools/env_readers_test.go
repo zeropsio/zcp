@@ -102,6 +102,13 @@ func TestEnvChange_RestartsOnlyReaders(t *testing.T) {
 			wantWarn:      []string{"zcp"},
 		},
 		{
+			name:        "envIsolation is read by the platform and needs no line in zerops.yaml",
+			args:        map[string]any{"action": "set", "project": true, "variables": []any{"envIsolation=service"}},
+			wantReaders: map[string][]string{"envIsolation": nil},
+			wantNext:    []string{"envIsolation is read by the platform itself", "needs no line in zerops.yaml"},
+			rejectNext:  "run.envVariables",
+		},
+		{
 			name:        "a Shared key nothing references restarts nothing and names who has it by name",
 			args:        map[string]any{"action": "set", "project": true, "variables": []any{"UNUSED=x"}},
 			wantReaders: map[string][]string{"UNUSED": nil},

@@ -682,7 +682,7 @@ func planRestart(ctx context.Context, client platform.Client, projectID string, 
 		}
 		// If an entry references a Shared key, the services that have it only by its name are not named.
 		if len(readers) == 0 || owner != "" {
-			for _, name := range byNameReaders(scopes, owner, key, platformReadKeys[key] || plan.poolOwner || plan.boxOwner) {
+			for _, name := range byNameReaders(scopes, owner, key, platformReadKeys[key] != "" || plan.poolOwner || plan.boxOwner) {
 				if isAutoRestartEligible(byName[name], selfHostname) && !slices.Contains(readers, name) && !slices.Contains(plan.byName, name) {
 					plan.byName = append(plan.byName, name)
 				}
@@ -757,8 +757,8 @@ func nothingReadsHint(keys []string, input EnvInput, deleting bool) string {
 	var platformRead []string
 	keys, platformRead = splitPlatformRead(keys)
 	var hint string
-	if len(platformRead) > 0 {
-		hint = fmt.Sprintf("%s is read by the platform itself, not by a process: a change applies to the next SSH connection, with no restart or deploy.", strings.Join(platformRead, ", "))
+	for _, key := range platformRead {
+		hint = joinSentences(hint, fmt.Sprintf("%s is read by the platform itself, not by a process: %s.", key, platformReadKeys[key]))
 	}
 	if deleting {
 		return hint
@@ -766,15 +766,18 @@ func nothingReadsHint(keys []string, input EnvInput, deleting bool) string {
 	return joinSentences(hint, appReadHint(keys, input))
 }
 
-// platformReadKeys are the env keys that the platform reads itself, whatever a service's run.envVariables say.
-// A change of sshIsolation applies to the next SSH connection.
-var platformReadKeys = map[string]bool{"sshIsolation": true}
+// platformReadKeys are the env keys that the platform reads itself, whatever a
+// service's run.envVariables say, each with what it does there.
+var platformReadKeys = map[string]string{
+	"sshIsolation": "a change applies to the next SSH connection, with no restart or deploy",
+	"envIsolation": "it decides which services get another's variables by their names, and needs no line in zerops.yaml",
+}
 
 // splitPlatformRead parts keys into those a process reads and those the
 // platform reads itself.
 func splitPlatformRead(keys []string) (appRead, platformRead []string) {
 	for _, k := range keys {
-		if platformReadKeys[k] {
+		if platformReadKeys[k] != "" {
 			platformRead = append(platformRead, k)
 			continue
 		}

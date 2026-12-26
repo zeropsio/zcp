@@ -489,11 +489,9 @@ func envSet(
 }
 
 // setProjectEnvs upserts project-level env vars: a person's key is deleted and
-// created again, a new one created, and one Zerops made with the project
-// (envIsolation) updated in place, since Zerops refuses to delete it. One it
-// does not let anybody change is refused before any pair is written. Returns the last process plus the full list
-// of stored pairs so the caller can verify what was written. addOnly is
-// envSet's.
+// created again, and one Zerops made with the project (envIsolation) is
+// updated in place, since Zerops refuses to delete it. Returns the last
+// process and every stored pair; addOnly is envSet's.
 func setProjectEnvs(ctx context.Context, client platform.Client, projectID string, pairs []envPair, sensitiveOf func(key, value string) bool, addOnly bool) (*EnvSetResult, error) {
 	existingByKey := map[string]platform.ProjectEnvVar{}
 	if !addOnly {

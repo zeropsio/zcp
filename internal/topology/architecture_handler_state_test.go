@@ -137,7 +137,7 @@ func scanForHandlerState(roots []string) ([]handlerStateViolation, error) {
 // assertions, literals) are allowed because they don't accumulate
 // per-call state.
 //
-// witness: internal/tools/env.go | var platformReadKeys = map[string]bool{"sshIsolation": true} → var platformReadKeys map[string]bool
+// witness: internal/tools/env.go | var platformReadKeys = map[string]string{ → var leftOver int; var platformReadKeys = map[string]string{
 func TestArchitecture_ARHandlerState_NoZeroValuePackageVarInAHandlerPackage(t *testing.T) {
 	if testrace.Enabled {
 		t.Skip("a repository scan: T1 runs it without -race, which checks nothing here (testrace)")
