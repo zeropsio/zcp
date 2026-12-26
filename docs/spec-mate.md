@@ -1067,7 +1067,9 @@ limits who may look at an address (a crewmate) judges the url a call names. Betw
 calls the page is frozen (agent-browser's `tab keep frozen`): its scripts, timers and drawing
 stand still, so the idle-CPU check above holds for it too. A container keeps one: any other call
 that opens a page closes it first, and one that is gone, or that Chrome discarded and loaded
-again, is refused before anything runs, never quietly opened anew. A page is not kept, and
+again, is refused before any of the call's commands runs, never quietly opened anew; the browser
+is then handed back as after any clean call. The site the page stands on counts as opened for
+the sign-in's save (§2.6c), so a sign-out there sticks. A page is not kept, and
 `notKept` says why, after a call that typed an `{{env:KEY}}` value (a later call that does not
 name the key would read it), one that ended unclean or did not open its page, and one that left
 less than 256 MB below the container's brake. A call that goes on in a page keeps it again only

@@ -135,17 +135,35 @@ func (execBrowserRunner) Acquire(ctx context.Context, ask BrowserAsk) (BrowserTu
 	}
 	if ask.Page != "" && !reused {
 		unlock()
-		return BrowserTurn{Queue: queue, Why: why}, keptPageGone(ask.Page)
+		return BrowserTurn{Queue: queue, Why: why}, keptPageGone()
 	}
 	fresh := false
 	note := ""
 	// ownTab is the call's own tab, the one its setup opened: the hand-back's
 	// save reads its page's origin. ownTarget is its CDP target.
 	ownTab, ownTarget := "", ""
+	keptTab, saveNote := "", ""
+	handBack := func(rctx context.Context) error {
+		var err error
+		saveNote, err = handBackBrowser(rctx, h.step, stateDir, browserPresencePath, ownTab, keptTab, func(mctx context.Context) error {
+			w, _, err := readWarmBrowser(mctx)
+			if err != nil {
+				return err
+			}
+			return writeBrowserMarker(browserIdleMarker(w.CPU))
+		})
+		return err
+	}
+	// pageGone: only the page is gone, the browser answers.
+	pageGone := false
 	setup := func() (err error) {
 		if ask.Page != "" {
 			ownTab, ownTarget = resumed.TabID, resumed.TargetID
-			return h.resume(ctx, resumed)
+			there, err := h.resume(ctx, resumed)
+			if err == nil && !there {
+				pageGone, err = true, keptPageGone()
+			}
+			return err
 		}
 		ownTab, ownTarget, err = h.setup(ctx, isolation)
 		return err
@@ -179,9 +197,7 @@ func (execBrowserRunner) Acquire(ctx context.Context, ask BrowserAsk) (BrowserTu
 		err = ready(state != "inactive")
 	}
 	if err != nil {
-		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), browserReleaseTimeout)
-		defer cancel()
-		err = errors.Join(err, stopBrowser(rctx))
+		err = errors.Join(err, releaseBrowser(ctx, pageGone, browserReleaseTimeout, handBack, stopBrowser))
 		unlock()
 		return BrowserTurn{Queue: queue, Why: why}, err
 	}
@@ -191,7 +207,6 @@ func (execBrowserRunner) Acquire(ctx context.Context, ask BrowserAsk) (BrowserTu
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "zerops_browser: %v\n", err)
 	}
-	keptTab := ""
 	keepPage := func() (string, error) {
 		kctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), browserReleaseTimeout)
 		defer cancel()
@@ -200,18 +215,6 @@ func (execBrowserRunner) Acquire(ctx context.Context, ask BrowserAsk) (BrowserTu
 			keptTab = ownTab
 		}
 		return name, err
-	}
-	saveNote := ""
-	handBack := func(rctx context.Context) error {
-		var err error
-		saveNote, err = handBackBrowser(rctx, h.step, stateDir, browserPresencePath, ownTab, keptTab, func(mctx context.Context) error {
-			w, _, err := readWarmBrowser(mctx)
-			if err != nil {
-				return err
-			}
-			return writeBrowserMarker(browserIdleMarker(w.CPU))
-		})
-		return err
 	}
 	release := func(reuse bool) (string, error) {
 		defer unlock()
@@ -232,11 +235,11 @@ func (h browserHost) begin() error {
 }
 
 // resume begins a call in the page an earlier one kept.
-func (h browserHost) resume(ctx context.Context, kept keptBrowserPage) error {
+func (h browserHost) resume(ctx context.Context, kept keptBrowserPage) (bool, error) {
 	if err := h.begin(); err != nil {
-		return err
+		return false, err
 	}
-	return resumeKeptPage(ctx, h.step, browserKeptPagePath, kept)
+	return resumeKeptPage(ctx, h.step, browserKeptPagePath, browserPresencePath, kept)
 }
 
 // setup begins a call, closes the page an earlier one kept, and opens the

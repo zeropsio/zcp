@@ -506,17 +506,20 @@ func readCgroupLimit(name string) (limit int64, ok bool) {
 // before the kernel brakes it, ok=false when unreadable (not a Linux
 // container). Best-effort: callers proceed on !ok.
 func containerFreeRAMBytes() (int64, bool) {
+	high, maxB, cur, ok := containerRAM()
+	return freeBelowBrake(high, maxB, cur), ok
+}
+
+// containerRAM reads the container's memory limits, 0 for unbounded, and use.
+func containerRAM() (high, maxB, current int64, ok bool) {
 	high, okHigh := readCgroupLimit("memory.high")
 	maxB, okMax := readCgroupLimit("memory.max")
-	curRaw, err := os.ReadFile("/sys/fs/cgroup/memory.current")
+	raw, err := os.ReadFile("/sys/fs/cgroup/memory.current")
 	if !okHigh || !okMax || err != nil {
-		return 0, false
+		return 0, 0, 0, false
 	}
-	cur, err := strconv.ParseInt(strings.TrimSpace(string(curRaw)), 10, 64)
-	if err != nil {
-		return 0, false
-	}
-	return freeBelowBrake(high, maxB, cur), true
+	current, err = strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
+	return high, maxB, current, err == nil
 }
 
 // freeBelowBrake is what the container can take before its brake: Zerops

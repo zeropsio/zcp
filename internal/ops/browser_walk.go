@@ -480,6 +480,10 @@ func (w *browserWalk) settle(ctx context.Context, step []string, last *BrowserSt
 					return
 				}
 			}
+			// A failed wait keeps the kind of its own failure.
+			if last.Error == nil {
+				last.ErrorKind = ErrorKindServerError
+			}
 		}
 	}
 	w.loading = w.loading && !paintWait
@@ -780,7 +784,7 @@ func withoutLifecycle(data json.RawMessage) json.RawMessage {
 // browserPageFaultNote leads the note of a caller's failed step on a page
 // that had already thrown an uncaught error or answered 5xx for its document
 // or a script.
-const browserPageFaultNote = "earlier in this call a page failed: "
+const browserPageFaultNote = "earlier a page failed: "
 
 // browserFaultNote is the note of a failed caller step for the fault the
 // page's observer recorded, whole: takeBack redacts it, then cuts it.

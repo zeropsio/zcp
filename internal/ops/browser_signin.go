@@ -339,15 +339,11 @@ func writeBrowserPresence(path string, p browserPresence) error {
 // walk's []BrowserStepResult). A browser with no presence keeps no sign-in
 // and gets none.
 func recordBrowserOpened(path, stdout string) error {
-	p, ok := readBrowserPresence(path)
-	if !ok {
-		return nil
-	}
 	var steps []BrowserStepResult
 	if err := json.Unmarshal([]byte(stdout), &steps); err != nil {
 		return fmt.Errorf("record the origins a walk opened: %w", err)
 	}
-	changed := false
+	var pages []string
 	for _, s := range steps {
 		if !s.Success || !isCommand(s.Command, browserCmdOpen) {
 			continue
@@ -355,10 +351,22 @@ func recordBrowserOpened(path, stdout string) error {
 		var page struct {
 			URL string `json:"url"`
 		}
-		if json.Unmarshal(s.Result, &page) != nil {
-			continue
+		if json.Unmarshal(s.Result, &page) == nil {
+			pages = append(pages, page.URL)
 		}
-		if origin := browserOrigin(page.URL); origin != "" && !slices.Contains(p.Opened, origin) {
+	}
+	return recordBrowserOrigins(path, pages...)
+}
+
+// recordBrowserOrigins adds the pages' origins to those a save reads.
+func recordBrowserOrigins(path string, pages ...string) error {
+	p, ok := readBrowserPresence(path)
+	if !ok {
+		return nil
+	}
+	changed := false
+	for _, page := range pages {
+		if origin := browserOrigin(page); origin != "" && !slices.Contains(p.Opened, origin) {
 			p.Opened = append(p.Opened, origin)
 			changed = true
 		}

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -107,7 +108,7 @@ func TestBrowserKeep_BKGoesOn_ACallGoesOnInTheKeptPageWithoutOpeningIt(t *testin
 // witness: internal/ops/browser_keep.go | 	if !ok || kept.Name != name { → 	if !ok {
 // witness: internal/ops/browser_keep.go | 	if kept.URL != url { → 	if false {
 // witness: internal/ops/browser_keep.go | t.TabID == kept.TabID && t.TargetID == kept.TargetID → t.TabID == kept.TabID
-// witness: internal/ops/browser_keep.go | 	if answer.Data.Revived { → 	if false {
+// witness: internal/ops/browser_keep.go | 	return !answer.Data.Revived, nil → 	return true, nil
 func TestBrowserKeep_BKGone_APageNoLongerKeptIsRefused(t *testing.T) {
 	const url = "https://example.com/game"
 	kept := keptBrowserPage{Name: "page-1", URL: url, TabID: "t2", TargetID: "Tt2"}
@@ -133,8 +134,13 @@ func TestBrowserKeep_BKGone_APageNoLongerKeptIsRefused(t *testing.T) {
 		t.Errorf("the kept page = %+v, %v", got, err)
 	}
 
-	if err := resumeKeptPage(t.Context(), browserOn(&seen, "t2 "+url), path, kept); err != nil {
-		t.Fatalf("resumeKeptPage: %v", err)
+	const address = "https://example.com/taken-for-a-name"
+	if _, err := keptPageAsked(path, address, url); err == nil || strings.Contains(err.Error(), address) {
+		t.Errorf("the refusal reaches the log, which names no address: %v", err)
+	}
+	none := filepath.Join(t.TempDir(), "zcp-signin.json")
+	if there, err := resumeKeptPage(t.Context(), browserOn(&seen, "t2 "+url), path, none, kept); !there || err != nil {
+		t.Fatalf("resumeKeptPage = %v, %v", there, err)
 	}
 	want := append(slices.Clone(browserClearSteps), []string{"tab", "list"}, []string{"tab", "t2"})
 	if !slices.EqualFunc(seen, want, slices.Equal) {
@@ -158,15 +164,39 @@ func TestBrowserKeep_BKGone_APageNoLongerKeptIsRefused(t *testing.T) {
 		},
 	} {
 		keep()
-		if err := resumeKeptPage(t.Context(), run, path, kept); !isRefusal(err, platform.ErrPrerequisiteMissing) {
-			t.Errorf("%s: err=%v", name, err)
+		if there, err := resumeKeptPage(t.Context(), run, path, none, kept); there || err != nil {
+			t.Errorf("%s: there=%v err=%v", name, there, err)
 		}
+	}
+}
+
+// witness: internal/ops/browser_keep.go | 	if err := recordBrowserOrigins(presencePath, answer.Data.Tabs[at].URL); err != nil { → 	if err := recordBrowserOrigins(presencePath); err != nil {
+func TestBrowserKeep_BKSignOut_ASignOutInAKeptPageSticks(t *testing.T) {
+	newFakeChrome().dialedBy(t)
+	dir := readyStateDir(t)
+	writeKept(t, dir)
+	presence := presenceIn(t, browserPresence{CookiesHeld: true})
+	path := filepath.Join(t.TempDir(), "page.json")
+	const left, landed = "t2 http://127.0.0.1:18731/account", "t2 https://login.example.test/authorize"
+	kept := keptBrowserPage{Name: "page-1", URL: "https://example.com/", TabID: "t2", TargetID: "Tt2"}
+	if _, err := keepCallPage(t.Context(), browserOn(new([][]string), left), path, kept); err != nil {
+		t.Fatal(err)
+	}
+	if there, err := resumeKeptPage(t.Context(), browserOn(new([][]string), left), path, presence, kept); !there || err != nil {
+		t.Fatalf("resumeKeptPage = %v, %v", there, err)
+	}
+	if err := saveBrowserSignIn(t.Context(), browserOn(new([][]string), landed), dir, presence, "t2", time.Now()); err != nil {
+		t.Fatalf("saveBrowserSignIn: %v", err)
+	}
+	if state := keptState(t, dir); strings.Contains(state, "18731") {
+		t.Errorf("a site signed out of in a kept page must not come back: %s", state)
 	}
 }
 
 // witness: internal/ops/browser.go | envUse.redactor != nil, browserHasRoomToKeep() → false, browserHasRoomToKeep()
 // witness: internal/ops/browser_keep.go | 	case !clean: → 	case false:
-// witness: internal/ops/browser_keep.go | 				return free + n → 				return free + 0*n
+// witness: internal/ops/browser_keep.go | 				current -= n → 				current -= 0 * n
+// witness: internal/ops/browser_walk.go | 				last.ErrorKind = ErrorKindServerError → 				last.ErrorKind = ""
 // non-parallel: swaps the package's browser runner
 func TestBrowserKeep_BKNotKept_APageThatMayNotBeKeptSaysWhy(t *testing.T) {
 	runner := &keepingRunner{walkRunner: walkRunner{exec: browserOn(new([][]string))}}
@@ -196,6 +226,7 @@ func TestBrowserKeep_BKNotKept_APageThatMayNotBeKeptSaysWhy(t *testing.T) {
 		{"a page still loading", failed(ErrorKindTimeout), true, true, true},
 		{"an unclean end", open, false, true, false},
 		{"an address nothing answers", failed(ErrorKindOther), true, true, false},
+		{"a page whose module is lost", BrowserStepResult{Command: []string{"wait", "#app"}, ErrorKind: ErrorKindPageNotLoaded}, true, true, false},
 		{"a server error", BrowserStepResult{Command: []string{"click", "a"}, ErrorKind: ErrorKindServerError}, true, true, false},
 		{"the dev server's status page", BrowserStepResult{Command: browserPaintWait, Success: true, Note: devsupPageNotePrefix + "hold"}, true, true, false},
 		{"little memory", open, true, false, false},
@@ -204,8 +235,23 @@ func TestBrowserKeep_BKNotKept_APageThatMayNotBeKeptSaysWhy(t *testing.T) {
 			t.Errorf("%s: notKept = %q, want kept %v", tc.name, why, tc.kept)
 		}
 	}
-	if left := browserMemoryLeft(100, "anon 7\ninactive_file 50\nactive_file 9\n"); left != 150 {
-		t.Errorf("memory left = %d, want the free memory with the cache the kernel gives back", left)
+	broken := func(_ context.Context, args []string) (string, string, error) {
+		if slices.Equal(args, browserDocumentProbe) {
+			return `{"success":true,"data":{"origin":"u","result":{"status":502,"mark":"","says":""}},"error":null}`, "", nil
+		}
+		return `{"success":true,"data":{"ok":true},"error":null}`, "", nil
+	}
+	stdout, _, _, err := runBrowserSteps(t.Context(), [][]string{open.Command, browserPaintWait, {"screenshot", "/tmp/shot.png"}}, broken)
+	var steps []BrowserStepResult
+	if err != nil || json.Unmarshal([]byte(stdout), &steps) != nil {
+		t.Fatalf("walk: %v %s", err, stdout)
+	}
+	if browserNotKept(steps, true, false, true) == "" {
+		t.Errorf("a server's error page is no page to come back to, with no command of the caller's either: %s", stdout)
+	}
+	// 100 over its brake, with 300 of cache: 200 are left once that is given back.
+	if left := browserMemoryLeft(1000, 0, 1100, "anon 7\ninactive_file 300\nactive_file 9\n"); left != 200 {
+		t.Errorf("memory left = %d, want what stands below the brake without the cache", left)
 	}
 }
 

@@ -25,9 +25,11 @@ type keptBrowserPage struct {
 }
 
 // keptPageGone refuses a call that goes on in a page no longer kept.
-func keptPageGone(name string) error {
+// It does not repeat the name the call gave: the refusal reaches the log line,
+// which names no address.
+func keptPageGone() error {
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-		fmt.Sprintf("Page %q is not kept any more: another call opened the browser, or the browser restarted. Nothing ran.", name),
+		"That page is not kept any more: another call opened the browser, or the browser restarted. Nothing ran.",
 		"Call again without page: it opens url anew.")
 }
 
@@ -45,7 +47,7 @@ func readKeptPage(path string) (keptBrowserPage, bool) {
 func keptPageAsked(path, name, url string) (keptBrowserPage, error) {
 	kept, ok := readKeptPage(path)
 	if !ok || kept.Name != name {
-		return keptBrowserPage{}, keptPageGone(name)
+		return keptBrowserPage{}, keptPageGone()
 	}
 	if kept.URL != url {
 		return keptBrowserPage{}, platform.NewPlatformError(platform.ErrInvalidParameter,
@@ -56,17 +58,20 @@ func keptPageAsked(path, name, url string) (keptBrowserPage, error) {
 }
 
 // resumeKeptPage makes the kept page's tab the call's own. The page is no
-// longer kept from here on, so a call cut short leaves none behind.
-func resumeKeptPage(ctx context.Context, run browserStepExec, path string, kept keptBrowserPage) error {
+// longer kept from here on, so a call cut short leaves none behind. there is
+// false when the page itself is gone from a browser that answers. The site the
+// page stands on counts as opened, so a sign-out in it sticks wherever the
+// page goes next.
+func resumeKeptPage(ctx context.Context, run browserStepExec, path, presencePath string, kept keptBrowserPage) (there bool, err error) {
 	if err := os.Remove(path); err != nil {
-		return fmt.Errorf("take the kept page: %w", err)
+		return false, fmt.Errorf("take the kept page: %w", err)
 	}
 	if err := walkBrowser(ctx, browserClearSteps, run); err != nil {
-		return err
+		return false, err
 	}
 	list, _, err := run(ctx, []string{browserCmdTab, browserSubcmdTabList})
 	if err != nil {
-		return fmt.Errorf("tab list: %w", err)
+		return false, fmt.Errorf("tab list: %w", err)
 	}
 	var answer struct {
 		Success bool `json:"success"`
@@ -76,23 +81,24 @@ func resumeKeptPage(ctx context.Context, run browserStepExec, path string, kept 
 		} `json:"data"`
 	}
 	if err := json.Unmarshal([]byte(list), &answer); err != nil {
-		return fmt.Errorf("tab list: %w", err)
+		return false, fmt.Errorf("tab list: %w", err)
 	}
-	if !slices.ContainsFunc(answer.Data.Tabs, func(t browserTabEntry) bool {
+	at := slices.IndexFunc(answer.Data.Tabs, func(t browserTabEntry) bool {
 		return t.TabID == kept.TabID && t.TargetID == kept.TargetID
-	}) {
-		return keptPageGone(kept.Name)
+	})
+	if at < 0 {
+		return false, nil
+	}
+	if err := recordBrowserOrigins(presencePath, answer.Data.Tabs[at].URL); err != nil {
+		return false, err
 	}
 	answer.Success = false
 	out, _, err := run(ctx, []string{browserCmdTab, kept.TabID})
 	if jsonErr := json.Unmarshal([]byte(strings.TrimSpace(out)), &answer); err != nil || jsonErr != nil || !answer.Success {
-		return fmt.Errorf("switch to the kept page: %w", errors.Join(err, jsonErr, keptPageGone(kept.Name)))
+		return false, fmt.Errorf("switch to the kept page: %w", errors.Join(err, jsonErr, keptPageGone()))
 	}
-	// Chrome had discarded the page and loaded it again.
-	if answer.Data.Revived {
-		return keptPageGone(kept.Name)
-	}
-	return nil
+	// Chrome had discarded a revived page and loaded it again.
+	return !answer.Data.Revived, nil
 }
 
 // dropKeptPage closes the page an earlier call kept, before another call opens
@@ -142,26 +148,26 @@ func keepCallPage(ctx context.Context, run browserStepExec, path string, page ke
 // calls. Past its brake every process in the container stalls.
 const browserKeepRoom = 256 << 20
 
-// browserMemoryLeft is free memory with the file cache the kernel gives back
-// at once, read from a cgroup's memory.stat.
-func browserMemoryLeft(free int64, stat string) int64 {
+// browserMemoryLeft is what the container can take before its brake once the
+// kernel gave back the file cache it can, read from the cgroup's memory.stat.
+func browserMemoryLeft(high, maxB, current int64, stat string) int64 {
 	for line := range strings.SplitSeq(stat, "\n") {
 		if v, ok := strings.CutPrefix(line, "inactive_file "); ok {
 			if n, err := strconv.ParseInt(v, 10, 64); err == nil {
-				return free + n
+				current -= n
 			}
 		}
 	}
-	return free
+	return freeBelowBrake(high, maxB, current)
 }
 
 func browserHasRoomToKeep() bool {
-	free, ok := containerFreeRAMBytes()
+	high, maxB, current, ok := containerRAM()
 	if !ok {
 		return true
 	}
 	stat, _ := os.ReadFile("/sys/fs/cgroup/memory.stat")
-	return browserMemoryLeft(free, string(stat)) >= browserKeepRoom
+	return browserMemoryLeft(high, maxB, current, string(stat)) >= browserKeepRoom
 }
 
 // browserNotKept says why a call's page may not be kept, "" when it may. A
@@ -174,7 +180,7 @@ func browserNotKept(steps []BrowserStepResult, clean, typedValue, room bool) str
 	case !clean:
 		return "the browser was stopped as the call ended"
 	case slices.ContainsFunc(steps, func(s BrowserStepResult) bool {
-		return s.ErrorKind == ErrorKindServerError || strings.HasPrefix(s.Note, devsupPageNotePrefix) ||
+		return s.ErrorKind == ErrorKindServerError || s.ErrorKind == ErrorKindPageNotLoaded || strings.HasPrefix(s.Note, devsupPageNotePrefix) ||
 			isCommand(s.Command, browserCmdOpen) && !s.Success && s.ErrorKind != ErrorKindSlowPage && s.ErrorKind != ErrorKindTimeout
 	}):
 		return "the page did not open"
