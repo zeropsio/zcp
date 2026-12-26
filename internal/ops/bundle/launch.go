@@ -221,6 +221,7 @@ func BuildLaunch(
 		}
 		entry := managedEntryWithRules(m, true /*launch*/, keepSingle)
 		services = append(services, entry)
+		bundle.ManagedHostnames = append(bundle.ManagedHostnames, m.Hostname)
 	}
 	services = append(services, carry.entries...)
 

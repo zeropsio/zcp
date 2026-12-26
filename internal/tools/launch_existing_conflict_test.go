@@ -146,3 +146,62 @@ func TestLaunchExistingProject_LTReplace_NeverReplacesAService(t *testing.T) {
 		}
 	}
 }
+
+// existingLaunch publishes input into the given project target runs in, from a
+// source that runs app and the database db.
+func existingLaunch(t *testing.T, stateDir string, target *platform.Mock, input WorkflowInput) string {
+	t.Helper()
+	t.Cleanup(setExistingProdTokenClientFactory(func(_, _ string) (platform.Client, error) { return target, nil }))
+	result, _, err := handleLaunchProduction(t.Context(), "source-project-id", pLP3MockClient().WithServices([]platform.ServiceStack{launchService("app", "nodejs@22"), launchService("db", "postgresql:single@16")}), nil, nil,
+		input, stateDir, pLP3ContainerRuntime(), pLP3SSHFrozen(), "")
+	if err != nil {
+		t.Fatalf("handleLaunchProduction: %v", err)
+	}
+	return extractText(result)
+}
+
+func launchService(name, typ string) platform.ServiceStack {
+	base, _, _ := strings.Cut(typ, "@")
+	return platform.ServiceStack{
+		ID: "svc-" + name, Name: name, Status: platform.ReadServiceStatus("ACTIVE"),
+		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeID: base, ServiceStackTypeVersionName: typ},
+	}
+}
+
+// witness: internal/tools/launch_existing.go | launchBundle.ManagedHostnames → []string{"db"}
+func TestLaunchExistingProject_LTExcluded_TheProjectsOwnDatabaseIsNoConflict(t *testing.T) {
+	// non-parallel: setExistingProdTokenClientFactory mutates package state.
+	stateDir := t.TempDir()
+	installLaunchGateReady(t, stateDir, "app", canonicalLaunchTestRemoteURL)
+	target := existingTargetMock(expectedExistingProjectID, []platform.ServiceStack{launchService("db", "postgresql:single@16")})
+	input := existingCompleteInput()
+	input.ManagedDeps = map[string]string{"db": "exclude"}
+
+	text := existingLaunch(t, stateDir, target, input)
+
+	if strings.Contains(text, "existing-project-conflict-db") {
+		t.Errorf("the launch asks about a database it does not carry:\n%s", text)
+	}
+	if !strings.Contains(target.CapturedImportYAML, "hostname: app") || strings.Contains(target.CapturedImportYAML, "hostname: db") {
+		t.Errorf("import = %q, want app alone:\n%s", target.CapturedImportYAML, text)
+	}
+}
+
+// witness: internal/ops/bundle/helpers.go | gitLines = append(gitLines, r.SourceHostname+":"+r.GitCommitSHA) → gitLines = append(gitLines, r.ProdHostname+":"+r.GitCommitSHA)
+func TestLaunchExistingProject_LTRename_AnotherNameIsNoSourceChange(t *testing.T) {
+	// non-parallel: setExistingProdTokenClientFactory mutates package state.
+	stateDir := t.TempDir()
+	installLaunchGateReady(t, stateDir, "app", canonicalLaunchTestRemoteURL)
+	target := existingTargetMock(expectedExistingProjectID, []platform.ServiceStack{launchService("app", "nodejs@22")})
+
+	if text := existingLaunch(t, stateDir, target, pLP3CompleteInput()); !strings.Contains(text, "ready-to-launch") {
+		t.Fatalf("no baseline was taken:\n%s", text)
+	}
+	input := existingCompleteInput()
+	input.Promotables = []LaunchPromotableInput{{Hostname: "app", ProdHostname: "shop"}}
+	text := existingLaunch(t, stateDir, target, input)
+
+	if strings.Contains(text, "source-drift") || !strings.Contains(target.CapturedImportYAML, "hostname: shop") {
+		t.Errorf("import = %q, want shop beside the project's app:\n%s", target.CapturedImportYAML, text)
+	}
+}

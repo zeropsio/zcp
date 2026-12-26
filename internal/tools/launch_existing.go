@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
+	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -257,11 +258,8 @@ func executeExistingProjectMutation(
 	for _, r := range bundleInputs.Runtimes {
 		promotedHosts = append(promotedHosts, r.ProdHostname)
 	}
-	managedHosts := make([]string, 0, len(bundleInputs.ManagedServices))
-	for _, m := range bundleInputs.ManagedServices {
-		managedHosts = append(managedHosts, m.Hostname)
-	}
-	detectedConflicts := detectExistingProjectConflicts(promotedHosts, managedHosts, existingServices)
+	detectedConflicts := detectExistingProjectConflicts(promotedHosts,
+		slices.Concat(launchBundle.ManagedHostnames, launchBundle.Boxes), existingServices)
 	skippedConflicts, unresolvedConflicts := resolveExistingProjectStrategies(detectedConflicts, input.MergeStrategy)
 	if len(unresolvedConflicts) > 0 {
 		// No audit on the read-side conflict-prompt; the agent

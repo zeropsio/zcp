@@ -100,7 +100,7 @@ func readSourceState(
 
 	state := &LaunchSourceState{
 		ServiceType:     runtimeSvc.Type,
-		ManagedServices: collectManagedServices(discover, targetHostname),
+		ManagedServices: collectManagedServices(discover),
 	}
 
 	// Env-aware read of zerops.yaml + git remote + git SHA.
@@ -189,7 +189,7 @@ func readPoolPartSourceState(
 		RepoURL:         origin.RepoURL,
 		GitCommitSHA:    origin.CommitSHA,
 		ZeropsYAMLBody:  origin.ZeropsYAMLBody,
-		ManagedServices: collectManagedServices(discover, stage.Hostname),
+		ManagedServices: collectManagedServices(discover),
 	}, nil
 }
 

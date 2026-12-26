@@ -187,7 +187,7 @@ func handleExport(
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
 
-	managedServices := collectManagedServices(discover, input.TargetService)
+	managedServices := collectManagedServices(discover)
 	// R7 identity snapshot: carry each profile-bearing dep's live tier so a
 	// re-import keeps it instead of reverting to the platform default. Reads
 	// the FULL service stack (the Discover list omits autoscalingProfileId);

@@ -287,23 +287,20 @@ func refreshRemoteURLCache(stateDir string, meta *workflow.ServiceMeta, liveURL 
 }
 
 // collectManagedServices walks the Discover output and returns the
-// managed (`IsInfrastructure`) entries — excluding the chosen runtime.
+// managed (`IsInfrastructure`) entries.
 // The bundle MAY include these so `${db_*}` / `${redis_*}` references
 // in zerops.yaml resolve at re-import (per plan §3.4 contract).
 //
 // Mode is preserved verbatim from Discover; managed services without
 // HA/NON_HA distinction (object-storage, shared-storage) carry an
 // empty Mode which composeImportYAML omits from the import.yaml entry.
-func collectManagedServices(discover *ops.DiscoverResult, excludeHostname string) []ops.ManagedServiceEntry {
+func collectManagedServices(discover *ops.DiscoverResult) []ops.ManagedServiceEntry {
 	if discover == nil {
 		return nil
 	}
 	var out []ops.ManagedServiceEntry
 	for _, svc := range discover.Services {
 		if !svc.IsInfrastructure {
-			continue
-		}
-		if svc.Hostname == excludeHostname {
 			continue
 		}
 		out = append(out, ops.ManagedServiceEntry{

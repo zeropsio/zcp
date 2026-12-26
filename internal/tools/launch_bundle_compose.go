@@ -69,7 +69,6 @@ func composeLaunchBundleInputs(
 	// dedupes on body equality when scanning cross-service refs).
 	var warnings []string
 	bundleRuntimes := make([]bundle.LaunchRuntimeInput, 0, len(runtimes))
-	excludeHosts := make([]string, 0, len(runtimes))
 	for i, r := range runtimes {
 		check := gateChecks[i]
 		if check == nil || check.MetaRemoteURL == "" {
@@ -109,6 +108,7 @@ func composeLaunchBundleInputs(
 			consent = runtimeScaling[runtimeHost]
 		}
 		bundleRuntimes = append(bundleRuntimes, bundle.LaunchRuntimeInput{
+			SourceHostname:  runtimeHost,
 			ProdHostname:    r.ProdHostname,
 			ServiceType:     runtimeSvc.Type,
 			SetupName:       r.SetupName,
@@ -121,10 +121,9 @@ func composeLaunchBundleInputs(
 			MinContainers:   consent.MinContainers,
 			MaxContainers:   consent.MaxContainers,
 		})
-		excludeHosts = append(excludeHosts, r.PushHostname, runtimeHost)
 	}
 
-	managed := collectManagedServicesExcluding(discover, excludeHosts)
+	managed := collectManagedServices(discover)
 
 	// HA-capability gate: a managed dep whose type has no `:ha` variant on the
 	// platform must NOT be HA-promoted — the composer would otherwise emit a
@@ -207,35 +206,6 @@ func findRuntimeServiceByHostname(d *ops.DiscoverResult, hostname string) *ops.S
 		}
 	}
 	return nil
-}
-
-// collectManagedServicesExcluding wraps collectManagedServices for
-// the multi-runtime case where every promoted runtime hostname must
-// be excluded from the managed-dep list. Falls back to the legacy
-// single-exclusion path when only one hostname is supplied.
-func collectManagedServicesExcluding(discover *ops.DiscoverResult, excludeHostnames []string) []ops.ManagedServiceEntry {
-	if discover == nil {
-		return nil
-	}
-	excludeSet := make(map[string]bool, len(excludeHostnames))
-	for _, h := range excludeHostnames {
-		excludeSet[h] = true
-	}
-	var out []ops.ManagedServiceEntry
-	for _, svc := range discover.Services {
-		if !svc.IsInfrastructure {
-			continue
-		}
-		if excludeSet[svc.Hostname] {
-			continue
-		}
-		out = append(out, ops.ManagedServiceEntry{
-			Hostname: svc.Hostname,
-			Type:     svc.Type,
-			Mode:     svc.Mode,
-		})
-	}
-	return out
 }
 
 // poolAndSandboxEntries lists every Swarm pool and Zerops Box in the source

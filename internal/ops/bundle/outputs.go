@@ -50,6 +50,9 @@ type LaunchBundle struct {
 	// derives from the same scan; the ready-to-launch preview surfaces
 	// Referenced so exclusion can be recommended pre-mutation.
 	ManagedDeps []ManagedDepReference
+	// ManagedHostnames are the managed services ImportYAML creates, in import
+	// order.
+	ManagedHostnames []string
 	// Boxes are the hostnames of the Zerops Boxes the bundle carries — each
 	// one a launched runtime reads (P-LP-19) — in import order. A pool, or
 	// a Box it leaves out, is named in Warnings instead.

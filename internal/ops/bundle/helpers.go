@@ -273,15 +273,16 @@ func composeLaunchTags(sourceProjectID string, additional []string) []string {
 // computeSourceSnapshotMulti produces a deterministic digest of source
 // state for the immutability guard (P-LP-3) across N promoted runtimes.
 // Per-runtime SHA + zerops.yaml body fold into stable composite
-// digests; multi-runtime drift on any single runtime trips the guard.
+// digests; multi-runtime drift on any single runtime trips the guard. The
+// name a runtime gets in production is the caller's choice, no source state.
 func computeSourceSnapshotMulti(inputs LaunchBundleInputs) SourceSnapshot {
 	gitLines := make([]string, 0, len(inputs.Runtimes))
 	yamlLines := make([]string, 0, len(inputs.Runtimes))
 	svcLines := make([]string, 0, len(inputs.Runtimes)+len(inputs.ManagedServices))
 	for _, r := range inputs.Runtimes {
-		gitLines = append(gitLines, r.ProdHostname+":"+r.GitCommitSHA)
-		yamlLines = append(yamlLines, r.ProdHostname+":"+sha256Hex(r.ZeropsYAMLBody))
-		svcLines = append(svcLines, r.ProdHostname+":"+r.ServiceType)
+		gitLines = append(gitLines, r.SourceHostname+":"+r.GitCommitSHA)
+		yamlLines = append(yamlLines, r.SourceHostname+":"+sha256Hex(r.ZeropsYAMLBody))
+		svcLines = append(svcLines, r.SourceHostname+":"+r.ServiceType)
 	}
 	for _, m := range inputs.ManagedServices {
 		svcLines = append(svcLines, m.Hostname+":"+m.Type)

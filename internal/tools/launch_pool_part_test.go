@@ -375,10 +375,10 @@ func TestLaunchProduction_PoolKeyedPart_LaunchesFromOrigin(t *testing.T) {
 				t.Fatalf("read the launch's baseline: %v", err)
 			}
 			// The snapshot folds each promoted runtime's commit as
-			// "<prod hostname>:<commit>" (bundle.computeSourceSnapshotMulti).
-			sum := sha256.Sum256([]byte("app:" + heads["main"]))
+			// "<source hostname>:<commit>" (bundle.computeSourceSnapshotMulti).
+			sum := sha256.Sum256([]byte("appstage:" + heads["main"]))
 			if want := hex.EncodeToString(sum[:]); state.SourceSnapshot.GitCommitSHA != want {
-				t.Errorf("baseline commit digest = %q, want the digest of app at the origin's main %q", state.SourceSnapshot.GitCommitSHA, heads["main"])
+				t.Errorf("baseline commit digest = %q, want the digest of appstage at the origin's main %q", state.SourceSnapshot.GitCommitSHA, heads["main"])
 			}
 			if len(ssh.hosts) != 0 {
 				t.Errorf("launch reached %v over ssh", ssh.hosts)

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
@@ -15,6 +16,17 @@ import (
 // production setup and whose project is recorded in the given mode, linked to
 // the stage app when linked.
 func laptopLaunch(t *testing.T, mode topology.Mode, linked bool, targetService string) string {
+	t.Helper()
+	opts := []seedMetaOption{withMetaMode(mode)}
+	if linked {
+		opts = append(opts, withMetaStageHostname("app"))
+	}
+	return laptopLaunchOf(t, pLP3MockClient(), "myproject", targetService, opts...)
+}
+
+// laptopLaunchOf is laptopLaunch for the services client answers and the
+// record of project that opts shape.
+func laptopLaunchOf(t *testing.T, client platform.Client, project, targetService string, opts ...seedMetaOption) string {
 	t.Helper()
 	t.Chdir(t.TempDir())
 	if err := os.WriteFile("zerops.yaml", []byte("zerops:\n  - setup: prod\n    build:\n      base: nodejs@22\n    run:\n      base: nodejs@22\n      start: node dist/server.js\n"), 0o600); err != nil {
@@ -31,15 +43,11 @@ func laptopLaunch(t *testing.T, mode topology.Mode, linked bool, targetService s
 		}
 	}
 	stateDir := t.TempDir()
-	opts := []seedMetaOption{withMetaMode(mode)}
-	if linked {
-		opts = append(opts, withMetaStageHostname("app"))
-	}
-	installLaunchGateReady(t, stateDir, "myproject", canonicalLaunchTestRemoteURL, opts...)
+	installLaunchGateReady(t, stateDir, project, canonicalLaunchTestRemoteURL, opts...)
 	input := pLP3CompleteInput()
 	input.TargetService = targetService
 
-	result, _, err := handleLaunchProduction(t.Context(), "source-project-id", pLP3MockClient(), nil, nil, input, stateDir, runtime.Info{}, nil, "")
+	result, _, err := handleLaunchProduction(t.Context(), "source-project-id", client, nil, nil, input, stateDir, runtime.Info{}, nil, "")
 	if err != nil {
 		t.Fatalf("handleLaunchProduction: %v", err)
 	}
@@ -60,6 +68,29 @@ func TestLaunchFromLaptop_LSLaptop_TheLinkedStageIsLaunched(t *testing.T) {
 				t.Errorf("production is not made from the stage:\n%s", text)
 			}
 		})
+	}
+}
+
+// witness: internal/tools/launch_source_context.go | len(meta.Stages) == 1 → true
+func TestLaunchFromLaptop_LSLaptopStages_TheNamedStageIsLaunched(t *testing.T) {
+	client := pLP3MockClient().WithServices([]platform.ServiceStack{launchService("app", "nodejs@22"), launchService("worker", "python@3.12")})
+	stages := func(m *workflow.ServiceMeta) { m.Stages = []topology.StageRef{{Hostname: "app"}, {Hostname: "worker"}} }
+
+	text := laptopLaunchOf(t, client, "myproject", "worker", withMetaMode(topology.PlanModeLocalStage), stages)
+
+	if !strings.Contains(text, `"services":[{"hostname":"worker","type":"python@3.12","role":"runtime"`) {
+		t.Errorf("production is not made from the named stage:\n%s", text)
+	}
+}
+
+// witness: internal/tools/workflow_export_probe.go | if !svc.IsInfrastructure { → if !svc.IsInfrastructure || svc.Hostname == "db" {
+func TestLaunchFromLaptop_LSLaptopName_ADatabaseNamedLikeTheProjectIsLaunched(t *testing.T) {
+	client := pLP3MockClient().WithServices([]platform.ServiceStack{launchService("app", "nodejs@22"), launchService("db", "postgresql:single@16")})
+
+	text := laptopLaunchOf(t, client, "db", "app", withMetaMode(topology.PlanModeLocalStage), withMetaStageHostname("app"))
+
+	if !strings.Contains(text, `{"hostname":"db","type":"postgresql:ha@16","role":"managed"`) {
+		t.Errorf("production has no database:\n%s", text)
 	}
 }
 

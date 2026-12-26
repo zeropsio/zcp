@@ -144,7 +144,9 @@ type BundleInputs struct {
 // The composer is a downstream consumer that trusts the gate-validated
 // value and never reads live SSH for the URL embedded in the bundle.
 type LaunchRuntimeInput struct {
-
+	// SourceHostname is the source project's runtime this one is promoted
+	// from: the name the immutability guard knows it by (P-LP-3).
+	SourceHostname string
 	// ProdHostname is the hostname the production runtime gets in
 	// import.yaml. Typically the source dev-half stripped of its mode
 	// suffix (`appdev` → `app`, `workerstage` → `worker`); the handler
