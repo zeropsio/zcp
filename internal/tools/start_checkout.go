@@ -169,7 +169,7 @@ func (b *pooledBirth) handOver(ctx context.Context, hqc hq.Client, appID, reposi
 	}
 	calls, stateDir := handedCallsOf(ctx), b.d.batch.stateDir
 	files := startCheckout{
-		Repository: repository, AppID: appID, Path: filepath.Join(calls.codeBase(), repository+"-code"),
+		Repository: repository, AppID: appID, Path: filepath.Join(calls.codeBase(), repository+ops.StartCheckoutSuffix),
 		Serving: os.Getenv(servingFileEnv), PID: os.Getpid(), Start: workflow.CurrentProcessStartTime(),
 	}
 	var setups, stages []string

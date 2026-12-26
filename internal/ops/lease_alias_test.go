@@ -575,6 +575,51 @@ func TestInstallLeaseAliases_Overlapping_LastInstallHasEveryRecord(t *testing.T)
 	}
 }
 
+// witness: internal/ops/lease_alias.go | h.dropStartLinks(rec.alias()) → _ = rec
+// witness: internal/ops/lease_alias.go | err == nil && to == filepath.Join(base, alias) { → err == nil && to != "" {
+func TestDetachMount_LPLinkEnds_TheStartsLinkGoesWithItsLeaseAlone(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	for link, alias := range map[string]string{"shop-code": "devpool-3", "docs-code": "devpool-4"} {
+		if err := os.Symlink(filepath.Join(base, alias), filepath.Join(base, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(base, "app-code"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	LeaseHost{Mounter: newMockMounter(), CodeBase: base}.detachMount(t.Context(), LeaseDeps{}, leaseRecord{PoolHostname: "devpool", ContainerNumber: 3})
+
+	left, err := os.ReadDir(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(left))
+	for _, entry := range left {
+		names = append(names, entry.Name())
+	}
+	if got := strings.Join(names, " "); got != "app-code docs-code" {
+		t.Errorf("after the release of devpool-3 the start's paths are %q, want the checkout and the other lease's link", got)
+	}
+}
+
+// witness: internal/ops/lease_alias.go | 	h.dropStartLinks(alias) → 	_ = alias
+func TestAttach_LPLinkOld_ANewLeaseTakesNoLinkOfAnEarlierOne(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	link := filepath.Join(base, "shop-code")
+	if err := os.Symlink(filepath.Join(base, "devpool-3"), link); err != nil {
+		t.Fatal(err)
+	}
+
+	LeaseHost{Mounter: newMockMounter(), CodeBase: base}.attach(t.Context(), LeaseDeps{}, leaseRecord{PoolHostname: "devpool", ContainerNumber: 3})
+
+	if _, err := os.Lstat(link); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the new lease of devpool-3 kept the earlier start's link: %v", err)
+	}
+}
+
 // TestDetachMount_FailedUnmount_NamesTheUnitNotFusermountAlone: a lease mount
 // is a supervised unit (zerops@sshfs-<alias>.service) that restarts sshfs after
 // a fusermount, so the advice names the unit's removal first.

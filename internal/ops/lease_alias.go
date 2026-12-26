@@ -2,6 +2,7 @@ package ops
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -37,6 +38,28 @@ type LeaseHost struct {
 	Run CommandRunner
 	// AliasFile overrides DefaultLeaseAliasFile (tests).
 	AliasFile string
+	// CodeBase overrides mountBase as the directory of the start's checkouts
+	// (tests).
+	CodeBase string
+}
+
+// StartCheckoutSuffix ends the name of a start's checkout beside the mounts.
+// An acquire puts a link to its lease in the checkout's place.
+const StartCheckoutSuffix = "-code"
+
+// dropStartLinks removes the start's links to the lease at alias, whose name
+// the pool gives to its next lease, of any branch.
+func (h LeaseHost) dropStartLinks(alias string) {
+	if h.Mounter == nil {
+		return
+	}
+	base := cmp.Or(h.CodeBase, mountBase)
+	links, _ := filepath.Glob(filepath.Join(base, "*"+StartCheckoutSuffix))
+	for _, link := range links {
+		if to, err := os.Readlink(link); err == nil && to == filepath.Join(base, alias) {
+			_ = os.Remove(link)
+		}
+	}
 }
 
 // NewLeaseHost is the host side inside a container: sudo through argv, and the
@@ -204,10 +227,12 @@ func (h LeaseHost) gap(ctx context.Context, alias string) string {
 	return "the lease is held but " + strings.Join(missing, " and ") + "; zcp init restores both after a redeploy"
 }
 
-// attach installs the alias file (which now includes rec) and mounts the
-// lease. It returns a note when either step failed, "" when both worked or the
+// attach removes the links an earlier lease of the same name left, installs the
+// alias file (which now includes rec) and mounts the lease. It returns a note when either step failed, "" when both worked or the
 // host does neither.
 func (h LeaseHost) attach(ctx context.Context, d LeaseDeps, rec leaseRecord) string {
+	alias := rec.alias()
+	h.dropStartLinks(alias)
 	if h.Run != nil {
 		if err := InstallLeaseAliases(ctx, h.Run, d.StateDir, h.aliasFile()); err != nil {
 			return fmt.Sprintf("the lease is held but its ssh alias could not be installed: %v", err)
@@ -228,9 +253,10 @@ func (h LeaseHost) mountLease(ctx context.Context, rec leaseRecord) string {
 	return ""
 }
 
-// detachMount unmounts the lease before it is released. A failure is a note,
-// not an error: the lease must still be released.
+// detachMount unmounts the lease before it is released and removes the links to
+// it. A failure is a note, not an error: the lease must still be released.
 func (h LeaseHost) detachMount(ctx context.Context, d LeaseDeps, rec leaseRecord) string {
+	h.dropStartLinks(rec.alias())
 	if err := h.unmountLease(ctx, d, rec); err != nil {
 		return fmt.Sprintf("the lease could not be unmounted first (%v); remove its mount unit with sudo zsc unit remove sshfs-%s (a fusermount alone is undone: the unit restarts sshfs), then fusermount -uz %s if it is still mounted", err, rec.alias(), filepath.Join(mountBase, rec.alias()))
 	}
