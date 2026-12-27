@@ -121,7 +121,9 @@ func leaseUnsavedFilesCommand() string {
 }
 
 // checkoutOnlyHere prints, for the checkout at $tree, the changed files of a
-// linked worktree under its own path, and what git ignores there with its
+// linked worktree under its own path, the changed files git is told not to look
+// for (assume-unchanged, skip-worktree; read from a copy of the index without
+// those marks), and what git ignores there with its
 // projects' folders beneath the top (manifests) and its zerops.yaml. Four ignored entries are not printed: a symlink, an
 // empty folder, a linked worktree of the same repository, and an env file whose
 // every line stands elsewhere (envStandsElsewhere). A folder that holds such a worktree is
@@ -134,11 +136,24 @@ if [ "$gitdir" != "$common" ]; then
 	files=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree"` + gitChangedFiles + `) || exit 1
 	[ -z "$files" ] || printf '%s\n' "$files" | tree="$tree" awk '{print substr($0, 1, 3) ENVIRON["tree"] "/" substr($0, 4)}'
 fi
+nl='
+'
+flagged=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" -c core.quotePath=false ls-files -v) || exit 1
+flagged=$(printf '%s\n' "$flagged" | LC_ALL=C sed -n 's/^[a-zS] //p')
+if [ -n "$flagged" ]; then
+	index=$(mktemp) && cp "$gitdir/index" "$index" || exit 1
+	bare() { GIT_INDEX_FILE=$index GIT_OPTIONAL_LOCKS=0 git -C "$tree" -c core.quotePath=false -c core.ignoreStat=false "$@"; }
+	edited=$(bare ls-files -z | bare update-index -z --no-assume-unchanged --stdin && bare ls-files -z | bare update-index -z --no-skip-worktree --stdin && bare diff --no-ext-diff --name-only --diff-filter=d)
+	told=$?
+	rm -f "$index"
+	[ "$told" = 0 ] || exit 1
+	printf '%s\n' "$edited" | while IFS= read -r entry; do
+		case "$nl$flagged$nl" in *"$nl$entry$nl"*) printf ' M %s\n' "${shown:+$shown/}$entry";; esac
+	done
+fi
 ignored=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" -c core.quotePath=false status --porcelain --untracked-files=all --ignored=matching) || exit 1
 ignored=$(printf '%s\n' "$ignored" | sed -n 's/^!! //p')
 [ -n "$ignored" ] || continue
-nl='
-'
 worktrees=$(printf '%s\n' "$@" | sed -n 's/^worktree //p')
 code=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" -c core.quotePath=false ls-files -- ` + manifestSpecs() + `) || exit 1
 ` + envStandsElsewhere + `

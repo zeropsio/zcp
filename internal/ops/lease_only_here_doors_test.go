@@ -29,6 +29,9 @@ import (
 // witness: internal/ops/inventory_git.go | [ ! -d "$at" ] || [ -x "$at" ] || { echo "$at cannot be opened" >&2; exit 1; } → :
 // witness: internal/ops/lease_checkout.go | onlyDiagnostics(err) → err
 // witness: internal/ops/lease_checkout.go |  --untracked-files=normal" → "
+// witness: internal/ops/lease_only_here.go | s/^[a-zS] //p → s/^[a-z] //p
+// witness: internal/ops/lease_only_here.go | -z --no-assume-unchanged --stdin → -z --assume-unchanged --stdin
+// witness: internal/ops/lease_only_here.go | --name-only --diff-filter=d) → --name-only)
 // witness: internal/ops/lease_activity.go | diagnosticLines(r.status) → r.status
 func TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout(t *testing.T) {
 	t.Setenv("APP_DB_PASSWORD", "generated-by-zerops")
@@ -52,6 +55,12 @@ func TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout(t *testing.
 		putIn(t, at, "logs/today.txt", "x")
 		putIn(t, at, ".yarn/install-state.gz", "x")
 		putIn(t, at, "public/hot", "x")
+		gitIn(t, at, "update-index", "--skip-worktree", "app.txt")
+		gitIn(t, at, "update-index", "--assume-unchanged", "link")
+		gitIn(t, at, "update-index", "--skip-worktree", `say "hi".txt`)
+		if err := os.Remove(filepath.Join(at, `say "hi".txt`)); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.MkdirAll(filepath.Join(at, "empty"), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -84,6 +93,13 @@ func TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout(t *testing.
 			gitIn(t, at, "config", "status.showUntrackedFiles", "no")
 			putIn(t, at, "draft.md", "x")
 		}, holds: "1 uncommitted or untracked file(s) (?? %sdraft.md)"},
+		{name: "an edit git is told not to look for", arrange: func(t *testing.T, at string) {
+			t.Helper()
+			gitIn(t, at, "update-index", "--assume-unchanged", ".env.example")
+			gitIn(t, at, "update-index", "--skip-worktree", `say "hi".txt`)
+			putIn(t, at, ".env.example", "DB_HOST=mine\n")
+			putIn(t, at, `say "hi".txt`, "mine")
+		}, holds: `2 uncommitted or untracked file(s) ( M %s.env.example,  M %s"say \"hi\".txt")`},
 		{name: "a database file", arrange: func(t *testing.T, at string) { t.Helper(); putIn(t, at, "dev.db", "x") }, holds: "1 file or folder git ignores: %sdev.db"},
 		{name: "an env file with a value of its own", arrange: func(t *testing.T, at string) {
 			t.Helper()
@@ -122,6 +138,10 @@ func TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout(t *testing.
 				writeAt(t, filepath.Join(work, ".git", "info", "exclude"), "node_modules/\nuploads\n*.db\n/site/\n.env\n.crew/\n*.log\nlogs/\n.yarn/*\n/public/hot\n/empty/\n", time.Now())
 				putIn(t, work, "zerops.yaml", "zerops:\n  - setup: app\n    build:\n      deployFiles: ./site/~\n")
 				putIn(t, work, ".env.example", "# database\nDB_HOST=db\nDB_PASSWORD=\n")
+				putIn(t, work, `say "hi".txt`, "hi")
+				if err := os.Symlink("app.txt", filepath.Join(work, "link")); err != nil {
+					t.Fatal(err)
+				}
 				gitIn(t, work, "add", "-A")
 				gitIn(t, work, "commit", "-q", "-m", "env example")
 				gitIn(t, work, "push", "-q", "origin", "HEAD")

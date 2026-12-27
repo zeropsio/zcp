@@ -186,6 +186,8 @@ func (c *Container) ExecSSH(_ context.Context, hostname string, command string) 
 			return []byte("@@zcp-devsup declaration 1\n"), nil
 		}
 		return []byte(c.Declaration + "\n@@zcp-devsup declaration 0\n"), nil
+	case strings.Contains(command, "/.crew/") && strings.Contains(command, "@@ found"):
+		return []byte("@@ found\n?? draft.md\n"), nil
 	case strings.Contains(command, "/bin/sh -c "):
 		c.Prepared = append(c.Prepared, firstQuoted(command, "/bin/sh -c "))
 		if c.PrepareFails {
@@ -219,10 +221,10 @@ func (c *Container) ExecSSH(_ context.Context, hostname string, command string) 
 			return nil, errors.New("exit status 1")
 		}
 		return fmt.Appendf(nil, "@@zcp-memory %d %d %d %d\n", c.MemMaxB, c.MemCurrentB, c.MemInactiveB, c.MemActiveB), nil
-	case strings.Contains(command, "@@zcp-crew-dirty"):
+	case strings.Contains(command, "@@zcp-crew-copy"):
 		var out strings.Builder
 		for _, name := range c.DirtyCrew {
-			out.WriteString("@@zcp-crew-dirty " + name + "\n")
+			out.WriteString("@@zcp-crew-copy " + name + "\n")
 		}
 		return []byte(out.String()), nil
 	case strings.Contains(command, "@@zcp-file"):

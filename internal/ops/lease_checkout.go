@@ -1530,7 +1530,7 @@ func editHeadScript(root string) string {
 		`if [ "$zcp_head_rc" -gt 1 ]; then exit "$zcp_head_rc"; fi; ` +
 		"zcp_branch=$(" + git + " symbolic-ref -q --short HEAD); zcp_branch_rc=$?; " +
 		`if [ "$zcp_branch_rc" -gt 1 ]; then exit "$zcp_branch_rc"; fi; ` +
-		"zcp_work_status=$(" + git + " status --porcelain) && " +
+		"zcp_work_status=$(" + git + gitChangedFiles + ") && " +
 		`printf 'checkout-head:%s\ncheckout-branch:%s\n' "$zcp_head" "$zcp_branch" && ` +
 		`if [ -n "$zcp_work_status" ]; then printf 'checkout-dirty\n'; else printf 'checkout-clean\n'; fi`
 }

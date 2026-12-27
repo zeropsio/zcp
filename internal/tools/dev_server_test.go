@@ -606,7 +606,7 @@ func TestDevServer_MigrationWaitsForDirtyCrewCopies(t *testing.T) {
 	if a.Running || a.Reason != reasonCrewWorkUnsaved {
 		t.Fatalf("answer = %+v, want %s", a, reasonCrewWorkUnsaved)
 	}
-	if !strings.Contains(a.Message, ".crew/ada, .crew/bob") || !strings.Contains(a.Message, "commit it in each copy") || strings.Count(a.Message, ". ") != 0 {
+	if !strings.Contains(a.Message, ".crew/ada (?? draft.md), .crew/bob (?? draft.md)") || !strings.Contains(a.Message, "in each copy commit") || strings.Count(a.Message, ". ") != 0 {
 		t.Errorf("message = %q, want one sentence naming the dirty copies and what to do", a.Message)
 	}
 	if c.Deploys != 0 || c.YAML != todaysDevSetup || c.Declaration != "" {

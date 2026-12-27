@@ -1996,8 +1996,9 @@ files stay written, so the next deploy finishes the move. Nothing stays on the o
 The edit is spliced into the bytes the user wrote — blank lines, comments, list indentation
 and flow maps stay as written, and a file zcp cannot splice without changing anything else is
 refused with the lines to add by hand. While any crew copy
-(`.crew/<name>`, outside every deploy) has uncommitted or untracked changes, the move redeploys
-nothing: it answers `crew_work_unsaved` with one sentence naming the copies and changes nothing
+(`.crew/<name>`, outside every deploy) holds a file only it has (DP-35's `lease holds` read), or cannot
+be read, the move redeploys nothing: it answers `crew_work_unsaved` with one sentence naming the copies
+and their files and changes nothing
 (decision C). A call with `workDir` never rewrites a declared server's `cwd`: a copy of the repo
 runs as a `runtime` entry beside it (decision D).
 `TestDevServer_FirstStartWithoutSupervisor_MigratesIt`, `TestAdoptSupervisorYAML`,

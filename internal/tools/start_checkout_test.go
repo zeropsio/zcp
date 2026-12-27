@@ -392,6 +392,9 @@ func TestStartCheckout_WBJoin_TheFilesGoToTheBranchAndTheLeaseTakesTheirPlace(t 
 	l.started()
 	l.stood()
 	l.writes(map[string]string{"src/server.js": "ok\n", ".env": "KEY=1\n", "node_modules/x/index.js": "x\n"})
+	l.hq.git(t.Context(), l.path, "config", "status.showUntrackedFiles", "no")
+	l.writes(map[string]string{"zerops.yaml": "zerops: # mine\n"})
+	l.hq.git(t.Context(), l.path, "update-index", "--assume-unchanged", "zerops.yaml")
 	join, refused := joinStart(l.ctx(), l.stateDir, l.hq.client(), l.rt, []string{"sitepool"}, "kanban")
 	if refused != nil || join == nil {
 		t.Fatalf("the join answered %v", refused)
@@ -409,7 +412,7 @@ func TestStartCheckout_WBJoin_TheFilesGoToTheBranchAndTheLeaseTakesTheirPlace(t 
 	if raw, err := os.ReadFile(filepath.Join(l.path+".left", ".env")); err != nil || string(raw) != "KEY=1\n" {
 		t.Errorf("the .env is not kept: %v", err)
 	}
-	if !strings.Contains(said, "No commit took .env: "+l.path+".left") || !strings.Contains(said, "write on there") {
+	if !strings.Contains(said, "No commit took zerops.yaml, .env: "+l.path+".left") || !strings.Contains(said, "write on there") {
 		t.Errorf("the acquire says %s", said)
 	}
 	if again, refused := joinStart(l.ctx(), l.stateDir, l.hq.client(), l.rt, []string{"sitepool"}, "kanban"); again != nil || refused != nil {

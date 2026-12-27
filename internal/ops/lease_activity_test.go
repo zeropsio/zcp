@@ -94,9 +94,10 @@ func TestLeaseActivity_CommandIsReadOnly(t *testing.T) {
 	if all, read := strings.Count(cmd, "git "), strings.Count(cmd, "GIT_OPTIONAL_LOCKS=0 git "); all != read {
 		t.Errorf("%d of %d git calls run without GIT_OPTIONAL_LOCKS=0: %s", all-read, all, cmd)
 	}
+	reads := strings.NewReplacer(" stash list --format='"+stashMark, " ", "bare update-index", "", `rm -f "$index"`, "") // $index is the read's own copy
 	for _, write := range []string{" add ", " commit", " checkout", " reset", " clean", " stash", "update-index", " gc", " fetch", " pull",
 		"rm ", "mv ", "touch ", "mkdir", "tee ", "chmod", "sudo"} {
-		if strings.Contains(strings.ReplaceAll(cmd, " stash list --format='"+stashMark, " "), write) {
+		if strings.Contains(reads.Replace(cmd), write) {
 			t.Errorf("command contains %q, which writes: %s", write, cmd)
 		}
 	}

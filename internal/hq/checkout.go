@@ -149,6 +149,21 @@ func (w *Checkout) Push(ctx context.Context, head, branch string) error {
 	return err
 }
 
+// unhide drops the marks that keep an edited file out of git's status
+// (assume-unchanged, skip-worktree).
+func (w *Checkout) unhide(ctx context.Context) error {
+	tracked, err := w.git.gitRaw(ctx, w.git.env, nil, "ls-files", "-z")
+	if err != nil {
+		return err
+	}
+	for _, mark := range []string{"--no-assume-unchanged", "--no-skip-worktree"} {
+		if _, err := w.git.git(ctx, strings.NewReader(tracked), "update-index", "-z", mark, "--stdin"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Left moves the working copy to dir and answers what in it no commit holds,
 // but what an install makes, and whether it holds a commit or a stash that is
 // neither in head, which HQ took, nor in main.
@@ -157,7 +172,10 @@ func (w *Checkout) Left(ctx context.Context, dir, head string) (left []string, c
 		return nil, false, fmt.Errorf("checkout: %w", err)
 	}
 	w.dir, w.git.dir = dir, dir
-	out, err := w.git.gitRaw(ctx, w.git.env, nil, "status", "--porcelain", "--ignored", "--no-renames", "-z")
+	if err := w.unhide(ctx); err != nil {
+		return nil, false, err
+	}
+	out, err := w.git.gitRaw(ctx, w.git.env, nil, "status", "--porcelain", "--untracked-files=normal", "--ignored", "--no-renames", "-z")
 	if err != nil {
 		return nil, false, err
 	}
