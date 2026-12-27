@@ -142,6 +142,17 @@
      "key": "projectId",
      "type": "SYSTEM",
      "editable": false
+    },
+    {
+     "type": "USER",
+     "editable": true,
+     "key": "MAIL_KEY",
+     "empty": true
+    },
+    {
+     "type": "USER",
+     "editable": true,
+     "key": "MAIL_FROM"
     }
    ],
    "services": {
@@ -189,6 +200,17 @@
       "key": "hostname",
       "type": "SYSTEM",
       "editable": false
+     },
+     {
+      "type": "USER",
+      "editable": true,
+      "key": "mail_key"
+     },
+     {
+      "type": "USER",
+      "editable": true,
+      "key": "mail_from",
+      "empty": true
      }
     ],
     "worker": [
@@ -448,6 +470,34 @@
       "state": "missing",
       "by": "person",
       "noService": true
+     }
+    },
+    {
+     "service": "api",
+     "key": "MAIL_KEY",
+     "answer": {
+      "state": "held",
+      "by": "person",
+      "as": "mail_key"
+     }
+    },
+    {
+     "service": "api",
+     "key": "MAIL_FROM",
+     "answer": {
+      "state": "missing",
+      "by": "person",
+      "empty": true,
+      "as": "mail_from"
+     }
+    },
+    {
+     "service": "worker",
+     "key": "MAIL_FROM",
+     "answer": {
+      "state": "held",
+      "by": "person",
+      "shared": true
      }
     }
    ]
