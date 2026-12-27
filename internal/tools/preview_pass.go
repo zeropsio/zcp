@@ -194,20 +194,8 @@ const (
 	previewDelete
 )
 
-// previewFateOf decides a marked service's fate from HQ's state: kept while
-// a build of its change is queued or running (that run holds it), while a
-// Preview build taken here holds it (held, ops.PreviewUnheld), or while
-// its change is open with `previews: "run"`; stopped while it is open with
-// `previews: "stop"`; deleted once its change is merged or closed, or not
-// listed though every repository's changes were read whole: a number names
-// one change in its application, whichever repository holds it. A read HQ
-// did not answer decides nothing, and a change a patched read does not list
-// (hq.MateRead.Patched) is kept: one opened since the read, as like as one
-// gone.
-func previewFateOf(read hq.MateRead, number int, live, held bool) previewFate {
-	if held {
-		return previewKeep
-	}
+// previewFateOf selects the pass's action from HQ's answer. A patched read can omit a newly opened change.
+func previewFateOf(read hq.MateRead, number int, live bool) previewFate {
 	builds, err := read.PreviewBuilds()
 	if err != nil || slices.ContainsFunc(builds, func(b hq.PreviewBuild) bool {
 		return b.Number == number && (b.State == hq.PreviewBuildQueued || b.State == hq.PreviewBuildBuilding)
@@ -234,6 +222,45 @@ func previewFateOf(read hq.MateRead, number int, live, held bool) previewFate {
 	return previewKeep
 }
 
+type previewRequest struct {
+	number  int
+	service platform.ServiceStack
+	process *platform.Process
+	err     error
+}
+
+// A build can take a hold after either the pass or the sweep reads HQ.
+// Keep the lock through every request so the build sees any stop or delete that went first.
+func askPreviewChanges(ctx context.Context, d devGitDeps, fate previewFate, requests []previewRequest) ([]previewRequest, error) {
+	if len(requests) == 0 {
+		return nil, nil
+	}
+	var asked []previewRequest
+	err := ops.PreviewUnheld(d.stateDir, time.Now(), func(held map[int]bool) {
+		asked = slices.DeleteFunc(requests, func(r previewRequest) bool { return held[r.number] })
+		switch fate {
+		case previewStop:
+			askPreviewProcesses(ctx, asked, d.client.StopService)
+		case previewDelete:
+			askPreviewProcesses(ctx, asked, d.client.DeleteService)
+		case previewKeep:
+			asked = nil
+		}
+	})
+	return asked, err
+}
+
+func askPreviewProcesses(ctx context.Context, requests []previewRequest, act func(context.Context, string) (*platform.Process, error)) {
+	var group sync.WaitGroup
+	for i := range requests {
+		group.Go(func() {
+			r := &requests[i]
+			r.process, r.err = act(ctx, r.service.ID)
+		})
+	}
+	group.Wait()
+}
+
 // previewProcesses asks act (verb) of every service at once, calls asked
 // (when set) once every ask returned, and waits for the processes to end.
 // It answers what it could not do, and, by service id, why each service
@@ -241,6 +268,18 @@ func previewFateOf(read hq.MateRead, number int, live, held bool) previewFate {
 // by id) failed, canceled or not seen to end.
 func previewProcesses(ctx context.Context, d devGitDeps, services []platform.ServiceStack, verb string,
 	act func(context.Context, string) (*platform.Process, error), asked func()) (lines []string, unfinished map[string]string) {
+	requests := make([]previewRequest, len(services))
+	for i, svc := range services {
+		requests[i].service = svc
+	}
+	askPreviewProcesses(ctx, requests, act)
+	if asked != nil {
+		asked()
+	}
+	return waitPreviewProcesses(ctx, d, requests, verb)
+}
+
+func waitPreviewProcesses(ctx context.Context, d devGitDeps, requests []previewRequest, verb string) (lines []string, unfinished map[string]string) {
 	unfinished = map[string]string{}
 	var (
 		mu    sync.Mutex
@@ -252,27 +291,16 @@ func previewProcesses(ctx context.Context, d devGitDeps, services []platform.Ser
 		lines = append(lines, line)
 		unfinished[id] = line
 	}
-	processes := make([]*platform.Process, len(services))
-	for i, svc := range services {
-		group.Go(func() {
-			process, err := act(ctx, svc.ID)
-			if err != nil {
-				say(svc.ID, fmt.Sprintf("could not %s %s: %v", verb, svc.Name, err))
-				return
-			}
-			processes[i] = process
-		})
-	}
-	group.Wait()
-	if asked != nil {
-		asked()
-	}
-	for i, process := range processes {
+	for _, r := range requests {
+		svc, process := r.service, r.process
+		if r.err != nil {
+			say(svc.ID, fmt.Sprintf("could not %s %s: %v", verb, svc.Name, r.err))
+			continue
+		}
 		if process == nil || process.ID == "" {
 			continue
 		}
 		group.Go(func() {
-			svc := services[i]
 			outcome, err := waitPreviewProcess(ctx, d.client, process.ID, processUntil, nil)
 			switch {
 			case err != nil:
@@ -319,26 +347,17 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 	acted := false
 	for _, preview := range previews {
 		svc, mark := preview.Service, preview.Mark
-		var (
-			process *platform.Process
-			err     error
-		)
-		fate := previewKeep
-		if holdErr := ops.PreviewUnheld(d.stateDir, mark.Number, time.Now(), func(held bool) {
-			switch fate = previewFateOf(read, mark.Number, svc.IsLive(), held); fate {
-			case previewStop:
-				process, err = d.client.StopService(ctx, svc.ID)
-			case previewDelete:
-				process, err = d.client.DeleteService(ctx, svc.ID)
-			case previewKeep:
-			}
-		}); holdErr != nil {
+		fate := previewFateOf(read, mark.Number, svc.IsLive())
+		asked, holdErr := askPreviewChanges(ctx, d, fate, []previewRequest{{number: mark.Number, service: svc}})
+		if holdErr != nil {
 			lines = append(lines, fmt.Sprintf("kept %s: %v", svc.Name, holdErr))
 			continue
 		}
-		switch {
-		case fate == previewKeep:
+		if len(asked) == 0 {
 			continue
+		}
+		process, err := asked[0].process, asked[0].err
+		switch {
 		case err != nil && fate == previewStop:
 			lines = append(lines, fmt.Sprintf("could not stop %s: %v", svc.Name, err))
 			continue

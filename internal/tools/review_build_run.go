@@ -221,7 +221,7 @@ func settleAcceptRelease(ctx context.Context, d devGitDeps, work *previewWork, o
 const acceptReleaseBound = 10 * time.Minute
 
 // previewBuildHold is how long a Preview build holds its change's previews
-// from the preview pass at most: longer than its waits (a process's limit and
+// from the preview pass and the sweep at most: longer than its waits (a process's limit and
 // W2's tries), while a run that dies holds nothing past it.
 const previewBuildHold = 2 * time.Hour
 

@@ -1,14 +1,75 @@
 package tools
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
 )
+
+type sweepBuildClient struct {
+	*platform.Mock
+	afterHQ func()
+	mu      sync.Mutex
+	stopped []string
+}
+
+func (c *sweepBuildClient) GetProjectProcessesDirect(ctx context.Context, project string) ([]platform.Process, error) {
+	c.afterHQ()
+	return c.Mock.GetProjectProcessesDirect(ctx, project)
+}
+
+func (c *sweepBuildClient) StopService(_ context.Context, id string) (*platform.Process, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.stopped = append(c.stopped, id)
+	return nil, nil //nolint:nilnil // the platform names no process to wait for
+}
+
+// witness: internal/tools/preview_pass.go | return held[r.number] → return held[r.number + 1]
+func TestPreviewSweep_MRSweepHold_ABuildTakesItsPreviewsAfterTheSweepReadsHQ(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		dir, file := t.TempDir(), mateStateTestFile(t)
+		file.name(`"wake":[]`)
+		rt := runtime.Info{ProjectID: "project", HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project",
+			Key: "test-key", StatePath: file.path, HTTP: hqtest.StateHQ(hqtest.DraftState("code"), nil)}}
+		mock := platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: "a001"}).WithLogAccess(&platform.LogAccess{})
+		services := make([]platform.ServiceStack, 0, 2)
+		for _, number := range []int{7, 8} {
+			svc := runsTestService(fmt.Sprintf("apic%d", number), 3000, "v1")
+			svc.ProjectID = rt.ProjectID
+			services = append(services, svc)
+			mark := topology.PreviewMark{Number: number, Part: "apistage", Role: topology.PreviewChanged}
+			mock.WithServiceEnv(svc.ID, []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: mark.Encode()}})
+		}
+		client := &sweepBuildClient{Mock: mock.WithServices(services), afterHQ: func() {
+			release, err := ops.HoldPreview(dir, 7, "build-1", time.Now().Add(previewBuildHold))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(release)
+		}}
+		d := devGitDeps{client: client, logFetcher: platform.NewMockLogFetcher(), stateDir: dir, rt: rt}
+		if lines := sleepSweep(t.Context(), d, time.Now(), file.named(), func() {}); len(lines) != 0 {
+			t.Fatal(lines)
+		}
+		slices.Sort(client.stopped)
+		if !slices.Equal(client.stopped, []string{"apic8-id"}) {
+			t.Fatalf("sweep stopped %v, want only [apic8-id]", client.stopped)
+		}
+	})
+}
 
 // witness: internal/tools/preview_sleep.go | !f.building[change] && at.Sub(u.at) >= sleepAfter { → !f.building[change] && at.Sub(u.at) > sleepAfter {
 // witness: internal/tools/preview_sleep.go | u.saw(f.requested[svc.Name], usedRequest) → u.saw(f.requested[""], usedRequest)

@@ -173,8 +173,8 @@ func (f sweepFacts) lastUseOf(activity map[string]serviceActivity, services []pl
 	return u
 }
 
-// sweepDecide is a sweep's verdict at the time at: the changes whose
-// previews stop, in order, and a verdict on each running dev pool, by
+// sweepDecide selects candidates for sleep at the time at, in order,
+// and gives a verdict on each running dev pool, by
 // hostname. A unit is held while a process runs on any of its services, and
 // otherwise quiet since its last use (lastUseOf); a change is also held while
 // a build of it is queued or building, and a pool while a turn runs, its last
@@ -376,12 +376,17 @@ func sleepSweep(ctx context.Context, d devGitDeps, at time.Time, named hq.MateSt
 		return lines
 	}
 	stop, pools := sweepDecide(at, facts)
-	services := make([]platform.ServiceStack, 0, len(stop))
+	var requests []previewRequest
 	for _, change := range stop {
-		services = append(services, facts.changes[change]...)
+		for _, svc := range facts.changes[change] {
+			requests = append(requests, previewRequest{number: int(change), service: svc})
+		}
 	}
-	if len(services) > 0 {
-		said, _ := previewProcesses(ctx, d, services, "stop", d.client.StopService, nil)
+	asked, err := askPreviewChanges(ctx, d, previewStop, requests)
+	if err != nil {
+		lines = append(lines, fmt.Sprintf("kept every preview as it is: %v", err))
+	} else if len(asked) > 0 {
+		said, _ := waitPreviewProcesses(ctx, d, asked, "stop")
 		lines = append(lines, said...)
 	}
 	slept := false
@@ -402,7 +407,7 @@ func sleepSweep(ctx context.Context, d devGitDeps, at time.Time, named hq.MateSt
 			lines = append(lines, verdict.line())
 		}
 	}
-	if len(services) > 0 || slept {
+	if len(asked) > 0 || slept {
 		published()
 	}
 	return lines

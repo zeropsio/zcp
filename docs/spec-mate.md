@@ -2868,8 +2868,8 @@ service's later processes are not queued behind it.
 Zerops runs a service's processes one after another, so a submit first waits the service's live
 processes out, oldest first, and reads the service again (P7): a build asked while a stop ran would
 start on the stopped service and never deploy. A run holds its change's previews from the preview
-pass (§2.8e) from its take to its finish, at most two hours; the pass decides and asks each stop or
-delete under the same lock, so no stop begins after a run's read.
+pass and the sweep (§2.8e) from its take to its finish, at most two hours; both decide and ask each
+stop or delete under the same lock, so no stop begins after a run's read.
 
 The finish reports each taken part and, on a pass, the built tree and environment snapshot.
 Each part's result names its preview service, the commit it was built from and the `main` of its
@@ -3357,8 +3357,8 @@ wakes nothing.
   of: the newest line naming any of its running preview services; the end of the newest Zerops
   process on any of them (a build's deploy, a wake's start); and, when the log read returns its 1000
   lines, its oldest line, before which any host may have been requested. It is *held* while a build
-  of the change is queued or building (HQ's `previewBuilds`) or a Zerops process runs on any of its
-  preview services. The sweep stops, in parallel, every running preview service of each change not
+  of the change is queued or building (HQ's `previewBuilds`), a build's run holds its previews
+  (§2.8a.6) or a Zerops process runs on any of its preview services. The sweep stops, in parallel, every running preview service of each change not
   held and quiet since an hour or more before the sweep, and writes what runs. A sweep whose HQ,
   process or log read fails stops nothing. (Read live: `from` is honoured and `since`
   ignored; lines arrive within seconds; a request to a stopped service is logged with its host and
