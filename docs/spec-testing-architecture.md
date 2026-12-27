@@ -123,6 +123,38 @@ asserts), never by deferring coverage to an eval.
 
 ---
 
+## 3a. The whole live run — one command
+
+`go run ./scripts/e2e-live`, from a checkout of the released commit, runs every test of `e2e/` once
+against real Zerops, about an hour. It is run by hand once a month; nothing schedules it.
+
+- **What it does.** It creates three projects (`zcp-e2e-live-<stamp>-live`, `-recipe`, `-prod`),
+  two private GitHub repositories (`gite2e-live-<stamp>-*`), their tokens and the services the
+  tests read, builds the test binary and runs it in the zcp containers. The recipe route runs in a
+  project of its own and the update test on the laptop. A red test runs again alone, at most twice.
+- **What it leaves.** One line per test, the last assertions of the red and skipped ones, and the
+  logs in the directory its first line names. Exit 0 means that every test passed and nothing was
+  left behind. It deletes what it created also after a failure or Ctrl-C; after a kill,
+  `go run ./scripts/e2e-live -down <that directory>` does.
+- **A part of it.** `-run '<pattern>'` runs only the tests the pattern names, in the same projects.
+- **What it needs.** Go, git, ssh, and the settings in `~/.zerops-dev/e2e-live.env` (`-config` names
+  another file), one `NAME=value` per line:
+
+| Setting | What it is |
+|---|---|
+| `ZCP_E2E_LIVE_CREDENTIALS` | a file with the next secret lines, so that this one holds none |
+| `ZCP_FARM_ACCOUNT_TOKEN` | a personal Zerops token that may create projects and tokens in the organization |
+| `ZCP_E2E_GITHUB_PAT_ADMIN` | a GitHub token that may create and delete private repositories and write their files, secrets and workflows |
+| `ZCP_FARM_CLIENT_ID` | the organization's id; use one for testing, never one with people's projects |
+| `ZCP_E2E_LIVE_VPN` | a command that opens the VPN of `{project}` for as long as the process `{pid}` lives, and prints the project's zone (`<label>.zerops-project`) last |
+| `ZCP_E2E_LIVE_VPN_GONE` | optional: a command that forgets the VPN of the deleted `{project}` |
+| `ZCP_E2E_LIVE_SSH` | the ssh command that reaches a host of that zone; `ssh` by default |
+
+A Mate's key is not in sudo mode, so the run's `ZCP_API_KEY` is not either. Only the Box test gets
+a key in sudo mode (`ZCP_E2E_BOX_KEY`), and it also checks what a key without sudo is told.
+
+---
+
 ## 4. The eval-as-gate decision — observe by default, required by declaration
 
 Behavioral verification has two modes, selected per scenario by

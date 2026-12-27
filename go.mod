@@ -25,6 +25,7 @@ require (
 	github.com/segmentio/kafka-go v0.4.51
 	github.com/zeropsio/zParser/v2 v2.1.3
 	github.com/zeropsio/zerops-go v1.0.31
+	golang.org/x/crypto v0.53.0
 	golang.org/x/image v0.45.0
 	golang.org/x/mod v0.39.0
 	golang.org/x/sys v0.47.0
@@ -65,7 +66,6 @@ require (
 	go.opentelemetry.io/otel/trace v1.44.0 // indirect
 	go.uber.org/atomic v1.11.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.4 // indirect
-	golang.org/x/crypto v0.53.0 // indirect
 	golang.org/x/net v0.56.0 // indirect
 	golang.org/x/oauth2 v0.35.0 // indirect
 	golang.org/x/sync v0.22.0 // indirect

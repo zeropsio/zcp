@@ -6554,7 +6554,7 @@ the label is not always a number). So the address needs no service created befor
 written the same way in a project variable. Never as `${zeropsSubdomain}` or
 `${<host>_zeropsSubdomain}`: `zeropsSubdomain` is the whole `https://` address with no slash after
 it, one line for each HTTP port the service serves, and no variable names a single port
-(`TestE2E_SubdomainLifecycle`, `TestE2E_Import_Box_FinishesSetup`), so a reference written for a
+(`TestE2E_Import_Box_FinishesSetup`), so a reference written for a
 setup of one HTTP port becomes two lines once the setup gains a second. A tier writes the address so only where its service builds a setup
 whose HTTP ports — any number of them — include the one the address names, and the value writes it
 `https://` with no port after it. Anything else — a setup declaring another HTTP port or none, a

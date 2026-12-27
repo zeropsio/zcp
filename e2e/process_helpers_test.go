@@ -64,18 +64,6 @@ func waitForProcessDirect(ctx context.Context, client platform.Client, processID
 	}
 }
 
-// parseProcesses parses a JSON array of process objects from import/delete tool responses.
-func parseProcesses(t *testing.T, text string) []map[string]interface{} {
-	t.Helper()
-	var wrapper struct {
-		Processes []map[string]interface{} `json:"processes"`
-	}
-	if err := json.Unmarshal([]byte(text), &wrapper); err != nil {
-		t.Fatalf("parse processes: %v", err)
-	}
-	return wrapper.Processes
-}
-
 // extractProcessID extracts the process ID from a JSON response. Accepts
 // the three shapes the tools emit: a process object directly ("id"), a
 // ProcessStatusResult ("processId"), and the delete result's nested

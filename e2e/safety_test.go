@@ -18,7 +18,7 @@ var testServicePrefixes = []string{
 	"zcpvrt", "zcpvdb", // verify_test.go
 	"zcpsub", "zcpbl", // subdomain_test.go, deploy_failure_classification_e2_test.go (BuildPhase)
 	"zcpapp",         // import_provenance_test.go
-	"zcpsl",          // subdomain_lifecycle_test.go
+	"zcpscl",         // scale_thresholds_test.go
 	"zcpex", "zcped", // export_multi_test.go
 	"zcpstl",           // launch_single_token_test.go
 	"lrv",              // laravel_recipe_test.go

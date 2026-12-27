@@ -10,8 +10,10 @@
 // capacity skips the test with that reason rather than failing it.
 //
 // Prerequisites:
-//   - ZCP_API_KEY set (a token with BasicUser or above on the project)
-//   - ZCP_E2E_PROJECT_ID pins the project when the token reaches several
+//   - ZCP_E2E_BOX_KEY, or ZCP_API_KEY: a token with BasicUser or above on the
+//     project and in sudo mode (`sudo: true`); Zerops refuses ui-access to one
+//     that is not, as a Mate's key is (BX-PERSON)
+//   - ZCP_E2E_PROJECT_ID names the project; required with ZCP_E2E_BOX_KEY
 //
 // Run: go test ./e2e/ -tags e2e -run TestE2E_Import_Box_FinishesSetup -v -timeout 1200s
 
@@ -41,16 +43,19 @@ import (
 // lack of hardware (live, ny1, 2026-10-24).
 const boxCapacityFailure = "not enough hardware capacity"
 
-// newBoxHarness is newHarness with the project pinned by ZCP_E2E_PROJECT_ID
-// when it is set: a personal token reaches several projects, and a Box test
-// must land in the one it was given.
+// newBoxHarness is newHarness with a key of its own (ZCP_E2E_BOX_KEY) and the
+// project ZCP_E2E_PROJECT_ID names, when they are set: a personal token reaches
+// several projects.
 func newBoxHarness(t *testing.T) *e2eHarness {
 	t.Helper()
 	pinned := os.Getenv("ZCP_E2E_PROJECT_ID")
-	if pinned == "" {
+	token := os.Getenv("ZCP_E2E_BOX_KEY")
+	if pinned == "" && token == "" {
 		return newHarness(t)
 	}
-	token := os.Getenv("ZCP_API_KEY")
+	if token == "" {
+		token = os.Getenv("ZCP_API_KEY")
+	}
 	if token == "" {
 		t.Skip("ZCP_API_KEY not set — skipping E2E test")
 	}
@@ -205,8 +210,31 @@ func TestE2E_Import_Box_FinishesSetup(t *testing.T) {
 	logStep(t, 5, "subdomain access off: setup reports it with the recovery calls and keeps the domain; enable on a Box works, then setup finds the domain")
 	assertSubdomainCycle(t, h, s, api, host, serviceID, ingress)
 
-	logStep(t, 6, "delete %s and read back serviceStackNotFound", host)
+	logStep(t, 6, "a key without sudo, as a Mate has: the person's steps, no other key asked for")
+	assertPlainKeyNamesThePerson(t, host, serviceID, ingress)
+
+	logStep(t, 7, "delete %s and read back serviceStackNotFound", host)
 	deleteBoxAndReadBack(t, h, serviceID)
+}
+
+// assertPlainKeyNamesThePerson reads the Box with ZCP_API_KEY, which the live
+// run gives no sudo; without a separate Box key there is no such key to try.
+func assertPlainKeyNamesThePerson(t *testing.T, host, serviceID, ingress string) {
+	t.Helper()
+	if os.Getenv("ZCP_E2E_BOX_KEY") == "" {
+		t.Log("  ZCP_E2E_BOX_KEY not set: no key without sudo to try")
+		return
+	}
+	s := newSession(t, newHarness(t).srv)
+	for _, action := range []string{"setup", "status"} {
+		text := s.mustCallSuccess("zerops_box", map[string]any{"action": action, "serviceHostname": host})
+		t.Logf("  zerops_box %s without sudo: %.2500s", action, text)
+		for _, want := range []string{"https://box.zerops.io/workspace/" + serviceID, "Pull the default image", ingress, "Do not ask them for another token"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("zerops_box %s without sudo does not say %q", action, want)
+			}
+		}
+	}
 }
 
 // importBox imports host as a Box through zerops_import while an independent
@@ -440,4 +468,19 @@ func decodeBox(t *testing.T, text string) boxToolResult {
 		t.Fatalf("parse zerops_box: %v\n%s", err, text)
 	}
 	return r
+}
+
+// getZeropsSubdomainEnv reads the zeropsSubdomain env var from the API for a service.
+func getZeropsSubdomainEnv(t *testing.T, h *e2eHarness, ctx context.Context, serviceID string) string {
+	t.Helper()
+	envs, err := h.client.GetServiceEnv(ctx, serviceID)
+	if err != nil {
+		t.Fatalf("get env vars: %v", err)
+	}
+	for _, env := range envs {
+		if env.Key == "zeropsSubdomain" {
+			return env.Content
+		}
+	}
+	return ""
 }

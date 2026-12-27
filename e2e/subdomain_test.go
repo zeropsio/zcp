@@ -252,7 +252,16 @@ func TestE2E_Subdomain(t *testing.T) {
 		t.Errorf("subdomain health after second enable: %d, want 200", finalCode)
 	}
 
-	// --- Step 8: Delete service ---
+	// --- Step 8: Disable ---
+	step++
+	logStep(t, step, "zerops_subdomain action=disable")
+	s.mustCallSuccess("zerops_subdomain", map[string]any{
+		"serviceHostname": appHostname,
+		"action":          "disable",
+	})
+	waitForSubdomainOff(t, h, appHostname)
+
+	// --- Step 9: Delete service ---
 	step++
 	logStep(t, step, "zerops_delete %s", appHostname)
 	deleteText := s.mustCallSuccess("zerops_delete", map[string]any{
@@ -263,4 +272,26 @@ func TestE2E_Subdomain(t *testing.T) {
 	t.Logf("  Delete process: %s", deleteProcID)
 	waitForProcess(s, deleteProcID)
 	t.Log("  Service cleaned up successfully")
+}
+
+// waitForSubdomainOff polls the service until its public access is off: a
+// read right after the disable process can still show it on.
+func waitForSubdomainOff(t *testing.T, h *e2eHarness, hostname string) {
+	t.Helper()
+	deadline := time.Now().Add(45 * time.Second)
+	for {
+		services, err := h.client.ListServicesDirect(context.Background(), h.projectID)
+		if err != nil {
+			t.Fatalf("list services: %v", err)
+		}
+		for i := range services {
+			if services[i].Name == hostname && !services[i].SubdomainAccess {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s: public access is still on 45 s after the disable", hostname)
+		}
+		time.Sleep(2 * time.Second)
+	}
 }
