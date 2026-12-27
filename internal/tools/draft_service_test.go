@@ -323,6 +323,9 @@ func TestDraftValues_DVLifted_AVariableOnlyTheBuildReadsTravelsWithTheDraft(t *t
 // witness: internal/tools/hq_recipe_inputs.go | return append(kept, asked...) → _ = kept; return append(held, asked...)
 func TestDraftValues_DVAsked_AValueAPersonHasNotSavedYetTravelsUnset(t *testing.T) {
 	t.Parallel()
+	if testing.Short() {
+		t.Skip("runs real git against a fake HQ")
+	}
 	for _, tc := range []struct {
 		name  string
 		saved []platform.ProjectEnvVar
