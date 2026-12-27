@@ -3053,7 +3053,8 @@ needs the variable to become ready, with `main` built once more over it
 (`TestPreviewPass_MRValuesFailed_MainThatFailedWithoutTheMovedVariableIsBuiltOnceMoreWithIt`),
 by the next try when a write's answer was lost (`TestPreviewPass_MRValuesAgain_AMovedVariableWhoseWriteWasLostIsTriedAgain`), and nowhere once
 `main` holds the tier no more (`TestPreviewPass_MRValuesGone_AVariableOfATierTakenAwayIsWrittenNowhere`). The deploy is B-1's: a version named `zcp <full
-commit>`, built again only after a failure, once the stage gained a variable since. Each such deploy that goes active runs PA-1's deploy hook on the
+commit>`, built again only after a failure, once the stage gained a variable since, or once `main` moved back to it from a commit zcp
+deployed after it (a force-push on GitHub); a version a person put in its place stays (MR-MAINS). Each such deploy that goes active runs PA-1's deploy hook on the
 stage (`docs/spec-workflows.md` §8 O3), so its subdomain is switched on once where its public-access
 intent allows and a person opens `main` at its address; so does a pass that finds a stage already
 running `main` with no address, so a stage the stand-up made without one gets it without waiting

@@ -995,6 +995,11 @@ func TestPreviewPass_MRWakeDraft_ADraftWhosePoolDidNotWakeIsSaidNotStarted(t *te
 
 // witness: internal/tools/preview_pass.go | if !born && !at.gained { → if false {
 // witness: internal/tools/preview_pass.go | at.seen, at.gained = mainEnded, → at.seen, at.gained = mainOther,
+// witness: internal/tools/preview_pass.go | case found.seen == seenUnbuilt, found.outrun: → case found.seen == seenUnbuilt:
+// witness: internal/tools/review_build.go | runs.ID == active && runs.Sequence > sequence && → runs.ID == active &&
+// witness: internal/tools/review_build.go | build: v.Build, created: v.Created, outrun: outruns(v.Sequence)} → build: v.Build, created: v.Created}
+// witness: internal/tools/review_build.go | id: p.AppVersion.ID, outrun: outruns(0)} → id: p.AppVersion.ID}
+// witness: internal/tools/review_build.go | && topology.AppVersionCommit(runs.Name) != "" → && true
 // witness: internal/tools/preview_pass.go | || slices.Contains(done, stage.Hostname) { → {
 // witness: internal/tools/preview_pass.go | if topology.VersionBuiltFrom(running.Name, s.main) { → if topology.AppVersionCommit(running.Name) == s.main {
 // witness: internal/ops/version_name.go | if processes, err = client.GetProjectProcessesDirect(ctx, projectID); err != nil { → if err == nil {
@@ -1032,12 +1037,30 @@ func TestPreviewPass_MRMains_DeploysMainWhereNoVersionOfItIs(t *testing.T) {
 		{built("mainfailstage", "v-run5"), []platform.AppVersionEvent{
 			{ID: "v-fail5", Status: platform.BuildStatusDeployFailed.Status(), Name: "zcp " + strings.Repeat("d", 40)},
 			{ID: "v-run5", Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + main}}, false},
+		// main moved back to a commit the stage ran before the one it runs.
+		{built("backstage", "v-next"), []platform.AppVersionEvent{
+			{ID: "v-next", Sequence: 2, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + strings.Repeat("b", 40)},
+			{ID: "v-main", Sequence: 1, Status: platform.BuildStatusBackup.Status(), Name: "zcp " + main}}, true},
+		{built("backfailstage", "v-next2"), []platform.AppVersionEvent{
+			{ID: "v-next2", Sequence: 2, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + strings.Repeat("b", 40)},
+			{ID: "v-main2", Sequence: 1, Status: platform.BuildStatusDeployFailed.Status(), Name: "zcp " + main}}, true},
+		// Zerops lists main's version no more, only the build that made it.
+		{built("backgonestage", "v-next3"), []platform.AppVersionEvent{
+			{ID: "v-next3", Sequence: 12, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + strings.Repeat("b", 40)}}, true},
+		{built("handstage", "v-hand"), []platform.AppVersionEvent{
+			{ID: "v-hand", Sequence: 2, Status: platform.AppVersionStatusActive.Status(), Name: "try " + strings.Repeat("b", 7)},
+			{ID: "v-main6", Sequence: 1, Status: platform.BuildStatusBackup.Status(), Name: "zcp " + main}}, false},
+		{built("olderstage", "v-older"), []platform.AppVersionEvent{
+			{ID: "v-main7", Sequence: 2, Status: platform.BuildStatusBackup.Status(), Name: "zcp " + main},
+			{ID: "v-older", Sequence: 1, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + strings.Repeat("b", 40)}}, false},
 	}
 	meta := runsTestPair("api", "", "")
 	meta.Stages = nil
 	mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).
 		WithProjectProcesses([]platform.Process{{ID: "build", ActionName: "stack.build", Status: platform.ProcessStatusRunning,
-			ServiceStacks: []platform.ServiceStackRef{{ID: "buildstage-id"}}, AppVersion: &platform.ProcessAppVersion{ID: "v-build", Name: "zcp " + main}}}).
+			ServiceStacks: []platform.ServiceStackRef{{ID: "buildstage-id"}}, AppVersion: &platform.ProcessAppVersion{ID: "v-build", Name: "zcp " + main}},
+			{ID: "build-gone", ActionName: "stack.build", Status: platform.ProcessStatusFinished,
+				ServiceStacks: []platform.ServiceStackRef{{ID: "backgonestage-id"}}, AppVersion: &platform.ProcessAppVersion{ID: "v-gone", Name: "zcp " + main}}}).
 		// The build of main the pass finds is followed to its end (MR-REJOIN), here already reached.
 		WithProcess(&platform.Process{ID: "build", ActionName: "stack.build", Status: platform.ProcessStatusFinished})
 	services := make([]platform.ServiceStack, 0, len(stages))
@@ -1082,8 +1105,9 @@ func TestPreviewPass_MRMains_DeploysMainWhereNoVersionOfItIs(t *testing.T) {
 	if !slices.Equal(deployed, want) {
 		t.Fatalf("main was deployed to %v, want %v", deployed, want)
 	}
-	if len(left) != 1 || !strings.HasPrefix(left[0], "main's version v-fail does not run on failstage (DEPLOY_FAILED)") {
-		t.Fatalf("the pass said %q, want why failstage alone is left", left)
+	kept := []string{"v-fail does not run on failstage (DEPLOY_FAILED)", "v-main6 does not run on handstage (BACKUP)", "v-main7 does not run on olderstage (BACKUP)"}
+	if !slices.EqualFunc(left, kept, func(line, want string) bool { return strings.HasPrefix(line, "main's version "+want) }) {
+		t.Fatalf("the pass said %q, want why each of %q is left", left, kept)
 	}
 	// While another main's preview is asked again, those the pass ended with are passed by.
 	if again := keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock), end.done); len(again.lines) != 0 {

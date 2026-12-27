@@ -2158,7 +2158,7 @@ func (p *previewEnvAfterMark) GetServiceEnv(ctx context.Context, id string) ([]p
 	return p.Mock.GetServiceEnv(ctx, id)
 }
 
-// witness: internal/tools/review_build.go | return reviewVersion{seen: seenInactive, id: v.ID, status: v.Status, created: v.Created} → return reviewVersion{seen: seenAbsent, id: v.ID, status: v.Status, created: v.Created}
+// witness: internal/tools/review_build.go | return reviewVersion{seen: seenInactive, id: v.ID, status: v.Status, created: v.Created, outrun: outruns(v.Sequence)} → return reviewVersion{seen: seenAbsent, id: v.ID, status: v.Status, created: v.Created, outrun: outruns(v.Sequence)}
 func TestReviewVersion_RBNeeded_ExistingInactiveCandidate_DoesNotBuildAgain(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

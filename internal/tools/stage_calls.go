@@ -256,7 +256,8 @@ func (b *pooledBirth) giveCalls(ctx context.Context, svc *platform.ServiceStack,
 }
 
 // buildAgain deploys the commit svc runs once more, after any deploy of it under
-// way, and answers that commit: "" for a version no commit names.
+// way, and answers that commit: "" for a version no commit names and for one a
+// person put back over a newer one, whose build would read as main's.
 func (b *pooledBirth) buildAgain(ctx context.Context, svc *platform.ServiceStack, setup, repository string) (commit string, err error) {
 	d, client := b.d, b.d.batch.client
 	if err := ops.PrepareDeploy(ctx, client, d.batch.projectID, svc, true); err != nil {
@@ -269,6 +270,20 @@ func (b *pooledBirth) buildAgain(ctx context.Context, svc *platform.ServiceStack
 	runs, err := ops.RunningVersion(ctx, client, d.batch.projectID, svc)
 	if err != nil {
 		return "", fmt.Errorf("read what it runs: %w", err)
+	}
+	versions, err := client.ListServiceAppVersions(ctx, svc.ID)
+	if err != nil {
+		return "", fmt.Errorf("read its versions: %w", err)
+	}
+	newest := true
+	for _, v := range versions { // newest first
+		if v.ID == runs.ID {
+			break
+		}
+		newest = newest && !v.Status.Is(platform.BuildStatusBackup)
+	}
+	if !newest {
+		return "", nil
 	}
 	var heads map[string][]string
 	if topology.VersionShortCommit(runs.Name) != "" && d.identity != nil {

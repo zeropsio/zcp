@@ -142,6 +142,7 @@ func TestPooledPlan_PPMainCalls_AStageBuiltFromMainIsBornWithItsCalls(t *testing
 // witness: internal/tools/stage_calls.go | heads = mainHeads(d.identity().ReadMate(hq.MatePartRepos)) → heads = nil
 // witness: internal/tools/stage_calls.go | gaining(client, d.batch.stateDir, []string{svc.Name}) → gaining(client, d.batch.stateDir, nil)
 // witness: internal/tools/stage_calls.go | if len(stored) == 0 { → if stored == nil {
+// witness: internal/tools/stage_calls.go | newest = newest && !v.Status.Is(platform.BuildStatusBackup) → newest = true
 func TestPooledPlan_PPLaterCalls_AStageThatRanBeforeCallsTheNewPart(t *testing.T) {
 	t.Parallel()
 	const commit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -158,11 +159,13 @@ func TestPooledPlan_PPLaterCalls_AStageThatRanBeforeCallsTheNewPart(t *testing.T
 		taken         bool // Zerops holds the name by now, whatever a read said
 		given, built  bool
 		heads         bool // HQ names the commit as main's
+		putBack       bool // a newer version gave way to the one it runs
 		says          string
 	}{
 		{name: "it runs a commit", version: topology.AppVersionPrefix + commit, main: body, given: true, built: true, says: "being built again"},
 		{name: "it runs main's short name", version: "main " + commit[:7], main: body, heads: true, given: true, built: true, says: "being built again"},
 		{name: "it runs a short name HQ does not hold", version: "main bbbbbbb", main: body, heads: true, given: true, says: "deploy it again"},
+		{name: "a person put an older version back", version: topology.AppVersionPrefix + commit, main: body, putBack: true, given: true, says: "deploy it again"},
 		{name: "it runs no commit", version: "by hand", main: body, given: true, says: "deploy it again"},
 		{name: "its pool keeps its dev service's setup", version: topology.AppVersionPrefix + commit, main: strings.ReplaceAll(body, "webpool", "webdev"), setup: "webdev", given: true, built: true, says: "being built again"},
 		{name: "it runs no code", main: body, given: true, says: "has the variables"},
@@ -194,6 +197,10 @@ func TestPooledPlan_PPLaterCalls_AStageThatRanBeforeCallsTheNewPart(t *testing.T
 			}
 			client := platform.NewMock().WithProject(&platform.Project{ID: "p1", SubdomainHost: "a012.prg1.zerops.app"}).WithServices(services).
 				WithProcess(&platform.Process{ID: "proc-envset-svc-webstage", Status: platform.ProcessStatusFinished})
+			if tt.putBack {
+				client.WithServiceAppVersions("svc-webstage", []platform.AppVersionEvent{
+					{ID: "av-newer", Sequence: 2, Status: platform.BuildStatusBackup.Status()}, {ID: "av-web", Sequence: 1, Status: platform.AppVersionStatusActive.Status()}})
+			}
 			if tt.own != "" {
 				client.WithServiceEnv("svc-webstage", []platform.ServiceEnvVar{{Key: tt.own, Content: "x"}})
 			}

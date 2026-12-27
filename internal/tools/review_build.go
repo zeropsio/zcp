@@ -317,12 +317,19 @@ type reviewVersion struct {
 	// created is when Zerops created a version read from the service's
 	// versions, "" for one read from a process alone.
 	created string
+	// outrun is whether a newer version zcp deployed for another commit runs in its place.
+	outrun bool
 }
 
 // reviewVersionOf projects the named, direct stage versions and their builds.
 // An active version is not settled while another one's process is live.
 func reviewVersionOf(head, service, active string, versions []platform.AppVersionEvent, processes []platform.Process) reviewVersion {
 	name := ops.AppVersionName(head)
+	outruns := func(sequence int) bool {
+		return slices.ContainsFunc(versions, func(runs platform.AppVersionEvent) bool {
+			return runs.ID == active && runs.Sequence > sequence && topology.AppVersionCommit(runs.Name) != ""
+		})
+	}
 	observed := reviewVersion{seen: seenAbsent}
 	for _, p := range processes {
 		if p.ActionName != "stack.build" || p.AppVersion == nil || p.AppVersion.ID == "" || p.AppVersion.Name != name || !reviewTouches(p, service) {
@@ -331,7 +338,8 @@ func reviewVersionOf(head, service, active string, versions []platform.AppVersio
 		if ops.IsProcessLive(p.Status) && p.ID != "" {
 			return reviewVersion{seen: seenLive, id: p.AppVersion.ID, process: p.ID}
 		}
-		observed = reviewVersion{seen: seenInactive, id: p.AppVersion.ID}
+		// Zerops keeps a service's last versions, so one it lists no more is older than what runs.
+		observed = reviewVersion{seen: seenInactive, id: p.AppVersion.ID, outrun: outruns(0)}
 	}
 	for _, v := range versions {
 		if v.ID == active && v.Name == name {
@@ -359,9 +367,9 @@ func reviewVersionOf(head, service, active string, versions []platform.AppVersio
 			return reviewVersion{seen: seenUnbuilt, id: v.ID, process: id, status: v.Status, created: v.Created}
 		}
 		if failed {
-			return reviewVersion{seen: seenFailed, id: v.ID, status: v.Status, build: v.Build, created: v.Created}
+			return reviewVersion{seen: seenFailed, id: v.ID, status: v.Status, build: v.Build, created: v.Created, outrun: outruns(v.Sequence)}
 		}
-		return reviewVersion{seen: seenInactive, id: v.ID, status: v.Status, created: v.Created}
+		return reviewVersion{seen: seenInactive, id: v.ID, status: v.Status, created: v.Created, outrun: outruns(v.Sequence)}
 	}
 	return observed
 }

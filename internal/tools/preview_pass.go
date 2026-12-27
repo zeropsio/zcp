@@ -623,8 +623,8 @@ const (
 	mainUnread mainSeen = iota // no answer, or a version without its name
 	mainRuns
 	mainBuilds
-	mainEnded // main's version on it failed, was stopped or gave way to another
-	mainOther // another commit runs, and no version of main is there
+	mainEnded // main's version on it failed, was stopped or gave way to one a person chose
+	mainOther // another commit runs, and main was not there since
 	mainNone  // no code yet: the stand-up births it
 )
 
@@ -771,14 +771,15 @@ func (s mainStage) look(ctx context.Context, d devGitDeps) (mainLook, error) {
 		at.seen, at.build = mainBuilds, found.process
 	case found.seen == seenActive:
 		at.seen, at.gained = mainRuns, at.gained && startedBefore(s.svc)
-	case found.seen == seenUnbuilt:
+	case found.seen == seenUnbuilt, found.outrun:
+		// Outrun: main moved back to a commit this preview ran before.
 		at.seen = mainOther
 	case found.seen == seenAbsent && !born:
 		at.seen = mainNone
 	case found.seen == seenAbsent:
 		at.seen = mainOther
 	default:
-		// A version that gave way to another, or that a person stopped, lacked no variable: their choice stays.
+		// A version a person put another in place of, or stopped, lacked no variable: their choice stays.
 		at.seen, at.gained = mainEnded, at.gained && found.seen == seenFailed && !found.status.Cancelled()
 		at.ended = fmt.Errorf("main's version %s does not run on %s (%s), which keeps the commit it runs until main moves",
 			found.id, s.svc.Name, cmp.Or(found.status.String(), "its build ended"))

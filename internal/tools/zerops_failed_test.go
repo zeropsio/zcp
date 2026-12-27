@@ -176,7 +176,7 @@ func TestPreviewPass_ZFMain_MainsBuildIsAskedAgain(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/preview_pass.go | case found.seen == seenUnbuilt: → case false:
+// witness: internal/tools/preview_pass.go | case found.seen == seenUnbuilt, found.outrun: → case found.outrun:
 func TestPreviewPass_ZFMainwaits_MainStillWaitsToBeDeployed(t *testing.T) {
 	t.Parallel()
 	main := strings.Repeat("c", 40)
