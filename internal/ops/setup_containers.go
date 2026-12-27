@@ -162,9 +162,8 @@ func setContainers(ctx context.Context, client platform.Client, serviceID string
 	if scale := effectiveAutoscaling(service); scale != nil && scale.HorizontalMinCount == want && scale.HorizontalMaxCount == want {
 		return nil
 	}
-	params := platform.AutoscalingParams{ServiceMode: service.Mode, HorizontalMinCount: &want, HorizontalMaxCount: &want}
-	fillOmittedAutoscaling(&params, service, false, false)
-	process, err := client.SetAutoscaling(ctx, service.ID, params)
+	request := ScalingReplacement(service, ScaleParams{MinContainers: &count, MaxContainers: &count})
+	process, err := request.Send(ctx, client.SetAutoscaling)
 	if err != nil {
 		return fmt.Errorf("scale: %w", err)
 	}

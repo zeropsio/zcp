@@ -52,12 +52,11 @@ func holdStageMemory(ctx context.Context, client platform.Client, stage *platfor
 	if want == 0 || (scale != nil && scale.MinRAM >= want) {
 		return nil
 	}
-	params := platform.AutoscalingParams{ServiceMode: stage.Mode, VerticalMinRAM: &want}
+	change := ScaleParams{MinRAM: &want}
 	if scale != nil && scale.MaxRAM > 0 && scale.MaxRAM < want {
-		params.VerticalMaxRAM = &want
+		change.MaxRAM = &want
 	}
-	fillOmittedAutoscaling(&params, stage, false, false)
-	process, err := client.SetAutoscaling(ctx, stage.ID, params)
+	process, err := ScalingReplacement(stage, change).Send(ctx, client.SetAutoscaling)
 	if err != nil {
 		return fmt.Errorf("raise %s to minRam %g GB: %w", stage.Name, want, err)
 	}

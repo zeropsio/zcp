@@ -73,11 +73,7 @@ type ServiceStack struct {
 	ServiceStackTypeInfo ServiceTypeInfo `json:"serviceStackTypeInfo"`
 	Status               ServiceStatus   `json:"status"`
 	Mode                 string          `json:"mode"` // HA, NON_HA (deprecated; the deployment variant in the type is authoritative)
-	// Profile is the live scaling tier (autoscalingProfileId) for
-	// profile-bearing managed services (PostgreSQL/Valkey) — e.g.
-	// "oltp-hobby", "oltp-staging", "staging". Read only from the FULL
-	// GetService DTO; the project's service list does not carry it, so a
-	// service read only from the list has an empty Profile.
+	// Profile is the scaling tier that GetService and ListServicesDirect return for PostgreSQL and Valkey.
 	Profile string `json:"autoscalingProfileId,omitempty"`
 	// ProfileOverrides are the profile's overridden settings (Valkey's
 	// maxmemory-policy, a custom PostgreSQL's config), as the full DTO
@@ -214,7 +210,6 @@ type CustomAutoscaling struct {
 
 // AutoscalingParams maps MCP tool params to API request.
 type AutoscalingParams struct {
-	ServiceMode             string // Current HA/NON_HA mode — must be set to avoid API "mode update forbidden"
 	HorizontalMinCount      *int32
 	HorizontalMaxCount      *int32
 	VerticalCPUMode         *string

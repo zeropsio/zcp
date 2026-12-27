@@ -2,9 +2,11 @@ package tools
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -45,6 +47,69 @@ func prodOpsAdminMock(t *testing.T) *platform.MockProjectAdminClient {
 	})
 	t.Cleanup(cleanup)
 	return m
+}
+
+type prodScaleAdmin struct {
+	*platform.MockProjectAdminClient
+	sent platform.AutoscalingParams
+}
+
+func (a *prodScaleAdmin) SetServiceScaling(ctx context.Context, id string, params platform.AutoscalingParams) (*platform.Process, error) {
+	a.sent = params
+	return a.MockProjectAdminClient.SetServiceScaling(ctx, id, params)
+}
+
+// witness: internal/tools/launch_prod_ops.go | ops.ScalingReplacement(svc, change) → ops.ScalingReplacement(&platform.ServiceStack{ID: svc.ID}, change)
+func TestProdOps_LTScale_ChangingOneBoundKeepsTheOtherSettings(t *testing.T) {
+	one, three, five := 1, 3, 5
+	launched := platform.CustomAutoscaling{CPUMode: "SHARED", MinRAM: 0.5, HorizontalMinCount: 2}
+	resized := platform.CustomAutoscaling{CPUMode: "DEDICATED", MinRAM: 4, HorizontalMinCount: 2, HorizontalMaxCount: 4}
+	afterMin, afterMax := resized, resized
+	afterMin.HorizontalMinCount = 1
+	afterMax.HorizontalMaxCount = 5
+	for _, tt := range []struct {
+		name             string
+		custom           platform.CustomAutoscaling
+		change           launchRuntimeScaling
+		ordinary         ops.ScaleParams
+		wantMin, wantMax int32
+	}{
+		{"maximum after launch", launched, launchRuntimeScaling{MaxContainers: 5}, ops.ScaleParams{MaxContainers: &five}, 2, 5},
+		{"maximum after resize", resized, launchRuntimeScaling{MaxContainers: 5}, ops.ScaleParams{MaxContainers: &five}, 2, 5},
+		{"minimum after maximum", afterMax, launchRuntimeScaling{MinContainers: 1}, ops.ScaleParams{MinContainers: &one}, 1, 5},
+		{"maximum after minimum", afterMin, launchRuntimeScaling{MaxContainers: 5}, ops.ScaleParams{MaxContainers: &five}, 1, 5},
+		{"both bounds", resized, launchRuntimeScaling{MinContainers: 3, MaxContainers: 5}, ops.ScaleParams{MinContainers: &three, MaxContainers: &five}, 3, 5},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			effective := tt.custom
+			effective.MaxRAM, effective.MinFreeRAMGB = 6, 0.0625
+			mode, ram := tt.custom.CPUMode, tt.custom.MinRAM
+			services := []platform.ServiceStack{{
+				ID: "svc", Name: "app", ProjectID: "prod", Status: platform.ReadServiceStatus("ACTIVE"),
+				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
+				CustomAutoscaling:    &tt.custom,
+				CurrentAutoscaling:   &effective,
+			}}
+			client := &scaleSentClient{Mock: platform.NewMock().WithServices(services)}
+			if _, err := ops.Scale(t.Context(), client, "prod", "app", tt.ordinary); err != nil {
+				t.Fatal(err)
+			}
+			admin := &prodScaleAdmin{MockProjectAdminClient: platform.NewMockProjectAdminClient().WithServices(services)}
+			result := prodOpsScale(t.Context(), admin, &launchState{TargetProjectID: "prod"}, WorkflowInput{
+				TargetService: "app", RuntimeScaling: map[string]launchRuntimeScaling{"app": tt.change},
+			})
+			if result.IsError {
+				t.Fatal(getTextContent(t, result))
+			}
+			want := platform.AutoscalingParams{HorizontalMinCount: &tt.wantMin, HorizontalMaxCount: &tt.wantMax, VerticalCPUMode: &mode, VerticalMinRAM: &ram}
+			if !reflect.DeepEqual(client.sends(), []platform.AutoscalingParams{want}) {
+				t.Errorf("ordinary scale sent %+v, want %+v", client.sends(), want)
+			}
+			if !reflect.DeepEqual(admin.sent, want) {
+				t.Errorf("production sent %+v, want %d..%d containers, %s CPU and %g GB minimum RAM", admin.sent, tt.wantMin, tt.wantMax, mode, ram)
+			}
+		})
+	}
 }
 
 // TestProdOps_RequiresLaunchKeyEveryCall pins P-LP-1 in the window: no

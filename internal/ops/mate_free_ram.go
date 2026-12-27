@@ -30,11 +30,11 @@ func HoldMateFreeRAM(ctx context.Context, client platform.Client, serviceID stri
 	if err != nil {
 		return false, fmt.Errorf("read zcp's own autoscaling: %w", err)
 	}
-	params, write := mateFreeRAMParams(svc)
+	request, write := mateFreeRAMParams(svc)
 	if !write {
 		return false, nil
 	}
-	process, err := client.SetAutoscaling(ctx, svc.ID, params)
+	process, err := request.Send(ctx, client.SetAutoscaling)
 	if err != nil {
 		return false, fmt.Errorf("set zcp's own minimum free RAM to %g GB / %g %%: %w", MateMinFreeRAMGB, MateMinFreeRAMPercent, err)
 	}
@@ -44,22 +44,16 @@ func HoldMateFreeRAM(ctx context.Context, client platform.Client, serviceID stri
 	return true, nil
 }
 
-// mateFreeRAMParams is the write HoldMateFreeRAM sends for svc, and whether
-// one is due: every value the service holds of its own stays as it is
-// (fillOmittedAutoscaling; a partial body clears the rest), only the minimum
-// free RAM changes, and a minRam under the floor is raised to it unless the
-// service's maxRam is lower.
-func mateFreeRAMParams(svc *platform.ServiceStack) (platform.AutoscalingParams, bool) {
+func mateFreeRAMParams(svc *platform.ServiceStack) (ScalingRequest, bool) {
 	cur := svc.CustomAutoscaling
 	if cur != nil && cur.MinFreeRAMGB == MateMinFreeRAMGB && cur.MinFreeRAMPercent == MateMinFreeRAMPercent {
-		return platform.AutoscalingParams{}, false
+		return ScalingRequest{}, false
 	}
 	gb, pct := MateMinFreeRAMGB, MateMinFreeRAMPercent
-	params := platform.AutoscalingParams{ServiceMode: svc.Mode, VerticalMinFreeRAMGB: &gb, VerticalMinFreeRAMPct: &pct}
+	change := ScaleParams{MinFreeRAMGB: &gb, MinFreeRAMPercent: &pct}
 	if cur == nil || (cur.MinRAM < mateMinRAMFloorGB && (cur.MaxRAM == 0 || cur.MaxRAM >= mateMinRAMFloorGB)) {
 		floor := mateMinRAMFloorGB
-		params.VerticalMinRAM = &floor
+		change.MinRAM = &floor
 	}
-	fillOmittedAutoscaling(&params, svc, false, false)
-	return params, true
+	return ScalingReplacement(svc, change), true
 }

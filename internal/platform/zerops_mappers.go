@@ -327,13 +327,6 @@ func mapOutputCustomAutoscaling(ca *output.CustomAutoscaling) *CustomAutoscaling
 }
 
 func buildAutoscalingBody(params AutoscalingParams) body.Autoscaling {
-	// SDK v1.0.20 ("refactor of the service base and scaling") removed
-	// body.Autoscaling.Mode + enum.ServiceStackModeEnum. Mode (HA/NON_HA)
-	// is no longer part of the autoscaling body — Zerops moved it to
-	// service-stack-creation / pipeline-trigger endpoints (marked
-	// `Deprecated` there pending its own dedicated endpoint).
-	// The old defensive resend ("nil mode causes 'mode update forbidden'")
-	// is no longer needed: the field doesn't exist to be nulled.
 	result := body.Autoscaling{}
 	if params.Profile != "" {
 		result.AutoscalingProfileId = types.NewStringNull(params.Profile)
@@ -344,7 +337,6 @@ func buildAutoscalingBody(params AutoscalingParams) body.Autoscaling {
 			result.AutoscalingProfileOverrides = raw
 		}
 	}
-	_ = params.ServiceMode // ServiceMode is now ignored at this site; see scale handler if explicit Mode change is needed.
 
 	var vert *body.VerticalAutoscalingNullable
 	var horiz *body.HorizontalAutoscalingNullable

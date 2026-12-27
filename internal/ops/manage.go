@@ -125,11 +125,7 @@ func WithPoolShrinkGuard(d LeaseDeps, approve func(PoolShrink) error) ScaleOptio
 	return func(c *scaleConfig) { c.shrinkDeps, c.approveShrink = d, approve }
 }
 
-// Scale updates the autoscaling parameters for a service. The platform
-// replaces the whole autoscaling with the body it gets, so every field the
-// caller leaves out is filled from the service's customAutoscaling — a
-// RAM-only call keeps the CPU and container bounds it had. A field the
-// service never set stays out and keeps its platform default.
+// Scale changes the requested settings and keeps the service's other custom settings.
 func Scale(ctx context.Context, client platform.Client, projectID, hostname string, params ScaleParams, opts ...ScaleOption) (*ScaleResult, error) {
 	var cfg scaleConfig
 	for _, opt := range opts {
@@ -149,11 +145,8 @@ func Scale(ctx context.Context, client platform.Client, projectID, hostname stri
 		return nil, err
 	}
 
-	// The search behind resolveUserVisibleService lags writes; the direct
-	// read carries the autoscaling a previous scale just set. Its
-	// currentAutoscaling also carries platform defaults, which the platform
-	// refuses as input (minFreeRamGB 0.0625), so the fill reads only the
-	// user's own values.
+	// The search behind resolveUserVisibleService lags writes; only the direct
+	// read has the autoscaling that a previous scale just set.
 	current, err := client.GetService(ctx, svc.ID)
 	if err != nil {
 		return nil, fmt.Errorf("scale: read current autoscaling: %w", err)
@@ -162,10 +155,6 @@ func Scale(ctx context.Context, client platform.Client, projectID, hostname stri
 	if err := validateContainerCounts(serviceType, params); err != nil {
 		return nil, err
 	}
-	apiParams := buildAutoscalingParams(params)
-	fillOmittedAutoscaling(&apiParams, current,
-		containerCountFixed(serviceType), topology.IsPoolType(serviceType))
-	apiParams.ServiceMode = svc.Mode
 	// A raise of a dev pool's maximum past the preview ports it opens is
 	// refused before it is sent (PS-17). Any other scale that leaves the pool
 	// past them — already there before the check, or outside zcp — is sent,
@@ -194,11 +183,12 @@ func Scale(ctx context.Context, client platform.Client, projectID, hostname stri
 		}
 		shrink = &plan
 	}
-	proc, err := client.SetAutoscaling(ctx, svc.ID, apiParams)
+	request := ScalingReplacement(current, params)
+	proc, err := request.Send(ctx, client.SetAutoscaling)
 	if err != nil {
 		var pe *platform.PlatformError
 		if errors.As(err, &pe) && pe.APICode == apiCodeInvalidAutoscaling {
-			if conflict := scaleBoundsConflict(params, apiParams); conflict != nil {
+			if conflict := scaleBoundsConflict(params, request.params); conflict != nil {
 				return nil, conflict
 			}
 		}
@@ -356,20 +346,27 @@ func effectiveAutoscaling(svc *platform.ServiceStack) *platform.CustomAutoscalin
 	return svc.CustomAutoscaling
 }
 
-// fillOmittedAutoscaling fills each field the request leaves out from what
-// svc holds of its own: its customAutoscaling and its scaling profile. A zero
-// there is a field the platform did not return, so it stays out and
-// the platform default applies. A memory size the platform would refuse as
-// input (more than 3 decimal places) can only be its own default, so it
-// stays out too. A managed service's container count is fixed by its
-// variant, and a Box is a single VM, so none is sent for them. A pool
-// may legitimately sit at zero containers, so its zero minimum is sent back
-// whenever the service did return its container counts.
-func fillOmittedAutoscaling(p *platform.AutoscalingParams, svc *platform.ServiceStack, countFixed, pool bool) {
+// ScalingRequest keeps the replacement body with the service that supplied its settings.
+type ScalingRequest struct {
+	serviceID string
+	params    platform.AutoscalingParams
+}
+
+// Send sets the settings on that service through set.
+func (r ScalingRequest) Send(ctx context.Context, set func(context.Context, string, platform.AutoscalingParams) (*platform.Process, error)) (*platform.Process, error) {
+	return set(ctx, r.serviceID, r.params)
+}
+
+// ScalingReplacement applies the requested changes to a direct read of the service.
+// Zerops replaces the whole configuration, so the request keeps the profile and custom values.
+// CurrentAutoscaling includes defaults that Zerops refuses as input, such as minFreeRamGB 0.0625.
+func ScalingReplacement(svc *platform.ServiceStack, change ScaleParams) ScalingRequest {
+	request := ScalingRequest{serviceID: svc.ID, params: buildAutoscalingParams(change)}
+	p := &request.params
 	p.Profile, p.ProfileOverrides = svc.Profile, svc.ProfileOverrides
 	cur := svc.CustomAutoscaling
 	if cur == nil {
-		return
+		return request
 	}
 	fillInt := func(dst **int32, v int32) {
 		if *dst == nil && v != 0 {
@@ -388,6 +385,7 @@ func fillOmittedAutoscaling(p *platform.AutoscalingParams, svc *platform.Service
 	fillInt(&p.VerticalMinCPU, cur.MinCPU)
 	fillInt(&p.VerticalMaxCPU, cur.MaxCPU)
 	fillInt(&p.VerticalStartCPU, cur.StartCPUCoreCount)
+	// Zerops refuses memory values with more than three decimal places.
 	fillMemoryGB := func(dst **float64, v float64) {
 		if math.Abs(v*1000-math.Round(v*1000)) < 1e-9 {
 			fillFloat(dst, v)
@@ -405,14 +403,17 @@ func fillOmittedAutoscaling(p *platform.AutoscalingParams, svc *platform.Service
 		swap := true
 		p.VerticalSwapEnabled = &swap
 	}
-	if !countFixed {
+	serviceType := svc.ServiceStackTypeInfo.ServiceStackTypeVersionName
+	if !containerCountFixed(serviceType) {
 		fillInt(&p.HorizontalMinCount, cur.HorizontalMinCount)
 		fillInt(&p.HorizontalMaxCount, cur.HorizontalMaxCount)
-		if pool && p.HorizontalMinCount == nil && cur.HorizontalMaxCount != 0 {
+		// A pool can have zero containers. Without a maximum, zero can mean no counts were returned.
+		if topology.IsPoolType(serviceType) && p.HorizontalMinCount == nil && cur.HorizontalMaxCount != 0 {
 			zero := cur.HorizontalMinCount
 			p.HorizontalMinCount = &zero
 		}
 	}
+	return request
 }
 
 // clampedFields names each requested field whose effective value differs.

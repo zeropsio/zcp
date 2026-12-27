@@ -462,11 +462,6 @@ func processIDOf(p *platform.Process) string {
 	return p.ID
 }
 
-// prodOpsScale adjusts a prod service's container range during the
-// bring-up window (gap plan P2.5 — the F7 plan listed scale; the shipped
-// op set silently dropped it, leaving the dashboard or a fresh
-// prod-scoped MCP session as the only post-launch adjustment paths).
-// Non-destructive; per-call launchKey like every prod-ops call.
 func prodOpsScale(ctx context.Context, admin platform.ProjectAdminClient, state *launchState, input WorkflowInput) *mcp.CallToolResult {
 	if input.TargetService == "" {
 		return convertError(platform.NewPlatformError(
@@ -485,19 +480,14 @@ func prodOpsScale(ctx context.Context, admin platform.ProjectAdminClient, state 
 	if errResult != nil {
 		return errResult
 	}
-	// ServiceMode must echo the live mode — the platform rejects a
-	// scaling PUT whose mode field differs ("mode update forbidden"),
-	// same rule the source-project zerops_scale path follows.
-	params := platform.AutoscalingParams{ServiceMode: svc.Mode}
+	var change ops.ScaleParams
 	if scaling.MinContainers > 0 {
-		v := int32(scaling.MinContainers)
-		params.HorizontalMinCount = &v
+		change.MinContainers = &scaling.MinContainers
 	}
 	if scaling.MaxContainers > 0 {
-		v := int32(scaling.MaxContainers)
-		params.HorizontalMaxCount = &v
+		change.MaxContainers = &scaling.MaxContainers
 	}
-	proc, err := admin.SetServiceScaling(ctx, svc.ID, params)
+	proc, err := ops.ScalingReplacement(svc, change).Send(ctx, admin.SetServiceScaling)
 	if err != nil {
 		return convertError(prodOpsTranslateErr(err, state), WithRecoveryStatus())
 	}
