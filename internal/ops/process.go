@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -246,48 +245,28 @@ func WaitServiceSettled(ctx context.Context, client platform.Client, projectID, 
 			break
 		}
 	}
-	if targetID == "" {
-		// Zerops keeps the processes of a deleted service, so a delete call that
-		// was cut off is answered from them.
-		ended, err := newestProcessOf(ctx, client, projectID, func(ref platform.ServiceStackRef) bool { return ref.Name == hostname })
-		if err != nil {
+	activity, err := readServiceActivity(ctx, client, projectID, targetID, hostname)
+	if err != nil {
+		if targetID == "" {
 			return nil, fmt.Errorf("wait service %s: it is not in this project; read its last process: %w", hostname, err)
 		}
-		if ended == nil {
-			return nil, platform.NewPlatformError(platform.ErrInvalidParameter,
-				fmt.Sprintf("No service %q in this project", hostname),
-				"Check the hostname with zerops_discover")
-		}
-		if !IsProcessLive(ended.Status) {
-			return settledService(fmt.Sprintf("Service %q is not in this project.", hostname), ended), nil
-		}
-		return waitServiceProcesses(ctx, client, hostname, []string{ended.ID}, onProgress)
-	}
-
-	activity, err := ProjectActivity(ctx, client, projectID, map[string]string{targetID: hostname})
-	if err != nil {
 		if isWaitTimeout(err) {
 			return timedOutWait(nil, nil, fmt.Sprintf("Service %q — activity read timed out; re-call wait, or re-run zerops_discover.", hostname)), nil
 		}
 		return nil, fmt.Errorf("wait service %s: %w", hostname, err)
 	}
-	live := activity[hostname]
-	if len(live) == 0 {
-		// The process of a call that was cut off may have ended before this read,
-		// so the answer names the service's newest process.
-		ended, err := newestProcessOf(ctx, client, projectID, func(ref platform.ServiceStackRef) bool { return ref.ID == targetID })
-		base := fmt.Sprintf("Service %q settled — no live process.", hostname)
-		if err != nil {
-			base += fmt.Sprintf(" Its last process was not read: %v.", err)
+	if len(activity.ids) > 0 {
+		return waitServiceProcesses(ctx, client, hostname, activity.ids, onProgress)
+	}
+	if targetID == "" {
+		if activity.last == nil {
+			return nil, platform.NewPlatformError(platform.ErrInvalidParameter,
+				fmt.Sprintf("No service %q in this project", hostname),
+				"Check the hostname with zerops_discover")
 		}
-		return settledService(base, ended), nil
+		return settledService(fmt.Sprintf("Service %q is not in this project.", hostname), activity.last), nil
 	}
-
-	ids := make([]string, 0, len(live))
-	for _, op := range live {
-		ids = append(ids, op.ProcessID)
-	}
-	return waitServiceProcesses(ctx, client, hostname, ids, onProgress)
+	return settledService(fmt.Sprintf("Service %q settled — no live process.", hostname), activity.last), nil
 }
 
 // waitServiceProcesses waits the service's resolved process set to its end.
@@ -339,22 +318,6 @@ func waitForProcessSet(ctx context.Context, client ProcessGetter, ids []string, 
 		results = append(results, toStatusResult(proc))
 	}
 	return results, pending, nil
-}
-
-// newestProcessOf returns the project's newest process on a service that `of`
-// matches, or nil when there is none.
-func newestProcessOf(ctx context.Context, client platform.Client, projectID string, of func(platform.ServiceStackRef) bool) (*platform.Process, error) {
-	procs, err := client.GetProjectProcessesDirect(ctx, projectID)
-	if err != nil {
-		return nil, err
-	}
-	var newest *platform.Process
-	for i := range procs {
-		if slices.ContainsFunc(procs[i].ServiceStacks, of) && (newest == nil || procs[i].Created > newest.Created) {
-			newest = &procs[i]
-		}
-	}
-	return newest, nil
 }
 
 // settledService answers for a service with no live process. It names the last

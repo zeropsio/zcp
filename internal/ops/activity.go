@@ -63,9 +63,52 @@ type ProjectProcessReader interface {
 // Single owner: the discover steer, the adopt gate, and the wait action all read
 // this, so "is it busy / what is in flight" is answered one way.
 func ProjectActivity(ctx context.Context, client ProjectProcessReader, projectID string, idToHost map[string]string) (map[string][]LiveOp, error) {
+	live, _, err := readProjectActivity(ctx, client, projectID, idToHost)
+	return live, err
+}
+
+type serviceActivity struct {
+	ids  []string
+	last *platform.Process
+}
+
+func readServiceActivity(ctx context.Context, client ProjectProcessReader, projectID, serviceID, hostname string) (serviceActivity, error) {
+	hosts := map[string]string{serviceID: hostname}
+	live, processes, err := readProjectActivity(ctx, client, projectID, hosts)
+	if err != nil {
+		return serviceActivity{}, err
+	}
+	if ops := live[hostname]; serviceID != "" && len(ops) > 0 {
+		ids := make([]string, len(ops))
+		for i, op := range ops {
+			ids[i] = op.ProcessID
+		}
+		return serviceActivity{ids: ids}, nil
+	}
+
+	// Zerops keeps the processes of a deleted service. Only its newest process by name can answer the wait.
+	for i, p := range processes {
+		for _, ref := range p.ServiceStacks {
+			if serviceID == "" {
+				if ref.Name != hostname {
+					continue
+				}
+				if IsProcessLive(p.Status) {
+					return serviceActivity{ids: []string{p.ID}}, nil
+				}
+			} else if ref.ID != serviceID {
+				continue
+			}
+			return serviceActivity{last: &processes[i]}, nil
+		}
+	}
+	return serviceActivity{}, nil
+}
+
+func readProjectActivity(ctx context.Context, client ProjectProcessReader, projectID string, idToHost map[string]string) (map[string][]LiveOp, []platform.Process, error) {
 	processes, err := client.GetProjectProcessesDirect(ctx, projectID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Newest-first by created (the endpoint ordering is unspecified). Malformed
@@ -104,7 +147,7 @@ func ProjectActivity(ctx context.Context, client ProjectProcessReader, projectID
 			out[host] = append(out[host], op)
 		}
 	}
-	return out, nil
+	return out, processes, nil
 }
 
 // liveOpFromProcess maps a live process to a LiveOp, refining a stack.build's

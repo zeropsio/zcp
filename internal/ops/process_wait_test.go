@@ -92,9 +92,50 @@ func TestWaitServiceSettled_WaitsResolvedLiveSet(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/process.go | if slices.ContainsFunc(procs[i].ServiceStacks, of) && → if !slices.ContainsFunc(procs[i].ServiceStacks, of) &&
-// witness: internal/ops/process.go | 		if !IsProcessLive(ended.Status) { → 		if ended.Status == "" {
-// witness: internal/ops/process.go | (newest == nil || procs[i].Created > newest.Created) → newest == nil
+type changingProcesses struct {
+	*platform.Mock
+	next []platform.Process
+}
+
+func (c changingProcesses) GetProjectProcessesDirect(ctx context.Context, projectID string) ([]platform.Process, error) {
+	first, err := c.Mock.GetProjectProcessesDirect(ctx, projectID)
+	c.WithProjectProcesses(c.next)
+	return first, err
+}
+
+// witness: internal/ops/activity.go | for i, p := range processes { → processes, _ = client.GetProjectProcessesDirect(ctx, projectID); for i, p := range processes {
+func TestWaitServiceSettled_BWSnapshot_ReportsOnlyTheWorkItResolved(t *testing.T) {
+	t.Parallel()
+	building := loadDirectFixture(t, "direct_building")
+	terminal := loadDirectFixture(t, "direct_terminal")
+	finished := terminal.Processes[0]
+	target := finished.ServiceStacks[0]
+	service := platform.ServiceStack{ID: target.ID, Name: target.Name}
+	later := loadDirectFixture(t, "direct_multi").Processes[1]
+	later.ServiceStacks = []platform.ServiceStackRef{target}
+	for _, tc := range []struct {
+		name        string
+		first, next []platform.Process
+	}{
+		{"build starts after resolution", terminal.Processes, append([]platform.Process{later}, terminal.Processes...)},
+		{"build ends after resolution", building.Processes, terminal.Processes},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mock := platform.NewMock().WithServices([]platform.ServiceStack{service}).
+				WithProjectProcesses(tc.first).WithProcess(&finished)
+			res, err := WaitServiceSettled(t.Context(), changingProcesses{mock, tc.next}, "proj-1", service.Name, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !res.Settled || len(res.Processes) != 1 || res.Processes[0].ProcessID != finished.ID || res.Processes[0].Status != "FINISHED" {
+				t.Fatalf("want only %s FINISHED, got %s", finished.ID, res.Message)
+			}
+		})
+	}
+}
+
+// witness: internal/ops/activity.go | return ti.After(tj) → return ti.Before(tj)
 func TestWaitServiceSettled_BWAgain_ACutOffCallIsAnsweredByItsService(t *testing.T) {
 	t.Parallel()
 	ended := "2026-06-30T10:00:12Z"
