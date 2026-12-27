@@ -508,6 +508,9 @@ func handleLaunchProduction(
 				[]topology.Blocker{bundleComposeBlocker(readyComposeErr)}), nil, nil
 		}
 		if readyBundle != nil {
+			if readyBundle.SourceIncomplete {
+				readyBundle.Warnings = append(readyBundle.Warnings, "a service's variables or scaling could not be read, so this preview is not kept as the reviewed source: preview again before you publish")
+			}
 			rememberLaunchReview(stateDir, launchID, existing, readyBundle, firstResolvedRuntime(resolvedForBaseline), rt)
 		}
 		evidenceSources := make([]readinessEvidenceSource, 0, len(resolvedForBaseline))
