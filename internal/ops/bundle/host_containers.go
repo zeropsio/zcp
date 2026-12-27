@@ -1,10 +1,13 @@
 package bundle
 
 import (
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // boundProductionContainers raises a utility's maximum of one container to
@@ -35,16 +38,36 @@ func LiveMaxContainers(inputs GroupRecipeInputs, host string) int {
 	return 0
 }
 
-var containerCountLine = regexp.MustCompile(`^(\s*)(minContainers|maxContainers):(\s*)([0-9]+)(.*)$`)
+var containerCountLine = regexp.MustCompile(`^(\s*)(minContainers|maxContainers):(\s*)([^\s#]+)(.*)$`)
+
+// wholeNumber is a YAML value as an integer: 3, and 3.0 or 3e0, which YAML reads
+// as floats.
+func wholeNumber(value any) (int, bool) {
+	switch v := value.(type) {
+	case int:
+		return v, true
+	case float64:
+		return int(v), v == math.Trunc(v)
+	}
+	return 0, false
+}
 
 // containerCount is the line and the value of key in host's entry, line -1
 // when the entry does not write it.
 func containerCount(lines []string, host, key string) (line, value int) {
 	start, end := hostEntryRange(lines, host)
-	for i := max(start, 0) + 1; i < end; i++ {
+	return containerCountIn(lines, start, end, key)
+}
+
+func containerCountIn(lines []string, start, end int, key string) (line, value int) {
+	for i := start + 1; i < end; i++ {
 		if m := containerCountLine.FindStringSubmatch(lines[i]); m != nil && m[2] == key && len(m[1]) == indentOf(lines[start])+2 {
-			value, _ = strconv.Atoi(m[4])
-			return i, value
+			var written any
+			if yaml.Unmarshal([]byte(m[4]), &written) == nil {
+				if value, ok := wholeNumber(written); ok {
+					return i, value
+				}
+			}
 		}
 	}
 	return -1, 0
@@ -53,34 +76,38 @@ func containerCount(lines []string, host, key string) (line, value int) {
 // SpliceHostMaxContainers returns mainBody with host's maxContainers as
 // composedBody writes it, and what that changes. The minimum is the person's
 // answer to who production is for, so main's stays, and the maximum is never
-// below it.
-func SpliceHostMaxContainers(mainBody, composedBody, host string) (string, []ScalingChange) {
-	lines := strings.Split(mainBody, "\n")
+// below it. An edit that would change anything else is refused with the reason.
+func SpliceHostMaxContainers(mainBody, composedBody, host string) (string, []ScalingChange, error) {
+	lines := tierLines(mainBody)
 	start, end := hostEntryRange(lines, host)
-	composed, most := containerCount(strings.Split(composedBody, "\n"), host, "maxContainers")
+	composed, most := containerCount(tierLines(composedBody), host, "maxContainers")
 	if start < 0 || composed < 0 {
-		return mainBody, nil
+		return mainBody, nil, nil
 	}
-	leastLine, least := containerCount(lines, host, "minContainers")
-	line, now := containerCount(lines, host, "maxContainers")
+	leastLine, least := containerCountIn(lines, start, end, "minContainers")
+	line, now := containerCountIn(lines, start, end, "maxContainers")
 	if most = max(most, least); most == now {
-		return mainBody, nil
+		return mainBody, nil, nil
 	}
 	change := ScalingChange{Key: "maxContainers", To: strconv.Itoa(most)}
 	if line >= 0 {
 		change.From = strconv.Itoa(now)
 		lines[line] = containerCountLine.ReplaceAllString(lines[line], "${1}${2}:${3}"+change.To+"${5}")
-		return strings.Join(lines, "\n"), []ScalingChange{change}
+	} else {
+		// Where the composer writes it: after the minimum, else before the
+		// verticalAutoscaling block, else right after the hostname.
+		at := start + 1
+		if block, _ := scalingBlockRange(lines, start, end); block >= 0 {
+			at = block
+		}
+		if leastLine >= 0 {
+			at = leastLine + 1
+		}
+		lines = slices.Insert(lines, at, strings.Repeat(" ", indentOf(lines[start])+2)+"maxContainers: "+change.To)
 	}
-	// Where the composer writes it: after the minimum, else before the
-	// verticalAutoscaling block, else right after the hostname.
-	at := start + 1
-	if block, _ := scalingBlockRange(lines, start, end); block >= 0 {
-		at = block
+	edited, err := tierEdit{host: host, field: "maxContainers", value: most}.apply(mainBody, lines)
+	if err != nil {
+		return mainBody, nil, err
 	}
-	if leastLine >= 0 {
-		at = leastLine + 1
-	}
-	lines = slices.Insert(lines, at, strings.Repeat(" ", indentOf(lines[start])+2)+"maxContainers: "+change.To)
-	return strings.Join(lines, "\n"), []ScalingChange{change}
+	return edited, []ScalingChange{change}, nil
 }

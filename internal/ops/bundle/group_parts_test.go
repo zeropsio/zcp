@@ -214,6 +214,11 @@ func TestTierService_AddInRank_ManagedFirst(t *testing.T) {
 			want: managedOnly + "\n" + cacheEntry,
 		},
 		{
+			name: "a priority written as a float ranks as its number",
+			main: strings.Replace(managedOnly, "priority: 10", "priority: 11.0", 1),
+			want: strings.Replace(managedOnly, "priority: 10", "priority: 11.0", 1) + "\n" + cacheEntry,
+		},
+		{
 			name: "a tier that already lists the service is left as it is",
 			main: managedOnly + "\n" + cacheEntry,
 			want: managedOnly + "\n" + cacheEntry,
@@ -282,9 +287,21 @@ func TestTierService_AddInRank_ReadsTheTierAsYAML(t *testing.T) {
 		},
 		{
 			name:    "an edit that would not read back as main plus the service is refused",
-			main:    "services:\n  - type: nodejs@22\n    hostname: app\n    priority: 1\n    extra:\n      - hostname: inner\n        priority: 0\n",
+			main:    "services:\n- type: nodejs@22\n  hostname: app\n  priority: 1\n",
 			host:    "cache",
 			wantErr: true,
+		},
+		{
+			name: "a list inside an entry is no service",
+			main: "services:\n  - type: nodejs@22\n    hostname: app\n    priority: 1\n    extra:\n      - hostname: inner\n        priority: 0\n",
+			host: "cache",
+			want: "services:\n  - hostname: cache\n    type: valkey@7.2\n    mode: NON_HA\n    priority: 10\n  - type: nodejs@22\n    hostname: app\n    priority: 1\n    extra:\n      - hostname: inner\n        priority: 0\n",
+		},
+		{
+			name: "an entry that starts with its type keeps its place before the service",
+			main: "services:\n  - type: postgresql@17\n    hostname: db\n    priority: 10\n\n  - hostname: app\n    type: nodejs@22\n    priority: 1\n",
+			host: "cache",
+			want: "services:\n  - type: postgresql@17\n    hostname: db\n    priority: 10\n\n  - hostname: cache\n    type: valkey@7.2\n    mode: NON_HA\n    priority: 10\n\n  - hostname: app\n    type: nodejs@22\n    priority: 1\n",
 		},
 	}
 	for _, tt := range tests {

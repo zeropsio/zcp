@@ -78,3 +78,27 @@ func TestGroupRecipeScaling_RPScaleMax_TheMaximumCarriesButNeverOne(t *testing.T
 		}
 	}
 }
+
+// witness: internal/tools/hq_recipe_scaling.go | tier.body, tier.changes, tier.refused = mainBody, nil, err.Error() → tier.body, tier.changes = mainBody, nil
+func TestGroupRecipeScaling_RPScaleUnread_AMaximumTheEditCannotReadIsSaid(t *testing.T) {
+	t.Parallel()
+	lab := newRecipeLab(t)
+	lab.hq.seed(hq.RecipeRepo)
+	if outcome := lab.proposeRecipe(stageContainersClient(10, 0.5)); outcome.Change != 1 {
+		t.Fatalf("the first recipe was not proposed: %+v", outcome)
+	}
+	lab.hq.mergeChange(hq.RecipeRepo, 1)
+	quoted := strings.ReplaceAll(lab.hq.recipeFiles("main")[recipeProdTier], "    maxContainers: 10", "    \"maxContainers\": 10")
+	lab.hq.landOnMain(hq.RecipeRepo, map[string]string{recipeProdTier: quoted})
+	lab.snapshotMate(t.Context())
+	answer, text := lab.proposeScaling(stageContainersClient(4, 2), "appstage")
+	if answer == nil || answer.Change != 2 {
+		t.Fatalf("scaling proposal = %s", text)
+	}
+	if got := lab.hq.recipeFiles(recipeBranch(2))[recipeProdTier]; got != quoted {
+		t.Errorf("production was rewritten:\n%s", got)
+	}
+	if !strings.Contains(answer.Message, "Left as main has it: "+tierTitle(recipeProdTier)) {
+		t.Errorf("answer = %s, want it to say production was left", answer.Message)
+	}
+}

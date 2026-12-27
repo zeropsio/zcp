@@ -47,150 +47,129 @@ func HeldRuntimes(body string, place func(repoURL string) string) []HeldRuntime 
 	return held
 }
 
-// A change to an app's set of parts reaches a tier on main as one targeted
-// edit (spec-mate §2.8a.5): a part's service added to it or removed from it,
-// every other line as main has it, so a person's edits stay and the diff a
-// person reviews is that service alone. Like SpliceHostScaling these read
-// the tier as text, by the composer's layout: `- hostname:` items under
-// services, separated by a blank line.
-
-// AddTierService returns mainBody with composedBody's entry for host — its
-// comment lines included — added to its services: after the entry named
-// after when main names it, last otherwise, the first of a main whose services
-// are empty. A main that already lists host
-// is returned as it is; one whose services are no list of `- hostname:`
-// items, or whose edit would read back as anything but main with that one
-// service added, is refused, never written.
-func AddTierService(mainBody, composedBody, host, after string) (string, error) {
-	return addVerified(mainBody, host, func(body string) (string, error) {
-		return addTierService(body, composedBody, host, after)
-	})
+// serviceRange is the [start, end) lines of the services item at index.
+type serviceRange struct {
+	host              string
+	index, start, end int
 }
 
-// emptyServicesLine is the services key of a tier that lists none: what is
-// left once its last service was removed, or an empty list. Under a key whose
-// entries the splice does not read, addVerified keeps the edit only if it
-// reads back as those and the one added.
-var emptyServicesLine = regexp.MustCompile(`^services:\s*(\[\s*\])?\s*(#.*)?$`)
-
-// addTierService is AddTierService on a body with LF line endings.
-func addTierService(mainBody, composedBody, host, after string) (string, error) {
-	lines := strings.Split(mainBody, "\n")
-	if start, _ := hostEntryRange(lines, host); start >= 0 {
-		return mainBody, nil
+// Only the YAML sequence identifies a service. A vault value can contain a
+// complete example in the same layout.
+func serviceRanges(lines []string) []serviceRange {
+	var doc struct {
+		Services yaml.Node `yaml:"services"`
 	}
-	composed := strings.Split(composedBody, "\n")
-	from, to := hostEntryRange(composed, host)
-	if from < 0 {
-		return mainBody, fmt.Errorf("the composed tier names no %s", host)
+	if yaml.Unmarshal([]byte(strings.Join(lines, "\n")), &doc) != nil || doc.Services.Kind != yaml.SequenceNode {
+		return nil
 	}
-	entryIndent := indentOf(composed[from])
-	entry := composed[leadingComments(composed, from):to]
-
-	dash, at := -1, -1
-	if after != "" {
-		if start, end := hostEntryRange(lines, after); start >= 0 {
-			dash, at = indentOf(lines[start]), end
-		}
-	}
-	if at < 0 {
-		for _, line := range lines {
-			m := hostnameLine.FindStringSubmatch(line)
-			if m == nil || dash >= 0 && len(m[1]) != dash {
-				continue
-			}
-			dash = len(m[1])
-			_, at = hostEntryRange(lines, m[2])
-		}
-	}
-	out := make([]string, 0, len(lines)+len(entry)+1)
-	if at >= 0 {
-		out = append(append(out, lines[:at]...), "")
-	} else if at = slices.IndexFunc(lines, emptyServicesLine.MatchString) + 1; at > 0 {
-		dash = entryIndent
-		out = append(append(out, lines[:at-1]...), "services:")
-	} else {
-		return mainBody, fmt.Errorf("its services are no list of `- hostname:` items the edit reads — add %s by hand", host)
-	}
-	out = append(out, reindent(entry, dash-entryIndent)...)
-	out = append(out, lines[at:]...)
-	return strings.Join(out, "\n"), nil
-}
-
-// AddTierServiceInRank returns mainBody with composedBody's entry for host
-// added where the platform creates it: before the first of main's services
-// whose priority ranks below the entry's — a managed service among the
-// managed ones, ahead of every runtime — last when none does. A service
-// without a priority ranks as the platform's default, 0. It is returned and
-// refused as AddTierService's is.
-func AddTierServiceInRank(mainBody, composedBody, host string) (string, error) {
-	return addVerified(mainBody, host, func(body string) (string, error) {
-		return addTierServiceInRank(body, composedBody, host)
-	})
-}
-
-// addTierServiceInRank is AddTierServiceInRank on a body with LF line
-// endings.
-func addTierServiceInRank(mainBody, composedBody, host string) (string, error) {
-	lines := strings.Split(mainBody, "\n")
-	if start, _ := hostEntryRange(lines, host); start >= 0 {
-		return mainBody, nil
-	}
-	composed := strings.Split(composedBody, "\n")
-	from, to := hostEntryRange(composed, host)
-	if from < 0 {
-		return mainBody, fmt.Errorf("the composed tier names no %s", host)
-	}
-	rank := entryPriority(composed[from:to])
-	dash, before := -1, -1
-	for i, line := range lines {
-		m := hostnameLine.FindStringSubmatch(line)
-		if m == nil || dash >= 0 && len(m[1]) != dash {
+	var entries []serviceRange
+	for index, item := range doc.Services.Content {
+		start := item.Line - 1
+		if item.Kind != yaml.MappingNode || len(item.Content) < 2 || start < 0 || start >= len(lines) {
 			continue
 		}
-		dash = len(m[1])
-		start, end := hostEntryRange(lines, m[2])
-		if start == i && entryPriority(lines[start:end]) < rank {
-			before = leadingComments(lines, start)
+		key, name := item.Content[0], item.Content[1]
+		if key.Value != "hostname" || name.ShortTag() != "!!str" || !hostnameLine.MatchString(lines[start]) {
+			continue
+		}
+		dash := indentOf(lines[start])
+		end := start + 1
+		for i := start + 1; i < len(lines); i++ {
+			if strings.TrimSpace(lines[i]) == "" || isComment(lines[i]) && indentOf(lines[i]) <= dash {
+				continue
+			}
+			if indentOf(lines[i]) <= dash {
+				break
+			}
+			end = i + 1
+		}
+		entries = append(entries, serviceRange{name.Value, index, start, end})
+	}
+	return entries
+}
+
+func hostEntryRange(lines []string, host string) (int, int) {
+	start, end := -1, -1
+	for _, entry := range serviceRanges(lines) {
+		if entry.host == host {
+			if start >= 0 {
+				return -1, -1
+			}
+			start, end = entry.start, entry.end
+		}
+	}
+	return start, end
+}
+
+// AddTierService adds the composed service and its comments after the
+// named entry, or last if the tier lacks that entry.
+func AddTierService(mainBody, composedBody, host, after string) (string, error) {
+	return addTierService(mainBody, composedBody, host, after, false)
+}
+
+// AddTierServiceInRank places host before the first service with a lower
+// priority. The platform defaults an omitted priority to zero.
+func AddTierServiceInRank(mainBody, composedBody, host string) (string, error) {
+	return addTierService(mainBody, composedBody, host, "", true)
+}
+
+var emptyServicesLine = regexp.MustCompile(`^services:(?:\s*\[\s*\])?(\s*)(#.*)?$`)
+
+func addTierService(mainBody, composedBody, host, after string, ranked bool) (string, error) {
+	services, ok := tierServices(mainBody)
+	if ok && serviceIndex(services, host) != serviceAbsent {
+		return mainBody, nil
+	}
+	composed := tierLines(composedBody)
+	from, to := hostEntryRange(composed, host)
+	service := tierServiceValue(composedBody, host)
+	if from < 0 || service == nil {
+		return mainBody, fmt.Errorf("the composed tier names no %s", host)
+	}
+	lines := tierLines(mainBody)
+	entries := serviceRanges(lines)
+	entry := composed[leadingComments(composed, from):to]
+	rank, _ := wholeNumber(service["priority"])
+	at, index := -1, 0
+	unreadable := fmt.Errorf("its services are no list of `- hostname:` items the edit reads — add %s by hand", host)
+	if !ok {
+		return mainBody, unreadable
+	}
+	before := false
+	for _, existing := range entries {
+		priority, _ := wholeNumber(services[existing.index]["priority"])
+		if before = ranked && priority < rank; before {
+			at, index = leadingComments(lines, existing.start), existing.index
+			break
+		}
+		at, index = existing.end, existing.index+1
+		if existing.host == after {
 			break
 		}
 	}
-	if before < 0 {
-		return addTierService(mainBody, composedBody, host, "")
+	if at < 0 {
+		at = slices.IndexFunc(lines, emptyServicesLine.MatchString) + 1
+		if at == 0 {
+			return mainBody, unreadable
+		}
+		lines[at-1] = emptyServicesLine.ReplaceAllString(lines[at-1], "services:${1}${2}")
+	} else {
+		entry = reindent(entry, indentOf(lines[entries[0].start])-indentOf(composed[from]))
+		if before {
+			entry = slices.Concat(entry, []string{""})
+		} else {
+			entry = slices.Concat([]string{""}, entry)
+		}
 	}
-	entry := reindent(composed[leadingComments(composed, from):to], dash-indentOf(composed[from]))
-	out := make([]string, 0, len(lines)+len(entry)+1)
-	out = append(out, lines[:before]...)
-	out = append(out, entry...)
-	out = append(out, "")
-	out = append(out, lines[before:]...)
-	return strings.Join(out, "\n"), nil
-}
-
-// entryPriority is the priority a `- hostname:` item's lines write, 0 when
-// they write none or do not parse.
-func entryPriority(entry []string) int {
-	if len(entry) == 0 {
-		return 0
-	}
-	var items []struct {
-		Priority int `yaml:"priority"`
-	}
-	if err := yaml.Unmarshal([]byte(strings.Join(reindent(entry, -indentOf(entry[0])), "\n")), &items); err != nil || len(items) == 0 {
-		return 0
-	}
-	return items[0].Priority
+	lines = slices.Insert(lines, at, entry...)
+	return tierEdit{host: host, add: service, at: index}.apply(mainBody, lines)
 }
 
 // RemoveTierService returns mainBody without host's entry, its comment lines
 // and the blank line that set it apart. A host main does not name as a
 // `- hostname:` item is refused, never reported removed.
 func RemoveTierService(mainBody, host string) (string, error) {
-	return inLineEnding(mainBody, func(body string) (string, error) { return removeTierService(body, host) })
-}
-
-func removeTierService(mainBody, host string) (string, error) {
-	lines := strings.Split(mainBody, "\n")
+	lines := tierLines(mainBody)
 	start, end := hostEntryRange(lines, host)
 	if start < 0 {
 		return mainBody, fmt.Errorf("the tier names no %s as a `- hostname:` item the edit reads — remove it by hand", host)
@@ -202,7 +181,7 @@ func removeTierService(mainBody, host string) (string, error) {
 	case end < len(lines) && strings.TrimSpace(lines[end]) == "":
 		end++
 	}
-	return strings.Join(append(lines[:start:start], lines[end:]...), "\n"), nil
+	return tierEdit{host: host}.apply(mainBody, slices.Delete(lines, start, end))
 }
 
 // leadingComments is the first of the comment lines right above an item at
@@ -218,7 +197,7 @@ func leadingComments(lines []string, start int) int {
 // service named host — however its entry is written.
 func TierListsService(body, host string) bool {
 	services, ok := tierServices(body)
-	return ok && slices.ContainsFunc(services, func(svc map[string]any) bool { return svc["hostname"] == host })
+	return ok && serviceIndex(services, host) != serviceAbsent
 }
 
 // TierListsPool reports whether body lists host as a Swarm pool that builds
@@ -594,48 +573,92 @@ func tierServices(body string) ([]map[string]any, bool) {
 	return doc.Services, true
 }
 
-// addVerified runs a text edit that adds host to mainBody in the file's own
-// line ending, and keeps it only when it reads back as main with that one
-// service added: every other service, in its order, and every other key as
-// main has them. A main that already lists host is returned as it is.
-func addVerified(mainBody, host string, edit func(string) (string, error)) (string, error) {
-	if TierListsService(mainBody, host) {
-		return mainBody, nil
+func tierLineEnding(body string) string {
+	if strings.Contains(body, "\r\n") && strings.Count(body, "\r\n") == strings.Count(body, "\n") {
+		return "\r\n"
 	}
-	edited, err := inLineEnding(mainBody, edit)
-	if err != nil || edited == mainBody {
-		return edited, err
-	}
-	if !addsOnly(mainBody, edited, host) {
-		return mainBody, fmt.Errorf("the edit would change more of it than %s — add %s by hand", host, host)
-	}
-	return edited, nil
+	return "\n"
 }
 
-// addsOnly reports whether edited reads as mainBody with one service named
-// host added to its services and nothing else changed.
-func addsOnly(mainBody, edited, host string) bool {
-	var before, after map[string]any
-	if yaml.Unmarshal([]byte(mainBody), &before) != nil || yaml.Unmarshal([]byte(edited), &after) != nil {
-		return false
-	}
-	was, _ := before["services"].([]any)
-	now, _ := after["services"].([]any)
-	if len(now) != len(was)+1 {
-		return false
-	}
-	kept := make([]any, 0, len(was))
-	added := 0
-	for _, svc := range now {
-		if entry, ok := svc.(map[string]any); ok && entry["hostname"] == host {
-			added++
-			continue
+func tierLines(body string) []string {
+	return strings.Split(body, tierLineEnding(body))
+}
+
+const (
+	serviceAbsent    = -1
+	serviceAmbiguous = -2
+)
+
+func serviceIndex(services []map[string]any, host string) int {
+	index := serviceAbsent
+	for i, service := range services {
+		if service["hostname"] == host {
+			if index >= 0 {
+				return serviceAmbiguous
+			}
+			index = i
 		}
-		kept = append(kept, svc)
 	}
-	delete(before, "services")
-	delete(after, "services")
-	return added == 1 && (len(was) == 0 || reflect.DeepEqual(kept, was)) && reflect.DeepEqual(before, after)
+	return index
+}
+
+func tierServiceValue(body, host string) map[string]any {
+	services, _ := tierServices(body)
+	if i := serviceIndex(services, host); i >= 0 {
+		return services[i]
+	}
+	return nil
+}
+
+type tierContents struct {
+	Services []map[string]any `yaml:"services"`
+	Other    map[string]any   `yaml:",inline"`
+}
+
+// An edit adds a service at its position, changes one field or removes the service.
+type tierEdit struct {
+	host  string
+	add   map[string]any
+	at    int
+	field string
+	value any
+}
+
+// apply keeps the original text outside the splice and checks the result
+// against the requested change to the parsed tier, including service order.
+func (e tierEdit) apply(body string, lines []string) (string, error) {
+	edited := strings.Join(lines, tierLineEnding(body))
+	var want, got tierContents
+	refused := fmt.Errorf("the edit would change more of the tier than %q", e.host)
+	if e.add != nil {
+		refused = fmt.Errorf("the edit would change more of it than %s — add %s by hand", e.host, e.host)
+	}
+	if yaml.Unmarshal([]byte(body), &want) != nil || yaml.Unmarshal([]byte(edited), &got) != nil {
+		return body, refused
+	}
+	index := serviceIndex(want.Services, e.host)
+	switch {
+	case e.add != nil:
+		if index != serviceAbsent || e.at < 0 || e.at > len(want.Services) {
+			return body, refused
+		}
+		want.Services = slices.Insert(want.Services, e.at, e.add)
+	case index < 0:
+		return body, refused
+	case e.field == "":
+		want.Services = slices.Delete(want.Services, index, index+1)
+		if len(want.Services) == 0 {
+			want.Services = nil
+		}
+	case e.value == nil:
+		delete(want.Services[index], e.field)
+	default:
+		want.Services[index][e.field] = e.value
+	}
+	if !reflect.DeepEqual(want, got) {
+		return body, refused
+	}
+	return edited, nil
 }
 
 // inLineEnding runs edit on body with LF line endings and gives its result

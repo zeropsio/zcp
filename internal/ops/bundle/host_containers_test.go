@@ -46,15 +46,21 @@ func TestSpliceHostMaxContainers_GSMaxContainers_FollowsAndTheMinimumStays(t *te
 		{"a minimum someone set stays", tier(least+"1", most+"10"), tier(least+"2", most+"5"), tier(least+"1", most+"5")},
 		{"never below the minimum", tier(least+"3", most+"10"), tier(least+"2", most+"2"), tier(least+"3", most+"3")},
 		{"a comment beside the number stays", tier(least+"2", most+"10 # budget"), tier(least+"2", most+"3"), tier(least+"2", most+"3 # budget")},
+		{"a maximum written as a float", tier(least+"2", most+"3.0 # budget"), tier(least+"2", most+"5"), tier(least+"2", most+"5 # budget")},
+		{"a minimum written as a float", tier(least+"3e0", most+"10"), tier(least+"2", most+"2"), tier(least+"3e0", most+"3")},
 		{"a maximum main lacks", tier(least + "2"), tier(least+"2", most+"3"), tier(least+"2", most+"3")},
 		{"no count main has", tier(), tier(most + "3"), tier(most + "3")},
 		{"a scale nobody read", tier(least+"2", most+"10"), tier(least + "2"), tier(least+"2", most+"10")},
 		{"a service the tier lacks", "services:", tier(most + "3"), "services:"},
 	}
 	for _, tt := range tests {
-		got, changes := SpliceHostMaxContainers(tt.main, tt.composed, "web")
-		if got != tt.want || (len(changes) == 0) != (tt.main == tt.want) {
-			t.Errorf("%s: changes %+v, got\n%s\nwant\n%s", tt.name, changes, got, tt.want)
+		got, changes, err := SpliceHostMaxContainers(tt.main, tt.composed, "web")
+		if err != nil || got != tt.want || (len(changes) == 0) != (tt.main == tt.want) {
+			t.Errorf("%s: %v, changes %+v, got\n%s\nwant\n%s", tt.name, err, changes, got, tt.want)
 		}
+	}
+	quoted := tier(least+"2", "    \"maxContainers\": 10")
+	if got, changes, err := SpliceHostMaxContainers(quoted, tier(most+"3"), "web"); err == nil || got != quoted || changes != nil {
+		t.Errorf("a key the edit does not read: %v, changes %+v, got\n%s", err, changes, got)
 	}
 }

@@ -3,11 +3,10 @@ package bundle
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 )
 
 // A Mate that changes a service's scale after its group's recipe is on main
@@ -33,12 +32,12 @@ type ScalingChange struct {
 // inside the entry, a second block — is refused with the reason, and main is
 // never written with a second verticalAutoscaling key.
 func SpliceHostScaling(mainBody, composedBody, host string) (string, error) {
-	mainLines := strings.Split(mainBody, "\n")
+	mainLines := tierLines(mainBody)
 	start, end := hostEntryRange(mainLines, host)
 	if start < 0 {
 		return mainBody, unreadEntry(mainBody, host)
 	}
-	block := hostScalingBlock(strings.Split(composedBody, "\n"), host)
+	block := hostScalingBlock(tierLines(composedBody), host)
 	if len(block) == 0 {
 		return mainBody, nil
 	}
@@ -60,11 +59,12 @@ func SpliceHostScaling(mainBody, composedBody, host string) (string, error) {
 		from++
 		to = from
 	}
-	out := make([]string, 0, len(mainLines)+len(block))
-	out = append(out, mainLines[:from]...)
-	out = append(out, block...)
-	out = append(out, mainLines[to:]...)
-	return strings.Join(out, "\n"), nil
+	scale, _ := tierServiceValue(composedBody, host)["verticalAutoscaling"].(map[string]any)
+	if scale == nil {
+		return mainBody, fmt.Errorf("the composed tier names no %s", host)
+	}
+	out := slices.Replace(mainLines, from, to, block...)
+	return tierEdit{host: host, field: "verticalAutoscaling", value: scale}.apply(mainBody, out)
 }
 
 // spliceSafe refuses an entry whose shape the splice does not read: the
@@ -127,13 +127,11 @@ func isComment(line string) bool { return strings.HasPrefix(strings.TrimSpace(li
 // HostScalingChanges names, key by key in key order, what replacing main's
 // block for host with the composed one changes.
 func HostScalingChanges(mainBody, composedBody, host string) []ScalingChange {
-	composed := hostScalingBlock(strings.Split(composedBody, "\n"), host)
-	if len(composed) == 0 {
-		// No composed block is a scale nobody read, not one to remove.
+	after := scalingValues(composedBody, host)
+	if len(after) == 0 {
 		return nil
 	}
-	before := scalingValues(hostScalingBlock(strings.Split(mainBody, "\n"), host))
-	after := scalingValues(composed)
+	before := scalingValues(mainBody, host)
 	keys := map[string]bool{}
 	for k := range before {
 		keys[k] = true
@@ -154,46 +152,19 @@ func HostScalingChanges(mainBody, composedBody, host string) []ScalingChange {
 // unreadEntry refuses an edit of a service the tier lists in a shape
 // hostEntryRange does not read; nil for one the tier lacks.
 func unreadEntry(body, host string) error {
-	if !TierListsService(body, host) {
+	if services, ok := tierServices(body); ok && serviceIndex(services, host) == serviceAbsent {
 		return nil
 	}
 	return fmt.Errorf("%s's entry does not start with a `- hostname:` line, which the edit needs — edit it by hand", host)
 }
 
-var hostnameLine = regexp.MustCompile(`^(\s*)- hostname:\s*["']?([^\s"'#]+)["']?(?:\s+#.*)?\s*$`)
+var hostnameLine = regexp.MustCompile(`^\s*- hostname:\s*["']?[^\s"'#]+["']?(?:\s+#.*)?\s*$`)
 
 // opensBlock reports whether line is key's own line with its block under it.
 func opensBlock(line, key string) bool {
 	rest, ok := strings.CutPrefix(line, key+":")
 	value := strings.TrimSpace(rest)
 	return ok && (value == "" || value != rest && value[0] == '#')
-}
-
-// hostEntryRange is the [start, end) lines of host's services[] item; -1
-// when the body names no such host.
-func hostEntryRange(lines []string, host string) (int, int) {
-	for i, line := range lines {
-		m := hostnameLine.FindStringSubmatch(line)
-		if m == nil || m[2] != host {
-			continue
-		}
-		dash := len(m[1])
-		// A comment never ends an entry: a hand-written one at column 0
-		// inside it would otherwise cut the entry short (spliceSafe refuses
-		// it). Comment lines right before the next item stay outside.
-		end := len(lines)
-		for j := i + 1; j < len(lines); j++ {
-			if strings.TrimSpace(lines[j]) != "" && !isComment(lines[j]) && indentOf(lines[j]) <= dash {
-				end = j
-				break
-			}
-		}
-		for end > i+1 && (isComment(lines[end-1]) && indentOf(lines[end-1]) <= dash || strings.TrimSpace(lines[end-1]) == "") {
-			end--
-		}
-		return i, end
-	}
-	return -1, -1
 }
 
 // scalingBlockRange is the [from, to) lines of the verticalAutoscaling field
@@ -233,18 +204,10 @@ func hostScalingBlock(lines []string, host string) []string {
 	return append([]string(nil), lines[from:to]...)
 }
 
-// scalingValues reads a block as YAML, each value normalized so 2, 2.0 and
-// "2" are one value and a comment is none.
-func scalingValues(block []string) map[string]string {
-	values := map[string]string{}
-	if len(block) == 0 {
-		return values
-	}
-	var doc map[string]map[string]any
-	if err := yaml.Unmarshal([]byte(strings.Join(reindent(block, -indentOf(block[0])), "\n")), &doc); err != nil {
-		return values
-	}
-	for key, value := range doc["verticalAutoscaling"] {
+func scalingValues(body, host string) map[string]string {
+	scale, _ := tierServiceValue(body, host)["verticalAutoscaling"].(map[string]any)
+	values := make(map[string]string, len(scale))
+	for key, value := range scale {
 		values[key] = normalizedScalingValue(value)
 	}
 	return values

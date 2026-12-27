@@ -101,8 +101,12 @@ func planRecipeScaling(ctx context.Context, scratch *hq.Scratch, main string, fi
 			}
 		}
 		if maxContainers && tier.refused == "" {
-			body, changes := bundle.SpliceHostMaxContainers(tier.body, file.Body, name)
-			tier.body, tier.changes = body, append(tier.changes, changes...)
+			body, changes, err := bundle.SpliceHostMaxContainers(tier.body, file.Body, name)
+			if err != nil {
+				tier.body, tier.changes, tier.refused = mainBody, nil, err.Error()
+			} else {
+				tier.body, tier.changes = body, append(tier.changes, changes...)
+			}
 		}
 		plan.tiers = append(plan.tiers, tier)
 	}
