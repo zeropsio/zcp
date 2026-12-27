@@ -330,6 +330,7 @@ func TestMateRuns_MRNameGone_NamesWhatRunsAndWhatFailedOnceTheirBuildsAreNotList
 
 // witness: internal/tools/mate_runs.go | runs[i].State, runs[i].Address, runs[i].Commit = mate.RunUnknown, "", nil → runs[i].State, runs[i].Address, runs[i].Commit = mate.RunUnknown, runs[i].Address, nil
 // witness: internal/tools/mate_runs.go | log: log, launch: true} → log: log, launch: false}
+// witness: internal/tools/mate_runs.go | read.launch = p.launch → read.launch = false
 // witness: internal/tools/mate_runs.go | runs[i].AppVersionID, runs[i].Listeners, runs[i].FailedCommit = "", nil, "" → runs[i].AppVersionID, runs[i].Listeners = "", nil
 // witness: internal/tools/mate_runs.go | if run.Slot != mate.RunDev { → if run.Slot == mate.RunPreview {
 func TestMateRuns_MRBoot_UnreadZeropsLeavesNoAddress(t *testing.T) {
@@ -347,14 +348,24 @@ func TestMateRuns_MRBoot_UnreadZeropsLeavesNoAddress(t *testing.T) {
 		{Slot: mate.RunMain, Repo: "api", Part: "apistage", Setup: "api", Host: "apistage", Commit: &commit, FailedCommit: failed,
 			Address: "https://apistage-a001-3000.prg1.zerops.app", State: mate.RunFailed},
 	}
-	if err := mate.UpdateRuns(path, func(*mate.CopyStatus, []mate.Run) []mate.Run { return before }); err != nil {
+	draft := mate.Run{Slot: mate.RunDev, Repo: "app", Part: "webstage", Setup: "app", Host: "webpool-3", Branch: "feature/cart", State: mate.RunAsleep}
+	if err := workflow.WriteServiceMeta(stateDir, runsTestPair("app", "webpool", "webstage")); err != nil {
 		t.Fatal(err)
 	}
+	if err := mate.UpdateStatus(path, func(s *mate.Status) {
+		s.Copies = &mate.CopyStatus{Leases: []mate.LeaseCopyStatus{{Alias: "webpool-3", Pool: "webpool", Branch: "feature/cart", State: mate.CopyRunning}}}
+		runs := append([]mate.Run{draft}, before...)
+		s.Runs = &runs
+	}); err != nil {
+		t.Fatal(err)
+	}
+	draft.State = mate.RunRunning
 	live := map[string]string{"ZCP_MATE_ENABLED": "1", "serviceId": "service", "projectId": "project"}
 	unanswered, cancel := context.WithCancel(t.Context())
 	cancel()
 	PublishMateRunsAtBoot(unanswered, func() func(string) string { return func(key string) string { return live[key] } }, stateDir, path, func(string) {})
 	want := []mate.Run{
+		draft,
 		{Slot: mate.RunPreview, Repo: "api", Part: "apistage", Setup: "api", Host: "apic15", Change: 15, Role: "changed", State: mate.RunUnknown},
 		{Slot: mate.RunMain, Repo: "api", Part: "apistage", Setup: "api", Host: "apistage", State: mate.RunUnknown},
 	}
@@ -393,6 +404,7 @@ func (u *unansweredProcesses) GetProjectProcessesDirect(ctx context.Context, pro
 // witness: internal/tools/mate_runs.go | failed = before != nil && before.State == mate.RunFailed → failed = false
 // witness: internal/tools/mate_runs.go | if run.Address == "" && svc.SubdomainAccess && before != nil { → if false {
 // witness: internal/tools/mate_runs.go | read.unread[svc.ID] = true → read.unread[svc.ID] = true; continue
+// witness: internal/tools/mate_runs.go | held = replayed || !notAsked && !read.launch → held = replayed
 // witness: internal/tools/mate_runs.go | runs[i].State, runs[i].Address = old.State, old.Address → runs[i].State, runs[i].Address = run.State, run.Address
 func TestMateRuns_MRUnanswered_AFailedReadTakesBackNoFact(t *testing.T) {
 	t.Parallel()
@@ -439,11 +451,14 @@ func TestMateRuns_MRUnanswered_AFailedReadTakesBackNoFact(t *testing.T) {
 		name      string
 		errs      []error
 		failing   string // a Mock method that fails throughout
+		drafted   string // the Draft's state in the value before, if not asleep
 		want      []mate.Run
 		wantCalls int
 	}{
 		{name: "Zerops unanswered, asked again", errs: []error{unavailable, unavailable}, want: kept, wantCalls: 2},
 		{name: "a refusal, not asked again", errs: []error{refused}, want: kept, wantCalls: 1},
+		{name: "a pool that was stopping", drafted: mate.RunUnknown, errs: []error{refused}, wantCalls: 1,
+			want: []mate.Run{heard(draft(mate.RunUnknown)), before[1], before[2]}},
 		{name: "answered when asked again", errs: []error{unavailable}, wantCalls: 2, want: []mate.Run{
 			heard(draft(mate.RunRunning)), preview(15, mate.RunRunning, address("apic15")), preview(16, mate.RunRunning, address("apic16")), main(mate.RunRunning),
 		}},
@@ -464,7 +479,11 @@ func TestMateRuns_MRUnanswered_AFailedReadTakesBackNoFact(t *testing.T) {
 				s.Copies = &mate.CopyStatus{Leases: []mate.LeaseCopyStatus{
 					{Alias: "apipool-1", Pool: "apipool", Branch: "fix", State: mate.CopyRunning, DevServers: &servers},
 				}}
-				s.Runs = &before
+				stored := slices.Clone(before)
+				if tc.drafted != "" {
+					stored[0].State = tc.drafted
+				}
+				s.Runs = &stored
 			}); err != nil {
 				t.Fatal(err)
 			}

@@ -49,6 +49,7 @@ type mateRunsRead struct {
 	// replayed are the lease aliases whose copy said nothing since the last
 	// composition: what it last said is no news of its pool.
 	replayed map[string]bool
+	launch   bool // the value stored is the previous launch's, forgotten
 	err      error
 }
 
@@ -57,8 +58,8 @@ type mateRunsRead struct {
 // each part's main's preview, grouped by slot and then by change, a part
 // before every part it calls, else by host. stored is the value before: a
 // read that fails takes back none of its facts. With Zerops unread, each
-// preview and main's preview keeps its stored run and a copy stored asleep or
-// waking its state and address; a service whose versions are unread keeps its
+// preview and main's preview keeps its stored run and a copy stored asleep,
+// waking or unknown its state and address; a service whose versions are unread keeps its
 // stored failure, and an enabled subdomain whose address is unread its stored
 // address. A run holds nothing of another service's or another acquisition's.
 func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
@@ -83,15 +84,21 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 		// Whether a copy's pool sleeps is Zerops's word: the one before holds
 		// when Zerops did not answer. When Zerops was not asked, a copy just
 		// heard running or starting proves its pool awake, and one not
-		// heard since proves nothing.
+		// heard since proves nothing. An unknown of the launch's first publish
+		// is no word of Zerops (forgotten).
+		notAsked := errors.Is(read.err, errZeropsNotAsked)
 		for i, run := range runs {
 			old := before(run)
 			if old == nil {
 				continue
 			}
 			replayed := read.replayed[run.Host]
-			awake := errors.Is(read.err, errZeropsNotAsked) && (run.State == mate.RunRunning || run.State == mate.RunBuilding) && !replayed
-			if (old.State == mate.RunAsleep || old.State == mate.RunWaking || (old.State == mate.RunUnknown && replayed)) && !awake {
+			awake := notAsked && (run.State == mate.RunRunning || run.State == mate.RunBuilding) && !replayed
+			held := old.State == mate.RunAsleep || old.State == mate.RunWaking
+			if old.State == mate.RunUnknown {
+				held = replayed || !notAsked && !read.launch
+			}
+			if held && !awake {
 				runs[i].State, runs[i].Address = old.State, old.Address
 				runs[i].Listeners = devListeners(runs[i].State, copyServers(read.copies, run.Host))
 			}
@@ -345,10 +352,7 @@ func mateDevRuns(copies *mate.CopyStatus, parts map[string]mateRunPart, poolSlee
 			}
 		}
 		if sleep, ok := poolSleep[lease.Pool]; ok {
-			run.State, run.Address = sleep, ""
-			if sleep != mate.RunUnknown {
-				run.Address = servedAddress(lease.DevServers)
-			}
+			run.State, run.Address = sleep, servedAddress(lease.DevServers)
 		}
 		run.Listeners = devListeners(run.State, lease.DevServers)
 		devCheckout(&run, lease.Checkout, part.setup)
@@ -800,6 +804,7 @@ func (p mateRuns) publish(ctx context.Context) {
 		read.pages, _ = ops.ReadVersionPages(p.stateDir)
 		read.changes, _ = workflow.ListHQChanges(p.stateDir)
 		read.copyCalls = draftCopyCalls(p.stateDir)
+		read.launch = p.launch
 		if p.launch {
 			stored = forgotten(stored)
 		}
@@ -822,9 +827,11 @@ var errZeropsNotAsked = errors.New("composing the copies' runs only")
 // previews and main's previews stay as the value held them, a copy's pool
 // sleep and service as its run before held them. A value never published is
 // left for the launch's publish. heard is when each copy last changed its
-// state, by lease and acquisition, as the last composition saw it. Its failure
-// is the caller's to log.
+// state, by lease and acquisition, as the last published composition saw it: a
+// failed write leaves it, so the next one hears the same news. Its failure is
+// the caller's to log.
 func publishMateDevRuns(ctx context.Context, stateDir, statusPath string, heard map[string]string) error {
+	said := map[string]string{}
 	if err := ops.PublishMateRuns(ctx, stateDir, statusPath, nil, func(_ context.Context, copies *mate.CopyStatus, stored []mate.Run) []mate.Run {
 		if stored == nil {
 			return nil
@@ -834,7 +841,7 @@ func publishMateDevRuns(ctx context.Context, stateDir, statusPath string, heard 
 			for _, lease := range copies.Leases {
 				key := lease.Alias + " " + lease.AcquiredAt
 				read.replayed[lease.Alias] = lease.StateAt != "" && heard[key] == lease.StateAt
-				heard[key] = lease.StateAt
+				said[key] = lease.StateAt
 			}
 		}
 		read.metas, _ = workflow.ListServiceMetas(stateDir)
@@ -849,6 +856,7 @@ func publishMateDevRuns(ctx context.Context, stateDir, statusPath string, heard 
 	}); err != nil {
 		return fmt.Errorf("publish the copies' runs: %w", err)
 	}
+	maps.Copy(heard, said)
 	return nil
 }
 

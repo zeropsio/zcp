@@ -231,7 +231,7 @@ func planTargetSnapshots(t BootstrapTarget, statuses, deployHistories map[string
 
 // deployHistoryFor derives the deployHistory axis value for a bootstrap
 // service snapshot. The axis is only meaningful for the two recovery
-// statuses (READY_TO_DEPLOY, FAILED) that any recovery atom selects on
+// standings (READY_TO_DEPLOY, and each word of a failed service) that any recovery atom selects on
 // (spec-workflows.md §8 R1/R3) — every other status is unconditionally
 // "ok" so no recovery atom ever considers it. For a recovery status, the
 // caller-supplied classification (from BootstrapState.DiscoveredDeployHistory,
@@ -239,10 +239,8 @@ func planTargetSnapshots(t BootstrapTarget, statuses, deployHistories map[string
 // not wired yet) is used verbatim; an empty classification (not yet
 // computed) also defaults to "ok", mirroring effectiveDeployHistory in
 // synthesize.go — the safe default for an override-gated atom.
-// READY_TO_DEPLOY and FAILED are the two statuses deployHistoryFor treats as
-// recovery-relevant (R1/R3).
 func deployHistoryFor(status platform.ServiceStatus, discovered string) string {
-	if !status.Is(platform.ServiceStatusReadyToDeploy, platform.ServiceStatusFailed) {
+	if !status.Is(platform.ServiceStatusReadyToDeploy) && status.Stands() != platform.RunFailed {
 		return "ok"
 	}
 	if discovered == "" {

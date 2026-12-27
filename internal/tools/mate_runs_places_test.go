@@ -2,6 +2,7 @@ package tools
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -257,11 +258,12 @@ func TestMateRuns_MRAwake_ACopyStartedAgainRunsWithNoZeropsEvent(t *testing.T) {
 }
 
 // witness: internal/tools/mate_runs.go | read.replayed[lease.Alias] = lease.StateAt != "" && heard[key] == lease.StateAt → read.replayed[lease.Alias] = false
-// witness: internal/tools/mate_runs.go | 				heard[key] = lease.StateAt → 				heard[key] = "never"
+// witness: internal/tools/mate_runs.go | 				said[key] = lease.StateAt → 				said[key] = "never"
+// witness: internal/tools/mate_runs.go | 				said[key] = lease.StateAt → 				said[key], heard[key] = lease.StateAt, lease.StateAt
 func TestMateRuns_MRReplay_WhatACopyLastSaidWakesNoPool(t *testing.T) {
 	t.Parallel()
-	stateDir := t.TempDir()
-	path := filepath.Join(stateDir, "status.json")
+	stateDir, statusDir := t.TempDir(), t.TempDir()
+	path := filepath.Join(statusDir, "status.json")
 	if err := workflow.WriteServiceMeta(stateDir, runsTestPair("app", "webpool", "webstage")); err != nil {
 		t.Fatal(err)
 	}
@@ -269,11 +271,12 @@ func TestMateRuns_MRReplay_WhatACopyLastSaidWakesNoPool(t *testing.T) {
 	heard := map[string]string{}
 	for _, step := range []struct {
 		name, at, pool, want string // pool is what a Zerops read made of the run before
+		unwritten            bool   // the status file's first write fails
 	}{
-		{"the copy runs", "2026-12-16T10:00:00Z", "", mate.RunRunning},
-		{"its pool goes to sleep", "2026-12-16T10:00:00Z", mate.RunUnknown, mate.RunUnknown},
-		{"its pool sleeps", "2026-12-16T10:00:00Z", mate.RunAsleep, mate.RunAsleep},
-		{"the copy runs again", "2026-12-16T11:00:00Z", "", mate.RunRunning},
+		{"the copy runs", "2026-12-16T10:00:00Z", "", mate.RunRunning, false},
+		{"its pool goes to sleep", "2026-12-16T10:00:00Z", mate.RunUnknown, mate.RunUnknown, false},
+		{"its pool sleeps", "2026-12-16T10:00:00Z", mate.RunAsleep, mate.RunAsleep, false},
+		{"the copy runs again", "2026-12-16T11:00:00Z", "", mate.RunRunning, true},
 	} {
 		if err := mate.UpdateStatus(path, func(s *mate.Status) {
 			s.Copies = &mate.CopyStatus{Leases: []mate.LeaseCopyStatus{{Alias: "webpool-3", Pool: "webpool", Branch: "feature/cart",
@@ -286,6 +289,18 @@ func TestMateRuns_MRReplay_WhatACopyLastSaidWakesNoPool(t *testing.T) {
 			}
 		}); err != nil {
 			t.Fatal(err)
+		}
+		if step.unwritten {
+			if err := os.Chmod(statusDir, 0o500); err != nil {
+				t.Fatal(err)
+			}
+			err := publishMateDevRuns(t.Context(), stateDir, path, heard)
+			if chmodErr := os.Chmod(statusDir, 0o700); chmodErr != nil {
+				t.Fatal(chmodErr)
+			}
+			if err == nil {
+				t.Fatalf("%s: the runs were published into a directory that refuses writes", step.name)
+			}
 		}
 		if err := publishMateDevRuns(t.Context(), stateDir, path, heard); err != nil {
 			t.Fatal(err)

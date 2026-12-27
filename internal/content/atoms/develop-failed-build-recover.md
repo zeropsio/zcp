@@ -4,7 +4,7 @@ priority: 2
 phases: [develop-active, bootstrap-active]
 modes: [dev, simple, standard, local-stage]
 environments: [container]
-serviceStatus: [READY_TO_DEPLOY, FAILED]
+serviceStatus: [READY_TO_DEPLOY, FAILED, ACTION_FAILED, CONTAINER_FAILED, REPAIR_FAILED]
 deployHistory: [failed]
 title: "READY_TO_DEPLOY/FAILED with failed deploy history — fix and redeploy, never override"
 coverageExempt: "rare recovery atom — fires only when serviceStatus is READY_TO_DEPLOY/FAILED AND deployHistory=failed (a prior deploy attempt exists and failed). This is the <1%-session recovery path for a service holding failed deploy history"

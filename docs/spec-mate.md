@@ -3471,8 +3471,8 @@ No new field carries an address. The value is bounded to 48 KiB encoded, so the 
 
 A copy's `state` follows its copy state (§1.0a): `starting` is `building`, `parked` and `stopped`
 are `asleep`, the others keep their name; a lease whose pool is stopped is `asleep`, one whose
-pool starts `waking` and one whose pool stops `unknown` with no address, whatever its copy state
-(§2.8f), until the copy itself is heard again (MR-REPLAY). A preview's follows its lifecycle;
+pool starts `waking` and one whose pool stops `unknown`, whatever its copy state and each with the
+address its preview server last served (§2.8f), until the copy itself is heard again (MR-REPLAY). A preview's follows its lifecycle;
 gone and none leave the value. A main's preview is `building` while a deploy of it runs, `waking`
 while it starts, `asleep` while it is stopped, `failed` while its newest deploy failed or was cancelled,
 `running` while Zerops says its service runs, scaling included, and a version of it went live, and
@@ -3482,7 +3482,7 @@ preview never deployed has no address. A read that fails takes back no
 fact the value holds: when Zerops does not answer (asked again once after 10 s when its answer is
 transient), each preview and main's preview keeps its run as the value holds it (of the same service
 and acquisition, MR-SAMERUN), and a copy it holds
-`asleep` or `waking` its state and address; a service whose versions are unread keeps the value's
+`asleep`, `waking` or `unknown` its state and address; a service whose versions are unread keeps the value's
 `failed`; an enabled subdomain whose address is unread keeps the value's address. A
 launch's first value holds nothing of the previous launch's value: what that read cannot tell is
 `unknown`, with no address, no commit and no `failedCommit`. Runs are grouped by `slot` and then by the change they

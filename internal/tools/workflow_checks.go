@@ -311,7 +311,7 @@ func checkProvision(client platform.Client, fetcher platform.LogFetcher, project
 			// alongside DiscoveredStatuses so synthesisEnvelope's deployHistory
 			// axis (R3-gated atoms, e.g. an override=true recovery atom) fires
 			// correctly during bootstrap-active phase. Classified ONLY for
-			// READY_TO_DEPLOY/FAILED services — every other status defaults to
+			// READY_TO_DEPLOY and failed services — every other status defaults to
 			// "ok" downstream (deployHistoryFor) and is never worth a recovery-
 			// state read here (busy-truth invariant: an ACTIVE service is never
 			// a recovery candidate, CLAUDE.md trap).
