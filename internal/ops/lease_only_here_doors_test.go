@@ -235,6 +235,7 @@ func TestLeaseRelease_LPMadeAgain_OnlyWhatAProgramMakesGoes(t *testing.T) {
 // witness: internal/ops/lease_only_here.go | ] || continue\necho " → ] || true\necho "
 // witness: internal/ops/lease_only_here.go | if !found { → if !found && false {
 // witness: internal/ops/lease_only_here.go | path == LeaseWorkDir { → false {
+// witness: internal/ops/lease_only_here.go | return checkoutHolds(ctx, d.SSH, hostname, path) → return LeaseCheckoutHolds(ctx, d, hostname, path)
 func TestLeaseCheckoutHolds_LPLaneHolds_OneFolderAnswersForItself(t *testing.T) {
 	deps, rec, work := guardFixture(t)
 	work, err := filepath.EvalSymlinks(work)
@@ -261,12 +262,17 @@ func TestLeaseCheckoutHolds_LPLaneHolds_OneFolderAnswersForItself(t *testing.T) 
 		{name: "nothing of its own", path: lane("clean") + "/"},
 		{name: "a new file and uploads", path: lane("used"), want: []string{"?? " + lane("used") + "/draft.md", lane("used") + "/uploads/"}},
 		{name: "a folder git does not know", path: lane("gone"), fails: "is not known"},
-		{name: "the lease's own checkout", path: LeaseWorkDir, fails: "the lease's own checkout"},
+		{name: "the repository's own checkout", path: LeaseWorkDir, fails: "the repository's own checkout"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := LeaseCheckoutHolds(context.Background(), deps, rec.alias(), tt.path)
-			if (err != nil) != (tt.fails != "") || (err != nil && !strings.Contains(err.Error(), tt.fails)) || !slices.Equal(got, tt.want) {
-				t.Errorf("holds = %q, %v, want %q, error %q", got, err, tt.want, tt.fails)
+			for _, ask := range []struct {
+				host  string
+				holds func(context.Context, LeaseDeps, string, string) ([]string, error)
+			}{{rec.alias(), LeaseCheckoutHolds}, {"appdev", ServiceCheckoutHolds}} {
+				got, err := ask.holds(context.Background(), deps, ask.host, tt.path)
+				if (err != nil) != (tt.fails != "") || (err != nil && !strings.Contains(err.Error(), tt.fails)) || !slices.Equal(got, tt.want) {
+					t.Errorf("%s holds = %q, %v, want %q, error %q", ask.host, got, err, tt.want, tt.fails)
+				}
 			}
 		})
 	}

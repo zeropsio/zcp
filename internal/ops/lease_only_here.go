@@ -67,30 +67,42 @@ var manifests = []string{
 	"Gemfile", "mix.exs", "pom.xml", "build.gradle", "build.gradle.kts", "*.csproj",
 }
 
-// LeaseCheckoutHolds is `zcp lease holds` (DP-35): the files only the linked
-// checkout at path in the lease alias's container holds, as the release guard
-// names them. Its commits and stashes are the repository's, which outlives it.
-// An error is no answer. The lease's own checkout is refused: a release answers
-// for it.
+// LeaseCheckoutHolds is CheckoutHolds for a lease zcp holds.
 func LeaseCheckoutHolds(ctx context.Context, d LeaseDeps, alias, path string) ([]string, error) {
-	rec, err := loadLeaseRecord(d.StateDir, alias)
-	if err != nil {
+	if _, err := loadLeaseRecord(d.StateDir, alias); err != nil {
 		return nil, err
 	}
+	return checkoutHolds(ctx, d.SSH, alias, path)
+}
+
+// ServiceCheckoutHolds is LeaseCheckoutHolds for a dev service, which has no
+// lease.
+func ServiceCheckoutHolds(ctx context.Context, d LeaseDeps, hostname, path string) ([]string, error) {
+	if err := platform.ValidateHostname(hostname); err != nil {
+		return nil, err
+	}
+	return checkoutHolds(ctx, d.SSH, hostname, path)
+}
+
+// checkoutHolds is `zcp lease holds` (DP-35): the files only the linked
+// checkout at path on host holds, as the release guard names them. Its commits
+// and stashes are the repository's, which outlives it. An error is no answer.
+// The repository's own checkout is refused: it holds commits and stashes too.
+func checkoutHolds(ctx context.Context, ssh SSHDeployer, host, path string) ([]string, error) {
 	if path = strings.TrimRight(path, "/"); path == LeaseWorkDir {
 		return nil, platform.NewPlatformError(platform.ErrInvalidParameter,
-			path+" is the lease's own checkout, which only a release of the lease takes away",
-			"Name a linked checkout, or release the lease: the release says what only it holds")
+			path+" is the repository's own checkout, whose commits and stashes this read does not name",
+			"Name a linked checkout; a lease's own checkout goes by its release, which says what only it holds")
 	}
 	only := "\n[ \"$tree\" = " + shellQuote(path) + " ] || continue\necho " + shellQuote(foundMark) + checkoutOnlyHere
-	out, err := d.SSH.ExecSSH(ctx, rec.alias(), eachCheckout(shellQuote(LeaseWorkDir), only))
+	out, err := ssh.ExecSSH(ctx, host, eachCheckout(shellQuote(LeaseWorkDir), only))
 	if err != nil {
-		return nil, fmt.Errorf("read what only %s in %s holds: %w", path, alias, onlyDiagnostics(err))
+		return nil, fmt.Errorf("read what only %s in %s holds: %w", path, host, onlyDiagnostics(err))
 	}
 	read, found := strings.CutPrefix(string(out), foundMark+"\n")
 	if !found {
 		return nil, platform.NewPlatformError(platform.ErrInvalidParameter,
-			fmt.Sprintf("%s in %s is no linked checkout of the lease's repository, so what only it holds is not known", path, alias),
+			fmt.Sprintf("%s in %s is no linked checkout of the repository in %s, so what only it holds is not known", path, host, LeaseWorkDir),
 			"Name the path as `git worktree list` prints it")
 	}
 	w := parseUnsavedWork(read)

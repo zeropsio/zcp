@@ -134,6 +134,8 @@ func TestRunLeaseCmd_BadArguments_ErrorOnStdoutExitOne(t *testing.T) {
 		{"no branch", []string{"release", "--json"}, "--branch"},
 		{"empty branch", []string{"release", "--branch", "", "--json"}, "--branch"},
 		{"holds without a path", []string{"holds", "--lease", "devpool-3", "--json"}, "usage: zcp lease holds"},
+		{"holds without a lease or service", []string{"holds", "--path", "/var/www/.crew/a", "--json"}, "usage: zcp lease holds"},
+		{"holds of a lease and a service", []string{"holds", "--lease", "devpool-3", "--service", "appdev", "--path", "/var/www/.crew/a", "--json"}, "usage: zcp lease holds"},
 		{"force is never taken", []string{"release", "--branch", "feat-x", "--force", "--json"}, "force"},
 	}
 	for _, tt := range tests {
@@ -161,7 +163,7 @@ func TestRunLeaseCmd_BadArguments_ErrorOnStdoutExitOne(t *testing.T) {
 	}
 }
 
-// witness: cmd/zcp/lease.go | holds, err := ops.LeaseCheckoutHolds(ctx, deps, *alias, *path) → holds, _ := ops.LeaseCheckoutHolds(ctx, deps, *alias, *path)
+// witness: cmd/zcp/lease.go | holds, err := read(ctx, deps, host, *path) → holds, _ := read(ctx, deps, host, *path)
 func TestRunLeaseCmd_GLLaneHolds_AnUnknownLeaseIsNoEmptyAnswer(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer

@@ -300,6 +300,7 @@ used behind the gate its row names. Section numbers are `docs/spec-mate.md`'s, D
 | `lease release --branch <branch> [--repo <repo URL>] --json` | a branch's release (DP-35) | |
 | `lease release --lease-id <id> --json` | a crew writer's copy at removal (DP-40), or one bound lease on archive (DP-35) | §6.3 |
 | `lease release --pool <pool> --branch <branch> [--repo <repo URL>] --if-held --json` | a crew writer's copy at removal when the Mate recorded no id for it (DP-40) | the zcp release that has it |
+| `lease holds (--lease <alias> \| --service <hostname>) --path <linked checkout> --json` | the files only a crew copy's folder holds, before it is deleted (DP-35) | the zcp release that has it; a failed call is not known, and the folder stays |
 | `lease task --lease-id <id> --task <taskId> --json` | a task's lease at binding (The lease tell) | the zcp release that has it |
 | `origin answered --repo <repo> --url <address> --json` | the person's answer to an origin ask outside GitHub (The origin tell) | `origin-answered` |
 | `ask held --key <KEY> [--service <hostname>] [--environment <projectId>] [--replace] --json` | whether an open card's value was set meanwhile (The value asks) | `value-asks` |

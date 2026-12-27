@@ -29,7 +29,7 @@ const (
 	leaseAcquireUsage = "usage: zcp lease acquire --pool <pool> --branch <branch> [--repo <repo URL>] --json"
 	leaseReleaseUsage = "usage: zcp lease release --branch <branch> [--repo <repo URL>] --json or zcp lease release --lease-id <id> --json or zcp lease release --pool <pool> --branch <branch> [--repo <repo URL>] --if-held --json"
 	leaseTaskUsage    = "usage: zcp lease task --lease-id <id> --task <taskId> --json"
-	leaseHoldsUsage   = "usage: zcp lease holds --lease <alias> --path <linked checkout> --json"
+	leaseHoldsUsage   = "usage: zcp lease holds (--lease <alias> | --service <hostname>) --path <linked checkout> --json"
 	// zcp starts warm-clone itself (ops.LeaseDeps.HoldWarmClone).
 	leaseWarmCloneUsage = "usage: zcp lease warm-clone --pool <pool> --container <container id>"
 	leaseUsage          = leaseAcquireUsage + "\n" + leaseReleaseUsage + "\n" + leaseTaskUsage + "\n" + leaseHoldsUsage + "\n" + leaseWarmCloneUsage
@@ -214,18 +214,19 @@ func runLeaseTaskCmd(args []string, stdout io.Writer, bind func(context.Context,
 	return 0
 }
 
-// runLeaseHolds is `zcp lease holds` (ops.LeaseCheckoutHolds, DP-35).
+// runLeaseHolds is `zcp lease holds` (DP-35).
 func runLeaseHolds(args []string, stdout io.Writer, resolve func(context.Context) (ops.LeaseDeps, error)) int {
 	fs := flag.NewFlagSet("lease holds", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	alias := fs.String("lease", "", "the lease whose container holds the checkout")
+	service := fs.String("service", "", "the dev service that holds the checkout")
 	path := fs.String("path", "", "the linked checkout, as git worktree list prints it")
 	asJSON := fs.Bool("json", false, "answer as JSON")
 	failWith := func(err error) int {
 		printLeaseJSON(stdout, tools.LeaseReleaseFailedAnswer(err))
 		return tools.LeaseReleaseExitFailed
 	}
-	if err := fs.Parse(args); err != nil || fs.NArg() > 0 || !*asJSON || strings.TrimSpace(*alias) == "" || strings.TrimSpace(*path) == "" {
+	if err := fs.Parse(args); err != nil || fs.NArg() > 0 || !*asJSON || (*alias == "") == (*service == "") || strings.TrimSpace(*path) == "" {
 		return failWith(platform.NewPlatformError(platform.ErrInvalidUsage, leaseHoldsUsage, ""))
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -236,7 +237,11 @@ func runLeaseHolds(args []string, stdout io.Writer, resolve func(context.Context
 	if err != nil {
 		return failWith(err)
 	}
-	holds, err := ops.LeaseCheckoutHolds(ctx, deps, *alias, *path)
+	read, host := ops.LeaseCheckoutHolds, *alias
+	if *service != "" {
+		read, host = ops.ServiceCheckoutHolds, *service
+	}
+	holds, err := read(ctx, deps, host, *path)
 	if err != nil {
 		return failWith(err)
 	}
