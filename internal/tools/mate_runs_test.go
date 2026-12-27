@@ -1249,7 +1249,7 @@ func TestPreviewPass_MRHeal_AStageOnMainWithNoAddressGetsIt(t *testing.T) {
 // witness: internal/ops/public_access.go | if created.After(newest) { → if true || created.After(newest) {
 // witness: internal/ops/public_access.go | if action != liveOpActionSubdomainEnable && action != liveOpActionSubdomainDisable { → if action != liveOpActionSubdomainDisable {
 // witness: internal/tools/preview_pass.go | || mainNeedsNoAddress(d.stateDir, s.svc)} → }
-// witness: internal/tools/preview_pass.go | if _, err := recordMainsPublicAccess(ctx, d.client, d.rt.ProjectID, d.stateDir, s.svc.Name); err != nil { → if err := error(nil); err != nil {
+// witness: internal/tools/preview_pass.go | if _, _, err := recordMainsPublicAccess(ctx, d.client, d.rt.ProjectID, d.stateDir, s.svc.Name); err != nil { → if err := error(nil); err != nil {
 func TestPreviewPass_MRFirstPort_MainGetsItsAddressWhenAPortComesBack(t *testing.T) {
 	// non-parallel: the HTTP readiness wait's bounds are the package's.
 	restore := ops.OverrideHTTPReadyConfigForTest(time.Millisecond, 50*time.Millisecond)
@@ -1283,55 +1283,57 @@ func TestPreviewPass_MRFirstPort_MainGetsItsAddressWhenAPortComesBack(t *testing
 		{"a switch-off still waiting behind the deploy", zcps, true, []platform.Process{switched("disable", "20", platform.ProcessStatusPending)}, 0},
 		{"switched off, then on without a port to serve", zcps, true, []platform.Process{switched("enable", "21", platform.ProcessStatusFailed), switched("disable", "20", platform.ProcessStatusFinished)}, 1},
 	} {
-		stage := runsTestService("apistage", 3000, "v-port")
-		stage.ProjectID, stage.SubdomainAccess = "project", tc.on
-		stage.ServiceStackTypeInfo = platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER", ServiceStackTypeVersionName: "nodejs@22"}
-		mock := platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: runsTestSubdomainHost}).
-			WithProcess(&platform.Process{ID: "proc-subdomain-enable-" + stage.ID, Status: platform.ProcessStatusFinished})
-		stateDir := t.TempDir()
-		meta := runsTestPair("api", "apipool", "apistage")
-		meta.Mode = topology.PlanModeStandard
-		meta.SetPublicAccess("apistage", tc.rec)
-		if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
-			t.Fatal(err)
-		}
-		d := devGitDeps{client: mock, httpClient: okHTTP, stateDir: stateDir, rt: runtime.Info{ProjectID: "project",
-			HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
-		// pass runs the preview pass for main while the stage runs version, built from runs.
-		app := "app"
-		pass := func(version, runs, main string) {
-			t.Helper()
-			stage.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: version, Source: "GIT", Built: true}
-			versions := []platform.AppVersionEvent{{ID: version, ServiceStackID: stage.ID, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + runs}}
-			mock.WithServices([]platform.ServiceStack{stage}).WithService(&stage).
-				WithServiceAppVersions(stage.ID, versions).WithAppVersionEvents(versions)
-			read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
-			keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock), nil)
-		}
-		first, bare, again := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)
-		// Main moves to a commit without a port. The deploy does not start here: HQ's identity names no organisation.
-		pass("v-port", first, bare)
-		for i := range tc.switches {
-			tc.switches[i].ServiceStacks = []platform.ServiceStackRef{{ID: stage.ID, Name: stage.Name}}
-		}
-		mock.WithProjectProcesses(tc.switches)
-		// Zerops took the port and the subdomain with it.
-		stage.Ports, stage.SubdomainAccess = nil, false
-		openMainsPreview(t.Context(), mock, okHTTP, "project", stateDir, "apistage") // the end of that deploy
-		reads := mock.CallCounts["ListPublicHTTPRoutings"]
-		pass("v-bare", bare, bare)
-		if got := mock.CallCounts["ListPublicHTTPRoutings"]; got != reads {
-			t.Errorf("%s: a pass over a main without a port, already recorded, read the project's routes %d times", tc.name, got-reads)
-		}
-		if got := mock.CallCounts["EnableSubdomainAccess"]; got != 0 {
-			t.Errorf("%s: a main without a port had its subdomain switched on %d times", tc.name, got)
-		}
-		mock.WithProjectProcesses(nil) // Zerops keeps about a day of them
-		stage.Ports = []platform.Port{{Port: 3000, Protocol: "tcp", Scheme: "http"}}
-		pass("v-again", again, again)
-		if got := mock.CallCounts["EnableSubdomainAccess"]; got != tc.want {
-			t.Errorf("%s: apistage's subdomain was switched on %d times once main had a port again, want %d", tc.name, got, tc.want)
-		}
+		synctest.Test(t, func(t *testing.T) { // the wait for a port that never shows takes no time
+			stage := runsTestService("apistage", 3000, "v-port")
+			stage.ProjectID, stage.SubdomainAccess = "project", tc.on
+			stage.ServiceStackTypeInfo = platform.ServiceTypeInfo{ServiceStackTypeCategoryName: "USER", ServiceStackTypeVersionName: "nodejs@22"}
+			mock := platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: runsTestSubdomainHost}).
+				WithProcess(&platform.Process{ID: "proc-subdomain-enable-" + stage.ID, Status: platform.ProcessStatusFinished})
+			stateDir := t.TempDir()
+			meta := runsTestPair("api", "apipool", "apistage")
+			meta.Mode = topology.PlanModeStandard
+			meta.SetPublicAccess("apistage", tc.rec)
+			if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
+				t.Fatal(err)
+			}
+			d := devGitDeps{client: mock, httpClient: okHTTP, stateDir: stateDir, rt: runtime.Info{ProjectID: "project",
+				HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}}}
+			// pass runs the preview pass for main while the stage runs version, built from runs.
+			app := "app"
+			pass := func(version, runs, main string) {
+				t.Helper()
+				stage.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: version, Source: "GIT", Built: true}
+				versions := []platform.AppVersionEvent{{ID: version, ServiceStackID: stage.ID, Status: platform.AppVersionStatusActive.Status(), Name: "zcp " + runs}}
+				mock.WithServices([]platform.ServiceStack{stage}).WithService(&stage).
+					WithServiceAppVersions(stage.ID, versions).WithAppVersionEvents(versions)
+				read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}}})
+				keepMainsOnMain(t.Context(), d, read, app, listedServices(t, mock), nil)
+			}
+			first, bare, again := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)
+			// Main moves to a commit without a port. The deploy does not start here: HQ's identity names no organisation.
+			pass("v-port", first, bare)
+			for i := range tc.switches {
+				tc.switches[i].ServiceStacks = []platform.ServiceStackRef{{ID: stage.ID, Name: stage.Name}}
+			}
+			mock.WithProjectProcesses(tc.switches)
+			// Zerops took the port and the subdomain with it.
+			stage.Ports, stage.SubdomainAccess = nil, false
+			openMainsPreview(t.Context(), mock, okHTTP, "project", stateDir, "apistage") // the end of that deploy
+			reads := mock.CallCounts["ListPublicHTTPRoutings"]
+			pass("v-bare", bare, bare)
+			if got := mock.CallCounts["ListPublicHTTPRoutings"]; got != reads {
+				t.Errorf("%s: a pass over a main without a port, already recorded, read the project's routes %d times", tc.name, got-reads)
+			}
+			if got := mock.CallCounts["EnableSubdomainAccess"]; got != 0 {
+				t.Errorf("%s: a main without a port had its subdomain switched on %d times", tc.name, got)
+			}
+			mock.WithProjectProcesses(nil) // Zerops keeps about a day of them
+			stage.Ports = []platform.Port{{Port: 3000, Protocol: "tcp", Scheme: "http"}}
+			pass("v-again", again, again)
+			if got := mock.CallCounts["EnableSubdomainAccess"]; got != tc.want {
+				t.Errorf("%s: apistage's subdomain was switched on %d times once main had a port again, want %d", tc.name, got, tc.want)
+			}
+		})
 	}
 }
 

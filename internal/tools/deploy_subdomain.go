@@ -104,11 +104,14 @@ func openMainsPreview(ctx context.Context, client platform.Client, httpClient op
 // openMainsAddress is openMainsPreview with the error that left the subdomain
 // unchecked or closed, whose words are among the warnings.
 func openMainsAddress(ctx context.Context, client platform.Client, httpClient ops.HTTPDoer, projectID, stateDir, hostname string) (warnings []string, err error) {
-	portless, err := recordMainsPublicAccess(ctx, client, projectID, stateDir, hostname)
+	svc, rec, err := recordMainsPublicAccess(ctx, client, projectID, stateDir, hostname)
 	if err != nil {
 		return []string{err.Error()}, err
 	}
-	if portless {
+	if svc != nil && rec.Intent != topology.PublicAccessNone {
+		svc = ops.AwaitHTTPPort(ctx, client, svc)
+	}
+	if svc != nil && !slices.ContainsFunc(svc.Ports, ops.IsHTTPPort) {
 		return nil, nil
 	}
 	result := &ops.DeployResult{}
@@ -125,29 +128,29 @@ func mainNeedsNoAddress(stateDir string, svc *platform.ServiceStack) bool {
 }
 
 // recordMainsPublicAccess reconciles the public-access record of a main's
-// preview with the version it runs now (PA-2), and reports whether that version
-// has no HTTP port. It runs before and after each deploy of main: once a version
+// preview with the version it runs now (PA-2), and answers the preview and that
+// record. It runs before and after each deploy of main: once a version
 // without a port is live, only the project's process history, which is short,
 // shows whether a person switched the subdomain.
-func recordMainsPublicAccess(ctx context.Context, client platform.Client, projectID, stateDir, hostname string) (portless bool, err error) {
+func recordMainsPublicAccess(ctx context.Context, client platform.Client, projectID, stateDir, hostname string) (*platform.ServiceStack, topology.PublicAccessRecord, error) {
+	var rec topology.PublicAccessRecord
 	meta, err := workflow.FindServiceMeta(stateDir, hostname)
 	if err != nil {
-		return false, fmt.Errorf("read the public-access record of %s: %w", hostname, err)
+		return nil, rec, fmt.Errorf("read the public-access record of %s: %w", hostname, err)
 	}
 	svc, eligible, err := serviceEligibleForSubdomain(ctx, client, meta, projectID, hostname)
 	if err != nil {
-		return false, fmt.Errorf("read the public access of %s: %w", hostname, err)
+		return nil, rec, fmt.Errorf("read the public access of %s: %w", hostname, err)
 	}
 	if !eligible || meta == nil {
-		return false, nil
+		return nil, rec, nil
 	}
-	portless = !slices.ContainsFunc(svc.Ports, ops.IsHTTPPort)
-	rec := meta.PublicAccessFor(hostname)
+	rec = meta.PublicAccessFor(hostname)
 	if rec.Intent == topology.PublicAccessNone && !svc.SubdomainAccess { // a close that holds
-		return portless, nil
+		return svc, rec, nil
 	}
-	_, _, err = recordPublicAccess(ctx, client, projectID, stateDir, svc, rec)
-	return portless, err
+	_, rec, err = recordPublicAccess(ctx, client, projectID, stateDir, svc, rec)
+	return svc, rec, err
 }
 
 // readPublicAccess observes svc's public access and answers rec, its record,
@@ -260,6 +263,9 @@ func ensurePublicAccessAt(
 	var left error
 	enabledNow := false
 	if topology.ShouldAutoEnableSubdomain(rec, obs.Observed) {
+		if address == nil { // after a deploy
+			svc = ops.AwaitHTTPPort(ctx, client, svc)
+		}
 		var kept *keptCall
 		if meta != nil {
 			kept = keepSteps(stateDir, projectID, keptSwitchOn, hostname)

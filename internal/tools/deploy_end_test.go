@@ -658,3 +658,84 @@ func TestTellFailedEnd_DEWhy_ABuildsCauseIsTold(t *testing.T) {
 		t.Errorf("build log = %q, want %q", result.BuildLogs, want)
 	}
 }
+
+// portShownLate is Zerops from a build's end on: it answers for the version the
+// service ran before until live, and for one without a port until shown.
+type portShownLate struct {
+	*platform.Mock
+	live, shown time.Time
+}
+
+func (z portShownLate) GetService(ctx context.Context, id string) (*platform.ServiceStack, error) {
+	svc, err := z.Mock.GetService(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	seen := *svc
+	if time.Now().Before(z.shown) {
+		seen.Ports = nil
+	}
+	if time.Now().Before(z.live) {
+		seen.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "v-0", Source: platform.AppVersionSourceNone}
+	}
+	return &seen, nil
+}
+
+func (z portShownLate) EnableSubdomainAccess(ctx context.Context, id string) (*platform.Process, error) {
+	if time.Now().Before(z.shown) {
+		return nil, &platform.PlatformError{Code: platform.ErrAPIError, Message: "Service stack is not http or https", APICode: apiCodeServiceStackIsNotHTTP}
+	}
+	return z.Mock.EnableSubdomainAccess(ctx, id)
+}
+
+// witness: internal/tools/deploy_subdomain.go | 			svc = ops.AwaitHTTPPort(ctx, client, svc) →
+// witness: internal/tools/deploy_subdomain.go | if svc != nil && rec.Intent != topology.PublicAccessNone { → if svc != nil && rec.Intent == topology.PublicAccessNone {
+// witness: internal/ops/public_access.go | && time.Now().Before(until); { → && !until.IsZero(); {
+func TestEndDeploy_DEAddress_APortShownLateStillGetsItsAddress(t *testing.T) {
+	doors := map[string]func(context.Context, platform.Client, string) []string{
+		"zerops_deploy": func(ctx context.Context, client platform.Client, dir string) []string {
+			result := &ops.DeployResult{}
+			ensurePublicAccess(ctx, client, okHTTP, "proj-1", dir, autoEnableTestHostname, result)
+			return result.Warnings
+		},
+		"a deploy of main": func(ctx context.Context, client platform.Client, dir string) []string {
+			return openMainsPreview(ctx, client, okHTTP, "proj-1", dir, autoEnableTestHostname)
+		},
+	}
+	for door, open := range doors {
+		for _, tc := range []struct {
+			name        string
+			live, shown time.Duration
+			enabled     int
+			within      time.Duration
+		}{
+			{"the port shows after a second", 0, time.Second, 1, 5 * time.Second},
+			{"the version shows late too", time.Second, 2 * time.Second, 1, 5 * time.Second},
+			{"a version without an HTTP port", 0, 20 * time.Second, 0, 6 * time.Second},
+		} {
+			synctest.Test(t, func(t *testing.T) {
+				dir := t.TempDir()
+				writeMeta(t, dir, topology.PlanModeStandard)
+				mock := autoEnableTestMock(t, false)
+				svc, err := mock.GetService(t.Context(), autoEnableTestServiceID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				deployed := *svc
+				deployed.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "v-1", Built: true}
+				mock.WithService(&deployed)
+				began := time.Now()
+				warnings := open(t.Context(), portShownLate{mock, began.Add(tc.live), began.Add(tc.shown)}, dir)
+				if got := mock.CallCounts["EnableSubdomainAccess"]; got != tc.enabled {
+					t.Errorf("%s, %s: the subdomain was switched on %d times, want %d", door, tc.name, got, tc.enabled)
+				}
+				if took := time.Since(began); took > tc.within {
+					t.Errorf("%s, %s: took %s, want at most %s", door, tc.name, took, tc.within)
+				}
+				if len(warnings) > 0 {
+					t.Errorf("%s, %s: warned %q", door, tc.name, warnings)
+				}
+			})
+		}
+	}
+}

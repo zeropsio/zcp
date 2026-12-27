@@ -101,7 +101,7 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 		// A person's close the record does not hold yet is read while the
 		// service that shows it still stands (docs/spec-workflows.md §8 O3).
 		if stateDir != "" {
-			if _, err := recordMainsPublicAccess(ctx, client, projectID, stateDir, input.ServiceHostname); err != nil {
+			if _, _, err := recordMainsPublicAccess(ctx, client, projectID, stateDir, input.ServiceHostname); err != nil {
 				return convertError(wrapStageErr("nothing was deleted, call zerops_delete again", err), WithRecoveryStatus()), nil, nil
 			}
 		}

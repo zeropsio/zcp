@@ -350,7 +350,7 @@ var _ ops.Mounter = (*stubMounter)(nil)
 // witness: internal/tools/delete.go | waitCut: cut, Warning: steps.UnmountWarning} → waitCut: cut, Warning: "call group-recipe"}
 // witness: internal/tools/delete.go | m.BuildIntegrationVerifiedAt = "" → _ = m
 // witness: internal/tools/delete.go | delete(m.ServesHTTPByHost, hostname) → _ = hostname
-// witness: internal/tools/delete.go | if _, err := recordMainsPublicAccess(ctx, client, projectID, stateDir, input.ServiceHostname); err != nil { → if err := error(nil); err != nil {
+// witness: internal/tools/delete.go | if _, _, err := recordMainsPublicAccess(ctx, client, projectID, stateDir, input.ServiceHostname); err != nil { → if err := error(nil); err != nil {
 func TestDeleteTool_NPStageGone_DeletingAStageOfSeveralNamesNoRecipeCall(t *testing.T) {
 	t.Parallel()
 	const stamp = "2026-10-15T12:00:00Z"

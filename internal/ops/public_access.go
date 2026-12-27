@@ -131,6 +131,30 @@ func ObservePublicAccess(ctx context.Context, client platform.Client, projectID 
 	return obs, nil
 }
 
+// portsShownWithin bounds the wait for the ports of a version that just went
+// live, which Zerops showed within 2.2 s of the build's end (2026-12-27).
+const portsShownWithin = 5 * time.Second
+
+// AwaitHTTPPort answers svc, read after a deploy, once it shows an HTTP port:
+// until then Zerops refuses to switch its subdomain on. A version with none is
+// not told from one not shown yet, so its service is answered after the wait.
+func AwaitHTTPPort(ctx context.Context, client platform.Client, svc *platform.ServiceStack) *platform.ServiceStack {
+	if svc.ActiveAppVersion == nil {
+		return svc
+	}
+	for until := time.Now().Add(portsShownWithin); !slices.ContainsFunc(svc.Ports, IsHTTPPort) && time.Now().Before(until); {
+		select {
+		case <-ctx.Done():
+			return svc
+		case <-time.After(500 * time.Millisecond):
+		}
+		if fresh, err := client.GetService(ctx, svc.ID); err == nil && fresh != nil {
+			svc = fresh
+		}
+	}
+	return svc
+}
+
 // ObservePublicAccessAll is ObservePublicAccess batched across every svc in
 // svcs: the project's routing list (ListPublicHTTPRoutings) and the live
 // subdomain-enabling activity (ops.ProjectActivity, via

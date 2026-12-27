@@ -10,3 +10,4 @@ One line per sentence; its `Test*` is in `deploy_end_test.go` or `deploy_ends_te
 - DE-PUSHED — A push whose services end differently names the failed one with its cause, and the one not seen as not known, in whatever order they are named. Breaks: the first service's silence hides the second's failure.
 - DE-SUPERVISOR — A dev server whose redeploy still builds is answered as waiting, not as failed. Breaks: the agent fixes a dev setup that has nothing wrong.
 - DE-KEPT — A deploy that a zcp of the version before began is told and marked by this one. Breaks: an update of zcp loses the deploy it met.
+- DE-ADDRESS — A service's first deploy brings its public address also when Zerops shows the version's port only a moment after the build ended, and a version without an HTTP port holds the answer 5 s at most. Breaks: the person gets a running page with no address and no word why.

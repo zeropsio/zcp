@@ -779,7 +779,7 @@ func (s mainStage) deploy(ctx context.Context, d devGitDeps, source ops.DeploySo
 	if err := ops.PrepareDeploy(ctx, d.client, d.rt.ProjectID, s.svc, true); err != nil {
 		return "", fmt.Errorf("could not prepare %s for main: %w", s.svc.Name, err)
 	}
-	if _, err := recordMainsPublicAccess(ctx, d.client, d.rt.ProjectID, d.stateDir, s.svc.Name); err != nil {
+	if _, _, err := recordMainsPublicAccess(ctx, d.client, d.rt.ProjectID, d.stateDir, s.svc.Name); err != nil {
 		return "", fmt.Errorf("did not deploy main to %s: %w", s.svc.Name, err)
 	}
 	result, err := ops.CommitDeploy(ctx, d.client, source, ops.CommitDeployRequest{
