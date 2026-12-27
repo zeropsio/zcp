@@ -11,6 +11,8 @@
     "alpine/docker@26",
     "alpine/docker@26.1",
     "alpine/docker@26.1.5",
+    "alpine/docker@29",
+    "alpine/docker@29.10",
     "alpine/docker@latest",
     "alpine/dotnet@10",
     "alpine/dotnet@8",
