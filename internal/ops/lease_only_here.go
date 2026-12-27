@@ -67,7 +67,7 @@ var manifests = []string{
 	"Gemfile", "mix.exs", "pom.xml", "build.gradle", "build.gradle.kts", "*.csproj",
 }
 
-// LeaseCheckoutHolds is CheckoutHolds for a lease zcp holds.
+// LeaseCheckoutHolds is checkoutHolds for a lease zcp holds.
 func LeaseCheckoutHolds(ctx context.Context, d LeaseDeps, alias, path string) ([]string, error) {
 	if _, err := loadLeaseRecord(d.StateDir, alias); err != nil {
 		return nil, err
@@ -131,7 +131,7 @@ gitdir=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" rev-parse --absolute-git-dir) || ex
 shown=
 if [ "$gitdir" != "$common" ]; then
 	shown=$tree
-	files=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" status --porcelain) || exit 1
+	files=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree"` + gitChangedFiles + `) || exit 1
 	[ -z "$files" ] || printf '%s\n' "$files" | tree="$tree" awk '{print substr($0, 1, 3) ENVIRON["tree"] "/" substr($0, 4)}'
 fi
 ignored=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" -c core.quotePath=false status --porcelain --untracked-files=all --ignored=matching) || exit 1

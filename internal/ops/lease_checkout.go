@@ -402,7 +402,7 @@ func leaseResumeCommandFrom(workDir, repo, branch, base, from, hqURL, tokenScope
 	// each $(...) is checked on its own, so a failure leaves the work dir
 	// undecided and the script refuses (leaseUnfinishedExit).
 	nothingOfTheAgents := "{ [ -f .git/" + leaseWarmStateFile + " ] || [ ! -e .git ] || " +
-		"{ r=$(git for-each-ref refs/heads refs/stash) && s=$(git status --porcelain) && [ -z \"$r$s\" ]; }; }"
+		"{ r=$(git for-each-ref refs/heads refs/stash) && s=$(git" + gitChangedFiles + ") && [ -z \"$r$s\" ]; }; }"
 	return strings.Join(head, " && ") + " && if git rev-parse -q --verify " + ref + " >/dev/null 2>&1; then " +
 		strings.Join(resumed, " && ") + "; elif " + nothingOfTheAgents + "; then " +
 		strings.Join(slices.Concat(cut, noWork), " && ") + "; else echo " +
@@ -1053,6 +1053,10 @@ func describeUnsaved(u *topology.LeaseUnsaved, ignored int, listed ...string) st
 // bytes (live, 2026-10-23) — so a read writes nothing there.
 const leaseGitRead = "GIT_OPTIONAL_LOCKS=0 git -C "
 
+// gitChangedFiles lists a checkout's changed and new files, also where its git
+// config hides the new ones.
+const gitChangedFiles = " status --porcelain --untracked-files=normal"
+
 // gitKeptRemote is the refs/remotes folder an Accepted version's head is kept
 // under; no remote has its name, so a fetch --prune of origin leaves it.
 const gitKeptRemote = "zcp-kept"
@@ -1065,7 +1069,7 @@ const gitSavedRefs = "--remotes=origin --remotes=" + gitKeptRemote
 // not ignore in the container's /var/www alone, one `git status --porcelain`
 // line each (parseUnsavedFiles).
 func leaseCheckoutFilesCommand() string {
-	return leaseGitRead + shellQuote(LeaseWorkDir) + " status --porcelain"
+	return leaseGitRead + shellQuote(LeaseWorkDir) + gitChangedFiles
 }
 
 // leaseHeadsCommand prints the commit every checkout of the container's

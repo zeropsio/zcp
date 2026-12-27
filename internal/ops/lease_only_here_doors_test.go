@@ -28,6 +28,7 @@ import (
 // witness: internal/ops/lease_only_here.go | if (key in ENVIRON && ENVIRON[key] == value) next → for (k in ENVIRON) if (ENVIRON[k] == value) next
 // witness: internal/ops/inventory_git.go | [ ! -d "$at" ] || [ -x "$at" ] || { echo "$at cannot be opened" >&2; exit 1; } → :
 // witness: internal/ops/lease_checkout.go | onlyDiagnostics(err) → err
+// witness: internal/ops/lease_checkout.go |  --untracked-files=normal" → "
 // witness: internal/ops/lease_activity.go | diagnosticLines(r.status) → r.status
 func TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout(t *testing.T) {
 	t.Setenv("APP_DB_PASSWORD", "generated-by-zerops")
@@ -78,6 +79,11 @@ func TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout(t *testing.
 			}
 			putIn(t, at, "uploads/me.png", "x")
 		}, holds: "1 file or folder git ignores: %suploads/"},
+		{name: "a new file git is set not to show", arrange: func(t *testing.T, at string) {
+			t.Helper()
+			gitIn(t, at, "config", "status.showUntrackedFiles", "no")
+			putIn(t, at, "draft.md", "x")
+		}, holds: "1 uncommitted or untracked file(s) (?? %sdraft.md)"},
 		{name: "a database file", arrange: func(t *testing.T, at string) { t.Helper(); putIn(t, at, "dev.db", "x") }, holds: "1 file or folder git ignores: %sdev.db"},
 		{name: "an env file with a value of its own", arrange: func(t *testing.T, at string) {
 			t.Helper()
