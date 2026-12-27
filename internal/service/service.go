@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	goruntime "runtime"
 	"sort"
 	"strings"
 	"syscall"
@@ -388,7 +389,12 @@ func ResetMateStorePath()          { mateStorePath = mate.LiveEnvStorePath }
 
 // SetRunFunc overrides the run function for testing.
 func SetRunFunc(fn func(binary string, args, extraEnv []string) error) {
-	runFunc = func(binary string, args, extraEnv []string, _ childWatch) error { return fn(binary, args, extraEnv) }
+	runFunc = func(binary string, args, extraEnv []string, watch childWatch) error {
+		// As in runCommand the watch, and the install lock it holds, lives as
+		// long as the server does.
+		defer goruntime.KeepAlive(watch)
+		return fn(binary, args, extraEnv)
+	}
 }
 
 // ResetRunFunc restores the default run function.

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -662,6 +663,8 @@ func TestStart_Mate_InstallsBeforeItStarts(t *testing.T) {
 			var running string
 			service.SetRunFunc(func(string, []string, []string) error {
 				running, _ = mate.InstalledVersion()
+				goruntime.GC() // a lock nothing refers to any more is let go here
+				time.Sleep(20 * time.Millisecond)
 				if _, err := mate.LockInstall(0); !errors.Is(err, mate.ErrInstallLockBusy) {
 					t.Errorf("the server started with the install lock free: %v", err)
 				}
