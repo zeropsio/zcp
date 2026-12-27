@@ -248,16 +248,7 @@ func (d draftValues) carry(ctx context.Context, deps ops.LeaseDeps, httpClient o
 	}
 	open := names.unbrought(comp, tiers, reads)
 	comp.environments = comp.app.answered(ctx, comp.environments, func(env appEnvironment) []held.Name {
-		var asked []held.Name
-		for _, value := range told {
-			if value.tier == env.tier {
-				asked = append(asked, held.Name{Service: value.entry.host, Key: value.entry.key})
-			}
-		}
-		for entry := range open {
-			asked = append(asked, held.Name{Service: entry.host, Key: entry.key})
-		}
-		return asked
+		return comp.valueNames(env, told, open)
 	})
 	carry.line = strings.TrimSpace(wrote.words(carry.brings(), names, tiers, comp, adds) + d.waiting(names, tiers) + " " + names.leftOpen(comp, tiers, open, declined))
 	carry.line = strings.TrimSpace(carry.line + " " + comp.valueWords(told))

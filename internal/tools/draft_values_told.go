@@ -40,6 +40,27 @@ func (e appEnvironment) answer(entry branchEntry) held.Answer {
 	return e.answers[held.Name{Service: entry.host, Key: entry.key}]
 }
 
+// openThere is entry of the Mate's own (unbrought) as env names it: a stage
+// half runs there under its tier's name.
+func (c groupRecipeComposition) openThere(env appEnvironment, entry branchEntry) branchEntry {
+	return branchEntry{tierHostname(c.tierHosts, env.tier, entry.host), entry.key}
+}
+
+// valueNames are the names valueRow and standing need answered in env.
+func (c groupRecipeComposition) valueNames(env appEnvironment, told []toldValue, open map[branchEntry]bool) []held.Name {
+	var names []held.Name
+	for _, value := range told {
+		if value.tier == env.tier {
+			names = append(names, held.Name{Service: value.entry.host, Key: value.entry.key})
+		}
+	}
+	for entry := range open {
+		there := c.openThere(env, entry)
+		names = append(names, held.Name{Service: there.host, Key: there.key})
+	}
+	return names
+}
+
 // appEnvironmentKinds are the environments an app has, in the order they are
 // named.
 var appEnvironmentKinds = []struct{ kind, tier, name string }{
@@ -147,6 +168,8 @@ func (c groupRecipeComposition) valueRow(entry branchEntry, values []toldValue) 
 			keeps = append(keeps, env.name)
 		case there.LeftEmpty() && !there.LeftEmptyByRecipe():
 			// A person said it stays empty: nothing to check, and nobody is asked.
+		case value.unset && there.LeftEmpty() && there.Shared():
+			// The service reads Shared's, which main's recipe leaves empty on purpose.
 		case value.nothing:
 		case env.made() && !there.Known():
 			unread = append(unread, env.name)
@@ -188,7 +211,7 @@ func (c groupRecipeComposition) valueRow(entry branchEntry, values []toldValue) 
 func (c groupRecipeComposition) standing(entry branchEntry) (lacking []string, said string) {
 	var holding, empty, unread []string
 	for _, env := range c.environments {
-		switch there := env.answer(entry); {
+		switch there := env.answer(c.openThere(env, entry)); {
 		case !env.made(), there.Lacks():
 			lacking = append(lacking, env.name)
 		case there.Held():

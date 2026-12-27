@@ -112,6 +112,7 @@ func toldEnvironments(answers map[string]map[string]string) []appEnvironment {
 // witness: internal/tools/draft_values_told.go | case env.made() && !there.Known(): → case false:
 // witness: internal/tools/draft_values_told.go | case value.unset, there.StandsEmpty(): → case value.unset:
 // witness: internal/tools/draft_values_told.go | case there.LeftEmpty() && !there.LeftEmptyByRecipe(): → case false:
+// witness: internal/tools/draft_values_told.go | case value.unset && there.LeftEmpty() && there.Shared(): → case false:
 func TestDraftValues_DVHeldThere_AnEnvironmentsOwnValueIsNotAskedFor(t *testing.T) {
 	t.Parallel()
 	const onA, onB, review = "on Stage \"A\"", "on Stage \"B\"", "in the release review"
@@ -152,6 +153,11 @@ func TestDraftValues_DVHeldThere_AnEnvironmentsOwnValueIsNotAskedFor(t *testing.
 			told:  []toldValue{{tier: stage}, {tier: production}},
 			want:  "`SMTP_HOST`: Production gets this change's with the merge; Stage \"B\" has" + lacks + onB + ".",
 		},
+		"a service would read Shared's, which main's recipe leaves empty": {
+			there: map[string]string{"A": hqHeld, "B": hqHeld, "Production": `{"state":"left_empty","by":"recipe","empty":true,"shared":true}`},
+			told:  []toldValue{{tier: stage, unset: true}, {tier: production, unset: true}},
+			want:  "`SMTP_HOST`: Stage \"A\" and Stage \"B\" keep the values they have, to check there in Zerops.",
+		},
 	} {
 		there := map[string]map[string]string{}
 		for env, said := range tt.there {
@@ -169,6 +175,7 @@ func TestDraftValues_DVHeldThere_AnEnvironmentsOwnValueIsNotAskedFor(t *testing.
 
 // witness: internal/tools/draft_values_told.go | case !env.made(), there.Lacks(): → case there.Lacks():
 // witness: internal/tools/draft_values_told.go | holding = append(holding, env.name) → lacking = append(lacking, env.name)
+// witness: internal/tools/draft_values_told.go | branchEntry{tierHostname(c.tierHosts, env.tier, entry.host), entry.key} → branchEntry{tierHostname(nil, env.tier, entry.host), entry.key}
 func TestDraftValues_DVStanding_WhatNothingBringsIsSaidByWhatEachHolds(t *testing.T) {
 	t.Parallel()
 	said := func(environments []appEnvironment) string {
@@ -187,6 +194,19 @@ func TestDraftValues_DVStanding_WhatNothingBringsIsSaidByWhatEachHolds(t *testin
 		if got := said(tt.environments); !strings.Contains(got, tt.want) {
 			t.Errorf("%s: %q, want %q in it", name, got, tt.want)
 		}
+	}
+	// A Mate's appstage runs as app in Production, which holds the value there.
+	production := hq.RecipeTierPaths[hq.RecipeTierProduction]
+	comp, own := groupRecipeComposition{tierHosts: map[string]map[string]string{production: {"appstage": "app"}}}, branchEntry{"appstage", "PRICE_LIMIT"}
+	env := appEnvironment{tier: production, name: "Production", projectID: "P_LIVE"}
+	asked := comp.valueNames(env, []toldValue{{tier: production, entry: branchEntry{"app", "SMTP_HOST"}}}, map[branchEntry]bool{own: true})
+	if want := []held.Name{{Service: "app", Key: "SMTP_HOST"}, {Service: "app", Key: "PRICE_LIMIT"}}; !slices.Equal(asked, want) {
+		t.Fatalf("HQ is asked about %v, want %v", asked, want)
+	}
+	env.answers = held.Answers{asked[1]: hqAnswer(hqHeld)}
+	comp.environments = []appEnvironment{env}
+	if lacking, others := comp.standing(own); len(lacking) != 0 || others != " Production holds it already." {
+		t.Errorf("lacking %v, said %q; want Production to hold what its app holds", lacking, others)
 	}
 }
 

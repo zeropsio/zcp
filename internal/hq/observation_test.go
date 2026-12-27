@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httptrace"
@@ -487,5 +488,32 @@ func TestObserveClient_HDAsk_NamesAreAskedWithVariablesAndAnsweredWhole(t *testi
 				t.Errorf("answer %s, %v after %d calls; want fails=%v after %d", out, err, calls, tt.fails, tt.calls)
 			}
 		})
+	}
+}
+
+// witness: internal/hq/observation.go | i-from == ObserveValuesLimit || → false ||
+// witness: internal/hq/observation.go | || size+len(raw)+1 > observeValuesBytes → || false
+func TestObserveValuesParts_HDParts_EachPartIsOneHQTakes(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		names, longest int
+	}{"none": {0, 0}, "short ones": {250, 100}, "long ones": {250, 80}} {
+		names := make([]held.Name, tt.names)
+		for i := range names {
+			names[i] = held.Name{Service: "worker1", Key: fmt.Sprintf("K%03d", i)}
+			if name == "long ones" {
+				names[i].Key += strings.Repeat("X", 80)
+			}
+		}
+		parts := ObserveValuesParts(names)
+		if got := slices.Concat(parts...); !slices.Equal(got, names) {
+			t.Errorf("%s: the parts hold %d names, want all %d in their order", name, len(got), len(names))
+		}
+		for _, part := range parts {
+			body, err := json.Marshal(ObservationRequest{Action: "variables", ProjectID: strings.Repeat("P", 64), Limit: 100, Values: part})
+			if err != nil || len(part) == 0 || len(part) > tt.longest || len(body) > 8192 {
+				t.Errorf("%s: a part of %d names is %d bytes, %v; want at most %d names in 8192", name, len(part), len(body), err, tt.longest)
+			}
+		}
 	}
 }

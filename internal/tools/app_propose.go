@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -313,7 +312,7 @@ func (a observedApp) Services(ctx context.Context, projectID string) ([]platform
 // read, where nothing is known of any of them.
 func (a observedApp) ValuesHeld(ctx context.Context, projectID string, names []held.Name) (held.Answers, error) {
 	answers := make(held.Answers, len(names))
-	for asked := range slices.Chunk(names, hq.ObserveValuesLimit) {
+	for _, asked := range hq.ObserveValuesParts(names) {
 		var out struct {
 			Values []struct {
 				Answer held.Answer `json:"answer"`

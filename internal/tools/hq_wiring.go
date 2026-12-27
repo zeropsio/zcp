@@ -187,6 +187,7 @@ func reconcileMateRepositories(
 	if recipe.Line != "" {
 		report.lines = append(report.lines, "the group's recipe: "+recipe.Line)
 	}
+	report.lines = append(report.lines, recipe.Unread...)
 	report.required = recipe.Required
 	return report
 }

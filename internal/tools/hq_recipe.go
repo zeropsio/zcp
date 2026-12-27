@@ -83,6 +83,9 @@ type recipeOutcome struct {
 	// Warnings are the reader's and the composer's — a runtime left out, a
 	// storage policy unread, an unverified setup, an unreadable scaling shape.
 	Warnings []string
+	// Unread says which environment's values nobody is asked for, since its
+	// vault could not be read (recipeToSetSteps).
+	Unread []string
 	// Blocked names why nothing happened, for the action to report. Empty on
 	// a pass that reached HQ.
 	Blocked string
@@ -283,10 +286,10 @@ func groupRecipePass(
 	}
 	defer comp.close()
 	comp.accessOwed = accessOwed
-	outcome := groupRecipeProposals(ctx, comp, recipeOutcome{Warnings: comp.warnings, Required: early.Required})
+	outcome := groupRecipeProposals(ctx, comp, recipeOutcome{Warnings: comp.warnings, Unread: early.Unread, Required: early.Required})
 	writeRecipeRecord(stateDir, recipeRequiredRecord{Required: outcome.Required, NewParts: outcome.newParts, Waiting: early.waiting})
 	if !outcome.unfinished {
-		writeRecipePassDone(stateDir, recipePassDone{Ended: time.Now(), Pairs: pairs, Line: outcome.Line, Required: outcome.Required})
+		writeRecipePassDone(stateDir, recipePassDone{Ended: time.Now(), Pairs: pairs, Line: outcome.Line, Unread: outcome.Unread, Required: outcome.Required})
 	}
 	return outcome
 }
@@ -676,7 +679,7 @@ func composeGroupRecipePass(
 		return groupRecipeComposition{}, blocked, false
 	}
 
-	// Main of the recipe repository and the environments' variable keys wait
+	// Main of the recipe repository and the list of the app's environments wait
 	// for nothing the project's reads answer, so they are read beside them.
 	// Only a composition keeps main.
 	var mainRead, listRead sync.WaitGroup
@@ -809,7 +812,7 @@ func composeGroupRecipePass(
 		steps, unread := recipeToSetSteps(asked, cmp.Or(inputs.MateProjectName, inputs.Name),
 			app.answered(ctx, environments, func(env appEnvironment) []held.Name { return toSetNames(asked, env) }))
 		outcome.Required = append(outcome.Required, steps...)
-		outcome.Warnings = append(outcome.Warnings, unread...)
+		outcome.Unread = unread
 	}
 	unset, err := recipeUnsetHere(ctx, main, own, declinedValues(stateDir, own))
 	if err != nil {
@@ -1388,8 +1391,8 @@ func groupRecipeAnswer(outcome recipeOutcome) map[string]any {
 		result["change"] = outcome.Change
 		result["changeUrl"] = outcome.ChangeURL
 	}
-	if len(outcome.Warnings) > 0 {
-		result["warnings"] = outcome.Warnings
+	if warnings := slices.Concat(outcome.Warnings, outcome.Unread); len(warnings) > 0 {
+		result["warnings"] = warnings
 	}
 	if len(outcome.Required) > 0 {
 		result["required"] = outcome.Required

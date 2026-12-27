@@ -18,6 +18,7 @@ type recipePassDone struct {
 	Ended    time.Time `json:"ended"`
 	Pairs    string    `json:"pairs"`
 	Line     string    `json:"line,omitempty"`
+	Unread   []string  `json:"unread,omitempty"`
 	Required []string  `json:"required,omitempty"`
 }
 
@@ -37,7 +38,7 @@ func recipePassWaitedFor(stateDir string, asked time.Time, pairs string) (recipe
 	if json.Unmarshal(data, &done) != nil || done.Ended.Before(asked) || done.Pairs != pairs {
 		return recipeOutcome{}, false
 	}
-	return recipeOutcome{Line: done.Line, Required: done.Required}, true
+	return recipeOutcome{Line: done.Line, Unread: done.Unread, Required: done.Required}, true
 }
 
 // writeRecipePassDone keeps done. Best-effort: one that cannot be written

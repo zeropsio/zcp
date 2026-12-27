@@ -4,9 +4,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/held"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/recipe"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
@@ -83,5 +85,29 @@ func TestRecipeToSetSteps_RPToSetEach_AValueOneStageLacksIsAsked(t *testing.T) {
 	steps, unread = recipeToSetSteps(layout, "shop - Ana", namedEnvironments(nil))
 	if len(steps) != 1 || !strings.Contains(steps[0], "BOTH and ONLY_ONE") || len(unread) != 0 {
 		t.Errorf("with no Stage yet: steps = %q, unread = %q, want both asked", steps, unread)
+	}
+}
+
+// witness: internal/tools/hq_wiring.go | report.lines = append(report.lines, recipe.Unread...) → _ = recipe.Unread
+// witness: internal/tools/hq_recipe.go | outcome.Unread = unread → _ = unread
+// witness: internal/tools/hq_recipe.go | Unread: early.Unread, Required: early.Required}) → Required: early.Required})
+// witness: internal/tools/hq_recipe_pass_done.go | Unread: done.Unread, → Unread: nil,
+func TestGroupRecipe_RPToSetUnread_AnUnreadVaultIsSaidBesideTheResult(t *testing.T) {
+	t.Parallel()
+	lab := newClosureLab(t)
+	lab.hq.landOnMain("appdev", map[string]string{"zerops.yaml": closureFixed})
+	lab.mock.WithServiceEnv("svc-appstage", []platform.ServiceEnvVar{{Key: "MAIL_KEY", Content: "x", Type: platform.ServiceEnvUser, Sensitive: true}})
+	lab.hq.unobserved = true
+	asked := time.Now()
+
+	report := reconcileMateRepositories(t.Context(), lab.mock, lab.hq.client(), lab.ssh, lab.rt, lab.stateDir, hqPassBackedOff, lab.schemas)
+
+	const want = "Production's vault could not be read, so nobody is asked for `MAIL_KEY` there"
+	if said := strings.Join(report.lines, "\n"); !strings.Contains(said, want) || strings.Contains(strings.Join(report.required, "\n"), "MAIL_KEY") {
+		t.Errorf("lines %q, required %q; want %q said and nobody asked", report.lines, report.required, want)
+	}
+	waited, ok := recipePassWaitedFor(lab.stateDir, asked, recipePairRecords(lab.stateDir))
+	if !ok || !strings.Contains(strings.Join(waited.Unread, "\n"), want) {
+		t.Errorf("a pass that waited says %q, %v; want the same", waited.Unread, ok)
 	}
 }

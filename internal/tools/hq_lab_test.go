@@ -96,6 +96,8 @@ type fakeHQ struct {
 	failOn     func(*http.Request) bool
 	// reposless: HQ from before the Mate's state named its repositories.
 	reposless bool
+	// unobserved: HQ refuses what a Mate observes (/api/mate/observe).
+	unobserved bool
 	// untitled: HQ from before the Mate's state named its changes' titles.
 	untitled bool
 	calls    []string
@@ -288,6 +290,10 @@ func (f *fakeHQ) serve(w http.ResponseWriter, r *http.Request, backend http.Hand
 	}
 	if r.Method == http.MethodGet && r.URL.Path == "/api/mate/state" {
 		f.answerState(w)
+		return
+	}
+	if r.URL.Path == "/api/mate/observe" && f.unobserved {
+		writeHQJSON(w, http.StatusForbidden, map[string]string{"code": "observation_refused"})
 		return
 	}
 	if r.URL.Path == "/api/mate/observe" { // the app has no Stage and no Production yet

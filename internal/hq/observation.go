@@ -105,6 +105,29 @@ func (in ObservationRequest) Normalize() (ObservationRequest, error) {
 // ObserveValuesLimit is the most names one variables observation answers.
 const ObserveValuesLimit = 100
 
+// observeValuesBytes is the most of them by their JSON: HQ refuses a body
+// over 8 KiB (zeropsio/mate-hq:internal/observe), whose other members are
+// under 1 KiB.
+const observeValuesBytes = 7 << 10
+
+// ObserveValuesParts splits names, in their order, into what one variables
+// observation takes each.
+func ObserveValuesParts(names []held.Name) [][]held.Name {
+	var parts [][]held.Name
+	from, size := 0, 0
+	for i, name := range names {
+		raw, _ := json.Marshal(name) //nolint:errchkjson // two strings always marshal
+		if i > from && (i-from == ObserveValuesLimit || size+len(raw)+1 > observeValuesBytes) {
+			parts, from, size = append(parts, names[from:i]), i, 0
+		}
+		size += len(raw) + 1
+	}
+	if from < len(names) {
+		parts = append(parts, names[from:])
+	}
+	return parts
+}
+
 // The reasons of an observation refusal that a person fixes, never the agent.
 const (
 	// ReasonNoTargetAccess: the person the Mate reads as has no access to the target.
