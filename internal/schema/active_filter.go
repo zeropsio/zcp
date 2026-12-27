@@ -52,7 +52,7 @@ func hasConcreteVersion(serviceType string) bool {
 	if !ok || version == "" {
 		return false
 	}
-	return !isRollingVersion(version)
+	return !IsRollingTag(version)
 }
 
 func expandedActiveFormSet(activeForms []string) map[string]bool {
@@ -74,9 +74,6 @@ func expandActiveForm(form string) []string {
 	if !ok || version == "" {
 		return uniqueForms(form, topology.CanonicalBareForm(form))
 	}
-	if isRollingVersion(version) {
-		return uniqueForms(form, topology.CanonicalBareForm(form))
-	}
 
 	var out []string
 	for _, prefix := range dotVersionPrefixes(version) {
@@ -93,15 +90,6 @@ func dotVersionPrefixes(version string) []string {
 		out = append(out, strings.Join(parts[:i+1], "."))
 	}
 	return out
-}
-
-func isRollingVersion(version string) bool {
-	switch strings.ToLower(version) {
-	case "canary", "nightly", "latest":
-		return true
-	default:
-		return false
-	}
 }
 
 func uniqueForms(forms ...string) []string {

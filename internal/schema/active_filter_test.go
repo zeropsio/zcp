@@ -8,6 +8,23 @@ import (
 	"time"
 )
 
+// witness: internal/schema/versions.go | "nightly", "stable", "edge" → "nightly", "edge"
+func TestFilterToActive_AVRolling_KeepsPublishedRustChannels(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ active, other string }{
+		{"alpine/rust@stable", "ubuntu/rust@stable"},
+		{"ubuntu/rust@stable", "alpine/rust@stable"},
+	} {
+		if hasConcreteVersion(tt.other) {
+			t.Errorf("%s requires ACTIVE status despite its rolling tag", tt.other)
+		}
+		got := FilterToActive(Embedded(), []string{tt.active})
+		if !slices.Contains(got.ImportYml.ServiceTypes, tt.other) {
+			t.Errorf("FilterToActive dropped %s when only %s was active", tt.other, tt.active)
+		}
+	}
+}
+
 func TestFilterToActive_ServiceTypes(t *testing.T) {
 	t.Parallel()
 	original := schemaWithServiceTypes([]string{
