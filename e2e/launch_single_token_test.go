@@ -24,6 +24,7 @@
 package e2e_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -291,7 +292,8 @@ func TestE2E_LaunchSingleTokenLifecycle(t *testing.T) {
 
 	suffix := randomSuffix()
 	hostname := "zcpstl" + suffix
-	prodProjectName := "zcp-stl-" + suffix
+	// A run that deletes what it made after a kill knows the project by this name.
+	prodProjectName := cmp.Or(os.Getenv("ZCP_E2E_LAUNCH_PROJECT"), "zcp-stl-"+suffix)
 	projectVar := "ZCPE2E_STL_" + strings.ToUpper(suffix)
 
 	t.Cleanup(func() {
@@ -468,10 +470,10 @@ func TestE2E_LaunchSingleTokenLifecycle(t *testing.T) {
 	publishArgs["launchKey"] = env.LaunchKey
 	launchedText := s.mustCallSuccess("zerops_workflow", publishArgs)
 	resp = decodeLaunch(t, launchedText)
+	prodProjectID = resp.ProductionProjectID
 	if resp.Status != "launched" {
 		t.Fatalf("expected launched, got %q\n%s", resp.Status, maskSecrets(launchedText, env))
 	}
-	prodProjectID = resp.ProductionProjectID
 	if prodProjectID == "" {
 		t.Fatal("launched response missing productionProjectId")
 	}

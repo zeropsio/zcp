@@ -20,6 +20,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -27,11 +28,13 @@ import (
 
 const (
 	recipeTest = "TestBootstrapRecipeRoute_AuthoredSlug_LiveURL" // needs a project of its own with no service but zcp
-	updateTest = "TestE2E_AsyncUpdate"                           // needs the go command, which a zcp container lacks
 	repeats    = 2
 
 	passed, failed, skipped = "PASS", "FAIL", "SKIP"
 )
+
+// updateTests need the go command, which a zcp container lacks.
+var updateTests = []string{"TestE2E_AsyncUpdate", "TestE2E_AsyncUpdate_NoUpdate"}
 
 func main() {
 	home, err := os.UserHomeDir()
@@ -113,7 +116,7 @@ func verdicts(log []byte, file string) []verdict {
 }
 
 func (l *lab) runTests(ctx context.Context, pattern string) (bool, error) {
-	args := []string{"-test.skip", "^(" + recipeTest + "|" + updateTest + ".*)$"}
+	args := []string{"-test.skip", "^(" + recipeTest + "|" + strings.Join(updateTests, "|") + ")$"}
 	if pattern != "" {
 		args = append(args, "-test.run", pattern)
 	}
@@ -136,10 +139,11 @@ func (l *lab) runTests(ctx context.Context, pattern string) (bool, error) {
 	all, err := l.inContainer(ctx, "live", "main", args...)
 	all = append(all, <-recipe...)
 	err = errors.Join(err, <-recipeErr)
-	if err == nil && wants(updateTest) {
+	updates := slices.DeleteFunc(slices.Clone(updateTests), func(test string) bool { return !wants(test) })
+	if err == nil && len(updates) > 0 {
 		// Last: a run's start deletes the test services of its project.
 		var v []verdict
-		v, err = l.onLaptop(ctx)
+		v, err = l.onLaptop(ctx, updates...)
 		all = append(all, v...)
 	}
 
@@ -165,8 +169,8 @@ func (l *lab) repeat(ctx context.Context, test string, n int) (verdict, error) {
 	var v []verdict
 	var err error
 	switch {
-	case strings.HasPrefix(test, updateTest):
-		v, err = l.onLaptop(ctx)
+	case slices.Contains(updateTests, test):
+		v, err = l.onLaptop(ctx, test)
 	case test == recipeTest:
 		v, err = l.inContainer(ctx, "recipe", name, "-test.run", "^"+test+"$")
 	default:

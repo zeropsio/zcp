@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -21,7 +22,6 @@ import (
 
 	"golang.org/x/crypto/nacl/box"
 
-	"github.com/zeropsio/zcp/internal/eval/farm"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -30,23 +30,25 @@ import (
 // credentials file it names. A variable set in the environment wins.
 type config map[string]string
 
+var settings = []string{
+	"ZCP_FARM_ACCOUNT_TOKEN", "ZCP_FARM_CLIENT_ID", "ZCP_E2E_GITHUB_PAT_ADMIN", "ZCP_E2E_LIVE_VPN", // required
+	"ZCP_API_HOST", "ZCP_E2E_LIVE_VPN_GONE", "ZCP_E2E_LIVE_SSH",
+}
+
 func readConfig(path string) (config, error) {
 	cfg := config{"ZCP_API_HOST": "api.app-prg1.zerops.io", "ZCP_E2E_LIVE_SSH": "ssh"}
 	if err := cfg.read(path); err != nil {
 		return nil, fmt.Errorf("read the settings: %w", err)
 	}
-	if creds := cfg["ZCP_E2E_LIVE_CREDENTIALS"]; creds != "" {
+	const credentials = "ZCP_E2E_LIVE_CREDENTIALS"
+	if creds := cmp.Or(os.Getenv(credentials), cfg[credentials]); creds != "" {
 		if err := cfg.read(expandHome(creds)); err != nil {
 			return nil, fmt.Errorf("read the credentials: %w", err)
 		}
 	}
-	for k := range cfg {
-		if v := os.Getenv(k); v != "" {
-			cfg[k] = v
-		}
-	}
-	for _, k := range []string{"ZCP_FARM_ACCOUNT_TOKEN", "ZCP_FARM_CLIENT_ID", "ZCP_E2E_GITHUB_PAT_ADMIN", "ZCP_E2E_LIVE_VPN"} {
-		if cfg[k] == "" {
+	for i, k := range settings {
+		cfg[k] = cmp.Or(os.Getenv(k), cfg[k])
+		if i < 4 && cfg[k] == "" {
 			return nil, fmt.Errorf("%s is not set in %s", k, path)
 		}
 	}
@@ -89,6 +91,7 @@ func (c config) command(key string, replace ...string) []string {
 // made is what the run created, written to the output directory before use so
 // that -down finds it after a kill. It holds token ids, never tokens.
 type made struct {
+	Stamp    string            `json:"stamp"`
 	Projects map[string]string `json:"projects"`
 	Services map[string]string `json:"services"`
 	Tokens   map[string]string `json:"tokens"`
@@ -96,14 +99,13 @@ type made struct {
 }
 
 type lab struct {
-	cfg     config
-	dir     string
-	account farm.PlatformClient
-	done    func()
-	z       *platform.ZeropsClient
-	made    made
-	zones   map[string]string
-	mu      sync.Mutex
+	cfg   config
+	dir   string
+	admin platform.ProjectAdminClient
+	z     *platform.ZeropsClient
+	made  made
+	zones map[string]string
+	mu    sync.Mutex
 }
 
 func newLab(cfg config, dir string) (*lab, error) {
@@ -123,7 +125,7 @@ func newLab(cfg config, dir string) (*lab, error) {
 		}
 	}
 	var err error
-	if l.account, l.done, err = farm.NewAccountClient(cfg["ZCP_FARM_ACCOUNT_TOKEN"], cfg["ZCP_API_HOST"], cfg["ZCP_FARM_CLIENT_ID"]); err != nil {
+	if l.admin, err = platform.NewProjectAdminClientForClient(cfg["ZCP_FARM_ACCOUNT_TOKEN"], cfg["ZCP_API_HOST"], cfg["ZCP_FARM_CLIENT_ID"]); err != nil {
 		return nil, fmt.Errorf("open the account: %w", err)
 	}
 	if l.z, err = platform.NewZeropsClient(cfg["ZCP_FARM_ACCOUNT_TOKEN"], cfg["ZCP_API_HOST"]); err != nil {
@@ -132,7 +134,10 @@ func newLab(cfg config, dir string) (*lab, error) {
 	return l, nil
 }
 
-func (l *lab) close() { l.done() }
+func (l *lab) close() { l.admin.Close() }
+
+// name is what the run calls a project of its own; down deletes every one.
+func (l *lab) name(role string) string { return "zcp-e2e-live-" + l.made.Stamp + "-" + role }
 
 func (l *lab) save() error {
 	raw, err := json.MarshalIndent(l.made, "", "  ")
@@ -143,7 +148,7 @@ func (l *lab) save() error {
 }
 
 func (l *lab) project(ctx context.Context, role, yaml string) error {
-	r, err := l.account.CreateAndImportProject(ctx, yaml)
+	r, err := l.admin.CreateAndImportProject(ctx, yaml)
 	if err != nil {
 		return fmt.Errorf("create the %s project: %w", role, err)
 	}
@@ -159,7 +164,7 @@ func (l *lab) created(role string, r *platform.ImportResult) error {
 }
 
 func (l *lab) token(ctx context.Context, role, name string) (string, error) {
-	t, err := l.account.MintProjectScopedToken(ctx, l.cfg["ZCP_FARM_CLIENT_ID"], l.made.Projects[role], "zcp-e2e-live-"+name)
+	t, err := l.z.MintProjectScopedToken(ctx, l.cfg["ZCP_FARM_CLIENT_ID"], l.made.Projects[role], "zcp-e2e-live-"+name)
 	if err != nil {
 		return "", fmt.Errorf("mint the %s token: %w", name, err)
 	}
@@ -286,6 +291,7 @@ func (l *lab) ciRepo(ctx context.Context, repo string) error {
 // the fixtures and the test binary in the two zcp containers.
 func (l *lab) up(ctx context.Context, binary string) error {
 	stamp := strconv.FormatInt(time.Now().Unix(), 36)
+	l.made.Stamp = stamp
 	raw, err := l.github(ctx, http.MethodGet, "/user", nil)
 	if err != nil {
 		return err
@@ -306,11 +312,11 @@ func (l *lab) up(ctx context.Context, binary string) error {
 	}
 
 	for _, role := range []string{"live", "recipe"} {
-		if err := l.project(ctx, role, "project:\n  name: zcp-e2e-live-"+stamp+"-"+role+"\n  sshIsolation: \"vpn project\"\nservices: []\n"); err != nil {
+		if err := l.project(ctx, role, "project:\n  name: "+l.name(role)+"\n  sshIsolation: \"vpn project\"\nservices: []\n"); err != nil {
 			return err
 		}
 	}
-	lt, err := l.account.MintDelegatedLaunchToken(ctx, l.cfg["ZCP_FARM_CLIENT_ID"], "zcp-e2e-live-launch")
+	lt, err := l.z.MintDelegatedLaunchTokenIn(ctx, l.cfg["ZCP_FARM_CLIENT_ID"], "zcp-e2e-live-launch")
 	if err != nil {
 		return fmt.Errorf("mint the launch token: %w", err)
 	}
@@ -324,7 +330,7 @@ func (l *lab) up(ctx context.Context, binary string) error {
 		return fmt.Errorf("open the launch token: %w", err)
 	}
 	defer admin.Close()
-	prod, err := admin.CreateAndImportProject(ctx, "project:\n  name: zcp-e2e-live-"+stamp+"-prod\n"+prodServices)
+	prod, err := admin.CreateAndImportProject(ctx, "project:\n  name: "+l.name("prod")+"\n"+prodServices)
 	if err != nil {
 		return fmt.Errorf("create the prod project: %w", err)
 	}
@@ -350,7 +356,7 @@ func (l *lab) up(ctx context.Context, binary string) error {
 			strings.ReplaceAll(liveServices, "GIT_TOKEN_VALUE", strconv.Quote(pat)),
 		"recipe": zcpService(2, false, map[string]string{"ZCP_API_KEY": recipeKey}),
 	} {
-		r, err := l.account.ImportServiceStack(ctx, l.made.Projects[role], "services:\n"+yaml)
+		r, err := l.z.ImportServices(ctx, l.made.Projects[role], "services:\n"+yaml)
 		if err != nil {
 			return fmt.Errorf("import the %s services: %w", role, err)
 		}
@@ -375,8 +381,8 @@ func (l *lab) up(ctx context.Context, binary string) error {
 	env := map[string]string{
 		"ZCP_E2E_GIT_INIT_SERVICE": "fixinit", "ZCP_E2E_ENV_SERVICE": "fixinit",
 		"ZCP_E2E_GIT_DELIVERY_SERVICE": "fixgit", "ZCP_E2E_GIT_DELIVERY_REMOTE": "https://github.com/" + ci, "ZCP_E2E_GIT_DELIVERY_FULLCHAIN": "1",
-		"ZCP_E2E_LAUNCH_GIT_REMOTE": "https://github.com/" + launch,
-		"ZCP_E2E_PROD_PROJECT":      l.made.Projects["prod"], "ZCP_E2E_PROD_SERVICE": l.made.Services["prod/web"],
+		"ZCP_E2E_LAUNCH_GIT_REMOTE": "https://github.com/" + launch, "ZCP_E2E_LAUNCH_PROJECT": l.name("launch"),
+		"ZCP_E2E_PROD_PROJECT": l.made.Projects["prod"], "ZCP_E2E_PROD_SERVICE": l.made.Services["prod/web"],
 		"ZCP_E2E_VERIFY_BROKEN_BLADE_SERVICE": "fixblade", "ZCP_E2E_VERIFY_HEALTHY_WEB_SERVICE": "fixweb",
 		"ZCP_E2E_PROJECT_ID": l.made.Projects["live"],
 		"ZCP_RECORD":         "1",
@@ -396,7 +402,7 @@ func (l *lab) up(ctx context.Context, binary string) error {
 
 func (l *lab) settled(ctx context.Context, role, id string) error {
 	return wait(ctx, "the "+role+" project's processes", 25*time.Minute, 10*time.Second, func() (bool, error) {
-		ps, err := l.account.GetProjectProcessesDirect(ctx, id)
+		ps, err := l.z.GetProjectProcessesDirect(ctx, id)
 		if err != nil || len(ps) == 0 {
 			return false, err
 		}
@@ -499,24 +505,22 @@ func (l *lab) inContainer(ctx context.Context, role, name string, args ...string
 		return nil, errors.Join(ended, err)
 	}
 	v := verdicts(raw, file)
-	if len(v) == 0 {
-		// A pattern that names only the recipe or the update test leaves none here.
-		if !bytes.Contains(raw, []byte("no tests to run")) {
-			ended = errors.Join(ended, fmt.Errorf("the run %s gave no result: %s", name, file))
-		}
-	} else if bytes.Contains(raw, []byte("\npanic: ")) {
+	// The test binary exits 0 when no test failed, 1 when one did, and with
+	// another number when it broke off. A pattern may leave this run no test.
+	red := slices.ContainsFunc(v, func(v verdict) bool { return v.state == failed })
+	if want := map[bool]string{false: "\nEXIT 0\n", true: "\nEXIT 1\n"}[red]; !bytes.HasSuffix(raw, []byte(want)) {
 		ended = errors.Join(ended, fmt.Errorf("the run %s broke off: %s", name, file))
 	}
 	return v, ended
 }
 
-func (l *lab) onLaptop(ctx context.Context) ([]verdict, error) {
+func (l *lab) onLaptop(ctx context.Context, tests ...string) ([]verdict, error) {
 	name := "update-" + strconv.FormatInt(time.Now().Unix(), 36)
 	key, err := l.token(ctx, "live", name)
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, "go", "test", "-tags", "e2e", "-count=1", "-v", "-timeout", "900s", "-run", "^"+updateTest, "./e2e/")
+	cmd := exec.CommandContext(ctx, "go", "test", "-tags", "e2e", "-count=1", "-v", "-timeout", "900s", "-run", "^("+strings.Join(tests, "|")+")$", "./e2e/") //nolint:gosec // this file's own test names
 	cmd.Env = append(os.Environ(), "ZCP_API_KEY="+key, "ZCP_API_HOST="+l.cfg["ZCP_API_HOST"])
 	raw, runErr := cmd.CombinedOutput()
 	file := filepath.Join(l.dir, name+".log")
@@ -524,8 +528,8 @@ func (l *lab) onLaptop(ctx context.Context) ([]verdict, error) {
 		return nil, err
 	}
 	v := verdicts(raw, file)
-	if len(v) == 0 {
-		return nil, fmt.Errorf("the update tests gave no result: %w: %s", runErr, file)
+	if len(v) != len(tests) {
+		return v, fmt.Errorf("the update tests broke off: %w: %s", runErr, file)
 	}
 	return v, nil
 }
@@ -537,10 +541,34 @@ func (l *lab) down(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
 	defer cancel()
 	var errs []error
+	if l.made.Stamp != "" { // a cut run may have made a project it did not note
+		all, err := l.z.ListProjects(ctx, l.cfg["ZCP_FARM_CLIENT_ID"])
+		if err != nil {
+			errs = append(errs, fmt.Errorf("list the projects: %w", err))
+		}
+		for _, p := range all {
+			if role, ours := strings.CutPrefix(p.Name, l.name("")); ours {
+				l.made.Projects[role] = p.ID
+			}
+		}
+	}
+	ends := map[string]string{}
 	for role, id := range l.made.Projects {
-		if _, err := l.account.DeleteProject(ctx, id); err != nil {
+		p, err := l.admin.DeleteProject(ctx, id)
+		if err != nil && !said(err, "projectNotFound") {
 			errs = append(errs, fmt.Errorf("the %s project %s: %w", role, id, err))
 			continue
+		}
+		if p != nil {
+			ends[role] = p.ID
+		}
+	}
+	for role, id := range l.made.Projects {
+		if end := ends[role]; end != "" {
+			if err := l.deleted(ctx, role, end); err != nil {
+				errs = append(errs, err)
+				continue
+			}
 		}
 		if gone := l.cfg.command("ZCP_E2E_LIVE_VPN_GONE", "{project}", id); len(gone) > 0 {
 			if out, err := exec.CommandContext(ctx, gone[0], gone[1:]...).CombinedOutput(); err != nil { //nolint:gosec // the maintainer's own setting
@@ -550,7 +578,8 @@ func (l *lab) down(ctx context.Context) error {
 		delete(l.made.Projects, role)
 	}
 	for name, id := range l.made.Tokens {
-		if err := l.account.RevokeIntegrationToken(ctx, l.cfg["ZCP_FARM_CLIENT_ID"], id); err != nil {
+		// A token whose one project is gone is gone with it.
+		if err := l.z.RevokeIntegrationToken(ctx, l.cfg["ZCP_FARM_CLIENT_ID"], id); err != nil && !said(err, "clientUserConnectionNotFound") {
 			errs = append(errs, fmt.Errorf("the token %s: %w", name, err))
 			continue
 		}
@@ -565,4 +594,21 @@ func (l *lab) down(ctx context.Context) error {
 	}
 	l.made.Repos = left
 	return errors.Join(append(errs, l.save())...)
+}
+
+// deleted waits for the end of the process that deletes a project. Zerops may
+// drop the process with the project.
+func (l *lab) deleted(ctx context.Context, role, process string) error {
+	return wait(ctx, "the deletion of the "+role+" project", 5*time.Minute, 5*time.Second, func() (bool, error) {
+		p, err := l.z.GetProcess(ctx, process)
+		if err != nil {
+			return said(err, "processNotFound") || said(err, "projectNotFound"), err
+		}
+		return p.Status == platform.ProcessStatusFinished, fmt.Errorf("it is %s", p.Status)
+	})
+}
+
+func said(err error, code string) bool {
+	var pe *platform.PlatformError
+	return errors.As(err, &pe) && pe.APICode == code
 }

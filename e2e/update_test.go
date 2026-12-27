@@ -89,19 +89,7 @@ func TestE2E_AsyncUpdate(t *testing.T) {
 	// against the locally built v99.0.0. Duplicate env entries resolve to
 	// the FIRST occurrence on macOS, so HOME must be filtered out, not
 	// appended.
-	env := make([]string, 0, len(os.Environ())+3)
-	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "HOME=") || strings.HasPrefix(kv, "XDG_CACHE_HOME=") {
-			continue
-		}
-		env = append(env, kv)
-	}
-	env = append(env,
-		"ZCP_UPDATE_URL="+mockSrv.URL,
-		"ZCP_AUTO_UPDATE=1",
-		"HOME="+t.TempDir(),
-	)
-	cmd.Env = env
+	cmd.Env = updaterEnv(t, mockSrv.URL)
 
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -160,6 +148,18 @@ func TestE2E_AsyncUpdate(t *testing.T) {
 	}
 }
 
+func updaterEnv(t *testing.T, updateURL string) []string {
+	t.Helper()
+	env := make([]string, 0, len(os.Environ())+3)
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "HOME=") || strings.HasPrefix(kv, "XDG_CACHE_HOME=") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	return append(env, "ZCP_UPDATE_URL="+updateURL, "ZCP_AUTO_UPDATE=1", "HOME="+t.TempDir())
+}
+
 func TestE2E_AsyncUpdate_NoUpdate(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping e2e test in short mode")
@@ -193,10 +193,7 @@ func TestE2E_AsyncUpdate_NoUpdate(t *testing.T) {
 	originalChecksum := sha256.Sum256(originalBytes)
 
 	cmd := exec.CommandContext(t.Context(), execPath)
-	cmd.Env = append(os.Environ(),
-		"ZCP_UPDATE_URL="+mockSrv.URL,
-		"ZCP_AUTO_UPDATE=1",
-	)
+	cmd.Env = updaterEnv(t, mockSrv.URL)
 
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
