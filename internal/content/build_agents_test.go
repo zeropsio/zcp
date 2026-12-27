@@ -1160,6 +1160,23 @@ func TestBuildAgentsMD_TPHQ_ChiefUsesConfiguredHQ(t *testing.T) {
 	}
 }
 
+// witness: internal/content/build_agents.go | names = append(names, "agents_pages.md", → names = append(names, "agents_pages.md", "agents_public_link.md",
+func TestBuildAgentsMD_TPLink_OnlyAProjectsMateIsSentToThePublicLinkTool(t *testing.T) {
+	t.Parallel()
+	for _, chief := range []bool{false, true} {
+		out, err := BuildAgentsMD(runtime.Info{Chief: chief, InContainer: true, ServiceName: "zcp", MateEnabled: true}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(out, "zerops_artifact"); got == chief {
+			t.Errorf("Chief %t: rules name zerops_artifact = %t", chief, got)
+		}
+		if !strings.Contains(out, "never another host") && !strings.Contains(out, "never use another host") {
+			t.Errorf("Chief %t: rules allow another host for a public link", chief)
+		}
+	}
+}
+
 // TestBuildAgentsMD_Chief pins org mode's managed section: the
 // Chief's guidance in place of the single-project develop and bootstrap
 // doctrine, which acts on its own empty project and only confuses it.

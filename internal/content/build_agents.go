@@ -87,6 +87,7 @@ func BuildAgentsMD(rt runtime.Info, guided bool) (string, error) {
 			{rt.MateEnabled, "agents_preview.md"},
 			{rt.MateEnabled, "agents_git_host.md"},
 			{rt.MateEnabled, "agents_pages.md"},
+			{rt.MateEnabled, "agents_public_link.md"},
 			{rt.MateEnabled, "agents_live_facts.md"},
 			{rt.MateEnabled, "agents_ai.md"},
 			{rt.MateEnabled, "agents_own_vault.md"},
