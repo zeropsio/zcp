@@ -200,7 +200,7 @@ func TestVerifyTool_BatchMode(t *testing.T) {
 		t.Fatalf("unexpected error: %s", getTextContent(t, result))
 	}
 
-	var vr ops.VerifyAllResult
+	var vr verifyAllResponse
 	if err := json.Unmarshal([]byte(getTextContent(t, result)), &vr); err != nil {
 		t.Fatalf("failed to parse result: %v", err)
 	}
@@ -1105,7 +1105,7 @@ func TestVerify_Box_OrchestratorCheck(t *testing.T) {
 			text := getTextContent(t, callTool(t, srv, "zerops_verify", args))
 			var checks []ops.CheckResult
 			if tt.all {
-				var all ops.VerifyAllResult
+				var all verifyAllResponse
 				if err := json.Unmarshal([]byte(text), &all); err != nil || len(all.Services) != 1 {
 					t.Fatalf("parse: %v\n%s", err, text)
 				}
@@ -1139,6 +1139,48 @@ func TestVerify_Box_OrchestratorCheck(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/verify_checks.go | r.Status = aggregateStatus(r.Checks) → r.Status = aggregateStatus(r.Checks[:len(r.Checks)-1])
+func TestVerifyAll_VFAProject_CountsFinalServiceChecks(t *testing.T) {
+	box := platform.ServiceStack{ID: "b", Name: "box", Status: platform.ReadServiceStatus("ACTIVE"),
+		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "ubuntu/zbox@1", ServiceStackTypeCategoryName: "STANDARD"}}
+	pool := platform.ServiceStack{ID: "p", Name: "devpool", Status: platform.ReadServiceStatus("ACTIVE"),
+		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}}
+	db := platform.ServiceStack{ID: "d", Name: "db", Status: platform.ReadServiceStatus("ACTIVE"),
+		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16", ServiceStackTypeCategoryName: "STANDARD"}}
+	down := db
+	down.Status = platform.ReadServiceStatus("STOPPED")
+	for _, tc := range []struct {
+		name        string
+		services    []platform.ServiceStack
+		ping        int
+		wantStatus  string
+		wantSummary string
+	}{
+		{"Box ping fails", []platform.ServiceStack{box}, 503, "degraded", "0/1 healthy"},
+		{"Box answers", []platform.ServiceStack{box}, 200, "healthy", "1/1 healthy"},
+		{"pool orchestrator unavailable", []platform.ServiceStack{pool}, 0, "degraded", "0/1 healthy"},
+		{"Box first", []platform.ServiceStack{box, db}, 503, "degraded", "1/2 healthy"},
+		{"Box last", []platform.ServiceStack{db, box}, 503, "degraded", "1/2 healthy"},
+		{"last healthy service fails", []platform.ServiceStack{down, box}, 503, "unhealthy", "0/2 healthy"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := platform.NewMock().WithServices(tc.services).
+				WithServiceEnv(pool.ID, []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: leaseTestToken, Sensitive: true}})
+			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+			RegisterVerify(srv, client, platform.NewMockLogFetcher(), "proj-1", t.TempDir(), runtime.Info{InContainer: true}, nil,
+				verifyBoxHTTP(&previewAnswer{status: tc.ping}), WithPoolOrchestrators(ops.NewSwarmFactory(&http.Client{Transport: dnsFailTransport{}})))
+			var all verifyAllResponse
+			text := getTextContent(t, callTool(t, srv, "zerops_verify", map[string]any{}))
+			if err := json.Unmarshal([]byte(text), &all); err != nil || len(all.Services) != len(tc.services) {
+				t.Fatalf("verify all returned %s (%v)", text, err)
+			}
+			if all.Status != tc.wantStatus || all.Summary != tc.wantSummary {
+				t.Errorf("project %s (%s), want %s (%s)", all.Status, all.Summary, tc.wantStatus, tc.wantSummary)
+			}
+		})
+	}
+}
+
 // witness: internal/tools/verify.go | AttemptedAt: asked.UTC() → AttemptedAt: time.Now().UTC()
 func TestRecordVerify_BWVerifyTime_TakesTheTimeItWasAskedFor(t *testing.T) {
 	dir := t.TempDir()
@@ -1146,7 +1188,7 @@ func TestRecordVerify_BWVerifyTime_TakesTheTimeItWasAskedFor(t *testing.T) {
 		t.Fatal(err)
 	}
 	asked := time.Date(2026, 12, 23, 4, 0, 0, 0, time.UTC)
-	recordVerifyAllToWorkSession(dir, &ops.VerifyAllResult{Services: []ops.VerifyResult{{Hostname: "app", Status: ops.StatusHealthy}}}, asked)
+	recordVerifyAllToWorkSession(dir, []ops.VerifyResult{{Hostname: "app", Status: ops.StatusHealthy}}, asked)
 	ws, err := workflow.CurrentWorkSession(dir)
 	if err != nil || len(ws.Verifies["app"]) != 1 {
 		t.Fatalf("session = %+v, %v", ws, err)

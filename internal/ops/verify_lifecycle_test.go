@@ -69,9 +69,9 @@ func TestAggregateAllStatus(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			gotStatus, gotHealthy := aggregateAllStatus(tc.results)
-			if gotStatus != tc.wantStatus || gotHealthy != tc.wantHealthy {
-				t.Errorf("aggregateAllStatus = (%q, %d), want (%q, %d)", gotStatus, gotHealthy, tc.wantStatus, tc.wantHealthy)
+			got := SummarizeVerify(tc.results)
+			if got.Status() != tc.wantStatus || got.healthy != tc.wantHealthy {
+				t.Errorf("SummarizeVerify = (%q, %d), want (%q, %d)", got.Status(), got.healthy, tc.wantStatus, tc.wantHealthy)
 			}
 		})
 	}

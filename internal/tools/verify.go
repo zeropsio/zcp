@@ -88,28 +88,31 @@ func RegisterVerify(srv *mcp.Server, client platform.Client, fetcher platform.Lo
 		asked := time.Now()
 		if input.ServiceHostname == "" {
 			before := readStageVersions(ctx, client, projectID, stateDir, rt.MateEnabled, false)
-			result, err := ops.VerifyAllWithMeta(ctx, client, fetcher, httpClient, projectID, runtimeMetaResolver(stateDir), publicAccessResolver(stateDir))
+			services, err := ops.VerifyAllWithMeta(ctx, client, fetcher, httpClient, projectID, runtimeMetaResolver(stateDir), publicAccessResolver(stateDir))
 			if err != nil {
 				return convertError(err, WithRecoveryStatus()), nil, nil
 			}
-			for i := range result.Services {
-				checkPool(ctx, &result.Services[i])
-				checkBox(ctx, &result.Services[i])
+			for i := range services {
+				checkPool(ctx, &services[i])
+				checkBox(ctx, &services[i])
 			}
+			project := ops.SummarizeVerify(services)
 			after := readStageVersions(ctx, client, projectID, stateDir, rt.MateEnabled, true)
 			session, _ := workflow.CurrentWorkSession(stateDir)
-			recordVerifyAllToWorkSession(stateDir, result, asked)
+			recordVerifyAllToWorkSession(stateDir, services, asked)
 			var notes []string
-			for i := range result.Services {
-				if note := stageVerifyNote(result.Services[i].Hostname, before, after, session); note != "" {
+			for i := range services {
+				if note := stageVerifyNote(services[i].Hostname, before, after, session); note != "" {
 					notes = append(notes, note)
 				}
-				if note := partsWithoutDevServerNote(ctx, ssh, rt, stateDir, result.Services[i].Hostname, &result.Services[i]); note != "" {
+				if note := partsWithoutDevServerNote(ctx, ssh, rt, stateDir, services[i].Hostname, &services[i]); note != "" {
 					notes = append(notes, note)
 				}
 			}
 			return jsonResult(verifyAllResponse{
-				VerifyAllResult:  result,
+				Summary:          project.Summary(),
+				Status:           project.Status(),
+				Services:         services,
 				Note:             strings.Join(notes, " "),
 				WorkSessionState: sessionAnnotationsForRuntime(stateDir, rt),
 				Envelope:         freshEnvelope(ctx, stateDir, client, projectID, rt),
@@ -393,9 +396,11 @@ type verifyResponse struct {
 // path. Each service's attempt is already recorded; one session-state
 // snapshot at the response root reflects the whole scope.
 type verifyAllResponse struct {
-	*ops.VerifyAllResult
-	Note             string            `json:"note,omitempty"`
-	WorkSessionState *WorkSessionState `json:"workSessionState,omitempty"`
+	Summary          string             `json:"summary"`
+	Status           string             `json:"status"`
+	Services         []ops.VerifyResult `json:"services"`
+	Note             string             `json:"note,omitempty"`
+	WorkSessionState *WorkSessionState  `json:"workSessionState,omitempty"`
 	// Envelope is the post-mutation lifecycle state (docs/spec-mate.md §1.3).
 	// Absent when its computation failed — the rest of the response is
 	// unaffected.
@@ -656,14 +661,9 @@ func classifyVerifyFailure(r *ops.VerifyResult) topology.FailureClass {
 	return topology.FailureClassVerify
 }
 
-// recordVerifyAllToWorkSession records results for every service verified
-// by VerifyAllWithMeta. Each service appends one attempt.
-func recordVerifyAllToWorkSession(stateDir string, r *ops.VerifyAllResult, asked time.Time) {
-	if r == nil {
-		return
-	}
-	for i := range r.Services {
-		recordVerifyToWorkSession(stateDir, &r.Services[i], asked)
+func recordVerifyAllToWorkSession(stateDir string, services []ops.VerifyResult, asked time.Time) {
+	for i := range services {
+		recordVerifyToWorkSession(stateDir, &services[i], asked)
 	}
 }
 

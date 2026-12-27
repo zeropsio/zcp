@@ -1296,19 +1296,20 @@ func TestVerifyAll_AllHealthy(t *testing.T) {
 		return nil, nil
 	}}
 
-	result, err := VerifyAllWithMeta(context.Background(), mock, fetcher, alwaysOKHTTPDoer{}, "proj-1", nil, nil)
+	services, err := VerifyAllWithMeta(context.Background(), mock, fetcher, alwaysOKHTTPDoer{}, "proj-1", nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if result.Status != "healthy" {
-		t.Errorf("Status = %q, want healthy", result.Status)
+	result := SummarizeVerify(services)
+	if result.Status() != "healthy" {
+		t.Errorf("Status = %q, want healthy", result.Status())
 	}
-	if len(result.Services) != 2 {
-		t.Errorf("Services count = %d, want 2", len(result.Services))
+	if len(services) != 2 {
+		t.Errorf("Services count = %d, want 2", len(services))
 	}
-	if !strings.Contains(result.Summary, "2/2") {
-		t.Errorf("Summary = %q, want to contain '2/2'", result.Summary)
+	if !strings.Contains(result.Summary(), "2/2") {
+		t.Errorf("Summary = %q, want to contain '2/2'", result.Summary())
 	}
 }
 
@@ -1321,19 +1322,20 @@ func TestVerifyAll_MixedResults(t *testing.T) {
 			{ID: "svc-2", Name: "db", ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16", ServiceStackTypeCategoryName: "STANDARD"}, Status: platform.ReadServiceStatus("ACTIVE")},
 		})
 
-	result, err := VerifyAllWithMeta(context.Background(), mock, platform.NewMockLogFetcher(), alwaysOKHTTPDoer{}, "proj-1", nil, nil)
+	services, err := VerifyAllWithMeta(context.Background(), mock, platform.NewMockLogFetcher(), alwaysOKHTTPDoer{}, "proj-1", nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if result.Status != "degraded" {
-		t.Errorf("Status = %q, want degraded", result.Status)
+	result := SummarizeVerify(services)
+	if result.Status() != "degraded" {
+		t.Errorf("Status = %q, want degraded", result.Status())
 	}
-	if len(result.Services) != 2 {
-		t.Errorf("Services count = %d, want 2", len(result.Services))
+	if len(services) != 2 {
+		t.Errorf("Services count = %d, want 2", len(services))
 	}
-	if !strings.Contains(result.Summary, "1/2") {
-		t.Errorf("Summary = %q, want to contain '1/2'", result.Summary)
+	if !strings.Contains(result.Summary(), "1/2") {
+		t.Errorf("Summary = %q, want to contain '1/2'", result.Summary())
 	}
 }
 
@@ -1343,16 +1345,17 @@ func TestVerifyAll_EmptyProject(t *testing.T) {
 	mock := platform.NewMock().
 		WithServices([]platform.ServiceStack{})
 
-	result, err := VerifyAllWithMeta(context.Background(), mock, platform.NewMockLogFetcher(), alwaysOKHTTPDoer{}, "proj-1", nil, nil)
+	services, err := VerifyAllWithMeta(context.Background(), mock, platform.NewMockLogFetcher(), alwaysOKHTTPDoer{}, "proj-1", nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if result.Status != "healthy" {
-		t.Errorf("Status = %q, want healthy", result.Status)
+	result := SummarizeVerify(services)
+	if result.Status() != "healthy" {
+		t.Errorf("Status = %q, want healthy", result.Status())
 	}
-	if len(result.Services) != 0 {
-		t.Errorf("Services count = %d, want 0", len(result.Services))
+	if len(services) != 0 {
+		t.Errorf("Services count = %d, want 0", len(services))
 	}
 }
 
@@ -1376,19 +1379,19 @@ func TestVerifyAll_SingleListServicesCall(t *testing.T) {
 		return nil, nil
 	}}
 
-	result, err := VerifyAllWithMeta(context.Background(), mock, fetcher, alwaysOKHTTPDoer{}, "proj-1", nil, nil)
+	services, err := VerifyAllWithMeta(context.Background(), mock, fetcher, alwaysOKHTTPDoer{}, "proj-1", nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if len(result.Services) != 5 {
-		t.Errorf("Services count = %d, want 5", len(result.Services))
+	if len(services) != 5 {
+		t.Errorf("Services count = %d, want 5", len(services))
 	}
 
 	// VerifyAll should call ListServicesDirect exactly once, not 1+N times.
 	calls := mock.CallCounts["ListServicesDirect"]
 	if calls != 1 {
-		t.Errorf("ListServicesDirect called %d times, want 1 (was %d before fix)", calls, 1+len(result.Services))
+		t.Errorf("ListServicesDirect called %d times, want 1 (was %d before fix)", calls, 1+len(services))
 	}
 }
 

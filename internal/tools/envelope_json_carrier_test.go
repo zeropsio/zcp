@@ -65,8 +65,8 @@ func TestJSONCarriers_WireContract(t *testing.T) {
 		},
 		{
 			"verifyAllResponse",
-			verifyAllResponse{VerifyAllResult: &ops.VerifyAllResult{}, Envelope: &env},
-			verifyAllResponse{VerifyAllResult: &ops.VerifyAllResult{}},
+			verifyAllResponse{Envelope: &env},
+			verifyAllResponse{},
 		},
 		{
 			"mountResponse",

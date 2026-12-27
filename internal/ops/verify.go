@@ -508,13 +508,6 @@ func skipChecksForClass(rc RuntimeClass) []CheckResult {
 	return checks
 }
 
-// VerifyAllResult is the verification result for all services in a project.
-type VerifyAllResult struct {
-	Summary  string         `json:"summary"`
-	Status   string         `json:"status"` // healthy/degraded/unhealthy
-	Services []VerifyResult `json:"services"`
-}
-
 // RuntimeMetaResolver returns optional local deploy metadata by hostname.
 type RuntimeMetaResolver func(hostname string) RuntimeMeta
 
@@ -523,8 +516,9 @@ type RuntimeMetaResolver func(hostname string) RuntimeMeta
 // defaultPublicAccessInput.
 type PublicAccessResolver func(hostname string) PublicAccessInput
 
-// VerifyAllWithMeta runs health verification for all services with both
-// per-service local deploy metadata and per-service public-access input.
+// VerifyAllWithMeta checks every service, each with its local deploy metadata
+// and public-access input. The caller adds the orchestrator's checks of pools
+// and Boxes before it sums the project up (SummarizeVerify).
 func VerifyAllWithMeta(
 	ctx context.Context,
 	client platform.Client,
@@ -533,7 +527,7 @@ func VerifyAllWithMeta(
 	projectID string,
 	runtimeMetaFor RuntimeMetaResolver,
 	publicAccessFor PublicAccessResolver,
-) (*VerifyAllResult, error) {
+) ([]VerifyResult, error) {
 	started := time.Now()
 	services, err := client.ListServicesDirect(ctx, projectID)
 	if err != nil {
@@ -550,14 +544,6 @@ func VerifyAllWithMeta(
 	defer func() {
 		fmt.Fprintf(os.Stderr, "[zcp] verified services=%d elapsedMs=%d\n", len(targets), time.Since(started).Milliseconds())
 	}()
-
-	if len(targets) == 0 {
-		return &VerifyAllResult{
-			Summary:  "0/0 healthy",
-			Status:   StatusHealthy,
-			Services: []VerifyResult{},
-		}, nil
-	}
 
 	// Run verifyService per service using the pre-fetched service data.
 	results := make([]VerifyResult, len(targets))
@@ -592,39 +578,44 @@ func VerifyAllWithMeta(
 		}(i)
 	}
 	wg.Wait()
-
-	overall, healthy := aggregateAllStatus(results)
-	return &VerifyAllResult{
-		Summary:  fmt.Sprintf("%d/%d healthy", healthy, len(targets)),
-		Status:   overall,
-		Services: results,
-	}, nil
+	return results, nil
 }
 
-// aggregateAllStatus computes the project-wide verify status + healthy count
-// from per-service results. overall is `unhealthy` ONLY on a total outage (a
-// hard-down service AND nothing healthy left); a partial outage (some healthy)
-// or purely cosmetic degradation (e.g. a lone http_public 4xx, no hard-down) is
-// `degraded`, never `unhealthy` — so the project status can't contradict the
-// lifecycle accepting the deploy (see VerifyResult.PassedForLifecycle).
-func aggregateAllStatus(results []VerifyResult) (overall string, healthy int) {
-	unhealthy := 0
-	for i := range results {
-		switch results[i].Status {
+type VerifySummary struct {
+	status         string
+	healthy, total int
+}
+
+func (s VerifySummary) Status() string { return s.status }
+func (s VerifySummary) Summary() string {
+	return fmt.Sprintf("%d/%d healthy", s.healthy, s.total)
+}
+
+// SummarizeVerify is the project's answer from its services' final statuses.
+// It is unhealthy only on a total outage: a service down and none healthy. A
+// partial outage, or a cosmetic fault such as a 4xx at the root, is degraded,
+// so the project's status never contradicts the lifecycle accepting the deploy
+// (VerifyResult.PassedForLifecycle).
+func SummarizeVerify(services []VerifyResult) VerifySummary {
+	s := VerifySummary{total: len(services)}
+	down := false
+	for i := range services {
+		switch services[i].Status {
 		case StatusHealthy:
-			healthy++
+			s.healthy++
 		case StatusUnhealthy:
-			unhealthy++
-		} // StatusDegraded counts as neither — captured by the default below
+			down = true
+		}
 	}
 	switch {
-	case healthy == len(results):
-		return StatusHealthy, healthy
-	case unhealthy > 0 && healthy == 0:
-		return StatusUnhealthy, healthy
+	case s.healthy == s.total:
+		s.status = StatusHealthy
+	case down && s.healthy == 0:
+		s.status = StatusUnhealthy
 	default:
-		return StatusDegraded, healthy
+		s.status = StatusDegraded
 	}
+	return s
 }
 
 // VerifyTypeLease is VerifyResult.Type of a lease: a pool container zcp holds
