@@ -162,7 +162,7 @@ func TestE2E_DeployAppVersionRollback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReactivateAppVersion(A): %v", err)
 	}
-	version, err := put.Follow(ctx, h.client)
+	version, _, err := put.Follow(ctx, h.client)
 	if err != nil {
 		t.Fatalf("follow the rollback: %v", err)
 	}
