@@ -80,8 +80,16 @@ func resolveKnowledgeMode(engine *workflow.Engine, inputMode string) topology.Mo
 	return ""
 }
 
+func knowledgeRecovery(engine *workflow.Engine) ErrorOption {
+	if engine == nil {
+		return WithRecovery(nil)
+	}
+	return WithRecoveryStatus()
+}
+
 // RegisterKnowledge registers the zerops_knowledge tool.
 func RegisterKnowledge(srv *mcp.Server, store knowledge.Provider, client platform.Client, schemaCache *schema.Cache, tracker *ops.KnowledgeTracker, engine *workflow.Engine) {
+	recovery := knowledgeRecovery(engine)
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_knowledge",
 		Description: "Read-only Zerops knowledge. Consult for managed-service connection patterns (postgresql, valkey, nats, object-storage, meilisearch) before writing client code; in recipe-authoring runs only AFTER the research phase. Pick ONE mode (mixing rejected): recipe=NAME reads a guide; scope=\"infrastructure\" before YAML in develop/bootstrap; runtime=/services= for stack briefing; query=\"phrase\" for free-text search. CI/CD setup is not here: zerops_workflow says where it lives.",
@@ -119,7 +127,7 @@ func RegisterKnowledge(srv *mcp.Server, store knowledge.Provider, client platfor
 			return convertError(platform.NewPlatformError(
 				platform.ErrInvalidParameter,
 				"No mode selected — zerops_knowledge requires exactly one of: uri, recipe, scope, runtime/services, or query",
-				"Pick the mode that matches your intent: uri=\"zerops://...\" for full-body fetch by URI, recipe=\"NAME\" for named guide, scope=\"infrastructure\" before writing YAML, runtime=/services= for stack briefing, query=\"phrase\" for free-text search."), WithRecoveryStatus()), nil, nil
+				"Pick the mode that matches your intent: uri=\"zerops://...\" for full-body fetch by URI, recipe=\"NAME\" for named guide, scope=\"infrastructure\" before writing YAML, runtime=/services= for stack briefing, query=\"phrase\" for free-text search."), recovery), nil, nil
 		}
 
 		if modeCount > 1 {
@@ -131,7 +139,7 @@ func RegisterKnowledge(srv *mcp.Server, store knowledge.Provider, client platfor
 			return convertError(platform.NewPlatformError(
 				platform.ErrInvalidParameter,
 				fmt.Sprintf("Multiple modes selected (%s) — pick exactly one", combo),
-				"Re-call with only one of: uri=\"zerops://...\" alone, OR recipe=\"NAME\" alone, OR scope=\"infrastructure\" alone, OR runtime=/services= alone, OR query=\"phrase\" alone. The mode= field is the only one that combines with any of these."), WithRecoveryStatus()), nil, nil
+				"Re-call with only one of: uri=\"zerops://...\" alone, OR recipe=\"NAME\" alone, OR scope=\"infrastructure\" alone, OR runtime=/services= alone, OR query=\"phrase\" alone. The mode= field is the only one that combines with any of these."), recovery), nil, nil
 		}
 
 		// Mode 1: Scope (platform reference) — always returns full content.
@@ -140,14 +148,14 @@ func RegisterKnowledge(srv *mcp.Server, store knowledge.Provider, client platfor
 				return convertError(platform.NewPlatformError(
 					platform.ErrInvalidParameter,
 					fmt.Sprintf("Unknown scope %q", input.Scope),
-					"Use scope=\"infrastructure\" for platform reference"), WithRecoveryStatus()), nil, nil
+					"Use scope=\"infrastructure\" for platform reference"), recovery), nil, nil
 			}
 			core, err := store.GetCore()
 			if err != nil {
 				return convertError(platform.NewPlatformError(
 					platform.ErrFileNotFound,
 					fmt.Sprintf("Failed to load core reference: %v", err),
-					"Check that core knowledge files are embedded"), WithRecoveryStatus()), nil, nil
+					"Check that core knowledge files are embedded"), recovery), nil, nil
 			}
 			result := core
 			if schemaCache != nil {
@@ -192,7 +200,7 @@ func RegisterKnowledge(srv *mcp.Server, store knowledge.Provider, client platfor
 				return convertError(platform.NewPlatformError(
 					platform.ErrFileNotFound,
 					fmt.Sprintf("Failed to assemble briefing: %v", err),
-					"Check that core knowledge files are embedded"), WithRecoveryStatus()), nil, nil
+					"Check that core knowledge files are embedded"), recovery), nil, nil
 			}
 			if tracker != nil {
 				tracker.RecordBriefing(input.Runtime, input.Services)
@@ -210,14 +218,14 @@ func RegisterKnowledge(srv *mcp.Server, store knowledge.Provider, client platfor
 		// reference atom. Run-23 F-25.
 		if hasFetch {
 			if id, ok := strings.CutPrefix(input.URI, "zerops://atoms/"); ok {
-				return resolveAtomURI(id), nil, nil
+				return resolveAtomURI(id, recovery), nil, nil
 			}
 			doc, err := store.Get(input.URI)
 			if err != nil {
 				return convertError(platform.NewPlatformError(
 					platform.ErrFileNotFound,
 					fmt.Sprintf("Document not found for uri %q: %v", input.URI, err),
-					"Check the URI spelling. Use query= to discover candidate URIs by free-text search, or recipe=NAME to fetch a published recipe."), WithRecoveryStatus()), nil, nil
+					"Check the URI spelling. Use query= to discover candidate URIs by free-text search, or recipe=NAME to fetch a published recipe."), recovery), nil, nil
 			}
 			return textResult(doc.Content), nil, nil
 		}
@@ -235,14 +243,14 @@ func RegisterKnowledge(srv *mcp.Server, store knowledge.Provider, client platfor
 				return convertError(platform.NewPlatformError(
 					platform.ErrInvalidParameter,
 					err.Error(),
-					"Check recipe name spelling and available recipes"), WithRecoveryStatus()), nil, nil
+					"Check recipe name spelling and available recipes"), recovery), nil, nil
 			}
 			return textResult(recipe), nil, nil
 		}
 
 		// Should never reach here
 		return convertError(platform.NewPlatformError(
-			platform.ErrInvalidUsage, "Invalid mode routing", ""), WithRecoveryStatus()), nil, nil
+			platform.ErrInvalidUsage, "Invalid mode routing", ""), recovery), nil, nil
 	}))
 }
 
@@ -294,26 +302,26 @@ func fetchDirective(uri string) string {
 //
 // Only a fetchable atom resolves: another's raw body holds envelope
 // placeholders, which only Synthesize fills.
-func resolveAtomURI(id string) *mcp.CallToolResult {
+func resolveAtomURI(id string, recovery ErrorOption) *mcp.CallToolResult {
 	corpus, err := workflow.LoadAtomCorpus()
 	if err != nil {
 		return convertError(platform.NewPlatformError(
 			platform.ErrNotImplemented,
 			fmt.Sprintf("Load knowledge atoms: %v", err),
-			""), WithRecoveryStatus())
+			""), recovery)
 	}
 	body, found, fetchable := workflow.LookupReferenceAtomBody(corpus, id)
 	if !found {
 		return convertError(platform.NewPlatformError(
 			platform.ErrFileNotFound,
 			fmt.Sprintf("No atom for uri %q", "zerops://atoms/"+id),
-			"Use the exact id from a pointer in the workflow response (the stub shows `uri=\"zerops://atoms/<id>\"`)."), WithRecoveryStatus())
+			"Use the exact id from a pointer in the workflow response (the stub shows `uri=\"zerops://atoms/<id>\"`)."), recovery)
 	}
 	if !fetchable {
 		return convertError(platform.NewPlatformError(
 			platform.ErrInvalidParameter,
 			fmt.Sprintf("Atom %q is delivered inline, not by URI", id),
-			"This atom's guidance is already composed into the workflow response — you do not fetch it. Only pointer-rendered reference atoms (shown as a `pull on demand` stub) are fetchable via uri=."), WithRecoveryStatus())
+			"This atom's guidance is already composed into the workflow response — you do not fetch it. Only pointer-rendered reference atoms (shown as a `pull on demand` stub) are fetchable via uri=."), recovery)
 	}
 	return textResult(body)
 }

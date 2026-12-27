@@ -3,6 +3,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,9 +11,11 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/knowledge"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/tools"
 )
 
 // emptyOrg is an organization with nothing in it.
@@ -114,5 +117,46 @@ func TestNewOrg_RefreshesTheChiefSection(t *testing.T) {
 	}
 	if !strings.Contains(string(body), "zerops_org_overview") || strings.Contains(string(body), "\nold\n") {
 		t.Errorf("AGENTS.md not refreshed to the Chief section:\n%s", body)
+	}
+}
+
+// witness: internal/tools/knowledge.go | return WithRecovery(nil) → return WithRecoveryStatus()
+func TestKnowledge_KRStatus_OnlyOffersRegisteredStatus(t *testing.T) {
+	t.Chdir(t.TempDir())
+	store, err := knowledge.GetEmbeddedStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	chief := NewOrg(t.Context(), emptyOrg{}, store, runtime.Info{Chief: true}, nil)
+	project := New(t.Context(), platform.NewMock(), &auth.Info{ProjectID: "p1", APIHost: "localhost"},
+		store, platform.NewMockLogFetcher(), nil, nil, runtime.Info{}, nil)
+	t.Cleanup(project.Stop)
+	for _, srv := range []*Server{chief, project} {
+		session, _ := connect(t, srv.MCPServer())
+		list, err := session.ListTools(t.Context(), &mcp.ListToolsParams{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		status := slices.ContainsFunc(list.Tools, func(tool *mcp.Tool) bool { return tool.Name == "zerops_workflow" })
+		for _, args := range []map[string]any{
+			{"scope": "unknown"},
+			{"runtime": "php@8", "scope": "infrastructure"},
+			{"uri": "zerops://themes/nonexistent"},
+			{"uri": "zerops://atoms/develop-does-not-exist"},
+		} {
+			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "zerops_knowledge", Arguments: args})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var wire tools.ErrorWire
+			body := result.Content[0].(*mcp.TextContent).Text
+			if err := json.Unmarshal([]byte(body), &wire); err != nil || !result.IsError || wire.Suggestion == "" {
+				t.Fatalf("%v: expected a correction, got %s", args, body)
+			}
+			hint := wire.Recovery
+			if (hint != nil) != status || hint != nil && (hint.Tool != "zerops_workflow" || hint.Action != "status") {
+				t.Errorf("%v: workflow registered = %t, recovery = %+v", args, status, hint)
+			}
+		}
 	}
 }
