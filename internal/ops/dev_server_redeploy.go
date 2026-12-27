@@ -17,6 +17,16 @@ const redeployLosesTimeout = time.Minute
 // gitStatusCode leads a `git status --porcelain` line.
 var gitStatusCode = regexp.MustCompile(`^[ MADRCUT?]{2} `)
 
+// folderAbove is awk's above: the folder of a path as git prints it, "" at the
+// top. git quotes a path only when it escapes something in it.
+const folderAbove = `
+		function above(path,   quoted) {
+			quoted = path ~ /^"/
+			if (!sub("/[^/]*$", "", path)) return ""
+			if (!quoted) return path
+			return path ~ /\\/ ? path "\"" : substr(path, 2)
+		}`
+
 // deployLeavesOut prints, for the repository's own checkout at $tree, what git
 // does not ignore and a self-deploy (zcli's git archive) still leaves behind:
 // a folder that is another repository, and each new or edited file that
@@ -35,10 +45,10 @@ if [ -d "$tree/.git" ]; then
 	if [ -f "$tree/.deployignore" ]; then
 		left=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" -c core.quotePath=false ls-files --cached --others --ignored --exclude-from="$tree/.deployignore") || exit 1
 	fi
-	marked=$(printf '%s\n' "$new" "$edited" | awk '
-		{while ($0 != "") {if (!seen[$0]++) print; if (!sub("/[^/]*$", "")) break}}' |
+	marked=$(printf '%s\n' "$new" "$edited" | awk '` + folderAbove + `
+		{while ($0 != "") {if (!seen[$0]++) print; $0 = above($0)}}' |
 		git -C "$tree" -c core.quotePath=false check-attr --stdin export-ignore) || exit 1
-	printf '%s\n' "$new" '@@ edited' "$edited" '@@ left' "$left" '@@ marked' "$marked" | tree="$tree" awk '
+	printf '%s\n' "$new" '@@ edited' "$edited" '@@ left' "$left" '@@ marked' "$marked" | tree="$tree" awk '` + folderAbove + `
 		/^@@ (edited|left|marked)$/ {part = $2; next}
 		$0 == "" || (part == "" && /\/$/) {next}
 		part == "" || part == "edited" {own[++count] = $0; mark[count] = part == "" ? "` + ignoredMark + `" : "?? " ENVIRON["tree"] "/"; next}
@@ -47,30 +57,45 @@ if [ -d "$tree/.git" ]; then
 		END {
 			for (i = 1; i <= count; i++) {
 				path = own[i]
-				while (!(path in gone) && sub("/[^/]*$", "", path)) {}
-				if (path in gone) print mark[i] own[i]
+				while (path != "" && !(path in gone)) path = above(path)
+				if (path != "") print mark[i] own[i]
 			}
 		}'
 	` + treeConfig + `
 fi`
 
+// listCrewFolder makes checkoutOnlyHere name what stands in .crew/ one by one,
+// as it does for a folder that holds a linked worktree.
+const listCrewFolder = "\nset -- \"$@\" \"worktree $tree/.crew/-\""
+
+// crewRunFiles are the log and the pid the Mate writes beside a crew copy whose
+// app it runs without the supervisor (z3 CrewApp.ts, appLogPath, appPidPath).
+var crewRunFiles = regexp.MustCompile(`^\.crew/[^/]+-[^/]+\.run\.(log|pid)$`)
+
 // redeployLosesCommand is the release guard's walk (checkoutOnlyHere) without
 // what a self-deploy carries along: the changed files of the repository's own
-// checkout and what .git holds. volume, when not empty, is the code volume the
-// repository stands on, whose checkouts outlive the redeploy.
+// checkout and what .git holds. With a code volume mounted at volume, the
+// deploy source stands there and outlives the redeploy; the walk then reads
+// both repositories, /var/www's and the volume's, and skips each checkout on
+// the volume.
 func redeployLosesCommand(volume string) string {
-	root, lasting := LeaseWorkDir, ""
-	if volume != "" {
-		root, lasting = volume, "\ncase \"$tree/\" in "+shellQuote(volume+"/")+"*) continue;; esac"
+	if volume == "" {
+		return "{ [ -e " + shellQuote(LeaseWorkDir+"/.git") + " ] || { echo " + shellQuote(LeaseWorkDir+" is no git repository, so nothing tells a person's file from a generated one. It holds:") +
+			` "$(ls -A ` + shellQuote(LeaseWorkDir) + ` | head -n 20 | tr '\n' ' ')" ` + shellQuote("Run `git init -q -b main "+LeaseWorkDir+"` there and start the dev server again: git's ignored files are then named before anything redeploys. Outside a Mate, zerops_workflow action=git-push-setup brings a repository with a remote back instead") + " >&2; exit 1; }; } && " +
+			eachCheckout(shellQuote(LeaseWorkDir), deployLeavesOut+listCrewFolder+checkoutOnlyHere)
 	}
-	return "{ [ -e " + shellQuote(root+"/.git") + " ] || { echo " + shellQuote(root+" is no git repository, so nothing tells a person's file from a generated one. Make it one (zerops_workflow action=git-push-setup brings back one with a remote, else git init and a .gitignore), then start the dev server again") + " >&2; exit 1; }; } && " +
-		eachCheckout(shellQuote(root), lasting+deployLeavesOut+checkoutOnlyHere)
+	walks := make([]string, 0, 2)
+	for _, root := range []string{LeaseWorkDir, volume} {
+		walks = append(walks, "{ [ ! -e "+shellQuote(root+"/.git")+" ] || {"+
+			eachCheckout(shellQuote(root), "\ncase \"$tree/\" in "+shellQuote(volume+"/")+"*) continue;; esac"+listCrewFolder+checkoutOnlyHere)+"; }; }")
+	}
+	return strings.Join(walks, " && ")
 }
 
 // RedeployLoses names the files a self-deploy of hostname would lose, those of
 // the repository's other checkouts there among them, a path in /var/www without
-// that prefix. The repository stands in /var/www, or on the code volume mounted
-// at volume. An error is no answer.
+// that prefix. volume is where its code volume is mounted, if it has one. An
+// error is no answer.
 func RedeployLoses(ctx context.Context, ssh SSHDeployer, hostname, volume string) ([]string, error) {
 	readCtx, cancel := context.WithTimeout(ctx, redeployLosesTimeout)
 	defer cancel()
@@ -88,5 +113,8 @@ func RedeployLoses(ctx context.Context, ssh SSHDeployer, hostname, volume string
 	for i, line := range lost {
 		lost[i] = strings.TrimPrefix(gitStatusCode.ReplaceAllString(line, ""), LeaseWorkDir+"/")
 	}
-	return lost, nil
+	mount := strings.TrimPrefix(volume, LeaseWorkDir+"/") + "/"
+	return slices.DeleteFunc(lost, func(file string) bool {
+		return volume != "" && strings.HasPrefix(file, mount) || crewRunFiles.MatchString(file)
+	}), nil
 }
