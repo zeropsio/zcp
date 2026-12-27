@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +22,88 @@ const (
 	agentMarkerBegin = "<!-- ZCP:BEGIN -->"
 	agentMarkerEnd   = "<!-- ZCP:END -->"
 )
+
+// RepoRead is one read of the workspace's repositories (ReadRepos). Only a
+// complete read replaces the imports the instructions hold; the zero value is
+// not known, and every writer then keeps them.
+type RepoRead struct {
+	dirs     []string
+	complete bool
+}
+
+// ReadRepos reads the repositories the workspace imports, where it imports any
+// (WorkspaceImports). The error is the caller's to report: the RepoRead beside
+// it is not known and goes to the writer all the same.
+func ReadRepos(stateDir string, rt runtime.Info, read func(stateDir string) ([]string, error)) (RepoRead, error) {
+	if !WorkspaceImports(rt) {
+		return RepoRead{complete: true}, nil
+	}
+	dirs, err := read(stateDir)
+	if err != nil {
+		return RepoRead{}, err
+	}
+	return RepoRead{dirs: dirs, complete: true}, nil
+}
+
+// LogValue is the repositories of a complete read.
+func (repos RepoRead) LogValue() slog.Value { return slog.AnyValue(repos.dirs) }
+
+// imports is the repositories the instructions of the workspace at root import.
+func (repos RepoRead) imports(root string, rt runtime.Info) ([]string, error) {
+	if repos.complete {
+		return repos.dirs, nil
+	}
+	return savedImports(root, rt)
+}
+
+// ClaudeWrapper is BuildClaudeWrapper for the workspace at root.
+func (repos RepoRead) ClaudeWrapper(root string, rt runtime.Info) (string, error) {
+	dirs, err := repos.imports(root, rt)
+	if err != nil {
+		return "", err
+	}
+	return BuildClaudeWrapper(rt, dirs), nil
+}
+
+// savedImports is the repositories zcp's own text on disk imports.
+func savedImports(root string, rt runtime.Info) ([]string, error) {
+	if UsesMateRules(rt) {
+		path := MateRulesPath(root)
+		old, err := readIfAny(path)
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", path, err)
+		}
+		if old != nil {
+			return keptRepoImports(string(old), "@../"), nil
+		}
+		// The first migration replaces the wrapper's managed block.
+	}
+	path := filepath.Join(root, "CLAUDE.md")
+	old, err := readIfAny(path)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	text := string(old)
+	from, to, ok := managedBlock(text)
+	if !ok {
+		return nil, nil
+	}
+	return keptRepoImports(text[from:to], "@"), nil
+}
+
+// keptRepoImports is the repositories of the include lines in text.
+func keptRepoImports(text, prefix string) []string {
+	var dirs []string
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+		if dir, ok := strings.CutPrefix(line, prefix); ok {
+			if dir, ok = strings.CutSuffix(dir, "/CLAUDE.md"); ok {
+				dirs = append(dirs, dir)
+			}
+		}
+	}
+	return dirs
+}
 
 // RefreshAgentContext refreshes the ZCP-managed section in both
 // AGENTS.md (canonical body) and CLAUDE.md (the @AGENTS.md wrapper with
@@ -58,12 +141,12 @@ const (
 // In a Mate (UsesMateRules) zcp's text lives in its own file instead and
 // AGENTS.md and CLAUDE.md are the person's (RefreshMateInstructions);
 // agentsChanged then reports the rules file or AGENTS.md changed.
-func RefreshAgentContext(agentsPath, claudePath string, rt runtime.Info, guided bool, repos []string) (agentsChanged, claudeChanged bool, err error) {
+func RefreshAgentContext(agentsPath, claudePath string, rt runtime.Info, guided bool, repos RepoRead) (agentsChanged, claudeChanged bool, err error) {
 	if UsesMateRules(rt) {
-		rules, agents, claude, err := RefreshMateInstructions(filepath.Dir(agentsPath), rt, guided, repos, false)
+		rules, agents, claude, err := RefreshMateInstructions(filepath.Dir(agentsPath), rt, guided, repos)
 		return rules || agents, claude, err
 	}
-	agentsChanged, err = RefreshAgentsMD(agentsPath, rt, guided)
+	agentsChanged, err = refreshAgentsMD(agentsPath, rt, guided)
 	if err != nil {
 		return agentsChanged, false, err
 	}
@@ -71,14 +154,7 @@ func RefreshAgentContext(agentsPath, claudePath string, rt runtime.Info, guided 
 	return agentsChanged, claudeChanged, err
 }
 
-// RefreshAgentsMD refreshes AGENTS.md's ZCP-managed section alone, to the
-// body BuildAgentsMD composes for rt and guided. Same per-file semantics as
-// RefreshAgentContext.
-func RefreshAgentsMD(agentsPath string, rt runtime.Info, guided bool) (bool, error) {
-	if UsesMateRules(rt) {
-		rules, agents, _, err := RefreshMateInstructions(filepath.Dir(agentsPath), rt, guided, nil, true)
-		return rules || agents, err
-	}
+func refreshAgentsMD(agentsPath string, rt runtime.Info, guided bool) (bool, error) {
 	agentsBody, err := BuildAgentsMD(rt, guided)
 	if err != nil {
 		return false, err
@@ -106,10 +182,10 @@ func RefreshAgentsMD(agentsPath string, rt runtime.Info, guided bool) (bool, err
 //
 // If both names lead to one file, it holds the rules already and an include of
 // itself would replace them, so it is left alone.
-func RefreshClaudeWrapper(agentsPath, claudePath string, rt runtime.Info, repos []string) (bool, error) {
+func RefreshClaudeWrapper(agentsPath, claudePath string, rt runtime.Info, repos RepoRead) (bool, error) {
 	if UsesMateRules(rt) {
 		root := filepath.Dir(agentsPath)
-		rules, _, claude, err := RefreshMateInstructions(root, rt, GuidedEnabled(root), repos, false)
+		rules, _, claude, err := RefreshMateInstructions(root, rt, GuidedEnabled(root), repos)
 		return rules || claude, err
 	}
 	if _, statErr := os.Stat(agentsPath); os.IsNotExist(statErr) {
@@ -118,7 +194,11 @@ func RefreshClaudeWrapper(agentsPath, claudePath string, rt runtime.Info, repos 
 	if OneFile(agentsPath, claudePath) {
 		return false, nil
 	}
-	changed, err := refreshManagedFile(claudePath, wrapManagedBlock(BuildClaudeWrapper(rt, repos)))
+	wrapper, err := repos.ClaudeWrapper(filepath.Dir(claudePath), rt)
+	if err != nil {
+		return false, fmt.Errorf("refresh CLAUDE.md: %w", err)
+	}
+	changed, err := refreshManagedFile(claudePath, wrapManagedBlock(wrapper))
 	if err != nil {
 		return changed, fmt.Errorf("refresh CLAUDE.md: %w", err)
 	}

@@ -41,7 +41,7 @@ func readText(t *testing.T, path string) string {
 func TestRefreshMateInstructions_MrRules_OwnFileWithImports(t *testing.T) {
 	t.Parallel()
 	root := mateRoot(t, "", "")
-	if _, _, _, err := RefreshMateInstructions(root, mateRT, false, []string{"appdev", "apidev"}, false); err != nil {
+	if _, _, _, err := RefreshMateInstructions(root, mateRT, false, RepoRead{dirs: []string{"appdev", "apidev"}, complete: true}); err != nil {
 		t.Fatal(err)
 	}
 	rules := readText(t, MateRulesPath(root))
@@ -74,7 +74,7 @@ func TestRefreshMateInstructions_MrReadonly_StillRefreshed(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, repos := range [][]string{nil, {"appdev"}, {"appdev"}} {
-		if _, _, _, err := RefreshMateInstructions(root, mateRT, false, repos, false); err != nil {
+		if _, _, _, err := RefreshMateInstructions(root, mateRT, false, RepoRead{dirs: repos, complete: true}); err != nil {
 			t.Fatal(err)
 		}
 		info, err := os.Stat(path)
@@ -187,14 +187,20 @@ func TestMigrateMateInstructions_MrSaved_ConcurrentSaveWins(t *testing.T) {
 
 // MR-KEEP: a refresh that could not read the pair records keeps the
 // includes the rules file holds.
-// witness: internal/content/mate_rules.go | repos = keptRepoImports(path) → repos = nil
+// witness: internal/content/refresh_agents.go | return keptRepoImports(string(old), "@../"), nil → return keptRepoImports(string(old), "@"), nil
 func TestRefreshAgentsMD_MrKeep_KeepsIncludes(t *testing.T) {
 	t.Parallel()
 	root := mateRoot(t, "", "")
-	if _, _, _, err := RefreshMateInstructions(root, mateRT, false, []string{"appdev"}, false); err != nil {
+	if _, _, _, err := RefreshMateInstructions(root, mateRT, false, RepoRead{dirs: []string{"appdev"}, complete: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := RefreshAgentsMD(filepath.Join(root, "AGENTS.md"), mateRT, false); err != nil {
+	repos, err := ReadRepos(filepath.Join(root, ".zcp", "state"), mateRT, func(string) ([]string, error) {
+		return nil, os.ErrNotExist
+	})
+	if err == nil {
+		t.Fatal("a failed read of the records reported no error")
+	}
+	if _, _, err := RefreshAgentContext(filepath.Join(root, "AGENTS.md"), filepath.Join(root, "CLAUDE.md"), mateRT, false, repos); err != nil {
 		t.Fatal(err)
 	}
 	if rules := readText(t, MateRulesPath(root)); !strings.Contains(rules, "@../appdev/CLAUDE.md\n") {

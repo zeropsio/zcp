@@ -184,7 +184,7 @@ func runContextRows(t *testing.T, rows []contextRow) {
 						t.Fatalf("after the %s:\n%s", run, diff)
 					}
 				}
-				_, _, err := content.RefreshAgentContext(filepath.Join(ws, "AGENTS.md"), filepath.Join(ws, "CLAUDE.md"), env.rt, false, nil)
+				_, _, err := content.RefreshAgentContext(filepath.Join(ws, "AGENTS.md"), filepath.Join(ws, "CLAUDE.md"), env.rt, false, content.RepoRead{})
 				if err != nil && !env.fails {
 					t.Errorf("server start: %v", err)
 				}

@@ -224,11 +224,17 @@ func generateAgentContext(baseDir string, rt runtime.Info) error {
 		return fmt.Errorf("mkdir baseDir: %w", err)
 	}
 
+	// The agent context is the step zcp init must deliver, so pair records it
+	// cannot read are printed and the imports already written stay.
+	repos, err := content.ReadRepos(filepath.Join(baseDir, ".zcp", "state"), rt, workflow.WorkspaceRepos)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "  ! CLAUDE.md repository imports: %v\n    (continuing with the imports already there; another repository's CLAUDE.md loads only once the agent reads a file in it)\n", err)
+	}
 	// In a Mate zcp's text is its own file and AGENTS.md and CLAUDE.md are
 	// the person's: created with their one line, or moved off the managed
 	// block once (content.RefreshMateInstructions).
 	if content.UsesMateRules(rt) {
-		if _, _, _, err := content.RefreshMateInstructions(baseDir, rt, content.GuidedEnabled(baseDir), workspaceRepos(baseDir, rt), false); err != nil {
+		if _, _, _, err := content.RefreshMateInstructions(baseDir, rt, content.GuidedEnabled(baseDir), repos); err != nil {
 			return fmt.Errorf("write zcp's rules: %w", err)
 		}
 		return nil
@@ -249,28 +255,15 @@ func generateAgentContext(baseDir string, rt runtime.Info) error {
 	if content.OneFile(agentsPath, claudePath) {
 		return nil
 	}
-	if err := writeManagedSection(claudePath, content.BuildClaudeWrapper(rt, workspaceRepos(baseDir, rt))); err != nil {
+	wrapper, err := repos.ClaudeWrapper(baseDir, rt)
+	if err != nil {
+		return fmt.Errorf("write CLAUDE.md: %w", err)
+	}
+	if err := writeManagedSection(claudePath, wrapper); err != nil {
 		return fmt.Errorf("write CLAUDE.md: %w", err)
 	}
 
 	return nil
-}
-
-// workspaceRepos is the repositories CLAUDE.md imports (workflow.WorkspaceRepos
-// over baseDir's pair records), read only where the wrapper renders them. The
-// agent context is the step zcp init must deliver, so a record it cannot read
-// costs the imports — each repository's CLAUDE.md then loads on demand, as
-// before — and never the step: the failure is printed and init carries on.
-func workspaceRepos(baseDir string, rt runtime.Info) []string {
-	if !content.WorkspaceImports(rt) {
-		return nil
-	}
-	repos, err := workflow.WorkspaceRepos(filepath.Join(baseDir, ".zcp", "state"))
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "  ! CLAUDE.md repository imports: %v\n    (continuing — each repository's CLAUDE.md loads only once the agent reads a file in it)\n", err)
-		return nil
-	}
-	return repos
 }
 
 // writeManagedSection puts zcp's block into the markdown file at path and keeps

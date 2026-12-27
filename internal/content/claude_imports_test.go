@@ -113,7 +113,7 @@ func TestRefreshAgentContext_ClaudeImports_FollowTheRepositories(t *testing.T) {
 		{name: "the last pair removed", repos: nil, wantChanged: true, wantBlock: "@AGENTS.md\n"},
 	}
 	for _, step := range steps {
-		agentsChanged, claudeChanged, err := RefreshAgentContext(agentsPath, claudePath, rt, false, step.repos)
+		agentsChanged, claudeChanged, err := RefreshAgentContext(agentsPath, claudePath, rt, false, RepoRead{dirs: step.repos, complete: true})
 		if err != nil {
 			t.Fatalf("%s: RefreshAgentContext: %v", step.name, err)
 		}

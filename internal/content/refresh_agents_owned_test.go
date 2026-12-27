@@ -122,7 +122,7 @@ func TestRefreshAgentContext_RAONEFILE_RulesStand(t *testing.T) {
 		if err := os.Symlink(file, filepath.Join(dir, link)); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := RefreshAgentContext(agents, claude, rt, false, nil); err != nil {
+		if _, _, err := RefreshAgentContext(agents, claude, rt, false, RepoRead{}); err != nil {
 			t.Fatal(err)
 		}
 		if got, want := readText(t, agents), "mine\n"+wrapManagedBlock(body)+"mine too\n"; got != want {

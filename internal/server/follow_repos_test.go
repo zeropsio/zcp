@@ -90,7 +90,15 @@ func TestFollowRepos_ToolCall_CLAUDEMDImportsFollowThePairs(t *testing.T) {
 			writePair(t, stateDir, &workflow.ServiceMeta{Hostname: "botdev", Mode: topology.PlanModeDev, BootstrappedAt: "2026-10-01"})
 		}, result: errorResult(t, "INVALID_PARAMETER"), want: "@AGENTS.md\n@appdev/CLAUDE.md\n@botdev/CLAUDE.md\n"},
 		{name: "a call that moved nothing", change: func() {}, result: successResult(), want: "@AGENTS.md\n@appdev/CLAUDE.md\n@botdev/CLAUDE.md\n"},
+		{name: "a listed pair cannot be read", change: func() {
+			if err := os.Symlink("gone.json", filepath.Join(stateDir, "services", "listed.json")); err != nil {
+				t.Fatal(err)
+			}
+		}, result: successResult(), want: "@AGENTS.md\n@appdev/CLAUDE.md\n@botdev/CLAUDE.md\n"},
 		{name: "a pair deleted", change: func() {
+			if err := os.Remove(filepath.Join(stateDir, "services", "listed.json")); err != nil {
+				t.Fatal(err)
+			}
 			if err := workflow.DeleteServiceMeta(stateDir, "botdev"); err != nil {
 				t.Fatal(err)
 			}
@@ -158,9 +166,27 @@ func TestRefreshAgentContext_AtStart_ImportsEachPairsRepository(t *testing.T) {
 	writePair(t, stateDir, &workflow.ServiceMeta{Hostname: "botdev", Mode: topology.PlanModeDev, BootstrappedAt: "2026-10-01"})
 	writePair(t, stateDir, &workflow.ServiceMeta{Hostname: "apidev", Mode: topology.PlanModeStandard, Stages: []topology.StageRef{{Hostname: "apistage"}}, BootstrappedAt: "2026-10-01"})
 
-	refreshAgentContext(stateDir, runtime.Info{InContainer: true, ServiceName: "zcp"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
-
-	if got, want := readFileString(t, filepath.Join(root, "CLAUDE.md")), claudeMDWith("@AGENTS.md\n@apidev/CLAUDE.md\n@botdev/CLAUDE.md\n"); got != want {
-		t.Errorf("CLAUDE.md =\n%s\nwant\n%s", got, want)
+	rt := runtime.Info{InContainer: true, ServiceName: "zcp", StateDir: stateDir}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	check := func(want string) {
+		t.Helper()
+		RefreshAgentContext(rt, logger)
+		if got := readFileString(t, filepath.Join(root, "CLAUDE.md")); got != claudeMDWith(want) {
+			t.Errorf("CLAUDE.md =\n%s\nwant\n%s", got, claudeMDWith(want))
+		}
 	}
+	const both = "@AGENTS.md\n@apidev/CLAUDE.md\n@botdev/CLAUDE.md\n"
+	check(both)
+	link := filepath.Join(stateDir, "services", "listed.json")
+	if err := os.Symlink("botdev.json", link); err != nil {
+		t.Fatal(err)
+	}
+	if err := workflow.DeleteServiceMeta(stateDir, "botdev"); err != nil {
+		t.Fatal(err)
+	}
+	check(both)
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	check("@AGENTS.md\n@apidev/CLAUDE.md\n")
 }

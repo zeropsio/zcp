@@ -291,8 +291,8 @@ func stateDirFromCwd() string {
 // the snapshot from the last manual `zcp init`, which can be days old and
 // carry wording the current description-drift lint would refuse (G9).
 // First-install (no files present) is left for `zcp init` — this is
-// incremental refresh only. Pair records it cannot read leave CLAUDE.md as
-// it is (workspaceRepos).
+// incremental refresh only. Pair records it cannot read leave the imports as
+// they are.
 func refreshAgentContext(stateDir string, rtInfo runtime.Info, logger *slog.Logger) {
 	if stateDir == "" {
 		return
@@ -304,14 +304,7 @@ func refreshAgentContext(stateDir string, rtInfo runtime.Info, logger *slog.Logg
 	// the refresh keeps the guided block a `zcp init --guided` wrote,
 	// instead of regenerating without it.
 	guided := content.GuidedEnabled(projectRoot)
-	repos, ok := workspaceRepos(stateDir, rtInfo, logger)
-	var agentsChanged, claudeChanged bool
-	var err error
-	if ok {
-		agentsChanged, claudeChanged, err = content.RefreshAgentContext(agentsPath, claudePath, rtInfo, guided, repos)
-	} else {
-		agentsChanged, err = content.RefreshAgentsMD(agentsPath, rtInfo, guided)
-	}
+	agentsChanged, claudeChanged, err := content.RefreshAgentContext(agentsPath, claudePath, rtInfo, guided, readRepos(stateDir, rtInfo, logger))
 	if err != nil {
 		logger.Warn("agent context refresh failed", "agents", agentsPath, "claude", claudePath, "err", err)
 		return
@@ -333,21 +326,13 @@ func RefreshAgentContext(rt runtime.Info, logger *slog.Logger) {
 	refreshAgentContext(stateDirOf(rt), rt, logger)
 }
 
-// workspaceRepos is the repositories the workspace CLAUDE.md imports: the
-// pair records' (workflow.WorkspaceRepos), read only where the wrapper
-// renders them (content.WorkspaceImports). ok is false when the records
-// cannot be read — logged, and the caller leaves CLAUDE.md as last written
-// rather than dropping every repository's import over one broken record.
-func workspaceRepos(stateDir string, rtInfo runtime.Info, logger *slog.Logger) (repos []string, ok bool) {
-	if !content.WorkspaceImports(rtInfo) {
-		return nil, true
-	}
-	repos, err := workflow.WorkspaceRepos(stateDir)
+// readRepos is content.ReadRepos over the pair records, a failed read logged.
+func readRepos(stateDir string, rt runtime.Info, logger *slog.Logger) content.RepoRead {
+	repos, err := content.ReadRepos(stateDir, rt, workflow.WorkspaceRepos)
 	if err != nil {
 		logger.Warn("CLAUDE.md repository imports left as they are", "err", err)
-		return nil, false
 	}
-	return repos, true
+	return repos
 }
 
 // followRepos returns middleware that keeps the workspace CLAUDE.md's
@@ -367,12 +352,9 @@ func (s *Server) followRepos() mcp.Middleware {
 				return next(ctx, method, req)
 			}
 			result, err := next(ctx, method, req)
-			repos, ok := workspaceRepos(s.stateDir, s.rtInfo, s.logger)
-			if !ok {
-				return result, err
-			}
 			projectRoot := filepath.Dir(filepath.Dir(s.stateDir))
 			claudePath := filepath.Join(projectRoot, "CLAUDE.md")
+			repos := readRepos(s.stateDir, s.rtInfo, s.logger)
 			changed, refreshErr := content.RefreshClaudeWrapper(filepath.Join(projectRoot, "AGENTS.md"), claudePath, s.rtInfo, repos)
 			switch {
 			case refreshErr != nil:

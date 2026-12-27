@@ -6,3 +6,4 @@
 - OF-ZSHENV — `zcp init` twice over ~/.zshenv leaves the person's lines, the file's mode and its link, and writes zcp's section once. Breaks: each container start adds the section again, or a person's own shell settings are gone.
 - OF-LOCAL — `zcp init` adds zcp's permission to .claude/settings.local.json beside the person's own, once, and leaves a file it cannot read as it is. Breaks: every "always allow" a person gave Claude Code is gone after the next `zcp init`.
 - OF-KEY — Outside a container, a .mcp.json or .cursor/mcp.json that `zcp init` creates is 0600, because a person keeps the project's ZCP_API_KEY in zcp's entry there; one that exists keeps its mode. Breaks: everyone on the computer reads the key.
+- OF-IMPORTS — If a pair record is unreadable, a second `zcp init` keeps the repository imports in CLAUDE.md or the Mate rules file. A successful empty read removes them. Breaks: one failed read drops every repository's instructions.

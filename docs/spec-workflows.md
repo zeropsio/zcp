@@ -1108,9 +1108,9 @@ nothing of zcp's guidance restated:
 - **Kept current**: `zcp init` writes it; `zcp serve` rewrites it at start and once each tool call
   answered (`followRepos`), because pairs are bootstrapped, adopted, stood up, moved onto a pool or
   deleted inside a tool call and the next session must read the list current — written only when the
-  block differs, every byte outside the line-anchored markers kept. A pair record zcp cannot read
-  costs `zcp init` the imports, never the boot (the agent context stays a required step), and leaves
-  serve's block as last written.
+  block differs, every byte outside the line-anchored markers kept. If zcp cannot read a pair record,
+  it keeps the last repository imports. On first install, init still writes the agent context without
+  imports. A complete read with no repositories removes the imports.
 - **Claude Code behaviour it relies on** (code.claude.com/docs/en/memory; the loader of Claude Code
   2.1.311): a relative import resolves against the importing file; an absent file (ENOENT, ENOTDIR)
   is skipped silently, so a repository without a `CLAUDE.md`, or an unmounted one, costs nothing;

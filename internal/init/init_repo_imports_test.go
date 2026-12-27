@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/content"
 	zcpinit "github.com/zeropsio/zcp/internal/init"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -144,5 +145,56 @@ func TestRun_Container_UnreadablePairRecords_StillWritesTheAgentContext(t *testi
 	}
 	if _, err := os.Stat(filepath.Join(dir, "AGENTS.md")); err != nil {
 		t.Errorf("AGENTS.md not written: %v", err)
+	}
+}
+
+// A dangling link gives ReadFile the same ENOENT as a pair deleted after ReadDir.
+// witness: internal/content/refresh_agents.go | return keptRepoImports(text[from:to], "@"), nil → return keptRepoImports(text[from:to], "@../"), nil
+func TestAgentContext_OFImports_OnlyACompleteReadReplacesImports(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		mate    bool
+		migrate bool
+		file    string
+		want    string
+	}{
+		{false, false, "CLAUDE.md", "@appdev/CLAUDE.md\n"},
+		{true, false, content.MateRulesRel, "@../appdev/CLAUDE.md\n"},
+		{true, true, content.MateRulesRel, "@../appdev/CLAUDE.md\n"},
+	} {
+		dir := t.TempDir()
+		state := writePairs(t, dir, workflow.NewServiceMeta("appdev", topology.PlanModeDev))
+		run := func(step string, want bool) {
+			t.Helper()
+			if err := zcpinit.GenerateAgentContext(dir, runtime.Info{InContainer: true, MateEnabled: tc.mate, ServiceName: "zcp"}); err != nil {
+				t.Fatal(err)
+			}
+			b, err := os.ReadFile(filepath.Join(dir, tc.file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(b), tc.want) != want {
+				t.Errorf("%s after %s: want import %t", tc.file, step, want)
+			}
+		}
+		if tc.migrate {
+			if err := zcpinit.GenerateAgentContext(dir, runtime.Info{InContainer: true, ServiceName: "zcp"}); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			run("pair added", true)
+		}
+		link := filepath.Join(state, "services", "listed.json")
+		if err := os.Symlink("appdev.json", link); err != nil {
+			t.Fatal(err)
+		}
+		if err := workflow.DeleteServiceMeta(state, "appdev"); err != nil {
+			t.Fatal(err)
+		}
+		run("failed read", true)
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+		run("empty read", false)
 	}
 }

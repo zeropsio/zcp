@@ -27,7 +27,7 @@ func TestRefreshAgentsMD_RaAtomic_FailedWriteKeepsFile(t *testing.T) {
 	writeManaged = func(*os.File, []byte) error { return errors.New("no space left on device") }
 	t.Cleanup(func() { writeManaged = orig })
 
-	if _, err := RefreshAgentsMD(path, runtime.Info{InContainer: true, ServiceName: "zcp"}, false); err == nil {
+	if _, err := refreshAgentsMD(path, runtime.Info{InContainer: true, ServiceName: "zcp"}, false); err == nil {
 		t.Fatal("a failed write reported no error")
 	}
 	got, err := os.ReadFile(path)
@@ -57,7 +57,7 @@ func TestRefreshAgentsMD_RaMode_KeepsMode(t *testing.T) {
 	if err := os.Chmod(path, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	changed, err := RefreshAgentsMD(path, runtime.Info{InContainer: true, ServiceName: "zcp"}, false)
+	changed, err := refreshAgentsMD(path, runtime.Info{InContainer: true, ServiceName: "zcp"}, false)
 	if err != nil || !changed {
 		t.Fatalf("refresh = %v, %v; want a rewrite", changed, err)
 	}

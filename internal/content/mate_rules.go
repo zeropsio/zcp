@@ -72,35 +72,16 @@ func mateRepoImports(rt runtime.Info, repos []string) string {
 	return b.String()
 }
 
-// keptRepoImports is the include lines a rules file already holds: what a
-// refresh that could not read the pair records keeps.
-func keptRepoImports(path string) []string {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	var dirs []string
-	for line := range strings.Lines(string(b)) {
-		line = strings.TrimSpace(line)
-		if dir, ok := strings.CutPrefix(line, "@../"); ok {
-			if dir, ok = strings.CutSuffix(dir, "/CLAUDE.md"); ok {
-				dirs = append(dirs, dir)
-			}
-		}
-	}
-	return dirs
-}
-
 // RefreshMateInstructions writes zcp's rules file for the workspace at root,
 // whole, when it differs, and moves the workspace's AGENTS.md and CLAUDE.md
-// onto it once (MigrateMateInstructions). repos nil with keepRepos keeps the
-// includes the file already holds.
-func RefreshMateInstructions(root string, rt runtime.Info, guided bool, repos []string, keepRepos bool) (rulesChanged, agentsChanged, claudeChanged bool, err error) {
+// onto it once (MigrateMateInstructions).
+func RefreshMateInstructions(root string, rt runtime.Info, guided bool, repos RepoRead) (rulesChanged, agentsChanged, claudeChanged bool, err error) {
 	path := MateRulesPath(root)
-	if keepRepos {
-		repos = keptRepoImports(path)
+	dirs, err := repos.imports(root, rt)
+	if err != nil {
+		return false, false, false, err
 	}
-	text, err := BuildMateRules(rt, guided, repos)
+	text, err := BuildMateRules(rt, guided, dirs)
 	if err != nil {
 		return false, false, false, err
 	}
