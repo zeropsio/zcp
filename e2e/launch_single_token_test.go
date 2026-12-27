@@ -177,8 +177,9 @@ func readStagedTokenSSH(t *testing.T, hostname string, deadline time.Duration) s
 }
 
 // readStagedTokenAPI reads the staged secret through the platform API —
-// the launchKeyFromStage mechanism the launch-window operations use.
-func readStagedTokenAPI(t *testing.T, h *e2eHarness, hostname string) string {
+// the launchKeyFromStage mechanism the launch-window operations use. A key
+// without sudo gets its row Masked; nil is no row.
+func readStagedTokenAPI(t *testing.T, h *e2eHarness, hostname string) *platform.ServiceEnvVar {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -192,10 +193,10 @@ func readStagedTokenAPI(t *testing.T, h *e2eHarness, hostname string) string {
 	}
 	for _, e := range envs {
 		if e.Key == ops.LaunchTokenEnvKey {
-			return e.Content
+			return &e
 		}
 	}
-	return ""
+	return nil
 }
 
 // bootstrapSimpleServiceForLaunch provisions ONE simple-mode runtime
@@ -491,17 +492,31 @@ func TestE2E_LaunchSingleTokenLifecycle(t *testing.T) {
 			maskSecrets(got, env), len(got), len(env.LaunchKey))
 	}
 	logf("staged %s visible through the platform API (launchKeyFromStage path)", ops.LaunchTokenEnvKey)
-	if got := readStagedTokenAPI(t, hCont, hostname); got != env.LaunchKey {
-		t.Errorf("API staged read mismatch (len %d vs %d)", len(got), len(env.LaunchKey))
+	staged := readStagedTokenAPI(t, hCont, hostname)
+	if staged == nil {
+		t.Fatalf("the platform API lists no %s", ops.LaunchTokenEnvKey)
+	}
+	if !staged.Masked && staged.Content != env.LaunchKey {
+		t.Errorf("API staged read mismatch (len %d vs %d)", len(staged.Content), len(env.LaunchKey))
 	}
 
 	// --- T2: prod-ops without launchKey ----------------------------------
-	logf("prod-ops status WITHOUT launchKey (staged read)")
-	prodOpsText := s.mustCallSuccess("zerops_workflow", map[string]any{
+	prodOpsArgs := map[string]any{
 		"action":                "prod-ops",
 		"prodOperation":         "status",
 		"productionProjectName": prodProjectName,
-	})
+	}
+	if staged.Masked {
+		logf("prod-ops status WITHOUT launchKey must ask for it: zcp's key has no sudo, as a Mate's")
+		asked := s.callTool("zerops_workflow", prodOpsArgs)
+		askedText := getE2ETextContent(t, asked)
+		if !asked.IsError || !strings.Contains(askedText, "hidden from zcp's key") || !strings.Contains(askedText, "re-call with launchKey=") {
+			t.Fatalf("prod-ops must say the token is hidden and ask for launchKey: %s", maskSecrets(askedText, env))
+		}
+		prodOpsArgs["launchKey"] = env.LaunchKey
+	}
+	logf("prod-ops status (launchKey passed: %t)", staged.Masked)
+	prodOpsText := s.mustCallSuccess("zerops_workflow", prodOpsArgs)
 	if strings.Contains(prodOpsText, env.LaunchKey) {
 		t.Error("prod-ops response leaks the staged token value")
 	}
@@ -523,7 +538,7 @@ func TestE2E_LaunchSingleTokenLifecycle(t *testing.T) {
 	if !strings.Contains(promptText, "confirm-required") {
 		t.Fatalf("expected confirm-required prompt: %s", maskSecrets(promptText, env))
 	}
-	if got := readStagedTokenAPI(t, hCont, hostname); got == "" {
+	if got := readStagedTokenAPI(t, hCont, hostname); got == nil {
 		t.Fatal("unacked confirm must not delete the staged secret")
 	}
 
@@ -543,8 +558,8 @@ func TestE2E_LaunchSingleTokenLifecycle(t *testing.T) {
 	}
 
 	logf("staged secret physically gone (API + ssh)")
-	if got := readStagedTokenAPI(t, hCont, hostname); got != "" {
-		t.Errorf("staged secret survived the close (API read len %d)", len(got))
+	if got := readStagedTokenAPI(t, hCont, hostname); got != nil {
+		t.Errorf("staged secret survived the close (masked %t)", got.Masked)
 	}
 
 	logf("prod-ops after the close refuses with the lifecycle message")

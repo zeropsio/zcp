@@ -251,7 +251,7 @@ func TestE2E_Deploy_CrossService(t *testing.T) {
 	// Auto-enable subdomain invariant — applies to cross-deploy stage too
 	// (spec-workflows.md §4.8 + TestMaybeAutoEnableSubdomain_StageCrossDeploy_EnablesForStage).
 	if !deployResult.SubdomainAccessEnabled {
-		t.Errorf("cross-deploy did not auto-enable subdomain on stage")
+		t.Errorf("cross-deploy did not auto-enable subdomain on stage: %s", truncate(deployText, 2000))
 	}
 	if deployResult.SubdomainURL == "" {
 		t.Errorf("deploy response missing subdomainUrl for stage")

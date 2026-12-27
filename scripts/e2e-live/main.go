@@ -3,7 +3,8 @@
 //
 //	go run ./scripts/e2e-live                   the whole run, about an hour
 //	go run ./scripts/e2e-live -run 'Box|Scale'  only the tests the pattern names
-//	go run ./scripts/e2e-live -down <dir>       deletes what a killed run left, from its output directory
+//	go run ./scripts/e2e-live -keep             leaves the projects up, to look into a red test
+//	go run ./scripts/e2e-live -down <dir>       deletes what a killed or kept run left, from its output directory
 //
 // It exits 0 when every test passed, by itself or on one of two repeats, and nothing was left behind.
 package main
@@ -25,8 +26,8 @@ import (
 )
 
 const (
-	recipeTest = "TestBootstrapRecipeRoute" // needs a project of its own with no service but zcp
-	updateTest = "TestE2E_AsyncUpdate"      // needs the go command, which a zcp container lacks
+	recipeTest = "TestBootstrapRecipeRoute_AuthoredSlug_LiveURL" // needs a project of its own with no service but zcp
+	updateTest = "TestE2E_AsyncUpdate"                           // needs the go command, which a zcp container lacks
 	repeats    = 2
 
 	passed, failed, skipped = "PASS", "FAIL", "SKIP"
@@ -40,11 +41,12 @@ func main() {
 	}
 	configPath := flag.String("config", filepath.Join(home, ".zerops-dev", "e2e-live.env"), "file with the run's settings")
 	pattern := flag.String("run", "", "run only the tests this pattern names")
+	keep := flag.Bool("keep", false, "leave the projects up, to look into a red test; -down deletes them")
 	down := flag.String("down", "", "delete what the run with this output directory left, and stop")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	ok, err := run(ctx, *configPath, *pattern, *down)
+	ok, err := run(ctx, *configPath, *pattern, *down, *keep)
 	stop()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "e2e-live:", err)
@@ -54,7 +56,7 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, configPath, pattern, downDir string) (ok bool, err error) {
+func run(ctx context.Context, configPath, pattern, downDir string, keep bool) (ok bool, err error) {
 	cfg, err := readConfig(configPath)
 	if err != nil {
 		return false, err
@@ -69,6 +71,10 @@ func run(ctx context.Context, configPath, pattern, downDir string) (ok bool, err
 	}
 	fmt.Println("output:", l.dir)
 	defer func() {
+		if keep {
+			fmt.Printf("kept; delete with: go run ./scripts/e2e-live -down %s\n", l.dir)
+			return
+		}
 		if e := l.down(ctx); e != nil {
 			ok, err = false, errors.Join(err, fmt.Errorf("left behind (go run ./scripts/e2e-live -down %s): %w", l.dir, e))
 		}
@@ -92,6 +98,7 @@ type verdict struct {
 	took        string
 	runs        int
 	log         string
+	red         string // the log of a first red run that a repeat passed
 }
 
 var resultLine = regexp.MustCompile(`(?m)^--- (PASS|FAIL|SKIP): (\S+) \(([^)]*)\)`)
@@ -145,7 +152,7 @@ func (l *lab) runTests(ctx context.Context, pattern string) (bool, error) {
 			}
 			all[i].runs++
 			if again.state == passed {
-				all[i].state = passed
+				all[i].state, all[i].red = passed, all[i].log
 			}
 			all[i].log = again.log
 		}
@@ -185,10 +192,12 @@ func (l *lab) report(all []verdict) bool {
 		fmt.Printf("%s  %-60s %s%s\n", v.state, v.name, v.took, note)
 	}
 	for _, v := range all {
-		if v.state == passed {
-			continue
+		if v.red != "" {
+			v.state, v.log = failed, v.red
+			fmt.Printf("\nred before it passed: %s, %s\n%s", v.name, v.log, why(v))
+		} else if v.state != passed {
+			fmt.Printf("\n%s %s, %s\n%s", v.state, v.name, v.log, why(v))
 		}
-		fmt.Printf("\n%s %s, %s\n%s", v.state, v.name, v.log, why(v))
 	}
 	fmt.Printf("\n%d passed, %d failed, %d skipped; logs in %s\n", count[passed], count[failed], count[skipped], l.dir)
 	return len(all) > 0 && count[failed] == 0 && count[skipped] == 0

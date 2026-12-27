@@ -137,6 +137,7 @@ against real Zerops, about an hour. It is run by hand once a month; nothing sche
   left behind. It deletes what it created also after a failure or Ctrl-C; after a kill,
   `go run ./scripts/e2e-live -down <that directory>` does.
 - **A part of it.** `-run '<pattern>'` runs only the tests the pattern names, in the same projects.
+  `-keep` leaves the projects up, to look into a red test; `-down` deletes them.
 - **What it needs.** Go, git, ssh, and the settings in `~/.zerops-dev/e2e-live.env` (`-config` names
   another file), one `NAME=value` per line:
 
