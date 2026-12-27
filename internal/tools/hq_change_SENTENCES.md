@@ -1,5 +1,6 @@
 # Develop guidance on a repository's branches (`hq_change.go`)
 
+- HC-NOPAIR — A lease answers describe with its recorded HQ repository and branch when the Mate has no pair wired to that repository. Breaks: a Mate that holds only leases cannot describe its change.
 - HC-LEASETASK — A status envelope carries the task of a told lease and omits the task of an untold lease, including when it can only read the records.
 - HC-OPENTASK — An open that names no task carries the task of its lease's branch. An untold lease, a classic pair and a recipe omit `task`. Breaks: a lease acquired for a task opens a Draft the Board never links, or work on a classic pair is linked to a task nobody named.
 - HC-NAMEDTASK — The task the agent names goes to HQ in the opening write for an unbound lease, a classic pair or a reused change. The answer names the confirmed task. Breaks: a Draft doing a taken task's work never ends its task when it merges.

@@ -135,6 +135,20 @@ func TestResolveChange_LeaseAliasNamesRepoAndBranch(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/hq_change_target.go | ref, ok := copyRepo(nil, &lease) → ref, ok := copyRepo(nil, &lease); ok = ok && firstPairOf(stateDir, ref.AppID, ref.Repo) != nil
+func TestResolveChange_HCNoPair_ALeaseNeedsNoPairOfItsRepository(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	writeHQLeaseRecord(t, stateDir, "webpool", 3, targetHQ+"/git/"+labOrg+"/"+labApp+"/apps", "fix-header")
+	target, err := resolveChangeTarget(stateDir, changeAsk{Service: "webpool-3", Verb: changeVerbDescribe})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target.AppID != labApp || target.Repo != "apps" || target.Branch != "fix-header" || target.Pair != nil {
+		t.Errorf("target = %+v, want apps on fix-header and no pair", target)
+	}
+}
+
 // TestResolveChange_PairsSharingARepositoryAreOne: the live refusal — four
 // pairs wired to one repository are one repository, so a call naming none of
 // them is that repository's; pairs of two repositories still need service=,
