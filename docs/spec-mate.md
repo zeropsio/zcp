@@ -1995,15 +1995,17 @@ with one sentence saying what changed. A failed redeploy answers `supervisor_red
 files stay written, so the next deploy finishes the move. Nothing stays on the old SSH start.
 The edit is spliced into the bytes the user wrote — blank lines, comments, list indentation
 and flow maps stay as written, and a file zcp cannot splice without changing anything else is
-refused with the lines to add by hand. While any crew copy
-(`.crew/<name>`, outside every deploy) holds a file only it has (DP-35's `lease holds` read), or cannot
-be read, the move redeploys nothing: it answers `crew_work_unsaved` with one sentence naming the copies
-and their files and changes nothing
-(decision C). A call with `workDir` never rewrites a declared server's `cwd`: a copy of the repo
+refused with the lines to add by hand. While that redeploy would lose files, the move changes nothing: it answers
+`redeploy_would_lose_files` with their names and how to keep each. A self-deploy carries the new and
+edited files of `/var/www`, its commits and stashes; it leaves behind what git ignores there, what
+`.deployignore` names, a folder that is another repository, and every other checkout's files, a crew
+copy's (`.crew/<name>`) among them. Of those, what nothing makes again (DP-35's `lease holds` read)
+holds the move, and a checkout zcp cannot read stops it with the error (`ops.RedeployLoses`,
+`TestRedeployLoses_LPRedeploy_NamesWhatNoDeployCarries`). A call with `workDir` never rewrites a declared server's `cwd`: a copy of the repo
 runs as a `runtime` entry beside it (decision D).
 `TestDevServer_FirstStartWithoutSupervisor_MigratesIt`, `TestAdoptSupervisorYAML`,
 `TestAdoptSupervisorYAML_ChangesNothingButTheSupervisorLines`,
-`TestDevServer_MigrationWaitsForDirtyCrewCopies`,
+`TestDevServer_DSMoveWaits_WhatOnlyTheContainerHoldsKeepsIt`,
 `TestDevServer_WorkDirOfACrewCopy_NeverRewritesTheDeclaredCwd`.
 
 **A new dev setup** gets the `run.start` before it ever runs: the first deploy of a dev-mode

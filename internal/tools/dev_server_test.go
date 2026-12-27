@@ -465,10 +465,12 @@ const variantBDevSetup = `zerops:
 // (docs/spec-mate.md §2.8a.2): moving a variant-B dev service onto the
 // supervisor edits the dev setup where its repository lives, on the code
 // volume, makes run.start `zcp-devsup run --root <mountPath>` so the
-// supervisor reads the shared declaration, and redeploys from there.
+// supervisor reads the shared declaration, and redeploys from there; the volume
+// outlives the redeploy, so nothing there waits.
+// witness: internal/tools/dev_server_migrate.go | if root == "" { → if true {
 func TestDevServer_FirstStartOnAVariantBDevService_RunsTheSupervisorOnTheCodeVolume(t *testing.T) {
 	t.Parallel()
-	c := &devservertest.Container{YAMLFile: "zerops.yml", YAML: variantBDevSetup}
+	c := &devservertest.Container{YAMLFile: "zerops.yml", YAML: variantBDevSetup, OnlyHere: []string{"@@ tree ", "!! uploads/"}}
 	dir := t.TempDir()
 	if err := workflow.WriteServiceMeta(dir, variantBDevMeta()); err != nil {
 		t.Fatalf("WriteServiceMeta: %v", err)
@@ -593,29 +595,32 @@ func TestDevServer_MigrationRedeployFails(t *testing.T) {
 	}
 }
 
-// TestDevServer_MigrationWaitsForDirtyCrewCopies (orchestrator decision C,
-// review hole 6): the move onto the supervisor never redeploys while a crew
-// copy holds uncommitted or untracked work — one sentence names the copies
-// and what to do, and nothing changes.
-func TestDevServer_MigrationWaitsForDirtyCrewCopies(t *testing.T) {
+// TestDevServer_DSMoveWaits_WhatOnlyTheContainerHoldsKeepsIt: the answer names
+// each file, the folder that outlives the redeploy and the way back, and
+// nothing changed.
+// witness: internal/tools/dev_server_migrate.go | if len(lost) > 0 { → if false {
+func TestDevServer_DSMoveWaits_WhatOnlyTheContainerHoldsKeepsIt(t *testing.T) {
 	t.Parallel()
-	c := &devservertest.Container{YAMLFile: "zerops.yml", YAML: todaysDevSetup, DirtyCrew: []string{"ada", "bob"}}
+	start := map[string]any{"action": "start", "hostname": "appdev", "command": "bun --watch index.ts", "port": 3000}
+	c := &devservertest.Container{YAMLFile: "zerops.yml", YAML: todaysDevSetup, OnlyHere: []string{"?? /var/www/.crew/ada/draft.md", "@@ tree ", "!! uploads/", "!! dev.db"}}
 	srv, _ := migrationToolServer(t, c, "ACTIVE")
 
-	a := callDevServer(t, srv, map[string]any{"action": "start", "hostname": "appdev", "command": "bun --watch index.ts", "port": 3000})
-	if a.Running || a.Reason != reasonCrewWorkUnsaved {
-		t.Fatalf("answer = %+v, want %s", a, reasonCrewWorkUnsaved)
+	a := callDevServer(t, srv, start)
+	if a.Running || a.Reason != reasonMoveWaits {
+		t.Fatalf("answer = %+v, want %s", a, reasonMoveWaits)
 	}
-	if !strings.Contains(a.Message, ".crew/ada (?? draft.md), .crew/bob (?? draft.md)") || !strings.Contains(a.Message, "in each copy commit") || strings.Count(a.Message, ". ") != 0 {
-		t.Errorf("message = %q, want one sentence naming the dirty copies and what to do", a.Message)
+	for _, want := range []string{"holds: .crew/ada/draft.md, uploads/, dev.db. ", topology.KeepOutCommand("appdev"), "cp -a /var/www/kept-files/appdev/. /var/www/appdev/"} {
+		if !strings.Contains(a.Message, want) {
+			t.Errorf("message = %q, want %q", a.Message, want)
+		}
 	}
 	if c.Deploys != 0 || c.YAML != todaysDevSetup || c.Declaration != "" {
 		t.Errorf("something changed: deploys %d, declaration %q, zerops.yml:\n%s", c.Deploys, c.Declaration, c.YAML)
 	}
 
-	c.DirtyCrew = nil
-	if a := callDevServer(t, srv, map[string]any{"action": "start", "hostname": "appdev", "command": "bun --watch index.ts", "port": 3000}); !a.Running || c.Deploys != 1 {
-		t.Errorf("with the crew work committed the move did not run (deploys %d): %+v", c.Deploys, a)
+	c.OnlyHere = nil
+	if a := callDevServer(t, srv, start); !a.Running || c.Deploys != 1 {
+		t.Errorf("with nothing left to lose the move did not run (deploys %d): %+v", c.Deploys, a)
 	}
 }
 

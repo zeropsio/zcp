@@ -405,6 +405,7 @@ func (l *previewLife) release(_ context.Context, _, _, _ string, confirm func([]
 const (
 	saysEnded = "Preview build build-1: repository \"code\": the build accepting change #7 passed and its previews answer, so zcp released the copies of \"feature\": codepool-1"
 	saysStay  = "Preview build build-1: repository \"code\": the build accepting change #7 passed and its previews answer, but its copies codepool-1 of \"feature\" stay until the change merges or is dropped"
+	saysHeld  = "Preview build build-1: repository \"code\": the build accepting change #7 passed and its previews answer, but its copies codepool-1 of \"feature\" stay while they hold what stands nowhere else, also once the change merges or is dropped"
 	saysTake  = "run Preview build build-1: execute Preview build: admit Preview build: receive the Preview take: take Preview build: hq refused: 409 conflict "
 )
 
@@ -453,7 +454,7 @@ func TestPreviewBuild_RBOutside_EveryAnswerOfACallOutsideHasItsEnd(t *testing.T)
 		{"finish", endWritten, "", "passed after 1m1s, sent 1, copies stay", ""},
 		{"finish", endZCP, "", "passed after 1m1s, sent 1, copies stay", ""},
 		{"release", endAnswered, "", "passed after 1m1s, sent 1, copies end", saysEnded},
-		{"release", endRefused, "", "passed after 1m1s, sent 1, copies stay", saysStay + ": "},
+		{"release", endRefused, "", "passed after 1m1s, sent 1, copies stay", saysHeld + ": "},
 		{"release", endUnwritten, "", "passed after 1m1s, sent 1, copies stay", saysStay + " (no answer: unexpected EOF)"},
 		{"release", endWritten, "", "passed after 1m1s, sent 1, copies end", saysStay + " (no answer: unexpected EOF)"},
 		{"release", endZCP, "", "passed after 1m1s, sent 1, copies end", ""},

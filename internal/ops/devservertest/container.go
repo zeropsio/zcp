@@ -117,9 +117,9 @@ type Container struct {
 	Commands []string
 	// Deploys counts zcli pushes (each one replaces the container).
 	Deploys int
-	// DirtyCrew names the crew copies (.crew/<name>) with uncommitted or
-	// untracked changes.
-	DirtyCrew []string
+	// OnlyHere are the files a redeploy would lose, as zcp's read of the
+	// checkouts prints them (ops.RedeployLoses).
+	OnlyHere []string
 	// Git is the repository the dev service deploys from, as zcp reads it
 	// before it edits files there unasked and commits its own edit; nil: no
 	// git repository.
@@ -186,8 +186,8 @@ func (c *Container) ExecSSH(_ context.Context, hostname string, command string) 
 			return []byte("@@zcp-devsup declaration 1\n"), nil
 		}
 		return []byte(c.Declaration + "\n@@zcp-devsup declaration 0\n"), nil
-	case strings.Contains(command, "/.crew/") && strings.Contains(command, "@@ found"):
-		return []byte("@@ found\n?? draft.md\n"), nil
+	case strings.Contains(command, "@@ listed"):
+		return []byte(strings.Join(c.OnlyHere, "\n")), nil
 	case strings.Contains(command, "/bin/sh -c "):
 		c.Prepared = append(c.Prepared, firstQuoted(command, "/bin/sh -c "))
 		if c.PrepareFails {
@@ -221,12 +221,6 @@ func (c *Container) ExecSSH(_ context.Context, hostname string, command string) 
 			return nil, errors.New("exit status 1")
 		}
 		return fmt.Appendf(nil, "@@zcp-memory %d %d %d %d\n", c.MemMaxB, c.MemCurrentB, c.MemInactiveB, c.MemActiveB), nil
-	case strings.Contains(command, "@@zcp-crew-copy"):
-		var out strings.Builder
-		for _, name := range c.DirtyCrew {
-			out.WriteString("@@zcp-crew-copy " + name + "\n")
-		}
-		return []byte(out.String()), nil
 	case strings.Contains(command, "@@zcp-file"):
 		if c.YAML == "" {
 			return []byte("@@zcp-file -\n"), nil

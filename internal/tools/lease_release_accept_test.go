@@ -129,6 +129,7 @@ func TestPreviewTake_LRAccept_APassedAcceptReleasesTheChangesDevCopies(t *testin
 
 // non-parallel: a release publishes through the process environment.
 // witness: internal/tools/hq_lease_completion.go | 	return ops.LeaseReleaseGroupAccepted(ctx, deps, repo, branch, confirm) → 	return ops.LeaseReleaseGroupChange(ctx, deps, repo, branch, true)
+// witness: internal/tools/hq_lease_completion.go | stay while they hold what stands nowhere else, also once → stay until
 func TestPreviewTake_LRAcceptUnsaved_UnsavedWorkKeepsItsCopy(t *testing.T) {
 	for _, tc := range onlyHereWork {
 		t.Run(tc.name, func(t *testing.T) {
@@ -137,8 +138,8 @@ func TestPreviewTake_LRAcceptUnsaved_UnsavedWorkKeepsItsCopy(t *testing.T) {
 				t.Fatalf("held after the Accept's take = %v, lines %q; want webpool-1 kept for its unsaved work and api's copy released", held, lines)
 			}
 			said := strings.Join(lines, "\n")
-			if !strings.Contains(said, "webpool-1 holds "+tc.said) || !strings.Contains(said, "until the change merges or is dropped") {
-				t.Errorf("lines = %q, want the kept copy named with its work and when it ends", lines)
+			if !strings.Contains(said, "webpool-1 holds "+tc.said) || !strings.Contains(said, "stay while they hold what stands nowhere else") {
+				t.Errorf("lines = %q, want the kept copy named with its work and how long it stays", lines)
 			}
 		})
 	}

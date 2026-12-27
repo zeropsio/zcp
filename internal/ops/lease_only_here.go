@@ -178,7 +178,10 @@ own() (
 printf '` + treeMark + `%s\n' "$shown"
 printf '%s\n' "$code" | sed -n 's|/[^/]*$|/|p' | sort -u | sed 's/^/` + codeMark + `/'
 printf '%s\n' "$ignored" | while IFS= read -r entry; do own "$entry" || exit 1; done || exit 1
-for config in zerops.yaml zerops.yml; do
+` + treeConfig
+
+// treeConfig prints the zerops.yaml of the checkout at $tree (builtPaths).
+const treeConfig = `for config in zerops.yaml zerops.yml; do
 	[ -f "$tree/$config" ] || continue
 	sed 's/^/` + yamlMark + `/' "$tree/$config" || exit 1
 	echo

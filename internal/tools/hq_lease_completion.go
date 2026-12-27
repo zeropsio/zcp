@@ -458,7 +458,7 @@ func acceptedReleaseWords(number int, group leaseGroupOnHQ, released ops.LeaseCh
 	}
 	switch {
 	case errors.As(err, &refusal):
-		return fmt.Sprintf("%s, but its copies %s of %q stay until the change merges or is dropped: %s", accepted, held, group.branch, unsavedWorkWords(refusal))
+		return fmt.Sprintf("%s, but its copies %s of %q stay while they hold what stands nowhere else, also once the change merges or is dropped: %s", accepted, held, group.branch, unsavedWorkWords(refusal))
 	case err != nil:
 		return fmt.Sprintf("%s, but its copies %s of %q stay until the change merges or is dropped (%s)", accepted, held, group.branch, err)
 	}

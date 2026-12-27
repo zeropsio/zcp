@@ -407,60 +407,6 @@ func rewriteDevSetup(ctx context.Context, ssh SSHDeployer, hostname, dir string,
 	return file, used, true, nil
 }
 
-// crewCopiesCmd prints a line per crew copy (a git worktree in .crew/<name>),
-// another for one git cannot read, a folder that lost its .git among them.
-const crewCopiesCmd = `cd '` + DevRepoRoot + `/.crew' 2>/dev/null || exit 0; for d in */; do d=${d%/}; [ -e "$d/.git" ] || [ -n "$(ls -A "$d" 2>&1)" ] || continue; if [ -e "$d/.git" ] && GIT_OPTIONAL_LOCKS=0 git -C "$d" rev-parse --git-dir >/dev/null 2>&1; then echo "@@zcp-crew-copy $d"; else echo "@@zcp-crew-unread $d"; fi; done`
-
-// CrewCopiesHolding names hostname's crew copies (.crew/<name>) with the files
-// a redeploy would lose (checkoutHolds). A copy that cannot be read counts, and
-// alone: git's walk of the others stops at it.
-func CrewCopiesHolding(ctx context.Context, ssh SSHDeployer, hostname string) ([]string, error) {
-	listCtx, cancel := context.WithTimeout(ctx, containerIdentityTimeout)
-	defer cancel()
-	out, err := ssh.ExecSSH(listCtx, hostname, crewCopiesCmd)
-	if err != nil {
-		return nil, fmt.Errorf("read the crew copies on %s: %w", hostname, err)
-	}
-	var held, unread []string
-	for line := range strings.Lines(string(out)) {
-		if name, ok := strings.CutPrefix(strings.TrimSpace(line), "@@zcp-crew-unread "); ok {
-			unread = append(unread, ".crew/"+name+" (git cannot read it)")
-		}
-	}
-	if len(unread) > 0 {
-		return unread, nil
-	}
-	for line := range strings.Lines(string(out)) {
-		name, ok := strings.CutPrefix(strings.TrimSpace(line), "@@zcp-crew-copy ")
-		if !ok {
-			continue
-		}
-		files, err := crewCopyHolds(ctx, ssh, hostname, DevRepoRoot+"/.crew/"+name)
-		switch {
-		case err != nil:
-			held = append(held, fmt.Sprintf(".crew/%s (not read, try again: %v)", name, err))
-		case len(files) > 0:
-			more := ""
-			if n := len(files) - ignoredNamesShown; n > 0 {
-				files, more = files[:ignoredNamesShown], fmt.Sprintf(" and %d more", n)
-			}
-			held = append(held, ".crew/"+name+" ("+strings.Join(files, ", ")+more+")")
-		}
-	}
-	return held, nil
-}
-
-// crewCopyHolds is checkoutHolds with the files named from the copy's folder.
-func crewCopyHolds(ctx context.Context, ssh SSHDeployer, hostname, copyPath string) ([]string, error) {
-	readCtx, cancel := context.WithTimeout(ctx, containerIdentityTimeout)
-	defer cancel()
-	files, err := checkoutHolds(readCtx, ssh, hostname, copyPath)
-	for i, file := range files {
-		files[i] = strings.Replace(file, copyPath+"/", "", 1)
-	}
-	return files, err
-}
-
 // DeclareDevServerForStart writes the declaration entry a start of p asks for
 // on a dev service without the supervisor yet, and returns the server's name.
 func DeclareDevServerForStart(ctx context.Context, ssh SSHDeployer, p DevServerParams) (string, error) {

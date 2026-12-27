@@ -19,11 +19,16 @@ const IgnoredWaysOut = "if generated, delete it, or name its path under build.ca
 // none is mounted over it.
 const KeptDir = CodeMountRoot + "/kept-files"
 
+// KeepOutCommand copies a path of host's /var/www, given in place of <path>
+// without a leading /var/www/, into KeptDir. cp backs up what it finds there.
+func KeepOutCommand(host string) string {
+	return fmt.Sprintf("mkdir -p %[1]s/%[3]s && cd %[2]s/%[3]s && cp -a --parents --backup=numbered <path> %[1]s/%[3]s/", KeptDir, CodeMountRoot, host)
+}
+
 // KeepOut is how an agent keeps an ignored file of alias's copy that nothing
-// makes again. An alias is given out again, so cp backs up what it finds.
+// makes again.
 func KeepOut(alias string) string {
-	kept := KeptDir + "/" + alias
-	return fmt.Sprintf("What a person put there, copy out here: `mkdir -p %[1]s && cd %[2]s/%[3]s && cp -a --parents --backup=numbered <path> %[1]s/`, <path> without a leading /var/www/. That folder outlives the copy. Then delete it in the copy and tell the person where it is; ask them only when you cannot tell", kept, CodeMountRoot, alias)
+	return fmt.Sprintf("What a person put there, copy out here: `%s`, <path> without a leading /var/www/. That folder outlives the copy. Then delete it in the copy and tell the person where it is; ask them only when you cannot tell", KeepOutCommand(alias))
 }
 
 // ChangeVersion identifies the Accepted version of a change in its repository.

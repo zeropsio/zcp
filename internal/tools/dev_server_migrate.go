@@ -12,6 +12,7 @@ import (
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -54,9 +55,28 @@ const reasonMigrationDeployFailed = "supervisor_redeploy_failed"
 // reasonMigrationDeployOpen: the end of that redeploy is not known yet.
 const reasonMigrationDeployOpen = "supervisor_redeploy_open"
 
-// reasonCrewWorkUnsaved: the move onto the supervisor waits because a crew
-// copy holds work its redeploy would lose.
-const reasonCrewWorkUnsaved = "crew_work_unsaved"
+// reasonMoveWaits: the move onto the supervisor waits because the container
+// holds files its redeploy would lose.
+const reasonMoveWaits = "redeploy_would_lose_files"
+
+// lostFilesShown is how many of those files the answer names.
+const lostFilesShown = 20
+
+// moveWaits is the answer of a move that waits for lost, the files its redeploy
+// of host would lose (ops.RedeployLoses).
+func moveWaits(p ops.DevServerParams, lost []string) *ops.DevServerResult {
+	host, named, more := p.Hostname, lost, ""
+	if n := len(lost) - lostFilesShown; n > 0 {
+		named, more = lost[:lostFilesShown], fmt.Sprintf(" and %d more", n)
+	}
+	return &ops.DevServerResult{
+		Action: p.Action, Hostname: host, Reason: reasonMoveWaits,
+		Message: fmt.Sprintf("zcp changed nothing and did not start the dev server; %[1]s runs on as it was. The first start redeploys %[1]s once, onto the dev-server supervisor, and that would lose what only its container holds: %[2]s%[3]s. "+
+			"Deal with each, then start the dev server again. What belongs to the repository: commit it in the checkout it is in. Generated: delete it, or name its path under build.cache in zerops.yaml. "+
+			"What a person or the app put there: stop what writes to it, copy it out here with `%[4]s`, delete it on %[1]s, and copy it back with `cp -a %[5]s/%[1]s/. %[6]s/%[1]s/` after the start.",
+			host, strings.Join(named, ", "), more, topology.KeepOutCommand(host), topology.KeptDir, topology.CodeMountRoot),
+	}
+}
 
 // migrateToSupervisor moves hostname's dev setup onto the supervisor and then
 // starts the server under it: declares the server, makes zcp-devsup the dev
@@ -74,23 +94,21 @@ func migrateToSupervisor(ctx context.Context, req *mcp.CallToolRequest, d DevSer
 		return nil, nil, platform.NewPlatformError(platform.ErrInvalidParameter,
 			host+"'s dev setup does not run the dev-server supervisor yet: "+err.Error(), "")
 	}
-	// The move redeploys host unasked; crew copies live outside the deploy
-	// (orchestrator decision C), so it waits while one holds work.
-	held, err := ops.CrewCopiesHolding(ctx, d.SSH, host)
-	if err != nil {
-		return nil, nil, err
-	}
-	if len(held) > 0 {
-		return nil, &ops.DevServerResult{
-			Action: p.Action, Hostname: host, Reason: reasonCrewWorkUnsaved,
-			Message: fmt.Sprintf("zcp changed nothing and did not start the dev server: moving %s onto the dev-server supervisor redeploys it, which would lose what only these crew copies hold: %s — in each copy commit what belongs to the repository and copy out or delete what git ignores (or remove the copy), then start the dev server again.",
-				host, strings.Join(held, ", ")),
-		}, nil
-	}
 	// A variant-B dev service's repository is on the code volume: its dev
 	// setup is edited there, the supervisor runs on it, and the redeploy
 	// runs from it (ServiceMeta.WorkingDirFor; "" is /var/www).
 	setup, root := "", supervisorRoot(d.StateDir, host)
+	// The move redeploys host unasked. The code volume outlives a redeploy;
+	// what only /var/www holds does not.
+	if root == "" {
+		lost, err := ops.RedeployLoses(ctx, d.SSH, host)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(lost) > 0 {
+			return nil, moveWaits(p, lost), nil
+		}
+	}
 	if meta, _ := workflow.FindServiceMeta(d.StateDir, host); meta != nil {
 		setup = meta.SetupNameFor(host)
 	}
