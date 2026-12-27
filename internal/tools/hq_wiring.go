@@ -673,7 +673,7 @@ func wireHQPair(
 	switch {
 	case errors.As(err, &refused) && refused.Status == 403:
 		return hqWiringOutcome{line: fmt.Sprintf("HQ refuses this Mate a repository (%s) — it gives one only to a Mate it holds in an application; nothing else is blocked.", hqRefusalWords(refused))}
-	case errors.As(err, &refused):
+	case errors.As(err, &refused) && !hq.IsUnavailable(err):
 		return hqWiringOutcome{line: fmt.Sprintf("HQ refused a repository named %q (%s) — retrying on the next pass.", repoName, hqRefusalWords(refused))}
 	case err != nil:
 		return hqWiringOutcome{line: fmt.Sprintf("could not reach HQ for a repository (%v) — retrying on the next pass.", err)}

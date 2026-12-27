@@ -65,7 +65,7 @@ const (
 )
 
 // IsServiceGone reports an error of a by-id read or delete that says the
-// service no longer exists, whichever way the platform spells it: a 404, or a
+// service no longer exists, whichever way the platform spells it: a 404 that names it, or a
 // 400 carrying serviceStackNotFound or serviceNotFound.
 func IsServiceGone(err error) bool {
 	var pe *platform.PlatformError

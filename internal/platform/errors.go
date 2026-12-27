@@ -203,8 +203,8 @@ type PlatformError struct {
 	// (the Subcode* catalog above) — empty for every call site that hasn't
 	// been split. Copied verbatim into ErrorWire.Subcode / wire.Event.ErrorSubcode.
 	Subcode string
-	// serverSide marks the platform's own 5xx answer (mapAPIError), for
-	// IsTransient.
+	// serverSide marks the platform's own 5xx, or a 404 that names nothing
+	// missing (mapAPIError), for IsTransient.
 	serverSide bool
 }
 

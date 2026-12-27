@@ -403,7 +403,8 @@ func TestErrorClass_E15_HQRefusalIsWordsAndKeepsItsLine(t *testing.T) {
 		{"bare", moved, "HQ refused this: main moved.", moved.Reason, movedLine},
 		{"wrapped", fmt.Errorf("run Preview build b1: %w", moved), "HQ refused this: main moved.", moved.Reason, "run Preview build b1: " + movedLine},
 		{"code only", &hq.RefusedError{Status: 403, Code: "key_refused"}, "HQ refused this: key refused.", "key_refused", "hq refused: 403 key_refused"},
-		{"neither", &hq.RefusedError{Status: 502}, "HQ refused this.", "", "hq refused: 502"},
+		{"neither", &hq.RefusedError{Status: 409}, "HQ refused this.", "", "hq refused: 409"},
+		{"HQ's own failure", &hq.RefusedError{Status: 502}, "HQ could not answer this (502).", "", "hq unavailable: 502"},
 		{"worded", causedError(moved, platform.ErrAPIError, "The base moved under this draft.", ""), "The base moved under this draft.", moved.Reason, movedLine},
 		{"worded around the line", causedError(moved, platform.ErrAPIError, fmt.Sprintf(`HQ did not open work in "code" (%v).`, moved), ""), `HQ did not open work in "code" (HQ refused this: main moved).`, moved.Reason, movedLine},
 	} {

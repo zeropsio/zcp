@@ -127,6 +127,10 @@ func withAPICode(pe *PlatformError, apiCode string, meta []APIMetaItem) *Platfor
 	return pe
 }
 
+// unnamed404Suggestion goes with a 404 whose code names nothing missing: a
+// wrong address or a gateway answers one too, so it proves nothing gone.
+const unnamed404Suggestion = "Zerops answered 404 without naming what is missing, so whether it exists could not be checked. Try again in a moment"
+
 func mapAPIError(apiErr apiError.Error, entityType string) error {
 	code := apiErr.GetHttpStatusCode()
 	errCode := apiErr.GetErrorCode()
@@ -143,6 +147,11 @@ func mapAPIError(apiErr apiError.Error, entityType string) error {
 		}
 		return withAPICode(NewPlatformError(ErrPermissionDenied, msg, suggestion), errCode, meta)
 	case http.StatusNotFound:
+		if len(meta) == 0 && !strings.HasSuffix(errCode, "NotFound") {
+			pe := withAPICode(withSubcode(NewPlatformError(ErrAPIError, msg, unnamed404Suggestion), errCode), errCode, meta)
+			pe.serverSide = true
+			return pe
+		}
 		if entityType == "process" {
 			return withAPICode(NewPlatformError(ErrProcessNotFound, msg, "Check process ID"), errCode, meta)
 		}

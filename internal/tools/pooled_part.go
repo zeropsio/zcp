@@ -794,7 +794,7 @@ func pooledHQError(what string, err error) error {
 		way = "Nothing was imported: HQ did not answer. Send the same plan again once it answers."
 	}
 	var refused *hq.RefusedError
-	if errors.As(err, &refused) {
+	if errors.As(err, &refused) && !hq.IsUnavailable(err) {
 		if refused.Reason == reasonMateNeedsUpdate {
 			return mateNeedsUpdate(platform.ErrPrerequisiteMissing, sentenceOf(what)+" Nothing was imported.", "Send the same plan again after it.")
 		}

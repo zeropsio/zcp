@@ -8,8 +8,8 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// witness: internal/hq/client.go | if r.Reason != ReasonNoCredential && (r.Status >= http.StatusInternalServerError || r.Status == http.StatusTooManyRequests) { → if r.Reason != ReasonNoCredential && r.Status == http.StatusTooManyRequests {
-// witness: internal/hq/client.go | if r.Reason != ReasonNoCredential && ( → if (
+// witness: internal/hq/client.go | if r.unserved() || r.Status == http.StatusTooManyRequests → if r.Status == http.StatusTooManyRequests
+// witness: internal/hq/client.go | r.Status >= http.StatusInternalServerError && r.Reason != ReasonNoCredential → r.Status >= http.StatusInternalServerError
 // witness: internal/hq/scratch.go | 	if topology.HQNotNow(e.said) { → 	if false && topology.HQNotNow(e.said) {
 func TestErrorClass_E9_HQNotServingIsUnreachableAndItsNoIsRefused(t *testing.T) {
 	t.Parallel()

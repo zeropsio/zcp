@@ -39,6 +39,9 @@ type RefusedError struct {
 }
 
 func (r *RefusedError) Error() string {
+	if r.unserved() {
+		return strings.TrimSpace(fmt.Sprintf("hq unavailable: %d %s", r.Status, r.Code))
+	}
 	if r.Reason != "" && r.Reason != r.Code {
 		return fmt.Sprintf("hq refused: %d %s (%s)", r.Status, r.Code, r.Reason)
 	}
@@ -52,17 +55,27 @@ func (r *RefusedError) Words() string {
 	if reason == "" {
 		reason = r.Code
 	}
+	if r.unserved() {
+		status := strings.TrimSpace(fmt.Sprintf("%d %s", r.Status, strings.ReplaceAll(reason, "_", " ")))
+		return "HQ could not answer this (" + status + ")."
+	}
 	if reason == "" {
 		return "HQ refused this."
 	}
 	return "HQ refused this: " + strings.ReplaceAll(reason, "_", " ") + "."
 }
 
+// unserved reports HQ's own failure (a 5xx), which says nothing of what was
+// asked. A 503 no_credential is HQ's no: it waits for a person's key.
+func (r *RefusedError) unserved() bool {
+	return r.Status >= http.StatusInternalServerError && r.Reason != ReasonNoCredential
+}
+
 // Class is the refusal's error class (platform.Classed): HQ's own 5xx or 429
 // may change by waiting (unreachable), except a 503 no_credential, which waits
 // for a person to key the environment; any other no will not (refused).
 func (r *RefusedError) Class() platform.ErrorClass {
-	if r.Reason != ReasonNoCredential && (r.Status >= http.StatusInternalServerError || r.Status == http.StatusTooManyRequests) {
+	if r.unserved() || r.Status == http.StatusTooManyRequests && r.Reason != ReasonNoCredential {
 		return platform.ClassUnreachable
 	}
 	return platform.ClassRefused
@@ -121,7 +134,8 @@ func (e *NoAnswerError) Words() string {
 // may be tried again rather than read as HQ's refusal.
 func IsUnavailable(err error) bool {
 	var unavailable *UnavailableError
-	return errors.As(err, &unavailable)
+	var refused *RefusedError
+	return errors.As(err, &unavailable) || errors.As(err, &refused) && refused.unserved()
 }
 
 // refusedAs reports whether err is HQ's refusal with code.
