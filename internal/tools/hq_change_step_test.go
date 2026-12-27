@@ -28,7 +28,8 @@ func recordedStandings(t *testing.T) []string {
 // witness: internal/tools/hq_change_step.go | change := mateEditChange(state, s, in) → change := mateEditChange(state, hq.MateChange{Number: s.Number, Repos: s.Repos}, in)
 // witness: internal/tools/hq_change_step.go | step.Copy, step.Lease = leases[0], true → step.Copy = leases[0]
 // witness: internal/workflow/change_step.go | return c.Next.Mates(hq.NextDescribe) && → return (c.Next == nil || c.Next.Mates(hq.NextDescribe)) &&
-// witness: internal/workflow/change_step.go | (draft == nil || kind == hq.DraftWorking || kind == hq.DraftReady) → (draft == nil || kind == hq.DraftWorking)
+// witness: internal/workflow/change_step.go | !c.Elsewhere.Diverged && c.Next.Mates(hq.NextDescribe) && → !c.Elsewhere.Diverged &&
+// witness: internal/workflow/change_step.go | (draft == nil || kind == hq.DraftWorking) → true
 func TestChangeStep_HCOneStep_EveryAnswerSaysTheSame(t *testing.T) {
 	t.Parallel()
 	const head = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -60,6 +61,10 @@ func TestChangeStep_HCOneStep_EveryAnswerSaysTheSame(t *testing.T) {
 			rows = append(rows, row{name: label, standing: standing, next: next, accepted: accepted})
 		}
 	}
+	review := &hq.ChangeNext{Move: hq.NextReview, Who: hq.NextWho{People: []string{"alice"}}}
+	withDiverged := func(draft string) hq.ChangeStanding {
+		return hq.ChangeStanding{Draft: recordedStanding(t, draft).Draft, Change: recordedStanding(t, "change.sending.diverged").Change}
+	}
 	told := recordedStanding(t, "change.conflict")
 	side := *told.Change
 	side.Notice = "taken"
@@ -72,7 +77,10 @@ func TestChangeStep_HCOneStep_EveryAnswerSaysTheSame(t *testing.T) {
 		row{name: "a failed check", standing: recordedStanding(t, "draft.failed"), next: mateNext(hq.NextDescribe), action: "repair failed Preview"},
 		row{name: "a failed check nobody is asked to repair", standing: recordedStanding(t, "draft.failed"), action: workflow.EditHandedOver},
 		row{name: "a failed check its people decide on", standing: recordedStanding(t, "draft.failed"), next: &hq.ChangeNext{Move: "accept", Who: hq.NextWho{People: []string{"alice"}}}, action: workflow.EditHandedOver},
-		row{name: "a newer Draft whose GitHub branch diverged", standing: hq.ChangeStanding{Draft: recordedStanding(t, "draft.ready").Draft, Change: recordedStanding(t, "change.sending.diverged").Change}, accepted: older, action: "take GitHub's commits"},
+		row{name: "commits on GitHub its Mate brings in", standing: recordedStanding(t, "change.sending.diverged"), next: mateNext(hq.NextDescribe), accepted: head, action: "take GitHub's commits"},
+		row{name: "commits on GitHub its people act on", standing: recordedStanding(t, "change.sending.diverged"), next: review, accepted: head, action: workflow.EditHandedOver},
+		row{name: "a ready Draft beside commits on GitHub", standing: withDiverged("draft.ready"), next: review, accepted: older, action: workflow.EditHandedOver},
+		row{name: "a failed Draft beside commits on GitHub", standing: withDiverged("draft.failed"), next: mateNext(hq.NextDescribe), accepted: older, action: "repair failed Preview"},
 		row{name: "a failed rebuild", standing: recordedStanding(t, "change.rebuild-failed"), next: mateNext(hq.NextDescribe), accepted: head, action: "repair failed Preview"},
 		row{name: "a merging Draft", standing: recordedStanding(t, "draft.accepting.then-merges"), action: workflow.EditAccepting},
 		row{name: "new work on an accepted change", standing: recordedStanding(t, "change.mergeable"), next: mateNext(hq.NextDescribe), accepted: older, action: "describe change"},
@@ -185,7 +193,8 @@ func TestChangeStep_HCStepHead_TheRepositoryWithTheWorkIsThePlace(t *testing.T) 
 func TestChangeStep_HCStepUnread_AnUnreadStateSaysSo(t *testing.T) {
 	t.Parallel()
 	head := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	current := &hq.Change{Number: 7, Branch: "feature", Standing: recordedStanding(t, "change.sending.diverged"), Repos: []hq.ChangeRepo{{Repo: "code", Head: &head}}}
+	current := &hq.Change{Number: 7, Branch: "feature", Standing: recordedStanding(t, "change.sending.diverged"),
+		Next: &hq.ChangeNext{Move: hq.NextDescribe, Who: hq.NextWho{Mate: true, Group: "mate"}}, Repos: []hq.ChangeRepo{{Repo: "code", Head: &head}}}
 	step := workflow.ChangeStep(*editChange(current, "code", func() *hq.MateState { return nil }))
 	if step.Action != workflow.EditUnknown || !strings.Contains(step.Reason, "HQ did not answer") {
 		t.Errorf("step %+v, want unknown while the Mate's state is unread", step)

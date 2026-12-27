@@ -82,10 +82,10 @@ func ChangeStep(c EditChange) EditStep {
 	if draft != nil {
 		kind = draft.Kind
 	}
-	// Commits on GitHub hold the change until a revision with them is accepted:
-	// a newer Draft waits on them as the accepted version does.
-	diverged := side != nil && side.Kind == hq.StandingSending && side.Reason == hq.StandingDiverged && !c.Elsewhere.Diverged &&
-		(draft == nil || kind == hq.DraftWorking || kind == hq.DraftReady)
+	// HQ names the Mate for commits on GitHub it can bring in; a failed Draft
+	// beside them is repaired first.
+	diverged := side != nil && side.Kind == hq.StandingSending && side.Reason == hq.StandingDiverged &&
+		!c.Elsewhere.Diverged && c.Next.Mates(hq.NextDescribe) && (draft == nil || kind == hq.DraftWorking)
 	switch {
 	case c.Head == "":
 		return EditStep{Action: EditUnknown, Reason: "HQ names no head for the change"}
@@ -95,13 +95,13 @@ func ChangeStep(c EditChange) EditStep {
 		return EditStep{Action: EditUnknown, Reason: "HQ did not answer where the change's branch is on GitHub, which holds commits Mate did not put there"}
 	case diverged:
 		s := step(editTakeGitHub)
-		s.GitHub, s.Reason = c.GitHub, kind
+		s.GitHub = c.GitHub
 		s.ReadyToSwitch = kind != hq.DraftWorking
 		return s
 	case kind == hq.DraftWorking:
 		return step(editDescribe)
-	case c.RecipeClashOnly && side.ClashTold():
-		if draft == nil {
+	case c.RecipeClashOnly && (side.ClashTold() || draft.ClashTold()) && !c.Next.HoldsBranch() && !failedPreview(c):
+		if draft == nil || draft.ClashTold() {
 			return handed(editRecipeRepairedByZcp)
 		}
 		return handed(editRecipeClashHeld)
@@ -212,13 +212,9 @@ func (step EditStep) words() (state, do string) {
 				"HQ names no GitHub branch to fetch them from. Tell the person it merges once that branch holds only what Mate published, or that they can drop it"
 		}
 		ref := "refs/remotes/github/" + step.GitHub.Branch
-		held := ""
-		if step.Reason == hq.DraftReady {
-			held = ". If the Draft holds them already, nothing is left until the person accepts it"
-		}
 		return fmt.Sprintf("%s cannot merge, as its branch on GitHub (%q) holds commits Mate did not put there", at, step.GitHub.Branch),
-			fmt.Sprintf("%s, fetch and merge them in (%s). %s. Never push to GitHub: HQ moves its branch once the person accepts the new revision%s",
-				step.in(), step.git("fetch "+step.GitHub.URL+" +refs/heads/"+step.GitHub.Branch+":"+ref, "merge "+ref), step.finish(HandoverCall(step.Copy, step.Branch, "")), held)
+			fmt.Sprintf("%s, fetch and merge them in (%s). %s. Never push to GitHub: HQ moves its branch once the person accepts the new revision",
+				step.in(), step.git("fetch "+step.GitHub.URL+" +refs/heads/"+step.GitHub.Branch+":"+ref, "merge "+ref), step.finish(HandoverCall(step.Copy, step.Branch, "")))
 	case editRepairConflict:
 		handover, kept := HandoverCall(step.Copy, step.Branch, ""), ""
 		if step.KeptAccept {

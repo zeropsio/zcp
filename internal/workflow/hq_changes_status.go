@@ -53,9 +53,7 @@ type HQChangeLine struct {
 }
 
 // ChangeStandingLabels renders the two sides of HQ's standing independently,
-// then next, HQ's one next move on the change, in the words of NextWords. A
-// branch that diverged on GitHub carries none: HQ's wait for GitHub ends only
-// once the Mate takes those commits in, which its step (ChangeStep) says.
+// then next, HQ's one next move on the change, in the words of NextWords.
 func ChangeStandingLabels(standing hq.ChangeStanding, version int, checks string, next *hq.ChangeNext, authorID *string) []string {
 	var labels []string
 	if standing.Draft != nil {
@@ -66,9 +64,6 @@ func ChangeStandingLabels(standing hq.ChangeStanding, version int, checks string
 	}
 	if standing.Change != nil {
 		labels = append(labels, changeStandingLabel("change", standing.Change, checks))
-	}
-	if side := standing.Change; side != nil && side.Kind == hq.StandingSending && side.Reason == hq.StandingDiverged {
-		return labels
 	}
 	if words := NextWords(next, authorID); words != "" {
 		labels = append(labels, words)

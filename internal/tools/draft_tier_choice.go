@@ -237,5 +237,5 @@ func settleTierChoice(ctx context.Context, hqc hq.Client, state hq.MateState, st
 		}
 		return line, err
 	}
-	return "", tierUnsettledError(fmt.Sprintf("no change of this Mate on %q waits for one: HQ reads no accepted change there whose one clash with main is in the recipe repository %q and that it told this Mate to bring main into; nothing changed", branch, hq.RecipeRepo))
+	return "", tierUnsettledError(fmt.Sprintf("no change of this Mate on %q waits for one: HQ reads no change there whose one clash with main is in the recipe repository %q and that it told this Mate to bring main into; nothing changed", branch, hq.RecipeRepo))
 }

@@ -47,6 +47,7 @@ func TestAgentGitTexts_RenderedCommandsRunInTheService(t *testing.T) {
 	conflict := workflow.EditChange{Next: &hq.ChangeNext{Move: hq.NextMergeMain, Who: hq.NextWho{Mate: true, Group: "mate"}}}
 	pushed := workflow.EditChange{PushedByPerson: true}
 	diverged := workflow.EditChange{Standing: hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingSending, Reason: hq.StandingDiverged}},
+		Next:   &hq.ChangeNext{Move: hq.NextDescribe, Who: hq.NextWho{Mate: true, Group: "mate"}},
 		GitHub: workflow.GitHubBranch{URL: "https://github.com/acme/app", Branch: "mate/6-badge"}}
 	app := labApp
 	realignment, _ := divergedWords(hqc, labApp, "appdev", plain, "https://github.com/acme/app", "2026-10-28T10:00:00.000Z", mergeGuidance{known: true})

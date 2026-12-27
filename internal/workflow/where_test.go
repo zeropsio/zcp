@@ -556,7 +556,10 @@ func TestPlanEdit_WHRepair_FailedAcceptAtHead(t *testing.T) {
 // witness: internal/workflow/where.go | const handoverTry = `try=[ → const handoverTry = `pages=[
 // witness: internal/workflow/change_step.go | case c.Next.Mates(hq.NextMergeMain) && !c.Elsewhere.Clash: → case !c.Elsewhere.Clash:
 // witness: internal/workflow/change_step.go | ". It builds again under the person's kept acceptance" → ""
-// witness: internal/workflow/change_step.go | case c.RecipeClashOnly && side.ClashTold(): → case false:
+// witness: internal/workflow/change_step.go | case c.RecipeClashOnly && (side.ClashTold() || draft.ClashTold()) && !c.Next.HoldsBranch() && !failedPreview(c): → case false:
+// witness: internal/workflow/change_step.go | && !c.Next.HoldsBranch() && !failedPreview(c): → && !failedPreview(c):
+// witness: internal/workflow/change_step.go | && !c.Next.HoldsBranch() && !failedPreview(c): → && !c.Next.HoldsBranch():
+// witness: internal/workflow/change_step.go | if draft == nil || draft.ClashTold() { → if draft == nil {
 // witness: internal/workflow/change_step.go | s.KeptAccept = draft == nil → s.KeptAccept = true
 // witness: internal/workflow/change_step.go | side.Kind == hq.StandingConflict: → true:
 func TestPlanEdit_WHConflict_EndsRepairWithDescriptionOfThePushedHead(t *testing.T) {
@@ -573,6 +576,11 @@ func TestPlanEdit_WHConflict_EndsRepairWithDescriptionOfThePushedHead(t *testing
 		standing.Change = &hq.StandingSide{Kind: hq.StandingConflict, Notice: notice}
 		return standing
 	}
+	toldSending := hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingSending, Reason: hq.StandingDiverged, Notice: "taken"}}
+	toldBehindFailed := draftStanding(hq.DraftFailed)
+	toldBehindFailed.Change = toldSending.Change
+	toldDraft := draftStanding(hq.DraftReady)
+	toldDraft.Draft.Notice = "taken"
 	for _, tt := range []struct {
 		name, head, checkout string
 		standing             hq.ChangeStanding
@@ -588,10 +596,20 @@ func TestPlanEdit_WHConflict_EndsRepairWithDescriptionOfThePushedHead(t *testing
 			[]string{"merge origin/main in"}, true},
 		{"told, the recipe repository alone clashing", accepted, accepted, clash("", "taken"), merge, true, editRecipeRepairedByZcp,
 			[]string{"clashes with main only in the recipe repository \"group\"", "zcp merges main in there itself", "Nothing in \"fix-items\" is yours to do", "end your turn"}, true},
+		{"told beside GitHub's own commits, the recipe repository alone clashing", accepted, accepted, toldSending, merge, true, editRecipeRepairedByZcp,
+			[]string{"zcp merges main in there itself"}, true},
 		{"a told recipe clash, its notice's turn over", accepted, accepted, clash("", "taken"), nil, true, editRecipeRepairedByZcp,
+			[]string{"zcp merges main in there itself"}, true},
+		{"a ready Draft told, the recipe repository alone clashing", repaired, repaired, toldDraft, merge, true, editRecipeRepairedByZcp,
+			[]string{"zcp merges main in there itself and hands the change over again"}, true},
+		{"a ready Draft's told recipe clash, its notice's turn over", repaired, repaired, toldDraft, nil, true, editRecipeRepairedByZcp,
 			[]string{"zcp merges main in there itself"}, true},
 		{"the recipe clash behind a newer Draft", repaired, repaired, clash(hq.DraftReady, "taken"), nil, true, editRecipeClashHeld,
 			[]string{"a newer Draft of it waits for the person"}, true},
+		{"a ready Draft's told recipe clash, another change combining it", repaired, repaired, toldDraft, &hq.ChangeNext{Move: "wait-base"}, true, EditHandedOver,
+			[]string{"handed over at aeab739"}, true},
+		{"a failed Draft's repair beside a told recipe clash", repaired, repaired, toldBehindFailed, &hq.ChangeNext{Move: hq.NextDescribe, Who: hq.NextWho{Mate: true, Group: "mate"}}, true, editRepairPreview,
+			[]string{"zerops_check_log"}, false},
 		{"accepted conflict HQ did not tell", accepted, accepted, clash("", ""), nil, false, editConflictWaits,
 			[]string{"HQ does not ask this Mate to repair it", "change nothing on it for the clash"}, true},
 		{"a Merge a clash stopped, main clean since", accepted, accepted, oldClash, nil, false, EditHandedOver,

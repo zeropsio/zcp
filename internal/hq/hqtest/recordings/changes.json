@@ -591,8 +591,8 @@
       "branch": "feature",
       "may": [],
       "next": {
-        "who": null,
-        "move": "wait-mate"
+        "who": "mate",
+        "move": "build-preview"
       },
       "number": 7,
       "previewBuild": {
@@ -632,8 +632,7 @@
       "standing": {
         "draft": {
           "kind": "accepting",
-          "reason": "waiting",
-          "wait": "offline"
+          "reason": "building"
         },
         "change": null
       },
@@ -865,8 +864,8 @@
       "may": [],
       "newerThanAccepted": false,
       "next": {
-        "who": null,
-        "move": "wait-github"
+        "who": "mate",
+        "move": "describe"
       },
       "number": 7,
       "previewBuild": {

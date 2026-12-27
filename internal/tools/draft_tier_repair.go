@@ -35,8 +35,8 @@ import (
 // the plan composed for the tiers it saw and the repair cannot compose: the
 // line names it, as the plan's answer names a tier it could not edit.
 //
-// zcp repairs only an Accepted version whose clash is in the recipe
-// repository alone, and only while its side carries the conflict notice HQ
+// zcp repairs only a handed-over Draft or an Accepted version whose clash is
+// in the recipe repository alone, and only while its side carries the conflict notice HQ
 // keeps when it finds the clash and tells this Mate at once, nobody pressing
 // anything (zeropsio/mate-hq:spec/changes.md, Change standing); a clash HQ did
 // not tell is shown, never repaired.
@@ -44,8 +44,8 @@ import (
 // over again itself with the description HQ holds, read before the push: its
 // own mechanical merge changes no work the words describe, and HQ presses the
 // kept Accept again in that write (A failed build keeps the Accept), so the
-// change builds again. A Draft not yet accepted that clashes, or a clash in a
-// code repository as well, is left as it stands.
+// change builds again; a Draft waits for its Accept again. A clash in a code
+// repository as well is left as it stands.
 func draftTierRepairTurn(ctx context.Context, hqc hq.Client, state hq.MateState, stateDir string) []string {
 	app, err := state.App()
 	if err != nil || app == nil {
@@ -250,8 +250,8 @@ func tierRepairFailures(state *hq.MateState, stateDir string) []string {
 }
 
 // tierRepairDue is whether state holds a change the pass repairs
-// (tierRepairOf): an Accepted version clashing in the recipe repository
-// alone whose side carries HQ's conflict notice.
+// (tierRepairOf): a handed-over Draft or an Accepted version clashing in the
+// recipe repository alone whose side carries HQ's conflict notice.
 func tierRepairDue(state hq.MateState) bool {
 	changes, err := state.Changes(hq.RecipeRepo)
 	if err != nil {
@@ -297,22 +297,19 @@ func RunTierRepair(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.Info
 
 // tierRepairOf is whether the pass repairs c's branch in the recipe
 // repository, which HQ reads in conflict with main, and whether it hands c
-// over again after. Only an Accepted version in conflict (or whose Merge
-// stopped on it), with the recipe repository its only clash, is repaired, and
-// only while its side carries the conflict notice HQ keeps when it finds the
-// clash: a clash HQ did not tell is shown, never repaired. It
-// is handed over again after, unless a newer working Draft is on the branch,
-// which its Mate hands over itself.
+// over again after. A clash in the recipe repository alone is repaired while
+// it is told (ClashTold) and HQ waits for nothing a push would undo
+// (HoldsBranch). It is handed over again after, unless a newer working Draft is
+// on the branch, which its Mate hands over itself.
 func tierRepairOf(c hq.MateChange) (repair, handBack bool) {
-	if c.Recipe() || c.State != hq.ChangeOpen || c.Branch == "" || !recipeClashOnly(c) {
+	if c.Recipe() || c.State != hq.ChangeOpen || c.Branch == "" || !recipeClashOnly(c) || c.Next.HoldsBranch() {
 		return false, false
 	}
 	draft, change := c.Standing.Draft, c.Standing.Change
-	if !change.ClashTold() {
-		return false, false
-	}
 	switch {
-	case draft == nil:
+	case !change.ClashTold() && !draft.ClashTold():
+		return false, false
+	case draft == nil, draft.ClashTold():
 		return true, true
 	case draft.Kind == hq.DraftWorking:
 		return true, false
@@ -348,17 +345,21 @@ func handedOverWords(ctx context.Context, hqc hq.Client, c hq.MateChange) (strin
 }
 
 // handBackLine hands c over again at its heads with merged as its head in
-// the recipe repository, with words, and is what the pass's line adds. It is
-// a repair: the person's kept Accept stands and builds it again. The
-// parts it states are none, which HQ reads as every part of each repository
+// the recipe repository, with words, and is what the pass's line adds. Of an
+// Accepted version it is a repair: the person's kept Accept stands and builds
+// it again; a Draft has none to keep. The parts it states are none, which HQ reads as every part of each repository
 // the change touches: the statement the agent made is not HQ's to answer.
 // Where HQ refuses it, the agent hands the change over again.
 func handBackLine(ctx context.Context, hqc hq.Client, c hq.MateChange, words, merged string) string {
 	heads := c.Heads()
 	heads[hq.RecipeRepo] = merged
-	_, err := hqc.Once().Bounded(hqConnectBound, hqCallTimeout).EditChange(ctx, c.Number, hq.ChangeEdit{Body: &words, ExpectedHeads: heads, Handover: true, Scope: hq.ScopeRepair})
+	scope, again := hq.ScopeRepair, " handoverScope=\"repair\""
+	if c.Standing.Draft != nil {
+		scope, again = "", ""
+	}
+	_, err := hqc.Once().Bounded(hqConnectBound, hqCallTimeout).EditChange(ctx, c.Number, hq.ChangeEdit{Body: &words, ExpectedHeads: heads, Handover: true, Scope: scope})
 	if err != nil {
-		return fmt.Sprintf(". The push ended %s's hand-over, and zcp could not hand it over again (%v): hand it over again now with zerops_workflow action=%q handover=true handoverScope=\"repair\" and its words unchanged", mateChangeName(c), err, actionDescribeChange)
+		return fmt.Sprintf(". The push ended %s's hand-over, and zcp could not hand it over again (%v): hand it over again now with zerops_workflow action=%q handover=true%s and its words unchanged", mateChangeName(c), err, actionDescribeChange, again)
 	}
 	return fmt.Sprintf(", and handed %s over again with its description as it stood: nothing is yours to do", mateChangeName(c))
 }

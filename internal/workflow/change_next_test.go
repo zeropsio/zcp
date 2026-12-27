@@ -1,7 +1,7 @@
 package workflow
 
 import (
-	"strings"
+	"slices"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -41,17 +41,22 @@ func TestNextWords_HCNext_NamesWhomHQNames(t *testing.T) {
 	}
 }
 
-// witness: internal/workflow/hq_changes_status.go | side.Reason == hq.StandingDiverged { → false {
-func TestChangeStandingLabels_HCDiverged_NameNoWaitTheMateEnds(t *testing.T) {
+// witness: internal/workflow/hq_changes_status.go | if words := NextWords(next, authorID); words != "" { → if words := NextWords(next, authorID); words != "" && (standing.Change == nil || standing.Change.Reason != hq.StandingDiverged) {
+func TestChangeStandingLabels_HCDiverged_NameWhomHQNames(t *testing.T) {
 	t.Parallel()
-	wait := &hq.ChangeNext{Move: "wait-github"}
-	labels := func(reason string) string {
-		return strings.Join(ChangeStandingLabels(hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingSending, Reason: reason}}, 1, "", wait, nil), "; ")
-	}
-	if got := labels(hq.StandingDiverged); strings.Contains(got, "next:") {
-		t.Errorf("a diverged branch the Mate takes in waits for nobody: %q", got)
-	}
-	if got := labels(""); !strings.Contains(got, "next: nobody until its branch is on GitHub") {
-		t.Errorf("a branch on its way to GitHub: %q", got)
+	for _, tc := range []struct {
+		reason string
+		next   hq.ChangeNext
+		want   string
+	}{
+		{hq.StandingDiverged, hq.ChangeNext{Move: hq.NextDescribe, Who: hq.NextWho{Mate: true, Group: "mate"}}, "next: this Mate finishes it"},
+		{hq.StandingDiverged, hq.ChangeNext{Move: hq.NextReview, Who: hq.NextWho{People: []string{"ann"}}}, "next: the person its card in Mate names reviews it"},
+		{hq.StandingDiverged, hq.ChangeNext{Move: "wait-mate"}, "next: nobody until this Mate is updated or connected again"},
+		{"", hq.ChangeNext{Move: "wait-github"}, "next: nobody until its branch is on GitHub"},
+	} {
+		standing := hq.ChangeStanding{Change: &hq.StandingSide{Kind: hq.StandingSending, Reason: tc.reason}}
+		if got := ChangeStandingLabels(standing, 1, "", &tc.next, nil); !slices.Contains(got, tc.want) {
+			t.Errorf("reason %q, next %+v: labels %q lack %q", tc.reason, tc.next, got, tc.want)
+		}
 	}
 }

@@ -372,6 +372,10 @@ const (
 	// NextWaitCore waits for Core to judge the change's head and land it by
 	// itself or name who acts.
 	NextWaitCore = "wait-core"
+	// NextWaitBase waits for the change this one stands on or lands with.
+	NextWaitBase = "wait-base"
+	// NextWaitBuild waits for an open build of the change.
+	NextWaitBuild = "wait-build"
 	// NextWaitSetup waits for the setup a recipe change's tiers build to reach
 	// its repository's main, or the change `with` names that carries it.
 	NextWaitSetup = "wait-setup"
@@ -427,6 +431,12 @@ func (n *ChangeNext) Waits(move string) bool {
 	return n != nil && !n.Who.Mate && n.Who.Group == "" && len(n.Who.People) == 0 && n.Move == move
 }
 
+// HoldsBranch is whether HQ waits for something a push to the branch would
+// undo: the change that combines this one, or an open build.
+func (n *ChangeNext) HoldsBranch() bool {
+	return n.Waits(NextWaitBase) || n.Waits(NextWaitBuild)
+}
+
 type StandingSide struct {
 	Kind    string   `json:"kind"`
 	Reason  string   `json:"reason,omitempty"`
@@ -439,7 +449,7 @@ type StandingSide struct {
 	// spec/changes.md, Change standing).
 	With *int `json:"with,omitempty"`
 	// Notice is HQ's receipt of the conflict notice HQ keeps on a conflict or
-	// not-merged side when it finds the clash, or of the failed Preview build's
+	// not-merged side, or on a ready Draft, when it finds the clash, or of the failed Preview build's
 	// notice on a failed side: "waiting" or "taken", "" where none is kept
 	// (zeropsio/mate-hq:spec/changes.md, Change standing). A clash is repaired
 	// only while it carries one: a clash HQ did not tell the Mate is its
@@ -449,10 +459,11 @@ type StandingSide struct {
 
 // ClashTold is whether side is a clash with main HQ told the Mate to bring
 // main into: a conflict side, or one whose Merge stopped (HQ keeps the
-// conflict notice there whatever stopped it), carrying the kept conflict
-// notice. A failed Preview's notice on a failed side tells no clash.
+// conflict notice there whatever stopped it) or whose branch GitHub has yet to
+// get or has its own commits on, or a handed-over Draft,
+// carrying the kept conflict notice. A failed Preview's notice on a failed side tells no clash.
 func (s *StandingSide) ClashTold() bool {
-	return s != nil && s.Notice != "" && (s.Kind == StandingConflict || s.Kind == StandingNotMerged)
+	return s != nil && s.Notice != "" && (s.Kind == StandingConflict || s.Kind == StandingNotMerged || s.Kind == StandingSending || s.Kind == DraftReady)
 }
 
 // The change-side standing kinds zcp acts on

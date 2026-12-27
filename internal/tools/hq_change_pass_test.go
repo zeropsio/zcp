@@ -126,6 +126,8 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 		c.DraftReason, c.DraftBy = hq.DraftPushedByPerson, "bob"
 		return c
 	}
+	peoples := at(&yes, diverged, true)
+	peoples.Next = &hq.ChangeNext{Move: hq.NextReview, Who: hq.NextWho{People: []string{"ann"}}}
 	told := func(step string) *workflow.HQChangeTold {
 		return &workflow.HQChangeTold{State: hq.ChangeOpen, Step: step}
 	}
@@ -163,6 +165,7 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 			never: []string{"push https://github.com", "--force", "rebase origin"}},
 		{name: "diverged on GitHub, with a lease", now: at(&yes, diverged, true), gh: onGitHub, leases: []string{"hqpool-4"}, wantTold: github,
 			want: []string{"`zcp git hqpool-4 fetch https://github.com/acme/shop +refs/heads/mate/6-badge:refs/remotes/github/mate/6-badge && ", "zerops_lease action=sync lease=hqpool-4"}},
+		{name: "diverged on GitHub, HQ naming its people", now: peoples, told: told("handed over"), gh: onGitHub, wantTold: "handed over"},
 		{name: "a person's push through HQ's git", now: byPerson(), told: told("describe change"), wantTold: person,
 			want: []string{"holds a push a person made to it through HQ's git", "`zcp git appsdev fetch origin && zcp git appsdev merge origin/badge`",
 				"`zcp git appsdev push origin badge`", "never rebase or force-push", `action="describe-change" handover=true service="appsdev" branch="badge"`},
@@ -237,7 +240,8 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 }
 
 // changeAt is change #6 on badge as HQ answers it: a Draft, ready or not, or
-// with change the version accepted at its head, whose told clash is the Mate's.
+// with change the version accepted at its head, whose told clash and commits on
+// GitHub are the Mate's.
 func changeAt(ready *bool, change *hq.StandingSide, pushed bool) hq.MateChange {
 	head := "1111111111111111111111111111111111111111"
 	c := hq.MateChange{Number: 6, State: hq.ChangeOpen, Branch: "badge", Standing: hq.ChangeStanding{Change: change}, Repos: []hq.ChangeRepo{{Repo: "appsdev"}}}
@@ -248,6 +252,9 @@ func changeAt(ready *bool, change *hq.StandingSide, pushed bool) hq.MateChange {
 		c.AcceptedVersion, c.Repos[0].AcceptedHead = 1, &head
 		if change.ClashTold() {
 			c.Next = &hq.ChangeNext{Move: hq.NextMergeMain, Who: hq.NextWho{Mate: true, Group: "mate"}}
+		}
+		if divergedSide(change) {
+			c.Next = &hq.ChangeNext{Move: hq.NextDescribe, Who: hq.NextWho{Mate: true, Group: "mate"}}
 		}
 	}
 	if ready != nil {
