@@ -188,6 +188,9 @@ func prodOpsTranslateErr(err error, state *launchState) error {
 	if err == nil {
 		return nil
 	}
+	if platform.IsTransient(err) || platform.IsUncertain(err) {
+		return err
+	}
 	if strings.Contains(strings.ToLower(err.Error()), "not found") {
 		return platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,

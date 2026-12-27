@@ -541,9 +541,9 @@ func TestIsTransient(t *testing.T) {
 	}
 }
 
-// TestIsTransient_GatewayAnswers: a gateway in front of the API answers 5xx
-// with an HTML page, not the platform's JSON error. Whatever the body, a read
-// that got a 5xx is worth sending again; a JSON 4xx is not. A write that got a
+// TestIsTransient_GatewayAnswers: a gateway in front of the API answers 5xx or
+// 404 with an HTML page, not the platform's JSON error. A read that got one is
+// worth sending again; a JSON 4xx that names its reason is not. A write that got a
 // 5xx is uncertain, not transient (E16).
 func TestIsTransient_GatewayAnswers(t *testing.T) {
 	t.Parallel()
@@ -557,6 +557,9 @@ func TestIsTransient_GatewayAnswers(t *testing.T) {
 		{"502 HTML", http.StatusBadGateway, "text/html", "<html><body>Bad Gateway</body></html>", true},
 		{"503 HTML", http.StatusServiceUnavailable, "text/html", "<html>Service Unavailable</html>", true},
 		{"504 empty", http.StatusGatewayTimeout, "text/plain", "", true},
+		{"404 HTML", http.StatusNotFound, "text/html", "<html>404</html>", true},
+		{"404 empty", http.StatusNotFound, "text/plain", "", true},
+		{"404 JSON", http.StatusNotFound, "application/json", `{"error":{"code":"projectNotFound","message":"not found"}}`, false},
 		{"500 JSON", http.StatusInternalServerError, "application/json", `{"error":{"code":"internalServerError","message":"boom"}}`, true},
 		{"422 JSON", http.StatusUnprocessableEntity, "application/json", `{"error":{"code":"projectImportInvalidYaml","message":"invalid yaml"}}`, false},
 	}

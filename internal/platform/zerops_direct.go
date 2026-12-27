@@ -103,8 +103,8 @@ func (z *ZeropsClient) directGet(ctx context.Context, u, entity string) ([]byte,
 			pe := withCause(NewPlatformError(ErrAPIError,
 				fmt.Sprintf("%s: malformed %d response", entity, status),
 				"Retry; if it persists the platform API changed — report it"), err)
-			// A gateway's 5xx page in front of the API: the platform's side.
-			pe.serverSide = status >= http.StatusInternalServerError
+			// A gateway's page in front of the API: the platform's side.
+			pe.serverSide = unnamedAnswer(status)
 			return nil, pe
 		}
 		apiErrResp.Error.HttpStatusCode = status

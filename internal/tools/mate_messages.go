@@ -512,7 +512,10 @@ func peersFailure(err error, undone string) string {
 // sendRefusal is HQ's no to a message in words that say what to do.
 func sendRefusal(err error) string {
 	if hq.IsUnavailable(err) {
-		return "HQ did not answer, so the message may not have been sent. Try once more; if HQ still does not answer, tell your owner."
+		if hqNotReached(err) {
+			return "HQ did not answer, so the message was not sent. Try once more; if HQ still does not answer, tell your owner."
+		}
+		return "HQ did not confirm the message, so it may have reached the Mate. Do not send it again; tell your owner. If it did, the answer comes back here as a new message."
 	}
 	var refused *hq.RefusedError
 	if !errors.As(err, &refused) {

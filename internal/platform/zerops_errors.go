@@ -45,9 +45,8 @@ func mapSDKError(err error, entityType string) error {
 
 	pe := withCause(NewPlatformError(ErrAPIError, errStr, ""), err)
 	// A non-JSON answer reaches here as the SDK's "<status line>: <body>" —
-	// a gateway's 502/503/504 page among them. A 5xx is the platform's side
-	// whatever its body (IsTransient).
-	if code := leadingStatus(errStr); code >= http.StatusInternalServerError {
+	// a gateway's 404/502/503/504 page among them (IsTransient).
+	if unnamedAnswer(leadingStatus(errStr)) {
 		pe.serverSide = true
 	}
 	return pe
@@ -73,13 +72,13 @@ func mapWriteError(err error, entityType, op, object string) error {
 }
 
 // writeSettled reports a write's failure that settles whether it was done:
-// Zerops refused it (a 4xx, 429 among them, JSON or not), or the request
-// never left (no connection, no address).
+// Zerops refused it (a 4xx, 429 among them, JSON or not, but no unnamed 404),
+// or the request never left (no connection, no address).
 func writeSettled(err error, pe *PlatformError) bool {
 	if pe.APICode != "" && !pe.serverSide {
 		return true
 	}
-	if code := leadingStatus(err.Error()); code >= http.StatusBadRequest && code < http.StatusInternalServerError {
+	if code := leadingStatus(err.Error()); code >= http.StatusBadRequest && code != http.StatusNotFound && code < http.StatusInternalServerError {
 		return true
 	}
 	var dnsErr *net.DNSError
@@ -91,6 +90,12 @@ func writeSettled(err error, pe *PlatformError) bool {
 		return op.Op == "dial"
 	}
 	return false
+}
+
+// unnamedAnswer reports a status that, without the platform's JSON error,
+// says nothing of what was asked: a 5xx, or the 404 of a gateway.
+func unnamedAnswer(status int) bool {
+	return status >= http.StatusInternalServerError || status == http.StatusNotFound
 }
 
 // leadingStatus reads the HTTP status the SDK's non-JSON error starts with

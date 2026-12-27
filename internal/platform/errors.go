@@ -209,7 +209,8 @@ type PlatformError struct {
 }
 
 // IsTransient reports an error worth sending the same call again for: the
-// network, a timeout, the rate limit, or the platform's own 5xx. A call the
+// network, a timeout, the rate limit, the platform's own 5xx, or a 404 that
+// names nothing missing. A call the
 // platform refused for what it carried (a 4xx), or for the key it came with,
 // is not: a retry only repeats the answer.
 func IsTransient(err error) bool {

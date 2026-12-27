@@ -55,7 +55,7 @@ func TestTA06_MapAPIError_PreservesMetaAcrossAllBranches(t *testing.T) {
 		{"403_permission", http.StatusForbidden, "noAccess", "", ErrPermissionDenied},
 		{"404_process", http.StatusNotFound, "processNotFound", "process", ErrProcessNotFound},
 		// A 404 whose meta names fields is a refused input (E13), so it
-		// routes as an API error; a bare 404 stays SERVICE_NOT_FOUND.
+		// routes as an API error; one with a named code alone is SERVICE_NOT_FOUND.
 		{"404_service", http.StatusNotFound, "serviceNotFound", "service", ErrAPIError},
 		{"429_rate_limited", http.StatusTooManyRequests, "rateLimited", "", ErrAPIRateLimited},
 		{"500_server", 500, "internalError", "", ErrAPIError},

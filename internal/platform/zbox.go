@@ -90,7 +90,7 @@ func (z *ZeropsClient) MintBoxAccess(ctx context.Context, serviceID string) (Box
 		if err := json.Unmarshal(raw, &apiErrResp); err != nil {
 			pe := NewPlatformError(ErrAPIError, fmt.Sprintf("mint box access: malformed %d answer", status),
 				"Retry; if it persists the platform API changed — report it")
-			pe.serverSide = status >= http.StatusInternalServerError
+			pe.serverSide = unnamedAnswer(status)
 			return BoxAccess{}, pe
 		}
 		apiErrResp.Error.HttpStatusCode = status

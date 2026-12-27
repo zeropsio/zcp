@@ -8,6 +8,7 @@ import (
 	"github.com/zeropsio/zerops-go/apiError"
 )
 
+// witness: internal/platform/zerops_errors.go | code != http.StatusNotFound && code < http.StatusInternalServerError → code < http.StatusInternalServerError
 // witness: internal/platform/zerops_errors.go | if len(meta) == 0 && !strings.HasSuffix(errCode, "NotFound") { → if false {
 func TestMapAPIError_E20_OnlyANamedNotFoundIsGone(t *testing.T) {
 	t.Parallel()
@@ -33,6 +34,10 @@ func TestMapAPIError_E20_OnlyANamedNotFoundIsGone(t *testing.T) {
 			}
 			if unread && pe.Suggestion != unnamed404Suggestion {
 				t.Errorf("suggestion %q does not say it could not be checked", pe.Suggestion)
+			}
+			page := errors.New("404 Not Found: <html>")
+			if !IsTransient(mapSDKError(page, tc.entity)) || !IsUncertain(mapWriteError(page, tc.entity, "stop it", "it")) {
+				t.Error("a gateway's 404 page reads as the platform's answer")
 			}
 			if IsUncertain(mapWriteError(answer, tc.entity, "stop it", "it")) != unread {
 				t.Errorf("a write answered %q: uncertain = %v, want %v", tc.code, !unread, unread)

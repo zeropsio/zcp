@@ -442,7 +442,7 @@ func appVersionAnswerError(status int, raw []byte) error {
 		pe := withCause(NewPlatformError(ErrAPIError,
 			fmt.Sprintf("appVersion: malformed %d response", status),
 			"Retry; if it persists the platform API changed — report it"), err)
-		pe.serverSide = status >= http.StatusInternalServerError
+		pe.serverSide = unnamedAnswer(status)
 		return pe
 	}
 	apiErrResp.Error.HttpStatusCode = status
