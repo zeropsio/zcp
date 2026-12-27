@@ -275,8 +275,8 @@ func pushMadeBuild(ctx context.Context, client platform.Client, deploy *DeployRe
 	if !isSSHBuildTriggered(output) {
 		return false
 	}
-	versions, err := client.ListServiceAppVersions(ctx, deploy.TargetServiceID)
-	return err == nil && buildAppeared(deployBuild(versions, deploy))
+	build, err := selectBuild(ctx, client, deploy.buildQuery())
+	return err == nil && buildAppeared(build)
 }
 
 // isolatedZcliEnv gives one zcli run zcp's key and a data file of its own.

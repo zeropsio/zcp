@@ -46,24 +46,8 @@ type IntegrationPush struct {
 	Seen    func(versionID string)
 }
 
-// WatchIntegrationBuild discovers the integration-triggered build on the
-// build target (a new appVersion created at-or-after push.At) and follows
-// it to a terminal status — the L1 monitoring primitive
-// (spec-git-delivery-target §6.1): in repo delivery the PUSH is the
-// deploy, so it gets the same synchronous treatment ZCP's own deploys
-// have (the old PUSHED-and-walk-away left watching to agent memory).
-// No answer names the build's id up front, so the service's direct
-// (lag-free) version list is read, as PollBuild reads it: within
-// BuildWatchDiscoverBudget for the build to appear, then
-// BuildWatchFollowBudget for it to end.
-//
-// Timestamp comparison is parse-compare, never lexicographic (the
-// logfetcher invariant — RFC3339 fractional precision varies).
-//
-// A push whose build is known already (push.BuildID) follows that one, also
-// when a newer one replaced it since.
-//
-// onProgress (nilable) hears each answer that is not final, after it.
+// WatchIntegrationBuild waits for the integration's build to appear, then
+// follows that version by ID. Each wait has its own budget.
 func WatchIntegrationBuild(
 	ctx context.Context,
 	client platform.Client,
@@ -72,25 +56,23 @@ func WatchIntegrationBuild(
 	onProgress ProgressCallback,
 ) (IntegrationBuildResult, error) {
 	res := IntegrationBuildResult{}
+	query := buildQuery{ServiceID: serviceID, BuildID: push.BuildID, PushedAt: push.At}
 	read := func(ctx context.Context) (*platform.AppVersionEvent, bool, error) {
-		versions, err := client.ListServiceAppVersions(ctx, serviceID)
+		ev, err := selectBuild(ctx, client, query)
 		if err != nil {
 			return res.Event, false, err
 		}
 		if res.Event == nil {
-			ev := namedBuild(versions, push.BuildID)
-			if push.BuildID == "" {
-				ev = firstBuildSince(versions, serviceID, push.At)
+			if ev == nil {
+				return nil, false, nil
 			}
-			if ev != nil && push.Seen != nil {
+			query.BuildID = ev.ID
+			if push.Seen != nil {
 				push.Seen(ev.ID)
 			}
-			if ev != nil {
-				tellBuildStarted(ctx, client, ev)
-			}
-			return ev, ev != nil, nil
+			tellBuildStarted(ctx, client, ev)
+			return ev, true, nil
 		}
-		ev := namedBuild(versions, res.Event.ID)
 		if ev == nil {
 			ev = res.Event
 		}
@@ -133,32 +115,4 @@ func WatchIntegrationBuild(
 		return res, nil
 	}
 	return res, err
-}
-
-// firstBuildSince returns the appVersion event for serviceID created first
-// at-or-after pushedAt (parse-compare): a later one is another push's.
-func firstBuildSince(events []platform.AppVersionEvent, serviceID string, pushedAt time.Time) *platform.AppVersionEvent {
-	since := pushedAt.Truncate(time.Second) // Zerops writes created in whole seconds
-	var first *platform.AppVersionEvent
-	var firstAt time.Time
-	for i := range events {
-		ev := &events[i]
-		if ev.ServiceStackID != serviceID {
-			continue
-		}
-		created, err := time.Parse(time.RFC3339Nano, ev.Created)
-		if err != nil {
-			if created, err = time.Parse(time.RFC3339, ev.Created); err != nil {
-				continue
-			}
-		}
-		if created.Before(since) {
-			continue
-		}
-		if first == nil || created.Before(firstAt) {
-			first = ev
-			firstAt = created
-		}
-	}
-	return first
 }

@@ -678,9 +678,9 @@ func TestPollProcess_PublicFunction(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/progress.go | if versions[i].Sequence < deploy.buildFrom { → if versions[i].Sequence < 0 {
-// witness: internal/ops/progress.go | versions[i].Sequence < own.Sequence) → versions[i].Sequence > own.Sequence)
-// witness: internal/ops/progress.go | if own == nil || buildAppeared(&versions[i]) && ( → if own == nil || (
+// witness: internal/ops/progress.go | v.Sequence < query.FromSequence → v.Sequence < 0
+// witness: internal/ops/progress.go | return v.Sequence < own.Sequence → return v.Sequence > own.Sequence
+// witness: internal/ops/progress.go | buildAppeared(v) != buildAppeared(own) { → buildAppeared(v) && !buildAppeared(own) {
 func TestPollBuild_BWOwn_OlderActiveVersion_NotTheDeploysBuild(t *testing.T) {
 	t.Parallel()
 

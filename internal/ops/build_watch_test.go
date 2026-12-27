@@ -80,7 +80,40 @@ func TestWatchIntegrationBuild_Table(t *testing.T) {
 	})
 }
 
-// witness: internal/ops/build_watch.go | pushedAt.Truncate(time.Second) → pushedAt
+// witness: internal/ops/progress.go | if !created.Equal(firstAt) { → if !firstAt.IsZero() {
+func TestSelectBuild_BWSameSecond_BothWaitsFollowTheFirstBuild(t *testing.T) {
+	t.Parallel()
+	client := platform.NewMock().WithServiceAppVersions("svc-1", []platform.AppVersionEvent{
+		{ID: "later", ServiceStackID: "svc-1", Sequence: 2, Created: "2026-06-10T12:00:00Z", Status: platform.AppVersionStatusActive.Status()},
+		{ID: "ours", ServiceStackID: "svc-1", Sequence: 1, Created: "2026-06-10T12:00:00Z", Status: platform.BuildStatusBuildFailed.Status()},
+	})
+	push := IntegrationPush{At: time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)}
+	watch, err := WatchIntegrationBuild(t.Context(), client, "svc-1", push, nil)
+	if err != nil || watch.Event == nil {
+		t.Fatalf("integration watch = %+v, %v", watch, err)
+	}
+	build, err := PollBuild(t.Context(), client, &DeployResult{TargetServiceID: "svc-1", buildFrom: 1}, nil)
+	if err != nil || build == nil {
+		t.Fatalf("deploy build = %+v, %v", build, err)
+	}
+	if watch.Event.ID != "ours" || build.ID != "ours" || !watch.Event.Status.Is(platform.BuildStatusBuildFailed) || !build.Status.Is(platform.BuildStatusBuildFailed) {
+		t.Fatalf("integration = %d %s, deploy = %d %s, want 1 BUILD_FAILED for both", watch.Event.Sequence, watch.Event.Status, build.Sequence, build.Status)
+	}
+}
+
+// witness: internal/ops/progress.go | if firstAt.IsZero() && buildAppeared(v) → if buildAppeared(v)
+func TestWatchIntegrationBuild_BWOwnPush_APushStillUploadingKeepsItsBuild(t *testing.T) {
+	t.Parallel()
+	pushedAt := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	later := platform.AppVersionEvent{ID: "later", ServiceStackID: "svc-1", Sequence: 2, Created: "2026-06-10T12:00:20Z", Status: platform.AppVersionStatusActive.Status()}
+	ours := platform.AppVersionEvent{ID: "ours", ServiceStackID: "svc-1", Sequence: 1, Created: "2026-06-10T12:00:10Z", Status: platform.AppVersionStatusUploading.Status()}
+	build, err := selectBuild(t.Context(), platform.NewMock().WithServiceAppVersions("svc-1", []platform.AppVersionEvent{later, ours}), buildQuery{ServiceID: "svc-1", PushedAt: pushedAt})
+	if err != nil || build == nil || build.ID != "ours" {
+		t.Fatalf("build = %+v, %v, want the one first created, still uploading", build, err)
+	}
+}
+
+// witness: internal/ops/progress.go | query.PushedAt.Truncate(time.Second) → query.PushedAt
 func TestWatchIntegrationBuild_BWWatch_ReadsTheDirectListByTheWait(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

@@ -302,7 +302,7 @@ func TestKeptCall_PFKeptBack_AnAppVersionPutUpAgainIsFollowedNotAskedForAgain(t 
 }
 
 // witness: internal/tools/deploy_git_push.go | ops.IntegrationPush{At: steps.PushedAt, BuildID: steps.Builds[buildHost], → ops.IntegrationPush{At: steps.PushedAt,
-// witness: internal/ops/build_watch.go | created.Before(firstAt) → created.After(firstAt)
+// witness: internal/ops/progress.go | created.Before(firstAt) → created.After(firstAt)
 func TestKeptCall_PFKeptPush_ATakenUpGitPushFollowsItsOwnBuild(t *testing.T) {
 	t.Parallel()
 	pushed := time.Now().Add(-time.Minute)

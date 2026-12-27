@@ -9,14 +9,14 @@ import (
 )
 
 // witness: internal/ops/preview_hold.go | path := filepath.Join(dir, strconv.Itoa(number)+"-"+strings.ReplaceAll(holder, string(filepath.Separator), "_")) → path := filepath.Join(dir, strconv.Itoa(number)+"-hold")
-// witness: internal/ops/preview_hold.go | err == nil && now.Before(until) { → err == nil && !until.IsZero() {
+// witness: internal/ops/preview_hold.go | !now.Before(until) → until.IsZero()
 func TestPreviewHold_RBHold_EachRunHoldsUntilItsReleaseOrDeadline(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	now := time.Now()
 	held := func(number int, at time.Time) bool {
 		var got bool
-		if err := PreviewUnheld(dir, number, at, func(h bool) { got = h }); err != nil {
+		if err := PreviewUnheld(dir, at, func(held map[int]bool) { got = held[number] }); err != nil {
 			t.Fatal(err)
 		}
 		return got
@@ -45,8 +45,7 @@ func TestPreviewHold_RBHold_EachRunHoldsUntilItsReleaseOrDeadline(t *testing.T) 
 	}
 }
 
-// witness: internal/ops/preview_hold.go | 	prunePreviewHolds(dir, now) → 	_ = now
-// witness: internal/ops/preview_hold.go | if err != nil || !now.Before(until) || strings.HasSuffix(path, ".tmp") { → if err != nil || until.IsZero() || strings.HasSuffix(path, ".tmp") {
+// witness: internal/ops/preview_hold.go | 			_ = os.Remove(path) → 			_ = os.Remove(path + ".tmp")
 func TestPreviewHold_RBHoldPrune_ExpiredAndLeftoverHoldsAreRemoved(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -64,7 +63,7 @@ func TestPreviewHold_RBHoldPrune_ExpiredAndLeftoverHoldsAreRemoved(t *testing.T)
 	if _, err := HoldPreview(dir, 7, "build-1", now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if err := PreviewUnheld(dir, 9, now, func(bool) {}); err != nil {
+	if err := PreviewUnheld(dir, now, func(map[int]bool) {}); err != nil {
 		t.Fatal(err)
 	}
 	entries, _ := os.ReadDir(holds)

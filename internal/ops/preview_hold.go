@@ -14,11 +14,8 @@ import (
 // build), holding its deadline (docs/spec-mate.md §2.8a.6).
 const previewHolds = "preview-holds"
 
-// HoldPreview keeps the previews of change number from the preview pass's
-// stop and delete until release or until, whichever comes first: a run that
-// dies holds nothing past its deadline. It waits for a stop or delete the
-// pass is asking (PreviewUnheld), so once it returns, Zerops lists that
-// process on the service.
+// HoldPreview protects a change's previews from stops and deletes until release or the deadline.
+// It waits for requests in PreviewUnheld so the build can see their processes on the service.
 func HoldPreview(stateDir string, number int, holder string, until time.Time) (func(), error) {
 	dir := filepath.Join(stateDir, previewHolds)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -40,11 +37,9 @@ func HoldPreview(stateDir string, number int, holder string, until time.Time) (f
 	return func() { _ = os.Remove(path) }, nil
 }
 
-// PreviewUnheld runs act with whether a run holds change number's previews at
-// now, and no run can take a hold until act returns: the preview pass decides
-// and asks a stop or delete in act, so a run never reads a service the pass
-// is about to stop from an older read of the Mate's state.
-func PreviewUnheld(stateDir string, number int, now time.Time, act func(held bool)) error {
+// PreviewUnheld keeps builds from taking holds while act checks changes and sends requests in parallel.
+// The caller waits for the resulting processes after act returns.
+func PreviewUnheld(stateDir string, now time.Time, act func(held map[int]bool)) error {
 	dir := filepath.Join(stateDir, previewHolds)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("read preview holds: %w", err)
@@ -54,46 +49,34 @@ func PreviewUnheld(stateDir string, number int, now time.Time, act func(held boo
 		return fmt.Errorf("read preview holds: %w", err)
 	}
 	defer unlock()
-	prunePreviewHolds(dir, now)
-	act(previewHeld(dir, number, now))
-	return nil
-}
-
-// prunePreviewHolds removes every hold whose deadline passed or that names
-// none, of any change: a run that died, or a holder zcp no longer has, left
-// it, and nothing reads it as held again. It runs under the holds' lock, so
-// no hold is being written.
-func prunePreviewHolds(dir string, now time.Time) {
-	entries, _ := os.ReadDir(dir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Errorf("read preview holds: %w", err)
+	}
+	held := make(map[int]bool)
 	for _, entry := range entries {
 		if entry.IsDir() || entry.Name() == ".lock" {
 			continue
 		}
 		path := filepath.Join(dir, entry.Name())
 		body, err := os.ReadFile(path)
-		if err != nil {
+		if os.IsNotExist(err) {
+			// A build can release its hold without the lock.
 			continue
+		}
+		if err != nil {
+			return fmt.Errorf("read preview holds: %w", err)
 		}
 		until, err := time.Parse(time.RFC3339, strings.TrimSpace(string(body)))
 		if err != nil || !now.Before(until) || strings.HasSuffix(path, ".tmp") {
 			_ = os.Remove(path)
-		}
-	}
-}
-
-func previewHeld(dir string, number int, now time.Time) bool {
-	paths, _ := filepath.Glob(filepath.Join(dir, strconv.Itoa(number)+"-*"))
-	for _, path := range paths {
-		if strings.HasSuffix(path, ".tmp") {
 			continue
 		}
-		body, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		if until, err := time.Parse(time.RFC3339, strings.TrimSpace(string(body))); err == nil && now.Before(until) {
-			return true
+		prefix, _, ok := strings.Cut(entry.Name(), "-")
+		if number, err := strconv.Atoi(prefix); ok && err == nil {
+			held[number] = true
 		}
 	}
-	return false
+	act(held)
+	return nil
 }

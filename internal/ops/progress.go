@@ -234,15 +234,8 @@ func PollProcess(
 	return pollProcess(ctx, client, processID, onProgress, processWait)
 }
 
-// PollBuild follows the build a deploy started until it ends: the target's
-// first app version from the deploy's buildFrom on (deployBuild), read
-// from the service's direct (non-search) list. A version older than the
-// deploy — the previous ACTIVE one above all — is never its build, so a
-// search that has not yet indexed the new version cannot pass the old one off
-// as deployed (docs/spec-workflows.md §3.6).
-// A wait that gives up — its time, or ctx ending — returns its error beside
-// the build it was following (nil while none showed), so the caller can name it.
-// onProgress may be nil (no notifications sent).
+// PollBuild follows the version that selectBuild identifies until the build ends.
+// If the wait ends early, it returns the last build it saw alongside the error.
 func PollBuild(
 	ctx context.Context,
 	client platform.Client,
@@ -309,11 +302,10 @@ func pollBuildFollowing(
 	told := ""
 	var seen *platform.AppVersionEvent
 	read := func(ctx context.Context) (*platform.AppVersionEvent, bool, error) {
-		versions, err := client.ListServiceAppVersions(ctx, serviceStackID)
+		build, err := selectBuild(ctx, client, deploy.buildQuery())
 		if err != nil {
 			return nil, false, fmt.Errorf("poll build for service %s: %w", serviceStackID, err)
 		}
-		build := deployBuild(versions, deploy)
 		seen = build
 		if buildAppeared(build) {
 			if deploy.buildSeen != nil && build.ID != told {
@@ -375,27 +367,65 @@ func buildEndedAt(build *platform.AppVersionEvent) string {
 	return at
 }
 
-// deployBuild is the deploy's build among a service's versions: the one its
-// record names, else the first past its upload from buildFrom on, because a
-// later one is another deploy's; nil while none is listed. One a newer version
-// replaced since landed (namedBuild).
-func deployBuild(versions []platform.AppVersionEvent, deploy *DeployResult) *platform.AppVersionEvent {
-	if deploy.buildID != "" {
-		return namedBuild(versions, deploy.buildID)
+// buildQuery identifies a push by its recorded version or by the earliest
+// version it could have made. Integrations supply a time, zcli a sequence.
+type buildQuery struct {
+	ServiceID, BuildID string
+	FromSequence       int
+	PushedAt           time.Time
+}
+
+func (d *DeployResult) buildQuery() buildQuery {
+	return buildQuery{ServiceID: d.TargetServiceID, BuildID: d.buildID, FromSequence: d.buildFrom}
+}
+
+// selectBuild reads the recorded version or discovers the first eligible build
+// on the service's direct list. If the recorded version is missing, it returns nil.
+func selectBuild(ctx context.Context, client platform.Client, query buildQuery) (*platform.AppVersionEvent, error) {
+	versions, err := client.ListServiceAppVersions(ctx, query.ServiceID)
+	if err != nil {
+		return nil, err
 	}
+	if query.BuildID != "" {
+		return namedBuild(versions, query.BuildID), nil
+	}
+	since := query.PushedAt.Truncate(time.Second) // Zerops records creation in whole seconds.
 	var own *platform.AppVersionEvent
+	var firstAt time.Time
 	for i := range versions {
-		if versions[i].Sequence < deploy.buildFrom {
+		v := &versions[i]
+		if v.ServiceStackID != query.ServiceID || v.Sequence < query.FromSequence {
 			continue
 		}
-		if own == nil || buildAppeared(&versions[i]) && (!buildAppeared(own) || versions[i].Sequence < own.Sequence) {
-			own = &versions[i]
+		var created time.Time
+		if !since.IsZero() {
+			created, err = time.Parse(time.RFC3339Nano, v.Created)
+			if err != nil || created.Before(since) {
+				continue
+			}
+		}
+		if own == nil || earlierBuild(v, created, own, firstAt) {
+			own, firstAt = v, created
 		}
 	}
 	if own == nil {
-		return nil
+		return nil, nil //nolint:nilnil // no build of this push is listed yet
 	}
-	return namedBuild(versions, own.ID)
+	return namedBuild(versions, own.ID), nil
+}
+
+// earlierBuild reports whether v precedes own. A zcli deploy's versions carry no
+// time: one of them past its upload goes before one still uploading, which an
+// earlier push may have left. A version found by time may still be uploading
+// while a later push's builds, so there the first created stays first.
+func earlierBuild(v *platform.AppVersionEvent, created time.Time, own *platform.AppVersionEvent, firstAt time.Time) bool {
+	if firstAt.IsZero() && buildAppeared(v) != buildAppeared(own) {
+		return buildAppeared(v)
+	}
+	if !created.Equal(firstAt) {
+		return created.Before(firstAt)
+	}
+	return v.Sequence < own.Sequence
 }
 
 // namedBuild is the version id among a service's versions, nil while it is not
