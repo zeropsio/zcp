@@ -2,7 +2,6 @@ package bundle
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -155,10 +154,8 @@ func unreadEntry(body, host string) error {
 	if services, ok := tierServices(body); ok && serviceIndex(services, host) == serviceAbsent {
 		return nil
 	}
-	return fmt.Errorf("%s's entry does not start with a `- hostname:` line, which the edit needs — edit it by hand", host)
+	return fmt.Errorf("%s's entry is not written as a `- ` line with its fields two columns after it, which the edit needs — edit it by hand", host)
 }
-
-var hostnameLine = regexp.MustCompile(`^\s*- hostname:\s*["']?[^\s"'#]+["']?(?:\s+#.*)?\s*$`)
 
 // opensBlock reports whether line is key's own line with its block under it.
 func opensBlock(line, key string) bool {

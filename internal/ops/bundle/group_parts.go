@@ -68,11 +68,15 @@ func serviceRanges(lines []string) []serviceRange {
 		if item.Kind != yaml.MappingNode || len(item.Content) < 2 || start < 0 || start >= len(lines) {
 			continue
 		}
-		name := item.Content[1]
-		if name.ShortTag() != "!!str" || !hostnameLine.MatchString(lines[start]) {
+		// The edits write an entry's fields two columns after its dash.
+		dash := indentOf(lines[start])
+		if !strings.HasPrefix(lines[start][dash:], "- ") || item.Content[0].Column != dash+3 {
 			continue
 		}
-		dash := indentOf(lines[start])
+		name := entryHostname(item)
+		if name == "" {
+			continue
+		}
 		end := start + 1
 		for i := start + 1; i < len(lines); i++ {
 			if strings.TrimSpace(lines[i]) == "" || isComment(lines[i]) && indentOf(lines[i]) <= dash {
@@ -83,9 +87,21 @@ func serviceRanges(lines []string) []serviceRange {
 			}
 			end = i + 1
 		}
-		entries = append(entries, serviceRange{name.Value, index, start, end})
+		entries = append(entries, serviceRange{name, index, start, end})
 	}
 	return entries
+}
+
+const hostnameField = "hostname"
+
+// entryHostname is the hostname a services item names, "" for none.
+func entryHostname(item *yaml.Node) string {
+	for at := 0; at+1 < len(item.Content); at += 2 {
+		if key, value := item.Content[at], item.Content[at+1]; key.Value == hostnameField && value.ShortTag() == "!!str" {
+			return value.Value
+		}
+	}
+	return ""
 }
 
 func hostEntryRange(lines []string, host string) (int, int) {
@@ -198,6 +214,12 @@ func leadingComments(lines []string, start int) int {
 func TierListsService(body, host string) bool {
 	services, ok := tierServices(body)
 	return ok && serviceIndex(services, host) != serviceAbsent
+}
+
+// TierParses reports whether a tier file reads as YAML with a services list.
+func TierParses(body string) bool {
+	_, ok := tierServices(body)
+	return ok
 }
 
 // TierListsPool reports whether body lists host as a Swarm pool that builds

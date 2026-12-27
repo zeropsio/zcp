@@ -436,7 +436,7 @@ func TestPlanRecipeService_NPCallers_ANewPartsCallersGainTheValuesThatReachIt(t 
 		{name: "a comment after its vault", production: tierEntry("app", "nodejs@22", shopRepo, "app") + "    vault: # its own\n      GREETING: hello\n",
 			wantProduction: map[string]string{"GREETING": "hello", "API_HOST": "http://api:8080"}, wantEdit: "4 — Small Production: adds api, gives app API_HOST"},
 		{name: "its type before its hostname", production: "  - type: nodejs@22\n    hostname: app\n    buildFromGit: " + shopRepo + "\n    zeropsSetup: app\n    priority: 0\n",
-			wantEdit: "4 — Small Production: adds api", wantUnwired: true},
+			wantProduction: map[string]string{"API_HOST": "http://api:8080"}, wantEdit: "4 — Small Production: adds api, gives app API_HOST"},
 		{name: "an inline vault", production: tierEntry("app", "nodejs@22", shopRepo, "app") + "    vault: {GREETING: hello}\n",
 			wantProduction: map[string]string{"GREETING": "hello"}, wantEdit: "4 — Small Production: adds api", wantUnwired: true},
 	} {

@@ -70,7 +70,7 @@ func newLandedRecipeLab(t *testing.T) *hqLab {
 }
 
 // witness: internal/tools/hq_recipe_links.go | outcome, proposed := recipeWithAccess(ctx, comp, outcome) → proposed := false
-// witness: internal/tools/hq_recipe_access.go | name := tierHostname(tierHosts, file.Path, o.host) → name := o.host
+// witness: internal/tools/hq_recipe_access.go | composed := tierHostname(tierHosts, file.Path, o.host) → composed := o.host
 func TestGroupRecipe_NPAccessLater_APartClosedLaterIsClosedInEveryTier(t *testing.T) {
 	t.Parallel()
 	lab := newLandedRecipeLab(t)
@@ -108,7 +108,7 @@ func TestGroupRecipe_NPAccessLater_APartClosedLaterIsClosedInEveryTier(t *testin
 // A person who closes the proposal is not asked again; the next answer about
 // the part is a new one. An answer taken back while its proposal is open
 // leaves that proposal adding nothing.
-// witness: internal/tools/hq_recipe_access.go | if o.change != 0 && (!ours || open.Number != o.change) { → if false {
+// witness: internal/tools/hq_recipe_access.go | if recipeAccessDeclined(ctx, comp, t, o) { → if false {
 // witness: internal/tools/hq_recipe_access.go | if ours || len(edits) > 0 { → if len(edits) > 0 {
 // witness: internal/tools/hq_recipe_access.go | err = errors.Join(err, settleTierAccess(comp.stateDir, o, true, written.number)) → _ = o
 func TestGroupRecipe_NPAccessDeclined_AClosedProposalIsNotMadeAgain(t *testing.T) {
@@ -135,8 +135,9 @@ func TestGroupRecipe_NPAccessDeclined_AClosedProposalIsNotMadeAgain(t *testing.T
 	}
 }
 
-// witness: internal/tools/hq_recipe_access.go | !closed && !o.pool || want == strconv.FormatBool(closed) { → !closed && !o.pool || want != strconv.FormatBool(closed) {
-// witness: internal/tools/hq_recipe_access.go | if want == "" && !closed && !o.pool || → if want == "" && !closed ||
+// witness: internal/tools/hq_recipe_access.go | closed == o.pool, want == strconv.FormatBool(closed): → closed == o.pool, want != strconv.FormatBool(closed):
+// witness: internal/tools/hq_recipe_access.go | case want == "" && closed == o.pool, → case want == "" && !closed,
+// witness: internal/tools/hq_recipe_access.go | case want == "" && closed && now == strconv.FormatBool(true): → case false:
 func TestRecipeTiersAccess_NPAccessWaits_AnAnswerNotServedYetStaysOwed(t *testing.T) {
 	t.Parallel()
 	path := hq.RecipeTierPaths[hq.RecipeTierMate]
@@ -144,12 +145,14 @@ func TestRecipeTiersAccess_NPAccessWaits_AnAnswerNotServedYetStaysOwed(t *testin
 	const open, closed = "    enableSubdomainAccess: true\n", "    enableSubdomainAccess: false\n"
 	for _, tc := range []struct {
 		name, intent, composed, main string
-		lacked, held                 bool
+		carried, held                bool
 	}{
 		{"asked open, served closed", "subdomain", closed, closed, false, false},
 		{"asked open, nothing served", "subdomain", "", closed, false, false},
 		{"asked closed, still served open", "none", open, open, false, false},
-		{"asked closed, a part with no address", "none", "", open, false, true},
+		{"asked closed, a part with no address, main open", "none", "", open, true, false},
+		{"asked closed, a part with no address, main closed", "none", "", closed, false, true},
+		{"asked closed, a part with no address, main silent", "none", "", "", false, true},
 		{"asked closed, main silent", "none", closed, "", true, false},
 		{"asked open, main closed", "subdomain", open, closed, true, false},
 		{"asked open, main open", "subdomain", open, open, false, true},
@@ -157,17 +160,18 @@ func TestRecipeTiersAccess_NPAccessWaits_AnAnswerNotServedYetStaysOwed(t *testin
 		{"a pool asked open, main silent", "subdomain", "", "", false, true},
 		{"a pool asked open, still closed", "subdomain", closed, closed, false, false},
 		{"a pool asked closed, main silent", "none", closed, "", true, false},
+		{"a pool asked closed, still served open", "none", "", "", false, false},
 	} {
 		tiers := recipeTiers{composed: []recipe.File{{Path: path, Body: entry(tc.composed)}}, main: map[string]string{path: entry(tc.main)}}
-		_, lacked, held := tiers.access([]recipeAccessOwed{{host: "appstage", intent: tc.intent, pool: strings.HasPrefix(tc.name, "a pool")}}, nil)
-		if lacked["appstage"] != tc.lacked || held["appstage"] != tc.held {
-			t.Errorf("%s: lacked %v, held %v, want %v and %v", tc.name, lacked, held, tc.lacked, tc.held)
+		_, carried, held := tiers.access([]recipeAccessOwed{{host: "appstage", intent: tc.intent, pool: strings.HasPrefix(tc.name, "a pool")}}, nil)
+		if carried["appstage"] != tc.carried || held["appstage"] != tc.held {
+			t.Errorf("%s: carried %v, held %v, want %v and %v", tc.name, carried, held, tc.carried, tc.held)
 		}
 	}
 }
 
 // witness: internal/tools/hq_recipe_access.go | tier.refused = append(tier.refused, err.Error()) → _ = err
-// witness: internal/ops/bundle/host_scaling.go | (?:\s+#.*)?\s*$ → \s*$
+// witness: internal/tools/hq_recipe_access.go | if t.uncomposed { → if false {
 func TestRecipeTiersAccess_NPAccessShape_NoTierIsPassedOver(t *testing.T) {
 	t.Parallel()
 	path := hq.RecipeTierPaths[hq.RecipeTierMate]
@@ -177,16 +181,22 @@ func TestRecipeTiersAccess_NPAccessShape_NoTierIsPassedOver(t *testing.T) {
 		edits, refuse int
 	}{
 		{"a comment after its hostname", "services:\n  - hostname: appstage # the shop\n    enableSubdomainAccess: true\n", 1, 0},
-		{"its type before its hostname", "services:\n  - type: nodejs@22\n    hostname: appstage\n    enableSubdomainAccess: true\n", 0, 1},
+		{"its type before its hostname", "services:\n  - type: nodejs@22\n    hostname: appstage\n    enableSubdomainAccess: true\n", 1, 0},
+		{"its fields in braces", "services:\n  - {hostname: appstage, enableSubdomainAccess: true}\n", 0, 1},
+		{"a file that does not parse", "services:\n  - hostname: appstage\n\t:\n", 0, 1},
 	} {
-		tiers, lacked, _ := recipeTiers{composed: composed, main: map[string]string{path: tc.main}}.access([]recipeAccessOwed{{host: "appstage", intent: "none"}}, nil)
-		if len(tiers) != 1 || !lacked["appstage"] || len(tiers[0].edits) != tc.edits || len(tiers[0].refused) != tc.refuse {
-			t.Errorf("%s: tiers %+v, lacked %v, want %d edits and %d refused", tc.name, tiers, lacked, tc.edits, tc.refuse)
+		tiers, _, held := recipeTiers{composed: composed, main: map[string]string{path: tc.main}}.access([]recipeAccessOwed{{host: "appstage", intent: "none"}}, nil)
+		if len(tiers) != 1 || held["appstage"] || len(tiers[0].edits) != tc.edits || len(tiers[0].refused) != tc.refuse {
+			t.Errorf("%s: tiers %+v, held %v, want %d edits, %d refused and nothing held", tc.name, tiers, held, tc.edits, tc.refuse)
 		}
+	}
+	closed := recipeTiers{composed: composed, main: map[string]string{path: composed[0].Body}, uncomposed: true}
+	if _, _, held := closed.access([]recipeAccessOwed{{host: "appstage", intent: "none"}}, nil); held["appstage"] {
+		t.Error("the answer counts as held while main has a tier this Mate does not compose")
 	}
 }
 
-// witness: internal/tools/hq_recipe_access.go | case lacked[o.host] && !written.edited: → case lacked[o.host]:
+// witness: internal/tools/hq_recipe_access.go | case carried[o.host] && !written.edited: → case carried[o.host]:
 func TestGroupRecipe_NPAccessEdited_AnAnswerAPersonsBranchLacksStaysOwed(t *testing.T) {
 	t.Parallel()
 	lab := newLandedRecipeLab(t)
@@ -198,6 +208,119 @@ func TestGroupRecipe_NPAccessEdited_AnAnswerAPersonsBranchLacksStaysOwed(t *test
 	lab.proposeRecipe(lab.serves(false))
 	if owed := recipeAccessOwedIn(lab.stateDir); len(owed) != 1 || owed[0].change != 0 {
 		t.Errorf("the recipe is owed %+v, want the answer still owed under no change: the branch a person edited does not take it", owed)
+	}
+}
+
+// A tier whose entry the edit refuses keeps the closing owed: through the merge
+// of what the other tiers took, a pass that writes nothing, and until the entry
+// is edited by hand.
+// witness: internal/tools/hq_recipe_access.go | func(host string, _ bool) bool { return lacked[host] } → func(string, bool) bool { return false }
+func TestGroupRecipe_NPAccessRefused_ARefusedEditStaysOwed(t *testing.T) {
+	t.Parallel()
+	lab := newLandedRecipeLab(t)
+	stage := hq.RecipeTierPaths[hq.RecipeTierStage]
+	written := lab.hq.recipeFiles("main")[stage]
+	lab.hq.landOnMain(hq.RecipeRepo, map[string]string{stage: strings.Replace(written, "enableSubdomainAccess: true", "enableSubdomainAccess: yes", 1)})
+	owed := func(when string, want ...int) {
+		t.Helper()
+		owing := recipeAccessOwedIn(lab.stateDir)
+		changes := make([]int, 0, len(owing))
+		for _, o := range owing {
+			changes = append(changes, o.change)
+		}
+		if !slices.Equal(changes, want) {
+			t.Fatalf("%s the recipe is owed under %v, want %v", when, changes, want)
+		}
+	}
+
+	lab.asks(topology.PublicAccessNone)
+	said := lab.proposeRecipe(lab.serves(false)).Line
+	owed("while the other tiers are proposed", 2)
+	if !strings.Contains(said, "Still owed") {
+		t.Errorf("the pass does not say what stays owed: %q", said)
+	}
+	lab.hq.mergeChange(hq.RecipeRepo, 2)
+	said = lab.proposeRecipe(lab.serves(false)).Line
+	owed("once the other tiers are merged", 2)
+	if lab.hq.changeIn(hq.RecipeRepo, 3) != nil || !strings.Contains(said, "Still owed") {
+		t.Errorf("a pass with nothing it can write said %q", said)
+	}
+
+	lab.hq.landOnMain(hq.RecipeRepo, map[string]string{stage: written})
+	lab.proposeRecipe(lab.serves(false))
+	owed("once the entry can be edited", 3)
+	lab.hq.mergeChange(hq.RecipeRepo, 3)
+	if mate, onStage, production := lab.stageAccess("main"); !everywhere(false, mate, onStage, production) {
+		t.Errorf("main opens the app %q, %q, %q, want it closed everywhere", mate, onStage, production)
+	}
+	lab.proposeRecipe(lab.serves(false))
+	owed("once every tier holds it")
+}
+
+// A tier people run the part in under another name is closed under that name.
+// witness: internal/tools/hq_recipe_access.go | return names → return nil
+func TestGroupRecipe_NPAccessRenamed_APartRenamedInOneTierIsClosedThere(t *testing.T) {
+	t.Parallel()
+	lab := newLandedRecipeLab(t)
+	lab.hq.landOnMain(hq.RecipeRepo, map[string]string{recipeProdTier: strings.Replace(lab.hq.recipeFiles("main")[recipeProdTier], "hostname: app\n", "hostname: shop\n", 1)})
+	lab.asks(topology.PublicAccessNone)
+	outcome := lab.proposeRecipe(lab.serves(false))
+	mate, stage, _ := lab.stageAccess(recipeBranch(2))
+	production := bundle.TierPublicAccess(lab.hq.recipeFiles(recipeBranch(2))[recipeProdTier], "shop")
+	if !everywhere(false, mate, stage, production) {
+		t.Errorf("the proposal opens the app %q, %q, %q, want it closed under each tier's own name (said %q)", mate, stage, production, outcome.Line)
+	}
+}
+
+// An opening whose change a person wrote on can still land after the part is
+// closed again, so the closing stays owed until that change is settled.
+// witness: internal/tools/hq_recipe_access.go | case held[o.host] && written.number == 0: → case held[o.host]:
+func TestGroupRecipe_NPAccessReopened_AnOpeningStillPendingKeepsTheClosingOwed(t *testing.T) {
+	t.Parallel()
+	lab := newLandedRecipeLab(t)
+	lab.asks(topology.PublicAccessNone)
+	lab.proposeRecipe(lab.serves(false))
+	lab.hq.mergeChange(hq.RecipeRepo, 2)
+	lab.proposeRecipe(lab.serves(false))
+
+	lab.asks(topology.PublicAccessSubdomain)
+	lab.proposeRecipe(lab.serves(true))
+	lab.hq.editRecipeChange(3, recipeProdTier, theMatesWords, "recipe: production in our own words")
+	lab.asks(topology.PublicAccessNone)
+	lab.proposeRecipe(lab.serves(false))
+	lab.hq.mergeChange(hq.RecipeRepo, 3)
+	lab.proposeRecipe(lab.serves(false))
+	if change := lab.hq.changeIn(hq.RecipeRepo, 4); change == nil {
+		t.Fatal("the opening landed and nothing closes the part again")
+	}
+	if mate, stage, production := lab.stageAccess(recipeBranch(4)); !everywhere(false, mate, stage, production) {
+		t.Errorf("the proposal opens the app %q, %q, %q, want it closed everywhere", mate, stage, production)
+	}
+}
+
+// Closing a change unmerged declines what it carried, not an answer recorded
+// under it that its branch never took.
+// witness: internal/tools/hq_recipe_access.go | len(tier.edits) > 0 && holds[tier.path] → len(tier.edits) > 0
+func TestGroupRecipe_NPAccessNotCarried_AClosedChangeDeclinesOnlyWhatItHeld(t *testing.T) {
+	t.Parallel()
+	lab := newLandedRecipeLab(t)
+	lab.asks(topology.PublicAccessNone)
+	lab.proposeRecipe(lab.serves(false))
+	lab.asks(topology.PublicAccessSubdomain)
+	lab.proposeRecipe(lab.serves(true))
+	lab.hq.editRecipeChange(2, recipeProdTier, theMatesWords, "recipe: production in our own words")
+	lab.hq.closeChange(hq.RecipeRepo, 2)
+
+	lab.asks(topology.PublicAccessNone)
+	if err := workflow.UpdateServiceMeta(lab.stateDir, "appstage", func(m *workflow.ServiceMeta) error {
+		m.TierAccessOwed["appstage"] = 2
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	outcome := lab.proposeRecipe(lab.serves(false))
+	if change := lab.hq.changeIn(hq.RecipeRepo, 3); change == nil || change.Title != recipeAccessTitle {
+		t.Errorf("change #3 = %+v, want the closing proposed (said %q)", change, outcome.Line)
 	}
 }
 

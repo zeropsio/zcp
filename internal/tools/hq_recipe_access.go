@@ -57,57 +57,95 @@ type recipeAccessTier struct {
 	edits, refused []string
 }
 
-// access is each tier file on main with the owed answers written, and the
-// hosts whose answer is not in main yet (lacked) or already is in every tier
-// naming it (held). A part no tier on main names is neither, nor is one the
-// Mate does not serve as it was asked yet: it stays owed.
-func (t recipeTiers) access(owed []recipeAccessOwed, tierHosts map[string]map[string]string) (tiers []recipeAccessTier, lacked, held map[string]bool) {
-	lacked, held = map[string]bool{}, map[string]bool{}
+// access is each tier file on main with the owed answers written, the hosts an
+// edit writes in some tier (carried), and those whose answer every tier naming
+// them already holds (held). A tier that is not composed now or does not parse
+// may name any part, and a part the Mate does not serve as it was asked yet is
+// held by none.
+func (t recipeTiers) access(owed []recipeAccessOwed, tierHosts map[string]map[string]string) (tiers []recipeAccessTier, carried, held map[string]bool) {
+	lacked := map[string]bool{}
+	carried, held = map[string]bool{}, map[string]bool{}
+	lacksAll := func() {
+		for _, o := range owed {
+			lacked[o.host] = true
+		}
+	}
+	if t.uncomposed {
+		lacksAll()
+	}
 	for _, file := range t.composed {
 		body, found := t.main[file.Path]
 		if !found {
 			continue
 		}
 		tier := recipeAccessTier{path: file.Path, body: body}
+		if !bundle.TierParses(body) {
+			lacksAll()
+			tier.refused = append(tier.refused, "the file does not parse")
+			tiers = append(tiers, tier)
+			continue
+		}
 		for _, o := range owed {
-			name := tierHostname(tierHosts, file.Path, o.host)
-			if !bundle.TierListsService(body, name) {
-				continue
-			}
-			want := bundle.TierPublicAccess(file.Body, name)
+			composed := tierHostname(tierHosts, file.Path, o.host)
+			want := bundle.TierPublicAccess(file.Body, composed)
 			closed := o.intent == string(topology.PublicAccessNone)
-			now := bundle.TierPublicAccess(body, name)
-			if want == "" && !closed && !o.pool || want == strconv.FormatBool(closed) {
-				continue
+			for _, name := range t.accessNames(file.Body, body, composed) {
+				now := bundle.TierPublicAccess(body, name)
+				value := want
+				switch {
+				case want == "" && closed == o.pool, want == strconv.FormatBool(closed):
+					lacked[o.host] = true
+					continue
+				case want == "" && closed && now == strconv.FormatBool(true):
+					value = strconv.FormatBool(false)
+				case want == now, want == "" && (closed || now != strconv.FormatBool(false)):
+					held[o.host] = true
+					continue
+				}
+				lacked[o.host] = true
+				edited, err := bundle.SplicePublicAccess(tier.body, name, value)
+				if err != nil {
+					tier.refused = append(tier.refused, err.Error())
+					continue
+				}
+				tier.body = edited
+				carried[o.host] = true
+				word := "opens "
+				if closed {
+					word = "closes "
+				}
+				tier.edits = append(tier.edits, word+name)
 			}
-			if want == now || want == "" && (closed || now != strconv.FormatBool(false)) {
-				held[o.host] = true
-				continue
-			}
-			lacked[o.host] = true
-			edited, err := bundle.SplicePublicAccess(tier.body, name, want)
-			if err != nil {
-				tier.refused = append(tier.refused, err.Error())
-				continue
-			}
-			tier.body = edited
-			word := "opens "
-			if closed {
-				word = "closes "
-			}
-			tier.edits = append(tier.edits, word+name)
 		}
 		tiers = append(tiers, tier)
 	}
 	maps.DeleteFunc(held, func(host string, _ bool) bool { return lacked[host] })
-	return tiers, lacked, held
+	return tiers, carried, held
+}
+
+// accessNames are the hostnames main's body of a tier runs the composed host
+// under: host itself where main lists it for that part, else the part's entries
+// there, renamed in this tier alone.
+func (t recipeTiers) accessNames(composedBody, body, host string) []string {
+	var names []string
+	for _, held := range bundle.HeldRuntimes(composedBody, t.place) {
+		if held.Hostname == host {
+			names = t.partHosts(body, recipePart{held.RepoURL, recipePartSetup(t.runtimes, held)}, false)
+			names = slices.DeleteFunc(names, t.devHalf)
+		}
+	}
+	if slices.Contains(names, host) || len(names) == 0 && bundle.TierListsService(body, host) {
+		return []string{host}
+	}
+	return names
 }
 
 // recipeAccessTurn is the pass's own proposal of the closings and openings
 // main's tiers lack: the change carrying them, moved forward or opened, or left
-// for a later pass while another recipe change of the Mate is open. An answer
-// main holds, and one whose proposal a person closed unmerged, is owed no
-// more. line says what it did, "" when nothing moved; ours is whether the
+// for a later pass while another recipe change of the Mate is open. An answer is
+// owed no more once a person closed its proposal unmerged, or every tier on main
+// holds it and no change of this name is open, which could still land the
+// opposite. line says what it did, "" when nothing moved; ours is whether the
 // Mate's open change is this one.
 func recipeAccessTurn(ctx context.Context, comp groupRecipeComposition) (line string, ours bool, err error) {
 	open := openRecipeChange(comp.state)
@@ -115,9 +153,13 @@ func recipeAccessTurn(ctx context.Context, comp groupRecipeComposition) (line st
 	if len(comp.accessOwed) == 0 {
 		return "", ours, nil
 	}
+	t, err := readRecipeTiers(ctx, comp)
+	if err != nil {
+		return "", ours, err
+	}
 	var owed []recipeAccessOwed
 	for _, o := range comp.accessOwed {
-		if o.change != 0 && (!ours || open.Number != o.change) {
+		if recipeAccessDeclined(ctx, comp, t, o) {
 			if err := settleTierAccess(comp.stateDir, o, false, 0); err != nil {
 				return "", ours, err
 			}
@@ -125,16 +167,12 @@ func recipeAccessTurn(ctx context.Context, comp groupRecipeComposition) (line st
 		}
 		owed = append(owed, o)
 	}
-	t, err := readRecipeTiers(ctx, comp)
-	if err != nil {
-		return "", ours, err
-	}
-	tiers, lacked, held := t.access(owed, comp.tierHosts)
+	tiers, carried, held := t.access(owed, comp.tierHosts)
 	var edits, refused []string
 	bodies := make([]recipeServiceTier, 0, len(tiers))
 	for _, tier := range tiers {
-		bodies = append(bodies, recipeServiceTier{path: tier.path, body: tier.body})
 		if len(tier.edits) > 0 {
+			bodies = append(bodies, recipeServiceTier{path: tier.path, body: tier.body})
 			edits = append(edits, tierTitle(tier.path)+": "+strings.Join(tier.edits, ", "))
 		}
 		for _, why := range tier.refused {
@@ -143,7 +181,7 @@ func recipeAccessTurn(ctx context.Context, comp groupRecipeComposition) (line st
 	}
 	left := ""
 	if len(refused) > 0 {
-		left = " Left as main has it: " + strings.Join(refused, "; ")
+		left = " Still owed, left as main has it until the entry is edited by hand: " + strings.Join(refused, "; ")
 	}
 	var written recipeWrite
 	if ours || len(edits) > 0 {
@@ -158,9 +196,9 @@ func recipeAccessTurn(ctx context.Context, comp groupRecipeComposition) (line st
 	if written.other == nil {
 		for _, o := range owed {
 			switch {
-			case held[o.host], lacked[o.host] && written.number == 0:
+			case held[o.host] && written.number == 0:
 				err = errors.Join(err, settleTierAccess(comp.stateDir, o, false, 0))
-			case lacked[o.host] && !written.edited:
+			case carried[o.host] && !written.edited:
 				err = errors.Join(err, settleTierAccess(comp.stateDir, o, true, written.number))
 			}
 		}
@@ -180,6 +218,46 @@ func recipeAccessTurn(ctx context.Context, comp groupRecipeComposition) (line st
 		return fmt.Sprintf("main of the recipe repository %q already says which parts are public, so change #%d (%s) now adds nothing", hq.RecipeRepo, written.number, url), ours, err
 	}
 	return strings.TrimPrefix(left, " "), ours, err
+}
+
+// recipeAccessDeclined reports whether a person closed the change that carried o
+// unmerged: its branch holds o where main's tiers, t, still take the edit. One
+// that did not carry o, or was emptied before HQ closed it, declined nothing. A
+// branch that cannot be read leaves the close a decline.
+func recipeAccessDeclined(ctx context.Context, comp groupRecipeComposition, t recipeTiers, o recipeAccessOwed) bool {
+	at := slices.IndexFunc(comp.state.changes, func(c hq.MateChange) bool { return o.change != 0 && c.Number == o.change })
+	if at < 0 {
+		return false
+	}
+	closed := comp.state.changes[at]
+	if closed.State != hq.ChangeClosed || closed.OnMain() {
+		return false
+	}
+	in, _ := closed.In(hq.RecipeRepo)
+	if in.Head == nil {
+		return true
+	}
+	if _, found, err := comp.scratch.Fetch(ctx, closed.Branch); err != nil || !found {
+		return true
+	}
+	theirs := t
+	theirs.main = make(map[string]string, len(t.main))
+	for path := range t.main {
+		body, found, err := comp.scratch.File(ctx, *in.Head, path)
+		if err != nil {
+			return true
+		}
+		if found {
+			theirs.main[path] = body
+		}
+	}
+	holds := map[string]bool{}
+	proposed, _, _ := theirs.access([]recipeAccessOwed{o}, comp.tierHosts)
+	for _, tier := range proposed {
+		holds[tier.path] = len(tier.edits)+len(tier.refused) == 0
+	}
+	tiers, _, _ := t.access([]recipeAccessOwed{o}, comp.tierHosts)
+	return slices.ContainsFunc(tiers, func(tier recipeAccessTier) bool { return len(tier.edits) > 0 && holds[tier.path] })
 }
 
 // accessWhereItRuns is what a closing or an opening does not reach.

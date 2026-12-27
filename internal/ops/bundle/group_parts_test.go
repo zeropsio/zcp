@@ -134,10 +134,6 @@ func TestTierService_NoAnchorOrUnreadable(t *testing.T) {
 			t.Errorf("a tier whose services are empty takes worker in its rank = %v\n%s\nwant\n%s", err, back, alone)
 		}
 	}
-	unread := "services:\n  - type: nodejs@22\n    hostname: shop\n"
-	if got, err := AddTierService(unread, composedWorker, "worker", ""); err == nil && !TierListsService(got, "shop") {
-		t.Errorf("a service whose entry the splice cannot read was lost:\n%s", got)
-	}
 	flow := "project:\n  name: x\nservices: [{hostname: shop, type: nodejs@22}]\n"
 	if _, err := AddTierService(flow, composedWorker, "worker", ""); err == nil {
 		t.Error("a flow-style services list was written to")
@@ -286,8 +282,14 @@ func TestTierService_AddInRank_ReadsTheTierAsYAML(t *testing.T) {
 			want: "services:\r\n  - hostname: db\r\n    type: postgresql@17\r\n    priority: 10\r\n\r\n  - hostname: cache\r\n    type: valkey@7.2\r\n    mode: NON_HA\r\n    priority: 10\r\n\r\n  - hostname: app\r\n    type: nodejs@22\r\n    priority: 1\r\n",
 		},
 		{
-			name:    "an edit that would not read back as main plus the service is refused",
-			main:    "services:\n- type: nodejs@22\n  hostname: app\n  priority: 1\n",
+			name: "a tier whose only entry starts with its type takes the service there",
+			main: "services:\n- type: nodejs@22\n  hostname: app\n  priority: 1\n",
+			host: "cache",
+			want: "services:\n- hostname: cache\n  type: valkey@7.2\n  mode: NON_HA\n  priority: 10\n\n- type: nodejs@22\n  hostname: app\n  priority: 1\n",
+		},
+		{
+			name:    "a tier whose entry is not one field a line is refused",
+			main:    "services:\n- {hostname: app, type: nodejs@22, priority: 1}\n",
 			host:    "cache",
 			wantErr: true,
 		},
@@ -295,7 +297,7 @@ func TestTierService_AddInRank_ReadsTheTierAsYAML(t *testing.T) {
 			name: "a list inside an entry is no service",
 			main: "services:\n  - type: nodejs@22\n    hostname: app\n    priority: 1\n    extra:\n      - hostname: inner\n        priority: 0\n",
 			host: "cache",
-			want: "services:\n  - hostname: cache\n    type: valkey@7.2\n    mode: NON_HA\n    priority: 10\n  - type: nodejs@22\n    hostname: app\n    priority: 1\n    extra:\n      - hostname: inner\n        priority: 0\n",
+			want: "services:\n  - hostname: cache\n    type: valkey@7.2\n    mode: NON_HA\n    priority: 10\n\n  - type: nodejs@22\n    hostname: app\n    priority: 1\n    extra:\n      - hostname: inner\n        priority: 0\n",
 		},
 		{
 			name: "an entry that starts with its type keeps its place before the service",
@@ -353,6 +355,7 @@ func TestKeepTierEdits_GSKeepEdits_OnlyWhatBothChangedIsLost(t *testing.T) {
 		{name: "a value each gave one service", main: swap(before, "A: a\n", "A: a\n      B: b\n"), drafted: swap(before, "A: a\n", "A: a\n      C: c\n"), want: swap(before, "A: a\n", "A: a\n      B: b\n      C: c\n")},
 		{name: "a value each gave the project", main: swap(before, "name: shop\n", "name: shop\n  vault:\n    B: b\n"), drafted: swap(before, "name: shop\n", "name: shop\n  vault:\n    C: c\n"), want: swap(before, "name: shop\n", "name: shop\n  vault:\n    B: b\n    C: c\n")},
 		{name: "a project value beside another setting", main: swap(before, "name: shop\n", "name: shop\n  vault:\n    B: b\n"), drafted: swap(before, "name: shop\n", "name: store\n  vault:\n    C: c\n"), want: swap(before, "name: shop\n", "name: shop\n  vault:\n    B: b\n"), lost: []string{TierSettings}},
+		{name: "a value the branch gave the project, beside main's own comment", main: swap(before, "name: shop\n", "name: shop\n  # ours\n"), drafted: swap(before, "name: shop\n", "name: shop\n  vault:\n    C: c\n"), want: swap(before, "name: shop\n", "name: shop\n  vault:\n    C: c\n  # ours\n")},
 		{name: "one value set two ways", main: swap(before, "A: a\n", "A: a\n      B: b\n"), drafted: swap(before, "A: a\n", "A: a\n      B: c\n"), want: swap(before, "A: a\n", "A: a\n      B: b\n"), lost: []string{"api"}},
 		{name: "a value both corrected alike, beside one the branch added", main: swap(before, "A: a", "A: b"), drafted: swap(before, "A: a\n", "A: b\n      C: c\n"), want: swap(before, "A: a\n", "A: b\n      C: c\n")},
 		{name: "a value both corrected alike, beside one main added", main: swap(before, "A: a\n", "A: b\n      C: c\n"), drafted: swap(before, "A: a", "A: b"), want: swap(before, "A: a\n", "A: b\n      C: c\n")},

@@ -390,7 +390,7 @@ func tierHostnames(services []yamlItem) map[string]bool {
 	hosts := make(map[string]bool, len(services))
 	for _, item := range services {
 		for _, field := range item.fields {
-			if host, ok := field.value.(string); ok && field.key == "hostname" {
+			if host, ok := field.value.(string); ok && field.key == hostnameField {
 				hosts[host] = true
 			}
 		}

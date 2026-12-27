@@ -37,7 +37,7 @@ func TestSplicePublicAccess_GSPublicAccess_OneLineOfOneService(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/bundle/host_scaling.go | (?:\s+#.*)?\s*$ → \s*$
+// witness: internal/ops/bundle/group_parts.go | !strings.HasPrefix(lines[start][dash:], "- ") || item.Content[0].Column != dash+3 → item.Content[0].Column == 0
 // witness: internal/ops/bundle/host_scaling.go | return mainBody, unreadEntry(mainBody, host) → return mainBody, nil
 // witness: internal/ops/bundle/host_access.go | return mainBody, unreadEntry(mainBody, host) → return mainBody, nil
 func TestTierEdits_GSEntryShape_ACommentHidesNoService(t *testing.T) {
@@ -49,13 +49,15 @@ func TestTierEdits_GSEntryShape_ACommentHidesNoService(t *testing.T) {
 	}{
 		{"a comment after the hostname", "services:\n  - hostname: web # the shop\n    enableSubdomainAccess: true\n", false},
 		{"a quoted hostname with a comment", "services:\n  - hostname: \"web\"  # the shop\n    enableSubdomainAccess: true\n", false},
-		{"its type before its hostname", "services:\n  - type: nodejs@22\n    hostname: web\n    enableSubdomainAccess: true\n", true},
+		{"its type before its hostname", "services:\n  - type: nodejs@22\n    hostname: web\n    enableSubdomainAccess: true\n", false},
+		{"its fields three columns after the dash", "services:\n  -  hostname: web\n     enableSubdomainAccess: true\n", true},
+		{"its fields in braces", "services:\n  - {hostname: web, enableSubdomainAccess: true}\n", true},
 	} {
 		if got := TierPublicAccess(tt.main, "web"); got != "true" {
 			t.Errorf("%s: main says %q, want true", tt.name, got)
 		}
 		closed, err := SplicePublicAccess(tt.main, "web", "false")
-		if (err != nil) != tt.refused || TierPublicAccess(closed, "web") == "false" == tt.refused {
+		if (err != nil && strings.Contains(err.Error(), "fields two columns after")) != tt.refused || TierPublicAccess(closed, "web") == "false" == tt.refused {
 			t.Errorf("%s: closing answers %v, got\n%s", tt.name, err, closed)
 		}
 		scaled, err := SpliceHostScaling(tt.main, composed, "web")

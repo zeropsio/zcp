@@ -191,6 +191,8 @@ type recipeTiers struct {
 	place       func(repoURL string) string
 	// gaps are what the composed tiers' runtimes read and their tier lacks.
 	gaps []recipe.Gap
+	// uncomposed is whether main holds a tier this Mate does not compose now.
+	uncomposed bool
 }
 
 // readRecipeTiers reads the tiers comp's main holds beside its composition.
@@ -204,6 +206,9 @@ func readRecipeTiers(ctx context.Context, comp groupRecipeComposition) (recipeTi
 		if found {
 			t.main[file.Path] = body
 		}
+	}
+	for _, path := range hq.RecipeTierPaths {
+		t.uncomposed = t.uncomposed || slices.Contains(comp.paths, path) && t.main[path] == ""
 	}
 	return t, nil
 }
