@@ -73,7 +73,7 @@ func moveWaits(p ops.DevServerParams, lost []string) *ops.DevServerResult {
 		Action: p.Action, Hostname: host, Reason: reasonMoveWaits,
 		Message: fmt.Sprintf("zcp changed nothing and did not start the dev server; %[1]s runs on as it was. The first start redeploys %[1]s once, onto the dev-server supervisor, and that would lose what only its container holds: %[2]s%[3]s. "+
 			"Deal with each, then start the dev server again. What belongs to the repository: commit it in the checkout it is in. Generated: delete it, or name its path under build.cache in zerops.yaml. "+
-			"What a person or the app put there: stop what writes to it, copy it out here with `%[4]s`, delete it on %[1]s, and copy it back with `cp -a %[5]s/%[1]s/. %[6]s/%[1]s/` after the start.",
+			"What a person or the app put there: stop what writes to it, copy it out here with `%[4]s`, and delete it on %[1]s. Once the dev server has started, stop it, copy back with `cp -a --backup=numbered %[5]s/%[1]s/. %[6]s/%[1]s/` and start it again; a file the app made meanwhile stays beside yours as <name>.~1~. Copy a path under .crew/<name>/ back only once .crew/<name>/.git is there again.",
 			host, strings.Join(named, ", "), more, topology.KeepOutCommand(host), topology.KeptDir, topology.CodeMountRoot),
 	}
 }
@@ -98,16 +98,13 @@ func migrateToSupervisor(ctx context.Context, req *mcp.CallToolRequest, d DevSer
 	// setup is edited there, the supervisor runs on it, and the redeploy
 	// runs from it (ServiceMeta.WorkingDirFor; "" is /var/www).
 	setup, root := "", supervisorRoot(d.StateDir, host)
-	// The move redeploys host unasked. The code volume outlives a redeploy;
-	// what only /var/www holds does not.
-	if root == "" {
-		lost, err := ops.RedeployLoses(ctx, d.SSH, host)
-		if err != nil {
-			return nil, nil, err
-		}
-		if len(lost) > 0 {
-			return nil, moveWaits(p, lost), nil
-		}
+	// The move redeploys host unasked.
+	lost, err := ops.RedeployLoses(ctx, d.SSH, host, root)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(lost) > 0 {
+		return nil, moveWaits(p, lost), nil
 	}
 	if meta, _ := workflow.FindServiceMeta(d.StateDir, host); meta != nil {
 		setup = meta.SetupNameFor(host)

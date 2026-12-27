@@ -465,12 +465,12 @@ const variantBDevSetup = `zerops:
 // (docs/spec-mate.md §2.8a.2): moving a variant-B dev service onto the
 // supervisor edits the dev setup where its repository lives, on the code
 // volume, makes run.start `zcp-devsup run --root <mountPath>` so the
-// supervisor reads the shared declaration, and redeploys from there; the volume
-// outlives the redeploy, so nothing there waits.
-// witness: internal/tools/dev_server_migrate.go | if root == "" { → if true {
+// supervisor reads the shared declaration, and redeploys from there; what that
+// would lose is read from the volume's repository.
+// witness: internal/tools/dev_server_migrate.go | ops.RedeployLoses(ctx, d.SSH, host, root) → ops.RedeployLoses(ctx, d.SSH, host, "")
 func TestDevServer_FirstStartOnAVariantBDevService_RunsTheSupervisorOnTheCodeVolume(t *testing.T) {
 	t.Parallel()
-	c := &devservertest.Container{YAMLFile: "zerops.yml", YAML: variantBDevSetup, OnlyHere: []string{"@@ tree ", "!! uploads/"}}
+	c := &devservertest.Container{YAMLFile: "zerops.yml", YAML: variantBDevSetup}
 	dir := t.TempDir()
 	if err := workflow.WriteServiceMeta(dir, variantBDevMeta()); err != nil {
 		t.Fatalf("WriteServiceMeta: %v", err)
@@ -499,14 +499,15 @@ func TestDevServer_FirstStartOnAVariantBDevService_RunsTheSupervisorOnTheCodeVol
 	if !strings.Contains(c.YAML, "start: zcp-devsup run --root /var/www/ws\n") || strings.Contains(c.YAML, ops.DevsupAsset) {
 		t.Errorf("zerops.yml after the move:\n%s", c.YAML)
 	}
-	var read, wrote, pushed bool
+	var read, wrote, pushed, guarded bool
 	for _, cmd := range c.Sent() {
 		read = read || (strings.Contains(cmd, "@@zcp-file") && strings.Contains(cmd, "'/var/www/ws'/\"$f\""))
 		wrote = wrote || strings.Contains(cmd, "'/var/www/ws/zerops.yml.zcp-tmp'")
+		guarded = guarded || (strings.Contains(cmd, "@@ listed") && strings.Contains(cmd, "'/var/www/ws' worktree list"))
 		pushed = pushed || (strings.Contains(cmd, "zcli push") && strings.HasPrefix(cmd, "cd '/var/www/ws' &&"))
 	}
-	if !read || !wrote || !pushed {
-		t.Errorf("the dev setup is read %v, written %v and redeployed %v on the code volume, want all three:\n%s", read, wrote, pushed, strings.Join(c.Sent(), "\n"))
+	if !read || !wrote || !pushed || !guarded {
+		t.Errorf("the dev setup is read %v, written %v, redeployed %v and what that would lose read %v on the code volume, want all four:\n%s", read, wrote, pushed, guarded, strings.Join(c.Sent(), "\n"))
 	}
 }
 
@@ -609,7 +610,7 @@ func TestDevServer_DSMoveWaits_WhatOnlyTheContainerHoldsKeepsIt(t *testing.T) {
 	if a.Running || a.Reason != reasonMoveWaits {
 		t.Fatalf("answer = %+v, want %s", a, reasonMoveWaits)
 	}
-	for _, want := range []string{"holds: .crew/ada/draft.md, uploads/, dev.db. ", topology.KeepOutCommand("appdev"), "cp -a /var/www/kept-files/appdev/. /var/www/appdev/"} {
+	for _, want := range []string{"holds: .crew/ada/draft.md, uploads/, dev.db. ", topology.KeepOutCommand("appdev"), "cp -a --backup=numbered /var/www/kept-files/appdev/. /var/www/appdev/"} {
 		if !strings.Contains(a.Message, want) {
 			t.Errorf("message = %q, want %q", a.Message, want)
 		}

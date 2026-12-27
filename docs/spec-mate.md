@@ -1998,9 +1998,10 @@ and flow maps stay as written, and a file zcp cannot splice without changing any
 refused with the lines to add by hand. While that redeploy would lose files, the move changes nothing: it answers
 `redeploy_would_lose_files` with their names and how to keep each. A self-deploy carries the new and
 edited files of `/var/www`, its commits and stashes; it leaves behind what git ignores there, what
-`.deployignore` names, a folder that is another repository, and every other checkout's files, a crew
-copy's (`.crew/<name>`) among them. Of those, what nothing makes again (DP-35's `lease holds` read)
-holds the move, and a checkout zcp cannot read stops it with the error (`ops.RedeployLoses`,
+`.deployignore` names or `.gitattributes` marks `export-ignore`, a folder that is another repository, and
+every other checkout's files, a crew copy's (`.crew/<name>`) among them; a repository on a code volume
+stays, its checkouts outside the volume do not. Of those, what nothing makes again (DP-35's `lease holds` read)
+holds the move, and a checkout zcp cannot read, or a service with no repository, stops it with the error (`ops.RedeployLoses`,
 `TestRedeployLoses_LPRedeploy_NamesWhatNoDeployCarries`). A call with `workDir` never rewrites a declared server's `cwd`: a copy of the repo
 runs as a `runtime` entry beside it (decision D).
 `TestDevServer_FirstStartWithoutSupervisor_MigratesIt`, `TestAdoptSupervisorYAML`,
