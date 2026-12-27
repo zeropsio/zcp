@@ -27,7 +27,8 @@ import (
 // witness: internal/tools/ask_tell.go | if !there.Known() || there.NoService() { → if !there.Known() {
 // witness: internal/tools/ask_tell.go | if !there.Known() || there.NoService() { → if there.NoService() {
 // witness: internal/tools/ask_tell.go | Held: !there.Lacks(), → Held: there.Held(),
-// witness: internal/tools/ask_tell.go | LeftEmpty: there.LeftEmpty()} → LeftEmpty: false}
+// witness: internal/tools/ask_tell.go | LeftEmpty: there.LeftEmpty(), → LeftEmpty: false,
+// witness: internal/tools/ask_tell.go | Recipe: there.RecipeBrings()} → Recipe: false && there.RecipeBrings()}
 func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
 	const key = "KIOSK_GOOGLE_CLIENT_ID"
 	fake, _ := appObserveHQ(t)
@@ -66,6 +67,9 @@ func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
 		}
 		if leftEmpty := tt.asked.Key == "blank_key"; got.LeftEmpty != leftEmpty {
 			t.Errorf("%s = %+v; want left empty %t", tt.name, got, leftEmpty)
+		}
+		if recipe := tt.asked.Key == "BROUGHT_KEY"; got.Recipe != recipe {
+			t.Errorf("%s = %+v; want given by the recipe %t", tt.name, got, recipe)
 		}
 	}
 	old := *replaced

@@ -40,10 +40,12 @@ func (a AskedValue) request() *ops.EnvRequestResult {
 
 // AskHeldResult answers whether the asked value is there, never the value.
 // LeftEmpty is one of a stage or production nobody is asked for since a person
-// said it stays empty.
+// said it stays empty. Recipe is one not there yet that nobody is asked for:
+// main's recipe gives it, and HQ writes it with the next Update or release.
 type AskHeldResult struct {
 	Held      bool `json:"held"`
 	LeftEmpty bool `json:"leftEmpty,omitempty"`
+	Recipe    bool `json:"recipe,omitempty"`
 }
 
 // AskHeld answers the Mate server's question whether an open ask's value has
@@ -62,7 +64,7 @@ func AskHeld(ctx context.Context, deps AskDeps, asked AskedValue) (AskHeldResult
 		if !there.Known() || there.NoService() {
 			return AskHeldResult{}, errors.New(held.Unread("the environment"))
 		}
-		return AskHeldResult{Held: !there.Lacks(), LeftEmpty: there.LeftEmpty()}, nil
+		return AskHeldResult{Held: !there.Lacks(), LeftEmpty: there.LeftEmpty(), Recipe: there.RecipeBrings()}, nil
 	}
 	now, err := ops.EnvRequest(ctx, deps.Client, deps.RT.ProjectID, ops.EnvRequestInput{
 		Hostname: asked.Service, Project: asked.Service == "", Key: asked.Key, Label: "Asked value", Why: "whether it is set",

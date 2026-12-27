@@ -246,7 +246,8 @@ written since the ask. It writes nothing.
 
 - Exit 0 answers `{"held":true}` or `{"held":false}`. In a stage or production `"leftEmpty":true` beside
   `"held":true` says the variable stays empty there on purpose, by a person (a release or a Stage's "Leave empty") or main's recipe: the ask is
-  over, and the agent hears that no value comes.
+  over, and the agent hears that no value comes. `"recipe":true` beside `"held":false` says it is not there yet and main's recipe gives it: Mate writes it with
+  the next release or that Stage's next Update, so nobody is asked, the ask is over, and neither the card nor the agent hears that it is set.
 - Exit 1 answers `{"error":"…","code":"…"}` for bad usage, a place that could not be read or a service that does not run there yet, which is
   never "not held".
 
