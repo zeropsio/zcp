@@ -19,7 +19,6 @@ import (
 // matching and MUST be used instead.
 var markerConstNames = map[string]bool{
 	"agentMarkerBegin": true, "agentMarkerEnd": true,
-	"mdMarkerBegin": true, "mdMarkerEnd": true,
 	"shellMarkerBegin": true, "shellMarkerEnd": true,
 }
 
@@ -88,8 +87,8 @@ func TestMarkerLintScanner_FiresOnFixture(t *testing.T) {
 	t.Parallel()
 	const src = `package x
 import "strings"
-func f(text, mdMarkerBegin string) {
-	_ = strings.Index(text, mdMarkerBegin)
+func f(text, agentMarkerBegin string) {
+	_ = strings.Index(text, agentMarkerBegin)
 	_ = strings.Contains(text, "<!-- ZEROPS:REFLOG -->")
 	_ = strings.Contains(text, "unrelated")
 }`

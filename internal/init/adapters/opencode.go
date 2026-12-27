@@ -119,7 +119,7 @@ func (OpenCode) ContainerInit(env Env) error {
 	// too: a file unchanged by the merge is not written, and a file that
 	// changed while it was merged is merged again, so a save in between
 	// is never renamed away.
-	listed, unlisted := containerInstructions(env)
+	listed, unlisted := content.InstructionsFor(env.BaseDir, env.RT).Listed()
 	for range 3 {
 		raw, err := os.ReadFile(configPath)
 		if err != nil && !os.IsNotExist(err) {
@@ -245,23 +245,6 @@ func withZeropsAllow(rules []jsonMember) []jsonMember {
 		}
 	}
 	return append(rules, allow)
-}
-
-// containerInstructions are the instruction files zcp keeps in the project
-// root: AGENTS.md and, in a Mate, zcp's own rules file, which is unlisted once
-// the container is no Mate (its file stays there). Each by its real path:
-// OpenCode keys the instruction files it loads by real path, so the file its
-// own lookup finds from the project root loads once.
-func containerInstructions(env Env) (listed, unlisted []string) {
-	root := env.BaseDir
-	if resolved, err := filepath.EvalSymlinks(root); err == nil {
-		root = resolved
-	}
-	agents, rules := filepath.Join(root, "AGENTS.md"), content.MateRulesPath(root)
-	if content.UsesMateRules(env.RT) {
-		return []string{agents, rules}, nil
-	}
-	return []string{agents}, []string{rules}
 }
 
 // openCodeServerEntry is OpenCode's local (stdio) MCP server shape: the

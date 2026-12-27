@@ -24,10 +24,6 @@ const (
 	// Shell-comment markers used in files where "#" starts a comment (~/.ssh/config, ~/.zshenv).
 	shellMarkerBegin = "# ZCP:BEGIN"
 	shellMarkerEnd   = "# ZCP:END"
-	// HTML-comment markers used in files rendered as markdown (e.g. CLAUDE.md).
-	// Invisible in rendered output but work as text markers for upsert.
-	mdMarkerBegin = "<!-- ZCP:BEGIN -->"
-	mdMarkerEnd   = "<!-- ZCP:END -->"
 )
 
 // step is a named, idempotent init operation. The runtime.Info argument
@@ -203,22 +199,8 @@ func writeInitCompleteMarker(baseDir string) error {
 	return nil
 }
 
-// generateAgentContext writes the env-rendered AGENTS.md (canonical
-// body, ZCP-managed marker section) and CLAUDE.md (thin @AGENTS.md
-// wrapper for Claude Code's @-include syntax).
-//
-// AGENTS.md is the cross-tool canonical context file (Codex, Cursor,
-// Gemini, Antigravity, and ~17 other agents read it natively).
-// CLAUDE.md exists separately because Claude Code reads only CLAUDE.md;
-// the wrapper's @AGENTS.md include pulls the canonical body into
-// Claude's system prompt.
-//
-// Both files: re-runs replace only the marked section, preserving any
-// content outside the markers (user prose, REFLOG entries bootstrap
-// appends to AGENTS.md).
-//
-// If both names lead to one file, only the rules are written: the include
-// would replace them.
+// generateAgentContext writes AGENTS.md, which most agents read, and CLAUDE.md,
+// which includes it, because Claude Code reads only CLAUDE.md.
 func generateAgentContext(baseDir string, rt runtime.Info) error {
 	if err := os.MkdirAll(baseDir, 0o755); err != nil {
 		return fmt.Errorf("mkdir baseDir: %w", err)
@@ -230,58 +212,7 @@ func generateAgentContext(baseDir string, rt runtime.Info) error {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "  ! CLAUDE.md repository imports: %v\n    (continuing with the imports already there; another repository's CLAUDE.md loads only once the agent reads a file in it)\n", err)
 	}
-	// In a Mate zcp's text is its own file and AGENTS.md and CLAUDE.md are
-	// the person's: created with their one line, or moved off the managed
-	// block once (content.RefreshMateInstructions).
-	if content.UsesMateRules(rt) {
-		if _, _, _, err := content.RefreshMateInstructions(baseDir, rt, content.GuidedEnabled(baseDir), repos); err != nil {
-			return fmt.Errorf("write zcp's rules: %w", err)
-		}
-		return nil
-	}
-
-	// Guided is a local per-project preference (.zcp marker), not runtime
-	// detection — read it here and pass into the renderer.
-	agentsBody, err := content.BuildAgentsMD(rt, content.GuidedEnabled(baseDir))
-	if err != nil {
-		return err
-	}
-	agentsPath := filepath.Join(baseDir, "AGENTS.md")
-	if err := writeManagedSection(agentsPath, agentsBody); err != nil {
-		return fmt.Errorf("write AGENTS.md: %w", err)
-	}
-
-	claudePath := filepath.Join(baseDir, "CLAUDE.md")
-	if content.OneFile(agentsPath, claudePath) {
-		return nil
-	}
-	wrapper, err := repos.ClaudeWrapper(baseDir, rt)
-	if err != nil {
-		return fmt.Errorf("write CLAUDE.md: %w", err)
-	}
-	if err := writeManagedSection(claudePath, wrapper); err != nil {
-		return fmt.Errorf("write CLAUDE.md: %w", err)
-	}
-
-	return nil
-}
-
-// writeManagedSection puts zcp's block into the markdown file at path and keeps
-// everything outside it. Without a whole block (content.MarkerBlock) the new one
-// goes on top, above all of the old text: a damaged block then stays below it as
-// dead text, because nothing tells where the person's lines begin.
-func writeManagedSection(path, body string) error {
-	block := mdMarkerBegin + "\n" + strings.TrimRight(body, "\n") + "\n" + mdMarkerEnd + "\n"
-	return content.RewriteManagedFile(path, func(old []byte) ([]byte, error) {
-		text := string(old)
-		if from, to, ok := content.MarkerBlock(text, mdMarkerBegin, mdMarkerEnd); ok {
-			return []byte(text[:from] + block + text[to:]), nil
-		}
-		if text == "" {
-			return []byte(block), nil
-		}
-		return []byte(block + "\n" + text), nil
-	})
+	return content.ReconcileInstructions(baseDir, rt, repos)
 }
 
 // skillRootsRel are the two project-local agent-discovery roots every

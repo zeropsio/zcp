@@ -41,7 +41,7 @@ func readText(t *testing.T, path string) string {
 func TestRefreshMateInstructions_MrRules_OwnFileWithImports(t *testing.T) {
 	t.Parallel()
 	root := mateRoot(t, "", "")
-	if _, _, _, err := RefreshMateInstructions(root, mateRT, false, RepoRead{dirs: []string{"appdev", "apidev"}, complete: true}); err != nil {
+	if err := ReconcileInstructions(root, mateRT, RepoRead{dirs: []string{"appdev", "apidev"}, complete: true}); err != nil {
 		t.Fatal(err)
 	}
 	rules := readText(t, MateRulesPath(root))
@@ -74,7 +74,7 @@ func TestRefreshMateInstructions_MrReadonly_StillRefreshed(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, repos := range [][]string{nil, {"appdev"}, {"appdev"}} {
-		if _, _, _, err := RefreshMateInstructions(root, mateRT, false, RepoRead{dirs: repos, complete: true}); err != nil {
+		if err := ReconcileInstructions(root, mateRT, RepoRead{dirs: repos, complete: true}); err != nil {
 			t.Fatal(err)
 		}
 		info, err := os.Stat(path)
@@ -92,13 +92,13 @@ func TestRefreshMateInstructions_MrReadonly_StillRefreshed(t *testing.T) {
 
 // MR-MIGRATE: a Mate's AGENTS.md and CLAUDE.md holding zcp's managed block
 // get their one line in its place, once, every line outside it kept.
-// witness: internal/content/mate_rules.go | []byte(text[:from]+line+text[to:]) → []byte(text[:from]+text[from:to]+text[to:])
+// witness: internal/content/mate_rules.go | []byte(text[:from] + line + text[to:]) → []byte(line + text[to:])
 func TestMigrateMateInstructions_MrMigrate_BlockBecomesOneLine(t *testing.T) {
 	t.Parallel()
 	agents := "# Ours\n\n" + agentMarkerBegin + "\nDescribe each pushed revision.\n" + agentMarkerEnd + "\n\nKept below.\n"
 	claude := agentMarkerBegin + "\n@AGENTS.md\n@appdev/CLAUDE.md\n" + agentMarkerEnd + "\nMine.\n"
 	root := mateRoot(t, agents, claude)
-	a, c, err := MigrateMateInstructions(root)
+	a, c, err := migrateMateInstructions(root)
 	if err != nil || !a || !c {
 		t.Fatalf("migrate = %v, %v, %v; want both moved", a, c, err)
 	}
@@ -108,7 +108,7 @@ func TestMigrateMateInstructions_MrMigrate_BlockBecomesOneLine(t *testing.T) {
 	if got, want := readText(t, filepath.Join(root, "CLAUDE.md")), "@AGENTS.md\nMine.\n"; got != want {
 		t.Errorf("CLAUDE.md =\n%s\nwant\n%s", got, want)
 	}
-	a, c, err = MigrateMateInstructions(root)
+	a, c, err = migrateMateInstructions(root)
 	if err != nil || a || c {
 		t.Errorf("second migrate = %v, %v, %v; want nothing written", a, c, err)
 	}
@@ -121,7 +121,7 @@ func TestMigrateMateInstructions_MrOnce_PersonsFileUntouched(t *testing.T) {
 	t.Parallel()
 	mine := "# Mine alone, pointer removed on purpose\n"
 	root := mateRoot(t, mine, "")
-	a, c, err := MigrateMateInstructions(root)
+	a, c, err := migrateMateInstructions(root)
 	if err != nil || a || !c {
 		t.Fatalf("migrate = %v, %v, %v; want only CLAUDE.md created", a, c, err)
 	}
@@ -132,7 +132,7 @@ func TestMigrateMateInstructions_MrOnce_PersonsFileUntouched(t *testing.T) {
 		t.Errorf("CLAUDE.md = %q", got)
 	}
 	empty := mateRoot(t, "", "")
-	if _, _, err := MigrateMateInstructions(empty); err != nil {
+	if _, _, err := migrateMateInstructions(empty); err != nil {
 		t.Fatal(err)
 	}
 	if got := readText(t, filepath.Join(empty, "AGENTS.md")); got != MateRulesPointer {
@@ -152,7 +152,7 @@ func TestMigrateMateInstructions_MRLINK_NewClaudeGetsThePointer(t *testing.T) {
 			os.Symlink(target, filepath.Join(www, "AGENTS.md"))); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := MigrateMateInstructions(root); err != nil {
+		if _, _, err := migrateMateInstructions(root); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		if got := readText(t, filepath.Join(www, "CLAUDE.md")); got != MateRulesPointer {
@@ -177,7 +177,7 @@ func TestMigrateMateInstructions_MrSaved_ConcurrentSaveWins(t *testing.T) {
 		return orig(f, b)
 	}
 	t.Cleanup(func() { writeManaged = orig })
-	if _, _, err := MigrateMateInstructions(root); err == nil {
+	if _, _, err := migrateMateInstructions(root); err == nil {
 		t.Error("a rewrite over a save reported no error")
 	}
 	if got := readText(t, path); got != saved {
@@ -191,7 +191,7 @@ func TestMigrateMateInstructions_MrSaved_ConcurrentSaveWins(t *testing.T) {
 func TestRefreshAgentsMD_MrKeep_KeepsIncludes(t *testing.T) {
 	t.Parallel()
 	root := mateRoot(t, "", "")
-	if _, _, _, err := RefreshMateInstructions(root, mateRT, false, RepoRead{dirs: []string{"appdev"}, complete: true}); err != nil {
+	if err := ReconcileInstructions(root, mateRT, RepoRead{dirs: []string{"appdev"}, complete: true}); err != nil {
 		t.Fatal(err)
 	}
 	repos, err := ReadRepos(filepath.Join(root, ".zcp", "state"), mateRT, func(string) ([]string, error) {
@@ -200,11 +200,35 @@ func TestRefreshAgentsMD_MrKeep_KeepsIncludes(t *testing.T) {
 	if err == nil {
 		t.Fatal("a failed read of the records reported no error")
 	}
-	if _, _, err := RefreshAgentContext(filepath.Join(root, "AGENTS.md"), filepath.Join(root, "CLAUDE.md"), mateRT, false, repos); err != nil {
+	agents, claude := filepath.Join(root, "AGENTS.md"), filepath.Join(root, "CLAUDE.md")
+	for _, on := range []bool{true, false, true} {
+		rt := mateRT
+		rt.MateEnabled = on
+		if _, _, err := RefreshAgentContext(agents, claude, rt, false, repos); err != nil {
+			t.Fatal(err)
+		}
+		path, want := claude, "@appdev/CLAUDE.md\n"
+		if on {
+			path, want = MateRulesPath(root), "@../appdev/CLAUDE.md\n"
+		}
+		if strings.Count(readText(t, path), want) != 1 {
+			t.Errorf("%s lost the repository import", path)
+		}
+	}
+
+	// A container can already have a newer wrapper beside the old Mate rules.
+	off := mateRT
+	off.MateEnabled = false
+	wrapper := wrapManagedBlock(BuildClaudeWrapper(off, []string{"webdev"}))
+	if err := os.WriteFile(claude, []byte(wrapper+"\n"+claudeWrapperLine), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if rules := readText(t, MateRulesPath(root)); !strings.Contains(rules, "@../appdev/CLAUDE.md\n") {
-		t.Errorf("the include was dropped:\n%s", rules)
+	if _, _, err := RefreshAgentContext(agents, claude, mateRT, false, repos); err != nil {
+		t.Fatal(err)
+	}
+	rules := readText(t, MateRulesPath(root))
+	if !strings.Contains(rules, "@../webdev/CLAUDE.md\n") || strings.Contains(rules, "@../appdev/CLAUDE.md\n") {
+		t.Error("the old Mate list replaced the wrapper's current imports")
 	}
 }
 
@@ -228,11 +252,62 @@ func TestMigrateMateInstructions_MRSELF_IncludeOfItselfBecomesThePointer(t *test
 			t.Fatal(err)
 		}
 		for range 2 {
-			if _, _, err := MigrateMateInstructions(root); err != nil {
+			if _, _, err := migrateMateInstructions(root); err != nil {
 				t.Fatalf("%s: %v", tt.name, err)
 			}
 			if got := readText(t, filepath.Join(root, file)); got != tt.want {
 				t.Errorf("%s: the file holds %q, want %q", tt.name, got, tt.want)
+			}
+		}
+	}
+}
+
+// witness: internal/content/mate_rules.go | reuseImport(text, from, to, line, line) → reuseImport(text, from, to, MateRulesPointer, line)
+func TestRefreshAgentContext_MRReuse_OneImportBesideAnOldBlock(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		start, tool bool
+	}{
+		{true, false}, {false, false}, {true, true}, {false, true},
+	} {
+		root := mateRoot(t, "", "")
+		agents, claude := filepath.Join(root, "AGENTS.md"), filepath.Join(root, "CLAUDE.md")
+		repos := RepoRead{complete: true}
+		if err := ReconcileInstructions(root, mateRT, repos); err != nil {
+			t.Fatal(err)
+		}
+		lines := map[string]string{agents: MateRulesPointer, claude: claudeWrapperLine}
+		for path, line := range lines {
+			text := line + "\n" + readText(t, path) + "See " + line
+			body := "old rules"
+			if path == claude {
+				body = claudeWrapperLine
+			}
+			if err := os.WriteFile(path, []byte(wrapManagedBlock(body)+"\n"+text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, on := range []bool{tc.start, !tc.start, true} {
+			rt := mateRT
+			rt.MateEnabled = on
+			var err error
+			if tc.tool {
+				_, err = RefreshClaudeWrapper(agents, claude, rt, repos)
+			} else {
+				_, _, err = RefreshAgentContext(agents, claude, rt, false, repos)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for path, line := range lines {
+				got := readText(t, path)
+				want := 1
+				if !on && path == agents {
+					want = 0
+				}
+				if !strings.HasSuffix(got, "See "+line) || strings.Count(got, line) != want+1 || strings.Contains(got, agentMarkerBegin) == on {
+					t.Errorf("Mate %t, tool %t: %s lost a note or has the wrong number of imports", on, tc.tool, path)
+				}
 			}
 		}
 	}

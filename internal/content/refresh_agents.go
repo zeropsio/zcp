@@ -13,11 +13,8 @@ import (
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
-// Managed-section markers — invisible HTML comments in rendered
-// markdown but exact textual anchors for the upsert logic. Identical
-// to internal/init's mdMarker* — duplicated here on purpose so
-// content/ stays self-contained (the dependency rule is content/ <-
-// init/ <- server/, never the other way).
+// The lines around zcp's part of a person's markdown file: comments, so they
+// do not show where the file is rendered.
 const (
 	agentMarkerBegin = "<!-- ZCP:BEGIN -->"
 	agentMarkerEnd   = "<!-- ZCP:END -->"
@@ -48,47 +45,22 @@ func ReadRepos(stateDir string, rt runtime.Info, read func(stateDir string) ([]s
 // LogValue is the repositories of a complete read.
 func (repos RepoRead) LogValue() slog.Value { return slog.AnyValue(repos.dirs) }
 
-// imports is the repositories the instructions of the workspace at root import.
-func (repos RepoRead) imports(root string, rt runtime.Info) ([]string, error) {
+// imports is the repositories to import: those read, or after a failed read
+// those the wrapper at path or the Mate rules in old already import. If both
+// have some, the wrapper is newer, because only it is written with Mate off.
+func (repos RepoRead) imports(path string, old []byte) ([]string, error) {
 	if repos.complete {
 		return repos.dirs, nil
 	}
-	return savedImports(root, rt)
-}
-
-// ClaudeWrapper is BuildClaudeWrapper for the workspace at root.
-func (repos RepoRead) ClaudeWrapper(root string, rt runtime.Info) (string, error) {
-	dirs, err := repos.imports(root, rt)
-	if err != nil {
-		return "", err
-	}
-	return BuildClaudeWrapper(rt, dirs), nil
-}
-
-// savedImports is the repositories zcp's own text on disk imports.
-func savedImports(root string, rt runtime.Info) ([]string, error) {
-	if UsesMateRules(rt) {
-		path := MateRulesPath(root)
-		old, err := readIfAny(path)
-		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", path, err)
-		}
-		if old != nil {
-			return keptRepoImports(string(old), "@../"), nil
-		}
-		// The first migration replaces the wrapper's managed block.
-	}
-	path := filepath.Join(root, "CLAUDE.md")
-	old, err := readIfAny(path)
+	wrapper, err := readIfAny(path)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
-	text := string(old)
-	from, to, ok := managedBlock(text)
-	if !ok {
-		return nil, nil
+	text := string(wrapper)
+	if from, to, ok := managedBlock(text); ok {
+		return keptRepoImports(text[from:to], "@"), nil
 	}
-	return keptRepoImports(text[from:to], "@"), nil
+	return keptRepoImports(string(old), "@../"), nil
 }
 
 // keptRepoImports is the repositories of the include lines in text.
@@ -105,104 +77,20 @@ func keptRepoImports(text, prefix string) []string {
 	return dirs
 }
 
-// RefreshAgentContext refreshes the ZCP-managed section in both
-// AGENTS.md (canonical body) and CLAUDE.md (the @AGENTS.md wrapper with
-// the repositories' imports, RefreshClaudeWrapper) to the current
-// embedded template content. Idempotent on per-file
-// basis: when the on-disk managed section already matches what would
-// be freshly composed for rt, the file is left untouched.
-//
-// Returns (agentsChanged, claudeChanged, err). Used by the MCP server
-// at startup in BOTH envs (local and container) so a long-lived
-// install doesn't drift past the build's template version.
-//
-// Per-file semantics:
-//
-//   - File missing → returns false for that file (zcp init owns
-//     first-write; this helper is incremental refresh only).
-//   - File exists without ZCP:BEGIN/END markers → returns false
-//     (legacy shape; zcp init's migration path handles in-place
-//     upgrade, this helper has no anchor).
-//   - Managed section already matches → returns false.
-//   - Managed section rewritten → returns true.
-//
-// Content outside the markers (REFLOG entries, user additions) is
-// preserved verbatim.
-//
-// Backward-compat safeguard: when AGENTS.md is MISSING (pre-upgrade
-// install that hasn't yet run multi-agent `zcp init`), CLAUDE.md is
-// left untouched. Without this, serve startup would rewrite the
-// old full-body CLAUDE.md into a thin @AGENTS.md wrapper that points
-// at a file that doesn't exist — Claude would silently lose all
-// workflow doctrine until the operator runs `zcp init`. `zcp init`
-// is the only place that owns the migration (writes AGENTS.md AND
-// rewrites CLAUDE.md atomically), so serve never partially-migrates.
-//
-// In a Mate (UsesMateRules) zcp's text lives in its own file instead and
-// AGENTS.md and CLAUDE.md are the person's (RefreshMateInstructions);
-// agentsChanged then reports the rules file or AGENTS.md changed.
+// RefreshAgentContext brings zcp's part of AGENTS.md and CLAUDE.md to this
+// version when the server starts, so a long-lived install does not keep old
+// instructions. Outside a Mate a missing file or one without zcp's block stays
+// as it is, because `zcp init` owns the first write.
+// agentsChanged also covers the Mate's rules file.
 func RefreshAgentContext(agentsPath, claudePath string, rt runtime.Info, guided bool, repos RepoRead) (agentsChanged, claudeChanged bool, err error) {
-	if UsesMateRules(rt) {
-		rules, agents, claude, err := RefreshMateInstructions(filepath.Dir(agentsPath), rt, guided, repos)
-		return rules || agents, claude, err
-	}
-	agentsChanged, err = refreshAgentsMD(agentsPath, rt, guided)
-	if err != nil {
-		return agentsChanged, false, err
-	}
-	claudeChanged, err = RefreshClaudeWrapper(agentsPath, claudePath, rt, repos)
-	return agentsChanged, claudeChanged, err
+	return refresh.reconcile(agentsPath, claudePath, rt, guided, repos)
 }
 
-func refreshAgentsMD(agentsPath string, rt runtime.Info, guided bool) (bool, error) {
-	agentsBody, err := BuildAgentsMD(rt, guided)
-	if err != nil {
-		return false, err
-	}
-	changed, err := refreshManagedFile(agentsPath, wrapManagedBlock(agentsBody))
-	if err != nil {
-		return changed, fmt.Errorf("refresh AGENTS.md: %w", err)
-	}
-	return changed, nil
-}
-
-// RefreshClaudeWrapper refreshes CLAUDE.md's ZCP-managed section alone:
-// the @AGENTS.md include and, where WorkspaceImports holds, one include per
-// repository in repos (BuildClaudeWrapper). zcp serve runs it at start
-// (through RefreshAgentContext) and after every tool call — where pairs are
-// bootstrapped, adopted, stood up, moved onto a pool or deleted — so the
-// next session reads the list current (docs/spec-workflows.md §5.1). Same
-// per-file semantics as RefreshAgentContext; content outside the markers is
-// preserved verbatim.
-//
-// If AGENTS.md doesn't exist, CLAUDE.md is NOT refreshed — a pre-upgrade
-// Claude user has the doctrine in CLAUDE.md's managed section, and
-// rewriting it to a wrapper would orphan an @AGENTS.md include with no
-// target file. `zcp init` migrates atomically.
-//
-// If both names lead to one file, it holds the rules already and an include of
-// itself would replace them, so it is left alone.
+// RefreshClaudeWrapper updates the repositories' imports after a tool call, so
+// the next session reads them current (docs/spec-workflows.md §5.1).
 func RefreshClaudeWrapper(agentsPath, claudePath string, rt runtime.Info, repos RepoRead) (bool, error) {
-	if UsesMateRules(rt) {
-		root := filepath.Dir(agentsPath)
-		rules, _, claude, err := RefreshMateInstructions(root, rt, GuidedEnabled(root), repos)
-		return rules || claude, err
-	}
-	if _, statErr := os.Stat(agentsPath); os.IsNotExist(statErr) {
-		return false, nil
-	}
-	if OneFile(agentsPath, claudePath) {
-		return false, nil
-	}
-	wrapper, err := repos.ClaudeWrapper(filepath.Dir(claudePath), rt)
-	if err != nil {
-		return false, fmt.Errorf("refresh CLAUDE.md: %w", err)
-	}
-	changed, err := refreshManagedFile(claudePath, wrapManagedBlock(wrapper))
-	if err != nil {
-		return changed, fmt.Errorf("refresh CLAUDE.md: %w", err)
-	}
-	return changed, nil
+	agents, claude, err := afterTool.reconcile(agentsPath, claudePath, rt, false, repos)
+	return agents || claude, err
 }
 
 // wrapManagedBlock returns the body wrapped in ZCP:BEGIN/END markers
@@ -211,26 +99,49 @@ func wrapManagedBlock(body string) string {
 	return agentMarkerBegin + "\n" + strings.TrimRight(body, "\n") + "\n" + agentMarkerEnd + "\n"
 }
 
-// refreshManagedFile rewrites the ZCP:BEGIN/END section of path with
-// block when it differs. Soft-fails (returns false, nil) on missing
-// file or legacy/malformed marker shape — those are zcp init's job
-// to migrate. Markers count only when they occupy an entire line
-// (IndexMarkerLine) — a mid-line mention in prose is content.
-func refreshManagedFile(path, block string) (bool, error) {
-	existing, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return false, nil
+// block puts zcp's block into the file at path in place of the old one, or of
+// the Mate's line when leavingMate. A damaged block stays below the new one as
+// dead text, because nothing tells where the person's lines begin.
+// Only init adds a block to a file that has neither.
+func (update instructionUpdate) block(path, body, line string, leavingMate bool) (bool, error) {
+	block := wrapManagedBlock(body)
+	change := func(old []byte) []byte {
+		text := string(old)
+		from, to, ok := managedBlock(text)
+		if leavingMate {
+			if next, reused := reuseImport(text, from, to, line, block); reused {
+				return next
+			}
 		}
-		return false, fmt.Errorf("read %s: %w", path, err)
+		switch {
+		case ok:
+			return []byte(text[:from] + block + text[to:])
+		case update != initialize:
+			return old
+		case text == "":
+			return []byte(block)
+		default:
+			return []byte(block + "\n" + text)
+		}
 	}
-
-	text := string(existing)
-	from, to, ok := MarkerBlock(text, agentMarkerBegin, agentMarkerEnd)
-	if !ok || text[from:to] == block {
+	if update == initialize {
+		var changed bool
+		err := RewriteManagedFile(path, func(old []byte) ([]byte, error) {
+			next := change(old)
+			changed = !bytes.Equal(old, next)
+			return next, nil
+		})
+		return changed, err
+	}
+	old, err := readIfAny(path)
+	if err != nil || old == nil {
+		return false, err
+	}
+	next := change(old)
+	if bytes.Equal(old, next) {
 		return false, nil
 	}
-	if err := ReplaceManagedFile(path, []byte(text[:from]+block+text[to:]), existing); err != nil {
+	if err := ReplaceManagedFile(path, next, old); err != nil {
 		return false, err
 	}
 	return true, nil

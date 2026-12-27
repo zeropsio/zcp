@@ -323,8 +323,7 @@ func TestOpenCode_ContainerInit_ContainerAgentsMDLoadsInEveryDirectory(t *testin
 // file of their own, which AGENTS.md names with an import only Claude Code
 // follows, so OpenCode's instructions name it beside AGENTS.md, once, behind a
 // user's own; outside a Mate, and once Mate is turned off, it is not listed.
-// witness: internal/init/adapters/opencode.go | return []string{agents}, []string{rules} → return []string{agents}, nil
-// witness: internal/init/adapters/opencode.go | if content.UsesMateRules(env.RT) { → if false {
+// witness: internal/content/mate_rules.go | return []string{f.agents}, []string{f.rules} → return []string{f.agents}, nil
 func TestOpenCode_AARulesFile_MateRulesAreListed(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {

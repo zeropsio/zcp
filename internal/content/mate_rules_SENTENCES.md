@@ -7,4 +7,5 @@
 - MR-LINK — where a Mate's AGENTS.md is a link to a CLAUDE.md that is not there, however the link names it, the new CLAUDE.md gets the pointer to zcp's rules. Breaks: it gets the include of itself, and no agent reads zcp's rules.
 - MR-SELF — where a Mate's AGENTS.md is a link to CLAUDE.md, a line there that includes AGENTS.md becomes the pointer to zcp's rules unless the file has it, and every other line stays. Breaks: the file includes itself, as an older zcp left it, and no agent of that Mate reads zcp's rules.
 - MR-SAVED — the one migrating rewrite reads the file again before it replaces it and leaves it as saved when it changed meanwhile; the next start tries again. Breaks: a person's save in that moment is lost.
-- MR-KEEP — a refresh that could not read the pair records keeps the includes the rules file holds. Breaks: one unreadable record drops every repository's instructions.
+- MR-KEEP — if a refresh cannot read the pair records, the repository imports survive switching Mate off and on. Breaks: one unreadable record drops every repository's instructions.
+- MR-REUSE — When a managed block and a Mate import occur together, a refresh keeps one copy of the active instructions and every personal note. Breaks: turning Mate back on adds another copy of an import.

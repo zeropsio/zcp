@@ -5621,7 +5621,8 @@ account's Codex home to it at its next start), and `CLAUDE.md` the include
 of `AGENTS.md`. zcp writes those two files only to create a missing one or, once, to put that line in place
 of the old ZCP managed block or of the include of itself in a `CLAUDE.md` that `AGENTS.md` links to, keeping every other line and leaving a file saved meanwhile as saved
 (`internal/content/mate_rules_SENTENCES.md`, `cmd/zcp/work_agents_SENTENCES.md`). Outside a Mate the
-managed block stays. The rules file belongs to the container's user and is read-only, so an agent that saves its own
+managed block stays, and turning Mate off or on leaves only the instructions of the present mode (MR-REUSE,
+OF-SWITCH). The rules file belongs to the container's user and is read-only, so an agent that saves its own
 instructions to `~/.codex/AGENTS.md` is refused instead of changing every agent's rules; an agent that changes the
 mode first can still write it, and zcp's next refresh writes the text back. A `~/.codex/AGENTS.md` with other text
 stays as it is, and zcp logs that Codex does not get the rules. MCP server instructions cannot carry the rules: Claude Code cuts them at about 4 KB.

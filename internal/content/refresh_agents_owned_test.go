@@ -104,7 +104,7 @@ func TestRewriteManagedFile_RARETRY_SaveAndChangeStay(t *testing.T) {
 	}
 }
 
-// witness: internal/content/refresh_agents.go | if OneFile(agentsPath, claudePath) { → if false {
+// witness: internal/content/mate_rules.go | !os.IsNotExist(err) && !OneFile(agentsPath, claudePath) → !os.IsNotExist(err)
 func TestRefreshAgentContext_RAONEFILE_RulesStand(t *testing.T) {
 	t.Parallel()
 	rt := runtime.Info{}

@@ -26,11 +26,156 @@ const MateRulesPointer = "zcp's rules for this Mate, kept current by zcp with ea
 // claudeWrapperLine is CLAUDE.md's include of AGENTS.md.
 const claudeWrapperLine = "@AGENTS.md\n"
 
-// UsesMateRules reports whether zcp's instructions live in their own file
-// (MateRulesRel) rather than in a managed block of AGENTS.md: in a Mate's
+// InstructionFiles are the instruction files zcp keeps in a workspace, by
+// their real paths: OpenCode keys the files it loads by real path, so one its
+// own lookup finds too loads once.
+type InstructionFiles struct {
+	agents, rules string
+	// active: the container is a Mate, whose rules have a file of their own.
+	active bool
+}
+
+// InstructionsFor resolves the paths that OpenCode lists and Codex links to.
+// Both agents load AGENTS.md without following its imports.
+func InstructionsFor(root string, rt runtime.Info) InstructionFiles {
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		root = resolved
+	}
+	return InstructionFiles{filepath.Join(root, "AGENTS.md"), MateRulesPath(root), usesMateRules(rt)}
+}
+
+// usesMateRules reports whether zcp's instructions live in their own file
+// (MateRulesRel) and not in a managed block of AGENTS.md: in a Mate's
 // container, where people and agents edit AGENTS.md and CLAUDE.md beside zcp.
-func UsesMateRules(rt runtime.Info) bool {
+func usesMateRules(rt runtime.Info) bool {
 	return rt.InContainer && rt.MateEnabled
+}
+
+// Agents is AGENTS.md, the file of the person's own instructions.
+func (f InstructionFiles) Agents() string { return f.agents }
+
+// Rules is zcp's own rules file and whether agents have to read it.
+func (f InstructionFiles) Rules() (path string, active bool) { return f.rules, f.active }
+
+// Listed is what OpenCode's config has to name and what it must not name.
+func (f InstructionFiles) Listed() (listed, unlisted []string) {
+	if f.active {
+		return []string{f.agents, f.rules}, nil
+	}
+	return []string{f.agents}, []string{f.rules}
+}
+
+// instructionUpdate is the moment zcp writes the instructions.
+type instructionUpdate uint8
+
+const (
+	// initialize is `zcp init`, the only one that creates the files and adds a
+	// block to a file without one.
+	initialize instructionUpdate = iota
+	// refresh is the server's start: it brings what is there to this version.
+	refresh
+	// afterTool runs after every tool call, because a call can add, move or
+	// delete a pair whose repository the instructions import.
+	afterTool
+)
+
+// ReconcileInstructions installs the workspace instructions at init.
+// A server refresh only updates existing blocks or migrates a Mate's instructions.
+func ReconcileInstructions(root string, rt runtime.Info, repos RepoRead) error {
+	_, _, err := initialize.reconcile(filepath.Join(root, "AGENTS.md"), filepath.Join(root, "CLAUDE.md"), rt, GuidedEnabled(root), repos)
+	if err != nil && usesMateRules(rt) {
+		return fmt.Errorf("write zcp's rules: %w", err)
+	}
+	return err
+}
+
+// reconcile writes the instructions the container's present mode needs, and
+// clears the other mode's. Every line outside zcp's own text stays.
+func (update instructionUpdate) reconcile(agentsPath, claudePath string, rt runtime.Info, guided bool, repos RepoRead) (agents, claude bool, err error) {
+	root := filepath.Dir(agentsPath)
+	mate := usesMateRules(rt)
+	var prior []byte
+	if rt.InContainer && (!mate || !repos.complete) {
+		prior, err = ownedRules(root)
+		if err != nil {
+			return false, false, err
+		}
+	}
+	dirs, err := repos.imports(claudePath, prior)
+	if err != nil {
+		return false, false, err
+	}
+	if update == afterTool && (mate || prior != nil) {
+		guided = GuidedEnabled(root)
+	}
+	if mate {
+		text, err := BuildMateRules(rt, guided, dirs)
+		if err != nil {
+			return false, false, err
+		}
+		rules, err := writeOwnedFile(MateRulesPath(root), []byte(text))
+		if err != nil {
+			return rules, false, err
+		}
+		agents, claude, err = migrateMateInstructions(root)
+		return rules || agents, claude, err
+	}
+
+	// After a tool call only the repository imports change, unless a switch
+	// to the managed block still needs to finish.
+	if update != afterTool || prior != nil {
+		body, err := BuildAgentsMD(rt, guided)
+		if err != nil {
+			return false, false, err
+		}
+		agents, err = update.block(agentsPath, body, MateRulesPointer, prior != nil)
+		if err != nil {
+			return false, false, fmt.Errorf("write AGENTS.md: %w", err)
+		}
+	}
+	// A CLAUDE.md from before AGENTS.md holds the full instructions: without
+	// AGENTS.md an include would point at nothing and Claude would lose them.
+	// Where both names lead to one file, the include would replace the rules.
+	if _, err := os.Stat(agentsPath); !os.IsNotExist(err) && !OneFile(agentsPath, claudePath) {
+		claude, err = update.block(claudePath, BuildClaudeWrapper(rt, dirs), claudeWrapperLine, prior != nil)
+		if err != nil {
+			return agents, false, fmt.Errorf("write CLAUDE.md: %w", err)
+		}
+	}
+	// A personal import or link may still reach this file. Clear it only
+	// after the wrapper has taken over the repository imports.
+	if prior != nil {
+		path := MateRulesPath(root)
+		if err := ReplaceManagedFile(path, nil, prior); err != nil {
+			return agents, claude, fmt.Errorf("clear %s: %w", path, err)
+		}
+		agents = true
+	}
+	return agents, claude, nil
+}
+
+// ownedRules is the rules file zcp wrote for a Mate; nil when there is none,
+// it is cleared, or the file is a link or someone else's.
+func ownedRules(root string) ([]byte, error) {
+	path := MateRulesPath(root)
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("stat %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() || info.Size() == 0 {
+		return nil, nil
+	}
+	old, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	if !bytes.HasPrefix(old, []byte(mateRulesHead)) {
+		return nil, nil
+	}
+	return old, nil
 }
 
 // MateRulesPath is the rules file of the workspace at root.
@@ -72,26 +217,6 @@ func mateRepoImports(rt runtime.Info, repos []string) string {
 	return b.String()
 }
 
-// RefreshMateInstructions writes zcp's rules file for the workspace at root,
-// whole, when it differs, and moves the workspace's AGENTS.md and CLAUDE.md
-// onto it once (MigrateMateInstructions).
-func RefreshMateInstructions(root string, rt runtime.Info, guided bool, repos RepoRead) (rulesChanged, agentsChanged, claudeChanged bool, err error) {
-	path := MateRulesPath(root)
-	dirs, err := repos.imports(root, rt)
-	if err != nil {
-		return false, false, false, err
-	}
-	text, err := BuildMateRules(rt, guided, dirs)
-	if err != nil {
-		return false, false, false, err
-	}
-	if rulesChanged, err = writeOwnedFile(path, []byte(text)); err != nil {
-		return rulesChanged, false, false, err
-	}
-	agentsChanged, claudeChanged, err = MigrateMateInstructions(root)
-	return rulesChanged, agentsChanged, claudeChanged, err
-}
-
 // ownedFileMode is read-only for its owner too: ~/.codex/AGENTS.md links to
 // the rules file, so an agent that writes its own instructions there would
 // otherwise change the rules of every agent of the Mate.
@@ -123,16 +248,11 @@ func keepOwned(path string) error {
 	return nil
 }
 
-// MigrateMateInstructions makes AGENTS.md and CLAUDE.md the person's, once:
-// a file missing is created with its one line (AGENTS.md the pointer to
-// zcp's rules, CLAUDE.md the include of AGENTS.md); a file still holding the
-// ZCP managed block gets that line in the block's place, every line outside
-// it kept; a file without the block is never written again. The one rewrite
-// re-reads the file before it replaces it and leaves it when it changed.
-// Where AGENTS.md is a link to CLAUDE.md, the include of AGENTS.md would include
-// itself: a new CLAUDE.md gets the pointer, and so does the place of an include
-// that an older zcp wrote.
-func MigrateMateInstructions(root string) (agentsChanged, claudeChanged bool, err error) {
+// migrateMateInstructions makes AGENTS.md and CLAUDE.md the person's: a
+// missing file gets its one line, and zcp's block is replaced by that line.
+// Once the block is gone zcp does not write the file again. If AGENTS.md links
+// to CLAUDE.md, the import would include itself, so the pointer takes its place.
+func migrateMateInstructions(root string) (agentsChanged, claudeChanged bool, err error) {
 	agents, claude := filepath.Join(root, "AGENTS.md"), filepath.Join(root, "CLAUDE.md")
 	agentsChanged, err = settleOnce(agents, MateRulesPointer, managedBlock)
 	if err != nil {
@@ -167,6 +287,25 @@ func selfInclude(text string) (from, to int, ok bool) {
 	return 0, 0, false
 }
 
+// reuseImport drops the text between from and to and every whole line that is
+// line, and puts replacement in the place of the first such line; false when
+// there was none. A workspace can hold both after Mate was switched by
+// an older zcp.
+func reuseImport(text string, from, to int, line, replacement string) ([]byte, bool) {
+	line = strings.TrimSuffix(line, "\n")
+	var b strings.Builder
+	found := false
+	for part := range strings.Lines(text[:from] + text[to:]) {
+		if strings.TrimRight(part, "\r\n") != line {
+			b.WriteString(part)
+		} else if !found {
+			b.WriteString(replacement)
+			found = true
+		}
+	}
+	return []byte(b.String()), found
+}
+
 func settleOnce(path, line string, place func(text string) (from, to int, ok bool)) (bool, error) {
 	existing, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -191,7 +330,11 @@ func settleOnce(path, line string, place func(text string) (from, to int, ok boo
 	if !ok {
 		return false, nil
 	}
-	if err := ReplaceManagedFile(path, []byte(text[:from]+line+text[to:]), existing); err != nil {
+	next, reused := reuseImport(text, from, to, line, line)
+	if !reused {
+		next = []byte(text[:from] + line + text[to:])
+	}
+	if err := ReplaceManagedFile(path, next, existing); err != nil {
 		return false, fmt.Errorf("write %s: %w", path, err)
 	}
 	return true, nil

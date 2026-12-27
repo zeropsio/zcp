@@ -119,14 +119,12 @@ func (Codex) ContainerInit(env Env) error {
 // Codex puts that file whole into every conversation and never expands the
 // import in the workspace's AGENTS.md. Outside a Mate it removes the link.
 func linkCodexRules(env Env) error {
-	root := env.BaseDir
-	if resolved, err := filepath.EvalSymlinks(root); err == nil {
-		root = resolved
-	}
-	path, rules := filepath.Join(env.Home, ".codex", "AGENTS.md"), content.MateRulesPath(root)
+	files := content.InstructionsFor(env.BaseDir, env.RT)
+	path := filepath.Join(env.Home, ".codex", "AGENTS.md")
+	rules, active := files.Rules()
 	target, err := os.Readlink(path)
 	linked := err == nil && target == rules
-	if !content.UsesMateRules(env.RT) {
+	if !active {
 		if !linked {
 			return nil
 		}
@@ -153,7 +151,7 @@ func linkCodexRules(env Env) error {
 		}
 		if !info.Mode().IsRegular() || strings.TrimSpace(string(text)) != "" {
 			return fmt.Errorf("link %s to %s: %s exists already, so Codex does not get zcp's rules; move its instructions to %s and delete it",
-				path, rules, path, filepath.Join(root, "AGENTS.md"))
+				path, rules, path, files.Agents())
 		}
 		if err := os.Remove(path); err != nil {
 			return fmt.Errorf("link %s to %s: %w", path, rules, err)

@@ -196,7 +196,7 @@ func runContextRows(t *testing.T, rows []contextRow) {
 	}
 }
 
-// witness: internal/init/init.go | if err := writeManagedSection(agentsPath, agentsBody); err != nil { → if err := errors.Join(os.Remove(agentsPath), os.WriteFile(agentsPath, []byte(agentsBody), 0o644)); false && err != nil {
+// witness: internal/content/refresh_agents.go | return []byte(block + "\n" + text) → return []byte(block)
 func TestAgentContext_OFKEEPS_OnlyZcpsPartChanges(t *testing.T) {
 	t.Parallel()
 	const agents, claude = "ws/AGENTS.md", "ws/CLAUDE.md"
@@ -281,7 +281,7 @@ func TestAgentContext_OFKEEPS_OnlyZcpsPartChanges(t *testing.T) {
 	})
 }
 
-// witness: internal/init/init.go | if content.OneFile(agentsPath, claudePath) { → if false {
+// witness: internal/content/mate_rules.go | !OneFile(agentsPath, claudePath) → update == initialize || !OneFile(agentsPath, claudePath)
 func TestAgentContext_OFONEFILE_RulesOnceAndNoInclude(t *testing.T) {
 	t.Parallel()
 	const agents, claude = "ws/AGENTS.md", "ws/CLAUDE.md"
@@ -338,6 +338,50 @@ func TestAgentContext_OFONEFILE_RulesOnceAndNoInclude(t *testing.T) {
 			mate:  tree{claude: "0644 mine\n"},
 		},
 	})
+}
+
+// witness: internal/content/mate_rules.go | if prior != nil { → if prior != nil && update != initialize {
+func TestAgentContext_OFSwitch_OnlyTheCurrentReleaseRoute(t *testing.T) {
+	t.Parallel()
+	for _, link := range []string{"", "AGENTS.md", "CLAUDE.md"} {
+		root := t.TempDir()
+		agents, claude := filepath.Join(root, "AGENTS.md"), filepath.Join(root, "CLAUDE.md")
+		wantImports := 1
+		if link != "" {
+			wantImports = 0
+			target := map[string]string{"AGENTS.md": "CLAUDE.md", "CLAUDE.md": "AGENTS.md"}[link]
+			if err := os.Symlink(target, filepath.Join(root, link)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, on := range []bool{true, false, true, false, false, true, true} {
+			rt := runtime.Info{InContainer: true, MateEnabled: on, ServiceName: "zcp"}
+			if err := zcpinit.GenerateAgentContext(root, rt); err != nil {
+				t.Fatal(err)
+			}
+			a, err := os.ReadFile(agents)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rules, err := os.ReadFile(content.MateRulesPath(root))
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			n := strings.Count(string(a), content.MateRulesPointer)
+			if on && (n != 1 || !strings.Contains(string(rules), `action="release"`) || strings.Contains(string(a), beginMarker)) {
+				t.Errorf("link %q, Mate on: %d pointers, want one and only the Mate rules", link, n)
+			}
+			if !on && (n != 0 || len(rules) != 0 || !strings.Contains(string(a), `workflow="launch-production"`)) {
+				t.Errorf("link %q, Mate off: %d pointers, %d bytes of Mate rules beside launch-production", link, n, len(rules))
+			}
+			if got := strings.Count(readCLAUDEMD(t, root), "@AGENTS.md\n"); got != wantImports {
+				t.Errorf("link %q, Mate %t: %d imports of AGENTS.md", link, on, got)
+			}
+			if link != "" && !content.OneFile(agents, claude) {
+				t.Fatalf("lost link %s", link)
+			}
+		}
+	}
 }
 
 // witness: internal/init/init.go | return upsertManagedSection(path, block, shellMarkerBegin, shellMarkerEnd) → return errors.Join(os.Remove(path), os.WriteFile(path, []byte(block), 0o644))
