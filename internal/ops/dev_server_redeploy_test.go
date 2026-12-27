@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -26,13 +27,20 @@ func (s workDirSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, 
 // real checkouts.
 // witness: internal/ops/dev_server_redeploy.go | deployLeavesOut+listCrewFolder+checkoutOnlyHere) → deployLeavesOut)
 // witness: internal/ops/dev_server_redeploy.go | grep -qxF -- "worktree $tree/$entry" → false
-// witness: internal/ops/dev_server_redeploy.go | sed -n 's|/$||p' → sed -n 's|/$||w /dev/null'
+// witness: internal/ops/dev_server_redeploy.go | '?? %s/\n' "$tree/$entry" → ” ""
+// witness: internal/ops/dev_server_redeploy.go | s|/\("\{0,1\}\)$|\1|p → s|/$||p
+// witness: internal/ops/dev_server_redeploy.go | =core.safecrlf → =core.other
+// witness: internal/ops/dev_server_redeploy.go | "if [ -e " + → "if : || [ -e " +
+// witness: internal/ops/dev_server_redeploy.go | "; elif [ -n → "; elif false && [ -n
+// witness: internal/ops/dev_server_redeploy.go | leaseCheckoutFilesCommand() + → "true" +
+// witness: internal/ops/dev_server_redeploy.go | %gd: %gs (pop → (pop
+// witness: internal/ops/dev_server_redeploy.go | "commit %h %s (push its branch)" → ""
+// witness: internal/ops/dev_server_redeploy.go | volume == "" && strings.HasPrefix(line → strings.HasPrefix(line
 // witness: internal/ops/dev_server_redeploy.go | part == "left" {gone[$0] = 1; next} → part == "left" {next}
 // witness: internal/ops/dev_server_redeploy.go | sub(/: export-ignore: set$/, "") {gone[$0] = 1} → #
 // witness: internal/ops/dev_server_redeploy.go | !(path in gone)) path = above(path) → !(path in gone)) path = ""
 // witness: internal/ops/dev_server_redeploy.go | path "\"" : substr(path, 2) → path : substr(path, 2)
 // witness: internal/ops/dev_server_redeploy.go | : substr(path, 2) → : path
-// witness: internal/ops/dev_server_redeploy.go | []string{LeaseWorkDir, volume} → []string{volume}
 // witness: internal/ops/dev_server_redeploy.go | strings.HasPrefix(file, mount) || → strings.HasPrefix(file, mount+"#") ||
 // witness: internal/ops/dev_server_redeploy.go | volume != "" && strings → strings
 // witness: internal/ops/dev_server_redeploy.go | deployLeavesOut+listCrewFolder → deployLeavesOut
@@ -43,7 +51,7 @@ func (s workDirSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, 
 // witness: internal/ops/dev_server_redeploy.go |  || git -C "$tree" hash-object -t tree /dev/null) → )
 // witness: internal/ops/dev_server_redeploy.go | "{ [ -e " + → "{ : || [ -e " +
 // witness: internal/ops/dev_server_redeploy.go | *) continue;; esac → *) ;; esac
-// witness: internal/ops/dev_server_redeploy.go | strings.HasPrefix(line, " M ") && !strings.HasPrefix(line, " M /") → false
+// witness: internal/ops/dev_server_redeploy.go | volume == "" && strings.HasPrefix(line, " M ") → false
 func TestRedeployLoses_LPRedeploy_NamesWhatNoDeployCarries(t *testing.T) {
 	_, _, work := guardFixture(t)
 	work, err := filepath.EvalSymlinks(work)
@@ -71,6 +79,11 @@ func TestRedeployLoses_LPRedeploy_NamesWhatNoDeployCarries(t *testing.T) {
 		gitIn(t, work, "worktree", "add", "-q", "--detach", filepath.Join(work, name))
 	}
 	putIn(t, work, ".crew/ada/node_modules/a/index.js", "x")
+	putIn(t, work, "lines.txt", "a\n")
+	gitIn(t, work, "add", "lines.txt")
+	gitIn(t, work, "commit", "-q", "-m", "lines", "lines.txt")
+	gitIn(t, work, "config", "core.autocrlf", "input")
+	putIn(t, work, "lines.txt", "b\r\n")
 	check("a deploy carries it all")
 
 	putIn(t, work, ".deployignore", "one\nthree\nnotes/\nlocal/\nnode_modules/\n")
@@ -85,6 +98,8 @@ func TestRedeployLoses_LPRedeploy_NamesWhatNoDeployCarries(t *testing.T) {
 	putIn(t, work, "dev.db", "x")
 	putIn(t, work, "other/app.js", "x")
 	gitIn(t, filepath.Join(work, "other"), "init", "-q")
+	putIn(t, work, `an "app"/app.js`, "x")
+	gitIn(t, filepath.Join(work, `an "app"`), "init", "-q")
 	putIn(t, work, ".crew/plan.run.log", "x")
 	putIn(t, work, ".crew/bob/draft.md", "x")
 	putIn(t, work, ".crew/bob/uploads/me.png", "x")
@@ -95,7 +110,7 @@ func TestRedeployLoses_LPRedeploy_NamesWhatNoDeployCarries(t *testing.T) {
 	}
 	gitIn(t, work, "worktree", "add", "-q", "--detach", filepath.Join(outside, "out"))
 	putIn(t, outside, "out/one", "edited")
-	check("only the container holds it", "other/", "one", ".crew/bob/draft.md", "side/one", outside+"/out/one", "docs/in/plan.md", `"docs/say \"hi\".md"`, "notes/a.txt", ".crew/plan.run.log", "dev.db", "uploads/", ".crew/bob/uploads/")
+	check("only the container holds it", `"an \"app\""/`, "other/", "one", ".crew/bob/draft.md", "side/one", outside+"/out/one", "docs/in/plan.md", `"docs/say \"hi\".md"`, "notes/a.txt", ".crew/plan.run.log", "dev.db", "uploads/", ".crew/bob/uploads/")
 
 	fresh, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -115,7 +130,7 @@ func TestRedeployLoses_LPRedeploy_NamesWhatNoDeployCarries(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(fresh, ".git")); !os.IsNotExist(err) {
 		t.Errorf("the read made a repository there (%v): git-push-setup would no longer bring the real one back", err)
 	}
-	gitIn(t, fresh, "init", "-q")
+	gitIn(t, fresh, "init", "-q", "-b", "main")
 	if lost, err := RedeployLoses(t.Context(), first, "appdev", ""); err != nil || !slices.Equal(lost, []string{"note.md", "uploads/"}) {
 		t.Errorf("a repository without a commit: a redeploy loses %q, %v, want note.md and uploads/", lost, err)
 	}
@@ -134,8 +149,27 @@ func TestRedeployLoses_LPRedeploy_NamesWhatNoDeployCarries(t *testing.T) {
 	putIn(t, fresh, "lane/dev.db", "x")
 	putIn(t, fresh, ".crew/bob/.gitignore", "*.db\n")
 	putIn(t, fresh, ".crew/bob/dev.db", "x")
-	if lost, err := RedeployLoses(t.Context(), first, "appdev", LeaseWorkDir+"/ws"); err != nil || !slices.Equal(lost, []string{".crew/bob/.gitignore", "uploads/", ".crew/bob/dev.db", "lane/dev.db"}) {
-		t.Errorf("beside a code volume: a redeploy loses %q, %v, want each file outside the volume", lost, err)
+	putIn(t, fresh, "told", "x")
+	gitIn(t, fresh, "add", "told")
+	gitIn(t, fresh, "commit", "-q", "-m", "told")
+	gitIn(t, fresh, "update-index", "--assume-unchanged", "told")
+	putIn(t, fresh, "told", "edited")
+	putIn(t, fresh, "later", "x")
+	gitIn(t, fresh, "add", "later")
+	gitIn(t, fresh, "stash", "push", "-q", "-m", "later", "--", "later")
+	lost, err := RedeployLoses(t.Context(), first, "appdev", LeaseWorkDir+"/ws")
+	for i, name := range lost {
+		lost[i] = regexp.MustCompile("^commit [0-9a-f]+").ReplaceAllString(name, "commit")
+	}
+	if want := []string{".deployignore", ".gitignore", "lane/", "note.md", "stash@{0}: On main: later (pop it, commit, push)", "commit told (push its branch)", "commit base (push its branch)", "told", ".crew/bob/.gitignore", "uploads/", ".crew/bob/dev.db", "lane/dev.db"}; err != nil || !slices.Equal(lost, want) {
+		t.Errorf("beside a code volume: a redeploy loses %q, %v, want %q", lost, err, want)
+	}
+
+	if err := os.Rename(filepath.Join(fresh, ".git"), filepath.Join(fresh, "gone")); err != nil {
+		t.Fatal(err)
+	}
+	if lost, err := RedeployLoses(t.Context(), first, "appdev", LeaseWorkDir+"/ws"); !errors.As(err, &failed) || !strings.Contains(failed.Output, ".crew holds copies whose repository") {
+		t.Errorf("crew copies whose repository is gone = %q, %v, want an error that says so", lost, err)
 	}
 
 	putIn(t, work, ".crew/ada/.git", "gitdir: /nowhere\n")

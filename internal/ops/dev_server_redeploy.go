@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -36,7 +37,7 @@ const folderAbove = `
 const deployLeavesOut = `
 if [ -d "$tree/.git" ]; then
 	new=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" -c core.quotePath=false ls-files --others --exclude-standard) || exit 1
-	printf '%s\n' "$new" | sed -n 's|/$||p' | while IFS= read -r entry; do
+	printf '%s\n' "$new" | sed -n 's|/\("\{0,1\}\)$|\1|p' | while IFS= read -r entry; do
 		printf '%s\n' "$@" | grep -qxF -- "worktree $tree/$entry" || printf '?? %s/\n' "$tree/$entry"
 	done
 	head=$(git -C "$tree" rev-parse -q --verify HEAD || git -C "$tree" hash-object -t tree /dev/null) || exit 1
@@ -50,7 +51,7 @@ if [ -d "$tree/.git" ]; then
 		git -C "$tree" -c core.quotePath=false check-attr --stdin export-ignore) || exit 1
 	printf '%s\n' "$new" '@@ edited' "$edited" '@@ left' "$left" '@@ marked' "$marked" | tree="$tree" awk '` + folderAbove + `
 		/^@@ (edited|left|marked)$/ {part = $2; next}
-		$0 == "" || (part == "" && /\/$/) {next}
+		$0 == "" || (part == "" && /\/"?$/) {next}
 		part == "" || part == "edited" {own[++count] = $0; mark[count] = part == "" ? "` + ignoredMark + `" : "?? " ENVIRON["tree"] "/"; next}
 		part == "left" {gone[$0] = 1; next}
 		sub(/: export-ignore: set$/, "") {gone[$0] = 1}
@@ -64,6 +65,10 @@ if [ -d "$tree/.git" ]; then
 	` + treeConfig + `
 fi`
 
+// noLineEndWarnings keeps git's word about a file's line ends out of the answer,
+// where a line zcp does not know counts as a file.
+const noLineEndWarnings = `at=${GIT_CONFIG_COUNT:-0} && export GIT_CONFIG_COUNT=$((at + 1)) "GIT_CONFIG_KEY_$at=core.safecrlf" "GIT_CONFIG_VALUE_$at=false" && `
+
 // listCrewFolder makes checkoutOnlyHere name what stands in .crew/ one by one,
 // as it does for a folder that holds a linked worktree.
 const listCrewFolder = "\nset -- \"$@\" \"worktree $tree/.crew/-\""
@@ -75,21 +80,24 @@ var crewRunFiles = regexp.MustCompile(`^\.crew/[^/]+-[^/]+\.run\.(log|pid)$`)
 // redeployLosesCommand is the release guard's walk (checkoutOnlyHere) without
 // what a self-deploy carries along: the changed files of the repository's own
 // checkout and what .git holds. With a code volume mounted at volume, the
-// deploy source stands there and outlives the redeploy; the walk then reads
-// both repositories, /var/www's and the volume's, and skips each checkout on
-// the volume.
+// deploy source stands there and outlives the redeploy, and /var/www goes
+// whole: its repository is read as a release reads a lease's, changed files,
+// stashes and unsaved commits too, then the volume's checkouts outside the
+// volume.
 func redeployLosesCommand(volume string) string {
 	if volume == "" {
-		return "{ [ -e " + shellQuote(LeaseWorkDir+"/.git") + " ] || { echo " + shellQuote(LeaseWorkDir+" is no git repository, so nothing tells a person's file from a generated one. It holds:") +
+		return noLineEndWarnings + "{ [ -e " + shellQuote(LeaseWorkDir+"/.git") + " ] || { echo " + shellQuote(LeaseWorkDir+" is no git repository, so nothing tells a person's file from a generated one. It holds:") +
 			` "$(ls -A ` + shellQuote(LeaseWorkDir) + ` | head -n 20 | tr '\n' ' ')" ` + shellQuote("Run `git init -q -b main "+LeaseWorkDir+"` there and start the dev server again: git's ignored files are then named before anything redeploys. Outside a Mate, zerops_workflow action=git-push-setup brings a repository with a remote back instead") + " >&2; exit 1; }; } && " +
 			eachCheckout(shellQuote(LeaseWorkDir), deployLeavesOut+listCrewFolder+checkoutOnlyHere)
 	}
-	walks := make([]string, 0, 2)
-	for _, root := range []string{LeaseWorkDir, volume} {
-		walks = append(walks, "{ [ ! -e "+shellQuote(root+"/.git")+" ] || {"+
-			eachCheckout(shellQuote(root), "\ncase \"$tree/\" in "+shellQuote(volume+"/")+"*) continue;; esac"+listCrewFolder+checkoutOnlyHere)+"; }; }")
-	}
-	return strings.Join(walks, " && ")
+	body := "\ncase \"$tree/\" in " + shellQuote(volume+"/") + "*) continue;; esac" + listCrewFolder + checkoutOnlyHere
+	return noLineEndWarnings + "if [ -e " + shellQuote(LeaseWorkDir+"/.git") + " ]; then " + leaseCheckoutFilesCommand() + " && " +
+		leaseGitRead + shellQuote(LeaseWorkDir) + " stash list --format=" + shellQuote("%gd: %gs (pop it, commit, push)") + " && " +
+		leaseUnsavedCommits("log --format="+shellQuote("commit %h %s (push its branch)")+" -n "+strconv.Itoa(leaseGuardFileLimit)) + " && " +
+		eachCheckout(shellQuote(LeaseWorkDir), body) +
+		"; elif [ -n \"$(ls -A " + shellQuote(LeaseWorkDir+"/.crew") + " 2>/dev/null)\" ]; then echo " +
+		shellQuote(LeaseWorkDir+"/.crew holds copies whose repository, "+LeaseWorkDir+"/.git, is gone, so git cannot say what only they hold. Copy out what a person needs, delete "+LeaseWorkDir+"/.crew and start the dev server again") + " >&2; exit 1; fi && " +
+		"{ [ ! -e " + shellQuote(volume+"/.git") + " ] || {" + eachCheckout(shellQuote(volume), body) + "; }; }"
 }
 
 // RedeployLoses names the files a self-deploy of hostname would lose, those of
@@ -107,7 +115,7 @@ func RedeployLoses(ctx context.Context, ssh SSHDeployer, hostname, volume string
 	// An edit git is told not to look for travels; checkoutOnlyHere names the
 	// repository's own checkout without its path.
 	lost := slices.DeleteFunc(w.files, func(line string) bool {
-		return strings.HasPrefix(line, " M ") && !strings.HasPrefix(line, " M /")
+		return volume == "" && strings.HasPrefix(line, " M ") && !strings.HasPrefix(line, " M /")
 	})
 	lost = append(lost, w.ignored...)
 	for i, line := range lost {

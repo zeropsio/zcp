@@ -73,7 +73,7 @@ func moveWaits(p ops.DevServerParams, lost []string) *ops.DevServerResult {
 		Action: p.Action, Hostname: host, Reason: reasonMoveWaits,
 		Message: fmt.Sprintf("zcp changed nothing and did not start the dev server; %[1]s runs on as it was. The first start redeploys %[1]s once, onto the dev-server supervisor, and that would lose what only its container holds: %[2]s%[3]s. "+
 			"Deal with each, then start the dev server again. What belongs to the repository: commit it in the checkout it is in. Generated: delete it, or name its path under build.cache in zerops.yaml. "+
-			"What a person or the app put there: stop what writes to it, copy it out here with `%[4]s`, and delete it on %[1]s. Once the dev server has started, stop it, move what the app made meanwhile at those paths aside (a database with its -wal and -shm files), copy back with `cp -a --backup=numbered %[5]s/%[1]s/. %[6]s/%[1]s/` and start it again. Copy a path under .crew/<name>/ back only once .crew/<name>/.git is there again.",
+			"What a person or the app put there: stop what writes to it, copy it out here with `%[4]s` (a database with its -wal and -shm files), and delete it on %[1]s; if %[5]s/%[1]s stands from an earlier redeploy, rename it first. Once the dev server has started, stop it, move what the app made meanwhile at those paths aside (a database with its -wal and -shm files), copy back with `cp -a --backup=numbered %[5]s/%[1]s/. %[6]s/%[1]s/` and start it again. Copy a path under .crew/<name>/ back only once .crew/<name>/.git is there again.",
 			host, strings.Join(named, ", "), more, topology.KeepOutCommand(host), topology.KeptDir, topology.CodeMountRoot),
 	}
 }
