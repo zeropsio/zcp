@@ -1288,6 +1288,8 @@ type previewStopping struct {
 	status string
 	// read: the run read the project's processes; status shows from then on.
 	read *atomic.Bool
+	// stopping counts down the reads that still say STOPPING before status.
+	stopping *atomic.Int32
 }
 
 func (p previewStopping) GetProjectProcessesDirect(ctx context.Context, projectID string) ([]platform.Process, error) {
@@ -1302,11 +1304,15 @@ func (p previewStopping) GetService(ctx context.Context, id string) (*platform.S
 	}
 	out := *svc
 	out.Status = platform.ReadServiceStatus(p.status)
+	if p.stopping.Add(-1) >= 0 {
+		out.Status = platform.ReadServiceStatus("STOPPING")
+	}
 	return &out, nil
 }
 
 // witness: internal/tools/review_build_run.go | for i := len(ops) - 1; i >= 0; i-- { → for i := 0; i < len(ops); i++ {
 // witness: internal/tools/review_build_run.go | part.svc.Status = svc.Status → _ = svc.Status
+// witness: internal/tools/review_build_run.go | svc, err := stopEnded(ctx, r.d.client, part.svc.ID) → svc, err := r.d.client.GetService(ctx, part.svc.ID)
 // witness: internal/tools/review_build_run.go | return r.processBound(ctx, part, "the preview service's earlier process", bound), false → return part.wait(submitUnasked, bound.Error()), false
 func TestPreviewPass_RBSettle_ASubmitWaitsOutThePreviewsStop(t *testing.T) {
 	t.Parallel()
@@ -1317,16 +1323,18 @@ func TestPreviewPass_RBSettle_ASubmitWaitsOutThePreviewsStop(t *testing.T) {
 		name     string
 		live     []platform.Process // as the project lists them, newest first
 		answered []platform.Process // as Zerops answers each
+		stopping int32              // reads of the service still STOPPING after them
 		want     []string
 		state    previewPartState
 		reason   string
 	}{
 		{"a stop that ended", []platform.Process{process("stop-1", "stack.stop", platform.ProcessStatusRunning, time.Minute)},
-			[]platform.Process{process("stop-1", "stack.stop", platform.ProcessStatusFinished, time.Minute)},
+			[]platform.Process{process("stop-1", "stack.stop", platform.ProcessStatusFinished, time.Minute)}, 0,
 			[]string{"start preview", "submit preview"}, partSubmitted, ""},
-		{"a stop that ended before the read", nil, nil, []string{"start preview", "submit preview"}, partSubmitted, ""},
+		{"a stop whose service still reads STOPPING", nil, nil, 1, []string{"start preview", "submit preview"}, partSubmitted, ""},
+		{"a stop that ended before the read", nil, nil, 0, []string{"start preview", "submit preview"}, partSubmitted, ""},
 		{"a stop queued behind a stuck build", []platform.Process{process("stop-1", "stack.stop", platform.ProcessStatusPending, 90*time.Minute), process("build-0", "stack.build", platform.ProcessStatusRunning, 2*time.Hour)},
-			[]platform.Process{process("stop-1", "stack.stop", platform.ProcessStatusPending, 90*time.Minute), process("build-0", "stack.build", platform.ProcessStatusRunning, 2*time.Hour)},
+			[]platform.Process{process("stop-1", "stack.stop", platform.ProcessStatusPending, 90*time.Minute), process("build-0", "stack.build", platform.ProcessStatusRunning, 2*time.Hour)}, 0,
 			nil, partFailed, "the preview service's earlier process: Zerops process build-0 (stack.build) was still running "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1344,7 +1352,9 @@ func TestPreviewPass_RBSettle_ASubmitWaitsOutThePreviewsStop(t *testing.T) {
 				mock.WithProcess(&tc.answered[i])
 			}
 			project := &previewProject{Mock: mock}
-			d.client = previewStopping{previewProject: project, status: "STOPPED", read: &atomic.Bool{}}
+			stopping := &atomic.Int32{}
+			stopping.Store(tc.stopping)
+			d.client = previewStopping{previewProject: project, status: "STOPPED", read: &atomic.Bool{}, stopping: stopping}
 			report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
 				_, reply := previewAnswerProgress(t, req)
 				return reply, nil

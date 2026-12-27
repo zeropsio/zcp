@@ -95,7 +95,7 @@ func previewWakes(read hq.MateRead, wakes []hq.MateWake, previews []ops.PreviewS
 	return acts
 }
 
-// previewStopWait bounds a wake's wait for a preview's stop to end: a service
+// previewStopWait bounds the wait for a preview's stop to end: a service
 // reads STOPPING for up to half a minute after the stop's process ended
 // (docs/spec-mate.md §2.8f).
 const previewStopWait = 2 * time.Minute
@@ -103,34 +103,46 @@ const previewStopWait = 2 * time.Minute
 // previewStopEvery is how often a wake reads a stopping preview.
 const previewStopEvery = 2 * time.Second
 
-// startStopped starts preview service id once it reads stopped, reading it
-// until its stop ended when stopping, which Zerops takes no start during. It
-// asks nothing of one that runs or starts by then.
+// startStopped starts preview service id once it reads stopped, waiting out
+// its stop when stopping, which Zerops takes no start during. It asks nothing
+// of one that runs or starts by then.
 func startStopped(ctx context.Context, d devGitDeps, id string, stopping bool) (*platform.Process, error) {
-	if !stopping {
-		return d.client.StartService(ctx, id)
+	if stopping {
+		svc, err := stopEnded(ctx, d.client, id)
+		if err != nil {
+			return nil, err
+		}
+		switch svc.Status.Stands() { //nolint:exhaustive // any other status is one a start does not follow
+		case platform.RunStopped:
+		case platform.RunRunning, platform.RunStarting, platform.RunChanging:
+			return nil, nil //nolint:nilnil // no process: it needs no start
+		default:
+			return nil, fmt.Errorf("it reads %s", svc.Status)
+		}
 	}
+	return d.client.StartService(ctx, id)
+}
+
+// stopEnded reads preview service id until it no longer reads stopping, at
+// most previewStopWait, and answers that read. Only a failure a wait waits on
+// is read again.
+func stopEnded(ctx context.Context, client platform.Client, id string) (*platform.ServiceStack, error) {
 	ctx, cancel := context.WithTimeout(ctx, previewStopWait)
 	defer cancel()
 	for {
-		svc, err := d.client.GetService(ctx, id)
-		if err == nil {
-			switch svc.Status.Stands() { //nolint:exhaustive // any other status is one a start does not follow
-			case platform.RunStopped:
-				return d.client.StartService(ctx, id)
-			case platform.RunRunning, platform.RunStarting, platform.RunChanging:
-				return nil, nil //nolint:nilnil // no process: it needs no start
-			case platform.RunStopping:
-			default:
-				return nil, fmt.Errorf("it reads %s", svc.Status)
-			}
+		svc, err := client.GetService(ctx, id)
+		switch {
+		case err != nil && !platform.ClassOf(err).WaitedOn():
+			return nil, fmt.Errorf("its stop's end could not be read: %w", err)
+		case err == nil && svc.Status.Stands() != platform.RunStopping:
+			return svc, nil
 		}
 		select {
 		case <-ctx.Done():
 			if err != nil {
 				return nil, fmt.Errorf("its stop's end could not be read: %w", err)
 			}
-			return nil, fmt.Errorf("it was still %s after %s", svc.Status, previewStopWait)
+			return nil, fmt.Errorf("it still reads %s: %w", svc.Status, ctx.Err())
 		case <-time.After(previewStopEvery):
 		}
 	}
@@ -233,7 +245,7 @@ func wakeOutcome(act wakeAct, unstarted map[string]string, drafts map[string]dra
 				ok = append(ok, svc.Name)
 			}
 		}
-		return startedOr(failed, "started "+strings.Join(ok, ", "))
+		return startedOr(failed, strings.Join(ok, ", ")+" started or runs already")
 	}
 }
 

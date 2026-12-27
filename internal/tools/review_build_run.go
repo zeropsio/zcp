@@ -947,8 +947,9 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 // settle waits out the preview service's live processes, oldest first, then
 // reads its status again. Zerops runs a service's processes one after
 // another, so a build asked while a stop runs (the preview pass stops an idle
-// preview) starts on the stopped service and never deploys; read after the
-// stop ended, the service is started first. The run holds the change's
+// preview) starts on the stopped service and never deploys; read once the
+// stop ended (stopEnded: the service reads STOPPING past its process), the
+// service is started first. The run holds the change's
 // previews (ops.HoldPreview), so no stop of the pass begins after this read.
 // waiting, when set, is told before the first wait: a part that has reported
 // nothing yet reports then, so HQ's report deadline sees the run move.
@@ -972,9 +973,9 @@ func (r *previewRun) settle(ctx context.Context, part *previewPart, waiting func
 			return part.wait(submitUnasked, "Zerops did not answer about the preview service's processes"), false
 		}
 	}
-	svc, err := r.d.client.GetService(ctx, part.svc.ID)
-	if err != nil || svc == nil {
-		return part.wait(submitUnasked, "could not read the preview service"), false
+	svc, err := stopEnded(ctx, r.d.client, part.svc.ID)
+	if err != nil {
+		return part.wait(submitUnasked, previewReason("could not read the preview service: "+err.Error())), false
 	}
 	part.svc.Status = svc.Status
 	return submitAccepted, true

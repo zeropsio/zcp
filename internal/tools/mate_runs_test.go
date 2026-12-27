@@ -796,6 +796,7 @@ type stoppingUntil struct {
 	*platform.Mock
 	until   time.Time
 	after   string
+	readErr error // answers every read by ID, when set
 	started *atomic.Int32
 }
 
@@ -805,6 +806,9 @@ func (s stoppingUntil) StartService(ctx context.Context, id string) (*platform.P
 }
 
 func (s stoppingUntil) GetService(ctx context.Context, id string) (*platform.ServiceStack, error) {
+	if s.readErr != nil {
+		return nil, s.readErr
+	}
 	svc, err := s.Mock.GetService(ctx, id)
 	if err != nil {
 		return nil, err
@@ -820,20 +824,23 @@ func (s stoppingUntil) GetService(ctx context.Context, id string) (*platform.Ser
 // reads stopped, asks nothing of one that came back, and says why when the
 // stop does not end within the wait.
 // witness: internal/tools/preview_wake.go | case platform.RunStopped, platform.RunStopping: → case platform.RunStopped:
-// witness: internal/tools/preview_wake.go | case platform.RunStopping: → case platform.RunGone:
+// witness: internal/tools/preview_wake.go | case err != nil && !platform.ClassOf(err).WaitedOn(): → case false:
+// witness: internal/tools/preview_wake.go | case err == nil && svc.Status.Stands() != platform.RunStopping: → case err == nil:
 func TestPreviewPass_MRWakeStopping_AWakeWaitsOutItsPreviewsStop(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		ends   time.Duration
 		after  string
+		err    error
 		starts int32
 		worked string
 		said   string
 	}{
-		"its stop ends":            {20 * time.Second, "STOPPED", 1, "w1:1", "started apic15"},
-		"it runs again":            {20 * time.Second, "ACTIVE", 0, "w1:1", "started apic15"},
-		"its stop does not end":    {time.Hour, "STOPPED", 0, "", "not started: could not start apic15: it was still STOPPING after 2m0s"},
-		"it failed after stopping": {20 * time.Second, "FAILED", 0, "", "not started: could not start apic15: it reads FAILED"},
+		"its stop ends":            {20 * time.Second, "STOPPED", nil, 1, "w1:1", "apic15 started or runs already"},
+		"it runs again":            {20 * time.Second, "ACTIVE", nil, 0, "w1:1", "apic15 started or runs already"},
+		"its stop does not end":    {time.Hour, "STOPPED", nil, 0, "", "not started: could not start apic15: it still reads STOPPING: context deadline exceeded"},
+		"it failed after stopping": {20 * time.Second, "FAILED", nil, 0, "", "not started: could not start apic15: it reads FAILED"},
+		"it is gone":               {20 * time.Second, "STOPPED", platform.NewPlatformError(platform.ErrServiceNotFound, "gone", ""), 0, "", "not started: could not start apic15: its stop's end could not be read: gone"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -843,14 +850,19 @@ func TestPreviewPass_MRWakeStopping_AWakeWaitsOutItsPreviewsStop(t *testing.T) {
 				svc := runsTestService("apic15", 3000, "v-apic15")
 				svc.ProjectID, svc.Status = "project", platform.ReadServiceStatus("STOPPING")
 				mock.WithServices([]platform.ServiceStack{svc})
-				d := devGitDeps{client: stoppingUntil{mock, time.Now().Add(tc.ends), tc.after, &started}, stateDir: t.TempDir(), rt: runtime.Info{ProjectID: "project"}}
+				d := devGitDeps{client: stoppingUntil{mock, time.Now().Add(tc.ends), tc.after, tc.err, &started}, stateDir: t.TempDir(), rt: runtime.Info{ProjectID: "project"}}
 				pass := startWakePasses(t, d)
 				pass.read(t, hq.HeardMateRead(facts))
 				pass.read(t, wakingRead(t, hq.HeardMateRead(facts), 15))
-				time.Sleep(3 * time.Minute)
+				wait := 3 * time.Minute
+				if tc.err != nil {
+					wait = 3 * time.Second // a refusal ends the wait at once
+				}
+				time.Sleep(wait)
 				synctest.Wait()
+				got := pass.said("#15") // before the pass is cut: its cancel ends a wait too
 				pass.stop()
-				if got, want := pass.said("#15"), []string{"preview pass: the wake of change #15: " + tc.said}; !slices.Equal(got, want) {
+				if want := []string{"preview pass: the wake of change #15: " + tc.said}; !slices.Equal(got, want) {
 					t.Errorf("the pass said %q, want %q", got, want)
 				}
 				if got := triedWakes(t, d.stateDir); got != tc.worked || started.Load() != tc.starts {
