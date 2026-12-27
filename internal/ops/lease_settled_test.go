@@ -53,8 +53,7 @@ func commitFile(t *testing.T, work, file string) {
 	gitIn(t, work, "commit", "-q", "-m", file)
 }
 
-// witness: internal/ops/lease_checkout.go | holds, known, err := settledHolds(ctx, d.SSH, alias, head, settled) → holds, known, err := false, true, error(nil)
-// witness: internal/ops/lease_checkout.go | if err != nil || dirty || checkedOut != branch || head == "" { → if err != nil || dirty && false || checkedOut != branch || head == "" {
+// witness: internal/ops/lease_checkout.go | merge-base --is-ancestor " + shellQuote(head) + " " + shellQuote(settled) → merge-base --is-ancestor " + shellQuote(settled) + " " + shellQuote(head)
 func TestLeaseRelease_LPSettledBehind_ACopyTheSettledHeadHoldsIsSettled(t *testing.T) {
 	t.Parallel()
 	requireGit(t)
@@ -103,7 +102,11 @@ func TestLeaseRelease_LPSettledBehind_ACopyTheSettledHeadHoldsIsSettled(t *testi
 			runCheckout(t, work, origin, "feat")
 			settled := tc.arrange(t, origin, work)
 			rec := leaseRecord{PoolHostname: testPoolHost, ContainerNumber: 1, Repo: origin, Branch: "feat"}
-			got, err := checkoutSettled(context.Background(), LeaseDeps{SSH: shellCheckoutSSH{dir: work}}, rec, "feat", settled)
+			deps := LeaseDeps{SSH: shellCheckoutSSH{dir: work}}
+			if _, _, err := inspectUnsavedWork(t.Context(), deps, rec); err != nil {
+				t.Fatal(err)
+			}
+			got, err := checkoutSettled(t.Context(), deps, rec, "feat", settled)
 			if err != nil {
 				t.Fatalf("checkoutSettled: %v", err)
 			}

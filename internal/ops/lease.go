@@ -1497,7 +1497,12 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, force
 			}
 			return LeaseChange{}, reparkAfterRefusal(ctx, d, rec, wake, err)
 		}
-		if guard, err = check(ctx, d, rec); err != nil {
+		var local unsavedWork
+		guard, local, err = inspectLeaseRelease(ctx, d, rec)
+		if err == nil && local.hasLocalChanges() {
+			guard, err = check(ctx, d, rec)
+		}
+		if err != nil {
 			return LeaseChange{}, reparkAfterRefusal(ctx, d, rec, wake, err)
 		}
 		guard.note = joinNotes(restoreNote, wake.note(), guard.note)

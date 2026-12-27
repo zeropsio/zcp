@@ -997,6 +997,11 @@ func (w unsavedWork) any() bool {
 	return w.view().Any()
 }
 
+// Files and stashes already prevent release before the comparison with origin.
+func (w unsavedWork) hasLocalChanges() bool {
+	return len(w.files)+len(w.ignored)+len(w.stashes) != 0
+}
+
 // describe names the work as a refused release does (describeUnsaved).
 func (w unsavedWork) describe() string { return describeUnsaved(w.view(), leaseGuardFileLimit) }
 
@@ -1128,9 +1133,8 @@ func readCheckoutFiles(ctx context.Context, ssh SSHDeployer, alias string) ([]st
 	return parseUnsavedFiles(string(out)), nil
 }
 
-// readUnsavedWork reads, over ssh, what only the container's checkouts hold,
-// writing nothing into them (leaseGitRead). A read that fails is an error,
-// never an empty answer.
+// readUnsavedWork reads local files and the count against cached tracking refs.
+// The count is diagnostic until the release guard compares with origin.
 func readUnsavedWork(ctx context.Context, ssh SSHDeployer, alias string) (unsavedWork, error) {
 	var w unsavedWork
 	out, err := ssh.ExecSSH(ctx, alias, leaseUnsavedFilesCommand())
@@ -1174,18 +1178,21 @@ func guardLeaseRelease(ctx context.Context, d LeaseDeps, rec leaseRecord) (lease
 	return guard, nil
 }
 
-// inspectUnsavedWork is the one read of whether a lease's work is saved,
-// for a release of the lease alone (guardLeaseRelease) and of its branch:
-// inspectLeaseRelease, then for commits on no branch of origin the compare
-// with origin (compareWithOrigin) and with origin's main, relayed for a
-// repository on the Mate's HQ (mainHoldsUnpushed): commits main already holds
-// — merged as a squash — are no work to keep. A compare that could not run is
-// the lease's refusal (leaseCompareRefusal), never a count it could not check.
+// A tracking ref can outlive the branch that held the last remote copy.
+// Only a fresh comparison can answer whether a reset would lose commits.
 func inspectUnsavedWork(ctx context.Context, d LeaseDeps, rec leaseRecord) (leaseGuardResult, unsavedWork, error) {
 	guard, w, err := inspectLeaseRelease(ctx, d, rec)
-	if err != nil || w.unpushed == 0 {
+	if err != nil || guard.lost != "" {
 		return guard, w, err
 	}
+	return finishReleaseCheck(ctx, d, rec, guard, w)
+}
+
+// finishReleaseCheck counts the commits that a release would lose, after a
+// fetch of origin. Commits that main already holds, for example from a squash
+// merge, are not counted.
+func finishReleaseCheck(ctx context.Context, d LeaseDeps, rec leaseRecord, guard leaseGuardResult, w unsavedWork) (leaseGuardResult, unsavedWork, error) {
+	var err error
 	onHQ := IsHQRemote(rec.Repo, d.hqAddress())
 	if w, err = compareWithOrigin(ctx, d, rec, w, onHQ); err != nil || w.unpushed == 0 {
 		return guard, w, err
@@ -1206,7 +1213,11 @@ func inspectUnsavedWork(ctx context.Context, d LeaseDeps, rec leaseRecord) (leas
 // through the helper the lease's checkout persisted (DP-6), or, for a
 // repository on the Mate's HQ, through the relayed session it runs in.
 func leaseGuardFetchCommand() string {
-	return "GIT_TERMINAL_PROMPT=0 git -C " + shellQuote(LeaseWorkDir) + " fetch -q --prune origin"
+	g := leaseGitRead + shellQuote(LeaseWorkDir)
+	// An unborn checkout may have no origin yet. Other branches and detached
+	// worktrees can still hold commits.
+	return "tips=$(" + g + " rev-list -1 --all) && " +
+		`{ [ -z "$tips" ] || GIT_TERMINAL_PROMPT=0 ` + g + " fetch -q --prune origin; }"
 }
 
 // leaseMainHoldsMark is the last line leaseMainHoldsCommand prints where
@@ -1271,15 +1282,8 @@ func mainHoldsUnpushed(ctx context.Context, d LeaseDeps, alias string, onHQ bool
 	return len(fields) > 0 && fields[len(fields)-1] == leaseMainHoldsMark, nil
 }
 
-// compareWithOrigin counts the commits on no remote branch (w.unpushed) again
-// once the checkout has fetched origin's branches: a commit pushed from
-// elsewhere — the pair's dev service, the Mate's own shell — is on origin
-// while the lease's remote-tracking refs still predate it, and counted
-// against those it reads as work a release would lose (D9, live 2026-10-27).
-// A repository on the Mate's HQ fetches relayed (LeaseDeps.HQGit). A fetch
-// or a recount that fails is a refusal saying the guard could not compare
-// and why (leaseCompareRefusal) — never the count it could not check, which
-// would tell the agent to push commits origin may already hold (D8).
+// A push or deletion from a different checkout leaves the local count stale.
+// A failed fetch or recount cannot establish which commits origin holds.
 func compareWithOrigin(ctx context.Context, d LeaseDeps, rec leaseRecord, w unsavedWork, onHQ bool) (unsavedWork, error) {
 	alias := rec.alias()
 	if _, err := d.gitSSH(onHQ).ExecSSH(ctx, alias, leaseGuardFetchCommand()); err != nil {
@@ -1297,12 +1301,8 @@ func compareWithOrigin(ctx context.Context, d LeaseDeps, rec leaseRecord, w unsa
 	return w, nil
 }
 
-// leaseCompareRefusal refuses a release whose guard counted unpushed commits
-// on no branch of origin but could not compare them with origin — step names
-// what did not run, err is its failure in git's or ssh's own words — so it
-// cannot tell whether they are saved. It is never unsavedWorkRefusal: the
-// commits may be on origin already. A credential refusal says whose
-// credential and never asks for a token (classifyCheckoutFailure on HQ).
+// A failed comparison leaves the commits' status unknown. The refusal
+// identifies the credential that failed without asking for a token.
 func leaseCompareRefusal(alias string, unpushed int, step string, err error, onHQ bool) error {
 	force := fmt.Sprintf("Once you know origin has them, release with force=true: zerops_lease action=release lease=%s force=true", alias)
 	suggestion := "zcp could not " + step + " (" + sshFailureText(err) + "). Look at the cause. If they are not on origin, save them: " + saveWorkHint(onHQ, "the container") + ". " + force
@@ -1314,20 +1314,17 @@ func leaseCompareRefusal(alias string, unpushed int, step string, err error, onH
 		suggestion = "The repository's host did not take the pool's GIT_TOKEN when zcp tried to " + step + " (" + sshFailureText(err) +
 			"), so zcp could not tell whether origin has them; the person's token is never asked for here. Push them from the container if they are not on origin. " + force
 	}
-	pe := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-		fmt.Sprintf("Lease %s has %d commit(s) its checkout does not see on origin, and zcp could not compare them with origin, so it cannot tell whether they are saved; nothing was released", alias, unpushed),
-		suggestion)
+	message := fmt.Sprintf("Lease %s is not released: zcp could not compare its commits with origin, so it cannot tell whether they are saved", alias)
+	if unpushed > 0 {
+		message = fmt.Sprintf("Lease %s has %d commit(s) its checkout does not see on origin, and zcp could not compare them with origin, so it cannot tell whether they are saved; nothing was released", alias, unpushed)
+	}
+	pe := platform.NewPlatformError(platform.ErrPrerequisiteMissing, message, suggestion)
 	pe.Cause = err
 	return pe
 }
 
-// inspectLeaseRelease reads what releasing the lease would lose, changing
-// nothing: the unsaved work it found (none for a release that may go ahead), or
-// an error when zcp cannot tell. A container ssh cannot reach has no work zcp
-// can save, so it passes unchecked when the orchestrator no longer holds it
-// (unreachableGuard); any other failure to read it refuses (zcp cannot tell
-// what would be lost) — and so does a zcp with no ssh to it at all (local
-// mode): only force releases what nobody checked.
+// inspectLeaseRelease checks that the lease can be read before any rewire.
+// Only finishReleaseCheck can verify the commits.
 func inspectLeaseRelease(ctx context.Context, d LeaseDeps, rec leaseRecord) (leaseGuardResult, unsavedWork, error) {
 	if d.SSH == nil {
 		return leaseGuardResult{}, unsavedWork{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
@@ -1465,13 +1462,8 @@ func ReadEditHead(ctx context.Context, ssh SSHDeployer, alias, root string) (str
 	return parseEditHead(lines)
 }
 
-// checkoutSettled tells whether rec's checkout, clean on branch, holds
-// nothing past settled, the head HQ answers merged or closed: its head is
-// settled or an ancestor of it — a copy another copy of the branch moved on
-// from, one Draft's parts each written in its own copy. git tells the
-// ancestry, after the checkout fetches origin's branches where it lacks
-// settled's commit; a commit origin no longer holds reads as moved on, and
-// the copy stays.
+// The release guard has already fetched origin. If the settled commit is
+// still missing, the copy stays.
 func checkoutSettled(ctx context.Context, d LeaseDeps, rec leaseRecord, branch, settled string) (bool, error) {
 	alias := rec.alias()
 	head, checkedOut, dirty, err := ReadEditHead(ctx, d.SSH, alias, LeaseWorkDir)
@@ -1481,33 +1473,17 @@ func checkoutSettled(ctx context.Context, d LeaseDeps, rec leaseRecord, branch, 
 	if head == settled {
 		return true, nil
 	}
-	holds, known, err := settledHolds(ctx, d.SSH, alias, head, settled)
-	if err != nil || known {
-		return holds, err
-	}
-	if _, err := d.gitSSH(IsHQRemote(rec.Repo, d.hqAddress())).ExecSSH(ctx, alias, leaseGuardFetchCommand()); err != nil {
-		return false, fmt.Errorf("fetch origin's branches to compare with the settled head: %w", err)
-	}
-	holds, _, err = settledHolds(ctx, d.SSH, alias, head, settled)
-	return holds, err
-}
-
-// settledHolds asks alias's checkout whether settled holds head; known is
-// false where the checkout lacks settled's commit and cannot tell.
-func settledHolds(ctx context.Context, ssh SSHDeployer, alias, head, settled string) (holds, known bool, err error) {
-	out, err := ssh.ExecSSH(ctx, alias, settledHoldsScript(LeaseWorkDir, head, settled))
+	out, err := d.SSH.ExecSSH(ctx, alias, settledHoldsScript(LeaseWorkDir, head, settled))
 	if err != nil {
-		return false, false, fmt.Errorf("compare the checkout with the settled head: %w", err)
+		return false, fmt.Errorf("compare the checkout with the settled head: %w", err)
 	}
 	switch strings.TrimSpace(string(out)) {
 	case "settled-holds":
-		return true, true, nil
-	case "settled-lacks":
-		return false, true, nil
-	case "settled-missing":
-		return false, false, nil
+		return true, nil
+	case "settled-lacks", "settled-missing":
+		return false, nil
 	}
-	return false, false, errors.New("checkout answered no comparison with the settled head")
+	return false, errors.New("checkout answered no comparison with the settled head")
 }
 
 // settledHoldsScript prints settled-holds where settled is head or one of

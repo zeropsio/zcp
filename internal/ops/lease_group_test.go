@@ -1134,7 +1134,7 @@ func (gf *groupFixture) guardReadHosts() []string {
 		}
 	}
 	slices.Sort(hosts)
-	return hosts
+	return slices.Compact(hosts)
 }
 
 // TestLeaseReleaseGroup_OneMemberUnsaved_ReleasesNone: a release of a branch

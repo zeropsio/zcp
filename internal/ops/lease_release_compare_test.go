@@ -147,3 +147,80 @@ func TestLeaseRelease_ComparesWithOriginBeforeCountingCommitsUnpushed(t *testing
 		}
 	})
 }
+
+// witness: internal/ops/lease_checkout.go | if err != nil || guard.lost != "" { → if err != nil || guard.lost != "" || w.unpushed == 0 {
+func TestLeaseRelease_LPGuardPrune_DeletedBranchKeepsTheCopy(t *testing.T) {
+	t.Parallel()
+	for _, route := range []string{"alias", "caller", "id", "group", "accepted", "settled"} {
+		t.Run(route, func(t *testing.T) {
+			t.Parallel()
+			gf := newGroupFixture(t)
+			gf.heldGroup(t)
+			const alias = "webpool-7"
+			rec := gf.records(t)[alias]
+			if route == "caller" {
+				rec.Caller = true
+				if _, err := rewriteLeaseRecord(gf.stateDir, rec); err != nil {
+					t.Fatal(err)
+				}
+			}
+			clean := gf.ssh.fn
+			fetched := false
+			gf.ssh.setHandler(func(host, command string) ([]byte, error) {
+				if strings.Contains(command, "checkout-head:") {
+					return []byte("checkout-head:" + groupBase + "\ncheckout-branch:feat\ncheckout-clean\n"), nil
+				}
+				if host == alias {
+					switch {
+					case strings.Contains(command, "fetch -q --prune origin"):
+						fetched = true
+					case command == leaseUnpushedCommand() && fetched:
+						return []byte("1\n"), nil
+					}
+				}
+				return clean(host, command)
+			})
+			confirm := func([]LeaseTargetInfo) bool { return true }
+			var err error
+			switch route {
+			case "alias":
+				_, err = LeaseRelease(t.Context(), gf.deps, alias, false)
+			case "caller":
+				_, err = LeaseReleaseCaller(t.Context(), gf.deps, alias, rec.AcquiredAt)
+			case "id":
+				_, err = LeaseReleaseByID(t.Context(), gf.deps, alias+"/"+rec.AcquiredAt, func(LeaseTargetInfo) bool { return true })
+			case "group":
+				_, err = LeaseReleaseGroup(t.Context(), gf.deps, "", "feat", false)
+			case "accepted":
+				_, err = LeaseReleaseGroupAccepted(t.Context(), gf.deps, "", "feat", confirm)
+			case "settled":
+				_, err = LeaseReleaseGroupAtHead(t.Context(), gf.deps, "", "feat", groupBase, confirm)
+			}
+			if err == nil || !strings.Contains(err.Error(), "1 commit(s)") || len(gf.records(t)) != 2 || len(gf.web.releaseLog())+len(gf.hq.releaseLog()) != 0 {
+				t.Fatalf("release after origin deleted the branch = %v, want both copies kept for one commit", err)
+			}
+		})
+	}
+}
+
+// witness: internal/ops/lease_checkout.go | ExecSSH(ctx, alias, leaseGuardFetchCommand()); err != nil { → ExecSSH(ctx, alias, leaseGuardFetchCommand()); err != nil && w.unpushed > 0 {
+func TestLeaseRelease_LPGuardUnread_CachedZeroCannotReplaceOrigin(t *testing.T) {
+	t.Parallel()
+	hf, ssh := unsavedFixture(t, "", 0)
+	clean := ssh.fn
+	failed := errors.New("origin unavailable")
+	ssh.setHandler(func(host, command string) ([]byte, error) {
+		if command == leaseGuardFetchCommand() {
+			return nil, failed
+		}
+		return clean(host, command)
+	})
+	_, err := LeaseRelease(t.Context(), hf.deps, "devpool-3", false)
+	_ = assertRefusedAndKept(t, hf, err)
+	if !errors.Is(err, failed) {
+		t.Errorf("release = %v, want the failed origin comparison", err)
+	}
+	if strings.Contains(err.Error(), "0 commit(s)") {
+		t.Errorf("release = %v, want no count of commits that zcp could not compare", err)
+	}
+}

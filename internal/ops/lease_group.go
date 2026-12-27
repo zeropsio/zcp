@@ -1919,6 +1919,21 @@ func releaseConfirmed(group []leaseRecord, confirm func([]LeaseTargetInfo) bool)
 	return confirm(targets)
 }
 
+// refuseBeforeLock completes the refusal when a file, a stash or a failed read
+// already prevents the release. Otherwise commits are compared under the lock.
+func refuseBeforeLock(ctx context.Context, d LeaseDeps, members []*releaseMember, repo, branch, settledHead string) error {
+	runMembers(members, func(m *releaseMember) {
+		if m.err == nil && m.lost == "" && m.guard.lost == "" {
+			m.guard, m.work, m.err = finishReleaseCheck(ctx, d, m.rec, m.guard, m.work)
+		}
+	})
+	_, err := branchReleaseGuard(d, members, repo, branch)
+	keepParked(ctx, d, members, settledHead, false, err)
+	// A lease that these steps found ended is lost whatever becomes of the
+	// branch: its record goes now, with its alias and mount.
+	return unsavedRefusal(ctx, d, members, dropEndedOnCall(ctx, d, members, reparkMembers(ctx, d, members, err)))
+}
+
 func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch string, force bool, confirm func([]LeaseTargetInfo) bool, settledHead string, pressed bool) (LeaseChange, error) {
 	group, err := groupToRelease(ctx, d, repo, branch, pressed)
 	if err != nil {
@@ -1964,16 +1979,12 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 				}
 				return
 			}
-			m.guard, m.work, m.err = inspectUnsavedWork(ctx, d, m.rec)
+			m.guard, m.work, m.err = inspectLeaseRelease(ctx, d, m.rec)
 			m.guard.note = joinNotes(restoreNote, m.wake.note(), m.guard.note)
 			m.guard.woken = m.wake.started
 		})
-		if release, err := branchReleaseGuard(d, members, repo, branch); !release {
-			keepParked(ctx, d, members, settledHead, false, err)
-			// A lease the release's own steps found ended is lost whatever
-			// becomes of the branch: those records go now, with their alias
-			// and mount.
-			return LeaseChange{}, unsavedRefusal(ctx, d, members, dropEndedOnCall(ctx, d, members, reparkMembers(ctx, d, members, err)))
+		if slices.ContainsFunc(members, func(m *releaseMember) bool { return m.err != nil || m.work.hasLocalChanges() }) {
+			return LeaseChange{}, refuseBeforeLock(ctx, d, members, repo, branch, settledHead)
 		}
 	}
 	// The releases and the rewire of what stays held run under the group's
