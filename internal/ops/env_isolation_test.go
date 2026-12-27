@@ -66,7 +66,7 @@ func TestImport_IMOpenPool_APoolIsNeverOpenedToTheWholeProject(t *testing.T) {
 			}
 			for _, field := range fields {
 				client := platform.NewMock()
-				_, err := Import(context.Background(), client, "proj", head+field+"\n", "", false, "")
+				_, err := Import(context.Background(), client, "proj", head+field+"\n", "", "")
 				check("import of\n"+head+field, client, err)
 			}
 		})

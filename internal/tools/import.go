@@ -156,10 +156,11 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 				return blocked, nil, nil
 			}
 		}
-		overridden, err := ops.IdentifyOverrideTargets(ctx, client, projectID, input.Content, input.Override.Bool())
+		plan, err := ops.PrepareImport(ctx, client, projectID, input.Content, input.Override.Bool())
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
+		overridden := plan.Replacements()
 		for _, svc := range overridden {
 			if err := refuseKeptService(ctx, client, projectID, stateDir, rt.MateEnabled, svc.Name, ""); err != nil {
 				return convertError(err), nil, nil
@@ -170,7 +171,7 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 		} else if blocked != nil {
 			return blocked, nil, nil
 		}
-		result, err := ops.Import(ctx, client, projectID, input.Content, input.FilePath, input.Override.Bool(), bearerService(rt))
+		result, err := plan.ApplyImport(ctx, bearerService(rt))
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
@@ -221,7 +222,7 @@ func finishImport(ctx context.Context, client platform.Client, projectID, stateD
 }
 
 // bearerService is the service an import writes the bearer reference of each
-// pool it creates on (ops.Import): zcp's own in a Mate, none outside one.
+// pool it creates on. Only a Mate writes it, on zcp's own service.
 func bearerService(rt runtime.Info) string {
 	if !rt.InContainer || !rt.MateEnabled {
 		return ""
@@ -251,7 +252,7 @@ func refuseSecondMate(rt runtime.Info, input ImportInput) *mcp.CallToolResult {
 // such a service is neither answer to where its code is kept, and Mate's
 // Code, Drafts and Stage know nothing of it. A part in a Mate is born by the
 // plan from a repository of the application, after the person says where the
-// code is kept (zerops_origin). It runs before ops.Import, so nothing of the
+// code is kept (zerops_origin). It runs before ops.PrepareImport, so nothing of the
 // document, its project block included, applies.
 func refuseGitBuildInAMate(rt runtime.Info, input ImportInput) *mcp.CallToolResult {
 	if !rt.MateEnabled {
@@ -273,8 +274,7 @@ func refuseGitBuildInAMate(rt runtime.Info, input ImportInput) *mcp.CallToolResu
 // ops.ComputeRecoveryState. A service with a version that is or was active is
 // replaced only with the person's consent to that name, whatever its status
 // reads now. One that failed or never started needs the diagnosis
-// acknowledged first. A service that holds data is no target: ops.Import
-// leaves it as it is.
+// acknowledged first. PrepareImport leaves out services that hold data.
 //
 // blocked is the refusal, nil when the import may go on.
 func gateOverride(
@@ -291,9 +291,6 @@ func gateOverride(
 	allRetrySafe := true
 	var firstFailedState ops.RecoveryState
 	for _, svc := range overridden {
-		if ops.HoldsData(svc) {
-			continue
-		}
 		state, stateErr := ops.ComputeRecoveryState(ctx, client, nil, projectID, svc.Name, svc.Status)
 		if stateErr != nil {
 			return nil, stateErr

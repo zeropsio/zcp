@@ -239,7 +239,7 @@ func importTierServices(ctx context.Context, client platform.Client, projectID, 
 	if err != nil {
 		return nil, err
 	}
-	result, err := ops.Import(ctx, client, projectID, content, "", false, bearerOn)
+	result, err := ops.Import(ctx, client, projectID, content, "", bearerOn)
 	if err != nil {
 		return nil, err
 	}

@@ -1791,13 +1791,10 @@ func pushSeed(ctx context.Context, scratch *hq.Scratch, opened hq.OpenedChange, 
 	return scratch.Push(ctx, commit, branch)
 }
 
-// importParts is step 3: one import, through ops.Import as zerops_import
-// makes it, of every part's pool (the one PoolStanza, at the scale of the
-// project's other part pools: siblingPoolScale) and stage (the part's
-// type, with its memory minimum supplied by ops.Import). Its first build is
-// the commit deploy. A stage main's own code runs on at once has the calls its
-// pool's setup declares from its birth (mainStageCalls).
-// Services already there are left as they are.
+// importParts is step 3: one import of every part's pool, at the scale of the
+// project's other part pools (siblingPoolScale), and stage. Services already
+// there are left as they are. A stage that main's own code runs on at once has
+// the calls its pool's setup declares from its birth (mainStageCalls).
 func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart, deps []workflow.Dependency) error {
 	d := b.d
 	live, err := d.liveServices(ctx)
@@ -1861,7 +1858,7 @@ func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart, d
 	}
 	b.progress.say("importing " + strings.Join(names, ", "))
 	begun := time.Now()
-	result, err := ops.Import(ctx, d.batch.client, d.batch.projectID, string(content), "", false, bearerService(d.batch.rtInfo))
+	result, err := ops.Import(ctx, d.batch.client, d.batch.projectID, string(content), "", bearerService(d.batch.rtInfo))
 	b.timings.ImportMs = time.Since(begun).Milliseconds()
 	if err != nil {
 		return fmt.Errorf("import %s: %w", strings.Join(names, ", "), err)

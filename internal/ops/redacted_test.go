@@ -31,7 +31,7 @@ services:
 func TestImport_IMRedacted_AnImportWithMaskedValuesGoesThroughAndNamesThem(t *testing.T) {
 	t.Parallel()
 	mock := importMock()
-	result, err := Import(context.Background(), mock, "proj-1", strings.Replace(redactedExport, "  name: shop\n", "", 1), "", false, "")
+	result, err := Import(context.Background(), mock, "proj-1", strings.Replace(redactedExport, "  name: shop\n", "", 1), "", "")
 	if err != nil {
 		t.Fatalf("Import: %v", err)
 	}
@@ -57,7 +57,7 @@ func TestImport_IMRedacted_AnImportWithMaskedValuesGoesThroughAndNamesThem(t *te
 	}
 
 	clean := importMock()
-	result, err = Import(context.Background(), clean, "proj-1", "services:\n  - hostname: api\n    type: nodejs@22\n", "", false, "")
+	result, err = Import(context.Background(), clean, "proj-1", "services:\n  - hostname: api\n    type: nodejs@22\n", "", "")
 	if err != nil {
 		t.Fatalf("Import: %v", err)
 	}

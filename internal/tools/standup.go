@@ -705,7 +705,7 @@ func (d standupDeps) importAbsentParts(ctx context.Context, src standupSource, p
 			continue
 		}
 		progress.say("importing " + strings.Join(absent, ", ") + " from the tier: this project lacks them")
-		if _, err := ops.Import(ctx, d.batch.client, d.batch.projectID, content, "", false, bearerService(d.batch.rtInfo)); err != nil {
+		if _, err := ops.Import(ctx, d.batch.client, d.batch.projectID, content, "", bearerService(d.batch.rtInfo)); err != nil {
 			refuse(platform.ClassOf(err), fmt.Sprintf("the import of %s from the tier failed: %s", strings.Join(absent, ", "), platform.WordsOf(err)))
 		}
 	}

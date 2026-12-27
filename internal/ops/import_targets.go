@@ -13,87 +13,99 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
-// IdentifyOverrideTargets returns the project's services an import would
-// replace: those its document names again and overrides, every one of them
-// when all is set (the call's override argument), else each whose own entry
-// says `override` — Zerops honours either. Used by tools.RegisterImport for
-// the consent of what runs and the diagnosis of what failed
-// (docs/spec-workflows.md §8 DR-3).
-//
-// A document that names no service yields none, so the import itself reports
-// what is wrong with it.
-func IdentifyOverrideTargets(ctx context.Context, client platform.Client, projectID, content string, all bool) ([]platform.ServiceStack, error) {
-	var doc map[string]any
-	if err := yaml.Unmarshal([]byte(content), &doc); err != nil {
-		return nil, platform.NewPlatformError(
-			platform.ErrInvalidImportYml,
-			fmt.Sprintf("invalid YAML: %v", err),
-			"Check YAML syntax",
-		)
-	}
-	return overriddenServices(ctx, client, projectID, doc, all)
+// ImportPlan binds the replacement decision to one project and one document.
+type ImportPlan struct {
+	client             platform.Client
+	projectID, content string
+	doc                map[string]any
+	overrideAll        bool
+	replacements       []platform.ServiceStack
+	kept               []string
 }
 
-// overriddenServices is IdentifyOverrideTargets over a read document. The
-// project is read only when the document overrides something. A service being
-// deleted is none of them: the import waits until it is gone (IM-DELETING).
-func overriddenServices(ctx context.Context, client platform.Client, projectID string, doc map[string]any, all bool) ([]platform.ServiceStack, error) {
-	servicesList, _ := doc["services"].([]any)
-	var hostnames []string
-	for _, svc := range servicesList {
-		entry, _ := svc.(map[string]any)
+// PrepareImport selects replacements once. If a name is absent or being deleted,
+// another import can take it before submission, so this one may only create it.
+func PrepareImport(ctx context.Context, client platform.Client, projectID, content string, all bool) (*ImportPlan, error) {
+	plan, err := readImport(client, projectID, content, "")
+	if err != nil {
+		return nil, err
+	}
+	plan.overrideAll = all
+	entries, _ := plan.doc["services"].([]any)
+	requested := make(map[string]bool)
+	for _, raw := range entries {
+		entry, _ := raw.(map[string]any)
 		hostname, _ := entry["hostname"].(string)
 		if hostname != "" && (all || entryOverrides(entry)) {
-			hostnames = append(hostnames, hostname)
+			requested[hostname] = true
 		}
 	}
-	if len(hostnames) == 0 {
-		return nil, nil
+	if len(requested) == 0 {
+		return plan, nil
 	}
 	services, err := ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("list the services an override replaces: %w", err)
 	}
-	return slices.DeleteFunc(slices.Clone(services), func(s platform.ServiceStack) bool {
-		return !slices.Contains(hostnames, s.Name) || platform.ServiceDeleting(s.Status)
-	}), nil
-}
-
-// keepDataServices takes the entries of the overridden services that hold data
-// out of the document, and returns the names of those an import replaces and
-// of those it leaves as they are. A document left with no service is refused.
-func keepDataServices(doc map[string]any, overridden []platform.ServiceStack) (replaced, kept []string, err error) {
-	for _, s := range overridden {
-		if HoldsData(s) {
-			kept = append(kept, s.Name)
+	for _, s := range services {
+		if !requested[s.Name] || platform.ServiceDeleting(s.Status) {
+			continue
+		}
+		if holdsData(s) {
+			plan.kept = append(plan.kept, s.Name)
 		} else {
-			replaced = append(replaced, s.Name)
+			plan.replacements = append(plan.replacements, s)
 		}
 	}
-	if len(kept) == 0 {
-		return replaced, nil, nil
-	}
-	entries, _ := doc["services"].([]any)
-	entries = slices.DeleteFunc(slices.Clone(entries), func(raw any) bool {
-		entry, _ := raw.(map[string]any)
-		hostname, _ := entry["hostname"].(string)
-		return slices.Contains(kept, hostname)
-	})
-	if len(entries) == 0 {
-		return nil, nil, platform.NewPlatformError(
-			platform.ErrInvalidUsage,
-			fmt.Sprintf("The import was not sent: %s holds data, and an override never replaces such a service", strings.Join(kept, ", ")),
-			"Change its scale with zerops_scale. For another type or version, import a new service under another hostname and move the data; the person decides about deleting the old one.",
-		)
-	}
-	doc["services"] = entries
-	return replaced, kept, nil
+	return plan, nil
 }
 
-// HoldsData is whether a service is a database, a store or a storage that
+// Replacements lists the services whose replacement the caller must check.
+func (p *ImportPlan) Replacements() []platform.ServiceStack {
+	return slices.Clone(p.replacements)
+}
+
+func (p *ImportPlan) applyOverrides() (replaced []string, changed bool, err error) {
+	for _, s := range p.replacements {
+		replaced = append(replaced, s.Name)
+	}
+	entries, _ := p.doc["services"].([]any)
+	if len(p.kept) > 0 {
+		entries = slices.DeleteFunc(entries, func(raw any) bool {
+			entry, _ := raw.(map[string]any)
+			hostname, _ := entry["hostname"].(string)
+			return slices.Contains(p.kept, hostname)
+		})
+		if len(entries) == 0 {
+			return nil, false, platform.NewPlatformError(
+				platform.ErrInvalidUsage,
+				fmt.Sprintf("The import was not sent: %s holds data, and an override never replaces such a service", strings.Join(p.kept, ", ")),
+				"Change its scale with zerops_scale. For another type or version, import a new service under another hostname and move the data; the person decides about deleting the old one.",
+			)
+		}
+		p.doc["services"] = entries
+		changed = true
+	}
+	for _, raw := range entries {
+		entry, _ := raw.(map[string]any)
+		hostname, _ := entry["hostname"].(string)
+		replace := slices.Contains(replaced, hostname)
+		switch {
+		case replace && p.overrideAll:
+			entry["override"] = true
+			changed = true
+		case !replace && entryOverrides(entry):
+			delete(entry, "override")
+			changed = true
+		}
+	}
+	return replaced, changed, nil
+}
+
+// holdsData is whether a service is a database, a store or a storage that
 // Zerops brought up, so what is in it is somebody's. A state not known to be
 // before that counts.
-func HoldsData(s platform.ServiceStack) bool {
+func holdsData(s platform.ServiceStack) bool {
 	return topology.IsManagedService(s.ServiceStackTypeInfo.ServiceStackTypeVersionName) &&
 		!s.Status.Is(platform.ServiceStatusNew, platform.ServiceStatusReadyToDeploy, platform.ServiceStatusFailed)
 }
@@ -166,7 +178,7 @@ func ImportedZcpServices(content, filePath string) ([]string, error) {
 // ImportedGitBuilds lists the hostnames of the import document's runtime
 // services that carry buildFromGit, whatever the address — a Mate's own dev
 // tool built from its public recipe (bundle.DevOnlyRepository, such as the
-// bundled mailpit) excepted. It reads the same generic document ops.Import
+// bundled mailpit) excepted. It reads the same generic document PrepareImport
 // applies, so a sibling service that would not decode into a typed one hides
 // none; a buildFromGit that is no string counts as one, and so does a
 // service whose type is no string. A document that does not parse yields

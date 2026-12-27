@@ -433,9 +433,80 @@ const (
 	ovrIdle = "  - hostname: idle\n    type: nodejs@22\n    startWithoutCode: true\n"
 )
 
+// witness: internal/ops/import_targets.go | delete(entry, "override") → entry["override"] = true
+func TestImportOverride_IMOverrideCreate_AnOverrideCannotAcquireANewTarget(t *testing.T) {
+	t.Parallel()
+	api := builtService("api")
+	api.ID = "s1"
+	active := []platform.ServiceStack{api}
+	for _, tc := range []struct {
+		name   string
+		stages [][]platform.ServiceStack
+		all    bool
+	}{
+		{"entry, created during import", [][]platform.ServiceStack{{}, active}, false},
+		{"call, created during import", [][]platform.ServiceStack{{}, active}, true},
+		{"entry, gone after consent check", [][]platform.ServiceStack{active, {}}, false},
+		{"call, gone after consent check", [][]platform.ServiceStack{active, {}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client := &importingClient{Mock: platform.NewMock().WithImportResult(&platform.ImportResult{}), stages: tc.stages}
+			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+			RegisterImport(srv, client, "proj-1", testEngine(t), "", nil, runtime.Info{})
+			content := "services:\n" + ovrAPI + "    verticalAutoscaling: {minRam: 0.5}\n"
+			if !tc.all {
+				content += "    override: true\n"
+			}
+			result := callTool(t, srv, "zerops_import", map[string]any{"content": content, "override": tc.all})
+			if len(tc.stages[0]) > 0 {
+				if !result.IsError || !strings.Contains(getTextContent(t, result), platform.ErrConsentRequired) || client.CapturedImportYAML != "" {
+					t.Fatalf("want consent before replacing api, got %s", getTextContent(t, result))
+				}
+				return
+			}
+			sent := client.CapturedImportYAML
+			if result.IsError || !strings.Contains(sent, "hostname: api") || strings.Contains(sent, "override: true") {
+				t.Fatalf("want creation only, sent %q", sent)
+			}
+			if strings.Contains(getTextContent(t, result), "The import replaced") {
+				t.Error("the import reported a replacement for a new service")
+			}
+		})
+	}
+}
+
+// witness: internal/ops/import.go | plan, err := readImport(client, projectID, content, filePath) → plan, err := PrepareImport(ctx, client, projectID, content, false)
+func TestImportOverride_IMTierCreate_ATierCannotReplaceAnotherRunsService(t *testing.T) {
+	t.Parallel()
+	t.Run("stand-up", func(t *testing.T) {
+		t.Parallel()
+		pool, stage := builtService("apipool"), builtService("apistage")
+		client := &importingClient{Mock: platform.NewMock().WithImportResult(&platform.ImportResult{}),
+			stages: [][]platform.ServiceStack{{pool}, {pool, stage}}}
+		d := standupDeps{batch: batchDeployer{client: client, projectID: "proj-1", stateDir: t.TempDir()}}
+		src := standupSource{tier: bootTier, tierYAML: "services:\n  - hostname: apistage\n    type: nodejs@22\n    override: true\n"}
+		d.importAbsentParts(t.Context(), src, []*standupPair{src.pair(bootTier.Pairs[0])}, nil)
+		if sent := client.CapturedImportYAML; !strings.Contains(sent, "hostname: apistage") || strings.Contains(sent, "override: true") {
+			t.Errorf("want creation of apistage, sent %q", sent)
+		}
+	})
+	t.Run("new utility", func(t *testing.T) {
+		t.Parallel()
+		client := platform.NewMock().WithImportResult(&platform.ImportResult{}).WithServices([]platform.ServiceStack{builtService("mailpit")})
+		const tier = "services:\n  - hostname: mailpit\n    type: alpine@3.21\n    buildFromGit: https://github.com/example/mailpit\n    override: true\n"
+		if _, err := importTierServices(t.Context(), client, "proj-1", "", tier, []string{"mailpit"}); err != nil {
+			t.Fatal(err)
+		}
+		if sent := client.CapturedImportYAML; !strings.Contains(sent, "hostname: mailpit") || strings.Contains(sent, "override: true") {
+			t.Errorf("want creation of mailpit, sent %q", sent)
+		}
+	})
+}
+
 // A running service is replaced only once the person agreed to it by name,
 // whether the call or the document's own entry asks for the override.
-// witness: internal/tools/import.go | ops.IdentifyOverrideTargets(ctx, client, projectID, input.Content, input.Override.Bool()) → ops.IdentifyOverrideTargets(ctx, client, projectID, "", input.Override.Bool())
+// witness: internal/tools/import.go | !svc.Status.Is(platform.ServiceStatusNew) && !slices.Contains(input.Consent, svc.Name) → !svc.Status.Is(platform.ServiceStatusNew) && len(input.Consent) == 0
 func TestImportOverride_IMOverrideConsent_ARunningServiceNeedsThePersonsYes(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -447,6 +518,7 @@ func TestImportOverride_IMOverrideConsent_ARunningServiceNeedsThePersonsYes(t *t
 		{"by the entry", map[string]any{"content": "services:\n" + ovrAPI + "    override: true\n"}, platform.ErrConsentRequired},
 		{"consent to another", map[string]any{"content": "services:\n" + ovrAPI, "override": true, "consent": []string{"db"}}, platform.ErrConsentRequired},
 		{"consent by name", map[string]any{"content": "services:\n" + ovrAPI, "override": true, "consent": []string{"api"}}, ""},
+		{"consent to the entry", map[string]any{"content": "services:\n" + ovrAPI + "    override: true\n", "consent": []string{"api"}}, ""},
 		{"a service that never started", map[string]any{"content": "services:\n" + ovrIdle, "override": true}, platform.ErrDiagnosisRequired},
 	}
 	for _, tt := range tests {
@@ -456,8 +528,8 @@ func TestImportOverride_IMOverrideConsent_ARunningServiceNeedsThePersonsYes(t *t
 			result := callTool(t, srv, "zerops_import", tt.args)
 			text := getTextContent(t, result)
 			if tt.want == "" {
-				if result.IsError || mock.CapturedImportYAML == "" {
-					t.Fatalf("the import did not go: %s", text)
+				if result.IsError || !strings.Contains(mock.CapturedImportYAML, "override: true") {
+					t.Fatalf("want to replace api, sent %q, got %s", mock.CapturedImportYAML, text)
 				}
 				return
 			}
@@ -484,7 +556,7 @@ func TestImportOverride_IMOverrideConsent_ARunningServiceNeedsThePersonsYes(t *t
 
 // A database is never replaced: its entry leaves the import, which says so,
 // and an import of nothing else is refused. No consent changes that.
-// witness: internal/ops/import_targets.go | if HoldsData(s) { → if false {
+// witness: internal/ops/import_targets.go | if holdsData(s) { → if false {
 func TestImportOverride_IMOverrideData_AServiceWithDataIsNeverReplaced(t *testing.T) {
 	t.Parallel()
 	srv, mock := overrideFixture(t)

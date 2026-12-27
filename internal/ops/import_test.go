@@ -50,7 +50,7 @@ func TestImport_Success(t *testing.T) {
 `
 	mock := importMock()
 
-	result, err := Import(context.Background(), mock, "proj-1", content, "", false, "")
+	result, err := Import(context.Background(), mock, "proj-1", content, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -98,7 +98,7 @@ services:
     mode: NON_HA
 `
 	mock := platform.NewMock()
-	_, err := Import(context.Background(), mock, "proj-1", content, "", false, "")
+	_, err := Import(context.Background(), mock, "proj-1", content, "", "")
 	if err == nil {
 		t.Fatal("expected IMPORT_HAS_PROJECT rejection")
 	}
@@ -143,7 +143,7 @@ services:
     type: nodejs@22
     mode: NON_HA
 `
-	if _, err := Import(context.Background(), mock, "proj-1", content, "", false, ""); err != nil {
+	if _, err := Import(context.Background(), mock, "proj-1", content, "", ""); err != nil {
 		t.Fatalf("Import: %v", err)
 	}
 	got := map[string]string{}
@@ -175,7 +175,7 @@ services:
     type: nodejs@22
     mode: NON_HA
 `
-	result, err := Import(context.Background(), mock, "proj-1", content, "", false, "")
+	result, err := Import(context.Background(), mock, "proj-1", content, "", "")
 	if err != nil {
 		t.Fatalf("expected success, got error: %v", err)
 	}
@@ -227,7 +227,7 @@ services:
     type: postgresql@17
     mode: NON_HA
 `
-	_, err := Import(context.Background(), mock, "proj-1", content, "", false, "")
+	_, err := Import(context.Background(), mock, "proj-1", content, "", "")
 	if err == nil {
 		t.Fatal("expected rejection for project.preprocessor, got success")
 	}
@@ -249,7 +249,7 @@ services:
 func TestImport_NoInput(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock()
-	_, err := Import(context.Background(), mock, "proj-1", "", "", false, "")
+	_, err := Import(context.Background(), mock, "proj-1", "", "", "")
 	if err == nil {
 		t.Fatal("expected error when neither content nor filePath provided")
 	}
@@ -265,7 +265,7 @@ func TestImport_NoInput(t *testing.T) {
 func TestImport_BothInputs(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock()
-	_, err := Import(context.Background(), mock, "proj-1", "content", "/some/path", false, "")
+	_, err := Import(context.Background(), mock, "proj-1", "content", "/some/path", "")
 	if err == nil {
 		t.Fatal("expected error when both content and filePath provided")
 	}
@@ -281,7 +281,7 @@ func TestImport_BothInputs(t *testing.T) {
 func TestImport_FileNotFound(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock()
-	_, err := Import(context.Background(), mock, "proj-1", "", "/nonexistent/file.yml", false, "")
+	_, err := Import(context.Background(), mock, "proj-1", "", "/nonexistent/file.yml", "")
 	if err == nil {
 		t.Fatal("expected error for missing file")
 	}
@@ -321,7 +321,7 @@ func TestImport_FileRead(t *testing.T) {
 			},
 		})
 
-	result, err := Import(context.Background(), mock, "proj-1", "", fp, false, "")
+	result, err := Import(context.Background(), mock, "proj-1", "", fp, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -375,7 +375,7 @@ func TestImport_ServiceEnvVariables_WarnsPlainNotDropped(t *testing.T) {
 			t.Parallel()
 			content := "services:\n  - hostname: app\n    type: nodejs@22\n    envVariables:\n" + tt.block
 			mock := importMock()
-			result, err := Import(context.Background(), mock, "proj-1", content, "", false, "")
+			result, err := Import(context.Background(), mock, "proj-1", content, "", "")
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -425,7 +425,7 @@ func TestImport_NilTypes_NoWarnings(t *testing.T) {
     type: ruby@3.2
 `
 	mock := importMock()
-	result, err := Import(context.Background(), mock, "proj-1", content, "", false, "")
+	result, err := Import(context.Background(), mock, "proj-1", content, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -458,7 +458,7 @@ func TestImport_DeletingServiceConflict_WaitsAndSucceeds(t *testing.T) {
     type: nodejs@22
     mode: NON_HA
 `
-		result, err := Import(context.Background(), mock, "proj-1", content, "", false, "")
+		result, err := Import(context.Background(), mock, "proj-1", content, "", "")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -493,7 +493,7 @@ func TestImport_DeletingServiceConflict_Timeout(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 
-		_, err := Import(ctx, mock, "proj-1", content, "", false, "")
+		_, err := Import(ctx, mock, "proj-1", content, "", "")
 		if err == nil {
 			t.Fatal("expected timeout error for stuck DELETING service")
 		}
@@ -522,7 +522,7 @@ func TestImport_IMDeleting_TheDeletionsProcessIsFollowedByItsID(t *testing.T) {
 		del := platform.Process{ID: "p-del", ActionName: "stack.delete", Status: platform.ProcessStatusRunning,
 			ServiceStacks: []platform.ServiceStackRef{{ID: "svc-old"}}}
 		mock.WithProjectProcesses([]platform.Process{del}).WithProcess(&del).WithPushes(make(chan struct{}))
-		_, err := Import(context.Background(), mock, "proj-1", "services:\n  - hostname: api\n    type: nodejs@22\n", "", false, "")
+		_, err := Import(context.Background(), mock, "proj-1", "services:\n  - hostname: api\n    type: nodejs@22\n", "", "")
 		if pe := (*platform.PlatformError)(nil); !errors.As(err, &pe) || pe.Code != platform.ErrAPITimeout || !strings.Contains(err.Error(), "p-del") || !strings.Contains(err.Error(), "[api]") {
 			t.Errorf("Import = %v, want ErrAPITimeout naming api and its deleting process p-del", err)
 		}
@@ -537,13 +537,20 @@ func TestImport_IMDeleting_TheDeletionsProcessIsFollowedByItsID(t *testing.T) {
 // witness: internal/ops/import_targets.go | || platform.ServiceDeleting(s.Status) → || false && platform.ServiceDeleting(s.Status)
 func TestImport_IMOverrideDeleting_AnOverrideStillImportsTheNewService(t *testing.T) {
 	t.Parallel()
-	mock := platform.NewMock().WithServices([]platform.ServiceStack{{
+	mock := importMock().WithServices([]platform.ServiceStack{{
 		ID: "svc-old", Name: "db", Status: platform.ReadServiceStatus("DELETING"),
 		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql@16"},
 	}})
-	got, err := IdentifyOverrideTargets(context.Background(), mock, "proj-1", "services:\n  - hostname: db\n    type: postgresql@16\n", true)
-	if err != nil || len(got) != 0 {
-		t.Errorf("override targets = %v, %v, want none", got, err)
+	plan, err := PrepareImport(t.Context(), mock, "proj-1", "services:\n  - hostname: db\n    type: postgresql@16\n    override: true\n", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mock.WithServices(nil)
+	if _, err := plan.ApplyImport(t.Context(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if sent := mock.CapturedImportYAML; !strings.Contains(sent, "hostname: db") || strings.Contains(sent, "override: true") {
+		t.Errorf("want creation of db, sent %q", sent)
 	}
 }
 
@@ -567,7 +574,7 @@ func TestImport_DeletingServiceNoConflict(t *testing.T) {
     type: nodejs@22
     mode: NON_HA
 `
-	result, err := Import(context.Background(), mock, "proj-1", content, "", false, "")
+	result, err := Import(context.Background(), mock, "proj-1", content, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -683,7 +690,7 @@ func TestImport_FailReason_Mapped(t *testing.T) {
 			},
 		})
 
-	result, err := Import(context.Background(), mock, "proj-1", content, "", false, "")
+	result, err := Import(context.Background(), mock, "proj-1", content, "", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -757,7 +764,7 @@ func TestImport_ZeropsYamlPassthrough(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			mock := importMock()
-			_, err := Import(context.Background(), mock, "proj-1", tt.content, "", false, "")
+			_, err := Import(context.Background(), mock, "proj-1", tt.content, "", "")
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -775,30 +782,31 @@ func TestImport_Override_InjectsFlag(t *testing.T) {
   - hostname: appdev
     type: php-nginx@8.4
     startWithoutCode: true
-  - hostname: db
-    type: postgresql@18
+  - hostname: worker
+    type: nodejs@22
 `
-	mock := platform.NewMock().
-		WithImportResult(&platform.ImportResult{
-			ProjectID:   "proj-1",
-			ProjectName: "myproject",
-			ServiceStacks: []platform.ImportedServiceStack{
-				{ID: "svc-1", Name: "appdev", Processes: []platform.Process{{ID: "proc-1", ActionName: "serviceStackImport", Status: "PENDING"}}},
-				{ID: "svc-2", Name: "db", Processes: []platform.Process{{ID: "proc-2", ActionName: "serviceStackImport", Status: "PENDING"}}},
-			},
-		})
-
-	if _, err := Import(context.Background(), mock, "proj-1", content, "", true, ""); err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	app := platform.ServiceStack{ID: "svc-1", Name: "appdev", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")}
+	mock := importMock().WithServices([]platform.ServiceStack{app})
+	plan, err := PrepareImport(t.Context(), mock, "proj-1", content, true)
+	if err != nil {
+		t.Fatal(err)
 	}
-	captured := mock.CapturedImportYAML
-	if !strings.Contains(captured, "override: true") {
-		t.Errorf("expected 'override: true' in captured YAML, got:\n%s", captured)
+	mock.WithServices([]platform.ServiceStack{app, {ID: "svc-2", Name: "worker", Status: platform.ReadServiceStatus("ACTIVE")}})
+	if _, err := plan.ApplyImport(t.Context(), ""); err != nil {
+		t.Fatal(err)
 	}
-	// Both services must carry the flag.
-	if strings.Count(captured, "override: true") < 2 {
-		t.Errorf("expected override:true on every service (2), got %d occurrences in:\n%s",
-			strings.Count(captured, "override: true"), captured)
+	var sent struct {
+		Services []struct {
+			Hostname string `yaml:"hostname"`
+			Override bool   `yaml:"override"`
+		} `yaml:"services"`
+	}
+	if err := yaml.Unmarshal([]byte(mock.CapturedImportYAML), &sent); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent.Services) != 2 || sent.Services[0].Hostname != "appdev" || !sent.Services[0].Override ||
+		sent.Services[1].Hostname != "worker" || sent.Services[1].Override {
+		t.Errorf("want to replace appdev and create worker, sent %q", mock.CapturedImportYAML)
 	}
 }
 
@@ -810,7 +818,7 @@ func TestImport_Override_Disabled_Passthrough(t *testing.T) {
     verticalAutoscaling: {minRam: 0.5}
 `
 	mock := importMock()
-	if _, err := Import(context.Background(), mock, "proj-1", content, "", false, ""); err != nil {
+	if _, err := Import(context.Background(), mock, "proj-1", content, "", ""); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if mock.CapturedImportYAML != content {
@@ -846,7 +854,11 @@ func TestImport_Override_ReplacementWarning(t *testing.T) {
 			},
 		})
 
-	result, err := Import(context.Background(), mock, "proj-1", content, "", true, "")
+	plan, err := PrepareImport(t.Context(), mock, "proj-1", content, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := plan.ApplyImport(t.Context(), "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -864,16 +876,11 @@ func TestImport_Override_ReplacementWarning(t *testing.T) {
 	if !strings.Contains(found, "appdev") {
 		t.Errorf("warning must name the replaced hostname (appdev), got: %s", found)
 	}
-	// `brandnew` is not pre-existing — it's a fresh import with override=true (a
-	// no-op for that service), so it must NOT appear in the warning.
 	if strings.Contains(found, "brandnew") {
 		t.Errorf("warning must NOT name brand-new hostnames (no replacement happened for them), got: %s", found)
 	}
 }
 
-// TestImport_Override_NoExistingServices_NoWarning pins the inverse: when
-// override=true is set but NONE of the target hostnames pre-exist, no
-// destructive warning fires (the override flag is a no-op for those calls).
 func TestImport_Override_NoExistingServices_NoWarning(t *testing.T) {
 	t.Parallel()
 	content := `services:
@@ -890,7 +897,11 @@ func TestImport_Override_NoExistingServices_NoWarning(t *testing.T) {
 			},
 		})
 
-	result, err := Import(context.Background(), mock, "proj-1", content, "", true, "")
+	plan, err := PrepareImport(t.Context(), mock, "proj-1", content, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := plan.ApplyImport(t.Context(), "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -914,7 +925,7 @@ func TestImport_APIError(t *testing.T) {
 			Message: "import failed",
 		})
 
-	_, err := Import(context.Background(), mock, "proj-1", content, "", false, "")
+	_, err := Import(context.Background(), mock, "proj-1", content, "", "")
 	if err == nil {
 		t.Fatal("expected error from API")
 	}
@@ -950,7 +961,7 @@ services:
   - hostname: api
     type: nodejs@22
 `
-	result, err := Import(context.Background(), mock, "proj-1", content, "", false, "")
+	result, err := Import(context.Background(), mock, "proj-1", content, "", "")
 	if err != nil {
 		t.Fatalf("Import: %v", err)
 	}
@@ -1003,7 +1014,7 @@ func TestImport_ServiceSecrets_FollowTheNameRule(t *testing.T) {
       DB_PASSWORD: s2
       LOG_LEVEL: info
 `
-	if _, err := Import(context.Background(), mock, "proj-1", content, "", false, ""); err != nil {
+	if _, err := Import(context.Background(), mock, "proj-1", content, "", ""); err != nil {
 		t.Fatalf("Import: %v", err)
 	}
 	var sent map[string]any
@@ -1059,7 +1070,7 @@ services:
     vault:
       APP_SECRET: <@generateRandomString(<32>)>
 `
-		if _, err := Import(context.Background(), mock, "proj-1", content, "", false, ""); err != nil {
+		if _, err := Import(context.Background(), mock, "proj-1", content, "", ""); err != nil {
 			t.Fatalf("Import: %v", err)
 		}
 		if !strings.HasPrefix(mock.CapturedImportYAML, header+"\n") {
@@ -1080,7 +1091,7 @@ func TestImport_ServiceSecrets_WiringStaysReadable(t *testing.T) {
       DB_PASSWORD: ${db_password}
       APP_SECRET: s1
 `
-	if _, err := Import(context.Background(), mock, "proj-1", content, "", false, ""); err != nil {
+	if _, err := Import(context.Background(), mock, "proj-1", content, "", ""); err != nil {
 		t.Fatalf("Import: %v", err)
 	}
 	var sent map[string]any
@@ -1096,7 +1107,7 @@ func TestImport_ServiceSecrets_WiringStaysReadable(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/import.go | if entry, ok := raw.(map[string]any); ok && bundle.ApplyRuntimeResourceFloor(entry) { → if entry, ok := raw.(map[string]any); ok && override && bundle.ApplyRuntimeResourceFloor(entry) {
+// witness: internal/ops/import.go | if entry, ok := raw.(map[string]any); ok && bundle.ApplyRuntimeResourceFloor(entry) { → if entry, ok := raw.(map[string]any); ok && overridesChanged && bundle.ApplyRuntimeResourceFloor(entry) {
 func TestImport_IMRuntimeRAM_RuntimeWithoutTier_IsBornAtTheFloor(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -1117,7 +1128,7 @@ func TestImport_IMRuntimeRAM_RuntimeWithoutTier_IsBornAtTheFloor(t *testing.T) {
 			if tc.vertical != "" {
 				content += "    verticalAutoscaling: " + tc.vertical + "\n"
 			}
-			if _, err := Import(t.Context(), mock, "proj", content, "", false, ""); err != nil {
+			if _, err := Import(t.Context(), mock, "proj", content, "", ""); err != nil {
 				t.Fatal(err)
 			}
 			var doc struct {
@@ -1155,7 +1166,7 @@ func (c *importTimesOut) ImportServices(context.Context, string, string) (*platf
 func TestImport_IMUnanswered_AnImportWithoutAnAnswerSaysSoAndIsNotSentAgain(t *testing.T) {
 	t.Parallel()
 	client := &importTimesOut{Mock: platform.NewMock()}
-	_, err := Import(t.Context(), client, "proj-1", "services:\n  - hostname: api\n    type: nodejs@22\n", "", false, "")
+	_, err := Import(t.Context(), client, "proj-1", "services:\n  - hostname: api\n    type: nodejs@22\n", "", "")
 	var pe *platform.PlatformError
 	if !errors.As(err, &pe) || pe.Code != platform.ErrZeropsWriteUncertain ||
 		!strings.Contains(pe.Message, "did not answer the import of api") || !strings.Contains(pe.Message, "may or may not be running") ||
@@ -1205,7 +1216,7 @@ func TestImport_IMPoolBearer_AMateWritesTheBearerOfEachPoolItCreates(t *testing.
 			if tc.failing {
 				mock.WithError("CreateServiceEnvVar", errors.New("platform down"))
 			}
-			got, err := Import(t.Context(), mock, "proj-1", content, "", false, tc.bearerOn)
+			got, err := Import(t.Context(), mock, "proj-1", content, "", tc.bearerOn)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1255,7 +1266,7 @@ func TestImport_IMProjectLast_ARefusedImportWritesNoProjectValue(t *testing.T) {
 			if tt.refused != nil {
 				mock = mock.WithError("CreateProjectEnv", tt.refused)
 			}
-			_, err := Import(context.Background(), mock, "proj-1", tt.content, "", false, "")
+			_, err := Import(context.Background(), mock, "proj-1", tt.content, "", "")
 			if err == nil {
 				t.Fatal("the import passed, want it refused")
 			}

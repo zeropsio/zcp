@@ -42,51 +42,22 @@ type ImportProcessOutput struct {
 	FailReason *string `json:"failReason,omitempty"`
 }
 
-// Import imports services from YAML into a project.
-// Input: content XOR filePath (not both, not neither).
-//
-// Validation split: the Zerops API is the authoritative validator for every
-// platform concept (service types, modes, field names, cross-field rules,
-// hostname format). ZCP's pre-flight does only the things the API does NOT
-// tell the LLM clearly:
-//  1. `envVariables` at service level is deprecated and lands plain, so a
-//     secret written there is stored readable — surfaced as a warning that
-//     names the secret-shaped keys (serviceEnvVariablesWarnings).
-//  2. A 'project:' section — WHITELISTED to `vault` and `envVariables` (Fix B1):
-//     project.vault and project.envVariables are applied via the project-env channel (EnvSet)
-//     before service creation, then stripped from the YAML sent to the
-//     API. Any OTHER project.* field (preprocessor, scaling, name, ...)
-//     still hard-rejects with a specific code instead of the generic
-//     projectImport error — full project YAML belongs to project creation
-//     (zcli or web UI), not zerops_import which operates inside an
-//     existing project.
-//
-// Everything else — field names, hostname format, mode enums, type
-// existence — the API catches with structured meta that PlatformError.APIMeta
-// now propagates to the LLM (see plans/api-validation-plumbing.md).
-//
-// override: when true, sets `override: true` on every service so the API
-// replaces existing service stacks instead of rejecting with
-// serviceStackNameUnavailable.
-//
-// bearerOn: in a Mate, zcp's own service id, on which the bearer reference of
-// each pool the import creates is written (WritePoolBearerReference, DP-3); a
-// write that fails is a warning. "" outside a Mate, where nothing is written.
-func Import(
-	ctx context.Context,
-	client platform.Client,
-	projectID string,
-	content string,
-	filePath string,
-	override bool,
-	bearerOn string,
-) (*ImportResult, error) {
+// Import creates the services of content or of filePath's file, exactly one of
+// them given, and replaces none, even when a tier entry requests an override.
+func Import(ctx context.Context, client platform.Client, projectID, content, filePath, bearerOn string) (*ImportResult, error) {
+	plan, err := readImport(client, projectID, content, filePath)
+	if err != nil {
+		return nil, err
+	}
+	return plan.ApplyImport(ctx, bearerOn)
+}
+
+func readImport(client platform.Client, projectID, content, filePath string) (*ImportPlan, error) {
 	yamlContent, err := resolveInput(content, filePath)
 	if err != nil {
 		return nil, err
 	}
 
-	// Parse YAML into generic map for the ZCP-specific preflights.
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(yamlContent), &doc); err != nil {
 		return nil, platform.NewPlatformError(
@@ -95,6 +66,23 @@ func Import(
 			"Check YAML syntax",
 		)
 	}
+	return &ImportPlan{client: client, projectID: projectID, content: yamlContent, doc: doc}, nil
+}
+
+// ApplyImport sends the document whose replacements the caller checked.
+//
+// The Zerops API is the authoritative validator of service types, modes, fields
+// and hostnames, and its answer names what is wrong. The preflight here holds
+// only what the API does not say clearly: a warning for secrets in a service's
+// `envVariables`, which land readable, and a refusal of `project:` fields other
+// than `vault` and `envVariables`. Those two are written as project variables
+// before the services are created, then stripped from the document.
+//
+// bearerOn is zcp's own service ID in a Mate, where the bearer reference of
+// each new pool is written (WritePoolBearerReference), and "" elsewhere.
+func (p *ImportPlan) ApplyImport(ctx context.Context, bearerOn string) (*ImportResult, error) {
+	client, projectID := p.client, p.projectID
+	doc, yamlContent := p.doc, p.content
 	if err := refuseOpenServices(doc); err != nil {
 		return nil, err
 	}
@@ -102,14 +90,7 @@ func Import(
 	// key is named where the person wrote it.
 	redacted := RedactedValues(doc)
 
-	// A service that holds data is never sent for an override: its entry
-	// leaves the document (docs/spec-workflows.md §8 DR-4). Decided before the
-	// project block below writes anything, so a refusal leaves nothing behind.
-	overridden, err := overriddenServices(ctx, client, projectID, doc, override)
-	if err != nil {
-		return nil, err
-	}
-	replaced, kept, err := keepDataServices(doc, overridden)
+	replaced, overridesChanged, err := p.applyOverrides()
 	if err != nil {
 		return nil, err
 	}
@@ -128,17 +109,6 @@ func Import(
 	values, hasProject, err := takeProjectBlock(doc)
 	if err != nil {
 		return nil, err
-	}
-
-	// With override, every service of the document is marked, so Zerops
-	// replaces the one of its name instead of refusing the name.
-	if override {
-		entries, _ := doc["services"].([]any)
-		for _, svc := range entries {
-			if entry, ok := svc.(map[string]any); ok {
-				entry["override"] = true
-			}
-		}
 	}
 
 	// An app's own values reach Zerops through the import itself, so the
@@ -160,7 +130,7 @@ func Import(
 
 	// Serialize any mutations together and keep the preprocessor header,
 	// without which every `<@…>` would be stored as literal text.
-	if hasProject || override || len(kept) > 0 || secretsMarked || memoryRaised {
+	if hasProject || overridesChanged || secretsMarked || memoryRaised {
 		remarshaled, err := yaml.Marshal(doc)
 		if err != nil {
 			return nil, platform.NewPlatformError(
@@ -183,10 +153,10 @@ func Import(
 			strings.Join(replaced, ", "),
 		))
 	}
-	if len(kept) > 0 {
+	if len(p.kept) > 0 {
 		warnings = append(warnings, fmt.Sprintf(
 			"The import left %s as it is: an override never replaces a service that holds data. Change its scale with zerops_scale.",
-			strings.Join(kept, ", "),
+			strings.Join(p.kept, ", "),
 		))
 	}
 

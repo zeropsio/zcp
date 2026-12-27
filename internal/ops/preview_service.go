@@ -220,7 +220,7 @@ func importOneService(ctx context.Context, client platform.Client, projectID str
 	if err != nil {
 		return fmt.Errorf("write the import of %s: %w", hostname, err)
 	}
-	result, err := Import(ctx, client, projectID, string(content), "", false, "")
+	result, err := Import(ctx, client, projectID, string(content), "", "")
 	if err != nil {
 		return fmt.Errorf("import %s: %w", hostname, err)
 	}
