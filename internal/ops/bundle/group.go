@@ -978,7 +978,7 @@ func (plan groupPlan) addressWriter(policy groupTierPolicy, promote func(string)
 	_, domain, _ := strings.Cut(strings.TrimSpace(plan.inputs.MateSubdomainHost), ".")
 	t := &tierAddresses{
 		mate: plan.mate, domain: domain, title: policy.title, promote: promote,
-		builds: map[string]addressBuild{}, services: plan.reader,
+		builds: map[string]addressBuild{},
 	}
 	if promote != nil {
 		t.renames = plan.promoter.renames
@@ -987,15 +987,13 @@ func (plan groupPlan) addressWriter(policy groupTierPolicy, promote func(string)
 	for _, u := range plan.utilities {
 		own = append(own, u.Hostname)
 	}
-	for _, host := range slices.Concat(own, plan.otherMates) {
+	t.services = newServiceReader(slices.Concat(own, plan.otherMates))
+	for _, host := range t.services.Parts {
 		if in := plan.serviceIn(policy, host); in.name == "" {
 			t.leavesOut(host, in.mateOnly)
 		}
 	}
-	if len(plan.otherMates) > 0 {
-		t.elsewhere = plan.otherMates
-		t.services = newServiceReader(slices.Concat(slices.Sorted(maps.Keys(plan.projectServices)), plan.otherMates))
-	}
+	t.elsewhere = plan.otherMates
 	return t
 }
 

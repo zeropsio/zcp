@@ -1,8 +1,10 @@
 package bundle
 
 import (
+	"maps"
 	"slices"
 
+	"github.com/zeropsio/zcp/internal/ops/wiring"
 	"github.com/zeropsio/zcp/internal/recipe"
 )
 
@@ -80,11 +82,9 @@ func mateOwnAddress(value, label string, hosts map[string]bool) string {
 	if address := mateAddressIn(value, label, hosts); address != "" {
 		return address
 	}
-	named := ""
-	for host := range hosts {
-		if valueNamesHost(value, host) && (named == "" || host < named) {
-			named = host
-		}
+	names := wiring.Names{Parts: slices.Collect(maps.Keys(hosts))}
+	if named := names.TierTargets(value); len(named) > 0 {
+		return named[0]
 	}
-	return named
+	return ""
 }

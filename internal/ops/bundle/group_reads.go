@@ -3,7 +3,6 @@ package bundle
 import (
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -19,15 +18,10 @@ import (
 // A runtime reads a service through a variable: one of the setup it builds —
 // the setup a tier names for it, with those of every setup it extends — or
 // one of its own the tier writes as written in its vault. A variable reads
-// a service by a `${host_key}` reference (the platform's interpolator spells
-// `my-db` as `my_db`), or by the service as the host of an address on the
-// project network — right after `://` or `@`, or opening a `host:port`
-// value, as the hostname alone or `host.zerops`, and followed by what ends a
-// hostname (`:`, `/`, the end). A `-` or a `.` after it makes it another
-// name: a subdomain URL (`box-${zeropsSubdomainHost}-8080.prg1.zerops.app`)
-// reaches the service from outside, a domain is not the project's. A bare
-// word stays a word — `SMTP_HOST: mailpit` and `SANDBOX_KIND: box` read
-// alike — so it reads nothing.
+// a service by a reference to its variables or by its project network
+// address (wiring.Names.ServiceReads). A subdomain URL reaches the service from
+// outside, so it reads nothing. A bare word stays a word, because
+// `SMTP_HOST: mailpit` and `SANDBOX_KIND: box` read alike.
 //
 // A tier has to carry what its runtimes read, or an environment made from it
 // starts an app that cannot reach it. So a tier carries the Zerops Box a
@@ -45,17 +39,7 @@ import (
 // (BuildLaunch): it reads them with the same reader, carries the Box they
 // read, and refuses a read of a service it does not carry (closureGaps).
 
-// serviceReader finds the services among a set of hostnames a setup's
-// variables read, its patterns built once per recipe.
-type serviceReader struct {
-	// refHosts are the hostnames as a reference spells them, longest first:
-	// `${api_v2_port}` is api-v2's, not api's.
-	refHosts []string
-	// byRef maps a reference spelling back to the hostname.
-	byRef map[string]string
-	// addresses is each hostname's address pattern.
-	addresses map[string]*regexp.Regexp
-}
+type serviceReader struct{ wiring.Names }
 
 // serviceRead is one variable of a setup that reads a service.
 type serviceRead struct {
@@ -65,23 +49,12 @@ type serviceRead struct {
 }
 
 func newServiceReader(hosts []string) *serviceReader {
-	sr := &serviceReader{byRef: map[string]string{}, addresses: map[string]*regexp.Regexp{}}
+	sr := &serviceReader{}
 	for _, h := range hosts {
-		if h = strings.TrimSpace(h); h == "" || sr.addresses[h] != nil {
-			continue
+		if h = strings.TrimSpace(h); h != "" && !slices.Contains(sr.Parts, h) {
+			sr.Parts = append(sr.Parts, h)
 		}
-		ref := canonicalRefHost(h)
-		sr.refHosts = append(sr.refHosts, ref)
-		sr.byRef[ref] = h
-		q := regexp.QuoteMeta(h)
-		sr.addresses[h] = regexp.MustCompile(`(?:(?:://|@)` + q + `(?:\.zerops)?|(?:^|[\s,])` + q + `(?:\.zerops)?:[0-9]+)(?:[^A-Za-z0-9_.\-]|$)`)
 	}
-	sort.Slice(sr.refHosts, func(i, j int) bool {
-		if len(sr.refHosts[i]) != len(sr.refHosts[j]) {
-			return len(sr.refHosts[i]) > len(sr.refHosts[j])
-		}
-		return sr.refHosts[i] < sr.refHosts[j]
-	})
 	return sr
 }
 
@@ -90,12 +63,12 @@ func newServiceReader(hosts []string) *serviceReader {
 // those of the setups it extends — by variable, then hostname. A body that
 // does not parse, or a setup it does not declare, reads nothing.
 func (sr *serviceReader) reads(body, setup string) []serviceRead {
-	if len(sr.addresses) == 0 {
+	if len(sr.Parts) == 0 {
 		return nil
 	}
 	var out []serviceRead
 	for _, v := range setupVariables(body, setup) {
-		for _, host := range sr.hostsIn(v.value) {
+		for _, host := range sr.ServiceReads(v.value) {
 			out = append(out, serviceRead{variable: v.name, host: host})
 		}
 	}
@@ -181,7 +154,7 @@ func ServicesRead(body string, hosts []string) map[string]bool {
 	var doc yaml.Node
 	if yaml.Unmarshal([]byte(body), &doc) != nil {
 		for line := range strings.SplitSeq(body, "\n") {
-			add(sr.referencedIn(line))
+			add(sr.ReferencedParts(line))
 		}
 		return read
 	}
@@ -189,9 +162,9 @@ func ServicesRead(body string, hosts []string) map[string]bool {
 	walk = func(node *yaml.Node, variable bool) {
 		switch {
 		case node.Kind == yaml.ScalarNode && variable:
-			add(sr.hostsIn(node.Value))
+			add(sr.ServiceReads(node.Value))
 		case node.Kind == yaml.ScalarNode:
-			add(sr.referencedIn(node.Value))
+			add(sr.ReferencedParts(node.Value))
 		}
 		for i, child := range node.Content {
 			block := node.Kind == yaml.MappingNode && i%2 == 1 && variableBlocks[node.Content[i-1].Value]
@@ -200,31 +173,6 @@ func ServicesRead(body string, hosts []string) map[string]bool {
 	}
 	walk(&doc, false)
 	return read
-}
-
-// referencedIn is the hostnames one value reads by a variable of theirs.
-func (sr *serviceReader) referencedIn(value string) []string {
-	var hosts []string
-	for _, name := range parseDollarBraceRefs(value) {
-		if ref := longestHostPrefix(name, sr.refHosts); ref != "" {
-			hosts = append(hosts, sr.byRef[ref])
-		}
-	}
-	return hosts
-}
-
-// hostsIn is the hostnames one value reads, sorted.
-func (sr *serviceReader) hostsIn(value string) []string {
-	found := map[string]bool{}
-	for _, host := range sr.referencedIn(value) {
-		found[host] = true
-	}
-	for host, address := range sr.addresses {
-		if address.MatchString(value) {
-			found[host] = true
-		}
-	}
-	return slices.Sorted(maps.Keys(found))
 }
 
 // tierReader is an entry of a tier and what it reads with: the setup of its
@@ -309,11 +257,8 @@ func GapWay(renamed, testMail bool) string {
 func StageNamesInSetup(body, setup string, names wiring.Names) (built string, reads []string) {
 	built = GroupEnvironmentSetup(GroupRuntime{ZeropsYAMLBody: body}, setup)
 	names.Parts = slices.DeleteFunc(slices.Clone(names.Parts), func(host string) bool { return GroupPromotedHostname(host) == host })
-	sr := newServiceReader(names.Parts)
 	for _, v := range setupVariables(body, built) {
-		hosts := slices.Concat(sr.hostsIn(v.value), names.PointsAt(v.value))
-		slices.Sort(hosts)
-		for _, host := range slices.Compact(hosts) {
+		for _, host := range names.TierTargets(v.value) {
 			reads = append(reads, fmt.Sprintf("%s names %q", v.name, host))
 		}
 	}
@@ -413,7 +358,7 @@ func tierReads(sr *serviceReader, readers []tierReader) map[string][]string {
 			add(read.host, reader.hostname)
 		}
 		for _, value := range reader.vault {
-			for _, host := range sr.hostsIn(value) {
+			for _, host := range sr.ServiceReads(value) {
 				add(host, reader.hostname)
 			}
 		}

@@ -11,6 +11,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/zeropsio/zcp/internal/ops/wiring"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -759,7 +760,7 @@ func tierReachValues(mainBody, composedBody string, callers []string, targets fu
 	mainVaults, composedVaults, project := tierVaults(mainBody), tierVaults(composedBody), tierProjectVault(mainBody)
 	out := map[string][]string{}
 	for _, host := range callers {
-		reached := targets(host)
+		names := wiring.Names{Parts: targets(host)}
 		for key, value := range composedVaults[host] {
 			if _, kept := mainVaults[host][key]; kept {
 				continue
@@ -767,7 +768,7 @@ func tierReachValues(mainBody, composedBody string, callers []string, targets fu
 			if _, shared := project[key]; shared {
 				continue // main's project vault sets it for every service
 			}
-			if slices.ContainsFunc(reached, func(part string) bool { return valueNamesHost(vaultText(value), part) }) {
+			if len(names.TierTargets(vaultText(value))) > 0 {
 				out[host] = append(out[host], key)
 			}
 		}
@@ -889,37 +890,6 @@ func vaultText(value any) string {
 	}
 	text, _ := value.(string)
 	return text
-}
-
-// valueNamesHost reports whether value reaches host where it stands as a
-// host: the whole value, or a word of it, after a scheme's `://` or a
-// credential's `@`, followed by a port, a path or the word's end; a
-// `${host_…}` reference; its subdomain address. A path segment (`/api`) or a
-// part of a longer hostname (`api.example.org`, `myapi`) is no host.
-func valueNamesHost(value, host string) bool {
-	if strings.Contains(value, "${"+canonicalRefHost(host)+"_") || strings.Contains(value, host+"-${zeropsSubdomainHost}") {
-		return true
-	}
-	for from := 0; ; {
-		i := strings.Index(value[from:], host)
-		if i < 0 {
-			return false
-		}
-		i += from
-		end := i + len(host)
-		left := i == 0 || strings.HasSuffix(value[:i], "://") || value[i-1] == '@' || wordSeparator(value[i-1])
-		right := end == len(value) || strings.IndexByte(":/?#", value[end]) >= 0 || wordSeparator(value[end])
-		if left && right {
-			return true
-		}
-		from = i + 1
-	}
-}
-
-// wordSeparator is a byte that ends a word of a value: a space or a list's
-// punctuation.
-func wordSeparator(b byte) bool {
-	return strings.IndexByte(" \t,;=\"'", b) >= 0
 }
 
 // AddTierServiceVault returns mainBody with composedBody's vault values keys

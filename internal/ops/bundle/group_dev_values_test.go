@@ -22,7 +22,7 @@ func TestBuildGroupRecipe_GSDevValues_AStageRunsWithWhatItsPoolAloneHolds(t *tes
 		{Key: "RETURN_DAYS", Value: "30"},
 		{Key: "OWN", Value: "dev"},
 		{Key: "SHARED", Value: "dev"},
-		{Key: "LOOP", Value: "http://" + dev + ":3000"},
+		{Key: "LOOP", Value: "http://" + dev + ".zerops:3000"},
 		{Key: PoolSSHIsolationKey, Value: "vpn"},
 		{Key: "FRAMES", Value: "'self' https://mate.zerops.io https://" + dev + "-a001-8080.prg1.zerops.app"},
 	}

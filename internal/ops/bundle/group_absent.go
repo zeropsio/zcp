@@ -48,7 +48,7 @@ func (t *tierAddresses) absentIn(value string) (host string, public bool) {
 	if len(t.absent) == 0 {
 		return "", false
 	}
-	inside := append(t.services.hostsIn(value), strings.TrimSuffix(value, ".zerops"))
+	inside := t.services.LocalTargets(value)
 	if at := slices.IndexFunc(inside, out); at >= 0 {
 		return inside[at], false
 	}

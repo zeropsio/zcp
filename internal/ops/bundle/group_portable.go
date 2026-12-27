@@ -3,13 +3,13 @@ package bundle
 import (
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/zeropsio/zcp/internal/ops/wiring"
 	"github.com/zeropsio/zcp/internal/recipe"
 )
 
@@ -24,15 +24,15 @@ import (
 // MateHostsInSetups is, for each stage setup of the Mate's parts, every
 // envVariables value that names one of the Mate's own runtime hostnames — a
 // dev service or dev pool, or a stage a tier the environments are made from
-// runs under another name or not at all — as a word or a reference
+// runs under another name or not at all — by address or reference
 // (`http://apistage:9000`, `${apistage_zeropsSubdomain}`): one line per setup
 // variable, saying what those tiers of layout, as the composer named them,
 // call it instead and where the address belongs. None when no setup names
 // one.
-func MateHostsInSetups(runtimes []GroupRuntime, layout recipe.Layout) []string {
+func (in GroupRecipeInputs) MateHostsInSetups(layout recipe.Layout) []string {
 	tiers := environmentTiers(layout)
 	instead := map[string]string{}
-	for _, r := range runtimes {
+	for _, r := range in.Runtimes {
 		for _, host := range append([]string{r.DevHostname}, stageHostnames(r)...) {
 			if line := tierNamesOf(tiers, host); host != "" && line != "" {
 				instead[host] = line
@@ -42,14 +42,9 @@ func MateHostsInSetups(runtimes []GroupRuntime, layout recipe.Layout) []string {
 	if len(instead) == 0 {
 		return nil
 	}
-	hosts := slices.Sorted(maps.Keys(instead))
-	words := make([]string, len(hosts))
-	for i, h := range hosts {
-		words[i] = regexp.QuoteMeta(h)
-	}
-	named := regexp.MustCompile(`(?:^|[^A-Za-z0-9])(` + strings.Join(words, "|") + `)(?:[^A-Za-z0-9]|$)`)
+	names := wiring.Names{Parts: slices.Collect(maps.Keys(instead)), SubdomainHost: in.MateSubdomainHost}
 	var lines []string
-	for _, r := range runtimes {
+	for _, r := range in.Runtimes {
 		var setups []string
 		for _, st := range r.Stages {
 			if st.SetupName != "" && !slices.Contains(setups, st.SetupName) {
@@ -58,10 +53,10 @@ func MateHostsInSetups(runtimes []GroupRuntime, layout recipe.Layout) []string {
 		}
 		for _, setup := range setups {
 			for _, v := range setupEnvValues(r.ZeropsYAMLBody, setup) {
-				for _, m := range named.FindAllStringSubmatch(v.value, -1) {
+				for _, host := range names.TierTargets(v.value) {
 					lines = append(lines, fmt.Sprintf(
 						"setup %q of %s's zerops.yaml names %q in %s: %s, and zerops.yaml reaches every environment as written, so there it is an address nothing answers. Keep the address in the service's or the project's own variables (zerops_env), which zcp renames for each environment, and have the setup and the code read that variable",
-						setup, r.DevHostname, m[1], v.path, instead[m[1]]))
+						setup, r.DevHostname, host, v.path, instead[host]))
 				}
 			}
 		}

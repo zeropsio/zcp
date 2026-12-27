@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -70,7 +71,8 @@ type occurrence struct {
 	kind       kind
 	// port is the port written beside the host, 0 for none (an address
 	// written without one serves on 80).
-	port int
+	port   int
+	suffix string
 	// key is a reference's key; hostEnd is where the host label of an
 	// address ends.
 	key     string
@@ -78,7 +80,7 @@ type occurrence struct {
 	hostEnd int
 }
 
-var digits = regexp.MustCompile(`^[0-9]+$`)
+const networkSuffix = ".zerops"
 
 // hostBoundary is what may follow a hostname in a URL: anything a hostname
 // cannot hold, so `apistage.example.com` (a domain) and `apistage2` name
@@ -114,23 +116,7 @@ func (n Names) scan(value string, every bool) []occurrence {
 		return nil
 	}
 	parts := byLength(n.Parts)
-	var found []occurrence
-	for _, ref := range topology.FindEnvRefs(value) {
-		for _, part := range parts {
-			key, ok := strings.CutPrefix(ref.Name, refHost(part)+"_")
-			if !ok || key == "" {
-				continue
-			}
-			if every || key == keyHostname || key == keySubdomain {
-				o := occurrence{start: ref.Start, end: ref.End, part: part, kind: kindReference, key: key, ref: ref}
-				if key == keyHostname {
-					o.end, o.port = portAfter(value, o.end)
-				}
-				found = append(found, o)
-			}
-			break
-		}
-	}
+	found := references(value, parts, every)
 	found = append(found, n.addresses(value, parts)...)
 	found = append(found, urlHosts(value, parts)...)
 	found = append(found, listItems(value, parts)...)
@@ -146,10 +132,36 @@ func (n Names) scan(value string, every bool) []occurrence {
 	return out
 }
 
+// references finds `${<part>_<key>}`; every also takes the keys that are no
+// address of the part.
+func references(value string, parts []string, every bool) []occurrence {
+	var found []occurrence
+	for _, ref := range topology.FindEnvRefs(value) {
+		for _, part := range parts {
+			key, ok := strings.CutPrefix(ref.Name, refHost(part)+"_")
+			if !ok || key == "" {
+				continue
+			}
+			if every || key == keyHostname || key == keySubdomain {
+				o := occurrence{start: ref.Start, end: ref.End, part: part, kind: kindReference, key: key, ref: ref}
+				if key == keyHostname {
+					o.readEndpoint(value)
+				}
+				found = append(found, o)
+			}
+			break
+		}
+	}
+	return found
+}
+
 // addresses finds each part's public address, written out with the
 // project's subdomain host or in the `${zeropsSubdomainHost}` form; its path
 // or query stays outside the occurrence.
 func (n Names) addresses(value string, parts []string) []occurrence {
+	if !strings.Contains(value, "https://") || n.SubdomainHost == "" && !strings.Contains(value, "${zeropsSubdomainHost}") {
+		return nil
+	}
 	var out []occurrence
 	for _, part := range parts {
 		forms := []string{`\$\{zeropsSubdomainHost\}((?:-[0-9]+)?)\.[A-Za-z0-9.-]+`}
@@ -191,26 +203,59 @@ func urlHosts(value string, parts []string) []occurrence {
 		}
 		from := at + i + len("://")
 		at = from
-		end := len(value)
-		if k := strings.IndexAny(value[from:], "/?#, \t\n"); k >= 0 {
-			end = from + k
-		}
-		host := from
-		if k := strings.LastIndex(value[from:end], "@"); k >= 0 {
-			host = from + k + 1
-		}
-		for _, part := range parts {
-			if !strings.HasPrefix(value[host:], part) {
-				continue
-			}
-			end, port := portAfter(value, host+len(part))
-			if hostBoundary(value, end) {
-				out = append(out, occurrence{start: host, end: end, part: part, kind: kindURLHost, port: port})
-			}
-			break
+		if o, ok := authorityHost(value, from); ok && slices.Contains(parts, o.part) {
+			out = append(out, o)
 		}
 	}
 	return out
+}
+
+// authorityHost reads the host of the URL whose `://` ends at from, after any
+// user name and password.
+func authorityHost(value string, from int) (occurrence, bool) {
+	end := len(value)
+	if k := strings.IndexAny(value[from:], "/?#, \t\n"); k >= 0 {
+		end = from + k
+	}
+	host := from
+	if k := strings.LastIndex(value[from:end], "@"); k >= 0 {
+		host = from + k + 1
+	}
+	o, ok := networkHost(value[:end], host)
+	o.kind = kindURLHost
+	return o, ok
+}
+
+// networkHost reads the word at start as a host on the project's network; false
+// when a domain or another character follows it.
+func networkHost(value string, start int) (occurrence, bool) {
+	end := start
+	for !hostBoundary(value, end) && value[end] != '.' {
+		end++
+	}
+	if end == start {
+		return occurrence{}, false
+	}
+	o := occurrence{start: start, end: end, part: value[start:end], kind: kindBare}
+	o.readEndpoint(value)
+	if o.port != 0 {
+		o.kind = kindHostPort
+	}
+	return o, hostBoundary(value, o.end)
+}
+
+// endsWord is what stands around a host in a list or a connection string.
+func endsWord(r rune) bool {
+	return unicode.IsSpace(r) || strings.ContainsRune(`;="'@()[]{}`, r)
+}
+
+// readEndpoint adds the `.zerops` suffix and the port written after the host.
+func (o *occurrence) readEndpoint(value string) {
+	if strings.HasPrefix(value[o.end:], networkSuffix) && hostBoundary(value, o.end+len(networkSuffix)) {
+		o.suffix = networkSuffix
+		o.end += len(networkSuffix)
+	}
+	o.end, o.port = portAfter(value, o.end)
 }
 
 // portAfter is where a host ending at end ends with the `:<port>` written
@@ -230,37 +275,104 @@ func portAfter(value string, end int) (int, int) {
 	return j, port
 }
 
-// listItems finds a part's bare hostname, or `<host>:<port>` with no scheme,
-// as the whole value or one item of a comma-separated list.
+// hostSetting is a connection string's setting whose value is a host, as in
+// `host=db port=5432` and `Server=db;Port=5432`.
+var hostSetting = regexp.MustCompile(`(?i)(?:^|[;\s"'])(?:host|hostname|server|addr|data source)=$`)
+
+// listItems finds the hosts written without a scheme. A bare word is one only
+// as a whole comma-separated item or the value of a hostSetting. A port tells
+// a host at any place where a connection string or a list writes one:
+// `user:pass@tcp(db:3306)/app`, `"api:3000"`.
 func listItems(value string, parts []string) []occurrence {
 	var out []occurrence
 	at := 0
 	for item := range strings.SplitSeq(value, ",") {
-		start := at + len(item) - len(strings.TrimLeft(item, " \t"))
-		trimmed := strings.TrimSpace(item)
+		pos := at
 		at += len(item) + 1
-		host, port, hasPort := strings.Cut(trimmed, ":")
-		if !slices.Contains(parts, host) {
-			continue
-		}
-		switch {
-		case !hasPort:
-			out = append(out, occurrence{start: start, end: start + len(trimmed), part: host, kind: kindBare})
-		case digits.MatchString(port):
-			p, _ := strconv.Atoi(port)
-			out = append(out, occurrence{start: start, end: start + len(trimmed), part: host, kind: kindHostPort, port: p})
+		for field := range strings.FieldsFuncSeq(item, endsWord) {
+			start := pos + strings.Index(value[pos:], field)
+			pos = start + len(field)
+			o, ok := networkHost(value[:pos], start)
+			if !ok || !slices.Contains(parts, o.part) {
+				continue
+			}
+			if o.kind == kindBare && field != strings.TrimSpace(item) {
+				if !hostSetting.MatchString(value[:start]) {
+					continue
+				}
+				o.kind = kindHostPort
+			}
+			rest := value[o.end:pos]
+			if rest == "" || o.kind == kindHostPort && strings.IndexAny(rest, "/?#") == 0 {
+				out = append(out, o)
+			}
 		}
 	}
 	return out
 }
 
-// PointsAt is the parts value points at, sorted: its whole or one item of a
-// list being a part's hostname or `<host>:<port>`, the host of a URL's
-// authority, a reference to the part's `hostname` or `zeropsSubdomain`, or its
-// public address.
+var (
+	serviceScheme = regexp.MustCompile(`^(?i:https?|wss?|smtps?|rediss?|valkeys?|postgres(?:ql)?|mysql|mariadb|mongodb|amqps?|nats|tcp|udp|clickhouse|kafka)://`)
+	addressKey    = regexp.MustCompile(`(?i)(?:HOST|HOSTNAME|ADDR|ENDPOINT|URL|URI)$`)
+	hostKey       = regexp.MustCompile(`(?i)(?:HOST|HOSTNAME|ADDR)$`)
+)
+
+// AddressedService finds a candidate before the project lists it. A custom
+// scheme can name an app screen and a URL variable can hold a relative path.
+func AddressedService(key, value string) string {
+	if scheme := serviceScheme.FindString(value); scheme != "" {
+		o, ok := authorityHost(value, len(scheme))
+		if ok && (o.end == len(value) || strings.IndexAny(value[o.end:], "/?#") == 0) {
+			return o.part
+		}
+		return ""
+	}
+	o, ok := networkHost(value, 0)
+	if !ok {
+		return ""
+	}
+	rest := value[o.end:]
+	if o.kind == kindBare && hostKey.MatchString(key) && rest == "" {
+		return o.part
+	}
+	if o.kind == kindHostPort && addressKey.MatchString(key) &&
+		(rest == "" || strings.HasPrefix(rest, "/") && !strings.ContainsAny(rest, " \t\r\n")) {
+		return o.part
+	}
+	return ""
+}
+
+// PointsAt lists the parts that a preview or Draft reaches through value.
 func (n Names) PointsAt(value string) []string {
+	return partsOf(n.scan(value, false))
+}
+
+// TierTargets includes references to any key, since a tier runs in its own project.
+func (n Names) TierTargets(value string) []string {
+	return partsOf(n.scan(value, true))
+}
+
+// LocalTargets leaves public links for the tier to judge by its project's label and ports.
+func (n Names) LocalTargets(value string) []string {
+	return partsOf(slices.DeleteFunc(n.scan(value, true), func(o occurrence) bool { return o.kind == kindAddress }))
+}
+
+// ServiceReads counts references and project network addresses. A bare word
+// such as SANDBOX_KIND=box cannot establish a dependency on a service.
+func (n Names) ServiceReads(value string) []string {
+	return partsOf(slices.DeleteFunc(n.scan(value, true), func(o occurrence) bool {
+		return o.kind == kindAddress || o.kind == kindBare && o.suffix == ""
+	}))
+}
+
+// ReferencedParts reads only references where a command can name a package or image.
+func (n Names) ReferencedParts(value string) []string {
+	return partsOf(references(value, byLength(n.Parts), true))
+}
+
+func partsOf(found []occurrence) []string {
 	var parts []string
-	for _, o := range n.scan(value, false) {
+	for _, o := range found {
 		if !slices.Contains(parts, o.part) {
 			parts = append(parts, o.part)
 		}
@@ -304,20 +416,16 @@ func (p Place) wire(value string, o occurrence, row Row, written string) string 
 		}
 		return strconv.Itoa(port)
 	}
-	beside := ""
-	if o.kind == kindReference && o.port > 0 {
-		beside = ":" + port(o.port)
+	beside := o.suffix
+	if strings.HasSuffix(row.Host, networkSuffix) {
+		beside = ""
+	}
+	if o.port > 0 {
+		beside += ":" + port(o.port)
 	}
 	switch o.kind {
-	case kindBare:
-		return row.Host
-	case kindHostPort:
-		return row.Host + ":" + port(o.port)
-	case kindURLHost:
-		if o.port == 0 {
-			return row.Host
-		}
-		return row.Host + ":" + port(o.port)
+	case kindBare, kindHostPort, kindURLHost:
+		return row.Host + beside
 	case kindReference:
 		// Beside main's previews an address reference is written as the
 		// table's address: the copy's own subdomain variable exists only once

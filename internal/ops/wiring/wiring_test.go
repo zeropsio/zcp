@@ -7,7 +7,7 @@ import (
 
 var names = Names{Parts: []string{"apistage", "appstage", "hqstage"}, SubdomainHost: "a012.prg1.zerops.app"}
 
-// witness: internal/ops/wiring/wiring.go | out = append(out, occurrence{start: start, end: start + len(trimmed), part: host, kind: kindBare}) → out = append(out)
+// witness: internal/ops/wiring/wiring.go | if rest == "" || o.kind == kindHostPort → if rest == "" && o.kind != kindBare || o.kind == kindHostPort
 // witness: internal/ops/wiring/wiring.go | found = append(found, urlHosts(value, parts)...) → found = append(found)
 // witness: internal/ops/wiring/wiring.go | found = append(found, n.addresses(value, parts)...) → found = append(found)
 // witness: internal/ops/wiring/wiring.go | host = from + k + 1 → host = from
@@ -51,7 +51,8 @@ func TestPointsAt_AFForms_EachFormOfAValueNamesItsPart(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/wiring/wiring.go | case digits.MatchString(port): → case false:
+// witness: internal/ops/wiring/wiring.go | if rest == "" || o.kind == kindHostPort → if rest == "" && o.kind == kindBare || o.kind == kindHostPort
+// witness: internal/ops/wiring/wiring.go | if !hostSetting.MatchString(value[:start]) { → if true {
 func TestPointsAt_AFHostPort_AHostAndPortWithNoSchemeNamesItsPart(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -61,6 +62,14 @@ func TestPointsAt_AFHostPort_AHostAndPortWithNoSchemeNamesItsPart(t *testing.T) 
 		{"apistage:3000", []string{"apistage"}},
 		{"hqstage:4222, apistage:3000", []string{"apistage", "hqstage"}},
 		{"apistage:http", nil},
+		{"hqstage:4222 apistage.zerops:3000/v1", []string{"apistage", "hqstage"}},
+		{"root:secret@tcp(apistage:3306)/app", []string{"apistage"}},
+		{"root:secret@apistage:5432/app", []string{"apistage"}},
+		{`["apistage:3000","hqstage:4222"]`, []string{"apistage", "hqstage"}},
+		{"host=apistage port=5432 dbname=hqstage", []string{"apistage"}},
+		{"Server=apistage.zerops;Port=5432;Database=hqstage", []string{"apistage"}},
+		{"help@apistage", nil},
+		{"kind=apistage", nil},
 	}
 	for _, tt := range tests {
 		if got := names.PointsAt(tt.value); !slices.Equal(got, tt.want) {
@@ -95,7 +104,7 @@ var previews = Place{Rows: map[string]Row{
 	"appstage": {Host: "appc15", Addresses: map[int]string{80: "https://appc15-a012.prg1.zerops.app"}, Ports: map[int]int{80: 80}},
 }}
 
-// witness: internal/ops/wiring/wiring.go | case kindHostPort: → case -1:
+// witness: internal/ops/wiring/wiring.go | case kindBare, kindHostPort, kindURLHost: → case kindBare, kindURLHost:
 // witness: internal/ops/wiring/wiring.go | if address := row.Addresses[o.port]; address != "" { → if address := row.Addresses[o.port]; false {
 // witness: internal/ops/wiring/wiring.go | if o.key == keyHostname && !p.Environment { → if o.key == keyHostname && p.Resolve {
 // witness: internal/ops/wiring/wiring.go | if o.key == keySubdomain && !p.Environment { → if o.key == keySubdomain && p.Resolve {
@@ -204,6 +213,24 @@ func TestWire_WRPort_AStagePortBesideTheHostBecomesTheCopysPort(t *testing.T) {
 	for _, tt := range tests {
 		if got := names.Wire(tt.value, draft); got != tt.want {
 			t.Errorf("Wire(%q) = %q, want %q", tt.value, got, tt.want)
+		}
+	}
+}
+
+// witness: internal/ops/wiring/wiring.go | if strings.HasSuffix(row.Host, networkSuffix) { → if row.Host == networkSuffix {
+func TestWire_WRNetwork_ADraftUsesItsContainersFullHostnameOnce(t *testing.T) {
+	t.Parallel()
+	const host = "node-id-2.runtime.apipool.zerops"
+	draft := Place{Resolve: true, Rows: map[string]Row{"apistage": {Host: host, Ports: map[int]int{3000: 5173}}}}
+	for value, want := range map[string]string{
+		"http://apistage.zerops:3000/v1":          "http://" + host + ":5173/v1",
+		"http://${apistage_hostname}.zerops:3000": "http://" + host + ":5173",
+		"apistage.zerops, apistage.zerops:3000":   host + ", " + host + ":5173",
+		"http://apistage.zerops.example:3000":     "http://apistage.zerops.example:3000",
+		"http://apistage.zerops@other:3000":       "http://apistage.zerops@other:3000",
+	} {
+		if got := names.Wire(value, draft); got != want {
+			t.Errorf("Wire(%q) = %q, want %q", value, got, want)
 		}
 	}
 }

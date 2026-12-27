@@ -2,9 +2,11 @@ package bundle
 
 import (
 	"cmp"
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/zeropsio/zcp/internal/ops/wiring"
+	"github.com/zeropsio/zcp/internal/platform"
 )
 
 // An agent may set the address of a service before it creates the service. A
@@ -13,23 +15,6 @@ import (
 // value and says so. Once the service is there the tiers judge the value by
 // what they run (vaultWriter.without), and the Draft whose code names it
 // brings it.
-
-// plainHost is a service's hostname as Zerops allows it, with the project
-// network's own suffix or not.
-const plainHost = `([a-z][a-z0-9]*)(?:\.zerops)?`
-
-var (
-	// urlHost finds the plain host of a URL of a scheme that reaches a service.
-	// Another scheme may name an app's screen (shop://home).
-	urlHost = regexp.MustCompile(`^(?i:https?|wss?|smtps?|rediss?|valkeys?|postgres(?:ql)?|mysql|mariadb|mongodb|amqps?|nats|tcp|udp|clickhouse|kafka)://(?:[^/@\s]*@)?` + plainHost + `(?::\d+)?(?:[/?#]|$)`)
-	// hostPort finds it before a port, in a variable named as an address.
-	hostPort   = regexp.MustCompile(`^` + plainHost + `:\d+(?:/\S*)?$`)
-	addressKey = regexp.MustCompile(`(?i)(?:HOST|HOSTNAME|ADDR|ENDPOINT|URL|URI)$`)
-	// loneHost finds it as the whole value, in a variable named as a host: a
-	// lone word in a URL's is a path of the app (LOGIN_URL=dashboard).
-	loneHost = regexp.MustCompile(`^` + plainHost + `$`)
-	hostKey  = regexp.MustCompile(`(?i)(?:HOST|HOSTNAME|ADDR)$`)
-)
 
 // UnplacedAddress is a variable that holds the address of Service, which the
 // project does not run.
@@ -92,15 +77,9 @@ func (in GroupRecipeInputs) Without(unplaced []UnplacedAddress) GroupRecipeInput
 // addressedService is the service whose address env holds, "" for none.
 func addressedService(env ProjectEnvVar) string {
 	value := strings.TrimSpace(env.Value)
-	found := urlHost.FindStringSubmatch(value)
-	if found == nil && addressKey.MatchString(env.Key) {
-		found = hostPort.FindStringSubmatch(value)
-	}
-	if found == nil && hostKey.MatchString(env.Key) && !recipeBoolean.MatchString(value) {
-		found = loneHost.FindStringSubmatch(value)
-	}
-	if found == nil || found[1] == "localhost" {
+	host := wiring.AddressedService(env.Key, value)
+	if host == "" || host == "localhost" || recipeBoolean.MatchString(value) || platform.ValidateHostname(host) != nil {
 		return ""
 	}
-	return found[1]
+	return host
 }

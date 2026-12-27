@@ -822,7 +822,7 @@ func composeGroupRecipePass(
 	if unset != "" {
 		outcome.Required = append(outcome.Required, unset)
 	}
-	for _, line := range bundle.MateHostsInSetups(inputs.Runtimes, layout) {
+	for _, line := range inputs.MateHostsInSetups(layout) {
 		outcome.Required = append(outcome.Required, line+". "+recipeRequiredAgain)
 	}
 	if err := comp.buildFiles(ctx, schemas, layout); err != nil {

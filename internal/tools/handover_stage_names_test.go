@@ -20,7 +20,7 @@ import (
 // witness: internal/tools/handover_preview.go | if !c.asked.Changed(hq.PartRef{Repo: c.repo, Part: at.Hostname}) { → if false {
 // witness: internal/tools/handover_preview.go | 		way = fmt.Sprintf("Declare the value → 		_ = fmt.Sprintf("Declare the value
 // witness: internal/tools/handover_preview.go | return len(names.PointsAt(run[name])) == 0 && → return false && len(names.PointsAt(run[name])) == 0 &&
-// witness: internal/ops/bundle/group_reads.go | names.PointsAt(v.value)) → names.PointsAt(""))
+// witness: internal/ops/bundle/group_reads.go | names.TierTargets(v.value) → names.ServiceReads(v.value)
 // witness: internal/ops/bundle/group_reads.go | return GroupPromotedHostname(host) == host → return false && GroupPromotedHostname(host) == host
 func TestHandover_HCStageName_ACallOnlyThisProjectAnswersIsRefused(t *testing.T) {
 	t.Parallel()

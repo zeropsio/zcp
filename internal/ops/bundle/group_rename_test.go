@@ -45,7 +45,7 @@ func TestBuildGroupRecipe_GroupEnvironmentsNameTheirOwnRuntimes(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/wiring/wiring.go | case kindBare: → case -2:
+// witness: internal/ops/wiring/wiring.go | case kindBare, kindHostPort, kindURLHost: → case kindHostPort, kindURLHost:
 func TestBuildGroupRecipe_WRTier_ABareHostnameValueNamesTheTiersPart(t *testing.T) {
 	t.Parallel()
 	in := groupInputsFixture()

@@ -259,7 +259,7 @@ func TestDraftValues_DVUtilityTheirs_AMailCatcherAddedToStageByHandStays(t *test
 	}
 }
 
-// witness: internal/ops/bundle/group_reads.go | if address.MatchString(value) { → if address.MatchString(value) && false {
+// witness: internal/ops/bundle/group_reads.go | add(sr.ServiceReads(node.Value)) → add(sr.ReferencedParts(node.Value))
 func TestDraftValues_DVServiceAddress_AServiceReadByItsAddressTravelsAlike(t *testing.T) {
 	t.Parallel()
 	lab, _ := newPartsLab(t)

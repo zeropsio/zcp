@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/zeropsio/zcp/internal/ops/wiring"
 )
 
 // TierMend is one vault value of a tier that names a service the tier does not
@@ -92,8 +94,9 @@ func (m TierMend) RunsAgain(body, main string, runs []string) bool {
 		}
 	}
 	taken = slices.DeleteFunc(taken, func(address string) bool { return slices.Contains(left, address) })
+	names := wiring.Names{Parts: runs}
 	return len(taken) > 0 && !slices.ContainsFunc(taken, func(address string) bool {
-		return !slices.ContainsFunc(runs, func(host string) bool { return valueNamesHost(address, host) })
+		return len(names.TierTargets(address)) == 0
 	})
 }
 
