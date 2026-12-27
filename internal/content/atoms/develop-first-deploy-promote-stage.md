@@ -2,6 +2,7 @@
 id: develop-first-deploy-promote-stage
 priority: 5
 phases: [develop-active]
+mate: [outside]
 deployStates: [never-deployed]
 modes: [standard]
 stageScope: [in-scope]

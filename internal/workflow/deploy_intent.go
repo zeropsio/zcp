@@ -127,6 +127,7 @@ type DeployIntent struct {
 //
 //	closeMode=manual                     → Delivery=manual (user owns the loop)
 //	!deployed (any mode)                 → Delivery=direct (first-deploy bypass, D2a)
+//	CodeInHQ (any git-push state)        → Delivery=direct (its push is plain git)
 //	GitPushState=configured (L1/L2)      → Delivery=git-push — push is the
 //	                                       terminal act for auto AND unset
 //	                                       close-modes alike (S5 cell superseded)
@@ -394,11 +395,14 @@ func setupOrDefault(canonical, fallback string) string {
 //
 // First-deploy bypass still overrides (D2a): git-push needs committed
 // code + a configured remote that don't exist before the first deploy.
+//
+// Code kept in a Mate's HQ is always direct: zerops_deploy refuses its
+// git-push, and a push to HQ builds nothing.
 func resolveDelivery(target ServiceSnapshot, firstDeployBypass bool) DeployDelivery {
 	if target.CloseDeployMode == topology.CloseModeManual {
 		return DeployDeliveryManual
 	}
-	if firstDeployBypass {
+	if firstDeployBypass || target.CodeInHQ {
 		return DeployDeliveryDirect
 	}
 	if target.GitPushState == topology.GitPushConfigured {

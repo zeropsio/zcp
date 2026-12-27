@@ -1,6 +1,6 @@
 ---
 id: develop/standup-dev-deployed-wired
-atomIds: [develop-intro, develop-git-push-start-from-remote, develop-stage-out-of-scope, develop-change-drives-deploy, develop-self-deploy-reproducibility, develop-dynamic-runtime-start-container, develop-knowledge-pointers, develop-auto-close-semantics, develop-verify-matrix, develop-strategy-awareness]
+atomIds: [develop-intro, develop-hq-start-from-main, develop-stage-out-of-scope, develop-change-drives-deploy, develop-mate-pages, develop-self-deploy-reproducibility, develop-dynamic-runtime-start-container, develop-knowledge-pointers, develop-auto-close-semantics, develop-verify-matrix]
 description: "A Mate's stand-up after its dev half deployed, in a Mate wired to its HQ (push configured, close-mode auto) with the stage half still out of scope and never deployed — no delivery, no promotion, no first-deploy branch held open by the stage."
 ---
 === develop-intro ===
@@ -12,22 +12,10 @@ the current state, implement the user's request, redeploy, verify.
 
 ---
 
-=== develop-git-push-start-from-remote ===
+=== develop-hq-start-from-main ===
 The repo is the source of truth here, and this working copy is not it. A container's `/var/www` survives every session: it can still be sitting on a topic branch that was merged and deleted weeks ago, or on a `main` that is behind by everything anyone else has landed since. Writing code on top of that produces a diff against the wrong base, and the mistake only surfaces at the push — as a conflict, or worse, as a silent revert of someone else's work.
 
-Sync before the first edit, not after — the command depends on whether this pair is wired to this Mate's HQ (a repository HQ gave it, whose `main` moves only by a person's merge).
-
-Not wired to this Mate's HQ — sync by moving the working copy onto whatever the remote's default branch now is:
-
-```
-ssh <push-source-host> "cd /var/www && git fetch origin && git checkout <default-branch> && git reset --hard origin/<default-branch>"
-```
-
-Read the default branch from the remote rather than assuming `main` — `git remote show origin` names it, and a repo created before that convention may still be on `master`. Uncommitted changes in the working copy are the one thing this destroys, so look before resetting (`git status --short`). Local edits that survived a previous session are almost always leftovers from work that already landed; if they are not, commit them to a branch first and say so, rather than carrying them silently into new work.
-
-In a Mate, read both in the dev service: `zcp git <push-source-host> remote show origin`, `zcp git <push-source-host> status --short`.
-
-Wired to this Mate's HQ — take `main` in and start the work on a branch of your own cut from it; `main` itself is never pushed. Run every git command for it in its dev service with `zcp git <push-source-host> …`, never on the mounted checkout `/var/www/<push-source-host>`: git there and git in the dev service on one `.git` break it, and zcp answers the dev service's git for HQ and GitHub. After a command that changes files, re-read a file before editing it — the mount can show the old one for up to 20 s:
+Take `main` in before the first edit and start the work on a branch of your own cut from it; `main` itself is never pushed. Run every git command for it in its dev service with `zcp git <push-source-host> …`, never on the mounted checkout `/var/www/<push-source-host>`: git there and git in the dev service on one `.git` break it, and zcp answers the dev service's git for HQ and GitHub. After a command that changes files, re-read a file before editing it — the mount can show the old one for up to 20 s:
 
 ```
 zcp git <push-source-host> fetch origin && zcp git <push-source-host> checkout main && zcp git <push-source-host> merge --ff-only origin/main && zcp git <push-source-host> checkout -b <your-branch>
@@ -47,9 +35,17 @@ zcp git <push-source-host> worktree remove /tmp/wt-<branch>
 
 Nothing runs or deploys from that worktree; remove it once pushed. Never base one draft on another.
 
-A `main` that will not fast-forward carries local commits that never landed: put them on a branch of their own (`zcp git <push-source-host> branch <name>`), then `zcp git <push-source-host> reset --keep origin/main`, and say so rather than carrying them silently into new work. On this Mate's HQ, while `origin/main` holds only HQ's initial commit, a `main` sharing no history with it is the repository's first history instead: leave it as it is, cut your branch from it, push the branch and open its change — merged, HQ makes it `main`; never merge or rebase it onto that commit.
+A `main` that will not fast-forward carries local commits that never landed: put them on a branch of their own (`zcp git <push-source-host> branch <name>`), then `zcp git <push-source-host> reset --keep origin/main`, and say so rather than carrying them silently into new work. While `origin/main` holds only HQ's initial commit, a `main` sharing no history with it is the repository's first history instead: leave it as it is, cut your branch from it, push the branch and open its change — merged, HQ makes it `main`; never merge or rebase it onto that commit.
 
-Where the remote later refuses the branch you push, the ref is protected — on this Mate's HQ that is `main`, a tag, or a branch another open change holds: push a branch of your own and open its change with `zerops_workflow action="open-change"`, never a fresh token. The transport classifier names that case directly when it happens.
+Hand the work over by plain git, never by a deploy: commit, push your branch, then open its change.
+
+```
+zcp git <push-source-host> add -A && zcp git <push-source-host> commit -m '<msg>'
+zcp git <push-source-host> push origin <your-branch>
+zerops_workflow action="open-change" service="<push-source-host>" title="<what it does>"
+```
+
+HQ refuses a push to `main`, a tag, or a branch another open change holds: push a branch of your own, never ask for a token.
 
 ---
 
@@ -91,6 +87,11 @@ Iteration cadence is mode-specific:
 
 Once close-mode is `auto` and every resolved deploy
 target is deployed + verified, the work session auto-closes.
+
+---
+
+=== develop-mate-pages ===
+**Pages: a service's name, the page it opens on and the pages people use** — pull on demand: `zerops_knowledge uri="zerops://atoms/develop-mate-pages"`
 
 ---
 
@@ -174,7 +175,7 @@ the call and kills the process.
 === develop-auto-close-semantics ===
 ### Work session auto-close
 
-Auto-close fires only when EVERY in-scope service carries `closeDeployMode=auto` AND has a successful deploy + a passing verify that ran AFTER that deploy (`closeReason: auto-complete`). On a pair with `gitPush=configured`, the deploy evidence is the delivered push build on the build target — the same gate, fed by the watched build instead of a direct deploy. Re-deploying re-opens verify: a deploy replaces the running app version, so a verify that passed before it no longer describes what is live — re-verify after the latest deploy. `unset` / `manual` services BLOCK it: the session stays open until you set a close-mode or call `action="close"` explicitly.
+Auto-close fires only when EVERY in-scope service carries `closeDeployMode=auto` AND has a successful deploy + a passing verify that ran AFTER that deploy (`closeReason: auto-complete`). On a pair that delivers by git push, the deploy evidence is the delivered push build on the build target — the same gate, fed by the watched build instead of a direct deploy. Re-deploying re-opens verify: a deploy replaces the running app version, so a verify that passed before it no longer describes what is live — re-verify after the latest deploy. `unset` / `manual` services BLOCK it: the session stays open until you set a close-mode or call `action="close"` explicitly.
 
 Scope follows session topology — standard pairs include both halves. For dev-only work pass `outOfScope=["<stage>"]` on develop start; the stage half drops to a non-blocking reminder and the session closes on the dev half alone.
 
@@ -205,8 +206,3 @@ To make an already-public service internal-only, call `zerops_subdomain action="
 - **VERDICT: PASS** — healthy + real rendered content; proceed.
 - **VERDICT: FAIL** — healthy infra but blank/broken/error page, or a failing check; iterate from the check's `detail` + render evidence.
 - **VERDICT: UNCERTAIN** — no render data + URL unreachable; fall back to `zerops_verify`.
-
----
-
-=== develop-strategy-awareness ===
-**Deploy config — recorded dimensions + how delivery derives** — pull on demand: `zerops_knowledge uri="zerops://atoms/develop-strategy-awareness"`

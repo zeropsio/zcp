@@ -2,6 +2,7 @@
 id: develop-close-mode-auto
 priority: 3
 phases: [develop-active]
+mate: [outside]
 closeDeployModes: [auto]
 gitPushStates: [unconfigured, broken]
 deployStates: [deployed]

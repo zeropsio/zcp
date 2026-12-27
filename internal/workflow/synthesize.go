@@ -581,6 +581,18 @@ func hasServiceScopedAxes(axes AxisVector) bool {
 		len(axes.ZeropsYAML) > 0
 }
 
+// axisInHQ is the `gitPushStates:` value of a pair whose code is kept in a
+// Mate's HQ. No record holds it: such a pair pushes by plain git.
+const axisInHQ topology.GitPushState = "hq"
+
+// pushStateOf is the `gitPushStates:` axis value of svc.
+func pushStateOf(svc ServiceSnapshot) topology.GitPushState {
+	if svc.CodeInHQ {
+		return axisInHQ
+	}
+	return svc.GitPushState
+}
+
 // zeropsYAMLOf is the `zeropsYaml:` axis value of svc.
 func zeropsYAMLOf(svc ServiceSnapshot) ZeropsYAMLState {
 	if svc.HasZeropsYAML {
@@ -636,7 +648,7 @@ func serviceSatisfiesAxes(svc ServiceSnapshot, axes AxisVector, stageScope Stage
 	if len(axes.CloseDeployModes) > 0 && !slices.Contains(axes.CloseDeployModes, svc.CloseDeployMode) {
 		return false
 	}
-	if len(axes.GitPushStates) > 0 && !slices.Contains(axes.GitPushStates, svc.GitPushState) {
+	if len(axes.GitPushStates) > 0 && !slices.Contains(axes.GitPushStates, pushStateOf(svc)) {
 		return false
 	}
 	if len(axes.BuildIntegrations) > 0 && !slices.Contains(axes.BuildIntegrations, svc.BuildIntegration) {

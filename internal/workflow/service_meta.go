@@ -424,6 +424,12 @@ func (m *ServiceMeta) SetServesHTTP(host string, serves bool) bool {
 	return true
 }
 
+// CodeInHQ reports whether the pair keeps its code in a Mate's HQ: it has its
+// repository there. zerops_deploy refuses a git-push from it.
+func (m *ServiceMeta) CodeInHQ() bool {
+	return m != nil && m.HQ != nil && m.HQ.Repo != ""
+}
+
 // IsComplete returns true if bootstrap finished for this service.
 // BootstrappedAt is set only at bootstrap completion — empty means
 // the service was provisioned but bootstrap didn't finish.

@@ -264,6 +264,11 @@ type ServiceSnapshot struct {
 	// runtimeClass and the pair by its stages.
 	DevIsPool bool `json:"-"`
 
+	// CodeInHQ says the pair keeps its code in a Mate's HQ
+	// (ServiceMeta.CodeInHQ), on every half of it: its push is plain git, never
+	// a deploy, so Resolve delivers it directly. Off the envelope wire.
+	CodeInHQ bool `json:"-"`
+
 	// HQRepo and HQOrigin name, on a wired pair's dev half, its repository in
 	// HQ and how its code is kept (HQRepoRef.Origin, nil until read). Off the
 	// envelope wire: status renders them.

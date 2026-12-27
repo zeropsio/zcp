@@ -16,7 +16,7 @@ import (
 //
 // Status / Deployed / Resumable / TypeVersion / RuntimeClass stay zero —
 // those are live-API state irrelevant to deploy-target resolution, which
-// keys only off Mode / CloseDeployMode / GitPushState / Stages /
+// keys only off Mode / CloseDeployMode / GitPushState / CodeInHQ / Stages /
 // Hostname.
 //
 // Skips nil and !IsComplete() metas so callers don't have to pre-filter.
@@ -39,6 +39,7 @@ func SnapshotsFromMetas(metas []*ServiceMeta) []ServiceSnapshot {
 			TrackedRef:       m.TrackedRef,
 			Stages:           slices.Clone(m.Stages),
 			DevIsPool:        m.DevIsPool(),
+			CodeInHQ:         m.CodeInHQ(),
 			Bootstrapped:     true,
 			Deployed:         deployed,
 		})
@@ -54,6 +55,7 @@ func SnapshotsFromMetas(metas []*ServiceMeta) []ServiceSnapshot {
 				BuildIntegration: m.BuildIntegration,
 				RemoteURL:        m.RemoteURL,
 				TrackedRef:       m.TrackedRef,
+				CodeInHQ:         m.CodeInHQ(),
 				Bootstrapped:     true,
 				Deployed:         deployed,
 			})

@@ -56,28 +56,29 @@ func TestResolveBuildTargetForHost_StandardPair_GitPush(t *testing.T) {
 // (direct delivery), so verify + record-deploy on appdev MUST NOT
 // redirect to appstage. The fix made resolveBuildTargetForHost read the
 // meta's actual closeMode + gitPushState (not synthesize git-push).
+//
+// A pair whose code is in HQ deploys its dev half directly too, whatever push
+// state its record holds.
+// witness: internal/tools/resolve_build_target.go | CodeInHQ:        meta.CodeInHQ(), → CodeInHQ: false,
 func TestResolveBuildTargetForHost_StandardPair_AutoNoRedirect(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{
-		Hostname:         "appdev",
-		Mode:             topology.PlanModeStandard,
-		Stages:           []topology.StageRef{{Hostname: "appstage"}},
-		CloseDeployMode:  topology.CloseModeAuto,
-		BootstrapSession: "test",
-		BootstrappedAt:   "2026-05-19",
-		FirstDeployedAt:  "2026-05-19",
-	}); err != nil {
-		t.Fatalf("WriteServiceMeta: %v", err)
-	}
-
-	host, _ := resolveBuildTargetForHost(dir, "appdev")
-	if host != "" {
-		t.Errorf("dev half (auto): build target = %q, want empty (no redirect — auto self-deploys)", host)
-	}
-	host, _ = resolveBuildTargetForHost(dir, "appstage")
-	if host != "" {
-		t.Errorf("stage half (auto): build target = %q, want empty (no redirect)", host)
+	for _, meta := range []*workflow.ServiceMeta{
+		{},
+		{GitPushState: topology.GitPushConfigured, HQ: &workflow.HQRepoRef{Repo: "appdev"}},
+	} {
+		dir := t.TempDir()
+		meta.Hostname, meta.Mode = "appdev", topology.PlanModeStandard
+		meta.Stages = []topology.StageRef{{Hostname: "appstage"}}
+		meta.CloseDeployMode = topology.CloseModeAuto
+		meta.BootstrapSession, meta.BootstrappedAt, meta.FirstDeployedAt = "test", "2026-05-19", "2026-05-19"
+		if err := workflow.WriteServiceMeta(dir, meta); err != nil {
+			t.Fatalf("WriteServiceMeta: %v", err)
+		}
+		for _, half := range []string{"appdev", "appstage"} {
+			if host, _ := resolveBuildTargetForHost(dir, half); host != "" && host != half {
+				t.Errorf("%s (in HQ: %v): build target = %q, want no redirect", half, meta.CodeInHQ(), host)
+			}
+		}
 	}
 }
 

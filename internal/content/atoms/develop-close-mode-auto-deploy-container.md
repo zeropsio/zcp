@@ -5,7 +5,7 @@ phases: [develop-active]
 deployStates: [deployed]
 modes: [dev, simple]
 closeDeployModes: [auto]
-gitPushStates: [unconfigured, broken]
+gitPushStates: [unconfigured, broken, hq]
 environments: [container]
 multiService: aggregate
 title: "close-mode=auto — deploy via zerops_deploy"

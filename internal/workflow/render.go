@@ -340,8 +340,8 @@ func blockerNextAction(step serviceStep, env StateEnvelope) string {
 	if next := poolStageDeployNext(step.host, env); next != "" {
 		return strings.TrimSpace(ended + " " + next)
 	}
-	// In a Mate zcp alone deploys the stage, and the plan names the lease.
-	if env.Mate && ResolveWithLeases(snapshotByHostname(env.Services, step.host), env.Services, env.LeaseList()).SourcePool != "" {
+	// In a Mate zcp alone deploys the stage, and the plan names the copy to try.
+	if target := snapshotByHostname(env.Services, step.host); stageKeptByMate(target, ResolveWithLeases(target, env.Services, env.LeaseList()), env) {
 		return ""
 	}
 	if ended != "" {

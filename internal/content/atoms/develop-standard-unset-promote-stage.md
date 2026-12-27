@@ -2,6 +2,7 @@
 id: develop-standard-unset-promote-stage
 priority: 3
 phases: [develop-active]
+mate: [outside]
 deployStates: [deployed]
 modes: [standard]
 stageScope: [in-scope]

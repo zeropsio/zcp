@@ -151,7 +151,7 @@ func bootstrapGoldenScenarios() []goldenScenario {
 				Phase:       PhaseBootstrapActive,
 				Environment: EnvContainer,
 				Bootstrap:   &BootstrapSessionSummary{Route: BootstrapRouteClassic, Step: StepDiscover},
-				Services:    fixSnapDeployedPairAuto("appdev", "appstage", "nodejs@22", topology.RuntimeDynamic),
+				Services:    fixSnapDeployedPairAuto("appdev", "appstage", "nodejs@22"),
 			},
 		},
 		{
@@ -316,6 +316,7 @@ func developGoldenScenarios() []goldenScenario {
 			envelope: StateEnvelope{
 				Phase:       PhaseDevelopActive,
 				Environment: EnvContainer,
+				Mate:        true,
 				Services:    fixSnapStandUpPair("appdev", "appstage", false, topology.CloseModeUnset, topology.GitPushUnconfigured),
 				WorkSession: fixStandUpSession("appdev", "appstage"),
 			},
@@ -326,8 +327,20 @@ func developGoldenScenarios() []goldenScenario {
 			envelope: StateEnvelope{
 				Phase:       PhaseDevelopActive,
 				Environment: EnvContainer,
-				Services:    fixSnapStandUpPair("appdev", "appstage", true, topology.CloseModeAuto, topology.GitPushConfigured),
+				Mate:        true,
+				Services:    keptInHQ(fixSnapStandUpPair("appdev", "appstage", true, topology.CloseModeAuto, topology.GitPushConfigured)),
 				WorkSession: fixStandUpSession("appdev", "appstage"),
+			},
+		},
+		{
+			id:          "develop/mate-pair-in-hq",
+			description: "A Mate's deployed standard pair with its code in HQ, both halves in scope: the dev half deploys itself, the code goes to HQ by plain git, zcp alone deploys the stage.",
+			envelope: StateEnvelope{
+				Phase:       PhaseDevelopActive,
+				Environment: EnvContainer,
+				Mate:        true,
+				Services:    keptInHQ(fixSnapDeployedPairAuto("shopdev", "shopstage", "bun@1.2")),
+				WorkSession: fixSession("shopdev", "shopstage"),
 			},
 		},
 		{
@@ -394,7 +407,7 @@ func developGoldenScenarios() []goldenScenario {
 			envelope: StateEnvelope{
 				Phase:       PhaseDevelopActive,
 				Environment: EnvContainer,
-				Services:    fixSnapDeployedPairAuto("appdev", "appstage", "nodejs@22", topology.RuntimeDynamic),
+				Services:    fixSnapDeployedPairAuto("appdev", "appstage", "nodejs@22"),
 				WorkSession: fixSession("appdev", "appstage"),
 			},
 		},
@@ -863,12 +876,12 @@ func fixSnapDeployedSimpleAuto(hostname, typeVersion string, rc topology.Runtime
 // ServiceStack; fixtures match that shape so atoms gated on
 // modes:[stage] fire on the stage-half snapshot just as they would in
 // the live envelope.
-func fixSnapDeployedPairAuto(devHost, stageHost, typeVersion string, rc topology.RuntimeClass) []ServiceSnapshot {
+func fixSnapDeployedPairAuto(devHost, stageHost, typeVersion string) []ServiceSnapshot {
 	return []ServiceSnapshot{
 		{
 			Hostname:        devHost,
 			TypeVersion:     typeVersion,
-			RuntimeClass:    rc,
+			RuntimeClass:    topology.RuntimeDynamic,
 			Mode:            topology.ModeStandard,
 			CloseDeployMode: topology.CloseModeAuto,
 			Stages:          []topology.StageRef{{Hostname: stageHost}},
@@ -878,7 +891,7 @@ func fixSnapDeployedPairAuto(devHost, stageHost, typeVersion string, rc topology
 		{
 			Hostname:        stageHost,
 			TypeVersion:     typeVersion,
-			RuntimeClass:    rc,
+			RuntimeClass:    topology.RuntimeDynamic,
 			Mode:            topology.ModeStage,
 			CloseDeployMode: topology.CloseModeAuto,
 			Bootstrapped:    true,
@@ -978,6 +991,14 @@ func fixSnapStandUpPair(devHost, stageHost string, devDeployed bool, closeMode t
 			Bootstrapped:     true,
 		},
 	}
+}
+
+// keptInHQ is services with their code kept in a Mate's HQ.
+func keptInHQ(services []ServiceSnapshot) []ServiceSnapshot {
+	for i := range services {
+		services[i].CodeInHQ = true
+	}
+	return services
 }
 
 // fixStandUpSession is a Mate's stand-up session over one pair: both halves

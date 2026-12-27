@@ -38,4 +38,4 @@ To rejoin the auto-close gate, swap close-mode per service:
 {services-list:zerops_workflow action="close-mode" closeMode={"{hostname}":"auto"}}
 ```
 
-The close-mode write succeeds standalone. Delivery mechanism is a separate dimension: if the repo should be the source of truth, configure push delivery via `action=git-push-setup` — that works under either close-mode and does not change who owns the close decision.
+The close-mode write succeeds standalone; how the code is delivered is a separate dimension.

@@ -67,9 +67,9 @@ type agentGitAllow struct{ decl, piece, why string }
 // commands stays as it was (owner decision Q1), its Mate's form a paragraph
 // of its own (agentGitOutsideAMate).
 var agentGitSurfaces = map[string]string{
-	"templates/agents_git_host.md":                "",
-	"atoms/develop-git-push-start-from-remote.md": "Wired to this Mate's HQ",
-	"atoms/develop-git-push-delivery.md":          "",
+	"templates/agents_git_host.md":        "",
+	"atoms/develop-hq-start-from-main.md": "",
+	"atoms/develop-git-push-delivery.md":  "",
 }
 
 // agentGitContentAllowed are the lines of embedded texts that run git where
@@ -322,8 +322,7 @@ func TestAgentGitViolations_KnownTexts(t *testing.T) {
 // cannot authenticate (owner decision Q1, docs/spec-mate.md §6.7): each keeps
 // the commands it gave before `zcp git` byte for byte (plain), and gives a
 // Mate its `zcp git` form in a paragraph of its own that says it is a Mate's
-// (mate) — the atoms have no axis that renders a part for a Mate alone. A
-// text with a Mate's part ("Wired to this Mate's HQ") is checked before it.
+// (mate).
 var agentGitOutsideAMate = []struct {
 	file  string
 	plain []string

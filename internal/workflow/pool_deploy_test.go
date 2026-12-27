@@ -127,7 +127,7 @@ func TestPoolDeploy_PDCHOICE_RequiresAnUnambiguousLease(t *testing.T) {
 }
 
 // witness: internal/workflow/render.go | if env.Mate { → if !env.Mate {
-// witness: internal/workflow/build_plan.go | if env.Mate && intent.SourcePool != "" → if false && intent.SourcePool != ""
+// witness: internal/workflow/build_plan.go | return env.Mate && target.Mode == topology.ModeStage → return false && target.Mode == topology.ModeStage
 func TestPoolDeploy_PDMATE_LeavesStageCheckToReviewBuild(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

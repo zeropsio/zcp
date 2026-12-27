@@ -564,7 +564,7 @@ func hqRepoNameOf(m *workflow.ServiceMeta) string {
 // hqPairWired reports whether a pair keeps its code in HQ: it has its
 // repository there.
 func hqPairWired(m *workflow.ServiceMeta) bool {
-	return m != nil && m.HQ != nil && m.HQ.Repo != ""
+	return m.CodeInHQ()
 }
 
 // hqPairGetsRepository is hqPairNeedsRepository for this container: being a

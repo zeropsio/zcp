@@ -148,6 +148,7 @@ The closed value set is `{unset, auto, manual}` (`validAtomEnumValues["closeDepl
 | `unconfigured` | Default — no `GIT_TOKEN` / credential helper / RemoteURL stamped. |
 | `configured` | `action="git-push-setup"` succeeded; capability is ready. |
 | `broken` | Setup attempted but artifact damaged. |
+| `hq` | The pair keeps its code in a Mate's HQ (`ServiceMeta.CodeInHQ`), whatever its record's state: it deploys directly and its code goes there by plain git. No record holds this value. |
 
 `buildIntegrations` — ZCP-managed CI on remote git push (requires `gitPushStates=configured`):
 

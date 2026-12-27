@@ -228,15 +228,14 @@ func TestDevelopGitPushStartFromRemoteAtom_WiredPairRunsGitInItsDevService(t *te
 	if err != nil {
 		t.Fatalf("ReadAllAtoms: %v", err)
 	}
-	var body string
+	var wired string
 	for _, a := range atoms {
-		if a.Name == "develop-git-push-start-from-remote.md" {
-			body = a.Content
+		if a.Name == "develop-hq-start-from-main.md" {
+			wired = a.Content
 		}
 	}
-	_, wired, found := strings.Cut(body, "Wired to this Mate's HQ")
-	if !found {
-		t.Fatal("develop-git-push-start-from-remote.md has no guidance for a pair wired to HQ")
+	if wired == "" {
+		t.Fatal("no develop-hq-start-from-main.md")
 	}
 	for _, never := range []string{"your own shell", "zcp hq git-credential", "cd /var/www", "ssh ", "worktree add -f", "prune", "index.lock"} {
 		if strings.Contains(wired, never) {
@@ -312,8 +311,8 @@ func TestDevelopGitPushStartFromRemoteAtom_NamesNoChangeOnThePair(t *testing.T) 
 		t.Fatalf("ReadAllAtoms: %v", err)
 	}
 	for _, a := range atoms {
-		if a.Name == "develop-git-push-start-from-remote.md" && (strings.Contains(a.Content, "change=<n>") || strings.Contains(a.Content, "changeBranch")) {
-			t.Errorf("develop-git-push-start-from-remote.md still reads a change off the pair:\n%s", a.Content)
+		if a.Name == "develop-hq-start-from-main.md" && (strings.Contains(a.Content, "change=<n>") || strings.Contains(a.Content, "changeBranch")) {
+			t.Errorf("develop-hq-start-from-main.md still reads a change off the pair:\n%s", a.Content)
 		}
 	}
 }

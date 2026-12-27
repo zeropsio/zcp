@@ -1,7 +1,7 @@
 # ZCP Lifecycle Matrix Simulation
 
-Generated: 2026-11-20T12:21:32Z
-Corpus: 129 atoms
+Generated: 2026-12-27T01:02:52Z
+Corpus: 134 atoms
 Scenarios: 46
 
 ---
@@ -16,7 +16,7 @@ _Brand-new project — should route the agent into bootstrap._
 
 **Plan.Primary**: `zerops_workflow` → Create services
 
-**Atoms** (2 unique, 2 render-instances, 3533 bytes total):
+**Atoms** (2 unique, 2 render-instances, 3578 bytes total):
 - `bootstrap-route-options`
 - `idle-bootstrap-entry`
 
@@ -28,7 +28,7 @@ _Project has runtime services but no ServiceMeta files — adoption path._
 
 **Plan.Primary**: `zerops_workflow` → Adopt unmanaged runtimes
 
-**Atoms** (3 unique, 3 render-instances, 8750 bytes total):
+**Atoms** (3 unique, 3 render-instances, 8795 bytes total):
 - `bootstrap-route-options`
 - `discover-activity-inflight`
 - `idle-adopt-entry`
@@ -42,7 +42,7 @@ _User finished bootstrap, returning later to start a develop task._
 **Plan.Primary**: `zerops_workflow` → Start a develop task
 **Alternatives**: `Add more services`
 
-**Atoms** (1 unique, 1 render-instances, 727 bytes total):
+**Atoms** (1 unique, 1 render-instances, 743 bytes total):
 - `idle-develop-entry`
 
 ## 1.4 idle/incomplete (partial bootstrap meta exists)
@@ -53,7 +53,7 @@ _Prior bootstrap session crashed mid-way; resume should be offered._
 
 **Plan.Primary**: `zerops_workflow` → Adopt unmanaged runtimes
 
-**Atoms** (2 unique, 2 render-instances, 4177 bytes total):
+**Atoms** (2 unique, 2 render-instances, 4222 bytes total):
 - `bootstrap-resume`
 - `bootstrap-route-options`
 
@@ -65,7 +65,7 @@ _Local-machine ZCP without any project — bootstrap entry should adapt._
 
 **Plan.Primary**: `zerops_workflow` → Create services
 
-**Atoms** (2 unique, 2 render-instances, 3533 bytes total):
+**Atoms** (2 unique, 2 render-instances, 3578 bytes total):
 - `bootstrap-route-options`
 - `idle-bootstrap-entry`
 
@@ -81,7 +81,7 @@ _Free-form plan: dynamic runtime in standard mode + dev/stage hostnames._
 
 **Plan.Primary**: `zerops_workflow` → Continue bootstrap
 
-**Atoms** (7 unique, 7 render-instances, 8896 bytes total):
+**Atoms** (7 unique, 7 render-instances, 8864 bytes total):
 - `bootstrap-classic-plan-dynamic`
 - `bootstrap-classic-plan-static`
 - `bootstrap-intro`
@@ -98,7 +98,7 @@ _Static-runtime path (Vite SPA, etc.) — different deploy/build vocabulary._
 
 **Plan.Primary**: `zerops_workflow` → Continue bootstrap
 
-**Atoms** (6 unique, 6 render-instances, 7564 bytes total):
+**Atoms** (6 unique, 6 render-instances, 7546 bytes total):
 - `bootstrap-classic-plan-dynamic`
 - `bootstrap-classic-plan-static`
 - `bootstrap-intro`
@@ -114,7 +114,7 @@ _PHP implicit-webserver: no `start:` block, real start path._
 
 **Plan.Primary**: `zerops_workflow` → Continue bootstrap
 
-**Atoms** (6 unique, 6 render-instances, 7564 bytes total):
+**Atoms** (6 unique, 6 render-instances, 7546 bytes total):
 - `bootstrap-classic-plan-dynamic`
 - `bootstrap-classic-plan-static`
 - `bootstrap-intro`
@@ -130,7 +130,7 @@ _Provision step — agent should see import.yaml + auto-mount guidance._
 
 **Plan.Primary**: `zerops_workflow` → Continue bootstrap
 
-**Atoms** (3 unique, 3 render-instances, 9397 bytes total):
+**Atoms** (3 unique, 3 render-instances, 9343 bytes total):
 - `bootstrap-env-var-discovery`
 - `bootstrap-provision-rules`
 - `bootstrap-wait-active`
@@ -143,7 +143,7 @@ _Close step — finalize ServiceMeta, no first deploy._
 
 **Plan.Primary**: `zerops_workflow` → Continue bootstrap
 
-**Atoms** (2 unique, 2 render-instances, 2414 bytes total):
+**Atoms** (2 unique, 2 render-instances, 2432 bytes total):
 - `bootstrap-close`
 - `bootstrap-verify`
 
@@ -155,7 +155,7 @@ _Local-mode bootstrap discover — should suppress mount/SSH guidance._
 
 **Plan.Primary**: `zerops_workflow` → Continue bootstrap
 
-**Atoms** (8 unique, 8 render-instances, 9822 bytes total):
+**Atoms** (8 unique, 8 render-instances, 9790 bytes total):
 - `bootstrap-classic-plan-dynamic`
 - `bootstrap-classic-plan-static`
 - `bootstrap-discover-local`
@@ -173,7 +173,7 @@ _Local provision — no auto-mount path._
 
 **Plan.Primary**: `zerops_workflow` → Continue bootstrap
 
-**Atoms** (5 unique, 5 render-instances, 10498 bytes total):
+**Atoms** (5 unique, 5 render-instances, 10619 bytes total):
 - `bootstrap-env-var-discovery`
 - `bootstrap-provision-local`
 - `bootstrap-provision-local-finalize`
@@ -204,7 +204,7 @@ _Laravel-minimal recipe: php-apache + db._
 
 **Plan.Primary**: `zerops_workflow` → Continue bootstrap
 
-**Atoms** (1 unique, 1 render-instances, 1965 bytes total):
+**Atoms** (1 unique, 1 render-instances, 1900 bytes total):
 - `bootstrap-recipe-import`
 
 ## 3.3 recipe/close (container)
@@ -215,7 +215,7 @@ _Recipe close — finalize meta, hand off to develop._
 
 **Plan.Primary**: `zerops_workflow` → Continue bootstrap
 
-**Atoms** (4 unique, 4 render-instances, 4343 bytes total):
+**Atoms** (4 unique, 4 render-instances, 4429 bytes total):
 - `bootstrap-close`
 - `bootstrap-close-baseline-commit`
 - `bootstrap-recipe-close`
@@ -233,7 +233,7 @@ _Single existing runtime to adopt as dev mode._
 
 **Plan.Primary**: `zerops_workflow` → Continue bootstrap
 
-**Atoms** (3 unique, 3 render-instances, 6286 bytes total):
+**Atoms** (3 unique, 3 render-instances, 6333 bytes total):
 - `bootstrap-adopt-discover`
 - `bootstrap-adopt-new-part`
 - `bootstrap-intro`
@@ -246,7 +246,7 @@ _Two existing runtimes with dev/stage suffix → adopt as standard._
 
 **Plan.Primary**: `zerops_workflow` → Continue bootstrap
 
-**Atoms** (3 unique, 3 render-instances, 6286 bytes total):
+**Atoms** (3 unique, 3 render-instances, 6333 bytes total):
 - `bootstrap-adopt-discover`
 - `bootstrap-adopt-new-part`
 - `bootstrap-intro`
@@ -259,7 +259,7 @@ _Plan all-existing — close should be skippable._
 
 **Plan.Primary**: `zerops_workflow` → Continue bootstrap
 
-**Atoms** (2 unique, 2 render-instances, 3831 bytes total):
+**Atoms** (2 unique, 2 render-instances, 3864 bytes total):
 - `bootstrap-adopt-baseline-commit`
 - `bootstrap-env-var-discovery`
 
@@ -275,10 +275,11 @@ _Just bootstrapped, dev mode dynamic runtime, first develop iteration._
 
 **Plan.Primary**: `zerops_deploy` → Deploy appdev
 
-**Atoms** (24 unique, 24 render-instances, 27644 bytes total):
+**Atoms** (25 unique, 25 render-instances, 27596 bytes total):
 - `develop-auto-close-semantics`
 - `develop-change-drives-deploy`
 - `develop-checklist-dev-mode`
+- `develop-delivery-setup`
 - `develop-deploy-files-self-deploy`
 - `develop-deploy-modes`
 - `develop-dynamic-runtime-start-container`
@@ -309,10 +310,11 @@ _Simple-mode single service, healthCheck-driven start._
 
 **Plan.Primary**: `zerops_deploy` → Deploy app
 
-**Atoms** (22 unique, 22 render-instances, 23770 bytes total):
+**Atoms** (23 unique, 23 render-instances, 23697 bytes total):
 - `develop-auto-close-semantics`
 - `develop-change-drives-deploy`
 - `develop-checklist-simple-mode`
+- `develop-delivery-setup`
 - `develop-deploy-files-self-deploy`
 - `develop-deploy-modes`
 - `develop-env-var-channels`
@@ -341,9 +343,10 @@ _Standard-mode dev half, stage entry not yet written._
 
 **Plan.Primary**: `zerops_deploy` → Deploy appdev
 
-**Atoms** (24 unique, 24 render-instances, 28035 bytes total):
+**Atoms** (25 unique, 25 render-instances, 28016 bytes total):
 - `develop-auto-close-semantics`
 - `develop-change-drives-deploy`
+- `develop-delivery-setup`
 - `develop-deploy-files-self-deploy`
 - `develop-deploy-modes`
 - `develop-dynamic-runtime-start-container`
@@ -375,10 +378,11 @@ _PHP simple — no `start:`; healthCheck on `/`._
 
 **Plan.Primary**: `zerops_deploy` → Deploy site
 
-**Atoms** (22 unique, 22 render-instances, 26422 bytes total):
+**Atoms** (23 unique, 23 render-instances, 26349 bytes total):
 - `develop-auto-close-semantics`
 - `develop-change-drives-deploy`
 - `develop-checklist-simple-mode`
+- `develop-delivery-setup`
 - `develop-deploy-files-self-deploy`
 - `develop-deploy-modes`
 - `develop-env-var-channels`
@@ -407,8 +411,9 @@ _Static runtime — buildCommands generate dist; deployFiles selects ./dist._
 
 **Plan.Primary**: `zerops_deploy` → Deploy spa
 
-**Atoms** (17 unique, 17 render-instances, 20888 bytes total):
+**Atoms** (18 unique, 18 render-instances, 20847 bytes total):
 - `develop-auto-close-semantics`
+- `develop-delivery-setup`
 - `develop-deploy-files-self-deploy`
 - `develop-deploy-modes`
 - `develop-env-var-channels`
@@ -434,9 +439,10 @@ _Local-machine first deploy — local workflow atom path._
 
 **Plan.Primary**: `zerops_deploy` → Deploy app
 
-**Atoms** (22 unique, 22 render-instances, 24804 bytes total):
+**Atoms** (23 unique, 23 render-instances, 25190 bytes total):
 - `develop-auto-close-semantics`
 - `develop-change-drives-deploy`
+- `develop-delivery-setup`
 - `develop-deploy-files-self-deploy`
 - `develop-deploy-modes`
 - `develop-dynamic-runtime-start-local`
@@ -470,10 +476,11 @@ _First deploy succeeded; close-mode still unset → review prompt should fire._
 
 **Plan.Primary**: `zerops_workflow` → Close develop session
 
-**Atoms** (12 unique, 12 render-instances, 14198 bytes total):
+**Atoms** (13 unique, 13 render-instances, 14157 bytes total):
 - `develop-auto-close-semantics`
 - `develop-change-drives-deploy`
 - `develop-checklist-dev-mode`
+- `develop-delivery-setup`
 - `develop-dev-server-reason-codes`
 - `develop-dev-server-triage`
 - `develop-dynamic-runtime-start-container`
@@ -492,7 +499,7 @@ _Iteration after picking auto close-mode — strategy-review should NOT fire._
 
 **Plan.Primary**: `zerops_workflow` → Close develop session
 
-**Atoms** (16 unique, 16 render-instances, 18697 bytes total):
+**Atoms** (16 unique, 16 render-instances, 18473 bytes total):
 - `develop-auto-close-semantics`
 - `develop-change-drives-deploy`
 - `develop-checklist-dev-mode`
@@ -522,7 +529,7 @@ _Default close path — auto = run zerops_deploy at close._
 
 **Plan.Primary**: `zerops_workflow` → Close develop session
 
-**Atoms** (16 unique, 16 render-instances, 18697 bytes total):
+**Atoms** (16 unique, 16 render-instances, 18473 bytes total):
 - `develop-auto-close-semantics`
 - `develop-change-drives-deploy`
 - `develop-checklist-dev-mode`
@@ -546,9 +553,9 @@ _Full git-push setup with webhook integration._
 
 **Phase**: `develop-active` &middot; **Env**: `container`
 
-**Plan.Primary**: `zerops_workflow` → Close develop session
+**Plan.Primary**: `zerops_deploy` → Deploy appstage
 
-**Atoms** (7 unique, 7 render-instances, 7264 bytes total):
+**Atoms** (7 unique, 7 render-instances, 7130 bytes total):
 - `develop-auto-close-semantics`
 - `develop-build-observe`
 - `develop-change-drives-deploy`
@@ -565,11 +572,12 @@ _Manual close — ZCP records evidence but user owns deploys._
 
 **Plan.Primary**: `zerops_workflow` → Close develop session
 
-**Atoms** (13 unique, 13 render-instances, 15149 bytes total):
+**Atoms** (14 unique, 14 render-instances, 15128 bytes total):
 - `develop-auto-close-semantics`
 - `develop-change-drives-deploy`
 - `develop-checklist-dev-mode`
 - `develop-close-mode-manual`
+- `develop-delivery-setup`
 - `develop-dev-server-reason-codes`
 - `develop-dev-server-triage`
 - `develop-dynamic-runtime-start-container`
@@ -588,7 +596,7 @@ _Agent set close-mode before first deploy — atoms must explain D2a (default se
 
 **Plan.Primary**: `zerops_deploy` → Deploy appdev
 
-**Atoms** (21 unique, 21 render-instances, 24490 bytes total):
+**Atoms** (21 unique, 21 render-instances, 24373 bytes total):
 - `develop-auto-close-semantics`
 - `develop-change-drives-deploy`
 - `develop-deploy-modes`
@@ -623,7 +631,7 @@ _Default — git push capability not provisioned._
 
 **Plan.Primary**: `zerops_workflow` → Close develop session
 
-**Atoms** (10 unique, 10 render-instances, 11004 bytes total):
+**Atoms** (10 unique, 10 render-instances, 10924 bytes total):
 - `develop-auto-close-semantics`
 - `develop-change-drives-deploy`
 - `develop-close-mode-auto`
@@ -641,9 +649,9 @@ _Capability provisioned; close still does zcli (auto)._
 
 **Phase**: `develop-active` &middot; **Env**: `container`
 
-**Plan.Primary**: `zerops_workflow` → Close develop session
+**Plan.Primary**: `zerops_deploy` → Deploy appstage
 
-**Atoms** (11 unique, 11 render-instances, 15286 bytes total):
+**Atoms** (11 unique, 11 render-instances, 12140 bytes total):
 - `develop-auto-close-semantics`
 - `develop-change-drives-deploy`
 - `develop-dynamic-runtime-start-container`
@@ -664,7 +672,7 @@ _Mode flipped to git-push but capability missing — must chain to setup._
 
 **Plan.Primary**: `zerops_workflow` → Close develop session
 
-**Atoms** (6 unique, 6 render-instances, 6175 bytes total):
+**Atoms** (6 unique, 6 render-instances, 6041 bytes total):
 - `develop-auto-close-semantics`
 - `develop-change-drives-deploy`
 - `develop-intro`
@@ -678,9 +686,9 @@ _Full webhook CI._
 
 **Phase**: `develop-active` &middot; **Env**: `container`
 
-**Plan.Primary**: `zerops_workflow` → Close develop session
+**Plan.Primary**: `zerops_deploy` → Deploy appstage
 
-**Atoms** (7 unique, 7 render-instances, 7264 bytes total):
+**Atoms** (7 unique, 7 render-instances, 7130 bytes total):
 - `develop-auto-close-semantics`
 - `develop-build-observe`
 - `develop-change-drives-deploy`
@@ -695,9 +703,9 @@ _GitHub Actions CI._
 
 **Phase**: `develop-active` &middot; **Env**: `container`
 
-**Plan.Primary**: `zerops_workflow` → Close develop session
+**Plan.Primary**: `zerops_deploy` → Deploy appstage
 
-**Atoms** (7 unique, 7 render-instances, 7264 bytes total):
+**Atoms** (7 unique, 7 render-instances, 7130 bytes total):
 - `develop-auto-close-semantics`
 - `develop-build-observe`
 - `develop-change-drives-deploy`
@@ -714,7 +722,7 @@ _Push capability previously broken; recovery atom expected._
 
 **Plan.Primary**: `zerops_workflow` → Close develop session
 
-**Atoms** (6 unique, 6 render-instances, 6175 bytes total):
+**Atoms** (6 unique, 6 render-instances, 6041 bytes total):
 - `develop-auto-close-semantics`
 - `develop-change-drives-deploy`
 - `develop-intro`
@@ -734,7 +742,7 @@ _First failure — DIAGNOSE tier._
 
 **Plan.Primary**: `zerops_deploy` → Deploy appdev
 
-**Atoms** (24 unique, 24 render-instances, 26641 bytes total):
+**Atoms** (24 unique, 24 render-instances, 26520 bytes total):
 - `develop-auto-close-semantics`
 - `develop-change-drives-deploy`
 - `develop-checklist-dev-mode`
@@ -768,7 +776,7 @@ _After 3 failures — SYSTEMATIC tier kicks in._
 
 **Plan.Primary**: `zerops_deploy` → Deploy appdev
 
-**Atoms** (24 unique, 24 render-instances, 26641 bytes total):
+**Atoms** (24 unique, 24 render-instances, 26520 bytes total):
 - `develop-auto-close-semantics`
 - `develop-change-drives-deploy`
 - `develop-checklist-dev-mode`
@@ -802,7 +810,7 @@ _Hit iteration cap — STOP tier should surface._
 
 **Plan.Primary**: `zerops_deploy` → Deploy appdev
 
-**Atoms** (24 unique, 24 render-instances, 26641 bytes total):
+**Atoms** (24 unique, 24 render-instances, 26520 bytes total):
 - `develop-auto-close-semantics`
 - `develop-change-drives-deploy`
 - `develop-checklist-dev-mode`
@@ -840,9 +848,10 @@ _Standard pair — atoms should fire per-half with correct hostnames._
 
 **Plan.Primary**: `zerops_deploy` → Deploy appdev
 
-**Atoms** (24 unique, 24 render-instances, 28142 bytes total):
+**Atoms** (25 unique, 25 render-instances, 28123 bytes total):
 - `develop-auto-close-semantics`
 - `develop-change-drives-deploy`
+- `develop-delivery-setup`
 - `develop-deploy-files-self-deploy`
 - `develop-deploy-modes`
 - `develop-dynamic-runtime-start-container`
@@ -874,7 +883,7 @@ _Two runtimes + managed dep — per-service rendering correctness._
 
 **Plan.Primary**: `zerops_workflow` → Close develop session
 
-**Atoms** (16 unique, 18 render-instances, 22480 bytes total):
+**Atoms** (16 unique, 18 render-instances, 22251 bytes total):
 - `develop-auto-close-semantics`
 - `develop-change-drives-deploy`
 - `develop-checklist-dev-mode`
@@ -900,7 +909,7 @@ _Project has 3 dev runtimes + 1 managed; scope is just appdev. Per-service atoms
 
 **Plan.Primary**: `zerops_workflow` → Close develop session
 
-**Atoms** (16 unique, 16 render-instances, 18697 bytes total):
+**Atoms** (16 unique, 16 render-instances, 18473 bytes total):
 - `develop-auto-close-semantics`
 - `develop-change-drives-deploy`
 - `develop-checklist-dev-mode`
@@ -930,7 +939,7 @@ _action=git-push-setup synthesizes setup-git-push-container._
 
 **Plan.Primary**: `` → 
 
-**Atoms** (1 unique, 1 render-instances, 6288 bytes total):
+**Atoms** (1 unique, 1 render-instances, 6262 bytes total):
 - `setup-git-push-container`
 
 ## 11.2 strategy-setup local
@@ -971,7 +980,7 @@ _All services deployed+verified, session auto-closed._
 
 **Plan.Primary**: `zerops_workflow` → Close current develop session
 
-**Atoms** (2 unique, 2 render-instances, 2160 bytes total):
+**Atoms** (2 unique, 2 render-instances, 1407 bytes total):
 - `develop-auto-close-semantics`
 - `develop-closed-auto`
 
@@ -981,11 +990,11 @@ _All services deployed+verified, session auto-closed._
 
 ## WARN (7)
 
-- **5.1 develop never-deployed dev/dynamic (container)** — briefing 27644 bytes > 25KB soft cap
-- **5.3 develop never-deployed standard dev half (container)** — briefing 28035 bytes > 25KB soft cap
-- **5.4 develop never-deployed PHP simple (implicit-webserver)** — briefing 26422 bytes > 25KB soft cap
-- **9.1 iteration tier 1 (1 failed)** — briefing 26641 bytes > 25KB soft cap
-- **9.2 iteration tier 3 (3 failed)** — briefing 26641 bytes > 25KB soft cap
-- **9.3 iteration tier 5 (5 failed, STOP)** — briefing 26641 bytes > 25KB soft cap
-- **10.1 standard mode dev+stage halves both never-deployed** — briefing 28142 bytes > 25KB soft cap
+- **5.1 develop never-deployed dev/dynamic (container)** — briefing 27596 bytes > 25KB soft cap
+- **5.3 develop never-deployed standard dev half (container)** — briefing 28016 bytes > 25KB soft cap
+- **5.4 develop never-deployed PHP simple (implicit-webserver)** — briefing 26349 bytes > 25KB soft cap
+- **9.1 iteration tier 1 (1 failed)** — briefing 26520 bytes > 25KB soft cap
+- **9.2 iteration tier 3 (3 failed)** — briefing 26520 bytes > 25KB soft cap
+- **9.3 iteration tier 5 (5 failed, STOP)** — briefing 26520 bytes > 25KB soft cap
+- **10.1 standard mode dev+stage halves both never-deployed** — briefing 28123 bytes > 25KB soft cap
 

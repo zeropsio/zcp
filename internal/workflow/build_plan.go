@@ -341,8 +341,8 @@ func idlePools(env StateEnvelope) []string {
 func deployActionFor(host, rationale string, env StateEnvelope) NextAction {
 	target := snapshotByHostname(env.Services, host)
 	intent := ResolveWithLeases(target, env.Services, env.LeaseList())
-	if env.Mate && intent.SourcePool != "" && intent.Delivery != DeployDeliveryManual {
-		return matePoolStageAction(host, intent)
+	if stageKeptByMate(target, intent, env) && intent.Delivery != DeployDeliveryManual {
+		return mateStageAction(host, intent)
 	}
 	if intent.SourcePool != "" && intent.PushSource == "" && intent.Delivery != DeployDeliveryManual {
 		if len(intent.SourceChoices) > 0 {
@@ -364,10 +364,16 @@ func deployActionFor(host, rationale string, env StateEnvelope) NextAction {
 	}
 }
 
-// matePoolStageAction is the step for host, a Mate's stage paired with a dev
-// pool. In a Mate zcp alone deploys a stage (tools' keptStageRefusal), so the
-// step is the copy the work is tried in, never a deploy.
-func matePoolStageAction(host string, intent DeployIntent) NextAction {
+// stageKeptByMate reports whether the step of target would deploy a stage in a
+// Mate, where zcp alone deploys a stage (tools' keptStageRefusal). A pair's
+// git-push to a remote of its own still runs: it starts at the dev half.
+func stageKeptByMate(target ServiceSnapshot, intent DeployIntent, env StateEnvelope) bool {
+	return env.Mate && target.Mode == topology.ModeStage && intent.Delivery != DeployDeliveryGitPush
+}
+
+// mateStageAction is the step for host, a Mate's stage: the copy the work is
+// tried in, a lease or the pair's dev half, never a deploy.
+func mateStageAction(host string, intent DeployIntent) NextAction {
 	rule := "zcp alone deploys " + host + ": "
 	switch {
 	case intent.PushSource != "":
@@ -375,13 +381,15 @@ func matePoolStageAction(host string, intent DeployIntent) NextAction {
 			Label:     rule + "try the work at the Draft address of " + intent.PushSource + ", then hand the Draft over",
 			Tool:      "zerops_dev_server",
 			Args:      map[string]string{"action": "status", "hostname": intent.PushSource},
-			Rationale: "The status names the lease's Draft address.",
+			Rationale: "The status names the Draft address of " + intent.PushSource + ".",
 		}
 	case len(intent.SourceChoices) > 0:
 		return NextAction{
 			Label:     "Choose the lease of " + intent.SourcePool + " that holds this work",
 			Rationale: rule + "try the work at its own lease's Draft address, then hand the Draft over.",
 		}
+	case intent.SourcePool == "":
+		return NextAction{Label: rule + "hand the work over as a Draft"}
 	default:
 		return NextAction{
 			Label:     "Lease a container of " + intent.SourcePool,

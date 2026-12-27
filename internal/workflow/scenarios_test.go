@@ -959,6 +959,30 @@ func TestScenario_S13_GitPushDeliveryGating(t *testing.T) {
 			}
 		})
 	}
+
+	// Code in HQ: its own start and hand-over, zcp's stage, no git-push delivery.
+	services := keptInHQ(fixSnapDeployedPairAuto("appdev", "appstage", "nodejs@22"))
+	for i := range services {
+		services[i].GitPushState = topology.GitPushConfigured
+	}
+	env := StateEnvelope{Phase: PhaseDevelopActive, Environment: EnvContainer, Mate: true, Services: services, WorkSession: fixSession("appdev", "appstage")}
+	got, err := Synthesize(env, corpus)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireAtomIDsContain(t, "S13 in HQ", got, "develop-hq-start-from-main", "develop-mate-stage")
+	for _, m := range got {
+		if strings.HasPrefix(m.AtomID, "develop-git-push-") || slices.Contains([]string{"develop-close-mode-auto-standard", "develop-build-observe", "develop-delivery-setup"}, m.AtomID) {
+			t.Errorf("S13 in HQ: %s fired", m.AtomID)
+		}
+	}
+
+	// Outside a Mate a pair with no close-mode still learns its push setup.
+	outside, err := Synthesize(StateEnvelope{Phase: PhaseDevelopActive, Environment: EnvContainer, Services: fixSnapDeployedPairUnset("appdev", "appstage", "nodejs@22", topology.RuntimeDynamic), WorkSession: fixSession("appdev")}, corpus)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireAtomIDsContain(t, "S13 outside a Mate", outside, "develop-delivery-setup")
 }
 
 // TestScenario_S15_MultiPartRepoPointsToTheMonorepoPlaybook pins the parts
@@ -1644,7 +1668,7 @@ func TestScenario_NewPartOfSinglePartPairIsAStageNotABootstrap(t *testing.T) {
 	}
 	const atom = "bootstrap-new-part-of-pair"
 	pair := func() []ServiceSnapshot {
-		return fixSnapDeployedPairAuto("appdev", "appstage", "nodejs@22", topology.RuntimeDynamic)
+		return fixSnapDeployedPairAuto("appdev", "appstage", "nodejs@22")
 	}
 	discover := &BootstrapSessionSummary{Route: BootstrapRouteClassic, Step: "discover"}
 	fires := func(env StateEnvelope) bool {

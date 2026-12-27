@@ -7,7 +7,7 @@ import (
 // resolveBuildTargetForHost returns the post-build runtime hostname for a
 // service whose ACTUAL meta says it pushes under git-push and lands the
 // build elsewhere. For direct-delivery shapes (closeMode=auto / manual /
-// unset, OR git-push without GitPushConfigured) the returned hostname
+// unset, git-push without GitPushConfigured, OR code kept in HQ) the returned hostname
 // equals "" so the caller keeps the input host — dev half of a standard
 // pair under closeMode=auto deploys to itself, and Phase 4 redirect must
 // not steal that lookup.
@@ -38,6 +38,7 @@ func resolveBuildTargetForHost(stateDir, host string) (string, string) {
 		Mode:            meta.ModeFor(host),
 		CloseDeployMode: meta.CloseDeployMode,
 		GitPushState:    meta.GitPushState,
+		CodeInHQ:        meta.CodeInHQ(),
 		Stages:          meta.Stages,
 		// A pool keying its pair builds nothing (Resolve): no redirect off it.
 		DevIsPool: meta.DevIsPool() && host == meta.Hostname,

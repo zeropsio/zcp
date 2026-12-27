@@ -2,6 +2,7 @@
 id: develop-close-mode-auto-standard
 priority: 7
 phases: [develop-active]
+mate: [outside]
 deployStates: [deployed]
 modes: [standard]
 stageScope: [in-scope]

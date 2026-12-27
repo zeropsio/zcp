@@ -73,7 +73,7 @@ func Route(input RouterInput) []FlowOffering {
 
 	// 3. Bootstrapped metas exist → strategy-based deploy.
 	if len(metas) > 0 {
-		offerings = append(offerings, strategyOfferings(metas, input.LiveServiceStacks, input.WorkSession, input.Environment)...)
+		offerings = append(offerings, strategyOfferings(metas, input.LiveServiceStacks, input.WorkSession, input.Environment, input.Mate)...)
 		// Offer adding new services only when nothing needs adoption.
 		if len(input.UnmanagedRuntimes) == 0 {
 			offerings = append(offerings, FlowOffering{
@@ -188,13 +188,13 @@ func filterStaleMetas(metas []*ServiceMeta, liveServices []string) []*ServiceMet
 // Reads meta.GitPushState for the ladder-aware hint (L1 pairs deliver
 // via git push; spec-git-delivery-target §2) — close-mode no longer
 // carries delivery mechanism, only done-ness ownership.
-func strategyOfferings(metas []*ServiceMeta, live map[string]platform.ServiceStack, ws *WorkSession, env Environment) []FlowOffering {
+func strategyOfferings(metas []*ServiceMeta, live map[string]platform.ServiceStack, ws *WorkSession, env Environment, mate bool) []FlowOffering {
 	// Always offer deploy — ladder-aware hint when any pair delivers via
 	// git push (L1: GitPushState=configured makes push the terminal act).
 	developHint := `zerops_workflow action="start" workflow="develop" intent="<what this task changes>"`
 	anyRepoDelivery := false
 	for _, m := range metas {
-		if m != nil && m.GitPushState == topology.GitPushConfigured {
+		if m != nil && m.GitPushState == topology.GitPushConfigured && !m.CodeInHQ() {
 			anyRepoDelivery = true
 			break
 		}
@@ -215,10 +215,12 @@ func strategyOfferings(metas []*ServiceMeta, live map[string]platform.ServiceSta
 	// primary entry — the other two actions are reachable via the chained
 	// guidance in close-mode's response or via independent calls.
 	if len(metas) > 0 {
-		offerings = append(offerings, FlowOffering{
-			Workflow: "close-mode", Priority: 2,
-			Hint: `zerops_workflow action="close-mode" — set per-pair close-mode (auto/manual). Delivery is separate: to deliver via git push run action="git-push-setup" (provisions GIT_TOKEN + remote URL; works under either close-mode), and action="build-integration" to wire a ZCP-managed CI integration (webhook|actions).`,
-		})
+		hint := `zerops_workflow action="close-mode" — set per-pair close-mode (auto/manual).`
+		// A Mate refuses both calls: HQ gives its repositories.
+		if !mate {
+			hint += ` Delivery is separate: to deliver via git push run action="git-push-setup" (provisions GIT_TOKEN + remote URL; works under either close-mode), and action="build-integration" to wire a ZCP-managed CI integration (webhook|actions).`
+		}
+		offerings = append(offerings, FlowOffering{Workflow: "close-mode", Priority: 2, Hint: hint})
 	}
 
 	// Export — container-env only in Release A. The atom assumes SSHFS

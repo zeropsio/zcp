@@ -213,20 +213,18 @@ func baselineForPhase(in FailureInput) *topology.DeployFailureClassification {
 			Signals: []string{"phase:init"},
 		}
 	case PhaseTransport:
-		// Transport baseline only fires when no signal matched. The error
-		// itself is the diagnosis — return network without LikelyCause so
-		// the agent uses the wrapped APIErr.Diagnostic.
+		// Fires only when no signal matched: the error itself is the diagnosis.
 		return &topology.DeployFailureClassification{
 			Category:        topology.FailureClassNetwork,
 			LikelyCause:     "Transport-layer error reaching the platform.",
-			SuggestedAction: "Check the diagnostic field for the underlying SSH/zcli/git error.",
+			SuggestedAction: "The error's own words name the cause: fix that, then run the same call again.",
 			Signals:         []string{"phase:transport"},
 		}
 	case PhasePreflight:
 		return &topology.DeployFailureClassification{
 			Category:        topology.FailureClassConfig,
 			LikelyCause:     "Pre-deploy validation rejected the request.",
-			SuggestedAction: "Check the apiMeta field for field-level validation reasons.",
+			SuggestedAction: "Fix what the error's own words name, then run the same call again.",
 			Signals:         []string{"phase:preflight"},
 		}
 	}

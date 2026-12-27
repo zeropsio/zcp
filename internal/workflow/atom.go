@@ -85,7 +85,7 @@ type AxisVector struct {
 	// Empty = no close-mode gate.
 	CloseDeployModes []topology.CloseDeployMode
 	// GitPushStates scopes by the per-pair git-push-capability dimension
-	// (see topology.GitPushState). Service-scoped. Empty = no gate.
+	// (see topology.GitPushState), or axisInHQ. Service-scoped. Empty = no gate.
 	GitPushStates []topology.GitPushState
 	// BuildIntegrations scopes by the per-pair ZCP-managed CI integration
 	// (see topology.BuildIntegration). Service-scoped. Empty = no gate.
@@ -380,9 +380,10 @@ var validAtomEnumValues = map[string]map[string]struct{}{
 		"manual": {},
 	},
 	"gitPushStates": {
-		"unconfigured": {},
-		"configured":   {},
-		"broken":       {},
+		"unconfigured":   {},
+		"configured":     {},
+		"broken":         {},
+		string(axisInHQ): {},
 	},
 	"buildIntegrations": {
 		"none":    {},

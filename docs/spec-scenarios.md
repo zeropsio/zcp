@@ -216,6 +216,7 @@ Valid cells (invalid combinations error at envelope validation):
 | dev | auto | static | any | env-scoped `develop-close-mode-auto-deploy-{container,local}`, `develop-static-workflow` (no post-deploy start) |
 | dev | auto | implicit-webserver | any | env-scoped `develop-close-mode-auto-deploy-{container,local}`, `develop-implicit-webserver` |
 | standard \| simple \| local-stage \| local-only | auto (gitPush=configured) | any | any | `develop-git-push-delivery` — push is the delivery; direct-deploy walkthrough atoms are gated off by `gitPushStates:[unconfigured, broken]` |
+| standard \| simple \| dev | auto, code in a Mate's HQ | any | container | `develop-hq-start-from-main` and the direct-deploy atoms; a standard pair's stage is zcp's (`develop-mate-stage`) |
 | simple | auto | dynamic | any | `develop-close-mode-auto-simple`, `develop-dynamic-runtime-start-*` (env-scoped) |
 | any | manual | any | any | `develop-close-mode-manual` — informs only; deploy tools remain callable but ZCP does not auto-deploy at close |
 | any | unset | any | any | `develop-strategy-review` (on `deployStates=deployed`) — Plan.Primary stays at the envelope-shape dispatch; the atom body offers the three close-mode options and points at `action="close-mode"` as the commit step |

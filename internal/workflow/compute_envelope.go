@@ -634,6 +634,7 @@ func buildOneSnapshot(svc platform.ServiceStack, meta *ServiceMeta, ws *WorkSess
 		// ModeFor projects no dev-runtime mode onto a pool); it carries the
 		// stages and the HQ record below like any dev half.
 		snap.DevIsPool = meta.DevIsPool() && svc.Name == meta.Hostname
+		snap.CodeInHQ = meta.CodeInHQ()
 		if meta.HQ != nil && svc.Name == meta.Hostname {
 			snap.HQRepo, snap.HQOrigin = meta.HQ.Repo, meta.HQ.Origin
 		}

@@ -2,6 +2,7 @@
 id: develop-strategy-awareness
 priority: 5
 phases: [develop-active]
+mate: [outside]
 closeDeployModes: [auto, manual]
 multiService: aggregate
 reference: true
