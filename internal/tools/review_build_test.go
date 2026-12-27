@@ -2310,6 +2310,7 @@ func TestReviewStage_RBCurrent_ActiveVersion_ProbesWithoutRebuilding(t *testing.
 // witness: internal/tools/review_build_run.go | result.Address = r.address(ctx, svc, port) → result.Address = ""
 // witness: internal/tools/review_build_run.go | part.svc, part.result.Service = svc, svc.Name → part.svc, part.result.Service = svc, ""
 // witness: internal/tools/review_build_run.go | return reviewUnavailable, "could not enable the preview's subdomain" → _ = err
+// witness: internal/tools/review_build_run.go | svc = ops.AwaitHTTPPort(ctx, r.d.client, svc) → svc.ID = svc.ID + ""
 func TestPreviewStage_RBPublicAccess_FinishReportsTheDeployedAddress(t *testing.T) {
 	t.Parallel()
 	const (
@@ -2319,9 +2320,11 @@ func TestPreviewStage_RBPublicAccess_FinishReportsTheDeployedAddress(t *testing.
 	for _, tc := range []struct {
 		name              string
 		failEnable, retry bool
+		portLate          time.Duration
 		want              hq.PreviewBuildState
 	}{
 		{name: "serves HTTP", want: hq.PreviewBuildPassed},
+		{name: "Zerops shows the port after the build ended", portLate: 50 * time.Millisecond, want: hq.PreviewBuildPassed},
 		{name: "failed enable", failEnable: true, want: hq.PreviewBuildUnavailable},
 		{name: "failed enable is tried again on the same candidate", failEnable: true, retry: true, want: hq.PreviewBuildPassed},
 	} {
@@ -2333,7 +2336,7 @@ func TestPreviewStage_RBPublicAccess_FinishReportsTheDeployedAddress(t *testing.
 			preview.Ports = nil
 			mock := previewTestServices(d.client.(*platform.Mock), preview).
 				WithProject(&platform.Project{ID: d.rt.ProjectID, SubdomainHost: "test.prg1.zerops.app"})
-			stage := &previewPublicStage{Mock: mock, service: preview, ports: ports, failEnable: tc.failEnable}
+			stage := &previewPublicStage{Mock: mock, service: preview, ports: ports, failEnable: tc.failEnable, portLate: tc.portLate}
 			client := &previewSubmission{Client: stage}
 			d.client = client
 			d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
@@ -2720,6 +2723,10 @@ type previewPublicStage struct {
 	// settling is the status the service reads when the build's process
 	// ends, ACTIVE when "".
 	settling string
+	// portLate is how long after the build Zerops shows no port of the
+	// version, and refuses its subdomain.
+	portLate time.Duration
+	shown    time.Time
 }
 
 func (s *previewPublicStage) BuildAndDeployAppVersion(_ context.Context, id, _, _ string) (*platform.Process, error) {
@@ -2727,7 +2734,7 @@ func (s *previewPublicStage) BuildAndDeployAppVersion(_ context.Context, id, _, 
 		return nil, errors.New("the candidate is already active")
 	}
 	s.service.Status, s.service.Ports = platform.ReadServiceStatus(cmp.Or(s.settling, "ACTIVE")), s.ports
-	s.service.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: id}
+	s.service.ActiveAppVersion, s.shown = &platform.ActiveAppVersionDigest{ID: id}, time.Now().Add(s.portLate)
 	process := reviewTestProcess(cmp.Or(s.version, previewTestVersion), platform.ProcessStatusFinished)
 	process.AppVersion.ID = id
 	previewTestServices(s.Mock, s.service).WithProcess(&process).WithProjectProcesses([]platform.Process{process}).
@@ -2735,10 +2742,23 @@ func (s *previewPublicStage) BuildAndDeployAppVersion(_ context.Context, id, _, 
 	return &process, nil
 }
 
+func (s *previewPublicStage) GetService(ctx context.Context, id string) (*platform.ServiceStack, error) {
+	svc, err := s.Mock.GetService(ctx, id)
+	if err != nil || id != s.service.ID || !time.Now().Before(s.shown) {
+		return svc, err
+	}
+	seen := *svc
+	seen.Ports = nil
+	return &seen, nil
+}
+
 func (s *previewPublicStage) EnableSubdomainAccess(_ context.Context, _ string) (*platform.Process, error) {
 	if s.service.ActiveAppVersion == nil {
 		s.enabledBeforeDeploy = true
 		return nil, platform.NewPlatformError(platform.ErrInvalidParameter, "serviceStackIsReadyToDeploy", "")
+	}
+	if time.Now().Before(s.shown) {
+		return nil, &platform.PlatformError{Code: platform.ErrAPIError, APICode: apiCodeServiceStackIsNotHTTP}
 	}
 	process := &platform.Process{ID: "enable-route", Status: platform.ProcessStatusFailed}
 	if s.failEnable {

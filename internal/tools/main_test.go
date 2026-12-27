@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -30,6 +31,7 @@ import (
 //   - ZCP_STATUS_FILE: no case writes the machine's own Mate status file.
 //   - a public repository's zerops.yaml is read from publicRepositoryYAML.
 //   - the step-4c session-auth loop tries twice without a pause.
+//   - a deploy waits 100 ms for its version's port, not 5 s.
 //
 // zcp runs its own binary for some work (`zcp git <alias>` as the git relay,
 // `zcp lease warm-clone`); inside `go test` that binary is this one, which
@@ -85,5 +87,6 @@ func runPackageTests(m *testing.M) (int, error) {
 	}
 	gitPushSessionAuthAttempts, gitPushSessionAuthDelay = 2, 0
 	defer ops.OverridePublicBuildYamlForTest(publicRepositoryYAML)()
+	defer ops.OverridePortsWaitForTest(100*time.Millisecond, 10*time.Millisecond)()
 	return testgit.Run(m), nil
 }

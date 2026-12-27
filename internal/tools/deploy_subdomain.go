@@ -259,13 +259,21 @@ func ensurePublicAccessAt(
 		return err
 	}
 	obs.Observed.Listener = listener
+	if address == nil && topology.ShouldAutoEnableSubdomain(rec, obs.Observed) { // after a deploy
+		if fresh := ops.AwaitHTTPPort(ctx, client, svc); fresh != svc {
+			svc = fresh
+			if obs, rec, err = recordPublicAccess(ctx, client, projectID, stateDir, svc, rec); err != nil {
+				result.Warnings = append(result.Warnings,
+					fmt.Sprintf("observe public access failed%s: %v (subdomain state unknown)", platform.ClassOf(err).Note(), err))
+				return err
+			}
+			obs.Observed.Listener = listener
+		}
+	}
 
 	var left error
 	enabledNow := false
 	if topology.ShouldAutoEnableSubdomain(rec, obs.Observed) {
-		if address == nil { // after a deploy
-			svc = ops.AwaitHTTPPort(ctx, client, svc)
-		}
 		var kept *keptCall
 		if meta != nil {
 			kept = keepSteps(stateDir, projectID, keptSwitchOn, hostname)

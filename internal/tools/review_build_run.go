@@ -1230,6 +1230,7 @@ func (r *previewRun) probe(ctx context.Context, part *previewPart) (string, stri
 			return reviewUnavailable, "could not disable the preview's subdomain"
 		}
 	case serves && !closed:
+		svc = ops.AwaitHTTPPort(ctx, r.d.client, svc)
 		if _, err := switchPublicSubdomain(ctx, r.d.client, r.d.rt.ProjectID, svc.Name, actionEnable, nil); err != nil {
 			return reviewUnavailable, "could not enable the preview's subdomain"
 		}

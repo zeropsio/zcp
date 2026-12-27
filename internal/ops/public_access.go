@@ -131,22 +131,29 @@ func ObservePublicAccess(ctx context.Context, client platform.Client, projectID 
 	return obs, nil
 }
 
-// portsShownWithin bounds the wait for the ports of a version that just went
-// live, which Zerops showed within 2.2 s of the build's end (2026-12-27).
-const portsShownWithin = 5 * time.Second
+// The wait for the ports of a version that just went live, which Zerops showed
+// within 2.2 s of the build's end (2026-12-27).
+var portsShownWithin, portsReadEvery = 5 * time.Second, 500 * time.Millisecond
+
+// OverridePortsWaitForTest sets that wait and returns the function that puts it
+// back. Set it once for a package, before its tests run in parallel.
+func OverridePortsWaitForTest(within, every time.Duration) func() {
+	oldWithin, oldEvery := portsShownWithin, portsReadEvery
+	portsShownWithin, portsReadEvery = within, every
+	return func() { portsShownWithin, portsReadEvery = oldWithin, oldEvery }
+}
 
 // AwaitHTTPPort answers svc, read after a deploy, once it shows an HTTP port:
 // until then Zerops refuses to switch its subdomain on. A version with none is
 // not told from one not shown yet, so its service is answered after the wait.
 func AwaitHTTPPort(ctx context.Context, client platform.Client, svc *platform.ServiceStack) *platform.ServiceStack {
-	if svc.ActiveAppVersion == nil {
-		return svc
-	}
-	for until := time.Now().Add(portsShownWithin); !slices.ContainsFunc(svc.Ports, IsHTTPPort) && time.Now().Before(until); {
+	ctx, cancel := context.WithTimeout(ctx, portsShownWithin)
+	defer cancel()
+	for !slices.ContainsFunc(svc.Ports, IsHTTPPort) {
 		select {
 		case <-ctx.Done():
 			return svc
-		case <-time.After(500 * time.Millisecond):
+		case <-time.After(portsReadEvery):
 		}
 		if fresh, err := client.GetService(ctx, svc.ID); err == nil && fresh != nil {
 			svc = fresh

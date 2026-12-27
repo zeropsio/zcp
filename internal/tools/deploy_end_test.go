@@ -659,11 +659,14 @@ func TestTellFailedEnd_DEWhy_ABuildsCauseIsTold(t *testing.T) {
 	}
 }
 
-// portShownLate is Zerops from a build's end on: it answers for the version the
-// service ran before until live, and for one without a port until shown.
+// portShownLate is Zerops from a build's end on: until shown the service has no
+// port, until live it still names the version it ran before, if any. A custom
+// domain is there with the port.
 type portShownLate struct {
 	*platform.Mock
 	live, shown time.Time
+	before      *platform.ActiveAppVersionDigest
+	domain      bool
 }
 
 func (z portShownLate) GetService(ctx context.Context, id string) (*platform.ServiceStack, error) {
@@ -676,9 +679,17 @@ func (z portShownLate) GetService(ctx context.Context, id string) (*platform.Ser
 		seen.Ports = nil
 	}
 	if time.Now().Before(z.live) {
-		seen.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "v-0", Source: platform.AppVersionSourceNone}
+		seen.ActiveAppVersion = z.before
 	}
 	return &seen, nil
+}
+
+func (z portShownLate) ListPublicHTTPRoutings(context.Context, string) ([]platform.PublicHTTPRouting, error) {
+	if !z.domain || time.Now().Before(z.shown) {
+		return nil, nil
+	}
+	return []platform.PublicHTTPRouting{{ID: "r-1", Domains: []platform.PublicHTTPDomain{{Name: "shop.example"}},
+		Locations: []platform.PublicHTTPLocation{{Path: "/", ServiceID: autoEnableTestServiceID}}}}, nil
 }
 
 func (z portShownLate) EnableSubdomainAccess(ctx context.Context, id string) (*platform.Process, error) {
@@ -688,9 +699,10 @@ func (z portShownLate) EnableSubdomainAccess(ctx context.Context, id string) (*p
 	return z.Mock.EnableSubdomainAccess(ctx, id)
 }
 
-// witness: internal/tools/deploy_subdomain.go | 			svc = ops.AwaitHTTPPort(ctx, client, svc) →
+// witness: internal/tools/deploy_subdomain.go | if fresh := ops.AwaitHTTPPort(ctx, client, svc); fresh != svc { → if fresh := svc; fresh != svc {
+// witness: internal/tools/deploy_subdomain.go | if obs, rec, err = recordPublicAccess(ctx, client, projectID, stateDir, svc, rec); err != nil { → if err != nil {
 // witness: internal/tools/deploy_subdomain.go | if svc != nil && rec.Intent != topology.PublicAccessNone { → if svc != nil && rec.Intent == topology.PublicAccessNone {
-// witness: internal/ops/public_access.go | && time.Now().Before(until); { → && !until.IsZero(); {
+// witness: internal/ops/public_access.go | context.WithTimeout(ctx, portsShownWithin) → context.WithTimeout(ctx, 100*portsShownWithin)
 func TestEndDeploy_DEAddress_APortShownLateStillGetsItsAddress(t *testing.T) {
 	doors := map[string]func(context.Context, platform.Client, string) []string{
 		"zerops_deploy": func(ctx context.Context, client platform.Client, dir string) []string {
@@ -702,16 +714,21 @@ func TestEndDeploy_DEAddress_APortShownLateStillGetsItsAddress(t *testing.T) {
 			return openMainsPreview(ctx, client, okHTTP, "proj-1", dir, autoEnableTestHostname)
 		},
 	}
+	placeholder := &platform.ActiveAppVersionDigest{ID: "v-0", Source: platform.AppVersionSourceNone}
 	for door, open := range doors {
 		for _, tc := range []struct {
 			name        string
 			live, shown time.Duration
+			before      *platform.ActiveAppVersionDigest
+			domain      bool
 			enabled     int
 			within      time.Duration
 		}{
-			{"the port shows after a second", 0, time.Second, 1, 5 * time.Second},
-			{"the version shows late too", time.Second, 2 * time.Second, 1, 5 * time.Second},
-			{"a version without an HTTP port", 0, 20 * time.Second, 0, 6 * time.Second},
+			{"the port shows late", 0, 20 * time.Millisecond, nil, false, 1, 90 * time.Millisecond},
+			{"the version shows late too", 20 * time.Millisecond, 40 * time.Millisecond, placeholder, false, 1, 90 * time.Millisecond},
+			{"the first version shows late", 40 * time.Millisecond, 40 * time.Millisecond, nil, false, 1, 90 * time.Millisecond},
+			{"a person's domain shows with the port", 0, 20 * time.Millisecond, nil, true, 0, 90 * time.Millisecond},
+			{"a version without an HTTP port", 0, time.Second, nil, false, 0, 150 * time.Millisecond},
 		} {
 			synctest.Test(t, func(t *testing.T) {
 				dir := t.TempDir()
@@ -725,7 +742,7 @@ func TestEndDeploy_DEAddress_APortShownLateStillGetsItsAddress(t *testing.T) {
 				deployed.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "v-1", Built: true}
 				mock.WithService(&deployed)
 				began := time.Now()
-				warnings := open(t.Context(), portShownLate{mock, began.Add(tc.live), began.Add(tc.shown)}, dir)
+				warnings := open(t.Context(), portShownLate{mock, began.Add(tc.live), began.Add(tc.shown), tc.before, tc.domain}, dir)
 				if got := mock.CallCounts["EnableSubdomainAccess"]; got != tc.enabled {
 					t.Errorf("%s, %s: the subdomain was switched on %d times, want %d", door, tc.name, got, tc.enabled)
 				}
