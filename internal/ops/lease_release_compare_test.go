@@ -246,12 +246,12 @@ func TestLeaseRelease_LPGuardStash_AFailedComparisonNamesTheStashToo(t *testing.
 	}
 }
 
-// witness: internal/ops/lease.go | if err == nil && local.any() { → if err == nil && len(local.files) != 0 {
+// witness: internal/ops/lease.go | if guard, err = check(ctx, d, rec); err != nil { → if guard, _, err = inspectLeaseRelease(ctx, d, rec); err != nil {
 func TestLeaseRelease_LPGuardFirst_ARefusalForCommitsRewiresNoSibling(t *testing.T) {
 	t.Parallel()
 	rf := newRewireFixture(t)
 	rf.acquire(t, groupHQPool, groupWebPool)
-	rf.ssh.unpushed = map[string]int{"hqpool-3": 1}
+	rf.ssh.unpushed, rf.ssh.pruned = map[string]int{"hqpool-3": 1}, map[string]bool{}
 	before, _ := rf.web.Restarts("web")
 	_, err := LeaseRelease(t.Context(), rf.deps, "hqpool-3", false)
 	if err == nil || !strings.Contains(err.Error(), "1 commit(s)") {

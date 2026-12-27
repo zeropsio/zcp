@@ -1923,15 +1923,9 @@ func releaseConfirmed(group []leaseRecord, confirm func([]LeaseTargetInfo) bool)
 	return confirm(targets)
 }
 
-// refuseBeforeLock compares with origin before any lease is rewired and
-// refuses when work would be lost or a read failed. When origin holds every
-// commit it answers nil, and the release compares again under the lock.
+// refuseBeforeLock refuses before any lease is rewired when a member holds
+// work or could not be checked. The release checks again under the lock.
 func refuseBeforeLock(ctx context.Context, d LeaseDeps, members []*releaseMember, repo, branch, settledHead string) error {
-	runMembers(members, func(m *releaseMember) {
-		if m.err == nil && m.lost == "" && m.guard.lost == "" {
-			_, m.work, m.err = finishReleaseCheck(ctx, d, m.rec, m.guard, m.work)
-		}
-	})
 	release, err := branchReleaseGuard(d, members, repo, branch)
 	if release {
 		return nil
@@ -1987,14 +1981,12 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 				}
 				return
 			}
-			m.guard, m.work, m.err = inspectLeaseRelease(ctx, d, m.rec)
+			m.guard, m.work, m.err = inspectUnsavedWork(ctx, d, m.rec)
 			m.guard.note = joinNotes(restoreNote, m.wake.note(), m.guard.note)
 			m.guard.woken = m.wake.started
 		})
-		if slices.ContainsFunc(members, (*releaseMember).refuses) {
-			if err := refuseBeforeLock(ctx, d, members, repo, branch, settledHead); err != nil {
-				return LeaseChange{}, err
-			}
+		if err := refuseBeforeLock(ctx, d, members, repo, branch, settledHead); err != nil {
+			return LeaseChange{}, err
 		}
 	}
 	// The releases and the rewire of what stays held run under the group's

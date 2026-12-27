@@ -1180,14 +1180,8 @@ func inspectUnsavedWork(ctx context.Context, d LeaseDeps, rec leaseRecord) (leas
 	if err != nil || guard.lost != "" {
 		return guard, w, err
 	}
-	return finishReleaseCheck(ctx, d, rec, guard, w)
-}
-
-// finishReleaseCheck counts the commits that a release would lose, after a
-// fetch of origin. Commits that main already holds, for example from a squash
-// merge, are not counted.
-func finishReleaseCheck(ctx context.Context, d LeaseDeps, rec leaseRecord, guard leaseGuardResult, w unsavedWork) (leaseGuardResult, unsavedWork, error) {
-	var err error
+	// Commits that main already holds, for example from a squash merge, are
+	// not counted.
 	onHQ := IsHQRemote(rec.Repo, d.hqAddress())
 	if w, err = compareWithOrigin(ctx, d, rec, w, onHQ); err != nil || w.unpushed == 0 {
 		return guard, w, err
@@ -1329,8 +1323,8 @@ func leaseCompareRefusal(alias string, w unsavedWork, step string, err error, on
 	return pe
 }
 
-// inspectLeaseRelease checks that the lease can be read before any rewire.
-// Only finishReleaseCheck can verify the commits.
+// inspectLeaseRelease reads what the checkout itself says it holds, before
+// inspectUnsavedWork compares it with origin.
 func inspectLeaseRelease(ctx context.Context, d LeaseDeps, rec leaseRecord) (leaseGuardResult, unsavedWork, error) {
 	if d.SSH == nil {
 		return leaseGuardResult{}, unsavedWork{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,

@@ -76,14 +76,21 @@ type rewireSSH struct {
 	containers  map[string]*devservertest.Container
 	unreachable map[string]error
 	slots       map[string]int
-	unpushed    map[string]int
+	unpushed    map[string]int // counted only once a fetch pruned the branch
+	pruned      map[string]bool
 	log         []string
 }
 
 func (s *rewireSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, error) {
 	s.mu.Lock()
 	s.log = append(s.log, host+": "+command)
-	c, down, slot, unpushed := s.containers[host], s.unreachable[host], s.slots[host], s.unpushed[host]
+	if s.unpushed[host] > 0 && strings.Contains(command, "fetch -q --prune origin") {
+		s.pruned[host] = true
+	}
+	c, down, slot, unpushed := s.containers[host], s.unreachable[host], s.slots[host], 0
+	if s.pruned[host] {
+		unpushed = s.unpushed[host]
+	}
 	s.mu.Unlock()
 	switch {
 	case down != nil:
