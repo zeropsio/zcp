@@ -49,7 +49,7 @@ func TestConnectComputer_WAComputer_GuidesEachComputerFromMateStatus(t *testing.
 		{
 			name: "none: every system's line, to call again",
 			run:  computerRun{stdout: computerStatusFixture()},
-			want: append([]string{again}, allLines...),
+			want: append([]string{again, "only to a Mate they trust"}, allLines...),
 		},
 		{
 			name:    "away: only its own system's line, to call again",
@@ -60,6 +60,7 @@ func TestConnectComputer_WAComputer_GuidesEachComputerFromMateStatus(t *testing.
 		{
 			name:    "here with apps on: nothing to call again",
 			run:     computerRun{stdout: computerStatusFixture(computerFixture("Studio", true, "mac", "on", "[]"))},
+			want:    []string{"no lock on the person's other files", "never promise"},
 			notWant: append([]string{again, "--on"}, allLines...),
 		},
 		{

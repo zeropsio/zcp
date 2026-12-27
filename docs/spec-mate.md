@@ -3785,8 +3785,9 @@ guidance**: `zerops_workflow action="connect-computer"` runs `computer status --
 - `here` false: the computer does not answer now: it is asleep, off or signed out, or its VPN is off or
   on another project. It comes back by itself when it is awake and on the VPN; pasting the same line
   again reconnects the VPN.
-- `here` true: the computer answers. With `confined` true, what the Mate runs there cannot open the
-  person's files outside its own folder; with false (always on Windows), it can. `apps` says whether
+- `here` true: the computer answers. What the Mate runs there works in the Mate's folder; on no system
+  is that a lock on the person's other files, so zcp says it so and leaves `confined` out of its answer
+  (with false, always on Windows, the system does not even try). `apps` says whether
   the Mate may see and click apps there: `none` when the system has no such thing, `off` when the
   person has not allowed it, `asking` while the computer asks them, `blocked` when they allowed it and
   the system withholds the permissions in `missing`, and `on` when it works. `apps` other than `on`

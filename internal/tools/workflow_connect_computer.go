@@ -58,13 +58,12 @@ type computerConnect struct {
 }
 
 type personsComputer struct {
-	Name     string   `json:"name"`
-	System   string   `json:"system"`
-	Version  string   `json:"version"`
-	Here     bool     `json:"here"`
-	Confined bool     `json:"confined"`
-	Apps     string   `json:"apps"`
-	Missing  []string `json:"missing"`
+	Name    string   `json:"name"`
+	System  string   `json:"system"`
+	Version string   `json:"version"`
+	Here    bool     `json:"here"`
+	Apps    string   `json:"apps"`
+	Missing []string `json:"missing"`
 	// Allow is what to ask the person for while apps are blocked, in the
 	// Mate's words: it knows the name and the lists their system shows.
 	Allow string `json:"allow,omitempty"`
@@ -205,7 +204,7 @@ func connectComputerMessage(s computerStatus) string {
 			"- Mac, in Terminal: `" + s.Connect.Mac + "`\n" +
 			"- Windows, in PowerShell: `" + s.Connect.Windows + "`\n" +
 			"- Linux, in a terminal: `" + s.Connect.Linux + "`\n" +
-			"It installs what it needs, asks them to sign in to Zerops in the browser and may ask for the computer's own password. Nothing else is needed.\n" +
+			"It installs what it needs, asks them to sign in to Zerops in the browser and may ask for the computer's own password. Nothing else is needed. They should connect it only to a Mate they trust.\n" +
 			connectComputerAgain
 	}
 	var parts []string
@@ -238,13 +237,9 @@ func computerMessage(c *personsComputer, lines computerConnect) string {
 			"If it still does not answer, have them paste its line again, " + pasteWhere(c.System) + ": `" + connectLine(lines, c.System) + "`. That reconnects the VPN. " +
 			"Go on with work that does not need it meanwhile."
 	}
-	work := computerName(c) + " is connected and ready. "
-	if c.Confined {
-		work += "What you run there cannot open the person's files outside its own folder. "
-	} else {
-		work += "What you run there can open the person's files outside its own folder: say so if they ask. "
-	}
-	return work + computerAppsMessage(c)
+	return computerName(c) + " is connected and ready. " +
+		"What you run there works in this Mate's folder, which is no lock on the person's other files: leave those alone, and never promise that they are out of reach. " +
+		computerAppsMessage(c)
 }
 
 // computerAppsMessage says whether the agent may see and click apps on a
