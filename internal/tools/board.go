@@ -2,9 +2,7 @@ package tools
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -322,23 +320,20 @@ func taskNeeds(t hq.Task, titles map[string]string) []boardNeed {
 	return needs
 }
 
-// taskHolder is who has a task, "" for nobody: the taker HQ names, else, from
-// an HQ that names none, the Mate a task it handed out is with.
+// taskHolder is who has a task, "" for nobody: the taker HQ
+// names.
 func taskHolder(t hq.Task, own string) string {
-	if t.Taker != nil {
-		switch {
-		case t.Taker.Kind == hq.TakerPerson && t.Taker.MateProjectID == own:
-			return "your owner, in this Mate"
-		case t.Taker.Kind == hq.TakerPerson:
-			return "a person, in " + taskMateName(t, t.Taker.MateProjectID)
-		case t.Taker.Kind == hq.TakerPool:
-			return taskMateName(t, t.Taker.MateProjectID) + ", an automated Mate"
-		}
-	}
-	if t.State == "queued" || t.State == hq.TaskHeld || t.Mate == nil {
+	switch {
+	case t.Taker == nil:
 		return ""
+	case t.Taker.Kind == hq.TakerPerson && t.Taker.MateProjectID == own:
+		return "your owner, in this Mate"
+	case t.Taker.Kind == hq.TakerPerson:
+		return "a person, in " + taskMateName(t, t.Taker.MateProjectID)
+	case t.Taker.Kind == hq.TakerPool:
+		return taskMateName(t, t.Taker.MateProjectID) + ", an automated Mate"
 	}
-	return taskMateName(t, t.Mate.ProjectID)
+	return taskMateName(t, t.Taker.MateProjectID)
 }
 
 // taskMateName names the Mate of project as the task names it.
@@ -371,10 +366,6 @@ func boardListRefusal(err error) string {
 	}
 	if access := accessRefusal(err); access != "" {
 		return access + ", so the board could not be read. Asking again will not help until that access is back: tell the person their Mate's access to HQ is refused."
-	}
-	var refused *hq.RefusedError
-	if errors.As(err, &refused) && refused.Status == http.StatusNotFound {
-		return "This Mate's HQ keeps no board for it yet, so nothing was listed. Propose anyway: the person sees the board before they put a task there."
 	}
 	return fmt.Sprintf("HQ refused to list the board's tasks (%v), so nothing was listed.", err)
 }

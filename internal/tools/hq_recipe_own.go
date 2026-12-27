@@ -178,7 +178,7 @@ func withoutDraftValues(ctx context.Context, comp groupRecipeComposition, path, 
 // the pass that found the shape composed. A tier whose shape changed again is
 // composed anew.
 func recipeHeldReplacements(ctx context.Context, comp groupRecipeComposition, open *hq.MateChange, replaced []recipe.File) ([]recipe.File, error) {
-	if len(replaced) == 0 || open == nil || open.Title == nil || *open.Title != hq.RecipeProposalTitle {
+	if len(replaced) == 0 || open == nil || open.Title != hq.RecipeProposalTitle {
 		return replaced, nil
 	}
 	head, found, err := comp.scratch.Fetch(ctx, open.Branch)

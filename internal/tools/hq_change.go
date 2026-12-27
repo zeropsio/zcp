@@ -164,18 +164,10 @@ func hqTakeHanded(stateDir string, state hq.MateState, appID, repo string, kept 
 			continue
 		}
 		branch := handed.Branch
-		_ = recordHQChange(stateDir, appID, handed.RepoNames(), handed.Number, branch, titleOf(handed), workflow.HQChangeFromHanded)
+		_ = recordHQChange(stateDir, appID, handed.RepoNames(), handed.Number, branch, handed.Title, workflow.HQChangeFromHanded)
 		lines = append(lines, handedWork(route, repo, handed))
 	}
 	return lines
-}
-
-// titleOf is a change's title as the Mate's state names it, "" for none.
-func titleOf(c hq.MateChange) string {
-	if c.Title == nil {
-		return ""
-	}
-	return *c.Title
 }
 
 // changeOutcome is what the Mate's state says became of a change zcp keeps.

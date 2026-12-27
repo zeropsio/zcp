@@ -157,7 +157,6 @@ func TestFrontDoorSteerLine_RPDoorSteer_SeveralPublicPartsAndNoFrontDoorTellTheA
 // witness: internal/tools/hq_recipe_front_door.go | 	case named != "" || !latest.OnMain(): → 	case !latest.OnMain():
 func TestRecipeFrontDoorDeclined_RPDoorDecline_ATurnedDownFrontDoorIsNotRaisedAgain(t *testing.T) {
 	t.Parallel()
-	title := func(s string) *string { return &s }
 	recipe := func(head, merged string) []hq.ChangeRepo {
 		r := hq.ChangeRepo{Repo: hq.RecipeRepo}
 		if head != "" {
@@ -169,10 +168,10 @@ func TestRecipeFrontDoorDeclined_RPDoorDecline_ATurnedDownFrontDoorIsNotRaisedAg
 		return []hq.ChangeRepo{r}
 	}
 	merged := func(n int, t, sha string) hq.MateChange {
-		return hq.MateChange{Number: n, Title: title(t), State: hq.ChangeMerged, Repos: recipe("", sha)}
+		return hq.MateChange{Number: n, Title: t, State: hq.ChangeMerged, Repos: recipe("", sha)}
 	}
 	closed := func(n int, t, head string) hq.MateChange {
-		return hq.MateChange{Number: n, Title: title(t), State: hq.ChangeClosed, Branch: fmt.Sprintf("mate/p/%d", n), Repos: recipe(head, "")}
+		return hq.MateChange{Number: n, Title: t, State: hq.ChangeClosed, Branch: fmt.Sprintf("mate/p/%d", n), Repos: recipe(head, "")}
 	}
 	door, parts := recipeFrontDoorTitle("app"), "Add worker to the app's environments"
 	tests := []struct {
@@ -193,7 +192,7 @@ func TestRecipeFrontDoorDeclined_RPDoorDecline_ATurnedDownFrontDoorIsNotRaisedAg
 		{name: "merged, taken off main, then another part landed", changes: []hq.MateChange{merged(2, door, "m2"), merged(3, parts, "m3")},
 			want: frontDoorNo{said: true, at: "m2"}},
 		{name: "carried to main by another landing, then taken off", changes: []hq.MateChange{
-			{Number: 2, Title: title(door), State: hq.ChangeClosed, LandedWith: 3}, merged(3, parts, "m3")}, want: frontDoorNo{said: true, at: "m3"}},
+			{Number: 2, Title: door, State: hq.ChangeClosed, LandedWith: 3}, merged(3, parts, "m3")}, want: frontDoorNo{said: true, at: "m3"}},
 		{name: "merged and still named", changes: []hq.MateChange{merged(2, door, "m2")}, named: "app"},
 		{name: "merged, a part it named renamed", changes: []hq.MateChange{merged(2, door, "m2")}, named: "shop"},
 	}

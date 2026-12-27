@@ -258,10 +258,10 @@ func nameInTier(p recipeWaitingPart, gap recipe.Gap) string {
 // would wait behind it. Nil for any other change.
 func recipeMootAddition(comp groupRecipeComposition, t recipeTiers) *hq.MateChange {
 	open := openRecipeChange(comp.state)
-	if open == nil || open.Title == nil || !strings.HasPrefix(*open.Title, recipeServiceTitleForms[0][0]) {
+	if open == nil || !strings.HasPrefix(open.Title, recipeServiceTitleForms[0][0]) {
 		return nil
 	}
-	hosts := recipeTitleHosts(*open.Title)
+	hosts := recipeTitleHosts(open.Title)
 	if len(hosts) == 0 || slices.ContainsFunc(hosts, func(host string) bool {
 		part, found := t.partOf(host)
 		return recipeManagedService(comp, host) ||

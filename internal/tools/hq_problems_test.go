@@ -126,7 +126,7 @@ func TestHQProblems_OmittedProblems_StatusOutputUnchanged(t *testing.T) {
 	old = strings.Split(old, "```json zcp-envelope")[0]
 	empty = strings.Split(empty, "```json zcp-envelope")[0]
 	if old != empty {
-		t.Errorf("ASSERTION: an older HQ changes no output\nold:\n%s\nempty:\n%s", old, empty)
+		t.Errorf("ASSERTION: omitted findings read as none\nomitted:\n%s\nempty:\n%s", old, empty)
 	}
 	if strings.Contains(old, "HQ problems") {
 		t.Error("ASSERTION: omitted findings add no problems section")

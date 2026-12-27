@@ -111,10 +111,9 @@ func TestRecipeSharedTitle_NPSharedTitle_NamesTheVariablesAndNeverAService(t *te
 // witness: internal/tools/hq_recipe_parts.go | 	if recipeProposesOnly(open, hosts...) { → 	if recipeProposes(open, hosts[0]) {
 func TestRecipeProposalTitle_NPTitleOpen_TheOpenTitleOnlyForTheSameHosts(t *testing.T) {
 	t.Parallel()
-	change := func(title *string) *hq.MateChange {
+	titled := func(title string) *hq.MateChange {
 		return &hq.MateChange{Number: 2, Title: title, State: hq.ChangeOpen}
 	}
-	titled := func(title string) *hq.MateChange { return change(&title) }
 	adds := []recipeServiceTier{{added: []string{"api", "web"}}}
 	tests := []struct {
 		name string
@@ -126,7 +125,7 @@ func TestRecipeProposalTitle_NPTitleOpen_TheOpenTitleOnlyForTheSameHosts(t *test
 		{"the open change proposes the first host alone", titled("Add api to the app's environments"), "Add api and web to the app's environments"},
 		{"the open change proposes them in another order", titled("Add web and api to the app's environments"), "Add api and web to the app's environments"},
 		{"the open change is the setup proposal", titled(hq.RecipeProposalTitle), "Add api and web to the app's environments"},
-		{"HQ names the open change no title", change(nil), "Add api and web to the app's environments"},
+		{"the open change has an empty title", titled(""), "Add api and web to the app's environments"},
 	}
 	for _, tc := range tests {
 		if got := recipeProposalTitle(tc.open, adds, "api", "web"); got != tc.want {

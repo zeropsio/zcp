@@ -17,9 +17,7 @@ import (
 
 // recordHQOrigin records on a wired pair how the Mate's own state in HQ says
 // its repository's code is kept (workflow.HQRepoRef.Origin), so status names
-// it without asking HQ. A state from an HQ older than repositories records
-// the way unknown (Mode ""), so status does not ask that HQ on every call; a
-// pass asks again. A state of another application, or not naming the
+// it without asking HQ. A state of another application, or not naming the
 // repository, leaves the record as it is, and a pair gone from disk meanwhile
 // (a pool migration re-keyed it) keeps no stub.
 func recordHQOrigin(stateDir string, m *workflow.ServiceMeta, state hq.MateState) {
@@ -38,8 +36,7 @@ func recordHQOrigin(stateDir string, m *workflow.ServiceMeta, state hq.MateState
 }
 
 // hqOriginIn is how state says the code of the repository ref names is kept,
-// unknown (Mode "") from an HQ older than repositories; false when state
-// cannot say: its application or repositories were not read, it does not
+// false when state cannot say: its application or repositories were not read, it does not
 // name that repository, or holds the Mate in another application.
 func hqOriginIn(state hq.MateState, ref *workflow.HQRepoRef) (workflow.HQOrigin, bool) {
 	if inApp, err := stateInApp(state, ref.AppID); err != nil || !inApp {
@@ -48,9 +45,6 @@ func hqOriginIn(state hq.MateState, ref *workflow.HQRepoRef) (workflow.HQOrigin,
 	repos, err := state.Repos()
 	if err != nil {
 		return workflow.HQOrigin{}, false
-	}
-	if repos == nil {
-		return workflow.HQOrigin{}, true
 	}
 	for _, repo := range repos {
 		switch {

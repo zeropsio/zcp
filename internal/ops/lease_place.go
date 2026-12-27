@@ -100,7 +100,7 @@ func refuseUnplaced(open []hq.MateChange) error {
 // newDraftWaits tells the agent of a new branch whose Draft HQ would not open
 // now outside a task: the branch starts, since the task its work may belong to
 // is bound only after the acquire, and HQ decides at the open. "" while HQ
-// admits one or names no answer (an older HQ).
+// admits one or names no answer (a Mate in no application).
 func newDraftWaits(newDraft string) string {
 	var why string
 	until := "HQ opens one again"

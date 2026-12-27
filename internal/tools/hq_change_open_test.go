@@ -879,7 +879,7 @@ func TestOpenChange_HCOpenWait_KeepsTheRefusedBranchAndNamesTheSlots(t *testing.
 	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 	title := "Old work"
 	state := hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{
-		{Number: 3, State: hq.ChangeOpen, Branch: "old-work", Title: &title, UpdatedAt: "2026-11-30T12:00:00Z", Repos: []hq.ChangeRepo{{Repo: "web"}}},
+		{Number: 3, State: hq.ChangeOpen, Branch: "old-work", Title: title, UpdatedAt: "2026-11-30T12:00:00Z", Repos: []hq.ChangeRepo{{Repo: "web"}}},
 	}})
 	refusal := tooManyOpen(changeTarget{AppID: app, Repo: "web"}, "guestbook", state, now)
 	for _, want := range []string{`#3 on "old-work"`, `"Old work"`, "3 d"} {

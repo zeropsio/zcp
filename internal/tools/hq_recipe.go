@@ -1186,17 +1186,15 @@ func writeRecipeChange(ctx context.Context, comp groupRecipeComposition, open *h
 // its title is another. A write goes on the branch HQ binds the change to — a
 // change handed to the Mate stays on its gone Mate's.
 func ownRecipeChange(ctx context.Context, hqc hq.Client, stateDir, appID string, open *hq.MateChange, title string) (recipeWrite, error) {
-	if open != nil && open.Title != nil {
-		if *open.Title != title {
-			return recipeWrite{other: &otherRecipeChange{number: open.Number, title: *open.Title}}, nil
+	if open != nil {
+		if open.Title != title {
+			return recipeWrite{other: &otherRecipeChange{number: open.Number, title: open.Title}}, nil
 		}
 		return recipeWrite{number: open.Number, branch: open.Branch}, nil
 	}
-	// No open change, or an HQ whose state names no title: HQ updates are
-	// deferred, so a Mate meets an HQ from before titles for a while. HQ
-	// answers an opener naming no branch with the Mate's one change opened
-	// so — its default change — rather than opening a second one, so asking
-	// to open is how such a write learns whether the open one is its own.
+	// HQ answers an opener naming no branch with the Mate's one change opened
+	// so — its default change — rather than opening a second one, so one opened
+	// since the state was read is answered here, whatever its title.
 	opened, err := hqc.OpenChange(ctx, hq.RecipeRepo, title, "")
 	if err != nil {
 		return recipeWrite{}, fmt.Errorf("could not open the Mate's change in the recipe repository %q (%w)", hq.RecipeRepo, err)

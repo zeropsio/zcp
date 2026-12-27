@@ -142,7 +142,7 @@ func groupRecipeEdit(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.In
 	if open := openRecipeChange(state); open != nil {
 		result.Change, result.Branch = open.Number, open.Branch
 		result.ChangeURL = hqc.ChangeURL(appID, open.Number)
-		result.Message = recipeEditOnOpen(result, titleOf(*open), branch)
+		result.Message = recipeEditOnOpen(result, open.Title, branch)
 		return result, nil
 	}
 	callCtx, cancel := context.WithTimeout(ctx, hqCallTimeout)
@@ -179,13 +179,8 @@ func groupRecipeEdit(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.In
 		result.Message = recipeEditOnOpen(result, opened.Change.Title, branch)
 		return result, nil
 	}
-	push, bound := result.Branch, ""
-	if result.Branch != branch {
-		push = branch + ":" + result.Branch
-		bound = fmt.Sprintf(" (this HQ binds a change to a branch of its own, not %q)", branch)
-	}
-	result.Message = fmt.Sprintf("Change #%d (%s) is open in the recipe repository %q for the branch %q%s. In your own shell, where git asks `zcp hq git-credential`: %s, edit the tier's import.yaml, commit, and `git push origin %s` — never force-push, never main. HQ judges it now if its branch already holds a push, and again on each push to it, so it takes no hand-over: never open-change or describe-change it. The change is yours: zcp pushes nothing onto it, its recipe passes and scale or service proposals wait while it is open (this Mate keeps one recipe proposal open at a time), and a tier it lands is the group's, which no pass proposes zcp's composition over again. %s.",
-		number, result.ChangeURL, hq.RecipeRepo, result.Branch, bound, recipeEditClone(result.RepoURL, branch), push, recipeLanding)
+	result.Message = fmt.Sprintf("Change #%d (%s) is open in the recipe repository %q for the branch %q. In your own shell, where git asks `zcp hq git-credential`: %s, edit the tier's import.yaml, commit, and `git push origin %s` — never force-push, never main. HQ judges it now if its branch already holds a push, and again on each push to it, so it takes no hand-over: never open-change or describe-change it. The change is yours: zcp pushes nothing onto it, its recipe passes and scale or service proposals wait while it is open (this Mate keeps one recipe proposal open at a time), and a tier it lands is the group's, which no pass proposes zcp's composition over again. %s.",
+		number, result.ChangeURL, hq.RecipeRepo, result.Branch, recipeEditClone(result.RepoURL, branch), result.Branch, recipeLanding)
 	return result, nil
 }
 

@@ -910,7 +910,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 		Replaced:       over.replaced,
 		Pages:          workcopy.pages(ctx, ssh, stateDir, rt),
 	}
-	result.Try, shotWords = tryAnswer(answer, try, shotWords)
+	result.Try, shotWords = tryAnswer(answer, shotWords)
 	if !ask.Handover {
 		result.Message = shotWords + workingNoteWords(pick.Name, workcopy, answer.Standing)
 		return jsonResult(result), nil, nil
@@ -1062,8 +1062,8 @@ func handoverRemoval(ctx context.Context, hqc hq.Client, stateDir string, target
 
 // titleIn is the title state gives change number, "" for none.
 func titleIn(state hq.MateState, number int) string {
-	if c, err := state.Change(number); err == nil && c != nil && c.Title != nil {
-		return *c.Title
+	if c, err := state.Change(number); err == nil && c != nil {
+		return c.Title
 	}
 	return ""
 }
@@ -1676,7 +1676,7 @@ func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescri
 	if errors.Is(err, hq.ErrHandoverUnacknowledged) {
 		return convertError(causedError(err, platform.ErrAPIError,
 			fmt.Sprintf("%s was not handed over: %v.", name, err)+callers,
-			"Tell the person this Mate's HQ cannot take a handover yet; the Draft stays as it is."), WithRecoveryStatus())
+			"Tell the person HQ did not take the handover; the Draft stays as it is."), WithRecoveryStatus())
 	}
 	// An edit HQ judges invalid is refused again as it stands: HQ owns what a
 	// Try admits, so its reason is the agent's to act on (HC-TRY-REFUSED).
@@ -1890,9 +1890,7 @@ func heldWords(change hq.Change, kept []workflow.HQChange) wordsOver {
 		if words.text == "" {
 			words.text, words.heads = strings.TrimSpace(change.Revision.HeldBody), nil
 		}
-		if change.Revision.Try != nil {
-			words.try = *change.Revision.Try
-		}
+		words.try = change.Revision.Try
 	} else if change.AcceptedVersion != nil {
 		words.try = change.AcceptedVersion.Try
 	}

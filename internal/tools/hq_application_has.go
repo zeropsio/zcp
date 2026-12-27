@@ -14,11 +14,11 @@ import (
 // (sentenceOf). Guidance only: no tool refuses or decides anything by these
 // facts.
 //
-// An HQ older than the facts sends none of them, which reads exactly as an
+// A Mate in no application has none of them, which reads exactly as an
 // application with nothing live, no Stage and no count. So "nothing live" is
-// said only when Mates is present — an HQ that sends the facts always sends
-// it — and Production is not (nothingLive); from an older HQ every function
-// here answers "" and the text is what it was. A production of a kind zcp
+// said only when Mates is present, as it always is in an application, and
+// Production is not (nothingLive); in no application every function here
+// answers "". A production of a kind zcp
 // does not know says nothing about production: neither that a release
 // publishes to it nor that nothing is live. oneRunOfAsks is what one change
 // holds, which AGENTS.md's "What one change holds" words in full
@@ -47,8 +47,8 @@ func runsOutside(state hq.MateState) bool {
 	return err == nil && production == hq.ProductionOutside
 }
 
-// nothingLive reports that an HQ that sends the facts names no production;
-// an unread fact names nothing.
+// nothingLive reports an application HQ names no production of; false for a
+// Mate in no application and for an unread fact.
 func nothingLive(state hq.MateState) bool {
 	mates, matesErr := state.Mates()
 	production, productionErr := state.Production()
@@ -57,7 +57,7 @@ func nothingLive(state hq.MateState) bool {
 
 // mergeAndProduction is what a merge does to production, for a change ready
 // or merged: nothing until a release, unknown where production runs outside
-// Mate, nothing at all while there is none; none for an older HQ, for a
+// Mate, nothing at all while there is none; none in no application, for a
 // fact not read and for a kind zcp does not know.
 func mergeAndProduction(state hq.MateState) []string {
 	switch {

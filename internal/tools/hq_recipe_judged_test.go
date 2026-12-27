@@ -168,7 +168,7 @@ func TestRecipeSetupWaitLine_RPWaitLine_NamesWhatItWaitsForAndWhatIfItNeverLands
 // holds back until the part's setup is on main: the pass says the wait as it
 // does for the setup proposal. Titled by the agent, the same change gets no
 // line: it is the agent's own.
-// witness: internal/tools/hq_recipe_judged.go | if open.Next.Waits(hq.NextWaitSetup) && recipeOwnTitle.MatchString(*open.Title) { → if false {
+// witness: internal/tools/hq_recipe_judged.go | if open.Next.Waits(hq.NextWaitSetup) && recipeOwnTitle.MatchString(open.Title) { → if false {
 func TestHQPass_RPWaitAll_EveryOwnRecipeChangeSaysItsSetupWait(t *testing.T) {
 	requireGitForLab(t)
 	t.Parallel()

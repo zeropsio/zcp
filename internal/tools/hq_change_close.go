@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -118,7 +117,7 @@ func handleCloseChange(
 		result.Message = fmt.Sprintf("#%d on %q is no longer open. The next pass will report its outcome.", pick.Number, target.Branch)
 		return jsonResult(result), nil, nil
 	case errors.As(err, &refused) && refused.Status == http.StatusConflict && refused.Reason == "change_held":
-		result.Message = heldByChangeWords(pick.Name, target.Branch, cmp.Or(refused.HeldBy, changeHolder(state, pick.Number)), refused.HeldByAccepted)
+		result.Message = heldByChangeWords(pick.Name, target.Branch, refused.HeldBy, refused.HeldByAccepted)
 		return jsonResult(result), nil, nil
 	case errors.As(err, &refused) && refused.Status == http.StatusConflict && refused.Reason == "change_on_task":
 		result.Message = personClosesWords(pick.Name, target.Branch, result.PullRequestURL, "It belongs to a task, which a person decides with the task")
@@ -226,37 +225,15 @@ func personClosesWords(name, branch, url, why string) string {
 // heldByChangeWords answer a close HQ refused because another open change
 // holds the change (zeropsio/mate-hq:spec/changes.md, change_held): final,
 // as the holder carries the work and HQ closes the held change as carried
-// when the holder is merged. holder is that change's number, 0 when neither
-// HQ nor this Mate's state names one. A person's drop is offered only while
+// when the holder is merged. holder is that change's number. A person's drop is offered only while
 // HQ says the holder is not accepted: after that it blocks the holder's merge.
-func heldByChangeWords(name, branch string, holder int, accepted *bool) string {
-	carrier, by := "Another open change", "that change"
-	if holder != 0 {
-		carrier = fmt.Sprintf("#%d", holder)
-		by = carrier
+func heldByChangeWords(name, branch string, holder int, accepted bool) string {
+	drop := fmt.Sprintf(" If it must leave the list now, the person can drop it in its card and its work stays in #%d, but only until #%d is accepted.", holder, holder)
+	if accepted {
+		drop = fmt.Sprintf(" Do not ask the person to drop it: that would block the Merge of #%d.", holder)
 	}
-	drop := ""
-	switch {
-	case accepted == nil:
-	case *accepted:
-		drop = fmt.Sprintf(" Do not ask the person to drop it: that would block the Merge of %s.", by)
-	default:
-		drop = fmt.Sprintf(" If it must leave the list now, the person can drop it in its card and its work stays in %s, but only until %s is accepted.", by, by)
-	}
-	return fmt.Sprintf("Nothing was closed. %s carries the work of %s on %q, and HQ closes it as carried when %s is merged: leave it open, as asking again closes nothing.%s",
-		carrier, name, branch, by, drop)
-}
-
-// changeHolder is the open change of state whose holdings name number, 0
-// for none.
-func changeHolder(state hq.MateState, number int) int {
-	changes, _ := state.Changes("")
-	for _, c := range changes {
-		if c.State == hq.ChangeOpen && slices.ContainsFunc(c.Holds, func(h hq.ChangeHolding) bool { return h.Number == number }) {
-			return c.Number
-		}
-	}
-	return 0
+	return fmt.Sprintf("Nothing was closed. #%d carries the work of %s on %q, and HQ closes it as carried when #%d is merged: leave it open, as asking again closes nothing.%s",
+		holder, name, branch, holder, drop)
 }
 
 // closedRepos are the repositories HQ's answer to a close names the change

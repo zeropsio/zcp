@@ -29,10 +29,10 @@ type RefusedError struct {
 	Item *int
 	// BuildID is the open build a 409 build_open names.
 	BuildID string
-	// HeldBy is the change a 409 change_held names as the holder, 0 for none.
+	// HeldBy is the open change a 409 change_held names as the holder.
 	HeldBy int
-	// HeldByAccepted is whether that holder is Accepted, nil where HQ does not say.
-	HeldByAccepted *bool
+	// HeldByAccepted is whether that holder is Accepted.
+	HeldByAccepted bool
 	// Said is the sentence HQ gives with the refusal where it gives one
 	// (forbidden/project_not_reached: who lacks access and the way on).
 	Said string
@@ -315,6 +315,6 @@ type refusalBody struct {
 	Item           *int   `json:"item"`
 	BuildID        string `json:"buildId"`
 	HeldBy         int    `json:"heldBy"`
-	HeldByAccepted *bool  `json:"heldByAccepted"`
+	HeldByAccepted bool   `json:"heldByAccepted"`
 	Words          string `json:"words"`
 }

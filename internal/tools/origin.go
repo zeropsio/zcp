@@ -491,19 +491,15 @@ func originGitWhere(route repoRoute) string {
 }
 
 // originKept is what the way HQ says the person keeps a connected origin's
-// code means for the pair's checkout. An HQ older than
-// that way says none, and the agent asks the person rather than guess.
+// code means for the pair's checkout.
 func originKept(req ops.OriginRequest, mode string, route repoRoute, guide mergeGuidance) string {
 	switch {
 	case !ops.IsGitHubRepository(req.URL):
 		return "It is only followed: " + originFollowed(req, route) + "; only a public one can be fetched."
 	case mode == hq.OriginOnGitHub:
 		return "Kept on GitHub: " + originOnGitHubFrom(route, guide, originGitHubStart(req))
-	case mode == hq.OriginFollowed:
-		return originInMate(req, route, false)
 	}
-	return fmt.Sprintf("HQ does not say which way the person keeps it: ask them in one sentence — on GitHub, or in Mate, only following it — and end your turn; their answer picks one of these. %s %s",
-		"Kept on GitHub: "+originOnGitHubFrom(route, guide, originGitHubStart(req)), originInMate(req, route, false))
+	return originInMate(req, route, false)
 }
 
 // originFetchOnto puts the code of remote (an address or a remote's name) on

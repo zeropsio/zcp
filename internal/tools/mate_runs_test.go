@@ -682,8 +682,6 @@ func TestPreviewPass_MRWakeRead_AWakeIsWorkedOnAReadTakenAfterIt(t *testing.T) {
 	}{
 		"a wake delivery": {[]hq.MateChange{}, change(hq.PreviewsRun, "f"),
 			`{"delivery":"w1","type":"wake","number":15,"previews":"run","branch":"f"}`, 1, ""},
-		"a wake naming no previews (an older HQ's) of a change the last read does not list": {[]hq.MateChange{}, change(hq.PreviewsRun, "f"),
-			`{"delivery":"w1","type":"wake","number":15}`, 1, ""},
 		// The last read holds the change stopped; an Accept since ran its
 		// previews, which no delivery carries, and they slept again.
 		"a wake naming no previews of a change the last read holds stopped": {change(hq.PreviewsStop, "f"), change(hq.PreviewsRun, "f"),
@@ -1110,7 +1108,7 @@ func TestPreviewPass_MRHeld_AHeldStageRunsItsPinNeverTheMovedMain(t *testing.T) 
 		{"held on the commit it runs", hq.StageHead{Named: true, Commit: &pinned}, false, map[string]string{"api": pinned}},
 		{"held with none pinned", hq.StageHead{Named: true}, false, map[string]string{}},
 		{"updated to another commit", hq.StageHead{Named: true, Commit: &other}, true, map[string]string{"api": other}},
-		{"from an HQ that names no stage", hq.StageHead{}, true, map[string]string{"api": main}},
+		{"following main", hq.StageHead{}, true, map[string]string{"api": main}},
 	} {
 		mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithServices([]platform.ServiceStack{svc}).
 			WithServiceAppVersions(svc.ID, versions).WithAppVersionEvents(versions)

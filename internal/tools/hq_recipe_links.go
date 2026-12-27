@@ -201,7 +201,7 @@ func recipeLinksTurn(ctx context.Context, comp groupRecipeComposition) (string, 
 		return "", err
 	}
 	open := openRecipeChange(comp.state)
-	ours := open != nil && open.Title != nil && recipeWiringTitled(*open.Title)
+	ours := open != nil && recipeWiringTitled(open.Title)
 	declined := func(titled func(string) bool) bool {
 		return !ours && recipeDeclined(ctx, comp.scratch, comp.main, comp.state, titled)
 	}
@@ -228,7 +228,7 @@ func recipeLinksTurn(ctx context.Context, comp groupRecipeComposition) (string, 
 	}
 	under := title
 	if ours {
-		under = *open.Title
+		under = open.Title
 	}
 	if len(edits) == 0 {
 		title = under

@@ -19,7 +19,7 @@ func judgedState(changes ...hq.MateChange) *hq.MateState {
 // Core as verdict with HQ's next move next.
 func judgedRecipeChange(state, verdict string, next *hq.ChangeNext) hq.MateChange {
 	title := "Remove press from the app's environments"
-	return hq.MateChange{Number: 7, State: state, Title: &title, Repos: []hq.ChangeRepo{{Repo: hq.RecipeRepo}}, Verdict: verdict, Next: next}
+	return hq.MateChange{Number: 7, State: state, Title: title, Repos: []hq.ChangeRepo{{Repo: hq.RecipeRepo}}, Verdict: verdict, Next: next}
 }
 
 // witness: internal/tools/hq_recipe_judged.go | case recipeWaitsForPerson(c) && c.Verdict == recipeVerdictChangesEnvironments: → case false:

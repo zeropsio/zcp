@@ -196,7 +196,7 @@ func TestPlanNewPart_NPNoLease_APlanWithNoLeaseGoesOnTheMatesDefaultChange(t *te
 // witness: internal/tools/pooled_draft.go | own := base + "-" + shortProject(b.d.batch.projectID) → own := base
 // witness: internal/tools/pooled_draft.go | 	if len(open) == 0 { → 	if true {
 // witness: internal/tools/pooled_draft.go | 		if !left { → 		if !left || n > 0 {
-// witness: internal/tools/pooled_draft.go | c.Title != nil && *c.Title == title → false
+// witness: internal/tools/pooled_draft.go | c.Title == title → false
 // witness: internal/tools/pooled_draft.go | if c.Branch == born { → if c.Branch == born && false {
 func TestPlanNewPart_NPOwnDraft_ANewConversationsPartNeverJoinsAnUnrelatedDraft(t *testing.T) {
 	t.Parallel()

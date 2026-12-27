@@ -321,9 +321,8 @@ type ChangeRevision struct {
 	// revision-guarded write.
 	Text  string `json:"text"`
 	State string `json:"state"`
-	// Try is the result's pages the revision carries, [] for none; nil
-	// from an HQ that keeps no Try.
-	Try *[]TryItem `json:"try,omitempty"`
+	// Try is the result's pages the revision carries, [] for none.
+	Try []TryItem `json:"try"`
 	// HeldBody is the description the change holds while the revision is
 	// working and Body is empty, in its own Mate's read only: words for an
 	// earlier state of the work.
@@ -851,8 +850,8 @@ type Handover struct {
 }
 
 // ErrHandoverUnacknowledged is an HQ that answered a handover without its
-// acknowledgement: it ignored the member, so nothing was handed over.
-var ErrHandoverUnacknowledged = errors.New("HQ answered the handover without acknowledging it (an HQ that does not know the handover member): nothing was handed over")
+// acknowledgement, so nothing was handed over.
+var ErrHandoverUnacknowledged = errors.New("HQ answered the handover without acknowledging it: nothing was handed over")
 
 // EditChange retitles, notes or hands over the Mate's open change number. A
 // handover HQ answers without its acknowledgement is ErrHandoverUnacknowledged.

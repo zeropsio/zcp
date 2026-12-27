@@ -1660,7 +1660,7 @@ func (b *pooledBirth) closeSeedsLeftOpen(ctx context.Context, repos partReposito
 		return pooledHQError("Could not read this Mate's changes in "+full, err)
 	}
 	for _, c := range changes {
-		if c.Title == nil || !ops.SeedLeftOpen(*c.Title, c.State) {
+		if !ops.SeedLeftOpen(c.Title, c.State) {
 			continue
 		}
 		if err := b.closeOrphanedSeed(ctx, repos, scratch, c.Number, c.Branch); err != nil {

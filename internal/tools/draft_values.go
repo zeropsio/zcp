@@ -1632,10 +1632,10 @@ func branchAdditions(ctx context.Context, comp groupRecipeComposition, head, pat
 // there is nothing to take out; a proposal a person or the agent edited stays.
 func withdrawCarriedProposal(ctx context.Context, comp groupRecipeComposition, onDraft map[string][]string) string {
 	open := openRecipeChange(comp.state)
-	if open == nil || open.Title == nil {
+	if open == nil {
 		return ""
 	}
-	hosts := recipeTitleHosts(*open.Title)
+	hosts := recipeTitleHosts(open.Title)
 	if len(hosts) == 0 || slices.ContainsFunc(hosts, func(host string) bool {
 		return !recipeManagedService(comp, host) && !slices.ContainsFunc(comp.inputs.Utilities, func(u bundle.GroupUtility) bool { return u.Hostname == host })
 	}) {

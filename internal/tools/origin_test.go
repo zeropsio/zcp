@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -340,7 +341,7 @@ func TestOriginRequest_AddressPastTheRepository_RefusedAskingForTheRepositoryAdd
 // An origin request for an origin already connected answers connected.
 func TestOriginRequest_OriginAlreadyConnected_AnswersConnected(t *testing.T) {
 	srv, _ := originHQ(t,
-		`[{"name":"appdev","origin":{"url":"https://github.com/zeropsio/mate"}},{"name":"web","origin":{"url":"https://github.com/zeropsio/web"}}]`)
+		`[{"name":"appdev","origin":{"url":"https://github.com/zeropsio/mate","mode":"github"}},{"name":"web","origin":{"url":"https://github.com/zeropsio/web","mode":"github"}}]`)
 
 	result := callTool(t, srv, "zerops_origin", map[string]any{
 		"action": "request", "url": "https://github.com/zeropsio/mate", "repo": "appdev", "why": "to deliver finished work back",
@@ -384,7 +385,7 @@ func originAnswerTo(t *testing.T, srv *mcp.Server, url string) (originAnswer, st
 
 // An origin already connected to the repository answers connected.
 func TestOriginRequest_OriginConnectedToTheRepository_AnswersConnected(t *testing.T) {
-	srv, others := originHQ(t, `[{"name":"appdev","origin":{"url":"https://github.com/Acme/App"}},{"name":"web"}]`)
+	srv, others := originHQ(t, `[{"name":"appdev","origin":{"url":"https://github.com/Acme/App","mode":"github"}},{"name":"web"}]`)
 
 	answer, text := originAnswerTo(t, srv, "https://github.com/acme/app.git/")
 
@@ -398,16 +399,14 @@ func TestOriginRequest_OriginConnectedToTheRepository_AnswersConnected(t *testin
 		"Nothing was asked: https://github.com/acme/app is already the origin of appdev in HQ.",
 		"never ask for a token",
 		originFromHQ(repoRoute{host: "appdev"}),
-		"HQ does not say which way the person keeps it: ask them in one sentence",
 		"Kept on GitHub: the checkout's origin is its repository in HQ",
-		"Kept in Mate: HQ's main is the branch HQ follows",
 	} {
 		if !strings.Contains(answer.NextActions, want) {
 			t.Errorf("nextActions lacks %q: %s", want, answer.NextActions)
 		}
 	}
-	if got := others(); len(got) != 0 {
-		t.Errorf("a request sent HQ more than its read: %v", got)
+	if got := others(); !slices.Equal(got, []string{"GET /api/apps/a1/repos"}) {
+		t.Errorf("beside the Mate's state a request sent HQ %v, want only the read of how GitHub answers", got)
 	}
 
 	// Another address for the same repository is asked.
@@ -423,7 +422,7 @@ func TestOriginRequest_OriginConnectedUnderAnotherRepository_NamesThatRepository
 		t.Fatal(err)
 	}
 	srv, _, _ := originHQIn(t, stateDir,
-		`[{"name":"appdev"},{"name":"web","origin":{"url":"https://github.com/acme/app"}}]`)
+		`[{"name":"appdev"},{"name":"web","origin":{"url":"https://github.com/acme/app","mode":"github"}}]`)
 
 	answer, text := originAnswerTo(t, srv, "https://github.com/acme/app")
 
@@ -462,7 +461,7 @@ func TestOriginRequest_StateWithoutRepos_Refuses(t *testing.T) {
 // code in a second repository.
 func TestOriginRequest_OriginConnectedUnderAnotherProjectsRepository_FetchesItFromHQ(t *testing.T) {
 	for _, held := range []string{
-		`{"name":"web","origin":{"url":"https://github.com/acme/app"}}`,
+		`{"name":"web","origin":{"url":"https://github.com/acme/app","mode":"follow"}}`,
 		`{"name":"web","origin":{"url":"https://github.com/acme/app","mode":"github"}}`,
 	} {
 		srv, _, address := originHQIn(t, t.TempDir(), `[{"name":"appdev"},`+held+`]`)
@@ -635,7 +634,7 @@ func TestOriginRequest_ORNoPart_TheCodeIsReadFromHQBeforeAnyDevCopy(t *testing.T
 	t.Parallel()
 	app := "a1"
 	main := "5fd3e752aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	held := hq.NewMateState(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "app", MainHead: &main, Origin: &hq.RepoOrigin{URL: "https://github.com/example/code"}}}})
+	held := hq.NewMateState(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "app", MainHead: &main, Origin: &hq.RepoOrigin{URL: "https://github.com/example/code", Mode: hq.OriginOnGitHub}}}})
 	asking := hq.NewMateState(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "app"}}})
 	req := ops.OriginRequest{URL: "https://github.com/example/code", Repo: "app", Why: "to run it"}
 	for _, tc := range []struct {

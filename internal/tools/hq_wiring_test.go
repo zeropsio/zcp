@@ -871,38 +871,6 @@ func TestRepositoryPass_ARewiredPairKeptOnGitHubHasNoSecondRemote(t *testing.T) 
 	}
 }
 
-// TestStatus_AnHQOlderThanRepositoriesIsAskedOnce: an HQ whose Mate state
-// names no repositories cannot say how a pair's code is kept. Status says
-// unknown and records that this HQ cannot say, rather than asking it on
-// every call; develop's start asks again.
-func TestStatus_AnHQOlderThanRepositoriesIsAskedOnce(t *testing.T) {
-	t.Parallel()
-	lab := newHQLab(t)
-	lab.wire()
-	lab.mock.WithServices([]platform.ServiceStack{
-		{ID: "svc-appdev", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
-		{ID: "svc-appstage", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
-	})
-	if err := workflow.UpsertServiceMeta(lab.stateDir, "appdev", func(meta *workflow.ServiceMeta, _ bool) error {
-		meta.HQ.Origin = nil
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	lab.hq.mu.Lock()
-	lab.hq.reposless = true
-	lab.hq.mu.Unlock()
-	lab.snapshotMate(t.Context())
-
-	first, second := lab.status(), lab.status()
-
-	for _, text := range []string{first, second} {
-		if !strings.Contains(text, "origin.mode=unknown") {
-			t.Errorf("status lacks origin.mode=unknown:\n%s", text)
-		}
-	}
-}
-
 // TestStatus_NamesNoCredentialOfTheCheckoutsOrigin: a checkout whose origin a
 // person set with a token in it — the habit `gh` and personal tokens teach —
 // is named in status without the token.

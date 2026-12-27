@@ -46,8 +46,7 @@ func describeWithTry(t *testing.T, try []TryPage, extra func(hq.ChangeEdit) stri
 	return edit, resultText(t, result), result.IsError
 }
 
-// echoTry is an HQ that keeps the Try it was sent, as H2 answers it in the
-// revision.
+// echoTry is an HQ that keeps the Try it was sent.
 func echoTry(edit hq.ChangeEdit) string {
 	if edit.Try == nil {
 		return "[]"
@@ -59,8 +58,7 @@ func echoTry(edit hq.ChangeEdit) string {
 	return string(held)
 }
 
-// withRevisionTry is answer with try set in its revision; for try "", the
-// revision without try, as an HQ before H2 answers.
+// withRevisionTry is answer with try set in its revision.
 func withRevisionTry(t *testing.T, answer, try string) string {
 	t.Helper()
 	var change map[string]json.RawMessage
@@ -74,9 +72,6 @@ func withRevisionTry(t *testing.T, answer, try string) string {
 		}
 	}
 	revision["try"] = json.RawMessage(try)
-	if try == "" {
-		delete(revision, "try")
-	}
 	held, err := json.Marshal(revision)
 	if err != nil {
 		t.Fatal(err)
@@ -113,7 +108,7 @@ func TestDescribe_HCTry_SendsTheResultsPagesWithItsWords(t *testing.T) {
 
 // HC-TRY-RECORDED — HQ's own recorded answers: the Try an edit set reads from
 // revision.try with its words, and a cleared one says nothing.
-// witness: internal/tools/hq_change_try.go | 		held = answer.Revision.Try → 		held = nil
+// witness: internal/tools/hq_change_try.go | 	return answer.Revision.Try, words → 	return nil, words
 func TestDescribe_HCTryRecorded_ReadsHQsRevisionTry(t *testing.T) {
 	t.Parallel()
 	read := func(name string) hq.Change {
@@ -123,25 +118,24 @@ func TestDescribe_HCTryRecorded_ReadsHQsRevisionTry(t *testing.T) {
 		}
 		return change
 	}
-	sent := []hq.TryItem{{Repo: "code", Setup: "app", Page: "admin"}}
-	held, words := tryAnswer(read("edit.try"), sent, "")
+	held, words := tryAnswer(read("edit.try"), "")
 	if len(held) != 2 || !strings.Contains(words, "Try: admin on app") || !strings.Contains(words, "(/hypoteka) on app") {
 		t.Errorf("edit.try = %+v, %q; want HQ's two pages and their words", held, words)
 	}
-	held, words = tryAnswer(read("edit.try-none"), nil, "")
+	held, words = tryAnswer(read("edit.try-none"), "")
 	if held == nil || len(held) != 0 || words != "" {
 		t.Errorf("edit.try-none = %#v, %q; want an empty Try and no words", held, words)
 	}
 }
 
-// HC-TRY-ANSWER — an HQ that answers the edit without try keeps no Try: the
-// answer says the card opens each service's usual page.
-// witness: internal/tools/hq_change_try.go | 	case held == nil && len(sent) > 0: → 	case held == nil && len(sent) > 9:
-func TestDescribe_HCTryAnswer_AnHQKeepingNoTrySaysSo(t *testing.T) {
+// HC-TRY-ANSWER — the answer names the pages HQ says it keeps, not the ones
+// describe sent.
+// witness: internal/tools/hq_change_description.go | tryAnswer(answer, shotWords) → tryAnswer(hq.Change{Revision: &hq.ChangeRevision{Try: try}}, shotWords)
+func TestDescribe_HCTryAnswer_SaysThePagesHQKeeps(t *testing.T) {
 	t.Parallel()
-	_, body, failed := describeWithTry(t, []TryPage{{Setup: "web", Path: "/hypoteka"}}, func(hq.ChangeEdit) string { return "" })
-	if failed || !strings.Contains(body, "keeps no Try") {
-		t.Errorf("describe answer = %s, want it to say this HQ keeps no Try", body)
+	_, body, failed := describeWithTry(t, []TryPage{{Setup: "web", Path: "/hypoteka"}}, func(hq.ChangeEdit) string { return `[{"repo":"code","setup":"web","path":"/kept"}]` })
+	if failed || !strings.Contains(body, "Try: /kept on web") || strings.Contains(body, "/hypoteka") {
+		t.Errorf("describe answer = %s, want the page HQ keeps", body)
 	}
 }
 

@@ -65,16 +65,16 @@ func recipeChangeTurn(ctx context.Context, client platform.Client, httpClient op
 		return nil
 	}
 	open := openRecipeChange(read)
-	if !rt.MateEnabled || read.app == nil || open == nil || open.Title == nil {
+	if !rt.MateEnabled || read.app == nil || open == nil {
 		return nil
 	}
 	where := hqc.ChangeURL(*read.app, open.Number)
-	if *open.Title != hq.RecipeProposalTitle {
+	if open.Title != hq.RecipeProposalTitle {
 		// A part's, a managed service's or a scale's proposal is composed by
 		// its own call and never again here, but Core holds any of zcp's back
 		// for a setup main lacks — a Draft's new part first of all — and the
 		// agent hears it the same way. A change of the agent's own is its own.
-		if open.Next.Waits(hq.NextWaitSetup) && recipeOwnTitle.MatchString(*open.Title) {
+		if open.Next.Waits(hq.NextWaitSetup) && recipeOwnTitle.MatchString(open.Title) {
 			return []string{recipeSetupWaitLine(open, where)}
 		}
 		return nil
@@ -181,8 +181,8 @@ func recipeWaitsForPerson(c hq.MateChange) bool {
 
 // recipeChangeTitled is c's title as a step names it, "" without one.
 func recipeChangeTitled(c hq.MateChange) string {
-	if c.Title == nil || *c.Title == "" {
+	if c.Title == "" {
 		return ""
 	}
-	return fmt.Sprintf(" (%q)", *c.Title)
+	return fmt.Sprintf(" (%q)", c.Title)
 }

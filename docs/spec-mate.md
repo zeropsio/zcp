@@ -1418,7 +1418,7 @@ and what it reads from HQ about the Mate.
   ends. HQ sends JSON `{"type":"ping"}` and the Mate answers JSON `{"type":"pong"}`; HQ closes a
   silent link `4408`, counting any received application frame as liveness. When the `welcome` frame first
   advertises `pingIntervalMs`, the Mate also closes the link after no inbound frame for three of
-  those intervals; an older HQ that never advertises it does not arm that deadline (mate HL5).
+  those intervals (mate HL5).
 - **Stand-up.** Once the server sends stand-up, zcp asks HQ for the Mate's state and, if applicable, the
   recipe once; a refused key is returned at once, without a link-wait loop. The shared HQ client may
   retry a `503` within its bounded budget (zcp `internal/tools/standup.go`, `internal/hq/client.go`).
@@ -1487,10 +1487,10 @@ what the application has: `production: "zerops" | "git" | "outside"` (how its pr
 run; absent while it has none), `hasStage: true` (absent when false), `stage: {name, source,
 afterMerge}` for a Mate that lives in its application's Stage (a Stage born with its own Mate,
 whose project is the Mate's: its name, the branch HQ deploys onto it, and its After merge rule
-`every-push` or `manual`; absent for a Mate in a project of its own and from an older HQ) and `mates`, how many Mates
-the application holds, this one included — always present from an HQ that sends these facts,
-absent from an older one. An absent `production` alone does not tell an application without one
-from an HQ that sends none of them, so zcp reads "no production" only beside a `mates`; a kind
+`every-push` or `manual`; absent for a Mate in a project of its own) and `mates`, how many Mates
+the application holds, this one included — present for every Mate in an application, absent for
+one in none. An absent `production` alone does not tell an application without one from a Mate in
+no application, so zcp reads "no production" only beside a `mates`; a kind
 zcp does not know says nothing about production. They too change only what zcp says (§10.10
 *What the application has*). No authorization is decided from the state. What zcp does with
 it: §6.3,
@@ -3026,9 +3026,9 @@ copy before Accept and its preview after, never both (HQ's `open`).
 Mate's default; the commit a person last brought it to (Update) while the Mate holds it; null while
 it holds it with no commit pinned, or while a change has landed in some of its repositories and not in all (`repos[].landing`, which is how zcp tells the two apart: the person
 merges that change again first, since HQ refuses an Update until then), when zcp leaves the
-born stage as it runs. An HQ that names no
-`stageHead` is read as following, `repos[].mainHead`. A `merged` delivery carries the Mate's
-`stageHead` with the moved `main` (one naming none is read as following: the moved `main`), and a `stage` delivery `{repo, stageHead}` moves it alone
+born stage as it runs. A repository named without
+`stageHead` follows `repos[].mainHead`. A `merged` delivery carries the Mate's
+`stageHead` with the moved `main` (one naming none follows: the moved `main`), and a `stage` delivery `{repo, stageHead}` moves it alone
 (a person held, followed or updated it); zcp patches its read with both (`docs/mate-contract.md`).
 zcp lists `stage-hold`, as it leaves a held stage as it runs (*Who builds previews*). It deploys at the part's birth (§2.8b B-1) with
 `main` and, beside the preview passes, for the newest read whose stage commit the stage runs no version of. A pass that finds
@@ -3678,8 +3678,7 @@ its reason, never as "the same input again" (HC-TRY-REFUSED). zcp sends it as th
 caption?}` with `repo` always named, and `[]` when the describe gives none, since a Try ends with the
 description it was given with; a describe without a description keeps the Try HQ holds (HC-TRY). In HQ it is part of
 the description's revision (a Try change changes `revision.text`), and a head not yet described opens
-each service's usual page. The result carries the described copy's pages line beside it, when that copy serves the Draft. HQ answers the Try it keeps as `revision.try`, `[]` for none, and the result says which pages HQ keeps; an answer
-without it is an HQ that keeps no Try, and the result says the card opens the usual pages
+each service's usual page. The result carries the described copy's pages line beside it, when that copy serves the Draft. HQ answers the Try it keeps as `revision.try`, `[]` for none, and the result says which pages HQ keeps
 (HC-TRY-ANSWER). zcp never asks the page itself: a Try names only what the agent's browser check
 showed. A page every Draft of the service has belongs in the file, not in Try.
 
@@ -4061,8 +4060,7 @@ ships before a zcp that sends it.
 - `zerops_propose_release {reason}` proposes `release.offer`: that the person release what waits.
   The agent calls it only when the person asks to release or to put what is merged live; after a
   merge it says the change is merged and waits for a release, and raises no card by itself.
-  What waits is HQ's to say: `GET /api/mate/release-offer` (the project key; no observation), read at the ask. While HQ names none — nothing waits, or an
-  HQ older than it — the tool answers "Nothing waits for release" and proposes nothing. `params` →
+  What waits is HQ's to say: `GET /api/mate/release-offer` (the project key; no observation), read at the ask. While HQ names none, the tool answers "Nothing waits for release" and proposes nothing. `params` →
   `{"head", "suggestion"}` as HQ gave them: `head` pins the ask, so the card of an ask made at one
   head is replaced once HQ offers another, and `suggestion` is the version HQ would release it as.
   `projectId` is the Mate's own project and `projectName` its application's name (this project's
@@ -4182,7 +4180,10 @@ a span attribute.
 ### 3.5 A Mate starts and links
 
 - The Mate's server dials out; HQ never dials in. HQ's origin is the server's production default,
-  overridden in development by `T3CODE_ZEROPS_HQ_ORIGIN`; nothing discovers HQ. The server re-reads
+  overridden by `T3CODE_ZEROPS_HQ_ORIGIN`; nothing discovers HQ. The override may name an HQ at any
+  address — a test environment's, one in a development project, one on a laptop, one installed
+  on-premise — and the Mate and zcp work with it as with production's. zcp follows the HQ production
+  runs and keeps no second path for an older one. The server re-reads
   `ZCP_API_KEY` from the live env store before every connect, so a regenerated key is presented on
   the next one.
 - Every zcp process resolves HQ's origin one way (`mate.HQIdentity`): `T3CODE_ZEROPS_HQ_ORIGIN` from
@@ -4702,7 +4703,7 @@ crosses the conversation.
   repository's code on GitHub:
   HQ's `main` is GitHub's default branch while the two follow each other — since an application's
   repository can be a sibling Mate's and name no host here — compared by
-  `topology.SameRepoURL` (canonical form, any case). Otherwise, and from an HQ older than `repos`,
+  `topology.SameRepoURL` (canonical form, any case). Otherwise
   `requested` (`origin`: `url`, `repo`, `why`), telling the agent to say only why, in one sentence,
   and end its turn. Both answers say how the code comes in, through `zcp git <alias>` in a lease
   of the repository's dev pool or `zcp git <host>` in the dev service (§6.8), including a
@@ -4717,8 +4718,7 @@ crosses the conversation.
   person merges it in Mate, so neither the agent's own `gh pr create` nor a push of its own to
   GitHub, which `zcp git` refuses (§6.8), is where the work ends; kept in Mate, the same shell adds
   the repository as `upstream` with its push URL `no_push`. A `connected` answer gives the way HQ's
-  `repos[].origin.mode` says the code is kept (`github` or `follow`); from an HQ older than
-  `mode`, it gives both and has the agent ask the person in one sentence. No answer has the agent
+  `repos[].origin.mode` says the code is kept (`github` or `follow`). No answer has the agent
   point `origin` itself. A `requested` answer also names how the agent takes the ask back. A
   `requested` answer for a GitHub address says that, connected, HQ takes the repository's `main`
   from GitHub, so the agent never clones it in and merges it, nor merges HQ's initial commit into
@@ -4856,8 +4856,7 @@ crosses the conversation.
     AGENTS.md's git host paragraph points at, and, once, at the first develop start after the move (*The move is told once*, below).
 - **The wiring is the one writer of `origin`.** Every pass that reads the Mate's state records on
   the pair how its repository's code is kept (`HQRepoRef.origin {mode, url}`; `mode` `none` for a
-  repository HQ alone keeps, `mode` empty — unknown — from an HQ that names no repositories, so
-  status does not ask it again), and the wiring and every pass point the checkout's `origin` at
+  repository HQ alone keeps), and the wiring and every pass point the checkout's `origin` at
   its repository in HQ whichever of `github`, `follow` or `none` the record says
   (`hqPairOrigin`, `hqPairOriginTarget`, over ssh, config only), as `git-push-setup` set it; a
   record that does not say leaves it. A checkout whose `origin` an older zcp pointed at GitHub is
@@ -5661,8 +5660,7 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
 - `zerops_list_mates`, no input, lists the peers: each one's name and project, a plain state and
   its `projectId`, a colleague's named by its owner when the Mate state's `ownerUserId` was read;
   after them the unreached Mates HQ answers, apart: those whose ask waits for a person's Send
-  (`reason: "send"`), then those not askable from here (`"owner_only"`, and every one an HQ without
-  `reason` lists), each with HQ's words on why and the way on. The state is the first of these that holds: "needs an update" (it is
+  (`reason: "send"`), then those not askable from here (`"owner_only"`), each with HQ's words on why and the way on. The state is the first of these that holds: "needs an update" (it is
   below HQ's version floor, §2.8e *Which Mate HQ serves*), its computer's word where its link to HQ is closed ("stopped", "being stopped", "starting", "restarting", "running, but out of HQ's reach", or "not running or out of reach" without `computer`; one Zerops says does not run is told so before an update it needs), "awake, at its usage limit until …" (`limit`, HQ's word of when a running Mate's usage limit resets, in UTC; an ask to it is kept and it gets to it then), "its owner not signed in" (no login
   of it has the owner as its present signer), else "awake". HQ's peers do not mark the person's
   Chief, so zcp names the peer whose project the `chief` of the Mate's state (§2.8) names as "your
@@ -5780,7 +5778,6 @@ names no application has no board.
   held task covers its work like any other.
   `with` is who has the task: "your person, in this Mate" for a task this Mate's person took into
   it, "a person, in <Mate>" for another Mate's person, "<Mate>, an automated Mate" for the pool's,
-  the Mate a task is with where HQ names no taker and the task is neither `queued` nor `held`,
   absent for nobody. `from` is where the task came
   from: "a conversation in this Mate" or "in another Mate" for a conversation's, "a person, on the
   Board" for one a person put on the Board directly, else HQ's label of its source, absent when HQ
@@ -5789,8 +5786,7 @@ names no application has no board.
   HQ's (`waiting`, `met` or `broken`). `nextActions` tells the agent to propose only work no open
   task covers, and, when one does, to say so in one sentence and propose nothing. Its annotations
   are read-only and idempotent. HQ not answering, HQ refusing this Mate's access (its key, Zerops, or
-  its project gone: the one derivation describe-change uses), a `404` (an HQ that keeps no board
-  for it yet) and any other refusal are each said in plain words that tell the agent whether asking
+  its project gone: the one derivation describe-change uses) and any other refusal are each said in plain words that tell the agent whether asking
   again helps; where only the read failed, the agent may still propose, since the person sees the
   board before they put a task there.
 
@@ -6284,7 +6280,7 @@ container.
   it lands, as its own. Under the recipe pass lock, a recipe change of the Mate's already open is
   answered — the edit goes on its branch, and once the agent's commit is on it the change is the
   agent's (*A change zcp no longer holds*) — and nothing else is opened; otherwise HQ opens the
-  change on the branch (on an HQ that binds its own, on that one, with the push's refspec). The
+  change on the branch. The
   answer names the change, its address, the recipe repository's address and how to clone it in the
   agent's own shell (`zcp hq git-credential`), and where to push — after the answer: HQ judges a
   recipe change on each push to its branch, so a branch pushed
@@ -6951,8 +6947,7 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   other Mates work in the application too — new work starts from an up-to-date `main`, `main`
   moves, a follow-up continues its open draft and unrelated work starts a separate draft from
   current `main`. A Stage changes no words. The words name no one who merges or releases, so they read beside
-  the limit's rule. From an HQ that sends none of the three every answer is word for word what it
-  was; that clause is said beside a production or other Mates and nowhere else
+  the limit's rule. For a Mate in no application no answer says any of it; the clause is said beside a production or other Mates and nowhere else
   (`TestApplicationWords_SayWhatAChangeHoldsBesideAProductionOrOtherMates`) (MB-52).
 - **What became of the change** (merged with `mergedSha`, closed, or closed with `landedWith`) is
   read from the Mate's state HQ answers (§2.8) by every `describe-change` and reconcile pass: HQ's
@@ -6968,7 +6963,7 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   HQ closed because another change's landing on `main` carried every commit of it — a change built
   on it merged first, and that squash holds its work — carries `landedWith`, that change's number
   in the same repository (an integer, present only on such a closed change, whose `mergedSha` and
-  `landedHead` stay null; absent on every other change and from an HQ older than it). It is said as
+  `landedHead` stay null; absent on every other change). It is said as
   "change #N was merged as part of #M", all of its work on `main` through #M's merge, nothing lost
   and nothing to do again — never as closed without merging, which tells a Mate none of its work is
   on `main` — and takes the merged change's note, its leases and stages included (MB-49). The
@@ -6988,7 +6983,7 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   any accepted change, including conflict and a moved main. The develop pass uses that standing
   to describe what changed and keeps its own record of what it last told the agent.
   A change HQ moved itself carries `corePush` (`{ at, from, head, landed, squash }`, optional:
-  absent on a change whose branch HQ never moved, and from an HQ older than it): right after a
+  absent on a change whose branch HQ never moved): right after a
   squash HQ brings `main` into each open change built on the squashed change's branch by one merge
   commit of its own (author `Core <core@hq.invalid>`), a fast-forward of that branch from `from`
   to `head`, which keeps a described change described (mate-hq protocol.md, "A stacked change after
@@ -7599,9 +7594,9 @@ and source release remain unchanged (`docs/mate-contract.md` keeps the launch an
 | MB-41 | A Mate holds an open change per branch: open-change names its change by branch, or by a lease alias or pair (pairs sharing a repository are one), and accepts its description in the same call; a second branch opens its own change, the same branch is answered, a handed change is answered only for its branch, and past five open the refusal names them and keeps unrelated drafts separate (MB-53). zcp keeps each change in its ledger, one file per change, never on a pair, moving the pairs' older records in once. Open-change forgets, and says once, a kept change the state it read names settled (§10.10); an open whose answer was lost is answered by the Mate's state read again — the change open for the branch, or "unknown", never "Nothing was opened" (§10.10). |
 | MB-42 | What zcp says of a Mate's several open changes: a merged one's note names the leases on its branch, for the agent to release; another's standing — conflicting, a draft, its branch on GitHub holding work Mate did not put there (§5.10 *Work pushed on GitHub onto a change's branch*), a person's push through HQ's Git onto its branch (§5.10 *A person's push through HQ's Git onto a change's branch*) — is said once, when it differs from what was told, with a merge of `origin/main`, never a rebase; a clash of an accepted change is repaired while HQ's next move (`next`) is its Mate's `merge-main`, as its conflict notice tells the Mate (kept by HQ when it finds the clash, nobody pressing anything), and commits on GitHub are taken in while HQ's next move is its Mate's `describe`: the agent merges `origin/main` in a new dev copy, pushes and hands it over, which builds again under the kept Accept, a clash in the recipe repository alone being zcp's repair for as long as its side carries that notice (`zeropsio/mate-hq:spec/changes.md`, _A failed build keeps the Accept_; `TestHQChangeStanding_CLAccepted_AClashIsRepairedAndHandedOver`); without that move the agent is told it clashes, to change nothing for it and to tell the person it waits for their review; what comes next on a change is decided once from HQ's standing and next move, so where, status, a pass and describe-change say one sentence (`TestChangeStep_HCOneStep_EveryAnswerSaysTheSame`), and the labels of an open change end in that next move and who makes it, worded in one table (`workflow.NextWords`, `TestNextWords_HCNext_NamesWhomHQNames`); and a step HQ waits on the agent for (a told clash, a failed Preview, commits on GitHub, a person's push), which a person may ask for in a turn that starts with a lease rather than develop, is also said on every read of the changes (status and each turn's where answer) while they stand; develop's start lists every open change the Mate's state names in the repository, recorded or not, a handed one labelled handed and each with its last update, and sends new work onto an open change or a branch of its own by MB-53; status shows one Changes line per repository, each change's standing read from the Mate's state (§2.8) (a merged one naming its leases to release), and no pair names a change; lease status names each group's change, and a lease on a merged change's branch says it merged — release it, or start new work from main — never "no change yet"; a lease release's result names each released branch's change the same way; the launch refusal and release handoff name each open change once, the handoff leaving out one the Mate's state, read once, names settled. AGENTS.md: one change per branch, and new work onto an open change or a new branch by *What one change holds* (MB-53); the dev-pool atom opens and describes a branch's change from a lease and covers parallel work — an independent piece opens its own change, subagents on one piece open none and the lead opens the change of their merged branch (§10.10). zcp `TestHQPass_MergedChangeNamesItsLeasesAndStages`, `TestHQChangeStanding_SaysOnlyWhatChanged`, `TestDevelopStart_ListsTheOpenChangesOnAnHQThatKeepsOnePerBranch`, `TestDevelopStart_ListsEveryOpenChangeOfTheMate_RecordedOrNot`, `TestStatus_OneBlockPerRepository`, `TestStatus_ChangesReadFresh_AsLastReadWhileHQIsDown`, `TestRenderStatus_ChangesBlockPerRepository`, `TestLeaseGroupChanges_NamesEachGroupsChange`, `TestLeaseStatus_MergedBranchSaysSo_NotNoChangeYet`, `TestLeaseRelease_ResultNamesTheReleasedBranchsChange`, `TestLaunchProduction_ListsEveryOpenChangeOnce`, `TestHandleRelease_NamesTheOpenChangesItLeavesOut`, `TestHandleRelease_LeavesOutTheChangesHQSaysSettled`, `TestBuildAgentsMD_Container_GitHostOneChangePerBranch`, `TestDevelopDevPoolAtom_OpensTheBranchsChangeFromALease`. |
 | MB-46 | How a Mate keeps its open changes few. AGENTS.md, and for the rest the hq-git playbook it points at: new work starts from an up-to-date `main`, never from another open draft, and `main` is merged into an open draft only when it no longer merges cleanly (its repair is the Mate's, MB-42), a push that leaves it a draft until described again; no change opens only to record another's merge or to update a plan, roadmap or log, which goes into the change doing the work or the next one that has work in it; a file every change appends to makes each open change conflict once another merges, so each change gets an entry of its own. The develop start of a pair wired to HQ: work *What one change holds* (MB-53) adds to the open change also spares a branch switch on the dev service, since its `/var/www` is what its dev server runs and what deploys read, so another branch checked out there changes what runs; another open change's branch — merging `main` in — is updated in a worktree the dev service holds below `/tmp/wt-<branch>` (`zcp git <host> worktree add --detach /tmp/wt-<branch> origin/<branch>`, merged and pushed with `-C /tmp/wt-<branch>`, then `worktree remove`) — it shares the checkout's origin, and every git command runs in the dev service through `zcp git` (§6.8), never on the mount; `/tmp/wt-` is a namespace no older session's zcp-side `/tmp/<branch>` worktree takes — then pushed and removed. That worktree is no second served checkout: no dev server runs it, no deploy reads it, and it outlives no push, so it leaves §6.3's isolation unit as it is: a dev service's work stays on the one checkout it serves. zcp `TestBuildAgentsMD_Container_GitHostOneChangePerBranch`, `TestDevelopGitPushStartFromRemoteAtom_WiredPairRunsGitInItsDevService`. |
-| MB-47 | A change HQ moved itself (mate-hq: right after a squash, HQ brings `main` into each open change built on the squashed change's branch by one merge commit authored `Core <core@hq.invalid>`, a fast-forward that keeps a described change described) carries `corePush` `{ at, from, head, landed, squash }` in the Mate's state, decoded as optional: an older HQ, or a change without it, reads as before. While `corePush.head` is the change's head, the pass says once, through the `told` ledger (MB-42) and before any other standing, "HQ brought main into #N after #L merged: fetch and fast-forward `<branch>` before your next push", with `zcp git <host> fetch origin && zcp git <host> merge --ff-only origin/<branch>` where the branch is checked out in the repository's dev service (its checkout or its `/tmp/wt-<branch>` worktree there) or over ssh in each lease of it; lease status names it for the group's change, read now or as last told; a lease sync refused as non-fast-forward names it as the cause, the Mate's state read once for that refusal. zcp never reads the agent's checkouts for it, so it is said once even where the branch was fast-forwarded already (§10.10). zcp `TestHQChangeStanding_CorePushAtHead_SaidOnce`, `TestHQPass_CorePushAtHead_ToldOnce`, `TestLeaseGroupChanges_CorePushAtHead_SaysItInEachLease`, `TestLeaseSyncRefusal_AfterHQsPush_NamesTheCause`. |
+| MB-47 | A change HQ moved itself (mate-hq: right after a squash, HQ brings `main` into each open change built on the squashed change's branch by one merge commit authored `Core <core@hq.invalid>`, a fast-forward that keeps a described change described) carries `corePush` `{ at, from, head, landed, squash }` in the Mate's state, optional: absent on a change HQ never moved. While `corePush.head` is the change's head, the pass says once, through the `told` ledger (MB-42) and before any other standing, "HQ brought main into #N after #L merged: fetch and fast-forward `<branch>` before your next push", with `zcp git <host> fetch origin && zcp git <host> merge --ff-only origin/<branch>` where the branch is checked out in the repository's dev service (its checkout or its `/tmp/wt-<branch>` worktree there) or over ssh in each lease of it; lease status names it for the group's change, read now or as last told; a lease sync refused as non-fast-forward names it as the cause, the Mate's state read once for that refusal. zcp never reads the agent's checkouts for it, so it is said once even where the branch was fast-forwarded already (§10.10). zcp `TestHQChangeStanding_CorePushAtHead_SaidOnce`, `TestHQPass_CorePushAtHead_ToldOnce`, `TestLeaseGroupChanges_CorePushAtHead_SaysItInEachLease`, `TestLeaseSyncRefusal_AfterHQsPush_NamesTheCause`. |
 | MB-48 | A repository HQ mirrors to GitHub through the organisation's app is never synced by hand. The hq-git playbook says HQ pushes `main` there itself and a merged change reaches GitHub as its pull request. When a repository's remote becomes the app's (`GET /api/apps/:appId/repos`, `via: "app"`), the repository pass uses the told record to announce the GitHub repository once, say that HQ alone pushes there, and ask the agent to drop notes to push to GitHub or sync it. The pass offers the realignment command once per `divergedSince`. A notice that withholds the command repeats on subsequent passes until the command can be given. The realignment change starts at GitHub's tip, fetched by its address with a read token, and merges in HQ's `main`. Its branch is pushed to HQ, and HQ squash-merges the pull request on GitHub when it is merged in Mate (§5.10). zcp `TestHQPass_GitHubMirror_SaidOnceWhenHQMirrorsTheRepository`, `TestHQPass_GitHubMirror_DivergenceSaidOnceWithTheRealignment`, `TestTellMirror_DGRealign_OffersTheCommandWhenTheCopyFrees`, `TestClient_AppRepos_ReadsEachRepositorysRemote`, `TestClient_AppRepos_ReadsEveryPage`. |
-| MB-49 | A change HQ closed because another change's landing carried every commit of it is on `main`, never "closed without merging" (mate-hq: a change built on it merged first, so that squash holds its work; HQ closes it and names the carrier). It carries `landedWith`, the carrier's number in the same repository, in the Mate's state (§2.8), decoded as optional: absent on every other change and from an older HQ, read only on a `closed` change, whose `mergedSha` and `landedHead` are null. Every reader that asks whether a change's work reached `main` takes it as it takes a merged one: the pass says once "change #N was merged as part of #M", all of its work on `main` through #M's merge, nothing lost and nothing to do again, with the merged note's next steps — `main` brought up to date and the next work's branch cut from it, the leases still on its branch — and forgets it; status, lease status and a lease release's result say "merged as part of #M" where they say "merged", with the same release-or-start-from-`main` words, never "no change yet"; the launch refusal points at the projects page (MB-31); a recipe proposal that landed with another change is no decline, and one landing after a closed proposal reopens the question as a merge does (§10.10). Only the check that an earlier merge superseded a closed recipe proposal reads `mergedSha`, so a change that landed with another, having none, is not among those merges. |
+| MB-49 | A change HQ closed because another change's landing carried every commit of it is on `main`, never "closed without merging" (mate-hq: a change built on it merged first, so that squash holds its work; HQ closes it and names the carrier). It carries `landedWith`, the carrier's number in the same repository, in the Mate's state (§2.8), optional: absent on every other change, read only on a `closed` change, whose `mergedSha` and `landedHead` are null. Every reader that asks whether a change's work reached `main` takes it as it takes a merged one: the pass says once "change #N was merged as part of #M", all of its work on `main` through #M's merge, nothing lost and nothing to do again, with the merged note's next steps — `main` brought up to date and the next work's branch cut from it, the leases still on its branch — and forgets it; status, lease status and a lease release's result say "merged as part of #M" where they say "merged", with the same release-or-start-from-`main` words, never "no change yet"; the launch refusal points at the projects page (MB-31); a recipe proposal that landed with another change is no decline, and one landing after a closed proposal reopens the question as a merge does (§10.10). Only the check that an earlier merge superseded a closed recipe proposal reads `mergedSha`, so a change that landed with another, having none, is not among those merges. |
 | MB-50 | HQ alone pushes to GitHub (§5.10 *HQ alone pushes to GitHub*, §6.8 *Tokens and access*): every wired pair's checkout's `origin` is its repository in HQ whichever way the person keeps the code, and a checkout an older zcp pointed at GitHub is moved back by the pass — the Mate's start or develop's — and the next develop start says once, from the move kept on the pair's record, as the hq-git playbook does, that a branch the container pushed to GitHub itself is continued under its name; asked to continue in a branch X GitHub holds, the agent fetches GitHub's X by its address with the read token, works on its tip, pushes it to `origin` as X and opens its change with `branch=X`, never copying its files into a new branch, and for GitHub's default branch or one its rules keep for pull requests (HQ's `protected_ref`, `branch_protected`) says why and offers a new change cut from its tip (§5.10 *Continue in the person's branch*); zcp asks HQ for a GitHub token with `access=read` alone, from a relayed `zcp git` call and `zcp hq git-credential` alike, never `write` or `workflows` and never with no `access`; a `zcp git` push whose git asks for a GitHub repository is refused in zcp's words, no token asked, naming the push to `origin` only for the repository HQ mirrors the pair's code to; the realignment reads GitHub's default branch by its address with that read token and pushes to HQ. zcp `TestHQPairOriginTarget_EveryWayTheCodeIsKept_IsItsRepositoryInHQ`, `TestRepositoryPass_ACheckoutPointedAtGitHubMovesToHQ`, `TestMateStart_MovesACheckoutOffGitHub_DevelopStartTellsItOnce`, `TestBrokeredGit_Relay_PushToGitHub_RefusedWithoutAskingHQ`, `TestBrokeredGit_Relay_PushToAGitHubRepositoryHQDoesNotMirror_ToldNoPushToOrigin`, `TestBrokeredGit_Relay_Realignment_GitHubsTipReadByAddress_PushedToHQ`, `TestAnswerGit_GitHubRepository_AsksHQForAReadToken`, `TestDivergedWords_InALease_GitHubIsFetchedThroughZcpGit`. |
 | MB-51 | For restricted merges and releases, see §10.10 *An application that limits who merges*. |
 | MB-52 | The Mate app presents the person's actions from HQ's change standing. The zcp handover reports the Draft's readiness and where it runs. See §10.10. |

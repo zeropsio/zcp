@@ -139,7 +139,7 @@ func TestBoardList_BD3_TellsEachOpenTaskAndWhoHasIt(t *testing.T) {
 		{"id":"t1","title":"Fix rounding","state":"queued","label":"","mate":null,"taker":null,"source":{"kind":"conversation","mateProjectId":"mate-1"}},
 		{"id":"t2","title":"Sort orders","state":"taken","label":"","mate":{"projectId":"mate-1","name":"Ivo"},"taker":{"kind":"person","userId":"u1","mateProjectId":"mate-1"},"source":{"kind":"conversation","mateProjectId":"mate-2"}},
 		{"id":"t3","title":"Login fails","state":"working","label":"web#12","mate":{"projectId":"mate-3","name":"Pool One"},"taker":{"kind":"pool","mateProjectId":"mate-3"},"source":{"kind":"github-issue"}},
-		{"id":"t4","title":"Nightly report","state":"working","label":"the nightly schedule","mate":{"projectId":"mate-4","name":"Pool Two"}},
+		{"id":"t4","title":"Nightly report","state":"working","label":"the nightly schedule","mate":{"projectId":"mate-4","name":"Pool Two"},"taker":{"kind":"pool","mateProjectId":"mate-4"}},
 		{"id":"t5","title":"Dark mode","state":"taken","label":"","mate":{"projectId":"mate-5","name":"Ada"},"taker":{"kind":"person","userId":"u2","mateProjectId":"mate-5"},"source":{"kind":"conversation","mateProjectId":"mate-5"}},
 		{"id":"t6","title":"Export orders","state":"queued","label":"","mate":null,"taker":null,"source":{"kind":"board","title":"Export orders","putBy":"u3"}}
 	]}`}
@@ -155,7 +155,7 @@ func TestBoardList_BD3_TellsEachOpenTaskAndWhoHasIt(t *testing.T) {
 		{ID: "t1", Title: "Fix rounding", State: "queued", From: "a conversation in this Mate"},
 		{ID: "t2", Title: "Sort orders", State: "taken", With: "your owner, in this Mate", From: "a conversation in another Mate"},
 		{ID: "t3", Title: "Login fails", State: "working", With: "Pool One, an automated Mate", From: "web#12"},
-		{ID: "t4", Title: "Nightly report", State: "working", With: "Pool Two", From: "the nightly schedule"},
+		{ID: "t4", Title: "Nightly report", State: "working", With: "Pool Two, an automated Mate", From: "the nightly schedule"},
 		{ID: "t5", Title: "Dark mode", State: "taken", With: "a person, in Ada", From: "a conversation in another Mate"},
 		{ID: "t6", Title: "Export orders", State: "queued", From: "a person, on the Board"},
 	}
@@ -175,7 +175,7 @@ func TestBoardList_BD3_TellsEachOpenTaskAndWhoHasIt(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/board.go | refused.Status == http.StatusNotFound → refused.Status == http.StatusConflict
+// witness: internal/tools/board.go | if access := accessRefusal(err); access != "" { → if access := accessRefusal(err); false {
 func TestBoardList_BD4_SaysEachFailureAndWhetherToAskAgain(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -186,7 +186,6 @@ func TestBoardList_BD4_SaysEachFailureAndWhetherToAskAgain(t *testing.T) {
 	}{
 		{name: "HQ not answering", status: http.StatusServiceUnavailable, body: `{"code":"unavailable"}`, want: "HQ did not answer, so the board could not be read. Try again"},
 		{name: "a refused key", status: http.StatusUnauthorized, body: `{"code":"key_refused"}`, want: "Asking again will not help until that access is back"},
-		{name: "no board yet", status: http.StatusNotFound, body: `{"code":"not_found"}`, want: "keeps no board for it yet"},
 		{name: "another refusal", status: http.StatusConflict, body: `{"code":"conflict","reason":"other"}`, want: "HQ refused to list the board's tasks"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

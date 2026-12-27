@@ -25,13 +25,12 @@ type Peer struct {
 	// SignedIn: a login HQ records for it has the owner as its signer.
 	SignedIn bool `json:"signedIn"`
 	// OwnerUserID and OwnerName are whose Mate it is: the owner's Zerops
-	// user id and name ("" when Zerops lists none, and from an older HQ).
+	// user id and name ("" when Zerops lists none).
 	OwnerUserID string `json:"ownerUserId"`
 	OwnerName   string `json:"ownerName"`
 	// Computer is a Mate's that is not Awake, nil where HQ gave none.
 	Computer *MateComputer `json:"computer,omitempty"`
-	// Limit is the usage limit an Awake Mate is held at now, nil for none
-	// and from an older HQ.
+	// Limit is the usage limit an Awake Mate is held at now, nil for none.
 	Limit *MateLimit `json:"limit,omitempty"`
 }
 
@@ -132,9 +131,7 @@ const (
 )
 
 // Unreached is a Mate this Mate cannot ask at once. Reason says why:
-// PeerWaitsForSend, PeerOwnerOnly, or "" from an older HQ, which lists here
-// only its owner's Mates some of its people cannot open and lets no ask to
-// them through. Lacking names the people who cannot open its project; Words
+// PeerWaitsForSend or PeerOwnerOnly. Lacking names the people who cannot open its project; Words
 // is HQ's own sentence on why and the way on.
 type Unreached struct {
 	ProjectID   string   `json:"projectId"`

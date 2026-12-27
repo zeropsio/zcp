@@ -142,7 +142,7 @@ func TestStandupReport_SRNoRecipe_AnApplicationWithoutARecipe(t *testing.T) {
 		{"recipe repository with no main", []hq.MateRepo{{Name: "group"}, {Name: "docs", MainHead: &head}}, false},
 		{"recipe repository with a main", []hq.MateRepo{{Name: "group", MainHead: &head}}, true},
 		{"not listed", []hq.MateRepo{{Name: "docs", MainHead: &head}}, true},
-		{"an HQ that lists no repositories", nil, true},
+		{"none listed", nil, true},
 	}
 	for _, tt := range tests {
 		if got := repoHasMain(tt.repos, "group"); got != tt.want {

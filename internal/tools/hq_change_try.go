@@ -162,29 +162,21 @@ func tryItems(try []TryPage, repo string) []hq.TryItem {
 
 // tryAnswer is the Try HQ answered it keeps in the description's revision
 // and words, the words saying so after them.
-func tryAnswer(answer hq.Change, sent []hq.TryItem, words string) ([]hq.TryItem, string) {
-	var held *[]hq.TryItem
-	if answer.Revision != nil {
-		held = answer.Revision.Try
+func tryAnswer(answer hq.Change, words string) ([]hq.TryItem, string) {
+	if answer.Revision == nil {
+		return nil, words
 	}
-	if held == nil {
-		return nil, words + tryWords(nil, sent)
-	}
-	return *held, words + tryWords(held, sent)
+	return answer.Revision.Try, words + tryWords(answer.Revision.Try)
 }
 
-// tryWords is what describe's answer says of the result's Try as HQ answered
-// it: from an HQ that keeps no Try, that the card opens the services' usual
-// pages; else the pages it opens, ending with this description.
-func tryWords(held *[]hq.TryItem, sent []hq.TryItem) string {
-	switch {
-	case held == nil && len(sent) > 0:
-		return "This HQ keeps no Try yet, so the card opens each service's usual page; the Try was not kept. "
-	case held == nil || len(*held) == 0:
+// tryWords is what describe's answer says of held, the result's Try as HQ
+// keeps it: the pages it opens, ending with this description; "" for none.
+func tryWords(held []hq.TryItem) string {
+	if len(held) == 0 {
 		return ""
 	}
-	pages := make([]string, 0, len(*held))
-	for _, t := range *held {
+	pages := make([]string, 0, len(held))
+	for _, t := range held {
 		what := t.Page
 		if what == "" {
 			what = t.Path

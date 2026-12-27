@@ -32,8 +32,7 @@ func (s MateState) Chief() (*Chief, error) {
 	return s.facts.Chief, nil
 }
 
-// Owner is the Zerops user id of the Mate's owner, "" for none or from an
-// HQ that does not send it; read with the chief part.
+// Owner is the Zerops user id of the Mate's owner, "" for none; read with the chief part.
 func (s MateState) Owner() (string, error) { return factOf(s, "ownerUserId", s.facts.OwnerUserID) }
 
 func matePartOfFact(fact string) (MatePart, bool) {
@@ -251,8 +250,8 @@ func (s MateState) NewWorkStart() (string, error) {
 	return factOf(s, "newWorkStart", s.facts.NewWorkStart)
 }
 
-// NewDraft is HQ's admission of a new Draft (MateFacts.NewDraft); "" when
-// HQ sent none (an older HQ, a Mate in no application).
+// NewDraft is HQ's admission of a new Draft (MateFacts.NewDraft); "" for
+// a Mate in no application.
 func (s MateState) NewDraft() (string, error) {
 	return factOf(s, "newDraft", s.facts.NewDraft)
 }
@@ -262,8 +261,8 @@ func (s MateState) PreviewBuilds() ([]PreviewBuild, error) {
 	return factOf(s, "previewBuilds", s.facts.PreviewBuilds)
 }
 
-// Problems are HQ's unresolved application findings, nil from an HQ that
-// does not send them.
+// Problems are HQ's unresolved application findings, nil for a Mate
+// in no application.
 func (s MateState) Problems() ([]Problem, error) { return factOf(s, "problems", s.facts.Problems) }
 
 func (s MateState) MergeLimited() (bool, error) {
@@ -285,5 +284,5 @@ func (s MateState) OwnStage() (*MateStage, error) { return factOf(s, "stage", s.
 // none; HQ owns reading front-door.yaml, so zcp never reads the file itself.
 func (s MateState) FrontDoor() (string, error) { return factOf(s, "frontDoor", s.facts.FrontDoor) }
 
-// Mates is how many Mates the application holds, 0 from an older HQ.
+// Mates is how many Mates the application holds, 0 for a Mate in none.
 func (s MateState) Mates() (int, error) { return factOf(s, "mates", s.facts.Mates) }

@@ -191,8 +191,6 @@ func openState(changes ...hq.MateChange) *hq.MateState {
 	return statePtr(hq.MateFacts{AppID: &app, Changes: changes})
 }
 
-func titled(s string) *string { return &s }
-
 // TestResolveChange_SeveralOpen_RefusesListingEach: a describe that names no
 // branch, in a repository with several open changes, is refused with each
 // one's branch, number and title — the call that names it.
@@ -204,8 +202,8 @@ func TestResolveChange_SeveralOpen_RefusesListingEach(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := openState(
-		hq.MateChange{Number: 6, Title: titled("Badge"), Branch: "mate-test-badge"},
-		hq.MateChange{Number: 2, Title: titled("Pool previews"), Branch: "pool-previews"},
+		hq.MateChange{Number: 6, Title: "Badge", Branch: "mate-test-badge"},
+		hq.MateChange{Number: 2, Title: "Pool previews", Branch: "pool-previews"},
 		hq.MateChange{Number: 1, Branch: "old", State: hq.ChangeMerged},
 	)
 
@@ -222,7 +220,7 @@ func TestResolveChange_SeveralOpen_RefusesListingEach(t *testing.T) {
 	}
 
 	// The only open one is picked; one named by branch is that one.
-	one := openState(hq.MateChange{Number: 6, Title: titled("Badge"), Branch: "mate-test-badge"}, hq.MateChange{Number: 2, Branch: "pool-previews", State: hq.ChangeMerged})
+	one := openState(hq.MateChange{Number: 6, Title: "Badge", Branch: "mate-test-badge"}, hq.MateChange{Number: 2, Branch: "pool-previews", State: hq.ChangeMerged})
 	if pick, err := target.pick(one, nil, changeVerbDescribe); err != nil || pick.Number != 6 || pick.Branch != "mate-test-badge" {
 		t.Errorf("the one open change = %+v (%v), want #6 on mate-test-badge", pick, err)
 	}

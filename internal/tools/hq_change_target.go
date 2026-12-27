@@ -400,19 +400,10 @@ func (t changeTarget) pick(state *hq.MateState, ledger []workflow.HQChange, verb
 }
 
 // openCandidates is the open changes touching the repository, by number: as the Mate's
-// own state names them when it was read — each one's branch HQ's, or the
-// ledger's for an HQ older than branches in the state — else as the ledger
-// keeps them; an error when the state's application or its changes in the
+// own state names them when it was read, else as the ledger keeps them; an
+// error when the state's application or its changes in the
 // repository were not read.
 func (t changeTarget) openCandidates(state *hq.MateState, ledger []workflow.HQChange) ([]changePick, error) {
-	kept := func(number int) *workflow.HQChange {
-		for i := range ledger {
-			if c := &ledger[i]; c.AppID == t.AppID && c.Number == number {
-				return c
-			}
-		}
-		return nil
-	}
 	var out []changePick
 	if state == nil {
 		for _, c := range ledger {
@@ -436,15 +427,7 @@ func (t changeTarget) openCandidates(state *hq.MateState, ledger []workflow.HQCh
 			if !hq.ChangeIsOpen(c.State) {
 				continue
 			}
-			pick := changePick{Number: c.Number, Branch: strings.TrimPrefix(c.Branch, "refs/heads/"), Name: mateChangeName(c), InState: true, Handed: c.Handed}
-			if c.Title != nil {
-				pick.Title = *c.Title
-			}
-			if k := kept(c.Number); k != nil {
-				pick.Branch = cmp.Or(pick.Branch, k.Branch)
-				pick.Title = cmp.Or(pick.Title, k.Title)
-			}
-			out = append(out, pick)
+			out = append(out, changePick{Number: c.Number, Branch: strings.TrimPrefix(c.Branch, "refs/heads/"), Title: c.Title, Name: mateChangeName(c), InState: true, Handed: c.Handed})
 		}
 	}
 	slices.SortFunc(out, func(a, b changePick) int { return cmp.Compare(a.Number, b.Number) })

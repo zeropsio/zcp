@@ -200,7 +200,7 @@ type HQRepoRef struct {
 	// WiredAt is when the repository was wired, RFC3339.
 	WiredAt string `json:"wiredAt,omitempty"`
 	// Origin is how the Mate's own state in HQ last said Repo's code is
-	// kept; nil until zcp read it from an HQ that names its repositories.
+	// kept; nil until zcp read it.
 	// Recorded so status names it without asking HQ.
 	Origin *HQOrigin `json:"origin,omitempty"`
 	// OriginMoved is a move of the checkout's origin off GitHub the agent was
@@ -219,7 +219,7 @@ type HQOriginMoved struct {
 
 // HQOrigin is how a repository's code is kept: Mode is the origin's mode as
 // HQ names it (hq.OriginOnGitHub, hq.OriginFollowed), HQOriginNone for no
-// origin — HQ alone keeps the code — or "" from an HQ older than modes. URL
+// origin — HQ alone keeps the code. URL
 // is the origin's address, "" for none.
 type HQOrigin struct {
 	Mode string `json:"mode,omitempty"`

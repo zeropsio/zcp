@@ -162,7 +162,7 @@ func (b *pooledBirth) draftBranch(ctx context.Context, repos partRepositories, s
 	}
 	var open []hq.MateChange
 	for _, c := range changes {
-		if hq.ChangeIsOpen(c.State) && c.Branch != "" && !c.Recipe() && (c.Title == nil || *c.Title != ops.SeedTitle) {
+		if hq.ChangeIsOpen(c.State) && c.Branch != "" && !c.Recipe() && c.Title != ops.SeedTitle {
 			open = append(open, c)
 		}
 	}
@@ -177,7 +177,7 @@ func (b *pooledBirth) draftBranch(ctx context.Context, repos partRepositories, s
 	}
 	base := "add-" + named[0].part // all of the name an earlier zcp gave
 	for _, c := range open {
-		if c.Title != nil && *c.Title == title {
+		if c.Title == title {
 			return c.Branch, nil, nil
 		}
 		if !strings.HasPrefix(c.Branch, "mate/") && !strings.HasPrefix(c.Branch, base) {
@@ -429,7 +429,7 @@ func (b *pooledBirth) ridingElsewhere(ctx context.Context, repos partRepositorie
 		// A seed change is no Draft: by now main holds it, or this plan
 		// closed it (closeSeedsLeftOpen) after the state read here was
 		// written.
-		if c.State != hq.ChangeOpen || c.Number == draft.number || c.Branch == "" || c.Title != nil && *c.Title == ops.SeedTitle {
+		if c.State != hq.ChangeOpen || c.Number == draft.number || c.Branch == "" || c.Title == ops.SeedTitle {
 			continue
 		}
 		head, found, err := scratch.FetchTip(ctx, c.Branch)

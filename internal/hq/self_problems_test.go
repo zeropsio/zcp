@@ -22,7 +22,7 @@ func TestClient_Self_Problems_DecodesHQFindingsAndOlderHQ(t *testing.T) {
 	}{
 		{name: "app findings survive without an open change", fields: `"problems":[` + finding + `],"changes":[]`, wantProblems: []Problem{want}},
 		{name: "group findings retain HQ's invalid head result", fields: `"changes":[{"repo":"group","number":7,"head":"head-7","problems":[` + finding + `],"recipeValidation":{"head":"head-7","state":"invalid","schemaUrl":"https://schema.example/import.json","schemaDigest":"sha256:abc","problems":[` + finding + `]}}]`, wantValidation: &RecipeValidation{Head: "head-7", State: "invalid", SchemaURL: "https://schema.example/import.json", SchemaDigest: "sha256:abc", Problems: []Problem{want}}},
-		{name: "older HQ omits findings", fields: `"changes":[]`},
+		{name: "no findings", fields: `"changes":[]`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

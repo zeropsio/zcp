@@ -204,7 +204,7 @@ type frontDoorNo struct {
 func recipeFrontDoorNoAt(state recipeState, named string) frontDoorNo {
 	var latest *hq.MateChange
 	for i := range state.changes {
-		if c := &state.changes[i]; c.Title != nil && recipeFrontDoorTitled(*c.Title) && (latest == nil || c.Number > latest.Number) {
+		if c := &state.changes[i]; recipeFrontDoorTitled(c.Title) && (latest == nil || c.Number > latest.Number) {
 			latest = c
 		}
 	}

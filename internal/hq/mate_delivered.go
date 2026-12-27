@@ -22,7 +22,7 @@ type MateDelivery struct {
 	Repo string `json:"repo,omitempty"`
 	Sha  string `json:"sha,omitempty"`
 	// StageHead is the commit a "merged" or "stage" delivery names for the
-	// repository's main's preview, unnamed on a merge from an HQ before it.
+	// repository's main's preview, unnamed on a merge while that preview follows main.
 	StageHead StageHead `json:"stageHead,omitzero"`
 	// Number is the change a "change-ended", "preview-closed" or "wake"
 	// delivery names.
@@ -33,7 +33,7 @@ type MateDelivery struct {
 	// delivery stopped.
 	Version int `json:"version,omitempty"`
 	// Previews and Branch are the change's previews word and branch HQ read
-	// with a "wake", nil from an HQ before them.
+	// with a "wake".
 	Previews *string `json:"previews,omitempty"`
 	Branch   *string `json:"branch,omitempty"`
 }
@@ -65,9 +65,8 @@ func (r MateRead) Patched() bool { return r.patched }
 // not list: HQ alone holds a repository's facts (its origin, its first-version
 // verdict), so a repository made since the read is learnt only by a whole read.
 // ok is false for every wake: the person's press asks the change's previews
-// and branch as HQ holds them when it answers, which a value may lack (an
-// older HQ's is optional) or a patched read may hold stale, so a wake is
-// worked only on a whole read asked after the file named it
+// and branch as HQ holds them when it answers, which a patched read may hold
+// stale, so a wake is worked only on a whole read asked after the file named it
 // (Identity.ReadMateAfter).
 // ok is false for every change's end: the end moves more than the change's
 // state (HQ's answer for its branch, which settles its copies and refs, and
@@ -107,7 +106,7 @@ func (r MateRead) Delivered(d MateDelivery, build *PreviewBuild) (patched MateRe
 			if facts.Repos[i].Name == d.Repo {
 				sha := d.Sha
 				facts.Repos[i].MainHead = &sha
-				// One naming no stageHead (an HQ or a Mate server before it) reads as following: the moved main.
+				// One naming no stageHead follows the moved main.
 				facts.Repos[i].StageHead = d.StageHead
 			}
 		}

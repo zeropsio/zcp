@@ -71,7 +71,7 @@ func TestHQPairOriginTarget_EveryWayTheCodeIsKept_IsItsRepositoryInHQ(t *testing
 		{"kept on GitHub", orgPair(hq.OriginOnGitHub), inHQ},
 		{"followed", orgPair(hq.OriginFollowed), inHQ},
 		{"in HQ alone", orgPair(workflow.HQOriginNone), inHQ},
-		{"an HQ that does not say", orgPair(""), ""},
+		{"a record naming no way", orgPair(""), ""},
 		{"not read yet", &workflow.ServiceMeta{Hostname: "appdev", HQ: &workflow.HQRepoRef{AppID: "a1", Repo: "appdev"}}, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

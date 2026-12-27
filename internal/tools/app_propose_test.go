@@ -370,8 +370,7 @@ func TestAppPropose_CreateService_OverMCP_ProposesWhatProductionLacks(t *testing
 // zerops_propose_release answers a release.offer proposal carrying the head
 // and the suggested version of HQ's Mate state, from the Mate's own project
 // under its application's name, without an observation; while HQ names no
-// release offer — nothing waits, or an HQ older than it — it says so, and
-// while HQ's facts name no production it says how it is put live instead.
+// release offer it says nothing waits, and while HQ's facts name no production it says how it is put live instead.
 // witness: internal/tools/app_propose.go | noProduction := err == nil && nothingLive(state) → noProduction := false
 // witness: internal/tools/app_propose.go | offer = &ops.ReleaseOfferParams{Head: o.Head, Suggestion: o.Suggestion} → offer = &ops.ReleaseOfferParams{Head: o.Head}
 func TestAppPropose_Release_OverMCP_ProposesWhatWaitsOrSaysNothingDoes(t *testing.T) {
@@ -388,7 +387,7 @@ func TestAppPropose_Release_OverMCP_ProposesWhatWaitsOrSaysNothingDoes(t *testin
 			offer: `,"releaseOffer":{"head":"4444444444444444444444444444444444444444","suggestion":"v1.4.0"}`,
 			want:  map[string]any{"kind": "release.offer", "summary": "Release v1.4.0 to production", "projectId": "P_MATE", "projectName": "Tea Shop", "reason": "The three changes are merged"},
 		},
-		{name: "nothing waits, or an older HQ", refusal: "Nothing waits for release"},
+		{name: "nothing waits", refusal: "Nothing waits for release"},
 		{name: "no production yet", facts: `,"mates":1,"production":null`, refusal: "putting it live makes one, out of what main already holds"},
 		{name: "a production, nothing waits", facts: `,"mates":1,"production":"zerops"`, refusal: "Nothing waits for release"},
 	}

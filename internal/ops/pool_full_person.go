@@ -204,8 +204,8 @@ func poolWorkNames(d LeaseDeps, records []leaseRecord) map[string]string {
 				kind = "Draft"
 			}
 			name := fmt.Sprintf("%s #%d", kind, change.Number)
-			if change.Title != nil && *change.Title != "" {
-				name += " “" + *change.Title + "”"
+			if change.Title != "" {
+				name += " “" + change.Title + "”"
 			}
 			out[r.alias()] = name
 		}

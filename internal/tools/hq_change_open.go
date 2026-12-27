@@ -154,7 +154,7 @@ func handleOpenChange(
 		if h.Branch != branch || opening.Task != "" {
 			continue
 		}
-		_ = recordHQChange(stateDir, target.AppID, h.RepoNames(), h.Number, branch, titleOf(h), workflow.HQChangeFromHanded)
+		_ = recordHQChange(stateDir, target.AppID, h.RepoNames(), h.Number, branch, h.Title, workflow.HQChangeFromHanded)
 		result.Branch, result.PullRequest = branch, h.Number
 		result.Holds = h.Holds
 		result.Revision = handedRevisionOf(h.Revision)
@@ -167,7 +167,7 @@ func handleOpenChange(
 		unlock()
 		learnSettled()
 		if workcopy != nil {
-			pick := changePick{Number: h.Number, Branch: branch, Title: titleOf(h), Name: mateChangeName(h), InState: true, Handed: true}
+			pick := changePick{Number: h.Number, Branch: branch, Title: h.Title, Name: mateChangeName(h), InState: true, Handed: true}
 			described, _, err := describeChange(ctx, httpClient, deps, rt, work, input, workcopy, &pick)
 			return openDescriptionResult(result, described), nil, err
 		}
@@ -581,10 +581,7 @@ func openedIn(state hq.MateState, target changeTarget, branch string) (hq.Change
 	if err != nil || c == nil || !hq.ChangeIsOpen(c.State) || c.Handed {
 		return hq.Change{}, false, err
 	}
-	change := hq.Change{AppID: target.AppID, Repos: c.Repos, Number: c.Number, State: c.State, Branch: c.Branch, Holds: c.Holds}
-	if c.Title != nil {
-		change.Title = *c.Title
-	}
+	change := hq.Change{AppID: target.AppID, Repos: c.Repos, Number: c.Number, State: c.State, Branch: c.Branch, Title: c.Title, Holds: c.Holds}
 	return change, true, nil
 }
 

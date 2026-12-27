@@ -46,7 +46,7 @@ func TestMateDelivered_MSStage_TheStageCommitIsHQsStageHeadElseMain(t *testing.T
 		want  string
 		whole bool
 	}{
-		{"a merge from an HQ or a Mate server before stageHead moves it with main", MateDelivery{Type: DeliveryMerged, Repo: "api", Sha: "b"}, "b", false},
+		{"a merge naming no stageHead moves it with main", MateDelivery{Type: DeliveryMerged, Repo: "api", Sha: "b"}, "b", false},
 		{"a merge naming the held commit", MateDelivery{Type: DeliveryMerged, Repo: "api", Sha: "b", StageHead: StageHead{Named: true, Commit: &held}}, "s", false},
 		{"a merge naming the moved main", MateDelivery{Type: DeliveryMerged, Repo: "api", Sha: "b", StageHead: StageHead{Named: true, Commit: &next}}, "n", false},
 		{"an Update", MateDelivery{Type: DeliveryStage, Repo: "api", StageHead: StageHead{Named: true, Commit: &next}}, "n", false},
@@ -131,11 +131,10 @@ func TestMateDelivered_MSDelivered_AValuePatchesTheLastWholeRead(t *testing.T) {
 		{"a merge of a repository the read does not list", MateDelivery{Type: DeliveryMerged, Repo: "web", Sha: "b"}, nil, at, true},
 		{"an end is learnt by a whole read", MateDelivery{Type: DeliveryChangeEnded, Number: 15, State: ChangeMerged}, nil, at, true},
 		{"an end of a change the read does not list", MateDelivery{Type: DeliveryChangeEnded, Number: 20, State: ChangeMerged}, nil, at, true},
-		// A wake is learnt by a whole read, whatever value it carries: a value
-		// may be stale or, from an older HQ, absent.
+		// A wake is learnt by a whole read, whatever value it carries: a
+		// patched read may hold it stale.
 		{"a wake with its value", MateDelivery{Type: DeliveryWake, Number: 15, Previews: &run, Branch: &branch}, nil, at, true},
 		{"a wake of a change the read does not list", MateDelivery{Type: DeliveryWake, Number: 20, Previews: &run, Branch: &branch}, nil, at, true},
-		{"a wake without its value from an older HQ", MateDelivery{Type: DeliveryWake, Number: 15}, nil, at, true},
 		{"a late wake of a merged change", MateDelivery{Type: DeliveryWake, Number: 9, Previews: &stop, Branch: &branch}, nil, at, true},
 		{"a build HQ answers queued", MateDelivery{Type: DeliveryBuild, ID: "b2"}, &PreviewBuild{ID: "b2", Number: 15, State: PreviewBuildQueued, Repos: []BuildRepo{{Repo: "api"}}}, with(func(s *seen) { s.builds = append(s.builds, "b2 queued") }), false},
 		{"a build of a repository the read does not list", MateDelivery{Type: DeliveryBuild, ID: "b2"}, &PreviewBuild{ID: "b2", Number: 15, State: PreviewBuildQueued, Repos: []BuildRepo{{Repo: "api"}, {Repo: "web"}}}, at, true},

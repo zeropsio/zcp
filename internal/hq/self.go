@@ -35,41 +35,41 @@ type MateFacts struct {
 	StartCandidates map[string][]StartCandidate `json:"startCandidates"`
 	NewWorkStart    string                      `json:"newWorkStart"`
 	// NewDraft is whether HQ admits a new Draft of this Mate now:
-	// NewDraftAdmitted, "mate_has_no_owner" or "too_many_open"; "" from
-	// an older HQ and for a Mate in no application.
+	// NewDraftAdmitted, "mate_has_no_owner" or "too_many_open"; "" for a
+	// Mate in no application.
 	NewDraft string `json:"newDraft,omitempty"`
 	// PreviewBuilds is the actionable list, oldest first, in HQ's answer.
 	PreviewBuilds []PreviewBuild `json:"previewBuilds"`
 	// Problems are HQ's unresolved application findings, independent of changes.
-	// nil from an HQ that does not send findings.
+	// nil for a Mate in no application.
 	Problems []Problem `json:"problems,omitempty"`
 	// MergeLimited says the application HQ holds the Mate in limits who
 	// merges, and with it who releases, to some of its people; who they are
 	// HQ does not say, so the person the Mate works for may not be one of
-	// them. false where nothing is limited, and from an older HQ.
+	// them. false where nothing is limited.
 	MergeLimited bool `json:"mergeLimited,omitempty"`
 	// Production is how the application's production is run — ProductionZerops,
 	// ProductionGit or ProductionOutside — "" while it has none; a kind a
 	// later HQ adds is read as said, and zcp says nothing of what it does not
 	// know. HasStage says the application has a Stage. Each is absent when
-	// there is none, so absence alone does not tell an application without
-	// one from an older HQ: Mates does.
+	// there is none; Mates tells an application without one from a Mate in no
+	// application.
 	Production string `json:"production,omitempty"`
 	HasStage   bool   `json:"hasStage,omitempty"`
 	// Stage is the application's Stage this Mate lives in: a Stage born with
 	// its own Mate, whose project is the Mate's. nil for a Mate in a project
-	// of its own, and from an older HQ.
+	// of its own.
 	Stage *MateStage `json:"stage,omitempty"`
 	// FrontDoor is the hostname of the application's front door, the part
 	// people open, as HQ last read it from the recipe's main (mate-hq
-	// spec/mate-link.md); "" while the recipe names none, and from an older HQ.
+	// spec/mate-link.md); "" while the recipe names none.
 	FrontDoor string `json:"frontDoor,omitempty"`
 	// Mates is how many Mates the application holds, this one included: at
-	// least 1, always, from an HQ that sends these facts, 0 from an older one.
+	// least 1, and 0 for a Mate in no application.
 	// The three word zcp's guidance and decide nothing.
 	Mates int `json:"mates,omitempty"`
-	// Repos are the application's repositories in HQ, by name. nil from an HQ
-	// older than repositories in the Mate's state.
+	// Repos are the application's repositories in HQ, by name, none for a Mate
+	// in no application.
 	Repos []MateRepo `json:"repos"`
 	// Chief is the Chief this Mate answers to: itself if it is a registered
 	// Chief, otherwise its owner's usable Chief; nil while it has none.
@@ -112,7 +112,7 @@ type StartCandidate struct {
 	MergesByItself  bool    `json:"mergesByItself"`
 	// NewerThanAccepted is a candidate whose Draft has a handed-over
 	// revision past its Accepted version: building on the version misses
-	// that newer work (absent from an older HQ, read false).
+	// that newer work.
 	NewerThanAccepted bool `json:"newerThanAccepted,omitempty"`
 	// Files are the paths the version changes, nil where HQ counted none;
 	// FilesTruncated is a version that changes more than Files names.
@@ -154,7 +154,7 @@ type MateRepo struct {
 }
 
 // Stage is the commit the repository's main's preview runs as HQ names it: its
-// stageHead, or its main from an HQ that names none; "" leaves a born main's
+// stageHead, or its main while the preview follows it; "" leaves a born main's
 // preview as it runs (its Mate holds its stage and HQ pins no commit, or a
 // change is still landing over several repositories).
 func (r MateRepo) Stage() string {
@@ -168,7 +168,7 @@ func (r MateRepo) Stage() string {
 }
 
 // StageHead is HQ's `stageHead` of a repository: Named false where the answer
-// carries none (an HQ before it), Commit nil where it carries null.
+// carries none (the preview follows main), Commit nil where it carries null.
 type StageHead struct {
 	Named  bool
 	Commit *string
@@ -200,8 +200,8 @@ func (h StageHead) MarshalJSON() ([]byte, error) { return json.Marshal(h.Commit)
 // way the person keeps the code.
 type RepoOrigin struct {
 	URL string `json:"url"`
-	// Mode is OriginOnGitHub or OriginFollowed; "" from an HQ older than it.
-	Mode string `json:"mode,omitempty"`
+	// Mode is OriginOnGitHub or OriginFollowed.
+	Mode string `json:"mode"`
 }
 
 // How an application's production is run: a Zerops project or a Git
@@ -251,9 +251,8 @@ type MateChange struct {
 	// opening there joins it; a recipe change touches the recipe repository
 	// alone.
 	Repos []ChangeRepo `json:"repos"`
-	// Title is the change's title; nil from an HQ older than titles in the
-	// Mate's state.
-	Title *string `json:"title"`
+	// Title is the change's title.
+	Title string `json:"title"`
 	// AuthorUserID is the person the change is for, nil for none.
 	AuthorUserID *string `json:"authorUserId"`
 	State        string  `json:"state"`
@@ -282,11 +281,10 @@ type MateChange struct {
 	// Accept.
 	AcceptedVersion int `json:"acceptedVersion,omitempty"`
 	// AcceptKept is a person's Accept that HQ keeps for the Mate's repair of what stopped it (a failed build, a clash
-	// with main): the repair handed over lands under it. False from an HQ that does not say.
+	// with main): the repair handed over lands under it.
 	AcceptKept bool `json:"acceptKept,omitempty"`
 	// AcceptWish is how far that Accept, or the one whose build is open, goes: AcceptAlone builds and leaves the merge
-	// to a person, any other wish merges by itself once the build passes. "" while no Accept stands, and from an HQ
-	// that does not say.
+	// to a person, any other wish merges by itself once the build passes. "" while no Accept stands.
 	AcceptWish string `json:"acceptWish,omitempty"`
 	// PreviewBuild is HQ's latest build of the working heads on an open change.
 	PreviewBuild *PreviewBuild `json:"previewBuild,omitempty"`
@@ -300,11 +298,11 @@ type MateChange struct {
 	// judged it — a recipe change Core lands by itself:
 	// recipe_changes_environments,
 	// files_past_bound, or a git failure's kind; "" while Core refused
-	// nothing, and from an HQ that names none.
+	// nothing.
 	Verdict string `json:"verdict,omitempty"`
 	// Unbuilt are, beside the verdict recipe_setup_not_on_main, the services
 	// the change's tiers build with a setup main of their repository does not
-	// declare yet; none from an HQ that names none.
+	// declare yet.
 	Unbuilt []RecipeBuild `json:"unbuilt,omitempty"`
 	// Next is HQ's next move on the change, nil for none: for a recipe
 	// change, whether Core still judges it, it waits for a setup, its Mate
@@ -313,7 +311,7 @@ type MateChange struct {
 	// NewerThanAccepted, StartPlace and Combines are HQ's placement facts of
 	// an own open change: a handed-over revision past the Accepted version,
 	// where work needing this change can start (StartPlace*), and the open
-	// changes its Mate declared it combines (absent from an older HQ).
+	// changes its Mate declared it combines.
 	NewerThanAccepted bool   `json:"newerThanAccepted,omitempty"`
 	StartPlace        string `json:"startPlace,omitempty"`
 	Combines          []int  `json:"combines,omitempty"`
@@ -321,8 +319,7 @@ type MateChange struct {
 	// starts on, nil for main: HQ keeps such a change in one code
 	// repository, beside which it may bring its part of the recipe repository.
 	Base *ChangeBase `json:"base,omitempty"`
-	// Problems and RecipeValidation are HQ's findings for this head, absent
-	// from an older HQ. zcp reports them without judging validity itself.
+	// Problems and RecipeValidation are HQ's findings for this head. zcp reports them without judging validity itself.
 	Problems         []Problem         `json:"problems,omitempty"`
 	RecipeValidation *RecipeValidation `json:"recipeValidation,omitempty"`
 }

@@ -95,7 +95,7 @@ func recipeTitled(title string) func(string) bool {
 func recipeClosedProposal(state recipeState, titled func(string) bool) *hq.MateChange {
 	var latest *hq.MateChange
 	for i := range state.changes {
-		if c := &state.changes[i]; c.Title != nil && titled(*c.Title) && (latest == nil || c.Number > latest.Number) {
+		if c := &state.changes[i]; titled(c.Title) && (latest == nil || c.Number > latest.Number) {
 			latest = c
 		}
 	}

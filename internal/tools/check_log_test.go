@@ -338,8 +338,6 @@ func TestCheckLog_KL3_SaysEachRefusalAndWhetherToAskAgain(t *testing.T) {
 		{"hq unavailable", &hq.UnavailableError{Code: "unavailable"}, later},
 		{"no answer", &hq.UnavailableError{}, later},
 		{"503", &hq.RefusedError{Status: 503}, later},
-		{"old HQ 404", &hq.RefusedError{Status: 404, Code: "not_found"}, "This HQ has no check reads yet."},
-		{"old HQ 405", &hq.RefusedError{Status: 405}, "This HQ has no check reads yet."},
 		{"another refusal", &hq.RefusedError{Status: 404, Code: "project_not_found", Reason: "project_not_found"}, "HQ refused the check read (hq refused: 404 project_not_found)."},
 	}
 	for _, tt := range tests {

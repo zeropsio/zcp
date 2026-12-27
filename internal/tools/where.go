@@ -297,8 +297,8 @@ func whereRepos(state *hq.MateState) []workflow.WhereRepo {
 }
 
 // whereOwnStage is the Stage the Mate's project is, as the where's one read of
-// its state names it; nil for a Mate in a project of its own, an unread app
-// part, or an HQ that does not say.
+// its state names it; nil for a Mate in a project of its own and an unread
+// app part.
 func whereOwnStage(state *hq.MateState) *workflow.WhereOwnStage {
 	if state == nil {
 		return nil

@@ -104,7 +104,7 @@ func recipeTitleHosts(title string) []string {
 
 // recipeProposes reports whether change is a proposal naming host.
 func recipeProposes(change *hq.MateChange, host string) bool {
-	return change != nil && change.Title != nil && slices.Contains(recipeTitleHosts(*change.Title), host)
+	return change != nil && slices.Contains(recipeTitleHosts(change.Title), host)
 }
 
 // recipeTitledHosts matches the title of a proposal of hosts alone, in
@@ -115,7 +115,7 @@ func recipeTitledHosts(hosts ...string) func(string) bool {
 
 // recipeProposesOnly reports whether change is a proposal of hosts alone.
 func recipeProposesOnly(change *hq.MateChange, hosts ...string) bool {
-	return change != nil && change.Title != nil && recipeTitledHosts(hosts...)(*change.Title)
+	return change != nil && recipeTitledHosts(hosts...)(change.Title)
 }
 
 // recipeProposalTitle is the title a proposal of hosts is written under:
@@ -124,7 +124,7 @@ func recipeProposesOnly(change *hq.MateChange, hosts ...string) bool {
 // opened with — and otherwise the one tiers give it (recipeServiceTitle).
 func recipeProposalTitle(open *hq.MateChange, tiers []recipeServiceTier, hosts ...string) string {
 	if recipeProposesOnly(open, hosts...) {
-		return *open.Title
+		return open.Title
 	}
 	return recipeServiceTitle(tiers, hosts...)
 }
@@ -617,7 +617,7 @@ func handleGroupRecipeService(
 		if recipeProposes(open, host) {
 			// The pass's one proposal of several new parts, host's among
 			// them, moves forward whole, under its title.
-			title, parts = *open.Title, nil
+			title, parts = open.Title, nil
 			for _, h := range recipeTitleHosts(title) {
 				if p, ok := t.partOf(h); ok {
 					parts = append(parts, p)
@@ -769,7 +769,7 @@ func recipeNewPartsTurn(ctx context.Context, comp groupRecipeComposition) (line 
 // withdrawRecipeAddition brings moot (recipeMootAddition) to main's tree, so
 // it adds nothing and Core closes it; one a person edited stays theirs.
 func withdrawRecipeAddition(ctx context.Context, comp groupRecipeComposition, moot *hq.MateChange) (string, error) {
-	named := strings.Join(recipeTitleHosts(*moot.Title), ", ")
+	named := strings.Join(recipeTitleHosts(moot.Title), ", ")
 	written, err := writeRecipeWithdrawal(ctx, comp, moot, nil, named, "from "+comp.inputs.MateProjectName)
 	switch {
 	case err != nil:
@@ -785,7 +785,7 @@ func withdrawRecipeAddition(ctx context.Context, comp groupRecipeComposition, mo
 // writeRecipeWithdrawal brings open, which proposes named, to main's tree
 // under its title, but for the tiers it keeps.
 func writeRecipeWithdrawal(ctx context.Context, comp groupRecipeComposition, open *hq.MateChange, kept []recipeServiceTier, named, why string) (recipeWrite, error) {
-	return writeRecipeChange(ctx, comp, open, *open.Title,
+	return writeRecipeChange(ctx, comp, open, open.Title,
 		"recipe: "+named+" withdrawn, "+why, recipeTierBodies(kept))
 }
 

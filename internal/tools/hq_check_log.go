@@ -550,9 +550,6 @@ func checkLogRefusal(change int, err error) string {
 	case refusal.Status == http.StatusConflict && refusal.Code == conflict && refusal.Reason == "github_unavailable",
 		refusal.Status == http.StatusServiceUnavailable:
 		return "GitHub or HQ did not answer; nothing to fix on your side, ask again later."
-	case (refusal.Status == http.StatusNotFound || refusal.Status == http.StatusMethodNotAllowed) && refusal.Reason == "" &&
-		(refusal.Code == "" || refusal.Code == "not_found"):
-		return "This HQ has no check reads yet."
 	default:
 		return fmt.Sprintf("HQ refused the check read (%v).", refusal)
 	}

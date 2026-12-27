@@ -94,13 +94,9 @@ type fakeHQ struct {
 	failCode   string
 	failReason string
 	failOn     func(*http.Request) bool
-	// reposless: HQ from before the Mate's state named its repositories.
-	reposless bool
 	// unobserved: HQ refuses what a Mate observes (/api/mate/observe).
 	unobserved bool
-	// untitled: HQ from before the Mate's state named its changes' titles.
-	untitled bool
-	calls    []string
+	calls      []string
 	// credential is the one Git credential HQ takes now from the dev service's
 	// git: a new one sent over the link revokes the one before. The project
 	// key, which the Mate's API and zcp's own git present, does not change.
@@ -626,14 +622,11 @@ func (f *fakeHQ) self(ctx context.Context) map[string]any {
 		}
 		key := fmt.Sprintf("%s#%d", c.Repo, c.Number)
 		// HQ stores a change's branch by its short name.
-		change := hq.MateChange{Number: c.Number, State: c.State, LandedWith: c.LandedWith, Branch: strings.TrimPrefix(c.Branch, "refs/heads/"), Handed: f.handed[key], Base: c.Base, Repos: []hq.ChangeRepo{{Repo: c.Repo, Head: head, MergedSha: c.MergedSha, LandedHead: c.LandedHead}}}
+		change := hq.MateChange{Number: c.Number, State: c.State, LandedWith: c.LandedWith, Branch: strings.TrimPrefix(c.Branch, "refs/heads/"), Title: c.Title, Handed: f.handed[key], Base: c.Base, Repos: []hq.ChangeRepo{{Repo: c.Repo, Head: head, MergedSha: c.MergedSha, LandedHead: c.LandedHead}}}
 		for _, repo := range c.Joined {
 			at := c
 			at.Repo = repo
 			change.Repos = append(change.Repos, hq.ChangeRepo{Repo: repo, Head: f.branchHead(ctx, &at)})
-		}
-		if !f.untitled {
-			change.Title = &c.Title
 		}
 		change.Verdict, change.Next = f.verdicts[key], f.nexts[key]
 		if push, ok := f.corePushes[key]; ok {
@@ -673,9 +666,7 @@ func (f *fakeHQ) self(ctx context.Context) map[string]any {
 		repos = append(repos, repo)
 	}
 	slices.SortFunc(repos, func(a, b map[string]any) int { return strings.Compare(a["name"].(string), b["name"].(string)) })
-	if !f.reposless {
-		state["repos"] = repos
-	}
+	state["repos"] = repos
 	return state
 }
 
@@ -1207,14 +1198,6 @@ func (f *fakeHQ) moveMate(app string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.appID = app
-}
-
-// setUntitled makes HQ one from before a change's title came with the Mate's
-// state.
-func (f *fakeHQ) setUntitled(untitled bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.untitled = untitled
 }
 
 // callCount is how many times HQ was called as call, "METHOD /path".

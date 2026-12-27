@@ -36,7 +36,7 @@ func includesLab(t *testing.T, base string) (lab *newPartLab, hqc hq.Client, sta
 	head := lab.hq.pushBranch("app", base, "page", map[string]string{"page.html": "<p>The page</p>\n"})
 	site, entries, title := lab.refHead("app", "refs/heads/add-site"), lab.refHead(hq.RecipeRepo, "refs/heads/add-site"), "The page"
 	state = hq.NewMateState(hq.MateFacts{Changes: []hq.MateChange{
-		{Number: draft.Change.Number, State: hq.ChangeOpen, Branch: "page", Title: &title, Repos: []hq.ChangeRepo{{Repo: "app", Head: &head}}, Combines: []int{1}},
+		{Number: draft.Change.Number, State: hq.ChangeOpen, Branch: "page", Title: title, Repos: []hq.ChangeRepo{{Repo: "app", Head: &head}}, Combines: []int{1}},
 		{Number: 1, State: hq.ChangeOpen, Branch: "add-site", Repos: []hq.ChangeRepo{{Repo: "app", Head: &site}, {Repo: hq.RecipeRepo, Head: &entries}}},
 	}})
 	return lab, hqc, state, map[string]string{"app": head}

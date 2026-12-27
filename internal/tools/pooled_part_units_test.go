@@ -641,7 +641,6 @@ func TestPooledPlan_PPFollowedEmpty_NoSeedUnderAFollowedOrigin(t *testing.T) {
 		onGitHub bool
 	}{
 		{name: "kept in Mate", read: heard(hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: followed, Mode: hq.OriginFollowed}}), refused: true},
-		{name: "an HQ naming no mode", read: heard(hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: followed}}), refused: true},
 		{name: "kept on GitHub", read: heard(hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: followed, Mode: hq.OriginOnGitHub}}), onGitHub: true},
 		{name: "no origin", read: heard(hq.MateRepo{Name: "app"})},
 		{name: "another repository followed", read: heard(hq.MateRepo{Name: "web", Origin: &hq.RepoOrigin{URL: followed, Mode: hq.OriginFollowed}})},
@@ -899,7 +898,6 @@ func TestFixedOnDraft_PPSetupDoor_TheFixIsTheMatesDraftWhereverTheCodeIsKept(t *
 		onGitHub bool
 	}{
 		{name: "followed, kept in Mate", read: heard(hq.MateRepo{Name: "docs", Origin: &hq.RepoOrigin{URL: followed, Mode: hq.OriginFollowed}}), err: refused, kept: true},
-		{name: "an HQ naming no mode", read: heard(hq.MateRepo{Name: "docs", Origin: &hq.RepoOrigin{URL: followed}}), err: refused, kept: true},
 		{name: "no origin", read: heard(hq.MateRepo{Name: "docs"}), err: refused, kept: true},
 		{name: "another repository kept on GitHub", read: heard(hq.MateRepo{Name: "web", Origin: &hq.RepoOrigin{URL: followed, Mode: hq.OriginOnGitHub}}), err: refused, kept: true},
 		{name: "kept on GitHub", read: heard(hq.MateRepo{Name: "docs", Origin: &hq.RepoOrigin{URL: followed, Mode: hq.OriginOnGitHub}}), err: refused, kept: true, onGitHub: true},

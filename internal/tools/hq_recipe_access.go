@@ -149,7 +149,7 @@ func (t recipeTiers) accessNames(composedBody, body, host string) []string {
 // Mate's open change is this one.
 func recipeAccessTurn(ctx context.Context, comp groupRecipeComposition) (line string, ours bool, err error) {
 	open := openRecipeChange(comp.state)
-	ours = open != nil && open.Title != nil && *open.Title == recipeAccessTitle
+	ours = open != nil && open.Title == recipeAccessTitle
 	if len(comp.accessOwed) == 0 {
 		return "", ours, nil
 	}

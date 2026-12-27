@@ -8,7 +8,6 @@ func TestMateState_MSOwner_TheOwnerHQSendsIsRead(t *testing.T) {
 	for _, tc := range []struct{ name, field, want string }{
 		{"an owner", `,"ownerUserId":"u-dana"`, "u-dana"},
 		{"none", `,"ownerUserId":null`, ""},
-		{"an older HQ", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

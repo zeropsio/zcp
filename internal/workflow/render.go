@@ -607,7 +607,7 @@ func hqFields(svc ServiceSnapshot) []string {
 	case svc.HQOrigin != nil && svc.HQOrigin.Mode != "":
 		fields = append(fields, "origin.mode="+svc.HQOrigin.Mode)
 	default:
-		// Not read yet, or from an HQ older than modes.
+		// Not read yet.
 		fields = append(fields, "origin.mode=unknown")
 	}
 	if svc.HQOrigin != nil && svc.HQOrigin.URL != "" {
