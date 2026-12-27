@@ -455,14 +455,14 @@ func TestBrowserUnitArgs_BoundEverythingTheBrowserRuns(t *testing.T) {
 // bound of its own, so a spinning page never keeps Chrome up.
 func TestReleaseBrowser_StopGetsItsOwnBoundAfterAHungHandBack(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		hung := func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
+		hung := func(ctx context.Context) (string, error) { <-ctx.Done(); return "", ctx.Err() }
 		stopCtxErr := errors.New("stop never ran")
 		stop := func(ctx context.Context) error { stopCtxErr = ctx.Err(); return nil }
-		err := releaseBrowser(context.Background(), true, 50*time.Millisecond, hung, stop)
+		end := releaseBrowser(context.Background(), true, BrowserIsolationTab, 50*time.Millisecond, hung, stop)
 		if stopCtxErr != nil {
 			t.Errorf("the stop must start with its bound left, got %v", stopCtxErr)
 		}
-		if err == nil {
+		if end.err == nil {
 			t.Error("a failed hand-back must be reported")
 		}
 	})
@@ -817,14 +817,14 @@ func TestHandBackBrowser_AnotherChromeThanTheListedOneSaysTheSignInWasNotKept(t 
 // A browser zcp recycles — after a timeout, a wedge, a spent fork budget — is
 // stopped without the hand-back, so nothing of it is saved: the last good
 // save stands.
-// witness: internal/ops/browser_warm.go | 	if reuse { → 	if true {
+// witness: internal/ops/browser_warm.go | 	if clean && !cleanStop { → 	if !cleanStop {
 func TestReleaseBrowser_ARecycledBrowserIsNeverHandedBack(t *testing.T) {
 	handedBack, stopped := false, false
-	err := releaseBrowser(t.Context(), false, time.Second,
-		func(context.Context) error { handedBack = true; return nil },
+	end := releaseBrowser(t.Context(), false, BrowserIsolationTab, time.Second,
+		func(context.Context) (string, error) { handedBack = true; return "", nil },
 		func(context.Context) error { stopped = true; return nil })
-	if err != nil || handedBack || !stopped {
-		t.Errorf("a recycle must stop the browser without handing it back: err=%v handedBack=%v stopped=%v", err, handedBack, stopped)
+	if end.err != nil || handedBack || !stopped {
+		t.Errorf("a recycle must stop the browser without handing it back: err=%v handedBack=%v stopped=%v", end.err, handedBack, stopped)
 	}
 }
 

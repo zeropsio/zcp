@@ -19,7 +19,7 @@ func (*callRunner) LookPath() (string, error) { return "/fake/agent-browser", ni
 
 func (c *callRunner) Acquire(ctx context.Context, _ BrowserAsk) (BrowserTurn, error) {
 	c.held = browserCallOf(ctx)
-	return BrowserTurn{Release: func(bool) (string, error) { return "", nil }}, nil
+	return BrowserTurn{Release: func(bool) BrowserEnd { return BrowserEnd{state: browserWarm} }}, nil
 }
 
 func (*callRunner) Run(context.Context, string, time.Duration, []bool) (string, string, bool, error) {

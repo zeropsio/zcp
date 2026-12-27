@@ -142,17 +142,15 @@ func (execBrowserRunner) Acquire(ctx context.Context, ask BrowserAsk) (BrowserTu
 	// ownTab is the call's own tab, the one its setup opened: the hand-back's
 	// save reads its page's origin. ownTarget is its CDP target.
 	ownTab, ownTarget := "", ""
-	keptTab, saveNote := "", ""
-	handBack := func(rctx context.Context) error {
-		var err error
-		saveNote, err = handBackBrowser(rctx, h.step, stateDir, browserPresencePath, ownTab, keptTab, func(mctx context.Context) error {
+	keptTab := ""
+	handBack := func(rctx context.Context) (string, error) {
+		return handBackBrowser(rctx, h.step, stateDir, browserPresencePath, ownTab, keptTab, func(mctx context.Context) error {
 			w, _, err := readWarmBrowser(mctx)
 			if err != nil {
 				return err
 			}
 			return writeBrowserMarker(browserIdleMarker(w.CPU))
 		})
-		return err
 	}
 	// pageGone: only the page is gone, the browser answers.
 	pageGone := false
@@ -197,7 +195,8 @@ func (execBrowserRunner) Acquire(ctx context.Context, ask BrowserAsk) (BrowserTu
 		err = ready(state != "inactive")
 	}
 	if err != nil {
-		err = errors.Join(err, releaseBrowser(ctx, pageGone, browserReleaseTimeout, handBack, stopBrowser))
+		end := releaseBrowser(ctx, pageGone, isolation, browserReleaseTimeout, handBack, stopBrowser)
+		err = errors.Join(err, end.err)
 		unlock()
 		return BrowserTurn{Queue: queue, Why: why}, err
 	}
@@ -216,11 +215,10 @@ func (execBrowserRunner) Acquire(ctx context.Context, ask BrowserAsk) (BrowserTu
 		}
 		return name, err
 	}
-	release := func(reuse bool) (string, error) {
+	release := func(clean bool) BrowserEnd {
 		defer unlock()
 		defer withdraw()
-		err := releaseBrowser(ctx, reuse, browserReleaseTimeout, handBack, stopBrowser)
-		return saveNote, err
+		return releaseBrowser(ctx, clean, isolation, browserReleaseTimeout, handBack, stopBrowser)
 	}
 	return BrowserTurn{Release: release, KeepPage: keepPage, Fresh: fresh, Why: why, Note: note, Queue: queue}, nil
 }

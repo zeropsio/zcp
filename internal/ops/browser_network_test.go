@@ -42,7 +42,7 @@ func TestBrowserNetwork_BNHeaders_RedactsCredentialHeaders(t *testing.T) {
 				t.Fatalf("walk: %v", err)
 			}
 			var result BrowserBatchResult
-			done, _ := classifyRunResult(&result, stdout, "", tt.runErr, time.Second)
+			done, _, _ := classifyRunResult(&result, stdout, "", tt.runErr, time.Second)
 			if len(result.Steps) != len(steps) {
 				t.Fatalf("got %d steps, want %d", len(result.Steps), len(steps))
 			}

@@ -73,7 +73,7 @@ func TestBrowserPage_BPOpenbound_AnUncommittedOpenIsDiagnosed(t *testing.T) {
 						t.Errorf("caller step = %+v, want skip naming the uncommitted open", got[3])
 					}
 					var result BrowserBatchResult
-					_, recycled := classifyRunResult(&result, out, "", nil, 95*time.Second)
+					_, recycled, _ := classifyRunResult(&result, out, "", nil, 95*time.Second)
 					if !recycled || result.Steps[1].ErrorKind != ErrorKindWedge {
 						t.Errorf("unanswered open = %+v, recycled = %v; want wedge and recycle", result.Steps[1], recycled)
 					}
@@ -316,7 +316,7 @@ func TestBrowserPage_BPSkip_AFailedStepSkipsLaterCallerSteps(t *testing.T) {
 					}
 				}
 				var result BrowserBatchResult
-				_, recycled := classifyRunResult(&result, out, "", nil, time.Second)
+				_, recycled, _ := classifyRunResult(&result, out, "", nil, time.Second)
 				if !recycled {
 					t.Error("the wedged browser was kept")
 				}
@@ -339,7 +339,7 @@ func TestBrowserPage_BPSkip_AFailedStepSkipsLaterCallerSteps(t *testing.T) {
 				}
 			}
 			var result BrowserBatchResult
-			_, recycled := classifyRunResult(&result, out, "", nil, time.Second)
+			_, recycled, _ := classifyRunResult(&result, out, "", nil, time.Second)
 			if recycled != tc.recycle {
 				t.Errorf("recycled = %v, want %v", recycled, tc.recycle)
 			}
@@ -479,7 +479,7 @@ func TestBrowserPage_BPFailed_AFailedStepCarriesThePagesEarlierFault(t *testing.
 					}
 				}
 				var result BrowserBatchResult
-				_, recycled := classifyRunResult(&result, out, "", nil, time.Second)
+				_, recycled, _ := classifyRunResult(&result, out, "", nil, time.Second)
 				if recycled {
 					t.Error("a page-owned error recycled the browser")
 				}
@@ -493,8 +493,7 @@ func TestBrowserPage_BPFailed_AFailedStepCarriesThePagesEarlierFault(t *testing.
 	}
 }
 
-// witness: internal/ops/browser.go | 			sig, browserCheckWhatTookEffect, → 			sig, "",
-// witness: internal/ops/browser.go | 			timeout, runErr, len(result.Steps), browserCheckWhatTookEffect, retry) → 			timeout, runErr, len(result.Steps), "", retry)
+// witness: internal/ops/browser.go | advice = browserCheckWhatTookEffect → advice = ""
 func TestBrowserPage_BPRetry_ACutCallSaysCheckWhatTookEffectFirst(t *testing.T) {
 	wedged := `[{"command":["click","#save"],"success":false,"error":"CDP command timed out: Runtime.callFunctionOn"}]`
 	for _, tc := range []struct {
@@ -506,12 +505,12 @@ func TestBrowserPage_BPRetry_ACutCallSaysCheckWhatTookEffectFirst(t *testing.T) 
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var result BrowserBatchResult
-			_, recycled := classifyRunResult(&result, tc.stdout, "", tc.runErr, time.Minute)
+			_, recycled, advice := classifyRunResult(&result, tc.stdout, "", tc.runErr, time.Minute)
 			if !recycled {
 				t.Fatalf("message = %q, want a recycled browser", result.Message)
 			}
-			if !strings.Contains(result.Message, browserCheckWhatTookEffect) {
-				t.Errorf("message = %q, want it to say check what took effect before repeating", result.Message)
+			if !strings.Contains(advice, browserCheckWhatTookEffect) {
+				t.Errorf("message = %q, want it to say check what took effect before repeating", advice)
 			}
 		})
 	}
@@ -927,7 +926,7 @@ func TestBrowserPage_BPDrawn_APageChromeDrawsSlowlySaysSo(t *testing.T) {
 					t.Fatalf("walk: %v, want a cut call: %v", err, tc.cut)
 				}
 				var result BrowserBatchResult
-				_, _ = classifyRunResult(&result, out, "", err, limit)
+				_, _, advice := classifyRunResult(&result, out, "", err, limit)
 				at := slices.IndexFunc(result.Steps, func(s BrowserStepResult) bool { return isCommand(s.Command, browserCmdOpen) })
 				if at < 0 {
 					t.Fatalf("no open in %s", out)
@@ -936,8 +935,8 @@ func TestBrowserPage_BPDrawn_APageChromeDrawsSlowlySaysSo(t *testing.T) {
 				if (note != "") != (tc.want != "") || !strings.Contains(note, tc.want) {
 					t.Errorf("note = %q, want %q", note, tc.want)
 				}
-				if more := strings.Contains(result.Message, "raise timeoutSeconds"); tc.cut && more != (tc.want == "") {
-					t.Errorf("message = %q, want more time advised only without a slow drawing", result.Message)
+				if more := strings.Contains(advice, "raise timeoutSeconds"); tc.cut && more != (tc.want == "") {
+					t.Errorf("message = %q, want more time advised only without a slow drawing", advice)
 				}
 			})
 		})

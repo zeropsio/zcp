@@ -316,7 +316,7 @@ func walkBrowser(ctx context.Context, steps [][]string, run browserStepExec) err
 	}
 	for _, r := range results {
 		if !r.Success {
-			reason := "failed"
+			reason := browserFailed
 			if r.Error != nil {
 				reason = *r.Error
 			}
@@ -367,22 +367,65 @@ func handBackBrowser(ctx context.Context, run browserStepExec, stateDir, presenc
 	return note, markIdle(ctx)
 }
 
-// releaseBrowser ends a call: handBack readies the browser for the next call
-// after a clean one, and stop ends it otherwise or when handBack fails. It
-// runs after a cancel or deadline too, so each gets its own bound: a hand-back
-// that spent its bound on a hung tab still leaves the stop a whole one.
-func releaseBrowser(ctx context.Context, reuse bool, bound time.Duration, handBack, stop func(context.Context) error) error {
-	bounded := func(f func(context.Context) error) error {
-		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bound)
-		defer cancel()
-		return f(rctx)
+// browserFailed is what zcp says of a step or a release that gave no other reason.
+const browserFailed = "failed"
+
+type browserEndState string
+
+const (
+	browserWarm     browserEndState = "warm"
+	browserStopped  browserEndState = "stopped"
+	browserRecycled browserEndState = "recycled"
+	browserUnknown  browserEndState = ""
+)
+
+// BrowserEnd records what the release confirmed. A failed hand-back can
+// still end in a confirmed stop.
+type BrowserEnd struct {
+	state browserEndState
+	note  string
+	err   error
+}
+
+func (end BrowserEnd) handBack(kept bool) string {
+	word := string(end.state)
+	if end.state == browserUnknown {
+		word = browserFailed
 	}
-	if reuse {
-		err := bounded(handBack)
+	if end.err != nil {
+		return word + " " + strconv.Quote(end.err.Error())
+	}
+	if kept {
+		return "warm kept"
+	}
+	return word
+}
+
+// A hung tab can spend the whole cleanup bound. Give stop its own bound
+// even when the caller cancelled the walk.
+func releaseBrowser(ctx context.Context, clean bool, isolation string, bound time.Duration, handBack func(context.Context) (string, error), stop func(context.Context) error) BrowserEnd {
+	ctx = context.WithoutCancel(ctx)
+	var end BrowserEnd
+	// agent-browser cannot dispose a fresh context separately from Chrome.
+	cleanStop := clean && isolation == BrowserIsolationFreshContext
+	if clean && !cleanStop {
+		hctx, cancel := context.WithTimeout(ctx, bound)
+		note, err := handBack(hctx)
+		cancel()
 		if err == nil {
-			return nil
+			return BrowserEnd{state: browserWarm, note: note}
 		}
-		return errors.Join(fmt.Errorf("hand the browser back: %w", err), bounded(stop))
+		end.note, end.err = note, fmt.Errorf("hand the browser back: %w", err)
 	}
-	return bounded(stop)
+
+	sctx, cancel := context.WithTimeout(ctx, bound)
+	defer cancel()
+	if err := stop(sctx); err != nil {
+		end.err = errors.Join(end.err, err)
+	} else if cleanStop {
+		end.state = browserStopped
+	} else {
+		end.state = browserRecycled
+	}
+	return end
 }

@@ -27,7 +27,7 @@ func (q *queueRunner) Acquire(context.Context, BrowserAsk) (BrowserTurn, error) 
 	if q.err != nil {
 		return BrowserTurn{Queue: q.queue, Why: q.why}, q.err
 	}
-	return BrowserTurn{Release: func(bool) (string, error) { return "", nil }, Fresh: q.fresh, Why: q.why, Queue: q.queue}, nil
+	return BrowserTurn{Release: func(bool) BrowserEnd { return BrowserEnd{state: browserWarm} }, Fresh: q.fresh, Why: q.why, Queue: q.queue}, nil
 }
 
 func (*queueRunner) Run(context.Context, string, time.Duration, []bool) (string, string, bool, error) {
@@ -126,7 +126,7 @@ func (*turnRunner) LookPath() (string, error) { return "/fake/agent-browser", ni
 func (r *turnRunner) Acquire(ctx context.Context, ask BrowserAsk) (BrowserTurn, error) {
 	free := time.Now().Add(r.held)
 	queue, err := waitBrowserTurn(ctx, ask.Queue, func() (bool, error) { return !time.Now().Before(free), nil }, r.call)
-	return BrowserTurn{Release: func(bool) (string, error) { return "", nil }, Queue: queue}, err
+	return BrowserTurn{Release: func(bool) BrowserEnd { return BrowserEnd{state: browserWarm} }, Queue: queue}, err
 }
 
 func (r *turnRunner) Run(ctx context.Context, _ string, _ time.Duration, _ []bool) (string, string, bool, error) {
@@ -190,7 +190,7 @@ func TestBrowserQueue_BQLimit_ACallsOwnLimitStartsWithItsTurn(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/browser.go | 	record.HandBack = browserHandBack(reuse, record.Kept, isolation, err) → 	record.HandBack = ""
+// witness: internal/ops/browser.go | 	record.HandBack = end.handBack(result.Page != "") → 	record.HandBack = ""
 // witness: internal/ops/browser.go | 	record.Queued, record.Behind, record.Why = turn.Queue.Waited, len(turn.Queue.Behind), turn.Why → 	record.Queued, record.Behind, record.Why = 0, 0, ""
 // witness: internal/ops/browser.go | 	case b >= 1<<62: → 	case b == 0 || b >= 1<<62:
 // witness: internal/ops/browser.go | 	brake := high → 	brake := maxB

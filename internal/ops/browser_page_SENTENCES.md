@@ -19,3 +19,4 @@
 - BP-RETRY — A call cut by its deadline or by a wedged Chrome says to check what took effect before repeating a step. Breaks: an agent repeats a submit that reached the app before the answer was lost.
 - BP-OPENBOUND — An open that never commits has its own bound, reports the failed open and diagnoses an answering server; an unanswered server keeps the wedge verdict and skips caller actions while the walk attempts paint and closing reports. Breaks: an agent spends the entire call waiting for response headers and gets no page diagnosis.
 - BP-OBSERVER — A walk can still open and inspect its page when its tab's optional DevTools observation cannot be started. Breaks: an agent loses the whole walk because the page observer could not start.
+- BP-RENDER — Verify reads a completed walk even if cleanup fails and ignores a partial walk even if Chrome fails to stop. Breaks: an agent loses the page's error or reads partial text as the rendered page.

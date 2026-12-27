@@ -16,17 +16,15 @@ import (
 // keepingRunner is a browser whose calls may keep their page as "page-1".
 type keepingRunner struct {
 	walkRunner
-	ask      BrowserAsk
-	kept     int
-	released []bool
+	ask  BrowserAsk
+	kept int
 }
 
-func (r *keepingRunner) Acquire(_ context.Context, ask BrowserAsk) (BrowserTurn, error) {
+func (r *keepingRunner) Acquire(ctx context.Context, ask BrowserAsk) (BrowserTurn, error) {
 	r.ask = ask
-	return BrowserTurn{
-		KeepPage: func() (string, error) { r.kept++; return "page-1", nil },
-		Release:  func(reuse bool) (string, error) { r.released = append(r.released, reuse); return "", nil },
-	}, nil
+	turn, err := r.fakeBrowserRunner.Acquire(ctx, ask)
+	turn.KeepPage = func() (string, error) { r.kept++; return "page-1", nil }
+	return turn, err
 }
 
 func isRefusal(err error, code string) bool {
@@ -208,8 +206,8 @@ func TestBrowserKeep_BKNotKept_APageThatMayNotBeKeptSaysWhy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BrowserBatch: %v", err)
 	}
-	if runner.kept != 0 || result.Page != "" || !strings.Contains(result.NotKept, "{{env:") || !slices.Equal(runner.released, []bool{true}) {
-		t.Errorf("a page a secret was typed into: kept=%d page=%q notKept=%q released=%v", runner.kept, result.Page, result.NotKept, runner.released)
+	if runner.kept != 0 || result.Page != "" || !strings.Contains(result.NotKept, "{{env:") || !slices.Equal(runner.releases, []bool{true}) {
+		t.Errorf("a page a secret was typed into: kept=%d page=%q notKept=%q released=%v", runner.kept, result.Page, result.NotKept, runner.releases)
 	}
 
 	open := BrowserStepResult{Command: []string{"open", "https://example.com"}, Success: true}

@@ -33,7 +33,7 @@ func (l *lockingRunner) Acquire(ctx context.Context, ask BrowserAsk) (BrowserTur
 	if err != nil {
 		return BrowserTurn{}, err
 	}
-	return BrowserTurn{Release: func(bool) (string, error) { unlock(); return "", nil }, Queue: queue}, nil
+	return BrowserTurn{Release: func(bool) BrowserEnd { unlock(); return BrowserEnd{state: browserWarm} }, Queue: queue}, nil
 }
 
 func (l *lockingRunner) Run(_ context.Context, _ string, _ time.Duration, _ []bool) (string, string, bool, error) {

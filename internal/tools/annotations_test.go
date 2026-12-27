@@ -30,7 +30,7 @@ func (browserAnnotationStub) Run(_ context.Context, _ string, _ time.Duration, _
 	return "", "", false, nil
 }
 func (browserAnnotationStub) Acquire(_ context.Context, _ ops.BrowserAsk) (ops.BrowserTurn, error) {
-	return ops.BrowserTurn{Release: func(bool) (string, error) { return "", nil }}, nil
+	return ops.BrowserTurn{Release: func(bool) ops.BrowserEnd { return ops.BrowserEnd{} }}, nil
 }
 
 // nopMounter satisfies ops.Mounter for annotation tests (never called).

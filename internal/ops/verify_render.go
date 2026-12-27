@@ -80,12 +80,8 @@ func renderHTTPRoot(ctx context.Context, url string) renderedPage {
 		// Best-effort path: silent no-op.
 		return renderedPage{}
 	}
-	// A partial walk never claims rendered text. Fork exhaustion, a deadline,
-	// an unanswered step and a CDP wedge all recycle the browser; a parse
-	// failure leaves no steps, and extractBodyText skips failed steps. The
-	// message is no such signal: a walk with a failed step or a slow open
-	// carries one and still read what rendered.
-	if result.BrowserRecycled {
+	// A failed cleanup can recycle Chrome after the walk read the whole page.
+	if result.partialWalk {
 		return renderedPage{keptSignIn: result.KeptSignIn}
 	}
 

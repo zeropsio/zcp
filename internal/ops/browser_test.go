@@ -44,6 +44,8 @@ type fakeBrowserRunner struct {
 	fresh       bool   // Acquire started the browser for the call
 	note        string // what Acquire had to say about the browser it readied
 	releaseNote string // what release had to say about the hand-back
+	cleanup     browserStepExec
+	stopErr     error
 
 	lastIsolation string
 	lastStdin     string
@@ -64,16 +66,27 @@ func (f *fakeBrowserRunner) LookPath() (string, error) {
 	return "/usr/local/bin/agent-browser", nil
 }
 
-func (f *fakeBrowserRunner) Acquire(_ context.Context, ask BrowserAsk) (BrowserTurn, error) {
+func (f *fakeBrowserRunner) Acquire(ctx context.Context, ask BrowserAsk) (BrowserTurn, error) {
 	if f.acquireErr != nil {
 		return BrowserTurn{}, f.acquireErr
 	}
 	f.lastIsolation = ask.Isolation
-	return BrowserTurn{Release: func(reuse bool) (string, error) {
+	return BrowserTurn{Release: func(clean bool) BrowserEnd {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		f.releases = append(f.releases, reuse)
-		return f.releaseNote, nil
+		handBack := func(ctx context.Context) (string, error) {
+			if f.cleanup == nil {
+				return f.releaseNote, nil
+			}
+			return handBackBrowser(ctx, f.cleanup, "", "", "t2", "", func(context.Context) error { return nil })
+		}
+		stopped := false
+		end := releaseBrowser(ctx, clean, ask.Isolation, time.Second, handBack, func(context.Context) error {
+			stopped = true
+			return f.stopErr
+		})
+		f.releases = append(f.releases, !stopped)
+		return end
 	}, Fresh: f.fresh, Note: f.note}, nil
 }
 
@@ -1772,7 +1785,7 @@ func TestBrowserBatch_SlowPageAndServerError_SaySoAndKeepTheBrowser(t *testing.T
 // A call whose browser could not restore all of the kept sign-in says so
 // in a field of its own, which never marks the call failed: its message
 // stays the page's verdict.
-// witness: internal/ops/browser.go | 	result.KeptSignIn = browserKeptSignInNote(note, releaseNote) → 	result.Message, result.KeptSignIn = browserKeptSignInNote(note, releaseNote), ""
+// witness: internal/ops/browser.go | 	result.KeptSignIn = browserKeptSignInNote(note, end.note) → 	result.Message, result.KeptSignIn = browserKeptSignInNote(note, end.note), ""
 func TestBrowserBatch_ASignInThatCouldNotBeRestored_IsItsOwnField(t *testing.T) {
 	const note = "The kept sign-in could not be restored."
 	batch := [][]string{

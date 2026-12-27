@@ -170,7 +170,7 @@ func (*stubBrowserRunner) Run(_ context.Context, _ string, _ time.Duration, _ []
 }
 
 func (*stubBrowserRunner) Acquire(_ context.Context, _ ops.BrowserAsk) (ops.BrowserTurn, error) {
-	return ops.BrowserTurn{Release: func(bool) (string, error) { return "", nil }}, nil
+	return ops.BrowserTurn{Release: func(bool) ops.BrowserEnd { return ops.BrowserEnd{} }}, nil
 }
 
 // TestServer_BrowserToolGating locks the registration condition: zerops_browser

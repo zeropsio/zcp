@@ -171,10 +171,8 @@ func classifyStepError(msg string) string {
 	}
 }
 
-// BrowserBatchResult is the structured return value. FreshBrowser says the
-// call ran in a Chrome started for it (new-browser, a warm browser that could
-// not be reused, or none running); BrowserRecycled says the browser was
-// stopped as the call ended.
+// FreshBrowser says Chrome started for this call. BrowserRecycled reports
+// a confirmed stop after a failed walk or cleanup.
 type BrowserBatchResult struct {
 	URL           string                   `json:"url"`
 	Steps         []BrowserStepResult      `json:"steps,omitempty"`
@@ -190,7 +188,8 @@ type BrowserBatchResult struct {
 	DurationMs      int64    `json:"durationMs"`
 	FreshBrowser    bool     `json:"freshBrowser,omitempty"`
 	BrowserRecycled bool     `json:"browserRecycled,omitempty"`
-	OutputTruncated bool     `json:"outputTruncated,omitempty"`
+	partialWalk     bool
+	OutputTruncated bool `json:"outputTruncated,omitempty"`
 	// FailedSteps is the number of steps with success:false, the refused
 	// ones included. It never marks the call itself failed.
 	FailedSteps int    `json:"failedSteps,omitempty"`
@@ -309,14 +308,10 @@ type BrowserAsk struct {
 	Page, URL    string
 }
 
-// BrowserTurn is a call's hold of the container's browser. Release(true)
-// hands the browser back warm; Release(false) recycles it. Fresh reports
-// that the browser was started for this call instead of reused; Note is what
-// it could not restore of the kept sign-in, "" when nothing, and Release's
-// note what its hand-back found of it (both BrowserBatchResult.KeptSignIn).
-// Queue is the call's wait for the browser before its turn.
+// BrowserTurn holds the browser for one call. Release takes whether the
+// walk finished cleanly and reports how the browser ended.
 type BrowserTurn struct {
-	Release func(reuse bool) (note string, err error)
+	Release func(clean bool) BrowserEnd
 	// KeepPage, called before a Release(true), keeps the call's page for a
 	// later call and answers its name.
 	KeepPage func() (name string, err error)
@@ -673,31 +668,33 @@ func BrowserBatch(ctx context.Context, input BrowserBatchInput) (*BrowserBatchRe
 		OutputTruncated: truncated,
 	}
 
-	done, recycle := classifyRunResult(result, stdout, stderr, runErr, timeout)
+	done, recycle, advice := classifyRunResult(result, stdout, stderr, runErr, timeout)
 	// A withheld answer no longer shows what ends the browser; takeBack read it.
 	recycle = recycle || answer.endBrowser
-	// Only a walk that ended on its own hands the browser back warm.
-	reuse := runErr == nil && !recycle
-	result.BrowserRecycled = !reuse
-	// agent-browser cannot dispose a browser context, so the browser that
-	// holds a fresh context ends with the call instead of keeping it.
+	result.partialWalk = recycle
 	releaseStart := time.Now()
 	if input.Keep {
-		if result.NotKept = browserNotKept(result.Steps, reuse, envUse.redactor != nil, browserHasRoomToKeep()); result.NotKept == "" {
+		if result.NotKept = browserNotKept(result.Steps, !result.partialWalk, envUse.redactor != nil, browserHasRoomToKeep()); result.NotKept == "" {
 			result.Page, result.NotKept = keepBrowserPage(turn)
 		}
 	}
-	releaseNote, err := release(reuse && isolation != BrowserIsolationFreshContext)
+	end := release(!result.partialWalk)
 	record.Release = time.Since(releaseStart)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "zerops_browser: browser release: %v\n", err)
-		if result.Page != "" {
-			result.Page, result.NotKept = "", browserKeepFailed
+	result.BrowserRecycled = end.state == browserRecycled
+	if advice != "" {
+		if result.BrowserRecycled {
+			result.Message += " The browser is recycled."
 		}
+		result.Message += " " + advice
 	}
-	record.Kept = result.Page != ""
+	if end.err != nil {
+		fmt.Fprintf(os.Stderr, "zerops_browser: browser release: %v\n", end.err)
+	}
+	if (result.Page != "" && end.state != browserWarm) || (input.Keep && end.state == browserUnknown) {
+		result.Page, result.NotKept = "", browserKeepFailed
+	}
 	record.Walk, record.Steps, record.FailedSteps = duration, len(result.Steps), countFailedSteps(result.Steps)
-	record.HandBack = browserHandBack(reuse, record.Kept, isolation, err)
+	record.HandBack = end.handBack(result.Page != "")
 	browserCallLog(record.line())
 	if !done && runErr == nil {
 		for _, step := range result.Steps {
@@ -721,7 +718,7 @@ func BrowserBatch(ctx context.Context, input BrowserBatchInput) (*BrowserBatchRe
 	if answer.withheld {
 		result.Message = browserWithheld
 	}
-	result.KeptSignIn = browserKeptSignInNote(note, releaseNote)
+	result.KeptSignIn = browserKeptSignInNote(note, end.note)
 	omitScreenshotTempPath(result, screenshotPath)
 	evalValuesAsText(result.Steps)
 	noteCappedWaits(result.Steps)
@@ -893,31 +890,24 @@ func serverErrorStatus(s BrowserStepResult) string {
 const browserOpenUnloaded = "The page had not finished loading when agent-browser stopped waiting for it, for example a dev server's bundle still compiling or a request that never ends. " +
 	"The walk went on, so the steps after the open ran on the page as it was."
 
-// classifyRunResult inspects one walk's raw outcome and mutates result
-// accordingly: fork exhaustion, a deadline, and any other failed walk are
-// recorded in result.Message; stdout (when non-empty) is parsed into
-// result.Steps with each step's ErrorKind classified; a CDP-wedge signal
-// buried in step errors (even on a clean walk) asks for a recycle too.
-//
-// Returns done=true when the reporting fields must stay empty (every branch
-// except "steps parsed cleanly, keep going"), and recycle=true when the
-// browser must not be handed to the next call.
 // browserCheckWhatTookEffect is the retry advice of a call cut short: an
 // action it sent may have reached the app before its answer was lost.
 const browserCheckWhatTookEffect = "A step that acts may have taken effect before the call was cut: check what took effect before repeating it."
 
-func classifyRunResult(result *BrowserBatchResult, stdout, stderr string, runErr error, timeout time.Duration) (done, recycle bool) {
+// done suppresses the reporting steps. A walk that requests a recycle
+// leaves its retry advice for the result to append after the release.
+func classifyRunResult(result *BrowserBatchResult, stdout, stderr string, runErr error, timeout time.Duration) (done, recycle bool, advice string) {
 	// Fork-exhaustion detection runs BEFORE exit-code checks — a step
 	// sometimes answers after logging the error, sometimes not at all.
 	// Check stderr only: stdout is JSON containing user-controlled text
 	// (page titles, console logs) that could match a loose substring.
 	if isForkExhausted(stderr) {
-		result.Message = "Fork budget exhausted (agent-browser or Chrome could not spawn a process). " +
-			"The browser is recycled. Inspect container task usage before retrying."
+		result.Message = "Fork budget exhausted (agent-browser or Chrome could not spawn a process)."
+		advice = "Inspect container task usage before retrying."
 		if runErr != nil {
-			result.Message += fmt.Sprintf("\nBatch error: %v", runErr)
+			advice += fmt.Sprintf("\nBatch error: %v", runErr)
 		}
-		return true, true
+		return true, true, advice
 	}
 
 	// Deadline: keep the steps that finished, so the agent sees how far the
@@ -930,9 +920,8 @@ func classifyRunResult(result *BrowserBatchResult, stdout, stderr string, runErr
 		if slices.ContainsFunc(result.Steps, func(s BrowserStepResult) bool { return strings.Contains(s.Note, browserDrawn) }) {
 			retry = "Then draw less, as the open step's note says: more time gives a slow drawing more frames, not faster ones."
 		}
-		result.Message = fmt.Sprintf("agent-browser timed out after %s (%v); %d steps finished. The browser is recycled. %s %s",
-			timeout, runErr, len(result.Steps), browserCheckWhatTookEffect, retry)
-		return true, true
+		result.Message = fmt.Sprintf("agent-browser timed out after %s (%v); %d steps finished.", timeout, runErr, len(result.Steps))
+		return true, true, browserCheckWhatTookEffect + " " + retry
 	}
 
 	// Any other failed walk: record the raw error in Message BEFORE
@@ -955,7 +944,7 @@ func classifyRunResult(result *BrowserBatchResult, stdout, stderr string, runErr
 			} else {
 				result.Message += "\n" + parseMsg
 			}
-			return true, runErr != nil
+			return true, runErr != nil, ""
 		}
 		// Classify every step's error text into a coarse ErrorKind — this
 		// runs regardless of overall run success, since Steps is preserved
@@ -967,19 +956,17 @@ func classifyRunResult(result *BrowserBatchResult, stdout, stderr string, runErr
 	// indicate Chrome hung behind a stuck CDP connection. The daemon is
 	// alive; Chrome isn't responding. The next call must get a fresh one.
 	if sig, hit := scanStepsForCDPWedge(result.Steps); hit {
-		result.Message = fmt.Sprintf(
-			"Chrome wedged behind CDP (signal: %s). The browser is recycled. %s",
-			sig, browserCheckWhatTookEffect,
-		)
+		result.Message = fmt.Sprintf("Chrome wedged behind CDP (signal: %s).", sig)
+		advice = browserCheckWhatTookEffect
 		if runErr != nil {
-			result.Message += fmt.Sprintf("\nBatch error: %v", runErr)
+			advice += fmt.Sprintf("\nBatch error: %v", runErr)
 		}
 		// Intentionally do not populate ErrorsOutput / ConsoleOutput —
 		// the partial walk must not look like a successful one.
-		return true, true
+		return true, true, advice
 	}
 
-	return runErr != nil, runErr != nil
+	return runErr != nil, runErr != nil, ""
 }
 
 // classifyStepErrors stamps ErrorKind on every step that carries an
@@ -1337,7 +1324,7 @@ type browserCallRecord struct {
 	Queued, Acquire, Walk, Release time.Duration
 	Times                          browserStepTimes
 	Behind, Steps, FailedSteps     int
-	Fresh, Resumed, Kept           bool
+	Fresh, Resumed                 bool
 	Why, HandBack, Failed          string
 	FreeBefore, CeilingBefore      int64
 }
@@ -1405,25 +1392,7 @@ func browserBytes(b int64) string {
 	return strconv.FormatInt(b>>20, 10) + "MiB"
 }
 
-// The words of a call line for an unbounded ceiling, unread memory and a
-// stopped browser.
 const (
-	browserRAMUnbounded    = "max"
-	browserRAMUnread       = "unknown"
-	browserHandBackStopped = "stopped"
+	browserRAMUnbounded = "max"
+	browserRAMUnread    = "unknown"
 )
-
-// browserHandBack words how the call left the browser.
-func browserHandBack(reuse, kept bool, isolation string, err error) string {
-	switch {
-	case err != nil:
-		return "failed " + strconv.Quote(err.Error())
-	case !reuse:
-		return "recycled"
-	case isolation == BrowserIsolationFreshContext:
-		return browserHandBackStopped
-	case kept:
-		return "warm kept"
-	}
-	return "warm"
-}
