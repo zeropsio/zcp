@@ -256,6 +256,8 @@ type Change struct {
 	Repos         []ChangeRepo `json:"repos"`
 	MateProjectID string       `json:"mateProjectId"`
 	Title         string       `json:"title"`
+	// AuthorUserID is the person the change is for, nil for none.
+	AuthorUserID *string `json:"authorUserId"`
 	// Branch is the change's branch by its short name, the same in every
 	// repository it touches: one its Mate named, or `mate/<project
 	// id>/<number>` of the Mate that opened it naming none.
@@ -346,7 +348,7 @@ func (s ChangeStanding) SetupCarrier() int {
 
 // ChangeNext is HQ's next move on a change (zeropsio/mate-hq:spec/changes.md,
 // Change standing, `next`): who acts and the move; nil for none. HQ decides
-// it; zcp only reads whether the move is its Mate's.
+// it; zcp acts on its Mate's moves and words the rest (workflow.NextWords).
 type ChangeNext struct {
 	Who  NextWho `json:"who"`
 	Move string  `json:"move"`
@@ -358,6 +360,15 @@ const (
 	NextDescribe = "describe"
 	// NextMergeMain is the Mate's: merge main into the branch, resolve, push.
 	NextMergeMain = "merge-main"
+	// NextAccept and NextAcceptMerge are a person's: accept the Draft, or
+	// accept it and merge it once its Preview passed.
+	NextAccept      = "accept"
+	NextAcceptMerge = "accept-merge"
+	// NextMerge is a person's Merge of an accepted change.
+	NextMerge = "merge"
+	// NextReview is a person's look at the change; with no one acting, nobody
+	// in the organisation may merge it.
+	NextReview = "review"
 	// NextWaitCore waits for Core to judge the change's head and land it by
 	// itself or name who acts.
 	NextWaitCore = "wait-core"
@@ -405,6 +416,11 @@ func (w NextWho) MarshalJSON() ([]byte, error) {
 
 // Mates is whether next is move by the change's Mate.
 func (n *ChangeNext) Mates(move string) bool { return n != nil && n.Who.Mate && n.Move == move }
+
+// Accepts is whether next is a person's Accept.
+func (n *ChangeNext) Accepts() bool {
+	return n != nil && !n.Who.Mate && (n.Move == NextAccept || n.Move == NextAcceptMerge)
+}
 
 // Waits is whether next is move with no one acting.
 func (n *ChangeNext) Waits(move string) bool {

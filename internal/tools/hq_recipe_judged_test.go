@@ -56,7 +56,7 @@ func (f *fakeHQ) judge(number int, mergeability, verdict string, next *hq.Change
 // person's: never pushed again, named in the pass's report. Clean and
 // unrefused, the change is left as it is.
 // witness: internal/tools/hq_recipe_judged.go | case open.Next.Mates(hq.NextDescribe): → case false:
-// witness: internal/tools/hq_recipe_judged.go | case open.Next == nil: → case false:
+// witness: internal/tools/hq_recipe_judged.go | case open.Next.Waits(hq.NextReview): → case false:
 // witness: internal/tools/hq_recipe_judged.go | case recipe.Mergeability == hq.MergeConflict || open.Next.Mates(hq.NextMergeMain): → case recipe.Mergeability == hq.MergeConflict:
 func TestHQPass_RecipeChangeJudged(t *testing.T) {
 	requireGitForLab(t)
@@ -86,7 +86,7 @@ func TestHQPass_RecipeChangeJudged(t *testing.T) {
 		{name: "recipe_validation_unavailable", mergeability: hq.MergeClean, verdict: "recipe_validation_unavailable", next: waitCore,
 			wantLine: []string{"HQ has not judged the setup change #1", "recipe_validation_unavailable", "it waits for HQ"}, wantAgain: []string{"it waits for HQ"},
 			wantNot: []string{"a person"}},
-		{name: "nobody may merge it", mergeability: hq.MergeClean, verdict: "recipe_changes_environments",
+		{name: "nobody may merge it", mergeability: hq.MergeClean, verdict: "recipe_changes_environments", next: &hq.ChangeNext{Move: hq.NextReview},
 			wantLine: []string{"setup change #1", "recipe_changes_environments", "HQ names nobody who may merge it"}, wantAgain: []string{"nobody who may merge it"},
 			wantNot: []string{"waits for HQ"}},
 		{name: "recipe_changes_environments", mergeability: hq.MergeClean, verdict: "recipe_changes_environments", next: &hq.ChangeNext{Who: hq.NextWho{People: []string{"alice"}}, Move: "merge"},

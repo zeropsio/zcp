@@ -495,7 +495,7 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 	if heard != nil && heard.OnMain() {
 		in, _ := heard.In(repo)
 		if landed := cmp.Or(in.LandedHead, in.Head); landed != nil && *landed == head {
-			r.Labels = workflow.ChangeStandingLabels(heard.Standing, heard.AcceptedVersion, mateChangeChecks(*heard))
+			r.Labels = mateChangeLabels(*heard)
 			if carried := heard.CarriedBy(); carried > 0 {
 				r.Message = fmt.Sprintf("Change #%d at %s merged as part of #%d. End your turn.", number, at, carried)
 			} else {
@@ -512,7 +512,7 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 		if build, fromState := handoverBuild(repo, head, current.PreviewBuild, heard); build != nil {
 			r.PreviewBuildState = build.State
 			if fromState {
-				r.Labels = workflow.ChangeStandingLabels(heard.Standing, heard.AcceptedVersion, mateChangeChecks(*heard))
+				r.Labels = mateChangeLabels(*heard)
 			}
 		}
 	} else {
@@ -533,7 +533,11 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 		current.Standing.Draft != nil && current.Standing.Draft.Kind == hq.DraftReady:
 		r.DraftURLs = runningDraftURLs(readServers())
 		r.Message = fmt.Sprintf("Draft #%d is ready at %s. %s its card in Mate links to it, so write its address only when the person asks for it, as work in progress%s.", number, workflow.ShortEditHead(head), r.readyWords(born), r.openToWords())
-		r.Message += " Its Preview builds only when the person accepts it in Mate."
+		if current.Next == nil || current.Next.Accepts() || current.Next.Waits(hq.NextWaitCore) {
+			r.Message += " Its Preview builds only when the person accepts it in Mate."
+		} else {
+			r.Message += fmt.Sprintf(" Nobody is asked to accept it yet (%s): say so instead of asking for it.", workflow.NextWords(current.Next, current.AuthorUserID))
+		}
 		if r.testedAfterAccept {
 			r.Message += " The repository's own tests run on GitHub only after that too: tell the person they have not run yet, and call nothing tested that you did not run here."
 		}

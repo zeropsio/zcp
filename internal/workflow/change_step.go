@@ -231,7 +231,7 @@ func (step EditStep) words() (state, do string) {
 		if step.Reason != "" {
 			where = fmt.Sprintf(" in the recipe repository %q", step.Reason)
 		}
-		return at + " no longer merges cleanly with main" + where + ", and HQ has not told this Mate to repair it",
+		return at + " no longer merges cleanly with main" + where + ", and HQ does not ask this Mate to repair it",
 			"change nothing on it for the clash, and tell the person in plain words that it clashes with main and waits for their review in Mate"
 	case editRecipeRepairedByZcp:
 		return fmt.Sprintf("%s clashes with main only in the recipe repository %q%s", at, hq.RecipeRepo, toldToMerge),

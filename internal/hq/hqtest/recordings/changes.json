@@ -813,7 +813,10 @@
       "branch": "feature",
       "may": [],
       "newerThanAccepted": false,
-      "next": null,
+      "next": {
+        "who": null,
+        "move": "wait-core"
+      },
       "number": 7,
       "previewBuild": {
         "id": "build-3",

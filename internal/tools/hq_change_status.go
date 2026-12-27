@@ -35,7 +35,12 @@ func changeLabels(change hq.Change) []string {
 			verdicts = append(verdicts, in.PullRequest.Checks)
 		}
 	}
-	return workflow.ChangeStandingLabels(change.Standing, version, hq.ChecksVerdict(verdicts...))
+	return workflow.ChangeStandingLabels(change.Standing, version, hq.ChecksVerdict(verdicts...), change.Next, change.AuthorUserID)
+}
+
+// mateChangeLabels are the labels of change as the Mate's state holds it.
+func mateChangeLabels(change hq.MateChange) []string {
+	return workflow.ChangeStandingLabels(change.Standing, change.AcceptedVersion, mateChangeChecks(change), change.Next, change.AuthorUserID)
 }
 
 // mateChangeChecks is the checks verdict of a change in the Mate's state
@@ -381,7 +386,7 @@ func changeLineNow(c workflow.HQChange, state *hq.MateState) (workflow.HQChangeL
 	if change == nil {
 		return line, nil, name
 	}
-	line.Labels = workflow.ChangeStandingLabels(change.Standing, change.AcceptedVersion, mateChangeChecks(*change))
+	line.Labels = mateChangeLabels(*change)
 	line.Open = hq.ChangeIsOpen(change.State)
 	if line.Open {
 		told := standingOf(*change)
@@ -465,7 +470,7 @@ func landedOn(state *hq.MateState, appID, repo, branch string) *workflow.HQChang
 // landedLine is change, whose work is on main, as its line on branch says it.
 func landedLine(change hq.MateChange, branch string) *workflow.HQChangeLine {
 	return &workflow.HQChangeLine{Number: change.Number, Branch: branch, Merged: change.State == hq.ChangeMerged, LandedWith: change.CarriedBy(),
-		Labels: workflow.ChangeStandingLabels(change.Standing, change.AcceptedVersion, mateChangeChecks(change))}
+		Labels: mateChangeLabels(change)}
 }
 
 // joinableOn is the open change on branch that does not touch appID's repo

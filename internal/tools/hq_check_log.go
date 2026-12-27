@@ -18,6 +18,7 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // CheckLogInput names a change and, optionally, the check and lines to read.
@@ -79,12 +80,16 @@ func RegisterCheckLog(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, plat
 		if refusal := checkLogHeadRefusal(in.Repo, in.ExpectedHead, checks, log); refusal != nil {
 			return convertError(refusal), nil, nil
 		}
-		if in.Setup != "" {
-			return textResult(reviewBuildLog(ctx, platformClient, logFetcher, projectID, in.Setup, checks, pick)), nil, nil
-		}
-		text := checkLogText(in.Repo, in.Change, checks, log)
+		var change *hq.MateChange
 		if log == nil {
-			text += currentBuildWords(changeBuild(client, in.Change), checks.PreviewBuild)
+			change = heardChange(client, in.Change)
+		}
+		if in.Setup != "" {
+			return textResult(reviewBuildLog(ctx, platformClient, logFetcher, projectID, in.Setup, checks, change, pick)), nil, nil
+		}
+		text := checkLogText(in.Repo, in.Change, checks, change, log)
+		if change != nil {
+			text += currentBuildWords(change.PreviewBuild, checks.PreviewBuild)
 		}
 		return textResult(text), nil, nil
 	})
@@ -143,8 +148,17 @@ const readinessRepairWords = "Repair the app in the Draft. Verify its configured
 const acceptAgainWords = "The person's acceptance stands behind this build, and the Draft's dev copies stay through a failed build: repair in the Draft's dev copy (acquire the Draft's branch again when you hold none), commit, push and hand over; when the cause was outside the repository (a service's setting, a passing fault), repair it there and hand over an empty commit. The failure keeps the acceptance, so your handover builds the repair with no new press, until a third failed build in a row, or the person sending it back, gives the change back to them: then the handover waits for their acceptance."
 
 // repairWords is what a failed deploy or health of an accepted change's
-// build asks of the Mate.
-func repairWords() string {
+// build asks of the Mate: the repair while HQ names a repair the Mate's next
+// move (a clash found meanwhile comes first) or the state was not read (nil),
+// and who moves the change on otherwise, as after the third failed build.
+func repairWords(change *hq.MateChange) string {
+	if change != nil && !change.Next.Mates(hq.NextDescribe) && !change.Next.Mates(hq.NextMergeMain) {
+		who := workflow.NextWords(change.Next, change.AuthorUserID)
+		if who == "" {
+			return "HQ asks this Mate for no repair of it."
+		}
+		return "HQ asks this Mate for no repair of it now; " + who + ". Repair it only when a person asks you to."
+	}
 	return readinessRepairWords + " " + acceptAgainWords
 }
 
@@ -174,7 +188,7 @@ func isDeploymentFailure(part hq.PreviewBuildPart) bool {
 
 // checkLogText renders HQ's checks or log without choosing among its lines:
 // repo's checks, each repository's of the change for "".
-func checkLogText(repo string, change int, checks hq.ChecksAnswer, log *hq.CheckLogAnswer) string {
+func checkLogText(repo string, change int, checks hq.ChecksAnswer, heard *hq.MateChange, log *hq.CheckLogAnswer) string {
 	if log == nil {
 		asked := checks.Asked(repo)
 		if !slices.ContainsFunc(asked, func(in hq.ChecksRepo) bool { return len(in.Checks) > 0 }) && (checks.PreviewBuild == nil || len(checks.PreviewBuild.Parts) == 0) {
@@ -207,7 +221,7 @@ func checkLogText(repo string, change int, checks hq.ChecksAnswer, log *hq.Check
 			}
 			b.WriteString("\nCall zerops_check_log with setup to read a part.")
 			if isAcceptFailure(checks.PreviewBuild) && slices.ContainsFunc(checks.PreviewBuild.Parts, isDeploymentFailure) {
-				b.WriteString("\n" + repairWords())
+				b.WriteString("\n" + repairWords(heard))
 			}
 		}
 		return b.String()
@@ -249,19 +263,19 @@ func noCheckWords(change int, asked []hq.ChecksRepo) string {
 	return fmt.Sprintf("No check run is failing on commit %s.", reposList(heads))
 }
 
-// changeBuild is HQ's latest Preview build of the change's working heads, as
-// the Mate's state carries it; nil when HQ names none or the state was not
-// read, which leaves the answer as HQ's checks alone.
-func changeBuild(client hq.Client, number int) *hq.PreviewBuild {
+// heardChange is the change as the Mate's state carries it, with its latest
+// Preview build and next move; nil when the state was not read or holds no
+// such change, which leaves the answer as HQ's checks alone.
+func heardChange(client hq.Client, number int) *hq.MateChange {
 	state, err := client.ReadMate(hq.MatePartChanges).State()
 	if err != nil {
 		return nil
 	}
 	change, err := state.Change(number)
-	if err != nil || change == nil {
+	if err != nil {
 		return nil
 	}
-	return change.PreviewBuild
+	return change
 }
 
 // currentBuildWords is HQ's row for the change's latest Preview build — its
@@ -366,7 +380,7 @@ func lastLines(lines []string) []string {
 }
 
 // reviewBuildLog reads the setup HQ named, from the platform rather than HQ.
-func reviewBuildLog(ctx context.Context, client platform.Client, fetcher platform.LogFetcher, projectID, setup string, checks hq.ChecksAnswer, pick logPick) string {
+func reviewBuildLog(ctx context.Context, client platform.Client, fetcher platform.LogFetcher, projectID, setup string, checks hq.ChecksAnswer, change *hq.MateChange, pick logPick) string {
 	build := checks.PreviewBuild
 	if build == nil {
 		return fmt.Sprintf("No failing Preview build part for setup %s.", setup)
@@ -381,7 +395,7 @@ func reviewBuildLog(ctx context.Context, client platform.Client, fetcher platfor
 		commit := cmp.Or(part.Commit, build.Heads()[part.Repo])
 		fmt.Fprintf(&b, "Preview build setup %s, preview %s, commit %s, phase %s, app version %s: %s.", part.Setup, part.Service, commit, part.Phase, part.AppVersionID, part.Reason)
 		if isAcceptFailure(checks.PreviewBuild) && isDeploymentFailure(part) {
-			b.WriteString(" " + repairWords())
+			b.WriteString(" " + repairWords(change))
 		}
 		if part.Phase == previewPhaseHealth {
 			if part.Probe != nil {

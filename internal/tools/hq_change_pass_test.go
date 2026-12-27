@@ -148,7 +148,7 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 		{name: "behind main, with a lease", now: at(&yes, mainMoved, true), told: told("handed over"), leases: []string{"hqpool-4"}},
 		{name: "behind main, in its dev service", now: at(&yes, mainMoved, true), told: told("handed over")},
 		{name: "a conflict after behind main", now: at(&yes, conflict, true), told: told("handed over"), wantTold: waits,
-			want: []string{"no longer merges cleanly", "HQ has not told this Mate to repair it", "change nothing on it"}, never: []string{"merge origin/main", "push origin"}},
+			want: []string{"no longer merges cleanly", "HQ does not ask this Mate to repair it", "change nothing on it"}, never: []string{"merge origin/main", "push origin"}},
 		{name: "an automatic Merge a clash stopped, no clash judged now", now: at(&yes, &hq.StandingSide{Kind: hq.StandingNotMerged, Reason: "conflict"}, true), wantTold: "handed over"},
 		{name: "a conflict shown, then told", now: at(&yes, &hq.StandingSide{Kind: hq.StandingConflict, Notice: "waiting"}, true), told: told(waits), wantTold: repair,
 			want: []string{"HQ told this Mate to bring main in", "`zcp git appsdev fetch origin && zcp git appsdev merge origin/main`", "never rebase"}},
@@ -363,6 +363,7 @@ func TestHQChangeStanding_CLAccepted_AClashIsRepairedAndHandedOver(t *testing.T)
 				Revision: &hq.ChangeRevision{Heads: map[string]string{"appsdev": head}, State: hq.RevisionReady}}
 			if tt.draft != "" {
 				now.Standing.Draft = &hq.StandingSide{Kind: tt.draft}
+				now.Next = &hq.ChangeNext{Move: hq.NextAccept, Who: hq.NextWho{People: []string{"ann"}}}
 			}
 			if tt.group {
 				now.Repos = append(now.Repos, hq.ChangeRepo{Repo: hq.RecipeRepo, Head: &head, Mergeability: hq.MergeConflict})

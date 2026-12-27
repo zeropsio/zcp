@@ -254,7 +254,9 @@ type MateChange struct {
 	// Title is the change's title; nil from an HQ older than titles in the
 	// Mate's state.
 	Title *string `json:"title"`
-	State string  `json:"state"`
+	// AuthorUserID is the person the change is for, nil for none.
+	AuthorUserID *string `json:"authorUserId"`
+	State        string  `json:"state"`
 	// LandedWith is, on a change HQ closed because another change's landing
 	// on `main` carried every commit of it, that change's number — any
 	// Mate's: all of this one's work is on `main` through that squash, with

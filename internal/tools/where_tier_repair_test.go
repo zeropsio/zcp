@@ -45,18 +45,19 @@ func TestTierRepairDue_NPAskedDue_OnlyAnAskedRecipeOnlyClashIsDue(t *testing.T) 
 func TestWhere_NPAskedWhere_TheWhereSaysAnAskedRecipeRepairIsDue(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, notice string
-		want         bool
+		name, notice, next string
+		want               bool
 	}{
-		{name: "told", notice: `,"notice":"taken"`, want: true},
-		{name: "not told"},
+		{name: "told", notice: `,"notice":"taken"`, next: `,"next":{"who":"mate","move":"merge-main"}`, want: true},
+		{name: "told, its notice's turn over", notice: `,"notice":"taken"`, next: `,"next":{"who":["ann"],"move":"review"}`, want: true},
+		{name: "not told", next: `,"next":{"who":["ann"],"move":"review"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			mate := `{"rev":7,"projectId":"project","appId":"app","repos":[],"chief":null,"changes":[` +
 				`{"number":12,"repos":[{"repo":"worker","head":"5b69b6e8c6","mergeability":"clean"},{"repo":"group","head":"a2c5e0cb7b","mergeability":"conflict"}],` +
-				`"branch":"ticker","state":"open","standing":{"draft":null,"change":{"kind":"conflict"` + tc.notice + `}}}]}`
+				`"branch":"ticker","state":"open","standing":{"draft":null,"change":{"kind":"conflict"` + tc.notice + `}}` + tc.next + `}]}`
 			rt := runtime.Info{InContainer: true, MateEnabled: true, HQ: &runtime.HQLink{Origin: "https://hq.example.test",
 				ProjectID: "project", Key: "test-key", StatePath: filepath.Join(dir, "state.json"), HTTP: hqtest.StateHQ(mate, nil)}}
 			project := platform.NewMock().WithProject(&platform.Project{ID: "project", Name: "Where"})

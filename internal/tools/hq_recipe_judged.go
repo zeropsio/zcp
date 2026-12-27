@@ -99,8 +99,7 @@ func recipeChangeTurn(ctx context.Context, client platform.Client, httpClient op
 		return []string{fmt.Sprintf("HQ has not judged the setup change #%d (%s): %s — it waits for HQ, which names who acts once it reads the change; zcp pushes nothing more for it", open.Number, where, open.Verdict)}
 	case open.Verdict == "" || open.Next.Waits(hq.NextWaitCore):
 		return nil
-	case open.Next == nil:
-		// HQ names no move: nobody may merge the change.
+	case open.Next.Waits(hq.NextReview):
 		return []string{fmt.Sprintf("Core did not land the setup change #%d (%s): %s — HQ names nobody who may merge it; zcp pushes nothing more for it", open.Number, where, open.Verdict)}
 	case open.Verdict == recipeVerdictChangesEnvironments:
 		return []string{fmt.Sprintf("Core did not land the setup change #%d (%s): %s — %s; zcp pushes nothing more for it", open.Number, where, open.Verdict, recipeHeldForPerson)}

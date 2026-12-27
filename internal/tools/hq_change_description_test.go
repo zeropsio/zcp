@@ -96,10 +96,15 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 		unrelated    bool // HQ judges the head a history of its own
 		onGitHub     bool
 		notWanted    string
+		next         *hq.ChangeNext
 	}{
 		// witness: internal/tools/hq_change_description.go | case current != nil && unrelatedIn(current, repo): → case false:
 		{name: "ready but unrelated to main", answer: readyDraft, servers: servers, unrelated: true, wantMessage: "cannot merge as it is", wantTurnEnd: true},
 		// witness: internal/tools/hq_change_description.go | r.Message += " Its Preview builds only when the person accepts it in Mate." → r.Message += ""
+		// witness: internal/tools/hq_change_description.go | if current.Next == nil || current.Next.Accepts() || current.Next.Waits(hq.NextWaitCore) { → if current != nil {
+		// witness: internal/tools/hq_change_description.go | current.Next.Accepts() || current.Next.Waits(hq.NextWaitCore) → current.Next.Accepts()
+		{name: "ready while HQ still judges it", answer: readyDraft, servers: servers, next: &hq.ChangeNext{Move: hq.NextWaitCore}, notWanted: "Nobody is asked", wantDraft: []string{draftURL}, wantMessage: "Its Preview builds only when the person accepts it", wantTurnEnd: true},
+		{name: "ready while HQ asks nobody to accept it", answer: readyDraft, servers: servers, next: &hq.ChangeNext{Move: "wait-mate"}, notWanted: "only when the person accepts it", wantDraft: []string{draftURL}, wantMessage: "Nobody is asked to accept it yet (next: nobody until this Mate is updated or connected again)", wantTurnEnd: true},
 		{name: "ready", answer: readyDraft, servers: servers, notWanted: "own tests", wantDraft: []string{draftURL}, wantMessage: "Its Preview builds only when the person accepts it", wantTurnEnd: true},
 		// witness: internal/tools/hq_change_description.go | 		if r.testedAfterAccept { → 		if false {
 		{name: "ready, on GitHub", answer: readyDraft, servers: servers, onGitHub: true, wantDraft: []string{draftURL}, wantMessage: "tell the person they have not run yet", wantTurnEnd: true},
@@ -131,6 +136,9 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 					t.Fatal(err)
 				}
 				change.PreviewBuild = tc.build
+				if tc.next != nil {
+					change.Next = tc.next
+				}
 				for i := range change.Repos {
 					if tc.unrelated && change.Repos[i].Repo == "code" {
 						change.Repos[i].Mergeability = hq.MergeUnrelated

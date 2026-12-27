@@ -282,7 +282,7 @@ func TestCheckLog_KL2_SaysHQsAnswerAsLines(t *testing.T) {
 			} else if err := json.Unmarshal([]byte(tt.answer), &checks); err != nil {
 				t.Fatal(err)
 			}
-			if got := checkLogText("app", 7, checks, log); got != tt.want {
+			if got := checkLogText("app", 7, checks, nil, log); got != tt.want {
 				t.Errorf("answer = %q, want %q", got, tt.want)
 			}
 		})
@@ -296,14 +296,14 @@ func TestCheckLog_KLREPOS_NoRepositoryNamedReadsEachOne(t *testing.T) {
 	web, api := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	failing := []hq.Check{{ID: 42, Name: "build", URL: "https://github.com/check/42"}}
 	checks := hq.ChecksAnswer{Repos: []hq.ChecksRepo{{Repo: "web", Head: &web}, {Repo: "api", Head: &api, Checks: failing}}}
-	if got := checkLogText("", 7, checks, nil); !strings.HasPrefix(got, "Failing checks for #7 in api at commit "+api) {
+	if got := checkLogText("", 7, checks, nil, nil); !strings.HasPrefix(got, "Failing checks for #7 in api at commit "+api) {
 		t.Errorf("checks failing in the second repository: %q", got)
 	}
-	if got := checkLogText("web", 7, checks, nil); got != "No check run is failing on commit "+web+"." {
+	if got := checkLogText("web", 7, checks, nil, nil); got != "No check run is failing on commit "+web+"." {
 		t.Errorf("the named repository's: %q", got)
 	}
 	checks.Repos[1].Checks = nil
-	if got := checkLogText("", 7, checks, nil); got != "No check run is failing on commit "+web+" in web and "+api+" in api." {
+	if got := checkLogText("", 7, checks, nil, nil); got != "No check run is failing on commit "+web+" in web and "+api+" in api." {
 		t.Errorf("none failing: %q", got)
 	}
 	checks.PreviewBuild = &hq.PreviewBuild{Repos: []hq.BuildRepo{{Repo: "web", Head: web}, {Repo: "api", Head: api}}}
@@ -373,7 +373,7 @@ func TestCheckLog_KL4_ListsReviewPartsBesideGitHub(t *testing.T) {
 			if err := json.Unmarshal([]byte(tt.answer), &checks); err != nil {
 				t.Fatal(err)
 			}
-			got := checkLogText(tt.repo, tt.change, checks, nil)
+			got := checkLogText(tt.repo, tt.change, checks, nil, nil)
 			for _, want := range tt.want {
 				if !strings.Contains(got, want) {
 					t.Errorf("answer %q lacks %q", got, want)
@@ -418,7 +418,7 @@ func TestCheckLog_KL5_ReadsTheNamedReviewPartAndKeepsReadFailuresDistinct(t *tes
 			client := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc", Name: "stage"}}).
 				WithServiceAppVersions("svc", []platform.AppVersionEvent{{ID: "v1"}}).
 				WithLogAccess(&platform.LogAccess{URL: "https://logs.example"})
-			got := reviewBuildLog(context.Background(), client, tt.fetcher, "p1", tt.setup, checks, logPick{})
+			got := reviewBuildLog(context.Background(), client, tt.fetcher, "p1", tt.setup, checks, nil, logPick{})
 			for _, want := range tt.want {
 				if !strings.Contains(got, want) {
 					t.Errorf("answer %q lacks %q", got, want)
@@ -445,7 +445,7 @@ func TestCheckLog_KLCAUSE_ABuildLogsKnownCauseIsSaidWithItsRepair(t *testing.T) 
 	}}}
 	read := func(line string) string {
 		fetcher := platform.NewMockLogFetcher().WithEntries([]platform.LogEntry{{Facility: "local0", Tag: "zbuilder@v1", Message: line}})
-		return reviewBuildLog(context.Background(), client, fetcher, "p1", "api", checks, logPick{})
+		return reviewBuildLog(context.Background(), client, fetcher, "p1", "api", checks, nil, logPick{})
 	}
 	if got := read("failed to spawn helper thread: Os { code: 11, kind: WouldBlock }"); !strings.Contains(got, "CARGO_BUILD_JOBS=4") {
 		t.Errorf("answer %q does not say how to cap the build's jobs", got)
@@ -491,7 +491,7 @@ func TestCheckLog_KLSEARCH_APreviewBuildLogIsSearched(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := reviewBuildLog(context.Background(), client, platform.NewMockLogFetcher().WithEntries(entries), "p1", "api", checks, pick)
+			got := reviewBuildLog(context.Background(), client, platform.NewMockLogFetcher().WithEntries(entries), "p1", "api", checks, nil, pick)
 			if !strings.HasSuffix(got, tt.want) {
 				t.Errorf("answer %q lacks %q", got, tt.want)
 			}
@@ -506,6 +506,8 @@ func TestCheckLog_KLSEARCH_APreviewBuildLogIsSearched(t *testing.T) {
 // witness: internal/tools/hq_check_log.go | if part.Phase == reviewPhaseDeploy { → if false {
 // witness: internal/tools/hq_check_log.go | strings.Join(lines, "\n"), reasonRedaction, maskReviewLogCredentials) → strings.Join(lines, "\n"), reasonRedaction, func(s string) string { return s })
 // witness: internal/tools/hq_check_log.go | return readinessRepairWords + " " + acceptAgainWords → return readinessRepairWords
+// witness: internal/tools/hq_check_log.go | if change != nil && !change.Next.Mates(hq.NextDescribe) && !change.Next.Mates(hq.NextMergeMain) { → if false {
+// witness: internal/tools/hq_check_log.go | !change.Next.Mates(hq.NextDescribe) && !change.Next.Mates(hq.NextMergeMain) → !change.Next.Mates(hq.NextDescribe)
 // witness: internal/tools/hq_check_log.go | (build.Origin == hq.PreviewBuildAccept || build.Origin == hq.PreviewBuildRebuild) → build.Origin == hq.PreviewBuildAccept
 func TestCheckLog_KLDeployLog_ADeployFailureReadsItsRuntimeLog(t *testing.T) {
 	t.Parallel()
@@ -520,7 +522,7 @@ func TestCheckLog_KLDeployLog_ADeployFailureReadsItsRuntimeLog(t *testing.T) {
 		{Facility: "local0", Tag: "zbuilder@v1", Timestamp: "2026-11-26T19:59:00Z", ContainerID: "builder", Message: "build finished"},
 		{Facility: "local0", Tag: "api", Timestamp: "2026-11-26T20:00:05Z", ContainerID: "runtime", Message: "panic: connect https://user:hunter2@db.example refused"},
 	})
-	got := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks, logPick{})
+	got := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks, nil, logPick{})
 	for _, want := range []string{"phase deploy", "Last runtime log lines:", "panic: connect", "Repair the app in the Draft",
 		"dev copies stay through a failed build", "acquire the Draft's branch again", "hand over an empty commit", "builds the repair with no new press"} {
 		if !strings.Contains(got, want) {
@@ -528,8 +530,17 @@ func TestCheckLog_KLDeployLog_ADeployFailureReadsItsRuntimeLog(t *testing.T) {
 		}
 	}
 	checks.PreviewBuild.Origin = hq.PreviewBuildRebuild
-	if rebuilt := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks, logPick{}); !strings.Contains(rebuilt, "builds the repair with no new press") {
+	if rebuilt := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks, nil, logPick{}); !strings.Contains(rebuilt, "builds the repair with no new press") {
 		t.Errorf("a Rebuild's failure, which keeps the Accept, asks for no repair: %q", rebuilt)
+	}
+	author := "ann"
+	third := hq.MateChange{AuthorUserID: &author, Next: &hq.ChangeNext{Who: hq.NextWho{People: []string{author}}, Move: hq.NextAccept}}
+	if left := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks, &third, logPick{}); strings.Contains(left, "Repair the app in the Draft") || !strings.Contains(left, "next: its author accepts it") {
+		t.Errorf("a failure HQ gave back to its author still orders the repair: %q", left)
+	}
+	clashing := hq.MateChange{AuthorUserID: &author, Next: &hq.ChangeNext{Who: hq.NextWho{Mate: true}, Move: hq.NextMergeMain}}
+	if both := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks, &clashing, logPick{}); !strings.Contains(both, "Repair the app in the Draft") {
+		t.Errorf("a failed build that clashes too asks for no repair of the build: %q", both)
 	}
 	for _, absent := range []string{"build finished", "hunter2"} {
 		if strings.Contains(got, absent) {
@@ -575,7 +586,7 @@ func TestCheckLog_KL7_LabelsTheLogWithItsOwnHead(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := checkLogText("app", 7, hq.ChecksAnswer{Repos: []hq.ChecksRepo{{Repo: "app", Head: &tt.current}}}, &hq.CheckLogAnswer{Repo: "app", Head: &tt.logged, Whole: true})
+			got := checkLogText("app", 7, hq.ChecksAnswer{Repos: []hq.ChecksRepo{{Repo: "app", Head: &tt.current}}}, nil, &hq.CheckLogAnswer{Repo: "app", Head: &tt.logged, Whole: true})
 			if !strings.Contains(got, "commit "+tt.logged+":") || strings.Contains(got, "This log is for commit old. The change's checks are now those of new.") != tt.wantSuperseded {
 				t.Errorf("answer = %q", got)
 			}
@@ -650,7 +661,7 @@ source, and unpacking it on the container.
 				WithLogAccess(&platform.LogAccess{URL: "https://logs.example"})
 			fetcher := platform.NewMockLogFetcher().WithEntries([]platform.LogEntry{{Facility: "local0", Tag: "zbuilder@v1", Message: tc.log}})
 			checks := hq.ChecksAnswer{PreviewBuild: &hq.PreviewBuild{Parts: []hq.PreviewBuildPart{{PreviewPart: hq.PreviewPart{Repo: "code", Part: "stage", Setup: "api", Role: topology.PreviewChanged}, Service: "stage", Phase: "build", AppVersionID: "v1", Reason: "failed"}}, Repos: []hq.BuildRepo{{Repo: "code", Head: "head"}}}}
-			got := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks, logPick{})
+			got := reviewBuildLog(context.Background(), client, fetcher, "project", "api", checks, nil, logPick{})
 			const prefix = " Last platform log lines:\n"
 			_, body, found := strings.Cut(got, prefix)
 			if !found || body != tc.want {
@@ -692,7 +703,7 @@ func TestCheckLog_KL9_SaysThePreviewBuildBeforeAnyCheckFails(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			checks := hq.ChecksAnswer{Repos: []hq.ChecksRepo{{Repo: "app", Head: tt.head}}, PreviewBuild: tt.failed}
-			got := checkLogText("app", 7, checks, nil) + currentBuildWords(tt.build, tt.failed)
+			got := checkLogText("app", 7, checks, nil, nil) + currentBuildWords(tt.build, tt.failed)
 			for _, want := range tt.want {
 				if !strings.Contains(got, want) {
 					t.Errorf("answer %q lacks %q", got, want)
