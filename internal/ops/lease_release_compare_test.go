@@ -98,8 +98,8 @@ func TestLeaseRelease_ComparesWithOriginBeforeCountingCommitsUnpushed(t *testing
 		if _, err := LeaseRelease(context.Background(), hf.deps, "devpool-3", false); err != nil {
 			t.Fatalf("release of a lease whose commit origin has: %v", err)
 		}
-		if tries() != 1 || len(hf.swarm.releases) != 1 {
-			t.Errorf("fetches = %d, releases = %+v; want one fetch and the release", tries(), hf.swarm.releases)
+		if tries() != 2 || len(hf.swarm.releases) != 1 {
+			t.Errorf("fetches = %d, releases = %+v; want one fetch before the rewire, one before the reset, and the release", tries(), hf.swarm.releases)
 		}
 		if !slices.ContainsFunc(hf.deps.SSH.(*leaseSSH).commands(), func(c string) bool {
 			return strings.HasPrefix(c, relayedMark) && strings.Contains(c, "fetch -q --prune origin")
@@ -222,5 +222,42 @@ func TestLeaseRelease_LPGuardUnread_CachedZeroCannotReplaceOrigin(t *testing.T) 
 	}
 	if strings.Contains(err.Error(), "0 commit(s)") {
 		t.Errorf("release = %v, want no count of commits that zcp could not compare", err)
+	}
+}
+
+// witness: internal/ops/lease_checkout.go | when = "Once the person agreed to lose it" → when = "Once you know origin has them"
+func TestLeaseRelease_LPGuardStash_AFailedComparisonNamesTheStashToo(t *testing.T) {
+	t.Parallel()
+	hf, ssh := unsavedFixture(t, "@@ stash stash@{0}: WIP on feature\n", 0)
+	clean := ssh.fn
+	ssh.setHandler(func(host, command string) ([]byte, error) {
+		if command == leaseGuardFetchCommand() {
+			return nil, errors.New("origin unavailable")
+		}
+		return clean(host, command)
+	})
+	_, err := LeaseRelease(t.Context(), hf.deps, "devpool-3", false)
+	pe := assertRefusedAndKept(t, hf, err)
+	if !strings.Contains(pe.Message, "git stash") || !strings.Contains(pe.Suggestion, "git stash apply") {
+		t.Errorf("refusal %q / %q does not name the stash", pe.Message, pe.Suggestion)
+	}
+	if strings.Contains(pe.Suggestion, "Once you know origin has them") || !strings.Contains(pe.Suggestion, "Once the person agreed to lose it") {
+		t.Errorf("suggestion %q lets force discard the stash once origin has the commits", pe.Suggestion)
+	}
+}
+
+// witness: internal/ops/lease.go | if err == nil && local.any() { → if err == nil && len(local.files) != 0 {
+func TestLeaseRelease_LPGuardFirst_ARefusalForCommitsRewiresNoSibling(t *testing.T) {
+	t.Parallel()
+	rf := newRewireFixture(t)
+	rf.acquire(t, groupHQPool, groupWebPool)
+	rf.ssh.unpushed = map[string]int{"hqpool-3": 1}
+	before, _ := rf.web.Restarts("web")
+	_, err := LeaseRelease(t.Context(), rf.deps, "hqpool-3", false)
+	if err == nil || !strings.Contains(err.Error(), "1 commit(s)") {
+		t.Fatalf("release = %v, want a refusal for the commit", err)
+	}
+	if after, _ := rf.web.Restarts("web"); after != before {
+		t.Errorf("web restarted %d times for a refused release, want none", after-before)
 	}
 }

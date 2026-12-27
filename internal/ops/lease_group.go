@@ -1792,6 +1792,10 @@ type releaseMember struct {
 	endedOnCall bool
 }
 
+// refuses reports whether the lease holds work or could not be checked, which
+// keeps its whole branch.
+func (m *releaseMember) refuses() bool { return m.err != nil || m.work.any() }
+
 // LeaseReleaseGroupChange releases every lease zcp holds of one repository and
 // branch — the group's leases in that repository (DP-17) — all or none unless
 // forced (docs/spec-workflows.md
@@ -1919,15 +1923,19 @@ func releaseConfirmed(group []leaseRecord, confirm func([]LeaseTargetInfo) bool)
 	return confirm(targets)
 }
 
-// refuseBeforeLock completes the refusal when a file, a stash or a failed read
-// already prevents the release. Otherwise commits are compared under the lock.
+// refuseBeforeLock compares with origin before any lease is rewired and
+// refuses when work would be lost or a read failed. When origin holds every
+// commit it answers nil, and the release compares again under the lock.
 func refuseBeforeLock(ctx context.Context, d LeaseDeps, members []*releaseMember, repo, branch, settledHead string) error {
 	runMembers(members, func(m *releaseMember) {
 		if m.err == nil && m.lost == "" && m.guard.lost == "" {
-			m.guard, m.work, m.err = finishReleaseCheck(ctx, d, m.rec, m.guard, m.work)
+			_, m.work, m.err = finishReleaseCheck(ctx, d, m.rec, m.guard, m.work)
 		}
 	})
-	_, err := branchReleaseGuard(d, members, repo, branch)
+	release, err := branchReleaseGuard(d, members, repo, branch)
+	if release {
+		return nil
+	}
 	keepParked(ctx, d, members, settledHead, false, err)
 	// A lease that these steps found ended is lost whatever becomes of the
 	// branch: its record goes now, with its alias and mount.
@@ -1983,8 +1991,10 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 			m.guard.note = joinNotes(restoreNote, m.wake.note(), m.guard.note)
 			m.guard.woken = m.wake.started
 		})
-		if slices.ContainsFunc(members, func(m *releaseMember) bool { return m.err != nil || m.work.hasLocalChanges() }) {
-			return LeaseChange{}, refuseBeforeLock(ctx, d, members, repo, branch, settledHead)
+		if slices.ContainsFunc(members, (*releaseMember).refuses) {
+			if err := refuseBeforeLock(ctx, d, members, repo, branch, settledHead); err != nil {
+				return LeaseChange{}, err
+			}
 		}
 	}
 	// The releases and the rewire of what stays held run under the group's
@@ -2336,7 +2346,7 @@ func noLeaseOfBranch(branch, repo string) error {
 
 // branchReleaseGuard requires every lease's guard to pass.
 func branchReleaseGuard(d LeaseDeps, members []*releaseMember, repo, branch string) (bool, error) {
-	if !slices.ContainsFunc(members, func(m *releaseMember) bool { return m.err != nil || m.work.any() }) {
+	if !slices.ContainsFunc(members, (*releaseMember).refuses) {
 		return true, nil
 	}
 	if len(members) == 1 {

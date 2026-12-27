@@ -997,11 +997,6 @@ func (w unsavedWork) any() bool {
 	return w.view().Any()
 }
 
-// Files and stashes already prevent release before the comparison with origin.
-func (w unsavedWork) hasLocalChanges() bool {
-	return len(w.files)+len(w.ignored)+len(w.stashes) != 0
-}
-
 // describe names the work as a refused release does (describeUnsaved).
 func (w unsavedWork) describe() string { return describeUnsaved(w.view(), leaseGuardFileLimit) }
 
@@ -1199,7 +1194,7 @@ func finishReleaseCheck(ctx context.Context, d LeaseDeps, rec leaseRecord, guard
 	}
 	held, err := mainHoldsUnpushed(ctx, d, rec.alias(), onHQ)
 	if err != nil {
-		return guard, w, leaseCompareRefusal(rec.alias(), w.unpushed, "compare their change with origin's main", err, onHQ)
+		return guard, w, leaseCompareRefusal(rec.alias(), w, "compare their change with origin's main", err, onHQ)
 	}
 	if held {
 		guard.note = joinNotes(guard.note, fmt.Sprintf("its %d commit(s) are on no branch of origin, but origin's main already holds what they change — merged as a squash — so releasing loses nothing", w.unpushed))
@@ -1287,24 +1282,31 @@ func mainHoldsUnpushed(ctx context.Context, d LeaseDeps, alias string, onHQ bool
 func compareWithOrigin(ctx context.Context, d LeaseDeps, rec leaseRecord, w unsavedWork, onHQ bool) (unsavedWork, error) {
 	alias := rec.alias()
 	if _, err := d.gitSSH(onHQ).ExecSSH(ctx, alias, leaseGuardFetchCommand()); err != nil {
-		return w, leaseCompareRefusal(alias, w.unpushed, "fetch origin's branches", err, onHQ)
+		return w, leaseCompareRefusal(alias, w, "fetch origin's branches", err, onHQ)
 	}
 	out, err := d.SSH.ExecSSH(ctx, alias, leaseUnpushedCommand())
 	if err != nil {
-		return w, leaseCompareRefusal(alias, w.unpushed, "count them again after fetching origin", err, onHQ)
+		return w, leaseCompareRefusal(alias, w, "count them again after fetching origin", err, onHQ)
 	}
 	n, err := parseUnpushedCount(string(out))
 	if err != nil {
-		return w, leaseCompareRefusal(alias, w.unpushed, "count them again after fetching origin", err, onHQ)
+		return w, leaseCompareRefusal(alias, w, "count them again after fetching origin", err, onHQ)
 	}
 	w.unpushed = n
 	return w, nil
 }
 
 // A failed comparison leaves the commits' status unknown. The refusal
-// identifies the credential that failed without asking for a token.
-func leaseCompareRefusal(alias string, unpushed int, step string, err error, onHQ bool) error {
-	force := fmt.Sprintf("Once you know origin has them, release with force=true: zerops_lease action=release lease=%s force=true", alias)
+// identifies the credential that failed without asking for a token. When
+// files or stashes are unsaved too, it names them, since force discards them.
+func leaseCompareRefusal(alias string, w unsavedWork, step string, err error, onHQ bool) error {
+	local := w
+	local.unpushed = 0
+	when := "Once you know origin has them"
+	if local.any() {
+		when = "Once the person agreed to lose it"
+	}
+	force := fmt.Sprintf("%s, release with force=true: zerops_lease action=release lease=%s force=true", when, alias)
 	suggestion := "zcp could not " + step + " (" + sshFailureText(err) + "). Look at the cause. If they are not on origin, save them: " + saveWorkHint(onHQ, "the container") + ". " + force
 	switch {
 	case gitCredentialRefused(err) && onHQ:
@@ -1315,8 +1317,12 @@ func leaseCompareRefusal(alias string, unpushed int, step string, err error, onH
 			"), so zcp could not tell whether origin has them; the person's token is never asked for here. Push them from the container if they are not on origin. " + force
 	}
 	message := fmt.Sprintf("Lease %s is not released: zcp could not compare its commits with origin, so it cannot tell whether they are saved", alias)
-	if unpushed > 0 {
-		message = fmt.Sprintf("Lease %s has %d commit(s) its checkout does not see on origin, and zcp could not compare them with origin, so it cannot tell whether they are saved; nothing was released", alias, unpushed)
+	if w.unpushed > 0 {
+		message = fmt.Sprintf("Lease %s has %d commit(s) its checkout does not see on origin, and zcp could not compare them with origin, so it cannot tell whether they are saved; nothing was released", alias, w.unpushed)
+	}
+	if local.any() {
+		message += "; it also holds work that releasing would lose: " + local.describe()
+		suggestion = keepWorkHint(local.view(), onHQ, "the container", alias) + ". " + suggestion
 	}
 	pe := platform.NewPlatformError(platform.ErrPrerequisiteMissing, message, suggestion)
 	pe.Cause = err

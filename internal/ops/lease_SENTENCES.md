@@ -51,6 +51,8 @@
 - LP-DIRTY-BRANCH — Releasing a branch whose one lease holds anything only it holds (LP-ONLYHERE) refuses the whole branch and releases none.
 - LP-GUARD-PRUNE — If another checkout deletes the only remote branch that holds a commit, an unforced release keeps the copy. Breaks: a reset deletes the last copy of the change.
 - LP-GUARD-UNREAD — If origin cannot be read, an unforced release keeps the copy even when the checkout lists no unpushed commits. Breaks: a failed comparison permits a reset.
+- LP-GUARD-STASH — If origin cannot be read and the copy also holds a stash or changed files, the refusal names them and offers force only once the person agreed to lose them. Breaks: the agent sees the commits on origin, forces the release and deletes the stash.
+- LP-GUARD-FIRST — A release refused for commits that origin lacks changes nothing on the branch's other copies. Breaks: every refused release restarts the servers of the copies that stay.
 - LP-GUARD-ACCEPTED — A copy's commits that an Accepted version HQ keeps already holds are no unsaved work, wherever zcp counts them; one own commit on top counts as one. Breaks: a copy that holds nothing of its own is refused its release, and the agent learns to force every one.
 - LP-GUARD-WORKTREES — A release reads every checkout of the container's repository: a changed file in a separate worktree refuses it, named by its path, and so does a commit there that is on no branch. Breaks: work the agent wrote outside the main checkout is deleted without a word.
 - LP-GUARD-SYNC — A sync asks only the copy it pushes from: a separate worktree's uncommitted files hold no sync back. Breaks: a sync is refused over files it would never push.

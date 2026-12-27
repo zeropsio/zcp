@@ -76,13 +76,14 @@ type rewireSSH struct {
 	containers  map[string]*devservertest.Container
 	unreachable map[string]error
 	slots       map[string]int
+	unpushed    map[string]int
 	log         []string
 }
 
 func (s *rewireSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, error) {
 	s.mu.Lock()
 	s.log = append(s.log, host+": "+command)
-	c, down, slot := s.containers[host], s.unreachable[host], s.slots[host]
+	c, down, slot, unpushed := s.containers[host], s.unreachable[host], s.slots[host], s.unpushed[host]
 	s.mu.Unlock()
 	switch {
 	case down != nil:
@@ -96,7 +97,7 @@ func (s *rewireSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, 
 	case strings.Contains(command, "status --porcelain"):
 		return nil, nil
 	case strings.Contains(command, "rev-list --count"):
-		return []byte("0\n"), nil
+		return []byte(strconv.Itoa(unpushed) + "\n"), nil
 	case c != nil:
 		return c.ExecSSH(ctx, host, command)
 	}
