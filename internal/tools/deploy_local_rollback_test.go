@@ -53,8 +53,8 @@ func TestDeployLocal_AppVersionID_ReactivatesBackup(t *testing.T) {
 	if err := json.Unmarshal([]byte(getTextContent(t, result)), &parsed); err != nil {
 		t.Fatalf("failed to parse result: %v", err)
 	}
-	if parsed.Status != platform.BuildStatusDeployed {
-		t.Errorf("status = %s, want %s", parsed.Status, platform.BuildStatusDeployed)
+	if !parsed.End.Deployed() {
+		t.Errorf("end = %s, want deployed", parsed.End.Line())
 	}
 	if parsed.AppVersionID != "av-old" {
 		t.Errorf("appVersionId = %q, want av-old", parsed.AppVersionID)
@@ -103,8 +103,8 @@ func TestDeployLocal_AppVersionLatest_Unchanged(t *testing.T) {
 	if err := json.Unmarshal([]byte(getTextContent(t, result)), &parsed); err != nil {
 		t.Fatalf("failed to parse result: %v", err)
 	}
-	if parsed.Status != platform.BuildStatusDeployed {
-		t.Errorf("status = %s, want %s", parsed.Status, platform.BuildStatusDeployed)
+	if !parsed.End.Deployed() {
+		t.Errorf("end = %s, want deployed", parsed.End.Line())
 	}
 
 	if len(mock.CapturedRedeployAppVersion) != 1 {

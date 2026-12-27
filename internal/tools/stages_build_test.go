@@ -150,25 +150,25 @@ func TestGitPushBuildWatch_PairWithThreeStages_DeliveredOnlyWhenEveryStageLands(
 	pushedAt := time.Now().Add(-time.Minute)
 	built := pushedAt.Add(time.Second).Format(time.RFC3339)
 	tests := []struct {
-		name          string
-		statuses      map[string]string // service id → build status
-		wantStatus    string
-		wantActions   string
-		wantBuildStat string
+		name        string
+		statuses    map[string]string // service id → build status
+		wantStatus  string
+		wantActions string
+		wantFirst   string // the service whose end the answer names first
 	}{
 		{
-			name:          "every stage built ACTIVE: delivered, every stage named",
-			statuses:      map[string]string{"svc-web": "ACTIVE", "svc-api": "ACTIVE", "svc-worker": "ACTIVE"},
-			wantStatus:    "DELIVERED",
-			wantActions:   "Run zerops_verify on each of webstage, apistage and workerstage",
-			wantBuildStat: "ACTIVE",
+			name:        "every stage built ACTIVE: delivered, every stage named",
+			statuses:    map[string]string{"svc-web": "ACTIVE", "svc-api": "ACTIVE", "svc-worker": "ACTIVE"},
+			wantStatus:  "DELIVERED",
+			wantActions: "Run zerops_verify on each of webstage, apistage and workerstage",
+			wantFirst:   "webstage",
 		},
 		{
-			name:          "a stage whose build failed keeps the push undelivered and names what landed",
-			statuses:      map[string]string{"svc-web": "ACTIVE", "svc-api": "BUILD_FAILED", "svc-worker": "ACTIVE"},
-			wantStatus:    "PUSHED",
-			wantActions:   `Landed on webstage and workerstage (ACTIVE). On apistage: `,
-			wantBuildStat: "BUILD_FAILED",
+			name:        "a stage whose build failed keeps the push undelivered and names what landed",
+			statuses:    map[string]string{"svc-web": "ACTIVE", "svc-api": "BUILD_FAILED", "svc-worker": "ACTIVE"},
+			wantStatus:  "PUSHED",
+			wantActions: `Landed on webstage and workerstage (ACTIVE). On apistage: `,
+			wantFirst:   "apistage",
 		},
 	}
 	for _, tt := range tests {
@@ -185,8 +185,8 @@ func TestGitPushBuildWatch_PairWithThreeStages_DeliveredOnlyWhenEveryStageLands(
 			if result.Status != tt.wantStatus {
 				t.Errorf("status = %q, want %q", result.Status, tt.wantStatus)
 			}
-			if result.BuildStatus != tt.wantBuildStat {
-				t.Errorf("buildStatus = %q, want %q", result.BuildStatus, tt.wantBuildStat)
+			if len(result.Ends) != 3 || !strings.HasPrefix(result.Ends[0].Line(), tt.wantFirst+": ") {
+				t.Errorf("ends = %+v, want three, %s first", result.Ends, tt.wantFirst)
 			}
 			if !strings.HasPrefix(result.NextActions, tt.wantActions) {
 				t.Errorf("nextActions = %q, want it to start %q", result.NextActions, tt.wantActions)

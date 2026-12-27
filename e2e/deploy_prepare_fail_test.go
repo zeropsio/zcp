@@ -21,6 +21,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/deployend"
+	"github.com/zeropsio/zcp/internal/platform"
 )
 
 func TestE2E_DeployPrepareCommandsFailed(t *testing.T) {
@@ -116,11 +119,10 @@ http.createServer((req, res) => res.end("ok")).listen(3000);
 	}
 
 	var parsed struct {
-		Status          string   `json:"status"`
-		BuildStatus     string   `json:"buildStatus"`
-		BuildLogs       []string `json:"buildLogs"`
-		BuildLogsSource string   `json:"buildLogsSource"`
-		Suggestion      string   `json:"suggestion"`
+		End             deployend.End `json:"end"`
+		BuildLogs       []string      `json:"buildLogs"`
+		BuildLogsSource string        `json:"buildLogsSource"`
+		NextActions     string        `json:"nextActions"`
 	}
 	if err := json.Unmarshal([]byte(deployText), &parsed); err != nil {
 		t.Fatalf("parse deploy result: %v", err)
@@ -129,11 +131,8 @@ http.createServer((req, res) => res.end("ok")).listen(3000);
 	// --- Step 6: Verify PREPARING_RUNTIME_FAILED status ---
 	step++
 	logStep(t, step, "verifying PREPARING_RUNTIME_FAILED status")
-	if parsed.Status != "PREPARING_RUNTIME_FAILED" {
-		t.Errorf("status = %q, want PREPARING_RUNTIME_FAILED", parsed.Status)
-	}
-	if parsed.BuildStatus != "PREPARING_RUNTIME_FAILED" {
-		t.Errorf("buildStatus = %q, want PREPARING_RUNTIME_FAILED", parsed.BuildStatus)
+	if !parsed.End.Failed() || parsed.End.Phase() != platform.VersionPhasePrepare {
+		t.Errorf("end = %s, want a failed prepare", parsed.End.Line())
 	}
 
 	// --- Step 7: Verify buildLogs populated ---
@@ -151,19 +150,19 @@ http.createServer((req, res) => res.end("ok")).listen(3000);
 		t.Errorf("buildLogsSource = %q, want %q", parsed.BuildLogsSource, "build_container")
 	}
 
-	// --- Step 8: Verify suggestion mentions the status ---
+	// --- Step 8: Verify nextActions ---
 	step++
-	logStep(t, step, "verifying suggestion")
-	if parsed.Suggestion == "" {
-		t.Error("expected non-empty suggestion")
+	logStep(t, step, "verifying nextActions")
+	if parsed.NextActions == "" {
+		t.Error("expected non-empty nextActions")
 	}
 	// The curated prepare-failure suggestion names the failing phase
 	// (run.prepareCommands) with concrete causes — it no longer echoes the
 	// status constant.
-	if !strings.Contains(parsed.Suggestion, "prepareCommands") {
-		t.Errorf("suggestion should target run.prepareCommands, got: %q", parsed.Suggestion)
+	if !strings.Contains(parsed.NextActions, "prepareCommands") {
+		t.Errorf("nextActions should target run.prepareCommands, got: %q", parsed.NextActions)
 	}
-	t.Logf("  Suggestion: %s", parsed.Suggestion)
+	t.Logf("  nextActions: %s", parsed.NextActions)
 
 	// --- Step 9: Delete service ---
 	step++
@@ -178,7 +177,7 @@ http.createServer((req, res) => res.end("ok")).listen(3000);
 
 	t.Log("")
 	t.Log("=== PREPARE FAIL E2E RESULT ===")
-	t.Logf("  status:           %s", parsed.Status)
+	t.Logf("  status:           %s", parsed.End.Line())
 	t.Logf("  buildLogs lines:  %d", len(parsed.BuildLogs))
 	t.Logf("  deploy duration:  %s", deployDuration.Truncate(time.Second))
 	t.Log("  PASS: PREPARING_RUNTIME_FAILED detected immediately with logs")

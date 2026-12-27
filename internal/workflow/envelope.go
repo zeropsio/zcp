@@ -587,11 +587,9 @@ type DeployInfo struct {
 	SHA          string        `json:"sha,omitempty"`
 	AppVersionID string        `json:"appVersionId,omitempty"`
 	Dirty        bool          `json:"dirty,omitempty"`
-	// Success, Reason and FailureClass tell End to the released web, which
-	// requires them until it reads end.
-	Success      bool                  `json:"success"`
-	Reason       string                `json:"reason,omitempty"`
-	FailureClass topology.FailureClass `json:"failureClass,omitempty"`
+	// Success is for a Mate below release 0.16.1099, which drops the whole envelope
+	// without it. Nothing in zcp reads it.
+	Success bool `json:"success"`
 }
 
 // VerifyInfo is a VerifyAttempt as the envelope carries it. Summary is its

@@ -775,8 +775,7 @@ func TestAttemptInfo_CarriesSHAAndAppVersionID(t *testing.T) {
 }
 
 // TestAttemptInfo_SuccessLeavesFailureFieldsEmpty pins that a verify that
-// passed drops the failure class an earlier one left, and that a deploy that
-// went up tells no failure in the old fields.
+// passed drops the failure class an earlier one left.
 func TestAttemptInfo_SuccessLeavesFailureFieldsEmpty(t *testing.T) {
 	t.Parallel()
 
@@ -809,12 +808,6 @@ func TestAttemptInfo_SuccessLeavesFailureFieldsEmpty(t *testing.T) {
 	gotDeploy := summary.Deploys["apidev"][0]
 	if !gotDeploy.Success {
 		t.Errorf("deploy Success: got false, want true")
-	}
-	if gotDeploy.Reason != "" {
-		t.Errorf("deploy Reason on success: got %q, want empty (projection MUST drop stale failure fields)", gotDeploy.Reason)
-	}
-	if gotDeploy.FailureClass != "" {
-		t.Errorf("deploy FailureClass on success: got %q, want empty (projection MUST drop stale failure fields)", gotDeploy.FailureClass)
 	}
 	if gotDeploy.Setup != "dev" {
 		t.Errorf("deploy Setup: got %q, want %q", gotDeploy.Setup, "dev")

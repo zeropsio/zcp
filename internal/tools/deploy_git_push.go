@@ -993,7 +993,7 @@ func tellPushEnds(steps *gitPushSteps, built []*ops.DeployResult, integration to
 	}
 	pending := slices.Concat(failed, cancelled, open)
 	first := slices.Concat(pending, landed)[0]
-	result.BuildStatus, result.BuildObserved = first.BuildStatus, first.End.Version() != ""
+	result.BuildObserved = first.End.Version() != ""
 	if len(pending) == 0 {
 		result.Status = gitPushStatusDelivered
 		result.VerifyTarget = first.TargetService

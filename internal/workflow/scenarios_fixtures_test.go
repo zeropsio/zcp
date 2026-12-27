@@ -433,9 +433,9 @@ func developGoldenScenarios() []goldenScenario {
 					CreatedAt: time.Date(2026, 5, 2, 10, 0, 0, 0, time.UTC),
 					Deploys: map[string][]DeployInfo{
 						"appdev": {
-							{At: time.Date(2026, 5, 2, 10, 5, 0, 0, time.UTC), Iteration: 1, Reason: "build failed"},
-							{At: time.Date(2026, 5, 2, 10, 10, 0, 0, time.UTC), Iteration: 2, Reason: "start failed"},
-							{At: time.Date(2026, 5, 2, 10, 15, 0, 0, time.UTC), Iteration: 3, Reason: "verify failed"},
+							{At: time.Date(2026, 5, 2, 10, 5, 0, 0, time.UTC), Iteration: 1, End: failed(platform.BuildStatusBuildFailed, "build failed")},
+							{At: time.Date(2026, 5, 2, 10, 10, 0, 0, time.UTC), Iteration: 2, End: failed(platform.BuildStatusDeployFailed, "start failed")},
+							{At: time.Date(2026, 5, 2, 10, 15, 0, 0, time.UTC), Iteration: 3, End: failed(platform.BuildStatusDeployFailed, "start failed")},
 						},
 					},
 				},

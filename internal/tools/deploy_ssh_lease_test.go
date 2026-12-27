@@ -155,8 +155,8 @@ func TestDeployTool_LeaseSource_NotRefusedByAdoptionGuard(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
 		t.Fatalf("parse result: %v", err)
 	}
-	if parsed.SourceService != rig.alias || parsed.TargetService != "appstage" || parsed.Status != platform.BuildStatusDeployed {
-		t.Errorf("result = source %q target %q status %q, want %s → appstage deployed", parsed.SourceService, parsed.TargetService, parsed.Status, rig.alias)
+	if parsed.SourceService != rig.alias || parsed.TargetService != "appstage" || !parsed.End.Deployed() {
+		t.Errorf("result = source %q target %q end %q, want %s → appstage deployed", parsed.SourceService, parsed.TargetService, parsed.End.Line(), rig.alias)
 	}
 	if parsed.ReachesNewContainersOnly {
 		t.Error("a deploy to the stage must not carry the pool-image note")
@@ -341,8 +341,8 @@ func TestDeployTool_ToPool_SaysOnlyNewContainers(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
 		t.Fatalf("parse result: %v", err)
 	}
-	if parsed.Status != platform.BuildStatusDeployed || parsed.SourceService != "appdev" || parsed.TargetService != "webpool" {
-		t.Errorf("result = %s → %s %s, want appdev → webpool %s", parsed.SourceService, parsed.TargetService, parsed.Status, platform.BuildStatusDeployed)
+	if !parsed.End.Deployed() || parsed.SourceService != "appdev" || parsed.TargetService != "webpool" {
+		t.Errorf("result = %s → %s %s, want appdev → webpool deployed", parsed.SourceService, parsed.TargetService, parsed.End.Line())
 	}
 	assertPoolDeployResult(t, parsed)
 	if !strings.Contains(parsed.Message, "keep their version") {

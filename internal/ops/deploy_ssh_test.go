@@ -119,8 +119,8 @@ func TestDeploy_SSHMode_Success(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if result.Status != "BUILD_TRIGGERED" {
-				t.Errorf("status = %s, want BUILD_TRIGGERED", result.Status)
+			if !result.End.Open() {
+				t.Errorf("end = %s, want an open one", result.End.Line())
 			}
 			if result.Mode != tt.wantMode {
 				t.Errorf("mode = %s, want %s", result.Mode, tt.wantMode)
@@ -436,8 +436,8 @@ func TestDeploy_SSHMode_Exit255WithBuildSuccess(t *testing.T) {
 			if err != nil {
 				t.Fatalf("expected success (build triggered recovery), got error: %v", err)
 			}
-			if result.Status != "BUILD_TRIGGERED" {
-				t.Errorf("status = %s, want BUILD_TRIGGERED", result.Status)
+			if !result.End.Open() {
+				t.Errorf("end = %s, want an open one", result.End.Line())
 			}
 			if result.Mode != "ssh" {
 				t.Errorf("mode = %s, want ssh", result.Mode)

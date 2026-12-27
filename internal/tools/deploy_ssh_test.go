@@ -92,11 +92,8 @@ func TestDeployTool_SSHMode(t *testing.T) {
 	if parsed.Mode != "ssh" {
 		t.Errorf("mode = %s, want ssh", parsed.Mode)
 	}
-	if parsed.Status != platform.BuildStatusDeployed {
-		t.Errorf("status = %s, want DEPLOYED", parsed.Status)
-	}
-	if parsed.BuildStatus != "ACTIVE" {
-		t.Errorf("buildStatus = %s, want ACTIVE", parsed.BuildStatus)
+	if !parsed.End.Deployed() {
+		t.Errorf("end = %s, want deployed", parsed.End.Line())
 	}
 	if !parsed.SSHReady {
 		t.Error("expected SSHReady=true after successful deploy with SSH deployer")
@@ -277,8 +274,8 @@ func TestDeployTool_SSHMode_AutoEnablesSubdomain(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
 		t.Fatalf("parse result: %v (raw: %s)", err, text)
 	}
-	if parsed.Status != platform.BuildStatusDeployed {
-		t.Fatalf("status = %s, want DEPLOYED (raw: %s)", parsed.Status, text)
+	if !parsed.End.Deployed() {
+		t.Fatalf("end = %s, want deployed (raw: %s)", parsed.End.Line(), text)
 	}
 	if !parsed.SubdomainAccessEnabled {
 		t.Error("SubdomainAccessEnabled: want true after auto-enable, got false")
@@ -420,8 +417,8 @@ func TestDeployTool_SelfDeploy_TargetOnly(t *testing.T) {
 	if parsed.SourceService != "app" {
 		t.Errorf("sourceService = %s, want app (auto-inferred)", parsed.SourceService)
 	}
-	if parsed.Status != platform.BuildStatusDeployed {
-		t.Errorf("status = %s, want DEPLOYED", parsed.Status)
+	if !parsed.End.Deployed() {
+		t.Errorf("end = %s, want deployed", parsed.End.Line())
 	}
 	if !parsed.SSHReady {
 		t.Error("expected SSHReady=true after successful self-deploy with SSH deployer")
@@ -474,8 +471,8 @@ func TestDeployTool_ActiveDeploy_WithBuildWarnings(t *testing.T) {
 	if err := json.Unmarshal([]byte(getTextContent(t, result)), &parsed); err != nil {
 		t.Fatalf("failed to parse result: %v", err)
 	}
-	if parsed.Status != platform.BuildStatusDeployed {
-		t.Errorf("status = %s, want DEPLOYED", parsed.Status)
+	if !parsed.End.Deployed() {
+		t.Errorf("end = %s, want deployed", parsed.End.Line())
 	}
 	if len(parsed.BuildLogs) != 1 {
 		t.Fatalf("expected 1 build warning line, got %d", len(parsed.BuildLogs))
@@ -528,8 +525,8 @@ func TestDeployTool_ActiveDeploy_NoBuildWarnings(t *testing.T) {
 	if err := json.Unmarshal([]byte(getTextContent(t, result)), &parsed); err != nil {
 		t.Fatalf("failed to parse result: %v", err)
 	}
-	if parsed.Status != platform.BuildStatusDeployed {
-		t.Errorf("status = %s, want DEPLOYED", parsed.Status)
+	if !parsed.End.Deployed() {
+		t.Errorf("end = %s, want deployed", parsed.End.Line())
 	}
 	if len(parsed.BuildLogs) != 0 {
 		t.Errorf("expected no buildLogs for clean deploy, got %d", len(parsed.BuildLogs))
@@ -573,14 +570,11 @@ func TestDeployTool_BuildFailed(t *testing.T) {
 	if err := json.Unmarshal([]byte(getTextContent(t, result)), &parsed); err != nil {
 		t.Fatalf("failed to parse result: %v", err)
 	}
-	if parsed.Status != platform.BuildStatusBuildFailed.String() {
-		t.Errorf("status = %s, want BUILD_FAILED", parsed.Status)
+	if !parsed.End.Failed() || parsed.End.Phase() != platform.VersionPhaseBuild {
+		t.Errorf("end = %s, want a failed build", parsed.End.Line())
 	}
-	if parsed.BuildStatus != platform.BuildStatusBuildFailed.String() {
-		t.Errorf("buildStatus = %s, want BUILD_FAILED", parsed.BuildStatus)
-	}
-	if !strings.Contains(parsed.Suggestion, "before producing logs") {
-		t.Errorf("suggestion should acknowledge logs absent (no logFetcher), got: %s", parsed.Suggestion)
+	if !strings.Contains(parsed.NextActions, "before producing logs") {
+		t.Errorf("suggestion should acknowledge logs absent (no logFetcher), got: %s", parsed.NextActions)
 	}
 	if len(parsed.BuildLogs) != 0 {
 		t.Errorf("expected empty buildLogs without logFetcher, got %d entries", len(parsed.BuildLogs))
@@ -632,8 +626,8 @@ func TestDeployTool_BuildFailed_WithBuildLogs(t *testing.T) {
 	if err := json.Unmarshal([]byte(getTextContent(t, result)), &parsed); err != nil {
 		t.Fatalf("failed to parse result: %v", err)
 	}
-	if parsed.Status != platform.BuildStatusBuildFailed.String() {
-		t.Errorf("status = %s, want BUILD_FAILED", parsed.Status)
+	if !parsed.End.Failed() || parsed.End.Phase() != platform.VersionPhaseBuild {
+		t.Errorf("end = %s, want a failed build", parsed.End.Line())
 	}
 	if len(parsed.BuildLogs) != 2 {
 		t.Fatalf("expected 2 build log lines, got %d", len(parsed.BuildLogs))
@@ -644,8 +638,8 @@ func TestDeployTool_BuildFailed_WithBuildLogs(t *testing.T) {
 	if parsed.BuildLogsSource != buildContainerSource {
 		t.Errorf("buildLogsSource = %q, want %q", parsed.BuildLogsSource, buildContainerSource)
 	}
-	if !strings.Contains(parsed.Suggestion, "buildLogs") {
-		t.Errorf("suggestion should mention buildLogs, got: %s", parsed.Suggestion)
+	if !strings.Contains(parsed.NextActions, "buildLogs") {
+		t.Errorf("suggestion should mention buildLogs, got: %s", parsed.NextActions)
 	}
 }
 
@@ -688,8 +682,8 @@ func TestAFailedBuildStoppedForMemorySaysSoInTheDeployReply(t *testing.T) {
 	if cls == nil || !slices.Contains(cls.Signals, "build:oom-killed") || !strings.Contains(cls.LikelyCause, "next-build") {
 		t.Fatalf("failureClassification = %+v, want build:oom-killed naming the killed next-build", cls)
 	}
-	if !strings.Contains(parsed.Suggestion, "8 GB") {
-		t.Errorf("suggestion = %q, want the build container's 8 GB cap", parsed.Suggestion)
+	if !strings.Contains(parsed.NextActions, "8 GB") {
+		t.Errorf("suggestion = %q, want the build container's 8 GB cap", parsed.NextActions)
 	}
 }
 
@@ -749,8 +743,8 @@ func TestDeployTool_SSHReadinessTimeout(t *testing.T) {
 	if err := json.Unmarshal([]byte(getTextContent(t, result)), &parsed); err != nil {
 		t.Fatalf("failed to parse result: %v", err)
 	}
-	if parsed.Status != platform.BuildStatusDeployed {
-		t.Errorf("status = %s, want DEPLOYED", parsed.Status)
+	if !parsed.End.Deployed() {
+		t.Errorf("end = %s, want deployed", parsed.End.Line())
 	}
 	if parsed.SSHReady {
 		t.Error("expected SSHReady=false when SSH readiness times out")
@@ -945,11 +939,8 @@ func TestDeployTool_SSHMode_Exit255PollsSuccessfully(t *testing.T) {
 	if err := json.Unmarshal([]byte(getTextContent(t, result)), &parsed); err != nil {
 		t.Fatalf("failed to parse result: %v", err)
 	}
-	if parsed.Status != platform.BuildStatusDeployed {
-		t.Errorf("status = %s, want DEPLOYED", parsed.Status)
-	}
-	if parsed.BuildStatus != "ACTIVE" {
-		t.Errorf("buildStatus = %s, want ACTIVE", parsed.BuildStatus)
+	if !parsed.End.Deployed() {
+		t.Errorf("end = %s, want deployed", parsed.End.Line())
 	}
 }
 
@@ -1062,11 +1053,8 @@ func TestDeployTool_PreparingRuntimeFailed(t *testing.T) {
 	if err := json.Unmarshal([]byte(getTextContent(t, result)), &parsed); err != nil {
 		t.Fatalf("failed to parse result: %v", err)
 	}
-	if parsed.Status != "PREPARING_RUNTIME_FAILED" {
-		t.Errorf("status = %s, want PREPARING_RUNTIME_FAILED", parsed.Status)
-	}
-	if parsed.BuildStatus != "PREPARING_RUNTIME_FAILED" {
-		t.Errorf("buildStatus = %s, want PREPARING_RUNTIME_FAILED", parsed.BuildStatus)
+	if !parsed.End.Failed() || parsed.End.Phase() != platform.VersionPhasePrepare {
+		t.Errorf("end = %s, want a failed prepare", parsed.End.Line())
 	}
 	if len(parsed.BuildLogs) == 0 {
 		t.Error("expected buildLogs to be populated for PREPARING_RUNTIME_FAILED")
@@ -1074,14 +1062,14 @@ func TestDeployTool_PreparingRuntimeFailed(t *testing.T) {
 	if parsed.BuildLogsSource != buildContainerSource {
 		t.Errorf("buildLogsSource = %q, want %q", parsed.BuildLogsSource, buildContainerSource)
 	}
-	if parsed.Suggestion == "" {
+	if parsed.NextActions == "" {
 		t.Error("expected non-empty suggestion")
 	}
-	if !strings.Contains(parsed.Suggestion, "NOT buildCommands") {
-		t.Errorf("suggestion should indicate prepare phase failed (not build), got: %s", parsed.Suggestion)
+	if !strings.Contains(parsed.NextActions, "NOT buildCommands") {
+		t.Errorf("suggestion should indicate prepare phase failed (not build), got: %s", parsed.NextActions)
 	}
-	if !strings.Contains(parsed.Suggestion, "prepareCommands") {
-		t.Errorf("suggestion should direct agent to prepareCommands, got: %s", parsed.Suggestion)
+	if !strings.Contains(parsed.NextActions, "prepareCommands") {
+		t.Errorf("suggestion should direct agent to prepareCommands, got: %s", parsed.NextActions)
 	}
 }
 

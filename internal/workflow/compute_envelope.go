@@ -769,10 +769,8 @@ func deployAttemptsToInfo(attempts []DeployAttempt) []DeployInfo {
 			Dirty:        a.Dirty,
 			Success:      a.End.Deployed(),
 		}
-		if info.Success {
+		if a.End.Deployed() {
 			info.At = a.End.At()
-		} else {
-			info.Reason, info.FailureClass = a.End.Says(), a.End.Class()
 		}
 		out = append(out, info)
 	}

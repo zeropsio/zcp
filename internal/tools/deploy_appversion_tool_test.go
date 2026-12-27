@@ -72,8 +72,8 @@ func TestDeploySSH_AppVersionLatest_SkipsSourceAndRedeploys(t *testing.T) {
 	if err := json.Unmarshal([]byte(getTextContent(t, result)), &parsed); err != nil {
 		t.Fatalf("failed to parse result: %v", err)
 	}
-	if parsed.Status != platform.BuildStatusDeployed {
-		t.Errorf("status = %s, want %s", parsed.Status, platform.BuildStatusDeployed)
+	if !parsed.End.Deployed() {
+		t.Errorf("end = %s, want deployed", parsed.End.Line())
 	}
 	if parsed.TargetService != "api" {
 		t.Errorf("targetService = %q, want api", parsed.TargetService)

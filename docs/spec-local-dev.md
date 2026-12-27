@@ -231,7 +231,7 @@ A git that is there and does not answer stops the deploy, since zcp cannot tell 
 8. `zcli push --service-id <id> --project-id <pid> --working-dir <that folder> [--setup <name>] --no-git`
    — the key in `ZEROPS_TOKEN`, and `ZEROPS_CLI_DATA_FILE_PATH` naming an empty data file made for
    this push, so the person's zcli login and region stay as they are (DL-OWNLOGIN)
-9. Return `DeployResult{Status: "BUILD_TRIGGERED", Mode: "local"}`
+9. Return `DeployResult{Mode: "local"}`; its `end` is told once the build is followed (below)
 
 ### Build Polling
 

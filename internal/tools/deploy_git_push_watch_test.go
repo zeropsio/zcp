@@ -71,7 +71,7 @@ func TestGitPushBuildWatch_Decisions(t *testing.T) {
 					t.Fatalf("ASSERTION: push remains landed without claiming deployment success; got %+v", result)
 				}
 				if tc.failure {
-					if len(result.Ends) != 1 || !result.BuildObserved || result.BuildStatus != tc.status || result.FailureClassification == nil || result.FailureClassification.Category != topology.FailureClassBuild ||
+					if len(result.Ends) != 1 || !result.BuildObserved || result.FailureClassification == nil || result.FailureClassification.Category != topology.FailureClassBuild ||
 						!slices.Equal(result.BuildLogs, []string{"/bin/sh: 1: thisbinaryisnotreal_xy42: not found"}) || !strings.Contains(result.NextActions, result.Ends[0].Next()) ||
 						time.Since(pushedAt) != 0 || progress != 0 {
 						t.Fatalf("ASSERTION: observed failure must reach Git-push classification and exact build logs immediately; got result=%+v progress=%d elapsed=%s", result, progress, time.Since(pushedAt))

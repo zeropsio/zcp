@@ -28,6 +28,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/deployend"
 )
 
 // httpGetStatus sends an HTTP GET to the given URL and returns the status code.
@@ -112,16 +114,15 @@ func TestE2E_Subdomain(t *testing.T) {
 		"targetService": appHostname,
 	})
 	var deployResult struct {
-		Status      string `json:"status"`
-		BuildStatus string `json:"buildStatus"`
+		End deployend.End `json:"end"`
 	}
 	if err := json.Unmarshal([]byte(deployText), &deployResult); err != nil {
 		t.Fatalf("parse deploy result: %v", err)
 	}
-	if deployResult.Status != "DEPLOYED" {
-		t.Errorf("status = %s, want DEPLOYED", deployResult.Status)
+	if !deployResult.End.Deployed() {
+		t.Errorf("end = %s, want deployed", deployResult.End.Line())
 	}
-	t.Logf("  Deploy: status=%s buildStatus=%s", deployResult.Status, deployResult.BuildStatus)
+	t.Logf("  Deploy: %s", deployResult.End.Line())
 
 	// --- Step 4: Verify service is RUNNING ---
 	step++

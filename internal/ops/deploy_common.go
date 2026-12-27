@@ -12,10 +12,8 @@ import (
 
 // DeployResult contains the outcome of a deploy operation (shared by SSH and local modes).
 type DeployResult struct {
-	// End is how the deploy ended, as far as Zerops told. Old says it in the old
-	// fields, which only SetEnd writes and nothing here reads.
+	// End is how the deploy ended, as far as Zerops told.
 	End deployend.End `json:"end,omitzero"`
-	deployend.Old
 
 	Mode              string   `json:"mode"` // "ssh" or "local"
 	SourceService     string   `json:"sourceService,omitempty"`
@@ -165,7 +163,7 @@ func (k KeptDeploy) Resumed() *DeployResult {
 // SetEnd writes down how the deploy ended, its version, and what comes next. A
 // deployed one's next step is its caller's, because it depends on the target.
 func (r *DeployResult) SetEnd(end deployend.End) {
-	r.End, r.Old = end, end.Old()
+	r.End = end
 	if id := end.Version(); id != "" {
 		r.AppVersionID = id
 	}
@@ -175,7 +173,6 @@ func (r *DeployResult) SetEnd(end deployend.End) {
 	r.Message, r.NextActions = end.Line(), end.Next()
 	if left := r.AfterFailure(); left != "" && end.Failed() {
 		r.NextActions += " " + left
-		r.Suggestion = r.NextActions
 	}
 }
 
@@ -196,7 +193,6 @@ type GitPushResult struct {
 	// more than one: every stage of a pair (spec-mate §2.8a). BuildTarget is
 	// the first.
 	BuildTargets  []string `json:"buildTargets,omitempty"`
-	BuildStatus   string   `json:"buildStatus,omitempty"`   // the last read status of the build that leads the answer
 	BuildObserved bool     `json:"buildObserved,omitempty"` // an integration build appeared
 	AutoRecorded  bool     `json:"autoRecorded,omitempty"`  // ACTIVE build auto-recorded (record-deploy bridge not needed)
 	VerifyTarget  string   `json:"verifyTarget,omitempty"`  // hostname to verify after a landed build

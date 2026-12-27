@@ -364,8 +364,8 @@ func TestDeployLocalTool_ToPool_SaysOnlyNewContainers(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
 		t.Fatalf("parse result: %v", err)
 	}
-	if parsed.Status != platform.BuildStatusDeployed {
-		t.Fatalf("status = %q, want %s: %s", parsed.Status, platform.BuildStatusDeployed, text)
+	if !parsed.End.Deployed() {
+		t.Fatalf("end = %s, want deployed: %s", parsed.End.Line(), text)
 	}
 	assertPoolDeployResult(t, parsed)
 }

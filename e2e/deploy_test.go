@@ -23,6 +23,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/deployend"
 )
 
 // minimalZeropsYml returns a zerops.yml for a Node.js app matching the given hostname.
@@ -119,20 +121,19 @@ func TestE2E_Deploy_SelfDeploy(t *testing.T) {
 	})
 
 	var deployResult struct {
-		Status                 string `json:"status"`
-		Mode                   string `json:"mode"`
-		BuildStatus            string `json:"buildStatus"`
-		TargetServiceType      string `json:"targetServiceType"`
-		SourceService          string `json:"sourceService"`
-		TargetService          string `json:"targetService"`
-		SubdomainAccessEnabled bool   `json:"subdomainAccessEnabled,omitempty"`
-		SubdomainURL           string `json:"subdomainUrl,omitempty"`
+		End                    deployend.End `json:"end"`
+		Mode                   string        `json:"mode"`
+		TargetServiceType      string        `json:"targetServiceType"`
+		SourceService          string        `json:"sourceService"`
+		TargetService          string        `json:"targetService"`
+		SubdomainAccessEnabled bool          `json:"subdomainAccessEnabled,omitempty"`
+		SubdomainURL           string        `json:"subdomainUrl,omitempty"`
 	}
 	if err := json.Unmarshal([]byte(deployText), &deployResult); err != nil {
 		t.Fatalf("parse deploy result: %v", err)
 	}
-	if deployResult.Status != "DEPLOYED" {
-		t.Fatalf("status = %s, want DEPLOYED (full: %s)", deployResult.Status, truncate(deployText, 500))
+	if !deployResult.End.Deployed() {
+		t.Fatalf("end = %s, want deployed (full: %s)", deployResult.End.Line(), truncate(deployText, 500))
 	}
 	if deployResult.Mode != "ssh" {
 		t.Errorf("mode = %s, want ssh", deployResult.Mode)
@@ -153,7 +154,7 @@ func TestE2E_Deploy_SelfDeploy(t *testing.T) {
 		t.Errorf("deploy enabled the subdomain of a dev-mode dynamic runtime before any dev server ran")
 	}
 	t.Logf("  Deploy: status=%s mode=%s source=%s target=%s",
-		deployResult.Status, deployResult.Mode, deployResult.SourceService, deployResult.TargetService)
+		deployResult.End.Line(), deployResult.Mode, deployResult.SourceService, deployResult.TargetService)
 
 	// --- Step 7: Start the dev server, then RUNNING + HTTP health check ---
 	step++
@@ -230,19 +231,18 @@ func TestE2E_Deploy_CrossService(t *testing.T) {
 	})
 
 	var deployResult struct {
-		Status                 string `json:"status"`
-		Mode                   string `json:"mode"`
-		BuildStatus            string `json:"buildStatus"`
-		SourceService          string `json:"sourceService"`
-		TargetService          string `json:"targetService"`
-		SubdomainAccessEnabled bool   `json:"subdomainAccessEnabled,omitempty"`
-		SubdomainURL           string `json:"subdomainUrl,omitempty"`
+		End                    deployend.End `json:"end"`
+		Mode                   string        `json:"mode"`
+		SourceService          string        `json:"sourceService"`
+		TargetService          string        `json:"targetService"`
+		SubdomainAccessEnabled bool          `json:"subdomainAccessEnabled,omitempty"`
+		SubdomainURL           string        `json:"subdomainUrl,omitempty"`
 	}
 	if err := json.Unmarshal([]byte(deployText), &deployResult); err != nil {
 		t.Fatalf("parse deploy result: %v", err)
 	}
-	if deployResult.Status != "DEPLOYED" {
-		t.Fatalf("status = %s, want DEPLOYED (full: %s)", deployResult.Status, truncate(deployText, 500))
+	if !deployResult.End.Deployed() {
+		t.Fatalf("end = %s, want deployed (full: %s)", deployResult.End.Line(), truncate(deployText, 500))
 	}
 	// Cross-service: source != target.
 	if deployResult.SourceService == deployResult.TargetService {
@@ -257,7 +257,7 @@ func TestE2E_Deploy_CrossService(t *testing.T) {
 		t.Errorf("deploy response missing subdomainUrl for stage")
 	}
 	t.Logf("  Deploy: status=%s source=%s target=%s subdomain=%s",
-		deployResult.Status, deployResult.SourceService, deployResult.TargetService, deployResult.SubdomainURL)
+		deployResult.End.Line(), deployResult.SourceService, deployResult.TargetService, deployResult.SubdomainURL)
 
 	// --- Step 6: Wait for stage RUNNING + HTTP health check ---
 	step++

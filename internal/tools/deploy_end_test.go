@@ -565,14 +565,13 @@ func TestDeployEnds_DELeft_AFailedDeployNamesWhatGitIgnores(t *testing.T) {
 					defer ops.OverrideRunnerForTest(deployEndZCLI{end: p.end, pushed: func() { p.pushed("appstage") }})()
 					var told struct {
 						NextActions string `json:"nextActions"`
-						Suggestion  string `json:"suggestion"`
 					}
 					if err := json.Unmarshal([]byte(p.deployFolder(t, "appstage", dir)), &told); err != nil {
 						t.Fatal(err)
 					}
 					const says = "did not send what git ignores: model.bin."
 					want := ignores && word != "ACTIVE"
-					if got := strings.Contains(told.NextActions, says) && strings.Contains(told.Suggestion, says); got != want {
+					if got := strings.Contains(told.NextActions, says); got != want {
 						t.Errorf("names the file: %v, want %v: %+v", got, want, told)
 					}
 				})

@@ -96,8 +96,8 @@ func TestDeployBatch_PoolTarget_SaysOnlyNewContainers(t *testing.T) {
 	}
 
 	pool := batchEntryResult(t, batch, "appdev", "webpool")
-	if pool.Status != platform.BuildStatusDeployed {
-		t.Errorf("pool entry status = %s, want %s", pool.Status, platform.BuildStatusDeployed)
+	if !pool.End.Deployed() {
+		t.Errorf("pool entry end = %s, want deployed", pool.End.Line())
 	}
 	assertPoolDeployResult(t, pool)
 	if !strings.Contains(pool.Message, "keep their version") {
@@ -173,8 +173,8 @@ func TestDeployBatch_LeaseSource_ResolvesAlias(t *testing.T) {
 	}
 
 	stage := batchEntryResult(t, batch, rig.alias, "appstage")
-	if stage.Status != platform.BuildStatusDeployed || stage.SourceService != rig.alias {
-		t.Errorf("stage entry = source %q status %q, want %s deployed", stage.SourceService, stage.Status, rig.alias)
+	if !stage.End.Deployed() || stage.SourceService != rig.alias {
+		t.Errorf("stage entry = source %q end %q, want %s deployed", stage.SourceService, stage.End.Line(), rig.alias)
 	}
 	if stage.ReachesNewContainersOnly {
 		t.Error("the stage entry carries the pool-image flag")

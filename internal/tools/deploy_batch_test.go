@@ -74,8 +74,8 @@ func TestDeployBatch_ThreeTargetsAllSucceed(t *testing.T) {
 			t.Errorf("target %s: nil Result", e.Target.TargetService)
 			continue
 		}
-		if e.Result.Status != platform.BuildStatusDeployed {
-			t.Errorf("target %s: status = %s, want DEPLOYED", e.Target.TargetService, e.Result.Status)
+		if !e.Result.End.Deployed() {
+			t.Errorf("target %s: end = %s, want deployed", e.Target.TargetService, e.Result.End.Line())
 		}
 	}
 }
@@ -232,7 +232,7 @@ func statusOrNone(r *ops.DeployResult) string {
 	if r == nil {
 		return "<nil>"
 	}
-	return r.Status
+	return r.End.Line()
 }
 
 // Successful batch entries retain deploy results without operating on git tags.
@@ -277,7 +277,7 @@ func TestDeployBatch_Deployed_NoTagOperations(t *testing.T) {
 		if entry.Result == nil {
 			t.Fatalf("missing result for %s", entry.Target.TargetService)
 		}
-		if entry.Result.SHA != ssh.headSHA || entry.Result.AppVersionID != versions[entry.Target.TargetService] || entry.Result.Status != platform.BuildStatusDeployed {
+		if entry.Result.SHA != ssh.headSHA || entry.Result.AppVersionID != versions[entry.Target.TargetService] || !entry.Result.End.Deployed() {
 			t.Errorf("unexpected deploy result: %+v", entry.Result)
 		}
 	}

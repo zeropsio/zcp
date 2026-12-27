@@ -958,8 +958,8 @@ func TestDeploy_DSDownloadBuild_AFailedBuildSaysTheNextSuccessfulDeployRunsZerop
 	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
 		t.Fatalf("parse %s: %v", text, err)
 	}
-	if parsed.Status != platform.BuildStatusBuildFailed.String() {
-		t.Fatalf("status = %s, want BUILD_FAILED: %s", parsed.Status, text)
+	if !parsed.End.Failed() || parsed.End.Phase() != platform.VersionPhaseBuild {
+		t.Fatalf("end = %s, want a failed build: %s", parsed.End.Line(), text)
 	}
 	if want := `Before this deploy zcp removed the zcp-devsup download line (v9.200.0) from setup "dev" of zerops.yml, because the supervisor on appdev (zcp-devsup v9.200.0) cannot run declaration format 1, the one zcp writes; this deploy failed, so appdev runs the zcp-devsup Zerops provides only after its next successful deploy. zcp committed zerops.yml on branch feat-x as a commit of its own`; !strings.HasPrefix(parsed.Message, want) {
 		t.Errorf("message = %q, want it to start %q", parsed.Message, want)

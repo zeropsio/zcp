@@ -572,7 +572,7 @@ func finishDeploySSH(ctx context.Context, d KeptCallDeps, steps deploySSHSteps, 
 // Releasing and acquiring again can hand back the same outdated container,
 // so only the rollout puts free containers on this version.
 func sayPoolImageOnly(result *ops.DeployResult, pool, lease string) {
-	if result.Status != platform.BuildStatusDeployed {
+	if !result.End.Deployed() {
 		return
 	}
 	result.Message = fmt.Sprintf("Built appVersion %s for pool %s%s.", result.AppVersionID, pool, ops.PoolDeployNote(pool, lease))

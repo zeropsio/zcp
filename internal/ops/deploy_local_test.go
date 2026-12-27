@@ -105,8 +105,8 @@ func TestDeployLocal_Success(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if result.Status != "BUILD_TRIGGERED" {
-		t.Errorf("status = %s, want BUILD_TRIGGERED", result.Status)
+	if !result.End.Open() {
+		t.Errorf("end = %s, want an open one", result.End.Line())
 	}
 	if result.Mode != "local" {
 		t.Errorf("mode = %s, want local", result.Mode)
@@ -225,8 +225,8 @@ func TestDeployLocal_AcceptsZeropsYaml(t *testing.T) {
 	if err != nil {
 		t.Fatalf("zerops.yaml file present must be accepted; got: %v", err)
 	}
-	if result.Status != "BUILD_TRIGGERED" {
-		t.Errorf("status = %s, want BUILD_TRIGGERED", result.Status)
+	if !result.End.Open() {
+		t.Errorf("end = %s, want an open one", result.End.Line())
 	}
 }
 

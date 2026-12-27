@@ -36,6 +36,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/deployend"
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -107,11 +109,8 @@ func TestE2E_FailureClassification_BuildPhase(t *testing.T) {
 
 	step++
 	logStep(t, step, "assert BUILD_FAILED + classification populated")
-	if parsed.Status != "BUILD_FAILED" {
-		t.Fatalf("Status = %q, want BUILD_FAILED", parsed.Status)
-	}
-	if parsed.BuildStatus != "BUILD_FAILED" {
-		t.Errorf("buildStatus = %q, want BUILD_FAILED", parsed.BuildStatus)
+	if !parsed.End.Failed() || parsed.End.Phase() != platform.VersionPhaseBuild {
+		t.Fatalf("end = %s, want a failed build", parsed.End.Line())
 	}
 	if parsed.FailureClassification == nil {
 		t.Fatalf("failureClassification missing — E2 wiring broken")
@@ -157,16 +156,12 @@ func TestE2E_FailureClassification_BuildPhase(t *testing.T) {
 		!strings.Contains(logsJoined, "failed") {
 		t.Errorf("buildLogs should contain evidence of the failed command, got:\n%s", logsJoined)
 	}
-	// Suggestion + nextActions should target the failing build phase, not a
+	// nextActions should target the failing build phase, not a
 	// specific field name (curated per-cause guidance evolved away from a
 	// raw "read buildLogs" pointer).
-	if !strings.Contains(parsed.Suggestion, "buildCommands") && !strings.Contains(parsed.Suggestion, "buildLogs") {
-		t.Errorf("suggestion should target the failed build phase, got: %q", parsed.Suggestion)
-	}
 	if !strings.Contains(parsed.NextActions, "buildCommands") && !strings.Contains(parsed.NextActions, "buildLogs") {
 		t.Errorf("nextActions should target the failed build phase, got: %q", parsed.NextActions)
 	}
-	t.Logf("  suggestion=%s", parsed.Suggestion)
 	t.Logf("  nextActions=%s", parsed.NextActions)
 }
 
@@ -244,8 +239,8 @@ func TestE2E_FailureClassification_PrepareSudoMissing(t *testing.T) {
 
 	step++
 	logStep(t, step, "assert PREPARING_RUNTIME_FAILED + classification populated")
-	if parsed.Status != "PREPARING_RUNTIME_FAILED" {
-		t.Fatalf("Status = %q, want PREPARING_RUNTIME_FAILED", parsed.Status)
+	if !parsed.End.Failed() || parsed.End.Phase() != platform.VersionPhasePrepare {
+		t.Fatalf("end = %s, want a failed prepare", parsed.End.Line())
 	}
 	if parsed.FailureClassification == nil {
 		t.Fatalf("failureClassification missing — E2 wiring broken")
@@ -291,14 +286,11 @@ func TestE2E_FailureClassification_PrepareSudoMissing(t *testing.T) {
 // refactors of DeployResult don't require updates here unless the field
 // shape itself changes.
 type deployFailureWire struct {
-	Status                string                                `json:"status"`
+	End                   deployend.End                         `json:"end"`
 	Mode                  string                                `json:"mode"`
-	BuildStatus           string                                `json:"buildStatus"`
 	BuildLogs             []string                              `json:"buildLogs"`
 	BuildLogsSource       string                                `json:"buildLogsSource"`
 	RuntimeLogs           []string                              `json:"runtimeLogs"`
-	FailedPhase           string                                `json:"failedPhase"`
-	Suggestion            string                                `json:"suggestion"`
 	NextActions           string                                `json:"nextActions"`
 	FailureClassification *topology.DeployFailureClassification `json:"failureClassification"`
 }

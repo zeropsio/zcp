@@ -40,8 +40,8 @@ func TestDeployLocal_FailedTargetProceeds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FAILED target must redeploy (corrective, non-destructive), got refusal: %v", err)
 	}
-	if result == nil || result.Status != "BUILD_TRIGGERED" {
-		t.Errorf("result = %+v, want Status=BUILD_TRIGGERED", result)
+	if result == nil || !result.End.Open() {
+		t.Errorf("result = %+v, want an open end", result)
 	}
 }
 
@@ -68,8 +68,8 @@ func TestDeployLocal_ReadyToDeployFreshProceeds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first-deploy READY_TO_DEPLOY should proceed: %v", err)
 	}
-	if result == nil || result.Status != "BUILD_TRIGGERED" {
-		t.Errorf("result = %+v, want Status=BUILD_TRIGGERED", result)
+	if result == nil || !result.End.Open() {
+		t.Errorf("result = %+v, want an open end", result)
 	}
 }
 
@@ -103,7 +103,7 @@ func TestDeployLocal_ReadyToDeployAfterFailureProceeds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("corrective redeploy after BUILD_FAILED must proceed (no diagnose-gate deadlock), got: %v", err)
 	}
-	if result == nil || result.Status != "BUILD_TRIGGERED" {
-		t.Errorf("result = %+v, want Status=BUILD_TRIGGERED", result)
+	if result == nil || !result.End.Open() {
+		t.Errorf("result = %+v, want an open end", result)
 	}
 }

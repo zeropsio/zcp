@@ -247,14 +247,12 @@ func TestResolveDeployTargetTopology_EmptyArgs(t *testing.T) {
 func TestPollDeployBuild_NamesTheBuildItFollowed(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name         string
-		status       string
-		giveUp       bool
-		wantStatus   string
-		wantTimedOut bool
+		name   string
+		status string
+		giveUp bool
 	}{
-		{"the build failed", "BUILD_FAILED", false, "BUILD_FAILED", false},
-		{"the poll gave up while it builds", "BUILDING", true, "BUILD_TRIGGERED", true},
+		{"the build failed", "BUILD_FAILED", false},
+		{"the poll gave up while it builds", "BUILDING", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -274,8 +272,8 @@ func TestPollDeployBuild_NamesTheBuildItFollowed(t *testing.T) {
 				if result.AppVersionID != "av-ours" {
 					t.Errorf("AppVersionID = %q, want av-ours", result.AppVersionID)
 				}
-				if result.Status != tt.wantStatus || result.TimedOut != tt.wantTimedOut {
-					t.Errorf("status = %s timedOut = %v, want %s %v", result.Status, result.TimedOut, tt.wantStatus, tt.wantTimedOut)
+				if result.End.Version() != "av-ours" || result.End.Open() != tt.giveUp {
+					t.Errorf("end = %s, want of av-ours, open %v", result.End.Line(), tt.giveUp)
 				}
 			})
 		})

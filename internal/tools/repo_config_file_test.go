@@ -185,7 +185,7 @@ func TestRepoConfigFile_ABuildFailureAndTheDiscoverEnvSource_NameTheReposOwnConf
 			}
 			for field, text := range map[string]string{
 				"failureClassification.suggestedAction": deployed.FailureClassification.SuggestedAction,
-				"suggestion":                            deployed.Suggestion,
+				"nextActions":                           deployed.NextActions,
 			} {
 				if !strings.Contains(text, "buildCommands or dependencies in "+tc.want+".") || strings.Contains(text, tc.never) {
 					t.Errorf("%s names the config file other than %s: %q", field, tc.want, text)
@@ -339,7 +339,7 @@ func TestRepoConfigFile_ADeployNamesTheConfigFileItDeploysFrom(t *testing.T) {
 				}
 				for field, text := range map[string]string{
 					"failureClassification.suggestedAction": deployed.FailureClassification.SuggestedAction,
-					"suggestion":                            deployed.Suggestion,
+					"nextActions":                           deployed.NextActions,
 				} {
 					if !strings.Contains(text, "buildCommands or dependencies in zerops.yml.") || strings.Contains(text, "zerops.yaml") {
 						t.Errorf("%s names the config file other than zerops.yml: %q", field, text)

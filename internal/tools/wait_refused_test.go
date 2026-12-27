@@ -74,8 +74,8 @@ func TestWait_BWRefused_SaysTheRefusalWithItsProcess(t *testing.T) {
 		client := platform.NewMock().WithError("ListServiceAppVersions", refusal)
 		result := &ops.DeployResult{TargetService: "api", TargetServiceID: "svc-1"}
 		KeptCallDeps{Client: client, ProjectID: "proj-1"}.FollowDeploy(t.Context(), result, "", nil)
-		if !strings.Contains(result.Refused, "Zerops refused to read the build of this deploy: Insufficient permissions (PERMISSION_DENIED)") || result.TimedOut || !result.End.Open() {
-			t.Errorf("refused %q, timed out %v: want the refusal, and no timeout", result.Refused, result.TimedOut)
+		if !strings.Contains(result.End.Says(), "Zerops refused to read the build of this deploy: Insufficient permissions (PERMISSION_DENIED)") || !result.End.Open() {
+			t.Errorf("end = %s: want an open one with the refusal", result.End.Line())
 		}
 	})
 }

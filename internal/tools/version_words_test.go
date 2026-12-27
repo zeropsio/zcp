@@ -40,8 +40,8 @@ var versionWordAnswers = []struct {
 			if c := result.FailureClassification; c != nil {
 				class = string(c.Category)
 			}
-			said = fmt.Sprintf("status %s, build %s, phase %q, class %q, timed out %t, build log %q, runtime log %q, next: %s", result.Status, result.BuildStatus,
-				result.FailedPhase, class, result.TimedOut, strings.Join(result.BuildLogs, " "), strings.Join(result.RuntimeLogs, " "), result.NextActions)
+			said = fmt.Sprintf("%s class %q, build log %q, runtime log %q, next: %s", clockOfNow.ReplaceAllString(result.End.Line(), "HH:MM UTC"), class,
+				strings.Join(result.BuildLogs, " "), strings.Join(result.RuntimeLogs, " "), result.NextActions)
 		})
 		return said
 	}},
@@ -59,7 +59,7 @@ var versionWordAnswers = []struct {
 			if c := result.FailureClassification; c != nil {
 				class = string(c.Category)
 			}
-			said = fmt.Sprintf("status %s, build %s, class %q, build log %q, next: %s", result.Status, result.BuildStatus, class, strings.Join(result.BuildLogs, " "), result.NextActions)
+			said = fmt.Sprintf("status %s, %s class %q, build log %q, next: %s", result.Status, clockOfNow.ReplaceAllString(result.Ends[0].Line(), "HH:MM UTC"), class, strings.Join(result.BuildLogs, " "), result.NextActions)
 		})
 		return said
 	}},

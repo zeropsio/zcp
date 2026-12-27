@@ -289,7 +289,7 @@ func TestKeptCall_PFKeptBack_AnAppVersionPutUpAgainIsFollowedNotAskedForAgain(t 
 				next := platform.NewMock().WithPushes(make(chan struct{})).WithServices([]platform.ServiceStack{api}).WithProcess(&put)
 				first.WithProcess(&put) // the first call ends too, in its own directory
 				answer := getTextContent(t, callTool(t, keptServer(next, stateDir), "zerops_process", map[string]any{"action": "wait", "processIds": []string{put.ID}}))
-				if !strings.Contains(answer, platform.BuildStatusDeployed) {
+				if !strings.Contains(answer, `"word":"deployed"`) {
 					t.Errorf("wait answered %s, want the deploy's own result", answer)
 				}
 				if !markedDeployed(t, stateDir, "api") || len(next.CapturedRedeployAppVersion) != 0 {

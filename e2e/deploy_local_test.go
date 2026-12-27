@@ -28,6 +28,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/auth"
+	"github.com/zeropsio/zcp/internal/deployend"
 	"github.com/zeropsio/zcp/internal/knowledge"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -146,18 +147,17 @@ func TestE2E_LocalDeploy_Success(t *testing.T) {
 	})
 
 	var deployResult struct {
-		Status            string `json:"status"`
-		Mode              string `json:"mode"`
-		BuildStatus       string `json:"buildStatus"`
-		TargetService     string `json:"targetService"`
-		TargetServiceType string `json:"targetServiceType"`
-		Message           string `json:"message"`
+		End               deployend.End `json:"end"`
+		Mode              string        `json:"mode"`
+		TargetService     string        `json:"targetService"`
+		TargetServiceType string        `json:"targetServiceType"`
+		Message           string        `json:"message"`
 	}
 	if err := json.Unmarshal([]byte(deployText), &deployResult); err != nil {
 		t.Fatalf("parse deploy result: %v", err)
 	}
-	if deployResult.Status != "DEPLOYED" {
-		t.Fatalf("status = %s, want DEPLOYED (full: %s)", deployResult.Status, truncate(deployText, 500))
+	if !deployResult.End.Deployed() {
+		t.Fatalf("end = %s, want deployed (full: %s)", deployResult.End.Line(), truncate(deployText, 500))
 	}
 	if deployResult.Mode != "local" {
 		t.Errorf("mode = %s, want local", deployResult.Mode)
@@ -165,7 +165,7 @@ func TestE2E_LocalDeploy_Success(t *testing.T) {
 	if deployResult.TargetService != hostname {
 		t.Errorf("targetService = %s, want %s", deployResult.TargetService, hostname)
 	}
-	t.Logf("  Deploy: status=%s mode=%s target=%s", deployResult.Status, deployResult.Mode, deployResult.TargetService)
+	t.Logf("  Deploy: status=%s mode=%s target=%s", deployResult.End.Line(), deployResult.Mode, deployResult.TargetService)
 
 	// --- Step 6: Verify RUNNING via discover ---
 	step++
