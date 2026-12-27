@@ -62,7 +62,7 @@ func RegisterPublishPage(srv *mcp.Server, stateDir, cwd string, canCheck, canLin
 func publishPageResult(page *ops.Page, canCheck, canLink bool) publishedPage {
 	result := publishedPage{Page: page, Message: publishedPageMessage}
 	if canLink {
-		result.Link = `If the person asked for a link to it: zerops_artifact action="publish" with path="` + page.File + `". Use no other host.`
+		result.Link = fmt.Sprintf(`If the person asked for a link to it: zerops_artifact action="publish" with path=%q title=%q. Use no other host.`, page.File, page.Title)
 	}
 	if canCheck {
 		file := url.URL{Scheme: "file", Path: page.File}

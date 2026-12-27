@@ -94,12 +94,25 @@ func TestArtifactRefusalWords_ARWords_EachRefusalSaysWhatToDo(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/page.go | if canLink { → if !canLink {
+// witness: internal/tools/page.go | page.File, page.Title) → page.File, "")
 func TestPublishPageResult_ARNext_ALinkGoesThroughOurOwnTool(t *testing.T) {
 	t.Parallel()
-	page := &ops.Page{File: "/var/www/.zcp/state/pages/page-1.html"}
-	if got := publishPageResult(page, false, true).Link; !strings.Contains(got, "zerops_artifact") || !strings.Contains(got, page.File) || !strings.Contains(got, "no other host") {
-		t.Errorf("with the tool: %q", got)
+	cwd := t.TempDir()
+	const title = `Plan "A"`
+	page, err := ops.PublishPage(filepath.Join(cwd, ".zcp", "state"), cwd, ops.PageInput{Title: title, HTML: "<h1>Plan</h1>"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := publishPageResult(page, false, true).Link
+	_, args, found := strings.Cut(link, "zerops_artifact ")
+	if !found || !strings.Contains(link, "no other host") {
+		t.Fatalf("with the tool: %q", link)
+	}
+	var got ArtifactInput
+	_, err = fmt.Sscanf(args, `action=%q with path=%q title=%q`, &got.Action, &got.Path, &got.Title)
+	want := ArtifactInput{Action: "publish", Title: title, Path: page.File}
+	if err != nil || got != want {
+		t.Errorf("suggested call = %+v (%v), want %+v", got, err, want)
 	}
 	if got := publishPageResult(page, false, false).Link; got != "" {
 		t.Errorf("without the tool: %q", got)
