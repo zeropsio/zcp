@@ -460,31 +460,6 @@
                   "properties": {
                     "base": {
                       "enum": [
-                        "alpine/static",
-                        "alpine/static@1.0",
-                        "alpine/static@latest",
-                        "static",
-                        "ubuntu/static",
-                        "ubuntu/static@1.0",
-                        "ubuntu/static@latest"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "base"
-                  ]
-                },
-                "then": {
-                  "properties": {
-                    "documentRoot": false
-                  }
-                }
-              },
-              {
-                "if": {
-                  "properties": {
-                    "base": {
-                      "enum": [
                         "alpine/bun@1",
                         "alpine/bun@1.3",
                         "alpine/bun@1.4",
@@ -663,6 +638,31 @@
                 "then": {
                   "properties": {
                     "routing": false
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "base": {
+                      "enum": [
+                        "alpine/static",
+                        "alpine/static@1.0",
+                        "alpine/static@latest",
+                        "static",
+                        "ubuntu/static",
+                        "ubuntu/static@1.0",
+                        "ubuntu/static@latest"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "base"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "documentRoot": false
                   }
                 }
               }

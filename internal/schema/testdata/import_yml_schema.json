@@ -360,6 +360,220 @@
           {
             "if": {
               "properties": {
+                "profile": {
+                  "const": "custom"
+                },
+                "type": {
+                  "enum": [
+                    "postgresql:ha@14",
+                    "postgresql:ha@16",
+                    "postgresql:ha@17",
+                    "postgresql:ha@18"
+                  ]
+                }
+              },
+              "required": [
+                "type",
+                "profile"
+              ]
+            },
+            "then": {
+              "properties": {
+                "profileOverrides": {
+                  "$ref": "#/$defs/postgresql_ha_overrides_custom"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "profile": {
+                  "const": "custom"
+                },
+                "type": {
+                  "enum": [
+                    "postgresql:single@14",
+                    "postgresql:single@16",
+                    "postgresql:single@17",
+                    "postgresql:single@18"
+                  ]
+                }
+              },
+              "required": [
+                "type",
+                "profile"
+              ]
+            },
+            "then": {
+              "properties": {
+                "profileOverrides": {
+                  "$ref": "#/$defs/postgresql_ha_overrides_custom"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "profile": {
+                  "const": "hobby"
+                },
+                "type": {
+                  "enum": [
+                    "valkey:ha@7.2",
+                    "valkey:ha@8.1",
+                    "valkey:ha@9.0",
+                    "valkey:single@7.2",
+                    "valkey:single@8.1",
+                    "valkey:single@9.0"
+                  ]
+                }
+              },
+              "required": [
+                "type",
+                "profile"
+              ]
+            },
+            "then": {
+              "properties": {
+                "profileOverrides": {
+                  "$ref": "#/$defs/valkey_ha_overrides_hobby"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "profile": {
+                  "const": "production"
+                },
+                "type": {
+                  "enum": [
+                    "valkey:ha@7.2",
+                    "valkey:ha@8.1",
+                    "valkey:ha@9.0",
+                    "valkey:single@7.2",
+                    "valkey:single@8.1",
+                    "valkey:single@9.0"
+                  ]
+                }
+              },
+              "required": [
+                "type",
+                "profile"
+              ]
+            },
+            "then": {
+              "properties": {
+                "profileOverrides": {
+                  "$ref": "#/$defs/valkey_ha_overrides_hobby"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "profile": {
+                  "const": "staging"
+                },
+                "type": {
+                  "enum": [
+                    "valkey:ha@7.2",
+                    "valkey:ha@8.1",
+                    "valkey:ha@9.0",
+                    "valkey:single@7.2",
+                    "valkey:single@8.1",
+                    "valkey:single@9.0"
+                  ]
+                }
+              },
+              "required": [
+                "type",
+                "profile"
+              ]
+            },
+            "then": {
+              "properties": {
+                "profileOverrides": {
+                  "$ref": "#/$defs/valkey_ha_overrides_hobby"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "profile": {
+                  "enum": [
+                    "olap-production",
+                    "oltp-enterprise",
+                    "oltp-production",
+                    "oltp-staging",
+                    "writeheavy-production"
+                  ]
+                },
+                "type": {
+                  "enum": [
+                    "postgresql:ha@14",
+                    "postgresql:ha@16",
+                    "postgresql:ha@17",
+                    "postgresql:ha@18"
+                  ]
+                }
+              },
+              "required": [
+                "type",
+                "profile"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "profileOverrides"
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "profile": {
+                  "enum": [
+                    "olap-production",
+                    "oltp-hobby",
+                    "oltp-production",
+                    "oltp-staging",
+                    "writeheavy-production"
+                  ]
+                },
+                "type": {
+                  "enum": [
+                    "postgresql:single@14",
+                    "postgresql:single@16",
+                    "postgresql:single@17",
+                    "postgresql:single@18"
+                  ]
+                }
+              },
+              "required": [
+                "type",
+                "profile"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "profileOverrides"
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
                 "type": {
                   "enum": [
                     "alpine/bun@1",
@@ -571,294 +785,6 @@
               "properties": {
                 "profile": false,
                 "profileOverrides": false
-              }
-            }
-          },
-          {
-            "if": {
-              "properties": {
-                "type": {
-                  "enum": [
-                    "postgresql:ha@14",
-                    "postgresql:ha@16",
-                    "postgresql:ha@17",
-                    "postgresql:ha@18"
-                  ]
-                }
-              },
-              "required": [
-                "type"
-              ]
-            },
-            "then": {
-              "properties": {
-                "profile": {
-                  "$ref": "#/$defs/postgresql_ha_profiles"
-                }
-              }
-            }
-          },
-          {
-            "if": {
-              "properties": {
-                "profile": {
-                  "const": "custom"
-                },
-                "type": {
-                  "enum": [
-                    "postgresql:ha@14",
-                    "postgresql:ha@16",
-                    "postgresql:ha@17",
-                    "postgresql:ha@18"
-                  ]
-                }
-              },
-              "required": [
-                "type",
-                "profile"
-              ]
-            },
-            "then": {
-              "properties": {
-                "profileOverrides": {
-                  "$ref": "#/$defs/postgresql_ha_overrides_custom"
-                }
-              }
-            }
-          },
-          {
-            "if": {
-              "properties": {
-                "profile": {
-                  "enum": [
-                    "olap-production",
-                    "oltp-enterprise",
-                    "oltp-production",
-                    "oltp-staging",
-                    "writeheavy-production"
-                  ]
-                },
-                "type": {
-                  "enum": [
-                    "postgresql:ha@14",
-                    "postgresql:ha@16",
-                    "postgresql:ha@17",
-                    "postgresql:ha@18"
-                  ]
-                }
-              },
-              "required": [
-                "type",
-                "profile"
-              ]
-            },
-            "then": {
-              "not": {
-                "required": [
-                  "profileOverrides"
-                ]
-              }
-            }
-          },
-          {
-            "if": {
-              "properties": {
-                "type": {
-                  "enum": [
-                    "postgresql:single@14",
-                    "postgresql:single@16",
-                    "postgresql:single@17",
-                    "postgresql:single@18"
-                  ]
-                }
-              },
-              "required": [
-                "type"
-              ]
-            },
-            "then": {
-              "properties": {
-                "profile": {
-                  "$ref": "#/$defs/postgresql_single_profiles"
-                }
-              }
-            }
-          },
-          {
-            "if": {
-              "properties": {
-                "profile": {
-                  "const": "custom"
-                },
-                "type": {
-                  "enum": [
-                    "postgresql:single@14",
-                    "postgresql:single@16",
-                    "postgresql:single@17",
-                    "postgresql:single@18"
-                  ]
-                }
-              },
-              "required": [
-                "type",
-                "profile"
-              ]
-            },
-            "then": {
-              "properties": {
-                "profileOverrides": {
-                  "$ref": "#/$defs/postgresql_ha_overrides_custom"
-                }
-              }
-            }
-          },
-          {
-            "if": {
-              "properties": {
-                "profile": {
-                  "enum": [
-                    "olap-production",
-                    "oltp-hobby",
-                    "oltp-production",
-                    "oltp-staging",
-                    "writeheavy-production"
-                  ]
-                },
-                "type": {
-                  "enum": [
-                    "postgresql:single@14",
-                    "postgresql:single@16",
-                    "postgresql:single@17",
-                    "postgresql:single@18"
-                  ]
-                }
-              },
-              "required": [
-                "type",
-                "profile"
-              ]
-            },
-            "then": {
-              "not": {
-                "required": [
-                  "profileOverrides"
-                ]
-              }
-            }
-          },
-          {
-            "if": {
-              "properties": {
-                "type": {
-                  "enum": [
-                    "valkey:ha@7.2",
-                    "valkey:ha@8.1",
-                    "valkey:ha@9.0",
-                    "valkey:single@7.2",
-                    "valkey:single@8.1",
-                    "valkey:single@9.0"
-                  ]
-                }
-              },
-              "required": [
-                "type"
-              ]
-            },
-            "then": {
-              "properties": {
-                "profile": {
-                  "$ref": "#/$defs/valkey_ha_profiles"
-                }
-              }
-            }
-          },
-          {
-            "if": {
-              "properties": {
-                "profile": {
-                  "const": "hobby"
-                },
-                "type": {
-                  "enum": [
-                    "valkey:ha@7.2",
-                    "valkey:ha@8.1",
-                    "valkey:ha@9.0",
-                    "valkey:single@7.2",
-                    "valkey:single@8.1",
-                    "valkey:single@9.0"
-                  ]
-                }
-              },
-              "required": [
-                "type",
-                "profile"
-              ]
-            },
-            "then": {
-              "properties": {
-                "profileOverrides": {
-                  "$ref": "#/$defs/valkey_ha_overrides_hobby"
-                }
-              }
-            }
-          },
-          {
-            "if": {
-              "properties": {
-                "profile": {
-                  "const": "staging"
-                },
-                "type": {
-                  "enum": [
-                    "valkey:ha@7.2",
-                    "valkey:ha@8.1",
-                    "valkey:ha@9.0",
-                    "valkey:single@7.2",
-                    "valkey:single@8.1",
-                    "valkey:single@9.0"
-                  ]
-                }
-              },
-              "required": [
-                "type",
-                "profile"
-              ]
-            },
-            "then": {
-              "properties": {
-                "profileOverrides": {
-                  "$ref": "#/$defs/valkey_ha_overrides_hobby"
-                }
-              }
-            }
-          },
-          {
-            "if": {
-              "properties": {
-                "profile": {
-                  "const": "production"
-                },
-                "type": {
-                  "enum": [
-                    "valkey:ha@7.2",
-                    "valkey:ha@8.1",
-                    "valkey:ha@9.0",
-                    "valkey:single@7.2",
-                    "valkey:single@8.1",
-                    "valkey:single@9.0"
-                  ]
-                }
-              },
-              "required": [
-                "type",
-                "profile"
-              ]
-            },
-            "then": {
-              "properties": {
-                "profileOverrides": {
-                  "$ref": "#/$defs/valkey_ha_overrides_hobby"
-                }
               }
             }
           },
@@ -1669,6 +1595,54 @@
               "properties": {
                 "type": {
                   "enum": [
+                    "postgresql:ha@14",
+                    "postgresql:ha@16",
+                    "postgresql:ha@17",
+                    "postgresql:ha@18"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "profile": {
+                  "$ref": "#/$defs/postgresql_ha_profiles"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "postgresql:single@14",
+                    "postgresql:single@16",
+                    "postgresql:single@17",
+                    "postgresql:single@18"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "profile": {
+                  "$ref": "#/$defs/postgresql_single_profiles"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "enum": [
                     "seaweedfs:ha@3.85",
                     "seaweedfs:single@3.85",
                     "shared-storage:ha",
@@ -1899,6 +1873,76 @@
               "properties": {
                 "type": {
                   "enum": [
+                    "ubuntu/zbox@1",
+                    "ubuntu/zbox@latest"
+                  ]
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "properties": {
+                "maxContainers": false,
+                "minContainers": false,
+                "verticalAutoscaling": {
+                  "properties": {
+                    "cpu": {
+                      "maximum": 8,
+                      "minimum": 2,
+                      "type": "integer"
+                    },
+                    "disk": {
+                      "maximum": 250,
+                      "minimum": 10,
+                      "type": "number"
+                    },
+                    "maxCpu": {
+                      "maximum": 8,
+                      "minimum": 2,
+                      "type": "integer"
+                    },
+                    "maxDisk": {
+                      "maximum": 250,
+                      "minimum": 10,
+                      "type": "number"
+                    },
+                    "maxRam": {
+                      "maximum": 48,
+                      "minimum": 2,
+                      "type": "number"
+                    },
+                    "minCpu": {
+                      "maximum": 8,
+                      "minimum": 2,
+                      "type": "integer"
+                    },
+                    "minDisk": {
+                      "maximum": 250,
+                      "minimum": 10,
+                      "type": "number"
+                    },
+                    "minRam": {
+                      "maximum": 48,
+                      "minimum": 2,
+                      "type": "number"
+                    },
+                    "ram": {
+                      "maximum": 48,
+                      "minimum": 2,
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "enum": [
                     "valkey:ha@7.2",
                     "valkey:ha@8.1",
                     "valkey:ha@9.0",
@@ -1973,8 +2017,12 @@
               "properties": {
                 "type": {
                   "enum": [
-                    "ubuntu/zbox@1",
-                    "ubuntu/zbox@latest"
+                    "valkey:ha@7.2",
+                    "valkey:ha@8.1",
+                    "valkey:ha@9.0",
+                    "valkey:single@7.2",
+                    "valkey:single@8.1",
+                    "valkey:single@9.0"
                   ]
                 }
               },
@@ -1984,56 +2032,8 @@
             },
             "then": {
               "properties": {
-                "maxContainers": false,
-                "minContainers": false,
-                "verticalAutoscaling": {
-                  "properties": {
-                    "cpu": {
-                      "maximum": 8,
-                      "minimum": 2,
-                      "type": "integer"
-                    },
-                    "disk": {
-                      "maximum": 250,
-                      "minimum": 10,
-                      "type": "number"
-                    },
-                    "maxCpu": {
-                      "maximum": 8,
-                      "minimum": 2,
-                      "type": "integer"
-                    },
-                    "maxDisk": {
-                      "maximum": 250,
-                      "minimum": 10,
-                      "type": "number"
-                    },
-                    "maxRam": {
-                      "maximum": 48,
-                      "minimum": 2,
-                      "type": "number"
-                    },
-                    "minCpu": {
-                      "maximum": 8,
-                      "minimum": 2,
-                      "type": "integer"
-                    },
-                    "minDisk": {
-                      "maximum": 250,
-                      "minimum": 10,
-                      "type": "number"
-                    },
-                    "minRam": {
-                      "maximum": 48,
-                      "minimum": 2,
-                      "type": "number"
-                    },
-                    "ram": {
-                      "maximum": 48,
-                      "minimum": 2,
-                      "type": "number"
-                    }
-                  }
+                "profile": {
+                  "$ref": "#/$defs/valkey_ha_profiles"
                 }
               }
             }
@@ -2949,31 +2949,6 @@
                             "properties": {
                               "base": {
                                 "enum": [
-                                  "alpine/static",
-                                  "alpine/static@1.0",
-                                  "alpine/static@latest",
-                                  "static",
-                                  "ubuntu/static",
-                                  "ubuntu/static@1.0",
-                                  "ubuntu/static@latest"
-                                ]
-                              }
-                            },
-                            "required": [
-                              "base"
-                            ]
-                          },
-                          "then": {
-                            "properties": {
-                              "documentRoot": false
-                            }
-                          }
-                        },
-                        {
-                          "if": {
-                            "properties": {
-                              "base": {
-                                "enum": [
                                   "alpine/bun@1",
                                   "alpine/bun@1.3",
                                   "alpine/bun@1.4",
@@ -3152,6 +3127,31 @@
                           "then": {
                             "properties": {
                               "routing": false
+                            }
+                          }
+                        },
+                        {
+                          "if": {
+                            "properties": {
+                              "base": {
+                                "enum": [
+                                  "alpine/static",
+                                  "alpine/static@1.0",
+                                  "alpine/static@latest",
+                                  "static",
+                                  "ubuntu/static",
+                                  "ubuntu/static@1.0",
+                                  "ubuntu/static@latest"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "base"
+                            ]
+                          },
+                          "then": {
+                            "properties": {
+                              "documentRoot": false
                             }
                           }
                         }

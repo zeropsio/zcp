@@ -122,7 +122,8 @@ These two cover everything the LLM needs. Adding the formatted JSON schema on to
 ## Schema freshness and drift policy
 
 Schema drift answers one question only: whether either canonical public
-`/settings` JSON schema differs from the committed embedded copy. `schema sync`,
+`/settings` JSON schema differs from the committed embedded copy, apart from the
+order of `allOf` branches, which has no meaning in JSON Schema. `schema sync`,
 `schema check`, and the version snapshot derived by sync consume only those
 public schemas. They do not query service-type activity state, resolve
 credentials, or modify platform state.

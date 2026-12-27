@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 )
 
 // Dev/CI-time schema refresh + drift detection.
@@ -116,7 +117,7 @@ func (r *RawSchemas) CheckDrift() (DriftReport, error) {
 	}, nil
 }
 
-// canonicalJSON re-encodes arbitrary JSON into a stable, key-sorted, 2-space
+// canonicalJSON re-encodes a JSON schema into a stable, key-sorted, 2-space
 // indented form so committed schema files and drift comparisons are
 // deterministic across fetches and machines.
 func canonicalJSON(raw []byte) ([]byte, error) {
@@ -124,7 +125,49 @@ func canonicalJSON(raw []byte) ([]byte, error) {
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return nil, err
 	}
+	if err := sortAllOf(v); err != nil {
+		return nil, err
+	}
 	return json.MarshalIndent(v, "", "  ")
+}
+
+// sortAllOf orders the branches of every allOf in v by their JSON. Zerops
+// publishes them in a varying order, and a value must match all of them, so
+// the order has no meaning.
+func sortAllOf(v any) error {
+	switch node := v.(type) {
+	case map[string]any:
+		for _, child := range node {
+			if err := sortAllOf(child); err != nil {
+				return err
+			}
+		}
+		branches, ok := node["allOf"].([]any)
+		if !ok {
+			return nil
+		}
+		keys := make([]string, len(branches))
+		byKey := make(map[string]any, len(branches))
+		for i, branch := range branches {
+			key, err := json.Marshal(branch)
+			if err != nil {
+				return fmt.Errorf("encode allOf branch %d: %w", i, err)
+			}
+			keys[i] = string(key)
+			byKey[keys[i]] = branch
+		}
+		slices.Sort(keys)
+		for i, key := range keys {
+			branches[i] = byKey[key]
+		}
+	case []any:
+		for _, child := range node {
+			if err := sortAllOf(child); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func withNewline(b []byte) []byte {
