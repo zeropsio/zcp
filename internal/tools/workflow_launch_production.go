@@ -255,9 +255,8 @@ func handleLaunchProduction(
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
 
-	// Reject typo'd classification buckets at the boundary before they reach
-	// the composer's verbatim-on-unknown default (B12).
-	if err := validateEnvClassifications(input.EnvClassifications); err != nil {
+	classifications, err := parseEnvChoices(input.EnvClassifications)
+	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
 
@@ -265,16 +264,9 @@ func handleLaunchProduction(
 	// user-classified. SYSTEM-scoped envs (zeropsSubdomain*, CDN URLs,
 	// envIsolation/sshIsolation) are envclass-Drop and excluded
 	// upstream — the prompt only surfaces USER-scoped envs.
-	if needsClassifyPrompt(input.EnvClassifications, sourceEnvs) {
-		classifications := convertClassificationsInput(input.EnvClassifications)
+	if classifications.needsClassifyPrompt(sourceEnvs) {
 		return launchClassifyPromptResponse(corpus, sourceEnvs, classifications, sourceContext, gateBlockers), nil, nil
 	}
-
-	// Effective classifications for bundle composition: user-supplied
-	// classifications only. envclass-Drop envs never reach the
-	// composer (filtered at bundleProjectEnvsFromSource boundary), so no
-	// per-key auto-bucketing is needed here.
-	classifications := convertClassificationsInput(input.EnvClassifications)
 
 	// Status 3+ — ready-to-launch / mutation pipeline.
 	// Check for existing launch state — if a prior publish already created

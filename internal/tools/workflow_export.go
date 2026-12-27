@@ -226,10 +226,10 @@ func handleExport(
 		Scaling:          scaling,
 	}
 
-	if err := validateEnvClassifications(input.EnvClassifications); err != nil {
+	classifications, err := parseEnvChoices(input.EnvClassifications)
+	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
 	}
-	classifications := convertClassificationsInput(input.EnvClassifications)
 	bundle, err := ops.BuildBundle(inputs, classifications)
 	if err != nil {
 		return convertError(err, WithRecoveryStatus()), nil, nil
@@ -239,7 +239,7 @@ func handleExport(
 		bundle.ZeropsYAMLSource = exportZeropsYAMLSourceOrigin
 	}
 
-	if needsClassifyPrompt(input.EnvClassifications, projectEnvs) {
+	if classifications.needsClassifyPrompt(projectEnvs) {
 		return classifyPromptResponse(ctx, bundle, projectEnvs, classifications, envOpts, corpus), nil, nil
 	}
 
@@ -769,18 +769,6 @@ func formatBundleErrors(errs []schema.ValidationError) []map[string]any {
 			"path":    e.Path,
 			"message": e.Message,
 		})
-	}
-	return out
-}
-
-// convertClassificationsInput coerces the JSON-input string map into
-// the typed topology.SecretClassification map BuildBundle expects.
-// Unknown values pass through — the composer surfaces a warning when
-// the bucket is unrecognized.
-func convertClassificationsInput(in map[string]string) map[string]topology.SecretClassification {
-	out := make(map[string]topology.SecretClassification, len(in))
-	for k, v := range in {
-		out[k] = topology.SecretClassification(v)
 	}
 	return out
 }

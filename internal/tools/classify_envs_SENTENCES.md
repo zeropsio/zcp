@@ -1,0 +1,2 @@
+- EC-LAUNCH — Launch asks again when the agent returns an empty classification from the review table. Breaks: launch accepts an unanswered variable and can copy its value to production.
+- EC-EXPORT — Export omits a variable when the agent supplies `exclude` with surrounding spaces. Breaks: the published bundle includes a value that the person excluded.
