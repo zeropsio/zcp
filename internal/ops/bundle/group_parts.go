@@ -68,8 +68,8 @@ func serviceRanges(lines []string) []serviceRange {
 		if item.Kind != yaml.MappingNode || len(item.Content) < 2 || start < 0 || start >= len(lines) {
 			continue
 		}
-		key, name := item.Content[0], item.Content[1]
-		if key.Value != "hostname" || name.ShortTag() != "!!str" || !hostnameLine.MatchString(lines[start]) {
+		name := item.Content[1]
+		if name.ShortTag() != "!!str" || !hostnameLine.MatchString(lines[start]) {
 			continue
 		}
 		dash := indentOf(lines[start])
