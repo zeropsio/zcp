@@ -3382,7 +3382,8 @@ wakes nothing.
   `.zcp/state/preview-wakes.json` (the latest 64), works each wake of a read not recorded worked,
   and writes one journal line per wake naming the change: started, or not started with its reason
   (the change unread, a start refused or its Zerops process failed, by id, a Draft's leases unread
-  or its pool not woken). A wake that started or found nothing to start is worked; one not started
+  or its pool not woken). A preview still stopping is started once its stop ended, waited out for at
+  most two minutes; past them the wake is not started. A wake that started or found nothing to start is worked; one not started
   stays unworked and the next read's pass tries it again, at most three passes in all. A reload or
   restart of zcp neither works a worked wake again nor misses a press the server acknowledged
   meanwhile: the start's read carries it. A state directory with no record takes its first read's

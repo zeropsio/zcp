@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -589,7 +590,7 @@ func copyWakingRead(t *testing.T, read hq.MateRead, deliveries []string) hq.Mate
 
 // witness: internal/tools/preview_wake.go | case change.Previews != hq.PreviewsRun: → case false:
 // witness: internal/tools/preview_wake.go | case preview.Mark.Number != wake.Number: → case false:
-// witness: internal/tools/preview_wake.go | case svc.Status.Stands() == platform.RunStopped: → case true:
+// witness: internal/tools/preview_wake.go | case platform.RunStopped, platform.RunStopping: → case platform.RunStopped, platform.RunStopping, platform.RunRunning:
 // witness: internal/tools/preview_wake.go | case len(starting) > 0: → case false:
 func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
 	t.Parallel()
@@ -787,6 +788,77 @@ func TestPreviewPass_MRWakeBound_AFailedWakeIsWorkedAgainAtMostThreeTimes(t *tes
 			t.Errorf("the passes said %q, want %q: a failed start retried by the next reads, three passes in all", got, want)
 		}
 	})
+}
+
+// stoppingUntil answers apic15 STOPPING to every listing, and to a read of the
+// service by its ID until until, then with the status after.
+type stoppingUntil struct {
+	*platform.Mock
+	until   time.Time
+	after   string
+	started *atomic.Int32
+}
+
+func (s stoppingUntil) StartService(ctx context.Context, id string) (*platform.Process, error) {
+	s.started.Add(1)
+	return s.Mock.StartService(ctx, id)
+}
+
+func (s stoppingUntil) GetService(ctx context.Context, id string) (*platform.ServiceStack, error) {
+	svc, err := s.Mock.GetService(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	svc.Status = platform.ReadServiceStatus("STOPPING")
+	if !time.Now().Before(s.until) {
+		svc.Status = platform.ReadServiceStatus(s.after)
+	}
+	return svc, nil
+}
+
+// A wake pressed while its preview's stop still ends is carried out once it
+// reads stopped, asks nothing of one that came back, and says why when the
+// stop does not end within the wait.
+// witness: internal/tools/preview_wake.go | case platform.RunStopped, platform.RunStopping: → case platform.RunStopped:
+// witness: internal/tools/preview_wake.go | case platform.RunStopping: → case platform.RunGone:
+func TestPreviewPass_MRWakeStopping_AWakeWaitsOutItsPreviewsStop(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		ends   time.Duration
+		after  string
+		starts int32
+		worked string
+		said   string
+	}{
+		"its stop ends":            {20 * time.Second, "STOPPED", 1, "w1:1", "started apic15"},
+		"it runs again":            {20 * time.Second, "ACTIVE", 0, "w1:1", "started apic15"},
+		"its stop does not end":    {time.Hour, "STOPPED", 0, "", "not started: could not start apic15: it was still STOPPING after 2m0s"},
+		"it failed after stopping": {20 * time.Second, "FAILED", 0, "", "not started: could not start apic15: it reads FAILED"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				var started atomic.Int32
+				mock, facts := wakeTestProject(nil)
+				svc := runsTestService("apic15", 3000, "v-apic15")
+				svc.ProjectID, svc.Status = "project", platform.ReadServiceStatus("STOPPING")
+				mock.WithServices([]platform.ServiceStack{svc})
+				d := devGitDeps{client: stoppingUntil{mock, time.Now().Add(tc.ends), tc.after, &started}, stateDir: t.TempDir(), rt: runtime.Info{ProjectID: "project"}}
+				pass := startWakePasses(t, d)
+				pass.read(t, hq.HeardMateRead(facts))
+				pass.read(t, wakingRead(t, hq.HeardMateRead(facts), 15))
+				time.Sleep(3 * time.Minute)
+				synctest.Wait()
+				pass.stop()
+				if got, want := pass.said("#15"), []string{"preview pass: the wake of change #15: " + tc.said}; !slices.Equal(got, want) {
+					t.Errorf("the pass said %q, want %q", got, want)
+				}
+				if got := triedWakes(t, d.stateDir); got != tc.worked || started.Load() != tc.starts {
+					t.Errorf("worked %q with %d starts, want %q with %d", got, started.Load(), tc.worked, tc.starts)
+				}
+			})
+		})
+	}
 }
 
 // wakeTestProject is a Mate's project whose change 15 is open with previews

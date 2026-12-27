@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -24,7 +25,7 @@ import (
 // and wake).
 
 // wakeAct is what the preview pass does for one wake: start its change's
-// stopped previews, wake the pools holding its Draft (draft, its branch), or
+// stopped previews, and those whose stop still ends once it has, wake the pools holding its Draft (draft, its branch), or
 // nothing, outcome saying why and worked whether that settles the wake.
 type wakeAct struct {
 	wake    hq.MateWake
@@ -43,8 +44,8 @@ type wakeDone struct {
 }
 
 // previewWakes is what the preview pass does for each of wakes, by read: a
-// wake wakes what the change's open is, never both: every stopped preview
-// service of a change read lists open with previews running, the Draft of one
+// wake wakes what the change's open is, never both: every stopped or stopping
+// preview service of a change read lists open with previews running, the Draft of one
 // it lists open with previews stopped (its open is the dev copy, whose pools
 // wake, docs/spec-mate.md §2.8f), as a change's dev copies end once its Accept passes. It
 // does nothing for a change read lists open no more, nor for one whose change
@@ -72,10 +73,13 @@ func previewWakes(read hq.MateRead, wakes []hq.MateWake, previews []ops.PreviewS
 				svc := preview.Service
 				switch {
 				case preview.Mark.Number != wake.Number:
-				case svc.Status.Stands() == platform.RunStopped:
-					act.start = append(act.start, svc)
-				case svc.Status.Stands() == platform.RunStarting:
-					starting = append(starting, svc.Name)
+				default:
+					switch svc.Status.Stands() { //nolint:exhaustive // the rest asks nothing: it runs, comes back by itself, failed or is gone
+					case platform.RunStopped, platform.RunStopping:
+						act.start = append(act.start, svc)
+					case platform.RunStarting:
+						starting = append(starting, svc.Name)
+					}
 				}
 			}
 			switch {
@@ -89,6 +93,47 @@ func previewWakes(read hq.MateRead, wakes []hq.MateWake, previews []ops.PreviewS
 		acts = append(acts, act)
 	}
 	return acts
+}
+
+// previewStopWait bounds a wake's wait for a preview's stop to end: a service
+// reads STOPPING for up to half a minute after the stop's process ended
+// (docs/spec-mate.md §2.8f).
+const previewStopWait = 2 * time.Minute
+
+// previewStopEvery is how often a wake reads a stopping preview.
+const previewStopEvery = 2 * time.Second
+
+// startStopped starts preview service id once it reads stopped, reading it
+// until its stop ended when stopping, which Zerops takes no start during. It
+// asks nothing of one that runs or starts by then.
+func startStopped(ctx context.Context, d devGitDeps, id string, stopping bool) (*platform.Process, error) {
+	if !stopping {
+		return d.client.StartService(ctx, id)
+	}
+	ctx, cancel := context.WithTimeout(ctx, previewStopWait)
+	defer cancel()
+	for {
+		svc, err := d.client.GetService(ctx, id)
+		if err == nil {
+			switch svc.Status.Stands() { //nolint:exhaustive // any other status is one a start does not follow
+			case platform.RunStopped:
+				return d.client.StartService(ctx, id)
+			case platform.RunRunning, platform.RunStarting, platform.RunChanging:
+				return nil, nil //nolint:nilnil // no process: it needs no start
+			case platform.RunStopping:
+			default:
+				return nil, fmt.Errorf("it reads %s", svc.Status)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			if err != nil {
+				return nil, fmt.Errorf("its stop's end could not be read: %w", err)
+			}
+			return nil, fmt.Errorf("it was still %s after %s", svc.Status, previewStopWait)
+		case <-time.After(previewStopEvery):
+		}
+	}
 }
 
 // wakePreviews works each of wakes by read (previewWakes): it starts the
@@ -111,7 +156,13 @@ func wakePreviews(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []h
 	}
 	var unstarted map[string]string
 	if len(start) > 0 {
-		_, unstarted = previewProcesses(ctx, d, start, "start", d.client.StartService, published)
+		stopping := map[string]bool{}
+		for _, svc := range start {
+			stopping[svc.ID] = svc.Status.Stands() == platform.RunStopping
+		}
+		_, unstarted = previewProcesses(ctx, d, start, "start", func(ctx context.Context, id string) (*platform.Process, error) {
+			return startStopped(ctx, d, id, stopping[id])
+		}, published)
 	}
 	drafts := map[string]draftWake{}
 	for _, branch := range branches {
