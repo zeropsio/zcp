@@ -70,8 +70,8 @@ func TestMateDelivered_MSStage_TheStageCommitIsHQsStageHeadElseMain(t *testing.T
 	}
 }
 
-// witness: internal/hq/mate_delivered.go | c.AcceptedVersion <= d.Version && ChangeIsOpen(c.State) → ChangeIsOpen(c.State)
-// witness: internal/hq/mate_delivered.go | case d.Type == DeliveryChangeEnded, d.Type == DeliveryWake, → case d.Type == DeliveryChangeEnded,
+// witness: internal/hq/mate_delivered.go | d.Type == DeliveryPreviewClosed, d.Type == DeliveryWake, → d.Type == DeliveryPreviewClosed,
+// witness: internal/hq/mate_delivered.go | d.Type == DeliveryPreviewClosed, d.Type == DeliveryWake, → d.Type == DeliveryWake,
 // witness: internal/hq/mate_delivered.go | facts.Repos = slices.Clone(facts.Repos) → _ = 0
 // witness: internal/hq/mate_delivered.go | 		(d.Type == DeliveryMerged || d.Type == DeliveryStage) && !listed(d.Repo), → 		false,
 // witness: internal/hq/mate_delivered.go | case d.Type == DeliveryChangeEnded, → case false,
@@ -79,7 +79,7 @@ func TestMateDelivered_MSStage_TheStageCommitIsHQsStageHeadElseMain(t *testing.T
 // witness: internal/hq/mate_delivered.go | if build != nil && (build.State == PreviewBuildQueued || build.State == PreviewBuildBuilding) { → if build != nil {
 func TestMateDelivered_MSDelivered_AValuePatchesTheLastWholeRead(t *testing.T) {
 	t.Parallel()
-	main, run, stop, branch := "a", PreviewsRun, PreviewsStop, "cart"
+	main := "a"
 	whole := HeardMateRead(MateFacts{
 		Repos: []MateRepo{{Name: "api", MainHead: &main}},
 		Changes: []MateChange{
@@ -129,13 +129,9 @@ func TestMateDelivered_MSDelivered_AValuePatchesTheLastWholeRead(t *testing.T) {
 	}{
 		{"a merge moves its repository's main", MateDelivery{Type: DeliveryMerged, Repo: "api", Sha: "b"}, nil, with(func(s *seen) { s.main = "b" }), false},
 		{"a merge of a repository the read does not list", MateDelivery{Type: DeliveryMerged, Repo: "web", Sha: "b"}, nil, at, true},
-		{"an end is learnt by a whole read", MateDelivery{Type: DeliveryChangeEnded, Number: 15, State: ChangeMerged}, nil, at, true},
-		{"an end of a change the read does not list", MateDelivery{Type: DeliveryChangeEnded, Number: 20, State: ChangeMerged}, nil, at, true},
-		// A wake is learnt by a whole read, whatever value it carries: a
-		// patched read may hold it stale.
-		{"a wake with its value", MateDelivery{Type: DeliveryWake, Number: 15, Previews: &run, Branch: &branch}, nil, at, true},
-		{"a wake of a change the read does not list", MateDelivery{Type: DeliveryWake, Number: 20, Previews: &run, Branch: &branch}, nil, at, true},
-		{"a late wake of a merged change", MateDelivery{Type: DeliveryWake, Number: 9, Previews: &stop, Branch: &branch}, nil, at, true},
+		{"an end is learnt by a whole read", MateDelivery{Type: DeliveryChangeEnded}, nil, at, true},
+		{"a preview's close is learnt by a whole read", MateDelivery{Type: DeliveryPreviewClosed}, nil, at, true},
+		{"a wake is learnt by a whole read", MateDelivery{Type: DeliveryWake}, nil, at, true},
 		{"a build HQ answers queued", MateDelivery{Type: DeliveryBuild, ID: "b2"}, &PreviewBuild{ID: "b2", Number: 15, State: PreviewBuildQueued, Repos: []BuildRepo{{Repo: "api"}}}, with(func(s *seen) { s.builds = append(s.builds, "b2 queued") }), false},
 		{"a build of a repository the read does not list", MateDelivery{Type: DeliveryBuild, ID: "b2"}, &PreviewBuild{ID: "b2", Number: 15, State: PreviewBuildQueued, Repos: []BuildRepo{{Repo: "api"}, {Repo: "web"}}}, at, true},
 		{"a build HQ answers building", MateDelivery{Type: DeliveryBuild, ID: "b1"}, &PreviewBuild{ID: "b1", Number: 15, State: PreviewBuildBuilding}, with(func(s *seen) { s.builds = []string{"b1 building"} }), false},
@@ -154,21 +150,6 @@ func TestMateDelivered_MSDelivered_AValuePatchesTheLastWholeRead(t *testing.T) {
 		}
 		if s := see(whole); !reflect.DeepEqual(s, at) {
 			t.Fatalf("%s: the whole read changed under its patch: %+v", tc.name, s)
-		}
-	}
-	// A preview's close stops the previews of its version, and a late one,
-	// of a version older than the change's latest Accepted, stops nothing.
-	running := HeardMateRead(MateFacts{
-		Repos:   []MateRepo{{Name: "api", MainHead: &main}},
-		Changes: []MateChange{{Number: 15, State: ChangeOpen, Previews: PreviewsRun, AcceptedVersion: 2, Branch: "mate/15"}},
-	})
-	for _, tc := range []struct {
-		version int
-		want    string
-	}{{2, PreviewsStop}, {1, PreviewsRun}} {
-		closed, _ := running.Delivered(MateDelivery{Type: DeliveryPreviewClosed, Number: 15, Version: tc.version}, nil)
-		if got := see(closed).previews15; got != tc.want {
-			t.Errorf("the close of version %d of a change Accepted at 2: previews %q, want %q", tc.version, got, tc.want)
 		}
 	}
 	if whole.Patched() {

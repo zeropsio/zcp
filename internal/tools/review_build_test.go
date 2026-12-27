@@ -387,7 +387,7 @@ func TestMateStateShare_RBValues_ADeliveryPatchesTheLastReadOnceAndReadsNothing(
 		main := "a"
 		answer := hq.HeardMateRead(hq.MateFacts{
 			Repos:   []hq.MateRepo{{Name: "api", MainHead: &main}},
-			Changes: []hq.MateChange{{Number: 15, State: hq.ChangeOpen, Previews: hq.PreviewsRun, AcceptedVersion: 1, Branch: "cart"}},
+			Changes: []hq.MateChange{{Number: 15, State: hq.ChangeOpen, Previews: hq.PreviewsRun}},
 		})
 		reads, builds, buildRepo := 0, 0, "api"
 		build := func(_ context.Context, id string) (hq.PreviewBuild, bool, error) {
@@ -399,21 +399,20 @@ func TestMateStateShare_RBValues_ADeliveryPatchesTheLastReadOnceAndReadsNothing(
 		go shareMateState(ctx, changed, file.named, file.seen(func() hq.MateRead { reads++; return answer }), build, func(string) {}, nil, []chan hq.MateRead{preview})
 		synctest.Wait()
 		<-preview
-		closed := `{"delivery":"d2","type":"preview-closed","number":15,"version":1}`
 		merged := `{"delivery":"d3","type":"merged","repo":"api","sha":"b"}`
 		queued := `{"delivery":"d4","type":"build","id":"b1"}`
 		type stand struct {
-			previews, branch, main string
-			builds                 int
+			main   string
+			builds int
 		}
 		for _, step := range []struct {
 			name, deliveries string
 			want             *stand
 		}{
-			{"its previews stopped", closed, &stand{hq.PreviewsStop, "cart", "a", 0}},
-			{"the close told again in its place", closed, nil},
-			{"a merge and a build", closed + "," + merged + "," + queued, &stand{hq.PreviewsStop, "cart", "b", 1}},
-			{"the link went down", closed + "," + merged + "," + queued, nil},
+			{"a merge", merged, &stand{"b", 0}},
+			{"the merge told again in its place", merged, nil},
+			{"a build", merged + "," + queued, &stand{"b", 1}},
+			{"the link went down", merged + "," + queued, nil},
 		} {
 			file.name(`"builds":["b1"],"deliveries":[` + step.deliveries + `]`)
 			changed <- struct{}{}
@@ -433,10 +432,9 @@ func TestMateStateShare_RBValues_ADeliveryPatchesTheLastReadOnceAndReadsNothing(
 			case step.want != nil && handed == nil:
 				t.Errorf("%s: no read was handed", step.name)
 			case step.want != nil:
-				change, _ := handed.Change(15)
 				repo, _ := handed.Repo("api")
 				list, _ := handed.PreviewBuilds()
-				got := stand{change.Previews, change.Branch, *repo.MainHead, len(list)}
+				got := stand{*repo.MainHead, len(list)}
 				if got != *step.want {
 					t.Errorf("%s: %+v, want %+v", step.name, got, *step.want)
 				}
@@ -444,6 +442,26 @@ func TestMateStateShare_RBValues_ADeliveryPatchesTheLastReadOnceAndReadsNothing(
 		}
 		if builds != 1 {
 			t.Errorf("%d reads of the build, want 1", builds)
+		}
+		// The worker passed b1, which the last read still lists queued: only a
+		// whole read lets a close stop its preview, and a newer Accept keeps it.
+		for n, step := range []struct {
+			name, previews string
+			want           previewFate
+		}{
+			{"newer work closed the preview", hq.PreviewsStop, previewStop},
+			{"a newer version was Accepted since the close", hq.PreviewsRun, previewKeep},
+		} {
+			answer = hq.HeardMateRead(hq.MateFacts{
+				Repos:   []hq.MateRepo{{Name: "api", MainHead: &main}},
+				Changes: []hq.MateChange{{Number: 15, State: hq.ChangeOpen, Previews: step.previews}},
+			})
+			file.name(fmt.Sprintf(`"builds":["b1"],"deliveries":[%s,%s,{"delivery":"c%d","type":"preview-closed","number":15,"version":1}]`, merged, queued, n))
+			changed <- struct{}{}
+			synctest.Wait()
+			if got := previewFateOf(<-preview, 15, true); got != step.want || reads != 2+n {
+				t.Errorf("%s: fate %d after %d reads of HQ's whole state, want %d after %d", step.name, got, reads, step.want, 2+n)
+			}
 		}
 		// A full list whose oldest delivery was never applied may have
 		// dropped one: only a whole read answers then.
@@ -454,8 +472,8 @@ func TestMateStateShare_RBValues_ADeliveryPatchesTheLastReadOnceAndReadsNothing(
 		file.name(`"builds":["b1"],"deliveries":[` + strings.Join(full, ",") + `]`)
 		changed <- struct{}{}
 		synctest.Wait()
-		if reads != 2 {
-			t.Errorf("a full list never applied: %d reads of HQ's whole state, want 2", reads)
+		if reads != 4 {
+			t.Errorf("a full list never applied: %d reads of HQ's whole state, want 4", reads)
 		}
 		// A repository made since the read: its merge reads whole once, and
 		// that read's repository then takes the build of it by a patch.
@@ -465,16 +483,16 @@ func TestMateStateShare_RBValues_ADeliveryPatchesTheLastReadOnceAndReadsNothing(
 		file.name(`"builds":[],"deliveries":[{"delivery":"n1","type":"merged","repo":"web","sha":"w"}]`)
 		changed <- struct{}{}
 		synctest.Wait()
-		if reads != 3 {
-			t.Fatalf("a merge of a repository the read does not list: %d reads of HQ's whole state, want 3", reads)
+		if reads != 5 {
+			t.Fatalf("a merge of a repository the read does not list: %d reads of HQ's whole state, want 5", reads)
 		}
 		<-preview
 		buildRepo = "web"
 		file.name(`"builds":["b2"],"deliveries":[{"delivery":"n1","type":"merged","repo":"web","sha":"w"},{"delivery":"n2","type":"build","id":"b2"}]`)
 		changed <- struct{}{}
 		synctest.Wait()
-		if reads != 3 {
-			t.Errorf("a build of the repository the whole read listed: %d reads of HQ's whole state, want 3", reads)
+		if reads != 5 {
+			t.Errorf("a build of the repository the whole read listed: %d reads of HQ's whole state, want 5", reads)
 		}
 		select {
 		case read := <-preview:

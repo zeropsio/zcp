@@ -470,16 +470,20 @@ func UpdateStandup(path string, change func(*StandupStatus)) error {
 // standupRestartCause is a verdict row a restart stopped while it built.
 const standupRestartCause = "zcp restarted during the stand-up"
 
-// MarkLaunch is the status a mate launch starts from. A stand-up the file
-// says is running was stopped by this restart of zcp (a unit restart, or a
-// zcp update's reload under the running server), so it is marked failed: nothing else ever
-// would. Its verdict ends with it: every row still building is failed as
-// unreachable — nothing is lost, the next run waits on what is in flight —
-// and the headline is derived again from the rows (StandupHeadlineOf).
+// MarkLaunch is the status a mate launch starts from. A running stand-up
+// whose recorded process is not alive died with it, so it is marked failed;
+// one an agent's zcp still runs goes on. A dead one's verdict ends with it:
+// every row still building is failed as unreachable — nothing is lost, the
+// next run waits on what is in flight — and the headline is derived again
+// from the rows (StandupHeadlineOf).
 // A boot run that starts then writes the verdict afresh.
-func MarkLaunch(path string, now time.Time) error {
+func MarkLaunch(path string, now time.Time, alive func(pid int, start string) bool) error {
 	if err := UpdateStandup(path, func(s *StandupStatus) {
 		if s.State != StandupRunning {
+			return
+		}
+		// A reload execs in place: a stand-up under this process's own PID ended with the zcp it replaced.
+		if p := s.Process; p != nil && p.PID != os.Getpid() && alive(p.PID, p.Start) {
 			return
 		}
 		s.State = StandupFailed

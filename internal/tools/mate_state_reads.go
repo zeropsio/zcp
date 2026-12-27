@@ -13,7 +13,7 @@ import (
 // server replaces (docs/mate-contract.md). It asks HQ for the Mate's state
 // once at its start. A file that carries `deliveries` is followed by their
 // values (shareMateState): each new one patches the last read, and only a
-// build is read from HQ, alone; a wake, a change's end and a repository the
+// build is read from HQ, alone; a wake, a preview's close, a change's end and a repository the
 // read does not list are read whole again. On a file that carries none it asks HQ again
 // at each replacement that names a delivery the file of its last read HQ
 // answered did not (hq.MateStateNamed.Moved). Each read, patched or answered,
@@ -49,8 +49,8 @@ const deliveriesCarried = 64
 
 // patchDeliveries is read with every delivery of deliveries not in applied
 // applied, in their order, a build read from HQ alone; moved is whether one
-// was. ok is false when a build could not be read, a delivery names a
-// repository the read does not list, or the list may have dropped one never
+// was. ok is false when a build could not be read, a delivery is one only a
+// whole read answers (hq.MateRead.Delivered), or the list may have dropped one never
 // applied: only a whole read answers then.
 func patchDeliveries(ctx context.Context, read hq.MateRead, deliveries []hq.MateDelivery, applied map[string]bool, build mateBuildRead) (patched hq.MateRead, moved, ok bool) {
 	if len(deliveries) >= deliveriesCarried && !applied[deliveries[0].Delivery] {
@@ -79,22 +79,14 @@ func patchDeliveries(ctx context.Context, read hq.MateRead, deliveries []hq.Mate
 	return read, moved, true
 }
 
-// newDeliveries says the deliveries not in applied, by type and id, each
-// naming a change with that change's state and previews in patched.
-func newDeliveries(patched hq.MateRead, deliveries []hq.MateDelivery, applied map[string]bool) string {
+// newDeliveries says the deliveries not in applied, by type and id.
+func newDeliveries(deliveries []hq.MateDelivery, applied map[string]bool) string {
 	var said []string
 	for _, d := range deliveries {
 		if was := applied[d.Delivery]; was {
 			continue
 		}
-		line := d.Type + " " + d.Delivery
-		if d.Type != hq.DeliveryBuild && d.Type != hq.DeliveryMerged && d.Type != hq.DeliveryStage {
-			line += fmt.Sprintf(" #%d", d.Number)
-			if c, err := patched.Change(d.Number); err == nil && c != nil {
-				line += fmt.Sprintf(" (%s, previews %q)", c.State, c.Previews)
-			}
-		}
-		said = append(said, line)
+		said = append(said, d.Type+" "+d.Delivery)
 	}
 	return strings.Join(said, ", ")
 }
@@ -170,9 +162,9 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 				patched, moved, ok := patchDeliveries(ctx, last, deliveries, applied, build)
 				switch {
 				case !ok:
-					ask(names, "a change ended, a wake, a build HQ did not answer, a delivery names a repository the read does not list, or a full list may have dropped a delivery")
+					ask(names, "a change ended, a preview closed, a wake, a build HQ did not answer, a delivery names a repository the read does not list, or a full list may have dropped a delivery")
 				case moved:
-					log(fmt.Sprintf("the Mate's state: %s patched the last read, nothing read whole", newDeliveries(patched, deliveries, applied)))
+					log(fmt.Sprintf("the Mate's state: %s patched the last read, nothing read whole", newDeliveries(deliveries, applied)))
 					last, applied = patched, deliveryIDs(deliveries)
 					handAll(patched)
 				default:

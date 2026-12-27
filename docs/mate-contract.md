@@ -158,7 +158,8 @@ names, replaced whole in one rename, never holding a credential:
   (`GET /api/mate/preview-builds/:id`); it reads whole again only when the list is full and its
   oldest delivery was never applied, when a merge, a stage or a build names a repository the read does
   not list, on every `wake` (a press asks the change's previews word and branch as HQ holds them
-  when it answers, which the value may lack or a patched read hold stale), or on every
+  when it answers, which the value may lack or a patched read hold stale), on every `preview-closed` (the read zcp
+  holds may still list a build of the change that has ended, which would keep its preview), or on every
   `change-ended`: an end also moves HQ's answer for the change's branch
   (which settles its dev copies and refs, DP-34) and the changes work can start from, which the
   delivery does not carry, so a patched read must never stand for the end. HQ alone holds a repository's facts (its origin, its first-version verdict) and no

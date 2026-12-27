@@ -213,16 +213,27 @@ func TestStatusFilePath(t *testing.T) {
 	}
 }
 
-// TestMarkLaunch is the status every mate launch starts from.
-func TestMarkLaunch(t *testing.T) {
+// witness: internal/mate/status.go | p != nil && p.PID != os.Getpid() && alive(p.PID, p.Start) → p != nil && p.PID != os.Getpid() && !alive(p.PID, p.Start)
+// witness: internal/mate/status.go | p != nil && p.PID != os.Getpid() && alive(p.PID, p.Start) → p != nil && alive(p.PID, p.Start)
+func TestMarkLaunch_MSLaunch_OnlyADeadStandupIsMarkedFailed(t *testing.T) {
 	t0 := time.Date(2026, 10, 1, 18, 0, 0, 0, time.UTC)
+	agent := mate.StandupProcess{PID: os.Getpid() + 1, Start: "agent"}
+	alive := func(pid int, start string) bool {
+		return pid == agent.PID && start == agent.Start || pid == os.Getpid()
+	}
+	running := func(process *mate.StandupProcess) *mate.Status {
+		return &mate.Status{Standup: mate.StandupStatus{State: mate.StandupRunning, Process: process}}
+	}
 	tests := []struct {
 		name        string
 		prior       *mate.Status
 		wantStandup string
 	}{
 		{"no status yet", nil, mate.StandupIdle},
-		{"a stand-up the restart stopped", &mate.Status{Standup: mate.StandupStatus{State: mate.StandupRunning}}, mate.StandupFailed},
+		{"a stand-up an agent's zcp still runs", running(&agent), mate.StandupRunning},
+		{"a stand-up whose process is gone", running(&mate.StandupProcess{PID: agent.PID, Start: "earlier"}), mate.StandupFailed},
+		{"a stand-up a reload in place ended", running(&mate.StandupProcess{PID: os.Getpid(), Start: "this"}), mate.StandupFailed},
+		{"a stand-up that names no process", running(nil), mate.StandupFailed},
 		{"a finished stand-up", &mate.Status{Standup: mate.StandupStatus{State: mate.StandupDone}}, mate.StandupDone},
 	}
 	for _, tt := range tests {
@@ -233,7 +244,7 @@ func TestMarkLaunch(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := mate.MarkLaunch(path, t0); err != nil {
+			if err := mate.MarkLaunch(path, t0, alive); err != nil {
 				t.Fatalf("MarkLaunch: %v", err)
 			}
 			got, err := mate.ReadStatus(path)

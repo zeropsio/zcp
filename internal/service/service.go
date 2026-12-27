@@ -310,7 +310,7 @@ func mateLaunchSetup() {
 	// launch's, and it outlives it.
 	store := mateStorePath
 	path := mate.DefaultStatusFilePath()
-	if err := mate.MarkLaunch(path, time.Now()); err != nil {
+	if err := mate.MarkLaunch(path, time.Now(), workflow.ProcessAlive); err != nil {
 		fmt.Fprintf(os.Stderr, "[zcp] service mate: %v\n", err)
 	}
 	env := func() func(string) string { return mate.LiveLookup(store) }

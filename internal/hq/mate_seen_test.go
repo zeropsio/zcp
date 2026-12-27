@@ -14,7 +14,7 @@ import (
 // HQ was asked, never one named while HQ answered; a wake delivery patches no
 // read, and a patch keeps the wakes of the read it patched.
 // witness: internal/hq/mate_read.go | read.wakes = names.Wakes() → _ = names
-// witness: internal/hq/mate_delivered.go | case d.Type == DeliveryChangeEnded, d.Type == DeliveryWake, → case d.Type == DeliveryChangeEnded,
+// witness: internal/hq/mate_delivered.go | d.Type == DeliveryPreviewClosed, d.Type == DeliveryWake, → d.Type == DeliveryPreviewClosed,
 func TestMateRead_MSSeen_AReadCarriesTheWakesTheFileStoodWith(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "state.json")
@@ -41,8 +41,7 @@ func TestMateRead_MSSeen_AReadCarriesTheWakesTheFileStoodWith(t *testing.T) {
 	if !reflect.DeepEqual(read.Wakes(), want) {
 		t.Errorf("the read carries %v, want %v: the file's wakes before HQ was asked", read.Wakes(), want)
 	}
-	run := PreviewsRun
-	if patched, ok := read.Delivered(MateDelivery{Delivery: "w2", Type: DeliveryWake, Number: 4, Previews: &run}, nil); ok {
+	if patched, ok := read.Delivered(MateDelivery{Delivery: "w2", Type: DeliveryWake}, nil); ok {
 		t.Errorf("a wake patched the read to %v: a wake is worked only on a whole read asked after the file named it", patched.Wakes())
 	}
 	if merged, ok := read.Delivered(MateDelivery{Delivery: "m1", Type: DeliveryMerged, Repo: "web", Sha: "b"}, nil); !ok || !reflect.DeepEqual(merged.Wakes(), want) {

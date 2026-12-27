@@ -663,7 +663,7 @@ func TestPreviewPass_MRWakeUnread_AnUnreadChangeIsSaidNotStarted(t *testing.T) {
 // whole read its delivery asks carries it, and so does every read after,
 // patched or whole, as the file stands.
 // witness: internal/hq/mate_read.go | read.wakes = names.Wakes() → _ = names
-// witness: internal/hq/mate_delivered.go | case d.Type == DeliveryChangeEnded, d.Type == DeliveryWake, → case d.Type == DeliveryChangeEnded,
+// witness: internal/hq/mate_delivered.go | d.Type == DeliveryPreviewClosed, d.Type == DeliveryWake, → d.Type == DeliveryPreviewClosed,
 func TestPreviewPass_MRWakeRead_AWakeIsWorkedOnAReadTakenAfterIt(t *testing.T) {
 	t.Parallel()
 	change := func(previews, branch string) []hq.MateChange {
