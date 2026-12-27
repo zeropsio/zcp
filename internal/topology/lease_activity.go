@@ -23,7 +23,7 @@ const KeptDir = CodeMountRoot + "/kept-files"
 // makes again. An alias is given out again, so cp backs up what it finds.
 func KeepOut(alias string) string {
 	kept := KeptDir + "/" + alias
-	return fmt.Sprintf("What a person put there, copy out here: `mkdir -p %[1]s && cd %[2]s/%[3]s && cp -a --parents --backup=numbered <path> %[1]s/`. That folder outlives the copy. Then delete it in the copy and tell the person where it is; ask them only when you cannot tell", kept, CodeMountRoot, alias)
+	return fmt.Sprintf("What a person put there, copy out here: `mkdir -p %[1]s && cd %[2]s/%[3]s && cp -a --parents --backup=numbered <path> %[1]s/`, <path> without a leading /var/www/. That folder outlives the copy. Then delete it in the copy and tell the person where it is; ask them only when you cannot tell", kept, CodeMountRoot, alias)
 }
 
 // ChangeVersion identifies the Accepted version of a change in its repository.

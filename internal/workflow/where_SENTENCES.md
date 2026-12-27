@@ -7,7 +7,7 @@
 - WH-CHIEF — A Chief's project, which holds no part of the application, gets no bootstrap line and no repository-code line, however empty it reads. Breaks: every Chief turn is told to bootstrap an app in the Chief's own project.
 - WH-STANDUP — While the Mate's pooled stand-up runs, a line says since when and that work on the app waits for it in zerops_lease's acquire, and the empty project's bootstrap line gives way to it. Breaks: an ask during the stand-up bootstraps the app again or deploys a pool beside the stand-up.
 - WH-COUNTS — A working copy names one uncommitted file or unpushed commit in the singular and larger counts in the plural.
-- WH-ONLYHERE — A working copy's line names the first three files only it holds that git ignores, and once HQ took its work says they keep the copy both ways out, and where a person's file is copied first. Breaks: the copy stays after the merge and nobody who could free it hears why.
+- WH-ONLYHERE — A working copy's line names the first three files only it holds that git ignores, and once HQ took its work says they keep the copy, both ways out and where a person's file is copied first. Breaks: the copy stays after the merge and nobody who could free it hears why.
 - WH-DETACHED — A detached working copy's branch is named as detached, while a named branch keeps its name.
 - WH-UNREAD — A fact that was not read says not read with why, never clean, none or nothing. Breaks: a copy whose container did not answer reads clean and its unsaved work is released.
 - WH-STAGE — A stage's line says the name of the version it runs exactly as the platform holds it, and says when it runs none. Breaks: the agent rebuilds a stage that already runs its commit, or tests one that runs another branch.

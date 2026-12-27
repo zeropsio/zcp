@@ -34,31 +34,32 @@ const ignoredNamesShown = 3
 // folder: an entry they miss keeps its copy, and the project's zerops.yaml
 // names it (builtPaths).
 
-// toolNames are the files and folders an install or a tool writes, under a
-// name no person gives a folder of their own, wherever they stand.
+// toolNames are what an install or a tool writes wherever it stands, under a
+// name no person gives a folder of their own. Here and in the lists below a
+// folder ends in a slash: a file's name never covers a folder, nor the reverse.
 var toolNames = []string{
-	"node_modules", ".venv", "__pycache__",
-	".next", ".nuxt", ".output", ".svelte-kit", ".astro", ".vite", ".turbo", ".cache",
-	".angular", ".gradle", ".parcel-cache", ".pytest_cache", ".mypy_cache", ".ruff_cache",
-	".nyc_output", ".eslintcache", ".DS_Store", "next-env.d.ts",
+	"node_modules/", ".venv/", "__pycache__/",
+	".next/", ".nuxt/", ".output/", ".svelte-kit/", ".astro/", ".vite/", ".turbo/", ".cache/",
+	".angular/", ".gradle/", ".parcel-cache/", ".pytest_cache/", ".mypy_cache/", ".ruff_cache/",
+	".nyc_output/", ".eslintcache", ".DS_Store", "next-env.d.ts",
 	".pnp.cjs", ".pnp.loader.mjs",
 }
 
 // toolSuffixes end the files a compiler writes.
 var toolSuffixes = []string{".pyc", ".tsbuildinfo"}
 
-// projectFolders are what an install, a build or a run writes right beneath a
+// projectPaths are what an install, a build or a run writes right beneath a
 // project's own folder. Elsewhere the same word may be a person's folder
 // (uploads/build).
-var projectFolders = []string{
-	"vendor", "venv", "deps", "dist", "build", "out", "bin", "obj", "target", "_build", "coverage",
-	"public/build", "public/hot", "storage/framework", "storage/logs", "bootstrap/cache", "var/cache", "tmp/cache", "tmp/pids",
-	".yarn/cache", ".yarn/unplugged", ".yarn/install-state.gz", ".yarn/build-state.yml",
+var projectPaths = []string{
+	"vendor/", "venv/", "deps/", "dist/", "build/", "out/", "bin/", "obj/", "target/", "_build/", "coverage/",
+	"public/build/", "public/hot", "storage/framework/", "storage/logs/", "bootstrap/cache/", "var/cache/", "tmp/cache/", "tmp/pids/",
+	".yarn/cache/", ".yarn/unplugged/", ".yarn/install-state.gz", ".yarn/build-state.yml",
 }
 
 // topLogs are the log folders a run writes at a checkout's top, beside its
 // *.log files. A log anywhere else may be a person's upload.
-var topLogs = []string{"log", "logs"}
+var topLogs = []string{"log/", "logs/"}
 
 // manifests are the tracked files that make their folder a project's own.
 var manifests = []string{
@@ -264,19 +265,33 @@ func isEnvFile(p string) bool {
 // project, each ending in a slash; built and cached are builtPaths. In doubt
 // it says no.
 func madeAgain(entry string, projects, built, cached []string) bool {
-	p := strings.TrimSuffix(strings.Trim(entry, `"`), "/")
-	parts := strings.Split(p, "/")
-	switch {
-	case slices.Contains(built, p), !isEnvFile(p) && slices.ContainsFunc(cached, func(folder string) bool { return strings.HasPrefix(p+"/", folder+"/") }),
-		slices.ContainsFunc(parts, func(name string) bool { return slices.Contains(toolNames, name) }),
-		slices.ContainsFunc(toolSuffixes, func(suffix string) bool { return strings.HasSuffix(p, suffix) }),
-		len(parts) == 1 && strings.HasSuffix(p, ".log"),
-		slices.Contains(topLogs, parts[0]):
+	p := strings.Trim(entry, `"`)
+	bare := strings.TrimSuffix(p, "/")
+	if slices.Contains(built, bare) || writes(topLogs, p) || (!strings.Contains(p, "/") && strings.HasSuffix(p, ".log")) ||
+		(!isEnvFile(bare) && slices.ContainsFunc(cached, func(named string) bool { return strings.HasPrefix(bare+"/", named+"/") })) ||
+		slices.ContainsFunc(toolSuffixes, func(suffix string) bool { return strings.HasSuffix(p, suffix) }) {
 		return true
 	}
+	for at := 0; at < len(p); {
+		if writes(toolNames, p[at:]) {
+			return true
+		}
+		next := strings.Index(p[at:], "/")
+		if next < 0 {
+			break
+		}
+		at += next + 1
+	}
 	return slices.ContainsFunc(append([]string{""}, projects...), func(project string) bool {
-		inside, ok := strings.CutPrefix(p+"/", project)
-		return ok && slices.ContainsFunc(projectFolders, func(folder string) bool { return strings.HasPrefix(inside, folder+"/") })
+		inside, ok := strings.CutPrefix(p, project)
+		return ok && writes(projectPaths, inside)
+	})
+}
+
+// writes reports whether one of names is p, or a folder p is or stands in.
+func writes(names []string, p string) bool {
+	return slices.ContainsFunc(names, func(name string) bool {
+		return p == name || (strings.HasSuffix(name, "/") && strings.HasPrefix(p, name))
 	})
 }
 

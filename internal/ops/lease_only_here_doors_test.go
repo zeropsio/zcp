@@ -171,13 +171,14 @@ func TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout(t *testing.
 // TestLeaseRelease_LPMadeAgain_OnlyWhatAProgramMakesGoes is the whole rule for
 // what git ignores, one kind a row. A path that answers wrong belongs to one of
 // these kinds; a framework's own folder is declared, not added to a list.
-// witness: internal/ops/lease_only_here.go | len(parts) == 1 && strings.HasSuffix(p, ".log") → strings.HasSuffix(p, ".log")
-// witness: internal/ops/lease_only_here.go | slices.Contains(topLogs, parts[0]) → slices.ContainsFunc(parts, func(name string) bool { return slices.Contains(topLogs, name) })
-// witness: internal/ops/lease_only_here.go | strings.HasPrefix(inside, folder+"/") → strings.Contains("/"+inside, "/"+folder+"/")
+// witness: internal/ops/lease_only_here.go | (!strings.Contains(p, "/") && strings.HasSuffix(p, ".log")) → strings.HasSuffix(p, ".log")
+// witness: internal/ops/lease_only_here.go | writes(topLogs, p) || → writes(topLogs, p) || strings.Contains(p, "/logs/") ||
+// witness: internal/ops/lease_only_here.go | return ok && writes(projectPaths, inside) → return ok && (writes(projectPaths, inside) || writes(projectPaths, path.Base(bare)+"/"))
 // witness: internal/ops/lease_only_here.go | projects = append(projects, folder) → _ = folder
-// witness: internal/ops/lease_only_here.go | case slices.Contains(built, p), → case false,
-// witness: internal/ops/lease_only_here.go | ".pnp.cjs", → ".yarn", ".pnp.cjs",
-// witness: internal/ops/lease_only_here.go | strings.HasPrefix(p+"/", folder+"/") → p == folder
+// witness: internal/ops/lease_only_here.go | if slices.Contains(built, bare) || → if
+// witness: internal/ops/lease_only_here.go | ".pnp.cjs", → ".yarn/", ".pnp.cjs",
+// witness: internal/ops/lease_only_here.go | strings.HasPrefix(bare+"/", named+"/") → bare == named
+// witness: internal/ops/lease_only_here.go | return p == name || (strings.HasSuffix(name, "/") && strings.HasPrefix(p, name)) → return strings.HasPrefix(p+"/", strings.TrimSuffix(name, "/")+"/")
 // witness: internal/ops/lease_only_here.go | built = append(built, namedPaths(names)...) → cached = append(cached, namedPaths(names)...)
 func TestLeaseRelease_LPMadeAgain_OnlyWhatAProgramMakesGoes(t *testing.T) {
 	const goes, stays = true, false
@@ -201,6 +202,9 @@ func TestLeaseRelease_LPMadeAgain_OnlyWhatAProgramMakesGoes(t *testing.T) {
 		{"a log at its maker's place", goes, []string{"server.log", "log/", "logs/", "logs/app/today.txt", "storage/logs/laravel.log", "apps/shop/storage/logs/laravel.log"}},
 		{"a log elsewhere", stays, []string{"uploads/logs/diagnostic.log", "apps/api/server.log", "apps/api/logs/", "uploads/import.log"}},
 		{"a person's folder or file", stays, []string{"uploads/", "storage/app/", "public/uploads/", "data/", "dev.db", "notes.txt"}},
+		{"a person's folder under a made file's name", stays, []string{"public/hot/", "public/hot/portrait.jpg", "apps/shop/public/hot/", ".yarn/install-state.gz/", "photos/.eslintcache/", "photos/next-env.d.ts/", "photos.tsbuildinfo/", "holiday.log/"}},
+		{"a file under a made folder's name", stays, []string{"build", "bin", "log", "photos/.cache"}},
+		{"a file a tool writes", goes, []string{"public/hot", "apps/shop/public/hot", ".eslintcache", "apps/api/next-env.d.ts", ".pnp.cjs"}},
 		{"a person's file beside a tool's", stays, []string{".yarn/", ".yarn/patches/fix.patch"}},
 		{"a framework's folder not declared", stays, []string{".framework/", "apps/api/.framework/", "apps/shop/.generated/"}},
 		{"the same declared in zerops.yaml", goes, []string{".generated/", ".generated/types/", ".generated/a.txt", "apps/api/.server/"}},
@@ -220,9 +224,7 @@ func TestLeaseRelease_LPMadeAgain_OnlyWhatAProgramMakesGoes(t *testing.T) {
 				if !row.goes && (err == nil || !strings.HasSuffix(err.Error(), "git ignores: "+name)) {
 					t.Errorf("guard = %v, want it to name %s", err, name)
 				}
-				if err := os.Remove(filepath.Join(work, file)); err != nil {
-					t.Fatal(err)
-				}
+				gitIn(t, work, "clean", "-ffdxq")
 			})
 		}
 	}
@@ -286,6 +288,9 @@ func TestLeaseCheckoutHolds_LPLaneHolds_OneFolderAnswersForItself(t *testing.T) 
 // witness: internal/ops/lease_checkout.go | ". "+topology.KeepOut(alias)+". An env → ". Add it with git add -f. An env
 func TestKeepWorkHint_LPKeepOut_AnIgnoredFileNeverGoesToGit(t *testing.T) {
 	t.Parallel()
+	if !strings.Contains(topology.KeepOut("devpool-3"), "without a leading /var/www/") {
+		t.Error("the words send cp to a linked checkout's path on the copy's container, which zcp's has not")
+	}
 	hint := keepWorkHint(&topology.LeaseUnsaved{Files: []string{"!! dev.db"}, FileCount: 1, Ignored: 1}, true, "the container", "devpool-3")
 	if strings.Contains(hint, "git add") || !strings.Contains(hint, "/var/www/kept-files/devpool-3/") || !strings.Contains(hint, topology.IgnoredWaysOut) {
 		t.Errorf("hint = %q, want both ways out, the folder that outlives the copy and no git", hint)
