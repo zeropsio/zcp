@@ -1146,6 +1146,20 @@ func TestBuildAgentsMD_Container_PreviewPaneNamesMatesExactOrigins(t *testing.T)
 	}
 }
 
+// witness: internal/content/templates/agents_chief.md | **HQ** holds → **HQ** is the project with a service named `hq`:
+func TestBuildAgentsMD_TPHQ_ChiefUsesConfiguredHQ(t *testing.T) {
+	t.Parallel()
+	for _, rt := range []runtime.Info{{Chief: true}, {Chief: true, InContainer: true, ServiceName: "zcp", MateEnabled: true}} {
+		out, err := BuildAgentsMD(rt, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out, "project with a service named `hq`") {
+			t.Errorf("Chief identifies HQ by service name (MateEnabled=%t)", rt.MateEnabled)
+		}
+	}
+}
+
 // TestBuildAgentsMD_Chief pins org mode's managed section: the
 // Chief's guidance in place of the single-project develop and bootstrap
 // doctrine, which acts on its own empty project and only confuses it.
