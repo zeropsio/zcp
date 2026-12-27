@@ -52,12 +52,14 @@ const (
 )
 
 // BoxSetupResult.Status: whether sandboxes can be created — READY (a READY
-// base), PULLING (a base pull still running), FAILED (neither; Problems says
-// why).
+// base), PULLING (a base pull still running), NEEDS_PERSON (Zerops opens the
+// workspace only to a signed-in person; Problems says what they do), FAILED
+// (Problems says why).
 const (
-	BoxSetupReady   = "READY"
-	BoxSetupPulling = "PULLING"
-	BoxSetupFailed  = "FAILED"
+	BoxSetupReady       = "READY"
+	BoxSetupPulling     = "PULLING"
+	BoxSetupNeedsPerson = "NEEDS_PERSON"
+	BoxSetupFailed      = "FAILED"
 )
 
 // BoxDomainView.State.
@@ -292,6 +294,15 @@ func boxSetupFor(ctx context.Context, d BoxDeps, svc *platform.ServiceStack) Box
 	}
 	api := d.api(svc.ID)
 	waited, err := waitBoxReady(ctx, api, t)
+	if boxNeedsPerson(err) {
+		// Without the address the steps still set the Box up.
+		ingress, _ := boxIngressFor(ctx, d, svc.ID)
+		r.Status = BoxSetupNeedsPerson
+		r.Orchestrator = boxNotOpened(err)
+		r.problem(boxPersonProblem, boxPersonSteps(svc, ingress))
+		r.Next = boxPersonNext(host)
+		return r
+	}
 	if err != nil {
 		r.Status = BoxSetupFailed
 		r.Orchestrator = "not answering: " + boxErrText(err)
@@ -404,6 +415,45 @@ func boxStoppedFix(host string) string {
 	return fmt.Sprintf("zerops_manage action=start serviceHostname=%s, then %s", host, boxSetupCall(host))
 }
 
+const boxPersonProblem = "Zerops opens this Box's setup only to a signed-in person, not to zcp's token"
+
+// boxNeedsPerson reports a refusal that no retry and no role of the token
+// changes: the mint needs sudo mode, which a person enters with a password.
+func boxNeedsPerson(err error) bool {
+	var pe *platform.PlatformError
+	return errors.As(err, &pe) && pe.APICode == boxAPICodeNotInSudo
+}
+
+func boxNotOpened(err error) string { return "not opened to zcp: " + boxErrText(err) }
+
+// boxPersonSteps is what the person does at box.zerops.io to set the Box up
+// (done live 2026-12-27: a sandbox started after them).
+func boxPersonSteps(svc *platform.ServiceStack, ingress string) string {
+	steps := fmt.Sprintf("Ask the person to finish it in the browser: (1) open https://box.zerops.io/workspace/%s, sign in with their Zerops account and confirm it with their password; "+
+		"(2) in Images choose \"Pull the default image\" and wait until it is READY, about half a minute.", svc.ID)
+	const domain = " Only if sandbox ports need public URLs: "
+	switch {
+	case !svc.SubdomainAccess:
+		return steps + domain + "you call " + boxEnableCall(svc.Name) + ", then zerops_box action=status serviceHostname=" + svc.Name +
+			" names the address as subdomain.ingressHost; " + boxPersonDomain("that address")
+	case ingress == "":
+		return steps + domain + "zerops_box action=status serviceHostname=" + svc.Name +
+			" names the address as subdomain.ingressHost in a moment; " + boxPersonDomain("that address")
+	}
+	return steps + domain + boxPersonDomain(ingress)
+}
+
+func boxPersonDomain(address string) string {
+	return "(3) in Settings, Access, the person chooses \"Add a domain\", enters " + address + ", picks the form dash (dot is preselected) and adds it."
+}
+
+func boxPersonNext(host string) string {
+	return fmt.Sprintf("Give the person these steps. The Box runs and everything else in the project stands; only this setup is theirs. "+
+		"Do not ask them for another token and do not call %s: Zerops would refuse it again. "+
+		"Once they are done, the person creates sandboxes there in Sandboxes, New sandbox, and an app in the project creates them at http://%s:8080/api/rest/ with ${%s_ZBOX_WORKSPACE_API_KEY} wired by reference as its bearer (GET base-list there answers the baseDigest).",
+		boxSetupCall(host), host, host)
+}
+
 // boxReachProblem names why the workspace API could not be reached, with
 // its fix.
 func boxReachProblem(host string, err error) (string, string) {
@@ -418,9 +468,6 @@ func boxReachProblem(host string, err error) (string, string) {
 	case errors.As(err, &be) && be.Status == http.StatusUnauthorized:
 		return "zproxy refused zcp's access to the Box (401) even with a freshly minted one",
 			fmt.Sprintf("Call %s again; if it persists, ZBOX_WORKSPACE_API_KEY may have changed without a reload: reload the Box (zerops_manage action=reload serviceHostname=%s keeps running sandboxes), then %s", setup, host, setup)
-	case errors.As(err, &pe) && pe.APICode == boxAPICodeNotInSudo:
-		return "zcp's Zerops token is not in sudo mode, and Zerops opens a Box's API only to one that is (" + boxErrText(err) + ")",
-			"Ask the person to create a token with `sudo: true` and BasicUser or above on this project only, and to put it in the zcp service's sensitive variable ZCP_API_KEY; zcp then reads the project's secrets in clear. Then " + setup
 	case errors.As(err, &pe) && (pe.Code == platform.ErrPermissionDenied || pe.APICode == boxAPICodeNoPermission):
 		return "zcp's Zerops token may not open the Box's API: ui-access needs BasicUser or above on the project (" + boxErrText(err) + ")",
 			"Ask the person to give this zcp's token BasicUser or above on the project, then " + setup
@@ -735,7 +782,12 @@ func BoxStatus(ctx context.Context, d BoxDeps, hostname string) (BoxStatusResult
 		return r, nil
 	}
 	api := d.api(svc.ID)
-	if _, err := api.Ping(ctx); err != nil {
+	if _, err := api.Ping(ctx); boxNeedsPerson(err) {
+		r.Orchestrator = boxNotOpened(err)
+		r.problem(boxPersonProblem, boxPersonSteps(svc, r.Subdomain.IngressHost))
+		r.Next = "Whether the Box is set up already is visible only to the person at box.zerops.io. If it is not: " + boxPersonNext(host)
+		return r, nil
+	} else if err != nil {
 		r.Orchestrator = "not answering: " + boxErrText(err)
 		what, fix := boxReachProblem(host, err)
 		r.problem(what, fix)

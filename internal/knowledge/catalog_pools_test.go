@@ -130,7 +130,7 @@ func TestThemes_PoolsAndBox_PoolSection_FactsPresent(t *testing.T) {
 			"files written over SSH don't", "reset=true", "node-id-<n>.runtime.<pool>.zerops",
 		},
 		"Zerops Box": {
-			"ubuntu/zbox@1", "beta", "region prg1", "no base and no domain", "boxSetup", "zerops_box action=setup",
+			"ubuntu/zbox@1", "beta", "region prg1", "no base and no domain", "boxSetup", "zerops_box action=setup", "NEEDS_PERSON", "box.zerops.io",
 			"enableSubdomainAccess: true", "every resize", "PARKED", "without their memory", "never restarts a Box",
 			"ZBOX_WORKSPACE_API_KEY", "zerops_manage action=reload", "ZBOX_WORKSPACE_VOLUME_KEY", "cannot be changed",
 		},
