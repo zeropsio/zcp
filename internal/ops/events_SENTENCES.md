@@ -1,1 +1,2 @@
 - EV-NAME — A service's event history names an app version when its matching build process is available, so its head can be identified.
+- EV-START — A build that failed before it started sends the agent to zerops.yaml, never to a build container that exited. Breaks: the agent removes an environment key when a Git import has invalid YAML.

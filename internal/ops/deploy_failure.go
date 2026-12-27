@@ -43,6 +43,8 @@ type FailureInput struct {
 	// Phase is the lifecycle stage where the failure occurred. Required —
 	// the classifier scopes pattern matching by phase.
 	Phase DeployFailurePhase
+	// NothingBuilt is AppVersionEvent.FailedBeforeBuild.
+	NothingBuilt bool
 	// Strategy identifies the deploy mechanism (push-dev / push-git /
 	// manual). Used by credential-class signal matching — push-git auth
 	// failures look different from push-dev SSH failures.
@@ -174,10 +176,14 @@ func baselineForPhase(in FailureInput) *topology.DeployFailureClassification {
 		// platform-side hit at this layer typically means raw zcli push
 		// or another tool bypassed our gate. Name the trap explicitly
 		// instead of pointing the agent at buildCommands bisection.
-		if len(in.BuildLogs) > 0 {
+		switch {
+		case len(in.BuildLogs) > 0:
 			cls.SuggestedAction = "Read the build log tail (deploy response `buildLogs`, event `buildLogTail`): if it ends on the failing command's output, fix buildCommands or dependencies in zerops.yaml. " +
 				"If it ends without an error line, the platform gave no reason ZCP could read; a build container's caps are 8 GB RAM and 1 hour, the same for every runtime."
-		} else {
+		case in.NothingBuilt:
+			cls.LikelyCause = "The build failed before it started, so no build container ran and there is no build log."
+			cls.SuggestedAction = "Check that zerops.yaml is valid YAML and declares the setup this service builds, then deploy again."
+		default:
 			cls.SuggestedAction = "Build container exited before producing logs (typically <10s). The most common cause is a reserved key in run.envVariables — HOSTNAME, Path, or path — which crashes runtime-init before any build output. Remove that key from zerops.yaml run.envVariables. If those aren't present, re-check buildCommands syntax + manifests. See the develop-reserved-env-names atom for the full reserved-key set."
 		}
 		return cls

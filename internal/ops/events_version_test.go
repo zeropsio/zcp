@@ -3,10 +3,37 @@ package ops
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
+
+// witness: internal/platform/version_status.go | e.Build.PipelineFailed != nil && e.Build.PipelineStart == nil → e.Build.PipelineStart != nil
+func TestEvents_EVStart_ABuildThatNeverStartedBlamesNoContainer(t *testing.T) {
+	t.Parallel()
+	at := "2026-01-01T00:00:00Z"
+	// Sequences 1 and 3 of e2e/recordings/service-stack-app-version.json.
+	for source, build := range map[string]*platform.BuildInfo{
+		"GIT": {PipelineFailed: &at},
+		"CLI": {PipelineStart: &at, PipelineFailed: &at},
+	} {
+		client := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc", Name: "stage"}}).
+			WithServiceAppVersions("svc", []platform.AppVersionEvent{{ID: "v1", ServiceStackID: "svc", Source: source, Created: at,
+				Status: platform.BuildStatusBuildFailed.Status(), Build: build}}).
+			WithLogAccess(&platform.LogAccess{})
+		result, err := Events(t.Context(), client, platform.NewMockLogFetcher(), "project", "stage", 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		event := result.Events[0]
+		started := source == "CLI"
+		if strings.Contains(event.FailureCause, "before it started") == started ||
+			strings.Contains(event.SuggestedAction, "run.envVariables") != started {
+			t.Errorf("%s: cause %q, advice %q", source, event.FailureCause, event.SuggestedAction)
+		}
+	}
+}
 
 // witness: internal/ops/events.go | appVersionCandidates[i].Name = names[appVersionCandidates[i].ID] → appVersionCandidates[i].Name = names[""]
 func TestEvents_EVName_ServiceVersionsNameTheirHeads(t *testing.T) {

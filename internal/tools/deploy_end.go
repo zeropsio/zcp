@@ -125,7 +125,7 @@ func (d KeptCallDeps) tellFailedEnd(ctx context.Context, result *ops.DeployResul
 	}
 	if phase != "" || cause.ZeropsProcess != "" {
 		result.FailureClassification = ops.ClassifyDeployFailure(ops.FailureInput{
-			Phase: ops.DeployFailurePhase(phase), BuildLogs: logs, RuntimeLogs: result.RuntimeLogs, ConfigFile: configFile,
+			Phase: ops.DeployFailurePhase(phase), NothingBuilt: version.FailedBeforeBuild(), BuildLogs: logs, RuntimeLogs: result.RuntimeLogs, ConfigFile: configFile,
 			ZeropsProcess: cause.ZeropsProcess,
 		})
 		cause.Classified = result.FailureClassification

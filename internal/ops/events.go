@@ -363,8 +363,9 @@ func classifyFailedVersion(ctx context.Context, client platform.Client, fetcher 
 	logs, tail := FetchBuildLogTail(ctx, client, fetcher, projectID, av, 200, buildLogTailLines)
 	te.BuildLogTail = tail
 	cls := ClassifyDeployFailure(FailureInput{
-		Phase:     DeployFailurePhase(av.Status.FailedPhase()),
-		BuildLogs: logs, ZeropsProcess: zeropsProcess,
+		Phase:        DeployFailurePhase(av.Status.FailedPhase()),
+		NothingBuilt: av.FailedBeforeBuild(),
+		BuildLogs:    logs, ZeropsProcess: zeropsProcess,
 	})
 	if cls == nil {
 		return

@@ -111,8 +111,9 @@ func LatestFailedAppVersionContext(
 			return nil, err
 		}
 		cls := ClassifyDeployFailure(FailureInput{
-			Phase:     DeployFailurePhase(av.Status.FailedPhase()),
-			BuildLogs: buildLogs, ZeropsProcess: ZeropsFailedVersion(processes, av.ID),
+			Phase:        DeployFailurePhase(av.Status.FailedPhase()),
+			NothingBuilt: av.FailedBeforeBuild(),
+			BuildLogs:    buildLogs, ZeropsProcess: ZeropsFailedVersion(processes, av.ID),
 		})
 		if cls == nil {
 			continue

@@ -159,6 +159,13 @@ func (e *AppVersionEvent) FailedPhase() VersionPhase {
 	}
 }
 
+// FailedBeforeBuild reports a version that failed with no build container, as a
+// Git import does if its zerops.yaml is not YAML.
+func (e *AppVersionEvent) FailedBeforeBuild() bool {
+	return e.Status.Is(BuildStatusValidationFailed) ||
+		e.Status.Is(BuildStatusBuildFailed) && e.Build != nil && e.Build.PipelineFailed != nil && e.Build.PipelineStart == nil
+}
+
 // Known reports whether the status is a word of the list.
 func (s VersionStatus) Known() bool { return s.word != VersionWordUnknown }
 
