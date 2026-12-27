@@ -1,11 +1,12 @@
 package bundle
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -271,46 +272,82 @@ func composeLaunchTags(sourceProjectID string, additional []string) []string {
 	return tags
 }
 
-// computeSourceSnapshotMulti produces a deterministic digest of source
-// state for the immutability guard (P-LP-3) across N promoted runtimes.
-// Per-runtime SHA + zerops.yaml body fold into stable composite
-// digests; multi-runtime drift on any single runtime trips the guard. The
-// name a runtime gets in production is the caller's choice, no source state.
-func computeSourceSnapshotMulti(inputs LaunchBundleInputs) SourceSnapshot {
-	gitLines := make([]string, 0, len(inputs.Runtimes))
-	yamlLines := make([]string, 0, len(inputs.Runtimes))
-	svcLines := make([]string, 0, len(inputs.Runtimes)+len(inputs.ManagedServices))
-	for _, r := range inputs.Runtimes {
+type SourceReview uint8
+
+const (
+	SourceUnreviewed SourceReview = iota
+	SourceUnchanged
+	SourceChanged
+)
+
+// CompareSource distinguishes a direct launch or a cleared review from a match.
+func (b *LaunchBundle) CompareSource(baseline SourceSnapshot) SourceReview {
+	switch baseline {
+	case SourceSnapshot{}:
+		return SourceUnreviewed
+	case b.SourceSnapshot:
+		return SourceUnchanged
+	default:
+		return SourceChanged
+	}
+}
+
+// sourceSnapshot records the source before launch applies production choices.
+// Sorting copies keeps discovery order out of the comparison and import order intact.
+func (in LaunchBundleInputs) sourceSnapshot() (SourceSnapshot, error) {
+	var gitLines, yamlLines, services []string
+	for _, r := range in.Runtimes {
 		gitLines = append(gitLines, r.SourceName+":"+r.GitCommitSHA)
 		yamlLines = append(yamlLines, r.SourceName+":"+sha256Hex(r.ZeropsYAMLBody))
-		svcLines = append(svcLines, r.SourceName+":"+r.ServiceType)
+
+		// Commit and file have their own digests. The caller chooses the
+		// production name, setup and container counts.
+		r.GitCommitSHA, r.ZeropsYAMLBody = "", ""
+		r.ProdHostname, r.SetupName, r.SetupProvenance = "", "", ""
+		r.MinContainers, r.MaxContainers = 0, 0
+		r.RepoURL = topology.CanonicalRepoURL(r.RepoURL)
+		r.ServiceEnvs = orderedLaunchEnvs(r.ServiceEnvs)
+		row, err := snapshotRow(r)
+		if err != nil {
+			return SourceSnapshot{}, fmt.Errorf("snapshot runtime %q: %w", r.SourceName, err)
+		}
+		services = append(services, row)
 	}
-	for _, m := range inputs.ManagedServices {
-		svcLines = append(svcLines, m.Hostname+":"+m.Type)
+	for _, m := range in.ManagedServices {
+		row, err := snapshotRow(m)
+		if err != nil {
+			return SourceSnapshot{}, fmt.Errorf("snapshot service %q: %w", m.Hostname, err)
+		}
+		services = append(services, row)
 	}
-	sort.Strings(gitLines)
-	sort.Strings(yamlLines)
-	sort.Strings(svcLines)
+	project, err := snapshotRow(orderedLaunchEnvs(in.ProjectEnvs))
+	if err != nil {
+		return SourceSnapshot{}, fmt.Errorf("snapshot project variables: %w", err)
+	}
+	slices.Sort(gitLines)
+	slices.Sort(yamlLines)
+	slices.Sort(services)
 	return SourceSnapshot{
 		GitCommitSHA:      sha256Hex(strings.Join(gitLines, "\n")),
 		ZeropsYAMLSHA256:  sha256Hex(strings.Join(yamlLines, "\n")),
-		ProjectEnvsDigest: hashProjectEnvs(inputs.ProjectEnvs),
-		ServiceListDigest: sha256Hex(strings.Join(svcLines, "\n")),
-	}
+		ProjectEnvsDigest: sha256Hex(project),
+		ServiceListDigest: sha256Hex(strings.Join(services, "\n")),
+	}, nil
+}
+
+// snapshotRow is v in full, so a field added to it later is compared too.
+func snapshotRow(v any) (string, error) {
+	row, err := json.Marshal(v)
+	return string(row), err
+}
+
+func orderedLaunchEnvs(envs []ProjectEnvVar) []ProjectEnvVar {
+	ordered := append([]ProjectEnvVar{}, envs...)
+	slices.SortStableFunc(ordered, func(a, b ProjectEnvVar) int { return cmp.Compare(a.Key, b.Key) })
+	return ordered
 }
 
 func sha256Hex(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
-}
-
-// hashProjectEnvs returns sha256 over sorted "key=value\n" lines.
-// Stable across runs with identical inputs.
-func hashProjectEnvs(envs []ProjectEnvVar) string {
-	pairs := make([]string, 0, len(envs))
-	for _, e := range envs {
-		pairs = append(pairs, e.Key+"="+e.Value)
-	}
-	sort.Strings(pairs)
-	return sha256Hex(strings.Join(pairs, "\n"))
 }

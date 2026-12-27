@@ -11,3 +11,7 @@
 - LS-NAMED-STAGE — A launch that names one of several stages of a part makes production from that stage: its type, its variables, its scale and its name. Breaks: production runs one stage's code on the service of another.
 - LS-NAMED-STAGE-SETUP — A launch of a pair with several stages builds the launched stage's own setup, not the one an earlier launch of another stage recorded. Breaks: the app's production builds and runs its jobs.
 - LS-STAGE-GONE — A launch of a stage that zcp's record names and the project does not run says so and is not ready to launch. Breaks: the person confirms a production that fails only once it is being made.
+- LS-DRIFT — If a project variable changes sensitivity after review, launch refuses before it mints or stages a token or creates production. Breaks: production receives a value that the review withheld or a placeholder for a value the app needs.
+- LS-SERVICE-VALUE — If someone edits a service variable while launch opens a given project, launch refuses before it writes there. Breaks: the project receives a value that nobody reviewed.
+- LS-FALLBACK — If Zerops refuses to mint the launch token, a manual retry still checks the reviewed source. Breaks: while the person gets a token, an edit reaches production without review.
+- LS-AGAIN — If a given project refused an import, the next preview records the source again. Breaks: the retry imports an edit made after that preview.

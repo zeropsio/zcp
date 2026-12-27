@@ -51,6 +51,19 @@ const productionDefaultLocation = "eu-central"
 // case into a structured blocker.
 const legacyDefaultSetupName = "prod"
 
+func (in LaunchBundleInputs) checkProjectsAndRuntimes() error {
+	if in.TargetProjectName == "" {
+		return fmt.Errorf("launch bundle: TargetProjectName required")
+	}
+	if in.SourceProjectID == "" {
+		return fmt.Errorf("launch bundle: SourceProjectID required (audit + immutability guard)")
+	}
+	if len(in.Runtimes) == 0 {
+		return fmt.Errorf("launch bundle: at least one runtime required (Runtimes is empty)")
+	}
+	return refuseNonRuntimeLaunchRuntimes(in.Runtimes)
+}
+
 // BuildLaunch composes the production import yaml. Variant on inputs
 // selects between launch-new (full project block — feeds
 // PostClientProjectImport) and launch-existing (services-only yaml —
@@ -77,24 +90,16 @@ const legacyDefaultSetupName = "prod"
 //     for VariantLaunchExisting).
 //  7. Marshal yaml + add preprocessor header.
 //  8. Schema-validate; surface errors on bundle.
-//  9. Compute SourceSnapshot hashes (P-LP-3) over the first runtime's
-//     git SHA + the merged zerops.yaml body digest (multi-runtime
-//     SourceSnapshot reshape lands in a follow-up).
 func BuildLaunch(
 	inputs LaunchBundleInputs,
 	classifications map[string]topology.SecretClassification,
 ) (*LaunchBundle, error) {
-	if inputs.TargetProjectName == "" {
-		return nil, fmt.Errorf("launch bundle: TargetProjectName required")
-	}
-	if inputs.SourceProjectID == "" {
-		return nil, fmt.Errorf("launch bundle: SourceProjectID required (audit + immutability guard)")
-	}
-	if len(inputs.Runtimes) == 0 {
-		return nil, fmt.Errorf("launch bundle: at least one runtime required (Runtimes is empty)")
-	}
-	if err := refuseNonRuntimeLaunchRuntimes(inputs.Runtimes); err != nil {
+	if err := inputs.checkProjectsAndRuntimes(); err != nil {
 		return nil, err
+	}
+	snapshot, err := inputs.sourceSnapshot()
+	if err != nil {
+		return nil, fmt.Errorf("launch bundle: %w", err)
 	}
 	managedServices, poolsAndBoxes := splitNotCarriedServices(inputs.ManagedServices)
 	inputs.ManagedServices = managedServices
@@ -150,6 +155,7 @@ func BuildLaunch(
 	bundle := &LaunchBundle{
 		TargetProjectName: inputs.TargetProjectName,
 		SourceProjectID:   inputs.SourceProjectID,
+		SourceSnapshot:    snapshot,
 		Classifications:   classifications,
 		Boxes:             carry.boxes,
 	}
@@ -267,7 +273,6 @@ func BuildLaunch(
 		bundle.Errors = errs
 	}
 
-	bundle.SourceSnapshot = computeSourceSnapshotMulti(inputs)
 	return bundle, nil
 }
 

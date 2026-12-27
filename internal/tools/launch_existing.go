@@ -130,6 +130,7 @@ func executeExistingProjectMutation(
 	input WorkflowInput,
 	sourceEnvs []platform.ProjectEnvVar,
 	classifications map[string]topology.SecretClassification,
+	existing *launchState,
 	corpus []workflow.KnowledgeAtom,
 	stateDir string,
 	launchID string,
@@ -235,6 +236,10 @@ func executeExistingProjectMutation(
 		blocker := bundleComposeBlocker(err)
 		return launchFailedResponse(corpus, blocker.Category, blocker.ID, blocker.Message)
 	}
+	// Compare the full source before a skip removes a service from the import.
+	if drift := launchSourceDriftResponse(corpus, existing, launchBundle); drift != nil {
+		return drift
+	}
 	if len(launchBundle.Errors) > 0 {
 		_ = appendAuditLog(stateDir, launchAuditEntry{
 			LaunchID:          launchID,
@@ -336,9 +341,8 @@ func executeExistingProjectMutation(
 	// 5. Per-env mutation — apply classifications to composer envs and
 	// drive CreateProjectEnv per emission. Extracted to keep this
 	// function under the maintainability-index ceiling.
-	composerEnvs := bundleProjectEnvsFromSource(sourceEnvs)
 	emitWarnings, createdEnvs, stopped, envErr := mutateProjectEnvs(
-		ctx, target, stateDir, launchID, sourceProjectID, input, composerEnvs, classifications,
+		ctx, target, stateDir, launchID, sourceProjectID, input, bundleInputs.ProjectEnvs, classifications,
 	)
 	if envErr != nil {
 		return endLaunchWithNothingImported(ctx, corpus, sourceClient, target, stateDir, state, createdEnvs, stopped, envErr)

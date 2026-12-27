@@ -196,18 +196,25 @@ type stagedToken struct {
 	on      string
 }
 
-func abortDelegatedMint(stateDir, launchID, sourceProjectID, targetProjectName, reason, mintedName string, staged stagedToken) {
-	_ = writeLaunchState(stateDir, &launchState{
-		LaunchID:              launchID,
-		SourceProjectID:       sourceProjectID,
-		TargetProjectName:     targetProjectName,
-		TargetServiceHostname: staged.runtime,
-		TokenStagedOn:         tokenStagedOnField(staged.runtime, staged.on),
-		Status:                topology.LaunchStatusFailed,
-		TokenAcquisition:      tokenAcquisitionDelegated,
-		MintedTokenName:       mintedName,
-		LastError:             reason,
-	})
+func delegatedLaunchState(launchID string, launch *ops.LaunchBundle, mintedName string) *launchState {
+	return &launchState{
+		LaunchID:          launchID,
+		SourceProjectID:   launch.SourceProjectID,
+		TargetProjectName: launch.TargetProjectName,
+		SourceSnapshot:    launch.SourceSnapshot,
+		Status:            topology.LaunchStatusLaunching,
+		TokenAcquisition:  tokenAcquisitionDelegated,
+		MintedTokenName:   mintedName,
+	}
+}
+
+func abortDelegatedMint(stateDir, launchID string, launch *ops.LaunchBundle, reason, mintedName string, staged stagedToken) {
+	state := delegatedLaunchState(launchID, launch, mintedName)
+	state.Status = topology.LaunchStatusFailed
+	state.TargetServiceHostname = staged.runtime
+	state.TokenStagedOn = tokenStagedOnField(staged.runtime, staged.on)
+	state.LastError = reason
+	_ = writeLaunchState(stateDir, state)
 }
 
 // resolveDelegatedLaunchToken runs the §4.4 acquisition sequence for the
@@ -239,6 +246,7 @@ func resolveDelegatedLaunchToken(
 	bundleInputs ops.LaunchBundleInputs,
 	resolved []resolvedLaunchRuntime,
 	rt runtime.Info,
+	existing *launchState,
 ) (token string, mintedName string, resp *mcp.CallToolResult) {
 	auditReject := func(reason string) {
 		_ = appendAuditLog(stateDir, launchAuditEntry{
@@ -279,6 +287,7 @@ func resolveDelegatedLaunchToken(
 		} else {
 			auditReject("delegated mint: no usable delegation")
 		}
+		rememberLaunchReview(stateDir, launchID, existing, launchBundle, primaryRuntime, rt)
 		sourceCtx := gatherLaunchSourceContext(ctx, client, sourceProjectID, stateDir, rt)
 		return "", "", delegationUnavailableResponse(corpus, input, sourceEnvs, sourceCtx, launchBundle, bundleInputs, resolved, stateDir, listErr != nil)
 	}
@@ -292,14 +301,7 @@ func resolveDelegatedLaunchToken(
 	// also carries the forensic trail (acquisition + requested name)
 	// forward if the process dies between minting and the later full
 	// state write in executeLaunchMutation.
-	preMint := &launchState{
-		LaunchID:          launchID,
-		SourceProjectID:   sourceProjectID,
-		TargetProjectName: input.ProductionProjectName,
-		Status:            topology.LaunchStatusLaunching,
-		TokenAcquisition:  tokenAcquisitionDelegated,
-		MintedTokenName:   mintedName,
-	}
+	preMint := delegatedLaunchState(launchID, launchBundle, mintedName)
 	if err := writeLaunchState(stateDir, preMint); err != nil {
 		auditReject("write pre-mint launch state: " + err.Error())
 		return "", "", launchFailedResponse(corpus, topology.BlockerCategoryOther,
@@ -315,7 +317,7 @@ func resolveDelegatedLaunchToken(
 			// Race: usable at list-time, consumed by the time the mint
 			// landed. Nothing was created by THIS call — unblock
 			// retries and fall back to the manual path (D-6).
-			abortDelegatedMint(stateDir, launchID, sourceProjectID, input.ProductionProjectName,
+			abortDelegatedMint(stateDir, launchID, launchBundle,
 				"delegated mint: no usable delegation (race)", "", stagedToken{})
 			auditReject("delegated mint: no usable delegation (race)")
 			sourceCtx := gatherLaunchSourceContext(ctx, client, sourceProjectID, stateDir, rt)
@@ -324,13 +326,13 @@ func resolveDelegatedLaunchToken(
 		// Indeterminate: never serialize the raw SDK error body into the
 		// response — stderr only.
 		fmt.Fprintf(os.Stderr, "zcp: delegated mint indeterminate error (requested name %q): %v\n", mintedName, mintErr)
-		abortDelegatedMint(stateDir, launchID, sourceProjectID, input.ProductionProjectName,
+		abortDelegatedMint(stateDir, launchID, launchBundle,
 			"delegated mint: indeterminate error", mintedName, stagedToken{})
 		auditReject("delegated mint: indeterminate error")
 		return "", "", delegationMintIndeterminateResponse(corpus, mintedName)
 	}
 	if minted.Token == "" {
-		abortDelegatedMint(stateDir, launchID, sourceProjectID, input.ProductionProjectName,
+		abortDelegatedMint(stateDir, launchID, launchBundle,
 			"delegated mint returned an empty token", mintedName, stagedToken{})
 		auditReject("delegated mint returned an empty token")
 		return "", "", launchFailedResponse(corpus, topology.BlockerCategoryAuth, "delegation-consumed",

@@ -389,32 +389,24 @@ func handleLaunchProduction(
 		}
 	}
 
-	// P-LP-3 active compare gate: try to compute the current
-	// SourceSnapshot from live source state so it can be persisted at
-	// ready-to-launch (baseline) AND compared at launching (drift). The
-	// snapshot is the immutability anchor; without it, the workflow has
-	// no signal to detect mid-flight source mutations or state tampering.
-	//
-	// Soft-read at ready-to-launch: a DETERMINISTIC source prerequisite
-	// (missing setup:prod, no remote, no zerops.yaml) is surfaced as its
-	// blocker BEFORE the launch token is acquired (B6 — it carries the
-	// derived setup proposal). A TRANSIENT read failure (SSH outage) still
-	// falls through to ready-to-launch so the scope + classification summary
-	// stays visible (resilience). Baseline persistence is skipped whenever the
-	// bundle did not compose; drift detection only engages with a valid baseline.
-	//
-	// Hard-read at launching: the existing executeLaunchMutation gate
-	// re-runs readAndValidateSourceState and surfaces source-control
-	// blockers; nothing here changes that — current still calls it.
-	var current ops.SourceSnapshot
-	var haveCurrent bool
+	// hasAnyExistingInput accepts a partial pair (one of the two fields
+	// set) so the incomplete-pair refusal below can fire BEFORE any
+	// delegation call — a confirmLaunch=true request carrying only one
+	// existing-project field would otherwise silently fall through to
+	// new-project delegated creation (token-delegation spec §4.2).
+	hasAnyExistingInput := input.ExistingProjectID != "" || input.ExistingProdToken != ""
+	hasExistingPair := input.ExistingProjectID != "" && input.ExistingProdToken != ""
+	publishing := input.LaunchKey != "" || input.ConfirmLaunch.Bool() || hasExistingPair
+
+	// Only the preview may tolerate a transient read failure. Each publish
+	// path checks the source of the bundle it will send.
 	var readyBundle *ops.LaunchBundle
 	var readyBundleInputs ops.LaunchBundleInputs
 	// readyComposeErr is the composer's refusal of the bundle publish would
 	// build (P-LP-19): ready-to-launch answers it before any key is asked.
 	var readyComposeErr error
 	resolvedForBaseline := resolveLaunchRuntimes(stateDir, input)
-	if len(resolvedForBaseline) > 0 {
+	if !publishing && len(resolvedForBaseline) > 0 {
 		_, transientRead, sourceBlocker := readAndValidateSourceState(ctx, client, sshDeployer, rt, corpus, input, projectID, stateDir, launchID, false)
 		// B6: a DETERMINISTIC source prerequisite (missing setup:prod block —
 		// the response carries the derived proposal — or missing zerops.yaml /
@@ -460,8 +452,6 @@ func handleLaunchProduction(
 				if composeErr == nil {
 					b, bundleErr := ops.BuildLaunchBundle(bundleInputs, classifications)
 					if bundleErr == nil {
-						current = b.SourceSnapshot
-						haveCurrent = true
 						readyBundle = b
 						readyBundleInputs = bundleInputs
 					}
@@ -472,15 +462,6 @@ func handleLaunchProduction(
 			}
 		}
 	}
-
-	// hasAnyExistingInput accepts a partial pair (one of the two fields
-	// set) so the incomplete-pair refusal below can fire BEFORE any
-	// delegation call — a confirmLaunch=true request carrying only one
-	// existing-project field would otherwise silently fall through to
-	// new-project delegated creation (token-delegation spec §4.2).
-	hasAnyExistingInput := input.ExistingProjectID != "" || input.ExistingProdToken != ""
-	hasExistingPair := input.ExistingProjectID != "" && input.ExistingProdToken != ""
-	publishing := input.LaunchKey != "" || input.ConfirmLaunch.Bool() || hasExistingPair
 
 	// Reject an incomplete existing-project pair: both fields are
 	// required together, so a lone existingProjectId or existingProdToken
@@ -506,15 +487,6 @@ func handleLaunchProduction(
 		), WithRecoveryStatus()), nil, nil
 	}
 
-	// Drift gate: when a prior ready-to-launch transition persisted a
-	// baseline and the user is now publishing (either path), recompute
-	// current and refuse on mismatch. The existing state file is
-	// preserved on refusal so operators can inspect the drift.
-	var zeroSnapshot ops.SourceSnapshot
-	if haveCurrent && publishing && existing != nil && existing.SourceSnapshot != zeroSnapshot && existing.SourceSnapshot != current {
-		return launchSourceDriftResponse(corpus, existing.SourceSnapshot, current), nil, nil
-	}
-
 	if !publishing {
 		// Nothing here asks for a key before a refusal that is certain
 		// (spec-workflows.md §10.3 P-LP-19), and no baseline is written for
@@ -535,31 +507,8 @@ func handleLaunchProduction(
 			return launchSourceControlRequiredResponse(input, sourceContext,
 				[]topology.Blocker{bundleComposeBlocker(readyComposeErr)}), nil, nil
 		}
-		// Persist the ready-to-launch baseline on first transition when
-		// the source state was readable. Idempotent: subsequent calls
-		// without publish credentials reuse the existing baseline rather
-		// than refreshing it (baseline is fixed at the moment of
-		// classification completion; user must abandon + re-start to
-		// refresh).
-		if haveCurrent && existing == nil {
-			// The baseline records the runtime the launch promotes and the
-			// service its token will be staged on, so a reset after a cut
-			// publish deletes the token where it lands (§10 P-LP-17).
-			runtimeHost, tokenHost := input.TargetService, input.TargetService
-			if len(resolvedForBaseline) > 0 {
-				first := firstResolvedRuntime(resolvedForBaseline)
-				runtimeHost, tokenHost = launchRuntimeHost(first), launchTokenHost(first, rt)
-			}
-			_ = writeLaunchState(stateDir, &launchState{
-				LaunchID:              launchID,
-				SourceProjectID:       projectID,
-				TargetProjectName:     input.ProductionProjectName,
-				TargetServiceHostname: runtimeHost,
-				TokenStagedOn:         tokenStagedOnField(runtimeHost, tokenHost),
-				SourceSnapshot:        current,
-				Classifications:       classifications,
-				Status:                topology.LaunchStatusReadyToLaunch,
-			})
+		if readyBundle != nil {
+			rememberLaunchReview(stateDir, launchID, existing, readyBundle, firstResolvedRuntime(resolvedForBaseline), rt)
 		}
 		evidenceSources := make([]readinessEvidenceSource, 0, len(resolvedForBaseline))
 		for _, r := range resolvedForBaseline {
@@ -592,12 +541,12 @@ func handleLaunchProduction(
 	// Existing-project mutation path takes priority — the user has
 	// explicitly identified the target project via ExistingProjectID.
 	if hasExistingPair {
-		return executeExistingProjectMutation(ctx, projectID, client, sshDeployer, rt, input, sourceEnvs, classifications, corpus, stateDir, launchID, apiHost), nil, nil
+		return executeExistingProjectMutation(ctx, projectID, client, sshDeployer, rt, input, sourceEnvs, classifications, existing, corpus, stateDir, launchID, apiHost), nil, nil
 	}
 
 	// Mutation pipeline (new-project path) — LaunchKey or ConfirmLaunch
-	// supplied, no existing target, baseline matches current.
-	return executeLaunchMutation(ctx, projectID, client, sshDeployer, rt, input, sourceEnvs, classifications, corpus, stateDir, launchID, apiHost)
+	// supplied, no existing target.
+	return executeLaunchMutation(ctx, projectID, client, sshDeployer, rt, input, sourceEnvs, classifications, existing, corpus, stateDir, launchID, apiHost)
 }
 
 // launchInProgressResponse refuses a call while another holds the launch.
@@ -737,17 +686,32 @@ func launchMaybeCreatedResponse(state *launchState, unidentified []string) *mcp.
 	), WithRecoveryStatus())
 }
 
-// launchSourceDriftResponse builds the structured refusal response
-// for the P-LP-3 active-compare gate. The response carries:
-//   - status="failed"
-//   - blocker carrying the structured "source-drift" identifier
-//   - both baseline + current snapshots so the agent can diff and
-//     decide whether to abandon the ready-to-launch (re-classify
-//     against new source) or revert source to match baseline.
-//
-// State file is NOT modified by this response — caller preserves the
-// existing baseline so operators can inspect the drift after the fact.
-func launchSourceDriftResponse(corpus []workflow.KnowledgeAtom, baseline, current ops.SourceSnapshot) *mcp.CallToolResult {
+// A refused import can leave a launch record without a review. The first
+// complete preview sets the baseline, which later previews keep until reset.
+func rememberLaunchReview(stateDir, launchID string, existing *launchState, launch *ops.LaunchBundle, first resolvedLaunchRuntime, rt runtime.Info) {
+	if existing == nil {
+		host := launchRuntimeHost(first)
+		existing = &launchState{
+			LaunchID:              launchID,
+			SourceProjectID:       launch.SourceProjectID,
+			TargetProjectName:     launch.TargetProjectName,
+			TargetServiceHostname: host,
+			TokenStagedOn:         tokenStagedOnField(host, launchTokenHost(first, rt)),
+			Classifications:       launch.Classifications,
+			Status:                topology.LaunchStatusReadyToLaunch,
+		}
+	}
+	if launch.CompareSource(existing.SourceSnapshot) == bundle.SourceUnreviewed {
+		existing.SourceSnapshot = launch.SourceSnapshot
+		_ = writeLaunchState(stateDir, existing)
+	}
+}
+
+func launchSourceDriftResponse(corpus []workflow.KnowledgeAtom, existing *launchState, launch *ops.LaunchBundle) *mcp.CallToolResult {
+	if existing == nil || launch.CompareSource(existing.SourceSnapshot) != bundle.SourceChanged {
+		return nil
+	}
+	baseline, current := existing.SourceSnapshot, launch.SourceSnapshot
 	msg := fmt.Sprintf(
 		"Source state changed since the ready-to-launch baseline was captured. "+
 			"Refusing publish to protect the immutability gate.\n"+
@@ -888,6 +852,7 @@ func executeLaunchMutation(
 	input WorkflowInput,
 	sourceEnvs []platform.ProjectEnvVar,
 	classifications map[string]topology.SecretClassification,
+	existing *launchState,
 	corpus []workflow.KnowledgeAtom,
 	stateDir string,
 	launchID string,
@@ -992,6 +957,9 @@ func executeLaunchMutation(
 		blocker := bundleComposeBlocker(err)
 		return launchFailedResponse(corpus, blocker.Category, blocker.ID, blocker.Message), nil, nil
 	}
+	if drift := launchSourceDriftResponse(corpus, existing, launchBundle); drift != nil {
+		return drift, nil, nil
+	}
 	launchBundle.Warnings = append(launchBundle.Warnings, composeWarnings...)
 	if len(launchBundle.Errors) > 0 {
 		_ = appendAuditLog(stateDir, launchAuditEntry{
@@ -1019,7 +987,7 @@ func executeLaunchMutation(
 	if launchToken == "" {
 		resolvedToken, resolvedMintedName, delegatedResp := resolveDelegatedLaunchToken(
 			ctx, client, sourceProjectID, corpus, input, stateDir, launchID, primaryRuntime,
-			sourceEnvs, launchBundle, bundleInputs, resolved, rt,
+			sourceEnvs, launchBundle, bundleInputs, resolved, rt, existing,
 		)
 		if delegatedResp != nil {
 			return delegatedResp, nil, nil
@@ -1063,7 +1031,7 @@ func executeLaunchMutation(
 			// client rejects the value — D-7 consumed-delegation narrative
 			// applies (NOT the generic launchFailedAuthResponse, which
 			// assumes a user-held token the user can just fix).
-			abortDelegatedMint(stateDir, launchID, sourceProjectID, input.ProductionProjectName,
+			abortDelegatedMint(stateDir, launchID, launchBundle,
 				"delegated admin client construction failed", mintedName, stagedToken{})
 			_ = appendAuditLog(stateDir, launchAuditEntry{
 				LaunchID:          launchID,
@@ -1104,7 +1072,7 @@ func executeLaunchMutation(
 			ErrorMessage:      "stage launch token: " + stageErr.Error(),
 		})
 		if mintedName != "" {
-			abortDelegatedMint(stateDir, launchID, sourceProjectID, input.ProductionProjectName,
+			abortDelegatedMint(stateDir, launchID, launchBundle,
 				"staging the delegated token was not confirmed", mintedName, stagedToken{runtime: runtimeHost, on: stagedOn})
 		}
 		return launchFailedResponse(corpus, topology.BlockerCategoryOther,

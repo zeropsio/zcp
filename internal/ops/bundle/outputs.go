@@ -67,17 +67,11 @@ type LaunchBundle struct {
 // invoking ProjectAdminClient.CreateAndImportProject; if any field
 // changed, publish is rejected with a `source-drift` blocker.
 type SourceSnapshot struct {
-	// GitCommitSHA is the source repo's HEAD commit when the bundle
-	// was composed.
-	GitCommitSHA string `json:"gitCommitSha,omitempty"`
-	// ZeropsYAMLSHA256 is sha256 of the source zerops.yaml body
-	// (including the appended setup: prod block as committed).
+	// Each source runtime contributes its name and commit or file digest.
+	GitCommitSHA     string `json:"gitCommitSha,omitempty"`
 	ZeropsYAMLSHA256 string `json:"zeropsYamlSha256,omitempty"`
-	// ProjectEnvsDigest is sha256 over sorted (key=value) lines of
-	// the source project envs. Captures the env shape that
-	// classification ran against.
+	// ProjectEnvsDigest covers the source variables before classification.
 	ProjectEnvsDigest string `json:"projectEnvsDigest,omitempty"`
-	// ServiceListDigest is sha256 over sorted "hostname:type" lines
-	// of the source service list. Captures the topology shape.
+	// ServiceListDigest includes each runtime's own variables and scale.
 	ServiceListDigest string `json:"serviceListDigest,omitempty"`
 }
