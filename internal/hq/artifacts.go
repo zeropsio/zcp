@@ -22,7 +22,20 @@ type Artifact struct {
 	URL       string    `json:"url"`
 	Title     string    `json:"title"`
 	ExpiresAt time.Time `json:"expiresAt"`
+	maker     LinkMaker
 }
+
+// LinkMaker says whether this Mate made a link, and so can change or end it.
+type LinkMaker uint8
+
+const (
+	MakerUnknown LinkMaker = iota
+	MadeByThisMate
+	MadeByAnother
+)
+
+// Maker is who made the link; the zero value is not known.
+func (a Artifact) Maker() LinkMaker { return a.maker }
 
 // ArtifactUpload is what goes to a link. Source and Version say what it was
 // made of; an empty field is not sent.
@@ -68,7 +81,11 @@ func (c Client) uploadArtifact(ctx context.Context, method, path, op string, upl
 		return Artifact{}, fmt.Errorf("%s: %w", op, err)
 	}
 	var answer struct {
-		Artifact Artifact `json:"artifact"`
+		Artifact struct {
+			Artifact
+			MateProjectID string `json:"mateProjectId"`
+			CreatedBy     string `json:"createdBy"`
+		} `json:"artifact"`
 	}
 	if err := c.call.send(ctx, method, path, c.authorization(), form.FormDataContentType(), body.Bytes(), &answer); err != nil {
 		return Artifact{}, fmt.Errorf("%s: %w", op, err)
@@ -76,7 +93,17 @@ func (c Client) uploadArtifact(ctx context.Context, method, path, op string, upl
 	if answer.Artifact.URL == "" {
 		return Artifact{}, fmt.Errorf("%s: HQ returned no link", op)
 	}
-	return answer.Artifact, nil
+	link := answer.Artifact
+	// A page published again goes to its live link, which keeps its first maker.
+	switch {
+	case link.MateProjectID == "" && link.CreatedBy == "":
+		link.maker = MakerUnknown
+	case link.MateProjectID == c.ProjectID():
+		link.maker = MadeByThisMate
+	default:
+		link.maker = MadeByAnother
+	}
+	return link.Artifact, nil
 }
 
 // WithdrawArtifact ends the link of an artifact this Mate published.

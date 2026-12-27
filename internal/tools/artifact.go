@@ -70,9 +70,16 @@ func RegisterArtifact(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, cwd 
 			if err != nil {
 				return convertError(causedError(err, platform.ErrAPIError, artifactRefusalWords(err, "nothing was published"), "")), nil, nil
 			}
-			return jsonResult(publishedArtifact{Artifact: artifact, LeftOut: content.LeftOut, Message: fmt.Sprintf(
-				"Published. Give the person the url and say anyone who has it can open it until %s. For a new version at the same link use "+
-					`action="update" id=%q, and to end it action="withdraw".`, artifact.ExpiresAt.Format("2 January 2006"), artifact.ID)}), nil, nil
+			message := fmt.Sprintf("Published. Give the person the url and say anyone who has it can open it until %s.", artifact.ExpiresAt.Format("2 January 2006"))
+			switch artifact.Maker() {
+			case hq.MadeByThisMate:
+				message += fmt.Sprintf(` For a new version at the same link use action="update" id=%q, and to end it action="withdraw".`, artifact.ID)
+			case hq.MadeByAnother:
+				message += " Somebody else made this link, so this Mate cannot update or withdraw it by ID. Publishing the same page again puts a new version at it; a person who develops in the application can end it."
+			case hq.MakerUnknown:
+				message += " HQ did not say who made this link. Do not promise to update or withdraw it."
+			}
+			return jsonResult(publishedArtifact{Artifact: artifact, LeftOut: content.LeftOut, Message: message}), nil, nil
 		case "update":
 			content := &ops.ArtifactContent{}
 			if in.Path != "" {
@@ -128,7 +135,7 @@ func artifactRefusalWords(err error, undone string) string {
 	case "not_found/artifacts_off":
 		return "Public links are not available here, so " + undone + ". Tell the person; do not publish it anywhere else."
 	case "not_found/artifact_not_found":
-		return "This Mate has no such link that still opens: it ended, or a colleague's Mate published it."
+		return "HQ found no live link of this Mate's with that ID, so " + undone + ". Check the ID."
 	case "forbidden/mate_not_in_app":
 		return "This Mate is in no application, so " + undone + "."
 	case "conflict/too_many":
