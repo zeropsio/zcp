@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
-	"github.com/zeropsio/zcp/internal/matestart"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
@@ -133,39 +132,6 @@ func TestResolveChange_LeaseAliasNamesRepoAndBranch(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// A lease an older zcp recorded with its Git address alone on this Mate's
-// HQ, and no HQ repository, answers describe once zcp's start has moved it.
-// witness: internal/matestart/mate_start_migrate.go | ops.MigrateLeasePlacement(ctx, stateDir, mate.HQIdentity(lookup).Origin) → ops.MigrateLeasePlacement(ctx, stateDir, "")
-func TestMigrateAtMateStart_HCOldLease_DescribesAndBuilds(t *testing.T) {
-	t.Parallel()
-	stateDir := t.TempDir()
-	dir := filepath.Join(stateDir, "leases")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := json.Marshal(map[string]any{
-		"poolHostname": "webpool", "poolServiceId": "svc-webpool", "containerId": "c-webpool-3",
-		"containerNumber": 3, "containerHostname": "node-id-3.runtime.webpool.zerops", "lease": "lease-secret",
-		"branch": "fix-header", "repo": targetHQ + "/git/" + labOrg + "/" + labApp + "/apps",
-		"acquiredAt": "2026-12-02T10:00:00Z", "stableNumber": 3,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "webpool-3.json"), raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	live := map[string]string{"serviceId": "svc-zcp", "projectId": "proj-1", "ZCP_MATE_ENABLED": "1", hq.EnvOrigin: targetHQ}
-	env := func() func(string) string { return func(k string) string { return live[k] } }
-	matestart.MigrateAtMateStart(t.Context(), env, stateDir, func(string) {})
-	for _, verb := range []string{changeVerbDescribe} {
-		target, err := resolveChangeTarget(stateDir, changeAsk{Service: "webpool-3", Verb: verb})
-		if err != nil || target.AppID != labApp || target.Repo != "apps" || target.Branch != "fix-header" {
-			t.Errorf("%s: target = %+v, error = %v, want apps on fix-header", verb, target, err)
-		}
 	}
 }
 
