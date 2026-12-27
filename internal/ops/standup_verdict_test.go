@@ -243,3 +243,47 @@ func TestStandupVerdict_ZFToldrow_ZeropsOwnFailureAsksNobodyToFixTheCode(t *test
 		t.Fatalf("a build Zerops failed reads %+v", row)
 	}
 }
+
+// witness: internal/ops/standup_verdict.go | case rows[i].State == mate.RowDone: → case in.AppVersionStatus.Runs():
+func TestStandupVerdict_SVStageLease_FailedStageNeedsItsPoolsBearer(t *testing.T) {
+	t.Parallel()
+	svc := &platform.ServiceStack{Name: "devpool", Status: platform.ReadServiceStatus("ACTIVE")}
+	key, reference := PoolBearerReference(svc.Name)
+	stage := StandupRowInput{
+		Hostname: "appstage", Kind: mate.RowStage, Pool: svc.Name,
+		AppVersionStatus: platform.BuildStatusBuildFailed.Status(),
+	}
+	for _, tc := range []struct {
+		name, value string
+		class       platform.ErrorClass
+		lease       bool
+	}{
+		{"pending", reference, "", false},
+		{"timed out", reference, platform.ClassUnreachable, false},
+		{"resolved", "resolved", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := LeaseDeps{MateEnabled: true, Env: func(k string) (string, bool) { return tc.value, k == key }}
+			token, err := PoolBearer(d, svc.Name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, missing, err := readPoolBearer(t.Context(), d, svc)
+			if err != nil || (missing == nil) != tc.lease {
+				t.Fatalf("acquire missing bearer = %v, error = %v, want lease = %t", missing, err, tc.lease)
+			}
+			pool := StandupRowInput{
+				Hostname: svc.Name, Kind: mate.RowPool, AppVersionStatus: platform.AppVersionStatusActive.Status(),
+				BearerResolves: token != "", Class: tc.class,
+			}
+			for i, inputs := range [][]StandupRowInput{{stage, pool}, {pool, stage}} {
+				next := StandupRowsOf(inputs)[i].Next
+				if strings.Contains(next, "branch lease") != tc.lease ||
+					strings.Contains(next, "zcp's own container") == tc.lease || strings.Contains(next, "no build") {
+					t.Errorf("want lease = %t, got %q", tc.lease, next)
+				}
+			}
+		})
+	}
+}

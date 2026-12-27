@@ -8,6 +8,7 @@
 - SV-POOL-DONE — A pool whose version is active and whose bearer reference resolves is "done", leasable.
 - SV-F2 — A service still being created, with no version and no failure, is "building", never "done".
 - SV-BEARER-WAIT — A pool whose version is active but whose bearer reference does not resolve yet is "building", not leasable from the active version alone.
+- SV-STAGE-LEASE — A failed stage uses a branch lease for repairs only once its pool is done. Breaks: the agent tries to acquire a lease while the pool's bearer still does not resolve.
 - SV-F10 — A pool whose bearer still does not resolve once the wait is over is "failed" and its cause names the variable `<pool>_LEASE_TOKEN`, never "restart zcp".
 - SV-F4 — A refusal before any build is "failed" with class "refused" and the refusal's own words.
 - SV-F5 — A failed first pool build is one failed row with a build failure explanation, separate build evidence and identifiers, and a next step that repairs it on zcp's own container.

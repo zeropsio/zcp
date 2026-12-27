@@ -47,31 +47,42 @@ type StandupRowInput struct {
 // reference resolves, never from the version alone. Next is "" unless the
 // row failed.
 func StandupRowOf(in StandupRowInput) mate.StandupRow {
-	return standupRowOf(in, true)
+	return standupRowOf(in, poolLeaseUnknown)
 }
 
-// StandupRowsOf is a verdict's rows, each by StandupRowOf, read together in
-// the one place a stage's way on depends on its pool's row: a stage is fixed
-// in a lease of its pool only while that pool has a build (an active
-// version) to lease; otherwise it is fixed where its pool is.
+type standupPoolState uint8
+
+const (
+	poolLeaseUnknown standupPoolState = iota
+	poolWithoutBuild
+	poolLeaseReady
+)
+
+// StandupRowsOf reads each pool's verdict before its stages, in either input order.
 func StandupRowsOf(inputs []StandupRowInput) []mate.StandupRow {
-	poolBuilt := make(map[string]bool, len(inputs))
-	for _, in := range inputs {
-		if in.Kind == mate.RowPool {
-			poolBuilt[in.Hostname] = in.AppVersionStatus.Runs()
+	rows := make([]mate.StandupRow, len(inputs))
+	pools := make(map[string]standupPoolState)
+	for i, in := range inputs {
+		if in.Kind != mate.RowPool {
+			continue
+		}
+		rows[i] = StandupRowOf(in)
+		switch {
+		case rows[i].State == mate.RowDone:
+			pools[in.Hostname] = poolLeaseReady
+		case !in.AppVersionStatus.Runs():
+			pools[in.Hostname] = poolWithoutBuild
 		}
 	}
-	rows := make([]mate.StandupRow, 0, len(inputs))
-	for _, in := range inputs {
-		leasable := in.Kind != mate.RowStage || in.Pool == "" || poolBuilt[in.Pool]
-		rows = append(rows, standupRowOf(in, leasable))
+	for i, in := range inputs {
+		if in.Kind != mate.RowPool {
+			rows[i] = standupRowOf(in, pools[in.Pool])
+		}
 	}
 	return rows
 }
 
-// standupRowOf is StandupRowOf with whether a branch lease of the row's part
-// exists to fix it in.
-func standupRowOf(in StandupRowInput, leasable bool) mate.StandupRow {
+func standupRowOf(in StandupRowInput, pool standupPoolState) mate.StandupRow {
 	row := mate.StandupRow{
 		Hostname:     in.Hostname,
 		Kind:         in.Kind,
@@ -84,7 +95,7 @@ func standupRowOf(in StandupRowInput, leasable bool) mate.StandupRow {
 	switch {
 	case versionFailed(in.AppVersionStatus, in.ProcessStatus):
 		row.State, row.Class = mate.RowFailed, platform.ClassFailed
-		row.Cause, row.Next = failedVersionVerdict(in, leasable)
+		row.Cause, row.Next = failedVersionVerdict(in, pool)
 		row.Detail = failureLogDetail(in)
 	case in.AppVersionStatus.Is(platform.BuildStatusBackup):
 		row.State, row.Class = mate.RowFailed, platform.ClassFailed
@@ -127,7 +138,7 @@ func versionFailed(version platform.VersionStatus, processStatus string) bool {
 
 // failedVersionVerdict gives the person's explanation and the way to
 // continue. The logs and identifiers are available on the verdict row.
-func failedVersionVerdict(in StandupRowInput, leasable bool) (cause, next string) {
+func failedVersionVerdict(in StandupRowInput, pool standupPoolState) (cause, next string) {
 	version := in.AppVersionStatus
 	switch {
 	case in.ZeropsFailed:
@@ -153,7 +164,7 @@ func failedVersionVerdict(in StandupRowInput, leasable bool) (cause, next string
 	default:
 		cause = "The build and deploy did not finish."
 	}
-	return cause, rebuildStep(in, leasable)
+	return cause, rebuildStep(in, pool)
 }
 
 // failureLogDetail is the row's evidence: the line of a failed build that says
@@ -187,24 +198,24 @@ func failureLogDetail(in StandupRowInput) string {
 // a branch's commit, the stand-up commit-deploys main.
 const rerunStep = "run zerops_standup again: it commit-deploys main"
 
-// rebuildStep is how a failed version of in's service is fixed: on a branch,
-// merged to main through the HQ change, then the stand-up again. Its evidence
-// is the runtime log when the container failed to start (DEPLOY_FAILED), the
-// build's log otherwise. A pool whose build failed offers no container to
-// work in, so its branch is worked on zcp's own container; a stage's on a
-// branch lease of its pool, or where its pool's is when the pool has no build
-// to lease (leasable false).
-func rebuildStep(in StandupRowInput, leasable bool) string {
+// rebuildStep is how a failed version is fixed: on a branch, merged to main
+// through the HQ change, then the stand-up again. A failed start
+// (DEPLOY_FAILED) left its reason in the runtime log, any other in the build's.
+// Only a pool that is done offers its stage a branch lease: an active build
+// may still have a bearer that does not resolve.
+func rebuildStep(in StandupRowInput, pool standupPoolState) string {
 	evidence := "the build log"
 	if in.AppVersionStatus.Is(platform.BuildStatusDeployFailed) {
 		evidence = in.Hostname + "'s runtime log"
 	}
-	where := "a branch lease"
+	where := "a branch in a checkout on zcp's own container"
 	switch {
 	case in.Kind == mate.RowPool:
-		where = "a branch in a checkout on zcp's own container (the pool has no build to lease)"
-	case !leasable:
-		where = "a branch in a checkout on zcp's own container (its pool " + in.Pool + " has no build to lease)"
+		where += " (the pool has no build to lease)"
+	case pool == poolWithoutBuild:
+		where += " (its pool " + in.Pool + " has no build to lease)"
+	case in.Pool == "" || pool == poolLeaseReady:
+		where = "a branch lease"
 	}
 	return "read " + evidence + ", fix the code on " + where + ", merge it to main through the HQ change, then " + rerunStep
 }
