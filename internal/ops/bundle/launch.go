@@ -161,6 +161,9 @@ func BuildLaunch(
 		Boxes:             carry.boxes,
 	}
 
+	if inputs.SourceIncomplete {
+		bundle.Warnings = append(bundle.Warnings, "a service's variables or scaling could not be read, so this preview is not kept as the reviewed source: preview again before you publish")
+	}
 	bundle.Warnings = append(bundle.Warnings, setupAdoptions...)
 	bundle.Warnings = append(bundle.Warnings, carry.warnings...)
 

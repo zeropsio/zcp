@@ -15,4 +15,4 @@
 - LS-SERVICE-VALUE — If someone edits a service variable while launch opens a given project, launch refuses before it writes there. Breaks: the project receives a value that nobody reviewed.
 - LS-FALLBACK — If Zerops refuses to mint the launch token, a manual retry still checks the reviewed source. Breaks: while the person gets a token, an edit reaches production without review.
 - LS-AGAIN — If a given project refused an import, the next preview records the source again. Breaks: the retry imports an edit made after that preview.
-- LS-UNREAD — If a preview cannot read a service's variables or scaling, launch does not take it as the reviewed source, and the next complete preview counts. Breaks: launch refuses an unchanged source until someone resets it.
+- LS-UNREAD — If a preview cannot read a service's variables or scaling, the preview says so, launch does not take it as the reviewed source, and the next complete preview counts. Breaks: launch refuses an unchanged source until someone resets it.

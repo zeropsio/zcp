@@ -138,8 +138,8 @@ func TestLaunchProduction_LSUnread_AFailedReadIsNoBaseline(t *testing.T) {
 			WithServiceEnv("svc-app", []platform.ServiceEnvVar{{ID: "env-1", Key: "LOG_LEVEL", Content: "info"}}).
 			WithError(read, platform.NewPlatformError(platform.ErrAPIError, "timeout", ""))
 		call := launchCalls(t, client)
-		if text := call(pLP3CompleteInput()); !strings.Contains(text, "ready-to-launch") {
-			t.Fatalf("%s: no preview: %s", read, text)
+		if text := call(pLP3CompleteInput()); !strings.Contains(text, "ready-to-launch") || !strings.Contains(text, "preview again before you publish") {
+			t.Fatalf("%s: no preview that says it is incomplete: %s", read, text)
 		}
 		client.WithError(read, nil)
 		if text := call(pLP3CompleteInput()); !strings.Contains(text, "ready-to-launch") {
