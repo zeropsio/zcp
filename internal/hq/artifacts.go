@@ -3,8 +3,10 @@ package hq
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/url"
 	"time"
@@ -42,6 +44,25 @@ func (a Artifact) Maker() LinkMaker { return a.maker }
 type ArtifactUpload struct {
 	Title, Source, Version string
 	Files                  []ArtifactFile
+}
+
+// UploadError means zcp has no link for an upload that HQ confirmed or may have applied.
+type UploadError struct {
+	cause     error
+	confirmed bool
+}
+
+func (e *UploadError) Error() string   { return e.cause.Error() }
+func (e *UploadError) Unwrap() error   { return e.cause }
+func (e *UploadError) Confirmed() bool { return e.confirmed }
+
+// neverReached reports whether a call failed before HQ had a connection to it,
+// so HQ did nothing.
+func neverReached(err error) bool {
+	var noAnswer *NoAnswerError
+	var dial *net.OpError
+	return errors.As(err, &noAnswer) && !noAnswer.Connected ||
+		errors.As(err, &dial) && dial.Op == "dial"
 }
 
 // PublishArtifact publishes upload at a link of the Mate's application, or at
@@ -87,11 +108,25 @@ func (c Client) uploadArtifact(ctx context.Context, method, path, op string, upl
 			CreatedBy     string `json:"createdBy"`
 		} `json:"artifact"`
 	}
-	if err := c.call.send(ctx, method, path, c.authorization(), form.FormDataContentType(), body.Bytes(), &answer); err != nil {
-		return Artifact{}, fmt.Errorf("%s: %w", op, err)
+	// HQ writes the link before it answers. Repeating an upload can make a second link.
+	status, _, err := c.call.sendOnce(ctx, method, path, c.authorization(), form.FormDataContentType(), body.Bytes(), &answer)
+	if err == nil && answer.Artifact.URL == "" {
+		err = errors.New("HQ returned no link")
 	}
-	if answer.Artifact.URL == "" {
-		return Artifact{}, fmt.Errorf("%s: HQ returned no link", op)
+	if err != nil {
+		switch {
+		case neverReached(err):
+		case status == http.StatusOK || status == http.StatusCreated:
+			err = &UploadError{cause: err, confirmed: true}
+		case status >= http.StatusBadRequest && status < http.StatusInternalServerError:
+			var refused *RefusedError
+			if !errors.As(err, &refused) {
+				err = &RefusedError{Status: status}
+			}
+		case status != 0 || IsUnavailable(err):
+			err = &UploadError{cause: err}
+		}
+		return Artifact{}, fmt.Errorf("%s: %w", op, err)
 	}
 	link := answer.Artifact
 	// A page published again goes to its live link, which keeps its first maker.

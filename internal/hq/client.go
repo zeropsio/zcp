@@ -172,7 +172,7 @@ const answerLimit = 1 << 20
 func (c hqClient) send(ctx context.Context, method, path, authorization, contentType string, body []byte, out any) error {
 	waited := time.Duration(0)
 	for {
-		wait, err := c.sendOnce(ctx, method, path, authorization, contentType, body, out)
+		_, wait, err := c.sendOnce(ctx, method, path, authorization, contentType, body, out)
 		if wait == 0 || c.once || waited+wait > unavailableBudget {
 			return err
 		}
@@ -229,9 +229,8 @@ func (c hqClient) unanswered(caller, try context.Context, connected *atomic.Bool
 	return &NoAnswerError{Path: path, Connected: true, Within: c.answer}
 }
 
-// sendOnce is one try; wait is how long to wait before the next, 0 when the
-// answer is final.
-func (c hqClient) sendOnce(caller context.Context, method, path, authorization, contentType string, body []byte, out any) (time.Duration, error) {
+// sendOnce keeps HQ's status even if reading the body fails. A zero wait ends the call.
+func (c hqClient) sendOnce(caller context.Context, method, path, authorization, contentType string, body []byte, out any) (status int, wait time.Duration, err error) {
 	ctx, connected, release := c.bounded(caller)
 	defer release()
 	var reader io.Reader
@@ -240,7 +239,7 @@ func (c hqClient) sendOnce(caller context.Context, method, path, authorization, 
 	}
 	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.address, "/")+path, reader)
 	if err != nil {
-		return 0, fmt.Errorf("hq %s: %w", path, err)
+		return 0, 0, fmt.Errorf("hq %s: %w", path, err)
 	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
@@ -250,36 +249,36 @@ func (c hqClient) sendOnce(caller context.Context, method, path, authorization, 
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return 0, &UnavailableError{Err: c.unanswered(caller, ctx, connected, path, fmt.Errorf("hq %s: %w", path, err))}
+		return 0, 0, &UnavailableError{Err: c.unanswered(caller, ctx, connected, path, fmt.Errorf("hq %s: %w", path, err))}
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, answerLimit+1))
 	if err != nil {
-		return 0, &UnavailableError{Err: c.unanswered(caller, ctx, connected, path, fmt.Errorf("hq %s: %w", path, err))}
+		return resp.StatusCode, 0, &UnavailableError{Err: c.unanswered(caller, ctx, connected, path, fmt.Errorf("hq %s: %w", path, err))}
 	}
 	if len(raw) > answerLimit {
 		// The rest is read only to name the answer's size.
 		rest, _ := io.Copy(io.Discard, resp.Body)
-		return 0, fmt.Errorf("hq %s: answer too large: %d bytes, over zcp's limit of %d", path, int64(len(raw))+rest, answerLimit)
+		return resp.StatusCode, 0, fmt.Errorf("hq %s: answer too large: %d bytes, over zcp's limit of %d", path, int64(len(raw))+rest, answerLimit)
 	}
 	// A 204 answers with nothing to decode.
 	if resp.StatusCode == http.StatusNoContent {
-		return 0, nil
+		return resp.StatusCode, 0, nil
 	}
 	// A route that makes a record answers 201 with it (POST /api/mate/messages).
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		var refusal refusalBody
 		_ = json.Unmarshal(raw, &refusal)
 		if resp.StatusCode == http.StatusServiceUnavailable {
-			return retryAfter(resp.Header.Get("Retry-After")), &UnavailableError{Code: refusal.Code, Reason: refusal.Reason}
+			return resp.StatusCode, retryAfter(resp.Header.Get("Retry-After")), &UnavailableError{Code: refusal.Code, Reason: refusal.Reason}
 		}
-		return 0, &RefusedError{Status: resp.StatusCode, Code: refusal.Code, Reason: refusal.Reason, HeldBy: refusal.HeldBy, HeldByAccepted: refusal.HeldByAccepted,
+		return resp.StatusCode, 0, &RefusedError{Status: resp.StatusCode, Code: refusal.Code, Reason: refusal.Reason, HeldBy: refusal.HeldBy, HeldByAccepted: refusal.HeldByAccepted,
 			State: refusal.State, Item: refusal.Item, BuildID: refusal.BuildID, Said: refusal.Words}
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
-		return 0, fmt.Errorf("hq %s: malformed answer: %w", path, err)
+		return resp.StatusCode, 0, fmt.Errorf("hq %s: malformed answer: %w", path, err)
 	}
-	return 0, nil
+	return resp.StatusCode, 0, nil
 }
 
 // retryAfter is how long a 503 asks to be left alone, in whole seconds,

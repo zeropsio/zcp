@@ -58,8 +58,7 @@ func RegisterArtifact(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, cwd 
 		if !ok {
 			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, "HQ could not be addressed, so nothing was done.", "")), nil, nil
 		}
-		// A second try of an upload would make a second link.
-		client := opened.Once().Bounded(5*time.Second, ArtifactCallTimeout)
+		client := opened.Bounded(5*time.Second, ArtifactCallTimeout)
 		switch in.Action {
 		case "publish":
 			content, err := ops.ArtifactFiles(cwd, in.Path)
@@ -68,7 +67,7 @@ func RegisterArtifact(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, cwd 
 			}
 			artifact, err := client.PublishArtifact(ctx, artifactUpload(client.ProjectID(), in.Title, content))
 			if err != nil {
-				return convertError(causedError(err, platform.ErrAPIError, artifactRefusalWords(err, "nothing was published"), "")), nil, nil
+				return artifactUploadFailure(err, "nothing was published"), nil, nil
 			}
 			message := fmt.Sprintf("Published. Give the person the url and say anyone who has it can open it until %s.", artifact.ExpiresAt.Format("2 January 2006"))
 			switch artifact.Maker() {
@@ -90,12 +89,12 @@ func RegisterArtifact(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info, cwd 
 			}
 			artifact, err := client.UpdateArtifact(ctx, in.ID, artifactUpload(client.ProjectID(), in.Title, content))
 			if err != nil {
-				return convertError(causedError(err, platform.ErrAPIError, artifactRefusalWords(err, "the link may still show what it did"), "")), nil, nil
+				return artifactUploadFailure(err, "the link may still show what it did"), nil, nil
 			}
 			return jsonResult(publishedArtifact{Artifact: artifact, LeftOut: content.LeftOut, Message: fmt.Sprintf(
 				"Updated: the same link, open until %s.", artifact.ExpiresAt.Format("2 January 2006"))}), nil, nil
 		case "withdraw":
-			if err := client.WithdrawArtifact(ctx, in.ID); err != nil {
+			if err := client.Once().WithdrawArtifact(ctx, in.ID); err != nil {
 				return convertError(causedError(err, platform.ErrAPIError, artifactRefusalWords(err, "the link may still open"), "")), nil, nil
 			}
 			return textResult("Withdrawn: the link no longer opens."), nil, nil
@@ -115,6 +114,20 @@ func artifactUpload(projectID, title string, content *ops.ArtifactContent) hq.Ar
 		upload.Version = content.Page.Version
 	}
 	return upload
+}
+
+func artifactUploadFailure(err error, undone string) *mcp.CallToolResult {
+	var upload *hq.UploadError
+	if !errors.As(err, &upload) {
+		return convertError(causedError(err, platform.ErrAPIError, artifactRefusalWords(err, undone), ""))
+	}
+	message := "The upload may have taken effect."
+	if upload.Confirmed() {
+		message = "HQ confirmed that the upload took effect, but zcp could not read the link."
+	}
+	message += " Do not repeat the upload. Ask the person to check Public links in the project."
+	// The transport error's class would suggest retrying a write that may already be public.
+	return convertError(platform.NewPlatformError(platform.ErrAPIError, message, ""))
 }
 
 // artifactRefusalWords is HQ's no in words that say what to do; undone is

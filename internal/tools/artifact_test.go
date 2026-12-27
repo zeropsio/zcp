@@ -3,14 +3,77 @@ package tools
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 )
+
+// witness: internal/hq/artifacts.go | status == http.StatusOK || status == http.StatusCreated → status == http.StatusOK
+// witness: internal/hq/artifacts.go | dial.Op == "dial" → dial.Op == ""
+func TestArtifact_ARUpload_OnlyARefusalRulesOutPublication(t *testing.T) {
+	t.Parallel()
+	cwd := t.TempDir()
+	if err := os.WriteFile(filepath.Join(cwd, "report.txt"), []byte("Report"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		action string
+		status int
+		body   io.Reader
+		lost   error
+		want   string
+	}{
+		{"publish", 201, iotest.ErrReader(io.ErrUnexpectedEOF), nil, "took effect"},
+		{"update", 200, strings.NewReader(`{"artifact":`), nil, "took effect"},
+		{"publish", 0, nil, io.EOF, "may have taken effect"},
+		{"publish", 0, nil, &net.OpError{Op: "dial", Err: io.EOF}, "nothing was published. Try again"},
+		{"update", 503, strings.NewReader(`{"code":"unavailable"}`), nil, "may have taken effect"},
+		{"publish", 500, strings.NewReader(""), nil, "may have taken effect"},
+		{"publish", 409, strings.NewReader(`{"code":"conflict","reason":"too_many"}`), nil, "nothing was published"},
+		{"publish", 413, iotest.ErrReader(io.ErrUnexpectedEOF), nil, "nothing was published"},
+	} {
+		doer := checkLogDoer(func(*http.Request) (*http.Response, error) {
+			if tt.lost != nil {
+				return nil, tt.lost
+			}
+			return &http.Response{StatusCode: tt.status, Body: io.NopCloser(tt.body)}, nil
+		})
+		srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+		RegisterArtifact(srv, doer, boardRuntime(t, true), cwd)
+		args := map[string]any{"action": tt.action, "title": "Report", "path": "report.txt"}
+		if tt.action == "update" {
+			args["id"] = "a1"
+		}
+		result := callTool(t, srv, "zerops_artifact", args)
+		raw := getResultText(t, result)
+		var got ErrorWire
+		if !result.IsError || json.Unmarshal([]byte(raw), &got) != nil || !strings.Contains(got.Error, tt.want) {
+			t.Errorf("%s %d: %s", tt.action, tt.status, raw)
+			continue
+		}
+		if strings.HasSuffix(tt.want, "Try again") {
+			continue
+		}
+		if got.Class.WaitedOn() || strings.Contains(raw, "Try again") {
+			t.Errorf("%s %d: advised another upload: %s", tt.action, tt.status, raw)
+		}
+		if tt.want == "nothing was published" {
+			continue
+		}
+		if !strings.Contains(got.Error, "Public links") || !strings.Contains(got.Error, "Do not repeat") || strings.Contains(raw, "nothing was published") {
+			t.Errorf("%s %d: expected a check before another upload, got %s", tt.action, tt.status, raw)
+		}
+	}
+}
 
 // witness: internal/tools/artifact.go | return "The artifact service did not take it: " + refused.Said + → return "The artifact service did not take it: " +
 func TestArtifactRefusalWords_ARWords_EachRefusalSaysWhatToDo(t *testing.T) {
