@@ -44,13 +44,14 @@ func poolRunStatus(ctx context.Context, d LeaseDeps, rp *resolvedPool) (status p
 // poolStopped is whether a pool service's status is a stop, done or still
 // ending: in a Mate the pool sleeps (docs/spec-mate.md §2.8f).
 func poolStopped(status platform.ServiceStatus) bool {
-	return status.Is(platform.ServiceStatusStopped, platform.ServiceStatusStopping)
+	word := status.Stands()
+	return word == platform.RunStopped || word == platform.RunStopping
 }
 
 // poolAnswersNothing is whether a pool in status runs no orchestrator: it is
 // stopped, or a start brings it up.
 func poolAnswersNothing(status platform.ServiceStatus) bool {
-	return poolStopped(status) || status.Is(platform.ServiceStatusStarting, platform.ServiceStatusServiceStarting)
+	return poolStopped(status) || status.Stands() == platform.RunStarting
 }
 
 // poolAsleepError is the cause a refusal carries when its pool's service is

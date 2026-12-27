@@ -72,9 +72,9 @@ func previewWakes(read hq.MateRead, wakes []hq.MateWake, previews []ops.PreviewS
 				svc := preview.Service
 				switch {
 				case preview.Mark.Number != wake.Number:
-				case svc.Status.Is(platform.ServiceStatusStopped):
+				case svc.Status.Stands() == platform.RunStopped:
 					act.start = append(act.start, svc)
-				case svc.Status.Is(platform.ServiceStatusStarting):
+				case svc.Status.Stands() == platform.RunStarting:
 					starting = append(starting, svc.Name)
 				}
 			}

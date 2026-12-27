@@ -46,7 +46,10 @@ type mateRunsRead struct {
 	// copyCalls are, by lease alias, the parts a Draft's copy calls, as its
 	// lease record keeps them (ops.RecordDraftCalls).
 	copyCalls map[string][]string
-	err       error
+	// replayed are the lease aliases whose copy said nothing since the last
+	// composition: what it last said is no news of its pool.
+	replayed map[string]bool
+	err      error
 }
 
 // mateRunsOf is the runs value (docs/spec-mate.md §2.8e The runs value):
@@ -56,8 +59,8 @@ type mateRunsRead struct {
 // read that fails takes back none of its facts. With Zerops unread, each
 // preview and main's preview keeps its stored run and a copy stored asleep or
 // waking its state and address; a service whose versions are unread keeps its
-// stored running or failed, and an enabled subdomain whose address is unread
-// its stored address.
+// stored failure, and an enabled subdomain whose address is unread its stored
+// address. A run holds nothing of another service's or another acquisition's.
 func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 	parts := mateRunParts(read.metas)
 	ids := map[string]string{}
@@ -67,7 +70,9 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 	runs := mateDevRuns(read.copies, parts, read.poolSleep(parts), ids, read.changes)
 	before := func(run mate.Run) *mate.Run {
 		i := slices.IndexFunc(stored, func(old mate.Run) bool {
-			return old.Slot == run.Slot && old.Host == run.Host && old.Branch == run.Branch && old.Change == run.Change
+			same := func(a, b string) bool { return a == b || a == "" || b == "" }
+			return old.Slot == run.Slot && old.Host == run.Host && old.Branch == run.Branch && old.Change == run.Change &&
+				same(old.ServiceID, run.ServiceID) && same(old.AcquiredAt, run.AcquiredAt)
 		})
 		if i < 0 {
 			return nil
@@ -77,14 +82,16 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 	if read.err != nil {
 		// Whether a copy's pool sleeps is Zerops's word: the one before holds
 		// when Zerops did not answer. When Zerops was not asked, a copy just
-		// heard running or starting proves its pool awake.
+		// heard running or starting proves its pool awake, and one not
+		// heard since proves nothing.
 		for i, run := range runs {
 			old := before(run)
 			if old == nil {
 				continue
 			}
-			awake := errors.Is(read.err, errZeropsNotAsked) && (run.State == mate.RunRunning || run.State == mate.RunBuilding)
-			if (old.State == mate.RunAsleep || old.State == mate.RunWaking) && !awake {
+			replayed := read.replayed[run.Host]
+			awake := errors.Is(read.err, errZeropsNotAsked) && (run.State == mate.RunRunning || run.State == mate.RunBuilding) && !replayed
+			if (old.State == mate.RunAsleep || old.State == mate.RunWaking || (old.State == mate.RunUnknown && replayed)) && !awake {
 				runs[i].State, runs[i].Address = old.State, old.Address
 				runs[i].Listeners = devListeners(runs[i].State, copyServers(read.copies, run.Host))
 			}
@@ -111,6 +118,10 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 		}
 		read.versionPages(&run)
 		run = read.served(run, &svc, before(run))
+		if !svc.HasDeployedCode() {
+			// Its address answers nothing until its first version runs.
+			run.Address = ""
+		}
 		run.Listeners = httpListeners(svc.Ports, run.State)
 		runs = append(runs, run)
 	}
@@ -267,10 +278,11 @@ func mateRunParts(metas []*workflow.ServiceMeta) map[string]mateRunPart {
 	return parts
 }
 
-// poolSleep is each part pool that sleeps or wakes, by hostname: waking
-// while a start runs on its service, asleep while it is stopped
-// (docs/spec-mate.md §2.8f). With Zerops unread, none: mateRunsOf keeps the
-// copies' stored sleep.
+// poolSleep is each part pool that sleeps, wakes or goes to sleep, by
+// hostname: waking while it starts, asleep while it is stopped, unknown while
+// it stops (docs/spec-mate.md §2.8f). Any other pool's copies speak for
+// themselves. With Zerops unread, none: mateRunsOf keeps the copies' stored
+// sleep.
 func (r mateRunsRead) poolSleep(parts map[string]mateRunPart) map[string]string {
 	if r.err != nil {
 		return nil
@@ -282,11 +294,14 @@ func (r mateRunsRead) poolSleep(parts map[string]mateRunPart) map[string]string 
 			continue
 		}
 		svc := r.services[i]
-		switch {
-		case slices.ContainsFunc(r.processes, func(p platform.Process) bool { return ops.IsServiceStartProcess(p, svc.ID) }):
+		switch word, work := svc.Status.Stands(), ops.ServiceWork(r.processes, svc.ID); {
+		case word == platform.RunGone:
+		case word == platform.RunStarting, work == platform.WorkStart:
 			sleep[part.pool] = mate.RunWaking
-		case svc.Status.Is(platform.ServiceStatusStopped):
+		case word == platform.RunStopped:
 			sleep[part.pool] = mate.RunAsleep
+		case word == platform.RunStopping, work == platform.WorkStop:
+			sleep[part.pool] = mate.RunUnknown
 		}
 	}
 	return sleep
@@ -330,7 +345,10 @@ func mateDevRuns(copies *mate.CopyStatus, parts map[string]mateRunPart, poolSlee
 			}
 		}
 		if sleep, ok := poolSleep[lease.Pool]; ok {
-			run.State, run.Address = sleep, servedAddress(lease.DevServers)
+			run.State, run.Address = sleep, ""
+			if sleep != mate.RunUnknown {
+				run.Address = servedAddress(lease.DevServers)
+			}
 		}
 		run.Listeners = devListeners(run.State, lease.DevServers)
 		devCheckout(&run, lease.Checkout, part.setup)
@@ -521,24 +539,28 @@ func devRunAddress(state mate.CopyState, servers *[]topology.DevServerState) str
 }
 
 // stateOf is a preview's or main's preview's state: building while a
-// version process runs on it, waking while a start runs on it, asleep while
-// it is stopped, failed while its newest version failed, running otherwise.
-// While its versions are unread, whether it failed is the word of the run
-// before, running or failed; unknown without one.
+// version process runs on it, waking while it starts, asleep while it is
+// stopped, failed while its newest version failed, running while Zerops says
+// that its code runs, unknown otherwise. While its versions are unread, a
+// failure is the word of the run before.
 func (r mateRunsRead) stateOf(svc *platform.ServiceStack, before *mate.Run) string {
+	work := ops.ServiceWork(r.processes, svc.ID)
+	word := svc.Runs(work)
+	failed := r.failed[svc.ID]
+	if r.unread[svc.ID] {
+		failed = before != nil && before.State == mate.RunFailed
+	}
 	switch {
 	case slices.ContainsFunc(r.processes, func(p platform.Process) bool { return ops.IsStageVersionProcess(p, svc.ID) }):
 		return mate.RunBuilding
-	case slices.ContainsFunc(r.processes, func(p platform.Process) bool { return ops.IsServiceStartProcess(p, svc.ID) }):
+	case word == platform.RunStarting && (work == platform.WorkStart || svc.HasDeployedCode()):
 		return mate.RunWaking
-	case svc.Status.Is(platform.ServiceStatusStopped):
+	case word == platform.RunStopped:
 		return mate.RunAsleep
-	case !r.unread[svc.ID] && r.failed[svc.ID]:
+	case failed:
 		return mate.RunFailed
-	case !r.unread[svc.ID]:
+	case word == platform.RunRunning:
 		return mate.RunRunning
-	case before != nil && (before.State == mate.RunRunning || before.State == mate.RunFailed):
-		return before.State
 	}
 	return mate.RunUnknown
 }
@@ -799,13 +821,22 @@ var errZeropsNotAsked = errors.New("composing the copies' runs only")
 // the copies of the same update of the status file, with no network read: the
 // previews and main's previews stay as the value held them, a copy's pool
 // sleep and service as its run before held them. A value never published is
-// left for the launch's publish. Its failure is the caller's to log.
-func publishMateDevRuns(ctx context.Context, stateDir, statusPath string) error {
+// left for the launch's publish. heard is when each copy last changed its
+// state, by lease and acquisition, as the last composition saw it. Its failure
+// is the caller's to log.
+func publishMateDevRuns(ctx context.Context, stateDir, statusPath string, heard map[string]string) error {
 	if err := ops.PublishMateRuns(ctx, stateDir, statusPath, nil, func(_ context.Context, copies *mate.CopyStatus, stored []mate.Run) []mate.Run {
 		if stored == nil {
 			return nil
 		}
-		read := mateRunsRead{copies: copies, err: errZeropsNotAsked}
+		read := mateRunsRead{copies: copies, err: errZeropsNotAsked, replayed: map[string]bool{}}
+		if copies != nil {
+			for _, lease := range copies.Leases {
+				key := lease.Alias + " " + lease.AcquiredAt
+				read.replayed[lease.Alias] = lease.StateAt != "" && heard[key] == lease.StateAt
+				heard[key] = lease.StateAt
+			}
+		}
 		read.metas, _ = workflow.ListServiceMetas(stateDir)
 		read.records, _ = ops.ReadPreviewRecords(stateDir)
 		read.changes, _ = workflow.ListHQChanges(stateDir)

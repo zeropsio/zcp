@@ -134,17 +134,17 @@ func computeRecoveryStateShape(
 		return RecoveryState{Shape: topology.RecoveryHealthy, LiveProcess: liveProcessID}, nil
 	}
 
-	//exhaustive:ignore — the decision names the service words it acts on; every other word, unknown included, takes the default.
-	switch status.Word() {
-	case platform.ServiceStatusActive:
+	//exhaustive:ignore — the decision names the words it acts on; every other word, not known included, takes the default.
+	switch status.Stands() {
+	case platform.RunRunning, platform.RunStarting, platform.RunChanging, platform.RunStopping:
 		return RecoveryState{Shape: topology.RecoveryHealthy}, nil
-	case platform.ServiceStatusStopped, platform.ServiceStatusNew:
-		// Intentional / pre-deploy state — no recovery candidate
+	case platform.RunStopped:
+		// Intentional state — no recovery candidate
 		// regardless of any prior deploy history.
 		return RecoveryState{Shape: topology.RecoveryHealthy}, nil
-	case platform.ServiceStatusFailed:
+	case platform.RunFailed:
 		return classifiedFailureState(ctx, client, fetcher, projectID, hostname, topology.RecoveryFailedInit)
-	case platform.ServiceStatusReadyToDeploy:
+	case platform.RunEmpty:
 		prior, priorErr := HasPriorDeployAttempt(ctx, client, projectID, hostname)
 		if priorErr != nil {
 			return RecoveryState{}, fmt.Errorf("compute recovery state: %w", priorErr)

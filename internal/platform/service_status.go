@@ -127,16 +127,11 @@ func (s ServiceStatus) Is(words ...ServiceWord) bool {
 }
 
 // Settling reports a status Zerops passes through on its way to running the
-// service (a create, a first deploy, a start, a restart, a reload, an
-// upgrade, a repair, a move, a scale): Zerops pushes the service's next
-// status on its service-stack update stream, as its GUI follows a service
-// turning ACTIVE. A word outside the list is not settling.
+// service, a first deploy included: Zerops pushes the next status on its
+// service-stack update stream. A word outside the list is not settling.
 func (s ServiceStatus) Settling() bool {
-	return s.Is(ServiceStatusNew, ServiceStatusCreating, ServiceStatusReadyToDeploy, ServiceStatusStarting,
-		ServiceStatusRestarting, ServiceStatusReloading, ServiceStatusUpgrading, ServiceStatusRepairing,
-		ServiceStatusMovingContainer, ServiceStatusScaling, ServiceStatusServiceCreating, ServiceStatusServiceStarting,
-		ServiceStatusServiceRestarting, ServiceStatusServiceReloading, ServiceStatusServiceUpgrading,
-		ServiceStatusServiceRepairing, ServiceStatusServiceMovingContainer, ServiceStatusServiceScaling)
+	word := s.Stands()
+	return word == RunStarting || word == RunChanging || word == RunEmpty
 }
 
 // Known reports whether the status is a word of the list.

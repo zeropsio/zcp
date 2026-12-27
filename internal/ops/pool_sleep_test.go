@@ -85,7 +85,7 @@ func newPoolSleepFixture(t *testing.T, status string) (*parkFixture, *poolPowerC
 }
 
 // witness: internal/ops/pool_sleep.go | case svc.IsLive(): → case false:
-// witness: internal/ops/pool_sleep.go | case err == nil && svc != nil && svc.Status.Is(platform.ServiceStatusStopped): → case false:
+// witness: internal/ops/pool_sleep.go | case err == nil && svc != nil && svc.Status.Stands() == platform.RunStopped: → case false:
 // witness: internal/ops/pool_sleep.go | return unparkStarted(ctx, d, rp, rec, true, false, nil) → return rec.view(LeaseStateHeld), nil
 // witness: internal/ops/pool_sleep.go | if !d.MateEnabled || d.StateDir == "" || d.Client == nil || pool == "" { → if d.StateDir == "" || d.Client == nil || pool == "" {
 // witness: internal/ops/pool_sleep.go | if err := MarkPoolUsed(d.StateDir, pool, d.now()); err != nil { → if err := error(nil); err != nil {
@@ -354,7 +354,7 @@ func TestPoolSleep_LPSleepUnfinished_AStopThatDoesNotFinishPutsTheLeasesBack(t *
 	}
 }
 
-// witness: internal/ops/pool_sleep.go | if readErr != nil || pool == nil || !pool.Status.Is(platform.ServiceStatusStopped) { → if false {
+// witness: internal/ops/pool_sleep.go | if readErr != nil || pool == nil || pool.Status.Stands() != platform.RunStopped { → if false {
 func TestPoolSleep_LPSleepUnseen_AStopNotSeenToEndLeavesAStoppedPoolsLeasesUnmounted(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -394,7 +394,7 @@ func TestPoolSleep_LPSleepUnseen_AStopNotSeenToEndLeavesAStoppedPoolsLeasesUnmou
 }
 
 // witness: internal/ops/pool_limits.go | cause = &poolAsleepError{pool: pool, err: cause} → _ = pool
-// witness: internal/ops/pool_limits.go | return status.Is(platform.ServiceStatusStopped, platform.ServiceStatusStopping) → return status.Is(platform.ServiceStatusStopped)
+// witness: internal/ops/pool_limits.go | return word == platform.RunStopped || word == platform.RunStopping → return word == platform.RunStopped
 func TestLeaseCheck_LPAsleep_AStoppedPoolSleepsAndNothingElseDoes(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

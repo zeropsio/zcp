@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/ops"
@@ -316,7 +317,7 @@ func checkProvision(client platform.Client, fetcher platform.LogFetcher, project
 			// a recovery candidate, CLAUDE.md trap).
 			deployHistoryMap := make(map[string]string, len(services))
 			for _, svc := range services {
-				if !svc.Status.Is(platform.ServiceStatusReadyToDeploy, platform.ServiceStatusFailed) {
+				if !svc.Status.Is(platform.ServiceStatusReadyToDeploy) && svc.Status.Stands() != platform.RunFailed {
 					continue
 				}
 				recovery, rsErr := ops.ComputeRecoveryState(ctx, client, fetcher, projectID, svc.Name, svc.Status)
@@ -360,7 +361,7 @@ func checkProvision(client platform.Client, fetcher platform.LogFetcher, project
 	}
 }
 
-// checkServiceRunning checks a service exists and is running (ACTIVE).
+// checkServiceRunning checks a service exists and is running.
 func checkServiceRunning(ctx context.Context, client platform.Client, fetcher platform.LogFetcher, projectID string, svcMap map[string]platform.ServiceStack, hostname string) []workflow.StepCheck {
 	return checkServiceStatusAny(ctx, client, fetcher, projectID, svcMap, hostname, platform.ServiceStatusActive)
 }
@@ -382,7 +383,7 @@ func checkServiceStatusAny(ctx context.Context, client platform.Client, fetcher 
 			Detail: "service not found",
 		}}
 	}
-	if svc.Status.Is(statuses...) {
+	if svc.Status.Is(statuses...) || (svc.IsLive() && slices.Contains(statuses, platform.ServiceStatusActive)) {
 		return []workflow.StepCheck{{
 			Name:   hostname + "_status",
 			Status: statusPass,

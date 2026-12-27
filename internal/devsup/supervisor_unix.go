@@ -809,6 +809,30 @@ func (s *Supervisor) awaitAnswer(sv *server, g *group, port int, path string) {
 	}
 	s.mu.Unlock()
 	s.persist()
+	if waitEnded {
+		s.awaitLatePort(sv, g, port)
+	}
+}
+
+// latePortEvery is how often a server past its listen wait is asked again.
+const latePortEvery = 2 * time.Second
+
+// awaitLatePort takes the ended listen wait back once the port accepts, so
+// the copy's state says running when the server's own status does.
+func (s *Supervisor) awaitLatePort(sv *server, g *group, port int) {
+	for !portAccepts(context.Background(), port) {
+		select {
+		case <-g.done:
+			return
+		case <-time.After(latePortEvery):
+		}
+	}
+	s.mu.Lock()
+	if sv.g == g {
+		sv.listenWaitEnded = false
+	}
+	s.mu.Unlock()
+	s.persist()
 }
 
 // healthPathOf is the path a health probe reads: the declared one, else /.

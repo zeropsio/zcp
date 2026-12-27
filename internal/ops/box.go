@@ -285,7 +285,7 @@ func boxSetupFor(ctx context.Context, d BoxDeps, svc *platform.ServiceStack) Box
 	t := d.Timing.withDefaults()
 	host := svc.Name
 	r := BoxSetupResult{Hostname: host}
-	if svc.Status.Is(platform.ServiceStatusStopped) {
+	if svc.Status.Stands() == platform.RunStopped {
 		r.Status = BoxSetupFailed
 		r.Orchestrator = "not asked: the Box is stopped"
 		r.problem(boxStoppedProblem, boxStoppedFix(host))
@@ -775,7 +775,7 @@ func BoxStatus(ctx context.Context, d BoxDeps, hostname string) (BoxStatusResult
 	} else {
 		r.problem("could not read the Box's zeropsSubdomain: "+boxErrText(err), "Call zerops_box action=status serviceHostname="+host+" again")
 	}
-	if svc.Status.Is(platform.ServiceStatusStopped) {
+	if svc.Status.Stands() == platform.RunStopped {
 		r.Orchestrator = "not asked: the Box is stopped"
 		r.problem(boxStoppedProblem, boxStoppedFix(host))
 		r.Next = "Start the Box: " + boxStoppedFix(host) + "."

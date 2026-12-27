@@ -418,7 +418,7 @@ func startPoolAndWait(ctx context.Context, d LeaseDeps, id string) (*platform.Se
 		switch {
 		case err == nil && svc != nil && svc.IsLive():
 			return svc, nil
-		case err == nil && svc != nil && svc.Status.Is(platform.ServiceStatusStopped):
+		case err == nil && svc != nil && svc.Status.Stands() == platform.RunStopped:
 			return startAndFollow(ctx, d, id)
 		}
 		select {
@@ -541,7 +541,7 @@ func SleepPool(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack, qui
 				}
 			}
 			pool, readErr := d.Client.GetService(ctx, svc.ID)
-			if readErr != nil || pool == nil || !pool.Status.Is(platform.ServiceStatusStopped) {
+			if readErr != nil || pool == nil || pool.Status.Stands() != platform.RunStopped {
 				state := "could not be read"
 				if readErr == nil && pool != nil {
 					state = "reads " + pool.Status.String()

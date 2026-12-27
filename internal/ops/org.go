@@ -185,7 +185,8 @@ func OrgOverview(ctx context.Context, src OrgSource) (*OrgOverviewResult, error)
 
 // notRunning reports a service that is stopped or failing.
 func notRunning(s platform.ServiceStack) bool {
-	return s.Status.Is(platform.ServiceStatusStopped, platform.ServiceStatusFailed)
+	word := s.Status.Stands()
+	return word == platform.RunStopped || word == platform.RunFailed
 }
 
 // resolveOrgProject finds a project the Chief's person reaches by id, by its

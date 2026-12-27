@@ -729,9 +729,9 @@ func verifyDevServerTarget(ctx context.Context, client platform.Client, projectI
 			fmt.Sprintf("%q is a Zerops Box, not a dev container", hostname),
 			"A Box hosts sandboxes; run dev servers in an app's dev container or a dev-pool lease.")
 	}
-	//exhaustive:ignore — the decision names the service words it acts on; every other word, unknown included, takes the default.
-	switch target.Status.Word() {
-	case platform.ServiceStatusStopped:
+	//exhaustive:ignore — the decision names the words it acts on; every other word, not known included, takes the default.
+	switch target.Status.Stands() {
+	case platform.RunStopped:
 		// Nothing answers SSH on a stopped service: say so before an SSH
 		// call waits out its bound on it.
 		return platform.NewPlatformError(
@@ -739,9 +739,9 @@ func verifyDevServerTarget(ctx context.Context, client platform.Client, projectI
 			fmt.Sprintf("dev server target %q is STOPPED — no container runs to attach a dev server to", hostname),
 			fmt.Sprintf("Start it (zerops_manage action=start serviceHostname=%q), then call zerops_dev_server again.", hostname),
 		)
-	case platform.ServiceStatusFailed:
+	case platform.RunFailed:
 		return devServerNotRunningErr(hostname, target.Status.String())
-	case platform.ServiceStatusReadyToDeploy:
+	case platform.RunEmpty:
 		// Same trigger the old gate used (failed history only) — a
 		// never-deployed READY_TO_DEPLOY is left to the SSH layer, unchanged.
 		failed, ctxErr := LatestFailedAppVersionContext(ctx, client, nil, projectID, hostname)

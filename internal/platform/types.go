@@ -168,12 +168,11 @@ func (s *ServiceStack) IsSystem() bool {
 	return systemCategories[s.ServiceStackTypeInfo.ServiceStackTypeCategoryName]
 }
 
-// IsLive reports whether the service is live: ACTIVE, the word Zerops lists
-// for a started runtime or managed service. Single owner for the "is this
-// service live right now" question; a live service keeps its boot env until
-// restarted, so env changes still need an auto-restart against it.
+// IsLive reports whether the service's containers are up, with or without
+// code in them (Runs asks for the code too). A live service keeps its boot env
+// until restarted, so env changes still need an auto-restart against it.
 func (s *ServiceStack) IsLive() bool {
-	return s.Status.Is(ServiceStatusActive)
+	return s.Status.Stands() == RunRunning
 }
 
 // Port represents a service port.

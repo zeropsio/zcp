@@ -2217,7 +2217,7 @@ func TestReviewStage_RBName_SearchLag_DoesNotBuildAgain(t *testing.T) {
 }
 
 // witness: internal/tools/review_build_run.go | part.result.AppVersionID = part.found.id → part.result.AppVersionID = ""
-// witness: internal/tools/review_build_run.go | if stopped := part.svc.Status.Is(platform.ServiceStatusStopped); stopped { → if stopped := false; stopped {
+// witness: internal/tools/review_build_run.go | if stopped := part.svc.Status.Stands() == platform.RunStopped; stopped { → if stopped := false; stopped {
 func TestReviewStage_RBCurrent_ActiveVersion_ProbesWithoutRebuilding(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -3968,7 +3968,7 @@ func TestPreviewRun_RBWired_EachPoolNamesThePartAsTheChangeRunsIt(t *testing.T) 
 	}
 }
 
-// witness: internal/tools/review_build_run.go | if part.svc.Status.Is(platform.ServiceStatusStopped) { → if false {
+// witness: internal/tools/review_build_run.go | if part.svc.Status.Stands() == platform.RunStopped { → if false {
 func TestPreviewPass_RBStarted_AStoppedPreviewStartsBeforeItsSubmit(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

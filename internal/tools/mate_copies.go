@@ -307,12 +307,13 @@ func KeepMateCopies(ctx context.Context, env func() func(string) string, statusP
 // a release changes the copies' runs with no Zerops event (docs/spec-mate.md
 // §1.0a). Its own write asks once more and writes nothing.
 func (o *mateCopyObserver) keepMateDevRuns(ctx context.Context) {
+	heard := map[string]string{}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-o.runs:
-			if err := publishMateDevRuns(ctx, o.stateDir, o.statusPath); err != nil {
+			if err := publishMateDevRuns(ctx, o.stateDir, o.statusPath, heard); err != nil {
 				o.log("copy observer cannot publish the copies' runs")
 			}
 		}

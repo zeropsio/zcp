@@ -106,6 +106,40 @@ func TestStartPhase_STCopyWait_TransitionsAnswerTheHeldWait(t *testing.T) {
 	})
 }
 
+// witness: internal/devsup/supervisor_unix.go | 		sv.listenWaitEnded = false → 		sv.answered = true
+func TestStartPhase_STCopyLate_APortThatOpensAfterTheWaitRunsTheCopy(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	s, err := New(Config{Root: dir, StateDir: dir, Tasks: func() (Tasks, bool) { return Tasks{}, false }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	addr, ok := listener.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatal("the listener has no TCP address")
+	}
+	g := &group{done: make(chan struct{})}
+	sv := &server{name: "web", spec: Server{Name: "web", Port: addr.Port, Command: "app"}, desired: DesiredRunning, g: g, answered: true, listenWaitEnded: true, starts: 1}
+	s.servers["web"], s.previewName = sv, "web"
+	copyStatus := func() Status {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.copyStatusLocked()
+	}
+	if got := copyStatus(); got != StatusCrashed {
+		t.Fatalf("past the wait with no port = %s, want crashed", got)
+	}
+	s.awaitLatePort(sv, g, addr.Port)
+	if got := copyStatus(); got != StatusRunning {
+		t.Errorf("once the port accepts = %s, want running", got)
+	}
+}
+
 // witness: internal/devsup/supervisor_unix.go | statuses = append(statuses, transition(sv)) → statuses = append(statuses, StatusStopped)
 // witness: internal/devsup/supervisor_unix.go | if sv.spec.Port != 0 { → if sv.spec.Port != 0 && false {
 // witness: internal/devsup/supervisor_unix.go | if sv.source != SourceDeclared || sv.spec.Command == "" { → if sv.source != SourceDeclared {

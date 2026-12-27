@@ -74,7 +74,6 @@ func runsJSON(t *testing.T, runs any) any {
 // witness: internal/tools/mate_runs.go | slot := map[string]int{mate.RunDev: 0, mate.RunPreview: 1, mate.RunMain: 2} → slot := map[string]int{mate.RunDev: 0, mate.RunPreview: 2, mate.RunMain: 1}
 // witness: internal/tools/mate_runs.go | record.AppVersionID == svc.ActiveAppVersion.ID && record.Commit != "" → record.Commit != ""
 // witness: internal/tools/mate_runs.go | lease.Branch == "" || lease.Branch == leaseMainBranch → lease.Branch == ""
-// witness: internal/tools/mate_runs.go | case !r.unread[svc.ID]: → case true:
 // witness: internal/tools/mate_runs.go | Part: stage, Setup: part.setup, Host: lease.Alias, → Part: stage, Host: lease.Alias,
 // witness: internal/tools/mate_runs.go | Part: mark.Part, Setup: parts[mark.Part].setup, → Part: mark.Part,
 // witness: internal/tools/mate_runs.go | stage, part, ok := partOf(func(p mateRunPart) bool { return p.dev == dev.Hostname }) → stage, part, ok := partOf(func(p mateRunPart) bool { return p.pool == dev.Hostname })
@@ -106,6 +105,8 @@ func TestMateRuns_MRRuns_NamesWhatRunsInItsOrder(t *testing.T) {
 	}}
 	apistage, webstage := runsTestService("apistage", 3000, "v-api-main"), runsTestService("webstage", 80, "v-web-main")
 	apic15, webc15 := runsTestService("apic15", 3000, "v-apic15"), runsTestService("webc15", 80, "v-webc15")
+	unsaid := webstage
+	unsaid.Status = platform.ReadServiceStatus("")
 	commit := func(c byte) string { return strings.Repeat(string(c), 40) }
 	fix := "fix"
 	for _, tc := range []struct {
@@ -119,7 +120,7 @@ func TestMateRuns_MRRuns_NamesWhatRunsInItsOrder(t *testing.T) {
 				"apic15-id": {Part: "apistage", AppVersionID: "v-apic15", Commit: commit('a')},
 				"webc15-id": {Part: "webstage", AppVersionID: "v-webc15", Commit: commit('b'), Calls: []string{"apistage"}},
 			},
-			services: []platform.ServiceStack{webstage, apistage, apic15, webc15, runsTestService("webpool", 4003, "v-pool")},
+			services: []platform.ServiceStack{unsaid, apistage, apic15, webc15, runsTestService("webpool", 4003, "v-pool")},
 			previews: []ops.PreviewService{
 				{Service: apic15, Mark: runsTestMark("apistage", topology.PreviewChanged)},
 				{Service: webc15, Mark: runsTestMark("webstage", topology.PreviewCaller)},
@@ -389,7 +390,7 @@ func (u *unansweredProcesses) GetProjectProcessesDirect(ctx context.Context, pro
 // witness: internal/tools/mate_runs.go | for _, run := range stored { → for _, run := range forgotten(stored) {
 // witness: internal/tools/mate_runs.go | if read.err == nil || !platform.IsTransient(read.err) { → if true {
 // witness: internal/tools/mate_runs.go | if read.err == nil || !platform.IsTransient(read.err) { → if read.err == nil {
-// witness: internal/tools/mate_runs.go | case before != nil && (before.State == mate.RunRunning || before.State == mate.RunFailed): → case false:
+// witness: internal/tools/mate_runs.go | failed = before != nil && before.State == mate.RunFailed → failed = false
 // witness: internal/tools/mate_runs.go | if run.Address == "" && svc.SubdomainAccess && before != nil { → if false {
 // witness: internal/tools/mate_runs.go | read.unread[svc.ID] = true → read.unread[svc.ID] = true; continue
 // witness: internal/tools/mate_runs.go | runs[i].State, runs[i].Address = old.State, old.Address → runs[i].State, runs[i].Address = run.State, run.Address
@@ -447,7 +448,7 @@ func TestMateRuns_MRUnanswered_AFailedReadTakesBackNoFact(t *testing.T) {
 			heard(draft(mate.RunRunning)), preview(15, mate.RunRunning, address("apic15")), preview(16, mate.RunRunning, address("apic16")), main(mate.RunRunning),
 		}},
 		{name: "versions unread", failing: "ListServiceAppVersions", wantCalls: 1, want: []mate.Run{
-			heard(draft(mate.RunRunning)), preview(15, mate.RunFailed, address("apic15")), preview(16, mate.RunUnknown, address("apic16")), main(mate.RunRunning),
+			heard(draft(mate.RunRunning)), preview(15, mate.RunFailed, address("apic15")), preview(16, mate.RunRunning, address("apic16")), main(mate.RunRunning),
 		}},
 		{name: "the subdomain host unread", failing: "GetProject", wantCalls: 1, want: []mate.Run{
 			heard(draft(mate.RunRunning)), preview(15, mate.RunRunning, address("apic15")), preview(16, mate.RunRunning, ""), main(mate.RunRunning),
@@ -569,7 +570,7 @@ func copyWakingRead(t *testing.T, read hq.MateRead, deliveries []string) hq.Mate
 
 // witness: internal/tools/preview_wake.go | case change.Previews != hq.PreviewsRun: → case false:
 // witness: internal/tools/preview_wake.go | case preview.Mark.Number != wake.Number: → case false:
-// witness: internal/tools/preview_wake.go | case svc.Status.Is(platform.ServiceStatusStopped): → case true:
+// witness: internal/tools/preview_wake.go | case svc.Status.Stands() == platform.RunStopped: → case true:
 // witness: internal/tools/preview_wake.go | case len(starting) > 0: → case false:
 func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
 	t.Parallel()
@@ -1422,7 +1423,7 @@ func TestPreviewPass_MRTogether_MainsDeployAtMostFiveAtOnce(t *testing.T) {
 }
 
 // witness: internal/tools/mate_runs.go | 		return mate.RunWaking → 		return mate.RunAsleep
-// witness: internal/ops/stage_deploy.go | process.ActionName == actionStackStart && touches(process, serviceID) → process.ActionName == actionStackStart
+// witness: internal/ops/stage_deploy.go | IsProcessLive(p.Status) && touches(p, serviceID) → IsProcessLive(p.Status)
 func TestMateRuns_MRWaking_AStartRunningOnAPreviewIsWaking(t *testing.T) {
 	t.Parallel()
 	stopped := func(name string) platform.ServiceStack {
@@ -1654,4 +1655,62 @@ func listedServices(t *testing.T, mock *platform.Mock) []platform.ServiceStack {
 		t.Fatal(err)
 	}
 	return services
+}
+
+// witness: internal/tools/mate_runs.go | case word == platform.RunRunning: → case word != platform.RunEmpty:
+// witness: internal/tools/mate_runs.go | word := svc.Runs(work) → word := svc.Status.Stands()
+// witness: internal/tools/mate_runs.go | 		if !svc.HasDeployedCode() { → 		if false {
+func TestMateRuns_MRProved_OnlyAVersionThatServesRuns(t *testing.T) {
+	t.Parallel()
+	process := func(action string) []platform.Process {
+		return []platform.Process{{ID: action, ActionName: action, Status: platform.ProcessStatusRunning, ServiceStacks: []platform.ServiceStackRef{{ID: "apic15-id"}}}}
+	}
+	version := &platform.ActiveAppVersionDigest{ID: "v-1", Source: "GIT", Built: true}
+	for _, tc := range []struct {
+		name, status string
+		version      *platform.ActiveAppVersionDigest
+		processes    []platform.Process
+		state        string
+		addressed    bool
+	}{
+		{"runs its version", "ACTIVE", version, nil, mate.RunRunning, true},
+		{"scales", "SCALING", version, nil, mate.RunRunning, true},
+		{"never had a version", "ACTIVE", nil, nil, mate.RunUnknown, false},
+		{"waits for its first version", "READY_TO_DEPLOY", nil, nil, mate.RunUnknown, false},
+		{"no word read", "", version, nil, mate.RunUnknown, true},
+		{"a word nobody knows", "TELEPORTING", version, nil, mate.RunUnknown, true},
+		{"starts", "STARTING", version, nil, mate.RunWaking, true},
+		{"stops", "STOPPING", version, nil, mate.RunUnknown, true},
+		{"a stop runs", "ACTIVE", version, process("stack.stop"), mate.RunUnknown, true},
+		{"restarts", "ACTIVE", version, process("stack.restart"), mate.RunUnknown, true},
+	} {
+		svc := runsTestService("apic15", 3000, "")
+		svc.Status, svc.ActiveAppVersion = platform.ReadServiceStatus(tc.status), tc.version
+		read := mateRunsRead{metas: []*workflow.ServiceMeta{runsTestPair("api", "", "apistage")}, services: []platform.ServiceStack{svc},
+			previews: []ops.PreviewService{{Service: svc, Mark: runsTestMark("apistage", topology.PreviewChanged)}},
+			failed:   map[string]bool{}, unread: map[string]bool{}, processes: tc.processes, addresses: map[string]string{svc.ID: "https://apic15.example.test"}}
+		runs := mateRunsOf(read, nil)
+		if len(runs) != 1 || runs[0].State != tc.state || (runs[0].Address != "") != tc.addressed {
+			t.Errorf("%s: runs = %+v, want one %s, addressed %v", tc.name, runs, tc.state, tc.addressed)
+		}
+	}
+}
+
+// witness: internal/tools/mate_runs.go | same := func(a, b string) bool { return a == b || → same := func(a, b string) bool { return a != b ||
+func TestMateRuns_MRSameRun_AnotherServiceOrAcquisitionInheritsNothing(t *testing.T) {
+	t.Parallel()
+	failed := mate.Run{Slot: mate.RunPreview, Repo: "api", Part: "apistage", Setup: "api", Host: "apic15", Change: 15, Role: "changed", ServiceID: "gone-id", State: mate.RunFailed}
+	svc := runsTestService("apic15", 3000, "v-1")
+	asleep := mate.Run{Slot: mate.RunDev, Repo: "app", Part: "webstage", Setup: "app", Host: "webpool-3", Branch: "feature/cart", AcquiredAt: "2026-12-16T09:00:00Z", State: mate.RunAsleep}
+	read := mateRunsRead{metas: []*workflow.ServiceMeta{runsTestPair("api", "", "apistage"), runsTestPair("app", "webpool", "webstage")},
+		services: []platform.ServiceStack{svc}, previews: []ops.PreviewService{{Service: svc, Mark: runsTestMark("apistage", topology.PreviewChanged)}},
+		failed: map[string]bool{}, unread: map[string]bool{svc.ID: true}}
+	if runs := mateRunsOf(read, []mate.Run{failed}); len(runs) != 1 || runs[0].State != mate.RunRunning {
+		t.Errorf("a new service under the old name = %+v, want one running", runs)
+	}
+	read = mateRunsRead{metas: read.metas, err: context.DeadlineExceeded, copies: &mate.CopyStatus{Leases: []mate.LeaseCopyStatus{
+		{Alias: "webpool-3", Pool: "webpool", Branch: "feature/cart", State: mate.CopyRunning, AcquiredAt: "2026-12-17T09:00:00Z"}}}}
+	if runs := mateRunsOf(read, []mate.Run{asleep}); len(runs) != 1 || runs[0].State != mate.RunRunning {
+		t.Errorf("a new acquisition of the copy = %+v, want one running", runs)
+	}
 }

@@ -264,6 +264,7 @@ func TestWhere_WHMAINRUN_StageLineSaysItsMainRunsState(t *testing.T) {
 			"A main without an address gets one from zcp once a merge gives it an HTTP port, unless the part is kept private."},
 		{"asleep", "", "https://apistage-1c2d.prg1.zerops.app", "runs main 7e2d4c1; main is built and asleep at https://apistage-1c2d.prg1.zerops.app: opening it wakes it"},
 		{"failed", "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432", "", "runs main 7e2d4c1; main's newest build failed or was cancelled at 9f8e7d6"},
+		{"unknown", "", "", "runs main 7e2d4c1; whether main runs now is not known: zerops_discover reads its stage service's status"},
 		{"", "", "", "runs main 7e2d4c1"},
 	} {
 		t.Run(tc.state+tc.address, func(t *testing.T) {

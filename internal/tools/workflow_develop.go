@@ -305,7 +305,7 @@ func developEditScope(scope []string, env workflow.StateEnvelope) bool {
 		}
 		if service.DevIsPool {
 			eligible[service.Hostname], pools[service.Hostname] = true, true
-		} else if (service.Mode == topology.ModeStandard || service.Mode == topology.ModeDev) && service.HasLiveCode && service.Status.Is(platform.ServiceStatusActive) {
+		} else if (service.Mode == topology.ModeStandard || service.Mode == topology.ModeDev) && service.HasLiveCode && service.Status.Stands() == platform.RunRunning {
 			eligible[service.Hostname] = true
 		}
 	}

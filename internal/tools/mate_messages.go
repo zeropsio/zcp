@@ -196,16 +196,17 @@ const startedByAPerson = "once a person starts it on its page in Mate, which you
 // awayMate is away for the status its computer stands at. It is never called
 // asleep, which would promise that a stopped Mate wakes by itself.
 func awayMate(computer *hq.MateComputer) away {
-	switch status := platform.ReadServiceStatus(computer.Status()); {
-	case status.Is(platform.ServiceStatusStopped):
+	//exhaustive:ignore — a word that names no way back takes the last answer.
+	switch platform.ReadServiceStatus(computer.Status()).Stands() {
+	case platform.RunStopped:
 		return away{"stopped", startedByAPerson}
-	case status.Is(platform.ServiceStatusStopping):
+	case platform.RunStopping:
 		return away{"being stopped", startedByAPerson}
-	case status.Is(platform.ServiceStatusStarting):
+	case platform.RunStarting:
 		return away{"starting", "once it runs"}
-	case status.Is(platform.ServiceStatusRestarting):
+	case platform.RunChanging:
 		return away{"restarting", "once it runs"}
-	case status.Is(platform.ServiceStatusActive):
+	case platform.RunRunning:
 		return away{"running, but out of HQ's reach", "once it is back"}
 	}
 	return away{"not running or out of reach", "once it is back; if it is stopped, a person starts it on its page in Mate"}
@@ -239,8 +240,8 @@ func limitWords(limit *hq.MateLimit) string {
 
 // stands is whether Zerops says the computer does not run now.
 func stands(computer *hq.MateComputer) bool {
-	status := computer.Status()
-	return status != "" && !platform.ReadServiceStatus(status).Is(platform.ServiceStatusActive)
+	word := platform.ReadServiceStatus(computer.Status()).Stands()
+	return word != platform.RunRunning && word != platform.RunNotKnown
 }
 
 // peerLines lists peers one per line, the one whose project is chief (""

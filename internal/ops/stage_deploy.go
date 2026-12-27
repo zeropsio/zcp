@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -71,10 +72,21 @@ func stageVersionProcessIDs(processes []platform.Process, serviceID string) ([]s
 	return ids, nil
 }
 
-// IsServiceStartProcess reports a live start of the service: Zerops is
-// starting it after a stop.
-func IsServiceStartProcess(process platform.Process, serviceID string) bool {
-	return IsProcessLive(process.Status) && process.ActionName == actionStackStart && touches(process, serviceID)
+// ServiceWork is the live process that starts, restarts or stops the service.
+// Zerops runs a service's processes one after another, so a start beside a
+// stop is the one that comes last.
+func ServiceWork(processes []platform.Process, serviceID string) platform.ServiceWork {
+	for _, act := range []struct {
+		name string
+		work platform.ServiceWork
+	}{{actionStackStart, platform.WorkStart}, {"stack.restart", platform.WorkRestart}, {"stack.stop", platform.WorkStop}} {
+		if slices.ContainsFunc(processes, func(p platform.Process) bool {
+			return p.ActionName == act.name && IsProcessLive(p.Status) && touches(p, serviceID)
+		}) {
+			return act.work
+		}
+	}
+	return platform.WorkNone
 }
 
 // actionStackStart is the process action of a service's start.

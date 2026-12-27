@@ -516,7 +516,7 @@ func TestPreviewPass_MRValuesStored_APassBetweenTheRecordAndTheValueLeavesTheRes
 }
 
 // witness: internal/tools/preview_pass.go | mainLeave, err, at.gained → mainLeave, err, false
-// witness: internal/tools/preview_pass.go | return !svc.Status.Is( → return svc.IsLive() && !svc.Status.Is(
+// witness: internal/tools/preview_pass.go | return word != platform.RunStopping && → return svc.IsLive() && word != platform.RunStopping &&
 // witness: internal/tools/preview_pass.go | if err = s.follow(ctx, d, at.build); err == nil { → if err = s.follow(ctx, d, at.build); true {
 func TestPreviewPass_MRValuesKept_ARestartThatFailedIsMadeByTheNextPass(t *testing.T) {
 	t.Parallel()

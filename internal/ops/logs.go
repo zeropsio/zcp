@@ -174,11 +174,11 @@ func enrichEmptyLogs(
 	eventsRecovery := func() *topology.Recovery {
 		return &topology.Recovery{Tool: "zerops_events", Action: "fetch", Args: map[string]string{"serviceHostname": hostname}}
 	}
-	//exhaustive:ignore — the decision names the service words it acts on; every other word, unknown included, takes the default.
-	switch status.Word() {
-	case platform.ServiceStatusNew, platform.ServiceStatusCreating, platform.ServiceStatusStarting:
+	//exhaustive:ignore — the decision names the words it acts on; every other word, not known included, takes the default.
+	switch status.Stands() {
+	case platform.RunStarting:
 		result.EmptyReason = "service is still provisioning — no container exists yet, so no logs can exist. Re-check once it reaches ACTIVE."
-	case platform.ServiceStatusReadyToDeploy:
+	case platform.RunEmpty:
 		// READY_TO_DEPLOY with a prior (real) deploy attempt = a build/deploy
 		// that never produced a running process → events, not logs. Without a
 		// prior attempt = nothing deployed yet.
@@ -193,10 +193,10 @@ func enrichEmptyLogs(
 		default:
 			result.EmptyReason = "nothing has been deployed yet — no process has ever run, so no logs exist. Deploy first, then read logs."
 		}
-	case platform.ServiceStatusFailed:
-		result.EmptyReason = "service is FAILED — read the failure timeline (failureClass + cause) in zerops_events."
+	case platform.RunFailed:
+		result.EmptyReason = "service is " + status.String() + " — read the failure timeline (failureClass + cause) in zerops_events."
 		result.Recovery = eventsRecovery()
-	case platform.ServiceStatusStopped:
+	case platform.RunStopped:
 		result.EmptyReason = "service is stopped — no new logs are produced; entries from before the stop may sit outside the effective window. Widen since."
 	default:
 		// ACTIVE and anything else live: the stream exists but the

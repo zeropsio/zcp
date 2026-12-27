@@ -158,6 +158,9 @@ func TestSentWords_MMAway_AMateWithNoLiveLinkIsNeverSaidToWake(t *testing.T) {
 		{at("ACTIVE", "STOPPED"), false, "stopped", "once a person starts it"},
 		{at("ACTIVE", "STARTING"), true, "starting", "once it runs"},
 		{at("ACTIVE", "ACTIVE"), true, "running, but out of HQ's reach", "once it is back"},
+		{at("ACTIVE", "SCALING"), true, "running, but out of HQ's reach", "once it is back"},
+		{at("ACTIVE", "UPGRADING"), true, "restarting", "once it runs"},
+		{at("ACTIVE", "FAILED"), true, "not running or out of reach", "a person starts it"},
 		{at("ACTIVE", "ACTIVE"), false, "needs an update", "once it updates"},
 	} {
 		if state := peerState(hq.Peer{Receives: c.receives, SignedIn: true, Computer: c.computer}); state != c.state {

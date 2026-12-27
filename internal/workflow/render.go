@@ -498,7 +498,7 @@ func renderServiceLine(svc ServiceSnapshot) string {
 			parts = append(parts, "base prefix "+prefix+"/")
 		}
 	}
-	if word := svc.Status.String(); word != "" && !svc.Status.Is(platform.ServiceStatusActive) {
+	if word := svc.Status.String(); word != "" && svc.Status.Stands() != platform.RunRunning {
 		parts = append(parts, "["+word+"]")
 	}
 	return strings.Join(parts, " — ")

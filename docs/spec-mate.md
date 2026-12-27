@@ -3456,7 +3456,7 @@ pages?, pagesAt?}`:
 | `role` | `preview`: `changed` or `caller` from its mark; `dev`: `caller` on a caller's copy, absent on any other |
 | `commit` | the full commit it runs: a copy's checkout head; for a preview or a stage, the commit its active version was deployed from (a changed part: the build's head; a caller: its repository's `main`; a stage: `main`); a stage deployed from a checkout, whose version is named `main <7 hex>`, the commit HQ names of its repository's `main` that begins so; `null` when zcp cannot tell |
 | `failedCommit` | `main` only, while its `state` is `failed`: the full commit its newest version, which failed or was cancelled, was built from (a `zcp <full commit>` version, §2.8b B-1, or `main <7 hex>` as in `commit`); absent when zcp cannot tell. `commit` stays the active version's, which still serves |
-| `address` | its public HTTPS address: a copy's dev address (`draftUrl`) while its dev server runs, and the one it last served while its pool is stopped or starting (§2.8f); a preview's or stage's zerops.app subdomain on its HTTP port while that subdomain is enabled, whatever the service's state |
+| `address` | its public HTTPS address: a copy's dev address (`draftUrl`) while its dev server runs, and the one it last served while its pool is stopped or starting (§2.8f); a preview's or stage's zerops.app subdomain on its HTTP port while that subdomain is enabled, whatever the service's state, except a preview never deployed |
 | `state` | `building`, `waking`, `running`, `asleep`, `failed` or `unknown` |
 | `serviceId` | the Zerops service it runs on: the pool's or dev service's (`dev`), the preview's, the stage's; absent while unread |
 | `appVersionId` | `preview` and `main`: the service's active version |
@@ -3470,15 +3470,20 @@ No new field carries an address. The value is bounded to 48 KiB encoded, so the 
 `unknown` with no `pagesAt`; identities, states and listeners are never dropped (MR-BOUND).
 
 A copy's `state` follows its copy state (§1.0a): `starting` is `building`, `parked` and `stopped`
-are `asleep`, the others keep their name; a lease whose pool is stopped is `asleep` and one whose
-pool a start runs on `waking`, whatever its copy state (§2.8f). A preview's follows its lifecycle;
+are `asleep`, the others keep their name; a lease whose pool is stopped is `asleep`, one whose
+pool starts `waking` and one whose pool stops `unknown` with no address, whatever its copy state
+(§2.8f), until the copy itself is heard again (MR-REPLAY). A preview's follows its lifecycle;
 gone and none leave the value. A main's preview is `building` while a deploy of it runs, `waking`
-while a start of it runs, `asleep` while it is stopped, `failed` while its newest deploy failed or was cancelled,
-`unknown` while its versions are unread and `running` otherwise. A read that fails takes back no
+while it starts, `asleep` while it is stopped, `failed` while its newest deploy failed or was cancelled,
+`running` while Zerops says its service runs, scaling included, and a version of it went live, and
+`unknown` otherwise (MR-PROVED): what Zerops' words say is one table, `internal/platform/service_runs.go`,
+which HQ and the Mate's web hold too, the three compared by the same recorded cases (SS-RUNS). A
+preview never deployed has no address. A read that fails takes back no
 fact the value holds: when Zerops does not answer (asked again once after 10 s when its answer is
-transient), each preview and main's preview keeps its run as the value holds it, and a copy it holds
+transient), each preview and main's preview keeps its run as the value holds it (of the same service
+and acquisition, MR-SAMERUN), and a copy it holds
 `asleep` or `waking` its state and address; a service whose versions are unread keeps the value's
-`running` or `failed`; an enabled subdomain whose address is unread keeps the value's address. A
+`failed`; an enabled subdomain whose address is unread keeps the value's address. A
 launch's first value holds nothing of the previous launch's value: what that read cannot tell is
 `unknown`, with no address, no commit and no `failedCommit`. Runs are grouped by `slot` and then by the change they
 serve (a preview by its `change`; a copy by the change its branch's group serves in zcp's change

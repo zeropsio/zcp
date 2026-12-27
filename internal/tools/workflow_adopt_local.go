@@ -128,7 +128,7 @@ func handleAdoptLocal(ctx context.Context, client platform.Client, projectID, st
 		// but write defensively in case an upgrade path leaves it stale.
 		m.CloseDeployMode = topology.CloseModeUnset
 		m.CloseDeployModeConfirmed = false
-		if target.Status.Is(platform.ServiceStatusActive) && target.HasDeployedCode() && m.FirstDeployedAt == "" {
+		if target.IsLive() && target.HasDeployedCode() && m.FirstDeployedAt == "" {
 			m.FirstDeployedAt = time.Now().UTC().Format(time.RFC3339)
 		}
 		return nil

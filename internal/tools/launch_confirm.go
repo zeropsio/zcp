@@ -220,7 +220,7 @@ func launchConfirmLiveness(ctx context.Context, admin platform.ProjectAdminClien
 			status = "MISSING"
 		}
 		rows = append(rows, map[string]any{"hostname": rt.ProdHostname, "status": status})
-		if !live.Is(platform.ServiceStatusActive) {
+		if live.Stands() != platform.RunRunning {
 			warnings = append(warnings, fmt.Sprintf("prod runtime %q is %s (expected ACTIVE) — confirm with the user before closing", rt.ProdHostname, status))
 		}
 	}

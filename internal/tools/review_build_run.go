@@ -769,7 +769,7 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 		if waited, ready := r.settle(ctx, part, r.reportWaiting); !ready {
 			return waited
 		}
-		if stopped := part.svc.Status.Is(platform.ServiceStatusStopped); stopped {
+		if stopped := part.svc.Status.Stands() == platform.RunStopped; stopped {
 			if seen, started := r.start(ctx, part, read.ID); !started {
 				return seen
 			}
@@ -874,7 +874,7 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 	if seen, ready := r.settle(ctx, part, nil); !ready {
 		return seen, nil
 	}
-	if part.svc.Status.Is(platform.ServiceStatusStopped) {
+	if part.svc.Status.Stands() == platform.RunStopped {
 		if seen, started := r.start(ctx, part, part.svc.ID); !started {
 			return seen, nil
 		}

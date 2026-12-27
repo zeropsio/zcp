@@ -789,7 +789,7 @@ func (a productionApp) VariableKeys(context.Context, string, string) (bundle.Hel
 	return bundle.HeldKeys{}, errors.New("no variables are read here")
 }
 
-// witness: internal/tools/hq_recipe_taken_out.go | case svc.Status.Is(platform.ServiceStatusStopped, → case svc.Status.Is(platform.ServiceStatusActive,
+// witness: internal/tools/hq_recipe_taken_out.go | case svc.Status.Stands() == platform.RunStopped, → case svc.Status.Stands() == platform.RunRunning,
 func TestGroupRecipePass_NPTakenOutProd_SaysWhatProductionRunsOfThePart(t *testing.T) {
 	t.Parallel()
 	production := []ops.AppEnvironment{{ProjectID: "P_STAGE", Name: "stage", Kind: ops.AppEnvironmentStage}, {ProjectID: "P_PROD", Name: "production", Kind: ops.AppEnvironmentProduction}}

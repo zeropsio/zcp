@@ -432,6 +432,8 @@ func mainRunWords(stage WhereStage) string {
 		return "; main is built and waking" + at
 	case "building":
 		return "; main's new version is building" + at
+	case "unknown":
+		return "; whether main runs now is not known" + at + ": zerops_discover reads its stage service's status"
 	case "failed":
 		words := "; main's newest build failed or was cancelled"
 		if stage.MainFailed != "" {

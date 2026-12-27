@@ -770,8 +770,8 @@ func (s mainStage) look(ctx context.Context, d devGitDeps) (mainLook, error) {
 // startedBefore is whether svc may run on what it held at its last start: any
 // but one that is stopped or goes, which reads its variables when it starts.
 func startedBefore(svc *platform.ServiceStack) bool {
-	return !svc.Status.Is(platform.ServiceStatusStopping, platform.ServiceStatusStopped, platform.ServiceStatusDeleting, platform.ServiceStatusDeleted,
-		platform.ServiceStatusServiceStopping, platform.ServiceStatusServiceStopped, platform.ServiceStatusServiceDeleting, platform.ServiceStatusServiceDeleted)
+	word := svc.Status.Stands()
+	return word != platform.RunStopping && word != platform.RunStopped && word != platform.RunGone
 }
 
 // deploy commit-deploys main to the stage and answers the build's process.

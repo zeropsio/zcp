@@ -85,9 +85,9 @@ func takenOutProductionLine(ctx context.Context, production *recipeProductionOfP
 		name := bundle.GroupPromotedHostname(stage.Hostname)
 		svc, found := byName[name]
 		switch {
-		case !found || svc.Status.Is(platform.ServiceStatusDeleting, platform.ServiceStatusDeleted, platform.ServiceStatusServiceDeleting, platform.ServiceStatusServiceDeleted):
+		case !found || svc.Status.Stands() == platform.RunGone:
 			states = append(states, fmt.Sprintf("production runs no %q: the part is gone from it", name))
-		case svc.Status.Is(platform.ServiceStatusStopped, platform.ServiceStatusStopping, platform.ServiceStatusServiceStopped, platform.ServiceStatusServiceStopping):
+		case svc.Status.Stands() == platform.RunStopped, svc.Status.Stands() == platform.RunStopping:
 			states = append(states, fmt.Sprintf("production's %q is stopped (%s): a release took the part out, and it stays there stopped until the person deletes it from production's page, which no Mate does — no release is still to take it out", name, svc.Status))
 		default:
 			states = append(states, fmt.Sprintf("production still runs %q (%s): no release has taken the part out yet, and the next release, which takes the merged change, stops it there; deleting it after that is the person's, from production's page", name, svc.Status))

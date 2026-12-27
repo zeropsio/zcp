@@ -697,7 +697,7 @@ func DeriveDeployed(hostname string, live *platform.ServiceStack, meta *ServiceM
 	if meta != nil && meta.IsDeployed() {
 		return true
 	}
-	active := live != nil && live.Status.Is(platform.ServiceStatusActive)
+	active := live != nil && live.IsLive()
 	if meta != nil && meta.IsAdopted() && active && live.HasDeployedCode() {
 		return true
 	}

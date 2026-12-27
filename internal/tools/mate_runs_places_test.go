@@ -89,7 +89,7 @@ func TestMateRuns_MRPlaces_ARunNamesItsServiceCheckoutAndPlaces(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/mate_runs.go | read := mateRunsRead{copies: copies, err: errZeropsNotAsked} → read := mateRunsRead{err: errZeropsNotAsked}
+// witness: internal/tools/mate_runs.go | read := mateRunsRead{copies: copies, err: errZeropsNotAsked, → read := mateRunsRead{err: errZeropsNotAsked,
 func TestMateRuns_MRDevPortion_EachSaveAndAReleaseSayTheDevRunAgain(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
@@ -113,6 +113,7 @@ func TestMateRuns_MRDevPortion_EachSaveAndAReleaseSayTheDevRunAgain(t *testing.T
 `
 	admin := store + `{"service":"app","page":"admin","purpose":"admin","path":"/app"}
 `
+	heard := map[string]string{}
 	for _, step := range []struct {
 		name   string
 		copies []mate.LeaseCopyStatus
@@ -125,7 +126,7 @@ func TestMateRuns_MRDevPortion_EachSaveAndAReleaseSayTheDevRunAgain(t *testing.T
 		if err := mate.UpdateStatus(path, func(s *mate.Status) { s.Copies.Leases = step.copies }); err != nil {
 			t.Fatal(err)
 		}
-		if err := publishMateDevRuns(t.Context(), stateDir, path); err != nil {
+		if err := publishMateDevRuns(t.Context(), stateDir, path, heard); err != nil {
 			t.Fatalf("%s: %v", step.name, err)
 		}
 		status, err := mate.ReadStatus(path)
@@ -228,7 +229,7 @@ func TestMateRuns_MRPagesLine_AResultSaysTheCopysPagesAsItsCheckoutDescribes(t *
 	})
 }
 
-// witness: internal/tools/mate_runs.go | awake := errors.Is(read.err, errZeropsNotAsked) && (run.State == mate.RunRunning || run.State == mate.RunBuilding) → awake := errors.Is(read.err, errZeropsNotAsked) && run.State == mate.RunBuilding
+// witness: internal/tools/mate_runs.go | (run.State == mate.RunRunning || run.State == mate.RunBuilding) && !replayed → run.State == mate.RunBuilding && !replayed
 func TestMateRuns_MRAwake_ACopyStartedAgainRunsWithNoZeropsEvent(t *testing.T) {
 	t.Parallel()
 	webURL := "https://webpool-a001-4003.prg1.zerops.app"
@@ -252,6 +253,50 @@ func TestMateRuns_MRAwake_ACopyStartedAgainRunsWithNoZeropsEvent(t *testing.T) {
 				t.Fatalf("dev run = %+v, want one %s", runs, tc.want)
 			}
 		})
+	}
+}
+
+// witness: internal/tools/mate_runs.go | read.replayed[lease.Alias] = lease.StateAt != "" && heard[key] == lease.StateAt → read.replayed[lease.Alias] = false
+// witness: internal/tools/mate_runs.go | 				heard[key] = lease.StateAt → 				heard[key] = "never"
+func TestMateRuns_MRReplay_WhatACopyLastSaidWakesNoPool(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	path := filepath.Join(stateDir, "status.json")
+	if err := workflow.WriteServiceMeta(stateDir, runsTestPair("app", "webpool", "webstage")); err != nil {
+		t.Fatal(err)
+	}
+	servers := []topology.DevServerState{{Name: "web", Port: 4003, URL: "https://webpool-a001-4003.prg1.zerops.app", Status: "running"}}
+	heard := map[string]string{}
+	for _, step := range []struct {
+		name, at, pool, want string // pool is what a Zerops read made of the run before
+	}{
+		{"the copy runs", "2026-12-16T10:00:00Z", "", mate.RunRunning},
+		{"its pool goes to sleep", "2026-12-16T10:00:00Z", mate.RunUnknown, mate.RunUnknown},
+		{"its pool sleeps", "2026-12-16T10:00:00Z", mate.RunAsleep, mate.RunAsleep},
+		{"the copy runs again", "2026-12-16T11:00:00Z", "", mate.RunRunning},
+	} {
+		if err := mate.UpdateStatus(path, func(s *mate.Status) {
+			s.Copies = &mate.CopyStatus{Leases: []mate.LeaseCopyStatus{{Alias: "webpool-3", Pool: "webpool", Branch: "feature/cart",
+				State: mate.CopyRunning, StateAt: step.at, AcquiredAt: "2026-12-16T09:00:00Z", DevServers: &servers}}}
+			if s.Runs == nil {
+				s.Runs = &[]mate.Run{}
+			}
+			if step.pool != "" {
+				(*s.Runs)[0].State, (*s.Runs)[0].Address = step.pool, ""
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := publishMateDevRuns(t.Context(), stateDir, path, heard); err != nil {
+			t.Fatal(err)
+		}
+		status, err := mate.ReadStatus(path)
+		if err != nil || status.Runs == nil || len(*status.Runs) != 1 {
+			t.Fatalf("%s: status = %+v (%v)", step.name, status, err)
+		}
+		if run := (*status.Runs)[0]; run.State != step.want || (run.Address != "") != (step.want == mate.RunRunning) {
+			t.Errorf("%s: dev run = %+v, want %s", step.name, run, step.want)
+		}
 	}
 }
 
