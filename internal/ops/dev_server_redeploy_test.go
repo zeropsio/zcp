@@ -173,7 +173,8 @@ func TestRedeployLoses_LPRedeploy_NamesWhatNoDeployCarries(t *testing.T) {
 	}
 
 	putIn(t, work, ".crew/ada/.git", "gitdir: /nowhere\n")
-	if lost, err := RedeployLoses(t.Context(), ssh, "appdev", ""); !errors.As(err, &failed) || !strings.Contains(failed.Output, "/nowhere") {
+	// git 2.56 names the .git file, older git the folder it points at.
+	if lost, err := RedeployLoses(t.Context(), ssh, "appdev", ""); !errors.As(err, &failed) || !strings.Contains(failed.Output, "/nowhere") && !strings.Contains(failed.Output, ".crew/ada/.git") {
 		t.Errorf("a checkout git cannot read = %q, %v, want an error that says why", lost, err)
 	}
 }
