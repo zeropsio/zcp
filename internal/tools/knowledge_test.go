@@ -4,6 +4,8 @@ package tools
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -718,39 +720,60 @@ func TestKnowledgeTool_RecipeWithModeOverride(t *testing.T) {
 	}
 }
 
-func TestKnowledgeTool_QueryCache_DeduplicatesCalls(t *testing.T) {
+// witness: internal/tools/knowledge.go | recovery := knowledgeRecovery(engine) → recovery := knowledgeRecovery(engine); if s, ok := store.(*knowledge.Store); ok { snapshot := *s; store = &snapshot }
+func TestKnowledgeTool_KSRefresh_RepeatedSearchReadsTheRefreshedPage(t *testing.T) {
 	t.Parallel()
-
-	store := &countingKnowledgeStore{Store: testKnowledgeStore(t)}
-	engine := workflow.NewEngine(t.TempDir(), "", nil)
-
-	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterKnowledge(srv, store, nil, nil, nil, engine)
-
-	// First call — hits the store.
-	r1 := callTool(t, srv, "zerops_knowledge", map[string]any{"query": "postgresql", "limit": 3})
-	if r1.IsError {
-		t.Fatalf("first call failed: %s", getTextContent(t, r1))
+	// These excerpts come from llms-full.txt before and after docs commit b6088572.
+	const path = "agents/choose-cache"
+	const uri = knowledge.DocsURIPrefix + path
+	const title = "Agents > Choose Cache"
+	const intro = "Use Valkey for caching and sessions. It works with Redis clients and libraries."
+	const update = "Zerops no longer offers KeyDB. Valkey replaces it, and the application keeps its Redis client."
+	store, err := knowledge.NewStore(map[string]*knowledge.Document{
+		uri: {URI: uri, Title: title, Content: "# " + title + "\n\n" + intro + "\n"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := map[string]any{"query": "Valkey"}
+	miss := map[string]any{"query": "KeyDB"}
+	servers := map[string]*mcp.Server{}
+	for name, engine := range map[string]*workflow.Engine{
+		"Mate":       workflow.NewMateEngine(t.TempDir(), workflow.EnvContainer, store),
+		"standalone": workflow.NewEngine(t.TempDir(), workflow.EnvContainer, store),
+	} {
+		srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+		RegisterKnowledge(srv, store, nil, nil, nil, engine)
+		servers[name] = srv
+		got := getTextContent(t, callTool(t, srv, "zerops_knowledge", query))
+		if !strings.Contains(got, intro) || strings.Contains(got, "KeyDB") {
+			t.Fatalf("%s before refresh: %s", name, got)
+		}
+		if got := getTextContent(t, callTool(t, srv, "zerops_knowledge", miss)); got != "[]" {
+			t.Fatalf("%s found KeyDB before refresh: %s", name, got)
+		}
 	}
 
-	// Second identical call — should be cached.
-	r2 := callTool(t, srv, "zerops_knowledge", map[string]any{"query": "postgresql", "limit": 3})
-	if r2.IsError {
-		t.Fatalf("second call failed: %s", getTextContent(t, r2))
+	const bundle = "----------------------------------------\n\n# " + title +
+		"\n\nSource: " + knowledge.DocsBaseURL + "/" + path + ".md\n\n\n" + intro + "\n" + update
+	client := &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		body := bundle
+		if r.URL.Path == "/"+knowledge.DocsBundleHashFile {
+			body = knowledge.DocsBundleHash([]byte(bundle)) + "  llms-full.txt\n"
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	cfg := knowledge.DocsRefresh{BaseURL: knowledge.DocsBaseURL, Client: client, Log: io.Discard}
+	if replaced, err := store.RefreshDocs(t.Context(), cfg, ""); err != nil || !replaced {
+		t.Fatalf("RefreshDocs = %v, %v", replaced, err)
 	}
 
-	if store.searchCount != 1 {
-		t.Errorf("expected store.Search called once (cached), got %d", store.searchCount)
-	}
-
-	// Different query — should hit the store again.
-	r3 := callTool(t, srv, "zerops_knowledge", map[string]any{"query": "valkey", "limit": 3})
-	if r3.IsError {
-		t.Fatalf("third call failed: %s", getTextContent(t, r3))
-	}
-
-	if store.searchCount != 2 {
-		t.Errorf("expected store.Search called twice (different query), got %d", store.searchCount)
+	for name, srv := range servers {
+		for _, args := range []map[string]any{{"uri": uri}, {"query": "KeyDB", "limit": 1}, query, miss} {
+			if got := getTextContent(t, callTool(t, srv, "zerops_knowledge", args)); !strings.Contains(got, update) {
+				t.Errorf("%s %v after refresh lacks KeyDB guidance: %s", name, args, got)
+			}
+		}
 	}
 }
 
@@ -776,15 +799,4 @@ func TestKnowledgeTool_KSMate_OnlyAMatesSearchFindsAMatesPages(t *testing.T) {
 			t.Errorf("%s: the search finds the hq-git playbook = %v, want %v: %s", tc.name, got, tc.want, text)
 		}
 	}
-}
-
-// countingKnowledgeStore wraps a knowledge.Store and counts Search calls.
-type countingKnowledgeStore struct {
-	*knowledge.Store
-	searchCount int
-}
-
-func (c *countingKnowledgeStore) Search(query string, limit int) []knowledge.SearchResult {
-	c.searchCount++
-	return c.Store.Search(query, limit)
 }

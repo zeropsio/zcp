@@ -27,9 +27,7 @@ import (
 // MCP go-sdk dispatches tool calls asynchronously (jsonrpc2.Async), so
 // parallel tool_use blocks in one LLM turn land on concurrent goroutines
 // — but the LLM serializes its own calls and the realistic race damage
-// is a stale read that the next call corrects. The only operation that
-// genuinely crashes Go on concurrent access is map read/write, so
-// knowledgeCache uses sync.Map. Session state is load-mutate-save via
+// is a stale read that the next call corrects. Session state is load-mutate-save via
 // atomic rename; torn reads are not possible and the worst concurrent-
 // write outcome is a superseded state file that `reset` clears.
 //
@@ -42,14 +40,9 @@ type Engine struct {
 	environment    Environment
 	mate           bool
 	knowledge      knowledge.Provider
-	// knowledgeCache caches zerops_knowledge query results for the session
-	// lifetime. sync.Map because concurrent map read+write would panic the
-	// runtime; the other Engine fields tolerate the rare parallel tool_use
-	// race without corruption.
-	knowledgeCache sync.Map
 	// repoConfigFiles holds, per dev hostname, the root config file name its
-	// repo kept at the latest read ("" when it has none). sync.Map for the
-	// same reason as knowledgeCache.
+	// repo kept at the latest read ("" when it has none). sync.Map because
+	// parallel tool calls would panic on a plain map.
 	repoConfigFiles sync.Map
 	// recipeCorpus drives BootstrapRoute selection when intent matches a
 	// viable recipe. Populated when NewEngine receives a concrete
@@ -118,23 +111,6 @@ func (e *Engine) setSessionID(id string) {
 // clearSessionID clears the in-memory session reference.
 func (e *Engine) clearSessionID() {
 	e.sessionID = ""
-	e.knowledgeCache = sync.Map{}
-}
-
-// GetKnowledgeCache returns a cached knowledge result, or (nil, false) if absent.
-func (e *Engine) GetKnowledgeCache(key string) (any, bool) {
-	if e == nil {
-		return nil, false
-	}
-	return e.knowledgeCache.Load(key)
-}
-
-// SetKnowledgeCache stores a knowledge result in the session-level cache.
-func (e *Engine) SetKnowledgeCache(key string, value any) {
-	if e == nil {
-		return
-	}
-	e.knowledgeCache.Store(key, value)
 }
 
 // RecordRepoConfigFile notes the root config file the repo of dev service

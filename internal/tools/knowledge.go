@@ -173,23 +173,13 @@ func RegisterKnowledge(srv *mcp.Server, store knowledge.Provider, client platfor
 			return textResult(result), nil, nil
 		}
 
-		// Mode 2: Search — with session-level cache to avoid redundant
-		// searches when Claude Code cancels parallel calls and retries.
 		if hasQuery {
-			cacheKey := fmt.Sprintf("query|%s|%d", input.Query, input.Limit)
-			if cached, ok := engine.GetKnowledgeCache(cacheKey); ok {
-				if r, ok := cached.(*mcp.CallToolResult); ok {
-					return r, nil, nil
-				}
-			}
 			search := store.Search
 			if engine.InMate() {
 				search = store.SearchInMate
 			}
 			results := search(input.Query, input.Limit)
-			result := jsonResult(searchHitsFrom(results))
-			engine.SetKnowledgeCache(cacheKey, result)
-			return result, nil, nil
+			return jsonResult(searchHitsFrom(results)), nil, nil
 		}
 
 		// Mode 3: Contextual briefing — filtered by session mode when available.
