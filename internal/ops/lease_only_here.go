@@ -2,6 +2,7 @@ package ops
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"path"
@@ -22,6 +23,7 @@ const (
 	treeMark    = "@@ tree "
 	codeMark    = "@@ code "
 	yamlMark    = "@@ yaml "
+	foundMark   = "@@ found"
 )
 
 // ignoredNamesShown is how many of a copy's ignored files a list of copies
@@ -39,7 +41,7 @@ var toolNames = []string{
 	".next", ".nuxt", ".output", ".svelte-kit", ".astro", ".vite", ".turbo", ".cache",
 	".angular", ".gradle", ".parcel-cache", ".pytest_cache", ".mypy_cache", ".ruff_cache",
 	".nyc_output", ".eslintcache", ".DS_Store", "next-env.d.ts",
-	".yarn", ".pnp.cjs", ".pnp.loader.mjs",
+	".pnp.cjs", ".pnp.loader.mjs",
 }
 
 // toolSuffixes end the files a compiler writes.
@@ -51,6 +53,7 @@ var toolSuffixes = []string{".pyc", ".tsbuildinfo"}
 var projectFolders = []string{
 	"vendor", "venv", "deps", "dist", "build", "out", "bin", "obj", "target", "_build", "coverage",
 	"public/build", "public/hot", "storage/framework", "storage/logs", "bootstrap/cache", "var/cache", "tmp/cache", "tmp/pids",
+	".yarn/cache", ".yarn/unplugged", ".yarn/install-state.gz", ".yarn/build-state.yml",
 }
 
 // topLogs are the log folders a run writes at a checkout's top, beside its
@@ -61,6 +64,36 @@ var topLogs = []string{"log", "logs"}
 var manifests = []string{
 	"package.json", "deno.json", "composer.json", "go.mod", "Cargo.toml", "pyproject.toml", "requirements.txt",
 	"Gemfile", "mix.exs", "pom.xml", "build.gradle", "build.gradle.kts", "*.csproj",
+}
+
+// LeaseCheckoutHolds is `zcp lease holds` (DP-35): the files only the linked
+// checkout at path in the lease alias's container holds, as the release guard
+// names them. Its commits and stashes are the repository's, which outlives it.
+// An error is no answer. The lease's own checkout is refused: a release answers
+// for it.
+func LeaseCheckoutHolds(ctx context.Context, d LeaseDeps, alias, path string) ([]string, error) {
+	rec, err := loadLeaseRecord(d.StateDir, alias)
+	if err != nil {
+		return nil, err
+	}
+	if path = strings.TrimRight(path, "/"); path == LeaseWorkDir {
+		return nil, platform.NewPlatformError(platform.ErrInvalidParameter,
+			path+" is the lease's own checkout, which only a release of the lease takes away",
+			"Name a linked checkout, or release the lease: the release says what only it holds")
+	}
+	only := "\n[ \"$tree\" = " + shellQuote(path) + " ] || continue\necho " + shellQuote(foundMark) + checkoutOnlyHere
+	out, err := d.SSH.ExecSSH(ctx, rec.alias(), eachCheckout(shellQuote(LeaseWorkDir), only))
+	if err != nil {
+		return nil, fmt.Errorf("read what only %s in %s holds: %w", path, alias, onlyDiagnostics(err))
+	}
+	read, found := strings.CutPrefix(string(out), foundMark+"\n")
+	if !found {
+		return nil, platform.NewPlatformError(platform.ErrInvalidParameter,
+			fmt.Sprintf("%s in %s is no linked checkout of the lease's repository, so what only it holds is not known", path, alias),
+			"Name the path as `git worktree list` prints it")
+	}
+	w := parseUnsavedWork(read)
+	return slices.Concat(w.files, w.ignored), nil
 }
 
 // leaseUnsavedFilesCommand is the guard's first read of the container
@@ -184,9 +217,9 @@ func parseUnsavedWork(out string) unsavedWork {
 	var tree string
 	var entries, projects, config []string
 	closeTree := func() {
-		built := builtPaths(strings.Join(config, "\n"))
+		built, cached := builtPaths(strings.Join(config, "\n"))
 		for _, entry := range entries {
-			if madeAgain(entry, projects, built) {
+			if madeAgain(entry, projects, built, cached) {
 				continue
 			}
 			if tree != "" {
@@ -228,12 +261,13 @@ func isEnvFile(p string) bool {
 
 // madeAgain reports whether an install, a build or a tool writes the ignored
 // entry again. projects are the folders beneath the checkout's top that hold a
-// project, each ending in a slash; built is builtPaths. In doubt it says no.
-func madeAgain(entry string, projects, built []string) bool {
+// project, each ending in a slash; built and cached are builtPaths. In doubt
+// it says no.
+func madeAgain(entry string, projects, built, cached []string) bool {
 	p := strings.TrimSuffix(strings.Trim(entry, `"`), "/")
 	parts := strings.Split(p, "/")
 	switch {
-	case slices.Contains(built, p),
+	case slices.Contains(built, p), !isEnvFile(p) && slices.ContainsFunc(cached, func(folder string) bool { return strings.HasPrefix(p+"/", folder+"/") }),
 		slices.ContainsFunc(parts, func(name string) bool { return slices.Contains(toolNames, name) }),
 		slices.ContainsFunc(toolSuffixes, func(suffix string) bool { return strings.HasSuffix(p, suffix) }),
 		len(parts) == 1 && strings.HasSuffix(p, ".log"),
@@ -281,24 +315,31 @@ var writtenTo = regexp.MustCompile(`>\s*["']?([\w./-]+)`)
 // builtPaths are the paths any setup of zerops.yaml's body keeps as build
 // cache, deploys as build output or writes in a build command, never the whole
 // checkout. A body that does not parse names none.
-func builtPaths(body string) []string {
+func builtPaths(body string) (built, cached []string) {
 	doc, err := ParseZeropsYmlContent([]byte(body), "")
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	var paths []string
 	for _, setup := range doc.Zerops {
-		names := append(yamlStrings(setup.Build.Cache), setup.DeployFilesList()...)
+		cached = append(cached, namedPaths(yamlStrings(setup.Build.Cache))...)
+		names := setup.DeployFilesList()
 		for _, command := range yamlStrings(setup.Build.BuildCommands) {
 			for _, file := range writtenTo.FindAllStringSubmatch(command, -1) {
 				names = append(names, file[1])
 			}
 		}
-		for _, named := range names {
-			named, _, _ = strings.Cut(named, "~")
-			if named = path.Clean(strings.TrimRight(named, "/*")); named != "." && !path.IsAbs(named) && !isEnvFile(named) {
-				paths = append(paths, named)
-			}
+		built = append(built, namedPaths(names)...)
+	}
+	return built, cached
+}
+
+// namedPaths are names as git prints a path beneath the checkout's top.
+func namedPaths(names []string) []string {
+	var paths []string
+	for _, named := range names {
+		named, _, _ = strings.Cut(named, "~")
+		if named = path.Clean(strings.TrimRight(named, "/*")); named != "." && !path.IsAbs(named) && !isEnvFile(named) {
+			paths = append(paths, named)
 		}
 	}
 	return paths

@@ -521,13 +521,16 @@ func TestWhere_WGHead_NamesAbsentBranchOrCommit(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/where.go | head == nil || *head != at.head → head == nil
+// witness: internal/tools/where.go | !ok || head != at.head → !ok || head == ""
+// witness: internal/tools/where.go | change.OnMain() && ended != nil → change.OnMain() && change.Branch != "" && ended != nil
+// witness: internal/tools/where.go | workcopy.Settled = settled || → workcopy.Settled = settled &&
 // witness: internal/tools/where.go | change.Standing.Draft == nil && change.AcceptedHead == change.Head → change.Standing.Draft != nil
 func TestWhere_WGSettled_ACopyWhoseWorkHQTook(t *testing.T) {
 	t.Parallel()
 	const app = "app-1"
-	head := "head"
-	merged := hq.MateChange{Number: 7, Branch: "feature", State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: "app", Head: &head, LandedHead: &head}}}
+	head, newer := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	// HQ names no branch on a settled change; its inventory answer does.
+	merged := hq.MateChange{Number: 7, State: hq.ChangeMerged, Repos: []hq.ChangeRepo{{Repo: "app", Head: &head, LandedHead: &head}}}
 	open := func(standing string) *hq.Change {
 		return &hq.Change{Number: 7, Branch: "feature", Standing: recordedStanding(t, standing), Repos: []hq.ChangeRepo{{Repo: "app", Head: &head}},
 			AcceptedVersion: &hq.AcceptedVersion{Repos: []hq.AcceptedRepo{{Repo: "app", Head: head}}}}
@@ -535,23 +538,33 @@ func TestWhere_WGSettled_ACopyWhoseWorkHQTook(t *testing.T) {
 	for _, tt := range []struct {
 		name, at string
 		open     *hq.Change
+		ended    string
 		settled  bool
 		want     string
 	}{
-		{name: "merged", at: head, settled: true, want: "change #7 merged"},
-		{name: "newer commits after the merge", at: "newer", want: "no change yet"},
+		{name: "merged", at: head, ended: hq.ChangeMerged, settled: true, want: "change #7 merged"},
+		{name: "closed", at: head, ended: hq.ChangeClosed, settled: true, want: "they keep this copy"},
+		{name: "newer commits after the merge", at: newer, ended: hq.ChangeMerged, want: "no change yet"},
 		{name: "accepted", at: head, open: open("change.mergeable"), settled: true, want: "handed over"},
 		{name: "a Draft", at: head, open: open("draft.ready"), want: "handed over"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			id := app
-			state := statePtr(hq.MateFacts{AppID: &id, Changes: []hq.MateChange{merged}})
+			ended := merged
+			ended.State = tt.ended
+			told := hq.MateFacts{AppID: &id, Changes: []hq.MateChange{ended}, InventoryBranches: []hq.InventoryBranch{{Repo: "app", Branch: "feature", State: tt.ended, Head: &head}}}
+			if tt.ended == "" {
+				told.Changes, told.InventoryBranches = nil, nil
+			}
+			state := statePtr(told)
 			facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{{Name: "pool-1", Part: "api", Branch: "feature", Lease: true, State: "held", HasHQ: true, Unsaved: &topology.LeaseUnsaved{Files: []string{"!! uploads/"}, FileCount: 1, Ignored: 1}}}}
 			planWhereEdits(&facts, map[string]string{"pool-1": "app"}, map[string]whereEvent{"pool-1": {value: "feature", head: tt.at}},
 				map[string]whereEvent{"pool-1": {ref: &topology.BranchRef{Head: tt.at, Published: true}}}, map[string]whereEvent{"pool-1": {change: tt.open}}, func() *hq.MateState { return state })
 			if got := facts.Copies[0]; got.Settled != tt.settled || !strings.Contains(workflow.RenderWhere(facts), tt.want) {
 				t.Errorf("settled %v, step %+v, want %v and %q in:\n%s", got.Settled, got.Step, tt.settled, tt.want, workflow.RenderWhere(facts))
+			} else if tt.ended == hq.ChangeMerged && tt.settled && (got.Step == nil || !got.Step.HandedOver()) {
+				t.Errorf("step = %+v, want the merged copy's work handed over", got.Step)
 			}
 		})
 	}

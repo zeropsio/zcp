@@ -2370,7 +2370,7 @@ func branchReleaseGuard(d LeaseDeps, members []*releaseMember, repo, branch stri
 		why = fmt.Sprintf("Not every lease of branch %s could be checked for unsaved work", branch)
 	}
 	if unsaved.Any() {
-		fixes = append([]string{keepWorkHint(&unsaved, onHQ, "each container that holds it")}, fixes...)
+		fixes = append([]string{keepWorkHint(&unsaved, onHQ, "each container that holds it", "<alias>")}, fixes...)
 	}
 	fixes = append(fixes, "Or once the person agreed to lose whatever every lease of the branch holds, release with force=true: "+LeaseReleaseBranchCall(branch, repo, true))
 	return false, platform.NewPlatformError(platform.ErrPrerequisiteMissing,

@@ -133,6 +133,7 @@ func TestRunLeaseCmd_BadArguments_ErrorOnStdoutExitOne(t *testing.T) {
 		{"acquire without a pool or branch", []string{"acquire", "--json"}, "usage"},
 		{"no branch", []string{"release", "--json"}, "--branch"},
 		{"empty branch", []string{"release", "--branch", "", "--json"}, "--branch"},
+		{"holds without a path", []string{"holds", "--lease", "devpool-3", "--json"}, "usage: zcp lease holds"},
 		{"force is never taken", []string{"release", "--branch", "feat-x", "--force", "--json"}, "force"},
 	}
 	for _, tt := range tests {
@@ -157,6 +158,17 @@ func TestRunLeaseCmd_BadArguments_ErrorOnStdoutExitOne(t *testing.T) {
 				t.Errorf("stdout = %q, want one JSON error naming %q with code %s", out.String(), tt.want, platform.ErrInvalidUsage)
 			}
 		})
+	}
+}
+
+// witness: cmd/zcp/lease.go | holds, err := ops.LeaseCheckoutHolds(ctx, deps, *alias, *path) → holds, _ := ops.LeaseCheckoutHolds(ctx, deps, *alias, *path)
+func TestRunLeaseCmd_GLLaneHolds_AnUnknownLeaseIsNoEmptyAnswer(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	code := runLeaseCmd([]string{"holds", "--lease", "devpool-3", "--path", "/var/www/.crew/crew1", "--json"}, &out,
+		func(context.Context) (ops.LeaseDeps, error) { return ops.LeaseDeps{StateDir: t.TempDir()}, nil })
+	if code != 1 || !strings.Contains(out.String(), `"error"`) || strings.Contains(out.String(), `"holds"`) {
+		t.Errorf("exit %d, stdout %q; want 1 and the error", code, out.String())
 	}
 }
 

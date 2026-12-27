@@ -543,7 +543,7 @@ func idleNext(d LeaseDeps, g branchLeases, views []LeaseView, held []int, quiet 
 		v := views[held[0]]
 		if v.Unsaved.Any() {
 			return fmt.Sprintf("Nothing has happened in %s for %s, but a release would lose %s. %s. Or park it, to stop its container and keep everything in it: %s.",
-				v.Alias, ago, describeUnsaved(v.Unsaved, ignoredNamesShown), keepWorkHint(v.Unsaved, onHQ, "the container"), LeaseParkCall(v.Alias))
+				v.Alias, ago, describeUnsaved(v.Unsaved, ignoredNamesShown), keepWorkHint(v.Unsaved, onHQ, "the container", v.Alias), LeaseParkCall(v.Alias))
 		}
 		return fmt.Sprintf("Nothing has happened in %s for %s and it holds no unsaved work: %s frees its container.",
 			v.Alias, ago, leaseReleaseCallOf(v.Alias, v.Branch))
@@ -559,7 +559,7 @@ func idleNext(d LeaseDeps, g branchLeases, views []LeaseView, held []int, quiet 
 	}
 	if all.Any() {
 		return fmt.Sprintf("Nothing has happened in branch %s's leases (%s) for %s, but a release would lose what they hold: %s. %s. Or park each, to stop its container and keep everything in it: %s for each of them.",
-			g.branch, joinAnd(aliases), ago, strings.Join(states, "; "), keepWorkHint(&all, onHQ, "each container that holds it"), LeaseParkCall("<alias>"))
+			g.branch, joinAnd(aliases), ago, strings.Join(states, "; "), keepWorkHint(&all, onHQ, "each container that holds it", "<alias>"), LeaseParkCall("<alias>"))
 	}
 	repo := ""
 	if g.ambiguous {

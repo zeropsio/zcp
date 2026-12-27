@@ -122,7 +122,7 @@ func (u poolUsage) heldByIgnored() string {
 	if !slices.ContainsFunc(u.yours, func(v LeaseView) bool { return v.Unsaved != nil && v.Unsaved.Ignored > 0 }) {
 		return ""
 	}
-	return "Look yourself at each file git ignores that keeps a copy: " + topology.IgnoredWaysOut + ". A copy of a merged change that holds nothing more goes at the next acquire"
+	return "Look yourself at each file git ignores that keeps a copy: " + topology.IgnoredWaysOut + ". " + topology.KeepOut("<alias>") + ". A copy of a merged change that holds nothing more goes at the next acquire"
 }
 
 func takenContainers(n int) string {

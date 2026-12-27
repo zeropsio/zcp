@@ -118,11 +118,11 @@ func mateChangesRead(rt runtime.Info) func() hq.MateRead {
 }
 
 // mateWhereRead is a turn's where read of the Mate's state: the changes and
-// repositories, and the app part, which names the Stage the Mate's project is
+// repositories, HQ's answer for each branch the Mate reported, and the app part, which names the Stage the Mate's project is
 // when it lives in one.
 func mateWhereRead(rt runtime.Info) func() hq.MateRead {
 	return lazySelf(func() hq.MateRead {
-		return hqIdentity(rt).ReadMate(hq.MatePartChanges, hq.MatePartRepos, hq.MatePartApp)
+		return hqIdentity(rt).ReadMate(hq.MatePartChanges, hq.MatePartRepos, hq.MatePartApp, hq.MatePartInventoryBranches)
 	})
 }
 
@@ -459,8 +459,13 @@ func landedOn(state *hq.MateState, appID, repo, branch string) *workflow.HQChang
 	if err != nil || c == nil || !c.OnMain() {
 		return nil
 	}
-	return &workflow.HQChangeLine{Number: c.Number, Branch: branch, Merged: c.State == hq.ChangeMerged, LandedWith: c.CarriedBy(),
-		Labels: workflow.ChangeStandingLabels(c.Standing, c.AcceptedVersion, mateChangeChecks(*c))}
+	return landedLine(*c, branch)
+}
+
+// landedLine is change, whose work is on main, as its line on branch says it.
+func landedLine(change hq.MateChange, branch string) *workflow.HQChangeLine {
+	return &workflow.HQChangeLine{Number: change.Number, Branch: branch, Merged: change.State == hq.ChangeMerged, LandedWith: change.CarriedBy(),
+		Labels: workflow.ChangeStandingLabels(change.Standing, change.AcceptedVersion, mateChangeChecks(change))}
 }
 
 // joinableOn is the open change on branch that does not touch appID's repo

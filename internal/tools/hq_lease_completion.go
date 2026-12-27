@@ -236,11 +236,18 @@ func releaseSettledLeases(
 	return append(lines, releaseOrphanCallers(ctx, stateDir, *appID, release)...)
 }
 
+// branchAnswers is what HQ's answer says of a branch: a hq.MateRead or its
+// hq.MateState.
+type branchAnswers interface {
+	InventoryBranch(repo, branch string) (*hq.InventoryBranch, error)
+	ChangeOn(repo, branch string) (*hq.MateChange, error)
+}
+
 // settledAnswer is what HQ says of the Mate's branch in repo: its inventory
 // answer, or, for a branch the Mate never reported, its newest change there
 // once merged or closed. A parked or slow copy keeps its branch out of the
 // report, and HQ answers only what was reported.
-func settledAnswer(read hq.MateRead, repo, branch string) (*hq.InventoryBranch, error) {
+func settledAnswer(read branchAnswers, repo, branch string) (*hq.InventoryBranch, error) {
 	answer, err := read.InventoryBranch(repo, branch)
 	if err != nil || answer != nil {
 		return answer, err

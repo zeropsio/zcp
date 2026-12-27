@@ -5,11 +5,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout: run by a
@@ -174,12 +176,15 @@ func TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout(t *testing.
 // witness: internal/ops/lease_only_here.go | strings.HasPrefix(inside, folder+"/") → strings.Contains("/"+inside, "/"+folder+"/")
 // witness: internal/ops/lease_only_here.go | projects = append(projects, folder) → _ = folder
 // witness: internal/ops/lease_only_here.go | case slices.Contains(built, p), → case false,
+// witness: internal/ops/lease_only_here.go | ".pnp.cjs", → ".yarn", ".pnp.cjs",
+// witness: internal/ops/lease_only_here.go | strings.HasPrefix(p+"/", folder+"/") → p == folder
+// witness: internal/ops/lease_only_here.go | built = append(built, namedPaths(names)...) → cached = append(cached, namedPaths(names)...)
 func TestLeaseRelease_LPMadeAgain_OnlyWhatAProgramMakesGoes(t *testing.T) {
 	const goes, stays = true, false
 	deps, rec, work := guardFixture(t)
 	putIn(t, work, "apps/api/package.json", "{}")
 	putIn(t, work, "apps/shop/composer.json", "{}")
-	putIn(t, work, "zerops.yaml", "zerops:\n  - setup: app\n    build:\n      cache: [node_modules, .generated]\n      deployFiles: [apps/api/.server/~, package.json]\n")
+	putIn(t, work, "zerops.yaml", "zerops:\n  - setup: app\n    build:\n      cache: [node_modules, .generated]\n      deployFiles: [apps/api/.server/~, public, package.json]\n")
 	gitIn(t, work, "add", "-A")
 	gitIn(t, work, "commit", "-q", "-m", "two projects")
 	gitIn(t, work, "push", "-q", "origin", "HEAD")
@@ -192,12 +197,13 @@ func TestLeaseRelease_LPMadeAgain_OnlyWhatAProgramMakesGoes(t *testing.T) {
 		{"an installed package", goes, []string{"node_modules/", "apps/api/node_modules/", "vendor/", "apps/shop/vendor/", ".venv/"}},
 		{"build output beneath its project", goes, []string{"dist/", "apps/api/dist/", "apps/api/build/index.js", "apps/shop/public/build/", "app.tsbuildinfo"}},
 		{"the same word in another folder", stays, []string{"uploads/build/", "uploads/out/", "media/vendor/", "apps/dist/"}},
-		{"a tool's cache", goes, []string{".cache/", "apps/api/.next/", "apps/api/.turbo/", "src/__pycache__/"}},
+		{"a tool's cache", goes, []string{".cache/", ".yarn/cache/", ".yarn/install-state.gz", "apps/api/.next/", "apps/api/.turbo/", "src/__pycache__/"}},
 		{"a log at its maker's place", goes, []string{"server.log", "log/", "logs/", "logs/app/today.txt", "storage/logs/laravel.log", "apps/shop/storage/logs/laravel.log"}},
 		{"a log elsewhere", stays, []string{"uploads/logs/diagnostic.log", "apps/api/server.log", "apps/api/logs/", "uploads/import.log"}},
 		{"a person's folder or file", stays, []string{"uploads/", "storage/app/", "public/uploads/", "data/", "dev.db", "notes.txt"}},
+		{"a person's file beside a tool's", stays, []string{".yarn/", ".yarn/patches/fix.patch"}},
 		{"a framework's folder not declared", stays, []string{".framework/", "apps/api/.framework/", "apps/shop/.generated/"}},
-		{"the same declared in zerops.yaml", goes, []string{".generated/", "apps/api/.server/"}},
+		{"the same declared in zerops.yaml", goes, []string{".generated/", ".generated/types/", ".generated/a.txt", "apps/api/.server/"}},
 	} {
 		for _, name := range row.paths {
 			t.Run(row.kind+", "+name, func(t *testing.T) {
@@ -219,6 +225,70 @@ func TestLeaseRelease_LPMadeAgain_OnlyWhatAProgramMakesGoes(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestLeaseCheckoutHolds_LPLaneHolds_OneFolderAnswersForItself: the Mate asks
+// for one linked checkout before it deletes the folder.
+// witness: internal/ops/lease_only_here.go | ] || continue\necho " → ] || true\necho "
+// witness: internal/ops/lease_only_here.go | if !found { → if !found && false {
+// witness: internal/ops/lease_only_here.go | path == LeaseWorkDir { → false {
+func TestLeaseCheckoutHolds_LPLaneHolds_OneFolderAnswersForItself(t *testing.T) {
+	deps, rec, work := guardFixture(t)
+	work, err := filepath.EvalSymlinks(work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeLeaseRecord(deps.StateDir, rec); err != nil {
+		t.Fatal(err)
+	}
+	writeAt(t, filepath.Join(work, ".git", "info", "exclude"), ".crew/\nnode_modules/\nuploads/\n", time.Now())
+	lane := func(name string) string { return filepath.Join(work, ".crew", name) }
+	for _, name := range []string{"clean", "used", "locked"} {
+		gitIn(t, work, "worktree", "add", "-q", "--detach", lane(name))
+		putIn(t, lane(name), "node_modules/a/index.js", "x")
+	}
+	putIn(t, work, "uploads/main.png", "x")
+	putIn(t, lane("used"), "uploads/me.png", "x")
+	putIn(t, lane("used"), "draft.md", "x")
+	for _, tt := range []struct {
+		name, path string
+		want       []string
+		fails      string
+	}{
+		{name: "nothing of its own", path: lane("clean") + "/"},
+		{name: "a new file and uploads", path: lane("used"), want: []string{"?? " + lane("used") + "/draft.md", lane("used") + "/uploads/"}},
+		{name: "a folder git does not know", path: lane("gone"), fails: "is not known"},
+		{name: "the lease's own checkout", path: LeaseWorkDir, fails: "the lease's own checkout"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := LeaseCheckoutHolds(context.Background(), deps, rec.alias(), tt.path)
+			if (err != nil) != (tt.fails != "") || (err != nil && !strings.Contains(err.Error(), tt.fails)) || !slices.Equal(got, tt.want) {
+				t.Errorf("holds = %q, %v, want %q, error %q", got, err, tt.want, tt.fails)
+			}
+		})
+	}
+	t.Run("a folder nobody may read", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root reads everything")
+		}
+		if err := os.Chmod(lane("locked"), 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(lane("locked"), 0o755) })
+		if got, err := LeaseCheckoutHolds(context.Background(), deps, rec.alias(), lane("locked")); err == nil {
+			t.Errorf("holds = %q, want an error: the folder was not read", got)
+		}
+	})
+}
+
+// TestKeepWorkHint_LPKeepOut_AnIgnoredFileNeverGoesToGit
+// witness: internal/ops/lease_checkout.go | ". "+topology.KeepOut(alias)+". An env → ". Add it with git add -f. An env
+func TestKeepWorkHint_LPKeepOut_AnIgnoredFileNeverGoesToGit(t *testing.T) {
+	t.Parallel()
+	hint := keepWorkHint(&topology.LeaseUnsaved{Files: []string{"!! dev.db"}, FileCount: 1, Ignored: 1}, true, "the container", "devpool-3")
+	if strings.Contains(hint, "git add") || !strings.Contains(hint, "/var/www/kept-files/devpool-3/") || !strings.Contains(hint, topology.IgnoredWaysOut) {
+		t.Errorf("hint = %q, want both ways out, the folder that outlives the copy and no git", hint)
 	}
 }
 

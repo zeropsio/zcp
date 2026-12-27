@@ -13,6 +13,19 @@ const IgnoredMark = "!! "
 // keeps a copy and that a program makes again.
 const IgnoredWaysOut = "if generated, delete it, or name its path under build.cache in zerops.yaml, where every later copy then goes by itself"
 
+// KeptDir is the folder on zcp's own container for what an agent takes out of
+// a copy. It stands beside the copies' mounts, so it outlives them and a
+// restart, not a redeploy of zcp; no service's hostname holds a hyphen, so
+// none is mounted over it.
+const KeptDir = CodeMountRoot + "/kept-files"
+
+// KeepOut is how an agent keeps an ignored file of alias's copy that nothing
+// makes again. An alias is given out again, so cp backs up what it finds.
+func KeepOut(alias string) string {
+	kept := KeptDir + "/" + alias
+	return fmt.Sprintf("What a person put there, copy out here: `mkdir -p %[1]s && cd %[2]s/%[3]s && cp -a --parents --backup=numbered <path> %[1]s/`. That folder outlives the copy. Then delete it in the copy and tell the person where it is; ask them only when you cannot tell", kept, CodeMountRoot, alias)
+}
+
 // ChangeVersion identifies the Accepted version of a change in its repository.
 type ChangeVersion struct {
 	Number  int `json:"number"`

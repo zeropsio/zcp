@@ -1415,13 +1415,13 @@ func leasePoolGoneWhy(ctx context.Context, d LeaseDeps, rec leaseRecord) string 
 func unsavedWorkRefusal(alias string, w unsavedWork, onHQ bool) error {
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		fmt.Sprintf("Lease %s holds work that releasing would lose: %s", alias, w.describe()),
-		fmt.Sprintf("%s, or once the person agreed to lose it, release with force=true: zerops_lease action=release lease=%s force=true", keepWorkHint(w.view(), onHQ, "the container"), alias))
+		fmt.Sprintf("%s, or once the person agreed to lose it, release with force=true: zerops_lease action=release lease=%s force=true", keepWorkHint(w.view(), onHQ, "the container", alias), alias))
 }
 
 // keepWorkHint is how to keep what u names, held in where: a commit and a push
 // for changed files and commits (saveWorkHint), and what a commit does not
 // take on its own, a stash and an ignored file.
-func keepWorkHint(u *topology.LeaseUnsaved, onHQ bool, where string) string {
+func keepWorkHint(u *topology.LeaseUnsaved, onHQ bool, where, alias string) string {
 	var hints []string
 	if u.ChangedFiles() > 0 || u.Commits() > 0 {
 		hints = append(hints, saveWorkHint(onHQ, where))
@@ -1430,7 +1430,7 @@ func keepWorkHint(u *topology.LeaseUnsaved, onHQ bool, where string) string {
 		hints = append(hints, "A stash is on no branch: commit what is needed of it (`git stash apply`), then drop it (`git stash drop`)")
 	}
 	if u.Ignored > 0 {
-		hints = append(hints, "No commit takes what git ignores: "+topology.IgnoredWaysOut+". What a person put there, add with `git add -f` or copy out of "+where+" before you delete it; ask them only when you cannot tell. An env file never goes into git: set the values the app needs with zerops_env")
+		hints = append(hints, "No commit takes what git ignores: "+topology.IgnoredWaysOut+". "+topology.KeepOut(alias)+". An env file never goes into git: set the values the app needs with zerops_env")
 	}
 	return strings.Join(hints, ". ")
 }

@@ -14,7 +14,7 @@ import (
 // witness: internal/ops/lease_only_here.go | w.ignored = append(w.ignored, entry) → _ = entry
 // witness: internal/ops/pool_full_person.go | suggestion += " " + held + "." → _ = held
 // witness: internal/ops/lease_only_here.go | w.stashes = append(w.stashes, stash) → _ = stash
-// witness: internal/ops/lease_only_here.go | if madeAgain(entry, projects, built) { → if madeAgain(entry, projects, built) && false {
+// witness: internal/ops/lease_only_here.go | if madeAgain(entry, projects, built, cached) { → if madeAgain(entry, projects, built, cached) && false {
 // witness: internal/ops/lease_only_here.go | !path.IsAbs(named) && !isEnvFile(named) → !path.IsAbs(named)
 func TestLeaseStatus_LPOnlyHere_NamesWhatNoBranchHolds(t *testing.T) {
 	t.Parallel()

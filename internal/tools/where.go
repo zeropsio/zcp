@@ -864,9 +864,13 @@ func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branche
 		} else if !fresh {
 			workcopy.HasHQ = false // Without this call's answer, absence is unknown.
 		}
+		settled := false
 		if fresh && change == nil && input.Unread == "" && !input.Dirty {
-			if landed := landedCopy(state, repos[workcopy.Name], branches[workcopy.Name]); landed != nil {
+			at := branches[workcopy.Name]
+			var landed *workflow.HQChangeLine
+			if landed, settled = settledCopy(state, repos[workcopy.Name], at); landed != nil {
 				workcopy.Change, workcopy.Settled = landed, true
+				workcopy.Step = &workflow.EditStep{Action: workflow.EditHandedOver, Copy: workcopy.Name, Branch: at.value, Repo: repos[workcopy.Name], Head: at.head, Number: landed.Number}
 				continue
 			}
 		}
@@ -885,32 +889,50 @@ func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branche
 		}
 		step := workflow.PlanEdit(group, change, fresh)
 		workcopy.Step = &step
-		workcopy.Settled = step.Action == workflow.EditHandedOver && change != nil && change.Standing.Draft == nil && change.AcceptedHead == change.Head
+		workcopy.Settled = settled || step.Action == workflow.EditHandedOver && change != nil && change.Standing.Draft == nil && change.AcceptedHead == change.Head
 	}
 }
 
-// landedCopy is the change whose landing on main took a copy's branch at the
-// head the copy stands on; nil for none, or for newer commits in the copy.
-func landedCopy(mate mateStateOf, repo string, at whereEvent) *workflow.HQChangeLine {
+// settledCopy reports whether HQ merged or closed a copy's branch at the head
+// the copy stands on, and the change that put it on main; nil for none. Newer
+// commits in the copy are not settled.
+func settledCopy(mate mateStateOf, repo string, at whereEvent) (*workflow.HQChangeLine, bool) {
 	if mate == nil {
-		return nil
+		return nil, false
 	}
 	state := mate()
 	if state == nil {
-		return nil
+		return nil, false
 	}
 	app, err := state.App()
 	if err != nil || app == nil {
-		return nil
+		return nil, false
 	}
-	change, err := state.ChangeOn(repo, at.value)
-	if err != nil || change == nil {
-		return nil
+	answer, err := settledAnswer(state, repo, at.value)
+	if err != nil {
+		return nil, false
 	}
-	if head := settledHeadIn(*change, repo); head == nil || *head != at.head {
-		return nil
+	if head, ok := answer.SettledHead(); !ok || head != at.head {
+		return nil, false
 	}
-	return landedOn(state, *app, repo, at.value)
+	if landed := landedOn(state, *app, repo, at.value); landed != nil {
+		return landed, true
+	}
+	changes, err := state.Changes(repo)
+	if err != nil {
+		return nil, true
+	}
+	// HQ names no branch on a settled change, so the head finds it.
+	var newest *hq.MateChange
+	for i, change := range changes {
+		if ended := settledHeadIn(change, repo); change.OnMain() && ended != nil && *ended == at.head && (newest == nil || change.Number > newest.Number) {
+			newest = &changes[i]
+		}
+	}
+	if newest == nil {
+		return nil, true
+	}
+	return landedLine(*newest, at.value), true
 }
 
 func whereServers(reads map[string]ops.DevServerRead, host string) ([]topology.DevServerState, string) {
