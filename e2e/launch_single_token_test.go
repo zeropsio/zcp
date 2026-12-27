@@ -292,11 +292,21 @@ func TestE2E_LaunchSingleTokenLifecycle(t *testing.T) {
 	suffix := randomSuffix()
 	hostname := "zcpstl" + suffix
 	prodProjectName := "zcp-stl-" + suffix
+	projectVar := "ZCPE2E_STL_" + strings.ToUpper(suffix)
 
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 		defer cancel()
 		cleanupServices(ctx, hLocal.client, hLocal.projectID, hostname)
+		envs, _ := hLocal.client.GetProjectEnv(ctx, hLocal.projectID)
+		for _, e := range envs {
+			if e.Key != projectVar {
+				continue
+			}
+			if _, err := hLocal.client.DeleteProjectEnv(ctx, e.ID); err != nil {
+				t.Logf("delete %s: %v", projectVar, err)
+			}
+		}
 	})
 
 	// Safety net: if the test dies after the prod project exists but
@@ -418,6 +428,13 @@ func TestE2E_LaunchSingleTokenLifecycle(t *testing.T) {
 	})
 
 	// --- classify ---------------------------------------------------------
+	proc, err := hLocal.client.CreateProjectEnv(ctx, hLocal.projectID, projectVar, "e2e", false)
+	if err != nil {
+		t.Fatalf("create a project variable to classify: %v", err)
+	}
+	if proc != nil {
+		waitForProcessDirect(ctx, hLocal.client, proc.ID)
+	}
 	logf("classify-prompt → accept suggested buckets")
 	resp = decodeLaunch(t, s.mustCallSuccess("zerops_workflow", scopeArgs))
 	if resp.Status != "classify-prompt" {
