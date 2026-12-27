@@ -22,7 +22,7 @@ import (
 
 // CheckLogInput names a change and, optionally, the check and lines to read.
 type CheckLogInput struct {
-	Repo   string  `json:"repo"            jsonschema:"Repository name as shown by status and the notice: whose checks to read, the change's first when omitted."`
+	Repo   string  `json:"repo"            jsonschema:"Repository name as shown by status and the notice: whose checks to read; each repository's of the change when empty."`
 	Change int     `json:"change"          jsonschema:"The change's number."`
 	Check  *int64  `json:"check,omitempty" jsonschema:"GitHub check run id; omit to list failing checks."`
 	Setup  string  `json:"setup,omitempty" jsonschema:"Preview build setup; omit to list failing checks."`
@@ -106,24 +106,28 @@ func checkLogHeadRefusal(repo, expected string, checks hq.ChecksAnswer, log *hq.
 		}
 		return nil
 	}
-	in, _ := checks.In(repo)
-	var built *string
-	if checks.PreviewBuild != nil {
+	asked := checks.Asked(repo)
+	repos, built, builtIn := make([]string, 0, len(asked)), "", ""
+	for _, in := range asked {
+		repos = append(repos, in.Repo)
+		if checks.PreviewBuild == nil {
+			continue
+		}
 		if r, ok := checks.PreviewBuild.In(in.Repo); ok {
-			built = &r.Head
+			if topology.NamesCommit(r.Head, expected) {
+				return nil
+			}
+			built, builtIn = r.Head, r.Repo
 		}
 	}
-	if built == nil {
+	if built == "" {
 		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("The repair addresses commit %s. HQ holds no failed Preview build in %s: no check of this Draft failed there.", expected, in.Repo),
+			fmt.Sprintf("The repair addresses commit %s. HQ holds no failed Preview build in %s: no check of this Draft failed there.", expected, reposList(repos)),
 			"Read the draft's current standing before acting on the notice.")
 	}
-	if !topology.NamesCommit(*built, expected) {
-		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("The repair addresses commit %s. HQ's failed Preview build in %s is for commit %s.", expected, in.Repo, checkLogValue(built)),
-			"Read the draft's current standing before acting on the notice.")
-	}
-	return nil
+	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		fmt.Sprintf("The repair addresses commit %s. HQ's failed Preview build in %s is for commit %s.", expected, builtIn, built),
+		"Read the draft's current standing before acting on the notice.")
 }
 
 const readinessRepairWords = "Repair the app in the Draft. Verify its configured readiness check there with the same method, path and port. Ask the person before changing the check. Follow their deployment instructions. The failed Preview build gives no permission to deploy. Read zerops_knowledge uri=\"zerops://atoms/develop-mate-accept\" for the repair steps."
@@ -169,21 +173,22 @@ func isDeploymentFailure(part hq.PreviewBuildPart) bool {
 }
 
 // checkLogText renders HQ's checks or log without choosing among its lines:
-// repo's checks, the change's first repository's for "".
+// repo's checks, each repository's of the change for "".
 func checkLogText(repo string, change int, checks hq.ChecksAnswer, log *hq.CheckLogAnswer) string {
-	in, _ := checks.In(repo)
-	repo = in.Repo
 	if log == nil {
-		head := checkLogValue(in.Head)
-		if len(in.Checks) == 0 && (checks.PreviewBuild == nil || len(checks.PreviewBuild.Parts) == 0) {
-			if in.Head == nil {
-				return fmt.Sprintf("No GitHub check to read in %s: #%d has no Accepted version yet, and GitHub checks are read on its accepted head. HQ checks a revision that changes a stage when it is described; that check shows here as a Preview build.", repo, change)
-			}
-			return fmt.Sprintf("No check run is failing on commit %s.", head)
+		asked := checks.Asked(repo)
+		if !slices.ContainsFunc(asked, func(in hq.ChecksRepo) bool { return len(in.Checks) > 0 }) && (checks.PreviewBuild == nil || len(checks.PreviewBuild.Parts) == 0) {
+			return noCheckWords(change, asked)
 		}
 		var b strings.Builder
-		if len(in.Checks) > 0 {
-			fmt.Fprintf(&b, "Failing checks for #%d in %s at commit %s:", change, repo, head)
+		for _, in := range asked {
+			if len(in.Checks) == 0 {
+				continue
+			}
+			if b.Len() > 0 {
+				b.WriteByte('\n')
+			}
+			fmt.Fprintf(&b, "Failing checks for #%d in %s at commit %s:", change, in.Repo, checkLogValue(in.Head))
 			for _, check := range in.Checks {
 				fmt.Fprintf(&b, "\n- %s: %s, check run %d, %s", check.Name, checkLogValue(check.Conclusion), check.ID, check.URL)
 			}
@@ -223,6 +228,25 @@ func checkLogText(repo string, change int, checks hq.ChecksAnswer, log *hq.Check
 		}
 	}
 	return b.String()
+}
+
+// noCheckWords says no GitHub check fails for change in the asked
+// repositories, at the accepted head of each that has one.
+func noCheckWords(change int, asked []hq.ChecksRepo) string {
+	repos, heads := make([]string, 0, len(asked)), make([]string, 0, len(asked))
+	for _, in := range asked {
+		repos = append(repos, in.Repo)
+		if in.Head != nil {
+			heads = append(heads, *in.Head+" in "+in.Repo)
+		}
+	}
+	switch {
+	case len(heads) == 0:
+		return fmt.Sprintf("No GitHub check to read in %s: #%d has no Accepted version yet, and GitHub checks are read on its accepted head. HQ checks a revision that changes a stage when it is described; that check shows here as a Preview build.", reposList(repos), change)
+	case len(asked) == 1:
+		return fmt.Sprintf("No check run is failing on commit %s.", *asked[0].Head)
+	}
+	return fmt.Sprintf("No check run is failing on commit %s.", reposList(heads))
 }
 
 // changeBuild is HQ's latest Preview build of the change's working heads, as

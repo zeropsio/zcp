@@ -268,7 +268,7 @@ func toldOf(c workflow.HQChange, s hq.MateChange, route repoRoute, leases []stri
 	change := mateEditChange(hq.MateState{}, s, c.Repos[0])
 	change.GitHub = gh
 	step := placedStep(workflow.ChangeStep(*change), route, leases, func() bool { return true })
-	return hqChangeStanding(c, s, step, route, leases)
+	return hqChangeStanding(c, s, step, func(string) corePlace { return corePlace{route: route, leases: leases} })
 }
 
 // appsdevRoute is where git runs for appsdev, a repository wired to the pair
@@ -436,8 +436,12 @@ func TestHQChangeStanding_CorePushAtHead_SaidOnce(t *testing.T) {
 					t.Errorf("words %q say %q", words, never)
 				}
 			}
-			if now.CoreHead != tt.wantHead {
-				t.Errorf("told HQ's merge commit %q, want %q", now.CoreHead, tt.wantHead)
+			told := ""
+			if len(now.CorePushes) > 0 {
+				told = now.CorePushes[0].Head
+			}
+			if told != tt.wantHead {
+				t.Errorf("told HQ's merge commits %+v, want %q", now.CorePushes, tt.wantHead)
 			}
 
 			c.Told = &now
@@ -445,6 +449,40 @@ func TestHQChangeStanding_CorePushAtHead_SaidOnce(t *testing.T) {
 				t.Errorf("the next pass says again: %q", again)
 			}
 		})
+	}
+}
+
+// witness: internal/tools/hq_change.go | if in.Repo != hq.RecipeRepo && in.CorePushAtHead() { → if in.Repo != hq.RecipeRepo && len(now.CorePushes) == 0 && in.CorePushAtHead() {
+// witness: internal/tools/hq_change.go | place := placeOf(push.Repo) → place := placeOf(pushes[0].Repo)
+func TestHQChangeStanding_HCCorePushRepos_EachRepositoryIsSaidOnceAtItsPlace(t *testing.T) {
+	t.Parallel()
+	old, api, web := corePushFrom, corePushMerge, corePushLater
+	change := func(apiHead, webHead *string) hq.MateChange {
+		return hq.MateChange{Number: 6, State: hq.ChangeOpen, Branch: "badge", Standing: recordedStanding(t, "change.mergeable"), Repos: []hq.ChangeRepo{
+			{Repo: hq.RecipeRepo, Head: &old, CorePush: &hq.CorePush{Head: old, Landed: 4}},
+			{Repo: "api", Head: apiHead, CorePush: &hq.CorePush{Head: api, Landed: 5}},
+			{Repo: "web", Head: webHead, CorePush: &hq.CorePush{Head: web, Landed: 5}},
+		}}
+	}
+	placeOf := func(repo string) corePlace {
+		return corePlace{route: repoRoute{host: repo}, leases: []string{repo + "-1"}}
+	}
+	const inAPI, inWeb = "`zcp git api-1 fetch origin && zcp git api-1 merge --ff-only origin/badge`", "`zcp git web-1 fetch origin && zcp git web-1 merge --ff-only origin/badge`"
+	c := workflow.HQChange{AppID: labApp, Repos: []string{"api", "web"}, Number: 6, Branch: "badge"}
+	step := workflow.EditStep{Action: workflow.EditHandedOver}
+
+	both, now := hqChangeStanding(c, change(&api, &web), step, placeOf)
+	if want := "HQ brought main into #6 in api and web after #5 merged"; !strings.HasPrefix(both, want) || !strings.Contains(both, "for api, in its lease: "+inAPI) || !strings.Contains(both, "for web, in its lease: "+inWeb) || strings.Contains(both, hq.RecipeRepo) {
+		t.Errorf("both repositories: %q", both)
+	}
+	c.Told = &now
+	if again, _ := hqChangeStanding(c, change(&api, &web), step, placeOf); again != "" {
+		t.Errorf("said again: %q", again)
+	}
+	_, first := hqChangeStanding(workflow.HQChange{}, change(&api, &old), step, placeOf)
+	c.Told = &first
+	if second, _ := hqChangeStanding(c, change(&api, &web), step, placeOf); !strings.HasPrefix(second, "HQ brought main into #6 after #5 merged") || !strings.Contains(second, inWeb) || strings.Contains(second, inAPI) {
+		t.Errorf("HQ's later merge commit in the second repository: %q", second)
 	}
 }
 
@@ -490,7 +528,7 @@ func TestHQPass_CorePushAtHead_ToldOnce(t *testing.T) {
 			t.Errorf("the pass says %q of a change HQ brought main into:\n%s", never, report)
 		}
 	}
-	if kept := lab.kept(2); kept == nil || kept.Told == nil || kept.Told.CoreHead != merge {
+	if kept := lab.kept(2); kept == nil || kept.Told == nil || !slices.Equal(kept.Told.CorePushes, []workflow.HQCorePush{{Repo: "appdev", Head: merge, Landed: 1}}) {
 		t.Errorf("the ledger keeps #2 told %+v, want HQ's merge commit %s", kept, merge)
 	}
 	if again := lab.passReport(); strings.Contains(again, "#2") {

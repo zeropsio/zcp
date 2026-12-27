@@ -163,13 +163,20 @@
       "draft": null,
       "change": {
         "kind": "blocked",
-        "reason": "GitHub disconnected"
+        "reason": "GitHub disconnected",
+        "repos": [
+          "code"
+        ],
+        "repo": "code"
       }
     },
     "change.rebuilding": {
       "draft": null,
       "change": {
         "kind": "rebuilding",
+        "repos": [
+          "code"
+        ],
         "repo": "code"
       }
     },
@@ -211,6 +218,9 @@
       "draft": null,
       "change": {
         "kind": "main-moved",
+        "repos": [
+          "code"
+        ],
         "repo": "code"
       }
     },

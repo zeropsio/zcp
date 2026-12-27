@@ -60,7 +60,7 @@ func TestCheckLog_KL1_AsksHQForTheChecksOrOneChecksLog(t *testing.T) {
 		{"list", "/api/mate/changes/7/checks", listAnswer, map[string]any{"repo": "app", "change": 7}, 200, false},
 		{"range", "/api/mate/changes/7/checks/138175492335/log?from=300&repo=app&to=340", logAnswer, map[string]any{"repo": "app", "change": 7, "check": int64(138175492335), "from": 300, "to": 340}, 200, false},
 		{"last lines", "/api/mate/changes/7/checks/138175492335/log?repo=app", logAnswer, map[string]any{"repo": "app", "change": 7, "check": int64(138175492335)}, 200, false},
-		{"superseded log", "/api/mate/changes/7/checks/42/log?repo=app", `{"check":{"id":42,"name":"build"},"head":"old","whole":true,"entries":[]}`, map[string]any{"repo": "app", "change": 7, "check": 42}, 200, false},
+		{"superseded log", "/api/mate/changes/7/checks/42/log?repo=app", `{"check":{"id":42,"name":"build"},"repo":"app","head":"old","whole":true,"entries":[]}`, map[string]any{"repo": "app", "change": 7, "check": 42}, 200, false},
 		{"review setup", "/api/mate/changes/7/checks", `{"repos":[{"repo":"app","head":"new","checks":[]}],"previewBuild":{"repos":[{"repo":"app","head":"new"}],"parts":[{"part":"stage","setup":"api","stage":"stage.example","outcome":"failed","phase":"health","reason":"unhealthy","probe":{"url":"https://stage.example/health","status":503,"at":"2026-11-26T20:00:00Z"}}]}}`, map[string]any{"repo": "app", "change": 7, "setup": "api"}, 200, false},
 		{"pattern", "/api/mate/changes/7/checks/138175492335/log?match=fail%7Cerror&repo=app", logAnswer, map[string]any{"repo": "app", "change": 7, "check": int64(138175492335), "match": "fail|error"}, 200, false},
 		{"invalid values reach HQ", "/api/mate/changes/7/checks/0/log?from=0&match=&repo=app", `{"code":"invalid","reason":"check"}`, map[string]any{"repo": "app", "change": 7, "check": 0, "from": 0, "match": ""}, 400, true},
@@ -168,7 +168,7 @@ func TestCheckLog_KL1_AsksHQForTheChecksOrOneChecksLog(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_check_log.go | 	if !topology.NamesCommit(*built, expected) { → 	if in.Head == nil || !topology.NamesCommit(*in.Head, expected) {
+// witness: internal/tools/hq_check_log.go | if topology.NamesCommit(r.Head, expected) { → if in.Head != nil && topology.NamesCommit(*in.Head, expected) {
 // witness: internal/tools/hq_check_log.go | HQ holds no failed Preview build in %s: → HQ's failed Preview build in %s is for commit null:
 // witness: internal/tools/hq_check_log.go | if log.Head == nil || !topology.NamesCommit(*log.Head, expected) { → if false {
 // witness: internal/tools/hq_check_log.go | same method, path and port → a method, path and port of your choosing
@@ -286,6 +286,32 @@ func TestCheckLog_KL2_SaysHQsAnswerAsLines(t *testing.T) {
 				t.Errorf("answer = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// witness: internal/hq/checks.go | return a.Repos → return a.Repos[:1]
+// witness: internal/tools/hq_check_log.go | if topology.NamesCommit(r.Head, expected) { → if false {
+func TestCheckLog_KLREPOS_NoRepositoryNamedReadsEachOne(t *testing.T) {
+	t.Parallel()
+	web, api := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	failing := []hq.Check{{ID: 42, Name: "build", URL: "https://github.com/check/42"}}
+	checks := hq.ChecksAnswer{Repos: []hq.ChecksRepo{{Repo: "web", Head: &web}, {Repo: "api", Head: &api, Checks: failing}}}
+	if got := checkLogText("", 7, checks, nil); !strings.HasPrefix(got, "Failing checks for #7 in api at commit "+api) {
+		t.Errorf("checks failing in the second repository: %q", got)
+	}
+	if got := checkLogText("web", 7, checks, nil); got != "No check run is failing on commit "+web+"." {
+		t.Errorf("the named repository's: %q", got)
+	}
+	checks.Repos[1].Checks = nil
+	if got := checkLogText("", 7, checks, nil); got != "No check run is failing on commit "+web+" in web and "+api+" in api." {
+		t.Errorf("none failing: %q", got)
+	}
+	checks.PreviewBuild = &hq.PreviewBuild{Repos: []hq.BuildRepo{{Repo: "web", Head: web}, {Repo: "api", Head: api}}}
+	if refusal := checkLogHeadRefusal("", api, checks, nil); refusal != nil {
+		t.Errorf("a repair of the second repository's commit is refused: %v", refusal)
+	}
+	if refusal := checkLogHeadRefusal("", strings.Repeat("c", 40), checks, nil); refusal == nil {
+		t.Error("a repair of a commit no build ran is not refused")
 	}
 }
 
@@ -639,7 +665,7 @@ source, and unpacking it on the container.
 // queued since when and not taken, or taken with its last reported phase,
 // its wait and reason — and never names a commit null before an Accepted
 // version; a failed build the list already names is not said twice.
-// witness: internal/tools/hq_check_log.go | if in.Head == nil { → if in.Head == nil && false {
+// witness: internal/tools/hq_check_log.go | case len(heads) == 0: → case len(heads) == 0 && false:
 // witness: internal/tools/hq_check_log.go | b.WriteString(", not taken yet") → b.WriteString("")
 func TestCheckLog_KL9_SaysThePreviewBuildBeforeAnyCheckFails(t *testing.T) {
 	t.Parallel()

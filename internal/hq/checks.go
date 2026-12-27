@@ -32,15 +32,24 @@ type ChecksRepo struct {
 	Checks []Check `json:"checks"`
 }
 
-// In is the answer's entry for repo; the change's first repository's for
-// "", HQ's choice where a read names none.
+// In is the answer's entry for repo.
 func (a ChecksAnswer) In(repo string) (ChecksRepo, bool) {
 	for _, r := range a.Repos {
-		if repo == "" || r.Repo == repo {
+		if r.Repo == repo {
 			return r, true
 		}
 	}
 	return ChecksRepo{Repo: repo}, false
+}
+
+// Asked are the entries a read asks for: repo's, or each repository's of the
+// change where the read names none.
+func (a ChecksAnswer) Asked(repo string) []ChecksRepo {
+	if repo == "" && len(a.Repos) > 0 {
+		return a.Repos
+	}
+	in, _ := a.In(repo)
+	return []ChecksRepo{in}
 }
 
 // CheckLogQuery holds only the bounds and pattern the agent supplied.

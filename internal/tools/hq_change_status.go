@@ -596,8 +596,14 @@ func leaseGroupChanges(stateDir string, views []ops.LeaseView, read func() hq.Ma
 func groupChangeWords(changes []workflow.HQChange, leases []hqLeaseBranch, state *hq.MateState, g hqLeaseBranch) string {
 	words, landed, open := groupChange(changes, state, g, true)
 	if landed == nil {
-		if open != nil && open.Told != nil && open.Told.CoreHead != "" {
-			words += " — " + corePushWords(open.Number, open.Told.CoreLanded, g.branch, repoRoute{}.inLease(g.alias), groupAliases(leases, g), false)
+		if open != nil && open.Told != nil {
+			for _, push := range open.Told.CorePushes {
+				if push.Repo == g.repo {
+					words += " — " + corePushWords(open.Number, []workflow.HQCorePush{push}, g.branch, func(string) corePlace {
+						return corePlace{route: repoRoute{}.inLease(g.alias), leases: groupAliases(leases, g)}
+					}, false)
+				}
+			}
 		}
 		return words
 	}

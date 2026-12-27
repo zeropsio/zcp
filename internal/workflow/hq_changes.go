@@ -80,12 +80,25 @@ type HQChangeTold struct {
 	// Step is the action of the change's step.
 	Step      string `json:"step,omitempty"`
 	UpdatedAt string `json:"updatedAt,omitempty"`
-	// CoreHead is HQ's merge commit on the change's branch while it is the
-	// change's head — HQ brought `main` in after change CoreLanded merged
-	// (hq.CorePush), so the agent's branch is behind its own remote until
-	// fetched and fast-forwarded; "" for none, or a push past it since.
-	CoreHead   string `json:"coreHead,omitempty"`
-	CoreLanded int    `json:"coreLanded,omitempty"`
+	// CorePushes are HQ's merge commits on the change's branch, one per code
+	// repository while it is the change's head there — HQ brought `main` in
+	// after change Landed merged (hq.CorePush), so the agent's branch there is
+	// behind its own remote until fetched and fast-forwarded; none for no such
+	// commit, or a push past it since.
+	CorePushes []HQCorePush `json:"corePushes,omitempty"`
+}
+
+// HQCorePush is HQ's merge commit Head in Repo, made after change Landed
+// merged there.
+type HQCorePush struct {
+	Repo   string `json:"repo"`
+	Head   string `json:"head"`
+	Landed int    `json:"landed"`
+}
+
+// Equal is whether t and o tell the same.
+func (t HQChangeTold) Equal(o HQChangeTold) bool {
+	return t.State == o.State && t.Step == o.Step && t.UpdatedAt == o.UpdatedAt && slices.Equal(t.CorePushes, o.CorePushes)
 }
 
 // Touches reports whether zcp knows c touches repo.

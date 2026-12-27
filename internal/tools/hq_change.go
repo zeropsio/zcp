@@ -386,21 +386,27 @@ func aliasesOf(leases []hqLeaseBranch) []string {
 
 // standingOf is an open change's standing as the Mate's state names it now
 // (s), in the ledger's terms (workflow.HQChangeTold): HQ's own merge commit
-// is the one at its head in the first of its repositories, in merge order,
-// whose head it is.
+// in each code repository whose head it is, in merge order. The recipe
+// repository's is zcp's to fetch, never the agent's.
 func standingOf(s hq.MateChange) workflow.HQChangeTold {
 	now := workflow.HQChangeTold{State: s.State, UpdatedAt: s.UpdatedAt}
 	for _, in := range s.Repos {
-		if in.CorePushAtHead() {
-			now.CoreHead, now.CoreLanded = in.CorePush.Head, in.CorePush.Landed
-			break
+		if in.Repo != hq.RecipeRepo && in.CorePushAtHead() {
+			now.CorePushes = append(now.CorePushes, workflow.HQCorePush{Repo: in.Repo, Head: in.CorePush.Head, Landed: in.CorePush.Landed})
 		}
 	}
 	return now
 }
 
-// corePushWords says HQ brought `main` into change number on branch after
-// change landed merged, by a merge commit of its own on the branch
+// corePlace is where a repository's git runs (route) and the leases there on
+// a change's branch.
+type corePlace struct {
+	route  repoRoute
+	leases []string
+}
+
+// corePushWords says HQ brought `main` into change number on branch by pushes
+// (at least one), by a merge commit of its own on the branch in each repository
 // (hq.CorePush): the agent's branch is where it was, so its next push is
 // refused as non-fast-forward until it fetches and fast-forwards — through
 // `zcp git <alias>` in each lease on the branch (leases), since a lease's git runs there; with
@@ -410,22 +416,39 @@ func standingOf(s hq.MateChange) workflow.HQChangeTold {
 // is another container — so it cannot tell one already fast-forwarded, and a
 // fast-forward there is a no-op. ready: the change is described at HQ's
 // merge commit, which costs no new description.
-func corePushWords(number, landed int, branch string, route repoRoute, leases []string, ready bool) string {
+func corePushWords(number int, pushes []workflow.HQCorePush, branch string, placeOf func(repo string) corePlace, ready bool) string {
 	ff := []string{"fetch origin", "merge --ff-only origin/" + branch}
-	where := route.checkedOut(branch) + ": " + route.git(ff...)
-	if len(leases) > 0 {
-		calls := make([]string, 0, len(leases))
-		for _, alias := range leases {
-			calls = append(calls, route.inLease(alias).git(ff...))
+	repos, places := make([]string, 0, len(pushes)), make([]string, 0, len(pushes))
+	var landed []int
+	for _, push := range pushes {
+		place := placeOf(push.Repo)
+		where := place.route.checkedOut(branch) + ": " + place.route.git(ff...)
+		if len(place.leases) > 0 {
+			calls := make([]string, 0, len(place.leases))
+			for _, alias := range place.leases {
+				calls = append(calls, place.route.inLease(alias).git(ff...))
+			}
+			which := "in its lease"
+			if len(place.leases) > 1 {
+				which = "in each of its leases"
+			}
+			where = which + ": " + strings.Join(calls, ", ")
 		}
-		which := "in its lease"
-		if len(leases) > 1 {
-			which = "in each of its leases"
+		repos = append(repos, push.Repo)
+		places = append(places, where)
+		if !slices.Contains(landed, push.Landed) {
+			landed = append(landed, push.Landed)
 		}
-		where = which + ": " + strings.Join(calls, ", ")
 	}
-	words := fmt.Sprintf("HQ brought main into #%d after #%d merged: fetch and fast-forward `%s` before your next push, which is refused as non-fast-forward from where it was — %s",
-		number, landed, branch, where)
+	in := ""
+	if len(pushes) > 1 {
+		in = " in " + reposList(repos)
+		for i, repo := range repos {
+			places[i] = "for " + repo + ", " + places[i]
+		}
+	}
+	words := fmt.Sprintf("HQ brought main into #%d%s after %s merged: fetch and fast-forward `%s` before your next push, which is refused as non-fast-forward from where it was — %s",
+		number, in, numberList(landed), branch, strings.Join(places, "; "))
 	if ready {
 		words += "; it stays ready, with nothing to describe again"
 	}
@@ -437,9 +460,10 @@ func corePushWords(number, landed int, branch string, route repoRoute, leases []
 // fast-forward before the next push, then the change's step
 // (openChangeStep), each only when it differs from what the agent was last
 // told (c.Told); "" for nothing worth words. The fast-forward is first, since
-// every other step ends in a push. route is where the change's git runs,
-// leases the leases on its branch. It answers the standing to keep as told.
-func hqChangeStanding(c workflow.HQChange, s hq.MateChange, step workflow.EditStep, route repoRoute, leases []string) (string, workflow.HQChangeTold) {
+// every other step ends in a push. placeOf is where a repository's git runs
+// and the leases there on the change's branch. It answers the standing to keep
+// as told.
+func hqChangeStanding(c workflow.HQChange, s hq.MateChange, step workflow.EditStep, placeOf func(repo string) corePlace) (string, workflow.HQChangeTold) {
 	now := standingOf(s)
 	now.Step = step.Action
 	told := workflow.HQChangeTold{}
@@ -450,12 +474,13 @@ func hqChangeStanding(c workflow.HQChange, s hq.MateChange, step workflow.EditSt
 	if step.Told() && now.Step != told.Step {
 		standing = step.Words()
 	}
-	if now.CoreHead == "" || now.CoreHead == told.CoreHead {
+	untold := slices.DeleteFunc(slices.Clone(now.CorePushes), func(p workflow.HQCorePush) bool { return slices.Contains(told.CorePushes, p) })
+	if len(untold) == 0 {
 		return standing, now
 	}
 	branch := cmp.Or(c.Branch, s.Branch, "its branch")
 	ready := s.Revision != nil && s.HasHead() && s.Revision.State == hq.RevisionReady
-	core := corePushWords(c.Number, now.CoreLanded, branch, route, leases, standing == "" && ready)
+	core := corePushWords(c.Number, untold, branch, placeOf, standing == "" && ready)
 	if standing == "" {
 		return core, now
 	}
@@ -576,17 +601,20 @@ func passChange(ctx context.Context, stateDir string, c workflow.HQChange, state
 	if outcome != changeStillOpen {
 		return ""
 	}
+	routeOf := func(in string) repoRoute {
+		if in == repo {
+			return route
+		}
+		return repoDevHost(stateDir, c.AppID, in).readingCopy(read, in)
+	}
 	step := openChangeStep(state, *s, repo, c.Branch)
 	if step.Told() && (c.Told == nil || c.Told.Step != step.Action) {
-		step = placedOpenStep(stateDir, c.AppID, step, nil, func(in string) repoRoute {
-			if in == repo {
-				return route
-			}
-			return repoDevHost(stateDir, c.AppID, in).readingCopy(read, in)
-		})
+		step = placedOpenStep(stateDir, c.AppID, step, nil, routeOf)
 	}
-	words, now := hqChangeStanding(c, *s, step, route, aliasesOf(leasesOnBranch(stateDir, c.AppID, s.RepoNames(), c.Branch)))
-	if c.Told == nil || *c.Told != now {
+	words, now := hqChangeStanding(c, *s, step, func(in string) corePlace {
+		return corePlace{route: routeOf(in), leases: aliasesOf(leasesOnBranch(stateDir, c.AppID, []string{in}, c.Branch))}
+	})
+	if c.Told == nil || !c.Told.Equal(now) {
 		_ = workflow.UpsertHQChange(stateDir, c.AppID, c.Number, func(kept *workflow.HQChange, existed bool) error {
 			if !existed {
 				return workflow.ErrSkipWrite

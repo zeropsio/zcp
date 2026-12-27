@@ -6990,7 +6990,7 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   to `head`, which keeps a described change described (mate-hq protocol.md, "A stacked change after
   a squash", "A description across a push"). The agent's branch is still at `from`, so its next
   push is refused as `non_fast_forward`. While `corePush.head` is the change's head, the pass says
-  so once, through the same `told` ledger (its `coreHead`, never said again for that commit) and
+  so once, through the same `told` ledger (its `corePushes`, one per code repository, never said again for that commit) and
   before any other standing, since each ends in a push: "HQ brought main into #N after #L merged:
   fetch and fast-forward `<branch>` before your next push", with `zcp git <host> fetch origin &&
   zcp git <host> merge --ff-only origin/<branch>` where the branch is checked out in the

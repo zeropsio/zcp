@@ -135,7 +135,7 @@ func TestChangeStep_HCOneStep_EveryAnswerSaysTheSame(t *testing.T) {
 			if !tt.person && (pass.Action != where.Action || pass.Words() != where.Words()) {
 				t.Errorf("the pass says %q\nwhere says %q", pass.Words(), where.Words())
 			}
-			told, _ := hqChangeStanding(workflow.HQChange{AppID: labApp, Repos: []string{"code"}, Number: 7, Branch: "feature"}, listed, pass, repoRoute{}, []string{"pool-1"})
+			told, _ := hqChangeStanding(workflow.HQChange{AppID: labApp, Repos: []string{"code"}, Number: 7, Branch: "feature"}, listed, pass, func(string) corePlace { return corePlace{leases: []string{"pool-1"}} })
 			if pass.Told() && told != pass.Words() {
 				t.Errorf("the pass tells %q, want %q", told, pass.Words())
 			}
@@ -158,6 +158,25 @@ func TestChangeStep_HCStepPlace_ARecipePartIsNeverThePlace(t *testing.T) {
 	step := openChangeStep(hq.NewMateState(hq.MateFacts{Changes: []hq.MateChange{s}}), s, hq.RecipeRepo, "feature")
 	if step.Action != "describe change" || step.Repo != "code" || step.Head != code {
 		t.Errorf("step %+v, want the Draft's handover at its code's head", step)
+	}
+}
+
+// A repository the Draft was opened in and no push reached is never its place
+// while its work is in another; with work in none it is where it was opened.
+// witness: internal/tools/hq_change_step.go | at.Head == nil && pushed { → at.Head == nil && !pushed {
+func TestChangeStep_HCStepHead_TheRepositoryWithTheWorkIsThePlace(t *testing.T) {
+	t.Parallel()
+	recipe, api := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	at := func(apiHead *string) workflow.EditStep {
+		s := hq.MateChange{Number: 7, State: hq.ChangeOpen, Branch: "feature", Standing: recordedStanding(t, "draft.ready"),
+			Repos: []hq.ChangeRepo{{Repo: "web"}, {Repo: "api", Head: apiHead}, {Repo: hq.RecipeRepo, Head: &recipe}}}
+		return openChangeStep(hq.NewMateState(hq.MateFacts{Changes: []hq.MateChange{s}}), s, "web", "feature")
+	}
+	if step := at(&api); step.Action != workflow.EditHandedOver || step.Repo != "api" || step.Head != api {
+		t.Errorf("step %+v, want the Draft handed over at the head in api", step)
+	}
+	if step := at(nil); step.Action != workflow.EditUnknown || !strings.Contains(step.Reason, "names no head") {
+		t.Errorf("step %+v, want no head named", step)
 	}
 }
 

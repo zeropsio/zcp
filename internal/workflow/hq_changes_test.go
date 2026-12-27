@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 )
@@ -144,7 +145,7 @@ func TestHQChangeLedger_ConcurrentWritersKeepEachOthersFields(t *testing.T) {
 				if !existed {
 					return errors.New("change #6 vanished")
 				}
-				c.Told = &HQChangeTold{State: "open", CoreLanded: i}
+				c.Told = &HQChangeTold{State: "open", UpdatedAt: strconv.Itoa(i)}
 				return nil
 			})
 		})

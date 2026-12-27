@@ -121,18 +121,23 @@ func gitHubBranchOf(state hq.MateState, in hq.ChangeRepo) workflow.GitHubBranch 
 }
 
 // openChangeStep is the step of open change s for a caller that reads no copy
-// (a pass, a status): in the first of its repositories the Mate has work in,
-// repo first, and in none its step in repo. The recipe repository's own work is
-// zcp's, so it is never the place of the Mate's.
+// (a pass, a status): in a repository the Mate has work in, repo before the
+// others, and in none where the change stands in repo. A repository the change
+// was opened in and no push reached holds none of it while another does, and
+// the recipe repository's own work is zcp's, so neither is ever the place.
 func openChangeStep(state hq.MateState, s hq.MateChange, repo, branch string) workflow.EditStep {
 	if s.Recipe() {
 		// Core lands it by itself: the recipe turn words it (recipeChangeTurn).
 		return workflow.EditStep{Action: workflow.EditUnknown}
 	}
+	pushed := slices.ContainsFunc(s.Repos, func(r hq.ChangeRepo) bool { return r.Repo != hq.RecipeRepo && r.Head != nil })
 	var first *workflow.EditStep
 	for _, in := range append([]string{repo}, s.RepoNames()...) {
 		if in == hq.RecipeRepo {
 			continue
+		}
+		if at, _ := s.In(in); at.Head == nil && pushed {
+			continue // Its work is in the others.
 		}
 		change := mateEditChange(state, s, in)
 		change.Branch = cmp.Or(branch, change.Branch, "its branch")

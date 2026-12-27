@@ -51,6 +51,7 @@ func TestAgentGitTexts_RenderedCommandsRunInTheService(t *testing.T) {
 	app := labApp
 	realignment, _ := divergedWords(hqc, labApp, "appdev", plain, "https://github.com/acme/app", "2026-10-28T10:00:00.000Z", mergeGuidance{known: true})
 
+	brought := []workflow.HQCorePush{{Repo: "appsdev", Head: head, Landed: 5}}
 	texts := map[string]string{
 		"originFromHQ":                        originFromHQ(plain),
 		"originTake, from GitHub by address":  originTake(plain, "fetch https://github.com/acme/app main"),
@@ -65,7 +66,7 @@ func TestAgentGitTexts_RenderedCommandsRunInTheService(t *testing.T) {
 		"AGENTS.md":                           agentsMDForAMate(t),
 	}
 	for name, route := range map[string]repoRoute{"its dev service": plain, "a dev pool": pool, "a lease": leased, "no pair here": none} {
-		texts["corePushWords, "+name] = corePushWords(6, 5, "badge", route, nil, true)
+		texts["corePushWords, "+name] = corePushWords(6, brought, "badge", func(string) corePlace { return corePlace{route: route} }, true)
 		texts["handedWork, pushed, "+name] = handedWork(route, "appdev", hq.MateChange{Number: 2, Branch: "fix-login", Repos: []hq.ChangeRepo{{Repo: "appdev", Head: &head}}})
 		texts["handedWork, unpushed, "+name] = handedWork(route, "appdev", hq.MateChange{Number: 2, Branch: "fix-login", Repos: []hq.ChangeRepo{{Repo: "appdev"}}})
 		texts["openChangesWords, "+name] = openChangesWords([]workflow.HQChange{{Number: 1, Branch: "fix-login"}}, route, time.Time{}, nil)
@@ -76,7 +77,7 @@ func TestAgentGitTexts_RenderedCommandsRunInTheService(t *testing.T) {
 		opened := hq.OpenedChange{Change: hq.Change{Number: 1, Branch: "fix-login", Repos: []hq.ChangeRepo{{Repo: "appdev"}}}}
 		texts["openChangeWords, existing, "+name] = openChangeWords(changeTarget{Repo: "appdev", Branch: "fix-login"}, "", route, "", nil, opened, "", hq.HeardMateRead(hq.MateFacts{}), false)
 	}
-	texts["corePushWords, its leases"] = corePushWords(6, 5, "badge", plain, []string{"webpool-3", "boxpool-6"}, false)
+	texts["corePushWords, its leases"] = corePushWords(6, brought, "badge", func(string) corePlace { return corePlace{route: plain, leases: []string{"webpool-3", "boxpool-6"}} }, false)
 	texts["the step's words, diverged, its leases"] = standing(diverged, plain, "webpool-3")
 	for _, refusal := range []string{"ZCP_BASE_NOT_SEED 0123456789ab", "ZCP_BASE_NOT_SEED", "ZCP_BRANCH_ELSEWHERE", "ZCP_STAGED_CHANGES", "ZCP_UNTRACKED_COLLISION app.js"} {
 		texts["BaseBranchRefusalRemedy "+refusal] = ops.BaseBranchRefusalRemedy(refusal, ops.RemedyRunner{DevHost: "appdev"})

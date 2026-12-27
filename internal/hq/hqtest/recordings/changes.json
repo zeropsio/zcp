@@ -49,6 +49,7 @@
               "head": null,
               "mergedSha": null,
               "landedHead": null,
+              "landing": "none",
               "mergeability": "unknown",
               "behind": false,
               "mergeRoute": {
@@ -107,6 +108,7 @@
               "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
               "mergedSha": null,
               "landedHead": null,
+              "landing": "lands",
               "mergeability": "unknown",
               "behind": false,
               "mergeRoute": {
@@ -181,6 +183,7 @@
             "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "mergedSha": null,
             "landedHead": null,
+            "landing": "lands",
             "mergeability": "unknown",
             "behind": false,
             "mergeRoute": {
@@ -236,6 +239,7 @@
             "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "mergedSha": null,
             "landedHead": null,
+            "landing": "lands",
             "mergeability": "unknown",
             "behind": false,
             "mergeRoute": {
@@ -299,6 +303,7 @@
             "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "mergedSha": null,
             "landedHead": null,
+            "landing": "lands",
             "mergeability": "unknown",
             "behind": false,
             "mergeRoute": {
@@ -364,6 +369,7 @@
             "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "mergedSha": null,
             "landedHead": null,
+            "landing": "lands",
             "mergeability": "unknown",
             "behind": false,
             "mergeRoute": {
@@ -441,6 +447,7 @@
             "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "mergedSha": null,
             "landedHead": null,
+            "landing": "lands",
             "mergeability": "unknown",
             "behind": false,
             "mergeRoute": {
@@ -514,6 +521,7 @@
             "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "mergedSha": null,
             "landedHead": null,
+            "landing": "lands",
             "mergeability": "unknown",
             "behind": false,
             "mergeRoute": {
@@ -898,7 +906,11 @@
         "draft": null,
         "change": {
           "kind": "sending",
-          "reason": "diverged"
+          "reason": "diverged",
+          "repos": [
+            "code"
+          ],
+          "repo": "code"
         }
       },
       "startPlace": "accepted",
@@ -1165,6 +1177,7 @@
               "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
               "mergedSha": null,
               "landedHead": null,
+              "landing": "lands",
               "mergeability": "unknown",
               "behind": false,
               "mergeRoute": {
@@ -1176,6 +1189,7 @@
               "head": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
               "mergedSha": null,
               "landedHead": null,
+              "landing": "lands",
               "mergeability": "unknown",
               "behind": false,
               "mergeRoute": {
@@ -1346,6 +1360,7 @@
             "head": "7777777777777777777777777777777777777777",
             "mergedSha": null,
             "landedHead": null,
+            "landing": "lands",
             "mergeability": "unknown",
             "behind": false,
             "mergeRoute": {
@@ -1357,6 +1372,7 @@
             "head": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
             "mergedSha": null,
             "landedHead": null,
+            "landing": "lands",
             "mergeability": "unknown",
             "behind": false,
             "mergeRoute": {
@@ -1577,6 +1593,7 @@
               "head": "8888888888888888888888888888888888888888",
               "mergedSha": null,
               "landedHead": null,
+              "landing": "lands",
               "mergeability": "unknown",
               "behind": false,
               "mergeRoute": {
@@ -1631,6 +1648,7 @@
             "head": "8888888888888888888888888888888888888888",
             "mergedSha": null,
             "landedHead": null,
+            "landing": "lands",
             "mergeability": "unknown",
             "behind": false,
             "mergeRoute": {
@@ -1691,6 +1709,7 @@
               "head": "8888888888888888888888888888888888888888",
               "mergedSha": null,
               "landedHead": null,
+              "landing": "lands",
               "mergeability": "unknown",
               "behind": false,
               "mergeRoute": {
@@ -1748,6 +1767,7 @@
               "head": "8888888888888888888888888888888888888888",
               "mergedSha": null,
               "landedHead": null,
+              "landing": "lands",
               "mergeability": "clean",
               "behind": false,
               "mergeRoute": {
@@ -1848,6 +1868,7 @@
               "head": "9999999999999999999999999999999999999999",
               "mergedSha": null,
               "landedHead": null,
+              "landing": "lands",
               "mergeability": "unknown",
               "behind": false,
               "mergeRoute": {
