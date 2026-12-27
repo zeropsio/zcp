@@ -73,11 +73,12 @@ var allowedImports = map[string]internalImports{
 	"ops/origintest":    {},
 	"envclass":          {imports: "ops/inventory platform topology"},
 	// Layer 4: the MCP handlers, the server, init, and zcp work, which runs the side work.
-	"tools":         {imports: "auth content deployend devsup envclass held hq httpc knowledge links mate ops ops/bundle ops/git ops/inventory ops/wiring platform platform/watch preprocess recipe runtime schema topology update workflow", tests: "hq/hqtest ops/devservertest ops/origintest server"},
+	"tools":         {imports: "auth content deployend devsup envclass held hq httpc knowledge links mate ops ops/bundle ops/git ops/inventory ops/wiring platform platform/watch preprocess recipe runtime schema topology update workflow", tests: "hq/hqtest matestart ops/devservertest ops/origintest server"},
 	"server":        {imports: "auth authoring/port authoring/recipe capture content httpc knowledge ops platform runtime schema telemetry telemetry/wire tools workflow", tests: "hq hq/hqtest ops/devservertest topology"},
 	"init":          {imports: "content hq init/adapters loader mate ops platform runtime update workflow", tests: "topology"},
 	"init/adapters": {imports: "content dataconsole/extension runtime"},
-	"service":       {imports: "hq mate platform runtime tools update workflow"},
+	"service":       {imports: "hq mate matestart platform runtime tools update workflow"},
+	"matestart":     {imports: "hq mate ops platform runtime topology"},
 	// Subsystems composed at few places; who may import them is their own test's (docs/spec-architecture.md).
 	"authoring/analyze":                        {imports: "authoring/recipe"},
 	"authoring/port":                           {imports: "authoring/publish authoring/recipe platform schema sync topology"},

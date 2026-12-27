@@ -133,6 +133,10 @@ as a handler does, and no handler waits for it. The keepers are functions of
 its own that does not import `tools/`, because a job that runs without a tool
 call must not depend on the tools.
 
+`internal/matestart` is what a Mate's start does once: it places older leases
+in HQ, writes the pools' bearer references and sets zcp's own minimum free RAM.
+`internal/service` runs it beside the launch, and it does not import `tools/`.
+
 A keeper does not recover its own panic. The panic ends `zcp work` and systemd
 starts it again, so a crashed job comes back and its stack is in the journal.
 

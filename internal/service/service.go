@@ -19,6 +19,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/matestart"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/tools"
 	"github.com/zeropsio/zcp/internal/update"
@@ -315,7 +316,7 @@ func mateLaunchSetup() {
 	env := func() func(string) string { return mate.LiveLookup(store) }
 	// The release's move of older leases and pools runs beside the launch:
 	// its writes are the platform's processes, and nothing waits on them.
-	go tools.MigrateAtMateStart(ctx, env, runtime.ContainerStateDir, logMate)
+	go matestart.MigrateAtMateStart(ctx, env, runtime.ContainerStateDir, logMate)
 	devGitShared, previewReads, passShared, recipeReads, codeMainReads := make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1), make(chan hq.MateRead, 1)
 	linkOpened := make(chan struct{}, 1)
 	go tools.ShareMateState(ctx, env, logHQ, linkOpened, devGitShared, previewReads, passShared, recipeReads, codeMainReads)

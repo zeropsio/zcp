@@ -1,4 +1,4 @@
-package tools
+package matestart
 
 import (
 	"slices"
@@ -8,7 +8,7 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// witness: internal/tools/mate_start_migrate.go | 		if !topology.IsPoolType(s.ServiceStackTypeInfo.ServiceStackTypeVersionName) { → 		if !topology.IsPoolType(s.ServiceStackTypeInfo.ServiceStackTypeVersionName) && false {
+// witness: internal/matestart/mate_start_migrate.go | 		if !topology.IsPoolType(s.ServiceStackTypeInfo.ServiceStackTypeVersionName) { → 		if !topology.IsPoolType(s.ServiceStackTypeInfo.ServiceStackTypeVersionName) && false {
 func TestMigrateAtMateStart_MSPoolBearers_EachPoolOnceAndNoOtherService(t *testing.T) {
 	t.Parallel()
 	mock := platform.NewMock().

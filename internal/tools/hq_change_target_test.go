@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/matestart"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
@@ -137,7 +138,7 @@ func TestResolveChange_LeaseAliasNamesRepoAndBranch(t *testing.T) {
 
 // A lease an older zcp recorded with its Git address alone on this Mate's
 // HQ, and no HQ repository, answers describe once zcp's start has moved it.
-// witness: internal/tools/mate_start_migrate.go | ops.MigrateLeasePlacement(ctx, stateDir, mate.HQIdentity(lookup).Origin) → ops.MigrateLeasePlacement(ctx, stateDir, "")
+// witness: internal/matestart/mate_start_migrate.go | ops.MigrateLeasePlacement(ctx, stateDir, mate.HQIdentity(lookup).Origin) → ops.MigrateLeasePlacement(ctx, stateDir, "")
 func TestMigrateAtMateStart_HCOldLease_DescribesAndBuilds(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
@@ -159,7 +160,7 @@ func TestMigrateAtMateStart_HCOldLease_DescribesAndBuilds(t *testing.T) {
 	}
 	live := map[string]string{"serviceId": "svc-zcp", "projectId": "proj-1", "ZCP_MATE_ENABLED": "1", hq.EnvOrigin: targetHQ}
 	env := func() func(string) string { return func(k string) string { return live[k] } }
-	MigrateAtMateStart(t.Context(), env, stateDir, func(string) {})
+	matestart.MigrateAtMateStart(t.Context(), env, stateDir, func(string) {})
 	for _, verb := range []string{changeVerbDescribe} {
 		target, err := resolveChangeTarget(stateDir, changeAsk{Service: "webpool-3", Verb: verb})
 		if err != nil || target.AppID != labApp || target.Repo != "apps" || target.Branch != "fix-header" {
