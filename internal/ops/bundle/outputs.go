@@ -44,6 +44,7 @@ type LaunchBundle struct {
 	TargetProjectName string
 	SourceProjectID   string
 	SourceSnapshot    SourceSnapshot
+	SourceIncomplete  bool
 	Classifications   map[string]topology.SecretClassification
 	// ManagedDeps is the structured per-dep wiring state (one entry per
 	// promoted managed dep, deduped). The PR-4 unreferenced warning

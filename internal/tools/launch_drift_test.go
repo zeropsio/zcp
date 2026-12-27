@@ -82,7 +82,7 @@ func TestLaunchProduction_LSServiceValue_ChecksTheSourceReadForTheGivenProject(t
 	}
 }
 
-// witness: internal/tools/launch_delegation.go | SourceSnapshot:    launch.SourceSnapshot, → SourceSnapshot:    ops.SourceSnapshot{},
+// witness: internal/tools/launch_delegation.go | SourceSnapshot:    launch.Baseline(), → SourceSnapshot:    ops.SourceSnapshot{},
 func TestLaunchProduction_LSFallback_ManualRetryKeepsTheReview(t *testing.T) {
 	// non-parallel: installMockAdminFactory changes package state.
 	for _, reviewed := range []bool{true, false} {
@@ -127,5 +127,30 @@ func TestLaunchProduction_LSAgain_TheFirstPreviewAfterARefusalCounts(t *testing.
 	client.WithProjectEnv([]platform.ProjectEnvVar{{Key: "LOG_LEVEL", Content: "debug"}})
 	if text := call(existingCompleteInput()); !strings.Contains(text, "source-drift") || target.CapturedImportYAML != "" {
 		t.Error("the retry ignored the preview after a refused launch")
+	}
+}
+
+// witness: internal/ops/bundle/helpers.go | if b.SourceIncomplete { → if false {
+func TestLaunchProduction_LSUnread_AFailedReadIsNoBaseline(t *testing.T) {
+	// non-parallel: setExistingProdTokenClientFactory changes package state.
+	for _, read := range []string{"GetServiceEnv", "GetService"} {
+		client := pLP3MockClient().
+			WithServiceEnv("svc-app", []platform.ServiceEnvVar{{ID: "env-1", Key: "LOG_LEVEL", Content: "info"}}).
+			WithError(read, platform.NewPlatformError(platform.ErrAPIError, "timeout", ""))
+		call := launchCalls(t, client)
+		if text := call(pLP3CompleteInput()); !strings.Contains(text, "ready-to-launch") {
+			t.Fatalf("%s: no preview: %s", read, text)
+		}
+		client.WithError(read, nil)
+		if text := call(pLP3CompleteInput()); !strings.Contains(text, "ready-to-launch") {
+			t.Fatalf("%s: no second preview: %s", read, text)
+		}
+		target := existingTargetMock(expectedExistingProjectID, nil)
+		restore := setExistingProdTokenClientFactory(func(_, _ string) (platform.Client, error) { return target, nil })
+		text := call(existingCompleteInput())
+		restore()
+		if strings.Contains(text, "source-drift") || target.CapturedImportYAML == "" {
+			t.Errorf("%s failed only in the first preview, and publish of an unchanged source answered %s", read, text)
+		}
 	}
 }

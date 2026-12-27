@@ -292,6 +292,15 @@ func (b *LaunchBundle) CompareSource(baseline SourceSnapshot) SourceReview {
 	}
 }
 
+// Baseline is the snapshot that later launches are compared with. An
+// incomplete read gives none, so the next complete one is recorded instead.
+func (b *LaunchBundle) Baseline() SourceSnapshot {
+	if b.SourceIncomplete {
+		return SourceSnapshot{}
+	}
+	return b.SourceSnapshot
+}
+
 // sourceSnapshot records the source before launch applies production choices.
 // Sorting copies keeps discovery order out of the comparison and import order intact.
 func (in LaunchBundleInputs) sourceSnapshot() (SourceSnapshot, error) {

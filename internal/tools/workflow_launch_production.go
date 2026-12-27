@@ -702,7 +702,7 @@ func rememberLaunchReview(stateDir, launchID string, existing *launchState, laun
 		}
 	}
 	if launch.CompareSource(existing.SourceSnapshot) == bundle.SourceUnreviewed {
-		existing.SourceSnapshot = launch.SourceSnapshot
+		existing.SourceSnapshot = launch.Baseline()
 		_ = writeLaunchState(stateDir, existing)
 	}
 }
@@ -712,7 +712,11 @@ func launchSourceDriftResponse(corpus []workflow.KnowledgeAtom, existing *launch
 		return nil
 	}
 	baseline, current := existing.SourceSnapshot, launch.SourceSnapshot
-	msg := fmt.Sprintf(
+	unread := ""
+	if launch.SourceIncomplete {
+		unread = "A service's variables or scaling could not be read in this call, which alone reads as a change: call again before you reset.\n"
+	}
+	msg := unread + fmt.Sprintf(
 		"Source state changed since the ready-to-launch baseline was captured. "+
 			"Refusing publish to protect the immutability gate.\n"+
 			"baseline.commitSha=%s current.commitSha=%s\n"+
@@ -1097,7 +1101,7 @@ func executeLaunchMutation(
 		TargetProjectName:     input.ProductionProjectName,
 		TargetServiceHostname: runtimeHost,
 		TokenStagedOn:         tokenStagedOnField(runtimeHost, stagedOn),
-		SourceSnapshot:        launchBundle.SourceSnapshot,
+		SourceSnapshot:        launchBundle.Baseline(),
 		Classifications:       classifications,
 		Status:                topology.LaunchStatusLaunching,
 		TokenAcquisition:      stringIf(mintedName != "", tokenAcquisitionDelegated),

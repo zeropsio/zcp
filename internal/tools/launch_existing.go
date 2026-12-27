@@ -329,7 +329,7 @@ func executeExistingProjectMutation(
 		TargetClientID:        targetOrg,
 		TargetServiceHostname: runtimeHost,
 		TokenStagedOn:         tokenStagedOnField(runtimeHost, stageHost),
-		SourceSnapshot:        launchBundle.SourceSnapshot,
+		SourceSnapshot:        launchBundle.Baseline(),
 		Classifications:       classifications,
 		Status:                topology.LaunchStatusLaunching,
 	}

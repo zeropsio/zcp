@@ -227,6 +227,9 @@ type LaunchBundleInputs struct {
 	// individual LaunchRuntimeInput; bundle-level field validation
 	// rejects empty Runtimes.
 	Runtimes []LaunchRuntimeInput
+	// SourceIncomplete reports that a runtime's variables or scaling could
+	// not be read, so these inputs are no source to compare a launch with.
+	SourceIncomplete bool
 	// ProjectEnvs — source project-level env snapshot for classification.
 	ProjectEnvs []ProjectEnvVar
 	// ManagedServices — managed dep entries in source. Bundle promotes each

@@ -156,6 +156,7 @@ func BuildLaunch(
 		TargetProjectName: inputs.TargetProjectName,
 		SourceProjectID:   inputs.SourceProjectID,
 		SourceSnapshot:    snapshot,
+		SourceIncomplete:  inputs.SourceIncomplete,
 		Classifications:   classifications,
 		Boxes:             carry.boxes,
 	}

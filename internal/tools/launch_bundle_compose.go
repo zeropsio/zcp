@@ -73,6 +73,7 @@ func composeLaunchBundleInputs(
 	// runtimes sharing /var/www return identical bodies; the composer
 	// dedupes on body equality when scanning cross-service refs).
 	var warnings []string
+	incomplete := false
 	bundleRuntimes := make([]bundle.LaunchRuntimeInput, 0, len(runtimes))
 	for i, r := range runtimes {
 		check := gateChecks[i]
@@ -97,12 +98,14 @@ func composeLaunchBundleInputs(
 		// non-fatal (warn + omit) — never blocks the launch.
 		userEnvs, secErr := ops.FetchServiceUserEnvs(ctx, client, runtimeSvc.ServiceID)
 		if secErr != nil {
+			incomplete = true
 			warnings = append(warnings, fmt.Sprintf("read service user envs for %q: %v (the service vault is left out of the bundle)", r.PushHostname, secErr))
 		}
 		// R7: reflect the live source scaling into the promoted runtime (the
 		// composer applies the named production transforms). Non-fatal — a read
 		// failure yields nil and the composer falls back to the prod policy floor.
-		scaling, _ := ops.FetchServiceScaling(ctx, client, runtimeSvc.ServiceID)
+		scaling, scaleErr := ops.FetchServiceScaling(ctx, client, runtimeSvc.ServiceID)
+		incomplete = incomplete || scaleErr != nil
 		// Gap plan P2.1: the consented container decision keys on EITHER
 		// hostname the user knows (prod or push) — normalized here.
 		consent, hasConsent := runtimeScaling[r.ProdHostname]
@@ -172,6 +175,7 @@ func composeLaunchBundleInputs(
 		HAIncapable:       haIncapable,
 		ExcludeManaged:    excludeManaged,
 		Variant:           variant,
+		SourceIncomplete:  incomplete,
 	}, warnings, nil
 }
 

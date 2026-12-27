@@ -201,7 +201,7 @@ func delegatedLaunchState(launchID string, launch *ops.LaunchBundle, mintedName 
 		LaunchID:          launchID,
 		SourceProjectID:   launch.SourceProjectID,
 		TargetProjectName: launch.TargetProjectName,
-		SourceSnapshot:    launch.SourceSnapshot,
+		SourceSnapshot:    launch.Baseline(),
 		Status:            topology.LaunchStatusLaunching,
 		TokenAcquisition:  tokenAcquisitionDelegated,
 		MintedTokenName:   mintedName,
