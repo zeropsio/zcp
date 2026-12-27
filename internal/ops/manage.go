@@ -183,15 +183,8 @@ func Scale(ctx context.Context, client platform.Client, projectID, hostname stri
 		}
 		shrink = &plan
 	}
-	request := ScalingReplacement(current, params)
-	proc, err := request.Send(ctx, client.SetAutoscaling)
+	proc, err := ScalingReplacement(current, params).Send(ctx, client.SetAutoscaling)
 	if err != nil {
-		var pe *platform.PlatformError
-		if errors.As(err, &pe) && pe.APICode == apiCodeInvalidAutoscaling {
-			if conflict := scaleBoundsConflict(params, request.params); conflict != nil {
-				return nil, conflict
-			}
-		}
 		return nil, err
 	}
 
@@ -349,19 +342,28 @@ func effectiveAutoscaling(svc *platform.ServiceStack) *platform.CustomAutoscalin
 // ScalingRequest keeps the replacement body with the service that supplied its settings.
 type ScalingRequest struct {
 	serviceID string
+	asked     ScaleParams
 	params    platform.AutoscalingParams
 }
 
-// Send sets the settings on that service through set.
+// Send sets the settings on that service through set. A refusal of a minimum
+// above its maximum names both, because one may be the service's kept value.
 func (r ScalingRequest) Send(ctx context.Context, set func(context.Context, string, platform.AutoscalingParams) (*platform.Process, error)) (*platform.Process, error) {
-	return set(ctx, r.serviceID, r.params)
+	proc, err := set(ctx, r.serviceID, r.params)
+	var pe *platform.PlatformError
+	if errors.As(err, &pe) && pe.APICode == apiCodeInvalidAutoscaling {
+		if conflict := scaleBoundsConflict(r.asked, r.params); conflict != nil {
+			return nil, conflict
+		}
+	}
+	return proc, err
 }
 
 // ScalingReplacement applies the requested changes to a direct read of the service.
 // Zerops replaces the whole configuration, so the request keeps the profile and custom values.
 // CurrentAutoscaling includes defaults that Zerops refuses as input, such as minFreeRamGB 0.0625.
 func ScalingReplacement(svc *platform.ServiceStack, change ScaleParams) ScalingRequest {
-	request := ScalingRequest{serviceID: svc.ID, params: buildAutoscalingParams(change)}
+	request := ScalingRequest{serviceID: svc.ID, asked: change, params: buildAutoscalingParams(change)}
 	p := &request.params
 	p.Profile, p.ProfileOverrides = svc.Profile, svc.ProfileOverrides
 	cur := svc.CustomAutoscaling
@@ -512,10 +514,7 @@ func validateScaleParams(p ScaleParams) error {
 // — the call's values over the service's current ones — with both values and
 // the one the call did not set, so a platform rejection of a partial call
 // reads as the conflict it is, not as a field error to fix in YAML. nil when
-// no pair conflicts. a minimum above its maximum in what Scale would
-// send — the call's values over the service's current ones — naming both
-// values and the one the call did not set, so the agent sees the conflict a
-// partial call creates instead of the platform's field error.
+// no pair conflicts.
 func scaleBoundsConflict(asked ScaleParams, sent platform.AutoscalingParams) error {
 	type bound struct {
 		name             string

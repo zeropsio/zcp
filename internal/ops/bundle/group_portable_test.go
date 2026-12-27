@@ -25,6 +25,8 @@ func TestGroupSetup_GSPortable_AMateHostnameInAStageSetupIsNamed(t *testing.T) {
         SITE: https://appstage-a012-3000.prg1.zerops.app
         OTHER: https://appstage-b999-3000.prg1.zerops.app
         CONTACT: help@appstage
+        LIVE_URL: wss://apistage-${zeropsSubdomainHost}-9000.${zeropsLocation}.zerops.app
+        COOKIE_DOMAIN: apistage-${zeropsSubdomainHost}.prg1.zerops.app
   - setup: app
     build:
       envVariables:
@@ -54,14 +56,16 @@ func TestGroupSetup_GSPortable_AMateHostnameInAStageSetupIsNamed(t *testing.T) {
 		`setup "api" of apipool's zerops.yaml names "apistage" in run.envVariables.PUBLIC_URL: Stage and Small Production call it "api"`,
 		`setup "api" of apipool's zerops.yaml names "appstage" in run.envVariables.STORE_URL: Stage calls it "app", Small Production calls it "shop"`,
 		`setup "api" of apipool's zerops.yaml names "appstage" in run.envVariables.SITE: Stage calls it "app", Small Production calls it "shop"`,
+		`setup "api" of apipool's zerops.yaml names "apistage" in run.envVariables.LIVE_URL: Stage and Small Production call it "api"`,
+		`setup "api" of apipool's zerops.yaml names "apistage" in run.envVariables.COOKIE_DOMAIN: Stage and Small Production call it "api"`,
 		`setup "app" of apppool's zerops.yaml names "apistage" in build.envVariables.API_URL: Stage and Small Production call it "api"`,
 	} {
 		if !strings.Contains(strings.Join(got, "\n"), want) {
 			t.Errorf("lines do not say %q:\n%s", want, strings.Join(got, "\n"))
 		}
 	}
-	if len(got) != 4 {
-		t.Errorf("lines = %d, want 4 — a pool setup, managed references, own variables and the subdomain label name nothing:\n%s", len(got), strings.Join(got, "\n"))
+	if len(got) != 6 {
+		t.Errorf("lines = %d, want 6 — a pool setup, managed references, own variables and the subdomain label name nothing:\n%s", len(got), strings.Join(got, "\n"))
 	}
 	in.Runtimes = []GroupRuntime{{DevHostname: "apipool", ZeropsYAMLBody: "zerops:\n  - setup: api\n    run:\n      envVariables:\n        DB: ${db_hostname}\n", Stages: []GroupStage{{Hostname: "apistage", SetupName: "api"}}}}
 	if lines := in.MateHostsInSetups(layout); len(lines) != 0 {

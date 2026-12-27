@@ -2,7 +2,6 @@ package content
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -230,20 +229,7 @@ func buildChiefMD(rt runtime.Info) (string, error) {
 //
 // Caller wraps the returned body in <!-- ZCP:BEGIN/END --> markers.
 func BuildClaudeWrapper(rt runtime.Info, repos []string) string {
-	var b strings.Builder
-	b.WriteString("@AGENTS.md\n")
-	if !WorkspaceImports(rt) {
-		return b.String()
-	}
-	dirs := slices.Clone(repos)
-	slices.Sort(dirs)
-	for _, dir := range slices.Compact(dirs) {
-		if !importableRepoDir(dir) {
-			continue
-		}
-		b.WriteString("@" + dir + "/CLAUDE.md\n")
-	}
-	return b.String()
+	return claudeWrapperLine + repoImports(rt, repos, "@")
 }
 
 // WorkspaceImports reports whether CLAUDE.md's managed section imports the

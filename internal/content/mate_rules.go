@@ -105,7 +105,7 @@ func (update instructionUpdate) reconcile(agentsPath, claudePath string, rt runt
 	if err != nil {
 		return false, false, err
 	}
-	if update == afterTool && (mate || prior != nil) {
+	if update == afterTool {
 		guided = GuidedEnabled(root)
 	}
 	if mate {
@@ -123,12 +123,23 @@ func (update instructionUpdate) reconcile(agentsPath, claudePath string, rt runt
 
 	// After a tool call only the repository imports change, unless a switch
 	// to the managed block still needs to finish.
-	if update != afterTool || prior != nil {
+	shared := OneFile(agentsPath, claudePath)
+	if update != afterTool || prior != nil || shared {
 		body, err := BuildAgentsMD(rt, guided)
 		if err != nil {
 			return false, false, err
 		}
+		// Where both names lead to one file, only this block can import the
+		// repositories.
+		withImports := strings.TrimRight(body, "\n") + "\n\n" + repoImports(rt, dirs, "@")
+		if shared {
+			body = withImports
+		}
 		agents, err = update.block(agentsPath, body, MateRulesPointer, prior != nil)
+		// Links to a missing file became one file with this write.
+		if err == nil && !shared && OneFile(agentsPath, claudePath) {
+			_, err = update.block(agentsPath, withImports, MateRulesPointer, false)
+		}
 		if err != nil {
 			return false, false, fmt.Errorf("write AGENTS.md: %w", err)
 		}
@@ -196,13 +207,15 @@ func BuildMateRules(rt runtime.Info, guided bool, repos []string) (string, error
 		return "", err
 	}
 	text := mateRulesHead + strings.TrimRight(body, "\n") + "\n"
-	if imports := mateRepoImports(rt, repos); imports != "" {
+	if imports := repoImports(rt, repos, "@../"); imports != "" {
 		text += "\n" + imports
 	}
 	return text, nil
 }
 
-func mateRepoImports(rt runtime.Info, repos []string) string {
+// repoImports is one include per repository where WorkspaceImports holds; prefix
+// leads from the including file to the workspace.
+func repoImports(rt runtime.Info, repos []string, prefix string) string {
 	if !WorkspaceImports(rt) {
 		return ""
 	}
@@ -211,7 +224,7 @@ func mateRepoImports(rt runtime.Info, repos []string) string {
 	var b strings.Builder
 	for _, dir := range slices.Compact(dirs) {
 		if importableRepoDir(dir) {
-			b.WriteString("@../" + dir + "/CLAUDE.md\n")
+			b.WriteString(prefix + dir + "/CLAUDE.md\n")
 		}
 	}
 	return b.String()

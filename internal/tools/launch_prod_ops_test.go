@@ -112,6 +112,30 @@ func TestProdOps_LTScale_ChangingOneBoundKeepsTheOtherSettings(t *testing.T) {
 	}
 }
 
+type refusingScaleAdmin struct {
+	*platform.MockProjectAdminClient
+}
+
+func (refusingScaleAdmin) SetServiceScaling(context.Context, string, platform.AutoscalingParams) (*platform.Process, error) {
+	return nil, &platform.PlatformError{Code: platform.ErrAPIError, Message: "invalid", APICode: "invalidCustomAutoscalingValue"}
+}
+
+// witness: internal/ops/manage.go | if conflict := scaleBoundsConflict(r.asked, r.params); conflict != nil { → if conflict := scaleBoundsConflict(r.asked, r.params); false {
+func TestProdOps_LTBounds_ARefusalNamesTheKeptMaximum(t *testing.T) {
+	services := []platform.ServiceStack{{
+		ID: "svc", Name: "app", ProjectID: "prod", Status: platform.ReadServiceStatus("ACTIVE"),
+		ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"},
+		CustomAutoscaling:    &platform.CustomAutoscaling{HorizontalMinCount: 2, HorizontalMaxCount: 4},
+	}}
+	admin := refusingScaleAdmin{platform.NewMockProjectAdminClient().WithServices(services)}
+	result := prodOpsScale(t.Context(), admin, &launchState{TargetProjectID: "prod"}, WorkflowInput{
+		TargetService: "app", RuntimeScaling: map[string]launchRuntimeScaling{"app": {MinContainers: 5}},
+	})
+	if got := getTextContent(t, result); !strings.Contains(got, "maxContainers 4 (the service's current value; this call did not set it)") {
+		t.Errorf("answer = %s, want it naming the maximum the service kept", got)
+	}
+}
+
 // TestProdOps_RequiresLaunchKeyEveryCall pins P-LP-1 in the window: no
 // key → no client construction, with the re-supply instruction.
 func TestProdOps_RequiresLaunchKeyEveryCall(t *testing.T) {

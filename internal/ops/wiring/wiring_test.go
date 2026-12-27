@@ -52,7 +52,8 @@ func TestPointsAt_AFForms_EachFormOfAValueNamesItsPart(t *testing.T) {
 }
 
 // witness: internal/ops/wiring/wiring.go | if rest == "" || o.kind == kindHostPort → if rest == "" && o.kind == kindBare || o.kind == kindHostPort
-// witness: internal/ops/wiring/wiring.go | if !hostSetting.MatchString(value[:start]) { → if true {
+// witness: internal/ops/wiring/wiring.go | if !hostSetting.MatchString(value[:field.from]) { → if true {
+// witness: internal/ops/wiring/wiring.go | return word.from + end → return word.to
 func TestPointsAt_AFHostPort_AHostAndPortWithNoSchemeNamesItsPart(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -70,6 +71,9 @@ func TestPointsAt_AFHostPort_AHostAndPortWithNoSchemeNamesItsPart(t *testing.T) 
 		{"Server=apistage.zerops;Port=5432;Database=hqstage", []string{"apistage"}},
 		{"help@apistage", nil},
 		{"kind=apistage", nil},
+		{"mysql:host=apistage;port=3306;dbname=hqstage", []string{"apistage"}},
+		{"apistage:${PORT}", []string{"apistage"}},
+		{"https://assets.example.com/download?tag=apistage:42", nil},
 	}
 	for _, tt := range tests {
 		if got := names.PointsAt(tt.value); !slices.Equal(got, tt.want) {
@@ -120,6 +124,10 @@ func TestWire_WRForms_EachFormMovesToTheTablesPlace(t *testing.T) {
 		{"http://${apistage_hostname}:3000", "http://apic15:3000"},
 		{"${apistage_hostname|upper}", "APIC15"},
 		{"${appstage_zeropsSubdomain}", "https://appc15-a012.prg1.zerops.app"},
+		{"wss://apistage-${zeropsSubdomainHost}-3000.${zeropsLocation}.zerops.app/live", "wss://apic15-a012-3000.prg1.zerops.app/live"},
+		{"appstage-a012.prg1.zerops.app", "appc15-a012.prg1.zerops.app"},
+		{"https://apistage-${zeropsSubdomainHost}-${PORT}.prg1.zerops.app", "https://apistage-${zeropsSubdomainHost}-${PORT}.prg1.zerops.app"},
+		{"https://assets.example.com/download?tag=apistage:3000", "https://assets.example.com/download?tag=apistage:3000"},
 	}
 	for _, tt := range tests {
 		if got := names.Wire(tt.value, previews); got != tt.want {
@@ -151,7 +159,7 @@ func TestWire_WROtherKey_AReferenceToAnyOtherKeyMovesNothing(t *testing.T) {
 
 // witness: internal/ops/wiring/wiring.go | occurrences := n.scan(value, place.Environment) → occurrences := n.scan(value, false)
 // witness: internal/ops/wiring/wiring.go | return "${" + refHost(row.Host) + "_" + o.key + o.ref.Raw[2+len(o.ref.Name):] + beside → return written
-// witness: internal/ops/wiring/wiring.go | return "https://" + row.Host + value[o.hostEnd:o.end] → return written
+// witness: internal/ops/wiring/wiring.go | return row.Host + value[o.hostEnd:o.end] → return written
 // witness: internal/ops/wiring/wiring.go | key, ok := strings.CutPrefix(ref.Name, refHost(part)+"_") → key, ok := strings.CutPrefix(ref.Name, part+"_")
 // witness: internal/ops/wiring/wiring.go | parts := byLength(n.Parts) → parts := n.Parts
 func TestWire_WREnvironment_AGroupTierMovesEveryReference(t *testing.T) {

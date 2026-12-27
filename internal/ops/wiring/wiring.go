@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -73,14 +72,22 @@ type occurrence struct {
 	// written without one serves on 80).
 	port   int
 	suffix string
-	// key is a reference's key; hostEnd is where the host label of an
-	// address ends.
+	// key is a reference's key; hostEnd is where the part's name ends in a
+	// public address.
 	key     string
 	ref     topology.EnvRef
 	hostEnd int
 }
 
 const networkSuffix = ".zerops"
+
+// addressDomain is what follows the project's label in a public address,
+// written out or by variables (`.${zeropsLocation}.zerops.app`).
+const addressDomain = `\.(?:[A-Za-z0-9.-]|\$\{[^}]*\})+`
+
+// portUnknown is the port of a public address that writes it as a variable or
+// leaves its domain out: no table row answers for it.
+const portUnknown = -1
 
 // hostBoundary is what may follow a hostname in a URL: anything a hostname
 // cannot hold, so `apistage.example.com` (a domain) and `apistage2` name
@@ -157,33 +164,40 @@ func references(value string, parts []string, every bool) []occurrence {
 
 // addresses finds each part's public address, written out with the
 // project's subdomain host or in the `${zeropsSubdomainHost}` form; its path
-// or query stays outside the occurrence.
+// or query and its scheme stay outside the occurrence, because a wss:// link or
+// a cookie domain names the same address.
 func (n Names) addresses(value string, parts []string) []occurrence {
-	if !strings.Contains(value, "https://") || n.SubdomainHost == "" && !strings.Contains(value, "${zeropsSubdomainHost}") {
+	if n.SubdomainHost == "" && !strings.Contains(value, "${zeropsSubdomainHost}") {
 		return nil
 	}
 	var out []occurrence
 	for _, part := range parts {
-		forms := []string{`\$\{zeropsSubdomainHost\}((?:-[0-9]+)?)\.[A-Za-z0-9.-]+`}
+		forms := []string{`\$\{zeropsSubdomainHost\}((?:-(?:[0-9]+|\$\{[^}]*\}))?)(` + addressDomain + `)?`}
 		switch prefix, rest, ok := strings.Cut(n.SubdomainHost, "."); {
 		case ok && prefix != "" && rest != "":
-			forms = append(forms, regexp.QuoteMeta(prefix)+`((?:-[0-9]+)?)\.`+regexp.QuoteMeta(rest))
+			forms = append(forms, regexp.QuoteMeta(prefix)+`((?:-[0-9]+)?)(\.`+regexp.QuoteMeta(rest)+`)`)
 		case !ok && prefix != "":
 			// Zerops names some projects' subdomain host by its bare label
 			// ("8a"): the domain is whatever the address carries.
-			forms = append(forms, regexp.QuoteMeta(prefix)+`((?:-[0-9]+)?)\.[A-Za-z0-9.-]+`)
+			forms = append(forms, regexp.QuoteMeta(prefix)+`((?:-[0-9]+)?)(`+addressDomain+`)`)
 		}
 		for _, form := range forms {
-			re := regexp.MustCompile(`https://` + regexp.QuoteMeta(part) + `-` + form)
+			re := regexp.MustCompile(`(^|[^A-Za-z0-9_-])` + regexp.QuoteMeta(part) + `-` + form)
 			for _, m := range re.FindAllStringSubmatchIndex(value, -1) {
 				if !hostBoundary(value, m[1]) {
 					continue
 				}
 				port := 80
-				if m[2] < m[3] {
-					port, _ = strconv.Atoi(value[m[2]+1 : m[3]])
+				if m[4] < m[5] {
+					var err error
+					if port, err = strconv.Atoi(value[m[4]+1 : m[5]]); err != nil {
+						port = portUnknown
+					}
 				}
-				out = append(out, occurrence{start: m[0], end: m[1], part: part, kind: kindAddress, port: port, hostEnd: m[0] + len("https://") + len(part)})
+				if m[6] < 0 {
+					port = portUnknown // the code that reads it adds the domain
+				}
+				out = append(out, occurrence{start: m[3], end: m[1], part: part, kind: kindAddress, port: port, hostEnd: m[3] + len(part)})
 			}
 		}
 	}
@@ -238,15 +252,10 @@ func networkHost(value string, start int) (occurrence, bool) {
 	}
 	o := occurrence{start: start, end: end, part: value[start:end], kind: kindBare}
 	o.readEndpoint(value)
-	if o.port != 0 {
+	if o.port != 0 || strings.HasPrefix(value[o.end:], ":${") {
 		o.kind = kindHostPort
 	}
 	return o, hostBoundary(value, o.end)
-}
-
-// endsWord is what stands around a host in a list or a connection string.
-func endsWord(r rune) bool {
-	return unicode.IsSpace(r) || strings.ContainsRune(`;="'@()[]{}`, r)
 }
 
 // readEndpoint adds the `.zerops` suffix and the port written after the host.
@@ -276,8 +285,8 @@ func portAfter(value string, end int) (int, int) {
 }
 
 // hostSetting is a connection string's setting whose value is a host, as in
-// `host=db port=5432` and `Server=db;Port=5432`.
-var hostSetting = regexp.MustCompile(`(?i)(?:^|[;\s"'])(?:host|hostname|server|addr|data source)=$`)
+// `host=db port=5432`, `Server=db;Port=5432` and `mysql:host=db`.
+var hostSetting = regexp.MustCompile(`(?i)(?:^|[;:\s"'])(?:host|hostname|server|addr|data source)=$`)
 
 // listItems finds the hosts written without a scheme. A bare word is one only
 // as a whole comma-separated item or the value of a hostSetting. A port tells
@@ -287,26 +296,58 @@ func listItems(value string, parts []string) []occurrence {
 	var out []occurrence
 	at := 0
 	for item := range strings.SplitSeq(value, ",") {
-		pos := at
-		at += len(item) + 1
-		for field := range strings.FieldsFuncSeq(item, endsWord) {
-			start := pos + strings.Index(value[pos:], field)
-			pos = start + len(field)
-			o, ok := networkHost(value[:pos], start)
-			if !ok || !slices.Contains(parts, o.part) {
-				continue
-			}
-			if o.kind == kindBare && field != strings.TrimSpace(item) {
-				if !hostSetting.MatchString(value[:start]) {
+		for _, word := range split(value, at, at+len(item), " \t\r\n\"'") {
+			for _, field := range split(value, word.from, beforeURL(value, word), ";=@()[]") {
+				o, ok := networkHost(value[:field.to], field.from)
+				if !ok || !slices.Contains(parts, o.part) {
 					continue
 				}
-				o.kind = kindHostPort
-			}
-			rest := value[o.end:pos]
-			if rest == "" || o.kind == kindHostPort && strings.IndexAny(rest, "/?#") == 0 {
-				out = append(out, o)
+				rest := value[o.end:field.to]
+				if o.kind == kindBare && value[field.from:field.to] != strings.TrimSpace(item) {
+					if !hostSetting.MatchString(value[:field.from]) {
+						continue
+					}
+					o.kind = kindHostPort
+				}
+				if rest == "" || o.kind == kindHostPort && strings.IndexAny(rest, ":/") == 0 {
+					out = append(out, o)
+				}
 			}
 		}
+		at += len(item) + 1
+	}
+	return out
+}
+
+// beforeURL is where the part of word that can hold a host without a scheme
+// ends. A URL's host is urlHosts' to read, and a query names no host
+// (`?tag=api:42`).
+func beforeURL(value string, word span) int {
+	text := value[word.from:word.to]
+	end := len(text)
+	if i := strings.Index(text, "://"); i >= 0 {
+		end = i
+	}
+	if i := strings.IndexAny(text[:end], "?#"); i >= 0 {
+		end = i
+	}
+	return word.from + end
+}
+
+type span struct{ from, to int }
+
+// split is the pieces of value[from:to] between the separators.
+func split(value string, from, to int, separators string) []span {
+	var out []span
+	for from < to {
+		end := to
+		if i := strings.IndexAny(value[from:to], separators); i >= 0 {
+			end = from + i
+		}
+		if end > from {
+			out = append(out, span{from, end})
+		}
+		from = end + 1
 	}
 	return out
 }
@@ -450,10 +491,10 @@ func (p Place) wire(value string, o occurrence, row Row, written string) string 
 		return "${" + refHost(row.Host) + "_" + o.key + o.ref.Raw[2+len(o.ref.Name):] + beside
 	case kindAddress:
 		if p.Environment {
-			return "https://" + row.Host + value[o.hostEnd:o.end]
+			return row.Host + value[o.hostEnd:o.end]
 		}
 		if address := row.Addresses[o.port]; address != "" {
-			return address
+			return strings.TrimPrefix(address, "https://")
 		}
 	}
 	return written

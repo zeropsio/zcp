@@ -37,7 +37,7 @@ func readText(t *testing.T, path string) string {
 
 // MR-RULES: in a Mate zcp writes its text whole into its own file, with an
 // include per repository relative to that file.
-// witness: internal/content/mate_rules.go | b.WriteString("@../" + dir + "/CLAUDE.md\n") → b.WriteString("@" + dir + "/CLAUDE.md\n")
+// witness: internal/content/mate_rules.go | repoImports(rt, repos, "@../") → repoImports(rt, repos, "@")
 func TestRefreshMateInstructions_MrRules_OwnFileWithImports(t *testing.T) {
 	t.Parallel()
 	root := mateRoot(t, "", "")

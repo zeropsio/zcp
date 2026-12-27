@@ -12,6 +12,8 @@ import (
 	"github.com/zeropsio/zcp/internal/content"
 	zcpinit "github.com/zeropsio/zcp/internal/init"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // tree is files by their path. "0600 text" is a file and its mode, "-> x" a
@@ -341,10 +343,16 @@ func TestAgentContext_OFONEFILE_RulesOnceAndNoInclude(t *testing.T) {
 }
 
 // witness: internal/content/mate_rules.go | if prior != nil { → if prior != nil && update != initialize {
+// witness: internal/content/mate_rules.go | if shared { → if false {
+// witness: internal/content/mate_rules.go | if err == nil && !shared && OneFile( → if err == nil && shared && OneFile(
 func TestAgentContext_OFSwitch_OnlyTheCurrentReleaseRoute(t *testing.T) {
 	t.Parallel()
-	for _, link := range []string{"", "AGENTS.md", "CLAUDE.md"} {
-		root := t.TempDir()
+	for _, start := range []struct {
+		link string
+		mate bool
+	}{{"", true}, {"AGENTS.md", true}, {"CLAUDE.md", true}, {"AGENTS.md", false}, {"CLAUDE.md", false}} {
+		link, root := start.link, t.TempDir()
+		writePairs(t, root, workflow.NewServiceMeta("appdev", topology.PlanModeDev))
 		agents, claude := filepath.Join(root, "AGENTS.md"), filepath.Join(root, "CLAUDE.md")
 		wantImports := 1
 		if link != "" {
@@ -354,7 +362,7 @@ func TestAgentContext_OFSwitch_OnlyTheCurrentReleaseRoute(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		for _, on := range []bool{true, false, true, false, false, true, true} {
+		for _, on := range []bool{start.mate, false, true, false, false, true, true} {
 			rt := runtime.Info{InContainer: true, MateEnabled: on, ServiceName: "zcp"}
 			if err := zcpinit.GenerateAgentContext(root, rt); err != nil {
 				t.Fatal(err)
@@ -376,6 +384,13 @@ func TestAgentContext_OFSwitch_OnlyTheCurrentReleaseRoute(t *testing.T) {
 			}
 			if got := strings.Count(readCLAUDEMD(t, root), "@AGENTS.md\n"); got != wantImports {
 				t.Errorf("link %q, Mate %t: %d imports of AGENTS.md", link, on, got)
+			}
+			loaded, repo := readCLAUDEMD(t, root), "@appdev/CLAUDE.md\n"
+			if on {
+				loaded, repo = string(rules), "@../appdev/CLAUDE.md\n"
+			}
+			if got := strings.Count(loaded, repo); got != 1 {
+				t.Errorf("link %q, Mate %t: %d imports of the repository, want 1", link, on, got)
 			}
 			if link != "" && !content.OneFile(agents, claude) {
 				t.Fatalf("lost link %s", link)

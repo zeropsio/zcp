@@ -32,18 +32,24 @@ func TestTierCallerValues_GSNetwork_TheCallerGetsItsLinkInEitherOrder(t *testing
 	t.Parallel()
 	const caller = "services:\n  - hostname: web\n    buildFromGit: https://git.example/web.git\n    zeropsSetup: web\n"
 	const part = "  - hostname: api\n    buildFromGit: https://git.example/api.git\n    zeropsSetup: api\n"
-	const address = "http://api.zerops:3000"
-	const composed = caller + "    vault:\n      API_URL: " + address + "\n      CONTACT: help@api\n      DOCS: https://example.org/api\n      NOTE: the api is ready\n" + part
-	parts := []string{"api"}
-	if got := (wiring.Names{Parts: parts}).PointsAt(address); !slices.Equal(got, parts) {
-		t.Errorf("PointsAt(%s) = %v, want api", address, got)
-	}
-	for step, keys := range map[string][]string{
-		"service added with link": TierCallerValues(caller, composed, parts)["web"],
-		"service already held":    TierLinkValues(caller+part, composed)["web"],
+	for _, address := range []string{
+		"http://api.zerops:3000",
+		"https://api-${zeropsSubdomainHost}-3000.${zeropsLocation}.zerops.app",
+		"wss://api-${zeropsSubdomainHost}-3000.prg1.zerops.app",
+		"api:${PORT}",
 	} {
-		if !slices.Equal(keys, []string{"API_URL"}) {
-			t.Errorf("%s gets %v, want API_URL", step, keys)
+		composed := caller + "    vault:\n      API_URL: " + address + "\n      CONTACT: help@api\n      DOCS: https://example.org/api\n      NOTE: the api is ready\n" + part
+		parts := []string{"api"}
+		if got := (wiring.Names{Parts: parts}).PointsAt(address); !slices.Equal(got, parts) {
+			t.Errorf("PointsAt(%s) = %v, want api", address, got)
+		}
+		for step, keys := range map[string][]string{
+			"service added with link": TierCallerValues(caller, composed, parts)["web"],
+			"service already held":    TierLinkValues(caller+part, composed)["web"],
+		} {
+			if !slices.Equal(keys, []string{"API_URL"}) {
+				t.Errorf("%s: %s gets %v, want API_URL", address, step, keys)
+			}
 		}
 	}
 }
