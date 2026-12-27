@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/zeropsio/zcp/internal/held"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/recipe"
 )
@@ -521,27 +522,20 @@ func unsetSecrets(unset []unsetValue, mate string) string {
 }
 
 // UnsetStep is the step a pass names of the values a tier leaves for a
-// person to set (recipe.Tier.ToSet) that one of its environments does not hold
-// yet (held, each as EnvironmentHolds reads it; none keeps every value main's
-// tier does not give), "" when none is left. A value main's tier gives reaches
-// an environment that lacks the key, never one that holds it empty: the
+// person to set (recipe.Tier.ToSet) that one of its environments asks a person
+// for, by HQ's answers in each (package held), "" when none is left. With no
+// environment made yet it names every value main's tier does not give: the
 // tier's header says them to whoever creates the environment, the agent asks
 // for each once the application lists it. A Mate asks for its own, so the AI
 // Agent tier has no step. mate names the Mate they were set by hand in.
-func UnsetStep(tier recipe.Tier, mate string, held []map[string]HeldKeys) string {
+func UnsetStep(tier recipe.Tier, mate string, made []held.Answers) string {
 	if tier.ImportPath() == groupTiers[0].importPath() {
 		return ""
 	}
 	var unset []unsetValue
 	for _, u := range tier.ToSet {
-		lacks := func(keys map[string]HeldKeys) bool {
-			if _, lists := EnvironmentLists(keys, u.Host, u.Key); u.Given && !lists {
-				return false
-			}
-			holds, _ := EnvironmentHolds(keys, u.Host, u.Key)
-			return !holds
-		}
-		if len(held) == 0 && !u.Given || slices.ContainsFunc(held, lacks) {
+		asks := func(there held.Answers) bool { return there[held.Name{Service: u.Host, Key: u.Key}].AsksPerson() }
+		if len(made) == 0 && !u.Given || slices.ContainsFunc(made, asks) {
 			unset = append(unset, unsetValue{owner: u.Owner, host: u.Host, key: u.Key, names: u.Names, beside: u.Beside})
 		}
 	}
@@ -550,43 +544,6 @@ func UnsetStep(tier recipe.Tier, mate string, held []map[string]HeldKeys) string
 		return ""
 	}
 	return fmt.Sprintf("%s — %s Once the application lists that environment (zerops_observe action=environments), ask the person for each with zerops_propose_env secret=true.", tier.Title, line)
-}
-
-// HeldKeys are the keys of the variables one place holds, never a value.
-// Empty are those of them that stand there with no value, LeftEmpty those a
-// person said stay so: none of Empty, and nobody is asked for them.
-type HeldKeys struct{ Keys, Empty, LeftEmpty []string }
-
-// EnvironmentHolds reports whether an environment holds a value under key for
-// its service host, or for its project with "": the service's own, or a Shared
-// one, which a service reads too (shared). An empty one is no value, and a
-// service's own empty one hides the Shared one from it. Every "is it set
-// there" asks this.
-func EnvironmentHolds(held map[string]HeldKeys, host, key string) (holds, shared bool) {
-	place, lists := EnvironmentLists(held, host, key)
-	return lists && !hasKey(held[place].Empty, key), lists && place != host
-}
-
-// EnvironmentLeftEmpty reports whether what the service host reads under key,
-// or its project with "", stands there with no value because a person said so.
-func EnvironmentLeftEmpty(held map[string]HeldKeys, host, key string) bool {
-	place, lists := EnvironmentLists(held, host, key)
-	return lists && hasKey(held[place].LeftEmpty, key)
-}
-
-// EnvironmentLists reports the place whose key the service host reads, "" for
-// the Shared variables, and whether there is one, with a value or without. held
-// is the environment's keys by hostname, matched case aside as the platform
-// compares keys.
-func EnvironmentLists(held map[string]HeldKeys, host, key string) (place string, lists bool) {
-	if hasKey(held[host].Keys, key) {
-		return host, true
-	}
-	return "", hasKey(held[""].Keys, key)
-}
-
-func hasKey(names []string, key string) bool {
-	return slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(name, key) })
 }
 
 // joinAnd joins words as a sentence lists them: `A`, `A and B`, `A, B and C`.

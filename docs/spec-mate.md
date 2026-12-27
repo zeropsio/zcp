@@ -3953,10 +3953,14 @@ wrote to, which must be the one asked for — or declined; the agent hears `save
 finished without it, or `declined`. Nothing is minted at HQ and nothing is
 recorded there. The agent asks this way whenever stage or production needs a secret — before a
 release whose `zerops.yml` reads one that environment lacks, after a crash naming a missing value —
-never in the chat: the card takes it. A key that environment holds is asked of nobody, since the answer would
-replace a value in use (an encryption key), and a service's ask is met by a Shared one it reads too: zcp answers `{"alreadySet": {…}, "nextActions"}` with the ask's
-fields (and `"leftEmpty": true` where a person said it stays empty there), and names it cannot read ask as if it were not held (`TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody`).
-A refused or unavailable observation answers in
+never in the chat: the card takes it. Whether anybody is asked is HQ's answer on the name
+(`values`, §10.8), handed on whole; zcp never works it out. Beside `nextActions` exactly one member carries the ask's
+fields: `requested` opens a card, since a person gives the value; `alreadySet` is held there, and an answer would
+replace a value in use (with `"leftEmpty": true` where it stays empty on purpose); `brought` comes from main's recipe
+with the next Update or release; `unread` says that the vault could not be read, and why. The last three ask nobody
+(`TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody`,
+`TestProposeSecretAsk_SAUnread_NobodyIsAskedForAValueNobodyCouldLookUp`).
+An environments list HQ refuses or cannot give answers in
 `zerops_observe`'s words; nothing is minted at HQ, and the decision is HQ's as for any card.
 A standalone zcp that observes through a configured HQ never registers them: no client draws its
 cards.
@@ -5920,15 +5924,15 @@ in a Mate's enabled container and in standalone zcp with an explicitly configure
 and source project. Every action uses `POST /api/mate/observe` with the profile's
 Observe child credential and current own-project native parent proof (§3.3, §3.6).
 The fixed model inputs are `action`, `projectId`,
-`serviceId`, `processId`, `versionId`, `limit` (1–100, default 100), and optional
-`from`/`till` for log reads; no token,
+`serviceId`, `processId`, `versionId`, `limit` (1–100, default 100), optional
+`from`/`till` for log reads and `values` for `variables`; no token,
 application/person ID, URL, API path or command is accepted.
 
 | Action | Target inputs | Facts |
 |---|---|---|
 | `environments` (default) | none required | Permission-filtered stage/production catalog and sibling Mate metadata |
 | `status` | projectId | Services and actually active versions |
-| `variables` | projectId | The keys of the target's Shared variables, then of each service status lists; never a value, content or reference |
+| `variables` | projectId | The keys of the target's Shared variables, then of each service status lists; never a value, content or reference. With `values` (1 to 100 names, each a key and the service it is asked on) also HQ's answer on each: held, left empty, missing or not known, and who fills it |
 | `deployments` | optional projectId | Visible HQ deployment jobs; requests are separate from platform runtime |
 | `processes` / `process` | projectId; processId for detail | Platform processes, with direct ownership-checked detail and nullable native versionId |
 | `versions` / `version` | projectId; serviceId for list, versionId for detail | Exact service version facts |
@@ -6452,9 +6456,9 @@ it as already set. The header names each right after what the tier is: `Set befo
 can work: GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in the project; OPENAI_API_KEY in runtime "app".
 Each is a secret of the Mate "…" that a tier carries no value of and makes none up: written empty in
 the project's vault, left out of a service's.` A tier that leaves nothing to set says nothing of it.
-The recipe pass names the same values to the agent as a required step, each until the environment
-made from the tier holds its key, case aside, in HQ's keys-only `variables` read (RP-TOSET,
-RP-TOSET-CASE). A variable left out, or written empty, names no service, so it adds no read and
+The recipe pass names the same values to the agent as a required step, each while HQ
+answers that a person gives it in the environment made from the tier (`internal/held`, RP-TOSET); an environment
+that could not be read is named as a warning and asks for nothing. A variable left out, or written empty, names no service, so it adds no read and
 removes none that the closure check (PS-3a) sees (`bundle.unsetParagraph`,
 `TestBuildGroupRecipe_GSToSet_HandSetValueNamedAndNeverCarried`,
 `TestBuildGroupRecipe_NothingHandSet_HeaderSaysNothing`).
@@ -6485,7 +6489,7 @@ holding only the public address of what the Mate alone runs, a link to its UI, i
 and said, and nobody is asked for it; any other public address is asked for as the table says. At the hand-over the agent hears the same for the values its Draft brings, and tells
 the person (`bundle.vaultWriter.without`). The answer speaks environment by environment, each Stage by
 its name beside another: which keeps the value it has, for the person to check, which gets the change's
-with the merge, and which is asked for one. A variable every environment just takes is not told
+with the merge, which is asked for one, and whose vault could not be read. A variable every environment just takes is not told
 (`groupRecipeComposition.valueWords`).
 
 An agent may set the address before it creates the service, when nobody can tell who will run it. Such a

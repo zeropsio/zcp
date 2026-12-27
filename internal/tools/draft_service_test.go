@@ -14,6 +14,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/zeropsio/zcp/internal/held"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
@@ -318,7 +319,7 @@ func TestDraftValues_DVLifted_AVariableOnlyTheBuildReadsTravelsWithTheDraft(t *t
 	}
 }
 
-// witness: internal/tools/hq_recipe.go | withAsked(stateDir, held) → held
+// witness: internal/tools/hq_recipe.go | withAsked(stateDir, own) → own
 // witness: internal/tools/hq_recipe_inputs.go | return append(kept, asked...) → _ = kept; return append(held, asked...)
 func TestDraftValues_DVAsked_AValueAPersonHasNotSavedYetTravelsUnset(t *testing.T) {
 	t.Parallel()
@@ -517,9 +518,7 @@ func TestAppPropose_DVSecretRepo_AServicesSecretFollowsTheCodeOfItsOwnRepository
 // witness: internal/tools/hq_recipe_required.go | return !bundle.TierHoldsValue(body, "", u.Key) → return false
 // witness: internal/tools/hq_recipe_required.go | u.Names == "" && bundle.TierGivesValue(body → u.Names == "none" && bundle.TierGivesValue(body
 // witness: internal/tools/hq_recipe_required.go | u.Names == "" && bundle → bundle
-// witness: internal/ops/bundle/group_env.go | u.Given && !lists { → u.Given && (lists || !lists) {
-// witness: internal/ops/bundle/group_env.go | u.Given && !lists { → false && !lists {
-// witness: internal/ops/bundle/group_env.go | if len(held) == 0 && !u.Given || slices → if len(held) == 0 || slices
+// witness: internal/ops/bundle/group_env.go | if len(made) == 0 && !u.Given || slices → if len(made) == 0 || slices
 func TestGroupRecipe_DVToSet_APersonIsAskedForMainsValuesAlone(t *testing.T) {
 	t.Parallel()
 	lab, client := draftValuesLab(t)
@@ -564,12 +563,13 @@ func TestGroupRecipe_DVToSet_APersonIsAskedForMainsValuesAlone(t *testing.T) {
 		asked        bool
 	}{
 		"no Stage yet":           {nil, false},
-		"a Stage without it":     {[]appEnvironment{{tier: stage.ImportPath(), keys: map[string]bundle.HeldKeys{"": {Keys: []string{"OTHER"}}}}}, false},
-		"a Stage that holds it":  {[]appEnvironment{{tier: stage.ImportPath(), keys: map[string]bundle.HeldKeys{"": {Keys: []string{"DRAWN"}}}}}, false},
-		"a Stage holds it empty": {[]appEnvironment{{tier: stage.ImportPath(), keys: map[string]bundle.HeldKeys{"": {Keys: []string{"DRAWN"}, Empty: []string{"DRAWN"}}}}}, true},
+		"a Stage without it":     {[]appEnvironment{{tier: stage.ImportPath(), projectID: "P_STAGE", answers: held.Answers{{Key: "DRAWN"}: hqAnswer(hqBrings)}}}, false},
+		"a Stage that holds it":  {[]appEnvironment{{tier: stage.ImportPath(), projectID: "P_STAGE", answers: held.Answers{{Key: "DRAWN"}: hqAnswer(hqHeld)}}}, false},
+		"a Stage holds it empty": {[]appEnvironment{{tier: stage.ImportPath(), projectID: "P_STAGE", answers: held.Answers{{Key: "DRAWN"}: hqAnswer(hqEmpty)}}}, true},
 	} {
 		got.Tiers[0].ToSet = slices.DeleteFunc(slices.Clone(got.Tiers[0].ToSet), func(u recipe.Unset) bool { return !u.Given })
-		steps := strings.Join(recipeToSetSteps(got, "shop - Ana", at.environments), "\n")
+		asks, _ := recipeToSetSteps(got, "shop - Ana", at.environments)
+		steps := strings.Join(asks, "\n")
 		if strings.Contains(steps, drawn) != at.asked || strings.Contains(steps, "OWN_DRAWN") {
 			t.Errorf("%s: steps = %q, want DRAWN asked %t", name, steps, at.asked)
 		}

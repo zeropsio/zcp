@@ -17,6 +17,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/held"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
@@ -785,8 +786,8 @@ func (a productionApp) Services(context.Context, string) ([]platform.ServiceStac
 	return a.services, nil
 }
 
-func (a productionApp) VariableKeys(context.Context, string, string) (bundle.HeldKeys, error) {
-	return bundle.HeldKeys{}, errors.New("no variables are read here")
+func (a productionApp) ValuesHeld(context.Context, string, []held.Name) (held.Answers, error) {
+	return nil, errors.New("no variables are read here")
 }
 
 // witness: internal/tools/hq_recipe_taken_out.go | case svc.Status.Stands() == platform.RunStopped, → case svc.Status.Stands() == platform.RunRunning,

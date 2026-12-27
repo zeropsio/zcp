@@ -9,10 +9,13 @@ import (
 	"net/http/httptrace"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/held"
 )
 
 func observeProfile(t *testing.T) string {
@@ -436,5 +439,53 @@ func TestObserveClient_TransportEcho_NoProofInError(t *testing.T) {
 	out, err := client.Observe(context.Background(), ObservationRequest{})
 	if !IsUnavailable(err) || len(out) != 0 || strings.Contains(err.Error(), child) || strings.Contains(err.Error(), parent) {
 		t.Fatal("transport errors must expose neither proof nor source data")
+	}
+}
+
+// witness: internal/hq/observation.go | len(in.Values) > 0 && in.Action != observeActionVariables → false && in.Action != observeActionVariables
+// witness: internal/hq/observation.go | len(in.Values) > ObserveValuesLimit → len(in.Values) > ObserveValuesLimit+1
+// witness: internal/hq/observation.go | out.Variables, out.Values, out.Deployments → out.Variables, out.Deployments
+func TestObserveClient_HDAsk_NamesAreAskedWithVariablesAndAnsweredWhole(t *testing.T) {
+	// non-parallel: fixed profile credential follows HOME.
+	path := observeProfile(t)
+	if err := os.WriteFile(path, []byte("zobs.org."+strings.Repeat("A", 43)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const answered = `[{"service":"api","key":"SMTP_PASSWORD","answer":{"state":"missing","by":"person"}}]`
+	for _, tt := range []struct {
+		name, action string
+		asked        int
+		values       string
+		calls        int
+		fails        bool
+	}{
+		{"answered", "variables", 1, answered, 1, false},
+		{"the most names", "variables", ObserveValuesLimit, answered, 1, false},
+		{"one too many", "variables", ObserveValuesLimit + 1, answered, 0, true},
+		{"of another action", "status", 1, answered, 0, true},
+		{"answered with no list", "variables", 1, `{"raw":"DTO"}`, 1, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := 0
+			fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				var request struct {
+					Values []map[string]string `json:"values"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&request); err != nil || len(request.Values) != tt.asked || request.Values[0]["service"] != "api" || request.Values[0]["key"] != "SMTP_PASSWORD" {
+					t.Errorf("HQ was asked %v, %v; want the names as they were asked", request.Values, err)
+				}
+				_, _ = w.Write([]byte(strings.TrimSuffix(observeEnvelope(tt.action, `"target"`, "variables"), "}") + `,"values":` + tt.values + "}"))
+			}))
+			defer fake.Close()
+			client, err := OpenObservation(fake.Client(), Identity{Origin: fake.URL, ProjectID: "source", Key: "project-key"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := client.Observe(t.Context(), ObservationRequest{Action: tt.action, ProjectID: "target", Values: slices.Repeat([]held.Name{{Service: "api", Key: "SMTP_PASSWORD"}}, tt.asked)})
+			if (err != nil) != tt.fails || calls != tt.calls || !tt.fails && !strings.Contains(string(out), answered) {
+				t.Errorf("answer %s, %v after %d calls; want fails=%v after %d", out, err, calls, tt.fails, tt.calls)
+			}
+		})
 	}
 }

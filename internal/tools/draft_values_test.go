@@ -3,6 +3,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"maps"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/held"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
@@ -90,66 +92,109 @@ func TestDraftValues_DVAbsent_AValueNamingWhatStageLacksIsAskedForInWords(t *tes
 	}
 }
 
-// toldEnvironments are Stage A, Stage B and Production, each holding the
-// Shared keys held names under it, empty: one with no value stays as it is too.
-func toldEnvironments(held map[string][]string) []appEnvironment {
-	environments, _ := namedEnvironments([]ops.AppEnvironment{
-		{Kind: ops.AppEnvironmentStage, Name: "A"}, {Kind: ops.AppEnvironmentStage, Name: "B"}, {Kind: ops.AppEnvironmentProduction, Name: "Live"},
+// toldEnvironments are Stage A, Stage B and Production, each with HQ's answers
+// of answers under its name on Shared keys; any other key is missing.
+func toldEnvironments(answers map[string]map[string]string) []appEnvironment {
+	environments := namedEnvironments([]ops.AppEnvironment{
+		{ProjectID: "P_A", Kind: ops.AppEnvironmentStage, Name: "A"}, {ProjectID: "P_B", Kind: ops.AppEnvironmentStage, Name: "B"}, {ProjectID: "P_LIVE", Kind: ops.AppEnvironmentProduction, Name: "Live"},
 	})
 	for i, name := range []string{"A", "B", "Production"} {
-		environments[i].keys = map[string]bundle.HeldKeys{"": {Keys: held[name], Empty: held[name]}}
+		environments[i].answers = held.Answers{}
+		for _, key := range []string{"SMTP_HOST", "PRICE_LIMIT", "PAGE_SIZE", "MATE_ONLY"} {
+			environments[i].answers[held.Name{Key: key}] = hqAnswer(cmp.Or(answers[name][key], `{"state":"missing","by":"person"}`))
+		}
 	}
 	return environments
 }
 
-// witness: internal/tools/draft_values_told.go | 		case lists: → 		case lists && false:
-// witness: internal/tools/draft_values_told.go | _, lists := bundle.EnvironmentLists( → lists, _ := bundle.EnvironmentHolds(
+// witness: internal/tools/draft_values_told.go | keeps = append(keeps, env.name) → takes = append(takes, env.name)
 // witness: internal/tools/draft_values_told.go | 			if len(made) > 1 { → 			if false {
+// witness: internal/tools/draft_values_told.go | case env.made() && !there.Known(): → case false:
+// witness: internal/tools/draft_values_told.go | case value.unset, there.StandsEmpty(): → case value.unset:
+// witness: internal/tools/draft_values_told.go | case there.LeftEmpty() && !there.LeftEmptyByRecipe(): → case false:
 func TestDraftValues_DVHeldThere_AnEnvironmentsOwnValueIsNotAskedFor(t *testing.T) {
 	t.Parallel()
 	const onA, onB, review = "on Stage \"A\"", "on Stage \"B\"", "in the release review"
 	const lacks, mailpit = " none and it is not copied, so Mate itself asks for it after the merge, ", "Where mailpit does not run, `SMTP_HOST` takes " + absentInstead
+	const unread = " vault could not be read, so whether it needs a value there is not known: never say that it does"
 	stage, production := hq.RecipeTierPaths[hq.RecipeTierStage], hq.RecipeTierPaths[hq.RecipeTierProduction]
 	for name, tt := range map[string]struct {
-		held map[string][]string
-		told []toldValue
-		want string
+		there map[string]string
+		told  []toldValue
+		want  string
 	}{
 		"nobody holds it": {
 			told: []toldValue{{tier: stage, unset: true}, {tier: production, unset: true}},
 			want: "`SMTP_HOST`: Stage \"A\", Stage \"B\" and Production have" + lacks + onA + ", " + onB + " and " + review + ".",
 		},
 		"one Stage holds it": {
-			held: map[string][]string{"A": {"smtp_host"}},
-			told: []toldValue{{tier: stage, unset: true}, {tier: production, unset: true}},
-			want: "`SMTP_HOST`: Stage \"A\" keeps the value it has, to check there in Zerops; Stage \"B\" and Production have" + lacks + onB + " and " + review + ".",
+			there: map[string]string{"A": `{"state":"held","by":"person","as":"smtp_host"}`},
+			told:  []toldValue{{tier: stage, unset: true}, {tier: production, unset: true}},
+			want:  "`SMTP_HOST`: Stage \"A\" keeps the value it has, to check there in Zerops; Stage \"B\" and Production have" + lacks + onB + " and " + review + ".",
 		},
 		"all hold it": {
-			held: map[string][]string{"A": {"SMTP_HOST"}, "B": {"SMTP_HOST"}, "Production": {"SMTP_HOST"}},
-			told: []toldValue{{tier: stage, unset: true}, {tier: production, unset: true}},
-			want: "`SMTP_HOST`: Stage \"A\", Stage \"B\" and Production keep the values they have, to check there in Zerops.",
+			there: map[string]string{"A": hqHeld, "B": hqHeld, "Production": hqHeld},
+			told:  []toldValue{{tier: stage, unset: true}, {tier: production, unset: true}},
+			want:  "`SMTP_HOST`: Stage \"A\", Stage \"B\" and Production keep the values they have, to check there in Zerops.",
 		},
 		"the service runs on Stage and not on Production": {
-			held: map[string][]string{"B": {"SMTP_HOST"}},
-			told: []toldValue{{tier: stage}, {tier: production, unset: true, names: "mailpit"}},
-			want: "`SMTP_HOST`: Stage \"B\" keeps the value it has, to check there in Zerops; Stage \"A\" gets this change's with the merge; Production has" + lacks + review + ". " + mailpit + ".",
+			there: map[string]string{"B": hqHeld},
+			told:  []toldValue{{tier: stage}, {tier: production, unset: true, names: "mailpit"}},
+			want:  "`SMTP_HOST`: Stage \"B\" keeps the value it has, to check there in Zerops; Stage \"A\" gets this change's with the merge; Production has" + lacks + review + ". " + mailpit + ".",
+		},
+		"one Stage could not be read": {
+			there: map[string]string{"A": `{"state":"not_known"}`, "B": hqHeld, "Production": hqHeld},
+			told:  []toldValue{{tier: stage, unset: true}, {tier: production, unset: true}},
+			want:  "`SMTP_HOST`: Stage \"B\" and Production keep the values they have, to check there in Zerops; Stage \"A\"'s" + unread + ".",
+		},
+		"a person left it empty on one Stage, and it stands empty on the other": {
+			there: map[string]string{"A": hqLeftEmpty, "B": hqEmpty, "Production": hqBrings},
+			told:  []toldValue{{tier: stage}, {tier: production}},
+			want:  "`SMTP_HOST`: Production gets this change's with the merge; Stage \"B\" has" + lacks + onB + ".",
 		},
 	} {
+		there := map[string]map[string]string{}
+		for env, said := range tt.there {
+			there[env] = map[string]string{"SMTP_HOST": said}
+		}
 		for i := range tt.told {
 			tt.told[i].entry = branchEntry{key: "SMTP_HOST"}
 		}
-		comp := groupRecipeComposition{environments: toldEnvironments(tt.held)}
+		comp := groupRecipeComposition{environments: toldEnvironments(there)}
 		if _, said, _ := strings.Cut(comp.valueWords(tt.told), "without the reasons: "); said != tt.want {
 			t.Errorf("%s: the answer says\n%s\nwant\n%s", name, said, tt.want)
 		}
 	}
 }
 
+// witness: internal/tools/draft_values_told.go | case !env.made(), there.Lacks(): → case there.Lacks():
+// witness: internal/tools/draft_values_told.go | holding = append(holding, env.name) → lacking = append(lacking, env.name)
+func TestDraftValues_DVStanding_WhatNothingBringsIsSaidByWhatEachHolds(t *testing.T) {
+	t.Parallel()
+	said := func(environments []appEnvironment) string {
+		open := map[branchEntry]bool{{key: "PRICE_LIMIT"}: true}
+		return draftNames{}.leftOpen(groupRecipeComposition{environments: environments}, valueTiers{}, open, nil)
+	}
+	for name, tt := range map[string]struct {
+		environments []appEnvironment
+		want         string
+	}{
+		"none is made yet": {namedEnvironments(nil), "while the app's environments lack it and nothing brings it to them: `PRICE_LIMIT`. If"},
+		"all lack it":      {toldEnvironments(nil), "while the app's environments lack it and nothing brings it to them: `PRICE_LIMIT`. If"},
+		"each its own way": {toldEnvironments(map[string]map[string]string{"A": {"PRICE_LIMIT": `{"state":"not_known"}`}, "B": {"PRICE_LIMIT": hqLeftEmpty}, "Production": {"PRICE_LIMIT": hqHeld}}),
+			"and nothing brings it to the app's environments: `PRICE_LIMIT`. Production holds it already. In Stage \"B\" it stays empty on purpose. Stage \"A\"'s vault could not be read, so whether it lacks it is not known. If"},
+	} {
+		if got := said(tt.environments); !strings.Contains(got, tt.want) {
+			t.Errorf("%s: %q, want %q in it", name, got, tt.want)
+		}
+	}
+}
+
 // witness: internal/tools/draft_values_told.go | 		if at < 0 { → 		if at < 0 && len(values) == 0 {
-// witness: internal/tools/draft_values_told.go | 	if len(keeps)+len(lacks) == 0 { → 	if len(keeps)+len(lacks)+len(takes) == 0 {
+// witness: internal/tools/draft_values_told.go | 	if len(keeps)+len(lacks)+len(unread) == 0 { → 	if len(keeps)+len(lacks)+len(unread)+len(takes) == 0 {
 func TestDraftValues_DVOwnStays_APlainValueSetThereBeforeIsNamed(t *testing.T) {
 	t.Parallel()
-	comp := groupRecipeComposition{environments: toldEnvironments(map[string][]string{"A": {"price_limit", "MATE_ONLY"}})}
+	comp := groupRecipeComposition{environments: toldEnvironments(map[string]map[string]string{"A": {"PRICE_LIMIT": hqHeld, "MATE_ONLY": hqHeld}})}
 	stage, production := hq.RecipeTierPaths[hq.RecipeTierStage], hq.RecipeTierPaths[hq.RecipeTierProduction]
 	limit, size := branchEntry{key: "PRICE_LIMIT"}, branchEntry{key: "PAGE_SIZE"}
 	said := comp.valueWords([]toldValue{

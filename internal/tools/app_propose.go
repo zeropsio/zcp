@@ -5,14 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/zeropsio/zcp/internal/held"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
-	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
@@ -145,6 +146,9 @@ func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, r
 			})
 			if err != nil {
 				return appAnswer(nil, err)
+			}
+			if ask.Unanswered != nil {
+				ask.NextActions += " " + observeFailure(ask.Unanswered, ".").Message
 			}
 			return jsonResult(ask), nil, nil
 		}
@@ -304,69 +308,28 @@ func (a observedApp) Services(ctx context.Context, projectID string) ([]platform
 	return services, nil
 }
 
-// errVariablesUnlisted is a place HQ's variables answer does not list: one
-// its limit left out, or a service it does not show. It proves nothing about
-// the place's names.
-var errVariablesUnlisted = errors.New("HQ's variable keys do not list the place")
-
-// placeVariables is one place of HQ's `variables` answer
-// (zeropsio/mate-hq:spec/observe.md): the project's own (ServiceID and Name
-// nil) or a service's, with its keys and those of them that are empty or that a
-// person said stay empty, never a value. An HQ before a list sends none.
-type placeVariables struct {
-	ServiceID *string  `json:"serviceId"`
-	Name      *string  `json:"name"`
-	Keys      []string `json:"keys"`
-	Empty     []string `json:"empty"`
-	LeftEmpty []string `json:"leftEmpty"`
-}
-
-func (p placeVariables) held() bundle.HeldKeys {
-	return bundle.HeldKeys{Keys: p.Keys, Empty: p.Empty, LeftEmpty: p.LeftEmpty}
-}
-
-func (a observedApp) variables(ctx context.Context, projectID string) ([]placeVariables, error) {
-	var out struct {
-		Variables []placeVariables `json:"variables"`
-	}
-	if err := a.observe(ctx, hq.ObservationRequest{Action: observeVariables, ProjectID: projectID}, &out); err != nil {
-		return nil, err
-	}
-	return out.Variables, nil
-}
-
-// VariableKeys reads the keys of the place's variables through HQ's
-// observation, which answers keys only: the project's own (serviceID "") or
-// the service's.
-func (a observedApp) VariableKeys(ctx context.Context, projectID, serviceID string) (bundle.HeldKeys, error) {
-	places, err := a.variables(ctx, projectID)
-	if err != nil {
-		return bundle.HeldKeys{}, err
-	}
-	for _, place := range places {
-		if place.ServiceID == nil && serviceID == "" || place.ServiceID != nil && *place.ServiceID == serviceID {
-			return place.held(), nil
+// ValuesHeld asks HQ what the environment holds under each of names and who
+// fills it. HQ alone works that out; an error is a place that could not be
+// read, where nothing is known of any of them.
+func (a observedApp) ValuesHeld(ctx context.Context, projectID string, names []held.Name) (held.Answers, error) {
+	answers := make(held.Answers, len(names))
+	for asked := range slices.Chunk(names, hq.ObserveValuesLimit) {
+		var out struct {
+			Values []struct {
+				Answer held.Answer `json:"answer"`
+			} `json:"values"`
+		}
+		if err := a.observe(ctx, hq.ObservationRequest{Action: observeVariables, ProjectID: projectID, Values: asked}, &out); err != nil {
+			return nil, err
+		}
+		if len(out.Values) != len(asked) {
+			return nil, errors.New("HQ did not answer every name")
+		}
+		for i, value := range out.Values {
+			answers[asked[i]] = value.Answer
 		}
 	}
-	return bundle.HeldKeys{}, errVariablesUnlisted
-}
-
-// KeysByName are the keys of every place of an environment by the service's
-// hostname, "" for the project's own: what a tier's values are matched by.
-func (a observedApp) KeysByName(ctx context.Context, projectID string) (map[string]bundle.HeldKeys, error) {
-	places, err := a.variables(ctx, projectID)
-	if err != nil {
-		return nil, err
-	}
-	keys := make(map[string]bundle.HeldKeys, len(places))
-	for _, place := range places {
-		name := ""
-		if place.Name != nil {
-			name = *place.Name
-		}
-		keys[name] = place.held()
-	}
-	return keys, nil
+	return answers, nil
 }
 
 // keyed is a client of the Mate's HQ under its project key, sending each

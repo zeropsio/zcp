@@ -5,11 +5,10 @@ import (
 	"fmt"
 	"math/big"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/zeropsio/zcp/internal/ops/bundle"
+	"github.com/zeropsio/zcp/internal/held"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -69,14 +68,19 @@ type SecretAsk struct {
 	Generate string `json:"generate,omitempty"`
 }
 
-// SecretAskResult is zerops_propose_env's answer for a secret: Requested when
-// the person is asked, AlreadySet when the environment holds the key, which
-// opens no card.
+// SecretAskResult is zerops_propose_env's answer for a secret, one of: only
+// Requested opens a card, where a person is the one who gives the value.
 type SecretAskResult struct {
-	Requested  *SecretAsk `json:"requested,omitempty"`
+	Requested *SecretAsk `json:"requested,omitempty"`
+	// AlreadySet is one the environment holds, or that stays empty there.
 	AlreadySet *SecretAsk `json:"alreadySet,omitempty"`
-	// LeftEmpty is true where what AlreadySet names stands empty because a
-	// person said it stays so: Mate's chat then says that, not that it is set.
+	// Brought is one HQ writes there itself from main's recipe.
+	Brought *SecretAsk `json:"brought,omitempty"`
+	// Unread is one whose place could not be read, for Unanswered.
+	Unread     *SecretAsk `json:"unread,omitempty"`
+	Unanswered error      `json:"-"`
+	// LeftEmpty is true where what AlreadySet names stands empty on purpose:
+	// Mate's chat then says that, not that it is set.
 	LeftEmpty bool `json:"leftEmpty,omitempty"`
 	// Withdrawn is the ask the person refused in the chat, whose card closes.
 	Withdrawn   *WithdrawnAsk `json:"withdrawn,omitempty"`
@@ -108,10 +112,9 @@ func WithdrawSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*
 // stage or production against HQ's observation and returns the ask Mate's
 // engine opens a card on. It writes nothing: the person's card writes the
 // value as them and restarts what reads it, and the engine tells the agent
-// only saved or declined. A key the environment holds is asked of nobody,
-// since an answer would replace a value something there may live by (an
-// encryption key); names that could not be read ask as if it were not held. A value, a key
-// that is no name or a reason holding a value is refused before anything is
+// only saved or declined. Whether anybody is asked is HQ's answer (package
+// held): only a value a person gives is, since an answer would replace a value
+// something there may live by (an encryption key). A value, a key that is no name or a reason holding a value is refused before anything is
 // observed, without repeating it.
 func ProposeSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*SecretAskResult, error) {
 	if in.Value != "" {
@@ -153,6 +156,24 @@ func ProposeSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*S
 	if err != nil {
 		return nil, err
 	}
+	name := held.Name{Service: hostname, Key: key}
+	answers, unanswered := src.ValuesHeld(ctx, env.ProjectID, []held.Name{name})
+	there := answers[name]
+	ask := SecretAsk{
+		Key:         key,
+		Label:       LabelOfKey(key),
+		Why:         reason,
+		Scope:       EnvRequestScopeShared,
+		Sensitive:   true,
+		Environment: SecretAskEnvironment{Kind: env.Kind, ProjectID: env.ProjectID, Name: env.Name},
+		Generate:    generate,
+	}
+	if scope == OrgScopeService {
+		ask.Scope, ask.ServiceHostname = EnvRequestScopeService, hostname
+	}
+	if !there.Known() {
+		return &SecretAskResult{Unread: &ask, Unanswered: unanswered, NextActions: secretUnreadWords(ask)}, nil
+	}
 	p := &orgProject{Project: platform.Project{ID: env.ProjectID, Name: env.Name}}
 	if len(secretAskRestarts(hostname, in.Restart)) > 0 {
 		if p.Services, err = src.Services(ctx, env.ProjectID); err != nil {
@@ -163,71 +184,49 @@ func ProposeSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*S
 	if err != nil {
 		return nil, err
 	}
-	ask := SecretAsk{
-		Key:         key,
-		Label:       LabelOfKey(key),
-		Why:         reason,
-		Scope:       EnvRequestScopeShared,
-		Sensitive:   true,
-		Environment: SecretAskEnvironment{Kind: env.Kind, ProjectID: env.ProjectID, Name: env.Name},
-	}
-	if scope == OrgScopeService {
-		ask.Scope, ask.ServiceHostname = EnvRequestScopeService, hostname
-	}
 	if len(restart) > 0 {
 		ask.Restart = restart
 	}
 	ask.NotRunning = notRunning
-	ask.Generate = generate
-	if held, err := environmentHolds(ctx, src, env.ProjectID, hostname, key); err == nil && held.holds {
-		return &SecretAskResult{AlreadySet: &ask, LeftEmpty: held.leftEmpty, NextActions: secretHeldWords(ask, held)}, nil
+	switch {
+	case there.AsksPerson():
+		return &SecretAskResult{Requested: &ask, NextActions: secretAskWords(ask)}, nil
+	case there.RecipeBrings():
+		return &SecretAskResult{Brought: &ask, NextActions: secretBroughtWords(ask)}, nil
+	case there.Lacks():
+		return nil, invalid(fmt.Sprintf("%s is a name Zerops or Mate keeps for itself, so no person can give it a value in %s", key, env.Name),
+			"Have the code read another name, and ask for that one.")
 	}
-	return &SecretAskResult{Requested: &ask, NextActions: secretAskWords(ask)}, nil
+	return &SecretAskResult{AlreadySet: &ask, LeftEmpty: there.LeftEmpty(), NextActions: secretHeldWords(ask, there)}, nil
 }
 
-// heldThere is how an environment holds a key: at all, among its Shared
-// variables, and with no value because a person said so.
-type heldThere struct{ holds, shared, leftEmpty bool }
+// secretUnreadWords: nobody was asked, since whether the value is there is not
+// known.
+func secretUnreadWords(ask SecretAsk) string {
+	return fmt.Sprintf("%s, so nobody was asked for %s: whether it holds a value is not known. Never tell the person that it is missing; ask again once it can be read.",
+		held.Unread(ask.Environment.Name), ask.Key)
+}
 
-// environmentHolds reports whether the environment projectID holds a value under key for the
-// service hostname, or for the project with "" (bundle.EnvironmentHolds). The
-// service's own keys are read first: one found there settles it.
-func environmentHolds(ctx context.Context, src AppSource, projectID, hostname, key string) (heldThere, error) {
-	names := map[string]bundle.HeldKeys{}
-	found := func() heldThere {
-		holds, shared := bundle.EnvironmentHolds(names, hostname, key)
-		return heldThere{holds, shared, bundle.EnvironmentLeftEmpty(names, hostname, key)}
+// secretBroughtWords: nobody was asked, since HQ writes the value itself.
+func secretBroughtWords(ask SecretAsk) string {
+	when := "the next Update of that Stage"
+	if ask.Environment.Kind == AppEnvironmentProduction {
+		when = "the next release"
 	}
-	if hostname != "" {
-		services, err := src.Services(ctx, projectID)
-		if err != nil {
-			return heldThere{}, err
-		}
-		i := slices.IndexFunc(services, func(s platform.ServiceStack) bool { return s.Name == hostname })
-		if i < 0 {
-			return heldThere{}, invalid(fmt.Sprintf("no service %q there", hostname), "")
-		}
-		if names[hostname], err = src.VariableKeys(ctx, projectID, services[i].ID); err != nil {
-			return heldThere{}, err
-		}
-		if _, own := bundle.EnvironmentLists(names, hostname, key); own {
-			return found(), nil
-		}
-	}
-	shared, err := src.VariableKeys(ctx, projectID, "")
-	if err != nil {
-		return heldThere{}, err
-	}
-	names[""] = shared
-	return found(), nil
+	return fmt.Sprintf("%s has no %s yet, and nobody was asked: main's recipe gives it one, which Mate writes there with %s. Tell the person that where the code waits for it.",
+		ask.Environment.Name, ask.Key, when)
 }
 
 // secretHeldWords: nothing was asked, since the environment holds the key,
-// among its Shared variables with shared, or a person said it stays empty.
-func secretHeldWords(ask SecretAsk, held heldThere) string {
-	if held.leftEmpty {
+// among its Shared variables too, or it stays empty there on purpose.
+func secretHeldWords(ask SecretAsk, there held.Answer) string {
+	if there.LeftEmptyByRecipe() {
+		return fmt.Sprintf("Main's recipe leaves %s empty in %s on purpose, so nobody was asked: it has no value there. Make the code work without one; "+
+			"where it cannot, take the empty value out of the recipe with a change, and ask again after its merge.", ask.Key, ask.Environment.Name)
+	}
+	if there.LeftEmpty() {
 		give := fmt.Sprintf("they give it a value themselves in %s's variables in Zerops", ask.Environment.Name)
-		if held.shared && ask.Scope == EnvRequestScopeService {
+		if there.Shared() && ask.Scope == EnvRequestScopeService {
 			give = fmt.Sprintf("they add %s on the service %s itself in Zerops and leave the Shared one, which other services may read", ask.Key, ask.ServiceHostname)
 		}
 		return fmt.Sprintf("A person left %s empty in %s on purpose, so nobody was asked: it has no value there. Make the code work without one; "+
@@ -236,11 +235,15 @@ func secretHeldWords(ask SecretAsk, held heldThere) string {
 	declared, wrong := "", fmt.Sprintf("If that value is wrong, tell the person which one and why, and that they change it themselves in %s's variables in Zerops. ", ask.Environment.Name)
 	switch {
 	case ask.Scope != EnvRequestScopeService:
-	case held.shared:
+	case there.Shared():
 		declared = fmt.Sprintf("It is a Shared variable there, which %s reads too. ", ask.ServiceHostname)
 		wrong = fmt.Sprintf("If %s needs another value than that, tell the person why, and that they add %s on the service %s itself in Zerops and leave the Shared one, which other services may read. ", ask.ServiceHostname, ask.Key, ask.ServiceHostname)
-	default:
-		declared = fmt.Sprintf("HQ says only the name, which may be a line of %s's zerops.yaml: check that the line reads a value that is set. ", ask.ServiceHostname)
+	case there.FromZeropsYAML():
+		declared = fmt.Sprintf("It is a line of %s's zerops.yaml: check that the line reads a value that is set. ", ask.ServiceHostname)
+		wrong = "If that value is wrong, change the line with a Draft. "
+	}
+	if as := there.As(); as != "" {
+		declared += fmt.Sprintf("It stands there as %s, which Zerops counts as the same name and the code does not: have the code read %s. ", as, as)
 	}
 	return fmt.Sprintf("%s is already set in %s, so nobody was asked: an answer would replace a value in use. %s%s"+
 		"A service reads a value set since it started only after a restart or its next deploy.", ask.Key, ask.Environment.Name, declared, wrong)

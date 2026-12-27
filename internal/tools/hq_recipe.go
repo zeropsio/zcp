@@ -17,6 +17,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/zeropsio/zcp/internal/held"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
@@ -490,8 +491,10 @@ type groupRecipeComposition struct {
 	// gaps are what a tier's runtimes read and the tier lacks, of a plan's or
 	// a hand-over's composition (recipe.Layout.Gaps).
 	gaps []recipe.Gap
-	// environments are the app's Stages and Production (recipeEnvironments).
+	// environments are the app's Stages and Production (recipeEnvironments),
+	// and app the reader that answers on their values.
 	environments []appEnvironment
+	app          observedApp
 	warnings     []string
 	validator    *schema.ImportValidator
 }
@@ -676,11 +679,11 @@ func composeGroupRecipePass(
 	// Main of the recipe repository and the environments' variable keys wait
 	// for nothing the project's reads answer, so they are read beside them.
 	// Only a composition keeps main.
-	var mainRead, keysRead sync.WaitGroup
+	var mainRead, listRead sync.WaitGroup
 	var main recipeMain
 	defer func() {
 		mainRead.Wait()
-		keysRead.Wait()
+		listRead.Wait()
 		if !ok && main.scratch != nil {
 			main.scratch.Close()
 		}
@@ -720,7 +723,7 @@ func composeGroupRecipePass(
 	app := observedApp{doer: httpClient, projectID: rt.ProjectID, rt: rt}
 	var environments []appEnvironment
 	mainRead.Go(func() { open(repo.AppID) })
-	keysRead.Go(func() { environments = recipeEnvironments(ctx, app) })
+	listRead.Go(func() { environments = recipeEnvironments(ctx, app) })
 	setups := recipeMainsOfPass{read: recipeMainSetupReader(hqc, repo.AppID, stateDir), setups: map[string]recipeMainRead{}}.of
 	inputs, readWarnings, err := composeGroupRecipeInputs(ctx, client, rt.ProjectID, recipeName(appName, repo.AppID),
 		recipePairMountRoot, hqc.Address(), hqc.OrgID(), repo.AppID, rt.ServiceName, stateDir, metas, wired, setups, handOver.setups(hqc, repo.AppID), app)
@@ -764,9 +767,9 @@ func composeGroupRecipePass(
 	// export and launch flows ask the agent to, so the composer decides each
 	// one itself: config as written, a secret as a generator — never its value.
 	inputs.ImportServiceTypes = recipeImportServiceTypes(ctx, schemas)
-	held := inputs.ProjectEnvs
+	own := inputs.ProjectEnvs
 	if handOver != nil {
-		inputs.ProjectEnvs = withAsked(stateDir, held)
+		inputs.ProjectEnvs = withAsked(stateDir, own)
 		inputs.DevValues = true
 	}
 	if err := main.leaveForeignAddresses(ctx, &comp, &inputs, &outcome); err != nil {
@@ -795,14 +798,20 @@ func composeGroupRecipePass(
 	outcome.Required = append(outcome.Required, recipeHeldBackSteps(layout)...)
 	comp.inputs = inputs
 	comp.keepTiers(layout)
-	keysRead.Wait()
+	listRead.Wait()
 	asked, err := recipeToSetOnMain(ctx, comp, layout)
 	if err != nil {
 		outcome.Line = fmt.Sprintf("could not read which values main's code needs (%v) — retrying on the next pass.", err)
 		return groupRecipeComposition{}, outcome, false
 	}
-	outcome.Required = append(outcome.Required, recipeToSetSteps(asked, cmp.Or(inputs.MateProjectName, inputs.Name), environments)...)
-	unset, err := recipeUnsetHere(ctx, main, held, declinedValues(stateDir, held))
+	// A hand-over tells of its own values (draftValues.carry), not of the steps.
+	if handOver == nil {
+		steps, unread := recipeToSetSteps(asked, cmp.Or(inputs.MateProjectName, inputs.Name),
+			app.answered(ctx, environments, func(env appEnvironment) []held.Name { return toSetNames(asked, env) }))
+		outcome.Required = append(outcome.Required, steps...)
+		outcome.Warnings = append(outcome.Warnings, unread...)
+	}
+	unset, err := recipeUnsetHere(ctx, main, own, declinedValues(stateDir, own))
 	if err != nil {
 		outcome.Line = err.Error() + " — retrying on the next pass."
 		return groupRecipeComposition{}, outcome, false
@@ -818,7 +827,7 @@ func composeGroupRecipePass(
 		return groupRecipeComposition{}, outcome, false
 	}
 	comp.warnings, comp.devOnly = outcome.Warnings, layout.DevOnly
-	comp.environments, comp.gaps = environments, layout.Gaps
+	comp.environments, comp.app, comp.gaps = environments, app, layout.Gaps
 	return comp, outcome, true
 }
 

@@ -128,7 +128,7 @@ func observeRefusalWords(refused *hq.RefusedError) string {
 	return refused.Words()
 }
 
-// Derive from HQ's request tags, but keep optional boundaries non-nullable.
+// Derive from HQ's request tags, but keep optional boundaries and values non-nullable.
 // Pointers distinguish an omitted boundary from an explicitly empty string;
 // schema inference otherwise also admits null, which HQ's contract rejects.
 func observeInputSchema() *jsonschema.Schema {
@@ -137,9 +137,9 @@ func observeInputSchema() *jsonschema.Schema {
 	if err != nil {
 		return nil
 	}
-	for _, name := range []string{"from", "till"} {
+	for name, of := range map[string]string{"from": stringType, "till": stringType, "values": "array"} {
 		if property := s.Properties[name]; property != nil {
-			property.Type = stringType
+			property.Type = of
 			property.Types = nil
 		}
 	}
@@ -159,10 +159,15 @@ const observeAgain = " Tell the person; calling again before that answers the sa
 // authorization and input failures remain visible. A refusal only a person
 // fixes says who and where, never "fix it and call again".
 func readFailure(err error, again string) *mcp.CallToolResult {
+	return convertError(observeFailure(err, again))
+}
+
+// observeFailure is why a read of Stage or Production failed and who mends it.
+func observeFailure(err error, again string) *platform.PlatformError {
 	if errors.Is(err, hq.ErrNoObserveCredential) {
 		failure := causedError(err, platform.ErrAPIError, "This Mate cannot read Stage and Production: it reads them with its owner's access, which it does not hold. Only a person fixes it: "+observeAllow+observeAgain, "")
 		failure.APICode = "observe_authorization_required"
-		return convertError(failure)
+		return failure
 	}
 	if damaged, unreadable := errors.Is(err, hq.ErrInvalidObserveCredential), errors.Is(err, hq.ErrReadObserveCredential); damaged || unreadable {
 		words, code := "This Mate's copy of its access to Stage and Production is damaged, so it reads nothing there.", "observe_authorization_invalid"
@@ -171,12 +176,12 @@ func readFailure(err error, again string) *mcp.CallToolResult {
 		}
 		failure := causedError(err, platform.ErrAPIError, words+" HQ writes a fresh copy when this Mate next connects to it, so only a person fixes it: someone who works on this Mate restarts it in Mate, which stops the work running in it; where the Mate's page says it cannot read Stage and Production, they allow it there instead, and nothing restarts."+observeAgain, "")
 		failure.APICode = code
-		return convertError(failure)
+		return failure
 	}
 	if errors.Is(err, hq.ErrObserveCredentialRefused) {
 		failure := causedError(err, platform.ErrAPIError, "HQ did not accept this Mate's access to Stage and Production; it may have been renewing it, so call once more. If HQ refuses again, only a person fixes it: "+observeAllow, "")
 		failure.APICode = "observe_authorization_refused"
-		return convertError(failure)
+		return failure
 	}
 	var unavailable *hq.UnavailableError
 	if errors.As(err, &unavailable) {
@@ -186,11 +191,11 @@ func readFailure(err error, again string) *mcp.CallToolResult {
 		}
 		failure := causedError(err, platform.ErrAPIError, words, "")
 		failure.APICode, failure.Diagnostic = unavailable.Code, unavailable.Error()
-		return convertError(failure)
+		return failure
 	}
 	var refused *hq.RefusedError
 	if errors.As(err, &refused) {
-		return convertError(causedError(err, platform.ErrAPIError, observeRefusalWords(refused), ""))
+		return causedError(err, platform.ErrAPIError, observeRefusalWords(refused), "")
 	}
-	return convertError(causedError(err, platform.ErrAPIError, err.Error()+again, ""))
+	return causedError(err, platform.ErrAPIError, err.Error()+again, "")
 }

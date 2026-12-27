@@ -64,7 +64,9 @@ not a Zerops API concept.
 
 **Beside it**: `internal/deployend/` holds `End`, how one deploy of one service
 ended and what comes next. It imports `platform` and `topology` alone, so ops,
-workflow and tools hand on the same value.
+workflow and tools hand on the same value. `internal/held/` holds `Answer`, HQ's on
+whether a place of a stage or production holds a value and who fills it. Only HQ's JSON
+makes one, and it imports nothing of ours.
 
 **Promotion rule**: any new type that ops AND workflow both need belongs
 here — never in workflow/. Any new predicate over Zerops type strings

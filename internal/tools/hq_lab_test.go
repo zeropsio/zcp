@@ -26,6 +26,7 @@ import (
 	"github.com/zeropsio/zcp/internal/testexec"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/schema"
@@ -287,6 +288,11 @@ func (f *fakeHQ) serve(w http.ResponseWriter, r *http.Request, backend http.Hand
 	}
 	if r.Method == http.MethodGet && r.URL.Path == "/api/mate/state" {
 		f.answerState(w)
+		return
+	}
+	if r.URL.Path == "/api/mate/observe" { // the app has no Stage and no Production yet
+		writeHQJSON(w, http.StatusOK, map[string]any{"action": observeEnvironments, "appId": f.appID, "projectId": nil, "environments": []any{},
+			"coverage": map[string]any{"source": "hq", "observedAt": "2026-10-29T12:00:00Z", "freshness": "fresh", "scope": "app", "truncated": false}})
 		return
 	}
 	f.mu.Lock()
@@ -1403,6 +1409,22 @@ type hqLab struct {
 	rt       runtime.Info
 }
 
+// mayObserve gives the test's HOME, which every lab of the package shares, the
+// observe credential a Mate's server keeps there. Labs start side by side, so
+// the file appears whole.
+func mayObserve(t *testing.T) {
+	t.Helper()
+	path := hq.ObserveCredentialPath()
+	if _, err := os.Stat(path); err == nil {
+		return
+	}
+	next := fmt.Sprintf("%s.%p", path, t) // the lab's recordings count its TempDirs
+	hqtest.GitCredential(t, next, observeTestToken)
+	if err := os.Rename(next, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func newHQLab(t *testing.T) *hqLab {
 	t.Helper()
 	return newHQLabWithHQ(t, newFakeHQ(t))
@@ -1412,6 +1434,7 @@ func newHQLabWithHQ(t *testing.T, fake *fakeHQ) *hqLab {
 	t.Helper()
 	schemas := newRecipeSchemaCache(t, true)
 	link := fake.link(t)
+	mayObserve(t)
 	lab := &hqLab{t: t, hq: fake, schemas: schemas, stateDir: t.TempDir(), pair: t.TempDir(),
 		rt: runtime.Info{InContainer: true, MateEnabled: true, ProjectID: labMate, OrgID: labOrg, HQ: link}}
 	lab.git("init", "-q", "-b", "main")

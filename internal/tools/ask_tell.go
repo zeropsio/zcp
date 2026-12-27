@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/held"
 	"github.com/zeropsio/zcp/internal/ops"
-	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
@@ -53,15 +53,16 @@ type AskHeldResult struct {
 func AskHeld(ctx context.Context, deps AskDeps, asked AskedValue) (AskHeldResult, error) {
 	if asked.Environment != "" {
 		app := observedApp{doer: deps.HTTP, projectID: deps.RT.ProjectID, rt: deps.RT}
-		places, err := app.KeysByName(ctx, asked.Environment)
+		name := held.Name{Service: asked.Service, Key: asked.Key}
+		answers, err := app.ValuesHeld(ctx, asked.Environment, []held.Name{name})
 		if err != nil {
 			return AskHeldResult{}, err
 		}
-		if _, listed := places[asked.Service]; !listed {
-			return AskHeldResult{}, errVariablesUnlisted
+		there := answers[name]
+		if !there.Known() || there.NoService() {
+			return AskHeldResult{}, errors.New(held.Unread("the environment"))
 		}
-		held, _ := bundle.EnvironmentHolds(places, asked.Service, asked.Key)
-		return AskHeldResult{Held: held, LeftEmpty: held && bundle.EnvironmentLeftEmpty(places, asked.Service, asked.Key)}, nil
+		return AskHeldResult{Held: !there.Lacks(), LeftEmpty: there.LeftEmpty()}, nil
 	}
 	now, err := ops.EnvRequest(ctx, deps.Client, deps.RT.ProjectID, ops.EnvRequestInput{
 		Hostname: asked.Service, Project: asked.Service == "", Key: asked.Key, Label: "Asked value", Why: "whether it is set",

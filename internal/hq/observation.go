@@ -13,19 +13,23 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/held"
 )
 
 // ObservationRequest is the closed read surface shared with HQ's
 // wire/observation.ts. No authority, arbitrary path or URL comes from the model.
 type ObservationRequest struct {
-	Action    string  `json:"action,omitempty"    jsonschema:"environments (default), status, variables (keys only, never a value), deployments, processes, process, versions, version, logs, build_logs"`
-	ProjectID string  `json:"projectId,omitempty" jsonschema:"Target project ID from environments; required for platform reads; optional for deployments"`
-	ServiceID string  `json:"serviceId,omitempty" jsonschema:"Service ID from status; required for versions and logs"`
-	ProcessID string  `json:"processId,omitempty" jsonschema:"Exact process ID; required for process"`
-	VersionID string  `json:"versionId,omitempty" jsonschema:"Exact version ID; required for version and build_logs"`
-	Limit     int     `json:"limit,omitempty"     jsonschema:"Maximum records: 1 to 100; default 100"`
-	From      *string `json:"from,omitempty"      jsonschema:"Logs/build_logs only: native record ID or ISO timestamp; 1 to 256 printable ASCII characters"`
-	Till      *string `json:"till,omitempty"      jsonschema:"Logs/build_logs only: native record ID or ISO timestamp; 1 to 256 printable ASCII characters"`
+	Action    string `json:"action,omitempty"    jsonschema:"environments (default), status, variables (keys only, never a value), deployments, processes, process, versions, version, logs, build_logs"`
+	ProjectID string `json:"projectId,omitempty" jsonschema:"Target project ID from environments; required for platform reads; optional for deployments"`
+	ServiceID string `json:"serviceId,omitempty" jsonschema:"Service ID from status; required for versions and logs"`
+	ProcessID string `json:"processId,omitempty" jsonschema:"Exact process ID; required for process"`
+	VersionID string `json:"versionId,omitempty" jsonschema:"Exact version ID; required for version and build_logs"`
+	Limit     int    `json:"limit,omitempty"     jsonschema:"Maximum records: 1 to 100; default 100"`
+	// Values asks HQ whether each name holds a value there and who fills it (package held).
+	Values []held.Name `json:"values,omitempty" jsonschema:"variables only: 1 to 100 names to answer: held, left_empty, missing or not_known, and who fills each. Key, and the service hostname for a service's own"`
+	From   *string     `json:"from,omitempty"   jsonschema:"Logs/build_logs only: native record ID or ISO timestamp; 1 to 256 printable ASCII characters"`
+	Till   *string     `json:"till,omitempty"   jsonschema:"Logs/build_logs only: native record ID or ISO timestamp; 1 to 256 printable ASCII characters"`
 }
 
 const (
@@ -72,6 +76,12 @@ func (in ObservationRequest) Normalize() (ObservationRequest, error) {
 	if in.Limit < 1 || in.Limit > 100 {
 		return in, errors.New("observation limit must be 1 to 100")
 	}
+	if len(in.Values) > 0 && in.Action != observeActionVariables {
+		return in, errors.New("observation values is only supported for variables")
+	}
+	if len(in.Values) > ObserveValuesLimit {
+		return in, fmt.Errorf("observation values must be at most %d names", ObserveValuesLimit)
+	}
 	for _, field := range []struct {
 		name  string
 		value *string
@@ -91,6 +101,9 @@ func (in ObservationRequest) Normalize() (ObservationRequest, error) {
 	}
 	return in, nil
 }
+
+// ObserveValuesLimit is the most names one variables observation answers.
+const ObserveValuesLimit = 100
 
 // The reasons of an observation refusal that a person fixes, never the agent.
 const (
@@ -248,6 +261,7 @@ func validateObservation(raw []byte, in ObservationRequest) error {
 		SiblingMates json.RawMessage `json:"siblingMates"`
 		Services     json.RawMessage `json:"services"`
 		Variables    json.RawMessage `json:"variables"`
+		Values       json.RawMessage `json:"values"`
 		Deployments  json.RawMessage `json:"deployments"`
 		Pushes       json.RawMessage `json:"pushes"`
 		Processes    json.RawMessage `json:"processes"`
@@ -294,7 +308,7 @@ func validateObservation(raw []byte, in ObservationRequest) error {
 	if len(payload) == 0 {
 		return invalid
 	}
-	for _, array := range []json.RawMessage{out.Environments, out.SiblingMates, out.Services, out.Variables, out.Deployments, out.Pushes, out.Processes, out.Versions, out.Entries} {
+	for _, array := range []json.RawMessage{out.Environments, out.SiblingMates, out.Services, out.Variables, out.Values, out.Deployments, out.Pushes, out.Processes, out.Versions, out.Entries} {
 		if len(array) == 0 {
 			continue
 		}

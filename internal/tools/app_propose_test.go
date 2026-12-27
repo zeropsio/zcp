@@ -4,6 +4,7 @@
 package tools
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -15,15 +16,59 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/zeropsio/zcp/internal/held"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
+// appHeld is what appObserveHQ's production holds, as HQ answers it by
+// "<service>/<key>".
+var appHeld = map[string]string{
+	"/LOG_LEVEL": hqHeld, "/log_level": `{"state":"held","by":"person","as":"LOG_LEVEL"}`, "api/LOG_LEVEL": `{"state":"held","by":"person","shared":true}`,
+	"web/LOG_LEVEL": `{"state":"held","by":"person","shared":true,"noService":true}`, "api/DATABASE_PASSWORD": hqHeld,
+	"/MAIL_KEY": hqEmpty, "/mail_key": `{"state":"missing","by":"person","empty":true,"as":"MAIL_KEY"}`,
+	"api/blank_key": `{"state":"left_empty","by":"person","empty":true,"shared":true,"as":"BLANK_KEY"}`,
+	"/BROUGHT_KEY":  hqBrings, "/UNREAD_KEY": `{"state":"not_known"}`,
+}
+
+// HQ's answers as it writes them: a person's value, an empty variable nobody
+// left so, one a person left empty, one HQ writes from main's recipe.
+const (
+	hqHeld      = `{"state":"held","by":"person"}`
+	hqEmpty     = `{"state":"missing","by":"person","empty":true}`
+	hqLeftEmpty = `{"state":"left_empty","by":"person","empty":true}`
+	hqBrings    = `{"state":"missing","by":"recipe"}`
+)
+
+// hqValues is HQ's values member on names: answers', else a person's to give.
+func hqValues(t *testing.T, answers map[string]string, names []held.Name) string {
+	t.Helper()
+	values := make([]map[string]any, 0, len(names))
+	for _, name := range names {
+		said := cmp.Or(answers[name.Service+"/"+name.Key], `{"state":"missing","by":"person"}`)
+		values = append(values, map[string]any{"service": name.Service, "key": name.Key, "answer": json.RawMessage(said)})
+	}
+	raw, err := json.Marshal(values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// hqAnswer decodes one of them.
+func hqAnswer(said string) held.Answer {
+	var there held.Answer
+	if err := json.Unmarshal([]byte(said), &there); err != nil {
+		panic(err)
+	}
+	return there
+}
+
 // appObserveHQ answers a Mate's observations of its application: stage and
 // production, production's services and the keys of production's variables;
 // stage's variables it refuses as an HQ that reads none would. It records
-// each observation asked.
+// each observation asked, and what production holds is appHeld.
 // It also answers the production tier of the recipe on main, which declares
 // the api production runs and a db it lacks.
 func appObserveHQ(t *testing.T, environments ...string) (*httptest.Server, func() []string) {
@@ -49,8 +94,9 @@ func appObserveHQ(t *testing.T, environments ...string) (*httptest.Server, func(
 			return
 		}
 		var in struct {
-			Action    string `json:"action"`
-			ProjectID string `json:"projectId"`
+			Action    string      `json:"action"`
+			ProjectID string      `json:"projectId"`
+			Values    []held.Name `json:"values"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			t.Error(err)
@@ -70,7 +116,7 @@ func appObserveHQ(t *testing.T, environments ...string) (*httptest.Server, func(
 				body = `{"code":"invalid"}`
 				break
 			}
-			body = observeTestWire(t, "variables", `{"projectId":"P_PROD","variables":[{"serviceId":null,"name":null,"keys":["LOG_LEVEL","MAIL_KEY","BLANK_KEY"],"empty":["MAIL_KEY"],"leftEmpty":["BLANK_KEY"]},{"serviceId":"S_API","name":"api","keys":["DATABASE_PASSWORD"]}]}`, http.StatusOK)
+			body = observeTestWire(t, "variables", `{"projectId":"P_PROD","variables":[],"values":`+hqValues(t, appHeld, in.Values)+`}`, http.StatusOK)
 		default:
 			t.Errorf("unexpected observation %q", in.Action)
 		}
@@ -257,6 +303,30 @@ func TestRevealPropose_OverMCP_ProposesANameNeverAValue(t *testing.T) {
 	})
 	if !refused.IsError || len(asked()) != read {
 		t.Errorf("a call with a value: error=%v observations=%v, want a refusal before any read", refused.IsError, asked()[read:])
+	}
+}
+
+// witness: internal/tools/app_propose.go | if ask.Unanswered != nil { → if false {
+// witness: internal/tools/app_propose.go | observeFailure(ask.Unanswered, ".").Message → ask.Unanswered.Error()
+func TestSecretAsk_SAWhy_TheAgentHearsWhyHQCouldNotRead(t *testing.T) {
+	// non-parallel: the Mate's identity and profile are the process environment.
+	fake, asked := appObserveHQ(t)
+	hqtest.Link(t, fake.URL, "P_MATE", "good")
+	observeTestProfile(t)
+	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	RegisterAppPropose(srv, fake.Client(), "P_MATE", runtime.Info{InContainer: true, MateEnabled: true}, "")
+
+	result := callTool(t, srv, "zerops_propose_env", map[string]any{"project": "stage", "scope": "project", "key": "LOG_LEVEL", "secret": true, "reason": "r"})
+	var said map[string]any
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &said); err != nil || result.IsError {
+		t.Fatalf("the ask answered %v: %v", result.Content, err)
+	}
+	next, _ := said["nextActions"].(string)
+	if said["requested"] != nil || said["unread"] == nil || !strings.HasPrefix(next, "Stage's vault could not be read, so nobody was asked for LOG_LEVEL") || !strings.Contains(next, "HQ refused this") {
+		t.Errorf("the ask answered %v, want no card, the vault said to be unread, and why HQ did not read it", said)
+	}
+	if got := asked(); !slices.Equal(got, []string{"environments", "variables P_STAGE"}) {
+		t.Errorf("observations = %v, want the environments, then stage's variables", got)
 	}
 }
 

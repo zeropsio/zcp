@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/zeropsio/zcp/internal/held"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -122,12 +123,11 @@ const RevealUnreadNote = " Whether %s holds %s could not be read, so the card ma
 
 // ProposeReveal checks a reveal against where its value lives and returns it
 // as an env.reveal proposal (docs/spec-mate.md §2.11). Nothing is read but the
-// place and the names of the variables it holds, never a value: the person's
+// place and HQ's answer on the name (package held), never a value: the person's
 // client reveals the value with their own access, only on their screen, and
-// the agent never holds it. A key the place's names do not hold, exactly as
-// written, is refused, naming the place, the key and
-// where it is added; names that could not be read refuse nothing, and the
-// note says so. A key or reason that carries a value is refused before
+// the agent never holds it. A key the place holds no value under, exactly as
+// written, is refused, naming the place, the key and the way on; a place that
+// could not be read refuses nothing, and the note says so. A key or reason that carries a value is refused before
 // anything is read.
 func ProposeReveal(ctx context.Context, src AppSource, newID func() string, mateProjectID string, in RevealInput) (*OrgProposalResult, error) {
 	key := strings.TrimSpace(in.Key)
@@ -192,7 +192,7 @@ func ProposeReveal(ctx context.Context, src AppSource, newID func() string, mate
 	}
 	p := &orgProject{Project: platform.Project{ID: env.ProjectID, Name: env.Name}}
 	var s *platform.ServiceStack
-	place, serviceID := env.Name, ""
+	place := env.Name
 	if hostname != "" {
 		if p.Services, err = src.Services(ctx, env.ProjectID); err != nil {
 			return nil, fmt.Errorf("read the services of %s: %w", env.Name, err)
@@ -200,22 +200,41 @@ func ProposeReveal(ctx context.Context, src AppSource, newID func() string, mate
 		if s, err = appService(p, hostname); err != nil {
 			return nil, err
 		}
-		place, serviceID = fmt.Sprintf("%s of %s", s.Name, env.Name), s.ID
+		place = fmt.Sprintf("%s of %s", s.Name, env.Name)
 	}
-	keys, err := src.VariableKeys(ctx, env.ProjectID, serviceID)
-	if err == nil && !slices.Contains(keys.Keys, key) {
-		return nil, invalid(fmt.Sprintf("%s holds no %s, so there is nothing to show", place, key), revealMissingHint(environment))
+	name := held.Name{Key: key}
+	if s != nil {
+		name.Service = s.Name
 	}
-	result, rerr := revealResult(newID, reason, p, s, summary, params)
-	if result != nil && err != nil {
+	// An error answers nothing, which is not known.
+	answers, _ := src.ValuesHeld(ctx, env.ProjectID, []held.Name{name})
+	there := answers[name]
+	if there.Known() && (!there.Held() || there.Shared() || there.As() != "") {
+		return nil, invalid(fmt.Sprintf("%s holds no %s, so there is nothing to show", place, key), revealMissingHint(environment, there))
+	}
+	result, err := revealResult(newID, reason, p, s, summary, params)
+	if result != nil && !there.Known() {
 		result.Note += fmt.Sprintf(RevealUnreadNote, place, key)
 	}
-	return result, rerr
+	return result, err
 }
 
-// revealMissingHint is the way to a value an environment lacks: production's
-// are added by the release sheet, Stage's from this Mate's vault.
-func revealMissingHint(environment string) string {
+// revealMissingHint is the way to a value a place does not hold under the name
+// asked: another name or place that holds it, or who gives it. Production's are
+// added by the release sheet, Stage's from this Mate's vault.
+func revealMissingHint(environment string, there held.Answer) string {
+	switch {
+	case there.Held() && there.Shared() && there.As() != "":
+		return fmt.Sprintf("It is a Shared variable there, named %s: reveal that key without service.", there.As())
+	case there.Held() && there.Shared():
+		return "It is a Shared variable there: reveal it without service."
+	case there.Held():
+		return fmt.Sprintf("It stands there as %s: reveal that key.", there.As())
+	case there.LeftEmpty():
+		return "It stays empty there on purpose: tell the person that, never that it is missing."
+	case there.RecipeBrings():
+		return "Main's recipe gives it a value, which Mate writes there with the next Update or release: tell the person that, and ask nobody for it."
+	}
 	if environment == AppEnvironmentProduction {
 		return "Tell the person production lacks it: the release sheet adds production's missing values when they put the app live."
 	}

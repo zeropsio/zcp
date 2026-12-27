@@ -130,7 +130,7 @@ func TestDraftValues_DVMendKept_TheRunningEnvironmentsOwnValueIsSaid(t *testing.
 	}
 	write := draftWrite{}
 	write.mend(valueTier{path: hq.RecipeTierPaths[hq.RecipeTierStage], main: main, held: main, mends: mends}, main)
-	said := groupRecipeComposition{environments: toldEnvironments(map[string][]string{"A": {"smtp_host"}})}.valueWords(write.told)
+	said := groupRecipeComposition{environments: toldEnvironments(map[string]map[string]string{"A": {"SMTP_HOST": hqHeld}})}.valueWords(write.told)
 	const want = "`SMTP_HOST`: Stage \"A\" keeps the value it has, to check there in Zerops; Stage \"B\" has none and it is not copied, so Mate itself asks for it after the merge, on Stage \"B\"."
 	if !strings.Contains(said, want) {
 		t.Errorf("the answer says %q, want %q in it", said, want)

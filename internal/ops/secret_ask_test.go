@@ -144,73 +144,111 @@ func TestProposeSecretAsk_RefusesWhatIsNotThere(t *testing.T) {
 	}
 }
 
-// TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody: a card's answer would replace
-// the value the environment runs on, so a key it holds opens none; names that
-// could not be read ask as if it were not held.
-// witness: internal/ops/secret_ask.go | err == nil && held.holds { → err != nil && held.holds {
-// witness: internal/ops/secret_ask.go | src.VariableKeys(ctx, projectID, services[i].ID); → src.VariableKeys(ctx, projectID, "");
-// witness: internal/ops/bundle/group_env.go | !hasKey(held[place].Empty, key) → !(false && hasKey(held[place].Empty, key))
-// witness: internal/ops/bundle/group_env.go | if hasKey(held[host].Keys, key) { → if hasKey(held[host].Keys, key) && !hasKey(held[host].Empty, key) {
-// witness: internal/ops/secret_ask.go | names[""] = shared → _ = shared
+// witness: internal/ops/secret_ask.go | case there.AsksPerson(): → case there.AsksPerson(), there.Held():
+// witness: internal/ops/secret_ask.go | []held.Name{name} → []held.Name{{Key: key}}
+// witness: internal/ops/secret_ask.go | case there.RecipeBrings(): → case false:
+// witness: internal/ops/secret_ask.go | case there.Lacks(): → case false:
+// witness: internal/ops/secret_ask.go | if as := there.As(); as != "" { → if as := there.As(); false {
 func TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody(t *testing.T) {
 	t.Parallel()
 	project := SecretAskInput{Project: "production", Scope: "project", Key: "AUTH_SECRET", Reason: "r"}
 	service := SecretAskInput{Project: "pStage", Scope: "service", Service: "api", Key: "AUTH_SECRET", Reason: "r"}
 	for _, tt := range []struct {
-		name        string
-		in          SecretAskInput
-		keys, empty map[string][]string
-		err         error
-		held        bool
+		name, answer string
+		in           SecretAskInput
+		asked        bool
+		says         []string
+		never        string
 	}{
-		{"the project holds it", project, map[string][]string{"pProd": {"auth_secret"}}, nil, nil, true},
-		{"the service holds it", service, map[string][]string{"sStageApi": {"AUTH_SECRET"}}, nil, nil, true},
-		{"Shared holds it, which the service reads", service, map[string][]string{"pStage": {"AUTH_SECRET"}}, nil, nil, true},
-		{"another service holds it", service, map[string][]string{"sStageWeb": {"AUTH_SECRET"}}, nil, nil, false},
-		{"unread", project, map[string][]string{"pProd": {"AUTH_SECRET"}}, nil, errors.New("refused"), false},
-		{"the project holds it empty", project, map[string][]string{"pProd": {"AUTH_SECRET"}}, map[string][]string{"pProd": {"auth_secret"}}, nil, false},
-		{"the service's own empty one hides the Shared one", service, map[string][]string{"sStageApi": {"AUTH_SECRET"}, "pStage": {"AUTH_SECRET"}}, map[string][]string{"sStageApi": {"AUTH_SECRET"}}, nil, false},
+		{"the project holds it", `{"state":"held","by":"person"}`, project, false, []string{"already set in Production", "they change it themselves in Production's variables"}, "zerops.yaml"},
+		{"in another case", `{"state":"held","by":"person","as":"auth_secret"}`, project, false, []string{"already set", "have the code read auth_secret"}, ""},
+		{"a line of the service's zerops.yaml", `{"state":"held","by":"recipe"}`, service, false, []string{"a line of api's zerops.yaml", "change the line with a Draft"}, "they change it themselves"},
+		{"Shared, which the service reads", `{"state":"held","by":"person","shared":true}`, service, false, []string{"a Shared variable there, which api reads too", "add AUTH_SECRET on the service api itself"}, "change it themselves"},
+		{"main's recipe brings it to Stage", `{"state":"missing","by":"recipe"}`, service, false, []string{"nobody was asked: main's recipe gives it one", "Update of that Stage"}, "is missing"},
+		{"main's recipe brings it to Production", `{"state":"missing","by":"recipe"}`, project, false, []string{"with the next release"}, "Update of"},
+		{"nothing there", `{"state":"missing","by":"person"}`, project, true, nil, "nobody was asked"},
+		{"an empty one nobody left so", `{"state":"missing","by":"person","empty":true}`, service, true, nil, "nobody was asked"},
 	} {
 		app := newTestApp()
-		app.keys, app.empty, app.keysErr = tt.keys, tt.empty, tt.err
+		app.answers = map[string]string{"pProd//AUTH_SECRET": tt.answer}
+		if tt.in.Service != "" {
+			app.answers = map[string]string{"pStage/api/AUTH_SECRET": tt.answer}
+		}
 		got, err := ProposeSecretAsk(context.Background(), app, tt.in)
 		if err != nil {
 			t.Fatalf("%s: %v", tt.name, err)
 		}
-		if held := got.AlreadySet != nil; got.LeftEmpty || held != tt.held || held == (got.Requested != nil) || held != strings.Contains(got.NextActions, "nobody was asked") {
-			t.Errorf("%s: %+v, want held %t", tt.name, got, tt.held)
+		if (got.Requested != nil) != tt.asked || (got.AlreadySet != nil || got.Brought != nil) == tt.asked || got.Unread != nil || got.LeftEmpty {
+			t.Errorf("%s: %+v, want a person asked %t", tt.name, got, tt.asked)
 		}
-		if ofService := tt.held && tt.keys["sStageApi"] != nil; ofService != strings.Contains(got.NextActions, "a line of api's zerops.yaml") {
-			t.Errorf("%s: %q, want a service's key said to be maybe a declared line", tt.name, got.NextActions)
+		for _, says := range tt.says {
+			if !strings.Contains(got.NextActions, says) {
+				t.Errorf("%s: %q, want %q", tt.name, got.NextActions, says)
+			}
 		}
-		if ofShared := tt.held && tt.keys["pStage"] != nil; ofShared != strings.Contains(got.NextActions, "a Shared variable there, which api reads too") {
-			t.Errorf("%s: %q, want a Shared key said to be one the service reads", tt.name, got.NextActions)
-		} else if ofShared == strings.Contains(got.NextActions, "change it themselves") && tt.held {
-			t.Errorf("%s: %q, want a Shared value other services read left alone", tt.name, got.NextActions)
+		if tt.never != "" && strings.Contains(got.NextActions, tt.never) {
+			t.Errorf("%s: %q, want no %q", tt.name, got.NextActions, tt.never)
+		}
+	}
+	app := newTestApp()
+	app.answers = map[string]string{"pProd//AUTH_SECRET": `{"state":"missing","by":"platform"}`}
+	_, err := ProposeSecretAsk(context.Background(), app, project)
+	if words := refusalWords(t, err); !strings.Contains(words, "no person can give it a value in Production") {
+		t.Errorf("a name no person can set: %q", words)
+	}
+}
+
+// witness: internal/ops/secret_ask.go | if !there.Known() { → if false {
+// witness: internal/ops/secret_ask.go | Unread: &ask, Unanswered: unanswered → Requested: &ask, Unanswered: unanswered
+func TestProposeSecretAsk_SAUnread_NobodyIsAskedForAValueNobodyCouldLookUp(t *testing.T) {
+	t.Parallel()
+	refused := errors.New("refused")
+	for name, unread := range map[string]error{"refused": refused, "HQ does not know": nil} {
+		app := newTestApp()
+		app.unread, app.answers = unread, map[string]string{"pProd/api/AUTH_SECRET": `{"state":"not_known"}`}
+		got, err := ProposeSecretAsk(context.Background(), app, SecretAskInput{Project: "production", Scope: "service", Service: "api", Key: "AUTH_SECRET", Reason: "r"})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got.Unread == nil || got.Unread.Environment.Name != "Production" || got.Requested != nil || got.AlreadySet != nil || !errors.Is(got.Unanswered, unread) {
+			t.Errorf("%s: %+v, want nobody asked and the ask named as unread", name, got)
+		}
+		if !strings.HasPrefix(got.NextActions, "Production's vault could not be read, so nobody was asked for AUTH_SECRET") {
+			t.Errorf("%s: %q", name, got.NextActions)
 		}
 	}
 }
 
-// witness: internal/ops/secret_ask.go | if held.leftEmpty { → if false {
-// witness: internal/ops/secret_ask.go | LeftEmpty: held.leftEmpty → LeftEmpty: false
-// witness: internal/ops/bundle/group_env.go | return lists && hasKey(held[place].LeftEmpty, key) → return lists && place == host && hasKey(held[place].LeftEmpty, key)
+// witness: internal/ops/secret_ask.go | if there.LeftEmpty() { → if false {
+// witness: internal/ops/secret_ask.go | LeftEmpty: there.LeftEmpty() → LeftEmpty: false
+// witness: internal/ops/secret_ask.go | if there.LeftEmptyByRecipe() { → if false {
 func TestProposeSecretAsk_SALeftEmpty_TheAgentHearsNoValueComes(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct {
-		in   SecretAskInput
-		give string
+		in     SecretAskInput
+		answer string
+		says   []string
 	}{
-		"the project's":           {SecretAskInput{Project: "production", Scope: "project", Key: "AUTH_SECRET", Reason: "r"}, "they give it a value themselves in Production's variables"},
-		"Shared, which api reads": {SecretAskInput{Project: "production", Scope: "service", Service: "api", Key: "AUTH_SECRET", Reason: "r"}, "they add AUTH_SECRET on the service api itself in Zerops and leave the Shared one"},
+		"the project's": {SecretAskInput{Project: "production", Scope: "project", Key: "AUTH_SECRET", Reason: "r"}, `{"state":"left_empty","by":"person","empty":true}`,
+			[]string{"A person left AUTH_SECRET empty in Production on purpose, so nobody was asked", "they give it a value themselves in Production's variables"}},
+		"Shared, which api reads": {SecretAskInput{Project: "production", Scope: "service", Service: "api", Key: "AUTH_SECRET", Reason: "r"}, `{"state":"left_empty","by":"person","empty":true,"shared":true}`,
+			[]string{"A person left AUTH_SECRET empty", "they add AUTH_SECRET on the service api itself in Zerops and leave the Shared one"}},
+		"main's recipe": {SecretAskInput{Project: "production", Scope: "project", Key: "AUTH_SECRET", Reason: "r"}, `{"state":"left_empty","by":"recipe","empty":true}`,
+			[]string{"Main's recipe leaves AUTH_SECRET empty in Production on purpose, so nobody was asked"}},
 	} {
 		app := newTestApp()
-		app.keys, app.leftEmpty = map[string][]string{"pProd": {"AUTH_SECRET"}}, map[string][]string{"pProd": {"auth_secret"}}
+		app.answers = map[string]string{"pProd/" + tt.in.Service + "/AUTH_SECRET": tt.answer}
 		got, err := ProposeSecretAsk(context.Background(), app, tt.in)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if got.Requested != nil || !got.LeftEmpty || !strings.Contains(got.NextActions, "left AUTH_SECRET empty in Production on purpose, so nobody was asked") || !strings.Contains(got.NextActions, tt.give) {
-			t.Errorf("%s: %+v, want nobody asked, the value said to be left empty and %q", name, got, tt.give)
+		if got.Requested != nil || got.AlreadySet == nil || !got.LeftEmpty {
+			t.Errorf("%s: %+v, want nobody asked and the value said to be left empty", name, got)
+		}
+		for _, says := range tt.says {
+			if !strings.Contains(got.NextActions, says) {
+				t.Errorf("%s: %q, want %q", name, got.NextActions, says)
+			}
 		}
 	}
 }

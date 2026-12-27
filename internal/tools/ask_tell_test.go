@@ -24,11 +24,10 @@ import (
 // witness: internal/tools/ask_tell.go | Held: found && now.AlreadySet && → Held: found &&
 // witness: internal/ops/vault_ask.go | _ = rewriteVaultAsk(stateDir, req, now) → _ = ForgetVaultAsk(stateDir, req)
 // witness: internal/tools/env_request.go | ops.MarkVaultAskAnswered(options.stateDir, req, recorded) → _ = ops.ForgetVaultAsk(options.stateDir, req)
-// witness: internal/tools/ask_tell.go | return AskHeldResult{}, errVariablesUnlisted → return AskHeldResult{}, nil
-// witness: internal/tools/app_propose.go | keys[name] = place.held() → keys[name] = bundle.HeldKeys{Keys: place.Keys}
-// witness: internal/tools/app_propose.go | Empty: p.Empty, LeftEmpty: p.LeftEmpty} → Empty: p.Empty}
-// witness: internal/tools/ask_tell.go | LeftEmpty: held && bundle.EnvironmentLeftEmpty( → LeftEmpty: false && bundle.EnvironmentLeftEmpty(
-// witness: internal/tools/ask_tell.go | bundle.EnvironmentHolds(places, asked.Service, asked.Key) → bundle.EnvironmentHolds(map[string]bundle.HeldKeys{asked.Service: places[asked.Service]}, asked.Service, asked.Key)
+// witness: internal/tools/ask_tell.go | if !there.Known() || there.NoService() { → if !there.Known() {
+// witness: internal/tools/ask_tell.go | if !there.Known() || there.NoService() { → if there.NoService() {
+// witness: internal/tools/ask_tell.go | Held: !there.Lacks(), → Held: there.Held(),
+// witness: internal/tools/ask_tell.go | LeftEmpty: there.LeftEmpty()} → LeftEmpty: false}
 func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
 	const key = "KIOSK_GOOGLE_CLIENT_ID"
 	fake, _ := appObserveHQ(t)
@@ -56,6 +55,9 @@ func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
 		{"one a person said stays empty", AskedValue{Key: "blank_key", Service: "api", Environment: "P_PROD"}, true, false},
 		{"neither the service's nor Shared", AskedValue{Key: "OTHER", Service: "api", Environment: "P_PROD"}, false, false},
 		{"a key too long for its own label", AskedValue{Key: "OTHER_" + strings.Repeat("LONG_", 13) + "KEY"}, false, false},
+		{"one HQ could not look up", AskedValue{Key: "UNREAD_KEY", Environment: "P_PROD"}, false, true},
+		{"one HQ writes from main's recipe", AskedValue{Key: "BROUGHT_KEY", Environment: "P_PROD"}, false, false},
+		{"an environment that could not be read", AskedValue{Key: "LOG_LEVEL", Environment: "P_STAGE"}, false, true},
 		{"a service not listed", AskedValue{Key: "LOG_LEVEL", Service: "web", Environment: "P_PROD"}, false, true},
 	} {
 		got, err := AskHeld(t.Context(), deps, tt.asked)
@@ -169,7 +171,7 @@ func TestDraftValues_DVDeclinedTold_ATellAloneTakesTheValueFromTheDraft(t *testi
 	}
 }
 
-// witness: internal/tools/draft_values.go | if n.onMain[key] && !n.newly[key] → if false && !n.newly[key]
+// witness: internal/tools/draft_values.go | n.onMain[key] && !n.newly[key] && !reads[key] → false && !n.newly[key] && !reads[key]
 // witness: internal/tools/draft_values.go | if unset.Host != "" && n.carries( → if false && n.carries(
 func TestDraftValues_DVLeft_WhatNoTierBringsIsSaidAtTheHandOver(t *testing.T) {
 	t.Parallel()

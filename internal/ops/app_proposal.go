@@ -10,7 +10,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/zeropsio/zcp/internal/ops/bundle"
+	"github.com/zeropsio/zcp/internal/held"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -40,10 +40,9 @@ type AppEnvironments struct {
 type AppSource interface {
 	Environments(ctx context.Context) (AppEnvironments, error)
 	Services(ctx context.Context, projectID string) ([]platform.ServiceStack, error)
-	// VariableKeys are the names of the variables a place holds — the
-	// project's own (serviceID "") or a service's — never a value. An error
-	// is a read refused or cut short, which proves nothing about the names.
-	VariableKeys(ctx context.Context, projectID, serviceID string) (bundle.HeldKeys, error)
+	// ValuesHeld is HQ's answer on each of names in one environment, never a
+	// value. An error is a place nobody could read: nothing is known of it.
+	ValuesHeld(ctx context.Context, projectID string, names []held.Name) (held.Answers, error)
 }
 
 // ProposeAppAction validates a change to the Mate's application's stage or

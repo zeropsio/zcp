@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/zeropsio/zcp/internal/ops/bundle"
+	"github.com/zeropsio/zcp/internal/held"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -24,26 +24,30 @@ type testApp struct {
 	cut      bool
 	services map[string][]platform.ServiceStack
 	read     []string
-	keys     map[string][]string
-	empty    map[string][]string
-	// leftEmpty are those a person said stay empty.
-	leftEmpty map[string][]string
-	keysErr   error
+	// answers are HQ's, as it writes them, by "<project>/<service>/<key>";
+	// a name it does not hold is a person's to give.
+	answers map[string]string
+	unread  error
 }
 
 func (a *testApp) Environments(context.Context) (AppEnvironments, error) {
 	return AppEnvironments{List: a.envs, Truncated: a.cut}, nil
 }
 
-// VariableKeys answers the names keys holds for the place — by service id,
-// else by project id — or keysErr, a read refused or cut short; a place keys
-// does not name holds none, and empty says which of them have no value.
-func (a *testApp) VariableKeys(_ context.Context, projectID, serviceID string) (bundle.HeldKeys, error) {
-	if a.keysErr != nil {
-		return bundle.HeldKeys{}, a.keysErr
+func (a *testApp) ValuesHeld(_ context.Context, projectID string, names []held.Name) (held.Answers, error) {
+	if a.unread != nil {
+		return nil, a.unread
 	}
-	place := cmp.Or(serviceID, projectID)
-	return bundle.HeldKeys{Keys: a.keys[place], Empty: a.empty[place], LeftEmpty: a.leftEmpty[place]}, nil
+	answers := held.Answers{}
+	for _, name := range names {
+		var there held.Answer
+		said := cmp.Or(a.answers[projectID+"/"+name.Service+"/"+name.Key], `{"state":"missing","by":"person"}`)
+		if err := json.Unmarshal([]byte(said), &there); err != nil {
+			return nil, err
+		}
+		answers[name] = there
+	}
+	return answers, nil
 }
 
 func (a *testApp) Services(_ context.Context, projectID string) ([]platform.ServiceStack, error) {

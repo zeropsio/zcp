@@ -1,0 +1,456 @@
+{
+ "about": "Each place as Zerops lists its variables (names and what they reference, never a value), what HQ keeps of it, and the answer on every name. zeropsio/mate and zeropsio/zcp hold a copy.",
+ "places": [
+  {
+   "place": "an environment that could not be read",
+   "unread": true,
+   "asks": [
+    {
+     "key": "API_KEY",
+     "answer": {
+      "state": "not_known"
+     }
+    },
+    {
+     "service": "api",
+     "key": "API_KEY",
+     "answer": {
+      "state": "not_known"
+     }
+    }
+   ]
+  },
+  {
+   "place": "an environment whose recipe could not be read",
+   "tierUnread": true,
+   "shared": [
+    {
+     "type": "USER",
+     "editable": true,
+     "key": "API_KEY"
+    },
+    {
+     "type": "USER",
+     "editable": true,
+     "key": "FLAGS",
+     "empty": true
+    },
+    {
+     "type": "USER",
+     "editable": true,
+     "key": "SAID",
+     "empty": true
+    }
+   ],
+   "services": {
+    "api": []
+   },
+   "leftEmpty": [
+    "SAID"
+   ],
+   "asks": [
+    {
+     "key": "API_KEY",
+     "answer": {
+      "state": "held",
+      "by": "person"
+     }
+    },
+    {
+     "key": "FLAGS",
+     "answer": {
+      "state": "not_known",
+      "empty": true
+     }
+    },
+    {
+     "key": "SAID",
+     "answer": {
+      "state": "left_empty",
+      "by": "person",
+      "empty": true
+     }
+    },
+    {
+     "service": "api",
+     "key": "MAIL_KEY",
+     "answer": {
+      "state": "not_known"
+     }
+    },
+    {
+     "key": "hostname",
+     "answer": {
+      "state": "missing",
+      "by": "platform"
+     }
+    }
+   ]
+  },
+  {
+   "place": "an environment with its recipe read",
+   "shared": [
+    {
+     "type": "USER",
+     "editable": true,
+     "key": "API_KEY",
+     "sensitive": true
+    },
+    {
+     "type": "USER",
+     "editable": true,
+     "key": "DB_URL",
+     "refs": [
+      "db_connectionString"
+     ]
+    },
+    {
+     "type": "USER",
+     "editable": true,
+     "key": "FLAGS",
+     "empty": true
+    },
+    {
+     "type": "USER",
+     "editable": true,
+     "key": "SAID",
+     "empty": true
+    },
+    {
+     "type": "USER",
+     "editable": true,
+     "key": "EMPTY_KEY",
+     "empty": true
+    },
+    {
+     "type": "USER",
+     "editable": true,
+     "key": "TOKEN"
+    },
+    {
+     "type": "USER",
+     "editable": true,
+     "key": "Mixed_Case"
+    },
+    {
+     "type": "USER",
+     "editable": true,
+     "key": "GIT_TOKEN",
+     "empty": true
+    },
+    {
+     "key": "projectId",
+     "type": "SYSTEM",
+     "editable": false
+    }
+   ],
+   "services": {
+    "api": [
+     {
+      "type": "USER",
+      "editable": true,
+      "key": "OWN"
+     },
+     {
+      "type": "USER",
+      "editable": true,
+      "key": "TOKEN",
+      "empty": true
+     },
+     {
+      "type": "USER",
+      "editable": true,
+      "key": "LEVEL",
+      "empty": true
+     },
+     {
+      "type": "USER",
+      "editable": true,
+      "key": "QUIET",
+      "empty": true
+     },
+     {
+      "type": "USER",
+      "editable": true,
+      "key": "lower"
+     },
+     {
+      "key": "FROM_YAML",
+      "type": "USER",
+      "editable": false
+     },
+     {
+      "key": "BLANK_YAML",
+      "type": "USER",
+      "editable": false,
+      "empty": true
+     },
+     {
+      "key": "hostname",
+      "type": "SYSTEM",
+      "editable": false
+     }
+    ],
+    "worker": [
+     {
+      "key": "API_KEY",
+      "type": "USER",
+      "editable": true,
+      "refs": [
+       "api_OWN"
+      ]
+     }
+    ]
+   },
+   "given": [
+    "DROPPED",
+    "api:DROPPED_OWN"
+   ],
+   "leftEmpty": [
+    "SAID",
+    "api:QUIET"
+   ],
+   "tier": "project:\n  envVariables:\n    FLAGS: \"\"\n    REGION: eu\n    DROPPED: once\n  envSecrets:\n    AUTH_SECRET: <@generateRandomString(<32>)>\n    ASKED_SECRET: \"\"\nservices:\n  - hostname: api\n    type: nodejs@22\n    envVariables:\n      LEVEL: \"\"\n      MODE: live\n      DROPPED_OWN: once\n    envSecrets:\n      OWN_SECRET: \"\"\n",
+   "asks": [
+    {
+     "key": "API_KEY",
+     "answer": {
+      "state": "held",
+      "by": "person"
+     }
+    },
+    {
+     "key": "DB_URL",
+     "answer": {
+      "state": "held",
+      "by": "reference"
+     }
+    },
+    {
+     "key": "projectId",
+     "answer": {
+      "state": "held",
+      "by": "platform"
+     }
+    },
+    {
+     "key": "GIT_TOKEN",
+     "answer": {
+      "state": "held",
+      "by": "platform"
+     }
+    },
+    {
+     "key": "FLAGS",
+     "answer": {
+      "state": "left_empty",
+      "by": "recipe",
+      "empty": true
+     }
+    },
+    {
+     "key": "SAID",
+     "answer": {
+      "state": "left_empty",
+      "by": "person",
+      "empty": true
+     }
+    },
+    {
+     "key": "EMPTY_KEY",
+     "answer": {
+      "state": "missing",
+      "by": "person",
+      "empty": true
+     }
+    },
+    {
+     "key": "MIXED_CASE",
+     "answer": {
+      "state": "held",
+      "by": "person",
+      "as": "Mixed_Case"
+     }
+    },
+    {
+     "key": "REGION",
+     "answer": {
+      "state": "missing",
+      "by": "recipe"
+     }
+    },
+    {
+     "key": "AUTH_SECRET",
+     "answer": {
+      "state": "missing",
+      "by": "recipe"
+     }
+    },
+    {
+     "key": "ASKED_SECRET",
+     "answer": {
+      "state": "missing",
+      "by": "person"
+     }
+    },
+    {
+     "key": "DROPPED",
+     "answer": {
+      "state": "missing",
+      "by": "person"
+     }
+    },
+    {
+     "key": "NOWHERE",
+     "answer": {
+      "state": "missing",
+      "by": "person"
+     }
+    },
+    {
+     "key": "MATE_ANYTHING",
+     "answer": {
+      "state": "missing",
+      "by": "platform"
+     }
+    },
+    {
+     "service": "api",
+     "key": "OWN",
+     "answer": {
+      "state": "held",
+      "by": "person"
+     }
+    },
+    {
+     "service": "api",
+     "key": "LOWER",
+     "answer": {
+      "state": "held",
+      "by": "person",
+      "as": "lower"
+     }
+    },
+    {
+     "service": "api",
+     "key": "FROM_YAML",
+     "answer": {
+      "state": "held",
+      "by": "recipe"
+     }
+    },
+    {
+     "service": "api",
+     "key": "BLANK_YAML",
+     "answer": {
+      "state": "held",
+      "by": "recipe"
+     }
+    },
+    {
+     "service": "api",
+     "key": "hostname",
+     "answer": {
+      "state": "held",
+      "by": "platform"
+     }
+    },
+    {
+     "service": "api",
+     "key": "TOKEN",
+     "answer": {
+      "state": "missing",
+      "by": "person",
+      "empty": true
+     }
+    },
+    {
+     "service": "api",
+     "key": "LEVEL",
+     "answer": {
+      "state": "left_empty",
+      "by": "recipe",
+      "empty": true
+     }
+    },
+    {
+     "service": "api",
+     "key": "QUIET",
+     "answer": {
+      "state": "left_empty",
+      "by": "person",
+      "empty": true
+     }
+    },
+    {
+     "service": "api",
+     "key": "API_KEY",
+     "answer": {
+      "state": "held",
+      "by": "person",
+      "shared": true
+     }
+    },
+    {
+     "service": "worker",
+     "key": "API_KEY",
+     "answer": {
+      "state": "held",
+      "by": "reference"
+     }
+    },
+    {
+     "service": "api",
+     "key": "MODE",
+     "answer": {
+      "state": "missing",
+      "by": "recipe"
+     }
+    },
+    {
+     "service": "api",
+     "key": "REGION",
+     "answer": {
+      "state": "missing",
+      "by": "recipe"
+     }
+    },
+    {
+     "service": "api",
+     "key": "DROPPED_OWN",
+     "answer": {
+      "state": "missing",
+      "by": "person"
+     }
+    },
+    {
+     "service": "api",
+     "key": "OWN_SECRET",
+     "answer": {
+      "state": "missing",
+      "by": "person"
+     }
+    },
+    {
+     "service": "gone",
+     "key": "API_KEY",
+     "answer": {
+      "state": "held",
+      "by": "person",
+      "shared": true,
+      "noService": true
+     }
+    },
+    {
+     "service": "gone",
+     "key": "NOWHERE",
+     "answer": {
+      "state": "missing",
+      "by": "person",
+      "noService": true
+     }
+    }
+   ]
+  }
+ ]
+}

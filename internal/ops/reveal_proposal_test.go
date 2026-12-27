@@ -84,7 +84,7 @@ func TestProposeReveal_ReadsOnlyWhatItNames(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			app := revealTestApp()
-			app.keys["pProd"], app.keys["sDb"] = []string{"API_KEY"}, []string{"API_KEY"}
+			app.answers["pProd//API_KEY"], app.answers["pProd/db/API_KEY"] = heldThere, heldThere
 			if _, err := ProposeReveal(context.Background(), app, fixedID, "pMate", tt.in); err != nil {
 				t.Fatal(err)
 			}
@@ -187,48 +187,57 @@ func (a *revealApp) Environments(ctx context.Context) (AppEnvironments, error) {
 	return a.testApp.Environments(ctx)
 }
 
+// heldThere is HQ's answer on a value a person gave.
+const heldThere = `{"state":"held","by":"person"}`
+
 func revealTestApp() *revealApp {
 	app := newTestApp()
 	app.services["pProd"] = append(app.services["pProd"], platform.ServiceStack{ID: "sDb", Name: "db", Status: platform.ReadServiceStatus("ACTIVE")})
-	app.keys = map[string][]string{"sDb": {"DATABASE_PASSWORD"}, "pStage": {"STRIPE_SECRET_KEY"}, "pProd": {"STRIPE_SECRET_KEY"}}
+	app.answers = map[string]string{"pProd/db/DATABASE_PASSWORD": heldThere, "pStage//STRIPE_SECRET_KEY": heldThere, "pProd//STRIPE_SECRET_KEY": heldThere}
 	return &revealApp{testApp: app}
 }
 
-// TestProposeReveal_RVNames_ReadsThePlacesNames: a reveal reads the names of the
-// variables its place holds, never a value. A key the place holds as
-// written is offered; one it does not hold — in another case too — is
-// refused, naming the place and the key and where the value is added; names
-// that could not be read refuse nothing, and the note says so, never that
-// the value is there.
-// witness: internal/ops/reveal_proposal.go | if err == nil && !slices.Contains(keys.Keys, key) { → if err == nil && len(keys.Keys) < 0 {
+// witness: internal/ops/reveal_proposal.go | there.Known() && (!there.Held() → there.Known() && (false && !there.Held()
+// witness: internal/ops/reveal_proposal.go | || there.Shared() || there.As() != "") { → || there.As() != "") {
+// witness: internal/ops/reveal_proposal.go | || there.Shared() || there.As() != "") { → || there.Shared()) {
+// witness: internal/ops/reveal_proposal.go | if result != nil && !there.Known() { → if false {
 func TestProposeReveal_RVNames_ReadsThePlacesNames(t *testing.T) {
 	t.Parallel()
 	in := RevealInput{Environment: "production", Key: "ADMIN_PASSWORD", Label: "the shop admin's password", Reason: "to sign in to the admin"}
+	onDB, stage := in, in
+	onDB.Service, stage.Environment = "db", "stage"
 
-	held := revealTestApp()
-	held.keys["pProd"] = []string{"ADMIN_PASSWORD"}
-	got, err := ProposeReveal(context.Background(), held, fixedID, "pMate", in)
+	app := revealTestApp()
+	app.answers["pProd//ADMIN_PASSWORD"] = heldThere
+	got, err := ProposeReveal(context.Background(), app, fixedID, "pMate", in)
 	if err != nil || got.Note != RevealNote {
 		t.Errorf("a key production holds: %+v, %v; want the card with the reveal's note alone", got, err)
 	}
-	other := revealTestApp()
-	other.keys["pProd"] = []string{"admin_password"}
-	_, err = ProposeReveal(context.Background(), other, fixedID, "pMate", in)
-	assertRevealRefusal(t, err, "Production holds no ADMIN_PASSWORD")
-
-	_, err = ProposeReveal(context.Background(), revealTestApp(), fixedID, "pMate", in)
-	assertRevealRefusal(t, err, "Production holds no ADMIN_PASSWORD")
-	assertRevealRefusal(t, err, "release sheet")
-	stage := in
-	stage.Environment = "stage"
-	_, err = ProposeReveal(context.Background(), revealTestApp(), fixedID, "pMate", stage)
-	assertRevealRefusal(t, err, "vault")
+	for _, tt := range []struct {
+		in               RevealInput
+		at, answer       string
+		refusal, wayOnTo string
+	}{
+		{in, "pProd//", `{"state":"held","by":"person","as":"admin_password"}`, "Production holds no ADMIN_PASSWORD", "It stands there as admin_password"},
+		{in, "pProd//", `{"state":"missing","by":"person"}`, "Production holds no ADMIN_PASSWORD", "release sheet"},
+		{stage, "pStage//", `{"state":"missing","by":"person"}`, "holds no ADMIN_PASSWORD", "vault"},
+		{in, "pProd//", `{"state":"missing","by":"recipe"}`, "holds no ADMIN_PASSWORD", "Main's recipe gives it a value"},
+		{in, "pProd//", `{"state":"left_empty","by":"person","empty":true}`, "holds no ADMIN_PASSWORD", "stays empty there on purpose"},
+		{onDB, "pProd/db/", `{"state":"held","by":"person","shared":true}`, "db of Production holds no ADMIN_PASSWORD", "reveal it without service"},
+		{onDB, "pProd/db/", `{"state":"held","by":"person","shared":true,"as":"admin_password"}`, "db of Production holds no ADMIN_PASSWORD", "named admin_password"},
+	} {
+		app := revealTestApp()
+		app.answers[tt.at+"ADMIN_PASSWORD"] = tt.answer
+		_, err := ProposeReveal(context.Background(), app, fixedID, "pMate", tt.in)
+		assertRevealRefusal(t, err, tt.refusal)
+		assertRevealRefusal(t, err, tt.wayOnTo)
+	}
 
 	unread := revealTestApp()
-	unread.keysErr = errors.New("cut short")
+	unread.unread = errors.New("cut short")
 	got, err = ProposeReveal(context.Background(), unread, fixedID, "pMate", in)
 	if err != nil || !strings.Contains(got.Note, "could not be read") || !strings.Contains(got.Note, "never tell the person it is there") {
-		t.Errorf("names unread: %+v, %v; want the card, its note saying whether the value is there could not be read", got, err)
+		t.Errorf("a place unread: %+v, %v; want the card, its note saying whether the value is there could not be read", got, err)
 	}
 }
 

@@ -7,9 +7,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/zeropsio/zcp/internal/held"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
-	"github.com/zeropsio/zcp/internal/ops/bundle"
 )
 
 // What becomes of a variable at the merge differs by environment: one Stage
@@ -25,9 +25,19 @@ type appEnvironment struct {
 	tier string
 	// name is what the answer calls it, asks where Mate asks for its values.
 	name, asks string
-	// keys are the variables it holds by service, the project's under "";
-	// nil where they were not read.
-	keys map[string]bundle.HeldKeys
+	// projectID is "" for the one still to be made, and for one of unlisted: a
+	// list of the app's environments nobody could read.
+	projectID string
+	unlisted  bool
+	// answers are HQ's on the names asked about there (observedApp.answered);
+	// one it does not hold is not known.
+	answers held.Answers
+}
+
+func (e appEnvironment) made() bool { return e.projectID != "" || e.unlisted }
+
+func (e appEnvironment) answer(entry branchEntry) held.Answer {
+	return e.answers[held.Name{Service: entry.host, Key: entry.key}]
 }
 
 // appEnvironmentKinds are the environments an app has, in the order they are
@@ -37,9 +47,9 @@ var appEnvironmentKinds = []struct{ kind, tier, name string }{
 	{ops.AppEnvironmentProduction, hq.RecipeTierPaths[hq.RecipeTierProduction], "Production"},
 }
 
-// namedEnvironments are the environments of list, each to be read. Beside
-// another of its kind one goes by its own name too.
-func namedEnvironments(list []ops.AppEnvironment) (environments []appEnvironment, projects []string) {
+// namedEnvironments are the environments of list. Beside another of its kind
+// one goes by its own name too.
+func namedEnvironments(list []ops.AppEnvironment) (environments []appEnvironment) {
 	for _, of := range appEnvironmentKinds {
 		var made []ops.AppEnvironment
 		for _, env := range list {
@@ -59,11 +69,10 @@ func namedEnvironments(list []ops.AppEnvironment) (environments []appEnvironment
 			if of.kind == ops.AppEnvironmentProduction {
 				asks = "in the release review"
 			}
-			environments = append(environments, appEnvironment{tier: of.tier, name: name, asks: asks})
-			projects = append(projects, env.ProjectID)
+			environments = append(environments, appEnvironment{tier: of.tier, name: name, asks: asks, projectID: env.ProjectID})
 		}
 	}
-	return environments, projects
+	return environments
 }
 
 // toldValue is a variable the Draft brings, leaves for a person or corrects,
@@ -119,11 +128,12 @@ func (c groupRecipeComposition) valueWords(values []toldValue) string {
 	return "Of these variables tell the person only what to check or set and where, in three plain sentences at most, without the reasons: " + strings.Join(rows, " ")
 }
 
-// valueRow says what becomes of entry in each environment, "" where none keeps
-// a value of its own and nobody is asked for one. names is the service its
-// value names and an environment does not run.
+// valueRow says what becomes of entry in each environment, by HQ's answer
+// there, "" where none keeps a value of its own, nobody is asked for one and
+// none is unread. names is the service its value names and an environment does
+// not run.
 func (c groupRecipeComposition) valueRow(entry branchEntry, values []toldValue) (said, names string) {
-	var keeps, takes, lacks, asks []string
+	var keeps, takes, lacks, asks, unread []string
 	for _, env := range c.environments {
 		at := slices.IndexFunc(values, func(value toldValue) bool { return value.tier == env.tier })
 		if at < 0 {
@@ -131,18 +141,25 @@ func (c groupRecipeComposition) valueRow(entry branchEntry, values []toldValue) 
 		}
 		value := values[at]
 		names = cmp.Or(names, value.names)
-		// An empty one stays as it is too: HQ writes and asks only for a key the environment lacks.
-		_, lists := bundle.EnvironmentLists(env.keys, entry.host, entry.key)
+		there := env.answer(entry)
 		switch {
-		case lists:
+		case there.Held():
 			keeps = append(keeps, env.name)
-		case value.unset:
+		case there.LeftEmpty() && !there.LeftEmptyByRecipe():
+			// A person said it stays empty: nothing to check, and nobody is asked.
+		case value.nothing:
+		case env.made() && !there.Known():
+			unread = append(unread, env.name)
+		case there.Lacks() && !there.AsksPerson() && !there.RecipeBrings():
+			// A name no person can set.
+		// HQ writes no value over an empty variable, so a person gives it.
+		case value.unset, there.StandsEmpty():
 			lacks, asks = append(lacks, env.name), append(asks, env.asks)
-		case !value.nothing:
+		default:
 			takes = append(takes, env.name)
 		}
 	}
-	if len(keeps)+len(lacks) == 0 {
+	if len(keeps)+len(lacks)+len(unread) == 0 {
 		return "", ""
 	}
 	var row []string
@@ -159,7 +176,39 @@ func (c groupRecipeComposition) valueRow(entry branchEntry, values []toldValue) 
 		}
 		row = append(row, joinedNames(lacks)+plural(lacks, " has", " have")+" none and it is not copied, so "+who)
 	}
+	if len(unread) > 0 {
+		row = append(row, held.Unread(unread...)+", so whether "+plural(unread, "it needs", "they need")+" a value there is not known: never say that "+plural(unread, "it does", "they do"))
+	}
 	return strings.Join(row, "; "), names
+}
+
+// standing says what the app's environments have under a name nothing brings
+// them: lacking are the ones without it, said what the others are, after one
+// space.
+func (c groupRecipeComposition) standing(entry branchEntry) (lacking []string, said string) {
+	var holding, empty, unread []string
+	for _, env := range c.environments {
+		switch there := env.answer(entry); {
+		case !env.made(), there.Lacks():
+			lacking = append(lacking, env.name)
+		case there.Held():
+			holding = append(holding, env.name)
+		case there.LeftEmpty():
+			empty = append(empty, env.name)
+		default:
+			unread = append(unread, env.name)
+		}
+	}
+	if len(holding) > 0 {
+		said += " " + joinedNames(holding) + plural(holding, " holds", " hold") + " it already."
+	}
+	if len(empty) > 0 {
+		said += " In " + joinedNames(empty) + " it stays empty on purpose."
+	}
+	if len(unread) > 0 {
+		said += " " + held.Unread(unread...) + ", so whether " + plural(unread, "it lacks", "they lack") + " it is not known."
+	}
+	return lacking, said
 }
 
 // joinedNames lists names as a sentence does.

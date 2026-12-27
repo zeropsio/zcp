@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/zeropsio/zcp/internal/held"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/recipe"
@@ -124,22 +125,46 @@ func recipeLeftOutSteps(layout recipe.Layout) []string {
 
 // recipeToSetSteps are the required steps for the values each tier leaves
 // for a person to set (recipe.Tier.ToSet, bundle.UnsetStep): an environment
-// made from it cannot work until they are. A value every one of its
-// environments holds is no step: the person set it.
-func recipeToSetSteps(layout recipe.Layout, mate string, environments []appEnvironment) []string {
-	var steps []string
+// made from it cannot work until they are. Whether one still waits on a person
+// there is HQ's answer (environments, answered on toSetNames); unread names
+// those where it is not known, which nobody is asked for.
+func recipeToSetSteps(layout recipe.Layout, mate string, environments []appEnvironment) (steps, unread []string) {
 	for _, tier := range layout.Tiers {
-		var held []map[string]bundle.HeldKeys
+		var made []held.Answers
 		for _, env := range environments {
-			if env.tier == tier.ImportPath() {
-				held = append(held, env.keys)
+			if env.tier != tier.ImportPath() || !env.made() {
+				continue
+			}
+			made = append(made, env.answers)
+			var keys []string
+			for _, u := range tier.ToSet {
+				if !u.Given && !env.answers[held.Name{Service: u.Host, Key: u.Key}].Known() && !slices.Contains(keys, u.Key) {
+					keys = append(keys, u.Key)
+				}
+			}
+			if len(keys) > 0 {
+				unread = append(unread, fmt.Sprintf("%s, so nobody is asked for %s there: whether it holds a value is not known.", held.Unread(env.name), namedKeys(keys)))
 			}
 		}
-		if step := bundle.UnsetStep(tier, mate, held); step != "" {
+		if step := bundle.UnsetStep(tier, mate, made); step != "" {
 			steps = append(steps, step)
 		}
 	}
-	return steps
+	return steps, unread
+}
+
+// toSetNames are the names recipeToSetSteps needs answered in env.
+func toSetNames(layout recipe.Layout, env appEnvironment) []held.Name {
+	var names []held.Name
+	for _, tier := range layout.Tiers {
+		if tier.ImportPath() != env.tier {
+			continue
+		}
+		for _, u := range tier.ToSet {
+			names = append(names, held.Name{Service: u.Host, Key: u.Key})
+		}
+	}
+	return names
 }
 
 // recipeToSetOnMain is layout with the values its tiers leave for a person to
@@ -198,24 +223,33 @@ func recipeToSetOnMain(ctx context.Context, comp groupRecipeComposition, layout 
 	return layout, nil
 }
 
-// recipeEnvironments are the app's Stages and Production with the variable
-// keys each holds, read side by side through HQ's observation. One whose read
-// fails holds none, so no value a person may still have to set goes unasked.
+// recipeEnvironments are the app's Stages and Production as HQ lists them. A
+// list nobody could read whole says of none that it is still to be made.
 func recipeEnvironments(ctx context.Context, app observedApp) []appEnvironment {
 	envs, err := app.Environments(ctx)
 	if err != nil || envs.Truncated {
-		envs.List = nil
+		environments := namedEnvironments(nil)
+		for i := range environments {
+			environments[i].unlisted = true
+		}
+		return environments
 	}
-	environments, projects := namedEnvironments(envs.List)
+	return namedEnvironments(envs.List)
+}
+
+// answered are environments with HQ's answer on each of names in each, one
+// read per environment, side by side. One that could not be read has none.
+func (a observedApp) answered(ctx context.Context, environments []appEnvironment, names func(appEnvironment) []held.Name) []appEnvironment {
+	environments = slices.Clone(environments)
 	var reads sync.WaitGroup
-	for i, projectID := range projects {
-		if projectID == "" {
+	for i, env := range environments {
+		asked := names(env)
+		if env.projectID == "" || len(asked) == 0 {
 			continue
 		}
 		reads.Go(func() {
-			if keys, err := app.KeysByName(ctx, projectID); err == nil {
-				environments[i].keys = keys
-			}
+			// An error answers nothing, which is not known.
+			environments[i].answers, _ = a.ValuesHeld(ctx, env.projectID, asked)
 		})
 	}
 	reads.Wait()

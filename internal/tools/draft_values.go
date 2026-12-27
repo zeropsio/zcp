@@ -14,6 +14,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/zeropsio/zcp/internal/held"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
@@ -245,7 +246,20 @@ func (d draftValues) carry(ctx context.Context, deps ops.LeaseDeps, httpClient o
 	if joined {
 		adds = wrote.adds(tiers.of)
 	}
-	carry.line = strings.TrimSpace(wrote.words(carry.brings(), names, tiers, comp, adds) + d.waiting(names, tiers) + " " + names.leftOpen(comp, tiers, reads, declined))
+	open := names.unbrought(comp, tiers, reads)
+	comp.environments = comp.app.answered(ctx, comp.environments, func(env appEnvironment) []held.Name {
+		var asked []held.Name
+		for _, value := range told {
+			if value.tier == env.tier {
+				asked = append(asked, held.Name{Service: value.entry.host, Key: value.entry.key})
+			}
+		}
+		for entry := range open {
+			asked = append(asked, held.Name{Service: entry.host, Key: entry.key})
+		}
+		return asked
+	})
+	carry.line = strings.TrimSpace(wrote.words(carry.brings(), names, tiers, comp, adds) + d.waiting(names, tiers) + " " + names.leftOpen(comp, tiers, open, declined))
 	carry.line = strings.TrimSpace(carry.line + " " + comp.valueWords(told))
 	standing := map[string]string{}
 	for _, tier := range tiers.of {
@@ -1854,19 +1868,11 @@ func (n draftNames) unsetOnServices(comp groupRecipeComposition, tiers valueTier
 	return told
 }
 
-// leftOpen is what the hand-over's answer says of the values the merged code
-// may run without in another environment, which nothing brings there, "" for
-// none: one main names in its code and reads in no zerops.yaml (reads), one
-// main names that a dev half alone holds, one set by hand on a service of its
-// own, which no tier carries, one there naming a service the AI Agent tier
-// lacks, and one of declined the Draft's code names.
-func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, reads map[string]bool, declined []string) string {
-	mains, own, here := map[string]bool{}, map[branchEntry]bool{}, map[branchEntry]bool{}
-	type absentValue struct {
-		entry branchEntry
-		names string
-	}
-	onDev, links, lost := map[branchEntry]bool{}, map[absentValue]bool{}, map[absentValue]bool{}
+// unbrought are the values set here that main names in its code and the merge
+// brings to no environment: one of the project's no zerops.yaml reads (reads),
+// and one a dev half alone holds, by its stage half.
+func (n draftNames) unbrought(comp groupRecipeComposition, tiers valueTiers, reads map[string]bool) map[branchEntry]bool {
+	open := map[branchEntry]bool{}
 	for _, tier := range tiers.of {
 		lacks := tier.lacks()
 		for host, keys := range lacks {
@@ -1874,15 +1880,32 @@ func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, read
 			for _, key := range keys {
 				entry := branchEntry{host, key}
 				if at.atAll[key] && at.onMain[key] && !at.newly[key] && !n.gives[tier.path][host][key] && !tier.tookOut(entry) && comp.devHolding(entry) != "" {
-					onDev[entry] = true
+					open[entry] = true
 				}
 			}
 		}
 		for _, key := range lacks[""] {
-			if n.onMain[key] && !n.newly[key] && !reads[key] && !tier.tookOut(branchEntry{key: key}) {
-				mains[key] = true
+			if entry := (branchEntry{key: key}); n.onMain[key] && !n.newly[key] && !reads[key] && !tier.tookOut(entry) {
+				open[entry] = true
 			}
 		}
+	}
+	return open
+}
+
+// leftOpen is what the hand-over's answer says of the values the merged code
+// may run without in another environment, which nothing brings there, "" for
+// none: open (unbrought), less an environment that HQ says holds it, one set by hand on a service of its
+// own, which no tier carries, one there naming a service the AI Agent tier
+// lacks, and one of declined the Draft's code names.
+func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, open map[branchEntry]bool, declined []string) string {
+	own, here := map[branchEntry]bool{}, map[branchEntry]bool{}
+	type absentValue struct {
+		entry branchEntry
+		names string
+	}
+	links, lost := map[absentValue]bool{}, map[absentValue]bool{}
+	for _, tier := range tiers.of {
 		for _, link := range comp.tierLinks[tier.path] {
 			if n.carries(tier, link.Host, link.Key) {
 				links[absentValue{branchEntry{link.Host, link.Key}, link.Names}] = true
@@ -1903,11 +1926,24 @@ func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, read
 		}
 	}
 	var said []string
-	if len(mains) > 0 {
-		said = append(said, fmt.Sprintf("Set here and named in main's code, while the app's environments lack it and nothing brings it to them: %s. If they need one, read it in zerops.yaml's run.envVariables as ${<name>}, commit, push and hand over again; otherwise it stays in this Mate.", namedKeys(slices.Sorted(maps.Keys(mains)))))
+	// By what the app's environments have under the name: one says it once.
+	mains := map[string][]string{}
+	for _, entry := range slices.SortedFunc(maps.Keys(open), compareEntries) {
+		lacking, others := comp.standing(entry)
+		if entry.host == "" {
+			mains[others] = append(mains[others], entry.key)
+			continue
+		}
+		without := joinedNames(append([]string{entry.host}, lacking...))
+		said = append(said, fmt.Sprintf("%s holds %s and %s does not. Main's code already names it, so this Draft does not bring it, and %s%s without it.%s If they need it, write its name in a comment in zerops.yaml, commit, push and hand over again, and this Draft brings it.",
+			comp.devHolding(entry), namedKeys([]string{entry.key}), entry.host, without, plural(append([]string{entry.host}, lacking...), " runs", " run"), others))
 	}
-	for _, entry := range slices.SortedFunc(maps.Keys(onDev), compareEntries) {
-		said = append(said, fmt.Sprintf("%s holds %s and %s does not. Main's code already names it, so this Draft does not bring it, and %s, Stage and Production run without it: if they need it, write its name in a comment in zerops.yaml, commit, push and hand over again, and this Draft brings it.", comp.devHolding(entry), namedKeys([]string{entry.key}), entry.host, entry.host))
+	for _, others := range slices.Sorted(maps.Keys(mains)) {
+		where := "while the app's environments lack it and nothing brings it to them"
+		if others != "" {
+			where = "and nothing brings it to the app's environments"
+		}
+		said = append(said, fmt.Sprintf("Set here and named in main's code, %s: %s.%s If one that lacks it needs it, read it in zerops.yaml's run.envVariables as ${<name>}, commit, push and hand over again; otherwise it stays in this Mate.", where, namedKeys(mains[others]), others))
 	}
 	for _, entry := range slices.SortedFunc(maps.Keys(own), compareEntries) {
 		said = append(said, fmt.Sprintf("The value of %s is set by hand on the service %s itself and is copied nowhere, so every other Mate runs the merged code without it until its person sets it there.", namedKeys([]string{entry.key}), entry.host))

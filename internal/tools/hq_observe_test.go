@@ -58,10 +58,10 @@ func TestObserve_UnderTheKey_ReadsAndFailures(t *testing.T) {
 	if err := json.Unmarshal(schemaJSON, &schema); err != nil {
 		t.Fatal(err)
 	}
-	if len(schema.Properties) != 8 {
+	if len(schema.Properties) != 9 {
 		t.Fatalf("observe schema has unexpected authority/transport inputs: %s", schemaJSON)
 	}
-	for _, name := range []string{"action", "projectId", "serviceId", "processId", "versionId", "limit", "from", "till"} {
+	for _, name := range []string{"action", "projectId", "serviceId", "processId", "versionId", "limit", "from", "till", "values"} {
 		if _, ok := schema.Properties[name]; !ok {
 			t.Fatalf("missing fixed input %s", name)
 		}
