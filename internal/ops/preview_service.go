@@ -25,8 +25,8 @@ type PreviewService struct {
 // ReadPreviewServices names the marked services among services, the
 // project's whole list as one direct read gives it. Only a service whose
 // hostname can be a preview's has its variables read. A read that fails is
-// the error, beside every mark read before it: a caller that deletes or
-// stops by marks acts on none then.
+// the error, beside every mark that was read: one it names holds, and a marked
+// service it does not name may be one whose read failed.
 func ReadPreviewServices(ctx context.Context, client platform.Client, services []platform.ServiceStack) ([]PreviewService, error) {
 	var marked []PreviewService
 	var errs []error

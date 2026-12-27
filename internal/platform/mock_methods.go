@@ -449,6 +449,7 @@ func (m *Mock) ActiveServiceTypeVersions(_ context.Context) ([]string, error) {
 }
 
 func (m *Mock) StartService(_ context.Context, serviceID string) (*Process, error) {
+	m.trackCall("StartService")
 	if err := m.getError("StartService"); err != nil {
 		return nil, err
 	}
@@ -461,6 +462,7 @@ func (m *Mock) StartService(_ context.Context, serviceID string) (*Process, erro
 }
 
 func (m *Mock) StopService(_ context.Context, serviceID string) (*Process, error) {
+	m.trackCall("StopService")
 	if err := m.getError("StopService"); err != nil {
 		return nil, err
 	}
