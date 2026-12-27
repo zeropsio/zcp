@@ -613,6 +613,67 @@ func TestSpan_WGPush_CaseAPushAddedThenADroppedPushLostNeedsATrailer(t *testing.
 	}
 }
 
+// witness: scripts/check-witness.go | ok && valid && in.touched[w.owner] { → ok && valid && !in.touched[w.owner] {
+func TestSpan_WGOwner_UntouchedTestIsHeldToTheOwnerTheRangeEdited(t *testing.T) {
+	g := fixtureRepo(t, "owner")
+	write(t, g.root, "calc/calc_test.go", "package calc\n\nimport \"testing\"\n\n//\twitness: calc/calc.go | return n * 2 → return n * 3\nfunc TestDouble(t *testing.T) {}\n")
+	gitIn(t, g, "commit", "-q", "-am", "test: a tab before the witness")
+	gitIn(t, g, "tag", "-f", "tabbed")
+	write(t, g.root, "calc/calc.go", "package calc\n\nfunc Double(n int) int { return n + n }\n")
+	gitIn(t, g, "commit", "-q", "-am", "feat: add instead")
+	in, _, err := g.span(t.Context(), "tabbed", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if problems := check(in); len(problems) != 1 || !problemWith(problems, "old text occurs 0 times in calc/calc.go") {
+		t.Fatalf("want the untouched test's stale witness refused, got %q", problems)
+	}
+}
+
+// witness: scripts/check-witness.go | ok && w.local() && ( → ok && (
+// witness: scripts/check-witness.go | if answer == spec+" missing" { → if strings.HasSuffix(answer, " missing") && len(strings.Fields(answer)) == 2 {
+func TestSpan_WGNoOwner_EachUnreadableOwnerIsNamedAndTheRestIsJudged(t *testing.T) {
+	g := fixtureRepo(t, "noowner")
+	write(t, g.root, "calc/calc_test.go", "package calc\n\nimport \"testing\"\n\n// witness: ../calc.go | a → b\n// witness: see calc.go | a → b\n// witness: calc/calc.go | return n * 9 → return n\nfunc TestDouble(t *testing.T) {}\n")
+	gitIn(t, g, "commit", "-q", "-am", "test: owners that are not there")
+	in, _, err := g.span(t.Context(), "root", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	problems := check(in)
+	for _, want := range []string{"inside the repository", "names a missing owner see calc.go", "old text occurs 0 times in calc/calc.go"} {
+		if !problemWith(problems, want) {
+			t.Errorf("want a problem with %q, got %q", want, problems)
+		}
+	}
+}
+
+// witness: scripts/check-witness.go | old[proof{text, c.body}] = true → old[proof{text, f.cases[len(f.cases)-1].body}] = true
+func TestNewWitnesses_WRBody_ChangedOrMovedUnderAnUnchangedWitness(t *testing.T) {
+	const line = "// witness: calc/calc.go | return n * 2 → return n * 3\n"
+	file := func(cases string) map[string]testFile {
+		return parsed(t, map[string]string{"calc/calc_test.go": "package calc\n\nimport \"testing\"\n\n" + cases})
+	}
+	const same, asserts, empty = "func TestSame(t *testing.T) { check(t, 1) }\n\n", "func TestDouble(t *testing.T) { check(t, 2) }\n\n", "func TestDouble(t *testing.T) {}\n\n"
+	for _, tt := range []struct{ name, base, head, want string }{
+		{"assertion removed", line + same + line + asserts, line + same + line + empty, "TestDouble"},
+		{"witness moved to another case", line + same + asserts, same + line + asserts, "TestDouble"},
+		{"case renamed", line + asserts, line + strings.Replace(asserts, "TestDouble", "TestTwice", 1), ""},
+		{"other case edited", line + same + asserts, line + same + empty, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			items := newWitnesses(input{base: file(tt.base), head: file(tt.head)})
+			got := make([]string, 0, len(items))
+			for _, item := range items {
+				got = append(got, item.title)
+			}
+			if strings.Join(got, " ") != tt.want {
+				t.Errorf("to replay: %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // witness: scripts/check-witness.go | if f.live { → if false {
 // witness: scripts/check-witness.go | case *constraint.NotExpr: → case *constraint.NotExpr: return mentionsTag(e.X, tag)
 func TestNewWitnesses_E2ETaggedFile_StaticCheckOnly(t *testing.T) {

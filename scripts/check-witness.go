@@ -10,6 +10,7 @@
 //
 // It checks a range: a commit about to be made (.githooks/commit-msg), a pushed
 // range (scripts/witness-check.sh in pre-push), a landing (scripts/gate), and CI's.
+// A witness is new when its line or the body of its case changed (WR-BODY).
 // Witnesses in untouched test files that name an owner touched in the range are
 // checked too. With --compile, each new witness's mutation must compile; no test
 // runs. With --replay, it must compile and each new witness of a short test must
@@ -75,6 +76,11 @@ var nonOwnerPath = regexp.MustCompile(
 
 type witness struct{ owner, old, next string }
 
+// local says whether the owner's path stays inside the repository.
+func (w witness) local() bool {
+	return !path.IsAbs(w.owner) && !slices.Contains(strings.Split(w.owner, "/"), "..")
+}
+
 // parseWitness splits `<owner> | <old> → <new>`: the path ends at the first
 // " | ", old and new split at the last " →", so code may hold arrows; an
 // empty new text deletes the old one.
@@ -107,6 +113,8 @@ type testCase struct {
 	// suite marks a case declaring literal subtests: they are its cases.
 	suite bool
 	line  int
+	// body is the source of the case's block, its subtests included.
+	body string
 }
 
 // testFile is one parsed _test.go file.
@@ -231,7 +239,7 @@ func literalRun(node ast.Node) (string, *ast.FuncLit, bool) {
 
 func collectCases(file string, src []byte) (testFile, error) {
 	fset := token.NewFileSet()
-	parsed, err := parser.ParseFile(fset, file, src, parser.ParseComments)
+	parsed, err := parser.ParseFile(fset, file, src, parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil {
 		return testFile{}, fmt.Errorf("parse %s: %w", file, err)
 	}
@@ -269,10 +277,11 @@ func collectCases(file string, src []byte) (testFile, error) {
 		}
 	}
 	var visit func(body ast.Node, parent int, inherited []string)
-	add := func(title string, line int, inherited []string) int {
+	add := func(title string, line int, inherited []string, block *ast.BlockStmt) int {
 		own, ownLines := witnessesAbove(line)
 		result.cases = append(result.cases, testCase{title: title, own: own, ownLines: ownLines,
-			witnesses: append(slices.Clone(own), inherited...), line: line})
+			witnesses: append(slices.Clone(own), inherited...), line: line,
+			body: string(src[fset.Position(block.Pos()).Offset:fset.Position(block.End()).Offset])})
 		return len(result.cases) - 1
 	}
 	visit = func(body ast.Node, parent int, inherited []string) {
@@ -282,7 +291,7 @@ func collectCases(file string, src []byte) (testFile, error) {
 				return true
 			}
 			result.cases[parent].suite = true
-			index := add(result.cases[parent].title+"/"+subtestName(name), fset.Position(node.Pos()).Line, inherited)
+			index := add(result.cases[parent].title+"/"+subtestName(name), fset.Position(node.Pos()).Line, inherited, fn.Body)
 			visit(fn.Body, index, result.cases[index].witnesses)
 			return false
 		})
@@ -293,7 +302,7 @@ func collectCases(file string, src []byte) (testFile, error) {
 			continue
 		}
 		// FuncDecl.Pos is the func keyword, so its doc comment is the block above.
-		index := add(fn.Name.Name, fset.Position(fn.Pos()).Line, nil)
+		index := add(fn.Name.Name, fset.Position(fn.Pos()).Line, nil, fn.Body)
 		visit(fn.Body, index, result.cases[index].witnesses)
 	}
 	return result, nil
@@ -365,7 +374,7 @@ func sortedKeys[V any](m map[string]V) []string {
 
 func (in input) witnessProblem(text string) string {
 	w, ok := parseWitness(text)
-	if !ok || path.IsAbs(w.owner) || slices.Contains(strings.Split(w.owner, "/"), "..") {
+	if !ok || !w.local() {
 		return "is not `<owner path> | <old> → <new>` inside the repository"
 	}
 	if nonOwnerPath.MatchString(w.owner) {
@@ -544,7 +553,7 @@ type replayItem struct {
 var liveTags = []string{"e2e", "api"}
 
 // newWitnesses lists the own witnesses in touched non-live test files that the
-// base version of the file did not carry.
+// base version of the file did not carry above the same body (WR-BODY).
 func newWitnesses(in input) []replayItem {
 	var items []replayItem
 	for _, file := range sortedKeys(in.head) {
@@ -552,10 +561,16 @@ func newWitnesses(in input) []replayItem {
 		if f.live {
 			continue
 		}
-		old := in.base[file].witnessLines()
+		type proof struct{ text, body string }
+		old := map[proof]bool{}
+		for _, c := range in.base[file].cases {
+			for _, text := range c.own {
+				old[proof{text, c.body}] = true
+			}
+		}
 		for _, c := range f.cases {
 			for _, text := range c.own {
-				if w, ok := parseWitness(text); ok && !old[text] {
+				if w, ok := parseWitness(text); ok && !old[proof{text, c.body}] {
 					items = append(items, replayItem{file: file, title: c.title, text: text, line: c.line, witness: w})
 				}
 			}
@@ -1242,10 +1257,15 @@ func (g repo) blobs(ctx context.Context, specs []string) (map[string][]byte, err
 		if end < 0 {
 			return nil, fmt.Errorf("git cat-file: truncated output at %s", spec)
 		}
-		header := strings.Fields(string(out[:end]))
+		answer := string(out[:end])
 		out = out[end+1:]
-		if len(header) != 3 {
+		// A path may hold spaces, so the answer for a missing one is matched whole.
+		if answer == spec+" missing" {
 			continue
+		}
+		header := strings.Fields(answer)
+		if len(header) != 3 {
+			return nil, fmt.Errorf("git cat-file: %q for %s", answer, spec)
 		}
 		size, err := strconv.Atoi(header[2])
 		if err != nil || size+1 > len(out) {
@@ -1338,19 +1358,32 @@ func (g repo) sides(ctx context.Context, files []string, basePrefix, headPrefix 
 	return base, head, nil
 }
 
-func (g repo) ownerAt(ctx context.Context, prefix string) func(string) ([]byte, bool) {
-	cache := map[string][]byte{}
-	return func(owner string) ([]byte, bool) {
-		if src, ok := cache[owner]; ok {
-			return src, src != nil
+// readOwners reads at head every owner that check asks for, in one git process: all owners
+// of the touched tests, and the touched owners of the others.
+func (g repo) readOwners(ctx context.Context, head string, in input) (func(string) ([]byte, bool), error) {
+	specs := map[string]bool{}
+	for _, group := range []struct {
+		files map[string]testFile
+		all   bool
+	}{{in.head, true}, {in.witnessed, false}} {
+		for _, file := range group.files {
+			for _, c := range file.cases {
+				for _, text := range c.own {
+					if w, ok := parseWitness(text); ok && w.local() && (group.all || in.touched[w.owner]) {
+						specs[head+":"+w.owner] = true
+					}
+				}
+			}
 		}
-		found, err := g.blobs(ctx, []string{prefix + owner})
-		cache[owner] = nil
-		if err == nil && found[prefix+owner] != nil {
-			cache[owner] = found[prefix+owner]
-		}
-		return cache[owner], cache[owner] != nil
 	}
+	found, err := g.blobs(ctx, sortedKeys(specs))
+	if err != nil {
+		return nil, err
+	}
+	return func(owner string) ([]byte, bool) {
+		src, ok := found[head+":"+owner]
+		return src, ok
+	}, nil
 }
 
 // span reads a range: base is the merge base of the given base and head; vias are the
@@ -1370,7 +1403,7 @@ func (g repo) span(ctx context.Context, baseRef, headRef string, vias ...string)
 	if err != nil {
 		return input{}, "", err
 	}
-	in := input{touched: map[string]bool{}, owner: g.ownerAt(ctx, head+":"), drops: true}
+	in := input{touched: map[string]bool{}, drops: true}
 	for _, file := range files {
 		in.touched[file] = true
 	}
@@ -1378,6 +1411,9 @@ func (g repo) span(ctx context.Context, baseRef, headRef string, vias ...string)
 		return input{}, "", err
 	}
 	if in.witnessed, err = g.witnessedElsewhere(ctx, head, in); err != nil {
+		return input{}, "", err
+	}
+	if in.owner, err = g.readOwners(ctx, head, in); err != nil {
 		return input{}, "", err
 	}
 	if in.commits, err = g.commits(ctx, base, head); err != nil {
@@ -1400,21 +1436,37 @@ func (g repo) span(ctx context.Context, baseRef, headRef string, vias ...string)
 	return in, head, nil
 }
 
-// witnessedElsewhere parses the untouched test files at head that hold a witness line.
+// witnessedElsewhere parses the untouched test files at head with a witness line that names a
+// touched owner. The line is matched as collectCases reads it, which then finds its case.
 func (g repo) witnessedElsewhere(ctx context.Context, head string, in input) (map[string]testFile, error) {
-	cmd := g.command(ctx, "grep", "-l", "-F", "-e", witnessMarker, head, "--", "*_test.go")
+	cmd := g.command(ctx, "grep", "-azF", "--no-color", "--no-column", "--no-line-number", "-e", "witness: ", head, "--", "*_test.go")
 	out, err := cmd.Output()
 	var exitErr *exec.ExitError
 	if err != nil && (!errors.As(err, &exitErr) || exitErr.ExitCode() != 1) {
 		return nil, fmt.Errorf("git grep witnesses: %w", err)
 	}
-	var specs []string
-	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
-		if file := strings.TrimPrefix(line, head+":"); line != "" && !in.touched[file] {
-			specs = append(specs, head+":"+file)
+	specs := map[string]bool{}
+	for len(out) > 0 {
+		spec, tail, ok := bytes.Cut(out, []byte{0})
+		if !ok {
+			return nil, errors.New("git grep witnesses: missing file name")
+		}
+		line, rest, _ := bytes.Cut(tail, []byte{'\n'})
+		out = rest
+		file := strings.TrimPrefix(string(spec), head+":")
+		if in.touched[file] || specs[string(spec)] {
+			continue
+		}
+		comment, ok := strings.CutPrefix(strings.TrimSpace(strings.ReplaceAll(string(line), "\r", "")), "//")
+		if !ok {
+			continue
+		}
+		text, ok := strings.CutPrefix(strings.TrimLeft(comment, " \t"), "witness: ")
+		if w, valid := parseWitness(text); ok && valid && in.touched[w.owner] {
+			specs[string(spec)] = true
 		}
 	}
-	sources, err := g.blobs(ctx, specs)
+	sources, err := g.blobs(ctx, sortedKeys(specs))
 	if err != nil {
 		return nil, err
 	}
