@@ -138,6 +138,11 @@ func TestKnowledge_KRStatus_OnlyOffersRegisteredStatus(t *testing.T) {
 			t.Fatal(err)
 		}
 		status := slices.ContainsFunc(list.Tools, func(tool *mcp.Tool) bool { return tool.Name == "zerops_workflow" })
+		for _, tool := range list.Tools {
+			if tool.Name == "zerops_knowledge" && strings.Contains(tool.Description, "zerops_workflow") != status {
+				t.Errorf("workflow registered = %t, zerops_knowledge says: %s", status, tool.Description)
+			}
+		}
 		for _, args := range []map[string]any{
 			{"scope": "unknown"},
 			{"runtime": "php@8", "scope": "infrastructure"},

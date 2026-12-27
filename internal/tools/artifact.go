@@ -135,7 +135,7 @@ func artifactRefusalWords(err error, undone string) string {
 	case "not_found/artifacts_off":
 		return "Public links are not available here, so " + undone + ". Tell the person; do not publish it anywhere else."
 	case "not_found/artifact_not_found":
-		return "HQ found no live link of this Mate's with that ID, so " + undone + ". Check the ID."
+		return "HQ found no live link of this Mate's with that ID, so " + undone + ". Either it has ended, the ID is wrong, or somebody else made it."
 	case "forbidden/mate_not_in_app":
 		return "This Mate is in no application, so " + undone + "."
 	case "conflict/too_many":

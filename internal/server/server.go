@@ -304,7 +304,8 @@ func refreshAgentContext(stateDir string, rtInfo runtime.Info, logger *slog.Logg
 	// the refresh keeps the guided block a `zcp init --guided` wrote,
 	// instead of regenerating without it.
 	guided := content.GuidedEnabled(projectRoot)
-	agentsChanged, claudeChanged, err := content.RefreshAgentContext(agentsPath, claudePath, rtInfo, guided, readRepos(stateDir, rtInfo, logger))
+	repos, _ := readRepos(stateDir, rtInfo, logger) // logged; what it did not read stays
+	agentsChanged, claudeChanged, err := content.RefreshAgentContext(agentsPath, claudePath, rtInfo, guided, repos)
 	if err != nil {
 		logger.Warn("agent context refresh failed", "agents", agentsPath, "claude", claudePath, "err", err)
 		return
@@ -327,12 +328,12 @@ func RefreshAgentContext(rt runtime.Info, logger *slog.Logger) {
 }
 
 // readRepos is content.ReadRepos over the pair records, a failed read logged.
-func readRepos(stateDir string, rt runtime.Info, logger *slog.Logger) content.RepoRead {
+func readRepos(stateDir string, rt runtime.Info, logger *slog.Logger) (content.RepoRead, error) {
 	repos, err := content.ReadRepos(stateDir, rt, workflow.WorkspaceRepos)
 	if err != nil {
 		logger.Warn("CLAUDE.md repository imports left as they are", "err", err)
 	}
-	return repos
+	return repos, err
 }
 
 // followRepos returns middleware that keeps the workspace CLAUDE.md's
@@ -354,7 +355,11 @@ func (s *Server) followRepos() mcp.Middleware {
 			result, err := next(ctx, method, req)
 			projectRoot := filepath.Dir(filepath.Dir(s.stateDir))
 			claudePath := filepath.Join(projectRoot, "CLAUDE.md")
-			repos := readRepos(s.stateDir, s.rtInfo, s.logger)
+			repos, readErr := readRepos(s.stateDir, s.rtInfo, s.logger)
+			if readErr != nil {
+				// A call beside this one may have read the list whole and written it.
+				return result, err
+			}
 			changed, refreshErr := content.RefreshClaudeWrapper(filepath.Join(projectRoot, "AGENTS.md"), claudePath, s.rtInfo, repos)
 			switch {
 			case refreshErr != nil:

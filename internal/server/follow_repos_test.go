@@ -94,7 +94,11 @@ func TestFollowRepos_ToolCall_CLAUDEMDImportsFollowThePairs(t *testing.T) {
 			if err := os.Symlink("gone.json", filepath.Join(stateDir, "services", "listed.json")); err != nil {
 				t.Fatal(err)
 			}
-		}, result: successResult(), want: "@AGENTS.md\n@appdev/CLAUDE.md\n@botdev/CLAUDE.md\n"},
+			// Written by a call beside this one: a rewrite would sort it.
+			if err := os.WriteFile(filepath.Join(root, "CLAUDE.md"), []byte(claudeMDWith("@AGENTS.md\n@botdev/CLAUDE.md\n@appdev/CLAUDE.md\n")), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, result: successResult(), want: "@AGENTS.md\n@botdev/CLAUDE.md\n@appdev/CLAUDE.md\n"},
 		{name: "a pair deleted", change: func() {
 			if err := os.Remove(filepath.Join(stateDir, "services", "listed.json")); err != nil {
 				t.Fatal(err)

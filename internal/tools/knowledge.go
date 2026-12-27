@@ -90,15 +90,19 @@ func knowledgeRecovery(engine *workflow.Engine) ErrorOption {
 // RegisterKnowledge registers the zerops_knowledge tool.
 func RegisterKnowledge(srv *mcp.Server, store knowledge.Provider, client platform.Client, schemaCache *schema.Cache, tracker *ops.KnowledgeTracker, engine *workflow.Engine) {
 	recovery := knowledgeRecovery(engine)
-	mcp.AddTool(srv, &mcp.Tool{
+	tool := &mcp.Tool{
 		Name:        "zerops_knowledge",
-		Description: "Read-only Zerops knowledge. Consult for managed-service connection patterns (postgresql, valkey, nats, object-storage, meilisearch) before writing client code; in recipe-authoring runs only AFTER the research phase. Pick ONE mode (mixing rejected): recipe=NAME reads a guide; scope=\"infrastructure\" before YAML in develop/bootstrap; runtime=/services= for stack briefing; query=\"phrase\" for free-text search. CI/CD setup is not here: zerops_workflow says where it lives.",
+		Description: "Read-only Zerops knowledge. Consult for managed-service connection patterns (postgresql, valkey, nats, object-storage, meilisearch) before writing client code; in recipe-authoring runs only AFTER the research phase. Pick ONE mode (mixing rejected): recipe=NAME reads a guide; scope=\"infrastructure\" before YAML in develop/bootstrap; runtime=/services= for stack briefing; query=\"phrase\" for free-text search.",
 		Annotations: &mcp.ToolAnnotations{
 			Title:          "Zerops knowledge access",
 			ReadOnlyHint:   true,
 			IdempotentHint: true,
 		},
-	}, namingRepoConfigFile(engine, func(ctx context.Context, _ *mcp.CallToolRequest, input KnowledgeInput) (*mcp.CallToolResult, any, error) {
+	}
+	if engine != nil {
+		tool.Description += " CI/CD setup is not here: zerops_workflow says where it lives."
+	}
+	mcp.AddTool(srv, tool, namingRepoConfigFile(engine, func(ctx context.Context, _ *mcp.CallToolRequest, input KnowledgeInput) (*mcp.CallToolResult, any, error) {
 		// Validate: at least one mode specified
 		hasQuery := input.Query != ""
 		hasBriefing := input.Runtime != "" || len(input.Services) > 0
