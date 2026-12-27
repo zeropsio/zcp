@@ -22,12 +22,47 @@ type PreviewService struct {
 	Mark    topology.PreviewMark
 }
 
-// ReadPreviewServices names the marked services among services, the
-// project's whole list as one direct read gives it. Only a service whose
-// hostname can be a preview's has its variables read. A read that fails is
-// the error, beside every mark that was read: one it names holds, and a marked
-// service it does not name may be one whose read failed.
+// ReadPreviewServices names the marked services among services, the project's
+// whole list as one direct read gives it. It names none if any candidate's
+// mark could not be read.
 func ReadPreviewServices(ctx context.Context, client platform.Client, services []platform.ServiceStack) ([]PreviewService, error) {
+	marked, readErr := readPreviewMarks(ctx, client, services)
+	if readErr != nil {
+		return nil, readErr
+	}
+	return marked, nil
+}
+
+// PreviewSubdomain is a preview whose public address follows its part's.
+type PreviewSubdomain struct {
+	Hostname string
+	// Number is the change's.
+	Number int
+}
+
+// ReadPreviewSubdomains reads part's previews to open (enable) or close. Beside
+// an error it still returns every one whose mark was read, because closing a
+// part must close each known preview of it.
+func ReadPreviewSubdomains(ctx context.Context, client platform.Client, projectID, part string, enable bool) ([]PreviewSubdomain, error) {
+	services, err := ListProjectServicesDirect(ctx, client, projectID)
+	if err != nil {
+		return nil, err
+	}
+	previews, err := readPreviewMarks(ctx, client, services)
+	var targets []PreviewSubdomain
+	for _, preview := range previews {
+		svc := preview.Service
+		if preview.Mark.Part != part || enable && (!svc.HasDeployedCode() || !slices.ContainsFunc(svc.Ports, IsHTTPPort)) {
+			continue
+		}
+		targets = append(targets, PreviewSubdomain{Hostname: svc.Name, Number: preview.Mark.Number})
+	}
+	return targets, err
+}
+
+// readPreviewMarks reads the variables only of a service whose hostname can be
+// a preview's. Its error stands beside every mark that was read.
+func readPreviewMarks(ctx context.Context, client platform.Client, services []platform.ServiceStack) ([]PreviewService, error) {
 	var marked []PreviewService
 	var errs []error
 	for _, svc := range services {

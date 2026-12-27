@@ -155,7 +155,7 @@ func switchTestTool(t *testing.T, dir string, public bool, names ...string) (*mc
 	return srv, client
 }
 
-// witness: internal/tools/subdomain.go | if preview.Mark.Part != part || → if preview.Mark.Part == part ||
+// witness: internal/ops/preview_service.go | if preview.Mark.Part != part || → if preview.Mark.Part == part ||
 func TestSubdomainTool_RBClosedFollows_ASwitchReachesTheChangesPreviews(t *testing.T) {
 	t.Parallel()
 	for _, action := range []string{actionDisable, actionEnable} {

@@ -229,24 +229,15 @@ func partClosed(stateDir, part string, services []platform.ServiceStack) (bool, 
 func switchPreviewsOf(ctx context.Context, client platform.Client, projectID, stateDir, part, action string) []string {
 	var left []string
 	const until = "it follows at its next build, or run this again"
-	services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
-	if err == nil {
-		var previews []ops.PreviewService
-		previews, err = ops.ReadPreviewServices(ctx, client, services)
-		for _, preview := range previews {
-			svc := preview.Service
-			if preview.Mark.Part != part ||
-				action == actionEnable && (!svc.HasDeployedCode() || !slices.ContainsFunc(svc.Ports, ops.IsHTTPPort)) {
-				continue
+	previews, err := ops.ReadPreviewSubdomains(ctx, client, projectID, part, action == actionEnable)
+	for _, preview := range previews {
+		if action == actionEnable {
+			if closed, err := partClosed(stateDir, part, nil); err != nil || closed {
+				return left
 			}
-			if action == actionEnable {
-				if closed, err := partClosed(stateDir, part, nil); err != nil || closed {
-					return left
-				}
-			}
-			if _, err := switchPublicSubdomain(ctx, client, projectID, svc.Name, action, nil); err != nil {
-				left = append(left, fmt.Sprintf("the preview %s of change #%d may still be as it was; %s: %v", svc.Name, preview.Mark.Number, until, err))
-			}
+		}
+		if _, err := switchPublicSubdomain(ctx, client, projectID, preview.Hostname, action, nil); err != nil {
+			left = append(left, fmt.Sprintf("the preview %s of change #%d may still be as it was; %s: %v", preview.Hostname, preview.Number, until, err))
 		}
 	}
 	if err != nil {
