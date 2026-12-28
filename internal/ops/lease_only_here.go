@@ -40,7 +40,7 @@ const ignoredNamesShown = 3
 var toolNames = []string{
 	"node_modules/", ".venv/", "__pycache__/",
 	".next/", ".nuxt/", ".output/", ".svelte-kit/", ".astro/", ".vite/", ".turbo/", ".cache/",
-	".angular/", ".gradle/", ".parcel-cache/", ".pytest_cache/", ".mypy_cache/", ".ruff_cache/",
+	".angular/", ".gradle/", ".nx/cache/", ".nx/workspace-data/", ".parcel-cache/", ".pytest_cache/", ".mypy_cache/", ".ruff_cache/",
 	".nyc_output/", ".eslintcache", ".DS_Store", "next-env.d.ts",
 	".pnp.cjs", ".pnp.loader.mjs",
 }

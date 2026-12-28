@@ -203,6 +203,7 @@ func TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout(t *testing.
 // witness: internal/ops/lease_only_here.go | projects = append(projects, folder) → _ = folder
 // witness: internal/ops/lease_only_here.go | if slices.Contains(built, bare) || → if
 // witness: internal/ops/lease_only_here.go | ".pnp.cjs", → ".yarn/", ".pnp.cjs",
+// witness: internal/ops/lease_only_here.go | ".nx/cache/", ".nx/workspace-data/", → ".nx/",
 // witness: internal/ops/lease_only_here.go | strings.HasPrefix(bare+"/", named+"/") → bare == named
 // witness: internal/ops/lease_only_here.go | return p == name || (strings.HasSuffix(name, "/") && strings.HasPrefix(p, name)) → return strings.HasPrefix(p+"/", strings.TrimSuffix(name, "/")+"/")
 // witness: internal/ops/lease_only_here.go | built = append(built, namedPaths(names)...) → cached = append(cached, namedPaths(names)...)
@@ -224,14 +225,14 @@ func TestLeaseRelease_LPMadeAgain_OnlyWhatAProgramMakesGoes(t *testing.T) {
 		{"an installed package", goes, []string{"node_modules/", "apps/api/node_modules/", "vendor/", "apps/shop/vendor/", ".venv/"}},
 		{"build output beneath its project", goes, []string{"dist/", "apps/api/dist/", "apps/api/build/index.js", "apps/shop/public/build/", "app.tsbuildinfo"}},
 		{"the same word in another folder", stays, []string{"uploads/build/", "uploads/out/", "media/vendor/", "apps/dist/"}},
-		{"a tool's cache", goes, []string{".cache/", ".yarn/cache/", ".yarn/install-state.gz", "apps/api/.next/", "apps/api/.turbo/", "src/__pycache__/"}},
+		{"a tool's cache", goes, []string{".cache/", ".yarn/cache/", ".yarn/install-state.gz", "apps/api/.next/", "apps/api/.turbo/", ".nx/cache/", ".nx/workspace-data/", "src/__pycache__/"}},
 		{"a log at its maker's place", goes, []string{"server.log", "log/", "logs/", "logs/app/today.txt", "storage/logs/laravel.log", "apps/shop/storage/logs/laravel.log"}},
 		{"a log elsewhere", stays, []string{"uploads/logs/diagnostic.log", "apps/api/server.log", "apps/api/logs/", "uploads/import.log"}},
 		{"a person's folder or file", stays, []string{"uploads/", "storage/app/", "public/uploads/", "data/", "dev.db", "notes.txt"}},
 		{"a person's folder under a made file's name", stays, []string{"public/hot/", "public/hot/portrait.jpg", "apps/shop/public/hot/", ".yarn/install-state.gz/", "photos/.eslintcache/", "photos/next-env.d.ts/", "photos.tsbuildinfo/", "holiday.log/"}},
 		{"a file under a made folder's name", stays, []string{"build", "bin", "log", "photos/.cache"}},
 		{"a file a tool writes", goes, []string{"public/hot", "apps/shop/public/hot", ".eslintcache", "apps/api/next-env.d.ts", ".pnp.cjs"}},
-		{"a person's file beside a tool's", stays, []string{".yarn/", ".yarn/patches/fix.patch"}},
+		{"a person's file beside a tool's", stays, []string{".yarn/", ".yarn/patches/fix.patch", ".nx/", ".nx/plugins/deploy.js"}},
 		{"a framework's folder not declared", stays, []string{".framework/", "apps/api/.framework/", "apps/shop/.generated/"}},
 		{"the same declared in zerops.yaml", goes, []string{".generated/", ".generated/types/", ".generated/a.txt", "apps/api/.server/"}},
 	} {
