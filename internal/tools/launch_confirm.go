@@ -90,8 +90,8 @@ func handleLaunchConfirmProduction(
 			"action":         "confirm-production",
 			"status":         "window-closed",
 			"windowClosedAt": state.WindowClosedAt.UTC().Format(time.RFC3339),
-			"note":           "The launch window was already closed — the staged " + ops.LaunchTokenEnvKey + " secret is gone. A person manages production in the Zerops app.",
-			"tokenLifecycle": launchTokenLifecycleBlock(nil, state, stateDir),
+			"note":           "The launch window was already closed, so this launch reads no staged " + ops.LaunchTokenEnvKey + " secret. A person manages production in the Zerops app.",
+			"tokenLifecycle": launchTokenLifecycleBlock(nil, state, stateDir, sharedLaunchToken(stateDir, state)),
 		}), nil, nil
 	}
 
@@ -132,11 +132,15 @@ func handleLaunchConfirmProduction(
 		if state.madeTarget() {
 			needsToken = "CI/CD fixes through ZCP and a reset that deletes the project need"
 		}
+		does := "DELETES the staged " + ops.LaunchTokenEnvKey + " secret on " + state.tokenHost()
+		if kept := sharedLaunchToken(stateDir, state); kept != "" {
+			does = "ends this launch's use of the staged token. " + kept + " For this launch"
+		}
 		return jsonResult(map[string]any{
 			"workflow": workflowLaunchProduction,
 			"action":   "confirm-production",
 			"status":   "confirm-required",
-			"closes":   "Closing the launch window DELETES the staged " + ops.LaunchTokenEnvKey + " secret on " + state.tokenHost() + " — after that, " + needsToken + " a re-supplied token. The GitHub repo secret (actions family) is untouched and keeps delivering releases.",
+			"closes":   "Closing the launch window " + does + " — after that, " + needsToken + " a re-supplied token. The GitHub repo secret (actions family) is untouched and keeps delivering releases.",
 			"preconditions": []string{
 				"first release is LIVE on the production runtimes (prod-ops status / the pipeline run)",
 				"HTTP exposure established + smoke check passed",
@@ -158,28 +162,35 @@ func handleLaunchConfirmProduction(
 
 	// Physical close — delete FIRST, stamp after: a failed delete leaves
 	// the window honestly open (no stamp claiming otherwise).
-	svc, lookupErr := ops.LookupService(ctx, client, projectID, state.tokenHost())
-	if lookupErr != nil {
+	releaseToken, busy := takeStagedToken(stateDir, state.SourceProjectID, state.tokenHost())
+	if busy != nil {
+		return busy, nil, nil
+	}
+	defer releaseToken()
+	end, unstageErr := unstageLaunchToken(ctx, client, stateDir, state)
+	if unstageErr != nil {
 		return convertError(platform.NewPlatformError(
 			platform.ErrAPIError,
-			fmt.Sprintf("confirm-production: locate stage service %q: %v — window NOT closed", state.tokenHost(), lookupErr),
-			"Fix the lookup cause and re-call; the staged secret must be deleted before the close is recorded.",
+			fmt.Sprintf("confirm-production: %v — window NOT closed", unstageErr),
+			"Fix the cause (service reachable?) and re-call; the staged secret must be deleted before the close is recorded.",
 		), WithRecoveryStatus()), nil, nil
 	}
-	stagedDeleted, delErr := ops.EnvDeleteServiceKeyIfPresent(ctx, client, svc.ID, ops.LaunchTokenEnvKey)
-	if delErr != nil {
-		return convertError(platform.NewPlatformError(
-			platform.ErrAPIError,
-			fmt.Sprintf("confirm-production: delete staged %s on %q: %v — window NOT closed", ops.LaunchTokenEnvKey, state.tokenHost(), delErr),
-			"Re-call once the env delete can succeed; the close is recorded only after the staged secret is gone.",
-		), WithRecoveryStatus()), nil, nil
-	}
-	if !stagedDeleted {
+	kept := end.stays(state.tokenHost())
+	if kept != "" {
+		warnings = append(warnings, kept)
+	} else if !end.deleted {
 		warnings = append(warnings, "staged "+ops.LaunchTokenEnvKey+" secret was already absent — recording the close for honest status")
 	}
 
 	state.WindowClosedAt = time.Now().UTC()
 	if writeErr := writeLaunchState(stateDir, state); writeErr != nil {
+		if kept != "" {
+			return convertError(platform.NewPlatformError(
+				platform.ErrAPIError,
+				fmt.Sprintf("confirm-production: write the launch's record: %v — window NOT closed", writeErr),
+				"Re-call once .zcp/state/"+launchStateDir+"/ is writable.",
+			), WithRecoveryStatus()), nil, nil
+		}
 		warnings = append(warnings, fmt.Sprintf("write launch state: %v (the staged secret IS deleted; status surfaces may not show the close)", writeErr))
 	}
 	_ = appendAuditLog(stateDir, launchAuditEntry{
@@ -196,10 +207,10 @@ func handleLaunchConfirmProduction(
 		"action":              "confirm-production",
 		"status":              "window-closed",
 		"windowClosedAt":      state.WindowClosedAt.Format(time.RFC3339),
-		"stagedSecretDeleted": stagedDeleted,
+		"stagedSecretDeleted": end.deleted,
 		"liveness":            liveness,
 		"warnings":            warnings,
-		"tokenLifecycle":      launchTokenLifecycleBlock(tokens, state, stateDir),
+		"tokenLifecycle":      launchTokenLifecycleBlock(tokens, state, stateDir, kept),
 		"nextStep":            "The launch lifecycle is complete. Every later release ships through the tag pipeline, and a person manages production in the Zerops app.",
 	}), nil, nil
 }
@@ -236,7 +247,17 @@ func launchConfirmLiveness(ctx context.Context, admin platform.ProjectAdminClien
 // projects, preferring ones whose project access lists the launched
 // project; exactly one candidate → named, else the generic dashboard
 // pointer stands.
-func launchTokenLifecycleBlock(tokens []platform.IntegrationTokenInfo, state *launchState, stateDir string) map[string]any {
+//
+// kept says that the staged copy stays for another launch, "" when it is gone:
+// regenerating the token then breaks that launch.
+func launchTokenLifecycleBlock(tokens []platform.IntegrationTokenInfo, state *launchState, stateDir, kept string) map[string]any {
+	if kept != "" {
+		return map[string]any{
+			"truth":          "The integration token itself STAYS VALID — regeneration, not expiry, is what invalidates it. " + kept,
+			"recommendation": "Do not regenerate the token yet: the other launch still works with it. Its own confirm-production says how.",
+			"dashboard":      launchTokenDashboardURL,
+		}
+	}
 	block := map[string]any{
 		"truth":          "The integration token itself STAYS VALID — regeneration, not expiry, is what invalidates it. The staged copy is deleted, so ZCP has nowhere left to read it from; the GitHub repo secret (actions family) remains the only working copy in the delivery chain.",
 		"recommendation": "Recommended hygiene: regenerate the token in the Zerops dashboard — regeneration keeps all settings and immediately invalidates the old value everywhere, including every copy this conversation ever saw — then update the GitHub repo secret with the new value.",

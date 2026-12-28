@@ -145,7 +145,7 @@ func (p *givenProject) GetProcess(_ context.Context, id string) (*platform.Proce
 
 // witness: internal/tools/launch_existing_refused.go | 	state.TargetProjectID = "" →
 // witness: internal/tools/launch_existing_refused.go | 		if _, err := ops.PollProcess(ctx, target, env.processID, nil); err != nil { → 		if err := error(nil); err != nil {
-// witness: internal/tools/launch_existing_refused.go | 	if unstageErr := unstageLaunchToken(ctx, source, state.SourceProjectID, state.tokenHost()); unstageErr != nil { → 	if unstageErr := error(nil); unstageErr != nil {
+// witness: internal/tools/launch_existing_refused.go | end, unstageErr := unstageLaunchToken(ctx, source, stateDir, state) → end, unstageErr := stagedTokenEnd{}, error(nil)
 // witness: internal/tools/launch_status_recovery.go | 			env.NextCall = terminal.givenRetryCall() →
 // witness: internal/tools/launch_failure_response.go | pe.Code == platform.ErrPermissionDenied → pe.Code == ""
 func TestLaunchExistingProject_LTREFUSED_ARefusedWriteEndsTheLaunchAndLeavesNothing(t *testing.T) {

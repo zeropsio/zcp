@@ -59,13 +59,17 @@ func takeLaunch(stateDir, launchID string) (*launchLock, *mcp.CallToolResult) {
 		return nil, launchInProgressResponse()
 	}
 	if err != nil {
-		return nil, convertError(platform.NewPlatformError(
-			platform.ErrAPIError,
-			fmt.Sprintf("take the launch's lock: %v", err),
-			"Check that .zcp/state/"+launchLockDir+"/ is writable.",
-		), WithRecoveryStatus())
+		return nil, launchLockFailedResponse(err)
 	}
 	return lock, nil
+}
+
+func launchLockFailedResponse(err error) *mcp.CallToolResult {
+	return convertError(platform.NewPlatformError(
+		platform.ErrAPIError,
+		fmt.Sprintf("take the launch's lock: %v", err),
+		"Check that .zcp/state/"+launchLockDir+"/ is writable.",
+	), WithRecoveryStatus())
 }
 
 // release unlocks and closes the lock file.

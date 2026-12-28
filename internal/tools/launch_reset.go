@@ -267,6 +267,12 @@ func handleLaunchReset(ctx context.Context, stateDir, sourceProjectID string, cl
 		return convertError(validateErr, WithWouldDestroy(&expected), WithRecoveryStatus()), nil, nil
 	}
 
+	releaseToken, busy := takeStagedToken(stateDir, state.SourceProjectID, state.tokenHost())
+	if busy != nil {
+		return busy, nil, nil
+	}
+	defer releaseToken()
+
 	// Second call with valid ack. Delete the orphan project FIRST (before
 	// clearing state) so a failed delete leaves the orphan tracked for a
 	// retry rather than stranded with its ID lost.
@@ -289,8 +295,9 @@ func handleLaunchReset(ctx context.Context, stateDir, sourceProjectID string, cl
 	// never ran or failed) must not leave the staged secret behind
 	// either; the pre-fix code only resolved/deleted staged credentials
 	// on the orphan-delete path.
-	var stagedSecretDeleted bool
-	if state.tokenHost() != "" {
+	// A token that another launch of the service needs stays.
+	end, unstageErr := unstageLaunchToken(ctx, client, stateDir, state)
+	if unstageErr != nil {
 		// Partial-progress honesty: when the orphan project was already
 		// deleted in THIS call, a refusal below must still report that —
 		// the retry's wouldDestroy will no longer list the project, and
@@ -299,23 +306,11 @@ func handleLaunchReset(ctx context.Context, stateDir, sourceProjectID string, cl
 		if deletedProjectID != "" {
 			progress = fmt.Sprintf(" (production project %s WAS already deleted in this call)", deletedProjectID)
 		}
-		stageSvc, lookupErr := ops.LookupService(ctx, client, sourceProjectID, state.tokenHost())
-		if lookupErr != nil {
-			return convertError(platform.NewPlatformError(
-				platform.ErrAPIError,
-				fmt.Sprintf("reset: locate stage service %q to delete the staged %s secret: %v — state NOT cleared%s", state.tokenHost(), ops.LaunchTokenEnvKey, lookupErr, progress),
-				"Fix the lookup cause (service reachable?) and re-call reset; the staged secret must be deleted before state clears.",
-			), WithRecoveryStatus()), nil, nil
-		}
-		deleted, delErr := ops.EnvDeleteServiceKeyIfPresent(ctx, client, stageSvc.ID, ops.LaunchTokenEnvKey)
-		if delErr != nil {
-			return convertError(platform.NewPlatformError(
-				platform.ErrAPIError,
-				fmt.Sprintf("reset: delete staged %s secret on %q: %v — state NOT cleared%s", ops.LaunchTokenEnvKey, state.tokenHost(), delErr, progress),
-				"Re-call once the env delete can succeed; state clears only after the staged secret is gone.",
-			), WithRecoveryStatus()), nil, nil
-		}
-		stagedSecretDeleted = deleted
+		return convertError(platform.NewPlatformError(
+			platform.ErrAPIError,
+			fmt.Sprintf("reset: %v — state NOT cleared%s", unstageErr, progress),
+			"Fix the cause (service reachable?) and re-call reset; the staged secret must be deleted before state clears.",
+		), WithRecoveryStatus()), nil, nil
 	}
 
 	if rmErr := os.Remove(statePath); rmErr != nil && !os.IsNotExist(rmErr) {
@@ -341,6 +336,10 @@ func handleLaunchReset(ctx context.Context, stateDir, sourceProjectID string, cl
 		note += " The production project " + state.TargetProjectID + " still exists in your Zerops account (billable) — delete it manually in the dashboard. Reset deletes it for you when it can read the staged " + ops.LaunchTokenEnvKey + " secret on the source push service, or when the call passes launchKey=<the launch token>."
 	}
 
+	if kept := end.stays(state.tokenHost()); kept != "" {
+		note += " " + kept
+	}
+
 	return jsonResult(launchResetReport{
 		Operation:           launchResetOperation,
 		LaunchID:            launchID,
@@ -350,7 +349,7 @@ func handleLaunchReset(ctx context.Context, stateDir, sourceProjectID string, cl
 		DeletedStateFile:    statePath,
 		DeletedProjectID:    deletedProjectID,
 		DeleteProcessID:     deleteProcessID,
-		StagedSecretDeleted: stagedSecretDeleted,
+		StagedSecretDeleted: end.deleted,
 		Note:                note,
 	}), nil, nil
 }

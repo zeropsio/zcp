@@ -289,6 +289,11 @@ func executeExistingProjectMutation(
 	// re-asking for the value. Abort on failure: nothing mutated yet.
 	runtimeHost := launchRuntimeHost(firstResolvedRuntime(resolved))
 	stageHost := launchTokenHost(firstResolvedRuntime(resolved), rt)
+	releaseToken, busy := takeStagedToken(stateDir, sourceProjectID, stageHost)
+	if busy != nil {
+		return busy
+	}
+	defer releaseToken()
 	if stageErr := stageLaunchToken(ctx, sourceClient, sourceProjectID, stageHost, input.ExistingProdToken); stageErr != nil {
 		_ = appendAuditLog(stateDir, launchAuditEntry{
 			LaunchID:          launchID,
@@ -337,6 +342,7 @@ func executeExistingProjectMutation(
 		launchBundle.Warnings = append(launchBundle.Warnings,
 			fmt.Sprintf("write launch state: %v (proceeding; resume after restart may not work)", writeErr))
 	}
+	releaseToken()
 
 	// 5. Per-env mutation — apply classifications to composer envs and
 	// drive CreateProjectEnv per emission. Extracted to keep this

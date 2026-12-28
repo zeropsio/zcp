@@ -541,8 +541,8 @@ func handleLaunchProduction(
 func launchInProgressResponse() *mcp.CallToolResult {
 	return convertError(platform.NewPlatformError(
 		platform.ErrAPIError,
-		"launch-production already in progress: another call holds this launch; refusing concurrent mutation",
-		`Another zerops_workflow invocation is mid-mutation. Wait for it to finish (action="status" surfaces progress); the launch is free again the moment that call ends.`,
+		"another call holds this launch, so this call changed nothing",
+		`Wait for that call to end, then call again; action="status" shows the launch meanwhile.`,
 	), WithRecoveryStatus())
 }
 
@@ -974,6 +974,13 @@ func executeLaunchMutation(
 	// staging, AFTER every refusal gate above (D-3): a successful mint
 	// burns the one-time delegation even on a later failure, so it must
 	// be the LAST thing that can still legitimately refuse the launch.
+	runtimeHost := launchRuntimeHost(primaryRuntime)
+	stagedOn := launchTokenHost(primaryRuntime, rt)
+	releaseToken, busy := takeStagedToken(stateDir, sourceProjectID, stagedOn)
+	if busy != nil {
+		return busy, nil, nil
+	}
+	defer releaseToken()
 	launchToken := input.LaunchKey
 	mintedName := ""
 	if launchToken == "" {
@@ -1052,8 +1059,6 @@ func executeLaunchMutation(
 	// launch promotes — for a part keyed by its dev pool on zcp's own
 	// service, never the pool or the stage, which run code a lease deploys
 	// (§10 P-LP-17).
-	runtimeHost := launchRuntimeHost(primaryRuntime)
-	stagedOn := launchTokenHost(primaryRuntime, rt)
 	if stageErr := stageLaunchToken(ctx, client, sourceProjectID, stagedOn, launchToken); stageErr != nil {
 		_ = appendAuditLog(stateDir, launchAuditEntry{
 			LaunchID:          launchID,
@@ -1116,6 +1121,7 @@ func executeLaunchMutation(
 			"launch-state-write-failed",
 			fmt.Sprintf("Recording the launch before creating the production project failed: %v. Nothing was created; the launch token stays staged — re-call once the state directory is writable.", err)), nil, nil
 	}
+	releaseToken()
 
 	// Mutation: CreateAndImportProject. This is the irreversible step.
 	result, err := admin.CreateAndImportProject(ctx, launchBundle.ImportYAML)

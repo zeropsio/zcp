@@ -13,16 +13,24 @@
 // nothing to clean up. From then on every launch-window operation
 // (prod-ops, pipeline resume, reset, confirm-production) resolves the
 // token from the staged secret instead of re-asking; the GitHub Actions
-// repo-secret conveyance reads the same env over ssh. confirm-production
-// deletes the env — the window closes physically, not by policy.
+// repo-secret conveyance reads the same env over ssh. The token is one per
+// service, so it belongs to every launch of the service whose window is open:
+// the last of them to end deletes the env (unstageLaunchToken).
 package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // stageLaunchToken writes the launch-window token as a service-scope
@@ -45,17 +53,111 @@ func stageLaunchToken(ctx context.Context, client platform.Client, projectID, pu
 	return nil
 }
 
-// unstageLaunchToken deletes the token stageLaunchToken staged on pushHostname;
-// one that is not there is no error.
-func unstageLaunchToken(ctx context.Context, client platform.Client, projectID, pushHostname string) error {
-	svc, err := ops.LookupService(ctx, client, projectID, pushHostname)
+// takeStagedToken takes the staged token of one service for a launch that
+// stages it or ends. It is held from the read of the token or of the launch
+// records until the launch's own record is written, so a launch that ends sees
+// every launch the token was staged for. When another call holds it, the
+// refusal answers instead. release may be called more than once.
+func takeStagedToken(stateDir, projectID, host string) (release func(), refusal *mcp.CallToolResult) {
+	if host == "" {
+		return func() {}, nil
+	}
+	lock, err := tryLaunchLock(stateDir, "token-"+generateLaunchID(projectID, host))
+	if errors.Is(err, errLaunchHeld) {
+		return nil, convertError(platform.NewPlatformError(
+			platform.ErrAPIError,
+			fmt.Sprintf("another launch of %q is staging or clearing its launch token, so this call changed nothing", host),
+			"Call again in a few seconds.",
+		), WithRecoveryStatus())
+	}
 	if err != nil {
-		return fmt.Errorf("locate push-source service %q: %w", pushHostname, err)
+		return nil, launchLockFailedResponse(err)
 	}
-	if _, err := ops.EnvDeleteServiceKeyIfPresent(ctx, client, svc.ID, ops.LaunchTokenEnvKey); err != nil {
-		return fmt.Errorf("delete %s secret on %q: %w", ops.LaunchTokenEnvKey, pushHostname, err)
+	return sync.OnceFunc(lock.release), nil
+}
+
+// stagedTokenEnd is what the end of a launch did with its staged token.
+type stagedTokenEnd struct {
+	deleted bool
+	// neededBy are the other launches the token stays for.
+	neededBy []string
+}
+
+// stays says that the token is kept and for whom, "" when it is not.
+func (e stagedTokenEnd) stays(host string) string {
+	if len(e.neededBy) == 0 {
+		return ""
 	}
-	return nil
+	return fmt.Sprintf("The staged %s secret on %s stays, because it is also the token of %s; the last of these launches to be confirmed or reset deletes it.",
+		ops.LaunchTokenEnvKey, host, strings.Join(e.neededBy, " and "))
+}
+
+// unstageLaunchToken ends state's use of the staged token: it deletes it
+// unless another launch of the service needs it. One that is not there is no
+// error. The caller holds the token (takeStagedToken).
+func unstageLaunchToken(ctx context.Context, client platform.Client, stateDir string, state *launchState) (stagedTokenEnd, error) {
+	host := state.tokenHost()
+	if host == "" {
+		return stagedTokenEnd{}, nil
+	}
+	neededBy, err := launchesNeedingToken(stateDir, state)
+	if err != nil {
+		return stagedTokenEnd{}, err
+	}
+	end := stagedTokenEnd{neededBy: neededBy}
+	if len(end.neededBy) > 0 {
+		return end, nil
+	}
+	svc, err := ops.LookupService(ctx, client, state.SourceProjectID, host)
+	if err != nil {
+		return stagedTokenEnd{}, fmt.Errorf("locate push-source service %q: %w", host, err)
+	}
+	if end.deleted, err = ops.EnvDeleteServiceKeyIfPresent(ctx, client, svc.ID, ops.LaunchTokenEnvKey); err != nil {
+		return stagedTokenEnd{}, fmt.Errorf("delete %s secret on %q: %w", ops.LaunchTokenEnvKey, host, err)
+	}
+	return end, nil
+}
+
+// sharedLaunchToken says for which other launches the token would stay if
+// state's window closed now, "" when for none.
+func sharedLaunchToken(stateDir string, state *launchState) string {
+	neededBy, _ := launchesNeedingToken(stateDir, state)
+	return stagedTokenEnd{neededBy: neededBy}.stays(state.tokenHost())
+}
+
+// launchesNeedingToken names the other launches that read the token staged for
+// state. A record it cannot read may be one of them.
+func launchesNeedingToken(stateDir string, state *launchState) ([]string, error) {
+	dir := filepath.Join(stateDir, launchStateDir)
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("read the launch records: %w", err)
+	}
+	var needing []string
+	for _, entry := range entries {
+		name := entry.Name()
+		launchID := stripJSONSuffix(name)
+		if !hasJSONSuffix(name) || name == launchAuditLogName || launchID == state.LaunchID {
+			continue
+		}
+		s, err := readLaunchState(stateDir, launchID)
+		switch {
+		case errors.Is(err, ErrLaunchStateMissing):
+		case err != nil:
+			needing = append(needing, "the launch whose record cannot be read ("+filepath.Join(dir, name)+")")
+		case s.SourceProjectID == state.SourceProjectID && s.tokenHost() == state.tokenHost() && s.needsStagedToken():
+			needing = append(needing, fmt.Sprintf("the launch of %q", s.TargetProjectName))
+		}
+	}
+	return needing, nil
+}
+
+// needsStagedToken reports whether a later call of the launch reads the staged
+// token. A launch into a given project that imported nothing brings its own
+// token when it is made again.
+func (s *launchState) needsStagedToken() bool {
+	refused := s.Status == topology.LaunchStatusFailed && s.TargetClientID != "" && s.TargetProjectID == ""
+	return s.WindowClosedAt.IsZero() && s.Status != topology.LaunchStatusReadyToLaunch && !refused
 }
 
 // launchKeyFromStage resolves the launch-window token from the staged
@@ -64,15 +166,16 @@ func unstageLaunchToken(ctx context.Context, client platform.Client, projectID, 
 // carries no explicit launchKey. Reads the source project's env store
 // through the platform API (works in container AND local mode, and
 // even when the dev container is stopped — recovery paths need both),
-// returns "" when the stage location or the key is absent (window
-// closed, never staged, or service gone).
+// returns "" when the stage location or the key is absent (never staged, or
+// service gone) and when the launch's window is closed: a token staged then
+// is another launch's.
 //
 // The returned value is IN-REQUEST ONLY: callers hand it to the admin
 // client factory and drop it — never logged, persisted, or echoed
 // (P-LP-1 extension, pinned by the staged-token sentinel tests).
 func launchKeyFromStage(ctx context.Context, client platform.Client, projectID string, state *launchState) (string, error) {
 	host := state.tokenHost()
-	if client == nil || host == "" {
+	if client == nil || host == "" || !state.WindowClosedAt.IsZero() {
 		return "", nil
 	}
 	svc, err := ops.LookupService(ctx, client, projectID, host)

@@ -64,7 +64,7 @@ func TestLaunchResume_LaunchingWithoutProject_ReadsItsHandle(t *testing.T) {
 		wantStatus topology.LaunchProductionStatus
 		wantImport bool
 	}{
-		{"another call holds it", true, true, false, nil, "in progress", "", topology.LaunchStatusLaunching, false},
+		{"another call holds it", true, true, false, nil, "another call holds this launch", "", topology.LaunchStatusLaunching, false},
 		{"its call ended before the create", false, true, false, nil, "", "new-prod-id", topology.LaunchStatusLaunched, true},
 		{"its call ended before the create, a project of the name not its own", false, true, false,
 			[]platform.Project{unmarked}, "", "new-prod-id", topology.LaunchStatusLaunched, true},
