@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -737,7 +738,9 @@ func NewServiceMeta(hostname string, mode topology.Mode) *ServiceMeta {
 	}
 }
 
-// WriteServiceMeta writes service metadata to baseDir/services/{hostname}.json.
+// WriteServiceMeta writes service metadata to baseDir/services/{hostname}.json
+// and returns once it is on disk: a retire deletes the old key's record, and
+// then its service, on the strength of it.
 func WriteServiceMeta(baseDir string, meta *ServiceMeta) error {
 	// The file gets the credential-free address; the caller's record is never changed, since
 	// callers share records across goroutines.
@@ -755,13 +758,34 @@ func WriteServiceMeta(baseDir string, meta *ServiceMeta) error {
 
 	path := filepath.Join(dir, stored.Hostname+".json")
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return fmt.Errorf("create temp file: %w", err)
+	}
+	_, writeErr := f.Write(data)
+	if err := errors.Join(writeErr, f.Sync(), f.Close()); err != nil {
 		return fmt.Errorf("write temp file: %w", err)
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		return fmt.Errorf("rename service meta: %w", err)
 	}
+	if err := syncServiceMetaNames(dir); err != nil {
+		return fmt.Errorf("sync services dir: %w", err)
+	}
 	return nil
+}
+
+// syncServiceMetaNames makes the renames in dir durable. Windows refuses to
+// sync a folder.
+func syncServiceMetaNames(dir string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	return errors.Join(d.Sync(), d.Close())
 }
 
 // serviceMetaLockName is the flock file serializing ServiceMeta read-modify-write.
