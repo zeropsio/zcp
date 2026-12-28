@@ -5,6 +5,7 @@ package disk
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -97,6 +98,16 @@ func Folder(d Dir, name string, mode fs.FileMode) error {
 // Replace writes data in name's place: a reader finds the old content or the
 // new, never a part of it, also when the write is cut off.
 func Replace(d Dir, name string, data []byte, form Form) error {
+	return ReplaceBy(d, name, form, func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	}, nil)
+}
+
+// ReplaceBy is Replace of content too large to hold: write streams it, and
+// check, when given, sees the whole file at the path it has before it takes
+// name's place. Either one's error is returned as it is and leaves name alone.
+func ReplaceBy(d Dir, name string, form Form, write func(io.Writer) error, check func(path string) error) error {
 	path, err := place(d, name, form)
 	if err != nil {
 		return err
@@ -105,7 +116,10 @@ func Replace(d Dir, name string, data []byte, form Form) error {
 	if err != nil {
 		return fmt.Errorf("create temp: %w", err)
 	}
-	err = fill(temp, data)
+	err = fill(temp, write)
+	if err == nil && check != nil {
+		err = check(temp.Name())
+	}
 	if err == nil {
 		err = os.Rename(temp.Name(), path)
 	}
@@ -125,7 +139,7 @@ func Create(d Dir, name string, data []byte, form Form) error {
 	if err != nil {
 		return err
 	}
-	if err := fill(f, data); err != nil {
+	if err := fill(f, func(w io.Writer) error { _, err := w.Write(data); return err }); err != nil {
 		_ = os.Remove(path)
 		return err
 	}
@@ -146,6 +160,30 @@ func Touch(d Dir, name string, now time.Time, form Form) error {
 		return err
 	}
 	return os.Chtimes(path, now, now)
+}
+
+// Append opens the log name for writing at its end, for a program that is
+// given the file. The caller closes it.
+func Append(d Dir, name string, form Form) (*os.File, error) {
+	path, err := place(d, name, form)
+	if err != nil {
+		return nil, err
+	}
+	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, form.File)
+}
+
+// Scratch makes a folder of its own in the folder name, pattern as
+// os.MkdirTemp reads it. done takes it away with everything in it.
+func Scratch(d Dir, name, pattern string) (path string, done func(), err error) {
+	in, err := at(d, name)
+	if err != nil {
+		return "", nil, err
+	}
+	path, err = os.MkdirTemp(in, pattern)
+	if err != nil {
+		return "", nil, err
+	}
+	return path, func() { _ = os.RemoveAll(path) }, nil
 }
 
 // Rename gives from's file the name to.
@@ -210,9 +248,10 @@ func openTemp(path string, form Form) (*os.File, error) {
 	return f, nil
 }
 
-func fill(f *os.File, data []byte) error {
-	if _, err := f.Write(data); err != nil {
-		return errors.Join(fmt.Errorf("write: %w", err), f.Close())
+func fill(f *os.File, write func(io.Writer) error) error {
+	if err := write(f); err != nil {
+		_ = f.Close()
+		return err
 	}
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("close: %w", err)

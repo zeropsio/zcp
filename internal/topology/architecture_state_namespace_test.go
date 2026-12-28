@@ -72,6 +72,51 @@ func TestArchitecture_ARStateNS_EachSideJoinsOnlyItsOwnStateNamespace(t *testing
 	}
 }
 
+// witness: internal/state/leases/leases.go | folder = "leases" → folder = "port"
+func TestArchitecture_ARStateStores_NoStoreNamesAuthoringsFolders(t *testing.T) {
+	t.Parallel()
+	names, err := storeLiterals("../state")
+	if err != nil {
+		t.Fatalf("scan the stores: %v", err)
+	}
+	if len(names) == 0 {
+		t.Error("the stores name no folder: the scan reads nothing")
+	}
+	for _, n := range names {
+		first, _, _ := strings.Cut(n.Component, "/")
+		if authoringStateNamespaces[first] && !strings.Contains(filepath.ToSlash(n.File), "/state/port/") {
+			t.Errorf("%s:%d names %q, a folder of authoring's", n.File, n.Line, n.Component)
+		}
+	}
+}
+
+// storeLiterals is every string literal of the product files under root: a
+// store names its files by them.
+func storeLiterals(root string) ([]stateDirJoin, error) {
+	var found []stateDirJoin
+	fset := token.NewFileSet()
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		f, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			return err
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+				if v, err := strconv.Unquote(lit.Value); err == nil {
+					at := fset.Position(lit.Pos())
+					found = append(found, stateDirJoin{File: at.Filename, Line: at.Line, Component: v})
+				}
+			}
+			return true
+		})
+		return nil
+	})
+	return found, err
+}
+
 // stateDirJoin is one `filepath.Join(stateDir, <literal-or-const>, …)`
 // call site with its resolved first path component.
 type stateDirJoin struct {

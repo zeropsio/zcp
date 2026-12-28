@@ -51,7 +51,7 @@ var allowedImports = map[string]internalImports{
 	"catalog":    {imports: "schema"},
 	"knowledge":  {imports: "schema topology"},
 	"sync":       {imports: "httpc knowledge schema"},
-	"content":    {imports: "knowledge platform runtime", tests: "eval schema"},
+	"content":    {imports: "knowledge platform runtime state state/*", tests: "eval schema"},
 	"capture":    {imports: "content"},
 	"telemetry":  {imports: "httpc telemetry/wire"},
 	"ingest":     {imports: "telemetry/wire"},
@@ -60,15 +60,16 @@ var allowedImports = map[string]internalImports{
 	"crossing":   {imports: "loader release"},
 	"hq":         {imports: "held httpc platform runtime topology", tests: "hq/hqtest"},
 	"hq/hqtest":  {imports: "hq"},
-	"mate":       {imports: "hq httpc links loader platform release runtime schema topology update"},
-	"auth":       {imports: "hq mate platform runtime", tests: "ops"},
-	// zcp's state folder: a package a record, over the one that opens the files.
+	"mate":       {imports: "hq httpc links loader platform release runtime schema state state/* topology update"},
+	"auth":       {imports: "hq mate platform runtime state state/*", tests: "ops"},
+	// zcp's state folder: "state/*" is every store of it, for its line and for who imports one. No store
+	// imports another.
 	"state":               {imports: "state/internal/disk"},
 	"state/internal/disk": {},
-	"state/leases":        {imports: "hq platform state state/internal/disk topology"},
+	"state/*":             {imports: "hq links platform state state/internal/disk topology"},
 	// Layer 3: workflow decides, ops acts; neither imports the other, tools or authoring.
-	"workflow":          {imports: "capture content deployend hq httpc knowledge platform runtime schema state state/leases topology"},
-	"ops":               {imports: "auth content deployend devsup held hq httpc links mate ops/bundle ops/git ops/inventory ops/wiring platform platform/watch preprocess runtime schema state state/leases topology update", tests: "hq/hqtest ops/devservertest ops/origintest"},
+	"workflow":          {imports: "capture content deployend hq httpc knowledge platform runtime schema state state/* topology"},
+	"ops":               {imports: "auth content deployend devsup held hq httpc links mate ops/bundle ops/git ops/inventory ops/wiring platform platform/watch preprocess runtime schema state state/* topology update", tests: "hq/hqtest ops/devservertest ops/origintest"},
 	"ops/bundle":        {imports: "devsup held ops/wiring platform recipe schema topology", tests: "preprocess"},
 	"ops/git":           {imports: "platform topology"},
 	"ops/inventory":     {imports: "platform"},
@@ -77,15 +78,15 @@ var allowedImports = map[string]internalImports{
 	"ops/origintest":    {},
 	"envclass":          {imports: "ops/inventory platform topology"},
 	// Layer 4: the MCP handlers, the server, init, and zcp work, which runs the side work.
-	"tools":         {imports: "auth content deployend devsup envclass held hq httpc knowledge links mate ops ops/bundle ops/git ops/inventory ops/wiring platform platform/watch preprocess recipe runtime schema topology update workflow", tests: "hq/hqtest ops/devservertest ops/origintest server"},
-	"server":        {imports: "auth authoring/port authoring/recipe capture content httpc knowledge ops platform runtime schema telemetry telemetry/wire tools workflow", tests: "hq hq/hqtest ops/devservertest topology"},
-	"init":          {imports: "content hq init/adapters loader mate ops platform runtime update workflow", tests: "topology"},
+	"tools":         {imports: "auth content deployend devsup envclass held hq httpc knowledge links mate ops ops/bundle ops/git ops/inventory ops/wiring platform platform/watch preprocess recipe runtime schema state state/* topology update workflow", tests: "hq/hqtest ops/devservertest ops/origintest server"},
+	"server":        {imports: "auth authoring/port authoring/recipe capture content httpc knowledge ops platform runtime schema state state/* telemetry telemetry/wire tools workflow", tests: "hq hq/hqtest ops/devservertest topology"},
+	"init":          {imports: "content hq init/adapters loader mate ops platform runtime state state/* update workflow", tests: "topology"},
 	"init/adapters": {imports: "content dataconsole/extension runtime"},
-	"service":       {imports: "hq mate matestart platform runtime tools update workflow"},
-	"matestart":     {imports: "hq mate ops platform runtime topology"},
+	"service":       {imports: "hq mate matestart platform runtime state state/* tools update workflow"},
+	"matestart":     {imports: "hq mate ops platform runtime state state/* topology"},
 	// Subsystems composed at few places; who may import them is their own test's (docs/spec-architecture.md).
 	"authoring/analyze":                        {imports: "authoring/recipe"},
-	"authoring/port":                           {imports: "authoring/publish authoring/recipe platform schema sync topology"},
+	"authoring/port":                           {imports: "authoring/publish authoring/recipe platform schema state state/* sync topology"},
 	"authoring/publish":                        {imports: "authoring/recipe platform sync topology"},
 	"authoring/recipe":                         {imports: "knowledge schema topology"},
 	"captureinspector":                         {imports: "captureinspector/internal/web"},
@@ -107,12 +108,26 @@ var allowedImports = map[string]internalImports{
 	"dataconsole/console/webui":                {},
 	"dataconsole/extension":                    {imports: "dataconsole/console/webui"},
 	"dataconsole/zcpadapter":                   {imports: "auth dataconsole/console dataconsole/console/provider ops platform topology"},
-	"eval":                                     {imports: "capture content httpc init knowledge ops platform runtime schema topology workflow", tests: "auth server"},
+	"eval":                                     {imports: "capture content httpc init knowledge ops platform runtime schema state state/* topology workflow", tests: "auth server"},
 	"eval/farm":                                {imports: "capture eval httpc ops platform", tests: "schema"},
 	"eval/farm/console":                        {imports: "eval eval/farm eval/farm/observer"},
 	"eval/farm/observer":                       {imports: "eval eval/farm"},
 }
 
+// landing are the edges that may still be unused while the state folder's records move to their stores.
+func landing(pkg, name string) bool {
+	return strings.HasPrefix(name, "state") || pkg == "state/*"
+}
+
+// importName is a package's name in allowedImports.
+func importName(pkg string) string {
+	if strings.HasPrefix(pkg, "state/") && pkg != "state/internal/disk" {
+		return "state/*"
+	}
+	return pkg
+}
+
+// witness: internal/state/leases/record.go | "github.com/zeropsio/zcp/internal/topology" → "github.com/zeropsio/zcp/internal/state/pools"
 // witness: internal/ops/discover.go | "github.com/zeropsio/zcp/internal/topology" → "github.com/zeropsio/zcp/internal/workflow"
 func TestArchitecture_ARImports_EachPackageImportsExactlyItsList(t *testing.T) {
 	t.Parallel()
@@ -135,7 +150,8 @@ func TestArchitecture_ARImports_EachPackageImportsExactlyItsList(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		pkg := path.Dir(strings.TrimPrefix(filepath.ToSlash(file), "../"))
+		dir := path.Dir(strings.TrimPrefix(filepath.ToSlash(file), "../"))
+		pkg := importName(dir)
 		found := product
 		if strings.HasSuffix(file, "_test.go") {
 			found = tests
@@ -143,8 +159,8 @@ func TestArchitecture_ARImports_EachPackageImportsExactlyItsList(t *testing.T) {
 		found[pkg] = append(found[pkg], "") // a package without an internal import needs its line too
 		for _, imp := range parsed.Imports {
 			name, internal := strings.CutPrefix(strings.Trim(imp.Path.Value, `"`), internalPath)
-			if internal && name != pkg && !slices.Contains(found[pkg], name) {
-				found[pkg] = append(found[pkg], name)
+			if internal && name != dir && !slices.Contains(found[pkg], importName(name)) {
+				found[pkg] = append(found[pkg], importName(name))
 			}
 		}
 		return nil
@@ -172,7 +188,7 @@ func TestArchitecture_ARImports_EachPackageImportsExactlyItsList(t *testing.T) {
 			}
 		}
 		for _, name := range imports {
-			if !slices.Contains(product[pkg], name) {
+			if !slices.Contains(product[pkg], name) && !landing(pkg, name) {
 				t.Errorf("allowedImports lets internal/%s import %s, which it does not: delete the entry", pkg, name)
 			}
 		}

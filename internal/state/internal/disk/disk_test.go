@@ -4,6 +4,7 @@ package disk
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -24,6 +25,8 @@ func TestDir_DKNone_WithoutAFolderNothingIsReadOrWritten(t *testing.T) {
 	if _, err := List(none, "recs"); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("List = %v, want nothing there", err)
 	}
+	_, logged := Append(none, "one.log", plain)
+	_, _, scratch := Scratch(none, ".", "one-*")
 	_, held := Take(context.Background(), none, "rec.lock", Lock{File: 0o600})
 	for name, err := range map[string]error{
 		"Replace": Replace(none, "rec.json", []byte("{}"), plain),
@@ -31,6 +34,8 @@ func TestDir_DKNone_WithoutAFolderNothingIsReadOrWritten(t *testing.T) {
 		"Touch":   Touch(none, "mark", time.Now(), plain),
 		"Folder":  Folder(none, "recs", 0o755),
 		"Remove":  Remove(none, "rec.json"),
+		"Append":  logged,
+		"Scratch": scratch,
 		"Take":    held,
 	} {
 		if !errors.Is(err, ErrNoFolder) {
@@ -171,5 +176,43 @@ func TestTake_DKWait_AsLongAsAskedOrTheCallLives(t *testing.T) {
 				time.Sleep(time.Hour) // the first holder lets go inside the test
 			})
 		})
+	}
+}
+
+// witness: internal/state/internal/disk/disk.go | if err == nil && check != nil { → if check != nil && check(temp.Name()) == nil {
+func TestReplaceBy_DKStream_OnlyAWholeCheckedCopyTakesThePlace(t *testing.T) {
+	t.Parallel()
+	d := At(t.TempDir())
+	refused := errors.New("refused")
+	text := func(s string) func(io.Writer) error {
+		return func(w io.Writer) error { _, err := io.WriteString(w, s); return err }
+	}
+	cut := func(w io.Writer) error { return errors.Join(text("ha")(w), refused) }
+	for _, tt := range []struct {
+		name  string
+		write func(io.Writer) error
+		check func(string) error
+		err   error
+		want  string
+	}{
+		{"whole", text("first"), nil, nil, "first"},
+		{"cut", cut, func(string) error { return nil }, refused, "first"},
+		{"refused", text("second"), func(string) error { return refused }, refused, "first"},
+		{"checked", text("second"), func(path string) error {
+			if got, err := os.ReadFile(path); err != nil || string(got) != "second" {
+				t.Errorf("the check sees %q (%v), want the whole copy", got, err)
+			}
+			return nil
+		}, nil, "second"},
+	} {
+		if err := ReplaceBy(d, "recs/one", plain, tt.write, tt.check); !errors.Is(err, tt.err) {
+			t.Errorf("%s: %v, want %v", tt.name, err, tt.err)
+		}
+		if got, err := Read(d, "recs/one"); err != nil || string(got) != tt.want {
+			t.Errorf("%s: the record is %q (%v), want %q", tt.name, got, err, tt.want)
+		}
+	}
+	if entries, err := List(d, "recs"); err != nil || len(entries) != 1 {
+		t.Errorf("the folder holds %v (%v), want the record alone", entries, err)
 	}
 }
