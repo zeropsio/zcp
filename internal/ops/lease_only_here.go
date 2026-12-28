@@ -43,6 +43,7 @@ var toolNames = []string{
 	".angular/", ".gradle/", ".parcel-cache/", ".pytest_cache/", ".mypy_cache/", ".ruff_cache/",
 	".nyc_output/", ".eslintcache", ".DS_Store", "next-env.d.ts",
 	".pnp.cjs", ".pnp.loader.mjs",
+	".nx/cache/", ".nx/workspace-data/", ".tanstack/", ".vite-hooks/_/",
 }
 
 // toolSuffixes end the files a compiler writes.

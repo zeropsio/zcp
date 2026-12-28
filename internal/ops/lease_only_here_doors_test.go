@@ -33,6 +33,9 @@ import (
 // witness: internal/ops/lease_only_here.go | -z --no-assume-unchanged --stdin → -z --assume-unchanged --stdin
 // witness: internal/ops/lease_only_here.go | --name-only --diff-filter=d) → --name-only)
 // witness: internal/ops/lease_activity.go | diagnosticLines(r.status) → r.status
+// witness: internal/ops/lease_only_here.go | ".nx/cache/", ".nx/workspace-data/", → ".nx/cache/",
+// witness: internal/ops/lease_only_here.go | ".tanstack/", ".vite-hooks/_/", → ".vite-hooks/_/",
+// witness: internal/ops/lease_only_here.go | ".vite-hooks/_/", → ".vite-hooks/",
 func TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout(t *testing.T) {
 	t.Setenv("APP_DB_PASSWORD", "generated-by-zerops")
 	lock := func(t *testing.T, path string) {
@@ -45,36 +48,13 @@ func TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout(t *testing.
 		}
 		t.Cleanup(func() { _ = os.Chmod(path, 0o755) })
 	}
-	ordinary := func(t *testing.T, at string) {
-		t.Helper()
-		putIn(t, at, "node_modules/a/index.js", "x")
-		putIn(t, at, "apps/web/node_modules/b/index.js", "x")
-		putIn(t, at, "site/index.html", "x")
-		putIn(t, at, ".env", "# database\nDB_HOST=db\n\nexport APP_DB_PASSWORD=\"generated-by-zerops\"")
-		putIn(t, at, "server.log", "x")
-		putIn(t, at, "logs/today.txt", "x")
-		putIn(t, at, ".yarn/install-state.gz", "x")
-		putIn(t, at, "public/hot", "x")
-		gitIn(t, at, "update-index", "--skip-worktree", "app.txt")
-		gitIn(t, at, "update-index", "--assume-unchanged", "link")
-		gitIn(t, at, "update-index", "--skip-worktree", `say "hi".txt`)
-		if err := os.Remove(filepath.Join(at, `say "hi".txt`)); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.MkdirAll(filepath.Join(at, "empty"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(filepath.Join(at, "node_modules"), filepath.Join(at, "uploads")); err != nil {
-			t.Fatal(err)
-		}
-	}
 	for _, tt := range []struct {
 		name    string
 		arrange func(t *testing.T, at string)
 		holds   string // what the refusal names; "" = the copy goes
 		unread  bool   // the copy stays because it could not be read
 	}{
-		{name: "an ordinary copy", arrange: ordinary},
+		{name: "an ordinary copy", arrange: ordinaryCopy},
 		{name: "a stash", arrange: func(t *testing.T, at string) {
 			t.Helper()
 			putIn(t, at, "app.txt", "half done")
@@ -82,7 +62,7 @@ func TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout(t *testing.
 		}, holds: "a git stash"},
 		{name: "an uploads folder", arrange: func(t *testing.T, at string) {
 			t.Helper()
-			ordinary(t, at)
+			ordinaryCopy(t, at)
 			if err := os.Remove(filepath.Join(at, "uploads")); err != nil {
 				t.Fatal(err)
 			}
@@ -114,6 +94,11 @@ func TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout(t *testing.
 			putIn(t, at, ".env", "MAIL_KEY=\n")
 		}, holds: "1 file or folder git ignores: %s.env"},
 		{name: "an uploaded log", arrange: func(t *testing.T, at string) { t.Helper(); putIn(t, at, "files/diagnostic.log", "x") }, holds: "1 file or folder git ignores: %sfiles/diagnostic.log"},
+		{name: "a hook of a person's own beside the made ones", arrange: func(t *testing.T, at string) {
+			t.Helper()
+			putIn(t, at, ".vite-hooks/_/pre-commit", "x")
+			putIn(t, at, ".vite-hooks/mine", "x")
+		}, holds: "1 file or folder git ignores: %s.vite-hooks/mine"},
 		{name: "an env file nobody may read", arrange: func(t *testing.T, at string) {
 			t.Helper()
 			putIn(t, at, ".env", "DB_HOST=db\n")
@@ -135,7 +120,7 @@ func TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout(t *testing.
 				if err != nil {
 					t.Fatal(err)
 				}
-				writeAt(t, filepath.Join(work, ".git", "info", "exclude"), "node_modules/\nuploads\n*.db\n/site/\n.env\n.crew/\n*.log\nlogs/\n.yarn/*\n/public/hot\n/empty/\n", time.Now())
+				writeAt(t, filepath.Join(work, ".git", "info", "exclude"), "node_modules/\nuploads\n*.db\n/site/\n.env\n.crew/\n*.log\nlogs/\n.yarn/*\n/public/hot\n/empty/\n.nx/cache\n.nx/workspace-data\n.tanstack\n.vite-hooks/*\n", time.Now())
 				putIn(t, work, "zerops.yaml", "zerops:\n  - setup: app\n    build:\n      deployFiles: ./site/~\n")
 				putIn(t, work, ".env.example", "# database\nDB_HOST=db\nDB_PASSWORD=\n")
 				putIn(t, work, `say "hi".txt`, "hi")
@@ -192,6 +177,36 @@ func TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout(t *testing.
 		}
 	}
 	t.Run("a file beside the crew's worktrees", crewLanesGoAlone)
+}
+
+// ordinaryCopy fills a checkout with what programs make again and with files
+// git is told not to look at, so nothing in it is work.
+func ordinaryCopy(t *testing.T, at string) {
+	t.Helper()
+	putIn(t, at, "node_modules/a/index.js", "x")
+	putIn(t, at, "apps/web/node_modules/b/index.js", "x")
+	putIn(t, at, "site/index.html", "x")
+	putIn(t, at, ".env", "# database\nDB_HOST=db\n\nexport APP_DB_PASSWORD=\"generated-by-zerops\"")
+	putIn(t, at, "server.log", "x")
+	putIn(t, at, "logs/today.txt", "x")
+	putIn(t, at, ".yarn/install-state.gz", "x")
+	putIn(t, at, ".nx/cache/run.json", "x")
+	putIn(t, at, ".nx/workspace-data/project-graph.json", "x")
+	putIn(t, at, ".tanstack/tmp/routes.ts", "x")
+	putIn(t, at, ".vite-hooks/_/pre-commit", "x")
+	putIn(t, at, "public/hot", "x")
+	gitIn(t, at, "update-index", "--skip-worktree", "app.txt")
+	gitIn(t, at, "update-index", "--assume-unchanged", "link")
+	gitIn(t, at, "update-index", "--skip-worktree", `say "hi".txt`)
+	if err := os.Remove(filepath.Join(at, `say "hi".txt`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(at, "empty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(at, "node_modules"), filepath.Join(at, "uploads")); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // TestLeaseRelease_LPMadeAgain_OnlyWhatAProgramMakesGoes is the whole rule for
