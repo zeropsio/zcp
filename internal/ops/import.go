@@ -541,8 +541,25 @@ type projectValues struct {
 // writes nothing. Only `vault` and `envVariables` are supported at import time;
 // any other project.* field rejects with the specific IMPORT_HAS_PROJECT code.
 func takeProjectBlock(doc map[string]any) (projectValues, bool, error) {
+	invalidBlock := func(path string, raw any, example string) error {
+		shape := "a scalar"
+		switch raw.(type) {
+		case []any:
+			shape = "a list"
+		case string:
+			shape = "text"
+		case map[any]any:
+			shape = "a mapping with non-string keys"
+		}
+		return platform.NewPlatformError(platform.ErrInvalidImportYml,
+			fmt.Sprintf("import YAML uses %s for %s", shape, path),
+			"Use a mapping such as `"+example+"`. Nothing was written.")
+	}
 	projectBlock, hasProject := doc["project"].(map[string]any)
 	if !hasProject {
+		if doc["project"] != nil {
+			return projectValues{}, false, invalidBlock("project", doc["project"], "project: {vault: {KEY: value}}")
+		}
 		return projectValues{}, false, nil
 	}
 	for key := range projectBlock {
@@ -561,6 +578,8 @@ func takeProjectBlock(doc map[string]any) (projectValues, bool, error) {
 			keys[k] = true
 			values.pairs = append(values.pairs, fmt.Sprintf("%s=%v", k, v))
 		}
+	} else if projectBlock["envVariables"] != nil {
+		return projectValues{}, false, invalidBlock("project.envVariables", projectBlock["envVariables"], "envVariables: {KEY: value}")
 	}
 	if vaultRaw, ok := projectBlock["vault"].(map[string]any); ok {
 		for k, raw := range vaultRaw {
@@ -578,6 +597,8 @@ func takeProjectBlock(doc map[string]any) (projectValues, bool, error) {
 				values.flags[k] = *item.sensitive
 			}
 		}
+	} else if projectBlock["vault"] != nil {
+		return projectValues{}, false, invalidBlock("project.vault", projectBlock["vault"], "vault: {KEY: value}")
 	}
 	sort.Strings(values.pairs) // deterministic ordering — map iteration is not
 	delete(doc, "project")

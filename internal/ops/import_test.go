@@ -1235,6 +1235,7 @@ func TestImport_IMPoolBearer_AMateWritesTheBearerOfEachPoolItCreates(t *testing.
 	}
 }
 
+// witness: internal/ops/import.go | } else if projectBlock["vault"] != nil { → } else if false {
 // witness: internal/ops/import.go | values, hasProject, err := takeProjectBlock(doc) → values, hasProject, err := takeProjectBlock(doc); _, _ = values.write(ctx, client, projectID)
 // witness: internal/ops/import.go | 			if keys[k] { → 			if false {
 // witness: internal/ops/import.go | 		return nil, withNote(err, written) → 		return nil, err
@@ -1243,6 +1244,29 @@ func TestImport_IMProjectLast_ARefusedImportWritesNoProjectValue(t *testing.T) {
 	t.Parallel()
 	const project = "project:\n  vault:\n    MAIL_HOST: mailpit\n"
 	const api = "services:\n  - hostname: api\n    type: nodejs@22\n"
+	for _, tt := range []struct {
+		block, shape, content string
+	}{
+		{"project.envVariables", "list", "project:\n  envVariables:\n    - KEY=value\n"},
+		{"project.vault", "list", "project:\n  vault:\n    - KEY=value\n"},
+		{"project.envVariables", "text", project + "  envVariables: KEY=value\n"},
+		{"project.vault", "text", "project:\n  envVariables: {MAIL_HOST: mailpit}\n  vault: KEY=value\n"},
+		{"project", "list", "project:\n  - KEY=value\n"},
+	} {
+		t.Run(tt.block+" as "+tt.shape, func(t *testing.T) {
+			mock := importMock()
+			_, err := Import(t.Context(), mock, "proj-1", tt.content+api, "", "")
+			var pe *platform.PlatformError
+			if !errors.As(err, &pe) || pe.Code != platform.ErrInvalidImportYml ||
+				!strings.Contains(pe.Message, tt.block) || !strings.Contains(pe.Message, tt.shape) ||
+				!strings.Contains(pe.Suggestion, "KEY: value") || !strings.Contains(pe.Suggestion, "Nothing was written.") {
+				t.Errorf("got %v, want invalid import YAML naming %s, its %s form and the mapping to use", err, tt.block, tt.shape)
+			}
+			if writes, imports := len(mock.CapturedProjectEnvCreations), mock.CallCount("ImportServices"); writes != 0 || imports != 0 {
+				t.Errorf("got %d project writes and %d imports, want none", writes, imports)
+			}
+		})
+	}
 	for _, tt := range []struct {
 		name, content string
 		answer        error // what Zerops answers the import with
