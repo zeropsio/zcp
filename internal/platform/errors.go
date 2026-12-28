@@ -61,6 +61,9 @@ const (
 	ErrDeployFailed        = "DEPLOY_FAILED"
 	ErrPrerequisiteMissing = "PREREQUISITE_MISSING"
 	ErrLeaseBaseMoved      = "base_moved"
+	// ErrLeasePoolFull is `zcp lease acquire`'s refusal of a pool with no free
+	// container (DP-39): the Mate waits for a copy to be given back.
+	ErrLeasePoolFull = "LEASE_POOL_FULL"
 	// ErrAdoptRequired narrows ErrPrerequisiteMissing for the specific
 	// "service exists in Zerops but lacks ZCP bootstrap metadata, and
 	// the agent must run bootstrap+route=adopt before this operation"

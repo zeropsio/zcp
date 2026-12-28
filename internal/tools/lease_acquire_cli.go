@@ -86,6 +86,7 @@ func personAcquireRefusal(err error, pool, branch string) *acquireRefusal {
 	var swarm *platform.SwarmError
 	switch {
 	case errors.As(err, &full):
+		r.Code = platform.ErrLeasePoolFull
 		r.Message, r.Suggestion = full.PersonWords()
 	case errors.As(err, &busy):
 		r.Message = fmt.Sprintf("Another Apply for this builder on pool %s is still running.", pool)

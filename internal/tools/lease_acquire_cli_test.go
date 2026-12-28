@@ -69,6 +69,7 @@ func TestAcquireLeaseAnswer_WriterCopy_ReportsIdentityAndReuse(t *testing.T) {
 }
 
 // witness: internal/tools/lease_acquire_cli.go | return r.declined → return true
+// witness: internal/tools/lease_acquire_cli.go | r.Code = platform.ErrLeasePoolFull → r.Code = failure.Code
 func TestAcquireLeaseAnswer_FailedAcquire_DistinguishesReservation(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -78,7 +79,7 @@ func TestAcquireLeaseAnswer_FailedAcquire_DistinguishesReservation(t *testing.T)
 		wantExit int
 		wantCode string
 	}{
-		{"full pool", fullPoolOrchestrator{}, nil, 3, platform.ErrAPIError},
+		{"full pool", fullPoolOrchestrator{}, nil, 3, platform.ErrLeasePoolFull},
 		{"checkout after reservation", &fakeOrchestrator{}, &leaseStubSSH{fn: func(string) ([]byte, error) {
 			return nil, errors.New("checkout failed")
 		}}, 1, platform.ErrSSHDeployFailed},
