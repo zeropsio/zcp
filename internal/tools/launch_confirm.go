@@ -61,9 +61,13 @@ func handleLaunchConfirmProduction(
 		), WithRecoveryStatus()), nil, nil
 	}
 	launchID := generateLaunchID(projectID, input.ProductionProjectName)
+	lock, refusal := takeLaunch(stateDir, launchID)
+	if refusal != nil {
+		return refusal, nil, nil
+	}
+	defer lock.release()
 	state, err := readLaunchState(stateDir, launchID)
 	if err != nil || state == nil {
-		//nolint:nilerr // structured refusal IS the response; nil error is the MCP-success boundary contract
 		return convertError(platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("no launch state for %q — confirm-production closes the window of a launch this ZCP performed", input.ProductionProjectName),

@@ -276,16 +276,9 @@ func handleLaunchProduction(
 	// One call at a time per launch, from reading its state to its last write
 	// (launchLock): a second call — here or in another zcp process — is
 	// refused while this one runs, however long it takes.
-	lock, err := tryLaunchLock(stateDir, launchID)
-	if errors.Is(err, errLaunchHeld) {
-		return launchInProgressResponse(), nil, nil
-	}
-	if err != nil {
-		return convertError(platform.NewPlatformError(
-			platform.ErrAPIError,
-			fmt.Sprintf("take the launch's lock: %v", err),
-			"Check that .zcp/state/"+launchLockDir+"/ is writable.",
-		), WithRecoveryStatus()), nil, nil
+	lock, refusal := takeLaunch(stateDir, launchID)
+	if refusal != nil {
+		return refusal, nil, nil
 	}
 	defer lock.release()
 	existing, err := readLaunchState(stateDir, launchID)

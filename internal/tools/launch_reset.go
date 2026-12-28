@@ -180,6 +180,11 @@ func handleLaunchReset(ctx context.Context, stateDir, sourceProjectID string, cl
 	}
 
 	launchID := generateLaunchID(sourceProjectID, input.ProductionProjectName)
+	lock, refusal := takeLaunch(stateDir, launchID)
+	if refusal != nil {
+		return refusal, nil, nil
+	}
+	defer lock.release()
 	state, readErr := readLaunchState(stateDir, launchID)
 	if readErr != nil {
 		// Missing state file = nothing to reset. Idempotent no-op rather

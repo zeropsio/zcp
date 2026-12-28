@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/zeropsio/zcp/internal/platform"
 )
 
 // launchLock is a held advisory lock on one launch: every call that reads a
@@ -46,6 +49,23 @@ func tryLaunchLock(stateDir, launchID string) (*launchLock, error) {
 		return nil, errLaunchHeld
 	}
 	return &launchLock{f: f}, nil
+}
+
+// takeLaunch takes the launch's lock for a call. When it cannot, it returns the
+// answer that refuses the call instead.
+func takeLaunch(stateDir, launchID string) (*launchLock, *mcp.CallToolResult) {
+	lock, err := tryLaunchLock(stateDir, launchID)
+	if errors.Is(err, errLaunchHeld) {
+		return nil, launchInProgressResponse()
+	}
+	if err != nil {
+		return nil, convertError(platform.NewPlatformError(
+			platform.ErrAPIError,
+			fmt.Sprintf("take the launch's lock: %v", err),
+			"Check that .zcp/state/"+launchLockDir+"/ is writable.",
+		), WithRecoveryStatus())
+	}
+	return lock, nil
 }
 
 // release unlocks and closes the lock file.
