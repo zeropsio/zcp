@@ -247,6 +247,18 @@ func TestStandupBuild_ZFRetry_IsMadeAgainThreeTimes(t *testing.T) {
 		}
 	})
 
+	// witness: internal/tools/standup_pooled.go | next, unasked = unasked, unasked+1 → next, unasked = repeated, unasked+1
+	t.Run("the service cannot be read for four minutes", func(t *testing.T) {
+		t.Parallel()
+		row := run(t, &standupFailingBuilds{code: "500", duringWait: func(mock *platform.Mock) {
+			mock.WithError("GetService", context.DeadlineExceeded)
+			time.AfterFunc(4*time.Minute, func() { mock.WithError("GetService", nil) })
+		}}, []time.Duration{440 * time.Second, time.Minute, 5 * time.Minute})
+		if row.State != mate.RowFailed || row.ProcessID != "proc-4" || row.Cause != cause {
+			t.Errorf("the row ended %+v, want Zerops' failure on the fourth build", row)
+		}
+	})
+
 	// witness: internal/tools/standup_pooled.go | !res.BuildRequested && platform.ClassOf(err) == platform.ClassUnreachable: → false:
 	t.Run("the service cannot be read after the wait", func(t *testing.T) {
 		t.Parallel()
@@ -276,7 +288,7 @@ func (w *waitedBuild) GetProcess(ctx context.Context, id string) (*platform.Proc
 // witness: internal/tools/standup_pooled.go | return buildEnd{kept: true} → return buildEnd{started: true}
 // witness: internal/tools/standup_pooled.go | return err == nil && is → return err == nil && !is
 // witness: internal/tools/standup_pooled.go | if history() != nil { → if history() == nil {
-// witness: internal/tools/standup_report.go | for _, host := range p.kept[repo] { → for _, host := range p.kept[""] {
+// witness: internal/tools/standup_report.go | for _, host := range part.kept { → for _, host := range part.kept[:0] {
 func TestStandupBuild_ZFOvertaken_TheSummaryNamesTheVersionThatStands(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, true)
@@ -299,8 +311,8 @@ func TestStandupBuild_ZFOvertaken_TheSummaryNamesTheVersionThatStands(t *testing
 		name, commit, says string
 		builds             int
 	}{
-		{"an older commit is replaced", before, " app-1/app was built at " + shortCommit(main) + ".", 1},
-		{"a newer commit is kept", newer, " app-1/app's main is at " + shortCommit(main) + "; nothing was built." +
+		{"an older commit is replaced", before, " sitepool's part was built from app-1/app at " + shortCommit(main) + ".", 1},
+		{"a newer commit is kept", newer, " sitepool's part read app-1/app's main at " + shortCommit(main) + "; nothing was built." +
 			" sitestage keeps the version at " + shortCommit(newer) + " that went live during the stand-up.", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

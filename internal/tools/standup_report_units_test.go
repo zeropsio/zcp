@@ -11,6 +11,7 @@ import (
 )
 
 // witness: internal/tools/standup_report.go | if containers == 0 && pools > 0 { → if containers != 0 && pools > 0 {
+// witness: internal/tools/standup_report.go | if len(part.built) > 0 { → if len(p.parts[0].built) > 0 {
 func TestStandupReport_SRPooled_SaysTheRowsNotThePairs(t *testing.T) {
 	t.Parallel()
 	pool := &standupPair{pair: workflow.MateTierPair{DevPool: true,
@@ -23,14 +24,17 @@ func TestStandupReport_SRPooled_SaysTheRowsNotThePairs(t *testing.T) {
 	pooled := pooledOutcome{verdict: mate.StandupVerdict{Headline: mate.HeadlineFailed, Rows: []mate.StandupRow{
 		{Hostname: "hellopool", Kind: mate.RowPool, State: mate.RowFailed, Class: platform.ClassRefused, Cause: "pool build.base refused", ProcessID: "process-1", AppVersionID: "version-1"},
 		{Hostname: "hellostage", Kind: mate.RowStage, State: mate.RowFailed, Class: platform.ClassRefused, Cause: "stage build.base refused"},
-	}}, main: map[string]string{"z/repo": "1234567890123", "a/repo": "2345678901234"}, built: map[string]bool{"a/repo": true}}
+	}}, parts: []pairOutcome{
+		{repository: "a/repo", pool: "hellopool", commit: "2345678901234", built: []string{"2345678901234"}},
+		{repository: "a/repo", pool: "otherpool", commit: "1234567890123", kept: []string{"otherstage"}},
+	}}
 	for _, tc := range []struct {
 		name   string
 		pairs  []*standupPair
 		want   []string
 		absent string
 	}{
-		{"pooled", []*standupPair{pool}, []string{"verdict is failed", "hellopool failed (refused): pool build.base refused", "hellostage failed (refused): stage build.base refused", "a/repo was built at 234567890123", "z/repo's main is at 123456789012"}, "pairs stand"},
+		{"pooled", []*standupPair{pool}, []string{"verdict is failed", "hellopool failed (refused): pool build.base refused", "hellostage failed (refused): stage build.base refused", "hellopool's part was built from a/repo at 234567890123. otherpool's part read a/repo's main at 123456789012; nothing was built. otherstage keeps the version that went live"}, "pairs stand"},
 		{"mixed", []*standupPair{pool, container}, []string{"1 of 1 pairs stand"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -45,9 +49,6 @@ func TestStandupReport_SRPooled_SaysTheRowsNotThePairs(t *testing.T) {
 				if absent != "" && strings.Contains(message, absent) {
 					t.Errorf("message %q contains %q", message, absent)
 				}
-			}
-			if tc.name == "pooled" && strings.Index(message, "a/repo") > strings.Index(message, "z/repo") {
-				t.Errorf("repositories not sorted: %q", message)
 			}
 		})
 	}
@@ -170,8 +171,8 @@ func TestStandupReport_SRRecipeWay_TheWayOnByWhatTheMateHolds(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/standup_report.go | ahead = fmt.Sprintf("Draft's branch %q", branch) → ahead = hqBase
-// witness: internal/tools/standup_report.go | if draft != "" { → if false {
+// witness: internal/tools/standup_report.go | return fmt.Sprintf("Draft's branch %q", p.draft) → return hqBase
+// witness: internal/tools/standup_report.go | words += fmt.Sprintf(", the head of the Draft's branch → _ = fmt.Sprintf(", the head of the Draft's branch
 func TestStandupReport_SRDraft_ADraftsBuildNamesTheDraftsBranch(t *testing.T) {
 	t.Parallel()
 	const repo, head, built = "app1/app", "1111111111111111111111111111111111111111", "2222222222222222222222222222222222222222"
@@ -179,17 +180,18 @@ func TestStandupReport_SRDraft_ADraftsBuildNamesTheDraftsBranch(t *testing.T) {
 		name, got string
 		want      []string
 	}{
-		{"built from the Draft", builtWords(repo, built, "add-site"),
-			[]string{"built at 222222222222", `the head of the Draft's branch "add-site"`, "main lacks the parts' setups"}},
-		{"built from main", builtWords(repo, built, ""), []string{"app1/app was built at 222222222222."}},
+		{"built from the Draft", (&pairOutcome{repository: repo, pool: "apppool", draft: "add-site", built: []string{built}}).builtWords(),
+			[]string{"built from app1/app at 222222222222", `the head of the Draft's branch "add-site"`, "main lacks the parts' setups"}},
+		{"built from main and a held stage's commit", (&pairOutcome{repository: repo, pool: "apppool", commit: built, built: []string{head, built}}).builtWords(),
+			[]string{"apppool's part was built from app1/app at 111111111111 and 222222222222."}},
 		{"the Draft moved on", standupPooledNext(pooledOutcome{
 			verdict: mate.StandupVerdict{Headline: mate.HeadlineDone},
-			ahead:   map[string]string{repo: head}, main: map[string]string{repo: built}, draft: map[string]string{repo: "add-site"},
-		}), []string{`app1/app's Draft's branch "add-site" is at 111111111111, ahead of what was built (222222222222)`}},
+			parts:   []pairOutcome{{repository: repo, pool: "apppool", ahead: head, commit: built, draft: "add-site"}},
+		}), []string{`app1/app's Draft's branch "add-site" is at 111111111111, ahead of 222222222222, which apppool's part read`}},
 		{"main moved on", standupPooledNext(pooledOutcome{
 			verdict: mate.StandupVerdict{Headline: mate.HeadlineDone},
-			ahead:   map[string]string{repo: head}, main: map[string]string{repo: built}, draft: map[string]string{},
-		}), []string{"app1/app's main is at 111111111111, ahead of what was built (222222222222)"}},
+			parts:   []pairOutcome{{repository: repo, pool: "apppool", ahead: head, commit: built}},
+		}), []string{"app1/app's main is at 111111111111, ahead of 222222222222, which apppool's part read"}},
 	} {
 		for _, want := range tt.want {
 			if !strings.Contains(tt.got, want) {

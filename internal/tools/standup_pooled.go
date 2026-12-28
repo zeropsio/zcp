@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/devsup"
@@ -168,27 +167,25 @@ func (r *standupVerdictRows) verdictLocked() mate.StandupVerdict {
 	return mate.StandupVerdict{Headline: mate.StandupHeadlineOf(rows), Rows: rows}
 }
 
-// pooledOutcome is what the pooled run hands the answer: the verdict, main's
-// head read for each repository, the repositories a deploy of it started
-// for, and main's head where it moved during the run after a build (F13).
+// pooledOutcome is what the pooled run hands the answer: the verdict and what
+// each part that read its repository did, by repository, then pool.
 type pooledOutcome struct {
 	verdict mate.StandupVerdict
-	// main, built, ahead and draft are by repository (appId/name).
-	main, ahead map[string]string
-	built       map[string]bool
-	// draft is the branch of the Draft a repository's new parts were built
-	// from in main's place, while main lacks their setups.
-	draft map[string]string
-	// kept are a repository's services that kept a newer version which went
-	// live during the run.
-	kept map[string][]string
+	parts   []pairOutcome
 }
 
-// pairOutcome is one pair's part of pooledOutcome.
+// pairOutcome is what one pooled part read, built and kept.
 type pairOutcome struct {
-	commit, ahead, draft string
-	built                bool
-	kept                 []string
+	repository, pool string
+	// commit is the head the part read, and ahead that branch's head where it
+	// moved during the run after a build (F13).
+	commit, ahead string
+	// draft is the branch of the Draft read in main's place, while main lacks
+	// the part's setups.
+	draft string
+	// built are the commits a deploy started for, kept the services that keep
+	// a newer version which went live during the run.
+	built, kept []string
 }
 
 // startPooledRows writes the first verdict, before any wait: a row per
@@ -238,7 +235,7 @@ func serviceBeingCreated(status platform.ServiceStatus) bool {
 // preparePairs: a pair stopped there gets its rows failed with what stopped
 // it; the others go on.
 func (d standupDeps) buildPooled(ctx context.Context, hqc hq.Client, pairs []*standupPair, live map[string]*platform.ServiceStack, rows *standupVerdictRows, progress *standupProgress) pooledOutcome {
-	out := pooledOutcome{main: map[string]string{}, ahead: map[string]string{}, built: map[string]bool{}, draft: map[string]string{}, kept: map[string][]string{}}
+	var out pooledOutcome
 	services := pooledServices(pairs)
 	if fresh, err := d.liveServices(ctx); err == nil {
 		live = fresh
@@ -268,19 +265,14 @@ func (d standupDeps) buildPooled(ctx context.Context, hqc hq.Client, pairs []*st
 			mu.Lock()
 			defer mu.Unlock()
 			if pair.commit != "" {
-				out.main[sp.repository] = pair.commit
-				out.built[sp.repository] = out.built[sp.repository] || pair.built
+				out.parts = append(out.parts, pair)
 			}
-			if pair.draft != "" {
-				out.draft[sp.repository] = pair.draft
-			}
-			if pair.ahead != "" {
-				out.ahead[sp.repository] = pair.ahead
-			}
-			out.kept[sp.repository] = append(out.kept[sp.repository], pair.kept...)
 		})
 	}
 	wg.Wait()
+	slices.SortFunc(out.parts, func(a, b pairOutcome) int {
+		return cmp.Or(cmp.Compare(a.repository, b.repository), cmp.Compare(a.pool, b.pool))
+	})
 	rows.endBuilding(func(in ops.StandupRowInput) string {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) && d.runBound > 0 {
 			return fmt.Sprintf("%s did not finish within the stand-up's %s", in.Hostname, d.runBound)
@@ -295,8 +287,7 @@ func (d standupDeps) buildPooled(ctx context.Context, hqc hq.Client, pairs []*st
 // zerops.yaml and the dev-server declaration at it hold the part's pool setup
 // (ops.CheckPoolSetups, F4), commit-deploys it to
 // every service of the part with no build, and to a stage left on older code
-// (stageDeployFailed), waits for each build, and reads main again (F13). Answers the commit built and main's head when it moved,
-// and the Draft's branch when a Draft's new part was built from its head.
+// (stageDeployFailed), waits for each build, and reads main again (F13).
 func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *standupPair, services []pooledService, live map[string]*platform.ServiceStack, rows *standupVerdictRows, progress *standupProgress) pairOutcome {
 	var mine []pooledService
 	for _, s := range services {
@@ -379,9 +370,8 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 	}
 
 	var wg sync.WaitGroup
-	var started atomic.Bool
 	var mu sync.Mutex
-	var kept []string
+	out := pairOutcome{repository: sp.repository, pool: sp.pair.Dev.Hostname, commit: commit, draft: draft}
 	history := sync.OnceValue(func() error { // the tip came without it
 		_, _, err := scratch.Fetch(ctx, source)
 		return err
@@ -407,25 +397,25 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 				return err == nil && is
 			}
 			end := d.commitDeployOne(ctx, sp, s, live[s.host], target, older, rows, progress)
-			if end.started {
-				started.Store(true)
+			mu.Lock()
+			defer mu.Unlock()
+			if end.started && !slices.Contains(out.built, target) {
+				out.built = append(out.built, target)
 			}
 			if end.kept {
-				mu.Lock()
-				defer mu.Unlock()
-				kept = append(kept, s.host)
+				out.kept = append(out.kept, s.host)
 			}
 		})
 	}
 	wg.Wait()
-	slices.Sort(kept)
-	out := pairOutcome{commit: commit, draft: draft, built: started.Load(), kept: kept}
-	if !out.built {
+	slices.Sort(out.built)
+	slices.Sort(out.kept)
+	if len(out.built) == 0 {
 		return out
 	}
 
 	if head, found, err := scratch.RemoteHead(ctx, source); err == nil && found && head != commit {
-		progress.say(fmt.Sprintf("%s's %s moved to %s during the stand-up; %s was built, and %s is ahead of it", sp.repository, source, shortCommit(head), shortCommit(commit), source))
+		progress.say(fmt.Sprintf("%s's %s moved to %s during the stand-up, ahead of %s, which %s's part read", sp.repository, source, shortCommit(head), shortCommit(commit), out.pool))
 		out.ahead = head
 	}
 	return out
@@ -505,23 +495,25 @@ func (d standupDeps) keepBuilt(ctx context.Context, s pooledService, svc *platfo
 // commit that went live since svc was read is kept (ops.CommitDeploy), older
 // telling an older commit from it. A build Zerops itself failed is made again
 // after each of zeropsFailedWaits. A try Zerops does not answer keeps the
-// failed row and is made again after the same wait, as often as builds are.
+// failed row and is made again after the same waits, counted apart.
 func (d standupDeps) commitDeployOne(ctx context.Context, sp *standupPair, s pooledService, svc *platform.ServiceStack, commit string, older func(context.Context, string) bool, rows *standupVerdictRows, progress *standupProgress) buildEnd {
 	var again *ops.StandupRowInput // the row of the failed build a try repeats
 	repeated, unasked := 0, 0
 	for {
 		end := d.commitDeployOnce(ctx, sp, s, svc, commit, older, again, rows, progress)
+		next := 0
 		switch {
 		case again == nil:
 		case end.unasked:
-			unasked++
+			next, unasked = unasked, unasked+1
 		default:
 			repeated++
+			next = repeated
 		}
-		if max(repeated, unasked) == len(zeropsFailedWaits) || !rows.failedByZerops(s.host) {
+		if next == len(zeropsFailedWaits) || !rows.failedByZerops(s.host) {
 			return end
 		}
-		delay := zeropsFailedWaits[repeated]
+		delay := zeropsFailedWaits[next]
 		progress.say(fmt.Sprintf("Zerops itself failed the build of %s, which is built again in %s", s.host, delay))
 		var failed ops.StandupRowInput
 		rows.set(s.host, func(in *ops.StandupRowInput) {
