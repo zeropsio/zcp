@@ -460,7 +460,7 @@ func (d standupDeps) keepBuilt(ctx context.Context, s pooledService, svc *platfo
 	running, _ := ops.RunningVersion(ctx, d.batch.client, d.batch.projectID, svc)
 	rows.set(s.host, func(in *ops.StandupRowInput) {
 		in.AppVersionID, in.AppVersionStatus = svc.ActiveAppVersion.ID, platform.AppVersionStatusActive.Status()
-		in.ProcessStatus = platform.ProcessStatusFinished
+		in.ProcessID, in.ProcessStatus, in.FailureLogs = "", platform.ProcessStatusFinished, nil
 		in.Commit = running.Commit
 	})
 	if s.kind == mate.RowPool {
@@ -472,9 +472,10 @@ func (d standupDeps) keepBuilt(ctx context.Context, s pooledService, svc *platfo
 // row building with its version and process, then done or failed from the
 // version's status, a failure with its build log's last lines (F5). A zcp
 // build of this commit already in flight is joined. A build Zerops itself
-// failed is made again after each of zeropsFailedWaits. Answers whether a
-// build started or was joined.
+// failed is made again after each of zeropsFailedWaits while the running
+// version stays the same. Answers whether a build started or was joined.
 func (d standupDeps) commitDeployOne(ctx context.Context, sp *standupPair, s pooledService, svc *platform.ServiceStack, commit string, rows *standupVerdictRows, progress *standupProgress) bool {
+	before := runningVersionID(*svc)
 	for try := 0; ; try++ {
 		started := d.commitDeployOnce(ctx, sp, s, svc, commit, rows, progress)
 		if try == len(zeropsFailedWaits) || !rows.failedByZerops(s.host) {
@@ -490,10 +491,18 @@ func (d standupDeps) commitDeployOne(ctx context.Context, sp *standupPair, s poo
 		})
 		select {
 		case <-ctx.Done():
-			rows.set(s.host, func(in *ops.StandupRowInput) { *in = failed })
-			return started
 		case <-time.After(delay):
+			current, err := d.batch.client.GetService(ctx, svc.ID)
+			if err == nil && current != nil {
+				if !current.HasDeployedCode() || runningVersionID(*current) == before {
+					continue
+				}
+				d.keepBuilt(ctx, s, current, rows)
+				return started
+			}
 		}
+		rows.set(s.host, func(in *ops.StandupRowInput) { *in = failed })
+		return started
 	}
 }
 
@@ -522,22 +531,18 @@ func (d standupDeps) commitDeployOnce(ctx context.Context, sp *standupPair, s po
 	rows.set(s.host, func(in *ops.StandupRowInput) {
 		in.Commit, in.AppVersionID, in.ProcessID = res.Commit, res.AppVersionID, res.ProcessID
 	})
-	processStatus, settled := d.waitBuild(ctx, s.host, svc.ID, res, rows, progress)
+	process, settled := d.waitBuild(ctx, s.host, svc.ID, res, rows, progress)
 	if !settled {
 		return true
 	}
 	version := d.appVersion(ctx, svc.ID, res.AppVersionID)
-	zeropsFailed := false
-	if ops.ProcessOutcomeOf(processStatus) == ops.ProcessFailed && res.ProcessID != "" {
-		process, err := d.batch.client.GetProcess(ctx, res.ProcessID)
-		zeropsFailed = err == nil && process != nil && ops.ZeropsFailed(*process)
-	}
 	var failureLogs []string
-	if version != nil && ops.StandupRowOf(ops.StandupRowInput{AppVersionStatus: version.Status, ProcessStatus: processStatus}).State == mate.RowFailed {
+	if version != nil && ops.StandupRowOf(ops.StandupRowInput{AppVersionStatus: version.Status, ProcessStatus: process.Status}).State == mate.RowFailed {
 		failureLogs = d.failedVersionLogs(ctx, svc, version)
 	}
 	rows.set(s.host, func(in *ops.StandupRowInput) {
-		in.ProcessStatus, in.FailureLogs, in.ZeropsFailed = processStatus, failureLogs, zeropsFailed
+		in.ProcessStatus, in.FailureLogs = process.Status, failureLogs
+		in.ZeropsFailed = res.ProcessID != "" && process.ZeropsFailed
 		if version == nil {
 			in.Class = platform.ClassUnreachable
 			in.Cause = fmt.Sprintf("The deployed version of %s could not be read.", s.host)
@@ -588,7 +593,7 @@ const standupBuildWait = 20 * time.Minute
 // the process's last status and whether the build ended; a build that did
 // not end within the bound, or a wait that failed, has its row failed with
 // the bound or the error named.
-func (d standupDeps) waitBuild(ctx context.Context, host, serviceID string, res ops.CommitDeployResult, rows *standupVerdictRows, progress *standupProgress) (string, bool) {
+func (d standupDeps) waitBuild(ctx context.Context, host, serviceID string, res ops.CommitDeployResult, rows *standupVerdictRows, progress *standupProgress) (ops.ProcessStatusResult, bool) {
 	bound, whose := d.runBound, "the stand-up's"
 	waitCtx := ctx
 	var onProgress ops.ProgressCallback
@@ -623,21 +628,21 @@ func (d standupDeps) waitBuild(ctx context.Context, host, serviceID string, res 
 				in.Class = platform.ClassUnreachable
 				in.Cause = fmt.Sprintf("%s was still %s after %s %s; the build goes on in Zerops", host, cmp.Or(status.String(), "building"), whose, bound)
 			})
-			return "", false
+			return ops.ProcessStatusResult{}, false
 		case waitCtx.Err() != nil:
-			return "", false // the run was stopped: its end says so (endBuilding)
+			return ops.ProcessStatusResult{}, false // the run was stopped: its end says so (endBuilding)
 		case err != nil:
 			rows.set(host, func(in *ops.StandupRowInput) {
 				in.Class, in.Cause = classOr(err), fmt.Sprintf("waiting on %s's build failed: %s", host, platform.WordsOf(err))
 			})
-			return "", false
+			return ops.ProcessStatusResult{}, false
 		case waited.TimedOut:
 			continue // ops' own budget, not the stand-up's bound
 		}
 		if len(waited.Processes) > 0 {
-			return waited.Processes[0].Status, true
+			return waited.Processes[0], true
 		}
-		return "", true
+		return ops.ProcessStatusResult{}, true
 	}
 }
 

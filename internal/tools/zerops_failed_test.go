@@ -101,58 +101,104 @@ func TestPreviewBuild_RBZeropsFailed_IsBuiltAgainAndNeverPutOnTheChange(t *testi
 	}
 }
 
-// witness: internal/tools/standup_pooled.go | if try == len(zeropsFailedWaits) || !rows.failedByZerops(s.host) { → if true {
-// witness: internal/tools/standup_pooled.go | zeropsFailed = err == nil && process != nil && ops.ZeropsFailed(*process) → zeropsFailed = err == nil && process != nil
 func TestStandupBuild_ZFRetry_IsMadeAgainThreeTimes(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name  string
-		code  string
-		waits []time.Duration
-		cause string
-	}{
-		{"Zerops' own error", "500", []time.Duration{10 * time.Second, time.Minute, 5 * time.Minute}, "Zerops itself failed the build, not the code."},
-		{"the code's error", "commandExec", nil, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			synctest.Test(t, func(t *testing.T) {
-				commit := strings.Repeat("c", 40)
-				stage := runsTestService("apistage", 3000, "v-old")
-				stage.ProjectID = "project"
-				client := &standupFailingBuilds{Mock: platform.NewMock().WithProject(&platform.Project{ID: "project"}).
-					WithServices([]platform.ServiceStack{stage}).WithService(&stage), service: stage.ID, code: tc.code}
-				stateDir := t.TempDir()
-				if err := workflow.WriteServiceMeta(stateDir, runsTestPair("api", "apipool", "apistage")); err != nil {
-					t.Fatal(err)
-				}
-				d := standupDeps{batch: batchDeployer{client: client, projectID: "project", stateDir: stateDir},
-					source: reviewTestSource{yaml: "zerops: [{setup: api}]", repository: "app/api"}}
-				pair := &standupPair{repository: "app/api", pair: workflow.MateTierPair{RepoName: "api", Dev: workflow.MateTierRuntime{Hostname: "apipool"}}}
-				service := pooledService{pair: pair, host: "apistage", kind: mate.RowStage, setup: "api"}
-				rows := newStandupVerdictRows(newStandupStatus(filepath.Join(t.TempDir(), "status.json")), []pooledService{service})
-				d.commitDeployOne(t.Context(), pair, service, &stage, commit, rows, newStandupProgress(nil))
-				var waits []time.Duration
-				for i := 1; i < len(client.at); i++ {
-					waits = append(waits, client.at[i].Sub(client.at[i-1]).Round(10*time.Second))
-				}
-				if len(client.at) == 0 || !slices.Equal(waits, tc.waits) {
-					t.Fatalf("%d builds asked with waits %v, want waits %v", len(client.at), waits, tc.waits)
-				}
-				row := ops.StandupRowOf(rows.inputs["apistage"])
-				if row.State != mate.RowFailed || row.ProcessID != fmt.Sprintf("proc-%d", len(client.at)) || (tc.cause != "" && row.Cause != tc.cause) {
-					t.Errorf("the row ended %+v, want failed with %q", row, tc.cause)
-				}
-			})
+	const cause = "Zerops itself failed the build, not the code."
+	run := func(t *testing.T, client *standupFailingBuilds, want []time.Duration) mate.StandupRow {
+		t.Helper()
+		var row mate.StandupRow
+		synctest.Test(t, func(t *testing.T) {
+			commit := strings.Repeat("c", 40)
+			stage := runsTestService("apistage", 3000, "v-old")
+			stage.ProjectID = "project"
+			client.service = stage.ID
+			client.Mock = platform.NewMock().WithProject(&platform.Project{ID: "project"}).
+				WithServices([]platform.ServiceStack{stage}).WithService(&stage)
+			if client.duringWait != nil {
+				time.AfterFunc(5*time.Second, func() { client.duringWait(client.Mock) })
+			}
+			stateDir := t.TempDir()
+			if err := workflow.WriteServiceMeta(stateDir, runsTestPair("api", "apipool", "apistage")); err != nil {
+				t.Fatal(err)
+			}
+			d := standupDeps{batch: batchDeployer{client: client, projectID: "project", stateDir: stateDir},
+				source: reviewTestSource{yaml: "zerops: [{setup: api}]", repository: "app/api"}}
+			pair := &standupPair{repository: "app/api", pair: workflow.MateTierPair{RepoName: "api", Dev: workflow.MateTierRuntime{Hostname: "apipool"}}}
+			service := pooledService{pair: pair, host: "apistage", kind: mate.RowStage, setup: "api"}
+			rows := newStandupVerdictRows(newStandupStatus(filepath.Join(t.TempDir(), "status.json")), []pooledService{service})
+			d.commitDeployOne(t.Context(), pair, service, &stage, commit, rows, newStandupProgress(nil))
+			var waits []time.Duration
+			for i := 1; i < len(client.at); i++ {
+				waits = append(waits, client.at[i].Sub(client.at[i-1]).Round(10*time.Second))
+			}
+			if len(client.at) == 0 || !slices.Equal(waits, want) {
+				t.Fatalf("%d builds asked with waits %v, want waits %v", len(client.at), waits, want)
+			}
+			row = ops.StandupRowOf(rows.inputs["apistage"])
 		})
+		return row
 	}
+
+	// witness: internal/ops/process.go | ZeropsFailed: ZeropsFailed(*p), → ZeropsFailed: false,
+	t.Run("Zerops' own error", func(t *testing.T) {
+		row := run(t, &standupFailingBuilds{code: "500", loseSecondRead: true}, []time.Duration{10 * time.Second, time.Minute, 5 * time.Minute})
+		if row.State != mate.RowFailed || row.ProcessID != "proc-4" || row.Cause != cause {
+			t.Errorf("the row ended %+v, want Zerops' failure on the fourth build", row)
+		}
+	})
+
+	// witness: internal/tools/standup_pooled.go | res.ProcessID != "" && process.ZeropsFailed → res.ProcessID != "" && ops.ProcessOutcomeOf(process.Status) == ops.ProcessFailed
+	t.Run("the code's error", func(t *testing.T) {
+		row := run(t, &standupFailingBuilds{code: "commandExec"}, nil)
+		if row.State != mate.RowFailed || row.ProcessID != "proc-1" || row.Cause == cause {
+			t.Errorf("the row ended %+v, want the code's failure on the first build", row)
+		}
+	})
+
+	// witness: internal/tools/standup_pooled.go | runningVersionID(*current) → runningVersionID(*svc)
+	t.Run("a newer version goes live during the wait", func(t *testing.T) {
+		newer := strings.Repeat("d", 40)
+		row := run(t, &standupFailingBuilds{code: "500", duringWait: func(mock *platform.Mock) {
+			stage := runsTestService("apistage", 3000, "v-new")
+			stage.ProjectID = "project"
+			name := ops.AppVersionName(newer)
+			stage.ActiveAppVersion.Name = &name
+			mock.WithService(&stage).WithServices([]platform.ServiceStack{stage})
+		}}, nil)
+		if row.State != mate.RowDone || row.AppVersionID != "v-new" || row.Commit != newer || row.ProcessID != "" {
+			t.Errorf("the row ended %+v, want the newer version without the failed process", row)
+		}
+	})
+
+	// witness: internal/tools/standup_pooled.go | current, err := d.batch.client.GetService(ctx, svc.ID) → current, err := svc, error(nil)
+	t.Run("the service cannot be read after the wait", func(t *testing.T) {
+		row := run(t, &standupFailingBuilds{code: "500", duringWait: func(mock *platform.Mock) {
+			mock.WithError("GetService", context.DeadlineExceeded)
+		}}, nil)
+		if row.State != mate.RowFailed || row.ProcessID != "proc-1" || row.Cause != cause {
+			t.Errorf("the row ended %+v, want Zerops' failure on the first build", row)
+		}
+	})
 }
 
 // standupFailingBuilds fails every build of service with code.
 type standupFailingBuilds struct {
 	*platform.Mock
-	service, code string
-	at            []time.Time
+	service, code  string
+	at             []time.Time
+	duringWait     func(*platform.Mock)
+	loseSecondRead bool
+	processReads   int
+}
+
+func (s *standupFailingBuilds) GetProcess(ctx context.Context, id string) (*platform.Process, error) {
+	if s.loseSecondRead && id == "proc-1" {
+		s.processReads++
+		if s.processReads == 2 {
+			return nil, context.DeadlineExceeded
+		}
+	}
+	return s.Mock.GetProcess(ctx, id)
 }
 
 func (s *standupFailingBuilds) BuildAndDeployAppVersion(_ context.Context, id, _, _ string) (*platform.Process, error) {

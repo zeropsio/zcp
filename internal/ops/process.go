@@ -28,6 +28,8 @@ type ProcessStatusResult struct {
 	Started    *string `json:"started,omitempty"`
 	Finished   *string `json:"finished,omitempty"`
 	FailReason *string `json:"failReason,omitempty"`
+
+	ZeropsFailed bool `json:"-"`
 }
 
 // ProcessCancelResult contains the result of a process cancellation.
@@ -56,15 +58,8 @@ func GetProcessStatus(ctx context.Context, client platform.Client, processID str
 			fmt.Sprintf("Process '%s' not found", processID), "Check the process ID")
 	}
 
-	return &ProcessStatusResult{
-		ProcessID:  p.ID,
-		Action:     p.ActionName,
-		Status:     p.Status,
-		Created:    p.Created,
-		Started:    p.Started,
-		Finished:   p.Finished,
-		FailReason: p.FailReason,
-	}, nil
+	result := toStatusResult(p)
+	return &result, nil
 }
 
 // CancelProcess cancels a running or pending process.
@@ -341,6 +336,8 @@ func toStatusResult(p *platform.Process) ProcessStatusResult {
 		Started:    p.Started,
 		Finished:   p.Finished,
 		FailReason: p.FailReason,
+
+		ZeropsFailed: ZeropsFailed(*p),
 	}
 }
 
