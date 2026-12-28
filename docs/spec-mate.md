@@ -3762,7 +3762,7 @@ never repeatedly restarts on an uncertain response. No manually paired fallback 
 A Mate can run commands on the person's own computers, each a Mac, a Windows PC or a Linux machine,
 for work that needs their hardware or their system. **Mate owns the mechanism**: the `computer` command
 on the agents' PATH, the one line a computer runs to connect, the program that line starts there (it
-dials out to the Mate over the project VPN), and what `computer status --json` prints. **zcp owns the
+dials out to the Mate over a VPN of the project), and what `computer status --json` prints. **zcp owns the
 guidance**: `zerops_workflow action="connect-computer"` runs `computer status --json` on every call
 (bounded, 30 s) and answers with the next step for the person, keeping no state.
 
@@ -3782,11 +3782,10 @@ guidance**: `zerops_workflow action="connect-computer"` runs `computer status --
 
 - `computers` holds every computer that is this Mate's, and is empty when none is. To connect one, the
   first or another, the person chooses in Your computers what the Mate may do there and pastes the line shown
-  there: it installs zcli and WireGuard where they are missing, signs in through the browser, connects the
-  project VPN and starts the program. zcp sends them to that page, since a line in `connect` carries no choice.
-- `here` false: the computer does not answer now: it is asleep, off or signed out, or its VPN is off or
-  on another project. It comes back by itself when it is awake and on the VPN; pasting the same line
-  again reconnects the VPN.
+  there. That line carries a code that lets one computer in, and the choice; the person then confirms that computer
+  on the page. zcp sends them to that page, since a line in `connect` carries neither.
+- `here` false: the computer does not answer now: it is asleep, off, signed out or offline. It comes back by
+  itself; if it does not, the person connects it again in Your computers, by the line shown there.
 - `level` is what the person allows there, kept and checked on that computer. With `files` the Mate only exchanges
   files, in one folder, and `computer` refuses the rest with exit 77. With `programs` it uses their programs, files
   and accounts as them. `before`, or no `level`, is a computer connected before the person could choose. For a
@@ -3807,8 +3806,8 @@ guidance**: `zerops_workflow action="connect-computer"` runs `computer status --
   word, `--on "<name>"`, or `--on "<id>"` where another has the same name; without it the command is
   refused, never sent to one of them.
 
-zcp repeats the `connect` lines and `allow` verbatim and never composes one: the project and the Mate in them are
-Mate's. A non-zero exit, output that is not this object, an unknown system or `apps` value, a missing
+zcp repeats `allow` verbatim and leaves the `connect` lines out of its answer, so an agent hands nobody a line that
+lets no computer in. A non-zero exit, output that is not this object, an unknown system or `apps` value, a missing
 `connect` line, or `blocked` without `missing` is `computer` failing, reported with its stderr and never
 guessed into an answer.
 
@@ -3819,7 +3818,7 @@ of the contract (`docs/mate-contract.md`), so it needs no contract bump. The act
 
 | ID | Invariant |
 |---|---|
-| MC-1 | connect-computer's answer is derived from `computer status --json` alone, per computer, with the Mate's `connect` lines repeated verbatim; a failing, unreadable or hanging `computer` is an error naming it, a missing `computer` is "arrives with a Mate update", and outside a Mate `computer` never runs. `TestConnectComputer_WAComputer_GuidesEachComputerFromMateStatus`. |
+| MC-1 | connect-computer's answer is derived from `computer status --json` alone, per computer, with none of the Mate's `connect` lines in it; a failing, unreadable or hanging `computer` is an error naming it, a missing `computer` is "arrives with a Mate update", and outside a Mate `computer` never runs. `TestConnectComputer_WAComputer_GuidesEachComputerFromMateStatus`. |
 
 ### 2.11 Org mode — the Chief
 

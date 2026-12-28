@@ -51,8 +51,7 @@ const (
 const connectComputerAgain = `When the person says they did it, call zerops_workflow action="connect-computer" again: it checks the computer and says the next step.`
 
 // computerStatus is the object `computer status --json` prints
-// (docs/spec-mate.md §2.10). Mate owns the shape and the lines in it; zcp
-// only reads it and repeats the lines.
+// (docs/spec-mate.md §2.10). Mate owns the shape; zcp only reads it.
 type computerStatus struct {
 	Connect   computerConnect   `json:"connect"`
 	Computers []personsComputer `json:"computers"`
@@ -85,10 +84,10 @@ type personsComputer struct {
 	Allow string `json:"allow,omitempty"`
 }
 
-// connectComputerResult is connect-computer's answer: the Mate's status as
-// read, and the next step in words the agent relays to the person.
+// connectComputerResult is connect-computer's answer: the computers as read,
+// and the next step in words the agent relays to the person. The status's
+// lines stay out: only the one Your computers shows lets a computer in.
 type connectComputerResult struct {
-	Connect   computerConnect   `json:"connect"`
 	Computers []personsComputer `json:"computers"`
 	Message   string            `json:"message"`
 }
@@ -100,8 +99,8 @@ type connectComputerResult struct {
 //
 // The guidance is rendered here rather than in atoms: atoms are selected by
 // the lifecycle envelope's axes, and a computer is probed per call,
-// while every step names values only this call reads (the Mate's lines, the
-// computer's name and the permissions its system withholds).
+// while every step names values only this call reads (the computer's name
+// and the permissions its system withholds).
 func handleConnectComputer(ctx context.Context, rt runtime.Info) (*mcp.CallToolResult, any, error) {
 	if !rt.MateEnabled {
 		return convertError(platform.NewPlatformError(
@@ -177,7 +176,6 @@ func computerAnswer(run computerRun, timeout time.Duration) *mcp.CallToolResult 
 		return failed(fmt.Sprintf("`computer status --json` printed a status zcp cannot read: %s.", problem))
 	}
 	return jsonResult(connectComputerResult{
-		Connect:   status.Connect,
 		Computers: status.Computers,
 		Message:   connectComputerMessage(status),
 	})
@@ -217,14 +215,14 @@ func connectComputerMessage(s computerStatus) string {
 	if len(s.Computers) == 0 {
 		return "No computer is connected to this Mate yet. Ask the person to open Your computers, in the side panel: they choose there what you may do on their computer, only exchange files or also use its programs, files and accounts, and paste the line it shows on that computer. " +
 			"Do not give them a line yourself: the one there carries their choice. " +
-			"It installs what it needs, asks them to sign in to Zerops in the browser and may ask for the computer's own password. For more than files it asks them to confirm on that computer, and they should allow that only to a Mate they trust.\n" +
+			"That page leads them through the rest. For more than files the computer asks them to confirm there, and they should allow that only to a Mate they trust.\n" +
 			connectComputerAgain
 	}
 	var parts []string
 	runs, files, waits := false, false, false
 	for i := range s.Computers {
 		c := &s.Computers[i]
-		parts = append(parts, computerMessage(c, s.Connect))
+		parts = append(parts, computerMessage(c))
 		ready := c.Here && c.Stopped == nil
 		runs = runs || ready && (c.level() == computerLevelBefore || c.level() == computerLevelPrograms)
 		files = files || ready && c.level() == computerLevelFiles
@@ -248,11 +246,11 @@ func connectComputerMessage(s computerStatus) string {
 }
 
 // computerMessage says how one computer is and what the person does about it.
-func computerMessage(c *personsComputer, lines computerConnect) string {
+func computerMessage(c *personsComputer) string {
 	if !c.Here {
-		return computerName(c) + " is this Mate's but does not answer now: it is asleep, off or signed out, or its VPN is off or on another project. " +
-			"Ask the person to wake it and sign in; it comes back by itself once it is awake and on the VPN. " +
-			"If it still does not answer, have them paste its line again, " + pasteWhere(c.System) + ": `" + connectLine(lines, c.System) + "`. That reconnects the VPN. " +
+		return computerName(c) + " is this Mate's but does not answer now: it is asleep, off, signed out or offline. " +
+			"Ask the person to wake it and sign in; it comes back by itself. " +
+			"If it still does not answer, they connect it again in Your computers, in the side panel, which shows how. Do not give them a line yourself. " +
 			"Go on with work that does not need it meanwhile."
 	}
 	if c.Stopped != nil {
@@ -331,26 +329,4 @@ func computerName(c *personsComputer) string {
 		return "The computer"
 	}
 	return c.Name
-}
-
-func connectLine(lines computerConnect, system string) string {
-	switch system {
-	case computerSystemMac:
-		return lines.Mac
-	case computerSystemWindows:
-		return lines.Windows
-	default:
-		return lines.Linux
-	}
-}
-
-func pasteWhere(system string) string {
-	switch system {
-	case computerSystemMac:
-		return "in Terminal on the Mac"
-	case computerSystemWindows:
-		return "in PowerShell on the PC"
-	default:
-		return "in a terminal on the Linux machine"
-	}
 }

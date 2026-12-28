@@ -17,8 +17,8 @@ import (
 	"github.com/zeropsio/zcp/internal/testexec"
 )
 
-// The lines come from the Mate and are repeated verbatim: they are not what a
-// real Mate prints, so a line zcp composed itself shows.
+// Lines of the Mate's status that no answer may carry: the person copies theirs
+// from Your computers.
 const (
 	computerLineMac     = "curl -fsSL https://fixture.example/c/7Q/mac | sh"
 	computerLineWindows = "irm https://fixture.example/c/7Q/windows | iex"
@@ -35,7 +35,7 @@ func computerFixture(name string, here bool, system, apps, missing string) strin
 		`,"confined":true,"apps":"` + apps + `","missing":` + missing + `}`
 }
 
-// witness: internal/tools/workflow_connect_computer.go | connectLine(lines, c.System) → connectLine(lines, computerSystemMac)
+// witness: internal/tools/workflow_connect_computer.go | waits = waits || !c.Here || → waits = waits ||
 func TestConnectComputer_WAComputer_GuidesEachComputerFromMateStatus(t *testing.T) {
 	again := `action="connect-computer"`
 	allLines := []string{computerLineMac, computerLineWindows, computerLineLinux}
@@ -53,10 +53,10 @@ func TestConnectComputer_WAComputer_GuidesEachComputerFromMateStatus(t *testing.
 			notWant: allLines,
 		},
 		{
-			name:    "away: only its own system's line, to call again",
+			name:    "away: connected again in Your computers, never by a line, to call again",
 			run:     computerRun{stdout: computerStatusFixture(computerFixture("Studio", false, "windows", "none", "[]"))},
-			want:    []string{computerLineWindows, again},
-			notWant: []string{computerLineMac, computerLineLinux, "--on"},
+			want:    []string{"connect it again in Your computers", again},
+			notWant: append([]string{"--on", "VPN"}, allLines...),
 		},
 		{
 			name:    "here with apps on: nothing to call again",
@@ -117,11 +117,11 @@ func TestConnectComputer_WAComputer_GuidesEachComputerFromMateStatus(t *testing.
 			want: []string{again},
 		},
 		{
-			name: "several: each by its name, the away one's line, and how a command names one",
+			name: "several: each by its name, the away one's way back, and how a command names one",
 			run: computerRun{stdout: computerStatusFixture(
 				computerFixture("Studio", true, "linux", "none", "[]"), computerFixture("Desk", false, "windows", "none", "[]"))},
-			want:    []string{"Studio is connected", "Desk is this Mate's", computerLineWindows, `--on "Studio"`, again},
-			notWant: []string{computerLineMac, computerLineLinux},
+			want:    []string{"Studio is connected", "Desk is this Mate's", `--on "Studio"`, again},
+			notWant: allLines,
 		},
 		{
 			name: "computer fails: its stderr, no answer",
@@ -187,11 +187,10 @@ func assertComputerAnswer(t *testing.T, res *mcp.CallToolResult, code string, wa
 	t.Helper()
 	raw := getTextContent(t, res)
 	var got struct {
-		Code       string          `json:"code"`
-		Error      string          `json:"error"`
-		Diagnostic string          `json:"diagnostic"`
-		Connect    computerConnect `json:"connect"`
-		Message    string          `json:"message"`
+		Code       string `json:"code"`
+		Error      string `json:"error"`
+		Diagnostic string `json:"diagnostic"`
+		Message    string `json:"message"`
 	}
 	if err := json.Unmarshal([]byte(raw), &got); err != nil {
 		t.Fatalf("result is not JSON: %v\n%s", err, raw)
@@ -209,11 +208,5 @@ func assertComputerAnswer(t *testing.T, res *mcp.CallToolResult, code string, wa
 		if strings.Contains(text, w) {
 			t.Errorf("unexpected %q in:\n%s", w, text)
 		}
-	}
-	if code != "" {
-		return
-	}
-	if got.Connect != (computerConnect{Mac: computerLineMac, Windows: computerLineWindows, Linux: computerLineLinux}) {
-		t.Errorf("the Mate's lines are not carried verbatim: %+v", got.Connect)
 	}
 }
