@@ -1,11 +1,15 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/zeropsio/zcp/internal/state"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // A copy carries whether what follows its checkout ended well, since the zcp
@@ -85,17 +89,13 @@ func uninstalledNote(why string) string {
 
 const leaseInstallingNote = "another acquire is still installing this copy's dependencies: its dev servers start when that ends, so read zerops_lease action=status before you use them"
 
-func leaseFinishingLockPath(stateDir, repo, branch, pool string) string {
-	return leaseKeyLockPath(stateDir, repo, branch, pool) + ".finishing"
-}
-
 // holdFinishing says this acquire finishes m's copy until the returned
 // release, or false while another one does.
 func (m *groupMember) holdFinishing(stateDir, repo, branch string) bool {
 	if m.finished != nil {
 		return true
 	}
-	release, err := lockLeaseFileWithin(leaseFinishingLockPath(stateDir, repo, branch, m.pool), 0)
+	release, err := leases.TryFinishing(state.At(cmp.Or(stateDir, ".")), leases.Key{Repo: repo, Branch: branch, Pool: m.pool})
 	if err != nil {
 		return false
 	}

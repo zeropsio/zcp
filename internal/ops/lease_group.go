@@ -4,12 +4,9 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +15,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state"
 	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -38,9 +36,7 @@ import (
 // the one lease's release step. A change of a group's membership first hands
 // every other lease of it the recomputed sibling overlay (DP-26).
 
-// leaseLocksDir is where the per-key acquire locks live, apart from the lease
-// records (a record is replaced by rename on every write and cannot carry a
-// lock itself).
+// leaseLocksDir is shared by the pool and warm locks.
 const leaseLocksDir = "locks"
 
 // groupMember is one pool of a group acquire.
@@ -951,70 +947,28 @@ func acquirePerRepository(d LeaseDeps, pools []string, branch string) []string {
 	return calls
 }
 
-// leaseKeyLockPath is the lock file of one key — the canonical repository
-// (case folded, as SameRepoURL compares), the branch and the pool — hashed, so
-// a repository URL never names a path.
-func leaseKeyLockPath(stateDir, repo, branch, pool string) string {
-	sum := sha256.Sum256([]byte(strings.ToLower(topology.CanonicalRepoURL(repo)) + "\x00" + branch + "\x00" + pool))
-	return filepath.Join(stateDir, leaseLocksDir, "lease-"+hex.EncodeToString(sum[:16])+".lock")
-}
-
-// lockLeaseKeys holds the key of every pool (lockLeaseKey) — taken in the
-// pools' sorted order, so two group acquires naming the same pools never wait
-// on each other crosswise — and returns the release of them all. The locks
-// span the held-lease check, the reservation, the record, the checkout and the supervisor swap:
-// two acquires of one key cannot both reserve, and the one that waited finds
-// the other's outcome, while acquires of other keys run on.
+// lockLeaseKeys holds every pool key through reservation, checkout and the supervisor swap.
 func lockLeaseKeys(ctx context.Context, stateDir, repo, branch string, pools []string) (func(), error) {
 	if stateDir == "" {
 		return nil, errors.New("lock lease keys: no state directory")
 	}
-	if err := os.MkdirAll(filepath.Join(stateDir, leaseLocksDir), 0o700); err != nil {
+	return leaseKeysResult(leases.HoldKeys(ctx, state.At(stateDir), repo, branch, pools))
+}
+
+func leaseKeysResult(unlock func(), err error) (func(), error) {
+	if err == nil {
+		return unlock, nil
+	}
+	var failed *leases.KeyError
+	if !errors.As(err, &failed) {
 		return nil, fmt.Errorf("create lease lock directory: %w", err)
 	}
-	var releases []func()
-	release := func() {
-		for i := len(releases) - 1; i >= 0; i-- {
-			releases[i]()
-		}
-	}
-	for _, p := range slices.Sorted(slices.Values(pools)) {
-		rel, err := lockLeaseKey(ctx, leaseKeyLockPath(stateDir, repo, branch, p))
-		if err != nil {
-			release()
-			return nil, fmt.Errorf("lock the lease of %s on pool %s: %w", branch, p, err)
-		}
-		releases = append(releases, rel)
-	}
-	return release, nil
+	return nil, fmt.Errorf("lock the lease of %s on pool %s: %w", failed.Key.Branch, failed.Key.Pool, failed.Err)
 }
 
-// leaseGroupLockPath is the lock file of one group (DP-17) — its key
-// (leaseGroupKey) and the branch — hashed, so a repository URL never names a
-// path.
-func leaseGroupLockPath(stateDir, key, branch string) string {
-	sum := sha256.Sum256([]byte(key + "\x00" + branch))
-	return filepath.Join(stateDir, leaseLocksDir, "group-"+hex.EncodeToString(sum[:16])+".lock")
-}
-
-// lockLeaseGroup holds the lock of the group of key and branch (a flock,
-// waited for until ctx ends, across this process's calls and every zcp
-// process sharing the state directory). A change of the group's membership
-// and every rewire of its leases hold it: a release from the rewire of the
-// lease's siblings through the drop of its record, an acquire's rewire from
-// reading zcp's records through the sends. So a rewire computed while a lease
-// is still recorded is never sent after a release dropped it, and two
-// releases of one group never each leave a sibling wired to the other's
-// container (DP-26). A lease of no repository zcp knows (key "") is a group
-// of one: nothing is held. The caller MUST call the returned release function.
+// lockLeaseGroup keeps a rewire from sending stale sibling addresses after a release.
 func lockLeaseGroup(ctx context.Context, stateDir, key, branch string) (func(), error) {
-	if stateDir == "" || key == "" {
-		return func() {}, nil
-	}
-	if err := os.MkdirAll(filepath.Join(stateDir, leaseLocksDir), 0o700); err != nil {
-		return nil, fmt.Errorf("create lease lock directory: %w", err)
-	}
-	unlock, err := lockLeaseKey(ctx, leaseGroupLockPath(stateDir, key, branch))
+	unlock, err := leases.HoldGroup(ctx, state.At(stateDir), key, branch)
 	if err != nil {
 		return nil, fmt.Errorf("lock the leases of branch %s: %w", branch, err)
 	}
@@ -1087,52 +1041,15 @@ func releaseLockRefusal(ctx context.Context, err error, held, again string) erro
 	return err
 }
 
-// lockReleaseKeys holds the key lock of every record in recs — its
-// repository, branch and pool, as an acquire of it takes it (leaseKeyLockPath)
-// — each once, in lockLeaseKeys' order (the pools sorted), so a release and a
-// group acquire never wait on each other crosswise; none for a record that
-// names no repository, which the release refused before. It returns the
-// release of them all.
+// lockReleaseKeys skips records without a repository because they cannot identify a reservation.
 func lockReleaseKeys(ctx context.Context, stateDir string, recs []leases.Record) (func(), error) {
-	type key struct{ repo, branch, pool string }
-	var keys []key
+	var keys []leases.Key
 	for _, r := range recs {
 		if repo := recordRepo(r); repo != "" {
-			keys = append(keys, key{repo, recordBranch(r), r.PoolHostname})
+			keys = append(keys, leases.Key{Repo: repo, Branch: recordBranch(r), Pool: r.PoolHostname})
 		}
 	}
-	slices.SortFunc(keys, func(a, b key) int {
-		return cmp.Or(strings.Compare(a.repo, b.repo), strings.Compare(a.branch, b.branch), strings.Compare(a.pool, b.pool))
-	})
-	var releases []func()
-	release := func() {
-		for i := len(releases) - 1; i >= 0; i-- {
-			releases[i]()
-		}
-	}
-	if len(keys) > 0 {
-		if err := os.MkdirAll(filepath.Join(stateDir, leaseLocksDir), 0o700); err != nil {
-			return nil, fmt.Errorf("create lease lock directory: %w", err)
-		}
-	}
-	// Two records can name one key in different spellings of the repository
-	// (case): one lock path is taken once — flock on a second open of it
-	// would wait on this call's own hold.
-	locked := map[string]bool{}
-	for _, k := range keys {
-		path := leaseKeyLockPath(stateDir, k.repo, k.branch, k.pool)
-		if locked[path] {
-			continue
-		}
-		locked[path] = true
-		rel, err := lockLeaseKey(ctx, path)
-		if err != nil {
-			release()
-			return nil, fmt.Errorf("lock the lease of %s on pool %s: %w", k.branch, k.pool, err)
-		}
-		releases = append(releases, rel)
-	}
-	return release, nil
+	return leaseKeysResult(leases.HoldReleaseKeys(ctx, state.At(cmp.Or(stateDir, ".")), keys))
 }
 
 // lockRecordGroup is lockLeaseGroup of rec's group.
@@ -1354,7 +1271,7 @@ func renewGroupSupervisors(ctx context.Context, d LeaseDeps, fresh []*groupMembe
 func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, branch string, placement *hq.RepoRef, decision leaseStartDecision) {
 	rp := m.rp
 	// Reservations an earlier zcp made and never recorded go back first.
-	keyLock := leaseKeyLockPath(d.StateDir, repoURL, branch, m.pool)
+	keyLock := (leases.Key{Repo: repoURL, Branch: branch, Pool: m.pool}).Name()
 	swept := sweepLeaseIntents(ctx, d, rp, keyLock)
 	if d.reservationStartPassed() {
 		m.err = reservationStartRefusal(branch, m.pool)
@@ -1386,7 +1303,7 @@ func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, br
 	cancel()
 	if err != nil {
 		if reservedNothing(err) {
-			intent.done()
+			finishLeaseIntent(intent)
 		}
 		m.err = leaseAcquireError(ctx, d, rp, err)
 		return
@@ -1424,11 +1341,11 @@ func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, br
 			m.err = fmt.Errorf("record lease %s: %w (and handing the container back failed: container %s stays reserved on %s until the next acquire on the pool hands it back)", rec.Alias(), err, rec.ContainerID, m.pool)
 			return
 		}
-		intent.done()
+		finishLeaseIntent(intent)
 		m.err = fmt.Errorf("record lease %s: %w (the container was handed back)", rec.Alias(), err)
 		return
 	}
-	intent.done() // the lease is recorded
+	finishLeaseIntent(intent) // the lease is recorded
 	m.rec, m.reserved = rec, true
 	m.view = leaseView(rec, LeaseStateHeld)
 	m.view.Note = waitNote

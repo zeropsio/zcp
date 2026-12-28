@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -21,6 +20,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state"
 	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -639,57 +639,16 @@ func RefreshLeaseHQHints(ctx context.Context, stateDir, mountBase, hqURL string)
 // a page): so it answers one scope (leaseTokenScope), and an acquire naming
 // a repository on another host fetches without it (review R4-2).
 
-// poolTokenScopePath is zcp's record of the scope a pool's GIT_TOKEN answers
-// when its recorded repository names none outside the Mate's HQ
-// (.zcp/state/leases/pools/<pool>.token-scope.json, mode 0600).
-func poolTokenScopePath(stateDir, pool string) string {
-	return filepath.Join(leaseDir(stateDir), "pools", pool+".token-scope.json")
-}
-
-// poolTokenScope is that record: a host, with its port when not 443, never a
-// credential.
-type poolTokenScope struct {
-	Scope string `json:"scope"`
-}
-
-// readPoolTokenScope is the scope zcp recorded for the pool's GIT_TOKEN, ""
-// when it recorded none (or the record names nothing a helper matches).
+// A recorded host counts only if the checkout helper can match it.
 func readPoolTokenScope(stateDir, pool string) string {
-	if stateDir == "" || !leasePoolNameRe.MatchString(pool) {
-		return ""
-	}
-	raw, err := os.ReadFile(poolTokenScopePath(stateDir, pool))
+	scope, err := leases.TokenScope(state.At(stateDir), pool)
 	if err != nil {
 		return ""
 	}
-	var rec poolTokenScope
-	if json.Unmarshal(raw, &rec) != nil {
+	if _, ok := hostCasePattern(scope); !ok {
 		return ""
 	}
-	if _, ok := hostCasePattern(rec.Scope); !ok {
-		return ""
-	}
-	return rec.Scope
-}
-
-// storePoolTokenScope records scope as the one the pool's GIT_TOKEN answers,
-// atomically with mode 0600.
-func storePoolTokenScope(stateDir, pool, scope string) error {
-	if stateDir == "" || !leasePoolNameRe.MatchString(pool) {
-		return errors.New("no state directory or an unusable pool name")
-	}
-	path := poolTokenScopePath(stateDir, pool)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("create %s: %w", filepath.Dir(path), err)
-	}
-	data, err := json.Marshal(poolTokenScope{Scope: scope})
-	if err != nil {
-		return fmt.Errorf("marshal: %w", err)
-	}
-	if err := atomicWriteFile(path, data); err != nil {
-		return fmt.Errorf("token scope of %s: %w", pool, err)
-	}
-	return nil
+	return scope
 }
 
 // leaseTokenScope is the one scope the pool's GIT_TOKEN answers, and whether
@@ -783,7 +742,7 @@ func runLeaseCheckout(ctx context.Context, d LeaseDeps, rec leases.Record, repo,
 	out, err := d.gitSSH(onHQ).ExecSSH(ctx, rec.Alias(), script(hqURL, tokenScope))
 	if err == nil {
 		if bind {
-			_ = storePoolTokenScope(d.StateDir, rec.PoolHostname, tokenScope)
+			_ = leases.StoreTokenScope(state.At(d.StateDir), rec.PoolHostname, tokenScope)
 		}
 		cut, _ := checkoutBase(string(out))
 		return leaseCheckedOut{base: cut, stableNumber: checkoutSlot(string(out)), warm: checkoutWarm(string(out)),

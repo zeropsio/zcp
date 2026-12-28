@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http/httptest"
 	"os"
@@ -17,6 +16,8 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/state"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/testhttp"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -62,7 +63,7 @@ func TestConversationsSilent_LASilent_ReadsEachConversationsLastTurn(t *testing.
 				t.Setenv(servingFileEnv, serving)
 				recordLeaseSessions(dir, []ops.LeaseView{{Alias: "devpool-3", AcquiredAt: acquired, Reused: i > 0}})
 				// Each conversation has a zcp process of its own.
-				sessions := filepath.Join(dir, leaseSessionsDir, "devpool-3")
+				sessions := filepath.Join(dir, "lease-sessions", "devpool-3")
 				own := filepath.Join(sessions, strconv.Itoa(os.Getpid())+".json")
 				if err := os.Rename(own, filepath.Join(sessions, strconv.Itoa(i+1)+".json")); err != nil {
 					t.Fatal(err)
@@ -84,7 +85,7 @@ func TestConversationsSilent_LASilent_ReadsEachConversationsLastTurn(t *testing.
 // non-parallel: the conversation is named in the process environment.
 // witness: internal/tools/lease.go | idleTakeWords(idle), mateTookWords(took) → "", mateTookWords(took)
 // witness: internal/tools/lease_sessions.go | forgetLeaseSessions(stateDir, take.Leases) → _ = take
-// witness: internal/tools/lease_sessions.go | removeLeaseSessions(dir, func(acquiredAt string) bool { return acquiredAt == v.AcquiredAt }) → removeLeaseSessions(dir, func(string) bool { return true })
+// witness: internal/state/leases/conversations.go | return at == acquiredAt → return true
 func TestLeaseTool_LATook_SaysWhoseIdleCopyWent(t *testing.T) {
 	const next = "2026-12-24T08:00:00Z"
 	pool := newIdleTakePool(t)
@@ -92,11 +93,7 @@ func TestLeaseTool_LATook_SaysWhoseIdleCopyWent(t *testing.T) {
 	t.Setenv(servingFileEnv, pool.quiet)
 	recordLeaseSessions(stateDir, []ops.LeaseView{{Alias: "devpool-4", AcquiredAt: idleTakeAcquired}})
 	// Another conversation acquired the container's next lease meanwhile.
-	nextRaw, err := json.Marshal(leaseSession{PID: 1, AcquiredAt: next})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(stateDir, leaseSessionsDir, "devpool-4", "1.json"), nextRaw, 0o600); err != nil {
+	if err := leases.RecordConversation(state.At(stateDir), "devpool-4", leases.Conversation{PID: 1, AcquiredAt: next}); err != nil {
 		t.Fatal(err)
 	}
 

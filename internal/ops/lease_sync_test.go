@@ -21,6 +21,7 @@ import (
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state"
 	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
@@ -966,7 +967,7 @@ func TestLeaseSync_LPDepsSync_InstallsWhatTheBroughtLockFilesName(t *testing.T) 
 			gf, remote := newSyncFixture(t, syncBranch)
 			gf.deps.SSH = &installingRemote{syncRemote: remote, behind: tt.behind, holds: cmp.Or(tt.holds, checkoutHolding("npm", "package-lock.json", "", ""))}
 			if tt.busy {
-				release, err := lockLeaseFileWithin(leaseFinishingLockPath(gf.stateDir, syncRepo, syncBranch, groupWebPool), 0)
+				release, err := leases.TryFinishing(state.At(gf.stateDir), leases.Key{Repo: syncRepo, Branch: syncBranch, Pool: groupWebPool})
 				if err != nil {
 					t.Fatal(err)
 				}

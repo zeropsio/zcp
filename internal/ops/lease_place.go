@@ -2,17 +2,14 @@ package ops
 
 import (
 	"cmp"
-	"crypto/sha256"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -278,53 +275,29 @@ func placeOnNeeded(candidates []hq.StartCandidate, n int, own []hq.MateChange) (
 	}}, nil
 }
 
-// leasePlacementsDir keeps each new branch's placement past its leases'
-// release, until its change opens: a reacquire of the pushed branch starts
-// no new placement, and its open still carries the base and the combination.
-const leasePlacementsDir = "lease-placements"
-
-func leasePlacementPath(stateDir, appID, repo, branch string) string {
-	key := sha256.Sum256([]byte(appID + "\x00" + repo + "\x00" + branch))
-	return filepath.Join(stateDir, leasePlacementsDir, fmt.Sprintf("%x.json", key[:16]))
-}
-
-// recordLeasePlacement keeps start as branch's placement in its HQ
-// repository; a nil start or no HQ repository keeps nothing.
+// The acquire saves the start before releasing its locks so that it survives the last lease.
 func recordLeasePlacement(stateDir string, placement *hq.RepoRef, branch string, start *topology.LeaseStart) error {
 	if stateDir == "" || placement == nil || start == nil {
 		return nil
 	}
-	data, err := json.Marshal(start)
-	if err != nil {
-		return fmt.Errorf("encode the branch's placement: %w", err)
+	if err := leases.KeepPlacement(state.At(stateDir), placement.AppID, placement.Repo, branch, *start); err != nil {
+		return fmt.Errorf("keep the branch's placement: %w", err)
 	}
-	path := leasePlacementPath(stateDir, placement.AppID, placement.Repo, branch)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("create the placement directory: %w", err)
-	}
-	return atomicWriteFile(path, data)
+	return nil
 }
 
-// readLeasePlacement is branch's kept placement; found is false for none.
+// An opening without a state folder looks up the placement relative to the working directory.
 func readLeasePlacement(stateDir, appID, repo, branch string) (start topology.LeaseStart, found bool, err error) {
-	data, err := os.ReadFile(leasePlacementPath(stateDir, appID, repo, branch))
-	if errors.Is(err, os.ErrNotExist) {
-		return start, false, nil
-	}
+	start, found, err = leases.Placement(state.At(cmp.Or(stateDir, ".")), appID, repo, branch)
 	if err != nil {
 		return start, false, fmt.Errorf("read the branch's placement: %w", err)
 	}
-	if err := json.Unmarshal(data, &start); err != nil {
-		return start, false, fmt.Errorf("decode the branch's placement: %w", err)
-	}
-	return start, true, nil
+	return start, found, nil
 }
 
-// ForgetLeasePlacement drops branch's kept placement once HQ holds it in the
-// opened change.
+// ForgetLeasePlacement drops the start once HQ holds it in the opened change.
 func ForgetLeasePlacement(stateDir, appID, repo, branch string) error {
-	err := os.Remove(leasePlacementPath(stateDir, appID, repo, branch))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := leases.ForgetPlacement(state.At(cmp.Or(stateDir, ".")), appID, repo, branch); err != nil {
 		return fmt.Errorf("forget the branch's placement: %w", err)
 	}
 	return nil

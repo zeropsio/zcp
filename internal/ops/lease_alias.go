@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state"
 	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
@@ -118,28 +119,22 @@ func renderLeaseAliases(records []leases.Record) (string, error) {
 // matched by ssh's ssh_config.d/*.conf include.
 const leaseAliasStagingSuffix = ".new"
 
-// InstallLeaseAliases renders the alias file from the lease records in
-// stateDir and installs it at dest with argv sudo calls: `sudo -n install` to
-// a staging file beside dest, then `sudo -n mv -f` over dest, a rename within
-// one directory, so a reader (any ssh, through its include) sees the old file
-// or the new one, never one still being made. The content is written to a
-// private file in the lease directory first (sudo is handed paths, never
-// content), and only after every stanza passed both validators. The file
-// belongs to the user zcp runs as: ssh takes an included file only from root
-// or its own user, and in an agent's sandbox (a user namespace, as Codex's)
-// root's files show another owner. With no
-// records the file is the bare header, which removes every alias.
+// InstallLeaseAliases replaces the SSH aliases under one lock so a stale render cannot overwrite a newer one.
+// With no leases the header alone clears every alias.
 func InstallLeaseAliases(ctx context.Context, run CommandRunner, stateDir, dest string) error {
 	if run == nil {
 		return errors.New("no command runner")
 	}
-	// The records are read under the lock, so the install that lands last
-	// rendered every record written before it.
-	unlock, err := acquireLeaseAliasLock(ctx, stateDir)
-	if err != nil {
-		return err
+	var waits func()
+	if observer, ok := ctx.(interface{ aliasLockContended() }); ok {
+		waits = observer.aliasLockContended
 	}
-	defer unlock()
+	// With no state folder the installer stages here but reads no records.
+	held, err := leases.HoldAliases(state.At(cmp.Or(stateDir, ".")), waits)
+	if err != nil {
+		return fmt.Errorf("lock the lease aliases: %w", err)
+	}
+	defer held.Release()
 	records, err := readLeaseRecords(stateDir)
 	if err != nil {
 		return err
@@ -148,25 +143,15 @@ func InstallLeaseAliases(ctx context.Context, run CommandRunner, stateDir, dest 
 	if err != nil {
 		return fmt.Errorf("render lease aliases: %w", err)
 	}
-	dir := leaseDir(stateDir)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("create %s: %w", dir, err)
-	}
-	tmp, err := os.CreateTemp(dir, ".aliases-*.conf")
+	path, remove, err := held.Stage(content)
 	if err != nil {
-		return fmt.Errorf("create temp: %w", err)
+		return fmt.Errorf("write the lease aliases: %w", err)
 	}
-	defer os.Remove(tmp.Name()) // best effort: sudo copied it already
-	if _, err := tmp.WriteString(content); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write %s: %w", tmp.Name(), err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close %s: %w", tmp.Name(), err)
-	}
+	defer func() { _ = remove() }()
 	staging := dest + leaseAliasStagingSuffix
+	// SSH accepts its own user as owner even where a sandbox maps root to another UID.
 	owner := strconv.Itoa(os.Getuid())
-	if err := run(ctx, "sudo", "-n", "install", "-m", "0644", "-o", owner, "-g", "root", tmp.Name(), staging); err != nil {
+	if err := run(ctx, "sudo", "-n", "install", "-m", "0644", "-o", owner, "-g", "root", path, staging); err != nil {
 		return fmt.Errorf("install %s: %w", staging, err)
 	}
 	if err := run(ctx, "sudo", "-n", "mv", "-f", staging, dest); err != nil {

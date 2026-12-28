@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state"
 	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/testhttp"
 )
@@ -234,7 +235,7 @@ func leaseKeyLeaked(t *testing.T, key string, view LeaseView, err error) {
 
 // witness: internal/ops/lease_group.go | 	swept := sweepLeaseIntents(ctx, d, rp, keyLock) → 	swept := ""
 // witness: internal/ops/lease_intent.go | 	got, err := rp.api.Acquire(ctx, platform.SwarmAcquireRequest{Clean: true, Key: in.Key}) → 	got, err := rp.api.Acquire(ctx, platform.SwarmAcquireRequest{Clean: true})
-// witness: internal/ops/lease_group.go | 	intent.done() // the lease is recorded → 	_ = intent
+// witness: internal/ops/lease_group.go | 	finishLeaseIntent(intent) // the lease is recorded → 	_ = intent
 func TestLeaseAcquire_LPOrphanKeyed_AKilledAcquiresReservationGoesBackByItsKey(t *testing.T) {
 	t.Parallel()
 	o, url := newOrphanOrchestrator(t, true)
@@ -260,7 +261,7 @@ func TestLeaseAcquire_LPOrphanKeyed_AKilledAcquiresReservationGoesBackByItsKey(t
 	if len(o.held) != 1 || len(records) != 1 || o.held[records[0].ContainerNumber].lease != records[0].Lease {
 		t.Errorf("the orchestrator holds %d reservation(s) for %d record(s), want exactly the next acquire's", len(o.held), len(records))
 	}
-	if intents := readLeaseIntents(stateDir, testPoolHost); len(intents) != 0 {
+	if intents, _ := leases.Intents(state.At(stateDir), testPoolHost); len(intents) != 0 {
 		t.Errorf("%d intent(s) left, want none", len(intents))
 	}
 	if !strings.Contains(view.Note, "handed back container #1") {
@@ -291,7 +292,7 @@ func TestLeaseAcquire_LPOrphanUnkeyed_AnOrchestratorIgnoringKeysLeaksNothingMore
 	if len(o.released) != 1 || o.released[0] != 2 || len(o.held) != 2 || len(records) != 1 || o.held[records[0].ContainerNumber].lease != records[0].Lease {
 		t.Errorf("released %v, holding %d for %d record(s): want the sweep's extra #2 handed back and only the orphan and the next lease held", o.released, len(o.held), len(records))
 	}
-	if intents := readLeaseIntents(stateDir, testPoolHost); len(intents) != 0 {
+	if intents, _ := leases.Intents(state.At(stateDir), testPoolHost); len(intents) != 0 {
 		t.Errorf("%d intent(s) left, want none", len(intents))
 	}
 	leaseKeyLeaked(t, key, view, err)
@@ -312,13 +313,13 @@ func TestLeaseAcquire_LPOrphanRecorded_ARecordedLeaseIsNeverHandedBack(t *testin
 	}
 	// Its writer died between the record and removing the intent.
 	o.mu.Lock()
-	in := leaseIntent{Pool: testPoolHost, PoolServiceID: "svc-pool", KeyLock: "lease-gone.lock", Key: o.keys[0], StartedAt: "then"}
+	in := leases.Intent{Pool: testPoolHost, PoolServiceID: "svc-pool", KeyLock: "lease-gone.lock", Key: o.keys[0], StartedAt: "then"}
 	o.mu.Unlock()
 	raw, err := json.Marshal(in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(stateDir, leaseIntentsDir, "left.json"), raw, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(stateDir, "lease-intents", "left.json"), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -331,7 +332,7 @@ func TestLeaseAcquire_LPOrphanRecorded_ARecordedLeaseIsNeverHandedBack(t *testin
 	if len(o.released) != 0 || o.held[aliasNumber(t, first.Alias)].lease == "" {
 		t.Errorf("released %v: the recorded lease %s was handed back", o.released, first.Alias)
 	}
-	if intents := readLeaseIntents(stateDir, testPoolHost); len(intents) != 0 {
+	if intents, _ := leases.Intents(state.At(stateDir), testPoolHost); len(intents) != 0 {
 		t.Errorf("%d intent(s) left, want none", len(intents))
 	}
 }
@@ -339,14 +340,14 @@ func TestLeaseAcquire_LPOrphanRecorded_ARecordedLeaseIsNeverHandedBack(t *testin
 // writeOrphanIntent leaves an intent for key on the test pool, its writer gone.
 func writeOrphanIntent(t *testing.T, stateDir, name, key string) {
 	t.Helper()
-	raw, err := json.Marshal(leaseIntent{Pool: testPoolHost, PoolServiceID: "svc-pool", KeyLock: "lease-gone.lock", Key: key, StartedAt: "then"})
+	raw, err := json.Marshal(leases.Intent{Pool: testPoolHost, PoolServiceID: "svc-pool", KeyLock: "lease-gone.lock", Key: key, StartedAt: "then"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(stateDir, leaseIntentsDir), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(stateDir, "lease-intents"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(stateDir, leaseIntentsDir, name), raw, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(stateDir, "lease-intents", name), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -383,7 +384,7 @@ func TestLeaseAcquire_LPOrphanStale_ARecordUnderAnotherLeaseKeepsNothing(t *test
 	if !strings.Contains(note, "handed back container #1") {
 		t.Errorf("note = %q, want the hand-back said", note)
 	}
-	if intents := readLeaseIntents(stateDir, testPoolHost); len(intents) != 0 {
+	if intents, _ := leases.Intents(state.At(stateDir), testPoolHost); len(intents) != 0 {
 		t.Errorf("%d intent(s) left, want none", len(intents))
 	}
 }
@@ -418,7 +419,7 @@ func TestLeaseAcquire_LPSweepLatestStart_ASlowSweepRefusesTheAcquire(t *testing.
 	if records, _ := readLeaseRecords(stateDir); len(records) != 0 {
 		t.Errorf("records = %d, want none", len(records))
 	}
-	if intents := readLeaseIntents(stateDir, testPoolHost); len(intents) != 1 {
+	if intents, _ := leases.Intents(state.At(stateDir), testPoolHost); len(intents) != 1 {
 		t.Errorf("%d intent(s) left, want the unswept one", len(intents))
 	}
 }

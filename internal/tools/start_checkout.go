@@ -20,90 +20,43 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/state"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// startCheckoutsDir holds, beside zcp's state, one record per repository whose
-// start gave the agent a checkout that no lease has taken in yet.
-const startCheckoutsDir = "start-checkouts"
-
-// startCheckout is that record: the checkout, the pools it is for and the
-// conversation that writes in it.
-type startCheckout struct {
-	Repository string   `json:"repository"`
-	AppID      string   `json:"appId"`
-	Pools      []string `json:"pools"`
-	Path       string   `json:"path"`
-	Serving    string   `json:"serving,omitempty"`
-	PID        int      `json:"pid"`
-	Start      string   `json:"start,omitempty"`
-}
-
-func (c startCheckout) file(stateDir string) string {
-	return filepath.Join(stateDir, startCheckoutsDir, c.Repository+".json")
-}
-
-func (c startCheckout) keep(stateDir string) error {
-	raw, err := json.Marshal(c)
-	if err != nil {
-		return err
-	}
-	path := c.file(stateDir)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	if err := os.WriteFile(path+".tmp", raw, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(path+".tmp", path)
-}
-
-// mine is whether this conversation writes in the checkout: its serving file
-// outlives its zcp. Without one the process does, or nobody any more.
-func (c startCheckout) mine() bool {
+// A conversation's serving file outlives its process. Without one a dead process leaves the checkout free.
+func ownCheckout(c leases.Checkout) bool {
 	if own := os.Getenv(servingFileEnv); own != "" || c.Serving != "" {
 		return own == c.Serving
 	}
 	return c.PID == os.Getpid() || !workflow.ProcessAlive(c.PID, c.Start)
 }
 
-// of is whether the checkout is of one of pools.
-func (c startCheckout) of(pools []string) bool {
+func checkoutOfPools(c leases.Checkout, pools []string) bool {
 	return slices.ContainsFunc(c.Pools, func(p string) bool { return slices.Contains(pools, p) })
 }
 
-// stay says that a call which took nothing left the files alone.
-func (c startCheckout) stay() string {
+func checkoutStays(c leases.Checkout) string {
 	return "What you wrote stays in " + c.Path + "."
 }
 
-// startCheckoutFor is this conversation's checkout for one of pools. A record
-// whose checkout is gone, or leads to a lease already, goes.
-func startCheckoutFor(stateDir string, pools []string) (startCheckout, bool) {
-	paths, _ := filepath.Glob(filepath.Join(stateDir, startCheckoutsDir, "*.json"))
-	for _, path := range paths {
-		raw, err := os.ReadFile(path)
-		var c startCheckout
-		if err != nil || json.Unmarshal(raw, &c) != nil || !c.mine() ||
-			!c.of(pools) {
-			continue
-		}
+func startCheckoutFor(stateDir string, pools []string) (leases.Checkout, bool) {
+	c, found, _ := leases.FirstCheckout(state.At(cmp.Or(stateDir, ".")), func(c leases.Checkout) bool {
+		return ownCheckout(c) && checkoutOfPools(c, pools)
+	}, func(c leases.Checkout) bool {
 		info, err := os.Lstat(c.Path)
-		if errors.Is(err, fs.ErrNotExist) || err == nil && !info.IsDir() {
-			_ = os.Remove(path)
-			continue
-		}
-		return c, true
-	}
-	return startCheckout{}, false
+		return errors.Is(err, fs.ErrNotExist) || err == nil && !info.IsDir()
+	})
+	return c, found
 }
 
 // handedStart is a start that answered while its containers are made: early is
 // that answer, and call brings its end, which the agent is told once.
 type handedStart struct {
 	call  *handedCall
-	files startCheckout
+	files leases.Checkout
 	early startedEarly
 	told  atomic.Bool
 }
@@ -133,7 +86,7 @@ func (s *handedStart) end() json.RawMessage {
 	if !s.failed() {
 		return text
 	}
-	return withFields(text, s.files.stay(), map[string]any{"start": map[string]any{"sessionId": s.early.SessionID, "failed": true}})
+	return withFields(text, checkoutStays(s.files), map[string]any{"start": map[string]any{"sessionId": s.early.SessionID, "failed": true}})
 }
 
 // withFields adds fields to an answer that is an object, and said to its
@@ -168,8 +121,8 @@ func (b *pooledBirth) handOver(ctx context.Context, hqc hq.Client, appID, reposi
 	if err != nil {
 		return
 	}
-	calls, stateDir := handedCallsOf(ctx), b.d.batch.stateDir
-	files := startCheckout{
+	calls, dir := handedCallsOf(ctx), state.At(cmp.Or(b.d.batch.stateDir, "."))
+	files := leases.Checkout{
 		Repository: repository, AppID: appID, Path: filepath.Join(calls.codeBase(), repository+ops.StartCheckoutSuffix),
 		Serving: os.Getenv(servingFileEnv), PID: os.Getpid(), Start: workflow.CurrentProcessStartTime(),
 	}
@@ -192,9 +145,13 @@ func (b *pooledBirth) handOver(ctx context.Context, hqc hq.Client, appID, reposi
 	}
 	drop := func() {
 		_ = os.RemoveAll(files.Path)
-		_ = os.Remove(files.file(stateDir))
+		_ = leases.RemoveCheckout(dir, files.Repository)
 	}
-	if err := files.keep(stateDir); err != nil {
+	if err := leases.KeepCheckout(dir, files); err != nil {
+		var rename *os.LinkError
+		if errors.As(err, &rename) {
+			err = &os.LinkError{Op: rename.Op, Old: rename.New + ".tmp", New: rename.New, Err: rename.Err}
+		}
 		b.progress.say(fmt.Sprintf("no checkout to write in meanwhile: %v", err))
 		drop()
 		return
@@ -298,7 +255,7 @@ func workflowHeldByStart(ctx context.Context, client ops.ProcessGetter, input Wo
 
 // startJoin is a checkout on its way into the lease an acquire takes.
 type startJoin struct {
-	files    startCheckout
+	files    leases.Checkout
 	checkout *hq.Checkout
 	branch   string
 	head     string
@@ -311,7 +268,7 @@ type startJoin struct {
 // is an acquire with nothing to bring in.
 func joinStart(ctx context.Context, stateDir string, httpClient ops.HTTPDoer, rt runtime.Info, pools []string, branch string) (*startJoin, *mcp.CallToolResult) {
 	calls := handedCallsOf(ctx)
-	if s := calls.start.Load(); s != nil && s.files.of(pools) {
+	if s := calls.start.Load(); s != nil && checkoutOfPools(s.files, pools) {
 		if held := calls.heldByStart(ctx, "acquire"); held != nil {
 			return nil, held
 		}
@@ -321,7 +278,7 @@ func joinStart(ctx context.Context, stateDir string, httpClient ops.HTTPDoer, rt
 		return nil, nil
 	}
 	refuse := func(code, message, next string) (*startJoin, *mcp.CallToolResult) {
-		return nil, convertError(platform.NewPlatformError(code, message, "No container was taken. "+files.stay()+" "+next))
+		return nil, convertError(platform.NewPlatformError(code, message, "No container was taken. "+checkoutStays(files)+" "+next))
 	}
 	for _, pool := range files.Pools {
 		if meta, err := workflow.FindServiceMeta(stateDir, pool); err != nil || meta == nil || !meta.IsComplete() {
@@ -366,7 +323,7 @@ func (j *startJoin) refused(result *mcp.CallToolResult) *mcp.CallToolResult {
 	if j == nil {
 		return result
 	}
-	return &mcp.CallToolResult{IsError: result.IsError, Content: []mcp.Content{&mcp.TextContent{Text: string(withFields(answerText(result), j.files.stay(), nil))}}}
+	return &mcp.CallToolResult{IsError: result.IsError, Content: []mcp.Content{&mcp.TextContent{Text: string(withFields(answerText(result), checkoutStays(j.files), nil))}}}
 }
 
 // keptFilesNamed is how many files left out of the commit an answer names.
@@ -395,7 +352,7 @@ func (j *startJoin) into(ctx context.Context, stateDir, base string, lease ops.L
 	} else {
 		said += fmt.Sprintf(" %s now leads to %s: write on there.", j.files.Path, mount)
 	}
-	_ = os.Remove(j.files.file(stateDir))
+	_ = leases.RemoveCheckout(state.At(cmp.Or(stateDir, ".")), j.files.Repository)
 	switch {
 	case err != nil:
 		return said + fmt.Sprintf(" What the commit left out did not read; the old checkout is %s.", kept)

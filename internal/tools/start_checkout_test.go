@@ -18,6 +18,8 @@ import (
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -310,7 +312,7 @@ func TestStartCheckout_WBWrote_ACutStartLeavesNoCheckout(t *testing.T) {
 }
 
 // witness: internal/tools/start_checkout.go | if s.failed() && s.tell() { → if s.failed() {
-// witness: internal/tools/start_checkout.go | return withFields(text, s.files.stay(), → return withFields(text, "",
+// witness: internal/tools/start_checkout.go | return withFields(text, checkoutStays(s.files), → return withFields(text, "",
 // witness: internal/tools/start_checkout.go | if over && startsMatePlan(input, rt) { → if !over && startsMatePlan(input, rt) {
 func TestStartCheckout_WBFailed_TheNextCallTellsTheFailureOnce(t *testing.T) {
 	t.Parallel()
@@ -533,7 +535,7 @@ func TestStartCheckout_WBKept_ACommitThatDidNotGoToHQIsKept(t *testing.T) {
 }
 
 // witness: internal/tools/start_checkout.go | meta == nil || !meta.IsComplete() { → meta == nil && false {
-// witness: internal/tools/start_checkout.go | "No container was taken. "+files.stay()+" "+next → next
+// witness: internal/tools/start_checkout.go | "No container was taken. "+checkoutStays(files)+" "+next → next
 // witness: internal/hq/checkout.go | return ErrBranchMoved → return err
 // witness: internal/hq/checkout.go | strings.HasPrefix(mode, "160000 ") → strings.HasPrefix(mode, "160001 ")
 func TestStartCheckout_WBStays_ARefusedJoinLeavesTheFiles(t *testing.T) {
@@ -575,21 +577,21 @@ func TestStartCheckout_WBStays_ARefusedJoinLeavesTheFiles(t *testing.T) {
 	refused("the branch moved", "taken", "holds other commits", "a branch name of its own")
 }
 
-// witness: internal/tools/start_checkout.go | !c.mine() || → false ||
-// witness: internal/tools/start_checkout.go | err == nil && !info.IsDir() { → err == nil && !info.IsDir() && false {
+// witness: internal/tools/start_checkout.go | ownCheckout(c) && → true &&
+// witness: internal/tools/start_checkout.go | err == nil && !info.IsDir() → err == nil && !info.IsDir() && false
 func TestStartCheckout_WBMine_OnlyItsConversationTakesACheckoutIn(t *testing.T) {
 	t.Parallel()
-	state, dir := t.TempDir(), t.TempDir()
-	c := startCheckout{Repository: "app", Pools: []string{"sitepool"}, Path: filepath.Join(dir, "app-code"), Serving: "another conversation's"}
+	stateDir, dir := t.TempDir(), t.TempDir()
+	c := leases.Checkout{Repository: "app", Pools: []string{"sitepool"}, Path: filepath.Join(dir, "app-code"), Serving: "another conversation's"}
 	if err := os.Mkdir(c.Path, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	found := func(pools ...string) bool {
 		t.Helper()
-		if err := c.keep(state); err != nil {
+		if err := leases.KeepCheckout(state.At(stateDir), c); err != nil {
 			t.Fatal(err)
 		}
-		_, found := startCheckoutFor(state, pools)
+		_, found := startCheckoutFor(stateDir, pools)
 		return found
 	}
 	if found("sitepool") {

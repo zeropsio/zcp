@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +19,8 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/state"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
@@ -27,15 +28,12 @@ import (
 // reused alias, acquired at acquiredAt, the way an acquire records its own.
 func writeLeaseSession(t *testing.T, stateDir, alias, acquiredAt string, pid int, reused bool) {
 	t.Helper()
-	dir := filepath.Join(stateDir, leaseSessionsDir, alias)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	dir := state.At(stateDir)
+	if _, err := leases.PrepareConversations(dir, alias, acquiredAt); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := json.Marshal(leaseSession{AcquiredAt: acquiredAt, PID: pid, At: acquiredAt, Reused: reused})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, strconv.Itoa(pid)+".json"), raw, 0o600); err != nil {
+	c := leases.Conversation{AcquiredAt: acquiredAt, PID: pid, At: acquiredAt, Reused: reused}
+	if err := leases.RecordConversation(dir, alias, c); err != nil {
 		t.Fatal(err)
 	}
 }

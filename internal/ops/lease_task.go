@@ -2,16 +2,14 @@ package ops
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state"
 	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -98,12 +96,7 @@ func LockHQOpenBranch(ctx context.Context, stateDir, appID, repo, branch string)
 	if stateDir == "" {
 		return nil, fmt.Errorf("lock HQ open: no state directory")
 	}
-	dir := filepath.Join(stateDir, leaseLocksDir)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("create HQ branch lock directory: %w", err)
-	}
-	key := sha256.Sum256([]byte(appID + "\x00" + repo + "\x00" + branch))
-	unlock, err := lockKey(ctx, filepath.Join(dir, fmt.Sprintf("hq-open-%x.lock", key[:16])), "HQ open", nil)
+	unlock, err := leases.HoldHQOpen(ctx, state.At(stateDir), appID, repo, branch)
 	if err != nil {
 		return nil, fmt.Errorf("lock HQ open on %q: %w", branch, err)
 	}

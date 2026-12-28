@@ -11,10 +11,10 @@ import (
 
 // LP-RELEASEDAGAIN: a release of a lease zcp released already is done and says
 // when and why; another call naming it is refused with the same words.
-// witness: internal/ops/lease.go | 	keepEndedLease(stateDir, rec, state) → 	_ = keepEndedLease
+// witness: internal/ops/lease.go | 	keepEndedLease(held, rec, state) → 	_ = keepEndedLease
 // witness: internal/ops/dev_server.go | return nil, noLeaseRecord(p.StateDir, p.Hostname) → return nil, verifyDevServerTarget(ctx, client, projectID, p.Hostname)
 // witness: internal/ops/lease_ended.go | if _, held, err := readLeaseRecord(stateDir, ended.Alias); held || err != nil { → if _, held, err := readLeaseRecord(stateDir, ended.Alias); held && err != nil {
-// witness: internal/ops/lease_ended.go | fmt.Sprintf("%s.%d.json", e.Alias, e.At.UnixNano()) → fmt.Sprintf("%s.%d.json", e.Alias, 0)
+// witness: internal/state/leases/ended.go | fmt.Sprintf("%s.%d.json", e.Alias, e.At.UnixNano()) → fmt.Sprintf("%s.%d.json", e.Alias, 0)
 // witness: internal/ops/lease_ended.go | 			ended.Why = why → 			_ = why
 func TestLeaseRelease_LPReleasedAgain_IsDone(t *testing.T) {
 	t.Parallel()

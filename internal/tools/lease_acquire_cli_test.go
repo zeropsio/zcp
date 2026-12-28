@@ -62,7 +62,7 @@ func TestAcquireLeaseAnswer_WriterCopy_ReportsIdentityAndReuse(t *testing.T) {
 		if json.Unmarshal(raw, &fields) != nil || json.Unmarshal(fields["lease"], &lease) != nil || len(fields) != 2 || len(lease) != 7 {
 			t.Fatalf("unexpected fields in writer answer")
 		}
-		if _, err := os.Stat(filepath.Join(deps.StateDir, leaseSessionsDir)); !errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(deps.StateDir, "lease-sessions")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("CLI acquire created an MCP session directory or could not check it: %v", err)
 		}
 	}

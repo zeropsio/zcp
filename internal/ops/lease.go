@@ -1605,7 +1605,7 @@ func dropLeaseRecord(stateDir string, rec leases.Record, state, note string) (Le
 	if err := held.Remove(); err != nil {
 		return LeaseView{}, fmt.Errorf("remove lease record %s: %w", rec.Alias(), err)
 	}
-	keepEndedLease(stateDir, rec, state)
+	keepEndedLease(held, rec, state)
 	publishMateLeases(stateDir, "release")
 	v.Note = note
 	return v, nil

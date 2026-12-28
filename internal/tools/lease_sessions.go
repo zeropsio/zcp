@@ -1,51 +1,18 @@
 package tools
 
 import (
-	"encoding/json"
+	"cmp"
 	"os"
-	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/state"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
-
-// A lease is bound in Mate to the conversation whose acquire took it; a
-// second conversation acquiring the same branch on the same pool gets it back
-// `reused` and is bound to nothing (docs/spec-mate.md §6.3). A release of the
-// branch on the first conversation's archive would take the lease from under
-// the second, so every acquire inside a Mate records which zcp session — one
-// per MCP server process (docs/spec-work-session.md) — took or reused each
-// lease it answers, and `zcp lease release` refuses a lease another live
-// session reused (docs/spec-workflows.md §8 DP-35). The record is zcp's own,
-// beside the lease's, never the lease's: <stateDir>/lease-sessions/<alias>/
-// <pid>.json, one file per session, so sessions never write one file at once.
-
-// leaseSessionsDir is where zcp records the sessions of each lease, under the
-// state dir.
-const leaseSessionsDir = "lease-sessions"
-
-// leaseSession is one zcp session's acquire of a lease.
-type leaseSession struct {
-	// AcquiredAt is the lease's own acquire time, as zcp's record keeps it:
-	// a session of an earlier lease under the same alias names another.
-	AcquiredAt string `json:"acquiredAt"`
-	PID        int    `json:"pid"`
-	// Start is the process's start time (workflow.CurrentProcessStartTime),
-	// so a recycled PID never reads as the session.
-	Start string `json:"start,omitempty"`
-	// At is when the session's acquire answered.
-	At string `json:"at"`
-	// Reused: the session's acquire returned the lease another acquire took.
-	Reused bool `json:"reused"`
-	// Serving is the conversation's ZCP_SERVING_FILE, which the Mate server
-	// writes before each of its turns; "" outside a Mate's conversation.
-	Serving string `json:"serving,omitempty"`
-}
 
 // takenLeases is what this zcp process — one conversation — took or got back,
 // by alias: the acquire time of the lease its acquire answered. A release by
@@ -75,9 +42,7 @@ func (l *takenLeases) acquiredAt(alias string) string {
 	return l.at[alias]
 }
 
-// recordLeaseSessions records this zcp session against each lease an acquire
-// answered, best-effort: a session already recorded as the lease's acquirer
-// stays one, and records of an earlier lease under an alias go.
+// recordLeaseSessions lets release detect another live conversation sharing a lease.
 func recordLeaseSessions(stateDir string, views []ops.LeaseView) {
 	if stateDir == "" {
 		return
@@ -85,39 +50,18 @@ func recordLeaseSessions(stateDir string, views []ops.LeaseView) {
 	pid := os.Getpid()
 	now := time.Now().UTC().Format(time.RFC3339)
 	serving, _ := os.LookupEnv(servingFileEnv)
+	dir := state.At(stateDir)
 	for _, v := range views {
 		if v.Alias == "" || v.AcquiredAt == "" {
 			continue
 		}
-		dir := filepath.Join(stateDir, leaseSessionsDir, v.Alias)
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+		if ready, _ := leases.PrepareConversations(dir, v.Alias, v.AcquiredAt); !ready {
 			continue
 		}
-		removeLeaseSessions(dir, func(acquiredAt string) bool { return acquiredAt != v.AcquiredAt })
-		s := leaseSession{AcquiredAt: v.AcquiredAt, PID: pid, Start: workflow.CurrentProcessStartTime(), At: now, Reused: v.Reused, Serving: serving}
-		path := filepath.Join(dir, strconv.Itoa(pid)+".json")
-		if kept, ok := readLeaseSession(path); ok && kept.AcquiredAt == v.AcquiredAt && !kept.Reused {
-			s.Reused, s.At = false, kept.At
-		}
-		raw, err := json.Marshal(s)
-		if err != nil {
-			continue
-		}
-		tmp := path + ".tmp"
-		if os.WriteFile(tmp, raw, 0o600) == nil {
-			_ = os.Rename(tmp, path)
-		}
-	}
-}
-
-// removeLeaseSessions removes the records in dir of each lease whose acquire
-// time of says so.
-func removeLeaseSessions(dir string, of func(acquiredAt string) bool) {
-	paths, _ := filepath.Glob(filepath.Join(dir, "*.json"))
-	for _, path := range paths {
-		if s, ok := readLeaseSession(path); ok && of(s.AcquiredAt) {
-			_ = os.Remove(path)
-		}
+		_ = leases.RecordConversation(dir, v.Alias, leases.Conversation{
+			AcquiredAt: v.AcquiredAt, PID: pid, Start: workflow.CurrentProcessStartTime(),
+			At: now, Reused: v.Reused, Serving: serving,
+		})
 	}
 }
 
@@ -149,34 +93,10 @@ func conversationsSilent(stateDir, own string) func(ops.LeaseTargetInfo, time.Ti
 	}
 }
 
-// readLeaseSession reads one session record; false when it cannot be read.
-func readLeaseSession(path string) (leaseSession, bool) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return leaseSession{}, false
-	}
-	var s leaseSession
-	if json.Unmarshal(raw, &s) != nil || s.PID <= 0 {
-		return leaseSession{}, false
-	}
-	return s, true
-}
-
-// readLeaseSessions is every session record of alias, by PID; none when none
-// is kept or the directory cannot be read.
-func readLeaseSessions(stateDir, alias string) []leaseSession {
-	paths, err := filepath.Glob(filepath.Join(stateDir, leaseSessionsDir, alias, "*.json"))
-	if err != nil {
-		return nil
-	}
-	var out []leaseSession
-	for _, path := range paths {
-		if s, ok := readLeaseSession(path); ok {
-			out = append(out, s)
-		}
-	}
-	slices.SortFunc(out, func(a, b leaseSession) int { return a.PID - b.PID })
-	return out
+// readLeaseSessions uses every readable record even if another cannot be read.
+func readLeaseSessions(stateDir, alias string) []leases.Conversation {
+	sessions, _ := leases.Conversations(state.At(cmp.Or(stateDir, ".")), alias)
+	return sessions
 }
 
 // oweTakenLeases records which conversations lost the leases an acquire of
@@ -204,9 +124,7 @@ func takenLeaseWords(stateDir string, held []ops.LeaseView) string {
 	return strings.Join(ops.TellTakenLeases(stateDir, own, held), " ")
 }
 
-// forgetLeaseSessions removes, best-effort, the session records of each lease
-// a release answered gone — released or lost — never of one it left held, nor
-// of a lease acquired since under the same alias.
+// forgetLeaseSessions leaves the conversations of any lease that remains held.
 func forgetLeaseSessions(stateDir string, views []ops.LeaseView) {
 	if stateDir == "" {
 		return
@@ -215,9 +133,7 @@ func forgetLeaseSessions(stateDir string, views []ops.LeaseView) {
 		if v.ReleaseOutcome() == "" {
 			continue
 		}
-		dir := filepath.Join(stateDir, leaseSessionsDir, v.Alias)
-		removeLeaseSessions(dir, func(acquiredAt string) bool { return acquiredAt == v.AcquiredAt })
-		_ = os.Remove(dir) // kept while a record is left in it
+		_ = leases.ForgetConversations(state.At(stateDir), v.Alias, v.AcquiredAt)
 	}
 }
 

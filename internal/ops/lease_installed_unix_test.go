@@ -6,6 +6,9 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/state"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // TestLeaseAcquire_WhileAnotherInstalls_WaitsForNoneAndSaysSo: the lock is a
@@ -20,7 +23,7 @@ func TestLeaseAcquire_WhileAnotherInstalls_WaitsForNoneAndSaysSo(t *testing.T) {
 	}
 	gf.ssh.reset()
 	heldCopySays(gf, leaseNotInstalled, nil)
-	release, err := lockLeaseFileWithin(leaseFinishingLockPath(gf.stateDir, testRepo, "feat", groupHQPool), 0)
+	release, err := leases.TryFinishing(state.At(gf.stateDir), leases.Key{Repo: testRepo, Branch: "feat", Pool: groupHQPool})
 	if err != nil {
 		t.Fatal(err)
 	}
