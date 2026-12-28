@@ -275,7 +275,7 @@ func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope str
 	cut = []string{
 		// A copy with no commit of its own, or a warm clone, holds what the image
 		// left, never the agent's files.
-		"mine=; { [ -f .git/" + leaseWarmStateFile + " ] || ! git rev-parse -q --verify HEAD >/dev/null 2>&1 || mine=1; }",
+		"{ mine=; [ -f .git/" + leaseWarmStateFile + " ] || ! git rev-parse -q --verify HEAD >/dev/null 2>&1 || mine=1; }",
 		settleWarm,
 		"{ [ -d .git ] || git init -q; }",
 		"{ git remote add origin " + q(repo) + " 2>/dev/null || git remote set-url origin " + q(repo) + "; }",
@@ -317,7 +317,7 @@ func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope str
 // keepOwn ends a checkout before it changes a file of an agent's copy when a
 // switch to one of commits would write over a secret file git does not track.
 func keepOwn(commits ...string) string {
-	return "{ [ -z \"$mine\" ] || { own=$(" + git.OwnSecretsRead(commits...) + ") || exit 1; " +
+	return "{ [ -z \"$mine\" ] || { own=$(" + git.OwnSecretsRead("", commits...) + ") || exit 1; " +
 		"[ -z \"$own\" ] || { printf '%s\\n' \"$own\" >&2; exit " + strconv.Itoa(leaseOwnFileExit) + "; }; }; }"
 }
 
@@ -371,17 +371,13 @@ func ownFileRefusal(alias, branch, out string) *platform.PlatformError {
 	files := git.ParseOwnSecrets(out)
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		fmt.Sprintf("Lease %s holds its own %s, and a checkout of branch %s would write another version over it, so zcp stopped before it", alias, strings.Join(files, ", "), branch),
-		moveOwnFiles(alias, files)+", then acquire the same branch again")
+		keepOwnFiles(alias)+", then acquire the same branch again")
 }
 
-// moveOwnFiles is the step that takes files out of the way of a switch in the
-// copy alias, and what is left to do after the switch.
-func moveOwnFiles(alias string, files []string) string {
-	moves := make([]string, 0, len(files))
-	for _, f := range files {
-		moves = append(moves, "mv -n "+shellWord(f)+" "+shellWord("/home/zerops/own-"+strings.ReplaceAll(f, "/", "-")))
-	}
-	return fmt.Sprintf("Move it out of the checkout (`ssh %s \"cd %s && %s\"`; put back afterwards only the values the app needs, in no commit)", alias, LeaseWorkDir, strings.Join(moves, " && "))
+// keepOwnFiles is the step that takes a secret file out of the way of a switch
+// in the copy alias, to where it outlives the copy.
+func keepOwnFiles(alias string) string {
+	return topology.KeepOut(alias) + ". Set the values the app needs with zerops_env"
 }
 
 // leaseUnsetMarker opens the line a checkout answers for each step after the

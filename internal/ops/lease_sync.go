@@ -447,7 +447,7 @@ func leaseSyncMemberCommand(branch string) string {
 		"track() { " + read + " rev-parse -q --verify " + q(branch+"@{upstream}") + " >/dev/null 2>&1 || git -C " + wd + " branch -q --set-upstream-to=" + q("origin/"+branch) + " >/dev/null 2>&1 || :; }",
 		`if [ "$h" = "$t" ]; then track; ` + mark("up-to-date") + `; exit 0; fi`,
 		"if ! " + read + ` merge-base --is-ancestor "$h" "$t"; then ` + mark("own $("+read+` rev-list --count "$t..$h")`) + `; exit 0; fi`,
-		"own=$(cd " + wd + " && " + git.OwnSecretsRead("$t") + ") || exit 1",
+		"own=$(cd " + wd + " && " + git.OwnSecretsRead("$h", "$t") + ") || exit 1",
 		`if [ -n "$own" ]; then printf '%s\n' "$own"; exit 0; fi`,
 		yieldWrittenLocks(wd),
 		`m=$(LC_ALL=C git -C ` + wd + ` merge --ff-only -q "$t" 2>&1); c=$?`,
@@ -506,7 +506,7 @@ func fastForwardMember(ctx context.Context, d LeaseDeps, m *LeaseSyncMember, rep
 	if own := git.ParseOwnSecrets(string(out)); len(own) > 0 {
 		m.Outcome = LeaseSyncLocalChangesInTheWay
 		m.Note = fmt.Sprintf("%s holds its own %s, and branch %s now tracks another version, which would be written over it, so zcp changed nothing there. %s, then sync again: %s",
-			m.Alias, strings.Join(own, ", "), branch, moveOwnFiles(m.Alias, own), again)
+			m.Alias, strings.Join(own, ", "), branch, keepOwnFiles(m.Alias), again)
 		return
 	}
 	switch {

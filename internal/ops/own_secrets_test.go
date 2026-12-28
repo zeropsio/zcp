@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // putOwn writes a file, with its folders, into the checkout at dir.
@@ -23,23 +25,35 @@ func putOwn(t *testing.T, dir, file, body string) {
 // witness: internal/ops/lease_sync.go | `if [ -n "$own" ]; → `if false;
 // witness: internal/ops/git/own_secrets.go | [ \"$(git rev-parse \"$t:$f\")\" != → [ x\"$(git rev-parse \"$t:$f\")\" !=
 // witness: internal/ops/git/own_secrets.go | || continue 2; p=${p%/*} → || :; continue 2; p=${p%/*}
+// witness: internal/ops/lease_sync.go | git.OwnSecretsRead("$h", "$t") → git.OwnSecretsRead("", "$t")
+// witness: internal/ops/git/own_secrets.go | [ -d \"$f\" ] && [ ! → false && [ !
 func TestLeaseSync_LPSyncOwn_AnOwnSecretFileStopsTheFastForward(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct {
 		pushed, own, body string
 		stops             bool
+		removed           bool // git tracked it in both copies until this one took it out
 	}{
-		"another version":                    {pushed: ".env", own: ".env", body: "OWN=1\n", stops: true},
-		"the same version":                   {pushed: ".env", own: ".env", body: "PUSHED=1\n"},
-		"in a folder git reads as a glob":    {pushed: "app/[id]/.env", own: "app/[id]/.env", body: "OWN=1\n", stops: true},
-		"a file where the push has a folder": {pushed: ".env/dev", own: ".env", body: "OWN=1\n", stops: true},
-		"a folder where the push has a file": {pushed: ".env", own: ".env/dev", body: "OWN=1\n", stops: true},
-		"beside the pushed one":              {pushed: "api/.env", own: ".env", body: "OWN=1\n"},
+		"another version":                       {pushed: ".env", own: ".env", body: "OWN=1\n", stops: true},
+		"the same version":                      {pushed: ".env", own: ".env", body: "PUSHED=1\n"},
+		"in a folder git reads as a glob":       {pushed: "app/[id]/.env", own: "app/[id]/.env", body: "OWN=1\n", stops: true},
+		"a file where the push has a folder":    {pushed: ".env/dev", own: ".env", body: "OWN=1\n", stops: true},
+		"a folder where the push has a file":    {pushed: ".env", own: ".env/dev", body: "OWN=1\n", stops: true},
+		"in a folder where the push has a file": {pushed: "config", own: "config/.env", body: "OWN=1\n", stops: true},
+		"beside the pushed one":                 {pushed: "api/.env", own: ".env", body: "OWN=1\n"},
+		"taken out of git, a push beside it":    {pushed: "main.ts", own: ".env", body: "OWN=1\n", removed: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			sc := newSyncClones(t)
 			web, hq := sc.dirs["webpool-7"], sc.dirs["hqpool-3"]
+			if tt.removed {
+				putOwn(t, hq, tt.own, "PUSHED=1\n")
+				gitIn(t, hq, "add", "-f", tt.own)
+				gitIn(t, hq, "commit", "-q", "-m", "tracked")
+				sc.syncFromHQ(t)
+				gitIn(t, web, "rm", "-q", "--cached", tt.own)
+			}
 			putOwn(t, web, tt.own, tt.body)
 			putOwn(t, hq, tt.pushed, "PUSHED=1\n")
 			gitIn(t, hq, "add", "-f", tt.pushed)
@@ -56,7 +70,7 @@ func TestLeaseSync_LPSyncOwn_AnOwnSecretFileStopsTheFastForward(t *testing.T) {
 			if m.Outcome != LeaseSyncLocalChangesInTheWay || sc.head(t, "webpool-7") != sc.mainSHA {
 				t.Errorf("webpool-7 = %+v (HEAD %s), want it left at %s", m, sc.head(t, "webpool-7"), sc.mainSHA)
 			}
-			for _, want := range []string{strings.TrimSuffix(tt.own, "/dev"), "mv -n ", LeaseSyncCall("hqpool-3")} {
+			for _, want := range []string{strings.TrimSuffix(tt.own, "/dev"), topology.KeepOutCommand("webpool-7"), LeaseSyncCall("hqpool-3")} {
 				if !strings.Contains(m.Note, want) {
 					t.Errorf("note %q lacks %q", m.Note, want)
 				}
@@ -94,9 +108,18 @@ func ownEnvOrigin(t *testing.T) (origin string, heads map[string]string) {
 // witness: internal/ops/lease_checkout.go | own := keepOwn( → own := "true "+keepOwn("HEAD")[:0]+keepOwn(
 // witness: internal/ops/lease_checkout.go | 2>&1 || mine=1 → 2>&1 || mine=
 // witness: internal/ops/lease_checkout.go | || ! git rev-parse -q --verify HEAD >/dev/null 2>&1 || mine=1 → || mine=1
+// witness: internal/ops/lease_checkout.go | "{ mine=; [ → "mine=; { [
 func TestLeaseCheckout_LPCheckoutOwn_AnOwnSecretFileStopsTheSwitch(t *testing.T) {
 	t.Parallel()
 	origin, heads := ownEnvOrigin(t)
+	elsewhere := t.TempDir()
+	putOwn(t, elsewhere, "main.ts", "own")
+	gone := exec.CommandContext(t.Context(), "sh", "-c", leaseCheckoutCommand(filepath.Join(elsewhere, "gone"), origin, "one", "", "")) //nolint:gosec // zcp's own command over test paths
+	gone.Dir = elsewhere
+	if out, err := gone.CombinedOutput(); err == nil {
+		t.Errorf("a checkout went on without its work dir: %s", out)
+	}
+	assertLabFiles(t, elsewhere, map[string]string{"main.ts": "own"})
 	combine := leaseRecord{Combine: []leaseStartHead{{Branch: "plain", Head: heads["plain"]}, {Branch: "one", Head: heads["one"]}}}
 	for name, tt := range map[string]struct {
 		branch, from, own string
@@ -134,7 +157,7 @@ func TestLeaseCheckout_LPCheckoutOwn_AnOwnSecretFileStopsTheSwitch(t *testing.T)
 			if exitStatus(err) != leaseOwnFileExit || gitIn(t, work, "for-each-ref", "refs/heads") != "" {
 				t.Errorf("checkout = %v, want exit %d and no branch: %s", err, leaseOwnFileExit, out)
 			}
-			if why := ownFileRefusal("webpool-7", tt.branch, string(out)); !strings.Contains(why.Message, "holds its own .env") || !strings.Contains(why.Suggestion, "mv -n .env ") {
+			if why := ownFileRefusal("webpool-7", tt.branch, string(out)); !strings.Contains(why.Message, "holds its own .env") || !strings.Contains(why.Suggestion, topology.KeepOutCommand("webpool-7")) {
 				t.Errorf("refusal %q does not name the file and the way on (%q)", why.Message, why.Suggestion)
 			}
 		})

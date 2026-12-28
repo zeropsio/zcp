@@ -48,7 +48,7 @@ func BuildMainSyncCommand(workingDir, repoURL string) string {
 			`if [ -z "$old" ] || git merge-base --is-ancestor "$old" "$new"; then exit 0; fi; ` +
 			`if [ "$(git rev-list --count "$old")" = 1 ] && [ "$(git rev-parse "$old^{tree}")" = "$(git hash-object -t tree /dev/null)" ]; then ` +
 			`if [ "$(git symbolic-ref -q HEAD)" != "$ref" ]; then git update-ref "$ref" "$new" "$old" && ` + mark(MainFromSeed+` $new`) + `; exit; fi; ` +
-			`if own=$(` + git.OwnSecretsRead("$new") + `) && [ -z "$own" ] && git checkout -q --detach "$new" 2>/dev/null; then if git update-ref "$ref" "$new" "$old" 2>/dev/null; then git symbolic-ref HEAD "$ref" && ` + mark(MainFromSeed+` $new`) + `; exit; fi; ` +
+			`if own=$(` + git.OwnSecretsRead("HEAD", "$new") + `) && [ -z "$own" ] && git checkout -q --detach "$new" 2>/dev/null; then if git update-ref "$ref" "$new" "$old" 2>/dev/null; then git symbolic-ref HEAD "$ref" && ` + mark(MainFromSeed+` $new`) + `; exit; fi; ` +
 			`git checkout -q ` + shellQuote(baseBranch) + `; exit; fi; ` +
 			mark(MainSeedInTheWay) + `; printf '%s\n' "$own"; exit 0; fi; ` +
 			`if git for-each-ref --contains "$old" --format='%(refname)' | grep -qvx "$ref"; then exit 0; fi; ` +
