@@ -472,12 +472,14 @@ func (d standupDeps) keepBuilt(ctx context.Context, s pooledService, svc *platfo
 // row building with its version and process, then done or failed from the
 // version's status, a failure with its build log's last lines (F5). A zcp
 // build of this commit already in flight is joined. A build Zerops itself
-// failed is made again after each of zeropsFailedWaits while the running
-// version stays the same. Answers whether a build started or was joined.
+// failed is made again after each of zeropsFailedWaits, unless another version
+// went live since the failed one was submitted: that one is kept. A try that
+// Zerops does not answer keeps the failed row. Answers whether a build started
+// or was joined.
 func (d standupDeps) commitDeployOne(ctx context.Context, sp *standupPair, s pooledService, svc *platform.ServiceStack, commit string, rows *standupVerdictRows, progress *standupProgress) bool {
-	before := runningVersionID(*svc)
+	var again *failedBuild
 	for try := 0; ; try++ {
-		started := d.commitDeployOnce(ctx, sp, s, svc, commit, rows, progress)
+		started, over := d.commitDeployOnce(ctx, sp, s, svc, commit, again, rows, progress)
 		if try == len(zeropsFailedWaits) || !rows.failedByZerops(s.host) {
 			return started
 		}
@@ -491,37 +493,48 @@ func (d standupDeps) commitDeployOne(ctx context.Context, sp *standupPair, s poo
 		})
 		select {
 		case <-ctx.Done():
+			rows.set(s.host, func(in *ops.StandupRowInput) { *in = failed })
+			return started
 		case <-time.After(delay):
-			current, err := d.batch.client.GetService(ctx, svc.ID)
-			if err == nil && current != nil {
-				if !current.HasDeployedCode() || runningVersionID(*current) == before {
-					continue
-				}
-				d.keepBuilt(ctx, s, current, rows)
-				return started
-			}
 		}
-		rows.set(s.host, func(in *ops.StandupRowInput) { *in = failed })
-		return started
+		again = &failedBuild{over: over, row: failed}
 	}
+}
+
+// failedBuild is a build Zerops itself failed: the version the service ran
+// when it was submitted, and its row.
+type failedBuild struct {
+	over string
+	row  ops.StandupRowInput
 }
 
 // zeropsFailedWaits are the waits before a build Zerops itself failed is made
 // again.
 var zeropsFailedWaits = []time.Duration{10 * time.Second, time.Minute, 5 * time.Minute}
 
-// commitDeployOnce is one try of commitDeployOne.
-func (d standupDeps) commitDeployOnce(ctx context.Context, sp *standupPair, s pooledService, svc *platform.ServiceStack, commit string, rows *standupVerdictRows, progress *standupProgress) bool {
+// commitDeployOnce is one try of commitDeployOne, again the failed build it
+// repeats, nil on the first. Answers also the version the build replaces.
+func (d standupDeps) commitDeployOnce(ctx context.Context, sp *standupPair, s pooledService, svc *platform.ServiceStack, commit string, again *failedBuild, rows *standupVerdictRows, progress *standupProgress) (bool, string) {
 	progress.say(fmt.Sprintf("building %s at %s into %s", sp.repository, shortCommit(commit), s.host))
 	rows.set(s.host, func(in *ops.StandupRowInput) { in.Commit, in.Class, in.Cause = commit, "", "" })
-	res, err := ops.CommitDeploy(ctx, d.batch.client, d.source, ops.CommitDeployRequest{
-		ServiceID: svc.ID, Hostname: s.host, Setup: s.setup, Repository: sp.repository, Commit: commit,
-	})
-	if err != nil {
+	req := ops.CommitDeployRequest{ServiceID: svc.ID, Hostname: s.host, Setup: s.setup, Repository: sp.repository, Commit: commit}
+	if again != nil {
+		req.Over = &again.over
+	}
+	res, err := ops.CommitDeploy(ctx, d.batch.client, d.source, req)
+	var overtaken *ops.OvertakenError
+	switch {
+	case errors.As(err, &overtaken):
+		d.keepBuilt(ctx, s, overtaken.Running, rows)
+		return true, ""
+	case err != nil && again != nil && !res.BuildRequested && platform.ClassOf(err) == platform.ClassUnreachable:
+		rows.set(s.host, func(in *ops.StandupRowInput) { *in = again.row })
+		return true, again.over
+	case err != nil:
 		rows.set(s.host, func(in *ops.StandupRowInput) {
 			in.Class, in.Cause = classOr(err), fmt.Sprintf("The deploy to %s did not start: %s", s.host, platform.WordsOf(err))
 		})
-		return false
+		return false, ""
 	}
 	if s.kind == mate.RowStage {
 		if err := ops.RecordVersionPages(ctx, d.batch.stateDir, svc.ID, s.setup, res); err != nil {
@@ -533,7 +546,7 @@ func (d standupDeps) commitDeployOnce(ctx context.Context, sp *standupPair, s po
 	})
 	process, settled := d.waitBuild(ctx, s.host, svc.ID, res, rows, progress)
 	if !settled {
-		return true
+		return true, res.Over
 	}
 	version := d.appVersion(ctx, svc.ID, res.AppVersionID)
 	var failureLogs []string
@@ -551,7 +564,7 @@ func (d standupDeps) commitDeployOnce(ctx context.Context, sp *standupPair, s po
 		in.AppVersionStatus = version.Status
 	})
 	if version == nil || !version.Status.Runs() {
-		return true
+		return true, res.Over
 	}
 	if _, _, err := workflow.RecordExternalDeploy(d.batch.stateDir, s.host); err != nil {
 		fmt.Fprintf(os.Stderr, "zcp: stand-up: record the first deploy of %s: %v\n", s.host, err)
@@ -564,7 +577,7 @@ func (d standupDeps) commitDeployOnce(ctx context.Context, sp *standupPair, s po
 			fmt.Fprintf(os.Stderr, "zcp: stand-up: %s's public address: %s\n", s.host, warning)
 		}
 	}
-	return true
+	return true, res.Over
 }
 
 // appVersion is the service's version id, read lag-free; nil when unread.

@@ -24,6 +24,10 @@ type CommitDeployRequest struct {
 	// Preview is whether the service is a change's Preview, which runs in
 	// exactly the containers its setup's note says (SetupContainers).
 	Preview bool
+	// Over is the version a repeated deploy may still replace. If the service
+	// runs another one, nothing is submitted and the error is an OvertakenError;
+	// nil replaces any version.
+	Over *string
 }
 
 // CommitDeployResult is a submitted or joined commit deploy: the app version
@@ -34,6 +38,9 @@ type CommitDeployResult struct {
 	AppVersionID string
 	ProcessID    string
 	Commit       string
+	// Over is the version the service ran when the build was submitted or
+	// joined, empty when it ran no code.
+	Over string
 	// BuildRequested is true once the platform was asked to build and deploy,
 	// even when its answer was lost.
 	BuildRequested bool
@@ -85,7 +92,7 @@ func CommitDeploy(ctx context.Context, client platform.Client, source DeploySour
 		found, decision := commitFlight(processes, req.ServiceID, name, settled)
 		switch decision {
 		case flightJoin:
-			found.Commit = req.Commit
+			found.Commit, found.Over = req.Commit, deployedVersion(service)
 			return found, nil
 		case flightNone:
 			goto submit
@@ -103,15 +110,25 @@ func CommitDeploy(ctx context.Context, client platform.Client, source DeploySour
 				}
 			}
 			settled[found.ProcessID] = true
+			service, err = client.GetService(ctx, req.ServiceID)
+			if err != nil {
+				return CommitDeployResult{}, fmt.Errorf("read deploy target after waiting: %w", err)
+			}
 		}
 	}
 submit:
-	if len(settled) > 0 {
+	if req.Over != nil {
+		// Read once no other build is live: one that ended since the first read
+		// has changed the version.
 		service, err = client.GetService(ctx, req.ServiceID)
 		if err != nil {
-			return CommitDeployResult{}, fmt.Errorf("read deploy target after waiting: %w", err)
+			return CommitDeployResult{}, fmt.Errorf("read the version %s runs: %w", req.Hostname, err)
+		}
+		if now := deployedVersion(service); now != "" && now != *req.Over {
+			return CommitDeployResult{}, &OvertakenError{Running: service}
 		}
 	}
+	over := deployedVersion(service)
 	if err := holdStageMemory(ctx, client, service); err != nil {
 		return CommitDeployResult{}, fmt.Errorf("prepare the stage for deploy: %w", err)
 	}
@@ -120,7 +137,7 @@ submit:
 			return CommitDeployResult{}, err
 		}
 		res, final, err := run.submit(ctx, source, req, name)
-		res.BuildRequested = final
+		res.BuildRequested, res.Over = final, over
 		if err == nil {
 			_ = run.removeCutUploads(ctx, res.AppVersionID) // the next run removes what this one could not
 			return res, nil
@@ -132,6 +149,24 @@ submit:
 			return res, err
 		}
 	}
+}
+
+// OvertakenError is a repeated commit deploy that submitted nothing, because
+// the service now runs another version than CommitDeployRequest.Over.
+type OvertakenError struct {
+	Running *platform.ServiceStack
+}
+
+func (e *OvertakenError) Error() string {
+	return fmt.Sprintf("%s now runs version %s, which this deploy may not replace", e.Running.Name, deployedVersion(e.Running))
+}
+
+// deployedVersion is the version whose code the service runs, "" without one.
+func deployedVersion(service *platform.ServiceStack) string {
+	if !service.HasDeployedCode() {
+		return ""
+	}
+	return service.ActiveAppVersion.ID
 }
 
 // AppVersionName is the name of the app version a commit deploy creates:

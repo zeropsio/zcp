@@ -113,7 +113,10 @@ func TestStandupBuild_ZFRetry_IsMadeAgainThreeTimes(t *testing.T) {
 			stage.ProjectID = "project"
 			client.service = stage.ID
 			client.Mock = platform.NewMock().WithProject(&platform.Project{ID: "project"}).
-				WithServices([]platform.ServiceStack{stage}).WithService(&stage)
+				WithServices([]platform.ServiceStack{stage}).WithService(&stage).WithPushes(make(chan struct{}))
+			if client.before != nil {
+				client.before(client.Mock)
+			}
 			if client.duringWait != nil {
 				time.AfterFunc(5*time.Second, func() { client.duringWait(client.Mock) })
 			}
@@ -139,8 +142,30 @@ func TestStandupBuild_ZFRetry_IsMadeAgainThreeTimes(t *testing.T) {
 		return row
 	}
 
+	newer := strings.Repeat("d", 40)
+	other := func(mock *platform.Mock, status string) {
+		build := platform.Process{ID: "other", ActionName: "stack.build", Status: status, ServiceStacks: []platform.ServiceStackRef{{ID: "apistage-id"}},
+			AppVersion: &platform.ProcessAppVersion{ID: "v-new", Name: ops.AppVersionName(newer)}}
+		mock.WithProcess(&build).WithProjectProcesses([]platform.Process{build})
+	}
+	goLive := func(mock *platform.Mock) {
+		stage := runsTestService("apistage", 3000, "v-new")
+		stage.ProjectID = "project"
+		name := ops.AppVersionName(newer)
+		stage.ActiveAppVersion.Name = &name
+		mock.WithService(&stage).WithServices([]platform.ServiceStack{stage})
+	}
+	keepsNewer := func(t *testing.T, duringWait func(*platform.Mock)) {
+		t.Helper()
+		row := run(t, &standupFailingBuilds{code: "500", duringWait: duringWait}, nil)
+		if row.State != mate.RowDone || row.AppVersionID != "v-new" || row.Commit != newer || row.ProcessID != "" {
+			t.Errorf("the row ended %+v, want the newer version without the failed process", row)
+		}
+	}
+
 	// witness: internal/ops/process.go | ZeropsFailed: ZeropsFailed(*p), → ZeropsFailed: false,
 	t.Run("Zerops' own error", func(t *testing.T) {
+		t.Parallel()
 		row := run(t, &standupFailingBuilds{code: "500", loseSecondRead: true}, []time.Duration{10 * time.Second, time.Minute, 5 * time.Minute})
 		if row.State != mate.RowFailed || row.ProcessID != "proc-4" || row.Cause != cause {
 			t.Errorf("the row ended %+v, want Zerops' failure on the fourth build", row)
@@ -149,29 +174,46 @@ func TestStandupBuild_ZFRetry_IsMadeAgainThreeTimes(t *testing.T) {
 
 	// witness: internal/tools/standup_pooled.go | res.ProcessID != "" && process.ZeropsFailed → res.ProcessID != "" && ops.ProcessOutcomeOf(process.Status) == ops.ProcessFailed
 	t.Run("the code's error", func(t *testing.T) {
+		t.Parallel()
 		row := run(t, &standupFailingBuilds{code: "commandExec"}, nil)
 		if row.State != mate.RowFailed || row.ProcessID != "proc-1" || row.Cause == cause {
 			t.Errorf("the row ended %+v, want the code's failure on the first build", row)
 		}
 	})
 
-	// witness: internal/tools/standup_pooled.go | runningVersionID(*current) → runningVersionID(*svc)
+	// witness: internal/tools/standup_pooled.go | req.Over = &again.over → _ = again.over
 	t.Run("a newer version goes live during the wait", func(t *testing.T) {
-		newer := strings.Repeat("d", 40)
-		row := run(t, &standupFailingBuilds{code: "500", duringWait: func(mock *platform.Mock) {
-			stage := runsTestService("apistage", 3000, "v-new")
-			stage.ProjectID = "project"
-			name := ops.AppVersionName(newer)
-			stage.ActiveAppVersion.Name = &name
-			mock.WithService(&stage).WithServices([]platform.ServiceStack{stage})
-		}}, nil)
-		if row.State != mate.RowDone || row.AppVersionID != "v-new" || row.Commit != newer || row.ProcessID != "" {
-			t.Errorf("the row ended %+v, want the newer version without the failed process", row)
+		t.Parallel()
+		keepsNewer(t, goLive)
+	})
+
+	// witness: internal/ops/commit_deploy.go | if req.Over != nil { → if req.Over != nil && len(settled) == 0 {
+	t.Run("a newer version is still building when the wait ends", func(t *testing.T) {
+		t.Parallel()
+		keepsNewer(t, func(mock *platform.Mock) {
+			other(mock, platform.ProcessStatusRunning)
+			time.AfterFunc(30*time.Second, func() {
+				goLive(mock)
+				other(mock, platform.ProcessStatusFinished)
+			})
+		})
+	})
+
+	// witness: internal/ops/commit_deploy.go | over := deployedVersion(service) → over := ""
+	t.Run("another version went live before the build was submitted", func(t *testing.T) {
+		t.Parallel()
+		row := run(t, &standupFailingBuilds{code: "500", before: func(mock *platform.Mock) { other(mock, platform.ProcessStatusRunning) }, duringWait: func(mock *platform.Mock) {
+			goLive(mock)
+			other(mock, platform.ProcessStatusFinished)
+		}}, []time.Duration{10 * time.Second, time.Minute, 5 * time.Minute})
+		if row.State != mate.RowFailed || row.ProcessID != "proc-4" || row.Cause != cause {
+			t.Errorf("the row ended %+v, want Zerops' failure on the fourth build", row)
 		}
 	})
 
-	// witness: internal/tools/standup_pooled.go | current, err := d.batch.client.GetService(ctx, svc.ID) → current, err := svc, error(nil)
+	// witness: internal/tools/standup_pooled.go | !res.BuildRequested && platform.ClassOf(err) == platform.ClassUnreachable: → false:
 	t.Run("the service cannot be read after the wait", func(t *testing.T) {
+		t.Parallel()
 		row := run(t, &standupFailingBuilds{code: "500", duringWait: func(mock *platform.Mock) {
 			mock.WithError("GetService", context.DeadlineExceeded)
 		}}, nil)
@@ -186,6 +228,7 @@ type standupFailingBuilds struct {
 	*platform.Mock
 	service, code  string
 	at             []time.Time
+	before         func(*platform.Mock)
 	duringWait     func(*platform.Mock)
 	loseSecondRead bool
 	processReads   int
