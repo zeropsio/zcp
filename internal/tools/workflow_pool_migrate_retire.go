@@ -406,10 +406,17 @@ func writePoolRetireRecord(path string, rec *poolRetireRecord) error {
 		_ = tmp.Close()
 		return fmt.Errorf("save the retire record of %s: %w", rec.Dev, err)
 	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("save the retire record of %s: %w", rec.Dev, err)
+	}
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("save the retire record of %s: %w", rec.Dev, err)
 	}
 	if err := os.Rename(tmp.Name(), path); err != nil {
+		return fmt.Errorf("save the retire record of %s: %w", rec.Dev, err)
+	}
+	if err := ops.SyncPath(filepath.Dir(path)); err != nil {
 		return fmt.Errorf("save the retire record of %s: %w", rec.Dev, err)
 	}
 	return nil

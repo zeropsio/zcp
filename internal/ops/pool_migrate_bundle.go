@@ -513,9 +513,10 @@ func (r *poolMigrateBundleRead) trees() []PoolMigrateBundleTree {
 // --all` of it over SSH stdout alone into a file beside in.Path, verifies the
 // file here — `git bundle verify`, a fetch of every ref into a scratch
 // repository, its refs against the mirror's, fsck — and only then puts it at
-// in.Path (0600). The scratch directory on the dev service is removed
+// in.Path (0600), its bytes and its name synced to disk, since the retire
+// deletes the source next. The scratch directory on the dev service is removed
 // whatever happens. A dev service ssh cannot stream from, a step that fails,
-// or a bundle that does not verify is an error, and no file is left.
+// a bundle that does not verify or a refused sync is an error, and no file is left.
 func BuildPoolMigrateBundle(ctx context.Context, ssh SSHDeployer, in PoolMigrateBundleInput) (*PoolMigrateBundle, error) {
 	streamer, ok := ssh.(SSHStreamer)
 	if !ok {
@@ -559,6 +560,12 @@ func BuildPoolMigrateBundle(ctx context.Context, ssh SSHDeployer, in PoolMigrate
 		_ = os.Remove(part)
 		return nil, fmt.Errorf("bundle of %s: %w", in.Dev, err)
 	}
+	for _, dir := range []string{filepath.Dir(in.Path), filepath.Dir(filepath.Dir(in.Path))} {
+		if err := SyncPath(dir); err != nil {
+			_ = os.Remove(in.Path)
+			return nil, fmt.Errorf("bundle of %s: %w", in.Dev, err)
+		}
+	}
 
 	b := &PoolMigrateBundle{
 		Path: in.Path, SHA256: sum, Bytes: size,
@@ -583,8 +590,22 @@ func BuildPoolMigrateBundle(ctx context.Context, ssh SSHDeployer, in PoolMigrate
 	return b, nil
 }
 
-// streamPoolMigrateBundle streams the mirror's bundle into path (0600) and
-// answers its sha256 and size.
+// SyncPath writes the file or folder at path to disk, so its bytes, or the
+// names in it, survive a power cut.
+func SyncPath(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("sync %s: %w", path, err)
+	}
+	defer f.Close()
+	if err := f.Sync(); err != nil {
+		return fmt.Errorf("sync %s: %w", path, err)
+	}
+	return nil
+}
+
+// streamPoolMigrateBundle streams the mirror's bundle into path (0600), syncs
+// it to disk and answers its sha256 and size.
 func streamPoolMigrateBundle(ctx context.Context, streamer SSHStreamer, dev, work, path string) (string, int64, error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -603,6 +624,9 @@ func streamPoolMigrateBundle(ctx context.Context, streamer SSHStreamer, dev, wor
 	}
 	if closeErr != nil {
 		return "", 0, fmt.Errorf("close %s: %w", path, closeErr)
+	}
+	if err := SyncPath(path); err != nil {
+		return "", 0, err
 	}
 	return hex.EncodeToString(h.Sum(nil)), counter.n, nil
 }
