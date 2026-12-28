@@ -51,6 +51,7 @@ func allReserved(cause string) *platform.SwarmError {
 }
 
 // witness: internal/ops/pool_limits.go | u.read && !v.Unverified && livenessOf(v).previewSeen && releasable(v) → u.read && !v.Unverified
+// witness: internal/ops/pool_full_person.go | holders = append(holders, holder{"this Mate's crew", len(u.crew)}) → _ = holder{}
 func TestLeaseAcquire_LPFull_NamesTheWorkAndOffersOnlySafeRelease(t *testing.T) {
 	t.Parallel()
 	const repo = "https://hq.example.test/git/org/app/code"
@@ -111,17 +112,23 @@ func TestLeaseAcquire_LPFull_NamesTheWorkAndOffersOnlySafeRelease(t *testing.T) 
 			if !errors.As(err, &full) || full.APICode != platform.SwarmReasonAllReserved {
 				t.Fatalf("acquire = %v, want the full pool's refusal", err)
 			}
+			for _, want := range []string{"all 2 of its 2 containers", "Draft #7 “Office hours”", "finn's crew copy", tt.activity} {
+				if !strings.Contains(full.Message, want) {
+					t.Errorf("refusal %q lacks %q", full.Message, want)
+				}
+			}
 			personMessage, personSuggestion := full.PersonWords()
-			for _, message := range []string{full.Message, personMessage} {
-				for _, want := range []string{"all 2 of its 2 containers", "Draft #7 “Office hours”", "finn's crew copy", tt.activity} {
-					if !strings.Contains(message, want) {
-						t.Errorf("refusal %q lacks %q", message, want)
-					}
+			if want := "Draft #7 “Office hours” has one, this Mate's crew one"; !strings.Contains(personMessage, want) {
+				t.Errorf("person's message %q lacks %q", personMessage, want)
+			}
+			for _, banned := range []string{testPoolHost, "finn", "run.ports"} {
+				if strings.Contains(personMessage+" "+personSuggestion, banned) {
+					t.Errorf("person's words %q %q say %q", personMessage, personSuggestion, banned)
 				}
 			}
 			command := "zerops_lease action=release lease=devpool-1"
 			if strings.Contains(full.Suggestion, command) != tt.release ||
-				strings.Contains(personSuggestion, "You can ask your Mate to release the copy for Draft #7") != tt.release {
+				strings.Contains(personSuggestion, "Ask your Mate to give back the copy of Draft #7") != tt.release {
 				t.Errorf("agent suggestion %q, person suggestion %q, want safe release offer=%t", full.Suggestion, personSuggestion, tt.release)
 			}
 			if tt.release && !strings.Contains(full.Suggestion, "With the person's agreement") {
@@ -174,8 +181,8 @@ func TestLeaseAcquire_LPFullVoice_UsesTheRuntimeAudience(t *testing.T) {
 				t.Errorf("tool suggestion = %q, want %q and no %q", full.Suggestion, tc.want, tc.avoid)
 			}
 			_, person := full.PersonWords()
-			if !strings.Contains(person, "Ask your Mate to check the work in a copy") {
-				t.Errorf("person suggestion = %q, want to ask the Mate to check the copy", person)
+			if !strings.Contains(person, "Ask your Mate to give one back") {
+				t.Errorf("person suggestion = %q, want to ask the Mate to give a copy back", person)
 			}
 			t.Logf("tool suggestion: %s", full.Suggestion)
 		})

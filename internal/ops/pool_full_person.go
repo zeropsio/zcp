@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,12 +30,140 @@ type LeasePoolFullError struct {
 
 func (e *LeasePoolFullError) Unwrap() error { return e.PlatformError }
 
-// PersonWords returns the two sentences or sentence pairs the Mate joins at Apply.
+// PersonWords is what a crew's card says of the full pool: who has the copies
+// and what frees one. The agent's words (words) carry the aliases, each copy's
+// activity and unsaved work, and the tools.
 func (e *LeasePoolFullError) PersonWords() (message, suggestion string) {
-	return e.words(false)
+	u := e.usage
+	holders := u.personHolders()
+	switch {
+	case !u.listed:
+		message = "No copy is free"
+		if holders != "" {
+			message += ". As this Mate last recorded, " + holders
+			holders = ""
+		}
+	case u.max == 1 && u.leased == 1:
+		message = "The only copy is taken"
+	case u.max > 0 && u.leased == u.max:
+		message = fmt.Sprintf("All %d copies are taken", u.leased)
+	case u.max > 0:
+		message = fmt.Sprintf("No copy is free: %d of %d are taken", u.leased, u.max)
+	default:
+		message = fmt.Sprintf("No copy is free: %d are taken", u.leased)
+	}
+	if holders != "" {
+		message += ": " + holders
+	}
+	message += "."
+	if e.cause != "" && !e.atMaximum {
+		message += fmt.Sprintf(" Zerops could not add another: “%s”.", e.cause)
+	}
+	if e.capped {
+		message += " " + e.limit.why(e.pool, u.max)
+	}
+
+	room := !e.capped && e.atMaximum && u.max > 0 && u.max < devsup.PoolContainerCeiling
+	more := fmt.Sprintf("make room for more (up to %d)", devsup.PoolContainerCeiling)
+	candidate, canRelease := u.safeReleaseCandidate()
+	switch {
+	case canRelease:
+		suggestion = "Ask your Mate to give back the copy of " + u.nameWork(candidate) + ": nobody uses it and it holds nothing unsaved."
+		if room {
+			suggestion += " Or ask it to " + more + "."
+		}
+	case len(u.yours)+len(u.crew) > 0 && room:
+		suggestion = "Ask your Mate to give one back, or to " + more + "."
+	case len(u.yours)+len(u.crew) > 0:
+		suggestion = "Ask your Mate to give one back."
+	case u.otherHolders() > 0 && room:
+		suggestion = "Ask whoever holds one to give it back, or ask your Mate to " + more + "."
+	case u.otherHolders() > 0:
+		suggestion = "Ask whoever holds one to give it back."
+	case room:
+		suggestion = "Ask your Mate to " + more + "."
+	case len(u.stuck) > 0 && !slices.ContainsFunc(u.stuck, func(c platform.SwarmContainer) bool { return c.LockState != swarmLockDeleting }):
+		suggestion = "Try again in about half a minute."
+	default:
+		suggestion = "Check the pool's containers in Zerops."
+	}
+	switch {
+	case e.capped:
+		suggestion += " " + e.limit.lift()
+	case u.max >= devsup.PoolContainerCeiling:
+		suggestion += fmt.Sprintf(" A pool holds at most %d.", devsup.PoolContainerCeiling)
+	}
+	return message, suggestion
 }
 
-func (e *LeasePoolFullError) words(agent bool) (message, suggestion string) {
+// personHolders says who has the pool's places, "Draft #29 “Menu” has one,
+// this Mate's crew two": each conversation's work by its name, the crew and
+// other holders by count, then the containers no acquire takes.
+func (u poolUsage) personHolders() string {
+	type holder struct {
+		who string
+		n   int
+	}
+	var holders []holder
+	for _, v := range u.yours {
+		name := u.nameWork(v)
+		if i := slices.IndexFunc(holders, func(h holder) bool { return h.who == name }); i >= 0 {
+			holders[i].n++
+			continue
+		}
+		holders = append(holders, holder{name, 1})
+	}
+	if len(u.crew) > 0 {
+		holders = append(holders, holder{"this Mate's crew", len(u.crew)})
+	}
+	if others := u.otherHolders(); others > 0 {
+		holders = append(holders, holder{"someone else", others})
+	}
+	said := make([]string, 0, len(holders)+2)
+	for i, h := range holders {
+		verb := " "
+		if i == 0 {
+			verb = " has "
+		}
+		said = append(said, h.who+verb+spelled(h.n))
+	}
+	var removing, failed int
+	for _, c := range u.stuck {
+		if c.LockState == swarmLockDeleting {
+			removing++
+		} else {
+			failed++
+		}
+	}
+	if removing > 0 {
+		said = append(said, spelled(removing)+" "+plural(removing, "is", "are")+" being removed")
+	}
+	if failed > 0 {
+		said = append(said, spelled(failed)+" failed and still "+plural(failed, "takes a place", "take places"))
+	}
+	return strings.Join(said, ", ")
+}
+
+var smallCounts = [...]string{"one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"}
+
+// spelled writes a small count as a word.
+func spelled(n int) string {
+	if n >= 1 && n <= len(smallCounts) {
+		return smallCounts[n-1]
+	}
+	return strconv.Itoa(n)
+}
+
+func plural(n int, one, more string) string {
+	if n == 1 {
+		return one
+	}
+	return more
+}
+
+// words is the refusal as the agent reads it: the aliases, each copy's
+// activity and unsaved work, and the calls that free a place.
+func (e *LeasePoolFullError) words() (message, suggestion string) {
 	u := e.usage
 	message = "The pool " + e.pool + " is full"
 	if e.cause != "" && !e.atMaximum {
@@ -52,7 +181,7 @@ func (e *LeasePoolFullError) words(agent bool) (message, suggestion string) {
 			message += ": " + takenContainers(u.leased)
 		}
 	}
-	if places := u.personPlaces(e.pool); len(places) > 0 {
+	if places := u.heldPlaces(e.pool); len(places) > 0 {
 		if !u.listed {
 			message += " — this Mate last recorded "
 		} else {
@@ -69,36 +198,25 @@ func (e *LeasePoolFullError) words(agent bool) (message, suggestion string) {
 	}
 
 	candidate, canRelease := u.safeReleaseCandidate()
-	var agentSuggestion string
 	switch {
 	case canRelease:
 		name := u.nameWork(candidate)
-		suggestion = "You can ask your Mate to release the copy for " + name + " if you no longer need it."
-		agentSuggestion = fmt.Sprintf("Offer to release the copy for %s. With the person's agreement, use %s.", name, leaseReleaseCallOf(candidate.Alias, candidate.Branch))
+		suggestion = fmt.Sprintf("Offer to release the copy for %s. With the person's agreement, use %s.", name, leaseReleaseCallOf(candidate.Alias, candidate.Branch))
 	case u.read && len(u.yours) > 0:
-		suggestion = "Keep the work in its copy. Save and push any changes before asking your Mate to release a copy you no longer need."
-		agentSuggestion = "Tell the person what the checkout check found. Keep each copy until you can confirm its work is saved and pushed and the person agrees to release it."
+		suggestion = "Tell the person what the checkout check found. Keep each copy until you can confirm its work is saved and pushed and the person agrees to release it."
 	case len(u.yours) > 0:
-		suggestion = "Ask your Mate to check the work in a copy before requesting its release."
-		agentSuggestion = "Check the work in your copies with zerops_lease action=status. Ask the person before releasing a copy."
+		suggestion = "Check the work in your copies with zerops_lease action=status. Ask the person before releasing a copy."
 	case len(u.crew) > 0:
-		suggestion = "The crew can return its places when it has finished its work."
-		agentSuggestion = "Tell the person the crew can return its places after finishing its work."
+		suggestion = "Tell the person the crew can return its places after finishing its work."
 	case u.otherHolders() > 0:
-		suggestion = "Ask one of the holders to free a container."
-		agentSuggestion = "Tell the person a holder needs to free a container."
+		suggestion = "Tell the person a holder needs to free a container."
 	case len(u.stuck) > 0:
-		suggestion = "Check the affected containers in Zerops."
-		agentSuggestion = "Check the affected containers with zerops_lease action=status and tell the person which still take a place."
+		suggestion = "Check the affected containers with zerops_lease action=status and tell the person which still take a place."
 	default:
-		suggestion = "Check who holds the containers in Zerops and ask a holder to free one."
-		agentSuggestion = "Use zerops_lease action=status to check who is holding containers, then tell the person a holder must free one."
+		suggestion = "Use zerops_lease action=status to check who is holding containers, then tell the person a holder must free one."
 	}
-	if agent {
-		suggestion = agentSuggestion
-		if held := u.heldByIgnored(); held != "" {
-			suggestion += " " + held + "."
-		}
+	if held := u.heldByIgnored(); held != "" {
+		suggestion += " " + held + "."
 	}
 	switch {
 	case e.capped:
@@ -106,12 +224,7 @@ func (e *LeasePoolFullError) words(agent bool) (message, suggestion string) {
 	case u.max >= devsup.PoolContainerCeiling:
 		suggestion += fmt.Sprintf(" Raising the pool's maximum will not help: %d is the most a pool holds.", devsup.PoolContainerCeiling)
 	case e.atMaximum && u.max > 0:
-		if agent {
-			suggestion += " Tell the person they can also"
-		} else {
-			suggestion += " Or"
-		}
-		suggestion += fmt.Sprintf(" raise the pool's maximum containers in Zerops (up to %d). Each new container needs its preview port declared in the pool's run.ports first.", devsup.PoolContainerCeiling)
+		suggestion += fmt.Sprintf(" Tell the person they can also raise the pool's maximum containers in Zerops (up to %d). Each new container needs its preview port declared in the pool's run.ports first.", devsup.PoolContainerCeiling)
 	}
 	return message, suggestion
 }
@@ -132,7 +245,7 @@ func takenContainers(n int) string {
 	return fmt.Sprintf("%d containers are taken", n)
 }
 
-func (u poolUsage) personPlaces(pool string) []string {
+func (u poolUsage) heldPlaces(pool string) []string {
 	var places []string
 	conversations := make([]string, 0, len(u.yours))
 	for _, v := range u.yours {

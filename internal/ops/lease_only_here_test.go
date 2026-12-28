@@ -72,7 +72,9 @@ func TestLeaseStatus_LPOnlyHere_NamesWhatNoBranchHolds(t *testing.T) {
 			if !errors.As(err, &full) {
 				t.Fatalf("acquire = %v, want the full pool's refusal", err)
 			}
-			message, suggestion := full.PersonWords()
+			if message, suggestion := full.PersonWords(); strings.Contains(message+suggestion, "git ignores") {
+				t.Errorf("the person's refusal %q %q names what git ignores", message, suggestion)
+			}
 			guard := parseUnsavedWork(strings.Join(tt.here, "\n"))
 			if guard.any() != (tt.guard != nil) {
 				t.Errorf("the guard holds the copy: %v, want %v", guard.any(), tt.guard != nil)
@@ -87,7 +89,7 @@ func TestLeaseStatus_LPOnlyHere_NamesWhatNoBranchHolds(t *testing.T) {
 				want     []string
 			}{
 				{"status", v.Idle.Next, tt.status}, {"the refusal", full.Message + " " + full.Suggestion, tt.refusal},
-				{"the person's refusal", message + " " + suggestion, tt.refusal}, {"the guard", refused.Message + " " + refused.Suggestion, tt.guard},
+				{"the guard", refused.Message + " " + refused.Suggestion, tt.guard},
 			} {
 				if said.want == nil {
 					continue

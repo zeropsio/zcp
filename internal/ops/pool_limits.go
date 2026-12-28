@@ -265,7 +265,7 @@ func poolFullRefusal(ctx context.Context, d LeaseDeps, rp *resolvedPool, se *pla
 	limit, capped := readAccountLimit(ctx, d, u, atMaximum)
 	if d.MateEnabled {
 		full := &LeasePoolFullError{pool: pool, usage: u, cause: se.Cause, atMaximum: atMaximum, limit: limit, capped: capped}
-		msg, advice := full.words(true)
+		msg, advice := full.words()
 		full.PlatformError = platform.NewPlatformError(platform.ErrAPIError, msg, advice)
 		full.APICode, full.Cause = se.Reason, se
 		return full
