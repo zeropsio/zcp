@@ -1750,7 +1750,13 @@ func dropLeaseRecord(stateDir string, rec leaseRecord, state, note string) (Leas
 	}
 	// Written first: a kill in between leaves a lease that can be released
 	// again, never an alias whose earlier lease nobody remembers.
-	keepEndedLease(stateDir, rec, state)
+	// A lease already remembered as ended is one whose drop was cut short: it
+	// did not end outside zcp.
+	if ended, ok := endedOnce(stateDir, rec); ok && state == LeaseStateLost {
+		note = ended.words()
+	} else {
+		keepEndedLease(stateDir, rec, state)
+	}
 	path := filepath.Join(leaseDir(stateDir), rec.alias()+".json")
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return LeaseView{}, fmt.Errorf("remove lease record %s: %w", rec.alias(), err)

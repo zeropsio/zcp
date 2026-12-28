@@ -88,6 +88,45 @@ func TestLeaseRelease_LPReleasedAgain_IsDone(t *testing.T) {
 	}
 }
 
+// LP-ENDKEPT: a lease released before its record's removal was cut short is
+// later told as released, by the drop that removes the record too.
+// witness: internal/ops/lease.go | ok && state == LeaseStateLost { → ok && false {
+func TestLeaseDrop_LPEndkept_ACutReleaseStaysARelease(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	rec := leaseRecord{PoolHostname: "devpool", StableNumber: 3, ContainerHostname: "node-id-3.runtime.devpool.zerops", Branch: "feature", AcquiredAt: "2026-12-01T10:00:00Z"}
+	if err := writeLeaseRecord(stateDir, rec); err != nil {
+		t.Fatal(err)
+	}
+	keepEndedLease(stateDir, rec, LeaseStateReleased)
+
+	view, err := dropLeaseRecord(stateDir, rec, LeaseStateLost, lostDropNote("its container is gone"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(view.Note, "is released already") {
+		t.Errorf("the drop says %q, want the release", view.Note)
+	}
+	if err := noLeaseRecord(stateDir, rec.alias()); !strings.Contains(err.Error(), "is released already") {
+		t.Errorf("a later call is told %q, want the release", err)
+	}
+	if _, held, err := readLeaseRecord(stateDir, rec.alias()); held || err != nil {
+		t.Errorf("the record is still there (%v)", err)
+	}
+
+	next := rec
+	next.AcquiredAt = "2026-12-02T10:00:00Z"
+	if err := writeLeaseRecord(stateDir, next); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dropLeaseRecord(stateDir, next, LeaseStateLost, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := noLeaseRecord(stateDir, rec.alias()); !strings.Contains(err.Error(), "ended outside zcp") {
+		t.Errorf("the next lease of the alias is told %q, want its own end", err)
+	}
+}
+
 // LP-ENDEDFIRST: a drop cut short leaves the lease's end written beside its
 // record: the lease can still be released, and a late release never takes the
 // next lease of its alias.

@@ -127,6 +127,19 @@ func readEndedLease(stateDir, alias string) (endedLease, bool) {
 	return leases[i], true
 }
 
+// endedOnce is rec itself as zcp remembers it ended, which only a drop cut
+// short leaves beside its record.
+func endedOnce(stateDir string, rec leaseRecord) (endedLease, bool) {
+	leases := readEndedLeases(stateDir)
+	i := slices.IndexFunc(leases, func(e endedLease) bool {
+		return e.Alias == rec.alias() && e.AcquiredAt != "" && e.AcquiredAt == rec.AcquiredAt
+	})
+	if i < 0 {
+		return endedLease{}, false
+	}
+	return leases[i], true
+}
+
 // NameLeaseEnd records why zcp itself ended the leases in views, which it
 // released just now.
 func NameLeaseEnd(stateDir string, views []LeaseView, why string) {
