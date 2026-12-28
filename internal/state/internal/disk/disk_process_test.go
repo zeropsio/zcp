@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -55,11 +56,13 @@ func other(does string, d Dir) error {
 		}
 		say()
 	case "hold":
-		if _, err := Take(context.Background(), d, "one.lock", Lock{File: 0o600}); err != nil {
+		release, err := Take(context.Background(), d, "one.lock", Lock{File: 0o600})
+		if err != nil {
 			return err
 		}
 		say()
 		time.Sleep(time.Hour)
+		runtime.KeepAlive(release) // an unreachable lock file is closed, which frees it
 	}
 	return nil
 }
@@ -100,14 +103,24 @@ func kill(t *testing.T, cmd *exec.Cmd) {
 func TestReplace_DKCut_AKilledWriterLeavesAWholeRecord(t *testing.T) {
 	t.Parallel()
 	folder := t.TempDir()
-	for i := range 10 {
+	const wanted, tries = 5, 200
+	inTheMiddle := 0 // a kill before the rename leaves the temporary file
+	for i := 0; i < tries && inTheMiddle < wanted; i++ {
 		cmd := helper(t, "write", folder)
-		time.Sleep(time.Duration(i) * 3 * time.Millisecond)
+		time.Sleep(time.Duration(i%10) * time.Millisecond)
 		kill(t, cmd)
 		got, err := Read(At(folder), "one.json")
 		if err != nil || len(got) != 1<<20 || !bytes.Equal(got, content(got[0])) {
 			t.Fatalf("after kill %d the record has %d bytes (%v), want one whole write", i, len(got), err)
 		}
+		entries, err := List(At(folder), ".")
+		if err != nil {
+			t.Fatal(err)
+		}
+		inTheMiddle = len(entries) - 1
+	}
+	if inTheMiddle < wanted {
+		t.Errorf("%d of %d kills came in the middle of a write, want %d", inTheMiddle, tries, wanted)
 	}
 }
 

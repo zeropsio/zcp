@@ -1,5 +1,5 @@
-// Package disk opens the files of zcp's state folder. Only the stores under
-// internal/state may import it, so nothing else reads or writes that folder.
+// Package disk opens the files of the records under internal/state. Nothing
+// else may import it, so a record is read and written by its own package only.
 package disk
 
 import (
@@ -234,11 +234,12 @@ func place(d Dir, name string, form Form) (string, error) {
 	return path, nil
 }
 
-func openTemp(path string, form Form) (*os.File, error) {
+func openTemp(path string, form Form) (f *os.File, err error) {
 	if form.Temp == "" {
-		return os.OpenFile(path+".tmp", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, form.File)
+		f, err = os.OpenFile(path+".tmp", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, form.File)
+	} else {
+		f, err = os.CreateTemp(filepath.Dir(path), form.Temp)
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), form.Temp)
 	if err != nil {
 		return nil, err
 	}

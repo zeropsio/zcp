@@ -1,6 +1,7 @@
 // Package state is the way to zcp's state folder, .zcp/state: what zcp
 // remembers of a project. Each package below it holds one record and answers
-// every question about it; nobody else opens the folder (docs/spec-architecture.md).
+// every question about it; nobody else opens that record's files
+// (docs/spec-architecture.md).
 package state
 
 import (

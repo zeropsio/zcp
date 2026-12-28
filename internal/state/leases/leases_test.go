@@ -43,11 +43,11 @@ func seed(t *testing.T, folder, name, content string) {
 func TestHeld_LESame_AnEarlierRecordIsWrittenAgainAsItWas(t *testing.T) {
 	t.Parallel()
 	folder, dir := recorded(t)
-	list, err := All(dir)
-	if err != nil || len(list.Unread) != 0 || len(list.Records) != 4 {
-		t.Fatalf("All = %+v, %v, want the four records", list, err)
+	recs, err := All(dir)
+	if err != nil || len(recs) != 4 {
+		t.Fatalf("All = %+v, %v, want the four records", recs, err)
 	}
-	for _, rec := range list.Records {
+	for _, rec := range recs {
 		path := filepath.Join(folder, "leases", rec.Alias()+".json")
 		was, err := os.ReadFile(path)
 		if err != nil {
@@ -60,15 +60,19 @@ func TestHeld_LESame_AnEarlierRecordIsWrittenAgainAsItWas(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		rec.CanDrop = true
 		if err := held.Write(rec); err != nil {
 			t.Fatal(err)
+		}
+		if again, _, err := held.Read(); err != nil || again.CanDrop {
+			t.Errorf("%s read again may be dropped: %v (%v), want what only the call that took it knows left out", rec.Alias(), again.CanDrop, err)
 		}
 		held.Release()
 		if is, err := os.ReadFile(path); err != nil || string(is) != string(was) {
 			t.Errorf("%s written again is %s (%v), want %s", rec.Alias(), is, err, was)
 		}
 	}
-	whole := list.Records[1]
+	whole := recs[1]
 	for field := range reflect.TypeFor[Record]().NumField() {
 		f := reflect.TypeFor[Record]().Field(field)
 		if slices.Contains([]string{"HolderID", "CanDrop", "StartRefused", "Caller", "TakenOverAt"}, f.Name) {
@@ -98,30 +102,38 @@ func TestRead_LEOlder_ARecordWithoutTheLaterFields(t *testing.T) {
 }
 
 // witness: internal/state/leases/leases.go | err = rec.isOf(alias) → err = nil
-// witness: internal/state/leases/leases.go | list.Unread = append(list.Unread, unread) → continue
+// witness: internal/state/leases/leases.go | if (found || err != nil) && !yield(rec, err) { → if found && !yield(rec, err) {
+// witness: internal/state/leases/record.go | case platform.ValidateLeaseAlias(alias) != nil: → case platform.ValidateLeaseAlias(alias) == nil && alias == "":
 func TestAll_LEUnread_ToldWithItsFileAndNeverMissing(t *testing.T) {
 	t.Parallel()
 	folder, dir := recorded(t)
 	seed(t, folder, "devpool-5.json", "{")
 	seed(t, folder, "devpool-6.json", `{"poolHostname":"devpool","containerNumber":7}`)
 	seed(t, folder, "Not_An-Alias.json", "{}")
+	seed(t, folder, "Dev_Pool-8.json", `{"poolHostname":"Dev_Pool","containerNumber":8}`)
 	seed(t, folder, ".lease-123.tmp", "{")
 	if err := os.MkdirAll(filepath.Join(folder, "leases", "pools"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	list, err := All(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	unread := make([]string, 0, len(list.Unread))
-	for _, u := range list.Unread {
-		if u.Err == nil || u.Folder != filepath.Join(folder, "leases") || !strings.Contains(u.Error(), u.Path) {
-			t.Errorf("unread = %+v, want why, and where it lies", u)
+	var unread []string
+	read := 0
+	for _, err := range each(dir) {
+		if err == nil {
+			read++
+			continue
+		}
+		var u *UnreadError
+		if !errors.As(err, &u) || u.Err == nil || u.Folder != filepath.Join(folder, "leases") || !strings.Contains(u.Error(), u.Path) {
+			t.Fatalf("unread = %+v, want why, and where it lies", err)
 		}
 		unread = append(unread, filepath.Base(u.Path))
 	}
-	if want := []string{"Not_An-Alias.json", "devpool-5.json", "devpool-6.json"}; !slices.Equal(unread, want) || len(list.Records) != 4 {
-		t.Errorf("unread %v beside %d records, want %v beside 4", unread, len(list.Records), want)
+	if want := []string{"Dev_Pool-8.json", "Not_An-Alias.json", "devpool-5.json", "devpool-6.json"}; !slices.Equal(unread, want) || read != 4 {
+		t.Errorf("unread %v beside %d records, want %v beside 4", unread, read, want)
+	}
+	recs, err := All(dir)
+	if u := (*UnreadError)(nil); !errors.As(err, &u) || filepath.Base(u.Path) != unread[0] || recs != nil {
+		t.Errorf("All = %v, %v, want the first unread one and no record", recs, err)
 	}
 	for alias, wantUnread := range map[string]bool{"devpool-5": true, "devpool-6": true, "devpool-7": false} {
 		_, found, err := Read(dir, alias)
@@ -129,8 +141,8 @@ func TestAll_LEUnread_ToldWithItsFileAndNeverMissing(t *testing.T) {
 			t.Errorf("Read(%s) = %v, %v, want unread %v", alias, found, err, wantUnread)
 		}
 	}
-	if list, err := All(state.At(filepath.Join(folder, "none"))); err != nil || len(list.Records)+len(list.Unread) != 0 {
-		t.Errorf("a folder never made holds %+v, %v, want nothing", list, err)
+	if recs, err := All(state.At(filepath.Join(folder, "none"))); err != nil || len(recs) != 0 {
+		t.Errorf("a folder never made holds %+v, %v, want nothing", recs, err)
 	}
 }
 
@@ -159,7 +171,8 @@ func TestCards_LECard_NeverTheSecret(t *testing.T) {
 	}
 }
 
-// witness: internal/state/leases/leases.go | if err := rec.isOf(h.alias); err != nil { → if err := rec.isOf(rec.Alias()); err != nil {
+// witness: internal/state/leases/leases.go | errors.Join(h.holds(), rec.isOf(h.alias)) → errors.Join(h.holds(), rec.isOf(rec.Alias()))
+// witness: internal/state/leases/leases.go | if h.release == nil { → if h.alias == "" {
 // witness: internal/state/leases/leases.go | case platform.ValidateLeaseAlias(alias) != nil: → case platform.ValidateLeaseAlias(alias) == nil && alias == "":
 func TestHold_LEOwn_ItsOwnAliasOnly(t *testing.T) {
 	t.Parallel()
@@ -182,6 +195,14 @@ func TestHold_LEOwn_ItsOwnAliasOnly(t *testing.T) {
 		t.Errorf("after the removal Read = %v, %v, want no record", found, err)
 	}
 	held.Release()
+	held.Release()
+	own := Record{PoolHostname: "devpool", ContainerNumber: 1}
+	if _, _, err := held.Read(); err == nil || held.Write(own) == nil || held.Remove() == nil {
+		t.Error("a released hold still reads, writes or removes")
+	}
+	if _, found, err := Read(dir, "devpool-1"); found || err != nil {
+		t.Errorf("after the release devpool-1 = %v, %v, want no record", found, err)
+	}
 	if _, found, err := Read(dir, "devpool-2"); !found || err != nil {
 		t.Errorf("devpool-2 = %v, %v, want it left", found, err)
 	}

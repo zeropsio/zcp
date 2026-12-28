@@ -1,4 +1,4 @@
-// Package leases is what zcp remembers of the dev-pool leases it holds:
+// Package leases is what zcp remembers of the dev-pool leases it holds,
 // .zcp/state/leases/<alias>.json, one file a lease. The orchestrator is the
 // truth for a lease; the record is the only copy of its secret
 // (docs/spec-workflows.md §8 DP-2).
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"iter"
 	"strings"
 	"time"
 
@@ -25,8 +26,8 @@ const (
 	locks  = "locks"
 )
 
-// recordForm: the record holds a secret, and several processes write beside
-// each other's temporary files.
+// recordForm: the record holds a secret, and an older zcp beside this one
+// writes temporary files of its own.
 var recordForm = disk.Form{Dir: 0o700, File: 0o600, Temp: ".lease-*.tmp"}
 
 // recordLock is waited for a bounded time: its holder only reads, writes or
@@ -45,39 +46,41 @@ type UnreadError struct {
 func (e *UnreadError) Error() string { return "read the lease record " + e.Path + ": " + e.Err.Error() }
 func (e *UnreadError) Unwrap() error { return e.Err }
 
-// List is every record by its file's name, and those that tell nothing.
-type List struct {
-	Records []Record
-	Unread  []*UnreadError
+// All is every record by its file's name, or none: it stops at the first one
+// that tells nothing, whose error is an *UnreadError.
+func All(dir state.Dir) ([]Record, error) {
+	var recs []Record
+	for rec, err := range each(dir) {
+		if err != nil {
+			return nil, err
+		}
+		recs = append(recs, rec)
+	}
+	return recs, nil
 }
 
-// All reads every record. One removed between the listing and its read is gone.
-func All(dir state.Dir) (List, error) {
-	var list List
-	entries, err := disk.List(dir, folder)
-	if errors.Is(err, fs.ErrNotExist) {
-		return list, nil
-	}
-	if err != nil {
-		return list, fmt.Errorf("read lease records: %w", err)
-	}
-	for _, e := range entries {
-		alias, isRecord := strings.CutSuffix(e.Name(), suffix)
-		if e.IsDir() || !isRecord {
-			continue
+// each reads the records one by one, by their files' names. One removed between
+// the listing and its read is gone.
+func each(dir state.Dir) iter.Seq2[Record, error] {
+	return func(yield func(Record, error) bool) {
+		entries, err := disk.List(dir, folder)
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				yield(Record{}, fmt.Errorf("read lease records: %w", err))
+			}
+			return
 		}
-		rec, found, err := Read(dir, alias)
-		var unread *UnreadError
-		switch {
-		case errors.As(err, &unread):
-			list.Unread = append(list.Unread, unread)
-		case err != nil:
-			return List{}, err
-		case found:
-			list.Records = append(list.Records, rec)
+		for _, e := range entries {
+			alias, isRecord := strings.CutSuffix(e.Name(), suffix)
+			if e.IsDir() || !isRecord {
+				continue
+			}
+			rec, found, err := Read(dir, alias)
+			if (found || err != nil) && !yield(rec, err) {
+				return
+			}
 		}
 	}
-	return list, nil
 }
 
 // Card is what a record tells anyone: every field but the secret, so an answer
@@ -95,12 +98,11 @@ type Card struct {
 // Cards are the leases zcp's records tell of. A record that tells nothing, or
 // the folder unread, tells of no lease: for the one who may not skip it, All.
 func Cards(dir state.Dir) []Card {
-	list, err := All(dir)
-	if err != nil {
-		return nil
-	}
-	cards := make([]Card, 0, len(list.Records))
-	for _, r := range list.Records {
+	var cards []Card
+	for r, err := range each(dir) {
+		if err != nil {
+			continue
+		}
 		card := Card{
 			Alias: r.Alias(), Pool: r.PoolHostname, ContainerHostname: r.ContainerHostname, Branch: r.Branch, Repo: r.Repo,
 			HQ: r.HQ, Task: r.Task, Start: r.Start, AcquiredAt: r.AcquiredAt,
@@ -139,7 +141,7 @@ func Read(dir state.Dir, alias string) (Record, bool, error) {
 type Held struct {
 	dir     state.Dir
 	alias   string
-	release func()
+	release func() // nil once released
 }
 
 // Hold waits for alias's record at most ten seconds. The caller releases it.
@@ -154,15 +156,32 @@ func Hold(dir state.Dir, alias string) (*Held, error) {
 	return &Held{dir: dir, alias: alias, release: release}, nil
 }
 
-// Release lets the next one hold the record.
-func (h *Held) Release() { h.release() }
+// Release lets the next one hold the record; this hold does nothing any more.
+func (h *Held) Release() {
+	if h.release != nil {
+		h.release()
+		h.release = nil
+	}
+}
+
+func (h *Held) holds() error {
+	if h.release == nil {
+		return fmt.Errorf("the record of %s is no longer held", h.alias)
+	}
+	return nil
+}
 
 // Read is the record, false when there is none.
-func (h *Held) Read() (Record, bool, error) { return Read(h.dir, h.alias) }
+func (h *Held) Read() (Record, bool, error) {
+	if err := h.holds(); err != nil {
+		return Record{}, false, err
+	}
+	return Read(h.dir, h.alias)
+}
 
 // Write puts rec in the record's place.
 func (h *Held) Write(rec Record) error {
-	if err := rec.isOf(h.alias); err != nil {
+	if err := errors.Join(h.holds(), rec.isOf(h.alias)); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(rec, "", "  ")
@@ -174,6 +193,9 @@ func (h *Held) Write(rec Record) error {
 
 // Remove takes the record away; one already gone is no error.
 func (h *Held) Remove() error {
+	if err := h.holds(); err != nil {
+		return err
+	}
 	if err := disk.Remove(h.dir, recordFile(h.alias)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}

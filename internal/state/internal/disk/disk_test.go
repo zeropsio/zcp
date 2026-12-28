@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"testing"
 	"testing/synctest"
@@ -68,6 +69,22 @@ func TestDir_DKInside_ANameOutOfTheFolderIsRefused(t *testing.T) {
 	}
 }
 
+func leftOver(t *testing.T, d Dir, name string) {
+	t.Helper()
+	if err := errors.Join(Folder(d, path.Dir(name), 0o700), os.WriteFile(Path(d, name), []byte("half of a longer record"), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func mkdir(t *testing.T, mode fs.FileMode) string {
+	t.Helper()
+	made := filepath.Join(t.TempDir(), "beside")
+	if err := os.Mkdir(made, mode); err != nil {
+		t.Fatal(err)
+	}
+	return made
+}
+
 // witness: internal/state/internal/disk/disk.go | f.Chmod(form.File) → f.Chmod(0o600)
 // witness: internal/state/internal/disk/disk.go | os.MkdirAll(filepath.Dir(path), form.Dir) → os.MkdirAll(filepath.Dir(path), 0o755)
 func TestReplace_DKForm_TheRecordItsFolderAndNothingElse(t *testing.T) {
@@ -78,6 +95,9 @@ func TestReplace_DKForm_TheRecordItsFolderAndNothingElse(t *testing.T) {
 		{Dir: 0o700, File: 0o600},
 	} {
 		d := At(t.TempDir())
+		if form.Temp == "" { // a writer killed under the lock left it, open to all
+			leftOver(t, d, "recs/one.json.tmp")
+		}
 		for _, data := range []string{"a long first record", "short"} {
 			if err := Replace(d, "recs/one.json", []byte(data), form); err != nil {
 				t.Fatal(err)
@@ -90,7 +110,12 @@ func TestReplace_DKForm_TheRecordItsFolderAndNothingElse(t *testing.T) {
 		if err != nil || len(entries) != 1 || entries[0].Name() != "one.json" {
 			t.Errorf("%+v leaves %v (%v), want the record alone", form, entries, err)
 		}
-		for name, want := range map[string]fs.FileMode{"recs": form.Dir, "recs/one.json": form.File} {
+		// The umask takes its part of a folder's mode, never of the record's.
+		beside, err := os.Stat(mkdir(t, form.Dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, want := range map[string]fs.FileMode{"recs": beside.Mode().Perm(), "recs/one.json": form.File} {
 			if info, err := Info(d, name); err != nil || info.Mode().Perm() != want {
 				t.Errorf("%s has %v (%v), want %v", name, info.Mode().Perm(), err, want)
 			}

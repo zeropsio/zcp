@@ -11,9 +11,9 @@ import (
 )
 
 // Record is zcp's own record of a lease it holds. It carries the secret and
-// what zcp needs to find its own leases again, and nothing that changes while
-// the lease is held: whether it is parked is the orchestrator's, whether its
-// checkout finished the container's, its dev servers its supervisor's. The
+// what zcp needs to find its own leases again, and nothing another one knows
+// better: whether it is parked is the orchestrator's, whether its checkout
+// finished the container's, its dev servers its supervisor's. The
 // container's hostname and stable number, the base a branch was cut from,
 // AcquiredAt and the pool's service id are kept because the orchestrator cannot
 // give them back. Fields only an older record has (parked, checkoutPending,

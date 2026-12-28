@@ -1091,14 +1091,11 @@ func writeHeldLeaseRecord(stateDir string, held *leases.Held, rec leases.Record)
 // readLeaseRecords reads every lease record, or none: a record that tells
 // nothing holds the only copy of its lease, so it is an error, never skipped.
 func readLeaseRecords(stateDir string) ([]leases.Record, error) {
-	list, err := leases.All(state.At(stateDir))
-	if err != nil {
-		return nil, err
+	recs, err := leases.All(state.At(stateDir))
+	if unread := (*leases.UnreadError)(nil); errors.As(err, &unread) {
+		return nil, unreadLeaseRecord(unread)
 	}
-	if len(list.Unread) > 0 {
-		return nil, unreadLeaseRecord(list.Unread[0])
-	}
-	return list.Records, nil
+	return recs, err
 }
 
 // unreadLeaseRecord is the failed read of a lease record. No answer tells the
