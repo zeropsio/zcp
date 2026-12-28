@@ -171,7 +171,10 @@ func TestLeaseCheckout_LPResumeStash_AStashIsTheAgentsWork(t *testing.T) {
 }
 
 // witness: internal/ops/lease_checkout.go | unsetOnFail(leaseIgnoreCommand(), → unsetOnFail("true",
-// witness: internal/hq/checkout.go | strings.TrimSuffix(glob, "/**")) → strings.TrimSuffix(glob, "env"))
+// witness: internal/hq/checkout.go | []string{topology.InstalledIgnore}, topology.EnvFiles...) → []string{topology.InstalledIgnore}, topology.EnvFiles[:1]...)
+// witness: internal/ops/lease_checkout.go | git.KeyHookCommand() → "true"+git.KeyHookCommand()[:0]
+// witness: internal/ops/git/secret_rule.go | secretHook(false) → secretHook(true)
+// witness: internal/ops/git/secret_rule.go | keyHookMark = "# zcp-lease " → keyHookMark = "# zcp "
 func TestLeaseCheckout_LPSecret_AddAllTakesNoSecretFile(t *testing.T) {
 	t.Parallel()
 	origin, _, _ := originWithBranches(t)
@@ -226,7 +229,26 @@ func TestLeaseCheckout_LPSecret_AddAllTakesNoSecretFile(t *testing.T) {
 	if err := os.Remove(filepath.Join(held, ".git", "info", "exclude")); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Remove(filepath.Join(held, ".git", "hooks", "pre-commit")); err != nil {
+		t.Fatal(err)
+	}
 	resume(held, "held")
 	fill(held)
 	staged(held, ".env.example api/main.ts")
+
+	write(held, "api/server.key", "x")
+	write(held, "api/web.pem", keyFile)
+	write(held, "api/ca.pem", certificateFile)
+	gitIn(t, held, "add", "-A")
+	if said, made := commitIn(t, held); !made || !strings.Contains(said, "api/server.key (a private key), api/web.pem (a private key)") {
+		t.Errorf("made = %v, says %q, want a commit without the keys", made, said)
+	}
+	if got := strings.Join(strings.Fields(gitIn(t, held, "diff", "--name-only", "HEAD~1", "HEAD")), " "); got != ".env.example api/ca.pem api/main.ts" {
+		t.Errorf("the commit took %q", got)
+	}
+	run(GitEnsureRepoHeadCommand(held)) // as each deploy from the copy does
+	gitIn(t, held, "add", "-f", ".env")
+	if said, made := commitIn(t, held); !made {
+		t.Errorf("after a deploy an env file added on purpose gets no commit: %s", said)
+	}
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/deployend"
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -408,8 +409,7 @@ func committedCodeCheckCmd(workingDir string) string {
 // surfaced — this feeds dirtyTreeWarning. Optional locks off: a plain status
 // refreshes and rewrites the checkout's index (DM-7).
 func gitStatusPorcelainCmd(workingDir string) string {
-	qwd := ops.ShellQuote(workingDir)
-	return fmt.Sprintf(`GIT_OPTIONAL_LOCKS=0 git -C %s status --porcelain 2>/dev/null | head -20`, qwd)
+	return git.UncommittedCommand(ops.ShellQuote(workingDir)) + " 2>/dev/null | head -20"
 }
 
 // dirtyTreeWarning builds the "uncommitted changes were NOT pushed" warning

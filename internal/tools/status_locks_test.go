@@ -14,7 +14,7 @@ import (
 
 // optionalLocksOffStatus is a `git status` that cannot refresh and rewrite
 // the checkout's index.
-var optionalLocksOffStatus = regexp.MustCompile(`GIT_OPTIONAL_LOCKS=0 git(?: -C '[^']*')? status --porcelain`)
+var optionalLocksOffStatus = regexp.MustCompile(`GIT_OPTIONAL_LOCKS=0 git(?: -C '[^']*')?(?: -c [^ ]+)? status --porcelain`)
 
 func TestToolStatusProbes_RunWithOptionalLocksOff(t *testing.T) {
 	t.Parallel()

@@ -2,9 +2,11 @@
 package ops
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/auth"
+	"github.com/zeropsio/zcp/internal/ops/git"
 )
 
 func containsSubstring(s, sub string) bool {
@@ -107,8 +109,9 @@ func TestBuildSSHCommand_GitGuard(t *testing.T) {
 					t.Errorf("command missing %q\ngot: %s", part, cmd)
 				}
 			}
+			outside := strings.Replace(cmd, git.SecretHookCommand(), "", 1)
 			for _, absent := range tt.wantAbsent {
-				if contains(cmd, absent) {
+				if contains(outside, absent) {
 					t.Errorf("command should NOT contain %q\ngot: %s", absent, cmd)
 				}
 			}
@@ -138,8 +141,9 @@ func TestBuildSSHCommand_NoAutoCommit_HeadGuardPresent(t *testing.T) {
 
 	cmd := buildSSHCommand("svc-1", "/var/www", "", false, "", "/tmp/zcp-push-test")
 
+	deploys := strings.Replace(cmd, git.SecretHookCommand(), "", 1) // its words name `git commit`
 	for _, forbidden := range []string{"git add -A", "git add ", "-m 'deploy'", "git commit"} {
-		if contains(cmd, forbidden) {
+		if contains(deploys, forbidden) {
 			t.Errorf("command must NOT contain %q — direct deploy never commits\ngot: %s", forbidden, cmd)
 		}
 	}
@@ -162,9 +166,10 @@ func TestBuildSSHCommand_PreservesRemoteAndGitignore(t *testing.T) {
 
 	cmd := buildSSHCommand("svc-1", "/var/www", "", false, "", "/tmp/zcp-push-test")
 
+	outside := strings.Replace(cmd, git.SecretHookCommand(), "", 1) // its words name .gitignore
 	unwanted := []string{"git remote", ".gitignore"}
 	for _, s := range unwanted {
-		if contains(cmd, s) {
+		if contains(outside, s) {
 			t.Errorf("command must NOT contain %q\ngot: %s", s, cmd)
 		}
 	}

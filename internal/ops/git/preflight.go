@@ -57,6 +57,8 @@ type SelfDeployPreflight struct {
 	// .gitmodules can exist independently of whether HEAD resolves.
 	GitIsFile     bool
 	HasSubmodules bool
+	// HasCrew: a Mate crew's copies stand in .crew/.
+	HasCrew bool
 
 	HasRepo bool
 	SHA     string
@@ -73,6 +75,7 @@ type SelfDeployPreflight struct {
 // line so a partial/unusual repo state degrades to "field absent" instead
 // of corrupting a fixed-column parse.
 const selfDeployPreflightScript = `if [ -f .git ]; then echo 'ZCP:GITFILE:1'; else echo 'ZCP:GITFILE:0'; fi
+if [ -d .crew ]; then echo 'ZCP:CREW:1'; fi
 if [ -f .gitmodules ]; then echo 'ZCP:SUBMODULES:1'; else echo 'ZCP:SUBMODULES:0'; fi
 HEAD_SHA=$(git rev-parse --verify HEAD 2>/dev/null)
 if [ -z "$HEAD_SHA" ]; then
@@ -123,6 +126,8 @@ func parseSelfDeployPreflight(out string) SelfDeployPreflight {
 			p.GitIsFile = val == "1"
 		case "SUBMODULES":
 			p.HasSubmodules = val == "1"
+		case "CREW":
+			p.HasCrew = val == "1"
 		case "HASREPO":
 			p.HasRepo = val == "1"
 		case "SHA":

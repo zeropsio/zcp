@@ -2,6 +2,8 @@ package ops
 
 import (
 	"fmt"
+
+	"github.com/zeropsio/zcp/internal/ops/git"
 )
 
 // gitIdentityEnsureFragment returns the shell fragment that sets
@@ -77,12 +79,13 @@ func gitHeadEnsureFragment() string {
 // safety-net (deploy), BuildGitOriginSyncCommand and
 // BuildGitReconstructCommand (git-push-setup), and git-push-setup's
 // pre-probe ensure all compose from this same function so the guarantees
-// can never drift out of step with each other. zcp never seeds
-// `.git/info/exclude` or authors a `.gitignore` — that's the agent's job,
-// guided (docs/spec-workflows.md §12.6, GF-2).
+// can never drift out of step with each other. It also writes the hook that
+// leaves new secret files out of a commit (git.SecretHookCommand); the
+// `.gitignore` is the agent's (docs/spec-workflows.md §12.6, GF-2).
 func GitEnsureRepoHeadCommand(workingDir string) string {
-	return fmt.Sprintf("cd %s && (test -d .git || git init -q -b main) && %s && %s",
-		shellQuote(workingDir), gitIdentityEnsureFragment(), gitHeadEnsureFragment())
+	return fmt.Sprintf("cd %s && (test -d .git || git init -q -b main) && %s && %s && { %s || echo %s >&2; }",
+		shellQuote(workingDir), gitIdentityEnsureFragment(), gitHeadEnsureFragment(), git.SecretHookCommand(),
+		shellQuote("zcp could not write the hook that keeps a .env and private keys out of commits in "+workingDir))
 }
 
 // Dispatch tokens emitted by BuildGitIdentitySeedCommand — ALWAYS exactly

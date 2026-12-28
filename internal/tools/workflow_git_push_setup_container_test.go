@@ -478,7 +478,7 @@ func TestGitPushSetupContainer_RotationWithToken_MissingGitStillReconstructs(t *
 			if strings.Contains(cmd, "test -d '/var/www/.git'") {
 				return []byte("absent"), nil
 			}
-			if strings.Contains(cmd, "git status --porcelain") {
+			if strings.Contains(cmd, " status --porcelain") {
 				return []byte(""), nil // clean tree after reconstruction
 			}
 			return []byte("ok"), nil

@@ -479,6 +479,36 @@ func TestDevelopStart_AMainThatIsOnlyZcpsSeedTakesHQsMain(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/hq_wiring.go | []string{hqPairSecrets(ctx, sshDeployer, m), hqPairOrigin → []string{hqPairOrigin
+// witness: internal/tools/hq_wiring.go | "Git already tracks "+ → ""+
+func TestDevelopStart_HWSecrets_AServiceThatStandsGetsTheRuleAndHearsWhatItLeaves(t *testing.T) {
+	t.Parallel()
+	lab := newHQLab(t)
+	lab.write(map[string]string{"api/.env": "KEY=1\n", "index.js": "x\n"})
+	lab.commit("the app with its .env")
+	lab.wire()
+	if err := os.RemoveAll(filepath.Join(lab.pair, ".git", "hooks")); err != nil {
+		t.Fatal(err)
+	}
+	lab.write(map[string]string{".env": "KEY=1\n", ".env.production": "KEY=1\n", "index.js": "y\n"})
+
+	text := lab.developStart()
+	if again := lab.developStart(); strings.Contains(again, "Git already tracks") {
+		t.Errorf("the next start says it again:\n%s", again)
+	}
+
+	lab.git("add", "-A")
+	lab.git("commit", "-m", "all of it")
+	if got := lab.git("diff", "--name-only", "HEAD~1", "HEAD"); got != ".env.production\nindex.js" {
+		t.Errorf("the commit took %q, want no .env", got)
+	}
+	for _, want := range []string{"Git already tracks api/.env", "takes the untracked .env.production"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("develop's start does not say %q:\n%s", want, text)
+		}
+	}
+}
+
 // TestDevelopStart_AMainWithCommitsOfItsOwnIsLeftWithItsStepNamed: a `main`
 // carrying commits HQ's does not is never moved — main moves only by a
 // merge, and nothing of the agent's is discarded — and develop's start names

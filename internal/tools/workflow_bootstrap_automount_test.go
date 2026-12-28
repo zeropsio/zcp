@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
@@ -304,7 +305,7 @@ func TestAutoMountTargets_AdoptRoute_EmptyTreeHEAD_Initializes(t *testing.T) {
 	// `git add`, no commit carrying a message, anywhere in the adopt-route
 	// calls against appdev beyond InitServiceGit's own bootstrap marker.
 	for _, c := range ssh.calls {
-		if c.Host == "appdev" && strings.Contains(c.Cmd, "git add") {
+		if c.Host == "appdev" && strings.Contains(strings.Replace(c.Cmd, git.SecretHookCommand(), "", 1), "git add") {
 			t.Errorf("adoption must never stage files: %s", c.Cmd)
 		}
 	}

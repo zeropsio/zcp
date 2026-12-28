@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/sync"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // today and shortRand mirror the unexported core-sync helpers of the
@@ -261,14 +262,25 @@ func PushAppSource(cfg *sync.Config, slug, suffix, appDir string, dryRun bool) (
 	return sync.PushResult{Slug: slug, Status: sync.Created, PRURL: "https://github.com/" + fullRepo}, nil
 }
 
-// stageAppSource stages everything in appDir but installed packages and files
-// that hold secrets, whatever its .gitignore says and whatever was staged.
+// stageAppSource stages everything in appDir but installed packages and new
+// files that hold secrets (topology.NewSecretFiles), whatever its .gitignore
+// says and whatever was staged.
 func stageAppSource(appDir string) error {
 	if err := runGit(appDir, "reset", "-q"); err != nil {
 		return err
 	}
-	return runGit(appDir, "add", "-A", "--", ".", ":(exclude,glob)**/node_modules/**",
-		":(exclude,glob)**/.env", ":(exclude,glob)**/.env.local", ":(exclude,glob)**/.env.*.local")
+	if err := runGit(appDir, "add", "-A", "--", ".", topology.InstalledPathspec("exclude,glob")); err != nil {
+		return err
+	}
+	return topology.UnstageNewSecrets(func(stdin string, args ...string) (string, error) {
+		cmd := exec.Command("git", args...) //nolint:noctx // short-lived, zcp's own words
+		cmd.Dir, cmd.Stdin = appDir, strings.NewReader(stdin)
+		out, err := cmd.Output()
+		if err != nil {
+			return "", fmt.Errorf("git %s: %w", args[0], err)
+		}
+		return string(out), nil
+	})
 }
 
 // runGit runs a git command in the given directory.

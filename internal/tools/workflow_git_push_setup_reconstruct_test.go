@@ -45,7 +45,7 @@ func TestGitPushSetupContainer_ReconstructsMissingGit(t *testing.T) {
 			if strings.Contains(cmd, "test -d '/var/www/.git'") {
 				return []byte("absent"), nil
 			}
-			if strings.Contains(cmd, "git status --porcelain") {
+			if strings.Contains(cmd, " status --porcelain") {
 				return []byte(""), nil // clean tree after reconstruction
 			}
 			return []byte("ok"), nil
@@ -117,7 +117,7 @@ func TestGitPushSetupContainer_Reconstruct_ReportsDivergence(t *testing.T) {
 			if strings.Contains(cmd, "test -d '/var/www/.git'") {
 				return []byte("absent"), nil
 			}
-			if strings.Contains(cmd, "git status --porcelain") {
+			if strings.Contains(cmd, " status --porcelain") {
 				return []byte(" M src/index.ts\n?? dist/bundle.js"), nil
 			}
 			return []byte("ok"), nil

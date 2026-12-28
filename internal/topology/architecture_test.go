@@ -66,7 +66,7 @@ var allowedImports = map[string]internalImports{
 	"workflow":          {imports: "capture content deployend hq httpc knowledge platform runtime schema topology"},
 	"ops":               {imports: "auth content deployend devsup held hq httpc links mate ops/bundle ops/git ops/inventory ops/wiring platform platform/watch preprocess runtime schema topology update", tests: "hq/hqtest ops/devservertest ops/origintest"},
 	"ops/bundle":        {imports: "devsup held ops/wiring platform recipe schema topology", tests: "preprocess"},
-	"ops/git":           {imports: "platform"},
+	"ops/git":           {imports: "platform topology"},
 	"ops/inventory":     {imports: "platform"},
 	"ops/wiring":        {imports: "topology"},
 	"ops/devservertest": {imports: "devsup platform"},
@@ -82,7 +82,7 @@ var allowedImports = map[string]internalImports{
 	// Subsystems composed at few places; who may import them is their own test's (docs/spec-architecture.md).
 	"authoring/analyze":                        {imports: "authoring/recipe"},
 	"authoring/port":                           {imports: "authoring/publish authoring/recipe platform schema sync topology"},
-	"authoring/publish":                        {imports: "authoring/recipe platform sync"},
+	"authoring/publish":                        {imports: "authoring/recipe platform sync topology"},
 	"authoring/recipe":                         {imports: "knowledge schema topology"},
 	"captureinspector":                         {imports: "captureinspector/internal/web"},
 	"captureinspector/internal/projection":     {imports: "capture"},

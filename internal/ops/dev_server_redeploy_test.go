@@ -41,10 +41,10 @@ func (s workDirSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, 
 // witness: internal/ops/dev_server_redeploy.go | !(path in gone)) path = above(path) → !(path in gone)) path = ""
 // witness: internal/ops/dev_server_redeploy.go | path "\"" : substr(path, 2) → path : substr(path, 2)
 // witness: internal/ops/dev_server_redeploy.go | : substr(path, 2) → : path
-// witness: internal/ops/dev_server_redeploy.go | strings.HasPrefix(file, mount) || → strings.HasPrefix(file, mount+"#") ||
+// witness: internal/ops/dev_server_redeploy.go | strings.HasPrefix(file, mount) → strings.HasPrefix(file, mount+"#")
 // witness: internal/ops/dev_server_redeploy.go | volume != "" && strings → strings
 // witness: internal/ops/dev_server_redeploy.go | deployLeavesOut+listCrewFolder → deployLeavesOut
-// witness: internal/ops/dev_server_redeploy.go | crewRunFiles.MatchString(file) → false
+// witness: internal/ops/dev_server_redeploy.go | crewRunFiles.MatchString(strings.TrimPrefix(entry, LeaseWorkDir+"/")) → false
 // witness: internal/ops/dev_server_redeploy.go | [^/]+-[^/]+\.run → [^/]+\.run
 // witness: internal/ops/dev_server_redeploy.go | part == "" || part == "edited" { → part == "" {
 // witness: internal/ops/dev_server_redeploy.go | if (path != "") print → print

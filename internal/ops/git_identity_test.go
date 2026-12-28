@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/ops/git"
 )
 
 // TestGitIdentityEnsureFragment_Shape pins the two load-bearing shell
@@ -68,8 +70,8 @@ func TestGitEnsureRepoHeadCommand_Shape(t *testing.T) {
 		t.Errorf("chain out of order (want cd < init < identity < head): cd=%d init=%d identity=%d head=%d\n%s",
 			cdIdx, initIdx, identityIdx, headIdx, cmd)
 	}
-	if strings.Contains(cmd, "exclude") {
-		t.Errorf("command must NOT seed .git/info/exclude — zcp never authors ignore rules: %s", cmd)
+	if !strings.Contains(cmd, " && { "+git.SecretHookCommand()+" || echo ") || strings.Contains(strings.Replace(cmd, git.SecretHookCommand(), "", 1), ".gitignore") {
+		t.Errorf("command must write zcp's secret rule, without failing on it, and no .gitignore: %s", cmd)
 	}
 }
 

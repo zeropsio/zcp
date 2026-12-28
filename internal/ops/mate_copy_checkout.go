@@ -17,12 +17,12 @@ import (
 const copyLinksMax = 64 << 10
 
 // ReadCopyCheckout reads a copy's checkout at root in one ssh call: its
-// commit, branch and worktree as ReadEditHead reads them, and its file of
+// commit, branch and worktree with every changed file, and its file of
 // pages as the worktree holds it (docs/spec-mate.md §1.0a). The pages' part
 // never fails the read: a file it could not read whole is LinksUnread.
 func ReadCopyCheckout(ctx context.Context, ssh SSHDeployer, alias, root string, at time.Time) (mate.CopyCheckout, string, error) {
 	file := shellQuote(strings.TrimRight(root, "/") + "/.zcp/links.jsonl")
-	script := editHeadScript(root) + " && { if [ -f " + file + " ]; then " +
+	script := editHeadScript(root, leaseGitRead+shellQuote(root)+gitChangedFiles) + " && { if [ -f " + file + " ]; then " +
 		"zcp_links_size=$(wc -c < " + file + ") && printf 'links-size:%s\\n' \"$zcp_links_size\" && " +
 		"if [ \"$zcp_links_size\" -le " + strconv.Itoa(copyLinksMax) + " ]; then base64 -w0 < " + file + " && printf '\\n'; fi; " +
 		"else printf 'links-none\\n'; fi || printf 'links-unread\\n'; }"

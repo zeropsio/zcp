@@ -19,6 +19,7 @@ import (
 	"unicode"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -219,7 +220,8 @@ func leaseCheckoutStartCommand(workDir, repo, branch, base, from, hqURL, tokenSc
 // enters the work dir and takes its flock; cut settles a warm clone, fetches
 // and puts the work dir on the branch — every step that changes work; noWork
 // are the steps after the cut that change none: the git identity, the ignore
-// lines (leaseIgnoreCommand), the credential helpers and the stable number. from is the branch a branch new to
+// lines (leaseIgnoreCommand), the hook for private keys (git.KeyHookCommand),
+// the credential helpers and the stable number. from is the branch a branch new to
 // origin is cut from instead of main when base is no commit id ("" for main).
 // A from origin does not have fails the command naming it (exit
 // leaseFromMissingExit), whatever the branch: nothing is cut from another
@@ -287,7 +289,8 @@ func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope str
 	// A fresh pool container carries no git identity; the agent's first
 	// commit needs one (set-if-absent, never over the image's).
 	noWork = []string{unsetOnFail(gitIdentityEnsureFragment(), "the git identity (user.name, user.email)")}
-	noWork = append(noWork, unsetOnFail(leaseIgnoreCommand(), "the rule that keeps a .env out of commits (.git/info/exclude)"))
+	noWork = append(noWork, unsetOnFail(leaseIgnoreCommand(), "the rule that keeps a .env out of commits (.git/info/exclude)"),
+		unsetOnFail(git.KeyHookCommand(), "the hook that keeps private keys out of commits"))
 	if persist := leaseCredentialHelperConfig(repo, hqURL, tokenScope); persist != "" {
 		noWork = append(noWork, unsetOnFail(persist, "the credential helper git fetches and pushes with"))
 	}
@@ -1449,9 +1452,14 @@ func saveWorkHint(onHQ bool, where string) string {
 
 // ReadEditHead reads the root checkout's actual commit, branch and worktree.
 // An unborn branch has no commit and a detached checkout has no branch; a
-// failed status is not a clean checkout.
+// failed status is not a clean checkout. A new file that no commit takes
+// (git.UncommittedCommand) is no work of it.
 func ReadEditHead(ctx context.Context, ssh SSHDeployer, alias, root string) (string, string, bool, error) {
-	out, err := ssh.ExecSSH(ctx, alias, editHeadScript(root))
+	return readHead(ctx, ssh, alias, editHeadScript(root, git.UncommittedCommand(shellQuote(root))))
+}
+
+func readHead(ctx context.Context, ssh SSHDeployer, alias, script string) (string, string, bool, error) {
+	out, err := ssh.ExecSSH(ctx, alias, script)
 	if err != nil {
 		return "", "", false, fmt.Errorf("read checkout: %w", err)
 	}
@@ -1466,7 +1474,7 @@ func ReadEditHead(ctx context.Context, ssh SSHDeployer, alias, root string) (str
 // still missing, the copy stays.
 func checkoutSettled(ctx context.Context, d LeaseDeps, rec leaseRecord, branch, settled string) (bool, error) {
 	alias := rec.alias()
-	head, checkedOut, dirty, err := ReadEditHead(ctx, d.SSH, alias, LeaseWorkDir)
+	head, checkedOut, dirty, err := readHead(ctx, d.SSH, alias, editHeadScript(LeaseWorkDir, leaseGitRead+shellQuote(LeaseWorkDir)+gitChangedFiles))
 	if err != nil || dirty || checkedOut != branch || head == "" {
 		return false, err
 	}
@@ -1499,14 +1507,15 @@ func settledHoldsScript(root, head, settled string) string {
 // errInvalidEditHead is a checkout's answer that is no head, branch and status.
 var errInvalidEditHead = errors.New("checkout answered an invalid head, branch or status")
 
-// editHeadScript prints root's head, branch and worktree state on three lines.
-func editHeadScript(root string) string {
+// editHeadScript prints root's head, branch and worktree state on three lines;
+// changed is the command that prints a line for each changed file.
+func editHeadScript(root, changed string) string {
 	git := leaseGitRead + shellQuote(root)
 	return "zcp_head=$(" + git + " rev-parse -q --verify " + shellQuote("HEAD^{commit}") + "); zcp_head_rc=$?; " +
 		`if [ "$zcp_head_rc" -gt 1 ]; then exit "$zcp_head_rc"; fi; ` +
 		"zcp_branch=$(" + git + " symbolic-ref -q --short HEAD); zcp_branch_rc=$?; " +
 		`if [ "$zcp_branch_rc" -gt 1 ]; then exit "$zcp_branch_rc"; fi; ` +
-		"zcp_work_status=$(" + git + gitChangedFiles + ") && " +
+		"zcp_work_status=$(" + changed + ") && " +
 		`printf 'checkout-head:%s\ncheckout-branch:%s\n' "$zcp_head" "$zcp_branch" && ` +
 		`if [ -n "$zcp_work_status" ]; then printf 'checkout-dirty\n'; else printf 'checkout-clean\n'; fi`
 }

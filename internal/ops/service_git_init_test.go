@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/ops/git"
 )
 
 // TestInitServiceGit_HappyPath verifies the canonical command emitted by
@@ -42,8 +44,9 @@ func TestInitServiceGit_HappyPath(t *testing.T) {
 			t.Errorf("command missing %q\nfull command: %s", want, call.command)
 		}
 	}
-	if strings.Contains(call.command, "exclude") {
-		t.Errorf("command must NOT seed .git/info/exclude — zcp never authors ignore rules: %s", call.command)
+	// The .gitignore is the agent's; the rule against secret files is zcp's own.
+	if !strings.Contains(call.command, git.SecretHookCommand()) || strings.Contains(strings.Replace(call.command, git.SecretHookCommand(), "", 1), ".gitignore") {
+		t.Errorf("command must write zcp's secret rule and no .gitignore: %s", call.command)
 	}
 }
 

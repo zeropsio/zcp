@@ -553,8 +553,12 @@ type workingTreeHead struct {
 func readWorkingTreeHead(ctx context.Context, gitRunner git.SSHRunner, workingDir string, class DeployClass, sourceName, targetName string) (workingTreeHead, error) {
 	var head workingTreeHead
 	if class == DeployClassSelf {
+		var crewWarning string
 		var err error
-		head.sha, head.branch, head.dirty, head.repoState, head.notCarried, head.envFiles, err = selfDeployPreflightFacts(ctx, gitRunner, workingDir, sourceName)
+		head.sha, head.branch, head.dirty, head.repoState, head.notCarried, head.envFiles, crewWarning, err = selfDeployPreflightFacts(ctx, gitRunner, workingDir, sourceName)
+		if crewWarning != "" {
+			head.warnings = append(head.warnings, crewWarning)
+		}
 		return head, err
 	}
 	sha, branch, dirty, hasRepo, _ := git.HeadStatus(ctx, gitRunner, workingDir)
@@ -647,18 +651,18 @@ func leaseRemoteRefNote(alias, sha, commit string) string {
 // HasSubmodules — and nil otherwise; the read itself never fails a plain
 // self-deploy (facts, never a gate).
 func selfDeployPreflightFacts(ctx context.Context, gitRunner git.SSHRunner, workingDir, sourceName string) (
-	resolvedSHA, branch string, dirty bool, repoState string, notCarried *git.NotCarried, envFiles []string, err error,
+	resolvedSHA, branch string, dirty bool, repoState string, notCarried *git.NotCarried, envFiles []string, crewWarning string, err error,
 ) {
 	preflight, _ := git.ReadSelfDeployPreflight(ctx, gitRunner, workingDir)
 	if preflight.GitIsFile {
-		return "", "", false, "", nil, nil, platform.NewPlatformError(
+		return "", "", false, "", nil, nil, "", platform.NewPlatformError(
 			platform.ErrGitWorktreeUnsupported,
 			fmt.Sprintf("%s's .git is a regular file (a linked-worktree or submodule gitdir pointer), not a directory — a self-deploy archive carries only that pointer file, producing a broken repository in the replacement container", sourceName),
 			"This container can't self-deploy from a linked worktree or submodule checkout. Replace .git with a real repository (a fresh `git clone`, or copy the real gitdir contents in place of the pointer), or cross-deploy a resolved commit to a different target instead.",
 		)
 	}
 	if preflight.HasSubmodules {
-		return "", "", false, "", nil, nil, platform.NewPlatformError(
+		return "", "", false, "", nil, nil, "", platform.NewPlatformError(
 			platform.ErrGitSubmodulesUnsupported,
 			fmt.Sprintf("%s has a .gitmodules file — a self-deploy archive (git archive, no --recurse-submodules) ships submodule directories EMPTY, so the replacement container would start without that code", sourceName),
 			"Vendor the submodule's content directly into the parent repository (remove .gitmodules, commit the files), or deploy a resolved commit sha to a different (cross) target instead.",
@@ -675,7 +679,23 @@ func selfDeployPreflightFacts(ctx context.Context, gitRunner git.SSHRunner, work
 		nc := preflight.NotCarried
 		notCarried = &nc
 	}
-	return resolvedSHA, branch, dirty, repoState, notCarried, envFiles, nil
+	if preflight.HasCrew && workingDir == LeaseWorkDir {
+		crewWarning = crewLosesWarning(ctx, gitRunner.Executor, sourceName)
+	}
+	return resolvedSHA, branch, dirty, repoState, notCarried, envFiles, crewWarning, nil
+}
+
+// crewLosesWarning names what a self-deploy of hostname drops from its crew
+// copies, "" for nothing.
+func crewLosesWarning(ctx context.Context, ssh git.SSHExecutor, hostname string) string {
+	lost, err := crewLoses(ctx, ssh, hostname)
+	if err != nil {
+		return fmt.Sprintf("This deploy leaves behind the files git ignores in %s's crew copies (.crew/), and zcp could not list them: %v", hostname, err)
+	}
+	if len(lost) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("This deploy leaves behind files that only %s's crew copies hold, since git ignores them: %s. They are gone once the new container runs.", hostname, git.NotSent(lost).Names())
 }
 
 // appendPreflightNote appends the GF-12 not-carried/env-files sentence to

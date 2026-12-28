@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/ops/git"
 )
 
 // redeployLosesTimeout bounds RedeployLoses' one walk of a dev service's
@@ -105,13 +107,10 @@ func redeployLosesCommand(volume string) string {
 // that prefix. volume is where its code volume is mounted, if it has one. An
 // error is no answer.
 func RedeployLoses(ctx context.Context, ssh SSHDeployer, hostname, volume string) ([]string, error) {
-	readCtx, cancel := context.WithTimeout(ctx, redeployLosesTimeout)
-	defer cancel()
-	out, err := ssh.ExecSSH(readCtx, hostname, redeployLosesCommand(volume))
+	w, err := readRedeployLoses(ctx, ssh, hostname, volume)
 	if err != nil {
-		return nil, fmt.Errorf("read what a redeploy of %s would lose (each checkout `git worktree list` names in %s): %w", hostname, cmp.Or(volume, LeaseWorkDir), onlyDiagnostics(err))
+		return nil, err
 	}
-	w := parseUnsavedWork(string(out))
 	// An edit git is told not to look for travels; checkoutOnlyHere names the
 	// repository's own checkout without its path.
 	lost := slices.DeleteFunc(w.files, func(line string) bool {
@@ -123,6 +122,34 @@ func RedeployLoses(ctx context.Context, ssh SSHDeployer, hostname, volume string
 	}
 	mount := strings.TrimPrefix(volume, LeaseWorkDir+"/") + "/"
 	return slices.DeleteFunc(lost, func(file string) bool {
-		return volume != "" && strings.HasPrefix(file, mount) || crewRunFiles.MatchString(file)
+		return volume != "" && strings.HasPrefix(file, mount)
 	}), nil
+}
+
+// crewLoses names the files git ignores in the crew copies of hostname, which
+// neither the crew save nor a self-deploy carries.
+func crewLoses(ctx context.Context, ssh git.SSHExecutor, hostname string) ([]string, error) {
+	w, err := readRedeployLoses(ctx, ssh, hostname, "")
+	var lost []string
+	for _, entry := range w.ignored {
+		if name := strings.TrimPrefix(gitStatusCode.ReplaceAllString(entry, ""), LeaseWorkDir+"/"); strings.HasPrefix(name, ".crew/") {
+			lost = append(lost, name)
+		}
+	}
+	return lost, err
+}
+
+// readRedeployLoses is the walk both reads take their files from.
+func readRedeployLoses(ctx context.Context, ssh git.SSHExecutor, hostname, volume string) (unsavedWork, error) {
+	readCtx, cancel := context.WithTimeout(ctx, redeployLosesTimeout)
+	defer cancel()
+	out, err := ssh.ExecSSH(readCtx, hostname, redeployLosesCommand(volume))
+	if err != nil {
+		return unsavedWork{}, fmt.Errorf("read what a redeploy of %s would lose (each checkout `git worktree list` names in %s): %w", hostname, cmp.Or(volume, LeaseWorkDir), onlyDiagnostics(err))
+	}
+	w := parseUnsavedWork(string(out))
+	w.ignored = slices.DeleteFunc(w.ignored, func(entry string) bool {
+		return crewRunFiles.MatchString(strings.TrimPrefix(entry, LeaseWorkDir+"/"))
+	})
+	return w, nil
 }

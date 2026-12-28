@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+
+	"github.com/zeropsio/zcp/internal/ops/git"
 )
 
 // gitCredentialHelperShell is the inline git credential helper that replaced
@@ -145,9 +147,10 @@ func BuildGitSessionAuthProbeCommand(remoteURL, hqURL string) string {
 func BuildGitReconstructCommand(workingDir, remoteURL, hqURL string, identity GitIdentity) string {
 	quoted := shellQuote(remoteURL)
 	return fmt.Sprintf(
-		`cd %s && if test ! -d .git; then git init -q -b main && %s && git remote add origin %s && %s && GIT_TERMINAL_PROMPT=0 git %s fetch -q origin HEAD && git update-ref refs/heads/main FETCH_HEAD && git reset -q FETCH_HEAD; fi`,
+		`cd %s && if test ! -d .git; then git init -q -b main && %s && { %s || :; } && git remote add origin %s && %s && GIT_TERMINAL_PROMPT=0 git %s fetch -q origin HEAD && git update-ref refs/heads/main FETCH_HEAD && git reset -q FETCH_HEAD; fi`,
 		shellQuote(workingDir),
 		gitIdentityEnsureFragmentFor(identity),
+		git.SecretHookCommand(),
 		quoted,
 		gitCredentialHelperConfigFragment(remoteURL, hqURL),
 		gitCredentialHelperArgsFor(remoteURL, hqURL),

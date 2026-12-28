@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -528,7 +529,7 @@ func readLaunchPushProof(ctx context.Context, sshDeployer ops.SSHDeployer, rt ru
 func readLaunchPushProofContainer(ctx context.Context, ssh ops.SSHDeployer, pushHostname string, remoteURL string, trackedRef string) (LaunchPushProofResult, error) {
 	// Optional locks off: a plain status refreshes and rewrites the
 	// checkout's index (DM-7).
-	statusCmd := fmt.Sprintf(`cd %s 2>/dev/null && GIT_OPTIONAL_LOCKS=0 git status --porcelain 2>/dev/null || true`, exportRepoRoot)
+	statusCmd := git.UncommittedCommand(ops.ShellQuote(exportRepoRoot)) + " 2>/dev/null || true"
 	statusOut, err := ssh.ExecSSH(ctx, pushHostname, statusCmd)
 	if err != nil {
 		return LaunchPushProofResult{}, fmt.Errorf("git status on %s: %w", pushHostname, err)

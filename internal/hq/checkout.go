@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // Checkout is a working copy of one repository of HQ on this container: a
@@ -54,26 +56,10 @@ func (w *Checkout) Clone(ctx context.Context, name, email string) error {
 	return nil
 }
 
-// notCommitted is what a commit of everything leaves in the working copy:
-// what an install makes, and files that hold secrets.
-var notCommitted = []string{"**/node_modules/**", "**/.env", "**/.env.local", "**/.env.*.local"}
-
-// Ignores is notCommitted as lines of a git exclude file.
+// Ignores is what no commit of a lease's copy takes, as lines of its git
+// exclude file.
 func Ignores() []string {
-	lines := make([]string, 0, len(notCommitted))
-	for _, glob := range notCommitted {
-		lines = append(lines, strings.TrimSuffix(glob, "/**"))
-	}
-	return lines
-}
-
-// pathspecs is notCommitted as git takes it, with magic such as "glob".
-func pathspecs(magic string) []string {
-	specs := make([]string, 0, len(notCommitted))
-	for _, glob := range notCommitted {
-		specs = append(specs, ":("+magic+")"+glob)
-	}
-	return specs
+	return append([]string{topology.InstalledIgnore}, topology.EnvFiles...)
 }
 
 // NestedRepositoryError is a directory of the working copy that is a
@@ -84,12 +70,13 @@ func (e *NestedRepositoryError) Error() string {
 	return e.Path + " is a repository of its own (it holds a .git)"
 }
 
-// Save commits everything written in the working copy but notCommitted, and
-// answers its head and whether that is past main. No commit past main holds
-// notCommitted: what is staged is staged anew, and a commit that holds such a
-// file is replaced, with the commits after it, by this one.
+// Save commits everything written in the working copy but what an install makes
+// and new secret files (topology.NewSecretFiles), and answers its head and
+// whether that is past main. What is staged is staged
+// anew, and a commit past main that holds a file of such a name is replaced,
+// with the commits after it, by this one.
 func (w *Checkout) Save(ctx context.Context, message string) (head string, ahead bool, err error) {
-	holding, err := w.git.git(ctx, nil, append([]string{"rev-list", "--topo-order", "--full-history", "HEAD", "--not", "refs/remotes/origin/main", "--"}, pathspecs("glob")...)...)
+	holding, err := w.git.git(ctx, nil, append([]string{"rev-list", "--topo-order", "--full-history", "HEAD", "--not", "refs/remotes/origin/main", "--", topology.InstalledPathspec("glob")}, topology.SecretPathspecs("glob")...)...)
 	if err != nil {
 		return "", false, err
 	}
@@ -100,11 +87,16 @@ func (w *Checkout) Save(ctx context.Context, message string) (head string, ahead
 	if _, err := w.git.git(ctx, nil, "reset", "-q", base); err != nil {
 		return "", false, err
 	}
-	if _, err := w.git.git(ctx, nil, append([]string{"add", "-A", "--", "."}, pathspecs("exclude,glob")...)...); err != nil {
+	if _, err := w.git.git(ctx, nil, "add", "-A", "--", ".", topology.InstalledPathspec("exclude,glob")); err != nil {
 		// git takes no repository without a commit in, and says so of its path.
 		if before, _, unborn := strings.Cut(err.Error(), "/' does not have a commit checked out"); unborn {
 			return "", false, &NestedRepositoryError{Path: before[strings.LastIndex(before, "'")+1:]}
 		}
+		return "", false, err
+	}
+	if err := topology.UnstageNewSecrets(func(stdin string, args ...string) (string, error) {
+		return w.git.gitRaw(ctx, w.git.env, strings.NewReader(stdin), args...)
+	}); err != nil {
 		return "", false, err
 	}
 	staged, err := w.git.git(ctx, nil, "ls-files", "-s")
@@ -187,6 +179,6 @@ func (w *Checkout) Left(ctx context.Context, dir, head string) (left []string, c
 			left = append(left, path)
 		}
 	}
-	kept, err := w.git.git(ctx, nil, "rev-list", "-n", "1", "HEAD", "--all", "--not", head, "refs/remotes/origin/main")
+	kept, err := w.git.git(ctx, nil, "rev-list", "-n", "1", "HEAD", "--all", "--reflog", "--not", head, "refs/remotes/origin/main")
 	return left, kept != "", err
 }

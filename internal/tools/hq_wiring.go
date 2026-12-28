@@ -22,6 +22,7 @@ import (
 	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/schema"
@@ -454,12 +455,38 @@ func keepHQPairCurrent(
 	}
 	recordHQOrigin(stateDir, m, state)
 	lines := []string{}
-	for _, line := range []string{hqPairOrigin(ctx, sshDeployer, stateDir, hqc, m), hqPairMain(ctx, sshDeployer, httpClient, rt, hqc, m)} {
+	for _, line := range []string{hqPairSecrets(ctx, sshDeployer, m), hqPairOrigin(ctx, sshDeployer, stateDir, hqc, m), hqPairMain(ctx, sshDeployer, httpClient, rt, hqc, m)} {
 		if line != "" {
 			lines = append(lines, line)
 		}
 	}
 	return strings.Join(lines, "; "), false
+}
+
+// hqPairSecrets writes the hook that keeps secret files out of commits in a
+// wired pair's checkout (git.SecretFilesCommand) and names, once, those it does
+// not settle. "" when there are none, for a dev pool, and for a read that failed: the next
+// pass runs it again.
+func hqPairSecrets(ctx context.Context, sshDeployer ops.SSHDeployer, m *workflow.ServiceMeta) string {
+	if m.DevIsPool() {
+		return ""
+	}
+	out, err := sshDeployer.ExecSSH(ctx, m.Hostname, git.SecretFilesCommand(hqPairWorkingDir(m)))
+	if err != nil {
+		return ""
+	}
+	files := git.ParseSecretFiles(string(out))
+	var said []string
+	if len(files.Tracked) > 0 {
+		said = append(said, "Git already tracks "+git.NotSent(files.Tracked).Names()+": zcp leaves that as it is, so tell the person if a value in it is secret")
+	}
+	if len(files.Taken) > 0 {
+		said = append(said, "the repository runs commit hooks of its own, so zcp added none: leave "+git.NotSent(files.Taken).Names()+" out of what you add")
+	}
+	if len(files.Open) > 0 {
+		said = append(said, "an `add -A` takes the untracked "+git.NotSent(files.Open).Names()+": add it only if it holds no secret")
+	}
+	return strings.Join(said, "; ")
 }
 
 // hqPairMain checks a wired pair's local `main` against HQ's
@@ -500,7 +527,7 @@ func hqPairMain(ctx context.Context, sshDeployer ops.SSHDeployer, httpClient ops
 	case ops.MainFromSeed:
 		return fmt.Sprintf("its %q held only zcp's empty seed and nothing of yours, so it is HQ's %q now (%.12s) and takes HQ's work by fast-forward", hqBase, hqBase, detail)
 	case ops.MainSeedInTheWay:
-		return fmt.Sprintf("its %q holds only zcp's empty seed, and files the working copy holds uncommitted stand where HQ's %q puts its own: %s, commit them on a branch of your own (%s); the next develop start then puts %q on HQ's",
+		return fmt.Sprintf("its %q holds only zcp's empty seed, and files the working copy holds uncommitted stand where HQ's %q puts its own: %s, commit them on a branch of your own (%s); zcp leaves a new .env or private key out of that commit, so move such a file aside instead, and add an .env.production only if it holds no secret; the next develop start then puts %q on HQ's",
 			hqBase, hqBase, route.where(), route.git("checkout -b <branch>", "add -A", "commit -m '<what>'"), hqBase)
 	case ops.MainFirstHistory:
 		return fmt.Sprintf("its %q is this repository's first history and HQ's %q holds only its initial commit: %s, push it as it is on a branch of your own (%s) and open a draft with `zerops_workflow action=\"open-change\" branch=\"<branch>\" title=\"<what it brings in>\"`. HQ makes it %q on merge. Never merge or rebase it onto that initial commit",
@@ -712,6 +739,9 @@ func wireHQPair(
 	}
 	if kept := hqPairOrigin(ctx, sshDeployer, stateDir, hqc, m); kept != "" {
 		line += "; " + kept
+	}
+	if named := hqPairSecrets(ctx, sshDeployer, m); named != "" {
+		line += "; " + named
 	}
 	return hqWiringOutcome{line: line, wired: true}
 }

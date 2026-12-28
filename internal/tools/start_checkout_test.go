@@ -3,9 +3,11 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -383,7 +385,8 @@ func TestStartCheckout_WBWait_TheEndComesOnce(t *testing.T) {
 	}
 }
 
-// witness: internal/hq/checkout.go | "**/.env", → "**/.environment",
+// witness: internal/topology/not_committed.go | "**/.env", → "**/.environment",
+// witness: internal/topology/not_committed.go | if files == "" { → if files != "-" {
 // witness: internal/tools/start_checkout.go | if err := os.Symlink(mount, j.files.Path); err != nil { → if err := os.Symlink(kept, j.files.Path); err != nil {
 // witness: internal/tools/start_checkout.go | checkout.Push(ctx, join.head, branch) → checkout.Push(ctx, join.head, "other")
 func TestStartCheckout_WBJoin_TheFilesGoToTheBranchAndTheLeaseTakesTheirPlace(t *testing.T) {
@@ -391,7 +394,7 @@ func TestStartCheckout_WBJoin_TheFilesGoToTheBranchAndTheLeaseTakesTheirPlace(t 
 	l := newStartLab(t)
 	l.started()
 	l.stood()
-	l.writes(map[string]string{"src/server.js": "ok\n", ".env": "KEY=1\n", "node_modules/x/index.js": "x\n"})
+	l.writes(map[string]string{"src/server.js": "ok\n", ".env": "KEY=1\n", "certs/web.pem": "-----BEGIN " + "PRIVATE KEY-----\nx\n", "certs/ca.pem": "-----BEGIN CERTIFICATE-----\nx\n", "node_modules/x/index.js": "x\n"})
 	l.hq.git(t.Context(), l.path, "config", "status.showUntrackedFiles", "no")
 	l.writes(map[string]string{"zerops.yaml": "zerops: # mine\n"})
 	l.hq.git(t.Context(), l.path, "update-index", "--assume-unchanged", "zerops.yaml")
@@ -402,7 +405,7 @@ func TestStartCheckout_WBJoin_TheFilesGoToTheBranchAndTheLeaseTakesTheirPlace(t 
 	if l.refHead("app", "refs/heads/kanban") != join.head || !strings.Contains(l.fileAt("app", "kanban", "src/server.js"), "ok") {
 		t.Error("the branch in HQ does not hold what was written")
 	}
-	if files := l.hq.git(t.Context(), l.hq.repoDir(labApp, "app"), "ls-tree", "-r", "--name-only", "kanban"); strings.Contains(files, ".env") || strings.Contains(files, "node_modules") {
+	if files := l.hq.git(t.Context(), l.hq.repoDir(labApp, "app"), "ls-tree", "-r", "--name-only", "kanban"); strings.Contains(files, ".env") || strings.Contains(files, "node_modules") || strings.Contains(files, "web.pem") || !strings.Contains(files, "ca.pem") {
 		t.Errorf("the commit took %s", files)
 	}
 	said := join.into(t.Context(), l.stateDir, l.calls.CodeBase, ops.LeaseView{Alias: "sitepool-1", Pool: "sitepool"})
@@ -412,7 +415,7 @@ func TestStartCheckout_WBJoin_TheFilesGoToTheBranchAndTheLeaseTakesTheirPlace(t 
 	if raw, err := os.ReadFile(filepath.Join(l.path+".left", ".env")); err != nil || string(raw) != "KEY=1\n" {
 		t.Errorf("the .env is not kept: %v", err)
 	}
-	if !strings.Contains(said, "No commit took zerops.yaml, .env: "+l.path+".left") || !strings.Contains(said, "write on there") {
+	if !strings.Contains(said, "No commit took zerops.yaml, .env, certs/web.pem: "+l.path+".left") || !strings.Contains(said, "write on there") {
 		t.Errorf("the acquire says %s", said)
 	}
 	if again, refused := joinStart(l.ctx(), l.stateDir, l.hq.client(), l.rt, []string{"sitepool"}, "kanban"); again != nil || refused != nil {
@@ -457,15 +460,64 @@ func TestStartCheckout_WBSecret_WhatTheAgentStagedOrCommittedItselfStaysOut(t *t
 	}
 }
 
-// witness: internal/hq/checkout.go | "rev-list", "-n", "1", "HEAD", "--all", "--not", → "rev-list", "-n", "1", "HEAD", "--not",
+// witness: internal/topology/not_committed.go | --diff-filter=A" → --diff-filter=ACDMR"
+// witness: internal/topology/not_committed.go | "update-index", "-z", "--force-remove", "--stdin" → "update-index", "-z", "--add", "--stdin"
+func TestStartCheckout_WBGone_TrackedFilesGoAsTheAgentLeftThem(t *testing.T) {
+	t.Parallel()
+	const env = "A=1\nB=2\nC=3\nD=4\n"
+	chain := strings.Repeat("the chain both keys carry\n", 40)
+	l := newStartLab(t)
+	l.started()
+	l.stood()
+	l.writes(map[string]string{".gitignore": "dist/\n", "server.key": "old\n" + chain, "tls.key": "x\n", ".env": env, "server.js": "ok\n"})
+	l.hq.git(t.Context(), l.path, "add", "-A", "-f")
+	l.hq.git(t.Context(), l.path, "commit", "-q", "-m", "What main holds")
+	l.hq.git(t.Context(), l.path, "update-ref", "refs/remotes/origin/main", "HEAD")
+	if err := errors.Join(os.Remove(filepath.Join(l.path, "server.key")), os.Remove(filepath.Join(l.path, ".env"))); err != nil {
+		t.Fatal(err)
+	}
+	l.writes(map[string]string{
+		"conf/server.key": "new\n" + chain, "tls.key": "moved to a variable\n", "conf/.env": env + "E=5\n",
+		"web/.env.local": "KEY=1\n", "web/node_modules/x/index.js": "x\n", "dist/a.js": "x\n",
+	})
+	if join, refused := joinStart(l.ctx(), l.stateDir, l.hq.client(), l.rt, []string{"sitepool"}, "kanban"); refused != nil || join == nil {
+		t.Fatalf("the join answered %v", refused)
+	}
+	repo := l.hq.repoDir(labApp, "app")
+	if files := strings.Fields(l.hq.git(t.Context(), repo, "ls-tree", "-r", "--name-only", "kanban")); !slices.Equal(files, []string{".gitignore", ".zcp/dev-servers.json", "conf/.env", "server.js", "tls.key", "zerops.yaml"}) {
+		t.Errorf("the branch holds %q, want the tracked files as the agent left them and no new secret", files)
+	}
+	if got := l.hq.git(t.Context(), repo, "show", "kanban:tls.key"); strings.TrimSpace(got) != "moved to a variable" {
+		t.Errorf("the branch's tls.key is %q, want its change", got)
+	}
+}
+
+// witness: internal/hq/checkout.go | "--all", "--reflog", "--not" → "--not"
+// witness: internal/hq/checkout.go | "--reflog", "--not" → "--not"
 // witness: internal/tools/start_checkout.go | 	case commits: → 	case commits && false:
 func TestStartCheckout_WBKept_ACommitThatDidNotGoToHQIsKept(t *testing.T) {
 	t.Parallel()
+	displaced := newStartLab(t)
+	displaced.started()
+	displaced.stood()
+	displaced.writes(map[string]string{"server.js": "ok\n", ".env": "KEY=1\n"})
+	displaced.hq.git(t.Context(), displaced.path, "add", "-A")
+	displaced.hq.git(t.Context(), displaced.path, "commit", "-q", "-m", "Everything")
+	displaced.hq.git(t.Context(), displaced.path, "rm", "-q", ".env")
+	displaced.hq.git(t.Context(), displaced.path, "commit", "-q", "-m", "No .env")
+	join, refused := joinStart(displaced.ctx(), displaced.stateDir, displaced.hq.client(), displaced.rt, []string{"sitepool"}, "kanban")
+	if refused != nil || join == nil {
+		t.Fatalf("the join answered %v", refused)
+	}
+	if said := join.into(t.Context(), displaced.stateDir, displaced.calls.CodeBase, ops.LeaseView{Alias: "sitepool-1", Pool: "sitepool"}); !strings.Contains(said, "did not go to HQ: "+displaced.path+".left keeps it") {
+		t.Errorf("with a commit that held a .env, the acquire says %s", said)
+	}
+
 	l := newStartLab(t)
 	l.started()
 	l.stood()
 	l.writes(map[string]string{"server.js": "ok\n"})
-	join, refused := joinStart(l.ctx(), l.stateDir, l.hq.client(), l.rt, []string{"sitepool"}, "kanban")
+	join, refused = joinStart(l.ctx(), l.stateDir, l.hq.client(), l.rt, []string{"sitepool"}, "kanban")
 	if refused != nil || join == nil {
 		t.Fatalf("the join answered %v", refused)
 	}

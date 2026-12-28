@@ -524,7 +524,7 @@ func TestGitPushSetupContainer_ReconstructUsesDerivedIdentity(t *testing.T) {
 			if strings.Contains(cmd, "test -d '/var/www/.git'") {
 				return []byte("absent"), nil
 			}
-			if strings.Contains(cmd, "git status --porcelain") {
+			if strings.Contains(cmd, " status --porcelain") {
 				return []byte(""), nil
 			}
 			return []byte("ok"), nil
