@@ -218,7 +218,8 @@ func leaseCheckoutStartCommand(workDir, repo, branch, base, from, hqURL, tokenSc
 
 // leaseCheckoutSteps are a checkout command's steps in three runs: head
 // enters the work dir and takes its flock; cut settles a warm clone, fetches
-// and puts the work dir on the branch — every step that changes work; noWork
+// and puts the work dir on the branch — every step that changes work, stopped
+// before a secret file of the agent's own would be written over (keepOwn); noWork
 // are the steps after the cut that change none: the git identity, the ignore
 // lines (leaseIgnoreCommand), the hook for private keys (git.KeyHookCommand),
 // the credential helpers and the stable number. from is the branch a branch new to
@@ -243,7 +244,8 @@ func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope str
 			q("the branch's base commit "+base+" is not on origin") + " >&2; exit 3; }; } && "
 	}
 	baseReport := "printf '" + leaseBaseMarker + "%s\\n' \"$(git rev-parse " + cutFrom + ")\""
-	newBranch := baseCheck + "git checkout -q -f -B " + q(branch) + " --no-track " + cutFrom + " && " + baseReport
+	own := keepOwn(cutFrom)
+	newBranch := baseCheck + own + " && git checkout -q -f -B " + q(branch) + " --no-track " + cutFrom + " && " + baseReport
 	if rec.Start != nil && rec.Start.Base != nil {
 		ref := fmt.Sprintf("refs/changes/%d/versions/%d/head", rec.Start.Base.Number, rec.Start.Base.Version)
 		// Keep the verified head among known remote objects so the release
@@ -256,7 +258,13 @@ func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope str
 	if len(rec.Combine) != 0 {
 		// The named branch is the completion marker used by resume. Publish it
 		// locally only after every merge made it into the detached checkout.
-		newBranch = combineLeaseBranch(baseCheck+"git checkout -q -f --detach "+cutFrom+" && "+baseReport, rec.Combine) +
+		commits := make([]string, 0, 1+len(rec.Combine))
+		commits = append(commits, cutFrom)
+		for _, src := range rec.Combine {
+			commits = append(commits, q(src.Head))
+		}
+		own = keepOwn(commits...)
+		newBranch = combineLeaseBranch(baseCheck+own+" && git checkout -q -f --detach "+cutFrom+" && "+baseReport, rec.Combine) +
 			" && git checkout -q -B " + q(branch) + " --no-track HEAD"
 	}
 	if refuseNewCut {
@@ -265,6 +273,9 @@ func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope str
 	lockWarm, settleWarm := leaseWarmCheckoutSteps(repo)
 	head = []string{"cd " + q(workDir), leaseWarmGoStop, lockWarm}
 	cut = []string{
+		// A copy with no commit of its own, or a warm clone, holds what the image
+		// left, never the agent's files.
+		"mine=; { [ -f .git/" + leaseWarmStateFile + " ] || ! git rev-parse -q --verify HEAD >/dev/null 2>&1 || mine=1; }",
 		settleWarm,
 		"{ [ -d .git ] || git init -q; }",
 		"{ git remote add origin " + q(repo) + " 2>/dev/null || git remote set-url origin " + q(repo) + "; }",
@@ -277,7 +288,7 @@ func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope str
 	cut = append(cut,
 		leaseClearInstalled,
 		"if git rev-parse --verify -q "+q("refs/remotes/origin/"+branch)+" >/dev/null; then "+
-			"git checkout -q -f -B "+q(branch)+" --track "+q("origin/"+branch)+"; else "+newBranch+"; fi",
+			keepOwn(q("origin/"+branch))+" && git checkout -q -f -B "+q(branch)+" --track "+q("origin/"+branch)+"; else "+newBranch+"; fi",
 		"git clean -fd -q",
 	)
 	// The branch is in place once cut ends: a step after it that fails (a
@@ -301,6 +312,13 @@ func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope str
 	// the container knows it (leaseSlotMarker).
 	noWork = append(noWork, `printf '`+leaseSlotMarker+`%s\n' "${ZEROPS_StableNumber:-}"`)
 	return head, cut, noWork
+}
+
+// keepOwn ends a checkout before it changes a file of an agent's copy when a
+// switch to one of commits would write over a secret file git does not track.
+func keepOwn(commits ...string) string {
+	return "{ [ -z \"$mine\" ] || { own=$(" + git.OwnSecretsRead(commits...) + ") || exit 1; " +
+		"[ -z \"$own\" ] || { printf '%s\\n' \"$own\" >&2; exit " + strconv.Itoa(leaseOwnFileExit) + "; }; }; }"
 }
 
 // leaseIgnoreCommand adds what no commit of a start takes (hq.Ignores) to the
@@ -344,7 +362,27 @@ const (
 	leaseCombineMovedExit      = 11
 	leaseCombineFailedExit     = 12
 	leaseStartFetchExit        = 13
+	leaseOwnFileExit           = 14
 )
+
+// ownFileRefusal refuses a checkout that would write over the files of the
+// copy alias that out names (git.OwnSecretsRead).
+func ownFileRefusal(alias, branch, out string) *platform.PlatformError {
+	files := git.ParseOwnSecrets(out)
+	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		fmt.Sprintf("Lease %s holds its own %s, and a checkout of branch %s would write another version over it, so zcp stopped before it", alias, strings.Join(files, ", "), branch),
+		moveOwnFiles(alias, files)+", then acquire the same branch again")
+}
+
+// moveOwnFiles is the step that takes files out of the way of a switch in the
+// copy alias, and what is left to do after the switch.
+func moveOwnFiles(alias string, files []string) string {
+	moves := make([]string, 0, len(files))
+	for _, f := range files {
+		moves = append(moves, "mv -n "+shellWord(f)+" "+shellWord("/home/zerops/own-"+strings.ReplaceAll(f, "/", "-")))
+	}
+	return fmt.Sprintf("Move it out of the checkout (`ssh %s \"cd %s && %s\"`; put back afterwards only the values the app needs, in no commit)", alias, LeaseWorkDir, strings.Join(moves, " && "))
+}
 
 // leaseUnsetMarker opens the line a checkout answers for each step after the
 // cut that failed (leaseCheckoutSteps' noWork), naming what it left unset.
@@ -768,6 +806,13 @@ func runLeaseCheckout(ctx context.Context, d LeaseDeps, rec leaseRecord, repo, b
 		return leaseCheckedOut{}, pe
 	}
 	switch exitStatus(err) {
+	case leaseOwnFileExit:
+		said := ""
+		var kept *platform.SSHExecError
+		if errors.As(err, &kept) {
+			said = kept.Output
+		}
+		return leaseCheckedOut{}, ownFileRefusal(rec.alias(), branch, said)
 	case leaseStartHeadMismatchExit:
 		return leaseCheckedOut{}, LeaseBaseMoved()
 	case leaseStartFetchExit:

@@ -527,6 +527,10 @@ func hqPairMain(ctx context.Context, sshDeployer ops.SSHDeployer, httpClient ops
 	case ops.MainFromSeed:
 		return fmt.Sprintf("its %q held only zcp's empty seed and nothing of yours, so it is HQ's %q now (%.12s) and takes HQ's work by fast-forward", hqBase, hqBase, detail)
 	case ops.MainSeedInTheWay:
+		if own := git.ParseOwnSecrets(string(out)); len(own) > 0 {
+			return fmt.Sprintf("its %q holds only zcp's empty seed, and HQ's %q tracks another version of its own %s, which would be written over it, so zcp changed nothing: %s, move it out of the checkout and keep it; the next develop start then puts %q on HQ's, and what the app needs of it goes back in no commit",
+				hqBase, hqBase, strings.Join(own, ", "), route.where(), hqBase)
+		}
 		return fmt.Sprintf("its %q holds only zcp's empty seed, and files the working copy holds uncommitted stand where HQ's %q puts its own: %s, commit them on a branch of your own (%s); zcp leaves a new .env or private key out of that commit, so move such a file aside instead, and add an .env.production only if it holds no secret; the next develop start then puts %q on HQ's",
 			hqBase, hqBase, route.where(), route.git("checkout -b <branch>", "add -A", "commit -m '<what>'"), hqBase)
 	case ops.MainFirstHistory:

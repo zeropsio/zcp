@@ -2,6 +2,8 @@ package ops
 
 import (
 	"strings"
+
+	"github.com/zeropsio/zcp/internal/ops/git"
 )
 
 // BuildMainSyncCommand checks a wired pair's local `main` against the
@@ -46,9 +48,9 @@ func BuildMainSyncCommand(workingDir, repoURL string) string {
 			`if [ -z "$old" ] || git merge-base --is-ancestor "$old" "$new"; then exit 0; fi; ` +
 			`if [ "$(git rev-list --count "$old")" = 1 ] && [ "$(git rev-parse "$old^{tree}")" = "$(git hash-object -t tree /dev/null)" ]; then ` +
 			`if [ "$(git symbolic-ref -q HEAD)" != "$ref" ]; then git update-ref "$ref" "$new" "$old" && ` + mark(MainFromSeed+` $new`) + `; exit; fi; ` +
-			`if git checkout -q --detach "$new" 2>/dev/null; then if git update-ref "$ref" "$new" "$old" 2>/dev/null; then git symbolic-ref HEAD "$ref" && ` + mark(MainFromSeed+` $new`) + `; exit; fi; ` +
+			`if own=$(` + git.OwnSecretsRead("$new") + `) && [ -z "$own" ] && git checkout -q --detach "$new" 2>/dev/null; then if git update-ref "$ref" "$new" "$old" 2>/dev/null; then git symbolic-ref HEAD "$ref" && ` + mark(MainFromSeed+` $new`) + `; exit; fi; ` +
 			`git checkout -q ` + shellQuote(baseBranch) + `; exit; fi; ` +
-			mark(MainSeedInTheWay) + `; exit 0; fi; ` +
+			mark(MainSeedInTheWay) + `; printf '%s\n' "$own"; exit 0; fi; ` +
 			`if git for-each-ref --contains "$old" --format='%(refname)' | grep -qvx "$ref"; then exit 0; fi; ` +
 			`if [ "$(git rev-list --count "$new")" = 1 ] && [ "$(git rev-parse "$new^{tree}")" = "$(git hash-object -t tree /dev/null)" ] && ! git merge-base "$old" "$new" >/dev/null; then ` +
 			mark(MainFirstHistory) + `; exit 0; fi; ` +
@@ -66,7 +68,8 @@ const (
 	// MainFromSeed: a seed-only `main` is HQ's now; the detail is its commit.
 	MainFromSeed = "FROM_SEED"
 	// MainSeedInTheWay: a seed-only `main` is checked out and an uncommitted
-	// file is where HQ's `main` puts one; nothing moved.
+	// file is where HQ's `main` puts one; nothing moved. A secret file git
+	// ignores is named after it (git.ParseOwnSecrets).
 	MainSeedInTheWay = "SEED_IN_THE_WAY"
 	// MainOwnCommits: `main` holds commits HQ's does not, and no other ref
 	// holds them; the detail is how many. Nothing moved.

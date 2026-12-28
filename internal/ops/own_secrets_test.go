@@ -1,0 +1,142 @@
+// Tests for: ops/git/own_secrets.go at zcp's own switches: a lease's sync and
+// its checkout (docs/spec-workflows.md §8 DP-6, DP-24).
+
+package ops
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// putOwn writes a file, with its folders, into the checkout at dir.
+func putOwn(t *testing.T, dir, file, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, file)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeLabFile(t, filepath.Join(dir, file), body)
+}
+
+// witness: internal/ops/lease_sync.go | `if [ -n "$own" ]; → `if false;
+// witness: internal/ops/git/own_secrets.go | [ \"$(git rev-parse \"$t:$f\")\" != → [ x\"$(git rev-parse \"$t:$f\")\" !=
+// witness: internal/ops/git/own_secrets.go | || continue 2; p=${p%/*} → || :; continue 2; p=${p%/*}
+func TestLeaseSync_LPSyncOwn_AnOwnSecretFileStopsTheFastForward(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		pushed, own, body string
+		stops             bool
+	}{
+		"another version":                    {pushed: ".env", own: ".env", body: "OWN=1\n", stops: true},
+		"the same version":                   {pushed: ".env", own: ".env", body: "PUSHED=1\n"},
+		"in a folder git reads as a glob":    {pushed: "app/[id]/.env", own: "app/[id]/.env", body: "OWN=1\n", stops: true},
+		"a file where the push has a folder": {pushed: ".env/dev", own: ".env", body: "OWN=1\n", stops: true},
+		"a folder where the push has a file": {pushed: ".env", own: ".env/dev", body: "OWN=1\n", stops: true},
+		"beside the pushed one":              {pushed: "api/.env", own: ".env", body: "OWN=1\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			sc := newSyncClones(t)
+			web, hq := sc.dirs["webpool-7"], sc.dirs["hqpool-3"]
+			putOwn(t, web, tt.own, tt.body)
+			putOwn(t, hq, tt.pushed, "PUSHED=1\n")
+			gitIn(t, hq, "add", "-f", tt.pushed)
+			gitIn(t, hq, "commit", "-q", "-m", "settings")
+
+			m := syncMemberOf(t, sc.syncFromHQ(t), "webpool-7")
+			assertLabFiles(t, web, map[string]string{tt.own: tt.body})
+			if !tt.stops {
+				if m.Outcome != LeaseSyncFastForwarded {
+					t.Errorf("webpool-7 = %+v, want it fast-forwarded", m)
+				}
+				return
+			}
+			if m.Outcome != LeaseSyncLocalChangesInTheWay || sc.head(t, "webpool-7") != sc.mainSHA {
+				t.Errorf("webpool-7 = %+v (HEAD %s), want it left at %s", m, sc.head(t, "webpool-7"), sc.mainSHA)
+			}
+			for _, want := range []string{strings.TrimSuffix(tt.own, "/dev"), "mv -n ", LeaseSyncCall("hqpool-3")} {
+				if !strings.Contains(m.Note, want) {
+					t.Errorf("note %q lacks %q", m.Note, want)
+				}
+			}
+		})
+	}
+}
+
+// ownEnvOrigin is originWithBranches with a `main` that ignores .env and three
+// branches: one and two track a .env of their own, plain does not.
+func ownEnvOrigin(t *testing.T) (origin string, heads map[string]string) {
+	t.Helper()
+	origin, _, _ = originWithBranches(t)
+	work := t.TempDir()
+	gitIn(t, work, "clone", "-q", "-b", "main", origin, ".")
+	putOwn(t, work, ".gitignore", ".env\n")
+	gitIn(t, work, "add", "-A")
+	gitIn(t, work, "commit", "-q", "-m", "ignore")
+	heads = map[string]string{}
+	for _, branch := range []string{"one", "plain"} {
+		gitIn(t, work, "checkout", "-q", "-B", branch, "main")
+		putOwn(t, work, branch+".txt", branch)
+		if branch == "one" {
+			putOwn(t, work, ".env", "PUSHED=1\n")
+			gitIn(t, work, "add", "-f", ".env")
+		}
+		gitIn(t, work, "add", "-A")
+		gitIn(t, work, "commit", "-q", "-m", branch)
+		heads[branch] = gitIn(t, work, "rev-parse", "HEAD")
+	}
+	gitIn(t, work, "push", "-q", "origin", "main", "one", "plain")
+	return origin, heads
+}
+
+// witness: internal/ops/lease_checkout.go | own := keepOwn( → own := "true "+keepOwn("HEAD")[:0]+keepOwn(
+// witness: internal/ops/lease_checkout.go | 2>&1 || mine=1 → 2>&1 || mine=
+// witness: internal/ops/lease_checkout.go | || ! git rev-parse -q --verify HEAD >/dev/null 2>&1 || mine=1 → || mine=1
+func TestLeaseCheckout_LPCheckoutOwn_AnOwnSecretFileStopsTheSwitch(t *testing.T) {
+	t.Parallel()
+	origin, heads := ownEnvOrigin(t)
+	combine := leaseRecord{Combine: []leaseStartHead{{Branch: "plain", Head: heads["plain"]}, {Branch: "one", Head: heads["one"]}}}
+	for name, tt := range map[string]struct {
+		branch, from, own string
+		rec               leaseRecord
+		image, stops      bool
+	}{
+		"a branch origin has":             {branch: "one", own: "OWN=1\n", stops: true},
+		"a new branch cut from one":       {branch: "new", from: "one", own: "OWN=1\n", stops: true},
+		"a merge of two changes":          {branch: "new", rec: combine, own: "OWN=1\n", stops: true},
+		"the same content":                {branch: "one", own: "PUSHED=1\n"},
+		"a branch without the file":       {branch: "plain", own: "OWN=1\n"},
+		"what the image left in the copy": {branch: "one", own: "OWN=1\n", image: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			work := t.TempDir()
+			if !tt.image {
+				// The copy of a checkout that was cut short after its first switch.
+				runCheckout(t, work, origin, "main")
+				gitIn(t, work, "checkout", "-q", "--detach")
+				gitIn(t, work, "branch", "-q", "-D", "main")
+			}
+			putOwn(t, work, ".env", tt.own)
+
+			cmd := exec.CommandContext(t.Context(), "sh", "-c", leaseResumeCommandFrom(work, origin, tt.branch, "", tt.from, "", "", tt.rec, false)) //nolint:gosec // zcp's own command over test paths
+			cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+			out, err := cmd.CombinedOutput()
+			if !tt.stops {
+				if err != nil || gitIn(t, work, "symbolic-ref", "--short", "HEAD") != tt.branch {
+					t.Errorf("checkout = %v, want branch %s: %s", err, tt.branch, out)
+				}
+				return
+			}
+			assertLabFiles(t, work, map[string]string{".env": tt.own})
+			if exitStatus(err) != leaseOwnFileExit || gitIn(t, work, "for-each-ref", "refs/heads") != "" {
+				t.Errorf("checkout = %v, want exit %d and no branch: %s", err, leaseOwnFileExit, out)
+			}
+			if why := ownFileRefusal("webpool-7", tt.branch, string(out)); !strings.Contains(why.Message, "holds its own .env") || !strings.Contains(why.Suggestion, "mv -n .env ") {
+				t.Errorf("refusal %q does not name the file and the way on (%q)", why.Message, why.Suggestion)
+			}
+		})
+	}
+}

@@ -439,29 +439,34 @@ func TestBuildSSHCommand_SRDeploy_TheAppKeepsItsEnv(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/git_identity.go | gitHeadEnsureFragment(), git.SecretHookCommand(), → gitHeadEnsureFragment(), "echo .env >>.git/info/exclude; "+git.SecretHookCommand(),
+// witness: internal/ops/hq_main_sync.go | [ -z "$own" ] && git checkout → git checkout
 func TestMainSync_SRInTheWay_AnUntrackedEnvIsNotOverwritten(t *testing.T) {
 	t.Parallel()
-	pair := baseLabOn(t, func(t *testing.T, dir string) {
-		t.Helper()
-		hqSeed(t, dir)
-		writeLabFile(t, filepath.Join(dir, ".env"), "HQ=1\n")
-		commitAll(t, dir, "landed with its .env")
-	}, func(t *testing.T, dir string) {
-		t.Helper()
-		zcpSeedMain(t, dir)
-		runGit(t, dir, "checkout", "-q", "main")
-		writeLabFile(t, filepath.Join(dir, ".env"), "OWN=1\n")
-	})
-	runShell(t, GitEnsureRepoHeadCommand(pair))
-	out, err := exec.CommandContext(t.Context(), "sh", "-c", BuildMainSyncCommand(pair, runGit(t, pair, "remote", "get-url", "origin"))).CombinedOutput() //nolint:gosec // zcp's own command over test paths
-	if err != nil {
-		t.Fatalf("%v: %s", err, out)
+	for _, ignored := range []bool{false, true} {
+		pair := baseLabOn(t, func(t *testing.T, dir string) {
+			t.Helper()
+			hqSeed(t, dir)
+			writeLabFile(t, filepath.Join(dir, ".env"), "HQ=1\n")
+			commitAll(t, dir, "landed with its .env")
+		}, func(t *testing.T, dir string) {
+			t.Helper()
+			zcpSeedMain(t, dir)
+			runGit(t, dir, "checkout", "-q", "main")
+			writeLabFile(t, filepath.Join(dir, ".env"), "OWN=1\n")
+			if ignored {
+				writeLabFile(t, filepath.Join(dir, ".gitignore"), ".env\n")
+			}
+		})
+		runShell(t, GitEnsureRepoHeadCommand(pair))
+		out, err := exec.CommandContext(t.Context(), "sh", "-c", BuildMainSyncCommand(pair, runGit(t, pair, "remote", "get-url", "origin"))).CombinedOutput() //nolint:gosec // zcp's own command over test paths
+		if err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		if state, _ := MainSync(string(out)); state != MainSeedInTheWay {
+			t.Errorf("ignored %v: MainSync = %q, want %q: %s", ignored, state, MainSeedInTheWay, out)
+		}
+		assertLabFiles(t, pair, map[string]string{".env": "OWN=1\n"})
 	}
-	if state, _ := MainSync(string(out)); state != MainSeedInTheWay {
-		t.Errorf("MainSync = %q, want %q: %s", state, MainSeedInTheWay, out)
-	}
-	assertLabFiles(t, pair, map[string]string{".env": "OWN=1\n"})
 }
 
 // witness: internal/ops/git/secret_rule.go | [ "$sum" = "$(git config zcp.secretsNamed)" ] → false
