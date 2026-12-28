@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/state"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -771,7 +772,7 @@ const serviceMetaLockName = ".services.lock"
 
 // ErrSkipWrite signals from an Update/UpsertServiceMeta mutate closure that no
 // change was made and the write should be skipped (preserves no-op fast paths).
-var ErrSkipWrite = errors.New("service meta: no change, skip write")
+var ErrSkipWrite = state.ErrSkipWrite
 
 // ErrServiceMetaNotFound is returned by UpdateServiceMeta when no meta exists
 // for the hostname (use UpsertServiceMeta for create-or-update).

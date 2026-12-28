@@ -107,7 +107,7 @@ def select(root, files, packages, by_range):
             if file.startswith("internal/tools/"):
                 readers.add("internal/platform")  # project_admin_imports_test.go
             if file.startswith(("internal/tools/", "internal/server/", "internal/workflow/",
-                                "internal/ops/", "internal/content/")):
+                                "internal/ops/", "internal/content/", "internal/state/")):
                 readers.add("internal/workflow")  # closed_at / atom_body_access lint
             if file.startswith("internal/") and file.endswith("_test.go"):
                 readers.add("internal/authoring/recipe")  # verdict table test-title scan
