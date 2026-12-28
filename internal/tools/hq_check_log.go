@@ -112,7 +112,8 @@ func checkLogHeadRefusal(repo, expected string, checks hq.ChecksAnswer, log *hq.
 		return nil
 	}
 	asked := checks.Asked(repo)
-	repos, built, builtIn := make([]string, 0, len(asked)), "", ""
+	repos := make([]string, 0, len(asked))
+	var built []string
 	for _, in := range asked {
 		repos = append(repos, in.Repo)
 		if checks.PreviewBuild == nil {
@@ -122,16 +123,18 @@ func checkLogHeadRefusal(repo, expected string, checks hq.ChecksAnswer, log *hq.
 			if topology.NamesCommit(r.Head, expected) {
 				return nil
 			}
-			built, builtIn = r.Head, r.Repo
+			if r.Head != "" {
+				built = append(built, fmt.Sprintf("HQ's failed Preview build in %s is for commit %s", r.Repo, r.Head))
+			}
 		}
 	}
-	if built == "" {
+	if len(built) == 0 {
 		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("The repair addresses commit %s. HQ holds no failed Preview build in %s: no check of this Draft failed there.", expected, reposList(repos)),
 			"Read the draft's current standing before acting on the notice.")
 	}
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-		fmt.Sprintf("The repair addresses commit %s. HQ's failed Preview build in %s is for commit %s.", expected, builtIn, built),
+		fmt.Sprintf("The repair addresses commit %s. %s.", expected, reposList(built)),
 		"Read the draft's current standing before acting on the notice.")
 }
 

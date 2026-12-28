@@ -291,6 +291,7 @@ func TestCheckLog_KL2_SaysHQsAnswerAsLines(t *testing.T) {
 
 // witness: internal/hq/checks.go | return a.Repos → return a.Repos[:1]
 // witness: internal/tools/hq_check_log.go | if topology.NamesCommit(r.Head, expected) { → if false {
+// witness: internal/tools/hq_check_log.go | built = append(built, → built = append(built[:0],
 func TestCheckLog_KLREPOS_NoRepositoryNamedReadsEachOne(t *testing.T) {
 	t.Parallel()
 	web, api := strings.Repeat("a", 40), strings.Repeat("b", 40)
@@ -310,8 +311,16 @@ func TestCheckLog_KLREPOS_NoRepositoryNamedReadsEachOne(t *testing.T) {
 	if refusal := checkLogHeadRefusal("", api, checks, nil); refusal != nil {
 		t.Errorf("a repair of the second repository's commit is refused: %v", refusal)
 	}
-	if refusal := checkLogHeadRefusal("", strings.Repeat("c", 40), checks, nil); refusal == nil {
-		t.Error("a repair of a commit no build ran is not refused")
+	expected := strings.Repeat("c", 40)
+	refusal := checkLogHeadRefusal("", expected, checks, nil)
+	if refusal == nil || refusal.Code != platform.ErrPrerequisiteMissing ||
+		!strings.Contains(refusal.Message, "in web is for commit "+web) ||
+		!strings.Contains(refusal.Message, "in api is for commit "+api) {
+		t.Errorf("want both failed Preview builds in the refusal, got %v", refusal)
+	}
+	want := "The repair addresses commit " + expected + ". HQ's failed Preview build in web is for commit " + web + "."
+	if refusal := checkLogHeadRefusal("web", expected, checks, nil); refusal == nil || refusal.Message != want {
+		t.Errorf("web refusal = %v, want %q", refusal, want)
 	}
 }
 
