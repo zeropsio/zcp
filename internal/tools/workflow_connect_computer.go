@@ -305,7 +305,7 @@ func computerAppsMessage(c *personsComputer) string {
 	switch c.Apps {
 	case computerAppsOn:
 		return "You may also see and click apps there: `computer open <app>` launches one (never through `computer run`), " +
-			"`computer device <agent-device args>` drives it and `computer screenshot` brings a picture back."
+			"`computer device` drives it (`computer device help` lists its commands) and `computer screenshot` brings a picture back."
 	case computerAppsNone:
 		return "Seeing and clicking apps is not available on this system. " + noNeed
 	case computerAppsOff:
