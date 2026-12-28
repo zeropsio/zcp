@@ -21,7 +21,7 @@ import (
 // persisted; client constructed + Closed per call): from the staged
 // ZCP_LAUNCH_TOKEN service secret on the source push service
 // (single-token lifecycle T2 — the agent does NOT re-send the value),
-// with an explicit per-call launchKey accepted as fallback when the
+// with an explicit per-call launchKey accepted, which wins, for when the
 // staged secret is gone. The non-secret target identity
 // (TargetProjectID, service handles) comes from the persisted launch
 // state. SSH/VPN surfaces stay out of scope — the public API covers

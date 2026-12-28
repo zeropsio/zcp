@@ -215,3 +215,45 @@ func TestLaunchLock_LTHeldwords_ClaimNoChange(t *testing.T) {
 		t.Errorf("does not say why: %s", text)
 	}
 }
+
+// LT-KEYWINS: a call that passes its launch's own token acts with it, though
+// another launch of the service staged its token over it.
+// witness: internal/tools/launch_stage.go | 	if explicit != "" { → 	if explicit == "" {
+func TestLaunchStage_LTKeywins_ThePassedTokenActs(t *testing.T) {
+	// non-parallel: captureAdminFactory mutates the package-global factory.
+	for name, call := range map[string]func(stateDir string, client platform.Client, input WorkflowInput) (*mcp.CallToolResult, any, error){
+		"prod-ops": func(stateDir string, client platform.Client, input WorkflowInput) (*mcp.CallToolResult, any, error) {
+			input.ProdOperation = "status"
+			return handleLaunchProdOps(context.Background(), "src-proj", client, nil, input, stateDir, "")
+		},
+		"reset": func(stateDir string, client platform.Client, input WorkflowInput) (*mcp.CallToolResult, any, error) {
+			state, err := readLaunchState(stateDir, generateLaunchID("src-proj", "myapp-prod"))
+			if err != nil {
+				return nil, nil, err
+			}
+			input.ConfirmDestructive = &DestructiveAck{Operation: launchResetOperation, AcknowledgedTargets: []string{"myapp-prod", state.TargetProjectID}}
+			return handleLaunchReset(context.Background(), stateDir, "src-proj", client, input, "")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stateDir := t.TempDir()
+			seedConfirmState(t, stateDir, topology.LaunchStatusLaunched, time.Time{})
+			launchID := generateLaunchID("src-proj", "myapp-prod")
+			state, err := readLaunchState(stateDir, launchID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			state.CreateSent = true
+			if err := writeLaunchState(stateDir, state); err != nil {
+				t.Fatal(err)
+			}
+			captured := captureAdminFactory(t, platform.NewMockProjectAdminClient())
+			if _, _, err := call(stateDir, stagedSourceClient(), WorkflowInput{ProductionProjectName: "myapp-prod", LaunchKey: "own-token"}); err != nil {
+				t.Fatal(err)
+			}
+			if *captured != "own-token" {
+				t.Errorf("acted with %q, want the token the call passed", *captured)
+			}
+		})
+	}
+}

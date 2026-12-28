@@ -5,10 +5,9 @@
 // any recovery (problems can surface there and ZCP must still be able
 // to fix them or reset the whole project) — it closes only when the
 // USER confirms the production project is fully functional. The close
-// is PHYSICAL: deleting the staged ZCP_LAUNCH_TOKEN secret leaves ZCP
-// nowhere to read the credential from, so "never works with it again"
-// is enforced by absence, not policy. WindowClosedAt is stamped for
-// honest status messages only.
+// deletes the staged ZCP_LAUNCH_TOKEN secret, unless another launch of the
+// service may still read it, and stamps WindowClosedAt, after which this
+// launch reads no staged token.
 //
 // The integration token itself STAYS VALID: GitHub Actions keeps using
 // its repo-secret copy, and the final response recommends regenerating
@@ -254,7 +253,7 @@ func launchTokenLifecycleBlock(tokens []platform.IntegrationTokenInfo, state *la
 	if kept != "" {
 		return map[string]any{
 			"truth":          "The integration token itself STAYS VALID — regeneration, not expiry, is what invalidates it. " + kept,
-			"recommendation": "Do not regenerate the token yet: the other launch still works with it. Its own confirm-production says how.",
+			"recommendation": "Do not regenerate the token yet: the other launch may still work with it. Once that launch is confirmed or reset, call this confirm-production again: it says how to regenerate the token.",
 			"dashboard":      launchTokenDashboardURL,
 		}
 	}

@@ -207,7 +207,7 @@ func renderLaunchTerminalRecovery(corpus []workflow.KnowledgeAtom, terminal *lau
 		if terminal.Status == topology.LaunchStatusFailed {
 			guidance = `Launch-production reached terminal "failed" state. Follow nextCall for the recovery path. Inspect the state file (.zcp/state/launch-production/<launchID>.json) if the action is unavailable on your binary.`
 		} else {
-			guidance = `Launch-production completed (status="launched"). The production project is already created; no further start calls are required for this launchID. To TEAR the project DOWN instead (test launch, abandoned), use action="reset" workflow="launch-production" — it deletes a production project zcp made via the staged token (read server-side), the staged secret, and this state; never delete via zcli or the raw token value.`
+			guidance = `Launch-production completed (status="launched"). The production project is already created; no further start calls are required for this launchID. To TEAR the project DOWN instead (test launch, abandoned), use action="reset" workflow="launch-production" — it deletes a production project zcp made via the staged token (read server-side), the staged secret (unless another launch of the service may still read it), and this state; never delete via zcli or the raw token value.`
 		}
 	}
 
@@ -248,7 +248,7 @@ func renderLaunchTerminalRecovery(corpus []workflow.KnowledgeAtom, terminal *lau
 		case retryable && delegated && staged:
 			env.NextCall = `zerops_workflow action="start" workflow="launch-production" productionProjectName="` + terminal.TargetProjectName + `" confirmLaunch=true`
 			env.Guidance += "\n\nThis failed delegated launch is directly retryable: re-call per nextCall — the launch token staged by the prior attempt is reused (no delegation is consumed; none remains on this token). " +
-				`Use action="reset" only to ABANDON the launch: reset deletes the staged token, and the manual dashboard walkthrough becomes the only remaining path.`
+				`Use action="reset" only to ABANDON the launch: reset deletes the staged token unless another launch of the service may still read it, and the manual dashboard walkthrough becomes the only remaining path.`
 			if terminal.MintedTokenName != "" {
 				env.Guidance += " A standing token named \"" + terminal.MintedTokenName + "\" exists in the Zerops dashboard (tokens outlive the launch; remove it there if you abandon)."
 			}

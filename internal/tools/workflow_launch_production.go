@@ -362,9 +362,8 @@ func handleLaunchProduction(
 			}
 			if existing.Status == topology.LaunchStatusLaunched &&
 				(pendingPipelineConfigurations(existing) || (input.SkipPipelineSetup.Bool() && !pipelineSkipRecorded(existing))) {
-				// Stage-first (P-LP-14): prefer the staged secret, explicit
-				// launchKey only as fallback. A stage-read failure falls through
-				// to the status view (same as no token) rather than re-asking.
+				// A stage-read failure falls through to the status view (same as
+				// no token) rather than re-asking.
 				resumeKey, tokErr := resolveLaunchWindowToken(ctx, client, projectID, existing, input.LaunchKey)
 				if tokErr == nil && resumeKey != "" {
 					return executeLaunchPipelineResume(ctx, client, resumeKey, input, corpus, stateDir, existing, apiHost)
@@ -1022,7 +1021,7 @@ func executeLaunchMutation(
 						"The staged launch token from a prior attempt was rejected while constructing the launch-window client: %v. "+
 							"It was likely revoked or regenerated in the Zerops dashboard since it was staged. "+
 							"If a token named %q still exists there, regenerate it and re-call this workflow with launchKey=<the regenerated value>; "+
-							"or run action=\"reset\" workflow=\"launch-production\" to clear the stale staged secret and start over.",
+							"or run action=\"reset\" workflow=\"launch-production\" to clear the stale staged secret and start over (it stays while another launch of the service is open).",
 						adminErr, delegatedTokenName(input.ProductionProjectName)),
 				), nil, nil
 			}
@@ -2344,7 +2343,7 @@ func launchLaunchedResponse(corpus []workflow.KnowledgeAtom, state *launchState,
 	}
 	if guidance == "" {
 		// Fallback so the mandatory step is never silently dropped.
-		guidance = "Production project " + state.TargetProjectID + " launched. Once production is verified fully functional, close the launch window: zerops_workflow action=\"confirm-production\" productionProjectName=\"" + state.TargetProjectName + "\" confirmFunctional=true — this deletes the staged " + ops.LaunchTokenEnvKey + " secret."
+		guidance = "Production project " + state.TargetProjectID + " launched. Once production is verified fully functional, close the launch window: zerops_workflow action=\"confirm-production\" productionProjectName=\"" + state.TargetProjectName + "\" confirmFunctional=true — this deletes the staged " + ops.LaunchTokenEnvKey + " secret unless another launch of the service may still read it."
 	}
 	return jsonResult(launchProductionResponse{
 		Workflow:            workflowLaunchProduction,

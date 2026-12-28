@@ -67,7 +67,7 @@ func takeStagedToken(stateDir, projectID, host string) (release func(), refusal 
 		return nil, convertError(platform.NewPlatformError(
 			platform.ErrAPIError,
 			fmt.Sprintf("another launch of %q is staging or clearing its launch token, so this call changed nothing", host),
-			"Call again in a few seconds.",
+			"Call again in a few seconds; while the other launch is being reset, once its project is deleted.",
 		), WithRecoveryStatus())
 	}
 	if err != nil {
@@ -88,7 +88,7 @@ func (e stagedTokenEnd) stays(host string) string {
 	if len(e.neededBy) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("The staged %s secret on %s stays, because it is also the token of %s; the last of these launches to be confirmed or reset deletes it.",
+	return fmt.Sprintf("The staged %s secret on %s stays, because %s may still read it; the last of these launches to be confirmed or reset deletes it. A call for a launch that has a token of its own passes that as launchKey, which wins over the staged one.",
 		ops.LaunchTokenEnvKey, host, strings.Join(e.neededBy, " and "))
 }
 
@@ -199,30 +199,16 @@ func launchKeyFromStage(ctx context.Context, client platform.Client, projectID s
 }
 
 // resolveLaunchWindowToken resolves the launch-window token for a window
-// operation (prod-ops, pipeline resume, reset, confirm-production). Per the
-// single-token lifecycle (P-LP-14) the staged ZCP_LAUNCH_TOKEN secret is THE
-// working copy, so it is preferred (spec §10.2 / P-LP-14: "the staged secret
-// first, explicit launchKey as fallback"); an explicit launchKey is accepted
-// ONLY when the stage is gone (window closed, staging never ran). A stage-READ
-// error is returned distinctly (non-nil error) so a transient read failure
-// surfaces as "retry the read" instead of masquerading as "token absent" and
-// pushing the agent to re-ask the user for the value (Codex #1).
+// operation (prod-ops, pipeline resume, reset, confirm-production). The
+// explicit launchKey wins (P-LP-14): the staged token is the one the service's
+// latest launch staged, which may not reach this launch's project. A stage-READ
+// error is returned distinctly, so that a transient read failure surfaces as
+// "retry the read" and not as "token absent".
 func resolveLaunchWindowToken(ctx context.Context, client platform.Client, projectID string, state *launchState, explicit string) (string, error) {
-	staged, err := launchKeyFromStage(ctx, client, projectID, state)
-	if err != nil {
-		// Stage read failed. An explicit launchKey is a deliberate user
-		// override — honor it rather than failing. Surface the read error
-		// only when there is no fallback, so the caller can say "retry the
-		// read" instead of "token absent".
-		if explicit != "" {
-			return explicit, nil
-		}
-		return "", err
+	if explicit != "" {
+		return explicit, nil
 	}
-	if staged != "" {
-		return staged, nil
-	}
-	return explicit, nil
+	return launchKeyFromStage(ctx, client, projectID, state)
 }
 
 // launchTokenStageFailedMessage is the shared abort message when

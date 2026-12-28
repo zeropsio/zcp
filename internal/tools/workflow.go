@@ -170,7 +170,7 @@ type WorkflowInput struct {
 	// as export's WorkflowInput.{TargetService, EnvClassifications}.
 	ProductionProjectName string   `json:"productionProjectName,omitempty" jsonschema:"Launch-production only: target project name in Zerops. Must not collide with existing projects in the org. Required for ready-to-launch."`
 	Region                string   `json:"region,omitempty"                jsonschema:"Launch-production only: target region code (default 'eu-central')."`
-	ProdOperation         string   `json:"prodOperation,omitempty"         jsonschema:"Bring-up management operation for action=prod-ops: which operation to run on the launched production project. One of: status, logs, env-keys, restart, stop, start, scale (container range via runtimeScaling={host:{minContainers,maxContainers}}), enable-subdomain (prod service's zerops.app subdomain, off by default), delete-service. Every call also needs productionProjectName; the launch-window token is read from the staged ZCP_LAUNCH_TOKEN secret on the source push service (pass launchKey only as fallback when the staged secret is gone)."`
+	ProdOperation         string   `json:"prodOperation,omitempty"         jsonschema:"Bring-up management operation for action=prod-ops: which operation to run on the launched production project. One of: status, logs, env-keys, restart, stop, start, scale (container range via runtimeScaling={host:{minContainers,maxContainers}}), enable-subdomain (prod service's zerops.app subdomain, off by default), delete-service. Every call also needs productionProjectName; the launch-window token is read from the staged ZCP_LAUNCH_TOKEN secret on the source push service (pass launchKey, which wins, only when the staged secret is gone or is another launch's)."`
 	CorePackage           string   `json:"corePackage,omitempty"           jsonschema:"Launch-production only: production project core tier. SERIOUS (dedicated core) is the default and recommendation for production; LIGHT (shared core) is an allowed cheaper choice — the readiness check surfaces a recommendation, never a block."`
 	KeepNonHA             []string `json:"keepNonHa,omitempty"             jsonschema:"Launch-production: HA-capable managed hostnames to keep NON_HA. Storage/single-only services are excluded."`
 	// LaunchKey is the Zerops API token with project-creation permission
@@ -186,7 +186,7 @@ type WorkflowInput struct {
 	// The input tag accepts the field so the mcp-go schema exposes it
 	// (without this, the agent gets "unexpected additional properties
 	// [launchKey]" on every call).
-	LaunchKey string `json:"launchKey,omitempty" jsonschema:"Launch-production publish only: the Zerops integration token with project-creation permission, passed ONCE on the mutation call (ready-to-launch → launching). The workflow stages it; later launch-window calls re-read the staged copy, so re-pass it only as fallback when that copy is gone. ZCP holds it in memory per invocation — never persisted to state, audit log, or response payloads."`
+	LaunchKey string `json:"launchKey,omitempty" jsonschema:"Launch-production publish only: the Zerops integration token with project-creation permission, passed ONCE on the mutation call (ready-to-launch → launching). The workflow stages it; later launch-window calls re-read the staged copy, so re-pass it, and it wins, only when that copy is gone or is another launch's. ZCP holds it in memory per invocation — never persisted to state, audit log, or response payloads."`
 	// ConfirmLaunch is the delegated-mint publish trigger — the platform
 	// alternative to a user-supplied LaunchKey
 	// (plans/archive/token-delegation-implementation-spec-2026-07-10.md
@@ -222,7 +222,7 @@ type WorkflowInput struct {
 	// so the launch window may close — the staged ZCP_LAUNCH_TOKEN
 	// secret is deleted and further launch-window operations stop
 	// resolving a token.
-	ConfirmFunctional FlexBool `json:"confirmFunctional,omitempty" jsonschema:"confirm-production only: explicit user acknowledgment that the production project is verified fully functional (first release live on the prod runtimes + smoke check passed). Closing the launch window DELETES the staged token. Ask the user before setting true."`
+	ConfirmFunctional FlexBool `json:"confirmFunctional,omitempty" jsonschema:"confirm-production only: explicit user acknowledgment that the production project is verified fully functional (first release live on the prod runtimes + smoke check passed). Closing the launch window DELETES the staged token unless another launch of the service may still read it. Ask the user before setting true."`
 	// SkipStageRecommendation acks the no-stage consent question on the
 	// launch scope-prompt (proceed with direct promotion).
 	SkipStageRecommendation FlexBool `json:"skipStageRecommendation,omitempty" jsonschema:"Launch-production only: acknowledge the stage-first recommendation and proceed with direct promotion of a no-stage runtime."`
