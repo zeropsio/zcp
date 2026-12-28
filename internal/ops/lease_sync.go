@@ -506,7 +506,7 @@ func fastForwardMember(ctx context.Context, d LeaseDeps, m *LeaseSyncMember, rep
 	if own := git.ParseOwnSecrets(string(out)); len(own) > 0 {
 		m.Outcome = LeaseSyncLocalChangesInTheWay
 		m.Note = fmt.Sprintf("%s holds its own %s, and branch %s now tracks another version, which would be written over it, so zcp changed nothing there. %s, then sync again: %s",
-			m.Alias, strings.Join(own, ", "), branch, keepOwnFiles(m.Alias), again)
+			m.Alias, strings.Join(own, ", "), branch, topology.KeepOutFiles(m.Alias, LeaseWorkDir, own), again)
 		return
 	}
 	switch {

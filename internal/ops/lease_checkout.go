@@ -371,13 +371,7 @@ func ownFileRefusal(alias, branch, out string) *platform.PlatformError {
 	files := git.ParseOwnSecrets(out)
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		fmt.Sprintf("Lease %s holds its own %s, and a checkout of branch %s would write another version over it, so zcp stopped before it", alias, strings.Join(files, ", "), branch),
-		keepOwnFiles(alias)+", then acquire the same branch again")
-}
-
-// keepOwnFiles is the step that takes a secret file out of the way of a switch
-// in the copy alias, to where it outlives the copy.
-func keepOwnFiles(alias string) string {
-	return topology.KeepOut(alias) + ". Set the values the app needs with zerops_env"
+		topology.KeepOutFiles(alias, LeaseWorkDir, files)+", then acquire the same branch again")
 }
 
 // leaseUnsetMarker opens the line a checkout answers for each step after the

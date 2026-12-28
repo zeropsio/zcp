@@ -2,6 +2,7 @@ package topology
 
 import (
 	"fmt"
+	"path"
 	"strings"
 )
 
@@ -29,6 +30,18 @@ func KeepOutCommand(host string) string {
 // makes again.
 func KeepOut(alias string) string {
 	return fmt.Sprintf("What a person put there, copy out here: `%s`, <path> without a leading /var/www/. That folder outlives the copy. Then delete it in the copy and tell the person where it is; ask them only when you cannot tell", KeepOutCommand(alias))
+}
+
+// KeepOutFiles is how an agent takes files, paths in host's checkout at dir,
+// out of the way of a switch: the finished command, then what is left to do.
+func KeepOutFiles(host, dir string, files []string) string {
+	quoted := make([]string, 0, len(files))
+	for _, f := range files {
+		quoted = append(quoted, "'"+strings.ReplaceAll(path.Join("/", strings.TrimPrefix(dir, CodeMountRoot), f)[1:], "'", `'\''`)+"'")
+	}
+	all := strings.Join(quoted, " ")
+	return fmt.Sprintf("Move it out here: `%s && rm -- %s`. That folder outlives the copy. Tell the person where it is, and set the values the app needs with zerops_env",
+		strings.Replace(KeepOutCommand(host), "<path>", "-- "+all, 1), all)
 }
 
 // ChangeVersion identifies the Accepted version of a change in its repository.

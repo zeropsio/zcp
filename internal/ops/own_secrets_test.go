@@ -23,16 +23,17 @@ func putOwn(t *testing.T, dir, file, body string) {
 }
 
 // witness: internal/ops/lease_sync.go | `if [ -n "$own" ]; → `if false;
-// witness: internal/ops/git/own_secrets.go | [ \"$(git rev-parse \"$t:$f\")\" != → [ x\"$(git rev-parse \"$t:$f\")\" !=
-// witness: internal/ops/git/own_secrets.go | || continue 2; p=${p%/*} → || :; continue 2; p=${p%/*}
 // witness: internal/ops/lease_sync.go | git.OwnSecretsRead("$h", "$t") → git.OwnSecretsRead("", "$t")
-// witness: internal/ops/git/own_secrets.go | [ -d \"$f\" ] && [ ! → false && [ !
+// witness: internal/ops/git/own_secrets.go | [ \"$(git hash-object -- \"$f\" 2>/dev/null)\" != \"$o\" ] → true
+// witness: internal/ops/git/own_secrets.go | [ \"${e#* blob }\" != \"$e\" ] → false
+// witness: internal/ops/git/own_secrets.go | [ \"$p\" != \"$f\" ] && [ \"${e#* tree }\" → [ \"${e#* tree }\"
 func TestLeaseSync_LPSyncOwn_AnOwnSecretFileStopsTheFastForward(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct {
 		pushed, own, body string
 		stops             bool
-		removed           bool // git tracked it in both copies until this one took it out
+		removed           string // tracked in both copies until this one took it out
+		module            bool   // pushed is a submodule
 	}{
 		"another version":                       {pushed: ".env", own: ".env", body: "OWN=1\n", stops: true},
 		"the same version":                      {pushed: ".env", own: ".env", body: "PUSHED=1\n"},
@@ -40,23 +41,33 @@ func TestLeaseSync_LPSyncOwn_AnOwnSecretFileStopsTheFastForward(t *testing.T) {
 		"a file where the push has a folder":    {pushed: ".env/dev", own: ".env", body: "OWN=1\n", stops: true},
 		"a folder where the push has a file":    {pushed: ".env", own: ".env/dev", body: "OWN=1\n", stops: true},
 		"in a folder where the push has a file": {pushed: "config", own: "config/.env", body: "OWN=1\n", stops: true},
+		"a submodule in its place":              {pushed: ".env", own: ".env", body: "OWN=1\n", module: true, stops: true},
+		"in a folder that took a file's place":  {pushed: "main.ts", own: "config/.env", body: "OWN=1\n", removed: "config"},
+		"in a folder with a $ in its name":      {pushed: "routes/$orgId/.env", own: "routes/$orgId/.env", body: "OWN=1\n", stops: true},
 		"beside the pushed one":                 {pushed: "api/.env", own: ".env", body: "OWN=1\n"},
-		"taken out of git, a push beside it":    {pushed: "main.ts", own: ".env", body: "OWN=1\n", removed: true},
+		"taken out of git, a push beside it":    {pushed: "main.ts", own: ".env", body: "OWN=1\n", removed: ".env"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			sc := newSyncClones(t)
 			web, hq := sc.dirs["webpool-7"], sc.dirs["hqpool-3"]
-			if tt.removed {
-				putOwn(t, hq, tt.own, "PUSHED=1\n")
-				gitIn(t, hq, "add", "-f", tt.own)
+			if tt.removed != "" {
+				putOwn(t, hq, tt.removed, "PUSHED=1\n")
+				gitIn(t, hq, "add", "-f", tt.removed)
 				gitIn(t, hq, "commit", "-q", "-m", "tracked")
 				sc.syncFromHQ(t)
-				gitIn(t, web, "rm", "-q", "--cached", tt.own)
+				gitIn(t, web, "rm", "-q", tt.removed)
 			}
 			putOwn(t, web, tt.own, tt.body)
-			putOwn(t, hq, tt.pushed, "PUSHED=1\n")
-			gitIn(t, hq, "add", "-f", tt.pushed)
+			if tt.module {
+				gitIn(t, hq, "update-index", "--add", "--cacheinfo", "160000,"+sc.mainSHA+","+tt.pushed)
+				if err := os.Mkdir(filepath.Join(hq, tt.pushed), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				putOwn(t, hq, tt.pushed, "PUSHED=1\n")
+				gitIn(t, hq, "add", "-f", tt.pushed)
+			}
 			gitIn(t, hq, "commit", "-q", "-m", "settings")
 
 			m := syncMemberOf(t, sc.syncFromHQ(t), "webpool-7")
@@ -70,10 +81,35 @@ func TestLeaseSync_LPSyncOwn_AnOwnSecretFileStopsTheFastForward(t *testing.T) {
 			if m.Outcome != LeaseSyncLocalChangesInTheWay || sc.head(t, "webpool-7") != sc.mainSHA {
 				t.Errorf("webpool-7 = %+v (HEAD %s), want it left at %s", m, sc.head(t, "webpool-7"), sc.mainSHA)
 			}
-			for _, want := range []string{strings.TrimSuffix(tt.own, "/dev"), topology.KeepOutCommand("webpool-7"), LeaseSyncCall("hqpool-3")} {
+			for _, want := range []string{topology.KeepOutFiles("webpool-7", LeaseWorkDir, []string{tt.own}), LeaseSyncCall("hqpool-3")} {
 				if !strings.Contains(m.Note, want) {
 					t.Errorf("note %q lacks %q", m.Note, want)
 				}
+			}
+		})
+	}
+}
+
+// The advice, run by a shell, hands cp and rm the very file of the checkout.
+//
+// witness: internal/topology/lease_activity.go | strings.TrimPrefix(dir, CodeMountRoot), f) → f)
+func TestKeepOutFiles_LPKeepOutFile_TheCommandTakesTheNamedFile(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct{ dir, file, want string }{
+		"at the root":                 {dir: "/var/www", file: ".env", want: ".env"},
+		"in a checkout of the volume": {dir: "/var/www/ws", file: ".env", want: "ws/.env"},
+		"with a dollar and a quote":   {dir: "/var/www", file: "routes/$orgId/it's/.env", want: "routes/$orgId/it's/.env"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			putOwn(t, root, "appdev/keep", "")
+			_, cmd, _ := strings.Cut(topology.KeepOutFiles("appdev", tt.dir, []string{tt.file}), "`")
+			cmd, _, _ = strings.Cut(cmd, "`")
+			out, err := exec.CommandContext(t.Context(), "sh", "-c", //nolint:gosec // zcp's own command over test paths
+				"cp() { printf 'cp %s\\n' \"$5\"; }; rm() { printf 'rm %s\\n' \"$2\"; }; "+strings.ReplaceAll(cmd, topology.CodeMountRoot, root)).CombinedOutput()
+			if want := "cp " + tt.want + "\nrm " + tt.want + "\n"; err != nil || string(out) != want {
+				t.Errorf("the command moves %q (%v), want %q", out, err, want)
 			}
 		})
 	}
@@ -157,7 +193,7 @@ func TestLeaseCheckout_LPCheckoutOwn_AnOwnSecretFileStopsTheSwitch(t *testing.T)
 			if exitStatus(err) != leaseOwnFileExit || gitIn(t, work, "for-each-ref", "refs/heads") != "" {
 				t.Errorf("checkout = %v, want exit %d and no branch: %s", err, leaseOwnFileExit, out)
 			}
-			if why := ownFileRefusal("webpool-7", tt.branch, string(out)); !strings.Contains(why.Message, "holds its own .env") || !strings.Contains(why.Suggestion, topology.KeepOutCommand("webpool-7")) {
+			if why := ownFileRefusal("webpool-7", tt.branch, string(out)); !strings.Contains(why.Message, "holds its own .env") || !strings.Contains(why.Suggestion, topology.KeepOutFiles("webpool-7", LeaseWorkDir, []string{".env"})) {
 				t.Errorf("refusal %q does not name the file and the way on (%q)", why.Message, why.Suggestion)
 			}
 		})
