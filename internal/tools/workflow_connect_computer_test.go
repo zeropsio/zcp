@@ -47,9 +47,10 @@ func TestConnectComputer_WAComputer_GuidesEachComputerFromMateStatus(t *testing.
 		notWant []string
 	}{
 		{
-			name: "none: every system's line, to call again",
-			run:  computerRun{stdout: computerStatusFixture()},
-			want: append([]string{again, "only to a Mate they trust"}, allLines...),
+			name:    "none: the person chooses in Your computers, where the line is, to call again",
+			run:     computerRun{stdout: computerStatusFixture()},
+			want:    []string{"open Your computers", "only to a Mate they trust", again},
+			notWant: allLines,
 		},
 		{
 			name:    "away: only its own system's line, to call again",
@@ -62,6 +63,41 @@ func TestConnectComputer_WAComputer_GuidesEachComputerFromMateStatus(t *testing.
 			run:     computerRun{stdout: computerStatusFixture(computerFixture("Studio", true, "mac", "on", "[]"))},
 			want:    []string{"no lock on the person's other files", "never promise"},
 			notWant: append([]string{again, "--on"}, allLines...),
+		},
+		{
+			name: "only files allowed: they go in and out, nothing runs or opens",
+			run: computerRun{stdout: computerStatusFixture(strings.Replace(
+				computerFixture("Studio", true, "mac", "off", "[]"), `"confined":true`, `"confined":true,"level":"files"`, 1))},
+			want:    []string{"only exchange files", "`computer get", "They allow it at that computer"},
+			notWant: []string{"computer run", "computer open", "See and use apps", again},
+		},
+		{
+			name: "programs allowed: used as the person, apps allowed at that computer",
+			run: computerRun{stdout: computerStatusFixture(strings.Replace(
+				computerFixture("Studio", true, "mac", "off", "[]"), `"confined":true`, `"confined":false,"level":"programs"`, 1))},
+			want:    []string{"runs as them", "Documents, Desktop or Downloads", "computer run", "they allow it at that computer"},
+			notWant: []string{"See and use apps", again},
+		},
+		{
+			name: "a level of a newer Mate: nothing is guessed",
+			run: computerRun{stdout: computerStatusFixture(strings.Replace(
+				computerFixture("Studio", true, "mac", "on", "[]"), `"confined":true`, `"confined":true,"level":"folders"`, 1))},
+			want:    []string{"newer than this guidance", "`computer status`"},
+			notWant: []string{"computer run", "computer open", "only exchange files"},
+		},
+		{
+			name: "stopped by the person: no way to work there, whatever is allowed",
+			run: computerRun{stdout: computerStatusFixture(strings.Replace(
+				computerFixture("Studio", true, "mac", "asking", "[]"), `"confined":true`, `"confined":false,"level":"programs","stopped":1798000000000`, 1))},
+			want:    []string{"the person stopped you there"},
+			notWant: []string{"computer run", "computer copy", "computer open", again},
+		},
+		{
+			name: "two of one name: each is named by its id",
+			run: computerRun{stdout: computerStatusFixture(
+				strings.Replace(computerFixture("Studio", true, "mac", "on", "[]"), `{`, `{"id":"a1b2c3",`, 1),
+				strings.Replace(computerFixture("studio", true, "linux", "none", "[]"), `{`, `{"id":"d4e5f6",`, 1))},
+			want: []string{`--on "a1b2c3"`, `--on "d4e5f6"`},
 		},
 		{
 			name: "apps blocked: each withheld permission, to call again",

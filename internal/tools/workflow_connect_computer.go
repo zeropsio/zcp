@@ -40,6 +40,14 @@ const (
 	computerAppsOn      = "on"
 )
 
+// What `level` says the person allows on the computer. Another value comes from
+// a newer Mate.
+const (
+	computerLevelBefore   = "before" // connected before the person could choose
+	computerLevelFiles    = "files"
+	computerLevelPrograms = "programs"
+)
+
 const connectComputerAgain = `When the person says they did it, call zerops_workflow action="connect-computer" again: it checks the computer and says the next step.`
 
 // computerStatus is the object `computer status --json` prints
@@ -58,10 +66,18 @@ type computerConnect struct {
 }
 
 type personsComputer struct {
-	Name    string   `json:"name"`
-	System  string   `json:"system"`
-	Version string   `json:"version"`
-	Here    bool     `json:"here"`
+	// ID names the computer to a command where another has its name; empty
+	// from an older Mate.
+	ID      string `json:"id,omitempty"`
+	Name    string `json:"name"`
+	System  string `json:"system"`
+	Version string `json:"version"`
+	Here    bool   `json:"here"`
+	// Level is what the person allows there. Empty means computerLevelBefore.
+	Level string `json:"level,omitempty"`
+	// Stopped is set while the person has the Mate stopped there; its value
+	// only names that Stop.
+	Stopped *float64 `json:"stopped,omitempty"`
 	Apps    string   `json:"apps"`
 	Missing []string `json:"missing"`
 	// Allow is what to ask the person for while apps are blocked, in the
@@ -199,29 +215,31 @@ func computerStatusProblem(s computerStatus) string {
 // a person who may not be a developer.
 func connectComputerMessage(s computerStatus) string {
 	if len(s.Computers) == 0 {
-		return "No computer is connected to this Mate yet. If you do not know whether the person has a Mac, a Windows PC or a Linux machine, ask them. " +
-			"Then give them the one line for their system to paste:\n" +
-			"- Mac, in Terminal: `" + s.Connect.Mac + "`\n" +
-			"- Windows, in PowerShell: `" + s.Connect.Windows + "`\n" +
-			"- Linux, in a terminal: `" + s.Connect.Linux + "`\n" +
-			"It installs what it needs, asks them to sign in to Zerops in the browser and may ask for the computer's own password. Nothing else is needed. They should connect it only to a Mate they trust.\n" +
+		return "No computer is connected to this Mate yet. Ask the person to open Your computers, in the side panel: they choose there what you may do on their computer, only exchange files or also use its programs, files and accounts, and paste the line it shows on that computer. " +
+			"Do not give them a line yourself: the one there carries their choice. " +
+			"It installs what it needs, asks them to sign in to Zerops in the browser and may ask for the computer's own password. For more than files it asks them to confirm on that computer, and they should allow that only to a Mate they trust.\n" +
 			connectComputerAgain
 	}
 	var parts []string
-	anyHere, waits := false, false
+	runs, files, waits := false, false, false
 	for i := range s.Computers {
 		c := &s.Computers[i]
 		parts = append(parts, computerMessage(c, s.Connect))
-		anyHere = anyHere || c.Here
-		waits = waits || !c.Here || c.Apps == computerAppsAsking || c.Apps == computerAppsBlocked
+		ready := c.Here && c.Stopped == nil
+		runs = runs || ready && (c.level() == computerLevelBefore || c.level() == computerLevelPrograms)
+		files = files || ready && c.level() == computerLevelFiles
+		waits = waits || !c.Here || ready && c.level() != computerLevelFiles && (c.Apps == computerAppsAsking || c.Apps == computerAppsBlocked)
 	}
-	if anyHere {
+	switch {
+	case runs:
 		parts = append(parts, "Work there with `computer`: `computer copy` copies the current directory there (it leaves out what .gitignore names), "+
 			"`computer run --as \"<a few plain words>\" <command>` runs a command in that copy, named so for the person, who sees it and can stop it, and goes on if the connection drops, `computer get <path> [to]` brings a file or folder back, "+
 			"`computer runs`, `computer wait <id>` and `computer stop <id>` follow and stop runs, and `computer help` lists the rest.")
+	case files:
+		parts = append(parts, "Exchange files with `computer`: `computer copy` copies the current directory there (it leaves out what .gitignore names), `computer get <path> [to]` brings a file or folder back and `computer list` says what is there, also what the person put in for you.")
 	}
 	if len(s.Computers) > 1 {
-		parts = append(parts, "With more than one computer, every command names the one it is for right after its first word: `computer run --on \""+computerName(&s.Computers[0])+"\" <command>`.")
+		parts = append(parts, computersNamedBy(s.Computers))
 	}
 	if waits {
 		parts = append(parts, connectComputerAgain)
@@ -237,9 +255,49 @@ func computerMessage(c *personsComputer, lines computerConnect) string {
 			"If it still does not answer, have them paste its line again, " + pasteWhere(c.System) + ": `" + connectLine(lines, c.System) + "`. That reconnects the VPN. " +
 			"Go on with work that does not need it meanwhile."
 	}
-	return computerName(c) + " is connected and ready. " +
-		"What you run there works in this Mate's folder, which is no lock on the person's other files: leave those alone, and never promise that they are out of reach. " +
-		computerAppsMessage(c)
+	if c.Stopped != nil {
+		return computerName(c) + " is connected, but the person stopped you there: nothing goes in, comes out or runs until they let you go on in Your computers, in the side panel. Do not try again meanwhile."
+	}
+	switch c.level() {
+	case computerLevelFiles:
+		return computerName(c) + " is connected, and the person lets you only exchange files with it, in one folder: nothing can run or open there, so do not try. " +
+			"If the work needs more, tell them what for. They allow it at that computer: Your computers, in the side panel, shows how."
+	case computerLevelPrograms:
+		work := computerName(c) + " is connected, and the person lets you use its programs, files and accounts. " +
+			"What you run there runs as them and starts in this Mate's folder: do only what they asked for, leave their other files as they are, and ask before anything that sends, buys, publishes or deletes in their name. "
+		if c.System == computerSystemMac {
+			work += "The Mac asks them the first time a command needs their Documents, Desktop or Downloads, and the command waits: tell them so. "
+		}
+		return work + computerAppsMessage(c)
+	case computerLevelBefore:
+		return computerName(c) + " is connected and ready. " +
+			"What you run there works in this Mate's folder, which is no lock on the person's other files: leave those alone, and never promise that they are out of reach. " +
+			computerAppsMessage(c)
+	default:
+		return computerName(c) + " is connected, and what the person lets you do there is newer than this guidance: `computer status` says it."
+	}
+}
+
+func (c *personsComputer) level() string {
+	if c.Level == "" {
+		return computerLevelBefore
+	}
+	return c.Level
+}
+
+// computersNamedBy says what a command takes for each of several computers.
+func computersNamedBy(all []personsComputer) string {
+	names := make([]string, 0, len(all))
+	for i := range all {
+		on := all[i].Name
+		for j := range all {
+			if j != i && all[i].ID != "" && strings.EqualFold(all[j].Name, on) {
+				on = all[i].ID
+			}
+		}
+		names = append(names, "`--on \""+on+"\"` for "+computerName(&all[i])+" ("+all[i].System+")")
+	}
+	return "With more than one computer, every command names the one it is for right after its first word: " + strings.Join(names, ", ") + "."
 }
 
 // computerAppsMessage says whether the agent may see and click apps on a
@@ -253,6 +311,9 @@ func computerAppsMessage(c *personsComputer) string {
 	case computerAppsNone:
 		return "Seeing and clicking apps is not available on this system. " + noNeed
 	case computerAppsOff:
+		if c.level() == computerLevelPrograms {
+			return "The person has not allowed you to see and click apps there. When the work needs it, tell them what for: they allow it at that computer, and Your computers, in the side panel, shows how. " + noNeed
+		}
 		return "The person has not allowed you to see and click apps there. When the work needs it, ask them to turn on \"See and use apps\" in Your computers, in the side panel; the Mac then asks them once more itself. " + noNeed
 	case computerAppsAsking:
 		return "The computer is asking the person whether you may see and click apps there. " + noNeed

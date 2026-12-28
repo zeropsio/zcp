@@ -3771,8 +3771,9 @@ guidance**: `zerops_workflow action="connect-computer"` runs `computer status --
 ```json
 {
   "connect": {"mac": "<line>", "windows": "<line>", "linux": "<line>"},
-  "computers": [{"name": "<name>", "system": "mac | windows | linux", "version": "<version>",
+  "computers": [{"id": "<id>", "name": "<name>", "system": "mac | windows | linux", "version": "<version>",
                  "here": true | false, "confined": true | false,
+                 "level": "before | files | programs", "stopped": <number>,
                  "apps": "none | off | asking | blocked | on",
                  "missing": ["Accessibility", "Screen Recording"],
                  "allow": "<what to ask the person for>"}]
@@ -3780,11 +3781,18 @@ guidance**: `zerops_workflow action="connect-computer"` runs `computer status --
 ```
 
 - `computers` holds every computer that is this Mate's, and is empty when none is. To connect one, the
-  first or another, the person pastes the line for its system there: it installs zcli and WireGuard
-  where they are missing, signs in through the browser, connects the project VPN and starts the program.
+  first or another, the person chooses in Your computers what the Mate may do there and pastes the line shown
+  there: it installs zcli and WireGuard where they are missing, signs in through the browser, connects the
+  project VPN and starts the program. zcp sends them to that page, since a line in `connect` carries no choice.
 - `here` false: the computer does not answer now: it is asleep, off or signed out, or its VPN is off or
   on another project. It comes back by itself when it is awake and on the VPN; pasting the same line
   again reconnects the VPN.
+- `level` is what the person allows there, kept and checked on that computer. With `files` the Mate only exchanges
+  files, in one folder, and `computer` refuses the rest with exit 77. With `programs` it uses their programs, files
+  and accounts as them. `before`, or no `level`, is a computer connected before the person could choose. For a
+  value zcp does not know, it points to `computer status` and guesses nothing.
+- `stopped` is there while the person has the Mate stopped on that computer: nothing works until they let it go
+  on. Its number only names that Stop.
 - `here` true: the computer answers. What the Mate runs there works in the Mate's folder; on no system
   is that a lock on the person's other files, so zcp says it so and leaves `confined` out of its answer
   (with false, always on Windows, the system does not even try). `apps` says whether
@@ -3796,7 +3804,8 @@ guidance**: `zerops_workflow action="connect-computer"` runs `computer status --
   "Ask them to". Only the Mate knows what their system calls its program and its lists. A Mate that
   does not send it is older, and its program is listed as `node` under each list in `missing`.
 - With more than one computer, every `computer` command names the one it is for right after its first
-  word, `--on "<name>"`; without it the command is refused, never sent to one of them.
+  word, `--on "<name>"`, or `--on "<id>"` where another has the same name; without it the command is
+  refused, never sent to one of them.
 
 zcp repeats the `connect` lines and `allow` verbatim and never composes one: the project and the Mate in them are
 Mate's. A non-zero exit, output that is not this object, an unknown system or `apps` value, a missing
