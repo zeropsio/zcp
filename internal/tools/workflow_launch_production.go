@@ -1107,7 +1107,7 @@ func executeLaunchMutation(
 	// Written before the create goes out, or nothing is created: a call that
 	// ends from here on leaves CreateSent behind, and the next call reads the
 	// launch's project before creating anything (readEndedLaunch).
-	if err := writeLaunchState(stateDir, state); err != nil {
+	if err := writeNewLaunch(stateDir, state); err != nil {
 		_ = appendAuditLog(stateDir, launchAuditEntry{
 			LaunchID:          launchID,
 			Action:            "publish-rejected",
@@ -2406,7 +2406,7 @@ func composeFirstReleaseBlock(family topology.BuildIntegration, state *launchSta
 	switch family {
 	case topology.BuildIntegrationActions:
 		block.NextSteps = []string{
-			"Wire the actions track NOW — prodCd block: run secret.command (it conveys the staged " + ops.LaunchTokenEnvKey + " secret to the GitHub repo secret; no value is pasted), write .github/workflows/zerops-prod.yml, commit + push.",
+			"Wire the actions track NOW — prodCd block: run secret.command (it conveys the staged " + ops.LaunchTokenEnvKey + " secret to the GitHub repo secret; no value is pasted), write prodCd.workflowFile at its path, commit + push.",
 			releaseStep,
 		}
 	case topology.BuildIntegrationWebhook:
@@ -2462,6 +2462,7 @@ func prodCDActionsBlock(stateDir string, state *launchState) map[string]any {
 	if len(jobs) == 0 {
 		return nil
 	}
+	pipeline := prodPipelineOf(stateDir, state)
 	var stepsB strings.Builder
 	for _, j := range jobs {
 		fmt.Fprintf(&stepsB, `      - name: Deploy %s to production
@@ -2470,10 +2471,14 @@ func prodCDActionsBlock(stateDir string, state *launchState) map[string]any {
           zcli push --service-id %[2]q --setup %[3]q
         env:
           %[4]s: ${{ secrets.%[4]s }}
-`, j.Hostname, j.ServiceID, j.Setup, launchProdSecretName)
+`, j.Hostname, j.ServiceID, j.Setup, pipeline.SecretName)
 	}
 	steps := stepsB.String()
-	workflowYAML := `name: Zerops production release
+	workflowName := "Zerops production release"
+	if pipeline != firstProdPipeline() {
+		workflowName += " " + state.LaunchID[:min(8, len(state.LaunchID))]
+	}
+	workflowYAML := `name: ` + workflowName + `
 on:
   push:
     tags: ['v*.*.*']
@@ -2499,10 +2504,10 @@ jobs:
 	// over ssh: its launch token is staged on zcp's own service, and GH_TOKEN
 	// is the PAT the person gives (docs/spec-workflows.md §10 P-LP-21).
 	if meta.DevIsPool() {
-		return poolPartProdCDActionsBlock(meta, state, workflowYAML, ownerRepo)
+		return poolPartProdCDActionsBlock(stateDir, meta, state, pipeline, workflowYAML, ownerRepo)
 	}
 	tokenHost := meta.Hostname
-	secretCmd := ghSecretSetFromStagedSecret(tokenHost, launchProdSecretName, ops.LaunchTokenEnvKey, ownerRepo)
+	secretCmd := ghSecretSetFromStagedSecret(tokenHost, pipeline.SecretName, ops.LaunchTokenEnvKey, ownerRepo)
 	stagedOn := "the source push service"
 	conveyed := "both values are read over ssh, so neither re-enters the conversation."
 	firstStep := "Run secret.command"
@@ -2513,34 +2518,38 @@ jobs:
 		// service: the token is staged on the linked stage, and zcp holds no
 		// GitHub token to read.
 		tokenHost = state.tokenHost()
-		secretCmd = ghSecretSetFromStagedSecretWithPAT(tokenHost, launchProdSecretName, ops.LaunchTokenEnvKey, ownerRepo)
+		secretCmd = ghSecretSetFromStagedSecretWithPAT(tokenHost, pipeline.SecretName, ops.LaunchTokenEnvKey, ownerRepo)
 		stagedOn = "the linked service " + tokenHost
 		conveyed = "the token is read over ssh, so it never re-enters the conversation. GH_TOKEN is the PAT the user provides (`Secrets: Read and write` on " + ownerRepo + "), because zcp on a laptop holds no GitHub token."
 		firstStep = "Collect the PAT from the user, put it in secret.command in place of the placeholder, and run it"
 		restage = "re-run the launch start"
 		patScope = "The workflow file is pushed with the laptop's own git credentials. If GitHub refuses the push of .github/workflows/, a token among them lacks the Workflows permission: ask the user to add it."
 	}
-	return map[string]any{
+	block := map[string]any{
 		"track": "actions-tag",
 		"why":   "Your source pair declared integration=actions, so production delivery is a TAG-triggered workflow in the SAME repo: `git push --tags` (or zerops_workflow action=\"release\") deploys production. This track delivers the FIRST production build too — the launched runtimes are empty (startWithoutCode) until the first release. The dashboard TAG integration remains a fully-supported alternative — see the pipeline guidance.",
 		"workflowFile": map[string]any{
-			"path":    ".github/workflows/zerops-prod.yml",
+			"path":    pipeline.WorkflowPath,
 			"content": workflowYAML,
 		},
 		"secret": map[string]any{
-			"name":    launchProdSecretName,
-			"source":  "STAGED single token: the integration token this launch used for the production project is staged as the " + ops.LaunchTokenEnvKey + " service secret on " + stagedOn + ". The command below conveys it into the " + launchProdSecretName + " repo secret — " + conveyed + " Do NOT ask the user to paste the token again and NEVER fabricate one. The token stays valid for GitHub Actions after the launch window closes (confirm-production deletes only the staged service env); recommend regenerating it in the dashboard later for maximum hygiene.",
+			"name":    pipeline.SecretName,
+			"source":  "STAGED single token: the integration token this launch used for the production project is staged as the " + ops.LaunchTokenEnvKey + " service secret on " + stagedOn + ". The command below conveys it into the " + pipeline.SecretName + " repo secret — " + conveyed + " Do NOT ask the user to paste the token again and NEVER fabricate one. The token stays valid for GitHub Actions after the launch window closes (confirm-production deletes only the staged service env); recommend regenerating it in the dashboard later for maximum hygiene.",
 			"command": secretCmd,
 		},
 		"steps": []string{
-			"1. " + firstStep + " — it reads the staged " + ops.LaunchTokenEnvKey + " secret from " + tokenHost + " and sets it as the " + launchProdSecretName + " GitHub repo secret (no value passes through the conversation). If it prints \"… empty on " + tokenHost + "\", the staged token didn't propagate — " + restage + " before retrying; do NOT proceed with an empty secret.",
-			"2. Write workflowFile.content at .github/workflows/zerops-prod.yml in the source repo, commit, push.",
+			"1. " + takenStep(state, pipeline) + firstStep + " — it reads the staged " + ops.LaunchTokenEnvKey + " secret from " + tokenHost + " and sets it as the " + pipeline.SecretName + " GitHub repo secret (no value passes through the conversation). If it prints \"… empty on " + tokenHost + "\", the staged token didn't propagate — " + restage + " before retrying; do NOT proceed with an empty secret.",
+			"2. Write workflowFile.content at " + pipeline.WorkflowPath + " in the source repo, commit, push.",
 			"3. From then on: zerops_workflow action=\"release\" service=\"" + meta.Hostname + "\" tags + pushes — the workflow deploys production.",
 		},
 		"ghPatRecommendation": patScope,
-		"hardening":           "Recommend to the user: a plain repo secret is effectively readable by any write-access collaborator (a workflow edit can exfiltrate it). Where the GitHub plan allows, move " + launchProdSecretName + " to a `production` ENVIRONMENT secret with required reviewers and pin the deploy job with `environment: production` (environments on private repos need Pro/Team; required reviewers on private need Enterprise; public repos get both on any plan).",
+		"hardening":           "Recommend to the user: a plain repo secret is effectively readable by any write-access collaborator (a workflow edit can exfiltrate it). Where the GitHub plan allows, move " + pipeline.SecretName + " to a `production` ENVIRONMENT secret with required reviewers and pin the deploy job with `environment: production` (environments on private repos need Pro/Team; required reviewers on private need Enterprise; public repos get both on any plan).",
 		"verification":        "A launch resume earns the actions track once the workflow file is present at the pushed HEAD; prod-ops status reflects it in the done boundary.",
 	}
+	if note := besideNote(stateDir, state, pipeline); note != "" {
+		block["otherProductions"] = note
+	}
+	return block
 }
 
 // poolPartProdCDActionsBlock is prodCDActionsBlock for a launched part whose
@@ -2554,24 +2563,24 @@ jobs:
 // tracked branch as every change does (commitVia) — never through a lease of
 // that branch, which no acquire takes — and the release tags the origin's tip
 // that holds it.
-func poolPartProdCDActionsBlock(meta *workflow.ServiceMeta, state *launchState, workflowYAML, ownerRepo string) map[string]any {
+func poolPartProdCDActionsBlock(stateDir string, meta *workflow.ServiceMeta, state *launchState, pipeline prodPipeline, workflowYAML, ownerRepo string) map[string]any {
 	stage := state.TargetServiceHostname
 	if stage == "" || stage == meta.Hostname {
 		stage = meta.FirstStage().Hostname
 	}
-	const workflowPath = ".github/workflows/zerops-prod.yml"
+	workflowPath := pipeline.WorkflowPath
 	branch := trackedRefOrDefault(meta)
-	stagedWhere := "on the stage " + stage + ". The command below conveys it into the " + launchProdSecretName + " repo secret, read over ssh from the stage,"
+	stagedWhere := "on the stage " + stage + ". The command below conveys it into the " + pipeline.SecretName + " repo secret, read over ssh from the stage,"
 	readFrom := "from " + stage
 	emptyOn := stage
-	secretCmd := ghSecretSetFromStagedSecretWithPAT(stage, launchProdSecretName, ops.LaunchTokenEnvKey, ownerRepo)
+	secretCmd := ghSecretSetFromStagedSecretWithPAT(stage, pipeline.SecretName, ops.LaunchTokenEnvKey, ownerRepo)
 	if own := state.TokenStagedOn; own != "" && own != stage {
-		stagedWhere = "on zcp's own service " + own + " — never the pool or the stage, which run code a lease deploys. The command below conveys it into the " + launchProdSecretName + " repo secret, read by `zcp self launch-token` in this container,"
+		stagedWhere = "on zcp's own service " + own + " — never the pool or the stage, which run code a lease deploys. The command below conveys it into the " + pipeline.SecretName + " repo secret, read by `zcp self launch-token` in this container,"
 		readFrom = "on zcp's own service (`zcp self launch-token`)"
 		emptyOn = "zcp's own service"
-		secretCmd = ghSecretSetFromOwnLaunchTokenWithPAT(launchProdSecretName, ownerRepo)
+		secretCmd = ghSecretSetFromOwnLaunchTokenWithPAT(pipeline.SecretName, ownerRepo)
 	}
-	return map[string]any{
+	block := map[string]any{
 		"track": "actions-tag",
 		"why":   "Your source pair declared integration=actions, so production delivery is a TAG-triggered workflow in the SAME repo: zerops_workflow action=\"release\" tags the origin and the workflow deploys production. This track delivers the FIRST production build too — the launched runtimes are empty (startWithoutCode) until the first release. The dashboard TAG integration remains a fully-supported alternative — see the pipeline guidance.",
 		"workflowFile": map[string]any{
@@ -2580,18 +2589,22 @@ func poolPartProdCDActionsBlock(meta *workflow.ServiceMeta, state *launchState, 
 		},
 		"commitVia": fmt.Sprintf("Your working branch's lease (%s) — the part's dev half is the dev pool %q, which holds no checkout of its own: write %s in the lease's checkout (ssh to its alias), commit and push it on that branch, and land it on %s as every change lands (in a Mate, through its HQ change), before the release. Never acquire %s: no lease holds it.", poolPairLeaseAcquire(meta, "<your branch>"), meta.Hostname, workflowPath, branch, branch),
 		"secret": map[string]any{
-			"name":    launchProdSecretName,
+			"name":    pipeline.SecretName,
 			"source":  "STAGED single token: the integration token this launch used for the production project is staged as the " + ops.LaunchTokenEnvKey + " service secret " + stagedWhere + " so it never re-enters the conversation; do NOT ask the user to paste it and NEVER fabricate one. GH_TOKEN is the PAT the user provides (`Secrets: Read and write` on " + ownerRepo + ") — the part's dev half is a dev pool, which holds no container to read GIT_TOKEN from. The token stays valid for GitHub Actions after the launch window closes (confirm-production deletes only the staged service env); recommend regenerating it in the dashboard later for maximum hygiene.",
 			"command": secretCmd,
 		},
 		"steps": []string{
-			"1. Collect the PAT from the user, put it in secret.command in place of the placeholder, and run it — it reads the staged " + ops.LaunchTokenEnvKey + " secret " + readFrom + " and sets it as the " + launchProdSecretName + " GitHub repo secret. If it prints \"… empty on " + emptyOn + "\", the staged token didn't propagate — re-run the launch start before retrying; do NOT proceed with an empty secret.",
+			"1. " + takenStep(state, pipeline) + "Collect the PAT from the user, put it in secret.command in place of the placeholder, and run it — it reads the staged " + ops.LaunchTokenEnvKey + " secret " + readFrom + " and sets it as the " + pipeline.SecretName + " GitHub repo secret. If it prints \"… empty on " + emptyOn + "\", the staged token didn't propagate — re-run the launch start before retrying; do NOT proceed with an empty secret.",
 			"2. Commit workflowFile.content at " + workflowPath + " as commitVia says.",
 			"3. From then on: zerops_workflow action=\"release\" service=\"" + stage + "\" tags the origin's tip — the workflow deploys production.",
 		},
 		"ghPatRecommendation": "Pushing this workflow file needs the pool's GIT_TOKEN to be " + ghPATScopeRecommendation(ownerRepo, true) + " A Contents-only token 403s the .github/workflows/ push on the missing Workflows scope.",
-		"hardening":           "Recommend to the user: a plain repo secret is effectively readable by any write-access collaborator (a workflow edit can exfiltrate it). Where the GitHub plan allows, move " + launchProdSecretName + " to a `production` ENVIRONMENT secret with required reviewers and pin the deploy job with `environment: production` (environments on private repos need Pro/Team; required reviewers on private need Enterprise; public repos get both on any plan).",
+		"hardening":           "Recommend to the user: a plain repo secret is effectively readable by any write-access collaborator (a workflow edit can exfiltrate it). Where the GitHub plan allows, move " + pipeline.SecretName + " to a `production` ENVIRONMENT secret with required reviewers and pin the deploy job with `environment: production` (environments on private repos need Pro/Team; required reviewers on private need Enterprise; public repos get both on any plan).",
 	}
+	if note := besideNote(stateDir, state, pipeline); note != "" {
+		block["otherProductions"] = note
+	}
+	return block
 }
 
 // launchPipelineSummaryEntry is one runtime's CD observation row.
@@ -2640,14 +2653,6 @@ func pipelineSummaryFrom(state *launchState) []launchPipelineSummaryEntry {
 	}
 	return out
 }
-
-// launchProdSecretName is the GitHub repo-secret name the actions track
-// uses (`zcli login "$ZEROPS_TOKEN_PROD"` in the generated workflow).
-// Deliberately DISTINCT from ops.LaunchTokenEnvKey (the staged service
-// secret): the platform forbids custom envs with a ZEROPS_ prefix, while
-// the GitHub side keeps the descriptive Zerops-token name — the secret
-// outlives the launch window as the durable CI credential.
-const launchProdSecretName = "ZEROPS_TOKEN_PROD"
 
 // launchPipelineConfigureDashboardAtom is the atom rendered when one or
 // more promoted runtimes have no CD pipeline integration (the agent guides

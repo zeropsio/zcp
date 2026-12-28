@@ -312,5 +312,5 @@ func launchSecretRefreshCommand(stateDir string, state *launchState) string {
 		return ""
 	}
 	return fmt.Sprintf("gh secret set %s -b \"<the regenerated token value>\" -R %s/%s  # user-run in their own terminal — the value must not enter this conversation",
-		launchProdSecretName, owner, repo)
+		prodPipelineOf(stateDir, state).SecretName, owner, repo)
 }

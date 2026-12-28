@@ -96,6 +96,9 @@ type launchState struct {
 	// out: a launch whose call ended with it set may have created its
 	// production project, even where the project search does not show it yet.
 	CreateSent bool `json:"createSent,omitempty"`
+	// ProdPipeline names the launch's workflow file and repo secret. Nil in a
+	// record of an older zcp: read it through prodPipelineOf.
+	ProdPipeline *prodPipeline `json:"prodPipeline,omitempty"`
 }
 
 // madeTarget reports whether the record proves that zcp made the target

@@ -338,7 +338,7 @@ func executeExistingProjectMutation(
 		Classifications:       classifications,
 		Status:                topology.LaunchStatusLaunching,
 	}
-	if writeErr := writeLaunchState(stateDir, state); writeErr != nil {
+	if writeErr := writeNewLaunch(stateDir, state); writeErr != nil {
 		launchBundle.Warnings = append(launchBundle.Warnings,
 			fmt.Sprintf("write launch state: %v (proceeding; resume after restart may not work)", writeErr))
 	}
