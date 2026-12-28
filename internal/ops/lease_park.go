@@ -13,6 +13,7 @@ import (
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // A lease holding work that is not pushed need not be released to stop
@@ -84,14 +85,14 @@ func parkedKeeps(alias string) string {
 // parkedView is the view of a lease whose container its orchestrator lists
 // stopped (or stopping, or starting) and reserved: parked, whoever stopped it.
 // The orchestrator is the only source of it: zcp's record keeps no parked
-// state (leaseRecord).
-func parkedView(r leaseRecord, c platform.SwarmContainer) LeaseView {
-	v := r.view(LeaseStateParked)
+// state (leases.Record).
+func parkedView(r leases.Record, c platform.SwarmContainer) LeaseView {
+	v := leaseView(r, LeaseStateParked)
 	if powerTransition(c) {
 		v.Note = fmt.Sprintf("the orchestrator is %s its container right now", c.LockState)
 		return v
 	}
-	v.Note = "parked: its container is stopped; " + parkedKeeps(r.alias())
+	v.Note = "parked: its container is stopped; " + parkedKeeps(r.Alias())
 	return v
 }
 
@@ -111,8 +112,8 @@ func LeaseParkedError(lease LeaseTargetInfo, what string) error {
 // stopping or starting right now. Only a container the orchestrator gives the
 // lease is parked or unparked, so neither ever touches another holder's
 // workspace.
-func leaseContainerFor(ctx context.Context, d LeaseDeps, rec leaseRecord, verb string) (leaseVerdict, error) {
-	alias := rec.alias()
+func leaseContainerFor(ctx context.Context, d LeaseDeps, rec leases.Record, verb string) (leaseVerdict, error) {
+	alias := rec.Alias()
 	v := readLeaseOwnership(ctx, d, rec)
 	switch {
 	case v.own == leaseUnverified:
@@ -131,10 +132,10 @@ func leaseContainerFor(ctx context.Context, d LeaseDeps, rec leaseRecord, verb s
 // stop or start or in a held-by-other answer to it that a renew confirmed,
 // that the lease ended outside zcp (why): its record is dropped as lost with its mount
 // and alias stanza, and the view says so — never "retry in a moment".
-func leaseLostOnCall(ctx context.Context, d LeaseDeps, rec leaseRecord, verb, why string) (LeaseView, error) {
+func leaseLostOnCall(ctx context.Context, d LeaseDeps, rec leases.Record, verb, why string) (LeaseView, error) {
 	v, err := dropLostLease(ctx, d, rec, why)
 	if err != nil {
-		return LeaseView{}, fmt.Errorf("%s %s: %w", verb, rec.alias(), err)
+		return LeaseView{}, fmt.Errorf("%s %s: %w", verb, rec.Alias(), err)
 	}
 	v.Note = joinNotes(fmt.Sprintf("not %sed", verb), v.Note, siblingsMayBeWired(d.StateDir, rec))
 	return v, nil
@@ -142,10 +143,10 @@ func leaseLostOnCall(ctx context.Context, d LeaseDeps, rec leaseRecord, verb, wh
 
 // lostLeaseRefusal refuses a park or an unpark (verb) of a lease zcp no longer
 // holds, saying why.
-func lostLeaseRefusal(r leaseRecord, verb, why string) error {
+func lostLeaseRefusal(r leases.Record, verb, why string) error {
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-		fmt.Sprintf("Lease %s cannot be %sed: %s; zcp does not re-lease it", r.alias(), verb, why),
-		r.releaseCall()+" drops the record")
+		fmt.Sprintf("Lease %s cannot be %sed: %s; zcp does not re-lease it", r.Alias(), verb, why),
+		recordReleaseCall(r)+" drops the record")
 }
 
 // LeasePark parks the lease addressed by alias: it unmounts the lease, then
@@ -221,7 +222,7 @@ func LeasePark(ctx context.Context, d LeaseDeps, alias string) (LeaseView, error
 		}
 	}
 	publishMateLeaseEvent(d, rec, mate.CopyEvent{Kind: mate.CopyPark})
-	v := rec.view(LeaseStateParked)
+	v := leaseView(rec, LeaseStateParked)
 	notes = append(notes, "parked: its container is stopped, its processes (dev servers, supervisor) ended and "+filepath.Join(mountBase, alias)+" is unmounted; "+parkedKeeps(alias))
 	if siblings, err := siblingRecords(d.StateDir, rec); err != nil {
 		notes = append(notes, fmt.Sprintf("zcp could not read the branch's other leases (%v), so it cannot say which stay wired to its container", err))
@@ -279,10 +280,10 @@ func LeaseUnpark(ctx context.Context, d LeaseDeps, alias string) (LeaseView, err
 // docs/spec-mate.md). It records the wake, waits for the container's ssh,
 // mounts it and makes sure its supervisor runs with the branch's overlay; once
 // the container runs nothing fails it, and what it could not do is a note.
-func unparkStarted(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord, restarted, reroute bool, notes []string) (LeaseView, error) {
-	alias := rec.alias()
+func unparkStarted(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leases.Record, restarted, reroute bool, notes []string) (LeaseView, error) {
+	alias := rec.Alias()
 	publishMateLeaseWake(d, rec, restarted)
-	v := rec.view(LeaseStateHeld)
+	v := leaseView(rec, LeaseStateHeld)
 	// ssh reaches the container through its alias: put back a stanza another
 	// call or a redeploy lost.
 	notes = append(notes, d.Host.refreshAliases(ctx, d))
@@ -417,13 +418,13 @@ func (w leaseWake) note() string {
 // release; one whose ssh does not answer, or that the last renew does not
 // answer about, refuses it too, with the container started (the caller stops
 // it again, reparkAfterRefusal).
-func wakeParkedForGuard(ctx context.Context, d LeaseDeps, rec leaseRecord, v leaseVerdict) (leaseWake, error) {
+func wakeParkedForGuard(ctx context.Context, d LeaseDeps, rec leases.Record, v leaseVerdict) (leaseWake, error) {
 	var w leaseWake
 	c := v.container
 	if d.SSH == nil || v.own != leaseOurs || c.LockState != leaseLockReserved || c.Status != platform.SwarmContainerStopped {
 		return w, nil
 	}
-	alias := rec.alias()
+	alias := rec.Alias()
 	if _, err := v.rp.api.Start(ctx, rec.ContainerID, rec.Lease); err != nil {
 		switch hv, held := heldByOtherAsked(ctx, d, v.rp, rec, err); {
 		case held && hv.own.lost():
@@ -461,7 +462,7 @@ func parkedReleaseRefusal(alias, why string) error {
 // it was, and the refusal says so — or, when zcp could not stop it, that it
 // runs now, with its record saying so and the call that parks it again. The
 // caller's context may be what ended the release; the stop runs all the same.
-func reparkAfterRefusal(ctx context.Context, d LeaseDeps, rec leaseRecord, w leaseWake, cause error) error {
+func reparkAfterRefusal(ctx context.Context, d LeaseDeps, rec leases.Record, w leaseWake, cause error) error {
 	if !w.started {
 		return cause
 	}
@@ -479,7 +480,7 @@ func reparkMembers(ctx context.Context, d LeaseDeps, members []*releaseMember, c
 			continue
 		}
 		if text, _ := repark(context.WithoutCancel(ctx), d, m.rec); text != "" {
-			texts = append(texts, m.rec.alias()+": "+text)
+			texts = append(texts, m.rec.Alias()+": "+text)
 		}
 	}
 	return withNote(cause, strings.Join(texts, "; "))
@@ -494,8 +495,8 @@ func reparkMembers(ctx context.Context, d LeaseDeps, members []*releaseMember, c
 // saying so; one whose held-by-other the renew does not answer is left, with
 // its record, as it was; one it is stopping or starting right now is left
 // alone, and nothing is said of it.
-func repark(ctx context.Context, d LeaseDeps, rec leaseRecord) (text string, parked bool) {
-	alias := rec.alias()
+func repark(ctx context.Context, d LeaseDeps, rec leases.Record) (text string, parked bool) {
+	alias := rec.Alias()
 	v := readLeaseOwnership(ctx, d, rec)
 	var err error
 	switch {
@@ -526,7 +527,7 @@ func repark(ctx context.Context, d LeaseDeps, rec leaseRecord) (text string, par
 
 // reparkDropped drops the record of a lease a re-park found no longer this
 // lease's — why says so — with its alias and mount, and says so.
-func reparkDropped(ctx context.Context, d LeaseDeps, rec leaseRecord, why string) string {
+func reparkDropped(ctx context.Context, d LeaseDeps, rec leases.Record, why string) string {
 	text := "its lease ended outside zcp meanwhile — " + why + " — so zcp dropped its record, ssh alias and mount"
 	switch v, err := dropLostLease(ctx, d, rec, why); {
 	case err != nil:

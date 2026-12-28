@@ -309,7 +309,7 @@ func TestLeaseCheckoutHolds_LPLaneHolds_OneFolderAnswersForItself(t *testing.T) 
 			for _, ask := range []struct {
 				host  string
 				holds func(context.Context, LeaseDeps, string, string) ([]string, error)
-			}{{rec.alias(), LeaseCheckoutHolds}, {"appdev", ServiceCheckoutHolds}} {
+			}{{rec.Alias(), LeaseCheckoutHolds}, {"appdev", ServiceCheckoutHolds}} {
 				got, err := ask.holds(context.Background(), deps, ask.host, tt.path)
 				if (err != nil) != (tt.fails != "") || (err != nil && !strings.Contains(err.Error(), tt.fails)) || !slices.Equal(got, tt.want) {
 					t.Errorf("%s holds = %q, %v, want %q, error %q", ask.host, got, err, tt.want, tt.fails)
@@ -325,7 +325,7 @@ func TestLeaseCheckoutHolds_LPLaneHolds_OneFolderAnswersForItself(t *testing.T) 
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = os.Chmod(lane("locked"), 0o755) })
-		if got, err := LeaseCheckoutHolds(context.Background(), deps, rec.alias(), lane("locked")); err == nil {
+		if got, err := LeaseCheckoutHolds(context.Background(), deps, rec.Alias(), lane("locked")); err == nil {
 			t.Errorf("holds = %q, want an error: the folder was not read", got)
 		}
 	})

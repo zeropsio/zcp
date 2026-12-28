@@ -1,0 +1,9 @@
+{
+  "poolHostname": "devpool",
+  "poolServiceId": "svc-pool",
+  "containerId": "c-1",
+  "containerNumber": 1,
+  "containerHostname": "node-id-1.runtime.devpool.zerops",
+  "lease": "secret-1",
+  "acquiredAt": "2026-12-01T10:00:00Z"
+}

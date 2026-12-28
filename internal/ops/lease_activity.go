@@ -13,6 +13,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -87,13 +88,13 @@ func leasePreviewCommand() string {
 // each within its own budget. A lease zcp holds but does not read says why.
 // Without ssh (the envelope's lease reader) nothing is read or said. It
 // changes nothing anywhere: no alias is restored, no orchestrator called.
-func readLeaseActivities(ctx context.Context, d LeaseDeps, records []leaseRecord, views []LeaseView) {
+func readLeaseActivities(ctx context.Context, d LeaseDeps, records []leases.Record, views []LeaseView) {
 	if d.SSH == nil {
 		return
 	}
-	byAlias := make(map[string]leaseRecord, len(records))
+	byAlias := make(map[string]leases.Record, len(records))
 	for _, r := range records {
-		byAlias[r.alias()] = r
+		byAlias[r.Alias()] = r
 	}
 	var reads sync.WaitGroup
 	for i := range views {
@@ -132,7 +133,7 @@ func leaseActivitySkip(d LeaseDeps, v LeaseView) string {
 // with what it could not read and why in its note — and the unsaved work, nil
 // unless the guard's two reads both answered. A part that failed keeps what
 // the parts before it read; nothing unread is ever zero.
-func readLeaseActivity(ctx context.Context, d LeaseDeps, rec leaseRecord) (*topology.LeaseActivity, *topology.LeaseUnsaved) {
+func readLeaseActivity(ctx context.Context, d LeaseDeps, rec leases.Record) (*topology.LeaseActivity, *topology.LeaseUnsaved) {
 	r := readLeaseFacts(ctx, d, rec)
 	return r.activity, r.unsaved
 }
@@ -151,18 +152,18 @@ type leaseFacts struct {
 
 // readLeaseFacts is readLeaseActivity with whether the container has no
 // preview to observe and its overlay.
-func readLeaseFacts(ctx context.Context, d LeaseDeps, rec leaseRecord) leaseFacts {
+func readLeaseFacts(ctx context.Context, d LeaseDeps, rec leases.Record) leaseFacts {
 	return readLeaseFactsCommand(ctx, d, rec, leaseActivityCommand())
 }
 
-func readLeaseFactsCommand(ctx context.Context, d LeaseDeps, rec leaseRecord, command string) leaseFacts {
+func readLeaseFactsCommand(ctx context.Context, d LeaseDeps, rec leases.Record, command string) leaseFacts {
 	budget := d.ActivityTimeout
 	if budget <= 0 {
 		budget = leaseActivityReadTimeout
 	}
 	readCtx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
-	out, err := d.SSH.ExecSSH(readCtx, rec.alias(), command)
+	out, err := d.SSH.ExecSSH(readCtx, rec.Alias(), command)
 	act := &topology.LeaseActivity{AcquiredAt: rec.AcquiredAt, ReadAt: d.now().UTC().Format(time.RFC3339)}
 	answer := string(out)
 	var sshErr *platform.SSHExecError
@@ -435,7 +436,7 @@ func (l leaseLiveness) idle(now time.Time) bool {
 // knows neither way stands alone.
 type branchLeases struct {
 	branch, repo string
-	records      []leaseRecord
+	records      []leases.Record
 	// ambiguous: zcp leases the branch for another repository too, so the
 	// branch's release names repo.
 	ambiguous bool
@@ -443,13 +444,13 @@ type branchLeases struct {
 
 // branchLeasesOf groups records as a release of a branch reads them
 // (branchLeaseRecords): by repository identity and branch.
-func branchLeasesOf(records []leaseRecord) []branchLeases {
+func branchLeasesOf(records []leases.Record) []branchLeases {
 	var groups []branchLeases
 	at := map[string]int{}
 	repos := map[string]map[string]bool{} // branch → the repository keys it is leased for
 	for _, r := range records {
 		branch, repo := recordBranch(r), recordRepo(r)
-		key := "\x00" + r.alias()
+		key := "\x00" + r.Alias()
 		if repo != "" {
 			key = strings.ToLower(repo) + "\x00" + branch
 		}
@@ -482,7 +483,7 @@ func branchLeasesOf(records []leaseRecord) []branchLeases {
 // none of its leases on others — and each held one is idle, since the newest
 // activity of any; they name the branch's release. Without ssh nothing was read and nothing is
 // marked. It changes nothing.
-func markIdleLeases(d LeaseDeps, records []leaseRecord, views []LeaseView) {
+func markIdleLeases(d LeaseDeps, records []leases.Record, views []LeaseView) {
 	if d.SSH == nil {
 		return
 	}
@@ -495,7 +496,7 @@ func markIdleLeases(d LeaseDeps, records []leaseRecord, views []LeaseView) {
 		var held []int
 		read := true
 		for _, r := range g.records {
-			i, ok := at[r.alias()]
+			i, ok := at[r.Alias()]
 			if !ok {
 				read = false
 				break

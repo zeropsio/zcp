@@ -11,6 +11,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // poolStopKeeps is what a stop and start (or a restart) of a pool keeps and
@@ -171,13 +172,13 @@ func readPoolUsage(ctx context.Context, d LeaseDeps, rp *resolvedPool) poolUsage
 		u.max = limits.MaximumContainerCount
 	}
 	records, _ := readLeaseRecords(d.StateDir)
-	own := map[string]leaseRecord{}
+	own := map[string]leases.Record{}
 	for _, r := range records {
 		if r.PoolHostname == rp.svc.Name && r.PoolServiceID == rp.svc.ID {
 			own[r.ContainerID] = r
 		}
 	}
-	var mine []leaseRecord
+	var mine []leases.Record
 	unverified := map[string]bool{}
 	containers, err := d.containers(ctx, rp)
 	if err != nil {
@@ -194,7 +195,7 @@ func readPoolUsage(ctx context.Context, d LeaseDeps, rp *resolvedPool) poolUsage
 			if !ownership.lost() {
 				r := own[id]
 				mine = append(mine, r)
-				unverified[r.alias()] = ownership == leaseUnverified
+				unverified[r.Alias()] = ownership == leaseUnverified
 			}
 		}
 		for _, c := range containers {
@@ -208,8 +209,8 @@ func readPoolUsage(ctx context.Context, d LeaseDeps, rp *resolvedPool) poolUsage
 		}
 	}
 	for _, r := range mine {
-		v := r.view(LeaseStateHeld)
-		v.Unverified = unverified[r.alias()]
+		v := leaseView(r, LeaseStateHeld)
+		v.Unverified = unverified[r.Alias()]
 		if v.HolderID != "" {
 			u.crew = append(u.crew, v)
 		} else {
@@ -448,10 +449,10 @@ type LeaseStatusView struct {
 // confirm: held — a record is written only by a successful acquire, and keeps
 // no state that changes after it, parked included — marked unverified, with
 // why.
-func unverifiedViews(records []leaseRecord, why string) []LeaseView {
+func unverifiedViews(records []leases.Record, why string) []LeaseView {
 	views := make([]LeaseView, 0, len(records))
 	for _, r := range records {
-		v := r.view(LeaseStateHeld)
+		v := leaseView(r, LeaseStateHeld)
 		v.AcquiredAt = r.AcquiredAt
 		v.Unverified = true
 		v.Note = "zcp's own record, unconfirmed: " + why
@@ -574,13 +575,13 @@ func planPoolShrink(ctx context.Context, d LeaseDeps, svc, current *platform.Ser
 	if err != nil {
 		return s, fmt.Errorf("read lease holders before lowering %s: %w", svc.Name, err)
 	}
-	own := map[string]leaseRecord{}
+	own := map[string]leases.Record{}
 	var mate []string
 	for _, record := range records {
 		if record.PoolHostname == svc.Name && record.PoolServiceID == svc.ID {
 			own[record.ContainerID] = record
 			if record.HolderID != "" {
-				mate = append(mate, record.alias())
+				mate = append(mate, record.Alias())
 			}
 		}
 	}
@@ -618,7 +619,7 @@ func planPoolShrink(ctx context.Context, d LeaseDeps, svc, current *platform.Ser
 		if i >= len(sorted)-to {
 			continue
 		}
-		pc := PoolShrinkContainer{Alias: leaseAlias(svc.Name, c.Number), Leased: leased}
+		pc := PoolShrinkContainer{Alias: leases.Alias(svc.Name, c.Number), Leased: leased}
 		if r, ok := own[c.ID]; ok && leased && (owned[c.ID] == leaseOurs || owned[c.ID] == leaseUnverified) {
 			if r.HolderID != "" {
 				return s, platform.NewPlatformError(platform.ErrPermissionDenied,

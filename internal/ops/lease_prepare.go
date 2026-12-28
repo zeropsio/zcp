@@ -13,6 +13,7 @@ import (
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -262,8 +263,8 @@ func scrubSecrets(text string, secrets []string) string {
 // (nil): the acquire's notes already say what is wrong with the supervisor,
 // and zerops_dev_server action=status reads it. Beside them it answers the
 // lease's Draft (LeaseDraft) from the same read's previewPortBase.
-func acquiredDevServers(ctx context.Context, d LeaseDeps, rec leaseRecord, subdomainOn bool) ([]topology.DevServerState, *LeaseDraft) {
-	ds, err := ReadDevServers(ctx, d.SSH, rec.alias(), "")
+func acquiredDevServers(ctx context.Context, d LeaseDeps, rec leases.Record, subdomainOn bool) ([]topology.DevServerState, *LeaseDraft) {
+	ds, err := ReadDevServers(ctx, d.SSH, rec.Alias(), "")
 	if err != nil {
 		return nil, nil
 	}
@@ -275,13 +276,13 @@ func acquiredDevServers(ctx context.Context, d LeaseDeps, rec leaseRecord, subdo
 		}
 	}
 	ds.Service = rec.PoolHostname
-	servers := DevServerStates(ctx, d.Client, d.ProjectID, &DevServerResult{Hostname: rec.alias(), Pool: rec.PoolHostname, Read: ds, subdomainOn: subdomainOn})
+	servers := DevServerStates(ctx, d.Client, d.ProjectID, &DevServerResult{Hostname: rec.Alias(), Pool: rec.PoolHostname, Read: ds, subdomainOn: subdomainOn})
 	if runtime.DetectFrom(mate.LiveLookup(mate.LiveEnvStorePath)).MateEnabled {
-		target := MateCopyTarget{Hostname: rec.alias(), Pool: rec.PoolHostname, Branch: rec.Branch, AcquiredAt: rec.AcquiredAt}
+		target := MateCopyTarget{Hostname: rec.Alias(), Pool: rec.PoolHostname, Branch: rec.Branch, AcquiredAt: rec.AcquiredAt}
 		if err := ReportMateCopy(ctx, d, mate.StatusFilePath(), target, ds); err != nil {
 			fmt.Fprintf(os.Stderr, "[zcp] report acquired copy: %v\n", err)
 		}
-		if err := StoreMateLeaseServers(d.StateDir, mate.StatusFilePath(), rec.targetInfo(), servers, ds.ReadAt); err != nil {
+		if err := StoreMateLeaseServers(d.StateDir, mate.StatusFilePath(), leaseTargetInfo(rec), servers, ds.ReadAt); err != nil {
 			fmt.Fprintf(os.Stderr, "[zcp] publish lease servers: %v\n", err)
 		}
 	}

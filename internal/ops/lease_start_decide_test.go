@@ -140,7 +140,7 @@ func TestLeaseStart_LPStartCut_UsesTheFrozenHeadAndKeepsTheExcludedChanges(t *te
 			}
 			for _, r := range gf.records(t) {
 				if r.Base != startTestHead || !reflect.DeepEqual(r.Start, want) {
-					t.Errorf("%s's record did not keep its checkout base and excluded changes", r.alias())
+					t.Errorf("%s's record did not keep its checkout base and excluded changes", r.Alias())
 				}
 			}
 			// A retry's from cannot move either copy, even if HQ is unavailable.

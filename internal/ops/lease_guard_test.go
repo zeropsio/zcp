@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // localCheckoutSSH runs the guard's commands in a real checkout the way ssh
@@ -58,7 +59,7 @@ func (s *localCheckoutSSH) ExecSSHStdin(ctx context.Context, host, command strin
 // guardFixture is a real checkout of a change that starts on version 1 of
 // change 7: three commits HQ keeps under the version's own ref and no branch of
 // origin holds.
-func guardFixture(t *testing.T) (LeaseDeps, leaseRecord, string) {
+func guardFixture(t *testing.T) (LeaseDeps, leases.Record, string) {
 	t.Helper()
 	origin, _, _ := originWithBranches(t)
 	author := filepath.Join(t.TempDir(), "author")
@@ -74,7 +75,7 @@ func guardFixture(t *testing.T) (LeaseDeps, leaseRecord, string) {
 	gitIn(t, work, "checkout", "-q", "-B", "next", "--no-track", "refs/remotes/zcp-kept/7/1")
 	fx := newLeaseFixture(t)
 	fx.deps.SSH = &localCheckoutSSH{dir: work}
-	rec := leaseRecord{PoolHostname: testPoolHost, PoolServiceID: "svc-pool", ContainerID: "c-abc", ContainerNumber: 3, ContainerHostname: nodeHostname(3)}
+	rec := leases.Record{PoolHostname: testPoolHost, PoolServiceID: "svc-pool", ContainerID: "c-abc", ContainerNumber: 3, ContainerHostname: nodeHostname(3)}
 	return fx.deps, rec, work
 }
 

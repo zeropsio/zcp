@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // DefaultLeaseAliasFile is the ssh config zcp keeps the lease aliases in.
@@ -79,19 +80,19 @@ func (h LeaseHost) aliasFile() string {
 // is read by every ssh on the host, so every alias and hostname is checked against the
 // strict shapes first and one bad record refuses the whole render: nothing is
 // returned for a partial set. The error never echoes the offending hostname.
-func renderLeaseAliases(records []leaseRecord) (string, error) {
+func renderLeaseAliases(records []leases.Record) (string, error) {
 	sorted := slices.Clone(records)
-	slices.SortFunc(sorted, func(a, b leaseRecord) int { return strings.Compare(a.alias(), b.alias()) })
+	slices.SortFunc(sorted, func(a, b leases.Record) int { return strings.Compare(a.Alias(), b.Alias()) })
 	var b strings.Builder
 	b.WriteString(leaseAliasFileHeader)
 	for _, r := range sorted {
-		if platform.ValidateLeaseAlias(r.alias()) != nil {
-			return "", fmt.Errorf("lease alias %q is not <pool>-<number>", r.alias())
+		if platform.ValidateLeaseAlias(r.Alias()) != nil {
+			return "", fmt.Errorf("lease alias %q is not <pool>-<number>", r.Alias())
 		}
 		if platform.ValidateContainerHostname(r.ContainerHostname) != nil {
-			return "", fmt.Errorf("lease %s: its container hostname is not node-id-<n>.runtime.<pool>.zerops", r.alias())
+			return "", fmt.Errorf("lease %s: its container hostname is not node-id-<n>.runtime.<pool>.zerops", r.Alias())
 		}
-		b.WriteString("\nHost " + r.alias() + "\n")
+		b.WriteString("\nHost " + r.Alias() + "\n")
 		b.WriteString("    HostName " + r.ContainerHostname + "\n")
 		// The options of zcp's own ssh config template. %i keys the control
 		// socket by local uid, as a socket belongs to whoever opened it.
@@ -186,7 +187,7 @@ func LeaseMounts(stateDir string) ([]string, error) {
 	}
 	mount := make([]string, 0, len(records))
 	for _, r := range records {
-		mount = append(mount, r.alias())
+		mount = append(mount, r.Alias())
 	}
 	slices.Sort(mount)
 	return mount, nil
@@ -233,8 +234,8 @@ func (h LeaseHost) gap(ctx context.Context, alias string) string {
 // attach removes the links an earlier lease of the same name left, installs the
 // alias file (which now includes rec) and mounts the lease. It returns a note when either step failed, "" when both worked or the
 // host does neither.
-func (h LeaseHost) attach(ctx context.Context, d LeaseDeps, rec leaseRecord) string {
-	alias := rec.alias()
+func (h LeaseHost) attach(ctx context.Context, d LeaseDeps, rec leases.Record) string {
+	alias := rec.Alias()
 	h.dropStartLinks(alias)
 	if h.Run != nil {
 		if err := InstallLeaseAliases(ctx, h.Run, d.StateDir, h.aliasFile()); err != nil {
@@ -246,34 +247,34 @@ func (h LeaseHost) attach(ctx context.Context, d LeaseDeps, rec leaseRecord) str
 
 // mountLease mounts the lease, whose alias is installed. It returns a note
 // when the mount failed, "" when it worked or the host mounts nothing.
-func (h LeaseHost) mountLease(ctx context.Context, rec leaseRecord) string {
+func (h LeaseHost) mountLease(ctx context.Context, rec leases.Record) string {
 	if h.Mounter == nil {
 		return ""
 	}
-	if _, err := MountLease(ctx, h.Mounter, rec.alias()); err != nil {
-		return fmt.Sprintf("the lease is held but %s could not be mounted: %v", filepath.Join(mountBase, rec.alias()), err)
+	if _, err := MountLease(ctx, h.Mounter, rec.Alias()); err != nil {
+		return fmt.Sprintf("the lease is held but %s could not be mounted: %v", filepath.Join(mountBase, rec.Alias()), err)
 	}
 	return ""
 }
 
 // detachMount unmounts the lease before it is released and removes the links to
 // it. A failure is a note, not an error: the lease must still be released.
-func (h LeaseHost) detachMount(ctx context.Context, d LeaseDeps, rec leaseRecord) string {
-	h.dropStartLinks(rec.alias())
+func (h LeaseHost) detachMount(ctx context.Context, d LeaseDeps, rec leases.Record) string {
+	h.dropStartLinks(rec.Alias())
 	if err := h.unmountLease(ctx, d, rec); err != nil {
-		return fmt.Sprintf("the lease could not be unmounted first (%v); remove its mount unit with sudo zsc unit remove sshfs-%s (a fusermount alone is undone: the unit restarts sshfs), then fusermount -uz %s if it is still mounted", err, rec.alias(), filepath.Join(mountBase, rec.alias()))
+		return fmt.Sprintf("the lease could not be unmounted first (%v); remove its mount unit with sudo zsc unit remove sshfs-%s (a fusermount alone is undone: the unit restarts sshfs), then fusermount -uz %s if it is still mounted", err, rec.Alias(), filepath.Join(mountBase, rec.Alias()))
 	}
 	return ""
 }
 
 // unmountLease unmounts the lease; nil when it is not mounted, or the host
 // mounts nothing.
-func (h LeaseHost) unmountLease(ctx context.Context, d LeaseDeps, rec leaseRecord) error {
+func (h LeaseHost) unmountLease(ctx context.Context, d LeaseDeps, rec leases.Record) error {
 	if h.Mounter == nil {
 		return nil
 	}
-	if _, err := UnmountService(ctx, d.Client, d.ProjectID, h.Mounter, rec.alias()); err != nil {
-		return fmt.Errorf("unmount %s: %w", filepath.Join(mountBase, rec.alias()), err)
+	if _, err := UnmountService(ctx, d.Client, d.ProjectID, h.Mounter, rec.Alias()); err != nil {
+		return fmt.Errorf("unmount %s: %w", filepath.Join(mountBase, rec.Alias()), err)
 	}
 	return nil
 }

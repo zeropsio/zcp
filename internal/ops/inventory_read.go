@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // InventoryService names a repository and its classic checkout.
@@ -21,7 +22,7 @@ type InventoryService struct {
 
 type inventoryTarget struct {
 	host, app, repo, root string
-	lease                 *leaseRecord
+	lease                 *leases.Record
 }
 
 // ReadInventory observes Git and running addresses within ctx's shared
@@ -42,7 +43,7 @@ func ReadInventory(ctx context.Context, stateDir string, state hq.MateRead, serv
 	return observeInventory(ctx, d, targets, state)
 }
 
-func inventoryTargets(services []InventoryService, records []leaseRecord) map[string]inventoryTarget {
+func inventoryTargets(services []InventoryService, records []leases.Record) map[string]inventoryTarget {
 	targets := make(map[string]inventoryTarget)
 	for _, service := range services {
 		if service.Root != "" {
@@ -51,7 +52,7 @@ func inventoryTargets(services []InventoryService, records []leaseRecord) map[st
 	}
 	for _, rec := range records {
 		if rec.HQ != nil {
-			host := rec.alias()
+			host := rec.Alias()
 			targets[host] = inventoryTarget{host: host, app: rec.HQ.AppID, repo: rec.HQ.Repo, root: LeaseWorkDir, lease: &rec}
 		}
 	}
@@ -181,7 +182,7 @@ func readInventoryHost(ctx context.Context, d LeaseDeps, target inventoryTarget,
 
 // readInventoryLease checks a place's reservation. A stopped pool's
 // orchestrator answers nothing until the deadline, so it is not asked.
-func readInventoryLease(ctx context.Context, d LeaseDeps, rec leaseRecord) (lease leaseVerdict, asleep bool) {
+func readInventoryLease(ctx context.Context, d LeaseDeps, rec leases.Record) (lease leaseVerdict, asleep bool) {
 	rp, gone, err := recordPool(ctx, d, rec)
 	switch {
 	case gone != "":

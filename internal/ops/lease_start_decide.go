@@ -6,6 +6,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -34,15 +35,10 @@ type LeaseStartAsk struct {
 	Reason string
 }
 
-type leaseStartHead struct {
-	Branch string `json:"branch"`
-	Head   string `json:"head"`
-}
-
 type leaseStartDecision struct {
 	Start *topology.LeaseStart
 	Head  string
-	Merge []leaseStartHead
+	Merge []leases.StartHead
 	Ask   bool
 	// Said is the placement's one sentence to the agent (decidePlace).
 	Said string
@@ -126,7 +122,7 @@ func decideCombine(candidates []hq.StartCandidate, numbers []int, repo string, o
 				fmt.Sprintf("Change #%d is not an open change with a working head of this Mate in the repository.", number),
 				"Combine only this Mate's own open changes with pushed work.")
 		}
-		head := leaseStartHead{Branch: own[i].Branch, Head: *in.Head}
+		head := leases.StartHead{Branch: own[i].Branch, Head: *in.Head}
 		if !slices.Contains(decision.Merge, head) {
 			decision.Merge = append(decision.Merge, head)
 		}

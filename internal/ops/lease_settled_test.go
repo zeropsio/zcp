@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // shellCheckoutSSH runs each command in dir the way ssh hands it to the
@@ -101,7 +102,7 @@ func TestLeaseRelease_LPSettledBehind_ACopyTheSettledHeadHoldsIsSettled(t *testi
 			work := t.TempDir()
 			runCheckout(t, work, origin, "feat")
 			settled := tc.arrange(t, origin, work)
-			rec := leaseRecord{PoolHostname: testPoolHost, ContainerNumber: 1, Repo: origin, Branch: "feat"}
+			rec := leases.Record{PoolHostname: testPoolHost, ContainerNumber: 1, Repo: origin, Branch: "feat"}
 			deps := LeaseDeps{SSH: shellCheckoutSSH{dir: work}}
 			if _, _, err := inspectUnsavedWork(t.Context(), deps, rec); err != nil {
 				t.Fatal(err)

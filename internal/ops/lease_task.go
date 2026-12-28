@@ -8,11 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -48,7 +48,7 @@ func BindLeaseTask(ctx context.Context, stateDir, id, task string, onBound func(
 	if err != nil {
 		return LeaseTaskResult{}, fmt.Errorf("read leases for task binding: %w", err)
 	}
-	i := slices.IndexFunc(records, func(r leaseRecord) bool { return r.matchesTaskLeaseID(id) })
+	i := slices.IndexFunc(records, func(r leases.Record) bool { return r.MatchesTaskLeaseID(id) })
 	if i < 0 {
 		return LeaseTaskResult{}, leaseTaskNotFound()
 	}
@@ -59,11 +59,11 @@ func BindLeaseTask(ctx context.Context, stateDir, id, task string, onBound func(
 			return LeaseTaskResult{}, fmt.Errorf("hold lease branch for task binding: %w", err)
 		}
 		defer unlock()
-		current, found, err := readLeaseRecord(stateDir, candidate.alias())
+		current, found, err := readLeaseRecord(stateDir, candidate.Alias())
 		if err != nil {
 			return LeaseTaskResult{}, fmt.Errorf("read the lease for task binding: %w", err)
 		}
-		if !found || !current.matchesTaskLeaseID(id) {
+		if !found || !current.MatchesTaskLeaseID(id) {
 			return LeaseTaskResult{}, leaseTaskNotFound()
 		}
 		candidate = current
@@ -76,13 +76,13 @@ func BindLeaseTask(ctx context.Context, stateDir, id, task string, onBound func(
 		defer unlockOpen()
 	}
 
-	rec, bound, err := bindLeaseRecordTask(stateDir, candidate.alias(), id, task)
+	rec, bound, err := bindLeaseRecordTask(stateDir, candidate.Alias(), id, task)
 	if err != nil {
 		return LeaseTaskResult{}, fmt.Errorf("bind the lease's task: %w", err)
 	}
 	result := LeaseTaskResult{LeaseID: id, Task: rec.Task}
 	if bound && onBound != nil {
-		opened, err := onBound(ctx, rec.targetInfo())
+		opened, err := onBound(ctx, leaseTargetInfo(rec))
 		if err != nil {
 			result.Error = err.Error()
 		} else if opened.Number > 0 {
@@ -134,7 +134,7 @@ type LeaseOpening struct {
 	Base *topology.ChangeVersion
 	// Combine is the open changes the branch was cut to carry as one Draft.
 	Combine []int
-	group   []leaseRecord
+	group   []leases.Record
 }
 
 // ReadLeaseOpening reads under the branch's opening lock. A branch alone can
@@ -161,7 +161,7 @@ func ReadLeaseOpening(stateDir, appID, repo, branch, alias string) (LeaseOpening
 				opening.Combine = r.Start.Combine
 			}
 		}
-		if r.Task == "" || (alias != "" && r.alias() != alias) {
+		if r.Task == "" || (alias != "" && r.Alias() != alias) {
 			continue
 		}
 		if opening.Task != "" && opening.Task != r.Task {
@@ -191,7 +191,7 @@ func (o LeaseOpening) MarkBaseRefused(stateDir string) error {
 	for _, r := range o.group {
 		r.StartRefused = true
 		if _, err := rewriteLeaseRecord(stateDir, r); err != nil {
-			failure = errors.Join(failure, fmt.Errorf("record refused base for %s: %w", r.alias(), err))
+			failure = errors.Join(failure, fmt.Errorf("record refused base for %s: %w", r.Alias(), err))
 		}
 	}
 	return failure
@@ -205,8 +205,8 @@ func (o LeaseOpening) ReleaseRefusedBase(ctx context.Context, d LeaseDeps) (Leas
 	}
 	return LeaseReleaseGroupConfirmed(ctx, d, o.group[0].Repo, o.group[0].Branch, func(targets []LeaseTargetInfo) bool {
 		for _, target := range targets {
-			if !slices.ContainsFunc(o.group, func(r leaseRecord) bool {
-				return target.Alias == r.alias() && target.AcquiredAt == r.AcquiredAt
+			if !slices.ContainsFunc(o.group, func(r leases.Record) bool {
+				return target.Alias == r.Alias() && target.AcquiredAt == r.AcquiredAt
 			}) {
 				return false
 			}
@@ -215,38 +215,31 @@ func (o LeaseOpening) ReleaseRefusedBase(ctx context.Context, d LeaseDeps) (Leas
 	})
 }
 
-func (r leaseRecord) matchesTaskLeaseID(id string) bool {
-	if alias, acquiredAt, agentID := strings.Cut(id, "/"); agentID {
-		return r.alias() == alias && acquiredAt != "" && r.AcquiredAt == acquiredAt
-	}
-	return r.HolderID != "" && r.HolderID == id
-}
-
 func leaseTaskNotFound() *LeaseTaskRefusalError {
 	return &LeaseTaskRefusalError{Code: "lease_not_found", Message: "This lease is no longer held."}
 }
 
-func bindLeaseRecordTask(stateDir, alias, id, task string) (leaseRecord, bool, error) {
-	unlock, err := lockLeaseRecord(stateDir, alias)
+func bindLeaseRecordTask(stateDir, alias, id, task string) (leases.Record, bool, error) {
+	held, err := holdLeaseRecord(stateDir, alias)
 	if err != nil {
-		return leaseRecord{}, false, fmt.Errorf("lock lease record: %w", err)
+		return leases.Record{}, false, fmt.Errorf("lock lease record: %w", err)
 	}
-	defer unlock()
-	rec, found, err := readLeaseRecord(stateDir, alias)
+	defer held.Release()
+	rec, found, err := sayUnreadLease(held.Read())
 	if err != nil {
-		return leaseRecord{}, false, fmt.Errorf("read lease record: %w", err)
+		return leases.Record{}, false, fmt.Errorf("read lease record: %w", err)
 	}
 	switch {
-	case !found || !rec.matchesTaskLeaseID(id):
-		return leaseRecord{}, false, leaseTaskNotFound()
+	case !found || !rec.MatchesTaskLeaseID(id):
+		return leases.Record{}, false, leaseTaskNotFound()
 	case rec.Task == task:
 		return rec, false, nil
 	case rec.Task != "":
-		return leaseRecord{}, false, &LeaseTaskRefusalError{Code: "task_differs", Message: "This lease already holds another task."}
+		return leases.Record{}, false, &LeaseTaskRefusalError{Code: "task_differs", Message: "This lease already holds another task."}
 	}
 	rec.Task = task
-	if err := writeLeaseRecordLocked(stateDir, rec); err != nil {
-		return leaseRecord{}, false, fmt.Errorf("write lease task: %w", err)
+	if err := writeHeldLeaseRecord(stateDir, held, rec); err != nil {
+		return leases.Record{}, false, fmt.Errorf("write lease task: %w", err)
 	}
 	return rec, true, nil
 }

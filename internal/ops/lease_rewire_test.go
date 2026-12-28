@@ -23,6 +23,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // rewireDeclaration runs one server, named after the part, without a watch.
@@ -596,7 +597,7 @@ func TestLeaseReleaseGroup_EveryLeaseGoes_RewiresNothing(t *testing.T) {
 func staleStatusFixture(t *testing.T, hqLost bool, preview string) (*groupFixture, *ctxSSH) {
 	t.Helper()
 	gf := newGroupFixture(t)
-	for _, r := range []leaseRecord{syncRecord(groupHQPool, "svc-hq", 7, syncBranch, "2026-10-24T10:00:00Z"), syncRecord(groupWebPool, "svc-web", 3, syncBranch, "2026-10-24T10:00:01Z")} {
+	for _, r := range []leases.Record{syncRecord(groupHQPool, "svc-hq", 7, syncBranch, "2026-10-24T10:00:00Z"), syncRecord(groupWebPool, "svc-web", 3, syncBranch, "2026-10-24T10:00:01Z")} {
 		if err := writeLeaseRecord(gf.stateDir, r); err != nil {
 			t.Fatal(err)
 		}

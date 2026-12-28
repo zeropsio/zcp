@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
@@ -362,7 +363,7 @@ func TestLeaseAcquire_LPOrphanStale_ARecordUnderAnotherLeaseKeepsNothing(t *test
 	deps := orphanDeps(t, url, stateDir)
 	const key = "0123456789abcdef0123456789abcdef"
 	o.held[1] = orphanReservation{lease: "lease-1-now", key: key}
-	if err := writeLeaseRecord(stateDir, leaseRecord{PoolHostname: testPoolHost, PoolServiceID: "svc-pool", ContainerID: "c-1", ContainerNumber: 1,
+	if err := writeLeaseRecord(stateDir, leases.Record{PoolHostname: testPoolHost, PoolServiceID: "svc-pool", ContainerID: "c-1", ContainerNumber: 1,
 		ContainerHostname: nodeHostname(1), Lease: "lease-1-then", Branch: "lost", AcquiredAt: "then"}); err != nil {
 		t.Fatal(err)
 	}

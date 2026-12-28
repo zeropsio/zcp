@@ -86,7 +86,7 @@ func newPoolSleepFixture(t *testing.T, status string) (*parkFixture, *poolPowerC
 
 // witness: internal/ops/pool_sleep.go | case svc.IsLive(): → case false:
 // witness: internal/ops/pool_sleep.go | case err == nil && svc != nil && svc.Status.Stands() == platform.RunStopped: → case false:
-// witness: internal/ops/pool_sleep.go | return unparkStarted(ctx, d, rp, rec, true, false, nil) → return rec.view(LeaseStateHeld), nil
+// witness: internal/ops/pool_sleep.go | return unparkStarted(ctx, d, rp, rec, true, false, nil) → return leaseView(rec, LeaseStateHeld), nil
 // witness: internal/ops/pool_sleep.go | if !d.MateEnabled || d.StateDir == "" || d.Client == nil || pool == "" { → if d.StateDir == "" || d.Client == nil || pool == "" {
 // witness: internal/ops/pool_sleep.go | if err := MarkPoolUsed(d.StateDir, pool, d.now()); err != nil { → if err := error(nil); err != nil {
 func TestPoolWake_LPPoolWake_AUseStartsAStoppedPoolAndBringsItsLeasesBack(t *testing.T) {
@@ -511,7 +511,7 @@ func TestLeaseRelease_LPSettledWake_TheReleaseAtASettledHeadWakesAndMarksNoPool(
 // running when a stop left it asleep (copyServersToWake), on a running pool and
 // on one it woke; any other wake of the pool starts no server a stop left
 // stopped, and an older supervisor keeps the wake that starts nothing.
-// witness: internal/ops/pool_sleep.go | note, err := wakeCopyServers(ctx, d, rec.alias(), rec.PoolHostname) → note, err := "", error(nil); _ = rec
+// witness: internal/ops/pool_sleep.go | note, err := wakeCopyServers(ctx, d, rec.Alias(), rec.PoolHostname) → note, err := "", error(nil); _ = rec
 // witness: internal/ops/copy_wake.go | if ds == nil || !ds.Supervisor.Supports(devsup.CapabilityCopyProcesses) { → if ds == nil {
 func TestPoolWake_LPWakeCopy_ADraftsWakeStartsItsStoppedWorker(t *testing.T) {
 	t.Parallel()

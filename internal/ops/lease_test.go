@@ -793,7 +793,7 @@ func TestPoolOrchestratorCheck(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/lease.go | return leaseRecord{}, false, unreadLeaseRecord(stateDir, path, err) → return leaseRecord{}, false, errors.New("remove " + path)
+// witness: internal/ops/lease.go | err = unreadLeaseRecord(unread) → err = errors.New("remove " + unread.Path)
 func TestLeaseRecord_LPUnreadRecord_BothReadsSayItMayHoldTheOnlyCopy(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct{ name, body string }{

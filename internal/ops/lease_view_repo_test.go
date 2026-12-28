@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // TestLeaseViews_CarryTheRepository: every view of a lease names the
@@ -26,10 +28,10 @@ func TestLeaseViews_CarryTheRepository(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			rec := leaseRecord{PoolHostname: "webpool", PoolServiceID: "svc", ContainerID: "c-1", ContainerNumber: 1,
+			rec := leases.Record{PoolHostname: "webpool", PoolServiceID: "svc", ContainerID: "c-1", ContainerNumber: 1,
 				ContainerHostname: "node-id-1.runtime.webpool.zerops", Lease: testLease, Branch: "main", Repo: tt.repo, AcquiredAt: "2026-10-25T10:00:00Z"}
 			for _, state := range []string{LeaseStateHeld, LeaseStateLost, LeaseStateParked} {
-				raw, err := json.Marshal(rec.view(state))
+				raw, err := json.Marshal(leaseView(rec, state))
 				if err != nil {
 					t.Fatal(err)
 				}

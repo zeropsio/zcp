@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // leaseDeployState records one lease (webpool-<number> → node-id-<number> of
@@ -20,7 +21,7 @@ import (
 func leaseDeployState(t *testing.T, number int64) (string, string) {
 	t.Helper()
 	stateDir := t.TempDir()
-	rec := leaseRecord{
+	rec := leases.Record{
 		PoolHostname:      "webpool",
 		PoolServiceID:     "svc-pool",
 		ContainerID:       "c-" + strconv.FormatInt(number, 10),
@@ -33,7 +34,7 @@ func leaseDeployState(t *testing.T, number int64) (string, string) {
 	if err := writeLeaseRecord(stateDir, rec); err != nil {
 		t.Fatalf("write lease record: %v", err)
 	}
-	return stateDir, rec.alias()
+	return stateDir, rec.Alias()
 }
 
 // leaseDeployServices is a project that holds the part's stage and the dev

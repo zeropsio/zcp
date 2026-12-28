@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // indexIdentity is the inode and modification time of a checkout's
@@ -53,7 +55,7 @@ func TestLeaseReleaseGuard_ReadsTheCheckoutWithoutRewritingItsIndex(t *testing.T
 	fx := newLeaseFixture(t)
 	ssh := &localCheckoutSSH{dir: work}
 	fx.deps.SSH = ssh
-	rec := leaseRecord{PoolHostname: testPoolHost, PoolServiceID: "svc-pool", ContainerID: "c-abc", ContainerNumber: 3, ContainerHostname: nodeHostname(3)}
+	rec := leases.Record{PoolHostname: testPoolHost, PoolServiceID: "svc-pool", ContainerID: "c-abc", ContainerNumber: 3, ContainerHostname: nodeHostname(3)}
 	if _, err := guardLeaseRelease(context.Background(), fx.deps, rec); err != nil {
 		t.Fatalf("a clean checkout must pass the guard: %v", err)
 	}
@@ -122,7 +124,7 @@ func TestLeaseReleaseGuard_CommitsOnAnyLocalBranch_Refused(t *testing.T) {
 
 			fx := newLeaseFixture(t)
 			fx.deps.SSH = &localCheckoutSSH{dir: work}
-			rec := leaseRecord{PoolHostname: testPoolHost, PoolServiceID: "svc-pool", ContainerID: "c-abc", ContainerNumber: 3, ContainerHostname: nodeHostname(3)}
+			rec := leases.Record{PoolHostname: testPoolHost, PoolServiceID: "svc-pool", ContainerID: "c-abc", ContainerNumber: 3, ContainerHostname: nodeHostname(3)}
 			_, err := guardLeaseRelease(context.Background(), fx.deps, rec)
 			switch {
 			case tt.wantCommit == "" && err != nil:
@@ -143,7 +145,7 @@ func TestLeaseReleaseGuard_NoCommitYet_Passes(t *testing.T) {
 	gitIn(t, work, "init", "-q")
 	fx := newLeaseFixture(t)
 	fx.deps.SSH = &localCheckoutSSH{dir: work}
-	rec := leaseRecord{PoolHostname: testPoolHost, PoolServiceID: "svc-pool", ContainerID: "c-abc", ContainerNumber: 3, ContainerHostname: nodeHostname(3)}
+	rec := leases.Record{PoolHostname: testPoolHost, PoolServiceID: "svc-pool", ContainerID: "c-abc", ContainerNumber: 3, ContainerHostname: nodeHostname(3)}
 	if _, err := guardLeaseRelease(context.Background(), fx.deps, rec); err != nil {
 		t.Errorf("guard refused a checkout with no commit: %v", err)
 	}

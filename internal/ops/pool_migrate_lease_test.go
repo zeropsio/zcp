@@ -5,13 +5,15 @@ package ops
 import (
 	"slices"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 func TestPoolMigrateLeases_PoolRepoAndBranchFromRecords(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
 	const origin = "https://github.com/example/app.git"
-	records := []leaseRecord{
+	records := []leases.Record{
 		{PoolHostname: "apppool", PoolServiceID: "svc-pool", ContainerID: "c-2", ContainerNumber: 2, Lease: "l2", Branch: "feat-x", Repo: "https://github.com/example/app", AcquiredAt: "2026-10-23T12:00:00Z"},
 		{PoolHostname: "apppool", PoolServiceID: "svc-pool", ContainerID: "c-1", ContainerNumber: 1, Lease: "l1", Branch: "feat-x", Repo: "https://github.com/example/app.git", AcquiredAt: "2026-10-23T11:00:00Z"},
 		// Another branch, another repository, another pool: none is the

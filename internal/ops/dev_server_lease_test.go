@@ -16,6 +16,7 @@ import (
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // previewDeclaration declares web (:3000) with a preview base of 9000.
@@ -25,7 +26,7 @@ const previewDeclaration = `{"version":1,"previewPortBase":9000,"servers":[{"nam
 func leaseState(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	if err := writeLeaseRecord(dir, leaseRecord{
+	if err := writeLeaseRecord(dir, leases.Record{
 		PoolHostname: "devpool", PoolServiceID: "svc-pool", ContainerID: "c-3", ContainerNumber: 3,
 		ContainerHostname: "node-id-3.runtime.devpool.zerops", Lease: "lease-secret", Branch: "feat-x", Repo: testRepoID, AcquiredAt: "2026-10-23T12:00:00Z",
 	}); err != nil {
@@ -282,7 +283,7 @@ const wiringRepo = "https://github.com/acme/app"
 func wiringState(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	for _, r := range []leaseRecord{
+	for _, r := range []leases.Record{
 		{PoolHostname: "hqpool", PoolServiceID: "svc-hq", ContainerID: "c-7", ContainerNumber: 7, ContainerHostname: "node-id-7.runtime.hqpool.zerops",
 			Lease: "hq-lease", Branch: "feat-x", Repo: wiringRepo, AcquiredAt: "2026-10-23T11:00:00Z"},
 		{PoolHostname: "webpool", PoolServiceID: "svc-web", ContainerID: "c-3", ContainerNumber: 3, ContainerHostname: "node-id-3.runtime.webpool.zerops",

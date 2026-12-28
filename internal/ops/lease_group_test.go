@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 const (
@@ -458,15 +459,15 @@ func newGroupFixture(t *testing.T) *groupFixture {
 	return gf
 }
 
-func (gf *groupFixture) records(t *testing.T) map[string]leaseRecord {
+func (gf *groupFixture) records(t *testing.T) map[string]leases.Record {
 	t.Helper()
 	recs, err := readLeaseRecords(gf.stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]leaseRecord{}
+	out := map[string]leases.Record{}
 	for _, r := range recs {
-		out[r.alias()] = r
+		out[r.Alias()] = r
 	}
 	return out
 }
@@ -938,7 +939,7 @@ func TestLeaseGroup_HeldLeasesOfOneRepositoryAndBranch(t *testing.T) {
 	stateDir := t.TempDir()
 	write := func(pool string, n int64, repo, branch, at string) {
 		t.Helper()
-		rec := leaseRecord{
+		rec := leases.Record{
 			PoolHostname: pool, PoolServiceID: "svc-" + pool, ContainerID: fmt.Sprintf("c-%s-%d", pool, n), ContainerNumber: n,
 			ContainerHostname: fmt.Sprintf("node-id-%d.runtime.%s.zerops", n, pool), Lease: testLease, Branch: branch, Repo: repo, AcquiredAt: at,
 		}

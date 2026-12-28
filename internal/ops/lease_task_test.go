@@ -7,13 +7,31 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 const taskTestAcquiredAt = "2026-10-23T10:00:00Z"
 
-func writeTaskTestLease(t *testing.T, stateDir, pool, holderID, task string) leaseRecord {
+// seedLeaseRecord puts rec on disk without a lock, as it lay there before the
+// test began.
+func seedLeaseRecord(t *testing.T, stateDir string, rec leases.Record) {
 	t.Helper()
-	r := leaseRecord{
+	raw, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(stateDir, "leases"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stateDir, "leases", rec.Alias()+".json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeTaskTestLease(t *testing.T, stateDir, pool, holderID, task string) leases.Record {
+	t.Helper()
+	r := leases.Record{
 		PoolHostname: pool, PoolServiceID: "svc-" + pool, ContainerNumber: 3, ContainerID: "c-" + pool,
 		ContainerHostname: "node-id-3.runtime." + pool + ".zerops", Lease: testLease,
 		Repo: testRepo, Branch: "feature", AcquiredAt: taskTestAcquiredAt, HolderID: holderID, Task: task,
@@ -55,7 +73,7 @@ func TestLeaseTask_LPTaskBind_OnlyTheToldLeaseCarriesTheTask(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				data, err := json.Marshal(rec.view(LeaseStateHeld))
+				data, err := json.Marshal(leaseView(rec, LeaseStateHeld))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -76,7 +94,7 @@ func TestLeaseTask_LPTaskRepeat_SameTaskKeepsTheRecord(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	r := writeTaskTestLease(t, dir, "webpool", "", "task-1")
-	path := filepath.Join(leaseDir(dir), r.alias()+".json")
+	path := filepath.Join(leaseDir(dir), r.Alias()+".json")
 	before, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +125,7 @@ func TestLeaseTask_LPTaskDiffers_OtherTaskIsRefused(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/lease_task.go | && r.AcquiredAt == acquiredAt → && r.AcquiredAt != ""
+// witness: internal/state/leases/record.go | && r.AcquiredAt == acquiredAt → && r.AcquiredAt != ""
 func TestLeaseTask_LPTaskMissing_OnlyTheCurrentHoldingCanBeTold(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {

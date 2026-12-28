@@ -14,6 +14,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -364,7 +365,7 @@ func (o overlayReads) checkoutOverlay(ctx context.Context, alias string, read le
 	if valuesErr != nil {
 		return LeaseReach{}, nil, fmt.Sprintf("zcp could not read %s's values (%v), so it set no overlay for its dev servers", alias, valuesErr)
 	}
-	lease := rec.targetInfo()
+	lease := leaseTargetInfo(rec)
 	env, err := o.leaseReach(ctx, lease, values, read.declaration)
 	if err != nil {
 		return LeaseReach{}, nil, fmt.Sprintf("zcp set no overlay for the dev servers: %v", err)
@@ -392,7 +393,7 @@ func sendCheckoutOverlay(ctx context.Context, d LeaseDeps, alias string, read le
 	var values leaseValues
 	var valuesErr error
 	if recErr == nil {
-		values, valuesErr = o.leaseValues(ctx, rec.targetInfo())
+		values, valuesErr = o.leaseValues(ctx, leaseTargetInfo(rec))
 		unlock, err := lockRecordGroup(ctx, d.StateDir, rec)
 		if err != nil {
 			return LeaseReach{}, false, fmt.Sprintf("zcp set no overlay for the dev servers: %v", err), nil
@@ -416,7 +417,7 @@ func checkoutOverlayNote(ctx context.Context, d LeaseDeps, alias string, read le
 	rec, err := loadLeaseRecord(d.StateDir, alias)
 	var values leaseValues
 	if err == nil {
-		values, err = o.leaseValues(ctx, rec.targetInfo())
+		values, err = o.leaseValues(ctx, leaseTargetInfo(rec))
 	}
 	_, _, note := o.checkoutOverlay(ctx, alias, read, values, err)
 	return note
@@ -474,7 +475,7 @@ type LeaseRewire struct {
 // all of them, with the declarations their own reads found. A lease whose
 // container has no zcp-devsup runs no dev server and is left out. Nothing
 // here fails the caller.
-func rewireLeases(ctx context.Context, d LeaseDeps, members []leaseRecord, leaving map[string]bool, why string) []LeaseRewire {
+func rewireLeases(ctx context.Context, d LeaseDeps, members []leases.Record, leaving map[string]bool, why string) []LeaseRewire {
 	type outcome struct {
 		r    LeaseRewire
 		kept bool
@@ -492,7 +493,7 @@ func rewireLeases(ctx context.Context, d LeaseDeps, members []leaseRecord, leavi
 	}
 	for i, v := range verdicts {
 		if v.own.lost() {
-			without[members[i].alias()] = true
+			without[members[i].Alias()] = true
 		}
 	}
 	o := d.overlayReads()
@@ -513,9 +514,9 @@ func rewireLeases(ctx context.Context, d LeaseDeps, members []leaseRecord, leavi
 			if !wired(i) || r.dsErr != nil {
 				continue
 			}
-			first = cmp.Or(first, members[i].alias())
+			first = cmp.Or(first, members[i].Alias())
 			if r.ds.DeclarationErr == nil {
-				known[members[i].alias()] = &r.ds.Declared
+				known[members[i].Alias()] = &r.ds.Declared
 			}
 		}
 		group, err := leaseGroupWithout(d.StateDir, first, without)
@@ -525,7 +526,7 @@ func rewireLeases(ctx context.Context, d LeaseDeps, members []leaseRecord, leavi
 		return o.readDraftTable(ctx, group, known), nil
 	})
 	runMembers(idx, func(i int) {
-		rec, v, alias := members[i], verdicts[i], members[i].alias()
+		rec, v, alias := members[i], verdicts[i], members[i].Alias()
 		switch {
 		case v.own.lost():
 			outcomes[i].r, outcomes[i].kept = LeaseRewire{Alias: alias, Note: lostLeaseNote(rec, v.why, "sent it no overlay "+why)}, true
@@ -558,11 +559,11 @@ type rewireRead struct {
 }
 
 // readRewire reads rec's dev servers and its own values, at once.
-func (o overlayReads) readRewire(ctx context.Context, rec leaseRecord) rewireRead {
+func (o overlayReads) readRewire(ctx context.Context, rec leases.Record) rewireRead {
 	var r rewireRead
 	var wg sync.WaitGroup
-	wg.Go(func() { r.ds, r.dsErr = ReadDevServers(ctx, o.ssh, rec.alias(), "") })
-	wg.Go(func() { r.values, r.valuesErr = o.leaseValues(ctx, rec.targetInfo()) })
+	wg.Go(func() { r.ds, r.dsErr = ReadDevServers(ctx, o.ssh, rec.Alias(), "") })
+	wg.Go(func() { r.values, r.valuesErr = o.leaseValues(ctx, leaseTargetInfo(rec)) })
 	wg.Wait()
 	return r
 }
@@ -574,9 +575,9 @@ func (o overlayReads) readRewire(ctx context.Context, rec leaseRecord) rewireRea
 // read keep only the overlay's entries still naming a container, or the
 // preview URL of a pool, of the group, so no server is left wired to one that
 // left. kept is false for a lease without zcp-devsup.
-func rewireLease(ctx context.Context, o overlayReads, rec leaseRecord, read rewireRead, table func() (draftTable, error), leaving map[string]bool, why string) (r LeaseRewire, kept bool) {
+func rewireLease(ctx context.Context, o overlayReads, rec leases.Record, read rewireRead, table func() (draftTable, error), leaving map[string]bool, why string) (r LeaseRewire, kept bool) {
 	start := time.Now()
-	alias := rec.alias()
+	alias := rec.Alias()
 	r = LeaseRewire{Alias: alias}
 	defer func() { r.Millis = time.Since(start).Milliseconds() }()
 	ds, err := read.ds, read.dsErr
@@ -632,7 +633,7 @@ func rewireLease(ctx context.Context, o overlayReads, rec leaseRecord, read rewi
 		return r, true
 	}
 	if !ds.Supervisor.Supports(devsup.CapabilityEnv) {
-		r.Note = joinNotes(r.Note, olderSupervisorText(rec.targetInfo(), ds.Supervisor, env)+"; they read the container's own values. "+olderSupervisorRecovery(rec.targetInfo()))
+		r.Note = joinNotes(r.Note, olderSupervisorText(leaseTargetInfo(rec), ds.Supervisor, env)+"; they read the container's own values. "+olderSupervisorRecovery(leaseTargetInfo(rec)))
 		return r, true
 	}
 	w, err := applyLeaseOverlay(ctx, o.ssh, alias, ds, env)
@@ -675,8 +676,8 @@ func liveServers(st devsup.State) []string {
 // siblingRecords is zcp's records of the other leases of rec's group (DP-17),
 // in every repository of its application: none for a lease whose repository
 // zcp does not know; records that cannot be read are its error.
-func siblingRecords(stateDir string, rec leaseRecord) ([]leaseRecord, error) {
-	key := rec.groupKey()
+func siblingRecords(stateDir string, rec leases.Record) ([]leases.Record, error) {
+	key := recordGroupKey(rec)
 	if key == "" {
 		return nil, nil
 	}
@@ -684,7 +685,7 @@ func siblingRecords(stateDir string, rec leaseRecord) ([]leaseRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(group, func(r leaseRecord) bool { return r.alias() == rec.alias() }), nil
+	return slices.DeleteFunc(group, func(r leases.Record) bool { return r.Alias() == rec.Alias() }), nil
 }
 
 // handBackOverlay is a release's refusal once it failed after rec's siblings
@@ -696,15 +697,15 @@ func siblingRecords(stateDir string, rec leaseRecord) ([]leaseRecord, error) {
 // give the container to its next holder; the siblings stay without it and the
 // refusal names the call that wires them again. The caller's context may be
 // what ended the release; the hand-back runs all the same.
-func handBackOverlay(ctx context.Context, d LeaseDeps, rec leaseRecord, siblings []leaseRecord, rewired []LeaseRewire, cause error) error {
-	alias := rec.alias()
+func handBackOverlay(ctx context.Context, d LeaseDeps, rec leases.Record, siblings []leases.Record, rewired []LeaseRewire, cause error) error {
+	alias := rec.Alias()
 	changed := map[string]LeaseRewire{}
 	for _, r := range rewired {
 		if r.changed {
 			changed[r.Alias] = r
 		}
 	}
-	back := slices.DeleteFunc(slices.Clone(siblings), func(r leaseRecord) bool { _, ok := changed[r.alias()]; return !ok })
+	back := slices.DeleteFunc(slices.Clone(siblings), func(r leases.Record) bool { _, ok := changed[r.Alias()]; return !ok })
 	if len(back) == 0 {
 		return cause
 	}
@@ -718,7 +719,7 @@ func handBackOverlay(ctx context.Context, d LeaseDeps, rec leaseRecord, siblings
 		}
 		calls := make([]string, 0, len(back))
 		for _, r := range back {
-			calls = append(calls, resendCall(r.alias(), changed[r.alias()].Restarted))
+			calls = append(calls, resendCall(r.Alias(), changed[r.Alias()].Restarted))
 		}
 		text += fmt.Sprintf("; %s, so they stay without it — once %s is held again, %s wires them to it", why, alias, strings.Join(calls, "; "))
 	case leaseOurs:
@@ -748,10 +749,10 @@ func handBackOverlay(ctx context.Context, d LeaseDeps, rec leaseRecord, siblings
 	return &out
 }
 
-func aliasesOf(records []leaseRecord) []string {
+func aliasesOf(records []leases.Record) []string {
 	out := make([]string, 0, len(records))
 	for _, r := range records {
-		out = append(out, r.alias())
+		out = append(out, r.Alias())
 	}
 	return out
 }
@@ -827,7 +828,7 @@ func (g groupReach) keeps(value string) bool {
 
 // groupContainers is what the leases of rec's group (DP-17) among records —
 // rec's own always — are reached by, leaving out the aliases in gone.
-func groupContainers(rec leaseRecord, records []leaseRecord, gone map[string]bool) groupReach {
+func groupContainers(rec leases.Record, records []leases.Record, gone map[string]bool) groupReach {
 	reach := groupReach{containers: map[string]bool{rec.ContainerHostname: true}, pools: map[string]bool{rec.PoolHostname: true}, known: map[string]bool{rec.PoolHostname: true}}
 	for _, r := range records {
 		reach.known[r.PoolHostname] = true
@@ -838,7 +839,7 @@ func groupContainers(rec leaseRecord, records []leaseRecord, gone map[string]boo
 	}
 	branch := recordBranch(rec)
 	for _, r := range records {
-		if !gone[r.alias()] && recordBranch(r) == branch && topology.SameRepoURL(recordRepo(r), repo) {
+		if !gone[r.Alias()] && recordBranch(r) == branch && topology.SameRepoURL(recordRepo(r), repo) {
 			reach.containers[r.ContainerHostname] = true
 			reach.pools[r.PoolHostname] = true
 		}
@@ -851,12 +852,12 @@ func groupContainers(rec leaseRecord, records []leaseRecord, gone map[string]boo
 // of its group holds — its group among records, less the aliases in lost —
 // each variable with what it names and whose it was (never its value), and
 // the call that sends the branch's overlay again.
-func staleWiring(rec leaseRecord, o leaseOverlay, records []leaseRecord, lost map[string]bool) string {
+func staleWiring(rec leases.Record, o leaseOverlay, records []leases.Record, lost map[string]bool) string {
 	if len(o.live) == 0 {
 		return ""
 	}
 	reach := groupContainers(rec, records, lost)
-	owners := make(map[string]leaseRecord, len(records))
+	owners := make(map[string]leases.Record, len(records))
 	for _, r := range records {
 		owners[r.ContainerHostname] = r
 	}
@@ -872,17 +873,17 @@ func staleWiring(rec leaseRecord, o leaseOverlay, records []leaseRecord, lost ma
 		return ""
 	}
 	return fmt.Sprintf("its dev servers (%s) run with %s, which no lease of branch %s holds now — the pool hands such a container, and its preview port, to its next holder, so they would reach someone else's workspace; %s sends the branch's overlay again",
-		strings.Join(o.live, ", "), strings.Join(stale, ", "), recordBranch(rec), resendCall(rec.alias(), o.live))
+		strings.Join(o.live, ", "), strings.Join(stale, ", "), recordBranch(rec), resendCall(rec.Alias(), o.live))
 }
 
 // staleWhose says whose the container, or the preview of pool, a stale
 // overlay value names was: a lease of rec's group lost by this status's word,
 // a lease of another branch or repository, or none zcp holds.
-func staleWhose(rec leaseRecord, container, pool string, records []leaseRecord, owners map[string]leaseRecord, lost map[string]bool) string {
+func staleWhose(rec leases.Record, container, pool string, records []leases.Record, owners map[string]leases.Record, lost map[string]bool) string {
 	if pool != "" {
 		for _, r := range records {
-			if r.PoolHostname == pool && lost[r.alias()] && recordBranch(r) == recordBranch(rec) && topology.SameRepoURL(recordRepo(r), recordRepo(rec)) {
-				return r.alias() + "'s preview URL, whose lease is lost"
+			if r.PoolHostname == pool && lost[r.Alias()] && recordBranch(r) == recordBranch(rec) && topology.SameRepoURL(recordRepo(r), recordRepo(rec)) {
+				return r.Alias() + "'s preview URL, whose lease is lost"
 			}
 		}
 		return fmt.Sprintf("a preview URL of pool %s, where branch %s holds no lease now", pool, recordBranch(rec))
@@ -891,12 +892,12 @@ func staleWhose(rec leaseRecord, container, pool string, records []leaseRecord, 
 	switch {
 	case !ok:
 		return container + ", a container zcp holds no lease of"
-	case lost[owner.alias()]:
-		return owner.alias() + "'s container, whose lease is lost"
+	case lost[owner.Alias()]:
+		return owner.Alias() + "'s container, whose lease is lost"
 	case recordBranch(owner) != recordBranch(rec):
-		return owner.alias() + "'s container, a lease of branch " + recordBranch(owner)
+		return owner.Alias() + "'s container, a lease of branch " + recordBranch(owner)
 	}
-	return owner.alias() + "'s container, a lease of another repository"
+	return owner.Alias() + "'s container, a lease of another repository"
 }
 
 // markStaleWiring marks each lease of views whose read found its servers
@@ -905,16 +906,16 @@ func staleWhose(rec leaseRecord, container, pool string, records []leaseRecord, 
 // record of the group at all — wiring: stale, its note saying which and the
 // call that fixes it. It changes nothing anywhere (docs/spec-mate.md §0 rule
 // 4): a lease that ended outside zcp is not chased.
-func markStaleWiring(records []leaseRecord, views []LeaseView) {
+func markStaleWiring(records []leases.Record, views []LeaseView) {
 	lost := map[string]bool{}
 	for _, v := range views {
 		if v.State == LeaseStateLost {
 			lost[v.Alias] = true
 		}
 	}
-	byAlias := make(map[string]leaseRecord, len(records))
+	byAlias := make(map[string]leases.Record, len(records))
 	for _, r := range records {
-		byAlias[r.alias()] = r
+		byAlias[r.Alias()] = r
 	}
 	for i := range views {
 		v := &views[i]
@@ -937,7 +938,7 @@ func (r *DevServerResult) applyStaleWiring(stateDir string, lease LeaseTargetInf
 	if err != nil {
 		return
 	}
-	i := slices.IndexFunc(records, func(x leaseRecord) bool { return x.alias() == lease.Alias })
+	i := slices.IndexFunc(records, func(x leases.Record) bool { return x.Alias() == lease.Alias })
 	if i < 0 {
 		return
 	}

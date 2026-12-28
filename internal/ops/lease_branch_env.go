@@ -239,7 +239,7 @@ func LeaseEnv(ctx context.Context, d LeaseDeps, alias string) (env map[string]st
 	if err != nil {
 		return nil, nil, err
 	}
-	o, lease := d.overlayReads(), rec.targetInfo()
+	o, lease := d.overlayReads(), leaseTargetInfo(rec)
 	values, err := o.leaseValues(ctx, lease)
 	if err != nil {
 		return nil, nil, err

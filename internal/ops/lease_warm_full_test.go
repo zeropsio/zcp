@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // servePorts gives the warm fixture's pool service ports (previewPorts serves
@@ -185,7 +186,7 @@ func TestLeaseReleaseGroup_FullPublicPoolMemberRemoved_OtherKeptWarm(t *testing.
 				number    int64
 			}{{groupHQPool, "svc-hq", 3}, {groupWebPool, "svc-web", 7}} {
 				id := "c-" + strconv.FormatInt(r.number, 10)
-				if err := writeLeaseRecord(stateDir, leaseRecord{PoolHostname: r.pool, PoolServiceID: r.svc, ContainerID: id,
+				if err := writeLeaseRecord(stateDir, leases.Record{PoolHostname: r.pool, PoolServiceID: r.svc, ContainerID: id,
 					ContainerNumber: r.number, ContainerHostname: "node-id-" + strconv.FormatInt(r.number, 10) + ".runtime." + r.pool + ".zerops",
 					Lease: warmLeaseOf(id), Branch: "feat", Repo: testRepo, AcquiredAt: "2026-10-25T09:00:00Z"}); err != nil {
 					t.Fatal(err)

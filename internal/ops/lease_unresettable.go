@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // A container the platform created for the pool's minContainers has no
@@ -30,7 +31,7 @@ const unresettableNote = "the container could not be reset (the platform created
 // keeps the reservation and the record; a lease it no longer knows has nothing
 // left to delete, and neither has one whose delete it refuses held-by-other
 // once a renew agrees the lease ended (heldByOtherAsked).
-func deleteUnresettable(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord, alias string) (LeaseView, error) {
+func deleteUnresettable(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leases.Record, alias string) (LeaseView, error) {
 	err := rp.api.Delete(ctx, rec.ContainerID, rec.Lease)
 	if err == nil {
 		v, dropErr := dropLeaseRecord(d.StateDir, rec, LeaseStateReleased, unresettableNote)

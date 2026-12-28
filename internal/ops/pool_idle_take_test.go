@@ -10,6 +10,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // leavingOrch is a pool whose removed container leaves the listing only
@@ -63,7 +64,7 @@ func newIdlePool(t *testing.T, stay bool) idlePool {
 // hold records container as zcp's lease number in pool, of branch in repo.
 func (p idlePool) hold(t *testing.T, number int64, container, pool, repo, branch, holder string) {
 	t.Helper()
-	rec := leaseRecord{PoolHostname: pool, PoolServiceID: "svc-pool", ContainerID: container, ContainerNumber: number,
+	rec := leases.Record{PoolHostname: pool, PoolServiceID: "svc-pool", ContainerID: container, ContainerNumber: number,
 		ContainerHostname: nodeHostname(number), Lease: testLease, Branch: branch, Repo: "https://hq.example.test/git/org/app/" + repo, HolderID: holder,
 		HQ: &hq.RepoRef{AppID: "app", Repo: repo}, AcquiredAt: daysAgo(5).Format(time.RFC3339)}
 	if err := writeLeaseRecord(p.stateDir, rec); err != nil {

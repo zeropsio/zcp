@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/testexec"
 )
 
@@ -139,7 +140,7 @@ func TestLeaseInstalled_LPDepsFact_TheCopySaysWhetherItsInstallEndedWell(t *test
 	}
 	says := func(when, want string) {
 		t.Helper()
-		out := run(leaseResumeCommandFrom(dir, origin, "feat", "", "", "", "", leaseRecord{}, false))
+		out := run(leaseResumeCommandFrom(dir, origin, "feat", "", "", "", "", leases.Record{}, false))
 		if !strings.Contains(out, leaseResumedMarker) || checkoutUninstalled(out) != want {
 			t.Errorf("%s: the copy answers %q, want %q", when, out, want)
 		}

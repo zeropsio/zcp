@@ -11,6 +11,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // LP-RETAKEN — A lease the orchestrator answers unknown-lease for while it
@@ -62,7 +63,7 @@ func TestLease_LPUnverified_RenewUnanswered_NeitherOursNorLost(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/lease.go | return r.matchesTaskLeaseID(id) → return strings.HasPrefix(id, r.alias()+"/")
+// witness: internal/state/leases/record.go | return r.MatchesTaskLeaseID(id) → return strings.HasPrefix(id, r.Alias()+"/")
 func TestLease_LPArchiveID_ReleasesOnlyThatHolding(t *testing.T) {
 	t.Parallel()
 	const target = "webpool-7"
@@ -91,7 +92,7 @@ func TestLease_LPArchiveID_ReleasesOnlyThatHolding(t *testing.T) {
 				host := nodeHostnameOf(pool.orch.pool, pool.number)
 				pool.orch.put(platform.SwarmContainer{ID: pool.id, Number: pool.number, Hostname: host,
 					Status: platform.SwarmContainerActive, LockState: leaseLockReserved}, testLease)
-				if err := writeLeaseRecord(gf.stateDir, leaseRecord{
+				if err := writeLeaseRecord(gf.stateDir, leases.Record{
 					PoolHostname: pool.orch.pool, PoolServiceID: pool.orch.svcID,
 					ContainerID: pool.id, ContainerNumber: pool.number, ContainerHostname: host,
 					Lease: testLease, Branch: "feat", Repo: testRepo, AcquiredAt: acquiredAt,
@@ -138,8 +139,8 @@ func TestLease_LPDirtyBranch_OneLeaseUnsaved_RefusesBranch(t *testing.T) {
 		{name: "unpushed commits", work: unsavedWork{unpushed: 2}},
 	} {
 		members := []*releaseMember{
-			{rec: leaseRecord{PoolHostname: "devpool", ContainerNumber: 1, Branch: "feature"}},
-			{rec: leaseRecord{PoolHostname: "webpool", ContainerNumber: 2, Branch: "feature"}, work: tc.work},
+			{rec: leases.Record{PoolHostname: "devpool", ContainerNumber: 1, Branch: "feature"}},
+			{rec: leases.Record{PoolHostname: "webpool", ContainerNumber: 2, Branch: "feature"}, work: tc.work},
 		}
 		canRelease, err := branchReleaseGuard(LeaseDeps{}, members, "", "feature")
 		assertBranchRefused(t, tc.name, canRelease, err)
@@ -152,8 +153,8 @@ func TestLease_LPDirtyBranch_OneLeaseUnsaved_RefusesBranch(t *testing.T) {
 func TestLease_LPUncheckedBranch_OneLeaseUnread_RefusesBranch(t *testing.T) {
 	t.Parallel()
 	members := []*releaseMember{
-		{rec: leaseRecord{PoolHostname: "devpool", ContainerNumber: 1, Branch: "feature"}},
-		{rec: leaseRecord{PoolHostname: "webpool", ContainerNumber: 2, Branch: "feature"}, err: errors.New("git status could not be read")},
+		{rec: leases.Record{PoolHostname: "devpool", ContainerNumber: 1, Branch: "feature"}},
+		{rec: leases.Record{PoolHostname: "webpool", ContainerNumber: 2, Branch: "feature"}, err: errors.New("git status could not be read")},
 	}
 	canRelease, err := branchReleaseGuard(LeaseDeps{}, members, "", "feature")
 	assertBranchRefused(t, "unchecked lease", canRelease, err)
@@ -441,7 +442,7 @@ func TestLease_LPWarmLost_RunningPastItsBoundReadsFailed(t *testing.T) {
 // HQ application app ("" for a repository outside HQ), and returns its target.
 func writeAppLease(t *testing.T, stateDir, pool string, n int64, app, repo string) LeaseTargetInfo {
 	t.Helper()
-	rec := leaseRecord{
+	rec := leases.Record{
 		PoolHostname: pool, PoolServiceID: "svc-" + pool, ContainerID: pool + "-c", ContainerNumber: n,
 		ContainerHostname: "node-id-" + strconv.FormatInt(n, 10) + ".runtime." + pool + ".zerops", Lease: testLease,
 		Branch: "feat", Repo: "https://hq.example.com/git/org-1/" + app + "/" + repo, AcquiredAt: "2026-12-10T10:00:0" + strconv.FormatInt(n, 10) + "Z",
@@ -452,7 +453,7 @@ func writeAppLease(t *testing.T, stateDir, pool string, n int64, app, repo strin
 	if err := writeLeaseRecord(stateDir, rec); err != nil {
 		t.Fatal(err)
 	}
-	return rec.targetInfo()
+	return leaseTargetInfo(rec)
 }
 
 // LP-GROUP-APP — Leases of two repositories of one application on one branch

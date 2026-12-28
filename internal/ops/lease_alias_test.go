@@ -13,10 +13,11 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
-func aliasRecord(pool string, number int64, hostname string) leaseRecord {
-	return leaseRecord{PoolHostname: pool, PoolServiceID: "svc-pool", ContainerID: "c-" + pool, ContainerNumber: number, ContainerHostname: hostname, Lease: testLease}
+func aliasRecord(pool string, number int64, hostname string) leases.Record {
+	return leases.Record{PoolHostname: pool, PoolServiceID: "svc-pool", ContainerID: "c-" + pool, ContainerNumber: number, ContainerHostname: hostname, Lease: testLease}
 }
 
 // stanzaFor is the expected ssh config of one lease, written out by hand: the
@@ -41,7 +42,7 @@ const aliasFileHeader = "# Managed by zcp: dev-pool lease aliases, rewritten fro
 func TestLeaseAliasStanza_RendersRecords(t *testing.T) {
 	t.Parallel()
 
-	got, err := renderLeaseAliases([]leaseRecord{
+	got, err := renderLeaseAliases([]leases.Record{
 		aliasRecord("webpool", 12, "node-id-12.runtime.webpool.zerops"),
 		aliasRecord("apppool", 3, "node-id-3.runtime.apppool.zerops"),
 	})
@@ -74,7 +75,7 @@ func TestLeaseAliasStanza_RejectsInjectedHostname(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			out, err := renderLeaseAliases([]leaseRecord{
+			out, err := renderLeaseAliases([]leases.Record{
 				aliasRecord("webpool", 1, "node-id-1.runtime.webpool.zerops"),
 				aliasRecord("apppool", 3, tt.hostname),
 			})
@@ -91,7 +92,7 @@ func TestLeaseAliasStanza_RejectsInjectedHostname(t *testing.T) {
 		t.Parallel()
 
 		// Uppercase is no platform hostname, so the alias is refused.
-		if out, err := renderLeaseAliases([]leaseRecord{aliasRecord("Evil", 3, "node-id-3.runtime.apppool.zerops")}); err == nil {
+		if out, err := renderLeaseAliases([]leases.Record{aliasRecord("Evil", 3, "node-id-3.runtime.apppool.zerops")}); err == nil {
 			t.Errorf("rendered %q for an invalid alias", out)
 		}
 	})
@@ -578,7 +579,7 @@ func TestInstallLeaseAliases_Overlapping_LastInstallHasEveryRecord(t *testing.T)
 	}
 }
 
-// witness: internal/ops/lease_alias.go | h.dropStartLinks(rec.alias()) → _ = rec
+// witness: internal/ops/lease_alias.go | h.dropStartLinks(rec.Alias()) → _ = rec
 // witness: internal/ops/lease_alias.go | err == nil && to == filepath.Join(base, alias) { → err == nil && to != "" {
 func TestDetachMount_LPLinkEnds_TheStartsLinkGoesWithItsLeaseAlone(t *testing.T) {
 	t.Parallel()
@@ -592,7 +593,7 @@ func TestDetachMount_LPLinkEnds_TheStartsLinkGoesWithItsLeaseAlone(t *testing.T)
 		t.Fatal(err)
 	}
 
-	LeaseHost{Mounter: newMockMounter(), CodeBase: base}.detachMount(t.Context(), LeaseDeps{}, leaseRecord{PoolHostname: "devpool", ContainerNumber: 3})
+	LeaseHost{Mounter: newMockMounter(), CodeBase: base}.detachMount(t.Context(), LeaseDeps{}, leases.Record{PoolHostname: "devpool", ContainerNumber: 3})
 
 	left, err := os.ReadDir(base)
 	if err != nil {
@@ -616,7 +617,7 @@ func TestAttach_LPLinkOld_ANewLeaseTakesNoLinkOfAnEarlierOne(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	LeaseHost{Mounter: newMockMounter(), CodeBase: base}.attach(t.Context(), LeaseDeps{}, leaseRecord{PoolHostname: "devpool", ContainerNumber: 3})
+	LeaseHost{Mounter: newMockMounter(), CodeBase: base}.attach(t.Context(), LeaseDeps{}, leases.Record{PoolHostname: "devpool", ContainerNumber: 3})
 
 	if _, err := os.Lstat(link); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the new lease of devpool-3 kept the earlier start's link: %v", err)
@@ -631,7 +632,7 @@ func TestDetachMount_FailedUnmount_NamesTheUnitNotFusermountAlone(t *testing.T) 
 	m := newMockMounter()
 	m.states["/var/www/devpool-3"] = platform.MountStateActive
 	m.umountErr = errors.New("zsc unit remove: exit status 1")
-	rec := leaseRecord{PoolHostname: "devpool", ContainerNumber: 3}
+	rec := leases.Record{PoolHostname: "devpool", ContainerNumber: 3}
 
 	note := LeaseHost{Mounter: m}.detachMount(context.Background(), LeaseDeps{}, rec)
 

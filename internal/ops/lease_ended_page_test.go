@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -21,24 +22,24 @@ import (
 // witness: internal/ops/lease_ended.go | 	if err != nil || slices.ContainsFunc(held, → 	if slices.ContainsFunc(held,
 func TestEndedCopyPage_LPEndedPage_SaysWhyNobodyAnswersThere(t *testing.T) {
 	const published = "https://devpool-1a2b-4002.prg1.zerops.app/orders?tab=open"
-	container := func(number int64, stable int, branch, acquiredAt string) leaseRecord {
-		return leaseRecord{
+	container := func(number int64, stable int, branch, acquiredAt string) leases.Record {
+		return leases.Record{
 			PoolHostname: testPoolHost, ContainerNumber: number, ContainerHostname: nodeHostname(number),
 			StableNumber: stable, Branch: branch, Repo: testRepo, AcquiredAt: acquiredAt,
 		}
 	}
 	for _, tc := range []struct {
 		name, page string
-		held       []leaseRecord
+		held       []leases.Record
 		unplaced   bool // zcp never learned the ended copy's slot
 		torn, says bool
 	}{
 		{name: "its published page", page: published, says: true},
 		{name: "its container's own host", page: "http://" + nodeHostname(3) + ":3000/", says: true},
-		{name: "another copy of the pool is held", page: published, held: []leaseRecord{container(4, 1, "other", "t2")}, says: true},
-		{name: "the pool's next container answers there", page: published, held: []leaseRecord{container(9, 2, "other", "t2")}},
-		{name: "a held copy whose slot zcp does not know", page: published, held: []leaseRecord{container(9, 0, "other", "t2")}},
-		{name: "its container again, its own slot unknown", page: "http://" + nodeHostname(3) + ":3000/", unplaced: true, held: []leaseRecord{container(3, 2, "other", "t2")}},
+		{name: "another copy of the pool is held", page: published, held: []leases.Record{container(4, 1, "other", "t2")}, says: true},
+		{name: "the pool's next container answers there", page: published, held: []leases.Record{container(9, 2, "other", "t2")}},
+		{name: "a held copy whose slot zcp does not know", page: published, held: []leases.Record{container(9, 0, "other", "t2")}},
+		{name: "its container again, its own slot unknown", page: "http://" + nodeHostname(3) + ":3000/", unplaced: true, held: []leases.Record{container(3, 2, "other", "t2")}},
 		{name: "the held copies cannot be read", page: published, torn: true},
 		{name: "another page", page: "https://devpool-1a2b-4001.prg1.zerops.app"},
 		{name: "no web address", page: "about:blank"},
@@ -55,7 +56,7 @@ func TestEndedCopyPage_LPEndedPage_SaysWhyNobodyAnswersThere(t *testing.T) {
 			}
 			if err := mate.UpdateStatus(statusPath, func(s *mate.Status) {
 				s.Copies = &mate.CopyStatus{Leases: []mate.LeaseCopyStatus{{
-					Alias: rec.alias(), AcquiredAt: rec.AcquiredAt, DevServers: &[]topology.DevServerState{{Name: "app", URL: published}, {Name: "worker"}},
+					Alias: rec.Alias(), AcquiredAt: rec.AcquiredAt, DevServers: &[]topology.DevServerState{{Name: "app", URL: published}, {Name: "worker"}},
 				}}}
 			}); err != nil {
 				t.Fatal(err)

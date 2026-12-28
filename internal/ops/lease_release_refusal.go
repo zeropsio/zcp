@@ -73,9 +73,9 @@ func unsavedRefusal(ctx context.Context, d LeaseDeps, members []*releaseMember, 
 		switch {
 		case m.lost != "":
 		case m.err != nil:
-			unread = append(unread, m.rec.alias())
+			unread = append(unread, m.rec.Alias())
 		case m.work.any():
-			leases = append(leases, unsavedWorkOf(ctx, d, m.rec.alias(), m.work))
+			leases = append(leases, unsavedWorkOf(ctx, d, m.rec.Alias(), m.work))
 		}
 	}
 	if len(leases) == 0 {
@@ -159,7 +159,7 @@ func LeaseBranchGroup(stateDir, repo, branch string) ([]LeaseTargetInfo, error) 
 	}
 	out := make([]LeaseTargetInfo, 0, len(group))
 	for _, r := range group {
-		info := r.targetInfo()
+		info := leaseTargetInfo(r)
 		info.Repo, info.Branch = recordRepo(r), recordBranch(r)
 		out = append(out, info)
 	}

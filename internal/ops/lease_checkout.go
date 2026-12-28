@@ -21,6 +21,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -208,10 +209,10 @@ func resolveLeaseRepo(d LeaseDeps, pool, repo string) (string, error) {
 // It is the checkout of the pool's own recorded repository: the pool's
 // GIT_TOKEN answers its host (leaseTokenScope).
 func leaseCheckoutCommand(workDir, repo, branch, base, hqURL string) string {
-	return leaseCheckoutStartCommand(workDir, repo, branch, base, "", hqURL, leaseHelperScope(repo), leaseRecord{})
+	return leaseCheckoutStartCommand(workDir, repo, branch, base, "", hqURL, leaseHelperScope(repo), leases.Record{})
 }
 
-func leaseCheckoutStartCommand(workDir, repo, branch, base, from, hqURL, tokenScope string, rec leaseRecord) string {
+func leaseCheckoutStartCommand(workDir, repo, branch, base, from, hqURL, tokenScope string, rec leases.Record) string {
 	head, cut, noWork := leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope, rec, false)
 	return strings.Join(slices.Concat(head, cut, noWork), " && ")
 }
@@ -230,7 +231,7 @@ func leaseCheckoutStartCommand(workDir, repo, branch, base, from, hqURL, tokenSc
 // commit wins over from: from never rewrites a branch (DP-6). from is
 // shell-quoted; the caller has validated it. tokenScope is the one host the
 // pool's GIT_TOKEN answers for (leaseTokenScope).
-func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope string, rec leaseRecord, refuseNewCut bool) (head, cut, noWork []string) {
+func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope string, rec leases.Record, refuseNewCut bool) (head, cut, noWork []string) {
 	q := shellQuote
 	base = cmp.Or(rec.StartHead, base)
 	cutFrom := "origin/" + leaseDefaultBranch
@@ -336,7 +337,7 @@ func leaseIgnoreCommand() string {
 
 // combineLeaseBranch verifies all source heads before cutting. Each sibling
 // builds the same merge sequence from the group's main commit.
-func combineLeaseBranch(cut string, sources []leaseStartHead) string {
+func combineLeaseBranch(cut string, sources []leases.StartHead) string {
 	verify, merges := make([]string, 0, len(sources)), make([]string, 0, len(sources))
 	for _, src := range sources {
 		verify = append(verify, "{ test \"$(git rev-parse --verify "+shellQuote("refs/remotes/origin/"+src.Branch+"^{commit}")+")\" = "+shellQuote(src.Head)+
@@ -417,7 +418,7 @@ func leaseUnsetNote(unset []string) string {
 //     leaseUnfinishedExit, nothing changed.
 //
 // Nothing here ever forces a checkout over a branch HEAD is on.
-func leaseResumeCommandFrom(workDir, repo, branch, base, from, hqURL, tokenScope string, rec leaseRecord, refuseNewCut bool) string {
+func leaseResumeCommandFrom(workDir, repo, branch, base, from, hqURL, tokenScope string, rec leases.Record, refuseNewCut bool) string {
 	q := shellQuote
 	head, cut, noWork := leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope, rec, refuseNewCut)
 	ref := q("refs/heads/" + branch)
@@ -745,7 +746,7 @@ type leaseCheckedOut struct {
 // new branch from and the container's stable number. A failure carries the
 // ssh error (git's stderr rides in it) and classifies auth failures so the
 // credential contract reaches the agent.
-func checkoutLease(ctx context.Context, d LeaseDeps, rec leaseRecord, repo, branch, base, from string) (leaseCheckedOut, error) {
+func checkoutLease(ctx context.Context, d LeaseDeps, rec leases.Record, repo, branch, base, from string) (leaseCheckedOut, error) {
 	return runLeaseCheckout(ctx, d, rec, repo, branch, func(hqURL, tokenScope string) string {
 		return leaseCheckoutStartCommand(LeaseWorkDir, repo, branch, base, from, hqURL, tokenScope, rec)
 	})
@@ -755,7 +756,7 @@ func checkoutLease(ctx context.Context, d LeaseDeps, rec leaseRecord, repo, bran
 // (leaseResumeCommandFrom): resumed when the branch was cut in it already and
 // only the steps that change no work ran; a container holding work zcp cannot
 // tell from an unfinished checkout's is refused, nothing changed.
-func resumeLeaseCheckout(ctx context.Context, d LeaseDeps, rec leaseRecord, repo, branch, base, from string) (leaseCheckedOut, error) {
+func resumeLeaseCheckout(ctx context.Context, d LeaseDeps, rec leases.Record, repo, branch, base, from string) (leaseCheckedOut, error) {
 	var startErr error
 	if rec.Base == "" && rec.Start != nil && rec.Start.Base != nil {
 		if rec.HQ == nil {
@@ -775,11 +776,11 @@ func resumeLeaseCheckout(ctx context.Context, d LeaseDeps, rec leaseRecord, repo
 
 // runLeaseCheckout runs the checkout script (script of the Mate's HQ address
 // and the pool token's scope) in rec's container and reads its answer.
-func runLeaseCheckout(ctx context.Context, d LeaseDeps, rec leaseRecord, repo, branch string, script func(hqURL, tokenScope string) string) (leaseCheckedOut, error) {
+func runLeaseCheckout(ctx context.Context, d LeaseDeps, rec leases.Record, repo, branch string, script func(hqURL, tokenScope string) string) (leaseCheckedOut, error) {
 	hqURL := d.hqAddress()
 	tokenScope, bind := leaseTokenScope(d, rec.PoolHostname, repo)
 	onHQ := IsHQRemote(repo, hqURL)
-	out, err := d.gitSSH(onHQ).ExecSSH(ctx, rec.alias(), script(hqURL, tokenScope))
+	out, err := d.gitSSH(onHQ).ExecSSH(ctx, rec.Alias(), script(hqURL, tokenScope))
 	if err == nil {
 		if bind {
 			_ = storePoolTokenScope(d.StateDir, rec.PoolHostname, tokenScope)
@@ -790,8 +791,8 @@ func runLeaseCheckout(ctx context.Context, d LeaseDeps, rec leaseRecord, repo, b
 	}
 	if exitStatus(err) == leaseUnfinishedExit {
 		pe := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("zcp's lease %s of branch %s is still reserved, but the branch was never cut in it and its %s holds a checkout zcp cannot tell from work (zcp stopped mid-checkout, or a failed checkout's hand-back was refused); zcp keeps one lease per repository, branch and pool, so nothing was changed", rec.alias(), branch, LeaseWorkDir),
-			fmt.Sprintf("Release it, then acquire again: zerops_lease action=release lease=%s — its guard names what it holds; force=true is right only when that is nothing but what the unfinished checkout left", rec.alias()))
+			fmt.Sprintf("zcp's lease %s of branch %s is still reserved, but the branch was never cut in it and its %s holds a checkout zcp cannot tell from work (zcp stopped mid-checkout, or a failed checkout's hand-back was refused); zcp keeps one lease per repository, branch and pool, so nothing was changed", rec.Alias(), branch, LeaseWorkDir),
+			fmt.Sprintf("Release it, then acquire again: zerops_lease action=release lease=%s — its guard names what it holds; force=true is right only when that is nothing but what the unfinished checkout left", rec.Alias()))
 		pe.Cause = err
 		return leaseCheckedOut{}, pe
 	}
@@ -802,7 +803,7 @@ func runLeaseCheckout(ctx context.Context, d LeaseDeps, rec leaseRecord, repo, b
 		if errors.As(err, &kept) {
 			said = kept.Output
 		}
-		return leaseCheckedOut{}, ownFileRefusal(rec.alias(), branch, said)
+		return leaseCheckedOut{}, ownFileRefusal(rec.Alias(), branch, said)
 	case leaseStartHeadMismatchExit:
 		return leaseCheckedOut{}, LeaseBaseMoved()
 	case leaseStartFetchExit:
@@ -826,7 +827,7 @@ func runLeaseCheckout(ctx context.Context, d LeaseDeps, rec leaseRecord, repo, b
 		code, suggestion = platform.ErrPrerequisiteMissing, foreignHostSuggestion(repoScope, tokenScope)
 	}
 	pe := platform.NewPlatformError(code,
-		fmt.Sprintf("Git could not check out branch %s of %s in %s of the lease %s", branch, repo, LeaseWorkDir, rec.alias()), suggestion)
+		fmt.Sprintf("Git could not check out branch %s of %s in %s of the lease %s", branch, repo, LeaseWorkDir, rec.Alias()), suggestion)
 	pe.Cause = err
 	return leaseCheckedOut{}, pe
 }
@@ -971,11 +972,11 @@ func exitStatus(err error) int {
 // the record and its alias stanza. The refusal's message and suggestion both
 // say where the container went (handBackOutcome); one that could not be
 // handed back stays reserved and recorded.
-func abandonLease(ctx context.Context, d LeaseDeps, rec leaseRecord, cause error) error {
+func abandonLease(ctx context.Context, d LeaseDeps, rec leases.Record, cause error) error {
 	// The caller's context may be what ended the checkout; the container must
 	// still go back.
-	view, err := releaseAndDetach(context.WithoutCancel(ctx), d, rec, rec.alias())
-	what, next := handBackOutcome(rec.alias(), view, err)
+	view, err := releaseAndDetach(context.WithoutCancel(ctx), d, rec, rec.Alias())
+	what, next := handBackOutcome(rec.Alias(), view, err)
 	var pe *platform.PlatformError
 	if !errors.As(cause, &pe) {
 		return fmt.Errorf("%w (%s; %s)", cause, what, next)
@@ -1200,20 +1201,20 @@ type leaseGuardResult struct {
 
 // guardLeaseRelease refuses a release that would lose work (DP-4,
 // inspectUnsavedWork).
-func guardLeaseRelease(ctx context.Context, d LeaseDeps, rec leaseRecord) (leaseGuardResult, error) {
+func guardLeaseRelease(ctx context.Context, d LeaseDeps, rec leases.Record) (leaseGuardResult, error) {
 	guard, w, err := inspectUnsavedWork(ctx, d, rec)
 	if err != nil {
 		return leaseGuardResult{}, err
 	}
 	if w.any() {
-		return leaseGuardResult{}, unsavedWorkRefusal(rec.alias(), w, IsHQRemote(rec.Repo, d.hqAddress()))
+		return leaseGuardResult{}, unsavedWorkRefusal(rec.Alias(), w, IsHQRemote(rec.Repo, d.hqAddress()))
 	}
 	return guard, nil
 }
 
 // A tracking ref can outlive the branch that held the last remote copy.
 // Only a fresh comparison can answer whether a reset would lose commits.
-func inspectUnsavedWork(ctx context.Context, d LeaseDeps, rec leaseRecord) (leaseGuardResult, unsavedWork, error) {
+func inspectUnsavedWork(ctx context.Context, d LeaseDeps, rec leases.Record) (leaseGuardResult, unsavedWork, error) {
 	guard, w, err := inspectLeaseRelease(ctx, d, rec)
 	if err != nil || guard.lost != "" {
 		return guard, w, err
@@ -1224,9 +1225,9 @@ func inspectUnsavedWork(ctx context.Context, d LeaseDeps, rec leaseRecord) (leas
 	if w, err = compareWithOrigin(ctx, d, rec, w, onHQ); err != nil || w.unpushed == 0 {
 		return guard, w, err
 	}
-	held, err := mainHoldsUnpushed(ctx, d, rec.alias(), onHQ)
+	held, err := mainHoldsUnpushed(ctx, d, rec.Alias(), onHQ)
 	if err != nil {
-		return guard, w, leaseCompareRefusal(rec.alias(), w, "compare their change with origin's main", err, onHQ)
+		return guard, w, leaseCompareRefusal(rec.Alias(), w, "compare their change with origin's main", err, onHQ)
 	}
 	if held {
 		guard.note = joinNotes(guard.note, fmt.Sprintf("its %d commit(s) are on no branch of origin, but origin's main already holds what they change — merged as a squash — so releasing loses nothing", w.unpushed))
@@ -1311,8 +1312,8 @@ func mainHoldsUnpushed(ctx context.Context, d LeaseDeps, alias string, onHQ bool
 
 // A push or deletion from a different checkout leaves the local count stale.
 // A failed fetch or recount cannot establish which commits origin holds.
-func compareWithOrigin(ctx context.Context, d LeaseDeps, rec leaseRecord, w unsavedWork, onHQ bool) (unsavedWork, error) {
-	alias := rec.alias()
+func compareWithOrigin(ctx context.Context, d LeaseDeps, rec leases.Record, w unsavedWork, onHQ bool) (unsavedWork, error) {
+	alias := rec.Alias()
 	if _, err := d.gitSSH(onHQ).ExecSSH(ctx, alias, leaseGuardFetchCommand()); err != nil {
 		return w, leaseCompareRefusal(alias, w, "fetch origin's branches", err, onHQ)
 	}
@@ -1363,19 +1364,19 @@ func leaseCompareRefusal(alias string, w unsavedWork, step string, err error, on
 
 // inspectLeaseRelease reads what the checkout itself says it holds, before
 // inspectUnsavedWork compares it with origin.
-func inspectLeaseRelease(ctx context.Context, d LeaseDeps, rec leaseRecord) (leaseGuardResult, unsavedWork, error) {
+func inspectLeaseRelease(ctx context.Context, d LeaseDeps, rec leases.Record) (leaseGuardResult, unsavedWork, error) {
 	if d.SSH == nil {
 		return leaseGuardResult{}, unsavedWork{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("Lease %s could not be checked for unsaved work — this zcp has no ssh to the container — so it was not released", rec.alias()),
-			fmt.Sprintf("Release it from a zcp in the project, which reaches the container over ssh, or release with force=true to discard whatever it holds: zerops_lease action=release lease=%s force=true", rec.alias()))
+			fmt.Sprintf("Lease %s could not be checked for unsaved work — this zcp has no ssh to the container — so it was not released", rec.Alias()),
+			fmt.Sprintf("Release it from a zcp in the project, which reaches the container over ssh, or release with force=true to discard whatever it holds: zerops_lease action=release lease=%s force=true", rec.Alias()))
 	}
-	w, err := readUnsavedWork(ctx, d.SSH, rec.alias())
+	w, err := readUnsavedWork(ctx, d.SSH, rec.Alias())
 	if err != nil {
 		if why, ok := leaseNotAnswering(err); ok && why == leaseProcessLimitWhy {
 			// Still this lease's container, at its process limit: what it
 			// holds cannot be read, so only force releases it.
-			pe := leaseNotAnsweringError(rec.alias(), why, "zcp could not check it for unsaved work and did not release it", err)
-			pe.Suggestion += fmt.Sprintf(". Releasing it unchecked (zerops_lease action=release lease=%s force=true) discards whatever it holds unpushed: only after the person agreed", rec.alias())
+			pe := leaseNotAnsweringError(rec.Alias(), why, "zcp could not check it for unsaved work and did not release it", err)
+			pe.Suggestion += fmt.Sprintf(". Releasing it unchecked (zerops_lease action=release lease=%s force=true) discards whatever it holds unpushed: only after the person agreed", rec.Alias())
 			return leaseGuardResult{}, unsavedWork{}, pe
 		}
 		if exitStatus(err) == leaseSSHUnreachableExit {
@@ -1383,7 +1384,7 @@ func inspectLeaseRelease(ctx context.Context, d LeaseDeps, rec leaseRecord) (lea
 			return guard, unsavedWork{}, err
 		}
 		pe := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("Lease %s could not be checked for unsaved work, so it was not released", rec.alias()),
+			fmt.Sprintf("Lease %s could not be checked for unsaved work, so it was not released", rec.Alias()),
 			"Look at the container's git state (git -C /var/www status) or release with force=true to discard whatever is there")
 		pe.Cause = err
 		return leaseGuardResult{}, unsavedWork{}, pe
@@ -1399,7 +1400,7 @@ func inspectLeaseRelease(ctx context.Context, d LeaseDeps, rec leaseRecord) (lea
 // (DP-20) — is released unchecked (as lost); the release then says what
 // became of it. One still this lease's may hold work and is refused, and so is
 // one zcp cannot verify or ask about.
-func unreachableGuard(ctx context.Context, d LeaseDeps, rec leaseRecord, sshErr error) (leaseGuardResult, error) {
+func unreachableGuard(ctx context.Context, d LeaseDeps, rec leases.Record, sshErr error) (leaseGuardResult, error) {
 	v := readLeaseOwnership(ctx, d, rec)
 	if v.own.lost() {
 		return leaseGuardResult{
@@ -1412,8 +1413,8 @@ func unreachableGuard(ctx context.Context, d LeaseDeps, rec leaseRecord, sshErr 
 		state = "may still be reserved (the orchestrator did not answer: " + errorNote(v.err) + ")"
 	}
 	pe := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-		fmt.Sprintf("Lease %s could not be reached over ssh to check for unsaved work and %s, so it was not released", rec.alias(), state),
-		fmt.Sprintf("zerops_lease action=status shows whether its alias and mount are in place; release with force=true to discard whatever it holds: zerops_lease action=release lease=%s force=true", rec.alias()))
+		fmt.Sprintf("Lease %s could not be reached over ssh to check for unsaved work and %s, so it was not released", rec.Alias(), state),
+		fmt.Sprintf("zerops_lease action=status shows whether its alias and mount are in place; release with force=true to discard whatever it holds: zerops_lease action=release lease=%s force=true", rec.Alias()))
 	pe.Cause = sshErr
 	return leaseGuardResult{}, pe
 }
@@ -1436,7 +1437,7 @@ func poolDeletionState(status platform.ServiceStatus) string {
 // and says why it holds nothing of the lease any more — the read no longer
 // finds it, or it is deleted or being deleted — or "" when it is still there
 // or the read failed otherwise.
-func leasePoolGoneWhy(ctx context.Context, d LeaseDeps, rec leaseRecord) string {
+func leasePoolGoneWhy(ctx context.Context, d LeaseDeps, rec leases.Record) string {
 	svc, err := d.Client.GetService(ctx, rec.PoolServiceID)
 	if err != nil {
 		if IsServiceGone(err) {
@@ -1507,8 +1508,8 @@ func readHead(ctx context.Context, ssh SSHDeployer, alias, script string) (strin
 
 // The release guard has already fetched origin. If the settled commit is
 // still missing, the copy stays.
-func checkoutSettled(ctx context.Context, d LeaseDeps, rec leaseRecord, branch, settled string) (bool, error) {
-	alias := rec.alias()
+func checkoutSettled(ctx context.Context, d LeaseDeps, rec leases.Record, branch, settled string) (bool, error) {
+	alias := rec.Alias()
 	head, checkedOut, dirty, err := readHead(ctx, d.SSH, alias, editHeadScript(LeaseWorkDir, leaseGitRead+shellQuote(LeaseWorkDir)+gitChangedFiles))
 	if err != nil || dirty || checkedOut != branch || head == "" {
 		return false, err

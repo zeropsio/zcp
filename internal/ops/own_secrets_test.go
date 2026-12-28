@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -156,10 +157,10 @@ func TestLeaseCheckout_LPCheckoutOwn_AnOwnSecretFileStopsTheSwitch(t *testing.T)
 		t.Errorf("a checkout went on without its work dir: %s", out)
 	}
 	assertLabFiles(t, elsewhere, map[string]string{"main.ts": "own"})
-	combine := leaseRecord{Combine: []leaseStartHead{{Branch: "plain", Head: heads["plain"]}, {Branch: "one", Head: heads["one"]}}}
+	combine := leases.Record{Combine: []leases.StartHead{{Branch: "plain", Head: heads["plain"]}, {Branch: "one", Head: heads["one"]}}}
 	for name, tt := range map[string]struct {
 		branch, from, own string
-		rec               leaseRecord
+		rec               leases.Record
 		image, stops      bool
 	}{
 		"a branch origin has":             {branch: "one", own: "OWN=1\n", stops: true},

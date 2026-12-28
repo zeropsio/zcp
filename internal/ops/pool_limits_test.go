@@ -14,20 +14,21 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // recordLease writes zcp's record of a lease on testPoolHost's container
 // c-<number>, as a successful acquire would.
 func recordLease(t *testing.T, stateDir, pool, poolServiceID string, number int64, branch string) {
 	t.Helper()
-	rec := leaseRecord{
+	rec := leases.Record{
 		PoolHostname: pool, PoolServiceID: poolServiceID,
 		ContainerID: "c-" + strconv.FormatInt(number, 10), ContainerNumber: number,
 		ContainerHostname: "node-id-" + strconv.FormatInt(number, 10) + ".runtime." + pool + ".zerops",
 		Lease:             testLease, Branch: branch, AcquiredAt: time.Now().UTC().Format(time.RFC3339),
 	}
 	if err := writeLeaseRecord(stateDir, rec); err != nil {
-		t.Fatalf("write record %s: %v", rec.alias(), err)
+		t.Fatalf("write record %s: %v", rec.Alias(), err)
 	}
 }
 
@@ -83,7 +84,7 @@ func TestLeaseAcquire_LPFull_NamesTheWorkAndOffersOnlySafeRelease(t *testing.T) 
 			}
 			since := idleNow.Add(-48 * time.Hour)
 			own := fx.swarm.containers[0]
-			if err := writeLeaseRecord(fx.stateDir, leaseRecord{
+			if err := writeLeaseRecord(fx.stateDir, leases.Record{
 				PoolHostname: testPoolHost, PoolServiceID: own.ServiceID, ContainerID: own.ID,
 				ContainerNumber: own.Number, ContainerHostname: own.Hostname, Lease: testLease,
 				Branch: "office-hours", Repo: repo, HQ: &hq.RepoRef{AppID: "app", Repo: "code"},
@@ -92,7 +93,7 @@ func TestLeaseAcquire_LPFull_NamesTheWorkAndOffersOnlySafeRelease(t *testing.T) 
 				t.Fatal(err)
 			}
 			crew := fx.swarm.containers[1]
-			if err := writeLeaseRecord(fx.stateDir, leaseRecord{
+			if err := writeLeaseRecord(fx.stateDir, leases.Record{
 				PoolHostname: testPoolHost, PoolServiceID: crew.ServiceID, ContainerID: crew.ID,
 				ContainerNumber: crew.Number, ContainerHostname: crew.Hostname, Lease: testLease, HolderID: "crew-run",
 				Branch: "crewtree/finn", Repo: repo, AcquiredAt: since.Format(time.RFC3339),
@@ -778,7 +779,7 @@ func TestScale_MateHeldLease_RefusesShrink(t *testing.T) {
 			swarm := &fakeSwarm{containers: containersAt(leasedAt(4), 1, 2, 3, 4, 5)}
 			deps := LeaseDeps{Client: client, ProjectID: "p1", StateDir: t.TempDir(),
 				Swarm: func(string, string) SwarmAPI { return swarm }, Env: func(string) (string, bool) { return "", false }}
-			rec := leaseRecord{HolderID: "writer", PoolHostname: testPoolHost, PoolServiceID: "svc-pool", ContainerID: "c-4", ContainerNumber: 4, Lease: testLease, Branch: "crew/writer"}
+			rec := leases.Record{HolderID: "writer", PoolHostname: testPoolHost, PoolServiceID: "svc-pool", ContainerID: "c-4", ContainerNumber: 4, Lease: testLease, Branch: "crew/writer"}
 			if err := writeLeaseRecord(deps.StateDir, rec); err != nil {
 				t.Fatal(err)
 			}

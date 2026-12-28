@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/ops/git"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/testexec"
 )
 
@@ -395,7 +396,7 @@ func TestUncommittedCommand_SRDone_AFileNoCommitTakesIsNoWorkToCommit(t *testing
 	if _, _, dirty, err := ReadEditHead(t.Context(), ssh, "appdev", LeaseWorkDir); err != nil || dirty {
 		t.Errorf("dirty = %v (%v), want secret files alone to be no work", dirty, err)
 	}
-	if gone, err := checkoutSettled(t.Context(), LeaseDeps{SSH: ssh}, leaseRecord{}, "main", gitIn(t, dir, "rev-parse", "HEAD")); err != nil || gone {
+	if gone, err := checkoutSettled(t.Context(), LeaseDeps{SSH: ssh}, leases.Record{}, "main", gitIn(t, dir, "rev-parse", "HEAD")); err != nil || gone {
 		t.Error("the release of a copy goes on over an untracked .env, which it deletes")
 	}
 	putIn(t, dir, "ca.pem", certificateFile)

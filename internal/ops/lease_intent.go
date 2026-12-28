@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // leaseIntentsDir holds the intents of reservations in flight, under the
@@ -198,7 +199,7 @@ func resolveLeaseIntent(ctx context.Context, d LeaseDeps, rp *resolvedPool, in l
 	// The record must hold the lease answered: one naming the container under
 	// another lease (lost, or released and not yet dropped) keeps nothing of
 	// this reservation.
-	if slices.ContainsFunc(records, func(r leaseRecord) bool {
+	if slices.ContainsFunc(records, func(r leases.Record) bool {
 		return r.PoolServiceID == rp.svc.ID && r.ContainerID == got.Container.ID && r.Lease == got.Lease.Secret()
 	}) {
 		in.done()

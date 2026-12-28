@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // IdleTake is a change whose copies an acquire released from a full pool, to
@@ -113,7 +114,7 @@ func changeIdle(ctx context.Context, d LeaseDeps, targets []LeaseTargetInfo, sin
 		return false
 	}
 	var used atomic.Bool
-	runMembers(group, func(rec leaseRecord) {
+	runMembers(group, func(rec leases.Record) {
 		if !copyIdle(ctx, d, rec, since) {
 			used.Store(true)
 		}
@@ -121,8 +122,8 @@ func changeIdle(ctx context.Context, d LeaseDeps, targets []LeaseTargetInfo, sin
 	return !used.Load()
 }
 
-func copyIdle(ctx context.Context, d LeaseDeps, rec leaseRecord, since time.Time) bool {
-	if rec.HolderID != "" || !d.ConversationsSilent(rec.targetInfo(), since) {
+func copyIdle(ctx context.Context, d LeaseDeps, rec leases.Record, since time.Time) bool {
+	if rec.HolderID != "" || !d.ConversationsSilent(leaseTargetInfo(rec), since) {
 		return false
 	}
 	switch own := readLeaseOwnership(ctx, d, rec).own; {
@@ -132,7 +133,7 @@ func copyIdle(ctx context.Context, d LeaseDeps, rec leaseRecord, since time.Time
 		return false
 	}
 	facts := readLeaseFacts(ctx, d, rec)
-	v := rec.view(LeaseStateHeld)
+	v := leaseView(rec, LeaseStateHeld)
 	v.Activity, v.Unsaved = facts.activity, facts.unsaved
 	return livenessOf(v).idle(since.Add(leaseIdleAfter)) && releasable(v)
 }

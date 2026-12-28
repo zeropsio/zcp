@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -355,7 +356,7 @@ func (d LeaseDeps) readPoolWarm(ctx context.Context, rp *resolvedPool, mineID st
 		got, err := d.containerByID(ctx, rp, c.ID)
 		switch {
 		case err != nil:
-			unread = append(unread, fmt.Sprintf("%s (%s)", leaseAlias(rp.svc.Name, c.Number), errorNote(err)))
+			unread = append(unread, fmt.Sprintf("%s (%s)", leases.Alias(rp.svc.Name, c.Number), errorNote(err)))
 		case isWarm(got):
 			read.ready++
 			read.warm = append(read.warm, c.ID)
@@ -391,7 +392,7 @@ func releasedReset(v LeaseView) bool {
 // removal of the pool's containers runs only once its retries ran out
 // (removeWithLease); a lock it cannot take in time,
 // or a pool it cannot read, keeps the container with the reset release.
-func (w *LeaseWarm) keepOrRemove(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord, reset func() (LeaseView, error)) (LeaseView, error) {
+func (w *LeaseWarm) keepOrRemove(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leases.Record, reset func() (LeaseView, error)) (LeaseView, error) {
 	unlock, err := lockPoolWarm(ctx, d.StateDir, rp.svc.Name, cmp.Or(w.LockWait, leaseWarmLockWait))
 	if err != nil {
 		// The wait may outlast the lease; the reset release asks the
@@ -440,7 +441,7 @@ func (w *LeaseWarm) keepOrRemove(ctx context.Context, d LeaseDeps, rp *resolvedP
 
 // keptWithClone is keptWithReset, then the clone of the pool's repository into
 // the container it kept (DP-32).
-func (w *LeaseWarm) keptWithClone(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord, reset func() (LeaseView, error), why string) (LeaseView, error) {
+func (w *LeaseWarm) keptWithClone(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leases.Record, reset func() (LeaseView, error), why string) (LeaseView, error) {
 	view, err := keptWithReset(reset, why)
 	if err == nil && view.keptWarm {
 		w.cloneLater(ctx, d, rp, []string{rec.ContainerID})
@@ -474,13 +475,13 @@ func keptWithReset(reset func() (LeaseView, error), why string) (LeaseView, erro
 // release like any refused delete. A container the pool would keep warm is
 // removed instead from a full pool serving previews (poolFullOfRoutes): its
 // view carries the pool's maximum (fullPoolMax).
-func (w *LeaseWarm) decideRelease(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord, read poolWarmRead, reset func() (LeaseView, error)) (LeaseView, bool, error) {
+func (w *LeaseWarm) decideRelease(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leases.Record, read poolWarmRead, reset func() (LeaseView, error)) (LeaseView, bool, error) {
 	own, why := leaseGone, recreatedWhy
 	mine := read.mine
 	if rec.PoolServiceID == rp.svc.ID {
 		v := renewOwnership(ctx, d, rp, rec)
 		if v.own == leaseUnverified {
-			return LeaseView{}, false, unverifiedLeaseRefusal(rec.alias(), "released", v)
+			return LeaseView{}, false, unverifiedLeaseRefusal(rec.Alias(), "released", v)
 		}
 		own, why = v.own, v.why
 		if mine == nil {
@@ -575,7 +576,7 @@ func (w *LeaseWarm) decideRelease(ctx context.Context, d LeaseDeps, rp *resolved
 // RemovalRetry, at most leaseRemovalTries more times, while ctx lasts: tries
 // is how many more times it was tried and waited the pauses before them, both
 // 0 when the first answer was another. err is the last answer.
-func (w *LeaseWarm) removeWithLease(ctx context.Context, rp *resolvedPool, rec leaseRecord) (waited time.Duration, tries int, err error) {
+func (w *LeaseWarm) removeWithLease(ctx context.Context, rp *resolvedPool, rec leases.Record) (waited time.Duration, tries int, err error) {
 	every := cmp.Or(w.RemovalRetry, leaseRemovalRetry)
 	for {
 		err = rp.api.Delete(ctx, rec.ContainerID, rec.Lease)

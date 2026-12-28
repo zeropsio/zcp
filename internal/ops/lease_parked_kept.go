@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // parkedKeptFor is how long the refusal of a release nobody pressed stands for
@@ -33,8 +34,8 @@ var parkedKept = struct {
 	copies map[parkedCopy]parkedRefusal
 }{copies: map[parkedCopy]parkedRefusal{}}
 
-func parkedCopyOf(d LeaseDeps, rec leaseRecord, head string) parkedCopy {
-	return parkedCopy{stateDir: d.StateDir, alias: rec.alias(), containerID: rec.ContainerID, acquiredAt: rec.AcquiredAt, head: head}
+func parkedCopyOf(d LeaseDeps, rec leases.Record, head string) parkedCopy {
+	return parkedCopy{stateDir: d.StateDir, alias: rec.Alias(), containerID: rec.ContainerID, acquiredAt: rec.AcquiredAt, head: head}
 }
 
 // keptWhileParked is the refusal a release at head had from a member that is
@@ -71,7 +72,7 @@ func keepParked(ctx context.Context, d LeaseDeps, members []*releaseMember, head
 }
 
 // forgetParked drops what was kept of the lease's copy.
-func forgetParked(d LeaseDeps, rec leaseRecord) {
+func forgetParked(d LeaseDeps, rec leases.Record) {
 	parkedKept.Lock()
 	defer parkedKept.Unlock()
 	for key := range parkedKept.copies {

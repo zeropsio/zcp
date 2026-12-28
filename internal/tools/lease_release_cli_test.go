@@ -229,7 +229,7 @@ func TestLeaseTool_Acquire_RecordsItsSession(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/lease.go | return r.HolderID == id → return r.HolderID != id
+// witness: internal/state/leases/record.go | return r.HolderID == id → return r.HolderID != id
 func TestReleaseLeaseID_Holder_ControlsRelease(t *testing.T) {
 	t.Parallel()
 	const branch = "crew/writer"
@@ -315,7 +315,7 @@ func TestReleaseLeaseID_Holder_ControlsRelease(t *testing.T) {
 // noLeaseOfIDWire is the answer of a release by an id zcp holds no lease of.
 const noLeaseOfIDWire = `{"released":[],"none":"This zcp holds no lease of that id, so nothing was released."}`
 
-// witness: internal/ops/lease.go | if r.HolderID != "" && r.matchesTaskLeaseID(id) { → if r.HolderID == "" && r.matchesTaskLeaseID(id) {
+// witness: internal/ops/lease.go | if r.HolderID != "" && r.MatchesTaskLeaseID(id) { → if r.HolderID == "" && r.MatchesTaskLeaseID(id) {
 func TestReleaseLease_LRUnmatched_SaysSoNeverAnEmptySuccess(t *testing.T) {
 	t.Parallel()
 	const branch = "never-pushed"

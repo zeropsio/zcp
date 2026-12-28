@@ -13,6 +13,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // A Mate's dev pool sleeps whole (docs/spec-mate.md §2.8f, DP-43): the sweep
@@ -103,12 +104,12 @@ func lockPool(ctx context.Context, stateDir, pool string, wait bool) (unlock fun
 }
 
 // poolRecords are the lease records zcp holds of pool.
-func poolRecords(stateDir, pool string) ([]leaseRecord, error) {
+func poolRecords(stateDir, pool string) ([]leases.Record, error) {
 	records, err := readLeaseRecords(stateDir)
 	if err != nil {
 		return nil, err
 	}
-	var out []leaseRecord
+	var out []leases.Record
 	for _, rec := range records {
 		if rec.PoolHostname == pool {
 			out = append(out, rec)
@@ -136,7 +137,7 @@ func WakePool(ctx context.Context, d LeaseDeps, pool string) (string, error) {
 // as a wake does: a pool started by a use whose lease's return failed stays
 // running with that lease unmounted or unsupervised, and only the press
 // would restore it.
-func wakePool(ctx context.Context, d LeaseDeps, pool string, restore []leaseRecord) (note, unsure string, err error) {
+func wakePool(ctx context.Context, d LeaseDeps, pool string, restore []leases.Record) (note, unsure string, err error) {
 	if !d.MateEnabled || d.StateDir == "" || d.Client == nil || pool == "" {
 		return "", "", nil
 	}
@@ -207,8 +208,8 @@ func WakeDraftPools(ctx context.Context, d LeaseDeps, app, branch string) ([]Poo
 			pools = append(pools, rec.PoolHostname)
 		}
 	}
-	onPool := func(pool string) []leaseRecord {
-		var on []leaseRecord
+	onPool := func(pool string) []leases.Record {
+		var on []leases.Record
 		for _, rec := range group {
 			if rec.PoolHostname == pool {
 				on = append(on, rec)
@@ -229,7 +230,7 @@ func WakeDraftPools(ctx context.Context, d LeaseDeps, app, branch string) ([]Poo
 			var failed []string
 			mine := onPool(w.Pool)
 			for _, rec := range mine {
-				note, err := wakeCopyServers(ctx, d, rec.alias(), rec.PoolHostname)
+				note, err := wakeCopyServers(ctx, d, rec.Alias(), rec.PoolHostname)
 				woken[i].Note = joinNotes(woken[i].Note, note)
 				if err != nil {
 					failed = append(failed, err.Error())
@@ -246,12 +247,12 @@ func WakeDraftPools(ctx context.Context, d LeaseDeps, app, branch string) ([]Poo
 // wakeEach wakes each of pools at once (wakePool), restoring on a running
 // pool the leases restore names of it (nil: none), and answers each pool's
 // wake, an unsure one as its Err.
-func wakeEach(ctx context.Context, d LeaseDeps, pools []string, restore func(pool string) []leaseRecord) []PoolWake {
+func wakeEach(ctx context.Context, d LeaseDeps, pools []string, restore func(pool string) []leases.Record) []PoolWake {
 	woken := make([]PoolWake, len(pools))
 	var group sync.WaitGroup
 	for i, pool := range pools {
 		group.Go(func() {
-			var asked []leaseRecord
+			var asked []leases.Record
 			if restore != nil {
 				asked = restore(pool)
 			}
@@ -273,7 +274,7 @@ func wakeLeasePools(ctx context.Context, d LeaseDeps, aliases ...string) error {
 	var pools []string
 	if records, err := readLeaseRecords(d.StateDir); err == nil {
 		for _, rec := range records {
-			if slices.Contains(aliases, rec.alias()) && !slices.Contains(pools, rec.PoolHostname) {
+			if slices.Contains(aliases, rec.Alias()) && !slices.Contains(pools, rec.PoolHostname) {
 				pools = append(pools, rec.PoolHostname)
 			}
 		}
@@ -343,7 +344,7 @@ func wakePoolLocked(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack
 // what each lease said; unsure names the leases not brought back: unmounted,
 // lost, or their supervisor neither running nor started. The caller holds
 // the pool's lock.
-func restoreLeases(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack, records []leaseRecord, restarted bool, head string) (note, unsure string, err error) {
+func restoreLeases(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack, records []leases.Record, restarted bool, head string) (note, unsure string, err error) {
 	pool := svc.Name
 	rp, err := orchestratorFor(ctx, d, svc)
 	if err != nil {
@@ -365,10 +366,10 @@ func restoreLeases(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack,
 			mu.Lock()
 			defer mu.Unlock()
 			if note != "" {
-				notes = append(notes, rec.alias()+": "+note)
+				notes = append(notes, rec.Alias()+": "+note)
 			}
 			if err != nil || v.State != LeaseStateHeld || v.supervisorDown {
-				unrestored = append(unrestored, rec.alias())
+				unrestored = append(unrestored, rec.Alias())
 			}
 		})
 	}
@@ -386,7 +387,7 @@ func restoreLeases(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack,
 // already, the orchestrator says whether the lease's own container runs: a
 // parked one is started first, as an unpark does, since the press asks for the
 // Draft awake; a running one is restored in place.
-func restoreLease(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord, restarted bool) (LeaseView, error) {
+func restoreLease(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leases.Record, restarted bool) (LeaseView, error) {
 	if restarted {
 		return unparkStarted(ctx, d, rp, rec, true, false, nil)
 	}
@@ -398,7 +399,7 @@ func restoreLease(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseR
 		return unparkStarted(ctx, d, verdict.rp, rec, false, false, nil)
 	}
 	if _, err := verdict.rp.api.Start(ctx, rec.ContainerID, rec.Lease); err != nil {
-		return LeaseView{}, leaseOrchestratorError(ctx, d, verdict.rp, "unpark "+rec.alias(), err)
+		return LeaseView{}, leaseOrchestratorError(ctx, d, verdict.rp, "unpark "+rec.Alias(), err)
 	}
 	return unparkStarted(ctx, d, verdict.rp, rec, true, true, nil)
 }
@@ -512,7 +513,7 @@ func SleepPool(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack, qui
 	for _, rec := range records {
 		if err := d.Host.unmountLease(ctx, d, rec); err != nil {
 			remount()
-			return PoolSlept{Why: fmt.Sprintf("lease %s would not unmount (%v)", rec.alias(), err)}, nil
+			return PoolSlept{Why: fmt.Sprintf("lease %s would not unmount (%v)", rec.Alias(), err)}, nil
 		}
 	}
 	process, err := d.Client.StopService(ctx, svc.ID)

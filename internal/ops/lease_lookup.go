@@ -5,10 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // LeaseTargetInfo names the container a lease alias reaches: what deploy, dev
@@ -64,25 +64,12 @@ func (l LeaseTargetInfo) AcquiredAfter(at string) bool {
 	return since != "" && compareLeaseAcquiredAt(since, at) > 0
 }
 
-// crew is the crew whose worktree the Mate-held copy backs, "" for any other
-// lease.
-func (r leaseRecord) crew() string {
-	if r.HolderID == "" {
-		return ""
-	}
-	handle, backs := strings.CutPrefix(r.Branch, "crewtree/")
-	if !backs {
-		return ""
-	}
-	return handle
-}
-
-// targetInfo is the record as a lease target: never the lease.
-func (r leaseRecord) targetInfo() LeaseTargetInfo {
+// leaseTargetInfo is the record as a lease target: never the lease.
+func leaseTargetInfo(r leases.Record) LeaseTargetInfo {
 	return LeaseTargetInfo{
 		MateHeld:          r.HolderID != "",
-		Crew:              r.crew(),
-		Alias:             r.alias(),
+		Crew:              r.Crew(),
+		Alias:             r.Alias(),
 		Pool:              r.PoolHostname,
 		PoolServiceID:     r.PoolServiceID,
 		ContainerHostname: r.ContainerHostname,
@@ -125,13 +112,13 @@ func MigrateLeasePlacement(ctx context.Context, stateDir, origin string) error {
 			continue
 		}
 		if err := placeLease(ctx, stateDir, rec, hq.RepoRef{AppID: app, Repo: repo}); err != nil {
-			failure = errors.Join(failure, fmt.Errorf("place %s in HQ: %w", rec.alias(), err))
+			failure = errors.Join(failure, fmt.Errorf("place %s in HQ: %w", rec.Alias(), err))
 		}
 	}
 	return failure
 }
 
-func placeLease(ctx context.Context, stateDir string, rec leaseRecord, ref hq.RepoRef) error {
+func placeLease(ctx context.Context, stateDir string, rec leases.Record, ref hq.RepoRef) error {
 	unlockGroup, err := lockRecordGroup(ctx, stateDir, rec)
 	if err != nil {
 		return fmt.Errorf("lock branch: %w", err)
@@ -142,17 +129,17 @@ func placeLease(ctx context.Context, stateDir string, rec leaseRecord, ref hq.Re
 		return fmt.Errorf("lock the application's branch: %w", err)
 	}
 	defer unlockApp()
-	unlock, err := lockLeaseRecord(stateDir, rec.alias())
+	held, err := holdLeaseRecord(stateDir, rec.Alias())
 	if err != nil {
 		return fmt.Errorf("lock record: %w", err)
 	}
-	defer unlock()
-	current, found, kept := leaseRecordToKeep(stateDir, rec)
+	defer held.Release()
+	current, found, kept := leaseRecordToKeep(rec, held.Read)
 	if kept != "" || !found || current.HQ != nil {
 		return nil
 	}
 	current.HQ = &ref
-	return writeLeaseRecordLocked(stateDir, current)
+	return writeHeldLeaseRecord(stateDir, held, current)
 }
 
 // LeaseTarget reports whether host is the alias of a lease zcp holds (a
@@ -164,25 +151,25 @@ func LeaseTarget(stateDir, host string) (LeaseTargetInfo, bool, error) {
 	if !ok || err != nil {
 		return LeaseTargetInfo{}, false, err
 	}
-	return rec.targetInfo(), true, nil
+	return leaseTargetInfo(rec), true, nil
 }
 
 // leaseTargetRecord is LeaseTarget's record of host, the zero record when
 // host is no lease zcp holds.
-func leaseTargetRecord(stateDir, host string) (leaseRecord, bool, error) {
+func leaseTargetRecord(stateDir, host string) (leases.Record, bool, error) {
 	if stateDir == "" || !isLeaseAliasShape(host) {
-		return leaseRecord{}, false, nil
+		return leases.Record{}, false, nil
 	}
 	records, err := readLeaseRecords(stateDir)
 	if err != nil {
-		return leaseRecord{}, false, err
+		return leases.Record{}, false, err
 	}
 	for _, r := range records {
-		if r.alias() == host {
+		if r.Alias() == host {
 			return r, true, nil
 		}
 	}
-	return leaseRecord{}, false, nil
+	return leases.Record{}, false, nil
 }
 
 // LeaseTargetChecked is LeaseTarget for a call that reaches the lease's
@@ -207,10 +194,10 @@ func LeaseTargetChecked(ctx context.Context, d LeaseDeps, host, what string) (Le
 		return LeaseTargetInfo{}, false, err
 	}
 	for _, rec := range records {
-		if rec.alias() != host {
+		if rec.Alias() != host {
 			continue
 		}
-		info := rec.targetInfo()
+		info := leaseTargetInfo(rec)
 		if d.Swarm == nil {
 			return info, true, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 				fmt.Sprintf("Lease %s was not %s: this zcp cannot ask the pool's orchestrator whether its container is still this lease's, so it read nothing from it and sent nothing to it", host, what),
@@ -221,7 +208,7 @@ func LeaseTargetChecked(ctx context.Context, d LeaseDeps, host, what string) (Le
 		case v.own.lost():
 			refusal := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 				fmt.Sprintf("Lease %s cannot be %s: %s; zcp does not re-lease it, and nothing reached its container", host, what, v.why),
-				rec.releaseCall()+" drops the record")
+				recordReleaseCall(rec)+" drops the record")
 			refusal.Cause = &leaseLostError{why: v.why}
 			return info, true, refusal
 		case v.own == leaseUnverified:
@@ -262,9 +249,9 @@ func leaseGroupWithout(stateDir, alias string, leaving map[string]bool) ([]Lease
 	if err != nil {
 		return nil, err
 	}
-	key := rec.groupKey()
+	key := recordGroupKey(rec)
 	if key == "" {
-		return []LeaseTargetInfo{rec.targetInfo()}, nil
+		return []LeaseTargetInfo{leaseTargetInfo(rec)}, nil
 	}
 	group, err := leaseGroupRecords(stateDir, key, recordBranch(rec))
 	if err != nil {
@@ -276,18 +263,18 @@ func leaseGroupWithout(stateDir, alias string, leaving map[string]bool) ([]Lease
 // onePerPool is group (records, earliest acquired first) as rec, a lease of
 // it, sees it once the leases in leaving have left: rec on its own pool, the
 // earliest acquired on every other.
-func onePerPool(rec leaseRecord, group []leaseRecord, leaving map[string]bool) []LeaseTargetInfo {
+func onePerPool(rec leases.Record, group []leases.Record, leaving map[string]bool) []LeaseTargetInfo {
 	taken := map[string]bool{rec.PoolHostname: true}
 	members := make([]LeaseTargetInfo, 0, len(group))
 	for _, r := range group {
 		switch {
-		case r.alias() == rec.alias():
-		case leaving[r.alias()] || taken[r.PoolHostname]:
+		case r.Alias() == rec.Alias():
+		case leaving[r.Alias()] || taken[r.PoolHostname]:
 			continue
 		default:
 			taken[r.PoolHostname] = true
 		}
-		members = append(members, r.targetInfo())
+		members = append(members, leaseTargetInfo(r))
 	}
 	return members
 }

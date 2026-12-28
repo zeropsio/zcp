@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/testexec"
 )
 
@@ -121,7 +122,7 @@ func TestLeaseActivity_RealCheckout_ReadsWithoutWritingAndAgreesWithTheGuard(t *
 
 	ssh := &localCheckoutSSH{dir: work, path: withFakeSupervisor(t, gnuStatPath(t), 0)}
 	d := LeaseDeps{SSH: activityCheckout{ssh, t.Context()}}
-	rec := leaseRecord{PoolHostname: testPoolHost, ContainerNumber: 3, AcquiredAt: "2026-10-23T11:00:00Z"}
+	rec := leases.Record{PoolHostname: testPoolHost, ContainerNumber: 3, AcquiredAt: "2026-10-23T11:00:00Z"}
 
 	// Nothing modified: the second field is empty.
 	if line, want := activityLine(t, ssh), "@@zcp-lease activity "+strconv.FormatInt(headAt.Unix(), 10)+" "; line != want {
@@ -198,7 +199,7 @@ func TestLeaseActivity_RealCheckout_NotACheckout_SaysGitStatusFailed(t *testing.
 	}
 	ssh := &localCheckoutSSH{dir: t.TempDir(), path: gnuStatPath(t)}
 
-	act, unsaved := readLeaseActivity(context.Background(), LeaseDeps{SSH: ssh}, leaseRecord{PoolHostname: testPoolHost, ContainerNumber: 3})
+	act, unsaved := readLeaseActivity(context.Background(), LeaseDeps{SSH: ssh}, leases.Record{PoolHostname: testPoolHost, ContainerNumber: 3})
 
 	if act.LastChangeAt != "" || unsaved != nil {
 		t.Errorf("activity = %+v / %+v, want nothing read", act, unsaved)
@@ -249,7 +250,7 @@ func TestLeaseActivity_RealShell_SupervisorAnswersAfterGitFails_KeepsGitsFailure
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}
-	rec := leaseRecord{PoolHostname: testPoolHost, ContainerNumber: 3, AcquiredAt: "2026-10-23T11:00:00Z"}
+	rec := leases.Record{PoolHostname: testPoolHost, ContainerNumber: 3, AcquiredAt: "2026-10-23T11:00:00Z"}
 	notACheckout := &localCheckoutSSH{dir: t.TempDir(), path: withFakeSupervisor(t, gnuStatPath(t), 0)}
 	act, unsaved := readLeaseActivity(context.Background(), LeaseDeps{SSH: activityCheckout{notACheckout, t.Context()}}, rec)
 	if unsaved != nil || !strings.Contains(strings.ToLower(act.Note), "not a git repository") || strings.Contains(act.Note, "preview") {

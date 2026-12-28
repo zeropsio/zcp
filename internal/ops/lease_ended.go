@@ -12,6 +12,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -53,12 +54,12 @@ func (e endedLease) path(stateDir string) string {
 // caller holds. A failure loses the later answer's explanation, and the refusal
 // of a release that means this lease once its alias is given out again
 // (LeaseReleaseBy), unless the caller took it itself.
-func keepEndedLease(stateDir string, rec leaseRecord, state string) {
+func keepEndedLease(stateDir string, rec leases.Record, state string) {
 	if err := os.MkdirAll(endedLeaseDir(stateDir), 0o700); err != nil {
 		return
 	}
 	writeEndedLease(stateDir, endedLease{
-		Alias: rec.alias(), Pool: rec.PoolHostname, Branch: recordBranch(rec), Repo: topology.RepoIdentity(recordRepo(rec)),
+		Alias: rec.Alias(), Pool: rec.PoolHostname, Branch: recordBranch(rec), Repo: topology.RepoIdentity(recordRepo(rec)),
 		State: state, At: time.Now().UTC(), AcquiredAt: rec.AcquiredAt,
 		Hosts: leaseHosts(rec), StableNumber: rec.StableNumber,
 	})
@@ -71,14 +72,14 @@ func keepEndedLease(stateDir string, rec leaseRecord, state string) {
 
 // leaseHosts are the hosts a page of rec's dev servers is on: its container's
 // own, and those zcp last read of them.
-func leaseHosts(rec leaseRecord) []string {
+func leaseHosts(rec leases.Record) []string {
 	hosts := []string{rec.ContainerHostname}
 	status, err := mate.ReadStatus(mate.StatusFilePath())
 	if err != nil || status.Copies == nil {
 		return hosts
 	}
 	for _, held := range status.Copies.Leases {
-		if held.Alias != rec.alias() || held.AcquiredAt != rec.AcquiredAt || held.DevServers == nil {
+		if held.Alias != rec.Alias() || held.AcquiredAt != rec.AcquiredAt || held.DevServers == nil {
 			continue
 		}
 		for _, server := range *held.DevServers {
@@ -144,11 +145,11 @@ func NameLeaseEnd(stateDir string, views []LeaseView, why string) {
 // that alias named and that was acquired at acquiredAt. It is false when there
 // is no such record or change answers false, and then nothing is written.
 func changeEndedLease(stateDir, alias, acquiredAt string, change func(*endedLease) bool) bool {
-	unlock, err := lockLeaseRecord(stateDir, alias)
+	held, err := holdLeaseRecord(stateDir, alias)
 	if err != nil {
 		return false
 	}
-	defer unlock()
+	defer held.Release()
 	leases := readEndedLeases(stateDir)
 	i := slices.IndexFunc(leases, func(e endedLease) bool { return e.Alias == alias && e.AcquiredAt == acquiredAt })
 	if i < 0 || !change(&leases[i]) {
@@ -229,14 +230,14 @@ func EndedCopyPage(stateDir, page string) *platform.PlatformError {
 	if err != nil || u.Hostname() == "" {
 		return nil //nolint:nilerr // no address: the browser names what it was given
 	}
-	leases := readEndedLeases(stateDir)
-	i := slices.IndexFunc(leases, func(e endedLease) bool { return slices.Contains(e.Hosts, u.Hostname()) })
+	past := readEndedLeases(stateDir)
+	i := slices.IndexFunc(past, func(e endedLease) bool { return slices.Contains(e.Hosts, u.Hostname()) })
 	if i < 0 {
 		return nil
 	}
-	ended := leases[i]
+	ended := past[i]
 	held, err := readLeaseRecords(stateDir)
-	if err != nil || slices.ContainsFunc(held, func(rec leaseRecord) bool {
+	if err != nil || slices.ContainsFunc(held, func(rec leases.Record) bool {
 		return rec.PoolHostname == ended.Pool &&
 			(rec.StableNumber == ended.StableNumber || rec.StableNumber == 0 || ended.StableNumber == 0)
 	}) {
@@ -284,8 +285,8 @@ type LeaseReleaseBy struct {
 // says another branch, or when the alias had another lease before and by does
 // not show that the caller means this one. Force changes nothing: it discards
 // the work of the lease the caller means.
-func (by LeaseReleaseBy) refuse(stateDir string, rec leaseRecord, force bool) error {
-	alias, branch := rec.alias(), recordBranch(rec)
+func (by LeaseReleaseBy) refuse(stateDir string, rec leases.Record, force bool) error {
+	alias, branch := rec.Alias(), recordBranch(rec)
 	call := leaseReleaseCall(alias, force) + " branch=" + branch
 	if by.Branch != "" {
 		if by.Branch == branch {

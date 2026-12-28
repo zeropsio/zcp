@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -18,7 +19,7 @@ func PoolMigrateLeases(stateDir, pool, origin, branch string) ([]LeaseTargetInfo
 	if err != nil {
 		return nil, fmt.Errorf("leases of %s: %w", pool, err)
 	}
-	var out []leaseRecord
+	var out []leases.Record
 	for _, r := range records {
 		if r.PoolHostname != pool || recordBranch(r) != branch {
 			continue
@@ -28,10 +29,10 @@ func PoolMigrateLeases(stateDir, pool, origin, branch string) ([]LeaseTargetInfo
 		}
 		out = append(out, r)
 	}
-	slices.SortFunc(out, func(a, b leaseRecord) int { return cmp.Compare(a.ContainerNumber, b.ContainerNumber) })
+	slices.SortFunc(out, func(a, b leases.Record) int { return cmp.Compare(a.ContainerNumber, b.ContainerNumber) })
 	infos := make([]LeaseTargetInfo, 0, len(out))
 	for _, r := range out {
-		infos = append(infos, r.targetInfo())
+		infos = append(infos, leaseTargetInfo(r))
 	}
 	return infos, nil
 }

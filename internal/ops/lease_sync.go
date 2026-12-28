@@ -14,6 +14,7 @@ import (
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -188,7 +189,7 @@ func LeaseSync(ctx context.Context, d LeaseDeps, alias string) (LeaseSyncView, e
 	case verdict.own == leaseUnverified:
 		return LeaseSyncView{}, unverifiedLeaseRefusal(alias, "synced", verdict)
 	case parkedContainer(verdict.container):
-		return LeaseSyncView{}, LeaseParkedError(rec.targetInfo(), "a sync")
+		return LeaseSyncView{}, LeaseParkedError(leaseTargetInfo(rec), "a sync")
 	}
 	group, err := syncGroup(d.StateDir, rec)
 	if err != nil {
@@ -237,8 +238,8 @@ func LeaseSync(ctx context.Context, d LeaseDeps, alias string) (LeaseSyncView, e
 // (DP-17) leases of its own repository, one per pool, earliest acquired first.
 // The group's leases of the application's other repositories hold other
 // histories, which a sync never touches.
-func syncGroup(stateDir string, rec leaseRecord) ([]LeaseTargetInfo, error) {
-	key := rec.groupKey()
+func syncGroup(stateDir string, rec leases.Record) ([]LeaseTargetInfo, error) {
+	key := recordGroupKey(rec)
 	if key == "" {
 		return nil, nil
 	}
@@ -246,7 +247,7 @@ func syncGroup(stateDir string, rec leaseRecord) ([]LeaseTargetInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	group = slices.DeleteFunc(group, func(r leaseRecord) bool { return !topology.SameRepoURL(recordRepo(r), recordRepo(rec)) })
+	group = slices.DeleteFunc(group, func(r leases.Record) bool { return !topology.SameRepoURL(recordRepo(r), recordRepo(rec)) })
 	return onePerPool(rec, group, nil), nil
 }
 
@@ -254,8 +255,8 @@ func syncGroup(stateDir string, rec leaseRecord) ([]LeaseTargetInfo, error) {
 // untracked files (readCheckoutFiles), named as the release guard names them:
 // zcp commits nothing (GF-2). Its commits on no remote branch are what the sync
 // pushes, and a linked worktree's files are no part of it.
-func checkSyncSource(ctx context.Context, d LeaseDeps, rec leaseRecord) error {
-	alias := rec.alias()
+func checkSyncSource(ctx context.Context, d LeaseDeps, rec leases.Record) error {
+	alias := rec.Alias()
 	files, err := readCheckoutFiles(ctx, d.SSH, alias)
 	if err != nil {
 		if why, ok := leaseNotAnswering(err); ok {
@@ -733,7 +734,7 @@ func takeMemberDeclaration(ctx context.Context, d LeaseDeps, alias, pool string,
 	}
 	before := ds.State
 	var did []string
-	lease := rec.targetInfo()
+	lease := leaseTargetInfo(rec)
 	// The overlay is computed from zcp's records and sent under the group's
 	// lock, so no release of a sibling drops it in between (DP-26); the wait
 	// for the restarts it sets off runs after the lock is let go.

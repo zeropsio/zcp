@@ -153,6 +153,7 @@ below them; what each imports is its line in `allowedImports`.
 | `internal/httpc/` | Builds every HTTP client of product code, in every layer. Stdlib only. |
 | `internal/hq/` | HQ's API as this container's Mate calls it, with its key and git identity. Below `ops/`. |
 | `internal/mate/` | The Mate installed on this container: its files, versions, state and status. Below `ops/`. |
+| `internal/state/` | What zcp remembers in its state folder (`.zcp/state`). A package a record (`internal/state/leases/` holds the leases) owns the record's type, path, mode and lock and what an unreadable file means. Each opens its files through `internal/state/internal/disk/`, which nothing else can import. What follows from a record is decided in `ops/`, `workflow/` and `tools/`. |
 | `internal/loader/`, `internal/crossing/` | The seam to mate-loader (docs/mate-contract.md): asking it, and moving a container's Mate under it. |
 | `internal/runtime/` | Container/local detection (`runtime.Info`). Pure utility; no platform calls. |
 | `internal/knowledge/` | Atom corpus loader + briefing renderer. Peer to workflow; called from workflow during briefing. |

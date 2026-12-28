@@ -1,0 +1,11 @@
+{
+  "holderId": "mate:holder-1",
+  "poolHostname": "devpool",
+  "poolServiceId": "svc-pool",
+  "containerId": "c-4",
+  "containerNumber": 4,
+  "containerHostname": "node-id-4.runtime.devpool.zerops",
+  "lease": "secret-4",
+  "branch": "crewtree/builder",
+  "acquiredAt": "2026-12-01T10:00:00Z"
+}

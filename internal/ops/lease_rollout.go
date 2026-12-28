@@ -87,7 +87,7 @@ func ownLeaseAliases(stateDir, pool, poolServiceID string) map[string]string {
 	aliases := map[string]string{}
 	for _, r := range records {
 		if r.PoolHostname == pool && r.PoolServiceID == poolServiceID {
-			aliases[r.ContainerID] = r.alias()
+			aliases[r.ContainerID] = r.Alias()
 		}
 	}
 	return aliases

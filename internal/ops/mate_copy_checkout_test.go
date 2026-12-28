@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // witness: internal/ops/mate_copy_checkout.go | if err != nil || len(body) != size { → if err != nil {
@@ -62,18 +63,18 @@ func TestCopyCheckout_CCKeep_AnotherLeasesRecordKeepsACheckout(t *testing.T) {
 	t.Setenv("ZCP_MATE_ENABLED", "0")
 	dir := t.TempDir()
 	path := filepath.Join(dir, "status.json")
-	held := leaseRecord{PoolHostname: "webpool", ContainerNumber: 1, Branch: "feature", Lease: "test", AcquiredAt: "2026-12-16T09:00:00Z"}
+	held := leases.Record{PoolHostname: "webpool", ContainerNumber: 1, Branch: "feature", Lease: "test", AcquiredAt: "2026-12-16T09:00:00Z"}
 	if err := writeLeaseRecord(dir, held); err != nil {
 		t.Fatal(err)
 	}
 	saved := &mate.CopyCheckout{Commit: strings.Repeat("a", 40), ReadAt: "2026-12-16T10:00:00Z"}
 	if err := mate.UpdateStatus(path, func(s *mate.Status) {
-		s.Copies = &mate.CopyStatus{Leases: []mate.LeaseCopyStatus{{Alias: held.alias(), Pool: "webpool", Branch: held.Branch,
+		s.Copies = &mate.CopyStatus{Leases: []mate.LeaseCopyStatus{{Alias: held.Alias(), Pool: "webpool", Branch: held.Branch,
 			AcquiredAt: held.AcquiredAt, State: mate.CopyRunning, StateAt: "2026-12-16T09:30:00Z", Checkout: saved}}}
 	}); err != nil {
 		t.Fatal(err)
 	}
-	other := leaseRecord{PoolHostname: "webpool", ContainerNumber: 2, Branch: "other", Lease: "test", AcquiredAt: "2026-12-16T11:00:00Z"}
+	other := leases.Record{PoolHostname: "webpool", ContainerNumber: 2, Branch: "other", Lease: "test", AcquiredAt: "2026-12-16T11:00:00Z"}
 	if err := writeLeaseRecord(dir, other); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +86,7 @@ func TestCopyCheckout_CCKeep_AnotherLeasesRecordKeepsACheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, lease := range status.Copies.Leases {
-		if lease.Alias == held.alias() && (lease.Checkout == nil || lease.Checkout.Commit != saved.Commit) {
+		if lease.Alias == held.Alias() && (lease.Checkout == nil || lease.Checkout.Commit != saved.Commit) {
 			t.Fatalf("%s's checkout = %+v after another lease's record, want %+v", lease.Alias, lease.Checkout, saved)
 		}
 	}

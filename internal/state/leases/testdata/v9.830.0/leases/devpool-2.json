@@ -1,0 +1,47 @@
+{
+  "poolHostname": "devpool",
+  "poolServiceId": "svc-pool",
+  "containerId": "c-2",
+  "containerNumber": 2,
+  "containerHostname": "node-id-2.runtime.devpool.zerops",
+  "appVersionId": "ver-1",
+  "lease": "secret-2",
+  "branch": "feat/a\u003cb\u003e\u0026c",
+  "repo": "https://git.example.com/app/web",
+  "hq": {
+    "appId": "app-1",
+    "repo": "web"
+  },
+  "task": "task-1",
+  "start": {
+    "base": {
+      "number": 7,
+      "version": 3
+    },
+    "without": [
+      8
+    ],
+    "combine": [
+      7,
+      9
+    ]
+  },
+  "startHead": "aaa1",
+  "combine": [
+    {
+      "branch": "one",
+      "head": "aaa1"
+    },
+    {
+      "branch": "two",
+      "head": "bbb2"
+    }
+  ],
+  "base": "0123456789abcdef0123456789abcdef01234567",
+  "acquiredAt": "2026-12-01T10:00:00.123456789Z",
+  "stableNumber": 4,
+  "calls": [
+    "api",
+    "worker"
+  ]
+}

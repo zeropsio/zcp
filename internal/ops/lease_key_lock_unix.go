@@ -61,8 +61,7 @@ func lockKey(ctx context.Context, path, kind string, onWait func()) (func(), err
 
 // lockLeaseFileWithin is lockLeaseKey waiting at most wait instead of until a
 // context ends: for a lock whose holders only read or write one small file
-// under it (lockLeaseRecord). The caller MUST call the returned release
-// function.
+// under it. The caller MUST call the returned release function.
 func lockLeaseFileWithin(path string, wait time.Duration) (func(), error) {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {

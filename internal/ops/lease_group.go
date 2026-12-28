@@ -18,6 +18,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -49,9 +50,9 @@ type groupMember struct {
 	// held is the lease zcp held for the key before this call (returned,
 	// reused); nil for a member this call leases.
 	held    *LeaseView
-	records []leaseRecord // Existing records of this key, checked for the requesting holder.
+	records []leases.Record // Existing records of this key, checked for the requesting holder.
 	// rec is the member's record once reserved is set.
-	rec      leaseRecord
+	rec      leases.Record
 	reserved bool
 	view     LeaseView
 	// err is the member's own failure; for a failed checkout it already says
@@ -140,15 +141,15 @@ var ErrCallerCopyTaken = errors.New("the copy is no longer the one zcp leased fo
 
 // agentCopy reports whether r is a copy the agent holds: neither zcp's for
 // a caller nor one the Mate holds.
-func agentCopy(r leaseRecord) bool { return !r.Caller && r.HolderID == "" }
+func agentCopy(r leases.Record) bool { return !r.Caller && r.HolderID == "" }
 
 // callerCopyTaken reports whether rec, read as zcp's copy for a caller, is
 // no longer that copy: its record now is the agent's, or another acquire's.
-func callerCopyTaken(stateDir string, rec leaseRecord) bool {
+func callerCopyTaken(stateDir string, rec leases.Record) bool {
 	if !rec.Caller {
 		return false
 	}
-	cur, found, err := readLeaseRecord(stateDir, rec.alias())
+	cur, found, err := readLeaseRecord(stateDir, rec.Alias())
 	return err == nil && found && (!cur.Caller || cur.AcquiredAt != rec.AcquiredAt || cur.Lease != rec.Lease)
 }
 
@@ -156,7 +157,7 @@ func callerCopyTaken(stateDir string, rec leaseRecord) bool {
 // reads under the group's lock. zcp's copies for a Draft serve the agent's
 // (DP-44): under that lock, which every release of the branch takes too,
 // zcp's acquire on a branch the agent holds no copy of any more is refused.
-func acquireGroupRecords(d LeaseDeps, key, branch string) ([]leaseRecord, error) {
+func acquireGroupRecords(d LeaseDeps, key, branch string) ([]leases.Record, error) {
 	group, err := leaseGroupRecords(d.StateDir, key, branch)
 	if err == nil && d.draftAcquire && !slices.ContainsFunc(group, agentCopy) {
 		return nil, ErrDraftCopiesGone
@@ -371,12 +372,12 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 	}
 	// The held leases, the start and the base are the repository's own: the
 	// group's leases of the application's other repositories share none.
-	group = slices.DeleteFunc(group, func(r leaseRecord) bool { return !topology.SameRepoURL(recordRepo(r), repoURL) })
+	group = slices.DeleteFunc(group, func(r leases.Record) bool { return !topology.SameRepoURL(recordRepo(r), repoURL) })
 	members, err := resolveGroupPools(startCtx, d, pools, group)
 	var decision leaseStartDecision
 	if err == nil && len(group) != 0 {
 		r := group[0]
-		if slices.ContainsFunc(group, func(r leaseRecord) bool { return r.StartRefused }) {
+		if slices.ContainsFunc(group, func(r leases.Record) bool { return r.StartRefused }) {
 			return LeaseAcquireOutcome{}, LeaseStartRefused()
 		}
 		var offer *LeaseStartOffer
@@ -490,10 +491,10 @@ func reuseGroupLeases(ctx context.Context, d LeaseDeps, members []*groupMember, 
 		}
 		if checkedOut != nil {
 			m.rec, m.reserved, m.checkedOut = *checkedOut, true, true
-			m.view = checkedOut.view(LeaseStateHeld)
+			m.view = leaseView(*checkedOut, LeaseStateHeld)
 			m.view.Reused = d.mateAcquire
 			m.view.Note = "zcp held this lease, but its checkout had never put it on the branch (zcp stopped mid-checkout), so this acquire ran the checkout"
-			if gap := d.Host.gap(ctx, checkedOut.alias()); gap != "" {
+			if gap := d.Host.gap(ctx, checkedOut.Alias()); gap != "" {
 				m.view.State = LeaseStateUnmounted
 				m.view.Note = joinNotes(m.view.Note, gap)
 			}
@@ -526,7 +527,7 @@ func finishLeaseAcquire(ctx context.Context, d LeaseDeps, groupKey, repoURL, bra
 			d := d
 			// A manifest's install that did not end well is run again too.
 			d.NewApp = d.NewApp || m.uninstalled == leaseNotInstalled
-			m.supervised = afterLeaseCheckout(ctx, d, m.rec.alias(), &m.view)
+			m.supervised = afterLeaseCheckout(ctx, d, m.rec.Alias(), &m.view)
 		})
 		rewire.Wait()
 		// Each lease taken reports its dev servers as the acquire leaves
@@ -540,7 +541,7 @@ func finishLeaseAcquire(ctx context.Context, d LeaseDeps, groupKey, repoURL, bra
 			if d.PublicAccess != nil {
 				begun := d.now()
 				var note string
-				on, note = d.PublicAccess(ctx, m.rec.alias())
+				on, note = d.PublicAccess(ctx, m.rec.Alias())
 				m.view.Note = joinNotes(m.view.Note, note)
 				if m.view.Timings != nil {
 					m.view.Timings.PublicAccessMs = d.sinceMs(begun)
@@ -578,7 +579,7 @@ func startOutsideHQ(request *LeaseStartRequest, branch, from string) error {
 // start, and work placed into a Draft answered as on a pushed branch, which
 // names another Draft's branch or is the card of a Draft that holds a person's Accept
 // (LP-PLACE-HELD).
-func heldGroupStart(source LeaseStartSource, r leaseRecord, choosesStart bool, branch, app, repo string, request *LeaseStartRequest) (leaseStartDecision, *LeaseStartOffer, error) {
+func heldGroupStart(source LeaseStartSource, r leases.Record, choosesStart bool, branch, app, repo string, request *LeaseStartRequest) (leaseStartDecision, *LeaseStartOffer, error) {
 	decision := leaseStartDecision{Start: r.Start, Head: r.StartHead, Merge: r.Combine}
 	if !choosesStart {
 		return decision, nil, nil
@@ -746,17 +747,17 @@ func rewireJoined(ctx context.Context, d LeaseDeps, groupKey, branch string, fre
 		// taken says so, rather than a rewire that silently did not run.
 		out := make([]LeaseRewire, 0, len(fresh))
 		for _, m := range fresh {
-			out = append(out, LeaseRewire{Alias: m.rec.alias(), Note: fmt.Sprintf("zcp could not read the leases of branch %s (%v), so no other lease of it was handed an overlay with %s", branch, err, m.rec.alias())})
+			out = append(out, LeaseRewire{Alias: m.rec.Alias(), Note: fmt.Sprintf("zcp could not read the leases of branch %s (%v), so no other lease of it was handed an overlay with %s", branch, err, m.rec.Alias())})
 		}
 		return out
 	}
 	joined := map[string]bool{}
 	names := make([]string, 0, len(fresh))
 	for _, m := range fresh {
-		joined[m.rec.alias()] = true
-		names = append(names, m.rec.alias())
+		joined[m.rec.Alias()] = true
+		names = append(names, m.rec.Alias())
 	}
-	others := slices.DeleteFunc(group, func(r leaseRecord) bool { return joined[r.alias()] })
+	others := slices.DeleteFunc(group, func(r leases.Record) bool { return joined[r.Alias()] })
 	if len(others) == 0 {
 		return nil
 	}
@@ -764,7 +765,7 @@ func rewireJoined(ctx context.Context, d LeaseDeps, groupKey, branch string, fre
 	if lockErr != nil {
 		out := make([]LeaseRewire, 0, len(others))
 		for _, r := range others {
-			out = append(out, LeaseRewire{Alias: r.alias(), Note: fmt.Sprintf("zcp sent %s no overlay %s (%v); %s sends it again", r.alias(), why, lockErr, resendCall(r.alias(), nil))})
+			out = append(out, LeaseRewire{Alias: r.Alias(), Note: fmt.Sprintf("zcp sent %s no overlay %s (%v); %s sends it again", r.Alias(), why, lockErr, resendCall(r.Alias(), nil))})
 		}
 		return out
 	}
@@ -824,27 +825,27 @@ func (e *ConversationLeaseError) Unwrap() error { return e.PlatformError }
 
 // heldLease selects the records of this key the caller may reuse. Every
 // requested pool is checked before any bearer write or resumed checkout.
-func heldLease(d LeaseDeps, pool string, group []leaseRecord) ([]leaseRecord, error) {
-	var records []leaseRecord
+func heldLease(d LeaseDeps, pool string, group []leases.Record) ([]leases.Record, error) {
+	var records []leases.Record
 	for _, r := range group {
 		if r.PoolHostname != pool {
 			continue
 		}
 		switch {
 		case r.HolderID != "" && !d.mateAcquire:
-			return nil, mateHeldRefusal(r.alias())
+			return nil, mateHeldRefusal(r.Alias())
 		case r.HolderID == "" && d.mateAcquire:
 			pe := platform.NewPlatformError(platform.ErrPermissionDenied,
-				fmt.Sprintf("branch %s on pool %s is held by an agent's lease %s", r.Branch, pool, r.alias()),
+				fmt.Sprintf("branch %s on pool %s is held by an agent's lease %s", r.Branch, pool, r.Alias()),
 				"Choose another branch or wait for the agent to release its lease")
-			return nil, &ConversationLeaseError{PlatformError: pe, Alias: r.alias()}
+			return nil, &ConversationLeaseError{PlatformError: pe, Alias: r.Alias()}
 		}
 		records = append(records, r)
 	}
 	return records, nil
 }
 
-func resolveGroupPools(ctx context.Context, d LeaseDeps, pools []string, group []leaseRecord) ([]*groupMember, error) {
+func resolveGroupPools(ctx context.Context, d LeaseDeps, pools []string, group []leases.Record) ([]*groupMember, error) {
 	members := make([]*groupMember, 0, len(pools))
 	for _, pool := range pools {
 		records, err := heldLease(d, pool, group)
@@ -1053,7 +1054,7 @@ const leaseReleaseGroupWait = 2 * time.Minute
 // one bound, d.GroupLockWait (leaseReleaseGroupWait): a lock still held then
 // refuses the release, nothing released, naming again — the call that
 // releases it once the other call answered.
-func lockReleaseGroup(ctx context.Context, d LeaseDeps, recs []leaseRecord, again string) (func(), error) {
+func lockReleaseGroup(ctx context.Context, d LeaseDeps, recs []leases.Record, again string) (func(), error) {
 	wait := cmp.Or(d.GroupLockWait, leaseReleaseGroupWait)
 	lctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
@@ -1092,7 +1093,7 @@ func releaseLockRefusal(ctx context.Context, err error, held, again string) erro
 // group acquire never wait on each other crosswise; none for a record that
 // names no repository, which the release refused before. It returns the
 // release of them all.
-func lockReleaseKeys(ctx context.Context, stateDir string, recs []leaseRecord) (func(), error) {
+func lockReleaseKeys(ctx context.Context, stateDir string, recs []leases.Record) (func(), error) {
 	type key struct{ repo, branch, pool string }
 	var keys []key
 	for _, r := range recs {
@@ -1135,11 +1136,11 @@ func lockReleaseKeys(ctx context.Context, stateDir string, recs []leaseRecord) (
 }
 
 // lockRecordGroup is lockLeaseGroup of rec's group.
-func lockRecordGroup(ctx context.Context, stateDir string, rec leaseRecord) (func(), error) {
+func lockRecordGroup(ctx context.Context, stateDir string, rec leases.Record) (func(), error) {
 	if recordRepo(rec) == "" {
-		return nil, recordWithoutRepo(rec.alias())
+		return nil, recordWithoutRepo(rec.Alias())
 	}
-	return lockLeaseGroup(ctx, stateDir, rec.groupKey(), recordBranch(rec))
+	return lockLeaseGroup(ctx, stateDir, recordGroupKey(rec), recordBranch(rec))
 }
 
 // lockLeaseTargetGroup is lockLeaseGroup of the group of the lease a target
@@ -1161,7 +1162,7 @@ func lockLeaseTargetGroup(ctx context.Context, stateDir string, lease LeaseTarge
 // and only a release drops a lost one (DP-2).
 //
 // Whether the held lease's checkout finished is the container's fact, never
-// the record's (leaseRecord): it runs under the acquire's key lock, so the
+// the record's (leases.Record): it runs under the acquire's key lock, so the
 // container decides (resumeHeldCheckout). One whose branch was cut is reused,
 // only the checkout's steps that change no work run in it again; one holding
 // nothing of the agent's — zcp stopped mid-checkout — gets the whole checkout
@@ -1170,14 +1171,14 @@ func lockLeaseTargetGroup(ctx context.Context, stateDir string, lease LeaseTarge
 // end well (leaseInstalledRead); one holding anything else is refused. Either way a checkout that ran returns its record as checkedOut,
 // with the base it recorded, which the group's later cuts start from. A parked lease, and a zcp with no ssh, cannot be asked: the lease
 // is reused as it stands.
-func reuseHeldLease(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, branch, base, from string) (held LeaseView, found bool, checkedOut *leaseRecord, err error) {
+func reuseHeldLease(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, branch, base, from string) (held LeaseView, found bool, checkedOut *leases.Record, err error) {
 	if len(m.records) == 0 {
 		return LeaseView{}, false, nil, nil
 	}
 	pool := m.pool
-	own := make(map[string]leaseRecord, len(m.records))
+	own := make(map[string]leases.Record, len(m.records))
 	for _, r := range m.records {
-		own[r.alias()] = r
+		own[r.Alias()] = r
 	}
 	views, err := listPoolLeases(ctx, d, listingResolver(d), pool, m.records, true)
 	if err != nil {
@@ -1255,11 +1256,11 @@ func reuseHeldLease(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, b
 	return LeaseView{}, false, nil, nil
 }
 
-func lostAcquireRefusal(r leaseRecord, why string) error {
+func lostAcquireRefusal(r leases.Record, why string) error {
 	pe := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-		fmt.Sprintf("zcp's lease of branch %s on pool '%s', %s, is lost (%s), and zcp keeps one lease per repository, branch and pool", recordBranch(r), r.PoolHostname, r.alias(), why),
-		"Drop its record, then acquire again: "+r.releaseCall())
-	return &LeasePrerequisiteError{PlatformError: pe, cause: prerequisiteHoldingLost, pool: r.PoolHostname, branch: recordBranch(r), alias: r.alias()}
+		fmt.Sprintf("zcp's lease of branch %s on pool '%s', %s, is lost (%s), and zcp keeps one lease per repository, branch and pool", recordBranch(r), r.PoolHostname, r.Alias(), why),
+		"Drop its record, then acquire again: "+recordReleaseCall(r))
+	return &LeasePrerequisiteError{PlatformError: pe, cause: prerequisiteHoldingLost, pool: r.PoolHostname, branch: recordBranch(r), alias: r.Alias()}
 }
 
 // resumeHeldCheckout runs the checkout of rec, a lease of branch zcp holds,
@@ -1272,7 +1273,7 @@ func lostAcquireRefusal(r leaseRecord, why string) error {
 // reports unmounted may lack it). Any failure refuses the acquire, the lease
 // and its record as they were: an ssh that does not answer is never read as
 // a checkout that did not happen.
-func resumeHeldCheckout(ctx context.Context, d LeaseDeps, rec leaseRecord, repoURL, branch, base, from string, fixAlias bool) (leaseRecord, leaseCheckedOut, string, error) {
+func resumeHeldCheckout(ctx context.Context, d LeaseDeps, rec leases.Record, repoURL, branch, base, from string, fixAlias bool) (leases.Record, leaseCheckedOut, string, error) {
 	note := ""
 	if fixAlias {
 		note = d.Host.refreshAliases(ctx, d)
@@ -1299,7 +1300,7 @@ func resumeHeldCheckout(ctx context.Context, d LeaseDeps, rec leaseRecord, repoU
 	if changed {
 		if kept, werr := rewriteLeaseRecord(d.StateDir, rec); werr != nil || kept != "" {
 			if hadStart {
-				return rec, got, note, fmt.Errorf("record the start of lease %s: %s", rec.alias(), cmp.Or(kept, errorNote(werr)))
+				return rec, got, note, fmt.Errorf("record the start of lease %s: %s", rec.Alias(), cmp.Or(kept, errorNote(werr)))
 			}
 			note = joinNotes(note, fmt.Sprintf("the commit the branch was cut from and the container's stable number could not be recorded (%s)", cmp.Or(kept, errorNote(werr))))
 		}
@@ -1312,7 +1313,7 @@ func resumeHeldCheckout(ctx context.Context, d LeaseDeps, rec leaseRecord, repoU
 // record's that keeps one; "" when none does (the branch was tracked
 // from origin, or the records predate keeping it), so a new branch is cut from
 // the current origin/main.
-func recordedBase(group []leaseRecord) string {
+func recordedBase(group []leases.Record) string {
 	for _, r := range group {
 		if r.Base != "" {
 			return r.Base
@@ -1339,7 +1340,7 @@ func renewGroupSupervisors(ctx context.Context, d LeaseDeps, fresh []*groupMembe
 	}
 	runMembers(fresh, func(m *groupMember) {
 		if !m.checkedOut {
-			if err := renewLeaseSupervisor(ctx, d, m.rec.alias(), false); err != nil {
+			if err := renewLeaseSupervisor(ctx, d, m.rec.Alias(), false); err != nil {
 				m.view.Note = joinNotes(m.view.Note, scrubSecrets(leaseSupervisorRenewNote(err), leaseSecrets(d, m.pool)))
 			}
 		}
@@ -1400,13 +1401,13 @@ func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, br
 		var id [16]byte
 		_, _ = rand.Read(id[:])
 		rec.HolderID = hex.EncodeToString(id[:])
-		rec.canDrop = true // A failed acquire hands its own reservation back.
+		rec.CanDrop = true // A failed acquire hands its own reservation back.
 	}
 	// The alias file is root-read ssh config whose render refuses the whole
 	// set over one record outside the shapes: such a container is never
 	// recorded, so it never costs every other lease its stanza.
 	switch {
-	case !isLeaseAliasShape(rec.alias()):
+	case !isLeaseAliasShape(rec.Alias()):
 		err = errors.New("the container's number makes no <pool>-<number> alias")
 	case platform.ValidateContainerHostname(rec.ContainerHostname) != nil:
 		err = errors.New("its container hostname is not node-id-<n>.runtime.<pool>.zerops")
@@ -1420,16 +1421,16 @@ func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, br
 		// A failed hand-back keeps the intent: the next acquire on the pool
 		// hands it back by its key.
 		if _, relErr := rp.api.Release(context.WithoutCancel(ctx), rec.ContainerID, rec.Lease, false); relErr != nil {
-			m.err = fmt.Errorf("record lease %s: %w (and handing the container back failed: container %s stays reserved on %s until the next acquire on the pool hands it back)", rec.alias(), err, rec.ContainerID, m.pool)
+			m.err = fmt.Errorf("record lease %s: %w (and handing the container back failed: container %s stays reserved on %s until the next acquire on the pool hands it back)", rec.Alias(), err, rec.ContainerID, m.pool)
 			return
 		}
 		intent.done()
-		m.err = fmt.Errorf("record lease %s: %w (the container was handed back)", rec.alias(), err)
+		m.err = fmt.Errorf("record lease %s: %w (the container was handed back)", rec.Alias(), err)
 		return
 	}
 	intent.done() // the lease is recorded
 	m.rec, m.reserved = rec, true
-	m.view = rec.view(LeaseStateHeld)
+	m.view = leaseView(rec, LeaseStateHeld)
 	m.view.Note = waitNote
 	m.view.Timings = timings
 	attachBegun := d.now()
@@ -1443,8 +1444,8 @@ func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, br
 	}
 }
 
-func receivedPlace(rp *resolvedPool, got platform.SwarmAcquired) leaseRecord {
-	return leaseRecord{
+func receivedPlace(rp *resolvedPool, got platform.SwarmAcquired) leases.Record {
+	return leases.Record{
 		PoolHostname: rp.svc.Name, PoolServiceID: rp.svc.ID,
 		ContainerID: got.Container.ID, ContainerNumber: got.Container.Number,
 		ContainerHostname: got.Container.Hostname, Lease: got.Lease.Secret(),
@@ -1482,7 +1483,7 @@ func checkoutMembers(ctx context.Context, d LeaseDeps, fresh []*groupMember, rep
 			m.err, m.reserved = memberEnded(ctx, d, m.rec, v.why, "before its checkout, so nothing was checked out in it"), false
 			return ""
 		case v.own == leaseUnverified:
-			m.err = unverifiedLeaseRefusal(m.rec.alias(), "checked out", v)
+			m.err = unverifiedLeaseRefusal(m.rec.Alias(), "checked out", v)
 			return ""
 		}
 		got, err := checkoutLease(ctx, d, m.rec, repoURL, branch, cutFrom, from)
@@ -1515,7 +1516,7 @@ func checkoutMembers(ctx context.Context, d LeaseDeps, fresh []*groupMember, rep
 			switch kept, err := rewriteLeaseRecord(d.StateDir, m.rec); {
 			case err != nil:
 				if hasStart {
-					m.err = fmt.Errorf("record the start of lease %s: %w", m.rec.alias(), err)
+					m.err = fmt.Errorf("record the start of lease %s: %w", m.rec.Alias(), err)
 					return ""
 				}
 				m.view.Note = joinNotes(m.view.Note, fmt.Sprintf("the commit the branch was cut from and the container's stable number could not be recorded (a lease of this branch acquired later is cut from origin/main, and no sibling gets this lease's preview URL): %v", err))
@@ -1523,7 +1524,7 @@ func checkoutMembers(ctx context.Context, d LeaseDeps, fresh []*groupMember, rep
 				// Still the member's by the renew: handed back with the
 				// group, released only once a renew agrees again.
 				m.err = platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-					fmt.Sprintf("Lease %s was checked out, but zcp did not write its record again: %s", m.rec.alias(), kept),
+					fmt.Sprintf("Lease %s was checked out, but zcp did not write its record again: %s", m.rec.Alias(), kept),
 					"zerops_lease action=status shows which lease the alias names now")
 				return ""
 			}
@@ -1595,8 +1596,8 @@ func fromNotAppliedNote(branch, from, groupBase, cut string) string {
 // dropped while it is still its own, with its mount and alias stanza
 // (dropLostLease). The container is free or another holder's, so it is never
 // handed back.
-func memberEnded(ctx context.Context, d LeaseDeps, rec leaseRecord, why, when string) error {
-	msg := fmt.Sprintf("Lease %s ended outside zcp %s (%s)", rec.alias(), when, why)
+func memberEnded(ctx context.Context, d LeaseDeps, rec leases.Record, why, when string) error {
+	msg := fmt.Sprintf("Lease %s ended outside zcp %s (%s)", rec.Alias(), when, why)
 	switch v, err := dropLostLease(context.WithoutCancel(ctx), d, rec, why); {
 	case err != nil:
 		msg += fmt.Sprintf("; its record could not be dropped: %v", err)
@@ -1644,9 +1645,9 @@ func groupRefusal(ctx context.Context, d LeaseDeps, members []*groupMember) erro
 		wg.Go(func() {
 			// The caller's context may be what ended the call; the container
 			// must still go back.
-			view, err := releaseAndDetach(context.WithoutCancel(ctx), d, m.rec, m.rec.alias())
-			what, then := handBackOutcome(m.rec.alias(), view, err)
-			outcomes[i].what = m.rec.alias() + ", which this call also reserved: " + what
+			view, err := releaseAndDetach(context.WithoutCancel(ctx), d, m.rec, m.rec.Alias())
+			what, then := handBackOutcome(m.rec.Alias(), view, err)
+			outcomes[i].what = m.rec.Alias() + ", which this call also reserved: " + what
 			if err != nil {
 				outcomes[i].next = then
 			}
@@ -1661,7 +1662,7 @@ func groupRefusal(ctx context.Context, d LeaseDeps, members []*groupMember) erro
 	}
 	for _, m := range members {
 		if m.uninstalled != "" {
-			extra = append(extra, m.rec.alias()+" was held for this branch before this call and stays held")
+			extra = append(extra, m.rec.Alias()+" was held for this branch before this call and stays held")
 		}
 		if m.held != nil {
 			extra = append(extra, m.held.Alias+" was held for this branch before this call and stays held")
@@ -1694,7 +1695,7 @@ func groupRefusal(ctx context.Context, d LeaseDeps, members []*groupMember) erro
 // recordRepo is the canonical repository a record's lease is of; "" for a
 // record that predates keeping it, which every verb that keys by it refuses
 // (recordWithoutRepo).
-func recordRepo(r leaseRecord) string {
+func recordRepo(r leases.Record) string {
 	return topology.CanonicalRepoURL(r.Repo)
 }
 
@@ -1718,8 +1719,8 @@ func leaseGroupKey(repo string, placed *hq.RepoRef) string {
 // appGroupKey is the group key of the leases placed in HQ application app.
 func appGroupKey(app string) string { return "app\x00" + app }
 
-// groupKey is the key of the record's group (leaseGroupKey).
-func (r leaseRecord) groupKey() string { return leaseGroupKey(r.Repo, r.HQ) }
+// recordGroupKey is the key of the record's group (leaseGroupKey).
+func recordGroupKey(r leases.Record) string { return leaseGroupKey(r.Repo, r.HQ) }
 
 // recordWithoutRepo is the refusal of a verb that keys a lease by its
 // repository when the lease's record names none: it predates zcp keeping one,
@@ -1733,32 +1734,32 @@ func recordWithoutRepo(alias string) error {
 
 // recordBranch is a record's branch; an empty one is main, as an acquire
 // without a branch is.
-func recordBranch(r leaseRecord) string { return cmp.Or(r.Branch, leaseDefaultBranch) }
+func recordBranch(r leases.Record) string { return cmp.Or(r.Branch, leaseDefaultBranch) }
 
 // leaseGroupRecords is zcp's records of one group (key, leaseGroupKey) and
 // branch — whatever state the orchestrator gives each — earliest acquired
 // first, the alias breaking a tie.
-func leaseGroupRecords(stateDir, key, branch string) ([]leaseRecord, error) {
+func leaseGroupRecords(stateDir, key, branch string) ([]leases.Record, error) {
 	records, err := readLeaseRecords(stateDir)
 	if err != nil {
 		return nil, err
 	}
 
-	var group []leaseRecord
+	var group []leases.Record
 	for _, r := range records {
 		if recordBranch(r) == branch && recordRepo(r) == "" {
-			return nil, recordWithoutRepo(r.alias())
+			return nil, recordWithoutRepo(r.Alias())
 		}
-		if recordBranch(r) == branch && r.groupKey() == key {
+		if recordBranch(r) == branch && recordGroupKey(r) == key {
 			group = append(group, r)
 		}
 	}
 	return orderedLeaseGroup(group), nil
 }
 
-func orderedLeaseGroup(group []leaseRecord) []leaseRecord {
-	slices.SortFunc(group, func(a, b leaseRecord) int {
-		return cmp.Or(compareLeaseAcquiredAt(a.AcquiredAt, b.AcquiredAt), cmp.Compare(a.alias(), b.alias()))
+func orderedLeaseGroup(group []leases.Record) []leases.Record {
+	slices.SortFunc(group, func(a, b leases.Record) int {
+		return cmp.Or(compareLeaseAcquiredAt(a.AcquiredAt, b.AcquiredAt), cmp.Compare(a.Alias(), b.Alias()))
 	})
 	return group
 }
@@ -1770,7 +1771,7 @@ func compareLeaseAcquiredAt(a, b string) int {
 
 // releaseMember is one lease of a branch's release.
 type releaseMember struct {
-	rec   leaseRecord
+	rec   leases.Record
 	guard leaseGuardResult
 	// work is the unsaved work the guard found; err is why the guard could
 	// not tell (a refusal of the branch).
@@ -1865,7 +1866,7 @@ func LeaseReleaseGroupAccepted(ctx context.Context, d LeaseDeps, repo, branch st
 // groupToRelease is the branch's group a release reads, each sleeping pool
 // of it woken first: the guard reads each checkout (DP-43). A release nobody
 // pressed (wake false) wakes none and is refused while one of them sleeps.
-func groupToRelease(ctx context.Context, d LeaseDeps, repo, branch string, wake bool) ([]leaseRecord, error) {
+func groupToRelease(ctx context.Context, d LeaseDeps, repo, branch string, wake bool) ([]leases.Record, error) {
 	if err := validateLeaseBranch(branch); err != nil {
 		return nil, err
 	}
@@ -1878,7 +1879,7 @@ func groupToRelease(ctx context.Context, d LeaseDeps, repo, branch string, wake 
 	}
 	aliases := make([]string, 0, len(group))
 	for _, r := range group {
-		aliases = append(aliases, r.alias())
+		aliases = append(aliases, r.Alias())
 	}
 	if err := wakeLeasePools(ctx, d, aliases...); err != nil {
 		return nil, err
@@ -1889,7 +1890,7 @@ func groupToRelease(ctx context.Context, d LeaseDeps, repo, branch string, wake 
 // refuseSleepingPool refuses group when the service of one of its pools reads
 // stopped, by id; a read that fails refuses nothing: the guard's own reads
 // say what is wrong.
-func refuseSleepingPool(ctx context.Context, d LeaseDeps, group []leaseRecord) error {
+func refuseSleepingPool(ctx context.Context, d LeaseDeps, group []leases.Record) error {
 	if d.Client == nil {
 		return nil
 	}
@@ -1912,13 +1913,13 @@ func refuseSleepingPool(ctx context.Context, d LeaseDeps, group []leaseRecord) e
 
 // releaseConfirmed is confirm's answer on the group's leases; a release with
 // none to ask is confirmed.
-func releaseConfirmed(group []leaseRecord, confirm func([]LeaseTargetInfo) bool) bool {
+func releaseConfirmed(group []leases.Record, confirm func([]LeaseTargetInfo) bool) bool {
 	if confirm == nil {
 		return true
 	}
 	targets := make([]LeaseTargetInfo, 0, len(group))
 	for _, r := range group {
-		targets = append(targets, r.targetInfo())
+		targets = append(targets, leaseTargetInfo(r))
 	}
 	return confirm(targets)
 }
@@ -1969,7 +1970,7 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 			case m.lost != "":
 				return
 			case m.verdict.own == leaseUnverified:
-				m.err = unverifiedLeaseRefusal(m.rec.alias(), "released", m.verdict)
+				m.err = unverifiedLeaseRefusal(m.rec.Alias(), "released", m.verdict)
 				return
 			}
 			// A parked lease is started first so its guard can read it
@@ -2046,7 +2047,7 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 		case m.verdict.own == leaseUnverified:
 			// Forced, but the orchestrator did not say whose the container
 			// is: nothing is released (a free container's release resets it).
-			err = unverifiedLeaseRefusal(m.rec.alias(), "released", m.verdict)
+			err = unverifiedLeaseRefusal(m.rec.Alias(), "released", m.verdict)
 		case m.lost != "":
 			view, err = dropLostLease(ctx, d, m.rec, m.lost)
 		default:
@@ -2092,25 +2093,25 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 // group. Both the record's lease and container must match before its alias is
 // treated as leaving: an alias reused by another lease stays in the overlay.
 // The caller holds the group lock through the rewire and release.
-func rewireGroupSurvivors(ctx context.Context, d LeaseDeps, members []*releaseMember) ([]leaseRecord, []LeaseRewire, error) {
+func rewireGroupSurvivors(ctx context.Context, d LeaseDeps, members []*releaseMember) ([]leases.Record, []LeaseRewire, error) {
 	if d.SSH == nil || len(members) == 0 {
 		return nil, nil, nil
 	}
 	first := members[0].rec
-	group, err := leaseGroupRecords(d.StateDir, first.groupKey(), recordBranch(first))
+	group, err := leaseGroupRecords(d.StateDir, recordGroupKey(first), recordBranch(first))
 	if err != nil {
 		return nil, nil, fmt.Errorf("read branch leases for rewire: %w", err)
 	}
-	candidates := make(map[string]leaseRecord, len(members))
+	candidates := make(map[string]leases.Record, len(members))
 	for _, m := range members {
-		candidates[m.rec.alias()] = m.rec
+		candidates[m.rec.Alias()] = m.rec
 	}
 	leaving := make(map[string]bool, len(members))
-	var siblings []leaseRecord
+	var siblings []leases.Record
 	for _, r := range group {
-		candidate, ok := candidates[r.alias()]
+		candidate, ok := candidates[r.Alias()]
 		if ok && candidate.ContainerID == r.ContainerID && candidate.Lease == r.Lease {
-			leaving[r.alias()] = true
+			leaving[r.Alias()] = true
 		} else {
 			siblings = append(siblings, r)
 		}
@@ -2120,8 +2121,8 @@ func rewireGroupSurvivors(ctx context.Context, d LeaseDeps, members []*releaseMe
 	}
 	names := make([]string, 0, len(leaving))
 	for _, m := range members {
-		if leaving[m.rec.alias()] {
-			names = append(names, m.rec.alias())
+		if leaving[m.rec.Alias()] {
+			names = append(names, m.rec.Alias())
 		}
 	}
 	return siblings, rewireLeases(ctx, d, siblings, leaving, "without "+strings.Join(names, ", ")), nil
@@ -2139,7 +2140,7 @@ func dropEndedOnCall(ctx context.Context, d LeaseDeps, members []*releaseMember,
 		if !m.endedOnCall {
 			continue
 		}
-		alias := m.rec.alias()
+		alias := m.rec.Alias()
 		switch v, err := dropLostLease(context.WithoutCancel(ctx), d, m.rec, m.lost); {
 		case err != nil:
 			notes = append(notes, fmt.Sprintf("%s's record could not be dropped: %v", alias, err))
@@ -2157,26 +2158,26 @@ func dropEndedOnCall(ctx context.Context, d LeaseDeps, members []*releaseMember,
 // group release. A retained record is included in an overlay only when its
 // captured lease is still confirmed: a release can succeed while its record
 // remains, and its container may already belong to somebody else.
-func rewireGroupAfterFailure(ctx context.Context, d LeaseDeps, members []*releaseMember, siblings []leaseRecord, before []LeaseRewire, afterRelease bool) ([]LeaseRewire, string) {
+func rewireGroupAfterFailure(ctx context.Context, d LeaseDeps, members []*releaseMember, siblings []leases.Record, before []LeaseRewire, afterRelease bool) ([]LeaseRewire, string) {
 	if d.SSH == nil || len(members) == 0 {
 		return nil, ""
 	}
 	ctx = context.WithoutCancel(ctx)
 	first := members[0].rec
-	group, err := leaseGroupRecords(d.StateDir, first.groupKey(), recordBranch(first))
+	group, err := leaseGroupRecords(d.StateDir, recordGroupKey(first), recordBranch(first))
 	if err != nil {
 		note := fmt.Sprintf("zcp could not read branch leases to restore sibling wiring (%v)", err)
 		for _, r := range siblings {
-			note += "; " + resendCall(r.alias(), nil) + " sends it again"
+			note += "; " + resendCall(r.Alias(), nil) + " sends it again"
 		}
 		if len(siblings) > 0 {
-			return []LeaseRewire{{Alias: siblings[0].alias(), Note: note}}, note
+			return []LeaseRewire{{Alias: siblings[0].Alias(), Note: note}}, note
 		}
 		return nil, note
 	}
-	current := make(map[string]leaseRecord, len(group))
+	current := make(map[string]leases.Record, len(group))
 	for _, r := range group {
-		current[r.alias()] = r
+		current[r.Alias()] = r
 	}
 	verdicts := make([]leaseVerdict, len(members))
 	indexes := make([]int, len(members))
@@ -2185,7 +2186,7 @@ func rewireGroupAfterFailure(ctx context.Context, d LeaseDeps, members []*releas
 	}
 	runMembers(indexes, func(i int) {
 		r := members[i].rec
-		if now, ok := current[r.alias()]; ok && now.ContainerID == r.ContainerID && now.Lease == r.Lease {
+		if now, ok := current[r.Alias()]; ok && now.ContainerID == r.ContainerID && now.Lease == r.Lease {
 			verdicts[i] = readLeaseOwnership(ctx, d, r)
 		}
 	})
@@ -2194,15 +2195,15 @@ func rewireGroupAfterFailure(ctx context.Context, d LeaseDeps, members []*releas
 	changedMembership := false
 	for i, m := range members {
 		r := m.rec
-		now, ok := current[r.alias()]
+		now, ok := current[r.Alias()]
 		if !ok || now.ContainerID != r.ContainerID || now.Lease != r.Lease {
 			changedMembership = true
 			continue
 		}
 		if verdicts[i].own == leaseOurs {
-			ours[r.alias()] = true
+			ours[r.Alias()] = true
 		} else {
-			leaving[r.alias()] = true
+			leaving[r.Alias()] = true
 			changedMembership = true
 		}
 	}
@@ -2212,9 +2213,9 @@ func rewireGroupAfterFailure(ctx context.Context, d LeaseDeps, members []*releas
 			changed[r.Alias] = true
 		}
 	}
-	var targets []leaseRecord
+	var targets []leases.Record
 	for _, r := range group {
-		if changed[r.alias()] || (afterRelease && changedMembership && ours[r.alias()]) {
+		if changed[r.Alias()] || (afterRelease && changedMembership && ours[r.Alias()]) {
 			targets = append(targets, r)
 		}
 	}
@@ -2257,7 +2258,7 @@ func mergeGroupRewires(before, after []LeaseRewire) []LeaseRewire {
 // several is refused naming each with its leases, and so is a branch it holds
 // no lease of. A record of the branch that names no repository refuses it
 // (recordWithoutRepo).
-func branchLeaseRecords(stateDir, repo, branch string) ([]leaseRecord, error) {
+func branchLeaseRecords(stateDir, repo, branch string) ([]leases.Record, error) {
 	repo = strings.TrimSpace(repo)
 	if repo != "" {
 		cloneURL, err := validateLeaseRepo(repo)
@@ -2270,7 +2271,7 @@ func branchLeaseRecords(stateDir, repo, branch string) ([]leaseRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	var agents []leaseRecord
+	var agents []leases.Record
 	var mate []string
 	aliases := map[string][]string{} // repository identity → agent-held aliases
 	var keys, named []string
@@ -2280,13 +2281,13 @@ func branchLeaseRecords(stateDir, repo, branch string) ([]leaseRecord, error) {
 		}
 		of := recordRepo(r)
 		if of == "" {
-			return nil, recordWithoutRepo(r.alias())
+			return nil, recordWithoutRepo(r.Alias())
 		}
 		if repo != "" && !topology.SameRepoURL(of, repo) {
 			continue
 		}
 		if r.HolderID != "" {
-			mate = append(mate, r.alias())
+			mate = append(mate, r.Alias())
 			continue
 		}
 		agents = append(agents, r)
@@ -2295,7 +2296,7 @@ func branchLeaseRecords(stateDir, repo, branch string) ([]leaseRecord, error) {
 			keys = append(keys, key)
 			named = append(named, of)
 		}
-		aliases[key] = append(aliases[key], r.alias())
+		aliases[key] = append(aliases[key], r.Alias())
 	}
 	switch len(keys) {
 	case 0:
@@ -2346,13 +2347,13 @@ func branchReleaseGuard(d LeaseDeps, members []*releaseMember, repo, branch stri
 			return false, m.err
 		}
 		m := members[0]
-		return false, unsavedWorkRefusal(m.rec.alias(), m.work, IsHQRemote(m.rec.Repo, d.hqAddress()))
+		return false, unsavedWorkRefusal(m.rec.Alias(), m.work, IsHQRemote(m.rec.Repo, d.hqAddress()))
 	}
 	var states, fixes []string
 	var unchecked, onHQ bool
 	var unsaved topology.LeaseUnsaved
 	for _, m := range members {
-		alias := m.rec.alias()
+		alias := m.rec.Alias()
 		switch {
 		case m.endedOnCall:
 			states = append(states, alias+" is no longer zcp's ("+m.lost+"), so its record is dropped now")
@@ -2410,8 +2411,8 @@ func guardFailureText(err error) string {
 // first — carrying the failure as its error and the call that releases what is
 // left of the branch. parked is whether the orchestrator listed its container
 // stopped when the release asked it (parkedContainer).
-func unreleasedView(ctx context.Context, d LeaseDeps, rec leaseRecord, guard leaseGuardResult, parked bool, err error, again string) LeaseView {
-	v := rec.view(LeaseStateHeld)
+func unreleasedView(ctx context.Context, d LeaseDeps, rec leases.Record, guard leaseGuardResult, parked bool, err error, again string) LeaseView {
+	v := leaseView(rec, LeaseStateHeld)
 	gap := ""
 	switch {
 	case parked && !guard.woken:
@@ -2419,13 +2420,13 @@ func unreleasedView(ctx context.Context, d LeaseDeps, rec leaseRecord, guard lea
 		// parked (DP-28).
 		v.State = LeaseStateParked
 	default:
-		if gap = d.Host.gap(ctx, rec.alias()); gap != "" {
+		if gap = d.Host.gap(ctx, rec.Alias()); gap != "" {
 			v.State = LeaseStateUnmounted
 		}
 	}
 	v.Error, v.Failure = errorNote(err), err
 	v.Note = joinNotes(guard.note, gap,
-		fmt.Sprintf("the release failed, so %s stays reserved and its record is kept; %s releases what is left of the branch (a released lease has no record left)", rec.alias(), again))
+		fmt.Sprintf("the release failed, so %s stays reserved and its record is kept; %s releases what is left of the branch (a released lease has no record left)", rec.Alias(), again))
 	return v
 }
 

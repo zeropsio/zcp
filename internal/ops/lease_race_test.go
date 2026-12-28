@@ -22,6 +22,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -35,7 +36,7 @@ const raceOtherRepo = "https://github.com/acme/other"
 func takenByAnotherZcp(t *testing.T, gf *groupFixture) {
 	t.Helper()
 	gf.hq.takeOver(ownHQContainer)
-	other := leaseRecord{
+	other := leases.Record{
 		PoolHostname: groupHQPool, PoolServiceID: "svc-hq", ContainerID: ownHQContainer, ContainerNumber: 3,
 		ContainerHostname: nodeHostnameOf(groupHQPool, 3), Lease: ownOtherLease, Branch: "feat-b",
 		Repo: topology.CanonicalRepoURL(raceOtherRepo), AcquiredAt: time.Now().UTC().Format(time.RFC3339),

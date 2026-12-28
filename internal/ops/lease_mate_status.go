@@ -11,6 +11,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -118,7 +119,7 @@ func publishMateLeaseRecords(stateDir, statusPath string, bootAt time.Time) erro
 		previous := s.Copies.Leases
 		leases := make([]mate.LeaseCopyStatus, 0, len(records))
 		for _, rec := range records {
-			fresh := mate.LeaseCopyStatus{Alias: rec.alias(), Pool: rec.PoolHostname, ContainerHostname: rec.ContainerHostname,
+			fresh := mate.LeaseCopyStatus{Alias: rec.Alias(), Pool: rec.PoolHostname, ContainerHostname: rec.ContainerHostname,
 				Branch: rec.Branch, Repo: topology.RepoIdentity(rec.Repo), AcquiredAt: rec.AcquiredAt, Caller: rec.Caller}
 			v := fresh
 			// The same acquisition keeps every observation of it (servers,
@@ -150,12 +151,12 @@ func publishMateLeaseRecords(stateDir, statusPath string, bootAt time.Time) erro
 // StoreMateLeaseServers keeps a supervisor read only while the record is the
 // same lease. It holds the record lock in the same order as its writers.
 func StoreMateLeaseServers(stateDir, statusPath string, target LeaseTargetInfo, servers []topology.DevServerState, readAt time.Time) error {
-	unlock, err := lockLeaseRecord(stateDir, target.Alias)
+	held, err := holdLeaseRecord(stateDir, target.Alias)
 	if err != nil {
 		return fmt.Errorf("lock lease observation: %w", err)
 	}
-	defer unlock()
-	rec, ok, err := readLeaseRecord(stateDir, target.Alias)
+	defer held.Release()
+	rec, ok, err := sayUnreadLease(held.Read())
 	if err != nil {
 		return fmt.Errorf("read lease observation: %w", err)
 	}
@@ -214,12 +215,12 @@ func StoreMateCopyEvent(stateDir, statusPath string, target MateCopyTarget, even
 
 func storeMateCopyEvent(stateDir, statusPath string, target MateCopyTarget, event mate.CopyEvent, at time.Time, expected string, read *mateCopyServerRead) error {
 	if target.Pool != "" {
-		unlock, err := lockLeaseRecord(stateDir, target.Hostname)
+		held, err := holdLeaseRecord(stateDir, target.Hostname)
 		if err != nil {
 			return fmt.Errorf("lock copy event: %w", err)
 		}
-		defer unlock()
-		rec, ok, err := readLeaseRecord(stateDir, target.Hostname)
+		defer held.Release()
+		rec, ok, err := sayUnreadLease(held.Read())
 		if err != nil {
 			return fmt.Errorf("read copy event lease: %w", err)
 		}
@@ -298,11 +299,11 @@ func MarkMateCopiesUnknown(statusPath string, at time.Time) error {
 	return nil
 }
 
-func publishMateLeaseEvent(d LeaseDeps, rec leaseRecord, event mate.CopyEvent) {
+func publishMateLeaseEvent(d LeaseDeps, rec leases.Record, event mate.CopyEvent) {
 	if !runtime.DetectFrom(mate.LiveLookup(mate.LiveEnvStorePath)).MateEnabled {
 		return
 	}
-	target := MateCopyTarget{Hostname: rec.alias(), Pool: rec.PoolHostname, Branch: rec.Branch, AcquiredAt: rec.AcquiredAt}
+	target := MateCopyTarget{Hostname: rec.Alias(), Pool: rec.PoolHostname, Branch: rec.Branch, AcquiredAt: rec.AcquiredAt}
 	if err := StoreMateCopyEvent(d.StateDir, mate.StatusFilePath(), target, event, d.now().UTC(), ""); err != nil {
 		fmt.Fprintf(os.Stderr, "[zcp] publish lease copy event: %v\n", err)
 	}
@@ -310,7 +311,7 @@ func publishMateLeaseEvent(d LeaseDeps, rec leaseRecord, event mate.CopyEvent) {
 
 // publishMateLeaseWake marks a lost link while a stopped container wakes.
 // An already-running container loses no link unless its projection was parked.
-func publishMateLeaseWake(d LeaseDeps, rec leaseRecord, restarted bool) {
+func publishMateLeaseWake(d LeaseDeps, rec leases.Record, restarted bool) {
 	if restarted {
 		publishMateLeaseEvent(d, rec, mate.CopyEvent{Kind: mate.CopyLinkLost})
 		return
@@ -323,8 +324,8 @@ func publishMateLeaseWake(d LeaseDeps, rec leaseRecord, restarted bool) {
 		return
 	}
 	for _, copy := range status.Copies.Leases {
-		if copy.Alias == rec.alias() && copy.AcquiredAt == rec.AcquiredAt && copy.Branch == rec.Branch && copy.State == mate.CopyParked {
-			target := MateCopyTarget{Hostname: rec.alias(), Pool: rec.PoolHostname, Branch: rec.Branch, AcquiredAt: rec.AcquiredAt}
+		if copy.Alias == rec.Alias() && copy.AcquiredAt == rec.AcquiredAt && copy.Branch == rec.Branch && copy.State == mate.CopyParked {
+			target := MateCopyTarget{Hostname: rec.Alias(), Pool: rec.PoolHostname, Branch: rec.Branch, AcquiredAt: rec.AcquiredAt}
 			if err := StoreMateCopyEvent(d.StateDir, mate.StatusFilePath(), target, mate.CopyEvent{Kind: mate.CopyLinkLost}, d.now().UTC(), copy.StateAt); err != nil {
 				fmt.Fprintf(os.Stderr, "[zcp] publish lease wake: %v\n", err)
 			}

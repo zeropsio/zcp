@@ -18,6 +18,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -185,7 +186,7 @@ type DevServerReadFailure string
 func ReadDevServerStatus(ctx context.Context, ssh SSHDeployer, client platform.Client, projectID, stateDir, hostname, root string, lease bool) (<-chan DevServerRead, <-chan DevServerRead) {
 	servers := make(chan DevServerRead, 1)
 	var checkout chan DevServerRead
-	var rec leaseRecord
+	var rec leases.Record
 	if lease {
 		checkout = make(chan DevServerRead, 1)
 		var ok bool
@@ -441,8 +442,8 @@ func ExecuteDevServer(
 
 // executeDevServer is ExecuteDevServer once the target is resolved: rec is
 // the lease Hostname names when isLease.
-func executeDevServer(ctx context.Context, ssh SSHDeployer, client platform.Client, projectID string, p DevServerParams, rec leaseRecord, isLease bool) (*DevServerResult, error) {
-	lease := rec.targetInfo()
+func executeDevServer(ctx context.Context, ssh SSHDeployer, client platform.Client, projectID string, p DevServerParams, rec leases.Record, isLease bool) (*DevServerResult, error) {
+	lease := leaseTargetInfo(rec)
 	if isLease {
 		// A lease is a pool container, not a service: nothing to look up, and
 		// the container is reached by its alias.

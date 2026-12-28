@@ -3,13 +3,10 @@ package workflow
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
-	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -20,6 +17,8 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/state"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -235,7 +234,7 @@ func ComputeEnvelope(
 	}
 	var records []LeaseSnapshot
 	if cfg.leases != nil {
-		records = readLeaseRecordSnapshots(stateDir)
+		records = recordedLeases(stateDir)
 		removeOpenedLeaseStarts(stateDir, cfg.leaseHQ, records)
 	}
 	if cfg.preview != nil {
@@ -292,7 +291,7 @@ const leaseStateRecorded = leaseStateHeld
 // zerops_lease action=status's to list. When the reader cannot answer
 // (the orchestrator answers only inside the project), the records' last known
 // state is reported, marked unverified; an envelope never fails over it.
-// Only the non-secret fields of a record are ever decoded (DP-3). Each lease
+// The records come as leases.Card, without their secret (DP-3). Each lease
 // carries the activity, unsaved work and dev servers of reads
 // (WithLeaseActivity) and no other: a record keeps none of them.
 func readLeases(ctx context.Context, cfg envelopeConfig, records []LeaseSnapshot, metas []*ServiceMeta) *[]LeaseSnapshot {
@@ -371,69 +370,26 @@ func leaseNumber(alias string) int {
 	return n
 }
 
-// leaseAliasRe is the shape of a lease alias (spec-workflows.md §8 DP-1); it
-// keeps a record from naming a path outside the lease directory.
-var leaseAliasRe = regexp.MustCompile(`^[a-z][a-z0-9]{0,39}-[0-9]+$`)
-
-// leaseRecordFields are the non-secret fields of a lease record
-// (.zcp/state/leases/<alias>.json, spec-workflows.md §8 DP-2). The record's
-// lease string is deliberately not a field here: it is never decoded.
-type leaseRecordFields struct {
-	PoolHostname      string               `json:"poolHostname"`
-	ContainerNumber   int64                `json:"containerNumber"`
-	ContainerHostname string               `json:"containerHostname"`
-	Branch            string               `json:"branch"`
-	Repo              string               `json:"repo"`
-	HQ                *hq.RepoRef          `json:"hq"`
-	AcquiredAt        string               `json:"acquiredAt"`
-	Task              string               `json:"task"`
-	Start             *topology.LeaseStart `json:"start"`
-	StartRefused      bool                 `json:"startRefused"`
-}
-
 // RecordedEnvelope is what zcp's own records say of a project Zerops did not
 // describe: the leases, each unverified.
 func RecordedEnvelope(stateDir, projectID string, rt runtime.Info) StateEnvelope {
-	records := readLeaseRecordSnapshots(stateDir)
+	records := recordedLeases(stateDir)
 	return StateEnvelope{Environment: DetectEnvironment(rt), Mate: rt.MateEnabled, Project: ProjectSummary{ID: projectID}, Leases: &records}
 }
 
-// readLeaseRecordSnapshots reads zcp's lease records as unverified "held"
-// snapshots. A record that cannot be read, or whose alias does not match its
-// file name, names no lease and is skipped.
-func readLeaseRecordSnapshots(stateDir string) []LeaseSnapshot {
-	if stateDir == "" {
+// recordedLeases are zcp's lease records as unverified "held" snapshots. A
+// record that tells nothing names no lease and is left out.
+func recordedLeases(stateDir string) []LeaseSnapshot {
+	cards := leases.Cards(state.At(stateDir))
+	if len(cards) == 0 {
 		return nil
 	}
-	dir := filepath.Join(stateDir, "leases")
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	var out []LeaseSnapshot
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
-		if err != nil {
-			continue
-		}
-		var r leaseRecordFields
-		if json.Unmarshal(raw, &r) != nil {
-			continue
-		}
-		alias := r.PoolHostname + "-" + strconv.FormatInt(r.ContainerNumber, 10)
-		if alias+".json" != e.Name() || !leaseAliasRe.MatchString(alias) {
-			continue
-		}
-		if r.StartRefused {
-			r.Start = nil
-		}
+	out := make([]LeaseSnapshot, 0, len(cards))
+	for _, c := range cards {
 		out = append(out, LeaseSnapshot{
-			Alias: alias, Pool: r.PoolHostname, Branch: r.Branch,
-			ContainerHostname: r.ContainerHostname, State: leaseStateRecorded, Unverified: true,
-			AcquiredAt: r.AcquiredAt, Repo: topology.RepoIdentity(r.Repo), HQ: r.HQ, Task: r.Task, Start: r.Start,
+			Alias: c.Alias, Pool: c.Pool, Branch: c.Branch,
+			ContainerHostname: c.ContainerHostname, State: leaseStateRecorded, Unverified: true,
+			AcquiredAt: c.AcquiredAt, Repo: topology.RepoIdentity(c.Repo), HQ: c.HQ, Task: c.Task, Start: c.Start,
 		})
 	}
 	return out

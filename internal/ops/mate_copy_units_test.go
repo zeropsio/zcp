@@ -13,6 +13,7 @@ import (
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -31,7 +32,7 @@ func TestDevServer_DSCopyWake_OnlyALostLinkBecomesUnknown(t *testing.T) {
 			path := filepath.Join(dir, "status.json")
 			t.Setenv("ZCP_MATE_ENABLED", "1")
 			t.Setenv(mate.EnvStatusFile, path)
-			rec := leaseRecord{PoolHostname: "webpool", ContainerNumber: 1, Branch: "feature", Lease: "test", AcquiredAt: "2026-11-27T06:00:00Z"}
+			rec := leases.Record{PoolHostname: "webpool", ContainerNumber: 1, Branch: "feature", Lease: "test", AcquiredAt: "2026-11-27T06:00:00Z"}
 			if err := writeLeaseRecord(dir, rec); err != nil {
 				t.Fatal(err)
 			}
@@ -84,12 +85,12 @@ func TestDevServer_DSCopyWait_StoresTheSupervisorAnswer(t *testing.T) {
 			if tc.lease {
 				reserved := reservedContainer("c1", 1)
 				fixture.swarm.containers = []platform.SwarmContainer{reserved}
-				rec := leaseRecord{PoolHostname: testPoolHost, PoolServiceID: "svc-pool", ContainerNumber: 1,
+				rec := leases.Record{PoolHostname: testPoolHost, PoolServiceID: "svc-pool", ContainerNumber: 1,
 					ContainerID: reserved.ID, ContainerHostname: reserved.Hostname, Lease: testLease, Branch: "feature", AcquiredAt: "2026-11-27T06:59:00Z"}
 				if err := writeLeaseRecord(d.StateDir, rec); err != nil {
 					t.Fatal(err)
 				}
-				target.Hostname, target.Pool, target.Branch, target.AcquiredAt = rec.alias(), rec.PoolHostname, rec.Branch, rec.AcquiredAt
+				target.Hostname, target.Pool, target.Branch, target.AcquiredAt = rec.Alias(), rec.PoolHostname, rec.Branch, rec.AcquiredAt
 			}
 			if err := mate.UpdateStatus(path, func(s *mate.Status) {
 				s.Standup.Error = "kept"
@@ -162,13 +163,13 @@ func TestDevServer_DSCopyBootRecord_NewAndExistingLeasesStartUnknown(t *testing.
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "status.json")
-			rec := leaseRecord{PoolHostname: "webpool", ContainerNumber: 1, Branch: "feature", Lease: "test", AcquiredAt: "2026-11-27T06:00:00Z"}
+			rec := leases.Record{PoolHostname: "webpool", ContainerNumber: 1, Branch: "feature", Lease: "test", AcquiredAt: "2026-11-27T06:00:00Z"}
 			if err := writeLeaseRecord(dir, rec); err != nil {
 				t.Fatal(err)
 			}
 			if tc.previous {
 				if err := mate.UpdateStatus(path, func(s *mate.Status) {
-					s.Copies = &mate.CopyStatus{Leases: []mate.LeaseCopyStatus{{Alias: rec.alias(), Branch: rec.Branch, AcquiredAt: rec.AcquiredAt, State: mate.CopyRunning, StateAt: tc.at.Format(time.RFC3339Nano)}}}
+					s.Copies = &mate.CopyStatus{Leases: []mate.LeaseCopyStatus{{Alias: rec.Alias(), Branch: rec.Branch, AcquiredAt: rec.AcquiredAt, State: mate.CopyRunning, StateAt: tc.at.Format(time.RFC3339Nano)}}}
 				}); err != nil {
 					t.Fatal(err)
 				}
@@ -274,7 +275,7 @@ func TestLease_LPMateAcquire_RecordsTheBranch(t *testing.T) {
 			t.Setenv("ZCP_MATE_ENABLED", "1")
 			t.Setenv(mate.EnvStatusFile, path)
 			synctest.Test(t, func(t *testing.T) {
-				for _, rec := range []leaseRecord{
+				for _, rec := range []leases.Record{
 					{PoolHostname: "webpool", ContainerNumber: 1, Branch: "earlier", Lease: "test-secret-1", AcquiredAt: "2026-11-27T07:00:00Z"},
 					{PoolHostname: "webpool", ContainerNumber: 2, Branch: tc.branch, Lease: "test-secret-2", AcquiredAt: "2026-11-27T07:01:00Z"},
 				} {
@@ -311,7 +312,7 @@ func TestLease_LPMateRelease_DropsOnlyTheReleasedLease(t *testing.T) {
 			t.Setenv("ZCP_MATE_ENABLED", "1")
 			t.Setenv(mate.EnvStatusFile, path)
 			synctest.Test(t, func(t *testing.T) {
-				records := []leaseRecord{
+				records := []leases.Record{
 					{PoolHostname: "webpool", ContainerNumber: 1, ContainerID: "c1", Branch: "merged", Lease: "test-1"},
 					{PoolHostname: "webpool", ContainerNumber: 2, ContainerID: "c2", Branch: "other", Lease: "test-2"},
 				}
@@ -321,7 +322,7 @@ func TestLease_LPMateRelease_DropsOnlyTheReleasedLease(t *testing.T) {
 					}
 				}
 				for _, rec := range records {
-					if rec.alias() == tc.released {
+					if rec.Alias() == tc.released {
 						if _, err := dropLeaseRecord(dir, rec, LeaseStateReleased, "merged"); err != nil {
 							t.Fatal(err)
 						}
@@ -357,7 +358,7 @@ func TestDevServer_DSCopyEvents_OnlyCurrentLeaseAndNewerReportAreApplied(t *test
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "status.json")
-			rec := leaseRecord{PoolHostname: "webpool", ContainerNumber: 1, Branch: "feature", AcquiredAt: "2026-11-27T07:00:00Z"}
+			rec := leases.Record{PoolHostname: "webpool", ContainerNumber: 1, Branch: "feature", AcquiredAt: "2026-11-27T07:00:00Z"}
 			if err := writeLeaseRecord(dir, rec); err != nil {
 				t.Fatal(err)
 			}

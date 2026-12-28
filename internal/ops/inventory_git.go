@@ -113,14 +113,14 @@ type inventoryGitRead struct {
 // worktree in the same repository. The copy carrying the work represents both
 // only while it contains the backing checkout's entire history.
 func (r inventoryGitRead) crewBacking(target inventoryTarget) (backing, lane string) {
-	if target.lease == nil || target.lease.crew() == "" {
+	if target.lease == nil || target.lease.Crew() == "" {
 		return "", ""
 	}
 	for _, copy := range r.checkouts {
 		switch {
 		case copy.path == target.root && copy.branch == target.lease.Branch:
 			backing = copy.head
-		case copy.path == path.Join(target.root, ".crew", target.lease.crew()) && copy.branch == "crew/"+target.lease.crew():
+		case copy.path == path.Join(target.root, ".crew", target.lease.Crew()) && copy.branch == "crew/"+target.lease.Crew():
 			lane = copy.head
 		}
 	}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/testexec"
 )
 
@@ -70,15 +71,13 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 			fx := newLeaseFixture(t)
 			var services []InventoryService
 			if tt.lease {
-				rec := leaseRecord{
+				rec := leases.Record{
 					PoolHostname: testPoolHost, PoolServiceID: "svc-pool", ContainerID: "c-3", ContainerNumber: 3,
 					ContainerHostname: "node-id-3.runtime.devpool.zerops", Lease: testLease, Branch: "feat",
 					HQ: &hq.RepoRef{AppID: app, Repo: "app"},
 				}
 				// Seed the private fixture before the reader or any lease lock exists.
-				if err := writeLeaseRecordLocked(fx.stateDir, rec); err != nil {
-					t.Fatal(err)
-				}
+				seedLeaseRecord(t, fx.stateDir, rec)
 				if !tt.released {
 					fx.swarm.containers = []platform.SwarmContainer{reservedContainer("c-3", 3)}
 				}
@@ -126,7 +125,7 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 				return []byte(strings.Join([]string{"@@ inventory", DevRepoRoot, "feat", head, files, "1", "@@ branches", "feat", head, "1", "1", "@@ done", ""}, "\x00")), nil
 			}}
 			fx.deps.SSH = ssh
-			var before []leaseRecord
+			var before []leases.Record
 			if tt.lease {
 				var err error
 				before, err = readLeaseRecords(fx.stateDir)
@@ -136,11 +135,11 @@ func TestInventory_INRead_ObservesWorkWithoutTakingLeaseLocks(t *testing.T) {
 			}
 			synctest.Test(t, func(t *testing.T) {
 				if tt.lease && !tt.released {
-					unlock, err := lockLeaseRecord(fx.stateDir, alias)
+					held, err := holdLeaseRecord(fx.stateDir, alias)
 					if err != nil {
 						t.Fatal(err)
 					}
-					defer unlock()
+					defer held.Release()
 				}
 				const budget = 3 * time.Second
 				start := time.Now()
@@ -195,13 +194,11 @@ func TestInventory_INAsleep_APlaceAsleepIsUnansweredAndAFailedReadSaysWhy(t *tes
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			fx := newLeaseFixture(t)
-			if err := writeLeaseRecordLocked(fx.stateDir, leaseRecord{
+			seedLeaseRecord(t, fx.stateDir, leases.Record{
 				PoolHostname: testPoolHost, PoolServiceID: "svc-pool", ContainerID: "c-3", ContainerNumber: 3,
 				ContainerHostname: "node-id-3.runtime.devpool.zerops", Lease: testLease, Branch: "feat",
 				HQ: &hq.RepoRef{AppID: "app", Repo: "app"},
-			}); err != nil {
-				t.Fatal(err)
-			}
+			})
 			place := reservedContainer("c-3", 3)
 			place.Status = tt.place
 			fx.swarm.containers = []platform.SwarmContainer{place}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // copyLinksMax is the largest file of pages a copy's checkout read carries;
@@ -88,17 +89,17 @@ func ObserveMateLeaseCheckout(ctx context.Context, ssh SSHDeployer, stateDir, st
 	return true, checkout, err
 }
 
-func observeLeaseCheckout(ctx context.Context, ssh SSHDeployer, stateDir, statusPath string, rec leaseRecord) (*mate.CopyCheckout, error) {
-	checkout, _, err := ReadCopyCheckout(ctx, ssh, rec.alias(), LeaseWorkDir, time.Now())
+func observeLeaseCheckout(ctx context.Context, ssh SSHDeployer, stateDir, statusPath string, rec leases.Record) (*mate.CopyCheckout, error) {
+	checkout, _, err := ReadCopyCheckout(ctx, ssh, rec.Alias(), LeaseWorkDir, time.Now())
 	if err != nil {
 		return nil, fmt.Errorf("observe checkout: %w", err)
 	}
-	unlock, err := lockLeaseRecord(stateDir, rec.alias())
+	held, err := holdLeaseRecord(stateDir, rec.Alias())
 	if err != nil {
 		return &checkout, fmt.Errorf("lock lease observation: %w", err)
 	}
-	defer unlock()
-	now, ok, err := readLeaseRecord(stateDir, rec.alias())
+	defer held.Release()
+	now, ok, err := sayUnreadLease(held.Read())
 	if err != nil {
 		return &checkout, fmt.Errorf("read lease observation: %w", err)
 	}
@@ -111,7 +112,7 @@ func observeLeaseCheckout(ctx context.Context, ssh SSHDeployer, stateDir, status
 		}
 		for i := range s.Copies.Leases {
 			v := &s.Copies.Leases[i]
-			if v.Alias == rec.alias() && v.AcquiredAt == rec.AcquiredAt && v.Branch == rec.Branch && NewerCheckout(v.Checkout, checkout) {
+			if v.Alias == rec.Alias() && v.AcquiredAt == rec.AcquiredAt && v.Branch == rec.Branch && NewerCheckout(v.Checkout, checkout) {
 				v.Checkout = &checkout
 				return
 			}

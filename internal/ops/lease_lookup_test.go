@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // witness: internal/ops/lease_lookup.go | HQ:                r.HQ, → HQ:                nil,
@@ -25,14 +26,14 @@ func TestLeaseTarget_LPHQRepo_KeepsPlacementAcrossAddressChanges(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			dir := t.TempDir()
-			rec := leaseRecord{PoolHostname: "webpool", ContainerNumber: 3, Branch: "work", Repo: row.remote, HQ: row.hq}
+			rec := leases.Record{PoolHostname: "webpool", ContainerNumber: 3, Branch: "work", Repo: row.remote, HQ: row.hq}
 			if err := writeLeaseRecord(dir, rec); err != nil {
 				t.Fatal(err)
 			}
 			if err := MigrateLeasePlacement(t.Context(), dir, row.origin); err != nil {
 				t.Fatal(err)
 			}
-			target, held, err := LeaseTarget(dir, rec.alias())
+			target, held, err := LeaseTarget(dir, rec.Alias())
 			if err != nil || !held || !reflect.DeepEqual(target.HQ, row.want) {
 				t.Errorf("held = %v, HQ = %+v, error = %v, want HQ = %+v", held, target.HQ, err, row.want)
 			}
@@ -43,7 +44,7 @@ func TestLeaseTarget_LPHQRepo_KeepsPlacementAcrossAddressChanges(t *testing.T) {
 func TestLeaseTarget_ResolvesRecordedAliasOnly(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
-	rec := leaseRecord{
+	rec := leases.Record{
 		PoolHostname:      "webpool",
 		PoolServiceID:     "svc-pool",
 		ContainerID:       "c-3",

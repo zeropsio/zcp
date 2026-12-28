@@ -10,6 +10,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // A pool container the orchestrator stops leaves the pool's public routes,
@@ -54,7 +55,7 @@ const leaseRouteWhy = "the platform routes the pool's subdomain to a container s
 // pool's subdomain to the lease's container again, which the orchestrator
 // just started (or which started outside zcp after zcp parked it), and says
 // what it did: "" for a pool that serves no HTTP port.
-func rerouteUnparked(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord) string {
+func rerouteUnparked(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leases.Record) string {
 	if !poolServesHTTP(ctx, d, rp) {
 		return ""
 	}
@@ -116,7 +117,7 @@ func unroutedNote(why string) string {
 // and the branch's next acquire creates a routed one — or a raise of the
 // pool's maximum, the person's call. "" for any other pool, and for one whose
 // containers or limits cannot be read.
-func parkedUnroutedNote(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord) string {
+func parkedUnroutedNote(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leases.Record) string {
 	read, err := d.readPoolWarm(ctx, rp, rec.ContainerID, 1)
 	if err != nil || read.ready > 0 {
 		return ""
@@ -125,7 +126,7 @@ func parkedUnroutedNote(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec 
 	if !full {
 		return ""
 	}
-	alias := rec.alias()
+	alias := rec.Alias()
 	note := fmt.Sprintf("once unparked, its preview answers 502 until the pool's containers change (an acquire that creates a container or a release that removes one): "+
 		"the platform routes a container started again only then, and the pool holds its maximum of %d containers with none free, so the unpark can neither replace a warm container nor create one; "+
 		"if its preview must answer when it runs again, release it instead once its work is pushed (zerops_lease action=release lease=%s) — in a full pool the release removes its container, and the branch's next acquire creates one whose preview is routed",

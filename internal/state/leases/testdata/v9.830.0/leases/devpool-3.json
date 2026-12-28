@@ -1,0 +1,16 @@
+{
+  "poolHostname": "devpool",
+  "poolServiceId": "svc-pool",
+  "containerId": "c-3",
+  "containerNumber": 3,
+  "containerHostname": "node-id-3.runtime.devpool.zerops",
+  "lease": "secret-3",
+  "branch": "refused",
+  "start": {
+    "without": null
+  },
+  "startRefused": true,
+  "acquiredAt": "2026-12-01T10:00:00Z",
+  "caller": true,
+  "takenOverAt": "2026-12-02T10:00:00Z"
+}

@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // localLeasesSSH runs each lease's commands in its own local checkout, the way
@@ -58,7 +59,7 @@ func newSyncClones(t *testing.T) *syncClones {
 	sc := &syncClones{origin: origin, mainSHA: mainSHA, dirs: map[string]string{}}
 	ssh := &localLeasesSSH{hosts: map[string]*localCheckoutSSH{}, unreachable: exitError(t, 255)}
 	gf := newGroupFixture(t)
-	recs := []leaseRecord{
+	recs := []leases.Record{
 		syncRecord(groupHQPool, "svc-hq", 3, syncNewBranch, "2026-10-24T10:00:00Z"),
 		syncRecord(groupWebPool, "svc-web", 7, syncNewBranch, "2026-10-24T10:00:01Z"),
 		syncRecord("apipool", "svc-api", 2, syncNewBranch, "2026-10-24T10:00:02Z"),
@@ -71,13 +72,13 @@ func newSyncClones(t *testing.T) *syncClones {
 			base = mainSHA // the group's base: every member cut from one main commit
 		}
 		if out, err := runCheckoutFrom(t, dir, origin, syncNewBranch, base); err != nil {
-			t.Fatalf("checkout %s: %v\n%s", r.alias(), err, out)
+			t.Fatalf("checkout %s: %v\n%s", r.Alias(), err, out)
 		}
 		if err := writeLeaseRecord(gf.stateDir, r); err != nil {
 			t.Fatal(err)
 		}
-		sc.dirs[r.alias()] = dir
-		ssh.hosts[r.alias()] = &localCheckoutSSH{dir: dir}
+		sc.dirs[r.Alias()] = dir
+		ssh.hosts[r.Alias()] = &localCheckoutSSH{dir: dir}
 	}
 	gf.deps.SSH = ssh
 	sc.deps = gf.deps

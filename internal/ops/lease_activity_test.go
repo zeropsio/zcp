@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -208,7 +209,7 @@ func TestLeaseActivity_PreviewFromSupervisorWhenCapable(t *testing.T) {
 				err = sshFailure(tt.out, exitError(t, tt.exit))
 			}
 			ssh := &ctxSSH{fn: func(context.Context, string, string) ([]byte, error) { return []byte(tt.out), err }}
-			rec := leaseRecord{PoolHostname: testPoolHost, ContainerNumber: 3, AcquiredAt: "2026-10-23T11:00:00Z"}
+			rec := leases.Record{PoolHostname: testPoolHost, ContainerNumber: 3, AcquiredAt: "2026-10-23T11:00:00Z"}
 
 			act, _ := readLeaseActivity(context.Background(), LeaseDeps{SSH: ssh}, rec)
 
@@ -271,7 +272,7 @@ func TestLeaseActivity_OlderSupervisor_PreviewNotObserved(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			ssh := &ctxSSH{fn: func(context.Context, string, string) ([]byte, error) { return []byte(clean + tt.preview), nil }}
-			rec := leaseRecord{PoolHostname: testPoolHost, ContainerNumber: 3, AcquiredAt: "2026-10-23T11:00:00Z"}
+			rec := leases.Record{PoolHostname: testPoolHost, ContainerNumber: 3, AcquiredAt: "2026-10-23T11:00:00Z"}
 
 			act, unsaved := readLeaseActivity(context.Background(), LeaseDeps{SSH: ssh}, rec)
 
@@ -312,7 +313,7 @@ func TestLeaseActivity_NoPreviewServer_ZeroOpen(t *testing.T) {
 			ssh := &ctxSSH{fn: func(context.Context, string, string) ([]byte, error) {
 				return []byte(clean + previewPart(capableVersion, 0, tt.state, 0)), nil
 			}}
-			rec := leaseRecord{PoolHostname: testPoolHost, ContainerNumber: 3, AcquiredAt: "2026-10-23T11:00:00Z"}
+			rec := leases.Record{PoolHostname: testPoolHost, ContainerNumber: 3, AcquiredAt: "2026-10-23T11:00:00Z"}
 
 			act, _ := readLeaseActivity(context.Background(), LeaseDeps{SSH: ssh}, rec)
 
@@ -370,7 +371,7 @@ func TestLeaseActivity_ParsesNewestChange(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			ssh := &ctxSSH{fn: func(context.Context, string, string) ([]byte, error) { return []byte(tt.out), nil }}
-			rec := leaseRecord{PoolHostname: testPoolHost, ContainerNumber: 3, AcquiredAt: "2026-10-23T11:00:00Z"}
+			rec := leases.Record{PoolHostname: testPoolHost, ContainerNumber: 3, AcquiredAt: "2026-10-23T11:00:00Z"}
 
 			act, unsaved := readLeaseActivity(context.Background(), LeaseDeps{SSH: ssh}, rec)
 
@@ -462,7 +463,7 @@ func TestLeaseActivity_ReadFails_SaysWhatFailedAndKeepsWhatItRead(t *testing.T) 
 				}
 				return []byte(tt.out), err
 			}}
-			rec := leaseRecord{PoolHostname: testPoolHost, ContainerNumber: 3, AcquiredAt: "2026-10-23T11:00:00Z"}
+			rec := leases.Record{PoolHostname: testPoolHost, ContainerNumber: 3, AcquiredAt: "2026-10-23T11:00:00Z"}
 
 			act, unsaved := readLeaseActivity(context.Background(), LeaseDeps{SSH: ssh}, rec)
 
@@ -744,7 +745,7 @@ func TestLeaseActivity_ContextGone_SaysCancelled(t *testing.T) {
 		<-ctx.Done()
 		return nil, &platform.SSHExecError{Hostname: host, Err: fmt.Errorf("ssh stopped: %w (signal: killed)", ctx.Err())}
 	}}
-	act, unsaved := readLeaseActivity(ctx, LeaseDeps{SSH: ssh}, leaseRecord{PoolHostname: testPoolHost, ContainerNumber: 3})
+	act, unsaved := readLeaseActivity(ctx, LeaseDeps{SSH: ssh}, leases.Record{PoolHostname: testPoolHost, ContainerNumber: 3})
 	if act == nil || !strings.Contains(act.Note, "cancelled") || strings.Contains(act.Note, "did not finish within") || unsaved != nil {
 		t.Errorf("activity = %+v / %+v, want a cancelled read, nothing read", act, unsaved)
 	}
@@ -767,14 +768,14 @@ const noPreviewServer = `{"format":1,"servers":{"worker":{"status":"running"}}}`
 // c-<number>, acquired at acquired.
 func recordLeaseAt(t *testing.T, stateDir, pool, poolServiceID string, number int64, branch, repo string, acquired time.Time) {
 	t.Helper()
-	rec := leaseRecord{
+	rec := leases.Record{
 		PoolHostname: pool, PoolServiceID: poolServiceID,
 		ContainerID: "c-" + strconv.FormatInt(number, 10), ContainerNumber: number,
 		ContainerHostname: "node-id-" + strconv.FormatInt(number, 10) + ".runtime." + pool + ".zerops",
 		Lease:             testLease, Branch: branch, Repo: topology.CanonicalRepoURL(repo), AcquiredAt: acquired.UTC().Format(time.RFC3339),
 	}
 	if err := writeLeaseRecord(stateDir, rec); err != nil {
-		t.Fatalf("write record %s: %v", rec.alias(), err)
+		t.Fatalf("write record %s: %v", rec.Alias(), err)
 	}
 }
 

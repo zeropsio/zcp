@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // A lease can end outside zcp: released with its lease by someone who read the
@@ -104,7 +105,7 @@ func (d LeaseDeps) readTimeout() time.Duration { return cmp.Or(d.ReadTimeout, le
 
 // renewLease asks the orchestrator, with rec's lease, whether it still holds
 // rec's container, within the read budget.
-func (d LeaseDeps) renewLease(ctx context.Context, rp *resolvedPool, rec leaseRecord) (platform.SwarmContainer, error) {
+func (d LeaseDeps) renewLease(ctx context.Context, rp *resolvedPool, rec leases.Record) (platform.SwarmContainer, error) {
 	ctx, cancel := context.WithTimeout(ctx, d.readTimeout())
 	defer cancel()
 	return rp.api.Renew(ctx, rec.ContainerID, rec.Lease)
@@ -174,7 +175,7 @@ func renewedOwnership(c platform.SwarmContainer, err error, other reservedNow) (
 // and a lease it no longer holds is told apart — free or another holder's —
 // by a read of the container by id. A pool or an orchestrator zcp cannot ask
 // is unverified, carrying the error to refuse with.
-func readLeaseOwnership(ctx context.Context, d LeaseDeps, rec leaseRecord) leaseVerdict {
+func readLeaseOwnership(ctx context.Context, d LeaseDeps, rec leases.Record) leaseVerdict {
 	rp, gone, err := recordPool(ctx, d, rec)
 	switch {
 	case gone != "":
@@ -192,7 +193,7 @@ func readLeaseOwnership(ctx context.Context, d LeaseDeps, rec leaseRecord) lease
 // deleted (DP-20). gone says why the pool holds nothing of the lease (gone,
 // being deleted, re-created since the lease was taken); err why zcp cannot
 // tell — the read by id's own failure when the search missed.
-func recordPool(ctx context.Context, d LeaseDeps, rec leaseRecord) (rp *resolvedPool, gone string, err error) {
+func recordPool(ctx context.Context, d LeaseDeps, rec leases.Record) (rp *resolvedPool, gone string, err error) {
 	rp, err = resolvePool(ctx, d, rec.PoolHostname)
 	if err != nil {
 		var pe *platform.PlatformError
@@ -202,7 +203,7 @@ func recordPool(ctx context.Context, d LeaseDeps, rec leaseRecord) (rp *resolved
 			}
 			return nil, "", err
 		}
-		if rp, gone, err = poolOfRecords(ctx, d, []leaseRecord{rec}); rp == nil {
+		if rp, gone, err = poolOfRecords(ctx, d, []leases.Record{rec}); rp == nil {
 			return nil, gone, err
 		}
 	}
@@ -219,7 +220,7 @@ func recordPool(ctx context.Context, d LeaseDeps, rec leaseRecord) (rp *resolved
 // search missed their pool: the first still there (rp), why none is (gone),
 // or a read that failed otherwise and leaves it untold (err, the read's own
 // failure — never the search's "no such service").
-func poolOfRecords(ctx context.Context, d LeaseDeps, records []leaseRecord) (rp *resolvedPool, gone string, err error) {
+func poolOfRecords(ctx context.Context, d LeaseDeps, records []leases.Record) (rp *resolvedPool, gone string, err error) {
 	gone = "the pool service no longer exists"
 	seen := map[string]bool{}
 	for _, r := range records {
@@ -256,7 +257,7 @@ func poolOfRecords(ctx context.Context, d LeaseDeps, records []leaseRecord) (rp 
 // rec's lease, an orchestrator that cannot be reached followed by a read of
 // the pool by id (DP-20), and a lease the orchestrator holds no reservation
 // of told apart — free or another holder's — by a read of the container.
-func renewOwnership(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord) leaseVerdict {
+func renewOwnership(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leases.Record) leaseVerdict {
 	c, err := d.renewLease(ctx, rp, rec)
 	var se *platform.SwarmError
 	if err != nil && !errors.As(err, &se) {
@@ -273,7 +274,7 @@ func renewOwnership(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leas
 	own, why := renewedOwnership(c, err, other)
 	v := leaseVerdict{own: own, why: why, rp: rp, container: c}
 	if own == leaseUnverified {
-		v.err = leaseOrchestratorError(ctx, d, rp, "check "+rec.alias()+"'s container", err)
+		v.err = leaseOrchestratorError(ctx, d, rp, "check "+rec.Alias()+"'s container", err)
 		if err == nil {
 			v.err = errors.New(why)
 		}
@@ -314,7 +315,7 @@ func leaseEnded(err error) (why string, ok bool) {
 // container maybe another holder's — nothing more is sent to it, mounted or
 // written (heldByOtherUnverifiedRefusal); one that gives the container to the
 // lease makes the refusal an orchestrator failure like any other.
-func heldByOtherAsked(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord, err error) (v leaseVerdict, held bool) {
+func heldByOtherAsked(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leases.Record, err error) (v leaseVerdict, held bool) {
 	if !isHeldByOther(err) {
 		return leaseVerdict{}, false
 	}
@@ -343,7 +344,7 @@ func lostDropNote(why string) string {
 // names another lease by now — a zcp sharing the state directory took the
 // container again — is that lease's, with its mount and stanza: all left
 // alone (dropLeaseRecord).
-func dropLostLease(ctx context.Context, d LeaseDeps, rec leaseRecord, why string) (LeaseView, error) {
+func dropLostLease(ctx context.Context, d LeaseDeps, rec leases.Record, why string) (LeaseView, error) {
 	if leaseRecordReplaced(d.StateDir, rec) {
 		return dropLeaseRecord(d.StateDir, rec, LeaseStateLost, lostDropNote(why))
 	}
@@ -388,14 +389,14 @@ func unverifiedRefusal(msg string, v leaseVerdict) error {
 
 // lostLeaseNote is what a member of a sync or a rewire zcp no longer holds
 // says, with the release that drops its record.
-func lostLeaseNote(r leaseRecord, why, what string) string {
-	return fmt.Sprintf("%s's lease is lost (%s), so zcp %s; %s drops its record", r.alias(), why, what, r.releaseCall())
+func lostLeaseNote(r leases.Record, why, what string) string {
+	return fmt.Sprintf("%s's lease is lost (%s), so zcp %s; %s drops its record", r.Alias(), why, what, recordReleaseCall(r))
 }
 
 // siblingsMayBeWired names, for a lease dropped outside a release, the other
 // leases of its branch that may still run wired to its container (DP-26);
 // "" when it has none.
-func siblingsMayBeWired(stateDir string, rec leaseRecord) string {
+func siblingsMayBeWired(stateDir string, rec leases.Record) string {
 	siblings, err := siblingRecords(stateDir, rec)
 	if err != nil {
 		return fmt.Sprintf("zcp could not read the branch's other leases (%v), so it cannot tell which may still run wired to its container: zerops_lease action=status names any stale wiring once they read", err)
@@ -410,9 +411,9 @@ func siblingsMayBeWired(stateDir string, rec leaseRecord) string {
 // is listed reserved (or being stopped or started) and that one of own (by
 // container id) records, and answers its ownership by container id. A
 // container listed otherwise is no lease's: it is left out.
-func reservedOwnership(ctx context.Context, d LeaseDeps, rp *resolvedPool, own map[string]leaseRecord, containers []platform.SwarmContainer) map[string]leaseOwnership {
+func reservedOwnership(ctx context.Context, d LeaseDeps, rp *resolvedPool, own map[string]leases.Record, containers []platform.SwarmContainer) map[string]leaseOwnership {
 	type ask struct {
-		rec leaseRecord
+		rec leases.Record
 		own leaseOwnership
 	}
 	var asks []*ask

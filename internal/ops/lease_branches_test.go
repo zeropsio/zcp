@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // TestLeaseBranches_EveryRecordWithItsRepositoryAndBranch: what a change's
@@ -15,7 +17,7 @@ func TestLeaseBranches_EveryRecordWithItsRepositoryAndBranch(t *testing.T) {
 	stateDir := t.TempDir()
 	write := func(pool string, n int64, repo, branch string) {
 		t.Helper()
-		rec := leaseRecord{
+		rec := leases.Record{
 			PoolHostname: pool, PoolServiceID: "svc-" + pool, ContainerID: fmt.Sprintf("c-%s-%d", pool, n), ContainerNumber: n,
 			ContainerHostname: fmt.Sprintf("node-id-%d.runtime.%s.zerops", n, pool), Lease: testLease, Branch: branch, Repo: repo,
 			AcquiredAt: "2026-10-25T10:00:00Z",

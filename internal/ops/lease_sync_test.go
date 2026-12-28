@@ -21,6 +21,7 @@ import (
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 const (
@@ -34,8 +35,8 @@ const (
 )
 
 // syncRecord is a lease record of the sync tests' repository.
-func syncRecord(pool, svcID string, number int64, branch, acquiredAt string) leaseRecord {
-	return leaseRecord{
+func syncRecord(pool, svcID string, number int64, branch, acquiredAt string) leases.Record {
+	return leases.Record{
 		PoolHostname: pool, PoolServiceID: svcID, ContainerID: "c-" + pool, ContainerNumber: number,
 		ContainerHostname: nodeHostnameOf(pool, number), Lease: pool + "-lease-0123456789abcdef",
 		Branch: branch, Repo: syncRepo, AcquiredAt: acquiredAt,
@@ -162,12 +163,12 @@ func syncMemberFastForwarded(from, to string) string {
 
 // newSyncFixture holds two leases of syncBranch: hqpool-3, acquired first, and
 // webpool-7; extra records join them.
-func newSyncFixture(t *testing.T, branch string, extra ...leaseRecord) (*groupFixture, *syncRemote) {
+func newSyncFixture(t *testing.T, branch string, extra ...leases.Record) (*groupFixture, *syncRemote) {
 	t.Helper()
 	gf := newGroupFixture(t)
 	remote := &syncRemote{dirty: map[string]string{}, member: map[string]syncAnswer{}, members: map[string][]syncAnswer{}, devsup: map[string]string{}}
 	gf.deps.SSH = remote
-	recs := append([]leaseRecord{
+	recs := append([]leases.Record{
 		syncRecord(groupHQPool, "svc-hq", 3, branch, "2026-10-24T10:00:00Z"),
 		syncRecord(groupWebPool, "svc-web", 7, branch, "2026-10-24T10:00:01Z"),
 	}, extra...)
@@ -184,7 +185,7 @@ func newSyncFixture(t *testing.T, branch string, extra ...leaseRecord) (*groupFi
 // reserved by the record's lease — a sync reads whose each container is
 // before it reaches it over ssh (DP-2). A pool the group fixture lacks gets a
 // service and an orchestrator of its own.
-func holdSyncLeases(t *testing.T, gf *groupFixture, recs []leaseRecord) {
+func holdSyncLeases(t *testing.T, gf *groupFixture, recs []leases.Record) {
 	t.Helper()
 	mock, ok := gf.deps.Client.(*platform.Mock)
 	if !ok {

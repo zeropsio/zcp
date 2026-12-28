@@ -18,7 +18,7 @@ func LeaseBranches(stateDir string) ([]LeaseTargetInfo, error) {
 	}
 	out := make([]LeaseTargetInfo, 0, len(records))
 	for _, r := range records {
-		info := r.targetInfo()
+		info := leaseTargetInfo(r)
 		info.Repo, info.Branch = recordRepo(r), recordBranch(r)
 		out = append(out, info)
 	}

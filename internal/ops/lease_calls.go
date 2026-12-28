@@ -3,6 +3,8 @@ package ops
 import (
 	"fmt"
 	"slices"
+
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // RecordDraftCalls keeps, on each lease of app's Draft on branch, the parts
@@ -20,22 +22,22 @@ func RecordDraftCalls(stateDir, app, branch string, calls map[string][]string) e
 			continue
 		}
 		if err := recordLeaseCalls(stateDir, rec, calls[rec.PoolHostname]); err != nil {
-			return fmt.Errorf("record %s's calls: %w", rec.alias(), err)
+			return fmt.Errorf("record %s's calls: %w", rec.Alias(), err)
 		}
 	}
 	return nil
 }
 
-func recordLeaseCalls(stateDir string, rec leaseRecord, calls []string) error {
-	unlock, err := lockLeaseRecord(stateDir, rec.alias())
+func recordLeaseCalls(stateDir string, rec leases.Record, calls []string) error {
+	held, err := holdLeaseRecord(stateDir, rec.Alias())
 	if err != nil {
 		return err
 	}
-	defer unlock()
-	current, found, kept := leaseRecordToKeep(stateDir, rec)
+	defer held.Release()
+	current, found, kept := leaseRecordToKeep(rec, held.Read)
 	if kept != "" || !found {
 		return nil
 	}
 	current.Calls = slices.Clone(calls)
-	return writeLeaseRecordLocked(stateDir, current)
+	return writeHeldLeaseRecord(stateDir, held, current)
 }

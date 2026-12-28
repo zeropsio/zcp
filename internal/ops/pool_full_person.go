@@ -10,6 +10,7 @@ import (
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -171,7 +172,7 @@ func (u poolUsage) personPlaces(pool string) []string {
 		if c.LockState == swarmLockDeleting {
 			state = "being removed: try again in about half a minute"
 		}
-		places = append(places, leaseAlias(pool, c.Number)+" ("+state+")")
+		places = append(places, leases.Alias(pool, c.Number)+" ("+state+")")
 	}
 	return places
 }
@@ -183,7 +184,7 @@ func (u poolUsage) nameWork(v LeaseView) string {
 // Use the last report from HQ only to name records for its own application.
 // The pool observation and the release guard own reservation and work facts.
 // A record HQ's read cannot name keeps its branch as its name.
-func poolWorkNames(d LeaseDeps, records []leaseRecord) map[string]string {
+func poolWorkNames(d LeaseDeps, records []leases.Record) map[string]string {
 	if d.StartSource.State == nil || len(records) == 0 {
 		return nil
 	}
@@ -191,8 +192,8 @@ func poolWorkNames(d LeaseDeps, records []leaseRecord) map[string]string {
 	app, appErr := read.App()
 	out := make(map[string]string, len(records))
 	for _, r := range records {
-		if crew := r.crew(); crew != "" {
-			out[r.alias()] = crew + "'s crew copy"
+		if crew := r.Crew(); crew != "" {
+			out[r.Alias()] = crew + "'s crew copy"
 			continue
 		}
 		if r.HQ == nil || appErr != nil || app == nil || *app != r.HQ.AppID {
@@ -207,7 +208,7 @@ func poolWorkNames(d LeaseDeps, records []leaseRecord) map[string]string {
 			if change.Title != "" {
 				name += " “" + change.Title + "”"
 			}
-			out[r.alias()] = name
+			out[r.Alias()] = name
 		}
 	}
 	return out

@@ -20,6 +20,8 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/state"
+	"github.com/zeropsio/zcp/internal/state/leases"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
@@ -446,11 +448,6 @@ const leaseTokenAliasKey = "LEASE_TOKEN"
 // (`${name}`): a reference the platform did not resolve. It is never a token.
 var unresolvedReference = regexp.MustCompile(`^\$\{[A-Za-z0-9_]+\}$`)
 
-// leaseAlias is the alias a lease is addressed by: <pool>-<container number>.
-func leaseAlias(pool string, number int64) string {
-	return pool + "-" + strconv.FormatInt(number, 10)
-}
-
 // orchestratorURL is where a pool's orchestrator answers (in-project network
 // only).
 func orchestratorURL(pool string) string {
@@ -674,7 +671,7 @@ func LeaseStatus(ctx context.Context, d LeaseDeps, pool string) (LeaseStatusView
 	if err != nil {
 		return LeaseStatusView{}, err
 	}
-	byPool := map[string][]leaseRecord{}
+	byPool := map[string][]leases.Record{}
 	for _, r := range records {
 		byPool[r.PoolHostname] = append(byPool[r.PoolHostname], r)
 	}
@@ -738,12 +735,12 @@ func LeaseStatus(ctx context.Context, d LeaseDeps, pool string) (LeaseStatusView
 // read (note says why): unverified, but for a record taken on the pool before
 // it was re-created — the listed pool has another service id — which is lost,
 // since the new pool holds nothing of it (DP-2, DP-20).
-func unreadPoolViews(services []platform.ServiceStack, pool string, records []leaseRecord, note string) []LeaseView {
+func unreadPoolViews(services []platform.ServiceStack, pool string, records []leases.Record, note string) []LeaseView {
 	svc, err := FindService(services, pool)
 	if err != nil {
 		return unverifiedViews(records, note)
 	}
-	var current, recreated []leaseRecord
+	var current, recreated []leases.Record
 	for _, r := range records {
 		if r.PoolServiceID != svc.ID {
 			recreated = append(recreated, r)
@@ -757,7 +754,7 @@ func unreadPoolViews(services []platform.ServiceStack, pool string, records []le
 // listPoolLeases reconciles one pool's records against its orchestrator,
 // the pool resolved through resolve. explicit: the caller named the pool, so
 // an unknown pool is an error unless records for it remain to be reported.
-func listPoolLeases(ctx context.Context, d LeaseDeps, resolve poolResolver, pool string, records []leaseRecord, explicit bool) ([]LeaseView, error) {
+func listPoolLeases(ctx context.Context, d LeaseDeps, resolve poolResolver, pool string, records []leases.Record, explicit bool) ([]LeaseView, error) {
 	rp, err := resolve(ctx, pool)
 	if err != nil {
 		var pe *platform.PlatformError
@@ -808,7 +805,7 @@ func listPoolLeases(ctx context.Context, d LeaseDeps, resolve poolResolver, pool
 	// holds no reservation of apart, free or another holder's. A lease taken
 	// on a pool since re-created is lost without asking.
 	type entry struct {
-		rec       leaseRecord
+		rec       leases.Record
 		own       leaseOwnership
 		why       string
 		other     reservedNow
@@ -849,8 +846,8 @@ func listPoolLeases(ctx context.Context, d LeaseDeps, resolve poolResolver, pool
 			// gone on purpose (DP-28).
 			v = parkedView(r, c)
 		} else {
-			v = r.view(LeaseStateHeld)
-			if gap := d.Host.gap(ctx, r.alias()); gap != "" {
+			v = leaseView(r, LeaseStateHeld)
+			if gap := d.Host.gap(ctx, r.Alias()); gap != "" {
 				v.State = LeaseStateUnmounted
 				v.Note = gap
 			}
@@ -867,12 +864,12 @@ func listPoolLeases(ctx context.Context, d LeaseDeps, resolve poolResolver, pool
 		if !leasedContainer(c) {
 			continue
 		}
-		if slices.ContainsFunc(records, func(place leaseRecord) bool {
+		if slices.ContainsFunc(records, func(place leases.Record) bool {
 			return place.PoolServiceID == rp.svc.ID && place.ContainerID == c.ID
 		}) {
 			continue // The working-copy record was reconciled above.
 		}
-		views = append(views, LeaseView{Alias: leaseAlias(rp.svc.Name, c.Number), Pool: pool, ContainerHostname: c.Hostname,
+		views = append(views, LeaseView{Alias: leases.Alias(rp.svc.Name, c.Number), Pool: pool, ContainerHostname: c.Hostname,
 			State: LeaseStateUnknownHolder,
 			Note:  "reserved on the pool but zcp holds no lease for it; zcp never re-leases it, and hands one it reserved without recording back at the next acquire on this pool once the orchestrator recognises the key zcp kept for it, until then only a pool admin can release it"})
 	}
@@ -887,7 +884,7 @@ func listPoolLeases(ctx context.Context, d LeaseDeps, resolve poolResolver, pool
 // read by id (the search lags), and a record taken on a pool since
 // re-created. known is false — the listing's failure stands — while a record
 // remains that only the orchestrator can decide.
-func unlistedLosses(ctx context.Context, d LeaseDeps, rp *resolvedPool, records []leaseRecord, listErr error) (views []LeaseView, known bool) {
+func unlistedLosses(ctx context.Context, d LeaseDeps, rp *resolvedPool, records []leases.Record, listErr error) (views []LeaseView, known bool) {
 	if len(records) == 0 {
 		return nil, false
 	}
@@ -896,7 +893,7 @@ func unlistedLosses(ctx context.Context, d LeaseDeps, rp *resolvedPool, records 
 	if state := poolDeletionState(rp.svc.Status); state != "" {
 		gone = fmt.Sprintf("the pool service %s (status %s)", state, rp.svc.Status)
 	} else if !errors.As(listErr, &se) {
-		gone = leasePoolGoneWhy(ctx, d, leaseRecord{PoolServiceID: rp.svc.ID})
+		gone = leasePoolGoneWhy(ctx, d, leases.Record{PoolServiceID: rp.svc.ID})
 	}
 	views = make([]LeaseView, 0, len(records))
 	for _, r := range records {
@@ -916,14 +913,14 @@ func unlistedLosses(ctx context.Context, d LeaseDeps, rp *resolvedPool, records 
 // leaseLockReserved is the orchestrator's lockState of a held container.
 const leaseLockReserved = "reserved"
 
-func lostView(r leaseRecord, why string) LeaseView {
-	v := r.view(LeaseStateLost)
+func lostView(r leases.Record, why string) LeaseView {
+	v := leaseView(r, LeaseStateLost)
 	v.AcquiredAt = r.AcquiredAt
-	v.Note = why + "; zcp does not re-lease it. " + r.releaseCall() + " drops the record"
+	v.Note = why + "; zcp does not re-lease it. " + recordReleaseCall(r) + " drops the record"
 	return v
 }
 
-func lostViews(records []leaseRecord, why string) []LeaseView {
+func lostViews(records []leases.Record, why string) []LeaseView {
 	views := make([]LeaseView, 0, len(records))
 	for _, r := range records {
 		views = append(views, lostView(r, why))
@@ -1018,67 +1015,10 @@ func swarmSuggestion(se *platform.SwarmError) string {
 	return ""
 }
 
-// leaseRecord is zcp's own record of a lease it holds
-// (.zcp/state/leases/<alias>.json, mode 0600). The orchestrator is the truth
-// for the lease; the record carries the secret and what zcp needs to find its
-// own leases again, and nothing that changes while the lease is held: whether
-// it is parked is the orchestrator's (parkedContainer), whether its checkout
-// finished the container's (leaseCheckoutState), its dev servers its
-// supervisor's. Its identity fields — the container's hostname and stable
-// number, the base a branch was cut from, acquiredAt, the pool's service id —
-// are kept because they never change for the lease and the orchestrator
-// cannot give them back. An older record's other fields (parked,
-// checkoutPending, notAnswering, devServers) are ignored when decoded and
-// never written again. It is never a ServiceMeta.
-type leaseRecord struct {
-	HolderID string `json:"holderId,omitempty"`
-	// Only the reservation that created this record or the matching id release
-	// may remove it. A record loaded by park or unpark retains a platform loss.
-	canDrop           bool
-	PoolHostname      string `json:"poolHostname"`
-	PoolServiceID     string `json:"poolServiceId"`
-	ContainerID       string `json:"containerId"`
-	ContainerNumber   int64  `json:"containerNumber"`
-	ContainerHostname string `json:"containerHostname"`
-	// AppVersionID is the pool version the container was created from, ""
-	// in an older record.
-	AppVersionID string               `json:"appVersionId,omitempty"`
-	Lease        string               `json:"lease"`
-	Branch       string               `json:"branch,omitempty"`
-	Repo         string               `json:"repo,omitempty"` // the repository's identity (topology.CanonicalRepoURL), never cloned from nor a credential; "" in an older record
-	HQ           *hq.RepoRef          `json:"hq,omitempty"`
-	Task         string               `json:"task,omitempty"`
-	Start        *topology.LeaseStart `json:"start,omitempty"`
-	StartHead    string               `json:"startHead,omitempty"`
-	StartRefused bool                 `json:"startRefused,omitempty"`
-	Combine      []leaseStartHead     `json:"combine,omitempty"`
-	// Base is the main commit the branch was cut from when it was new to
-	// origin, so a lease joining its group later is cut from it too (DP-17);
-	// "" when the branch was tracked from origin, or in an older record.
-	Base       string `json:"base,omitempty"`
-	AcquiredAt string `json:"acquiredAt"`
-	// StableNumber is the container's ZEROPS_StableNumber as its checkout
-	// read it in the container: the lease's preview port is previewPortBase +
-	// it, so a sibling's preview URL is built from it (DP-31).
-	// The platform reuses the slot after deletions, so it can differ from
-	// the container number; 0 when the session had none, or in an older
-	// record.
-	StableNumber int `json:"stableNumber,omitempty"`
-	// Caller: zcp took the lease for a Draft's caller (DP-44); an agent's
-	// acquire of its key takes it over, at TakenOverAt (RFC 3339, UTC).
-	Caller      bool   `json:"caller,omitempty"`
-	TakenOverAt string `json:"takenOverAt,omitempty"`
-	// Calls are the parts of its Draft's affected set its part's values
-	// point at, as the Draft's last pass read them (RecordDraftCalls).
-	Calls []string `json:"calls,omitempty"`
-}
-
-func (r leaseRecord) alias() string { return leaseAlias(r.PoolHostname, r.ContainerNumber) }
-
-// view is the record as the agent sees it: never the lease.
-func (r leaseRecord) view(state string) LeaseView {
+// leaseView is the record as the agent sees it: never the lease.
+func leaseView(r leases.Record, state string) LeaseView {
 	return LeaseView{
-		HolderID: r.HolderID, Alias: r.alias(), Pool: r.PoolHostname, ContainerHostname: r.ContainerHostname,
+		HolderID: r.HolderID, Alias: r.Alias(), Pool: r.PoolHostname, ContainerHostname: r.ContainerHostname,
 		Branch: r.Branch, Repo: topology.RepoIdentity(r.Repo), HQ: r.HQ, Task: r.Task, State: state, AcquiredAt: r.AcquiredAt, Start: r.Start, Caller: r.Caller,
 	}
 }
@@ -1090,166 +1030,90 @@ func isLeaseAliasShape(alias string) bool { return platform.ValidateLeaseAlias(a
 
 func leaseDir(stateDir string) string { return filepath.Join(stateDir, "leases") }
 
-// leaseRecordLockWait bounds the wait for an alias's record lock: whoever holds
-// it only reads, writes or removes one small file under it.
-const leaseRecordLockWait = 10 * time.Second
-
-// leaseRecordLockPath is the lock of the record at alias, beside the per-key
-// acquire locks (a record is replaced by rename and cannot carry it).
-func leaseRecordLockPath(stateDir, alias string) string {
-	return filepath.Join(stateDir, leaseLocksDir, "record-"+alias+".lock")
+// holdLeaseRecord holds the record of alias: every write and removal of it goes
+// through the hold, and so does every read of it that decides one, so another
+// process's write never lands between zcp's read and its removal (DP-2).
+func holdLeaseRecord(stateDir, alias string) (*leases.Held, error) {
+	return leases.Hold(state.At(stateDir), alias)
 }
 
-// lockLeaseRecord takes the record lock of alias (a flock, across this
-// process's calls and every zcp process sharing the state directory). Every
-// write of the record holds it, and so does every read of it that decides a
-// removal or a rewrite, so another process's write never lands between zcp's
-// read and its removal (DP-2). Nothing but the record's own file is read or
-// written under it. The caller MUST call the returned release function.
-func lockLeaseRecord(stateDir, alias string) (func(), error) {
-	if stateDir == "" {
-		return nil, errors.New("no state directory")
-	}
-	if !isLeaseAliasShape(alias) {
-		return nil, fmt.Errorf("alias %q is not <pool>-<number>", alias)
-	}
-	if err := os.MkdirAll(filepath.Join(stateDir, leaseLocksDir), 0o700); err != nil {
-		return nil, fmt.Errorf("create lease lock directory: %w", err)
-	}
-	unlock, err := lockLeaseFileWithin(leaseRecordLockPath(stateDir, alias), leaseRecordLockWait)
-	if err != nil {
-		return nil, fmt.Errorf("lock the record of %s: %w", alias, err)
-	}
-	return unlock, nil
-}
-
-// writeLeaseRecord writes the record atomically with mode 0600, under its
-// alias's record lock.
-func writeLeaseRecord(stateDir string, rec leaseRecord) error {
-	unlock, err := lockLeaseRecord(stateDir, rec.alias())
+// writeLeaseRecord writes a record of the agent's own lease: never over one the
+// Mate holds.
+func writeLeaseRecord(stateDir string, rec leases.Record) error {
+	held, err := holdLeaseRecord(stateDir, rec.Alias())
 	if err != nil {
 		return err
 	}
-	defer unlock()
-	current, found, err := readLeaseRecord(stateDir, rec.alias())
+	defer held.Release()
+	current, found, err := sayUnreadLease(held.Read())
 	if err != nil {
 		return err
 	}
 	if found && current.HolderID != "" {
-		return mateHeldRefusal(rec.alias())
+		return mateHeldRefusal(rec.Alias())
 	}
-	return writeLeaseRecordLocked(stateDir, rec)
+	return writeHeldLeaseRecord(stateDir, held, rec)
 }
 
 // rewriteLeaseRecord writes rec over its own record — only while the record
-// at its alias still names rec's lease and container (DP-2), checked and
-// written under the alias's record lock. kept says why it was not written:
-// the alias names another lease by now, or its record is gone (a release
-// elsewhere dropped it) or unreadable.
-func rewriteLeaseRecord(stateDir string, rec leaseRecord) (kept string, err error) {
-	unlock, err := lockLeaseRecord(stateDir, rec.alias())
+// at its alias still names rec's lease and container (DP-2). kept says why it
+// was not written: the alias names another lease by now, or its record is gone
+// (a release elsewhere dropped it) or unreadable.
+func rewriteLeaseRecord(stateDir string, rec leases.Record) (kept string, err error) {
+	held, err := holdLeaseRecord(stateDir, rec.Alias())
 	if err != nil {
 		return "", err
 	}
-	defer unlock()
-	current, found, kept := leaseRecordToKeep(stateDir, rec)
+	defer held.Release()
+	current, found, kept := leaseRecordToKeep(rec, held.Read)
 	if kept != "" {
 		return kept, nil
 	}
 	if !found {
-		return rec.alias() + "'s record is gone — a release elsewhere dropped it — so zcp did not write it again", nil
+		return rec.Alias() + "'s record is gone — a release elsewhere dropped it — so zcp did not write it again", nil
 	}
 	rec.Task = current.Task
 	rec.HQ = current.HQ
 	rec.Calls = current.Calls
-	return "", writeLeaseRecordLocked(stateDir, rec)
+	return "", writeHeldLeaseRecord(stateDir, held, rec)
 }
 
-// writeLeaseRecordLocked is writeLeaseRecord once the caller holds the
-// alias's record lock.
-func writeLeaseRecordLocked(stateDir string, rec leaseRecord) error {
-	if stateDir == "" {
-		return errors.New("no state directory")
-	}
-	if !isLeaseAliasShape(rec.alias()) {
-		return fmt.Errorf("alias %q is not <pool>-<number>", rec.alias())
-	}
-	dir := leaseDir(stateDir)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("create %s: %w", dir, err)
-	}
-	data, err := json.MarshalIndent(rec, "", "  ")
-	if err != nil {
-		return fmt.Errorf("marshal: %w", err)
-	}
-	tmp, err := os.CreateTemp(dir, ".lease-*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temp: %w", err)
-	}
-	defer os.Remove(tmp.Name()) // best effort: already gone after a successful rename
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("chmod: %w", err)
-	}
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close: %w", err)
-	}
-	if err := os.Rename(tmp.Name(), filepath.Join(dir, rec.alias()+".json")); err != nil {
-		return fmt.Errorf("rename: %w", err)
+// writeHeldLeaseRecord writes the record and tells the Mate of it before the
+// next holder can write.
+func writeHeldLeaseRecord(stateDir string, held *leases.Held, rec leases.Record) error {
+	if err := held.Write(rec); err != nil {
+		return err
 	}
 	publishMateLeases(stateDir, "record")
 	return nil
 }
 
-// readLeaseRecords reads every lease record. One dropped between the listing
-// and its read is gone; any other record that cannot be read or parsed, or
-// whose name is not its own alias, is an error naming the file (failedRead):
-// the record holds the only copy of its lease, so it is never skipped.
-func readLeaseRecords(stateDir string) ([]leaseRecord, error) {
-	if stateDir == "" {
-		return nil, nil
-	}
-	entries, err := os.ReadDir(leaseDir(stateDir))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
+// readLeaseRecords reads every lease record, or none: a record that tells
+// nothing holds the only copy of its lease, so it is an error, never skipped.
+func readLeaseRecords(stateDir string) ([]leases.Record, error) {
+	list, err := leases.All(state.At(stateDir))
 	if err != nil {
-		return nil, fmt.Errorf("read lease records: %w", err)
+		return nil, err
 	}
-	var out []leaseRecord
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		path := filepath.Join(leaseDir(stateDir), e.Name())
-		raw, err := os.ReadFile(path)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		var r leaseRecord
-		if err == nil {
-			err = json.Unmarshal(raw, &r)
-		}
-		if err == nil && (r.alias()+".json" != e.Name() || !isLeaseAliasShape(r.alias())) {
-			err = recordsAnotherLease(r)
-		}
-		if err != nil {
-			return nil, unreadLeaseRecord(stateDir, path, err)
-		}
-		out = append(out, r)
+	if len(list.Unread) > 0 {
+		return nil, unreadLeaseRecord(list.Unread[0])
 	}
-	return out, nil
+	return list.Records, nil
 }
 
-// unreadLeaseRecord is the failed read of the lease record at path. No answer
-// tells the reader to delete the file: it may hold the only copy of the lease.
-func unreadLeaseRecord(stateDir, path string, err error) error {
-	return failedRead("zcp could not read the lease record "+path, err,
-		"It may hold the only copy of a lease, so zcp neither skips nor removes it: repair it, or move it out of "+leaseDir(stateDir)+" once no lease of yours is recorded there (zerops_lease action=status lists the leases after that)")
+// unreadLeaseRecord is the failed read of a lease record. No answer tells the
+// reader to delete the file: it may hold the only copy of the lease.
+func unreadLeaseRecord(unread *leases.UnreadError) error {
+	return failedRead("zcp could not read the lease record "+unread.Path, unread.Err,
+		"It may hold the only copy of a lease, so zcp neither skips nor removes it: repair it, or move it out of "+unread.Folder+" once no lease of yours is recorded there (zerops_lease action=status lists the leases after that)")
+}
+
+// sayUnreadLease is a read of one record whose failure says what to do.
+func sayUnreadLease(rec leases.Record, found bool, err error) (leases.Record, bool, error) {
+	if unread := (*leases.UnreadError)(nil); errors.As(err, &unread) {
+		err = unreadLeaseRecord(unread)
+	}
+	return rec, found, err
 }
 
 // LeaseReleaseChange releases the lease addressed by alias and removes its
@@ -1327,11 +1191,11 @@ func LeaseReleaseCaller(ctx context.Context, d LeaseDeps, alias, acquiredAt stri
 
 const mateLeaseReleaseCall = "zcp lease release --lease-id <id> --json"
 
-func (r leaseRecord) releaseCall() string {
+func recordReleaseCall(r leases.Record) string {
 	if r.HolderID != "" {
 		return mateLeaseReleaseCall
 	}
-	return leaseReleaseCallOf(r.alias(), recordBranch(r))
+	return leaseReleaseCallOf(r.Alias(), recordBranch(r))
 }
 
 func mateHeldRefusal(aliases ...string) *platform.PlatformError {
@@ -1351,32 +1215,32 @@ func LeaseReleaseByID(ctx context.Context, d LeaseDeps, id string, confirm func(
 	if err != nil {
 		return LeaseChange{}, fmt.Errorf("read leases for release: %w", err)
 	}
-	i := slices.IndexFunc(records, func(r leaseRecord) bool { return r.matchesReleaseID(id) })
+	i := slices.IndexFunc(records, func(r leases.Record) bool { return r.MatchesReleaseID(id) })
 	if i < 0 {
 		return LeaseChange{}, refuseMateHeldByAgentID(records, id)
 	}
 	candidate := records[i]
-	if err := wakeLeasePools(ctx, d, candidate.alias()); err != nil {
+	if err := wakeLeasePools(ctx, d, candidate.Alias()); err != nil {
 		return LeaseChange{}, err
 	}
-	unlock, err := lockReleaseGroup(ctx, d, []leaseRecord{candidate}, mateLeaseReleaseCall)
+	unlock, err := lockReleaseGroup(ctx, d, []leases.Record{candidate}, mateLeaseReleaseCall)
 	if err != nil {
 		return LeaseChange{}, fmt.Errorf("lock lease for release: %w", err)
 	}
 	defer unlock()
-	rec, found, err := matchLeaseID(d.StateDir, candidate.alias(), id)
+	rec, found, err := matchLeaseID(d.StateDir, candidate.Alias(), id)
 	if err != nil {
 		return LeaseChange{}, fmt.Errorf("match lease for release: %w", err)
 	}
-	if !found || !confirm(rec.targetInfo()) {
+	if !found || !confirm(leaseTargetInfo(rec)) {
 		return LeaseChange{}, nil
 	}
 	var work []LeaseUnsavedWork
-	guard := func(ctx context.Context, d LeaseDeps, rec leaseRecord) (leaseGuardResult, error) {
+	guard := func(ctx context.Context, d LeaseDeps, rec leases.Record) (leaseGuardResult, error) {
 		result, w, err := inspectUnsavedWork(ctx, d, rec)
 		if err == nil && w.any() {
-			work = []LeaseUnsavedWork{unsavedWorkOf(ctx, d, rec.alias(), w)}
-			err = unsavedWorkRefusal(rec.alias(), w, IsHQRemote(rec.Repo, d.hqAddress()))
+			work = []LeaseUnsavedWork{unsavedWorkOf(ctx, d, rec.Alias(), w)}
+			err = unsavedWorkRefusal(rec.Alias(), w, IsHQRemote(rec.Repo, d.hqAddress()))
 		}
 		return result, err
 	}
@@ -1431,48 +1295,41 @@ const mateLeaseHeldReleaseCall = "zcp lease release --pool <pool> --branch <bran
 // (alias/acquiredAt), a holding the Mate keeps under an id of its own (DP-40):
 // that holding is the Mate's to release, and the call says so rather than
 // answer an empty success. nil when no record matches.
-func refuseMateHeldByAgentID(records []leaseRecord, id string) error {
+func refuseMateHeldByAgentID(records []leases.Record, id string) error {
 	if _, _, agentForm := strings.Cut(id, "/"); !agentForm {
 		return nil
 	}
 	for _, r := range records {
-		if r.HolderID != "" && r.matchesTaskLeaseID(id) {
-			return mateHeldRefusal(r.alias())
+		if r.HolderID != "" && r.MatchesTaskLeaseID(id) {
+			return mateHeldRefusal(r.Alias())
 		}
 	}
 	return nil
 }
 
-func (r leaseRecord) matchesReleaseID(id string) bool {
-	if r.HolderID != "" {
-		return r.HolderID == id
-	}
-	return r.matchesTaskLeaseID(id)
-}
-
-func matchLeaseID(stateDir, alias, id string) (leaseRecord, bool, error) {
-	unlock, err := lockLeaseRecord(stateDir, alias)
+func matchLeaseID(stateDir, alias, id string) (leases.Record, bool, error) {
+	held, err := holdLeaseRecord(stateDir, alias)
 	if err != nil {
-		return leaseRecord{}, false, err
+		return leases.Record{}, false, err
 	}
-	defer unlock()
-	rec, found, err := readLeaseRecord(stateDir, alias)
-	if err != nil || !found || !rec.matchesReleaseID(id) {
-		return leaseRecord{}, false, err
+	defer held.Release()
+	rec, found, err := sayUnreadLease(held.Read())
+	if err != nil || !found || !rec.MatchesReleaseID(id) {
+		return leases.Record{}, false, err
 	}
 	return rec, true, nil
 }
 
 // An id release already holds these locks from before its record match.
-func lockSingleRelease(ctx context.Context, d LeaseDeps, rec leaseRecord, force, groupLocked bool) (func(), error) {
+func lockSingleRelease(ctx context.Context, d LeaseDeps, rec leases.Record, force, groupLocked bool) (func(), error) {
 	if groupLocked {
 		return func() {}, nil
 	}
-	return lockReleaseGroup(ctx, d, []leaseRecord{rec}, leaseReleaseCall(rec.alias(), force))
+	return lockReleaseGroup(ctx, d, []leases.Record{rec}, leaseReleaseCall(rec.Alias(), force))
 }
 
-func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, force bool, check func(context.Context, LeaseDeps, leaseRecord) (leaseGuardResult, error), groupLocked bool) (LeaseChange, error) {
-	alias := rec.alias()
+func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leases.Record, force bool, check func(context.Context, LeaseDeps, leases.Record) (leaseGuardResult, error), groupLocked bool) (LeaseChange, error) {
+	alias := rec.Alias()
 	var err error
 	// Check before mutate (O3): a container that is no longer this lease's is
 	// neither read nor released, and one the orchestrator does not answer
@@ -1516,7 +1373,7 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, force
 		// started it: never stopped again.
 		return LeaseChange{}, ErrCallerCopyTaken
 	}
-	var siblings []leaseRecord
+	var siblings []leases.Record
 	var rewired []LeaseRewire
 	if d.SSH != nil && !leaseRecordReplaced(d.StateDir, rec) {
 		// Records that cannot be read refuse before anything is released: a
@@ -1538,7 +1395,7 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, force
 		guard.lost, guard.note = again.lost, joinNotes(guard.note, again.note)
 	}
 	release := rec
-	release.canDrop = true
+	release.CanDrop = true
 	view, err := releaseGuarded(ctx, d, release, guard, parkedContainer(verdict.container))
 	if err != nil {
 		return LeaseChange{}, reparkAfterRefusal(ctx, d, rec, wake, handBackOverlay(ctx, d, rec, siblings, rewired, err))
@@ -1553,7 +1410,7 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, force
 // and the lease's key lock (lockReleaseGroup). Nothing is read from
 // the container and the orchestrator releases and deletes nothing: a free
 // container is reset by a release whatever lease it carries.
-func releaseLost(ctx context.Context, d LeaseDeps, rec leaseRecord, why string, groupLocked bool) (LeaseChange, error) {
+func releaseLost(ctx context.Context, d LeaseDeps, rec leases.Record, why string, groupLocked bool) (LeaseChange, error) {
 	unlock, err := lockSingleRelease(ctx, d, rec, false, groupLocked)
 	if err != nil {
 		return LeaseChange{}, err
@@ -1567,9 +1424,9 @@ func releaseLost(ctx context.Context, d LeaseDeps, rec leaseRecord, why string, 
 		if err != nil {
 			return LeaseChange{}, err
 		}
-		rewired = rewireLeases(ctx, d, siblings, map[string]bool{rec.alias(): true}, "without "+rec.alias())
+		rewired = rewireLeases(ctx, d, siblings, map[string]bool{rec.Alias(): true}, "without "+rec.Alias())
 	}
-	rec.canDrop = true
+	rec.CanDrop = true
 	view, err := dropLostLease(ctx, d, rec, why)
 	if err != nil {
 		return LeaseChange{}, err
@@ -1586,13 +1443,13 @@ func releaseLost(ctx context.Context, d LeaseDeps, rec leaseRecord, why string, 
 // or as a member of its branch's release (DP-23).
 // parked is whether the orchestrator listed the lease's container stopped
 // when the release asked it (parkedContainer).
-func releaseGuarded(ctx context.Context, d LeaseDeps, rec leaseRecord, guard leaseGuardResult, parked bool) (LeaseView, error) {
+func releaseGuarded(ctx context.Context, d LeaseDeps, rec leases.Record, guard leaseGuardResult, parked bool) (LeaseView, error) {
 	var view LeaseView
 	var err error
 	if guard.lost != "" {
 		view, err = dropLostLease(ctx, d, rec, guard.lost)
 	} else {
-		view, err = releaseAndDetach(ctx, d, rec, rec.alias())
+		view, err = releaseAndDetach(ctx, d, rec, rec.Alias())
 	}
 	if err != nil {
 		return LeaseView{}, err
@@ -1603,7 +1460,7 @@ func releaseGuarded(ctx context.Context, d LeaseDeps, rec leaseRecord, guard lea
 
 // releaseAndDetach unmounts the lease, releases the container with a reset and
 // drops the record and its alias stanza.
-func releaseAndDetach(ctx context.Context, d LeaseDeps, rec leaseRecord, alias string) (LeaseView, error) {
+func releaseAndDetach(ctx context.Context, d LeaseDeps, rec leases.Record, alias string) (LeaseView, error) {
 	// The mount goes first: a reset or a release pulls the container out from
 	// under it. A mount that will not unmount is a note, never a reason to
 	// keep the container reserved. A record at the alias that is not this
@@ -1639,7 +1496,7 @@ func joinNotes(notes ...string) string {
 // deleted holds nothing of the lease: its record is dropped as lost, saying
 // why (DP-20), whichever read tells — the search, or the read by id once the
 // orchestrator could not be reached or asked.
-func releaseLease(ctx context.Context, d LeaseDeps, rec leaseRecord, alias string, reset bool) (LeaseView, error) {
+func releaseLease(ctx context.Context, d LeaseDeps, rec leases.Record, alias string, reset bool) (LeaseView, error) {
 	// The pool as the verdict read it: a search that lags is no proof it is
 	// gone, so its miss is decided by the read by id (recordPool).
 	rp, gone, err := recordPool(ctx, d, rec)
@@ -1660,7 +1517,7 @@ func releaseLease(ctx context.Context, d LeaseDeps, rec leaseRecord, alias strin
 
 // dropGoneRecord drops the record of a lease its pool holds nothing of any
 // more, saying why (DP-20).
-func dropGoneRecord(stateDir string, rec leaseRecord, why string) (LeaseView, error) {
+func dropGoneRecord(stateDir string, rec leases.Record, why string) (LeaseView, error) {
 	return dropLeaseRecord(stateDir, rec, LeaseStateLost, why+", so there was nothing to release; the record is dropped")
 }
 
@@ -1668,7 +1525,7 @@ func dropGoneRecord(stateDir string, rec leaseRecord, why string) (LeaseView, er
 // a reset, or deleting it when it cannot be reset (DP-15) — and drops the
 // record; a lease the orchestrator no longer knows, or a pool deleted since,
 // is dropped as lost.
-func releaseOnOrchestrator(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord, alias string, reset bool) (LeaseView, error) {
+func releaseOnOrchestrator(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leases.Record, alias string, reset bool) (LeaseView, error) {
 	result, err := releaseReservedPlace(ctx, d, rp, rec, alias, reset)
 	if err != nil {
 		return LeaseView{}, fmt.Errorf("release reserved container: %w", err)
@@ -1686,7 +1543,7 @@ type reservedPlaceRelease struct {
 }
 
 // releaseReservedPlace is the orchestrator hand-back of a working lease. The caller updates its own record on success.
-func releaseReservedPlace(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord, alias string, reset bool) (reservedPlaceRelease, error) {
+func releaseReservedPlace(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leases.Record, alias string, reset bool) (reservedPlaceRelease, error) {
 	// Asked right before the release: the orchestrator checks no lease on a
 	// free container, so a release of one this lease no longer holds would
 	// reset it under whoever acquires it next (DP-2).
@@ -1734,23 +1591,22 @@ func releaseReservedPlace(ctx context.Context, d LeaseDeps, rp *resolvedPool, re
 // view says so (recordKept). So is a record zcp cannot read: it cannot tell
 // it is the lease's own. The check and the removal hold the alias's record
 // lock, so no write of another process lands between them.
-func dropLeaseRecord(stateDir string, rec leaseRecord, state, note string) (LeaseView, error) {
-	if rec.HolderID != "" && !rec.canDrop {
-		return LeaseView{}, mateHeldRefusal(rec.alias())
+func dropLeaseRecord(stateDir string, rec leases.Record, state, note string) (LeaseView, error) {
+	if rec.HolderID != "" && !rec.CanDrop {
+		return LeaseView{}, mateHeldRefusal(rec.Alias())
 	}
-	v := rec.view(state)
-	unlock, err := lockLeaseRecord(stateDir, rec.alias())
+	v := leaseView(rec, state)
+	held, err := holdLeaseRecord(stateDir, rec.Alias())
 	if err != nil {
-		return LeaseView{}, fmt.Errorf("drop lease record %s: %w", rec.alias(), err)
+		return LeaseView{}, fmt.Errorf("drop lease record %s: %w", rec.Alias(), err)
 	}
-	defer unlock()
-	if kept := keptRecordNote(stateDir, rec); kept != "" {
+	defer held.Release()
+	if _, _, kept := leaseRecordToKeep(rec, held.Read); kept != "" {
 		v.Note, v.recordKept = joinNotes(strings.TrimSuffix(note, recordDroppedTail), kept), kept
 		return v, nil
 	}
-	path := filepath.Join(leaseDir(stateDir), rec.alias()+".json")
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return LeaseView{}, fmt.Errorf("remove lease record %s: %w", rec.alias(), err)
+	if err := held.Remove(); err != nil {
+		return LeaseView{}, fmt.Errorf("remove lease record %s: %w", rec.Alias(), err)
 	}
 	keepEndedLease(stateDir, rec, state)
 	publishMateLeases(stateDir, "release")
@@ -1761,46 +1617,43 @@ func dropLeaseRecord(stateDir string, rec leaseRecord, state, note string) (Leas
 // recordDroppedTail ends a view's note on a dropped record.
 const recordDroppedTail = "; the record is dropped"
 
-// keptRecordNote says why the record at rec's alias is not rec's to drop —
-// it names another lease than rec (another lease string, or another
-// container), or it cannot be read — and "" when it is rec's, or there is
-// none.
-func keptRecordNote(stateDir string, rec leaseRecord) string {
-	_, _, note := leaseRecordToKeep(stateDir, rec)
-	return note
-}
-
-// leaseRecordToKeep also gives a metadata rewrite the current task, so a
-// checkout started before the Mate told the task cannot overwrite it.
-func leaseRecordToKeep(stateDir string, rec leaseRecord) (leaseRecord, bool, string) {
-	alias := rec.alias()
-	raw, err := os.ReadFile(filepath.Join(leaseDir(stateDir), alias+".json"))
-	if errors.Is(err, os.ErrNotExist) {
-		return leaseRecord{}, false, ""
-	}
-	var cur leaseRecord
-	if err == nil {
-		err = json.Unmarshal(raw, &cur)
+// leaseRecordToKeep is the record at rec's alias while it is rec's lease, false
+// when there is none. note says why it is not rec's to write over or drop: it
+// names another lease than rec, or it cannot be read.
+func leaseRecordToKeep(rec leases.Record, read func() (leases.Record, bool, error)) (current leases.Record, found bool, note string) {
+	alias := rec.Alias()
+	current, found, err := read()
+	if unread := (*leases.UnreadError)(nil); errors.As(err, &unread) {
+		err = unread.Err
 	}
 	switch {
 	case err != nil:
-		return leaseRecord{}, false, fmt.Sprintf("%s's record could not be read (%v), so zcp kept it rather than drop a record it cannot tell is this lease's: remove .zcp/state/leases/%s.json if no lease of yours should be recorded there", alias, err, alias)
-	case cur.Lease != rec.Lease || cur.ContainerID != rec.ContainerID || cur.HolderID != rec.HolderID:
-		return leaseRecord{}, false, alias + " now names another lease — a zcp sharing this state directory took the pool's container again under it — so zcp left that lease's record, ssh alias and mount alone"
+		return leases.Record{}, false, fmt.Sprintf("%s's record could not be read (%v), so zcp kept it rather than drop a record it cannot tell is this lease's: remove .zcp/state/leases/%s.json if no lease of yours should be recorded there", alias, err, alias)
+	case found && !current.SameLease(rec):
+		return leases.Record{}, false, alias + " now names another lease — a zcp sharing this state directory took the pool's container again under it — so zcp left that lease's record, ssh alias and mount alone"
 	}
-	return cur, true, ""
+	return current, found, ""
 }
 
 // leaseRecordReplaced reports whether the record at rec's alias is not rec's
-// to drop, write over or unmount (keptRecordNote).
-func leaseRecordReplaced(stateDir string, rec leaseRecord) bool {
+// to drop, write over or unmount (leaseRecordToKeep).
+func leaseRecordReplaced(stateDir string, rec leases.Record) bool {
 	return keptRecordNote(stateDir, rec) != ""
 }
 
+// keptRecordNote is leaseRecordToKeep's note of the record as it lies there
+// now, "" when it is rec's or there is none.
+func keptRecordNote(stateDir string, rec leases.Record) string {
+	_, _, note := leaseRecordToKeep(rec, func() (leases.Record, bool, error) {
+		return leases.Read(state.At(stateDir), rec.Alias())
+	})
+	return note
+}
+
 // loadLeaseRecord reads the record of one alias.
-func loadLeaseRecord(stateDir, alias string) (leaseRecord, error) {
+func loadLeaseRecord(stateDir, alias string) (leases.Record, error) {
 	if !isLeaseAliasShape(alias) {
-		return leaseRecord{}, platform.NewPlatformError(platform.ErrInvalidParameter,
+		return leases.Record{}, platform.NewPlatformError(platform.ErrInvalidParameter,
 			fmt.Sprintf("'%s' is not a lease alias", alias),
 			"A lease is addressed by <pool>-<container number>, e.g. devpool-3; zerops_lease action=status lists them")
 	}
@@ -1808,32 +1661,11 @@ func loadLeaseRecord(stateDir, alias string) (leaseRecord, error) {
 	if err != nil || found {
 		return rec, err
 	}
-	return leaseRecord{}, noLeaseRecord(stateDir, alias)
+	return leases.Record{}, noLeaseRecord(stateDir, alias)
 }
 
 // readLeaseRecord distinguishes an absent alias from an unreadable record.
 // Callers validate the alias before using it as a filename.
-func readLeaseRecord(stateDir, alias string) (leaseRecord, bool, error) {
-	path := filepath.Join(leaseDir(stateDir), alias+".json")
-	raw, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return leaseRecord{}, false, nil
-	}
-	var rec leaseRecord
-	if err == nil {
-		err = json.Unmarshal(raw, &rec)
-	}
-	if err == nil && rec.alias() != alias {
-		err = recordsAnotherLease(rec)
-	}
-	if err != nil {
-		return leaseRecord{}, false, unreadLeaseRecord(stateDir, path, err)
-	}
-	return rec, true, nil
-}
-
-// recordsAnotherLease is the error of a lease record whose file is named for
-// another alias than it records.
-func recordsAnotherLease(rec leaseRecord) error {
-	return fmt.Errorf("it records lease %q, not the one its name says", rec.alias())
+func readLeaseRecord(stateDir, alias string) (leases.Record, bool, error) {
+	return sayUnreadLease(leases.Read(state.At(stateDir), alias))
 }

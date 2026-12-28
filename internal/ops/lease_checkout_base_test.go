@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/state/leases"
 )
 
 // runCheckoutFrom runs the composed command with base in workDir the way ssh
@@ -160,7 +162,7 @@ func TestLeaseCheckout_LPResumeStash_AStashIsTheAgentsWork(t *testing.T) {
 	guardFile(t, work, "half-done.txt")
 	gitIn(t, work, "stash", "push", "-q", "--include-untracked")
 
-	cmd := exec.CommandContext(t.Context(), "sh", "-c", leaseResumeCommandFrom(work, origin, "other", "", "", "", "", leaseRecord{}, false)) //nolint:gosec // zcp's own command over test paths
+	cmd := exec.CommandContext(t.Context(), "sh", "-c", leaseResumeCommandFrom(work, origin, "other", "", "", "", "", leases.Record{}, false)) //nolint:gosec // zcp's own command over test paths
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
 	if out, err := cmd.CombinedOutput(); exitStatus(err) != leaseUnfinishedExit {
 		t.Errorf("resume = %v, want exit %d with nothing changed: %s", err, leaseUnfinishedExit, out)
@@ -206,7 +208,7 @@ func TestLeaseCheckout_LPSecret_AddAllTakesNoSecretFile(t *testing.T) {
 		}
 	}
 	resume := func(dir, branch string) {
-		run(leaseResumeCommandFrom(dir, origin, branch, "", "", "", "", leaseRecord{}, false))
+		run(leaseResumeCommandFrom(dir, origin, branch, "", "", "", "", leases.Record{}, false))
 	}
 
 	fresh := imageLeftovers(t)
