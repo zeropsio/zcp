@@ -1748,11 +1748,13 @@ func dropLeaseRecord(stateDir string, rec leaseRecord, state, note string) (Leas
 		v.Note, v.recordKept = joinNotes(strings.TrimSuffix(note, recordDroppedTail), kept), kept
 		return v, nil
 	}
+	// Written first: a kill in between leaves a lease that can be released
+	// again, never an alias whose earlier lease nobody remembers.
+	keepEndedLease(stateDir, rec, state)
 	path := filepath.Join(leaseDir(stateDir), rec.alias()+".json")
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return LeaseView{}, fmt.Errorf("remove lease record %s: %w", rec.alias(), err)
 	}
-	keepEndedLease(stateDir, rec, state)
 	publishMateLeases(stateDir, "release")
 	v.Note = note
 	return v, nil

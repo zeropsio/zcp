@@ -298,20 +298,18 @@ func (by LeaseReleaseBy) refuse(stateDir string, rec leaseRecord, force bool) er
 	if by.AcquiredAt == rec.AcquiredAt {
 		return nil
 	}
-	ended, was := readEndedLease(stateDir, alias)
-	if !was && by.AcquiredAt == "" {
+	leases := readEndedLeases(stateDir)
+	// An ended record of rec itself is a drop cut short, not an earlier lease.
+	i := slices.IndexFunc(leases, func(e endedLease) bool { return e.Alias == alias && e.AcquiredAt != rec.AcquiredAt })
+	if i < 0 && by.AcquiredAt == "" {
 		return nil
 	}
-	before := "the lease you took under it ended"
 	if by.AcquiredAt != "" {
-		leases := readEndedLeases(stateDir)
-		i := slices.IndexFunc(leases, func(e endedLease) bool { return e.Alias == alias && e.AcquiredAt == by.AcquiredAt })
-		if was = i >= 0; was {
-			ended = leases[i]
-		}
+		i = slices.IndexFunc(leases, func(e endedLease) bool { return e.Alias == alias && e.AcquiredAt == by.AcquiredAt })
 	}
-	if was {
-		before = ended.words()
+	before := "the lease you took under it ended"
+	if i >= 0 {
+		before = leases[i].words()
 	}
 	return platform.NewPlatformError(platform.ErrInvalidParameter,
 		fmt.Sprintf("Nothing was released. %s was given out again: %s. It names a newer lease now, of branch %s, which this zcp session did not take and another conversation may work in", alias, before, branch),

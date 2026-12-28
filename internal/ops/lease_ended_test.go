@@ -3,6 +3,8 @@ package ops
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -83,5 +85,65 @@ func TestLeaseRelease_LPReleasedAgain_IsDone(t *testing.T) {
 	change, err = LeaseReleaseGroupChange(context.Background(), fx.deps, "", "feature", false)
 	if err != nil || len(change.Leases) != 1 || !strings.Contains(change.Leases[0].Note, "its build passed") {
 		t.Errorf("after another lease ended under the alias: %+v, %v, want the branch's own end", change, err)
+	}
+}
+
+// LP-ENDEDFIRST: a drop cut short leaves the lease's end written beside its
+// record: the lease can still be released, and a late release never takes the
+// next lease of its alias.
+// witness: internal/ops/lease_ended.go | e.Alias == alias && e.AcquiredAt != rec.AcquiredAt → e.Alias == alias
+func TestLeaseRelease_LPEndedFirst_ACutDropIsRemembered(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root removes from every folder")
+	}
+	fx := newLeaseFixture(t)
+	acquire := func(branch string) LeaseView {
+		t.Helper()
+		fx.swarm.acquired = acquiredAs(3)
+		view, err := LeaseAcquire(context.Background(), fx.deps, testPoolHost, testRepo, branch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return view
+	}
+	first := acquire("feature")
+	rec, err := loadLeaseRecord(fx.stateDir, "devpool-3")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The removal of the record fails, as a kill right before it leaves things.
+	dir := leaseDir(fx.stateDir)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if _, err := dropLeaseRecord(fx.stateDir, rec, LeaseStateReleased, ""); err == nil {
+		t.Fatal("the record was removed from a folder nobody may write")
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if ended, ok := readEndedLease(fx.stateDir, "devpool-3"); !ok || ended.AcquiredAt != first.AcquiredAt {
+		t.Fatalf("ended lease = %+v, %v, want the end written before the record goes", ended, ok)
+	}
+	if err := (LeaseReleaseBy{}).refuse(fx.stateDir, rec, false); err != nil {
+		t.Errorf("a release of the lease still recorded = %v, want it let through", err)
+	}
+
+	// The alias goes to another lease; the first one's release comes late.
+	if err := os.Remove(filepath.Join(dir, "devpool-3.json")); err != nil {
+		t.Fatal(err)
+	}
+	next := rec
+	next.Branch, next.AcquiredAt = "other", "2099-01-01T00:00:00Z"
+	if err := writeLeaseRecord(fx.stateDir, next); err != nil {
+		t.Fatal(err)
+	}
+	for name, by := range map[string]LeaseReleaseBy{"by the alias alone": {}, "by the session that took it": {AcquiredAt: first.AcquiredAt}} {
+		if err := by.refuse(fx.stateDir, next, false); err == nil || !strings.Contains(err.Error(), "(branch feature) is released already") {
+			t.Errorf("a late release %s = %v, want it refused, naming the ended lease", name, err)
+		}
 	}
 }
