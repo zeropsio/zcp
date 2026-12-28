@@ -146,10 +146,15 @@ func launchesNeedingToken(stateDir string, state *launchState) ([]string, error)
 		case err != nil:
 			needing = append(needing, "the launch whose record cannot be read ("+filepath.Join(dir, name)+")")
 		case s.SourceProjectID == state.SourceProjectID && s.tokenHost() == state.tokenHost() && s.needsStagedToken():
-			needing = append(needing, fmt.Sprintf("the launch of %q", s.TargetProjectName))
+			needing = append(needing, s.words())
 		}
 	}
 	return needing, nil
+}
+
+// words names the launch in an answer.
+func (s *launchState) words() string {
+	return fmt.Sprintf("the launch of %q", s.TargetProjectName)
 }
 
 // needsStagedToken reports whether a later call of the launch reads the staged

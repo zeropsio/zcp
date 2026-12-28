@@ -873,6 +873,49 @@ func TestPoolMigrateRetire_GuardFails_Refused(t *testing.T) {
 	}
 }
 
+// PR-LAUNCHTOKEN: the retire waits for every launch that still needs the token
+// staged on the dev service, and its refusal says how to close it.
+// witness: internal/tools/workflow_pool_migrate_retire.go | 	g.readLaunchTokens(d, active) →
+func TestPoolMigrateRetire_PRLaunchtoken_AnOpenLaunchHoldsIt(t *testing.T) {
+	t.Parallel()
+	launches := map[string]struct {
+		change func(*launchState)
+		held   bool
+	}{
+		"launched, window open":    {func(*launchState) {}, true},
+		"failed, its project made": {func(s *launchState) { s.Status = topology.LaunchStatusFailed }, true},
+		"window closed":            {func(s *launchState) { s.WindowClosedAt = time.Now() }, false},
+		"token on zcp's own":       {func(s *launchState) { s.TokenStagedOn = "zcp" }, false},
+	}
+	for name, launch := range launches {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newRetireRig(t, nil)
+			state := &launchState{
+				LaunchID: "l-1", SourceProjectID: "proj-1", TargetProjectName: "myapp-prod", TargetProjectID: "prod-1",
+				TargetServiceHostname: "appdev", CreateSent: true, Status: topology.LaunchStatusLaunched,
+			}
+			launch.change(state)
+			if err := writeLaunchState(r.f.stateDir, state); err != nil {
+				t.Fatal(err)
+			}
+			out, _ := r.retire(t, retireInput(false, false))
+			if held := slices.Contains(poolMigrateReasons(out), "launch-active"); held != launch.held {
+				t.Fatalf("held = %t, want %t: %v", held, launch.held, out)
+			}
+			if !launch.held {
+				return
+			}
+			for _, want := range []string{"myapp-prod", "confirm-production"} {
+				if msg := poolMigrateRefusalMessage(out, "launch-active"); !strings.Contains(msg, want) {
+					t.Errorf("the refusal lacks %q: %s", want, msg)
+				}
+			}
+			r.assertNothingRetired(t)
+		})
+	}
+}
+
 // TestPoolMigrateRetire_OwnPortSubdomain_NoDomainRefusal: the routing list
 // carries the dev's own port subdomain (`<host>-<sub>-<port>.prg1.zerops.app`)
 // beside any custom domain. It dies with the dev, as the diagnosis says, so

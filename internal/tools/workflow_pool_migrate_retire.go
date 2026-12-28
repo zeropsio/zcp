@@ -798,6 +798,26 @@ func (g *poolRetireGuards) readLaunches(d poolRetireDeps) {
 			g.refuse(poolRetireRefuseLaunch, fmt.Sprintf("the production launch %q of this project is %s and reads the part's services. Finish it (zerops_workflow workflow=%q action=%q) or reset it first.", l.TargetProjectName, l.Status, workflowLaunchProduction, "status"))
 		}
 	}
+	g.readLaunchTokens(d, active)
+}
+
+// readLaunchTokens refuses while a launch still reads the token staged on a
+// service the retire deletes: without it the launch could be neither closed
+// nor reset. active are the launches already refused by name.
+func (g *poolRetireGuards) readLaunchTokens(d poolRetireDeps, active []*launchState) {
+	for _, s := range append([]poolRetireService{{Hostname: g.call.dev.Name}}, g.devServices...) {
+		needing, err := launchesNeedingToken(d.stateDir, &launchState{SourceProjectID: d.projectID, TargetServiceHostname: s.Hostname})
+		if err != nil {
+			g.refuse(poolRetireRefuseLaunch, fmt.Sprintf("the launches that need the token staged on %s could not be read: %v.", s.Hostname, err))
+			continue
+		}
+		needing = slices.DeleteFunc(needing, func(who string) bool {
+			return slices.ContainsFunc(active, func(l *launchState) bool { return who == l.words() })
+		})
+		if len(needing) > 0 {
+			g.refuse(poolRetireRefuseLaunch, fmt.Sprintf("%s still needs the launch token staged on %s, which goes with that service. Once the person confirms that the production works, close the launch with zerops_workflow action=%q productionProjectName=<its name> confirmFunctional=true, then call again. A launch that failed is made again or reset instead; a reset may delete its production project.", strings.Join(needing, " and "), s.Hostname, "confirm-production"))
+		}
+	}
 }
 
 // readReferences refuses while an env variable references a service the
