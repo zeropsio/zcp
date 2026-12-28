@@ -64,7 +64,7 @@ func TestMateRuns_MRVersionPages_APreviewAndMainSayThePagesTheirVersionWasBuiltW
 			of := &standupPair{repository: "app/code", pair: workflow.MateTierPair{RepoName: "api", Dev: workflow.MateTierRuntime{Hostname: "apipool"}}}
 			service := pooledService{pair: of, host: "apistage", kind: mate.RowStage, setup: "api"}
 			rows := newStandupVerdictRows(newStandupStatus(filepath.Join(t.TempDir(), "status.json")), []pooledService{service})
-			if !d.commitDeployOne(t.Context(), of, service, &stage, commit, rows, newStandupProgress(nil)) {
+			if end := d.commitDeployOne(t.Context(), of, service, &stage, commit, nil, rows, newStandupProgress(nil)); !end.started {
 				t.Fatal("the deploy of main to apistage did not start")
 			}
 			return stage, version

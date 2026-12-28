@@ -118,7 +118,7 @@ func (stageMemorySource) Open(context.Context, string, string) (CommitSource, er
 	return CommitSource{Archive: io.NopCloser(strings.NewReader("source"))}, nil
 }
 
-// witness: internal/ops/commit_deploy.go | if err := holdStageMemory(ctx, client, service); err != nil { → if err := holdStageMemory(ctx, client, service); err != nil && platform.ClassOf(err) == platform.ClassRefused {
+// witness: internal/ops/commit_deploy.go | if err := holdStageMemory(ctx, r.client, service); err != nil { → if err := holdStageMemory(ctx, r.client, service); err != nil && platform.ClassOf(err) == platform.ClassRefused {
 func TestCommitDeploy_SVStageMemory_UndersizedStage_ScalesBeforeDeploy(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

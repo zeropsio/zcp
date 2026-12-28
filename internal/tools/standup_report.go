@@ -175,12 +175,8 @@ func buildStandupResponse(src standupSource, pairs []*standupPair, live map[stri
 			stood, containers, devs, containers, src.groupRepo, hq.RecipeTierPaths[hq.RecipeTierMate], strings.Join(names, ", "))
 		if pools > 0 {
 			resp.Message += fmt.Sprintf(" The %d pooled parts' verdict is %s.", pools, pooled.verdict.Headline)
-			for repo, commit := range pooled.main {
-				if pooled.built[repo] {
-					resp.Message += builtWords(repo, commit, pooled.draft[repo])
-				} else {
-					resp.Message += fmt.Sprintf(" %s's main is at %s; nothing was built.", repo, shortCommit(commit))
-				}
+			for repo := range pooled.main {
+				resp.Message += pooled.repoWords(repo)
 			}
 		}
 	}
@@ -215,14 +211,28 @@ func standupPooledMessage(pooled pooledOutcome) string {
 	}
 	sort.Strings(repos)
 	for _, repo := range repos {
-		commit := pooled.main[repo]
-		if pooled.built[repo] {
-			message.WriteString(builtWords(repo, commit, pooled.draft[repo]))
-		} else {
-			fmt.Fprintf(&message, " %s's main is at %s; nothing was built.", repo, shortCommit(commit))
-		}
+		message.WriteString(pooled.repoWords(repo))
 	}
 	return message.String()
+}
+
+// repoWords says what a repository's pooled parts were built at, and which of
+// its services keep a newer version instead, at the commit each runs.
+func (p pooledOutcome) repoWords(repo string) string {
+	words := fmt.Sprintf(" %s's main is at %s; nothing was built.", repo, shortCommit(p.main[repo]))
+	if p.built[repo] {
+		words = builtWords(repo, p.main[repo], p.draft[repo])
+	}
+	for _, host := range p.kept[repo] {
+		at := ""
+		for i := range p.verdict.Rows {
+			if row := &p.verdict.Rows[i]; row.Hostname == host && row.Commit != "" {
+				at = " at " + shortCommit(row.Commit)
+			}
+		}
+		words += fmt.Sprintf(" %s keeps the version%s that went live during the stand-up.", host, at)
+	}
+	return words
 }
 
 // standupPooledService is a pooled part's pool or stage after the stand-up:

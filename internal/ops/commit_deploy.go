@@ -3,6 +3,7 @@ package ops
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -24,10 +25,13 @@ type CommitDeployRequest struct {
 	// Preview is whether the service is a change's Preview, which runs in
 	// exactly the containers its setup's note says (SetupContainers).
 	Preview bool
-	// Over is the version a repeated deploy may still replace. If the service
-	// runs another one, nothing is submitted and the error is an OvertakenError;
-	// nil replaces any version.
+	// Over is the version that stood when the caller chose Commit, "" for none.
+	// A version that went live since is kept and the error is an
+	// OvertakenError; nil replaces any version.
 	Over *string
+	// Older reports a commit known to be older than Commit: a version of one
+	// is replaced although it went live since Over.
+	Older func(ctx context.Context, commit string) bool
 }
 
 // CommitDeployResult is a submitted or joined commit deploy: the app version
@@ -38,9 +42,6 @@ type CommitDeployResult struct {
 	AppVersionID string
 	ProcessID    string
 	Commit       string
-	// Over is the version the service ran when the build was submitted or
-	// joined, empty when it ran no code.
-	Over string
 	// BuildRequested is true once the platform was asked to build and deploy,
 	// even when its answer was lost.
 	BuildRequested bool
@@ -83,63 +84,54 @@ func CommitDeploy(ctx context.Context, client platform.Client, source DeploySour
 	defer cancel()
 	settled := make(map[string]bool)
 	for {
-		processes, err := zeropsTries(waitCtx, func() ([]platform.Process, error) {
-			return client.GetProjectProcessesDirect(waitCtx, service.ProjectID)
-		})
+		processes, err := run.builds(waitCtx)
 		if err != nil {
-			return CommitDeployResult{}, fmt.Errorf("commit deploy: read builds: %w", err)
+			return CommitDeployResult{}, err
 		}
 		found, decision := commitFlight(processes, req.ServiceID, name, settled)
-		switch decision {
-		case flightJoin:
-			found.Commit, found.Over = req.Commit, deployedVersion(service)
-			return found, nil
-		case flightNone:
-			goto submit
-		case flightWait:
-			for {
-				waited, err := WaitProcesses(waitCtx, client, []string{found.ProcessID}, nil)
-				if err != nil {
-					return CommitDeployResult{}, fmt.Errorf("commit deploy: wait for build %s: %w", found.ProcessID, err)
-				}
-				if waitCtx.Err() != nil {
-					return CommitDeployResult{}, fmt.Errorf("commit deploy: wait for build %s: %w", found.ProcessID, waitCtx.Err())
-				}
-				if !waited.TimedOut {
-					break
-				}
+		if decision == flightWait {
+			if err := run.waitFlight(waitCtx, found.ProcessID); err != nil {
+				return CommitDeployResult{}, err
 			}
 			settled[found.ProcessID] = true
-			service, err = client.GetService(ctx, req.ServiceID)
-			if err != nil {
-				return CommitDeployResult{}, fmt.Errorf("read deploy target after waiting: %w", err)
+			continue
+		}
+		if decision == flightJoin {
+			found.Commit = req.Commit
+			return found, nil
+		}
+		if len(settled) > 0 || req.Over != nil {
+			// Read once no other build is live: one that ended has changed the version.
+			if service, err = run.service(ctx); err != nil {
+				return CommitDeployResult{}, fmt.Errorf("read the version %s runs: %w", req.Hostname, err)
 			}
 		}
-	}
-submit:
-	if req.Over != nil {
-		// Read once no other build is live: one that ended since the first read
-		// has changed the version.
-		service, err = client.GetService(ctx, req.ServiceID)
-		if err != nil {
-			return CommitDeployResult{}, fmt.Errorf("read the version %s runs: %w", req.Hostname, err)
+		if err := run.overtaken(ctx, service, req); err != nil {
+			return CommitDeployResult{}, err
 		}
-		if now := deployedVersion(service); now != "" && now != *req.Over {
-			return CommitDeployResult{}, &OvertakenError{Running: service}
+		res, err := run.build(ctx, source, req, name, service, settled)
+		if !errors.Is(err, errBuildBeside) {
+			return res, err
 		}
 	}
-	over := deployedVersion(service)
-	if err := holdStageMemory(ctx, client, service); err != nil {
+}
+
+// errBuildBeside is another build that began during this one's upload.
+var errBuildBeside = errors.New("another build began during the upload")
+
+// build submits the commit over the version service runs, three times at most.
+func (r commitRun) build(ctx context.Context, source DeploySource, req CommitDeployRequest, name string, service *platform.ServiceStack, settled map[string]bool) (CommitDeployResult, error) {
+	if err := holdStageMemory(ctx, r.client, service); err != nil {
 		return CommitDeployResult{}, fmt.Errorf("prepare the stage for deploy: %w", err)
 	}
 	for try := 0; ; try++ {
-		if err := run.removeCutUploads(ctx, ""); err != nil {
+		if err := r.removeCutUploads(ctx, ""); err != nil {
 			return CommitDeployResult{}, err
 		}
-		res, final, err := run.submit(ctx, source, req, name)
-		res.BuildRequested, res.Over = final, over
+		res, final, err := r.submit(ctx, source, req, name, settled)
+		res.BuildRequested = final
 		if err == nil {
-			_ = run.removeCutUploads(ctx, res.AppVersionID) // the next run removes what this one could not
+			_ = r.removeCutUploads(ctx, res.AppVersionID) // the next run removes what this one could not
 			return res, nil
 		}
 		if final || platform.ClassOf(err) != platform.ClassUnreachable || try == len(zeropsTryPauses) {
@@ -151,18 +143,91 @@ submit:
 	}
 }
 
-// OvertakenError is a repeated commit deploy that submitted nothing, because
-// the service now runs another version than CommitDeployRequest.Over.
+// builds are the project's processes, read lag-free.
+func (r commitRun) builds(ctx context.Context) ([]platform.Process, error) {
+	processes, err := zeropsTries(ctx, func() ([]platform.Process, error) {
+		return r.client.GetProjectProcessesDirect(ctx, r.projectID)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("commit deploy: read builds: %w", err)
+	}
+	return processes, nil
+}
+
+func (r commitRun) service(ctx context.Context) (*platform.ServiceStack, error) {
+	return zeropsTries(ctx, func() (*platform.ServiceStack, error) {
+		return r.client.GetService(ctx, r.serviceID)
+	})
+}
+
+// waitFlight waits another build to its end.
+func (r commitRun) waitFlight(ctx context.Context, process string) error {
+	for {
+		waited, err := WaitProcesses(ctx, r.client, []string{process}, nil)
+		if err == nil {
+			err = ctx.Err()
+		}
+		if err != nil {
+			return fmt.Errorf("commit deploy: wait for build %s: %w", process, err)
+		}
+		if !waited.TimedOut {
+			return nil
+		}
+	}
+}
+
+// overtaken is the one answer to whether service runs a version newer than
+// req's commit: an OvertakenError when it does. A version is newer when it
+// went live since req.Over, unless req.Older knows its commit as older.
+func (r commitRun) overtaken(ctx context.Context, service *platform.ServiceStack, req CommitDeployRequest) error {
+	if req.Over == nil {
+		return nil
+	}
+	now := DeployedVersion(service)
+	if now == "" || now == *req.Over {
+		return nil
+	}
+	if req.Older != nil {
+		running, err := RunningVersion(ctx, r.client, r.projectID, service)
+		if err == nil && running.Commit != "" && running.Commit != req.Commit && req.Older(ctx, running.Commit) {
+			return nil
+		}
+	}
+	return &OvertakenError{Running: service}
+}
+
+// uploaded asks overtaken again after the upload, and whether another build
+// began during it. What begins after this read is not seen.
+func (r commitRun) uploaded(ctx context.Context, req CommitDeployRequest, name string, settled map[string]bool) error {
+	if req.Over == nil {
+		return nil
+	}
+	processes, err := r.builds(ctx)
+	if err != nil {
+		return err
+	}
+	if _, decision := commitFlight(processes, r.serviceID, name, settled); decision != flightNone {
+		return errBuildBeside
+	}
+	service, err := r.service(ctx)
+	if err != nil {
+		return fmt.Errorf("read the version %s runs: %w", req.Hostname, err)
+	}
+	return r.overtaken(ctx, service, req)
+}
+
+// OvertakenError is a commit deploy that built nothing, because the service
+// runs a version newer than its commit.
 type OvertakenError struct {
 	Running *platform.ServiceStack
 }
 
 func (e *OvertakenError) Error() string {
-	return fmt.Sprintf("%s now runs version %s, which this deploy may not replace", e.Running.Name, deployedVersion(e.Running))
+	return fmt.Sprintf("%s now runs version %s, which this deploy may not replace", e.Running.Name, DeployedVersion(e.Running))
 }
 
-// deployedVersion is the version whose code the service runs, "" without one.
-func deployedVersion(service *platform.ServiceStack) string {
+// DeployedVersion is the version whose code the service runs, "" without one.
+func DeployedVersion(service *platform.ServiceStack) string {
 	if !service.HasDeployedCode() {
 		return ""
 	}
@@ -216,9 +281,7 @@ func commitFlight(processes []platform.Process, serviceID, name string, settled 
 
 // inFlight finds a submitted version after an unanswered build request.
 func (r commitRun) inFlight(ctx context.Context, name string) (CommitDeployResult, bool, error) {
-	processes, err := zeropsTries(ctx, func() ([]platform.Process, error) {
-		return r.client.GetProjectProcessesDirect(ctx, r.projectID)
-	})
+	processes, err := r.builds(ctx)
 	if err != nil {
 		return CommitDeployResult{}, false, err
 	}
@@ -263,7 +326,7 @@ func (r commitRun) removeCutUploads(ctx context.Context, keep string) error {
 // and did not hand to the build is deleted before it returns. final is
 // true once build-and-deploy was asked: whatever its answer, the run asks
 // it no second time.
-func (r commitRun) submit(ctx context.Context, source DeploySource, req CommitDeployRequest, name string) (CommitDeployResult, bool, error) {
+func (r commitRun) submit(ctx context.Context, source DeploySource, req CommitDeployRequest, name string, settled map[string]bool) (CommitDeployResult, bool, error) {
 	opened, err := source.Open(ctx, req.Repository, req.Commit)
 	if err != nil {
 		return CommitDeployResult{}, false, &SourceError{Err: err}
@@ -284,6 +347,10 @@ func (r commitRun) submit(ctx context.Context, source DeploySource, req CommitDe
 	if err := ctx.Err(); err != nil {
 		removeVersion(ctx, r.client, versionID)
 		return CommitDeployResult{}, false, fmt.Errorf("before build and deploy: %w", err)
+	}
+	if err := r.uploaded(ctx, req, name, settled); err != nil {
+		removeVersion(ctx, r.client, versionID)
+		return CommitDeployResult{}, false, err
 	}
 	process, err := r.client.BuildAndDeployAppVersion(ctx, versionID, opened.ZeropsYaml, req.Setup)
 	switch {

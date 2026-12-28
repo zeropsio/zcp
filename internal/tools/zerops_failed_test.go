@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/mate"
@@ -129,12 +131,12 @@ func TestStandupBuild_ZFRetry_IsMadeAgainThreeTimes(t *testing.T) {
 			pair := &standupPair{repository: "app/api", pair: workflow.MateTierPair{RepoName: "api", Dev: workflow.MateTierRuntime{Hostname: "apipool"}}}
 			service := pooledService{pair: pair, host: "apistage", kind: mate.RowStage, setup: "api"}
 			rows := newStandupVerdictRows(newStandupStatus(filepath.Join(t.TempDir(), "status.json")), []pooledService{service})
-			d.commitDeployOne(t.Context(), pair, service, &stage, commit, rows, newStandupProgress(nil))
+			d.commitDeployOne(t.Context(), pair, service, &stage, commit, nil, rows, newStandupProgress(nil))
 			var waits []time.Duration
 			for i := 1; i < len(client.at); i++ {
 				waits = append(waits, client.at[i].Sub(client.at[i-1]).Round(10*time.Second))
 			}
-			if len(client.at) == 0 || !slices.Equal(waits, want) {
+			if !slices.Equal(waits, want) {
 				t.Fatalf("%d builds asked with waits %v, want waits %v", len(client.at), waits, want)
 			}
 			row = ops.StandupRowOf(rows.inputs["apistage"])
@@ -155,9 +157,12 @@ func TestStandupBuild_ZFRetry_IsMadeAgainThreeTimes(t *testing.T) {
 		stage.ActiveAppVersion.Name = &name
 		mock.WithService(&stage).WithServices([]platform.ServiceStack{stage})
 	}
-	keepsNewer := func(t *testing.T, duringWait func(*platform.Mock)) {
+	keepsNewer := func(t *testing.T, client *standupFailingBuilds, builds int) {
 		t.Helper()
-		row := run(t, &standupFailingBuilds{code: "500", duringWait: duringWait}, nil)
+		row := run(t, client, nil)
+		if len(client.at) != builds {
+			t.Errorf("%d builds asked, want %d", len(client.at), builds)
+		}
 		if row.State != mate.RowDone || row.AppVersionID != "v-new" || row.Commit != newer || row.ProcessID != "" {
 			t.Errorf("the row ended %+v, want the newer version without the failed process", row)
 		}
@@ -181,31 +186,62 @@ func TestStandupBuild_ZFRetry_IsMadeAgainThreeTimes(t *testing.T) {
 		}
 	})
 
-	// witness: internal/tools/standup_pooled.go | req.Over = &again.over → _ = again.over
+	// witness: internal/ops/commit_deploy.go | if now == "" || now == *req.Over { → if now != "" || now == *req.Over {
 	t.Run("a newer version goes live during the wait", func(t *testing.T) {
 		t.Parallel()
-		keepsNewer(t, goLive)
+		keepsNewer(t, &standupFailingBuilds{code: "500", duringWait: goLive}, 1)
 	})
 
-	// witness: internal/ops/commit_deploy.go | if req.Over != nil { → if req.Over != nil && len(settled) == 0 {
+	// witness: internal/ops/commit_deploy.go | if now == "" || now == *req.Over { → if now != "" || now == *req.Over {
 	t.Run("a newer version is still building when the wait ends", func(t *testing.T) {
 		t.Parallel()
-		keepsNewer(t, func(mock *platform.Mock) {
+		keepsNewer(t, &standupFailingBuilds{code: "500", duringWait: func(mock *platform.Mock) {
 			other(mock, platform.ProcessStatusRunning)
 			time.AfterFunc(30*time.Second, func() {
 				goLive(mock)
 				other(mock, platform.ProcessStatusFinished)
 			})
-		})
+		}}, 1)
 	})
 
-	// witness: internal/ops/commit_deploy.go | over := deployedVersion(service) → over := ""
-	t.Run("another version went live before the build was submitted", func(t *testing.T) {
+	// witness: internal/tools/standup_pooled.go | req.Over = &over → _ = over
+	t.Run("a newer version goes live while the first build waits for it", func(t *testing.T) {
 		t.Parallel()
-		row := run(t, &standupFailingBuilds{code: "500", before: func(mock *platform.Mock) { other(mock, platform.ProcessStatusRunning) }, duringWait: func(mock *platform.Mock) {
+		keepsNewer(t, &standupFailingBuilds{code: "500", before: func(mock *platform.Mock) { other(mock, platform.ProcessStatusRunning) }, duringWait: func(mock *platform.Mock) {
 			goLive(mock)
 			other(mock, platform.ProcessStatusFinished)
-		}}, []time.Duration{10 * time.Second, time.Minute, 5 * time.Minute})
+		}}, 0)
+	})
+
+	// witness: internal/ops/commit_deploy.go | if err := r.uploaded(ctx, req, name, settled); err != nil { → if err := ctx.Err(); err != nil {
+	t.Run("a newer version goes live during the upload", func(t *testing.T) {
+		t.Parallel()
+		client := &standupFailingBuilds{code: "500", duringUpload: goLive}
+		keepsNewer(t, client, 0)
+		if got := client.CallCounts["DeleteAppVersion"]; got != 1 {
+			t.Errorf("%d uploaded versions deleted, want the one never built", got)
+		}
+	})
+
+	// witness: internal/ops/commit_deploy.go | decision != flightNone { → decision == flightJoin {
+	t.Run("a newer version starts building during the upload", func(t *testing.T) {
+		t.Parallel()
+		keepsNewer(t, &standupFailingBuilds{code: "500", duringUpload: func(mock *platform.Mock) {
+			other(mock, platform.ProcessStatusRunning)
+			time.AfterFunc(30*time.Second, func() {
+				goLive(mock)
+				other(mock, platform.ProcessStatusFinished)
+			})
+		}}, 0)
+	})
+
+	// witness: internal/tools/standup_pooled.go | case end.unasked: → case false:
+	t.Run("the service cannot be read for a while", func(t *testing.T) {
+		t.Parallel()
+		row := run(t, &standupFailingBuilds{code: "500", duringWait: func(mock *platform.Mock) {
+			mock.WithError("GetService", context.DeadlineExceeded)
+			time.AfterFunc(30*time.Second, func() { mock.WithError("GetService", nil) })
+		}}, []time.Duration{40 * time.Second, time.Minute, 5 * time.Minute})
 		if row.State != mate.RowFailed || row.ProcessID != "proc-4" || row.Cause != cause {
 			t.Errorf("the row ended %+v, want Zerops' failure on the fourth build", row)
 		}
@@ -223,6 +259,77 @@ func TestStandupBuild_ZFRetry_IsMadeAgainThreeTimes(t *testing.T) {
 	})
 }
 
+// waitedBuild is another build that is live when the stand-up asks and has
+// ended, its version running, once it is waited for.
+type waitedBuild struct {
+	*standupFailingBuilds
+	live platform.ServiceStack
+}
+
+func (w *waitedBuild) GetProcess(ctx context.Context, id string) (*platform.Process, error) {
+	if id == "other" {
+		w.WithService(&w.live).WithServices([]platform.ServiceStack{w.live})
+	}
+	return w.standupFailingBuilds.GetProcess(ctx, id)
+}
+
+// witness: internal/tools/standup_pooled.go | return buildEnd{kept: true} → return buildEnd{started: true}
+// witness: internal/tools/standup_pooled.go | return err == nil && is → return err == nil && !is
+// witness: internal/tools/standup_pooled.go | if history() != nil { → if history() == nil {
+// witness: internal/tools/standup_report.go | for _, host := range p.kept[repo] { → for _, host := range p.kept[""] {
+func TestStandupBuild_ZFOvertaken_TheSummaryNamesTheVersionThatStands(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLab(t, true)
+	lab.leaseBranch("add-site")
+	if err := lab.plan(); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for _, path := range []string{"zerops.yaml", devsup.DeclarationPath} {
+		files[path] = lab.fileAt("app", "refs/heads/add-site", path) + "\n"
+	}
+	before := lab.refHead("app", "refs/heads/main")
+	lab.hq.landAs("app", "Ada", "ada@example.invalid", "Add the site", files)
+	main, newer := lab.refHead("app", "refs/heads/main"), strings.Repeat("d", 40)
+	hqc, err := hq.Open(lab.hq.client(), lab.birth.d.identity())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, commit, says string
+		builds             int
+	}{
+		{"an older commit is replaced", before, " app-1/app was built at " + shortCommit(main) + ".", 1},
+		{"a newer commit is kept", newer, " app-1/app's main is at " + shortCommit(main) + "; nothing was built." +
+			" sitestage keeps the version at " + shortCommit(newer) + " that went live during the stand-up.", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pool, empty, live := builtService("sitepool"), builtService("sitestage"), builtService("sitestage")
+			empty.ActiveAppVersion, empty.ID, live.ID = nil, "sitestage-id", "sitestage-id"
+			empty.ProjectID, live.ProjectID = "project", "project"
+			name := ops.AppVersionName(tc.commit)
+			live.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "v-other", Name: &name}
+			build := platform.Process{ID: "other", ActionName: "stack.build", Status: platform.ProcessStatusFinished, ServiceStacks: []platform.ServiceStackRef{{ID: empty.ID}},
+				AppVersion: &platform.ProcessAppVersion{ID: "v-other", Name: name}}
+			running := build
+			running.Status = platform.ProcessStatusRunning
+			client := &waitedBuild{live: live, standupFailingBuilds: &standupFailingBuilds{code: "commandExec", service: empty.ID,
+				Mock: platform.NewMock().WithServices([]platform.ServiceStack{pool, empty}).WithService(&empty).WithProcess(&build).WithProjectProcesses([]platform.Process{running})}}
+			d := standupDeps{batch: batchDeployer{client: client, projectID: "project", stateDir: t.TempDir()},
+				readBearer: func(context.Context, string) (string, error) { return "bearer", nil },
+				source:     reviewTestSource{yaml: "zerops: [{setup: site}]", repository: "app-1/app"}}
+			pair := standupSource{appID: labApp}.pair(workflow.MateTierPair{DevPool: true, RepoName: "app", Dev: workflow.MateTierRuntime{Hostname: "sitepool", Setup: "sitepool"},
+				Stages: []workflow.MateTierRuntime{{Hostname: "sitestage", Setup: "site"}}})
+			rows := newStandupVerdictRows(newStandupStatus(filepath.Join(t.TempDir(), "status.json")), pooledServices([]*standupPair{pair}))
+			out := d.buildPooled(t.Context(), hqc, []*standupPair{pair}, nil, rows, newStandupProgress(nil))
+			if message := standupPooledMessage(out); !strings.HasSuffix(message, tc.says) || len(client.at) != tc.builds {
+				t.Errorf("%d builds, %q; want %d and %q", len(client.at), message, tc.builds, tc.says)
+			}
+		})
+	}
+}
+
 // standupFailingBuilds fails every build of service with code.
 type standupFailingBuilds struct {
 	*platform.Mock
@@ -230,6 +337,7 @@ type standupFailingBuilds struct {
 	at             []time.Time
 	before         func(*platform.Mock)
 	duringWait     func(*platform.Mock)
+	duringUpload   func(*platform.Mock)
 	loseSecondRead bool
 	processReads   int
 }
@@ -242,6 +350,13 @@ func (s *standupFailingBuilds) GetProcess(ctx context.Context, id string) (*plat
 		}
 	}
 	return s.Mock.GetProcess(ctx, id)
+}
+
+func (s *standupFailingBuilds) UploadAppVersion(ctx context.Context, id string, archive io.Reader) error {
+	if s.duringUpload != nil {
+		s.duringUpload(s.Mock)
+	}
+	return s.Mock.UploadAppVersion(ctx, id, archive)
 }
 
 func (s *standupFailingBuilds) BuildAndDeployAppVersion(_ context.Context, id, _, _ string) (*platform.Process, error) {

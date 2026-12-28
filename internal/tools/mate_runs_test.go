@@ -1312,7 +1312,7 @@ func TestMainsPreview_MROpened_ACommitDeployThatWentActiveSwitchesTheSubdomainOn
 	pair := &standupPair{repository: "app/api", pair: workflow.MateTierPair{RepoName: "api", Dev: workflow.MateTierRuntime{Hostname: "apipool"}}}
 	service := pooledService{pair: pair, host: "apistage", kind: mate.RowStage, setup: "api"}
 	rows := newStandupVerdictRows(newStandupStatus(filepath.Join(t.TempDir(), "status.json")), []pooledService{service})
-	if !d.commitDeployOne(t.Context(), pair, service, &stage, commit, rows, newStandupProgress(nil)) {
+	if end := d.commitDeployOne(t.Context(), pair, service, &stage, commit, nil, rows, newStandupProgress(nil)); !end.started {
 		t.Fatal("the deploy of main to apistage did not start")
 	}
 	if got := mock.CallCounts["EnableSubdomainAccess"]; got != 1 {
