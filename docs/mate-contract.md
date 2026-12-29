@@ -379,10 +379,10 @@ and units are the loader's contract, `zeropsio/mate-loader:docs/contract.md`), z
 starts no Mate and asks nobody for versions:
 
 - `zcp mate update [--request <id>] [--targets mate[=<v>],zcp[=<v>]] [--json]` writes an `update`
-  request (targets an object of bare versions, "" the newest the policy allows, a leading v dropped)
-  under the caller's id and returns once the request is durable in the inbox (that rename is acceptance);
+  request (targets an object of bare versions, "" the newest offered when the update starts, a leading v
+  dropped) under the caller's id and returns once the request is durable in the inbox (that rename is acceptance);
   `--wait` then waits for its receipt (0 committed, 1 failed, 3 undecided). No `--targets` moves both;
-  `newest` is the newest the policy allows. `--automatic` only wakes the loader.
+  `newest` is the newest offered when the update starts, so a release while it waits on a busy Mate moves it. `--automatic` only wakes the loader.
 - `zcp update [vX.Y.Z | <dev zcp>]`, `zcp mate update <dev tarball>` (a `dev` request with
   `artifacts: {<comp>: {path, version}}`, the version the binary reports or the tarball's package.json
   names; keep the file until the receipt is done), `zcp mate restart`,

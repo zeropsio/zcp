@@ -70,7 +70,7 @@ func requestID(a cliArgs) (string, error) {
 // loaderMateUpdate is `zcp mate update` in a crossed container: --automatic only wakes the loader (its own
 // run asks HQ and drains on the policy); a dev tarball is a dev request; otherwise an update of the
 // components named by --targets (C4: `mate,zcp`, each optionally `=<version>`; no version or "newest" is
-// the newest the policy allows), both when none is named. wakeOnly is true for --automatic.
+// the newest offered when the update starts), both when none is named. wakeOnly is true for --automatic.
 func loaderMateUpdate(args []string) (req loader.Request, a cliArgs, wakeOnly bool, err error) {
 	a, err = splitArgs(args, []string{"--json", "--automatic", "--force", "--wait"}, []string{"--request", "--targets"})
 	if err != nil {
@@ -134,7 +134,7 @@ func parseTargets(list string) (map[string]string, error) {
 	return targets, nil
 }
 
-// newestOr is a target version; "newest" names the newest the policy allows, as "" does.
+// newestOr is a target version; "newest" names the newest offered when the update starts, as "" does.
 func newestOr(v string) string {
 	if v == "newest" {
 		return ""

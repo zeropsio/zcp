@@ -41,7 +41,7 @@ const (
 )
 
 // Request is one inbox file (C4, loader design rev 7). Targets name each component the request moves, by
-// bare version: "" is the newest the policy allows, an absent component is left as it is.
+// bare version: "" is the newest offered when the update starts, an absent component is left as it is.
 type Request struct {
 	ID        string              `json:"id"`
 	Kind      string              `json:"kind"`

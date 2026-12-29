@@ -779,7 +779,7 @@ the Mate starts the version to run (§2.1a).
 
 **`zcp mate update [--automatic] [--targets <c[=v],…>] [--wait] [--json]`** in a container the
 release loader owns writes an `update` request to it for the components `--targets` names (`mate`,
-`zcp`, each optionally `=<version>`; both, at the newest the policy allows, when none is named) and
+`zcp`, each optionally `=<version>`; both, at the newest offered when the update starts, when none is named) and
 answers at once, outside the Mate server that may be calling it: the drain can take 10 minutes.
 `--automatic` takes nothing else and only wakes the loader, whose own run asks HQ and drains on the
 policy. `--force` is no update's: `zcp mate force` drains the Mate a waiting update is busy on. In a
@@ -3724,8 +3724,8 @@ The web client knows **nothing about versions** except the floor it needs to sig
 else about "is there a newer Mate" is answered by zcp and merely displayed:
 
 1. **zcp reads.** `zcp mate status --json` is the only reader: in a container the release loader
-   owns it prints the loader's `state.json` under `loader`, the committed pair and the newest the
-   policy allows (`docs/mate-contract.md`, The release loader).
+   owns it prints the loader's `state.json` under `loader`, the committed pair and the newest
+   version still eligible (`docs/mate-contract.md`, The release loader).
 2. **The server relays.** The mate server runs it through a narrow spawner with its own
    timeout and error types at start (`--local`), on the keep job's `cancel` in a container not crossed
    yet (`--local`, §2.1d) and
