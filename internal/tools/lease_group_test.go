@@ -33,6 +33,8 @@ type poolOrchestrator struct {
 	releases int
 	// busy refuses every release (container-busy, retryable).
 	busy bool
+	// stopped is the container after a stop, which only a holder asks for.
+	stopped bool
 }
 
 func (o *poolOrchestrator) lease() string { return o.pool + "-lease-0123456789abcdef" }
@@ -52,7 +54,11 @@ func (o *poolOrchestrator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if o.reserved {
 			lock = "reserved"
 		}
-		c := `{"id":"` + id + `","name":"node-id-` + n + `","number":` + n + `,"hostname":"node-id-` + n + `.runtime.` + o.pool + `.zerops","status":"ACTIVE",` +
+		status := "ACTIVE"
+		if o.stopped {
+			status = "STOPPED"
+		}
+		c := `{"id":"` + id + `","name":"node-id-` + n + `","number":` + n + `,"hostname":"node-id-` + n + `.runtime.` + o.pool + `.zerops","status":"` + status + `",` +
 			`"serviceId":"svc-` + o.pool + `","stackId":"stk","appVersionId":"av","current":true,"lockState":"` + lock + `","dirty":false`
 		if withLease {
 			c += `,"lease":"` + o.lease() + `"`
@@ -70,6 +76,9 @@ func (o *poolOrchestrator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = w.Write([]byte(container(false)))
+	case r.Method == http.MethodPost && r.URL.Path == "/container/"+id+"/stop" && r.Header.Get("X-Swarm-Lease") == o.lease():
+		o.stopped = true
+		_, _ = w.Write([]byte(container(false)))
 	case r.Method == http.MethodPost && r.URL.Path == "/container/acquire":
 		o.acquires++
 		o.reserved = true
@@ -81,7 +90,7 @@ func (o *poolOrchestrator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(`{"error":{"code":"containerAction","message":"work in progress","meta":[{"metadata":{"reason":["container-busy"],"retryable":["true"]}}]}}`))
 			return
 		}
-		o.reserved = false
+		o.reserved, o.stopped = false, false
 		_, _ = w.Write([]byte(container(false)))
 	default:
 		w.WriteHeader(http.StatusNotFound)

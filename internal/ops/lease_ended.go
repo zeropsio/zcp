@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"time"
@@ -310,7 +311,7 @@ func (by LeaseReleaseBy) refuse(stateDir string, rec leaseRecord, force bool) er
 			if !force {
 				return nil
 			}
-			return by.refuseForcedAgain(stateDir, rec, func(e endedLease) bool { return e.Alias == alias })
+			return by.refuseForcedAgain(stateDir, rec, func(e endedLease) bool { return e.Alias == alias && e.Pool == rec.PoolHostname })
 		}
 		return platform.NewPlatformError(platform.ErrInvalidParameter,
 			fmt.Sprintf("%s holds branch %s, not %s: nothing was released", alias, branch, by.Branch),
@@ -338,8 +339,8 @@ func (by LeaseReleaseBy) refuse(stateDir string, rec leaseRecord, force bool) er
 }
 
 // refuseForcedAgain refuses a forced release of rec that names its branch when
-// an earlier lease of that branch on the pool ended (one of says) and the
-// caller did not take rec: the call may be the one that ended the earlier
+// an earlier lease of that branch ended before rec was acquired (one of says)
+// and the caller did not take rec: the call may be the one that ended the earlier
 // lease, sent again because its answer was lost, and rec holds another
 // conversation's work that a forced release discards unread.
 func (by LeaseReleaseBy) refuseForcedAgain(stateDir string, rec leaseRecord, of func(endedLease) bool) error {
@@ -349,14 +350,24 @@ func (by LeaseReleaseBy) refuseForcedAgain(stateDir string, rec leaseRecord, of 
 	branch, repo := recordBranch(rec), topology.RepoIdentity(recordRepo(rec))
 	leases := readEndedLeases(stateDir)
 	i := slices.IndexFunc(leases, func(e endedLease) bool {
-		return e.Pool == rec.PoolHostname && e.Branch == branch && e.Repo == repo && e.AcquiredAt != rec.AcquiredAt && of(e)
+		// On HQ a branch is one change across its application's repositories,
+		// which lie side by side there.
+		group := e.Repo == repo || rec.HQ != nil && path.Dir(e.Repo) == path.Dir(repo)
+		// One that ended after rec was acquired went in the same release, or
+		// in one of its own: rec was there then and is no newer copy.
+		before := e.Pool == rec.PoolHostname || compareLeaseAcquiredAt(e.At.UTC().Format(time.RFC3339Nano), rec.AcquiredAt) < 0
+		return group && before && e.Branch == branch && e.AcquiredAt != rec.AcquiredAt && of(e)
 	})
 	if i < 0 {
 		return nil
 	}
+	acquire := fmt.Sprintf("zerops_lease action=acquire pool=%s branch=%s", rec.PoolHostname, branch)
+	if repo := recordRepo(rec); repo != "" {
+		acquire += " repo=" + repo
+	}
 	return platform.NewPlatformError(platform.ErrInvalidParameter,
 		fmt.Sprintf("Nothing was released. %s. %s is a newer lease of the same branch, acquired at %s, which this zcp session did not take and another conversation may work in", leases[i].words(), rec.alias(), rec.AcquiredAt),
-		fmt.Sprintf("The ended lease needs no release. Only if you mean the newer one: %s releases it while it holds no unsaved work. To discard its work, first take it with zerops_lease action=acquire pool=%s branch=%s, which answers that lease, then release it with force", leaseReleaseCallOf(rec.alias(), branch), rec.PoolHostname, branch))
+		fmt.Sprintf("The ended lease needs no release. Only if you mean the newer one: %s releases it while it holds no unsaved work. To discard its work, first take it with %s, which answers that lease, then release it with force. Where that acquire fails because the container does not answer, park it before: %s", leaseReleaseCallOf(rec.alias(), branch), acquire, LeaseParkCall(rec.alias())))
 }
 
 // releasedAlready answers a release of a lease that ended already: there is

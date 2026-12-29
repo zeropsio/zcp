@@ -1828,7 +1828,7 @@ func LeaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 	var confirm func([]LeaseTargetInfo) bool
 	if force {
 		confirm = func(leases []LeaseTargetInfo) bool {
-			refusal = refuseForcedGroupAgain(d.StateDir, leases, takenAt)
+			refusal = refuseForcedGroupAgain(d.StateDir, repo, leases, takenAt)
 			return refusal == nil
 		}
 	}
@@ -1843,18 +1843,22 @@ func LeaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 }
 
 // refuseForcedGroupAgain is LeaseReleaseBy.refuseForcedAgain on the leases a
-// forced release of their branch takes, whichever alias the earlier one had.
-func refuseForcedGroupAgain(stateDir string, leases []LeaseTargetInfo, takenAt func(alias string) string) error {
+// forced release of their branch takes, whichever alias the earlier one had; a
+// release that names repo was about that repository alone.
+func refuseForcedGroupAgain(stateDir, repo string, leases []LeaseTargetInfo, takenAt func(alias string) string) error {
 	for _, l := range leases {
 		rec, held, err := readLeaseRecord(stateDir, l.Alias)
-		if err != nil || !held || rec.AcquiredAt != l.AcquiredAt {
+		// A copy zcp took for a caller holds no conversation's work.
+		if err != nil || !held || rec.AcquiredAt != l.AcquiredAt || rec.Caller {
 			continue
 		}
 		var by LeaseReleaseBy
 		if takenAt != nil {
 			by.AcquiredAt = takenAt(l.Alias)
 		}
-		if err := by.refuseForcedAgain(stateDir, rec, func(endedLease) bool { return true }); err != nil {
+		if err := by.refuseForcedAgain(stateDir, rec, func(e endedLease) bool {
+			return repo == "" || topology.SameRepoURL(e.Repo, repo)
+		}); err != nil {
 			return err
 		}
 	}

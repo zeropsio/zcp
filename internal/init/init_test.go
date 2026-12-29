@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1197,10 +1199,12 @@ func TestRun_GuidedSkill_ToggleOffRemovesSubtree(t *testing.T) {
 }
 
 // OF-GUIDED — `zcp init`, with guided on and with it off, leaves a skill named
-// guided that zcp did not write as it is, and a person's file beside zcp's own
-// guided skill.
+// guided that zcp did not write as it is, one a symlink leads to included, and a
+// person's file beside zcp's own guided skill, which comes back beside it.
 // witness: internal/init/init.go | 		if !ours { → 		if !ours && false {
 // witness: internal/init/init.go | if err := removeGuidedSkill(dir, files); err != nil { → if err := os.RemoveAll(dir); err != nil {
+// witness: internal/init/init.go | err == nil && !info.IsDir() { → err == nil && info == nil {
+// witness: internal/init/init.go | 	if !held { → 	if held && false {
 func TestRun_OFGuided_APersonsSkillStays(t *testing.T) {
 	// Not parallel — generateAliases writes to HOME.
 	t.Setenv("HOME", t.TempDir())
@@ -1234,7 +1238,51 @@ func TestRun_OFGuided_APersonsSkillStays(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, ".agents", "skills", "guided", "SKILL.md")); (err == nil) != guided {
 			t.Errorf("guided %v: zcp's own skill stands = %v", guided, err == nil)
 		}
+		if err := errors.Join(content.SetGuided(dir, true), zcpinit.Run(dir, runtime.Info{})); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".agents", "skills", "guided", "SKILL.md")); err != nil {
+			t.Errorf("guided %v, then on: zcp's own skill is not back beside the person's file: %v", guided, err)
+		}
 	}
+
+	// A person's symlink, to a changed copy of zcp's skill they share, in the
+	// place of the skill or of a directory in it.
+	for _, linked := range []string{".", "phases"} {
+		dir, shared := t.TempDir(), t.TempDir()
+		ours := filepath.Join(dir, ".agents", "skills", "guided")
+		if err := errors.Join(content.SetGuided(dir, true), zcpinit.Run(dir, runtime.Info{}),
+			os.CopyFS(shared, os.DirFS(ours)), os.WriteFile(filepath.Join(shared, "phases", "ours.md"), []byte("ours"), 0o600),
+			os.RemoveAll(filepath.Join(ours, linked)), os.Symlink(filepath.Join(shared, linked), filepath.Join(ours, linked))); err != nil {
+			t.Fatal(err)
+		}
+		before := treeOf(t, shared)
+		for _, guided := range []bool{true, false} {
+			if err := errors.Join(content.SetGuided(dir, guided), zcpinit.Run(dir, runtime.Info{})); err != nil {
+				t.Fatal(err)
+			}
+			if after := treeOf(t, shared); !maps.Equal(after, before) {
+				t.Errorf("%s linked, guided %v: the shared skill holds %d files, want its %d as they were", linked, guided, len(after), len(before))
+			}
+		}
+	}
+}
+
+// treeOf is every file under dir with its content.
+func treeOf(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	if err := fs.WalkDir(os.DirFS(dir), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		body, err := os.ReadFile(filepath.Join(dir, p))
+		files[p] = string(body)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return files
 }
 
 // TestRun_GuidedSkill_NotWrittenWhenOff — off-by-default: plain `zcp init`

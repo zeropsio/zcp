@@ -101,6 +101,9 @@ func TestLeaseRelease_LRReusedAlias_NeverEndsAnotherSessionsLease(t *testing.T) 
 // witness: internal/ops/lease_ended.go | if !force { → if force || !force {
 // witness: internal/ops/lease_group.go | return refusal == nil → return true
 // witness: internal/tools/lease.go | input.Branch, force, taken.acquiredAt) → input.Branch, force, nil)
+// witness: internal/ops/lease_ended.go | rec.HQ != nil && path.Dir(e.Repo) == path.Dir(repo) → rec.HQ == nil && path.Dir(e.Repo) == path.Dir(repo)
+// witness: internal/ops/lease_ended.go | before := e.Pool == rec.PoolHostname || → before := true ||
+// witness: internal/ops/lease_group.go | rec.AcquiredAt != l.AcquiredAt || rec.Caller { → rec.AcquiredAt != l.AcquiredAt {
 func TestLeaseRelease_LRForcedAgain_ARepeatedForceSparesTheNewerLease(t *testing.T) {
 	t.Parallel()
 	for name, release := range map[string]map[string]any{
@@ -130,7 +133,7 @@ func TestLeaseRelease_LRForcedAgain_ARepeatedForceSparesTheNewerLease(t *testing
 			if !failed || held() != newer {
 				t.Fatalf("the release sent again = %s, want the newer lease kept", text)
 			}
-			for _, want := range []string{"(branch mine) is released already", "acquired at " + newer, "zerops_lease action=acquire pool=devpool branch=mine"} {
+			for _, want := range []string{"(branch mine) is released already", "acquired at " + newer, "zerops_lease action=acquire pool=devpool branch=mine repo=" + leaseTestRepo} {
 				if !strings.Contains(text, want) {
 					t.Errorf("the refusal does not say %q: %s", want, text)
 				}
@@ -145,6 +148,87 @@ func TestLeaseRelease_LRForcedAgain_ARepeatedForceSparesTheNewerLease(t *testing
 			}
 		})
 	}
+
+	// The branch's other pools, on HQ one change across the application's
+	// repositories: apipool-1 is this conversation's.
+	acquire := func(t *testing.T, r *callersRig, pool string) ops.LeaseView {
+		t.Helper()
+		change, err := ops.LeaseAcquireGroupChange(t.Context(), r.deps, []string{pool}, "", callersBranch)
+		if err != nil {
+			t.Fatalf("acquire of %s: %v", pool, err)
+		}
+		return change.Leases[0]
+	}
+	const web = "https://hq.example/git/org-1/" + callersApp + "/appdev"
+	// force releases the branch, of repo when it names one, as a session that
+	// took the lease mine.
+	force := func(t *testing.T, r *callersRig, repo string, mine ops.LeaseView) error {
+		t.Helper()
+		_, err := ops.LeaseReleaseGroupChange(t.Context(), r.deps, repo, callersBranch, true, func(alias string) string {
+			if alias == mine.Alias {
+				return mine.AcquiredAt
+			}
+			return ""
+		})
+		return err
+	}
+	t.Run("another conversation's copy in the branch's other pool stays", func(t *testing.T) {
+		t.Parallel()
+		r := newCallersRig(t)
+		if err := force(t, r, "", acquire(t, r, "apipool")); err != nil {
+			t.Fatal(err)
+		}
+		acquire(t, r, "webpool")
+		if err := force(t, r, "", ops.LeaseView{}); err == nil || len(r.leases(t)) != 1 {
+			t.Errorf("the force sent again = %v, leases %v; want webpool-7 kept", err, r.leases(t))
+		}
+		// One that names the repository was never about the copy that ended.
+		if err := force(t, r, web, ops.LeaseView{}); err != nil || len(r.leases(t)) != 0 {
+			t.Errorf("the force of %s = %v, leases %v; want webpool-7 released", web, err, r.leases(t))
+		}
+	})
+	t.Run("a copy that was there when the other one ended goes", func(t *testing.T) {
+		t.Parallel()
+		r := newCallersRig(t)
+		acquire(t, r, "webpool")
+		if _, err := ops.LeaseReleaseChange(t.Context(), r.deps, "apipool-1", ops.LeaseReleaseBy{}, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := force(t, r, "", ops.LeaseView{}); err != nil || len(r.leases(t)) != 0 {
+			t.Errorf("force = %v, leases %v; want webpool-7 released", err, r.leases(t))
+		}
+	})
+	t.Run("a copy zcp took for a caller goes", func(t *testing.T) {
+		t.Parallel()
+		r := newCallersRig(t)
+		for range 2 {
+			r.c.pass(t.Context(), callersApp, callersBranch, nil)
+			if !r.leases(t)["webpool-7"] {
+				t.Fatalf("leases %v, want the caller's", r.leases(t))
+			}
+			if err := force(t, r, web, ops.LeaseView{}); err != nil || len(r.leases(t)) != 1 {
+				t.Fatalf("force = %v, leases %v; want webpool-7 released", err, r.leases(t))
+			}
+		}
+	})
+	t.Run("a copy that does not answer is parked, taken and forced", func(t *testing.T) {
+		t.Parallel()
+		r := newCallersRig(t)
+		if err := force(t, r, "", acquire(t, r, "apipool")); err != nil {
+			t.Fatal(err)
+		}
+		acquire(t, r, "apipool")
+		r.ssh.containers["apipool-1"].Silent = true
+		if err := force(t, r, "", ops.LeaseView{}); err == nil || !strings.Contains(err.(*platform.PlatformError).Suggestion, ops.LeaseParkCall("apipool-1")) {
+			t.Fatalf("force = %v, want it refused, naming the park", err)
+		}
+		if _, err := ops.LeasePark(t.Context(), r.deps, "apipool-1"); err != nil {
+			t.Fatalf("park: %v", err)
+		}
+		if err := force(t, r, "", acquire(t, r, "apipool")); err != nil || len(r.leases(t)) != 0 {
+			t.Errorf("force = %v, leases %v; want apipool-1 released", err, r.leases(t))
+		}
+	})
 }
 
 // LR-ENDEDCALL: a call on a lease that ended says so and how to take a copy

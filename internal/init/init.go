@@ -264,7 +264,8 @@ func generateSkillRoots(baseDir string, _ runtime.Info) error {
 //
 // The files zcp writes are removed before each write; a file a person added
 // beside them stays, and a directory of that name holding another skill is left
-// alone (docs/spec-workflows.md §8 DR-18). The embed has dropped no file yet:
+// alone, as is a symlink, which may lead out of the project
+// (docs/spec-workflows.md §8 DR-18). The embed has dropped no file yet:
 // the first one it drops is named to removeGuidedSkill too.
 //
 // Spec: docs/spec-guided-mode.md.
@@ -279,12 +280,12 @@ func generateGuidedSkill(baseDir string, rt runtime.Info) error {
 	dirs := make([]string, 0, len(content.GuidedSkillDirsRel))
 	for _, rel := range content.GuidedSkillDirsRel {
 		dir := filepath.Join(baseDir, filepath.FromSlash(rel))
-		ours, err := guidedSkillIsOurs(dir)
+		ours, err := guidedSkillIsOurs(dir, files)
 		if err != nil {
 			return fmt.Errorf("read guided skill dir %s: %w", rel, err)
 		}
 		if !ours {
-			fmt.Fprintf(os.Stderr, "zcp: %s holds a skill zcp did not write, so it is left as it is; for zcp's guided skill rename that directory and run zcp init again\n", dir)
+			fmt.Fprintf(os.Stderr, "zcp: %s holds a skill zcp did not write, so it is left as it is; for zcp's guided skill rename it and run zcp init again\n", dir)
 			continue
 		}
 		if err := removeGuidedSkill(dir, files); err != nil {
@@ -312,16 +313,40 @@ func generateGuidedSkill(baseDir string, rt runtime.Info) error {
 // guidedSkillHeading opens the body of every guided SKILL.md zcp has written.
 const guidedSkillHeading = "\n# Guided — story → architecture → working software → "
 
-// guidedSkillIsOurs reports whether zcp wrote the guided skill in dir: there is
-// none yet, or its SKILL.md carries zcp's heading. SKILL.md is written first and
-// removed last, so a write or removal cut short still reads as zcp's.
-func guidedSkillIsOurs(dir string) (bool, error) {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) || err == nil && len(entries) == 0 {
-		return true, nil
+// guidedSkillIsOurs reports whether files, zcp's guided skill, may be written to
+// and removed from dir: either none of them is there, or its SKILL.md carries
+// zcp's heading. SKILL.md is written first and removed last, so a write or
+// removal cut short still reads as zcp's. A symlink, or anything else but a
+// plain directory and plain files in their places, is a person's.
+func guidedSkillIsOurs(dir string, files []content.GuidedSkillFile) (bool, error) {
+	dirs := []string{dir}
+	held := false
+	for _, f := range files {
+		p := filepath.Join(dir, filepath.FromSlash(f.RelPath))
+		if sub := filepath.Dir(p); !slices.Contains(dirs, sub) {
+			dirs = append(dirs, sub)
+		}
 	}
-	if err != nil {
-		return false, err
+	for _, d := range dirs {
+		if info, err := os.Lstat(d); err == nil && !info.IsDir() {
+			return false, nil
+		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false, err
+		}
+	}
+	for _, f := range files {
+		switch info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(f.RelPath))); {
+		case errors.Is(err, fs.ErrNotExist):
+		case err != nil:
+			return false, err
+		case !info.Mode().IsRegular():
+			return false, nil
+		default:
+			held = true
+		}
+	}
+	if !held {
+		return true, nil
 	}
 	skill, err := os.ReadFile(filepath.Join(dir, "SKILL.md"))
 	if errors.Is(err, fs.ErrNotExist) {
