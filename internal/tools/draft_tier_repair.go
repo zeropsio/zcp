@@ -101,11 +101,11 @@ func repairDraftTiers(ctx context.Context, hqc hq.Client, app string, c hq.MateC
 	}
 	if err != nil {
 		record(err.Error())
-		next := ". Tell the person why, in plain words; zcp tries again at the next turn"
+		next := ". " + afterPushStop(err.Error(), "Tell the person why, in plain words; zcp tries again at the next turn")
 		if errors.As(err, new(tierUnsettledError)) {
 			next = ""
 		} else if len(keep) > 0 {
-			next = ". Nothing changed; send the same call again"
+			next = ". Nothing changed. " + afterPushStop(err.Error(), "Send the same call again")
 		}
 		return fmt.Sprintf("%s's tier entries on %q of the recipe repository %q conflict with its main, and zcp did not merge main in: %v%s",
 			name, c.Branch, hq.RecipeRepo, err, next), err
@@ -243,8 +243,9 @@ func tierRepairFailures(state *hq.MateState, stateDir string) []string {
 				mateChangeName(c), c.Branch, hq.RecipeRepo, cause))
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("%s: HQ told this Mate to bring main in, and zcp's last merge of main into %q of the recipe repository %q failed: %s. Tell the person now, in plain words, that the change does not hold main's latest yet and why; zcp tries again at this turn and the next. Nothing in it is yours to change; never edit %q",
-			mateChangeName(c), c.Branch, hq.RecipeRepo, cause, hq.RecipeRepo))
+		lines = append(lines, fmt.Sprintf("%s: HQ told this Mate to bring main in, and zcp's last merge of main into %q of the recipe repository %q failed: %s. %s. Nothing in it is yours to change; never edit %q",
+			mateChangeName(c), c.Branch, hq.RecipeRepo, cause,
+			afterPushStop(cause, "Tell the person now, in plain words, that the change does not hold main's latest yet and why; zcp tries again at this turn and the next"), hq.RecipeRepo))
 	}
 	return lines
 }

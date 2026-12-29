@@ -388,22 +388,40 @@ func TestPooledPlan_PPPoolScale_NewPoolTakesItsSiblingsScale(t *testing.T) {
 
 // PP-UNBORN-ORIGIN — A plan onto a repository with no main yet, whose origin
 // HQ is still bringing in, is refused naming that origin and the wait, never
-// as a repository a person made empty.
-// witness: internal/tools/pooled_part.go | if r.Name == repo && r.Origin != nil { → if r.Name == repo && r.Origin == nil {
+// as a repository a person made empty; while HQ cannot reach the origin, it
+// names the cause and what a person does, never a wait.
+// witness: internal/tools/pooled_part.go | 			return r.Origin → 			return &hq.RepoOrigin{}
+// witness: internal/tools/pooled_part.go | 	if origin.Stopped() { → 	if origin.Stopped() && false {
 func TestPooledPlan_PPUnbornOrigin_StillBroughtInFromItsOrigin(t *testing.T) {
 	t.Parallel()
+	const url = "https://github.com/acme/docs"
+	archived := func(string) ([]hq.AppRepo, error) {
+		return []hq.AppRepo{{Name: "docs", Remote: &hq.RepoRemote{Via: hq.RemoteViaApp, GitHubState: hq.GitHubArchived, InvalidSince: "2026-12-29T10:00:00Z"}}}, nil
+	}
 	tests := []struct {
 		name  string
 		repos []hq.MateRepo
-		want  string
+		want  []string
+		not   string
 	}{
-		{"kept on GitHub, main not in yet", []hq.MateRepo{{Name: "docs", Origin: &hq.RepoOrigin{URL: "https://github.com/acme/docs", Mode: "github"}}}, "https://github.com/acme/docs"},
-		{"no origin", []hq.MateRepo{{Name: "docs"}}, ""},
-		{"another repository's origin", []hq.MateRepo{{Name: "web", Origin: &hq.RepoOrigin{URL: "https://github.com/acme/web"}}}, ""},
+		{"kept on GitHub, main not in yet", []hq.MateRepo{{Name: "docs", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub}}}, []string{url, "takes a moment"}, "a person made it empty"},
+		{"on GitHub, out of HQ's reach", []hq.MateRepo{{Name: "docs", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped}}}, []string{"HQ cannot reach " + url, "a person unarchives it there", "waiting does not bring it in"}, "takes a moment"},
+		{"no origin", []hq.MateRepo{{Name: "docs"}}, []string{"a person made it empty"}, "origin"},
+		{"another repository's origin", []hq.MateRepo{{Name: "web", Origin: &hq.RepoOrigin{URL: "https://github.com/acme/web"}}}, []string{"a person made it empty"}, "origin"},
 	}
 	for _, tt := range tests {
-		if got := originOf(tt.repos, "docs"); got != tt.want {
-			t.Errorf("%s: originOf = %q, want %q", tt.name, got, tt.want)
+		refusal := (*platform.PlatformError)(nil)
+		if err := unbornMainOf(tt.repos, archived, "a1/docs", "a1", "docs"); !errors.As(err, &refusal) {
+			t.Fatalf("%s: %v, want a refusal", tt.name, err)
+		}
+		said := refusal.Message + " " + refusal.Suggestion
+		for _, want := range tt.want {
+			if !strings.Contains(said, want) {
+				t.Errorf("%s: %q lacks %q", tt.name, said, want)
+			}
+		}
+		if strings.Contains(said, tt.not) {
+			t.Errorf("%s: %q says %q", tt.name, said, tt.not)
 		}
 	}
 }

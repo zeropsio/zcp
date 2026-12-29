@@ -548,7 +548,7 @@ func TestLeaseSync_MemberNotFastForwarded_NamedNotFailed(t *testing.T) {
 // origin moved on, or its rules refused the branch — or that cannot reach
 // the source refuses the sync naming why, and no member is touched; never a
 // retry with force.
-// witness: internal/ops/lease_sync.go | 	case onHQ && noRoom: → 	case noRoom:
+// witness: internal/ops/lease_sync.go | 	case onHQ && stopped: → 	case stopped:
 // witness: internal/ops/lease_sync.go | (topology.HQNotNow(summary) || topology.HQNotNow(output)) → topology.HQNotNow(output) && false
 func TestLeaseSync_PushRefused_NothingFastForwarded(t *testing.T) {
 	t.Parallel()

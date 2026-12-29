@@ -402,6 +402,17 @@ func buildSignalLibrary() []failureSignal {
 			build:      transportGitTokenMissing,
 		},
 		{
+			// HQ refuses this push each time it is sent. Placed before the
+			// shallow clone, whose words git also prints for a file over
+			// HQ's limit ("remote unpack failed").
+			id:         "transport:git-push-stopped",
+			phases:     []DeployFailurePhase{PhaseTransport},
+			strategies: []string{"git-push"},
+			logRegex:   topology.HQPushStopPattern,
+			requireLog: true,
+			build:      transportGitPushStopped,
+		},
+		{
 			// F1c: a shallow/incomplete local clone (recipe-bootstrapped) whose
 			// object graph is missing a delta base — the push aborts with
 			// "did not receive expected object" / "index-pack failed". NOT a
@@ -903,6 +914,16 @@ func transportGitTokenMissing(_ string) *topology.DeployFailureClassification {
 		LikelyCause:     "GIT_TOKEN env var missing on the source container.",
 		SuggestedAction: "Configure via `zerops_workflow action=\"git-push-setup\" service=\"<svc>\"` — walks through the GIT_TOKEN service secret, credential helper, and remote URL setup (also the rotation + repo-reconstruction owner).",
 		Signals:         []string{"transport:git-token-missing"},
+	}
+}
+
+func transportGitPushStopped(said string) *topology.DeployFailureClassification {
+	stop, _ := topology.HQPushStopped(said)
+	return &topology.DeployFailureClassification{
+		Category:        topology.FailureClassConfig,
+		LikelyCause:     stop.Why + ".",
+		SuggestedAction: stop.Way + " Then push again with zerops_deploy strategy=\"git-push\". Neither the credential nor the network is at fault.",
+		Signals:         []string{"transport:git-push-stopped"},
 	}
 }
 

@@ -822,7 +822,7 @@ func (b *pooledBirth) recordMadePools(ctx context.Context, parts []pooledPlanPar
 // its class and HQ's words, and the project untouched.
 func pooledHQError(what string, err error) error {
 	class := classOr(err)
-	way := "Nothing was imported. Send the same plan again; it continues from here."
+	way := "Nothing was imported. " + afterPushStop(err.Error(), "Send the same plan again; it continues from here.")
 	if class == platform.ClassUnreachable {
 		way = "Nothing was imported: HQ did not answer. Send the same plan again once it answers."
 	}
@@ -890,7 +890,7 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 		}
 		return b.checkWrittenMain(ctx, repos, scratch, appID, repository, head, parts, schemas)
 	case ops.SeedMainUnborn:
-		return unbornMainRefusal(repos, full, repository)
+		return unbornMainRefusal(ctx, repos, full, appID, repository)
 	case ops.SeedMainEmpty:
 		onGitHub, err := emptyMainOnGitHub(repos, full, repository)
 		if err != nil {
@@ -1651,17 +1651,29 @@ func emptyMainOnGitHub(repos partRepositories, full, repository string) (bool, e
 }
 
 // unbornMainRefusal refuses a repository with no main: still being brought
-// in from the origin connected to it, as the Mate's state names one, or
-// made empty by a person.
-func unbornMainRefusal(repos partRepositories, full, repository string) error {
+// in from the origin connected to it, as the Mate's state names one, kept
+// from it while HQ cannot reach that origin, or made empty by a person.
+func unbornMainRefusal(ctx context.Context, repos partRepositories, full, appID, repository string) error {
 	read := repos.ReadMate(hq.MatePartRepos)
 	rows, err := read.Repos()
 	if err != nil {
 		return pooledHQError(fmt.Sprintf("%s has no %s and its origin is unknown. Nothing was opened, written or imported", full, hqBase), err)
 	}
-	if origin := originOf(rows, repository); origin != "" {
+	return unbornMainOf(rows, func(app string) ([]hq.AppRepo, error) { return repos.AppRepos(ctx, app) }, full, appID, repository)
+}
+
+// unbornMainOf is unbornMainRefusal over rows, the application's repositories
+// as the Mate's state names them; remotes reads why HQ cannot reach an origin.
+func unbornMainOf(rows []hq.MateRepo, remotes func(app string) ([]hq.AppRepo, error), full, appID, repository string) error {
+	origin := originOf(rows, repository)
+	if origin.Stopped() {
 		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("%s has no %s yet (refused): HQ brings it in from %s, the origin connected to it, which takes a moment after the person connects it — or that repository holds no commit yet", full, hqBase, origin),
+			fmt.Sprintf("%s has no %s (refused): HQ cannot reach %s, the origin connected to it: %s", full, hqBase, origin.URL, originStopWhy(remotes, appID, repository)),
+			"Nothing was opened, written or imported. Tell the person that; waiting does not bring it in. Send the same plan again once HQ holds main.")
+	}
+	if origin != nil {
+		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("%s has no %s yet (refused): HQ brings it in from %s, the origin connected to it, which takes a moment after the person connects it — or that repository holds no commit yet", full, hqBase, origin.URL),
 			"Nothing was opened, written or imported. Send the same plan again once HQ holds main; if the repository at the origin is empty, a person pushes its first commit there.")
 	}
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
@@ -1670,14 +1682,14 @@ func unbornMainRefusal(repos partRepositories, full, repository string) error {
 }
 
 // originOf is the origin connected to repo among repos, the application's
-// repositories as the Mate's state names them; "" for none.
-func originOf(repos []hq.MateRepo, repo string) string {
+// repositories as the Mate's state names them; nil for none.
+func originOf(repos []hq.MateRepo, repo string) *hq.RepoOrigin {
 	for _, r := range repos {
-		if r.Name == repo && r.Origin != nil {
-			return r.Origin.URL
+		if r.Name == repo {
+			return r.Origin
 		}
 	}
-	return ""
+	return nil
 }
 
 // poolPartsOf is the plan's parts as the pool template reads them.

@@ -355,7 +355,7 @@ func joinStart(ctx context.Context, stateDir string, httpClient ops.HTTPDoer, rt
 		case errors.Is(err, hq.ErrBranchMoved):
 			return refuse(platform.ErrInvalidParameter, fmt.Sprintf("The branch %q holds other commits in HQ.", branch), "Send the same call with a branch name of its own.")
 		case err != nil:
-			return refuse(platform.ErrAPIError, fmt.Sprintf("HQ did not take the files of %s: %v.", files.Path, err), again)
+			return refuse(platform.ErrAPIError, fmt.Sprintf("HQ did not take the files of %s: %v.", files.Path, err), afterPushStop(err.Error(), again))
 		}
 	}
 	return join, nil

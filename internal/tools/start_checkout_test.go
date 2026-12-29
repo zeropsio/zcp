@@ -798,6 +798,7 @@ func TestStartCheckout_WBStaged_WhatOnlyTheIndexHoldsIsKept(t *testing.T) {
 
 // witness: internal/tools/start_checkout.go | meta == nil || !meta.IsComplete() { → meta == nil && false {
 // witness: internal/tools/start_checkout.go | "No container was taken. "+files.stay()+" "+next → next
+// witness: internal/tools/start_checkout.go | files.Path, err), afterPushStop(err.Error(), again)) → files.Path, err), again)
 // witness: internal/hq/checkout.go | return ErrBranchMoved → return err
 // witness: internal/hq/checkout.go | strings.HasPrefix(mode, "160000 ") → strings.HasPrefix(mode, "160001 ")
 func TestStartCheckout_WBStays_ARefusedJoinLeavesTheFiles(t *testing.T) {
@@ -835,6 +836,8 @@ func TestStartCheckout_WBStays_ARefusedJoinLeavesTheFiles(t *testing.T) {
 	}
 	l.hq.answerWith(http.StatusServiceUnavailable, "unavailable", 1, func(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, "/git/") })
 	refused("HQ did not answer", "kanban", "HQ did not take the files", "Send the same call again")
+	l.hq.answerWith(http.StatusRequestEntityTooLarge, "too_large", 1, func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/git-receive-pack") })
+	refused("the push is too large", "kanban", "HQ did not take the files", "out of every commit", "Then send the same call again")
 	l.pushAsMate("taken", map[string]string{"other.js": "mine\n"})
 	refused("the branch moved", "taken", "holds other commits", "a branch name of its own")
 }

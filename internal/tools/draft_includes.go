@@ -142,7 +142,7 @@ func carryIncluded(ctx context.Context, hqc hq.Client, appID string, number int,
 func includesUnread(what string, err error) error {
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		fmt.Sprintf("Nothing was handed over: zcp could not %s (%v), and without it this Draft would merge the code of a change it includes without its entries in the app's environments.", what, err),
-		"Send the same call again.")
+		afterPushStop(err.Error(), "Send the same call again."))
 }
 
 // codeNotHeld is each code repository of c whose head there the Draft on branch

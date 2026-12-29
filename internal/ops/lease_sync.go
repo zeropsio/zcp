@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -378,8 +377,8 @@ func (d LeaseDeps) pushLeaseBranch(ctx context.Context, alias, branch string, on
 }
 
 // syncPushRefusal is the refusal of a push that failed: HQ cannot take the
-// push now (topology.HQNotNow: the same push passes later), the push does not
-// fit under the repository's limit (topology.HQStorageLimit), origin's rules
+// push now (topology.HQNotNow: the same push passes later), HQ
+// refuses the push for good (topology.HQPushStopped), origin's rules
 // refused the branch (a hook or a protected branch — HQ's branch rule for a
 // repository on HQ), origin moved on (non-fast-forward: the agent integrates
 // it, never a forced push), or what the checkout's failures say (no
@@ -390,21 +389,17 @@ func (d LeaseDeps) syncPushRefusal(err error, alias, branch string, onHQ bool, s
 	if errors.As(err, &sshErr) {
 		output = sshErr.Output
 	}
-	full, noRoom := topology.HQStorageLimit(summary)
-	if !noRoom {
-		full, noRoom = topology.HQStorageLimit(output)
-	}
+	stop, stopped := topology.HQPushStopped(summary + "\n" + output)
 	var pe *platform.PlatformError
 	switch {
 	case onHQ && (topology.HQNotNow(summary) || topology.HQNotNow(output)):
 		pe = platform.NewPlatformError(platform.ErrSSHDeployFailed,
 			fmt.Sprintf("HQ cannot take branch %s from lease %s now (%s), so no other lease was touched", branch, alias, cmp.Or(summary, sshFailureText(err))),
 			"Nothing is wrong with the branch or the credential, and the commits stay in the lease. Wait a minute, then sync the same branch: "+LeaseSyncCall(alias))
-	case onHQ && noRoom:
+	case onHQ && stopped:
 		pe = platform.NewPlatformError(platform.ErrPermissionDenied,
-			fmt.Sprintf("The repository in HQ has no room for this push: it holds %s of %s GiB and would hold %s with it, so branch %s from lease %s was not pushed and no other lease was touched",
-				gibDown(full.Used), strings.TrimSuffix(gibDown(full.Limit), ".0"), gibUp(full.Proposed), branch, alias),
-			"An Owner or Admin raises the limit in Mate: the project's Code, this repository, \"Change limit…\" under About. Tell the person that. The commits stay in the lease: pushing them again or from another branch does not help before that. If they hold large files that do not belong in the repository, take those out of the commits instead. Then sync: "+LeaseSyncCall(alias))
+			fmt.Sprintf("%s, so branch %s from lease %s was not pushed and no other lease was touched", stop.Why, branch, alias),
+			"The commits stay in the lease. "+stop.Way+" Then sync: "+LeaseSyncCall(alias))
 	case strings.Contains(summary, "remote rejected") || strings.Contains(output, "[remote rejected]"):
 		suggestion := "Origin's own rules (a protected branch or a hook) refused the branch: nothing is wrong with the credential. Push a branch the repository takes, or ask whoever owns it"
 		switch {
@@ -425,16 +420,6 @@ func (d LeaseDeps) syncPushRefusal(err error, alias, branch string, onHQ bool, s
 	}
 	pe.Cause = err
 	return pe
-}
-
-// gibDown and gibUp are bytes in GiB with one decimal. What a repository holds
-// is rounded down and what it needs is rounded up, so a push that is over by a
-// few bytes never reads as one that fits.
-func gibDown(bytes int64) string { return gibTenths(bytes, math.Floor) }
-func gibUp(bytes int64) string   { return gibTenths(bytes, math.Ceil) }
-
-func gibTenths(bytes int64, round func(float64) float64) string {
-	return fmt.Sprintf("%.1f", round(float64(bytes)*10/(1<<30))/10)
 }
 
 // leaseSyncMemberCommand is one other lease's step: when its checkout's HEAD
