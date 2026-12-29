@@ -63,11 +63,12 @@ func NewSecretFiles(env bool) [][]string {
 		append(append([]string{"-M100%", "--text", "-G" + PrivateKeyHead, "--"}, strings.Fields(PrivateKeyFiles)...), named...))
 }
 
-// UnstageNewSecrets takes the new files that no commit takes out of the index
-// git runs in.
-func UnstageNewSecrets(git func(stdin string, args ...string) (string, error)) error {
+// UnstageNewSecrets takes the files that no commit takes and base does not hold
+// out of the index git runs in. An empty base is the commit the index is on.
+func UnstageNewSecrets(base string, git func(stdin string, args ...string) (string, error)) error {
+	against := strings.Fields(NewSecretDiff + " --name-only -z " + base)
 	for _, diff := range NewSecretFiles(true) {
-		files, err := git("", append(append(strings.Fields(NewSecretDiff), "--name-only", "-z"), diff...)...)
+		files, err := git("", slices.Concat(against, diff)...)
 		if err != nil {
 			return err
 		}

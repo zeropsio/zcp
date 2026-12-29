@@ -423,7 +423,7 @@ func TestStartCheckout_WBJoin_TheFilesGoToTheBranchAndTheLeaseTakesTheirPlace(t 
 	}
 }
 
-// witness: internal/hq/checkout.go | "reset", "-q", base → "rev-parse", "-q", base
+// witness: internal/hq/checkout.go | topology.UnstageNewSecrets(base, → topology.UnstageNewSecrets(made,
 // witness: internal/hq/checkout.go | if holding != "" { → if holding == "-" {
 func TestStartCheckout_WBSecret_WhatTheAgentStagedOrCommittedItselfStaysOut(t *testing.T) {
 	t.Parallel()
@@ -464,7 +464,7 @@ func TestStartCheckout_WBSecret_WhatTheAgentStagedOrCommittedItselfStaysOut(t *t
 // witness: internal/hq/checkout.go | "--diff-filter=AM" → "--diff-filter=A"
 // witness: internal/hq/checkout.go | slices.Concat(committed, written) → slices.Concat(committed, written[:0])
 // witness: internal/hq/checkout.go | slices.Concat(keys, gone) → slices.Concat(keys, gone[:0])
-// witness: internal/hq/checkout.go | "update-index", "-z", "--add", "--stdin" → "update-index", "-z", "--force-remove", "--stdin"
+// witness: internal/hq/checkout.go | "commit-tree", tree, "-p", base → "commit-tree", tree, "-p", made
 // witness: internal/hq/checkout.go | "--untracked-files=all" → "--untracked-files=normal"
 func TestStartCheckout_WBKey_ACommittedPrivateKeyIsInNoPushedCommit(t *testing.T) {
 	t.Parallel()
@@ -562,6 +562,78 @@ func TestStartCheckout_WBKey_ACommittedPrivateKeyIsInNoPushedCommit(t *testing.T
 		if !strings.Contains(said, "No commit took "+file+":") {
 			t.Errorf("%s: the acquire says %s", tt.name, said)
 		}
+	}
+}
+
+// witness: internal/hq/checkout.go | "reset", "-q", made); err → "reset", "-q", base); err
+// witness: internal/hq/checkout.go | "reset", "-q", base, "--" → "rev-parse", "-q", base, "--"
+// witness: internal/hq/checkout.go | len(files) == 0 || → true ||
+func TestStartCheckout_WBRetry_ARefusedAcquireForgetsNoCommittedFile(t *testing.T) {
+	t.Parallel()
+	const key, cert = "-----BEGIN " + "PRIVATE KEY-----\nx\n", "-----BEGIN CERTIFICATE-----\nx\n"
+	for _, tt := range []struct {
+		name   string
+		refuse func(t *testing.T, l *startLab)
+		repair string // what the agent removes before it sends the call again
+	}{
+		{name: "a repository without a commit", repair: "gen/.git", refuse: func(t *testing.T, l *startLab) {
+			t.Helper()
+			l.writes(map[string]string{"gen/a.js": "ok\n"})
+			l.hq.git(t.Context(), l.path, "init", "-q", "gen")
+		}},
+		{name: "a repository with a commit", repair: "gen/.git", refuse: func(t *testing.T, l *startLab) {
+			t.Helper()
+			l.writes(map[string]string{"gen/a.js": "ok\n"})
+			l.hq.git(t.Context(), l.path, "init", "-q", "gen")
+			l.hq.git(t.Context(), filepath.Join(l.path, "gen"), "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "Generated")
+		}},
+		{name: "a repository the agent committed as a link", repair: "gen/.git", refuse: func(t *testing.T, l *startLab) {
+			t.Helper()
+			l.writes(map[string]string{"gen/a.js": "ok\n"})
+			l.hq.git(t.Context(), l.path, "init", "-q", "gen")
+			l.hq.git(t.Context(), filepath.Join(l.path, "gen"), "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "Generated")
+			// a recorded git makes no .git of its own
+			l.writes(map[string]string{"gen/.git/description": "x\n"})
+			l.hq.git(t.Context(), l.path, "add", "gen")
+			l.hq.git(t.Context(), l.path, "commit", "-q", "-m", "Generated")
+		}},
+		{name: "a branch git cannot move", repair: ".git/HEAD.lock", refuse: func(t *testing.T, l *startLab) {
+			t.Helper()
+			l.writes(map[string]string{".git/HEAD.lock": ""})
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			l := newStartLab(t)
+			l.started()
+			l.stood()
+			git := func(args ...string) string { return l.hq.git(t.Context(), l.path, args...) }
+			l.writes(map[string]string{"server.js": "ok\n", "certs/ca.pem": cert, "certs/jwt.pem": key, "web/node_modules/x/index.js": "x\n"})
+			git("add", "-A", "-f")
+			git("commit", "-q", "-m", "Work")
+			l.writes(map[string]string{".gitignore": "*.pem\n"})
+			tt.refuse(t, l)
+			made := git("rev-parse", "HEAD")
+			if _, refused := joinStart(l.ctx(), l.stateDir, l.hq.client(), l.rt, []string{"sitepool"}, "kanban"); refused == nil {
+				t.Fatal("the acquire was not refused")
+			}
+			if head := git("rev-parse", "HEAD"); head != made {
+				t.Errorf("the refused acquire left the checkout at %s, not at the agent's commit %s", head, made)
+			}
+			if err := os.RemoveAll(filepath.Join(l.path, tt.repair)); err != nil {
+				t.Fatal(err)
+			}
+			if join, refused := joinStart(l.ctx(), l.stateDir, l.hq.client(), l.rt, []string{"sitepool"}, "kanban"); refused != nil || join == nil {
+				t.Fatalf("the join answered %v", refused)
+			}
+			files := strings.Fields(l.hq.git(t.Context(), l.hq.repoDir(labApp, "app"), "log", "--format=", "--name-only", "kanban"))
+			if !slices.Contains(files, "certs/ca.pem") || !slices.Contains(files, "server.js") || strings.HasPrefix(tt.repair, "gen/") && !slices.Contains(files, "gen/a.js") {
+				t.Errorf("the branch in HQ holds %q, want the certificate the agent committed and the files of gen", files)
+			}
+			if slices.Contains(files, "certs/jwt.pem") || slices.Contains(files, "web/node_modules/x/index.js") {
+				t.Errorf("the branch's history in HQ holds the key or what an install makes: %q", files)
+			}
+		})
 	}
 }
 

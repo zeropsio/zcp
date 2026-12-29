@@ -75,7 +75,8 @@ func (e *NestedRepositoryError) Error() string {
 // and new secret files (topology.NewSecretFiles), and answers its head and
 // whether that is past main. What is staged is staged anew, and the oldest
 // commit past main that touches such a file is replaced, with the commits after
-// it, by this one.
+// it, by this one. The branch moves once, at the end: a save that fails leaves
+// it on made, whose tree alone says which ignored files the agent committed.
 func (w *Checkout) Save(ctx context.Context, message string) (head string, ahead bool, err error) {
 	paths := append([]string{topology.InstalledPathspec("glob")}, topology.SecretPathspecs("glob")...)
 	keys, err := w.newKeys(ctx)
@@ -95,7 +96,13 @@ func (w *Checkout) Save(ctx context.Context, message string) (head string, ahead
 	if holding != "" {
 		base = holding[strings.LastIndex(holding, "\n")+1:] + "^"
 	}
-	if _, err := w.git.git(ctx, nil, "reset", "-q", base); err != nil {
+	if base, err = w.git.git(ctx, nil, "rev-parse", base); err != nil {
+		return "", false, err
+	}
+	if _, err := w.git.git(ctx, nil, "reset", "-q", made); err != nil {
+		return "", false, err
+	}
+	if err := w.unlink(ctx); err != nil {
 		return "", false, err
 	}
 	if _, err := w.git.git(ctx, nil, "add", "-A", "--", ".", topology.InstalledPathspec("exclude,glob")); err != nil {
@@ -105,35 +112,38 @@ func (w *Checkout) Save(ctx context.Context, message string) (head string, ahead
 		}
 		return "", false, err
 	}
-	if base != made {
-		if err := w.stageIgnored(ctx, made); err != nil {
-			return "", false, err
-		}
+	if _, err := w.git.git(ctx, nil, "reset", "-q", base, "--", topology.InstalledPathspec("glob")); err != nil {
+		return "", false, err
 	}
-	if err := topology.UnstageNewSecrets(func(stdin string, args ...string) (string, error) {
+	if err := topology.UnstageNewSecrets(base, func(stdin string, args ...string) (string, error) {
 		return w.git.gitRaw(ctx, w.git.env, strings.NewReader(stdin), args...)
 	}); err != nil {
 		return "", false, err
 	}
-	staged, err := w.git.git(ctx, nil, "ls-files", "-s")
+	links, err := w.links(ctx)
 	if err != nil {
 		return "", false, err
 	}
-	for line := range strings.Lines(staged) {
-		if mode, path, ok := strings.Cut(strings.TrimSpace(line), "\t"); ok && strings.HasPrefix(mode, "160000 ") {
-			return "", false, errors.Join(&NestedRepositoryError{Path: path}, w.unstage(ctx, path))
-		}
+	if len(links) > 0 {
+		return "", false, errors.Join(&NestedRepositoryError{Path: links[0]}, w.unstage(ctx, links[0]))
 	}
-	if _, err := w.git.git(ctx, nil, "diff", "--cached", "--quiet"); err != nil {
+	head = base
+	if _, err := w.git.git(ctx, nil, "diff", "--cached", "--quiet", base); err != nil {
 		if code, exited := GitExitCode(err); !exited || code != 1 {
 			return "", false, err
 		}
-		if _, err := w.git.git(ctx, nil, "commit", "-q", "--no-verify", "-m", message); err != nil {
+		tree, err := w.git.git(ctx, nil, "write-tree")
+		if err != nil {
+			return "", false, err
+		}
+		if head, err = w.git.git(ctx, nil, "commit-tree", tree, "-p", base, "-m", message); err != nil {
 			return "", false, err
 		}
 	}
-	if head, err = w.git.git(ctx, nil, "rev-parse", "HEAD"); err != nil {
-		return "", false, err
+	if head != made {
+		if _, err := w.git.git(ctx, nil, "reset", "-q", "--soft", head); err != nil {
+			return "", false, err
+		}
 	}
 	main, err := w.git.git(ctx, nil, "rev-parse", "refs/remotes/origin/main")
 	return head, head != main, err
@@ -179,25 +189,6 @@ func (w *Checkout) newKeys(ctx context.Context) ([]string, error) {
 	return specs, nil
 }
 
-// stageIgnored stages the ignored files that the replaced commits, up to made,
-// held: add takes no ignored file, though a commit of the agent did.
-func (w *Checkout) stageIgnored(ctx context.Context, made string) error {
-	held, err := w.names(ctx, "diff", "--name-only", "-z", "--no-ext-diff", "--no-renames", "--diff-filter=A", "HEAD", made, "--", ".", topology.InstalledPathspec("exclude,glob"))
-	if err != nil {
-		return err
-	}
-	ignored, err := w.names(ctx, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
-	if err != nil {
-		return err
-	}
-	ignored = slices.DeleteFunc(ignored, func(path string) bool { return !slices.Contains(held, path) })
-	if len(ignored) == 0 {
-		return nil
-	}
-	_, err = w.git.git(ctx, strings.NewReader(strings.Join(ignored, "\x00")+"\x00"), "update-index", "-z", "--add", "--stdin")
-	return err
-}
-
 // names runs a git command that ends each path it prints with a NUL.
 func (w *Checkout) names(ctx context.Context, args ...string) ([]string, error) {
 	out, err := w.git.gitRaw(ctx, w.git.env, nil, args...)
@@ -205,6 +196,43 @@ func (w *Checkout) names(ctx context.Context, args ...string) ([]string, error) 
 		return nil, err
 	}
 	return slices.DeleteFunc(strings.Split(out, "\x00"), func(path string) bool { return path == "" }), nil
+}
+
+// links are the staged paths that are a repository of their own.
+func (w *Checkout) links(ctx context.Context) ([]string, error) {
+	staged, err := w.names(ctx, "ls-files", "-s", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var links []string
+	for _, entry := range staged {
+		if mode, path, ok := strings.Cut(entry, "\t"); ok && strings.HasPrefix(mode, "160000 ") {
+			links = append(links, path)
+		}
+	}
+	return links, nil
+}
+
+// unlink unstages each link whose directory holds files and no .git any more:
+// git would keep the link and never see the files.
+func (w *Checkout) unlink(ctx context.Context) error {
+	links, err := w.links(ctx)
+	if err != nil {
+		return err
+	}
+	for _, path := range links {
+		files, err := os.ReadDir(filepath.Join(w.dir, path))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if len(files) == 0 || slices.ContainsFunc(files, func(f os.DirEntry) bool { return f.Name() == ".git" }) {
+			continue
+		}
+		if err := w.unstage(ctx, path); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (w *Checkout) unstage(ctx context.Context, path string) error {

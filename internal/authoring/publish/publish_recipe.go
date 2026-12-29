@@ -272,7 +272,7 @@ func stageAppSource(appDir string) error {
 	if err := runGit(appDir, "add", "-A", "--", ".", topology.InstalledPathspec("exclude,glob")); err != nil {
 		return err
 	}
-	return topology.UnstageNewSecrets(func(stdin string, args ...string) (string, error) {
+	return topology.UnstageNewSecrets("", func(stdin string, args ...string) (string, error) {
 		cmd := exec.Command("git", args...) //nolint:noctx // short-lived, zcp's own words
 		cmd.Dir, cmd.Stdin = appDir, strings.NewReader(stdin)
 		out, err := cmd.Output()
