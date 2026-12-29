@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -264,9 +265,66 @@ func TestPoolRetire_PRNewForce_ANewBundleAsksForNewWork(t *testing.T) {
 	})
 }
 
+// PR-ONLYHERE: a retire asks for what only the dev's checkout holds, though git
+// ignores it.
+// witness: internal/tools/workflow_pool_migrate_retire.go | if t.OnlyHere != nil && t.OnlyHere.Count > 0 { → if false {
+// witness: internal/tools/workflow_pool_migrate_retire.go | slices.Contains(unbundled, item) → false
+func TestPoolRetire_PROnlyHere_ADatabaseGitIgnoresHoldsIt(t *testing.T) {
+	t.Parallel()
+	ignores := func(r *retireRig, entries ...string) {
+		lines := "@@ tree \n!! " + strings.Join(entries, "\n!! ") + "\n"
+		r.ssh.output = strings.Replace(r.ssh.output, "zcp-census-only-here\n", "zcp-census-only-here\n"+lines, 1)
+	}
+	const db = "data/app.db"
+	t.Run("asked on the call that deletes", func(t *testing.T) {
+		t.Parallel()
+		r := newRetireRig(t, nil)
+		ignores(r, "node_modules/", db)
+		out, _ := r.retire(t, retireInput(true, false))
+		if said := fmt.Sprint(out["refusals"]); !slices.Equal(poolMigrateReasons(out), []string{poolRetireRefuseUnsaved}) || !strings.Contains(said, db) || strings.Contains(said, "node_modules") || len(r.client.deletes()) > 0 {
+			t.Fatalf("retire = %v, deletes %q; want it held by the database alone", out, r.client.deletes())
+		}
+		if out, isErr := r.retire(t, retireInput(true, true)); isErr || out["step"] != "retired" {
+			t.Fatalf("forced = %v, want retired", out)
+		}
+		rec := retireRecordOf(t, r.f.stateDir)
+		if !strings.Contains(strings.Join(rec.NotKept, "\n"), db) || strings.Contains(strings.Join(rec.KeptInBundle, "\n"), db) {
+			t.Errorf("not kept %q, in the bundle %q; want the database in no bundle", rec.NotKept, rec.KeptInBundle)
+		}
+	})
+	t.Run("made files alone", func(t *testing.T) {
+		t.Parallel()
+		r := newRetireRig(t, nil)
+		ignores(r, "node_modules/", "dist/", ".next/")
+		if out, isErr := r.retire(t, retireInput(true, false)); isErr || out["step"] != "retired" {
+			t.Fatalf("retire = %v, want retired: an install and a build make them again", out)
+		}
+	})
+	t.Run("new right before the dev's delete", func(t *testing.T) {
+		t.Parallel()
+		r := newRetireRig(t, nil)
+		r.seedRetireRecord(t, poolRetireDeleting)
+		ignores(r, db)
+		out, _ := r.retire(t, retireInput(true, false))
+		if rec := retireRecordOf(t, r.f.stateDir); len(r.client.deletes()) > 0 || rec.Phase != poolRetireAborted || !strings.Contains(rec.AbortReason, db) {
+			t.Fatalf("retire = %v, deletes %q, record at %s; want it aborted by the database", out, r.client.deletes(), rec.Phase)
+		}
+	})
+	t.Run("new right before the volume's delete", func(t *testing.T) {
+		t.Parallel()
+		v := newCodeVolumeRig(t, variantBConfig)
+		v.seedVolumeRecord(t, poolRetireDeletingVolume)
+		ignores(v.r, db)
+		out, _ := v.retire(t, variantBRetireInput(true, false))
+		if !slices.Equal(poolMigrateReasons(out), []string{poolRetireRefuseUnsaved}) || !strings.Contains(fmt.Sprint(out["refusals"]), db) || len(v.client.deletes()) > 0 {
+			t.Fatalf("retire = %v, deletes %q; want it held by the database", out, v.client.deletes())
+		}
+	})
+}
+
 // addEnvFile makes the census read an env file on the checkout from now on.
 func addEnvFile(r *retireRig) {
-	r.ssh.output = strings.Replace(r.ssh.output, "zcp-census-end\n", "TE .env.local\nzcp-census-end\n", 1)
+	r.ssh.output = strings.Replace(r.ssh.output, "zcp-census-only-here\n", "TE .env.local\nzcp-census-only-here\n", 1)
 }
 
 // PR-LASTLOOK: an env file written after the census reached the bundle holds
@@ -345,6 +403,7 @@ func TestPoolRetire_PRLastLook_ALateEnvFileHoldsTheDelete(t *testing.T) {
 // and the volume's own container cannot: git registers it under the dev's mount.
 // witness: internal/tools/workflow_pool_migrate_retire.go | 	lost = append(lost, r.rec.unreadTrees(census, root)...) → 	_ = r.rec.unreadTrees(census, root)
 // witness: internal/tools/workflow_pool_migrate_retire.go | return t.Path == path && t.Missing → return t.Path == path
+// witness: internal/tools/workflow_pool_migrate_retire.go | if readOnDev && poolRetireBundleWhole(b) { → if readOnDev {
 func TestPoolRetire_PRUnreadTree_AWorktreeTheVolumeCannotReadHoldsIt(t *testing.T) {
 	t.Parallel()
 	const crew = variantBMount + "/.crew/a"
@@ -356,10 +415,13 @@ func TestPoolRetire_PRUnreadTree_AWorktreeTheVolumeCannotReadHoldsIt(t *testing.
 		readAt string
 		// mount is the volume's mount as the record spells it.
 		mount string
-		held  bool
+		// lost says the first bundle's file is gone from this container.
+		lost bool
+		held bool
 	}{
 		{name: "a mount spelled with a slash at its end", path: crew, bundled: []ops.PoolMigrateBundleTree{{Path: crew}}, readAt: variantBMount, mount: variantBMount + "/", held: true},
 		{name: "in the bundle", path: crew, bundled: []ops.PoolMigrateBundleTree{{Path: crew}}, readAt: variantBMount, held: true},
+		{name: "in a bundle that is gone", path: crew, bundled: []ops.PoolMigrateBundleTree{{Path: crew}}, readAt: variantBMount, lost: true, held: true},
 		{name: "never in the bundle", path: crew, readAt: variantBMount, held: true},
 		{name: "gone when the bundle was taken", path: crew, bundled: []ops.PoolMigrateBundleTree{{Path: crew, Missing: true}}, readAt: variantBMount},
 		{name: "outside the volume", path: "/tmp/a", bundled: []ops.PoolMigrateBundleTree{{Path: "/tmp/a"}}, readAt: variantBMount},
@@ -375,7 +437,12 @@ func TestPoolRetire_PRUnreadTree_AWorktreeTheVolumeCannotReadHoldsIt(t *testing.
 			if err := savePoolRetireRecord(v.r.f.stateDir, rec); err != nil {
 				t.Fatal(err)
 			}
-			v.r.ssh.output = strings.Replace(v.r.ssh.output, "zcp-census-end\n", "T "+tc.path+"\nTM\nzcp-census-end\n", 1)
+			if tc.lost {
+				if err := os.Remove(rec.Bundle.Path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			v.r.ssh.output = strings.Replace(v.r.ssh.output, "zcp-census-only-here\n", "T "+tc.path+"\nTM\nzcp-census-only-here\n", 1)
 			out, isErr := v.retire(t, variantBRetireInput(true, false))
 			if !tc.held {
 				if isErr || out["step"] != "retired" {
@@ -386,6 +453,9 @@ func TestPoolRetire_PRUnreadTree_AWorktreeTheVolumeCannotReadHoldsIt(t *testing.
 			if !slices.Equal(poolMigrateReasons(out), []string{poolRetireRefuseUnsaved}) || !strings.Contains(fmt.Sprint(out["refusals"]), tc.path) || len(v.client.deletes()) > 0 {
 				t.Fatalf("retire = %v, deletes %q; want it held, naming %s", out, v.client.deletes(), tc.path)
 			}
+			if lateAlone := strings.Contains(fmt.Sprint(out["refusals"]), "edits made in it after the first bundle"); lateAlone != (tc.readAt == variantBMount && !tc.lost) {
+				t.Errorf("refusals %v; late edits alone are at stake only while the first bundle is here", out["refusals"])
+			}
 			if out, isErr := v.retire(t, variantBRetireInput(true, true)); isErr || out["step"] != "retired" {
 				t.Fatalf("forced = %v, want retired", out)
 			}
@@ -394,4 +464,44 @@ func TestPoolRetire_PRUnreadTree_AWorktreeTheVolumeCannotReadHoldsIt(t *testing.
 			}
 		})
 	}
+}
+
+// witness: internal/tools/workflow_pool_migrate_retire.go | Reason != poolRetireRefuseUnsaved { → Reason == "" {
+// witness: internal/tools/workflow_pool_migrate_retire.go | call the retire again without force: a new bundle is taken → call the retire again: a new bundle is taken
+// witness: internal/tools/workflow_pool_migrate_retire_volume.go | or delete the service; then call the retire again without force → or delete the service; then call the retire again
+func TestPoolRetire_PRForceOnce_AdviceForALaterCallLeavesForceOut(t *testing.T) {
+	t.Parallel()
+	advised := func(t *testing.T, out map[string]any, reason string) {
+		t.Helper()
+		if said := poolMigrateRefusalMessage(out, reason); !strings.Contains(said, "without force") {
+			t.Errorf("a forced retire held by %s answers %v; want the next call advised without force", reason, out)
+		}
+	}
+	t.Run("a guard refuses", func(t *testing.T) {
+		t.Parallel()
+		r := newRetireRig(t, nil)
+		r.swarm = nil
+		out, _ := r.retire(t, retireInput(true, true))
+		advised(t, out, poolRetireRefuseLeaseUnreadable)
+	})
+	t.Run("the repository moved", func(t *testing.T) {
+		t.Parallel()
+		r := newRetireRig(t, nil)
+		r.ssh.afterStream = func() {
+			if err := os.WriteFile(filepath.Join(r.ssh.repo, "app.txt"), []byte("late\n"), 0o600); err != nil {
+				t.Error(err)
+			}
+		}
+		out, _ := r.retire(t, retireInput(true, true))
+		advised(t, out, poolRetireAbortFingerprint)
+	})
+	t.Run("the volume is mounted", func(t *testing.T) {
+		t.Parallel()
+		v := newCodeVolumeRig(t, variantBConfig)
+		reason := "containerAction: This Local Storage volume is still mounted by other services."
+		v.client.after["svc-vol"] = volumeFailed
+		v.r.f.mock.WithProcess(&platform.Process{ID: "proc-delete-svc-vol", Status: platform.ProcessStatusFailed, FailReason: &reason})
+		out, _ := v.retire(t, variantBRetireInput(true, true))
+		advised(t, out, poolRetireRefuseVolumeMounted)
+	})
 }

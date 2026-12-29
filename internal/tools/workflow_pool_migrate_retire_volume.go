@@ -627,7 +627,7 @@ func (r *poolRetireRun) bundleFromVolume(ctx context.Context) *mcp.CallToolResul
 // stays, the step is retiring, and the refusal says what holds the delete.
 func (r *poolRetireRun) volumeHeld(reason, message string) *mcp.CallToolResult {
 	resp := poolMigrateAt(r.resp, poolMigrateStepRetiring, nil,
-		fmt.Sprintf("%s The retire keeps its record at %s: once that is resolved, call zerops_workflow workflow=%q action=%q service=%q again with the same acknowledgment.",
+		fmt.Sprintf("%s The retire keeps its record at %s: once that is resolved, call zerops_workflow workflow=%q action=%q service=%q again with the same acknowledgment, and with force only once the person agreed to lose what this answer names.",
 			message, r.rec.Phase, workflowPoolMigrate, actionRetire, r.rec.Dev))
 	resp.Action = actionRetire
 	resp.Refusals = []poolMigrateRefusal{{Reason: reason, Message: message}}
@@ -646,7 +646,7 @@ func (r *poolRetireRun) volumeMountedMessage(ctx context.Context) string {
 	if hint := r.volumeMountHint(ctx); hint != "" {
 		msg += " " + hint
 	}
-	return msg + " Remove run.volume from that service's setup in zerops.yaml and deploy it — a deploy replaces its container without the mount — or delete the service; then call the retire again."
+	return msg + " Remove run.volume from that service's setup in zerops.yaml and deploy it — a deploy replaces its container without the mount — or delete the service; then call the retire again without force."
 }
 
 // volumeMountHint names the stages and pools whose setup in the checkout's

@@ -27,8 +27,8 @@ type PoolMigrateCensus struct {
 	// local branch commit on no remote branch, no stash entry, no commit
 	// only a reflog reaches and no submodule — a repository of its own,
 	// whose work the census cannot count and the bundle does not carry.
-	// Refs under refs/t3/ and ignored files never make it unclean: Mate's own
-	// refs, and files a checkout reproduces from its repository.
+	// Refs under refs/t3/ and Ignored never make it unclean: Mate's own refs,
+	// and files an install, a build or a tool makes again.
 	Clean bool `json:"clean"`
 	// Trees is the main checkout first, then every linked worktree.
 	Trees []PoolMigrateTree `json:"trees"`
@@ -73,9 +73,13 @@ type PoolMigrateTree struct {
 	// ignored. One inside a directory git ignores as a whole rides that
 	// directory's entry in Ignored.
 	EnvFiles []string `json:"envFiles,omitempty"`
-	// Ignored summarizes what git ignores, a wholly ignored directory named
-	// once.
+	// Ignored summarizes what git ignores but OnlyHere, a wholly ignored
+	// directory named once.
 	Ignored *PoolMigratePaths `json:"ignored,omitempty"`
+	// OnlyHere are the files git carries nowhere and nothing makes again, by
+	// the release guard's rule (checkoutOnlyHere): ignored ones, and edits git
+	// is told not to look for. An env file is in EnvFiles instead.
+	OnlyHere *PoolMigratePaths `json:"onlyHere,omitempty"`
 	// Submodules are the tree's submodules (gitlinks in its index): each a
 	// repository of its own, its objects never in this repository's, so
 	// work inside one — a commit, a stash, an edit — leaves this tree's
@@ -124,7 +128,7 @@ type PoolMigrateCommit struct {
 
 // poolMigrateEnvFilePattern is a .env or .env.* file at any depth (an extended
 // regex for grep, the shape DM-7's self-deploy pre-flight names).
-const poolMigrateEnvFilePattern = `(^|/)\.env(\..*)?$`
+const poolMigrateEnvFilePattern = `(^"?|/)\.env(\..*)?"?$`
 
 // poolMigrateCensusScript is the census, run in the repository's root. Every
 // git command in it only reads: GIT_OPTIONAL_LOCKS=0 keeps `git status` from
@@ -152,6 +156,8 @@ const poolMigrateEnvFilePattern = `(^|/)\.env(\..*)?$`
 //	TE <path>                   a .env file git does not carry
 //	TI <path>                   an ignored path
 //	TG <path>                   a submodule: a gitlink in the tree's index
+//
+// After it come the release guard's lines (poolMigrateOnlyHere).
 const poolMigrateCensusScript = `export GIT_OPTIONAL_LOCKS=0 LC_ALL=C
 set -f
 if [ ! -e .git ]; then echo "$(pwd) holds no .git" >&2; exit 3; fi
@@ -186,27 +192,34 @@ printf '%s\n' "$wts" | sed -n 's/^worktree //p' | while IFS= read -r p; do
   printf 'T %s\n' "$p"
   if [ ! -d "$p" ]; then echo 'TM'; continue; fi
   ( cd "$p" || exit 4
-    zrun TS git status --porcelain=v2 --branch --untracked-files=normal || exit 4
+    zrun TS git -c core.quotePath=false status --porcelain=v2 --branch --untracked-files=normal || exit 4
     g=$(git rev-parse --git-dir) || exit 4
     if [ -f "$g/MERGE_HEAD" ]; then echo 'TX merging'; fi
     if [ -d "$g/rebase-merge" ] || [ -d "$g/rebase-apply" ]; then echo 'TX rebasing'; fi
     if [ -f "$g/CHERRY_PICK_HEAD" ]; then echo 'TX cherry-picking'; fi
     if [ -f "$g/REVERT_HEAD" ]; then echo 'TX reverting'; fi
     if [ -f "$g/BISECT_LOG" ]; then echo 'TX bisecting'; fi
-    gl=$(git ls-files -s) || exit 4
+    gl=$(git -c core.quotePath=false ls-files -s) || exit 4
     printf '%s\n' "$gl" | grep '^160000 ' | cut -f2 | zl TG
-    ig=$(git ls-files --others --ignored --exclude-standard --directory) || exit 4
-    un=$(git ls-files --others --exclude-standard) || exit 4
+    ig=$(git -c core.quotePath=false ls-files --others --ignored --exclude-standard --directory) || exit 4
+    un=$(git -c core.quotePath=false ls-files --others --exclude-standard) || exit 4
     if [ -n "$ig" ]; then printf '%s\n' "$ig" | zl TI; fi
     printf '%s\n%s\n' "$un" "$ig" | grep -E '` + poolMigrateEnvFilePattern + `' | zl TE
     exit 0 ) || echo "zcp-census-error tree $p"
 done
-echo 'zcp-census-end'`
+echo '` + poolMigrateOnlyHereMark + `'
+`
+
+// poolMigrateOnlyHereMark opens the census's last part: what the release
+// guard's walk (checkoutOnlyHere) prints of every checkout, for parseUnsavedWork.
+const poolMigrateOnlyHereMark = "zcp-census-only-here"
 
 // PoolMigrateCensusCommand is the one SSH command that reads the census of the
 // repository rooted at root (the dev service's /var/www).
 func PoolMigrateCensusCommand(root string) string {
-	return "cd " + shellQuote(root) + " || exit 3\n" + poolMigrateCensusScript
+	return "cd " + shellQuote(root) + " || exit 3\n" + poolMigrateCensusScript +
+		"{ " + noLineEndWarnings + eachCheckout(shellQuote(root), listCrewFolder+checkoutOnlyHere) + "; } || echo 'zcp-census-error the ignored files'\n" +
+		"echo 'zcp-census-end'"
 }
 
 // ReadPoolMigrateCensus reads the unsaved-work census of the repository rooted
@@ -241,9 +254,11 @@ type poolMigrateCensusParse struct {
 	untracked map[*PoolMigrateTree][]string
 	ignored   map[*PoolMigrateTree][]string
 	gitlinks  map[*PoolMigrateTree][]string
-	census    PoolMigrateCensus
-	failed    []string
-	noise     []string
+	// onlyHere are the release guard's lines, nil when the census had none.
+	onlyHere []string
+	census   PoolMigrateCensus
+	failed   []string
+	noise    []string
 }
 
 // parsePoolMigrateCensus reads the census script's output.
@@ -275,6 +290,12 @@ func parsePoolMigrateCensus(out string) (*PoolMigrateCensus, error) {
 		case strings.HasPrefix(line, "zcp-census-error "):
 			p.failed = append(p.failed, strings.TrimPrefix(line, "zcp-census-error "))
 			continue
+		case line == poolMigrateOnlyHereMark:
+			p.onlyHere = []string{}
+			continue
+		case p.onlyHere != nil:
+			p.onlyHere = append(p.onlyHere, line)
+			continue
 		}
 		tag, rest, _ := strings.Cut(line, " ")
 		switch tag {
@@ -299,9 +320,10 @@ func parsePoolMigrateCensus(out string) (*PoolMigrateCensus, error) {
 		return nil, fmt.Errorf("the dev service answered no census: %s", strings.Join(p.noise, "; "))
 	}
 	if len(p.failed) > 0 {
-		return nil, fmt.Errorf("the census could not read %s: %s", strings.Join(p.failed, ", "), strings.Join(p.noise, "; "))
+		said := slices.Concat(p.noise, []string{strings.TrimSpace(diagnosticLines(strings.Join(p.onlyHere, "\n")))})
+		return nil, fmt.Errorf("the census could not read %s: %s", strings.Join(p.failed, ", "), strings.Join(slices.DeleteFunc(said, func(s string) bool { return s == "" }), "; "))
 	}
-	if !end {
+	if !end || p.onlyHere == nil {
 		return nil, fmt.Errorf("the census came back incomplete")
 	}
 	p.worktrees(worktree)
@@ -471,6 +493,7 @@ func (p *poolMigrateCensusParse) finish() *PoolMigrateCensus {
 		b.Upstream = p.upstreams["refs/heads/"+b.Name]
 		c.Branches = append(c.Branches, b)
 	}
+	only := p.heldOnlyHere()
 	for _, t := range p.trees {
 		if t.Branch != "" {
 			t.Upstream = p.upstreams["refs/heads/"+t.Branch]
@@ -483,16 +506,58 @@ func (p *poolMigrateCensusParse) finish() *PoolMigrateCensus {
 		t.Modified = poolMigratePathList(p.modified[t])
 		t.Conflicted = poolMigratePathList(p.conflict[t])
 		t.Untracked = poolMigratePathList(untracked)
-		t.Ignored = poolMigratePathList(p.ignored[t])
+		t.OnlyHere = poolMigratePathList(only[t])
+		t.Ignored = poolMigratePathList(slices.DeleteFunc(p.ignored[t], func(path string) bool {
+			return slices.ContainsFunc(only[t], func(held string) bool {
+				return held == path || (strings.HasSuffix(path, "/") && strings.HasPrefix(held, path))
+			})
+		}))
 		t.Submodules = poolMigratePathList(p.gitlinks[t])
 		if t.Staged != nil || t.Modified != nil || t.Conflicted != nil || t.Untracked != nil ||
-			len(t.InProgress) > 0 || len(t.EnvFiles) > 0 || t.DetachedCommits > 0 || t.Submodules != nil {
+			len(t.InProgress) > 0 || len(t.EnvFiles) > 0 || t.OnlyHere != nil || t.DetachedCommits > 0 || t.Submodules != nil {
 			clean = false
 		}
 		c.Trees = append(c.Trees, *t)
 	}
 	c.Clean = clean
 	return &c
+}
+
+// heldOnlyHere is what the release guard's walk names in each tree and no
+// other line of the census does. A line that names no path, such as git's word
+// about a folder it could not open, counts for the main checkout.
+func (p *poolMigrateCensusParse) heldOnlyHere() map[*PoolMigrateTree][]string {
+	held := map[*PoolMigrateTree][]string{}
+	if len(p.trees) == 0 {
+		return held
+	}
+	add := func(path string) {
+		in := p.trees[0]
+		for _, t := range p.trees {
+			if strings.HasPrefix(path, t.Path+"/") && (in == p.trees[0] || len(t.Path) > len(in.Path)) {
+				in = t
+			}
+		}
+		path = strings.TrimPrefix(path, in.Path+"/")
+		named := slices.Concat(p.staged[in], p.modified[in], p.conflict[in], p.gitlinks[in], in.EnvFiles)
+		if !slices.Contains(named, path) && !slices.Contains(held[in], path) {
+			held[in] = append(held[in], path)
+		}
+	}
+	w := parseUnsavedWork(strings.Join(p.onlyHere, "\n"))
+	for _, line := range w.files {
+		// The walk's other status lines are a linked worktree's, which its own
+		// status names; an edit git is told not to look for reads " M".
+		if code := gitStatusCode.FindString(line); code == "" || code == " M " {
+			add(strings.TrimPrefix(line, code))
+		}
+	}
+	for _, path := range w.ignored {
+		if !crewRunFiles.MatchString(path) {
+			add(path)
+		}
+	}
+	return held
 }
 
 // poolMigratePathList is paths counted and capped, nil for none.

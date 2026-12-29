@@ -313,9 +313,11 @@ Deleting a service is permanent, so the retire takes two calls:
 2. Ask the person whether to delete the dev service, by its name. Only once
    they agreed, re-send the call with
    `confirmDestructive={"operation":"pool-retire","acknowledgedTargets":["<dev>"]}`
-   (`wouldDestroy.retryCall` is that call). While `unsavedWork` names
-   anything, the call also needs `force=true` — only when the person agreed
-   to leaving that work; otherwise push it and call again.
+   (`wouldDestroy.retryCall` is that call). While this answer's
+   `unsavedWork` names anything, that one call also needs `force=true` —
+   only when the person agreed to leaving that work; otherwise push it and
+   call again. Every later call goes without `force` until its own answer
+   names what would be lost.
 
 The retire refuses (`status: "retire-refused"`, nothing changed), naming
 each reason:
@@ -338,7 +340,9 @@ each reason:
 this container down, then writes a verified bundle of its repository —
 every branch, every stash entry, every commit a reflog reaches, each
 worktree's HEAD, its staged and unstaged edits and its untracked files —
-to this container, never a `.env` file or an ignored file. It keys the
+to this container, never a `.env` file or an ignored file. An ignored
+file that no install, build or tool makes again (a database, uploads)
+stands in `unsavedWork`: copy it out before the retire. It keys the
 pair on the pool — for several parts, one pair per part, each keyed by its
 pool — checks right before the delete that the repository did not move
 since the bundle, and deletes the dev service by its id. The
@@ -364,8 +368,8 @@ with `retire.codeVolume.restore`.
 
 If the repository moved meanwhile, or a step fails before the delete, the
 retire stops: `status: "aborted"`, the pair keyed by the dev service again,
-its mount back, nothing deleted. Call the retire again once nothing writes
-to it.
+its mount back, nothing deleted. Once nothing writes to it, call the
+retire again without `force`.
 
 **Retiring.** A retire cut short — a delete still running, a lost call —
 reads `retiring`; re-send the acknowledged call without `force` and it

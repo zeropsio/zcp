@@ -583,15 +583,16 @@ func TestPoolMigrateCensus_OneRoundTrip(t *testing.T) {
 // TestPoolMigrateCensus_ScriptRunsOnlyReadOnlyGit pins the census to git
 // subcommands that read: none can move a ref, write an object, take a lock or
 // rewrite the index, and status runs with optional locks off, so it never
-// refreshes the index it reads.
+// refreshes the index it reads. The commands behind "$@" run on a copy of it.
 func TestPoolMigrateCensus_ScriptRunsOnlyReadOnlyGit(t *testing.T) {
 	t.Parallel()
 	script := PoolMigrateCensusCommand("/var/www")
 	readOnly := map[string]bool{
 		"rev-parse": true, "worktree list": true, "for-each-ref": true, "rev-list": true,
 		"stash list": true, "log": true, "status": true, "symbolic-ref": true, "ls-files": true,
+		"grep": true, `"$@"`: strings.Contains(script, `cp "$gitdir/index" "$index"`) && strings.Contains(script, "GIT_INDEX_FILE=$index"),
 	}
-	re := regexp.MustCompile(`\bgit\s+([a-z-]+)(?:\s+([a-z]+))?`)
+	re := regexp.MustCompile(`\bgit(?:\s+-[cC]\s+\S+)*\s+("\$@"|[a-z-]+)(?:\s+([a-z]+))?`)
 	matches := re.FindAllStringSubmatch(script, -1)
 	if len(matches) == 0 {
 		t.Fatal("the census runs no git at all")

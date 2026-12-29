@@ -1085,7 +1085,7 @@ func poolRetireDestructionOf(targets []poolRetireService, unsaved, notKept []str
 	d.Retry = &RetryCall{Tool: "zerops_workflow", Args: args}
 	if len(unsaved) > 0 {
 		d.Retry.PatchHints = []string{"Add force=true only once the person agreed, by name, to leaving the work in wouldDestroy.unsavedWork on the dev service — the bundle keeps a copy; otherwise push it and call again without force."}
-		d.Then = "push the unsaved work you keep (census names it), then call the retire again"
+		d.Then = "push the unsaved work you keep (census names it), then call the retire again without force"
 	}
 	return d
 }
@@ -1135,19 +1135,24 @@ func poolRetireNotReady(resp poolMigrateResponse) poolMigrateResponse {
 }
 
 // poolRetireRefused answers a retire refused before it started: nothing was
-// written, and the flow's own step stays in the answer.
+// written, and the flow's own step stays in the answer. A force of this call
+// is no agreement to what the next one finds.
 func poolRetireRefused(resp poolMigrateResponse, refusals ...poolMigrateRefusal) poolMigrateResponse {
 	resp.Status = poolMigrateStatusRetireRefused
 	resp.Action = actionRetire
+	for i := range refusals {
+		if refusals[i].Reason != poolRetireRefuseUnsaved {
+			refusals[i].Message += " The next retire call goes without force."
+		}
+	}
 	resp.Refusals = refusals
 	return resp
 }
 
 // poolRetireBlocking names the census's unsaved work that holds the retire
 // unless forced: every item but the commits only a reflog reaches, which the
-// bundle carries as refs, and Mate's own refs and ignored files, which never
-// count. A submodule holds it too: work inside one is invisible to the census
-// and the bundle never carries it (poolRetireSubmodules).
+// bundle carries as refs, and Mate's own refs and the files something makes
+// again, which never count.
 func poolRetireBlocking(c *ops.PoolMigrateCensus) []string {
 	if c == nil {
 		return nil
@@ -1166,16 +1171,10 @@ func poolRetireBlocking(c *ops.PoolMigrateCensus) []string {
 		for _, op := range t.InProgress {
 			out = append(out, fmt.Sprintf("an unfinished %s in %s", op, t.Path))
 		}
-		for _, f := range t.EnvFiles {
-			out = append(out, fmt.Sprintf("%s in %s: a .env file, named and never archived", f, t.Path))
-		}
 		if t.DetachedCommits > 0 {
 			out = append(out, fmt.Sprintf("%d commits only the detached HEAD of %s holds", t.DetachedCommits, t.Path))
 		}
-		if t.Submodules != nil && t.Submodules.Count > 0 {
-			out = append(out, fmt.Sprintf("%s %d (%s): %s — push each one's commits, branches and stashes to its own remote",
-				poolRetireSubmodules, t.Submodules.Count, strings.Join(t.Submodules.Paths, ", "), poolRetireSubmodulesWhy(t.Path)))
-		}
+		out = append(out, poolRetireInNoBundle(t)...)
 	}
 	for _, b := range c.Branches {
 		out = append(out, fmt.Sprintf("branch %s: %d commits on no remote branch", b.Name, b.Unpushed))
@@ -1186,27 +1185,20 @@ func poolRetireBlocking(c *ops.PoolMigrateCensus) []string {
 	return out
 }
 
-// poolRetireSubmodules opens the census item naming a tree's submodules.
-const poolRetireSubmodules = "submodules"
-
-// poolRetireSubmodulesWhy says what a tree's submodules lose with the dev.
-func poolRetireSubmodulesWhy(tree string) string {
-	return "in " + tree + ", each a repository of its own whose commits, branches, stashes and files the bundle does not carry"
-}
-
 // poolRetireKeptInBundle names the unsaved work whose only copy, once the dev
-// is deleted, is the bundle: the blocking work but the .env files, the
+// is deleted, is the bundle: the blocking work but what no bundle carries, the
 // commits only a reflog reaches, and Mate's own refs.
 func poolRetireKeptInBundle(c *ops.PoolMigrateCensus) []string {
 	if c == nil {
 		return nil
 	}
-	var out []string
-	for _, item := range poolRetireBlocking(c) {
-		if !strings.Contains(item, "a .env file") && !strings.HasPrefix(item, "an unfinished ") && !strings.HasPrefix(item, poolRetireSubmodules) {
-			out = append(out, item)
-		}
+	var unbundled []string
+	for _, t := range c.Trees {
+		unbundled = append(unbundled, poolRetireInNoBundle(t)...)
 	}
+	out := slices.DeleteFunc(poolRetireBlocking(c), func(item string) bool {
+		return strings.HasPrefix(item, "an unfinished ") || slices.Contains(unbundled, item)
+	})
 	if c.ReflogOnly != nil && c.ReflogOnly.Count > 0 {
 		noun := "commits"
 		if c.ReflogOnly.Count == 1 {
@@ -1246,7 +1238,7 @@ func poolRetireNotKept(dev, root string, c *ops.PoolMigrateCensus, b *ops.PoolMi
 				out = append(out, fmt.Sprintf("the unfinished %s in %s: its index and files are kept, not the operation", op, t.Path))
 			}
 			if t.Ignored != nil && t.Ignored.Count > 0 {
-				out = append(out, fmt.Sprintf("ignored files in %s (%s): a checkout reproduces them", t.Path, strings.Join(t.Ignored.Paths, ", ")))
+				out = append(out, fmt.Sprintf("ignored files in %s (%s): an install, a build or a tool makes them again", t.Path, strings.Join(t.Ignored.Paths, ", ")))
 			}
 		}
 	}
@@ -1264,8 +1256,13 @@ func poolRetireInNoBundle(t ops.PoolMigrateTree) []string {
 	for _, f := range t.EnvFiles {
 		out = append(out, fmt.Sprintf("%s in %s: a .env file is named, never archived", f, t.Path))
 	}
+	if t.OnlyHere != nil && t.OnlyHere.Count > 0 {
+		out = append(out, fmt.Sprintf("files git does not carry in %s: %d (%s): in no bundle, and nothing makes them again — copy out what you keep",
+			t.Path, t.OnlyHere.Count, strings.Join(t.OnlyHere.Paths, ", ")))
+	}
 	if t.Submodules != nil && t.Submodules.Count > 0 {
-		out = append(out, fmt.Sprintf("%s %d (%s): %s", poolRetireSubmodules, t.Submodules.Count, strings.Join(t.Submodules.Paths, ", "), poolRetireSubmodulesWhy(t.Path)))
+		out = append(out, fmt.Sprintf("submodules %d (%s): in %s, each a repository of its own whose commits, branches, stashes and files the bundle does not carry — push each one's commits, branches and stashes to its own remote",
+			t.Submodules.Count, strings.Join(t.Submodules.Paths, ", "), t.Path))
 	}
 	return out
 }
@@ -1282,7 +1279,7 @@ func (rec *poolRetireRecord) unreadTrees(c *ops.PoolMigrateCensus, root string) 
 	b := rec.Bundle
 	readOnDev := b != nil && len(b.Trees) > 0 && b.Trees[0].Path != root
 	missing := "its files are in no bundle"
-	if readOnDev {
+	if readOnDev && poolRetireBundleWhole(b) {
 		missing = "edits made in it after the first bundle are in no bundle"
 	}
 	goneBefore := func(path string) bool {
@@ -1395,7 +1392,7 @@ func (r *poolRetireRun) repositoryHeld(ctx context.Context) *mcp.CallToolResult 
 		return r.abort(ctx, poolRetireAbortUnreadable, withSSHStderr("the repository could not be read again right before the delete", err)+unproven)
 	}
 	if moved := r.rec.Bundle.Fingerprint.Moved(now); len(moved) > 0 {
-		return r.abort(ctx, poolRetireAbortFingerprint, fmt.Sprintf("%s's repository moved after its bundle was taken — %s. Something still writes to it (the Mate app's shell or crew, an agent over SSH); call the retire again once it is done: a new bundle is taken.", dev, strings.Join(moved, "; ")))
+		return r.abort(ctx, poolRetireAbortFingerprint, fmt.Sprintf("%s's repository moved after its bundle was taken — %s. Something still writes to it (the Mate app's shell or crew, an agent over SSH); once it is done, call the retire again without force: a new bundle is taken.", dev, strings.Join(moved, "; ")))
 	}
 	lost, err := r.lossHeld(ctx, dev, r.rec.root())
 	if err != nil {

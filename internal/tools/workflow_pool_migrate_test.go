@@ -132,7 +132,7 @@ func poolMigrateCensusFor(branch, remote, remoteBranch, worktrees string, extra 
 	for _, line := range extra {
 		b.WriteString(line + "\n")
 	}
-	b.WriteString("zcp-census-end\n")
+	b.WriteString("zcp-census-only-here\nzcp-census-end\n")
 	return b.String()
 }
 
