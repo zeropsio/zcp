@@ -43,7 +43,7 @@ var toolNames = []string{
 	".angular/", ".gradle/", ".nx/cache/", ".nx/workspace-data/", ".parcel-cache/", ".pytest_cache/", ".mypy_cache/", ".ruff_cache/",
 	".nyc_output/", ".eslintcache", ".DS_Store", "next-env.d.ts",
 	".pnp.cjs", ".pnp.loader.mjs",
-	".tanstack/", ".vite-hooks/_/",
+	".tanstack/tmp/", ".tanstack/start/build/", ".vite-hooks/_/h",
 }
 
 // toolSuffixes end the files a compiler writes.
@@ -125,10 +125,11 @@ func leaseUnsavedFilesCommand() string {
 // linked worktree under its own path, the changed files git is told not to look
 // for (assume-unchanged, skip-worktree; read from a copy of the index without
 // those marks), and what git ignores there with its
-// projects' folders beneath the top (manifests) and its zerops.yaml. Four ignored entries are not printed: a symlink, an
-// empty folder, a linked worktree of the same repository, and an env file whose
-// every line stands elsewhere (envStandsElsewhere). A folder that holds such a worktree is
-// printed as what stands in it beside the worktree.
+// projects' folders beneath the top (manifests) and its zerops.yaml. Five ignored entries are not printed: a symlink, an
+// empty folder, a linked worktree of the same repository, an env file whose
+// every line stands elsewhere (envStandsElsewhere), and a file in .vite-hooks/_
+// with the content Vite+ writes there. A folder that holds such a worktree,
+// .tanstack, its start and .vite-hooks/_ are printed as what stands in them.
 var checkoutOnlyHere = `
 gitdir=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" rev-parse --absolute-git-dir) || exit 1
 shown=
@@ -158,22 +159,33 @@ ignored=$(printf '%s\n' "$ignored" | sed -n 's/^!! //p')
 worktrees=$(printf '%s\n' "$@" | sed -n 's/^worktree //p')
 code=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" -c core.quotePath=false ls-files -- ` + manifestSpecs() + `) || exit 1
 ` + envStandsElsewhere + `
+hook='#!/usr/bin/env sh
+. "$(dirname "$0")/h"'
+inside() {
+	[ -r "$at" ] && [ -x "$at" ] || { echo "$at cannot be opened" >&2; exit 1; }
+	for child in "$at"/* "$at"/.[!.]* "$at"/..?*; do
+		[ -e "$child" ] || [ -L "$child" ] || continue
+		slash=/
+		[ -d "$child" ] || slash=
+		own "${child#"$tree"/}$slash" || exit 1
+	done
+	exit 0
+}
 own() (
 	at=$tree/${1%/}
 	case "$nl$worktrees$nl" in
 		*"$nl$at$nl"*)
 			[ "$(GIT_OPTIONAL_LOCKS=0 git -C "$at" rev-parse --path-format=absolute --show-toplevel --git-common-dir)" != "$at$nl$common" ] || exit 0;;
-		*"$nl$at/"*)
-			[ -r "$at" ] && [ -x "$at" ] || { echo "$at cannot be opened" >&2; exit 1; }
-			for child in "$at"/* "$at"/.[!.]* "$at"/..?*; do
-				[ -e "$child" ] || [ -L "$child" ] || continue
-				own "${child#"$tree"/}" || exit 1
-			done
-			exit 0;;
+		*"$nl$at/"*) inside;;
 	esac
 	[ ! -L "$at" ] || exit 0
 	if [ -d "$at" ] && names=$(ls -A "$at" 2>/dev/null) && [ -z "$names" ]; then exit 0; fi
-	case "${at##*/}" in .env | .env.*) ! elsewhere "$at" || exit 0;; esac
+	case "$at" in
+		*/.env | */.env.*) ! elsewhere "$at" || exit 0;;
+		*/.tanstack | */.tanstack/start | */.vite-hooks/_) [ ! -d "$at" ] || inside;;
+		*/.vite-hooks/_/.gitignore) [ "$(cat "$at" 2>/dev/null)" != '*' ] || exit 0;;
+		*/.vite-hooks/_/*) [ ! -f "$at" ] || [ "$(cat "$at" 2>/dev/null)" != "$hook" ] || exit 0;;
+	esac
 	printf '!! %s\n' "$1"
 )
 printf '` + treeMark + `%s\n' "$shown"

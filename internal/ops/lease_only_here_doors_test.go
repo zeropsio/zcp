@@ -26,6 +26,15 @@ func lockPath(t *testing.T, path string) {
 	t.Cleanup(func() { _ = os.Chmod(path, 0o755) })
 }
 
+// madeHooks puts into at the folder Vite+ makes for git's hooks.
+func madeHooks(t *testing.T, at string) {
+	t.Helper()
+	putIn(t, at, ".vite-hooks/_/.gitignore", "*")
+	putIn(t, at, ".vite-hooks/_/h", "#!/usr/bin/env sh\nexit 0\n")
+	putIn(t, at, ".vite-hooks/_/pre-commit", "#!/usr/bin/env sh\n. \"$(dirname \"$0\")/h\"")
+	putIn(t, at, ".vite-hooks/_/pre-push", "#!/usr/bin/env sh\n. \"$(dirname \"$0\")/h\"\n")
+}
+
 // ordinaryCopy puts into at what installs, builds and runs leave behind.
 func ordinaryCopy(t *testing.T, at string) {
 	t.Helper()
@@ -37,7 +46,8 @@ func ordinaryCopy(t *testing.T, at string) {
 	putIn(t, at, "logs/today.txt", "x")
 	putIn(t, at, ".yarn/install-state.gz", "x")
 	putIn(t, at, ".tanstack/tmp/routes.ts", "x")
-	putIn(t, at, ".vite-hooks/_/pre-commit", "x")
+	putIn(t, at, ".tanstack/start/build/client-dist/index.js", "x")
+	madeHooks(t, at)
 	putIn(t, at, "public/hot", "x")
 	gitIn(t, at, "update-index", "--skip-worktree", "app.txt")
 	gitIn(t, at, "update-index", "--assume-unchanged", "link")
@@ -72,8 +82,12 @@ func ordinaryCopy(t *testing.T, at string) {
 // witness: internal/ops/lease_only_here.go | -z --no-assume-unchanged --stdin → -z --assume-unchanged --stdin
 // witness: internal/ops/lease_only_here.go | --name-only --diff-filter=d) → --name-only)
 // witness: internal/ops/lease_activity.go | diagnosticLines(r.status) → r.status
-// witness: internal/ops/lease_only_here.go | ".tanstack/", ".vite-hooks/_/", → ".vite-hooks/_/",
-// witness: internal/ops/lease_only_here.go | ".vite-hooks/_/", → ".vite-hooks/",
+// witness: internal/ops/lease_only_here.go | ".tanstack/tmp/", → ".tanstack/",
+// witness: internal/ops/lease_only_here.go | ".tanstack/start/build/", → ".tanstack/start/none/",
+// witness: internal/ops/lease_only_here.go | ".vite-hooks/_/h", → ".vite-hooks/_/",
+// witness: internal/ops/lease_only_here.go | */.tanstack | */.tanstack/start | */.vite-hooks/_) → */.vite-hooks/_)
+// witness: internal/ops/lease_only_here.go | [ "$(cat "$at" 2>/dev/null)" != "$hook" ] || exit 0 → exit 0
+// witness: internal/ops/lease_only_here.go | [ "$(cat "$at" 2>/dev/null)" != '*' ] || exit 0 → :
 func TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout(t *testing.T) {
 	t.Setenv("APP_DB_PASSWORD", "generated-by-zerops")
 	for _, tt := range []struct {
@@ -124,9 +138,24 @@ func TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout(t *testing.
 		{name: "an uploaded log", arrange: func(t *testing.T, at string) { t.Helper(); putIn(t, at, "files/diagnostic.log", "x") }, holds: "1 file or folder git ignores: %sfiles/diagnostic.log"},
 		{name: "a hook of a person's own beside the made ones", arrange: func(t *testing.T, at string) {
 			t.Helper()
-			putIn(t, at, ".vite-hooks/_/pre-commit", "x")
+			madeHooks(t, at)
 			putIn(t, at, ".vite-hooks/mine", "x")
 		}, holds: "1 file or folder git ignores: %s.vite-hooks/mine"},
+		{name: "a hook of a person's own among the made ones", arrange: func(t *testing.T, at string) {
+			t.Helper()
+			madeHooks(t, at)
+			putIn(t, at, ".vite-hooks/_/mine", "x")
+		}, holds: "1 file or folder git ignores: %s.vite-hooks/_/mine"},
+		{name: "a made hook a person wrote into", arrange: func(t *testing.T, at string) {
+			t.Helper()
+			madeHooks(t, at)
+			putIn(t, at, ".vite-hooks/_/pre-commit", "#!/usr/bin/env sh\n. \"$(dirname \"$0\")/h\"\nmine\n")
+		}, holds: "1 file or folder git ignores: %s.vite-hooks/_/pre-commit"},
+		{name: "a person's file beside a router's made ones", arrange: func(t *testing.T, at string) {
+			t.Helper()
+			ordinaryCopy(t, at)
+			putIn(t, at, ".tanstack/notes.md", "x")
+		}, holds: "1 file or folder git ignores: %s.tanstack/notes.md"},
 		{name: "an env file nobody may read", arrange: func(t *testing.T, at string) {
 			t.Helper()
 			putIn(t, at, ".env", "DB_HOST=db\n")
@@ -370,7 +399,7 @@ func crewLanesGoAlone(t *testing.T) {
 	if err := os.Remove(filepath.Join(lane, ".git")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := guardLeaseRelease(context.Background(), deps, rec); err == nil || !strings.HasSuffix(err.Error(), "git ignores: .crew/crew1-menu") {
+	if _, err := guardLeaseRelease(context.Background(), deps, rec); err == nil || !strings.HasSuffix(err.Error(), "git ignores: .crew/crew1-menu/") {
 		t.Errorf("guard = %v, want the folder of the worktree that lost its .git", err)
 	}
 	if err := os.RemoveAll(lane); err != nil {
