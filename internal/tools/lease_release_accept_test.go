@@ -317,28 +317,62 @@ func TestPreviewTake_LRAcceptFailed_AFailedBuildKeepsTheCopies(t *testing.T) {
 
 // non-parallel: a release publishes through the process environment.
 // witness: internal/tools/review_build_run.go | 	if err := ops.FinishAcceptRelease(context.WithoutCancel(ctx), d.stateDir, work.build.ID); err != nil { → 	if err := ctx.Err(); err != nil {
-func TestPreviewTake_LRAcceptLate_AnEndSentAfterARestartKeepsTheCopies(t *testing.T) {
-	dir, deps := acceptCopies(t, nil, nil)
-	state, build := acceptBuildState(t, hq.PreviewBuildAccept)
-	acceptOwed(t, dir, build, false)
-	build.State, build.TakeID = hq.PreviewBuildBuilding, "take-1"
-	if err := ops.KeepPreviewEnd(dir, build.ID, hq.PreviewBuildFinish{TakeID: "take-1", Outcome: hq.PreviewBuildPassed}); err != nil {
-		t.Fatal(err)
-	}
-	d := previewTestDeps(t)
-	d.stateDir, d.release = dir, settledRelease(deps)
-	var lines []string
-	work := previewTestWork(state, build)
-	work.log = func(line string) { lines = append(lines, line) }
-	hqc := previewTestHQ(t, func(*http.Request) (*http.Response, error) {
-		return previewTestAnswer(recordedReceipt(t, "take.passed")), nil
-	})
-	sent, err := resumePreviewEnd(t.Context(), d, hqc, work)
-	if held := leaseRecordsLeft(t, dir); err != nil || !sent || !slices.Equal(held, []string{"apipool-1", "apipool-2", "webpool-1"}) || !strings.Contains(strings.Join(lines, "\n"), "so its dev copies stay") {
-		t.Errorf("sent %v, %v; held %v, lines %q; want the end sent, every copy kept and the line saying so", sent, err, held, lines)
-	}
-	if owed, _ := takeAcceptRelease(t.Context(), dir, build, true); owed != nil {
-		t.Errorf("the settled build still owes %+v", owed)
+// witness: internal/tools/review_build_run.go | return time.Since(p.seen) > previewEndLate → return false
+// witness: internal/tools/review_build_run.go | return time.Since(p.seen) > previewEndLate → return true
+// witness: internal/tools/review_build_run.go | cmp.Or(end.SeenAt, time.Unix(0, 0))} → end.SeenAt}
+func TestPreviewTake_LRAcceptLate_AnEndSentAfterARestartReleasesTheCopiesInTime(t *testing.T) {
+	all := []string{"apipool-1", "apipool-2", "webpool-1"}
+	for _, tc := range []struct {
+		name    string
+		ago     time.Duration // since the pass was seen, 0 when its file has no time
+		takenAt string        // the recorded take, "" for now
+		held    []string
+		line    string
+	}{
+		{"seconds after the pass", 5 * time.Second, "", []string{"apipool-2"}, "zcp released"},
+		{"ten minutes after the pass", 10 * time.Minute, "", all, "so its dev copies stay"},
+		{"an end kept without its time", 0, "", all, "so its dev copies stay"},
+		{"seconds after the pass, the copies acquired after the take", 5 * time.Second, "2026-10-25T09:00:00Z", all, ""},
+		{"ten minutes after the pass, the copies acquired after the take", 10 * time.Minute, "2026-10-25T09:00:00Z", all, "so its dev copies stay"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, deps := acceptCopies(t, nil, nil)
+			state, build := acceptBuildState(t, hq.PreviewBuildAccept)
+			at := time.Now()
+			if tc.takenAt != "" {
+				var err error
+				if at, err = time.Parse(time.RFC3339, tc.takenAt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, _, err := ops.AcceptReleaseDue(t.Context(), dir, build.ID, false, at); err != nil {
+				t.Fatal(err)
+			}
+			build.State, build.TakeID = hq.PreviewBuildBuilding, "take-1"
+			end := ops.PreviewEnd{PreviewBuildFinish: hq.PreviewBuildFinish{TakeID: "take-1", Outcome: hq.PreviewBuildPassed,
+				Repos: []hq.FinishRepo{{Repo: "code", Head: hqtest.PreviewHead, BuiltTree: reviewTestTree}}}}
+			if tc.ago != 0 {
+				end.SeenAt = time.Now().Add(-tc.ago)
+			}
+			if err := ops.KeepPreviewEnd(dir, build.ID, end); err != nil {
+				t.Fatal(err)
+			}
+			d := previewTestDeps(t)
+			d.stateDir, d.release = dir, settledRelease(deps)
+			var lines []string
+			work := previewTestWork(state, build)
+			work.log = func(line string) { lines = append(lines, line) }
+			hqc := previewTestHQ(t, func(*http.Request) (*http.Response, error) {
+				return previewTestAnswer(recordedReceipt(t, "take.passed")), nil
+			})
+			sent, err := resumeTestEnd(t, d, hqc, work)
+			if held := leaseRecordsLeft(t, dir); err != nil || !sent || !slices.Equal(held, tc.held) || !strings.Contains(strings.Join(lines, "\n"), tc.line) {
+				t.Errorf("sent %v, %v; held %v, lines %q; want the end sent, %v held and a line with %q", sent, err, held, lines, tc.held, tc.line)
+			}
+			if owed, _ := takeAcceptRelease(t.Context(), dir, build, true); owed != nil {
+				t.Errorf("the settled build still owes %+v", owed)
+			}
+		})
 	}
 }
 

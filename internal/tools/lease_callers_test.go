@@ -456,7 +456,7 @@ func TestMateRuns_DC7_ACallersCopyRunsAsItsChangesCaller(t *testing.T) {
 }
 
 // witness: internal/tools/lease_callers.go | return "", fmt.Errorf("the main of %s is unknown", repo) → return "", nil
-// witness: internal/tools/review_build_values.go | case in.Changed(hq.PartRef{Repo: part.Repo, Part: part.Part}): → case true:
+// witness: internal/tools/review_build_values.go | if in.Changed(hq.PartRef{Repo: part.Repo, Part: part.Part}) { → if true {
 func TestLeaseCallers_DC8_APartOutsideTheDraftThatCannotBeReadPointsAtNothing(t *testing.T) {
 	t.Parallel()
 	r := newCallersRig(t)
@@ -480,6 +480,31 @@ func TestLeaseCallers_DC8_APartOutsideTheDraftThatCannotBeReadPointsAtNothing(t 
 		return strings.Contains(line, "docsstage") && strings.Contains(line, "could not be read")
 	}) {
 		t.Errorf("lines = %q, want one naming the docs part it could not read", lines)
+	}
+}
+
+// witness: internal/tools/lease_callers.go | 		if part.caller { → 		if false {
+// witness: internal/tools/review_build_values.go | values.Values = read.Values → if err == nil { values.Values = read.Values }
+func TestLeaseCallers_DCUnreadCaller_ACallerWithAnUnreadVaultIsLeased(t *testing.T) {
+	t.Parallel()
+	r := newCallersRig(t)
+	of := r.c.values
+	r.c.values = func(app string, metas []*workflow.ServiceMeta) *previewValues {
+		v := of(app, metas)
+		v.vault["apistage"], v.vault["apipool"] = nil, nil
+		v.d.client = platform.NewMock().WithProject(&platform.Project{ID: "proj-1", SubdomainHost: "abc1.prg1.zerops.app"}).
+			WithServices([]platform.ServiceStack{{ID: "svc-webstage", Name: "webstage"}, {ID: "svc-docsstage", Name: "docsstage"}}).
+			WithError("GetServiceEnv", errors.New("the variables did not answer"))
+		return v
+	}
+
+	lines := r.c.pass(t.Context(), callersApp, callersBranch, nil)
+
+	if want := map[string]bool{"apipool-1": false, "webpool-7": true}; !maps.Equal(r.leases(t), want) {
+		t.Fatalf("leases of %s = %v, lines %q; want the web app, whose setup calls the api", callersBranch, r.leases(t), lines)
+	}
+	if text := strings.Join(lines, "\n"); !strings.Contains(text, "docsstage of repository docs is not wired") || strings.Contains(text, "webstage of repository") {
+		t.Errorf("lines = %q, want only docs named as not wired", lines)
 	}
 }
 

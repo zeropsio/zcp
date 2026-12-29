@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
@@ -99,6 +100,9 @@ type previewObserver struct {
 	again    <-chan time.Time
 	tries    int
 	owesWake bool
+	// A build that lacks a platform client may get no other wake.
+	clientAgain <-chan time.Time
+	clientTries int
 }
 
 // previewObserverParts are the parts of the Mate's state a build's work
@@ -185,6 +189,9 @@ func (o *previewObserver) run(ctx context.Context, stateRead <-chan hq.MateRead,
 				continue
 			}
 			o.ask(ctx, true, 0)
+		case <-o.clientAgain:
+			o.clientAgain = nil
+			o.ask(ctx, false, 0)
 		case <-o.again:
 			o.ask(ctx, false, o.tries+1)
 		case retry := <-o.retry:
@@ -211,16 +218,20 @@ func (o *previewObserver) run(ctx context.Context, stateRead <-chan hq.MateRead,
 	}
 }
 
-// ask looks at a read of the observer's own, the tries+1st of one HQ does not
-// answer: that one is asked again at reviewRetryDelay's times, since nothing
-// tells that HQ answers again.
+// A wake stays due until HQ answers the observer's own read.
 func (o *previewObserver) ask(ctx context.Context, woke bool, tries int) {
 	read := o.read()
 	woke = woke || o.owesWake
 	o.again, o.tries, o.owesWake = nil, tries, false
-	if unanswered(read.Err()) {
-		if delay := reviewRetryDelay(tries); delay > 0 {
-			o.again, o.owesWake = time.After(delay), woke
+	if retryMateRead(read.Err()) {
+		o.again, o.owesWake = time.After(hqRetryDelay(tries)), woke
+		if tries > 8 {
+			return
+		}
+	} else if read.Err() == nil {
+		o.last = read
+		if tries > 0 {
+			o.log(fmt.Sprintf("HQ answered the Preview build state after %d retries", tries))
 		}
 	}
 	o.look(ctx, woke, read)
@@ -278,8 +289,11 @@ func (o *previewObserver) look(ctx context.Context, woke bool, read hq.MateRead)
 		}
 	}
 	if app == nil {
+		o.clientAgain, o.clientTries = nil, 0
 		return
 	}
+	var d devGitDeps
+	var tried, ok, waiting bool
 	// HQ supplies the list oldest first. Hold one turn through Take so
 	// worker scheduling cannot reverse that order.
 	for _, build := range builds {
@@ -290,9 +304,29 @@ func (o *previewObserver) look(ctx context.Context, woke bool, read hq.MateRead)
 		if action == previewTake && (o.turnHeld() || slices.ContainsFunc(build.Repos, func(r hq.BuildRepo) bool { return previewMain(read, r.Repo) == "" }) || !o.mains.settled(read)) {
 			continue
 		}
-		if d, ok := o.deps(ctx); ok {
-			o.start(ctx, d, *app, build)
+		if !tried {
+			d, ok = o.deps(ctx)
+			tried = true
 		}
+		var end *ops.PreviewEnd
+		if action == previewResume && d.stateDir != "" {
+			var err error
+			end, err = ops.KeptPreviewEnd(d.stateDir, build.ID, build.TakeID)
+			if err != nil {
+				o.log(fmt.Sprintf("Preview build %s: %v", build.ID, err))
+			}
+		}
+		if !ok && end == nil {
+			waiting = true
+			continue
+		}
+		o.start(ctx, d, *app, build, end)
+	}
+	if !waiting {
+		o.clientAgain, o.clientTries = nil, 0
+	} else if o.clientAgain == nil {
+		o.clientAgain = time.After(hqRetryDelay(o.clientTries))
+		o.clientTries++
 	}
 }
 
@@ -305,7 +339,7 @@ func (o *previewObserver) turnHeld() bool {
 	return false
 }
 
-func (o *previewObserver) start(ctx context.Context, d devGitDeps, app string, build hq.PreviewBuild) {
+func (o *previewObserver) start(ctx context.Context, d devGitDeps, app string, build hq.PreviewBuild, end *ops.PreviewEnd) {
 	run, cancel := context.WithCancel(ctx)
 	job := &previewJob{build: build, changed: make(chan struct{}, 1), cancel: cancel, state: jobTaken}
 	o.jobs[build.ID] = job
@@ -329,7 +363,7 @@ func (o *previewObserver) start(ctx context.Context, d devGitDeps, app string, b
 	}
 	o.workers.Go(func() {
 		defer cancel()
-		err := o.execute(run, d, &work)
+		err := o.execute(run, d, &work, end)
 		if err != nil && run.Err() == nil {
 			err = fmt.Errorf("run Preview build %s: %w", build.ID, err)
 		} else {
@@ -346,13 +380,13 @@ func (o *previewObserver) start(ctx context.Context, d devGitDeps, app string, b
 // would publish a version. Use the existing backoff before any
 // write to HQ, then leave the unsent Take for the next observer pass. A build
 // taken before a restart ends with its Finish.
-func (o *previewObserver) execute(ctx context.Context, d devGitDeps, work *previewWork) error {
+func (o *previewObserver) execute(ctx context.Context, d devGitDeps, work *previewWork, end *ops.PreviewEnd) error {
 	hqc, err := hq.Open(d.httpClient, hqIdentity(d.rt))
 	if err != nil {
 		return fmt.Errorf("open HQ: %w", err)
 	}
-	if kept, err := resumePreviewEnd(ctx, d, hqc, work); kept {
-		return err
+	if end != nil {
+		return resumePreviewEnd(ctx, d, hqc, work, *end)
 	}
 	for {
 		prepared, err := preparePreviewBuild(ctx, d, hqc, *work)

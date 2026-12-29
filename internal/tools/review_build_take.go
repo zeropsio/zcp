@@ -16,7 +16,6 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
-	"github.com/zeropsio/zcp/internal/ops/inventory"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
@@ -413,69 +412,6 @@ func setupIn(doc *ops.ZeropsYmlDoc, name string) *ops.ZeropsYmlEntry {
 	return doc.FindEntry(name)
 }
 
-type previewVaultRevision struct {
-	scope, id string
-	at        time.Time
-}
-
-func previewSnapshot(services []hq.PreviewBuildService, vault []previewVaultRevision) *hq.PreviewBuildSnapshot {
-	slices.SortFunc(services, func(a, b hq.PreviewBuildService) int { return strings.Compare(a.Name, b.Name) })
-	slices.SortFunc(vault, func(a, b previewVaultRevision) int {
-		if a.scope != b.scope {
-			return strings.Compare(a.scope, b.scope)
-		}
-		return strings.Compare(a.id, b.id)
-	})
-	digest := sha256.New()
-	for _, row := range vault {
-		_, _ = fmt.Fprintf(digest, "%q %q %s\n", row.scope, row.id, row.at.UTC().Format(time.RFC3339Nano))
-	}
-	return &hq.PreviewBuildSnapshot{Services: services, VaultDigest: fmt.Sprintf("%x", digest.Sum(nil))}
-}
-
-func readPreviewSnapshot(ctx context.Context, d devGitDeps) (*hq.PreviewBuildSnapshot, error) {
-	services, err := ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID)
-	if err != nil {
-		return nil, fmt.Errorf("read snapshot services: %w", err)
-	}
-	previews, err := ops.ReadPreviewServices(ctx, d.client, services)
-	if err != nil {
-		return nil, fmt.Errorf("read which services are previews: %w", err)
-	}
-	marked := ops.PreviewHostnames(previews)
-	project, err := inventory.FetchProjectEnvs(ctx, d.client, d.rt.ProjectID)
-	if err != nil {
-		return nil, fmt.Errorf("read Shared vault revisions: %w", err)
-	}
-	var revisions []previewVaultRevision
-	for _, row := range project {
-		if !row.IsSystem() {
-			revisions = append(revisions, previewVaultRevision{scope: d.rt.ProjectID, id: row.ID, at: row.LastUpdate})
-		}
-	}
-	serviceFacts := make([]hq.PreviewBuildService, 0, len(services))
-	for _, svc := range services {
-		if svc.IsSystem() || marked[svc.Name] {
-			continue
-		}
-		typ, version, _ := strings.Cut(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName, "@")
-		serviceFacts = append(serviceFacts, hq.PreviewBuildService{Name: svc.Name, Type: typ, Version: version})
-		// The Mate's own vault is private to it and the application cannot
-		// use its values.
-		if svc.ID == d.rt.ServiceID {
-			continue
-		}
-		rows, err := ops.FetchServiceUserEnvs(ctx, d.client, svc.ID)
-		if err != nil {
-			return nil, fmt.Errorf("read service vault revisions: %w", err)
-		}
-		for _, row := range rows {
-			revisions = append(revisions, previewVaultRevision{scope: svc.ID, id: row.ID, at: row.LastUpdate})
-		}
-	}
-	return previewSnapshot(serviceFacts, revisions), nil
-}
-
 func previewMain(read hq.MateRead, repo string) string {
 	if row, err := read.Repo(repo); err == nil && row != nil && row.MainHead != nil {
 		return *row.MainHead
@@ -516,6 +452,23 @@ func mainsMoved(at, now map[string]string) bool {
 	return false
 }
 
+// readQueue waits for HQ's state without spending any of the Take's tries.
+func (w *previewWork) readQueue(ctx context.Context) (hq.MateRead, error) {
+	for tries := 0; ; tries++ {
+		read := w.read()
+		if err := read.Err(); retryMateRead(err) {
+			if w.waits.retryAt == nil {
+				return read, err
+			}
+			if err := w.waits.until(ctx, time.Now().Add(hqRetryDelay(tries))); err != nil {
+				return read, fmt.Errorf("wait for the Preview queue: %w", err)
+			}
+			continue
+		}
+		return read, nil
+	}
+}
+
 // The observer rereads the queue and each repository's main on each
 // permitted attempt; at is the mains take's part set was chosen on.
 func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, take *hq.PreviewBuildTake, at map[string]string) (hq.PreviewBuildReceipt, error) {
@@ -523,12 +476,9 @@ func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, t
 		if err := ctx.Err(); err != nil {
 			return hq.PreviewBuildReceipt{}, fmt.Errorf("take Preview build: %w", err)
 		}
-		read := work.read()
-		if err := read.Err(); unanswered(err) {
-			if err := work.waits.hqWait(ctx, err); err != nil {
-				return hq.PreviewBuildReceipt{}, fmt.Errorf("read the Preview queue before Take: %w", err)
-			}
-			continue
+		read, err := work.readQueue(ctx)
+		if err != nil {
+			return hq.PreviewBuildReceipt{}, fmt.Errorf("read the Preview queue before Take: %w", err)
 		}
 		repos, err := previewQueuedMains(read, work.build)
 		if err != nil {
@@ -551,7 +501,11 @@ func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, t
 			work.tookOnce()
 			return receipt, nil
 		case previewTakeCanRetry(err):
-			if err := work.waits.hqWait(ctx, err); err != nil {
+			again, err := work.takeAlarm(ctx, err)
+			if err == nil {
+				err = previewChanged(ctx, again)
+			}
+			if err != nil {
 				return hq.PreviewBuildReceipt{}, fmt.Errorf("retry Preview take: %w", err)
 			}
 		case platform.ClassOf(err) == platform.ClassRefused:
@@ -609,7 +563,7 @@ func previewTakeCanRetry(err error) bool {
 	if errors.As(err, &unavailable) {
 		return unavailable.Err == nil
 	}
-	return previewTakeRefusal(err) == takeMainMoved
+	return hqWaitsForMateUpdate(err) || previewTakeRefusal(err) == takeMainMoved
 }
 
 // HQ's reasons for refusing a Take (zeropsio/mate-hq:spec/changes.md).
@@ -635,22 +589,19 @@ var errTakeUnrecorded = errors.New("HQ did not record this Preview take")
 // previewTakeAgain follows a sent Take that HQ did not answer. It sends the
 // same Take again until HQ's state shows the build taken: HQ keeps one Take
 // of a build, so its refusal of the second tells what became of the first.
-// Once its tries are spent, each wake on which HQ still lists the build queued
-// sends the Take once more.
 func previewTakeAgain(ctx context.Context, hqc hq.Client, work *previewWork, take hq.PreviewBuildTake, lost error) (hq.PreviewBuildReceipt, error) {
 	var none hq.PreviewBuildReceipt
 	again, err := work.takeAlarm(ctx, lost)
-	owed, woken := true, false
+	owed := true
 	for err == nil {
-		queued := false
-		read := work.read()
-		if unread := read.Err(); !owed && unanswered(unread) {
-			waited := work.waits.hqWait(ctx, unread)
-			if waited == nil {
-				continue
-			}
-			if !errors.Is(waited, errPreviewRetriesSpent) {
-				return none, fmt.Errorf("follow the unanswered Preview take: %w", waited)
+		var read hq.MateRead
+		if owed {
+			read = work.read()
+		} else {
+			// Once resends stop, only a read can give the Take's ID.
+			read, err = work.readQueue(ctx)
+			if err != nil {
+				return none, fmt.Errorf("follow the unanswered Preview take: %w", err)
 			}
 		}
 		if builds, unread := read.PreviewBuilds(); unread == nil {
@@ -661,22 +612,17 @@ func previewTakeAgain(ctx context.Context, hqc hq.Client, work *previewWork, tak
 				}
 				return hq.PreviewBuildReceipt{BuildID: work.build.ID, TakeID: current.TakeID, State: current.State}, nil
 			}
-			queued = current != nil && current.SameHeads(work.build) && previewAdmission(*current) == previewTake
 		}
-		if resend := owed && again == nil && woken && queued; !resend {
-			select {
-			case <-ctx.Done():
-				return none, fmt.Errorf("follow the unanswered Preview take: %w", ctx.Err())
-			case _, open := <-work.changed:
-				if !open {
-					return none, errors.New("follow the unanswered Preview take: the Preview state watch ended")
-				}
-				woken = true
-				continue
-			case <-again:
+		select {
+		case <-ctx.Done():
+			return none, fmt.Errorf("follow the unanswered Preview take: %w", ctx.Err())
+		case _, open := <-work.changed:
+			if !open {
+				return none, errors.New("follow the unanswered Preview take: the Preview state watch ended")
 			}
+			continue
+		case <-again:
 		}
-		woken = false
 		receipt, sent := hqc.TakePreviewBuild(ctx, work.build.ID, take)
 		if sent == nil && previewTakeMatches(work.build.ID, take, receipt) {
 			return receipt, nil
@@ -690,7 +636,7 @@ func previewTakeAgain(ctx context.Context, hqc hq.Client, work *previewWork, tak
 			return none, fmt.Errorf("%w: %w", errTakeUnrecorded, sent)
 		case reason == takeRevisionMoved, reason == takeMateGone:
 			return none, fmt.Errorf("take Preview build: %w", sent)
-		case platform.ClassOf(sent) == platform.ClassRefused:
+		case platform.ClassOf(sent) == platform.ClassRefused && !hqWaitsForMateUpdate(sent):
 			work.logLines([]string{fmt.Sprintf("HQ refused the Take sent again, so the build waits until HQ's state shows it taken or ended: %v", sent)})
 			again, owed = nil, false
 		default:
@@ -700,20 +646,25 @@ func previewTakeAgain(ctx context.Context, hqc hq.Client, work *previewWork, tak
 	return none, fmt.Errorf("follow the unanswered Preview take: %w", err)
 }
 
-// takeAlarm rings when an unanswered Take is to be sent again. Once its tries
-// are spent it says so and answers no alarm.
-func (w *previewWork) takeAlarm(ctx context.Context, lost error) (alarm <-chan struct{}, err error) {
+// takeAlarm rings when a Take HQ did not record is to be sent again. HQ's
+// answer or the build's end in its state stops the asking, never a count.
+func (w *previewWork) takeAlarm(ctx context.Context, lost error) (<-chan struct{}, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	delay := reviewRetryDelay(w.waits.take)
+	if w.waits.retryAt == nil {
+		return nil, fmt.Errorf("%w: %w", errPreviewRetriesSpent, lost)
+	}
+	delay := hqRetryDelay(w.waits.take)
 	w.waits.take++
-	if delay == 0 || w.waits.retryAt == nil {
-		w.logLines([]string{fmt.Sprintf("HQ answered none of %d Takes, so zcp sends the next one when HQ answers again: %v", w.waits.take, lost)})
-		return alarm, nil
+	if w.waits.take == previewTakesSaid {
+		w.logLines([]string{fmt.Sprintf("HQ recorded none of %d Takes, so zcp sends it every minute until HQ does: %v", w.waits.take, lost)})
 	}
 	return w.waits.retryAt(ctx, time.Now().Add(delay))
 }
+
+// previewTakesSaid is the lost Take that zcp names in the journal: the one after reviewRetryDelay's tries.
+const previewTakesSaid = 9
 
 func previewBuildOn(builds []hq.PreviewBuild, id string) *hq.PreviewBuild {
 	for i := range builds {
@@ -779,19 +730,20 @@ func (w *previewWaits) hqAgain(ctx context.Context, cause error, delay time.Dura
 	return nil
 }
 
-// Each Progress retry replays the same request on the observer's
-// clock. HQ deduplicates it by take and sequence.
+// HQ deduplicates progress by take and sequence. Each complete answer ends an outage and restores the retry budget.
 func previewWrite(ctx context.Context, waits *previewWaits, send func() error) error {
 	for {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("write Preview build: %w", err)
 		}
 		err := send()
-		if err == nil {
+		var malformed *hq.MalformedAnswerError
+		if platform.ClassOf(err) != platform.ClassUnreachable && !hqWaitsForMateUpdate(err) && !errors.As(err, &malformed) {
+			waits.hq = 0
+			if err != nil {
+				return fmt.Errorf("write Preview build: %w", err)
+			}
 			return nil
-		}
-		if platform.ClassOf(err) != platform.ClassUnreachable && !hqWaitsForMateUpdate(err) {
-			return fmt.Errorf("write Preview build: %w", err)
 		}
 		if err := waits.hqWait(ctx, err); err != nil {
 			return fmt.Errorf("retry Preview write: %w", err)

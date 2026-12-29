@@ -687,9 +687,8 @@ type PreviewPart struct {
 // PreviewBuildTake takes a queued build: each of its repositories with its
 // queued head and the `main` the Mate read for it, and the complete part set.
 type PreviewBuildTake struct {
-	Repos    []BuildRepo           `json:"repos"`
-	Parts    []PreviewPart         `json:"parts"`
-	Snapshot *PreviewBuildSnapshot `json:"snapshot,omitempty"`
+	Repos []BuildRepo   `json:"repos"`
+	Parts []PreviewPart `json:"parts"`
 }
 
 // PreviewBuildStep is one step of a taken build: a part's build, deploy or
@@ -711,12 +710,11 @@ type PreviewBuildProgress struct {
 // PreviewBuildFinish ends a taken build: each of its repositories with its
 // head and, on a pass, the tree built there.
 type PreviewBuildFinish struct {
-	TakeID   string                `json:"takeId"`
-	Repos    []FinishRepo          `json:"repos"`
-	Outcome  PreviewBuildState     `json:"outcome"`
-	Parts    []PreviewBuildPart    `json:"parts"`
-	Snapshot *PreviewBuildSnapshot `json:"snapshot,omitempty"`
-	Reason   string                `json:"reason,omitempty"`
+	TakeID  string             `json:"takeId"`
+	Repos   []FinishRepo       `json:"repos"`
+	Outcome PreviewBuildState  `json:"outcome"`
+	Parts   []PreviewBuildPart `json:"parts"`
+	Reason  string             `json:"reason,omitempty"`
 }
 
 // FinishRepo is one repository of a finished build: its head, and on a pass
@@ -747,19 +745,6 @@ type PreviewBuildProbe struct {
 	URL    string `json:"url"`
 	Status *int   `json:"status,omitempty"`
 	At     string `json:"at"`
-}
-
-// PreviewBuildSnapshot carries only service identities and opaque digests.
-type PreviewBuildSnapshot struct {
-	Services       []PreviewBuildService `json:"services"`
-	VaultDigest    string                `json:"vaultDigest"`
-	LockfileDigest string                `json:"lockfileDigest,omitempty"`
-}
-
-type PreviewBuildService struct {
-	Name    string `json:"name"`
-	Type    string `json:"type"`
-	Version string `json:"version,omitempty"`
 }
 
 type PreviewBuildReceipt struct {

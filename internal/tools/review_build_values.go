@@ -240,15 +240,26 @@ func (p *previewValues) ofBody(ctx context.Context, part hq.PreviewPart, body st
 // affected is the build's part set out of every part of the application
 // (all), read where each part's copy runs (mainOf: an uncovered
 // repository's main): affectedBy with the repositories the build covers
-// (repos) as the ones asked touches.
+// (repos) as the ones asked touches. A caller whose values could not all be
+// read holds the build: the ones left out may point at more of the set.
 func (p *previewValues) affected(ctx context.Context, all []hq.PreviewPart, repos []hq.BuildRepo, asked ops.Affecting, mainOf func(repo string) string) (out []hq.PreviewPart, unread []string, err error) {
 	asked.Touched = make([]string, 0, len(repos))
 	for _, r := range repos {
 		asked.Touched = append(asked.Touched, r.Repo)
 	}
-	return p.affectedBy(ctx, all, asked, func(ctx context.Context, part hq.PreviewPart) (ops.PartValues, error) {
+	out, parts, err := p.affectedBy(ctx, all, asked, func(ctx context.Context, part hq.PreviewPart) (ops.PartValues, error) {
 		return p.read(ctx, part, repos, mainOf)
 	})
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, part := range parts {
+		if part.caller {
+			return nil, nil, fmt.Errorf("part %s of repository %s calls the change, and its values could not be read: %w", part.part.Part, part.part.Repo, part.err)
+		}
+		unread = append(unread, part.line())
+	}
+	return out, unread, nil
 }
 
 // affectedBy is a change's part set out of every part of the application
@@ -256,25 +267,24 @@ func (p *previewValues) affected(ctx context.Context, all []hq.PreviewPart, repo
 // (ops.Affecting.Changed of in) and every part pointing
 // into the set, each with its role and calls, each part's values as read
 // gives them. A part alone in its application points at no other, so
-// nothing is read for it. A part outside the changed set whose values cannot
-// be read points at nothing, and unread says so in a line naming it: another
-// repository between its merge and its stand-up, or one failed read, never
-// holds the change. A changed part that cannot be read does.
-func (p *previewValues) affectedBy(ctx context.Context, all []hq.PreviewPart, in ops.Affecting, read func(context.Context, hq.PreviewPart) (ops.PartValues, error)) (out []hq.PreviewPart, unread []string, err error) {
+// nothing is read for it. A changed part whose values cannot be read holds the
+// change. Any other such part points where the values that were read point,
+// and unread names it: another repository between its merge and its stand-up,
+// or one failed read, wires nothing.
+func (p *previewValues) affectedBy(ctx context.Context, all []hq.PreviewPart, in ops.Affecting, read func(context.Context, hq.PreviewPart) (ops.PartValues, error)) (out []hq.PreviewPart, unread []unreadPart, err error) {
 	byPart := map[string]hq.PreviewPart{}
 	for _, part := range all {
 		byPart[part.Part] = part
 		values := ops.PartValues{Repo: part.Repo, Part: part.Part}
 		if len(all) > 1 {
 			read, err := read(ctx, part)
-			switch {
-			case err == nil:
-				values = read
-			case in.Changed(hq.PartRef{Repo: part.Repo, Part: part.Part}):
-				return nil, nil, err
-			default:
-				unread = append(unread, fmt.Sprintf("part %s of repository %s is not wired as a caller: its values could not be read (%v)", part.Part, part.Repo, err))
+			if err != nil {
+				if in.Changed(hq.PartRef{Repo: part.Repo, Part: part.Part}) {
+					return nil, nil, err
+				}
+				unread = append(unread, unreadPart{part: part, err: err})
 			}
+			values.Values = read.Values
 		}
 		in.Parts = append(in.Parts, values)
 	}
@@ -286,8 +296,23 @@ func (p *previewValues) affectedBy(ctx context.Context, all []hq.PreviewPart, in
 			part.Role = topology.PreviewChanged
 		}
 		out = append(out, part)
+		for i := range unread {
+			unread[i].caller = unread[i].caller || unread[i].part.Part == a.Part
+		}
 	}
 	return out, unread, nil
+}
+
+// unreadPart is a part outside a change's changed set with values that could not be read.
+type unreadPart struct {
+	part hq.PreviewPart
+	err  error
+	// caller: the values that were read already point into the set.
+	caller bool
+}
+
+func (u unreadPart) line() string {
+	return fmt.Sprintf("part %s of repository %s is not wired as a caller: its values could not be read (%v)", u.part.Part, u.part.Repo, u.err)
 }
 
 // read is part's values where its copy runs: its repository's head merged

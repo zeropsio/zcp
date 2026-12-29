@@ -459,7 +459,7 @@ func TestPreviewBuild_RBOutside_EveryAnswerOfACallOutsideHasItsEnd(t *testing.T)
 		{"submit", endWritten, "", "passed after 1m1s, sent 1, copies end", saysEnded},
 		{"submit", endZCP, "", "passed after 1m1s, sent 1, copies end", saysEnded},
 		{"progress", endAnswered, "", "passed after 1m1s, sent 6, copies end", saysEnded},
-		{"progress", endRefused, "build_ended", "stopped after 0s, sent 1, copies stay", "run Preview build build-1: execute Preview build: could not report Preview progress to HQ: run Preview part apistage: report build start: write Preview progress: receive Preview progress: write Preview build: report progress: hq refused: 409 conflict (build_ended)"},
+		{"progress", endRefused, "build_ended", "stopped after 0s, sent 1, copies stay", "run Preview build build-1: execute Preview build: stopped before its end: run Preview part apistage: report build start: write Preview progress: receive Preview progress: write Preview build: report progress: hq refused: 409 conflict (build_ended)"},
 		{"progress", endUnwritten, "", "passed after 1m11s, sent 7, copies end", saysEnded},
 		{"progress", endWritten, "", "passed after 1m11s, sent 7, copies end", saysEnded},
 		{"progress", endZCP, "", "passed after 1m1s, sent 7, copies end", saysEnded},

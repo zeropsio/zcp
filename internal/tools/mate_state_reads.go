@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -102,6 +103,12 @@ func deliveryIDs(deliveries []hq.MateDelivery) map[string]bool {
 	return ids
 }
 
+// A truncated success gives no state. A complete answer with the wrong shape needs a correction at HQ.
+func retryMateRead(err error) bool {
+	var malformed *hq.MalformedAnswerError
+	return unanswered(err) || errors.As(err, &malformed)
+}
+
 // shareMateState reads at its start and on each wake from changed whose file
 // named moves (ShareMateState), until ctx ends or changed closes; then it
 // closes the readers. Once a read was answered, a file that carries
@@ -113,7 +120,7 @@ func deliveryIDs(deliveries []hq.MateDelivery) map[string]bool {
 // start's included, carries the file's wakes (hq.MateRead.Wakes); the preview
 // pass alone decides which it works. A replacement that opens the link rings
 // opened, which has room for one ring. A whole read HQ did not answer is asked
-// again at reviewRetryDelay's times, since no file tells that HQ answers
+// again until HQ answers, since no file tells that HQ answers
 // again; the readers hear its first failure and its answer.
 func shareMateState(ctx context.Context, changed <-chan struct{}, named func() hq.MateStateNamed, read func(hq.MateStateNamed) hq.MateRead, build mateBuildRead, log func(string), opened chan<- struct{}, readers []chan hq.MateRead) {
 	defer func() {
@@ -141,7 +148,9 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 	var again <-chan time.Time
 	tries := 0 // of a whole read HQ does not answer
 	ask := func(names hq.MateStateNamed, why string) {
-		log("the Mate's state: read whole from HQ: " + why)
+		if tries == 0 {
+			log("the Mate's state: read whole from HQ: " + why)
+		}
 		answer := read(names)
 		if answer.Err() == nil {
 			heard, last = &names, answer
@@ -152,13 +161,21 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 				since, _ := named().Deliveries()
 				reopened = newDeliveries(since, applied) != ""
 			}
-		} else if unanswered(answer.Err()) {
-			if delay := reviewRetryDelay(tries); delay > 0 {
+		} else if retryMateRead(answer.Err()) {
+			delay := hqRetryDelay(tries)
+			if tries <= 8 {
 				log(fmt.Sprintf("the Mate's state: HQ did not answer, asked again in %s: %v", delay, answer.Err()))
-				again = time.After(delay)
 			}
+			again = time.After(delay)
 			if tries > 0 {
 				return
+			}
+		}
+		if tries > 0 {
+			if err := answer.Err(); err != nil {
+				log(fmt.Sprintf("the Mate's state: HQ answered after %d retries: %v", tries, err))
+			} else {
+				log(fmt.Sprintf("the Mate's state: HQ answered after %d retries", tries))
 			}
 		}
 		handAll(answer)

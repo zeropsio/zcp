@@ -83,6 +83,11 @@ func KeepMateDevGit(ctx context.Context, env func() func(string) string, stateRe
 	keepMateDevGit(ctx, liveDevGitDeps(env, log), time.Now(), clock, stateRead, log)
 }
 
+// A saved Preview end needs only HQ if the platform client cannot start.
+func devGitHQ(httpClient ops.HTTPDoer, rt runtime.Info) devGitDeps {
+	return devGitDeps{httpClient: httpClient, rt: rt, stateDir: runtime.ContainerStateDir}
+}
+
 // liveDevGitDeps is devGitDeps from the container's live env store: the
 // platform client under the project's key, bound to the organisation that
 // owns the project, built again only when the key changes. No key, or a
@@ -100,7 +105,6 @@ func liveDevGitDeps(env func() func(string) string, log func(string)) func(conte
 	sshDeployer := platform.NewSystemSSHDeployer()
 	mounter := platform.NewSystemMounter()
 	swarm := ops.NewSwarmFactory(httpc.Within(ops.LeaseCallTimeout))
-	stateDir := runtime.ContainerStateDir
 	return func(ctx context.Context) (devGitDeps, bool) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -123,14 +127,15 @@ func liveDevGitDeps(env func() func(string) string, log func(string)) func(conte
 					said = current
 					log(fmt.Sprintf("the dev services' git waits for the platform client: %v", err))
 				}
-				return devGitDeps{}, false
+				return devGitHQ(httpClient, rt), false
 			}
 			key, client, orgID = current, built, bound
 		}
 		rt.OrgID = orgID
-		release := leaseBranchReleaseFor(client, rt.ProjectID, stateDir, mounter, sshDeployer, rt)
-		return devGitDeps{client: client, logFetcher: logFetcher, httpClient: httpClient, ssh: sshDeployer, swarm: swarm, mounter: mounter, rt: rt, stateDir: stateDir,
-			release: release}, true
+		d := devGitHQ(httpClient, rt)
+		d.client, d.logFetcher, d.ssh, d.swarm, d.mounter = client, logFetcher, sshDeployer, swarm, mounter
+		d.release = leaseBranchReleaseFor(client, rt.ProjectID, d.stateDir, mounter, sshDeployer, rt)
+		return d, true
 	}
 }
 

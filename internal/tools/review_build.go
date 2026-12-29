@@ -419,6 +419,11 @@ func limitPreviewReason(reason string) string {
 	return string(runes)
 }
 
+// hqRetryDelay is the wait before HQ is asked again where only its answer ends the asking.
+func hqRetryDelay(tries int) time.Duration {
+	return cmp.Or(reviewRetryDelay(tries), time.Minute)
+}
+
 // reviewRetryDelay bounds the retries of one thing that does not answer: a
 // service we do not own is retried after 10 s, 20 s and 40 s, then every minute for five minutes,
 // so its answer waits a minute at most for the next try. Nothing tells the

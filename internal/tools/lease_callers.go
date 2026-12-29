@@ -233,7 +233,11 @@ func (c *draftCallers) passOnce(ctx context.Context, app, branch string, handove
 		return []string{fmt.Sprintf("The callers of branch %s were not read, so none was leased: %v.", branch, err)}
 	}
 	var lines []string
-	for _, line := range unread {
+	for _, part := range unread {
+		if part.caller {
+			continue // the values that were read make it a caller, so it is leased
+		}
+		line := part.line()
 		lines = append(lines, strings.ToUpper(line[:1])+line[1:]+", so the Draft reaches it at its main's preview.")
 	}
 	poolOf := map[string]string{}
@@ -320,9 +324,8 @@ func endDraftPass(key string) (*handoverAsk, bool) {
 // one the parts the agent leases. Each part's values are its
 // repository's zerops.yaml where its copy runs: the agent's checkout in a
 // repository a lease holds the branch in, else its main in HQ. unread names
-// each part outside the changed set that could not be read and so points at
-// nothing.
-func (c *draftCallers) affected(ctx context.Context, app, branch string, values *previewValues, metas []*workflow.ServiceMeta, partOf map[string]string, copies draftCopies, handover *handoverAsk) (out []hq.PreviewPart, unread []string, err error) {
+// each part outside the changed set whose values could not be read.
+func (c *draftCallers) affected(ctx context.Context, app, branch string, values *previewValues, metas []*workflow.ServiceMeta, partOf map[string]string, copies draftCopies, handover *handoverAsk) (out []hq.PreviewPart, unread []unreadPart, err error) {
 	checkouts := map[string]string{} // repository → an agent lease holding the branch there
 	var stated []hq.PartRef
 	if handover != nil {

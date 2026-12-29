@@ -1471,10 +1471,10 @@ asks at each replacement. Any other replacement reads nothing once HQ answered a
 the file names, a link's opening or end included: HQ keeps a delivery HQ could not hand over while the
 link was down and sends it again on every later link until the Mate acknowledges it (HQ's protocol,
 *Deliveries and link values*), so it arrives named. A link's opening is only told to the Preview build watch, which reads HQ again while it
-holds a build (§2.8a.6). A whole read HQ did not answer is asked again after 10 s, 20 s and 40 s, then
-every minute for five minutes, since the server acknowledges a delivery it wrote down and names it in no
-further replacement; HQ's refusal and an answer zcp cannot decode wait for the next replacement
-(`TestMateStateShare_RBAskedAgain_AWholeReadHQDidNotAnswerIsAskedAgain`). Nothing else is read on a timer. A file without `merged` is a server's that names no merge:
+holds a build (§2.8a.6). If HQ does not answer a whole read or sends empty or incomplete JSON, zcp asks
+again after 10 s, 20 s and 40 s, then every minute until HQ answers. The server already
+acknowledged the delivery, so no further file replacement need name it. A refusal, a missing
+identity or a complete answer of the wrong shape waits for the next replacement. A file without `merged` is a server's that names no merge:
 zcp asks HQ at each replacement of it. A zcp that reads nothing in the file and asks HQ at each
 replacement keeps working.
 A replacement that changes only `turn` or `chief` asks HQ nothing; zcp's Mate service reads it for its dev
@@ -2855,18 +2855,25 @@ three causes and for nothing else:
 | Row | Wait | Tries | Ends |
 | --- | --- | --- | --- |
 | W2 | Zerops or a part's service does not answer, or Zerops itself failed a candidate's build | 10 s, 20 s and 40 s, then every minute for five minutes | unavailable |
-| W3 | HQ does not answer, or refuses this zcp's version (`mate_needs_update`) | its own, at the same times; the end of a taken build then goes on every minute | a read or a progress report gives up, unavailable unless a part failed or every part passed; an end stops when HQ answers or its state shows the build ended |
-| W4 | HQ did not answer a sent Take | its own, at the same times | the run says so, and each wake sends the Take once more while HQ's state shows the build queued; HQ's refusal of it ends the sending |
+| W3 | HQ does not answer, sends incomplete JSON or requires a Mate update | the delays of W2, then every minute for the queue, built trees and Finish | A progress report stops after the delays of W2. A queue read or a Finish waits until HQ answers or the run ends. A tree read also ends 45 minutes after HQ last took a report of this run, or after zcp saw the result if HQ took none: unavailable, with the last cause. |
+| W4 | HQ did not answer a sent Take | 10 s, 20 s and 40 s, then every minute while HQ lists the build queued | HQ records or refuses the Take, or the run ends. A request to update the Mate permits another attempt on both the first and repeated Take. |
 
-The end a run saw is kept in zcp's state before it is sent and stays the same until HQ answers it: a
-restarted zcp sends the kept end of the same take before it reads anything of the build
-(`TestPreviewWatch_RBSameEnd_ARestartSendsTheEndHQDidNotAnswer`). Only HQ's refusal of the end itself ends
-the build another way.
+Each progress report carries all steps. If HQ refuses one, returns a different sequence or gives
+no answer through W3's tries, zcp logs it and continues. Until HQ records a report from this run,
+zcp can continue above a higher sequence or, on a resumed take, an equal one.
+If HQ denies access or says that the build, take or revision has ended or moved, the run stops without a Finish.
 
-The reads of the Mate's state a queued build stands on are asked again at W3's times when HQ does not
-answer: the shared one (§2.8), the one before a Take, and the Preview build watch's own, after a Take,
-after an attempt's end and at the link's opening, so no build waits for a wake that comes to nobody
-(`TestPreviewObserver_RBOwnRead_AFailedReadOfTheObserverLeavesNoBuildQueued`).
+When the last part settles, zcp saves the result before reporting that part, reading missing trees
+or sending Finish. It keeps the time and the organisation ID that HQ's Git addresses require locally.
+After a restart, zcp sends the saved result for the same take even if Zerops does not answer.
+A pass needs every code repository's tree first. A conflict, a refusal to serve the tree or removal
+of the main's zerops.yaml makes the check unavailable. If HQ refuses the Finish itself, zcp sends
+it once without the evidence. A refused pass becomes unavailable so the Mate receives no repair request.
+A failed or unavailable check keeps its outcome.
+
+The shared read (§2.8), the observer's own reads and the queue read before Take follow W3.
+A build that needs a platform client waits on its own schedule at the same intervals.
+Only the reads of the part set keep the bounded tries of W2.
 
 A wait spends no try of another. Every part a run did not see failed is read again when its wait
 ends.
@@ -2889,15 +2896,16 @@ start on the stopped service and never deploy. A run holds its change's previews
 pass and the sweep (§2.8e) from its take to its finish, at most two hours; both decide and ask each
 stop or delete under the same lock, so no stop begins after a run's read.
 
-The finish reports each taken part and, on a pass, the built tree and environment snapshot.
-Each part's result names its preview service, the commit it was built from and the `main` of its
-repository it ran against once submitted, and its public address once it serves one; its probe is
-the private request. A passing Accept or Rebuild deletes the change's preview services of parts it did not take
-(the part set shrank). A build of any outcome deletes the previews that another application's change of its
-number left. A build whose last report HQ did not take through every try deletes nothing: the next passing
-build, the Merge or the Drop deletes the parts it did not take, the preview pass the other application's. The snapshot carries service identities and an opaque vault digest. Zerops
-owns the active app versions. HQ owns the Preview build wire and its refusals in
-`zeropsio/mate-hq:spec/protocol.md` (Preview builds).
+The finish reports each taken part and, on a pass, the built tree of each code repository.
+Each part names its preview service, commit and repository's `main` once submitted, and its
+public address once it serves one. The probe records the private request.
+A passing Accept or Rebuild deletes the change's previews of parts it did not take.
+Any outcome deletes previews that another application's change of the same number left.
+After a restart, zcp does this for a kept pass before it sends the pass to HQ.
+More than 6 min 10 s after zcp saw the result, or without a platform client, zcp deletes neither.
+The next passing build, Merge or Drop removes untaken parts. The preview pass removes the other application's previews.
+Zerops owns the active app versions. HQ owns the Preview build wire and its refusals in
+`zeropsio/mate-hq:spec/changes.md` (Preview builds).
 
 **A failed Accept.** An Accept build that fails reports each failed part's phase and reason, and
 HQ tells the Mate holding the change of it once (`zeropsio/mate-hq:spec/changes.md`, Preview

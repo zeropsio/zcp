@@ -29,32 +29,45 @@ type previewReport struct {
 	last    hq.PreviewBuildProgress
 	// resumed is a take an earlier run may have reported.
 	resumed bool
+	// heard is when HQ last took a report of this run.
+	heard time.Time
 	// stateDir is where the end is kept until HQ answers it.
 	stateDir string
-	// late is an HQ that answered no more within the build's tries of W3.
-	late bool
+	// seen is when the end was first written down.
+	seen time.Time
 }
+
+// previewEndLate is how long after the run saw a pass its previews still count as answering: the sum of W3's tries.
+const previewEndLate = 6*time.Minute + 10*time.Second
+
+// late is an end seen too long ago, or at no known time, to act on the previews it saw.
+func (p *previewReport) late() bool { return time.Since(p.seen) > previewEndLate }
 
 var errPreviewProgressReceipt = errors.New("progress receipt does not match the Preview build")
 
+// The next report carries every step, so a missed report costs no evidence.
+// Only cancellation or loss of the take stops the run.
 func (p *previewReport) send(ctx context.Context, report hq.PreviewBuildProgress) error {
 	sequence, err := p.writeProgress(ctx, report)
-	if err != nil {
-		return fmt.Errorf("write Preview progress: %w", err)
-	}
-	// Only a run's first report can be behind what HQ recorded of the take. At
+	// Until HQ took a report of this run, it may hold later ones of the take. At
 	// a resumed take an equal receipt is the earlier run's report.
-	if p.last.Sequence == 0 && (sequence > report.Sequence || p.resumed && sequence == report.Sequence) {
+	if err == nil && p.heard.IsZero() && (sequence > report.Sequence || p.resumed && sequence == report.Sequence) {
 		report.Sequence = sequence + 1
 		sequence, err = p.writeProgress(ctx, report)
-		if err != nil {
-			return fmt.Errorf("write Preview progress: %w", err)
-		}
-	}
-	if sequence != report.Sequence {
-		return fmt.Errorf("write Preview progress: %w", errPreviewProgressReceipt)
 	}
 	p.last = report
+	if err == nil && sequence != report.Sequence {
+		err = fmt.Errorf("%w: HQ holds report %d, this is report %d", errPreviewProgressReceipt, sequence, report.Sequence)
+	}
+	if err == nil {
+		p.heard = time.Now()
+		return nil
+	}
+	err = fmt.Errorf("write Preview progress: %w", err)
+	if ctx.Err() != nil || previewFinishBlocked(err) {
+		return err
+	}
+	p.say(err)
 	return nil
 }
 
@@ -141,42 +154,45 @@ func finishUnreadPreviewBuild(ctx context.Context, stateDir string, hqc hq.Clien
 	return nil
 }
 
-// resumePreviewEnd sends the end an earlier run saw of a taken build and HQ did not answer, false when none is kept.
-// It comes before every read of the build: what is seen after a restart is another end.
-func resumePreviewEnd(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork) (bool, error) {
+// A fresh read after a restart could give another result. Send the one this take already saw.
+func resumePreviewEnd(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, end ops.PreviewEnd) error {
 	build := work.build
-	if build.State != hq.PreviewBuildBuilding {
-		return false, nil
-	}
-	end, err := ops.KeptPreviewEnd(d.stateDir, build.ID, build.TakeID)
-	if err != nil {
-		work.logLines([]string{fmt.Sprintf("the build is read again: %v", err)})
-	}
-	if end == nil {
-		return false, nil
-	}
-	report := previewReport{hq: hqc, buildID: build.ID, waits: &work.waits, log: work.log, stateDir: d.stateDir}
+	d.rt.OrgID = cmp.Or(d.rt.OrgID, end.OrgID)
+	report := previewReport{hq: hqc, buildID: build.ID, waits: &work.waits, log: work.log, stateDir: d.stateDir,
+		// Without a timestamp the previews may no longer answer.
+		seen: cmp.Or(end.SeenAt, time.Unix(0, 0))}
 	// The hold of the run that died ends with this one; sending needs none.
-	if release, err := ops.HoldPreview(d.stateDir, build.Number, "build-"+build.ID, time.Now().Add(previewBuildHold)); err == nil {
+	release, holdErr := ops.HoldPreview(d.stateDir, build.Number, "build-"+build.ID, time.Now().Add(previewBuildHold))
+	if holdErr == nil {
 		defer release()
 	}
-	_, err = report.complete(ctx, *end, nil)
-	if work.published != nil {
+	// A run stopped between its last part and its finish kept a pass without its trees.
+	treeErr := report.fillTrees(ctx, previewSourcesOf(d, work.app, build.Repos), nil, &end.PreviewBuildFinish)
+	// Once HQ records the pass, a preview of a part it dropped would stand beside the new revision.
+	if treeErr == nil && holdErr == nil && d.client != nil && end.Outcome == hq.PreviewBuildPassed {
+		report.deleteUntaken(ctx, d, work, end.PreviewBuildFinish)
+	}
+	finished, err := report.complete(ctx, end.PreviewBuildFinish, treeErr)
+	if d.client != nil && work.published != nil {
 		work.published()
 	}
 	if err != nil {
-		return true, fmt.Errorf("send the kept end: %w", err)
+		return fmt.Errorf("send the kept end: %w", err)
 	}
 	if build.Origin == hq.PreviewBuildAccept {
-		keepLateAcceptedCopies(ctx, d, work)
+		if d.client == nil {
+			keepAcceptedCopies(ctx, d, work, "Zerops did not answer")
+			return nil
+		}
+		owed, lines := takeAcceptRelease(context.WithoutCancel(ctx), d.stateDir, build, true)
+		work.logLines(lines)
+		settleAcceptedEnd(ctx, d, work, owed, report.late(), finished.Outcome)
 	}
-	return true, nil
+	return nil
 }
 
-// keepLateAcceptedCopies settles an Accept build whose end HQ took long after the run saw it: the previews may no
-// longer answer, so the person keeps the dev copies' address (DP-34).
-func keepLateAcceptedCopies(ctx context.Context, d devGitDeps, work *previewWork) {
-	lines := []string{fmt.Sprintf("HQ took the end of the build accepting change #%d late, so its dev copies stay: a later accepting build that passes, or the change's merge or drop, ends them", work.build.Number)}
+func keepAcceptedCopies(ctx context.Context, d devGitDeps, work *previewWork, why string) {
+	lines := []string{fmt.Sprintf("change #%d: %s, so its dev copies stay until the next passing Accept, Merge or Drop", work.build.Number, why)}
 	if err := ops.FinishAcceptRelease(context.WithoutCancel(ctx), d.stateDir, work.build.ID); err != nil {
 		lines = append(lines, err.Error())
 	}
@@ -196,7 +212,7 @@ func previewFinishRepos(build hq.PreviewBuild) []hq.FinishRepo {
 func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, prepared previewPrepared) (hq.PreviewBuildFinish, error) {
 	build, bindings := work.build, prepared.bindings
 	result := hq.PreviewBuildFinish{Repos: previewFinishRepos(build), Parts: make([]hq.PreviewBuildPart, len(bindings))}
-	receipt, repos, err := admitPreviewBuild(ctx, d, hqc, work, prepared)
+	receipt, repos, err := admitPreviewBuild(ctx, hqc, work, prepared)
 	if err != nil {
 		return hq.PreviewBuildFinish{}, fmt.Errorf("admit Preview build: %w", err)
 	}
@@ -238,14 +254,21 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 	defer release()
 	run := previewRunOf(ctx, d, work, repos, &report, prepared.values)
 	finished, err := run.build(ctx, bindings, result)
-	if err == nil && owed != nil && report.late && finished.Outcome == hq.PreviewBuildPassed {
-		keepLateAcceptedCopies(ctx, d, work)
-	} else if err == nil {
+	if err == nil {
 		// HQ recorded the outcome and what runs is written: a release left
 		// unrun here (a finish HQ did not answer) stays due for the resumed take.
-		settleAcceptRelease(ctx, d, work, owed, finished.Outcome)
+		settleAcceptedEnd(ctx, d, work, owed, report.late(), finished.Outcome)
 	}
 	return finished, err
+}
+
+// settleAcceptedEnd settles what an Accept build owes its change's dev copies once HQ took its end, late or in time.
+func settleAcceptedEnd(ctx context.Context, d devGitDeps, work *previewWork, owed *acceptRelease, late bool, outcome hq.PreviewBuildState) {
+	if owed != nil && late && outcome == hq.PreviewBuildPassed {
+		keepAcceptedCopies(ctx, d, work, "HQ took the end of the build late")
+		return
+	}
+	settleAcceptRelease(ctx, d, work, owed, outcome)
 }
 
 // settleAcceptRelease runs what an Accept build owes its change's dev copies
@@ -292,7 +315,7 @@ func (r *previewRun) build(ctx context.Context, bindings []previewBinding, resul
 // queued head and its main as the state names it, and the part set — or
 // resumes a building one at the repositories and mains it was taken with: the
 // take as HQ answered it, and those repositories.
-func admitPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, prepared previewPrepared) (hq.PreviewBuildReceipt, []hq.BuildRepo, error) {
+func admitPreviewBuild(ctx context.Context, hqc hq.Client, work *previewWork, prepared previewPrepared) (hq.PreviewBuildReceipt, []hq.BuildRepo, error) {
 	build := work.build
 	if build.State == hq.PreviewBuildBuilding {
 		return hq.PreviewBuildReceipt{State: build.State, TakeID: build.TakeID}, build.Repos, nil
@@ -301,23 +324,16 @@ func admitPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *p
 	for i, binding := range prepared.bindings {
 		take.Parts[i] = binding.part
 	}
-	if len(take.Parts) == 0 {
-		snapshot, err := readPreviewSnapshot(ctx, d)
-		if err != nil {
-			return hq.PreviewBuildReceipt{}, nil, fmt.Errorf("read the empty Preview snapshot: %w", err)
-		}
-		take.Snapshot = snapshot
-	}
 	answer, err := previewTakeReceipt(ctx, hqc, work, &take, prepared.at)
 	if err != nil {
 		return hq.PreviewBuildReceipt{}, nil, fmt.Errorf("receive the Preview take: %w", err)
 	}
-	work.waits.hq = 0 // HQ answered: an outage before the Take takes no try from the reports
 	return answer, take.Repos, nil
 }
 
 func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result *hq.PreviewBuildFinish) error {
 	parts := make([]previewPart, len(bindings))
+	r.result = result
 	r.set, r.stages = make([]hq.PreviewPart, len(bindings)), map[string]*platform.ServiceStack{}
 	for i := range parts {
 		parts[i] = previewPart{binding: bindings[i], result: &result.Parts[i]}
@@ -325,32 +341,11 @@ func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result 
 	}
 	for {
 		r.readKinds(ctx, parts)
-		if result.Snapshot == nil {
-			if snapshot, err := readPreviewSnapshot(ctx, r.d); err == nil {
-				result.Snapshot = snapshot
-			}
+		if err := r.pass(ctx, parts); err != nil {
+			return err
 		}
-		if result.Snapshot != nil {
-			err := r.pass(ctx, parts)
-			result.Outcome = previewOutcome(result.Parts)
-			// Reports HQ never answered take nothing from an outcome the run saw.
-			if err != nil && (!errors.Is(err, errPreviewRetriesSpent) || result.Outcome == hq.PreviewBuildUnavailable) {
-				return err
-			}
-			if err != nil {
-				r.report.late = true
-				r.report.say(err)
-			}
-			if result.Outcome == hq.PreviewBuildFailed {
-				break
-			}
-			if result.Outcome == hq.PreviewBuildPassed {
-				if unread := r.builtTrees(ctx, result.Repos); unread != "" {
-					result.Outcome, result.Reason = hq.PreviewBuildUnavailable, unread
-					break
-				}
-				break
-			}
+		if result.Outcome = previewOutcome(result.Parts); result.Outcome != hq.PreviewBuildUnavailable {
+			break
 		}
 		retry, err := r.report.unavailableWait(ctx)
 		if err != nil {
@@ -359,16 +354,34 @@ func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result 
 		if !retry {
 			result.Outcome = hq.PreviewBuildUnavailable
 			result.Reason = previewUnansweredReason(parts)
-			if result.Snapshot == nil {
-				result.Reason = "the Preview environment snapshot could not be read"
-			}
 			break
 		}
 	}
-	if !r.report.late {
-		r.deleteUntaken(ctx, bindings, result.Outcome)
+	// A failure beside a waiting part, or an exhausted wait, settles only after the pass.
+	if r.report.seen.IsZero() {
+		r.report.keep(ctx, *result)
 	}
+	if err := r.report.fillTrees(ctx, r.previewSources, r.trees, result); err != nil {
+		return err
+	}
+	r.report.deleteUntaken(ctx, r.d, r.work, *result)
 	return nil
+}
+
+// The last progress report may wait for HQ longer than this zcp lives.
+func (r *previewRun) keepSettled(ctx context.Context) {
+	if r.result == nil || slices.ContainsFunc(r.result.Parts, func(part hq.PreviewBuildPart) bool {
+		return part.Outcome != previewOK && part.Outcome != reviewOutcomeFailed
+	}) {
+		return
+	}
+	r.result.Outcome = previewOutcome(r.result.Parts)
+	if r.result.Outcome == hq.PreviewBuildPassed {
+		for i, repo := range r.result.Repos {
+			r.result.Repos[i].BuiltTree = r.trees[repo.Repo]
+		}
+	}
+	r.report.keep(ctx, *r.result)
 }
 
 // pass reads the change's preview services, creates every missing one before
@@ -479,39 +492,37 @@ func (r *previewRun) follow(ctx context.Context, parts []previewPart) error {
 
 func (p *previewReport) complete(ctx context.Context, result hq.PreviewBuildFinish, runErr error) (hq.PreviewBuildFinish, error) {
 	if runErr != nil {
-		return p.finishReportingFailure(ctx, result, "could not report Preview progress to HQ", runErr)
+		// Only a build this run may no longer end leaves its run by an error.
+		if previewFinishBlocked(runErr) {
+			p.forget()
+		}
+		return hq.PreviewBuildFinish{}, fmt.Errorf("stopped before its end: %w", runErr)
 	}
 	ended, err := p.finish(ctx, result)
 	if err != nil {
-		if errors.Is(err, errPreviewRetriesSpent) {
-			return hq.PreviewBuildFinish{}, fmt.Errorf("could not finish the Preview build at HQ: %w", err)
-		}
-		return p.finishReportingFailure(ctx, result, "could not finish the Preview build at HQ", err)
+		return p.finishRefused(ctx, result, err)
 	}
 	result.Outcome = ended
 	return result, nil
 }
 
-func (p *previewReport) finishReportingFailure(ctx context.Context, result hq.PreviewBuildFinish, reason string, cause error) (hq.PreviewBuildFinish, error) {
+// If HQ refuses the evidence, retry with just the outcomes. Marking a pass failed would request a needless repair.
+func (p *previewReport) finishRefused(ctx context.Context, result hq.PreviewBuildFinish, cause error) (hq.PreviewBuildFinish, error) {
+	const reason = "could not finish the Preview build at HQ"
 	reportErr := fmt.Errorf("%s: %w", reason, cause)
-	if ctx.Err() != nil || previewFinishBlocked(cause) {
+	if !previewFinishRefused(cause) || previewFinishBlocked(cause) {
 		return hq.PreviewBuildFinish{}, reportErr
 	}
-	if errors.Is(cause, errPreviewRetriesSpent) {
+	if result.Outcome == hq.PreviewBuildPassed {
 		result.Outcome = hq.PreviewBuildUnavailable
-	} else {
-		// The report may have been rejected for its evidence. Settle with
-		// the taken stage identities and the outcomes already observed.
-		result.Outcome = hq.PreviewBuildFailed
-		result.Snapshot = nil
-		result.Parts = slices.Clone(result.Parts)
-		for i := range result.Parts {
-			part := &result.Parts[i]
-			if part.Outcome == previewNotRun && part.AppVersionID != "" {
-				part.Outcome = reviewUnavailable
-			}
-			part.Reason, part.Probe = "", nil
+	}
+	result.Parts = slices.Clone(result.Parts)
+	for i := range result.Parts {
+		part := &result.Parts[i]
+		if part.Outcome == previewNotRun && part.AppVersionID != "" {
+			part.Outcome = reviewUnavailable
 		}
+		part.Reason, part.Probe = "", nil
 	}
 	p.say(reportErr)
 	result.Reason = reason
@@ -521,7 +532,7 @@ func (p *previewReport) finishReportingFailure(ctx context.Context, result hq.Pr
 	}
 	ended, err := p.finish(ctx, result)
 	if err != nil {
-		return hq.PreviewBuildFinish{}, fmt.Errorf("report the Preview failure: %w (earlier reporting error: %w)", err, reportErr)
+		return hq.PreviewBuildFinish{}, fmt.Errorf("finish the Preview build without its evidence: %w (first refusal: %w)", err, reportErr)
 	}
 	result.Outcome = ended
 	return result, nil
@@ -575,19 +586,24 @@ func (p *previewReport) finish(ctx context.Context, result hq.PreviewBuildFinish
 			}
 			return "", fmt.Errorf("write Preview build: finish Preview build: %w", err)
 		}
-		p.late = p.late || reviewRetryDelay(p.waits.hq) == 0 || platform.ClassOf(err) != platform.ClassUnreachable
-		if err := p.waits.hqAgain(ctx, err, cmp.Or(reviewRetryDelay(tries), time.Minute)); err != nil {
+		if err := p.waits.hqAgain(ctx, err, hqRetryDelay(tries)); err != nil {
 			return "", fmt.Errorf("retry Preview write: %w", err)
 		}
 	}
 }
 
-// keep records an end before it is sent; one read while zcp stops may only say that it stops.
+// Shutdown may interrupt a read. Its error must never replace a saved result or reset its time.
 func (p *previewReport) keep(ctx context.Context, end hq.PreviewBuildFinish) {
-	if p.stateDir == "" || ctx.Err() != nil {
+	if ctx.Err() != nil {
 		return
 	}
-	if err := ops.KeepPreviewEnd(p.stateDir, p.buildID, end); err != nil {
+	if p.seen.IsZero() {
+		p.seen = time.Now()
+	}
+	if p.stateDir == "" {
+		return
+	}
+	if err := ops.KeepPreviewEnd(p.stateDir, p.buildID, ops.PreviewEnd{PreviewBuildFinish: end, SeenAt: p.seen, OrgID: p.hq.OrgID()}); err != nil {
 		p.say(err)
 	}
 }
@@ -609,18 +625,13 @@ func (p *previewReport) say(err error) {
 
 // previewRun is one taken build's run over its part set.
 type previewRun struct {
+	previewSources
 	d    devGitDeps
 	work *previewWork
-	// repos are the build's repositories with the heads and mains the take
-	// named; trees the tree built in each, as a part of it read it.
-	repos []hq.BuildRepo
+	// trees is the tree built in each repository, as a part of it read it.
 	trees map[string]string
-	app   string
-	// merged is the change's source in each of its repositories: its head
-	// there merged onto that repository's main; plain reads a caller's
-	// repository at its main.
-	merged map[string]ops.DeploySource
-	plain  ops.DeploySource
+	// result is the end the run fills, nil outside run.
+	result *hq.PreviewBuildFinish
 	// values reads each part's own vault values and setup keys
 	// (previewValues).
 	values *previewValues
@@ -640,16 +651,33 @@ type previewRun struct {
 	settleBound time.Duration
 }
 
-// previewRunOf names the sources of a taken build.
-func previewRunOf(ctx context.Context, d devGitDeps, work *previewWork, repos []hq.BuildRepo, report *previewReport, values *previewValues) previewRun {
-	run := previewRun{d: d, work: work, repos: repos, trees: map[string]string{}, app: work.app, report: report, values: values,
-		merged: map[string]ops.DeploySource{},
-		plain:  ops.NewHQDeploySource(d.httpClient, hqIdentity(d.rt))}
+// previewSources is where a build reads its change from: HQ's git alone.
+type previewSources struct {
+	app string
+	// repos are the build's repositories with the heads and mains the take
+	// named.
+	repos []hq.BuildRepo
+	// merged is the change's source in each of its repositories: its head
+	// there merged onto that repository's main; plain reads a caller's
+	// repository at its main.
+	merged map[string]ops.DeploySource
+	plain  ops.DeploySource
+}
+
+func previewSourcesOf(d devGitDeps, app string, repos []hq.BuildRepo) previewSources {
+	sources := previewSources{app: app, repos: repos, merged: map[string]ops.DeploySource{},
+		plain: ops.NewHQDeploySource(d.httpClient, hqIdentity(d.rt))}
 	for _, r := range repos {
 		if hasPreviewBuilds(r.Repo) {
-			run.merged[r.Repo] = ops.NewHQPreviewDeploySource(d.httpClient, hqIdentity(d.rt), r.Main, r.Head)
+			sources.merged[r.Repo] = ops.NewHQPreviewDeploySource(d.httpClient, hqIdentity(d.rt), r.Main, r.Head)
 		}
 	}
+	return sources
+}
+
+// previewRunOf names the sources of a taken build.
+func previewRunOf(ctx context.Context, d devGitDeps, work *previewWork, repos []hq.BuildRepo, report *previewReport, values *previewValues) previewRun {
+	run := previewRun{previewSources: previewSourcesOf(d, work.app, repos), d: d, work: work, trees: map[string]string{}, report: report, values: values}
 	if project, err := d.client.GetProject(ctx, d.rt.ProjectID); err == nil && project != nil {
 		run.subdomainHost = project.SubdomainHost
 		if !strings.Contains(run.subdomainHost, ".") {
@@ -704,51 +732,95 @@ func (s pinnedSource) Open(ctx context.Context, repository, _ string) (ops.Commi
 	return s.DeploySource.Open(ctx, repository, s.commit)
 }
 
-// builtTrees fills each repository's built tree into repos: the tree a part
-// of it read, else its head merged onto its main read once now (a repository
-// none of whose parts the build ran). The recipe repository builds no part
-// and is reported with its head alone (docs/spec-mate.md §2.8a.6). It answers
-// why the build cannot pass, "" when every tree is filled: one that cannot be
-// read, one the change left without the zerops.yaml its main has, or a finish
-// that names no repository.
-func (r *previewRun) builtTrees(ctx context.Context, repos []hq.FinishRepo) string {
-	const unread = "the built tree could not be read"
+// previewSilenceEnds is HQ's own deadline for a build it hears nothing of. HQ tells the Mate nothing when it passes.
+const previewSilenceEnds = 45 * time.Minute
+
+func (p *previewReport) fillTrees(ctx context.Context, sources previewSources, read map[string]string, end *hq.PreviewBuildFinish) error {
+	if end.Outcome != hq.PreviewBuildPassed {
+		return nil
+	}
+	for tries := 0; ; tries++ {
+		why, err := sources.builtTrees(ctx, read, end.Repos)
+		if err != nil && ctx.Err() == nil {
+			p.say(errors.New(maskReviewLogCredentials(err.Error())))
+		}
+		if why != "" {
+			end.Outcome, end.Reason = hq.PreviewBuildUnavailable, why
+			return nil
+		}
+		if err == nil {
+			return nil
+		}
+		if ctx.Err() == nil && time.Since(cmp.Or(p.heard, p.seen)) >= previewSilenceEnds {
+			end.Outcome, end.Reason = hq.PreviewBuildUnavailable, previewReason(maskReviewLogCredentials(err.Error()))
+			return nil
+		}
+		if err := p.waits.hqAgain(ctx, err, hqRetryDelay(tries)); err != nil {
+			return fmt.Errorf("wait for the built trees: %w", err)
+		}
+	}
+}
+
+// builtTrees uses the trees that the parts read and merges any remaining heads onto their taken mains.
+// A reason ends the check. An error gives the journal the cause and, without a reason, calls for another read.
+func (s previewSources) builtTrees(ctx context.Context, read map[string]string, repos []hq.FinishRepo) (string, error) {
 	if len(repos) == 0 {
-		return unread
+		return "the Preview build names no repository", nil
 	}
 	for i := range repos {
-		if !hasPreviewBuilds(repos[i].Repo) {
+		if !hasPreviewBuilds(repos[i].Repo) || repos[i].BuiltTree != "" {
 			continue
 		}
-		tree := r.trees[repos[i].Repo]
-		if source := r.merged[repos[i].Repo]; tree == "" && source != nil {
-			opened, err := source.Open(ctx, r.app+"/"+repos[i].Repo, "")
-			var unconfigured *ops.MissingDeployConfigError
-			switch {
-			case err == nil:
-				_ = opened.Archive.Close()
-				tree = opened.Tree
-			case errors.As(err, &unconfigured):
-				merged := unconfigured.Tree
-				// Nothing builds from a repository whose main has no
-				// configuration either, and its merge was read.
-				own, _ := repoOf(r.repos, repos[i].Repo)
-				main, err := r.plain.Open(ctx, r.app+"/"+repos[i].Repo, own.Main)
+		tree := read[repos[i].Repo]
+		if tree == "" {
+			var err error
+			if tree, err = s.mergedTree(ctx, repos[i].Repo); err != nil {
+				err = fmt.Errorf("read the built tree of %s: %w", repos[i].Repo, err)
+				var treeConflict *ops.MergeConflictError
 				switch {
-				case err == nil:
-					_ = main.Archive.Close()
-					return previewReason("the change removes the zerops.yaml of the repository " + repos[i].Repo)
-				case errors.As(err, &unconfigured):
-					tree = merged
+				case errors.As(err, &treeConflict):
+					return previewReason(treeConflict.Error()), err
+				case platform.ClassOf(err) == platform.ClassRefused:
+					return previewReason("HQ refused the built tree of " + repos[i].Repo), err
 				}
+				return "", err
 			}
 		}
 		if tree == "" {
-			return unread
+			return previewReason("the change removes the zerops.yaml of the repository " + repos[i].Repo), nil
 		}
 		repos[i].BuiltTree = tree
 	}
-	return ""
+	return "", nil
+}
+
+// An empty tree here means the change removes the configuration on main.
+// If neither revision has a configuration, the repository builds no part but still has a merged tree.
+func (s previewSources) mergedTree(ctx context.Context, repo string) (string, error) {
+	source := s.merged[repo]
+	if source == nil {
+		return "", fmt.Errorf("the build names no source of %s", repo)
+	}
+	opened, err := source.Open(ctx, s.app+"/"+repo, "")
+	var unconfigured *ops.MissingDeployConfigError
+	switch {
+	case err == nil:
+		_ = opened.Archive.Close()
+		return opened.Tree, nil
+	case !errors.As(err, &unconfigured):
+		return "", err
+	}
+	merged := unconfigured.Tree
+	own, _ := repoOf(s.repos, repo)
+	main, err := s.plain.Open(ctx, s.app+"/"+repo, own.Main)
+	switch {
+	case err == nil:
+		_ = main.Archive.Close()
+		return "", nil
+	case errors.As(err, &unconfigured):
+		return merged, nil
+	}
+	return "", err
 }
 
 // previewView is one read of the project's services and which of them are
@@ -762,12 +834,16 @@ type previewView struct {
 }
 
 func (r *previewRun) readPreviews(ctx context.Context) previewView {
-	view := previewView{change: r.work.build, app: r.app}
-	view.services, view.err = ops.ListProjectServicesDirect(ctx, r.d.client, r.d.rt.ProjectID)
+	r.view = readPreviewView(ctx, r.d, r.work)
+	return r.view
+}
+
+func readPreviewView(ctx context.Context, d devGitDeps, work *previewWork) previewView {
+	view := previewView{change: work.build, app: work.app}
+	view.services, view.err = ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID)
 	if view.err == nil {
-		view.previews, view.err = ops.ReadPreviewServices(ctx, r.d.client, view.services)
+		view.previews, view.err = ops.ReadPreviewServices(ctx, d.client, view.services)
 	}
-	r.view = view
 	return view
 }
 
@@ -918,6 +994,7 @@ func (r *previewRun) advance(ctx context.Context, part *previewPart, seen previe
 			seen, err = r.check(ctx, part)
 		case partPassed:
 			part.result.Outcome, part.result.Phase, part.result.Reason = previewOK, "", ""
+			r.keepSettled(ctx)
 			return r.report.step(ctx, part.result.Part, previewPhaseHealth, previewPassed)
 		case partFailed:
 			return r.fail(ctx, part, seen)
@@ -1204,8 +1281,24 @@ func (r *previewRun) fail(ctx context.Context, part *previewPart, seen previewSe
 	if seen == probeUnhealthy {
 		phase = previewPhaseHealth
 	}
+	reported := r.report.phase(name)
 	if seen == importRefused {
 		phase = reviewPhaseDeploy
+	}
+	if seen == seenStuck {
+		phase = cmp.Or(reported, phase)
+	}
+	if seen == seenFailed {
+		phase = reviewFailurePhase(part.found.status)
+		if previewPhaseOrder(reported) > previewPhaseOrder(phase) {
+			phase = reported
+		}
+		part.reason = r.failureReason(ctx, part, part.found.status)
+	}
+	// The failure is written down before HQ hears of the phases that led to it.
+	part.result.Outcome, part.result.Phase, part.result.Reason = reviewOutcomeFailed, phase, part.reason
+	r.keepSettled(ctx)
+	if seen == importRefused {
 		if err := r.report.step(ctx, name, reviewPhaseBuild, previewStarted); err != nil {
 			return fmt.Errorf("report build start for the part without a service: %w", err)
 		}
@@ -1213,15 +1306,7 @@ func (r *previewRun) fail(ctx context.Context, part *previewPart, seen previewSe
 			return fmt.Errorf("report deploy start for the part without a service: %w", err)
 		}
 	}
-	if reported := r.report.phase(name); seen == seenStuck && reported != "" {
-		phase = reported
-	}
 	if seen == seenFailed {
-		status, reported := part.found.status, r.report.phase(name)
-		phase = reviewFailurePhase(status)
-		if previewPhaseOrder(reported) > previewPhaseOrder(phase) {
-			phase = reported
-		}
 		if phase == reviewPhaseDeploy && reported == reviewPhaseBuild {
 			if err := r.advanceDeploy(ctx, part); err != nil {
 				return fmt.Errorf("report deploy start for the failed candidate: %w", err)
@@ -1230,9 +1315,7 @@ func (r *previewRun) fail(ctx context.Context, part *previewPart, seen previewSe
 		if err := r.report.step(ctx, name, phase, previewStarted); err != nil {
 			return fmt.Errorf("report %s start for the failed candidate: %w", phase, err)
 		}
-		part.reason = r.failureReason(ctx, part, status)
 	}
-	part.result.Outcome, part.result.Phase, part.result.Reason = reviewOutcomeFailed, phase, part.reason
 	return r.report.step(ctx, name, phase, reviewOutcomeFailed)
 }
 
@@ -1508,28 +1591,31 @@ func (r *previewRun) vault(ctx context.Context, b previewBinding) ([]ops.Preview
 // deleteUntaken deletes the change's previews of parts a passing build did
 // not take: the part set shrank. A build of any outcome deletes the previews of
 // another application's change of its number, which its hold kept from the
-// preview pass.
-func (r *previewRun) deleteUntaken(ctx context.Context, bindings []previewBinding, outcome hq.PreviewBuildState) {
-	view := r.readPreviews(ctx)
+// preview pass. A late end deletes nothing.
+func (p *previewReport) deleteUntaken(ctx context.Context, d devGitDeps, work *previewWork, end hq.PreviewBuildFinish) {
+	if p.late() {
+		return
+	}
+	view := readPreviewView(ctx, d, work)
 	if view.err != nil {
 		return
 	}
 	for _, preview := range view.previews {
 		mark := preview.Mark
-		taken := outcome != hq.PreviewBuildPassed || slices.ContainsFunc(bindings, func(b previewBinding) bool {
-			return b.part.Part == mark.Part && b.part.Role == mark.Role
+		taken := end.Outcome != hq.PreviewBuildPassed || slices.ContainsFunc(end.Parts, func(part hq.PreviewBuildPart) bool {
+			return part.Part == mark.Part && part.Role == mark.Role
 		})
-		if mark.Number != r.work.build.Number || taken && !mark.Elsewhere(r.app) {
+		if mark.Number != work.build.Number || taken && !mark.Elsewhere(work.app) {
 			continue
 		}
-		if _, err := r.d.client.DeleteService(ctx, preview.Service.ID); err != nil {
-			if r.report.log != nil {
-				r.report.log(fmt.Sprintf("Preview build %s: delete %s, which it no longer takes: %v", r.report.buildID, preview.Service.Name, err))
+		if _, err := d.client.DeleteService(ctx, preview.Service.ID); err != nil {
+			if p.log != nil {
+				p.log(fmt.Sprintf("Preview build %s: delete %s, which it no longer takes: %v", p.buildID, preview.Service.Name, err))
 			}
 			continue
 		}
-		_ = ops.RecordPreview(ctx, r.d.stateDir, preview.Service.ID, nil)
-		_ = ops.ForgetVersionPages(ctx, r.d.stateDir, preview.Service.ID)
+		_ = ops.RecordPreview(ctx, d.stateDir, preview.Service.ID, nil)
+		_ = ops.ForgetVersionPages(ctx, d.stateDir, preview.Service.ID)
 	}
 }
 

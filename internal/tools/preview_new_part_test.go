@@ -23,7 +23,7 @@ import (
 // RB-GROUP — A build covering a code repository and the recipe repository is
 // taken, and its Finish names the recipe repository with its head and no
 // built tree, beside the code repository's built tree.
-// witness: internal/tools/review_build_run.go | if !hasPreviewBuilds(repos[i].Repo) { → if false {
+// witness: internal/tools/review_build_run.go | if !hasPreviewBuilds(repos[i].Repo) || repos[i].BuiltTree != "" { → if repos[i].BuiltTree != "" {
 // witness: internal/tools/review_build.go | }) || !slices.ContainsFunc(build.Repos, func(r hq.BuildRepo) bool { return hasPreviewBuilds(r.Repo) }) || build.Origin → }) || slices.ContainsFunc(build.Repos, func(r hq.BuildRepo) bool { return !hasPreviewBuilds(r.Repo) }) || build.Origin
 func TestPreviewFinish_RBGroup_TheRecipeRepositoryHasAHeadAndNoBuiltTree(t *testing.T) {
 	t.Parallel()
@@ -41,7 +41,7 @@ func TestPreviewFinish_RBGroup_TheRecipeRepositoryHasAHeadAndNoBuiltTree(t *test
 
 	run := previewRun{trees: map[string]string{"code": twoReposCodeTree}}
 	result := hq.PreviewBuildFinish{TakeID: "take-1", Repos: previewFinishRepos(build), Outcome: hq.PreviewBuildPassed, Parts: []hq.PreviewBuildPart{}}
-	if run.builtTrees(t.Context(), result.Repos) != "" {
+	if why, err := run.builtTrees(t.Context(), run.trees, result.Repos); why != "" || err != nil {
 		t.Fatal("the built trees were not read: the recipe repository, which builds no part, held the pass back")
 	}
 	body, err := json.Marshal(result)
@@ -56,32 +56,31 @@ func TestPreviewFinish_RBGroup_TheRecipeRepositoryHasAHeadAndNoBuiltTree(t *test
 
 // RB-NOYAML — A code repository with no zerops.yaml builds no part, and the
 // Finish names the tree of its head merged onto its main all the same. A
-// change that removes the zerops.yaml its main has, and a tree or a main HQ did
-// not serve, hold the pass back.
-// witness: internal/tools/review_build_run.go | tree = merged → tree = merged[:0]
-// witness: internal/tools/review_build_run.go | return previewReason("the change removes → tree = merged //
-// witness: internal/tools/review_build_run.go | repos[i].Repo, own.Main) → repos[i].Repo, own.Head)
+// change that removes the zerops.yaml its main has holds the pass back; a tree
+// or a main HQ did not serve is still to be read.
+// witness: internal/tools/review_build_run.go | return merged, nil → return merged[:0], nil
+// witness: internal/tools/review_build_run.go | _ = main.Archive.Close() → _ = main; return merged, nil
+// witness: internal/tools/review_build_run.go | s.app+"/"+repo, own.Main) → s.app+"/"+repo, own.Head)
 func TestPreviewFinish_RBNoYaml_ARepositoryWithNoZeropsYamlHasABuiltTree(t *testing.T) {
 	t.Parallel()
 	build := hq.PreviewBuild{ID: "build-1", Repos: []hq.BuildRepo{{Repo: "code", Head: twoReposCodeHead}, {Repo: "web", Head: twoReposWebHead}}}
 	none := fmt.Errorf("review source: %w", &ops.MissingDeployConfigError{Tree: twoReposWebTree})
 	unanswered := &ops.PreviewFetchError{Err: errors.New("no answer")}
-	const unread = "the built tree could not be read"
 	for _, tc := range []struct {
 		name         string
 		merged, main ops.DeploySource
 		tree, want   string
+		unserved     bool
 	}{
-		{"neither has a zerops.yaml", reviewTestSource{err: none}, reviewTestSource{commit: twoReposWebMain, err: &ops.MissingDeployConfigError{Tree: twoReposWebMain}}, twoReposWebTree, ""},
-		{"the change removes it", reviewTestSource{err: none}, reviewTestSource{repository: "app/web", commit: twoReposWebMain, yaml: "zerops: []"}, "", "the change removes the zerops.yaml of the repository web"},
-		{"the merge was not served", reviewTestSource{err: unanswered}, reviewTestSource{err: none}, "", unread},
-		{"main was not served", reviewTestSource{err: none}, reviewTestSource{err: unanswered}, "", unread},
+		{"neither has a zerops.yaml", reviewTestSource{err: none}, reviewTestSource{commit: twoReposWebMain, err: &ops.MissingDeployConfigError{Tree: twoReposWebMain}}, twoReposWebTree, "", false},
+		{"the change removes it", reviewTestSource{err: none}, reviewTestSource{repository: "app/web", commit: twoReposWebMain, yaml: "zerops: []"}, "", "the change removes the zerops.yaml of the repository web", false},
+		{"the merge was not served", reviewTestSource{err: unanswered}, reviewTestSource{err: none}, "", "", true},
+		{"main was not served", reviewTestSource{err: none}, reviewTestSource{err: unanswered}, "", "", true},
 	} {
-		run := previewRun{app: "app", trees: map[string]string{"code": twoReposCodeTree}, repos: twoReposTaken,
-			plain: tc.main, merged: map[string]ops.DeploySource{"web": tc.merged}}
+		sources := previewSources{app: "app", repos: twoReposTaken, plain: tc.main, merged: map[string]ops.DeploySource{"web": tc.merged}}
 		repos := previewFinishRepos(build)
-		if got := run.builtTrees(t.Context(), repos); got != tc.want {
-			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		if got, err := sources.builtTrees(t.Context(), map[string]string{"code": twoReposCodeTree}, repos); got != tc.want || errors.Is(err, unanswered) != tc.unserved {
+			t.Errorf("%s: %q, %v; want %q, still to be read %t", tc.name, got, err, tc.want, tc.unserved)
 		}
 		if repos[1].BuiltTree != tc.tree {
 			t.Errorf("%s: built tree = %q, want %q", tc.name, repos[1].BuiltTree, tc.tree)
@@ -582,7 +581,7 @@ func TestPreviewTake_NPUnbornStage_ThePartIsBuiltFromTheSetupItsCopyRuns(t *test
 // witness: internal/tools/review_build_values.go | range []string{recipe.Head, recipe.Main} { → range []string{recipe.Head} {
 // witness: internal/tools/review_build_values.go | hq.RecipeTierPaths[hq.RecipeTierMate] → hq.RecipeTierPaths[hq.RecipeTierStage]
 // witness: internal/tools/review_build_values.go | if p.standsIn[part] { → if false && p.standsIn[part] {
-// witness: internal/tools/review_build_values.go | values.Values[part.Part+" vault "+key] = value → _ = value
+// witness: internal/tools/review_build_values.go | values.Values[part.Part+" vault "+key] = value → _, _ = key, value
 func TestPreviewTake_NPBornValues_AStandInHasTheVariablesItsMergeGivesIt(t *testing.T) {
 	requireGitForLab(t)
 	t.Parallel()
@@ -609,7 +608,7 @@ func TestPreviewTake_NPBornValues_AStandInHasTheVariablesItsMergeGivesIt(t *test
 				t.Fatalf("bindings = %+v, want the site calling webstage, as its API_URL says", prepared.bindings)
 			}
 			repos[0].Main = lab.appMain
-			run := previewRun{work: &previewWork{build: hq.PreviewBuild{Number: 1}}, app: labApp, repos: repos, values: prepared.values}
+			run := previewRun{work: &previewWork{build: hq.PreviewBuild{Number: 1}}, previewSources: previewSources{app: labApp, repos: repos}, values: prepared.values}
 
 			got, err := run.vault(t.Context(), prepared.bindings[i])
 
@@ -667,7 +666,7 @@ func TestPreviewVault_NPBornCalls_AStandInHasTheCallsItsPoolDeclares(t *testing.
 			}
 			repos[0].Main = lab.appMain
 			web := hq.PreviewPart{Repo: "web", Part: "webstage", Setup: "web", Role: topology.PreviewCaller}
-			run := previewRun{work: &previewWork{build: hq.PreviewBuild{Number: 1}}, app: labApp, repos: repos, values: prepared.values,
+			run := previewRun{work: &previewWork{build: hq.PreviewBuild{Number: 1}}, previewSources: previewSources{app: labApp, repos: repos}, values: prepared.values,
 				set: []hq.PreviewPart{web}, view: previewView{previews: []ops.PreviewService{{
 					Service: platform.ServiceStack{Name: "webc1"}, Mark: topology.PreviewMark{Number: 1, Part: "webstage", Role: topology.PreviewCaller},
 				}}}}

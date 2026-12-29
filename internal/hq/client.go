@@ -104,6 +104,18 @@ func (u *UnavailableError) Error() string {
 
 func (u *UnavailableError) Unwrap() error { return u.Err }
 
+// MalformedAnswerError is a 200 or 201 whose body zcp could not read, so what HQ did is unknown.
+type MalformedAnswerError struct {
+	Path string
+	Err  error
+}
+
+func (e *MalformedAnswerError) Error() string {
+	return fmt.Sprintf("hq %s: malformed answer: %v", e.Path, e.Err)
+}
+
+func (e *MalformedAnswerError) Unwrap() error { return e.Err }
+
 // Class is HQ not serving now (platform.Classed): unreachable, always.
 func (u *UnavailableError) Class() platform.ErrorClass { return platform.ClassUnreachable }
 
@@ -297,7 +309,7 @@ func (c hqClient) sendOnce(caller context.Context, method, path, authorization, 
 			State: refusal.State, Item: refusal.Item, BuildID: refusal.BuildID, Said: refusal.Words}
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
-		return resp.StatusCode, 0, fmt.Errorf("hq %s: malformed answer: %w", path, err)
+		return resp.StatusCode, 0, &MalformedAnswerError{Path: path, Err: err}
 	}
 	return resp.StatusCode, 0, nil
 }

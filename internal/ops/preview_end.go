@@ -22,8 +22,17 @@ func previewEndPath(stateDir, buildID string) string {
 	return filepath.Join(stateDir, previewEnds, strings.ReplaceAll(buildID, string(filepath.Separator), "_")+".json")
 }
 
-// KeepPreviewEnd records the end about to be sent to HQ, so a restarted zcp sends the same one.
-func KeepPreviewEnd(stateDir, buildID string, end hq.PreviewBuildFinish) error {
+// PreviewEnd is a kept end: the finish HQ is to get, and when the run first saw it.
+type PreviewEnd struct {
+	hq.PreviewBuildFinish
+	// SeenAt is zero in a file of a zcp that did not write it.
+	SeenAt time.Time `json:"seenAt,omitzero"`
+	// HQ's git needs the organisation to read a missing tree while Zerops is away.
+	OrgID string `json:"orgId,omitempty"`
+}
+
+// KeepPreviewEnd records the end HQ is to get, so a restarted zcp sends the same one.
+func KeepPreviewEnd(stateDir, buildID string, end PreviewEnd) error {
 	data, err := json.Marshal(end)
 	if err != nil {
 		return fmt.Errorf("encode the end of Preview build %s: %w", buildID, err)
@@ -45,7 +54,7 @@ func KeepPreviewEnd(stateDir, buildID string, end hq.PreviewBuildFinish) error {
 }
 
 // KeptPreviewEnd is the unanswered end of a build's take, nil when none is kept.
-func KeptPreviewEnd(stateDir, buildID, takeID string) (*hq.PreviewBuildFinish, error) {
+func KeptPreviewEnd(stateDir, buildID, takeID string) (*PreviewEnd, error) {
 	raw, err := os.ReadFile(previewEndPath(stateDir, buildID))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil //nolint:nilnil // no end kept
@@ -53,7 +62,7 @@ func KeptPreviewEnd(stateDir, buildID, takeID string) (*hq.PreviewBuildFinish, e
 	if err != nil {
 		return nil, fmt.Errorf("read the kept end of Preview build %s: %w", buildID, err)
 	}
-	var end hq.PreviewBuildFinish
+	var end PreviewEnd
 	if err := json.Unmarshal(raw, &end); err != nil {
 		return nil, fmt.Errorf("decode the kept end of Preview build %s: %w", buildID, err)
 	}
