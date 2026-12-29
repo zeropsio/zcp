@@ -546,7 +546,13 @@ func previewFinishRefused(err error) bool {
 	var refused *hq.RefusedError
 	return errors.As(err, &refused) && refused.Status < http.StatusInternalServerError &&
 		refused.Status != http.StatusRequestTimeout && refused.Status != http.StatusTooManyRequests &&
-		refused.Reason != reasonMateNeedsUpdate
+		!hqWaitsForMateUpdate(err)
+}
+
+// hqWaitsForMateUpdate is HQ refusing this zcp's version, which says nothing of what was sent.
+func hqWaitsForMateUpdate(err error) bool {
+	var refused *hq.RefusedError
+	return errors.As(err, &refused) && refused.Reason == reasonMateNeedsUpdate
 }
 
 // finish sends one end until HQ answers it, and is how HQ ended the build.

@@ -790,7 +790,7 @@ func previewWrite(ctx context.Context, waits *previewWaits, send func() error) e
 		if err == nil {
 			return nil
 		}
-		if platform.ClassOf(err) != platform.ClassUnreachable {
+		if platform.ClassOf(err) != platform.ClassUnreachable && !hqWaitsForMateUpdate(err) {
 			return fmt.Errorf("write Preview build: %w", err)
 		}
 		if err := waits.hqWait(ctx, err); err != nil {

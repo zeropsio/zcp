@@ -2893,9 +2893,9 @@ The finish reports each taken part and, on a pass, the built tree and environmen
 Each part's result names its preview service, the commit it was built from and the `main` of its
 repository it ran against once submitted, and its public address once it serves one; its probe is
 the private request. A passing Accept or Rebuild deletes the change's preview services of parts it did not take
-(the part set shrank), unless HQ stayed away through every try of its last report: then the next pass, the Merge or
-the Drop deletes them. A build of any outcome deletes the previews that another application's change of its
-number left. The snapshot carries service identities and an opaque vault digest. Zerops
+(the part set shrank). A build of any outcome deletes the previews that another application's change of its
+number left. A pass whose last report HQ did not take through every try deletes nothing: the next passing
+build, the Merge or the Drop does. The snapshot carries service identities and an opaque vault digest. Zerops
 owns the active app versions. HQ owns the Preview build wire and its refusals in
 `zeropsio/mate-hq:spec/protocol.md` (Preview builds).
 

@@ -3326,11 +3326,10 @@ func TestPreviewWatch_RBUnreadStages_ATakenBuildEndsWithItsFinish(t *testing.T) 
 //
 // witness: internal/tools/review_build_run.go | if end == nil { → if end != nil || end == nil {
 // witness: internal/tools/review_build_run.go | p.keep(ctx, result) → p.keep(ctx, hq.PreviewBuildFinish{})
-// witness: internal/tools/review_build_run.go | refused.Reason != reasonMateNeedsUpdate → refused.Reason != ""
+// witness: internal/tools/review_build_run.go | 		!hqWaitsForMateUpdate(err) → 		true
 // witness: internal/ops/preview_end.go | if end.TakeID != takeID { → if end.TakeID == "" {
 func TestPreviewWatch_RBSameEnd_ARestartSendsTheEndHQDidNotAnswer(t *testing.T) {
 	t.Parallel()
-	needsUpdate := `{"code":"conflict","reason":"` + reasonMateNeedsUpdate + `","message":"","requestId":"request"}`
 	for name, away := range map[string]struct {
 		status    int
 		body      string
@@ -3338,7 +3337,7 @@ func TestPreviewWatch_RBSameEnd_ARestartSendsTheEndHQDidNotAnswer(t *testing.T) 
 	}{
 		"the same take":                  {http.StatusServiceUnavailable, hqUnavailableBody, false},
 		"another take":                   {http.StatusServiceUnavailable, hqUnavailableBody, true},
-		"HQ waits for the Mate's update": {http.StatusConflict, needsUpdate, false},
+		"HQ waits for the Mate's update": {http.StatusConflict, hqNeedsUpdateBody, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -4541,6 +4540,7 @@ func TestPreviewBuild_RBVaultAgain_EachBuildAppliesTheVaultsValuesAgain(t *testi
 	}
 }
 
+// witness: internal/tools/review_build_take.go | && !hqWaitsForMateUpdate(err) →
 // witness: internal/tools/review_build_run.go | r.deleteUntaken(ctx, bindings, result.Outcome) → _ = bindings
 // witness: internal/tools/review_build_run.go | 	if !r.report.late { → 	if true {
 // witness: internal/tools/review_build_run.go | 		_ = ops.ForgetVersionPages(ctx, r.d.stateDir, preview.Service.ID) → 		_ = preview
@@ -4554,11 +4554,12 @@ func TestPreviewBuild_RBShrank_APassDeletesThePreviewsOfUntakenParts(t *testing.
 		status  string
 		want    hq.PreviewBuildState
 		deleted []string
-		silent  bool // HQ answers no more once the part passed
+		silent  string // HQ's refusal of every report once the part passed
 	}{
-		{"passed", platform.AppVersionStatusActive.String(), hq.PreviewBuildPassed, []string{"worker", "former"}, false},
-		{"failed", platform.BuildStatusBuildFailed.String(), hq.PreviewBuildFailed, []string{"former"}, false},
-		{"passed while HQ is away", platform.AppVersionStatusActive.String(), hq.PreviewBuildPassed, nil, true},
+		{"passed", platform.AppVersionStatusActive.String(), hq.PreviewBuildPassed, []string{"worker", "former"}, ""},
+		{"failed", platform.BuildStatusBuildFailed.String(), hq.PreviewBuildFailed, []string{"former"}, ""},
+		{"passed while HQ is away", platform.AppVersionStatusActive.String(), hq.PreviewBuildPassed, nil, hqUnavailableBody},
+		{"passed while HQ waits for the Mate's update", platform.AppVersionStatusActive.String(), hq.PreviewBuildPassed, nil, hqNeedsUpdateBody},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -4586,8 +4587,12 @@ func TestPreviewBuild_RBShrank_APassDeletesThePreviewsOfUntakenParts(t *testing.
 			d.client = project
 			report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
 				sent, reply := previewAnswerProgress(t, req)
-				if tc.silent && slices.ContainsFunc(sent.Steps, func(s hq.PreviewBuildStep) bool { return s.Phase == previewPhaseHealth && s.State == previewPassed }) {
-					return previewTestRefusal(http.StatusServiceUnavailable, hqUnavailableBody), nil
+				if tc.silent != "" && slices.ContainsFunc(sent.Steps, func(s hq.PreviewBuildStep) bool { return s.Phase == previewPhaseHealth && s.State == previewPassed }) {
+					status := http.StatusServiceUnavailable
+					if tc.silent == hqNeedsUpdateBody {
+						status = http.StatusConflict
+					}
+					return previewTestRefusal(status, tc.silent), nil
 				}
 				return reply, nil
 			}), buildID: "build-1", waits: &previewWaits{}, last: hq.PreviewBuildProgress{TakeID: "take-1"}}
@@ -4936,6 +4941,8 @@ func TestPreviewParts_RBTouches_EveryPartOfEachRepositoryOfTheBuild(t *testing.T
 // hqUnavailableBody is HQ's refusal body while it cannot answer
 // (zeropsio/mate-hq:spec/conventions.md).
 const hqUnavailableBody = `{"code":"unavailable"}`
+
+const hqNeedsUpdateBody = `{"code":"conflict","reason":"` + reasonMateNeedsUpdate + `"}`
 
 // recordedReceipt is HQ's recorded Preview build receipt name as it answers
 // for build-1, the build these cases take: each recorded build has an id of
