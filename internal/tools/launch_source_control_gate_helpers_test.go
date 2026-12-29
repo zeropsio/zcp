@@ -106,6 +106,13 @@ func withMetaBuildIntegration(bi topology.BuildIntegration) seedMetaOption {
 	return func(m *workflow.ServiceMeta) { m.BuildIntegration = bi }
 }
 
+// notParallel fails a parallel test that swaps a variable of the package: the
+// race detector sees such a race on some runs only, t.Setenv refuses it on each.
+func notParallel(t *testing.T) {
+	t.Helper()
+	t.Setenv("ZCP_TEST_NOT_PARALLEL", "1")
+}
+
 // installFakeLiveRemoteReader swaps the source-control gate's live-
 // remote reader for a closure that returns the supplied URL for the
 // supplied hostname (and empty for everything else). Tests pair this
@@ -122,6 +129,7 @@ func withMetaBuildIntegration(bi topology.BuildIntegration) seedMetaOption {
 // failure / panic.
 func installFakeLiveRemoteReader(t *testing.T, urlByHostname map[string]string) {
 	t.Helper()
+	notParallel(t)
 	cleanup := setLaunchLiveRemoteReader(func(_ context.Context, _ ops.SSHDeployer, _ runtime.Info, hostname string) (string, error) {
 		if url, ok := urlByHostname[hostname]; ok {
 			return url, nil
@@ -159,6 +167,7 @@ func defaultGateReadyPushProof(urlByHostname map[string]string) map[string]Launc
 // map with the failure shape (DirtyTree=true OR LocalHead!=RemoteHead).
 func installFakePushProofReader(t *testing.T, proofByHostname map[string]LaunchPushProofResult) {
 	t.Helper()
+	notParallel(t)
 	cleanup := setLaunchPushProofReader(func(_ context.Context, _ ops.SSHDeployer, _ runtime.Info, hostname string, _ string, _ string) (LaunchPushProofResult, error) {
 		if p, ok := proofByHostname[hostname]; ok {
 			return p, nil

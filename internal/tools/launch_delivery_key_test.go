@@ -158,7 +158,6 @@ func TestLaunchDelivery_LTRenewown_TheNameItWasGiven(t *testing.T) {
 // LT-OLDDELIVERY: a record of an older zcp proves no secret name.
 // witness: internal/tools/launch_prod_pipeline.go | 	if !d.known { → 	if false {
 func TestLaunchDelivery_LTOlddelivery_IsReadInTheRepository(t *testing.T) {
-	t.Parallel()
 	stateDir := t.TempDir()
 	installLaunchGateReady(t, stateDir, "app", canonicalLaunchTestRemoteURL)
 	old := earlierLaunch("src", canonicalLaunchTestRemoteURL, func(*launchState) {})
@@ -287,7 +286,6 @@ func TestLaunchPipeline_LTLookupagain_ADeniedReadIsReadAgain(t *testing.T) {
 // delivery takes it.
 // witness: internal/tools/workflow_build_integration.go | stagedOn := ops.LaunchTokenKey(launch.LaunchID), → stagedOn := ops.LaunchTokenEnvKey,
 func TestLaunchStage_LTNobodyskey_IsNeverConveyed(t *testing.T) {
-	t.Parallel()
 	stateDir := t.TempDir()
 	installLaunchGateReady(t, stateDir, "app", canonicalLaunchTestRemoteURL)
 	client := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-app", Name: "app"}}).
@@ -339,10 +337,8 @@ func TestLaunchStage_LTRestage_OnlyATokenThatReachesTheProduction(t *testing.T) 
 // witness: internal/tools/launch_prod_pipeline.go | d.repository != "" && !strings.EqualFold(d.repository, to) → d.repository == "" && to == ""
 // witness: internal/tools/launch_prod_pipeline.go | d.to, d.from, d.find(), → d.to, d.from, "",
 func TestLaunchDelivery_LTMovedrepo_ThePersonSaysWhichDelivers(t *testing.T) {
-	t.Parallel()
 	for recorded, own := range map[string]bool{"by this zcp": true, "by an older zcp": false} {
 		t.Run(recorded, func(t *testing.T) {
-			t.Parallel()
 			stateDir := t.TempDir()
 			installLaunchGateReady(t, stateDir, "app", canonicalLaunchTestRemoteURL)
 			state := earlierLaunch("src", "https://github.com/acme/earlier.git", func(s *launchState) {
