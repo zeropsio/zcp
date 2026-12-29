@@ -375,8 +375,10 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 	var mu sync.Mutex
 	out := pairOutcome{repository: sp.repository, pool: sp.pair.Dev.Hostname, commit: commit, draft: draft}
 	history := sync.OnceValue(func() error { // the tip came without it
-		_, _, err := scratch.Fetch(ctx, source)
-		return err
+		return d.askHQ(ctx, progress, sp.repository+"'s history", func(ctx context.Context) error {
+			_, _, err := scratch.Fetch(ctx, source)
+			return err
+		})
 	})
 	for _, s := range toBuild {
 		if draft != "" && hasBuild(live, s.host) {

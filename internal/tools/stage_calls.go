@@ -294,6 +294,7 @@ func (b *pooledBirth) buildAgain(ctx context.Context, svc *platform.ServiceStack
 	}
 	_, err = ops.CommitDeploy(ctx, client, d.source, ops.CommitDeployRequest{
 		ServiceID: svc.ID, Hostname: svc.Name, Setup: setup, Repository: repository, Commit: commit,
+		Over: &runs.ID,
 	})
 	return commit, err
 }

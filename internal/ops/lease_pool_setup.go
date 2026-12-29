@@ -125,8 +125,9 @@ func bringPoolToMain(ctx context.Context, d LeaseDeps, rp *resolvedPool, repoURL
 		// Each step bounds itself.
 		version, err := rebuildPoolFromMain(context.WithoutCancel(ctx), d, rp, app+"/"+repo, setup, head)
 		check := poolSetupCheck{Main: head, Version: version}
+		var overtaken *OvertakenError
 		switch {
-		case platform.ClassOf(err) == platform.ClassUnreachable:
+		case errors.As(err, &overtaken), platform.ClassOf(err) == platform.ClassUnreachable:
 			return // the next acquire compares again
 		case err != nil:
 			check.Version = active.ID
@@ -144,6 +145,7 @@ func bringPoolToMain(ctx context.Context, d LeaseDeps, rp *resolvedPool, repoURL
 func rebuildPoolFromMain(ctx context.Context, d LeaseDeps, rp *resolvedPool, repository, setup, head string) (string, error) {
 	res, err := CommitDeploy(ctx, d.Client, d.PoolMain.Source, CommitDeployRequest{
 		ServiceID: rp.svc.ID, Hostname: rp.svc.Name, Setup: setup, Repository: repository, Commit: head,
+		Over: &rp.svc.ActiveAppVersion.ID,
 	})
 	if err != nil {
 		return "", err

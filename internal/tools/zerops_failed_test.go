@@ -285,9 +285,32 @@ func (w *waitedBuild) GetProcess(ctx context.Context, id string) (*platform.Proc
 	return w.standupFailingBuilds.GetProcess(ctx, id)
 }
 
+// The first fetch of history loses its connection. The lab's HTTP requests
+// run on its own clock outside the stand-up's simulated wait.
+type cutHistory struct {
+	hq.Doer
+	run  chan func(context.Context)
+	done chan struct{}
+	cut  bool
+}
+
+func (c *cutHistory) RunGit(_ context.Context, dir string, env []string, stdin io.Reader, args []string) (stdout, stderr []byte, err error) {
+	if !c.cut && args[0] == "fetch" && !slices.Contains(args, "--depth=1") {
+		c.cut = true
+		return nil, []byte("fatal: RPC failed"), checkLogGitExitError(128)
+	}
+	c.run <- func(ctx context.Context) {
+		stdout, stderr, err = (previewLabHQ{lab: c.Doer}).RunGit(ctx, dir, env, stdin, args)
+		c.done <- struct{}{}
+	}
+	<-c.done
+	return stdout, stderr, err
+}
+
 // witness: internal/tools/standup_pooled.go | return buildEnd{kept: true} → return buildEnd{started: true}
 // witness: internal/tools/standup_pooled.go | return err == nil && is → return err == nil && !is
 // witness: internal/tools/standup_pooled.go | if history() != nil { → if history() == nil {
+// witness: internal/tools/standup_pooled.go | return d.askHQ(ctx, progress, sp.repository → return (standupDeps{hqWait: -1}).askHQ(ctx, progress, sp.repository
 // witness: internal/tools/standup_report.go | for _, host := range part.kept { → for _, host := range part.kept[:0] {
 func TestStandupBuild_ZFOvertaken_TheSummaryNamesTheVersionThatStands(t *testing.T) {
 	t.Parallel()
@@ -303,10 +326,9 @@ func TestStandupBuild_ZFOvertaken_TheSummaryNamesTheVersionThatStands(t *testing
 	before := lab.refHead("app", "refs/heads/main")
 	lab.hq.landAs("app", "Ada", "ada@example.invalid", "Add the site", files)
 	main, newer := lab.refHead("app", "refs/heads/main"), strings.Repeat("d", 40)
-	hqc, err := hq.Open(lab.hq.client(), lab.birth.d.identity())
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := lab.birth.d.identity()
+	read := id.ReadMate(hq.MatePartRepos)
+	id.State = answerStateSource{read: func() hq.MateRead { return read }}
 	for _, tc := range []struct {
 		name, commit, says string
 		builds             int
@@ -334,7 +356,21 @@ func TestStandupBuild_ZFOvertaken_TheSummaryNamesTheVersionThatStands(t *testing
 			pair := standupSource{appID: labApp}.pair(workflow.MateTierPair{DevPool: true, RepoName: "app", Dev: workflow.MateTierRuntime{Hostname: "sitepool", Setup: "sitepool"},
 				Stages: []workflow.MateTierRuntime{{Hostname: "sitestage", Setup: "site"}}})
 			rows := newStandupVerdictRows(newStandupStatus(filepath.Join(t.TempDir(), "status.json")), pooledServices([]*standupPair{pair}))
-			out := d.buildPooled(t.Context(), hqc, []*standupPair{pair}, nil, rows, newStandupProgress(nil))
+			git := &cutHistory{Doer: lab.hq.client(), run: make(chan func(context.Context)), done: make(chan struct{})}
+			hqc, err := hq.Open(git, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			go func() {
+				for run := range git.run {
+					run(t.Context())
+				}
+			}()
+			defer close(git.run)
+			var out pooledOutcome
+			synctest.Test(t, func(t *testing.T) {
+				out = d.buildPooled(t.Context(), hqc, []*standupPair{pair}, nil, rows, newStandupProgress(nil))
+			})
 			if message := standupPooledMessage(out); !strings.HasSuffix(message, tc.says) || len(client.at) != tc.builds {
 				t.Errorf("%d builds, %q; want %d and %q", len(client.at), message, tc.builds, tc.says)
 			}

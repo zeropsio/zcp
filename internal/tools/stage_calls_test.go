@@ -143,6 +143,7 @@ func TestPooledPlan_PPMainCalls_AStageBuiltFromMainIsBornWithItsCalls(t *testing
 // witness: internal/tools/stage_calls.go | gaining(client, d.batch.stateDir, []string{svc.Name}) → gaining(client, d.batch.stateDir, nil)
 // witness: internal/tools/stage_calls.go | if len(stored) == 0 { → if stored == nil {
 // witness: internal/tools/stage_calls.go | newest = newest && !v.Status.Is(platform.BuildStatusBackup) → newest = true
+// witness: internal/tools/stage_calls.go | Over: &runs.ID, → Over: nil,
 func TestPooledPlan_PPLaterCalls_AStageThatRanBeforeCallsTheNewPart(t *testing.T) {
 	t.Parallel()
 	const commit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -160,12 +161,14 @@ func TestPooledPlan_PPLaterCalls_AStageThatRanBeforeCallsTheNewPart(t *testing.T
 		given, built  bool
 		heads         bool // HQ names the commit as main's
 		putBack       bool // a newer version gave way to the one it runs
+		overtaken     bool
 		says          string
 	}{
 		{name: "it runs a commit", version: topology.AppVersionPrefix + commit, main: body, given: true, built: true, says: "being built again"},
 		{name: "it runs main's short name", version: "main " + commit[:7], main: body, heads: true, given: true, built: true, says: "being built again"},
 		{name: "it runs a short name HQ does not hold", version: "main bbbbbbb", main: body, heads: true, given: true, says: "deploy it again"},
 		{name: "a person put an older version back", version: topology.AppVersionPrefix + commit, main: body, putBack: true, given: true, says: "deploy it again"},
+		{name: "another version goes live during upload", version: topology.AppVersionPrefix + commit, main: body, overtaken: true, given: true, says: "deploy it again"},
 		{name: "it runs no commit", version: "by hand", main: body, given: true, says: "deploy it again"},
 		{name: "its pool keeps its dev service's setup", version: topology.AppVersionPrefix + commit, main: strings.ReplaceAll(body, "webpool", "webdev"), setup: "webdev", given: true, built: true, says: "being built again"},
 		{name: "it runs no code", main: body, given: true, says: "has the variables"},
@@ -216,6 +219,15 @@ func TestPooledPlan_PPLaterCalls_AStageThatRanBeforeCallsTheNewPart(t *testing.T
 			birth := pooledBirth{main: birthMain{zeropsYaml: tt.main}, appID: labApp, progress: newStandupProgress(nil), d: standupDeps{
 				source: reviewTestSource{yaml: body, repository: labApp + "/code", commit: commit},
 				batch:  batchDeployer{client: client, projectID: "p1", stateDir: stateDir, rtInfo: runtime.Info{ServiceName: "zcp"}}}}
+			var uploading *standupFailingBuilds
+			if tt.overtaken {
+				uploading = &standupFailingBuilds{Mock: client, duringUpload: func(mock *platform.Mock) {
+					stage := liveRuntime("svc-webstage", "webstage", "nodejs@22")
+					stage.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "av-new", Source: "CLI", Built: true}
+					mock.WithService(&stage)
+				}}
+				birth.d.batch.client = uploading
+			}
 			if tt.heads {
 				id := hqIdentity(runtime.Info{HQ: &runtime.HQLink{Origin: "https://hq.example.test", ProjectID: "p1", Key: "key", StatePath: filepath.Join(t.TempDir(), "state.json"),
 					HTTP: hqtest.StateHQ(`{"rev":1,"projectId":"p1","appId":"`+labApp+`","repos":[{"name":"code","mainHead":"`+commit+`"}]}`, nil)}})
@@ -226,6 +238,9 @@ func TestPooledPlan_PPLaterCalls_AStageThatRanBeforeCallsTheNewPart(t *testing.T
 			}
 
 			said := birth.callNewParts(t.Context(), pooledPartsFromPlan(pooledParts("api")), nil, "code")
+			if uploading != nil && (len(uploading.at) != 0 || client.CallCounts["DeleteAppVersion"] != 1) {
+				t.Errorf("%d builds and %d deletions, want only the stale upload deleted", len(uploading.at), client.CallCounts["DeleteAppVersion"])
+			}
 
 			held, err := client.GetServiceEnv(t.Context(), "svc-webstage")
 			if err != nil {

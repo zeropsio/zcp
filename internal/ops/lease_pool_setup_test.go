@@ -220,6 +220,27 @@ func TestLeaseAcquire_LPSetupRebuild_AnAcquireHasItsCopyBeforeThePoolIsRebuilt(t
 	}
 }
 
+// witness: internal/ops/lease_pool_setup.go | Over: &rp.svc.ActiveAppVersion.ID, → Over: nil,
+func TestLeaseAcquire_LPSetupOvertaken_APoolDeployedAfterTheComparisonKeepsItsVersion(t *testing.T) {
+	t.Parallel()
+	fx, client := newSetupFixture(t, "v-old", nil)
+	fx.swarm.acquired = acquiredAs(10)
+	var later heldBack
+	fx.deps.Warm = &LeaseWarm{Go: later.hold}
+	view, err := LeaseAcquire(t.Context(), fx.deps, testPoolHost, setupRepo, "crew-feature")
+	if err != nil || !strings.Contains(view.Note, "DATABASE_URL") {
+		t.Fatalf("want an acquire that found the missing variable, got %q, %v", view.Note, err)
+	}
+	client.built = "v-new"
+	later.run()
+	if client.builds != 0 || fx.swarm.rollouts != 0 || client.built != "v-new" {
+		t.Errorf("%d builds, %d rollouts, active %q, want the newer version left alone", client.builds, fx.swarm.rollouts, client.built)
+	}
+	if check := readPoolSetupCheck(fx.deps.StateDir, testPoolHost); check != (poolSetupCheck{}) {
+		t.Errorf("saved %+v for a rebuild that never started", check)
+	}
+}
+
 // witness: internal/ops/lease_pool_setup.go | return kept.Note → return ""
 // witness: internal/ops/lease_pool_setup.go | if kept.Main == head && kept.Version == active.ID { → if kept.Note == "" && kept.Main == head && kept.Version == active.ID {
 // witness: internal/ops/lease_pool_setup.go | targetService=%q sha=\"origin/main\"", differs → targetService=%q", differs
