@@ -1,7 +1,8 @@
 // Tests for: ops/lease_sync.go — a sync pushes the branch a lease committed
 // on and fast-forwards every other lease of the branch's group, over a
 // scripted ssh fake (docs/spec-workflows.md §8 DP-24). The real-git twins are
-// in lease_sync_unix_test.go.
+// in lease_sync_unix_test.go, but for a unit's own case: T1 reads no file with
+// a build tag.
 package ops
 
 import (
@@ -9,6 +10,8 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -990,5 +993,45 @@ func TestLeaseSync_LPDepsSync_InstallsWhatTheBroughtLockFilesName(t *testing.T) 
 				t.Errorf("install at %d, servers at %d; want the servers after the install: %v", install, servers, tt.installs)
 			}
 		})
+	}
+}
+
+// LP-SYNC-LOCKNAME — Only a file whose whole name is a lock file's gives way to the
+// committed one: a file of the agent's that ends in such a name stops the sync
+// as any other does, and what lies under an old set-aside name stays.
+// witness: internal/ops/lease_sync.go | shellQuote(":(glob)**/"+name) → shellQuote("*"+name)
+// witness: internal/ops/lease_sync.go | `".zcp-aside.$$"` → `".zcp-aside"`
+func TestLeaseSyncScript_LPSyncLockname_AFileOfTheAgentsIsNeverWrittenOver(t *testing.T) {
+	t.Parallel()
+	sc := newSyncClones(t)
+	write := func(alias, file, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(sc.dirs[alias], file), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(alias, file string) string {
+		body, err := os.ReadFile(filepath.Join(sc.dirs[alias], file))
+		if err != nil {
+			return err.Error()
+		}
+		return string(body)
+	}
+	write("webpool-7", "my-package-lock.json", "the agent's own")
+	write("apipool-2", "package-lock.json", "written by the install")
+	write("apipool-2", "package-lock.json.zcp-aside", "the agent's own")
+	write("hqpool-3", "package-lock.json", "committed")
+	sc.commit(t, "hqpool-3", "my-package-lock.json", "committed")
+
+	v := sc.syncFromHQ(t)
+
+	if got := read("webpool-7", "my-package-lock.json"); got != "the agent's own" || sc.head(t, "webpool-7") != sc.mainSHA {
+		t.Errorf("webpool-7's my-package-lock.json is %q, want the agent's: %+v", got, v)
+	}
+	if got := read("apipool-2", "package-lock.json"); got != "committed" {
+		t.Errorf("apipool-2's package-lock.json is %q, want the committed one: %+v", got, v)
+	}
+	if got := read("apipool-2", "package-lock.json.zcp-aside"); got != "the agent's own" {
+		t.Errorf("apipool-2's package-lock.json.zcp-aside is %q, want the agent's", got)
 	}
 }

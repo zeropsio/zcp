@@ -378,46 +378,6 @@ func TestLeaseSyncScript_RealGit_OwnLockFile_GivesWayToTheCommittedOne(t *testin
 	}
 }
 
-// LP-SYNC-OWN — Only a file whose whole name is a lock file's gives way to the
-// committed one: a file of the agent's that ends in such a name stops the sync
-// as any other does, and what lies under an old set-aside name stays.
-// witness: internal/ops/lease_sync.go | shellQuote(":(glob)**/"+name) → shellQuote("*"+name)
-// witness: internal/ops/lease_sync.go | `".zcp-aside.$$"` → `".zcp-aside"`
-func TestLeaseSyncScript_LPSyncOwn_AFileOfTheAgentsIsNeverWrittenOver(t *testing.T) {
-	t.Parallel()
-	sc := newSyncClones(t)
-	write := func(alias, file, body string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(sc.dirs[alias], file), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	read := func(alias, file string) string {
-		body, err := os.ReadFile(filepath.Join(sc.dirs[alias], file))
-		if err != nil {
-			return err.Error()
-		}
-		return string(body)
-	}
-	write("webpool-7", "my-package-lock.json", "the agent's own")
-	write("apipool-2", "package-lock.json", "written by the install")
-	write("apipool-2", "package-lock.json.zcp-aside", "the agent's own")
-	write("hqpool-3", "package-lock.json", "committed")
-	sc.commit(t, "hqpool-3", "my-package-lock.json", "committed")
-
-	v := sc.syncFromHQ(t)
-
-	if got := read("webpool-7", "my-package-lock.json"); got != "the agent's own" || sc.head(t, "webpool-7") != sc.mainSHA {
-		t.Errorf("webpool-7's my-package-lock.json is %q, want the agent's: %+v", got, v)
-	}
-	if got := read("apipool-2", "package-lock.json"); got != "committed" {
-		t.Errorf("apipool-2's package-lock.json is %q, want the committed one: %+v", got, v)
-	}
-	if got := read("apipool-2", "package-lock.json.zcp-aside"); got != "the agent's own" {
-		t.Errorf("apipool-2's package-lock.json.zcp-aside is %q, want the agent's", got)
-	}
-}
-
 // memberAnswers records what each member's sync step answered.
 type memberAnswers struct {
 	SSHDeployer
