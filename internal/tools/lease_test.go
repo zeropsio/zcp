@@ -1310,6 +1310,38 @@ func TestLeaseTool_ReleaseBranch_OrchestratorFailsOne_PerMemberResult(t *testing
 	}
 }
 
+// LR-RECORDSTAYS: a forced branch release whose containers went, but whose
+// ends could not be saved, advises only the call that drops each record: another
+// conversation may hold the alias by then.
+// witness: internal/tools/lease.go | case call != "": → case false:
+// witness: internal/ops/lease_group.go | if errors.As(err, &stays) { → if false {
+func TestLeaseTool_LRRecordStays_AnUnsavedEndNeedsNoForce(t *testing.T) {
+	t.Parallel()
+	srv, orchs, stateDir := groupLeaseServerSSH(t, &guardSSH{})
+	acquireFeatX(t, srv)
+	// A file at the folder's name refuses every write into it.
+	if err := os.WriteFile(filepath.Join(stateDir, "leases-ended"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	text := getTextContent(t, callTool(t, srv, "zerops_lease", map[string]any{"action": "release", "branch": "feat-x", "force": "true"}))
+	if n := releaseCounts(orchs); n["hqpool"] != 1 || n["webpool"] != 1 {
+		t.Fatalf("releases = %v, want both containers gone: %s", n, text)
+	}
+	got := leaseResultOf(t, text)
+	for _, v := range got.Leases {
+		if v.State == ops.LeaseStateHeld || v.Error == "" || strings.Contains(v.Note, "stays reserved") {
+			t.Errorf("%s = %+v, want an ended lease whose record stays", v.Alias, v)
+		}
+		if want := "zerops_lease action=release lease=" + v.Alias + " branch=feat-x"; !strings.Contains(got.NextActions, want) {
+			t.Errorf("nextActions %q lacks %q", got.NextActions, want)
+		}
+	}
+	if len(got.Leases) != 2 || strings.Contains(got.NextActions, "force=true") || strings.Contains(got.NextActions, "still held") {
+		t.Errorf("leases = %d, nextActions %q; want both, spoken of as gone", len(got.Leases), got.NextActions)
+	}
+}
+
 // TestLeaseTool_ReleaseBranch_BadInput_TypedRefusal: a release names one
 // lease or one branch, never both; a branch zcp holds no lease of, or a repo
 // that is no clone URL, is refused before any release.

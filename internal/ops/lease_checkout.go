@@ -975,7 +975,7 @@ func abandonLease(ctx context.Context, d LeaseDeps, rec leaseRecord, cause error
 	// The caller's context may be what ended the checkout; the container must
 	// still go back.
 	view, err := releaseAndDetach(context.WithoutCancel(ctx), d, rec, rec.alias())
-	what, next := handBackOutcome(rec.alias(), view, err)
+	what, next := handBackOutcome(rec, view, err)
 	var pe *platform.PlatformError
 	if !errors.As(cause, &pe) {
 		return fmt.Errorf("%w (%s; %s)", cause, what, next)
@@ -998,7 +998,8 @@ const leaseGoneNext = "This lease is gone; acquire again for another"
 // already, gone with its record left behind, or still reserved —
 // once for the message (what) and once as what to do (next), so the two never
 // disagree.
-func handBackOutcome(alias string, view LeaseView, err error) (what, next string) {
+func handBackOutcome(rec leaseRecord, view LeaseView, err error) (what, next string) {
+	alias := rec.alias()
 	var stays *recordStaysError
 	switch {
 	case errors.As(err, &stays):
@@ -1006,7 +1007,7 @@ func handBackOutcome(alias string, view LeaseView, err error) (what, next string
 			"Drop the record before acquiring again: " + stays.call()
 	case err != nil:
 		return fmt.Sprintf("handing the container back failed (%v), so %s stays reserved and its record is kept", err, alias),
-			fmt.Sprintf("Release it before acquiring again: zerops_lease action=release lease=%s force=true", alias)
+			"Release it before acquiring again: " + rec.forcedReleaseCall()
 	case view.containerDeleted:
 		return "the container could not be reset (the platform created it for the pool's minContainers, so it has no primary snapshot), so it was deleted, and the lease was removed",
 			leaseGoneNext + ". " + unresettableAdvice

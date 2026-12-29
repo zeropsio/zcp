@@ -1645,7 +1645,7 @@ func groupRefusal(ctx context.Context, d LeaseDeps, members []*groupMember) erro
 			// The caller's context may be what ended the call; the container
 			// must still go back.
 			view, err := releaseAndDetach(context.WithoutCancel(ctx), d, m.rec, m.rec.alias())
-			what, then := handBackOutcome(m.rec.alias(), view, err)
+			what, then := handBackOutcome(m.rec, view, err)
 			outcomes[i].what = m.rec.alias() + ", which this call also reserved: " + what
 			if err != nil {
 				outcomes[i].next = then
@@ -2408,9 +2408,16 @@ func guardFailureText(err error) string {
 // unreleasedView is a lease its branch's release could not release, as status
 // reports it — held, or unmounted with what it lacks, since a release unmounts
 // first — carrying the failure as its error and the call that releases what is
-// left of the branch. parked is whether the orchestrator listed its container
-// stopped when the release asked it (parkedContainer).
+// left of the branch. One whose record alone stayed reads as it ended. parked
+// is whether the orchestrator listed its container stopped when the release
+// asked it (parkedContainer).
 func unreleasedView(ctx context.Context, d LeaseDeps, rec leaseRecord, guard leaseGuardResult, parked bool, err error, again string) LeaseView {
+	var stays *recordStaysError
+	if errors.As(err, &stays) {
+		v := rec.view(stays.state)
+		v.Error, v.Failure, v.Note = errorNote(err), err, guard.note
+		return v
+	}
 	v := rec.view(LeaseStateHeld)
 	gap := ""
 	switch {

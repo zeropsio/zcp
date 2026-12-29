@@ -248,9 +248,9 @@ func releaseLeaseAnswer(change ops.LeaseChange, err error, branch string) (Lease
 	if len(failed) > 0 {
 		// The wire is the first failed lease's error, whole (code, output,
 		// class: ops.LeaseView.Failure); the message names every lease that
-		// stays held.
+		// stays.
 		_, answer.Failure = leaseReleaseFailure(first)
-		answer.Error = "the orchestrator would not release every lease of branch " + branch + ", which stay held (" + strings.Join(failed, "; ") + "); the same call again releases what is left"
+		answer.Error = "not every lease of branch " + branch + " was released (" + strings.Join(failed, "; ") + "); the same call again releases what is left"
 		return answer, LeaseReleaseExitFailed
 	}
 	return answer, LeaseReleaseExitReleased

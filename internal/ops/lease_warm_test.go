@@ -1072,7 +1072,7 @@ func TestHandBackOutcome_WarmKeptOrRemoved(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			what, next := handBackOutcome("devpool-3", tt.view, nil)
+			what, next := handBackOutcome(leaseRecord{PoolHostname: "devpool", ContainerNumber: 3}, tt.view, nil)
 			if !strings.Contains(what, tt.want) {
 				t.Errorf("what %q lacks %q", what, tt.want)
 			}

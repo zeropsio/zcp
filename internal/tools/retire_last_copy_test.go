@@ -211,17 +211,17 @@ func TestPoolRetire_PRAbortwhole_AHalfRevertedPairIsNotAborted(t *testing.T) {
 	}
 }
 
-// PR-NEWFORCE: a bundle taken again covers unsaved work only on a call that
-// carries force. The env file is new since the recorded reading, and git
-// ignores it, so the reading does not show it.
-// witness: internal/tools/workflow_pool_migrate_retire.go | r.forceNow || (r.force && r.rec.Bundle == nil) → r.force
-// witness: internal/tools/workflow_pool_migrate_retire_volume.go | if blocking := poolRetireBlocking(census); r.unsavedHolds(blocking) { → if blocking := poolRetireBlocking(census); false {
+// PR-NEWFORCE: a bundle covers unsaved work only on a call that carries force,
+// whatever an earlier call carried. The env file is new since the recorded
+// reading, and git ignores it, so the reading does not show it.
+// witness: internal/tools/workflow_pool_migrate_retire.go | force: input.Force.Bool()} → force: input.Force.Bool() || rec.Forced}
+// witness: internal/tools/workflow_pool_migrate_retire_volume.go | if blocking := poolRetireBlocking(census); len(blocking) > 0 && !r.force { → if blocking := poolRetireBlocking(census); false {
 func TestPoolRetire_PRNewForce_ANewBundleAsksForNewWork(t *testing.T) {
 	t.Parallel()
 	newWork := func(t *testing.T, r *retireRig, forced bool) {
 		t.Helper()
 		stateDir := r.f.stateDir
-		r.ssh.output = strings.Replace(r.ssh.output, "zcp-census-end\n", "TE .env.local\nzcp-census-end\n", 1)
+		addEnvFile(r)
 		rec := retireRecordOf(t, stateDir)
 		rec.Forced = forced
 		if err := savePoolRetireRecord(stateDir, rec); err != nil {
@@ -257,6 +257,64 @@ func TestPoolRetire_PRNewForce_ANewBundleAsksForNewWork(t *testing.T) {
 		out, _ := r.retire(t, retireInput(true, false))
 		if rec := retireRecordOf(t, r.f.stateDir); len(r.client.deletes()) > 0 || rec.Phase != poolRetireAborted || !strings.Contains(rec.AbortReason, ".env.local") {
 			t.Fatalf("retire = %v, deletes %q, record at %s; want it aborted by the env file", out, r.client.deletes(), rec.Phase)
+		}
+	})
+}
+
+// addEnvFile makes the census read an env file on the checkout from now on.
+func addEnvFile(r *retireRig) {
+	r.ssh.output = strings.Replace(r.ssh.output, "zcp-census-end\n", "TE .env.local\nzcp-census-end\n", 1)
+}
+
+// PR-LASTLOOK: an env file written after the census reached the bundle holds
+// the delete that loses it, until a call carries force. Git ignores it, so
+// both readings agree.
+// witness: internal/tools/workflow_pool_migrate_retire.go | lost, err := r.lossHeld(ctx, dev, r.rec.root()) → lost, err := []string(nil), error(nil)
+// witness: internal/tools/workflow_pool_migrate_retire_volume.go | lost, err := r.lossHeld(ctx, v.Hostname, ops.CodeVolumeDataRoot) → lost, err := []string(nil), error(nil)
+func TestPoolRetire_PRLastLook_ALateEnvFileHoldsTheDelete(t *testing.T) {
+	t.Parallel()
+	named := func(t *testing.T, r *retireRig) {
+		t.Helper()
+		if rec := retireRecordOf(t, r.f.stateDir); !rec.Forced || !strings.Contains(strings.Join(rec.NotKept, "\n"), ".env.local") {
+			t.Errorf("forced %v, not kept %q, want the env file named", rec.Forced, rec.NotKept)
+		}
+	}
+	t.Run("a live dev service", func(t *testing.T) {
+		t.Parallel()
+		r := newRetireRig(t, nil)
+		r.ssh.afterStream = func() { addEnvFile(r) }
+		out, _ := r.retire(t, retireInput(true, false))
+		if rec := retireRecordOf(t, r.f.stateDir); len(r.client.deletes()) > 0 || rec.Phase != poolRetireAborted || !strings.Contains(rec.AbortReason, ".env.local") {
+			t.Fatalf("retire = %v, deletes %q, record at %s; want it aborted by the env file", out, r.client.deletes(), rec.Phase)
+		}
+		if out, isErr := r.retire(t, retireInput(true, true)); isErr || out["step"] != "retired" {
+			t.Fatalf("forced = %v, want retired", out)
+		}
+		named(t, r)
+	})
+	t.Run("a code volume", func(t *testing.T) {
+		t.Parallel()
+		v := newCodeVolumeRig(t, variantBConfig)
+		v.seedVolumeRecord(t, poolRetireDeletingVolume)
+		addEnvFile(v.r)
+		out, _ := v.retire(t, variantBRetireInput(true, false))
+		if !slices.Equal(poolMigrateReasons(out), []string{poolRetireRefuseUnsaved}) || len(v.client.deletes()) > 0 {
+			t.Fatalf("retire = %v, deletes %q; want it held by the env file, nothing deleted", out, v.client.deletes())
+		}
+		if out, isErr := v.retire(t, variantBRetireInput(true, true)); isErr || out["step"] != "retired" {
+			t.Fatalf("forced = %v, want retired", out)
+		}
+		named(t, v.r)
+	})
+	t.Run("work the record names already", func(t *testing.T) {
+		t.Parallel()
+		tree := func(root string) *ops.PoolMigrateCensus {
+			return &ops.PoolMigrateCensus{Trees: []ops.PoolMigrateTree{{Path: root, EnvFiles: []string{".env"}}, {Path: root + "/.crew/a", EnvFiles: []string{".env"}}}}
+		}
+		rec := &poolRetireRecord{Dev: "appdev", CodeVolume: &poolRetireVolume{Hostname: "vol", MountPath: variantBMount}}
+		rec.NotKept = poolRetireNotKept(rec.Dev, rec.root(), tree(variantBMount), nil)
+		if lost := rec.lostUnnamed(tree(ops.CodeVolumeDataRoot), ops.CodeVolumeDataRoot); len(lost) > 0 {
+			t.Errorf("lost = %q, want none: the person agreed to it on the dev service", lost)
 		}
 	})
 }

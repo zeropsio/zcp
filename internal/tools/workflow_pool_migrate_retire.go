@@ -631,7 +631,7 @@ func poolRetireFresh(ctx context.Context, d poolRetireDeps, input WorkflowInput)
 	if err := savePoolRetireRecord(d.stateDir, rec); err != nil {
 		return convertError(fmt.Errorf("pool-migrate retire: %w", err), WithRecoveryStatus())
 	}
-	run := &poolRetireRun{d: d, rec: rec, resp: g.resp, force: force, forceNow: force}
+	run := &poolRetireRun{d: d, rec: rec, resp: g.resp, force: force}
 	return run.advance(ctx)
 }
 
@@ -1239,23 +1239,50 @@ func poolRetireNotKept(dev, root string, c *ops.PoolMigrateCensus, b *ops.PoolMi
 	}
 	if c != nil {
 		for _, t := range c.Trees {
-			for _, f := range t.EnvFiles {
-				out = append(out, fmt.Sprintf("%s in %s: a .env file is named, never archived", f, t.Path))
-			}
+			out = append(out, poolRetireInNoBundle(t)...)
 			for _, op := range t.InProgress {
 				out = append(out, fmt.Sprintf("the unfinished %s in %s: its index and files are kept, not the operation", op, t.Path))
 			}
 			if t.Ignored != nil && t.Ignored.Count > 0 {
 				out = append(out, fmt.Sprintf("ignored files in %s (%s): a checkout reproduces them", t.Path, strings.Join(t.Ignored.Paths, ", ")))
 			}
-			if t.Submodules != nil && t.Submodules.Count > 0 {
-				out = append(out, fmt.Sprintf("%s %d (%s): %s", poolRetireSubmodules, t.Submodules.Count, strings.Join(t.Submodules.Paths, ", "), poolRetireSubmodulesWhy(t.Path)))
-			}
 		}
 	}
 	if b != nil {
 		for _, n := range b.Nested {
 			out = append(out, n+": an untracked repository of its own, named, not carried")
+		}
+	}
+	return out
+}
+
+// poolRetireInNoBundle names a tree's unsaved work that no bundle carries.
+func poolRetireInNoBundle(t ops.PoolMigrateTree) []string {
+	var out []string
+	for _, f := range t.EnvFiles {
+		out = append(out, fmt.Sprintf("%s in %s: a .env file is named, never archived", f, t.Path))
+	}
+	if t.Submodules != nil && t.Submodules.Count > 0 {
+		out = append(out, fmt.Sprintf("%s %d (%s): %s", poolRetireSubmodules, t.Submodules.Count, strings.Join(t.Submodules.Paths, ", "), poolRetireSubmodulesWhy(t.Path)))
+	}
+	return out
+}
+
+// lostUnnamed is the work in c, read at root, that no bundle carries and
+// NotKept does not name. A dev service and the code volume read one checkout
+// at two roots.
+func (rec *poolRetireRecord) lostUnnamed(c *ops.PoolMigrateCensus, root string) []string {
+	var out []string
+	for _, t := range c.Trees {
+		asDev := t
+		if below, ok := strings.CutPrefix(t.Path, root); ok {
+			asDev.Path = rec.root() + below
+		}
+		named := poolRetireInNoBundle(asDev)
+		for i, item := range poolRetireInNoBundle(t) {
+			if !slices.Contains(rec.NotKept, item) && !slices.Contains(rec.NotKept, named[i]) {
+				out = append(out, item)
+			}
 		}
 	}
 	return out
@@ -1310,21 +1337,54 @@ type poolRetireRun struct {
 	d    poolRetireDeps
 	rec  *poolRetireRecord
 	resp poolMigrateResponse
-	// force is the person's agreement to leaving the census's unsaved work:
-	// on this call, or recorded by the call that started the retire.
-	// forceNow is this call's alone.
-	force, forceNow bool
+	// force is the person's agreement, on this call, to leaving the unsaved
+	// work the census names.
+	force bool
 	// unmounted are the dev services whose mount this call took down beside
 	// the dev's: an abort puts them back.
 	unmounted []string
 }
 
-// unsavedHolds reports whether unsaved work the census names holds the bundle:
-// a first bundle goes by an earlier call's force too, one taken again by this
-// call's alone, since work may be new since the person agreed.
-func (r *poolRetireRun) unsavedHolds(blocking []string) bool {
-	agreed := r.forceNow || (r.force && r.rec.Bundle == nil)
-	return len(blocking) > 0 && !agreed
+// lossHeld reads the checkout on host right before a delete that loses it and
+// names what holds that delete: work no bundle carries that appeared since the
+// record named what is not kept. Git ignores an env file, so no fingerprint
+// shows it. Force lets it go and names it in the record.
+func (r *poolRetireRun) lossHeld(ctx context.Context, host, root string) ([]string, error) {
+	census, err := ops.ReadPoolMigrateCensus(ctx, r.d.ssh, host, root)
+	if err != nil {
+		return nil, err
+	}
+	lost := r.rec.lostUnnamed(census, root)
+	if len(lost) == 0 || !r.force {
+		return lost, nil
+	}
+	r.rec.NotKept, r.rec.Forced = append(r.rec.NotKept, lost...), true
+	return nil, savePoolRetireRecord(r.d.stateDir, r.rec)
+}
+
+// repositoryHeld aborts the retire unless the recorded bundle still holds the
+// dev's repository; nil lets the first delete go.
+func (r *poolRetireRun) repositoryHeld(ctx context.Context) *mcp.CallToolResult {
+	dev := r.rec.Dev
+	if !r.rec.holdsBundle() {
+		return r.abort(ctx, poolRetireAbortUnreadable, "the record holds no bundle on this container to check the repository against.")
+	}
+	const unproven = "; nothing is deleted that zcp cannot prove the bundle holds."
+	now, err := ops.ReadPoolMigrateFingerprint(ctx, r.d.ssh, dev, r.rec.root(), r.workDir())
+	if err != nil {
+		return r.abort(ctx, poolRetireAbortUnreadable, withSSHStderr("the repository could not be read again right before the delete", err)+unproven)
+	}
+	if moved := r.rec.Bundle.Fingerprint.Moved(now); len(moved) > 0 {
+		return r.abort(ctx, poolRetireAbortFingerprint, fmt.Sprintf("%s's repository moved after its bundle was taken — %s. Something still writes to it (the Mate app's shell or crew, an agent over SSH); call the retire again once it is done: a new bundle is taken.", dev, strings.Join(moved, "; ")))
+	}
+	lost, err := r.lossHeld(ctx, dev, r.rec.root())
+	if err != nil {
+		return r.abort(ctx, poolRetireAbortUnreadable, withSSHStderr("the unsaved work could not be checked right before the delete", err)+unproven)
+	}
+	if len(lost) > 0 {
+		return r.abort(ctx, poolRetireRefuseUnsaved, poolRetireUnsavedRefusal(dev, lost).Message)
+	}
+	return nil
 }
 
 func (r *poolRetireRun) move() workflow.PoolPairMove {
@@ -1442,7 +1502,7 @@ func (r *poolRetireRun) bundle(ctx context.Context) *mcp.CallToolResult {
 	if crew := poolMigrateCrewHandles(census, root); len(crew) > 0 {
 		return r.abort(ctx, poolMigrateRefuseCrewWorktrees, fmt.Sprintf("%s holds crew worktrees now (%s); crew lanes stay on a plain dev service.", dev, strings.Join(crew, ", ")))
 	}
-	if blocking := poolRetireBlocking(census); r.unsavedHolds(blocking) {
+	if blocking := poolRetireBlocking(census); len(blocking) > 0 && !r.force {
 		return r.abort(ctx, poolRetireRefuseUnsaved, poolRetireUnsavedRefusal(dev, blocking).Message)
 	}
 	var volumeReading *ops.PoolMigrateFingerprint
@@ -1496,15 +1556,8 @@ func (r *poolRetireRun) delete(ctx context.Context) *mcp.CallToolResult {
 	if err := r.fence(ctx); err != nil {
 		return r.abort(ctx, poolRetireAbortFence, fmt.Sprintf("%s's mount could not be taken down again: %v.", r.rec.Dev, err))
 	}
-	if !r.rec.holdsBundle() {
-		return r.abort(ctx, poolRetireAbortUnreadable, "the record holds no bundle on this container to check the repository against.")
-	}
-	now, err := ops.ReadPoolMigrateFingerprint(ctx, r.d.ssh, r.rec.Dev, r.rec.root(), r.workDir())
-	if err != nil {
-		return r.abort(ctx, poolRetireAbortUnreadable, withSSHStderr("the repository could not be read again right before the delete", err)+"; nothing is deleted that zcp cannot prove the bundle holds.")
-	}
-	if moved := r.rec.Bundle.Fingerprint.Moved(now); len(moved) > 0 {
-		return r.abort(ctx, poolRetireAbortFingerprint, fmt.Sprintf("%s's repository moved after its bundle was taken — %s. Something still writes to it (the Mate app's shell or crew, an agent over SSH); call the retire again once it is done: a new bundle is taken.", r.rec.Dev, strings.Join(moved, "; ")))
+	if held := r.repositoryHeld(ctx); held != nil {
+		return held
 	}
 	release, stopped := r.holdLaunches(ctx)
 	if stopped != nil {
@@ -1721,7 +1774,7 @@ func (rec *poolRetireRecord) rekeyBegun(stateDir string) bool {
 // holds no verified bundle (resumeRebundles).
 func poolRetireResume(ctx context.Context, d poolRetireDeps, input WorkflowInput, rec *poolRetireRecord) *mcp.CallToolResult {
 	corpus, _ := workflow.LoadAtomCorpus()
-	run := &poolRetireRun{d: d, rec: rec, resp: poolRetireBase(corpus, rec), force: input.Force.Bool() || rec.Forced, forceNow: input.Force.Bool()}
+	run := &poolRetireRun{d: d, rec: rec, resp: poolRetireBase(corpus, rec), force: input.Force.Bool()}
 	run.resp.Action = actionRetire
 	state, err := poolRetireDevState(ctx, d.client, rec.DevServiceID)
 	if err != nil {

@@ -694,7 +694,7 @@ func TestLeaseAcquireGroup_OneMemberFails_HandsBackThisCallsMembers(t *testing.T
 		if !strings.Contains(pe.Message, "hqpool-3 stays reserved") {
 			t.Errorf("message %q should say hqpool-3 stays reserved", pe.Message)
 		}
-		if !strings.Contains(pe.Suggestion, "zerops_lease action=release lease=hqpool-3 force=true") {
+		if !strings.Contains(pe.Suggestion, "zerops_lease action=release lease=hqpool-3 branch=feat force=true") {
 			t.Errorf("suggestion %q should name the forced release that frees hqpool-3", pe.Suggestion)
 		}
 		if _, kept := gf.records(t)["hqpool-3"]; !kept {

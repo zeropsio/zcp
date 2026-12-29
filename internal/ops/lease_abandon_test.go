@@ -49,13 +49,13 @@ func TestAbandonLease_MessageAndSuggestionSayWhereTheContainerWent(t *testing.T)
 		{
 			name:       "the release is refused: still reserved",
 			releaseErr: busy, wantKept: true,
-			wantMsg: []string{"stays reserved"}, wantSug: []string{"zerops_lease action=release lease=devpool-3 force=true"},
+			wantMsg: []string{"stays reserved"}, wantSug: []string{"zerops_lease action=release lease=devpool-3 branch=feature force=true"},
 			bannedBoth: []string{"was released", "released with a reset", "deleted", "dropped"},
 		},
 		{
 			name:       "could not be reset and the delete is refused: still reserved",
 			releaseErr: noPrimarySnapshot(), deleteErr: busy, wantKept: true,
-			wantMsg: []string{"stays reserved", "could not be reset"}, wantSug: []string{"zerops_lease action=release lease=devpool-3 force=true"},
+			wantMsg: []string{"stays reserved", "could not be reset"}, wantSug: []string{"zerops_lease action=release lease=devpool-3 branch=feature force=true"},
 			bannedBoth: []string{"was released", "released with a reset", "dropped"},
 		},
 	}
@@ -132,7 +132,15 @@ func TestAbandonLease_LPHandedBack_AnUnsavedEndNeedsNoForce(t *testing.T) {
 	if want := "zerops_lease action=release lease=devpool-3 branch=feature"; !strings.Contains(pe.Suggestion, want) {
 		t.Errorf("suggestion %q lacks %q", pe.Suggestion, want)
 	}
-	if _, held, err := readLeaseRecord(fx.stateDir, "devpool-3"); !held || err != nil {
+	rec, held, err := readLeaseRecord(fx.stateDir, "devpool-3")
+	if !held || err != nil {
 		t.Errorf("record held = %v (%v), want it kept", held, err)
+	}
+
+	rec.HolderID = "writer-id"
+	for name, failure := range map[string]error{"its record stays": &recordStaysError{rec: rec, state: LeaseStateReleased, err: err}, "still held": errors.New("refused")} {
+		if _, next := handBackOutcome(rec, LeaseView{}, failure); !strings.Contains(next, mateLeaseReleaseCall) || strings.Contains(next, "force=true") {
+			t.Errorf("a Mate's lease, %s: %q, want the Mate's own release call", name, next)
+		}
 	}
 }

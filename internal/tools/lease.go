@@ -1019,17 +1019,22 @@ func leaseNotAnsweringNext(views []ops.LeaseView) string {
 // releases what is left (a released lease has no record left); "" when every
 // lease went.
 func leaseReleaseBranchNext(views []ops.LeaseView, branch, repo string, force bool) string {
-	var failed []string
+	var failed, dropped []string
 	for _, v := range views {
-		if v.Error != "" {
+		switch call := v.DropCall(); {
+		case call != "":
+			dropped = append(dropped, fmt.Sprintf("The container of %s is no longer this lease's, but its record stays: %s drops it.", v.Alias, call))
+		case v.Error != "":
 			failed = append(failed, v.Alias)
 		}
 	}
 	if len(failed) == 0 {
-		return ""
+		return strings.Join(dropped, " ")
 	}
 	next := fmt.Sprintf("Not released, still held and recorded (each lease's error says why): %s.", strings.Join(failed, ", "))
-	if len(failed) < len(views) {
+	if len(dropped) > 0 {
+		next += " " + strings.Join(dropped, " ")
+	} else if len(failed) < len(views) {
 		next += " Every other lease of the branch was released."
 	}
 	return next + " " + ops.LeaseReleaseBranchCall(branch, repo, force) + " again releases what is left of the branch."

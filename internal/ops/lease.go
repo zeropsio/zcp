@@ -1334,6 +1334,15 @@ func (r leaseRecord) releaseCall() string {
 	return leaseReleaseCallOf(r.alias(), recordBranch(r))
 }
 
+// forcedReleaseCall releases r with the work it holds. It names the branch, so
+// it never takes a later lease of another branch under the alias.
+func (r leaseRecord) forcedReleaseCall() string {
+	if r.HolderID != "" {
+		return r.releaseCall()
+	}
+	return r.releaseCall() + " force=true"
+}
+
 func mateHeldRefusal(aliases ...string) *platform.PlatformError {
 	if len(aliases) == 1 {
 		return platform.NewPlatformError(platform.ErrPermissionDenied, aliases[0]+" is held by the Mate (zcp lease acquire); only the Mate releases it", mateLeaseReleaseCall)
@@ -1790,8 +1799,16 @@ func (e *recordStaysError) Error() string {
 
 func (e *recordStaysError) Unwrap() error { return e.err }
 
-func (e *recordStaysError) call() string {
-	return leaseReleaseCallOf(e.rec.alias(), recordBranch(e.rec))
+func (e *recordStaysError) call() string { return e.rec.releaseCall() }
+
+// DropCall is the call that drops the lease's record when only the record
+// stayed behind a release, "" when v's lease is still held or fully gone.
+func (v LeaseView) DropCall() string {
+	var stays *recordStaysError
+	if errors.As(v.Failure, &stays) {
+		return stays.call()
+	}
+	return ""
 }
 
 // recordDroppedTail ends a view's note on a dropped record.

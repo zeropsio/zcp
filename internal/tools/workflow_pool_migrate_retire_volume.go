@@ -364,15 +364,8 @@ func (r *poolRetireRun) deleteDevs(ctx context.Context) *mcp.CallToolResult {
 		if err := r.fence(ctx); err != nil {
 			return r.abort(ctx, poolRetireAbortFence, fmt.Sprintf("a dev service's mount could not be taken down again: %v.", err))
 		}
-		if !r.rec.holdsBundle() {
-			return r.abort(ctx, poolRetireAbortUnreadable, "the record holds no bundle on this container to check the repository against.")
-		}
-		now, err := ops.ReadPoolMigrateFingerprint(ctx, r.d.ssh, r.rec.Dev, r.rec.root(), r.workDir())
-		if err != nil {
-			return r.abort(ctx, poolRetireAbortUnreadable, withSSHStderr("the repository could not be read again right before the delete", err)+"; nothing is deleted that zcp cannot prove the bundle holds.")
-		}
-		if moved := r.rec.Bundle.Fingerprint.Moved(now); len(moved) > 0 {
-			return r.abort(ctx, poolRetireAbortFingerprint, fmt.Sprintf("%s's repository moved after its bundle was taken — %s. Something still writes to it (the Mate app's shell or crew, an agent over SSH); call the retire again once it is done: a new bundle is taken.", r.rec.Dev, strings.Join(moved, "; ")))
+		if held := r.repositoryHeld(ctx); held != nil {
+			return held
 		}
 	case len(live) > 0:
 		if err := r.fence(ctx); err != nil {
@@ -466,7 +459,7 @@ func (r *poolRetireRun) deleteVolume(ctx context.Context) *mcp.CallToolResult {
 	}
 	moved := poolRetireVolumeMoved(v, now)
 	if len(moved) > 0 {
-		if !r.forceNow {
+		if !r.force {
 			return r.volumeHeld(poolRetireAbortFingerprint, fmt.Sprintf("The checkout on the code volume %s moved after its bundle was taken — %s — while the dev services were being deleted, so the bundle does not hold it and nothing on the volume is deleted. Every dev service is gone: only once the person agreed to deleting the volume as it is now, re-send the retire with force=true — a new verified bundle is taken from the volume itself before its delete.",
 				v.Hostname, strings.Join(moved, "; ")))
 		}
@@ -488,6 +481,13 @@ func (r *poolRetireRun) deleteVolume(ctx context.Context) *mcp.CallToolResult {
 			return r.volumeHeld(poolRetireAbortFingerprint, fmt.Sprintf("The checkout on the code volume %s moved again while its new bundle was taken — %s — so that bundle does not hold it either and nothing on the volume is deleted. Once nothing writes to it, re-send the retire with force=true: another verified bundle is taken from the volume before its delete.",
 				v.Hostname, strings.Join(moved, "; ")))
 		}
+	}
+	lost, err := r.lossHeld(ctx, v.Hostname, ops.CodeVolumeDataRoot)
+	if err != nil {
+		return r.callAgain(withSSHStderr("the unsaved work on the code volume "+v.Hostname+" could not be checked right before its delete", err))
+	}
+	if len(lost) > 0 {
+		return r.volumeHeld(poolRetireRefuseUnsaved, poolRetireUnsavedRefusal(v.Hostname, lost).Message)
 	}
 	proc, err := ops.DeleteByID(ctx, r.d.client, v.ServiceID)
 	if err != nil {
@@ -541,7 +541,7 @@ func poolRetireVolumeMoved(v *poolRetireVolume, now ops.PoolMigrateFingerprint) 
 // rebundleVolume takes a verified bundle of the checkout from the volume's
 // own container, beside the first, and records its fingerprint as the one
 // the volume's delete is checked against; nil once both are recorded. The
-// census holds it first: git ignores an env file, so no reading shows it.
+// census holds it first, unless this call carries force.
 func (r *poolRetireRun) rebundleVolume(ctx context.Context) *mcp.CallToolResult {
 	v := r.rec.CodeVolume
 	census, held := r.readVolume(ctx)
@@ -574,7 +574,7 @@ func (r *poolRetireRun) readVolume(ctx context.Context) (*ops.PoolMigrateCensus,
 	if err != nil {
 		return nil, r.callAgain(withSSHStderr("the checkout on the code volume "+v.Hostname+" could not be read in its own container at "+ops.CodeVolumeDataRoot, err))
 	}
-	if blocking := poolRetireBlocking(census); r.unsavedHolds(blocking) {
+	if blocking := poolRetireBlocking(census); len(blocking) > 0 && !r.force {
 		return nil, r.volumeHeld(poolRetireRefuseUnsaved, poolRetireUnsavedRefusal(v.Hostname, blocking).Message)
 	}
 	return census, nil
