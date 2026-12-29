@@ -40,7 +40,8 @@ import (
 // the record against the dev's state by id: live, DELETING or gone. A resume
 // does the phase it reads again, so a record at bundled — which holds no
 // bundle when the bundle was cut short — takes a new one, and nothing is
-// deleted on a resume whose record holds no verified bundle. A
+// deleted on a resume whose record holds no verified bundle: a variant-B
+// pair's code volume is bundled again right before its own delete. A
 // variant-B pair's retire deletes every dev service at deleting and its code
 // volume last, at deleting-volume (workflow_pool_migrate_retire_volume.go).
 
@@ -242,9 +243,10 @@ func poolRetireGaps() []string {
 func (rec *poolRetireRecord) view() *poolRetireView {
 	v := &poolRetireView{
 		Phase: rec.Phase, DevServiceID: rec.DevServiceID, Forced: rec.Forced,
-		Restore: rec.Restore, KeptInBundle: rec.KeptInBundle, NotKept: rec.NotKept, AbortReason: rec.AbortReason,
+		KeptInBundle: rec.KeptInBundle, NotKept: rec.NotKept, AbortReason: rec.AbortReason,
 	}
-	if b := rec.Bundle; b != nil {
+	if b := rec.Bundle; b != nil && !rec.firstBundleLost() {
+		v.Restore = rec.Restore
 		bv := &poolRetireBundleView{Path: b.Path, SHA256: b.SHA256, Bytes: b.Bytes, Refs: b.Refs, Stashes: b.Stashes, ReflogTips: b.ReflogTips}
 		for _, t := range b.Trees {
 			bv.Trees = append(bv.Trees, t.Path)
@@ -266,6 +268,18 @@ func (rec *poolRetireRecord) holdsBundle() bool {
 	if rec.CodeVolume != nil && rec.CodeVolume.Bundle != nil {
 		b = rec.CodeVolume.Bundle
 	}
+	return poolRetireBundleWhole(b)
+}
+
+// firstBundleLost reports that the code volume's own bundle is the only one
+// left to restore from.
+func (rec *poolRetireRecord) firstBundleLost() bool {
+	return rec.CodeVolume != nil && rec.CodeVolume.Bundle != nil && !poolRetireBundleWhole(rec.Bundle)
+}
+
+// poolRetireBundleWhole reports whether b's file is on this container with the
+// bytes that were verified.
+func poolRetireBundleWhole(b *ops.PoolMigrateBundle) bool {
 	if b == nil {
 		return false
 	}
@@ -1305,6 +1319,14 @@ type poolRetireRun struct {
 	unmounted []string
 }
 
+// unsavedHolds reports whether unsaved work the census names holds the bundle:
+// a first bundle goes by an earlier call's force too, one taken again by this
+// call's alone, since work may be new since the person agreed.
+func (r *poolRetireRun) unsavedHolds(blocking []string) bool {
+	agreed := r.forceNow || (r.force && r.rec.Bundle == nil)
+	return len(blocking) > 0 && !agreed
+}
+
 func (r *poolRetireRun) move() workflow.PoolPairMove {
 	return workflow.PoolPairMove{Dev: r.rec.Dev, Pool: r.rec.Pool, PoolServiceID: r.rec.PoolServiceID, PoolSetup: r.rec.PoolSetup}
 }
@@ -1420,7 +1442,7 @@ func (r *poolRetireRun) bundle(ctx context.Context) *mcp.CallToolResult {
 	if crew := poolMigrateCrewHandles(census, root); len(crew) > 0 {
 		return r.abort(ctx, poolMigrateRefuseCrewWorktrees, fmt.Sprintf("%s holds crew worktrees now (%s); crew lanes stay on a plain dev service.", dev, strings.Join(crew, ", ")))
 	}
-	if blocking := poolRetireBlocking(census); len(blocking) > 0 && !r.force {
+	if blocking := poolRetireBlocking(census); r.unsavedHolds(blocking) {
 		return r.abort(ctx, poolRetireRefuseUnsaved, poolRetireUnsavedRefusal(dev, blocking).Message)
 	}
 	var volumeReading *ops.PoolMigrateFingerprint
@@ -1792,14 +1814,16 @@ func poolRetireBundleName(rec *poolRetireRecord) string {
 }
 
 // poolRetireRestoreFrom names the bundle a retired answer restores from: the
-// one holding the newest state of the repository. A retire forced past a code
-// volume whose checkout moved after the first bundle took a second one from
-// the volume itself, which holds the late writes; the first is named as the
-// older, so following the sentence never restores the older checkout.
+// one holding the newest state of the repository. The one taken from the code
+// volume itself is newer than the first, which is named as the older while its
+// file is whole.
 func poolRetireRestoreFrom(rec *poolRetireRecord) string {
 	if v := rec.CodeVolume; v != nil && v.Bundle != nil {
-		return fmt.Sprintf("The newer bundle of its repository is %s, taken from the code volume %s itself after its checkout moved, so it holds the late writes; retire.codeVolume.restore puts it back. The older one, %s, was taken before the dev services went and lacks them (retire.restore).",
-			v.Bundle.Path, v.Hostname, poolRetireBundleName(rec))
+		newest := fmt.Sprintf("The newest bundle of its repository is %s, taken from the code volume %s itself; retire.codeVolume.restore puts it back.", v.Bundle.Path, v.Hostname)
+		if rec.firstBundleLost() {
+			return newest
+		}
+		return newest + fmt.Sprintf(" The older one, %s, was taken before the dev services went (retire.restore).", poolRetireBundleName(rec))
 	}
 	return fmt.Sprintf("The bundle of its repository is %s; retire.restore puts it back.", poolRetireBundleName(rec))
 }

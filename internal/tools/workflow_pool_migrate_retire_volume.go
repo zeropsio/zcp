@@ -444,8 +444,9 @@ func (r *poolRetireRun) devsGone(ctx context.Context) *mcp.CallToolResult {
 // service still mounts the volume. Right before the delete it re-reads the
 // checkout in the volume's own container: one that moved since the bundle is
 // deleted only once this call carries force. A moved checkout, and one whose
-// recorded bundle is not whole on this container, is bundled again first, and
-// deleted only if a reading after that bundle agrees with it.
+// recorded bundle is not whole on this container, is bundled again first
+// (rebundleVolume), and deleted only if a reading after that bundle agrees
+// with it.
 func (r *poolRetireRun) deleteVolume(ctx context.Context) *mcp.CallToolResult {
 	v := r.rec.CodeVolume
 	state, err := poolRetireDevState(ctx, r.d.client, v.ServiceID)
@@ -539,9 +540,14 @@ func poolRetireVolumeMoved(v *poolRetireVolume, now ops.PoolMigrateFingerprint) 
 
 // rebundleVolume takes a verified bundle of the checkout from the volume's
 // own container, beside the first, and records its fingerprint as the one
-// the volume's delete is checked against; nil once both are recorded.
+// the volume's delete is checked against; nil once both are recorded. The
+// census holds it first: git ignores an env file, so no reading shows it.
 func (r *poolRetireRun) rebundleVolume(ctx context.Context) *mcp.CallToolResult {
 	v := r.rec.CodeVolume
+	census, held := r.readVolume(ctx)
+	if held != nil {
+		return held
+	}
 	b, err := ops.BuildPoolMigrateBundle(ctx, r.d.ssh, ops.PoolMigrateBundleInput{
 		Dev: v.Hostname, Root: ops.CodeVolumeDataRoot, WorkDir: r.workDir(),
 		Path: filepath.Join(r.d.stateDir, "migrate", r.rec.Dev+poolRetireVolumeBundleSuffix),
@@ -553,10 +559,32 @@ func (r *poolRetireRun) rebundleVolume(ctx context.Context) *mcp.CallToolResult 
 	v.Bundle = b
 	v.Restore = ops.PoolMigrateRestoreSteps(b, r.rec.Origin)
 	v.Fingerprint = &b.Fingerprint
+	r.volumeCensus(census, b)
 	if err := savePoolRetireRecord(r.d.stateDir, r.rec); err != nil {
 		return r.saveFailed(err)
 	}
 	return nil
+}
+
+// readVolume reads the checkout's census in the volume's own container; the
+// result is nil unless the census failed or its unsaved work holds the bundle.
+func (r *poolRetireRun) readVolume(ctx context.Context) (*ops.PoolMigrateCensus, *mcp.CallToolResult) {
+	v := r.rec.CodeVolume
+	census, err := ops.ReadPoolMigrateCensus(ctx, r.d.ssh, v.Hostname, ops.CodeVolumeDataRoot)
+	if err != nil {
+		return nil, r.callAgain(withSSHStderr("the checkout on the code volume "+v.Hostname+" could not be read in its own container at "+ops.CodeVolumeDataRoot, err))
+	}
+	if blocking := poolRetireBlocking(census); r.unsavedHolds(blocking) {
+		return nil, r.volumeHeld(poolRetireRefuseUnsaved, poolRetireUnsavedRefusal(v.Hostname, blocking).Message)
+	}
+	return census, nil
+}
+
+// volumeCensus records what b, taken from the code volume, keeps and does not.
+func (r *poolRetireRun) volumeCensus(census *ops.PoolMigrateCensus, b *ops.PoolMigrateBundle) {
+	r.rec.KeptInBundle = poolRetireKeptInBundle(census)
+	r.rec.NotKept = append(poolRetireNotKept(r.rec.Dev, r.rec.root(), census, b), poolRetireCodeVolumeNotKept(r.rec.DevServices, r.rec.volumeName())...)
+	r.rec.Forced = r.rec.Forced || (r.force && len(poolRetireBlocking(census)) > 0)
 }
 
 // bundleFromVolume takes the retire's bundle from the volume's own container
@@ -566,12 +594,9 @@ func (r *poolRetireRun) rebundleVolume(ctx context.Context) *mcp.CallToolResult 
 // fingerprint is the one the volume's delete is checked against.
 func (r *poolRetireRun) bundleFromVolume(ctx context.Context) *mcp.CallToolResult {
 	v := r.rec.CodeVolume
-	census, err := ops.ReadPoolMigrateCensus(ctx, r.d.ssh, v.Hostname, ops.CodeVolumeDataRoot)
-	if err != nil {
-		return r.callAgain(withSSHStderr("the checkout on the code volume "+v.Hostname+" could not be read in its own container at "+ops.CodeVolumeDataRoot, err))
-	}
-	if blocking := poolRetireBlocking(census); len(blocking) > 0 && !r.force {
-		return r.volumeHeld(poolRetireRefuseUnsaved, poolRetireUnsavedRefusal(v.Hostname, blocking).Message)
+	census, held := r.readVolume(ctx)
+	if held != nil {
+		return held
 	}
 	b, err := ops.BuildPoolMigrateBundle(ctx, r.d.ssh, ops.PoolMigrateBundleInput{
 		Dev: v.Hostname, Root: ops.CodeVolumeDataRoot, WorkDir: r.workDir(), Path: poolRetireBundlePath(r.d.stateDir, r.rec.Dev),
@@ -582,9 +607,7 @@ func (r *poolRetireRun) bundleFromVolume(ctx context.Context) *mcp.CallToolResul
 	}
 	r.rec.Bundle = b
 	r.rec.Restore = ops.PoolMigrateRestoreSteps(b, r.rec.Origin)
-	r.rec.KeptInBundle = poolRetireKeptInBundle(census)
-	r.rec.NotKept = append(poolRetireNotKept(r.rec.Dev, r.rec.root(), census, b), poolRetireCodeVolumeNotKept(r.rec.DevServices, v.Hostname)...)
-	r.rec.Forced = r.rec.Forced || (r.force && len(poolRetireBlocking(census)) > 0)
+	r.volumeCensus(census, b)
 	v.Fingerprint = &b.Fingerprint
 	if err := savePoolRetireRecord(r.d.stateDir, r.rec); err != nil {
 		return r.saveFailed(err)

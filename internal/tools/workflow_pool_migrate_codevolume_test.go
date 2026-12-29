@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -901,18 +902,21 @@ func TestPoolMigrateEnv_VariantB_EveryPartsPoolGetsThePairsGitToken(t *testing.T
 
 // TestPoolRetireRecordAnswer_Retired_NamesTheBundleToRestoreFrom: the retired
 // answer names the bundle holding the newest state of the repository as the
-// one to restore from. A retire forced past a code volume whose checkout moved
-// after the first bundle took a second one from the volume itself: that one
-// holds the late writes, so the answer names it with retire.codeVolume.restore
-// and the first as the older; an agent following the sentence never restores
-// the older checkout.
+// one to restore from. One taken from the code volume itself is newer than the
+// first, which the answer names as the older only while its file is whole.
 func TestPoolRetireRecordAnswer_Retired_NamesTheBundleToRestoreFrom(t *testing.T) {
 	t.Parallel()
-	first := &ops.PoolMigrateBundle{Path: "/state/migrate/appdev.bundle"}
+	const sum = "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae" // sha256 of "foo"
+	first := &ops.PoolMigrateBundle{Path: filepath.Join(t.TempDir(), "appdev.bundle"), SHA256: sum, Bytes: 3}
+	if err := os.WriteFile(first.Path, []byte("foo"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gone := &ops.PoolMigrateBundle{Path: "/state/migrate/gone.bundle", SHA256: sum, Bytes: 3}
 	volume := &ops.PoolMigrateBundle{Path: "/state/migrate/appdev.volume.bundle"}
 	tests := []struct {
 		name    string
 		volume  *poolRetireVolume
+		first   *ops.PoolMigrateBundle
 		want    []string
 		notWant []string
 	}{
@@ -926,8 +930,15 @@ func TestPoolRetireRecordAnswer_Retired_NamesTheBundleToRestoreFrom(t *testing.T
 		{
 			name:    "a code volume forced past its moved checkout",
 			volume:  &poolRetireVolume{Hostname: "vol", ServiceID: "svc-vol", MountPath: variantBMount, Bundle: volume, Restore: []string{"git init -q ."}},
-			want:    []string{volume.Path, "retire.codeVolume.restore", "newer", first.Path, "older"},
-			notWant: []string{"The bundle of its repository is " + first.Path + "; retire.restore puts it back"},
+			want:    []string{volume.Path, "retire.codeVolume.restore", "newest", first.Path, "older"},
+			notWant: []string{"The bundle of its repository is " + first.Path + "; retire.restore puts it back", "moved"},
+		},
+		{
+			name:    "a code volume whose first bundle is gone",
+			volume:  &poolRetireVolume{Hostname: "vol", ServiceID: "svc-vol", MountPath: variantBMount, Bundle: volume, Restore: []string{"git init -q ."}},
+			first:   gone,
+			want:    []string{volume.Path, "retire.codeVolume.restore"},
+			notWant: []string{gone.Path, "retire.restore", "moved"},
 		},
 	}
 	for _, tt := range tests {
@@ -939,12 +950,15 @@ func TestPoolRetireRecordAnswer_Retired_NamesTheBundleToRestoreFrom(t *testing.T
 					{Stage: "webstage", Pool: "webpool", PoolServiceID: "svc-webpool"},
 					{Stage: "apistage", Pool: "apipool", PoolServiceID: "svc-apipool"},
 				},
-				Phase: poolRetireRetired, Forced: tt.volume != nil && tt.volume.Bundle != nil, Bundle: first,
+				Phase: poolRetireRetired, Forced: tt.volume != nil && tt.volume.Bundle != nil, Bundle: cmp.Or(tt.first, first),
 				Restore: []string{"git init -q ."},
 			}
 			if tt.volume != nil {
 				rec.DevServices = []poolRetireService{{Hostname: "apidev", ServiceID: "svc-api"}}
 				rec.CodeVolume = tt.volume
+			}
+			if view := rec.view(); (view.Bundle == nil) != (tt.first != nil) || (view.Restore == nil) != (tt.first != nil) {
+				t.Errorf("view offers the first bundle %+v with %q", view.Bundle, view.Restore)
 			}
 			msg := poolRetireRecordAnswer(poolMigrateResponse{}, rec).NextUnavailable
 			for _, w := range tt.want {

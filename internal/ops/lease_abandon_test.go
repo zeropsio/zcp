@@ -101,3 +101,38 @@ func TestAbandonLease_MessageAndSuggestionSayWhereTheContainerWent(t *testing.T)
 		})
 	}
 }
+
+// LP-HANDEDBACK: a checkout that fails and hands its container back, but
+// cannot save the lease's end, never advises a forced release: another
+// conversation may hold the alias by then.
+// witness: internal/ops/lease_checkout.go | case errors.As(err, &stays): → case false:
+func TestAbandonLease_LPHandedBack_AnUnsavedEndNeedsNoForce(t *testing.T) {
+	t.Parallel()
+	fx := newLeaseFixture(t)
+	fx.swarm.acquired = acquiredAs(3)
+	out := "fatal: repository 'https://github.com/acme/app/' not found"
+	fx.deps.SSH = &leaseSSH{fn: func(string, string) ([]byte, error) {
+		// A file at the folder's name refuses every write into it.
+		if err := os.WriteFile(endedLeaseDir(fx.stateDir), nil, 0o600); err != nil {
+			t.Error(err)
+		}
+		return []byte(out), sshFailure(out, exitError(t, 128))
+	}}
+
+	_, err := LeaseAcquire(context.Background(), fx.deps, testPoolHost, testRepo, "feature")
+
+	var pe *platform.PlatformError
+	if !errors.As(err, &pe) {
+		t.Fatalf("err = %v, want the checkout's refusal", err)
+	}
+	said := pe.Message + " / " + pe.Suggestion
+	if strings.Contains(said, "force=true") || strings.Contains(said, "stays reserved") {
+		t.Errorf("the refusal %q speaks of a container still held", said)
+	}
+	if want := "zerops_lease action=release lease=devpool-3 branch=feature"; !strings.Contains(pe.Suggestion, want) {
+		t.Errorf("suggestion %q lacks %q", pe.Suggestion, want)
+	}
+	if _, held, err := readLeaseRecord(fx.stateDir, "devpool-3"); !held || err != nil {
+		t.Errorf("record held = %v (%v), want it kept", held, err)
+	}
+}

@@ -1741,13 +1741,14 @@ func dropLeaseRecord(stateDir string, rec leaseRecord, state, note string) (Leas
 	v := rec.view(state)
 	unlock, err := lockLeaseRecord(stateDir, rec.alias())
 	if err != nil {
-		return LeaseView{}, fmt.Errorf("drop lease record %s: %w", rec.alias(), err)
+		return LeaseView{}, &recordStaysError{rec: rec, state: state, err: err}
 	}
 	defer unlock()
+	ended, remembered := endedOnce(stateDir, rec)
 	if kept := keptRecordNote(stateDir, rec); kept != "" {
 		// A late release of rec spares the alias's next lease only if rec's
 		// end is remembered.
-		if next, held, err := readLeaseRecord(stateDir, rec.alias()); err == nil && held && next.AcquiredAt != rec.AcquiredAt {
+		if next, held, err := readLeaseRecord(stateDir, rec.alias()); err == nil && held && next.AcquiredAt != rec.AcquiredAt && !remembered {
 			if err := keepEndedLease(stateDir, rec, state); err != nil {
 				kept += fmt.Sprintf("; that the earlier lease ended could not be saved (%v), so release the alias only with its branch", err)
 			}
@@ -1759,19 +1760,38 @@ func dropLeaseRecord(stateDir string, rec leaseRecord, state, note string) (Leas
 	// again, never an alias whose earlier lease nobody remembers.
 	// A lease already remembered as ended is one whose drop was cut short: it
 	// did not end outside zcp.
-	if ended, ok := endedOnce(stateDir, rec); ok && state == LeaseStateLost {
+	if remembered && state == LeaseStateLost {
 		v = rec.view(ended.State)
 		note = ended.words()
 	} else if err := keepEndedLease(stateDir, rec, state); err != nil {
-		return LeaseView{}, fmt.Errorf("the end of %s (%s) could not be saved, so its lease record stays; release it again: %w", rec.alias(), state, err)
+		return LeaseView{}, &recordStaysError{rec: rec, state: state, err: fmt.Errorf("its end could not be saved: %w", err)}
 	}
 	path := filepath.Join(leaseDir(stateDir), rec.alias()+".json")
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return LeaseView{}, fmt.Errorf("remove lease record %s: %w", rec.alias(), err)
+		return LeaseView{}, &recordStaysError{rec: rec, state: state, err: err}
 	}
 	publishMateLeases(stateDir, "release")
 	v.Note = note
 	return v, nil
+}
+
+// recordStaysError is a lease that holds its container no more, whose record
+// could not be dropped. Another lease may take its alias meanwhile, so the call
+// that drops the record names the branch and never forces.
+type recordStaysError struct {
+	rec   leaseRecord
+	state string
+	err   error
+}
+
+func (e *recordStaysError) Error() string {
+	return fmt.Sprintf("the container is no longer this lease's (%s), but the record of %s stays: %v. Drop it with %s", e.state, e.rec.alias(), e.err, e.call())
+}
+
+func (e *recordStaysError) Unwrap() error { return e.err }
+
+func (e *recordStaysError) call() string {
+	return leaseReleaseCallOf(e.rec.alias(), recordBranch(e.rec))
 }
 
 // recordDroppedTail ends a view's note on a dropped record.

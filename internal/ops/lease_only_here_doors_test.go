@@ -47,6 +47,7 @@ func ordinaryCopy(t *testing.T, at string) {
 	putIn(t, at, ".yarn/install-state.gz", "x")
 	putIn(t, at, ".tanstack/tmp/routes.ts", "x")
 	putIn(t, at, ".tanstack/start/build/client-dist/index.js", "x")
+	putIn(t, at, "my app/.tanstack/tmp/routes.ts", "x")
 	madeHooks(t, at)
 	putIn(t, at, "public/hot", "x")
 	gitIn(t, at, "update-index", "--skip-worktree", "app.txt")
@@ -88,6 +89,7 @@ func ordinaryCopy(t *testing.T, at string) {
 // witness: internal/ops/lease_only_here.go | */.tanstack | */.tanstack/start | */.vite-hooks/_) → */.vite-hooks/_)
 // witness: internal/ops/lease_only_here.go | [ "$(cat "$at" 2>/dev/null)" != "$hook" ] || exit 0 → exit 0
 // witness: internal/ops/lease_only_here.go | [ "$(cat "$at" 2>/dev/null)" != '*' ] || exit 0 → :
+// witness: internal/ops/lease_only_here.go | entry=${entry#?} entry=${entry%?} → :
 func TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout(t *testing.T) {
 	t.Setenv("APP_DB_PASSWORD", "generated-by-zerops")
 	for _, tt := range []struct {

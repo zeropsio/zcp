@@ -172,7 +172,9 @@ inside() {
 	exit 0
 }
 own() (
-	at=$tree/${1%/}
+	entry=$1
+	case "$entry" in *\\*) ;; '"'*'"') entry=${entry#?} entry=${entry%?};; esac
+	at=$tree/${entry%/}
 	case "$nl$worktrees$nl" in
 		*"$nl$at$nl"*)
 			[ "$(GIT_OPTIONAL_LOCKS=0 git -C "$at" rev-parse --path-format=absolute --show-toplevel --git-common-dir)" != "$at$nl$common" ] || exit 0;;

@@ -995,11 +995,15 @@ const leaseGoneNext = "This lease is gone; acquire again for another"
 
 // handBackOutcome says where a failed checkout's container went — released,
 // deleted because it could not be reset, removed or kept warm (DP-27), gone
-// already, or still reserved —
+// already, gone with its record left behind, or still reserved —
 // once for the message (what) and once as what to do (next), so the two never
 // disagree.
 func handBackOutcome(alias string, view LeaseView, err error) (what, next string) {
+	var stays *recordStaysError
 	switch {
+	case errors.As(err, &stays):
+		return fmt.Sprintf("the container is no longer this lease's (%s), but the record of %s stays: %v", stays.state, alias, stays.err),
+			"Drop the record before acquiring again: " + stays.call()
 	case err != nil:
 		return fmt.Sprintf("handing the container back failed (%v), so %s stays reserved and its record is kept", err, alias),
 			fmt.Sprintf("Release it before acquiring again: zerops_lease action=release lease=%s force=true", alias)

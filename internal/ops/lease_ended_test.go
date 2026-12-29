@@ -90,7 +90,7 @@ func TestLeaseRelease_LPReleasedAgain_IsDone(t *testing.T) {
 
 // LP-ENDKEPT: a lease released before its record's removal was cut short is
 // later told as released, by the drop that removes the record too.
-// witness: internal/ops/lease.go | ok && state == LeaseStateLost { → ok && false {
+// witness: internal/ops/lease.go | if remembered && state == LeaseStateLost { → if remembered && false {
 func TestLeaseDrop_LPEndkept_ACutReleaseStaysARelease(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
@@ -185,7 +185,7 @@ func TestLeaseDrop_LPEndUnsaved_AnUnsavedEndKeepsTheRecord(t *testing.T) {
 
 // LP-ENDALIAS: a lease whose alias another lease holds by the time its drop
 // comes is remembered as ended, and the other lease's record stays.
-// witness: internal/ops/lease.go | err == nil && held && next.AcquiredAt != rec.AcquiredAt { → err == nil && held && next.AcquiredAt == "" {
+// witness: internal/ops/lease.go | held && next.AcquiredAt != rec.AcquiredAt && → held && next.AcquiredAt == "" &&
 func TestLeaseDrop_LPEndAlias_AnAliasGivenOutAgainRemembersTheFirst(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
@@ -207,6 +207,28 @@ func TestLeaseDrop_LPEndAlias_AnAliasGivenOutAgainRemembersTheFirst(t *testing.T
 	}
 	if err := (LeaseReleaseBy{AcquiredAt: next.AcquiredAt}).refuse(stateDir, next, false); err != nil {
 		t.Errorf("a release by the session that took it = %v, want it let through", err)
+	}
+}
+
+// LP-ENDONCE: a second drop of a lease remembered as ended adds no other end,
+// also once another lease has its alias.
+// witness: internal/ops/lease.go | held && next.AcquiredAt != rec.AcquiredAt && !remembered { → held && next.AcquiredAt != rec.AcquiredAt {
+func TestLeaseDrop_LPEndOnce_OneEndPerLease(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	first := leaseRecord{PoolHostname: "devpool", StableNumber: 3, ContainerHostname: "node-id-3.runtime.devpool.zerops", Lease: "first", Branch: "feature", AcquiredAt: "2026-12-01T10:00:00Z"}
+	next := first
+	next.Lease, next.Branch, next.AcquiredAt = "next", "other", "2026-12-01T10:00:05Z"
+	if err := writeLeaseRecord(stateDir, next); err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []string{LeaseStateReleased, LeaseStateLost} {
+		if _, err := dropLeaseRecord(stateDir, first, state, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ends := readEndedLeases(stateDir); len(ends) != 1 || ends[0].State != LeaseStateReleased {
+		t.Errorf("ends = %+v, want the release alone", ends)
 	}
 }
 
