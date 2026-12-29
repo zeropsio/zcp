@@ -5741,8 +5741,9 @@ started for one. The receiving Mate records the message durably and reports `mes
 it as the next run of its one conversation (never steered into a run already going), attributed to
 the sending Mate and never to the person, spending its own agent login only when that login's
 signer is the owner, and reports `message-ended` with `answered`, `failed`, `stopped` or
-`declined`, and for an ask the run's last answer (at most 8000 characters), with the kept pictures
-(`shot-N`, *A change's pictures*) its words show uploaded and named in `pictures`; the receiving
+`declined`, and for an ask the run's last answer (at most 8000 characters), with every picture its
+words show that the answer kept uploaded and named in `pictures`, at most 8: zcp's (`shot-N`,
+*A change's pictures*) as they are, any other as a re-encoded copy; the receiving
 Mate reads each once, before `message-taken`, and its agent gets them as a person's attached
 pictures (zeropsio/mate-hq:spec/mate-link.md, _Mate messages_, Pictures). HQ answers
 `message-ack`, and the Mate repeats every unacknowledged `message-ended` on each new link. From an
