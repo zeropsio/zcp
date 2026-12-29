@@ -225,7 +225,7 @@ func TestPoolRetire_PRNewForce_ANewBundleAsksForNewWork(t *testing.T) {
 		t.Helper()
 		stateDir := r.f.stateDir
 		addEnvFile(r)
-		r.ssh.output = strings.Replace(r.ssh.output, "zcp-census-end\n", "S stash@{0}\t4444444444444444444444444444444444444444\tOn main: wip\nzcp-census-end\n", 1)
+		r.ssh.output = strings.Replace(r.ssh.output, "zcp-census-only-here\n", "S stash@{0}\t4444444444444444444444444444444444444444\tOn main: wip\nzcp-census-only-here\n", 1)
 		rec := retireRecordOf(t, stateDir)
 		rec.Forced = forced
 		if err := savePoolRetireRecord(stateDir, rec); err != nil {
