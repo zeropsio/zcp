@@ -69,9 +69,10 @@ func deletedAfterDeath(t *testing.T, listed platform.ServiceStack) (answer strin
 	if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{Hostname: "api", Mode: topology.PlanModeSimple, BootstrappedAt: "2026-01-01"}); err != nil {
 		t.Fatal(err)
 	}
-	process.Status = platform.ProcessStatusFinished
-	next := platform.NewMock().WithPushes(make(chan struct{})).WithServices([]platform.ServiceStack{listed}).WithProcess(&process)
-	client.WithProcess(&process) // the first call ends too, in its own directory
+	finished := process // the first call's poll still reads process
+	finished.Status = platform.ProcessStatusFinished
+	next := platform.NewMock().WithPushes(make(chan struct{})).WithServices([]platform.ServiceStack{listed}).WithProcess(&finished)
+	client.WithProcess(&finished) // the first call ends too, in its own directory
 	answer = getTextContent(t, callTool(t, keptServer(next, stateDir), "zerops_process", map[string]any{"action": "wait", "processIds": []string{process.ID}}))
 	if left := keptRecords(t, stateDir); len(left) != 0 {
 		t.Errorf("the finished call is still kept: %v", left)

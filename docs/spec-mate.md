@@ -2855,7 +2855,7 @@ three causes and for nothing else:
 | Row | Wait | Tries | Ends |
 | --- | --- | --- | --- |
 | W2 | Zerops or a part's service does not answer, or Zerops itself failed a candidate's build | 10 s, 20 s and 40 s, then every minute for five minutes | unavailable |
-| W3 | HQ does not answer | its own, at the same times; the end of a taken build then goes on every minute | a read or a progress report gives up, unavailable unless a part failed or every part passed; an end stops when HQ answers or its state shows the build ended |
+| W3 | HQ does not answer, or refuses this zcp's version (`mate_needs_update`) | its own, at the same times; the end of a taken build then goes on every minute | a read or a progress report gives up, unavailable unless a part failed or every part passed; an end stops when HQ answers or its state shows the build ended |
 | W4 | HQ did not answer a sent Take | its own, at the same times | the run says so, and each wake sends the Take once more while HQ's state shows the build queued; HQ's refusal of it ends the sending |
 
 The end a run saw is kept in zcp's state before it is sent and stays the same until HQ answers it: a
@@ -2894,8 +2894,8 @@ Each part's result names its preview service, the commit it was built from and t
 repository it ran against once submitted, and its public address once it serves one; its probe is
 the private request. A passing Accept or Rebuild deletes the change's preview services of parts it did not take
 (the part set shrank). A build of any outcome deletes the previews that another application's change of its
-number left. A pass whose last report HQ did not take through every try deletes nothing: the next passing
-build, the Merge or the Drop does. The snapshot carries service identities and an opaque vault digest. Zerops
+number left. A build whose last report HQ did not take through every try deletes nothing: the next passing
+build, the Merge or the Drop deletes the parts it did not take, the preview pass the other application's. The snapshot carries service identities and an opaque vault digest. Zerops
 owns the active app versions. HQ owns the Preview build wire and its refusals in
 `zeropsio/mate-hq:spec/protocol.md` (Preview builds).
 
