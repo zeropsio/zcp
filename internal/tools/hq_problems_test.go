@@ -183,3 +183,18 @@ func TestHQProblems_HFOwnChange_AnotherChangesAuthorIsNotTheMate(t *testing.T) {
 		}
 	}
 }
+
+// witness: internal/tools/hq_change_status.go | changes, _ = state.ChangesRead() → changes, _ = state.Changes("")
+func TestHQProblems_HFUnread_AnUnreadChangeHidesNoOther(t *testing.T) {
+	// non-parallel: lab setup uses process-wide test credentials.
+	lab := newHQLab(t)
+	finding := func(what string) string {
+		return `{"code":"c","what":"` + what + `","where":{"appId":"app-1","change":8},"rule":{"source":"hq"},"next":{"actor":"author","action":"Push it."}}`
+	}
+	text := problemToolResult(t, lab, `{"changes":[{"number":8,"repos":[{"repo":"group","head":"head-8"}],"state":"open","problems":[`+finding("On the change")+`],"recipeValidation":{"head":"head-8","state":"invalid","problems":[`+finding("In its recipe")+`]}},{"number":9,"repos":"unreadable","state":"open"}],"problems":[`+finding("In the application")+`]}`, false)
+	for _, want := range []string{"In the application. You: Push it.", "On the change. You: Push it.", "In its recipe. You: Push it."} {
+		if !strings.Contains(text, want) {
+			t.Errorf("ASSERTION: status says %q beside a change it cannot read, got:\n%s", want, text)
+		}
+	}
+}

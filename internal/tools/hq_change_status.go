@@ -224,12 +224,12 @@ func withAsks(standing string, asks []string) string {
 // The same finding can occur at app, change and validation level; render an
 // identical finding once, without choosing a verdict or dropping distinct ones.
 // Findings that wait for this Mate come first, each group in HQ's order.
-// The error is HQ's findings unread; changes unread add none of theirs, and
-// their read error is the caller's to say (MateRead.ChangeReadError).
+// The error is HQ's findings unread; a change unread adds none of its
+// own, and its read error is the caller's to say (MateRead.ChangeReadError).
 func hqStateProblems(read hq.MateRead) ([]workflow.HQProblem, error) {
-	changes, changesErr := read.Changes("")
-	if changesErr != nil {
-		changes = nil
+	var changes []hq.MateChange
+	if state, err := read.State(); err == nil {
+		changes, _ = state.ChangesRead()
 	}
 	var mine, others []workflow.HQProblem
 	add := func(findings []hq.Problem) {

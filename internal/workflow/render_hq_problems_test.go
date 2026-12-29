@@ -31,10 +31,14 @@ func TestRenderHQProblems_HPTurn_EachActorsTurnIsSaid(t *testing.T) {
 		{"none", false, hq.ProblemWhere{AppID: "app-1", Environment: "Stage"}, "- On Stage: It broke."},
 		{"none", false, hq.ProblemWhere{AppID: "app-1", Service: "api"}, "- On api: It broke."},
 		{"none", false, hq.ProblemWhere{AppID: "app-1"}, "- In the application: It broke."},
+		{"none", false, hq.ProblemWhere{AppID: "app-1", Service: "api\nweb"}, "- On api web: It broke."},
 	} {
-		got := RenderHQProblems([]HQProblem{{MatesTurn: tc.mine, Problem: hq.Problem{Code: "broken", What: "It\nbroke", Where: tc.where, Next: hq.ProblemNext{Actor: tc.actor, Action: "Repair it."}}}})
+		got := RenderHQProblems([]HQProblem{{MatesTurn: tc.mine, Problem: hq.Problem{Code: "broken", What: "It\nbroke", Where: tc.where, Rule: hq.ProblemRule{InstancePath: "/services/a\nb"}, Next: hq.ProblemNext{Actor: tc.actor, Action: "Repair it."}}}})
 		if !strings.Contains(got, tc.want+" (code broken; application app-1") {
 			t.Errorf("ASSERTION: actor %q reads %q, got:\n%s", tc.actor, tc.want, got)
+		}
+		if strings.Count(got, "\n") != 4 {
+			t.Errorf("ASSERTION: a finding is one line, got:\n%s", got)
 		}
 		if strings.Contains(got, "{") {
 			t.Errorf("ASSERTION: a finding is told without JSON, got:\n%s", got)

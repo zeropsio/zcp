@@ -92,7 +92,8 @@ func RenderHQProblems(problems []HQProblem) string {
 		if handles := problemHandles(problem.Problem); handles != "" {
 			line += " (" + handles + ")"
 		}
-		b.WriteString("- " + line + "\n")
+		// HQ passes on names and paths of a file it could not accept, line breaks included.
+		b.WriteString("- " + strings.Join(strings.Fields(line), " ") + "\n")
 	}
 	b.WriteByte('\n')
 	return b.String()
