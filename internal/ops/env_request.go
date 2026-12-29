@@ -49,6 +49,8 @@ type EnvRequestResult struct {
 	// request tells a save since from an ask still open. Not on the wire.
 	HeldID      string    `json:"-"`
 	HeldChanged time.Time `json:"-"`
+	// readAt is just before the vault was read.
+	readAt time.Time
 }
 
 // envKeyPattern is a key the platform takes (alphanumerics and `_`) that a
@@ -322,6 +324,7 @@ func EnvRequest(ctx context.Context, client platform.Client, projectID string, i
 	result := &EnvRequestResult{Key: key, Label: strings.TrimSpace(label), Why: strings.TrimSpace(why), Sensitive: asked}
 	if in.Project {
 		result.Scope = EnvRequestScopeShared
+		result.readAt = time.Now()
 		envs, err := client.GetProjectEnv(ctx, projectID)
 		if err != nil {
 			return nil, fmt.Errorf("read the Shared vault: %w", err)
@@ -334,6 +337,7 @@ func EnvRequest(ctx context.Context, client platform.Client, projectID string, i
 		}
 		result.Scope = EnvRequestScopeService
 		result.ServiceHostname = svc.Name
+		result.readAt = time.Now()
 		envs, err := client.GetServiceEnv(ctx, svc.ID)
 		if err != nil {
 			return nil, fmt.Errorf("read %s's vault: %w", svc.Name, err)

@@ -106,6 +106,48 @@ func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
 	}
 }
 
+// askedAnewAfter lets another process ask anew once the vault was read.
+type askedAnewAfter struct {
+	platform.Client
+	ask func()
+}
+
+func (c askedAnewAfter) GetProjectEnv(ctx context.Context, projectID string) ([]platform.ProjectEnvVar, error) {
+	envs, err := c.Client.GetProjectEnv(ctx, projectID)
+	c.ask()
+	return envs, err
+}
+
+// witness: internal/ops/vault_ask.go | !a.AskedAt.Before(req.readAt) → false
+func TestAskHeld_ASKNEWER_AnOlderReadingOfTheVaultAnswersNoNewerAsk(t *testing.T) {
+	t.Parallel()
+	const key = "KIOSK_GOOGLE_CLIENT_ID"
+	for name, sees := range map[string]func(client platform.Client, dir string){
+		"the agent's repeat": func(client platform.Client, dir string) {
+			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+			RegisterEnv(srv, client, "P_MATE", "", WithVaultAsks(dir))
+			callTool(t, srv, "zerops_env", kioskRequest(nil))
+		},
+		"the card's question": func(client platform.Client, dir string) {
+			got, err := AskHeld(t.Context(), AskDeps{Client: client, RT: runtime.Info{ProjectID: "P_MATE"}, StateDir: dir}, AskedValue{Key: key, Replace: true})
+			if err != nil || got.Held {
+				t.Errorf("the card reads %+v, %v; want it open", got, err)
+			}
+		},
+	} {
+		dir := t.TempDir()
+		saved := &ops.EnvRequestResult{Key: key, Scope: ops.EnvRequestScopeShared, AlreadySet: true, HeldID: "p-saved-since", HeldChanged: kioskChangedAt.Add(time.Hour)}
+		sees(askedAnewAfter{kioskMock(), func() {
+			if _, _, err := ops.ClaimVaultAsk(dir, saved, ops.NewVaultAsk(saved, time.Now())); err != nil {
+				t.Error(err)
+			}
+		}}, dir)
+		if ask, found, err := ops.ReadVaultAsk(dir, saved); err != nil || !found || !ask.AnsweredAt.IsZero() {
+			t.Errorf("after %s the newer ask is %+v, %t, %v; want it open", name, ask, found, err)
+		}
+	}
+}
+
 // witness: internal/ops/vault_ask.go | || ask.AskedAt.Truncate(time.Millisecond).After(opened) { → {
 // witness: internal/ops/vault_ask.go | ask.AskedAt.Truncate(time.Millisecond).After(opened) → ask.AskedAt.After(opened)
 // witness: internal/tools/env_request.go | if declined { → if false {

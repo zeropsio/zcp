@@ -58,7 +58,8 @@ func (a VaultAsk) AnsweredBy(req *EnvRequestResult) bool {
 	if !a.AnsweredAt.IsZero() {
 		return true
 	}
-	if req.HeldID == "" {
+	// A vault read before the ask was made shows an older value, which may be another row.
+	if req.HeldID == "" || !a.AskedAt.Before(req.readAt) {
 		return false
 	}
 	return a.HeldID == "" || req.HeldID != a.HeldID || req.HeldChanged.After(a.HeldChanged)

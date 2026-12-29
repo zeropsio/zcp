@@ -95,6 +95,7 @@ func TestEnvRequest_Answers(t *testing.T) {
 			if err != nil {
 				t.Fatalf("EnvRequest: %v", err)
 			}
+			got.readAt = time.Time{}
 			if *got != tt.want {
 				t.Errorf("got %+v, want %+v", *got, tt.want)
 			}
@@ -323,6 +324,7 @@ func TestEnvRequest_Replace(t *testing.T) {
 			if err != nil {
 				t.Fatalf("EnvRequest: %v", err)
 			}
+			got.readAt = time.Time{}
 			if *got != tt.want {
 				t.Errorf("got %+v\nwant %+v", *got, tt.want)
 			}
