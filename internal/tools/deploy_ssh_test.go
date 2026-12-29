@@ -1554,6 +1554,7 @@ func TestGitPush_LOELSEWHERE_CredentialFailureOnlyBreaksTheRecordedRepository(t 
 		{"https://github.com/example/repo.git", topology.GitPushBroken},
 	} {
 		t.Run(tt.remote, func(t *testing.T) {
+			t.Parallel()
 			stateDir := t.TempDir()
 			setupDeployedService(t, stateDir, "appdev", "")
 			if err := workflow.UpdateServiceMeta(stateDir, "appdev", func(m *workflow.ServiceMeta) error {
