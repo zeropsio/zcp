@@ -195,7 +195,12 @@ const (
 )
 
 // previewFateOf selects the pass's action from HQ's answer. A patched read can omit a newly opened change.
-func previewFateOf(read hq.MateRead, number int, live bool) previewFate {
+// A preview of another application than the read's ends: the Mate has moved.
+func previewFateOf(read hq.MateRead, mark topology.PreviewMark, live bool) previewFate {
+	if app, err := read.App(); err == nil && app != nil && mark.Elsewhere(*app) {
+		return previewDelete
+	}
+	number := mark.Number
 	builds, err := read.PreviewBuilds()
 	if err != nil || slices.ContainsFunc(builds, func(b hq.PreviewBuild) bool {
 		return b.Number == number && (b.State == hq.PreviewBuildQueued || b.State == hq.PreviewBuildBuilding)
@@ -347,7 +352,7 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 	acted := false
 	for _, preview := range previews {
 		svc, mark := preview.Service, preview.Mark
-		fate := previewFateOf(read, mark.Number, svc.IsLive())
+		fate := previewFateOf(read, mark, svc.IsLive())
 		asked, holdErr := askPreviewChanges(ctx, d, fate, []previewRequest{{number: mark.Number, service: svc}})
 		if holdErr != nil {
 			lines = append(lines, fmt.Sprintf("kept %s: %v", svc.Name, holdErr))

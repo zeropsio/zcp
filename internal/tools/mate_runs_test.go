@@ -563,7 +563,7 @@ func TestPreviewPass_MRPass_KeepsStopsOrDeletesByTheChange(t *testing.T) {
 		{"merged with the builds unread", runsTestState(t, `"changes":[`+change("merged", "")+`],"previewBuilds":"unread"`), true, previewKeep},
 		{"a read HQ did not answer", hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}, true, previewKeep},
 	} {
-		if got := previewFateOf(tc.read, 15, tc.live); got != tc.want {
+		if got := previewFateOf(tc.read, runsTestMark("apistage", topology.PreviewChanged), tc.live); got != tc.want {
 			t.Errorf("%s: fate = %d, want %d", tc.name, got, tc.want)
 		}
 	}
@@ -589,7 +589,7 @@ func copyWakingRead(t *testing.T, read hq.MateRead, deliveries []string) hq.Mate
 }
 
 // witness: internal/tools/preview_wake.go | case change.Previews != hq.PreviewsRun: → case false:
-// witness: internal/tools/preview_wake.go | case preview.Mark.Number != wake.Number: → case false:
+// witness: internal/tools/preview_wake.go | case !preview.Mark.Of(app, wake.Number): → case false:
 // witness: internal/tools/preview_wake.go | case platform.RunStopped, platform.RunStopping: → case platform.RunStopped, platform.RunStopping, platform.RunRunning:
 // witness: internal/tools/preview_wake.go | case len(starting) > 0: → case false:
 func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
@@ -609,12 +609,14 @@ func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
 		return ops.PreviewService{Service: svc, Mark: topology.PreviewMark{Number: number, Part: "apistage", Role: topology.PreviewChanged}}
 	}
 	stopped, starting := "STOPPED", "STARTING"
+	former := preview("oldc15", 15, stopped)
+	former.Mark.App = "former"
 	previews := []ops.PreviewService{
-		preview("apic15", 15, stopped), preview("webc15", 15, stopped), preview("dbc15", 15, "ACTIVE"),
+		former, preview("apic15", 15, stopped), preview("webc15", 15, stopped), preview("dbc15", 15, "ACTIVE"),
 		preview("apic16", 16, stopped), preview("apic17", 17, starting), preview("apic18", 18, stopped), preview("apic19", 19, stopped),
 	}
 	got := map[int]string{}
-	for _, act := range previewWakes(read, read.Wakes(), previews) {
+	for _, act := range previewWakes(read, read.Wakes(), "app", previews) {
 		started := make([]string, 0, len(act.start))
 		for _, svc := range act.start {
 			started = append(started, svc.Name)
@@ -651,7 +653,7 @@ func TestPreviewPass_MRWakeUnread_AnUnreadChangeIsSaidNotStarted(t *testing.T) {
 		"the changes unread": `"changes":{}`,
 	} {
 		read := wakingRead(t, runsTestState(t, fields), 15)
-		acts := previewWakes(read, read.Wakes(), previews)
+		acts := previewWakes(read, read.Wakes(), "app", previews)
 		if len(acts) != 1 || len(acts[0].start) != 0 || acts[0].draft != "" || !strings.HasPrefix(acts[0].outcome, "not started: its change could not be read") {
 			t.Errorf("%s: the wake acts as %+v; want nothing started, said not started as its change could not be read", name, acts)
 		}
@@ -663,7 +665,7 @@ func TestPreviewPass_MRWakeUnread_AnUnreadChangeIsSaidNotStarted(t *testing.T) {
 // whole read its delivery asks carries it, and so does every read after,
 // patched or whole, as the file stands.
 // witness: internal/hq/mate_read.go | read.wakes = names.Wakes() → _ = names
-// witness: internal/hq/mate_delivered.go | d.Type == DeliveryPreviewClosed, d.Type == DeliveryWake, → d.Type == DeliveryPreviewClosed,
+// witness: internal/hq/mate_delivered.go | d.Type != DeliveryMerged && d.Type != DeliveryStage && d.Type != DeliveryBuild, → d.Type != DeliveryMerged && d.Type != DeliveryStage && d.Type != DeliveryBuild && d.Type != DeliveryWake,
 func TestPreviewPass_MRWakeRead_AWakeIsWorkedOnAReadTakenAfterIt(t *testing.T) {
 	t.Parallel()
 	change := func(previews, branch string) []hq.MateChange {
@@ -712,10 +714,10 @@ func TestPreviewPass_MRWakeRead_AWakeIsWorkedOnAReadTakenAfterIt(t *testing.T) {
 					return <-preview
 				}
 				fresh := next(tc.wake)
-				if acts := previewWakes(stale, stale.Wakes(), previews); len(acts) != 0 {
+				if acts := previewWakes(stale, stale.Wakes(), "app", previews); len(acts) != 0 {
 					t.Errorf("the read taken before the wake acts as %+v; want nothing", acts)
 				}
-				acts := previewWakes(fresh, fresh.Wakes(), previews)
+				acts := previewWakes(fresh, fresh.Wakes(), "app", previews)
 				if len(acts) != 1 || acts[0].wake.Delivery != "w1" || len(acts[0].start) != tc.start || acts[0].draft != tc.draft {
 					t.Errorf("the read that saw the wake acts as %+v; want w1 alone, %d started, Draft %q", acts, tc.start, tc.draft)
 				}

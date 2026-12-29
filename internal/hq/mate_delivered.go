@@ -50,6 +50,7 @@ func (r MateRead) Patched() bool { return r.patched }
 // building. ok is false when a merge, a stage or a build names a repository the read does
 // not list: HQ alone holds a repository's facts (its origin, its first-version
 // verdict), so a repository made since the read is learnt only by a whole read.
+// ok is false for a delivery of a type zcp does not know.
 // ok is false for every wake: the person's press asks the change's previews
 // and branch as HQ holds them when it answers, which a patched read may hold
 // stale, so a wake is worked only on a whole read asked after the file named it
@@ -70,7 +71,7 @@ func (r MateRead) Delivered(d MateDelivery, build *PreviewBuild) (patched MateRe
 		return slices.ContainsFunc(r.state.facts.Repos, func(l MateRepo) bool { return l.Name == repo })
 	}
 	switch {
-	case d.Type == DeliveryChangeEnded, d.Type == DeliveryPreviewClosed, d.Type == DeliveryWake,
+	case d.Type != DeliveryMerged && d.Type != DeliveryStage && d.Type != DeliveryBuild,
 		(d.Type == DeliveryMerged || d.Type == DeliveryStage) && !listed(d.Repo),
 		d.Type == DeliveryBuild && build != nil && slices.ContainsFunc(build.Repos, func(b BuildRepo) bool { return !listed(b.Repo) }):
 		return r, false

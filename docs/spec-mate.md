@@ -3195,9 +3195,10 @@ hostname. zcp chooses and imports names one at a time. The name is chosen once, 
 finds a preview service by its mark, never by its name.
 
 **The mark.** Every preview service carries `ZCP_PREVIEW`, a service variable set in the import that
-creates it and never changed: compact JSON `{"number":…,"part":…,"role":…}` naming the
+creates it and never changed: compact JSON `{"number":…,"part":…,"role":…,"app":…}` naming the
 change (its number, which names it in its application, HQ's protocol, Changes), the part (the hostname of its main's preview) and the role
-(`changed` or `caller`). A `ZCP_*` name is hidden from every vault (C-15). A service whose
+(`changed` or `caller`), and the change's application, which a mark an earlier zcp wrote lacks: that one is
+taken as the Mate's present application's. A `ZCP_*` name is hidden from every vault (C-15). A service whose
 `ZCP_PREVIEW` does not decode is no preview: zcp neither reports nor touches it.
 
 **The service.** zcp imports it with the type of the part's main's preview, as many containers as its setup's note says (*The containers note*), its mark,
@@ -3300,7 +3301,7 @@ observes it.
 | L4 | `building` | its candidate or its probe failed | `failed` | the build run (P6, P12) |
 | L5 | `building` | HQ withdrew the build, or the run ended unavailable | as a read of Zerops shows it, handed to the preview pass | the build run (B6, W2, W3) |
 | L6 | `running`, `failed` | the preview pass reads `previews: "stop"` for its change | `asleep`: stopped | the preview pass |
-| L7 | any but `building` | the preview pass reads its change merged or closed, or not among the Mate's changes | gone: deleted | the preview pass |
+| L7 | any but `building` | the preview pass reads its change merged or closed, or not among the Mate's changes, or reads the Mate in another application than its mark names | gone: deleted | the preview pass |
 | L8 | `running`, `waking`, `asleep`, `failed` | a build of its change passed without taking its part | gone: deleted | the build run |
 | L9 | any but `building` | a read of Zerops shows it stopped, being started (a start process runs on it), active, its newest version failed or cancelled, or missing, or cannot read it | `asleep`, `waking`, `running`, `failed`, gone, or `unknown` | the read |
 | L10 | `running`, `failed` | the sweep finds its change unused for an hour (*Sleep and wake*) | `asleep`: stopped, with every service of its change | the sweep |
@@ -3311,6 +3312,7 @@ at the service's start, on each delivery the state file names), zcp makes the
 project match it in one pass: each main's preview runs its repository's `main` (*Main's preview*);
 each marked service whose change the state lists merged or closed, or does not list at all though it
 read every repository's changes whole (the state lists every open change of the Mate's), is deleted;
+one whose mark names another application than the state does is deleted, whatever change here has its number, unless a build at work holds that number;
 one whose change is open with `previews: "stop"` is stopped where it runs; one whose change is open
 with `previews: "run"` is left as it is, and woken where the state file names a `wake` of it the
 pass has not worked (*Sleep and wake*); and the dev copies of an ended change are released through

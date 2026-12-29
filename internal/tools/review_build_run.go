@@ -661,10 +661,11 @@ type previewView struct {
 	previews []ops.PreviewService
 	err      error
 	change   hq.PreviewBuild
+	app      string
 }
 
 func (r *previewRun) readPreviews(ctx context.Context) previewView {
-	view := previewView{change: r.work.build}
+	view := previewView{change: r.work.build, app: r.app}
 	view.services, view.err = ops.ListProjectServicesDirect(ctx, r.d.client, r.d.rt.ProjectID)
 	if view.err == nil {
 		view.previews, view.err = ops.ReadPreviewServices(ctx, r.d.client, view.services)
@@ -677,7 +678,7 @@ func (r *previewRun) readPreviews(ctx context.Context) previewView {
 func (v previewView) of(part hq.PreviewPart) *platform.ServiceStack {
 	for i := range v.previews {
 		mark := v.previews[i].Mark
-		if mark.Number == v.change.Number && mark.Part == part.Part && mark.Role == part.Role {
+		if mark.Of(v.app, v.change.Number) && mark.Part == part.Part && mark.Role == part.Role {
 			return &v.previews[i].Service
 		}
 	}
@@ -852,7 +853,7 @@ func (r *previewRun) create(ctx context.Context, part *previewPart) previewSeen 
 	if err != nil {
 		return part.wait(importUnasked, "could not read the part's public access: "+previewReason(err.Error()))
 	}
-	mark := topology.PreviewMark{Number: build.Number, Part: part.binding.part.Part, Role: part.binding.part.Role}
+	mark := topology.PreviewMark{Number: build.Number, Part: part.binding.part.Part, Role: part.binding.part.Role, App: r.app}
 	err = ops.ImportPreviewService(ctx, r.d.client, r.d.rt.ProjectID, name,
 		part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, vault, part.binding.http && !closed, max(1, part.binding.containers))
 	if err == nil || platform.ClassOf(err) == platform.ClassUnreachable {
@@ -1282,7 +1283,7 @@ func (r *previewRun) place() (wiring.Names, wiring.Place) {
 	}
 	for _, preview := range r.view.previews {
 		mark := preview.Mark
-		if mark.Number != r.work.build.Number || !slices.ContainsFunc(r.set, func(p hq.PreviewPart) bool { return p.Part == mark.Part && p.Role == mark.Role }) {
+		if !mark.Of(r.app, r.work.build.Number) || !slices.ContainsFunc(r.set, func(p hq.PreviewPart) bool { return p.Part == mark.Part && p.Role == mark.Role }) {
 			continue
 		}
 		if _, held := place.Rows[mark.Part]; held {
@@ -1402,7 +1403,7 @@ func (r *previewRun) deleteUntaken(ctx context.Context, bindings []previewBindin
 	}
 	for _, preview := range view.previews {
 		mark := preview.Mark
-		if mark.Number != r.work.build.Number || slices.ContainsFunc(bindings, func(b previewBinding) bool {
+		if !mark.Of(r.app, r.work.build.Number) || slices.ContainsFunc(bindings, func(b previewBinding) bool {
 			return b.part.Part == mark.Part && b.part.Role == mark.Role
 		}) {
 			continue

@@ -14,7 +14,7 @@ import (
 // HQ was asked, never one named while HQ answered; a wake delivery patches no
 // read, and a patch keeps the wakes of the read it patched.
 // witness: internal/hq/mate_read.go | read.wakes = names.Wakes() → _ = names
-// witness: internal/hq/mate_delivered.go | d.Type == DeliveryPreviewClosed, d.Type == DeliveryWake, → d.Type == DeliveryPreviewClosed,
+// witness: internal/hq/mate_delivered.go | d.Type != DeliveryMerged && d.Type != DeliveryStage && d.Type != DeliveryBuild, → d.Type != DeliveryMerged && d.Type != DeliveryStage && d.Type != DeliveryBuild && d.Type != DeliveryWake,
 func TestMateRead_MSSeen_AReadCarriesTheWakesTheFileStoodWith(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "state.json")

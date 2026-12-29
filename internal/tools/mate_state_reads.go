@@ -13,8 +13,8 @@ import (
 // server replaces (docs/mate-contract.md). It asks HQ for the Mate's state
 // once at its start. A file that carries `deliveries` is followed by their
 // values (shareMateState): each new one patches the last read, and only a
-// build is read from HQ, alone; a wake, a preview's close, a change's end and a repository the
-// read does not list are read whole again. On a file that carries none it asks HQ again
+// build is read from HQ, alone; a wake, a preview's close, a change's end, a repository the
+// read does not list and the first delivery since the link opened are read whole again. On a file that carries none it asks HQ again
 // at each replacement that names a delivery the file of its last read HQ
 // answered did not (hq.MateStateNamed.Moved). Each read, patched or answered,
 // is handed to every reader: the dev git observer (KeepMateDevGit), the
@@ -104,8 +104,10 @@ func deliveryIDs(deliveries []hq.MateDelivery) map[string]bool {
 // named moves (ShareMateState), until ctx ends or changed closes; then it
 // closes the readers. Once a read was answered, a file that carries
 // `deliveries` patches that read with each delivery it did not carry at the
-// read nor at an earlier patch, once, and reads whole again only when
-// patchDeliveries cannot: every wake delivery asks one. Every read, the
+// read nor at an earlier patch, once, and reads whole again when
+// patchDeliveries cannot (every wake delivery asks one) and at the first
+// delivery after the link opened. A Mate can move to another application while
+// it is not linked, and no delivery names its application. Every read, the
 // start's included, carries the file's wakes (hq.MateRead.Wakes); the preview
 // pass alone decides which it works. A replacement that opens the link rings
 // opened, which has room for one ring.
@@ -118,6 +120,7 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 	var heard *hq.MateStateNamed
 	var last hq.MateRead
 	var applied map[string]bool
+	reopened := false // since the last whole read HQ answered
 	handAll := func(read hq.MateRead) {
 		for _, reader := range readers {
 			handOver(reader, read)
@@ -127,7 +130,7 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 		log("the Mate's state: read whole from HQ: " + why)
 		answer := read(names)
 		if answer.Err() == nil {
-			heard, last = &names, answer
+			heard, last, reopened = &names, answer, false
 			deliveries, _ := names.Deliveries()
 			applied = deliveryIDs(deliveries)
 		}
@@ -152,6 +155,7 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 				continue
 			}
 			if names.Linked() && !linked {
+				reopened = true
 				select {
 				case opened <- struct{}{}:
 				default:
@@ -159,10 +163,14 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 			}
 			linked = names.Linked()
 			if deliveries, values := names.Deliveries(); values && heard != nil {
+				if reopened && newDeliveries(deliveries, applied) != "" {
+					ask(names, "the first delivery since the link opened: the Mate may have moved to another application")
+					continue
+				}
 				patched, moved, ok := patchDeliveries(ctx, last, deliveries, applied, build)
 				switch {
 				case !ok:
-					ask(names, "a change ended, a preview closed, a wake, a build HQ did not answer, a delivery names a repository the read does not list, or a full list may have dropped a delivery")
+					ask(names, "a change ended, a preview closed, a wake, a delivery zcp does not know, a build HQ did not answer, a delivery names a repository the read does not list, or a full list may have dropped a delivery")
 				case moved:
 					log(fmt.Sprintf("the Mate's state: %s patched the last read, nothing read whole", newDeliveries(deliveries, applied)))
 					last, applied = patched, deliveryIDs(deliveries)

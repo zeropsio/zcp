@@ -70,11 +70,11 @@ func TestMateDelivered_MSStage_TheStageCommitIsHQsStageHeadElseMain(t *testing.T
 	}
 }
 
-// witness: internal/hq/mate_delivered.go | d.Type == DeliveryPreviewClosed, d.Type == DeliveryWake, → d.Type == DeliveryPreviewClosed,
-// witness: internal/hq/mate_delivered.go | d.Type == DeliveryPreviewClosed, d.Type == DeliveryWake, → d.Type == DeliveryWake,
+// witness: internal/hq/mate_delivered.go | d.Type != DeliveryMerged && d.Type != DeliveryStage && d.Type != DeliveryBuild, → d.Type != DeliveryMerged && d.Type != DeliveryStage && d.Type != DeliveryBuild && d.Type != DeliveryWake,
+// witness: internal/hq/mate_delivered.go | d.Type != DeliveryMerged && d.Type != DeliveryStage && d.Type != DeliveryBuild, → d.Type != DeliveryMerged && d.Type != DeliveryStage && d.Type != DeliveryBuild && d.Type != DeliveryPreviewClosed,
 // witness: internal/hq/mate_delivered.go | facts.Repos = slices.Clone(facts.Repos) → _ = 0
 // witness: internal/hq/mate_delivered.go | 		(d.Type == DeliveryMerged || d.Type == DeliveryStage) && !listed(d.Repo), → 		false,
-// witness: internal/hq/mate_delivered.go | case d.Type == DeliveryChangeEnded, → case false,
+// witness: internal/hq/mate_delivered.go | d.Type != DeliveryMerged && d.Type != DeliveryStage && d.Type != DeliveryBuild, → d.Type != DeliveryMerged && d.Type != DeliveryStage && d.Type != DeliveryBuild && d.Type != DeliveryChangeEnded,
 // witness: internal/hq/mate_delivered.go | func(b BuildRepo) bool { return !listed(b.Repo) }): → func(b BuildRepo) bool { return false }):
 // witness: internal/hq/mate_delivered.go | if build != nil && (build.State == PreviewBuildQueued || build.State == PreviewBuildBuilding) { → if build != nil {
 func TestMateDelivered_MSDelivered_AValuePatchesTheLastWholeRead(t *testing.T) {
@@ -132,6 +132,7 @@ func TestMateDelivered_MSDelivered_AValuePatchesTheLastWholeRead(t *testing.T) {
 		{"an end is learnt by a whole read", MateDelivery{Type: DeliveryChangeEnded}, nil, at, true},
 		{"a preview's close is learnt by a whole read", MateDelivery{Type: DeliveryPreviewClosed}, nil, at, true},
 		{"a wake is learnt by a whole read", MateDelivery{Type: DeliveryWake}, nil, at, true},
+		{"a delivery zcp does not know is learnt by a whole read", MateDelivery{Type: "later"}, nil, at, true},
 		{"a build HQ answers queued", MateDelivery{Type: DeliveryBuild, ID: "b2"}, &PreviewBuild{ID: "b2", Number: 15, State: PreviewBuildQueued, Repos: []BuildRepo{{Repo: "api"}}}, with(func(s *seen) { s.builds = append(s.builds, "b2 queued") }), false},
 		{"a build of a repository the read does not list", MateDelivery{Type: DeliveryBuild, ID: "b2"}, &PreviewBuild{ID: "b2", Number: 15, State: PreviewBuildQueued, Repos: []BuildRepo{{Repo: "api"}, {Repo: "web"}}}, at, true},
 		{"a build HQ answers building", MateDelivery{Type: DeliveryBuild, ID: "b1"}, &PreviewBuild{ID: "b1", Number: 15, State: PreviewBuildBuilding}, with(func(s *seen) { s.builds = []string{"b1 building"} }), false},

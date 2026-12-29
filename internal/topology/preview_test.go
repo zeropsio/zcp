@@ -42,6 +42,10 @@ func TestParsePreviewMark_CPMark_OnlyAWholeMarkReads(t *testing.T) {
 	if encoded := want.Encode(); encoded != `{"number":15,"part":"apistage","role":"changed"}` {
 		t.Fatalf("encoded = %s", encoded)
 	}
+	want.App = "app"
+	if got, ok := ParsePreviewMark(want.Encode()); !ok || got != want {
+		t.Fatalf("a mark naming its application reads %+v, %t", got, ok)
+	}
 	for _, value := range []string{
 		`{"number":15,"part":"apistage","role":"owner"}`,
 		`{"number":0,"part":"apistage","role":"caller"}`,
@@ -52,6 +56,22 @@ func TestParsePreviewMark_CPMark_OnlyAWholeMarkReads(t *testing.T) {
 	} {
 		if mark, ok := ParsePreviewMark(value); ok {
 			t.Errorf("%s reads as mark %+v", value, mark)
+		}
+	}
+}
+
+// witness: internal/topology/preview.go | m.App != "" && m.App != app → m.App != app
+// witness: internal/topology/preview.go | m.App != "" && m.App != app → false
+// witness: internal/topology/preview.go | return m.Number == number && !m.Elsewhere(app) → return !m.Elsewhere(app)
+func TestPreviewMark_CPMarkOf_AChangeIsItsApplicationsNumber(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		app    string
+		number int
+		want   bool
+	}{{"app", 15, true}, {"", 15, true}, {"former", 15, false}, {"app", 16, false}, {"", 16, false}} {
+		if got := (PreviewMark{Number: tc.number, App: tc.app}).Of("app", 15); got != tc.want {
+			t.Errorf("a mark of #%d in %q is #15 of app: %t, want %t", tc.number, tc.app, got, tc.want)
 		}
 	}
 }

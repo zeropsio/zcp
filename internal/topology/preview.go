@@ -24,12 +24,24 @@ const (
 
 // PreviewMark names the change a preview service runs for (its number,
 // which names it in its application, whatever repository it touches), the
-// part (the hostname of the part's main's preview) and its role.
+// part (the hostname of the part's main's preview), its role and the change's
+// application.
 type PreviewMark struct {
 	Number int         `json:"number"`
 	Part   string      `json:"part"`
 	Role   PreviewRole `json:"role"`
+	// App is empty on a mark an earlier zcp wrote.
+	App string `json:"app,omitempty"`
 }
+
+// Of reports whether the mark names change number of application app. One
+// that names no application is taken as app's.
+func (m PreviewMark) Of(app string, number int) bool {
+	return m.Number == number && !m.Elsewhere(app)
+}
+
+// Elsewhere reports whether the mark names another application than app.
+func (m PreviewMark) Elsewhere(app string) bool { return m.App != "" && m.App != app }
 
 // Encode is the mark's value: compact JSON in the contract's field order.
 func (m PreviewMark) Encode() string {

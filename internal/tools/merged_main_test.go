@@ -177,7 +177,7 @@ func TestPreviewFate_MRMergedKeep_AMergedChangesPreviewsAnswerUntilEveryMainRuns
 				Repos: []hq.MateRepo{{Name: "app", MainHead: &stage}},
 				Changes: []hq.MateChange{{Number: 15, Branch: "feature", State: hq.ChangeMerged, UpdatedAt: time.Now().Add(-time.Minute).UTC().Format(time.RFC3339),
 					Repos: []hq.ChangeRepo{{Repo: "app", Head: &head}}}}})
-			if got := previewFateOf(read, 15, true); got != tc.want {
+			if got := previewFateOf(read, runsTestMark("apistage", "changed"), true); got != tc.want {
 				t.Errorf("fate = %d, want %d", got, tc.want)
 			}
 		})

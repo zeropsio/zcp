@@ -459,7 +459,7 @@ func TestMateStateShare_RBValues_ADeliveryPatchesTheLastReadOnceAndReadsNothing(
 			file.name(fmt.Sprintf(`"builds":["b1"],"deliveries":[%s,%s,{"delivery":"c%d","type":"preview-closed","number":15,"version":1}]`, merged, queued, n))
 			changed <- struct{}{}
 			synctest.Wait()
-			if got := previewFateOf(<-preview, 15, true); got != step.want || reads != 2+n {
+			if got := previewFateOf(<-preview, runsTestMark("apistage", topology.PreviewChanged), true); got != step.want || reads != 2+n {
 				t.Errorf("%s: fate %d after %d reads of HQ's whole state, want %d after %d", step.name, got, reads, step.want, 2+n)
 			}
 		}
@@ -506,7 +506,7 @@ func TestMateStateShare_RBValues_ADeliveryPatchesTheLastReadOnceAndReadsNothing(
 }
 
 // witness: internal/tools/mate_state_reads.go | if answer.Err() == nil { → if answer.Err() != nil {
-// witness: internal/tools/mate_state_reads.go | heard, last = &names, answer → last = answer
+// witness: internal/tools/mate_state_reads.go | heard, last, reopened = &names, answer, false → last, reopened = answer, false
 // witness: internal/tools/mate_state_reads.go | names.Linked() && !linked → names.Linked() && linked
 func TestMateStateShare_RBShare_OneReadPerNamedMoveForBothObservers(t *testing.T) {
 	t.Parallel()
@@ -3859,7 +3859,7 @@ func TestPreviewState_RBWire_AcceptedHeadAndQueuedBuildAreIndependent(t *testing
 }
 
 // witness: internal/tools/review_build_run.go | mark := topology.PreviewMark{Number: build.Number, → mark := topology.PreviewMark{Number: build.Number + 1,
-// witness: internal/tools/review_build_run.go | if mark.Number == v.change.Number && mark.Part == part.Part && mark.Role == part.Role { → if mark.Part == part.Part && mark.Role == part.Role {
+// witness: internal/tools/review_build_run.go | if mark.Of(v.app, v.change.Number) && mark.Part == part.Part && mark.Role == part.Role { → if mark.Part == part.Part && mark.Role == part.Role {
 // witness: internal/tools/review_build_run.go | if err == nil || platform.ClassOf(err) == platform.ClassUnreachable { → if err == nil {
 // witness: internal/tools/review_build_run.go | part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, vault, part.binding.http && !closed, max( → "nodejs@20", mark, vault, part.binding.http && !closed, max(
 func TestPreviewPass_RBCreate_APartWithoutAPreviewGetsOne(t *testing.T) {
@@ -3885,6 +3885,9 @@ func TestPreviewPass_RBCreate_APartWithoutAPreviewGetsOne(t *testing.T) {
 		{name: "another service holds the name", services: []platform.ServiceStack{other("apic7")}, want: "apic7x2"},
 		{name: "another change has its preview of the part", services: []platform.ServiceStack{other("apic8")},
 			marks: map[string][]platform.ServiceEnvVar{"other-apic8": previewTestMark(8, "apistage")}, want: "apic7"},
+		{name: "a former application's change of the number has its preview of the part", services: []platform.ServiceStack{other("apic7")},
+			marks: map[string][]platform.ServiceEnvVar{"other-apic7": {{Key: topology.PreviewMarkKey,
+				Content: `{"number":7,"part":"apistage","role":"changed","app":"former"}`}}}, want: "apic7x2"},
 		{name: "the import's answer is lost", lost: true, want: "apic7"},
 		{name: "no name is free", services: full},
 		{name: "Zerops refuses the import", refuse: &platform.PlatformError{Code: platform.ErrAPIError, APICode: "serviceStackNameUnavailable", Message: "refused"}},
@@ -3924,7 +3927,7 @@ func TestPreviewPass_RBCreate_APartWithoutAPreviewGetsOne(t *testing.T) {
 				}
 				return
 			}
-			mark := topology.PreviewMark{Number: 7, Part: "apistage", Role: topology.PreviewChanged}.Encode()
+			mark := topology.PreviewMark{Number: 7, Part: "apistage", Role: topology.PreviewChanged, App: "app"}.Encode()
 			want := []previewImport{{Hostname: tc.want, Type: "nodejs@22", MinContainers: 1, MaxContainers: 1,
 				EnableSubdomainAccess: true, EnvVariables: map[string]string{topology.PreviewMarkKey: mark}}}
 			if result.Service != tc.want || !reflect.DeepEqual(project.imports, want) {
@@ -3934,9 +3937,9 @@ func TestPreviewPass_RBCreate_APartWithoutAPreviewGetsOne(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/review_build_run.go | if mark.Number != r.work.build.Number || !slices.ContainsFunc → if !slices.ContainsFunc
+// witness: internal/tools/review_build_run.go | if !mark.Of(r.app, r.work.build.Number) || !slices.ContainsFunc → if !slices.ContainsFunc
 // witness: internal/tools/review_build_run.go | return p.Part == mark.Part && p.Role == mark.Role }) { → return p.Part == mark.Part }) {
-// witness: internal/tools/review_build_run.go | if mark.Number != r.work.build.Number || !slices.ContainsFunc(r.set, → if mark.Number != r.work.build.Number || false && !slices.ContainsFunc(r.set,
+// witness: internal/tools/review_build_run.go | if !mark.Of(r.app, r.work.build.Number) || !slices.ContainsFunc(r.set, → if !mark.Of(r.app, r.work.build.Number) || false && !slices.ContainsFunc(r.set,
 // witness: internal/tools/review_build_run.go | if address := ops.BuildSubdomainURL(row.Host, r.subdomainHost, port.Port); address != "" { → if address := ops.BuildSubdomainURL(mark.Part, r.subdomainHost, port.Port); address != "" {
 // witness: internal/ops/public_address.go | return subdomainHost + "." + domain → return subdomainHost
 func TestPreviewRun_RBWired_EachPoolNamesThePartAsTheChangeRunsIt(t *testing.T) {
@@ -4082,7 +4085,7 @@ func TestPreviewImport_RBVault_ThePartsOwnValuesReachItsPreviewWired(t *testing.
 	if _, _, err := previewTestPass(t, &run, previewTestBinding(), partUnread); err != nil {
 		t.Fatal(err)
 	}
-	mark := topology.PreviewMark{Number: 7, Part: "apistage", Role: topology.PreviewChanged}.Encode()
+	mark := topology.PreviewMark{Number: 7, Part: "apistage", Role: topology.PreviewChanged, App: "app"}.Encode()
 	want := []previewImport{{Hostname: "apic7", Type: "nodejs@22", MinContainers: 1, MaxContainers: 1,
 		EnvVariables: map[string]string{topology.PreviewMarkKey: mark},
 		Vault:        map[string]previewVaultItem{"WEB_URL": {Value: "http://webc7"}, "TOKEN": {Value: "${apistage_TOKEN}", Sensitive: true}}}}
@@ -4181,7 +4184,7 @@ func TestPreviewBuild_RBVaultAgain_EachBuildAppliesTheVaultsValuesAgain(t *testi
 
 // witness: internal/tools/review_build_run.go | r.deleteUntaken(ctx, bindings) → _ = bindings
 // witness: internal/tools/review_build_run.go | 		_ = ops.ForgetVersionPages(ctx, r.d.stateDir, preview.Service.ID) → 		_ = preview
-// witness: internal/tools/review_build_run.go | if mark.Number != r.work.build.Number || slices.ContainsFunc(bindings → if slices.ContainsFunc(bindings
+// witness: internal/tools/review_build_run.go | if !mark.Of(r.app, r.work.build.Number) || slices.ContainsFunc(bindings → if slices.ContainsFunc(bindings
 func TestPreviewBuild_RBShrank_APassDeletesThePreviewsOfUntakenParts(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

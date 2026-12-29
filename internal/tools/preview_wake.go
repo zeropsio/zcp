@@ -43,14 +43,14 @@ type wakeDone struct {
 	worked bool
 }
 
-// previewWakes is what the preview pass does for each of wakes, by read: a
+// previewWakes is what the preview pass does for each of app's wakes, by read: a
 // wake wakes what the change's open is, never both: every stopped or stopping
 // preview service of a change read lists open with previews running, the Draft of one
 // it lists open with previews stopped (its open is the dev copy, whose pools
 // wake, docs/spec-mate.md §2.8f), as a change's dev copies end once its Accept passes. It
 // does nothing for a change read lists open no more, nor for one whose change
 // read cannot tell.
-func previewWakes(read hq.MateRead, wakes []hq.MateWake, previews []ops.PreviewService) []wakeAct {
+func previewWakes(read hq.MateRead, wakes []hq.MateWake, app string, previews []ops.PreviewService) []wakeAct {
 	var acts []wakeAct
 	for _, wake := range wakes {
 		if slices.ContainsFunc(acts, func(a wakeAct) bool { return a.wake.Delivery == wake.Delivery }) {
@@ -72,7 +72,7 @@ func previewWakes(read hq.MateRead, wakes []hq.MateWake, previews []ops.PreviewS
 			for _, preview := range previews {
 				svc := preview.Service
 				switch {
-				case preview.Mark.Number != wake.Number:
+				case !preview.Mark.Of(app, wake.Number):
 				default:
 					switch svc.Status.Stands() { //nolint:exhaustive // the rest asks nothing: it runs, comes back by itself, failed or is gone
 					case platform.RunStopped, platform.RunStopping:
@@ -153,7 +153,7 @@ func stopEnded(ctx context.Context, client platform.Client, id string) (*platfor
 // for each wake what came of it. acted is whether it started or woke
 // anything.
 func wakePreviews(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq.MateWake, app string, previews []ops.PreviewService, published func()) (done []wakeDone, acted bool) {
-	acts := previewWakes(read, wakes, previews)
+	acts := previewWakes(read, wakes, app, previews)
 	var start []platform.ServiceStack
 	var branches []string
 	for _, act := range acts {
