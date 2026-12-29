@@ -454,74 +454,112 @@ func TestStartCheckout_WBSecret_WhatTheAgentStagedOrCommittedItselfStaysOut(t *t
 				t.Errorf("%s: %s is not kept: %v", name, file, err)
 			}
 		}
-		if !strings.Contains(said, "No commit took .env, api/") {
+		if !strings.Contains(said, "No commit took .env, api/.env.local:") {
 			t.Errorf("%s: the acquire says %s", name, said)
 		}
 	}
 }
 
-// witness: internal/hq/checkout.go | "-G" + topology.PrivateKeyHead, "HEAD" → "-Gnone", "HEAD"
+// witness: internal/hq/checkout.go | "-G" + topology.PrivateKeyHead, "HEAD"} → "-Gnone", "HEAD"}
 // witness: internal/hq/checkout.go | "--diff-filter=AM" → "--diff-filter=A"
-// witness: internal/hq/checkout.go | paths = append(paths, keyFiles...) → paths = append(paths, keys)
+// witness: internal/hq/checkout.go | slices.Concat(committed, written) → slices.Concat(committed, written[:0])
+// witness: internal/hq/checkout.go | slices.Concat(keys, gone) → slices.Concat(keys, gone[:0])
+// witness: internal/hq/checkout.go | "update-index", "-z", "--add", "--stdin" → "update-index", "-z", "--force-remove", "--stdin"
+// witness: internal/hq/checkout.go | "--untracked-files=all" → "--untracked-files=normal"
 func TestStartCheckout_WBKey_ACommittedPrivateKeyIsInNoPushedCommit(t *testing.T) {
 	t.Parallel()
-	const key, cert = "-----BEGIN " + "PRIVATE KEY-----\nx\n", "-----BEGIN CERTIFICATE-----\nx\n"
+	const key, cert, file = "-----BEGIN " + "PRIVATE KEY-----\nx\n", "-----BEGIN CERTIFICATE-----\nx\n", "certs/jwt.pem"
+	type files map[string]string // "" deletes the file
 	for _, tt := range []struct {
 		name    string
-		commits []map[string]string // "" deletes the file
-		stays   bool                // the last commit is pushed as the agent made it
+		main    files   // what main holds
+		commits []files // the agent's
+		side    bool    // the commits come from a branch merged in
+		written files   // in no commit
+		stay    int     // how many of the commits are pushed as they are
+		holds   string  // files of the branch in HQ
 	}{
-		{"committed", []map[string]string{{"server.js": "ok\n", "certs/ca.pem": cert, "certs/jwt.pem": key}}, false},
-		{"deleted later", []map[string]string{{"server.js": "ok\n", "certs/ca.pem": cert, "certs/jwt.pem": key}, {"certs/jwt.pem": ""}}, false},
-		{"filled later", []map[string]string{{"server.js": "ok\n", "certs/ca.pem": cert, "certs/jwt.pem": "later\n"}, {"certs/jwt.pem": key}}, false},
-		{"certificate alone", []map[string]string{{"server.js": "ok\n", "certs/ca.pem": cert}}, true},
+		{name: "committed", commits: []files{{"server.js": "ok\n", "certs/ca.pem": cert, file: key}}, holds: "certs/ca.pem server.js"},
+		{name: "deleted later", commits: []files{{"server.js": "ok\n", file: key}, {file: ""}}, holds: "server.js"},
+		{name: "filled later", commits: []files{{"server.js": "ok\n", file: "later\n"}, {file: key}}, holds: "server.js"},
+		{name: "filled in no commit", commits: []files{{"server.js": "ok\n", file: "later\n"}}, written: files{file: key}, holds: "server.js"},
+		{name: "alone in its directory", commits: []files{{file: key}}},
+		{name: "deleted on a merged branch", commits: []files{{file: key}, {"server.js": "ok\n", file: ""}}, side: true, holds: "server.js"},
+		{name: "after a certificate ignored since", commits: []files{{"certs/ca.pem": cert}, {file: key}, {".gitignore": "*.pem\n"}}, stay: 1, holds: ".gitignore certs/ca.pem"},
+		{name: "beside a certificate ignored since", commits: []files{{"certs/ca.pem": cert, file: key}, {".gitignore": "*.pem\n"}}, holds: ".gitignore certs/ca.pem"},
+		{name: "moved from where main holds it", main: files{"old.pem": key}, commits: []files{{"old.pem": ""}, {file: key}}, holds: file},
+		{name: "changed where main holds it", main: files{file: key}, commits: []files{{file: "new\n" + key}}, stay: 1, holds: file},
+		{name: "a certificate alone", commits: []files{{"server.js": "ok\n", "certs/ca.pem": cert}}, stay: 1, holds: "certs/ca.pem server.js"},
 	} {
 		l := newStartLab(t)
 		l.started()
 		l.stood()
-		commit := func(message string, files map[string]string) string {
-			for file, body := range files {
-				if body == "" {
-					if err := os.Remove(filepath.Join(l.path, file)); err != nil {
-						t.Fatal(err)
-					}
-					continue
+		git := func(args ...string) string { return l.hq.git(t.Context(), l.path, args...) }
+		put := func(files files) {
+			for name, body := range files {
+				if body != "" {
+					l.writes(map[string]string{name: body})
+				} else if err := os.Remove(filepath.Join(l.path, name)); err != nil {
+					t.Fatal(err)
 				}
-				l.writes(map[string]string{file: body})
 			}
-			l.hq.git(t.Context(), l.path, "add", "-A")
-			l.hq.git(t.Context(), l.path, "commit", "-q", "-m", message)
-			return l.hq.git(t.Context(), l.path, "rev-parse", "HEAD")
 		}
-		first := commit("First", map[string]string{"README.md": "first\n"})
-		var last string
+		commit := func(message string, files files) string {
+			put(files)
+			git("add", "-A")
+			git("commit", "-q", "-m", message)
+			return git("rev-parse", "HEAD")
+		}
+		if tt.main != nil {
+			commit("Main", tt.main)
+			git("update-ref", "refs/remotes/origin/main", "HEAD")
+		}
+		made := make([]string, 0, 1+len(tt.commits))
+		made = append(made, commit("First", files{"README.md": "first\n"}))
+		if tt.side {
+			git("checkout", "-q", "-b", "side")
+		}
 		for _, files := range tt.commits {
-			last = commit("Work", files)
+			made = append(made, commit("Work", files))
 		}
+		if tt.side {
+			git("checkout", "-q", "-")
+			git("merge", "-q", "--no-ff", "-m", "Merge", "side")
+		}
+		put(tt.written)
+		lies, _ := os.ReadFile(filepath.Join(l.path, file))
 		join, refused := joinStart(l.ctx(), l.stateDir, l.hq.client(), l.rt, []string{"sitepool"}, "kanban")
 		if refused != nil || join == nil {
 			t.Fatalf("%s: the join answered %v", tt.name, refused)
 		}
-		if (join.head == last) != tt.stays {
-			t.Errorf("%s: the pushed head is %s, the agent's last commit %s", tt.name, join.head, last)
-		}
-		history := l.hq.git(t.Context(), l.hq.repoDir(labApp, "app"), "log", "--format=%H %s", "--name-only", "kanban")
-		if strings.Contains(history, "certs/jwt.pem") {
-			t.Errorf("%s: the branch's history in HQ holds certs/jwt.pem", tt.name)
-		}
-		for _, want := range []string{first + " First", "server.js", "certs/ca.pem"} {
-			if !strings.Contains(history, want) {
-				t.Errorf("%s: the branch's history in HQ lacks %q", tt.name, want)
+		repo := l.hq.repoDir(labApp, "app")
+		history := l.hq.git(t.Context(), repo, "log", "--format=%H", "-m", "--name-only", "kanban")
+		for i, sha := range made {
+			if strings.Contains(history, sha) != (i <= tt.stay) {
+				t.Errorf("%s: the branch in HQ holds the agent's commit %d: %t, want %t", tt.name, i, i > tt.stay, i <= tt.stay)
 			}
 		}
-		if tt.stays || tt.name == "deleted later" {
+		held := strings.Fields(l.hq.git(t.Context(), repo, "ls-tree", "-r", "--name-only", "kanban"))
+		held = slices.DeleteFunc(held, func(name string) bool {
+			return slices.Contains([]string{".zcp/dev-servers.json", "README.md", "zerops.yaml"}, name)
+		})
+		if got := strings.Join(held, " "); got != tt.holds {
+			t.Errorf("%s: the branch in HQ holds %q, want %q", tt.name, got, tt.holds)
+		}
+		if strings.Contains(tt.holds, file) {
+			continue
+		}
+		if strings.Contains(history, file) {
+			t.Errorf("%s: the branch's history in HQ holds %s", tt.name, file)
+		}
+		if string(lies) != key {
 			continue
 		}
 		said := join.into(t.Context(), l.stateDir, l.calls.CodeBase, ops.LeaseView{Alias: "sitepool-1", Pool: "sitepool"})
-		if raw, err := os.ReadFile(filepath.Join(l.path+".left", "certs/jwt.pem")); err != nil || string(raw) != key {
-			t.Errorf("%s: certs/jwt.pem is not kept: %v", tt.name, err)
+		if raw, err := os.ReadFile(filepath.Join(l.path+".left", file)); err != nil || string(raw) != key {
+			t.Errorf("%s: %s is not kept: %v", tt.name, file, err)
 		}
-		if !strings.Contains(said, "No commit took certs/jwt.pem") {
+		if !strings.Contains(said, "No commit took "+file+":") {
 			t.Errorf("%s: the acquire says %s", tt.name, said)
 		}
 	}

@@ -133,10 +133,11 @@ func unreadableRecordKeepsToken(t *testing.T) {
 // LT-TOKENGONE: confirm and reset finish when the staging service is gone.
 // If the service list is unreadable, both refuse and keep the launch unchanged.
 // witness: internal/tools/launch_stage.go | pe.Code == platform.ErrServiceNotFound → pe.Code == platform.ErrNetworkError
+// witness: internal/tools/launch_reset.go | stageErr != nil && !errors.Is(stageErr, errTokenHostGone) → stageErr != nil
 func TestLaunchStage_LTTokengone_OnlyAbsenceAllowsCleanup(t *testing.T) {
 	ends := launchEnds()
 	id := generateLaunchID("src-proj", "myapp-prod")
-	for _, end := range []string{"confirm", "reset"} {
+	for _, end := range []string{"confirm", "reset", "reset of a project zcp made"} {
 		for name, listErr := range map[string]error{
 			"service gone":      nil,
 			"list unreadable":   platform.NewPlatformError(platform.ErrNetworkError, "the platform did not answer", ""),
@@ -148,6 +149,13 @@ func TestLaunchStage_LTTokengone_OnlyAbsenceAllowsCleanup(t *testing.T) {
 				before, err := readLaunchState(dir, id)
 				if err != nil {
 					t.Fatal(err)
+				}
+				end, made := strings.CutSuffix(end, " of a project zcp made")
+				if made {
+					before.CreateSent = true
+					if err := writeLaunchState(dir, before); err != nil {
+						t.Fatal(err)
+					}
 				}
 				client := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-other", Name: "other"}})
 				if listErr != nil {
@@ -170,6 +178,9 @@ func TestLaunchStage_LTTokengone_OnlyAbsenceAllowsCleanup(t *testing.T) {
 				if end == "reset" {
 					if !errors.Is(readErr, ErrLaunchStateMissing) {
 						t.Errorf("want the launch record removed, got %+v, %v", after, readErr)
+					}
+					if said := getTextContent(t, result); made && !strings.Contains(said, "prod-proj-123 still exists") {
+						t.Errorf("the answer does not say that the project stays: %s", said)
 					}
 					return
 				}

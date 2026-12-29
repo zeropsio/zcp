@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/topology"
@@ -73,25 +74,24 @@ func (e *NestedRepositoryError) Error() string {
 // Save commits everything written in the working copy but what an install makes
 // and new secret files (topology.NewSecretFiles), and answers its head and
 // whether that is past main. What is staged is staged anew, and the oldest
-// commit past main that holds such a file is replaced, with the commits after
+// commit past main that touches such a file is replaced, with the commits after
 // it, by this one.
 func (w *Checkout) Save(ctx context.Context, message string) (head string, ahead bool, err error) {
 	paths := append([]string{topology.InstalledPathspec("glob")}, topology.SecretPathspecs("glob")...)
-	keyFiles := strings.Fields(topology.PrivateKeyFiles)
-	keys, err := w.git.git(ctx, nil, append([]string{"log", "--format=%H", "-m", "--text", "--no-ext-diff", "--no-textconv", "--diff-filter=AM", "-M100%", "-G" + topology.PrivateKeyHead, "HEAD", "--not", "refs/remotes/origin/main", "--"}, keyFiles...)...)
+	keys, err := w.newKeys(ctx)
 	if err != nil {
 		return "", false, err
 	}
-	if keys != "" {
-		// A file can be committed first and get its key later. Once a commit holds it, git
-		// counts it as tracked, so the commit that added it is replaced too.
-		paths = append(paths, keyFiles...)
-	}
+	paths = append(paths, keys...)
 	holding, err := w.git.git(ctx, nil, append([]string{"rev-list", "--topo-order", "--full-history", "HEAD", "--not", "refs/remotes/origin/main", "--"}, paths...)...)
 	if err != nil {
 		return "", false, err
 	}
-	base := "HEAD"
+	made, err := w.git.git(ctx, nil, "rev-parse", "HEAD")
+	if err != nil {
+		return "", false, err
+	}
+	base := made
 	if holding != "" {
 		base = holding[strings.LastIndex(holding, "\n")+1:] + "^"
 	}
@@ -104,6 +104,11 @@ func (w *Checkout) Save(ctx context.Context, message string) (head string, ahead
 			return "", false, &NestedRepositoryError{Path: before[strings.LastIndex(before, "'")+1:]}
 		}
 		return "", false, err
+	}
+	if base != made {
+		if err := w.stageIgnored(ctx, made); err != nil {
+			return "", false, err
+		}
 	}
 	if err := topology.UnstageNewSecrets(func(stdin string, args ...string) (string, error) {
 		return w.git.gitRaw(ctx, w.git.env, strings.NewReader(stdin), args...)
@@ -132,6 +137,74 @@ func (w *Checkout) Save(ctx context.Context, message string) (head string, ahead
 	}
 	main, err := w.git.git(ctx, nil, "rev-parse", "refs/remotes/origin/main")
 	return head, head != main, err
+}
+
+// newKeys are the .pem and .key files that main does not hold and that hold a
+// private key in a commit past main or as they lie in the working copy, as
+// pathspecs. The key files gone since main come with them: a key that moved is
+// no new one, which shows only beside the file it moved from.
+func (w *Checkout) newKeys(ctx context.Context) ([]string, error) {
+	files := strings.Fields(topology.PrivateKeyFiles)
+	held := []string{"--name-only", "-z", "--text", "--no-ext-diff", "--no-textconv", "--diff-filter=AM", "-M100%", "-G" + topology.PrivateKeyHead, "HEAD"}
+	committed, err := w.names(ctx, slices.Concat([]string{"log", "--format=", "-m", "--full-history"}, held, []string{"--not", "refs/remotes/origin/main", "--"}, files)...)
+	if err != nil {
+		return nil, err
+	}
+	written, err := w.names(ctx, slices.Concat([]string{"diff"}, held, []string{"--"}, files)...)
+	if err != nil {
+		return nil, err
+	}
+	keys := slices.Concat(committed, written)
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	main, err := w.names(ctx, "ls-tree", "-r", "--name-only", "-z", "refs/remotes/origin/main")
+	if err != nil {
+		return nil, err
+	}
+	keys = slices.DeleteFunc(keys, func(key string) bool { return slices.Contains(main, key) })
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	gone, err := w.names(ctx, append([]string{"diff", "--name-only", "-z", "--no-ext-diff", "--no-renames", "--diff-filter=D", "refs/remotes/origin/main...HEAD", "--"}, files...)...)
+	if err != nil {
+		return nil, err
+	}
+	specs := slices.Concat(keys, gone)
+	slices.Sort(specs)
+	specs = slices.Compact(specs)
+	for i, path := range specs {
+		specs[i] = ":(literal)" + path
+	}
+	return specs, nil
+}
+
+// stageIgnored stages the ignored files that the replaced commits, up to made,
+// held: add takes no ignored file, though a commit of the agent did.
+func (w *Checkout) stageIgnored(ctx context.Context, made string) error {
+	held, err := w.names(ctx, "diff", "--name-only", "-z", "--no-ext-diff", "--no-renames", "--diff-filter=A", "HEAD", made, "--", ".", topology.InstalledPathspec("exclude,glob"))
+	if err != nil {
+		return err
+	}
+	ignored, err := w.names(ctx, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
+	if err != nil {
+		return err
+	}
+	ignored = slices.DeleteFunc(ignored, func(path string) bool { return !slices.Contains(held, path) })
+	if len(ignored) == 0 {
+		return nil
+	}
+	_, err = w.git.git(ctx, strings.NewReader(strings.Join(ignored, "\x00")+"\x00"), "update-index", "-z", "--add", "--stdin")
+	return err
+}
+
+// names runs a git command that ends each path it prints with a NUL.
+func (w *Checkout) names(ctx context.Context, args ...string) ([]string, error) {
+	out, err := w.git.gitRaw(ctx, w.git.env, nil, args...)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(strings.Split(out, "\x00"), func(path string) bool { return path == "" }), nil
 }
 
 func (w *Checkout) unstage(ctx context.Context, path string) error {
@@ -178,7 +251,7 @@ func (w *Checkout) Left(ctx context.Context, dir, head string) (left []string, c
 	if err := w.unhide(ctx); err != nil {
 		return nil, false, err
 	}
-	out, err := w.git.gitRaw(ctx, w.git.env, nil, "status", "--porcelain", "--untracked-files=normal", "--ignored", "--no-renames", "-z")
+	out, err := w.git.gitRaw(ctx, w.git.env, nil, "status", "--porcelain", "--untracked-files=all", "--ignored=matching", "--no-renames", "-z", "--", ".", topology.InstalledPathspec("exclude,glob"))
 	if err != nil {
 		return nil, false, err
 	}

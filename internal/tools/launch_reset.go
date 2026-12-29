@@ -217,7 +217,7 @@ func handleLaunchReset(ctx context.Context, stateDir, sourceProjectID string, cl
 	launchKey := ""
 	if state.TargetProjectID != "" && state.madeTarget() {
 		resolved, stageErr := resolveLaunchWindowToken(ctx, client, sourceProjectID, state, input.LaunchKey)
-		if stageErr != nil {
+		if stageErr != nil && !errors.Is(stageErr, errTokenHostGone) {
 			// A stage-READ failure (no explicit fallback) must NOT silently
 			// degrade to the state-file-only delete: that drops the state that
 			// tracks the orphan, leaving an undeletable billable project. Refuse
@@ -259,6 +259,8 @@ func handleLaunchReset(ctx context.Context, stateDir, sourceProjectID string, cl
 		first := stays
 		if deleteProject {
 			first = fmt.Sprintf("This deletes production project %s, which this launch made, with its databases and everything added to it since. Ask the person first and acknowledge only on their yes.", state.TargetProjectID)
+		} else if state.TargetProjectID != "" && state.madeTarget() {
+			first = fmt.Sprintf("Production project %s, which this launch made, stays and is billed: no launch token is staged to delete it with. To delete it too, pass launchKey=<the launch token>; after this reset only the person can, in the dashboard.", state.TargetProjectID)
 		}
 		var pe *platform.PlatformError
 		if first != "" && errors.As(validateErr, &pe) {
