@@ -153,6 +153,7 @@ func TestCloseChange_HCCloseState_OnlyTheSameApplicationsDecisionSettlesTheClose
 	}
 }
 
+// witness: internal/tools/hq_change_description.go | case lost && (before == nil || !before.AcceptKept): → case lost && false:
 // witness: internal/tools/hq_change_description.go | if unheard && edit.Handover { → if false {
 // witness: internal/tools/hq_change_description.go | if change.Revision.State != hq.RevisionReady { → if false {
 // witness: internal/tools/hq_change_description.go | answer.Handover = &hq.Handover{Heads: edit.ExpectedHeads, At: held.UpdatedAt} → _ = held
@@ -163,6 +164,7 @@ func TestDescribeChange_HCHandoverLost_EndsHandedOver(t *testing.T) {
 		edits              int
 	}{
 		{name: "taken", holds: "draft.ready", edits: 1},
+		{name: "taken, and accepted by a person since", holds: "draft.accepting.building", edits: 1},
 		{name: "a taken repair", scope: hq.ScopeRepair, holds: "draft.accepting.building", edits: 1},
 		{name: "a taken repair whose build failed and kept the Accept", scope: hq.ScopeRepair, holds: "draft.failed", edits: 1},
 		{name: "not taken", edits: 2},
@@ -200,6 +202,9 @@ func TestDescribeChange_HCHandoverLost_EndsHandedOver(t *testing.T) {
 			}
 			if tc.scope != "" && tc.holds != "draft.failed" && !strings.Contains(body, "HQ accepted it again in this handover") {
 				t.Errorf("repair = %s, want the kept Accept said pressed again", body)
+			}
+			if tc.scope == "" && strings.Contains(body, "no person's press") {
+				t.Errorf("a person's Accept is told as HQ's own: %s", body)
 			}
 			if len(edits) != tc.edits || !reflect.DeepEqual(edits[0], edits[len(edits)-1]) || len(edits[0].ExpectedHeads) == 0 || !edits[0].Handover {
 				t.Errorf("HQ heard %+v, want the same handover %d times", edits, tc.edits)
@@ -377,7 +382,7 @@ func TestWriteToHQ_HCRefusedOnce_ARefusalIsNeverAskedTwice(t *testing.T) {
 					// The status arrived but the connection broke before the reason.
 					return &http.Response{StatusCode: status, Body: io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF))}, nil
 				})
-				_, err := putChangeDescription(t.Context(), hqc, t.TempDir(), changeRef{Number: 7}, workflow.ChangeDescription{Text: "Adds the item count."}, nil)
+				_, _, err := putChangeDescription(t.Context(), hqc, t.TempDir(), changeRef{Number: 7}, workflow.ChangeDescription{Text: "Adds the item count."}, nil)
 				var refused *hq.RefusedError
 				if !errors.As(err, &refused) || refused.Status != status || platform.ClassOf(err).WaitedOn() {
 					t.Errorf("edit = %v, want HQ's %d", err, status)

@@ -124,8 +124,9 @@ const (
 // change before it (before, nil when the Mate's state named none) and in the
 // handover's answer: an Acceptance the Draft did not have before the write
 // was opened by it. Added work that ended the acceptance itself (scope) starts
-// nothing: acceptEndedWords says it.
-func handoverPressOf(scope string, before *hq.MateChange, answer hq.Change) handoverPress {
+// nothing: acceptEndedWords says it. After a try whose answer was lost a person
+// may have accepted since, so only an Accept that was kept counts as pressed.
+func handoverPressOf(scope string, before *hq.MateChange, answer hq.Change, lost bool) handoverPress {
 	draftKind := func(s hq.ChangeStanding) string {
 		if s.Draft == nil {
 			return ""
@@ -135,10 +136,12 @@ func handoverPressOf(scope string, before *hq.MateChange, answer hq.Change) hand
 	switch {
 	case scope == hq.ScopeAdded && before != nil && before.ProtectsAcceptance():
 		return pressedNothing
-	case draftKind(answer.Standing) == hq.DraftAccepting && (before == nil || draftKind(before.Standing) != hq.DraftAccepting):
-		return pressedAccept
 	case draftKind(answer.Standing) == hq.DraftReady && answer.Standing.Draft.Note == hq.DraftNoteAfterFailure:
 		return pressedAfterFailure
+	case lost && (before == nil || !before.AcceptKept):
+		return pressedNothing
+	case draftKind(answer.Standing) == hq.DraftAccepting && (before == nil || draftKind(before.Standing) != hq.DraftAccepting):
+		return pressedAccept
 	}
 	return pressedNothing
 }
@@ -899,7 +902,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	keepErr := keepChangeDescription(stateDir, ref, pick, words)
 
 	url := hqc.ChangeURL(target.AppID, number)
-	answer, err := putChangeDescription(ctx, hqc, stateDir, ref, words, ask)
+	answer, lost, err := putChangeDescription(ctx, hqc, stateDir, ref, words, ask)
 	if err != nil {
 		result := changeDescriptionResult{Service: service, Parts: parts, PullRequest: number, PullRequestURL: url, Kept: true}
 		readStep := func() workflow.EditStep {
@@ -924,7 +927,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	}
 	result.Handover = answer.Handover
 	before, _ := state.Change(number)
-	result.pressed = handoverPressOf(ask.Scope, before, answer)
+	result.pressed = handoverPressOf(ask.Scope, before, answer, lost)
 	result.scope = ask.Scope
 	result.testedAfterAccept = anyOnGitHub(state, ask.Heads)
 	step, current, copies := readHandoverStep(ctx, deps, hqc, target, workcopy, func() *hq.MateState { return &state })
@@ -2056,12 +2059,12 @@ func keepChangeDescription(stateDir string, ref changeRef, pick changePick, word
 // the words the ledger kept are forgotten, unless newer ones were kept
 // meanwhile, which stay for the next put. Nothing is written when a picture
 // could not be attached: never a description with a broken picture. The edit
-// is made until HQ answers it (writeToHQ).
-func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, ref changeRef, words workflow.ChangeDescription, ask *handoverAsk) (hq.Change, error) {
+// is made until HQ answers it; lost is writeToHQ's.
+func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, ref changeRef, words workflow.ChangeDescription, ask *handoverAsk) (answer hq.Change, lost bool, err error) {
 	hqc = hqc.Once().Bounded(hqConnectBound, hqCallTimeout)
 	body, err := changeBody(ctx, hqc, stateDir, ref, words.Text)
 	if err != nil {
-		return hq.Change{}, err
+		return hq.Change{}, false, err
 	}
 	edit := descriptionEdit(body, words.Title, ask)
 	edit.Try = words.Try
@@ -2069,15 +2072,15 @@ func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, r
 	if ask != nil {
 		branch = ask.Branch
 	}
-	answer, lost, err := editAtHQ(ctx, hqc, ref, branch, edit)
+	answer, lost, err = editAtHQ(ctx, hqc, ref, branch, edit)
 	if lost && err != nil && hqAnswered(err) {
-		return hq.Change{}, fmt.Errorf("%w: %w", errEditLost, err)
+		return hq.Change{}, lost, fmt.Errorf("%w: %w", errEditLost, err)
 	}
 	if err != nil {
-		return hq.Change{}, err
+		return hq.Change{}, lost, err
 	}
 	forgetChangeDescription(stateDir, ref, words)
-	return answer, nil
+	return answer, lost, nil
 }
 
 // editAtHQ writes edit onto ref, the change on branch, until HQ answers it;
