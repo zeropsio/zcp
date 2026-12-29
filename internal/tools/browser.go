@@ -153,7 +153,7 @@ const browserCallIDMax = 256
 // well as in a change's description (docs/spec-mate.md, a change's pictures).
 func browserPictureWords(inMate bool) string {
 	if inMate {
-		return "kept as the picture screenshot.picture names: ![what it shows](shot-3) in your answer or in a describe-change description shows it to the person, a file path a tool saved it to never does. "
+		return "kept as the picture screenshot.picture names: ![what it shows](shot-3) in your answer or a describe-change description shows it to the person, never a path a tool saved it to. "
 	}
 	return "kept as the picture screenshot.picture names: ![what it shows](shot-3) in a describe-change description shows it to the person. "
 }
