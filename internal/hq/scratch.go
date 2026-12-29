@@ -811,12 +811,16 @@ func gitHTTPStatus(said string) int {
 }
 
 // Class is git's failure as an error class: HQ not answering is
-// unreachable, HQ's 4xx refused, anything else git failing.
+// unreachable, HQ's 4xx and a push over the repository's limit refused,
+// anything else git failing.
 func (e *gitError) Class() platform.ErrorClass {
 	switch status := gitHTTPStatus(e.said); {
 	case status >= 500 || status == http.StatusTooManyRequests:
 		return platform.ClassUnreachable
 	case status >= 400:
+		return platform.ClassRefused
+	}
+	if _, noRoom := topology.HQStorageLimit(e.said); noRoom {
 		return platform.ClassRefused
 	}
 	if topology.HQNotNow(e.said) {

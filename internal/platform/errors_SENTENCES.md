@@ -13,7 +13,7 @@ E5 — The platform's 5xx and 429 answers to a read, and its 429 to a write, are
 E6 — The platform's 403 is refused: no wait spends its bound on it.
 E7 — A readiness wait whose bound runs out says it waited the bound and carries the last cause verbatim.
 E8 — Every tool error the agent receives carries the failure's class and, for an ssh failure, ssh's whole output (case in `internal/tools/convert_test.go`).
-E9 — HQ not serving (no answer, 5xx, 429) is unreachable, and HQ's other no (a 4xx) is refused, read through ClassOf (case in `internal/hq/client_class_test.go`).
+E9 — HQ not serving (no answer, 5xx, 429) is unreachable, and HQ's other no (a 4xx, or a push over the repository's limit) is refused, read through ClassOf (case in `internal/hq/client_class_test.go`).
 E10 — A platform call whose connection ended mid-answer (EOF, unexpected EOF) is unreachable, so a wait waits on it.
 E11 — A platform call whose TLS handshake timed out is unreachable, so a wait waits on it.
 E12 — zcp's own refusal of its input (a PlatformError the API did not answer) is not called refused: only the API's own 4xx is.

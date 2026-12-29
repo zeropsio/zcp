@@ -548,6 +548,7 @@ func TestLeaseSync_MemberNotFastForwarded_NamedNotFailed(t *testing.T) {
 // origin moved on, or its rules refused the branch — or that cannot reach
 // the source refuses the sync naming why, and no member is touched; never a
 // retry with force.
+// witness: internal/ops/lease_sync.go | 	case onHQ && noRoom: → 	case noRoom:
 // witness: internal/ops/lease_sync.go | (topology.HQNotNow(summary) || topology.HQNotNow(output)) → topology.HQNotNow(output) && false
 func TestLeaseSync_PushRefused_NothingFastForwarded(t *testing.T) {
 	t.Parallel()
@@ -597,6 +598,56 @@ func TestLeaseSync_PushRefused_NothingFastForwarded(t *testing.T) {
 			wantMsg:   []string{"hqpool-3", "Git workspace is full, try again in a minute"},
 			wantSugg:  []string{"sync the same branch", "zerops_lease action=sync lease=hqpool-3"},
 			notInSugg: "branch of your own",
+		},
+		{
+			name: "a full repository in HQ",
+			repo: leaseHQRepo,
+			answer: func(t *testing.T) syncAnswer {
+				t.Helper()
+				out := "@@zcp-sync commit " + syncTo + "\nTo " + leaseHQRepo + "\n!\t" + ref + "\t[remote rejected] (storage_limit used_bytes=5261334938 proposed_bytes=5583457484 limit_bytes=5368709120)\nDone\n"
+				return syncAnswer{out: out, err: sshFailure(out, exitError(t, 1))}
+			},
+			code:      platform.ErrPermissionDenied,
+			wantMsg:   []string{"hqpool-3", syncBranch, "4.9 of 5 GiB", "5.2"},
+			wantSugg:  []string{"Owner or Admin", "Change limit", "zerops_lease action=sync lease=hqpool-3"},
+			notInSugg: "branch of your own",
+		},
+		{
+			name: "a push that goes over HQ's limit by a few bytes",
+			repo: leaseHQRepo,
+			answer: func(t *testing.T) syncAnswer {
+				t.Helper()
+				out := "@@zcp-sync commit " + syncTo + "\nTo " + leaseHQRepo + "\n!\t" + ref + "\t[remote rejected] (storage_limit used_bytes=5368709119 proposed_bytes=5368709121 limit_bytes=5368709120)\nDone\n"
+				return syncAnswer{out: out, err: sshFailure(out, exitError(t, 1))}
+			},
+			code:     platform.ErrPermissionDenied,
+			wantMsg:  []string{"4.9 of 5 GiB", "5.1"},
+			wantSugg: []string{"Change limit"},
+		},
+		{
+			name: "HQ's storage does not answer",
+			repo: leaseHQRepo,
+			answer: func(t *testing.T) syncAnswer {
+				t.Helper()
+				out := "@@zcp-sync commit " + syncTo + "\nTo " + leaseHQRepo + "\n!\t" + ref + "\t[remote rejected] (storage_unavailable)\nDone\n"
+				return syncAnswer{out: out, err: sshFailure(out, exitError(t, 1))}
+			},
+			code:      platform.ErrSSHDeployFailed,
+			wantMsg:   []string{"hqpool-3", "HQ cannot take branch", "storage_unavailable"},
+			wantSugg:  []string{"sync the same branch", "zerops_lease action=sync lease=hqpool-3"},
+			notInSugg: "branch of your own",
+		},
+		{
+			name: "another host's words for a full repository",
+			answer: func(t *testing.T) syncAnswer {
+				t.Helper()
+				out := "@@zcp-sync commit " + syncTo + "\nTo " + syncRepo + "\n!\t" + ref + "\t[remote rejected] (storage_limit used_bytes=5261334938 proposed_bytes=5583457484 limit_bytes=5368709120)\nDone\n"
+				return syncAnswer{out: out, err: sshFailure(out, exitError(t, 1))}
+			},
+			code:      platform.ErrPermissionDenied,
+			wantMsg:   []string{"Origin refused branch"},
+			wantSugg:  []string{"Origin's own rules"},
+			notInSugg: "change limit",
 		},
 		{
 			name: "HQ's box does not answer the push now",
