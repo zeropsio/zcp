@@ -965,6 +965,16 @@ func (r *previewRun) create(ctx context.Context, part *previewPart) previewSeen 
 	return part.wait(importUnasked, "could not import the preview service: "+previewReason(err.Error()))
 }
 
+func (r *previewRun) recordVersion(ctx context.Context, part *previewPart, res ops.CommitDeployResult) {
+	record := ops.PreviewRecord{Part: part.binding.part.Part, AppVersionID: res.AppVersionID, Commit: r.commit(part.binding), Calls: part.binding.part.Calls}
+	if err := ops.RecordPreview(ctx, r.d.stateDir, part.svc.ID, &record); err != nil && r.report.log != nil {
+		r.report.log(fmt.Sprintf("Preview build %s: record %s: %v", r.report.buildID, part.svc.Name, err))
+	}
+	if err := ops.RecordVersionPages(ctx, r.d.stateDir, part.svc.ID, part.binding.part.Setup, res); err != nil && r.report.log != nil {
+		r.report.log(fmt.Sprintf("Preview build %s: %s: %v", r.report.buildID, part.svc.Name, err))
+	}
+}
+
 // submit starts the part's build into its preview service, started first
 // where it was stopped.
 func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen, error) {
@@ -999,13 +1009,7 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 	if err == nil {
 		part.result.AppVersionID = res.AppVersionID
 		part.found = reviewVersion{seen: seenLive, id: res.AppVersionID, process: res.ProcessID}
-		record := ops.PreviewRecord{Part: part.binding.part.Part, AppVersionID: res.AppVersionID, Commit: r.commit(part.binding), Calls: part.binding.part.Calls}
-		if err := ops.RecordPreview(ctx, r.d.stateDir, part.svc.ID, &record); err != nil && r.report.log != nil {
-			r.report.log(fmt.Sprintf("Preview build %s: record %s: %v", r.report.buildID, part.svc.Name, err))
-		}
-		if err := ops.RecordVersionPages(ctx, r.d.stateDir, part.svc.ID, part.binding.part.Setup, res); err != nil && r.report.log != nil {
-			r.report.log(fmt.Sprintf("Preview build %s: %s: %v", r.report.buildID, part.svc.Name, err))
-		}
+		r.recordVersion(ctx, part, res)
 		return submitAccepted, nil
 	}
 	var conflict *ops.MergeConflictError
@@ -1319,6 +1323,8 @@ func (r *previewRun) probe(ctx context.Context, part *previewPart) (string, stri
 			return reviewUnavailable, "could not read the candidate's setup"
 		}
 		_ = opened.Archive.Close()
+		// A restart can interrupt submit before it records the accepted version.
+		r.recordVersion(ctx, part, ops.CommitDeployResult{AppVersionID: result.AppVersionID, PageFile: opened.PageFile})
 	}
 	if repo := part.binding.part.Repo; part.binding.part.Role == topology.PreviewChanged && r.trees[repo] == "" {
 		r.trees[repo] = *source.tree

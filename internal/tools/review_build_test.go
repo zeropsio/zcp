@@ -2495,6 +2495,44 @@ func TestReviewStage_RBName_SearchLag_DoesNotBuildAgain(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/review_build_run.go | AppVersionID: result.AppVersionID, PageFile: opened.PageFile → AppVersionID: result.AppVersionID, PageFile: nil
+func TestReviewStage_RBRecoverPages_ActiveCandidateRestoresCommitAndPages(t *testing.T) {
+	t.Parallel()
+	d := previewTestDeps(t)
+	svc := previewTestPreview()
+	svc.Ports = nil
+	svc.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "version"}
+	previewTestServices(d.client.(*platform.Mock), svc).
+		WithServiceAppVersions(svc.ID, []platform.AppVersionEvent{{ID: "version", Status: platform.AppVersionStatusActive.Status()}}).
+		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "version", Name: previewTestVersion, ServiceStackID: svc.ID}})
+	hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+		_, reply := previewAnswerProgress(t, req)
+		return reply, nil
+	})
+	report := previewReport{hq: hqc, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
+	run := previewTestRun(t, d, &report, reviewTestSource{yaml: "zerops: [{setup: api}]", pageFile: versionTestMenu})
+	part, _, err := previewTestPass(t, &run, previewTestBinding(), partUnread)
+	if err != nil || part.Outcome != previewOK {
+		t.Fatalf("recovered candidate = %+v, %v", part, err)
+	}
+	records, err := ops.ReadPreviewRecords(d.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages, err := ops.ReadVersionPages(d.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := mateRunsOf(mateRunsRead{records: records, pages: pages,
+		previews: []ops.PreviewService{{Service: svc, Mark: runsTestMark(part.Part, topology.PreviewChanged)}}}, nil)
+	if len(runs) != 1 || runs[0].Commit == nil || *runs[0].Commit != hqtest.PreviewHead {
+		t.Fatalf("published runs = %+v, want the recovered head", runs)
+	}
+	if got := runs[0].Pages; got == nil || len(got.Pages) != 1 || got.Pages[0].Key != "menu" {
+		t.Fatalf("published pages = %+v, want menu", got)
+	}
+}
+
 // witness: internal/tools/review_build_run.go | part.result.AppVersionID = part.found.id → part.result.AppVersionID = ""
 // witness: internal/tools/review_build_run.go | if stopped := part.svc.Status.Stands() == platform.RunStopped; stopped { → if stopped := false; stopped {
 func TestReviewStage_RBCurrent_ActiveVersion_ProbesWithoutRebuilding(t *testing.T) {
