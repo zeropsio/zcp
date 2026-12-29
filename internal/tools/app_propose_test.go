@@ -6,6 +6,7 @@ package tools
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -63,6 +64,49 @@ func hqAnswer(said string) held.Answer {
 		panic(err)
 	}
 	return there
+}
+
+// witness: internal/tools/app_propose.go | said[value.Name] = value.Answer → said[held.Name{Key: value.Key}] = value.Answer
+// witness: internal/tools/app_propose.go | if !answered { → if !answered && false {
+func TestValuesHeld_HDNamed_AnAnswerIsOfTheNameItCarries(t *testing.T) {
+	// non-parallel: the Mate's identity and profile are the process environment.
+	observeTestProfile(t)
+	shared, api, web := held.Name{Key: "MAIL"}, held.Name{Service: "api", Key: "MAIL"}, held.Name{Service: "web", Key: "MAIL"}
+	const (
+		ofShared = `{"service":null,"key":"MAIL","answer":` + hqLeftEmpty + `}`
+		ofAPI    = `{"service":"api","key":"MAIL","answer":` + hqHeld + `}`
+		ofWeb    = `{"service":"web","key":"MAIL","answer":` + hqEmpty + `}`
+		ofOther  = `{"service":"worker","key":"MAIL","answer":` + hqHeld + `}`
+	)
+	for name, tc := range map[string]struct {
+		values string
+		fails  bool
+	}{
+		"as asked":              {ofShared + "," + ofAPI + "," + ofWeb, false},
+		"in another order":      {ofWeb + "," + ofShared + "," + ofAPI, false},
+		"another name for one":  {ofShared + "," + ofAPI + "," + ofOther, true},
+		"one name is not there": {ofShared + "," + ofAPI, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(observeTestWire(t, "variables", `{"projectId":"P_PROD","variables":[],"values":[`+tc.values+`]}`, http.StatusOK)))
+			}))
+			defer fake.Close()
+			hqtest.Link(t, fake.URL, "P_MATE", "good")
+			app := observedApp{doer: fake.Client(), projectID: "P_MATE", rt: runtime.Info{InContainer: true, MateEnabled: true}}
+			got, err := app.ValuesHeld(t.Context(), "P_PROD", []held.Name{shared, api, web})
+			if tc.fails {
+				if err == nil {
+					t.Errorf("read %v, want a failed read", got)
+				}
+				return
+			}
+			want := held.Answers{shared: hqAnswer(hqLeftEmpty), api: hqAnswer(hqHeld), web: hqAnswer(hqEmpty)}
+			if err != nil || !maps.Equal(got, want) {
+				t.Errorf("read %v, %v; want %v", got, err, want)
+			}
+		})
+	}
 }
 
 // appObserveHQ answers a Mate's observations of its application: stage and

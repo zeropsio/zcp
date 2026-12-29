@@ -356,7 +356,7 @@ func (r commitRun) submit(ctx context.Context, source DeploySource, req CommitDe
 	switch {
 	case err == nil:
 		return CommitDeployResult{AppVersionID: versionID, ProcessID: process.ID, Commit: req.Commit, PageFile: opened.PageFile}, true, nil
-	case platform.ClassOf(err) == platform.ClassUnreachable:
+	case platform.IsUncertain(err) || platform.ClassOf(err) == platform.ClassUnreachable:
 		// No answer: the build may have started. The version stays; a live
 		// process for it is the build, else the next run finds the version
 		// UPLOADING and removes it.

@@ -33,6 +33,7 @@ type Server struct {
 	tokens   map[string]string
 	sawToken map[string]bool
 	fetches  map[string]int
+	lost     map[string]string
 }
 
 // New starts a server for the test; it skips the test where git is not
@@ -45,7 +46,7 @@ func New(tb testing.TB) *Server {
 	}
 	s := &Server{
 		root:  tb.TempDir(),
-		works: map[string]string{}, tokens: map[string]string{}, sawToken: map[string]bool{}, fetches: map[string]int{},
+		works: map[string]string{}, tokens: map[string]string{}, sawToken: map[string]bool{}, fetches: map[string]int{}, lost: map[string]string{},
 	}
 	backend := &cgi.Handler{
 		Path: gitPath, Args: []string{"http-backend"},
@@ -92,7 +93,26 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, backend http.Hand
 		s.fetches[name]++
 		s.mu.Unlock()
 	}
+	if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/git-receive-pack") {
+		s.mu.Lock()
+		lost := s.lost[name]
+		s.mu.Unlock()
+		if lost == "after" {
+			backend.ServeHTTP(httptest.NewRecorder(), r)
+		}
+		if lost != "" {
+			panic(http.ErrAbortHandler)
+		}
+	}
 	backend.ServeHTTP(w, r)
+}
+
+// LosePushes ends the connection of each push to the repository name, before
+// or after the repository took it, as when says.
+func (s *Server) LosePushes(name, when string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lost[name] = when
 }
 
 // Repo makes the bare repository name — main holding files, each named

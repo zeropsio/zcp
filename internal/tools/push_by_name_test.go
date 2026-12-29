@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -21,18 +22,37 @@ import (
 // laptopShell runs a dev's commands in this machine's shell, with the
 // checkout at dir in place of /var/www, so real git answers them. The tags of
 // the remote named unlisted are not read, as of one that refuses the reader.
-type laptopShell struct{ dir, unlisted string }
+// The connection of a tag's push is lost before or after the remote took it,
+// as cut says; cut "moved" commits on HEAD before the push instead.
+type laptopShell struct{ dir, unlisted, cut string }
 
 func (s laptopShell) ExecSSH(ctx context.Context, host, command string) ([]byte, error) {
 	if s.unlisted != "" && strings.Contains(command, "ls-remote --tags '"+s.unlisted+"'") {
+		if !strings.Contains(command, "|| true") {
+			return nil, &platform.SSHExecError{Hostname: host, Output: "fatal: Authentication failed\n", Err: errors.New("exit status 128")}
+		}
 		return []byte("fatal: Authentication failed\n"), nil
+	}
+	lost := s.cut != "" && strings.Contains(command, " push --porcelain ")
+	if lost && s.cut == "before" {
+		return nil, &platform.SSHExecError{Hostname: host, Err: errors.New("ssh stopped: context deadline exceeded")}
 	}
 	//nolint:gosec // test-only: zcp's own commands over t.TempDir checkouts
 	cmd := exec.CommandContext(ctx, "sh", "-c", strings.ReplaceAll(command, "/var/www", s.dir))
 	cmd.Env = append(os.Environ(), "GIT_TOKEN=fake", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	if lost && s.cut == "moved" {
+		//nolint:gosec // test-only, the directory is the lab's own
+		if out, err := exec.CommandContext(ctx, "git", "-C", s.dir, "commit", "-q", "--allow-empty", "-m", "meanwhile").CombinedOutput(); err != nil {
+			return out, err
+		}
+		lost = false
+	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return out, &platform.SSHExecError{Hostname: host, Output: string(out), Err: err}
+	}
+	if lost {
+		return nil, &platform.SSHExecError{Hostname: host, Err: errors.New("ssh stopped: context deadline exceeded")}
 	}
 	return out, nil
 }
@@ -49,6 +69,8 @@ type pushByName struct {
 	stateDir, dir             string
 	recorded, mirror, refuses string
 	unlisted                  string // the remote whose tags are not read
+	cut                       string // when a tag push loses its connection
+	commit                    string // the commit a release names
 }
 
 func newPushByName(t *testing.T, recorded bool, origin string) *pushByName {
@@ -149,9 +171,10 @@ func (lab *pushByName) push(remote, branch string) (string, bool) {
 	return extractText(res), !res.IsError
 }
 
-func (lab *pushByName) release(version string) (string, bool) {
-	res, _, _ := handleRelease(lab.t.Context(), nil, "proj-1", laptopShell{dir: lab.dir, unlisted: lab.unlisted},
-		WorkflowInput{Service: "appdev", ReleaseVersion: version}, lab.stateDir, runtime.Info{InContainer: true})
+// release releases v1.0.0, of lab.commit where one is named.
+func (lab *pushByName) release() (string, bool) {
+	res, _, _ := handleRelease(lab.t.Context(), nil, "proj-1", laptopShell{dir: lab.dir, unlisted: lab.unlisted, cut: lab.cut},
+		WorkflowInput{Service: "appdev", ReleaseVersion: "v1.0.0", ReleaseCommit: lab.commit}, lab.stateDir, runtime.Info{InContainer: true})
 	return extractText(res), !res.IsError
 }
 
@@ -215,7 +238,7 @@ func TestGitPush_LOASIDE_APushGoesByTheNameOfItsRepository(t *testing.T) {
 			if tc.records {
 				runGitFixtureCmd(t, lab.dir, "push", "-q", lab.recorded, "main")
 				var released string
-				if released, _ = lab.release("v1.0.0"); lab.holding("refs/tags/v1.0.0") != tc.wantTag {
+				if released, _ = lab.release(); lab.holding("refs/tags/v1.0.0") != tc.wantTag {
 					t.Errorf("the release: %s", released)
 				}
 				tag = lab.holding("refs/tags/v1.0.0")
@@ -259,7 +282,7 @@ func TestRelease_LOTAG_MirrorRejected_TagGoesToRecordedRemote(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			lab := newPushByName(t, true, "recorded")
 			tc.setUp(lab)
-			said, ok := lab.release("v1.0.0")
+			said, ok := lab.release()
 			if at := lab.holding("refs/tags/v1.0.0"); at != tc.want || ok != (tc.want == "recorded") {
 				t.Errorf("the tag is at %s, want %s: %s", at, tc.want, said)
 			}
@@ -293,11 +316,67 @@ func TestRelease_LOTAGTHERE_ATagAlreadyThereIsNoRelease(t *testing.T) {
 				runGitFixtureCmd(t, lab.dir, "config", "push.followTags", "true")
 				runGitFixtureCmd(t, lab.dir, "tag", "-a", tc.beside, "-m", "release "+tc.beside)
 			}
-			said, ok := lab.release("v1.0.0")
+			said, ok := lab.release()
 			if ok || !strings.Contains(said, "already exists on the remote") || !strings.Contains(said, tc.want) {
 				t.Errorf("the release said %s, want it refused with %s suggested", said, tc.want)
 			}
 		})
+	}
+}
+
+// A tag push that lost its connection may have reached the remote: the
+// remote's own tag decides what the release says.
+//
+// witness: internal/tools/workflow_release.go | commit != "" && !strings.HasPrefix(proof.LocalHead, commit) → false
+// witness: internal/tools/workflow_release.go | case readErr == nil && held == proof.LocalHead: → case false:
+// witness: internal/tools/workflow_release.go | if ops.GitTagPushRefused(string(pushed), version) { → if true {
+// witness: internal/tools/workflow_release.go | if ops.GitTagPushRefused(string(pushed), version) { → if false {
+func TestRelease_LOTAGLOST_ALostPushIsReadAtTheRemote(t *testing.T) {
+	// Not parallel: the work session is this process's own.
+	for _, tc := range []struct{ name, origin, cut, unlisted, commit, want string }{
+		{"the remote took the tag", "recorded", "after", "", "", "\"status\":\"released\""},
+		{"the remote has no tag", "recorded", "before", "", "", "does not know whether tag v1.0.0"},
+		{"the remote is not read", "recorded", "after", "origin", "", "does not know whether tag v1.0.0"},
+		{"the remote refuses the tag", "refusing", "", "", "", "Nothing fired"},
+		{"HEAD is not the commit named", "recorded", "", "", "1111111", "not releaseCommit 1111111"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lab := newPushByName(t, true, "recorded")
+			lab.cut, lab.unlisted, lab.commit = tc.cut, tc.unlisted, tc.commit
+			if tc.origin == "refusing" {
+				hook, err := os.ReadFile(filepath.Join(lab.refuses, "hooks", "pre-receive"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := testexec.WriteFile(filepath.Join(lab.recorded, "hooks", "pre-receive"), hook, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			said, _ := lab.release()
+			if !strings.Contains(said, tc.want) || (tc.want != "Nothing fired") == strings.Contains(said, "Nothing fired") {
+				t.Errorf("the release said %s, want %s", said, tc.want)
+			}
+		})
+	}
+}
+
+// The commit a release verified is the one it tags, and the call repeated
+// after a lost answer says the tag is there, also once HEAD moved on.
+//
+// witness: internal/tools/workflow_release.go | BuildGitTagPushCommand("/var/www", remote, version, proof.LocalHead) → BuildGitTagPushCommand("/var/www", remote, version, "HEAD")
+func TestRelease_LOTAGMOVED_TheVerifiedCommitIsTheOneTagged(t *testing.T) {
+	// Not parallel: the work session is this process's own.
+	lab := newPushByName(t, true, "recorded")
+	verified := lab.git(lab.dir, "rev-parse", "HEAD")
+	lab.cut = "moved"
+	said, _ := lab.release()
+	if at := lab.git(lab.recorded, "rev-parse", "v1.0.0^{commit}"); at != verified || !strings.Contains(said, "\"status\":\"released\"") {
+		t.Fatalf("the tag is on %q, want %q; the release said %s", at, verified, said)
+	}
+	runGitFixtureCmd(t, lab.dir, "push", "-q", lab.recorded, "main")
+	lab.cut, lab.commit = "", verified
+	if said, _ := lab.release(); !strings.Contains(said, "already exists") {
+		t.Errorf("the repeated release said %s, want the tag that exists", said)
 	}
 }
 

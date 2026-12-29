@@ -186,6 +186,8 @@ type pairOutcome struct {
 	// built are the commits a deploy started for, kept the services that keep
 	// a newer version which went live during the run.
 	built, kept []string
+	// unsure is a build that may have started: Zerops did not answer its request.
+	unsure bool
 }
 
 // startPooledRows writes the first verdict, before any wait: a row per
@@ -402,6 +404,7 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 			if end.started && !slices.Contains(out.built, target) {
 				out.built = append(out.built, target)
 			}
+			out.unsure = out.unsure || end.unsure
 			if end.kept {
 				out.kept = append(out.kept, s.host)
 			}
@@ -532,9 +535,9 @@ func (d standupDeps) commitDeployOne(ctx context.Context, sp *standupPair, s poo
 }
 
 // buildEnd is how one service's build ended: whether one started or was
-// joined, whether a newer version was kept in its place, and whether Zerops left
-// the try unanswered.
-type buildEnd struct{ started, kept, unasked bool }
+// joined, whether a newer version was kept in its place, whether Zerops left
+// the try unanswered, and whether it left the build request itself so (unsure).
+type buildEnd struct{ started, kept, unasked, unsure bool }
 
 // zeropsFailedWaits are the waits before a build Zerops itself failed is made
 // again.
@@ -557,10 +560,14 @@ func (d standupDeps) commitDeployOnce(ctx context.Context, sp *standupPair, s po
 		rows.set(s.host, func(in *ops.StandupRowInput) { *in = *again })
 		return buildEnd{started: true, unasked: true}
 	case err != nil:
+		unsure, said := res.BuildRequested && platform.IsUncertain(err), "did not start"
+		if unsure {
+			said = "may have started"
+		}
 		rows.set(s.host, func(in *ops.StandupRowInput) {
-			in.Class, in.Cause = classOr(err), fmt.Sprintf("The deploy to %s did not start: %s", s.host, platform.WordsOf(err))
+			in.Class, in.Cause = classOr(err), fmt.Sprintf("The deploy to %s %s: %s", s.host, said, platform.WordsOf(err))
 		})
-		return buildEnd{}
+		return buildEnd{unsure: unsure}
 	}
 	end := buildEnd{started: true}
 	if s.kind == mate.RowStage {

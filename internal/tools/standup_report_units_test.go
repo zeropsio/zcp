@@ -1,17 +1,19 @@
 package tools
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // witness: internal/tools/standup_report.go | if containers == 0 && pools > 0 { → if containers != 0 && pools > 0 {
-// witness: internal/tools/standup_report.go | if len(part.built) > 0 { → if len(p.parts[0].built) > 0 {
+// witness: internal/tools/standup_report.go | case len(part.built) > 0: → case len(p.parts[0].built) > 0:
 func TestStandupReport_SRPooled_SaysTheRowsNotThePairs(t *testing.T) {
 	t.Parallel()
 	pool := &standupPair{pair: workflow.MateTierPair{DevPool: true,
@@ -198,5 +200,47 @@ func TestStandupReport_SRDraft_ADraftsBuildNamesTheDraftsBranch(t *testing.T) {
 				t.Errorf("%s: %q lacks %q", tt.name, tt.got, want)
 			}
 		}
+	}
+}
+
+// witness: internal/tools/standup_pooled.go | if unsure { → if false {
+// witness: internal/tools/standup_pooled.go | if unsure { → if true {
+// witness: internal/tools/standup_pooled.go | res.BuildRequested && platform.IsUncertain(err) → platform.IsUncertain(err)
+// witness: internal/tools/standup_report.go | case part.unsure: → case false:
+func TestStandupBuild_SVLost_ALostBuildAnswerMayHaveStarted(t *testing.T) {
+	t.Parallel()
+	const commit = "1111111111111111111111111111111111111111"
+	for _, tc := range []struct{ call, code, want string }{
+		{"BuildAndDeployAppVersion", platform.ErrZeropsWriteUncertain, "may have started"},
+		{"BuildAndDeployAppVersion", platform.ErrInvalidParameter, "did not start"},
+		{"BuildAndDeployAppVersion", platform.ErrAPIRateLimited, "did not start"},
+		{"CreateAppVersion", platform.ErrZeropsWriteUncertain, "did not start"},
+	} {
+		code, want := tc.code, tc.want
+		t.Run(tc.call+" "+code, func(t *testing.T) {
+			t.Parallel()
+			stage := runsTestService("apistage", 3000, "v-older")
+			stage.ProjectID = "project"
+			mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).
+				WithServices([]platform.ServiceStack{stage}).WithService(&stage).
+				WithError(tc.call, platform.NewPlatformError(code, "refused or lost", ""))
+			d := standupDeps{batch: batchDeployer{client: mock, httpClient: okHTTP, projectID: "project", stateDir: t.TempDir()},
+				source: reviewTestSource{yaml: "zerops: [{setup: api}]"}}
+			of := &standupPair{repository: "app/code", pair: workflow.MateTierPair{RepoName: "api", Dev: workflow.MateTierRuntime{Hostname: "apipool"}}}
+			service := pooledService{pair: of, host: "apistage", kind: mate.RowStage, setup: "api"}
+			rows := newStandupVerdictRows(newStandupStatus(filepath.Join(t.TempDir(), "status.json")), []pooledService{service})
+
+			end := d.commitDeployOne(t.Context(), of, service, &stage, commit, nil, rows, newStandupProgress(nil))
+			words := pooledOutcome{}.partWords(&pairOutcome{repository: "app/code", pool: "apipool", commit: commit, unsure: end.unsure})
+			if known := want == "did not start"; known != strings.Contains(words, "nothing was built") {
+				t.Errorf("the part says %q of a deploy that %s", words, want)
+			}
+
+			cause := ""
+			rows.set("apistage", func(in *ops.StandupRowInput) { cause = in.Cause })
+			if !strings.Contains(cause, want) {
+				t.Errorf("the row says %q, want %q", cause, want)
+			}
+		})
 	}
 }

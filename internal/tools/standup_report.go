@@ -214,8 +214,11 @@ func standupPooledMessage(pooled pooledOutcome) string {
 // was, and which of its services keep a newer version, at the commit each runs.
 func (p pooledOutcome) partWords(part *pairOutcome) string {
 	words := fmt.Sprintf(" %s's part read %s's %s at %s; nothing was built.", part.pool, part.repository, part.branch(), shortCommit(part.commit))
-	if len(part.built) > 0 {
+	switch {
+	case len(part.built) > 0:
 		words = part.builtWords()
+	case part.unsure:
+		words = fmt.Sprintf(" %s's part read %s's %s at %s; zcp does not know whether anything was built.", part.pool, part.repository, part.branch(), shortCommit(part.commit))
 	}
 	for _, host := range part.kept {
 		at := ""

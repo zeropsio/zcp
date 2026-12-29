@@ -166,3 +166,27 @@ func TestReadOriginTip_FailingFetch_NeverSurfacesTheToken(t *testing.T) {
 		})
 	}
 }
+
+// A push is refused only on git's own words that the remote turned the tag
+// down or was never asked; what the remote prints and a cut answer are not.
+//
+// witness: internal/ops/git_credential.go | strings.Contains(line, "rejected]") → true
+func TestGitTagPushRefused_OTTagRefused_OnlyWhatNeverLanded(t *testing.T) {
+	t.Parallel()
+	for said, want := range map[string]bool{
+		"!\trefs/tags/v1.0.0:refs/tags/v1.0.0\t[remote rejected] (pre-receive hook declined)": true,
+		" ! [rejected]        v1.0.0 -> v1.0.0 (already exists)":                              true,
+		"fatal: Authentication failed for 'https://git.example/app.git/'":                     true,
+		"ssh: connect to host appdev port 22: Connection refused":                             true,
+		"!\trefs/tags/v1.0.0:refs/tags/v1.0.0\t[remote failure] (remote failed to report)":    false,
+		"!\trefs/tags/v1.0.0-rc:refs/tags/v1.0.0-rc\t[remote rejected] (declined)":            false,
+		"remote: fatal: Authentication failed for the mirror":                                 false,
+		"zcp: git did not make the tag":                                                       true,
+		"error: RPC failed; curl 52 Empty reply from server":                                  false,
+		"": false,
+	} {
+		if got := GitTagPushRefused("Enumerating objects: 1, done.\n"+said+"\n", "v1.0.0"); got != want {
+			t.Errorf("%q read as refused=%v, want %v", said, got, want)
+		}
+	}
+}

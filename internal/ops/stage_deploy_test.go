@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -186,5 +187,65 @@ func TestStageProbe_SLPrivate_PrivatePart_BuildIsEnough(t *testing.T) {
 		if got.Outcome != "ok" || got.URL != "" || !got.At.IsZero() {
 			t.Errorf("private part with address %q: got %+v", url, got)
 		}
+	}
+}
+
+// lostBuildAnswer is a platform that answers the build request with answer,
+// after it started the build where started says so.
+type lostBuildAnswer struct {
+	*platform.Mock
+	answer  error
+	started bool
+	asked   int
+}
+
+func (c *lostBuildAnswer) BuildAndDeployAppVersion(ctx context.Context, id, yaml, setup string) (*platform.Process, error) {
+	c.asked++
+	if c.started {
+		if _, err := c.Mock.BuildAndDeployAppVersion(ctx, id, yaml, setup); err != nil {
+			return nil, err
+		}
+		c.WithProjectProcesses([]platform.Process{{ID: "build", ActionName: actionStackBuild, Status: platform.ProcessStatusRunning,
+			ServiceStacks: []platform.ServiceStackRef{{ID: "stage"}}, AppVersion: &platform.ProcessAppVersion{ID: id, Name: AppVersionName("abc123")}}})
+	}
+	return nil, c.answer
+}
+
+// witness: internal/ops/commit_deploy.go | case platform.IsUncertain(err) || platform.ClassOf(err) == platform.ClassUnreachable: → case platform.ClassOf(err) == platform.ClassUnreachable:
+func TestCommitDeploy_SLBuildLost_ALostAnswerKeepsTheVersionItMayBuild(t *testing.T) {
+	t.Parallel()
+	lost := platform.NewPlatformError(platform.ErrZeropsWriteUncertain, "Zerops did not answer the build request", "")
+	refused := &platform.PlatformError{Code: platform.ErrAPIError, APICode: "invalidZeropsYaml", Message: "refused"}
+	for _, tc := range []struct {
+		name        string
+		answer      error
+		started     bool
+		wantProcess string
+		wantErr     error
+		wantKept    bool
+	}{
+		{name: "lost, the build runs", answer: lost, started: true, wantProcess: "build", wantKept: true},
+		{name: "lost, no build seen", answer: lost, wantErr: lost, wantKept: true},
+		{name: "refused", answer: refused, wantErr: refused},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client := &lostBuildAnswer{answer: tc.answer, started: tc.started, Mock: platform.NewMock().WithService(&platform.ServiceStack{
+				ID: "stage", ProjectID: "project", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"),
+				CurrentAutoscaling: &platform.CustomAutoscaling{MinRAM: 2, MaxRAM: 6, MinCPU: 1},
+			})}
+			res, err := CommitDeploy(t.Context(), client, stageMemorySource{}, CommitDeployRequest{
+				ServiceID: "stage", Hostname: "appstage", Setup: "app", Repository: "app/code", Commit: "abc123",
+			})
+			if !errors.Is(err, tc.wantErr) || res.ProcessID != tc.wantProcess || !res.BuildRequested {
+				t.Errorf("deploy = %+v, %v; want process %q, error %v and the build requested", res, err, tc.wantProcess, tc.wantErr)
+			}
+			if kept := client.CallCount("DeleteAppVersion") == 0; kept != tc.wantKept || (res.AppVersionID != "") != tc.wantKept {
+				t.Errorf("version kept = %t and answered as %q, want kept %t", kept, res.AppVersionID, tc.wantKept)
+			}
+			if client.asked != 1 {
+				t.Errorf("the build was requested %d times, want once", client.asked)
+			}
+		})
 	}
 }

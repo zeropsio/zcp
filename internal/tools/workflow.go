@@ -243,7 +243,7 @@ type WorkflowInput struct {
 	// ReleaseCommit is the commit a release-prompt of a pair keyed by its dev
 	// pool named (docs/spec-workflows.md §10 P-LP-21): the confirming call
 	// tags that commit only while it is still the origin's tip.
-	ReleaseCommit string `json:"releaseCommit,omitempty" jsonschema:"Release of a pair whose dev half is a dev pool: the commit its release-prompt named, sent with releaseVersion; tagged only while still the origin's tip."`
+	ReleaseCommit string `json:"releaseCommit,omitempty" jsonschema:"Release of a pair whose dev half is a dev pool: the commit its release-prompt named, sent with releaseVersion; tagged only while still the origin's tip. Any other pair: optional, the release is refused when HEAD is another commit."`
 	// PipelineTagRegex overrides the default tag-trigger regex
 	// (^v\\d+\\.\\d+\\.\\d+$, the Zerops-documented production
 	// recommendation). Surface only — the value is embedded in the

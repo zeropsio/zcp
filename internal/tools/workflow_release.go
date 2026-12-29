@@ -156,6 +156,13 @@ func handleRelease(
 	if slices.Contains(existing, version) {
 		return tagExists(suggestion), nil, nil
 	}
+	if commit := strings.TrimSpace(input.ReleaseCommit); commit != "" && !strings.HasPrefix(proof.LocalHead, commit) {
+		return convertError(platform.NewPlatformError(
+			platform.ErrPreflightFailed,
+			fmt.Sprintf("release refused: HEAD on %q is %s, not releaseCommit %s", meta.Hostname, shortSHA(proof.LocalHead), shortSHA(commit)),
+			fmt.Sprintf("Nothing was tagged. Call zerops_workflow action=\"release\" service=%q without a version, then confirm the new commit and its version with the user.", meta.Hostname),
+		), WithRecoveryStatus()), nil, nil
+	}
 
 	if !rt.InContainer {
 		return convertError(platform.NewPlatformError(
@@ -164,14 +171,31 @@ func handleRelease(
 			fmt.Sprintf("Run locally: git tag -a %s -m \"release %s\" && git push origin %s", version, version, version),
 		), WithRecoveryStatus()), nil, nil
 	}
-	tagCmd := ops.BuildGitTagPushCommand("/var/www", remote, version)
+	tagCmd := ops.BuildGitTagPushCommand("/var/www", remote, version, proof.LocalHead)
 	pushed, tagErr := sshDeployer.ExecSSH(ctx, meta.Hostname, tagCmd)
 	if tagErr != nil {
-		return convertError(platform.NewPlatformError(
-			platform.ErrSSHDeployFailed,
-			withSSHStderr(fmt.Sprintf("release: tag push %s from %q failed", version, meta.Hostname), tagErr),
-			"Nothing fired — the tag did not reach the remote. Fix the named cause and re-call.",
-		), WithRecoveryStatus()), nil, nil
+		if ops.GitTagPushRefused(string(pushed), version) {
+			return convertError(platform.NewPlatformError(
+				platform.ErrSSHDeployFailed,
+				withSSHStderr(fmt.Sprintf("release: tag push %s from %q failed", version, meta.Hostname), tagErr),
+				"Nothing fired — the tag did not reach the remote. Fix the named cause and re-call.",
+			), WithRecoveryStatus()), nil, nil
+		}
+		listed, readErr := sshDeployer.ExecSSH(ctx, meta.Hostname, ops.BuildGitTagReadCommand("/var/www", remote, version))
+		held := ops.GitTagCommit(string(listed), version)
+		switch {
+		case readErr == nil && held == proof.LocalHead:
+			// The remote took the tag and only its answer was lost.
+		case readErr == nil && held != "":
+			_, next := releaseNextVersion(append(existing, version))
+			return tagExists(next), nil, nil
+		default:
+			return convertError(platform.NewPlatformError(
+				platform.ErrSSHDeployFailed,
+				withSSHStderr(fmt.Sprintf("release: zcp does not know whether tag %s from %q reached the remote", version, meta.Hostname), tagErr),
+				releaseUnknownFix(version, proof.LocalHead),
+			), WithRecoveryStatus()), nil, nil
+		}
 	}
 
 	// The tags could not be listed, and the remote held this one already:
@@ -189,6 +213,13 @@ func handleRelease(
 		"pipeline": releasePipelineNote(meta),
 		"nextStep": "The tag is on the remote and the production pipeline owns the rest. ZCP holds no production access — confirm the deploy in the production dashboard (or the repo's Actions runs for the tag workflow), then smoke-test.",
 	}), nil, nil
+}
+
+// releaseUnknownFix is what the agent does about a tag push whose answer was
+// lost. A second push of the same version on the same commit releases nothing
+// twice; another version would.
+func releaseUnknownFix(version, commit string) string {
+	return fmt.Sprintf("The tag may be on the remote or still arrive there, and then the production pipeline runs. Call again with releaseVersion=%q releaseCommit=%q and take no other version yet. If the answer is that the tag already exists, read its commit with git ls-remote --tags: on %s this release went out, on another commit it did not.", version, commit, shortSHA(commit))
 }
 
 // releasePoolPart is the release of a pair keyed by its dev pool
@@ -272,10 +303,17 @@ func releasePoolPart(ctx context.Context, deps poolPartOriginDeps, meta *workflo
 		return refuse(fmt.Sprintf("%v (%s)", err, how),
 			fmt.Sprintf("Nothing was tagged. Something was pushed to %s since the prompt; call zerops_workflow action=\"release\" service=%q again, confirm the new tip with the user, then release it.", ref, input.Service))
 	case errors.Is(err, ops.ErrOriginTagExists):
+		_, next := releaseNextVersion(append(existing, version))
 		return convertError(platform.NewPlatformError(
 			platform.ErrInvalidParameter,
 			fmt.Sprintf("release tag %q already exists on the origin", version),
-			fmt.Sprintf("Pick the next free version (suggested %q).", suggestion),
+			fmt.Sprintf("Pick the next free version (suggested %q).", next),
+		), WithRecoveryStatus())
+	case errors.Is(err, ops.ErrOriginTagUnknown):
+		return convertError(platform.NewPlatformError(
+			platform.ErrPreflightFailed,
+			fmt.Sprintf("release: zcp does not know whether tag %s reached the origin: %v (%s)", version, err, how),
+			releaseUnknownFix(version, commit),
 		), WithRecoveryStatus())
 	case errors.Is(err, ops.ErrOriginRefMissing):
 		return refuse(fmt.Sprintf("%v (%s)", err, how),

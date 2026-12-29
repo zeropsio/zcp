@@ -42,6 +42,10 @@ var ErrOriginTagExists = errors.New("the origin already holds this tag")
 // shown: something pushed to it meanwhile.
 var ErrOriginTipMoved = errors.New("the origin's tip moved")
 
+// ErrOriginTagUnknown is a tag push that ended without an answer, where the
+// origin's tags do not show whether it took the tag.
+var ErrOriginTagUnknown = errors.New("the origin may have taken the tag")
+
 // originTipRef is where the scratch keeps the fetched tip.
 const originTipRef = "refs/zcp/origin-tip"
 
@@ -142,7 +146,8 @@ func ReadOriginTags(ctx context.Context, remoteURL, pattern, token string) ([]st
 // §10 P-LP-21), whose pushed state is the origin's tip itself. The ref is
 // fetched again first: a tip that is no longer commit is ErrOriginTipMoved,
 // naming both, and nothing is tagged. A tag the origin already holds is
-// ErrOriginTagExists, never moved. Credential and failures as ReadOriginTip.
+// ErrOriginTagExists, never moved. A push that ended without an answer is read
+// at the origin (tagTaken). Credential and failures as ReadOriginTip.
 func TagOriginTip(ctx context.Context, remoteURL, ref, commit, tag, message, token string) (OriginTip, error) {
 	if tag == "" || strings.HasPrefix(tag, "-") {
 		return OriginTip{}, fmt.Errorf("tag the origin: %q is no tag name", tag)
@@ -176,9 +181,30 @@ func TagOriginTip(ctx context.Context, remoteURL, ref, commit, tag, message, tok
 		return OriginTip{}, fmt.Errorf("tag %s at %s: %w", tag, tip.CommitSHA, err)
 	}
 	if _, err := s.run(ctx, "push", "-q", "--", remoteURL, "refs/tags/"+tag+":refs/tags/"+tag); err != nil {
-		return OriginTip{}, fmt.Errorf("push %s to %s: %w", tag, s.where(), err)
+		if err := s.tagTaken(ctx, tag, tip.CommitSHA, err); err != nil {
+			return OriginTip{}, fmt.Errorf("push %s to %s: %w", tag, s.where(), err)
+		}
 	}
 	return tip, nil
+}
+
+// tagTaken is nil where the origin holds tag on commit although the push of
+// it failed with pushErr. It is pushErr where the origin did not take the
+// tag, ErrOriginTagExists where the tag names another commit, and
+// ErrOriginTagUnknown where neither is known.
+func (s *originScratch) tagTaken(ctx context.Context, tag, commit string, pushErr error) error {
+	if GitTagPushRefused(strings.TrimPrefix(pushErr.Error(), "git: "), tag) {
+		return pushErr
+	}
+	ref := "refs/tags/" + tag
+	listed, err := s.run(ctx, "ls-remote", "--tags", "--", s.remoteURL, ref, ref+"^{}")
+	switch held := GitTagCommit(listed, tag); {
+	case err == nil && held == commit:
+		return nil
+	case err == nil && held != "":
+		return ErrOriginTagExists
+	}
+	return fmt.Errorf("%w: %w", ErrOriginTagUnknown, pushErr)
 }
 
 // originBranchRef is ref as the fetch names it: a branch name as its full

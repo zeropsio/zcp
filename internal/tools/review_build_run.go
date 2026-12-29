@@ -843,7 +843,7 @@ func (r *previewRun) create(ctx context.Context, part *previewPart) previewSeen 
 	mark := topology.PreviewMark{Number: build.Number, Part: part.binding.part.Part, Role: part.binding.part.Role, App: r.app}
 	err = ops.ImportPreviewService(ctx, r.d.client, r.d.rt.ProjectID, name,
 		part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, vault, part.binding.http && !closed, max(1, part.binding.containers))
-	if err == nil || platform.ClassOf(err) == platform.ClassUnreachable {
+	if err == nil || platform.IsUncertain(err) || platform.ClassOf(err) == platform.ClassUnreachable {
 		part.imported = true
 		return part.wait(importAsked, "")
 	}

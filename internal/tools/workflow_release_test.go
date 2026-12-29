@@ -195,7 +195,7 @@ func TestHandleRelease_TagsAndPushes(t *testing.T) {
 	if tagCmd == "" {
 		t.Fatalf("no tag command issued; commands: %v", ssh.commands)
 	}
-	for _, want := range []string{"git tag -a 'v1.0.1'", "push --porcelain 'https://github.com/example/weather.git' 'v1.0.1'", "-c credential.helper="} {
+	for _, want := range []string{"git tag -a 'v1.0.1'", "push --porcelain 'https://github.com/example/weather.git' 'refs/tags/v1.0.1'", "-c credential.helper="} {
 		if !strings.Contains(tagCmd, want) {
 			t.Errorf("tag command missing %q:\n%s", want, tagCmd)
 		}

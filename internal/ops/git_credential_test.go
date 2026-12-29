@@ -194,7 +194,7 @@ func TestBuildGitReconstructCommand_UsesSuppliedIdentity(t *testing.T) {
 // exists to keep true.
 func TestBuildGitTagPushCommand_NoInlineIdentity(t *testing.T) {
 	t.Parallel()
-	cmd := BuildGitTagPushCommand("/var/www", "origin", "v1.2.3")
+	cmd := BuildGitTagPushCommand("/var/www", "origin", "v1.2.3", "0123456789012345678901234567890123456789")
 
 	if !strings.Contains(cmd, "git tag -a") {
 		t.Fatalf("expected an annotated tag command: %s", cmd)

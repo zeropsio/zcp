@@ -266,6 +266,32 @@ func TestRelease_PoolKeyedPart_TagsTheOriginTip(t *testing.T) {
 	}
 }
 
+// A pool-keyed pair's tag push that lost its connection may have reached the
+// origin: the origin's own tag decides what the release says.
+//
+// witness: internal/ops/origin_tip.go | case err == nil && held == commit: → case false:
+// witness: internal/ops/origin_tip.go | return fmt.Errorf("%w: %w", ErrOriginTagUnknown, pushErr) → return pushErr
+// witness: internal/tools/workflow_release.go | case errors.Is(err, ops.ErrOriginTagUnknown): → case false:
+func TestRelease_LOTAGLOSTPOOL_ALostPushIsReadAtTheOrigin(t *testing.T) {
+	t.Parallel()
+	for when, want := range map[string]string{
+		"after":  "\"status\":\"released\"",
+		"before": "does not know whether tag v1.0.0",
+	} {
+		t.Run(when, func(t *testing.T) {
+			t.Parallel()
+			origin, url, _ := poolPartGuardedOrigin(t)
+			srv := poolPartWorkflowServer(t, poolPartClient(), poolPartPair(t, url, "main"), &hostLogSSH{})
+			_, commit := poolPartPromptedCommit(t, srv)
+			origin.LosePushes(poolPartOriginRepo, when)
+			_, text, _ := poolPartRelease(t, srv, "appstage", "v1.0.0", commit)
+			if !strings.Contains(text, want) || strings.Contains(text, "Nothing fired") {
+				t.Errorf("a push cut %s the origin took it: %s, want %s", when, text, want)
+			}
+		})
+	}
+}
+
 // TestRelease_PoolKeyedPart_TipMovedSinceThePrompt_Refused: the confirming
 // call tags the commit its prompt showed or nothing — without that commit it
 // is refused naming it, and when a lease pushed since the prompt it is

@@ -1876,7 +1876,7 @@ func (p *previewProject) ImportServices(ctx context.Context, projectID, content 
 	}
 	p.WithServices(services)
 	if p.lost {
-		return nil, fmt.Errorf("import: %w", io.ErrUnexpectedEOF)
+		return nil, platform.NewPlatformError(platform.ErrZeropsWriteUncertain, "Zerops did not answer the import", "")
 	}
 	return result, nil
 }
@@ -4127,7 +4127,7 @@ func TestPreviewState_RBWire_AcceptedHeadAndQueuedBuildAreIndependent(t *testing
 
 // witness: internal/tools/review_build_run.go | mark := topology.PreviewMark{Number: build.Number, → mark := topology.PreviewMark{Number: build.Number + 1,
 // witness: internal/tools/review_build_run.go | if mark.Of(v.app, v.change.Number) && mark.Part == part.Part && mark.Role == part.Role { → if mark.Part == part.Part && mark.Role == part.Role {
-// witness: internal/tools/review_build_run.go | if err == nil || platform.ClassOf(err) == platform.ClassUnreachable { → if err == nil {
+// witness: internal/tools/review_build_run.go | if err == nil || platform.IsUncertain(err) || platform.ClassOf(err) == platform.ClassUnreachable { → if err == nil || platform.ClassOf(err) == platform.ClassUnreachable {
 // witness: internal/tools/review_build_run.go | part.binding.stage.ServiceStackTypeInfo.ServiceStackTypeVersionName, mark, vault, part.binding.http && !closed, max( → "nodejs@20", mark, vault, part.binding.http && !closed, max(
 func TestPreviewPass_RBCreate_APartWithoutAPreviewGetsOne(t *testing.T) {
 	t.Parallel()

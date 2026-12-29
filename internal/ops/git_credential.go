@@ -3,6 +3,7 @@ package ops
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/ops/git"
@@ -321,19 +322,70 @@ func GitTagPushUnchanged(output, version string) bool {
 	return strings.Contains("\n"+output, "\n=\trefs/tags/"+version+":")
 }
 
-// BuildGitTagPushCommand creates an annotated release tag at the CURRENT
-// HEAD and pushes it (spec-git-delivery-target §7). The caller has
-// already verified clean-tree + HEAD-on-remote (the P-LP-11 read) — the
-// tag therefore names exactly the pushed state the production pipeline
-// will build. Auth via the session-env credential helper.
+// gitTagNotMade is said by a BuildGitTagPushCommand whose git tag failed.
+const gitTagNotMade = "zcp: git did not make the tag"
+
+// gitTagNotSent start the lines git ends with before it sends a tag, and
+// ssh's before it reaches the host.
+var gitTagNotSent = []string{
+	gitTagNotMade, "fatal: Authentication failed", "fatal: could not read Username", "fatal: could not read Password",
+	"fatal: unable to access", "fatal: Could not read from remote repository", "fatal: repository '",
+	"ssh: connect to host", "ssh: Could not resolve hostname",
+}
+
+// GitTagPushRefused reports whether output, a failed tag push's, says that
+// the remote refused version or was never sent it. Any other failure leaves
+// open whether the remote took the tag.
+func GitTagPushRefused(output, version string) bool {
+	for line := range strings.SplitSeq(output, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "!") && strings.Contains(line, "rejected]") &&
+			(strings.Contains(line, "refs/tags/"+version+":") || strings.Contains(line, " "+version+" -> ")) {
+			return true
+		}
+		if slices.ContainsFunc(gitTagNotSent, func(said string) bool { return strings.HasPrefix(line, said) }) {
+			return true
+		}
+	}
+	return false
+}
+
+// BuildGitTagReadCommand reads version's tag at the remote, for GitTagCommit.
+func BuildGitTagReadCommand(workingDir, remote, version string) string {
+	ref := "refs/tags/" + version
+	return fmt.Sprintf(
+		"cd %s && GIT_TERMINAL_PROMPT=0 git %s ls-remote --tags %s %s %s",
+		shellQuote(workingDir), gitCredentialHelperArgs(), shellQuote(remote), shellQuote(ref), shellQuote(ref+"^{}"),
+	)
+}
+
+// GitTagCommit is the commit that version's tag names in listed, the output
+// of git ls-remote, or "" where the remote has no such tag.
+func GitTagCommit(listed, version string) string {
+	commit := ""
+	for line := range strings.SplitSeq(listed, "\n") {
+		switch sha, ref, _ := strings.Cut(strings.TrimSpace(line), "\t"); ref {
+		case "refs/tags/" + version + "^{}":
+			return sha
+		case "refs/tags/" + version:
+			commit = sha
+		}
+	}
+	return commit
+}
+
+// BuildGitTagPushCommand creates an annotated release tag on commit and
+// pushes it (spec-git-delivery-target §7). commit is the pushed HEAD the
+// caller verified (the P-LP-11 read), so the tag names exactly the state the
+// production pipeline will build, also when HEAD moves meanwhile. Auth via the session-env credential helper.
 //
 // remote is a remote's name or an address. A local tag that already names
-// HEAD, which a release refused at its push leaves behind, is pushed as it
-// is; a tag of another commit fails the command.
-func BuildGitTagPushCommand(workingDir, remote, version string) string {
+// commit, which a release refused at its push leaves behind, is pushed as it
+// is; a tag of another commit fails the command (gitTagNotMade).
+func BuildGitTagPushCommand(workingDir, remote, version, commit string) string {
 	qv := shellQuote(version)
 	return fmt.Sprintf(
-		"cd %s && { test \"$(git rev-parse -q --verify %s)\" = \"$(git rev-parse HEAD)\" || git tag -a %s -m %s; } && GIT_TERMINAL_PROMPT=0 git %s push --porcelain %s %s",
-		shellQuote(workingDir), shellQuote("refs/tags/"+version+"^{commit}"), qv, shellQuote("release "+version), gitCredentialHelperArgs(), shellQuote(remote), qv,
+		"cd %s && { test \"$(git rev-parse -q --verify %s)\" = %s || git tag -a %s -m %s %s || { echo %s; false; }; } && GIT_TERMINAL_PROMPT=0 git %s push --porcelain %s %s",
+		shellQuote(workingDir), shellQuote("refs/tags/"+version+"^{commit}"), shellQuote(commit), qv, shellQuote("release "+version), shellQuote(commit), shellQuote(gitTagNotMade), gitCredentialHelperArgs(), shellQuote(remote), shellQuote("refs/tags/"+version),
 	)
 }

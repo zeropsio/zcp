@@ -315,17 +315,23 @@ func (a observedApp) ValuesHeld(ctx context.Context, projectID string, names []h
 	for _, asked := range hq.ObserveValuesParts(names) {
 		var out struct {
 			Values []struct {
-				Answer held.Answer `json:"answer"`
+				held.Name             // HQ sends a null service for Shared
+				Answer    held.Answer `json:"answer"`
 			} `json:"values"`
 		}
 		if err := a.observe(ctx, hq.ObservationRequest{Action: observeVariables, ProjectID: projectID, Values: asked}, &out); err != nil {
 			return nil, err
 		}
-		if len(out.Values) != len(asked) {
-			return nil, errors.New("HQ did not answer every name")
+		said := make(held.Answers, len(out.Values))
+		for _, value := range out.Values {
+			said[value.Name] = value.Answer
 		}
-		for i, value := range out.Values {
-			answers[asked[i]] = value.Answer
+		for _, name := range asked {
+			answer, answered := said[name]
+			if !answered {
+				return nil, fmt.Errorf("HQ did not answer on %q of service %q", name.Key, name.Service)
+			}
+			answers[name] = answer
 		}
 	}
 	return answers, nil
