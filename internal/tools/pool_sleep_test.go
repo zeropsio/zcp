@@ -5,6 +5,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -92,7 +93,7 @@ func TestPoolSweep_PSHeld_APoolUnusedForAnHourSleeps(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/preview_sleep.go | pools = append(pools, poolVerdict{pool: pool, held: poolNoPart}) → _ = pool
+// witness: internal/tools/preview_sleep.go | pools = append(pools, poolVerdict{pool: pool, held: held}) → _, _ = pool, held
 // witness: internal/tools/preview_sleep.go | u.saw(f.used[pool], usedMark) → u.saw(f.used[pool], usedRequest)
 // witness: internal/tools/preview_sleep.go | v.held = poolProcessRuns → v.held = poolUsed
 func TestPoolSweep_PSWhy_EachRunningPoolsVerdictSaysWhy(t *testing.T) {
@@ -129,7 +130,7 @@ func TestPoolSweep_PSWhy_EachRunningPoolsVerdictSaysWhy(t *testing.T) {
 		{name: "a running turn holds every pool", turn: hq.MateTurn{Running: true, At: ago(3 * time.Hour)}},
 		{name: "a state file without turn holds every pool", noTurn: true},
 	} {
-		_, verdicts := sweepDecide(at, sweepFacts{pools: pools, used: used, strays: []string{"cartpool"}, turn: tc.turn, turns: !tc.noTurn,
+		_, verdicts := sweepDecide(at, sweepFacts{pools: pools, used: used, strays: map[string]poolHold{"cartpool": poolNoPart}, turn: tc.turn, turns: !tc.noTurn,
 			requested: tc.requested, processes: tc.processes})
 		got := map[string]why{}
 		for _, v := range verdicts {
@@ -158,7 +159,9 @@ func TestPoolSweep_PSStray_ARunningPoolNoPartRecordsIsReadAsNotAPart(t *testing.
 	dir := t.TempDir()
 	classic := runsTestPair("shop", "", "shopstage")
 	classic.Hostname = "shoppool"
-	for _, meta := range []*workflow.ServiceMeta{runsTestPair("api", "apipool", "apistage"), classic} {
+	pool := runsTestPair("api", "apipool", "apistage")
+	pool.DevPool.ServiceID = "apipool-id"
+	for _, meta := range []*workflow.ServiceMeta{pool, classic} {
 		if err := workflow.WriteServiceMeta(dir, meta); err != nil {
 			t.Fatal(err)
 		}
@@ -175,25 +178,24 @@ func TestPoolSweep_PSStray_ARunningPoolNoPartRecordsIsReadAsNotAPart(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parts := slices.Sorted(maps.Keys(running)); !slices.Equal(parts, []string{"apipool"}) || !slices.Equal(strays, []string{"shoppool", "cartpool"}) {
-		t.Errorf("part pools %v and not parts %v, want [apipool] and [shoppool cartpool]: a running pool a pair records as a dev service, or none records, is named; a stopped one sleeps already", parts, strays)
+	if parts := slices.Sorted(maps.Keys(running)); !slices.Equal(parts, []string{"apipool"}) || !maps.Equal(strays, map[string]poolHold{"shoppool": poolNoPart, "cartpool": poolNoPart}) {
+		t.Errorf("got part pools %v and skipped pools %v, want [apipool] and [shoppool cartpool]", parts, strays)
 	}
 }
 
-// PS-RECREATED: a service made again under a pool's name is not the pool the
-// pair records, whatever it runs, so the sweep does not stop it.
-// witness: internal/tools/preview_sleep.go | part.poolID != "" && services[i].ID != part.poolID → false
-// witness: internal/tools/preview_sleep.go | part.poolID != "" && services[i].ID != part.poolID → services[i].ID != part.poolID
+// witness: internal/tools/preview_sleep.go | part.poolID == "" || services[i].ID != part.poolID → part.poolID == ""
+// witness: internal/tools/preview_sleep.go | part.poolID == "" || services[i].ID != part.poolID → part.poolID != "" && services[i].ID != part.poolID
 // witness: internal/tools/mate_runs.go | part.pool, part.poolID = meta.Hostname, meta.DevPool.ServiceID → part.pool = meta.Hostname
 func TestPoolSweep_PSRecreated_AServiceMadeAgainIsNotThePairsPool(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, recorded string
-		swept          bool
+		name, recorded, typ string
+		want                poolHold
 	}{
-		{"the pool the pair records", "apipool-id", true},
-		{"another service under its name", "earlier-id", false},
-		{"a pair that records no id", "", true},
+		{"the pool the pair records", "apipool-id", "swarm@1", poolSleeps},
+		{"another pool under its name", "earlier-id", "swarm@1", poolNoPart},
+		{"a pair that records no ID", "", "swarm@1", poolMissingID},
+		{"a worker under the same name", "", "go@1.22", poolMissingID},
 	} {
 		dir := t.TempDir()
 		pair := runsTestPair("api", "apipool", "apistage")
@@ -201,13 +203,19 @@ func TestPoolSweep_PSRecreated_AServiceMadeAgainIsNotThePairsPool(t *testing.T) 
 		if err := workflow.WriteServiceMeta(dir, pair); err != nil {
 			t.Fatal(err)
 		}
-		services := []platform.ServiceStack{{ID: "apipool-id", Name: "apipool", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}}}
-		running, _, strays, err := readSweepPools(devGitDeps{stateDir: dir}, services)
+		services := []platform.ServiceStack{{ID: "apipool-id", Name: "apipool", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: tc.typ}}}
+		running, used, strays, err := readSweepPools(devGitDeps{stateDir: dir}, services)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, swept := running["apipool"]; swept != tc.swept || slices.Contains(strays, "apipool") == tc.swept {
-			t.Errorf("%s: swept %v, named as no part %v, want swept %v", tc.name, swept, strays, tc.swept)
+		at := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+		_, verdicts := sweepDecide(at, sweepFacts{pools: running, used: used, strays: strays, turns: true})
+		if len(verdicts) != 1 || verdicts[0].held != tc.want {
+			t.Errorf("%s: got verdicts %v, want one with hold %v", tc.name, verdicts, tc.want)
+			continue
+		}
+		if line := verdicts[0].line(); tc.want == poolMissingID && (!strings.Contains(line, "apipool") || !strings.Contains(line, "no pool ID")) {
+			t.Errorf("%s: %q should name the service and report the missing pool ID", tc.name, line)
 		}
 	}
 }

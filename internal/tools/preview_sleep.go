@@ -87,11 +87,10 @@ type sweepFacts struct {
 	turn  hq.MateTurn
 	turns bool
 	// pools are the running dev pools of the Mate's parts by hostname, and
-	// used each one's use mark; strays are the project's other running dev
-	// pools, which no pair records as a part's and no sweep judges.
+	// used each one's use mark. For each service the sweep skips, strays says why.
 	pools  map[string]platform.ServiceStack
 	used   map[string]time.Time
-	strays []string
+	strays map[string]poolHold
 	// requested is when the balancer's access log last requested each
 	// hostname within the hour read; cut is the oldest line of a read cut at
 	// its most lines, before which any hostname may have been requested, and
@@ -130,6 +129,7 @@ const (
 	// poolNoPart: no pair records it as a part's dev pool, so the sweep does
 	// not judge it.
 	poolNoPart
+	poolMissingID
 )
 
 // useFact names the fact a unit's latest use is.
@@ -210,8 +210,8 @@ func sweepDecide(at time.Time, f sweepFacts) (stop []previewChange, pools []pool
 		}
 		pools = append(pools, v)
 	}
-	for _, pool := range f.strays {
-		pools = append(pools, poolVerdict{pool: pool, held: poolNoPart})
+	for pool, held := range f.strays {
+		pools = append(pools, poolVerdict{pool: pool, held: held})
 	}
 	slices.Sort(stop)
 	slices.SortFunc(pools, func(a, b poolVerdict) int { return strings.Compare(a.pool, b.pool) })
@@ -229,6 +229,8 @@ func (v poolVerdict) line() string {
 		return fmt.Sprintf("pool %s stays up: a Zerops process runs on it", v.pool)
 	case poolNoTurn:
 		return fmt.Sprintf("pool %s stays up: the Mate's state file carries no turn, and without one no pool sleeps", v.pool)
+	case poolMissingID:
+		return fmt.Sprintf("the sweep skips service %s because the pair records no pool ID", v.pool)
 	case poolNoPart:
 		return fmt.Sprintf("pool %s is not judged: no pair records it as the dev pool of a part on the Mate's HQ", v.pool)
 	case poolSleeps:
@@ -504,21 +506,25 @@ func previewRequestedAt(entries []platform.LogEntry, subdomainHost string) (map[
 	return requested, cut
 }
 
-// readSweepPools is each running dev pool of the Mate's parts (the pools its
-// pairs record, by the id they record) by hostname, each one's use mark, and the project's other
-// running dev pools (strays).
-func readSweepPools(d devGitDeps, services []platform.ServiceStack) (running map[string]platform.ServiceStack, used map[string]time.Time, strays []string, err error) {
+func readSweepPools(d devGitDeps, services []platform.ServiceStack) (running map[string]platform.ServiceStack, used map[string]time.Time, strays map[string]poolHold, err error) {
 	metas, err := workflow.ListServiceMetas(d.stateDir)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("read the pairs: %w", err)
 	}
 	running, used = map[string]platform.ServiceStack{}, map[string]time.Time{}
+	strays = map[string]poolHold{}
 	for _, part := range mateRunParts(metas) {
 		if part.pool == "" {
 			continue
 		}
 		i := slices.IndexFunc(services, func(svc platform.ServiceStack) bool { return svc.Name == part.pool })
-		if i < 0 || !services[i].IsLive() || part.poolID != "" && services[i].ID != part.poolID {
+		if i < 0 || !services[i].IsLive() {
+			continue
+		}
+		if part.poolID == "" || services[i].ID != part.poolID {
+			if part.poolID == "" {
+				strays[part.pool] = poolMissingID
+			}
 			continue
 		}
 		at, _, err := ops.PoolUsedAt(d.stateDir, part.pool)
@@ -530,7 +536,9 @@ func readSweepPools(d devGitDeps, services []platform.ServiceStack) (running map
 	}
 	for _, svc := range services {
 		if _, part := running[svc.Name]; !part && svc.IsLive() && topology.IsPoolType(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) {
-			strays = append(strays, svc.Name)
+			if _, skipped := strays[svc.Name]; !skipped {
+				strays[svc.Name] = poolNoPart
+			}
 		}
 	}
 	return running, used, strays, nil
