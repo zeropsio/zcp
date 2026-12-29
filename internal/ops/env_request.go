@@ -35,6 +35,9 @@ type EnvRequestResult struct {
 	Why             string          `json:"why"`
 	Scope           EnvRequestScope `json:"scope"`
 	ServiceHostname string          `json:"serviceHostname,omitempty"`
+	// Environment is the project of the stage or production the value is asked
+	// for, "" for the Mate's own.
+	Environment string `json:"-"`
 	// Sensitive is the flag the value is asked with (the caller's, else the
 	// default by name) — or, when AlreadySet, the flag the stored row carries.
 	Sensitive bool `json:"sensitive"`

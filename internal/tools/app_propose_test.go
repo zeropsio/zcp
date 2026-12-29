@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/held"
@@ -472,5 +473,39 @@ func TestAppPropose_Release_OverMCP_ProposesWhatWaitsOrSaysNothingDoes(t *testin
 				t.Errorf("proposal.params = %v, want %v", proposal["params"], wantParams)
 			}
 		})
+	}
+}
+
+// witness: internal/tools/app_propose.go | StateDir: stateDir, Again: in.Again, → Again: in.Again,
+// witness: internal/tools/app_propose.go | StateDir: stateDir, Again: in.Again, → StateDir: stateDir,
+func TestSecretAsk_SADeclinedTold_ARepeatAsksNobodyUntilAgain(t *testing.T) {
+	// non-parallel: the Mate's identity and profile are the process environment.
+	fake, _ := appObserveHQ(t)
+	hqtest.Link(t, fake.URL, "P_MATE", "good")
+	observeTestProfile(t)
+	stateDir := t.TempDir()
+	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	RegisterAppPropose(srv, fake.Client(), "P_MATE", runtime.Info{InContainer: true, MateEnabled: true}, stateDir)
+	ask := func(again bool) ops.SecretAskResult {
+		t.Helper()
+		var got ops.SecretAskResult
+		text := resultText(t, callTool(t, srv, "zerops_propose_env", map[string]any{"project": "production", "scope": "project", "key": "mail_key", "secret": true, "again": again, "reason": "r"}))
+		if err := json.Unmarshal([]byte(text), &got); err != nil {
+			t.Fatalf("%v: %s", err, text)
+		}
+		return got
+	}
+
+	if got := ask(false); got.Requested == nil {
+		t.Fatalf("the first ask = %+v, want a person asked", got)
+	}
+	if got, err := AskDeclined(stateDir, AskedValue{Key: "mail_key", Environment: "P_PROD"}, time.Now()); err != nil || !got.Declined {
+		t.Fatalf("the decline = %+v, %v", got, err)
+	}
+	if got := ask(false); got.Requested != nil || got.Declined == "" {
+		t.Errorf("a repeat after the decline = %+v, want nobody asked", got)
+	}
+	if got := ask(true); got.Requested == nil {
+		t.Errorf("again=true = %+v, want a fresh ask", got)
 	}
 }

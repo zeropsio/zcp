@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/held"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -27,6 +28,10 @@ type SecretAskInput struct {
 	// Generate is a preprocessor expression the person's browser expands
 	// into a random value at their press (SecretGenerate's allow-list).
 	Generate string
+	// StateDir keeps the asks and their declines; "" keeps none.
+	StateDir string
+	// Again asks for one that the person declined.
+	Again bool
 }
 
 // SecretAskEnvironment is the stage or production a secret goes to, named
@@ -82,6 +87,9 @@ type SecretAskResult struct {
 	// LeftEmpty is true where what AlreadySet names stands empty on purpose:
 	// Mate's chat then says that, not that it is set.
 	LeftEmpty bool `json:"leftEmpty,omitempty"`
+	// Declined (RFC 3339) is when the person declined this ask before: nobody
+	// is asked until the agent asks with Again.
+	Declined string `json:"declined,omitempty"`
 	// Withdrawn is the ask the person refused in the chat, whose card closes.
 	Withdrawn   *WithdrawnAsk `json:"withdrawn,omitempty"`
 	NextActions string        `json:"nextActions"`
@@ -89,7 +97,9 @@ type SecretAskResult struct {
 
 // WithdrawSecretAsk names the open ask for a secret of the Mate's
 // application's stage or production that the person refused in the chat, for
-// Mate's engine to close. It writes nothing and reads only the environment.
+// Mate's engine to close. The no in the chat is a decline like the card's own,
+// so a repeat asks nobody. If the record cannot be written, the card closes
+// all the same.
 func WithdrawSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*SecretAskResult, error) {
 	req, err := WithdrawEnvRequest(in.Service, strings.TrimSpace(in.Scope) == OrgScopeProject, in.Key)
 	if err != nil {
@@ -99,18 +109,22 @@ func WithdrawSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*
 	if err != nil {
 		return nil, err
 	}
+	if in.StateDir != "" {
+		req.Environment = env.ProjectID
+		_, _ = DeclineVaultAsk(in.StateDir, req, time.Now())
+	}
 	return &SecretAskResult{
 		Withdrawn: &WithdrawnAsk{
 			Key: req.Key, Scope: req.Scope, ServiceHostname: req.ServiceHostname,
 			Environment: &SecretAskEnvironment{Kind: env.Kind, ProjectID: env.ProjectID, Name: env.Name},
 		},
-		NextActions: fmt.Sprintf("The request for %s in %s is closed and no longer waits on the person; no message follows. Go on without it; ask again only when they want to give it.", req.Key, env.Name),
+		NextActions: fmt.Sprintf("The request for %s in %s is closed and no longer waits on the person; no message follows. Go on without it; if they later want to give it, ask again with again=true.", req.Key, env.Name),
 	}, nil
 }
 
 // ProposeSecretAsk checks an ask for a secret in the Mate's application's
 // stage or production against HQ's observation and returns the ask Mate's
-// engine opens a card on. It writes nothing: the person's card writes the
+// engine opens a card on. It changes nothing there: the person's card writes the
 // value as them and restarts what reads it, and the engine tells the agent
 // only saved or declined. Whether anybody is asked is HQ's answer (package
 // held): only a value a person gives is, since an answer would replace a value
@@ -190,6 +204,10 @@ func ProposeSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*S
 	ask.NotRunning = notRunning
 	switch {
 	case there.AsksPerson():
+		if at := claimSecretAsk(in.StateDir, ask, in.Again); !at.IsZero() {
+			declined := at.UTC().Format(time.RFC3339)
+			return &SecretAskResult{Declined: declined, NextActions: secretDeclinedWords(ask, declined)}, nil
+		}
 		return &SecretAskResult{Requested: &ask, NextActions: secretAskWords(ask)}, nil
 	case there.RecipeBrings():
 		return &SecretAskResult{Brought: &ask, NextActions: secretBroughtWords(ask)}, nil
@@ -198,6 +216,34 @@ func ProposeSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*S
 			"Have the code read another name, and ask for that one.")
 	}
 	return &SecretAskResult{AlreadySet: &ask, LeftEmpty: there.LeftEmpty(), NextActions: secretHeldWords(ask, there)}, nil
+}
+
+// claimSecretAsk records ask before its card opens. If the person declined it
+// before and again is false, it records nothing and answers when. An ask still
+// open keeps its record: Mate opens no second card for it in the conversation
+// that asked, so a decline names the first card's time. A record that cannot
+// be read or written never stops the ask.
+func claimSecretAsk(stateDir string, ask SecretAsk, again bool) (declinedAt time.Time) {
+	if stateDir == "" {
+		return time.Time{}
+	}
+	req := &EnvRequestResult{Key: ask.Key, Label: ask.Label, Scope: ask.Scope, ServiceHostname: ask.ServiceHostname, Environment: ask.Environment.ProjectID}
+	if again {
+		if recorded, found, _ := ReadVaultAsk(stateDir, req); found && !recorded.DeclinedAt.IsZero() {
+			_ = ReplaceVaultAsk(stateDir, req, recorded)
+		}
+	}
+	held, _, _ := ClaimVaultAsk(stateDir, req, NewVaultAsk(req, time.Now()))
+	if again {
+		return time.Time{}
+	}
+	return held.DeclinedAt
+}
+
+// secretDeclinedWords: nobody was asked, since the person declined it before.
+func secretDeclinedWords(ask SecretAsk, at string) string {
+	return fmt.Sprintf("The person declined %s for %s at %s, so nothing was asked. Go on without it. "+
+		"If the app cannot run without it, or they now want to give a value, ask with again=true and say in the reason what fails.", ask.Key, ask.Environment.Name, at)
 }
 
 // secretUnreadWords: nobody was asked, since whether the value is there is not

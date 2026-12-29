@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -65,15 +66,22 @@ func (a VaultAsk) AnsweredBy(req *EnvRequestResult) bool {
 	return a.HeldID == "" || req.HeldID != a.HeldID || req.HeldChanged.After(a.HeldChanged)
 }
 
+// environmentPattern is a project's id as a plain folder name.
+var environmentPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// IsEnvironmentID reports whether id can name the folder of an environment's asks.
+func IsEnvironmentID(id string) bool { return environmentPattern.MatchString(id) }
+
 // vaultAskPath is the record of the ask for req's key in req's vault. A key
 // is letters, digits and `_`, a hostname letters and digits, so the name is
-// a plain file name.
+// a plain file name. An ask for a stage or production lies in a folder of its
+// project, which recordedAsks does not list among the Mate's own.
 func vaultAskPath(stateDir string, req *EnvRequestResult) string {
 	name := "shared." + req.Key + ".json"
 	if req.Scope == EnvRequestScopeService {
 		name = "service." + req.ServiceHostname + "." + req.Key + ".json"
 	}
-	return filepath.Join(stateDir, vaultAsksDir, name)
+	return filepath.Join(stateDir, vaultAsksDir, req.Environment, name)
 }
 
 // ReadVaultAsk returns the open ask for req's key and vault; found is false

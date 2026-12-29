@@ -14,12 +14,17 @@ import (
 )
 
 // witness: cmd/zcp/ask.go | answer, err = tools.AskDeclined(deps.StateDir, asked, openedAt) → answer, err = tools.AskDeclined(deps.StateDir, asked, openedAt.AddDate(-1, 0, 0))
+// witness: internal/tools/ask_tell.go | if asked.Environment != "" && !ops.IsEnvironmentID(asked.Environment) { → if false {
 // witness: cmd/zcp/ask.go | asked.Environment != "" && asked.Replace { → false {
 func TestAskCmd_AskCmd_AnswersByExitCode(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
 	req := &ops.EnvRequestResult{Key: "MAIL_KEY", Scope: ops.EnvRequestScopeShared}
 	if _, _, err := ops.ClaimVaultAsk(stateDir, req, ops.NewVaultAsk(req, time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := &ops.EnvRequestResult{Key: "MAIL_KEY", Scope: ops.EnvRequestScopeShared, Environment: "p-1"}
+	if _, _, err := ops.ClaimVaultAsk(stateDir, elsewhere, ops.NewVaultAsk(elsewhere, time.Now())); err != nil {
 		t.Fatal(err)
 	}
 	live := func(bool) (tools.AskDeps, error) {
@@ -36,6 +41,10 @@ func TestAskCmd_AskCmd_AnswersByExitCode(t *testing.T) {
 		{"not set", []string{"held", "--key", "MAIL_KEY", "--json"}, 0, `{"held":false}`},
 		{"declined", []string{"declined", "--key", "MAIL_KEY", "--at", at, "--json"}, 0, `{"key":"MAIL_KEY","declined":true}`},
 		{"told again", []string{"declined", "--key", "MAIL_KEY", "--at", at, "--json"}, 0, `{"key":"MAIL_KEY","declined":false}`},
+		{"declined elsewhere", []string{"declined", "--key", "MAIL_KEY", "--environment", "p-1", "--at", at, "--json"}, 0, `{"key":"MAIL_KEY","declined":true}`},
+		{"told again elsewhere", []string{"declined", "--key", "MAIL_KEY", "--environment", "p-1", "--at", at, "--json"}, 0, `{"key":"MAIL_KEY","declined":false}`},
+		{"a path elsewhere", []string{"declined", "--key", "MAIL_KEY", "--environment", "../x", "--at", at, "--json"}, tools.LeaseReleaseExitFailed, "no project id"},
+		{"the Mate's own as a path", []string{"declined", "--key", "MAIL_KEY", "--environment", ".", "--at", at, "--json"}, tools.LeaseReleaseExitFailed, "no project id"},
 		{"no time", []string{"declined", "--key", "MAIL_KEY", "--json"}, tools.LeaseReleaseExitFailed, "error"},
 		{"no key", []string{"held", "--json"}, tools.LeaseReleaseExitFailed, "error"},
 		{"replace elsewhere", []string{"held", "--key", "K", "--environment", "p", "--replace", "--json"}, tools.LeaseReleaseExitFailed, "usage"},

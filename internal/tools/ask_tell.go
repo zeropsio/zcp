@@ -33,9 +33,9 @@ type AskedValue struct {
 
 func (a AskedValue) request() *ops.EnvRequestResult {
 	if a.Service == "" {
-		return &ops.EnvRequestResult{Key: a.Key, Scope: ops.EnvRequestScopeShared}
+		return &ops.EnvRequestResult{Key: a.Key, Scope: ops.EnvRequestScopeShared, Environment: a.Environment}
 	}
-	return &ops.EnvRequestResult{Key: a.Key, Scope: ops.EnvRequestScopeService, ServiceHostname: a.Service}
+	return &ops.EnvRequestResult{Key: a.Key, Scope: ops.EnvRequestScopeService, ServiceHostname: a.Service, Environment: a.Environment}
 }
 
 // AskHeldResult answers whether the asked value is there, never the value.
@@ -91,13 +91,16 @@ type AskDeclinedResult struct {
 }
 
 // AskDeclined applies the Mate server's tell that the person declined the ask
-// for a value of the Mate's own whose card opened at the time opened (docs/mate-contract.md, The value asks):
-// no Draft handed over after it brings the value to another environment
-// (declinedValues), and a repeat asks nobody until the agent asks again on
-// purpose.
+// for a value whose card opened at the time opened (docs/mate-contract.md, The value asks):
+// a repeat asks nobody until the agent asks again on purpose. No Draft handed
+// over after it brings a declined value of the Mate's own to another
+// environment (declinedValues).
 func AskDeclined(stateDir string, asked AskedValue, opened time.Time) (AskDeclinedResult, error) {
 	if strings.ContainsAny(asked.Service, "/\\\x00") {
 		return AskDeclinedResult{}, errors.New("the service is no hostname")
+	}
+	if asked.Environment != "" && !ops.IsEnvironmentID(asked.Environment) {
+		return AskDeclinedResult{}, errors.New("the environment is no project id")
 	}
 	declined, err := ops.DeclineVaultAsk(stateDir, asked.request(), opened)
 	if err != nil {

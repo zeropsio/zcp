@@ -254,11 +254,13 @@ written since the ask. It writes nothing.
 - Exit 1 answers `{"error":"…","code":"…"}` for bad usage, a place that could not be read or a service that does not run there yet, which is
   never "not held".
 
-`zcp ask declined --key <KEY> [--service <hostname>] --at <RFC 3339> --json` tells zcp that the person
-declined the ask for a value of the Mate's own whose card opened at that time, not when they pressed: an old
-card never ends a newer ask. zcp keeps it on the ask's record: no Draft
-handed over after it brings the value, no required step asks for it, and a repeat of the request asks nobody
-until the agent asks again on purpose. The tell is safe to repeat.
+`zcp ask declined --key <KEY> [--service <hostname>] [--environment <projectId>] --at <RFC 3339> --json` tells zcp
+that the person declined the ask whose card opened at that time, not when they pressed: an old card never ends
+a newer ask. `--environment` names the stage or production the value was asked for; without it, the ask is for
+a value of the Mate's own. zcp keeps the decline on the ask's record: a repeat of the request asks nobody
+until the agent asks again on purpose, and for a value of the Mate's own no Draft handed over after it brings
+the value and no required step asks for it. *Leave empty* is an answer that HQ keeps, never told as a decline.
+The tell is safe to repeat. A zcp older than `--environment` here answers bad usage.
 
 - Exit 0 answers `{"key":"…","declined":true}`; `declined` is false when that ask is not
   open (the tell repeated, or the agent asked anew since the card opened).
@@ -308,7 +310,7 @@ used behind the gate its row names. Section numbers are `docs/spec-mate.md`'s, D
 | `lease task --lease-id <id> --task <taskId> --json` | a task's lease at binding (The lease tell) | the zcp release that has it |
 | `origin answered --repo <repo> --url <address> --json` | the person's answer to an origin ask outside GitHub (The origin tell) | `origin-answered` |
 | `ask held --key <KEY> [--service <hostname>] [--environment <projectId>] [--replace] --json` | whether an open card's value was set meanwhile (The value asks) | `value-asks` |
-| `ask declined --key <KEY> [--service <hostname>] --at <RFC 3339> --json` | the person's decline of a value of the Mate's own (The value asks) | `value-asks` |
+| `ask declined --key <KEY> [--service <hostname>] [--environment <projectId>] --at <RFC 3339> --json` | the person's decline of an asked value (The value asks) | `value-asks` |
 | `where [--lease <alias>]... --json` | a run's start (§2.8c) | W-5 |
 | `inventory --json` | §2.8d | `inventory` |
 | `node-heap <host>` | Node's heap for a crewmate's setup and check (§6.9); any other end than exit 0 is an unread one | the zcp release that has it |

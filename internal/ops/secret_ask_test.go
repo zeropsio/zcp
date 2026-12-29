@@ -8,12 +8,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/preprocess"
 )
 
@@ -337,5 +340,77 @@ func TestWithdrawSecretAsk_SAWithdrawn_NamesTheAskItsRequestOpened(t *testing.T)
 	want := WithdrawnAsk{Key: asked.Requested.Key, Scope: asked.Requested.Scope, ServiceHostname: asked.Requested.ServiceHostname, Environment: &asked.Requested.Environment}
 	if got.Requested != nil || !reflect.DeepEqual(*got.Withdrawn, want) {
 		t.Errorf("withdrawn = %+v, want %+v", got.Withdrawn, want)
+	}
+}
+
+// witness: internal/ops/secret_ask.go | return held.DeclinedAt → _ = held; return time.Time{}
+// witness: internal/ops/secret_ask.go | _ = ReplaceVaultAsk(stateDir, req, recorded) → _ = recorded
+// witness: internal/ops/secret_ask.go | found && !recorded.DeclinedAt.IsZero() { → found {
+// witness: internal/ops/vault_ask.go | filepath.Join(stateDir, vaultAsksDir, req.Environment, name) → filepath.Join(stateDir, vaultAsksDir, name)
+// witness: internal/ops/secret_ask.go | _, _ = DeclineVaultAsk(in.StateDir, req, time.Now()) → _ = time.Now()
+func TestProposeSecretAsk_SADeclined_ADeclinedOneIsAskedForAgainOnlyOnPurpose(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	in := SecretAskInput{Project: "production", Scope: "service", Service: "api", Key: "STRIPE_KEY", Reason: "checkout needs it", StateDir: dir}
+	ask := func(name string, in SecretAskInput, asked bool) {
+		t.Helper()
+		got, err := ProposeSecretAsk(context.Background(), newTestApp(), in)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if (got.Requested != nil) != asked || (got.Declined != "") == asked {
+			t.Fatalf("%s: %+v, want a person asked %t", name, got, asked)
+		}
+		if !asked && (!strings.HasPrefix(got.NextActions, "The person declined STRIPE_KEY for Production at "+got.Declined) || !strings.Contains(got.NextActions, "again=true")) {
+			t.Errorf("%s: %q", name, got.NextActions)
+		}
+	}
+	req := &EnvRequestResult{Key: in.Key, Scope: EnvRequestScopeService, ServiceHostname: "api", Environment: "pProd"}
+	decline := func(opened time.Time, want bool) {
+		t.Helper()
+		if took, err := DeclineVaultAsk(dir, req, opened); err != nil || took != want {
+			t.Fatalf("the decline = %t, %v, want it taken %t", took, err, want)
+		}
+	}
+	again := in
+	again.Again = true
+
+	ask("the first", in, true)
+	first := time.Now()
+	time.Sleep(2 * time.Millisecond) // a card's time is read to the millisecond
+	ask("a repeat while the card is open", in, true)
+	ask("again while the card is open", again, true)
+	decline(first, true)
+	ask("after the decline", in, false)
+	stage, shared := in, in
+	stage.Project = "pStage"
+	shared.Scope, shared.Service = OrgScopeProject, ""
+	ask("another environment", stage, true)
+	ask("another vault", shared, true)
+	ask("again", again, true)
+	decline(first, false) // the first card, still on the screen
+	decline(time.Now(), true)
+	ask("again once more", again, true)
+	if _, err := WithdrawSecretAsk(context.Background(), newTestApp(), in); err != nil {
+		t.Fatal(err)
+	}
+	ask("after a no in the chat", in, false)
+	in.StateDir = filepath.Join(dir, "no-such\x00folder")
+	ask("where nothing can be recorded", in, true)
+}
+
+// witness: internal/ops/vault_ask.go | filepath.Join(stateDir, vaultAsksDir, req.Environment, name) → filepath.Join(stateDir, vaultAsksDir, name)
+func TestSharedAsks_SANotOwn_AnEnvironmentsAskIsNotTheMatesOwn(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	in := SecretAskInput{Project: "production", Scope: OrgScopeProject, Key: "STRIPE_KEY", Reason: "r", StateDir: dir}
+	if _, err := ProposeSecretAsk(context.Background(), newTestApp(), in); err != nil {
+		t.Fatal(err)
+	}
+	if shared, err := SharedAsks(dir); err != nil || len(shared) != 0 {
+		t.Errorf("the Mate's own asks = %+v, %v, want none", shared, err)
+	}
+	if open := OpenAsks(context.Background(), platform.NewMock(), "pMate", dir); len(open) != 0 {
+		t.Errorf("the Mate's own open asks = %+v, want none", open)
 	}
 }

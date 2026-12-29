@@ -4001,8 +4001,12 @@ never in the chat: the card takes it. Whether anybody is asked is HQ's answer on
 (`values`, §10.8), handed on whole; zcp never works it out. Beside `nextActions` exactly one member carries the ask's
 fields: `requested` opens a card, since a person gives the value; `alreadySet` is held there, and an answer would
 replace a value in use (with `"leftEmpty": true` where it stays empty on purpose); `brought` comes from main's recipe
-with the next Update or release; `unread` says that the vault could not be read, and why. The last three ask nobody
-(`TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody`,
+with the next Update or release; `unread` says that the vault could not be read, and why. The last three ask nobody.
+Where a person would be asked but declined this ask before, on the card or in the chat, `declined` (when, RFC 3339)
+stands alone instead: nobody is asked until `again=true`. The decline holds for this Mate, that environment, that vault
+and that key; zcp keeps the ask in `<stateDir>/vault-asks/<projectId>/`, apart from the Mate's own asks
+(`TestProposeSecretAsk_SADeclined_ADeclinedOneIsAskedForAgainOnlyOnPurpose`,
+`TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody`,
 `TestProposeSecretAsk_SAUnread_NobodyIsAskedForAValueNobodyCouldLookUp`).
 An environments list HQ refuses or cannot give answers in
 `zerops_observe`'s words; nothing is minted at HQ, and the decision is HQ's as for any card.

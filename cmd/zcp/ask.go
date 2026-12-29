@@ -15,7 +15,7 @@ import (
 )
 
 const askUsage = "usage: zcp ask held --key <KEY> [--service <hostname>] [--environment <projectId>] [--replace] --json" +
-	" or zcp ask declined --key <KEY> [--service <hostname>] --at <RFC 3339> --json"
+	" or zcp ask declined --key <KEY> [--service <hostname>] [--environment <projectId>] --at <RFC 3339> --json"
 
 const (
 	askHeld     = "held"
@@ -46,8 +46,8 @@ func runAskCmd(args []string, stdout io.Writer, live func(keyed bool) (tools.Ask
 	var at string
 	fs.StringVar(&asked.Key, "key", "", "the variable's name")
 	fs.StringVar(&asked.Service, "service", "", "the service whose own value was asked for; without it, the project's")
+	fs.StringVar(&asked.Environment, "environment", "", "the project of the stage or production it was asked for")
 	if verb == askHeld {
-		fs.StringVar(&asked.Environment, "environment", "", "the project of the stage or production it was asked for")
 		fs.BoolVar(&asked.Replace, "replace", false, "the ask replaces a held value")
 	} else {
 		fs.StringVar(&at, "at", "", "when the declined card opened")
