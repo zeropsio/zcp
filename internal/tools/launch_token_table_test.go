@@ -177,7 +177,7 @@ func TestLaunchToken_LTWhichtoken_OnlyWhatTheRecordSays(t *testing.T) {
 		want, never string
 	}{
 		"with the user's token": {func(s *launchState) { s.takeProject("p") }, gave, unknown},
-		"with a minted token":   {func(s *launchState) { s.takeProject("p"); s.MintedTokenName = "zcp-made" }, "zcp-made", unknown},
+		"with a minted token":   {func(s *launchState) { s.takeProject("p"); s.MintedTokenName = "zcp-made" }, `zcp made and named "zcp-made", unless the user has since given the launch call`, unknown},
 		"by an older zcp":       {func(*launchState) {}, unknown, gave},
 	} {
 		state := earlierLaunch("src", canonicalLaunchTestRemoteURL, tc.change)
@@ -210,6 +210,41 @@ func TestLaunchToken_LTWhichtoken_OnlyWhatTheRecordSays(t *testing.T) {
 	again, err := readLaunchState(stateDir, failed.LaunchID)
 	if err != nil || again.TargetProjectID == "" || client.CallCount("MintDelegatedLaunchToken") != 0 || again.MintedTokenName != "zcp-made" {
 		t.Errorf("%v: a retry with the staged token loses its name: %+v", err, again)
+	}
+}
+
+// LT-LEFTOUT: the first launched runtime holds the token and names the delivery.
+// witness: internal/tools/launch_existing.go | resolved, gateResult.Checks = keepAt(resolved, launched), → resolved, gateResult.Checks = resolved,
+// witness: internal/tools/launch_existing.go | keepAt(resolved, launched), keepAt(gateResult.Checks, launched) → keepAt(resolved, launched), gateResult.Checks
+func TestLaunchExisting_LTLeftout_TheLaunchedRuntimeHoldsTheToken(t *testing.T) {
+	// non-parallel: the launch swaps the package's client factories.
+	const workerRepo = "https://github.com/example/worker"
+	stateDir := t.TempDir()
+	seedLaunchGateReadyMeta(t, stateDir, "worker", workerRepo)
+	seedLaunchGateReadyMeta(t, stateDir, "app", canonicalLaunchTestRemoteURL)
+	installFakeLiveRemoteReader(t, map[string]string{"app": canonicalLaunchTestRemoteURL, "worker": workerRepo})
+	target := existingTargetMock(expectedExistingProjectID, []platform.ServiceStack{launchService("app", "nodejs@22")})
+	defer setExistingProdTokenClientFactory(func(string, string) (platform.Client, error) { return target, nil })()
+	client := pLP3MockClient().WithServices([]platform.ServiceStack{launchService("app", "nodejs@22"), launchService("worker", "nodejs@22")})
+	input := existingCompleteInput()
+	input.TargetService = ""
+	input.Promotables = []LaunchPromotableInput{{Hostname: "app"}, {Hostname: "worker"}}
+	input.MergeStrategy = map[string]string{"app": mergeStrategySkip}
+	result, _, err := handleLaunchProduction(context.Background(), "source-project-id", client, nil, nil,
+		input, stateDir, pLP3ContainerRuntime(), pLP3SSHFrozen(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	launchID := generateLaunchID("source-project-id", input.ProductionProjectName)
+	state, err := readLaunchState(stateDir, launchID)
+	if err != nil || state == nil {
+		t.Fatalf("%v: no record: %s", err, extractText(result))
+	}
+	if key := ops.LaunchTokenKey(launchID); !hasStaged(t, client, "svc-worker", key) || hasStaged(t, client, "svc-app", key) {
+		t.Errorf("want the token on worker alone: %s", extractText(result))
+	}
+	if state.TargetServiceHostname != "worker" || state.SourceRepoURL != workerRepo {
+		t.Errorf("the delivery is %s from %s, want worker's", state.TargetServiceHostname, state.SourceRepoURL)
 	}
 }
 

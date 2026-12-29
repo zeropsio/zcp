@@ -273,6 +273,10 @@ func executeExistingProjectMutation(
 		return existingProjectConflictPromptResponse(corpus, input, unresolvedConflicts)
 	}
 	if len(skippedConflicts) > 0 {
+		launched := func(i int) bool {
+			return !slices.ContainsFunc(skippedConflicts, func(c existingProjectConflict) bool { return c.Hostname == resolved[i].ProdHostname })
+		}
+		resolved, gateResult.Checks = keepAt(resolved, launched), keepAt(gateResult.Checks, launched)
 		bundleInputs = dropSkippedFromBundle(bundleInputs, skippedConflicts)
 		launchBundle, err = ops.BuildLaunchBundle(bundleInputs, classifications)
 		if err != nil {

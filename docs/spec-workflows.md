@@ -1791,14 +1791,15 @@ Each launch has a staged token, a workflow file and a repository secret of its o
 |---|---|---|---|---|
 | Staged under its own name | uses it | conveys it | deletes it, and no other launch's (LT-OWNKEY) | a launched one reads it; a failed one without a project launches with it |
 | Write unanswered, or the call died after it | the launch has no production yet | none given | the record written before the token names the place, so reset finds it (LT-CUTOFF) | launches again and replaces it; into a given project with the token the call gives (LT-GIVENAGAIN) |
-| Masked from zcp's key | asks for `launchKey` | conveys it: the command reads it on the service | deletes it without reading it | uses the token the call gives; a mint refused then keeps the place on record (LT-PLACEKEPT) |
-| Cannot be read (no answer) | says the read failed | the command fails | refused, record kept, call again | refused, nothing changed |
-| None there | asks for `launchKey` | the command stops on an empty value and says how to give the token | done; nothing to delete | stages the given token once Zerops shows that it reaches this production, refuses any other (LT-RESTAGE) |
-| Its service is deleted | asks for `launchKey` | the command fails | done: the token went with the service (LT-TOKENGONE) | goes on with the given token, stages nothing (LT-HOSTGONE) |
+| Masked from zcp's key | prod-ops asks for `launchKey`; the launch call repeats the last pipeline read and says that it takes `launchKey` | conveys it: the command reads it on the service | deletes it without reading it | uses the token the call gives; a mint refused then keeps the place on record (LT-PLACEKEPT) |
+| Cannot be read (no answer) | prod-ops says the read failed; the launch call as when masked | the command fails | refused, record kept, call again | refused, nothing changed |
+| None there | the same | the command stops on an empty value and says how to give the token | done; nothing to delete | stages the given token once Zerops shows that it reaches this production, refuses any other (LT-RESTAGE) |
+| Its service is deleted | the same | the command fails | done: the token went with the service (LT-TOKENGONE) | goes on with the given token, stages nothing (LT-HOSTGONE) |
 | Under the one name of an older zcp | tries it; Zerops refuses another launch's | never conveyed: nothing says whose it is (LT-NOBODYSKEY) | deleted with the last launch that may read it (LT-TOKENKEPT) | the given token is staged under the launch's own name |
 | Staged for an earlier attempt, and the call leads with another runtime | no production | none given | the record names the one place | stays where it is while the call still promotes that runtime; else it is deleted there and staged on the new one (LT-ONEPLACE) |
+| Staged for a runtime the call now leaves out of a given project | no production | none given | the record names the one place | staged on the first runtime that is launched, whose repository delivers (LT-LEFTOUT) |
 | Import refused by Zerops | no production | none given | the refusal itself deleted it, whatever another launch holds (LT-REFUSEDKEY) | launches again with the token the call gives |
-| Window closed | refused, names the closing | the person sets the secret with their own token | confirm repeats its answer; reset removes the record | reads no staged token (LT-TOKENCLOSED) |
+| Window closed | refused, names the closing | the person sets the secret with their own token | confirm repeats its answer; reset removes the record, and a project zcp made only with a `launchKey` and the acknowledgement | reads no staged token (LT-TOKENCLOSED) |
 
 Staging and deleting hold the service's token lock; a call that meets it held changes nothing (LT-TOKENBUSY). Confirm deletes the token before it records the closing, so one that died between the two is closed by the next call.
 

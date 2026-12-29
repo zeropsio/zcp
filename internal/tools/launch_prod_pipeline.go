@@ -174,7 +174,7 @@ func (d prodDelivery) renewCommand() string {
 		name = "<secret name>"
 		where += "; <secret name> is the one read by the workflow in .github/workflows that deploys to " + d.deploysTo
 	}
-	return fmt.Sprintf("gh secret set %s -b \"<the regenerated token value>\" -R %s  # user-run in their own terminal — the value must not enter this conversation%s", name, repo, where)
+	return fmt.Sprintf("gh secret set %s -b \"<the regenerated token value>\" -R %s  # user-run in their own terminal — the value must not enter this conversation; if this secret was moved into the repository's production environment, add --env production%s", name, repo, where)
 }
 
 // actionsMeta is the pair of a launch it delivers through GitHub Actions, nil
@@ -205,14 +205,20 @@ const regenerateWarning = "Regenerating stops every production that was given th
 
 // tokenWords says which token is state's, as far as its record tells. The
 // organisation's token list proves nothing: it does not say who uses a token.
+// The words end without a full stop, for the caller to go on from.
 func tokenWords(state *launchState) string {
+	warning := strings.TrimSuffix(regenerateWarning, ".")
 	switch {
 	case state.MintedTokenName != "":
-		return fmt.Sprintf("the one the user gave last or, when they gave none, the one zcp made and named %q. The user never saw that one: they regenerate it in the Zerops app, %s, to have its value. %s", state.MintedTokenName, launchTokenDashboardURL, regenerateWarning)
+		return fmt.Sprintf("the one zcp made and named %q, unless the user has since given the launch call another one (a token given only to prod-ops or confirm-production does not replace it). The user never saw the one zcp made: they regenerate it in the Zerops app, %s, to have its value. %s", state.MintedTokenName, launchTokenDashboardURL, warning)
 	case state.deliveryKnown():
 		return "the one the user gave for this launch"
 	default:
-		return fmt.Sprintf("not known to zcp, because this launch's record does not say which token it used. The user looks at %s for the tokens that can reach project %s and says which one it is", launchTokenDashboardURL, state.TargetProjectID)
+		reach := "create projects"
+		if state.TargetProjectID != "" {
+			reach = "reach project " + state.TargetProjectID
+		}
+		return fmt.Sprintf("not known to zcp, because this launch's record does not say which token it used. The user looks at %s for the tokens that can %s and says which one it is. %s", launchTokenDashboardURL, reach, warning)
 	}
 }
 

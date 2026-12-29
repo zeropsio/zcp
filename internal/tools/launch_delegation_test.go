@@ -772,7 +772,7 @@ func TestExecuteLaunchMutation_StagedRetry_AdminFactoryRejectsStagedToken(t *tes
 		TargetServiceHostname: "app",
 		Status:                topology.LaunchStatusFailed,
 		TokenAcquisition:      "delegated",
-		MintedTokenName:       "zcp-launch-myapp-prod",
+		MintedTokenName:       "zcp-made-earlier",
 	}
 	if err := writeLaunchState(stateDir, priorState); err != nil {
 		t.Fatalf("seed prior state: %v", err)
@@ -804,6 +804,9 @@ func TestExecuteLaunchMutation_StagedRetry_AdminFactoryRejectsStagedToken(t *tes
 		if b.ID == "delegation-consumed" {
 			t.Errorf("staged-retry admin-factory failure must NOT use the consumed-delegation narrative; got %+v", b)
 		}
+	}
+	if !strings.Contains(text, "zcp-made-earlier") {
+		t.Errorf("the refusal does not name the token of this launch's record: %s", text)
 	}
 	if !foundStagedRejected {
 		t.Errorf("expected staged-token-rejected blocker; got %+v", resp.Blockers)

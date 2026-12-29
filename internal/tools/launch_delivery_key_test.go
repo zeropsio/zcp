@@ -254,7 +254,7 @@ func TestLaunchPipeline_LTLookupagain_ADeniedReadIsReadAgain(t *testing.T) {
 	for _, b := range pipelineBlockers(&launchState{PipelineConfigurations: map[string]pipelineConfigEntry{
 		"app": {SkipReason: "lookup-failed: denied"}, "worker": {},
 	}}, topology.BuildIntegrationNone) {
-		ids[b.ID] = true
+		ids[b.ID] = strings.Contains(b.Message, "launchKey")
 	}
 	if !ids["pipeline-unread-app"] || !ids["pipeline-not-configured-worker"] {
 		t.Errorf("an unread pipeline is not told from a missing one: %v", ids)

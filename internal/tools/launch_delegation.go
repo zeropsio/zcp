@@ -100,7 +100,7 @@ func delegationMintIndeterminateResponse(corpus []workflow.KnowledgeAtom, minted
 			"the request may have committed server-side even though this call errored. NEVER auto-retry the mint. "+
 			"Check the Zerops dashboard (Settings → Access Tokens Management) for a token named %q: if present, "+
 			"regenerate it there and re-call this workflow with launchKey=<the regenerated value>; if absent, the "+
-			"delegation may still be available — retry action=\"start\" workflow=\"launch-production\" confirmLaunch=true.",
+			"delegation may still be available — retry action=\"start\" workflow=\"launch-production\" confirmLaunch=true. "+regenerateWarning,
 		mintedName, mintedName)
 	return launchFailedResponse(corpus, topology.BlockerCategoryAuth, "delegation-mint-indeterminate", msg)
 }

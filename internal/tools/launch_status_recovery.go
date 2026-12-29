@@ -256,7 +256,7 @@ func renderLaunchTerminalRecovery(corpus []workflow.KnowledgeAtom, terminal *lau
 			env.NextCall = `zerops_workflow action="start" workflow="launch-production" productionProjectName="` + terminal.TargetProjectName + `" confirmLaunch=true`
 			env.Guidance += "\n\nThis failed delegated launch is directly retryable: re-call per nextCall — ZCP first probes for a token staged by a prior attempt, then re-checks delegation availability; when neither resolves, the response falls back to the manual launchKey path."
 			if terminal.MintedTokenName != "" {
-				env.Guidance += " The mint attempt may have created a standing token named \"" + terminal.MintedTokenName + "\" in the Zerops dashboard — if it exists there, ask the user to regenerate it and re-call with launchKey."
+				env.Guidance += " The mint attempt may have created a standing token named \"" + terminal.MintedTokenName + "\" in the Zerops dashboard — if it exists there, ask the user to regenerate it and re-call with launchKey. " + regenerateWarning
 			}
 		case retryable && terminal.TargetClientID != "":
 			env.NextCall = terminal.givenRetryCall()

@@ -300,6 +300,7 @@ func pipelineBlockers(state *launchState, family topology.BuildIntegration) []to
 			id = "pipeline-unread-" + hostname
 			msg = fmt.Sprintf("Whether runtime %q has a CD pipeline integration could not be read (%s). Call the launch again to read it again, or look in the Zerops dashboard, before you configure one.", hostname, entry.SkipReason)
 		}
+		msg += " The launch call reads it with this launch's token: when nothing changes after a call, zcp cannot read the staged one, so give it as launchKey."
 		if entry.DeepLink != "" {
 			msg += " Deep-link: " + entry.DeepLink
 		}

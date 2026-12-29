@@ -121,6 +121,17 @@ func dropSkippedFromBundle(inputs ops.LaunchBundleInputs, skipped []existingProj
 	return inputs
 }
 
+// keepAt keeps the entries of list whose place keep accepts.
+func keepAt[T any](list []T, keep func(int) bool) []T {
+	kept := make([]T, 0, len(list))
+	for i, entry := range list {
+		if keep(i) {
+			kept = append(kept, entry)
+		}
+	}
+	return kept
+}
+
 // existingProjectConflictPromptResponse asks for an answer to every conflict
 // the caller has not skipped, one blocker each.
 func existingProjectConflictPromptResponse(

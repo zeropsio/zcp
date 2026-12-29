@@ -1028,9 +1028,9 @@ func executeLaunchMutation(
 					fmt.Sprintf(
 						"The staged launch token from a prior attempt was rejected while constructing the launch-window client: %v. "+
 							"It was likely revoked or regenerated in the Zerops dashboard since it was staged. "+
-							"If a token named %q still exists there, regenerate it and re-call this workflow with launchKey=<the regenerated value>; "+
-							"or run action=\"reset\" workflow=\"launch-production\" to clear the stale staged secret and start over.",
-						adminErr, delegatedTokenName(input.ProductionProjectName)),
+							"Re-call this workflow with launchKey=<this launch's token, with its present value, from the user>; that token is %s. "+
+							"Or run action=\"reset\" workflow=\"launch-production\" to clear the stale staged secret and start over.",
+						adminErr, tokenWords(cmp.Or(existing, &launchState{}))),
 				), nil, nil
 			}
 			// Minted path: the platform accepted the mint but the admin
@@ -2538,7 +2538,7 @@ jobs:
 		},
 		"secret": map[string]any{
 			"name":    pipeline.SecretName,
-			"source":  "STAGED single token: the integration token this launch used for the production project is staged as the " + key + " service secret on " + stagedOn + ". The command below conveys it into the " + pipeline.SecretName + " repo secret — " + conveyed + " Do NOT ask the user to paste the token again and NEVER fabricate one. The token stays valid for GitHub Actions after the launch window closes (confirm-production deletes only the staged service env); recommend regenerating it in the dashboard later for maximum hygiene.",
+			"source":  "STAGED single token: the integration token this launch used for the production project is staged as the " + key + " service secret on " + stagedOn + ". The command below conveys it into the " + pipeline.SecretName + " repo secret — " + conveyed + " Do NOT ask the user to paste the token again and NEVER fabricate one. The token stays valid for GitHub Actions after the launch window closes (confirm-production deletes only the staged service env); recommend regenerating it in the dashboard later for maximum hygiene. " + regenerateWarning,
 			"command": secretCmd,
 		},
 		"steps": []string{
@@ -2594,7 +2594,7 @@ func poolPartProdCDActionsBlock(stateDir string, meta *workflow.ServiceMeta, sta
 		"commitVia": fmt.Sprintf("Your working branch's lease (%s) — the part's dev half is the dev pool %q, which holds no checkout of its own: write %s in the lease's checkout (ssh to its alias), commit and push it on that branch, and land it on %s as every change lands (in a Mate, through its HQ change), before the release. Never acquire %s: no lease holds it.", poolPairLeaseAcquire(meta, "<your branch>"), meta.Hostname, workflowPath, branch, branch),
 		"secret": map[string]any{
 			"name":    pipeline.SecretName,
-			"source":  "STAGED single token: the integration token this launch used for the production project is staged as the " + key + " service secret " + stagedWhere + " so it never re-enters the conversation; do NOT ask the user to paste it and NEVER fabricate one. GH_TOKEN is the PAT the user provides (`Secrets: Read and write` on " + ownerRepo + ") — the part's dev half is a dev pool, which holds no container to read GIT_TOKEN from. The token stays valid for GitHub Actions after the launch window closes (confirm-production deletes only the staged service env); recommend regenerating it in the dashboard later for maximum hygiene.",
+			"source":  "STAGED single token: the integration token this launch used for the production project is staged as the " + key + " service secret " + stagedWhere + " so it never re-enters the conversation; do NOT ask the user to paste it and NEVER fabricate one. GH_TOKEN is the PAT the user provides (`Secrets: Read and write` on " + ownerRepo + ") — the part's dev half is a dev pool, which holds no container to read GIT_TOKEN from. The token stays valid for GitHub Actions after the launch window closes (confirm-production deletes only the staged service env); recommend regenerating it in the dashboard later for maximum hygiene. " + regenerateWarning,
 			"command": secretCmd,
 		},
 		"steps": []string{

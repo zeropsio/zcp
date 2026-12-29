@@ -78,7 +78,7 @@ func launchFailedFromPlatformError(
 			Action: actionStart,
 			Args:   map[string]string{"workflow": "launch-production"},
 		}
-		authBootstrapHint := "Token rejected by platform. Re-read the FULL token value from the env var (avoid Bash truncation like ${VAR:0:8}). For existing-project path regenerate the project-scoped token; for new-project path regenerate the launchKey (Custom access per project + 'Allow creating projects' toggle ON). Bootstrap is NOT a prerequisite — DO NOT run adopt/bootstrap; retry launch-production with the corrected token directly."
+		authBootstrapHint := "Token rejected by platform. Re-read the FULL token value from the env var (avoid Bash truncation like ${VAR:0:8}). For existing-project path regenerate the project-scoped token; for new-project path regenerate the launchKey (Custom access per project + 'Allow creating projects' toggle ON). Bootstrap is NOT a prerequisite — DO NOT run adopt/bootstrap; retry launch-production with the corrected token directly. " + regenerateWarning
 		if pe != nil && pe.Code == platform.ErrPermissionDenied {
 			authBootstrapHint = "The token is valid, but its role does not allow this. Ask the person for a token that may write to the project (existing-project path; a read-only one cannot) or one that may create projects (new-project path). Bootstrap is NOT a prerequisite: retry launch-production with that token directly."
 		}
