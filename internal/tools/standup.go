@@ -902,8 +902,13 @@ func (d standupDeps) settle(ctx context.Context, tier workflow.MateTier, live ma
 	return true
 }
 
-// A pooled pair needs both services created before adoption. A classic
-// dev service must also be running for the checkout.
+// presentAndRunning stops a pair a half of which the project does not hold,
+// a pooled pair a half of which Zerops still creates, or a classic pair whose
+// dev half is not running: the repository is checked out INTO the dev half, so
+// it must be up, and a runtime imported without startWithoutCode is not. A
+// missing half came from no import — the import that made the Mate left it
+// out, or was refused — so the model imports it from the tier with zcp's own
+// import, shaped the way the browser imports it.
 func (d standupDeps) presentAndRunning(sp *standupPair, src standupSource, live map[string]*platform.ServiceStack) bool {
 	p := sp.pair
 	type half struct {
