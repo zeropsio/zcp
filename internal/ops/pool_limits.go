@@ -604,6 +604,21 @@ func planPoolShrink(ctx context.Context, d LeaseDeps, svc, current *platform.Ser
 	if err != nil {
 		return unread(errorNote(leaseOrchestratorError(ctx, d, rp, "list containers", err)))
 	}
+	// The listing may leave out a container of a lease zcp records (DP-2).
+	var missing []string
+	for id, r := range own {
+		if slices.ContainsFunc(containers, func(c platform.SwarmContainer) bool { return c.ID == id }) {
+			continue
+		}
+		c, err := d.renewLease(ctx, rp, r)
+		if o, _ := renewedOwnership(c, err, reservedByOther); !o.lost() {
+			missing = append(missing, r.alias())
+		}
+	}
+	if len(missing) > 0 {
+		slices.Sort(missing)
+		return unread("the pool's list of containers leaves out " + strings.Join(missing, ", ") + ", whose lease zcp holds")
+	}
 	s.Holds = len(containers)
 	sorted := slices.Clone(containers)
 	slices.SortFunc(sorted, func(a, b platform.SwarmContainer) int { return cmp.Compare(b.Number, a.Number) })

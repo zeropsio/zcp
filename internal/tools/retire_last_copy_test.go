@@ -2,6 +2,7 @@ package tools
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -322,6 +323,87 @@ func TestPoolRetire_PROnlyHere_ADatabaseGitIgnoresHoldsIt(t *testing.T) {
 		out, _ := v.retire(t, variantBRetireInput(true, false))
 		if !slices.Equal(poolMigrateReasons(out), []string{poolRetireRefuseUnsaved}) || !strings.Contains(fmt.Sprint(out["refusals"]), db) || len(v.client.deletes()) > 0 {
 			t.Fatalf("retire = %v, deletes %q; want it held by the database", out, v.client.deletes())
+		}
+	})
+}
+
+// PR-OUTSIDE: what a dev service's container alone holds outside the code
+// volume is asked about by name, and a read that fails deletes nothing.
+// witness: internal/tools/workflow_pool_migrate_retire.go | g.unsaved, g.notKept = append(g.unsaved, lost...), append(g.notKept, lost...) → _ = lost
+// witness: internal/tools/workflow_pool_migrate_retire.go | 	if g.volume != nil && g.devID != "" { → 	if false {
+// witness: internal/tools/workflow_pool_migrate_retire_volume.go | lost, err := r.agreed(outside()) → _, _ = r.agreed(outside()); lost, err := []string(nil), error(nil)
+// witness: internal/tools/workflow_pool_migrate_retire_volume.go | if i > 0 || len(live) < len(devs) { → if false {
+// witness: internal/tools/workflow_pool_migrate_retire_volume.go | if i > 0 || len(live) < len(devs) { → if i > 0 {
+// witness: internal/tools/workflow_pool_migrate_retire_volume.go | return !strings.Contains(item, poolRetireOutside) → return true
+func TestPoolRetire_PROutside_FilesBesideTheVolumeHoldIt(t *testing.T) {
+	t.Parallel()
+	const db = "data/app.db"
+	held := func(t *testing.T, v *codeVolumeRig, out map[string]any, deleted ...string) {
+		t.Helper()
+		if said := fmt.Sprint(out["refusals"]); !slices.Equal(poolMigrateReasons(out), []string{poolRetireRefuseUnsaved}) || !strings.Contains(said, "apidev"+poolRetireOutside+db) || !slices.Equal(v.client.deletes(), deleted) {
+			t.Fatalf("retire = %v, deletes %q; want it held by apidev's database after %q", out, v.client.deletes(), deleted)
+		}
+	}
+	t.Run("asked by name on the call that deletes", func(t *testing.T) {
+		t.Parallel()
+		v := newCodeVolumeRig(t, variantBConfig)
+		v.ssh.putOutside("apidev", db)
+		if asked, _ := v.retire(t, variantBRetireInput(false, false)); !strings.Contains(fmt.Sprint(asked), db) {
+			t.Errorf("the first call = %v, want the database named", asked)
+		}
+		out, _ := v.retire(t, variantBRetireInput(true, false))
+		held(t, v, out)
+		if out, isErr := v.retire(t, variantBRetireInput(true, true)); isErr || out["step"] != "retired" {
+			t.Fatalf("forced = %v, want retired", out)
+		}
+		if rec := retireRecordOf(t, v.r.f.stateDir); !rec.Forced || !strings.Contains(strings.Join(rec.NotKept, "\n"), db) {
+			t.Errorf("forced %v, not kept %q; want the database named", rec.Forced, rec.NotKept)
+		}
+	})
+	t.Run("nothing there", func(t *testing.T) {
+		t.Parallel()
+		v := newCodeVolumeRig(t, variantBConfig)
+		if out, isErr := v.retire(t, variantBRetireInput(true, false)); isErr || out["step"] != "retired" || strings.Contains(fmt.Sprint(out), poolRetireOutside) {
+			t.Fatalf("retire = %v, want retired, with nothing named there", out)
+		}
+	})
+	t.Run("a read that failed", func(t *testing.T) {
+		t.Parallel()
+		v := newCodeVolumeRig(t, variantBConfig)
+		v.ssh.outsideErr["apidev"] = errors.New("connection refused")
+		out, _ := v.retire(t, variantBRetireInput(true, true))
+		if !slices.Equal(poolMigrateReasons(out), []string{poolMigrateRefuseDevUnreadable}) || !strings.Contains(fmt.Sprint(out), "start it") || len(v.client.deletes()) > 0 {
+			t.Fatalf("retire = %v, deletes %q; want it refused, force or not", out, v.client.deletes())
+		}
+	})
+	t.Run("written while the bundle was taken", func(t *testing.T) {
+		t.Parallel()
+		v := newCodeVolumeRig(t, variantBConfig)
+		v.r.ssh.afterStream = func() { v.ssh.putOutside("apidev", db) }
+		out, _ := v.retire(t, variantBRetireInput(true, false))
+		held(t, v, out)
+	})
+	t.Run("written while the dev went", func(t *testing.T) {
+		t.Parallel()
+		v := newCodeVolumeRig(t, variantBConfig)
+		v.client.onDelete = func(id string) {
+			if id == "svc-dev" {
+				v.ssh.putOutside("apidev", db)
+			}
+		}
+		out, _ := v.retire(t, variantBRetireInput(true, false))
+		held(t, v, out, "svc-dev")
+		out, _ = v.retire(t, variantBRetireInput(true, false))
+		held(t, v, out, "svc-dev")
+		v.r.ssh.afterStream = nil
+		if err := os.WriteFile(filepath.Join(v.r.ssh.repo, "app.txt"), []byte("moved\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, isErr := v.retire(t, variantBRetireInput(true, true)); isErr || out["step"] != "retired" {
+			t.Fatalf("forced = %v, want retired", out)
+		}
+		if rec := retireRecordOf(t, v.r.f.stateDir); !strings.Contains(strings.Join(rec.NotKept, "\n"), db) {
+			t.Errorf("after a new bundle of the volume not kept is %q; want the database still named", rec.NotKept)
 		}
 	})
 }

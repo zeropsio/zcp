@@ -77,6 +77,7 @@ func (e *NestedRepositoryError) Error() string {
 // commit past main that touches such a file is replaced, with the commits after
 // it, by this one. The branch moves once, at the end: a save that fails leaves
 // it on made, whose tree alone says which ignored files the agent committed.
+// A file only the index holds is kept (keepStaged).
 func (w *Checkout) Save(ctx context.Context, message string) (head string, ahead bool, err error) {
 	paths := append([]string{topology.InstalledPathspec("glob")}, topology.SecretPathspecs("glob")...)
 	keys, err := w.newKeys(ctx)
@@ -97,6 +98,9 @@ func (w *Checkout) Save(ctx context.Context, message string) (head string, ahead
 		base = holding[strings.LastIndex(holding, "\n")+1:] + "^"
 	}
 	if base, err = w.git.git(ctx, nil, "rev-parse", base); err != nil {
+		return "", false, err
+	}
+	if err := w.keepStaged(ctx); err != nil {
 		return "", false, err
 	}
 	if _, err := w.git.git(ctx, nil, "reset", "-q", made); err != nil {
@@ -187,6 +191,30 @@ func (w *Checkout) newKeys(ctx context.Context) ([]string, error) {
 		specs[i] = ":(literal)" + path
 	}
 	return specs, nil
+}
+
+// keepStaged commits the index under refs/zcp/staged when it alone holds a
+// file: one staged and gone from the disk. No branch has the commit and nothing
+// pushes it; Left counts it.
+func (w *Checkout) keepStaged(ctx context.Context) error {
+	gone, err := w.names(ctx, "ls-files", "--deleted", "-z")
+	if err != nil || len(gone) == 0 {
+		return err
+	}
+	staged, err := w.names(ctx, "diff", "--cached", "--name-only", "-z", "--no-ext-diff", "--no-renames", "--diff-filter=AM", "HEAD")
+	if err != nil || !slices.ContainsFunc(gone, func(path string) bool { return slices.Contains(staged, path) }) {
+		return err
+	}
+	tree, err := w.git.git(ctx, nil, "write-tree")
+	if err != nil {
+		return err
+	}
+	commit, err := w.git.git(ctx, nil, "commit-tree", tree, "-p", "HEAD", "-m", "Staged, and gone from the disk")
+	if err != nil {
+		return err
+	}
+	_, err = w.git.git(ctx, nil, "update-ref", "--create-reflog", "refs/zcp/staged", commit)
+	return err
 }
 
 // names runs a git command that ends each path it prints with a NUL.

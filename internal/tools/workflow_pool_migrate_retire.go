@@ -748,6 +748,10 @@ func poolRetireRead(ctx context.Context, d poolRetireDeps, input WorkflowInput) 
 		g.readCodeVolume(ctx, d, dr.byName)
 		g.notKept = append(g.notKept, poolRetireCodeVolumeNotKept(g.devServices, g.call.meta.CodeVolume.Hostname)...)
 	}
+	outside := func() ([]string, error) { return nil, nil }
+	if g.volume != nil && g.devID != "" {
+		outside = d.readOutside(ctx, append([]poolRetireService{{Hostname: g.call.dev.Name, ServiceID: g.devID}}, g.devServices...), g.volume.MountPath)
+	}
 	g.readActivity(ctx, d)
 	g.readLaunches(d)
 	g.readReferences(ctx, d)
@@ -755,6 +759,11 @@ func poolRetireRead(ctx context.Context, d poolRetireDeps, input WorkflowInput) 
 	for i := range g.parts {
 		g.readLease(ctx, d, &g.parts[i])
 	}
+	lost, err := outside()
+	if err != nil {
+		g.refuse(poolMigrateRefuseDevUnreadable, withSSHStderr("what the dev services hold outside the code volume could not be read", err)+". Call again.")
+	}
+	g.unsaved, g.notKept = append(g.unsaved, lost...), append(g.notKept, lost...)
 	return g, nil
 }
 
@@ -1367,8 +1376,14 @@ func (r *poolRetireRun) lossHeld(ctx context.Context, host, root string) ([]stri
 		lost = append(lost, poolRetireInNoBundle(t)...)
 	}
 	lost = append(lost, r.rec.unreadTrees(census, root)...)
-	if len(lost) == 0 || !r.force {
-		return lost, nil
+	return r.agreed(lost, nil)
+}
+
+// agreed answers what of lost still holds a delete: none once this call carries
+// force, which records it as not kept.
+func (r *poolRetireRun) agreed(lost []string, err error) ([]string, error) {
+	if err != nil || len(lost) == 0 || !r.force {
+		return lost, err
 	}
 	for _, item := range lost {
 		if !slices.Contains(r.rec.NotKept, item) {

@@ -192,6 +192,18 @@ func getTextOfJSON(t *testing.T, v any) string {
 // fingerprint, census and config read is logged with the host it ran on.
 type codeVolumeSSH struct {
 	*retireSSH
+	mu sync.Mutex
+	// outside is what each dev service answers about /var/www outside the
+	// volume, outsideErr the read of it that fails.
+	outside    map[string]string
+	outsideErr map[string]error
+}
+
+// putOutside makes host's container hold a file git ignores outside the volume.
+func (s *codeVolumeSSH) putOutside(host, file string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.outside[host] = "@@ tree \n!! " + file + "\n"
 }
 
 func (s *codeVolumeSSH) rooted(command string) string {
@@ -201,6 +213,11 @@ func (s *codeVolumeSSH) rooted(command string) string {
 
 func (s *codeVolumeSSH) ExecSSH(ctx context.Context, hostname, command string) ([]byte, error) {
 	switch {
+	case strings.Contains(command, "/.crew holds copies whose repository"):
+		s.events.add("outside on " + hostname)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return []byte(s.outside[hostname]), s.outsideErr[hostname]
 	case strings.Contains(command, "zcp-code-volume-config 1"):
 		s.events.add("config on " + hostname)
 		out, err := s.sh(ctx, s.rooted(command), nil, nil)
@@ -346,7 +363,7 @@ func newCodeVolumeRig(t *testing.T, config string) *codeVolumeRig {
 		state: map[string]string{},
 		after: map[string]string{"svc-dev": devGone, "svc-api": devGone, "svc-vol": devGone},
 	}
-	return &codeVolumeRig{r: r, client: client, ssh: &codeVolumeSSH{retireSSH: r.ssh}}
+	return &codeVolumeRig{r: r, client: client, ssh: &codeVolumeSSH{retireSSH: r.ssh, outside: map[string]string{}, outsideErr: map[string]error{}}}
 }
 
 func (v *codeVolumeRig) deps() poolRetireDeps {

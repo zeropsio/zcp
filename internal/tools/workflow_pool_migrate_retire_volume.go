@@ -185,6 +185,42 @@ func poolRetireCodeVolumeNotKept(devServices []poolRetireService, volume string)
 	return append(out, "the code volume "+volume+" itself: a volume created later under its hostname is new and empty, and files on it outside the checkout's repository are kept only as the census names them")
 }
 
+// poolRetireOutside marks a loss read on a dev service's own container.
+const poolRetireOutside = "'s container outside the code volume: "
+
+// readOutside starts, for each service at once, the read of what its container
+// alone holds outside the code volume mounted at mount (ops.RedeployLoses). The
+// answered function waits for them: a loss per service that holds something, or
+// the first error.
+func (d poolRetireDeps) readOutside(ctx context.Context, services []poolRetireService, mount string) func() ([]string, error) {
+	type answer struct {
+		files []string
+		err   error
+	}
+	answers := make([]chan answer, len(services))
+	for i, s := range services {
+		answers[i] = make(chan answer, 1)
+		go func() {
+			files, err := ops.RedeployLoses(ctx, d.ssh, s.Hostname, mount)
+			answers[i] <- answer{files, err}
+		}()
+	}
+	return func() ([]string, error) {
+		var lost []string
+		for i, s := range services {
+			a := <-answers[i]
+			if a.err != nil {
+				return nil, fmt.Errorf("%w; if %s is stopped, start it", a.err, s.Hostname)
+			}
+			if len(a.files) > 0 {
+				lost = append(lost, fmt.Sprintf("files on %s%s%s — in no bundle, and nothing makes them again: copy out what you keep and delete it there",
+					s.Hostname, poolRetireOutside, listedUpTo(a.files, 10)))
+			}
+		}
+		return lost, nil
+	}
+}
+
 // readCodeVolume reads a variant-B pair's further dev services and its code
 // volume by id — the ids their deletes use — and the services the checkout's
 // zerops.yaml says mount the volume besides the dev services: one still
@@ -339,8 +375,9 @@ func (r *poolRetireRun) devStates(ctx context.Context) (map[string]string, error
 // id, the dev first, each awaited until it reads gone. While none is deleted
 // yet the dev's checkout is fenced and its fingerprint re-checked first, as a
 // single dev's is — a change still aborts the retire cleanly; once one is
-// gone the volume's own reading guards the volume's delete instead. A dev
-// service already gone is never deleted again.
+// gone the volume's own reading guards the volume's delete instead. What a dev
+// service's container alone holds outside the volume is read before its own
+// delete (readOutside). A dev service already gone is never deleted again.
 func (r *poolRetireRun) deleteDevs(ctx context.Context) *mcp.CallToolResult {
 	devs := r.rec.devs()
 	states, err := r.devStates(ctx)
@@ -364,8 +401,18 @@ func (r *poolRetireRun) deleteDevs(ctx context.Context) *mcp.CallToolResult {
 		if err := r.fence(ctx); err != nil {
 			return r.abort(ctx, poolRetireAbortFence, fmt.Sprintf("a dev service's mount could not be taken down again: %v.", err))
 		}
+		readCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		outside := r.d.readOutside(readCtx, devs, r.rec.root())
 		if held := r.repositoryHeld(ctx); held != nil {
 			return held
+		}
+		lost, err := r.agreed(outside())
+		if err != nil {
+			return r.abort(ctx, poolRetireAbortUnreadable, withSSHStderr("what the dev services hold outside the code volume could not be read right before the delete", err)+".")
+		}
+		if len(lost) > 0 {
+			return r.abort(ctx, poolRetireRefuseUnsaved, poolRetireUnsavedRefusal(r.rec.Dev, lost).Message)
 		}
 	case len(live) > 0:
 		if err := r.fence(ctx); err != nil {
@@ -379,7 +426,16 @@ func (r *poolRetireRun) deleteDevs(ctx context.Context) *mcp.CallToolResult {
 		}
 		defer release()
 	}
-	for _, s := range live {
+	for i, s := range live {
+		if i > 0 || len(live) < len(devs) {
+			lost, err := r.agreed(r.d.readOutside(ctx, live[i:i+1], r.rec.root())())
+			if err != nil {
+				return r.callAgain(withSSHStderr("what "+s.Hostname+" holds outside the code volume could not be read right before its delete", err))
+			}
+			if len(lost) > 0 {
+				return r.volumeHeld(poolRetireRefuseUnsaved, poolRetireUnsavedRefusal(s.Hostname, lost).Message)
+			}
+		}
 		proc, saveFailed, err := r.sendDelete(ctx, s.ServiceID)
 		if saveFailed != nil {
 			return saveFailed
@@ -591,7 +647,9 @@ func (r *poolRetireRun) readVolume(ctx context.Context) (*ops.PoolMigrateCensus,
 // volumeCensus records what b, taken from the code volume, keeps and does not.
 func (r *poolRetireRun) volumeCensus(census *ops.PoolMigrateCensus, b *ops.PoolMigrateBundle) {
 	r.rec.KeptInBundle = poolRetireKeptInBundle(census)
-	r.rec.NotKept = append(poolRetireNotKept(r.rec.Dev, r.rec.root(), census, b), poolRetireCodeVolumeNotKept(r.rec.DevServices, r.rec.volumeName())...)
+	// The dev services are gone, so what stood on them cannot be read again.
+	outside := slices.DeleteFunc(slices.Clone(r.rec.NotKept), func(item string) bool { return !strings.Contains(item, poolRetireOutside) })
+	r.rec.NotKept = slices.Concat(poolRetireNotKept(r.rec.Dev, r.rec.root(), census, b), poolRetireCodeVolumeNotKept(r.rec.DevServices, r.rec.volumeName()), outside)
 	r.rec.Forced = r.rec.Forced || (r.force && len(poolRetireBlocking(census)) > 0)
 }
 

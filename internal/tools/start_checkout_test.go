@@ -461,7 +461,7 @@ func TestStartCheckout_WBSecret_WhatTheAgentStagedOrCommittedItselfStaysOut(t *t
 }
 
 // witness: internal/hq/checkout.go | "-G" + topology.PrivateKeyHead, "HEAD"} → "-Gnone", "HEAD"}
-// witness: internal/hq/checkout.go | "--diff-filter=AM" → "--diff-filter=A"
+// witness: internal/hq/checkout.go | "--diff-filter=AM", "-M100%" → "--diff-filter=A", "-M100%"
 // witness: internal/hq/checkout.go | slices.Concat(committed, written) → slices.Concat(committed, written[:0])
 // witness: internal/hq/checkout.go | slices.Concat(keys, gone) → slices.Concat(keys, gone[:0])
 // witness: internal/hq/checkout.go | "commit-tree", tree, "-p", base → "commit-tree", tree, "-p", made
@@ -722,6 +722,50 @@ func TestStartCheckout_WBKept_ACommitThatDidNotGoToHQIsKept(t *testing.T) {
 	}
 	if stash := l.hq.git(t.Context(), l.path+".left", "stash", "list"); stash == "" {
 		t.Error("the stash is gone")
+	}
+}
+
+// WB-STAGED: a file staged and gone from the disk keeps the old checkout; one
+// edited since, or deleted from a commit, does not.
+// witness: internal/hq/checkout.go | "--create-reflog", "refs/zcp/staged", commit) → "--create-reflog", "refs/zcp/staged", commit+"^")
+// witness: internal/hq/checkout.go | !slices.ContainsFunc(gone, func(path string) bool { return slices.Contains(staged, path) }) → len(staged) == 0
+func TestStartCheckout_WBStaged_WhatOnlyTheIndexHoldsIsKept(t *testing.T) {
+	t.Parallel()
+	join := func(l *startLab) string {
+		t.Helper()
+		join, refused := joinStart(l.ctx(), l.stateDir, l.hq.client(), l.rt, []string{"sitepool"}, "kanban")
+		if refused != nil || join == nil {
+			t.Fatalf("the join answered %v", refused)
+		}
+		return join.into(t.Context(), l.stateDir, l.calls.CodeBase, ops.LeaseView{Alias: "sitepool-1", Pool: "sitepool"})
+	}
+	l := newStartLab(t)
+	l.started()
+	l.stood()
+	l.writes(map[string]string{"server.js": "ok\n", "plan.md": "staged alone\n"})
+	l.hq.git(t.Context(), l.path, "add", "plan.md")
+	if err := os.Remove(filepath.Join(l.path, "plan.md")); err != nil {
+		t.Fatal(err)
+	}
+	if said := join(l); !strings.Contains(said, "did not go to HQ: "+l.path+".left keeps it") {
+		t.Fatalf("the acquire says %s", said)
+	}
+	if got := l.hq.git(t.Context(), l.path+".left", "show", "refs/zcp/staged:plan.md"); strings.TrimSpace(got) != "staged alone" {
+		t.Errorf("plan.md as it was staged reads %q", got)
+	}
+
+	edited := newStartLab(t)
+	edited.started()
+	edited.stood()
+	edited.writes(map[string]string{"server.js": "ok\n"})
+	edited.hq.git(t.Context(), edited.path, "add", "server.js")
+	edited.writes(map[string]string{"server.js": "better\n"})
+	// a replayed clone writes no file
+	if err := os.Remove(filepath.Join(edited.path, "zerops.yaml")); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if said := join(edited); strings.Contains(said, ".left") {
+		t.Errorf("with a staged file edited since and a committed one deleted, the acquire says %s", said)
 	}
 }
 

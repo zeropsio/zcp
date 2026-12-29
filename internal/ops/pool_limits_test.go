@@ -775,6 +775,63 @@ func TestLeaseAcquire_FullPool_ListsYourLeasesOldestActivityFirst(t *testing.T) 
 	}
 }
 
+// omittingSwarm lists a pool without the container of a lease it still answers
+// for.
+type omittingSwarm struct {
+	*fakeSwarm
+	held     platform.SwarmContainer
+	answered error
+}
+
+func (s *omittingSwarm) Renew(_ context.Context, id, _ string) (platform.SwarmContainer, error) {
+	if id != s.held.ID {
+		return platform.SwarmContainer{}, errors.New("asked for " + id)
+	}
+	return s.held, s.answered
+}
+
+// PS-SHORTLIST: a lease zcp records and the listing leaves out is asked for
+// before a lowering: held or unanswered it stops it, lost it does not.
+// witness: internal/ops/pool_limits.go | if o, _ := renewedOwnership(c, err, reservedByOther); !o.lost() { → if o, _ := renewedOwnership(c, err, reservedByOther); o == leaseFree {
+func TestScale_PSShortList_AMissingKnownLeaseHoldsTheMaximum(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, holder string
+		answered     error
+		lowered      bool
+		says         string
+	}{
+		{name: "the Mate's, still held", holder: "writer", says: "Mate's lease (devpool-5)"},
+		{name: "an agent's, still held", says: "DIAGNOSIS"},
+		{name: "no answer about it", holder: "writer", answered: errors.New("connection reset"), says: "leaves out devpool-5"},
+		{name: "lost", holder: "writer", answered: &platform.SwarmError{Status: 400, Code: "containerAction", Reason: platform.SwarmReasonContainerNotFound, Message: "Container not found"}, lowered: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client := shrinkPoolClient(5)
+			swarm := &omittingSwarm{fakeSwarm: &fakeSwarm{containers: containersAt(leasedAt(), 1, 2, 3)}, held: reservedContainer("c-5", 5), answered: tc.answered}
+			deps := LeaseDeps{Client: client, ProjectID: "p1", StateDir: t.TempDir(),
+				Swarm: func(string, string) SwarmAPI { return swarm }, Env: func(string) (string, bool) { return "", false }}
+			rec := leaseRecord{HolderID: tc.holder, PoolHostname: testPoolHost, PoolServiceID: "svc-pool", ContainerID: "c-5", ContainerNumber: 5, Lease: testLease, Branch: "crew/writer"}
+			if err := writeLeaseRecord(deps.StateDir, rec); err != nil {
+				t.Fatal(err)
+			}
+			_, err := Scale(t.Context(), client, "p1", testPoolHost, ScaleParams{MaxContainers: scaleIntPtr(3)}, WithPoolShrinkGuard(deps, func(s PoolShrink) error {
+				if s.Unread != "" {
+					return errors.New("DIAGNOSIS: " + s.Unread)
+				}
+				return nil
+			}))
+			if (client.sent != nil) != tc.lowered || (err == nil) != tc.lowered {
+				t.Fatalf("lowering = %v, sent %v; want lowered %v", err, client.sent != nil, tc.lowered)
+			}
+			if !tc.lowered && !strings.Contains(err.Error(), tc.says) {
+				t.Errorf("refusal = %v, want %q in it", err, tc.says)
+			}
+		})
+	}
+}
+
 // witness: internal/ops/pool_limits.go | if r.HolderID != "" { → if r.HolderID == "" {
 func TestScale_MateHeldLease_RefusesShrink(t *testing.T) {
 	t.Parallel()

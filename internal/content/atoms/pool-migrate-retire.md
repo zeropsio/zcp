@@ -46,6 +46,7 @@ each reason:
 |---|---|
 | `not-ready` | make the step's `next` call first |
 | `no-lease`, `lease-unverified`, `lease-unreadable` | lease the pool on the work's branch and verify the lease |
+| `dev-unreadable` | a dev service did not answer: start it if it is stopped, call again |
 | `dev-busy` | wait for the dev service's process to finish |
 | `dev-deleting` | a delete outside the flow runs; call again once it finished |
 | `launch-active` | finish or reset the production launch first |
@@ -73,7 +74,9 @@ put everything back in an empty directory.
 repository on a code volume — a local-storage service each mounts through
 `run.volume` — `wouldDestroy` names every dev service and the volume, and the
 acknowledgment names them all. The census and the bundle read the volume's
-checkout. The retire deletes every dev service first: a dev service's delete
+checkout. What only a dev service's own container holds outside the volume
+(a database, uploads) stands in `unsavedWork` by name: copy it out and delete
+it there before the retire. The retire deletes every dev service first: a dev service's delete
 leaves the volume and its files. It deletes the volume last, and only that
 step loses the checkout for good — a volume created later under its hostname
 is new and empty. Zerops refuses that delete while any service still

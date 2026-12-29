@@ -178,3 +178,59 @@ func TestRedeployLoses_LPRedeploy_NamesWhatNoDeployCarries(t *testing.T) {
 		t.Errorf("a checkout git cannot read = %q, %v, want an error that says why", lost, err)
 	}
 }
+
+// TestRedeployLoses_LPBesideVolume_AFolderWithoutARepositoryIsReadByTheVolumes:
+// run by a real shell beside a real checkout.
+// witness: internal/ops/dev_server_redeploy.go | exit 1; elif [ -e " + → exit 1; elif false && [ -e " +
+// witness: internal/ops/dev_server_redeploy.go | --objects --all --reflog) → --objects --all)
+// witness: internal/ops/dev_server_redeploy.go | cmp -s "$tree/$at" "$volume/$at" || → false ||
+// witness: internal/ops/dev_server_redeploy.go | diff-files --name-only → diff --name-only
+// witness: internal/ops/dev_server_redeploy.go | =core.quotePath → =core.other
+// witness: internal/ops/dev_server_redeploy.go | for tree in "$volume"; do → for tree in "$tree"; do
+// witness: internal/ops/dev_server_redeploy.go | || [ -L "$tree/$at" ] || → ||
+// witness: internal/ops/dev_server_redeploy.go | only '?? ' "$edited" → :
+func TestRedeployLoses_LPBesideVolume_AFolderWithoutARepositoryIsReadByTheVolumes(t *testing.T) {
+	_, _, work := guardFixture(t)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ssh := workDirSSH{&localCheckoutSSH{dir: dir, path: withFakeSupervisor(t, gnuStatPath(t), 0)}}
+	volume := filepath.Join(dir, "ws")
+	gitIn(t, dir, "clone", "-q", work, volume)
+	tracked, err := os.ReadFile(filepath.Join(volume, "one"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	putIn(t, volume, ".gitignore", "node_modules/\nuploads/\n.env\n")
+	putIn(t, volume, "zerops.yaml", "zerops:\n  - setup: dev\n    run:\n      base: nodejs@22\n    build:\n      buildCommands: [node build.js > public/made.js]\n")
+	gitIn(t, volume, "add", ".gitignore", "zerops.yaml")
+	gitIn(t, volume, "commit", "-q", "-m", "ignores")
+	putIn(t, volume, "undone.md", "committed, then reset")
+	gitIn(t, volume, "add", "undone.md")
+	gitIn(t, volume, "commit", "-q", "-m", "undone")
+	gitIn(t, volume, "reset", "-q", "--hard", "HEAD~1")
+	putIn(t, volume, "both.txt", "in both")
+	gitInput(t, volume, "in no commit", "hash-object", "-w", "--stdin")
+	gitIn(t, volume, "worktree", "add", "-q", "--detach", filepath.Join(dir, "lane"))
+	putIn(t, dir, "lane/draft.md", "x")
+	for name, body := range map[string]string{
+		"one": string(tracked), "both.txt": "in both", "undone.md": "committed, then reset", "čaj.md": "mine", "zerops.yaml": "older, and edited here", "note.md": "mine", "public/made.js": "x",
+		"node_modules/a/index.js": "x", "say \"hi\".md": "mine", "staged once": "in no commit", ".env": "KEY=1", "public/uploads/me.png": "x",
+	} {
+		putIn(t, dir, name, body)
+	}
+	if err := os.Symlink("/nowhere", filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	index := gitIn(t, volume, "ls-files", "-s", "-v", "--debug")
+	lost, err := RedeployLoses(t.Context(), ssh, "appdev", LeaseWorkDir+"/ws")
+	slices.Sort(lost)
+	want := []string{`"say \"hi\".md"`, ".env", "lane/", "lane/draft.md", "note.md", "public/uploads/", "staged once", "zerops.yaml", "čaj.md"}
+	if err != nil || !slices.Equal(lost, want) {
+		t.Errorf("a redeploy loses %q, %v, want %q", lost, err, want)
+	}
+	if now := gitIn(t, volume, "ls-files", "-s", "-v", "--debug"); now != index {
+		t.Errorf("the read wrote the volume's index: %s, was %s", now, index)
+	}
+}
