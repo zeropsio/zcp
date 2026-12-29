@@ -902,12 +902,8 @@ func (d standupDeps) settle(ctx context.Context, tier workflow.MateTier, live ma
 	return true
 }
 
-// presentAndRunning stops a pair a half of which the project does not hold,
-// or whose dev half is not running: the repository is checked out INTO the
-// dev half, so it must be up, and a runtime imported without startWithoutCode
-// is not. A missing half came from no import — the import that made the Mate
-// left it out, or was refused — so the model imports it from the tier with
-// zcp's own import, shaped the way the browser imports it.
+// A pooled pair needs both services created before adoption. A classic
+// dev service must also be running for the checkout.
 func (d standupDeps) presentAndRunning(sp *standupPair, src standupSource, live map[string]*platform.ServiceStack) bool {
 	p := sp.pair
 	type half struct {
@@ -923,7 +919,12 @@ func (d standupDeps) presentAndRunning(sp *standupPair, src standupSource, live 
 		halves = append(halves, half{rt, false})
 	}
 	for _, half := range halves {
-		if live[half.rt.Hostname] != nil {
+		if svc := live[half.rt.Hostname]; svc != nil {
+			if p.DevPool && serviceBeingCreated(svc.Status) {
+				sp.failedHost, sp.failClass = half.rt.Hostname, platform.ClassUnreachable
+				sp.fail(fmt.Sprintf("%s is still being created (%s) after %s", half.rt.Hostname, svc.Status, d.runtimeWait), standupCallAgain)
+				return false
+			}
 			continue
 		}
 		shape := "a stage half is imported with no build, waiting for its first deploy"

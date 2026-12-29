@@ -250,13 +250,11 @@ func syncGroup(stateDir string, rec leaseRecord) ([]LeaseTargetInfo, error) {
 	return onePerPool(rec, group, nil), nil
 }
 
-// checkSyncSource refuses a source whose checkout holds uncommitted or
-// untracked files (readCheckoutFiles), named as the release guard names them:
-// zcp commits nothing (GF-2). Its commits on no remote branch are what the sync
-// pushes, and a linked worktree's files are no part of it.
+// Sync only pushes commits. A new secret file stays in the source checkout,
+// so it matters to release but gives the agent nothing to commit (GF-2).
 func checkSyncSource(ctx context.Context, d LeaseDeps, rec leaseRecord) error {
 	alias := rec.alias()
-	files, err := readCheckoutFiles(ctx, d.SSH, alias)
+	files, err := readCheckoutFiles(ctx, d.SSH, alias, git.UncommittedCommand(shellQuote(LeaseWorkDir)))
 	if err != nil {
 		if why, ok := leaseNotAnswering(err); ok {
 			return leaseNotAnsweringError(alias, why, "nothing was pushed and no other lease was touched", err)
@@ -646,7 +644,7 @@ func blockedMember(ctx context.Context, ssh SSHDeployer, m *LeaseSyncMember, a l
 	}
 	m.Outcome = LeaseSyncLocalChangesInTheWay
 	what := "uncommitted or untracked files"
-	if files, err := readCheckoutFiles(ctx, ssh, m.Alias); err == nil && len(files) > 0 {
+	if files, err := readCheckoutFiles(ctx, ssh, m.Alias, leaseCheckoutFilesCommand()); err == nil && len(files) > 0 {
 		what = unsavedWork{files: files}.describe()
 	} else {
 		what += " (" + boundedText(said) + ")"

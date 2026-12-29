@@ -531,7 +531,7 @@ func newStandupFixture(t *testing.T) *standupFixture {
 func (f *standupFixture) run(t *testing.T) (*mcp.CallToolResult, standupResponse) {
 	t.Helper()
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	registerStandup(srv, f.deps(t))
+	RegisterStandup(srv, &Standup{deps: f.deps(t)})
 	result := callTool(t, srv, "zerops_standup", map[string]any{})
 	var body standupResponse
 	if !result.IsError {
@@ -1222,6 +1222,41 @@ func (c upAtClient) ListServicesDirect(context.Context, string) ([]platform.Serv
 		status = "ACTIVE"
 	}
 	return []platform.ServiceStack{{Name: "appdev", Status: platform.ReadServiceStatus(status)}}, nil
+}
+
+// witness: internal/tools/standup.go | if p.DevPool && serviceBeingCreated(svc.Status) { → if !p.DevPool && serviceBeingCreated(svc.Status) {
+func TestStandup_SBPending_NoAdoptionWhileTheImportStillCreatesEitherHalf(t *testing.T) {
+	t.Parallel()
+	for _, pending := range []string{"apppool", "appstage"} {
+		t.Run(pending, func(t *testing.T) {
+			t.Parallel()
+			f := newStandupFixture(t)
+			f.hq.tier = fmt.Sprintf(`services:
+  - hostname: apppool
+    type: swarm@1
+  - hostname: appstage
+    type: nodejs@22
+    buildFromGit: %s/git/app-1/app.git
+    zeropsSetup: app
+`, f.srv.URL)
+			f.mock.WithServices(stillCreating([]platform.ServiceStack{
+				{ID: "pool", Name: "apppool", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
+				{ID: "stage", Name: "appstage", Status: platform.ReadServiceStatus("READY_TO_DEPLOY")},
+			}, pending))
+			result, answer := f.run(t)
+			if result.IsError {
+				t.Fatal(getTextContent(t, result))
+			}
+			for _, host := range []string{"apppool", "appstage"} {
+				service := answer.service(t, host)
+				row := service.Verdict
+				if service.Adopted != "" || service.Wired != "" || row == nil || row.State != mate.RowFailed ||
+					row.Class != platform.ClassUnreachable || !strings.Contains(row.Cause, pending) || row.Commit != "" {
+					t.Errorf("%s adopted %q, wired %q, verdict %+v, want the part stopped on %s before adoption", host, service.Adopted, service.Wired, row, pending)
+				}
+			}
+		})
+	}
 }
 
 // SB-LOOK — The stand-up sees the runtimes up by its own reads on a wait's clock (BW-LOOK), sooner at a push, and makes a read Zerops did not answer again.

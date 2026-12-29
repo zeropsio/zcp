@@ -1161,10 +1161,9 @@ func parseUnpushedCount(out string) (int, error) {
 	return n, nil
 }
 
-// readCheckoutFiles reads, over ssh, the uncommitted and untracked files of the
-// container's /var/www alone, writing nothing into it (leaseGitRead).
-func readCheckoutFiles(ctx context.Context, ssh SSHDeployer, alias string) ([]string, error) {
-	out, err := ssh.ExecSSH(ctx, alias, leaseCheckoutFilesCommand())
+// readCheckoutFiles reads the status lines that command lists in the checkout.
+func readCheckoutFiles(ctx context.Context, ssh SSHDeployer, alias, command string) ([]string, error) {
+	out, err := ssh.ExecSSH(ctx, alias, command)
 	if err != nil {
 		return nil, fmt.Errorf("git status: %w", err)
 	}

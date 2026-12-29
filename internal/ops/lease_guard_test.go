@@ -159,7 +159,7 @@ func TestLeaseReleaseGuard_LPGuardWorktrees_WorkElsewhereOnTheContainerIsRead(t 
 	}
 }
 
-// witness: internal/ops/lease_sync.go | files, err := readCheckoutFiles(ctx, d.SSH, alias) → w, err := readUnsavedWork(ctx, d.SSH, alias); files := w.files
+// witness: internal/ops/lease_sync.go | files, err := readCheckoutFiles(ctx, d.SSH, alias, git.UncommittedCommand(shellQuote(LeaseWorkDir))) → w, err := readUnsavedWork(ctx, d.SSH, alias); files := w.files
 func TestLeaseSync_LPGuardSync_AnotherWorktreesFilesHoldNoSyncBack(t *testing.T) {
 	t.Parallel()
 	deps, rec, work := guardFixture(t)

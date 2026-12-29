@@ -22,6 +22,20 @@ func putOwn(t *testing.T, dir, file, body string) {
 	writeLabFile(t, filepath.Join(dir, file), body)
 }
 
+// witness: internal/ops/lease_sync.go | git.UncommittedCommand(shellQuote(LeaseWorkDir)) → leaseCheckoutFilesCommand()
+func TestLeaseSync_LPSyncKey_AnUntrackedKeyStaysBesideTheCommit(t *testing.T) {
+	t.Parallel()
+	sc := newSyncClones(t)
+	const source = "hqpool-3"
+	head := sc.commit(t, source, "app.txt", "change")
+	putOwn(t, sc.dirs[source], "server.key", "local")
+	sc.syncFromHQ(t)
+	if got := sc.originHas(t); got != head {
+		t.Errorf("origin has %q, want %q", got, head)
+	}
+	assertLabFiles(t, sc.dirs[source], map[string]string{"server.key": "local"})
+}
+
 // witness: internal/ops/lease_sync.go | `if [ -n "$own" ]; → `if false;
 // witness: internal/ops/lease_sync.go | git.OwnSecretsRead("$h", "$t") → git.OwnSecretsRead("", "$t")
 // witness: internal/ops/git/own_secrets.go | [ \"$(git hash-object -- \"$f\" 2>/dev/null)\" != \"$o\" ] → true
