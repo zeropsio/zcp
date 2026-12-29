@@ -71,6 +71,10 @@ type Client interface {
 	// Errors with userDataDuplicateKey when the key is owned by yaml
 	// run.envVariables (incl. the read-only mirror on this same slim env).
 	CreateServiceEnvVar(ctx context.Context, serviceID, key, content string, sensitive bool) (*Process, error)
+	// UpdateServiceEnvVar replaces one service userData record's value in
+	// place, keeping its id: for a value that may never be absent, not even
+	// between a delete and a create.
+	UpdateServiceEnvVar(ctx context.Context, userDataID, key, content string, sensitive bool) (*Process, error)
 	DeleteUserData(ctx context.Context, userDataID string) (*Process, error)
 	GetProjectEnv(ctx context.Context, projectID string) ([]ProjectEnvVar, error)
 	CreateProjectEnv(ctx context.Context, projectID string, key, content string, sensitive bool) (*Process, error)

@@ -68,7 +68,7 @@ func TestSubdomainTool_RBMarks_AnUnreadMarkLeavesKnownPreviewsInTheClose(t *test
 		mock := platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithServices(services).
 			WithServiceEnv(api.ID, previewTestMark(15, "apistage")).
 			WithProcess(&platform.Process{ID: "proc-subdomain-disable-" + api.ID, Status: platform.ProcessStatusFinished})
-		left := switchPreviewsOf(t.Context(), unreadPreviewMark{mock}, "project", t.TempDir(), "apistage", actionDisable)
+		left := switchPreviewsOf(t.Context(), unreadPreviewMark{mock}, hq.Identity{}, "project", t.TempDir(), "apistage", actionDisable)
 		if n := mock.CallCount("DisableSubdomainAccess"); n != 1 || len(left) != 1 || !strings.Contains(left[0], web.Name) {
 			t.Errorf("closed %d previews, warnings %v", n, left)
 		}

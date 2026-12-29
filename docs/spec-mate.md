@@ -210,8 +210,9 @@ credential: an ssh address keeps its login and loses a password, any other addre
 userinfo, an scp-form address is as it is (`topology.RepoURLWithoutCredential`). An address a
 refusal echoes back has its credential masked. zcp never rewrites a dev's own git setup to that
 end: a push or a remote read goes through the dev's origin as it is, a credential in it included,
-whenever the origin names the repository meant, and sets origin, credential-free, only for another
-repository, which git then reaches through the credential helper. The Mate server forwards the
+whenever the origin names the repository meant, and sets origin, credential-free, only to the pair's
+own repository, which git then reaches through the credential helper. A push or a release tag for
+another repository than the origin's goes to that repository's address. The Mate server forwards the
 text to every reader of the conversation and redacts nothing.
 
 ### 1.1 The fenced block (prose results)
@@ -3196,10 +3197,11 @@ hostname. zcp chooses and imports names one at a time. The name is chosen once, 
 finds a preview service by its mark, never by its name.
 
 **The mark.** Every preview service carries `ZCP_PREVIEW`, a service variable set in the import that
-creates it and never changed: compact JSON `{"number":…,"part":…,"role":…,"app":…}` naming the
+creates it: compact JSON `{"number":…,"part":…,"role":…,"app":…}` naming the
 change (its number, which names it in its application, HQ's protocol, Changes), the part (the hostname of its main's preview) and the role
 (`changed` or `caller`), and the change's application, which a mark an earlier zcp wrote lacks: that one is
-taken as the Mate's present application's. A `ZCP_*` name is hidden from every vault (C-15). A service whose
+taken as the Mate's present application's, and the build whose candidate becomes the preview's active version writes the
+application into it in place, the mark's one change (`TestPreviewBuild_RBNAMED_TheBuildNamesItsApplicationInAnUnmarkedPreview`). A `ZCP_*` name is hidden from every vault (C-15). A service whose
 `ZCP_PREVIEW` does not decode is no preview: zcp neither reports nor touches it.
 
 **The service.** zcp imports it with the type of the part's main's preview, as many containers as its setup's note says (*The containers note*), its mark,
@@ -3328,6 +3330,15 @@ and a delivery trigger it (§0 rule 4), and what Zerops or HQ did not answer abo
 asked again after 10 s, 20 s and 40 s, then every minute for five minutes
 (`TestPreviewPass_MRAskAgain_AnUnansweredPassIsAskedAgainAndThenEnds`). A preview
 HQ's state wants and Zerops no longer holds has no run; the next build of its change makes it again.
+
+**Whose a preview is.** zcp opens to the internet, publishes and wakes only a preview proven the
+application's that HQ places the Mate in: its mark names that application, or names none (a zcp before
+the mark carried one wrote it) and zcp's ledger kept that application's change of its number before the
+preview's active version was made. An unmarked one not proven so stays as it is until its change's next
+build that succeeds marks it. While HQ does not say which application that is, zcp opens no preview, publishes none the
+stored value lacks and adds no address to one it holds
+(`TestPreviewOwn_MROWN_APreviewIsOpenedShownAndWokenForItsOwnApplicationAlone`).
+
 A zcp restart never builds `main` twice: a pass that finds a build of `main` running on a main's
 preview (one a stopped zcp started) starts no deploy and waits for that build as for its own, and an
 upload a stop cut before its build request is deleted and sent again.

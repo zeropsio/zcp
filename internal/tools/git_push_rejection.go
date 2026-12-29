@@ -2,13 +2,14 @@ package tools
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
-// GitPushRejectionOption is one of the three named choices offered on a
+// GitPushRejectionOption is one of the named choices offered on a
 // GIT_PUSH_NON_FAST_FORWARD refusal. zcp classifies the rejection; it never
 // executes any of these on the user's behalf (docs/spec-workflows.md §12
 // GF-11).
@@ -22,8 +23,8 @@ type GitPushRejectionOption struct {
 }
 
 // GitPushRejectionPayload is the structured GIT_PUSH_NON_FAST_FORWARD error
-// payload: the divergence between local HEAD and the tracked remote ref,
-// plus the exactly-three named recovery options. Attached to the wire
+// payload: the divergence between the commit pushed and the tracked remote ref,
+// plus the named recovery options. Attached to the wire
 // response via WithGitPushRejection.
 type GitPushRejectionPayload struct {
 	RemoteURL   string                   `json:"remoteUrl"`
@@ -38,32 +39,45 @@ type GitPushRejectionPayload struct {
 // GIT_PUSH_NON_FAST_FORWARD error — stated once so it can never drift
 // between the container and local paths. Names the actor explicitly: this
 // is a user decision, never zcp's to make.
-const gitPushRejectionMessage = "zcp will not choose for you and will never force-push or merge on your behalf. Read `next` for the three named options (rebase / merge / replace-remote) and their exact commands; surface the choice to the user (replace-remote discards the remote's ahead commits and needs their explicit say-so), then run the one they pick."
+const gitPushRejectionMessage = "zcp will not choose for you and will never force-push or merge on your behalf. Read `next` for the named options (rebase / merge / replace-remote) and their exact commands; surface the choice to the user (replace-remote discards the remote's ahead commits and needs their explicit say-so), then run the one they pick."
 
-// buildGitPushRejectionOptions builds the three named options a
+// buildGitPushRejectionOptions builds the named options a
 // GIT_PUSH_NON_FAST_FORWARD refusal offers, none of which zcp executes. A pair
 // wired to this Mate's HQ never gets here: its git-push is refused first.
-func buildGitPushRejectionOptions(ref string, remoteAhead int) []GitPushRejectionOption {
-	return []GitPushRejectionOption{
+// remote is a remote's name or an address, ref what was pushed there.
+// remoteHead is the commit whose history the person is told of: replacing
+// leases exactly it, so work pushed there since is never discarded. Unknown
+// (""), no replacement is offered: nothing says what it would discard.
+func buildGitPushRejectionOptions(remote, ref, remoteHead string, remoteAhead int) []GitPushRejectionOption {
+	if remote != configuredRemote {
+		remote = ops.ShellQuote(remote)
+	}
+	pushed := strings.TrimPrefix(ref, "+")
+	source, branch := ops.GitPushEnds(ref)
+	options := []GitPushRejectionOption{
 		{
 			Name:        "rebase",
 			Description: "Replay your local commits on top of the remote's history, then re-push. Rewrites your local commit SHAs.",
-			Command:     fmt.Sprintf("git pull --rebase origin %s", ref),
+			Command:     fmt.Sprintf("git pull --rebase %s %s", remote, branch),
 		},
 		{
 			Name:        "merge",
 			Description: "Merge the remote's commits into your local branch with a merge commit, then re-push.",
-			Command:     fmt.Sprintf("git pull --no-rebase origin %s", ref),
+			Command:     fmt.Sprintf("git pull --no-rebase %s %s", remote, branch),
 		},
 		{
 			Name: "replace-remote",
 			Description: fmt.Sprintf(
-				"Discard the remote's %d commit(s) and replace the ref with your local HEAD. Destructive to the remote's history — requires the user's explicit say-so before running.",
-				remoteAhead,
+				"Discard the remote's %d commit(s) and replace the ref with your local %s. Destructive to the remote's history — requires the user's explicit say-so before running.",
+				remoteAhead, source,
 			),
-			Command: fmt.Sprintf("git push --force-with-lease origin %s", ref),
+			Command: fmt.Sprintf("git push --force-with-lease=%s:%s %s %s", branch, remoteHead, remote, pushed),
 		},
 	}
+	if remoteHead == "" {
+		return options[:2]
+	}
+	return options
 }
 
 // classifyGitPushNonFastForward builds the GIT_PUSH_NON_FAST_FORWARD
@@ -73,17 +87,19 @@ func buildGitPushRejectionOptions(ref string, remoteAhead int) []GitPushRejectio
 // divergence. Best-effort: a probe failure (rare — the push being
 // classified already proved the remote reachable) falls back to a payload
 // with remoteAhead=localAhead=0 rather than blocking the error response.
-func classifyGitPushNonFastForward(run ops.GitRunner, remoteURL, ref string) *GitPushRejectionPayload {
+func classifyGitPushNonFastForward(run ops.GitRunner, remote, remoteURL, ref string) *GitPushRejectionPayload {
 	payload := &GitPushRejectionPayload{
 		RemoteURL: topology.CanonicalRepoURL(remoteURL),
 		Ref:       ref,
 	}
-	if probe, refExists, err := ops.ProbeGitDivergence(run, ref); err == nil && refExists && probe != nil {
+	remoteHead := ""
+	if probe, refExists, err := ops.ProbeGitDivergence(run, remote, ref); err == nil && refExists && probe != nil {
 		payload.RemoteAhead = probe.RemoteAhead
 		payload.LocalAhead = probe.LocalAhead
 		payload.Unrelated = probe.Unrelated
+		remoteHead = probe.RemoteHead
 	}
-	payload.Next = buildGitPushRejectionOptions(ref, payload.RemoteAhead)
+	payload.Next = buildGitPushRejectionOptions(remote, ref, remoteHead, payload.RemoteAhead)
 	return payload
 }
 

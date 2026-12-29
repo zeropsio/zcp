@@ -936,9 +936,9 @@ func transportGitNonFastForward(_ string) *topology.DeployFailureClassification 
 		// GF-11: this is a user decision (rebase / merge / replace-remote),
 		// never zcp's to make automatically. The GIT_PUSH_NON_FAST_FORWARD
 		// error this signal accompanies carries the structured `next` block
-		// with the three named options and their exact commands — zcp
+		// with the named options and their exact commands — zcp
 		// never runs any of them on the user's behalf.
-		SuggestedAction: "Read the GIT_PUSH_NON_FAST_FORWARD error's `next` block for the three named options (rebase / merge / replace-remote) and their exact commands. zcp will not choose for you and never force-pushes or merges on its own — surface the choice to the user, or run the option they pick, then re-run zerops_deploy strategy=\"git-push\".",
+		SuggestedAction: "Read the GIT_PUSH_NON_FAST_FORWARD error's `next` block for the named options (rebase / merge / replace-remote) and their exact commands. zcp will not choose for you and never force-pushes or merges on its own — surface the choice to the user, or run the option they pick, then re-run zerops_deploy strategy=\"git-push\".",
 		Signals:         []string{"transport:git-non-fast-forward"},
 	}
 }

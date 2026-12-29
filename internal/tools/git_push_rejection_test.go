@@ -71,6 +71,9 @@ func runGitFixtureCmd(t *testing.T, dir string, args ...string) {
 	}
 }
 
+// probedCommit is the remote's head as the divergence probe's fetch brings it.
+const probedCommit = "0123456789abcdef0123456789abcdef01234567"
+
 // stubSSHDivergence stubs ops.SSHDeployer for GIT_PUSH_NON_FAST_FORWARD
 // tests: the push itself is rejected (pushErr), then the divergence probe
 // (fetch/rev-list/merge-base) that classifies it runs against canned
@@ -79,8 +82,8 @@ func runGitFixtureCmd(t *testing.T, dir string, args ...string) {
 // these new probe commands).
 type stubSSHDivergence struct {
 	pushErr      error
-	remoteAhead  string // rev-list --count HEAD..FETCH_HEAD output
-	localAhead   string // rev-list --count FETCH_HEAD..HEAD output
+	remoteAhead  string // rev-list --count main..<fetched> output
+	localAhead   string // rev-list --count <fetched>..main output
 	mergeBaseErr error  // non-nil => unrelated histories
 	fetchErr     error  // non-nil => the fetch step itself fails
 
@@ -100,9 +103,11 @@ func (s *stubSSHDivergence) ExecSSH(_ context.Context, _ string, command string)
 		return nil, nil
 	case strings.Contains(command, "'fetch'"):
 		return nil, s.fetchErr
-	case strings.Contains(command, "'HEAD..FETCH_HEAD'"):
+	case strings.Contains(command, "'rev-parse' 'FETCH_HEAD'"):
+		return []byte(probedCommit), nil
+	case strings.Contains(command, "'main.."+probedCommit+"'"):
 		return []byte(s.remoteAhead), nil
-	case strings.Contains(command, "'FETCH_HEAD..HEAD'"):
+	case strings.Contains(command, "'"+probedCommit+"..main'"):
 		return []byte(s.localAhead), nil
 	case strings.Contains(command, "'merge-base'"):
 		if s.mergeBaseErr != nil {

@@ -175,6 +175,25 @@ func scrubDecodedJSON(v any, forms []string) any {
 	return v
 }
 
+// UpdateServiceEnvVar sends the flag always: a PUT without it stores the value
+// plain (docs/spec-zerops-env-lifecycle.md §1).
+func (z *ZeropsClient) UpdateServiceEnvVar(ctx context.Context, userDataID, key, content string, sensitive bool) (*Process, error) {
+	resp, err := z.handler.PutUserData(ctx, path.UserDataId{Id: uuid.UserDataId(userDataID)}, body.UserDataPut{
+		Key:       types.NewString(key),
+		Content:   types.NewText(content),
+		Sensitive: types.NewBool(sensitive),
+	})
+	if err != nil {
+		return nil, mapWriteError(err, "service", "update variable "+key, "the variables of its service")
+	}
+	out, err := resp.Output()
+	if err != nil {
+		return nil, mapWriteError(err, "service", "update variable "+key, "the variables of its service")
+	}
+	proc := mapProcess(out)
+	return &proc, nil
+}
+
 func (z *ZeropsClient) DeleteUserData(ctx context.Context, userDataID string) (*Process, error) {
 	pathParam := path.UserDataId{Id: uuid.UserDataId(userDataID)}
 	resp, err := z.handler.DeleteUserData(ctx, pathParam)

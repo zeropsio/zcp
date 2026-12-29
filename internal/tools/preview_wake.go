@@ -13,6 +13,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // A wake is a person's press on an asleep preview, a standing fact of the
@@ -49,8 +50,8 @@ type wakeDone struct {
 // it lists open with previews stopped (its open is the dev copy, whose pools
 // wake, docs/spec-mate.md §2.8f), as a change's dev copies end once its Accept passes. It
 // does nothing for a change read lists open no more, nor for one whose change
-// read cannot tell.
-func previewWakes(read hq.MateRead, wakes []hq.MateWake, app string, previews []ops.PreviewService) []wakeAct {
+// read cannot tell. A preview not proven app's by changes (ownPreview) stays.
+func previewWakes(read hq.MateRead, wakes []hq.MateWake, app string, previews []ops.PreviewService, changes []workflow.HQChange) []wakeAct {
 	var acts []wakeAct
 	for _, wake := range wakes {
 		if slices.ContainsFunc(acts, func(a wakeAct) bool { return a.wake.Delivery == wake.Delivery }) {
@@ -68,7 +69,7 @@ func previewWakes(read hq.MateRead, wakes []hq.MateWake, app string, previews []
 		case change.Previews != hq.PreviewsRun:
 			act.draft = change.Branch
 		default:
-			var starting []string
+			var starting, unproven []string
 			for _, preview := range previews {
 				svc := preview.Service
 				switch {
@@ -76,6 +77,10 @@ func previewWakes(read hq.MateRead, wakes []hq.MateWake, app string, previews []
 				default:
 					switch svc.Status.Stands() { //nolint:exhaustive // the rest asks nothing: it runs, comes back by itself, failed or is gone
 					case platform.RunStopped, platform.RunStopping:
+						if !ownPreview(changes, app, preview) {
+							unproven = append(unproven, svc.Name)
+							continue
+						}
 						act.start = append(act.start, svc)
 					case platform.RunStarting:
 						starting = append(starting, svc.Name)
@@ -86,6 +91,8 @@ func previewWakes(read hq.MateRead, wakes []hq.MateWake, app string, previews []
 			case len(act.start) > 0:
 			case len(starting) > 0:
 				act.outcome, act.worked = "nothing to start: "+strings.Join(starting, ", ")+" starting already", true
+			case len(unproven) > 0:
+				act.outcome, act.worked = "not started: zcp cannot tell that this application's change made "+strings.Join(unproven, ", ")+"; its next build brings it", true
 			default:
 				act.outcome, act.worked = "nothing to start: none of its previews sleeps", true
 			}
@@ -153,7 +160,8 @@ func stopEnded(ctx context.Context, client platform.Client, id string) (*platfor
 // for each wake what came of it. acted is whether it started or woke
 // anything.
 func wakePreviews(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq.MateWake, app string, previews []ops.PreviewService, published func()) (done []wakeDone, acted bool) {
-	acts := previewWakes(read, wakes, app, previews)
+	changes, _ := workflow.ListHQChanges(d.stateDir)
+	acts := previewWakes(read, wakes, app, previews, changes)
 	var start []platform.ServiceStack
 	var branches []string
 	for _, act := range acts {

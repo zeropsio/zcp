@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -166,7 +167,7 @@ func RegisterSubdomain(srv *mcp.Server, client platform.Client, httpClient ops.H
 				result.Warnings = append(result.Warnings, devCopyStillPublic(ctx, client, projectID, stateDir, input.ServiceHostname)...)
 			}
 			result.AppEnvironments = accessInEnvironments(stateDir, input.ServiceHostname, input.Action)
-			result.Warnings = append(result.Warnings, switchPreviewsOf(ctx, client, projectID, stateDir, input.ServiceHostname, input.Action)...)
+			result.Warnings = append(result.Warnings, switchPreviewsOf(ctx, client, hqIdentity(rt), projectID, stateDir, input.ServiceHostname, input.Action)...)
 			publishMateRuns(ctx, client, projectID, stateDir, rt)
 		}
 		return processResult(result, result.Process, result.Warnings...), nil, nil
@@ -225,19 +226,37 @@ func partClosed(stateDir, part string, services []platform.ServiceStack) (bool, 
 // switchPreviewsOf gives the standing previews of changes to part what was just
 // asked of it, and names each that may not have followed. One that has no
 // deployed version, or serves no HTTP, takes an opening at its next build. A
-// close of part meanwhile ends an opening.
-func switchPreviewsOf(ctx context.Context, client platform.Client, projectID, stateDir, part, action string) []string {
+// close of part meanwhile ends an opening. A close reaches every preview; an
+// opening only those proven the application's mateHQ places the Mate in.
+func switchPreviewsOf(ctx context.Context, client platform.Client, mateHQ hq.Identity, projectID, stateDir, part, action string) []string {
 	var left []string
 	const until = "it follows at its next build, or run this again"
 	previews, err := ops.ReadPreviewSubdomains(ctx, client, projectID, part, action == actionEnable)
+	app := ""
+	if action == actionEnable && len(previews) > 0 {
+		placed, unplaced := placedIn(mateHQ.ReadMate(hq.MatePartRepos))
+		if unplaced != nil {
+			return append(left, fmt.Sprintf("no change's preview of %s was opened, because zcp could not read which application this Mate works for; run this again: %v", part, unplaced))
+		}
+		app = placed
+	}
+	changes, _ := workflow.ListHQChanges(stateDir)
 	for _, preview := range previews {
+		hostname, number := preview.Service.Name, preview.Mark.Number
 		if action == actionEnable {
+			if preview.Mark.Elsewhere(app) {
+				continue
+			}
+			if !ownPreview(changes, app, preview) {
+				left = append(left, fmt.Sprintf("the preview %s of change #%d was not opened, because zcp cannot tell that this application's change made it; it follows at its next build", hostname, number))
+				continue
+			}
 			if closed, err := partClosed(stateDir, part, nil); err != nil || closed {
 				return left
 			}
 		}
-		if _, err := switchPublicSubdomain(ctx, client, projectID, preview.Hostname, action, nil); err != nil {
-			left = append(left, fmt.Sprintf("the preview %s of change #%d may still be as it was; %s: %v", preview.Hostname, preview.Number, until, err))
+		if _, err := switchPublicSubdomain(ctx, client, projectID, hostname, action, nil); err != nil {
+			left = append(left, fmt.Sprintf("the preview %s of change #%d may still be as it was; %s: %v", hostname, number, until, err))
 		}
 	}
 	if err != nil {

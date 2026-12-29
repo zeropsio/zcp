@@ -1420,7 +1420,7 @@ func (s *stubSSHWithCommands) ExecSSH(_ context.Context, _ string, command strin
 		}
 		return out, s.committedErr
 	}
-	if strings.Contains(command, "git remote get-url origin") {
+	if strings.Contains(command, "git remote get-url") {
 		return s.originOutput, nil
 	}
 	// GIT_TOKEN pre-flight (test -n ... && echo 1 || echo 0).
@@ -1543,7 +1543,7 @@ func TestDeployTool_GitPush_CredentialFailure_DegradesMetaToBroken(t *testing.T)
 	}
 }
 
-// witness: internal/tools/deploy_git_push.go | topology.SameRepoURL(recorded, effectiveRemote) → topology.SameRepoURL(recorded, recorded)
+// witness: internal/tools/deploy_git_push.go | topology.SameRepoURL(recorded, remote) → topology.SameRepoURL(recorded, recorded)
 func TestGitPush_LOELSEWHERE_CredentialFailureOnlyBreaksTheRecordedRepository(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {

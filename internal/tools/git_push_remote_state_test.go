@@ -38,9 +38,11 @@ func gitPushSetupDivergenceDispatch(remoteAhead, localAhead string, fetchErr, me
 			return []byte("main"), nil
 		case strings.Contains(cmd, "'fetch'"):
 			return nil, fetchErr
-		case strings.Contains(cmd, "'HEAD..FETCH_HEAD'"):
+		case strings.Contains(cmd, "'rev-parse' 'FETCH_HEAD'"):
+			return []byte(probedCommit), nil
+		case strings.Contains(cmd, "'main.."+probedCommit+"'"):
 			return []byte(remoteAhead), nil
-		case strings.Contains(cmd, "'FETCH_HEAD..HEAD'"):
+		case strings.Contains(cmd, "'"+probedCommit+"..main'"):
 			return []byte(localAhead), nil
 		case strings.Contains(cmd, "'merge-base'"):
 			if mergeErr != nil {

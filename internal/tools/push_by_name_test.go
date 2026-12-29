@@ -1,0 +1,449 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/zeropsio/zcp/internal/auth"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/testexec"
+	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
+)
+
+// laptopShell runs a dev's commands in this machine's shell, with the
+// checkout at dir in place of /var/www, so real git answers them. The tags of
+// the remote named unlisted are not read, as of one that refuses the reader.
+type laptopShell struct{ dir, unlisted string }
+
+func (s laptopShell) ExecSSH(ctx context.Context, host, command string) ([]byte, error) {
+	if s.unlisted != "" && strings.Contains(command, "ls-remote --tags '"+s.unlisted+"'") {
+		return []byte("fatal: Authentication failed\n"), nil
+	}
+	//nolint:gosec // test-only: zcp's own commands over t.TempDir checkouts
+	cmd := exec.CommandContext(ctx, "sh", "-c", strings.ReplaceAll(command, "/var/www", s.dir))
+	cmd.Env = append(os.Environ(), "GIT_TOKEN=fake", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return out, &platform.SSHExecError{Hostname: host, Output: string(out), Err: err}
+	}
+	return out, nil
+}
+
+func (s laptopShell) ExecSSHStdin(ctx context.Context, host, command string, _ []byte) ([]byte, error) {
+	return s.ExecSSH(ctx, host, command)
+}
+
+// pushByName is a dev whose checkout is on real git beside three
+// repositories: the recorded one, a mirror, and a mirror that refuses the
+// credential.
+type pushByName struct {
+	t                         *testing.T
+	stateDir, dir             string
+	recorded, mirror, refuses string
+	unlisted                  string // the remote whose tags are not read
+}
+
+func newPushByName(t *testing.T, recorded bool, origin string) *pushByName {
+	t.Helper()
+	lab := &pushByName{t: t, stateDir: t.TempDir(), recorded: gitBareRemoteFixture(t), mirror: gitBareRemoteFixture(t), refuses: gitBareRemoteFixture(t)}
+	hook := "#!/bin/sh\necho \"fatal: Authentication failed for 'mirror'\" >&2\nexit 1\n"
+	if err := testexec.WriteFile(filepath.Join(lab.refuses, "hooks", "pre-receive"), []byte(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lab.dir = gitWorkingRepoFixture(t, lab.recorded, "first")
+	runGitFixtureCmd(t, lab.dir, "config", "user.name", "test")
+	runGitFixtureCmd(t, lab.dir, "config", "user.email", "t@t.com")
+	runGitFixtureCmd(t, lab.dir, "push", "-q", lab.recorded, "main")
+	switch origin {
+	case "":
+		runGitFixtureCmd(t, lab.dir, "remote", "remove", "origin")
+	case "mirror":
+		runGitFixtureCmd(t, lab.dir, "remote", "set-url", "origin", lab.mirror)
+	case "pushes to mirror":
+		runGitFixtureCmd(t, lab.dir, "remote", "set-url", "--push", "origin", lab.mirror)
+	}
+	setupDeployedService(t, lab.stateDir, "appdev", "")
+	if err := workflow.UpdateServiceMeta(lab.stateDir, "appdev", func(m *workflow.ServiceMeta) error {
+		m.GitPushState, m.TrackedRef, m.BuildIntegration = topology.GitPushConfigured, "main", topology.BuildIntegrationWebhook
+		if recorded {
+			m.RemoteURL = lab.recorded
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ws := workflow.NewWorkSession("proj-1", string(workflow.EnvContainer), "ship it", []string{"appdev"})
+	if err := workflow.SaveWorkSession(lab.stateDir, ws); err != nil {
+		t.Fatal(err)
+	}
+	return lab
+}
+
+// name says which of the lab's repositories address is.
+func (lab *pushByName) name(address string) string {
+	switch strings.TrimSpace(address) {
+	case "":
+		return "none"
+	case lab.recorded:
+		return "recorded"
+	case lab.mirror:
+		return "mirror"
+	case lab.refuses:
+		return "refusing"
+	}
+	return address
+}
+
+func (lab *pushByName) git(dir string, args ...string) string {
+	//nolint:gosec // test-only, inputs are t.TempDir paths / literal args
+	out, _ := exec.CommandContext(lab.t.Context(), "git", append([]string{"-C", dir}, args...)...).Output()
+	return strings.TrimSpace(string(out))
+}
+
+// holding names the repositories whose ref is the checkout's HEAD.
+func (lab *pushByName) holding(ref string) string {
+	head := lab.git(lab.dir, "rev-parse", "HEAD")
+	var at []string
+	for _, repo := range []string{lab.recorded, lab.mirror, lab.refuses} {
+		if lab.git(repo, "rev-parse", "-q", "--verify", ref+"^{commit}") == head {
+			at = append(at, lab.name(repo))
+		}
+	}
+	if len(at) == 0 {
+		return "none"
+	}
+	return strings.Join(at, "+")
+}
+
+func (lab *pushByName) deploys() int {
+	ws, err := workflow.LoadWorkSession(lab.stateDir, os.Getpid())
+	if err != nil {
+		lab.t.Fatal(err)
+	}
+	n := 0
+	for _, attempts := range ws.Deploys {
+		n += len(attempts)
+	}
+	return n
+}
+
+func (lab *pushByName) state() string {
+	meta, err := workflow.FindServiceMeta(lab.stateDir, "appdev")
+	if err != nil || meta == nil {
+		lab.t.Fatalf("read appdev: %v", err)
+	}
+	return string(meta.GitPushState)
+}
+
+func (lab *pushByName) push(remote, branch string) (string, bool) {
+	res := handleGitPush(lab.t.Context(), nil, "proj-1", laptopShell{dir: lab.dir}, nil, nil,
+		DeploySSHInput{TargetService: "appdev", Strategy: deployStrategyGitPush, RemoteURL: remote, Branch: branch}, lab.stateDir, runtime.Info{InContainer: true})
+	return extractText(res), !res.IsError
+}
+
+func (lab *pushByName) release(version string) (string, bool) {
+	res, _, _ := handleRelease(lab.t.Context(), nil, "proj-1", laptopShell{dir: lab.dir, unlisted: lab.unlisted},
+		WorkflowInput{Service: "appdev", ReleaseVersion: version}, lab.stateDir, runtime.Info{InContainer: true})
+	return extractText(res), !res.IsError
+}
+
+// TestGitPush_LOASIDE_APushGoesByTheNameOfItsRepository is the table of which
+// repository a push and the release after it reach: what the dev records, what
+// its origin is, and what the push names.
+//
+// witness: internal/tools/deploy_git_push.go | elsewhere := pushesElsewhere(recordedRemote, effectiveRemote) → elsewhere := false
+// witness: internal/tools/deploy_git_push.go | if elsewhere || remote != configuredRemote { → if elsewhere {
+func TestGitPush_LOASIDE_APushGoesByTheNameOfItsRepository(t *testing.T) {
+	// Not parallel: the work session is this process's own.
+	const none, recorded, mirror, refusing, pushesToMirror = "none", "recorded", "mirror", "refusing", "pushes to mirror"
+	for _, tc := range []struct {
+		records bool
+		origin  string
+		names   string
+		// What stands after the push: where its commit went, what origin is,
+		// the pair's git-push state, the deploys recorded, and where a release
+		// then puts its tag.
+		wantAt, wantOrigin, wantState string
+		wantDeploys                   int
+		wantTag                       string
+	}{
+		{true, recorded, none, recorded, recorded, "configured", 1, recorded},
+		{true, recorded, recorded, recorded, recorded, "configured", 1, recorded},
+		{true, recorded, mirror, mirror, recorded, "configured", 0, recorded},
+		{true, recorded, refusing, none, recorded, "configured", 0, recorded},
+		{true, mirror, none, recorded, recorded, "configured", 1, recorded},
+		{true, mirror, recorded, recorded, recorded, "configured", 1, recorded},
+		{true, mirror, mirror, mirror, mirror, "configured", 0, recorded},
+		{true, mirror, refusing, none, mirror, "configured", 0, recorded},
+		{true, none, none, recorded, recorded, "configured", 1, recorded},
+		{true, none, recorded, recorded, recorded, "configured", 1, recorded},
+		{true, none, mirror, mirror, none, "configured", 0, recorded},
+		{true, none, refusing, none, none, "configured", 0, recorded},
+		// Origin is read from the recorded repository and pushed to the mirror.
+		{true, pushesToMirror, none, recorded, recorded, "configured", 1, recorded},
+		{true, pushesToMirror, mirror, mirror, recorded, "configured", 0, recorded},
+		// A dev that records no repository has one name for it: the push's own.
+		{false, none, mirror, mirror, mirror, "configured", 1, ""},
+		{false, none, refusing, none, refusing, "broken", 1, ""},
+	} {
+		t.Run(fmt.Sprintf("records=%t/origin=%s/names=%s", tc.records, tc.origin, tc.names), func(t *testing.T) {
+			origin := tc.origin
+			if origin == none {
+				origin = ""
+			}
+			lab := newPushByName(t, tc.records, origin)
+			if err := os.WriteFile(filepath.Join(lab.dir, "work.txt"), []byte("work\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			runGitFixtureCmd(t, lab.dir, "add", "-A")
+			runGitFixtureCmd(t, lab.dir, "commit", "-q", "-m", "work")
+
+			said, _ := lab.push(map[string]string{none: "", recorded: lab.recorded, mirror: lab.mirror, refusing: lab.refuses}[tc.names], "")
+			at, live := lab.holding("refs/heads/main"), lab.name(lab.git(lab.dir, "remote", "get-url", "origin"))
+			state, deploys := lab.state(), lab.deploys()
+
+			// The person pushes to the recorded repository as any git does, and releases.
+			tag := ""
+			if tc.records {
+				runGitFixtureCmd(t, lab.dir, "push", "-q", lab.recorded, "main")
+				var released string
+				if released, _ = lab.release("v1.0.0"); lab.holding("refs/tags/v1.0.0") != tc.wantTag {
+					t.Errorf("the release: %s", released)
+				}
+				tag = lab.holding("refs/tags/v1.0.0")
+			}
+			t.Logf("records=%-5t origin=%-8s push=%-8s | at=%-8s origin=%-8s state=%-10s deploys=%d tag=%s", tc.records, tc.origin, tc.names, at, live, state, deploys, tag)
+			if at != tc.wantAt || live != tc.wantOrigin || state != tc.wantState || deploys != tc.wantDeploys || tag != tc.wantTag {
+				t.Errorf("want at=%s origin=%s state=%s deploys=%d tag=%s; the push said: %s", tc.wantAt, tc.wantOrigin, tc.wantState, tc.wantDeploys, tc.wantTag, said)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/workflow_release.go | remote = checkoutPushRemoteFor(ctx, sshDeployer, meta.Hostname, "/var/www", named, meta.RemoteURL) → remote = named
+func TestRelease_LOTAG_MirrorRejected_TagGoesToRecordedRemote(t *testing.T) {
+	// Not parallel: the work session is this process's own.
+	for _, tc := range []struct {
+		name  string
+		setUp func(lab *pushByName)
+		want  string
+	}{
+		{"after a refused push to a mirror", func(lab *pushByName) { lab.push(lab.refuses, "") }, "recorded"},
+		{"origin an earlier zcp left on the mirror", func(lab *pushByName) {
+			runGitFixtureCmd(lab.t, lab.dir, "remote", "set-url", "origin", lab.refuses)
+		}, "recorded"},
+		{"origin pushes to a mirror", func(lab *pushByName) {
+			runGitFixtureCmd(lab.t, lab.dir, "remote", "set-url", "--push", "origin", lab.mirror)
+		}, "recorded"},
+		{"origin pushes to a mirror too", func(lab *pushByName) {
+			runGitFixtureCmd(lab.t, lab.dir, "remote", "set-url", "--push", "origin", lab.recorded)
+			runGitFixtureCmd(lab.t, lab.dir, "remote", "set-url", "--push", "--add", "origin", lab.mirror)
+		}, "recorded"},
+		{"the tag an earlier refused release left", func(lab *pushByName) {
+			runGitFixtureCmd(lab.t, lab.dir, "tag", "-a", "v1.0.0", "-m", "release v1.0.0")
+		}, "recorded"},
+		{"the same tag on another commit", func(lab *pushByName) {
+			runGitFixtureCmd(lab.t, lab.dir, "tag", "-a", "v1.0.0", "-m", "release v1.0.0")
+			runGitFixtureCmd(lab.t, lab.dir, "commit", "-q", "--allow-empty", "-m", "later")
+			runGitFixtureCmd(lab.t, lab.dir, "push", "-q", lab.recorded, "main")
+		}, "none"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lab := newPushByName(t, true, "recorded")
+			tc.setUp(lab)
+			said, ok := lab.release("v1.0.0")
+			if at := lab.holding("refs/tags/v1.0.0"); at != tc.want || ok != (tc.want == "recorded") {
+				t.Errorf("the tag is at %s, want %s: %s", at, tc.want, said)
+			}
+		})
+	}
+}
+
+// A release whose very tag the recorded repository already holds released
+// nothing: it is refused with the next free version, whether the tags there
+// are read, read through origin alone, or not read at all, and whatever other
+// tag the person's git sends beside it.
+//
+// witness: internal/tools/workflow_release.go | releaseTagSuggestion(ctx, sshDeployer, rt, meta.Hostname, remote) → releaseTagSuggestion(ctx, sshDeployer, rt, meta.Hostname, meta.RemoteURL)
+// witness: internal/tools/workflow_release.go | if ops.GitTagPushUnchanged(string(pushed), version) { → if strings.Contains(string(pushed), "Everything up-to-date") {
+func TestRelease_LOTAGTHERE_ATagAlreadyThereIsNoRelease(t *testing.T) {
+	// Not parallel: the work session is this process's own.
+	for _, tc := range []struct{ name, unlisted, beside, want string }{
+		{"the tags are read", "", "", "v1.0.2"},
+		{"read through origin alone", "recorded", "", "v1.0.2"},
+		{"not read", "origin", "", "v1.0.1"},
+		{"not read, another tag sent beside it", "origin", "v0.9.0", "v1.0.1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lab := newPushByName(t, true, "recorded")
+			lab.unlisted = map[string]string{"recorded": lab.recorded, "origin": "origin"}[tc.unlisted]
+			for _, tag := range []string{"v1.0.0", "v1.0.1"} {
+				runGitFixtureCmd(t, lab.dir, "tag", "-a", tag, "-m", "release "+tag)
+				runGitFixtureCmd(t, lab.dir, "push", "-q", lab.recorded, tag)
+			}
+			if tc.beside != "" {
+				runGitFixtureCmd(t, lab.dir, "config", "push.followTags", "true")
+				runGitFixtureCmd(t, lab.dir, "tag", "-a", tc.beside, "-m", "release "+tc.beside)
+			}
+			said, ok := lab.release("v1.0.0")
+			if ok || !strings.Contains(said, "already exists on the remote") || !strings.Contains(said, tc.want) {
+				t.Errorf("the release said %s, want it refused with %s suggested", said, tc.want)
+			}
+		})
+	}
+}
+
+// A checkout without origin on a person's own machine: a push elsewhere
+// leaves it without one, and nothing waits for a build of it.
+//
+// witness: internal/tools/deploy_local_git.go | case current == "" && pushesElsewhere(recorded, effectiveRemote): → case false:
+func TestHandleLocalGitPush_LOASIDELOCAL_APushElsewhereSetsNoOrigin(t *testing.T) {
+	// Not parallel: the work session is this process's own.
+	for _, tc := range []struct {
+		names       string
+		wantOrigin  string
+		wantDeploys int
+	}{{"mirror", "none", 0}, {"refusing", "none", 0}, {"recorded", "recorded", 1}} {
+		t.Run(tc.names, func(t *testing.T) {
+			lab := newPushByName(t, true, "")
+			runGitFixtureCmd(t, lab.dir, "commit", "-q", "--allow-empty", "-m", "work")
+			res := handleLocalGitPush(t.Context(), nil, "proj-1", auth.Info{}, DeployLocalInput{
+				TargetService: "appdev", WorkingDir: lab.dir, Strategy: deployStrategyGitPush, Branch: "main",
+				RemoteURL: map[string]string{"mirror": lab.mirror, "refusing": lab.refuses, "recorded": lab.recorded}[tc.names],
+			}, lab.stateDir)
+			if origin := lab.name(lab.git(lab.dir, "remote", "get-url", "origin")); origin != tc.wantOrigin || lab.deploys() != tc.wantDeploys {
+				t.Errorf("origin=%s deploys=%d, want %s and %d: %s", origin, lab.deploys(), tc.wantOrigin, tc.wantDeploys, extractText(res))
+			}
+		})
+	}
+}
+
+// A git-push-setup records another repository while a push to the former one
+// runs: the former's refusal says nothing of the new one's credential.
+//
+// witness: internal/tools/deploy_git_push.go | || pushesElsewhere(m.RemoteURL, refusedBy) { → {
+func TestGitPush_LORACED_SetupChangesRemoteDuringRejection_NewRemoteStaysConfigured(t *testing.T) {
+	// Not parallel: the work session is this process's own.
+	for _, tc := range []struct{ recordedNow, want string }{{"mirror", "configured"}, {"refusing", "broken"}} {
+		lab := newPushByName(t, true, "recorded")
+		now := map[string]string{"mirror": lab.mirror, "refusing": lab.refuses}[tc.recordedNow]
+		if err := workflow.UpdateServiceMeta(lab.stateDir, "appdev", func(m *workflow.ServiceMeta) error {
+			m.RemoteURL = now
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		degradeGitPushStateToBroken(lab.stateDir, "appdev", lab.refuses)
+		if got := lab.state(); got != tc.want {
+			t.Errorf("recorded %s when another push was refused: git-push is %s, want %s", tc.recordedNow, got, tc.want)
+		}
+	}
+}
+
+// A push elsewhere refused because that repository moved on: each way out it
+// offers works on that repository, and the recorded one keeps its commits. The
+// replacement discards only what the refusal told of: work pushed there since
+// stands, even when the checkout fetched it meanwhile. What is told is of the
+// commit pushed, whatever branch is checked out.
+//
+// witness: internal/tools/git_push_rejection.go | branch, remoteHead, remote, pushed) → branch, "$(git rev-parse FETCH_HEAD)", remote, pushed)
+// witness: internal/tools/git_push_rejection.go | source, branch := ops.GitPushEnds(ref) → source, branch := ref, ref
+// witness: internal/ops/git_push_rejection.go | "--count", source+".."+remoteHead) → "--count", "HEAD.."+remoteHead)
+// witness: internal/tools/git_push_rejection.go | remote = ops.ShellQuote(remote) → _ = ops.ShellQuote(remote)
+// witness: internal/tools/deploy_git_push.go | workingDir), remote, effectiveRemote, branch) → workingDir), configuredRemote, effectiveRemote, branch)
+func TestGitPush_LOASIDEAHEAD_TheWaysOutNameTheRepositoryPushedTo(t *testing.T) {
+	// Not parallel: the work session is this process's own.
+	for _, tc := range []struct {
+		way, branch string
+		when        string
+		pushedOn    bool // someone pushes there after the refusal, and the checkout fetches it
+		elsewhere   bool // another branch is checked out, which has their commit
+	}{
+		{way: "rebase"},
+		{way: "merge"},
+		{way: "replace-remote"},
+		{way: "replace-remote", when: " after a later push", pushedOn: true},
+		{way: "replace-remote", when: " from another branch", elsewhere: true},
+		{way: "rebase", when: " of a refspec", branch: "HEAD:main"},
+		{way: "merge", when: " of a refspec", branch: "HEAD:main"},
+		{way: "replace-remote", when: " of a refspec", branch: "HEAD:main"},
+	} {
+		way := tc.way
+		t.Run(way+tc.when, func(t *testing.T) {
+			lab := newPushByName(t, true, "recorded")
+			spaced := filepath.Join(t.TempDir(), "the mirror")
+			if err := os.Rename(lab.mirror, spaced); err != nil {
+				t.Fatal(err)
+			}
+			lab.mirror = spaced
+			theirs, recorded := lab.git(lab.dir, "commit-tree", "-p", "HEAD", "-m", "theirs", "HEAD^{tree}"), lab.git(lab.recorded, "rev-parse", "main")
+			runGitFixtureCmd(t, lab.dir, "push", "-q", lab.mirror, theirs+":refs/heads/main")
+			runGitFixtureCmd(t, lab.dir, "commit", "-q", "--allow-empty", "-m", "work")
+			if tc.elsewhere {
+				runGitFixtureCmd(t, lab.dir, "checkout", "-q", "-b", "feature")
+				runGitFixtureCmd(t, lab.dir, "merge", "-q", "-m", "take theirs", theirs)
+			}
+			said, ok := lab.push(lab.mirror, tc.branch)
+			var refusal struct {
+				GitPushRejection GitPushRejectionPayload `json:"gitPushRejection"`
+			}
+			if err := json.Unmarshal([]byte(said), &refusal); err != nil || ok || len(refusal.GitPushRejection.Next) != 3 {
+				t.Fatalf("the push said %s (%v), want a refusal with three ways out", said, err)
+			}
+			if told := refusal.GitPushRejection; told.RemoteAhead != 1 || told.LocalAhead != 1 {
+				t.Errorf("the refusal counts %d commits there and %d here, want 1 and 1", told.RemoteAhead, told.LocalAhead)
+			}
+			later := lab.git(lab.dir, "commit-tree", "-p", theirs, "-m", "later", "HEAD^{tree}")
+			if tc.pushedOn {
+				runGitFixtureCmd(t, lab.dir, "push", "-q", lab.mirror, later+":refs/heads/main")
+				runGitFixtureCmd(t, lab.dir, "fetch", "-q", lab.mirror, "main")
+			}
+			for _, option := range refusal.GitPushRejection.Next {
+				if option.Name != way {
+					continue
+				}
+				//nolint:gosec // test-only: the command zcp offers, over t.TempDir checkouts
+				cmd := exec.CommandContext(t.Context(), "sh", "-c", "cd "+lab.dir+" && "+option.Command)
+				if out, err := cmd.CombinedOutput(); (err != nil) != tc.pushedOn {
+					t.Fatalf("%s: %v: %s", option.Command, err, out)
+				}
+			}
+			switch {
+			case tc.pushedOn:
+				if now := lab.git(lab.mirror, "rev-parse", "main"); now != later {
+					t.Errorf("the mirror is at %s, want the later push %s kept", now, later)
+				}
+			case way == "replace-remote":
+				if there, work := lab.git(lab.mirror, "rev-parse", "main"), lab.git(lab.dir, "rev-parse", "main"); there != work {
+					t.Errorf("replaced: the mirror is at %s, want the work %s", there, work)
+				}
+			case lab.git(lab.dir, "merge-base", "HEAD", theirs) != theirs:
+				t.Errorf("%s left the checkout without the mirror's commit", way)
+			}
+			if now := lab.git(lab.recorded, "rev-parse", "main"); now != recorded {
+				t.Errorf("the recorded repository moved from %s to %s", recorded, now)
+			}
+		})
+	}
+}
+
+// A refusal that could not read the repository's head offers no replacement
+// of it: nothing would say which work it discards.
+//
+// witness: internal/tools/git_push_rejection.go | if remoteHead == "" { → if remoteHead == "" && remote != configuredRemote {
+func TestGitPushRejection_LOHEADUNREAD_AnUnreadHeadIsNotReplaced(t *testing.T) {
+	t.Parallel()
+	for _, remote := range []string{"https://git.example/other.git", configuredRemote} {
+		if got := buildGitPushRejectionOptions(remote, "main", "", 0); len(got) != 2 {
+			t.Errorf("%s offers %d ways out, want 2: %+v", remote, len(got), got)
+		}
+	}
+}

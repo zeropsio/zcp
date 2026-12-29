@@ -969,7 +969,7 @@ func TestMateCopies_MCRunsReadUnlocked_ACopyWriteLandsWhileWhatRunsIsRead(t *tes
 				s.Copies.Leases[0].DevServers = &[]topology.DevServerState{{Name: "hq", Port: 5555, URL: address, Status: "running"}}
 			})
 		}}
-		p := mateRuns{client: client, projectID: "project", stateDir: stateDir, statusPath: path, log: func(line string) { t.Error(line) }}
+		p := mateRuns{client: client, projectID: "project", stateDir: stateDir, statusPath: path, log: func(line string) { t.Error(line) }, repos: placedInApp}
 		p.publish(t.Context())
 		if during != nil {
 			t.Fatalf("the copy's servers could not be stored while what runs was read: %v", during)

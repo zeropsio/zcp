@@ -36,6 +36,9 @@ const defaultBranch = "main"
 // helper-stdout → git over an anonymous pipe: never in argv, never on
 // disk — the trap-cleaned ~/.netrc this replaced failed open on SIGKILL.
 // remoteURL and branch are shell-quoted.
+//
+// It sets origin to remoteURL and makes it the branch's upstream. A push to a
+// repository other than the dev's own is BuildGitPushAsideCommand.
 func BuildGitPushCommand(workingDir, remoteURL, branch string) string {
 	if branch == "" {
 		branch = defaultBranch
@@ -64,6 +67,17 @@ func BuildGitPushCommand(workingDir, remoteURL, branch string) string {
 	))
 
 	return strings.Join(parts, " && ")
+}
+
+// BuildGitPushAsideCommand pushes branch to remoteURL and leaves the
+// checkout's origin and upstream as they are. It authenticates as
+// BuildGitPushCommand does.
+func BuildGitPushAsideCommand(workingDir, remoteURL, branch string) string {
+	if branch == "" {
+		branch = defaultBranch
+	}
+	return fmt.Sprintf("cd %s && GIT_TERMINAL_PROMPT=0 git %s push %s %s",
+		shellQuote(workingDir), gitCredentialHelperArgs(), shellQuote(remoteURL), shellQuote(branch))
 }
 
 // gitHostnameRe matches a valid hostname (letters, digits, dots, hyphens).

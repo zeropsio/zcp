@@ -50,6 +50,9 @@ type mateRunsRead struct {
 	// composition: what it last said is no news of its pool.
 	replayed map[string]bool
 	launch   bool // the value stored is the previous launch's, forgotten
+	// unplaced says HQ named no application for this read, so no preview in it
+	// is proven the Mate's own.
+	unplaced bool
 	err      error
 }
 
@@ -62,6 +65,7 @@ type mateRunsRead struct {
 // waking or unknown its state and address; a service whose versions are unread keeps its
 // stored failure, and an enabled subdomain whose address is unread its stored
 // address. A run holds nothing of another service's or another acquisition's.
+// An unplaced read gives a preview no run and no address stored lacks.
 func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 	parts := mateRunParts(read.metas)
 	ids := map[string]string{}
@@ -124,7 +128,14 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 			run.Commit = &record.Commit
 		}
 		read.versionPages(&run)
-		run = read.served(run, &svc, before(run))
+		old := before(run)
+		if read.unplaced && old == nil {
+			continue
+		}
+		run = read.served(run, &svc, old)
+		if read.unplaced && run.Address != old.Address {
+			run.Address = ""
+		}
 		if !svc.HasDeployedCode() {
 			// Its address answers nothing until its first version runs.
 			run.Address = ""
@@ -209,9 +220,10 @@ func (r mateRunsRead) shortNamed() bool {
 	return false
 }
 
-// mainHeadsFor reads mainHeads from the HQ of the container rt.
-func mainHeadsFor(rt runtime.Info) func() map[string][]string {
-	return func() map[string][]string { return mainHeads(hqIdentity(rt).ReadMate(hq.MatePartRepos)) }
+// mateReposFor reads the Mate's application and its repositories from the HQ
+// of the container rt.
+func mateReposFor(rt runtime.Info) func() hq.MateRead {
+	return func() hq.MateRead { return hqIdentity(rt).ReadMate(hq.MatePartRepos) }
 }
 
 // mainHeads are the commits HQ names of each repository's main: the one its
@@ -682,9 +694,10 @@ type mateRuns struct {
 	unread                          error // why client cannot read
 	projectID, stateDir, statusPath string
 	log                             func(string)
-	// heads reads the commits HQ names of each repository's main (mainHeads);
-	// nil for a publish that asks HQ nothing.
-	heads  func() map[string][]string
+	// repos reads the Mate's application, whose previews alone are published
+	// (ownPreview), and the commits HQ names of each main (mainHeads); nil for
+	// a publish that asks HQ nothing.
+	repos  func() hq.MateRead
 	launch bool // the launch's first publish: the value stored is the previous launch's
 }
 
@@ -786,15 +799,25 @@ func (p mateRuns) publish(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, mateRunsPublishBound)
 	defer cancel()
 	var zerops mateRunsRead
+	app := ""
 	readZerops := func(ctx context.Context) {
 		zerops.metas, _ = workflow.ListServiceMetas(p.stateDir)
 		p.read(ctx, &zerops)
 		if zerops.err != nil {
 			fmt.Fprintf(os.Stderr, "[zcp] read what runs: %v\n", zerops.err)
 		}
-		if p.heads != nil && zerops.shortNamed() {
-			zerops.heads = p.heads()
+		zerops.unplaced = true
+		if p.repos == nil || len(zerops.previews) == 0 && !zerops.shortNamed() {
+			return
 		}
+		answer := p.repos()
+		zerops.heads = mainHeads(answer)
+		placed, err := placedIn(answer)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[zcp] read which application's previews run: %v\n", err)
+			return
+		}
+		app, zerops.unplaced = placed, false
 	}
 	if err := ops.PublishMateRuns(ctx, p.stateDir, p.statusPath, readZerops, func(_ context.Context, copies *mate.CopyStatus, stored []mate.Run) []mate.Run {
 		read := zerops
@@ -803,6 +826,9 @@ func (p mateRuns) publish(ctx context.Context) {
 		read.records, _ = ops.ReadPreviewRecords(p.stateDir)
 		read.pages, _ = ops.ReadVersionPages(p.stateDir)
 		read.changes, _ = workflow.ListHQChanges(p.stateDir)
+		if !read.unplaced {
+			read.previews = slices.DeleteFunc(slices.Clone(read.previews), func(preview ops.PreviewService) bool { return !ownPreview(read.changes, app, preview) })
+		}
 		read.copyCalls = draftCopyCalls(p.stateDir)
 		read.launch = p.launch
 		if p.launch {
@@ -897,7 +923,7 @@ func publishMateRuns(ctx context.Context, client platform.Client, projectID, sta
 		return
 	}
 	p := mateRuns{client: client, projectID: projectID, stateDir: stateDir, statusPath: mate.StatusFilePath(),
-		heads: mainHeadsFor(rt),
+		repos: mateReposFor(rt),
 		log:   func(line string) { fmt.Fprintf(os.Stderr, "[zcp] %s\n", line) }}
 	p.publish(context.WithoutCancel(ctx))
 }
@@ -931,7 +957,7 @@ func PublishMateRunsAtBoot(ctx context.Context, env func() func(string) string, 
 	}
 	// The launch's own publish asks HQ nothing: HQ may take longer to answer
 	// than that publish has.
-	p.launch, p.heads = false, mainHeadsFor(rt)
+	p.launch, p.repos = false, mateReposFor(rt)
 	go func() {
 		// Reads on pushes alone, without a wait's own clock: the keeper's
 		// value heals at the next connect, and a fleet's keepers reading every

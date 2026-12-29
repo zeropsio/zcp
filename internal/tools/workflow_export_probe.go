@@ -67,6 +67,21 @@ func readGitRemoteURLIn(ctx context.Context, ssh ops.SSHDeployer, hostname, dir 
 	return topology.RepoURLWithoutCredential(strings.TrimSpace(string(out))), nil
 }
 
+// readGitPushURLsIn is readGitRemoteURLIn for every address a push to origin
+// goes to.
+func readGitPushURLsIn(ctx context.Context, ssh ops.SSHDeployer, hostname, dir string) ([]string, error) {
+	cmd := fmt.Sprintf(`cd %s && git remote get-url --push --all origin 2>/dev/null`, ops.ShellQuote(dir))
+	out, err := ssh.ExecSSH(ctx, hostname, cmd)
+	if err != nil {
+		return nil, err
+	}
+	var addresses []string
+	for line := range strings.Lines(string(out)) {
+		addresses = append(addresses, topology.RepoURLWithoutCredential(strings.TrimSpace(line)))
+	}
+	return addresses, nil
+}
+
 // pickSetupName resolves the zerops.yaml setup block matching the
 // chosen runtime hostname. Strategy in order: exact match against
 // hostname → match against pair-suffix-stripped hostname → match

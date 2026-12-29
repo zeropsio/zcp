@@ -320,15 +320,26 @@ func BuildGitTagListCommand(remoteURL string) string {
 	)
 }
 
+// GitTagPushUnchanged reports whether output, a BuildGitTagPushCommand's,
+// says the remote held the tag already. It reads the tag's own line: a push
+// can send other tags too (push.followTags).
+func GitTagPushUnchanged(output, version string) bool {
+	return strings.Contains("\n"+output, "\n=\trefs/tags/"+version+":")
+}
+
 // BuildGitTagPushCommand creates an annotated release tag at the CURRENT
 // HEAD and pushes it (spec-git-delivery-target §7). The caller has
 // already verified clean-tree + HEAD-on-remote (the P-LP-11 read) — the
 // tag therefore names exactly the pushed state the production pipeline
 // will build. Auth via the session-env credential helper.
-func BuildGitTagPushCommand(workingDir, version string) string {
+//
+// remote is a remote's name or an address. A local tag that already names
+// HEAD, which a release refused at its push leaves behind, is pushed as it
+// is; a tag of another commit fails the command.
+func BuildGitTagPushCommand(workingDir, remote, version string) string {
 	qv := shellQuote(version)
 	return fmt.Sprintf(
-		"cd %s && git tag -a %s -m %s && GIT_TERMINAL_PROMPT=0 git %s push origin %s",
-		shellQuote(workingDir), qv, shellQuote("release "+version), gitCredentialHelperArgs(), qv,
+		"cd %s && { test \"$(git rev-parse -q --verify %s)\" = \"$(git rev-parse HEAD)\" || git tag -a %s -m %s; } && GIT_TERMINAL_PROMPT=0 git %s push --porcelain %s %s",
+		shellQuote(workingDir), shellQuote("refs/tags/"+version+"^{commit}"), qv, shellQuote("release "+version), gitCredentialHelperArgs(), shellQuote(remote), qv,
 	)
 }

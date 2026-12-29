@@ -198,14 +198,15 @@ const statusNothingToPush = "NOTHING_TO_PUSH"
 // has already failed and we're augmenting the recovery story, not
 // gating on disk I/O. Only flips state if currently `configured` (does
 // not touch unconfigured / unknown / broken states).
-func degradeGitPushStateToBroken(stateDir, targetService string) {
-	meta, _ := workflow.FindServiceMeta(stateDir, targetService)
-	if meta == nil || meta.GitPushState != topology.GitPushConfigured {
-		return
-	}
-	// Locked RMW: flip only GitPushState on the fresh meta so a concurrent
-	// orthogonal-field update on the same pair isn't lost (XCUT-1). Best-effort.
+//
+// refusedBy is the repository that refused the credential. Both conditions
+// are read under the lock, because a git-push-setup may record another
+// repository while the push runs.
+func degradeGitPushStateToBroken(stateDir, targetService, refusedBy string) {
 	_ = workflow.UpdateServiceMeta(stateDir, targetService, func(m *workflow.ServiceMeta) error {
+		if m.GitPushState != topology.GitPushConfigured || pushesElsewhere(m.RemoteURL, refusedBy) {
+			return workflow.ErrSkipWrite
+		}
 		m.GitPushState = topology.GitPushBroken
 		return nil
 	})
@@ -235,6 +236,13 @@ func resolveEffectiveRemote(stateDir, targetService, inputRemote string) string 
 	return meta.RemoteURL
 }
 
+// pushesElsewhere reports whether remote is a repository other than the
+// recorded one. A push there is a one-off: it changes nothing about the pair.
+// A pair that records none has no other repository.
+func pushesElsewhere(recorded, remote string) bool {
+	return recorded != "" && !topology.SameRepoURL(recorded, remote)
+}
+
 // gitRemoteFor is what git is pointed at for remote's repository from a
 // checkout whose live origin, read without its credential, is origin:
 // "origin" when origin names that repository, else remote's address. Through
@@ -260,6 +268,21 @@ func checkoutRemoteFor(ctx context.Context, ssh ops.SSHDeployer, host, dir, remo
 	return gitRemoteFor(origin, remote)
 }
 
+// checkoutPushRemoteFor is what a push to remote's repository names, at being
+// what a read of it does (checkoutRemoteFor): "origin" only when git pushes
+// origin there too, which an address set for pushes alone
+// (remote.origin.pushurl) can change.
+func checkoutPushRemoteFor(ctx context.Context, ssh ops.SSHDeployer, host, dir, at, remote string) string {
+	if at != configuredRemote {
+		return at
+	}
+	addresses, err := readGitPushURLsIn(ctx, ssh, host, dir)
+	if err != nil || slices.ContainsFunc(addresses, func(address string) bool { return !topology.SameRepoURL(address, remote) }) {
+		return remote
+	}
+	return at
+}
+
 // gitPushBuildIntegrationConfigured reports whether targetService has a
 // ZCP-managed CI integration wired (webhook or actions) — the only shape
 // that gives a successful git-push an async resolver (the build watch, or
@@ -281,10 +304,12 @@ func gitPushBuildIntegrationConfigured(stateDir, targetService string) bool {
 // wired BuildIntegration's build watch, or its manual record-deploy
 // fallback. Nothing ever builds from a wired pair's change in HQ (SPEC
 // §3.2a), so that destination is never trackable regardless of
-// BuildIntegration.
+// BuildIntegration. No integration of the pair builds from another
+// repository than the one it records.
 func gitPushDestinationTrackable(stateDir, targetService, inputRemote string, rt runtime.Info) bool {
 	effectiveRemote := resolveEffectiveRemote(stateDir, targetService, inputRemote)
-	return !hqRemoteOfThisMate(effectiveRemote, rt) && gitPushBuildIntegrationConfigured(stateDir, targetService)
+	recorded := resolveEffectiveRemote(stateDir, targetService, "")
+	return !hqRemoteOfThisMate(effectiveRemote, rt) && !pushesElsewhere(recorded, effectiveRemote) && gitPushBuildIntegrationConfigured(stateDir, targetService)
 }
 
 // trackedRefOrDefault is the single owner of the GF-7 "main" fallback
@@ -645,13 +670,19 @@ func handleGitPush(
 	// created at-or-after this instant belong to THIS push.
 	pushedAt := time.Now().UTC()
 
-	// Origin is set only for another repository (gitRemoteFor); an origin
-	// that cannot be read is set as before.
-	setOrigin := effectiveRemote
-	if checkoutRemoteFor(ctx, sshDeployer, hostname, workingDir, effectiveRemote) == configuredRemote {
-		setOrigin = ""
+	// Origin is set when it is not the pair's repository or cannot be read
+	// (gitRemoteFor). A push elsewhere leaves it as it is.
+	recordedRemote := resolveEffectiveRemote(stateDir, input.TargetService, "")
+	elsewhere := pushesElsewhere(recordedRemote, effectiveRemote)
+	named := checkoutRemoteFor(ctx, sshDeployer, hostname, workingDir, effectiveRemote)
+	remote, setOrigin := checkoutPushRemoteFor(ctx, sshDeployer, hostname, workingDir, named, effectiveRemote), ""
+	if named != configuredRemote && !elsewhere {
+		remote, setOrigin = configuredRemote, effectiveRemote
 	}
 	cmd := ops.BuildGitPushCommand(workingDir, setOrigin, branch)
+	if elsewhere || remote != configuredRemote {
+		cmd = ops.BuildGitPushAsideCommand(workingDir, remote, branch)
+	}
 
 	output, err := sshDeployer.ExecSSH(ctx, hostname, cmd)
 	if err != nil {
@@ -672,10 +703,7 @@ func handleGitPush(
 		// flag surface a launch as ready when its push wouldn't work.
 		// A rejection by another repository (remoteUrl) says nothing of it.
 		if category == topology.FailureClassCredential {
-			recorded := resolveEffectiveRemote(stateDir, input.TargetService, "")
-			if recorded == "" || topology.SameRepoURL(recorded, effectiveRemote) {
-				degradeGitPushStateToBroken(stateDir, input.TargetService)
-			}
+			degradeGitPushStateToBroken(stateDir, input.TargetService, effectiveRemote)
 		}
 		// Surface the real git stderr — "ssh <host>: exit status 1" alone
 		// hides the actionable reason (non-fast-forward, auth rejected, repo
@@ -688,7 +716,7 @@ func handleGitPush(
 		// belongs to the user — never the generic SSH_DEPLOY_FAILED, and
 		// zcp never force-pushes or merges on its own to resolve it.
 		if ops.IsNonFastForwardRejection(detail) {
-			rejection := classifyGitPushNonFastForward(sshGitRunner(ctx, sshDeployer, hostname, workingDir), effectiveRemote, branch)
+			rejection := classifyGitPushNonFastForward(sshGitRunner(ctx, sshDeployer, hostname, workingDir), remote, effectiveRemote, branch)
 			end := refused(fmt.Sprintf("git-push rejected non-fast-forward: %s", detail), topology.FailureClassConfig)
 			return convertError(
 				newGitPushNonFastForwardError(hostname, detail),
@@ -726,7 +754,7 @@ func handleGitPush(
 	// The push is recorded as a deploy only when a build can follow it (GF-13,
 	// docs/spec-workflows.md §12.6): something was sent, and an integration
 	// builds from it.
-	trackable := result.Status != statusNothingToPush && gitPushBuildIntegrationConfigured(stateDir, input.TargetService)
+	trackable := result.Status != statusNothingToPush && !elsewhere && gitPushBuildIntegrationConfigured(stateDir, input.TargetService)
 	if trackable {
 		_ = recordGitPush(stateDir, input.TargetService, input.Setup, pushedAt)
 	}
@@ -759,6 +787,12 @@ func handleGitPush(
 		default:
 			result.NextActions = "Working tree is clean and the remote already has this HEAD — nothing to deploy."
 		}
+	}
+	if elsewhere {
+		if result.Status != statusNothingToPush {
+			result.NextActions = pushedElsewhere(hostname, recordedRemote)
+		}
+		return answerGitPush(ctx, stateDir, client, projectID, rt, result, steps.Warnings)
 	}
 	return finishGitPush(ctx, KeptCallDeps{Client: client, LogFetcher: logFetcher, ProjectID: projectID, StateDir: stateDir, RtInfo: rt}, steps, false, kept, onProgress)
 }
@@ -803,12 +837,22 @@ func finishGitPush(ctx context.Context, d KeptCallDeps, steps gitPushSteps, take
 		warnings = append(warnings, warn)
 	}
 
+	return answerGitPush(ctx, d.StateDir, d.Client, d.ProjectID, d.RtInfo, steps.Result, warnings)
+}
+
+func answerGitPush(ctx context.Context, stateDir string, client platform.Client, projectID string, rt runtime.Info, result *ops.GitPushResult, warnings []string) *mcp.CallToolResult {
 	return jsonResult(deployGitPushResponse{
-		GitPushResult:    steps.Result,
+		GitPushResult:    result,
 		Warnings:         warnings,
-		WorkSessionState: sessionAnnotationsForRuntime(d.StateDir, d.RtInfo),
-		Envelope:         freshEnvelope(ctx, d.StateDir, d.Client, d.ProjectID, d.RtInfo),
+		WorkSessionState: sessionAnnotationsForRuntime(stateDir, rt),
+		Envelope:         freshEnvelope(ctx, stateDir, client, projectID, rt),
 	})
+}
+
+// pushedElsewhere says what a push to another repository than the recorded
+// one leaves to do.
+func pushedElsewhere(hostname, recorded string) string {
+	return fmt.Sprintf("This was a one-off: %s keeps its repository %s, and nothing here builds from this push. Deliver the work with zerops_deploy targetService=%q strategy=\"git-push\" without remoteUrl.", hostname, recorded, hostname)
 }
 
 // deployGitPushResponse wraps the push-git result with the structured

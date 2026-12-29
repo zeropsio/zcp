@@ -15,6 +15,9 @@ import (
 type gitPushRemoteStateWire struct {
 	Ref   string `json:"ref"`
 	State string `json:"state"`
+	// remoteHead is the commit the state was read from, "" when the ref is
+	// not there.
+	remoteHead string
 }
 
 // probeGitPushRemoteState computes the `remote` block for a git-push-setup
@@ -29,17 +32,18 @@ func probeGitPushRemoteState(run ops.GitRunner, ref string) *gitPushRemoteStateW
 	if ref == "" {
 		ref = defaultTrackedRef
 	}
-	probe, refExists, err := ops.ProbeGitDivergence(run, ref)
+	probe, refExists, err := ops.ProbeGitDivergence(run, configuredRemote, ref)
 	if err != nil {
 		return nil
 	}
 	var remoteAhead, localAhead int
 	var unrelated bool
+	var remoteHead string
 	if probe != nil {
-		remoteAhead, localAhead, unrelated = probe.RemoteAhead, probe.LocalAhead, probe.Unrelated
+		remoteAhead, localAhead, unrelated, remoteHead = probe.RemoteAhead, probe.LocalAhead, probe.Unrelated, probe.RemoteHead
 	}
 	state := ops.ClassifyRemoteRefState(refExists, remoteAhead, localAhead, unrelated)
-	return &gitPushRemoteStateWire{Ref: ref, State: string(state)}
+	return &gitPushRemoteStateWire{Ref: ref, State: string(state), remoteHead: remoteHead}
 }
 
 // gitPushRemoteStateWarning names the GIT_PUSH_NON_FAST_FORWARD options up
@@ -50,7 +54,7 @@ func gitPushRemoteStateWarning(s *gitPushRemoteStateWire) string {
 	if s == nil || !ops.RemoteRefState(s.State).NeedsPushDecision() {
 		return ""
 	}
-	opts := buildGitPushRejectionOptions(s.Ref, 0)
+	opts := buildGitPushRejectionOptions(configuredRemote, s.Ref, s.remoteHead, 0)
 	names := make([]string, 0, len(opts))
 	for _, o := range opts {
 		names = append(names, fmt.Sprintf("%s (%s)", o.Name, o.Command))

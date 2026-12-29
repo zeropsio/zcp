@@ -556,6 +556,27 @@ func (m *Mock) CreateServiceEnvVar(_ context.Context, serviceID, key, content st
 	}, nil
 }
 
+// UpdateServiceEnvVar replaces the stored record's value in place, as the
+// platform does.
+func (m *Mock) UpdateServiceEnvVar(_ context.Context, userDataID, key, content string, sensitive bool) (*Process, error) {
+	m.trackCall("UpdateServiceEnvVar")
+	if err := m.getError("UpdateServiceEnvVar"); err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, vars := range m.envVars {
+		vars = slices.Clone(vars)
+		for i := range vars {
+			if vars[i].ID == userDataID {
+				vars[i].Key, vars[i].Content, vars[i].Sensitive = key, content, sensitive
+			}
+		}
+		m.envVars[id] = vars
+	}
+	return &Process{ID: "proc-envput-" + userDataID, ActionName: "envSet", Status: "PENDING"}, nil
+}
+
 func (m *Mock) DeleteUserData(_ context.Context, userDataID string) (*Process, error) {
 	m.trackCall("DeleteUserData")
 	if err := m.getError("DeleteUserData"); err != nil {

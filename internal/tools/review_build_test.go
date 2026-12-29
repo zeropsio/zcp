@@ -507,7 +507,7 @@ func TestMateStateShare_RBValues_ADeliveryPatchesTheLastReadOnceAndReadsNothing(
 
 // witness: internal/tools/mate_state_reads.go | if answer.Err() == nil { → if answer.Err() != nil {
 // witness: internal/tools/mate_state_reads.go | heard, last = &names, answer → last = answer
-// witness: internal/tools/mate_state_reads.go | names.Linked() && !linked → names.Linked() && linked
+// witness: internal/tools/mate_state_reads.go | names.Linked() && (closed || !linked) → names.Linked() && (closed || linked)
 func TestMateStateShare_RBShare_OneReadPerNamedMoveForBothObservers(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -903,7 +903,7 @@ func previewTestPreview() platform.ServiceStack {
 
 // previewTestMark is the mark of repo code's change number's preview of part.
 func previewTestMark(number int, part string) []platform.ServiceEnvVar {
-	return []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: topology.PreviewMark{Number: number, Part: part, Role: topology.PreviewChanged}.Encode()}}
+	return []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: topology.PreviewMark{Number: number, Part: part, Role: topology.PreviewChanged, App: "app"}.Encode()}}
 }
 
 // previewTestServices makes the project apistage and services: the one
@@ -2336,7 +2336,7 @@ func TestReviewStage_RBCurrent_ActiveVersion_ProbesWithoutRebuilding(t *testing.
 
 // witness: internal/tools/review_build_run.go | net.JoinHostPort(svc.Name, strconv.Itoa(port)) → net.JoinHostPort(part.binding.stage.Name, strconv.Itoa(port))
 // witness: internal/tools/review_build_run.go | result.Address = r.address(ctx, svc, port) → result.Address = ""
-// witness: internal/tools/review_build_run.go | part.svc, part.result.Service = svc, svc.Name → part.svc, part.result.Service = svc, ""
+// witness: internal/tools/review_build_run.go | part.result.Service = svc, preview.Mark, svc.Name → part.result.Service = svc, preview.Mark, ""
 // witness: internal/tools/review_build_run.go | return reviewUnavailable, "could not enable the preview's subdomain" → _ = err
 // witness: internal/tools/review_build_run.go | svc = ops.AwaitHTTPPort(ctx, r.d.client, svc) → svc.ID = svc.ID + ""
 func TestPreviewStage_RBPublicAccess_FinishReportsTheDeployedAddress(t *testing.T) {
@@ -4241,6 +4241,73 @@ func TestPreviewBuild_RBShrank_APassDeletesThePreviewsOfUntakenParts(t *testing.
 			}
 			if _, kept := pages["worker"]; kept == slices.Contains(tc.deleted, "worker") {
 				t.Errorf("a %s build keeps the pages of worker's versions = %v", result.Outcome, kept)
+			}
+		})
+	}
+}
+
+// A Mate left its application and came back: change #7's preview, which an
+// earlier zcp marked without an application, is proven its own again by the
+// build that puts this application's version on it, and by nothing before.
+//
+// witness: internal/tools/review_build_run.go | if part.mark.App == "" { → if false {
+// witness: internal/ops/preview_service.go | mark.App = app → mark.App = ""
+// witness: internal/tools/review_build_run.go | return part.wait(probeUnverified, "could not mark the preview as this application's: "+previewReason(err.Error())), nil → _ = err
+func TestPreviewBuild_RBNAMED_TheBuildNamesItsApplicationInAnUnmarkedPreview(t *testing.T) {
+	t.Parallel()
+	const refused = "refused, then taken"
+	for _, tc := range []struct {
+		name, status string
+		want         []string // the mark's application after each pass
+	}{
+		{"passed", platform.AppVersionStatusActive.String(), []string{"app"}},
+		{"failed", platform.BuildStatusBuildFailed.String(), []string{""}},
+		{refused, platform.AppVersionStatusActive.String(), []string{"", "app"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := previewTestDeps(t)
+			preview := previewTestPreview()
+			preview.Ports = nil
+			process := reviewTestProcess(previewTestVersion, platform.ProcessStatusFinished)
+			if tc.name == "failed" {
+				process.Status = platform.ProcessStatusFailed
+			} else {
+				preview.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "version", Created: "2026-12-20T10:00:00Z"}
+			}
+			mark := topology.PreviewMark{Number: 7, Part: "apistage", Role: topology.PreviewChanged}
+			mock := previewTestServices(d.client.(*platform.Mock), preview).
+				WithServiceEnv("preview", []platform.ServiceEnvVar{{ID: "mark", Key: topology.PreviewMarkKey, Content: mark.Encode()}}).
+				WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: platform.ReadVersionStatus(tc.status)}}).
+				WithProjectProcesses([]platform.Process{process})
+			d.client = &previewProject{Mock: mock}
+			report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+				_, reply := previewAnswerProgress(t, req)
+				return reply, nil
+			}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}}
+			run := previewTestRun(t, d, &report, reviewTestSource{yaml: "zerops: [{setup: api}]"})
+			returned := []workflow.HQChange{{AppID: "app", Number: 7, RecordedAt: "2026-12-20T11:00:00Z"}}
+			for i, want := range tc.want {
+				mock.WithError("UpdateServiceEnvVar", nil)
+				if tc.name == refused && i == 0 {
+					mock.WithError("UpdateServiceEnvVar", errors.New("Zerops did not answer"))
+				}
+				part, state, err := previewTestPass(t, &run, previewTestBinding(), partSubmitted)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rows, _ := mock.GetServiceEnv(t.Context(), "preview")
+				got, ok := topology.ParsePreviewMark(rows[0].Content)
+				mark.App = want
+				if !ok || got != mark || len(rows) != 1 || rows[0].ID != "mark" {
+					t.Errorf("pass %d left the variables %+v, want the one mark %+v", i, rows, mark)
+				}
+				if passed := state == partPassed; passed != (want == "app") {
+					t.Errorf("pass %d left the part %v (%+v), want it passed only with its mark", i, state, part)
+				}
+				if own := ownPreview(returned, "app", ops.PreviewService{Service: preview, Mark: got}); own != (want == "app") {
+					t.Errorf("pass %d: the preview is the Mate's own = %t", i, own)
+				}
 			}
 		})
 	}

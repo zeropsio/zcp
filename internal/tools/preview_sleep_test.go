@@ -50,7 +50,7 @@ func TestPreviewSweep_MRSweepHold_ABuildTakesItsPreviewsAfterTheSweepReadsHQ(t *
 			svc := runsTestService(fmt.Sprintf("apic%d", number), 3000, "v1")
 			svc.ProjectID = rt.ProjectID
 			services = append(services, svc)
-			mark := topology.PreviewMark{Number: number, Part: "apistage", Role: topology.PreviewChanged}
+			mark := topology.PreviewMark{Number: number, Part: "apistage", Role: topology.PreviewChanged, App: "app"}
 			mock.WithServiceEnv(svc.ID, []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: mark.Encode()}})
 		}
 		client := &sweepBuildClient{Mock: mock.WithServices(services), afterHQ: func() {

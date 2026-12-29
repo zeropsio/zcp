@@ -50,9 +50,15 @@ func runsTestService(name string, port int, version string) platform.ServiceStac
 		ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: version, Source: "GIT", Built: true}}
 }
 
+// placedInApp is an HQ that places the Mate in application "app".
+func placedInApp() hq.MateRead {
+	app := "app"
+	return hq.HeardMateRead(hq.MateFacts{AppID: &app})
+}
+
 // runsTestMark is the mark of change #15's preview of part.
 func runsTestMark(part string, role topology.PreviewRole) topology.PreviewMark {
-	return topology.PreviewMark{Number: 15, Part: part, Role: role}
+	return topology.PreviewMark{Number: 15, Part: part, Role: role, App: "app"}
 }
 
 // runsJSON is runs as the status file carries them, decoded generically.
@@ -170,7 +176,7 @@ func TestMateRuns_MRRuns_NamesWhatRunsInItsOrder(t *testing.T) {
 // The classic stand-up names a stage by its checkout, `main <7 hex>`: HQ, which
 // holds the repository's commits, tells the whole one, and a main that moved on
 // takes it back from no run.
-// witness: internal/tools/mate_runs.go | 		heads: mainHeadsFor(rt), → 		heads: nil,
+// witness: internal/tools/mate_runs.go | 		repos: mateReposFor(rt), → 		repos: nil,
 // witness: internal/tools/mate_runs.go | known = append(known, *before.Commit) → known = append(known, "")
 func TestMateRuns_MRShortName_AStageNamedByItsCheckoutSaysItsWholeCommit(t *testing.T) {
 	stateDir, path := t.TempDir(), filepath.Join(t.TempDir(), "status.json")
@@ -278,7 +284,7 @@ func TestMateRuns_MRPush_PublishesWhatZeropsPushes(t *testing.T) {
 	mock := platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: runsTestSubdomainHost}).
 		WithServices(preview("ACTIVE")).
 		WithServiceEnv("apic15-id", []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: runsTestMark("apistage", topology.PreviewChanged).Encode()}})
-	p := mateRuns{client: mock, projectID: "project", stateDir: stateDir, statusPath: path, log: func(line string) { t.Error(line) }}
+	p := mateRuns{client: mock, projectID: "project", stateDir: stateDir, statusPath: path, log: func(line string) { t.Error(line) }, repos: placedInApp}
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -489,7 +495,7 @@ func TestMateRuns_MRUnanswered_AFailedReadTakesBackNoFact(t *testing.T) {
 				t.Fatal(err)
 			}
 			mark := func(number int) []platform.ServiceEnvVar {
-				return []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: topology.PreviewMark{Number: number, Part: "apistage", Role: topology.PreviewChanged}.Encode()}}
+				return []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: topology.PreviewMark{Number: number, Part: "apistage", Role: topology.PreviewChanged, App: "app"}.Encode()}}
 			}
 			mock := platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: runsTestSubdomainHost}).
 				WithServices([]platform.ServiceStack{runsTestService("apistage", 3000, "v-api-main"),
@@ -500,7 +506,7 @@ func TestMateRuns_MRUnanswered_AFailedReadTakesBackNoFact(t *testing.T) {
 				mock.WithError(tc.failing, unavailable)
 			}
 			client := &unansweredProcesses{Mock: mock, errs: tc.errs}
-			p := mateRuns{client: client, projectID: "project", stateDir: stateDir, statusPath: path, log: func(line string) { t.Error(line) }}
+			p := mateRuns{client: client, projectID: "project", stateDir: stateDir, statusPath: path, log: func(line string) { t.Error(line) }, repos: placedInApp}
 			synctest.Test(t, func(t *testing.T) { p.publish(t.Context()) })
 			status, err := mate.ReadStatus(path)
 			if err != nil || status.Runs == nil || !reflect.DeepEqual(runsJSON(t, *status.Runs), runsJSON(t, tc.want)) {
@@ -606,7 +612,7 @@ func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
 	preview := func(name string, number int, status string) ops.PreviewService {
 		svc := runsTestService(name, 3000, "v-"+name)
 		svc.Status = platform.ReadServiceStatus(status)
-		return ops.PreviewService{Service: svc, Mark: topology.PreviewMark{Number: number, Part: "apistage", Role: topology.PreviewChanged}}
+		return ops.PreviewService{Service: svc, Mark: topology.PreviewMark{Number: number, Part: "apistage", Role: topology.PreviewChanged, App: "app"}}
 	}
 	stopped, starting := "STOPPED", "STARTING"
 	former := preview("oldc15", 15, stopped)
@@ -616,7 +622,7 @@ func TestPreviewPass_MRWake_AWakeStartsItsChangesStoppedPreviews(t *testing.T) {
 		preview("apic16", 16, stopped), preview("apic17", 17, starting), preview("apic18", 18, stopped), preview("apic19", 19, stopped),
 	}
 	got := map[int]string{}
-	for _, act := range previewWakes(read, read.Wakes(), "app", previews) {
+	for _, act := range previewWakes(read, read.Wakes(), "app", previews, nil) {
 		started := make([]string, 0, len(act.start))
 		for _, svc := range act.start {
 			started = append(started, svc.Name)
@@ -647,13 +653,13 @@ func TestPreviewPass_MRWakeUnread_AnUnreadChangeIsSaidNotStarted(t *testing.T) {
 		svc := runsTestService("apic15", 3000, "v-apic15")
 		svc.Status = platform.ReadServiceStatus("STOPPED")
 		return svc
-	}(), Mark: topology.PreviewMark{Number: 15, Part: "apistage", Role: topology.PreviewChanged}}}
+	}(), Mark: topology.PreviewMark{Number: 15, Part: "apistage", Role: topology.PreviewChanged, App: "app"}}}
 	for name, fields := range map[string]string{
 		"its entry unread":   `"changes":[{"number":15,"repos":[{"repo":"api"}],"branch":"f","state":"open","previews":"run","previewBuild":"foreign"}]`,
 		"the changes unread": `"changes":{}`,
 	} {
 		read := wakingRead(t, runsTestState(t, fields), 15)
-		acts := previewWakes(read, read.Wakes(), "app", previews)
+		acts := previewWakes(read, read.Wakes(), "app", previews, nil)
 		if len(acts) != 1 || len(acts[0].start) != 0 || acts[0].draft != "" || !strings.HasPrefix(acts[0].outcome, "not started: its change could not be read") {
 			t.Errorf("%s: the wake acts as %+v; want nothing started, said not started as its change could not be read", name, acts)
 		}
@@ -675,7 +681,7 @@ func TestPreviewPass_MRWakeRead_AWakeIsWorkedOnAReadTakenAfterIt(t *testing.T) {
 		svc := runsTestService("apic15", 3000, "v-apic15")
 		svc.Status = platform.ReadServiceStatus("STOPPED")
 		return svc
-	}(), Mark: topology.PreviewMark{Number: 15, Part: "apistage", Role: topology.PreviewChanged}}}
+	}(), Mark: topology.PreviewMark{Number: 15, Part: "apistage", Role: topology.PreviewChanged, App: "app"}}}
 	for name, tc := range map[string]struct {
 		before, after []hq.MateChange
 		wake          string
@@ -714,10 +720,10 @@ func TestPreviewPass_MRWakeRead_AWakeIsWorkedOnAReadTakenAfterIt(t *testing.T) {
 					return <-preview
 				}
 				fresh := next(tc.wake)
-				if acts := previewWakes(stale, stale.Wakes(), "app", previews); len(acts) != 0 {
+				if acts := previewWakes(stale, stale.Wakes(), "app", previews, nil); len(acts) != 0 {
 					t.Errorf("the read taken before the wake acts as %+v; want nothing", acts)
 				}
-				acts := previewWakes(fresh, fresh.Wakes(), "app", previews)
+				acts := previewWakes(fresh, fresh.Wakes(), "app", previews, nil)
 				if len(acts) != 1 || acts[0].wake.Delivery != "w1" || len(acts[0].start) != tc.start || acts[0].draft != tc.draft {
 					t.Errorf("the read that saw the wake acts as %+v; want w1 alone, %d started, Draft %q", acts, tc.start, tc.draft)
 				}
@@ -1601,7 +1607,7 @@ func TestMateRuns_MRAddress_AnEnabledSubdomainIsTheRunsAddress(t *testing.T) {
 	appc7, appc8, appstage := runsTestService("appc7", 3000, "v7"), runsTestService("appc8", 3000, "v8"), runsTestService("appstage", 3000, "vm")
 	appc8.SubdomainAccess = false
 	mark := func(number int) platform.ServiceEnvVar {
-		return platform.ServiceEnvVar{Key: topology.PreviewMarkKey, Content: topology.PreviewMark{Number: number, Part: "appstage", Role: topology.PreviewChanged}.Encode()}
+		return platform.ServiceEnvVar{Key: topology.PreviewMarkKey, Content: topology.PreviewMark{Number: number, Part: "appstage", Role: topology.PreviewChanged, App: "app"}.Encode()}
 	}
 	// The project answers its subdomain host as a bare prefix: each address
 	// comes from the service's own advertised list.
@@ -1610,7 +1616,7 @@ func TestMateRuns_MRAddress_AnEnabledSubdomainIsTheRunsAddress(t *testing.T) {
 		WithServiceEnv("appc7-id", append(advertised("https://appc7-a001-3000.prg1.zerops.app"), mark(7))).
 		WithServiceEnv("appc8-id", append(advertised("https://appc8-a001-3000.prg1.zerops.app"), mark(8))).
 		WithServiceEnv("appstage-id", advertised("https://appstage-a001-3000.prg1.zerops.app"))
-	p := mateRuns{client: mock, projectID: "project", stateDir: stateDir, statusPath: path, log: func(line string) { t.Error(line) }}
+	p := mateRuns{client: mock, projectID: "project", stateDir: stateDir, statusPath: path, log: func(line string) { t.Error(line) }, repos: placedInApp}
 	p.publish(t.Context())
 	status, err := mate.ReadStatus(path)
 	if err != nil || status.Runs == nil {

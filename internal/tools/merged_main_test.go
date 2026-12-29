@@ -151,7 +151,7 @@ func TestReadAgainOn_MRAgain_AMovedMainHandsTheLastReadOnceMore(t *testing.T) {
 // non-parallel: the pass reads the status file named by the process environment.
 // witness: internal/tools/preview_pass.go | if _, wait := mergedMainWaits(read, change, time.Now()); wait { → if false {
 func TestPreviewFate_MRMergedKeep_AMergedChangesPreviewsAnswerUntilEveryMainRunsIt(t *testing.T) {
-	app, head := "app-1", hqtest.PreviewHead
+	app, head := "app", hqtest.PreviewHead
 	stage := strings.Repeat("d", 40)
 	for _, tc := range []struct {
 		name string

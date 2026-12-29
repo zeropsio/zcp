@@ -11,7 +11,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/platform"
-	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -144,15 +143,27 @@ func switchTestTool(t *testing.T, dir string, public bool, names ...string) (*mc
 	for _, name := range names {
 		services = append(services, platform.ServiceStack{ID: name, Name: name, ProjectID: "project", SubdomainAccess: public,
 			Status: platform.ReadServiceStatus("ACTIVE"), Ports: []platform.Port{{Port: 3000, Protocol: "tcp", Scheme: "http"}},
-			ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "v-" + name}})
+			ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "v-" + name, Created: "2026-12-20T10:00:00Z"}})
 		for _, action := range []string{actionEnable, actionDisable} {
 			mock.WithProcess(&platform.Process{ID: "proc-subdomain-" + action + "-" + name, Status: platform.ProcessStatusFinished})
 		}
 	}
+	switchTestLedger(t, dir, 7)
 	client := &switchCalls{Mock: mock.WithServices(services)}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterSubdomain(srv, client, okHTTP, "project", dir, runtime.Info{MateEnabled: true})
+	RegisterSubdomain(srv, client, okHTTP, "project", dir, linkedTestRuntime(t, placedInAppState))
 	return srv, client
+}
+
+// switchTestLedger keeps app's change number from before the previews' versions.
+func switchTestLedger(t *testing.T, dir string, number int) {
+	t.Helper()
+	if err := workflow.UpsertHQChange(dir, "app", number, func(c *workflow.HQChange, _ bool) error {
+		c.RecordedAt = "2026-12-20T09:00:00Z"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // witness: internal/ops/preview_service.go | if preview.Mark.Part != part || → if preview.Mark.Part == part ||
@@ -259,9 +270,10 @@ func TestSubdomainTool_MRCloseAfter_AnOlderSwitchOnOpensNothing(t *testing.T) {
 		closedTestPart(t, dir, topology.PublicAccessNone)
 		_, calls := switchTestTool(t, dir, false, "apistage", "apic7", "apic8")
 		calls.WithServiceEnv("apic8", previewTestMark(8, "apistage"))
+		switchTestLedger(t, dir, 8)
 		client := &closedMeanwhile{switchCalls: calls, during: during}
 		srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-		RegisterSubdomain(srv, client, okHTTP, "project", dir, runtime.Info{MateEnabled: true})
+		RegisterSubdomain(srv, client, okHTTP, "project", dir, linkedTestRuntime(t, placedInAppState))
 		client.closing = func() {
 			callTool(t, srv, "zerops_subdomain", map[string]any{"serviceHostname": "apistage", "action": actionDisable})
 		}

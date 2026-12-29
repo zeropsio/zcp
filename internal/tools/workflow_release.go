@@ -117,7 +117,14 @@ func handleRelease(
 		), WithRecoveryStatus()), nil, nil
 	}
 
-	existing, suggestion := releaseTagSuggestion(ctx, sshDeployer, rt, meta)
+	// The tags are read where the tag goes: an address the checkout's own
+	// credential does not reach would list none.
+	remote := meta.RemoteURL
+	if rt.InContainer && sshDeployer != nil {
+		named := checkoutRemoteFor(ctx, sshDeployer, meta.Hostname, "/var/www", meta.RemoteURL)
+		remote = checkoutPushRemoteFor(ctx, sshDeployer, meta.Hostname, "/var/www", named, meta.RemoteURL)
+	}
+	existing, suggestion := releaseTagSuggestion(ctx, sshDeployer, rt, meta.Hostname, remote)
 
 	if input.ReleaseVersion == "" {
 		return jsonResult(map[string]any{
@@ -139,15 +146,17 @@ func handleRelease(
 			fmt.Sprintf("Pass e.g. releaseVersion=%q — the default pipeline tag regex is ^v\\d+\\.\\d+\\.\\d+$.", suggestion),
 		), WithRecoveryStatus()), nil, nil
 	}
-	if slices.Contains(existing, version) {
+	tagExists := func(next string) *mcp.CallToolResult {
 		return convertError(platform.NewPlatformError(
 			platform.ErrInvalidParameter,
 			fmt.Sprintf("release tag %q already exists on the remote", version),
-			fmt.Sprintf("Pick the next free version (suggested %q).", suggestion),
-		), WithRecoveryStatus()), nil, nil
+			fmt.Sprintf("Pick the next free version (suggested %q).", next),
+		), WithRecoveryStatus())
+	}
+	if slices.Contains(existing, version) {
+		return tagExists(suggestion), nil, nil
 	}
 
-	tagCmd := ops.BuildGitTagPushCommand("/var/www", version)
 	if !rt.InContainer {
 		return convertError(platform.NewPlatformError(
 			platform.ErrNotImplemented,
@@ -155,12 +164,21 @@ func handleRelease(
 			fmt.Sprintf("Run locally: git tag -a %s -m \"release %s\" && git push origin %s", version, version, version),
 		), WithRecoveryStatus()), nil, nil
 	}
-	if _, tagErr := sshDeployer.ExecSSH(ctx, meta.Hostname, tagCmd); tagErr != nil {
+	tagCmd := ops.BuildGitTagPushCommand("/var/www", remote, version)
+	pushed, tagErr := sshDeployer.ExecSSH(ctx, meta.Hostname, tagCmd)
+	if tagErr != nil {
 		return convertError(platform.NewPlatformError(
 			platform.ErrSSHDeployFailed,
 			withSSHStderr(fmt.Sprintf("release: tag push %s from %q failed", version, meta.Hostname), tagErr),
 			"Nothing fired — the tag did not reach the remote. Fix the named cause and re-call.",
 		), WithRecoveryStatus()), nil, nil
+	}
+
+	// The tags could not be listed, and the remote held this one already:
+	// nothing moved there, so no pipeline fired.
+	if ops.GitTagPushUnchanged(string(pushed), version) {
+		_, next := releaseNextVersion([]string{version})
+		return tagExists(next), nil, nil
 	}
 
 	return jsonResult(map[string]any{
@@ -325,11 +343,11 @@ func hqReleaseOutcomeWords(guide mergeGuidance) string {
 // for private repos) and suggests the next patch bump. Defaults to
 // v1.0.0 on a tag-less repo. Best-effort: a read failure yields the
 // default suggestion with no existing list.
-func releaseTagSuggestion(ctx context.Context, sshDeployer ops.SSHDeployer, rt runtime.Info, meta *workflow.ServiceMeta) ([]string, string) {
+func releaseTagSuggestion(ctx context.Context, sshDeployer ops.SSHDeployer, rt runtime.Info, hostname, remote string) ([]string, string) {
 	if !rt.InContainer || sshDeployer == nil {
 		return nil, releaseFirstVersion
 	}
-	out, err := sshDeployer.ExecSSH(ctx, meta.Hostname, "cd /var/www && "+ops.BuildGitTagListCommand(meta.RemoteURL))
+	out, err := sshDeployer.ExecSSH(ctx, hostname, "cd /var/www && "+ops.BuildGitTagListCommand(remote))
 	if err != nil {
 		return nil, releaseFirstVersion
 	}

@@ -674,12 +674,12 @@ func (r *previewRun) readPreviews(ctx context.Context) previewView {
 	return view
 }
 
-// of is the change's preview service of part, found by its mark.
-func (v previewView) of(part hq.PreviewPart) *platform.ServiceStack {
+// of is the change's preview of part, found by its mark.
+func (v previewView) of(part hq.PreviewPart) *ops.PreviewService {
 	for i := range v.previews {
 		mark := v.previews[i].Mark
 		if mark.Of(v.app, v.change.Number) && mark.Part == part.Part && mark.Role == part.Role {
-			return &v.previews[i].Service
+			return &v.previews[i]
 		}
 	}
 	return nil
@@ -694,6 +694,7 @@ type previewPart struct {
 	// again, only read for.
 	imported bool
 	svc      *platform.ServiceStack
+	mark     topology.PreviewMark
 	found    reviewVersion
 	source   reviewReadySource
 	reason   string // why the part waits or failed
@@ -748,13 +749,14 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 	if view.err != nil {
 		return part.wait(seenNothing, "could not read the change's preview services")
 	}
-	svc := view.of(part.binding.part)
-	if svc == nil {
+	preview := view.of(part.binding.part)
+	if preview == nil {
 		// Only the pass's first step imports: a part whose import was not
 		// asked, or whose service is not there yet, is read again later.
 		return part.wait(seenNothing, "the change has no preview of the part yet")
 	}
-	part.svc, part.result.Service = svc, svc.Name
+	svc := &preview.Service
+	part.svc, part.mark, part.result.Service = svc, preview.Mark, svc.Name
 	part.source = r.readySource(part)
 	name := r.candidate(part.binding)
 	read, found, err := reviewReadStageVersion(ctx, r.d, svc.ID, name)
@@ -1052,9 +1054,15 @@ func (r *previewRun) readBuiltCandidate(ctx context.Context, part *previewPart, 
 	}
 }
 
-// check probes the active candidate.
+// check probes the active candidate. The service now runs this application's
+// version, so a mark an earlier zcp wrote without an application names it.
 func (r *previewRun) check(ctx context.Context, part *previewPart) (previewSeen, error) {
 	name := part.result.Part
+	if part.mark.App == "" {
+		if err := ops.NamePreviewApp(ctx, r.d.client, part.svc.ID, r.app); err != nil {
+			return part.wait(probeUnverified, "could not mark the preview as this application's: "+previewReason(err.Error())), nil
+		}
+	}
 	if r.report.phase(name) == reviewPhaseBuild {
 		if err := r.advanceDeploy(ctx, part); err != nil {
 			return seenNothing, fmt.Errorf("report the observed deploy: %w", err)

@@ -47,18 +47,22 @@ func fakeGitRunner(responses map[string]struct {
 	}
 }
 
+// fetchedCommit is the remote's head as the probe's fetch brought it.
+const fetchedCommit = "0123456789abcdef0123456789abcdef01234567"
+
 func TestProbeGitDivergence_AheadRemote(t *testing.T) {
 	t.Parallel()
 	run := fakeGitRunner(map[string]struct {
 		out string
 		err error
 	}{
-		fmt.Sprint([]string{"fetch", "origin", "main"}):                 {"", nil},
-		fmt.Sprint([]string{"rev-list", "--count", "HEAD..FETCH_HEAD"}): {"3\n", nil},
-		fmt.Sprint([]string{"rev-list", "--count", "FETCH_HEAD..HEAD"}): {"0\n", nil},
-		fmt.Sprint([]string{"merge-base", "HEAD", "FETCH_HEAD"}):        {"abc123\n", nil},
+		fmt.Sprint([]string{"fetch", "origin", "main"}):                       {"", nil},
+		fmt.Sprint([]string{"rev-parse", "FETCH_HEAD"}):                       {fetchedCommit + "\n", nil},
+		fmt.Sprint([]string{"rev-list", "--count", "main.." + fetchedCommit}): {"3\n", nil},
+		fmt.Sprint([]string{"rev-list", "--count", fetchedCommit + "..main"}): {"0\n", nil},
+		fmt.Sprint([]string{"merge-base", "main", fetchedCommit}):             {"abc123\n", nil},
 	})
-	probe, refExists, err := ProbeGitDivergence(run, "main")
+	probe, refExists, err := ProbeGitDivergence(run, "origin", "main")
 	if err != nil {
 		t.Fatalf("ProbeGitDivergence: %v", err)
 	}
@@ -76,12 +80,13 @@ func TestProbeGitDivergence_UnrelatedHistories(t *testing.T) {
 		out string
 		err error
 	}{
-		fmt.Sprint([]string{"fetch", "origin", "main"}):                 {"", nil},
-		fmt.Sprint([]string{"rev-list", "--count", "HEAD..FETCH_HEAD"}): {"5\n", nil},
-		fmt.Sprint([]string{"rev-list", "--count", "FETCH_HEAD..HEAD"}): {"2\n", nil},
-		fmt.Sprint([]string{"merge-base", "HEAD", "FETCH_HEAD"}):        {"", errors.New("exit status 1")},
+		fmt.Sprint([]string{"fetch", "origin", "main"}):                       {"", nil},
+		fmt.Sprint([]string{"rev-parse", "FETCH_HEAD"}):                       {fetchedCommit + "\n", nil},
+		fmt.Sprint([]string{"rev-list", "--count", "main.." + fetchedCommit}): {"5\n", nil},
+		fmt.Sprint([]string{"rev-list", "--count", fetchedCommit + "..main"}): {"2\n", nil},
+		fmt.Sprint([]string{"merge-base", "main", fetchedCommit}):             {"", errors.New("exit status 1")},
 	})
-	probe, refExists, err := ProbeGitDivergence(run, "main")
+	probe, refExists, err := ProbeGitDivergence(run, "origin", "main")
 	if err != nil {
 		t.Fatalf("ProbeGitDivergence: %v", err)
 	}
@@ -101,7 +106,7 @@ func TestProbeGitDivergence_RefNotFound_ReturnsEmptyNoError(t *testing.T) {
 	}{
 		fmt.Sprint([]string{"fetch", "origin", "main"}): {"", errors.New("fatal: couldn't find remote ref main")},
 	})
-	probe, refExists, err := ProbeGitDivergence(run, "main")
+	probe, refExists, err := ProbeGitDivergence(run, "origin", "main")
 	if err != nil {
 		t.Fatalf("expected nil error for ref-not-found, got: %v", err)
 	}
@@ -121,7 +126,7 @@ func TestProbeGitDivergence_FetchAuthFailure_ReturnsError(t *testing.T) {
 	}{
 		fmt.Sprint([]string{"fetch", "origin", "main"}): {"", errors.New("fatal: Authentication failed")},
 	})
-	_, _, err := ProbeGitDivergence(run, "main")
+	_, _, err := ProbeGitDivergence(run, "origin", "main")
 	if err == nil {
 		t.Fatal("expected an error for a non-ref-not-found fetch failure")
 	}

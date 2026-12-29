@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync/atomic"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -117,6 +118,14 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 			close(reader)
 		}
 	}()
+	// While a read of HQ runs, wakes fold into one, and a link that closed and
+	// opened again would read as never closed: each wake is read as it comes.
+	var unlinked atomic.Bool
+	changed = eachWake(ctx, changed, func() {
+		if names := named(); !names.Unread() && !names.Linked() {
+			unlinked.Store(true)
+		}
+	})
 	var heard *hq.MateStateNamed
 	var last hq.MateRead
 	var applied map[string]bool
@@ -159,7 +168,8 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 				log("the Mate's state: the state file could not be read: nothing read, its next replacement is")
 				continue
 			}
-			if names.Linked() && !linked {
+			// Read after the file: a close seen since comes with a wake of its own.
+			if closed := unlinked.Swap(false); names.Linked() && (closed || !linked) {
 				reopened = true
 				select {
 				case opened <- struct{}{}:
@@ -190,6 +200,31 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 			}
 		}
 	}
+}
+
+// eachWake runs seen at each wake from changed and passes it on, wakes not
+// yet taken folding into one. It closes when changed does or ctx ends.
+func eachWake(ctx context.Context, changed <-chan struct{}, seen func()) <-chan struct{} {
+	wake := make(chan struct{}, 1)
+	go func() {
+		defer close(wake)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case _, open := <-changed:
+				if !open {
+					return
+				}
+			}
+			seen()
+			select {
+			case wake <- struct{}{}:
+			default:
+			}
+		}
+	}()
+	return wake
 }
 
 // handOver puts read in reader, replacing a read not yet taken: the newer

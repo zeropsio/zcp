@@ -41,64 +41,91 @@ var gitRefNotFoundPattern = regexp.MustCompile(`(?i:couldn't find remote ref|fat
 type GitRunner func(args ...string) (output string, err error)
 
 // GitDivergenceProbe is the result of fetching a tracked ref from origin
-// and comparing it against local HEAD — used both to populate the
+// and comparing it against the commit a push of it sends — used both to populate the
 // GIT_PUSH_NON_FAST_FORWARD error payload after a rejected push and to
 // compute the git-push-setup probe-time early warning (remote.state).
 type GitDivergenceProbe struct {
 	// RemoteAhead is the count of commits on the fetched remote ref that
-	// are not reachable from local HEAD.
+	// are not reachable from the commit the push sends.
 	RemoteAhead int
-	// LocalAhead is the count of commits on local HEAD that are not
+	// LocalAhead is the count of commits the push sends that are not
 	// reachable from the fetched remote ref.
 	LocalAhead int
-	// Unrelated is true when HEAD and the fetched remote ref share no
+	// Unrelated is true when the commit the push sends and the fetched remote ref share no
 	// common ancestor (git merge-base finds none) — e.g. two independently
 	// initialized repos pushed to the same URL.
 	Unrelated bool
+	// RemoteHead is the fetched commit itself. FETCH_HEAD and a tracking ref
+	// move with every later fetch, so what acts on this answer names it.
+	RemoteHead string
 }
 
-// ProbeGitDivergence fetches ref from origin via run, then computes how far
-// local HEAD and the fetched remote ref have diverged. refExists is false
+// gitCommitPattern is a commit as git rev-parse prints it.
+var gitCommitPattern = regexp.MustCompile("^[0-9a-f]{40,64}$")
+
+// GitPushEnds are the local commit a push of ref sends and the remote ref it
+// moves: a branch name is both, "src:dst" names each.
+func GitPushEnds(ref string) (source, destination string) {
+	source, destination, both := strings.Cut(strings.TrimPrefix(ref, "+"), ":")
+	if !both {
+		destination = source
+	}
+	return source, destination
+}
+
+// ProbeGitDivergence fetches what a push of ref moves at remote, a remote's
+// name or an address, via run, then computes how far it and what the push
+// sends, which need not be HEAD, have diverged. refExists is false
 // (probe, nil error) when ref does not exist on the remote yet — the
 // caller's "empty" state, not a probe failure. A non-nil error means the
 // fetch itself could not be completed for any other reason (auth, network)
 // and the divergence is unknown.
-func ProbeGitDivergence(run GitRunner, ref string) (probe *GitDivergenceProbe, refExists bool, err error) {
+func ProbeGitDivergence(run GitRunner, remote, ref string) (probe *GitDivergenceProbe, refExists bool, err error) {
 	if ref == "" {
 		ref = defaultBranch
 	}
-	if _, fetchErr := run("fetch", "origin", ref); fetchErr != nil {
+	source, destination := GitPushEnds(ref)
+	if _, fetchErr := run("fetch", remote, destination); fetchErr != nil {
 		if gitRefNotFoundPattern.MatchString(fetchErr.Error()) {
 			return &GitDivergenceProbe{}, false, nil
 		}
-		return nil, false, fmt.Errorf("git fetch origin %s: %w", ref, fetchErr)
+		return nil, false, fmt.Errorf("git fetch %s %s: %w", remote, destination, fetchErr)
 	}
 
-	remoteAheadOut, raErr := run("rev-list", "--count", "HEAD..FETCH_HEAD")
-	if raErr != nil {
-		return nil, true, fmt.Errorf("git rev-list --count HEAD..FETCH_HEAD: %w", raErr)
+	headOut, headErr := run("rev-parse", "FETCH_HEAD")
+	if headErr != nil {
+		return nil, true, fmt.Errorf("git rev-parse FETCH_HEAD: %w", headErr)
 	}
-	localAheadOut, laErr := run("rev-list", "--count", "FETCH_HEAD..HEAD")
+	remoteHead := strings.TrimSpace(headOut)
+	if !gitCommitPattern.MatchString(remoteHead) {
+		return nil, true, fmt.Errorf("git rev-parse FETCH_HEAD named no commit: %q", remoteHead)
+	}
+	remoteAheadOut, raErr := run("rev-list", "--count", source+".."+remoteHead)
+	if raErr != nil {
+		return nil, true, fmt.Errorf("git rev-list --count %s..%s: %w", source, remoteHead, raErr)
+	}
+	localAheadOut, laErr := run("rev-list", "--count", remoteHead+".."+source)
 	if laErr != nil {
-		return nil, true, fmt.Errorf("git rev-list --count FETCH_HEAD..HEAD: %w", laErr)
+		return nil, true, fmt.Errorf("git rev-list --count %s..%s: %w", remoteHead, source, laErr)
 	}
 	remoteAhead, _ := strconv.Atoi(strings.TrimSpace(remoteAheadOut))
 	localAhead, _ := strconv.Atoi(strings.TrimSpace(localAheadOut))
 
-	// merge-base exits non-zero when HEAD and FETCH_HEAD share no common
+	// merge-base exits non-zero when source and the fetched commit share no common
 	// ancestor — that IS the unrelated-histories signal, not a probe
 	// failure, so its error is intentionally not propagated.
-	_, mergeErr := run("merge-base", "HEAD", "FETCH_HEAD")
+	_, mergeErr := run("merge-base", source, remoteHead)
 
 	return &GitDivergenceProbe{
 		RemoteAhead: remoteAhead,
 		LocalAhead:  localAhead,
 		Unrelated:   mergeErr != nil,
+		RemoteHead:  remoteHead,
 	}, true, nil
 }
 
 // RemoteRefState is the git-push-setup probe-time classification of a
-// tracked ref's relationship to local HEAD — named from the REMOTE's
+// tracked ref's relationship to the commit a push sends — named from the REMOTE's
 // perspective (mirrors the divergence counts): "ahead" means the remote
 // carries commits local lacks (a push would be rejected), "behind" means
 // local carries commits the remote lacks (a normal push fast-forwards

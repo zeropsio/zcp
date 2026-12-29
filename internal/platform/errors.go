@@ -138,7 +138,7 @@ const (
 	// ErrSSHDeployFailed/ErrDeployFailed for this specific rejection
 	// family so the response carries structured divergence counts
 	// (remoteAhead/localAhead/unrelated) and a `next` block naming
-	// exactly three choices (rebase/merge/replace-remote) — zcp classifies
+	// the choices (rebase/merge/replace-remote) — zcp classifies
 	// but never executes any of them; the decision belongs to the user.
 	// docs/spec-workflows.md §12 GF-11.
 	ErrGitPushNonFastForward = "GIT_PUSH_NON_FAST_FORWARD"

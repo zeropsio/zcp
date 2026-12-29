@@ -33,29 +33,22 @@ func ReadPreviewServices(ctx context.Context, client platform.Client, services [
 	return marked, nil
 }
 
-// PreviewSubdomain is a preview whose public address follows its part's.
-type PreviewSubdomain struct {
-	Hostname string
-	// Number is the change's.
-	Number int
-}
-
 // ReadPreviewSubdomains reads part's previews to open (enable) or close. Beside
 // an error it still returns every one whose mark was read, because closing a
 // part must close each known preview of it.
-func ReadPreviewSubdomains(ctx context.Context, client platform.Client, projectID, part string, enable bool) ([]PreviewSubdomain, error) {
+func ReadPreviewSubdomains(ctx context.Context, client platform.Client, projectID, part string, enable bool) ([]PreviewService, error) {
 	services, err := ListProjectServicesDirect(ctx, client, projectID)
 	if err != nil {
 		return nil, err
 	}
 	previews, err := readPreviewMarks(ctx, client, services)
-	var targets []PreviewSubdomain
+	var targets []PreviewService
 	for _, preview := range previews {
 		svc := preview.Service
 		if preview.Mark.Part != part || enable && (!svc.HasDeployedCode() || !slices.ContainsFunc(svc.Ports, IsHTTPPort)) {
 			continue
 		}
-		targets = append(targets, PreviewSubdomain{Hostname: svc.Name, Number: preview.Mark.Number})
+		targets = append(targets, preview)
 	}
 	return targets, err
 }
@@ -158,6 +151,33 @@ func PreviewVault(host string, rows []platform.ServiceEnvVar, setupKeys map[stri
 	}
 	slices.SortFunc(out, func(a, b PreviewVaultValue) int { return strings.Compare(a.Key, b.Key) })
 	return out
+}
+
+// NamePreviewApp puts application app into the mark of the preview service
+// serviceID when the mark names none, as an earlier zcp wrote it. Only the
+// build of app whose candidate the service runs may call it: until then the
+// service can run a former application's version. The mark is replaced in
+// place, because a service without one is no preview.
+func NamePreviewApp(ctx context.Context, client platform.Client, serviceID, app string) error {
+	rows, err := client.GetServiceEnv(ctx, serviceID)
+	if err != nil {
+		return fmt.Errorf("read the preview's mark: %w", err)
+	}
+	for _, row := range rows {
+		if row.Key != topology.PreviewMarkKey {
+			continue
+		}
+		mark, ok := topology.ParsePreviewMark(row.Content)
+		if !ok || mark.App != "" {
+			return nil
+		}
+		mark.App = app
+		if _, err := client.UpdateServiceEnvVar(ctx, row.ID, row.Key, mark.Encode(), row.Sensitive); err != nil {
+			return fmt.Errorf("name the application in the preview's mark: %w", err)
+		}
+		return nil
+	}
+	return nil
 }
 
 // ApplyPreviewVault makes the preview service's own variables want, before a

@@ -177,7 +177,7 @@ func TestRepositoryPass_APairARefusedPushMarkedKeepsItsBackoffAfterANewCredentia
 	t.Parallel()
 	lab := newHQLab(t)
 	lab.wire()
-	degradeGitPushStateToBroken(lab.stateDir, "appdev")
+	degradeGitPushStateToBroken(lab.stateDir, "appdev", lab.hq.url+"/git/"+labOrg+"/"+labApp+"/appdev.git")
 	lab.relink("sent-on-the-next-link")
 	lab.hq.answerWith(http.StatusBadGateway, "bad_gateway", 100, func(r *http.Request) bool { return r.URL.Path == "/api/mate/repos" })
 	elapseHQBackoff(t, lab.stateDir)
@@ -211,7 +211,7 @@ func TestDevService_ARemoteThatIsNotItsHQRepositoryIsNeverMoved(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			degradeGitPushStateToBroken(lab.stateDir, "appdev")
+			degradeGitPushStateToBroken(lab.stateDir, "appdev", remote)
 
 			lab.mateStart()
 			lab.developStart()
