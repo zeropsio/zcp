@@ -85,8 +85,8 @@ func takeStagedToken(stateDir, projectID, host string) (release func(), refusal 
 	if errors.Is(err, errLaunchHeld) {
 		return nil, convertError(platform.NewPlatformError(
 			platform.ErrAPIError,
-			fmt.Sprintf("another launch of %q is staging or clearing its launch token, so this call changed nothing", host),
-			"Call again in a few seconds; while the other launch is being reset, once its project is deleted.",
+			fmt.Sprintf("another launch of %q is staging or clearing its launch token, or a retire is deleting the service, so this call changed nothing", host),
+			"Call again in a few seconds; while the other launch is being reset, once its project is deleted, and during a retire, once it ends.",
 		), WithRecoveryStatus())
 	}
 	if err != nil {

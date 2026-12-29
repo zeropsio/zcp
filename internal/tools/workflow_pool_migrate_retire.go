@@ -18,6 +18,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -802,6 +803,9 @@ func poolRetireLaunches(d poolRetireDeps, names []string, devs []poolRetireServi
 	if err != nil {
 		return []string{fmt.Sprintf("the launch state could not be read: %v.", err)}
 	}
+	// A launch only previewed has no token and no production, and its publish
+	// reads the source again.
+	active = slices.DeleteFunc(active, func(l *launchState) bool { return l.Status == topology.LaunchStatusReadyToLaunch })
 	var why []string
 	for _, l := range active {
 		if l.TargetServiceHostname == "" || slices.Contains(names, l.TargetServiceHostname) {

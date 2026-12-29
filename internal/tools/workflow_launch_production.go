@@ -370,7 +370,7 @@ func handleLaunchProduction(
 				(pendingPipelineConfigurations(existing) || (input.SkipPipelineSetup.Bool() && !pipelineSkipRecorded(existing))) {
 				// A stage-read failure falls through to the status view (same as
 				// no token) rather than re-asking.
-				resumeKey, tokErr := resolveLaunchWindowToken(ctx, client, projectID, existing, input.LaunchKey)
+				resumeKey, tokErr := resolveLaunchWindowToken(ctx, client, projectID, existing, cmp.Or(input.LaunchKey, input.ExistingProdToken))
 				if tokErr == nil && resumeKey != "" {
 					return executeLaunchPipelineResume(ctx, client, resumeKey, input, corpus, stateDir, existing, apiHost)
 				}
@@ -2666,8 +2666,13 @@ func pickPipelineAtomID(state *launchState, family topology.BuildIntegration) st
 	if family == topology.BuildIntegrationActions {
 		return ""
 	}
+	for _, entry := range state.PipelineConfigurations {
+		if entry.pending() && entry.SkipReason == "" {
+			return launchPipelineConfigureDashboardAtom
+		}
+	}
 	if pendingPipelineConfigurations(state) {
-		return launchPipelineConfigureDashboardAtom
+		return "" // unread: its blocker says so, and nothing is known to be missing
 	}
 	if pipelineSkipRecorded(state) {
 		return "launch-pipeline-skipped"

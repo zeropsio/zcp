@@ -263,11 +263,13 @@ func launchTokenLifecycleBlock(tokens []platform.IntegrationTokenInfo, state *la
 	}
 	var others []map[string]any
 	for _, other := range launches {
-		if !other.hasProduction() {
+		if !other.hasProduction() && !other.needsStagedToken() {
 			continue
 		}
 		row := map[string]any{"production": other.TargetProjectName, "windowOpen": other.WindowClosedAt.IsZero()}
-		if cmd := launchSecretRefreshCommand(stateDir, other); cmd != "" {
+		if cmd := launchSecretRefreshCommand(stateDir, other); !other.hasProduction() {
+			row["failed"] = "its production was not made and a retry uses its staged token: launch it again or reset it before you regenerate"
+		} else if cmd != "" {
 			row["refreshSecretCommand"] = cmd
 		}
 		others = append(others, row)
@@ -326,6 +328,10 @@ func launchSecretRefreshCommand(stateDir string, state *launchState) string {
 		repo = ownerRepoPlaceholder
 	}
 	name, where := ownProdPipeline(state).SecretName, ""
+	if from, to := movedFrom(meta, state); from != "" {
+		repo = ownerRepoPlaceholder
+		where = "; " + repo + " is the repository that delivers this production, " + from + " or " + to + ": ask the person which"
+	}
 	if !state.deliveryKnown() {
 		ids := make([]string, 0, len(state.RuntimeProds))
 		for _, job := range prodJobs(state) {
@@ -335,7 +341,8 @@ func launchSecretRefreshCommand(stateDir string, state *launchState) string {
 		if len(ids) > 0 {
 			deploysTo = "service id " + strings.Join(ids, " or ")
 		}
-		name, where = "<secret name>", "; <secret name> is the one read by the workflow in .github/workflows that deploys to "+deploysTo
+		name = "<secret name>"
+		where += "; <secret name> is the one read by the workflow in .github/workflows that deploys to " + deploysTo
 	}
 	return fmt.Sprintf("gh secret set %s -b \"<the regenerated token value>\" -R %s  # user-run in their own terminal — the value must not enter this conversation%s", name, repo, where)
 }

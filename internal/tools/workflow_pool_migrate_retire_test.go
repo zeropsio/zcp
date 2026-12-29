@@ -919,12 +919,14 @@ func TestPoolMigrateRetire_PRLaunchtoken_AnOpenLaunchHoldsIt(t *testing.T) {
 // PR-LAUNCHSTARTED: a launch that began since the guards read them, or is
 // staging its token, stops the retire before it deletes the service.
 // witness: internal/tools/workflow_pool_migrate_retire.go | len(why) > 0 → len(why) > 99
+// witness: internal/tools/workflow_pool_migrate_retire.go | return l.Status == topology.LaunchStatusReadyToLaunch → return l.Status == topology.LaunchStatusLaunched
 // witness: internal/tools/workflow_pool_migrate_retire.go | 		if busy != nil { → 		if busy != nil && false {
 func TestPoolMigrateRetire_PRLaunchstarted_StopsTheDelete(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
-		during func(t *testing.T, stateDir string)
-		status string
+		during  func(t *testing.T, stateDir string)
+		status  string
+		deletes bool
 	}{
 		"launched during the bundle": {func(t *testing.T, stateDir string) {
 			t.Helper()
@@ -934,7 +936,16 @@ func TestPoolMigrateRetire_PRLaunchstarted_StopsTheDelete(t *testing.T) {
 			}); err != nil {
 				t.Error(err)
 			}
-		}, poolMigrateStatusAborted},
+		}, poolMigrateStatusAborted, false},
+		"only previewed": {func(t *testing.T, stateDir string) {
+			t.Helper()
+			if err := writeLaunchState(stateDir, &launchState{
+				LaunchID: "l-1", SourceProjectID: "proj-1", TargetProjectName: "myapp-prod",
+				TargetServiceHostname: "appdev", Status: topology.LaunchStatusReadyToLaunch,
+			}); err != nil {
+				t.Error(err)
+			}
+		}, "", true},
 		"staging its token": {func(t *testing.T, stateDir string) {
 			t.Helper()
 			release, refusal := takeStagedToken(stateDir, "proj-1", "appdev")
@@ -943,15 +954,15 @@ func TestPoolMigrateRetire_PRLaunchstarted_StopsTheDelete(t *testing.T) {
 				return
 			}
 			t.Cleanup(release)
-		}, ""},
+		}, "", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := newRetireRig(t, nil)
 			r.ssh.afterStream = func() { tc.during(t, r.f.stateDir) }
 			out, _ := r.retire(t, retireInput(true, false))
-			if got := r.client.deletes(); len(got) > 0 {
-				t.Fatalf("deleted %q under a launch", got)
+			if got := r.client.deletes(); len(got) > 0 != tc.deletes {
+				t.Fatalf("deleted %q, want a delete = %t: %v", got, tc.deletes, out)
 			}
 			if tc.status != "" && out["status"] != tc.status {
 				t.Errorf("status = %v, want %q: %v", out["status"], tc.status, out)

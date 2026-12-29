@@ -49,6 +49,18 @@ func launchTwo(t *testing.T) launchedInto {
 	return l
 }
 
+// maskedSource answers every service variable masked, as a Mate's key reads it.
+type maskedSource struct{ *platform.Mock }
+
+func (c maskedSource) GetServiceEnv(ctx context.Context, serviceID string) ([]platform.ServiceEnvVar, error) {
+	envs, err := c.Mock.GetServiceEnv(ctx, serviceID)
+	envs = slices.Clone(envs)
+	for i := range envs {
+		envs[i].Content, envs[i].Masked = "", true
+	}
+	return envs, err
+}
+
 // againWith is the launch call made again with the production's token.
 func againWith(name, token string) WorkflowInput {
 	input := existingCompleteInput()
@@ -166,14 +178,20 @@ func TestLaunchDelivery_LTOlddelivery_IsReadInTheRepository(t *testing.T) {
 
 // LT-RENEWALL: the advice to regenerate a token covers every production that
 // may have been given the same one.
-// witness: internal/tools/launch_confirm.go | if !other.hasProduction() { → if true {
+// witness: internal/tools/launch_confirm.go | if !other.hasProduction() && !other.needsStagedToken() { → if true {
+// witness: internal/tools/launch_confirm.go | if !other.hasProduction() && !other.needsStagedToken() { → if !other.hasProduction() {
 func TestLaunchConfirm_LTRenewall_EveryDeliveryOfTheToken(t *testing.T) {
 	// non-parallel: the launches swap the package's client factories.
 	l := launchTwo(t)
 	_, secret := deliveryNames(t, prodCDActionsBlock(l.stateDir, l.state(t, "a-prod")))
+	if err := writeLaunchState(l.stateDir, earlierLaunch("source-project-id", canonicalLaunchTestRemoteURL, func(s *launchState) {
+		s.Status, s.TargetProjectID = topology.LaunchStatusFailed, "" // a retry of it uses its staged token
+	})); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"b-prod", "b-prod"} { // the second answers a closed window
 		answer := l.confirm(t, name)
-		if !strings.Contains(answer, "a-prod") || !strings.Contains(answer, "gh secret set "+secret+" ") {
+		if !strings.Contains(answer, "a-prod") || !strings.Contains(answer, "earlier-prod") || !strings.Contains(answer, "gh secret set "+secret+" ") {
 			t.Errorf("the advice to regenerate leaves out a-prod's delivery (%s): %s", secret, answer)
 		}
 	}
@@ -206,6 +224,8 @@ func TestLaunchStage_LTRefusedkey_GoesWithoutTheHostsLock(t *testing.T) {
 
 // LT-LOOKUPAGAIN: a failed read settles nothing about the pipeline.
 // witness: internal/tools/launch_pipeline.go | e.SkipReason != pipelineSkipReasonOptedOut → e.SkipReason == ""
+// witness: internal/tools/workflow_launch_production.go | entry.pending() && entry.SkipReason == "" → entry.pending()
+// witness: internal/tools/workflow_launch_production.go | resumeKey, tokErr := resolveLaunchWindowToken(ctx, client, projectID, existing, cmp.Or(input.LaunchKey, input.ExistingProdToken)) → resumeKey, tokErr := resolveLaunchWindowToken(ctx, client, projectID, existing, input.LaunchKey)
 func TestLaunchPipeline_LTLookupagain_ADeniedReadIsReadAgain(t *testing.T) {
 	// non-parallel: captureAdminFactory mutates the package-global factory.
 	stateDir := t.TempDir()
@@ -219,16 +239,27 @@ func TestLaunchPipeline_LTLookupagain_ADeniedReadIsReadAgain(t *testing.T) {
 	if len(pipelineBlockers(state, topology.BuildIntegrationNone)) == 0 {
 		t.Error("a pipeline nobody could read is shown as nothing to do")
 	}
+	state.PipelineCheckedAt = time.Now()
+	if atom := pickPipelineAtomID(state, topology.BuildIntegrationNone); atom != "" {
+		t.Errorf("a pipeline nobody could read is explained as %s", atom)
+	}
 	captureAdminFactory(t, platform.NewMockProjectAdminClient().WithServices([]platform.ServiceStack{{ID: "svc-earlier", Name: "app"}}).
 		WithIntegrationStatus("svc-earlier", platform.IntegrationStatus{State: platform.IntegrationConfigured}))
-	if _, _, err := handleLaunchProduction(context.Background(), "source-project-id", pLP3MockClient(), nil, nil,
-		againWith("earlier-prod", "own-token"),
-		stateDir, pLP3ContainerRuntime(), pLP3SSHFrozen(), ""); err != nil {
-		t.Fatal(err)
-	}
-	got, err := readLaunchState(stateDir, state.LaunchID)
-	if err != nil || !got.PipelineConfigurations["app"].Configured {
-		t.Errorf("%+v, %v: want the pipeline read again with the right key", got.PipelineConfigurations, err)
+	newProject := againWith("earlier-prod", "own-token")
+	given := newProject
+	given.LaunchKey, given.ExistingProjectID, given.ExistingProdToken = "", "earlier-pid", "own-token"
+	for as, input := range map[string]WorkflowInput{"launchKey": newProject, "existingProdToken": given} {
+		if err := writeLaunchState(stateDir, state); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := handleLaunchProduction(context.Background(), "source-project-id", maskedSource{pLP3MockClient()}, nil, nil,
+			input, stateDir, pLP3ContainerRuntime(), pLP3SSHFrozen(), ""); err != nil {
+			t.Fatal(err)
+		}
+		got, err := readLaunchState(stateDir, state.LaunchID)
+		if err != nil || !got.PipelineConfigurations["app"].Configured {
+			t.Errorf("%s: %+v, %v: want the pipeline read again with the right key", as, got.PipelineConfigurations, err)
+		}
 	}
 }
 
@@ -300,8 +331,12 @@ func TestLaunchDelivery_LTMovedrepo_ThePersonSaysWhichDelivers(t *testing.T) {
 	if steps := strings.Join(release.NextSteps, " "); steps != question+" Release nothing before that." {
 		t.Errorf("the first release does not wait for the answer: %s", steps)
 	}
-	if renew := launchSecretRefreshCommand(stateDir, state); !strings.Contains(renew, "-R acme/earlier ") {
-		t.Errorf("renews the secret in another repository: %s", renew)
+	if !strings.Contains(question, ownProdPipeline(state).SecretName) || !strings.Contains(question, ownProdPipeline(state).WorkflowPath) {
+		t.Errorf("the question leaves out the names the other repository needs: %s", question)
+	}
+	renew := launchSecretRefreshCommand(stateDir, state)
+	if strings.Contains(renew, "-R acme/") || !strings.Contains(renew, "acme/earlier or "+ownerRepoOf(canonicalLaunchTestRemoteURL)) {
+		t.Errorf("renews the secret of a repository nobody said delivers: %s", renew)
 	}
 }
 

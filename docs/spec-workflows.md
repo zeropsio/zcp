@@ -1805,10 +1805,10 @@ Staging and deleting hold the service's token lock; a call that meets it held ch
 
 | The launch | Delivery | Renewing the token |
 |---|---|---|
-| Recorded by this zcp, alone or beside others, from this Zerops project or another | its own two names (LT-OWNDELIVERY) | that secret (LT-RENEWOWN), and the advice names every other production here that may have the same token (LT-RENEWALL) |
+| Recorded by this zcp, alone or beside others, from this Zerops project or another | its own two names (LT-OWNDELIVERY) | that secret (LT-RENEWOWN), and the advice names every other production, and every failed launch a retry would continue, that may have the same token (LT-RENEWALL) |
 | The same name launched again into another project | other names (LT-OWNNAMES) | that secret |
 | Recorded by an older zcp | the agent reads the repository's workflows for this production's service ids and keeps the one it finds (LT-OLDDELIVERY) | no secret name guessed; the answer says how to find it |
-| Its pair now pushes to another repository | the person says which repository delivers; no token goes to either before that (LT-MOVEDREPO) | the secret of the repository it was launched from |
+| Its pair now pushes to another repository | the person says which repository delivers; no token goes to either before that (LT-MOVEDREPO) | both repositories named, neither chosen: the person says which delivers (LT-MOVEDREPO) |
 | No repository on record | no actions block | a placeholder for the repository |
 
 **May a retire delete a service that holds launch tokens?** Decided in `poolRetireLaunches`, read by the guards and again right before the delete, under the token lock (PR-LAUNCHTOKEN, PR-LAUNCHSTARTED).
@@ -1821,7 +1821,7 @@ Staging and deleting hold the service's token lock; a call that meets it held ch
 | failed with a token that a retry uses | refused, named | stopped, named |
 | closed, reset, or only previewed | goes on | goes on |
 
-**Is this runtime's pipeline configured?** Decided by `pipelineConfigEntry.pending`. Configured and declined are final. Not configured, not found and a read that failed are read again by the next launch call that has a token, and a failed read says that it failed, never that there is nothing to do (LT-LOOKUPAGAIN).
+**Is this runtime's pipeline configured?** Decided by `pipelineConfigEntry.pending`. Configured and declined are final. Not configured, not found and a read that failed are read again by the next launch call that has a token, and a failed read says that it failed, never that there is nothing to do or that the pipeline is missing (LT-LOOKUPAGAIN).
 
 What this does not cover: a launch is known by its source project and production name, so two people who launch the same name from two working copies (a laptop and the container) share the launch and its staged token.
 

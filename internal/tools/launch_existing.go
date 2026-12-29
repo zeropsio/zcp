@@ -336,7 +336,8 @@ func executeExistingProjectMutation(
 			Result:            "failure",
 			ErrorMessage:      "stage launch token: " + stageErr.Error(),
 		})
-		state.Status, state.LastError = topology.LaunchStatusFailed, "staging the launch token was not confirmed"
+		state.Status = topology.LaunchStatusFailed
+		state.LastError = "staging the launch token for project " + input.ExistingProjectID + " was not confirmed"
 		_ = writeLaunchState(stateDir, state)
 		return launchFailedResponse(corpus, topology.BlockerCategoryOther,
 			"launch-token-stage-failed",

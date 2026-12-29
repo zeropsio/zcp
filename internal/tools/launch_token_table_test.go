@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -78,6 +79,10 @@ func TestLaunchStage_LTCutoff_TheResetFindsTheToken(t *testing.T) {
 				}()
 				if !hasStaged(t, client, "svc-app", key) {
 					t.Fatal("the case staged no token")
+				}
+				if state, err := readLaunchState(stateDir, generateLaunchID("source-project-id", "myapp-prod")); into == "a given project" && !dies &&
+					(err != nil || !strings.Contains(state.LastError, expectedExistingProjectID)) {
+					t.Errorf("%v: the record does not name the project to launch into again: %+v", err, state)
 				}
 				answer := resetTwice(t, stateDir, client, "source-project-id", "myapp-prod")
 				if hasStaged(t, client, "svc-app", key) {

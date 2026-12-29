@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
@@ -100,19 +101,27 @@ func ownerRepoOf(remote string) string {
 	return owner + "/" + repo
 }
 
-// movedRepository says that the pair now pushes to another repository than the
-// one state was launched from, "" when it does not. Only the person knows
-// which of the two may hold the production's token.
-func movedRepository(meta *workflow.ServiceMeta, state *launchState) string {
-	from, to := ownerRepoOf(state.SourceRepoURL), ownerRepoOf(meta.RemoteURL)
+// movedFrom are the repository state was launched from and the other one its
+// pair pushes to now, "" twice when they are the same. Only the person knows
+// which of the two delivers the production.
+func movedFrom(meta *workflow.ServiceMeta, state *launchState) (from, to string) {
+	from, to = ownerRepoOf(state.SourceRepoURL), ownerRepoOf(meta.RemoteURL)
 	if from == "" || strings.EqualFold(from, to) {
+		return "", ""
+	}
+	return from, cmp.Or(to, "no GitHub repository")
+}
+
+// movedRepository asks which repository delivers a production whose pair
+// moved, "" when it did not.
+func movedRepository(meta *workflow.ServiceMeta, state *launchState) string {
+	from, to := movedFrom(meta, state)
+	if from == "" {
 		return ""
 	}
-	if to == "" {
-		to = "no GitHub repository"
-	}
-	return fmt.Sprintf("%q was launched from %s, and its source pair now pushes to %s. Ask the person which repository delivers this production, and convey its token to neither before they answer. To deliver it from %s, point the pair back with git-push-setup and call the launch again. To deliver it from the other one, the person sets the repository secret there themselves.",
-		state.TargetProjectName, from, to, from)
+	pipeline := ownProdPipeline(state)
+	return fmt.Sprintf("%q was launched from %s, and its source pair now pushes to %s. Ask the person which repository delivers this production, and convey its token to neither before they answer. To deliver it from %s, point the pair back with git-push-setup and call the launch again. To deliver it from the other one, the person sets the repository secret %s there themselves, and a workflow at %s on its release branch deploys the production's services with it.",
+		state.TargetProjectName, from, to, from, pipeline.SecretName, pipeline.WorkflowPath)
 }
 
 // movedDelivery is movedRepository for a launch whose pair delivers through
@@ -158,7 +167,11 @@ func takenStep(state *launchState, pipeline prodPipeline) string {
 
 // restageWords is how a launch whose own token is not staged gets it back.
 func restageWords(state *launchState) string {
-	return fmt.Sprintf("repeat the launch call for productionProjectName=%q with its same inputs and launchKey=<this production's token, from the user>", state.TargetProjectName)
+	words := fmt.Sprintf("repeat the launch call for productionProjectName=%q with its same inputs and launchKey=<this production's token, from the user>", state.TargetProjectName)
+	if state.MintedTokenName != "" {
+		words += fmt.Sprintf(" (zcp made that token, so the user never saw it: they regenerate %q in the Zerops app, %s, and give the new value)", state.MintedTokenName, launchTokenDashboardURL)
+	}
+	return words
 }
 
 // finishProdCDBlock adds what holds for every pair's delivery block: the
