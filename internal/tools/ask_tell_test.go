@@ -4,6 +4,7 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"slices"
@@ -23,7 +24,7 @@ import (
 // witness: internal/tools/ask_tell.go | Held: found && now.AlreadySet && ask.AnsweredBy(now) → Held: found && now.AlreadySet && (true || ask.AnsweredBy(now))
 // witness: internal/tools/ask_tell.go | Held: found && now.AlreadySet && → Held: found &&
 // witness: internal/ops/vault_ask.go | _ = rewriteVaultAsk(stateDir, req, now) → _ = removeVaultAsk(stateDir, req)
-// witness: internal/tools/env_request.go | ops.MarkVaultAskAnswered(options.stateDir, req, recorded) → _ = ops.ForgetVaultAsk(options.stateDir, req)
+// witness: internal/tools/env_request.go | ops.MarkVaultAskAnswered(options.stateDir, req, recorded) → _ = ops.ReplaceVaultAsk(options.stateDir, req, recorded)
 // witness: internal/tools/ask_tell.go | if !there.Known() || there.NoService() { → if !there.Known() {
 // witness: internal/tools/ask_tell.go | if !there.Known() || there.NoService() { → if there.NoService() {
 // witness: internal/tools/ask_tell.go | Held: !there.Lacks(), → Held: there.Held(),
@@ -106,6 +107,7 @@ func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
 // witness: internal/ops/vault_ask.go | ask.AskedAt.Truncate(time.Millisecond).After(opened) → ask.AskedAt.After(opened)
 // witness: internal/tools/env_request.go | if declined { → if false {
 // witness: internal/tools/env_request.go | if done && (isHeld || ask.DeclinedAt.IsZero()) { → if done && (isHeld || ask.DeclinedAt.IsZero() || done) {
+// witness: internal/ops/vault_ask.go | || !now.DeclinedAt.Equal(ask.DeclinedAt)) { → ) {
 func TestAskDeclined_AskDeclined_ADeclinedValueIsAskedForAgainOnlyOnPurpose(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
@@ -144,6 +146,23 @@ func TestAskDeclined_AskDeclined_ADeclinedValueIsAskedForAgainOnlyOnPurpose(t *t
 	if _, err := AskDeclined(stateDir, AskedValue{Key: "K", Service: "../x"}, time.Now()); err == nil {
 		t.Error("a service that is a path was taken")
 	}
+	declines := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+	RegisterEnv(declines, duringEnvRead{platform.NewMock(), func() { _, _ = AskDeclined(stateDir, asked, time.Now()) }}, "proj-1", "", WithVaultAsks(stateDir))
+	callTool(t, declines, "zerops_env", map[string]any{"action": "delete", "project": true, "variables": []string{asked.Key}})
+	if ask, found, err := ops.ReadVaultAsk(stateDir, asked.request()); err != nil || !found || ask.DeclinedAt.IsZero() {
+		t.Errorf("declined while the agent's delete read the vault, the ask = %+v, %t, %v, want it declined", ask, found, err)
+	}
+}
+
+// duringEnvRead does what another process does while the project's variables are read.
+type duringEnvRead struct {
+	platform.Client
+	do func()
+}
+
+func (c duringEnvRead) GetProjectEnv(ctx context.Context, projectID string) ([]platform.ProjectEnvVar, error) {
+	c.do()
+	return c.Client.GetProjectEnv(ctx, projectID)
 }
 
 // witness: internal/tools/hq_recipe_inputs.go | if ask.DeclinedAt.IsZero() { → if true {

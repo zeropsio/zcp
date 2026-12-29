@@ -56,7 +56,7 @@ func TestVaultAsk_ASKDECLINED_AnAskMadeWhileAnOlderOneIsSettledStays(t *testing.
 			anew := ops.NewVaultAsk(req, time.Now())
 			asked := make(chan error, 1)
 			go func() {
-				err := ops.ForgetVaultAsk(stateDir, req)
+				err := ops.ReplaceVaultAsk(stateDir, req, old)
 				if err == nil {
 					_, _, err = ops.ClaimVaultAsk(stateDir, req, anew)
 				}

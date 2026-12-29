@@ -125,6 +125,8 @@ type previewWorld struct {
 	ended    time.Time
 	lines    []string
 	versions map[string]string
+	// unread is how many next reads of the state HQ does not answer.
+	unread int
 }
 
 // previewLife is one run of zcp in the world.
@@ -177,6 +179,10 @@ func (l *previewLife) say(line string) {
 func (w *previewWorld) read() hq.MateRead {
 	w.lock.Lock()
 	defer w.lock.Unlock()
+	if w.unread > 0 {
+		w.unread--
+		return hq.MateRead{Kind: hq.MateUnreadable, Cause: errOutsideLost}
+	}
 	return w.heard
 }
 
@@ -262,8 +268,14 @@ func (l *previewLife) Do(req *http.Request) (*http.Response, error) {
 		switch l.refusal {
 		case "unavailable":
 			return previewTestRefusal(http.StatusServiceUnavailable, hqUnavailableBody), nil
-		case "build_taken", takenBefore:
-			return l.take(req, true)
+		case "build_taken", takenBefore, takenUnread:
+			reply, err := l.take(req, true)
+			if l.refusal == takenUnread { // the read of the Take's ID, and the one its wake asks
+				l.lock.Lock()
+				l.unread = 2
+				l.lock.Unlock()
+			}
+			return reply, err
 		case "build_not_found":
 			return previewTestRefusal(http.StatusNotFound, `{"code":"build_not_found"}`), nil
 		case "revision_moved", "mate_gone":
@@ -304,6 +316,9 @@ func (l *previewLife) Do(req *http.Request) (*http.Response, error) {
 
 // takenBefore is build_taken for a Take an earlier run of zcp sent at an older main.
 const takenBefore = "build_taken before"
+
+// takenUnread is build_taken with HQ's state unanswered at the next two reads.
+const takenUnread = "build_taken unread"
 
 // take is HQ's one Take of a queued build; repeated is the second send of one HQ recorded.
 func (l *previewLife) take(req *http.Request, repeated bool) (*http.Response, error) {

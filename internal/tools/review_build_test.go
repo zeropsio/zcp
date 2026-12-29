@@ -736,7 +736,9 @@ func (h previewLabHQ) RunGit(ctx context.Context, dir string, env []string, stdi
 	return hq.ProcessGit{}.RunGit(ctx, dir, env, stdin, args)
 }
 
-// witness: internal/tools/review_build_take.go | if !maps.Equal(at, mains) { → if !maps.Equal(at, mains) && false {
+// witness: internal/tools/review_build_take.go | if mainsMoved(at, mains) { → if mainsMoved(at, mains) && false {
+// witness: internal/tools/review_build_take.go | if mainsMoved(work.mains, prepared.at) { → if mainsMoved(work.mains, prepared.at) && false {
+// witness: internal/tools/review_build_take.go | if now[repo] != main { → if now[repo] != main || len(now) != len(at) {
 func TestPreviewTake_RBNewMain_ThePartSetIsTheOneOfTheMainTheTakeNames(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHQ(t)
@@ -749,15 +751,13 @@ func TestPreviewTake_RBNewMain_ThePartSetIsTheOneOfTheMainTheTakeNames(t *testin
 	codeMain, before := mainOf("code"), mainOf("web")
 	fake.landOnMain("web", map[string]string{"zerops.yaml": calling})
 	after := mainOf("web")
-	app := labApp
+	app, born := labApp, strings.Repeat("a", 40)
 	build := hq.PreviewBuild{ID: "build-1", Number: 7, Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildQueued,
 		Repos: []hq.BuildRepo{{Repo: "code", Head: codeMain}}}
-	at := func(webMain string) hq.MateRead {
+	at := func(webMain string, more ...hq.MateRepo) hq.MateRead {
 		return hq.HeardMateRead(hq.MateFacts{AppID: &app, PreviewBuilds: []hq.PreviewBuild{build},
-			Repos: []hq.MateRepo{{Name: "code", MainHead: &codeMain}, {Name: "web", MainHead: &webMain}}})
+			Repos: append([]hq.MateRepo{{Name: "code", MainHead: &codeMain}, {Name: "web", MainHead: &webMain}}, more...)})
 	}
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
 	d := previewTestDeps(t)
 	takes := make(chan hq.PreviewBuildTake, 1)
 	d.rt.HQ, d.rt.OrgID = fake.link(t), labOrg
@@ -786,37 +786,68 @@ func TestPreviewTake_RBNewMain_ThePartSetIsTheOneOfTheMainTheTakeNames(t *testin
 			t.Fatal(err)
 		}
 	}
-	// The job reads the state for its part set, web merges, and the job reads
-	// it again for the Take.
-	mains := finishedMains(at(before))
-	var reads atomic.Int32
-	o := previewObserver{read: func() hq.MateRead {
-		if reads.Add(1) == 1 {
-			return at(before)
-		}
-		mains.finish(at(after))
-		return at(after)
-	}, mains: mains, deps: func(context.Context) (devGitDeps, bool) { return d, true },
-		log: func(line string) { t.Log(line) }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
-	changed := make(chan hq.MateRead, 1)
-	changed <- at(before)
-	ended := make(chan struct{})
-	go func() {
-		defer close(ended)
-		o.run(ctx, changed, nil, nil)
-	}()
-	var take hq.PreviewBuildTake
-	select {
-	case take = <-takes:
-	case <-time.After(time.Minute):
-		t.Error("zcp sent no Take")
-	}
-	cancel()
-	<-ended
-	want := []hq.PreviewPart{{Repo: "code", Part: "apistage", Setup: "api", Role: topology.PreviewChanged},
-		{Repo: "web", Part: "webstage", Setup: "web", Role: topology.PreviewCaller, Calls: []string{"apistage"}}}
-	if !reflect.DeepEqual(take.Parts, want) {
-		t.Errorf("web's new main calls apistage: the Take's part set %+v, want %+v", take.Parts, want)
+	alone := hq.PreviewPart{Repo: "code", Part: "apistage", Setup: "api", Role: topology.PreviewChanged}
+	called := []hq.PreviewPart{alone, {Repo: "web", Part: "webstage", Setup: "web", Role: topology.PreviewCaller, Calls: []string{"apistage"}}}
+	for _, tc := range []struct {
+		name string
+		// moves is the read of the state that first names now; the pass ends
+		// on it at the read after.
+		moves int32
+		now   hq.MateRead
+		// reads is the reads up to the Take: a job's part set and its Take
+		// read once each, and so does the observer after a job.
+		reads int32
+		want  []hq.PreviewPart
+	}{
+		{"web merges after the part set is read", 2, at(after), 5, called},
+		{"web merges before the part set is read", 1, at(after), 4, called},
+		{"a repository is made after the part set is read", 2, at(before, hq.MateRepo{Name: "worker", MainHead: &born}), 2, []hq.PreviewPart{alone}},
+	} {
+		func() {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			mains := finishedMains(at(before))
+			changed := make(chan hq.MateRead, 2)
+			changed <- at(before)
+			var reads atomic.Int32
+			late := make(chan struct{})
+			o := previewObserver{read: func() hq.MateRead {
+				n := reads.Add(1)
+				if n == tc.reads+1 && len(takes) == 0 {
+					close(late)
+				}
+				if n < tc.moves {
+					return at(before)
+				}
+				if n == tc.moves+1 {
+					mains.finish(tc.now)
+					changed <- tc.now
+				}
+				return tc.now
+			}, mains: mains, deps: func(context.Context) (devGitDeps, bool) { return d, true },
+				log: func(line string) { t.Log(line) }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
+			ended := make(chan struct{})
+			go func() {
+				defer close(ended)
+				o.run(ctx, changed, nil, nil)
+			}()
+			var take hq.PreviewBuildTake
+			select {
+			case take = <-takes:
+			case <-late:
+				t.Errorf("%s: zcp read past the Take's turn", tc.name)
+			case <-time.After(time.Minute):
+				t.Errorf("%s: zcp sent no Take", tc.name)
+			}
+			if got := reads.Load(); got != tc.reads {
+				t.Errorf("%s: the Take was sent on read %d, want %d", tc.name, got, tc.reads)
+			}
+			cancel()
+			<-ended
+			if !reflect.DeepEqual(take.Parts, tc.want) {
+				t.Errorf("%s: the Take's part set %+v, want %+v", tc.name, take.Parts, tc.want)
+			}
+		}()
 	}
 }
 
@@ -1231,6 +1262,7 @@ func TestPreviewTake_RBEmpty_StageLessAcceptCarriesSnapshot(t *testing.T) {
 // witness: internal/tools/review_build_take.go | if !slices.Equal(current.Repos, take.Repos) || len(take.Parts) == 0 { → if false {
 // witness: internal/tools/review_build_take.go | case platform.ClassOf(sent) == platform.ClassRefused: → case false:
 // witness: internal/tools/review_build_take.go | && woken && queued; → && woken && !queued;
+// witness: internal/tools/review_build_take.go | !owed && unanswered(unread) { → owed && unanswered(unread) {
 func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesHQsState(t *testing.T) {
 	t.Parallel()
 	const saysSpent = "Preview build build-1: HQ answered none of 9 Takes, so zcp sends the next one when HQ answers again: hq unavailable: hq /api/mate/preview-builds/build-1/take: no answer: unexpected EOF"
@@ -1260,6 +1292,7 @@ func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesHQsState(t *testing.T) {
 		{slices.Repeat([]outsideEnd{endRefused}, 9), "unavailable", time.Hour, "passed after 1h1m1s, sent 10, copies end", saysUnsent + "\n" + saysEnded},
 		{[]outsideEnd{endUnwritten, endRefused}, "unavailable", 0, "passed after 1m31s, sent 3, copies end", saysEnded},
 		{[]outsideEnd{endUnwritten, endRefused}, "build_taken", 0, "passed after 1m11s, sent 2, copies end", saysEnded},
+		{[]outsideEnd{endUnwritten, endRefused}, takenUnread, 0, "passed after 1m41s, sent 2, copies end", saysEnded},
 		{[]outsideEnd{endUnwritten, endRefused}, takenBefore, 0, "passed after 1m11s, sent 2, copies stay", unrecorded},
 		{[]outsideEnd{endUnwritten, endRefused}, "build_ended", 0, "stopped after 10s, sent 2, copies stay", ""},
 		{[]outsideEnd{endUnwritten, endRefused}, "main_moved", 0, "passed after 1m11s, sent 3, copies end", unrecorded + ": hq refused: 409 conflict (main_moved)\n" + saysEnded},
@@ -3810,17 +3843,19 @@ func TestPreviewWatch_RBRelink_ReturnClaimsQueuedBuildsOldestFirst(t *testing.T)
 	}
 }
 
-// witness: internal/tools/review_build_watch.go | if woke && job.state == jobToTake { → if !woke && job.state == jobToTake {
+// witness: internal/tools/review_build_watch.go | if (woke || taken) && job.state == jobToTake { → if taken && job.state == jobToTake {
+// witness: internal/tools/review_build_watch.go | if (woke || taken) && job.state == jobToTake { → if (woke || taken && !taken) && job.state == jobToTake {
 func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name                            string
-		failBeforeTake, overlap, hqBusy bool
+		name                                        string
+		failBeforeTake, overlap, hqBusy, tookBefore bool
 	}{
 		{name: "HQ's state read fails before Take", failBeforeTake: true},
 		{name: "HQ answers again before the unsent job exits", failBeforeTake: true, overlap: true},
 		{name: "HQ stops answering after a pre-write failure", hqBusy: true},
 		{name: "HQ refuses the Take"},
+		{name: "HQ shows an earlier run's Take before this one's", tookBefore: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -3841,6 +3876,9 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 				read := func() hq.MateRead {
 					mu.Lock()
 					reads++
+					if tc.tookBefore && reads == takeRead {
+						state = previewTestState(t, hqtest.Change(t, "state.previewBuild.building"))
+					}
 					n, answer := reads, state
 					mu.Unlock()
 					if tc.failBeforeTake && n == takeRead {
@@ -3856,8 +3894,12 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 				}
 				changed := make(chan hq.MateRead, 1)
 				took := false
+				var finished atomic.Bool
 				d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
 					switch req.URL.Path {
+					case "/api/mate/preview-builds/build-1/finish":
+						finished.Store(true)
+						return previewTestAnswer(recordedReceipt(t, "finish.passed")), nil
 					case "/api/mate/recipe/mate":
 						return previewTestAnswer(hqtest.Recipe(t, "tier.absent")), nil
 					case "/api/mate/preview-builds/build-1/take":
@@ -3891,6 +3933,13 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 				changed <- read()
 				go o.run(ctx, changed, nil, nil)
 				synctest.Wait()
+				if tc.tookBefore {
+					time.Sleep(time.Hour)
+					if !finished.Load() {
+						t.Error("the build HQ shows taken was not resumed")
+					}
+					return
+				}
 				if tc.hqBusy {
 					state.Down = true
 					changed <- read()

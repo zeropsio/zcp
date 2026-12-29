@@ -101,6 +101,9 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 		if prepared.at, err = queueMains(read); err != nil {
 			return previewPrepared{}, err
 		}
+		if mainsMoved(work.mains, prepared.at) {
+			return previewPrepared{}, errPreviewMainsMoved
+		}
 		all, unwired, err := previewAppParts(ctx, hqc, work.app, build, read, metas)
 		prepared.unwired = unwired
 		if err != nil {
@@ -502,8 +505,19 @@ func previewCandidateName(buildID, main, head string) string {
 }
 
 // errPreviewMainsMoved ends an attempt that sent no Take: a repository's main
-// is another than the one its part set was chosen on. The build starts anew.
-var errPreviewMainsMoved = errors.New("a repository's main moved since the part set was read, so the build starts anew")
+// is another than the one the build started on. The build starts anew.
+var errPreviewMainsMoved = errors.New("a repository's main moved since the build started, so it starts anew")
+
+// mainsMoved is whether a repository at names has another main in now. One
+// only now names is new: no part of it runs yet, and no pass is owed for it.
+func mainsMoved(at, now map[string]string) bool {
+	for repo, main := range at {
+		if now[repo] != main {
+			return true
+		}
+	}
+	return false
+}
 
 // The observer rereads the queue and each repository's main on each
 // permitted attempt; at is the mains take's part set was chosen on.
@@ -530,7 +544,7 @@ func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, t
 		if err != nil {
 			return hq.PreviewBuildReceipt{}, fmt.Errorf("confirm the Preview take: %w", err)
 		}
-		if !maps.Equal(at, mains) {
+		if mainsMoved(at, mains) {
 			return hq.PreviewBuildReceipt{}, errPreviewMainsMoved
 		}
 		take.Repos = repos
@@ -632,7 +646,17 @@ func previewTakeAgain(ctx context.Context, hqc hq.Client, work *previewWork, tak
 	owed, woken := true, false
 	for err == nil {
 		queued := false
-		if builds, unread := work.read().PreviewBuilds(); unread == nil {
+		read := work.read()
+		if unread := read.Err(); !owed && unanswered(unread) {
+			waited := work.waits.hqWait(ctx, unread)
+			if waited == nil {
+				continue
+			}
+			if !errors.Is(waited, errPreviewRetriesSpent) {
+				return none, fmt.Errorf("follow the unanswered Preview take: %w", waited)
+			}
+		}
+		if builds, unread := read.PreviewBuilds(); unread == nil {
 			current := previewBuildOn(builds, work.build.ID)
 			if current != nil && current.State == hq.PreviewBuildBuilding && current.TakeID != "" {
 				if !slices.Equal(current.Repos, take.Repos) || len(take.Parts) == 0 {
