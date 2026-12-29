@@ -3,6 +3,7 @@
 package tools
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -152,40 +153,56 @@ func TestCloseChange_HCCloseState_OnlyTheSameApplicationsDecisionSettlesTheClose
 	}
 }
 
-// witness: internal/tools/hq_change_description.go | lost, err := writeToHQ(ctx, func(ctx context.Context) (err error) { → lost, err := false, func(write func(context.Context) error) error { return write(ctx) }(func(ctx context.Context) (err error) {
+// witness: internal/tools/hq_change_description.go | if unheard && edit.Handover { → if false {
+// witness: internal/tools/hq_change_description.go | if change.Revision.State != hq.RevisionReady { → if false {
+// witness: internal/tools/hq_change_description.go | answer.Handover = &hq.Handover{Heads: edit.ExpectedHeads, At: held.UpdatedAt} → _ = held
 func TestDescribeChange_HCHandoverLost_EndsHandedOver(t *testing.T) {
 	t.Parallel()
-	for _, scope := range []string{"", hq.ScopeRepair} {
-		t.Run("scope "+scope, func(t *testing.T) {
+	for _, tc := range []struct {
+		name, scope, holds string
+		edits              int
+	}{
+		{name: "taken", holds: "draft.ready", edits: 1},
+		{name: "a taken repair", scope: hq.ScopeRepair, holds: "draft.accepting.building", edits: 1},
+		{name: "a taken repair whose build failed and kept the Accept", scope: hq.ScopeRepair, holds: "draft.failed", edits: 1},
+		{name: "not taken", edits: 2},
+		{name: "a repair not taken", scope: hq.ScopeRepair, edits: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			var rig *handoverRig
 			var tries atomic.Int32
-			rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
+			rig = newHandoverRig(t, func(*http.Request) (*http.Response, error) {
 				if tries.Add(1) == 1 {
+					if tc.holds != "" {
+						rig.open = withStanding(t, hqtest.Change(t, "edit.handover"), tc.holds)
+					}
 					return nil, errors.New("connection reset")
 				}
 				body := hqtest.Change(t, "edit.handover")
-				if scope != "" {
+				if tc.scope != "" {
 					body = withStanding(t, body, "draft.accepting.building")
 				}
 				return previewTestAnswer(body), nil
 			})
-			input := map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true}
-			if scope != "" {
-				input["handoverScope"] = scope
+			input := map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "A description", "handover": true}
+			if tc.scope != "" {
+				input["handoverScope"] = tc.scope
 				rig.d.rt.HQ.HTTP.(*stateAnswerHQ).set(strings.Replace(hqtest.DraftState("code"), `"previewBuild":null`, `"standing":`+hqtest.Standing(t, "draft.failed")+`,"acceptKept":true,"previewBuild":null`, 1))
 			}
 
 			body, failed := rig.call(t, input)
 
 			edits := rig.written()
-			if failed || !strings.Contains(body, "handed over at") || strings.Contains(body, "did not confirm") {
+			var answer changeDescriptionResult
+			if err := json.Unmarshal([]byte(body), &answer); err != nil || failed || answer.Handover == nil || strings.Contains(body, "did not confirm") {
 				t.Fatalf("handover whose answer was lost = %s, want it handed over", body)
 			}
-			if scope != "" && !strings.Contains(body, "HQ accepted it again in this handover") {
+			if tc.scope != "" && tc.holds != "draft.failed" && !strings.Contains(body, "HQ accepted it again in this handover") {
 				t.Errorf("repair = %s, want the kept Accept said pressed again", body)
 			}
-			if len(edits) != 2 || !reflect.DeepEqual(edits[0], edits[1]) || len(edits[0].ExpectedHeads) == 0 || !edits[0].Handover {
-				t.Errorf("HQ heard %+v, want the same handover twice", edits)
+			if len(edits) != tc.edits || !reflect.DeepEqual(edits[0], edits[len(edits)-1]) || len(edits[0].ExpectedHeads) == 0 || !edits[0].Handover {
+				t.Errorf("HQ heard %+v, want the same handover %d times", edits, tc.edits)
 			}
 			ledger, err := workflow.ListHQChanges(rig.d.stateDir)
 			if err != nil {
@@ -197,6 +214,87 @@ func TestDescribeChange_HCHandoverLost_EndsHandedOver(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// witness: internal/tools/hq_change_description.go | held, err := hqc.OpenChangeOnBranch(ctx, ref.Repo, branch) → held, err := hqc.OpenChangeOnBranch(ctx, ref.Repo, branch); err = nil
+// witness: internal/tools/draft_tier_repair.go | if err != nil && lost { → if err != nil && !lost {
+func TestHandBackLine_HCHandBackLost_ReadsTheChangeBeforeASecondHandover(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		unread int32
+		edits  int32
+		want   string
+	}{
+		{name: "taken", edits: 1, want: "nothing is yours to do"},
+		{name: "taken, the first read unanswered", unread: 1, edits: 1, want: "nothing is yours to do"},
+		{name: "the read never answered", unread: 1000, edits: 1, want: "is not known"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				var reads, edits atomic.Int32
+				var handed hq.ChangeEdit
+				old, merged := strings.Repeat("a", 40), strings.Repeat("b", 40)
+				hqc := previewTestHQ(t, func(r *http.Request) (*http.Response, error) {
+					if r.Method == http.MethodPatch {
+						edits.Add(1)
+						if err := json.NewDecoder(r.Body).Decode(&handed); err != nil {
+							return nil, err
+						}
+						return nil, io.ErrUnexpectedEOF
+					}
+					if reads.Add(1) <= tc.unread {
+						return previewTestRefusal(http.StatusBadGateway, ""), nil
+					}
+					head := handed.ExpectedHeads[hq.RecipeRepo]
+					data, err := json.Marshal(map[string]any{"change": hq.Change{Number: 1, Branch: "add-site", Body: *handed.Body,
+						Repos:    []hq.ChangeRepo{{Repo: hq.RecipeRepo, Head: &head}},
+						Revision: &hq.ChangeRevision{State: hq.RevisionReady, Heads: handed.ExpectedHeads}}})
+					return previewTestAnswer(string(data)), err
+				})
+				change := hq.MateChange{Number: 1, Branch: "add-site", Repos: []hq.ChangeRepo{{Repo: hq.RecipeRepo, Head: &old}}}
+
+				line := handBackLine(t.Context(), hqc, change, "Adds the site.", merged)
+
+				if !strings.Contains(line, tc.want) || edits.Load() != tc.edits {
+					t.Errorf("%d handovers, line %q; want %d and %q", edits.Load(), line, tc.edits, tc.want)
+				}
+			})
+		})
+	}
+}
+
+// witness: internal/tools/hq_change_description.go | return sameWords(*edit.Body, change.Body) && → return true &&
+func TestHandoverTaken_HCHandoverTaken_OnlyThisHandoverCounts(t *testing.T) {
+	t.Parallel()
+	head, other := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	words := "## What it does\n\nAdds the item count."
+	edit := hq.ChangeEdit{Body: &words, Handover: true, ExpectedHeads: map[string]string{"web": head}}
+	held := func(head string, accepted *string, body, state string) hq.Change {
+		c := hq.Change{Body: body, Repos: []hq.ChangeRepo{{Repo: "web", Head: &head, AcceptedHead: accepted}}}
+		if state != "" {
+			c.Revision = &hq.ChangeRevision{State: state}
+		} else {
+			c.AcceptedVersion = &hq.AcceptedVersion{}
+		}
+		return c
+	}
+	for name, tc := range map[string]struct {
+		change hq.Change
+		want   bool
+	}{
+		"handed over":                {held(head, nil, "Adds the item count.", hq.RevisionReady), true},
+		"accepted since":             {held(head, &head, "Adds the item count.", ""), true},
+		"a newer head":               {held(other, nil, "Adds the item count.", hq.RevisionReady), false},
+		"an older Accept":            {held(head, &other, "Adds the item count.", ""), false},
+		"working":                    {held(head, nil, "", "working"), false},
+		"handed over in other words": {held(head, nil, "Adds a list.", hq.RevisionReady), false},
+	} {
+		if got := handoverTaken(tc.change, edit); got != tc.want {
+			t.Errorf("%s: taken %t, want %t", name, got, tc.want)
+		}
 	}
 }
 

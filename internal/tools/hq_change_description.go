@@ -976,6 +976,7 @@ func handedOverAsk(ctx context.Context, hqc hq.Client, deps ops.LeaseDeps, state
 	if err != nil {
 		return nil, handoverSaid{}, err
 	}
+	ask.Branch = workcopy.branch
 	recipe := hq.BuildRepo{Repo: hq.RecipeRepo, Head: heads[hq.RecipeRepo]}
 	if row, err := state.Repo(hq.RecipeRepo); err == nil && row != nil && row.MainHead != nil {
 		recipe.Main = *row.MainHead
@@ -2064,11 +2065,11 @@ func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, r
 	}
 	edit := descriptionEdit(body, words.Title, ask)
 	edit.Try = words.Try
-	var answer hq.Change
-	lost, err := writeToHQ(ctx, func(ctx context.Context) (err error) {
-		answer, err = hqc.EditChange(ctx, ref.Number, edit)
-		return err
-	})
+	branch := ""
+	if ask != nil {
+		branch = ask.Branch
+	}
+	answer, lost, err := editAtHQ(ctx, hqc, ref, branch, edit)
 	if lost && err != nil && hqAnswered(err) {
 		return hq.Change{}, fmt.Errorf("%w: %w", errEditLost, err)
 	}
@@ -2079,12 +2080,76 @@ func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, r
 	return answer, nil
 }
 
+// editAtHQ writes edit onto ref, the change on branch, until HQ answers it;
+// lost is writeToHQ's. A handover said twice ends the Accept a failed build
+// kept, so after a try without an answer the change is read before the next:
+// one HQ holds as handed over is the answer. The heads stay the first try's.
+func editAtHQ(ctx context.Context, hqc hq.Client, ref changeRef, branch string, edit hq.ChangeEdit) (answer hq.Change, lost bool, err error) {
+	hqc = hqc.Once().Bounded(hqConnectBound, hqCallTimeout)
+	unheard := false
+	lost, err = writeToHQ(ctx, func(ctx context.Context) error {
+		if unheard && edit.Handover {
+			held, err := hqc.OpenChangeOnBranch(ctx, ref.Repo, branch)
+			if err != nil {
+				return err
+			}
+			if held != nil && held.Number == ref.Number && handoverTaken(*held, edit) {
+				answer = *held
+				answer.Handover = &hq.Handover{Heads: edit.ExpectedHeads, At: held.UpdatedAt}
+				return nil
+			}
+		}
+		var err error
+		answer, err = hqc.EditChange(ctx, ref.Number, edit)
+		unheard = unheard || err != nil && !hqNotConnected(err)
+		return err
+	})
+	return answer, lost, err
+}
+
+// handoverTaken reports whether HQ holds change as edit hands it over: its
+// heads described, or accepted since, with edit's words. HQ answers no parts,
+// so parts alone tell nothing.
+func handoverTaken(change hq.Change, edit hq.ChangeEdit) bool {
+	var try []hq.TryItem
+	switch {
+	case !maps.Equal(change.Heads(), edit.ExpectedHeads):
+		return false
+	case change.Revision != nil:
+		if change.Revision.State != hq.RevisionReady {
+			return false
+		}
+		try = change.Revision.Try
+	case change.AcceptedVersion == nil || slices.ContainsFunc(change.Repos, func(r hq.ChangeRepo) bool {
+		return r.Head != nil && (r.AcceptedHead == nil || *r.AcceptedHead != *r.Head)
+	}):
+		return false
+	default:
+		try = change.AcceptedVersion.Try
+	}
+	return sameWords(*edit.Body, change.Body) &&
+		(edit.Title == nil || *edit.Title == change.Title) &&
+		(edit.Try == nil || slices.Equal(*edit.Try, try)) &&
+		(edit.Combine == nil || slices.Equal(slices.Sorted(slices.Values(*edit.Combine)), change.Combines))
+}
+
+// sameWords reports whether HQ, holding held, took sent: HQ drops a leading
+// "What it does" heading from a description.
+func sameWords(sent, held string) bool {
+	sent, held = strings.TrimSpace(sent), strings.TrimSpace(held)
+	first, rest, _ := strings.Cut(sent, "\n")
+	return sent == held || strings.HasPrefix(first, "#") &&
+		strings.EqualFold(strings.Trim(first, "#: \t\r"), "what it does") && strings.TrimSpace(rest) == held
+}
+
 // handoverAsk is a handover's own members: the complete set of the change's
 // heads as the Mate's copies stand, and the parts the work changes as the
 // agent states them.
 type handoverAsk struct {
 	Heads map[string]string
-	Parts []hq.PartRef
+	// Branch is the change's branch.
+	Branch string
+	Parts  []hq.PartRef
 	// Handover hands the revision over; without it the words are a
 	// working note pinned to Heads.
 	Handover bool

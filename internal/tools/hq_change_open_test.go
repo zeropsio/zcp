@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -321,43 +320,41 @@ func TestLeaseTask_HCLateTask_ReusesTheKnownOpenChange(t *testing.T) {
 		{name: "HQ unavailable", state: openOnBranch, status: http.StatusServiceUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				stateDir, rt := openTaskState(t, openTaskRepo, "")
-				writeOpenTaskState(t, rt, tc.state)
-				deps := ops.LeaseDeps{StateDir: stateDir}
-				input := WorkflowInput{Service: "devpool-3", Title: "The work"}
-				doer := checkLogDoer(func(r *http.Request) (*http.Response, error) {
-					if tc.status == 0 {
-						return nil, errors.New("no change was open on the lease branch")
-					}
-					assertTaskOpenRequest(t, r, openTaskRepo, openTaskID)
-					if tc.status == http.StatusServiceUnavailable {
-						return taskOpenAnswer(tc.status, `{"code":"unavailable"}`), nil
-					}
-					return taskOpenAnswer(tc.status, reused), nil
-				})
-				answer, err := BindLeaseTask(t.Context(), stateDir, rt, doer, openTaskLeaseID, openTaskID)
-				if err != nil || answer.Task != openTaskID || answer.LeaseID != openTaskLeaseID {
-					t.Fatalf("tell = %+v, %v; want the persisted task", answer, err)
+			stateDir, rt := openTaskState(t, openTaskRepo, "")
+			writeOpenTaskState(t, rt, tc.state)
+			deps := ops.LeaseDeps{StateDir: stateDir}
+			input := WorkflowInput{Service: "devpool-3", Title: "The work"}
+			doer := checkLogDoer(func(r *http.Request) (*http.Response, error) {
+				if tc.status == 0 {
+					return nil, errors.New("no change was open on the lease branch")
 				}
-				if tc.status == http.StatusOK {
-					if answer.Opened == nil || *answer.Opened != (ops.LeaseTaskChange{Repo: openTaskRepo, Number: 7}) || answer.Error != "" {
-						t.Fatalf("tell = %+v; want change #7 in web", answer)
-					}
-				} else if answer.Opened != nil || (answer.Error != "") != (tc.status == http.StatusServiceUnavailable) {
-					t.Fatalf("tell = %+v; want only the task and any HQ error", answer)
-				}
+				assertTaskOpenRequest(t, r, openTaskRepo, openTaskID)
 				if tc.status == http.StatusServiceUnavailable {
-					recovered := checkLogDoer(func(r *http.Request) (*http.Response, error) {
-						assertTaskOpenRequest(t, r, openTaskRepo, openTaskID)
-						return taskOpenAnswer(http.StatusOK, reused), nil
-					})
-					res, _, err := handleOpenChange(t.Context(), recovered, deps, rt, serverWork{}, input)
-					if err != nil || res.IsError {
-						t.Fatalf("open after HQ recovered = %v, %v", res, err)
-					}
+					return taskOpenAnswer(tc.status, `{"code":"unavailable"}`), nil
 				}
+				return taskOpenAnswer(tc.status, reused), nil
 			})
+			answer, err := BindLeaseTask(t.Context(), stateDir, rt, doer, openTaskLeaseID, openTaskID)
+			if err != nil || answer.Task != openTaskID || answer.LeaseID != openTaskLeaseID {
+				t.Fatalf("tell = %+v, %v; want the persisted task", answer, err)
+			}
+			if tc.status == http.StatusOK {
+				if answer.Opened == nil || *answer.Opened != (ops.LeaseTaskChange{Repo: openTaskRepo, Number: 7}) || answer.Error != "" {
+					t.Fatalf("tell = %+v; want change #7 in web", answer)
+				}
+			} else if answer.Opened != nil || (answer.Error != "") != (tc.status == http.StatusServiceUnavailable) {
+				t.Fatalf("tell = %+v; want only the task and any HQ error", answer)
+			}
+			if tc.status == http.StatusServiceUnavailable {
+				recovered := checkLogDoer(func(r *http.Request) (*http.Response, error) {
+					assertTaskOpenRequest(t, r, openTaskRepo, openTaskID)
+					return taskOpenAnswer(http.StatusOK, reused), nil
+				})
+				res, _, err := handleOpenChange(t.Context(), recovered, deps, rt, serverWork{}, input)
+				if err != nil || res.IsError {
+					t.Fatalf("open after HQ recovered = %v, %v", res, err)
+				}
+			}
 		})
 	}
 }

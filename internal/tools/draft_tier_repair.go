@@ -350,7 +350,8 @@ func handedOverWords(ctx context.Context, hqc hq.Client, c hq.MateChange) (strin
 // Accepted version it is a repair: the person's kept Accept stands and builds
 // it again; a Draft has none to keep. The parts it states are none, which HQ reads as every part of each repository
 // the change touches: the statement the agent made is not HQ's to answer.
-// Where HQ refuses it, the agent hands the change over again.
+// Where HQ refuses it, the agent hands the change over again. An answer that
+// never came may be of a handover HQ took, so the agent reads standing first.
 func handBackLine(ctx context.Context, hqc hq.Client, c hq.MateChange, words, merged string) string {
 	heads := c.Heads()
 	heads[hq.RecipeRepo] = merged
@@ -358,7 +359,10 @@ func handBackLine(ctx context.Context, hqc hq.Client, c hq.MateChange, words, me
 	if c.Standing.Draft != nil {
 		scope, again = "", ""
 	}
-	_, err := hqc.Once().Bounded(hqConnectBound, hqCallTimeout).EditChange(ctx, c.Number, hq.ChangeEdit{Body: &words, ExpectedHeads: heads, Handover: true, Scope: scope})
+	_, lost, err := editAtHQ(ctx, hqc, changeRef{Repo: hq.RecipeRepo, Number: c.Number}, c.Branch, hq.ChangeEdit{Body: &words, ExpectedHeads: heads, Handover: true, Scope: scope})
+	if err != nil && lost {
+		return fmt.Sprintf(". The push ended %s's hand-over, and whether HQ took it again is not known (%v): read zerops_workflow action=\"status\" first, and only if it does not stand handed over, hand it over now with action=%q handover=true%s and its words unchanged", mateChangeName(c), err, actionDescribeChange, again)
+	}
 	if err != nil {
 		return fmt.Sprintf(". The push ended %s's hand-over, and zcp could not hand it over again (%v): hand it over again now with zerops_workflow action=%q handover=true%s and its words unchanged", mateChangeName(c), err, actionDescribeChange, again)
 	}

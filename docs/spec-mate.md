@@ -6896,13 +6896,15 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   forgets each one merged, closed or no longer listed and says it once (`landed`), so a describe
   naming no branch never refuses on a change merged since the last pass
   (`TestOpenChange_ForgetsTheChangesTheStateItReadNamesSettled`).
-  An open, description, close, first task link or recipe edit can succeed even when HQ returns 503.
+  An open, description, close or recipe edit can succeed even when HQ returns 503.
   If the answer is missing or unreadable, zcp retries the write immediately, after 5 s, then every 10 s.
   Each write has two minutes including the last attempt. A refusal ends the wait, except for 429.
   HQ reuses the change while it stays open on the branch. A recipe edit that joins code needs a handover.
   If no attempt connected, nothing opened. Otherwise an unconfirmed open has an unknown outcome.
   zcp uploads pictures before sending a description. Until every upload succeeds it sends no handover.
-  Each handover retry sends the same heads, words and picture references. HQ acknowledges the same handover again.
+  A repeated handover ends an Accept a failed build kept, so zcp reads the change on its branch before each retry.
+  Described or accepted at the same heads with the same words, HQ took the handover and it is not sent again.
+  Otherwise the retry sends the same heads, words and picture references. Without an answer to that read, zcp waits.
   If confirmation never arrives or HQ refuses a retry, the Mate checks standing before offering work again.
   If HQ answers a repeated close with `change_not_open`, zcp reads the Mate's state (§2.8) once.
   Only a closed or merged change in the original application confirms the outcome.
