@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -126,6 +127,59 @@ func unreadableRecordKeepsToken(t *testing.T) {
 	}
 	if stagedTokenValue(t, client, "svc-dev") == "" || !strings.Contains(getTextContent(t, result), "torn.json") {
 		t.Errorf("want the token kept and the record named: %s", getTextContent(t, result))
+	}
+}
+
+// LT-TOKENGONE: confirm and reset finish when the staging service is gone.
+// If the service list is unreadable, both refuse and keep the launch unchanged.
+// witness: internal/tools/launch_stage.go | pe.Code == platform.ErrServiceNotFound → pe.Code == platform.ErrNetworkError
+func TestLaunchStage_LTTokengone_OnlyAbsenceAllowsCleanup(t *testing.T) {
+	ends := launchEnds()
+	id := generateLaunchID("src-proj", "myapp-prod")
+	for _, end := range []string{"confirm", "reset"} {
+		for name, listErr := range map[string]error{
+			"service gone":      nil,
+			"list unreadable":   platform.NewPlatformError(platform.ErrNetworkError, "the platform did not answer", ""),
+			"list returned 404": &platform.PlatformError{Code: platform.ErrServiceNotFound, APICode: "projectNotFound"},
+		} {
+			t.Run(end+"/"+name, func(t *testing.T) {
+				dir := t.TempDir()
+				seedConfirmState(t, dir, topology.LaunchStatusLaunched, time.Time{})
+				before, err := readLaunchState(dir, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				client := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-other", Name: "other"}})
+				if listErr != nil {
+					client.WithError("ListServicesDirect", listErr)
+				}
+				result, err := ends[end](dir, client)
+				if err != nil {
+					t.Fatal(err)
+				}
+				after, readErr := readLaunchState(dir, id)
+				if listErr != nil {
+					if !result.IsError || readErr != nil || !reflect.DeepEqual(before, after) {
+						t.Errorf("want refusal and unchanged launch, got %s, %+v, %v", getTextContent(t, result), after, readErr)
+					}
+					return
+				}
+				if result.IsError {
+					t.Fatal(getTextContent(t, result))
+				}
+				if end == "reset" {
+					if !errors.Is(readErr, ErrLaunchStateMissing) {
+						t.Errorf("want the launch record removed, got %+v, %v", after, readErr)
+					}
+					return
+				}
+				body := getTextContent(t, result)
+				if readErr != nil || after.WindowClosedAt.IsZero() || !strings.Contains(body, `"status":"window-closed"`) ||
+					!strings.Contains(body, `"stagedSecretDeleted":false`) {
+					t.Errorf("want the window closed with the secret already absent, got %s, %+v, %v", body, after, readErr)
+				}
+			})
+		}
 	}
 }
 

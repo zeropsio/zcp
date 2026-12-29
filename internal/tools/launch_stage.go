@@ -108,8 +108,17 @@ func unstageLaunchToken(ctx context.Context, client platform.Client, stateDir st
 	if len(end.neededBy) > 0 {
 		return end, nil
 	}
-	svc, err := ops.LookupService(ctx, client, state.SourceProjectID, host)
+	// A failed list request can also return ErrServiceNotFound.
+	services, err := ops.ListProjectServicesDirect(ctx, client, state.SourceProjectID)
 	if err != nil {
+		return stagedTokenEnd{}, fmt.Errorf("locate push-source service %q: %w", host, err)
+	}
+	svc, err := ops.FindService(services, host)
+	if err != nil {
+		var pe *platform.PlatformError
+		if errors.As(err, &pe) && pe.Code == platform.ErrServiceNotFound {
+			return end, nil
+		}
 		return stagedTokenEnd{}, fmt.Errorf("locate push-source service %q: %w", host, err)
 	}
 	if end.deleted, err = ops.EnvDeleteServiceKeyIfPresent(ctx, client, svc.ID, ops.LaunchTokenEnvKey); err != nil {
@@ -170,10 +179,9 @@ func (s *launchState) needsStagedToken() bool {
 // pipeline resume, reset, confirm-production) uses when the call
 // carries no explicit launchKey. Reads the source project's env store
 // through the platform API (works in container AND local mode, and
-// even when the dev container is stopped — recovery paths need both),
-// returns "" when the stage location or the key is absent (never staged, or
-// service gone) and when the launch's window is closed: a token staged then
-// is another launch's.
+// even when the dev container is stopped — recovery paths need both).
+// If the launch records no host, the key is absent or the window is closed,
+// it returns "". If the recorded service is gone, it returns an error.
 //
 // The returned value is IN-REQUEST ONLY: callers hand it to the admin
 // client factory and drop it — never logged, persisted, or echoed
