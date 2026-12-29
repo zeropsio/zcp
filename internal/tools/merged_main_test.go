@@ -183,3 +183,38 @@ func TestPreviewFate_MRMergedKeep_AMergedChangesPreviewsAnswerUntilEveryMainRuns
 		})
 	}
 }
+
+// non-parallel: the wait reads the status file named by the process environment.
+// witness: internal/tools/hq_lease_completion.go | if err != nil || status.Runs == nil { → if err != nil { return time.Time{}, false }; if status.Runs == nil {
+func TestMergedMainWaits_MRMergedUnread_UnreadFactsKeepPreviewsUntilTheMergeDeadline(t *testing.T) {
+	merged := time.Date(2100, 1, 1, 12, 0, 0, 0, time.UTC)
+	change := &hq.MateChange{State: hq.ChangeMerged, UpdatedAt: merged.Format(time.RFC3339), Repos: []hq.ChangeRepo{{Repo: "app"}}}
+	known := hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "app"}}})
+	for _, tc := range []struct {
+		name   string
+		read   hq.MateRead
+		status *mate.Status
+	}{
+		{name: "before the first status write", read: known},
+		{name: "before runs are published", read: known, status: &mate.Status{}},
+		{name: "repository missing from the read", read: hq.HeardMateRead(hq.MateFacts{}), status: &mate.Status{Runs: &[]mate.Run{}}},
+		{name: "repository read failed", read: hq.MateRead{Kind: hq.MateUnreadable}, status: &mate.Status{Runs: &[]mate.Run{}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "status.json")
+			t.Setenv(mate.EnvStatusFile, path)
+			if tc.status != nil {
+				if err := mate.UpdateStatus(path, func(s *mate.Status) { s.Runs = tc.status.Runs }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			deadline := merged.Add(30 * time.Minute)
+			if until, wait := mergedMainWaits(tc.read, change, merged.Add(time.Minute)); !wait || !until.Equal(deadline) {
+				t.Errorf("wait = %t until %v, want true until %v", wait, until, deadline)
+			}
+			if _, wait := mergedMainWaits(tc.read, change, deadline); wait {
+				t.Error("still waiting at the merge deadline")
+			}
+		})
+	}
+}

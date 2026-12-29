@@ -3100,7 +3100,7 @@ A stage with no code yet is a run of the runs value only while its first version
 merge, what the change ran on keeps answering until main's preview runs it: the change's dev copies
 (`docs/spec-workflows.md` §8 DP-34) and its previews (MR-MERGEDKEEP), all together, stay while
 HQ's state names it merged less than 30 minutes ago and some repository of the change whose stage
-HQ names a commit has no main's preview running, or asleep, at that commit. No read of HQ's marks
+HQ names a commit has no main's preview running, or asleep, at that commit, or that cannot be read (MR-MERGEDUNREAD). No read of HQ's marks
 that moment, so each publish of the runs value, by any writer, that moves a main's preview hands
 the dev git observer and the preview pass their last read again (MR-MAINMOVED, MR-AGAIN), and so does one wake
 just past the earliest bound (MR-MERGEDBOUND), so a main that failed or never came frees them then.

@@ -57,17 +57,9 @@ func settledRelease(deps ops.LeaseDeps) leaseBranchRelease {
 // runs the repository) frees its copies once it passed.
 const mergedMainWait = 30 * time.Minute
 
-// mergedMainWaits is whether what a merged change ran on keeps answering
-// (DP-34): its copies' and previews' addresses answer the merged code until
-// main's preview runs it, so after a merge the person always has an address
-// to open. It waits while HQ's state names change merged less than
-// mergedMainWait ago (its updatedAt) and, for any repository of the change
-// whose stage HQ names a commit, the runs value names no main's preview of
-// it or one not running or asleep at that commit: the change's previews and
-// copies go together, so a web preview built against its API preview never
-// outlives it. Each wait asks for a wake at its bound (ops.WakeRunsReadersAt). A fact
-// unread, or a change not merged, waits for nothing: what ran it goes as at
-// any settlement.
+// A web preview may call the change's API preview, so all previews and copies
+// stay together until every main serves its stage commit (DP-34). If a read
+// fails, keep them until the next check or the original deadline.
 func mergedMainWaits(read hq.MateRead, change *hq.MateChange, now time.Time) (until time.Time, wait bool) {
 	if change == nil || change.State != hq.ChangeMerged {
 		return time.Time{}, false
@@ -80,14 +72,18 @@ func mergedMainWaits(read hq.MateRead, change *hq.MateChange, now time.Time) (un
 	if !now.Before(until) {
 		return time.Time{}, false
 	}
+	keep := func() (time.Time, bool) {
+		ops.WakeRunsReadersAt(until)
+		return until, true
+	}
 	status, err := mate.ReadStatus(mate.StatusFilePath())
 	if err != nil || status.Runs == nil {
-		return time.Time{}, false
+		return keep()
 	}
 	for _, repoOf := range change.Repos {
 		repo, err := read.Repo(repoOf.Repo)
 		if err != nil || repo == nil {
-			return time.Time{}, false
+			return keep()
 		}
 		stage := repo.Stage()
 		if stage == "" {
@@ -101,13 +97,11 @@ func mergedMainWaits(read hq.MateRead, change *hq.MateChange, now time.Time) (un
 			mains++
 			serving := run.State == mate.RunRunning || run.State == mate.RunAsleep
 			if !serving || run.Commit == nil || !sameCommitPrefix(*run.Commit, stage) {
-				ops.WakeRunsReadersAt(until)
-				return until, true
+				return keep()
 			}
 		}
 		if mains == 0 {
-			ops.WakeRunsReadersAt(until)
-			return until, true
+			return keep()
 		}
 	}
 	return time.Time{}, false
