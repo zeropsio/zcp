@@ -17,8 +17,9 @@ import (
 
 // DeleteInput is the input type for zerops_delete.
 type DeleteInput struct {
-	ServiceHostname string `json:"serviceHostname"   jsonschema:"Hostname of the service to delete."`
-	Consent         string `json:"consent,omitempty" jsonschema:"serviceHostname again, only once the person agreed to delete it by name."`
+	ConfirmDestructive *DestructiveAck `json:"confirmDestructive,omitempty" jsonschema:"Once the person agreed to lose the work a refusal named: its wouldDestroy.operation and .targets."`
+	ServiceHostname    string          `json:"serviceHostname"              jsonschema:"Hostname of the service to delete."`
+	Consent            string          `json:"consent,omitempty"            jsonschema:"serviceHostname again, only once the person agreed to delete it by name."`
 }
 
 // deleteResponse wraps the delete process with why its wait was cut short, so
@@ -37,7 +38,11 @@ type deleteResponse struct {
 // mounter, when non-nil, enables best-effort SSHFS unmount of the deleted service.
 // takenOut, when non-nil, says what production runs of a part main took out
 // of the app once a dev copy of it is deleted (TakenOutPart).
-func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, stateDir string, mounter ops.Mounter, rtInfo runtime.Info, takenOut TakenOutPart) {
+func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, stateDir string, mounter ops.Mounter, rtInfo runtime.Info, takenOut TakenOutPart, opts ...DeleteOption) {
+	var cfg deleteConfig
+	for _, opt := range opts {
+		opt(&cfg)
+	}
 	addFollowedTool(srv, &mcp.Tool{
 		Name: "zerops_delete",
 		Description: "Delete a service. This is destructive and permanent. " +
@@ -90,6 +95,31 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 			)), nil, nil
 		}
 
+		// Work only its containers hold is named first, and read again on the
+		// confirmed call: what was written since makes the marks another
+		// (docs/spec-workflows.md §8 DR-1).
+		var serviceID string
+		if cfg.copies != nil && input.ServiceHostname != "" {
+			services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
+			if err != nil {
+				return convertError(err), nil, nil
+			}
+			svc, err := ops.FindUserVisibleService(services, input.ServiceHostname)
+			if err != nil {
+				return convertError(err), nil, nil
+			}
+			serviceID = svc.ID
+			loss, err := deletedCopies(ctx, cfg.copies(), svc)
+			if err != nil {
+				return convertError(err), nil, nil
+			}
+			if len(loss.Loss.UnsavedWork) > 0 {
+				if err := ValidateDestructiveAck(input.ConfirmDestructive, loss); err != nil {
+					return convertError(err, WithWouldDestroy(&loss)), nil, nil
+				}
+			}
+		}
+
 		// What production runs of a part main took out is read while the
 		// pair's record and its stages still stand, and said once the
 		// delete is done.
@@ -115,7 +145,13 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 			}
 		}
 
-		proc, err := ops.Delete(ctx, client, projectID, input.ServiceHostname)
+		var proc *platform.Process
+		var err error
+		if serviceID != "" {
+			proc, err = ops.DeleteByID(ctx, client, serviceID)
+		} else {
+			proc, err = ops.Delete(ctx, client, projectID, input.ServiceHostname)
+		}
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}

@@ -159,7 +159,7 @@ func TestLeaseAdvice_LPUnforcedNext_TheAdvisedReleaseLosesNoLaterWork(t *testing
 	fx.deps.SSH = ssh
 	_, err := LeaseAcquire(t.Context(), fx.deps, testPoolHost, testRepo, "feature")
 	var pe *platform.PlatformError
-	if !errors.As(err, &pe) || !strings.Contains(pe.Suggestion, "lease=devpool-3 branch=feature") {
+	if !errors.As(err, &pe) || !strings.Contains(pe.Suggestion, "lease=devpool-3 branch=feature") || strings.Contains(pe.Suggestion, "force=true") {
 		t.Fatalf("err = %v, want the refusal naming the release", err)
 	}
 
@@ -174,7 +174,7 @@ func TestLeaseAdvice_LPUnforcedNext_TheAdvisedReleaseLosesNoLaterWork(t *testing
 		return nil, nil
 	})
 	before := len(fx.swarm.releases)
-	change, err := LeaseReleaseChange(t.Context(), fx.deps, "devpool-3", LeaseReleaseBy{Branch: "feature"}, strings.Contains(pe.Suggestion, "force=true"))
+	change, err := LeaseReleaseChange(t.Context(), fx.deps, "devpool-3", LeaseReleaseBy{Branch: "feature"}, LeaseDiscard{})
 	if err == nil || !strings.Contains(err.Error(), "app.go") || len(fx.swarm.releases) != before {
 		t.Errorf("the advised release = %+v, %v with releases %+v; want it refused naming app.go, the container kept", change.Leases, err, fx.swarm.releases)
 	}

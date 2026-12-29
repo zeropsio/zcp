@@ -1259,9 +1259,9 @@ func unreadLeaseRecord(stateDir, path string, err error) error {
 // mount and alias stanza (releaseLost), never read over ssh and never released
 // or deleted, since the orchestrator resets a free container whatever lease
 // the release carries; one the orchestrator does not answer about is refused,
-// forced or not, read from nothing and sent nothing. Unless force is set it
+// forced or not, read from nothing and sent nothing. It
 // then reads the container over ssh and refuses while it holds commits on no
-// remote branch or uncommitted/untracked files (DP-4); the refusal leaves the
+// remote branch or unsaved files unless discard names the work (DP-4). The refusal leaves the
 // mount, the record and the lease as they were. Every release resets the
 // container (processes end) — or, under the warm policy, removes it with its
 // lease when the pool already has its warm container, it runs an outdated
@@ -1276,13 +1276,12 @@ func unreadLeaseRecord(stateDir, path string, err error) error {
 // a release that then fails, the orchestrator still reserving the container,
 // hands it back with the lease still in (DP-26). A parked lease (DP-28) is
 // started first so the guard can read it, and a release refused after that
-// stops it again, so it stays parked; a forced one is released as it stands,
-// stopped.
+// stops it again, so it stays parked.
 //
 // A lease zcp released before is answered as released, with when and why. An
 // alias given out again since is released only for a caller by shows to mean
 // the lease it names now.
-func LeaseReleaseChange(ctx context.Context, d LeaseDeps, alias string, by LeaseReleaseBy, force bool) (LeaseChange, error) {
+func LeaseReleaseChange(ctx context.Context, d LeaseDeps, alias string, by LeaseReleaseBy, discard LeaseDiscard) (LeaseChange, error) {
 	if change, done := releasedAlready(d.StateDir, alias); done {
 		return change, nil
 	}
@@ -1293,13 +1292,14 @@ func LeaseReleaseChange(ctx context.Context, d LeaseDeps, alias string, by Lease
 	if rec.HolderID != "" {
 		return LeaseChange{}, mateHeldRefusal(alias)
 	}
-	if err := by.refuse(d.StateDir, rec, force); err != nil {
+	if err := by.refuse(d.StateDir, rec, discard.Asked); err != nil {
 		return LeaseChange{}, err
 	}
 	if err := wakeLeasePools(ctx, d, alias); err != nil {
 		return LeaseChange{}, err
 	}
-	return releaseSingleLease(ctx, d, rec, force, guardLeaseRelease, false)
+	change, _, err := releaseSingleLease(ctx, d, rec, discard, false)
+	return change, err
 }
 
 // LeaseReleaseCaller releases, through the unforced guard, the copy at
@@ -1318,7 +1318,7 @@ func LeaseReleaseCaller(ctx context.Context, d LeaseDeps, alias, acquiredAt stri
 	if err := wakeLeasePools(ctx, d, alias); err != nil {
 		return LeaseView{}, err
 	}
-	change, err := releaseSingleLease(ctx, d, rec, false, guardLeaseRelease, false)
+	change, _, err := releaseSingleLease(ctx, d, rec, LeaseDiscard{}, false)
 	if err != nil {
 		return LeaseView{}, err
 	}
@@ -1371,16 +1371,7 @@ func LeaseReleaseByID(ctx context.Context, d LeaseDeps, id string, confirm func(
 	if !found || !confirm(rec.targetInfo()) {
 		return LeaseChange{}, nil
 	}
-	var work []LeaseUnsavedWork
-	guard := func(ctx context.Context, d LeaseDeps, rec leaseRecord) (leaseGuardResult, error) {
-		result, w, err := inspectUnsavedWork(ctx, d, rec)
-		if err == nil && w.any() {
-			work = []LeaseUnsavedWork{unsavedWorkOf(ctx, d, rec.alias(), w)}
-			err = unsavedWorkRefusal(rec.alias(), w, IsHQRemote(rec.Repo, d.hqAddress()))
-		}
-		return result, err
-	}
-	change, err := releaseSingleLease(ctx, d, rec, false, guard, true)
+	change, work, err := releaseSingleLease(ctx, d, rec, LeaseDiscard{}, true)
 	if len(work) > 0 {
 		err = &LeaseUnsavedError{Cause: err, Leases: work}
 	}
@@ -1471,50 +1462,57 @@ func lockSingleRelease(ctx context.Context, d LeaseDeps, rec leaseRecord, groupL
 	return lockReleaseGroup(ctx, d, []leaseRecord{rec}, rec.releaseCall())
 }
 
-func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, force bool, check func(context.Context, LeaseDeps, leaseRecord) (leaseGuardResult, error), groupLocked bool) (LeaseChange, error) {
+func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, discard LeaseDiscard, groupLocked bool) (LeaseChange, []LeaseUnsavedWork, error) {
 	alias := rec.alias()
-	var err error
 	// Check before mutate (O3): a container that is no longer this lease's is
 	// neither read nor released, and one the orchestrator does not answer
 	// about is not touched, forced or not.
 	verdict := readLeaseOwnership(ctx, d, rec)
 	switch {
 	case verdict.own.lost():
-		return releaseLost(ctx, d, rec, verdict.why, groupLocked)
+		change, err := releaseLost(ctx, d, rec, verdict.why, groupLocked)
+		return change, nil, err
 	case verdict.own == leaseUnverified:
-		return LeaseChange{}, unverifiedLeaseRefusal(alias, "released", verdict)
+		return LeaseChange{}, nil, unverifiedLeaseRefusal(alias, "released", verdict)
 	}
 	var guard leaseGuardResult
-	var wake leaseWake
-	if !force {
-		// The guard reaches the container through its alias: put back a
-		// stanza another call or a redeploy lost before it runs.
-		restoreNote := d.Host.refreshAliases(ctx, d)
-		if wake, err = wakeParkedForGuard(ctx, d, rec, verdict); err != nil {
-			if why, ended := leaseEnded(err); ended {
-				// Another holder's container now, or none: never re-parked.
-				return releaseLost(ctx, d, rec, why, groupLocked)
-			}
-			return LeaseChange{}, reparkAfterRefusal(ctx, d, rec, wake, err)
-		}
-		if guard, err = check(ctx, d, rec); err != nil {
-			return LeaseChange{}, reparkAfterRefusal(ctx, d, rec, wake, err)
-		}
-		guard.note = joinNotes(restoreNote, wake.note(), guard.note)
-		guard.woken = wake.started
+	var restoreNote string
+	if d.SSH != nil {
+		restoreNote = d.Host.refreshAliases(ctx, d)
 	}
+	wake, err := wakeParkedForGuard(ctx, d, rec, verdict)
+	wakeFailed := err != nil
+	if wakeFailed {
+		if why, ended := leaseEnded(err); ended {
+			change, err := releaseLost(ctx, d, rec, why, groupLocked)
+			return change, nil, err
+		}
+		if err = discard.decide([]copyRead{{rec: rec, err: err}}, singleDiscardCall(rec), err); err != nil {
+			return LeaseChange{}, nil, reparkAfterRefusal(ctx, d, rec, wake, err)
+		}
+	} else {
+		var held []LeaseUnsavedWork
+		if guard, held, err = guardRelease(ctx, d, rec, discard); err != nil {
+			return LeaseChange{}, held, reparkAfterRefusal(ctx, d, rec, wake, err)
+		}
+	}
+	guard.note = joinNotes(restoreNote, wake.note(), guard.note)
+	guard.woken = wake.started
 	// The rewire, the release and the drop of the record run under the
 	// group's lock (lockLeaseGroup): a release of a sibling, or an acquire's
 	// rewire, computes its overlay before or after this one, never across it.
 	unlockGroup, err := lockSingleRelease(ctx, d, rec, groupLocked)
 	if err != nil {
-		return LeaseChange{}, reparkAfterRefusal(ctx, d, rec, wake, err)
+		return LeaseChange{}, nil, reparkAfterRefusal(ctx, d, rec, wake, err)
 	}
 	defer unlockGroup()
 	if callerCopyTaken(d.StateDir, rec) {
 		// The agent's copy now, maybe running for it since this release
 		// started it: never stopped again.
-		return LeaseChange{}, ErrCallerCopyTaken
+		return LeaseChange{}, nil, ErrCallerCopyTaken
+	}
+	if guard.lost == "" && releaseTargetChanged(d.StateDir, rec) {
+		return LeaseChange{}, nil, changedTargetRefusal(alias)
 	}
 	var siblings []leaseRecord
 	var rewired []LeaseRewire
@@ -1522,18 +1520,28 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, force
 		// Records that cannot be read refuse before anything is released: a
 		// sibling left wired to the container would reach its next holder.
 		if siblings, err = siblingRecords(d.StateDir, rec); err != nil {
-			return LeaseChange{}, reparkAfterRefusal(ctx, d, rec, wake, err)
+			return LeaseChange{}, nil, reparkAfterRefusal(ctx, d, rec, wake, err)
 		}
 		rewired = rewireLeases(ctx, d, siblings, map[string]bool{alias: true}, "without "+alias)
 	}
-	if !force && guard.lost == "" {
+	if wakeFailed {
+		verdict = readLeaseOwnership(ctx, d, rec)
+		switch {
+		case verdict.own.lost():
+			guard.lost = verdict.why
+		case verdict.own == leaseUnverified:
+			err := unverifiedLeaseRefusal(alias, "released", verdict)
+			return LeaseChange{}, nil, reparkAfterRefusal(ctx, d, rec, wake, handBackOverlay(ctx, d, rec, siblings, rewired, err))
+		}
+	}
+	if guard.lost == "" && (!wakeFailed || !parkedContainer(verdict.container)) {
 		// The guard read the container before the wait for the lock and the
 		// rewire, either of which can outlast work landing there (a
 		// conversation sharing the lease): it reads it again right before
 		// the reset (DP-4).
-		again, err := check(ctx, d, rec)
+		again, held, err := guardRelease(ctx, d, rec, discard)
 		if err != nil {
-			return LeaseChange{}, reparkAfterRefusal(ctx, d, rec, wake, handBackOverlay(ctx, d, rec, siblings, rewired, err))
+			return LeaseChange{}, held, reparkAfterRefusal(ctx, d, rec, wake, handBackOverlay(ctx, d, rec, siblings, rewired, err))
 		}
 		guard.lost, guard.note = again.lost, joinNotes(guard.note, again.note)
 	}
@@ -1541,9 +1549,9 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, force
 	release.canDrop = true
 	view, err := releaseGuarded(ctx, d, release, guard, parkedContainer(verdict.container))
 	if err != nil {
-		return LeaseChange{}, reparkAfterRefusal(ctx, d, rec, wake, handBackOverlay(ctx, d, rec, siblings, rewired, err))
+		return LeaseChange{}, nil, reparkAfterRefusal(ctx, d, rec, wake, handBackOverlay(ctx, d, rec, siblings, rewired, err))
 	}
-	return LeaseChange{Leases: []LeaseView{view}, Rewired: rewired}, nil
+	return LeaseChange{Leases: []LeaseView{view}, Rewired: rewired}, nil, nil
 }
 
 // releaseLost is the release of a lease whose container is no longer its own
@@ -1577,8 +1585,8 @@ func releaseLost(ctx context.Context, d LeaseDeps, rec leaseRecord, why string, 
 	return LeaseChange{Leases: []LeaseView{view}, Rewired: rewired}, nil
 }
 
-// releaseGuarded releases a lease whose guard passed (or was skipped by
-// force): unmount, release with a reset — or delete the container when it
+// releaseGuarded releases a lease whose guard passed. It runs the
+// unmount, release with a reset — or delete the container when it
 // cannot be reset (DP-15) — and drop the record and its alias stanza; a
 // container the guard could not reach and the orchestrator no longer gives
 // this lease is dropped as lost, released nothing (dropLostLease). The

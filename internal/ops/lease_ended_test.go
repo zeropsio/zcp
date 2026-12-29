@@ -25,7 +25,7 @@ func TestLeaseRelease_LPReleasedAgain_IsDone(t *testing.T) {
 	if _, err := LeaseAcquire(context.Background(), fx.deps, testPoolHost, testRepo, "feature"); err != nil {
 		t.Fatal(err)
 	}
-	first, err := LeaseReleaseChange(context.Background(), fx.deps, "devpool-3", LeaseReleaseBy{}, true)
+	first, err := LeaseReleaseChange(context.Background(), fx.deps, "devpool-3", LeaseReleaseBy{}, LeaseDiscard{Asked: true, Named: UnreadMark})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,13 +36,13 @@ func TestLeaseRelease_LPReleasedAgain_IsDone(t *testing.T) {
 		call func() (LeaseChange, error)
 	}{
 		{"by alias", func() (LeaseChange, error) {
-			return LeaseReleaseChange(context.Background(), fx.deps, "devpool-3", LeaseReleaseBy{}, false)
+			return LeaseReleaseChange(context.Background(), fx.deps, "devpool-3", LeaseReleaseBy{}, LeaseDiscard{})
 		}},
 		{"by branch", func() (LeaseChange, error) {
-			return LeaseReleaseGroupChange(context.Background(), fx.deps, "", "feature", false, nil)
+			return LeaseReleaseGroupChange(context.Background(), fx.deps, "", "feature", LeaseDiscard{}, nil)
 		}},
 		{"by branch and repository", func() (LeaseChange, error) {
-			return LeaseReleaseGroupChange(context.Background(), fx.deps, testRepo, "feature", false, nil)
+			return LeaseReleaseGroupChange(context.Background(), fx.deps, testRepo, "feature", LeaseDiscard{}, nil)
 		}},
 	}
 	for _, c := range calls {
@@ -66,7 +66,7 @@ func TestLeaseRelease_LPReleasedAgain_IsDone(t *testing.T) {
 			t.Errorf("%s of it = %v, want it told released, and how to take a copy again", name, err)
 		}
 	}
-	if _, err := LeaseReleaseChange(context.Background(), fx.deps, "devpool-9", LeaseReleaseBy{}, false); err == nil {
+	if _, err := LeaseReleaseChange(context.Background(), fx.deps, "devpool-9", LeaseReleaseBy{}, LeaseDiscard{}); err == nil {
 		t.Error("a release of an alias zcp never held answered done")
 	}
 
@@ -75,14 +75,14 @@ func TestLeaseRelease_LPReleasedAgain_IsDone(t *testing.T) {
 	if _, err := LeaseAcquire(context.Background(), fx.deps, testPoolHost, testRepo, "other"); err != nil {
 		t.Fatal(err)
 	}
-	change, err := LeaseReleaseGroupChange(context.Background(), fx.deps, "", "feature", false, nil)
+	change, err := LeaseReleaseGroupChange(context.Background(), fx.deps, "", "feature", LeaseDiscard{}, nil)
 	if err != nil || len(change.Leases) != 0 || len(change.Ended) != 1 || !strings.Contains(change.Ended[0], "its build passed; the alias is another lease's now") {
 		t.Errorf("with the alias another lease's: %+v, %v, want no lease answered and its end named", change, err)
 	}
-	if _, err := LeaseReleaseChange(context.Background(), fx.deps, "devpool-3", LeaseReleaseBy{Branch: "other"}, true); err != nil {
+	if _, err := LeaseReleaseChange(context.Background(), fx.deps, "devpool-3", LeaseReleaseBy{Branch: "other"}, LeaseDiscard{Asked: true, Named: UnreadMark}); err != nil {
 		t.Fatal(err)
 	}
-	change, err = LeaseReleaseGroupChange(context.Background(), fx.deps, "", "feature", false, nil)
+	change, err = LeaseReleaseGroupChange(context.Background(), fx.deps, "", "feature", LeaseDiscard{}, nil)
 	if err != nil || len(change.Leases) != 1 || !strings.Contains(change.Leases[0].Note, "its build passed") {
 		t.Errorf("after another lease ended under the alias: %+v, %v, want the branch's own end", change, err)
 	}

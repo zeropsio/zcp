@@ -594,8 +594,12 @@ func (s *Server) registerTools() map[string]tools.Finisher {
 	// Lowering a pool's maxContainers deletes its highest-numbered containers,
 	// leases included: scale reads the pool's orchestrator first
 	// (docs/spec-workflows.md §8 PS-7).
+	swarm := ops.NewSwarmFactory(httpc.Within(ops.LeaseCallTimeout))
+	copies := func() ops.LeaseDeps {
+		return tools.LeaseDepsFor(s.client, projectID, stateDir, swarm, s.mounter, s.sshDeployer, s.rtInfo)
+	}
 	tools.RegisterScale(s.server, s.client, projectID, s.rtInfo, recipeSteer,
-		tools.WithPoolOrchestratorsForScale(stateDir, ops.NewSwarmFactory(httpc.Within(ops.LeaseCallTimeout))))
+		tools.WithPoolOrchestratorsForScale(stateDir, swarm), tools.WithScaledCopies(copies))
 	// A Mate puts its organization's AI key in the Shared vault for an app
 	// (zerops_env action=ai-key, docs/spec-mate.md §5.8): Mate-gated like every
 	// Mate effect (§2.0), its key asked of HQ under the project key. A Mate's
@@ -615,10 +619,11 @@ func (s *Server) registerTools() map[string]tools.Finisher {
 	// (docs/spec-workflows.md §8 PS-11..PS-14). A call outwaits one 30 s
 	// operation long-poll.
 	boxFactory := ops.NewBoxFactory(httpc.Within(ops.BoxCallTimeout))
-	tools.RegisterImportSteered(s.server, s.client, projectID, wfEngine, stateDir, recipeProbe, s.rtInfo, recipeSteer, tools.WithBoxSetup(boxFactory))
+	tools.RegisterImportSteered(s.server, s.client, projectID, wfEngine, stateDir, recipeProbe, s.rtInfo, recipeSteer,
+		tools.WithBoxSetup(boxFactory), tools.WithReplacedCopies(copies))
 	tools.RegisterBox(s.server, s.client, projectID, boxFactory)
 	tools.RegisterDelete(s.server, s.client, projectID, stateDir, s.mounter, s.rtInfo,
-		tools.NewTakenOutPart(s.client, httpClient, s.rtInfo, stateDir))
+		tools.NewTakenOutPart(s.client, httpClient, s.rtInfo, stateDir), tools.WithDeletedCopies(copies))
 	tools.RegisterSubdomain(s.server, s.client, httpClient, projectID, stateDir, s.rtInfo)
 	tools.RegisterMount(s.server, s.client, projectID, s.mounter, s.rtInfo, stateDir, wfEngine, recipeProbe,
 		tools.WithPoolOrchestratorsForMount(ops.NewSwarmFactory(httpc.Within(ops.LeaseCallTimeout))))

@@ -715,8 +715,8 @@ func TestLeaseRelease_Force_Resets(t *testing.T) {
 	if len(hf.swarm.releases) != 1 || hf.swarm.releases[0] != (fakeRelease{id: "c-abc", lease: testLease, reset: true}) {
 		t.Errorf("releases = %+v, want one with reset=true", hf.swarm.releases)
 	}
-	if cmds := ssh.commands(); len(cmds) != 0 {
-		t.Errorf("force still read the container: %v", cmds)
+	if cmds := ssh.commands(); len(cmds) == 0 {
+		t.Error("force skipped the work check")
 	}
 }
 

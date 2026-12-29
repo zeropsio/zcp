@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -94,7 +95,8 @@ type scaleRefusal struct {
 		Operation string   `json:"operation"`
 		Targets   []string `json:"targets"`
 		Loss      struct {
-			Containers []string `json:"containers"`
+			Containers  []string `json:"containers"`
+			UnsavedWork []string `json:"unsavedWork"`
 		} `json:"wouldDestroy"`
 		Diagnoses []struct {
 			Hostname string `json:"hostname"`
@@ -136,8 +138,8 @@ func TestScaleTool_PoolLoweringOverALease_NeedsConfirmDestructive(t *testing.T) 
 		t.Fatalf("refusal = %+v, want %s with wouldDestroy", r, platform.ErrDiagnosisRequired)
 	}
 	wd := r.WouldDestroy
-	if wd.Operation != "pool-shrink" || strings.Join(wd.Targets, ",") != "devpool-5" || strings.Join(wd.Loss.Containers, ",") != "devpool-5" {
-		t.Errorf("wouldDestroy = %+v, want operation pool-shrink, target devpool-5, container devpool-5", wd)
+	if wd.Operation != "pool-shrink" || strings.Join(wd.Targets, ",") != "devpool-5@unread" || strings.Join(wd.Loss.Containers, ",") != "devpool-5" {
+		t.Errorf("wouldDestroy = %+v, want operation pool-shrink, target devpool-5 as unread, container devpool-5", wd)
 	}
 	if len(wd.Diagnoses) != 1 || wd.Diagnoses[0].Hostname != "devpool-5" || !strings.Contains(wd.Diagnoses[0].Cause, "your lease, branch feat-x") {
 		t.Errorf("diagnoses = %+v, want devpool-5 as your lease on feat-x", wd.Diagnoses)
@@ -145,7 +147,7 @@ func TestScaleTool_PoolLoweringOverALease_NeedsConfirmDestructive(t *testing.T) 
 	if wd.Retry == nil || wd.Retry.Tool != "zerops_scale" || wd.Retry.Args["maxContainers"] != float64(4) || wd.Retry.Args["confirmDestructive"] == nil {
 		t.Errorf("retryCall = %+v, want the same zerops_scale call with confirmDestructive", wd.Retry)
 	}
-	for _, want := range []string{"zerops_lease action=release lease=devpool-5", "maxContainers 5", `confirmDestructive={"operation":"pool-shrink","acknowledgedTargets":["devpool-5"]}`, "/var/www"} {
+	for _, want := range []string{"zerops_lease action=release lease=devpool-5", "maxContainers 5", `confirmDestructive={"operation":"pool-shrink","acknowledgedTargets":["devpool-5@unread"]}`, "/var/www"} {
 		if !strings.Contains(r.Suggestion, want) {
 			t.Errorf("suggestion %q lacks %q", r.Suggestion, want)
 		}
@@ -164,7 +166,7 @@ func TestScaleTool_PoolLoweringOverALease_NeedsConfirmDestructive(t *testing.T) 
 	}
 
 	acked := map[string]any{"serviceHostname": "devpool", "maxContainers": 4,
-		"confirmDestructive": map[string]any{"operation": "pool-shrink", "acknowledgedTargets": []string{"devpool-5"}}}
+		"confirmDestructive": map[string]any{"operation": "pool-shrink", "acknowledgedTargets": []string{"devpool-5@unread"}}}
 	res := callTool(t, srv, "zerops_scale", acked)
 	text := getTextContent(t, res)
 	if res.IsError {
@@ -227,5 +229,37 @@ func TestScaleTool_PoolLoweringUnchecked_NeedsConfirmDestructive(t *testing.T) {
 	// A raise deletes nothing: no orchestrator read, no acknowledgment.
 	if res := callTool(t, srv, "zerops_scale", map[string]any{"serviceHostname": "devpool", "maxContainers": 8}); res.IsError {
 		t.Errorf("a raise was refused: %s", getTextContent(t, res))
+	}
+}
+
+// LR-SHRINKWORK: a lowering names the work of the leased copies it deletes and
+// goes only for that work.
+// witness: internal/tools/scale.go | d.addCopies(ops.ReadCopies(ctx, deps, leased)) → d.Targets = append(d.Targets, leased...)
+func TestScaleTool_LRShrinkWork_OnlyTheNamedWorkGoes(t *testing.T) {
+	t.Parallel()
+	deps := acquireCLIDeps(t, &fakeOrchestrator{})
+	if _, err := ops.LeaseAcquireGroupChange(t.Context(), deps, []string{"devpool"}, leaseTestRepo, "feature"); err != nil {
+		t.Fatal(err)
+	}
+	work := &workSSH{file: "notes.txt"}
+	deps.SSH = work.ssh()
+	read := func() DiagnosedDestruction {
+		plan := ops.PoolShrink{Pool: "devpool", Deletes: []ops.PoolShrinkContainer{
+			{Alias: "devpool-4"}, {Alias: "devpool-3", Leased: true, Yours: true},
+		}}
+		return poolShrinkDestruction(t.Context(), deps, plan, ScaleInput{})
+	}
+	loss := read()
+	ack := DestructiveAck{Operation: loss.Operation, AcknowledgedTargets: loss.Targets}
+	if len(loss.Loss.UnsavedWork) != 1 || !strings.Contains(loss.Loss.UnsavedWork[0], "notes.txt") || !slices.Equal(loss.Loss.Containers, []string{"devpool-4", "devpool-3"}) || ValidateDestructiveAck(&ack, read()) != nil {
+		t.Fatalf("want only the leased copy's work and a usable mark, got %+v", loss)
+	}
+	work.saved = "saved again"
+	if ValidateDestructiveAck(&ack, read()) == nil {
+		t.Error("a confirmation for notes.txt still permits a shrink once it was saved again")
+	}
+	work.file = ""
+	if clean := read(); !slices.Equal(clean.Targets, []string{"devpool-3"}) || len(clean.Loss.UnsavedWork) != 0 {
+		t.Errorf("a copy that holds nothing = %+v, want its bare name", clean)
 	}
 }

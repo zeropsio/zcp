@@ -23,9 +23,14 @@ type DiagnosedDestruction struct {
 	//                       env vars, SSHFS mounts).
 	//   "pool-retire"     — the pool migration deletes a part's old dev
 	//                       service, by the id it read, after its bundle.
+	//   "delete-pool", "delete-dev" — zerops_delete of a pool whose copies, or
+	//                       of a dev service that, hold unsaved work.
+	//   "pool-shrink"     — lowering a pool's maxContainers over a lease.
 	// Future: "env-set", "env-delete", "generate-dotenv".
 	Operation string `json:"operation"`
-	// Targets are the service hostnames whose state would be erased.
+	// Targets are the service hostnames or copy aliases whose state would be
+	// erased; one with unsaved work carries its mark, <name>@<mark>
+	// (deletedCopies).
 	// Set comparison against confirmDestructive.AcknowledgedTargets.
 	Targets []string `json:"targets"`
 	// Loss describes what categories of state vanish. Categories are
@@ -98,8 +103,9 @@ type DestructionLoss struct {
 	// ServiceIDs are the ids ServiceStacks are deleted by, read directly —
 	// never resolved from a hostname through the lagging search (pool-retire).
 	ServiceIDs []string `json:"serviceIds,omitempty"`
-	// UnsavedWork names the work on a service its origin lacks, whose only
-	// copy afterwards is the bundle the op writes first (pool-retire).
+	// UnsavedWork names the work on a service or a copy that its origin
+	// lacks: gone with it, or for pool-retire kept in the bundle it writes
+	// first.
 	UnsavedWork []string `json:"unsavedWork,omitempty"`
 	// NotKept names what no copy keeps (pool-retire: .env files, the
 	// service's own URLs, ignored files, git config and hooks).
@@ -152,10 +158,19 @@ func ValidateDestructiveAck(ack *DestructiveAck, expected DiagnosedDestruction) 
 		return platform.NewPlatformError(
 			platform.ErrDiagnosisRequired,
 			fmt.Sprintf("confirmDestructive.acknowledgedTargets %v does not match expected %v", sortedCopy(ack.AcknowledgedTargets), sortedCopy(expected.Targets)),
-			"Acknowledge every target on the wouldDestroy.targets list, no extras.",
+			mismatchSuggestion(expected),
 		)
 	}
 	return nil
+}
+
+// mismatchSuggestion: targets of unsaved work carry its mark, so a mismatch
+// may be work written after the person agreed, and they have to hear of it.
+func mismatchSuggestion(expected DiagnosedDestruction) string {
+	if expected.Operation != poolRetireOperation && len(expected.Loss.UnsavedWork) > 0 {
+		return "What is there may have changed since the last answer. " + workSuggestion(expected)
+	}
+	return "Acknowledge every target on the wouldDestroy.targets list, no extras."
 }
 
 // targetSetsEqual returns true when a and b contain the same hostnames
@@ -222,6 +237,16 @@ func suggestionForFirstCallRefusal(expected DiagnosedDestruction) string {
 		return poolShrinkSuggestion(expected)
 	case poolRetireOperation:
 		return poolRetireSuggestion(expected)
+	case deletePoolOperation, deleteDevOperation:
+		return workSuggestion(expected)
+	case importOverrideOperation:
+		if len(expected.Loss.UnsavedWork) > 0 {
+			text := workSuggestion(expected)
+			if expected.Then != "" {
+				text = "Read zerops_events for a service that failed: " + expected.Then + ". " + text
+			}
+			return text
+		}
 	}
 	if expected.Retry == nil {
 		// A failed-*/stuck-building target (R2): no ready-made re-import —
@@ -282,6 +307,7 @@ func poolShrinkSuggestion(expected DiagnosedDestruction) string {
 	for _, d := range expected.Diagnoses {
 		parts = append(parts, d.Hostname+" ("+d.Cause+")")
 	}
+	parts = append(parts, expected.Loss.UnsavedWork...)
 	ack, err := json.Marshal(struct {
 		Operation           string   `json:"operation"`
 		AcknowledgedTargets []string `json:"acknowledgedTargets"`
@@ -293,6 +319,9 @@ func poolShrinkSuggestion(expected DiagnosedDestruction) string {
 		strings.Join(parts, ", ") + ". "
 	if expected.Then != "" {
 		text += expected.Then + ". "
+	}
+	if len(expected.Loss.UnsavedWork) > 0 {
+		text += "Tell the person what would be lost. "
 	}
 	return text + "To lower it anyway, re-send the same call with confirmDestructive=" + string(ack) + "."
 }

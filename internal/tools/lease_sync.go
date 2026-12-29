@@ -48,9 +48,9 @@ func leaseSyncInputRefusal(input LeaseInput) error {
 		return platform.NewPlatformError(platform.ErrInvalidParameter,
 			"sync takes lease only: its branch and the branch's other leases are the lease's own", "Pass only the alias of the lease you committed in as lease")
 	}
-	if f := input.Force.Ptr(); f != nil && *f {
+	if f := input.Force.Ptr(); input.Discard != "" || f != nil && *f {
 		return platform.NewPlatformError(platform.ErrInvalidParameter,
-			"sync never forces: it pushes plainly and only fast-forwards", "Drop force; a lease sync leaves as it was is named in the result with why and what to do")
+			"sync never forces: it pushes plainly and only fast-forwards", "Omit force and discard. If sync skips a lease, the result explains why and what to do")
 	}
 	return nil
 }

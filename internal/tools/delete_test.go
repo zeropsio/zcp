@@ -530,3 +530,99 @@ func TestDeleteTool_RemovesTheServicesHQState(t *testing.T) {
 		t.Errorf("another service's HQ state is gone: %v", err)
 	}
 }
+
+// workSSH is a container holding one new file: "" none, saved what the file
+// contains, down a container ssh does not reach.
+type workSSH struct {
+	file, saved string
+	down        bool
+}
+
+func (s *workSSH) ssh() *leaseStubSSH {
+	return &leaseStubSSH{fn: func(command string) ([]byte, error) {
+		answer := ""
+		switch {
+		case s.down:
+			return nil, errors.New("ssh unavailable")
+		case strings.Contains(command, "echo repository"):
+			answer = "repository\n"
+		case strings.Contains(command, "zcp-census") && s.file == "":
+			answer = poolMigrateCleanCensus()
+		case strings.Contains(command, "zcp-census"):
+			answer = poolMigrateCensusFor("main", "origin", "main", "", "TS ? "+s.file)
+		case strings.Contains(command, "hash-object"):
+			answer = s.saved
+		case strings.Contains(command, "status --porcelain") && s.file != "":
+			answer = "?? " + s.file + "\n"
+		case strings.Contains(command, "rev-list --count"):
+			answer = "0\n"
+		}
+		return []byte(answer), nil
+	}}
+}
+
+// LR-DELETEWORK: the person's consent to a service by name is no consent to
+// lose work nobody named to them, and naming it covers that work alone.
+// witness: internal/tools/delete.go | if err := ValidateDestructiveAck(input.ConfirmDestructive, loss); err != nil { → if err := ValidateDestructiveAck(input.ConfirmDestructive, loss); false {
+func TestDeleteTool_LRDeleteWork_ConsentAloneCannotDiscardWork(t *testing.T) {
+	t.Parallel()
+	for _, host := range []string{"devpool", "dev"} {
+		for _, state := range []string{"work", "clean", "unread"} {
+			t.Run(host+"/"+state, func(t *testing.T) {
+				t.Parallel()
+				deps := acquireCLIDeps(t, &fakeOrchestrator{})
+				mock := deps.Client.(*platform.Mock)
+				mock.WithProcess(&platform.Process{ID: "proc-delete-svc-pool", ActionName: "delete", Status: "FINISHED"})
+				target, operation := host, "delete-dev"
+				if host == "devpool" {
+					target, operation = "devpool-3", "delete-pool"
+					if _, err := ops.LeaseAcquireGroupChange(t.Context(), deps, []string{host}, leaseTestRepo, "feature"); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					mock.WithServices([]platform.ServiceStack{poolMigrateRuntime(host, "svc-pool")})
+					if err := workflow.WriteServiceMeta(deps.StateDir, &workflow.ServiceMeta{Hostname: host, Mode: topology.PlanModeDev}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				work := &workSSH{file: "notes.txt"}
+				switch state {
+				case "clean":
+					work.file = ""
+				case "unread":
+					work.down = true
+				}
+				deps.SSH = work.ssh()
+				srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+				RegisterDelete(srv, mock, deps.ProjectID, deps.StateDir, nil, runtime.Info{}, nil, WithDeletedCopies(func() ops.LeaseDeps { return deps }))
+				args := map[string]any{"serviceHostname": host, "consent": host}
+				if state != "clean" {
+					refusal := func(want string) string {
+						t.Helper()
+						r := parseScaleRefusal(t, callTool(t, srv, "zerops_delete", args))
+						wd := r.WouldDestroy
+						if r.Code != platform.ErrDiagnosisRequired || wd == nil || wd.Operation != operation || len(wd.Targets) != 1 || !strings.HasPrefix(wd.Targets[0], target+"@") || !slices.Equal(wd.Loss.Containers, []string{target}) || !strings.Contains(strings.Join(wd.Loss.UnsavedWork, " "), want) || !strings.Contains(r.Suggestion, wd.Targets[0]) {
+							t.Fatalf("delete refusal = %+v, want %s and its mark", wd, want)
+						}
+						args["confirmDestructive"] = map[string]any{"operation": operation, "acknowledgedTargets": wd.Targets}
+						return wd.Targets[0]
+					}
+					if state == "unread" {
+						refusal("could not read")
+					} else {
+						named := refusal("notes.txt")
+						work.file = "later.txt"
+						later := refusal("later.txt")
+						work.saved = "saved again"
+						if again := refusal("later.txt"); named == later || later == again {
+							t.Fatalf("one mark covers two states of the work: %s, %s, %s", named, later, again)
+						}
+					}
+				}
+				if res := callTool(t, srv, "zerops_delete", args); res.IsError {
+					t.Fatalf("delete failed: %s", getTextContent(t, res))
+				}
+			})
+		}
+	}
+}

@@ -19,8 +19,11 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 func TestImport_OverrideOnFailedRequiresAck(t *testing.T) {
@@ -407,11 +410,18 @@ func TestImport_OverrideOnFailedBuild_GitNoContainer_CarriesRetry(t *testing.T) 
 // running database and a service that never started.
 func overrideFixture(t *testing.T) (*mcp.Server, *platform.Mock) {
 	t.Helper()
+	mock := overrideMock()
+	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+	RegisterImport(srv, mock, "proj-1", testEngine(t), "", nil, runtime.Info{})
+	return srv, mock
+}
+
+func overrideMock() *platform.Mock {
 	service := func(id, name, typ, status string) platform.ServiceStack {
 		return platform.ServiceStack{ID: id, Name: name, Status: platform.ReadServiceStatus(status),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: typ}}
 	}
-	mock := platform.NewMock().
+	return platform.NewMock().
 		WithServices([]platform.ServiceStack{
 			service("s1", "api", "nodejs@22", "ACTIVE"),
 			service("s2", "db", "postgresql:single@16", "ACTIVE"),
@@ -422,9 +432,6 @@ func overrideFixture(t *testing.T) (*mcp.Server, *platform.Mock) {
 			{ID: "s1", Name: "api", Processes: []platform.Process{{ID: "p-1", ActionName: "serviceStackImport", Status: "RUNNING"}}},
 		}}).
 		WithProcess(&platform.Process{ID: "p-1", Status: platform.ProcessStatusFinished})
-	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterImport(srv, mock, "proj-1", testEngine(t), "", nil, runtime.Info{})
-	return srv, mock
 }
 
 const (
@@ -861,6 +868,55 @@ func TestImport_OverrideSteersTheGroupRecipe(t *testing.T) {
 			_ = json.Unmarshal([]byte(getTextContent(t, result)), &parsed)
 			if !slices.Equal(parsed.GroupRecipe, tt.want) {
 				t.Errorf("groupRecipe = %q (asked %v), want %q", parsed.GroupRecipe, asked, tt.want)
+			}
+		})
+	}
+}
+
+// IM-OVERRIDEWORK: an import that replaces a dev service names the work only
+// its container holds, whoever asks for the override, and replaces it only for
+// that work; the person's consent to the name still comes on top.
+// witness: internal/tools/import.go | held, err := deletedCopies(ctx, copies(), &svc) → held, err := DiagnosedDestruction{}, error(nil)
+func TestImportOverride_IMOverrideWork_OnlyTheNamedWorkGoes(t *testing.T) {
+	t.Parallel()
+	for name, args := range map[string]map[string]any{
+		"by the call":  {"content": "services:\n" + ovrAPI, "override": true},
+		"by the entry": {"content": "services:\n" + ovrAPI + "    override: true\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			mock, dir := overrideMock(), t.TempDir()
+			if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{Hostname: "api", Mode: topology.PlanModeDev}); err != nil {
+				t.Fatal(err)
+			}
+			work := &workSSH{file: "notes.txt"}
+			deps := ops.LeaseDeps{Client: mock, ProjectID: "proj-1", StateDir: dir, SSH: work.ssh()}
+			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+			RegisterImport(srv, mock, "proj-1", testEngine(t), "", nil, runtime.Info{}, WithReplacedCopies(func() ops.LeaseDeps { return deps }))
+			args["consent"] = []string{"api"}
+			refused := func() []string {
+				t.Helper()
+				r := parseScaleRefusal(t, callTool(t, srv, "zerops_import", args))
+				wd := r.WouldDestroy
+				if r.Code != platform.ErrDiagnosisRequired || wd == nil || wd.Operation != "import-override" || len(wd.Targets) != 1 || !strings.HasPrefix(wd.Targets[0], "api@") ||
+					!strings.Contains(r.Suggestion, "notes.txt") || !strings.Contains(r.Suggestion, wd.Targets[0]) || mock.CapturedImportYAML != "" {
+					t.Fatalf("import = %+v, want it refused naming the work and its mark", r)
+				}
+				args["confirmDestructive"] = map[string]any{"operation": wd.Operation, "acknowledgedTargets": wd.Targets}
+				return wd.Targets
+			}
+			first := refused()
+			work.saved = "saved again"
+			if second := refused(); slices.Equal(first, second) {
+				t.Fatalf("the mark %v covers a file saved again", first)
+			}
+			delete(args, "consent")
+			if r := parseScaleRefusal(t, callTool(t, srv, "zerops_import", args)); r.Code != platform.ErrConsentRequired {
+				t.Errorf("the work confirmed without the person's consent = %+v, want consent asked", r)
+			}
+			args["consent"] = []string{"api"}
+			if res := callTool(t, srv, "zerops_import", args); res.IsError || mock.CapturedImportYAML == "" {
+				t.Fatalf("the confirmed import = %s", getTextContent(t, res))
 			}
 		})
 	}

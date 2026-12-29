@@ -128,7 +128,7 @@ func TestPreviewTake_LRAccept_APassedAcceptReleasesTheChangesDevCopies(t *testin
 }
 
 // non-parallel: a release publishes through the process environment.
-// witness: internal/tools/hq_lease_completion.go | 	return ops.LeaseReleaseGroupAccepted(ctx, deps, repo, branch, confirm) → 	return ops.LeaseReleaseGroupChange(ctx, deps, repo, branch, true, nil)
+// witness: internal/ops/lease_group.go | refusal = members[0].refusal(d) → refusal = members[0].err
 // witness: internal/tools/hq_lease_completion.go | stay while they hold what stands nowhere else, also once → stay until
 func TestPreviewTake_LRAcceptUnsaved_UnsavedWorkKeepsItsCopy(t *testing.T) {
 	for _, tc := range onlyHereWork {
@@ -477,7 +477,7 @@ func TestPreviewTake_LRAcceptObserverRead_TheObserversReadNamesTheBranchItReleas
 func TestPreviewTake_LREndNamed_AnAcceptedCopyReleasedAgainSaysWhy(t *testing.T) {
 	dir, deps := acceptCopies(t, nil, nil)
 	acceptTakeRigIn(t, hq.PreviewBuildAccept, dir, deps)
-	change, err := ops.LeaseReleaseChange(t.Context(), deps, "webpool-1", ops.LeaseReleaseBy{}, false)
+	change, err := ops.LeaseReleaseChange(t.Context(), deps, "webpool-1", ops.LeaseReleaseBy{}, ops.LeaseDiscard{})
 	if err != nil || len(change.Leases) != 1 || !strings.Contains(change.Leases[0].Note, "zcp released it when the person accepted #") {
 		t.Fatalf("a release after the Accept = %+v, %v, want it done, with the Accept named", change, err)
 	}

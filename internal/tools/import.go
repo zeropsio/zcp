@@ -166,7 +166,7 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 				return convertError(err), nil, nil
 			}
 		}
-		if blocked, gateErr := gateOverride(ctx, client, projectID, input, filePath, overridden); gateErr != nil {
+		if blocked, gateErr := gateOverride(ctx, client, projectID, input, filePath, overridden, cfg.copies); gateErr != nil {
 			return convertError(gateErr, WithRecoveryStatus()), nil, nil
 		} else if blocked != nil {
 			return blocked, nil, nil
@@ -274,7 +274,9 @@ func refuseGitBuildInAMate(rt runtime.Info, input ImportInput) *mcp.CallToolResu
 // ops.ComputeRecoveryState. A service with a version that is or was active is
 // replaced only with the person's consent to that name, whatever its status
 // reads now. One that failed or never started needs the diagnosis
-// acknowledged first. PrepareImport leaves out services that hold data.
+// acknowledged first. Work only the containers of a pool or a dev service hold
+// is named with its mark and acknowledged in the same confirmation, also for a
+// service that runs. PrepareImport leaves out services that hold data.
 //
 // blocked is the refusal, nil when the import may go on.
 func gateOverride(
@@ -284,13 +286,30 @@ func gateOverride(
 	input ImportInput,
 	filePath string,
 	overridden []platform.ServiceStack,
+	copies func() ops.LeaseDeps,
 ) (blocked *mcp.CallToolResult, err error) {
 	var unasked []platform.ServiceStack
-	var failedTargets []string
+	var failedTargets, targets []string
+	var loss DestructionLoss
 	var diagnoses []TargetDiagnosis
 	allRetrySafe := true
 	var firstFailedState ops.RecoveryState
 	for _, svc := range overridden {
+		target := svc.Name
+		if copies != nil {
+			held, err := deletedCopies(ctx, copies(), &svc)
+			if err != nil {
+				return nil, err
+			}
+			if len(held.Loss.UnsavedWork) > 0 {
+				targets = append(targets, held.Targets...)
+				loss.Containers = append(loss.Containers, held.Loss.Containers...)
+				loss.UnsavedWork = append(loss.UnsavedWork, held.Loss.UnsavedWork...)
+				if held.Operation == deleteDevOperation {
+					target = "" // named above, with its mark
+				}
+			}
+		}
 		state, stateErr := ops.ComputeRecoveryState(ctx, client, nil, projectID, svc.Name, svc.Status)
 		if stateErr != nil {
 			return nil, stateErr
@@ -310,6 +329,9 @@ func gateOverride(
 			unasked = append(unasked, svc)
 		}
 		failedTargets = append(failedTargets, svc.Name)
+		if target != "" {
+			targets = append(targets, target)
+		}
 		if len(failedTargets) == 1 {
 			firstFailedState = state
 		}
@@ -333,25 +355,41 @@ func gateOverride(
 		}
 		return convertError(overrideConsentRequired(unasked, input.Consent))
 	}
-	if len(failedTargets) == 0 {
+	if len(targets) == 0 {
 		return askThePerson(), nil
 	}
 
+	loss.ServiceStacks = failedTargets
 	expected := DiagnosedDestruction{
 		Operation: importOverrideOperation,
-		Targets:   failedTargets,
-		Loss: DestructionLoss{
-			ServiceStacks: failedTargets,
-		},
+		Targets:   targets,
+		Loss:      loss,
 		Diagnoses: diagnoses,
 	}
-	if allRetrySafe {
+	var recovery []ErrorOption
+	if len(failedTargets) > 0 {
+		// Failed import targets never started a process — their diagnosis
+		// is the build/process failure timeline in zerops_events, not the
+		// (structurally empty) runtime log stream (B7). The old pointer at
+		// zerops_logs sent the agent into a 30-byte dead end.
+		recovery = append(recovery, WithRecovery(&RecoveryHint{
+			Tool:   "zerops_events",
+			Action: "fetch",
+			Args: map[string]string{
+				"serviceHostname": failedTargets[0],
+			},
+		}))
+	}
+	switch {
+	case len(failedTargets) == 0:
+		expected.Retry = buildImportRetryCall(input, filePath, targets, nil)
+	case allRetrySafe:
 		// R2 (amended): the ready-made re-import retry is emitted for
 		// fresh-misconfigured targets (no code/history exists to lose) AND
 		// for failed-build/stuck-building on a git-provisioned target with
 		// no container (nothing deployed is lost either — no version was
 		// ever activated; the platform has no in-place git rebuild route).
-		expected.Retry = buildImportRetryCall(input, filePath, failedTargets, diagnoses)
+		expected.Retry = buildImportRetryCall(input, filePath, targets, diagnoses)
 		// Fresh-misconfigured carries no Then — the retry alone recovers,
 		// nothing to fix first. The git-no-container failed-build/stuck-
 		// building shape DOES: ComputeRecoveryState's Then names the
@@ -359,7 +397,7 @@ func gateOverride(
 		if firstFailedState.Shape != topology.RecoveryFreshMisconfigured {
 			expected.Then = firstFailedState.Then
 		}
-	} else {
+	default:
 		// R2: every other failed-*/stuck-building shape reads-first via
 		// zerops_events, then the corrective ComputeRecoveryState already
 		// derived (Then) — the never-gated appVersion redeploy for a
@@ -372,20 +410,7 @@ func gateOverride(
 	}
 
 	if validateErr := ValidateDestructiveAck(input.ConfirmDestructive, expected); validateErr != nil {
-		return convertError(validateErr,
-			WithWouldDestroy(&expected),
-			// Failed import targets never started a process — their diagnosis
-			// is the build/process failure timeline in zerops_events, not the
-			// (structurally empty) runtime log stream (B7). The old pointer at
-			// zerops_logs sent the agent into a 30-byte dead end.
-			WithRecovery(&RecoveryHint{
-				Tool:   "zerops_events",
-				Action: "fetch",
-				Args: map[string]string{
-					"serviceHostname": failedTargets[0],
-				},
-			}),
-		), nil
+		return convertError(validateErr, append(recovery, WithWouldDestroy(&expected))...), nil
 	}
 	return askThePerson(), nil
 }

@@ -116,7 +116,7 @@ func TestLeaseRelease_ComparesWithOriginBeforeCountingCommitsUnpushed(t *testing
 		if !strings.Contains(pe.Message, "could not compare") || strings.Contains(pe.Message, "would lose") {
 			t.Errorf("message %q: want it could not compare, not that releasing would lose work", pe.Message)
 		}
-		for _, want := range []string{"project key", "zcp git <alias>", "zerops_lease action=release lease=devpool-3 force=true"} {
+		for _, want := range []string{"project key", "zcp git <alias>", "force=true discard="} {
 			if !strings.Contains(pe.Suggestion, want) {
 				t.Errorf("suggestion %q lacks %q", pe.Suggestion, want)
 			}
@@ -124,7 +124,7 @@ func TestLeaseRelease_ComparesWithOriginBeforeCountingCommitsUnpushed(t *testing
 		if strings.Contains(pe.Suggestion, "Acquire again") {
 			t.Errorf("suggestion %q says to acquire again", pe.Suggestion)
 		}
-		if !strings.Contains(pe.Suggestion, "without force") || !strings.Contains(pe.Suggestion, "once the person agreed to lose") {
+		if !strings.Contains(pe.Suggestion, "without force") || !strings.Contains(pe.Suggestion, "Only if they agree to lose") {
 			t.Errorf("suggestion %q: want force only for an agreed loss", pe.Suggestion)
 		}
 	})
@@ -228,7 +228,7 @@ func TestLeaseRelease_LPGuardUnread_CachedZeroCannotReplaceOrigin(t *testing.T) 
 	}
 }
 
-// witness: internal/ops/lease_checkout.go | when = "Once the person agreed to lose it" → when = "Once you know origin has them"
+// witness: internal/ops/lease_checkout.go | message += "; it also holds work that releasing would lose: " + local.describe() → message += "; it also holds work"
 func TestLeaseRelease_LPGuardStash_AFailedComparisonNamesTheStashToo(t *testing.T) {
 	t.Parallel()
 	hf, ssh := unsavedFixture(t, "@@ stash stash@{0}: WIP on feature\n", 0)
@@ -244,12 +244,26 @@ func TestLeaseRelease_LPGuardStash_AFailedComparisonNamesTheStashToo(t *testing.
 	if !strings.Contains(pe.Message, "git stash") || !strings.Contains(pe.Suggestion, "git stash apply") {
 		t.Errorf("refusal %q / %q does not name the stash", pe.Message, pe.Suggestion)
 	}
-	if strings.Contains(pe.Suggestion, "Once you know origin has them") || !strings.Contains(pe.Suggestion, "Once the person agreed to lose it") {
+	if strings.Contains(pe.Suggestion, "Once you know origin has them") || !strings.Contains(pe.Suggestion, "Only if they agree to lose it") {
 		t.Errorf("suggestion %q lets force discard the stash once origin has the commits", pe.Suggestion)
+	}
+	if !strings.Contains(pe.Message, "WIP on feature") {
+		t.Errorf("missing stash name in %q", pe.Message)
+	}
+	ssh.setHandler(func(host, command string) ([]byte, error) {
+		if strings.Contains(command, "rev-list --count") {
+			return nil, errors.New("cannot count commits")
+		}
+		return clean(host, command)
+	})
+	_, err = LeaseReleaseChange(t.Context(), hf.deps, "devpool-3", LeaseReleaseBy{}, LeaseDiscard{Asked: true})
+	pe = assertRefusedAndKept(t, hf, err)
+	if !strings.Contains(pe.Message, "WIP on feature") || refusedMark(err) == "" {
+		t.Errorf("a partial read omitted the stash or mark: %v", err)
 	}
 }
 
-// witness: internal/ops/lease.go | if guard, err = check(ctx, d, rec); err != nil { → if guard, _, err = inspectLeaseRelease(ctx, d, rec); err != nil {
+// witness: internal/ops/lease.go | if guard, held, err = guardRelease(ctx, d, rec, discard); err != nil { → if guard, held, err = guardRelease(ctx, d, rec, discard); false {
 func TestLeaseRelease_LPGuardFirst_ARefusalForCommitsRewiresNoSibling(t *testing.T) {
 	t.Parallel()
 	rf := newRewireFixture(t)

@@ -103,7 +103,7 @@ func runLeaseCmd(args []string, stdout io.Writer, resolve func(context.Context) 
 	}
 	for _, a := range args[1:] {
 		if name := strings.TrimLeft(strings.SplitN(a, "=", 2)[0], "-"); strings.HasPrefix(a, "-") && name == "force" && !acquire {
-			return fail("zcp lease release never forces: a lease holding unsaved work keeps its branch, and only the agent's zerops_lease action=release force=true, once the person agreed, discards it. " + usage)
+			return fail("zcp lease release never forces: a lease holding unsaved work keeps its branch, and only the agent's zerops_lease action=release force=true discard=<mark>, once the person agreed, discards it. " + usage)
 		}
 	}
 	fs := flag.NewFlagSet("lease "+args[0], flag.ContinueOnError)

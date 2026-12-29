@@ -27,7 +27,7 @@ func twoLeaseSessions(t *testing.T) (one, other *mcp.Server, reach func(srv *mcp
 	factory := func(_, token string) ops.SwarmAPI { return platform.NewSwarmClient(hs.URL, token, hs.Client()) }
 	session := func() *mcp.Server {
 		srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-		registerLeaseTool(t, srv, mock, "proj-1", stateDir, factory, nil, nil, runtime.Info{})
+		registerLeaseTool(t, srv, mock, "proj-1", stateDir, factory, nil, &guardSSH{}, runtime.Info{})
 		return srv
 	}
 	reach = func(srv *mcp.Server) {
@@ -45,7 +45,7 @@ func leaseCall(t *testing.T, srv *mcp.Server, args map[string]any) (string, bool
 
 // LR-REUSEDALIAS: an alias the pool gave out again releases only for the
 // session that took the lease it names now, or for a call naming its branch.
-// witness: internal/ops/lease.go | if err := by.refuse(d.StateDir, rec, force); err != nil { → if err := by.refuse(d.StateDir, rec, force); false {
+// witness: internal/ops/lease.go | if err := by.refuse(d.StateDir, rec, discard.Asked); err != nil { → if err := by.refuse(d.StateDir, rec, discard.Asked); false {
 // witness: internal/ops/lease_ended.go | if by.AcquiredAt != "" { → if false {
 // witness: internal/ops/lease_ended.go | if by.Branch == branch { → if by.Branch != "" {
 // witness: internal/tools/lease.go | 	taken.take(change.Leases) → 	_ = taken.take
@@ -100,7 +100,7 @@ func TestLeaseRelease_LRReusedAlias_NeverEndsAnotherSessionsLease(t *testing.T) 
 // that branch: only the session that took or got back the newer one forces it.
 // witness: internal/ops/lease_ended.go | if !force { → if force || !force {
 // witness: internal/ops/lease_group.go | return refusal == nil → return true
-// witness: internal/tools/lease.go | input.Branch, force, taken.acquiredAt) → input.Branch, force, nil)
+// witness: internal/tools/lease.go | input.Branch, discard, taken.acquiredAt) → input.Branch, discard, nil)
 // witness: internal/ops/lease_ended.go | rec.HQ != nil && path.Dir(e.Repo) == path.Dir(repo) → rec.HQ == nil && path.Dir(e.Repo) == path.Dir(repo)
 // witness: internal/ops/lease_ended.go | before := e.Pool == rec.PoolHostname || → before := true ||
 // witness: internal/ops/lease_group.go | rec.AcquiredAt != l.AcquiredAt { → rec.AcquiredAt != l.AcquiredAt || rec.Caller {
@@ -164,7 +164,7 @@ func TestLeaseRelease_LRForcedAgain_ARepeatedForceSparesTheNewerLease(t *testing
 	// took the lease mine.
 	force := func(t *testing.T, r *callersRig, repo string, mine ops.LeaseView) error {
 		t.Helper()
-		_, err := ops.LeaseReleaseGroupChange(t.Context(), r.deps, repo, callersBranch, true, func(alias string) string {
+		_, err := ops.LeaseReleaseGroupChange(t.Context(), r.deps, repo, callersBranch, ops.LeaseDiscard{Asked: true, Named: ops.UnreadMark}, func(alias string) string {
 			if alias == mine.Alias {
 				return mine.AcquiredAt
 			}
@@ -191,7 +191,7 @@ func TestLeaseRelease_LRForcedAgain_ARepeatedForceSparesTheNewerLease(t *testing
 		t.Parallel()
 		r := newCallersRig(t)
 		acquire(t, r, "webpool")
-		if _, err := ops.LeaseReleaseChange(t.Context(), r.deps, "apipool-1", ops.LeaseReleaseBy{}, false); err != nil {
+		if _, err := ops.LeaseReleaseChange(t.Context(), r.deps, "apipool-1", ops.LeaseReleaseBy{}, ops.LeaseDiscard{}); err != nil {
 			t.Fatal(err)
 		}
 		if err := force(t, r, "", ops.LeaseView{}); err != nil || len(r.leases(t)) != 0 {

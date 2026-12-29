@@ -48,6 +48,7 @@ type LeaseInput struct {
 	Place   *leasePlaceInput    `json:"place,omitempty"`
 	Repo    string              `json:"repo,omitempty"`
 	Lease   string              `json:"lease,omitempty"`
+	Discard string              `json:"discard,omitempty"`
 	Force   *FlexBool           `json:"force,omitempty"`
 }
 
@@ -92,9 +93,10 @@ func leaseInputSchema() *jsonschema.Schema {
 			"needs":    {Type: "string", Description: "change:N when the work needs code of change N, else none."},
 			"work":     {Type: "string", Description: "The new work's name in a few words, as its change will likely be titled."},
 		}, "grouping", "needs", "work")),
-		"repo":  {Type: "string", Description: "acquire: https clone URL; default the pool's recorded repository. release: the branch's, if several."},
-		"lease": {Type: "string", Description: "release, sync, park, unpark: the lease alias <pool>-<number> from acquire or status (not a secret)."},
-		"force": flexBoolSchema("release: discard what only the copy holds (unpushed commits, uncommitted files, stashes, data files git ignores; default false: refused while any exist)."),
+		"repo":    {Type: "string", Description: "acquire: https clone URL; default the pool's recorded repository. release: the branch's, if several."},
+		"lease":   {Type: "string", Description: "release, sync, park, unpark: the lease alias <pool>-<number> from acquire or status (not a secret)."},
+		"force":   flexBoolSchema("release: discard unsaved work only with the refusal's mark and the person's agreement."),
+		"discard": {Type: "string", Description: "With force=true, pass the mark from the release refusal once the person agrees to lose the work it names."},
 	}, "action")
 }
 
@@ -685,8 +687,8 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "zerops_lease",
 		Description: "Lease a Swarm pool (swarm@1) container per branch. acquire checks the branch out into /var/www of a clean container <pool>-<number>; " +
-			"status lists leases; release resets or removes it, refusing while it alone holds work (unpushed, uncommitted, stashed, ignored data) unless force=true; " +
-			"sync pushes a lease's commits to the branch's other leases; park/unpark stops/starts it, keeping its files; rollout replaces free outdated containers. In-project only.",
+			"status lists leases. Release resets or removes a copy. To discard unsaved or unread work, ask first and use force=true with the refusal's discard mark. " +
+			"Sync pushes a lease's commits to the branch's other leases; park/unpark stops/starts it, keeping its files; rollout replaces free outdated containers. In-project only.",
 		InputSchema: leaseInputSchema(),
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Prepare a draft",
@@ -726,13 +728,13 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 			releasedChanges := func(released []ops.LeaseView) string {
 				return leaseReleaseChanges(stateDir, released, leaseHQState(rt))
 			}
-			force := false
+			discard := ops.LeaseDiscard{Named: input.Discard}
 			if f := input.Force.Ptr(); f != nil {
-				force = *f
+				discard.Asked = *f
 			}
 			switch {
 			case input.Lease == "" && input.Branch != "":
-				change, err := releaseLeaseBranch(ctx, deps, input.Repo, input.Branch, force, taken.acquiredAt)
+				change, err := releaseLeaseBranch(ctx, deps, input.Repo, input.Branch, discard, taken.acquiredAt)
 				if err != nil {
 					return convertError(err), nil, nil
 				}
@@ -747,7 +749,7 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 			}
 			// With lease, branch says which lease the alias must still name.
 			by := ops.LeaseReleaseBy{AcquiredAt: taken.acquiredAt(input.Lease), Branch: input.Branch}
-			change, err := ops.LeaseReleaseChange(ctx, deps, input.Lease, by, force)
+			change, err := ops.LeaseReleaseChange(ctx, deps, input.Lease, by, discard)
 			if err != nil {
 				return convertError(withLeaseSSHStderr(err)), nil, nil
 			}
@@ -946,7 +948,7 @@ func leaseParkInputRefusal(input LeaseInput) error {
 	case input.Lease == "":
 		return platform.NewPlatformError(platform.ErrInvalidParameter,
 			input.Action+" needs lease", "Pass the lease alias (<pool>-<number>) as lease; zerops_lease action=status lists them")
-	case input.Pool != "" || input.Branch != "" || input.Repo != "" || input.Force != nil:
+	case input.Pool != "" || input.Branch != "" || input.Repo != "" || input.Force != nil || input.Discard != "":
 		return platform.NewPlatformError(platform.ErrInvalidParameter,
 			input.Action+" takes lease alone", "Pass only the lease alias as lease: one lease is parked or unparked at a time")
 	}

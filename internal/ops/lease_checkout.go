@@ -791,7 +791,7 @@ func runLeaseCheckout(ctx context.Context, d LeaseDeps, rec leaseRecord, repo, b
 	if exitStatus(err) == leaseUnfinishedExit {
 		pe := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("zcp's lease %s of branch %s is still reserved, but the branch was never cut in it and its %s holds a checkout zcp cannot tell from work (zcp stopped mid-checkout, or a failed checkout's hand-back was refused); zcp keeps one lease per repository, branch and pool, so nothing was changed", rec.alias(), branch, LeaseWorkDir),
-			fmt.Sprintf("Release it, then acquire again: zerops_lease action=release lease=%s — its guard names what it holds; force=true is right only when that is nothing but what the unfinished checkout left", rec.alias()))
+			fmt.Sprintf("Release it, then acquire again: zerops_lease action=release lease=%s — its guard names the work and a discard mark. Use the mark only for files left by the unfinished checkout", rec.alias()))
 		pe.Cause = err
 		return leaseCheckedOut{}, pe
 	}
@@ -1041,7 +1041,17 @@ func (w unsavedWork) any() bool {
 }
 
 // describe names the work as a refused release does (describeUnsaved).
-func (w unsavedWork) describe() string { return describeUnsaved(w.view(), leaseGuardFileLimit) }
+func (w unsavedWork) describe(listed ...string) string {
+	commits, stashes := listed, w.stashes[:min(len(w.stashes), leaseGuardFileLimit)]
+	if i := slices.IndexFunc(listed, func(s string) bool { return strings.HasPrefix(s, "stash@{") }); i >= 0 {
+		commits = listed[:i]
+	}
+	text := describeUnsaved(w.view(), leaseGuardFileLimit, commits...)
+	if len(stashes) > 0 {
+		text += " (" + strings.Join(stashes, "; ") + ")"
+	}
+	return text
+}
 
 // unsavedOf is what the status read's two parts, the guard's own reads, found.
 func unsavedOf(checkouts string, unpushed int) *topology.LeaseUnsaved {
@@ -1172,7 +1182,7 @@ func readCheckoutFiles(ctx context.Context, ssh SSHDeployer, alias, command stri
 
 // readUnsavedWork reads local files and the count against cached tracking refs.
 // The count is diagnostic until the release guard compares with origin.
-func readUnsavedWork(ctx context.Context, ssh SSHDeployer, alias string) (unsavedWork, error) {
+func readUnsavedWork(ctx context.Context, ssh git.SSHExecutor, alias string) (unsavedWork, error) {
 	var w unsavedWork
 	out, err := ssh.ExecSSH(ctx, alias, leaseUnsavedFilesCommand())
 	if err != nil {
@@ -1202,24 +1212,14 @@ type leaseGuardResult struct {
 	woken bool
 }
 
-// guardLeaseRelease refuses a release that would lose work (DP-4,
-// inspectUnsavedWork).
-func guardLeaseRelease(ctx context.Context, d LeaseDeps, rec leaseRecord) (leaseGuardResult, error) {
-	guard, w, err := inspectUnsavedWork(ctx, d, rec)
-	if err != nil {
-		return leaseGuardResult{}, err
-	}
-	if w.any() {
-		return leaseGuardResult{}, unsavedWorkRefusal(rec.alias(), w, IsHQRemote(rec.Repo, d.hqAddress()))
-	}
-	return guard, nil
-}
-
 // A tracking ref can outlive the branch that held the last remote copy.
 // Only a fresh comparison can answer whether a reset would lose commits.
 func inspectUnsavedWork(ctx context.Context, d LeaseDeps, rec leaseRecord) (leaseGuardResult, unsavedWork, error) {
 	guard, w, err := inspectLeaseRelease(ctx, d, rec)
 	if err != nil || guard.lost != "" {
+		if err != nil && w.any() {
+			err = withNote(err, "before the read failed, git reported "+w.describe())
+		}
 		return guard, w, err
 	}
 	// Commits that main already holds, for example from a squash merge, are
@@ -1338,25 +1338,21 @@ func compareWithOrigin(ctx context.Context, d LeaseDeps, rec leaseRecord, w unsa
 func leaseCompareRefusal(alias string, w unsavedWork, step string, err error, onHQ bool) error {
 	local := w
 	local.unpushed = 0
-	when := "Once origin answers, release it again without force; or, only once the person agreed to lose whatever it holds"
-	if local.any() {
-		when = "Once the person agreed to lose it"
-	}
-	force := fmt.Sprintf("%s, release with force=true: zerops_lease action=release lease=%s force=true", when, alias)
-	suggestion := "zcp could not " + step + " (" + sshFailureText(err) + "). Look at the cause. If they are not on origin, save them: " + saveWorkHint(onHQ, "the container") + ". " + force
+	suggestion := "zcp could not " + step + " (" + sshFailureText(err) + "). Look at the cause. If they are not on origin, save them: " + saveWorkHint(onHQ, "the container")
 	switch {
 	case gitCredentialRefused(err) && onHQ:
 		_, suggestion = classifyCheckoutFailure(err, onHQ)
-		suggestion += ". " + force
 	case gitCredentialRefused(err):
 		suggestion = "The repository's host did not take the pool's GIT_TOKEN when zcp tried to " + step + " (" + sshFailureText(err) +
-			"), so zcp could not tell whether origin has them; the person's token is never asked for here. Push them from the container if they are not on origin. " + force
+			"), so zcp could not tell whether origin has them; the person's token is never asked for here. Push them from the container if they are not on origin."
 	}
 	message := fmt.Sprintf("Lease %s is not released: zcp could not compare its commits with origin, so it cannot tell whether they are saved", alias)
 	if w.unpushed > 0 {
 		message = fmt.Sprintf("Lease %s has %d commit(s) its checkout does not see on origin, and zcp could not compare them with origin, so it cannot tell whether they are saved; nothing was released", alias, w.unpushed)
 	}
-	if local.any() {
+	if !local.any() {
+		suggestion = strings.TrimSuffix(suggestion, ".") + ". Once origin answers, release it again without force"
+	} else {
 		message += "; it also holds work that releasing would lose: " + local.describe()
 		suggestion = keepWorkHint(local.view(), onHQ, "the container", alias) + ". " + suggestion
 	}
@@ -1371,26 +1367,23 @@ func inspectLeaseRelease(ctx context.Context, d LeaseDeps, rec leaseRecord) (lea
 	if d.SSH == nil {
 		return leaseGuardResult{}, unsavedWork{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("Lease %s could not be checked for unsaved work — this zcp has no ssh to the container — so it was not released", rec.alias()),
-			fmt.Sprintf("Release it from a zcp in the project, which reaches the container over ssh, or, only once the person agreed to lose whatever it holds unread, release with force=true: zerops_lease action=release lease=%s force=true", rec.alias()))
+			"Release it from a zcp in the project, which reaches the container over ssh")
 	}
 	w, err := readUnsavedWork(ctx, d.SSH, rec.alias())
 	if err != nil {
 		if why, ok := leaseNotAnswering(err); ok && why == leaseProcessLimitWhy {
-			// Still this lease's container, at its process limit: what it
-			// holds cannot be read, so only force releases it.
 			pe := leaseNotAnsweringError(rec.alias(), why, "zcp could not check it for unsaved work and did not release it", err)
-			pe.Suggestion += fmt.Sprintf(". Releasing it unchecked (zerops_lease action=release lease=%s force=true) discards whatever it holds unpushed: only after the person agreed", rec.alias())
-			return leaseGuardResult{}, unsavedWork{}, pe
+			return leaseGuardResult{}, w, pe
 		}
 		if exitStatus(err) == leaseSSHUnreachableExit {
 			guard, err := unreachableGuard(ctx, d, rec, err)
-			return guard, unsavedWork{}, err
+			return guard, w, err
 		}
 		pe := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("Lease %s could not be checked for unsaved work, so it was not released", rec.alias()),
-			"Look at the container's git state (git -C /var/www status); or, only once the person agreed to lose whatever it holds unread, release with force=true")
+			"Look at the container's git state (git -C /var/www status)")
 		pe.Cause = err
-		return leaseGuardResult{}, unsavedWork{}, pe
+		return leaseGuardResult{}, w, pe
 	}
 	return leaseGuardResult{}, w, nil
 }
@@ -1417,7 +1410,7 @@ func unreachableGuard(ctx context.Context, d LeaseDeps, rec leaseRecord, sshErr 
 	}
 	pe := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		fmt.Sprintf("Lease %s could not be reached over ssh to check for unsaved work and %s, so it was not released", rec.alias(), state),
-		fmt.Sprintf("zerops_lease action=status shows whether its alias and mount are in place; or, only once the person agreed to lose whatever it holds unread, release with force=true: zerops_lease action=release lease=%s force=true", rec.alias()))
+		"zerops_lease action=status shows whether its alias and mount are in place")
 	pe.Cause = sshErr
 	return leaseGuardResult{}, pe
 }
@@ -1455,10 +1448,10 @@ func leasePoolGoneWhy(ctx context.Context, d LeaseDeps, rec leaseRecord) string 
 }
 
 // unsavedWorkRefusal refuses the release, naming the work and how to save it.
-func unsavedWorkRefusal(alias string, w unsavedWork, onHQ bool) error {
+func unsavedWorkRefusal(alias string, w unsavedWork, onHQ bool, commits ...string) error {
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-		fmt.Sprintf("Lease %s holds work that releasing would lose: %s", alias, w.describe()),
-		fmt.Sprintf("%s, or once the person agreed to lose it, release with force=true: zerops_lease action=release lease=%s force=true", keepWorkHint(w.view(), onHQ, "the container", alias), alias))
+		fmt.Sprintf("Lease %s holds work that releasing would lose: %s. Nothing was released", alias, w.describe(commits...)),
+		keepWorkHint(w.view(), onHQ, "the container", alias))
 }
 
 // keepWorkHint is how to keep what u names, held in where: a commit and a push

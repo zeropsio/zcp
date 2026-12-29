@@ -141,7 +141,7 @@ func TestLease_LPDirtyBranch_OneLeaseUnsaved_RefusesBranch(t *testing.T) {
 			{rec: leaseRecord{PoolHostname: "devpool", ContainerNumber: 1, Branch: "feature"}},
 			{rec: leaseRecord{PoolHostname: "webpool", ContainerNumber: 2, Branch: "feature"}, work: tc.work},
 		}
-		canRelease, err := branchReleaseGuard(LeaseDeps{}, members, "", "feature")
+		canRelease, err := branchReleaseGuard(LeaseDeps{}, members, "", "feature", LeaseDiscard{})
 		assertBranchRefused(t, tc.name, canRelease, err)
 	}
 }
@@ -155,7 +155,7 @@ func TestLease_LPUncheckedBranch_OneLeaseUnread_RefusesBranch(t *testing.T) {
 		{rec: leaseRecord{PoolHostname: "devpool", ContainerNumber: 1, Branch: "feature"}},
 		{rec: leaseRecord{PoolHostname: "webpool", ContainerNumber: 2, Branch: "feature"}, err: errors.New("git status could not be read")},
 	}
-	canRelease, err := branchReleaseGuard(LeaseDeps{}, members, "", "feature")
+	canRelease, err := branchReleaseGuard(LeaseDeps{}, members, "", "feature", LeaseDiscard{})
 	assertBranchRefused(t, "unchecked lease", canRelease, err)
 }
 

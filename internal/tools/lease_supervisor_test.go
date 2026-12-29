@@ -86,7 +86,7 @@ func TestLeaseTool_Release_Unresettable_DeletesWithTheLease(t *testing.T) {
 			return
 		}
 		inner.ServeHTTP(w, r)
-	}), &leaseStubSSH{})
+	}), &guardSSH{})
 
 	if res := callTool(t, srv, "zerops_lease", map[string]any{"action": "acquire", "pool": "devpool", "repo": leaseTestRepo, "branch": "feature"}); res.IsError {
 		t.Fatalf("acquire failed: %s", getTextContent(t, res))

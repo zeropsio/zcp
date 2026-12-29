@@ -1,7 +1,6 @@
 package ops
 
 import (
-	"context"
 	"slices"
 	"sync"
 	"time"
@@ -55,11 +54,11 @@ func keptWhileParked(d LeaseDeps, members []*releaseMember, head string) (parked
 
 // keepParked remembers the refusal cause for each copy the release started and
 // read that itself holds the branch back.
-func keepParked(ctx context.Context, d LeaseDeps, members []*releaseMember, head string, moved bool, cause error) {
+func keepParked(d LeaseDeps, members []*releaseMember, head string, moved bool, cause error) {
 	if !slices.ContainsFunc(members, func(m *releaseMember) bool { return m.wake.started }) {
 		return
 	}
-	err := unsavedRefusal(ctx, d, members, cause)
+	err := unsavedRefusal(members, cause)
 	parkedKept.Lock()
 	defer parkedKept.Unlock()
 	for _, m := range members {

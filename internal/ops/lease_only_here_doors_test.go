@@ -222,7 +222,7 @@ func TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout(t *testing.
 						t.Errorf("guard = %v, status read %+v, want the copy free to go", err, status)
 					}
 				default:
-					if err == nil || !strings.HasSuffix(err.Error(), "would lose: "+holds) {
+					if err == nil || !namesAlone(err, holds) {
 						t.Errorf("guard = %v, want it to name %q alone", err, holds)
 					}
 					if status == nil || describeUnsaved(status, leaseGuardFileLimit) != holds {
@@ -292,7 +292,7 @@ func TestLeaseRelease_LPMadeAgain_OnlyWhatAProgramMakesGoes(t *testing.T) {
 				if row.goes && err != nil {
 					t.Errorf("guard = %v, want the copy to go", err)
 				}
-				if !row.goes && (err == nil || !strings.HasSuffix(err.Error(), "git ignores: "+name)) {
+				if !row.goes && (err == nil || !strings.HasSuffix(err.Error(), "git ignores: "+name+". Nothing was released")) {
 					t.Errorf("guard = %v, want it to name %s", err, name)
 				}
 				gitIn(t, work, "clean", "-ffdxq")
@@ -390,7 +390,7 @@ func crewLanesGoAlone(t *testing.T) {
 		t.Errorf("guard = %v, want a clean lane to go", err)
 	}
 	putIn(t, work, ".crew/notes.md", "x")
-	if _, err := guardLeaseRelease(context.Background(), deps, rec); err == nil || !strings.HasSuffix(err.Error(), "git ignores: .crew/notes.md") {
+	if _, err := guardLeaseRelease(context.Background(), deps, rec); err == nil || !strings.HasSuffix(err.Error(), "git ignores: .crew/notes.md. Nothing was released") {
 		t.Errorf("guard = %v, want .crew/notes.md alone", err)
 	}
 	if err := os.Remove(filepath.Join(work, ".crew/notes.md")); err != nil {
@@ -401,7 +401,7 @@ func crewLanesGoAlone(t *testing.T) {
 	if err := os.Remove(filepath.Join(lane, ".git")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := guardLeaseRelease(context.Background(), deps, rec); err == nil || !strings.HasSuffix(err.Error(), "git ignores: .crew/crew1-menu/") {
+	if _, err := guardLeaseRelease(context.Background(), deps, rec); err == nil || !strings.HasSuffix(err.Error(), "git ignores: .crew/crew1-menu/. Nothing was released") {
 		t.Errorf("guard = %v, want the folder of the worktree that lost its .git", err)
 	}
 	if err := os.RemoveAll(lane); err != nil {
@@ -411,6 +411,17 @@ func crewLanesGoAlone(t *testing.T) {
 	if _, err := guardLeaseRelease(context.Background(), deps, rec); err != nil {
 		t.Errorf("guard = %v, want the empty .crew/ to go", err)
 	}
+}
+
+// namesAlone is whether a release's refusal names the work holds and no other;
+// a stash is named with the line git lists it by.
+func namesAlone(err error, holds string) bool {
+	_, named, _ := strings.Cut(err.Error(), "would lose: ")
+	named, whole := strings.CutSuffix(named, ". Nothing was released")
+	if stash, ok := strings.CutPrefix(named, holds+" (stash@{0}: "); ok {
+		return whole && strings.Count(stash, ";") == 0
+	}
+	return whole && named == holds
 }
 
 func putIn(t *testing.T, dir, name, content string) {

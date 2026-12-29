@@ -1775,13 +1775,17 @@ type releaseMember struct {
 	// work is the unsaved work the guard found; err is why the guard could
 	// not tell (a refusal of the branch).
 	work unsavedWork
-	err  error
-	view LeaseView
+	held LeaseUnsavedWork
+	// content is what the work's paths hold, for the discard mark (readWork).
+	content string
+	err     error
+	view    LeaseView
 	// settled is proven by the final checkout read of an automatic release:
 	// the copy holds nothing past the settled head (checkoutSettled).
 	settled bool
 	// wake is what the release did to read a parked lease (DP-28).
-	wake leaseWake
+	wake       leaseWake
+	wakeFailed bool
 	// verdict is whose its container is, as the orchestrator answered before
 	// anything else (readLeaseOwnership). lost is why the lease is no longer
 	// zcp's — its verdict, or what the release's own steps found (endedOnCall:
@@ -1796,43 +1800,26 @@ type releaseMember struct {
 // keeps its whole branch.
 func (m *releaseMember) refuses() bool { return m.err != nil || m.work.any() }
 
-// LeaseReleaseGroupChange releases every lease zcp holds of one repository and
-// branch — the group's leases in that repository (DP-17) — all or none unless
-// forced (docs/spec-workflows.md
-// §8 DP-23). It first reads whose each container is (readLeaseOwnership,
-// DP-2): a lease that is no longer zcp's is dropped as lost, never read and
-// never released, and holds nothing back; one the orchestrator does not
-// answer about refuses the branch unless forced, and is not released even
-// then. Unless force is set it reads every lease first,
-// changing nothing, and refuses the whole branch when any one holds work a
-// release would lose or cannot be read, naming each lease's own state;
-// nothing is released, no record dropped. Then each lease goes through the one lease's release step
-// (releaseGuarded: a reset, or the container deleted when it cannot be reset,
-// DP-15; a lease of a pool that is gone dropped as lost, DP-20). A lease the
-// orchestrator will not release stays held and recorded and its view carries
-// the failure, while the others go: the result is per lease, earliest acquired
-// first, and the same call again releases what is left. repo empty is the one
-// repository zcp leases the branch for.
-//
-// Its change carries the rewire it did. A
-// lease joining after the group was read is rewired before the captured
-// members leave; one the orchestrator would not release is rewired after
-// those that went (DP-26).
+// LeaseReleaseGroupChange checks the whole branch before releasing any copy
+// (DP-23). One discard mark covers every holding. A lost copy needs only
+// local cleanup. An unverified copy stays held even after confirmation.
+// A copy that joins after the first read stays and gets the new overlay.
+// If a release fails, its copy also gets the overlay of the survivors (DP-26).
 //
 // takenAt answers the acquire time of the lease the caller itself took under
-// an alias, "" when it took none; nil: it took none at all. A forced release of a branch whose earlier
-// lease ended is refused for a newer one the caller did not take
-// (LeaseReleaseBy.refuseForcedAgain).
-func LeaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch string, force bool, takenAt func(alias string) string) (LeaseChange, error) {
+// an alias, "" when it took none; nil: it took none at all. A forced release of
+// a branch whose earlier lease ended is refused for a newer one the caller did
+// not take, before anything is read or marked (LeaseReleaseBy.refuseForcedAgain).
+func LeaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch string, discard LeaseDiscard, takenAt func(alias string) string) (LeaseChange, error) {
 	var refusal error
 	var confirm func([]LeaseTargetInfo) bool
-	if force {
+	if discard.Asked {
 		confirm = func(leases []LeaseTargetInfo) bool {
 			refusal = refuseForcedGroupAgain(d.StateDir, repo, leases, takenAt)
 			return refusal == nil
 		}
 	}
-	change, err := leaseReleaseGroupChange(ctx, d, repo, branch, force, confirm, "", true)
+	change, err := leaseReleaseGroupChange(ctx, d, repo, branch, discard, confirm, "", true)
 	if refusal != nil {
 		return LeaseChange{}, refusal
 	}
@@ -1871,7 +1858,7 @@ func LeaseReleaseGroupConfirmed(ctx context.Context, d LeaseDeps, repo, branch s
 	if confirm == nil {
 		return LeaseChange{}, errors.New("confirm branch release: confirmation is required")
 	}
-	return leaseReleaseGroupChange(ctx, d, repo, branch, false, confirm, "", true)
+	return leaseReleaseGroupChange(ctx, d, repo, branch, LeaseDiscard{}, confirm, "", true)
 }
 
 // LeaseReleaseGroupAtHead releases a confirmed group only when each of its
@@ -1884,7 +1871,7 @@ func LeaseReleaseGroupAtHead(ctx context.Context, d LeaseDeps, repo, branch, hea
 	if confirm == nil || !topology.IsCommitID(head) {
 		return LeaseChange{}, errors.New("release settled branch: confirmation and a commit ID are required")
 	}
-	return leaseReleaseGroupChange(ctx, d, repo, branch, false, confirm, head, false)
+	return leaseReleaseGroupChange(ctx, d, repo, branch, LeaseDiscard{}, confirm, head, false)
 }
 
 // LeaseReleaseGroupAccepted releases a confirmed group once HQ answered the
@@ -1897,7 +1884,7 @@ func LeaseReleaseGroupAccepted(ctx context.Context, d LeaseDeps, repo, branch st
 	if confirm == nil {
 		return LeaseChange{}, errors.New("release accepted branch: confirmation is required")
 	}
-	return leaseReleaseGroupChange(ctx, d, repo, branch, false, confirm, "", false)
+	return leaseReleaseGroupChange(ctx, d, repo, branch, LeaseDiscard{}, confirm, "", false)
 }
 
 // groupToRelease is the branch's group a release reads, each sleeping pool
@@ -1963,18 +1950,18 @@ func releaseConfirmed(group []leaseRecord, confirm func([]LeaseTargetInfo) bool)
 
 // refuseBeforeLock refuses before any lease is rewired when a member holds
 // work or could not be checked. The release checks again under the lock.
-func refuseBeforeLock(ctx context.Context, d LeaseDeps, members []*releaseMember, repo, branch, settledHead string) error {
-	release, err := branchReleaseGuard(d, members, repo, branch)
+func refuseBeforeLock(ctx context.Context, d LeaseDeps, members []*releaseMember, repo, branch, settledHead string, discard LeaseDiscard) error {
+	release, err := branchReleaseGuard(d, members, repo, branch, discard)
 	if release {
 		return nil
 	}
-	keepParked(ctx, d, members, settledHead, false, err)
+	keepParked(d, members, settledHead, false, err)
 	// A lease that these steps found ended is lost whatever becomes of the
 	// branch: its record goes now, with its alias and mount.
-	return unsavedRefusal(ctx, d, members, dropEndedOnCall(ctx, d, members, reparkMembers(ctx, d, members, err)))
+	return unsavedRefusal(members, dropEndedOnCall(ctx, d, members, reparkMembers(ctx, d, members, err)))
 }
 
-func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch string, force bool, confirm func([]LeaseTargetInfo) bool, settledHead string, pressed bool) (LeaseChange, error) {
+func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch string, discard LeaseDiscard, confirm func([]LeaseTargetInfo) bool, settledHead string, pressed bool) (LeaseChange, error) {
 	group, err := groupToRelease(ctx, d, repo, branch, pressed)
 	if err != nil {
 		return LeaseChange{}, err
@@ -1998,34 +1985,9 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 	if kept, ok := keptWhileParked(d, members, settledHead); ok && !pressed {
 		return LeaseChange{}, kept.err
 	}
-	if !force {
-		// The guards reach each container through its alias: put back a
-		// stanza another call or a redeploy lost before any of them runs.
-		restoreNote := d.Host.refreshAliases(ctx, d)
-		runMembers(members, func(m *releaseMember) {
-			switch {
-			case m.lost != "":
-				return
-			case m.verdict.own == leaseUnverified:
-				m.err = unverifiedLeaseRefusal(m.rec.alias(), "released", m.verdict)
-				return
-			}
-			// A parked lease is started first so its guard can read it
-			// (DP-28).
-			if m.wake, m.err = wakeParkedForGuard(ctx, d, m.rec, m.verdict); m.err != nil {
-				if why, ended := leaseEnded(m.err); ended {
-					// Not zcp's container any more: never re-parked.
-					m.lost, m.endedOnCall, m.err, m.wake = why, true, nil, leaseWake{}
-				}
-				return
-			}
-			m.guard, m.work, m.err = inspectUnsavedWork(ctx, d, m.rec)
-			m.guard.note = joinNotes(restoreNote, m.wake.note(), m.guard.note)
-			m.guard.woken = m.wake.started
-		})
-		if err := refuseBeforeLock(ctx, d, members, repo, branch, settledHead); err != nil {
-			return LeaseChange{}, err
-		}
+	readMembers(ctx, d, members)
+	if err := refuseBeforeLock(ctx, d, members, repo, branch, settledHead, discard); err != nil {
+		return LeaseChange{}, err
 	}
 	// The releases and the rewire of what stays held run under the group's
 	// lock (lockLeaseGroup): no overlay naming a lease that goes is sent after
@@ -2044,39 +2006,102 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 	if slices.ContainsFunc(members, taken) {
 		return LeaseChange{}, dropEndedOnCall(ctx, d, members, reparkMembers(ctx, d, slices.DeleteFunc(slices.Clone(members), taken), ErrCallerCopyTaken))
 	}
+	changed := func(m *releaseMember) bool {
+		return m.lost == "" && m.guard.lost == "" && releaseTargetChanged(d.StateDir, m.rec)
+	}
+	if i := slices.IndexFunc(members, changed); i >= 0 {
+		err := changedTargetRefusal(members[i].rec.alias())
+		return LeaseChange{}, reparkMembers(ctx, d, slices.DeleteFunc(slices.Clone(members), changed), err)
+	}
 	// A lease can join after the group was read. It is not being released,
 	// so remove the departing members from its overlay before they go.
 	siblings, rewired, err := rewireGroupSurvivors(ctx, d, members)
 	if err != nil {
 		return LeaseChange{}, dropEndedOnCall(ctx, d, members, reparkMembers(ctx, d, members, err))
 	}
-	if !force {
-		// The guards read the containers before the wait for the lock, which
-		// can outlast work landing in one (a conversation sharing a lease):
-		// every lease still to be released is read again before any is
-		// released, and work in one refuses the branch (DP-4).
-		runMembers(members, func(m *releaseMember) {
-			if m.lost != "" || m.guard.lost != "" {
+	// The guards read the containers before the wait for the lock, which
+	// can outlast work landing in one (a conversation sharing a lease):
+	// every lease still to be released is read again before any is
+	// released, and work in one refuses the branch (DP-4).
+	rereadMembers(ctx, d, members, branch, settledHead)
+	moved := settledHead != "" && slices.ContainsFunc(members, func(m *releaseMember) bool {
+		return m.lost == "" && m.guard.lost == "" && !m.settled
+	})
+	if release, err := branchReleaseGuard(d, members, repo, branch, discard); !release || moved {
+		keepParked(d, members, settledHead, moved, err)
+		err = dropEndedOnCall(ctx, d, members, reparkMembers(ctx, d, members, err))
+		after, note := rewireGroupAfterFailure(ctx, d, members, siblings, rewired, false)
+		err = withNote(err, note)
+		return LeaseChange{Rewired: mergeGroupRewires(rewired, after)}, unsavedRefusal(members, err)
+	}
+	return releaseMembers(ctx, d, members, siblings, rewired, again), nil
+}
+
+// readMembers reads the work of every member whose container is still its
+// lease's, all at once; a parked one is started first (DP-28).
+func readMembers(ctx context.Context, d LeaseDeps, members []*releaseMember) {
+	// The guards reach each container through its alias: put back a
+	// stanza another call or a redeploy lost before any of them runs.
+	var restoreNote string
+	if d.SSH != nil {
+		restoreNote = d.Host.refreshAliases(ctx, d)
+	}
+	runMembers(members, func(m *releaseMember) {
+		switch {
+		case m.lost != "":
+			return
+		case m.verdict.own == leaseUnverified:
+			m.err = unverifiedLeaseRefusal(m.rec.alias(), "released", m.verdict)
+			return
+		}
+		// A parked lease is started first so its guard can read it
+		// (DP-28).
+		if m.wake, m.err = wakeParkedForGuard(ctx, d, m.rec, m.verdict); m.err != nil {
+			m.wakeFailed = true
+			m.guard.woken = m.wake.started
+			if why, ended := leaseEnded(m.err); ended {
+				// Not zcp's container any more: never re-parked.
+				m.lost, m.endedOnCall, m.err, m.wake = why, true, nil, leaseWake{}
+			}
+			return
+		}
+		m.guard = m.readWork(ctx, d)
+		m.guard.note = joinNotes(restoreNote, m.wake.note(), m.guard.note)
+		m.guard.woken = m.wake.started
+	})
+}
+
+// rereadMembers reads the members again under the group's lock, right before
+// the first of them is released.
+func rereadMembers(ctx context.Context, d LeaseDeps, members []*releaseMember, branch, settledHead string) {
+	runMembers(members, func(m *releaseMember) {
+		if m.lost != "" || m.guard.lost != "" || m.verdict.own == leaseUnverified {
+			return
+		}
+		if m.wakeFailed {
+			m.verdict = readLeaseOwnership(ctx, d, m.rec)
+			switch {
+			case m.verdict.own.lost():
+				m.lost, m.err = m.verdict.why, nil
+				return
+			case m.verdict.own == leaseUnverified:
+				m.err = unverifiedLeaseRefusal(m.rec.alias(), "released", m.verdict)
+				return
+			case parkedContainer(m.verdict.container):
 				return
 			}
-			var again leaseGuardResult
-			again, m.work, m.err = inspectUnsavedWork(ctx, d, m.rec)
-			m.guard.lost, m.guard.note = again.lost, joinNotes(m.guard.note, again.note)
-			if settledHead != "" && !m.work.any() && m.err == nil && m.guard.lost == "" {
-				m.settled, m.err = checkoutSettled(ctx, d, m.rec, branch, settledHead)
-			}
-		})
-		moved := settledHead != "" && slices.ContainsFunc(members, func(m *releaseMember) bool {
-			return m.lost == "" && m.guard.lost == "" && !m.settled
-		})
-		if release, err := branchReleaseGuard(d, members, repo, branch); !release || moved {
-			keepParked(ctx, d, members, settledHead, moved, err)
-			err = dropEndedOnCall(ctx, d, members, reparkMembers(ctx, d, members, err))
-			after, note := rewireGroupAfterFailure(ctx, d, members, siblings, rewired, false)
-			err = withNote(err, note)
-			return LeaseChange{Rewired: mergeGroupRewires(rewired, after)}, unsavedRefusal(ctx, d, members, err)
 		}
-	}
+		again := m.readWork(ctx, d)
+		m.guard.lost, m.guard.note = again.lost, joinNotes(m.guard.note, again.note)
+		if settledHead != "" && !m.work.any() && m.err == nil && m.guard.lost == "" {
+			m.settled, m.err = checkoutSettled(ctx, d, m.rec, branch, settledHead)
+		}
+	})
+}
+
+// releaseMembers releases every member whose read let it go. One the
+// orchestrator keeps stays held, with why in its view.
+func releaseMembers(ctx context.Context, d LeaseDeps, members []*releaseMember, siblings []leaseRecord, rewired []LeaseRewire, again string) LeaseChange {
 	runMembers(members, func(m *releaseMember) {
 		var view LeaseView
 		var err error
@@ -2123,7 +2148,7 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 	for _, m := range members {
 		views = append(views, m.view)
 	}
-	return LeaseChange{Leases: views, Rewired: rewired}, nil
+	return LeaseChange{Leases: views, Rewired: rewired}
 }
 
 // rewireGroupSurvivors updates leases that joined after the release read the
@@ -2375,17 +2400,26 @@ func noLeaseOfBranch(branch, repo string) error {
 }
 
 // branchReleaseGuard requires every lease's guard to pass.
-func branchReleaseGuard(d LeaseDeps, members []*releaseMember, repo, branch string) (bool, error) {
-	if !slices.ContainsFunc(members, (*releaseMember).refuses) {
-		return true, nil
-	}
-	if len(members) == 1 {
-		if m := members[0]; m.err != nil {
-			return false, m.err
+func branchReleaseGuard(d LeaseDeps, members []*releaseMember, repo, branch string, discard LeaseDiscard) (bool, error) {
+	var copies []copyRead
+	for _, m := range members {
+		if m.lost == "" && m.guard.lost == "" {
+			copies = append(copies, m.copyRead())
 		}
-		m := members[0]
-		return false, unsavedWorkRefusal(m.rec.alias(), m.work, IsHQRemote(m.rec.Repo, d.hqAddress()))
 	}
+	call := LeaseReleaseBranchCall(branch, repo)
+	var refusal error
+	if len(members) == 1 {
+		call = singleDiscardCall(members[0].rec)
+		refusal = members[0].refusal(d)
+	} else if slices.ContainsFunc(members, (*releaseMember).refuses) {
+		refusal = branchWorkRefusal(d, members, branch)
+	}
+	err := discard.decide(copies, call, refusal)
+	return err == nil, err
+}
+
+func branchWorkRefusal(d LeaseDeps, members []*releaseMember, branch string) error {
 	var states, fixes []string
 	var unchecked, onHQ bool
 	var unsaved topology.LeaseUnsaved
@@ -2394,8 +2428,8 @@ func branchReleaseGuard(d LeaseDeps, members []*releaseMember, repo, branch stri
 		switch {
 		case m.endedOnCall:
 			states = append(states, alias+" is no longer zcp's ("+m.lost+"), so its record is dropped now")
-		case m.lost != "":
-			states = append(states, alias+" is no longer zcp's ("+m.lost+") and goes with the branch's release, unread")
+		case m.lost != "" || m.guard.lost != "":
+			states = append(states, alias+" is no longer zcp's ("+m.lost+m.guard.lost+") and goes with the branch's release, unread")
 		case m.err != nil:
 			unchecked = true
 			states = append(states, guardFailureText(m.err))
@@ -2406,7 +2440,7 @@ func branchReleaseGuard(d LeaseDeps, members []*releaseMember, repo, branch stri
 		case m.work.any():
 			unsaved.Add(m.work.view())
 			onHQ = onHQ || IsHQRemote(m.rec.Repo, d.hqAddress())
-			states = append(states, alias+" holds "+m.work.describe())
+			states = append(states, alias+" holds "+m.work.describe(m.held.Commits...))
 		default:
 			states = append(states, alias+" holds no unsaved work")
 		}
@@ -2423,8 +2457,7 @@ func branchReleaseGuard(d LeaseDeps, members []*releaseMember, repo, branch stri
 	if unsaved.Any() {
 		fixes = append([]string{keepWorkHint(&unsaved, onHQ, "each container that holds it", "<alias>")}, fixes...)
 	}
-	fixes = append(fixes, "Or once the person agreed to lose whatever every lease of the branch holds, release with force=true: "+LeaseReleaseBranchCall(branch, repo)+" force=true")
-	return false, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		why+", so none of them was released: "+strings.Join(states, "; "),
 		strings.Join(fixes, ". "))
 }

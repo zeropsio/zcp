@@ -606,7 +606,7 @@ func moreTries(n int) string {
 // keepableWarm reports a released container the pool can keep as its warm
 // one: it runs the current version and it runs — a warm container is an
 // ACTIVE one an acquire takes at once (warmCandidate), and a reset leaves a
-// stopped container (a parked lease released by force, DP-28) stopped.
+// stopped container stopped even after a confirmed discard (DP-28).
 func keepableWarm(c *platform.SwarmContainer) bool {
 	return c.Current && c.Status == platform.SwarmContainerActive
 }

@@ -191,7 +191,7 @@ func TestLeaseTool_Release_WarmPool_KeepsThenRemoves(t *testing.T) {
 	orch := &warmPoolOrchestrator{max: 2}
 	orch.add(1)
 	orch.add(2)
-	srv, _ := leaseToolServer(t, orch)
+	srv, _ := leaseToolServerSSH(t, orch, &guardSSH{})
 
 	for _, branch := range []string{"feat-a", "feat-b"} {
 		res := callTool(t, srv, "zerops_lease", map[string]any{"action": "acquire", "pool": "devpool", "repo": leaseTestRepo, "branch": branch})
@@ -199,8 +199,6 @@ func TestLeaseTool_Release_WarmPool_KeepsThenRemoves(t *testing.T) {
 			t.Fatalf("acquire %s: %s", branch, text)
 		}
 	}
-	// No ssh reaches the containers to check them, so the releases take
-	// force (DP-4); the warm decision is the same either way.
 	first := callTool(t, srv, "zerops_lease", map[string]any{"action": "release", "lease": "devpool-1", "force": true})
 	second := callTool(t, srv, "zerops_lease", map[string]any{"action": "release", "lease": "devpool-2", "force": true})
 	firstText, secondText := getTextContent(t, first), getTextContent(t, second)
@@ -374,6 +372,9 @@ func TestLeaseTool_Release_BackgroundWarmClone_EndsBeforeTheStateDirGoes(t *test
 		}
 	})
 	ssh := &leaseStubSSH{fn: func(command string) ([]byte, error) {
+		if strings.Contains(command, "rev-list --count") {
+			return []byte("0\n"), nil
+		}
 		if strings.Contains(command, "@@zcp-warm started") {
 			close(started)
 			<-allowClone

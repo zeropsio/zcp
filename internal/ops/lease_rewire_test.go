@@ -293,7 +293,7 @@ func TestLeaseRelease_RewiresSiblingsBeforeRelease(t *testing.T) {
 				restartsAtRelease, _ = rf.web.Restarts("web")
 			})
 
-			change, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", LeaseReleaseBy{}, force)
+			change, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", LeaseReleaseBy{}, LeaseDiscard{Asked: force})
 			if err != nil {
 				t.Fatalf("release: %v", err)
 			}
@@ -347,7 +347,7 @@ func TestLeaseReleaseGroup_MemberJoiningAfterSnapshot_RewiredBeforeRelease(t *te
 	var releaseErr error
 	go func() {
 		defer close(done)
-		change, releaseErr = LeaseReleaseGroupChange(t.Context(), rf.deps, testRepo, "feat", false, nil)
+		change, releaseErr = LeaseReleaseGroupChange(t.Context(), rf.deps, testRepo, "feat", LeaseDiscard{}, nil)
 	}()
 	<-entered
 	rf.acquire(t, groupWebPool)
@@ -474,7 +474,7 @@ func TestLeaseRelease_RewireFails_NoteNotBlock(t *testing.T) {
 			rf.acquire(t, groupHQPool, groupWebPool)
 			tt.breakIt(t, rf)
 
-			change, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", LeaseReleaseBy{}, true)
+			change, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", LeaseReleaseBy{}, LeaseDiscard{Asked: true})
 			if err != nil {
 				t.Fatalf("a sibling's failure blocked the release: %v", err)
 			}
@@ -515,7 +515,7 @@ func TestLeaseRelease_FailsAfterRewire_ResendsWithMemberBackIn(t *testing.T) {
 	var atRelease map[string]string
 	rf.onHQRelease(func() { atRelease = rf.web.Overlay() })
 
-	_, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", LeaseReleaseBy{}, true)
+	_, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", LeaseReleaseBy{}, LeaseDiscard{Asked: true})
 
 	var pe *platform.PlatformError
 	if !errors.As(err, &pe) {
@@ -548,7 +548,7 @@ func TestLeaseReleaseGroup_OrchestratorFailsOne_RewiresTheLeaseLeftHeld(t *testi
 	rf.acquire(t, groupHQPool, groupWebPool)
 	rf.groupFixture.web.releaseErr = &platform.SwarmError{Status: 409, Code: "containerAction", Reason: "container-busy", Retryable: true, Message: "work in progress"}
 
-	change, err := LeaseReleaseGroupChange(context.Background(), rf.deps, "", "feat", true, nil)
+	change, err := LeaseReleaseGroupChange(context.Background(), rf.deps, "", "feat", LeaseDiscard{Asked: true}, nil)
 	if err != nil {
 		t.Fatalf("release branch: %v", err)
 	}
@@ -576,7 +576,7 @@ func TestLeaseReleaseGroup_EveryLeaseGoes_RewiresNothing(t *testing.T) {
 	rf.acquire(t, groupHQPool, groupWebPool)
 	envs := len(rf.ssh.sent("webpool-7", "ctl 'env'")) + len(rf.ssh.sent("hqpool-3", "ctl 'env'"))
 
-	change, err := LeaseReleaseGroupChange(context.Background(), rf.deps, "", "feat", true, nil)
+	change, err := LeaseReleaseGroupChange(context.Background(), rf.deps, "", "feat", LeaseDiscard{Asked: true}, nil)
 	if err != nil {
 		t.Fatalf("release branch: %v", err)
 	}
@@ -719,7 +719,7 @@ func TestLeaseRelease_SiblingDeclarationUnreadable_DropsOnlyTheLeavingContainer(
 	rf.acquire(t, groupHQPool, groupWebPool)
 	rf.web.YAML = "zerops: [ unclosed" // an edit broke it
 
-	change, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", LeaseReleaseBy{}, true)
+	change, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", LeaseReleaseBy{}, LeaseDiscard{Asked: true})
 	if err != nil {
 		t.Fatalf("release: %v", err)
 	}
@@ -773,7 +773,7 @@ func TestLeaseRelease_ReleasedButRecordKept_NoHandBack(t *testing.T) {
 		}
 	})
 
-	_, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", LeaseReleaseBy{}, true)
+	_, err := LeaseReleaseChange(context.Background(), rf.deps, "hqpool-3", LeaseReleaseBy{}, LeaseDiscard{Asked: true})
 
 	if err == nil {
 		t.Fatal("want the failure to remove the record")

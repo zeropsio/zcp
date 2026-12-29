@@ -267,7 +267,7 @@ func TestThemes_PoolsAndBox_DevPool_Park_FactsPresent(t *testing.T) {
 		`zerops_lease action=unpark lease="<alias>"`, "waits for SSH", "starts the supervisor when none runs",
 		"only once the pool's containers change", "replaces the pool's warm container", "answers 502 until",
 		// Release: started first, stopped again when refused, forced as it stands.
-		"starts it first", "stops it again", "as it stands, stopped",
+		"starts it first", "stops it again", "`discard` mark `unread`",
 		// Idleness offers it and never parks.
 		"or park it", "Nothing parks a lease by itself",
 	} {

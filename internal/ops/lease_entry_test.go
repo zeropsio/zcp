@@ -1,6 +1,27 @@
 package ops
 
-import "context"
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/zeropsio/zcp/internal/platform"
+)
+
+func guardLeaseRelease(ctx context.Context, d LeaseDeps, rec leaseRecord) (leaseGuardResult, error) {
+	g, _, err := guardRelease(ctx, d, rec, LeaseDiscard{})
+	return g, err
+}
+
+func refusedMark(err error) string {
+	var pe *platform.PlatformError
+	if errors.As(err, &pe) {
+		if _, mark, ok := strings.Cut(pe.Suggestion, "force=true discard="); ok {
+			return strings.Fields(mark)[0]
+		}
+	}
+	return ""
+}
 
 // The single-result entry points the cases call: production asks for the
 // LeaseChange (LeaseAcquireStart, LeaseAcquireForMate, LeaseReleaseChange,
@@ -27,7 +48,10 @@ func LeaseAcquire(ctx context.Context, d LeaseDeps, pool, repo, branch string) (
 
 // LeaseRelease is LeaseReleaseChange's one lease.
 func LeaseRelease(ctx context.Context, d LeaseDeps, alias string, force bool) (LeaseView, error) {
-	change, err := LeaseReleaseChange(ctx, d, alias, LeaseReleaseBy{}, force)
+	change, err := LeaseReleaseChange(ctx, d, alias, LeaseReleaseBy{}, LeaseDiscard{Asked: force})
+	if mark := refusedMark(err); force && mark != "" {
+		change, err = LeaseReleaseChange(ctx, d, alias, LeaseReleaseBy{}, LeaseDiscard{Asked: true, Named: mark})
+	}
 	if err != nil {
 		return LeaseView{}, err
 	}
@@ -50,24 +74,11 @@ func LeaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 	return change.Leases, err
 }
 
-// LeaseReleaseGroup releases every lease zcp holds of one repository and
-// branch — the group's leases in that repository (DP-17) — all or none unless
-// forced (docs/spec-workflows.md
-// §8 DP-23). It first reads whose each container is (readLeaseOwnership,
-// DP-2): a lease that is no longer zcp's is dropped as lost, never read and
-// never released, and holds nothing back; one the orchestrator does not
-// answer about refuses the branch unless forced, and is not released even
-// then. Unless force is set it reads every lease first,
-// changing nothing, and refuses the whole branch when any one holds work a
-// release would lose or cannot be read, naming each lease's own state;
-// nothing is released, no record dropped. Then each lease goes through the one lease's release step
-// (releaseGuarded: a reset, or the container deleted when it cannot be reset,
-// DP-15; a lease of a pool that is gone dropped as lost, DP-20). A lease the
-// orchestrator will not release stays held and recorded and its view carries
-// the failure, while the others go: the result is per lease, earliest acquired
-// first, and the same call again releases what is left. repo empty is the one
-// repository zcp leases the branch for.
+// LeaseReleaseGroup returns the views and, with force, confirms the first refusal's mark.
 func LeaseReleaseGroup(ctx context.Context, d LeaseDeps, repo, branch string, force bool) ([]LeaseView, error) {
-	change, err := LeaseReleaseGroupChange(ctx, d, repo, branch, force, nil)
+	change, err := LeaseReleaseGroupChange(ctx, d, repo, branch, LeaseDiscard{Asked: force}, nil)
+	if mark := refusedMark(err); force && mark != "" {
+		change, err = LeaseReleaseGroupChange(ctx, d, repo, branch, LeaseDiscard{Asked: true, Named: mark}, nil)
+	}
 	return change.Leases, err
 }

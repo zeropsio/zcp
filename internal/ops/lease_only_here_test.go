@@ -39,7 +39,7 @@ func TestLeaseStatus_LPOnlyHere_NamesWhatNoBranchHolds(t *testing.T) {
 			status: []string{goes}, refusal: []string{"nothing unsaved)"}, banned: "would lose"},
 		{name: "uploads", here: []string{"@@ tree ", "!! node_modules/", "!! uploads/"},
 			status:  []string{stays + "1 file or folder git ignores: uploads/. ", ask, "action=park"},
-			refusal: []string{"idle 2 d, 1 file or folder git ignores: uploads/)"}, guard: []string{"would lose: 1 file or folder git ignores: uploads/", ask, "force=true"}, banned: "nothing unsaved"},
+			refusal: []string{"idle 2 d, 1 file or folder git ignores: uploads/)"}, guard: []string{"would lose: 1 file or folder git ignores: uploads/", ask}, banned: "nothing unsaved"},
 		{name: "many, a stash and a linked worktree", here: []string{"@@ stash stash@{0}: WIP on feat-a", "@@ tree ", "!! .env", "!! data/", "!! dev.db", "@@ tree /var/www/.crew/crew1-menu", "!! node_modules/", "!! storage/app/a.png"},
 			status:  []string{"a git stash and 4 files or folders git ignores: .env, data/, dev.db and 1 more", "git stash apply"},
 			refusal: []string{"a git stash and 4 files or folders git ignores: .env, data/, dev.db and 1 more"},

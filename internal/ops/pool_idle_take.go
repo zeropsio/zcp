@@ -83,7 +83,7 @@ func (e *LeasePoolFullError) releaseIdle(ctx context.Context, d LeaseDeps) (Idle
 			continue
 		}
 		idle := agoText(u.now.Sub(liveness.last))
-		change, err := leaseReleaseGroupChange(ctx, d, v.Repo, v.Branch, false,
+		change, err := leaseReleaseGroupChange(ctx, d, v.Repo, v.Branch, LeaseDiscard{},
 			func(targets []LeaseTargetInfo) bool { return changeIdle(ctx, d, targets, since) }, "", false)
 		if err != nil {
 			continue

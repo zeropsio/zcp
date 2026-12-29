@@ -46,6 +46,7 @@ const poolShrinkOperation = "pool-shrink"
 type ScaleToolOption func(*scaleToolConfig)
 
 type scaleToolConfig struct {
+	copies   func() ops.LeaseDeps
 	stateDir string
 	swarm    ops.SwarmFactory
 }
@@ -115,7 +116,11 @@ func RegisterScale(srv *mcp.Server, client platform.Client, projectID string, rt
 
 		var refused *DiagnosedDestruction
 		guard := ops.WithPoolShrinkGuard(poolDeps, func(plan ops.PoolShrink) error {
-			expected := poolShrinkDestruction(plan, input)
+			deps := poolDeps
+			if cfg.copies != nil {
+				deps = cfg.copies()
+			}
+			expected := poolShrinkDestruction(ctx, deps, plan, input)
 			if err := ValidateDestructiveAck(input.ConfirmDestructive, expected); err != nil {
 				refused = &expected
 				return err
@@ -223,9 +228,10 @@ func holdDevContainers(ctx context.Context, client platform.Client, projectID, s
 // poolShrinkDestruction is what lowering a pool's maxContainers would erase,
 // as the diagnose-before-destruct gate states it: the leased containers that
 // go (each with whose lease it is), or — when the orchestrator could not be
-// asked — the pool itself, since zcp cannot name them. Retry is the same call
-// with the acknowledgment added.
-func poolShrinkDestruction(plan ops.PoolShrink, input ScaleInput) DiagnosedDestruction {
+// asked — the pool itself, since zcp cannot name them. A copy with unsaved work
+// is named with its mark (deletedCopies). Retry is the same call with the
+// acknowledgment added.
+func poolShrinkDestruction(ctx context.Context, deps ops.LeaseDeps, plan ops.PoolShrink, input ScaleInput) DiagnosedDestruction {
 	d := DiagnosedDestruction{Operation: poolShrinkOperation}
 	if plan.Unread != "" {
 		d.Targets = []string{plan.Pool}
@@ -233,22 +239,25 @@ func poolShrinkDestruction(plan ops.PoolShrink, input ScaleInput) DiagnosedDestr
 		d.Then = "zerops_lease action=status lists the pool's leases"
 	} else {
 		var yours []string
-		for _, c := range plan.LeasedDeletes() {
-			d.Targets = append(d.Targets, c.Alias)
+		going := plan.LeasedDeletes()
+		leased := make([]string, 0, len(going))
+		for _, c := range going {
+			leased = append(leased, c.Alias)
 			d.Diagnoses = append(d.Diagnoses, TargetDiagnosis{Hostname: c.Alias, Cause: c.Whose()})
 			if c.Yours {
 				yours = append(yours, "zerops_lease action=release lease="+c.Alias+" branch="+cmp.Or(c.Branch, "main"))
 			}
 		}
+		for _, c := range plan.Deletes {
+			d.Loss.Containers = append(d.Loss.Containers, c.Alias)
+		}
+		d.addCopies(ops.ReadCopies(ctx, deps, leased))
 		keep := fmt.Sprintf("keep maxContainers %d or higher, which deletes no lease", plan.LowestSafe)
 		if len(yours) > 0 {
 			d.Then = fmt.Sprintf("Release the leases of yours you no longer need first (%s; a release refuses while a lease holds unpushed work), or %s", strings.Join(yours, ", "), keep)
 		} else {
 			d.Then = "Only a lease's holder can release it; " + keep
 		}
-	}
-	for _, c := range plan.Deletes {
-		d.Loss.Containers = append(d.Loss.Containers, c.Alias)
 	}
 	args := map[string]any{}
 	if raw, err := json.Marshal(input); err == nil {

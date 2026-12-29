@@ -76,7 +76,10 @@ its containers away from the app.
    uncommitted files, stashes, and files git ignores that no install or
    build writes again (uploads, a database file). A generated one: delete
    it, or name its path under `build.cache` in zerops.yaml, and later copies
-   go by themselves. `force=true` discards the rest, so ask the person first.
+   go by themselves. To discard work, ask the person first. Tell them exactly
+   what the refusal names and which copies could not be read. Only if they
+   agree to lose that work, repeat the release with `force=true discard=<mark>`
+   using the refusal's mark. If the mark changes, ask again.
 
 `zerops_lease action=status` lists your leases: `held`, `parked` (stopped
 and kept), `unmounted` (the record has no alias or mount), `lost` (its

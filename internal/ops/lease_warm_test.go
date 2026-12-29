@@ -1126,8 +1126,8 @@ func TestLeaseStatus_ListsTheServicesOnce(t *testing.T) {
 	}
 }
 
-// TestLeaseRelease_ParkedForce_StoppedContainerNeverKeptWarm: a forced
-// release of a parked lease sends the container back as it stands, stopped,
+// TestLeaseRelease_ParkedForce_StoppedContainerNeverKeptWarm: without ssh,
+// a confirmed release returns a parked container stopped,
 // and a reset leaves a stopped container stopped — while a warm container is
 // an ACTIVE one an acquire can take at once. So the stopped container is not
 // kept as the pool's warm one: it is removed with its own lease and the pool

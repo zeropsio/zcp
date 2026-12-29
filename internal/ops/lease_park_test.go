@@ -633,24 +633,19 @@ func TestLeaseRelease_Parked_StartRefused_NothingReleased(t *testing.T) {
 	if slices.Contains(pf.events, "guard") || len(pf.swarm.releases)+len(pf.swarm.stops) != 0 {
 		t.Errorf("events %v, releases %+v, stops %+v: want nothing read, released or stopped, and the lease still parked", pf.events, pf.swarm.releases, pf.swarm.stops)
 	}
+	_, err = LeaseReleaseChange(t.Context(), pf.deps, "devpool-3", LeaseReleaseBy{}, LeaseDiscard{Asked: true, Named: refusedMark(err)})
+	if err != nil || len(pf.swarm.releases) != 1 || slices.Contains(pf.events, "guard") {
+		t.Fatalf("marked release = %v, events %v, want the stopped copy given up without ssh", err, pf.events)
+	}
 }
 
-// TestLeaseRelease_ParkedForce_ReleasedStoppedWithoutAStart: a forced release
-// of a parked lease starts nothing — a reset of a stopped container returns
-// it to the pool clean and stopped — and says so.
-func TestLeaseRelease_ParkedForce_ReleasedStoppedWithoutAStart(t *testing.T) {
+// witness: internal/ops/lease.go | wake, err := wakeParkedForGuard(ctx, d, rec, verdict) → wake, err := leaseWake{}, error(nil)
+func TestLeaseRelease_LPParkedForce_ReadsBeforeReset(t *testing.T) {
 	t.Parallel()
 	pf := newParkFixture(t, true)
-
-	v, err := LeaseRelease(context.Background(), pf.deps, "devpool-3", true)
-	if err != nil {
-		t.Fatalf("LeaseRelease: %v", err)
-	}
-	if len(pf.swarm.starts) != 0 || len(pf.swarm.releases) != 1 || !pf.swarm.releases[0].reset {
-		t.Errorf("starts %+v, releases %+v: want no start and one reset release", pf.swarm.starts, pf.swarm.releases)
-	}
-	if v.State != LeaseStateReleased || !strings.Contains(v.Note, "a reset leaves a stopped container stopped") {
-		t.Errorf("view = %+v, want released, saying the container stays stopped", v)
+	v, err := pf.release(t, true)
+	if err != nil || v.State != LeaseStateReleased || len(pf.swarm.starts) != 1 || !slices.Contains(pf.events, "guard") || len(pf.swarm.releases) != 1 || !pf.swarm.releases[0].reset {
+		t.Fatalf("release = %+v, %v, events %v, want a start and work check before one reset", v, err, pf.events)
 	}
 }
 
@@ -765,7 +760,7 @@ func TestLeaseRelease_ParkedSibling_NotRewiredNamed(t *testing.T) {
 		t.Fatalf("park webpool-7: %v", err)
 	}
 
-	change, err := LeaseReleaseChange(context.Background(), gf.deps, "hqpool-3", LeaseReleaseBy{}, false)
+	change, err := LeaseReleaseChange(context.Background(), gf.deps, "hqpool-3", LeaseReleaseBy{}, LeaseDiscard{})
 	if err != nil {
 		t.Fatalf("release hqpool-3: %v", err)
 	}

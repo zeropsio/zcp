@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// witness: internal/ops/lease.go | 		return LeaseChange{}, ErrCallerCopyTaken → 		return LeaseChange{}, reparkAfterRefusal(ctx, d, rec, wake, ErrCallerCopyTaken)
+// witness: internal/ops/lease.go | 		return LeaseChange{}, nil, ErrCallerCopyTaken → 		return LeaseChange{}, nil, reparkAfterRefusal(ctx, d, rec, wake, ErrCallerCopyTaken)
 // witness: internal/ops/lease_group.go | reparkMembers(ctx, d, slices.DeleteFunc(slices.Clone(members), taken), ErrCallerCopyTaken) → reparkMembers(ctx, d, members, ErrCallerCopyTaken)
 func TestLeaseRelease_LPTakenRuns_ACopyTheAgentTookOverIsNeverStoppedAgain(t *testing.T) {
 	t.Parallel()

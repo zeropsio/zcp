@@ -116,6 +116,7 @@ type ImportOption func(*importConfig)
 
 // importConfig is what the options set.
 type importConfig struct {
+	copies func() ops.LeaseDeps
 	// box finishes the setup of each Zerops Box an import creates; nil skips
 	// it.
 	box *ops.BoxDeps

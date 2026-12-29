@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -348,7 +349,7 @@ func resolvedBearerReferences(t *testing.T, client platform.Client, projectID st
 
 func TestLeaseTool_ResultNeverCarriesLease(t *testing.T) {
 	t.Parallel()
-	srv, stateDir := leaseToolServer(t, &fakeOrchestrator{})
+	srv, stateDir := leaseToolServerSSH(t, &fakeOrchestrator{}, &guardSSH{})
 
 	acquire := callTool(t, srv, "zerops_lease", map[string]any{"action": "acquire", "pool": "devpool", "repo": leaseTestRepo, "branch": "feature-x"})
 	status := callTool(t, srv, "zerops_lease", map[string]any{"action": "status"})
@@ -393,7 +394,7 @@ func TestLeaseTool_ResultNeverCarriesLease(t *testing.T) {
 
 func TestLeaseTool_RefusalNeverCarriesLease(t *testing.T) {
 	t.Parallel()
-	srv, _ := leaseToolServer(t, &fakeOrchestrator{echoLease: true})
+	srv, _ := leaseToolServerSSH(t, &fakeOrchestrator{echoLease: true}, &guardSSH{})
 	callTool(t, srv, "zerops_lease", map[string]any{"action": "acquire", "pool": "devpool", "repo": leaseTestRepo, "branch": "feature"})
 
 	// Forced: no ssh reaches the container to check it (DP-4), and the
@@ -526,7 +527,7 @@ func TestLeaseTool_ReleaseForceParam(t *testing.T) {
 			if err := json.Unmarshal(raw, &schema); err != nil {
 				t.Fatal(err)
 			}
-			for _, want := range []string{"action", "pool", "branch", "repo", "lease", "force"} {
+			for _, want := range []string{"action", "pool", "branch", "repo", "lease", "force", "discard"} {
 				if _, ok := schema.Properties[want]; !ok {
 					t.Errorf("schema lacks %q: %s", want, raw)
 				}
@@ -582,6 +583,12 @@ func TestLeaseTool_ReleaseForceParam(t *testing.T) {
 			}
 			res := callTool(t, srv, "zerops_lease", args)
 			text := getTextContent(t, res)
+			if !res.IsError {
+				t.Fatal("unsaved work released without a discard mark")
+			}
+			args["discard"] = discardFrom(t, text)
+			res = callTool(t, srv, "zerops_lease", args)
+			text = getTextContent(t, res)
 			mu.Lock()
 			defer mu.Unlock()
 			_, recErr := os.Stat(filepath.Join(stateDir, "leases", "devpool-3.json"))
@@ -600,8 +607,8 @@ func TestLeaseTool_ReleaseForceParam(t *testing.T) {
 			if releaseQuery != "reset=true" {
 				t.Errorf("release query = %q, want reset=true (every release resets)", releaseQuery)
 			}
-			if ssh.sawCommand("status --porcelain") {
-				t.Error("force still read the container's git state")
+			if !ssh.sawCommand("status --porcelain") {
+				t.Error("force skipped the work check")
 			}
 			if !errors.Is(recErr, os.ErrNotExist) {
 				t.Errorf("record survives a forced release: %v", recErr)
@@ -679,7 +686,7 @@ func TestLeaseDeps_Mounter_WiresHostSide(t *testing.T) {
 // after the operation: acquire lists the new lease, release no longer does.
 func TestLeaseTool_ResultCarriesEnvelope(t *testing.T) {
 	t.Parallel()
-	srv, _ := leaseToolServer(t, &fakeOrchestrator{})
+	srv, _ := leaseToolServerSSH(t, &fakeOrchestrator{}, &guardSSH{})
 
 	steps := []struct {
 		name string
@@ -688,7 +695,7 @@ func TestLeaseTool_ResultCarriesEnvelope(t *testing.T) {
 	}{
 		{"acquire", map[string]any{"action": "acquire", "pool": "devpool", "repo": leaseTestRepo, "branch": "feature-x"}, []string{"devpool-3"}},
 		{"status", map[string]any{"action": "status"}, []string{"devpool-3"}},
-		{"release", map[string]any{"action": "release", "lease": "devpool-3", "force": true}, nil}, // no ssh to check it (DP-4)
+		{"release", map[string]any{"action": "release", "lease": "devpool-3", "force": true}, nil},
 	}
 	for _, st := range steps {
 		res := callTool(t, srv, "zerops_lease", st.args)
@@ -1072,6 +1079,17 @@ func TestEnvelopeLeaseHost_ChecksTheHostSideInsideAContainerOnly(t *testing.T) {
 	}
 }
 
+// discardFrom is the mark a refused release names.
+func discardFrom(t *testing.T, text string) string {
+	t.Helper()
+	_, rest, ok := strings.Cut(text, "force=true discard=")
+	mark := regexp.MustCompile(`^(unread(-[0-9a-f]{12})?|[0-9a-f]{12})`).FindString(rest)
+	if !ok || mark == "" {
+		t.Fatalf("no discard mark in %s", text)
+	}
+	return mark
+}
+
 // guardSSH answers the release guard's reads per leased container: files are
 // an alias's `git status --porcelain` lines (clean when absent), and no
 // container holds an unpushed commit; every other command answers nothing.
@@ -1219,7 +1237,7 @@ func TestLeaseTool_ReleaseBranch_ReleasesEveryLeaseOfTheBranch(t *testing.T) {
 // TestLeaseTool_ReleaseBranch_OneUnsaved_RefusesAll: one lease of the branch
 // holding uncommitted files refuses the whole branch, naming that lease and
 // its files and the forced release of the branch; nothing reaches an
-// orchestrator. force=true then releases every lease.
+// orchestrator. The matching discard mark then releases every lease.
 func TestLeaseTool_ReleaseBranch_OneUnsaved_RefusesAll(t *testing.T) {
 	t.Parallel()
 	srv, orchs, stateDir := groupLeaseServerSSH(t, &guardSSH{files: map[string]string{"webpool-7": "?? notes.txt\n"}})
@@ -1244,7 +1262,7 @@ func TestLeaseTool_ReleaseBranch_OneUnsaved_RefusesAll(t *testing.T) {
 		}
 	}
 
-	res = callTool(t, srv, "zerops_lease", map[string]any{"action": "release", "branch": "feat-x", "force": "true"})
+	res = callTool(t, srv, "zerops_lease", map[string]any{"action": "release", "branch": "feat-x", "force": "true", "discard": discardFrom(t, text)})
 	text = getTextContent(t, res)
 	if res.IsError {
 		t.Fatalf("forced release failed: %s", text)

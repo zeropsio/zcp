@@ -42,7 +42,7 @@ import (
 // so the platform routes the lease's preview to it again (rerouteUnparked).
 // A release of a parked lease starts it
 // first so the release guard can read it (DP-4), and stops it again when the
-// release is then refused; a forced release resets it as it stands, stopped.
+// release is then refused; a discard mark also covers a failed start.
 
 // LeaseParkCall and LeaseUnparkCall are the zerops_lease calls that park and
 // unpark alias.
@@ -403,20 +403,10 @@ func (w leaseWake) note() string {
 	return "zcp started its parked container to check it for unsaved work"
 }
 
-// wakeParkedForGuard starts the container of a parked lease so the release
-// guard can read it, and waits for its ssh. v is the release's own verdict,
-// asked of the orchestrator right before (readLeaseOwnership): only a
-// container it gives the lease, stopped, is started — whoever stopped it. A
-// container in any other status (running, failed, one the orchestrator names
-// no status for) and a zcp without ssh (it checks nothing) start nothing: the guard and the release then say what became of it. Once
-// its ssh answers the orchestrator is asked again, right before the guard
-// reads it. A lease found ended — a start refused held-by-other that a renew
-// confirms, or that last renew — is a *leaseEndedError with no wake (the
-// caller drops it as lost and stops nothing: the container is not the
-// lease's); any other start the orchestrator will not make refuses the
-// release; one whose ssh does not answer, or that the last renew does not
-// answer about, refuses it too, with the container started (the caller stops
-// it again, reparkAfterRefusal).
+// wakeParkedForGuard starts only a stopped container that the lease holds.
+// After the ssh wait, it checks ownership again before reading the checkout.
+// If the lease ended, the caller drops the record and leaves the container alone.
+// Otherwise a failed wake counts as unread and a refusal parks a started copy again.
 func wakeParkedForGuard(ctx context.Context, d LeaseDeps, rec leaseRecord, v leaseVerdict) (leaseWake, error) {
 	var w leaseWake
 	c := v.container
@@ -453,7 +443,7 @@ func wakeParkedForGuard(ctx context.Context, d LeaseDeps, rec leaseRecord, v lea
 func parkedReleaseRefusal(alias, why string) error {
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		fmt.Sprintf("Lease %s is parked and %s, so it was not released", alias, why),
-		fmt.Sprintf("%s starts it, then release it; or, only once the person agreed to lose whatever it holds unread, release with force=true: zerops_lease action=release lease=%s force=true", LeaseUnparkCall(alias), alias))
+		LeaseUnparkCall(alias)+" starts it for another release attempt")
 }
 
 // reparkAfterRefusal is a release's refusal once it started a parked lease's
@@ -541,7 +531,7 @@ func reparkDropped(ctx context.Context, d LeaseDeps, rec leaseRecord, why string
 
 // releasedParkedNote is what a release says of a parked lease — its
 // container stopped and reserved when the orchestrator was asked (parked) —
-// it did not start (forced, or a zcp without ssh) and handed back to the pool
+// it could not start and handed back to the pool
 // reset: a reset leaves a stopped container stopped.
 func releasedParkedNote(parked bool, guard leaseGuardResult, v LeaseView) string {
 	if !parked || guard.woken || !releasedReset(v) {

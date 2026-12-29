@@ -224,12 +224,12 @@ func TestLeaseRelease_TwoSiblingsAtOnce_NoOverlayNamesEither(t *testing.T) {
 
 		doneHQ, doneWeb := make(chan error, 1), make(chan error, 1)
 		go func() {
-			_, err := LeaseReleaseChange(context.Background(), rf.deps, ownHQAlias, LeaseReleaseBy{}, true)
+			_, err := LeaseReleaseChange(context.Background(), rf.deps, ownHQAlias, LeaseReleaseBy{}, LeaseDiscard{Asked: true})
 			doneHQ <- err
 		}()
 		<-atRelease // hqpool-3's siblings are rewired without it; its release waits at the orchestrator
 		go func() {
-			_, err := LeaseReleaseChange(context.Background(), rf.deps, ownWebAlias, LeaseReleaseBy{}, true)
+			_, err := LeaseReleaseChange(context.Background(), rf.deps, ownWebAlias, LeaseReleaseBy{}, LeaseDiscard{Asked: true})
 			doneWeb <- err
 		}()
 		synctest.Wait()

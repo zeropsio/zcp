@@ -1324,7 +1324,7 @@ func TestLeaseReleaseGroup_ReadsEveryMemberBeforeReleasingAny(t *testing.T) {
 }
 
 // TestLeaseReleaseGroup_Force_ReleasesEvery: force releases every lease of the
-// branch, whatever it holds, reading none of them, each with a reset.
+// branch, after confirming the work in both, each with a reset.
 func TestLeaseReleaseGroup_Force_ReleasesEvery(t *testing.T) {
 	t.Parallel()
 	gf := newGroupFixture(t)
@@ -1348,8 +1348,8 @@ func TestLeaseReleaseGroup_Force_ReleasesEvery(t *testing.T) {
 			t.Errorf("%s releases = %+v, want its container released with reset", name, rel)
 		}
 	}
-	if cmds := gf.ssh.commands(); len(cmds) != 0 {
-		t.Errorf("a forced release read the containers: %v", cmds)
+	if got := gf.guardReadHosts(); !slices.Contains(got, "webpool-7") || !slices.Contains(got, "hqpool-3") {
+		t.Errorf("forced release checked %v, want both copies", got)
 	}
 	if left := gf.records(t); len(left) != 0 {
 		t.Errorf("records left: %v", left)
