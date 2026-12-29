@@ -1,0 +1,212 @@
+package tools
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/workflow"
+)
+
+// bundleHolds reports whether the bundle at path verifies and one of its
+// commits holds app.txt with text.
+func bundleHolds(t *testing.T, path, text string) bool {
+	t.Helper()
+	dir := t.TempDir()
+	git := func(args ...string) (string, bool) {
+		out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...).CombinedOutput() //nolint:gosec // the test's own repository
+		return string(out), err == nil
+	}
+	if out, ok := git("init", "-q", "--bare"); !ok {
+		t.Fatalf("git init: %s", out)
+	}
+	if out, ok := git("fetch", "-q", path, "refs/*:refs/*"); !ok {
+		t.Logf("fetch from %s: %s", path, out)
+		return false
+	}
+	refs, _ := git("for-each-ref", "--format=%(refname)")
+	return slices.ContainsFunc(strings.Fields(refs), func(ref string) bool {
+		got, ok := git("show", ref+":app.txt")
+		return ok && got == text
+	})
+}
+
+// PR-LASTCOPY: a retire deletes the code volume only while the bundle its
+// record names is whole on this container. The volume was bundled, its
+// replacement was cut or its file is gone, and the checkout reads as it did
+// when the recorded bundle was taken.
+// witness: internal/ops/pool_migrate_bundle.go | if err := SyncPath(dir); err != nil { → if err := SyncPath(dir); err != nil && os.Remove(in.Path) == nil {
+// witness: internal/tools/workflow_pool_migrate_retire_volume.go | if len(moved) > 0 || !r.rec.holdsBundle() { → if len(moved) > 0 {
+func TestPoolRetire_PRLastCopy_TheVolumeGoesOnlyWithItsBundle(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	const recorded = "v1\nwritten while the dev services went\n"
+	for _, tc := range []struct {
+		name string
+		lose func(t *testing.T, v *codeVolumeRig, bundle string)
+	}{
+		{name: "the replacement's name was not synced", lose: func(t *testing.T, v *codeVolumeRig, bundle string) {
+			t.Helper()
+			migrate := filepath.Dir(bundle)
+			v.r.ssh.afterStream = func() {
+				if err := os.Chmod(migrate, 0o300); err != nil {
+					t.Error(err)
+				}
+			}
+			t.Cleanup(func() { _ = os.Chmod(migrate, 0o700) })
+			if out, _ := v.retire(t, variantBRetireInput(true, true)); out["step"] != "retiring" {
+				t.Fatalf("retire over a folder that refuses its sync = %v, want retiring", out)
+			}
+			v.r.ssh.afterStream = nil
+			if err := os.Chmod(migrate, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(bundle); err != nil {
+				t.Errorf("the verified bundle was removed: %v", err)
+			}
+		}},
+		{name: "its file is gone", lose: func(t *testing.T, _ *codeVolumeRig, bundle string) {
+			t.Helper()
+			if err := os.Remove(bundle); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "its file holds other bytes of the same size", lose: func(t *testing.T, _ *codeVolumeRig, bundle string) {
+			t.Helper()
+			info, err := os.Stat(bundle)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(bundle, make([]byte, info.Size()), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			v := newCodeVolumeRig(t, variantBConfig)
+			checkout := func(text string) {
+				if err := os.WriteFile(filepath.Join(v.r.ssh.repo, "app.txt"), []byte(text), 0o644); err != nil {
+					t.Error(err)
+				}
+			}
+			v.client.onDelete = func(id string) {
+				if id == "svc-api" {
+					checkout(recorded)
+				}
+			}
+			if out, _ := v.retire(t, variantBRetireInput(true, false)); out["step"] != "retiring" {
+				t.Fatalf("retire = %v, want retiring, held by the moved checkout", out)
+			}
+			v.r.ssh.afterStream = func() { checkout("v1\nwritten while the volume's bundle streamed\n") }
+			if out, _ := v.retire(t, variantBRetireInput(true, true)); out["step"] != "retiring" {
+				t.Fatalf("forced = %v, want retiring, held by the checkout that moved again", out)
+			}
+			v.r.ssh.afterStream = nil
+			bundle := retireRecordOf(t, v.r.f.stateDir).CodeVolume.Bundle.Path
+			tc.lose(t, v, bundle)
+
+			checkout(recorded)
+			out, isErr := v.retire(t, variantBRetireInput(true, false))
+			if isErr || out["step"] != "retired" || !slices.Contains(v.client.deletes(), "svc-vol") {
+				t.Fatalf("retire = %v, deletes %q; want the volume bundled again and deleted", out, v.client.deletes())
+			}
+			rec := retireRecordOf(t, v.r.f.stateDir)
+			if !rec.holdsBundle() || !bundleHolds(t, rec.CodeVolume.Bundle.Path, recorded) {
+				t.Errorf("the volume was deleted and its recorded bundle %s does not hold its checkout", rec.CodeVolume.Bundle.Path)
+			}
+		})
+	}
+}
+
+// PR-KEEPREADING: a resume whose first bundle is damaged keeps the reading the
+// volume's delete is checked against, though the person forced an earlier call.
+// No bundle holds an env file.
+// witness: internal/tools/workflow_pool_migrate_retire_volume.go | if rec.CodeVolume.Fingerprint == nil { → if rec.CodeVolume.Fingerprint = nil; false {
+func TestPoolRetire_PRKeepReading_ADamagedBundleKeepsTheReading(t *testing.T) {
+	t.Parallel()
+	v := newCodeVolumeRig(t, variantBConfig)
+	v.seedVolumeRecord(t, poolRetireDeletingVolume)
+	rec := retireRecordOf(t, v.r.f.stateDir)
+	rec.Forced = true
+	if err := savePoolRetireRecord(v.r.f.stateDir, rec); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rec.Bundle.Path, make([]byte, rec.Bundle.Bytes), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(v.r.ssh.repo, ".env.local"), []byte("A=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, isErr := v.retire(t, variantBRetireInput(true, false))
+	if isErr || !slices.Equal(poolMigrateReasons(out), []string{poolRetireAbortFingerprint}) || len(v.client.deletes()) > 0 {
+		t.Fatalf("retire = %v, deletes %q; want it held by the moved checkout, nothing deleted", out, v.client.deletes())
+	}
+	if strings.Contains(fmt.Sprint(out), "holds no reading") {
+		t.Errorf("retire = %v, want the checkout compared with the recorded reading", out)
+	}
+}
+
+// PR-BUNDLEBYTES: a bundle file with other bytes of the recorded size is not the
+// verified one.
+// witness: internal/tools/workflow_pool_migrate_retire.go | hex.EncodeToString(h.Sum(nil)) == b.SHA256 → hex.EncodeToString(h.Sum(nil)) != ""
+func TestPoolRetireRecord_PRBundleBytes_ABundleIsKnownByItsBytes(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "appdev.bundle")
+	const sum = "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae" // sha256 of "foo"
+	rec := &poolRetireRecord{Bundle: &ops.PoolMigrateBundle{Path: path, SHA256: sum, Bytes: 3}}
+	for text, want := range map[string]bool{"foo": true, "bar": false, "fo": false} {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := rec.holdsBundle(); got != want {
+			t.Errorf("holdsBundle over %q = %v, want %v", text, got, want)
+		}
+	}
+}
+
+// PR-ABORTWHOLE: a retire is aborted only once its pair is keyed by the dev
+// alone. The disk refuses the sync of the reverted pair's name, so the pool's
+// pair stays beside it.
+// witness: internal/tools/workflow_pool_migrate_retire.go | err != nil && r.rec.rekeyBegun(r.d.stateDir) { → err != nil && !poolRetireKeyedByDev(r.d.stateDir, r.rec.Dev) {
+func TestPoolRetire_PRAbortwhole_AHalfRevertedPairIsNotAborted(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	r := newRetireRig(t, nil)
+	r.seedRetireRecord(t, poolRetireDeleting)
+	if err := os.WriteFile(filepath.Join(r.ssh.repo, "app.txt"), []byte("v1\nwritten after the bundle\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	services := filepath.Join(r.f.stateDir, "services")
+	if err := os.Chmod(services, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(services, 0o700) })
+	out, isErr := r.retire(t, retireInput(true, false))
+	if rec := retireRecordOf(t, r.f.stateDir); !isErr || rec.Phase != poolRetireDeleting {
+		t.Errorf("retire = %v, record at %s; want an error and the record at %s", out, rec.Phase, poolRetireDeleting)
+	}
+
+	if err := os.Chmod(services, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out, isErr = r.retire(t, retireInput(true, false))
+	if isErr || out["status"] != poolMigrateStatusAborted {
+		t.Errorf("the same call again = %v, want the retire aborted", out)
+	}
+	if m, err := workflow.FindServiceMeta(r.f.stateDir, "appstage"); err != nil || m == nil || m.Hostname != "appdev" {
+		t.Errorf("appstage's pair = %+v (%v), want it keyed by appdev", m, err)
+	}
+	if m, _ := workflow.ReadServiceMeta(r.f.stateDir, "apppool"); m != nil {
+		t.Errorf("the pool's pair is still there: %+v", m)
+	}
+}

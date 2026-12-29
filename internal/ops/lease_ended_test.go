@@ -13,7 +13,7 @@ import (
 
 // LP-RELEASEDAGAIN: a release of a lease zcp released already is done and says
 // when and why; another call naming it is refused with the same words.
-// witness: internal/ops/lease.go | 	keepEndedLease(stateDir, rec, state) → 	_ = keepEndedLease
+// witness: internal/ops/lease.go | } else if err := keepEndedLease(stateDir, rec, state); err != nil { → } else if err := error(nil); err != nil {
 // witness: internal/ops/dev_server.go | return nil, noLeaseRecord(p.StateDir, p.Hostname) → return nil, verifyDevServerTarget(ctx, client, projectID, p.Hostname)
 // witness: internal/ops/lease_ended.go | if _, held, err := readLeaseRecord(stateDir, ended.Alias); held || err != nil { → if _, held, err := readLeaseRecord(stateDir, ended.Alias); held && err != nil {
 // witness: internal/ops/lease_ended.go | fmt.Sprintf("%s.%d.json", e.Alias, e.At.UnixNano()) → fmt.Sprintf("%s.%d.json", e.Alias, 0)
@@ -98,7 +98,9 @@ func TestLeaseDrop_LPEndkept_ACutReleaseStaysARelease(t *testing.T) {
 	if err := writeLeaseRecord(stateDir, rec); err != nil {
 		t.Fatal(err)
 	}
-	keepEndedLease(stateDir, rec, LeaseStateReleased)
+	if err := keepEndedLease(stateDir, rec, LeaseStateReleased); err != nil {
+		t.Fatal(err)
+	}
 
 	view, err := dropLeaseRecord(stateDir, rec, LeaseStateLost, lostDropNote("its container is gone"))
 	if err != nil {
@@ -124,6 +126,87 @@ func TestLeaseDrop_LPEndkept_ACutReleaseStaysARelease(t *testing.T) {
 	}
 	if err := noLeaseRecord(stateDir, rec.alias()); !strings.Contains(err.Error(), "ended outside zcp") {
 		t.Errorf("the next lease of the alias is told %q, want its own end", err)
+	}
+}
+
+// LP-ENDSTATE: the drop that finishes a cut release answers a release, not a
+// lost lease, in its state as in its words.
+// witness: internal/ops/lease.go | v = rec.view(ended.State) → _ = rec.view(ended.State)
+func TestLeaseDrop_LPEndState_ACutReleaseAnswersReleased(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	rec := leaseRecord{PoolHostname: "devpool", StableNumber: 3, ContainerHostname: "node-id-3.runtime.devpool.zerops", Branch: "feature", AcquiredAt: "2026-12-01T10:00:00Z"}
+	if err := writeLeaseRecord(stateDir, rec); err != nil {
+		t.Fatal(err)
+	}
+	if err := keepEndedLease(stateDir, rec, LeaseStateReleased); err != nil {
+		t.Fatal(err)
+	}
+	view, err := dropLeaseRecord(stateDir, rec, LeaseStateLost, lostDropNote("its container is gone"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.State != LeaseStateReleased {
+		t.Errorf("state = %q beside the note %q, want %q", view.State, view.Note, LeaseStateReleased)
+	}
+}
+
+// LP-ENDUNSAVED: a drop that cannot write the lease's end keeps its record, so
+// a late release never takes the next lease of its alias.
+// witness: internal/ops/lease.go | } else if err := keepEndedLease(stateDir, rec, state); err != nil { → } else if err := keepEndedLease(stateDir, rec, state); false {
+func TestLeaseDrop_LPEndUnsaved_AnUnsavedEndKeepsTheRecord(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	rec := leaseRecord{PoolHostname: "devpool", StableNumber: 3, ContainerHostname: "node-id-3.runtime.devpool.zerops", Branch: "feature", AcquiredAt: "2026-12-01T10:00:00Z"}
+	if err := writeLeaseRecord(stateDir, rec); err != nil {
+		t.Fatal(err)
+	}
+	// A file at the folder's name refuses every write into it.
+	if err := os.WriteFile(endedLeaseDir(stateDir), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if view, err := dropLeaseRecord(stateDir, rec, LeaseStateReleased, ""); err == nil {
+		t.Errorf("drop = %+v, want the failed write of its end", view)
+	}
+	if _, held, err := readLeaseRecord(stateDir, rec.alias()); !held || err != nil {
+		t.Fatalf("record held = %v (%v), want it kept", held, err)
+	}
+
+	if err := os.Remove(endedLeaseDir(stateDir)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dropLeaseRecord(stateDir, rec, LeaseStateReleased, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := readEndedLease(stateDir, rec.alias()); !ok {
+		t.Error("the drop sent again does not remember the lease")
+	}
+}
+
+// LP-ENDALIAS: a lease whose alias another lease holds by the time its drop
+// comes is remembered as ended, and the other lease's record stays.
+// witness: internal/ops/lease.go | err == nil && held && next.AcquiredAt != rec.AcquiredAt { → err == nil && held && next.AcquiredAt == "" {
+func TestLeaseDrop_LPEndAlias_AnAliasGivenOutAgainRemembersTheFirst(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	first := leaseRecord{PoolHostname: "devpool", StableNumber: 3, ContainerHostname: "node-id-3.runtime.devpool.zerops", Lease: "first", Branch: "feature", AcquiredAt: "2026-12-01T10:00:00Z"}
+	next := first
+	next.Lease, next.Branch, next.AcquiredAt = "next", "other", "2026-12-01T10:00:05Z"
+	if err := writeLeaseRecord(stateDir, next); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dropLeaseRecord(stateDir, first, LeaseStateReleased, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, held, err := readLeaseRecord(stateDir, next.alias()); !held || err != nil {
+		t.Fatalf("the next lease's record held = %v (%v), want it kept", held, err)
+	}
+	// A conversation resumed since then has no acquire time to say.
+	if err := (LeaseReleaseBy{}).refuse(stateDir, next, true); err == nil {
+		t.Error("a late release of the first lease took the next one")
+	}
+	if err := (LeaseReleaseBy{AcquiredAt: next.AcquiredAt}).refuse(stateDir, next, false); err != nil {
+		t.Errorf("a release by the session that took it = %v, want it let through", err)
 	}
 }
 

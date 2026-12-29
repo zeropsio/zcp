@@ -1745,6 +1745,13 @@ func dropLeaseRecord(stateDir string, rec leaseRecord, state, note string) (Leas
 	}
 	defer unlock()
 	if kept := keptRecordNote(stateDir, rec); kept != "" {
+		// A late release of rec spares the alias's next lease only if rec's
+		// end is remembered.
+		if next, held, err := readLeaseRecord(stateDir, rec.alias()); err == nil && held && next.AcquiredAt != rec.AcquiredAt {
+			if err := keepEndedLease(stateDir, rec, state); err != nil {
+				kept += fmt.Sprintf("; that the earlier lease ended could not be saved (%v), so release the alias only with its branch", err)
+			}
+		}
 		v.Note, v.recordKept = joinNotes(strings.TrimSuffix(note, recordDroppedTail), kept), kept
 		return v, nil
 	}
@@ -1753,9 +1760,10 @@ func dropLeaseRecord(stateDir string, rec leaseRecord, state, note string) (Leas
 	// A lease already remembered as ended is one whose drop was cut short: it
 	// did not end outside zcp.
 	if ended, ok := endedOnce(stateDir, rec); ok && state == LeaseStateLost {
+		v = rec.view(ended.State)
 		note = ended.words()
-	} else {
-		keepEndedLease(stateDir, rec, state)
+	} else if err := keepEndedLease(stateDir, rec, state); err != nil {
+		return LeaseView{}, fmt.Errorf("the end of %s (%s) could not be saved, so its lease record stays; release it again: %w", rec.alias(), state, err)
 	}
 	path := filepath.Join(leaseDir(stateDir), rec.alias()+".json")
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {

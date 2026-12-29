@@ -516,7 +516,9 @@ func (r *poolMigrateBundleRead) trees() []PoolMigrateBundleTree {
 // in.Path (0600), its bytes and its name synced to disk, since the retire
 // deletes the source next. The scratch directory on the dev service is removed
 // whatever happens. A dev service ssh cannot stream from, a step that fails,
-// a bundle that does not verify or a refused sync is an error, and no file is left.
+// or a bundle that does not verify is an error, and in.Path stays as it was. If
+// the sync of its name is refused, that is an error too, but the verified file
+// stays: it replaced the bundle that was at in.Path before.
 func BuildPoolMigrateBundle(ctx context.Context, ssh SSHDeployer, in PoolMigrateBundleInput) (*PoolMigrateBundle, error) {
 	streamer, ok := ssh.(SSHStreamer)
 	if !ok {
@@ -562,7 +564,6 @@ func BuildPoolMigrateBundle(ctx context.Context, ssh SSHDeployer, in PoolMigrate
 	}
 	for _, dir := range []string{filepath.Dir(in.Path), filepath.Dir(filepath.Dir(in.Path))} {
 		if err := SyncPath(dir); err != nil {
-			_ = os.Remove(in.Path)
 			return nil, fmt.Errorf("bundle of %s: %w", in.Dev, err)
 		}
 	}

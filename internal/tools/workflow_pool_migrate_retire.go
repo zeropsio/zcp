@@ -3,9 +3,12 @@ package tools
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -255,16 +258,31 @@ func (rec *poolRetireRecord) view() *poolRetireView {
 	return v
 }
 
-// holdsBundle reports a record whose verified bundle is on this container:
-// recorded — the bundle step records one only once it is written and
-// verified — and its file there at the size it was verified at; one whose
-// file is gone proves nothing.
+// holdsBundle reports whether the newest bundle the record names, the one the
+// next delete is checked against, is on this container with the bytes that
+// were verified.
 func (rec *poolRetireRecord) holdsBundle() bool {
-	if rec.Bundle == nil {
+	b := rec.Bundle
+	if rec.CodeVolume != nil && rec.CodeVolume.Bundle != nil {
+		b = rec.CodeVolume.Bundle
+	}
+	if b == nil {
 		return false
 	}
-	info, err := os.Stat(rec.Bundle.Path)
-	return err == nil && info.Mode().IsRegular() && info.Size() == rec.Bundle.Bytes
+	info, err := os.Stat(b.Path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != b.Bytes {
+		return false
+	}
+	f, err := os.Open(b.Path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return false
+	}
+	return hex.EncodeToString(h.Sum(nil)) == b.SHA256
 }
 
 // resumeRebundles reports a resume that takes the bundle again before it
@@ -1605,9 +1623,9 @@ func (r *poolRetireRun) abort(ctx context.Context, reason, message string) *mcp.
 		}
 	}
 	if r.rec.Phase == poolRetireRewritten || r.rec.Phase == poolRetireDeleting {
-		// A pair keyed by the dev already — a re-key that never took — has
-		// nothing to revert, whatever else names the pool's hostname.
-		if err := r.revert(); err != nil && !poolRetireKeyedByDev(r.d.stateDir, r.rec.Dev) {
+		// A re-key that never began has nothing to revert, whatever else names
+		// the pool's hostname.
+		if err := r.revert(); err != nil && r.rec.rekeyBegun(r.d.stateDir) {
 			return convertError(platform.NewPlatformError(platform.ErrAPIError,
 				fmt.Sprintf("The retire of %s stopped (%s) and the pair could not be keyed by %s again: %v", r.rec.Dev, message, r.rec.Dev, err),
 				fmt.Sprintf(`Call zerops_workflow workflow="pool-migrate" action="retire" service=%q again: the retire resumes from %s.`, r.rec.Dev, r.rec.Phase),

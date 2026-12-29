@@ -50,23 +50,26 @@ func (e endedLease) path(stateDir string) string {
 }
 
 // keepEndedLease remembers rec as ended in state, under the record lock its
-// caller holds. A failure loses the later answer's explanation, and the refusal
-// of a release that means this lease once its alias is given out again
-// (LeaseReleaseBy), unless the caller took it itself.
-func keepEndedLease(stateDir string, rec leaseRecord, state string) {
+// caller holds. Without it, a late release that means this lease discards the
+// next one of its alias (LeaseReleaseBy), so a failure stops the drop.
+func keepEndedLease(stateDir string, rec leaseRecord, state string) error {
 	if err := os.MkdirAll(endedLeaseDir(stateDir), 0o700); err != nil {
-		return
+		return err
 	}
-	writeEndedLease(stateDir, endedLease{
+	err := writeEndedLease(stateDir, endedLease{
 		Alias: rec.alias(), Pool: rec.PoolHostname, Branch: recordBranch(rec), Repo: topology.RepoIdentity(recordRepo(rec)),
 		State: state, At: time.Now().UTC(), AcquiredAt: rec.AcquiredAt,
 		Hosts: leaseHosts(rec), StableNumber: rec.StableNumber,
 	})
+	if err != nil {
+		return err
+	}
 	for _, old := range readEndedLeases(stateDir) {
 		if time.Since(old.At) > endedLeaseKept {
 			_ = os.Remove(old.path(stateDir))
 		}
 	}
+	return nil
 }
 
 // leaseHosts are the hosts a page of rec's dev servers is on: its container's
@@ -90,10 +93,12 @@ func leaseHosts(rec leaseRecord) []string {
 	return hosts
 }
 
-func writeEndedLease(stateDir string, ended endedLease) {
-	if data, err := json.Marshal(ended); err == nil {
-		_ = atomicWriteFile(ended.path(stateDir), data)
+func writeEndedLease(stateDir string, ended endedLease) error {
+	data, err := json.Marshal(ended)
+	if err != nil {
+		return err
 	}
+	return atomicWriteFile(ended.path(stateDir), data)
 }
 
 // readEndedLeases is every ended lease zcp remembers, the latest first.
@@ -167,7 +172,7 @@ func changeEndedLease(stateDir, alias, acquiredAt string, change func(*endedLeas
 	if i < 0 || !change(&leases[i]) {
 		return false
 	}
-	writeEndedLease(stateDir, leases[i])
+	_ = writeEndedLease(stateDir, leases[i])
 	return true
 }
 

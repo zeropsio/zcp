@@ -20,9 +20,10 @@ func (s unreadStream) StreamSSH(_ context.Context, _, _ string, stdout io.Writer
 	return os.Chmod(s.path, 0o200)
 }
 
-// PM-ONDISK: a bundle whose bytes or name the disk does not confirm is no
-// bundle. A file and a folder nobody may read take the writes and refuse the
-// sync.
+// PM-ONDISK: a bundle whose bytes or name the disk does not confirm is an
+// error, and a verified file stays where it replaced the bundle before it. A
+// file and a folder nobody may read take the writes and refuse the sync.
+// witness: internal/ops/pool_migrate_bundle.go | if err := SyncPath(dir); err != nil { → if err := SyncPath(dir); err != nil && os.Remove(in.Path) == nil {
 // witness: internal/ops/pool_migrate_bundle.go | if err := SyncPath(path); err != nil { → if err := SyncPath(path); false {
 // witness: internal/ops/pool_migrate_bundle.go | []string{filepath.Dir(in.Path), filepath.Dir(filepath.Dir(in.Path))} → []string{filepath.Dir(filepath.Dir(in.Path))}
 // witness: internal/ops/pool_migrate_bundle.go | []string{filepath.Dir(in.Path), filepath.Dir(filepath.Dir(in.Path))} → []string{filepath.Dir(in.Path)}
@@ -57,8 +58,8 @@ func TestPoolMigrateBundle_PMOnDisk_AnUnsyncedBundleIsNone(t *testing.T) {
 			}); err == nil || !strings.Contains(err.Error(), "sync "+locked) {
 				t.Errorf("BuildPoolMigrateBundle = %v, want the refused sync of %s", err, locked)
 			}
-			if _, err := os.Stat(path); !os.IsNotExist(err) {
-				t.Errorf("an unsynced bundle is left behind: %v", err)
+			if _, err := os.Stat(path); err != nil {
+				t.Errorf("the verified bundle was removed: %v", err)
 			}
 		})
 	}

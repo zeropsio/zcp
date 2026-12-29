@@ -443,8 +443,9 @@ func (r *poolRetireRun) devsGone(ctx context.Context) *mcp.CallToolResult {
 // "still mounted" refusal keeps CodeVolume and the record, saying some
 // service still mounts the volume. Right before the delete it re-reads the
 // checkout in the volume's own container: one that moved since the bundle is
-// deleted only once this call carries force, after a new bundle of it and a
-// reading after that bundle that agrees with it.
+// deleted only once this call carries force. A moved checkout, and one whose
+// recorded bundle is not whole on this container, is bundled again first, and
+// deleted only if a reading after that bundle agrees with it.
 func (r *poolRetireRun) deleteVolume(ctx context.Context) *mcp.CallToolResult {
 	v := r.rec.CodeVolume
 	state, err := poolRetireDevState(ctx, r.d.client, v.ServiceID)
@@ -462,11 +463,15 @@ func (r *poolRetireRun) deleteVolume(ctx context.Context) *mcp.CallToolResult {
 		return r.callAgain(withSSHStderr("the checkout on the code volume "+v.Hostname+" could not be read in its own container at "+ops.CodeVolumeDataRoot, err) +
 			"; nothing on it is deleted that zcp cannot check against its bundle")
 	}
-	if moved := poolRetireVolumeMoved(v, now); len(moved) > 0 {
+	moved := poolRetireVolumeMoved(v, now)
+	if len(moved) > 0 {
 		if !r.forceNow {
 			return r.volumeHeld(poolRetireAbortFingerprint, fmt.Sprintf("The checkout on the code volume %s moved after its bundle was taken — %s — while the dev services were being deleted, so the bundle does not hold it and nothing on the volume is deleted. Every dev service is gone: only once the person agreed to deleting the volume as it is now, re-send the retire with force=true — a new verified bundle is taken from the volume itself before its delete.",
 				v.Hostname, strings.Join(moved, "; ")))
 		}
+		r.rec.Forced = true
+	}
+	if len(moved) > 0 || !r.rec.holdsBundle() {
 		if result := r.rebundleVolume(ctx); result != nil {
 			return result
 		}
@@ -520,8 +525,12 @@ func (r *poolRetireRun) deleteVolume(ctx context.Context) *mcp.CallToolResult {
 }
 
 // poolRetireVolumeMoved names what moved in the volume's checkout since its
-// own reading was recorded; a record with none counts as moved.
+// newest bundle, or since its first reading while it has no bundle of its
+// own; a record with neither counts as moved.
 func poolRetireVolumeMoved(v *poolRetireVolume, now ops.PoolMigrateFingerprint) []string {
+	if v.Bundle != nil {
+		return v.Bundle.Fingerprint.Moved(now)
+	}
 	if v.Fingerprint == nil {
 		return []string{"the record holds no reading of the volume's checkout to compare with"}
 	}
@@ -544,7 +553,6 @@ func (r *poolRetireRun) rebundleVolume(ctx context.Context) *mcp.CallToolResult 
 	v.Bundle = b
 	v.Restore = ops.PoolMigrateRestoreSteps(b, r.rec.Origin)
 	v.Fingerprint = &b.Fingerprint
-	r.rec.Forced = true
 	if err := savePoolRetireRecord(r.d.stateDir, r.rec); err != nil {
 		return r.saveFailed(err)
 	}
@@ -685,7 +693,9 @@ func (r *poolRetireRun) resumeCodeVolume(ctx context.Context, input WorkflowInpu
 		if err := r.rekey(); err != nil && !errors.Is(err, workflow.ErrServiceMetaNotFound) {
 			return r.callAgain(fmt.Sprintf("%s is gone, and the pair could not be %s yet: %v", rec.Dev, rec.keyedBy(), err))
 		}
-		if !rec.holdsBundle() {
+		// Once the volume's checkout has a recorded reading, deleteVolume checks
+		// it against that reading, and bundles it again if it has to.
+		if rec.CodeVolume.Fingerprint == nil {
 			if result := r.bundleFromVolume(ctx); result != nil {
 				return result
 			}
