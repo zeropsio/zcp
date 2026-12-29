@@ -16,6 +16,8 @@ import (
 // witness: cmd/zcp/ask.go | answer, err = tools.AskDeclined(deps.StateDir, asked, openedAt) → answer, err = tools.AskDeclined(deps.StateDir, asked, openedAt.AddDate(-1, 0, 0))
 // witness: internal/tools/ask_tell.go | if asked.Environment != "" && !ops.IsEnvironmentID(asked.Environment) { → if false {
 // witness: cmd/zcp/ask.go | asked.Environment != "" && asked.Replace { → false {
+// witness: internal/ops/vault_ask.go | if !found && req.Environment != "" { → if false {
+// witness: internal/ops/vault_ask.go | if !found && req.Environment != "" { → if !found {
 func TestAskCmd_AskCmd_AnswersByExitCode(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
@@ -43,6 +45,8 @@ func TestAskCmd_AskCmd_AnswersByExitCode(t *testing.T) {
 		{"told again", []string{"declined", "--key", "MAIL_KEY", "--at", at, "--json"}, 0, `{"key":"MAIL_KEY","declined":false}`},
 		{"declined elsewhere", []string{"declined", "--key", "MAIL_KEY", "--environment", "p-1", "--at", at, "--json"}, 0, `{"key":"MAIL_KEY","declined":true}`},
 		{"told again elsewhere", []string{"declined", "--key", "MAIL_KEY", "--environment", "p-1", "--at", at, "--json"}, 0, `{"key":"MAIL_KEY","declined":false}`},
+		{"declined elsewhere, its ask not recorded", []string{"declined", "--key", "OLD_KEY", "--environment", "p-2", "--at", at, "--json"}, 0, `{"key":"OLD_KEY","declined":true}`},
+		{"declined, none asked", []string{"declined", "--key", "OLD_KEY", "--at", at, "--json"}, 0, `{"key":"OLD_KEY","declined":false}`},
 		{"a path elsewhere", []string{"declined", "--key", "MAIL_KEY", "--environment", "../x", "--at", at, "--json"}, tools.LeaseReleaseExitFailed, "no project id"},
 		{"the Mate's own as a path", []string{"declined", "--key", "MAIL_KEY", "--environment", ".", "--at", at, "--json"}, tools.LeaseReleaseExitFailed, "no project id"},
 		{"no time", []string{"declined", "--key", "MAIL_KEY", "--json"}, tools.LeaseReleaseExitFailed, "error"},

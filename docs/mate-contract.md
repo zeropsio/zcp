@@ -259,7 +259,9 @@ that the person declined the ask whose card opened at that time, not when they p
 a newer ask. `--environment` names the stage or production the value was asked for; without it, the ask is for
 a value of the Mate's own. zcp keeps the decline on the ask's record: a repeat of the request asks nobody
 until the agent asks again on purpose, and for a value of the Mate's own no Draft handed over after it brings
-the value and no required step asks for it. *Leave empty* is an answer that HQ keeps, never told as a decline.
+the value and no required step asks for it. A stage's or production's decline is kept also when zcp holds no
+record of the ask. *Leave empty* is told as a decline for a value of the Mate's own only; for a stage or
+production it is an answer that HQ keeps.
 The tell is safe to repeat. A zcp older than `--environment` here answers bad usage.
 
 - Exit 0 answers `{"key":"…","declined":true}`; `declined` is false when that ask is not
