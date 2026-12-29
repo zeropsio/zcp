@@ -5752,6 +5752,11 @@ attributes hops, from the open-message window it records between `message-taken`
 `HQ_MATE_MESSAGES_PER_HOUR` (default 60), counted across all their Mates; answers count toward
 neither.
 
+**An ask from outside.** An AI app a person connected to HQ (ChatGPT, Claude, Codex…) asks that person's own
+Mates the same way (zeropsio/mate-hq:spec/assistants.md). Its message names the app in `assistant` and has no
+`from`; HQ keeps the answer for the app. zcp has no part in it: such an app is no peer, so `zerops_list_mates`
+never lists it, and an ask the serving run sends on joins its chain through `serving` as any other.
+
 ### 6.11 A Mate proposes a task for its application's board
 
 An application's **Board** is HQ's task record for it: every task, who put it there, who has it.
