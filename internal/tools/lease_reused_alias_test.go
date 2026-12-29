@@ -103,7 +103,7 @@ func TestLeaseRelease_LRReusedAlias_NeverEndsAnotherSessionsLease(t *testing.T) 
 // witness: internal/tools/lease.go | input.Branch, force, taken.acquiredAt) → input.Branch, force, nil)
 // witness: internal/ops/lease_ended.go | rec.HQ != nil && path.Dir(e.Repo) == path.Dir(repo) → rec.HQ == nil && path.Dir(e.Repo) == path.Dir(repo)
 // witness: internal/ops/lease_ended.go | before := e.Pool == rec.PoolHostname || → before := true ||
-// witness: internal/ops/lease_group.go | rec.AcquiredAt != l.AcquiredAt || rec.Caller { → rec.AcquiredAt != l.AcquiredAt {
+// witness: internal/ops/lease_group.go | rec.AcquiredAt != l.AcquiredAt { → rec.AcquiredAt != l.AcquiredAt || rec.Caller {
 func TestLeaseRelease_LRForcedAgain_ARepeatedForceSparesTheNewerLease(t *testing.T) {
 	t.Parallel()
 	for name, release := range map[string]map[string]any{
@@ -198,17 +198,20 @@ func TestLeaseRelease_LRForcedAgain_ARepeatedForceSparesTheNewerLease(t *testing
 			t.Errorf("force = %v, leases %v; want webpool-7 released", err, r.leases(t))
 		}
 	})
-	t.Run("a copy zcp took for a caller goes", func(t *testing.T) {
+	t.Run("a copy zcp took for a caller, which an agent edits through its mount, stays until it is taken", func(t *testing.T) {
 		t.Parallel()
 		r := newCallersRig(t)
-		for range 2 {
+		for again := range 2 {
 			r.c.pass(t.Context(), callersApp, callersBranch, nil)
 			if !r.leases(t)["webpool-7"] {
 				t.Fatalf("leases %v, want the caller's", r.leases(t))
 			}
-			if err := force(t, r, web, ops.LeaseView{}); err != nil || len(r.leases(t)) != 1 {
-				t.Fatalf("force = %v, leases %v; want webpool-7 released", err, r.leases(t))
+			if err := force(t, r, web, ops.LeaseView{}); (err != nil) != (again == 1) || r.leases(t)["webpool-7"] != (again == 1) {
+				t.Fatalf("force %d = %v, leases %v; want the first to release webpool-7 and the one sent again refused", again+1, err, r.leases(t))
 			}
+		}
+		if err := force(t, r, web, acquire(t, r, "webpool")); err != nil || r.leases(t)["webpool-7"] {
+			t.Errorf("the force once the copy is taken = %v, leases %v; want webpool-7 released", err, r.leases(t))
 		}
 	})
 	t.Run("a copy that does not answer is parked, taken and forced", func(t *testing.T) {

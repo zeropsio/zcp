@@ -8,10 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -248,127 +246,6 @@ func generateSkillRoots(baseDir string, _ runtime.Info) error {
 		}
 	}
 	return errors.Join(errs...)
-}
-
-// generateGuidedSkill materializes the guided-skill SUBTREE (the router
-// SKILL.md plus the phases/*.md progressive-disclosure files) into EVERY
-// agent-discovery root, to match the local guided preference (.zcp marker,
-// the source of truth):
-//   - guided enabled (and not authoring): write the whole embedded subtree.
-//   - guided off: remove it, so a plain `zcp init` leaves a clean tree.
-//   - authoring: leave the maintainer's tree untouched (guided is user-only).
-//
-// Every root gets the same tree because guided is agent-neutral — an agent
-// that discovers skills under .agents/skills/ must find what Claude Code
-// finds under .claude/skills/ (content.GuidedSkillDirsRel owns the list).
-//
-// The files zcp writes are removed before each write; a file a person added
-// beside them stays, and a directory of that name holding another skill is left
-// alone, as is a symlink, which may lead out of the project
-// (docs/spec-workflows.md §8 DR-18). The embed has dropped no file yet:
-// the first one it drops is named to removeGuidedSkill too.
-//
-// Spec: docs/spec-guided-mode.md.
-func generateGuidedSkill(baseDir string, rt runtime.Info) error {
-	if rt.Authoring {
-		return nil
-	}
-	files, err := content.ReadGuidedSkillTree()
-	if err != nil {
-		return fmt.Errorf("read guided skill tree: %w", err)
-	}
-	dirs := make([]string, 0, len(content.GuidedSkillDirsRel))
-	for _, rel := range content.GuidedSkillDirsRel {
-		dir := filepath.Join(baseDir, filepath.FromSlash(rel))
-		ours, err := guidedSkillIsOurs(dir, files)
-		if err != nil {
-			return fmt.Errorf("read guided skill dir %s: %w", rel, err)
-		}
-		if !ours {
-			fmt.Fprintf(os.Stderr, "zcp: %s holds a skill zcp did not write, so it is left as it is; for zcp's guided skill rename it and run zcp init again\n", dir)
-			continue
-		}
-		if err := removeGuidedSkill(dir, files); err != nil {
-			return fmt.Errorf("reset guided skill dir %s: %w", rel, err)
-		}
-		dirs = append(dirs, dir)
-	}
-	if !content.GuidedEnabled(baseDir) {
-		return nil
-	}
-	for _, dir := range dirs {
-		for _, f := range files {
-			p := filepath.Join(dir, filepath.FromSlash(f.RelPath))
-			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-				return fmt.Errorf("mkdir guided skill subdir: %w", err)
-			}
-			if err := os.WriteFile(p, []byte(f.Content), 0o644); err != nil { //nolint:gosec // G306: skill content the agent reads
-				return fmt.Errorf("write guided skill file %s: %w", f.RelPath, err)
-			}
-		}
-	}
-	return nil
-}
-
-// guidedSkillHeading opens the body of every guided SKILL.md zcp has written.
-const guidedSkillHeading = "\n# Guided — story → architecture → working software → "
-
-// guidedSkillIsOurs reports whether files, zcp's guided skill, may be written to
-// and removed from dir: either none of them is there, or its SKILL.md carries
-// zcp's heading. SKILL.md is written first and removed last, so a write or
-// removal cut short still reads as zcp's. A symlink, or anything else but a
-// plain directory and plain files in their places, is a person's.
-func guidedSkillIsOurs(dir string, files []content.GuidedSkillFile) (bool, error) {
-	dirs := []string{dir}
-	held := false
-	for _, f := range files {
-		p := filepath.Join(dir, filepath.FromSlash(f.RelPath))
-		if sub := filepath.Dir(p); !slices.Contains(dirs, sub) {
-			dirs = append(dirs, sub)
-		}
-	}
-	for _, d := range dirs {
-		if info, err := os.Lstat(d); err == nil && !info.IsDir() {
-			return false, nil
-		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return false, err
-		}
-	}
-	for _, f := range files {
-		switch info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(f.RelPath))); {
-		case errors.Is(err, fs.ErrNotExist):
-		case err != nil:
-			return false, err
-		case !info.Mode().IsRegular():
-			return false, nil
-		default:
-			held = true
-		}
-	}
-	if !held {
-		return true, nil
-	}
-	skill, err := os.ReadFile(filepath.Join(dir, "SKILL.md"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	return strings.Contains(string(skill), guidedSkillHeading), err
-}
-
-// removeGuidedSkill removes files from dir, SKILL.md last, and the directories
-// that leaves empty.
-func removeGuidedSkill(dir string, files []content.GuidedSkillFile) error {
-	for _, f := range slices.Backward(files) {
-		p := filepath.Join(dir, filepath.FromSlash(f.RelPath))
-		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		if sub := filepath.Dir(p); sub != dir {
-			_ = os.Remove(sub) // refused while it holds a file
-		}
-	}
-	_ = os.Remove(dir)
-	return nil
 }
 
 // parseMCPConfigTemplate parses the mcp-config.json template and returns

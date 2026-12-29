@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1199,12 +1200,11 @@ func TestRun_GuidedSkill_ToggleOffRemovesSubtree(t *testing.T) {
 }
 
 // OF-GUIDED — `zcp init`, with guided on and with it off, leaves a skill named
-// guided that zcp did not write as it is, one a symlink leads to included, and a
-// person's file beside zcp's own guided skill, which comes back beside it.
-// witness: internal/init/init.go | 		if !ours { → 		if !ours && false {
-// witness: internal/init/init.go | if err := removeGuidedSkill(dir, files); err != nil { → if err := os.RemoveAll(dir); err != nil {
-// witness: internal/init/init.go | err == nil && !info.IsDir() { → err == nil && info == nil {
-// witness: internal/init/init.go | 	if !held { → 	if held && false {
+// guided that zcp did not write as it is, and a person's file beside zcp's own
+// guided skill, which comes back beside it.
+// witness: internal/init/guided_skill.go | 	if kept, err := guidedSkillTheirs(skill, files, on); kept != "" || err != nil { → 	if kept, err := guidedSkillTheirs(skill, files, on); kept != "" && false || err != nil {
+// witness: internal/init/guided_skill.go | if err := removeGuidedSkill(skill, files); err != nil { → if err := project.RemoveAll(rel); err != nil {
+// witness: internal/init/guided_skill.go | 		if router { → 		if router && false {
 func TestRun_OFGuided_APersonsSkillStays(t *testing.T) {
 	// Not parallel — generateAliases writes to HOME.
 	t.Setenv("HOME", t.TempDir())
@@ -1219,7 +1219,8 @@ func TestRun_OFGuided_APersonsSkillStays(t *testing.T) {
 		if err := zcpinit.Run(dir, runtime.Info{}); err != nil {
 			t.Fatal(err)
 		}
-		if err := errors.Join(os.WriteFile(beside, []byte("ours"), 0o600), content.SetGuided(dir, guided)); err != nil {
+		if err := errors.Join(os.WriteFile(beside, []byte("ours"), 0o600), content.SetGuided(dir, guided),
+			os.WriteFile(filepath.Join(filepath.Dir(beside), "align.md"), []byte("of an older zcp"), 0o600)); err != nil {
 			t.Fatal(err)
 		}
 		if err := zcpinit.Run(dir, runtime.Info{}); err != nil {
@@ -1237,6 +1238,9 @@ func TestRun_OFGuided_APersonsSkillStays(t *testing.T) {
 		}
 		if _, err := os.Stat(filepath.Join(dir, ".agents", "skills", "guided", "SKILL.md")); (err == nil) != guided {
 			t.Errorf("guided %v: zcp's own skill stands = %v", guided, err == nil)
+		}
+		if got, err := os.ReadFile(filepath.Join(filepath.Dir(beside), "align.md")); (err == nil) != guided || string(got) == "of an older zcp" {
+			t.Errorf("guided %v: the phase an older zcp wrote = %q (%v), want this zcp's or none", guided, got, err)
 		}
 		if err := errors.Join(content.SetGuided(dir, true), zcpinit.Run(dir, runtime.Info{})); err != nil {
 			t.Fatal(err)
@@ -1266,6 +1270,105 @@ func TestRun_OFGuided_APersonsSkillStays(t *testing.T) {
 			}
 		}
 	}
+}
+
+// guidedSymlinkCase is OF-GUIDEDLINK's shared, changed copy of zcp's skill, linked at a
+// path of the project; the copy lies in the directory shared.
+func guidedSymlinkCase(t *testing.T, dir, shared, at, to string) {
+	t.Helper()
+	ours := filepath.Join(dir, ".agents", "skills", "guided")
+	if err := errors.Join(content.SetGuided(dir, true), zcpinit.Run(dir, runtime.Info{}),
+		os.CopyFS(shared, os.DirFS(ours)), os.WriteFile(filepath.Join(shared, "phases", "ours.md"), []byte("ours"), 0o600),
+		os.RemoveAll(filepath.Join(dir, at)), os.Symlink(to, filepath.Join(dir, at))); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// OF-GUIDEDLINK — `zcp init` writes and removes no guided file outside the
+// project through a symlink, also one put there while it runs, only its own files
+// through one inside the project, and puts the skill in place of one that leads
+// nowhere.
+// witness: internal/init/guided_skill.go | 	skill, err := openPlainDir(project, rel) → 	skill, err := os.OpenRoot(filepath.Join(project.Name(), rel))
+// witness: internal/init/guided_skill.go | 	return root.Remove(name) → 	return nil
+// witness: internal/init/guided_skill.go | in, err := openPlainDir(skill, sub) → in, err := os.OpenRoot(filepath.Join(skill.Name(), sub))
+// witness: internal/init/guided_skill.go | string(body) != f.Content { → string(body) != "" {
+func TestRun_OFGuidedlink_SymlinksLeadZcpNowhere(t *testing.T) {
+	// Not parallel — generateAliases writes to HOME.
+	t.Setenv("HOME", t.TempDir())
+	const skill = ".agents/skills/guided"
+	set := func(t *testing.T, dir string, guided bool) {
+		t.Helper()
+		if err := errors.Join(content.SetGuided(dir, guided), zcpinit.Run(dir, runtime.Info{})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stands := func(p ...string) bool {
+		_, err := os.Stat(filepath.Join(p...))
+		return err == nil
+	}
+	t.Run("the skills directory linked out of the project", func(t *testing.T) {
+		dir, shared := t.TempDir(), t.TempDir()
+		guidedSymlinkCase(t, dir, filepath.Join(shared, "guided"), ".agents/skills", shared)
+		before := treeOf(t, shared)
+		for _, guided := range []bool{true, false} {
+			set(t, dir, guided)
+			if after := treeOf(t, shared); !maps.Equal(after, before) {
+				t.Errorf("guided %v: the shared skills hold %d files, want their %d as they were", guided, len(after), len(before))
+			}
+		}
+	})
+	t.Run("the skills directory linked to another of the project", func(t *testing.T) {
+		dir := t.TempDir()
+		mine := filepath.Join(dir, "team", "skills")
+		note, other := filepath.Join(mine, "guided", "phases", "ours.md"), filepath.Join(mine, "review", "SKILL.md")
+		if err := errors.Join(os.MkdirAll(filepath.Dir(note), 0o755), os.MkdirAll(filepath.Dir(other), 0o755), os.MkdirAll(filepath.Join(dir, ".agents"), 0o755),
+			os.WriteFile(note, []byte("ours"), 0o600), os.WriteFile(other, []byte("ours"), 0o600), os.Symlink("../team/skills", filepath.Join(dir, ".agents", "skills"))); err != nil {
+			t.Fatal(err)
+		}
+		before := treeOf(t, mine)
+		set(t, dir, true)
+		if !stands(mine, "guided", "SKILL.md") {
+			t.Error("guided on: no skill through the link")
+		}
+		set(t, dir, false)
+		if after := treeOf(t, mine); !maps.Equal(after, before) {
+			t.Errorf("guided off again: %v, want only the person's files", slices.Collect(maps.Keys(after)))
+		}
+	})
+	for _, at := range []string{skill, skill + "/phases", skill + "/SKILL.md"} {
+		t.Run("a link that leads nowhere at "+at, func(t *testing.T) {
+			dir := t.TempDir()
+			gone := filepath.Join(t.TempDir(), "moved")
+			set(t, dir, true)
+			if err := errors.Join(os.RemoveAll(filepath.Join(dir, at)), os.Symlink(gone, filepath.Join(dir, at))); err != nil {
+				t.Fatal(err)
+			}
+			set(t, dir, true)
+			if !stands(dir, skill, "SKILL.md") || !stands(dir, skill, "phases", "align.md") || stands(gone) {
+				t.Errorf("guided on: skill %v, its phases %v, a file at the link's end %v; want the skill and its phases in place of the link", stands(dir, skill, "SKILL.md"), stands(dir, skill, "phases", "align.md"), stands(gone))
+			}
+		})
+	}
+	t.Run("guided off beside a linked phases takes zcp's own SKILL.md", func(t *testing.T) {
+		dir, shared := t.TempDir(), t.TempDir()
+		guidedSymlinkCase(t, dir, shared, skill+"/phases", filepath.Join(shared, "phases"))
+		set(t, dir, false)
+		if stands(dir, skill, "SKILL.md") || !stands(dir, skill, "phases") {
+			t.Errorf("guided off: SKILL.md %v, the link %v; want only the link", stands(dir, skill, "SKILL.md"), stands(dir, skill, "phases"))
+		}
+	})
+	t.Run("a link put in place of phases after zcp looked", func(t *testing.T) {
+		dir, shared := t.TempDir(), t.TempDir()
+		guidedSymlinkCase(t, dir, shared, skill+"/phases", filepath.Join(shared, "phases"))
+		before := treeOf(t, shared)
+		if err := zcpinit.RemoveGuidedFiles(filepath.Join(dir, skill)); err != nil {
+			t.Errorf("remove: %v", err)
+		}
+		_ = zcpinit.WriteGuidedFiles(filepath.Join(dir, skill))
+		if after := treeOf(t, shared); !maps.Equal(after, before) {
+			t.Errorf("the shared phases hold %d files, want their %d as they were", len(after), len(before))
+		}
+	})
 }
 
 // treeOf is every file under dir with its content.

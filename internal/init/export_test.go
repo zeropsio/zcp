@@ -3,8 +3,10 @@
 package init
 
 import (
+	"os"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/content"
 	"github.com/zeropsio/zcp/internal/loader"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -85,4 +87,22 @@ func RegisteredAdapterNames() []string {
 		names = append(names, a.Name())
 	}
 	return names
+}
+
+// Guided skill steps alone, as they run once zcp has looked at dir.
+
+func RemoveGuidedFiles(dir string) error { return onGuidedSkill(dir, removeGuidedSkill) }
+func WriteGuidedFiles(dir string) error  { return onGuidedSkill(dir, writeGuidedSkill) }
+
+func onGuidedSkill(dir string, do func(*os.Root, []content.GuidedSkillFile) error) error {
+	files, err := content.ReadGuidedSkillTree()
+	if err != nil {
+		return err
+	}
+	skill, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer skill.Close()
+	return do(skill, files)
 }

@@ -1848,8 +1848,7 @@ func LeaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 func refuseForcedGroupAgain(stateDir, repo string, leases []LeaseTargetInfo, takenAt func(alias string) string) error {
 	for _, l := range leases {
 		rec, held, err := readLeaseRecord(stateDir, l.Alias)
-		// A copy zcp took for a caller holds no conversation's work.
-		if err != nil || !held || rec.AcquiredAt != l.AcquiredAt || rec.Caller {
+		if err != nil || !held || rec.AcquiredAt != l.AcquiredAt {
 			continue
 		}
 		var by LeaseReleaseBy
