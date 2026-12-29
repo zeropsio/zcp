@@ -129,7 +129,7 @@ func leaseUnsavedFilesCommand() string {
 // empty folder, a linked worktree of the same repository, an env file whose
 // every line stands elsewhere (envStandsElsewhere), and a file in .vite-hooks/_
 // with the content Vite+ writes there. A folder that holds such a worktree,
-// .tanstack, its start and .vite-hooks/_ are printed as what stands in them.
+// .tanstack, its start, .vite-hooks and its _ are printed as what stands in them.
 var checkoutOnlyHere = `
 gitdir=$(GIT_OPTIONAL_LOCKS=0 git -C "$tree" rev-parse --absolute-git-dir) || exit 1
 shown=
@@ -184,7 +184,7 @@ own() (
 	if [ -d "$at" ] && names=$(ls -A "$at" 2>/dev/null) && [ -z "$names" ]; then exit 0; fi
 	case "$at" in
 		*/.env | */.env.*) ! elsewhere "$at" || exit 0;;
-		*/.tanstack | */.tanstack/start | */.vite-hooks/_) [ ! -d "$at" ] || inside;;
+		*/.tanstack | */.tanstack/start | */.vite-hooks | */.vite-hooks/_) [ ! -d "$at" ] || inside;;
 		*/.vite-hooks/_/.gitignore) [ "$(cat "$at" 2>/dev/null)" != '*' ] || exit 0;;
 		*/.vite-hooks/_/*) [ ! -f "$at" ] || [ "$(cat "$at" 2>/dev/null)" != "$hook" ] || exit 0;;
 	esac

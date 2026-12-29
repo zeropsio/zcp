@@ -570,6 +570,9 @@ func TestStartCheckout_WBKey_ACommittedPrivateKeyIsInNoPushedCommit(t *testing.T
 // witness: internal/hq/checkout.go | len(files) == 0 || → true ||
 func TestStartCheckout_WBRetry_ARefusedAcquireForgetsNoCommittedFile(t *testing.T) {
 	t.Parallel()
+	if testing.Short() {
+		t.Skip("runs real git against a fake HQ")
+	}
 	const key, cert = "-----BEGIN " + "PRIVATE KEY-----\nx\n", "-----BEGIN CERTIFICATE-----\nx\n"
 	for _, tt := range []struct {
 		name   string
