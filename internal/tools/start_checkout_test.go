@@ -460,6 +460,73 @@ func TestStartCheckout_WBSecret_WhatTheAgentStagedOrCommittedItselfStaysOut(t *t
 	}
 }
 
+// witness: internal/hq/checkout.go | "-G" + topology.PrivateKeyHead, "HEAD" → "-Gnone", "HEAD"
+// witness: internal/hq/checkout.go | "--diff-filter=AM" → "--diff-filter=A"
+// witness: internal/hq/checkout.go | paths = append(paths, keyFiles...) → paths = append(paths, keys)
+func TestStartCheckout_WBKey_ACommittedPrivateKeyIsInNoPushedCommit(t *testing.T) {
+	t.Parallel()
+	const key, cert = "-----BEGIN " + "PRIVATE KEY-----\nx\n", "-----BEGIN CERTIFICATE-----\nx\n"
+	for _, tt := range []struct {
+		name    string
+		commits []map[string]string // "" deletes the file
+		stays   bool                // the last commit is pushed as the agent made it
+	}{
+		{"committed", []map[string]string{{"server.js": "ok\n", "certs/ca.pem": cert, "certs/jwt.pem": key}}, false},
+		{"deleted later", []map[string]string{{"server.js": "ok\n", "certs/ca.pem": cert, "certs/jwt.pem": key}, {"certs/jwt.pem": ""}}, false},
+		{"filled later", []map[string]string{{"server.js": "ok\n", "certs/ca.pem": cert, "certs/jwt.pem": "later\n"}, {"certs/jwt.pem": key}}, false},
+		{"certificate alone", []map[string]string{{"server.js": "ok\n", "certs/ca.pem": cert}}, true},
+	} {
+		l := newStartLab(t)
+		l.started()
+		l.stood()
+		commit := func(message string, files map[string]string) string {
+			for file, body := range files {
+				if body == "" {
+					if err := os.Remove(filepath.Join(l.path, file)); err != nil {
+						t.Fatal(err)
+					}
+					continue
+				}
+				l.writes(map[string]string{file: body})
+			}
+			l.hq.git(t.Context(), l.path, "add", "-A")
+			l.hq.git(t.Context(), l.path, "commit", "-q", "-m", message)
+			return l.hq.git(t.Context(), l.path, "rev-parse", "HEAD")
+		}
+		first := commit("First", map[string]string{"README.md": "first\n"})
+		var last string
+		for _, files := range tt.commits {
+			last = commit("Work", files)
+		}
+		join, refused := joinStart(l.ctx(), l.stateDir, l.hq.client(), l.rt, []string{"sitepool"}, "kanban")
+		if refused != nil || join == nil {
+			t.Fatalf("%s: the join answered %v", tt.name, refused)
+		}
+		if (join.head == last) != tt.stays {
+			t.Errorf("%s: the pushed head is %s, the agent's last commit %s", tt.name, join.head, last)
+		}
+		history := l.hq.git(t.Context(), l.hq.repoDir(labApp, "app"), "log", "--format=%H %s", "--name-only", "kanban")
+		if strings.Contains(history, "certs/jwt.pem") {
+			t.Errorf("%s: the branch's history in HQ holds certs/jwt.pem", tt.name)
+		}
+		for _, want := range []string{first + " First", "server.js", "certs/ca.pem"} {
+			if !strings.Contains(history, want) {
+				t.Errorf("%s: the branch's history in HQ lacks %q", tt.name, want)
+			}
+		}
+		if tt.stays || tt.name == "deleted later" {
+			continue
+		}
+		said := join.into(t.Context(), l.stateDir, l.calls.CodeBase, ops.LeaseView{Alias: "sitepool-1", Pool: "sitepool"})
+		if raw, err := os.ReadFile(filepath.Join(l.path+".left", "certs/jwt.pem")); err != nil || string(raw) != key {
+			t.Errorf("%s: certs/jwt.pem is not kept: %v", tt.name, err)
+		}
+		if !strings.Contains(said, "No commit took certs/jwt.pem") {
+			t.Errorf("%s: the acquire says %s", tt.name, said)
+		}
+	}
+}
+
 // witness: internal/topology/not_committed.go | --diff-filter=A" → --diff-filter=ACDMR"
 // witness: internal/topology/not_committed.go | "update-index", "-z", "--force-remove", "--stdin" → "update-index", "-z", "--add", "--stdin"
 func TestStartCheckout_WBGone_TrackedFilesGoAsTheAgentLeftThem(t *testing.T) {

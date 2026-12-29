@@ -72,11 +72,22 @@ func (e *NestedRepositoryError) Error() string {
 
 // Save commits everything written in the working copy but what an install makes
 // and new secret files (topology.NewSecretFiles), and answers its head and
-// whether that is past main. What is staged is staged
-// anew, and a commit past main that holds a file of such a name is replaced,
-// with the commits after it, by this one.
+// whether that is past main. What is staged is staged anew, and the oldest
+// commit past main that holds such a file is replaced, with the commits after
+// it, by this one.
 func (w *Checkout) Save(ctx context.Context, message string) (head string, ahead bool, err error) {
-	holding, err := w.git.git(ctx, nil, append([]string{"rev-list", "--topo-order", "--full-history", "HEAD", "--not", "refs/remotes/origin/main", "--", topology.InstalledPathspec("glob")}, topology.SecretPathspecs("glob")...)...)
+	paths := append([]string{topology.InstalledPathspec("glob")}, topology.SecretPathspecs("glob")...)
+	keyFiles := strings.Fields(topology.PrivateKeyFiles)
+	keys, err := w.git.git(ctx, nil, append([]string{"log", "--format=%H", "-m", "--text", "--no-ext-diff", "--no-textconv", "--diff-filter=AM", "-M100%", "-G" + topology.PrivateKeyHead, "HEAD", "--not", "refs/remotes/origin/main", "--"}, keyFiles...)...)
+	if err != nil {
+		return "", false, err
+	}
+	if keys != "" {
+		// A file can be committed first and get its key later. Once a commit holds it, git
+		// counts it as tracked, so the commit that added it is replaced too.
+		paths = append(paths, keyFiles...)
+	}
+	holding, err := w.git.git(ctx, nil, append([]string{"rev-list", "--topo-order", "--full-history", "HEAD", "--not", "refs/remotes/origin/main", "--"}, paths...)...)
 	if err != nil {
 		return "", false, err
 	}
