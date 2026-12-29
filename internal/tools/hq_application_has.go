@@ -7,7 +7,7 @@ import (
 )
 
 // What a Mate is told by what its application has — a production and how it
-// is run, a Stage, other Mates (hq.MateState.Production, HasStage, Mates) —
+// is run, other Mates (hq.MateState.Production, Mates) —
 // at the moments it matters: a change opened, a change described and ready,
 // develop's start, a change merged. Each sentence is written once here, as a
 // clause a pass joins with "; " and an answer turns into a sentence

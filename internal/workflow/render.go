@@ -1,7 +1,6 @@
 package workflow
 
 import (
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -70,17 +69,117 @@ func RenderEditCopies(facts WhereFacts) string {
 	return b.String()
 }
 
-// RenderHQProblems renders HQ's structured findings unchanged in tool text,
-// shared by status and develop's existing repository report. It adds no verdict.
+// RenderHQProblems words each of HQ's findings as one line: where, what, whose
+// turn it is, and in brackets the handles to look further. It adds no verdict.
 func RenderHQProblems(problems []hq.Problem) string {
 	if len(problems) == 0 {
 		return ""
 	}
-	body, err := json.MarshalIndent(problems, "", "  ")
-	if err != nil {
-		return fmt.Sprintf("HQ problems could not be rendered: %v\n", err)
+	var b strings.Builder
+	b.WriteString("### HQ problems\n\n")
+	for _, problem := range problems {
+		line := problemPlace(problem.Where) + ": " + problemSentence(problem.What)
+		if turn := problemTurn(problem.Next); turn != "" {
+			line += " " + turn
+		}
+		if handles := problemHandles(problem); handles != "" {
+			line += " (" + handles + ")"
+		}
+		b.WriteString("- " + line + "\n")
 	}
-	return "### HQ problems\n\n```json\n" + string(body) + "\n```\n\n"
+	b.WriteByte('\n')
+	return b.String()
+}
+
+func problemPlace(where hq.ProblemWhere) string {
+	switch {
+	case where.Environment != "" && where.Service != "":
+		return "On " + where.Environment + ", " + where.Service
+	case where.Environment != "" || where.Service != "":
+		return "On " + where.Environment + where.Service
+	default:
+		return "In the application"
+	}
+}
+
+// problemTurn says who acts next. HQ's word for an actor zcp does not know is
+// said as it is.
+func problemTurn(next hq.ProblemNext) string {
+	action := problemSentence(next.Action)
+	if next.MatesTurn() {
+		return "You: " + action
+	}
+	switch next.Actor {
+	case "person":
+		return "A person does this, not you; tell them once: " + action
+	case "administrator":
+		return "An administrator of the organisation does this, not you; tell the person once: " + action
+	case "owner":
+		return "The owner of the organisation does this, not you; tell the person once: " + action
+	case "hq-operator":
+		return "Mate's operator does this; it waits for them."
+	case "none":
+		return ""
+	case "":
+		return action
+	default:
+		return next.Actor + ": " + action
+	}
+}
+
+// problemSentence is HQ's text on one line, closed with a full stop.
+func problemSentence(text string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if text == "" || strings.HasSuffix(text, ".") || strings.HasSuffix(text, "!") || strings.HasSuffix(text, "?") {
+		return text
+	}
+	return text + "."
+}
+
+func problemHandles(problem hq.Problem) string {
+	where, rule := problem.Where, problem.Rule
+	var evidence hq.ProblemEvidence
+	if problem.Evidence != nil {
+		evidence = *problem.Evidence
+	}
+	var change string
+	if where.Change != 0 {
+		change = fmt.Sprint(where.Change)
+	}
+	repo := where.Repo
+	if where.Head != "" {
+		repo = strings.TrimSpace(repo + " at " + where.Head)
+	}
+	target := problem.Next.Target
+	if target == where.File || target == where.OperationID {
+		target = ""
+	}
+	var handles []string
+	for _, handle := range []struct{ name, value string }{
+		{"code", problem.Code},
+		{"application", where.AppID},
+		{"project", where.ProjectID},
+		{"environment", where.Environment},
+		{"service", where.Service},
+		{"tier", where.Tier},
+		{"file", where.File},
+		{"repository", repo},
+		{"change", change},
+		{"release", where.ReleaseTag},
+		{"target", target},
+		{"rule", strings.Join(strings.Fields(rule.Source+" "+rule.Code), " ")},
+		{"schema path", rule.SchemaPath},
+		{"instance path", rule.InstancePath},
+		{"operation", where.OperationID},
+		{"process", evidence.ProcessID},
+		{"version", evidence.AppVersionID},
+		{"log", evidence.LogURL},
+	} {
+		if handle.value != "" {
+			handles = append(handles, handle.name+" "+handle.value)
+		}
+	}
+	return strings.Join(handles, "; ")
 }
 
 // renderRequired puts every step the Mate's setup is not done without in the

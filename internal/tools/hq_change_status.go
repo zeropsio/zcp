@@ -223,6 +223,7 @@ func withAsks(standing string, asks []string) string {
 // hqStateProblems forwards every HQ finding from the Mate's state HQ answered.
 // The same finding can occur at app, change and validation level; render an
 // identical finding once, without choosing a verdict or dropping distinct ones.
+// Findings that wait for the Mate come first, each group in HQ's order.
 // The error is HQ's findings unread; changes unread add none of theirs, and
 // their read error is the caller's to say (MateRead.ChangeReadError).
 func hqStateProblems(read hq.MateRead) ([]hq.Problem, error) {
@@ -246,6 +247,16 @@ func hqStateProblems(read hq.MateRead) ([]hq.Problem, error) {
 			}
 		}
 	}
+	slices.SortStableFunc(problems, func(a, b hq.Problem) int {
+		switch mine := a.Next.MatesTurn(); {
+		case mine == b.Next.MatesTurn():
+			return 0
+		case mine:
+			return -1
+		default:
+			return 1
+		}
+	})
 	return problems, err
 }
 

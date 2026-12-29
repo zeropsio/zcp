@@ -27,7 +27,7 @@ var unread = map[string][]string{
 	"checks.failed-build": {"head", "checks", "previewBuild.repo", "previewBuild.head", "previewBuild.main"},
 	"state.change.":       {"previewBuild.repo", "previewBuild.head", "previewBuild.main", "acceptedHead", "may", "asks", "ready", "repo", "head", "mergedSha", "landedHead", "mergeability", "behind", "revision.text", "revision.head", "githubBranch", "mirrorDivergedSince", "pullRequest", "repos[].pullRequest.number", "repos[].pullRequest.url", "repos[].pullRequest.state", "repos[].landing", "standing.change.repo", "standing.change.repos"},
 	"state.previewBuild.": {"repo", "head", "main"},
-	"state.app.":          {"openPerBranch"},
+	"state.app.":          {"openPerBranch", "hasStage"},
 	"standings":           {"change.repo", "change.repos"},
 }
 

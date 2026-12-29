@@ -1488,7 +1488,7 @@ deleted, by the preview pass its `change-ended` wakes (§2.8e).
 `mergeLimited: true` is present while the application limits who merges and changes only
 what zcp says (§10.10 *An application that limits who merges*). HQ also says
 what the application has: `production: "zerops" | "git" | "outside"` (how its production is
-run; absent while it has none), `hasStage: true` (absent when false), `stage: {name, source,
+run; absent while it has none), `stage: {name, source,
 afterMerge}` for a Mate that lives in its application's Stage (a Stage born with its own Mate,
 whose project is the Mate's: its name, the branch HQ deploys onto it, and its After merge rule
 `every-push` or `manual`; absent for a Mate in a project of its own) and `mates`, how many Mates
@@ -5994,7 +5994,8 @@ application/person ID, URL, API path or command is accepted.
 HQ owns the typed facts and raw log record contract in `spec/protocol.md`. zcp
 requires the matching `action`, `appId`, nullable `projectId`, and
 `coverage:{source,observedAt,freshness,scope,truncated,logWindow?}` envelope with the action's
-bounded array; malformed, oversized or mismatched envelopes fail. It returns JSON
+bounded array; malformed, oversized or mismatched envelopes fail, and a field zcp does not know is
+returned with the rest. It returns JSON
 as text with nil `structuredContent`. Authorized log records retain every native
 field and unchanged content, including sensitive source data; zcp does not scan,
 redact or slice it. zcp never adds either credential to output, errors or header traces, and failed
@@ -6978,7 +6979,7 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   when the application restricts who merges and releases (§2.8). For an accepted change,
   Mate shows Merge or Ask to merge according to HQ's offers for the reader (MB-51).
 - **What the application has.** The Mate's state says how the application's production is run
-  (`production`), whether it has a Stage (`hasStage`) and how many Mates it holds (`mates`, §2.8),
+  (`production`) and how many Mates it holds (`mates`, §2.8),
   and, for a Mate that lives in the application's Stage, that Stage (`stage`): each turn's where
   names this project as that Stage, the branch HQ deploys onto it (main of a repository without
   that branch) and when (after each merge, or only on a person's Update), from the same read of the
@@ -7081,14 +7082,15 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   Status writes nothing, so the develop pass can still report a change in standing.
 
   Decision: Normal status and develop results report the app's unresolved HQ problems even with no open change, without a person pasting an error or a fabricated lifecycle envelope.
-  Decision: zcp shows HQ's finding as given (what, where, rule, next actor/action); it never derives a second verdict.
+  Decision: zcp says HQ's finding in HQ's own words and adds whose turn it is by the actor HQ names; it never derives a second verdict.
   Decision: Each normal status asks HQ for the Mate's state, so a new finding appears without an open change.
 
   Status carries optional app `problems`, change `problems` and group `recipeValidation.problems`
   from that same self read into its prose. Develop's existing HQ pass reports the same findings,
   including when no repository needs work; an error result keeps its leaf payload and gains no
-  lifecycle envelope. The shared renderer preserves HQ's code, what, proven location, rule,
-  next actor/action/target and optional evidence as structured text; identical findings repeated
+  lifecycle envelope. The shared renderer writes one line per finding, without JSON: its place, HQ's sentence, who acts
+  next and how, then its handles in brackets (code, location, rule, operation, process, version, log). The
+  findings that wait for the Mate come first (HP-TURN, HF-MINEFIRST); identical findings repeated
   across the wire fields appear once. It neither interprets validation state nor creates another
   verdict, timer, poll, task or cache. Omitted findings add no section and preserve today's output
   (`TestHQProblems_NoOpenChange_StatusAndDevelopReportHQFinding`,

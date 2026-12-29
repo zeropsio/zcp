@@ -145,3 +145,23 @@ func TestHQProblems_RepeatedAndDistinctFindings_StatusPreservesHQFindings(t *tes
 		t.Error("ASSERTION: distinct validation findings must survive beside change findings")
 	}
 }
+
+// witness: internal/tools/hq_change_status.go | case mine: → case !mine:
+func TestHQProblems_HFMineFirst_TheMatesTurnIsToldFirst(t *testing.T) {
+	// non-parallel: lab setup uses process-wide test credentials.
+	lab := newHQLab(t)
+	finding := func(what, actor string) string {
+		return `{"code":"c","what":"` + what + `","where":{"appId":"app-1"},"rule":{"source":"hq"},"next":{"actor":"` + actor + `","action":"Do it."}}`
+	}
+	text := problemToolResult(t, lab, `{"changes":[],"problems":[`+strings.Join([]string{
+		finding("Person one", "person"), finding("Mate one", "application-mate"), finding("Person two", "person"), finding("Mate two", "author"),
+	}, ",")+`]}`, false)
+	last := -1
+	for _, what := range []string{"Mate one", "Mate two", "Person one", "Person two"} {
+		at := strings.Index(text, what)
+		if at <= last {
+			t.Errorf("ASSERTION: %q is told out of turn in:\n%s", what, text)
+		}
+		last = at
+	}
+}

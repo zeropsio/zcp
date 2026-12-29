@@ -37,7 +37,7 @@ func (s MateState) Owner() (string, error) { return factOf(s, "ownerUserId", s.f
 
 func matePartOfFact(fact string) (MatePart, bool) {
 	switch fact {
-	case "appName", "mergeLimited", "production", "hasStage", "stage", "frontDoor", "mates":
+	case "appName", "mergeLimited", "production", "stage", "frontDoor", "mates":
 		return MatePartApp, true
 	case "repos":
 		return MatePartRepos, true
@@ -273,8 +273,6 @@ func (s MateState) MergeLimited() (bool, error) {
 func (s MateState) Production() (string, error) {
 	return factOf(s, "production", s.facts.Production)
 }
-
-func (s MateState) HasStage() (bool, error) { return factOf(s, "hasStage", s.facts.HasStage) }
 
 // OwnStage is the application's Stage this Mate lives in, nil for a Mate in
 // a project of its own.

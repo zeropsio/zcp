@@ -51,11 +51,9 @@ type MateFacts struct {
 	// Production is how the application's production is run — ProductionZerops,
 	// ProductionGit or ProductionOutside — "" while it has none; a kind a
 	// later HQ adds is read as said, and zcp says nothing of what it does not
-	// know. HasStage says the application has a Stage. Each is absent when
-	// there is none; Mates tells an application without one from a Mate in no
+	// know. It is absent when there is none; Mates tells an application without one from a Mate in no
 	// application.
 	Production string `json:"production,omitempty"`
-	HasStage   bool   `json:"hasStage,omitempty"`
 	// Stage is the application's Stage this Mate lives in: a Stage born with
 	// its own Mate, whose project is the Mate's. nil for a Mate in a project
 	// of its own.
@@ -543,6 +541,12 @@ type ProblemNext struct {
 	Target string `json:"target,omitempty"`
 }
 
+// MatesTurn reports whether the finding waits for the Mate. A recipe change's
+// author is its Mate, since no person authors one.
+func (n ProblemNext) MatesTurn() bool {
+	return n.Actor == "author" || n.Actor == "application-mate"
+}
+
 // ProblemEvidence holds HQ's safe handles for inspecting the original operation.
 type ProblemEvidence struct {
 	ProcessID    string `json:"processId,omitempty"`
@@ -556,10 +560,6 @@ const (
 	RecipeValidationInvalid     = "invalid"
 	RecipeValidationUnavailable = "unavailable"
 )
-
-// ProblemActorAuthor is a finding's next actor when it is the change's
-// author: for a recipe change, which no person authors, its Mate.
-const ProblemActorAuthor = "author"
 
 // RecipeValidation is HQ's published-schema result for one exact group head.
 type RecipeValidation struct {
