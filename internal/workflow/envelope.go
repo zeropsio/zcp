@@ -63,7 +63,7 @@ type StateEnvelope struct {
 	// HQStateStanding says when the link is down or no state was heard.
 	HQStateStanding string `json:"-"`
 	// HQProblems are HQ's findings from the same read, for prose only.
-	HQProblems []hq.Problem `json:"-"`
+	HQProblems []HQProblem `json:"-"`
 	// Required are the steps a Mate's setup is not done without, each
 	// naming what is missing and the call that fixes it — its group recipe
 	// that cannot be proposed (docs/spec-mate.md §10.10) — as the last

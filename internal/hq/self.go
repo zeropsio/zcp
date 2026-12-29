@@ -541,12 +541,6 @@ type ProblemNext struct {
 	Target string `json:"target,omitempty"`
 }
 
-// MatesTurn reports whether the finding waits for the Mate. A recipe change's
-// author is its Mate, since no person authors one.
-func (n ProblemNext) MatesTurn() bool {
-	return n.Actor == "author" || n.Actor == "application-mate"
-}
-
 // ProblemEvidence holds HQ's safe handles for inspecting the original operation.
 type ProblemEvidence struct {
 	ProcessID    string `json:"processId,omitempty"`

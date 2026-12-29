@@ -147,7 +147,7 @@ func mateStatusRead(rt runtime.Info, includeProblems bool) func() hq.MateRead {
 // statusHQChanges reads changes and findings from one state, read asks for it
 // (mateStatusRead with the same includeProblems). Unread entries leave the
 // ledger intact and are named alongside the entries that decoded.
-func statusHQChanges(rt runtime.Info, stateDir string, now time.Time, ask func() hq.MateRead, includeProblems bool) (changes []workflow.HQRepoChanges, asLastRead bool, problems []hq.Problem, standing string, state *hq.MateState) {
+func statusHQChanges(rt runtime.Info, stateDir string, now time.Time, ask func() hq.MateRead, includeProblems bool) (changes []workflow.HQRepoChanges, asLastRead bool, problems []workflow.HQProblem, standing string, state *hq.MateState) {
 	local, leases, waiting := hqChanges(stateDir), hqLeaseBranches(stateDir), workflow.ListHQWaitingOpens(stateDir)
 	if !rt.MateEnabled {
 		kept := hqChangesStatus(local, leases, waiting, now, nil)
@@ -223,15 +223,24 @@ func withAsks(standing string, asks []string) string {
 // hqStateProblems forwards every HQ finding from the Mate's state HQ answered.
 // The same finding can occur at app, change and validation level; render an
 // identical finding once, without choosing a verdict or dropping distinct ones.
-// Findings that wait for the Mate come first, each group in HQ's order.
+// Findings that wait for this Mate come first, each group in HQ's order.
 // The error is HQ's findings unread; changes unread add none of theirs, and
 // their read error is the caller's to say (MateRead.ChangeReadError).
-func hqStateProblems(read hq.MateRead) ([]hq.Problem, error) {
-	var problems []hq.Problem
+func hqStateProblems(read hq.MateRead) ([]workflow.HQProblem, error) {
+	changes, changesErr := read.Changes("")
+	if changesErr != nil {
+		changes = nil
+	}
+	var mine, others []workflow.HQProblem
 	add := func(findings []hq.Problem) {
 		for _, finding := range findings {
-			if !slices.ContainsFunc(problems, func(known hq.Problem) bool { return reflect.DeepEqual(known, finding) }) {
-				problems = append(problems, finding)
+			known := func(p workflow.HQProblem) bool { return reflect.DeepEqual(p.Problem, finding) }
+			switch {
+			case slices.ContainsFunc(mine, known) || slices.ContainsFunc(others, known):
+			case waitsForMate(finding, changes):
+				mine = append(mine, workflow.HQProblem{Problem: finding, MatesTurn: true})
+			default:
+				others = append(others, workflow.HQProblem{Problem: finding})
 			}
 		}
 	}
@@ -239,25 +248,31 @@ func hqStateProblems(read hq.MateRead) ([]hq.Problem, error) {
 	if err == nil {
 		add(findings)
 	}
-	if changes, changesErr := read.Changes(""); changesErr == nil {
-		for _, change := range changes {
-			add(change.Problems)
-			if change.RecipeValidation != nil {
-				add(change.RecipeValidation.Problems)
-			}
+	for _, change := range changes {
+		add(change.Problems)
+		if change.RecipeValidation != nil {
+			add(change.RecipeValidation.Problems)
 		}
 	}
-	slices.SortStableFunc(problems, func(a, b hq.Problem) int {
-		switch mine := a.Next.MatesTurn(); {
-		case mine == b.Next.MatesTurn():
-			return 0
-		case mine:
-			return -1
-		default:
-			return 1
-		}
-	})
-	return problems, err
+	return append(mine, others...), err
+}
+
+// waitsForMate reports whether finding waits for the Mate whose changes these
+// are. HQ sends every Mate the whole application's findings, those of other
+// Mates' changes and of settled ones too, so a finding for a change's author
+// is this Mate's only on its own open change. A finding for an author that
+// names no change stands on main, which any of the application's Mates corrects.
+func waitsForMate(finding hq.Problem, changes []hq.MateChange) bool {
+	switch finding.Next.Actor {
+	case "application-mate":
+		return true
+	case "author":
+		return finding.Where.Change == 0 || slices.ContainsFunc(changes, func(c hq.MateChange) bool {
+			return c.Number == finding.Where.Change && hq.ChangeIsOpen(c.State)
+		})
+	default:
+		return false
+	}
 }
 
 // withStateChanges adds to the ledger's changes the open ones state names,

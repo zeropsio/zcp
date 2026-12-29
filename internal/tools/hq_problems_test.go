@@ -146,7 +146,7 @@ func TestHQProblems_RepeatedAndDistinctFindings_StatusPreservesHQFindings(t *tes
 	}
 }
 
-// witness: internal/tools/hq_change_status.go | case mine: → case !mine:
+// witness: internal/tools/hq_change_status.go | return append(mine, others...), err → return append(others, mine...), err
 func TestHQProblems_HFMineFirst_TheMatesTurnIsToldFirst(t *testing.T) {
 	// non-parallel: lab setup uses process-wide test credentials.
 	lab := newHQLab(t)
@@ -163,5 +163,23 @@ func TestHQProblems_HFMineFirst_TheMatesTurnIsToldFirst(t *testing.T) {
 			t.Errorf("ASSERTION: %q is told out of turn in:\n%s", what, text)
 		}
 		last = at
+	}
+}
+
+// witness: internal/tools/hq_change_status.go | c.Number == finding.Where.Change && hq.ChangeIsOpen(c.State) → c.Number == finding.Where.Change
+// witness: internal/tools/hq_change_status.go | return finding.Where.Change == 0 || → return true ||
+func TestHQProblems_HFOwnChange_AnotherChangesAuthorIsNotTheMate(t *testing.T) {
+	// non-parallel: lab setup uses process-wide test credentials.
+	lab := newHQLab(t)
+	finding := func(what, change string) string {
+		return `{"code":"c","what":"` + what + `","where":{"appId":"app-1"` + change + `},"rule":{"source":"hq"},"next":{"actor":"author","action":"Push it."}}`
+	}
+	text := problemToolResult(t, lab, `{"changes":[{"number":8,"repos":[{"repo":"group","head":"head-8"}],"state":"open"},{"number":9,"repos":[{"repo":"group","head":"head-9"}],"state":"merged"}],"problems":[`+strings.Join([]string{
+		finding("Another Mate's", `,"change":7`), finding("Merged", `,"change":9`), finding("Own open", `,"change":8`), finding("On main", ""),
+	}, ",")+`]}`, false)
+	for _, want := range []string{"Own open. You: Push it.", "On main. You: Push it.", "Another Mate's. For the author of change #7: Push it.", "Merged. For the author of change #9: Push it."} {
+		if !strings.Contains(text, want) {
+			t.Errorf("ASSERTION: status says %q, got:\n%s", want, text)
+		}
 	}
 }

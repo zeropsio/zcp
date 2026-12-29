@@ -69,9 +69,16 @@ func RenderEditCopies(facts WhereFacts) string {
 	return b.String()
 }
 
+// HQProblem is one of HQ's findings and whether it waits for this Mate.
+type HQProblem struct {
+	hq.Problem
+
+	MatesTurn bool
+}
+
 // RenderHQProblems words each of HQ's findings as one line: where, what, whose
 // turn it is, and in brackets the handles to look further. It adds no verdict.
-func RenderHQProblems(problems []hq.Problem) string {
+func RenderHQProblems(problems []HQProblem) string {
 	if len(problems) == 0 {
 		return ""
 	}
@@ -79,10 +86,10 @@ func RenderHQProblems(problems []hq.Problem) string {
 	b.WriteString("### HQ problems\n\n")
 	for _, problem := range problems {
 		line := problemPlace(problem.Where) + ": " + problemSentence(problem.What)
-		if turn := problemTurn(problem.Next); turn != "" {
+		if turn := problemTurn(problem); turn != "" {
 			line += " " + turn
 		}
-		if handles := problemHandles(problem); handles != "" {
+		if handles := problemHandles(problem.Problem); handles != "" {
 			line += " (" + handles + ")"
 		}
 		b.WriteString("- " + line + "\n")
@@ -92,11 +99,15 @@ func RenderHQProblems(problems []hq.Problem) string {
 }
 
 func problemPlace(where hq.ProblemWhere) string {
+	environment := where.Environment
+	if environment == "" && (where.Tier == "stage" || where.Tier == "production") {
+		environment = where.Tier
+	}
 	switch {
-	case where.Environment != "" && where.Service != "":
-		return "On " + where.Environment + ", " + where.Service
-	case where.Environment != "" || where.Service != "":
-		return "On " + where.Environment + where.Service
+	case environment != "" && where.Service != "":
+		return "On " + environment + ", " + where.Service
+	case environment != "" || where.Service != "":
+		return "On " + environment + where.Service
 	default:
 		return "In the application"
 	}
@@ -104,20 +115,24 @@ func problemPlace(where hq.ProblemWhere) string {
 
 // problemTurn says who acts next. HQ's word for an actor zcp does not know is
 // said as it is.
-func problemTurn(next hq.ProblemNext) string {
-	action := problemSentence(next.Action)
-	if next.MatesTurn() {
+func problemTurn(problem HQProblem) string {
+	next, action := problem.Next, problemSentence(problem.Next.Action)
+	if problem.MatesTurn {
 		return "You: " + action
 	}
 	switch next.Actor {
+	case "author":
+		return fmt.Sprintf("For the author of change #%d: %s", problem.Where.Change, action)
+	// HQ says person also of a deploy that failed on the application's own
+	// code, so this never says the Mate cannot help.
 	case "person":
-		return "A person does this, not you; tell them once: " + action
+		return "A person does this; tell them once: " + action
 	case "administrator":
 		return "An administrator of the organisation does this, not you; tell the person once: " + action
 	case "owner":
 		return "The owner of the organisation does this, not you; tell the person once: " + action
 	case "hq-operator":
-		return "Mate's operator does this; it waits for them."
+		return "Mate's operator does this, not you: " + action
 	case "none":
 		return ""
 	case "":
