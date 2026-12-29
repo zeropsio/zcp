@@ -2817,7 +2817,7 @@ Mate's link while zcp holds a build. The tables below are the whole model of a r
 | --- | --- | --- | --- |
 | B1 | queued in HQ's state | no other build is being taken, `main` is known, and main's previews settled for a read naming the same stage commit of every repository (§2.8e Main's preview) | taking |
 | B2 | taking | HQ recorded the Take or refused it for good, or the Take's answer is lost | taken; a lost answer waits (W4) |
-| B3 | taking; taken with the answer lost | the attempt ended and HQ recorded no Take of it; a `main` moved since the build started, HQ answered the repeated Take `main_moved`, or its state names an earlier run's Take | to take, on the next wake, or at once when HQ shows it taken; at once |
+| B3 | taking; taken with the answer lost | the attempt ended and HQ recorded no Take of it; a `main` moved since the part set was read, HQ answered the repeated Take `main_moved`, or its state names an earlier run's Take | to take, on the next wake, or at once when HQ shows it taken; at once |
 | B4 | building in HQ's state, no run here | zcp started, or HQ answers again | taken |
 | B5 | taken | a part failed, every part passed, or a wait gave up, the read of the taken part set included | ended, with its Finish |
 | B6 | taking, taken | HQ withdrew the build (Stop or void) | withdrawn: no Finish, its services handed to the preview pass (§2.8e) |

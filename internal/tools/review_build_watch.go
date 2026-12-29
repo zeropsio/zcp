@@ -23,9 +23,6 @@ type previewWork struct {
 	// published writes what runs once the build finished: its previews
 	// built and their subdomains enabled.
 	published func()
-	// mains is each repository's main as the read that let the queued build
-	// start names it: a finished preview pass brought main's previews there.
-	mains map[string]string
 }
 
 // logLines journals lines about the work's build.
@@ -293,12 +290,8 @@ func (o *previewObserver) look(ctx context.Context, woke bool, read hq.MateRead)
 		if action == previewTake && (o.turnHeld() || slices.ContainsFunc(build.Repos, func(r hq.BuildRepo) bool { return previewMain(read, r.Repo) == "" }) || !o.mains.settled(read)) {
 			continue
 		}
-		mains, err := queueMains(read)
-		if err != nil {
-			continue
-		}
 		if d, ok := o.deps(ctx); ok {
-			o.start(ctx, d, *app, build, mains)
+			o.start(ctx, d, *app, build)
 		}
 	}
 }
@@ -312,11 +305,11 @@ func (o *previewObserver) turnHeld() bool {
 	return false
 }
 
-func (o *previewObserver) start(ctx context.Context, d devGitDeps, app string, build hq.PreviewBuild, mains map[string]string) {
+func (o *previewObserver) start(ctx context.Context, d devGitDeps, app string, build hq.PreviewBuild) {
 	run, cancel := context.WithCancel(ctx)
 	job := &previewJob{build: build, changed: make(chan struct{}, 1), cancel: cancel, state: jobTaken}
 	o.jobs[build.ID] = job
-	work := previewWork{app: app, build: build, mains: mains, read: o.read, changed: job.changed, log: o.log, waits: previewWaits{retryAt: func(ctx context.Context, at time.Time) (<-chan struct{}, error) {
+	work := previewWork{app: app, build: build, read: o.read, changed: job.changed, log: o.log, waits: previewWaits{retryAt: func(ctx context.Context, at time.Time) (<-chan struct{}, error) {
 		ready := make(chan struct{}, 1)
 		select {
 		case o.retry <- previewRetry{job: job, at: at, ready: ready}:
@@ -365,9 +358,6 @@ func (o *previewObserver) execute(ctx context.Context, d devGitDeps, work *previ
 				o.log(fmt.Sprintf("Preview build %s: %s", work.build.ID, line))
 			}
 			return executePreviewBuild(ctx, d, hqc, work, prepared)
-		}
-		if errors.Is(err, errPreviewMainsMoved) {
-			return err
 		}
 		if ctx.Err() == nil {
 			o.log(fmt.Sprintf("Preview build %s: %v", work.build.ID, err))

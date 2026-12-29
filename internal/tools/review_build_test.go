@@ -737,7 +737,6 @@ func (h previewLabHQ) RunGit(ctx context.Context, dir string, env []string, stdi
 }
 
 // witness: internal/tools/review_build_take.go | if mainsMoved(at, mains) { → if mainsMoved(at, mains) && false {
-// witness: internal/tools/review_build_take.go | if mainsMoved(work.mains, prepared.at) { → if mainsMoved(work.mains, prepared.at) && false {
 // witness: internal/tools/review_build_take.go | if now[repo] != main { → if now[repo] != main || len(now) != len(at) {
 func TestPreviewTake_RBNewMain_ThePartSetIsTheOneOfTheMainTheTakeNames(t *testing.T) {
 	t.Parallel()
@@ -760,6 +759,7 @@ func TestPreviewTake_RBNewMain_ThePartSetIsTheOneOfTheMainTheTakeNames(t *testin
 	}
 	d := previewTestDeps(t)
 	takes := make(chan hq.PreviewBuildTake, 1)
+	var reads, takenOn atomic.Int32
 	d.rt.HQ, d.rt.OrgID = fake.link(t), labOrg
 	d.httpClient = previewLabHQ{lab: fake.client(), answer: func(req *http.Request) (*http.Response, error) {
 		switch {
@@ -768,6 +768,7 @@ func TestPreviewTake_RBNewMain_ThePartSetIsTheOneOfTheMainTheTakeNames(t *testin
 			if err := json.NewDecoder(req.Body).Decode(&take); err != nil {
 				return nil, err
 			}
+			takenOn.Store(reads.Load())
 			takes <- take
 			return previewTestRefusal(http.StatusConflict, hqtest.Change(t, "take.build-ended")), nil
 		case req.URL.Path == "/api/mate/recipe/mate":
@@ -791,17 +792,18 @@ func TestPreviewTake_RBNewMain_ThePartSetIsTheOneOfTheMainTheTakeNames(t *testin
 	for _, tc := range []struct {
 		name string
 		// moves is the read of the state that first names now; the pass ends
-		// on it at the read after.
-		moves int32
-		now   hq.MateRead
+		// on it at the read after, unless HQ told nobody of the move.
+		moves  int32
+		now    hq.MateRead
+		untold bool
 		// reads is the reads up to the Take: a job's part set and its Take
 		// read once each, and so does the observer after a job.
 		reads int32
 		want  []hq.PreviewPart
 	}{
-		{"web merges after the part set is read", 2, at(after), 5, called},
-		{"web merges before the part set is read", 1, at(after), 4, called},
-		{"a repository is made after the part set is read", 2, at(before, hq.MateRepo{Name: "worker", MainHead: &born}), 2, []hq.PreviewPart{alone}},
+		{"web merges after the part set is read", 2, at(after), false, 5, called},
+		{"HQ moves web's main before the part set is read and tells nobody", 1, at(after), true, 2, called},
+		{"a repository is made after the part set is read", 2, at(before, hq.MateRepo{Name: "worker", MainHead: &born}), false, 2, []hq.PreviewPart{alone}},
 	} {
 		func() {
 			ctx, cancel := context.WithCancel(t.Context())
@@ -809,7 +811,7 @@ func TestPreviewTake_RBNewMain_ThePartSetIsTheOneOfTheMainTheTakeNames(t *testin
 			mains := finishedMains(at(before))
 			changed := make(chan hq.MateRead, 2)
 			changed <- at(before)
-			var reads atomic.Int32
+			reads.Store(0)
 			late := make(chan struct{})
 			o := previewObserver{read: func() hq.MateRead {
 				n := reads.Add(1)
@@ -819,7 +821,7 @@ func TestPreviewTake_RBNewMain_ThePartSetIsTheOneOfTheMainTheTakeNames(t *testin
 				if n < tc.moves {
 					return at(before)
 				}
-				if n == tc.moves+1 {
+				if n == tc.moves+1 && !tc.untold {
 					mains.finish(tc.now)
 					changed <- tc.now
 				}
@@ -834,13 +836,13 @@ func TestPreviewTake_RBNewMain_ThePartSetIsTheOneOfTheMainTheTakeNames(t *testin
 			var take hq.PreviewBuildTake
 			select {
 			case take = <-takes:
+				if got := takenOn.Load(); got != tc.reads {
+					t.Errorf("%s: the Take was sent on read %d, want %d", tc.name, got, tc.reads)
+				}
 			case <-late:
 				t.Errorf("%s: zcp read past the Take's turn", tc.name)
 			case <-time.After(time.Minute):
 				t.Errorf("%s: zcp sent no Take", tc.name)
-			}
-			if got := reads.Load(); got != tc.reads {
-				t.Errorf("%s: the Take was sent on read %d, want %d", tc.name, got, tc.reads)
 			}
 			cancel()
 			<-ended

@@ -101,9 +101,6 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 		if prepared.at, err = queueMains(read); err != nil {
 			return previewPrepared{}, err
 		}
-		if mainsMoved(work.mains, prepared.at) {
-			return previewPrepared{}, errPreviewMainsMoved
-		}
 		all, unwired, err := previewAppParts(ctx, hqc, work.app, build, read, metas)
 		prepared.unwired = unwired
 		if err != nil {
@@ -505,8 +502,8 @@ func previewCandidateName(buildID, main, head string) string {
 }
 
 // errPreviewMainsMoved ends an attempt that sent no Take: a repository's main
-// is another than the one the build started on. The build starts anew.
-var errPreviewMainsMoved = errors.New("a repository's main moved since the build started, so it starts anew")
+// is another than the one its part set was read at. The build starts anew.
+var errPreviewMainsMoved = errors.New("a repository's main moved since the part set was read, so the build starts anew")
 
 // mainsMoved is whether a repository at names has another main in now. One
 // only now names is new: no part of it runs yet, and no pass is owed for it.

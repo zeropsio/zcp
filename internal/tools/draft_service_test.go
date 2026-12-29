@@ -372,7 +372,7 @@ func TestDraftValues_DVAsked_AValueAPersonHasNotSavedYetTravelsUnset(t *testing.
 	}
 }
 
-// witness: internal/tools/env_request.go | forgot, err := ops.ForgetVaultAsk(stateDir, &ops.EnvRequestResult{Key: key, Scope: ops.EnvRequestScopeShared}, ask) → forgot, err := true, error(nil)
+// witness: internal/tools/env_request.go | err := ops.ForgetVaultAsk(stateDir, &ops.EnvRequestResult{Key: key, Scope: ops.EnvRequestScopeShared}, ask) → err := error(nil)
 func TestDraftValues_DVDeclined_AValueAPersonDeclinedLeavesTheDraftOnceDeleted(t *testing.T) {
 	t.Parallel()
 	lab, client := draftValuesLab(t)

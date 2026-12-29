@@ -199,8 +199,8 @@ func withdrawAsks(ctx context.Context, client platform.Client, projectID, stateD
 		ask, done := recorded[key]
 		isHeld := slices.ContainsFunc(held, func(env platform.ProjectEnvVar) bool { return env.Key == key })
 		if done && (isHeld || ask.DeclinedAt.IsZero()) {
-			forgot, err := ops.ForgetVaultAsk(stateDir, &ops.EnvRequestResult{Key: key, Scope: ops.EnvRequestScopeShared}, ask)
-			done = forgot && err == nil
+			err := ops.ForgetVaultAsk(stateDir, &ops.EnvRequestResult{Key: key, Scope: ops.EnvRequestScopeShared}, ask)
+			done = err == nil
 		}
 		if !done || isHeld {
 			left = append(left, key)

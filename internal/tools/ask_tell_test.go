@@ -107,7 +107,8 @@ func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
 // witness: internal/ops/vault_ask.go | ask.AskedAt.Truncate(time.Millisecond).After(opened) → ask.AskedAt.After(opened)
 // witness: internal/tools/env_request.go | if declined { → if false {
 // witness: internal/tools/env_request.go | if done && (isHeld || ask.DeclinedAt.IsZero()) { → if done && (isHeld || ask.DeclinedAt.IsZero() || done) {
-// witness: internal/ops/vault_ask.go | || !now.DeclinedAt.Equal(ask.DeclinedAt)) { → ) {
+// witness: internal/ops/vault_ask.go | || !now.DeclinedAt.Equal(ask.DeclinedAt) { → {
+// witness: internal/tools/env_request.go | if !done || isHeld { → if !done || isHeld || ask.DeclinedAt.IsZero() {
 func TestAskDeclined_AskDeclined_ADeclinedValueIsAskedForAgainOnlyOnPurpose(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
@@ -145,6 +146,21 @@ func TestAskDeclined_AskDeclined_ADeclinedValueIsAskedForAgainOnlyOnPurpose(t *t
 	tell(first.AskedAt, false) // the first card, still on the screen
 	if _, err := AskDeclined(stateDir, AskedValue{Key: "K", Service: "../x"}, time.Now()); err == nil {
 		t.Error("a service that is a path was taken")
+	}
+	// A newer ask the person answers before the delete would read the vault
+	// again: the value the person saved stays.
+	vault, reads := platform.NewMock(), 0
+	saves := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+	RegisterEnv(saves, duringEnvRead{vault, func() {
+		if reads++; reads == 1 {
+			callTool(t, srv, "zerops_env", kioskRequest(map[string]any{"again": true}))
+			return
+		}
+		vault.WithProjectEnv([]platform.ProjectEnvVar{{ID: "saved", Key: asked.Key, Content: "the person's"}})
+	}}, "proj-1", "", WithVaultAsks(stateDir))
+	callTool(t, saves, "zerops_env", map[string]any{"action": "delete", "project": true, "variables": []string{asked.Key}})
+	if deleted := vault.CallCounts["DeleteProjectEnv"]; deleted != 0 {
+		t.Errorf("the agent's delete of an open ask deleted %d values the person saved meanwhile", deleted)
 	}
 	declines := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterEnv(declines, duringEnvRead{platform.NewMock(), func() { _, _ = AskDeclined(stateDir, asked, time.Now()) }}, "proj-1", "", WithVaultAsks(stateDir))
