@@ -224,6 +224,7 @@ func TestPoolRetire_PRNewForce_ANewBundleAsksForNewWork(t *testing.T) {
 		t.Helper()
 		stateDir := r.f.stateDir
 		addEnvFile(r)
+		r.ssh.output = strings.Replace(r.ssh.output, "zcp-census-end\n", "S stash@{0}\t4444444444444444444444444444444444444444\tOn main: wip\nzcp-census-end\n", 1)
 		rec := retireRecordOf(t, stateDir)
 		rec.Forced = forced
 		if err := savePoolRetireRecord(stateDir, rec); err != nil {
@@ -240,8 +241,8 @@ func TestPoolRetire_PRNewForce_ANewBundleAsksForNewWork(t *testing.T) {
 			v.seedVolumeRecord(t, poolRetireDeletingVolume)
 			newWork(t, v.r, forced)
 			out, _ := v.retire(t, variantBRetireInput(true, false))
-			if !slices.Equal(poolMigrateReasons(out), []string{poolRetireRefuseUnsaved}) || len(v.client.deletes()) > 0 {
-				t.Fatalf("retire = %v, deletes %q; want it held by the env file, nothing deleted", out, v.client.deletes())
+			if !slices.Equal(poolMigrateReasons(out), []string{poolRetireRefuseUnsaved}) || !strings.Contains(fmt.Sprint(out["refusals"]), "stash@{0}") || len(v.client.deletes()) > 0 {
+				t.Fatalf("retire = %v, deletes %q; want it held by the env file and the stash, nothing deleted", out, v.client.deletes())
 			}
 			if out, isErr := v.retire(t, variantBRetireInput(true, true)); isErr || out["step"] != "retired" {
 				t.Fatalf("forced = %v, want retired", out)
