@@ -86,8 +86,7 @@ func ordinaryCopy(t *testing.T, at string) {
 // witness: internal/ops/lease_only_here.go | ".tanstack/tmp/", → ".tanstack/",
 // witness: internal/ops/lease_only_here.go | ".tanstack/start/build/", → ".tanstack/start/none/",
 // witness: internal/ops/lease_only_here.go | ".vite-hooks/_/h", → ".vite-hooks/_/",
-// witness: internal/ops/lease_only_here.go | */.tanstack | */.tanstack/start | */.vite-hooks | → */.vite-hooks |
-// witness: internal/ops/lease_only_here.go | */.vite-hooks | */.vite-hooks/_) → */.vite-hooks/_)
+// witness: internal/ops/lease_only_here.go | */.tanstack | */.tanstack/start | */.vite-hooks/_) → */.vite-hooks/_)
 // witness: internal/ops/lease_only_here.go | [ "$(cat "$at" 2>/dev/null)" != "$hook" ] || exit 0 → exit 0
 // witness: internal/ops/lease_only_here.go | [ "$(cat "$at" 2>/dev/null)" != '*' ] || exit 0 → :
 // witness: internal/ops/lease_only_here.go | entry=${entry#?} entry=${entry%?} → :
@@ -180,7 +179,7 @@ func TestLeaseRelease_LPOnlyHereDoors_EveryReleaseReadsEveryCheckout(t *testing.
 				if err != nil {
 					t.Fatal(err)
 				}
-				writeAt(t, filepath.Join(work, ".git", "info", "exclude"), "node_modules/\nuploads\n*.db\n/site/\n.env\n.crew/\n*.log\nlogs/\n.yarn/*\n/public/hot\n/empty/\n.tanstack\n.vite-hooks\n", time.Now())
+				writeAt(t, filepath.Join(work, ".git", "info", "exclude"), "node_modules/\nuploads\n*.db\n/site/\n.env\n.crew/\n*.log\nlogs/\n.yarn/*\n/public/hot\n/empty/\n.tanstack\n.vite-hooks/*\n", time.Now())
 				putIn(t, work, "zerops.yaml", "zerops:\n  - setup: app\n    build:\n      deployFiles: ./site/~\n")
 				putIn(t, work, ".env.example", "# database\nDB_HOST=db\nDB_PASSWORD=\n")
 				putIn(t, work, `say "hi".txt`, "hi")

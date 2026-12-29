@@ -539,7 +539,11 @@ func (p *poolMigrateCensusParse) heldOnlyHere() map[*PoolMigrateTree][]string {
 			}
 		}
 		path = strings.TrimPrefix(path, in.Path+"/")
-		named := slices.Concat(p.staged[in], p.modified[in], p.conflict[in], p.gitlinks[in], in.EnvFiles)
+		if bare := strings.TrimSuffix(strings.TrimPrefix(path, `"`), `"`); len(bare) == len(path)-2 && !strings.Contains(bare, `\`) {
+			path = bare // git's short status quotes a space, its other lines do not
+		}
+		// A staged path is no answer: git may be told not to look for a later edit.
+		named := slices.Concat(p.modified[in], p.conflict[in], p.gitlinks[in], in.EnvFiles)
 		if !slices.Contains(named, path) && !slices.Contains(held[in], path) {
 			held[in] = append(held[in], path)
 		}

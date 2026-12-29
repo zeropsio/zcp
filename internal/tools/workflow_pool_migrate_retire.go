@@ -1084,7 +1084,7 @@ func poolRetireDestructionOf(targets []poolRetireService, unsaved, notKept []str
 	}
 	d.Retry = &RetryCall{Tool: "zerops_workflow", Args: args}
 	if len(unsaved) > 0 {
-		d.Retry.PatchHints = []string{"Add force=true only once the person agreed, by name, to leaving the work in wouldDestroy.unsavedWork on the dev service — the bundle keeps a copy; otherwise push it and call again without force."}
+		d.Retry.PatchHints = []string{"Add force=true only once the person agreed, by name, to leaving the work in wouldDestroy.unsavedWork on the dev service. The bundle keeps only what git carries: env files, submodules' repositories and the files it calls in no bundle are gone for good. Otherwise push it or copy it out, and call again without force."}
 		d.Then = "push the unsaved work you keep (census names it), then call the retire again without force"
 	}
 	return d

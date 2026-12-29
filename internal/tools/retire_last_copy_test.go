@@ -280,6 +280,10 @@ func TestPoolRetire_PROnlyHere_ADatabaseGitIgnoresHoldsIt(t *testing.T) {
 		t.Parallel()
 		r := newRetireRig(t, nil)
 		ignores(r, "node_modules/", db)
+		asked, _ := r.retire(t, retireInput(false, false))
+		if said := fmt.Sprint(asked); !strings.Contains(said, "force=true") || !strings.Contains(said, "keeps only what git carries") {
+			t.Errorf("the first call = %v, want it to say that no bundle keeps the database", asked)
+		}
 		out, _ := r.retire(t, retireInput(true, false))
 		if said := fmt.Sprint(out["refusals"]); !slices.Equal(poolMigrateReasons(out), []string{poolRetireRefuseUnsaved}) || !strings.Contains(said, db) || strings.Contains(said, "node_modules") || len(r.client.deletes()) > 0 {
 			t.Fatalf("retire = %v, deletes %q; want it held by the database alone", out, r.client.deletes())

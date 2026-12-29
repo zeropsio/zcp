@@ -15,8 +15,10 @@ func onlyHereRepo(t *testing.T) (root, linked string) {
 	t.Helper()
 	base := censusBase(t)
 	root, linked = censusCleanRepo(t, base), filepath.Join(base, "linked")
-	censusWrite(t, filepath.Join(root, ".gitignore"), "node_modules/\ndist/\n.next/\n*.log\n.env*\nuploads/\n*.db\n.crew/\n")
-	censusWrite(t, filepath.Join(root, "package.json"), "{}\n")
+	censusWrite(t, filepath.Join(root, ".gitignore"), "node_modules/\ndist/\n.next/\n*.log\n.env*\nuploads/\nFotky*/\n*.db\n.crew/\n")
+	for _, tracked := range []string{"package.json", "český.txt", "my file.txt"} {
+		censusWrite(t, filepath.Join(root, tracked), "{}\n")
+	}
 	censusGit(t, root, "add", "-A")
 	censusGit(t, root, "commit", "-q", "-m", "a project")
 	censusGit(t, root, "push", "-q")
@@ -32,6 +34,9 @@ func onlyHereRepo(t *testing.T) (root, linked string) {
 
 // witness: internal/ops/pool_migrate_census.go | 	for _, path := range w.ignored { → 	for _, path := range w.ignored[:0] {
 // witness: internal/ops/pool_migrate_census.go | code == "" || code == " M " → code == ""
+// witness: internal/ops/pool_migrate_census.go | named := slices.Concat(p.modified[in], → named := slices.Concat(p.staged[in], p.modified[in],
+// witness: internal/ops/pool_migrate_census.go | path = bare → _ = bare
+// witness: internal/ops/lease_only_here.go | -c core.quotePath=false` + gitChangedFiles → ` + gitChangedFiles
 // witness: internal/ops/pool_migrate_census.go | listCrewFolder+checkoutOnlyHere → checkoutOnlyHere
 // witness: internal/ops/pool_migrate_census.go | || echo 'zcp-census-error the ignored files' → || :
 func TestPoolMigrateCensus_PCOnlyHere_ADatabaseIsNoGeneratedFile(t *testing.T) {
@@ -58,13 +63,20 @@ func TestPoolMigrateCensus_PCOnlyHere_ADatabaseIsNoGeneratedFile(t *testing.T) {
 		censusGit(t, root, "update-index", "--assume-unchanged", "lib.txt")
 		censusAppend(t, filepath.Join(root, "lib.txt"), "mine\n")
 		censusAppend(t, filepath.Join(root, "app.txt"), "mine\n")
+		censusAppend(t, filepath.Join(root, "package.json"), "staged\n")
+		censusGit(t, root, "add", "package.json")
+		censusGit(t, root, "update-index", "--skip-worktree", "package.json")
+		censusAppend(t, filepath.Join(root, "package.json"), "later\n")
+		censusWrite(t, filepath.Join(root, "Fotky klientů/a.png"), "x")
 		censusWrite(t, filepath.Join(linked, "uploads/a.png"), "x")
-		censusAppend(t, filepath.Join(linked, "app.txt"), "mine\n")
+		for _, named := range []string{"app.txt", "český.txt", "my file.txt"} {
+			censusAppend(t, filepath.Join(linked, named), "mine\n")
+		}
 		c, _ := readCensus(t, root)
 		if c.Clean {
 			t.Error("a repository that holds a database git ignores read clean")
 		}
-		for path, want := range map[string][]string{root: {"lib.txt", "data/app.db"}, linked: {"uploads/"}} {
+		for path, want := range map[string][]string{root: {"lib.txt", "package.json", "Fotky klientů/", "data/app.db"}, linked: {"uploads/"}} {
 			tree := censusTree(t, c, path)
 			if got := censusPaths(tree.OnlyHere); !slices.Equal(got, want) {
 				t.Errorf("%s: only here = %q, want %q", path, got, want)
