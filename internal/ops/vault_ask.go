@@ -16,14 +16,8 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// VaultAsk is an ask a request opened in Mate (docs/spec-mate.md §5.8):
-// Mate's engine keeps it open until the person saves or declines it, and
-// keys it by the call that asked, so a second request for the same key and
-// vault would open a second prompt. zcp keeps this record of its own to
-// refuse that second request while the ask is open, and a declined one's until
-// the agent asks again on purpose. It holds the key, the
-// vault, when it was asked and the row the vault held under the key then —
-// never a value.
+// VaultAsk records a request across conversations on one Mate (docs/spec-mate.md §5.8).
+// The engine owns each conversation's card. zcp keeps the time of the request and any decline, never the value.
 type VaultAsk struct {
 	Key             string          `json:"key"`
 	Label           string          `json:"label"`
@@ -88,6 +82,10 @@ func vaultAskPath(stateDir string, req *EnvRequestResult) string {
 // when there is none. A record that does not parse is no record: it is
 // removed.
 func ReadVaultAsk(stateDir string, req *EnvRequestResult) (ask VaultAsk, found bool, err error) {
+	return readVaultAsk(stateDir, req, true)
+}
+
+func readVaultAsk(stateDir string, req *EnvRequestResult, removeInvalid bool) (VaultAsk, bool, error) {
 	path := vaultAskPath(stateDir, req)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -97,7 +95,7 @@ func ReadVaultAsk(stateDir string, req *EnvRequestResult) (ask VaultAsk, found b
 		return VaultAsk{}, false, fmt.Errorf("read the open ask: %w", err)
 	}
 	ask, ok := parseVaultAsk(data, req.Key)
-	if !ok {
+	if !ok && removeInvalid {
 		_ = os.Remove(path)
 	}
 	return ask, ok, nil
@@ -243,12 +241,8 @@ func MarkVaultAskAnswered(stateDir string, req *EnvRequestResult, ask VaultAsk) 
 	_ = rewriteVaultAsk(stateDir, req, now)
 }
 
-// DeclineVaultAsk records the person's decline of the ask for req's key and
-// vault whose card opened at the time opened. False when that ask is not open:
-// none is recorded, it is declined already, or the agent asked anew after the
-// card opened, whatever the time the person pressed. An environment's ask with
-// no record was not recorded when its card opened, since nothing takes one
-// away: its decline is recorded all the same.
+// DeclineVaultAsk ignores a repeated decline and a card older than the current ask.
+// An environment's card can open even if zcp could not record the ask.
 func DeclineVaultAsk(stateDir string, req *EnvRequestResult, opened time.Time) (bool, error) {
 	if err := validateRequestKey(req.Key); err != nil {
 		return false, err
@@ -264,9 +258,6 @@ func DeclineVaultAsk(stateDir string, req *EnvRequestResult, opened time.Time) (
 	}
 	if !found && req.Environment != "" {
 		ask, found = NewVaultAsk(req, opened), true
-		if err := os.MkdirAll(filepath.Dir(vaultAskPath(stateDir, req)), 0o755); err != nil {
-			return false, fmt.Errorf("record the declined ask: %w", err)
-		}
 	}
 	if !found || !ask.DeclinedAt.IsZero() || !ask.AnsweredAt.IsZero() || ask.AskedAt.Truncate(time.Millisecond).After(opened) {
 		return false, nil
@@ -285,7 +276,13 @@ func rewriteVaultAsk(stateDir string, req *EnvRequestResult, ask VaultAsk) error
 	if err != nil {
 		return fmt.Errorf("encode the ask: %w", err)
 	}
-	if err := atomicWriteFile(vaultAskPath(stateDir, req), data); err != nil {
+	path := vaultAskPath(stateDir, req)
+	if req.Environment != "" {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return fmt.Errorf("create the environment's asks directory: %w", err)
+		}
+	}
+	if err := atomicWriteFile(path, data); err != nil {
 		return fmt.Errorf("replace the ask: %w", err)
 	}
 	return nil

@@ -3973,7 +3973,7 @@ without restart. Both fields are optional both ways: a card older than them sets
 restarts nothing. The note names what the card restarts.
 
 **A Mate asks for a secret in stage or production**. `zerops_propose_env {project, scope,
-service?, key, reason, secret: true, restart?}` takes no value: one given is refused ("a secret is
+service?, key, reason, secret: true, restart?, again?}` takes no value: one given is refused ("a secret is
 never in the call"), as are a key that is not a variable name, a name Mate's vault never lists and a
 reason holding a value (§5.8's rules), each before anything is observed and never repeated. zcp
 checks the environment as above and, when a service is named or `restart` names hostnames, that
@@ -3997,17 +3997,16 @@ wrote to, which must be the one asked for — or declined; the agent hears `save
 finished without it, or `declined`. Nothing is minted at HQ and nothing is
 recorded there. The agent asks this way whenever stage or production needs a secret — before a
 release whose `zerops.yml` reads one that environment lacks, after a crash naming a missing value —
-never in the chat: the card takes it. Whether anybody is asked is HQ's answer on the name
-(`values`, §10.8), handed on whole; zcp never works it out. Beside `nextActions` exactly one member carries the ask's
+never in the chat: the card takes it. HQ says whether the value needs a person
+(`values`, §10.8). For those values alone, zcp checks for a decline. Beside `nextActions` exactly one member carries the ask's
 fields: `requested` opens a card, since a person gives the value; `alreadySet` is held there, and an answer would
 replace a value in use (with `"leftEmpty": true` where it stays empty on purpose); `brought` comes from main's recipe
 with the next Update or release; `unread` says that the vault could not be read, and why. The last three ask nobody.
-Where a person would be asked but declined this ask before, on the card or in the chat, `declined` (when, RFC 3339)
-stands alone instead: nobody is asked until `again=true`. The decline holds for this Mate, that environment, that vault
-and that key; zcp keeps the ask in `<stateDir>/vault-asks/<projectId>/`, apart from the Mate's own asks
-(`TestProposeSecretAsk_SADeclined_ADeclinedOneIsAskedForAgainOnlyOnPurpose`,
-`TestProposeSecretAsk_SAHeld_AHeldKeyIsAskedOfNobody`,
-`TestProposeSecretAsk_SAUnread_NobodyIsAskedForAValueNobodyCouldLookUp`).
+If the person declined on the card or in the chat, `declined` gives the time in RFC 3339.
+The decline holds for this Mate, environment, vault and key across conversations and Drafts.
+zcp keeps it in `<stateDir>/vault-asks/<projectId>/`, apart from the Mate's own asks.
+Only `again=true` reopens a declined ask. A repeat of an open ask keeps the original card's time.
+If zcp cannot record a chat withdrawal, the card closes and the agent hears that a later request may ask again.
 An environments list HQ refuses or cannot give answers in
 `zerops_observe`'s words; nothing is minted at HQ, and the decision is HQ's as for any card.
 A standalone zcp that observes through a configured HQ never registers them: no client draws its

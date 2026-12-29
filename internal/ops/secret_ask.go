@@ -95,41 +95,56 @@ type SecretAskResult struct {
 	NextActions string        `json:"nextActions"`
 }
 
-// WithdrawSecretAsk names the open ask for a secret of the Mate's
-// application's stage or production that the person refused in the chat, for
-// Mate's engine to close. The no in the chat is a decline like the card's own,
-// so a repeat asks nobody. If the record cannot be written, the card closes
-// all the same.
+func secretAskEnvironment(ctx context.Context, src AppSource, in SecretAskInput) (AppEnvironment, error) {
+	scope, hostname := strings.TrimSpace(in.Scope), strings.TrimSpace(in.Service)
+	switch {
+	case scope == OrgScopeService && hostname == "":
+		return AppEnvironment{}, invalid("a service's own secret needs the service", "Pass service, or scope project")
+	case scope == OrgScopeProject && hostname != "":
+		return AppEnvironment{}, invalid("scope project names no service", "Drop service, or scope service")
+	case scope != OrgScopeService && scope != OrgScopeProject:
+		return AppEnvironment{}, invalid(fmt.Sprintf("unknown scope %q", scope), "scope is project or service")
+	}
+	env, err := appEnvironment(ctx, src, in.Project)
+	if err != nil {
+		return AppEnvironment{}, err
+	}
+	if !IsEnvironmentID(env.ProjectID) {
+		return AppEnvironment{}, fmt.Errorf("HQ returned no valid project id for %s", env.Name)
+	}
+	return env, nil
+}
+
+// WithdrawSecretAsk closes the card even if zcp cannot keep the decline.
 func WithdrawSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*SecretAskResult, error) {
+	// A new ask can open while HQ lists the environments.
+	refusedAt := time.Now()
 	req, err := WithdrawEnvRequest(in.Service, strings.TrimSpace(in.Scope) == OrgScopeProject, in.Key)
 	if err != nil {
 		return nil, err
 	}
-	env, err := appEnvironment(ctx, src, in.Project)
+	env, err := secretAskEnvironment(ctx, src, in)
 	if err != nil {
 		return nil, err
 	}
+	next := fmt.Sprintf("The request for %s in %s is closed. No message follows. Go on without it. ", req.Key, env.Name)
 	if in.StateDir != "" {
 		req.Environment = env.ProjectID
-		_, _ = DeclineVaultAsk(in.StateDir, req, time.Now())
+		if _, err := DeclineVaultAsk(in.StateDir, req, refusedAt); err != nil {
+			next += "The decline could not be recorded, so a later request may ask for it again. "
+		}
 	}
 	return &SecretAskResult{
 		Withdrawn: &WithdrawnAsk{
 			Key: req.Key, Scope: req.Scope, ServiceHostname: req.ServiceHostname,
 			Environment: &SecretAskEnvironment{Kind: env.Kind, ProjectID: env.ProjectID, Name: env.Name},
 		},
-		NextActions: fmt.Sprintf("The request for %s in %s is closed and no longer waits on the person; no message follows. Go on without it; if they later want to give it, ask again with again=true.", req.Key, env.Name),
+		NextActions: next + "If they later want to give it, ask with again=true.",
 	}, nil
 }
 
-// ProposeSecretAsk checks an ask for a secret in the Mate's application's
-// stage or production against HQ's observation and returns the ask Mate's
-// engine opens a card on. It changes nothing there: the person's card writes the
-// value as them and restarts what reads it, and the engine tells the agent
-// only saved or declined. Whether anybody is asked is HQ's answer (package
-// held): only a value a person gives is, since an answer would replace a value
-// something there may live by (an encryption key). A value, a key that is no name or a reason holding a value is refused before anything is
-// observed, without repeating it.
+// ProposeSecretAsk checks for a local decline only when HQ says a person must supply the value.
+// Only the person's card can save it and restart the services that read it.
 func ProposeSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*SecretAskResult, error) {
 	if in.Value != "" {
 		return nil, invalid("a secret is never in the call",
@@ -155,21 +170,11 @@ func ProposeSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*S
 	if err != nil {
 		return nil, err
 	}
-	scope := strings.TrimSpace(in.Scope)
-	hostname := strings.TrimSpace(in.Service)
-	switch {
-	case scope == OrgScopeService && hostname == "":
-		return nil, invalid("a service's own secret needs the service", "Pass service, or scope project")
-	case scope == OrgScopeProject && hostname != "":
-		return nil, invalid("scope project names no service", "Drop service, or scope service")
-	case scope != OrgScopeService && scope != OrgScopeProject:
-		return nil, invalid(fmt.Sprintf("unknown scope %q", scope), "scope is project or service")
-	}
-
-	env, err := appEnvironment(ctx, src, in.Project)
+	env, err := secretAskEnvironment(ctx, src, in)
 	if err != nil {
 		return nil, err
 	}
+	hostname := strings.TrimSpace(in.Service)
 	name := held.Name{Service: hostname, Key: key}
 	answers, unanswered := src.ValuesHeld(ctx, env.ProjectID, []held.Name{name})
 	there := answers[name]
@@ -182,7 +187,7 @@ func ProposeSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*S
 		Environment: SecretAskEnvironment{Kind: env.Kind, ProjectID: env.ProjectID, Name: env.Name},
 		Generate:    generate,
 	}
-	if scope == OrgScopeService {
+	if hostname != "" {
 		ask.Scope, ask.ServiceHostname = EnvRequestScopeService, hostname
 	}
 	if !there.Known() {
@@ -218,29 +223,30 @@ func ProposeSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*S
 	return &SecretAskResult{AlreadySet: &ask, LeftEmpty: there.LeftEmpty(), NextActions: secretHeldWords(ask, there)}, nil
 }
 
-// claimSecretAsk records ask before its card opens. If the person declined it
-// before and again is false, it records nothing and answers when. An ask still
-// open keeps its record: Mate opens no second card for it in the conversation
-// that asked, so a decline names the first card's time. A record that cannot
-// be read or written never stops the ask.
+// Mate reuses an open card in the same conversation, so its original time must still count.
+// Replace a decline in one write. A late reply can recreate a missing record.
 func claimSecretAsk(stateDir string, ask SecretAsk, again bool) (declinedAt time.Time) {
 	if stateDir == "" {
 		return time.Time{}
 	}
 	req := &EnvRequestResult{Key: ask.Key, Label: ask.Label, Scope: ask.Scope, ServiceHostname: ask.ServiceHostname, Environment: ask.Environment.ProjectID}
-	if again {
-		if recorded, found, _ := ReadVaultAsk(stateDir, req); found && !recorded.DeclinedAt.IsZero() {
-			_ = ReplaceVaultAsk(stateDir, req, recorded)
-		}
+	unlock, lockErr := lockVaultAsks(stateDir)
+	if lockErr == nil {
+		defer unlock()
 	}
-	held, _, _ := ClaimVaultAsk(stateDir, req, NewVaultAsk(req, time.Now()))
-	if again {
+	recorded, found, err := readVaultAsk(stateDir, req, false)
+	if err != nil {
 		return time.Time{}
 	}
-	return held.DeclinedAt
+	if found && (!again || recorded.DeclinedAt.IsZero()) {
+		return recorded.DeclinedAt
+	}
+	if lockErr == nil {
+		_ = rewriteVaultAsk(stateDir, req, NewVaultAsk(req, time.Now()))
+	}
+	return time.Time{}
 }
 
-// secretDeclinedWords: nobody was asked, since the person declined it before.
 func secretDeclinedWords(ask SecretAsk, at string) string {
 	return fmt.Sprintf("The person declined %s for %s at %s, so nothing was asked. Go on without it. "+
 		"If the app cannot run without it, or they now want to give a value, ask with again=true and say in the reason what fails.", ask.Key, ask.Environment.Name, at)

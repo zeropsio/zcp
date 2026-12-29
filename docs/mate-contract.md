@@ -255,14 +255,14 @@ written since the ask. It writes nothing.
   never "not held".
 
 `zcp ask declined --key <KEY> [--service <hostname>] [--environment <projectId>] --at <RFC 3339> --json` tells zcp
-that the person declined the ask whose card opened at that time, not when they pressed: an old card never ends
-a newer ask. `--environment` names the stage or production the value was asked for; without it, the ask is for
-a value of the Mate's own. zcp keeps the decline on the ask's record: a repeat of the request asks nobody
-until the agent asks again on purpose, and for a value of the Mate's own no Draft handed over after it brings
-the value and no required step asks for it. A stage's or production's decline is kept also when zcp holds no
-record of the ask. *Leave empty* is told as a decline for a value of the Mate's own only; for a stage or
-production it is an answer that HQ keeps.
-The tell is safe to repeat. A zcp older than `--environment` here answers bad usage.
+that the person declined a request. Send the time the card opened so an old card cannot end a newer ask.
+The tell is safe to repeat. A repeat request asks nobody until the agent asks again on purpose.
+
+- For the Mate's own vault, omit `--environment`. No later hand-over brings a declined value and no required
+  step asks for it. The server reports *Leave empty* as a decline too.
+- For a stage or production, pass its project id in `--environment`. The id must match `[A-Za-z0-9_-]+`.
+  zcp keeps the decline even if it has no record of the ask. HQ keeps *Leave empty* as an answer.
+  Send no decline for it. If zcp lacks this flag, it reports bad usage.
 
 - Exit 0 answers `{"key":"…","declined":true}`; `declined` is false when that ask is not
   open (the tell repeated, or the agent asked anew since the card opened).

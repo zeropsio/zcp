@@ -16,6 +16,7 @@ import (
 // witness: cmd/zcp/ask.go | answer, err = tools.AskDeclined(deps.StateDir, asked, openedAt) → answer, err = tools.AskDeclined(deps.StateDir, asked, openedAt.AddDate(-1, 0, 0))
 // witness: internal/tools/ask_tell.go | if asked.Environment != "" && !ops.IsEnvironmentID(asked.Environment) { → if false {
 // witness: cmd/zcp/ask.go | asked.Environment != "" && asked.Replace { → false {
+// witness: cmd/zcp/ask.go | if id == "" { → if false {
 // witness: internal/ops/vault_ask.go | if !found && req.Environment != "" { → if false {
 // witness: internal/ops/vault_ask.go | if !found && req.Environment != "" { → if !found {
 func TestAskCmd_AskCmd_AnswersByExitCode(t *testing.T) {
@@ -41,6 +42,7 @@ func TestAskCmd_AskCmd_AnswersByExitCode(t *testing.T) {
 	}{
 		{"set", []string{"held", "--key", "SET_KEY", "--json"}, 0, `{"held":true}`},
 		{"not set", []string{"held", "--key", "MAIL_KEY", "--json"}, 0, `{"held":false}`},
+		{"missing environment id", []string{"declined", "--key", "MAIL_KEY", "--environment", "", "--at", at, "--json"}, tools.LeaseReleaseExitFailed, "usage"},
 		{"declined", []string{"declined", "--key", "MAIL_KEY", "--at", at, "--json"}, 0, `{"key":"MAIL_KEY","declined":true}`},
 		{"told again", []string{"declined", "--key", "MAIL_KEY", "--at", at, "--json"}, 0, `{"key":"MAIL_KEY","declined":false}`},
 		{"declined elsewhere", []string{"declined", "--key", "MAIL_KEY", "--environment", "p-1", "--at", at, "--json"}, 0, `{"key":"MAIL_KEY","declined":true}`},

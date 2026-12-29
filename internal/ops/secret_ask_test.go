@@ -8,12 +8,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
@@ -323,9 +325,10 @@ func TestSecretGenerate_ExpandsAsTheCardMakesIt(t *testing.T) {
 }
 
 // witness: internal/ops/secret_ask.go | Key: req.Key, Scope: req.Scope, ServiceHostname: req.ServiceHostname, → Key: req.Key, Scope: req.Scope,
+// witness: internal/ops/secret_ask.go | DeclineVaultAsk(in.StateDir, req, refusedAt) → DeclineVaultAsk(in.StateDir, req, refusedAt.Add(-time.Hour))
 func TestWithdrawSecretAsk_SAWithdrawn_NamesTheAskItsRequestOpened(t *testing.T) {
 	t.Parallel()
-	in := SecretAskInput{Project: "pStage", Scope: "service", Service: "api", Key: "STRIPE_SECRET_KEY", Reason: "checkout needs it"}
+	in := SecretAskInput{Project: "pStage", Scope: "service", Service: "api", Key: "PAYMENT_KEY", Reason: "checkout needs it", StateDir: t.TempDir()}
 	asked, err := ProposeSecretAsk(context.Background(), newTestApp(), in)
 	if err != nil {
 		t.Fatal(err)
@@ -338,20 +341,42 @@ func TestWithdrawSecretAsk_SAWithdrawn_NamesTheAskItsRequestOpened(t *testing.T)
 		t.Fatal(err)
 	}
 	want := WithdrawnAsk{Key: asked.Requested.Key, Scope: asked.Requested.Scope, ServiceHostname: asked.Requested.ServiceHostname, Environment: &asked.Requested.Environment}
-	if got.Requested != nil || !reflect.DeepEqual(*got.Withdrawn, want) {
+	if got.Requested != nil || !reflect.DeepEqual(got.Withdrawn, &want) || !strings.Contains(got.NextActions, "again=true") {
 		t.Errorf("withdrawn = %+v, want %+v", got.Withdrawn, want)
+	}
+	if next, err := ProposeSecretAsk(t.Context(), newTestApp(), in); err != nil || next.Requested != nil || next.Declined == "" {
+		t.Errorf("a repeat after a no in the chat = %+v, %v, want the time of the decline", next, err)
+	}
+	in.StateDir = filepath.Join(in.StateDir, "no-such\x00folder")
+	if got, err := WithdrawSecretAsk(t.Context(), newTestApp(), in); err != nil || got.Withdrawn == nil || !strings.Contains(got.NextActions, "may ask for it again") {
+		t.Errorf("a withdrawal that could not be recorded = %+v, %v", got, err)
 	}
 }
 
-// witness: internal/ops/secret_ask.go | return held.DeclinedAt → _ = held; return time.Time{}
-// witness: internal/ops/secret_ask.go | _ = ReplaceVaultAsk(stateDir, req, recorded) → _ = recorded
-// witness: internal/ops/secret_ask.go | found && !recorded.DeclinedAt.IsZero() { → found {
+type delayedEnvironments struct {
+	*testApp
+	wait chan struct{}
+}
+
+func (a delayedEnvironments) Environments(ctx context.Context) (AppEnvironments, error) {
+	<-a.wait
+	return a.testApp.Environments(ctx)
+}
+
+// witness: internal/ops/secret_ask.go | if found && (!again || recorded.DeclinedAt.IsZero()) { → if found && !again {
+// witness: internal/ops/secret_ask.go | if found && (!again || recorded.DeclinedAt.IsZero()) { → if found {
+// witness: internal/ops/secret_ask.go | if !IsEnvironmentID(env.ProjectID) { → if false {
+// witness: internal/ops/secret_ask.go | case scope == OrgScopeProject && hostname != "": → case false:
 // witness: internal/ops/vault_ask.go | filepath.Join(stateDir, vaultAsksDir, req.Environment, name) → filepath.Join(stateDir, vaultAsksDir, name)
-// witness: internal/ops/secret_ask.go | _, _ = DeclineVaultAsk(in.StateDir, req, time.Now()) → _ = time.Now()
+// witness: internal/ops/secret_ask.go | DeclineVaultAsk(in.StateDir, req, refusedAt) → DeclineVaultAsk(in.StateDir, req, refusedAt.Add(time.Second))
 func TestProposeSecretAsk_SADeclined_ADeclinedOneIsAskedForAgainOnlyOnPurpose(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, checkSecretDecline)
+}
+
+func checkSecretDecline(t *testing.T) {
 	dir := t.TempDir()
-	in := SecretAskInput{Project: "production", Scope: "service", Service: "api", Key: "STRIPE_KEY", Reason: "checkout needs it", StateDir: dir}
+	in := SecretAskInput{Project: "production", Scope: "service", Service: "api", Key: "PAYMENT_KEY", Reason: "checkout needs it", StateDir: dir}
 	ask := func(name string, in SecretAskInput, asked bool) {
 		t.Helper()
 		got, err := ProposeSecretAsk(context.Background(), newTestApp(), in)
@@ -359,9 +384,10 @@ func TestProposeSecretAsk_SADeclined_ADeclinedOneIsAskedForAgainOnlyOnPurpose(t 
 			t.Fatalf("%s: %v", name, err)
 		}
 		if (got.Requested != nil) != asked || (got.Declined != "") == asked {
-			t.Fatalf("%s: %+v, want a person asked %t", name, got, asked)
+			t.Errorf("%s: %+v, want a person asked %t", name, got, asked)
+			return
 		}
-		if !asked && (!strings.HasPrefix(got.NextActions, "The person declined STRIPE_KEY for Production at "+got.Declined) || !strings.Contains(got.NextActions, "again=true")) {
+		if !asked && (!strings.HasPrefix(got.NextActions, "The person declined PAYMENT_KEY for Production at "+got.Declined) || !strings.Contains(got.NextActions, "again=true")) {
 			t.Errorf("%s: %q", name, got.NextActions)
 		}
 	}
@@ -369,7 +395,7 @@ func TestProposeSecretAsk_SADeclined_ADeclinedOneIsAskedForAgainOnlyOnPurpose(t 
 	decline := func(opened time.Time, want bool) {
 		t.Helper()
 		if took, err := DeclineVaultAsk(dir, req, opened); err != nil || took != want {
-			t.Fatalf("the decline = %t, %v, want it taken %t", took, err, want)
+			t.Errorf("the decline = %t, %v, want it taken %t", took, err, want)
 		}
 	}
 	again := in
@@ -382,19 +408,68 @@ func TestProposeSecretAsk_SADeclined_ADeclinedOneIsAskedForAgainOnlyOnPurpose(t 
 	ask("again while the card is open", again, true)
 	decline(first, true)
 	ask("after the decline", in, false)
-	stage, shared := in, in
-	stage.Project = "pStage"
-	shared.Scope, shared.Service = OrgScopeProject, ""
-	ask("another environment", stage, true)
-	ask("another vault", shared, true)
-	ask("again", again, true)
-	decline(first, false) // the first card, still on the screen
-	decline(time.Now(), true)
-	ask("again once more", again, true)
-	if _, err := WithdrawSecretAsk(context.Background(), newTestApp(), in); err != nil {
+	asksDir := filepath.Join(dir, vaultAsksDir)
+	entries, err := os.ReadDir(asksDir)
+	if err != nil {
 		t.Fatal(err)
 	}
-	ask("after a no in the chat", in, false)
+	for _, entry := range entries {
+		path := filepath.Join(asksDir, entry.Name())
+		info, err := entry.Info()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, info.Mode().Perm()&^0o222); err != nil {
+			t.Fatal(err)
+		}
+		ask("a readable decline with a read-only "+entry.Name(), in, false)
+		if err := os.Chmod(path, info.Mode().Perm()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stage, shared, service, key := in, in, in, in
+	stage.Project = "pStage"
+	shared.Scope, shared.Service = OrgScopeProject, ""
+	service.Service = "worker"
+	key.Key = "OTHER_KEY"
+	ask("another environment", stage, true)
+	ask("another vault", shared, true)
+	ask("another service", service, true)
+	ask("another key", key, true)
+	mixed := in
+	mixed.Scope = OrgScopeProject
+	if _, err := WithdrawSecretAsk(t.Context(), newTestApp(), mixed); err == nil {
+		t.Error("a withdrawal named both a service and the shared vault")
+	}
+	ask("the shared ask after an ambiguous withdrawal", shared, true)
+
+	slow := delayedEnvironments{newTestApp(), make(chan struct{})}
+	done := make(chan error, 1)
+	go func() {
+		_, err := WithdrawSecretAsk(t.Context(), slow, in)
+		done <- err
+	}()
+	synctest.Wait()
+	time.Sleep(time.Second)
+	ask("again", again, true)
+	close(slow.wait)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	ask("after an older withdrawal finishes", in, true)
+	decline(first, false) // the first card, still on the screen
+	decline(time.Now(), true)
+	ask("after declining the new card", in, false)
+	for _, id := range []string{"", "."} {
+		app := newTestApp()
+		app.envs[1].ProjectID = id
+		if _, err := WithdrawSecretAsk(t.Context(), app, in); err == nil {
+			t.Errorf("withdraw accepted project id %q", id)
+		}
+		if _, err := ProposeSecretAsk(t.Context(), app, shared); err == nil {
+			t.Errorf("ask accepted project id %q", id)
+		}
+	}
 	in.StateDir = filepath.Join(dir, "no-such\x00folder")
 	ask("where nothing can be recorded", in, true)
 }
@@ -403,14 +478,25 @@ func TestProposeSecretAsk_SADeclined_ADeclinedOneIsAskedForAgainOnlyOnPurpose(t 
 func TestSharedAsks_SANotOwn_AnEnvironmentsAskIsNotTheMatesOwn(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	in := SecretAskInput{Project: "production", Scope: OrgScopeProject, Key: "STRIPE_KEY", Reason: "r", StateDir: dir}
+	in := SecretAskInput{Project: "production", Scope: OrgScopeProject, Key: "PAYMENT_KEY", Reason: "r", StateDir: dir}
 	if _, err := ProposeSecretAsk(context.Background(), newTestApp(), in); err != nil {
 		t.Fatal(err)
 	}
-	if shared, err := SharedAsks(dir); err != nil || len(shared) != 0 {
-		t.Errorf("the Mate's own asks = %+v, %v, want none", shared, err)
-	}
-	if open := OpenAsks(context.Background(), platform.NewMock(), "pMate", dir); len(open) != 0 {
-		t.Errorf("the Mate's own open asks = %+v, want none", open)
+	req := &EnvRequestResult{Key: in.Key, Scope: EnvRequestScopeShared, Environment: "pProd"}
+	for _, declined := range []bool{false, true} {
+		if declined {
+			if _, err := WithdrawSecretAsk(t.Context(), newTestApp(), in); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if record, found, err := ReadVaultAsk(dir, req); err != nil || !found || !record.DeclinedAt.IsZero() != declined {
+			t.Fatalf("environment record = %+v, found %t, %v, want declined %t", record, found, err, declined)
+		}
+		if shared, err := SharedAsks(dir); err != nil || len(shared) != 0 {
+			t.Errorf("the Mate's own asks = %+v, %v, want none", shared, err)
+		}
+		if open := OpenAsks(t.Context(), platform.NewMock(), "pMate", dir); len(open) != 0 {
+			t.Errorf("the Mate's own open asks = %+v, want none", open)
+		}
 	}
 }

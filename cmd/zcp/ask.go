@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"io"
 	"strings"
@@ -46,7 +47,13 @@ func runAskCmd(args []string, stdout io.Writer, live func(keyed bool) (tools.Ask
 	var at string
 	fs.StringVar(&asked.Key, "key", "", "the variable's name")
 	fs.StringVar(&asked.Service, "service", "", "the service whose own value was asked for; without it, the project's")
-	fs.StringVar(&asked.Environment, "environment", "", "the project of the stage or production it was asked for")
+	fs.Func("environment", "the project of the stage or production it was asked for", func(id string) error {
+		if id == "" {
+			return errors.New("environment needs a project id")
+		}
+		asked.Environment = id
+		return nil
+	})
 	if verb == askHeld {
 		fs.BoolVar(&asked.Replace, "replace", false, "the ask replaces a held value")
 	} else {
