@@ -53,6 +53,13 @@ func TestVaultAsk_ASKDECLINED_AnAskMadeWhileAnOlderOneIsSettledStays(t *testing.
 			if err != nil {
 				t.Fatal(err)
 			}
+			// The other process finds the older record at its place.
+			if err := os.Remove(record); err != nil {
+				t.Fatal(err)
+			}
+			if _, claimed, err := ops.ClaimVaultAsk(stateDir, req, old); err != nil || !claimed {
+				t.Fatalf("the older record was put back %t: %v", claimed, err)
+			}
 			anew := ops.NewVaultAsk(req, time.Now())
 			asked := make(chan error, 1)
 			go func() {
