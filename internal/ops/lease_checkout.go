@@ -1339,7 +1339,7 @@ func compareWithOrigin(ctx context.Context, d LeaseDeps, rec leaseRecord, w unsa
 func leaseCompareRefusal(alias string, w unsavedWork, step string, err error, onHQ bool) error {
 	local := w
 	local.unpushed = 0
-	when := "Once you know origin has them"
+	when := "Once origin answers, release it again without force; or, only once the person agreed to lose whatever it holds"
 	if local.any() {
 		when = "Once the person agreed to lose it"
 	}

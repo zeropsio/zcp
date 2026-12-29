@@ -124,6 +124,9 @@ func TestLeaseRelease_ComparesWithOriginBeforeCountingCommitsUnpushed(t *testing
 		if strings.Contains(pe.Suggestion, "Acquire again") {
 			t.Errorf("suggestion %q says to acquire again", pe.Suggestion)
 		}
+		if !strings.Contains(pe.Suggestion, "without force") || !strings.Contains(pe.Suggestion, "once the person agreed to lose") {
+			t.Errorf("suggestion %q: want force only for an agreed loss", pe.Suggestion)
+		}
 	})
 	t.Run("a repository outside HQ whose host refused the token: could not compare", func(t *testing.T) {
 		t.Parallel()

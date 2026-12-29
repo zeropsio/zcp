@@ -1023,7 +1023,7 @@ func TestPoolMigrateRetire_BundleFails_NamesTheCause_SafeToRepeat(t *testing.T) 
 		t.Fatalf("retire = %v, want aborted", out)
 	}
 	msg := poolMigrateRefusalMessage(out, poolRetireAbortBundle)
-	for _, want := range []string{"git stash create", "Cannot save the current index state", "safe to repeat"} {
+	for _, want := range []string{"git stash create", "Cannot save the current index state", "safe to repeat", "without force"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("abort message = %q, want it to name %q", msg, want)
 		}
@@ -1494,9 +1494,17 @@ func TestPoolMigrateRetire_Resume_NeedsTheAcknowledgment(t *testing.T) {
 	t.Parallel()
 	r := newRetireRig(t, nil)
 	r.seedRetireRecord(t, poolRetireDeleting)
+	rec := retireRecordOf(t, r.f.stateDir)
+	rec.KeptInBundle = []string{"an uncommitted file: app.txt"}
+	if err := savePoolRetireRecord(r.f.stateDir, rec); err != nil {
+		t.Fatal(err)
+	}
 	out, isErr := r.retire(t, retireInput(false, false))
 	if !isErr || out["code"] != platform.ErrDiagnosisRequired {
 		t.Fatalf("resume without the acknowledgment = %v", out)
+	}
+	if text, _ := out["suggestion"].(string); !strings.Contains(text, "confirmDestructive") || strings.Contains(text, "force") {
+		t.Errorf("suggestion = %q, want no force: this call read no checkout", text)
 	}
 	if len(r.client.deletes()) > 0 || retireRecordOf(t, r.f.stateDir).Phase != poolRetireDeleting {
 		t.Fatal("an unacknowledged call resumed the retire")

@@ -1613,7 +1613,7 @@ func memberEnded(ctx context.Context, d LeaseDeps, rec leaseRecord, why, when st
 // member's failure, where each other container this call reserved went once
 // handed back, and which leases held before the call stay. A container that
 // could not be handed back stays reserved and recorded, and the suggestion
-// names the forced release that frees it. One pool is that pool's error. It is
+// names the release that frees it. One pool is that pool's error. It is
 // a LeasePoolFullError only when a full pool is all that failed: a place freed
 // there would serve no acquire another failure refuses.
 func groupRefusal(ctx context.Context, d LeaseDeps, members []*groupMember) error {

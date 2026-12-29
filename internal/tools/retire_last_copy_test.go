@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"os/exec"
@@ -352,8 +353,11 @@ func TestPoolRetire_PRUnreadTree_AWorktreeTheVolumeCannotReadHoldsIt(t *testing.
 		bundled []ops.PoolMigrateBundleTree
 		// readAt is where the first bundle read the checkout.
 		readAt string
-		held   bool
+		// mount is the volume's mount as the record spells it.
+		mount string
+		held  bool
 	}{
+		{name: "a mount spelled with a slash at its end", path: crew, bundled: []ops.PoolMigrateBundleTree{{Path: crew}}, readAt: variantBMount, mount: variantBMount + "/", held: true},
 		{name: "in the bundle", path: crew, bundled: []ops.PoolMigrateBundleTree{{Path: crew}}, readAt: variantBMount, held: true},
 		{name: "never in the bundle", path: crew, readAt: variantBMount, held: true},
 		{name: "gone when the bundle was taken", path: crew, bundled: []ops.PoolMigrateBundleTree{{Path: crew, Missing: true}}, readAt: variantBMount},
@@ -366,6 +370,7 @@ func TestPoolRetire_PRUnreadTree_AWorktreeTheVolumeCannotReadHoldsIt(t *testing.
 			v.seedVolumeRecord(t, poolRetireDeletingVolume)
 			rec := retireRecordOf(t, v.r.f.stateDir)
 			rec.Bundle.Trees = append([]ops.PoolMigrateBundleTree{{Path: tc.readAt}}, tc.bundled...)
+			rec.CodeVolume.MountPath = cmp.Or(tc.mount, variantBMount)
 			if err := savePoolRetireRecord(v.r.f.stateDir, rec); err != nil {
 				t.Fatal(err)
 			}

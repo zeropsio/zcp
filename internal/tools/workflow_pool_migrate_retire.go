@@ -1102,7 +1102,9 @@ func poolRetireSuggestion(expected DiagnosedDestruction) string {
 	}
 	text := fmt.Sprintf("Retiring deletes %s for good, by its id; wouldDestroy names what goes. Ask the person; only once they agreed to deleting %s by name, re-send the call with confirmDestructive=%s.",
 		expected.JoinTargets(), expected.JoinTargets(), ack)
-	if len(expected.Loss.UnsavedWork) > 0 {
+	// A resume states the record's loss, read on an earlier call: force waits
+	// for the refusal that reads the checkout now.
+	if expected.Retry != nil && len(expected.Retry.PatchHints) > 0 {
 		text += " It holds work its origin lacks (wouldDestroy.unsavedWork): push what you keep and call again, or — only if the person agreed to leaving it — add force=true; the retire writes a verified bundle of the repository before the delete either way."
 	}
 	return text
@@ -1270,19 +1272,21 @@ func poolRetireInNoBundle(t ops.PoolMigrateTree) []string {
 
 // unreadTrees are the linked worktrees of c, read at root, that git there cannot
 // reach since it registers them under the dev services' mount: edits made in
-// one after the first bundle are in no bundle. One that bundle already read
-// as gone has nothing to lose.
+// one after a bundle taken there, or all its files after one taken at root, are
+// in no bundle. One that bundle already read as gone has nothing to lose.
 func (rec *poolRetireRecord) unreadTrees(c *ops.PoolMigrateCensus, root string) []string {
-	mount := rec.root()
+	mount := strings.TrimSuffix(rec.root(), "/")
 	if root == mount {
 		return nil
 	}
+	b := rec.Bundle
+	readOnDev := b != nil && len(b.Trees) > 0 && b.Trees[0].Path != root
+	missing := "its files are in no bundle"
+	if readOnDev {
+		missing = "edits made in it after the first bundle are in no bundle"
+	}
 	goneBefore := func(path string) bool {
-		b := rec.Bundle
-		if b == nil || len(b.Trees) == 0 || b.Trees[0].Path == root {
-			return false
-		}
-		return slices.ContainsFunc(b.Trees, func(t ops.PoolMigrateBundleTree) bool { return t.Path == path && t.Missing })
+		return readOnDev && slices.ContainsFunc(b.Trees, func(t ops.PoolMigrateBundleTree) bool { return t.Path == path && t.Missing })
 	}
 	var out []string
 	for _, t := range c.Trees {
@@ -1290,7 +1294,7 @@ func (rec *poolRetireRecord) unreadTrees(c *ops.PoolMigrateCensus, root string) 
 		if !t.Missing || !inside || goneBefore(t.Path) {
 			continue
 		}
-		out = append(out, fmt.Sprintf("the linked worktree %s (its files are at %s/%s): git there cannot read it since the dev services went, so edits made in it after the first bundle are in no bundle", t.Path, root, below))
+		out = append(out, fmt.Sprintf("the linked worktree %s (its files are at %s/%s): git there cannot read it since the dev services went, so %s; copy what you keep from there", t.Path, root, below, missing))
 	}
 	return out
 }
@@ -1540,7 +1544,7 @@ func (r *poolRetireRun) bundle(ctx context.Context) *mcp.CallToolResult {
 	})
 	if err != nil {
 		return r.abort(ctx, poolRetireAbortBundle, withSSHStderr("the bundle of "+dev+"'s repository could not be written and verified", err)+
-			". The retire deletes nothing without one, so the same call is safe to repeat: send it again once what failed is fixed — a step that failed for a moment (a file a running process removed while git read it) needs nothing fixed.")
+			". The retire deletes nothing without one, so it is safe to repeat: send it again, without force, once what failed is fixed — a step that failed for a moment (a file a running process removed while git read it) needs nothing fixed.")
 	}
 	if v := r.rec.CodeVolume; v != nil {
 		v.Fingerprint = volumeReading
