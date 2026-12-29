@@ -264,8 +264,8 @@ func (c ObservationClient) Observe(ctx context.Context, in ObservationRequest) (
 	return json.RawMessage(raw), nil
 }
 
-// HQ owns the bounded fact DTOs. zcp validates the strict outer envelope and
-// action payload, retaining its JSON without interpreting runtime verdicts.
+// HQ owns the bounded fact DTOs. zcp validates the outer envelope and
+// action payload and retains its JSON, fields it does not know included.
 func validateObservation(raw []byte, in ObservationRequest) error {
 	var out struct {
 		Action    string          `json:"action"`
@@ -293,7 +293,6 @@ func validateObservation(raw []byte, in ObservationRequest) error {
 	}
 	invalid := errors.New("invalid observe response envelope")
 	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&out); err != nil {
 		return invalid
 	}

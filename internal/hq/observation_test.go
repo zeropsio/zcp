@@ -117,6 +117,35 @@ func TestObserveClient_AppDeployments_PreserveBoundedPushOutcomes(t *testing.T) 
 	}
 }
 
+// witness: internal/hq/observation.go | if err := decoder.Decode(&out); err != nil { → decoder.DisallowUnknownFields(); if err := decoder.Decode(&out); err != nil {
+func TestObserveClient_OBNewField_IsReturnedWhole(t *testing.T) {
+	// non-parallel: fixed profile credential follows HOME.
+	path := observeProfile(t)
+	if err := os.WriteFile(path, []byte("zobs.org."+strings.Repeat("A", 43)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	valid := observeEnvelope("status", `"target"`, "services")
+	for _, tt := range []struct{ name, body string }{
+		{"at the top", strings.Replace(valid, `"services":[]`, `"services":[],"says":{"word":"live"}`, 1)},
+		{"in coverage", strings.Replace(valid, `"truncated":false`, `"truncated":false,"asOf":"now"`, 1)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			defer fake.Close()
+			client, err := OpenObservation(fake.Client(), Identity{Origin: fake.URL, ProjectID: "source", Key: "project-key"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := client.Observe(context.Background(), ObservationRequest{Action: "status", ProjectID: "target"})
+			if err != nil || string(got) != tt.body {
+				t.Errorf("ASSERTION: an answer with a field zcp does not know is returned whole: error=%v answer=%s", err, got)
+			}
+		})
+	}
+}
+
 func TestObserveClient_BadAnswers_FailClosedWithoutSecrets(t *testing.T) {
 	// non-parallel: fixed profile file follows HOME.
 	path := observeProfile(t)
@@ -140,7 +169,6 @@ func TestObserveClient_BadAnswers_FailClosedWithoutSecrets(t *testing.T) {
 		{"trailing", valid + `{}`, 200}, {"wrong action", strings.Replace(valid, `"action":"status"`, `"action":"logs"`, 1), 200},
 		{"wrong target", strings.Replace(valid, `"projectId":"target"`, `"projectId":"other"`, 1), 200},
 		{"missing coverage", `{"action":"status","appId":"app","projectId":"target","services":[]}`, 200},
-		{"raw DTO", strings.Replace(valid, `"services":[]`, `"services":[],"userData":"private"`, 1), 200},
 		{"oversize", strings.Repeat(" ", 512*1024+1), 200},
 		{"expired", `{"code":"observe_authorization_required"}`, 401},
 		{"revoked", `{"code":"observe_authorization_required"}`, 401},
