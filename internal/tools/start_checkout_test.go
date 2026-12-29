@@ -729,6 +729,7 @@ func TestStartCheckout_WBKept_ACommitThatDidNotGoToHQIsKept(t *testing.T) {
 // edited since, or deleted from a commit, does not.
 // witness: internal/hq/checkout.go | "--create-reflog", "refs/zcp/staged", commit) → "--create-reflog", "refs/zcp/staged", commit+"^")
 // witness: internal/hq/checkout.go | !slices.ContainsFunc(gone, func(path string) bool { return slices.Contains(staged, path) }) → len(staged) == 0
+// witness: internal/hq/checkout.go | "--no-renames", "--diff-filter=AMT", "HEAD") → "--no-renames", "--diff-filter=AM", "HEAD")
 func TestStartCheckout_WBStaged_WhatOnlyTheIndexHoldsIsKept(t *testing.T) {
 	t.Parallel()
 	join := func(l *startLab) string {
@@ -747,11 +748,31 @@ func TestStartCheckout_WBStaged_WhatOnlyTheIndexHoldsIsKept(t *testing.T) {
 	if err := os.Remove(filepath.Join(l.path, "plan.md")); err != nil {
 		t.Fatal(err)
 	}
-	if said := join(l); !strings.Contains(said, "did not go to HQ: "+l.path+".left keeps it") {
+	if said := join(l); !strings.Contains(said, "refs/zcp/staged there) that did not go to HQ: "+l.path+".left keeps it") {
 		t.Fatalf("the acquire says %s", said)
 	}
 	if got := l.hq.git(t.Context(), l.path+".left", "show", "refs/zcp/staged:plan.md"); strings.TrimSpace(got) != "staged alone" {
 		t.Errorf("plan.md as it was staged reads %q", got)
+	}
+
+	typed := newStartLab(t)
+	typed.started()
+	typed.stood()
+	typed.writes(map[string]string{"server.js": "ok\n"})
+	link := filepath.Join(typed.path, "zerops.yaml")
+	// a replayed clone writes no file
+	if err := os.Remove(link); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("deploy/zerops.yaml", link); err != nil {
+		t.Fatal(err)
+	}
+	typed.hq.git(t.Context(), typed.path, "add", "zerops.yaml")
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if said := join(typed); !strings.Contains(said, typed.path+".left keeps it") {
+		t.Errorf("with a staged link in place of a committed file, the acquire says %s", said)
 	}
 
 	edited := newStartLab(t)

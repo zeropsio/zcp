@@ -201,7 +201,7 @@ func (w *Checkout) keepStaged(ctx context.Context) error {
 	if err != nil || len(gone) == 0 {
 		return err
 	}
-	staged, err := w.names(ctx, "diff", "--cached", "--name-only", "-z", "--no-ext-diff", "--no-renames", "--diff-filter=AM", "HEAD")
+	staged, err := w.names(ctx, "diff", "--cached", "--name-only", "-z", "--no-ext-diff", "--no-renames", "--diff-filter=AMT", "HEAD")
 	if err != nil || !slices.ContainsFunc(gone, func(path string) bool { return slices.Contains(staged, path) }) {
 		return err
 	}

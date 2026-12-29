@@ -191,9 +191,13 @@ own() (
 	printf '!! %s\n' "$1"
 )
 printf '` + treeMark + `%s\n' "$shown"
-printf '%s\n' "$code" | sed -n 's|/[^/]*$|/|p' | sort -u | sed 's/^/` + codeMark + `/'
+` + projectFolders + `
 printf '%s\n' "$ignored" | while IFS= read -r entry; do own "$entry" || exit 1; done || exit 1
 ` + treeConfig
+
+// projectFolders prints the folders beneath the checkout's top that hold a
+// manifest of $code (madeAgain).
+const projectFolders = `printf '%s\n' "$code" | sed -n 's|/[^/]*$|/|p' | sort -u | sed 's/^/` + codeMark + `/'`
 
 // treeConfig prints the zerops.yaml of the checkout at $tree (builtPaths).
 const treeConfig = `for config in zerops.yaml zerops.yml; do

@@ -400,7 +400,7 @@ func (j *startJoin) into(ctx context.Context, stateDir, base string, lease ops.L
 	case err != nil:
 		return said + fmt.Sprintf(" What the commit left out did not read; the old checkout is %s.", kept)
 	case commits:
-		said += fmt.Sprintf(" The old checkout holds a commit or a stash that did not go to HQ: %s keeps it.", kept)
+		said += fmt.Sprintf(" The old checkout holds a commit, a stash or a file only staged (git show refs/zcp/staged there) that did not go to HQ: %s keeps it.", kept)
 	case len(left) == 0:
 		_ = os.RemoveAll(kept)
 	}

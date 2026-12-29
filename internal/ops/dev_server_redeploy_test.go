@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -30,11 +31,9 @@ func (s workDirSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, 
 // witness: internal/ops/dev_server_redeploy.go | '?? %s/\n' "$tree/$entry" → ” ""
 // witness: internal/ops/dev_server_redeploy.go | s|/\("\{0,1\}\)$|\1|p → s|/$||p
 // witness: internal/ops/dev_server_redeploy.go | =core.safecrlf → =core.other
-// witness: internal/ops/dev_server_redeploy.go | "if [ -e " + → "if : || [ -e " +
-// witness: internal/ops/dev_server_redeploy.go | "; elif [ -n → "; elif false && [ -n
-// witness: internal/ops/dev_server_redeploy.go | leaseCheckoutFilesCommand() + → "true" +
-// witness: internal/ops/dev_server_redeploy.go | %gd: %gs (pop → (pop
-// witness: internal/ops/dev_server_redeploy.go | "commit %h %s (push its branch)" → ""
+// witness: internal/ops/dev_server_redeploy.go | "if [ ! -e " + repo → "if false && [ ! -e " + repo
+// witness: internal/ops/dev_server_redeploy.go | %H %gd: %gs (pop → %H (pop
+// witness: internal/ops/dev_server_redeploy.go | "%H commit %h %s (push its branch)" → "%H"
 // witness: internal/ops/dev_server_redeploy.go | volume == "" && strings.HasPrefix(line → strings.HasPrefix(line
 // witness: internal/ops/dev_server_redeploy.go | part == "left" {gone[$0] = 1; next} → part == "left" {next}
 // witness: internal/ops/dev_server_redeploy.go | sub(/: export-ignore: set$/, "") {gone[$0] = 1} → #
@@ -135,6 +134,7 @@ func TestRedeployLoses_LPRedeploy_NamesWhatNoDeployCarries(t *testing.T) {
 		t.Errorf("a repository without a commit: a redeploy loses %q, %v, want note.md and uploads/", lost, err)
 	}
 
+	putIn(t, fresh, "note.md", "mine")
 	volume := filepath.Join(fresh, "ws")
 	gitIn(t, fresh, "clone", "-q", work, volume)
 	putIn(t, volume, "dev.db", "x")
@@ -161,7 +161,7 @@ func TestRedeployLoses_LPRedeploy_NamesWhatNoDeployCarries(t *testing.T) {
 	for i, name := range lost {
 		lost[i] = regexp.MustCompile("^commit [0-9a-f]+").ReplaceAllString(name, "commit")
 	}
-	if want := []string{".deployignore", ".gitignore", "lane/", "note.md", "stash@{0}: On main: later (pop it, commit, push)", "commit told (push its branch)", "commit base (push its branch)", "told", ".crew/bob/.gitignore", "uploads/", ".crew/bob/dev.db", "lane/dev.db"}; err != nil || !slices.Equal(lost, want) {
+	if want := []string{"stash@{0}: On main: later (pop it, commit, push)", "commit told (push its branch)", "commit base (push its branch)", "told", ".crew/bob/.gitignore", ".deployignore", ".gitignore", "note.md", "uploads/", ".crew/bob/dev.db", "lane/dev.db"}; err != nil || !slices.Equal(lost, want) {
 		t.Errorf("beside a code volume: a redeploy loses %q, %v, want %q", lost, err, want)
 	}
 
@@ -181,14 +181,15 @@ func TestRedeployLoses_LPRedeploy_NamesWhatNoDeployCarries(t *testing.T) {
 
 // TestRedeployLoses_LPBesideVolume_AFolderWithoutARepositoryIsReadByTheVolumes:
 // run by a real shell beside a real checkout.
-// witness: internal/ops/dev_server_redeploy.go | exit 1; elif [ -e " + → exit 1; elif false && [ -e " +
-// witness: internal/ops/dev_server_redeploy.go | --objects --all --reflog) → --objects --all)
-// witness: internal/ops/dev_server_redeploy.go | cmp -s "$tree/$at" "$volume/$at" || → false ||
-// witness: internal/ops/dev_server_redeploy.go | diff-files --name-only → diff --name-only
+// witness: internal/ops/dev_server_redeploy.go | || [ -e " + source + " ]; then → || false; then
+// witness: internal/ops/dev_server_redeploy.go | --objects --all --reflog → --objects --all
+// witness: internal/ops/dev_server_redeploy.go | [ -f "$volume/$at" ] && cmp -s → [ -f "$volume/$at" ] && false && cmp -s
 // witness: internal/ops/dev_server_redeploy.go | =core.quotePath → =core.other
-// witness: internal/ops/dev_server_redeploy.go | for tree in "$volume"; do → for tree in "$tree"; do
+// witness: internal/ops/dev_server_redeploy.go | from=$volume → from=$tree
+// witness: internal/ops/dev_server_redeploy.go | edited=$(git -C "$tree" diff-index → edited=$(git -C "$tree" diff
 // witness: internal/ops/dev_server_redeploy.go | || [ -L "$tree/$at" ] || → ||
-// witness: internal/ops/dev_server_redeploy.go | only '?? ' "$edited" → :
+// witness: internal/ops/dev_server_redeploy.go | only "$new$nl$edited" → only "$new"
+// witness: internal/ops/dev_server_redeploy.go | [ "$at_common" != "$store" ] && → :;
 func TestRedeployLoses_LPBesideVolume_AFolderWithoutARepositoryIsReadByTheVolumes(t *testing.T) {
 	_, _, work := guardFixture(t)
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -214,6 +215,11 @@ func TestRedeployLoses_LPBesideVolume_AFolderWithoutARepositoryIsReadByTheVolume
 	gitInput(t, volume, "in no commit", "hash-object", "-w", "--stdin")
 	gitIn(t, volume, "worktree", "add", "-q", "--detach", filepath.Join(dir, "lane"))
 	putIn(t, dir, "lane/draft.md", "x")
+	gitIn(t, volume, "worktree", "add", "-q", "--detach", filepath.Join(dir, "retaken"))
+	if err := os.RemoveAll(filepath.Join(dir, "retaken")); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "clone", "-q", work, "retaken")
 	for name, body := range map[string]string{
 		"one": string(tracked), "both.txt": "in both", "undone.md": "committed, then reset", "čaj.md": "mine", "zerops.yaml": "older, and edited here", "note.md": "mine", "public/made.js": "x",
 		"node_modules/a/index.js": "x", "say \"hi\".md": "mine", "staged once": "in no commit", ".env": "KEY=1", "public/uploads/me.png": "x",
@@ -226,11 +232,143 @@ func TestRedeployLoses_LPBesideVolume_AFolderWithoutARepositoryIsReadByTheVolume
 	index := gitIn(t, volume, "ls-files", "-s", "-v", "--debug")
 	lost, err := RedeployLoses(t.Context(), ssh, "appdev", LeaseWorkDir+"/ws")
 	slices.Sort(lost)
-	want := []string{`"say \"hi\".md"`, ".env", "lane/", "lane/draft.md", "note.md", "public/uploads/", "staged once", "zerops.yaml", "čaj.md"}
+	want := []string{`"say \"hi\".md"`, ".env", "lane/draft.md", "note.md", "public/uploads/", "retaken/", "staged once", "zerops.yaml", "čaj.md"}
 	if err != nil || !slices.Equal(lost, want) {
 		t.Errorf("a redeploy loses %q, %v, want %q", lost, err, want)
 	}
 	if now := gitIn(t, volume, "ls-files", "-s", "-v", "--debug"); now != index {
 		t.Errorf("the read wrote the volume's index: %s, was %s", now, index)
+	}
+}
+
+// losesBesideVolume is what RedeployLoses names of dir as /var/www with its
+// code volume at mount, sorted, a commit without its id.
+func losesBesideVolume(t *testing.T, dir, mount string) ([]string, error) {
+	t.Helper()
+	ssh := workDirSSH{&localCheckoutSSH{dir: dir, path: withFakeSupervisor(t, gnuStatPath(t), 0)}}
+	lost, err := RedeployLoses(t.Context(), ssh, "appdev", LeaseWorkDir+"/"+mount)
+	for i, name := range lost {
+		lost[i] = regexp.MustCompile("^commit [0-9a-f]+").ReplaceAllString(name, "commit")
+	}
+	slices.Sort(lost)
+	return lost, err
+}
+
+// TestRedeployLoses_LPDeployedCopy_WhatTheVolumeHoldsIsNotNamed: a self-deploy
+// from the code volume leaves a copy of its repository in /var/www.
+// witness: internal/ops/dev_server_redeploy.go | "$commits" | unheld | sed → "$commits" | sed "s/^[^ ]* //" | sed
+// witness: internal/ops/dev_server_redeploy.go | | cmp -s - "$volume/$at" → | false
+// witness: internal/ops/dev_server_redeploy.go | --cached --no-renames --diff-filter=AMT → --cached --no-renames --diff-filter=T
+// witness: internal/ops/dev_server_redeploy.go | only "$new$nl$edited" → only "$new"
+func TestRedeployLoses_LPDeployedCopy_WhatTheVolumeHoldsIsNotNamed(t *testing.T) {
+	_, _, work := guardFixture(t)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	volume := filepath.Join(dir, "ws")
+	gitIn(t, dir, "clone", "-q", work, volume)
+	putIn(t, volume, "app.js", "first")
+	gitIn(t, volume, "add", "app.js")
+	gitIn(t, volume, "commit", "-q", "-m", "only on the volume")
+	putIn(t, volume, "one", "put aside")
+	gitIn(t, volume, "stash", "-q")
+	putIn(t, volume, "one", "changed, in no commit")
+	putIn(t, volume, "new.md", "new, in no commit")
+	putIn(t, volume, "staged.md", "staged, in no commit")
+	gitIn(t, volume, "add", "staged.md")
+	if err := os.CopyFS(dir, os.DirFS(volume)); err != nil {
+		t.Fatal(err)
+	}
+	if lost, err := losesBesideVolume(t, dir, "ws"); err != nil || len(lost) != 0 {
+		t.Errorf("a deployed copy of the volume = %q, %v, want nothing", lost, err)
+	}
+
+	gitIn(t, dir, "commit", "-q", "-m", "made here", "staged.md")
+	putIn(t, dir, "one", "put aside here")
+	gitIn(t, dir, "stash", "push", "-q", "-m", "here", "--", "one")
+	putIn(t, dir, "app.js", "edited here")
+	putIn(t, dir, "index.md", "only the index has it")
+	gitIn(t, dir, "add", "index.md")
+	if err := os.Remove(filepath.Join(dir, "index.md")); err != nil {
+		t.Fatal(err)
+	}
+	index := gitIn(t, dir, "ls-files", "-s", "-v", "--debug")
+	want := []string{"app.js", "commit made here (push its branch)", "index.md", "stash@{0}: On next: here (pop it, commit, push)"}
+	if lost, err := losesBesideVolume(t, dir, "ws"); err != nil || !slices.Equal(lost, want) {
+		t.Errorf("work made in the deployed copy = %q, %v, want %q", lost, err, want)
+	}
+	if now := gitIn(t, dir, "ls-files", "-s", "-v", "--debug"); now != index {
+		t.Errorf("the read wrote the copy's index: %s, was %s", now, index)
+	}
+}
+
+// TestRedeployLoses_LPNestedMount_OnlyWhatStandsOutsideTheMountIsNamed: the
+// code volume stands two folders deep.
+// witness: internal/ops/dev_server_redeploy.go | -- . ":(exclude,top,literal)${volume#"$tree"/}" → -- .
+// witness: internal/ops/dev_server_redeploy.go | ` + projectFolders + ` → :
+// witness: internal/ops/dev_server_redeploy.go | for at in "$tree" "$from"; do → for at in "$tree"; do
+// witness: internal/ops/dev_server_redeploy.go | held=$held$nl$(git -C "$tree" ls-tree -r "$head" | awk '{print $3}') → :
+// witness: internal/ops/dev_server_redeploy.go | " " + shellQuote("worktree "+volume) + checkoutOnlyHere → checkoutOnlyHere
+// witness: internal/ops/dev_server_redeploy.go | -prune -o ! -type d -print → -prune -o -type l -print
+func TestRedeployLoses_LPNestedMount_OnlyWhatStandsOutsideTheMountIsNamed(t *testing.T) {
+	_, _, work := guardFixture(t)
+	for _, own := range []bool{false, true} {
+		dir, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		check := func(when string, want ...string) {
+			t.Helper()
+			if lost, err := losesBesideVolume(t, dir, "code/ws"); err != nil || !slices.Equal(lost, want) {
+				t.Errorf("%s, a repository in /var/www %t: a redeploy loses %q, %v, want %q", when, own, lost, err, want)
+			}
+		}
+		volume := filepath.Join(dir, "code/ws")
+		putIn(t, volume, "app.db", "x")
+		if own {
+			gitIn(t, dir, "clone", "-q", work, filepath.Join(dir, "clone"))
+			if err := os.Rename(filepath.Join(dir, "clone/.git"), filepath.Join(dir, ".git")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.RemoveAll(filepath.Join(dir, "clone")); err != nil {
+				t.Fatal(err)
+			}
+			gitIn(t, dir, "checkout", "-q", "--", "one")
+			if err := errors.Join(os.Chtimes(filepath.Join(dir, "one"), time.Time{}, time.Unix(1, 0)), os.Chmod(filepath.Join(volume, "app.db"), 0)); err != nil {
+				t.Fatal(err)
+			}
+			check("a volume without a repository")
+		} else if lost, err := losesBesideVolume(t, dir, "code/ws"); err != nil || len(lost) != 0 {
+			t.Errorf("nothing but the mount = %q, %v, want nothing", lost, err)
+		}
+		if err := os.Remove(filepath.Join(volume, "app.db")); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, dir, "clone", "-q", work, volume)
+		putIn(t, volume, "pkg/package.json", "{}")
+		gitIn(t, volume, "add", "pkg")
+		gitIn(t, volume, "commit", "-q", "-m", "pkg")
+		putIn(t, volume, "draft.md", "x")
+		check("a clean start")
+		putIn(t, dir, "pkg/package.json", "{}")
+		putIn(t, dir, "pkg/dist/main.js", "built")
+		check("a build")
+		putIn(t, dir, "code/uploads/me.png", "x")
+		putIn(t, dir, "app.db", "x")
+		check("work beside the mount", "app.db", "code/uploads/me.png")
+		putIn(t, volume, ".gitignore", "code/\n")
+		if own {
+			putIn(t, dir, ".gitignore", "code/\n")
+		}
+		check("an ignored folder above the mount", "app.db", "code/uploads/")
+	}
+
+	dir := t.TempDir()
+	putIn(t, dir, "code/ws/app.js", "x")
+	putIn(t, dir, "local.db", "x")
+	var failed *platform.SSHExecError
+	if lost, err := losesBesideVolume(t, dir, "code/ws"); !errors.As(err, &failed) || !strings.Contains(failed.Output, "holds: code local.db ") {
+		t.Errorf("a file no repository can judge = %q, %v, want an error that names it", lost, err)
 	}
 }
