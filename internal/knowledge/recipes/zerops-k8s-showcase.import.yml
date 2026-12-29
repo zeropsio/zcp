@@ -63,7 +63,7 @@ services:
       swapEnabled: false
 
   - hostname: k8sedge
-    type: go@1.22
+    type: go@1
     startWithoutCode: true
     enableSubdomainAccess: true
     minContainers: 2

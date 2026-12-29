@@ -227,7 +227,8 @@ func concreteStorageTypes(types []string) []string {
 // first and marked "(latest)":
 //
 //	{nodejs, [18,20,22,24,latest]} -> "nodejs@24 (latest) · 22 · 20 · 18"
-//	{go, [1,1.22,latest]}          -> "go@1.22"
+//	{go, [1,1.26,1.27,latest]}     -> "go@1.27 (latest) · 1.26"
+//	{bun, [1,1.3,latest]}          -> "bun@1.3"
 //	{static, []}                   -> "static"
 //
 // The agent is shown the active concrete versions it can pick (so it knows what

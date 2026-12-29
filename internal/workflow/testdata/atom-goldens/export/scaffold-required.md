@@ -38,7 +38,7 @@ zerops_discover service="{targetHostname}"
 
 The response includes `type` with its OS prefix (e.g. `ubuntu/nodejs@22`,
 `alpine/php-apache@8.4`, `alpine/static@1.0`). Copy that `<os>/` prefix into
-both bases:
+both bases, and for `<version>` the version in `type`:
 
 | Runtime `type` | Minimal `build.base` | Minimal `run.base` | Build commands |
 |---|---|---|---|
@@ -46,7 +46,7 @@ both bases:
 | `<os>/php-apache@8.4` | `<os>/php@8.4` | `<os>/php-apache@8.4` | `composer install` |
 | `alpine/static@1.0` | `alpine/nodejs@22` (or whatever produces `dist/`) | `static` | `npm install`, `npm run build` |
 | `<os>/python@3.12` | `<os>/python@3.12` | `<os>/python@3.12` | `pip install -r requirements.txt` |
-| `<os>/go@1.22` | `<os>/go@1.22` | `<os>/go@1.22` | `go build -o app .` (the main package's folder instead of `.` when it is not the root, e.g. `./cmd/server`) |
+| `<os>/go@<version>` | `<os>/go@<version>` | `<os>/go@<version>` | `go build -o app .` (the main package's folder instead of `.` when it is not the root, e.g. `./cmd/server`) |
 | `<os>/bun@1.3` | `<os>/bun@1.3` | `<os>/bun@1.3` | `bun install`, `bun run build` |
 
 ## Write the file

@@ -217,8 +217,8 @@ func TestStartCheckout_WBGo_NamesTheGoReleaseItsContainerCompiles(t *testing.T) 
 		name, devType, release string
 		said                   bool
 	}{
-		{"a Go part", "ubuntu/go@1.22", "go1.27.5", true},
-		{"a Go part, release not read", "ubuntu/go@1.22", "", false},
+		{"a Go part", "ubuntu/go@1", "go1.27.5", true},
+		{"a Go part, release not read", "ubuntu/go@1", "", false},
 		{"a Node part", "ubuntu/nodejs@22", "go1.27.5", false},
 	} {
 		l := newStartLab(t)

@@ -423,7 +423,7 @@ func checkServiceType(svcMap map[string]platform.ServiceStack, hostname, expecte
 	}
 	// Not byte/form-equivalent. The agent may have planned a version-family
 	// SELECTOR (go@1, @latest) that the platform RESOLVED to a concrete patch
-	// at import (go@1.22). That is NOT a mismatch — the platform owns version
+	// at import (go@1.27). That is NOT a mismatch — the platform owns version
 	// resolution. Accept and REPORT the resolution so the agent learns the
 	// concrete type that was actually created. A genuine mismatch (different
 	// base, or a concrete-leaf plan that differs from live — e.g. nodejs@22 vs
@@ -460,7 +460,7 @@ func checkServiceType(svcMap map[string]platform.ServiceStack, hostname, expecte
 // of the planned selector `planned`: same canonical base, and the planned
 // version is either empty (bare base), a rolling tag (latest/canary/nightly/
 // stable → any concrete), or a strict dot-component family prefix of the live
-// version (go@1 → go@1.22, bun@1.3 → bun@1.3.9). It deliberately does NOT accept
+// version (go@1 → go@1.27, bun@1.3 → bun@1.3.9). It deliberately does NOT accept
 // a same-base concrete-leaf mismatch (nodejs@22 vs nodejs@24): a concrete plan
 // the platform did not transform must match exactly. Provision-scoped — never
 // used for catalog existence (which stays strict via TypesAreEquivalent).
@@ -497,7 +497,7 @@ func versionPart(t string) string {
 }
 
 // isDotComponentPrefix reports whether a is a STRICT dot-component prefix of b
-// ("1" ⊂ "1.22", "1.3" ⊂ "1.3.9"; "22" is NOT a prefix of "24").
+// ("1" ⊂ "1.27", "1.3" ⊂ "1.3.9"; "22" is NOT a prefix of "24").
 func isDotComponentPrefix(a, b string) bool {
 	ap, bp := strings.Split(a, "."), strings.Split(b, ".")
 	if len(ap) >= len(bp) {
