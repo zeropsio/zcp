@@ -188,33 +188,15 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 			"Reconcile manually (git remote set-url origin <url>) or re-run without remoteUrl to use the configured origin.",
 		), WithRecoveryStatus(), WithEnd(end))
 	case current != "" && recorded != "":
-		// A checkout can fetch from one repository and push to several others.
-		destinations, err := runGit(ctx, workingDir, "remote", "get-url", "--push", "--all", "origin")
-		if err == nil {
-			for line := range strings.Lines(destinations) {
-				current = topology.RepoURLWithoutCredential(strings.TrimSpace(line))
-				if !pushesElsewhere(recorded, current) {
-					break
-				}
-			}
-		}
+		current = originPushAddress(ctx, workingDir, recorded, current)
 		effectiveRemote = current
 		elsewhere = pushesElsewhere(recorded, current)
 	}
 
 	// 4. Resolve branch.
-	branch := input.Branch
-	if branch == "" {
-		out, err := runGit(ctx, workingDir, "rev-parse", "--abbrev-ref", "HEAD")
-		if err != nil {
-			end := refused(fmt.Sprintf("detect branch: %v", err), topology.FailureClassConfig)
-			return convertError(platform.NewPlatformError(
-				platform.ErrPrerequisiteMissing,
-				fmt.Sprintf("could not detect branch in %s: %v", workingDir, err),
-				"Pass branch=<name> explicitly, or check your repo state.",
-			), WithRecoveryStatus(), WithEnd(end))
-		}
-		branch = strings.TrimSpace(out)
+	branch, blocked := localPushBranch(ctx, workingDir, input.Branch, refused)
+	if blocked != nil {
+		return blocked
 	}
 
 	// 5. Dirty-tree warning (non-blocking) — shared owner with the container
@@ -304,6 +286,43 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 		WorkSessionState: sessionAnnotations(stateDir),
 		Envelope:         freshEnvelope(ctx, stateDir, client, projectID, runtime.Info{}),
 	})
+}
+
+// localPushBranch is the branch a push sends: asked, or the one checked out for
+// "". refused is invoked once when git cannot name it.
+func localPushBranch(ctx context.Context, workingDir, asked string, refused func(string, topology.FailureClass) deployend.End) (string, *mcp.CallToolResult) {
+	if asked != "" {
+		return asked, nil
+	}
+	out, err := runGit(ctx, workingDir, "rev-parse", "--abbrev-ref", "HEAD")
+	if err != nil {
+		end := refused(fmt.Sprintf("detect branch: %v", err), topology.FailureClassConfig)
+		return "", convertError(platform.NewPlatformError(
+			platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("could not detect branch in %s: %v", workingDir, err),
+			"Pass branch=<name> explicitly, or check your repo state.",
+		), WithRecoveryStatus(), WithEnd(end))
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// originPushAddress is where a push to origin goes: a checkout can fetch from
+// one repository and push to several others. It is the recorded repository when
+// one of them is, the last of them when none is, and fetched, origin's fetch
+// address, when git does not answer.
+func originPushAddress(ctx context.Context, workingDir, recorded, fetched string) string {
+	destinations, err := runGit(ctx, workingDir, "remote", "get-url", "--push", "--all", "origin")
+	if err != nil {
+		return fetched
+	}
+	address := fetched
+	for line := range strings.Lines(destinations) {
+		address = topology.RepoURLWithoutCredential(strings.TrimSpace(line))
+		if !pushesElsewhere(recorded, address) {
+			break
+		}
+	}
+	return address
 }
 
 // localGitRepoPreflight refuses a working dir that is no git repo or has no

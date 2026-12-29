@@ -501,45 +501,22 @@ func TestClassifyDeployFailure_Transport(t *testing.T) {
 			wantSignal:   "transport:zcli-auth-failed",
 		},
 		{
-			name: "git-http-forbidden",
-			input: FailureInput{
-				Phase:    PhaseTransport,
-				Strategy: "git-push",
-				TransportErr: &platform.SSHExecError{
-					Output: "fatal: unable to access 'https://example.test/': The requested URL returned error: 403",
-					Err:    errors.New("exit status 128"),
-				},
-			},
+			name:         "git-http-forbidden",
+			input:        failedGitPush("fatal: unable to access 'https://example.test/': The requested URL returned error: 403", "exit status 128"),
 			wantCategory: topology.FailureClassCredential,
 			wantSignal:   "transport:git-auth-failed",
 		},
 		{
-			name: "git-auth-failed-push-git",
-			input: FailureInput{
-				Phase:    PhaseTransport,
-				Strategy: "git-push",
-				TransportErr: &platform.SSHExecError{
-					Hostname: "src",
-					Output:   "remote: HTTP Basic: Access denied\nfatal: Authentication failed for 'https://github.com/foo/bar.git/'",
-					Err:      errors.New("exit status 128"),
-				},
-			},
+			name:         "git-auth-failed-push-git",
+			input:        failedGitPush("remote: HTTP Basic: Access denied\nfatal: Authentication failed for 'https://github.com/foo/bar.git/'", "exit status 128"),
 			wantCategory: topology.FailureClassCredential,
 			wantSignal:   "transport:git-auth-failed",
 		},
 		{
 			// "Repository not found" — a distinct cause from a rejected
 			// password: wrong URL OR a private repo the PAT cannot see (B6).
-			name: "git-repo-not-found-push-git",
-			input: FailureInput{
-				Phase:    PhaseTransport,
-				Strategy: "git-push",
-				TransportErr: &platform.SSHExecError{
-					Hostname: "appdev",
-					Output:   "remote: Repository not found.\nfatal: repository 'https://github.com/foo/bar.git/' not found",
-					Err:      errors.New("exit status 128"),
-				},
-			},
+			name:         "git-repo-not-found-push-git",
+			input:        failedGitPush("remote: Repository not found.\nfatal: repository 'https://github.com/foo/bar.git/' not found", "exit status 128"),
 			wantCategory: topology.FailureClassConfig,
 			wantSignal:   "transport:git-repo-not-found",
 		},
@@ -550,16 +527,8 @@ func TestClassifyDeployFailure_Transport(t *testing.T) {
 			// zcp. Pre-fix this fell through to the transport baseline
 			// (category=network), which sent the agent chasing
 			// connectivity/PAT instead of the real cause.
-			name: "git-non-fast-forward-push-git",
-			input: FailureInput{
-				Phase:    PhaseTransport,
-				Strategy: "git-push",
-				TransportErr: &platform.SSHExecError{
-					Hostname: "app",
-					Output:   " ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'https://github.com/foo/bar'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally.",
-					Err:      errors.New("exit status 1"),
-				},
-			},
+			name:         "git-non-fast-forward-push-git",
+			input:        failedGitPush(" ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'https://github.com/foo/bar'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally.", "exit status 1"),
 			wantCategory: topology.FailureClassConfig,
 			wantSignal:   "transport:git-non-fast-forward",
 		},
@@ -571,46 +540,22 @@ func TestClassifyDeployFailure_Transport(t *testing.T) {
 			// sends the agent round a token-minting loop. The fix is a branch
 			// and a pull request. Measured on a user's own self-hosted forge
 			// whose `main` was protected with the agent off the push whitelist.
-			name: "git-protected-branch-self-hosted-push-git",
-			input: FailureInput{
-				Phase:    PhaseTransport,
-				Strategy: "git-push",
-				TransportErr: &platform.SSHExecError{
-					Hostname: "app",
-					Output:   "remote: Gitea: Not allowed to push to protected branch main\n ! [remote rejected] main -> main (pre-receive hook declined)\nerror: failed to push some refs to 'https://git.example.com/mate/shortlink'",
-					Err:      errors.New("exit status 1"),
-				},
-			},
+			name:         "git-protected-branch-self-hosted-push-git",
+			input:        failedGitPush("remote: Gitea: Not allowed to push to protected branch main\n ! [remote rejected] main -> main (pre-receive hook declined)\nerror: failed to push some refs to 'https://git.example.com/mate/shortlink'", "exit status 1"),
 			wantCategory: topology.FailureClassConfig,
 			wantSignal:   "transport:git-protected-branch",
 		},
 		{
 			// The same wall on GitHub, which names it GH006.
-			name: "git-protected-branch-github-push-git",
-			input: FailureInput{
-				Phase:    PhaseTransport,
-				Strategy: "git-push",
-				TransportErr: &platform.SSHExecError{
-					Hostname: "app",
-					Output:   "remote: error: GH006: Protected branch update failed for refs/heads/main.\n ! [remote rejected] main -> main (protected branch hook declined)",
-					Err:      errors.New("exit status 1"),
-				},
-			},
+			name:         "git-protected-branch-github-push-git",
+			input:        failedGitPush("remote: error: GH006: Protected branch update failed for refs/heads/main.\n ! [remote rejected] main -> main (protected branch hook declined)", "exit status 1"),
 			wantCategory: topology.FailureClassConfig,
 			wantSignal:   "transport:git-protected-branch",
 		},
 		{
 			// GitLab's phrasing, so the signal is not one vendor's wording.
-			name: "git-protected-branch-gitlab-push-git",
-			input: FailureInput{
-				Phase:    PhaseTransport,
-				Strategy: "git-push",
-				TransportErr: &platform.SSHExecError{
-					Hostname: "app",
-					Output:   "remote: GitLab: You are not allowed to push code to protected branches on this project.\n ! [remote rejected] main -> main (pre-receive hook declined)",
-					Err:      errors.New("exit status 1"),
-				},
-			},
+			name:         "git-protected-branch-gitlab-push-git",
+			input:        failedGitPush("remote: GitLab: You are not allowed to push code to protected branches on this project.\n ! [remote rejected] main -> main (pre-receive hook declined)", "exit status 1"),
 			wantCategory: topology.FailureClassConfig,
 			wantSignal:   "transport:git-protected-branch",
 		},
@@ -619,16 +564,8 @@ func TestClassifyDeployFailure_Transport(t *testing.T) {
 			// object — the push aborts with "did not receive expected object".
 			// NOT network/auth (p2 #2 misclassified it as network → the agent
 			// chased connectivity/PAT). Must classify as config (local repo fix).
-			name: "git-shallow-object-missing-push-git",
-			input: FailureInput{
-				Phase:    PhaseTransport,
-				Strategy: "git-push",
-				TransportErr: &platform.SSHExecError{
-					Hostname: "appdev",
-					Output:   "Enumerating objects: 5, done.\nremote: error: unpack failed: unpack-objects abnormal exit\nfatal: did not receive expected object b93b603d4f2c",
-					Err:      errors.New("exit status 1"),
-				},
-			},
+			name:         "git-shallow-object-missing-push-git",
+			input:        failedGitPush("Enumerating objects: 5, done.\nremote: error: unpack failed: unpack-objects abnormal exit\nfatal: did not receive expected object b93b603d4f2c", "exit status 1"),
 			wantCategory: topology.FailureClassConfig,
 			wantSignal:   "transport:git-shallow-object-missing",
 		},
@@ -743,6 +680,15 @@ func TestClassifyDeployFailure_Transport(t *testing.T) {
 			got := ClassifyDeployFailure(tc.input)
 			assertClassification(t, got, tc.wantCategory, tc.wantSignal, "")
 		})
+	}
+}
+
+// failedGitPush is a git push over ssh that ended in exit with output.
+func failedGitPush(output, exit string) FailureInput {
+	return FailureInput{
+		Phase:        PhaseTransport,
+		Strategy:     "git-push",
+		TransportErr: &platform.SSHExecError{Hostname: "app", Output: output, Err: errors.New(exit)},
 	}
 }
 
