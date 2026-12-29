@@ -85,18 +85,21 @@ func TestPreviewPass_MRMoved_APreviewLivesInItsOwnApplicationAlone(t *testing.T)
 }
 
 // A Mate moved while it was not linked: the first delivery after its link
-// opened, whichever application it was told for, asks HQ's whole state, and the
-// former application's main is never patched into the new one's repository of
-// the same name. The opening alone asks nothing, and later deliveries patch.
+// opened, whichever application it was told for, asks HQ's whole state, and
+// so does one written while HQ answers. The former application's main is never
+// patched into the new one's repository of the same name. The opening alone asks nothing, and later deliveries patch.
 // witness: internal/tools/mate_state_reads.go | reopened = true → reopened = false
 // witness: internal/tools/mate_state_reads.go | if reopened && newDeliveries(deliveries, applied) != "" { → if reopened {
-// witness: internal/tools/mate_state_reads.go | heard, last, reopened = &names, answer, false → heard, last = &names, answer
+// witness: internal/tools/mate_state_reads.go | reopened = newDeliveries(since, applied) != "" → reopened = newDeliveries(since, applied) == "-"
+// witness: internal/tools/mate_state_reads.go | reopened = newDeliveries(since, applied) != "" → reopened = newDeliveries(since, applied) != "-"
 func TestShareMateState_MRMovedRead_TheFirstDeliveryOfANewLinkReadsWhole(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ name, first string }{
-		{"a merge kept from the former application", `{"delivery":"m1","type":"merged","repo":"api","sha":"former-2"}`},
-		{"a stage kept from the former application", `{"delivery":"m1","type":"stage","repo":"api","stageHead":"former-2"}`},
-		{"the new application's first merge", `{"delivery":"m1","type":"merged","repo":"api","sha":"own-1"}`},
+	for _, tc := range []struct{ name, first, during string }{
+		{"a merge kept from the former application", `{"delivery":"m1","type":"merged","repo":"api","sha":"former-2"}`, ``},
+		{"a stage kept from the former application", `{"delivery":"m1","type":"stage","repo":"api","stageHead":"former-2"}`, ``},
+		{"the new application's first merge", `{"delivery":"m1","type":"merged","repo":"api","sha":"own-1"}`, ``},
+		{"a merge kept from the former application, one more written while HQ answers", `{"delivery":"m0","type":"merged","repo":"web","sha":"former-2"}`,
+			`{"delivery":"m1","type":"merged","repo":"api","sha":"former-2"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -110,7 +113,13 @@ func TestShareMateState_MRMovedRead_TheFirstDeliveryOfANewLinkReadsWhole(t *test
 				file.name(`"deliveries":[]`)
 				answer, reads := state("former", "former-1"), 0
 				changed, reader := make(chan struct{}), make(chan hq.MateRead, 1)
-				go shareMateState(ctx, changed, file.named, file.seen(func() hq.MateRead { reads++; return answer }), noBuildRead, func(string) {}, nil, []chan hq.MateRead{reader})
+				go shareMateState(ctx, changed, file.named, file.seen(func() hq.MateRead {
+					reads++
+					if reads == 2 && tc.during != "" {
+						file.name(`"deliveries":[` + tc.first + `,` + tc.during + `]`)
+					}
+					return answer
+				}), noBuildRead, func(string) {}, nil, []chan hq.MateRead{reader})
 				next := func(fields, wantMain string, wantReads int) {
 					t.Helper()
 					file.name(fields)
@@ -137,7 +146,10 @@ func TestShareMateState_MRMovedRead_TheFirstDeliveryOfANewLinkReadsWhole(t *test
 				answer = state("app", "own-1")
 				next(`"deliveries":[]`, "", 1)
 				next(`"deliveries":[`+tc.first+`]`, "app own-1", 2)
-				next(`"deliveries":[`+tc.first+`,{"delivery":"m2","type":"merged","repo":"api","sha":"own-2"}]`, "app own-2", 2)
+				if tc.during != "" {
+					next(`"deliveries":[`+tc.first+`,`+tc.during+`]`, "app own-1", 3)
+				}
+				next(`"deliveries":[`+tc.first+`,{"delivery":"m2","type":"merged","repo":"api","sha":"own-2"}]`, "app own-2", reads)
 			})
 		})
 	}

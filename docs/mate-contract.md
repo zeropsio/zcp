@@ -159,7 +159,7 @@ names, replaced whole in one rename, never holding a credential:
   oldest delivery was never applied, when a merge, a stage or a build names a repository the read does
   not list, on every `wake` (a press asks the change's previews word and branch as HQ holds them
   when it answers, which the value may lack or a patched read hold stale), at the first delivery
-  after the link opened (the Mate may have moved to another application meanwhile, and no delivery
+  after the link opened and at one written while HQ answers that read (the Mate may have moved to another application meanwhile, and no delivery
   names its application), on a delivery of a type zcp does not know, on every `preview-closed` (the read zcp
   holds may still list a build of the change that has ended, which would keep its preview), or on every
   `change-ended`: an end also moves HQ's answer for the change's branch

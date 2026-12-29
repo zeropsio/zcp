@@ -309,7 +309,6 @@ func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result 
 					result.Outcome, result.Reason = hq.PreviewBuildUnavailable, unread
 					break
 				}
-				r.deleteUntaken(ctx, bindings)
 				break
 			}
 		}
@@ -326,6 +325,7 @@ func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result 
 			break
 		}
 	}
+	r.deleteUntaken(ctx, bindings, result.Outcome)
 	return nil
 }
 
@@ -1395,22 +1395,25 @@ func (r *previewRun) vault(ctx context.Context, b previewBinding) ([]ops.Preview
 }
 
 // deleteUntaken deletes the change's previews of parts a passing build did
-// not take: the part set shrank.
-func (r *previewRun) deleteUntaken(ctx context.Context, bindings []previewBinding) {
+// not take: the part set shrank. A build of any outcome deletes the previews of
+// another application's change of its number, which its hold kept from the
+// preview pass.
+func (r *previewRun) deleteUntaken(ctx context.Context, bindings []previewBinding, outcome hq.PreviewBuildState) {
 	view := r.readPreviews(ctx)
 	if view.err != nil {
 		return
 	}
 	for _, preview := range view.previews {
 		mark := preview.Mark
-		if !mark.Of(r.app, r.work.build.Number) || slices.ContainsFunc(bindings, func(b previewBinding) bool {
+		taken := outcome != hq.PreviewBuildPassed || slices.ContainsFunc(bindings, func(b previewBinding) bool {
 			return b.part.Part == mark.Part && b.part.Role == mark.Role
-		}) {
+		})
+		if mark.Number != r.work.build.Number || taken && !mark.Elsewhere(r.app) {
 			continue
 		}
 		if _, err := r.d.client.DeleteService(ctx, preview.Service.ID); err != nil {
 			if r.report.log != nil {
-				r.report.log(fmt.Sprintf("Preview build %s: delete %s, a part it no longer takes: %v", r.report.buildID, preview.Service.Name, err))
+				r.report.log(fmt.Sprintf("Preview build %s: delete %s, which it no longer takes: %v", r.report.buildID, preview.Service.Name, err))
 			}
 			continue
 		}

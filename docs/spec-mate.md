@@ -2875,7 +2875,8 @@ The finish reports each taken part and, on a pass, the built tree and environmen
 Each part's result names its preview service, the commit it was built from and the `main` of its
 repository it ran against once submitted, and its public address once it serves one; its probe is
 the private request. A passing Accept or Rebuild deletes the change's preview services of parts it did not take
-(the part set shrank). The snapshot carries service identities and an opaque vault digest. Zerops
+(the part set shrank). A build of any outcome deletes the previews that another application's change of its
+number left. The snapshot carries service identities and an opaque vault digest. Zerops
 owns the active app versions. HQ owns the Preview build wire and its refusals in
 `zeropsio/mate-hq:spec/protocol.md` (Preview builds).
 
@@ -3302,7 +3303,7 @@ observes it.
 | L5 | `building` | HQ withdrew the build, or the run ended unavailable | as a read of Zerops shows it, handed to the preview pass | the build run (B6, W2, W3) |
 | L6 | `running`, `failed` | the preview pass reads `previews: "stop"` for its change | `asleep`: stopped | the preview pass |
 | L7 | any but `building` | the preview pass reads its change merged or closed, or not among the Mate's changes, or reads the Mate in another application than its mark names | gone: deleted | the preview pass |
-| L8 | `running`, `waking`, `asleep`, `failed` | a build of its change passed without taking its part | gone: deleted | the build run |
+| L8 | `running`, `waking`, `asleep`, `failed` | a build of its change passed without taking its part, or a build of its number ended in another application than its mark names | gone: deleted | the build run |
 | L9 | any but `building` | a read of Zerops shows it stopped, being started (a start process runs on it), active, its newest version failed or cancelled, or missing, or cannot read it | `asleep`, `waking`, `running`, `failed`, gone, or `unknown` | the read |
 | L10 | `running`, `failed` | the sweep finds its change unused for an hour (*Sleep and wake*) | `asleep`: stopped, with every service of its change | the sweep |
 | L11 | `asleep` | the preview pass works a `wake` of its change while HQ's state lists the change open with `previews: "run"` | `waking`: started, with every service of its change | the preview pass |
@@ -3312,7 +3313,7 @@ at the service's start, on each delivery the state file names), zcp makes the
 project match it in one pass: each main's preview runs its repository's `main` (*Main's preview*);
 each marked service whose change the state lists merged or closed, or does not list at all though it
 read every repository's changes whole (the state lists every open change of the Mate's), is deleted;
-one whose mark names another application than the state does is deleted, whatever change here has its number, unless a build at work holds that number;
+one whose mark names another application than the state does is deleted, whatever change here has its number, unless a build at work holds that number, whose end deletes it;
 one whose change is open with `previews: "stop"` is stopped where it runs; one whose change is open
 with `previews: "run"` is left as it is, and woken where the state file names a `wake` of it the
 pass has not worked (*Sleep and wake*); and the dev copies of an ended change are released through

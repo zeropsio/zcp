@@ -506,7 +506,7 @@ func TestMateStateShare_RBValues_ADeliveryPatchesTheLastReadOnceAndReadsNothing(
 }
 
 // witness: internal/tools/mate_state_reads.go | if answer.Err() == nil { → if answer.Err() != nil {
-// witness: internal/tools/mate_state_reads.go | heard, last, reopened = &names, answer, false → last, reopened = answer, false
+// witness: internal/tools/mate_state_reads.go | heard, last = &names, answer → last = answer
 // witness: internal/tools/mate_state_reads.go | names.Linked() && !linked → names.Linked() && linked
 func TestMateStateShare_RBShare_OneReadPerNamedMoveForBothObservers(t *testing.T) {
 	t.Parallel()
@@ -4182,9 +4182,11 @@ func TestPreviewBuild_RBVaultAgain_EachBuildAppliesTheVaultsValuesAgain(t *testi
 	}
 }
 
-// witness: internal/tools/review_build_run.go | r.deleteUntaken(ctx, bindings) → _ = bindings
+// witness: internal/tools/review_build_run.go | r.deleteUntaken(ctx, bindings, result.Outcome) → _ = bindings
 // witness: internal/tools/review_build_run.go | 		_ = ops.ForgetVersionPages(ctx, r.d.stateDir, preview.Service.ID) → 		_ = preview
-// witness: internal/tools/review_build_run.go | if !mark.Of(r.app, r.work.build.Number) || slices.ContainsFunc(bindings → if slices.ContainsFunc(bindings
+// witness: internal/tools/review_build_run.go | if mark.Number != r.work.build.Number || taken → if taken
+// witness: internal/tools/review_build_run.go | taken && !mark.Elsewhere(r.app) { → taken {
+// witness: internal/tools/review_build_run.go | taken := outcome != hq.PreviewBuildPassed || → taken := false ||
 func TestPreviewBuild_RBShrank_APassDeletesThePreviewsOfUntakenParts(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -4193,13 +4195,14 @@ func TestPreviewBuild_RBShrank_APassDeletesThePreviewsOfUntakenParts(t *testing.
 		want    hq.PreviewBuildState
 		deleted []string
 	}{
-		{"passed", platform.AppVersionStatusActive.String(), hq.PreviewBuildPassed, []string{"worker"}},
-		{"failed", platform.BuildStatusBuildFailed.String(), hq.PreviewBuildFailed, nil},
+		{"passed", platform.AppVersionStatusActive.String(), hq.PreviewBuildPassed, []string{"worker", "former"}},
+		{"failed", platform.BuildStatusBuildFailed.String(), hq.PreviewBuildFailed, []string{"former"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			d := previewTestDeps(t)
-			api, worker, other := previewTestPreview(), previewTestPreview(), previewTestPreview()
+			api, worker, other, former := previewTestPreview(), previewTestPreview(), previewTestPreview(), previewTestPreview()
+			former.ID, former.Name = "former", "formerc7"
 			api.Ports, worker.ID, worker.Name, other.ID, other.Name = nil, "worker", "workerc7", "other", "workerc8"
 			process := reviewTestProcess(previewTestVersion, platform.ProcessStatusFinished)
 			if tc.status != platform.AppVersionStatusActive.String() {
@@ -4207,7 +4210,9 @@ func TestPreviewBuild_RBShrank_APassDeletesThePreviewsOfUntakenParts(t *testing.
 			} else {
 				api.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "version"}
 			}
-			mock := previewTestServices(d.client.(*platform.Mock), api, worker, other).
+			mock := previewTestServices(d.client.(*platform.Mock), api, worker, other, former).
+				WithServiceEnv("former", []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey,
+					Content: topology.PreviewMark{Number: 7, Part: "apistage", Role: topology.PreviewChanged, App: "former"}.Encode()}}).
 				WithServiceEnv("worker", previewTestMark(7, "workerstage")).
 				WithServiceEnv("other", previewTestMark(8, "workerstage")).
 				WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: platform.ReadVersionStatus(tc.status)}}).
@@ -4234,7 +4239,7 @@ func TestPreviewBuild_RBShrank_APassDeletesThePreviewsOfUntakenParts(t *testing.
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, kept := pages["worker"]; kept == (tc.deleted != nil) {
+			if _, kept := pages["worker"]; kept == slices.Contains(tc.deleted, "worker") {
 				t.Errorf("a %s build keeps the pages of worker's versions = %v", result.Outcome, kept)
 			}
 		})

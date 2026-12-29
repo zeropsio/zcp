@@ -130,9 +130,14 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 		log("the Mate's state: read whole from HQ: " + why)
 		answer := read(names)
 		if answer.Err() == nil {
-			heard, last, reopened = &names, answer, false
+			heard, last = &names, answer
 			deliveries, _ := names.Deliveries()
 			applied = deliveryIDs(deliveries)
+			if reopened {
+				// One HQ kept can be written while it answered: it reads whole too.
+				since, _ := named().Deliveries()
+				reopened = newDeliveries(since, applied) != ""
+			}
 		}
 		handAll(answer)
 	}
