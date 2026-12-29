@@ -187,6 +187,19 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 			fmt.Sprintf("origin is %q, you passed remoteUrl=%q — ZCP won't silently rewrite the remote", current, effectiveRemote),
 			"Reconcile manually (git remote set-url origin <url>) or re-run without remoteUrl to use the configured origin.",
 		), WithRecoveryStatus(), WithEnd(end))
+	case current != "" && recorded != "":
+		// A checkout can fetch from one repository and push to several others.
+		destinations, err := runGit(ctx, workingDir, "remote", "get-url", "--push", "--all", "origin")
+		if err == nil {
+			for line := range strings.Lines(destinations) {
+				current = topology.RepoURLWithoutCredential(strings.TrimSpace(line))
+				if !pushesElsewhere(recorded, current) {
+					break
+				}
+			}
+		}
+		effectiveRemote = current
+		elsewhere = pushesElsewhere(recorded, current)
 	}
 
 	// 4. Resolve branch.

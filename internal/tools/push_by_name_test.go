@@ -380,24 +380,32 @@ func TestRelease_LOTAGMOVED_TheVerifiedCommitIsTheOneTagged(t *testing.T) {
 	}
 }
 
-// A checkout without origin on a person's own machine: a push elsewhere
-// leaves it without one, and nothing waits for a build of it.
-//
 // witness: internal/tools/deploy_local_git.go | case current == "" && pushesElsewhere(recorded, effectiveRemote): → case false:
+// witness: internal/tools/deploy_local_git.go | case current != "" && recorded != "": → case false:
 func TestHandleLocalGitPush_LOASIDELOCAL_APushElsewhereSetsNoOrigin(t *testing.T) {
 	// Not parallel: the work session is this process's own.
 	for _, tc := range []struct {
-		names       string
-		wantOrigin  string
-		wantDeploys int
-	}{{"mirror", "none", 0}, {"refusing", "none", 0}, {"recorded", "recorded", 1}} {
-		t.Run(tc.names, func(t *testing.T) {
-			lab := newPushByName(t, true, "")
+		origin, names      string
+		wantOrigin, wantAt string
+		wantDeploys        int
+	}{
+		{"", "mirror", "none", "mirror", 0},
+		{"", "refusing", "none", "none", 0},
+		{"", "recorded", "recorded", "recorded", 1},
+		{"mirror", "", "mirror", "mirror", 0},
+		{"pushes to mirror", "", "recorded", "mirror", 0},
+		{"recorded", "", "recorded", "recorded", 1},
+	} {
+		t.Run(tc.origin+"-"+tc.names, func(t *testing.T) {
+			lab := newPushByName(t, true, tc.origin)
 			runGitFixtureCmd(t, lab.dir, "commit", "-q", "--allow-empty", "-m", "work")
 			res := handleLocalGitPush(t.Context(), nil, "proj-1", auth.Info{}, DeployLocalInput{
 				TargetService: "appdev", WorkingDir: lab.dir, Strategy: deployStrategyGitPush, Branch: "main",
 				RemoteURL: map[string]string{"mirror": lab.mirror, "refusing": lab.refuses, "recorded": lab.recorded}[tc.names],
 			}, lab.stateDir)
+			if at := lab.holding("refs/heads/main"); at != tc.wantAt {
+				t.Errorf("pushed to %s, want %s: %s", at, tc.wantAt, extractText(res))
+			}
 			if origin := lab.name(lab.git(lab.dir, "remote", "get-url", "origin")); origin != tc.wantOrigin || lab.deploys() != tc.wantDeploys {
 				t.Errorf("origin=%s deploys=%d, want %s and %d: %s", origin, lab.deploys(), tc.wantOrigin, tc.wantDeploys, extractText(res))
 			}

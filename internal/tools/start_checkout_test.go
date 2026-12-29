@@ -169,9 +169,9 @@ func (l *startLab) made() bool {
 	return err == nil && info.IsDir()
 }
 
-// witness: internal/tools/pooled_part.go | b.imported(result.Processes) → _ = b.imported
+// witness: internal/tools/start_checkout.go | ProcessID: p.ProcessID, Action: p.ActionName → ProcessID: p.ServiceID, Action: p.ActionName
 // witness: internal/tools/handback.go | own = answer → own = nil
-// witness: internal/tools/start_checkout.go | 		if !over { → 		if over {
+// witness: internal/tools/start_checkout.go | early := s.early → early := startedEarly{Processes: s.early.Processes}
 // witness: internal/tools/start_checkout.go | early.Message = rows + → _ = rows +
 // witness: internal/tools/start_checkout.go | notes.read(b.setups, stages, func(hostname string) string { return types[hostname] }) → _, _ = stages, types
 func TestStartCheckout_WBEarly_AnswersWithACheckoutWhileZeropsMakesTheContainers(t *testing.T) {
@@ -261,6 +261,12 @@ func TestStartCheckout_WBAtEnd_EveryOtherStartAnswersAtItsEnd(t *testing.T) {
 		processes := l.importing()
 		if tc.none {
 			processes = nil
+			// HandOver also refuses an empty process list, after a checkout
+			// would already have been made and then removed.
+			birth.status = func() (*workflow.BootstrapResponse, error) {
+				t.Error("a start with no imports asked for a bootstrap for an early answer")
+				return nil, errors.New("no import")
+			}
 		}
 		text, _ := l.call(func(ctx context.Context) *mcp.CallToolResult {
 			birth.handOver(ctx, hqc, labApp, "app", tc.parts, processes)

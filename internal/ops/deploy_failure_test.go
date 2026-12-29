@@ -438,6 +438,7 @@ func TestClassifyDeployFailure_Init(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/deploy_failure_signals.go | terminal prompts disabled|The requested URL returned error: 403\b → terminal prompts disabled
 func TestClassifyDeployFailure_Transport(t *testing.T) {
 	t.Parallel()
 
@@ -498,6 +499,19 @@ func TestClassifyDeployFailure_Transport(t *testing.T) {
 			},
 			wantCategory: topology.FailureClassCredential,
 			wantSignal:   "transport:zcli-auth-failed",
+		},
+		{
+			name: "git-http-forbidden",
+			input: FailureInput{
+				Phase:    PhaseTransport,
+				Strategy: "git-push",
+				TransportErr: &platform.SSHExecError{
+					Output: "fatal: unable to access 'https://example.test/': The requested URL returned error: 403",
+					Err:    errors.New("exit status 128"),
+				},
+			},
+			wantCategory: topology.FailureClassCredential,
+			wantSignal:   "transport:git-auth-failed",
 		},
 		{
 			name: "git-auth-failed-push-git",

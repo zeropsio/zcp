@@ -378,7 +378,7 @@ func buildSignalLibrary() []failureSignal {
 			id:         "transport:git-auth-failed",
 			phases:     []DeployFailurePhase{PhaseTransport},
 			strategies: []string{"git-push"},
-			logRegex:   regexp.MustCompile(`(?:Authentication failed|Permission denied \(publickey\)|fatal: could not read Username|terminal prompts disabled)`),
+			logRegex:   regexp.MustCompile(`(?:Authentication failed|Permission denied \(publickey\)|fatal: could not read Username|terminal prompts disabled|The requested URL returned error: 403\b)`),
 			requireLog: true,
 			build:      transportGitAuth,
 		},
