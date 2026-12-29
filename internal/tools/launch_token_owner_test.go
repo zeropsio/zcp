@@ -98,10 +98,8 @@ func TestLaunchStage_LTTokenkept_TheLastLaunchDeletesIt(t *testing.T) {
 				if err != nil || result.IsError {
 					t.Fatalf("%v, %+v, want the launch ended", err, result)
 				}
-				// A refused import holds no lock, so it leaves the shared token.
-				want := other.kept || end == "refused by Zerops"
-				if kept := stagedTokenValue(t, client, "svc-dev") != ""; kept != want {
-					t.Errorf("staged token kept = %t, want %t", kept, want)
+				if kept := stagedTokenValue(t, client, "svc-dev") != ""; kept != other.kept {
+					t.Errorf("staged token kept = %t, want %t", kept, other.kept)
 				}
 				if other.kept && end != "refused by Zerops" && !strings.Contains(getTextContent(t, result), "other-prod") {
 					t.Errorf("the answer does not name the launch that needs the token: %s", getTextContent(t, result))

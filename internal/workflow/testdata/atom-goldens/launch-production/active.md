@@ -21,9 +21,9 @@ When everything works end-to-end:
 === launch-pipeline-configure-dashboard ===
 ### Configure CD pipeline in Zerops dashboard
 
-The production runtime has no CD pipeline yet — and the pipeline is what delivers EVERY production build, including the FIRST one (the launched runtimes are empty until the first release tag). Configure it once via dashboard. (ZCP cannot do this through the launch-window key; see `plans/backlog/launch-pipeline-close-loop-oauth.md` for the Path A future.)
+At least one production runtime has no CD pipeline that a release tag starts — and the pipeline is what delivers EVERY production build, including the FIRST one (the launched runtimes are empty until the first release tag). Configure it once via dashboard. (ZCP cannot do this through the launch-window key; see `plans/backlog/launch-pipeline-close-loop-oauth.md` for the Path A future.)
 
-For each runtime listed in the `pipeline-not-configured-*` blockers:
+For each runtime listed in the `pipeline-not-configured-*` and `pipeline-not-ready-*` blockers (a `pipeline-not-ready-*` one has an integration already: change what the blocker names instead of adding another):
 
 1. Open the **deep-link** from the blocker (`https://app.zerops.io/service-stack/<svcID>/deploy`).
 2. Click **Connect to GitHub** (or GitLab). Authorize Zerops if asked — uses your existing org-level grant, no extra setup.
@@ -143,11 +143,12 @@ ZCP has created the production project and imported the services. The runtimes a
 
 1. **Set external secrets FIRST** — open the production project, navigate to each service that needs Stripe/OpenAI/SMTP/etc. values, and set them under Env Variables → Secret. ZCP listed the keys needed in the prior response. Do this before the first release so the application boots with real values.
 2. **Wire the production delivery** — per the `firstRelease.deliveryFamily`:
-   - **actions** — follow `prodCd.steps` in their order: they set this production's GitHub repo secret from the token this launch staged (no value is pasted) and say when to write `prodCd.workflowFile`. The names belong to this production alone: `prodCd.otherProductions` names the repository's others, and their files and secrets stay. When `prodCd` carries a `question`, ask the person that first and convey nothing before the answer.
+   - **actions** — follow `prodCd.steps` in their order: they set this production's GitHub repo secret from the token this launch staged (no value is pasted) and say when to write `prodCd.workflowFile`. The names belong to this production alone: `prodCd.otherProductions` names the repository's others, and their files and secrets stay. When `prodCd` carries a `question`, ask the person that first and convey nothing before the answer. Services built from another repository have a block of their own in `prodCd.otherRepositories`: wire each one in its own repository.
    - *Hardening (actions, recommend to the user):* a plain repo secret is effectively readable by ANY collaborator with write access — a workflow edit can exfiltrate it. Where the GitHub plan allows, move that secret to a `production` **environment** secret with required reviewers and pin the deploy job with `environment: production` (environments on private repos need Pro/Team; required reviewers on private repos need Enterprise; public repos get both on any plan).
-   - **webhook** — configure the dashboard TAG integration on each production runtime per the `pipeline-not-configured-*` blockers (deep-link + recommended values).
+   - **webhook** — configure the dashboard TAG integration on each production runtime per the `pipeline-not-configured-*` and `pipeline-not-ready-*` blockers (deep-link + recommended values).
    - **none** — ask the user which of the two to wire; never pick silently.
-3. **First release** — `zerops_workflow action="release" service="<source-runtime-hostname>"` (or `git tag v1.0.0 && git push --tags`, matching the tag regex, default `^v\d+\.\d+\.\d+$`). This is the FIRST production build — the pipeline builds your pushed HEAD and deploys it into the empty runtimes. (`service` is required — it is the source push hostname the firstRelease block names.)
+   - **mixed** — the repositories are delivered differently: follow `firstRelease.nextSteps`, which names the repository of each step.
+3. **First release** (one in each repository, when the launch has several) — `zerops_workflow action="release" service="<source-runtime-hostname>"` (or `git tag v1.0.0 && git push --tags`, matching the tag regex, default `^v\d+\.\d+\.\d+$`). This is the FIRST production build — the pipeline builds your pushed HEAD and deploys it into the empty runtimes. (`service` is required — it is the source push hostname the firstRelease block names.)
 4. **Watch it land** — `action="prod-ops"` shows the production services as the release deploys (the launch-window token is read from the staged secret; no launchKey re-send); build logs are in the GitHub Actions run (actions) or the prod project's dashboard (webhook).
 5. **Establish HTTP exposure (MANDATORY before smoke test)** — pick one:
    - **Custom domain (recommended for prod)** — Project → Public Access → HTTP Routing → Add Domain in the prod project's dashboard. The dashboard shows the DNS records to create (TXT verification + A/AAAA); add them at the registrar, click Verify. Domain attachment is operator-owned — ZCP does not touch production routing.
@@ -251,7 +252,7 @@ zerops_workflow action="start" workflow="launch-production"
 === launch-pipeline-configured ===
 ### Pipeline integration confirmed
 
-ZCP read each runtime's `external-repository-integration-status` and saw all configured. Ongoing CD is wired:
+ZCP read each runtime's `external-repository-integration-status` and found every one active, started by a tag, and reading the service's repository. Ongoing CD is wired:
 
 - Tag pushes matching the configured regex trigger Zerops builds automatically.
 - Push to deploy: `git tag v1.0.0 && git push --tags` (substituting your version).

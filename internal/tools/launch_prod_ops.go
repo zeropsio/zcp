@@ -132,7 +132,8 @@ func handleLaunchProdOps(
 
 	switch op {
 	case prodOpStatus:
-		return prodOpsStatus(ctx, admin, state, launchDeliveryFamily(stateDir, state), apiHost), nil, nil
+		dashboard, family := dashboardView(stateDir, state)
+		return prodOpsStatus(ctx, admin, dashboard, family, apiHost), nil, nil
 	case prodOpLogs:
 		return prodOpsLogs(ctx, admin, logFetcher, state, input), nil, nil
 	case prodOpEnvKeys:

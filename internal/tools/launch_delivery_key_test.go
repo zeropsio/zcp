@@ -209,7 +209,7 @@ func TestLaunchConfirm_LTRenewall_EveryDeliveryOfTheToken(t *testing.T) {
 
 // LT-REFUSEDKEY: a refused launch deletes its own token while another call
 // holds the service's tokens.
-// witness: internal/tools/launch_existing_refused.go | _, unstageErr := unstageLaunchToken(ctx, source, state) → unstageErr := error(nil)
+// witness: internal/tools/launch_existing_refused.go | _, unstageErr = unstageLaunchToken(ctx, source, state) → unstageErr = nil
 func TestLaunchStage_LTRefusedkey_GoesWithoutTheHostsLock(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
@@ -264,7 +264,7 @@ func TestLaunchPipeline_LTLookupagain_ADeniedReadIsReadAgain(t *testing.T) {
 		t.Errorf("a pipeline nobody could read is explained as %s", atom)
 	}
 	captureAdminFactory(t, platform.NewMockProjectAdminClient().WithServices([]platform.ServiceStack{{ID: "svc-earlier", Name: "app"}}).
-		WithIntegrationStatus("svc-earlier", platform.IntegrationStatus{State: platform.IntegrationConfigured}))
+		WithIntegrationStatus("svc-earlier", platform.IntegrationStatus{State: platform.IntegrationConfigured, EventType: platform.IntegrationEventTag, IsActive: true}))
 	newProject := againWith("earlier-prod", "own-token")
 	given := newProject
 	given.LaunchKey, given.ExistingProjectID, given.ExistingProdToken = "", "earlier-pid", "own-token"
@@ -285,7 +285,7 @@ func TestLaunchPipeline_LTLookupagain_ADeniedReadIsReadAgain(t *testing.T) {
 
 // LT-NOBODYSKEY: a token an older zcp staged may be any launch's, so no
 // delivery takes it.
-// witness: internal/tools/workflow_launch_production.go | ghSecretSetFromStagedSecret(tokenHost, pipeline.SecretName, key, → ghSecretSetFromStagedSecret(tokenHost, pipeline.SecretName, ops.LaunchTokenEnvKey,
+// witness: internal/tools/workflow_build_integration.go | stagedOn := ops.LaunchTokenKey(launch.LaunchID), → stagedOn := ops.LaunchTokenEnvKey,
 func TestLaunchStage_LTNobodyskey_IsNeverConveyed(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
@@ -355,7 +355,7 @@ func TestLaunchDelivery_LTMovedrepo_ThePersonSaysWhichDelivers(t *testing.T) {
 			if block["secret"] != nil || !strings.Contains(question, "acme/earlier") {
 				t.Errorf("want the person asked and no token conveyed: %v", block)
 			}
-			release := composeFirstReleaseBlock(topology.BuildIntegrationActions, state, movedDelivery(stateDir, state))
+			release := composeFirstReleaseBlock(stateDir, state)
 			if steps := strings.Join(release.NextSteps, " "); steps != question+" Release nothing before that." {
 				t.Errorf("the first release does not wait for the answer: %s", steps)
 			}
@@ -378,7 +378,7 @@ func TestLaunchDelivery_LTMovedrepo_ThePersonSaysWhichDelivers(t *testing.T) {
 }
 
 // LT-OWNNAMES: the project is part of a delivery's names.
-// witness: internal/tools/launch_prod_pipeline.go | generateLaunchID(state.LaunchID, state.TargetProjectID)[:8] → generateLaunchID(state.LaunchID, "")[:8]
+// witness: internal/tools/launch_prod_pipeline.go | target = append(target, state.TargetProjectID) → target = append(target, "")
 func TestLaunchDelivery_LTOwnnames_AlsoUnderTheSameName(t *testing.T) {
 	t.Parallel()
 	first, second := &launchState{LaunchID: "3f2a9c1e00000000"}, &launchState{LaunchID: "3f2a9c1e00000000"}

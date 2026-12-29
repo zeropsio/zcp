@@ -155,17 +155,24 @@ func (s *launchState) mayHaveStaged() bool {
 	return s.tokenHost() != "" && s.Status != topology.LaunchStatusReadyToLaunch
 }
 
-// clearEarlierToken deletes the token an earlier attempt staged on another
-// service than host, before the record that names that service is replaced.
-func clearEarlierToken(ctx context.Context, client platform.Client, corpus []workflow.KnowledgeAtom, earlier *launchState, host string) *mcp.CallToolResult {
+// clearEarlierToken ends an earlier attempt's use of the tokens staged on
+// another service than host, before the record that names that service is
+// replaced. release frees that service's tokens; it is called once the new
+// record is written, and may be called more than once.
+func clearEarlierToken(ctx context.Context, client platform.Client, stateDir string, corpus []workflow.KnowledgeAtom, earlier *launchState, host string) (release func(), refusal *mcp.CallToolResult) {
 	if !earlier.mayHaveStaged() || earlier.tokenHost() == host {
-		return nil
+		return func() {}, nil
 	}
-	if _, err := unstageLaunchToken(ctx, client, earlier); err != nil {
-		return launchFailedResponse(corpus, topology.BlockerCategoryOther, "launch-token-stage-failed",
+	release, busy := takeStagedToken(stateDir, earlier.SourceProjectID, earlier.tokenHost())
+	if busy != nil {
+		return nil, busy
+	}
+	if _, err := endStagedToken(ctx, client, stateDir, earlier); err != nil {
+		release()
+		return nil, launchFailedResponse(corpus, topology.BlockerCategoryOther, "launch-token-stage-failed",
 			fmt.Sprintf("An earlier attempt of this launch may have left its token on %q, and it could not be deleted there: %v. Nothing was launched; re-call once that service can be reached.", earlier.tokenHost(), err))
 	}
-	return nil
+	return release, nil
 }
 
 // endStagedToken ends state's use of the staged tokens: it deletes the

@@ -24,6 +24,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -279,9 +280,11 @@ func launchTokenLifecycleBlock(state *launchState, stateDir string) map[string]a
 // value must not enter the conversation, so the user pastes it into the
 // command in their OWN terminal (gh auth already present there).
 func launchSecretRefreshCommand(stateDir string, state *launchState) string {
-	meta := actionsMeta(stateDir, state)
-	if meta == nil {
-		return ""
+	var commands []string
+	for _, part := range launchParts(stateDir, state) {
+		if part.family() == topology.BuildIntegrationActions {
+			commands = append(commands, part.delivery().renewCommand())
+		}
 	}
-	return deliveryOf(meta, state).renewCommand()
+	return strings.Join(commands, "\n")
 }

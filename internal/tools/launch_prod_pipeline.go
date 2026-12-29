@@ -3,6 +3,7 @@ package tools
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/ops"
@@ -20,9 +21,16 @@ type prodPipeline struct {
 }
 
 // deliveryID tells one production's delivery from every other of its
-// repository, also from one launched under the same name into another project.
+// repository: also from one launched under the same name into another project,
+// or into the same project with other services.
 func deliveryID(state *launchState) string {
-	return generateLaunchID(state.LaunchID, state.TargetProjectID)[:8]
+	target := make([]string, 0, 1+len(state.ImportedServices))
+	target = append(target, state.TargetProjectID)
+	for _, svc := range state.ImportedServices {
+		target = append(target, svc.ID)
+	}
+	slices.Sort(target[1:])
+	return generateLaunchID(state.LaunchID, strings.Join(target, "::"))[:8]
 }
 
 // ownProdPipeline is the names of state's production, known once its project
@@ -41,6 +49,13 @@ func ownProdPipeline(state *launchState) prodPipeline {
 // its delivery takes in the repository.
 func (s *launchState) takeProject(projectID string) {
 	s.TargetProjectID = projectID
+	s.takeServices(s.ImportedServices)
+}
+
+// takeServices records what the launch imported into its production project.
+// The delivery is named after it too.
+func (s *launchState) takeServices(services []importedServiceEntry) {
+	s.ImportedServices = services
 	pipeline := ownProdPipeline(s)
 	s.ProdPipeline = &pipeline
 }
@@ -115,6 +130,8 @@ type prodDelivery struct {
 	known bool
 	// deploysTo is what the production's workflow deploys to.
 	deploysTo string
+	// foreign are the launch's services that another repository delivers.
+	foreign []string
 }
 
 func deliveryOf(meta *workflow.ServiceMeta, state *launchState) prodDelivery {
@@ -144,8 +161,12 @@ func (d prodDelivery) find() string {
 	if d.known {
 		return ""
 	}
-	return fmt.Sprintf("First read every file in .github/workflows on the repository's release branch: an older zcp may have wired this production already, and zcp does not know under which names. If one deploys to %s, keep it, write no second one, and use the secret name it reads instead of %s. Only if none does, use %s and the secret %s. Leave a workflow that deploys to anything else, and its secret, alone. ",
-		d.deploysTo, d.names.SecretName, d.names.WorkflowPath, d.names.SecretName)
+	foreign := ""
+	if len(d.foreign) > 0 {
+		foreign = " But remove from it every step that deploys to service id " + strings.Join(d.foreign, " or ") + ": the code of that service is in another repository, which delivers it."
+	}
+	return fmt.Sprintf("First read every file in .github/workflows on the repository's release branch: an older zcp may have wired this production already, and zcp does not know under which names. If one deploys to %s, keep it, write no second one, and use the secret name it reads instead of %s.%s Only if none does, use %s and the secret %s. Leave a workflow that deploys to anything else, and its secret, alone. ",
+		d.deploysTo, d.names.SecretName, foreign, d.names.WorkflowPath, d.names.SecretName)
 }
 
 // writeOnly is the condition on writing the production's workflow file.
@@ -175,28 +196,6 @@ func (d prodDelivery) renewCommand() string {
 		where += "; <secret name> is the one read by the workflow in .github/workflows that deploys to " + d.deploysTo
 	}
 	return fmt.Sprintf("gh secret set %s -b \"<the regenerated token value>\" -R %s  # user-run in their own terminal — the value must not enter this conversation; if this secret was moved into the repository's production environment, add --env production%s", name, repo, where)
-}
-
-// actionsMeta is the pair of a launch it delivers through GitHub Actions, nil
-// for any other.
-func actionsMeta(stateDir string, state *launchState) *workflow.ServiceMeta {
-	if stateDir == "" || state == nil || state.TargetServiceHostname == "" {
-		return nil
-	}
-	meta, err := workflow.FindServiceMeta(stateDir, state.TargetServiceHostname)
-	if err != nil || meta == nil || meta.BuildIntegration != topology.BuildIntegrationActions {
-		return nil
-	}
-	return meta
-}
-
-// movedDelivery is the question of a moved production, "" for any other.
-func movedDelivery(stateDir string, state *launchState) string {
-	meta := actionsMeta(stateDir, state)
-	if meta == nil {
-		return ""
-	}
-	return deliveryOf(meta, state).moved(state)
 }
 
 // regenerateWarning goes with every advice to regenerate a token: nothing
@@ -229,7 +228,7 @@ func besideNote(stateDir string, state *launchState) string {
 	others, _, _ := otherLaunches(stateDir, state.LaunchID)
 	var names []string
 	for _, other := range others {
-		if repository != "" && other.hasProduction() && launchRepository(stateDir, other) == repository {
+		if repository != "" && other.hasProduction() && slices.ContainsFunc(launchParts(stateDir, other), func(p launchPart) bool { return launchRepository(stateDir, p.state) == repository }) {
 			names = append(names, fmt.Sprintf("%q", other.TargetProjectName))
 		}
 	}
@@ -251,6 +250,9 @@ func restageWords(state *launchState) string {
 func finishProdCDBlock(stateDir string, state *launchState, delivery prodDelivery, block map[string]any) map[string]any {
 	if note := besideNote(stateDir, state); note != "" {
 		block["otherProductions"] = note
+	}
+	if state.TargetClientID != "" {
+		block["earlierWorkflows"] = "This project was given to the launch, so an earlier launch may have a zerops-prod-*.yml of its own for other services of it. Leave that file and its secret alone while a service it deploys to exists. Delete both only once every service it deploys to is gone."
 	}
 	if state.WindowClosedAt.IsZero() {
 		return block

@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -127,6 +128,8 @@ type pipelineCheckInputs struct {
 	// source is `appdev`, so matching on the source hostname silently
 	// probed nothing and reported "configured" (LAUNCH-1).
 	Runtimes []launchRuntimeProd
+	// StateDir holds the pairs, whose repository may have moved since.
+	StateDir string
 }
 
 // executeLaunchPipelineCheck reads pipeline-integration status for each
@@ -194,7 +197,6 @@ func executeLaunchPipelineCheck(
 			continue
 		}
 		if status.State == platform.IntegrationConfigured {
-			entry.Configured = true
 			entry.CurrentConfig = &pipelineConfigCurrent{
 				Provider:           string(status.Provider),
 				RepositoryFullName: status.RepositoryFullName,
@@ -204,13 +206,64 @@ func executeLaunchPipelineCheck(
 				ZeropsYamlSetup:    status.ZeropsYamlSetup,
 				IsActive:           status.IsActive,
 			}
-			// Configured — drop recommendation; current truth is the
-			// authority and the agent doesn't need to nag the user.
-			entry.Recommendation = nil
 		}
 		state.PipelineConfigurations[rt.ProdHostname] = entry
 	}
+	settlePipelines(inputs.StateDir, state)
 	state.PipelineCheckedAt = time.Now().UTC()
+}
+
+// settlePipelines decides which integrations deliver: those a release tag of
+// the service's repository starts. It judges a record it reads as it does a
+// fresh answer, because an older zcp took any integration for a delivery.
+func settlePipelines(stateDir string, state *launchState) {
+	for host, entry := range state.PipelineConfigurations {
+		current := entry.CurrentConfig
+		if current == nil {
+			continue
+		}
+		runtime := launchRuntimeProd{ProdHostname: host}
+		if i := slices.IndexFunc(state.RuntimeProds, func(rt launchRuntimeProd) bool { return rt.ProdHostname == host }); i >= 0 {
+			runtime = state.RuntimeProds[i]
+		}
+		entry.Configured = current.IsActive && strings.EqualFold(current.EventType, defaultPipelineEventType) &&
+			(sameRepositoryName(current, runtime.RepoURL) || pushesThere(stateDir, state, host, current))
+		if entry.Configured {
+			entry.Recommendation = nil
+		} else if entry.Recommendation == nil {
+			entry.Recommendation = pipelineRecommendation(runtime.RepoURL, "", runtime.SetupName)
+		}
+		state.PipelineConfigurations[host] = entry
+	}
+}
+
+// sameRepositoryName reports whether the integration reads the repository at
+// remote. One that is not known is not held against it.
+func sameRepositoryName(current *pipelineConfigCurrent, remote string) bool {
+	return current.RepositoryFullName == "" || remote == "" || strings.EqualFold(current.RepositoryFullName, deriveRepositoryFullName(remote))
+}
+
+// pushesThere reports whether the pair of host pushes to the repository the
+// integration reads, as one does that moved with its integration.
+func pushesThere(stateDir string, state *launchState, host string, current *pipelineConfigCurrent) bool {
+	return slices.ContainsFunc(launchParts(stateDir, state), func(p launchPart) bool {
+		return p.meta != nil && p.meta.RemoteURL != "" && slices.Contains(p.hosts(), host) && sameRepositoryName(current, p.meta.RemoteURL)
+	})
+}
+
+// notReady says why no release tag starts the integration the runtime has.
+func (e pipelineConfigEntry) notReady() string {
+	var why []string
+	if !e.CurrentConfig.IsActive {
+		why = append(why, "it is inactive")
+	}
+	if !strings.EqualFold(e.CurrentConfig.EventType, defaultPipelineEventType) {
+		why = append(why, strings.TrimSpace("it builds on "+strings.ToLower(e.CurrentConfig.EventType)+" "+e.CurrentConfig.BranchName))
+	}
+	if e.Recommendation != nil && !strings.EqualFold(e.CurrentConfig.RepositoryFullName, e.Recommendation.RepositoryFullName) {
+		why = append(why, "it reads "+e.CurrentConfig.RepositoryFullName+", and the service's code is in "+e.Recommendation.RepositoryFullName)
+	}
+	return cmp.Or(strings.Join(why, "; "), "it reads "+e.CurrentConfig.RepositoryFullName+", which is not the service's repository")
 }
 
 // runtimeProdsFromBundleInputs derives the persisted prod-runtime list
@@ -296,11 +349,19 @@ func pipelineBlockers(state *launchState, family topology.BuildIntegration) []to
 		}
 		id := "pipeline-not-configured-" + hostname
 		msg := fmt.Sprintf("Runtime %q has no CD pipeline integration. Configure in Zerops dashboard.", hostname)
+		if entry.CurrentConfig != nil {
+			id = "pipeline-not-ready-" + hostname
+			msg = fmt.Sprintf("Runtime %q has a CD pipeline integration that no release tag starts: %s. Change it in the Zerops dashboard.", hostname, entry.notReady())
+		}
 		if entry.SkipReason != "" {
 			id = "pipeline-unread-" + hostname
 			msg = fmt.Sprintf("Whether runtime %q has a CD pipeline integration could not be read (%s). Call the launch again to read it again, or look in the Zerops dashboard, before you configure one.", hostname, entry.SkipReason)
 		}
-		msg += " The launch call reads it with this launch's token: when nothing changes after a call, zcp cannot read the staged one, so give it as launchKey."
+		if state.WindowClosedAt.IsZero() {
+			msg += " The launch call reads it with this launch's token: when nothing changes after a call, zcp cannot read the staged one, so give it as launchKey."
+		} else {
+			msg += " The launch is closed and has no staged token, so a launch call reads it only when given launchKey."
+		}
 		if entry.DeepLink != "" {
 			msg += " Deep-link: " + entry.DeepLink
 		}

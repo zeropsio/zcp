@@ -301,9 +301,11 @@ func resolveDelegatedLaunchToken(
 	}
 
 	// zcp cannot read a token it finds masked, so the new one replaces it.
-	if refusal := clearEarlierToken(ctx, client, corpus, existing, host); refusal != nil {
+	releaseEarlier, refusal := clearEarlierToken(ctx, client, stateDir, corpus, existing, host)
+	if refusal != nil {
 		return "", "", refusal
 	}
+	defer releaseEarlier()
 
 	mintedName = delegatedTokenName(input.ProductionProjectName)
 

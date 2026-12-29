@@ -90,9 +90,9 @@ func launchAnswer(t *testing.T, stateDir string, input WorkflowInput) launchProd
 
 // LT-OWNDELIVERY: every production takes a workflow file and a secret of its
 // own, and its answer names the repository's other productions.
-// witness: internal/tools/launch_prod_pipeline.go | && launchRepository(stateDir, other) == repository →
+// witness: internal/tools/launch_prod_pipeline.go | return launchRepository(stateDir, p.state) == repository → return p.state != nil
 // witness: internal/tools/launch_prod_pipeline.go | return strings.ToLower(ownerRepoOf(remote)) → return ownerRepoOf(remote)
-// witness: internal/tools/launch_prod_pipeline.go | s.CreateSent && s.Status != topology.LaunchStatusFailed → s.CreateSent
+// witness: internal/tools/launch_prod_pipeline.go | s.Status != topology.LaunchStatusFailed → s.Status != topology.LaunchStatusFailed+"-"
 func TestLaunchDelivery_LTOwndelivery_ASecondProductionLeavesTheFirst(t *testing.T) {
 	// non-parallel: the launches swap the package's client factories.
 	unchanged := func(*launchState) {}

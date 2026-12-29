@@ -249,10 +249,10 @@ func TestLaunchExisting_LTLeftout_TheLaunchedRuntimeHoldsTheToken(t *testing.T) 
 }
 
 // LT-ONEPLACE: a launch called again leaves its token in one service.
-// witness: internal/tools/workflow_launch_production.go | clearEarlierToken(ctx, client, corpus, existing, stagedOn) → clearEarlierToken(ctx, client, corpus, nil, stagedOn)
-// witness: internal/tools/launch_delegation.go | clearEarlierToken(ctx, client, corpus, existing, host) → clearEarlierToken(ctx, client, corpus, nil, host)
+// witness: internal/tools/workflow_launch_production.go | clearEarlierToken(ctx, client, stateDir, corpus, existing, stagedOn) → clearEarlierToken(ctx, client, stateDir, corpus, nil, stagedOn)
+// witness: internal/tools/launch_delegation.go | clearEarlierToken(ctx, client, stateDir, corpus, existing, host) → clearEarlierToken(ctx, client, stateDir, corpus, nil, host)
 // witness: internal/tools/launch_delegation.go | 		stagedOn = existing.tokenHost() → 		_ = existing.tokenHost()
-// witness: internal/tools/launch_existing.go | clearEarlierToken(ctx, sourceClient, corpus, existing, stageHost) → clearEarlierToken(ctx, sourceClient, corpus, nil, stageHost)
+// witness: internal/tools/launch_existing.go | clearEarlierToken(ctx, sourceClient, stateDir, corpus, existing, stageHost) → clearEarlierToken(ctx, sourceClient, stateDir, corpus, nil, stageHost)
 // witness: internal/tools/launch_promotables.go | launchRuntimeHost(r) == existing.TargetServiceHostname → false
 func TestLaunchStage_LTOneplace_ARetryLeavesNoSecondToken(t *testing.T) {
 	// non-parallel: the launches swap the package's client factories.

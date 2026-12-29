@@ -770,6 +770,7 @@ func executeLaunchPipelineResume(
 		SkipPipelineSetup: input.SkipPipelineSetup.Bool(),
 		TagRegexOverride:  input.PipelineTagRegex,
 		Runtimes:          pipelineRuntimesForState(stateDir, input, state),
+		StateDir:          stateDir,
 	}
 	executeLaunchPipelineCheck(ctx, admin, state, checkInputs)
 	_ = writeLaunchState(stateDir, state)
@@ -807,6 +808,7 @@ func executeLaunchFollowResume(
 		SkipPipelineSetup: input.SkipPipelineSetup.Bool(),
 		TagRegexOverride:  input.PipelineTagRegex,
 		Runtimes:          pipelineRuntimesForState(stateDir, input, state),
+		StateDir:          stateDir,
 	})
 	_ = writeLaunchState(stateDir, state)
 	_ = appendAuditLog(stateDir, launchAuditEntry{
@@ -1059,10 +1061,14 @@ func executeLaunchMutation(
 	// promoted runtime's push hostname + gate-validated RepoURL for
 	// forensic correlation; multi-runtime SourceRepoURL is captured in
 	// SourceSnapshot via the composer's digest.
+	releaseEarlier := func() {}
 	if mintedName == "" { // a mint cleared it before it was sent
-		if refusal := clearEarlierToken(ctx, client, corpus, existing, stagedOn); refusal != nil {
+		release, refusal := clearEarlierToken(ctx, client, stateDir, corpus, existing, stagedOn)
+		if refusal != nil {
 			return refusal, nil, nil
 		}
+		defer release()
+		releaseEarlier = release
 	}
 	primaryRepoURL := ""
 	if len(gateResult.Checks) > 0 && gateResult.Checks[0] != nil {
@@ -1096,6 +1102,7 @@ func executeLaunchMutation(
 		if err := writeLaunchState(stateDir, state); err != nil {
 			return unrecordedLaunch(corpus, stateDir, state, "staging its token", "Nothing was changed", err), nil, nil
 		}
+		releaseEarlier()
 	}
 
 	// Stage the launch token as the single working copy BEFORE the
@@ -1212,7 +1219,7 @@ func executeLaunchMutation(
 	// managed deps, grant-role/state-write fallbacks) so the launched and
 	// resume responses surface them instead of dropping them.
 	state.Warnings = launchBundle.Warnings
-	state.ImportedServices = make([]importedServiceEntry, 0, len(result.ServiceStacks))
+	imported := make([]importedServiceEntry, 0, len(result.ServiceStacks))
 	for _, s := range result.ServiceStacks {
 		entry := importedServiceEntry{
 			ID:   s.ID,
@@ -1221,8 +1228,9 @@ func executeLaunchMutation(
 		for _, p := range s.Processes {
 			entry.ProcessIDs = append(entry.ProcessIDs, p.ID)
 		}
-		state.ImportedServices = append(state.ImportedServices, entry)
+		imported = append(imported, entry)
 	}
+	state.takeServices(imported)
 	_ = writeLaunchState(stateDir, state) // pre-finalize snapshot for resume
 
 	// Shared post-import tail: poll → pipeline check. Same helper the existing-project path uses (LAUNCH-2 parity).
@@ -1230,6 +1238,7 @@ func executeLaunchMutation(
 		SkipPipelineSetup: input.SkipPipelineSetup.Bool(),
 		TagRegexOverride:  input.PipelineTagRegex,
 		Runtimes:          state.RuntimeProds,
+		StateDir:          stateDir,
 	})
 	_ = writeLaunchState(stateDir, state)
 
@@ -2324,25 +2333,25 @@ func launchFailedResponse(corpus []workflow.KnowledgeAtom, category topology.Blo
 // and the firstRelease truth block (pipeline-first: runtimes are ACTIVE
 // with empty containers until the first release).
 func launchLaunchedResponse(corpus []workflow.KnowledgeAtom, state *launchState, stateDir string) *mcp.CallToolResult {
-	family := launchDeliveryFamily(stateDir, state)
+	dashboard, family := dashboardView(stateDir, state)
 	// Concatenate the mandatory delete-key atom + post-checklist for the
 	// composite "what you do next" surface. Append the pipeline atom
 	// when applicable (configured / configure-dashboard / skipped).
 	deleteAtom := atomBody(corpus, "launch-delete-key")
 	checklistAtom := atomBody(corpus, "launch-post-checklist")
-	pipelineAtomID := pickPipelineAtomID(state, family)
+	pipelineAtomID := pickPipelineAtomID(dashboard, family)
 	pipelineAtom := atomBody(corpus, pipelineAtomID)
+	if !state.WindowClosedAt.IsZero() {
+		deleteAtom, checklistAtom, pipelineAtom = closedGuidance(stateDir, state), "", ""
+	}
 	guidance := deleteAtom
 	// J5: the delete-key step and the keep-the-key pipeline resume used
 	// to contradict each other in one payload. The key-deletion atom
 	// stays mandatory (P-LP-4), but with delivery wiring pending the
 	// response leads with the explicit ordering: wire delivery + ship the
 	// first release first, THEN revoke.
-	switch {
-	case family == topology.BuildIntegrationActions:
-		guidance = "ORDER OF OPERATIONS: production is EMPTY until the first release — wire the actions track (prodCd block: staged-secret conveyance + workflow file), push the first release tag, and watch it reach the production runtimes (prod-ops) BEFORE closing the launch window. The confirm-production step below applies AFTER production is verified working.\n\n" + guidance
-	case pendingPipelineConfigurations(state):
-		guidance = "ORDER OF OPERATIONS: production is EMPTY until the first release — configure the pipeline (or explicitly skip it), push the first release tag, and watch it reach the production runtimes (prod-ops) BEFORE closing the launch window. The confirm-production step below applies AFTER production is verified working.\n\n" + guidance
+	if state.WindowClosedAt.IsZero() {
+		guidance = orderOfOperations(stateDir, state) + guidance
 	}
 	if pipelineAtom != "" {
 		if guidance != "" {
@@ -2365,34 +2374,17 @@ func launchLaunchedResponse(corpus []workflow.KnowledgeAtom, state *launchState,
 		Status:              topology.LaunchStatusLaunched,
 		Phase:               workflow.PhaseLaunchProductionActive,
 		Guidance:            guidance,
-		Blockers:            pipelineBlockers(state, family),
+		Blockers:            pipelineBlockers(dashboard, family),
 		ProductionProjectID: state.TargetProjectID,
 		Warnings:            state.Warnings,
-		PipelineSummary:     pipelineSummaryFrom(state),
+		PipelineSummary:     pipelineSummaryFrom(stateDir, state),
 		ImportedServices:    state.ImportedServices,
 		ProdCD:              prodCDActionsBlock(stateDir, state),
-		FirstRelease:        composeFirstReleaseBlock(family, state, movedDelivery(stateDir, state)),
+		FirstRelease:        composeFirstReleaseBlock(stateDir, state),
 		Inputs: &launchInputsEcho{
 			ProductionProjectName: state.TargetProjectName,
 		},
 	})
-}
-
-// launchDeliveryFamily resolves the production delivery family from the
-// source pair's declared BuildIntegration — the SINGLE owner of that
-// read on the launched surface (prodCD block, pipeline atom pick,
-// pipeline blockers, and the firstRelease block all key on it).
-// Multi-runtime launches use the target service's pair (the same
-// simplification prodCDActionsBlock always had). Empty/unknown → none.
-func launchDeliveryFamily(stateDir string, state *launchState) topology.BuildIntegration {
-	if stateDir == "" || state == nil || state.TargetServiceHostname == "" {
-		return topology.BuildIntegrationNone
-	}
-	meta, err := workflow.FindServiceMeta(stateDir, state.TargetServiceHostname)
-	if err != nil || meta == nil || meta.BuildIntegration == "" {
-		return topology.BuildIntegrationNone
-	}
-	return meta.BuildIntegration
 }
 
 // launchFirstReleaseBlock is the structured pipeline-first truth on every
@@ -2401,49 +2393,37 @@ func launchDeliveryFamily(stateDir string, state *launchState) topology.BuildInt
 // FIRST RELEASE through the production pipeline.
 type launchFirstReleaseBlock struct {
 	Truth          string   `json:"truth"`
-	DeliveryFamily string   `json:"deliveryFamily"` // actions | webhook | none
+	DeliveryFamily string   `json:"deliveryFamily"` // actions | webhook | none | mixed
 	NextSteps      []string `json:"nextSteps"`
 	Watch          string   `json:"watch"`
 }
 
-// composeFirstReleaseBlock renders the per-family first-release steps.
-// none family NEVER picks silently — the choice belongs to the user.
-//
-// moved is movedDelivery's words: nothing is wired or released before the
-// person answers them.
-func composeFirstReleaseBlock(family topology.BuildIntegration, state *launchState, moved string) *launchFirstReleaseBlock {
-	if state == nil {
+// composeFirstReleaseBlock says how the first build reaches production, by
+// repository, nil once the launch window is closed. An undeclared family is
+// NEVER picked silently — the choice belongs to the user.
+func composeFirstReleaseBlock(stateDir string, state *launchState) *launchFirstReleaseBlock {
+	if state == nil || !state.WindowClosedAt.IsZero() {
 		return nil
 	}
+	parts := launchParts(stateDir, state)
 	block := &launchFirstReleaseBlock{
 		Truth:          "Production runtimes are ACTIVE with EMPTY containers (startWithoutCode) — the application is NOT running yet. The FIRST production build arrives through the production pipeline when the first release tag is pushed.",
-		DeliveryFamily: string(family),
+		DeliveryFamily: string(parts[0].family()),
 		Watch:          "Watch via prod-ops (action=\"prod-ops\") — the launch-window token is read from the staged " + ops.LaunchTokenKey(state.LaunchID) + " secret, no launchKey re-send needed. Verify HTTP exposure afterwards, then close the launch window per the post-launch checklist.",
 	}
-	releaseStep := "Release: zerops_workflow action=\"release\" service=\"" + state.TargetServiceHostname + "\" — tags + pushes; the pipeline builds production."
-	if moved != "" {
-		block.NextSteps = []string{moved + " Release nothing before that."}
+	if len(parts) == 1 {
+		block.NextSteps = parts[0].firstReleaseSteps()
 		return block
 	}
-	switch family {
-	case topology.BuildIntegrationActions:
-		block.NextSteps = []string{
-			"Wire the actions track NOW — follow prodCd.steps in their order: secret.command conveys the staged " + ops.LaunchTokenKey(state.LaunchID) + " secret to the GitHub repo secret (no value is pasted), and the workflow file is committed and pushed.",
-			releaseStep,
+	for _, part := range parts {
+		if part.family() != parts[0].family() {
+			block.DeliveryFamily = "mixed"
 		}
-	case topology.BuildIntegrationWebhook:
-		block.NextSteps = []string{
-			"Configure the dashboard TAG integration on each production runtime (see blockers: deep-link + recommended repositoryFullName/eventType/tagRegex).",
-			releaseStep,
-		}
-	case topology.BuildIntegrationNone:
-		fallthrough
-	default:
-		block.NextSteps = []string{
-			"No delivery family is declared (the build-integration recommendation was skipped) — ASK THE USER which production delivery to wire: GitHub Actions (agent-drivable: repo secret + tag-triggered workflow file) or the dashboard TAG integration (GUI, no repo secret). Then wire it and release.",
-			releaseStep,
+		for _, step := range part.firstReleaseSteps() {
+			block.NextSteps = append(block.NextSteps, "For "+part.name()+": "+step)
 		}
 	}
+	block.NextSteps = append(block.NextSteps, "Each repository is released by a tag of its own, and none waits for another.")
 	return block
 }
 
@@ -2456,16 +2436,39 @@ func composeFirstReleaseBlock(family topology.BuildIntegration, state *launchSta
 // (Path B, P-LP-7 untouched) — the block names both, recommending the
 // track that matches the declared integration. Nil when the source pair
 // declared webhook/none (the pipeline atoms own that story).
+//
+// Each repository has a block of its own: the first is the answer's, the rest
+// are in its otherRepositories.
 func prodCDActionsBlock(stateDir string, state *launchState) map[string]any {
-	meta := actionsMeta(stateDir, state)
-	if meta == nil {
+	var blocks []map[string]any
+	for _, part := range launchParts(stateDir, state) {
+		block := partProdCDActionsBlock(stateDir, part)
+		if block == nil {
+			continue
+		}
+		if part.several {
+			block["repository"] = part.name()
+		}
+		blocks = append(blocks, block)
+	}
+	if len(blocks) == 0 {
 		return nil
 	}
+	if len(blocks) > 1 {
+		blocks[0]["otherRepositories"] = blocks[1:]
+	}
+	return blocks[0]
+}
+
+// partProdCDActionsBlock is the block of one repository, nil when GitHub
+// Actions does not deliver it.
+func partProdCDActionsBlock(stateDir string, part launchPart) map[string]any {
+	meta, state := part.meta, part.state
 	jobs := prodJobs(state)
-	if len(jobs) == 0 {
+	if part.family() != topology.BuildIntegrationActions || len(jobs) == 0 {
 		return nil
 	}
-	delivery := deliveryOf(meta, state)
+	delivery := part.delivery()
 	if moved := delivery.moved(state); moved != "" {
 		return map[string]any{"track": "actions-tag", "question": moved}
 	}
@@ -2507,13 +2510,16 @@ jobs:
 	// over ssh: its launch token is staged on zcp's own service, and GH_TOKEN
 	// is the PAT the person gives (docs/spec-workflows.md §10 P-LP-21).
 	if meta.DevIsPool() {
-		return poolPartProdCDActionsBlock(stateDir, meta, state, delivery, workflowYAML, ownerRepo)
+		return poolPartProdCDActionsBlock(stateDir, part, delivery, workflowYAML, ownerRepo)
 	}
 	key := ops.LaunchTokenKey(state.LaunchID)
-	tokenHost := meta.Hostname
-	secretCmd := ghSecretSetFromStagedSecret(tokenHost, pipeline.SecretName, key, ownerRepo, restageWords(state))
-	stagedOn := "the source push service"
-	conveyed := "both values are read over ssh, so neither re-enters the conversation."
+	tokenHost := stagedTokenPlace(part.launch)
+	secretCmd := ghSecretSetFromStagedToken(part.launch, meta.Hostname, pipeline.SecretName, ownerRepo)
+	stagedOn := tokenHost
+	if tokenHost == meta.Hostname {
+		stagedOn = "the source push service"
+	}
+	conveyed := "both values are read by the command itself, so neither re-enters the conversation."
 	firstStep := "Run secret.command"
 	restage := restageWords(state) + ", or re-run git-push-setup when GIT_TOKEN is the empty one,"
 	patScope := "Pushing this workflow file + running secret.command needs the GIT_TOKEN configured at git-push-setup to be " + ghPATScopeRecommendation(ownerRepo, true) + " If git-push-setup ran with a Contents-only token, the .github/workflows/ push 403s on the missing Workflows scope — re-run git-push-setup with a re-scoped PAT first."
@@ -2521,8 +2527,7 @@ jobs:
 		// On a laptop the meta is named after the project, which is no
 		// service: the token is staged on the linked stage, and zcp holds no
 		// GitHub token to read.
-		tokenHost = state.tokenHost()
-		secretCmd = ghSecretSetFromStagedSecretWithPAT(tokenHost, pipeline.SecretName, key, ownerRepo, restageWords(state))
+		secretCmd = ghSecretSetFromStagedToken(part.launch, "", pipeline.SecretName, ownerRepo)
 		stagedOn = "the linked service " + tokenHost
 		conveyed = "the token is read over ssh, so it never re-enters the conversation. GH_TOKEN is the PAT the user provides (`Secrets: Read and write` on " + ownerRepo + "), because zcp on a laptop holds no GitHub token."
 		firstStep = "Collect the PAT from the user, put it in secret.command in place of the placeholder, and run it"
@@ -2564,7 +2569,8 @@ jobs:
 // tracked branch as every change does (commitVia) — never through a lease of
 // that branch, which no acquire takes — and the release tags the origin's tip
 // that holds it.
-func poolPartProdCDActionsBlock(stateDir string, meta *workflow.ServiceMeta, state *launchState, delivery prodDelivery, workflowYAML, ownerRepo string) map[string]any {
+func poolPartProdCDActionsBlock(stateDir string, part launchPart, delivery prodDelivery, workflowYAML, ownerRepo string) map[string]any {
+	meta, state := part.meta, part.state
 	pipeline := delivery.names
 	stage := state.TargetServiceHostname
 	if stage == "" || stage == meta.Hostname {
@@ -2572,17 +2578,15 @@ func poolPartProdCDActionsBlock(stateDir string, meta *workflow.ServiceMeta, sta
 	}
 	workflowPath := pipeline.WorkflowPath
 	branch := trackedRefOrDefault(meta)
-	stagedWhere := "on the stage " + stage + ". The command below conveys it into the " + pipeline.SecretName + " repo secret, read over ssh from the stage,"
-	readFrom := "from " + stage
-	emptyOn := stage
+	emptyOn := stagedTokenPlace(part.launch)
+	stagedWhere := "on " + emptyOn + ". The command below conveys it into the " + pipeline.SecretName + " repo secret, read over ssh from there,"
+	readFrom := "from " + emptyOn
 	key := ops.LaunchTokenKey(state.LaunchID)
 	launchTokenCmd := selfLaunchTokenCommand(state.LaunchID)
-	secretCmd := ghSecretSetFromStagedSecretWithPAT(stage, pipeline.SecretName, key, ownerRepo, restageWords(state))
-	if own := state.TokenStagedOn; own != "" && own != stage {
+	secretCmd := ghSecretSetFromStagedToken(part.launch, "", pipeline.SecretName, ownerRepo)
+	if own := part.launch.TokenStagedOn; own != "" {
 		stagedWhere = "on zcp's own service " + own + " — never the pool or the stage, which run code a lease deploys. The command below conveys it into the " + pipeline.SecretName + " repo secret, read by `" + launchTokenCmd + "` in this container,"
 		readFrom = "on zcp's own service (`" + launchTokenCmd + "`)"
-		emptyOn = "zcp's own service"
-		secretCmd = ghSecretSetFromOwnLaunchTokenWithPAT(pipeline.SecretName, state.LaunchID, ownerRepo, restageWords(state))
 	}
 	block := map[string]any{
 		"track": "actions-tag",
@@ -2611,16 +2615,17 @@ func poolPartProdCDActionsBlock(stateDir string, meta *workflow.ServiceMeta, sta
 // launchPipelineSummaryEntry is one runtime's CD observation row.
 type launchPipelineSummaryEntry struct {
 	Hostname   string `json:"hostname"`
-	State      string `json:"state"` // configured | not-configured | skipped | check-failed
+	State      string `json:"state"` // configured | github-actions | not-ready | not-configured | skipped | check-failed
 	Provider   string `json:"provider,omitempty"`
 	Repository string `json:"repository,omitempty"`
+	TagRegex   string `json:"tagRegex,omitempty"`
 	Detail     string `json:"detail,omitempty"`
 }
 
 // pipelineSummaryFrom derives the sorted per-runtime CD summary from
 // state.PipelineConfigurations (F43). Key-free by construction —
 // the entries carry only observation data.
-func pipelineSummaryFrom(state *launchState) []launchPipelineSummaryEntry {
+func pipelineSummaryFrom(stateDir string, state *launchState) []launchPipelineSummaryEntry {
 	if state == nil || len(state.PipelineConfigurations) == 0 {
 		return nil
 	}
@@ -2629,11 +2634,20 @@ func pipelineSummaryFrom(state *launchState) []launchPipelineSummaryEntry {
 		hosts = append(hosts, h)
 	}
 	sort.Strings(hosts)
+	var byActions []string
+	for _, part := range launchParts(stateDir, state) {
+		if part.family() == topology.BuildIntegrationActions {
+			byActions = append(byActions, part.hosts()...)
+		}
+	}
 	out := make([]launchPipelineSummaryEntry, 0, len(hosts))
 	for _, h := range hosts {
 		entry := state.PipelineConfigurations[h]
 		row := launchPipelineSummaryEntry{Hostname: h}
 		switch {
+		case !entry.Configured && slices.Contains(byActions, h):
+			row.State = "github-actions"
+			row.Detail = "its repository's tag workflow delivers it (see prodCd); it needs no dashboard integration"
 		case entry.SkipReason == pipelineSkipReasonOptedOut:
 			row.State = "skipped"
 			row.Detail = "user opted out (skipPipelineSetup)"
@@ -2642,13 +2656,15 @@ func pipelineSummaryFrom(state *launchState) []launchPipelineSummaryEntry {
 			row.Detail = entry.SkipReason
 		case entry.Configured:
 			row.State = "configured"
-			if entry.CurrentConfig != nil {
-				row.Provider = entry.CurrentConfig.Provider
-				row.Repository = entry.CurrentConfig.RepositoryFullName
-			}
+		case entry.CurrentConfig != nil:
+			row.State = "not-ready"
+			row.Detail = "no release tag starts it: " + entry.notReady()
 		default:
 			row.State = "not-configured"
 			row.Detail = "wire CD in the dashboard (see the pipeline blocker recommendation)"
+		}
+		if current := entry.CurrentConfig; current != nil {
+			row.Provider, row.Repository, row.TagRegex = current.Provider, current.RepositoryFullName, current.TagRegex
 		}
 		out = append(out, row)
 	}

@@ -132,7 +132,7 @@ func TestLaunchFromLaptop_LSUnlinked_EndsWithTheCallThatLinks(t *testing.T) {
 
 // The production token is read from the linked service, never from the
 // project's name, and GitHub's token is the person's.
-// witness: internal/tools/workflow_launch_production.go | tokenHost = state.tokenHost() → tokenHost = meta.Hostname
+// witness: internal/tools/workflow_build_integration.go | value := read(launch.tokenHost(), key) → value := read("myproject", key)
 func TestLaunchFromLaptop_LSLaptopActions_TheTokenIsReadFromTheLinkedStage(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()

@@ -42,10 +42,19 @@ func endLaunchWithNothingImported(
 	if len(left) > 0 {
 		ended += " Variables it may have left in the project: " + strings.Join(left, ", ") + "; the next launch keeps a variable that is already there."
 	}
-	if _, unstageErr := unstageLaunchToken(ctx, source, state); unstageErr != nil {
+	var end stagedTokenEnd
+	var unstageErr error
+	if release, busy := takeStagedToken(stateDir, state.SourceProjectID, state.tokenHost()); busy == nil {
+		defer release()
+		end, unstageErr = endStagedToken(ctx, source, stateDir, state)
+	} else {
+		// The launch that holds the tokens sees to the one an older zcp staged.
+		_, unstageErr = unstageLaunchToken(ctx, source, state)
+	}
+	if unstageErr != nil {
 		ended += fmt.Sprintf(" Its staged token could not be deleted (%v); the next launch replaces it and action=\"reset\" deletes it.", unstageErr)
 	} else {
-		ended += " Its staged token is deleted."
+		ended += strings.TrimRight(" Its staged token is deleted. "+end.stays(state.tokenHost()), " ")
 	}
 	ended += fmt.Sprintf(" Everything else in project %s stays as it was. Fix the cause, then launch again with the same productionProjectName and existingProjectId, and an existingProdToken.", project)
 

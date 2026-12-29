@@ -148,8 +148,8 @@ type launchRuntimeProd struct {
 // pipelineConfigEntry records one runtime's pipeline-integration observation.
 // Captured at every configuring-pipeline check; updated in place on resume.
 type pipelineConfigEntry struct {
-	// Configured is true when GetServiceStackIntegrationStatus returned
-	// IntegrationConfigured for this runtime's service-stack.
+	// Configured is true when a release tag of the service's repository starts
+	// the runtime's integration (settlePipelines).
 	Configured bool `json:"configured"`
 	// SkipReason carries why this runtime was skipped (e.g.
 	// "user-opted-out" when SkipPipelineSetup=true, or "lookup-failed"
@@ -158,9 +158,8 @@ type pipelineConfigEntry struct {
 	// DeepLink is the Zerops dashboard URL pointing at this runtime's
 	// source-code config page. Populated when not configured.
 	DeepLink string `json:"deepLink,omitempty"`
-	// CurrentConfig is the live integration shape read from the platform.
-	// Populated when Configured == true so resumes display "what's
-	// already wired" without re-querying.
+	// CurrentConfig is the integration read from the platform, also when it is
+	// not a delivery.
 	CurrentConfig *pipelineConfigCurrent `json:"currentConfig,omitempty"`
 	// Recommendation is the suggested config the agent surfaces in the
 	// dashboard-config blocker (populated when not configured).
@@ -238,6 +237,7 @@ func readLaunchState(stateDir, launchID string) (*launchState, error) {
 	if err := json.Unmarshal(data, &s); err != nil {
 		return nil, fmt.Errorf("decode launch state %s: %w", path, err)
 	}
+	settlePipelines(stateDir, &s)
 	return &s, nil
 }
 

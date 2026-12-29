@@ -272,6 +272,7 @@ func executeExistingProjectMutation(
 		// audit fires on the actual mutation.
 		return existingProjectConflictPromptResponse(corpus, input, unresolvedConflicts)
 	}
+	reviewed := launchBundle.Baseline()
 	if len(skippedConflicts) > 0 {
 		launched := func(i int) bool {
 			return !slices.ContainsFunc(skippedConflicts, func(c existingProjectConflict) bool { return c.Hostname == resolved[i].ProdHostname })
@@ -298,9 +299,11 @@ func executeExistingProjectMutation(
 		return busy
 	}
 	defer releaseToken()
-	if refusal := clearEarlierToken(ctx, sourceClient, corpus, existing, stageHost); refusal != nil {
+	releaseEarlier, refusal := clearEarlierToken(ctx, sourceClient, stateDir, corpus, existing, stageHost)
+	if refusal != nil {
 		return refusal
 	}
+	defer releaseEarlier()
 	// The record comes before the token and names where it goes, so a reset
 	// finds the token whatever becomes of this call. The production project is
 	// recorded only once the token is staged: until then nothing is there to
@@ -327,13 +330,14 @@ func executeExistingProjectMutation(
 		TargetClientID:        targetOrg,
 		TargetServiceHostname: runtimeHost,
 		TokenStagedOn:         tokenStagedOnField(runtimeHost, stageHost),
-		SourceSnapshot:        launchBundle.Baseline(),
+		SourceSnapshot:        reviewed,
 		Classifications:       classifications,
 		Status:                topology.LaunchStatusLaunching,
 	}
 	if writeErr := writeLaunchState(stateDir, state); writeErr != nil {
 		return unrecordedLaunch(corpus, stateDir, state, "staging its token", "Nothing was changed", writeErr)
 	}
+	releaseEarlier()
 	if stageErr := stageLaunchToken(ctx, sourceClient, sourceProjectID, stageHost, launchID, input.ExistingProdToken); stageErr != nil {
 		_ = appendAuditLog(stateDir, launchAuditEntry{
 			LaunchID:          launchID,
@@ -407,7 +411,7 @@ func executeExistingProjectMutation(
 		}
 		importedServices = append(importedServices, entry)
 	}
-	state.ImportedServices = importedServices
+	state.takeServices(importedServices)
 	// Persist accumulated bundle warnings (compose notes, unreferenced managed
 	// deps, external-secret REPLACE_ME advisories, env-mutation fallbacks) so the
 	// launched + resume responses surface them — parity with the new-project path
@@ -428,6 +432,7 @@ func executeExistingProjectMutation(
 		SkipPipelineSetup: input.SkipPipelineSetup.Bool(),
 		TagRegexOverride:  input.PipelineTagRegex,
 		Runtimes:          state.RuntimeProds,
+		StateDir:          stateDir,
 	})
 	if writeErr := writeLaunchState(stateDir, state); writeErr != nil {
 		launchBundle.Warnings = append(launchBundle.Warnings,
