@@ -4748,7 +4748,11 @@ crosses the conversation.
   repository's code on GitHub:
   HQ's `main` is GitHub's default branch while the two follow each other — since an application's
   repository can be a sibling Mate's and name no host here — compared by
-  `topology.SameRepoURL` (canonical form, any case). Otherwise
+  `topology.SameRepoURL` (canonical form, any case). While HQ cannot reach that origin on GitHub
+  (`repos[].origin.main` is `stopped`), the answer is never `connected`: for `repo` itself it is
+  `requested`, so the card that reconnects GitHub stays, and says why and that a person reconnects
+  it; for another repository it is `asked`, naming that one
+  (`TestOriginRequest_ORStopped_TheAskStaysUntilAPersonReconnects`). Otherwise
   `requested` (`origin`: `url`, `repo`, `why`), telling the agent to say only why, in one sentence,
   and end its turn. Both answers say how the code comes in, through `zcp git <alias>` in a lease
   of the repository's dev pool or `zcp git <host>` in the dev service (§6.8), including a
@@ -4820,7 +4824,8 @@ crosses the conversation.
 - **Nothing lands while the ask is open.** zcp issues the ask, so zcp holds that it is open: a
   `requested` answer records it per repository (`<stateDir>/hq/origin-asks/<repo>.json`, 0600; an
   ask that cannot be recorded is not made), a `connected` answer for that repository and a withdraw
-  (of the repository, or every ask naming the address) end it; nothing else does. While it is open, the pooled birth
+  (of the repository, or every ask naming the address) end it; nothing else does. A repository HQ
+  cannot reach on GitHub (`origin.main` is `stopped`) answers no ask. While it is open, the pooled birth
   neither asks Core to land the seed nor writes a Draft's setups in that repository: Mate's own first
   commit landed before the person's code comes in leaves `main` a history the code's never shares,
   which no mirror follows. At that decision it reads the Mate's state then (no cache): only HQ's record ends
@@ -5079,7 +5084,7 @@ crosses the conversation.
     and opens its change, as for code from anywhere else.
   - **Named in the task, the code comes first.** A pooled plan (§2.8) whose bootstrap task names a
     repository's address builds nothing until that code came into the plan's repository: with no
-    open ask for it, HQ naming none of the addresses as its origin and the address not let go of in
+    open ask for it, HQ naming none of the addresses as an origin it can reach and the address not let go of in
     this bootstrap (`zerops_origin action="withdraw"`), the birth is refused before HQ is asked to
     make or write anything,
     naming the `zerops_origin action="request"` to make. The start's `code` says which address the

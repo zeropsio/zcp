@@ -200,6 +200,18 @@ type RepoOrigin struct {
 	URL string `json:"url"`
 	// Mode is OriginOnGitHub or OriginFollowed.
 	Mode string `json:"mode"`
+	// Main is how HQ's `main` stands on GitHub. zcp reads OriginMainStopped alone (Stopped).
+	Main string `json:"main,omitempty"`
+}
+
+// OriginMainStopped is Main while HQ cannot reach the repository on GitHub:
+// it is archived or gone, or its GitHub app connection was removed.
+const OriginMainStopped = "stopped"
+
+// Stopped is whether HQ cannot reach the origin on GitHub until a person
+// reconnects it.
+func (o *RepoOrigin) Stopped() bool {
+	return o != nil && o.Mode == OriginOnGitHub && o.Main == OriginMainStopped
 }
 
 // How an application's production is run: a Zerops project or a Git

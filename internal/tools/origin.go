@@ -315,7 +315,11 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 			route.host = pair.Hostname
 		}
 	}
-	if holder, origin := originHolder(req, repos); holder != "" {
+	holder, origin := originHolder(req, repos)
+	if origin.Stopped() {
+		return originAnswerStopped(req, holder, originStopWhy(remotes, appID, holder)), nil
+	}
+	if holder != "" {
 		connected := &originConnected{Origin: req, Repo: holder}
 		if holder == req.Repo {
 			return originAnswer{Connected: connected,
@@ -345,6 +349,39 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 			req.URL, req.Repo, originFromHQ(route), originMainFromGitHub, "Kept on GitHub: "+originOnGitHubFrom(route, mergeGuidanceOf(hq.HeardState(state)), originGitHubStart(req)), originInMate(req, route, true),
 			originWithdrawWords(req)+originRefWords(req, route, false, ""), originNoPartWords(req.Repo, noPart, false)) + ops.CardPlace,
 	}, nil
+}
+
+// originAnswerStopped answers a request for an address that already is the
+// origin of holder while HQ cannot reach it (hq.RepoOrigin.Stopped). For the
+// asked repository the ask stays open, so Mate keeps the card that reconnects
+// it; for another repository nothing is asked and no ask ends.
+func originAnswerStopped(req ops.OriginRequest, holder, why string) originAnswer {
+	stopped := fmt.Sprintf("HQ cannot reach %s on GitHub now, where the code of %s is kept: %s.", req.URL, holder, why)
+	if holder != req.Repo {
+		return originAnswer{Asked: &originConnected{Origin: req, Repo: holder},
+			NextActions: fmt.Sprintf("Nothing was asked. %s One address comes into one repository, so plan your parts into %[2]q, never into %[3]q. To have the person asked to reconnect it, send this request again with repo=%[2]q.",
+				stopped, holder, req.Repo)}
+	}
+	return originAnswer{Requested: &originRequested{Origin: req},
+		NextActions: fmt.Sprintf("%s Tell the person so in one sentence, and never ask for a token in the chat. "+
+			"A message of its own tells you once HQ reaches it; then send this same request again before you work on the code. Until then HQ takes nothing new from GitHub and puts nothing there, and a plan for %[2]s waits. "+
+			"To go on without it, withdraw the ask (`zerops_origin action=\"withdraw\" url=%[3]q repo=%[2]q`) and send the plan: its parts go to the Draft. End your turn.",
+			stopped, req.Repo, req.URL) + ops.CardPlace}
+}
+
+// originStopWhy is why HQ cannot reach repo's GitHub repository and what a
+// person does about it, from its remote read now.
+func originStopWhy(remotes func(app string) ([]hq.AppRepo, error), app, repo string) string {
+	if remotes != nil && app != "" {
+		if listed, err := remotes(app); err == nil {
+			for _, r := range listed {
+				if r.Name == repo && !r.Remote.Mirrored() {
+					return mirrorStop(r.Remote)
+				}
+			}
+		}
+	}
+	return "it is archived or gone there, or the GitHub app's connection was removed; a person reconnects it in Mate"
 }
 
 // outsideHolder is the repository, other than repository, that an address

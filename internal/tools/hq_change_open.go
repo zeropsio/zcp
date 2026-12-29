@@ -142,12 +142,8 @@ func handleOpenChange(
 	learnSettled := func() {
 		result.Landed = learnRepoLandings(ctx, stateDir, target.AppID, target.Repo, keptBefore, state, place)
 	}
-	origin := ""
 	if target.Pair != nil {
 		recordHQOrigin(stateDir, target.Pair, state)
-	}
-	if kept, ok := hqOriginIn(state, &workflow.HQRepoRef{AppID: target.AppID, Repo: target.Repo}); ok {
-		origin = kept.Mode
 	}
 	for _, h := range handed {
 		// A task link needs HQ's opening write, even for a handed change.
@@ -213,7 +209,7 @@ func handleOpenChange(
 	}
 	unlock()
 	learnSettled()
-	result.Message = openChangeWords(target, origin, route, handTo, handed, opened, lostNote, read, workcopy != nil)
+	result.Message = openChangeWords(target, repoOriginIn(state, target.Repo), route, handTo, handed, opened, lostNote, read, workcopy != nil)
 	if workcopy != nil {
 		pick := changePick{Number: number, Branch: result.Branch, Title: opened.Change.Title, Name: openedChangeName(target, opened, &state), Created: opened.Created}
 		described, _, err := describeChange(ctx, httpClient, deps, rt, work, input, workcopy, &pick)
@@ -471,10 +467,19 @@ func openedChangeName(target changeTarget, opened hq.OpenedChange, state *hq.Mat
 	return changeName(c.Number, nil, false)
 }
 
+// repoOriginIn is where state says repo's code is kept, nil for in HQ and for
+// a state that names no such repository.
+func repoOriginIn(state hq.MateState, repo string) *hq.RepoOrigin {
+	if named, err := state.Repo(repo); err == nil && named != nil {
+		return named.Origin
+	}
+	return nil
+}
+
 // openChangeWords explains the opened or existing change and where its work
 // goes, with merge and production guidance from the read before the open.
 // handTo is the service its handover call names (handoverService).
-func openChangeWords(target changeTarget, origin string, route repoRoute, handTo string, handed []hq.MateChange, opened hq.OpenedChange, lostNote string, read hq.MateRead, describing bool) string {
+func openChangeWords(target changeTarget, origin *hq.RepoOrigin, route repoRoute, handTo string, handed []hq.MateChange, opened hq.OpenedChange, lostNote string, read hq.MateRead, describing bool) string {
 	var state *hq.MateState
 	if heard, err := read.State(); err == nil {
 		state = &heard
@@ -502,7 +507,10 @@ func openChangeWords(target changeTarget, origin string, route repoRoute, handTo
 	// On GitHub too, the work is pushed to origin, HQ, like any other: HQ
 	// alone pushes to GitHub.
 	mirrored := ""
-	if origin == hq.OriginOnGitHub {
+	switch {
+	case origin.Stopped():
+		mirrored = " HQ cannot reach the repository on GitHub now, so the branch and its pull request go there only once a person reconnects it in Mate. HQ alone pushes to GitHub: never push there yourself."
+	case origin != nil && origin.Mode == hq.OriginOnGitHub:
 		mirrored = " HQ alone pushes to GitHub and opens pull requests. Once the draft has an accepted version, HQ puts the branch there and opens its pull request. If GitHub already holds a branch of that name, HQ continues it by fast-forward, so the branch must hold GitHub's tip of it; GitHub's default branch and a protected branch are no change's branch. " +
 			sentenceOf(guide.who()+" merges the accepted change in Mate")
 	}

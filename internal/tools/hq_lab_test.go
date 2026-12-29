@@ -661,7 +661,7 @@ func (f *fakeHQ) self(ctx context.Context) map[string]any {
 		}
 		repo := map[string]any{"name": name}
 		if origin, ok := f.origins[name]; ok {
-			repo["origin"] = map[string]string{"url": origin.URL, "mode": origin.Mode}
+			repo["origin"] = map[string]string{"url": origin.URL, "mode": origin.Mode, "main": origin.Main}
 		}
 		repos = append(repos, repo)
 	}

@@ -1446,7 +1446,8 @@ func namedAddressOf(m []string) (namedAddress, bool) {
 // where it is kept is never refused as unrelated to a first commit of
 // Mate's. It passes while the ask for repository is open
 // (awaitOriginAnswer waits on that), once HQ names one of the addresses as
-// repository's origin (or mirrors it to GitHub), and for addresses the
+// repository's origin (or mirrors it to GitHub) and can reach it
+// (originRecorded), and for addresses the
 // agent let go of in this bootstrap (zerops_origin action="withdraw" since
 // it started) or, when the task names several, another repository of the
 // application already follows. A state that does not read refuses, for a
@@ -1532,8 +1533,9 @@ func originNamedFirst(stateDir string, repos partRepositories, repository string
 // answer ends it before, OriginAnswered): once HQ's state, read now, names the asked address
 // as the repository's origin — the person kept the code on GitHub, or in
 // Mate and HQ followed it — and the record is cleared then. Kept in Mate is
-// an answer, never a withdrawal; a state that does not read, or names
-// another address, leaves it open.
+// an answer, never a withdrawal; a state that does not read, names another
+// address, or names one that HQ cannot reach (hq.RepoOrigin.Stopped) leaves
+// it open.
 func awaitOriginAnswer(stateDir string, repos partRepositories, full, repository string) error {
 	ask, open, err := workflow.ReadHQOriginAsk(stateDir, repository)
 	if err != nil {
@@ -1547,6 +1549,11 @@ func awaitOriginAnswer(stateDir string, repos partRepositories, full, repository
 	rows, err := repos.ReadMate(hq.MatePartRepos).Repos()
 	if err != nil {
 		return pooledHQError(fmt.Sprintf("Whether the person answered where %s's code is kept is unknown: HQ's state did not read. Nothing was opened, written or imported", full), err)
+	}
+	if i := slices.IndexFunc(rows, func(r hq.MateRepo) bool { return r.Name == repository && r.Origin.Stopped() }); i >= 0 {
+		return waitsForCode(
+			fmt.Sprintf("HQ cannot reach %s on GitHub now, where the code of %s is kept, and the person was asked about %s, so nothing lands in it", rows[i].Origin.URL, full, ask.URL),
+			fmt.Sprintf("Nothing was opened, written or imported. Tell the person in one sentence that GitHub has to be reconnected on the card in the chat, and end your turn; the same plan sent again goes on once HQ reaches it. To go on without it, withdraw the ask (`zerops_origin action=\"withdraw\" url=%q repo=%q`) and send the plan again: its parts go to the Draft.", ask.URL, repository))
 	}
 	if originRecorded(rows, repository, ask.URL) {
 		if err := workflow.EndHQOriginAsk(stateDir, repository); err != nil {
@@ -1564,10 +1571,11 @@ func awaitOriginAnswer(stateDir string, repos partRepositories, full, repository
 // ask of url for repository: the repository's origin is that address, or
 // the repository is mirrored to GitHub, whose state names the mirror's
 // address even when HQ also follows the asked one there, and whose main HQ
-// guards itself (409 repo_mirrored).
+// guards itself (409 repo_mirrored). An origin HQ cannot reach
+// (hq.RepoOrigin.Stopped) brought nothing in, so it records none.
 func originRecorded(rows []hq.MateRepo, repository, url string) bool {
 	for _, r := range rows {
-		if r.Name == repository && r.Origin != nil && (topology.SameRepoURL(r.Origin.URL, url) || r.Origin.Mode == hq.OriginOnGitHub) {
+		if r.Name == repository && r.Origin != nil && !r.Origin.Stopped() && (topology.SameRepoURL(r.Origin.URL, url) || r.Origin.Mode == hq.OriginOnGitHub) {
 			return true
 		}
 	}

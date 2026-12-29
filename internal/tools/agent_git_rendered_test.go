@@ -76,7 +76,7 @@ func TestAgentGitTexts_RenderedCommandsRunInTheService(t *testing.T) {
 		texts["the step's words, diverged, "+name] = standing(diverged, route)
 		texts["mainTakesTheMerge, "+name] = mainTakesTheMerge(route)
 		opened := hq.OpenedChange{Change: hq.Change{Number: 1, Branch: "fix-login", Repos: []hq.ChangeRepo{{Repo: "appdev"}}}}
-		texts["openChangeWords, existing, "+name] = openChangeWords(changeTarget{Repo: "appdev", Branch: "fix-login"}, "", route, "", nil, opened, "", hq.HeardMateRead(hq.MateFacts{}), false)
+		texts["openChangeWords, existing, "+name] = openChangeWords(changeTarget{Repo: "appdev", Branch: "fix-login"}, nil, route, "", nil, opened, "", hq.HeardMateRead(hq.MateFacts{}), false)
 	}
 	texts["corePushWords, its leases"] = corePushWords(6, brought, "badge", func(string) corePlace { return corePlace{route: plain, leases: []string{"webpool-3", "boxpool-6"}} }, false)
 	texts["the step's words, diverged, its leases"] = standing(diverged, plain, "webpool-3")

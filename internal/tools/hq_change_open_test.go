@@ -106,7 +106,7 @@ func TestOpenChange_HCOpenWords_NamesTheDraftUntilAccept(t *testing.T) {
 			opened := hq.OpenedChange{Created: tc.created, Change: hq.Change{Number: 7, Branch: "feature", State: hq.ChangeOpen, Standing: tc.standing, Repos: []hq.ChangeRepo{{Repo: "web"}}}}
 			target := changeTarget{AppID: app, Repo: "web", Branch: "feature"}
 			state := hq.MateFacts{AppID: &app, Changes: tc.known}
-			if got := openChangeWords(target, "", repoRoute{}, "", nil, opened, "", hq.HeardMateRead(state), true); !strings.HasPrefix(got, tc.want) {
+			if got := openChangeWords(target, nil, repoRoute{}, "", nil, opened, "", hq.HeardMateRead(state), true); !strings.HasPrefix(got, tc.want) {
 				t.Errorf("open answer = %q, want it to start with %q", got, tc.want)
 			}
 		})
@@ -802,6 +802,13 @@ func TestOpenChange_InARepositoryKeptOnGitHubThePullRequestIsHQs(t *testing.T) {
 				"Once the draft has an accepted version, HQ puts the branch there and opens its pull request.",
 				"If GitHub already holds a branch of that name, HQ continues it by fast-forward, so the branch must hold GitHub's tip of it",
 				"The person merges the accepted change in Mate",
+			},
+		},
+		{
+			name: "kept on GitHub, which HQ cannot reach", origin: &hq.RepoOrigin{URL: github, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped},
+			want: []string{
+				"HQ cannot reach the repository on GitHub now, so the branch and its pull request go there only once a person reconnects it in Mate.",
+				"never push there yourself",
 			},
 		},
 		{

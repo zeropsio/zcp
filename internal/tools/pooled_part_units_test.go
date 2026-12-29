@@ -531,7 +531,8 @@ func (r stateReadRepos) ReadMate(...hq.MatePart) hq.MateRead { return r.read }
 // Draft's setups. Only HQ's record ends it: HQ's state read at that moment
 // naming the asked address as the repository's origin, or the repository
 // mirrored to GitHub, ends the ask and the birth goes on; a state that did
-// not read, or names another address it only follows, leaves it open, and
+// not read, names another address it only follows, or names a GitHub
+// repository HQ cannot reach, leaves it open, and
 // the refusal says a member's pick waits on the card for an Owner or Admin,
 // never that the code is kept in Mate.
 // witness: internal/tools/pooled_part.go | (topology.SameRepoURL(r.Origin.URL, url) || r.Origin.Mode == hq.OriginOnGitHub) → (r.Origin.URL != "" || r.Origin.Mode == hq.OriginOnGitHub)
@@ -545,11 +546,14 @@ func TestPooledPlan_PPOriginAsk_NothingLandsWhileTheAskIsOpen(t *testing.T) {
 		read     hq.MateRead
 		refused  bool
 		openLeft bool
+		says     []string // nil: the words of an unanswered ask
 	}{
 		{name: "nothing asked", read: hq.MateRead{Cause: errors.New("never read")}},
 		{name: "asked, unanswered", asked: true, read: heard(hq.MateRepo{Name: "app"}), refused: true, openLeft: true},
 		{name: "asked, another repository connected", asked: true, read: heard(hq.MateRepo{Name: "web", Origin: &hq.RepoOrigin{URL: asked, Mode: hq.OriginOnGitHub}}), refused: true, openLeft: true},
 		{name: "asked, kept on GitHub", asked: true, read: heard(hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: asked, Mode: hq.OriginOnGitHub}})},
+		{name: "asked, copied to GitHub", asked: true, read: heard(hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: asked, Mode: hq.OriginOnGitHub, Main: "copied"}})},
+		{name: "asked, kept on GitHub, which HQ cannot reach", asked: true, read: heard(hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: asked, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped}}), refused: true, openLeft: true, says: []string{"HQ cannot reach " + asked, "GitHub has to be reconnected", "zerops_origin action=\"withdraw\"", "its parts go to the Draft"}},
 		{name: "asked, kept in Mate", asked: true, read: heard(hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: asked, Mode: hq.OriginFollowed}})},
 		{name: "asked, mirrored to GitHub, another address named", asked: true, read: heard(hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: "https://github.com/acme/mirror", Mode: hq.OriginOnGitHub}})},
 		{name: "asked, another address followed", asked: true, read: heard(hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: "https://github.com/acme/other", Mode: hq.OriginFollowed}}), refused: true, openLeft: true},
@@ -576,7 +580,11 @@ func TestPooledPlan_PPOriginAsk_NothingLandsWhileTheAskIsOpen(t *testing.T) {
 				if !errors.As(err, &refusal) {
 					t.Fatalf("refusal %T, want a platform error", err)
 				}
-				for _, want := range []string{asked, "never land around it", "zerops_origin action=\"withdraw\"", "where HQ refused the person", "an Owner or Admin of the application answers the same question — never that the code is kept in Mate"} {
+				says := tt.says
+				if says == nil {
+					says = []string{asked, "never land around it", "zerops_origin action=\"withdraw\"", "where HQ refused the person", "an Owner or Admin of the application answers the same question — never that the code is kept in Mate"}
+				}
+				for _, want := range says {
 					if !strings.Contains(refusal.Message+" "+refusal.Suggestion, want) {
 						t.Errorf("the refusal lacks %q: %s / %s", want, refusal.Message, refusal.Suggestion)
 					}
@@ -642,6 +650,7 @@ func TestPooledPlan_PPFollowedEmpty_NoSeedUnderAFollowedOrigin(t *testing.T) {
 	}{
 		{name: "kept in Mate", read: heard(hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: followed, Mode: hq.OriginFollowed}}), refused: true},
 		{name: "kept on GitHub", read: heard(hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: followed, Mode: hq.OriginOnGitHub}}), onGitHub: true},
+		{name: "kept on GitHub, which HQ cannot reach", read: heard(hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: followed, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped}}), onGitHub: true},
 		{name: "no origin", read: heard(hq.MateRepo{Name: "app"})},
 		{name: "another repository followed", read: heard(hq.MateRepo{Name: "web", Origin: &hq.RepoOrigin{URL: followed, Mode: hq.OriginFollowed}})},
 		{name: "the state unread", read: hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}, refused: true},
@@ -994,6 +1003,9 @@ func TestPooledPlan_PPNamedFirst_TheNamedCodeComesInBeforeAnyPart(t *testing.T) 
 		{name: "named and asked", task: shop, asked: true, read: unread},
 		{name: "named, kept in Mate", task: shop, read: heard(follows("shop", shop+".git"))},
 		{name: "named, kept on GitHub", task: shop, read: heard(hq.MateRepo{Name: "shop", Origin: &hq.RepoOrigin{URL: shop, Mode: hq.OriginOnGitHub}})},
+		{name: "named, kept on GitHub, which HQ cannot reach", task: shop, read: heard(hq.MateRepo{Name: "shop", Origin: &hq.RepoOrigin{URL: shop, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped}}),
+			refused: []string{"zerops_origin action=\"request\" url=\"" + shop + "\" repo=\"shop\""}},
+		{name: "named, kept on GitHub, which HQ cannot reach, let go of in this bootstrap", task: shop, letGoAt: time.Now(), read: heard(hq.MateRepo{Name: "shop", Origin: &hq.RepoOrigin{URL: shop, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped}})},
 		{name: "named, let go of in this bootstrap", task: shop, letGoAt: time.Now(), read: unread},
 		{name: "named, let go of before it", task: shop, letGoAt: started.Add(-time.Hour), read: heard(), refused: []string{"zerops_origin action=\"request\""}},
 		{name: "named, another repository follows it", task: shop, read: heard(follows("web", shop)),
