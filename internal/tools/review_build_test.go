@@ -3326,10 +3326,20 @@ func TestPreviewWatch_RBUnreadStages_ATakenBuildEndsWithItsFinish(t *testing.T) 
 //
 // witness: internal/tools/review_build_run.go | if end == nil { → if end != nil || end == nil {
 // witness: internal/tools/review_build_run.go | p.keep(ctx, result) → p.keep(ctx, hq.PreviewBuildFinish{})
+// witness: internal/tools/review_build_run.go | refused.Reason != reasonMateNeedsUpdate → refused.Reason != ""
 // witness: internal/ops/preview_end.go | if end.TakeID != takeID { → if end.TakeID == "" {
 func TestPreviewWatch_RBSameEnd_ARestartSendsTheEndHQDidNotAnswer(t *testing.T) {
 	t.Parallel()
-	for name, sameTake := range map[string]bool{"the same take": true, "another take": false} {
+	needsUpdate := `{"code":"conflict","reason":"` + reasonMateNeedsUpdate + `","message":"","requestId":"request"}`
+	for name, away := range map[string]struct {
+		status    int
+		body      string
+		otherTake bool
+	}{
+		"the same take":                  {http.StatusServiceUnavailable, hqUnavailableBody, false},
+		"another take":                   {http.StatusServiceUnavailable, hqUnavailableBody, true},
+		"HQ waits for the Mate's update": {http.StatusConflict, needsUpdate, false},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
@@ -3360,7 +3370,7 @@ func TestPreviewWatch_RBSameEnd_ARestartSendsTheEndHQDidNotAnswer(t *testing.T) 
 							ends = append(ends, string(body))
 						}
 						if !answers {
-							return previewTestRefusal(http.StatusServiceUnavailable, hqUnavailableBody), nil
+							return previewTestRefusal(away.status, away.body), nil
 						}
 						if strings.Contains(string(body), `"outcome":"failed"`) {
 							return previewTestAnswer(hqtest.Change(t, "finish.failed")), nil
@@ -3387,12 +3397,12 @@ func TestPreviewWatch_RBSameEnd_ARestartSendsTheEndHQDidNotAnswer(t *testing.T) 
 					t.Fatalf("after the first run %d ends were sent, and it kept %+v, %v", len(ends), kept, err)
 				}
 				mock.WithError("ListServicesDirect", errors.New("Zerops did not answer"))
-				if !sameTake {
+				if away.otherTake {
 					state.Mate.PreviewBuilds[0].TakeID = "take-2"
 				}
 				answers = true
 				live(time.Hour)
-				if want := map[bool]int{true: 1, false: 2}[sameTake]; len(ends) != want {
+				if want := map[bool]int{false: 1, true: 2}[away.otherTake]; len(ends) != want {
 					t.Errorf("%d different ends were sent, want %d: %v", len(ends), want, ends)
 				}
 				if kept, err := ops.KeptPreviewEnd(d.stateDir, build.ID, state.Mate.PreviewBuilds[0].TakeID); err != nil || kept != nil {

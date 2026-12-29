@@ -545,7 +545,8 @@ func previewFinishBlocked(err error) bool {
 func previewFinishRefused(err error) bool {
 	var refused *hq.RefusedError
 	return errors.As(err, &refused) && refused.Status < http.StatusInternalServerError &&
-		refused.Status != http.StatusRequestTimeout && refused.Status != http.StatusTooManyRequests
+		refused.Status != http.StatusRequestTimeout && refused.Status != http.StatusTooManyRequests &&
+		refused.Reason != reasonMateNeedsUpdate
 }
 
 // finish sends one end until HQ answers it, and is how HQ ended the build.
