@@ -62,6 +62,7 @@ func lostAnswers() map[string]int {
 // witness: internal/tools/hq_retry.go | if hqAnswered(err) || ctx.Err() != nil { → if err != nil || hqAnswered(err) {
 func TestOpenChange_HCOpenLost_AnswersTheChangeItOpened(t *testing.T) {
 	t.Parallel()
+	requireGitForLab(t)
 	for name, status := range lostAnswers() {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -90,6 +91,7 @@ func TestOpenChange_HCOpenLost_AnswersTheChangeItOpened(t *testing.T) {
 // witness: internal/tools/hq_change_close.go | if lost && errors.As(err, &refused) && refused.Reason == reasonChangeNotOpen { → if false {
 func TestCloseChange_HCCloseLost_SaysItIsClosed(t *testing.T) {
 	t.Parallel()
+	requireGitForLab(t)
 	for name, status := range lostAnswers() {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -155,7 +157,6 @@ func TestCloseChange_HCCloseState_OnlyTheSameApplicationsDecisionSettlesTheClose
 
 // witness: internal/tools/hq_change_description.go | case lost && (before == nil || !before.AcceptKept): → case lost && false:
 // witness: internal/tools/hq_change_description.go | if unheard && edit.Handover { → if false {
-// witness: internal/tools/hq_change_description.go | if change.Revision.State != hq.RevisionReady { → if false {
 // witness: internal/tools/hq_change_description.go | answer.Handover = &hq.Handover{Heads: edit.ExpectedHeads, At: held.UpdatedAt} → _ = held
 func TestDescribeChange_HCHandoverLost_EndsHandedOver(t *testing.T) {
 	t.Parallel()
@@ -177,7 +178,7 @@ func TestDescribeChange_HCHandoverLost_EndsHandedOver(t *testing.T) {
 			rig = newHandoverRig(t, func(*http.Request) (*http.Response, error) {
 				if tries.Add(1) == 1 {
 					if tc.holds != "" {
-						rig.open = withStanding(t, hqtest.Change(t, "edit.handover"), tc.holds)
+						rig.open = withoutHandover(t, withStanding(t, hqtest.Change(t, "edit.handover"), tc.holds))
 					}
 					return nil, errors.New("connection reset")
 				}
@@ -272,6 +273,7 @@ func TestHandBackLine_HCHandBackLost_ReadsTheChangeBeforeASecondHandover(t *test
 }
 
 // witness: internal/tools/hq_change_description.go | return sameWords(*edit.Body, change.Body) && → return true &&
+// witness: internal/tools/hq_change_description.go | if change.Revision.State != hq.RevisionReady { → if false {
 func TestHandoverTaken_HCHandoverTaken_OnlyThisHandoverCounts(t *testing.T) {
 	t.Parallel()
 	head, other := strings.Repeat("a", 40), strings.Repeat("b", 40)
@@ -295,12 +297,29 @@ func TestHandoverTaken_HCHandoverTaken_OnlyThisHandoverCounts(t *testing.T) {
 		"a newer head":               {held(other, nil, "Adds the item count.", hq.RevisionReady), false},
 		"an older Accept":            {held(head, &other, "Adds the item count.", ""), false},
 		"working":                    {held(head, nil, "", "working"), false},
+		"working in the same words":  {held(head, nil, "Adds the item count.", "working"), false},
 		"handed over in other words": {held(head, nil, "Adds a list.", hq.RevisionReady), false},
 	} {
 		if got := handoverTaken(tc.change, edit); got != tc.want {
 			t.Errorf("%s: taken %t, want %t", name, got, tc.want)
 		}
 	}
+}
+
+// withoutHandover is a recorded change answer as HQ's read of the change gives
+// it: only the answer to an edit carries the handover.
+func withoutHandover(t *testing.T, answer string) string {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(answer), &fields); err != nil {
+		t.Fatal(err)
+	}
+	delete(fields, "handover")
+	data, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 // silentHQ answers every request with do and counts them, in the bubble's
