@@ -1,6 +1,7 @@
 #!/bin/bash
-# Pre-commit hook: native lint selected from the staged diff; no tests run (they run only
-# when the owner explicitly asks). The witnesses are commit-msg's, which reads the message too.
+# Pre-commit hook: gofmt of the staged Go files, seconds at most. Lint of the changed packages is
+# scripts/gate's, once per landing: at every commit of every worktree it took minutes and gigabytes.
+# No tests run. The witnesses are commit-msg's, which reads the message too.
 # Install: git config core.hooksPath .githooks (done by make setup)
 
 set -euo pipefail
@@ -9,4 +10,10 @@ cd "$ROOT"
 
 [ -f "go.mod" ] || exit 0
 
-exec "$ROOT/scripts/check-changed.sh"
+red=
+while IFS= read -r -d '' file; do
+	# The staged text, not the file on disk: a partly staged file is judged as it is committed.
+	unformatted=$(git show ":$file" | gofmt -l) || { echo "pre-commit: gofmt cannot read $file" >&2; red=1; continue; }
+	[ -z "$unformatted" ] || { echo "pre-commit: not gofmt'ed: $file (gofmt -w it and stage it again)" >&2; red=1; }
+done < <(git diff --cached --name-only --no-renames --diff-filter=AM -z -- '*.go')
+[ -z "$red" ]

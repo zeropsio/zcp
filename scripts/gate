@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 # zcp's gate, what a change passes before it lands on main: the witness check of origin/main..HEAD,
 # which replays new witnesses and refuses new cases outside the units; and T1 (scripts/t1: every unit
-# case and no other test; its time prints and never blocks). Every other test, lint, vet, the
+# case and no other test; its time prints and never blocks); and lint of the packages the change owns
+# (scripts/check-changed.sh). Every other test, lint of every package, vet, the
 # build-tagged vet, every platform's build and govulncheck are CI's (.github/workflows/tests.yml and
 # ci.yml) on every push to main, fixed forward by whoever landed a red one: several landings share one
 # machine, and each check repeated here slows them all. One of them joins this gate only with the count
 # of reds that earns its time. (The short tests of the packages that read a changed file by path ran
-# here from 2026-12-19: no red in 200 landings, for most of the gate's wall time.)
+# here from 2026-12-19: no red in 200 landings, for most of the gate's wall time. Lint moved here from the
+# commit hook, which ran it for minutes at every commit; CI's lint was red 4 times in 200 pushes even so.)
 # Run it from anywhere in a worktree:
 #
 #   scripts/gate
 #
 # Every check runs, so one red run names every red one. Green exits 0 with nothing on stdout; red
-# exits 1 with the red checks on one stdout line (` witness t1`, each with a leading space;
+# exits 1 with the red checks on one stdout line (` witness t1 lint`, each with a leading space;
 # scripts/land puts it into its `gate` refusal). Everything else goes to stderr: a green check's last
 # line and the witnesses it could not replay, then the red checks with why (scripts/gate-red.sh). Their logs stay on red. go test compiles every
 # non-ignored file on disk, so the gate judges the tree as it is; scripts/land refuses untracked files
@@ -45,6 +47,7 @@ step() {
 
 step witness go run scripts/check-witness.go --base origin/main --head HEAD --replay --units
 step t1 go run ./scripts/t1
+step lint scripts/check-changed.sh --base "$(git merge-base origin/main HEAD)"
 [ -n "$red" ] || { rm -rf "$logs"; exit 0; }
 # The names in red are words, split on purpose.
 scripts/gate-red.sh "$logs" $red >&2

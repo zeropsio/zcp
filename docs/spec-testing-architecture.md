@@ -373,12 +373,16 @@ makes the richer set universal too.
 
 ### Local changed checks
 
-`scripts/check-changed.sh` owns local selection. Pre-commit and `make check-changed`
-use the staged diff, including deletions and both sides of renames. `--base <ref>`
-compares that ref with the working tree; `--files` accepts explicit relative paths;
+`scripts/check-changed.sh` owns local selection. `make check-changed` uses the staged diff, including deletions and both sides of renames. `--base <ref>`
+compares that ref with the working tree (`scripts/gate` passes the branch's base); `--files` accepts explicit relative paths;
 `--plan` emits the selection without running checks.
 
-Decision: local checks run native affected-package lint and no test; `--tests` also
+Decision: the commit hook checks only gofmt of the staged Go files; lint of the
+changed packages runs once per landing, in `scripts/gate`. At every commit of
+every worktree it took minutes and gigabytes, and found nothing the gate and CI
+do not. A darwin-only file is linted only there: CI lints on linux.
+
+Decision: local checks run native changed-package lint and no test; `--tests` also
 runs the selection's `-short` tests, only on the owner's explicit request. Pre-push
 runs only the static witness checks of the pushed range and must not repeat lint.
 
@@ -406,10 +410,9 @@ empty successful check. An incomplete Go graph widens selection as well.
 
 Decision: lint has its own, narrower selection (`--plan`'s `lint`). Lint of a package
 reads only its files and the types of what it imports, so filesystem readers never
-feed it, and under `tools/` only `tools/golangci-lint.sh` widens it. A staged check
-(pre-commit, `make check-changed`) lints the owner packages only; a range
-(`--base`, run by hand) lints the owners and their reverse import closure;
-CI's lint job is the judge of the landed commit. Lint runs without a timeout, so its verdict never depends on machine load.
+feed it, and under `tools/` only `tools/golangci-lint.sh` widens it. A staged
+check and a range (`--base`) both lint the owner packages only; CI's lint job
+lints every package and is the judge of the landed commit. Lint runs without a timeout, so its verdict never depends on machine load.
 
 Selector contracts live in `scripts/test_check_changed.py`; complete all-package
 test and lint Makefile targets remain available for manual diagnostics.

@@ -2,7 +2,7 @@
 # Pre-push hook: in a clone that sets land.requireBranch, main moves only through scripts/land, its
 # one writer, so every change reaches main gated and one at a time (scripts/land says who sets it);
 # then the static witness and drop-trailer checks per pushed range. No tests run. Native lint
-# runs once in pre-commit; CI runs lint, vet and build.
+# of the changed packages is scripts/gate's; CI runs lint, vet and build.
 # Install: git config core.hooksPath .githooks (done by make setup)
 
 # git sends one line per ref it updates: <local ref> <local sha> <remote ref> <remote sha>.

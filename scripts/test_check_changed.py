@@ -157,16 +157,19 @@ class CheckChangedTests(unittest.TestCase):
                                  ["./" + p for p in sorted(readers | {"internal/content"})])
 
     # witness: scripts/check_changed.py | if args.tests: → if True:
-    def test_precommit_runs_selected_lint_without_tests(self):
+    def test_staged_and_range_checks_lint_owners_without_tests(self):
         scripts = self.root / "scripts"
         scripts.mkdir()
         for name in ("check-changed.sh", "check_changed.py"):
             shutil.copy2(ENTRY.with_name(name), scripts / name)
         (self.root / "go.mod").write_text("module " + MODULE + "\n")
-        source = self.root / "internal/unrelated/new.go"
+        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.test",
+                        "commit", "-qm", "fixture", "--allow-empty"],
+                       cwd=self.root, env=self.env, check=True)
+        source = self.root / "internal/leaf/new.go"
         source.parent.mkdir(parents=True)
-        source.write_text("package unrelated\n")
-        subprocess.run(["git", "add", "internal/unrelated/new.go"], cwd=self.root,
+        source.write_text("package leaf\n")
+        subprocess.run(["git", "add", "internal/leaf/new.go"], cwd=self.root,
                        env=self.env, check=True)
         (self.bin / "go").write_text(
             '#!/bin/sh\nif [ "$1" = list ]; then cat "$GRAPH"; '
@@ -180,18 +183,40 @@ class CheckChangedTests(unittest.TestCase):
         calls = self.root / "calls"
         env = dict(self.env, CALLS=str(calls), GIT_DIR=str(self.root / ".git"),
                    GIT_INDEX_FILE=str(self.root / ".git/index"))
-        result = subprocess.run(["bash", str(ENTRY.parent.parent / ".githooks/pre-commit")],
-                                cwd=self.root, env=env, capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(calls.read_text().splitlines(), [
-            "lint run ./internal/unrelated"])
-        calls.unlink()
-        result = subprocess.run(["bash", str(ENTRY.parent.parent / ".githooks/pre-commit")],
-                                cwd=self.root, env=dict(env, LINT_EXIT="7"),
-                                capture_output=True, text=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(calls.read_text().splitlines(), [
-            "lint run ./internal/unrelated"])
+        # internal/reader imports internal/leaf; its lint is CI's.
+        for args in ([], ["--base", "HEAD"]):
+            for lint_exit, green in (("0", True), ("7", False)):
+                with self.subTest(args=args, lint_exit=lint_exit):
+                    calls.unlink(missing_ok=True)
+                    result = subprocess.run(["bash", str(ENTRY), *args], cwd=self.root,
+                                            env=dict(env, LINT_EXIT=lint_exit),
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode == 0, green, result.stderr)
+                    self.assertEqual(calls.read_text().splitlines(), ["lint run ./internal/leaf"])
+
+    def test_precommit_judges_the_staged_format_and_nothing_else(self):
+        (self.root / "go.mod").write_text("module " + MODULE + "\n")
+        source = self.root / "new.go"
+        calls = self.root / "calls"
+        for path in ("scripts/check-changed.sh", "tools/golangci-lint.sh", "bin/go"):
+            script = self.root / path
+            script.parent.mkdir(exist_ok=True)
+            script.write_text('#!/bin/sh\necho "$0" >> "$CALLS"\n')
+            script.chmod(0o755)
+        for staged, disk, says in (
+                ("package leaf\n", "package  leaf\n", ""),
+                ("package  leaf\n", "package leaf\n", "not gofmt'ed: new.go"),
+                ("package\n", "package leaf\n", "gofmt cannot read new.go")):
+            with self.subTest(staged=staged):
+                source.write_text(staged)
+                subprocess.run(["git", "add", "new.go"], cwd=self.root, env=self.env, check=True)
+                source.write_text(disk)
+                result = subprocess.run(["bash", str(ENTRY.parent.parent / ".githooks/pre-commit")],
+                                        cwd=self.root, env=dict(self.env, CALLS=str(calls)),
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, not says, result.stderr)
+                self.assertIn(says, result.stderr)
+        self.assertFalse(calls.exists())
 
     def test_prepush_does_not_repeat_checks(self):
         (self.root / "scripts").mkdir()

@@ -4,8 +4,8 @@ Go supplies production and test import edges. Filesystem test readers are leaves
 editing a file they inspect changes their assertions, not their compiled exports.
 Keeping those edges distinct avoids turning every edit into a topology-wide build.
 Unknown ownership and global configuration deliberately select every package.
-Native lint runs on a narrower selection: the owners of a staged change, or the
-owners and their importers for a --base range. The selection's short tests run
+Native lint runs on a narrower selection, the owners of the changed files: of a
+staged change, or of a --base range (scripts/gate). The selection's short tests run
 only with --tests, which nothing invokes automatically (tests run when the owner
 explicitly asks).
 """
@@ -73,7 +73,7 @@ def package_graph():
     return packages
 
 
-def select(root, files, packages, by_range):
+def select(root, files, packages):
     by_dir = {Path(p["Dir"]).relative_to(root).as_posix(): p for p in packages}
     by_import = {p["ImportPath"]: directory for directory, p in by_dir.items()}
     reverse = {directory: set() for directory in by_dir}
@@ -150,9 +150,8 @@ def select(root, files, packages, by_range):
     selected = closure | (readers & by_dir.keys())
     # Lint of a package reads its own files and the types of what it imports:
     # filesystem readers cannot change its verdict, and of tools/ only the lint
-    # wrapper is a lint input. A commit lints its owners; a range (`--base`, run
-    # by hand) also lints their importers.
-    lint = closure if by_range else owners
+    # wrapper is a lint input. Importers are CI's: it lints every package.
+    lint = owners
     if [reason for reason in wide if not reason.startswith("tools/")
             or reason == "tools/golangci-lint.sh"] or unresolved:
         lint = set(by_dir)
@@ -238,7 +237,7 @@ def main():
         revision = [args.base] if args.base else ["--cached"]
         files = output("git", "diff", *revision, "--name-only", "--no-renames", "-z").split("\0")
         files = [file for file in files if file]
-    plan = select(root, files, package_graph(), args.base is not None) if files else {
+    plan = select(root, files, package_graph()) if files else {
         "files": [], "packages": [], "lint": [], "unresolved": [], "wide": []}
     if args.plan:
         print(json.dumps(plan, indent=2))
