@@ -610,7 +610,7 @@ func TestDevServer_DSMoveWaits_WhatOnlyTheContainerHoldsKeepsIt(t *testing.T) {
 	if a.Running || a.Reason != reasonMoveWaits {
 		t.Fatalf("answer = %+v, want %s", a, reasonMoveWaits)
 	}
-	for _, want := range []string{"holds: .crew/ada/draft.md, uploads/, dev.db. ", topology.KeepOutCommand("appdev"), "cp -a --backup=numbered /var/www/kept-files/appdev/. /var/www/appdev/"} {
+	for _, want := range []string{"holds: .crew/ada/draft.md, uploads/, dev.db. ", topology.KeepOutCommand("appdev"), "if /var/www/kept-files/appdev already stands, rename it first", "cp -a --backup=numbered /var/www/kept-files/appdev/. /var/www/appdev/"} {
 		if !strings.Contains(a.Message, want) {
 			t.Errorf("message = %q, want %q", a.Message, want)
 		}
