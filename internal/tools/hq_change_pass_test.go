@@ -86,7 +86,7 @@ func TestHQPass_MergedChangeNamesItsLeasesAndStages(t *testing.T) {
 			t.Errorf("the merged note lacks %q:\n%s", want, report)
 		}
 	}
-	if strings.Contains(report, ops.LeaseReleaseBranchCall("fix-login", "", false)) {
+	if strings.Contains(report, ops.LeaseReleaseBranchCall("fix-login", "")) {
 		t.Errorf("the merged note names a release for the agent to run:\n%s", report)
 	}
 	if strings.Contains(report, "hqpool-5") {
@@ -778,7 +778,7 @@ func TestLeaseRelease_ResultNamesTheReleasedBranchsChange(t *testing.T) {
 		return hqIdentity(lab.rt).ReadMate(hq.MatePartChanges)
 	})
 
-	for _, want := range []string{"group appdev@fix-login: change #1 merged", kept, ops.LeaseReleaseBranchCall("fix-login", "", false),
+	for _, want := range []string{"group appdev@fix-login: change #1 merged", kept, ops.LeaseReleaseBranchCall("fix-login", ""),
 		"or start new work from main", "group appdev@add-signup: draft #2"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the release result lacks %q: %s", want, got)

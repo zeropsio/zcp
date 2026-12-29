@@ -300,11 +300,10 @@ type LeaseReleaseBy struct {
 
 // refuse refuses the release of rec, the lease its alias names now, when by
 // says another branch, or when the alias had another lease before and by does
-// not show that the caller means this one. Force changes nothing: it discards
-// the work of the lease the caller means.
-func (by LeaseReleaseBy) refuse(stateDir string, rec leaseRecord, force bool) error {
+// not show that the caller means this one, forced or not.
+func (by LeaseReleaseBy) refuse(stateDir string, rec leaseRecord) error {
 	alias, branch := rec.alias(), recordBranch(rec)
-	call := leaseReleaseCall(alias, force) + " branch=" + branch
+	call := leaseReleaseCallOf(alias, branch)
 	if by.Branch != "" {
 		if by.Branch == branch {
 			return nil

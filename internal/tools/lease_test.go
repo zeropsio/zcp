@@ -1310,6 +1310,29 @@ func TestLeaseTool_ReleaseBranch_OrchestratorFailsOne_PerMemberResult(t *testing
 	}
 }
 
+// LR-RETRYUNFORCED: a forced branch release that left a lease held advises the
+// rest without force: the person agreed to lose what that call named.
+// witness: internal/ops/lease_group.go | again := LeaseReleaseBranchCall(branch, repo) → again := LeaseReleaseBranchCall(branch, repo) + " force=true"
+// witness: internal/tools/lease.go | ops.LeaseReleaseBranchCall(branch, repo) + " again → ops.LeaseReleaseBranchCall(branch, repo) + " force=true again
+func TestLeaseTool_LRRetryUnforced_WhatIsLeftIsReleasedUnforced(t *testing.T) {
+	t.Parallel()
+	srv, orchs, _ := groupLeaseServerSSH(t, &guardSSH{})
+	acquireFeatX(t, srv)
+	orchs["webpool"].mu.Lock()
+	orchs["webpool"].busy = true
+	orchs["webpool"].mu.Unlock()
+
+	text := getTextContent(t, callTool(t, srv, "zerops_lease", map[string]any{"action": "release", "branch": "feat-x", "force": "true"}))
+	got := leaseResultOf(t, text)
+	web := leaseViewOf(got.Leases, "webpool-7")
+	if web.State != ops.LeaseStateHeld || !strings.Contains(web.Note, "zerops_lease action=release branch=feat-x") || !strings.Contains(got.NextActions, "zerops_lease action=release branch=feat-x") {
+		t.Fatalf("webpool-7 = %+v, nextActions %q; want it held, both naming the call for the rest", web, got.NextActions)
+	}
+	if strings.Contains(web.Note+got.NextActions, "force=true") {
+		t.Errorf("note %q, nextActions %q advise force for work nobody was shown", web.Note, got.NextActions)
+	}
+}
+
 // LR-RECORDSTAYS: a forced branch release whose containers went, but whose
 // ends could not be saved, advises only the call that drops each record: another
 // conversation may hold the alias by then.

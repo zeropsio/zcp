@@ -20,7 +20,7 @@ Local mode ZCP merges env state from three places into the `.env` file your app 
 **`.env` is fully derived.** Re-running `zerops_env action=generate-dotenv` reproduces it deterministically.
 
 <!-- axis-k-keep: signal-#1 — anti-pattern callout: editing .env directly is the failure mode the safety gate prevents -->
-Don't edit `.env` directly — next regen refuses with a diff and asks you to move keys to `.env.local` or pass `force=true`.
+Don't edit `.env` directly — next regen refuses and names the keys it would drop; move those you keep to `.env.local`.
 
 **`.env.local` is yours.** ZCP never writes it — you create and own it; ZCP only reads it as an overlay merged into `.env`. Add anything you want sticky there.
 

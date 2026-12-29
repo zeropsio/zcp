@@ -1268,22 +1268,29 @@ func poolRetireInNoBundle(t ops.PoolMigrateTree) []string {
 	return out
 }
 
-// lostUnnamed is the work in c, read at root, that no bundle carries and
-// NotKept does not name. A dev service and the code volume read one checkout
-// at two roots.
-func (rec *poolRetireRecord) lostUnnamed(c *ops.PoolMigrateCensus, root string) []string {
+// unreadTrees are the linked worktrees of c, read at root, that git there cannot
+// reach since it registers them under the dev services' mount: edits made in
+// one after the first bundle are in no bundle. One that bundle already read
+// as gone has nothing to lose.
+func (rec *poolRetireRecord) unreadTrees(c *ops.PoolMigrateCensus, root string) []string {
+	mount := rec.root()
+	if root == mount {
+		return nil
+	}
+	goneBefore := func(path string) bool {
+		b := rec.Bundle
+		if b == nil || len(b.Trees) == 0 || b.Trees[0].Path == root {
+			return false
+		}
+		return slices.ContainsFunc(b.Trees, func(t ops.PoolMigrateBundleTree) bool { return t.Path == path && t.Missing })
+	}
 	var out []string
 	for _, t := range c.Trees {
-		asDev := t
-		if below, ok := strings.CutPrefix(t.Path, root); ok {
-			asDev.Path = rec.root() + below
+		below, inside := strings.CutPrefix(t.Path, mount+"/")
+		if !t.Missing || !inside || goneBefore(t.Path) {
+			continue
 		}
-		named := poolRetireInNoBundle(asDev)
-		for i, item := range poolRetireInNoBundle(t) {
-			if !slices.Contains(rec.NotKept, item) && !slices.Contains(rec.NotKept, named[i]) {
-				out = append(out, item)
-			}
-		}
+		out = append(out, fmt.Sprintf("the linked worktree %s (its files are at %s/%s): git there cannot read it since the dev services went, so edits made in it after the first bundle are in no bundle", t.Path, root, below))
 	}
 	return out
 }
@@ -1346,19 +1353,28 @@ type poolRetireRun struct {
 }
 
 // lossHeld reads the checkout on host right before a delete that loses it and
-// names what holds that delete: work no bundle carries that appeared since the
-// record named what is not kept. Git ignores an env file, so no fingerprint
-// shows it. Force lets it go and names it in the record.
+// names what holds that delete: the work no bundle carries, whatever an
+// earlier call agreed to, since no fingerprint shows a change in it. Force
+// lets it go and names it in the record.
 func (r *poolRetireRun) lossHeld(ctx context.Context, host, root string) ([]string, error) {
 	census, err := ops.ReadPoolMigrateCensus(ctx, r.d.ssh, host, root)
 	if err != nil {
 		return nil, err
 	}
-	lost := r.rec.lostUnnamed(census, root)
+	var lost []string
+	for _, t := range census.Trees {
+		lost = append(lost, poolRetireInNoBundle(t)...)
+	}
+	lost = append(lost, r.rec.unreadTrees(census, root)...)
 	if len(lost) == 0 || !r.force {
 		return lost, nil
 	}
-	r.rec.NotKept, r.rec.Forced = append(r.rec.NotKept, lost...), true
+	for _, item := range lost {
+		if !slices.Contains(r.rec.NotKept, item) {
+			r.rec.NotKept = append(r.rec.NotKept, item)
+		}
+	}
+	r.rec.Forced = true
 	return nil, savePoolRetireRecord(r.d.stateDir, r.rec)
 }
 
@@ -1739,7 +1755,7 @@ func poolRetireKeyedByDev(stateDir, dev string) bool {
 // call.
 func (r *poolRetireRun) callAgain(why string) *mcp.CallToolResult {
 	resp := poolMigrateAt(r.resp, poolMigrateStepRetiring, nil,
-		fmt.Sprintf("%s. The retire keeps its record at %s: call again — zerops_workflow workflow=%q action=%q service=%q with the same acknowledgment — and it resumes against %s's state by id.",
+		fmt.Sprintf("%s. The retire keeps its record at %s: call again — zerops_workflow workflow=%q action=%q service=%q with the same acknowledgment and without force — and it resumes against %s's state by id.",
 			why, r.rec.Phase, workflowPoolMigrate, actionRetire, r.rec.Dev, r.rec.Dev))
 	resp.Action = actionRetire
 	resp.Retire = r.rec.view()

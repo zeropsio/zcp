@@ -1007,7 +1007,7 @@ func handBackOutcome(rec leaseRecord, view LeaseView, err error) (what, next str
 			"Drop the record before acquiring again: " + stays.call()
 	case err != nil:
 		return fmt.Sprintf("handing the container back failed (%v), so %s stays reserved and its record is kept", err, alias),
-			"Release it before acquiring again: " + rec.forcedReleaseCall()
+			"Release it before acquiring again: " + rec.releaseCall()
 	case view.containerDeleted:
 		return "the container could not be reset (the platform created it for the pool's minContainers, so it has no primary snapshot), so it was deleted, and the lease was removed",
 			leaseGoneNext + ". " + unresettableAdvice
@@ -1372,7 +1372,7 @@ func inspectLeaseRelease(ctx context.Context, d LeaseDeps, rec leaseRecord) (lea
 	if d.SSH == nil {
 		return leaseGuardResult{}, unsavedWork{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("Lease %s could not be checked for unsaved work — this zcp has no ssh to the container — so it was not released", rec.alias()),
-			fmt.Sprintf("Release it from a zcp in the project, which reaches the container over ssh, or release with force=true to discard whatever it holds: zerops_lease action=release lease=%s force=true", rec.alias()))
+			fmt.Sprintf("Release it from a zcp in the project, which reaches the container over ssh, or, only once the person agreed to lose whatever it holds unread, release with force=true: zerops_lease action=release lease=%s force=true", rec.alias()))
 	}
 	w, err := readUnsavedWork(ctx, d.SSH, rec.alias())
 	if err != nil {
@@ -1389,7 +1389,7 @@ func inspectLeaseRelease(ctx context.Context, d LeaseDeps, rec leaseRecord) (lea
 		}
 		pe := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("Lease %s could not be checked for unsaved work, so it was not released", rec.alias()),
-			"Look at the container's git state (git -C /var/www status) or release with force=true to discard whatever is there")
+			"Look at the container's git state (git -C /var/www status); or, only once the person agreed to lose whatever it holds unread, release with force=true")
 		pe.Cause = err
 		return leaseGuardResult{}, unsavedWork{}, pe
 	}
@@ -1418,7 +1418,7 @@ func unreachableGuard(ctx context.Context, d LeaseDeps, rec leaseRecord, sshErr 
 	}
 	pe := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		fmt.Sprintf("Lease %s could not be reached over ssh to check for unsaved work and %s, so it was not released", rec.alias(), state),
-		fmt.Sprintf("zerops_lease action=status shows whether its alias and mount are in place; release with force=true to discard whatever it holds: zerops_lease action=release lease=%s force=true", rec.alias()))
+		fmt.Sprintf("zerops_lease action=status shows whether its alias and mount are in place; or, only once the person agreed to lose whatever it holds unread, release with force=true: zerops_lease action=release lease=%s force=true", rec.alias()))
 	pe.Cause = sshErr
 	return leaseGuardResult{}, pe
 }

@@ -739,7 +739,7 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 				forgetLeaseSessions(stateDir, change.Leases)
 				return jsonResult(leaseToolResult{
 					Action: input.Action, Leases: append([]ops.LeaseView{}, change.Leases...), Rewired: change.Rewired,
-					NextActions: joinNext(leaseEndedNext(change.Ended), leaseReleaseBranchNext(change.Leases, input.Branch, input.Repo, force), leaseRewireNext(change.Rewired), releasedChanges(change.Leases)), Envelope: envelope(ctx),
+					NextActions: joinNext(leaseEndedNext(change.Ended), leaseReleaseBranchNext(change.Leases, input.Branch, input.Repo), leaseRewireNext(change.Rewired), releasedChanges(change.Leases)), Envelope: envelope(ctx),
 				}), nil, nil
 			case input.Lease == "":
 				return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
@@ -1015,10 +1015,10 @@ func leaseNotAnsweringNext(views []ops.LeaseView) string {
 }
 
 // leaseReleaseBranchNext is what a release of a branch tells the agent when
-// a lease of it could not be released: which, and that the same call again
+// a lease of it could not be released: which, and the unforced call that
 // releases what is left (a released lease has no record left); "" when every
 // lease went.
-func leaseReleaseBranchNext(views []ops.LeaseView, branch, repo string, force bool) string {
+func leaseReleaseBranchNext(views []ops.LeaseView, branch, repo string) string {
 	var failed, dropped []string
 	for _, v := range views {
 		switch call := v.DropCall(); {
@@ -1037,7 +1037,7 @@ func leaseReleaseBranchNext(views []ops.LeaseView, branch, repo string, force bo
 	} else if len(failed) < len(views) {
 		next += " Every other lease of the branch was released."
 	}
-	return next + " " + ops.LeaseReleaseBranchCall(branch, repo, force) + " again releases what is left of the branch."
+	return next + " " + ops.LeaseReleaseBranchCall(branch, repo) + " again releases what is left of the branch."
 }
 
 // leaseEndedNext says that a released branch's leases had ended before.

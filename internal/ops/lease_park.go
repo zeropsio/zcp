@@ -453,7 +453,7 @@ func wakeParkedForGuard(ctx context.Context, d LeaseDeps, rec leaseRecord, v lea
 func parkedReleaseRefusal(alias, why string) error {
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		fmt.Sprintf("Lease %s is parked and %s, so it was not released", alias, why),
-		fmt.Sprintf("%s starts it, then release it; or release with force=true to discard whatever it holds: zerops_lease action=release lease=%s force=true", LeaseUnparkCall(alias), alias))
+		fmt.Sprintf("%s starts it, then release it; or, only once the person agreed to lose whatever it holds unread, release with force=true: zerops_lease action=release lease=%s force=true", LeaseUnparkCall(alias), alias))
 }
 
 // reparkAfterRefusal is a release's refusal once it started a parked lease's

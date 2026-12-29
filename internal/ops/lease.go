@@ -1293,7 +1293,7 @@ func LeaseReleaseChange(ctx context.Context, d LeaseDeps, alias string, by Lease
 	if rec.HolderID != "" {
 		return LeaseChange{}, mateHeldRefusal(alias)
 	}
-	if err := by.refuse(d.StateDir, rec, force); err != nil {
+	if err := by.refuse(d.StateDir, rec); err != nil {
 		return LeaseChange{}, err
 	}
 	if err := wakeLeasePools(ctx, d, alias); err != nil {
@@ -1332,15 +1332,6 @@ func (r leaseRecord) releaseCall() string {
 		return mateLeaseReleaseCall
 	}
 	return leaseReleaseCallOf(r.alias(), recordBranch(r))
-}
-
-// forcedReleaseCall releases r with the work it holds. It names the branch, so
-// it never takes a later lease of another branch under the alias.
-func (r leaseRecord) forcedReleaseCall() string {
-	if r.HolderID != "" {
-		return r.releaseCall()
-	}
-	return r.releaseCall() + " force=true"
 }
 
 func mateHeldRefusal(aliases ...string) *platform.PlatformError {
@@ -1473,11 +1464,11 @@ func matchLeaseID(stateDir, alias, id string) (leaseRecord, bool, error) {
 }
 
 // An id release already holds these locks from before its record match.
-func lockSingleRelease(ctx context.Context, d LeaseDeps, rec leaseRecord, force, groupLocked bool) (func(), error) {
+func lockSingleRelease(ctx context.Context, d LeaseDeps, rec leaseRecord, groupLocked bool) (func(), error) {
 	if groupLocked {
 		return func() {}, nil
 	}
-	return lockReleaseGroup(ctx, d, []leaseRecord{rec}, leaseReleaseCall(rec.alias(), force))
+	return lockReleaseGroup(ctx, d, []leaseRecord{rec}, rec.releaseCall())
 }
 
 func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, force bool, check func(context.Context, LeaseDeps, leaseRecord) (leaseGuardResult, error), groupLocked bool) (LeaseChange, error) {
@@ -1515,7 +1506,7 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, force
 	// The rewire, the release and the drop of the record run under the
 	// group's lock (lockLeaseGroup): a release of a sibling, or an acquire's
 	// rewire, computes its overlay before or after this one, never across it.
-	unlockGroup, err := lockSingleRelease(ctx, d, rec, force, groupLocked)
+	unlockGroup, err := lockSingleRelease(ctx, d, rec, groupLocked)
 	if err != nil {
 		return LeaseChange{}, reparkAfterRefusal(ctx, d, rec, wake, err)
 	}
@@ -1563,7 +1554,7 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, force
 // the container and the orchestrator releases and deletes nothing: a free
 // container is reset by a release whatever lease it carries.
 func releaseLost(ctx context.Context, d LeaseDeps, rec leaseRecord, why string, groupLocked bool) (LeaseChange, error) {
-	unlock, err := lockSingleRelease(ctx, d, rec, false, groupLocked)
+	unlock, err := lockSingleRelease(ctx, d, rec, groupLocked)
 	if err != nil {
 		return LeaseChange{}, err
 	}

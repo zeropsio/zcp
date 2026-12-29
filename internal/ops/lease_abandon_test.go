@@ -49,14 +49,14 @@ func TestAbandonLease_MessageAndSuggestionSayWhereTheContainerWent(t *testing.T)
 		{
 			name:       "the release is refused: still reserved",
 			releaseErr: busy, wantKept: true,
-			wantMsg: []string{"stays reserved"}, wantSug: []string{"zerops_lease action=release lease=devpool-3 branch=feature force=true"},
-			bannedBoth: []string{"was released", "released with a reset", "deleted", "dropped"},
+			wantMsg: []string{"stays reserved"}, wantSug: []string{"zerops_lease action=release lease=devpool-3 branch=feature"},
+			bannedBoth: []string{"was released", "released with a reset", "deleted", "dropped", "force=true"},
 		},
 		{
 			name:       "could not be reset and the delete is refused: still reserved",
 			releaseErr: noPrimarySnapshot(), deleteErr: busy, wantKept: true,
-			wantMsg: []string{"stays reserved", "could not be reset"}, wantSug: []string{"zerops_lease action=release lease=devpool-3 branch=feature force=true"},
-			bannedBoth: []string{"was released", "released with a reset", "dropped"},
+			wantMsg: []string{"stays reserved", "could not be reset"}, wantSug: []string{"zerops_lease action=release lease=devpool-3 branch=feature"},
+			bannedBoth: []string{"was released", "released with a reset", "dropped", "force=true"},
 		},
 	}
 	for _, tt := range tests {
@@ -142,5 +142,40 @@ func TestAbandonLease_LPHandedBack_AnUnsavedEndNeedsNoForce(t *testing.T) {
 		if _, next := handBackOutcome(rec, LeaseView{}, failure); !strings.Contains(next, mateLeaseReleaseCall) || strings.Contains(next, "force=true") {
 			t.Errorf("a Mate's lease, %s: %q, want the Mate's own release call", name, next)
 		}
+	}
+}
+
+// LP-UNFORCEDNEXT: the release a failed checkout advises loses no work its
+// container took on since: a later acquire of the branch got the container
+// back and somebody edited in it before the call came.
+// witness: internal/ops/lease_checkout.go | "Release it before acquiring again: " + rec.releaseCall() → "Release it before acquiring again: " + rec.releaseCall() + " force=true"
+func TestLeaseAdvice_LPUnforcedNext_TheAdvisedReleaseLosesNoLaterWork(t *testing.T) {
+	t.Parallel()
+	fx := newLeaseFixture(t)
+	fx.swarm.acquired = acquiredAs(3)
+	fx.swarm.releaseErr = &platform.SwarmError{Status: http.StatusConflict, Code: "containerAction", Message: "container is busy", Reason: "container-busy", Retryable: true}
+	out := "fatal: repository not found"
+	ssh := &leaseSSH{fn: func(string, string) ([]byte, error) { return []byte(out), sshFailure(out, exitError(t, 128)) }}
+	fx.deps.SSH = ssh
+	_, err := LeaseAcquire(t.Context(), fx.deps, testPoolHost, testRepo, "feature")
+	var pe *platform.PlatformError
+	if !errors.As(err, &pe) || !strings.Contains(pe.Suggestion, "lease=devpool-3 branch=feature") {
+		t.Fatalf("err = %v, want the refusal naming the release", err)
+	}
+
+	fx.swarm.releaseErr = nil
+	ssh.setHandler(func(_, command string) ([]byte, error) {
+		if strings.Contains(command, "status --porcelain") {
+			return []byte(" M app.go\n"), nil
+		}
+		if strings.Contains(command, "rev-list --count") {
+			return []byte("0\n"), nil
+		}
+		return nil, nil
+	})
+	before := len(fx.swarm.releases)
+	change, err := LeaseReleaseChange(t.Context(), fx.deps, "devpool-3", LeaseReleaseBy{Branch: "feature"}, strings.Contains(pe.Suggestion, "force=true"))
+	if err == nil || !strings.Contains(err.Error(), "app.go") || len(fx.swarm.releases) != before {
+		t.Errorf("the advised release = %+v, %v with releases %+v; want it refused naming app.go, the container kept", change.Leases, err, fx.swarm.releases)
 	}
 }

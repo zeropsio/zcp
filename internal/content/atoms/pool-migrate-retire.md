@@ -78,9 +78,9 @@ mounts the volume, without saying which: the answer reads `retiring` with
 — a deploy replaces its container without the mount — or delete the service,
 then re-send the acknowledged call. If the checkout changed while the dev
 services were going, nothing on the volume is deleted until the person agrees
-and the call carries `force=true`; a new bundle is taken from the volume
-first — the newer copy, which the retired answer names with
-`retire.codeVolume.restore`.
+to what the answer names and that call carries `force=true`; a new bundle is
+taken from the volume first — the newer copy, which the retired answer names
+with `retire.codeVolume.restore`.
 
 If the repository moved meanwhile, or a step fails before the delete, the
 retire stops: `status: "aborted"`, the pair keyed by the dev service again,
@@ -88,8 +88,9 @@ its mount back, nothing deleted. Call the retire again once nothing writes
 to it.
 
 **Retiring.** A retire cut short — a delete still running, a lost call —
-reads `retiring`; re-send the acknowledged call and it resumes from where
-it stopped, never deleting anything twice. **Retired**: the dev service is
+reads `retiring`; re-send the acknowledged call without `force` and it
+resumes from where it stopped, never deleting anything twice: work it would
+still lose is named again. **Retired**: the dev service is
 gone, its URL with it; the stage deploys from a lease of the pool
 (`zerops_deploy sourceService="<alias>" targetService="<stage>"`).
 `retire.gaps` names what a migrated part does not have yet. In a Mate the

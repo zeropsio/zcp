@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -267,10 +268,11 @@ func addEnvFile(r *retireRig) {
 }
 
 // PR-LASTLOOK: an env file written after the census reached the bundle holds
-// the delete that loses it, until a call carries force. Git ignores it, so
-// both readings agree.
+// the delete that loses it, until that call carries force. Git ignores it, so
+// both readings agree, and nothing shows that one agreed to earlier changed.
 // witness: internal/tools/workflow_pool_migrate_retire.go | lost, err := r.lossHeld(ctx, dev, r.rec.root()) → lost, err := []string(nil), error(nil)
 // witness: internal/tools/workflow_pool_migrate_retire_volume.go | lost, err := r.lossHeld(ctx, v.Hostname, ops.CodeVolumeDataRoot) → lost, err := []string(nil), error(nil)
+// witness: internal/tools/workflow_pool_migrate_retire_volume.go | if len(unkept) > 0 { → if false {
 func TestPoolRetire_PRLastLook_ALateEnvFileHoldsTheDelete(t *testing.T) {
 	t.Parallel()
 	named := func(t *testing.T, r *retireRig) {
@@ -306,15 +308,84 @@ func TestPoolRetire_PRLastLook_ALateEnvFileHoldsTheDelete(t *testing.T) {
 		}
 		named(t, v.r)
 	})
-	t.Run("work the record names already", func(t *testing.T) {
+	t.Run("agreed to on an earlier call", func(t *testing.T) {
 		t.Parallel()
-		tree := func(root string) *ops.PoolMigrateCensus {
-			return &ops.PoolMigrateCensus{Trees: []ops.PoolMigrateTree{{Path: root, EnvFiles: []string{".env"}}, {Path: root + "/.crew/a", EnvFiles: []string{".env"}}}}
+		agreed := []string{".env.local in " + topology.CodeMountRoot + ": a .env file is named, never archived", ".env.local in " + variantBMount + ": a .env file is named, never archived"}
+		v := newCodeVolumeRig(t, variantBConfig)
+		v.seedVolumeRecord(t, poolRetireDeletingVolume)
+		addEnvFile(v.r)
+		rec := retireRecordOf(t, v.r.f.stateDir)
+		rec.Forced, rec.NotKept = true, agreed
+		if err := savePoolRetireRecord(v.r.f.stateDir, rec); err != nil {
+			t.Fatal(err)
 		}
-		rec := &poolRetireRecord{Dev: "appdev", CodeVolume: &poolRetireVolume{Hostname: "vol", MountPath: variantBMount}}
-		rec.NotKept = poolRetireNotKept(rec.Dev, rec.root(), tree(variantBMount), nil)
-		if lost := rec.lostUnnamed(tree(ops.CodeVolumeDataRoot), ops.CodeVolumeDataRoot); len(lost) > 0 {
-			t.Errorf("lost = %q, want none: the person agreed to it on the dev service", lost)
+		out, _ := v.retire(t, variantBRetireInput(true, false))
+		if !slices.Equal(poolMigrateReasons(out), []string{poolRetireRefuseUnsaved}) || !strings.Contains(fmt.Sprint(out), ".env.local") || len(v.client.deletes()) > 0 {
+			t.Fatalf("retire = %v, deletes %q; want it held by the env file again: its content may be new", out, v.client.deletes())
 		}
 	})
+	t.Run("beside a moved checkout", func(t *testing.T) {
+		t.Parallel()
+		v := newCodeVolumeRig(t, variantBConfig)
+		v.seedVolumeRecord(t, poolRetireDeletingVolume)
+		addEnvFile(v.r)
+		if err := os.WriteFile(filepath.Join(v.r.ssh.repo, "app.txt"), []byte("moved\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, _ := v.retire(t, variantBRetireInput(true, false))
+		if said := fmt.Sprint(out["refusals"]); !slices.Equal(poolMigrateReasons(out), []string{poolRetireAbortFingerprint}) || !strings.Contains(said, ".env.local") {
+			t.Fatalf("retire = %v, want the env file named in the call that asks for force", out)
+		}
+	})
+}
+
+// PR-UNREADTREE: a linked worktree the first bundle read on the dev service
+// and the volume's own container cannot: git registers it under the dev's mount.
+// witness: internal/tools/workflow_pool_migrate_retire.go | 	lost = append(lost, r.rec.unreadTrees(census, root)...) → 	_ = r.rec.unreadTrees(census, root)
+// witness: internal/tools/workflow_pool_migrate_retire.go | return t.Path == path && t.Missing → return t.Path == path
+func TestPoolRetire_PRUnreadTree_AWorktreeTheVolumeCannotReadHoldsIt(t *testing.T) {
+	t.Parallel()
+	const crew = variantBMount + "/.crew/a"
+	for _, tc := range []struct {
+		name, path string
+		// bundled are the worktrees the first bundle read beside its checkout.
+		bundled []ops.PoolMigrateBundleTree
+		// readAt is where the first bundle read the checkout.
+		readAt string
+		held   bool
+	}{
+		{name: "in the bundle", path: crew, bundled: []ops.PoolMigrateBundleTree{{Path: crew}}, readAt: variantBMount, held: true},
+		{name: "never in the bundle", path: crew, readAt: variantBMount, held: true},
+		{name: "gone when the bundle was taken", path: crew, bundled: []ops.PoolMigrateBundleTree{{Path: crew, Missing: true}}, readAt: variantBMount},
+		{name: "outside the volume", path: "/tmp/a", bundled: []ops.PoolMigrateBundleTree{{Path: "/tmp/a"}}, readAt: variantBMount},
+		{name: "the bundle was taken in the volume's container", path: crew, bundled: []ops.PoolMigrateBundleTree{{Path: crew, Missing: true}}, readAt: ops.CodeVolumeDataRoot, held: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			v := newCodeVolumeRig(t, variantBConfig)
+			v.seedVolumeRecord(t, poolRetireDeletingVolume)
+			rec := retireRecordOf(t, v.r.f.stateDir)
+			rec.Bundle.Trees = append([]ops.PoolMigrateBundleTree{{Path: tc.readAt}}, tc.bundled...)
+			if err := savePoolRetireRecord(v.r.f.stateDir, rec); err != nil {
+				t.Fatal(err)
+			}
+			v.r.ssh.output = strings.Replace(v.r.ssh.output, "zcp-census-end\n", "T "+tc.path+"\nTM\nzcp-census-end\n", 1)
+			out, isErr := v.retire(t, variantBRetireInput(true, false))
+			if !tc.held {
+				if isErr || out["step"] != "retired" {
+					t.Fatalf("retire = %v, want retired: the worktree has nothing to lose", out)
+				}
+				return
+			}
+			if !slices.Equal(poolMigrateReasons(out), []string{poolRetireRefuseUnsaved}) || !strings.Contains(fmt.Sprint(out["refusals"]), tc.path) || len(v.client.deletes()) > 0 {
+				t.Fatalf("retire = %v, deletes %q; want it held, naming %s", out, v.client.deletes(), tc.path)
+			}
+			if out, isErr := v.retire(t, variantBRetireInput(true, true)); isErr || out["step"] != "retired" {
+				t.Fatalf("forced = %v, want retired", out)
+			}
+			if rec := retireRecordOf(t, v.r.f.stateDir); !rec.Forced || !strings.Contains(strings.Join(rec.NotKept, "\n"), tc.path) {
+				t.Errorf("forced %v, not kept %q; want the worktree named", rec.Forced, rec.NotKept)
+			}
+		})
+	}
 }

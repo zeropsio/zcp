@@ -144,13 +144,13 @@ func checkLocalDotenvFresh(
 		return LocalDotenvCheckResult{
 			Status: LocalDotenvUnownedEdits,
 			Setup:  plan.Setup,
-			Detail: fmt.Sprintf(".env has %d key(s) not produced by any source — move to .env.local or pass force=true", len(diff.Unowned)),
+			Detail: fmt.Sprintf(".env has %d key(s) not produced by any source: a new .env drops them, so move those you keep to .env.local", len(diff.Unowned)),
 			Diff:   diff,
 			RecoveryHint: &LocalDotenvRecovery{
 				Tool:    "zerops_env",
 				Action:  "generate-dotenv",
 				Args:    map[string]string{"setup": plan.Setup, "preview": "true"},
-				Comment: "Preview the diff to see which keys are unowned, then either move to .env.local or pass force=true.",
+				Comment: "Preview the diff to see which keys are unowned, then move those you keep to .env.local.",
 			},
 		}
 	case !diff.IsClean():

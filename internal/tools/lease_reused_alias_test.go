@@ -45,7 +45,7 @@ func leaseCall(t *testing.T, srv *mcp.Server, args map[string]any) (string, bool
 
 // LR-REUSEDALIAS: an alias the pool gave out again releases only for the
 // session that took the lease it names now, or for a call naming its branch.
-// witness: internal/ops/lease.go | if err := by.refuse(d.StateDir, rec, force); err != nil { → if err := by.refuse(d.StateDir, rec, force); false {
+// witness: internal/ops/lease.go | if err := by.refuse(d.StateDir, rec); err != nil { → if err := by.refuse(d.StateDir, rec); false {
 // witness: internal/ops/lease_ended.go | if by.AcquiredAt != "" { → if false {
 // witness: internal/ops/lease_ended.go | if by.Branch == branch { → if by.Branch != "" {
 // witness: internal/tools/lease.go | 	taken.take(change.Leases) → 	_ = taken.take
@@ -73,8 +73,8 @@ func TestLeaseRelease_LRReusedAlias_NeverEndsAnotherSessionsLease(t *testing.T) 
 	if !failed || held() != "theirs" {
 		t.Fatalf("a release by the alias given out again = %s with %q held, want it refused", text, held())
 	}
-	for _, want := range []string{"(branch mine) is released already", "of branch theirs", "zerops_lease action=release lease=devpool-3 force=true branch=theirs"} {
-		if !strings.Contains(text, want) {
+	for _, want := range []string{"(branch mine) is released already", "of branch theirs", "zerops_lease action=release lease=devpool-3 branch=theirs"} {
+		if !strings.Contains(text, want) || strings.Contains(text, "force=true") {
 			t.Errorf("the refusal does not say %q: %s", want, text)
 		}
 	}

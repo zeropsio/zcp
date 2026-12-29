@@ -1992,7 +1992,7 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 	// The releases and the rewire of what stays held run under the group's
 	// lock (lockLeaseGroup): no overlay naming a lease that goes is sent after
 	// it went.
-	again := LeaseReleaseBranchCall(branch, repo, force)
+	again := LeaseReleaseBranchCall(branch, repo)
 	unlock, err := lockReleaseGroup(ctx, d, group, again)
 	if err != nil {
 		return LeaseChange{}, dropEndedOnCall(ctx, d, members, reparkMembers(ctx, d, members, err))
@@ -2385,7 +2385,7 @@ func branchReleaseGuard(d LeaseDeps, members []*releaseMember, repo, branch stri
 	if unsaved.Any() {
 		fixes = append([]string{keepWorkHint(&unsaved, onHQ, "each container that holds it", "<alias>")}, fixes...)
 	}
-	fixes = append(fixes, "Or once the person agreed to lose whatever every lease of the branch holds, release with force=true: "+LeaseReleaseBranchCall(branch, repo, true))
+	fixes = append(fixes, "Or once the person agreed to lose whatever every lease of the branch holds, release with force=true: "+LeaseReleaseBranchCall(branch, repo)+" force=true")
 	return false, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		why+", so none of them was released: "+strings.Join(states, "; "),
 		strings.Join(fixes, ". "))
@@ -2437,14 +2437,12 @@ func unreleasedView(ctx context.Context, d LeaseDeps, rec leaseRecord, guard lea
 }
 
 // LeaseReleaseBranchCall is the zerops_lease call that releases branch — of
-// repo, when one was named — forced or not.
-func LeaseReleaseBranchCall(branch, repo string, force bool) string {
+// repo, when one was named. It never carries force: that is a person's
+// agreement to lose work the call's own refusal has just named.
+func LeaseReleaseBranchCall(branch, repo string) string {
 	call := "zerops_lease action=release branch=" + branch
 	if repo = strings.TrimSpace(repo); repo != "" {
 		call += " repo=" + repo
-	}
-	if force {
-		call += " force=true"
 	}
 	return call
 }
@@ -2452,15 +2450,5 @@ func LeaseReleaseBranchCall(branch, repo string, force bool) string {
 // leaseReleaseCallOf is the call that releases the lease of branch at alias,
 // from any zcp session (LeaseReleaseBy).
 func leaseReleaseCallOf(alias, branch string) string {
-	return leaseReleaseCall(alias, false) + " branch=" + cmp.Or(branch, leaseDefaultBranch)
-}
-
-// leaseReleaseCall is the zerops_lease call that releases the lease at alias,
-// forced or not.
-func leaseReleaseCall(alias string, force bool) string {
-	call := "zerops_lease action=release lease=" + alias
-	if force {
-		call += " force=true"
-	}
-	return call
+	return "zerops_lease action=release lease=" + alias + " branch=" + cmp.Or(branch, leaseDefaultBranch)
 }

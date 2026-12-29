@@ -203,3 +203,32 @@ func TestLeaseRelease_LRSettleOthers_AnAcquireLeavesItsOwnBranch(t *testing.T) {
 		t.Errorf("released %v, want the two other groups", released)
 	}
 }
+
+// LR-RECORDWORDS: zcp's own release of a settled or accepted branch says of a
+// lease whose container went, but whose end could not be saved, that only its
+// record stays, naming the call that drops it.
+// witness: internal/tools/hq_lease_completion.go | case lease.DropCall() != "": → case false:
+func TestLeaseRelease_LRRecordWords_AnUnsavedEndIsNoCopyKept(t *testing.T) {
+	const alias, branch = "webpool-1", "feature"
+	dir := t.TempDir()
+	t.Setenv("ZCP_MATE_ENABLED", "1")
+	t.Setenv(mate.EnvStatusFile, filepath.Join(dir, "status.json"))
+	writeHQLeaseRecord(t, dir, "webpool", 1, leaseReleaseHQRepo, branch)
+	// A file at the folder's name refuses every write into it.
+	if err := os.WriteFile(filepath.Join(dir, "leases-ended"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	released, err := ops.LeaseReleaseGroupAccepted(t.Context(), settlementLeaseDeps(dir, &settlementSSH{}), leaseReleaseHQRepo, branch, func([]ops.LeaseTargetInfo) bool { return true })
+	if err != nil || len(released.Leases) != 1 || released.Leases[0].DropCall() == "" {
+		t.Fatalf("release = %+v, %v, want one lease whose record stays", released, err)
+	}
+	group := leaseGroupOnHQ{repo: "appdev", branch: branch, leases: []ops.LeaseTargetInfo{{Alias: alias}}}
+	for name, words := range map[string]string{
+		"accepted": acceptedReleaseWords(7, group, released, nil),
+		"settled":  settlementWords(hq.InventoryBranch{State: hq.ChangeMerged}, hqtest.PreviewHead, group, released, nil),
+	} {
+		if !strings.Contains(words, "zerops_lease action=release lease="+alias+" branch="+branch) || strings.Contains(words, "stay until the change") || strings.Contains(words, "stay held") {
+			t.Errorf("%s: %q, want only the record to stay, with the call that drops it", name, words)
+		}
+	}
+}

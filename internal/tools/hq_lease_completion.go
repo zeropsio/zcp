@@ -462,18 +462,7 @@ func acceptedReleaseWords(number int, group leaseGroupOnHQ, released ops.LeaseCh
 	case err != nil:
 		return fmt.Sprintf("%s, but its copies %s of %q stay until the change merges or is dropped (%s)", accepted, held, group.branch, err)
 	}
-	var went, stayed []string
-	for _, lease := range released.Leases {
-		if lease.Error != "" {
-			stayed = append(stayed, fmt.Sprintf("%s (%s)", lease.Alias, lease.Error))
-			continue
-		}
-		went = append(went, lease.Alias+releaseOutcomeWords(lease.ReleaseOutcome()))
-	}
-	words := fmt.Sprintf("%s, so zcp released the copies of %q: %s", accepted, group.branch, strings.Join(went, ", "))
-	if len(stayed) > 0 {
-		words += fmt.Sprintf("; %s stay until the change merges or is dropped", strings.Join(stayed, ", "))
-	}
+	words := accepted + releasedCopiesWords(released.Leases, fmt.Sprintf("the copies of %q", group.branch), "stay until the change merges or is dropped")
 	return joinNext(words, leaseRewireNext(released.Rewired))
 }
 
@@ -518,20 +507,36 @@ func settlementWords(answer hq.InventoryBranch, head string, group leaseGroupOnH
 	case err != nil:
 		words = fmt.Sprintf("%s, but its copies %s were not released (%s); the next pass tries again", standing, held, err)
 	default:
-		var went, stayed []string
-		for _, lease := range released.Leases {
-			if lease.Error != "" {
-				stayed = append(stayed, fmt.Sprintf("%s (%s)", lease.Alias, lease.Error))
-				continue
-			}
-			went = append(went, lease.Alias+releaseOutcomeWords(lease.ReleaseOutcome()))
-		}
-		words = fmt.Sprintf("%s, so zcp released its copies: %s", standing, strings.Join(went, ", "))
-		if len(stayed) > 0 {
-			words += fmt.Sprintf("; %s stay held and the next pass tries again", strings.Join(stayed, ", "))
-		}
+		words = standing + releasedCopiesWords(released.Leases, "its copies", "stay held and the next pass tries again")
 	}
 	return joinNext(words, leaseRewireNext(released.Rewired))
+}
+
+// releasedCopiesWords says which of leases, the copies what names, a release
+// freed, and that the ones still held stay as stays says. A lease whose
+// container went counts as freed though its record stays: its error says so.
+func releasedCopiesWords(leases []ops.LeaseView, what, stays string) string {
+	var went, held []string
+	for _, lease := range leases {
+		withError := fmt.Sprintf("%s (%s)", lease.Alias, lease.Error)
+		switch {
+		case lease.DropCall() != "":
+			went = append(went, withError)
+		case lease.Error != "":
+			held = append(held, withError)
+		default:
+			went = append(went, lease.Alias+releaseOutcomeWords(lease.ReleaseOutcome()))
+		}
+	}
+	still := strings.Join(held, ", ") + " " + stays
+	switch {
+	case len(went) == 0:
+		return ", but " + still
+	case len(held) == 0:
+		return fmt.Sprintf(", so zcp released %s: %s", what, strings.Join(went, ", "))
+	default:
+		return fmt.Sprintf(", so zcp released %s: %s; %s", what, strings.Join(went, ", "), still)
+	}
 }
 
 func unsavedWorkWords(refusal *ops.LeaseUnsavedError) string {

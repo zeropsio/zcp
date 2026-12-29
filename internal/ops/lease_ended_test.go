@@ -202,10 +202,10 @@ func TestLeaseDrop_LPEndAlias_AnAliasGivenOutAgainRemembersTheFirst(t *testing.T
 		t.Fatalf("the next lease's record held = %v (%v), want it kept", held, err)
 	}
 	// A conversation resumed since then has no acquire time to say.
-	if err := (LeaseReleaseBy{}).refuse(stateDir, next, true); err == nil {
+	if err := (LeaseReleaseBy{}).refuse(stateDir, next); err == nil {
 		t.Error("a late release of the first lease took the next one")
 	}
-	if err := (LeaseReleaseBy{AcquiredAt: next.AcquiredAt}).refuse(stateDir, next, false); err != nil {
+	if err := (LeaseReleaseBy{AcquiredAt: next.AcquiredAt}).refuse(stateDir, next); err != nil {
 		t.Errorf("a release by the session that took it = %v, want it let through", err)
 	}
 }
@@ -272,7 +272,7 @@ func TestLeaseRelease_LPEndedFirst_ACutDropIsRemembered(t *testing.T) {
 	if ended, ok := readEndedLease(fx.stateDir, "devpool-3"); !ok || ended.AcquiredAt != first.AcquiredAt {
 		t.Fatalf("ended lease = %+v, %v, want the end written before the record goes", ended, ok)
 	}
-	if err := (LeaseReleaseBy{}).refuse(fx.stateDir, rec, false); err != nil {
+	if err := (LeaseReleaseBy{}).refuse(fx.stateDir, rec); err != nil {
 		t.Errorf("a release of the lease still recorded = %v, want it let through", err)
 	}
 
@@ -286,7 +286,7 @@ func TestLeaseRelease_LPEndedFirst_ACutDropIsRemembered(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, by := range map[string]LeaseReleaseBy{"by the alias alone": {}, "by the session that took it": {AcquiredAt: first.AcquiredAt}} {
-		if err := by.refuse(fx.stateDir, next, false); err == nil || !strings.Contains(err.Error(), "(branch feature) is released already") {
+		if err := by.refuse(fx.stateDir, next); err == nil || !strings.Contains(err.Error(), "(branch feature) is released already") {
 			t.Errorf("a late release %s = %v, want it refused, naming the ended lease", name, err)
 		}
 	}

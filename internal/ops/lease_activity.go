@@ -566,7 +566,7 @@ func idleNext(d LeaseDeps, g branchLeases, views []LeaseView, held []int, quiet 
 		repo = g.repo
 	}
 	return fmt.Sprintf("Nothing has happened in branch %s's leases (%s) for %s and none holds unsaved work: %s releases them all.",
-		g.branch, joinAnd(aliases), ago, LeaseReleaseBranchCall(g.branch, repo, false))
+		g.branch, joinAnd(aliases), ago, LeaseReleaseBranchCall(g.branch, repo))
 }
 
 // agoText says how long d is: under an hour, whole hours below two days,

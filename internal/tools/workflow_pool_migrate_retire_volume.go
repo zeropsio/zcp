@@ -460,8 +460,16 @@ func (r *poolRetireRun) deleteVolume(ctx context.Context) *mcp.CallToolResult {
 	moved := poolRetireVolumeMoved(v, now)
 	if len(moved) > 0 {
 		if !r.force {
-			return r.volumeHeld(poolRetireAbortFingerprint, fmt.Sprintf("The checkout on the code volume %s moved after its bundle was taken — %s — while the dev services were being deleted, so the bundle does not hold it and nothing on the volume is deleted. Every dev service is gone: only once the person agreed to deleting the volume as it is now, re-send the retire with force=true — a new verified bundle is taken from the volume itself before its delete.",
-				v.Hostname, strings.Join(moved, "; ")))
+			unkept, err := r.lossHeld(ctx, v.Hostname, ops.CodeVolumeDataRoot)
+			if err != nil {
+				return r.callAgain(withSSHStderr("the unsaved work on the code volume "+v.Hostname+" could not be checked", err))
+			}
+			var beside string
+			if len(unkept) > 0 {
+				beside = " No bundle will hold " + strings.Join(unkept, "; ") + "."
+			}
+			return r.volumeHeld(poolRetireAbortFingerprint, fmt.Sprintf("The checkout on the code volume %s moved after its bundle was taken — %s — while the dev services were being deleted, so the bundle does not hold it and nothing on the volume is deleted.%s Every dev service is gone: only once the person agreed to deleting the volume as it is now, re-send the retire with force=true — a new verified bundle is taken from the volume itself before its delete.",
+				v.Hostname, strings.Join(moved, "; "), beside))
 		}
 		r.rec.Forced = true
 	}
@@ -478,7 +486,7 @@ func (r *poolRetireRun) deleteVolume(ctx context.Context) *mcp.CallToolResult {
 				"; nothing on it is deleted that zcp cannot check against that bundle")
 		}
 		if moved := poolRetireVolumeMoved(v, again); len(moved) > 0 {
-			return r.volumeHeld(poolRetireAbortFingerprint, fmt.Sprintf("The checkout on the code volume %s moved again while its new bundle was taken — %s — so that bundle does not hold it either and nothing on the volume is deleted. Once nothing writes to it, re-send the retire with force=true: another verified bundle is taken from the volume before its delete.",
+			return r.volumeHeld(poolRetireAbortFingerprint, fmt.Sprintf("The checkout on the code volume %s moved again while its new bundle was taken — %s — so that bundle does not hold it either and nothing on the volume is deleted. Once nothing writes to it, call the retire again without force: it names what changed since that bundle.",
 				v.Hostname, strings.Join(moved, "; ")))
 		}
 	}

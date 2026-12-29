@@ -81,7 +81,7 @@ type hqLeaseBranch struct {
 
 // releaseCall is the call that releases the lease's branch in its repository.
 func (l hqLeaseBranch) releaseCall() string {
-	return ops.LeaseReleaseBranchCall(l.branch, l.named, false)
+	return ops.LeaseReleaseBranchCall(l.branch, l.named)
 }
 
 // hqLeaseBranches lists held leases with a recorded HQ repository, by alias.

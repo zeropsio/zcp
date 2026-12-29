@@ -694,8 +694,8 @@ func TestLeaseAcquireGroup_OneMemberFails_HandsBackThisCallsMembers(t *testing.T
 		if !strings.Contains(pe.Message, "hqpool-3 stays reserved") {
 			t.Errorf("message %q should say hqpool-3 stays reserved", pe.Message)
 		}
-		if !strings.Contains(pe.Suggestion, "zerops_lease action=release lease=hqpool-3 branch=feat force=true") {
-			t.Errorf("suggestion %q should name the forced release that frees hqpool-3", pe.Suggestion)
+		if !strings.Contains(pe.Suggestion, "zerops_lease action=release lease=hqpool-3 branch=feat") || strings.Contains(pe.Suggestion, "force=true") {
+			t.Errorf("suggestion %q should name the release that frees hqpool-3, without force", pe.Suggestion)
 		}
 		if _, kept := gf.records(t)["hqpool-3"]; !kept {
 			t.Error("the record of a container that could not be handed back was dropped")
