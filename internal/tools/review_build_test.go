@@ -3322,6 +3322,87 @@ func TestPreviewWatch_RBUnreadStages_ATakenBuildEndsWithItsFinish(t *testing.T) 
 	})
 }
 
+// A Zerops that no longer answers after the restart would give another end.
+//
+// witness: internal/tools/review_build_run.go | if end == nil { → if end != nil || end == nil {
+// witness: internal/tools/review_build_run.go | p.keep(ctx, result) → p.keep(ctx, hq.PreviewBuildFinish{})
+// witness: internal/ops/preview_end.go | if end.TakeID != takeID { → if end.TakeID == "" {
+func TestPreviewWatch_RBSameEnd_ARestartSendsTheEndHQDidNotAnswer(t *testing.T) {
+	t.Parallel()
+	for name, sameTake := range map[string]bool{"the same take": true, "another take": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				d := previewTestDeps(t)
+				state := previewTestState(t, hqtest.Change(t, "state.previewBuild.building"))
+				candidate := previewCandidateName("build-1", hqtest.PreviewMain, hqtest.PreviewHead)
+				mock := d.client.(*platform.Mock)
+				mock.WithProjectProcesses([]platform.Process{reviewTestProcess(ops.AppVersionName(candidate), platform.ProcessStatusFailed)}).
+					WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: platform.BuildStatusBuildFailed.Status()}})
+				var lock sync.Mutex
+				var ends []string
+				answers := false
+				d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
+					switch req.URL.Path {
+					case "/api/mate/recipe/mate":
+						return previewTestAnswer(hqtest.Recipe(t, "tier.absent")), nil
+					case "/api/mate/preview-builds/build-1/progress":
+						_, reply := previewAnswerProgress(t, req)
+						return reply, nil
+					case "/api/mate/preview-builds/build-1/finish":
+						body, err := io.ReadAll(req.Body)
+						if err != nil {
+							return nil, err
+						}
+						lock.Lock()
+						defer lock.Unlock()
+						if !slices.Contains(ends, string(body)) {
+							ends = append(ends, string(body))
+						}
+						if !answers {
+							return previewTestRefusal(http.StatusServiceUnavailable, hqUnavailableBody), nil
+						}
+						if strings.Contains(string(body), `"outcome":"failed"`) {
+							return previewTestAnswer(hqtest.Change(t, "finish.failed")), nil
+						}
+						return previewTestAnswer(recordedReceipt(t, "finish.unavailable")), nil
+					default:
+						return nil, fmt.Errorf("unexpected request %s", req.URL.Path)
+					}
+				})
+				live := func(within time.Duration) {
+					ctx, stop := context.WithCancel(t.Context())
+					o := previewObserver{read: state.read, mains: finishedMains(state.read()), deps: func(context.Context) (devGitDeps, bool) { return d, true },
+						log: func(line string) { t.Log(line) }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
+					started := make(chan hq.MateRead, 1)
+					started <- state.read()
+					go o.run(ctx, started, nil, nil)
+					time.Sleep(within)
+					stop()
+					synctest.Wait()
+				}
+				live(30 * time.Minute)
+				build := state.Mate.PreviewBuilds[0]
+				if kept, err := ops.KeptPreviewEnd(d.stateDir, build.ID, build.TakeID); err != nil || kept == nil || len(ends) != 1 {
+					t.Fatalf("after the first run %d ends were sent, and it kept %+v, %v", len(ends), kept, err)
+				}
+				mock.WithError("ListServicesDirect", errors.New("Zerops did not answer"))
+				if !sameTake {
+					state.Mate.PreviewBuilds[0].TakeID = "take-2"
+				}
+				answers = true
+				live(time.Hour)
+				if want := map[bool]int{true: 1, false: 2}[sameTake]; len(ends) != want {
+					t.Errorf("%d different ends were sent, want %d: %v", len(ends), want, ends)
+				}
+				if kept, err := ops.KeptPreviewEnd(d.stateDir, build.ID, state.Mate.PreviewBuilds[0].TakeID); err != nil || kept != nil {
+					t.Errorf("an answered end is still kept: %+v, %v", kept, err)
+				}
+			})
+		})
+	}
+}
+
 // witness: internal/tools/review_build_take.go | delay := reviewRetryDelay(w.hq) → delay := reviewRetryDelay(w.hq + w.stage)
 func TestPreviewWaits_RBOwnTries_EachCausePaysOnlyForItself(t *testing.T) {
 	t.Parallel()
@@ -3519,7 +3600,8 @@ func TestPreviewWatch_RBHQProgress_TransientProgressSettlesOnTheRetryClock(t *te
 	}
 }
 
-// witness: internal/tools/review_build_run.go | if errors.Is(cause, errPreviewRetriesSpent) { → if !errors.Is(cause, errPreviewRetriesSpent) {
+// witness: internal/tools/review_build_run.go | cmp.Or(reviewRetryDelay(tries), time.Minute) → cmp.Or(reviewRetryDelay(tries), time.Hour)
+// witness: internal/tools/review_build_run.go | p.late = p.late || reviewRetryDelay(p.waits.hq) == 0 || → p.late = p.late ||
 func TestPreviewFinish_RBFinish_ReplaysTheSameResult(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -3531,7 +3613,10 @@ func TestPreviewFinish_RBFinish_ReplaysTheSameResult(t *testing.T) {
 		{name: "lost answer", failures: 1},
 		{name: "gateway error", status: http.StatusBadGateway, failures: 1},
 		{name: "HQ unavailable", status: http.StatusServiceUnavailable, failures: 1},
-		{name: "HQ still unavailable", status: http.StatusServiceUnavailable, failures: 9},
+		{name: "HQ unavailable through every try", status: http.StatusServiceUnavailable, failures: 9},
+		{name: "a malformed answer", status: http.StatusOK, failures: 1},
+		{name: "request timeout", status: http.StatusRequestTimeout, failures: 1},
+		{name: "HQ unavailable for an hour", status: http.StatusServiceUnavailable, failures: 65},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -3550,23 +3635,15 @@ func TestPreviewFinish_RBFinish_ReplaysTheSameResult(t *testing.T) {
 					if err != nil {
 						return nil, err
 					}
-					if tc.failures == 9 && attempt == 10 {
-						var finish hq.PreviewBuildFinish
-						if err := json.Unmarshal(body, &finish); err != nil {
-							return nil, err
-						}
-						if finish.Outcome != hq.PreviewBuildUnavailable || finish.TakeID != result.TakeID || len(finish.Repos) != 1 || finish.Repos[0].Head != result.Repos[0].Head || finish.Repos[0].BuiltTree != "" || finish.Reason == "" {
-							t.Errorf("unavailable settlement = %+v", finish)
-						}
-						settled = finish.Outcome
-						return previewTestAnswer(recordedReceipt(t, "finish.unavailable")), nil
-					}
 					if recorded == nil {
 						recorded = body
 					} else if !slices.Equal(recorded, body) {
 						t.Errorf("replayed a different Finish: %s versus %s", recorded, body)
 					}
 					if attempt <= tc.failures {
+						if tc.status == http.StatusOK {
+							return previewTestAnswer("{"), nil
+						}
 						if tc.status != 0 {
 							return previewTestRefusal(tc.status, hqUnavailableBody), nil
 						}
@@ -3583,12 +3660,14 @@ func TestPreviewFinish_RBFinish_ReplaysTheSameResult(t *testing.T) {
 					return rung(), nil
 				}}}
 				finished, err := report.complete(t.Context(), result, nil)
-				want := hq.PreviewBuildPassed
-				if tc.failures == 9 {
-					want = hq.PreviewBuildUnavailable
+				delays := make([]time.Duration, 0, tc.failures)
+				for i := range tc.failures {
+					delays = append(delays, previewRetryWaits[min(i, len(previewRetryWaits)-1)])
 				}
-				delays := previewRetryWaits
-				if err != nil || finished.Outcome != want || settled != want || !slices.Equal(waits, delays[:min(tc.failures, len(delays))]) {
+				if want := tc.failures > 8 || tc.status == http.StatusOK || tc.status == http.StatusRequestTimeout; report.late != want {
+					t.Errorf("late after %d failures = %v, want %v", tc.failures, report.late, want)
+				}
+				if want := hq.PreviewBuildPassed; err != nil || finished.Outcome != want || settled != want || !slices.Equal(waits, delays) {
 					t.Errorf("Finish settled %q, retries %v, error %v", settled, waits, err)
 				}
 			})
@@ -3903,6 +3982,9 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 					case "/api/mate/preview-builds/build-1/finish":
 						finished.Store(true)
 						return previewTestAnswer(recordedReceipt(t, "finish.passed")), nil
+					case "/api/mate/preview-builds/build-1/progress":
+						_, reply := previewAnswerProgress(t, req)
+						return reply, nil
 					case "/api/mate/recipe/mate":
 						return previewTestAnswer(hqtest.Recipe(t, "tier.absent")), nil
 					case "/api/mate/preview-builds/build-1/take":
@@ -4450,6 +4532,7 @@ func TestPreviewBuild_RBVaultAgain_EachBuildAppliesTheVaultsValuesAgain(t *testi
 }
 
 // witness: internal/tools/review_build_run.go | r.deleteUntaken(ctx, bindings, result.Outcome) → _ = bindings
+// witness: internal/tools/review_build_run.go | 	if !r.report.late { → 	if true {
 // witness: internal/tools/review_build_run.go | 		_ = ops.ForgetVersionPages(ctx, r.d.stateDir, preview.Service.ID) → 		_ = preview
 // witness: internal/tools/review_build_run.go | if mark.Number != r.work.build.Number || taken → if taken
 // witness: internal/tools/review_build_run.go | taken && !mark.Elsewhere(r.app) { → taken {
@@ -4461,9 +4544,11 @@ func TestPreviewBuild_RBShrank_APassDeletesThePreviewsOfUntakenParts(t *testing.
 		status  string
 		want    hq.PreviewBuildState
 		deleted []string
+		silent  bool // HQ answers no more once the part passed
 	}{
-		{"passed", platform.AppVersionStatusActive.String(), hq.PreviewBuildPassed, []string{"worker", "former"}},
-		{"failed", platform.BuildStatusBuildFailed.String(), hq.PreviewBuildFailed, []string{"former"}},
+		{"passed", platform.AppVersionStatusActive.String(), hq.PreviewBuildPassed, []string{"worker", "former"}, false},
+		{"failed", platform.BuildStatusBuildFailed.String(), hq.PreviewBuildFailed, []string{"former"}, false},
+		{"passed while HQ is away", platform.AppVersionStatusActive.String(), hq.PreviewBuildPassed, nil, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -4490,7 +4575,10 @@ func TestPreviewBuild_RBShrank_APassDeletesThePreviewsOfUntakenParts(t *testing.
 			project := &previewProject{Mock: mock}
 			d.client = project
 			report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
-				_, reply := previewAnswerProgress(t, req)
+				sent, reply := previewAnswerProgress(t, req)
+				if tc.silent && slices.ContainsFunc(sent.Steps, func(s hq.PreviewBuildStep) bool { return s.Phase == previewPhaseHealth && s.State == previewPassed }) {
+					return previewTestRefusal(http.StatusServiceUnavailable, hqUnavailableBody), nil
+				}
 				return reply, nil
 			}), buildID: "build-1", waits: &previewWaits{}, last: hq.PreviewBuildProgress{TakeID: "take-1"}}
 			run := previewTestRun(t, d, &report, reviewTestSource{yaml: "zerops: [{setup: api}]"})

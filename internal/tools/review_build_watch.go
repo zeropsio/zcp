@@ -351,6 +351,9 @@ func (o *previewObserver) execute(ctx context.Context, d devGitDeps, work *previ
 	if err != nil {
 		return fmt.Errorf("open HQ: %w", err)
 	}
+	if kept, err := resumePreviewEnd(ctx, d, hqc, work); kept {
+		return err
+	}
 	for {
 		prepared, err := preparePreviewBuild(ctx, d, hqc, *work)
 		if err == nil {
@@ -364,7 +367,7 @@ func (o *previewObserver) execute(ctx context.Context, d devGitDeps, work *previ
 		}
 		delay := reviewRetryDelay(work.waits.stage)
 		if delay == 0 && work.build.State == hq.PreviewBuildBuilding {
-			return finishUnreadPreviewBuild(ctx, hqc, work)
+			return finishUnreadPreviewBuild(ctx, d.stateDir, hqc, work)
 		}
 		if delay == 0 {
 			return fmt.Errorf("the part set was unavailable before Take")

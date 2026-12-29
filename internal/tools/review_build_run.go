@@ -29,6 +29,10 @@ type previewReport struct {
 	last    hq.PreviewBuildProgress
 	// resumed is a take an earlier run may have reported.
 	resumed bool
+	// stateDir is where the end is kept until HQ answers it.
+	stateDir string
+	// late is an HQ that answered no more within the build's tries of W3.
+	late bool
 }
 
 var errPreviewProgressReceipt = errors.New("progress receipt does not match the Preview build")
@@ -123,18 +127,60 @@ func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 }
 
 // finishUnreadPreviewBuild ends a taken build whose parts could not be read.
-func finishUnreadPreviewBuild(ctx context.Context, hqc hq.Client, work *previewWork) error {
+func finishUnreadPreviewBuild(ctx context.Context, stateDir string, hqc hq.Client, work *previewWork) error {
 	build := work.build
 	result := hq.PreviewBuildFinish{TakeID: build.TakeID, Repos: previewFinishRepos(build), Outcome: hq.PreviewBuildUnavailable,
 		Reason: "the part set could not be read", Parts: make([]hq.PreviewBuildPart, len(build.Parts))}
 	for i, part := range build.Parts {
 		result.Parts[i] = hq.PreviewBuildPart{PreviewPart: part.PreviewPart, Outcome: previewNotRun}
 	}
-	report := previewReport{hq: hqc, buildID: build.ID, waits: &work.waits, log: work.log}
+	report := previewReport{hq: hqc, buildID: build.ID, waits: &work.waits, log: work.log, stateDir: stateDir}
 	if _, err := report.complete(ctx, result, nil); err != nil {
 		return fmt.Errorf("finish Preview build: %w", err)
 	}
 	return nil
+}
+
+// resumePreviewEnd sends the end an earlier run saw of a taken build and HQ did not answer, false when none is kept.
+// It comes before every read of the build: what is seen after a restart is another end.
+func resumePreviewEnd(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork) (bool, error) {
+	build := work.build
+	if build.State != hq.PreviewBuildBuilding {
+		return false, nil
+	}
+	end, err := ops.KeptPreviewEnd(d.stateDir, build.ID, build.TakeID)
+	if err != nil {
+		work.logLines([]string{fmt.Sprintf("the build is read again: %v", err)})
+	}
+	if end == nil {
+		return false, nil
+	}
+	report := previewReport{hq: hqc, buildID: build.ID, waits: &work.waits, log: work.log, stateDir: d.stateDir}
+	// The hold of the run that died ends with this one; sending needs none.
+	if release, err := ops.HoldPreview(d.stateDir, build.Number, "build-"+build.ID, time.Now().Add(previewBuildHold)); err == nil {
+		defer release()
+	}
+	_, err = report.complete(ctx, *end, nil)
+	if work.published != nil {
+		work.published()
+	}
+	if err != nil {
+		return true, fmt.Errorf("send the kept end: %w", err)
+	}
+	if build.Origin == hq.PreviewBuildAccept {
+		keepLateAcceptedCopies(ctx, d, work)
+	}
+	return true, nil
+}
+
+// keepLateAcceptedCopies settles an Accept build whose end HQ took long after the run saw it: the previews may no
+// longer answer, so the person keeps the dev copies' address (DP-34).
+func keepLateAcceptedCopies(ctx context.Context, d devGitDeps, work *previewWork) {
+	lines := []string{fmt.Sprintf("HQ took the end of the build accepting change #%d late, so its dev copies stay: a later accepting build that passes, or the change's merge or drop, ends them", work.build.Number)}
+	if err := ops.FinishAcceptRelease(context.WithoutCancel(ctx), d.stateDir, work.build.ID); err != nil {
+		lines = append(lines, err.Error())
+	}
+	work.logLines(lines)
 }
 
 // previewFinishRepos is each repository of build with its head, as a finish
@@ -174,6 +220,7 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 	result.TakeID = receipt.TakeID
 
 	report := previewReport{hq: hqc, buildID: work.build.ID, waits: &work.waits, log: work.log, resumed: build.State == hq.PreviewBuildBuilding,
+		stateDir: d.stateDir,
 		// Progress replaces the whole step list, including the steps already on the card.
 		last: hq.PreviewBuildProgress{TakeID: result.TakeID, Steps: append([]hq.PreviewBuildStep{}, build.Steps...)}}
 	if report.resumed {
@@ -191,7 +238,9 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 	defer release()
 	run := previewRunOf(ctx, d, work, repos, &report, prepared.values)
 	finished, err := run.build(ctx, bindings, result)
-	if err == nil {
+	if err == nil && owed != nil && report.late && finished.Outcome == hq.PreviewBuildPassed {
+		keepLateAcceptedCopies(ctx, d, work)
+	} else if err == nil {
 		// HQ recorded the outcome and what runs is written: a release left
 		// unrun here (a finish HQ did not answer) stays due for the resumed take.
 		settleAcceptRelease(ctx, d, work, owed, finished.Outcome)
@@ -282,10 +331,16 @@ func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result 
 			}
 		}
 		if result.Snapshot != nil {
-			if err := r.pass(ctx, parts); err != nil {
+			err := r.pass(ctx, parts)
+			result.Outcome = previewOutcome(result.Parts)
+			// Reports HQ never answered take nothing from an outcome the run saw.
+			if err != nil && (!errors.Is(err, errPreviewRetriesSpent) || result.Outcome == hq.PreviewBuildUnavailable) {
 				return err
 			}
-			result.Outcome = previewOutcome(result.Parts)
+			if err != nil {
+				r.report.late = true
+				r.report.say(err)
+			}
 			if result.Outcome == hq.PreviewBuildFailed {
 				break
 			}
@@ -310,7 +365,9 @@ func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result 
 			break
 		}
 	}
-	r.deleteUntaken(ctx, bindings, result.Outcome)
+	if !r.report.late {
+		r.deleteUntaken(ctx, bindings, result.Outcome)
+	}
 	return nil
 }
 
@@ -424,9 +481,14 @@ func (p *previewReport) complete(ctx context.Context, result hq.PreviewBuildFini
 	if runErr != nil {
 		return p.finishReportingFailure(ctx, result, "could not report Preview progress to HQ", runErr)
 	}
-	if err := p.finish(ctx, result); err != nil {
+	ended, err := p.finish(ctx, result)
+	if err != nil {
+		if errors.Is(err, errPreviewRetriesSpent) {
+			return hq.PreviewBuildFinish{}, fmt.Errorf("could not finish the Preview build at HQ: %w", err)
+		}
 		return p.finishReportingFailure(ctx, result, "could not finish the Preview build at HQ", err)
 	}
+	result.Outcome = ended
 	return result, nil
 }
 
@@ -436,9 +498,6 @@ func (p *previewReport) finishReportingFailure(ctx context.Context, result hq.Pr
 		return hq.PreviewBuildFinish{}, reportErr
 	}
 	if errors.Is(cause, errPreviewRetriesSpent) {
-		if result.Outcome == hq.PreviewBuildUnavailable {
-			return hq.PreviewBuildFinish{}, reportErr
-		}
 		result.Outcome = hq.PreviewBuildUnavailable
 	} else {
 		// The report may have been rejected for its evidence. Settle with
@@ -454,17 +513,17 @@ func (p *previewReport) finishReportingFailure(ctx context.Context, result hq.Pr
 			part.Reason, part.Probe = "", nil
 		}
 	}
-	if p.log != nil {
-		p.log(fmt.Sprintf("Preview build %s: %v", p.buildID, reportErr))
-	}
+	p.say(reportErr)
 	result.Reason = reason
 	result.Repos = slices.Clone(result.Repos)
 	for i := range result.Repos {
 		result.Repos[i].BuiltTree = ""
 	}
-	if err := p.finish(ctx, result); err != nil {
+	ended, err := p.finish(ctx, result)
+	if err != nil {
 		return hq.PreviewBuildFinish{}, fmt.Errorf("report the Preview failure: %w (earlier reporting error: %w)", err, reportErr)
 	}
+	result.Outcome = ended
 	return result, nil
 }
 
@@ -482,17 +541,63 @@ func previewFinishBlocked(err error) bool {
 	return false
 }
 
-func (p *previewReport) finish(ctx context.Context, result hq.PreviewBuildFinish) error {
-	return previewWrite(ctx, p.waits, func() error {
+// previewFinishRefused is whether HQ's answer refuses the end itself; every other failure says nothing of it.
+func previewFinishRefused(err error) bool {
+	var refused *hq.RefusedError
+	return errors.As(err, &refused) && refused.Status < http.StatusInternalServerError &&
+		refused.Status != http.StatusRequestTimeout && refused.Status != http.StatusTooManyRequests
+}
+
+// finish sends one end until HQ answers it, and is how HQ ended the build.
+func (p *previewReport) finish(ctx context.Context, result hq.PreviewBuildFinish) (hq.PreviewBuildState, error) {
+	p.keep(ctx, result)
+	for tries := 0; ; tries++ {
+		if err := ctx.Err(); err != nil {
+			return "", fmt.Errorf("write Preview build: %w", err)
+		}
 		answer, err := p.hq.FinishPreviewBuild(ctx, p.buildID, result)
-		if err != nil {
-			return fmt.Errorf("finish Preview build: %w", err)
+		switch {
+		case err == nil && answer.BuildID == p.buildID && answer.State != hq.PreviewBuildQueued && answer.State != hq.PreviewBuildBuilding && answer.State != "":
+			p.forget()
+			return answer.State, nil
+		case err == nil:
+			err = errors.New("finish receipt does not match the Preview build")
+		case previewFinishRefused(err):
+			if previewFinishBlocked(err) {
+				p.forget()
+			}
+			return "", fmt.Errorf("write Preview build: finish Preview build: %w", err)
 		}
-		if answer.BuildID != p.buildID || answer.State != result.Outcome {
-			return errors.New("finish receipt does not match the Preview build")
+		p.late = p.late || reviewRetryDelay(p.waits.hq) == 0 || platform.ClassOf(err) != platform.ClassUnreachable
+		if err := p.waits.hqAgain(ctx, err, cmp.Or(reviewRetryDelay(tries), time.Minute)); err != nil {
+			return "", fmt.Errorf("retry Preview write: %w", err)
 		}
-		return nil
-	})
+	}
+}
+
+// keep records an end before it is sent; one read while zcp stops may only say that it stops.
+func (p *previewReport) keep(ctx context.Context, end hq.PreviewBuildFinish) {
+	if p.stateDir == "" || ctx.Err() != nil {
+		return
+	}
+	if err := ops.KeepPreviewEnd(p.stateDir, p.buildID, end); err != nil {
+		p.say(err)
+	}
+}
+
+func (p *previewReport) forget() {
+	if p.stateDir == "" {
+		return
+	}
+	if err := ops.ForgetPreviewEnd(p.stateDir, p.buildID); err != nil {
+		p.say(err)
+	}
+}
+
+func (p *previewReport) say(err error) {
+	if p.log != nil {
+		p.log(fmt.Sprintf("Preview build %s: %v", p.buildID, err))
+	}
 }
 
 // previewRun is one taken build's run over its part set.

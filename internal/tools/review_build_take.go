@@ -761,7 +761,15 @@ func (w *previewWaits) hqWait(ctx context.Context, cause error) error {
 		return fmt.Errorf("wait to retry Preview build: %w", err)
 	}
 	delay := reviewRetryDelay(w.hq)
-	if delay == 0 || w.retryAt == nil {
+	if delay == 0 {
+		return fmt.Errorf("%w: %w", errPreviewRetriesSpent, cause)
+	}
+	return w.hqAgain(ctx, cause, delay)
+}
+
+// hqAgain waits delay before HQ is asked again.
+func (w *previewWaits) hqAgain(ctx context.Context, cause error, delay time.Duration) error {
+	if w.retryAt == nil {
 		return fmt.Errorf("%w: %w", errPreviewRetriesSpent, cause)
 	}
 	w.hq++
@@ -771,8 +779,8 @@ func (w *previewWaits) hqWait(ctx context.Context, cause error) error {
 	return nil
 }
 
-// Each Progress and Finish retry replays the same request on the observer's
-// clock. HQ deduplicates it by take and sequence or terminal result.
+// Each Progress retry replays the same request on the observer's
+// clock. HQ deduplicates it by take and sequence.
 func previewWrite(ctx context.Context, waits *previewWaits, send func() error) error {
 	for {
 		if err := ctx.Err(); err != nil {

@@ -316,6 +316,33 @@ func TestPreviewTake_LRAcceptFailed_AFailedBuildKeepsTheCopies(t *testing.T) {
 }
 
 // non-parallel: a release publishes through the process environment.
+// witness: internal/tools/review_build_run.go | 	if err := ops.FinishAcceptRelease(context.WithoutCancel(ctx), d.stateDir, work.build.ID); err != nil { → 	if err := ctx.Err(); err != nil {
+func TestPreviewTake_LRAcceptLate_AnEndSentAfterARestartKeepsTheCopies(t *testing.T) {
+	dir, deps := acceptCopies(t, nil, nil)
+	state, build := acceptBuildState(t, hq.PreviewBuildAccept)
+	acceptOwed(t, dir, build, false)
+	build.State, build.TakeID = hq.PreviewBuildBuilding, "take-1"
+	if err := ops.KeepPreviewEnd(dir, build.ID, hq.PreviewBuildFinish{TakeID: "take-1", Outcome: hq.PreviewBuildPassed}); err != nil {
+		t.Fatal(err)
+	}
+	d := previewTestDeps(t)
+	d.stateDir, d.release = dir, settledRelease(deps)
+	var lines []string
+	work := previewTestWork(state, build)
+	work.log = func(line string) { lines = append(lines, line) }
+	hqc := previewTestHQ(t, func(*http.Request) (*http.Response, error) {
+		return previewTestAnswer(recordedReceipt(t, "take.passed")), nil
+	})
+	sent, err := resumePreviewEnd(t.Context(), d, hqc, work)
+	if held := leaseRecordsLeft(t, dir); err != nil || !sent || !slices.Equal(held, []string{"apipool-1", "apipool-2", "webpool-1"}) || !strings.Contains(strings.Join(lines, "\n"), "so its dev copies stay") {
+		t.Errorf("sent %v, %v; held %v, lines %q; want the end sent, every copy kept and the line saying so", sent, err, held, lines)
+	}
+	if owed, _ := takeAcceptRelease(t.Context(), dir, build, true); owed != nil {
+		t.Errorf("the settled build still owes %+v", owed)
+	}
+}
+
+// non-parallel: a release publishes through the process environment.
 // The observer withdraws a build's job, cancelling its context, once a read
 // names the build passed: the release that settles it runs on regardless.
 // witness: internal/tools/review_build_run.go | 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), acceptReleaseBound) → 	ctx, cancel := context.WithTimeout(ctx, acceptReleaseBound)

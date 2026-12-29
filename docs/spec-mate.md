@@ -2823,7 +2823,8 @@ Mate's link while zcp holds a build. The tables below are the whole model of a r
 | B6 | taking, taken | HQ withdrew the build (Stop or void) | withdrawn: no Finish, its services handed to the preview pass (§2.8e) |
 
 Each part of a taken build has one state. Its first is unread, also after a restart of zcp: a
-resumed take is a fresh read into the same rows, and only the steps HQ recorded are carried over.
+resumed take is a fresh read into the same rows, and only the steps HQ recorded are carried over;
+a take whose end is kept (W3) reads no part.
 A part's service is the change's preview service of that part, found by its mark (§2.8e).
 
 | Row | Part state | Observation | Next |
@@ -2854,8 +2855,13 @@ three causes and for nothing else:
 | Row | Wait | Tries | Ends |
 | --- | --- | --- | --- |
 | W2 | Zerops or a part's service does not answer, or Zerops itself failed a candidate's build | 10 s, 20 s and 40 s, then every minute for five minutes | unavailable |
-| W3 | HQ does not answer | its own, at the same times | unavailable |
+| W3 | HQ does not answer | its own, at the same times; the end of a taken build then goes on every minute | a read or a progress report gives up, unavailable unless a part failed or every part passed; an end stops when HQ answers or its state shows the build ended |
 | W4 | HQ did not answer a sent Take | its own, at the same times | the run says so, and each wake sends the Take once more while HQ's state shows the build queued; HQ's refusal of it ends the sending |
+
+The end a run saw is kept in zcp's state before it is sent and stays the same until HQ answers it: a
+restarted zcp sends the kept end of the same take before it reads anything of the build
+(`TestPreviewWatch_RBSameEnd_ARestartSendsTheEndHQDidNotAnswer`). Only HQ's refusal of the end itself ends
+the build another way.
 
 The reads of the Mate's state a queued build stands on are asked again at W3's times when HQ does not
 answer: the shared one (§2.8), the one before a Take, and the Preview build watch's own, after a Take,
