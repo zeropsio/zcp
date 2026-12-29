@@ -21,7 +21,7 @@ func HoldPreview(stateDir string, number int, holder string, until time.Time) (f
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("hold preview: %w", err)
 	}
-	unlock, err := lockPreviewHolds(dir)
+	unlock, err := lockDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("hold preview: %w", err)
 	}
@@ -44,7 +44,7 @@ func PreviewUnheld(stateDir string, now time.Time, act func(held map[int]bool)) 
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("read preview holds: %w", err)
 	}
-	unlock, err := lockPreviewHolds(dir)
+	unlock, err := lockDir(dir)
 	if err != nil {
 		return fmt.Errorf("read preview holds: %w", err)
 	}

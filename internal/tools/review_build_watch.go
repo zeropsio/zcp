@@ -94,6 +94,11 @@ type previewObserver struct {
 	done    chan previewDone
 	taken   chan *previewJob
 	workers sync.WaitGroup
+	// again rings when a read of the observer's own that HQ did not answer is
+	// asked again, tries counts them and owesWake is whether it was a wake.
+	again    <-chan time.Time
+	tries    int
+	owesWake bool
 }
 
 // previewObserverParts are the parts of the Mate's state a build's work
@@ -162,6 +167,9 @@ func (o *previewObserver) run(ctx context.Context, stateRead <-chan hq.MateRead,
 				continue
 			}
 			o.last = read
+			if read.Err() == nil {
+				o.again, o.owesWake = nil, false
+			}
 			o.look(ctx, true, read)
 		case <-o.mains.wake:
 			if o.last.Err() == nil {
@@ -169,14 +177,16 @@ func (o *previewObserver) run(ctx context.Context, stateRead <-chan hq.MateRead,
 			}
 		case <-opened:
 			if len(o.jobs) > 0 {
-				o.look(ctx, true, o.read())
+				o.ask(ctx, true, 0)
 			}
 		case _, open := <-standupDone:
 			if !open {
 				standupDone = nil
 				continue
 			}
-			o.look(ctx, true, o.read())
+			o.ask(ctx, true, 0)
+		case <-o.again:
+			o.ask(ctx, false, o.tries+1)
 		case retry := <-o.retry:
 			retry.job.next, retry.job.ready = retry.at, retry.ready
 		case now := <-alarm:
@@ -190,15 +200,30 @@ func (o *previewObserver) run(ctx context.Context, stateRead <-chan hq.MateRead,
 			if job.state == jobTaking {
 				job.state = jobTaken
 			}
-			o.look(ctx, false, o.read())
+			o.ask(ctx, false, 0)
 		case result := <-o.done:
 			o.end(result.id, result.job, result.err)
 			if result.err != nil {
 				o.log(result.err.Error())
 			}
-			o.look(ctx, false, o.read())
+			o.ask(ctx, false, 0)
 		}
 	}
+}
+
+// ask looks at a read of the observer's own, the tries+1st of one HQ does not
+// answer: that one is asked again at reviewRetryDelay's times, since nothing
+// tells that HQ answers again.
+func (o *previewObserver) ask(ctx context.Context, woke bool, tries int) {
+	read := o.read()
+	woke = woke || o.owesWake
+	o.again, o.tries, o.owesWake = nil, tries, false
+	if unanswered(read.Err()) {
+		if delay := reviewRetryDelay(tries); delay > 0 {
+			o.again, o.owesWake = time.After(delay), woke
+		}
+	}
+	o.look(ctx, woke, read)
 }
 
 // end settles a job whose worker ended with err.
@@ -208,7 +233,7 @@ func (o *previewObserver) end(id string, job *previewJob, err error) {
 		job.state = jobEnded
 		return
 	}
-	if job.state == jobTaking {
+	if job.state == jobTaking && !errors.Is(err, errPreviewMainsMoved) {
 		job.state = jobToTake
 		select {
 		case <-job.changed: // A wake came before the worker ended.

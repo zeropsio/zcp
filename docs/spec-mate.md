@@ -1471,7 +1471,10 @@ asks at each replacement. Any other replacement reads nothing once HQ answered a
 the file names, a link's opening or end included: HQ keeps a delivery HQ could not hand over while the
 link was down and sends it again on every later link until the Mate acknowledges it (HQ's protocol,
 *Deliveries and link values*), so it arrives named. A link's opening is only told to the Preview build watch, which reads HQ again while it
-holds a build (§2.8a.6). Nothing is read on a timer. A file without `merged` is a server's that names no merge:
+holds a build (§2.8a.6). A whole read HQ did not answer is asked again after 10 s, 20 s and 40 s, then
+every minute for five minutes, since the server acknowledges a delivery it wrote down and names it in no
+further replacement; HQ's refusal and an answer zcp cannot decode wait for the next replacement
+(`TestMateStateShare_RBAskedAgain_AWholeReadHQDidNotAnswerIsAskedAgain`). Nothing else is read on a timer. A file without `merged` is a server's that names no merge:
 zcp asks HQ at each replacement of it. A zcp that reads nothing in the file and asks HQ at each
 replacement keeps working.
 A replacement that changes only `turn` or `chief` asks HQ nothing; zcp's Mate service reads it for its dev
@@ -2763,7 +2766,10 @@ repository, `part` the hostname of its main's preview, `setup` the setup that st
 recorded setup, else the one its repository's stand-up tier names; Mate's preview variant where the
 stage deploys one, §10.10), and `calls` the other parts of the set it calls, absent when none: those
 its values point at (§2.8e *What a change affects*;
-`TestPreviewTake_RBCalls_EachPartCallsThePartsItsValuesPointAt`). HQ orders the
+`TestPreviewTake_RBCalls_EachPartCallsThePartsItsValuesPointAt`). A
+Take names the mains its part set was read at: once any repository's `main` moved before the Take, the
+set is read anew (B3), since main's new code can call a changed part
+(`TestPreviewTake_RBNewMain_ThePartSetIsTheOneOfTheMainTheTakeNames`). HQ orders the
 change's repositories by these calls, and merges them in that order
 (`zeropsio/mate-hq:spec/protocol.md`, Merge). Each part is deployed with that setup from a copy of its source's
 zerops.yaml that carries the change's wiring (§2.8e *Wiring*). A run creates every missing service
@@ -2811,7 +2817,7 @@ Mate's link while zcp holds a build. The tables below are the whole model of a r
 | --- | --- | --- | --- |
 | B1 | queued in HQ's state | no other build is being taken, `main` is known, and main's previews settled for a read naming the same stage commit of every repository (§2.8e Main's preview) | taking |
 | B2 | taking | HQ recorded the Take or refused it for good, or the Take's answer is lost | taken; a lost answer waits (W4) |
-| B3 | taking; taken with the answer lost | the attempt ended and HQ recorded no Take of it; HQ answered the repeated Take `main_moved`, or its state names an earlier run's Take | to take, on the next wake; at once |
+| B3 | taking; taken with the answer lost | the attempt ended and HQ recorded no Take of it; a `main` moved since the part set was read, HQ answered the repeated Take `main_moved`, or its state names an earlier run's Take | to take, on the next wake; at once |
 | B4 | building in HQ's state, no run here | zcp started, or HQ answers again | taken |
 | B5 | taken | a part failed, every part passed, or a wait gave up, the read of the taken part set included | ended, with its Finish |
 | B6 | taking, taken | HQ withdrew the build (Stop or void) | withdrawn: no Finish, its services handed to the preview pass (§2.8e) |
@@ -2850,6 +2856,11 @@ three causes and for nothing else:
 | W2 | Zerops or a part's service does not answer, or Zerops itself failed a candidate's build | 10 s, 20 s and 40 s, then every minute for five minutes | unavailable |
 | W3 | HQ does not answer | its own, at the same times | unavailable |
 | W4 | HQ did not answer a sent Take | its own, at the same times | the run says so, and each wake sends the Take once more while HQ's state shows the build queued; HQ's refusal of it ends the sending |
+
+The reads of the Mate's state a queued build stands on are asked again at W3's times when HQ does not
+answer: the shared one (§2.8), the one before a Take, and the Preview build watch's own, after a Take,
+after an attempt's end and at the link's opening, so no build waits for a wake that comes to nobody
+(`TestPreviewObserver_RBOwnRead_AFailedReadOfTheObserverLeavesNoBuildQueued`).
 
 A wait spends no try of another. Every part a run did not see failed is read again when its wait
 ends.
@@ -4443,7 +4454,9 @@ the values those entries reference.
   answered once the vault holds the key written since it was asked (another row, or the held row's
   `lastUpdate` later); a decline the server tells zcp stays on the record, so a
   repeat answers `declined` (when, RFC 3339) and asks nobody
-  (`TestAskDeclined_AskDeclined_ADeclinedValueIsAskedForAgainOnlyOnPurpose`); `again=true` asks after a message said declined, and `action=delete` of a Shared key only asked for forgets the ask, one already declined staying declined, so no Draft brings it (B-11). A person who says no in
+  (`TestAskDeclined_AskDeclined_ADeclinedValueIsAskedForAgainOnlyOnPurpose`); zcp compares a record and
+  rewrites or removes it under one lock of the directory, so an ask another process made meanwhile stays
+  (`TestVaultAsk_ASKDECLINED_AnAskMadeWhileAnOlderOneIsSettledStays`); `again=true` asks after a message said declined, and `action=delete` of a Shared key only asked for forgets the ask, one already declined staying declined, so no Draft brings it (B-11). A person who says no in
   the chat instead of on the card is a decline too: `action=withdraw` with the key and vault of the request keeps it on
   the record the same way and answers `withdrawn` (`key`, `scope`, `serviceHostname`), on which the engine closes the
   open card and wakes nobody; `zerops_propose_env withdraw=true` does it for a secret, naming its `environment` too

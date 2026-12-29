@@ -88,7 +88,7 @@ func requestVaultValue(ctx context.Context, client platform.Client, projectID, s
 			case !recorded.AnsweredBy(req) && !input.Again.Bool():
 				open = &recorded
 			case input.Again.Bool() || !req.AlreadySet:
-				_ = ops.ForgetVaultAsk(options.stateDir, req)
+				_ = ops.ReplaceVaultAsk(options.stateDir, req, recorded)
 			default:
 				ops.MarkVaultAskAnswered(options.stateDir, req, recorded)
 			}

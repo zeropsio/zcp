@@ -207,9 +207,25 @@ func ClaimVaultAsk(stateDir string, req *EnvRequestResult, ask VaultAsk) (held V
 	return VaultAsk{}, false, fmt.Errorf("record the open ask: %s keeps a record that does not parse", path)
 }
 
+// lockVaultAsks takes the lock under which a recorded ask is compared and
+// rewritten or removed, so no process settles one asked anew by what it read
+// of the one before.
+func lockVaultAsks(stateDir string) (func(), error) {
+	dir := filepath.Join(stateDir, vaultAsksDir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, fmt.Errorf("create the open asks directory: %w", err)
+	}
+	return lockDir(dir)
+}
+
 // MarkVaultAskAnswered records that the vault of req answered ask, unless the
 // agent asked anew since ask was read. A failed write leaves it to the next read.
 func MarkVaultAskAnswered(stateDir string, req *EnvRequestResult, ask VaultAsk) {
+	unlock, err := lockVaultAsks(stateDir)
+	if err != nil {
+		return
+	}
+	defer unlock()
 	now, found, err := ReadVaultAsk(stateDir, req)
 	if err != nil || !found || !now.AskedAt.Equal(ask.AskedAt) || !now.AnsweredAt.IsZero() {
 		return
@@ -226,6 +242,11 @@ func DeclineVaultAsk(stateDir string, req *EnvRequestResult, opened time.Time) (
 	if err := validateRequestKey(req.Key); err != nil {
 		return false, err
 	}
+	unlock, err := lockVaultAsks(stateDir)
+	if err != nil {
+		return false, fmt.Errorf("record the declined ask: %w", err)
+	}
+	defer unlock()
 	ask, found, err := ReadVaultAsk(stateDir, req)
 	if err != nil || !found || !ask.DeclinedAt.IsZero() || !ask.AnsweredAt.IsZero() || ask.AskedAt.Truncate(time.Millisecond).After(opened) {
 		return false, err
@@ -237,7 +258,8 @@ func DeclineVaultAsk(stateDir string, req *EnvRequestResult, opened time.Time) (
 	return true, nil
 }
 
-// rewriteVaultAsk puts ask in the place of the record of req's key and vault.
+// rewriteVaultAsk puts ask in the place of the record of req's key and vault,
+// under lockVaultAsks.
 func rewriteVaultAsk(stateDir string, req *EnvRequestResult, ask VaultAsk) error {
 	data, err := json.Marshal(ask)
 	if err != nil {
@@ -249,9 +271,33 @@ func rewriteVaultAsk(stateDir string, req *EnvRequestResult, ask VaultAsk) error
 	return nil
 }
 
+// ReplaceVaultAsk removes the record of ask, which the agent asks anew,
+// unless another process asked anew since ask was read.
+func ReplaceVaultAsk(stateDir string, req *EnvRequestResult, ask VaultAsk) error {
+	unlock, err := lockVaultAsks(stateDir)
+	if err != nil {
+		return fmt.Errorf("forget the open ask: %w", err)
+	}
+	defer unlock()
+	now, found, err := ReadVaultAsk(stateDir, req)
+	if err != nil || !found || !now.AskedAt.Equal(ask.AskedAt) {
+		return err
+	}
+	return removeVaultAsk(stateDir, req)
+}
+
 // ForgetVaultAsk removes the record of the ask for req's key and vault: the
-// agent asks anew, or takes the ask back.
+// agent takes the ask back.
 func ForgetVaultAsk(stateDir string, req *EnvRequestResult) error {
+	unlock, err := lockVaultAsks(stateDir)
+	if err != nil {
+		return fmt.Errorf("forget the open ask: %w", err)
+	}
+	defer unlock()
+	return removeVaultAsk(stateDir, req)
+}
+
+func removeVaultAsk(stateDir string, req *EnvRequestResult) error {
 	if err := os.Remove(vaultAskPath(stateDir, req)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("forget the open ask: %w", err)
 	}

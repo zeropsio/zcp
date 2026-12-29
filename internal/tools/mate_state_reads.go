@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -111,7 +112,9 @@ func deliveryIDs(deliveries []hq.MateDelivery) map[string]bool {
 // it is not linked, and no delivery names its application. Every read, the
 // start's included, carries the file's wakes (hq.MateRead.Wakes); the preview
 // pass alone decides which it works. A replacement that opens the link rings
-// opened, which has room for one ring.
+// opened, which has room for one ring. A whole read HQ did not answer is asked
+// again at reviewRetryDelay's times, since no file tells that HQ answers
+// again; the readers hear its first failure and its answer.
 func shareMateState(ctx context.Context, changed <-chan struct{}, named func() hq.MateStateNamed, read func(hq.MateStateNamed) hq.MateRead, build mateBuildRead, log func(string), opened chan<- struct{}, readers []chan hq.MateRead) {
 	defer func() {
 		for _, reader := range readers {
@@ -135,6 +138,8 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 			handOver(reader, read)
 		}
 	}
+	var again <-chan time.Time
+	tries := 0 // of a whole read HQ does not answer
 	ask := func(names hq.MateStateNamed, why string) {
 		log("the Mate's state: read whole from HQ: " + why)
 		answer := read(names)
@@ -146,6 +151,14 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 				// One HQ kept can be written while it answered: it reads whole too.
 				since, _ := named().Deliveries()
 				reopened = newDeliveries(since, applied) != ""
+			}
+		} else if unanswered(answer.Err()) {
+			if delay := reviewRetryDelay(tries); delay > 0 {
+				log(fmt.Sprintf("the Mate's state: HQ did not answer, asked again in %s: %v", delay, answer.Err()))
+				again = time.After(delay)
+			}
+			if tries > 0 {
+				return
 			}
 		}
 		handAll(answer)
@@ -161,43 +174,47 @@ func shareMateState(ctx context.Context, changed <-chan struct{}, named func() h
 			if !open {
 				return
 			}
-			names := named()
-			if names.Unread() && heard != nil {
-				// Atomically replaced, the file reads unread only while it is
-				// absent: a whole read asked with it would carry no wake.
-				log("the Mate's state: the state file could not be read: nothing read, its next replacement is")
+			tries = 0
+		case <-again:
+			tries++
+		}
+		names := named()
+		if names.Unread() && heard != nil {
+			// Atomically replaced, the file reads unread only while it is
+			// absent: a whole read asked with it would carry no wake.
+			log("the Mate's state: the state file could not be read: nothing read, its next replacement is")
+			continue
+		}
+		again = nil
+		// Read after the file: a close seen since comes with a wake of its own.
+		if closed := unlinked.Swap(false); names.Linked() && (closed || !linked) {
+			reopened = true
+			select {
+			case opened <- struct{}{}:
+			default:
+			}
+		}
+		linked = names.Linked()
+		if deliveries, values := names.Deliveries(); values && heard != nil {
+			if reopened && newDeliveries(deliveries, applied) != "" {
+				ask(names, "the first delivery since the link opened: the Mate may have moved to another application")
 				continue
 			}
-			// Read after the file: a close seen since comes with a wake of its own.
-			if closed := unlinked.Swap(false); names.Linked() && (closed || !linked) {
-				reopened = true
-				select {
-				case opened <- struct{}{}:
-				default:
-				}
+			patched, moved, ok := patchDeliveries(ctx, last, deliveries, applied, build)
+			switch {
+			case !ok:
+				ask(names, "a change ended, a preview closed, a wake, a delivery zcp does not know, a build HQ did not answer, a delivery names a repository the read does not list, or a full list may have dropped a delivery")
+			case moved:
+				log(fmt.Sprintf("the Mate's state: %s patched the last read, nothing read whole", newDeliveries(deliveries, applied)))
+				last, applied = patched, deliveryIDs(deliveries)
+				handAll(patched)
+			default:
+				applied = deliveryIDs(deliveries)
 			}
-			linked = names.Linked()
-			if deliveries, values := names.Deliveries(); values && heard != nil {
-				if reopened && newDeliveries(deliveries, applied) != "" {
-					ask(names, "the first delivery since the link opened: the Mate may have moved to another application")
-					continue
-				}
-				patched, moved, ok := patchDeliveries(ctx, last, deliveries, applied, build)
-				switch {
-				case !ok:
-					ask(names, "a change ended, a preview closed, a wake, a delivery zcp does not know, a build HQ did not answer, a delivery names a repository the read does not list, or a full list may have dropped a delivery")
-				case moved:
-					log(fmt.Sprintf("the Mate's state: %s patched the last read, nothing read whole", newDeliveries(deliveries, applied)))
-					last, applied = patched, deliveryIDs(deliveries)
-					handAll(patched)
-				default:
-					applied = deliveryIDs(deliveries)
-				}
-				continue
-			}
-			if names.Moved(heard) {
-				ask(names, "a file naming delivery ids alone")
-			}
+			continue
+		}
+		if names.Moved(heard) {
+			ask(names, "a file naming delivery ids alone")
 		}
 	}
 }

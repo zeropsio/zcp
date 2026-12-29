@@ -224,7 +224,7 @@ func TestPreviewInventory_RBInventory_RequiresEveryDeclaredStage(t *testing.T) {
 			} else {
 				metas, _ := workflow.ListServiceMetas(d.stateDir)
 				var all []hq.PreviewPart
-				all, _, err = previewAppParts(t.Context(), client, "app", work.build, work.read(), metas, map[string]string{})
+				all, _, err = previewAppParts(t.Context(), client, "app", work.build, work.read(), metas)
 				got = append(got, all...)
 			}
 			if (err != nil) != (tc.missing != "") || (err != nil && !strings.Contains(err.Error(), tc.missing)) {
@@ -605,6 +605,218 @@ func TestPreviewObserver_RBOpened_TheLinksOpeningReadsHQOnlyForAHeldBuild(t *tes
 				t.Errorf("a build held %t: the link's opening read HQ %d times, want %d", held, reads, want)
 			}
 		})
+	}
+}
+
+// witness: internal/tools/mate_state_reads.go | again = time.After(delay) → again = nil
+// witness: internal/tools/mate_state_reads.go | } else if unanswered(answer.Err()) { → } else if answer.Err() != nil {
+func TestMateStateShare_RBAskedAgain_AWholeReadHQDidNotAnswerIsAskedAgain(t *testing.T) {
+	t.Parallel()
+	unavailable := hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}
+	for _, tc := range []struct {
+		name    string
+		failure hq.MateRead
+		fails   int
+		reads   int
+		heard   bool
+	}{
+		{"HQ answers the next try", unavailable, 1, 2, true},
+		{"HQ answers the last try", unavailable, len(previewRetryWaits), len(previewRetryWaits) + 1, true},
+		{"HQ never answers", unavailable, 1000, len(previewRetryWaits) + 1, false},
+		{"HQ refuses", hq.MateRead{Cause: &hq.RefusedError{Status: http.StatusForbidden, Code: "forbidden"}}, 1000, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				file := mateStateTestFile(t)
+				file.name(`"link":"not-linked","deliveries":[]`)
+				queued := previewTestState(t, hqtest.Change(t, "state.previewBuild.queued"))
+				answer, fails, reads := hq.HeardMateRead(hq.MateFacts{}), 0, 0
+				changed, preview := make(chan struct{}), make(chan hq.MateRead, 1)
+				go shareMateState(ctx, changed, file.named, file.seen(func() hq.MateRead {
+					reads++
+					if fails > 0 {
+						fails--
+						return tc.failure
+					}
+					return answer
+				}), noBuildRead, func(string) {}, make(chan struct{}, 1), []chan hq.MateRead{preview})
+				synctest.Wait()
+				<-preview
+
+				// The link opens and HQ delivers a build: the server acknowledges
+				// it, so the file is not replaced again.
+				file.name(`"link":"linked","deliveries":[{"delivery":"b1","type":"build","id":"build-1"}]`)
+				answer, fails, reads = queued.read(), tc.fails, 0
+				changed <- struct{}{}
+				time.Sleep(time.Hour)
+				synctest.Wait()
+				if reads != tc.reads {
+					t.Errorf("HQ was asked %d times, want %d", reads, tc.reads)
+				}
+				if builds, err := (<-preview).PreviewBuilds(); (err == nil && len(builds) == 1) != tc.heard {
+					t.Errorf("the Preview observer has builds %v, %v; want the queued build: %t", builds, err, tc.heard)
+				}
+			})
+		})
+	}
+}
+
+// witness: internal/tools/review_build_watch.go | if unanswered(read.Err()) { → if false {
+// witness: internal/tools/review_build_take.go | if err := read.Err(); unanswered(err) { → if err := read.Err(); false {
+func TestPreviewObserver_RBOwnRead_AFailedReadOfTheObserverLeavesNoBuildQueued(t *testing.T) {
+	t.Parallel()
+	for _, lost := range []struct{ from, count int }{{2, 1}, {3, 1}, {4, 1}, {5, 1}, {6, 1}, {7, 1}, {8, 1}, {3, 3}, {4, 3}, {5, 3}} {
+		t.Run(fmt.Sprintf("%d reads from read %d", lost.count, lost.from), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer func() {
+					cancel()
+					synctest.Wait()
+				}()
+				d := previewTestDeps(t)
+				state := previewTestState(t, hqtest.Change(t, "state.previewBuild.queued"))
+				second := state.Mate.PreviewBuilds[0]
+				second.ID = "build-2"
+				var mu sync.Mutex
+				reads, queued, taken := 0, []hq.PreviewBuild{state.Mate.PreviewBuilds[0], second}, []string(nil)
+				read := func() hq.MateRead {
+					mu.Lock()
+					defer mu.Unlock()
+					if reads++; reads >= lost.from && reads < lost.from+lost.count {
+						return hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}
+					}
+					facts := *state.Mate
+					facts.PreviewBuilds = slices.Clone(queued)
+					return hq.HeardMateRead(facts)
+				}
+				d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
+					if req.URL.Path == "/api/mate/recipe/mate" {
+						return previewTestAnswer(hqtest.Recipe(t, "tier.absent")), nil
+					}
+					id := strings.TrimSuffix(strings.TrimPrefix(req.URL.Path, "/api/mate/preview-builds/"), "/take")
+					mu.Lock()
+					defer mu.Unlock()
+					queued = slices.DeleteFunc(queued, func(b hq.PreviewBuild) bool { return b.ID == id })
+					taken = append(taken, id)
+					return previewTestAnswer(strings.Replace(recordedReceipt(t, "take.passed"), "build-1", id, 1)), nil
+				})
+				o := previewObserver{read: read, mains: finishedMains(state.read()), deps: func(context.Context) (devGitDeps, bool) { return d, true },
+					log: func(line string) { t.Log(line) }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
+				changed := make(chan hq.MateRead, 1)
+				changed <- read()
+				go o.run(ctx, changed, nil, nil)
+				time.Sleep(3 * time.Minute)
+				synctest.Wait()
+				if slices.Sort(taken); !slices.Equal(taken, []string{"build-1", "build-2"}) {
+					t.Errorf("%d reads of HQ's state failed from read %d: zcp took %v, want both builds", lost.count, lost.from, taken)
+				}
+			})
+		})
+	}
+}
+
+// previewLabHQ is a lab HQ whose API answer gives and whose git is the lab's.
+type previewLabHQ struct {
+	lab    hq.Doer
+	answer func(*http.Request) (*http.Response, error)
+}
+
+func (h previewLabHQ) Do(req *http.Request) (*http.Response, error) { return h.answer(req) }
+
+func (h previewLabHQ) RunGit(ctx context.Context, dir string, env []string, stdin io.Reader, args []string) (stdout, stderr []byte, err error) {
+	if git, ok := h.lab.(interface {
+		RunGit(ctx context.Context, dir string, env []string, stdin io.Reader, args []string) (stdout, stderr []byte, err error)
+	}); ok {
+		return git.RunGit(ctx, dir, env, stdin, args)
+	}
+	return hq.ProcessGit{}.RunGit(ctx, dir, env, stdin, args)
+}
+
+// witness: internal/tools/review_build_take.go | if !maps.Equal(at, mains) { → if !maps.Equal(at, mains) && false {
+func TestPreviewTake_RBNewMain_ThePartSetIsTheOneOfTheMainTheTakeNames(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHQ(t)
+	const lone, calling = "zerops:\n  - setup: web\n", "zerops:\n  - setup: web\n    run:\n      envVariables:\n        API_URL: http://apistage:3000\n"
+	fake.landOnMain("code", map[string]string{"zerops.yaml": "zerops:\n  - setup: api\n"})
+	fake.landOnMain("web", map[string]string{"zerops.yaml": lone})
+	mainOf := func(repo string) string {
+		return fake.git(t.Context(), fake.repoDir(labApp, repo), "rev-parse", "main")
+	}
+	codeMain, before := mainOf("code"), mainOf("web")
+	fake.landOnMain("web", map[string]string{"zerops.yaml": calling})
+	after := mainOf("web")
+	app := labApp
+	build := hq.PreviewBuild{ID: "build-1", Number: 7, Origin: hq.PreviewBuildAccept, State: hq.PreviewBuildQueued,
+		Repos: []hq.BuildRepo{{Repo: "code", Head: codeMain}}}
+	at := func(webMain string) hq.MateRead {
+		return hq.HeardMateRead(hq.MateFacts{AppID: &app, PreviewBuilds: []hq.PreviewBuild{build},
+			Repos: []hq.MateRepo{{Name: "code", MainHead: &codeMain}, {Name: "web", MainHead: &webMain}}})
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	d := previewTestDeps(t)
+	takes := make(chan hq.PreviewBuildTake, 1)
+	d.rt.HQ, d.rt.OrgID = fake.link(t), labOrg
+	d.httpClient = previewLabHQ{lab: fake.client(), answer: func(req *http.Request) (*http.Response, error) {
+		switch {
+		case strings.HasSuffix(req.URL.Path, "/take"):
+			var take hq.PreviewBuildTake
+			if err := json.NewDecoder(req.Body).Decode(&take); err != nil {
+				return nil, err
+			}
+			takes <- take
+			return previewTestRefusal(http.StatusConflict, hqtest.Change(t, "take.build-ended")), nil
+		case req.URL.Path == "/api/mate/recipe/mate":
+			return previewTestAnswer(hqtest.Recipe(t, "tier.absent")), nil
+		}
+		return fake.client().Do(req)
+	}}
+	web := previewTestMain()
+	web.ID, web.Name = "web", "webstage"
+	previewTestServices(d.client.(*platform.Mock), web)
+	for _, meta := range []*workflow.ServiceMeta{
+		{Hostname: "apidev", HQ: &workflow.HQRepoRef{AppID: app, Repo: "code"}, Stages: []topology.StageRef{{Hostname: "apistage", SetupName: "api"}}},
+		{Hostname: "webdev", HQ: &workflow.HQRepoRef{AppID: app, Repo: "web"}, Stages: []topology.StageRef{{Hostname: "webstage", SetupName: "web"}}},
+	} {
+		if err := workflow.WriteServiceMeta(d.stateDir, meta); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The job reads the state for its part set, web merges, and the job reads
+	// it again for the Take.
+	mains := finishedMains(at(before))
+	var reads atomic.Int32
+	o := previewObserver{read: func() hq.MateRead {
+		if reads.Add(1) == 1 {
+			return at(before)
+		}
+		mains.finish(at(after))
+		return at(after)
+	}, mains: mains, deps: func(context.Context) (devGitDeps, bool) { return d, true },
+		log: func(line string) { t.Log(line) }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
+	changed := make(chan hq.MateRead, 1)
+	changed <- at(before)
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		o.run(ctx, changed, nil, nil)
+	}()
+	var take hq.PreviewBuildTake
+	select {
+	case take = <-takes:
+	case <-time.After(time.Minute):
+		t.Error("zcp sent no Take")
+	}
+	cancel()
+	<-ended
+	want := []hq.PreviewPart{{Repo: "code", Part: "apistage", Setup: "api", Role: topology.PreviewChanged},
+		{Repo: "web", Part: "webstage", Setup: "web", Role: topology.PreviewCaller, Calls: []string{"apistage"}}}
+	if !reflect.DeepEqual(take.Parts, want) {
+		t.Errorf("web's new main calls apistage: the Take's part set %+v, want %+v", take.Parts, want)
 	}
 }
 
@@ -1007,7 +1219,7 @@ func TestPreviewTake_RBEmpty_StageLessAcceptCarriesSnapshot(t *testing.T) {
 				return previewTestAnswer(recordedReceipt(t, "take.passed")), nil
 			})
 			d := previewTestDeps(t)
-			err := executePreviewBuild(t.Context(), d, client, previewTestWork(state, build), previewPrepared{})
+			err := executePreviewBuild(t.Context(), d, client, previewTestWork(state, build), previewPrepared{at: previewMainsAt(t, state)})
 			if err != nil || calls != 1 {
 				t.Fatalf("empty Take made %d calls: %v", calls, err)
 			}
@@ -1081,7 +1293,8 @@ func TestPreviewTake_RBTakeRetry_PreWriteFailureRetriesWithCurrentMain(t *testin
 	}{
 		{name: "HQ unavailable", status: 503, body: hqUnavailableBody, failedWrites: 1},
 		{name: "connection refused", transport: syscall.ECONNREFUSED, failedWrites: 1},
-		{name: "main moved", status: 409, body: hqtest.Change(t, "take.main-moved"), nextMain: newMain, failedWrites: 1},
+		{name: "main moved, not yet read", status: 409, body: hqtest.Change(t, "take.main-moved"), failedWrites: 1},
+		{name: "main moved", status: 409, body: hqtest.Change(t, "take.main-moved"), nextMain: newMain, failedWrites: 1, wantErr: true},
 		{name: "already taken", status: 409, body: hqtest.Change(t, "take.build-taken"), failedWrites: 1, wantErr: true},
 		{name: "HQ remains unavailable", status: 503, body: hqUnavailableBody, failedWrites: 9, wantErr: true},
 	} {
@@ -1119,32 +1332,35 @@ func TestPreviewTake_RBTakeRetry_PreWriteFailureRetriesWithCurrentMain(t *testin
 					return rung(), nil
 				}
 				take := hq.PreviewBuildTake{Parts: []hq.PreviewPart{previewTestBinding().part}}
-				receipt, err := previewTakeReceipt(t.Context(), client, work, &take, nil)
+				receipt, err := previewTakeReceipt(t.Context(), client, work, &take, previewMainsAt(t, state))
 				if (err != nil) != tc.wantErr || !tc.wantErr && receipt.TakeID != "take-1" {
 					t.Fatalf("Take = %+v, %v", receipt, err)
 				}
-				wantWaits := []time.Duration{10 * time.Second}
+				wantWaits, wantTakes := []time.Duration{10 * time.Second}, 2
 				switch tc.body {
 				case hqtest.Change(t, "take.build-taken"):
-					wantWaits = nil
+					wantWaits, wantTakes = nil, 1
+				case hqtest.Change(t, "take.main-moved"):
+					if errors.Is(err, errPreviewMainsMoved) != (tc.nextMain != "") {
+						t.Fatalf("Take = %v, want a moved main to start the build anew", err)
+					}
+					if tc.nextMain != "" {
+						wantTakes = 1
+					}
 				case hqUnavailableBody:
 					if tc.wantErr {
-						wantWaits = previewRetryWaits
+						wantWaits, wantTakes = previewRetryWaits, len(previewRetryWaits)+1
 						if !errors.Is(err, errPreviewRetriesSpent) {
 							t.Fatalf("exhausted Take = %v, want unavailable", err)
 						}
 					}
 				}
-				if !slices.Equal(waits, wantWaits) || len(mains) != len(wantWaits)+1 {
-					t.Fatalf("retry times %v, take mains %v, want times %v", waits, mains, wantWaits)
+				if !slices.Equal(waits, wantWaits) || len(mains) != wantTakes {
+					t.Fatalf("retry times %v, take mains %v, want times %v and %d takes", waits, mains, wantWaits, wantTakes)
 				}
 				for i, main := range mains {
-					want := hqtest.PreviewMain
-					if i > 0 && tc.nextMain != "" {
-						want = tc.nextMain
-					}
-					if main != want {
-						t.Errorf("Take %d main = %s, want %s", i, main, want)
+					if main != hqtest.PreviewMain {
+						t.Errorf("Take %d main = %s, want %s, which its part set was chosen on", i, main, hqtest.PreviewMain)
 					}
 				}
 			})
@@ -3633,7 +3849,6 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 							case <-finishRead:
 							case <-ctx.Done():
 							}
-							return hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}
 						}
 						return hq.MateRead{Kind: hq.MateUnreadable, Cause: errors.New("HQ's state answer is temporarily unreadable")}
 					}
@@ -4351,6 +4566,16 @@ const (
 	twoReposWebTree   = "7777777777777777777777777777777777777777"
 )
 
+// previewMainsAt is each repository's main a part set chosen on state names.
+func previewMainsAt(t *testing.T, state previewStateFixture) map[string]string {
+	t.Helper()
+	at, err := queueMains(state.read())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return at
+}
+
 // previewTwoReposState is the Mate's state with change #7's build queued
 // across code and web, and each repository's main.
 func previewTwoReposState() previewStateFixture {
@@ -4378,7 +4603,7 @@ func TestPreviewTake_RBTakeRepos_EachRepositoryWithItsHeadAndMain(t *testing.T) 
 		return previewTestAnswer(hqtest.Change(t, "take.building")), nil
 	})
 	take := hq.PreviewBuildTake{Parts: []hq.PreviewPart{previewTestBinding().part}}
-	if _, err := previewTakeReceipt(t.Context(), client, work, &take, nil); err != nil {
+	if _, err := previewTakeReceipt(t.Context(), client, work, &take, previewMainsAt(t, state)); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(got.Repos, twoReposTaken) {
@@ -4446,7 +4671,7 @@ func TestPreviewParts_RBCallerNoMain_ARepositoryWithoutAMainGoesUnwired(t *testi
 	client := previewTestHQ(t, func(*http.Request) (*http.Response, error) {
 		return previewTestAnswer(hqtest.Recipe(t, "tier.absent")), nil
 	})
-	got, unwired, err := previewAppParts(t.Context(), client, "app", state.Mate.PreviewBuilds[0], state.read(), metas, map[string]string{})
+	got, unwired, err := previewAppParts(t.Context(), client, "app", state.Mate.PreviewBuilds[0], state.read(), metas)
 	if err != nil || len(got) != 2 || len(unwired) != 2 {
 		t.Fatalf("parts = %+v, unwired = %q, %v; want code's and web's parts and two lines", got, unwired, err)
 	}
@@ -4498,13 +4723,13 @@ func TestPreviewTake_RBUnread_APartOutsideTheChangeThatCannotBeReadPointsAtNothi
 		// setup, and no tier names one.
 		metas := []*workflow.ServiceMeta{pooled("apipool", "code", "apistage", "api"), pooled("webpool", "web", "webstage", "web"),
 			pooled("adminpool", "admin", "adminstage", "")}
-		got, unwired, err := previewAppParts(t.Context(), client, "app", state.Mate.PreviewBuilds[0], state.read(), metas, map[string]string{})
+		got, unwired, err := previewAppParts(t.Context(), client, "app", state.Mate.PreviewBuilds[0], state.read(), metas)
 		if err != nil || len(got) != 2 || len(unwired) != 1 || !strings.HasPrefix(unwired[0], "parts adminstage of repository admin are not wired as callers") {
 			t.Fatalf("parts = %+v, unwired = %q, %v; want code's and web's parts and adminstage named", got, unwired, err)
 		}
 		// A covered repository's unread records hold the build.
 		metas[1] = pooled("webpool", "web", "webstage", "")
-		if _, _, err := previewAppParts(t.Context(), client, "app", state.Mate.PreviewBuilds[0], state.read(), metas, map[string]string{}); err == nil {
+		if _, _, err := previewAppParts(t.Context(), client, "app", state.Mate.PreviewBuilds[0], state.read(), metas); err == nil {
 			t.Error("a covered repository's unread stage record was passed over")
 		}
 	})

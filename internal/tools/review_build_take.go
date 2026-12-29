@@ -44,17 +44,14 @@ type previewBinding struct {
 }
 
 // previewPrepared is a build's part set as the run reads it, and what it
-// was read from (previewValues), kept for the take to read it again only where
-// a main moved.
+// was read from (previewValues).
 type previewPrepared struct {
 	bindings []previewBinding
 	values   *previewValues
-	// all is every part of the application the set was chosen from, asked
-	// what says which of them the change changes, and mains each uncovered
-	// repository's main as the read named it.
-	all   []hq.PreviewPart
-	asked ops.Affecting
-	mains map[string]string
+	// at is each repository's main as the read a queued build's set was
+	// chosen on names it: any of them decides which parts call the change's,
+	// so a Take on other mains needs a set of its own.
+	at map[string]string
 	// unwired says, a line each, which parts the build goes on without
 	// reading, and why (previewAppParts, previewValues.affected).
 	unwired []string
@@ -75,7 +72,7 @@ func preparePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 // mains the state names now.
 func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, work previewWork, metas []*workflow.ServiceMeta) (previewPrepared, error) {
 	build, read := work.build, work.read()
-	prepared := previewPrepared{values: newPreviewValues(d, work.app, metas), asked: ops.Affecting{Stated: build.Selection}, mains: map[string]string{}}
+	prepared := previewPrepared{values: newPreviewValues(d, work.app, metas)}
 	recipe, _ := repoOf(build.Repos, hq.RecipeRepo)
 	prepared.values.recipe = hq.BuildRepo{Repo: hq.RecipeRepo, Head: recipe.Head, Main: cmp.Or(recipe.Main, previewMain(read, hq.RecipeRepo))}
 	var parts []hq.PreviewPart
@@ -101,7 +98,10 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 			return previewPrepared{}, fmt.Errorf("read the parts that run no stage yet: %w", err)
 		}
 	} else {
-		all, unwired, err := previewAppParts(ctx, hqc, work.app, build, read, metas, prepared.mains)
+		if prepared.at, err = queueMains(read); err != nil {
+			return previewPrepared{}, err
+		}
+		all, unwired, err := previewAppParts(ctx, hqc, work.app, build, read, metas)
 		prepared.unwired = unwired
 		if err != nil {
 			return previewPrepared{}, fmt.Errorf("confirm the complete Preview part set: %w", err)
@@ -119,7 +119,7 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 				in.Added = append(in.Added, hq.PartRef{Repo: part.Repo, Part: part.Part})
 			}
 		}
-		prepared.asked, prepared.all = in, nil
+		wired := make([]hq.PreviewPart, 0, len(all))
 		for _, part := range all {
 			ref := hq.PartRef{Repo: part.Repo, Part: part.Part}
 			standIn, unborn := standIns[part.Part]
@@ -130,11 +130,10 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 				prepared.unwired = append(prepared.unwired, fmt.Sprintf("part %s of repository %s points at nothing in this build: %s", part.Part, part.Repo, standIn.out))
 				continue
 			}
-			prepared.all = append(prepared.all, part)
+			wired = append(wired, part)
 		}
-		all = prepared.all
 		var unread []string
-		parts, unread, err = prepared.values.affected(ctx, all, heads, in, func(repo string) string { return prepared.mains[repo] })
+		parts, unread, err = prepared.values.affected(ctx, wired, heads, in, func(repo string) string { return prepared.at[repo] })
 		prepared.unwired = append(prepared.unwired, unread...)
 		if err != nil {
 			return previewPrepared{}, fmt.Errorf("read which parts the change affects: %w", err)
@@ -151,23 +150,19 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 	return prepared, nil
 }
 
-// recall is the prepared part set read again at the mains repos names: each
-// part's role and calls as the values there give them. A part the set no
-// longer holds stays a caller, so the take keeps the set it prepared.
-func (p previewPrepared) recall(ctx context.Context, parts []hq.PreviewPart, repos []hq.BuildRepo) ([]hq.PreviewPart, error) {
-	// The lines of parts left unread were said when the set was prepared.
-	affected, _, err := p.values.affected(ctx, p.all, repos, p.asked, func(repo string) string { return p.mains[repo] })
+// queueMains is each repository's main as read names it.
+func queueMains(read hq.MateRead) (map[string]string, error) {
+	repos, err := read.Repos()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read the repositories' mains: %w", err)
 	}
-	out := slices.Clone(parts)
-	for i := range out {
-		out[i].Role, out[i].Calls = topology.PreviewCaller, nil
-		if j := slices.IndexFunc(affected, func(a hq.PreviewPart) bool { return a.Repo == out[i].Repo && a.Part == out[i].Part }); j >= 0 {
-			out[i].Role, out[i].Calls = affected[j].Role, affected[j].Calls
+	mains := make(map[string]string, len(repos))
+	for _, repo := range repos {
+		if repo.MainHead != nil {
+			mains[repo.Name] = *repo.MainHead
 		}
 	}
-	return out, nil
+	return mains, nil
 }
 
 // previewQueuedRepos is each repository of build with its queued head and
@@ -216,12 +211,12 @@ func previewRepoParts(ctx context.Context, hqc hq.Client, app, repo string, meta
 
 // previewAppParts is every part of each repository of the application, with
 // its setup: those the build covers, and those of every other repository HQ
-// holds a main of, whose main mains takes. A repository HQ holds no main of
+// holds a main of. A repository HQ holds no main of
 // has no main to read or deploy a part from, and one whose parts' stage
 // records cannot be read points at nothing: the build goes on without it, and
 // unwired says so in a line naming its parts. Only a state that could not be
 // read, or a covered repository's records, hold the build.
-func previewAppParts(ctx context.Context, hqc hq.Client, app string, build hq.PreviewBuild, read hq.MateRead, metas []*workflow.ServiceMeta, mains map[string]string) (all []hq.PreviewPart, unwired []string, err error) {
+func previewAppParts(ctx context.Context, hqc hq.Client, app string, build hq.PreviewBuild, read hq.MateRead, metas []*workflow.ServiceMeta) (all []hq.PreviewPart, unwired []string, err error) {
 	repos := map[string]bool{}
 	for _, meta := range metas {
 		if meta != nil && meta.HQ != nil && meta.HQ.AppID == app && hasPreviewBuilds(meta.HQ.Repo) {
@@ -242,7 +237,6 @@ func previewAppParts(ctx context.Context, hqc hq.Client, app string, build hq.Pr
 				unwired = append(unwired, previewUnwiredLine(repo, reviewStages(metas, app, repo), row == nil))
 				continue
 			}
-			mains[repo] = *row.MainHead
 		}
 		parts, err := previewRepoParts(ctx, hqc, app, repo, metas, hq.PreviewPart{Repo: repo}, &tier)
 		if _, covered := build.In(repo); err != nil && !covered {
@@ -507,27 +501,37 @@ func previewCandidateName(buildID, main, head string) string {
 	return fmt.Sprintf("preview %x", sum[:16])
 }
 
+// errPreviewMainsMoved ends an attempt that sent no Take: a repository's main
+// is another than the one its part set was chosen on. The build starts anew.
+var errPreviewMainsMoved = errors.New("a repository's main moved since the part set was read, so the build starts anew")
+
 // The observer rereads the queue and each repository's main on each
-// permitted attempt; recall reads the part set's calls again for the mains
-// the take names (nil: an empty part set, which calls nothing).
-func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, take *hq.PreviewBuildTake, recall func(context.Context, []hq.BuildRepo) ([]hq.PreviewPart, error)) (hq.PreviewBuildReceipt, error) {
+// permitted attempt; at is the mains take's part set was chosen on.
+func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, take *hq.PreviewBuildTake, at map[string]string) (hq.PreviewBuildReceipt, error) {
 	for {
 		if err := ctx.Err(); err != nil {
 			return hq.PreviewBuildReceipt{}, fmt.Errorf("take Preview build: %w", err)
 		}
-		repos, err := previewQueuedMains(work)
+		read := work.read()
+		if err := read.Err(); unanswered(err) {
+			if err := work.waits.hqWait(ctx, err); err != nil {
+				return hq.PreviewBuildReceipt{}, fmt.Errorf("read the Preview queue before Take: %w", err)
+			}
+			continue
+		}
+		repos, err := previewQueuedMains(read, work.build)
 		if err != nil {
 			return hq.PreviewBuildReceipt{}, fmt.Errorf("confirm the Preview take: %w", err)
 		}
 		if repos == nil {
 			return hq.PreviewBuildReceipt{}, nil
 		}
-		if recall != nil && !slices.Equal(repos, take.Repos) {
-			parts, err := recall(ctx, repos)
-			if err != nil {
-				return hq.PreviewBuildReceipt{}, fmt.Errorf("read which parts each part calls: %w", err)
-			}
-			take.Parts = parts
+		mains, err := queueMains(read)
+		if err != nil {
+			return hq.PreviewBuildReceipt{}, fmt.Errorf("confirm the Preview take: %w", err)
+		}
+		if !maps.Equal(at, mains) {
+			return hq.PreviewBuildReceipt{}, errPreviewMainsMoved
 		}
 		take.Repos = repos
 		receipt, err := hqc.TakePreviewBuild(ctx, work.build.ID, *take)
@@ -552,11 +556,10 @@ func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, t
 	}
 }
 
-// previewQueuedMains is each repository of the build with its queued head
-// and its main as the state names it now; nil once the build is no longer
+// previewQueuedMains is each repository of build with its queued head
+// and its main as read names it; nil once the build is no longer
 // queued at those heads.
-func previewQueuedMains(work *previewWork) ([]hq.BuildRepo, error) {
-	read := work.read()
+func previewQueuedMains(read hq.MateRead, build hq.PreviewBuild) ([]hq.BuildRepo, error) {
 	if read.Err() != nil {
 		return nil, fmt.Errorf("the Preview queue is unavailable before Take. %s", read.Standing())
 	}
@@ -564,11 +567,11 @@ func previewQueuedMains(work *previewWork) ([]hq.BuildRepo, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read the Preview queue before Take: %w", err)
 	}
-	current := previewBuildOn(builds, work.build.ID)
-	if current == nil || !current.SameHeads(work.build) || previewAdmission(*current) != previewTake {
+	current := previewBuildOn(builds, build.ID)
+	if current == nil || !current.SameHeads(build) || previewAdmission(*current) != previewTake {
 		return nil, nil
 	}
-	repos := previewQueuedRepos(read, work.build)
+	repos := previewQueuedRepos(read, build)
 	for _, r := range repos {
 		if r.Main == "" {
 			return nil, fmt.Errorf("the main of %s is unavailable before Take", r.Repo)

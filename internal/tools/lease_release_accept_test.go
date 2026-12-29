@@ -61,7 +61,7 @@ func acceptTakeRigIn(t *testing.T, origin hq.PreviewBuildOrigin, dir string, dep
 		defer mu.Unlock()
 		lines = append(lines, line)
 	}
-	if err := executePreviewBuild(t.Context(), d, hqc, work, previewPrepared{}); err != nil {
+	if err := executePreviewBuild(t.Context(), d, hqc, work, previewPrepared{at: previewMainsAt(t, state)}); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()
@@ -114,7 +114,7 @@ func acceptBuildState(t *testing.T, origin hq.PreviewBuildOrigin) (previewStateF
 }
 
 // non-parallel: a release publishes through the process environment.
-// witness: internal/tools/review_build_run.go | if build.Origin == hq.PreviewBuildAccept && (take.receipt.State == hq.PreviewBuildBuilding || take.receipt.State == hq.PreviewBuildPassed) { → if false {
+// witness: internal/tools/review_build_run.go | if build.Origin == hq.PreviewBuildAccept && (receipt.State == hq.PreviewBuildBuilding || receipt.State == hq.PreviewBuildPassed) { → if false {
 // witness: internal/tools/hq_lease_completion.go | 		if group.branch != change.Branch { → 		if false {
 // witness: internal/tools/hq_lease_completion.go | 		if head == "" { → 		if false {
 func TestPreviewTake_LRAccept_APassedAcceptReleasesTheChangesDevCopies(t *testing.T) {
@@ -155,7 +155,7 @@ var onlyHereWork = []struct{ name, read, said string }{
 }
 
 // non-parallel: a release publishes through the process environment.
-// witness: internal/tools/review_build_run.go | if build.Origin == hq.PreviewBuildAccept && (take.receipt.State → if (take.receipt.State
+// witness: internal/tools/review_build_run.go | if build.Origin == hq.PreviewBuildAccept && (receipt.State → if (receipt.State
 func TestPreviewTake_LRRebuild_ReleasesNothing(t *testing.T) {
 	held, lines := acceptTakeRig(t, hq.PreviewBuildRebuild, nil)
 	if !slices.Equal(held, []string{"apipool-1", "apipool-2", "webpool-1"}) || len(lines) != 0 {

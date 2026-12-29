@@ -150,19 +150,15 @@ func previewFinishRepos(build hq.PreviewBuild) []hq.FinishRepo {
 func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, prepared previewPrepared) (hq.PreviewBuildFinish, error) {
 	build, bindings := work.build, prepared.bindings
 	result := hq.PreviewBuildFinish{Repos: previewFinishRepos(build), Parts: make([]hq.PreviewBuildPart, len(bindings))}
-	take, repos, err := admitPreviewBuild(ctx, d, hqc, work, prepared)
+	receipt, repos, err := admitPreviewBuild(ctx, d, hqc, work, prepared)
 	if err != nil {
 		return hq.PreviewBuildFinish{}, fmt.Errorf("admit Preview build: %w", err)
 	}
-	// The take may have read the parts' calls again for the mains it names.
 	for i := range bindings {
-		if j := slices.IndexFunc(take.parts, func(p hq.PreviewPart) bool { return p.Repo == bindings[i].part.Repo && p.Part == bindings[i].part.Part }); j >= 0 {
-			bindings[i].part = take.parts[j]
-		}
 		result.Parts[i] = hq.PreviewBuildPart{PreviewPart: bindings[i].part, Outcome: previewNotRun}
 	}
 	var owed *acceptRelease
-	if build.Origin == hq.PreviewBuildAccept && (take.receipt.State == hq.PreviewBuildBuilding || take.receipt.State == hq.PreviewBuildPassed) {
+	if build.Origin == hq.PreviewBuildAccept && (receipt.State == hq.PreviewBuildBuilding || receipt.State == hq.PreviewBuildPassed) {
 		// HQ answered the Accept's take: the change's dev copies end once
 		// the build settles passed, so the person keeps an address to open
 		// until its previews answer (DP-34).
@@ -170,12 +166,12 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 		owed, lines = takeAcceptRelease(ctx, d.stateDir, build, build.State != hq.PreviewBuildQueued)
 		work.logLines(lines)
 	}
-	if take.receipt.State != hq.PreviewBuildBuilding {
-		result.Outcome = take.receipt.State
+	if receipt.State != hq.PreviewBuildBuilding {
+		result.Outcome = receipt.State
 		settleAcceptRelease(ctx, d, work, owed, result.Outcome)
 		return result, nil
 	}
-	result.TakeID = take.receipt.TakeID
+	result.TakeID = receipt.TakeID
 
 	report := previewReport{hq: hqc, buildID: work.build.ID, waits: &work.waits, log: work.log, resumed: build.State == hq.PreviewBuildBuilding,
 		// Progress replaces the whole step list, including the steps already on the card.
@@ -233,13 +229,6 @@ func repoOf(repos []hq.BuildRepo, repo string) (hq.BuildRepo, bool) {
 	return hq.BuildRepo{}, false
 }
 
-// previewAdmitted is a build's take as HQ answered it, and the part set it
-// sent.
-type previewAdmitted struct {
-	receipt hq.PreviewBuildReceipt
-	parts   []hq.PreviewPart
-}
-
 // build runs a taken build to its finish, then writes what runs.
 func (r *previewRun) build(ctx context.Context, bindings []previewBinding, result hq.PreviewBuildFinish) (hq.PreviewBuildFinish, error) {
 	runErr := r.run(ctx, bindings, &result)
@@ -252,34 +241,29 @@ func (r *previewRun) build(ctx context.Context, bindings []previewBinding, resul
 
 // admitPreviewBuild takes a queued build — each of its repositories with its
 // queued head and its main as the state names it, and the part set — or
-// resumes a building one at the repositories and mains it was taken with.
-func admitPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, prepared previewPrepared) (previewAdmitted, []hq.BuildRepo, error) {
+// resumes a building one at the repositories and mains it was taken with: the
+// take as HQ answered it, and those repositories.
+func admitPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, prepared previewPrepared) (hq.PreviewBuildReceipt, []hq.BuildRepo, error) {
 	build := work.build
-	parts := make([]hq.PreviewPart, len(prepared.bindings))
-	for i, binding := range prepared.bindings {
-		parts[i] = binding.part
-	}
 	if build.State == hq.PreviewBuildBuilding {
-		return previewAdmitted{receipt: hq.PreviewBuildReceipt{State: build.State, TakeID: build.TakeID}, parts: parts}, build.Repos, nil
+		return hq.PreviewBuildReceipt{State: build.State, TakeID: build.TakeID}, build.Repos, nil
 	}
-	take := hq.PreviewBuildTake{Parts: parts}
-	var recall func(context.Context, []hq.BuildRepo) ([]hq.PreviewPart, error)
-	if len(parts) == 0 {
+	take := hq.PreviewBuildTake{Parts: make([]hq.PreviewPart, len(prepared.bindings))}
+	for i, binding := range prepared.bindings {
+		take.Parts[i] = binding.part
+	}
+	if len(take.Parts) == 0 {
 		snapshot, err := readPreviewSnapshot(ctx, d)
 		if err != nil {
-			return previewAdmitted{}, nil, fmt.Errorf("read the empty Preview snapshot: %w", err)
+			return hq.PreviewBuildReceipt{}, nil, fmt.Errorf("read the empty Preview snapshot: %w", err)
 		}
 		take.Snapshot = snapshot
-	} else {
-		recall = func(ctx context.Context, repos []hq.BuildRepo) ([]hq.PreviewPart, error) {
-			return prepared.recall(ctx, parts, repos)
-		}
 	}
-	answer, err := previewTakeReceipt(ctx, hqc, work, &take, recall)
+	answer, err := previewTakeReceipt(ctx, hqc, work, &take, prepared.at)
 	if err != nil {
-		return previewAdmitted{}, nil, fmt.Errorf("receive the Preview take: %w", err)
+		return hq.PreviewBuildReceipt{}, nil, fmt.Errorf("receive the Preview take: %w", err)
 	}
-	return previewAdmitted{receipt: answer, parts: take.Parts}, take.Repos, nil
+	return answer, take.Repos, nil
 }
 
 func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result *hq.PreviewBuildFinish) error {

@@ -22,7 +22,7 @@ import (
 
 // witness: internal/tools/ask_tell.go | Held: found && now.AlreadySet && ask.AnsweredBy(now) → Held: found && now.AlreadySet && (true || ask.AnsweredBy(now))
 // witness: internal/tools/ask_tell.go | Held: found && now.AlreadySet && → Held: found &&
-// witness: internal/ops/vault_ask.go | _ = rewriteVaultAsk(stateDir, req, now) → _ = ForgetVaultAsk(stateDir, req)
+// witness: internal/ops/vault_ask.go | _ = rewriteVaultAsk(stateDir, req, now) → _ = removeVaultAsk(stateDir, req)
 // witness: internal/tools/env_request.go | ops.MarkVaultAskAnswered(options.stateDir, req, recorded) → _ = ops.ForgetVaultAsk(options.stateDir, req)
 // witness: internal/tools/ask_tell.go | if !there.Known() || there.NoService() { → if !there.Known() {
 // witness: internal/tools/ask_tell.go | if !there.Known() || there.NoService() { → if there.NoService() {
