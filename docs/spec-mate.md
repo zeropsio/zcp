@@ -6253,8 +6253,9 @@ container.
   its mark, as does zcp's repair of a clash where both sides are this Mate's own and intact
   (`TestDraftTierRepair_NPClashMark_ATierZcpWroteOnBothSidesStaysZcps`), and the part and managed-service steers stay quiet beside a tier proposed anew.
 - **A change zcp no longer holds.** The Mate's recipe change is zcp's only while its
-  branch holds what zcp last pushed there: zcp keeps that tree per change
-  (`<stateDir>/hq-recipe-pushed/<appId>-<number>.json`), and a branch whose head holds another — a
+  branch holds what zcp last pushed there, which zcp keeps per change
+  (`<stateDir>/hq-recipe-pushed/<appId>-<number>.json`), or exactly what zcp composes now, as after a push HQ
+  took whose answer zcp lost (RP-LOSTPUSH). A branch whose head holds another tree — a
   commit of the Mate's agent, or of a person in HQ — is theirs. No pass pushes onto it again,
   whether the project changed since or not: the reconcile names the change and says it is theirs on
   every pass while it stays open, and a scaling or service proposal is refused with the change's

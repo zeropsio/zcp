@@ -1091,10 +1091,9 @@ type recipeFiles func(ctx context.Context, scratch *hq.Scratch, main string, pat
 // branch forward when that differs from what zcp last pushed there. The
 // branch only moves forward: a commit on its head, with main as a second
 // parent once main has moved; written as main has it, the change adds
-// nothing. A branch holding anything but what zcp last pushed is someone
-// else's, and nothing is pushed onto it (recipeWrite.edited,
-// recipeChangeIsZcps). A Mate's open change there under another title is
-// another proposal of its own, and it is left as it is (recipeWrite.other).
+// nothing. If recipeChangeIsZcps finds someone else's edit, zcp leaves
+// the branch alone (recipeWrite.edited). It also leaves an open change
+// under another title alone (recipeWrite.other).
 // An error reads as the line's cause.
 func writeRecipeChange(ctx context.Context, comp groupRecipeComposition, open *hq.MateChange, title, message string, files recipeFiles) (recipeWrite, error) {
 	hqc, scratch, main := comp.hqc, comp.scratch, comp.main
@@ -1143,10 +1142,8 @@ func writeRecipeChange(ctx context.Context, comp groupRecipeComposition, open *h
 	if comp.onto != "" && head != comp.onto {
 		return recipeWrite{}, fmt.Errorf("change #%d moved meanwhile; hand the Draft over again", write.number)
 	}
-	// The branch is zcp's only while it holds what zcp last pushed there
-	// (hq_recipe_respect.go): anyone else's commit makes the change theirs.
 	if head != "" {
-		own, err := recipeChangeIsZcps(ctx, comp, write.number, head, written)
+		own, err := recipeChangeIsZcps(ctx, comp, write.number, head, tree, written)
 		if err != nil {
 			return recipeWrite{}, fmt.Errorf("could not read change #%d of the recipe repository %q (%w)", write.number, hq.RecipeRepo, err)
 		}
@@ -1160,10 +1157,9 @@ func writeRecipeChange(ctx context.Context, comp groupRecipeComposition, open *h
 		return recipeWrite{}, fmt.Errorf("could not read change #%d of the recipe repository %q (%w)", write.number, hq.RecipeRepo, err)
 	}
 	if !push {
-		// The branch holds tree already: kept as what zcp proposed, for a
-		// change no record named yet.
+		// Status tracks the landing of a recovered push only if zcp already had a record.
 		if pushed, ok := readRecipePushed(comp.stateDir, comp.appID, write.number); !ok || pushed != tree {
-			writeRecipePushed(comp.stateDir, comp.appID, write.number, tree, false)
+			writeRecipePushed(comp.stateDir, comp.appID, write.number, tree, ok)
 		}
 		return write, nil
 	}

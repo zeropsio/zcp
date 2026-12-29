@@ -20,7 +20,8 @@ import (
 )
 
 // A Mate's recipe change is zcp's only while its branch holds what zcp last
-// pushed there. Anyone else's commit on it — the Mate's agent editing a tier
+// pushed there, or exactly what zcp composes now (a push HQ took whose answer
+// was lost). Anyone else's commit on it — the Mate's agent editing a tier
 // it disagrees with, a person in HQ — makes the change theirs, and zcp pushes
 // nothing over it again: on a Mate's change #2 (2026-10-28) the agent
 // pushed stage and production without the owner's cloud agent, and every
@@ -108,7 +109,8 @@ func forgetRecipeLanding(stateDir, appID string, number int) {
 // writeRecipePushed keeps tree as the one zcp last pushed on change number,
 // and whether status has still to say where that push landed (landing).
 // Best-effort: a record that cannot be written leaves the next pass reading
-// the change as someone else's, which pushes nothing over anything.
+// the change as someone else's, which pushes nothing over anything, unless
+// the branch holds what that pass composes.
 func writeRecipePushed(stateDir, appID string, number int, tree string, landing bool) {
 	path := recipePushedPath(stateDir, appID, number)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -130,16 +132,17 @@ func writeRecipePushed(stateDir, appID string, number int, tree string, landing 
 }
 
 // recipeChangeIsZcps reports whether the branch of change number, at head,
-// still holds what zcp last pushed there: its tree the recorded one, or, with
+// still holds what zcp last pushed there: its tree the recorded one, or tree,
+// what zcp composes now (HQ can take a push zcp then does not record), or, with
 // no record, every file it changes beyond its merge base with main written by a
 // zcp (recipeFileIsZcps) or on main as it stands there.
-func recipeChangeIsZcps(ctx context.Context, comp groupRecipeComposition, number int, head string, written map[string]string) (bool, error) {
+func recipeChangeIsZcps(ctx context.Context, comp groupRecipeComposition, number int, head, tree string, written map[string]string) (bool, error) {
 	held, err := comp.scratch.Tree(ctx, head)
 	if err != nil {
 		return false, err
 	}
 	if pushed, ok := readRecipePushed(comp.stateDir, comp.appID, number); ok {
-		return held == pushed, nil
+		return held == pushed || held == tree, nil
 	}
 	base, err := comp.scratch.MergeBase(ctx, head, comp.main)
 	if err != nil {

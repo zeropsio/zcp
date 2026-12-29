@@ -1,7 +1,5 @@
-// Tests for: tools/hq_recipe.go — the branch of the Mate's recipe change is
-// zcp's only while it holds what zcp last pushed there: a commit the Mate's
-// agent or a person adds makes the change theirs, and zcp pushes nothing over
-// it (docs/spec-mate.md §10.10).
+// Tests for: tools/hq_recipe.go — zcp follows the project on its own recipe
+// change and leaves other edits alone (docs/spec-mate.md §10.10).
 package tools
 
 import (
@@ -206,5 +204,45 @@ func TestGroupRecipe_PushesOnlyWhenItsCompositionChanged(t *testing.T) {
 				t.Errorf("zcp pushed %d times over three passes, want %d", pushes, tt.wantPushes)
 			}
 		})
+	}
+}
+
+// witness: internal/tools/hq_recipe_respect.go | return held == pushed || held == tree, nil → return held == pushed, nil
+func TestGroupRecipe_RPLostPush_TheOpenChangeStillFollowsTheProject(t *testing.T) {
+	t.Parallel()
+	lab := newRecipeLab(t)
+	number := lab.mustPropose(lab.mock)
+	branch := recipeBranch(number)
+	old, ok := readRecipePushed(lab.stateDir, labApp, number)
+	if !ok {
+		t.Fatalf("no record of the first push to change #%d", number)
+	}
+
+	client := recipeReconcileClient(cacheService)
+	if update := lab.proposeRecipe(client); !update.Committed || update.Change != number {
+		t.Fatalf("adding the cache did not update change #%d: %+v", number, update)
+	}
+	head := lab.hq.recipeHead(branch)
+	tree := lab.hq.recipeHead(head + "^{tree}")
+	// HQ accepted the push, but zcp lost the answer before recording it.
+	writeRecipePushed(lab.stateDir, labApp, number, old, true)
+	if got, ok := readRecipePushed(lab.stateDir, labApp, number); !ok || got != old || got == tree {
+		t.Fatalf("change #%d has record %q, want the earlier tree %q", number, got, old)
+	}
+
+	again := lab.proposeRecipe(client)
+	if again.Committed || again.Change != number || strings.Contains(again.Line, "did not write") {
+		t.Errorf("the next pass should recognise change #%d without pushing again: %+v", number, again)
+	}
+	if got := lab.hq.recipeHead(branch); got != head {
+		t.Errorf("the next pass moved change #%d from %s to %s", number, head, got)
+	}
+	if record, ok := readRecipePushedRecord(lab.stateDir, labApp, number); !ok || record.Tree != tree || !record.Landing {
+		t.Errorf("change #%d has record %+v, want tree %s with its landing pending", number, record, tree)
+	}
+
+	next := lab.proposeRecipe(recipeReconcileClient(cacheService, searchService))
+	if !next.Committed || next.Change != number || lab.hq.recipeHead(branch) == head {
+		t.Errorf("adding search did not update change #%d: %+v", number, next)
 	}
 }
