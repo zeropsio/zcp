@@ -46,9 +46,8 @@ import (
 // partRepositories is where a pooled part's repository is ensured and its
 // `main` seeded: the Mate's HQ (hq.Client), under the Mate's own identity.
 type partRepositories interface {
-	EnsureRepo(ctx context.Context, name string) (hq.Repo, error)
+	Once() hq.Client
 	OpenScratch(ctx context.Context, appID, repo string) (*hq.Scratch, error)
-	OpenChange(ctx context.Context, repo, title, branch string) (hq.OpenedChange, error)
 	SeedChange(ctx context.Context, number int) (hq.Change, error)
 	CloseChange(ctx context.Context, number int) (hq.Change, error)
 	ReadMate(parts ...hq.MatePart) hq.MateRead
@@ -843,7 +842,7 @@ func (b *pooledBirth) ensurePartRepository(ctx context.Context, repos partReposi
 	b.progress.say("ensuring the repository " + repository + " in HQ")
 	var repo hq.Repo
 	err := b.d.askHQ(ctx, b.progress, "the repository "+repository, func(ctx context.Context) (err error) {
-		repo, err = repos.EnsureRepo(ctx, repository)
+		repo, err = repos.Once().EnsureRepo(ctx, repository)
 		return err
 	})
 	if err == nil && repo.AppID == "" {
@@ -982,7 +981,7 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 	b.progress.say(fmt.Sprintf("opening the seed for %s", full))
 	var opened hq.OpenedChange
 	if err := b.d.askHQ(ctx, b.progress, "the seed", func(ctx context.Context) (err error) {
-		opened, err = repos.OpenChange(ctx, repository, ops.SeedTitle, "")
+		opened, err = repos.Once().OpenChange(ctx, repository, ops.SeedTitle, "")
 		return err
 	}); err != nil {
 		return pooledHQError("HQ did not open the seed in "+full, err)
@@ -1333,7 +1332,7 @@ func (b *pooledBirth) landHistory(ctx context.Context, repos partRepositories, s
 	b.progress.say("bringing the history of " + source + " into " + full)
 	var opened hq.OpenedChange
 	if err := b.d.askHQ(ctx, b.progress, "the history's change", func(ctx context.Context) (err error) {
-		opened, err = repos.OpenChange(ctx, repository, title, "")
+		opened, err = repos.Once().OpenChange(ctx, repository, title, "")
 		return err
 	}); err != nil {
 		return false, pooledHQError("HQ did not open the history's change in "+full, err)

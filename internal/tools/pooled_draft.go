@@ -312,7 +312,7 @@ func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, 
 			}
 		}
 		err = b.d.askHQ(ctx, b.progress, "the Draft", func(ctx context.Context) (err error) {
-			opened, err = repos.OpenChange(ctx, repository, title, branch)
+			opened, err = repos.Once().OpenChange(ctx, repository, title, branch)
 			return err
 		})
 		// Another Mate's open change holds the name zcp chose: the next one is free to try.
@@ -816,7 +816,7 @@ func (p pooledPlanPart) draftRuntime(repoURL, zeropsYAML, zcpHostname string) bu
 func (b *pooledBirth) joinRecipeRepository(ctx context.Context, repos partRepositories, draft *planDraft, title string) error {
 	var joined hq.OpenedChange
 	err := b.d.askHQ(ctx, b.progress, "the recipe repository's join", func(ctx context.Context) (err error) {
-		joined, err = repos.OpenChange(ctx, hq.RecipeRepo, title, draft.branch)
+		joined, err = repos.Once().OpenChange(ctx, hq.RecipeRepo, title, draft.branch)
 		return err
 	})
 	if err == nil && joined.Change.Number != draft.number {

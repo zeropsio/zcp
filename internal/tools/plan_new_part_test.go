@@ -135,7 +135,7 @@ func (l *newPartLab) fileAt(repo, ref, path string) string {
 // NP-DRAFT — On a main holding code without a new part's setups, the plan
 // writes them on the branch of the Draft the calling conversation's lease
 // holds, opened there as the Mate's change; main is written nothing.
-// witness: internal/tools/pooled_draft.go | opened, err = repos.OpenChange(ctx, repository, title, branch) → opened, err = repos.OpenChange(ctx, repository, title, "")
+// witness: internal/tools/pooled_draft.go | opened, err = repos.Once().OpenChange(ctx, repository, title, branch) → opened, err = repos.Once().OpenChange(ctx, repository, title, "")
 func TestPlanNewPart_NPDraft_TheSetupsGoOnTheDraftsBranch(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, false)

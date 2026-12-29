@@ -145,9 +145,11 @@ func groupRecipeEdit(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.In
 		result.Message = recipeEditOnOpen(result, open.Title, branch)
 		return result, nil
 	}
-	callCtx, cancel := context.WithTimeout(ctx, hqCallTimeout)
-	opened, err := hqc.OpenChange(callCtx, hq.RecipeRepo, title, branch)
-	cancel()
+	var opened hq.OpenedChange
+	lost, err := writeToHQ(ctx, func(ctx context.Context) (err error) {
+		opened, err = hqc.Once().Bounded(hqConnectBound, hqCallTimeout).OpenChange(ctx, hq.RecipeRepo, title, branch)
+		return err
+	})
 	var refused *hq.RefusedError
 	switch {
 	case errors.As(err, &refused) && refused.Reason == reasonBranchTaken:
@@ -158,9 +160,19 @@ func groupRecipeEdit(ctx context.Context, httpClient ops.HTTPDoer, rt runtime.In
 	case errors.As(err, &refused) && refused.Reason == "invalid_ref":
 		return none, notABranchName(branch)
 	case err != nil:
+		if lost && hqAnswered(err) {
+			return none, refusedHQRetry(err, fmt.Sprintf("a change was opened in the recipe repository %q", hq.RecipeRepo))
+		}
 		failure := refuse(platform.ErrAPIError, fmt.Sprintf("HQ did not open a change in %q (%v).", hq.RecipeRepo, err), "Call again; nothing changed.")
+		if lost && !hqAnswered(err) {
+			failure = platform.NewPlatformError(platform.ErrAPIError, fmt.Sprintf("Whether a change was opened in the recipe repository %q is unknown. HQ did not answer for two minutes (%s).", hq.RecipeRepo, hqNotServingWords(err)),
+				"Call again. HQ reuses the change while it stays open on that branch.")
+		}
 		failure.Cause = err
 		return none, failure
+	}
+	if lost {
+		opened = openedByLostTry(opened, hq.RecipeRepo, state.MateState)
 	}
 	number := opened.Change.Number
 	result.Change, result.Created = number, opened.Created

@@ -183,6 +183,9 @@ func (c hqClient) json(ctx context.Context, method, path, authorization string, 
 // up to 20000 characters, each up to four bytes of JSON-escaped UTF-8.
 const answerLimit = 1 << 20
 
+// ErrAnswerTooLarge leaves the outcome of a write unknown.
+var ErrAnswerTooLarge = errors.New("answer too large")
+
 func (c hqClient) send(ctx context.Context, method, path, authorization, contentType string, body []byte, out any) error {
 	waited := time.Duration(0)
 	for {
@@ -267,13 +270,17 @@ func (c hqClient) sendOnce(caller context.Context, method, path, authorization, 
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, answerLimit+1))
+	// A lost reason does not undo a refusal. RefusedError.Class still retries a 429.
+	if resp.StatusCode >= http.StatusBadRequest && resp.StatusCode < http.StatusInternalServerError && (err != nil || len(raw) > answerLimit) {
+		return resp.StatusCode, 0, &RefusedError{Status: resp.StatusCode}
+	}
 	if err != nil {
 		return resp.StatusCode, 0, &UnavailableError{Err: c.unanswered(caller, ctx, connected, path, fmt.Errorf("hq %s: %w", path, err))}
 	}
-	if len(raw) > answerLimit {
+	if len(raw) > answerLimit && (resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusCreated) {
 		// The rest is read only to name the answer's size.
 		rest, _ := io.Copy(io.Discard, resp.Body)
-		return resp.StatusCode, 0, fmt.Errorf("hq %s: answer too large: %d bytes, over zcp's limit of %d", path, int64(len(raw))+rest, answerLimit)
+		return resp.StatusCode, 0, fmt.Errorf("hq %s: %w: %d bytes, over zcp's limit of %d", path, ErrAnswerTooLarge, int64(len(raw))+rest, answerLimit)
 	}
 	// A 204 answers with nothing to decode.
 	if resp.StatusCode == http.StatusNoContent {

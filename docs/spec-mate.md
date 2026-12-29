@@ -6895,19 +6895,18 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   reads first also says what became of the changes the ledger keeps in the repository: its answer
   forgets each one merged, closed or no longer listed and says it once (`landed`), so a describe
   naming no branch never refuses on a change merged since the last pass
-  (`TestOpenChange_ForgetsTheChangesTheStateItReadNamesSettled`). An open HQ did not answer is
-  checked before it is answered (check-before-mutate). HQ's own refusal, any 4xx, and a try that surely never reached
-  HQ — no connection, refused, HQ's own 503 — opened nothing and say so. Any other failure — the
-  answer timed out or the connection dropped once HQ had the request, a balancer's 502 or 504, a
-  500 — answers from the Mate's state (§2.8): a change open for the branch there is the answer,
-  kept in the ledger and answered as an existing open, the answer first saying HQ's never arrived.
-  With none there, whether a change was opened is unknown and the
-  answer says so — never "Nothing was opened" — with the call again, which HQ answers by the open
-  change on the branch, never a second one (`openUnanswered`,
-  `TestOpenChange_AnswerLost_AnswersTheChangeItOpened`,
-  `TestOpenChange_AnswerAndStateLost_SaysUnknownNeverNothing`). A describe needs no such read: it
-  puts the same words again, and HQ has no read of a change's words (*A describe waits out an HQ
-  that is away*, below). A pair's record (`ServiceMeta.HQ`) names its
+  (`TestOpenChange_ForgetsTheChangesTheStateItReadNamesSettled`).
+  An open, description, close, first task link or recipe edit can succeed even when HQ returns 503.
+  If the answer is missing or unreadable, zcp retries the write immediately, after 5 s, then every 10 s.
+  Each write has two minutes including the last attempt. A refusal ends the wait, except for 429.
+  HQ reuses the change while it stays open on the branch. A recipe edit that joins code needs a handover.
+  If no attempt connected, nothing opened. Otherwise an unconfirmed open has an unknown outcome.
+  zcp uploads pictures before sending a description. Until every upload succeeds it sends no handover.
+  Each handover retry sends the same heads, words and picture references. HQ acknowledges the same handover again.
+  If confirmation never arrives or HQ refuses a retry, the Mate checks standing before offering work again.
+  If HQ answers a repeated close with `change_not_open`, zcp reads the Mate's state (§2.8) once.
+  Only a closed or merged change in the original application confirms the outcome.
+  A pair's record (`ServiceMeta.HQ`) names its
   repository, never a change (`TestUpsertServiceMeta_LegacyPendingDelivery_IsDropped`). In a
   repository whose code is kept on GitHub (`origin.mode` `github`, read from the Mate's state (§2.8)
   at the call and recorded, the pair's record when no state was heard) the branch is pushed to
@@ -7181,8 +7180,7 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   client's own 20 s wait on a 503 never stacks under the caller's tries). git has no connect setting — curl would wait 300 s — so
   zcp's own git against HQ (the wiring's fetch, the push proof) is bounded by a 10 s stall passed per
   command, with `timeout` 4 min (`ops.HQGitBound`) as a safety net under the SSH runner's own 5 min.
-  A describe that meets HQ not serving tries again on its own pace (`hqRetry`) and otherwise keeps
-  its words and asks to be called again. A pair record an earlier zcp left with `hq.pending` reads as
+  A description keeps its words until HQ confirms the write. A pair record an earlier zcp left with `hq.pending` reads as
   before and loses the key on its next write.
 - **One process at a time on a checkout.** Every step that runs git on a pair's checkout — a
   stand-up's wiring, a describe, a pass — holds the pair's lock (`workflow.LockPair`, a file lock in

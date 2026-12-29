@@ -2,10 +2,12 @@ package tools
 
 import (
 	"encoding/json"
+	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -14,6 +16,30 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
+
+// witness: internal/tools/standup.go | hqc.Once().RecipeTier(ctx, hq.RecipeTierMate) → hqc.RecipeTier(ctx, hq.RecipeTierMate)
+func TestStandup_SBHQRetry_AServiceRestartDoesNotHideTheNextAnswer(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		hqc := previewTestHQ(t, func(*http.Request) (*http.Response, error) {
+			calls++
+			if calls == 1 {
+				return previewTestRefusal(http.StatusServiceUnavailable, hqUnavailableBody), nil
+			}
+			return previewTestRefusal(http.StatusForbidden, `{"code":"key_refused"}`), nil
+		})
+		var messages []string
+		progress := newStandupProgress(func(message string, _, _ float64) {
+			messages = append(messages, message)
+		})
+		start := time.Now()
+		_, stop := (standupDeps{hqWait: time.Second}).readTier(t.Context(), hqc, progress)
+		if calls != 2 || stop == nil || stop.class != platform.ClassRefused || time.Since(start) != 0 || !strings.Contains(strings.Join(messages, " "), "asking again") {
+			t.Errorf("after %s, %d calls, stop %+v, progress %v, want one immediate retry and the refusal", time.Since(start), calls, stop, messages)
+		}
+	})
+}
 
 // bootTier is an application's AI Agent tier of two pooled parts.
 var bootTier = workflow.MateTier{Pairs: []workflow.MateTierPair{

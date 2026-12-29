@@ -532,7 +532,7 @@ func checkLogRefusal(change int, err error) string {
 		return fmt.Sprintf("HQ could not answer: %v.", err)
 	}
 	switch {
-	case refusal.Status == http.StatusConflict && refusal.Code == conflict && refusal.Reason == "change_not_open":
+	case refusal.Status == http.StatusConflict && refusal.Code == conflict && refusal.Reason == reasonChangeNotOpen:
 		switch refusal.State {
 		case hq.ChangeClosed:
 			return fmt.Sprintf("#%d was closed.", change)

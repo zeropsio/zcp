@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -104,16 +105,26 @@ func handleCloseChange(
 		return refusal, nil, nil
 	}
 	defer release()
-	callCtx, cancel := context.WithTimeout(ctx, hqCallTimeout)
-	closed, err := hqc.CloseChange(callCtx, pick.Number)
-	cancel()
-	if refusal := accessRefusal(err); refusal != "" {
-		result.Message = closeAccessRefusedWords(refusal)
-		return jsonResult(result), nil, nil
-	}
+	var closed hq.Change
+	lost, err := writeToHQ(ctx, func(ctx context.Context) (err error) {
+		closed, err = hqc.Once().Bounded(hqConnectBound, hqCallTimeout).CloseChange(ctx, pick.Number)
+		return err
+	})
 	var refused *hq.RefusedError
+	by := " by this Mate"
+	// The try HQ never answered may be the one that closed it.
+	if lost && errors.As(err, &refused) && refused.Reason == reasonChangeNotOpen {
+		change, merged := settledChange(hqc, stateDir, target, pick, place)
+		if merged != "" {
+			result.Message = merged
+			return jsonResult(result), nil, nil
+		}
+		if change != nil {
+			closed, by, err = hq.Change{Repos: change.Repos}, "", nil
+		}
+	}
 	switch {
-	case errors.As(err, &refused) && refused.Reason == "change_not_open":
+	case errors.As(err, &refused) && refused.Reason == reasonChangeNotOpen:
 		result.Message = fmt.Sprintf("#%d on %q is no longer open. The next pass will report its outcome.", pick.Number, target.Branch)
 		return jsonResult(result), nil, nil
 	case errors.As(err, &refused) && refused.Status == http.StatusConflict && refused.Reason == "change_held":
@@ -122,9 +133,18 @@ func handleCloseChange(
 	case errors.As(err, &refused) && refused.Status == http.StatusConflict && refused.Reason == "change_on_task":
 		result.Message = personClosesWords(pick.Name, target.Branch, result.PullRequestURL, "It belongs to a task, which a person decides with the task")
 		return jsonResult(result), nil, nil
+	case lost && err != nil && hqAnswered(err):
+		return convertError(refusedHQRetry(err, fmt.Sprintf("%s in %q was closed", pick.Name, target.Repo)), WithRecoveryStatus()), nil, nil
+	case accessRefusal(err) != "":
+		result.Message = closeAccessRefusedWords(accessRefusal(err))
+		return jsonResult(result), nil, nil
 	case errors.As(err, &refused) && refused.Status == http.StatusForbidden:
 		result.Message = personClosesWords(pick.Name, target.Branch, result.PullRequestURL, fmt.Sprintf("HQ refused this Mate the close (%s)", hqRefusalWords(refused)))
 		return jsonResult(result), nil, nil
+	case lost && !hqAnswered(err):
+		return convertError(causedError(err, platform.ErrAPIError,
+			fmt.Sprintf("Whether %s in %q was closed is unknown. HQ did not answer for two minutes (%s).", pick.Name, target.Repo, hqNotServingWords(err)),
+			`Call zerops_workflow action="close-change" again. The branch is kept.`), WithRecoveryStatus()), nil, nil
 	case err != nil:
 		return convertError(causedError(err, platform.ErrAPIError,
 			fmt.Sprintf("HQ did not close %s in %q (%v).", pick.Name, target.Repo, err),
@@ -142,7 +162,7 @@ func handleCloseChange(
 			"Restore access to the local state directory. HQ holds the close: the next read of the Mate's state reports it."), WithRecoveryStatus()), nil, nil
 	}
 	result.Closed = true
-	result.Message = sentenceOf(closedWords(fmt.Sprintf("%s on %q", pick.Name, target.Branch), " by this Mate", closed.Repos)) +
+	result.Message = sentenceOf(closedWords(fmt.Sprintf("%s on %q", pick.Name, target.Branch), by, closed.Repos)) +
 		landedMainWords(stateDir, target, closed.Repos) +
 		" The person sees it closed in the conversation. The branch stays in HQ. Opening a draft on it again opens a new number."
 	if held := leasesOnBranch(stateDir, target.AppID, closedRepos(closed, target.Repo), target.Branch); len(held) > 0 {
@@ -151,6 +171,27 @@ func handleCloseChange(
 	}
 	result.Message, result.Opened = openWaiting(ctx, httpClient, deps, rt, work, target, result.Message)
 	return jsonResult(result), nil, nil
+}
+
+// reasonChangeNotOpen is HQ's refusal of a change that merged or closed.
+const reasonChangeNotOpen = "change_not_open"
+
+// Change numbers are local to the application. Only its decision can settle a lost close.
+func settledChange(hqc hq.Client, stateDir string, target changeTarget, pick changePick, place repoRoute) (closed *hq.MateChange, merged string) {
+	state, err := target.readState(hqc.ReadMate(hq.MatePartChanges))
+	if err != nil || !heardIn(&state, target.AppID) {
+		return nil, ""
+	}
+	change, err := state.Change(pick.Number)
+	if err != nil || change == nil || !change.Settled() {
+		return nil, ""
+	}
+	if !change.OnMain() {
+		return change, ""
+	}
+	ref := workflow.HQChange{AppID: target.AppID, Repos: change.RepoNames(), Number: pick.Number, Branch: pick.Branch}
+	words := cmp.Or(learnChangeLanding(stateDir, ref, state, target.Repo, place), fmt.Sprintf("change #%d is merged", pick.Number))
+	return nil, sentenceOf(words) + " Nothing was closed."
 }
 
 // landedMainWords asks main's refresh in each repository a close leaves some

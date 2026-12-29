@@ -170,7 +170,7 @@ func handleOpenChange(
 		return jsonResult(result), nil, nil
 	}
 
-	opened, lostNote, err := openChangeAtHQ(ctx, hqc, target, title, opening, state)
+	opened, err := openChangeAtHQ(ctx, hqc, target, title, opening, state)
 	var held *setupHoldsBranchError
 	if errors.As(err, &held) {
 		return setupHandoverAnswer(input.Service, held.change), nil, nil
@@ -209,7 +209,7 @@ func handleOpenChange(
 	}
 	unlock()
 	learnSettled()
-	result.Message = openChangeWords(target, repoOriginIn(state, target.Repo), route, handTo, handed, opened, lostNote, read, workcopy != nil)
+	result.Message = openChangeWords(target, repoOriginIn(state, target.Repo), route, handTo, handed, opened, read, workcopy != nil)
 	if workcopy != nil {
 		pick := changePick{Number: number, Branch: result.Branch, Title: opened.Change.Title, Name: openedChangeName(target, opened, &state), Created: opened.Created}
 		described, _, err := describeChange(ctx, httpClient, deps, rt, work, input, workcopy, &pick)
@@ -236,12 +236,15 @@ func openDescriptionCopy(ctx context.Context, deps ops.LeaseDeps, target changeT
 	return workcopy, nil
 }
 
+// openLeaseWait outlasts another call's write to HQ under the same lock.
+const openLeaseWait = hqAnswerWait + 2*hqCallTimeout
+
 // holdOpenLease orders the opening with task binding and lease acquisition.
 func holdOpenLease(ctx context.Context, stateDir string, hqc hq.Client, target changeTarget, service string, mateEnabled bool) (ops.LeaseOpening, func(), error) {
 	if !mateEnabled || target.Repo == hq.RecipeRepo {
 		return ops.LeaseOpening{}, func() {}, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, hqCallTimeout)
+	ctx, cancel := context.WithTimeout(ctx, openLeaseWait)
 	defer cancel()
 	classic := strings.TrimSpace(service) != "" && target.Lease == "" && !target.Pair.DevIsPool()
 	remote := ""
@@ -348,24 +351,28 @@ func stillCombined(combine []int, state hq.MateState) []int {
 	return kept
 }
 
-// openChangeAtHQ sends the write and resolves its answer against the state
-// read before the write.
-func openChangeAtHQ(ctx context.Context, hqc hq.Client, target changeTarget, title string, opening ops.LeaseOpening, state hq.MateState) (hq.OpenedChange, string, error) {
-	branch := target.Branch
-	callCtx, cancel := context.WithTimeout(ctx, hqCallTimeout)
-	opened, err := hqc.OpenChangeWithLease(callCtx, target.Repo, title, branch, opening.Task, opening.Base, stillCombined(opening.Combine, state))
-	cancel()
+// While the change stays open, HQ answers a retry with that change.
+func openChangeAtHQ(ctx context.Context, hqc hq.Client, target changeTarget, title string, opening ops.LeaseOpening, state hq.MateState) (hq.OpenedChange, error) {
+	branch, combine := target.Branch, stillCombined(opening.Combine, state)
+	var opened hq.OpenedChange
+	lost, err := writeToHQ(ctx, func(ctx context.Context) (err error) {
+		opened, err = hqc.Once().Bounded(hqConnectBound, hqCallTimeout).OpenChangeWithLease(ctx, target.Repo, title, branch, opening.Task, opening.Base, combine)
+		return err
+	})
+	if err == nil && lost {
+		opened = openedByLostTry(opened, target.Repo, state)
+	}
 	if err == nil || openBaseRefusal(err) != "" {
-		return opened, "", err
+		return opened, err
 	}
 	// HQ refuses a branch as {code, reason}: the reason names which refusal.
 	var refused *hq.RefusedError
 	if errors.As(err, &refused) {
 		if taskRefusal := openTaskRefusal(refused.Reason); taskRefusal != nil {
-			return hq.OpenedChange{}, "", taskRefusal
+			return hq.OpenedChange{}, taskRefusal
 		}
 		if setup := setupChangeHolding(refused.Reason, state, branch); setup != nil {
-			return hq.OpenedChange{}, "", &setupHoldsBranchError{change: setup}
+			return hq.OpenedChange{}, &setupHoldsBranchError{change: setup}
 		}
 		switch refused.Reason {
 		case reasonBranchTaken, reasonBranchInOtherRepo:
@@ -375,7 +382,7 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, target changeTarget, tit
 				// a recipe change takes no code repository.
 				where = "in another repository of this application, which this change cannot span: a recipe change takes no code repository"
 			}
-			return hq.OpenedChange{}, "", platform.NewPlatformError(platform.ErrInvalidParameter,
+			return hq.OpenedChange{}, platform.NewPlatformError(platform.ErrInvalidParameter,
 				fmt.Sprintf("Nothing was opened. Other work already holds the branch %q %s.", branch, where),
 				"Push this work to a branch of your own under another name and open a draft on it.")
 		case reasonBaseOneRepo:
@@ -383,38 +390,38 @@ func openChangeAtHQ(ctx context.Context, hqc hq.Client, target changeTarget, tit
 				fmt.Sprintf("Nothing was opened in %q. A change built on another change's Accepted version stays in its one code repository, so the change on %q cannot span %q too.", target.Repo, branch, target.Repo),
 				"Push this work to a branch of its own under another name and open a draft on it, or start the branch from main so its change can span several code repositories.")
 			refusal.APICode = reasonBaseOneRepo
-			return hq.OpenedChange{}, "", refusal
+			return hq.OpenedChange{}, refusal
 		case reasonCombineNotOwn:
 			refusal := platform.NewPlatformError(platform.ErrInvalidParameter,
 				fmt.Sprintf("Nothing was opened in %q. The branch was cut to combine %s, and HQ answers that one of them is no longer an open change of this Mate.", target.Repo, numberList(opening.Combine)),
 				"Tell the person which change merged or closed meanwhile, and acquire a new branch with a new place.")
 			refusal.APICode = reasonCombineNotOwn
-			return hq.OpenedChange{}, "", refusal
+			return hq.OpenedChange{}, refusal
 		case "protected_ref":
-			return hq.OpenedChange{}, "", branchNotOwn(branch)
+			return hq.OpenedChange{}, branchNotOwn(branch)
 		case "branch_protected":
-			return hq.OpenedChange{}, "", branchProtected(branch)
+			return hq.OpenedChange{}, branchProtected(branch)
 		case "invalid_ref":
-			return hq.OpenedChange{}, "", notABranchName(branch)
+			return hq.OpenedChange{}, notABranchName(branch)
 		case reasonTooManyOpen:
-			return hq.OpenedChange{}, "", tooManyOpen(target, branch, state, time.Now())
+			return hq.OpenedChange{}, tooManyOpen(target, branch, state, time.Now())
 		case reasonMateNeedsUpdate:
-			return hq.OpenedChange{}, "", mateNeedsUpdate(platform.ErrAPIError, "Nothing was opened.", "Open the draft again after it.")
+			return hq.OpenedChange{}, mateNeedsUpdate(platform.ErrAPIError, "Nothing was opened.", "Open the draft again after it.")
 		}
 	}
-	found, refusal := openUnanswered(target, branch, err, state)
-	if refusal != nil {
-		return hq.OpenedChange{}, "", refusal
+	return hq.OpenedChange{}, openUnanswered(target, err, lost)
+}
+
+// A concurrent open in another repository can join the same branch between
+// attempts. A change across repositories still needs a handover.
+func openedByLostTry(opened hq.OpenedChange, repo string, before hq.MateState) hq.OpenedChange {
+	held, err := before.Change(opened.Change.Number)
+	if err != nil {
+		return opened
 	}
-	name := openedChangeName(target, found, &state)
-	if opening.Task != "" {
-		return hq.OpenedChange{}, "", platform.NewPlatformError(platform.ErrAPIError,
-			sentenceOf(fmt.Sprintf("%s is open in %q", name, target.Repo))+fmt.Sprintf(" Whether HQ linked the task is unknown (%s).", hqNotServingWords(err)),
-			`Call zerops_workflow action="open-change" again to link the task.`)
-	}
-	lostNote := fmt.Sprintf("HQ's answer to the open never arrived (%s). The Mate's state shows %s open in %q. ",
-		hqNotServingWords(err), name, target.Repo)
-	return found, lostNote, nil
+	opened.Created = opened.Created || held == nil && len(opened.Change.Repos) == 1
+	opened.Joined = opened.Joined || held != nil && !held.Touches(repo)
+	return opened
 }
 
 // setupChangeHolding is this Mate's open setup change HQ refused an open for:
@@ -479,7 +486,7 @@ func repoOriginIn(state hq.MateState, repo string) *hq.RepoOrigin {
 // openChangeWords explains the opened or existing change and where its work
 // goes, with merge and production guidance from the read before the open.
 // handTo is the service its handover call names (handoverService).
-func openChangeWords(target changeTarget, origin *hq.RepoOrigin, route repoRoute, handTo string, handed []hq.MateChange, opened hq.OpenedChange, lostNote string, read hq.MateRead, describing bool) string {
+func openChangeWords(target changeTarget, origin *hq.RepoOrigin, route repoRoute, handTo string, handed []hq.MateChange, opened hq.OpenedChange, read hq.MateRead, describing bool) string {
 	var state *hq.MateState
 	if heard, err := read.State(); err == nil {
 		state = &heard
@@ -494,14 +501,14 @@ func openChangeWords(target changeTarget, origin *hq.RepoOrigin, route repoRoute
 		if !describing {
 			words += fmt.Sprintf(" Push the work in %q to it (%s), never force-pushing, and hand the change over again with %s so it says what it does in every repository.", target.Repo, route.git("push origin "+branch), workflow.HandoverCall(handTo, branch, ""))
 		}
-		return lostNote + words + guide.note()
+		return words + guide.note()
 	}
 	if !opened.Created {
 		words := fmt.Sprintf("%s on %q is already open: it stays.", name, branch)
 		if !describing {
 			words += fmt.Sprintf(" Push to it (%s), never force-pushing, and hand the new draft work over with %s once the push is ready.", route.git("push origin "+branch), workflow.HandoverCall(handTo, branch, ""))
 		}
-		return lostNote + words + guide.note()
+		return words + guide.note()
 	}
 	handedNote := handedElsewhere(handed, target.Repo)
 	// On GitHub too, the work is pushed to origin, HQ, like any other: HQ
@@ -524,43 +531,24 @@ func openChangeWords(target changeTarget, origin *hq.RepoOrigin, route repoRoute
 	if state != nil {
 		opens = applicationOpenedWords(*state)
 	}
-	return lostNote + words + mirrored + handedNote + opens + guide.note()
+	return words + mirrored + handedNote + opens + guide.note()
 }
 
-// openUnanswered decides an open HQ did not answer. HQ's own refusal, and a
-// try that surely never reached it (hqNotReached), opened nothing. Any other
-// failure — the answer timed out or the connection dropped once HQ had the
-// request, a balancer's 502 or 504, an HQ 500, an answer that did not parse
-// — cannot tell an open HQ made from one it did not. The state already read
-// for this call can answer an existing open change, but cannot prove that a
-// new one was opened. Without a change there the outcome is unknown; a retry
-// is safe because HQ answers the open change on a branch instead of opening
-// another one.
-func openUnanswered(target changeTarget, branch string, openErr error, before hq.MateState) (hq.OpenedChange, *platform.PlatformError) {
-	var refused *hq.RefusedError
-	if (errors.As(openErr, &refused) && refused.Status < http.StatusInternalServerError) || hqNotReached(openErr) {
-		return hq.OpenedChange{}, causedError(openErr, platform.ErrAPIError,
+// lost means an earlier attempt may have opened the change.
+func openUnanswered(target changeTarget, openErr error, lost bool) *platform.PlatformError {
+	if !lost {
+		return causedError(openErr, platform.ErrAPIError,
 			fmt.Sprintf("Nothing was opened in %q (%v).", target.Repo, openErr),
 			`Call zerops_workflow action="open-change" again; the branch you pushed stays as it is.`)
 	}
-	again := `Call zerops_workflow action="open-change" again. HQ reuses the entry if work is already open on that branch, so there is never a second one. The branch you pushed stays as it is.`
-	change, ok, stateErr := openedIn(before, target, branch)
-	if stateErr != nil {
-		return hq.OpenedChange{}, causedError(stateErr, platform.ErrAPIError,
-			fmt.Sprintf("Whether work was opened in %q is unknown. HQ's answer to the open never arrived (%s), and the Mate's state could not say (%v).",
-				target.Repo, hqNotServingWords(openErr), stateErr), again)
+	if hqAnswered(openErr) {
+		return refusedHQRetry(openErr, fmt.Sprintf("work was opened in %q", target.Repo))
 	}
-	if !ok {
-		return hq.OpenedChange{}, platform.NewPlatformError(platform.ErrAPIError,
-			fmt.Sprintf("Whether work was opened in %q is unknown. HQ's answer to the open never arrived (%s), and the Mate's state does not yet show work open on %q.",
-				target.Repo, hqNotServingWords(openErr), branch), again)
-	}
-	return hq.OpenedChange{Change: change}, nil
+	return causedError(openErr, platform.ErrAPIError,
+		fmt.Sprintf("Whether work was opened in %q is unknown. HQ did not answer the open for two minutes (%s).", target.Repo, hqNotServingWords(openErr)),
+		`Call zerops_workflow action="open-change" again. HQ reuses the change while it stays open on that branch. The branch you pushed stays as it is.`)
 }
 
-// openedIn finds the Mate's open change on the addressed branch. A handed
-// change is answered before HQ is asked to open anything. An error when the
-// state's application or its changes in the repository were not read.
 // openingState is the state an opening in t reads, whether t's application
 // is the Mate's, and the changes handed to it in t's repository; or why the
 // state cannot say, which refuses the opening.
@@ -578,19 +566,6 @@ func (t changeTarget) openingState(read hq.MateRead) (hq.MateState, bool, []hq.M
 	}
 	handed, err := handedChangesIn(state, t.AppID, t.Repo)
 	return state, true, handed, err
-}
-
-func openedIn(state hq.MateState, target changeTarget, branch string) (hq.Change, bool, error) {
-	inApp, err := stateInApp(state, target.AppID)
-	if err != nil || !inApp {
-		return hq.Change{}, false, err
-	}
-	c, err := state.ChangeOn(target.Repo, branch)
-	if err != nil || c == nil || !hq.ChangeIsOpen(c.State) || c.Handed {
-		return hq.Change{}, false, err
-	}
-	change := hq.Change{AppID: target.AppID, Repos: c.Repos, Number: c.Number, State: c.State, Branch: c.Branch, Title: c.Title, Holds: c.Holds}
-	return change, true, nil
 }
 
 // learnRepoLandings learns, by state, what became of kept — the ledger's

@@ -743,6 +743,13 @@ func runningDraftURLs(servers []topology.DevServerState) []string {
 // project or the change says nothing of the picture, and is not one.
 var errCannotAttach = errors.New("a picture could not be attached")
 
+// errPictureUnserved is a picture HQ did not answer for: nothing is written
+// then, and the words stay kept.
+var errPictureUnserved = errors.New("HQ did not answer for a picture")
+
+// A refusal of a retry says nothing about an earlier edit whose answer was lost.
+var errEditLost = errors.New("an earlier answer to this edit was lost")
+
 // picturesGoneError is pictures a description shows that are no longer kept
 // for the change it goes onto — pruned since the words were checked, or kept
 // only as the address of another change's attachment. Such words can never
@@ -1427,9 +1434,11 @@ func handoverShadowRefusal(file, body string) error {
 		selfShadowWords(strings.Join(slices.Sorted(maps.Keys(shadows)), ", "))+" Then commit, push and hand over again.")
 }
 
-// describeWriteBound bounds describe-change's HQ write and the reads of its
-// answer, which run past a cancelled call.
-const describeWriteBound = 2 * time.Minute
+// describeWriteBound bounds what describe-change does past a cancelled call:
+// the Draft's values (draftValuesBound), HQ's write until HQ answers it
+// (hqAnswerWait) for its pictures and for its words, and what is read around
+// them.
+const describeWriteBound = draftValuesBound + 2*hqAnswerWait + 2*time.Minute
 
 // handoverCallers readies a handover's Draft before HQ hears it, past every
 // refusal zcp makes itself: the handover's parts decide the Draft's set
@@ -1644,7 +1653,19 @@ func describeInput(input WorkflowInput) (text, title string, refusal *platform.P
 func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescriptionResult, name string, words workflow.ChangeDescription, head, address string, err, keepErr error, readStep func() workflow.EditStep, handover, tried bool, callerLines []string) *mcp.CallToolResult {
 	// What was written before HQ was asked stands: every answer ends with it.
 	callers := afterWords(callerLines)
+	standingFirst := fmt.Sprintf("Read the change's standing with zerops_workflow action=status first. "+
+		"If %s stands handed over, merged or closed, it is done. "+
+		"Otherwise check the running copies again, then hand over what they hold now.", name)
 	var refused *hq.RefusedError
+	if handover && errors.Is(err, errEditLost) {
+		reason := "HQ did not acknowledge the retry"
+		if errors.As(err, &refused) {
+			reason = fmt.Sprintf("HQ refused the retry (%s)", hqRefusalWords(refused))
+		}
+		result.Kept = keepErr == nil
+		result.Message = fmt.Sprintf("The first answer to the handover of %s was lost. %s, so whether it was taken is not known. ", name, reason) + standingFirst + callers
+		return jsonResult(result)
+	}
 	if errors.As(err, &refused) && refused.Reason == "head_moved" && keepErr == nil {
 		result.Message = fmt.Sprintf("HQ refused the description of %s because its head moved. The words remain kept for commit %s. Next step is %s.", name, head, readStep().Words()) + callers
 		return jsonResult(result)
@@ -1700,17 +1721,20 @@ func descriptionWriteFailure(stateDir string, ref changeRef, result changeDescri
 	case refusal != "":
 		result.Message = fmt.Sprintf("The description of %s was kept because HQ refused this Mate's access (%s). "+
 			"Call describe-change again with the same input once access is back. If HQ still refuses access, tell the person.", name, refusal)
-	case handover:
+	case errors.Is(err, errPictureUnserved):
+		result.Message = fmt.Sprintf("Nothing was written onto %s and nothing was handed over: HQ did not answer for a picture of it for two minutes (%s). The words are kept. "+
+			"Call describe-change again with the same input once HQ answers. If it still does not, tell the person HQ is not answering.", name, hqNotServingWords(err))
+	case handover && !hqAnswered(err):
 		// A handover's answer that never came may have been taken: the same
 		// input again reads the copies afresh and could offer heads the
 		// person never saw offered, so standing is read first.
-		result.Message = fmt.Sprintf("HQ did not confirm the handover of %s (%s), so whether it was taken is not known. "+
-			"Read the change's standing with zerops_workflow action=status first: if %s stands handed over, it is done. "+
-			"Otherwise check the running copies again, then hand over what they hold now.", name, hqNotServingWords(err), name)
-	case platform.ClassOf(err) == platform.ClassUnreachable:
-		result.Message = fmt.Sprintf("HQ at %s did not confirm the description of %s (%s). The words are kept for this commit. "+
+		result.Message = fmt.Sprintf("HQ did not confirm the handover of %s for two minutes (%s), so whether it was taken is not known. ", name, hqNotServingWords(err)) + standingFirst
+	case !hqAnswered(err):
+		result.Message = fmt.Sprintf("HQ at %s did not confirm the description of %s for two minutes (%s). The words are kept for this commit. "+
 			"Call describe-change again with the same input once HQ answers. If it still does not, tell the person HQ is not answering.",
 			address, name, hqNotServingWords(err))
+	case errors.As(err, &refused):
+		result.Message = fmt.Sprintf("HQ refused the description of %s (%s). The words are kept. Read the change's standing with zerops_workflow action=status before trying again.", name, hqRefusalWords(refused))
 	default:
 		result.Message = fmt.Sprintf("HQ did not take the description of %s (%v). The words are kept. Call describe-change again with the same input.", name, err)
 	}
@@ -2030,7 +2054,8 @@ func keepChangeDescription(stateDir string, ref changeRef, pick changePick, word
 // ask's heads, which HQ answers with its acknowledgement. Once HQ takes it,
 // the words the ledger kept are forgotten, unless newer ones were kept
 // meanwhile, which stay for the next put. Nothing is written when a picture
-// could not be attached: never a description with a broken picture.
+// could not be attached: never a description with a broken picture. The edit
+// is made until HQ answers it (writeToHQ).
 func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, ref changeRef, words workflow.ChangeDescription, ask *handoverAsk) (hq.Change, error) {
 	hqc = hqc.Once().Bounded(hqConnectBound, hqCallTimeout)
 	body, err := changeBody(ctx, hqc, stateDir, ref, words.Text)
@@ -2039,7 +2064,14 @@ func putChangeDescription(ctx context.Context, hqc hq.Client, stateDir string, r
 	}
 	edit := descriptionEdit(body, words.Title, ask)
 	edit.Try = words.Try
-	answer, err := hqc.EditChange(ctx, ref.Number, edit)
+	var answer hq.Change
+	lost, err := writeToHQ(ctx, func(ctx context.Context) (err error) {
+		answer, err = hqc.EditChange(ctx, ref.Number, edit)
+		return err
+	})
+	if lost && err != nil && hqAnswered(err) {
+		return hq.Change{}, fmt.Errorf("%w: %w", errEditLost, err)
+	}
 	if err != nil {
 		return hq.Change{}, err
 	}
@@ -2399,12 +2431,17 @@ func changeBody(ctx context.Context, hqc hq.Client, stateDir string, ref changeR
 			if len(png) > changePictureMaxBytes {
 				return "", fmt.Errorf("%w: %s is larger than the 20 MiB a picture of a change may be", errCannotAttach, id)
 			}
-			callCtx, cancel := context.WithTimeout(ctx, hqCallTimeout)
-			kept, err := hqc.Attach(callCtx, ref.Number, png)
-			cancel()
+			var kept hq.Attachment
+			_, err := writeToHQ(ctx, func(ctx context.Context) (err error) {
+				kept, err = hqc.Attach(ctx, ref.Number, png)
+				return err
+			})
 			var refused *hq.RefusedError
 			if errors.As(err, &refused) && pictureRefused(refused) {
 				return "", fmt.Errorf("%w: HQ refused %s (%s)", errCannotAttach, id, hqRefusalWords(refused))
+			}
+			if !hqAnswered(err) {
+				return "", fmt.Errorf("%w: %w", errPictureUnserved, err)
 			}
 			if err != nil {
 				return "", err

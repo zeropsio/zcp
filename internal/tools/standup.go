@@ -94,7 +94,7 @@ type standupDeps struct {
 	// source is where a pooled part's commit deploys read main from.
 	source ops.DeploySource
 	// hqWait bounds the wait on an HQ that does not answer; zero means
-	// standupHQWait.
+	// hqAnswerWait.
 	hqWait time.Duration
 	// runBound bounds the whole run (zero: none); a row still building at
 	// it is failed as unreachable, naming it.
@@ -380,7 +380,7 @@ func (d standupDeps) readTier(ctx context.Context, hqc hq.Client, progress *stan
 		"HQ holds this Mate in no application yet, so there is no recipe repository to read the recipe from.")
 	var read hq.RecipeTier
 	err := d.askHQ(ctx, progress, "the recipe", func(ctx context.Context) (err error) {
-		read, err = hqc.RecipeTier(ctx, hq.RecipeTierMate)
+		read, err = hqc.Once().RecipeTier(ctx, hq.RecipeTierMate)
 		return err
 	})
 	var refused *hq.RefusedError

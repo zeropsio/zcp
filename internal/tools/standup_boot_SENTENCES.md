@@ -1,5 +1,6 @@
 # The stand-up's reads of the project: at zcp's start and while it waits for the runtimes (`standup_boot.go`, `standup.go`)
 
+- SB-HQRETRY — After a 503 the stand-up reports progress and asks again immediately. Breaks: the client's own wait uses up the time to hear HQ's answer.
 - SB-IMPORT — A pooled part of the application's tier that the project lacks is imported from the tier, at zcp's start and on zerops_standup: the boot runs for it, and the part's absent pool and stage go into one import of their own, while a service the project holds, one still being created among them, is never imported again. Breaks: a Mate made before the part was added never carries it, or a part being created is imported a second time and refused.
 - SB-LOOK — The stand-up sees the runtimes up by its own reads on a wait's clock (BW-LOOK), sooner at a push, and makes a read Zerops did not answer again. Breaks: one lost read fails every pair of a new Mate, or a push that comes late, or never on a silent socket, holds the stand-up beside services that run.
 - SB-CALLEND — A stand-up whose call ends while a runtime is still being created answers that end and names no runtime. Breaks: a pair whose services are still being created is adopted as if they ran.

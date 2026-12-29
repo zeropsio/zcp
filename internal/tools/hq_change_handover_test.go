@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -72,6 +73,14 @@ func (r *handoverRig) call(t *testing.T, input map[string]any) (string, bool) {
 	t.Helper()
 	result := callTool(t, r.srv, "zerops_workflow", input)
 	return getTextContent(t, result), result.IsError
+}
+
+// callSilent is call while HQ does not answer: the wait for HQ passes in the
+// bubble's time.
+func (r *handoverRig) callSilent(t *testing.T, input map[string]any) (body string) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) { body, _ = r.call(t, input) })
+	return body
 }
 
 func (r *handoverRig) written() []hq.ChangeEdit {
@@ -212,7 +221,7 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 				first := maps.Clone(input)
 				first["description"] = "Sorted, too."
 				first["try"] = []map[string]any{{"setup": "web", "path": "/a", "caption": "A"}, {"setup": "web", "path": "/b", "caption": "B"}}
-				if body, _ := rig.call(t, first); !strings.Contains(body, "The words are kept") {
+				if body := rig.callSilent(t, first); !strings.Contains(body, "The words are kept") {
 					t.Fatalf("a describe HQ did not answer = %s, want the words kept", body)
 				}
 				silent.Store(false)
@@ -318,7 +327,7 @@ func TestDescribeChange_HCWordsCommit_WordsAreWrittenOnlyAtTheCommitsTheyWereWri
 				standsAt(before, before, held, "")
 				first := maps.Clone(input)
 				first["description"], first["title"] = kept, "Sorted"
-				if answer, _ := rig.call(t, first); !strings.Contains(answer, "The words are kept") {
+				if answer := rig.callSilent(t, first); !strings.Contains(answer, "The words are kept") {
 					t.Fatalf("a describe HQ did not answer = %s, want the words kept", answer)
 				}
 				silent.Store(false)
@@ -765,17 +774,41 @@ func TestDescribeChange_HCHandoverAddressed_PinsTheAddressedCommitHQHasNoHeadOf(
 	}
 }
 
-// A handover whose answer never came is not repeated blind: standing is read
-// first, so the same input never offers heads that moved meanwhile.
-// witness: internal/tools/hq_change_description.go | case handover: → case false:
+// A handover HQ never confirmed is not repeated blind: standing is read
+// first, so the same input never offers heads that moved meanwhile. A
+// working note's words stay kept for the next call.
+// witness: internal/tools/hq_change_description.go | case handover && !hqAnswered(err): → case false:
 func TestDescribeChange_HCHandoverUnknown_ReadsStandingBeforeAgain(t *testing.T) {
 	t.Parallel()
-	rig := newHandoverRig(t, func(req *http.Request) (*http.Response, error) {
-		return nil, errors.New("connection reset")
-	})
-	body, _ := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": true})
-	if !strings.Contains(body, "whether it was taken is not known") || !strings.Contains(body, "action=status first") || strings.Contains(body, "same input") {
-		t.Fatalf("unknown handover = %s, want standing read first, never the same input again", body)
+	for _, handover := range []bool{true, false} {
+		t.Run(fmt.Sprintf("handover %t", handover), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
+					if !handover {
+						return previewTestAnswer(`{"number":`), nil
+					}
+					return nil, errors.New("connection reset")
+				})
+				body, _ := rig.call(t, map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Adds the item count.", "handover": handover})
+				if !strings.Contains(body, "for two minutes") {
+					t.Errorf("answer = %s, want it to say how long HQ was asked", body)
+				}
+				if handover {
+					if !strings.Contains(body, "whether it was taken is not known") || !strings.Contains(body, "action=status first") || strings.Contains(body, "same input") {
+						t.Errorf("unknown handover = %s, want standing read first, never the same input again", body)
+					}
+					return
+				}
+				if !strings.Contains(body, `"described":false`) || !strings.Contains(body, `"kept":true`) || !strings.Contains(body, "same input") {
+					t.Errorf("unconfirmed note = %s, want its words kept for the same call again", body)
+				}
+				ledger, err := workflow.ListHQChanges(rig.d.stateDir)
+				if err != nil || len(ledger) != 1 || ledger[0].Description == nil || ledger[0].Description.Text != "Adds the item count." {
+					t.Errorf("ledger = %+v, %v; want the words kept for the change", ledger, err)
+				}
+			})
+		})
 	}
 }
 

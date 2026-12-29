@@ -57,10 +57,11 @@ func openBoundTask(ctx context.Context, identity hq.Identity, httpClient ops.HTT
 	}
 	change := open[i]
 	title := cmp.Or(change.Title, fmt.Sprintf("Work on #%d", change.Number))
-	ctx, cancel := context.WithTimeout(ctx, hqCallTimeout)
-	defer cancel()
-	opened, err := hqc.Once().OpenChangeWithTask(ctx, repo, title, lease.Branch, lease.Task)
-	if err != nil {
+	var opened hq.OpenedChange
+	if _, err := writeToHQ(ctx, func(ctx context.Context) (err error) {
+		opened, err = hqc.Once().Bounded(hqConnectBound, hqCallTimeout).OpenChangeWithTask(ctx, repo, title, lease.Branch, lease.Task)
+		return err
+	}); err != nil {
 		var refused *hq.RefusedError
 		if errors.As(err, &refused) {
 			if taskRefusal := openTaskRefusal(refused.Reason); taskRefusal != nil {

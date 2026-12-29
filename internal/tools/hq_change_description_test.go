@@ -376,17 +376,6 @@ func TestDescribeChange(t *testing.T) {
 			},
 			wantText: []string{`"described":false`, "closed without merging", "not written"},
 		},
-		{
-			name: "HQ answers the state but not the write: the words stay kept for that change",
-			lab: func(t *testing.T) *hqLab {
-				t.Helper()
-				lab := openedLab(t)
-				lab.hq.answerWith(http.StatusServiceUnavailable, "unavailable", 1000, nil)
-				return lab
-			},
-			wantKept: &workflow.ChangeDescription{Text: describedWords, Change: 1, Try: &[]hq.TryItem{}}, wantChange: 1,
-			wantText: []string{`"described":false`, `"kept":true`},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

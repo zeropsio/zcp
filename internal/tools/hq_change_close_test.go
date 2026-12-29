@@ -124,7 +124,7 @@ func closeCalls(f *fakeHQ) int {
 // again closes nothing until the key is renewed. Run in-process: the Mate's
 // state names its change open on the branch, and HQ's answer is the 401
 // {"code":"key_refused"} it gives every call of a revoked key.
-// witness: internal/tools/hq_change_close.go | if refusal := accessRefusal(err); refusal != "" { → if refusal := ""; refusal != "" {
+// witness: internal/tools/hq_change_close.go | case accessRefusal(err) != "": → case false:
 func TestCloseChange_RefusedKey_SaysSoAndNoRetry(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()

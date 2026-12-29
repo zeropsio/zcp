@@ -45,9 +45,7 @@ import (
 // ends with a row in flight.
 
 const (
-	// standupHQWait bounds the wait on an HQ that does not answer (F1).
-	standupHQWait = 2 * time.Minute
-	// standupHQRetry is how often a wait on HQ asks again.
+	// standupHQRetry is how often a pool's bearer is asked for again.
 	standupHQRetry = 10 * time.Second
 	// standupLockFile is the one-run-per-project lock, in the state dir.
 	standupLockFile = "standup.lock"
@@ -834,26 +832,12 @@ func readSetupFiles(ctx context.Context, scratch *hq.Scratch, commit string) (se
 	return held, nil
 }
 
-// askHQ makes one HQ call, waiting on an HQ that does not answer for up to
-// standupHQWait (F1); a refusal is answered at once (F12).
+// askHQ makes one HQ call until HQ answers it, for up to hqAnswerWait (F1);
+// a refusal is answered at once (F12).
 func (d standupDeps) askHQ(ctx context.Context, progress *standupProgress, what string, call func(context.Context) error) error {
-	wait := d.hqWait
-	if wait == 0 {
-		wait = standupHQWait
-	}
-	deadline := time.Now().Add(wait)
-	for {
-		err := call(ctx)
-		if err == nil || !platform.ClassOf(err).WaitedOn() || !time.Now().Before(deadline) {
-			return err
-		}
+	return untilHQAnswers(ctx, cmp.Or(d.hqWait, hqAnswerWait), func(err error) {
 		progress.say(fmt.Sprintf("HQ does not answer %s yet (%v); asking again", what, err))
-		select {
-		case <-ctx.Done():
-			return err
-		case <-time.After(standupHQRetry):
-		}
-	}
+	}, call)
 }
 
 // holdStandup takes the project's one stand-up (F9): false when another run —

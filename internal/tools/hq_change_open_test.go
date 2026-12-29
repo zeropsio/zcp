@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -106,7 +107,7 @@ func TestOpenChange_HCOpenWords_NamesTheDraftUntilAccept(t *testing.T) {
 			opened := hq.OpenedChange{Created: tc.created, Change: hq.Change{Number: 7, Branch: "feature", State: hq.ChangeOpen, Standing: tc.standing, Repos: []hq.ChangeRepo{{Repo: "web"}}}}
 			target := changeTarget{AppID: app, Repo: "web", Branch: "feature"}
 			state := hq.MateFacts{AppID: &app, Changes: tc.known}
-			if got := openChangeWords(target, nil, repoRoute{}, "", nil, opened, "", hq.HeardMateRead(state), true); !strings.HasPrefix(got, tc.want) {
+			if got := openChangeWords(target, nil, repoRoute{}, "", nil, opened, hq.HeardMateRead(state), true); !strings.HasPrefix(got, tc.want) {
 				t.Errorf("open answer = %q, want it to start with %q", got, tc.want)
 			}
 		})
@@ -306,39 +307,6 @@ func TestOpenChange_HCOpenLimit_CarriesHQsReasonBesideTheWords(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_change_open.go | c, err := state.ChangeOn(target.Repo, branch) → c, err := state.ChangeOn(target.Repo, "other")
-func TestOpenChange_HCBranchRead_MatchesTheAddressedBranch(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name, branch string
-		wantNumber   int
-	}{
-		{name: "matching change", branch: "feature", wantNumber: 7},
-		{name: "sibling change", branch: "other"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			app := "app"
-			state := hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{
-				{Number: 7, Branch: tc.branch, State: hq.ChangeOpen, Repos: []hq.ChangeRepo{{Repo: "web"}}},
-			}})
-			lost := &hq.RefusedError{Status: http.StatusBadGateway}
-			target := changeTarget{AppID: app, Repo: "web", Branch: "feature"}
-			opened, refusal := openUnanswered(target, target.Branch, lost, state)
-			if opened.Change.Number != tc.wantNumber {
-				t.Fatalf("answered change #%d, want #%d", opened.Change.Number, tc.wantNumber)
-			}
-			if tc.wantNumber == 0 {
-				if refusal == nil || !strings.Contains(refusal.Message, "is unknown") {
-					t.Fatalf("open refusal = %v, want unknown outcome", refusal)
-				}
-			} else if refusal != nil || opened.Change.Branch != target.Branch || opened.Created {
-				t.Fatalf("open = %+v, refusal %v, want existing change on %s", opened, refusal, target.Branch)
-			}
-		})
-	}
-}
-
 // witness: internal/tools/hq_change_task.go | return c.Branch == lease.Branch → return c.Branch != lease.Branch
 func TestLeaseTask_HCLateTask_ReusesTheKnownOpenChange(t *testing.T) {
 	// non-parallel: openHQ reads the live identity before the supplied link.
@@ -353,41 +321,43 @@ func TestLeaseTask_HCLateTask_ReusesTheKnownOpenChange(t *testing.T) {
 		{name: "HQ unavailable", state: openOnBranch, status: http.StatusServiceUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			stateDir, rt := openTaskState(t, openTaskRepo, "")
-			writeOpenTaskState(t, rt, tc.state)
-			deps := ops.LeaseDeps{StateDir: stateDir}
-			input := WorkflowInput{Service: "devpool-3", Title: "The work"}
-			doer := checkLogDoer(func(r *http.Request) (*http.Response, error) {
-				if tc.status == 0 {
-					return nil, errors.New("no change was open on the lease branch")
-				}
-				assertTaskOpenRequest(t, r, openTaskRepo, openTaskID)
-				if tc.status == http.StatusServiceUnavailable {
-					return taskOpenAnswer(tc.status, `{"code":"unavailable"}`), nil
-				}
-				return taskOpenAnswer(tc.status, reused), nil
-			})
-			answer, err := BindLeaseTask(t.Context(), stateDir, rt, doer, openTaskLeaseID, openTaskID)
-			if err != nil || answer.Task != openTaskID || answer.LeaseID != openTaskLeaseID {
-				t.Fatalf("tell = %+v, %v; want the persisted task", answer, err)
-			}
-			if tc.status == http.StatusOK {
-				if answer.Opened == nil || *answer.Opened != (ops.LeaseTaskChange{Repo: openTaskRepo, Number: 7}) || answer.Error != "" {
-					t.Fatalf("tell = %+v; want change #7 in web", answer)
-				}
-			} else if answer.Opened != nil || (answer.Error != "") != (tc.status == http.StatusServiceUnavailable) {
-				t.Fatalf("tell = %+v; want only the task and any HQ error", answer)
-			}
-			if tc.status == http.StatusServiceUnavailable {
-				recovered := checkLogDoer(func(r *http.Request) (*http.Response, error) {
+			synctest.Test(t, func(t *testing.T) {
+				stateDir, rt := openTaskState(t, openTaskRepo, "")
+				writeOpenTaskState(t, rt, tc.state)
+				deps := ops.LeaseDeps{StateDir: stateDir}
+				input := WorkflowInput{Service: "devpool-3", Title: "The work"}
+				doer := checkLogDoer(func(r *http.Request) (*http.Response, error) {
+					if tc.status == 0 {
+						return nil, errors.New("no change was open on the lease branch")
+					}
 					assertTaskOpenRequest(t, r, openTaskRepo, openTaskID)
-					return taskOpenAnswer(http.StatusOK, reused), nil
+					if tc.status == http.StatusServiceUnavailable {
+						return taskOpenAnswer(tc.status, `{"code":"unavailable"}`), nil
+					}
+					return taskOpenAnswer(tc.status, reused), nil
 				})
-				res, _, err := handleOpenChange(t.Context(), recovered, deps, rt, serverWork{}, input)
-				if err != nil || res.IsError {
-					t.Fatalf("open after HQ recovered = %v, %v", res, err)
+				answer, err := BindLeaseTask(t.Context(), stateDir, rt, doer, openTaskLeaseID, openTaskID)
+				if err != nil || answer.Task != openTaskID || answer.LeaseID != openTaskLeaseID {
+					t.Fatalf("tell = %+v, %v; want the persisted task", answer, err)
 				}
-			}
+				if tc.status == http.StatusOK {
+					if answer.Opened == nil || *answer.Opened != (ops.LeaseTaskChange{Repo: openTaskRepo, Number: 7}) || answer.Error != "" {
+						t.Fatalf("tell = %+v; want change #7 in web", answer)
+					}
+				} else if answer.Opened != nil || (answer.Error != "") != (tc.status == http.StatusServiceUnavailable) {
+					t.Fatalf("tell = %+v; want only the task and any HQ error", answer)
+				}
+				if tc.status == http.StatusServiceUnavailable {
+					recovered := checkLogDoer(func(r *http.Request) (*http.Response, error) {
+						assertTaskOpenRequest(t, r, openTaskRepo, openTaskID)
+						return taskOpenAnswer(http.StatusOK, reused), nil
+					})
+					res, _, err := handleOpenChange(t.Context(), recovered, deps, rt, serverWork{}, input)
+					if err != nil || res.IsError {
+						t.Fatalf("open after HQ recovered = %v, %v", res, err)
+					}
+				}
+			})
 		})
 	}
 }
