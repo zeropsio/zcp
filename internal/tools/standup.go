@@ -301,6 +301,9 @@ type standupSource struct {
 	// parts' setups their pools are born from the branch's head, and their
 	// stages wait for the Draft's merge, neither imported nor built.
 	drafts map[string]string
+	// foreign are the plan's pools that stood before it and that no record of
+	// zcp's names: a person's, whatever becomes of the part (DR-10).
+	foreign map[string]bool
 }
 
 // pair is p as the stand-up works it: a pair of a Draft's new parts names
@@ -308,6 +311,7 @@ type standupSource struct {
 func (s standupSource) pair(p workflow.MateTierPair) *standupPair {
 	sp := newStandupPair(p, s.appID)
 	sp.draft = s.drafts[p.RepoName]
+	sp.foreign = s.foreign[p.Dev.Hostname]
 	return sp
 }
 
@@ -459,7 +463,9 @@ type standupPair struct {
 	repository string // appId/name
 	dev        *platform.ServiceStack
 	// stages are the pair's stages, as the tier orders them.
-	stages  []*standupStage
+	stages []*standupStage
+	// foreign is standupSource's word of the pair's pool.
+	foreign bool
 	adopted string // standupNow | standupAlready
 	// containers is what holding the pair's dev services at one container
 	// changed or could not change, one line each (holdDevContainers).
@@ -978,7 +984,11 @@ func (d standupDeps) adopt(sp *standupPair, deps []workflow.Dependency) (workflo
 	date := time.Now().UTC().Format("2006-01-02")
 	adoptPair := func() error { return workflow.AdoptPair(d.batch.stateDir, target, date) }
 	if p.DevPool {
-		adoptPair = func() error { return workflow.AdoptPoolPair(d.batch.stateDir, target, sp.dev.ID, date) }
+		id := sp.dev.ID
+		if sp.foreign || existing != nil && existing.DevPool != nil && existing.DevPool.ServiceID == "" {
+			id = ""
+		}
+		adoptPair = func() error { return workflow.AdoptPoolPair(d.batch.stateDir, target, id, date) }
 	}
 	if err := adoptPair(); err != nil {
 		next := "Adopt the pair by hand with zerops_workflow action=\"start\" workflow=\"bootstrap\" route=\"adopt\" and an explicit standard plan for it."

@@ -128,7 +128,7 @@ func TestPreviewTake_LRAccept_APassedAcceptReleasesTheChangesDevCopies(t *testin
 }
 
 // non-parallel: a release publishes through the process environment.
-// witness: internal/tools/hq_lease_completion.go | 	return ops.LeaseReleaseGroupAccepted(ctx, deps, repo, branch, confirm) → 	return ops.LeaseReleaseGroupChange(ctx, deps, repo, branch, true)
+// witness: internal/tools/hq_lease_completion.go | 	return ops.LeaseReleaseGroupAccepted(ctx, deps, repo, branch, confirm) → 	return ops.LeaseReleaseGroupChange(ctx, deps, repo, branch, true, nil)
 // witness: internal/tools/hq_lease_completion.go | stay while they hold what stands nowhere else, also once → stay until
 func TestPreviewTake_LRAcceptUnsaved_UnsavedWorkKeepsItsCopy(t *testing.T) {
 	for _, tc := range onlyHereWork {

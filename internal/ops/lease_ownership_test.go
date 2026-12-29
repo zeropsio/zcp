@@ -759,7 +759,7 @@ func TestLeaseOwnership_HeldByOther_DropsTheRecord(t *testing.T) {
 		})
 		of.routeHQ(takeOverFirst{poolOrch: of.hq, on: "start"})
 
-		_, err := LeaseReleaseGroupChange(context.Background(), of.deps, "", "feat-x", false)
+		_, err := LeaseReleaseGroupChange(context.Background(), of.deps, "", "feat-x", false, nil)
 		var pe *platform.PlatformError
 		if !errors.As(err, &pe) || !strings.Contains(pe.Message, "scratch.txt") {
 			t.Fatalf("err = %v, want the branch refused for webpool-7's work", err)
@@ -1080,7 +1080,7 @@ func TestLeaseOwnership_ReleaseBranch(t *testing.T) {
 		of.acquire(t, groupHQPool, groupWebPool)
 		of.web.takeOver(ownWebContainer)
 
-		change, err := LeaseReleaseGroupChange(context.Background(), of.deps, "", "feat-x", false)
+		change, err := LeaseReleaseGroupChange(context.Background(), of.deps, "", "feat-x", false, nil)
 		if err != nil {
 			t.Fatalf("LeaseReleaseGroupChange: %v", err)
 		}
@@ -1114,7 +1114,7 @@ func TestLeaseOwnership_ReleaseBranch(t *testing.T) {
 		of.acquire(t, groupHQPool, groupWebPool)
 		of.hqRenewFails(orchFailure())
 
-		_, err := LeaseReleaseGroupChange(context.Background(), of.deps, "", "feat-x", false)
+		_, err := LeaseReleaseGroupChange(context.Background(), of.deps, "", "feat-x", false, nil)
 		var pe *platform.PlatformError
 		if !errors.As(err, &pe) || pe.Code != platform.ErrPrerequisiteMissing || !strings.Contains(pe.Message, ownHQAlias) {
 			t.Fatalf("err = %v, want a refusal naming %s", err, ownHQAlias)
@@ -1764,7 +1764,7 @@ func TestLeaseOwnership_ParkedWake_LeaseEndsDuringTheSSHWait_GuardNeverReads(t *
 			synctest.Test(t, func(t *testing.T) {
 				if branch {
 					var change LeaseChange
-					change, err = LeaseReleaseGroupChange(context.Background(), of.deps, "", "feat-x", false)
+					change, err = LeaseReleaseGroupChange(context.Background(), of.deps, "", "feat-x", false, nil)
 					views = change.Leases
 				} else {
 					var v LeaseView
@@ -1817,7 +1817,7 @@ func TestLeaseOwnership_DroppedOutsideARelease_NamesTheSiblingsStillWired(t *tes
 	}{
 		{name: "a branch release refused for another lease's work", on: "start", unsaved: ownWebAlias, file: "scratch.txt",
 			run: func(ctx context.Context, d LeaseDeps) error {
-				_, err := LeaseReleaseGroupChange(ctx, d, "", "feat-x", false)
+				_, err := LeaseReleaseGroupChange(ctx, d, "", "feat-x", false, nil)
 				return err
 			}},
 		{name: "the stop that re-parks a refused release's lease", on: "stop", unsaved: ownHQAlias, file: "notes.txt",

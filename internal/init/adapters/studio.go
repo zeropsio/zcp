@@ -33,8 +33,7 @@ func studioExtDirName() string { return studioExtID + "-" + studioExtVersion }
 // registers it in the profile manifest so it loads on next launch.
 //
 // Idempotent: prior zerops.zcp-studio-* version dirs are removed before the
-// fresh tree is written, so re-runs and version bumps never leave orphans
-// (mirrors generateGuidedSkill's RemoveAll-reset).
+// fresh tree is written, so re-runs and version bumps never leave orphans.
 //
 // This is desktop-only and deliberately separate from installBootstrapExtension
 // (which targets code-server paths inside a Zerops container). The folder write

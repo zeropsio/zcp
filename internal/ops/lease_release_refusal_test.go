@@ -85,7 +85,7 @@ func TestLeaseReleaseGroup_UnsavedRefusal_NamesEachLeasesFilesAndCommits(t *test
 				})
 			}
 
-			_, err := LeaseReleaseGroupChange(context.Background(), gf.deps, "", "feat", false)
+			_, err := LeaseReleaseGroupChange(context.Background(), gf.deps, "", "feat", false, nil)
 			var pe *platform.PlatformError
 			if !errors.As(err, &pe) || pe.Code != platform.ErrPrerequisiteMissing {
 				t.Fatalf("err = %v; want the PREREQUISITE_MISSING refusal", err)
@@ -128,7 +128,7 @@ func TestLeaseReleaseGroup_OneMemberUnsaved_TypedAsItsOwnRelease(t *testing.T) {
 	}
 	gf.answerGuardWithCommits(map[string]string{"hqpool-3": "?? notes.txt\n"}, map[string][]string{"hqpool-3": {"abc1234 wip"}})
 
-	_, err := LeaseReleaseGroupChange(context.Background(), gf.deps, "", "feat", false)
+	_, err := LeaseReleaseGroupChange(context.Background(), gf.deps, "", "feat", false, nil)
 	var refusal *LeaseUnsavedError
 	if !errors.As(err, &refusal) {
 		t.Fatalf("err = %v (%T); want a LeaseUnsavedError", err, err)

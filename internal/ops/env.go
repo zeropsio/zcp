@@ -601,21 +601,19 @@ func EnvSetService(ctx context.Context, client platform.Client, serviceID, key, 
 	return client.CreateServiceEnvVar(ctx, serviceID, pairs[0].Key, pairs[0].Value, sensitive)
 }
 
-// EnvDeleteProjectKeyIfPresent deletes one project-scope env key when it
-// exists; missing key is a silent no-op. Owner of the F5 lazy migration
-// off the legacy project-singleton GIT_TOKEN.
-func EnvDeleteProjectKeyIfPresent(ctx context.Context, client platform.Client, projectID, key string) error {
+// EnvHasProjectKey reports whether the project has an env var with the given
+// key, by PRESENCE only, like EnvHasServiceKey.
+func EnvHasProjectKey(ctx context.Context, client platform.Client, projectID, key string) (bool, error) {
 	envs, err := client.GetProjectEnv(ctx, projectID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	for _, e := range envs {
 		if e.Key == key {
-			_, delErr := client.DeleteProjectEnv(ctx, e.ID)
-			return delErr
+			return true, nil
 		}
 	}
-	return nil
+	return false, nil
 }
 
 // EnvHasServiceKey reports whether the service has an env var with the given
@@ -632,8 +630,7 @@ func EnvHasServiceKey(ctx context.Context, client platform.Client, serviceID, ke
 }
 
 // EnvDeleteServiceKeyIfPresent deletes one service-scope env key when it
-// exists; missing key is a silent no-op (returns deleted=false). Sister
-// of EnvDeleteProjectKeyIfPresent for the SERVICE scope — owner of the
+// exists; missing key is a silent no-op (returns deleted=false) — owner of the
 // confirm-production staged-secret delete, where the absent-key case is
 // a benign idempotent re-call, not an error.
 func EnvDeleteServiceKeyIfPresent(ctx context.Context, client platform.Client, serviceID, key string) (bool, error) {

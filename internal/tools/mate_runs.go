@@ -270,7 +270,8 @@ func (r mateRunsRead) served(run mate.Run, svc *platform.ServiceStack, before *m
 // mateRunPart is a part of the Mate's application: its repository and the
 // pool its dev copies come from, or its classic dev service.
 // setup is the zeropsSetup its pages are stated for.
-type mateRunPart struct{ repo, pool, dev, setup string }
+// poolID is the pool's service id as the pair records it, "" where it records none.
+type mateRunPart struct{ repo, pool, poolID, dev, setup string }
 
 // mateRunParts is every part the Mate's pairs record, by the hostname of its
 // main's preview. The setup repository has no previews.
@@ -287,7 +288,7 @@ func mateRunParts(metas []*workflow.ServiceMeta) map[string]mateRunPart {
 			part := parts[stage.Hostname]
 			part.repo, part.setup = meta.HQ.Repo, stage.SetupName
 			if meta.DevIsPool() {
-				part.pool = meta.Hostname
+				part.pool, part.poolID = meta.Hostname, meta.DevPool.ServiceID
 			} else {
 				part.dev = meta.Hostname
 			}

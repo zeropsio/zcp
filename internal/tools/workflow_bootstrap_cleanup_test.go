@@ -5,10 +5,69 @@ package tools
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/workflow"
 )
+
+// TestCleanupImportYAML_BIOwn_AServicesOwnFileStays — BI-OWN: every state a
+// service's import.yaml can be in when the provision's own arrives, and what
+// each file then holds.
+//
+// witness: internal/tools/workflow_bootstrap_cleanup.go | os.O_WRONLY|os.O_CREATE|os.O_EXCL → os.O_WRONLY|os.O_CREATE|os.O_TRUNC
+// witness: internal/tools/workflow_bootstrap_cleanup.go | bytes.Equal(there, content), nil → !bytes.Equal(there, content), nil
+// witness: internal/tools/workflow_bootstrap_cleanup.go | if len(own) > 0 { → if false {
+func TestCleanupImportYAML_BIOwn_AServicesOwnFileStays(t *testing.T) {
+	t.Parallel()
+	const imported, own = "services:\n  - hostname: api\n", "services:\n  - hostname: mine\n"
+	for _, tt := range []struct {
+		name       string
+		api        string // what api holds before, "" for no file
+		wantAPI    string
+		rootStays  bool
+		wantInLine string
+	}{
+		{name: "no file: the imported one moves in", wantAPI: imported},
+		{name: "the same file already", api: imported, wantAPI: imported},
+		{name: "a file of its own", api: own, wantAPI: own, rootStays: true, wantInLine: "already exists with other content"},
+	} {
+		root := t.TempDir()
+		stateDir := filepath.Join(root, ".zcp", "state")
+		api, web := filepath.Join(root, "api"), filepath.Join(root, "web")
+		for _, dir := range []string{stateDir, api, web} {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(root, "import.yaml"), []byte(imported), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if tt.api != "" {
+			if err := os.WriteFile(filepath.Join(api, "import.yaml"), []byte(tt.api), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		line := cleanupImportYAML(stateDir, []workflow.AutoMountInfo{
+			{Hostname: "api", MountPath: api, Status: mountStatusMounted},
+			{Hostname: "web", MountPath: web, Status: mountStatusMounted},
+		}, true)
+
+		if got, _ := os.ReadFile(filepath.Join(api, "import.yaml")); string(got) != tt.wantAPI {
+			t.Errorf("%s: api's import.yaml = %q, want %q", tt.name, got, tt.wantAPI)
+		}
+		if got, _ := os.ReadFile(filepath.Join(web, "import.yaml")); string(got) != imported {
+			t.Errorf("%s: web's import.yaml = %q, want the imported one", tt.name, got)
+		}
+		if _, err := os.Stat(filepath.Join(root, "import.yaml")); (err == nil) != tt.rootStays {
+			t.Errorf("%s: the root's file stays = %v, want %v", tt.name, err == nil, tt.rootStays)
+		}
+		if (line == "") != (tt.wantInLine == "") || !strings.Contains(line, tt.wantInLine) {
+			t.Errorf("%s: line = %q, want one holding %q", tt.name, line, tt.wantInLine)
+		}
+	}
+}
 
 func TestCleanupImportYAML(t *testing.T) {
 	t.Parallel()

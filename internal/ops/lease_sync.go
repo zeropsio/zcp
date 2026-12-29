@@ -464,13 +464,14 @@ func leaseSyncMemberCommand(branch string) string {
 // yieldWrittenLocks moves each file of writtenLocks that git does not track in
 // wd, and that the commits from $h to $t add, out of the merge's way. It
 // defines locks <exit of the merge>, which removes them once the merge took
-// the added ones, and puts them back otherwise.
+// the added ones, and puts them back otherwise. The name each waits under
+// carries the shell's own process, so no file already there is written over.
 func yieldWrittenLocks(wd string) string {
 	paths := make([]string, 0, 2)
 	for _, name := range writtenLocks() {
-		paths = append(paths, shellQuote("*"+name))
+		paths = append(paths, shellQuote(":(glob)**/"+name))
 	}
-	aside := shellQuote(".zcp-aside")
+	aside := `".zcp-aside.$$"`
 	each := func(do string) string { return `printf '%s\n' "$l" | while IFS= read -r f; do ` + do + "; done" }
 	return "l=$(cd " + wd + ` && GIT_OPTIONAL_LOCKS=0 git -c core.quotePath=false diff --name-only --no-renames --diff-filter=A "$h" "$t" -- ` + strings.Join(paths, " ") +
 		` | while IFS= read -r f; do if [ -f "$f" ] && [ -z "$(git ls-files -- "$f")" ] && mv -- "$f" "$f"` + aside + `; then printf '%s\n' "$f"; fi; done)` + "\n" +

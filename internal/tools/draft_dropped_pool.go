@@ -168,6 +168,10 @@ func droppedRepoPools(ctx context.Context, client platform.Client, stateDir stri
 		}
 		i := slices.IndexFunc(live, func(svc platform.ServiceStack) bool { return svc.Name == m.Hostname })
 		if i >= 0 {
+			if m.DevPool.ServiceID == "" {
+				lines = append(lines, fmt.Sprintf("the service %s is kept: a part only a closed Draft added used it as its dev pool, and zcp has no record of making it; a person deletes it in the Zerops app if nobody needs it", m.Hostname))
+				continue
+			}
 			if live[i].ID != m.DevPool.ServiceID {
 				lines = append(lines, fmt.Sprintf("the service %s is kept: zcp's record of the dev pool of a part only a closed Draft added names another service id (%q), so this service may be somebody's; a person deletes it in the Zerops app if nobody needs it",
 					m.Hostname, m.DevPool.ServiceID))

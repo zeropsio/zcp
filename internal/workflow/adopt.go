@@ -449,7 +449,7 @@ func AdoptPair(stateDir string, target BootstrapTarget, date string) error {
 // AdoptPoolPair records a part's dev pool and its stage as the pair keyed by
 // the pool (docs/spec-workflows.md §13 PM-10) — target.Runtime.DevHostname
 // the pool, its one stage the part's — the shape the pool migration's re-key
-// leaves, marked by DevPool with the pool's service id and no dev service it
+// leaves, marked by DevPool with poolServiceID (DevPoolRef.ServiceID) and no dev service it
 // was moved from: a part a Mate's stand-up read from its recipe as its pool
 // and stage. AdoptPair's record and refusals otherwise; a pair recorded
 // complete keeps what it earned since.

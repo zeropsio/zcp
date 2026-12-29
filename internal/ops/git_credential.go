@@ -192,16 +192,10 @@ func SelfBuildTarget(pushSource, buildTarget string) bool {
 // parseGitHost's github.com default is never a scope, since a helper stored
 // there would answer github.com with this remote's token.
 //
-// The trailing `rm -f ~/.netrc` is the one-way migration off the
-// ephemeral-.netrc era: any stray fail-open residue dies the first time
-// the single owner re-asserts wiring.
+// ~/.netrc is never touched: its entries for other hosts are a person's
+// (docs/spec-workflows.md §8 DR-13). It is the no-op `:` when the remote's
+// host is no scope to write the helper under.
 func gitCredentialHelperConfigFragment(remoteURL, hqURL string) string {
-	return gitCredentialHelperWriteFragment(remoteURL, hqURL) + " && rm -f ~/.netrc"
-}
-
-// gitCredentialHelperWriteFragment is the helper write alone — the no-op `:` when
-// the remote's host is no scope to write it under.
-func gitCredentialHelperWriteFragment(remoteURL, hqURL string) string {
 	scope, helper, ok := persistedHelperScope(remoteURL, hqURL, gitCredentialHelperShell, hqCredentialHelperShell)
 	if !ok {
 		return ":"

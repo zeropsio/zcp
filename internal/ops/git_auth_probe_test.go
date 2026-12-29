@@ -134,10 +134,32 @@ func TestGitAuthProbeCommands_TokenFromStdinOnly(t *testing.T) {
 	}
 }
 
+// TestGitOriginSync_GoNetrc_ThePersonsSignInStays runs the origin sync in a
+// home whose ~/.netrc holds another host's sign-in.
+//
+// witness: internal/ops/git_auth_probe.go | quoted, gitCredentialHelperConfigFragment(remoteURL, hqURL), → quoted, gitCredentialHelperConfigFragment(remoteURL, hqURL)+" && rm -f ~/.netrc",
+func TestGitOriginSync_GoNetrc_ThePersonsSignInStays(t *testing.T) {
+	t.Parallel()
+	home, repo := t.TempDir(), t.TempDir()
+	netrc := filepath.Join(home, ".netrc")
+	const own = "machine packages.example.invalid login ada password stays\n"
+	if err := os.WriteFile(netrc, []byte(own), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), "sh", "-c", BuildGitOriginSyncCommand(repo, "https://github.com/example/app.git", "")) //nolint:gosec // G204: the command under test, in a temp checkout
+	cmd.Env = append(os.Environ(), "HOME="+home, "GIT_CONFIG_NOSYSTEM=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("origin sync: %v\n%s", err, out)
+	}
+	if got, err := os.ReadFile(netrc); err != nil || string(got) != own {
+		t.Errorf("~/.netrc = %q (%v), want it as it was", got, err)
+	}
+}
+
 // TestBuildGitOriginSyncCommand_Shape pins the idempotent remote-set
 // pattern: `add 2>/dev/null || set-url` works whether origin exists or not.
 // Origin sync is also the single assertion owner for the persistent
-// url-scoped credential helper + the one-way stray-.netrc cleanup.
+// url-scoped credential helper.
 func TestBuildGitOriginSyncCommand_Shape(t *testing.T) {
 	t.Parallel()
 	cmd := BuildGitOriginSyncCommand("/var/www", "https://github.com/example/app.git", "")
@@ -161,13 +183,9 @@ func TestBuildGitOriginSyncCommand_Shape(t *testing.T) {
 		t.Errorf("origin sync must guard .git init (GAP4-1): %s", cmd)
 	}
 	// Credential-helper assertion: url-scoped persistent helper for git
-	// invocations outside ZCP's own commands (manual git on the container),
-	// plus stray legacy-.netrc cleanup.
+	// invocations outside ZCP's own commands (manual git on the container).
 	if !strings.Contains(cmd, "git config 'credential.https://github.com.helper'") {
 		t.Errorf("origin sync must assert the url-scoped credential helper: %s", cmd)
-	}
-	if !strings.Contains(cmd, "rm -f ~/.netrc") {
-		t.Errorf("origin sync must clean up stray legacy .netrc: %s", cmd)
 	}
 	// F1b non-destructive: a pre-existing origin (e.g. a recipe source remote)
 	// is preserved under zerops-original-origin BEFORE origin is overwritten,

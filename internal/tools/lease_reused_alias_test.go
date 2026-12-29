@@ -45,7 +45,7 @@ func leaseCall(t *testing.T, srv *mcp.Server, args map[string]any) (string, bool
 
 // LR-REUSEDALIAS: an alias the pool gave out again releases only for the
 // session that took the lease it names now, or for a call naming its branch.
-// witness: internal/ops/lease.go | if err := by.refuse(d.StateDir, rec); err != nil { → if err := by.refuse(d.StateDir, rec); false {
+// witness: internal/ops/lease.go | if err := by.refuse(d.StateDir, rec, force); err != nil { → if err := by.refuse(d.StateDir, rec, force); false {
 // witness: internal/ops/lease_ended.go | if by.AcquiredAt != "" { → if false {
 // witness: internal/ops/lease_ended.go | if by.Branch == branch { → if by.Branch != "" {
 // witness: internal/tools/lease.go | 	taken.take(change.Leases) → 	_ = taken.take
@@ -92,6 +92,58 @@ func TestLeaseRelease_LRReusedAlias_NeverEndsAnotherSessionsLease(t *testing.T) 
 	}
 	if text, failed := leaseCall(t, one, map[string]any{"action": "release", "lease": "devpool-3", "branch": "next", "force": true}); failed || held() != "" {
 		t.Errorf("a release naming the present lease's branch = %s, want it done", text)
+	}
+}
+
+// LR-FORCEDAGAIN: a forced release of a branch, by its alias or by the branch
+// alone, whose answer was lost and which is sent again takes no newer lease of
+// that branch: only the session that took or got back the newer one forces it.
+// witness: internal/ops/lease_ended.go | if !force { → if force || !force {
+// witness: internal/ops/lease_group.go | return refusal == nil → return true
+// witness: internal/tools/lease.go | input.Branch, force, taken.acquiredAt) → input.Branch, force, nil)
+func TestLeaseRelease_LRForcedAgain_ARepeatedForceSparesTheNewerLease(t *testing.T) {
+	t.Parallel()
+	for name, release := range map[string]map[string]any{
+		"by the alias and the branch": {"action": "release", "lease": "devpool-3", "branch": "mine", "force": true},
+		"by the branch alone":         {"action": "release", "branch": "mine", "force": true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			one, other, _, stateDir := twoLeaseSessions(t)
+			held := func() string {
+				lease, _, _ := ops.LeaseTarget(stateDir, "devpool-3")
+				return lease.AcquiredAt
+			}
+			acquire := func(srv *mcp.Server) {
+				t.Helper()
+				if text, failed := leaseCall(t, srv, map[string]any{"action": "acquire", "pool": "devpool", "repo": leaseTestRepo, "branch": "mine"}); failed {
+					t.Fatalf("acquire: %s", text)
+				}
+			}
+			acquire(one)
+			if text, failed := leaseCall(t, one, release); failed || held() != "" {
+				t.Fatalf("the first release = %s, want it done", text)
+			}
+			acquire(other)
+			newer := held()
+			text, failed := leaseCall(t, one, release)
+			if !failed || held() != newer {
+				t.Fatalf("the release sent again = %s, want the newer lease kept", text)
+			}
+			for _, want := range []string{"(branch mine) is released already", "acquired at " + newer, "zerops_lease action=acquire pool=devpool branch=mine"} {
+				if !strings.Contains(text, want) {
+					t.Errorf("the refusal does not say %q: %s", want, text)
+				}
+			}
+			// The way it names: the session gets the lease back, then forces it.
+			acquire(one)
+			if held() != newer {
+				t.Fatal("the acquire the refusal names took another lease")
+			}
+			if text, failed := leaseCall(t, one, release); failed || held() != "" {
+				t.Errorf("the force of the lease got back = %s, want it released", text)
+			}
+		})
 	}
 }
 

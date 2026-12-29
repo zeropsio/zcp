@@ -195,18 +195,24 @@ func (s bootstrapSteps) complete(ctx context.Context, engine *workflow.Engine, s
 	if err != nil {
 		return nil, false, err
 	}
+	var importLine string
 	// Auto-mount runtime services after successful provision completion.
 	// mounter is nil in local env — no-op naturally.
 	if step == workflow.StepProvision && (resp.CheckResult == nil || resp.CheckResult.Passed) {
 		resp.AutoMounts = autoMountTargets(ctx, s.client, s.projectID, s.mounter, s.sshDeployer, engine)
-		cleanupImportYAML(s.stateDir, resp.AutoMounts, engine.Environment() == workflow.EnvContainer)
 		adopted = bootstrapSessionRoute(engine) == workflow.BootstrapRouteAdopt
+		if !adopted { // an adoption imports nothing, so no import.yaml is its own
+			importLine = cleanupImportYAML(s.stateDir, resp.AutoMounts, engine.Environment() == workflow.EnvContainer)
+		}
 	}
 
 	// The terminal step REPLACES the message (appendTransitionMessage), so
 	// every reconcile that has something to say about it runs after — a line
 	// appended before this call reaches nobody.
 	appendTransitionMessage(resp, engine)
+	if importLine != "" {
+		resp.Message += " " + importLine
+	}
 
 	// A4: bootstrap's terminal step is where the metas the adopt route wrote
 	// at discover become complete — and so the first moment the git-push

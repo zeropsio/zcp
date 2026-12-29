@@ -68,6 +68,6 @@ func LeaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 // first, and the same call again releases what is left. repo empty is the one
 // repository zcp leases the branch for.
 func LeaseReleaseGroup(ctx context.Context, d LeaseDeps, repo, branch string, force bool) ([]LeaseView, error) {
-	change, err := LeaseReleaseGroupChange(ctx, d, repo, branch, force)
+	change, err := LeaseReleaseGroupChange(ctx, d, repo, branch, force, nil)
 	return change.Leases, err
 }

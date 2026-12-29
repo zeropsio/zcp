@@ -93,8 +93,7 @@ func GitTokenInput(token string) []byte {
 // otherwise fail with "unable to auto-detect email address".
 //
 // Origin sync is also the single ASSERTION OWNER for the persistent
-// url-scoped credential helper (+ the one-way stray-.netrc cleanup) —
-// the credential analog of InitServiceGit's identity write. See
+// url-scoped credential helper — the credential analog of InitServiceGit's identity write. See
 // gitCredentialHelperConfigFragment.
 //
 // Caller passes workingDir absolute path (e.g. /var/www). remoteURL is

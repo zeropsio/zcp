@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -260,29 +262,38 @@ func generateSkillRoots(baseDir string, _ runtime.Info) error {
 // that discovers skills under .agents/skills/ must find what Claude Code
 // finds under .claude/skills/ (content.GuidedSkillDirsRel owns the list).
 //
-// Each directory is reset (RemoveAll) before each write so a re-init after a
-// binary upgrade drops phase files that were removed from the embed — the
-// materialized tree always matches this build, never accumulates orphans.
+// The files zcp writes are removed before each write; a file a person added
+// beside them stays, and a directory of that name holding another skill is left
+// alone (docs/spec-workflows.md §8 DR-18). The embed has dropped no file yet:
+// the first one it drops is named to removeGuidedSkill too.
 //
 // Spec: docs/spec-guided-mode.md.
 func generateGuidedSkill(baseDir string, rt runtime.Info) error {
 	if rt.Authoring {
 		return nil
 	}
+	files, err := content.ReadGuidedSkillTree()
+	if err != nil {
+		return fmt.Errorf("read guided skill tree: %w", err)
+	}
 	dirs := make([]string, 0, len(content.GuidedSkillDirsRel))
 	for _, rel := range content.GuidedSkillDirsRel {
 		dir := filepath.Join(baseDir, filepath.FromSlash(rel))
-		if err := os.RemoveAll(dir); err != nil {
+		ours, err := guidedSkillIsOurs(dir)
+		if err != nil {
+			return fmt.Errorf("read guided skill dir %s: %w", rel, err)
+		}
+		if !ours {
+			fmt.Fprintf(os.Stderr, "zcp: %s holds a skill zcp did not write, so it is left as it is; for zcp's guided skill rename that directory and run zcp init again\n", dir)
+			continue
+		}
+		if err := removeGuidedSkill(dir, files); err != nil {
 			return fmt.Errorf("reset guided skill dir %s: %w", rel, err)
 		}
 		dirs = append(dirs, dir)
 	}
 	if !content.GuidedEnabled(baseDir) {
 		return nil
-	}
-	files, err := content.ReadGuidedSkillTree()
-	if err != nil {
-		return fmt.Errorf("read guided skill tree: %w", err)
 	}
 	for _, dir := range dirs {
 		for _, f := range files {
@@ -295,6 +306,43 @@ func generateGuidedSkill(baseDir string, rt runtime.Info) error {
 			}
 		}
 	}
+	return nil
+}
+
+// guidedSkillHeading opens the body of every guided SKILL.md zcp has written.
+const guidedSkillHeading = "\n# Guided — story → architecture → working software → "
+
+// guidedSkillIsOurs reports whether zcp wrote the guided skill in dir: there is
+// none yet, or its SKILL.md carries zcp's heading. SKILL.md is written first and
+// removed last, so a write or removal cut short still reads as zcp's.
+func guidedSkillIsOurs(dir string) (bool, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && len(entries) == 0 {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	skill, err := os.ReadFile(filepath.Join(dir, "SKILL.md"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return strings.Contains(string(skill), guidedSkillHeading), err
+}
+
+// removeGuidedSkill removes files from dir, SKILL.md last, and the directories
+// that leaves empty.
+func removeGuidedSkill(dir string, files []content.GuidedSkillFile) error {
+	for _, f := range slices.Backward(files) {
+		p := filepath.Join(dir, filepath.FromSlash(f.RelPath))
+		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if sub := filepath.Dir(p); sub != dir {
+			_ = os.Remove(sub) // refused while it holds a file
+		}
+	}
+	_ = os.Remove(dir)
 	return nil
 }
 

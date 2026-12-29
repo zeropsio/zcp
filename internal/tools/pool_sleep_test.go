@@ -180,6 +180,38 @@ func TestPoolSweep_PSStray_ARunningPoolNoPartRecordsIsReadAsNotAPart(t *testing.
 	}
 }
 
+// PS-RECREATED: a service made again under a pool's name is not the pool the
+// pair records, whatever it runs, so the sweep does not stop it.
+// witness: internal/tools/preview_sleep.go | part.poolID != "" && services[i].ID != part.poolID → false
+// witness: internal/tools/preview_sleep.go | part.poolID != "" && services[i].ID != part.poolID → services[i].ID != part.poolID
+// witness: internal/tools/mate_runs.go | part.pool, part.poolID = meta.Hostname, meta.DevPool.ServiceID → part.pool = meta.Hostname
+func TestPoolSweep_PSRecreated_AServiceMadeAgainIsNotThePairsPool(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, recorded string
+		swept          bool
+	}{
+		{"the pool the pair records", "apipool-id", true},
+		{"another service under its name", "earlier-id", false},
+		{"a pair that records no id", "", true},
+	} {
+		dir := t.TempDir()
+		pair := runsTestPair("api", "apipool", "apistage")
+		pair.DevPool.ServiceID = tc.recorded
+		if err := workflow.WriteServiceMeta(dir, pair); err != nil {
+			t.Fatal(err)
+		}
+		services := []platform.ServiceStack{{ID: "apipool-id", Name: "apipool", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1"}}}
+		running, _, strays, err := readSweepPools(devGitDeps{stateDir: dir}, services)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, swept := running["apipool"]; swept != tc.swept || slices.Contains(strays, "apipool") == tc.swept {
+			t.Errorf("%s: swept %v, named as no part %v, want swept %v", tc.name, swept, strays, tc.swept)
+		}
+	}
+}
+
 // witness: internal/tools/mate_runs.go | run.State, run.Address = sleep, servedAddress(lease.DevServers) → run.State = sleep
 // witness: internal/tools/mate_runs.go | run.State, run.Address = sleep, servedAddress(lease.DevServers) → _, run.Address = sleep, servedAddress(lease.DevServers)
 // witness: internal/tools/mate_runs.go | sleep[part.pool] = mate.RunUnknown → sleep[part.pool] = mate.RunAsleep

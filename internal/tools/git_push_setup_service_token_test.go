@@ -12,8 +12,8 @@ import (
 )
 
 // F5 — GIT_TOKEN moves from the project-singleton env to a SERVICE-scope
-// secret on the push source. One token per push-source/repo pair; the
-// legacy project key migrates away lazily on the next confirm.
+// secret on the push source. One token per push-source/repo pair; a
+// project-scope key is a person's and stays.
 
 func seedGpsMeta(t *testing.T, stateDir string, gitPushState topology.GitPushState, remoteURL string) {
 	t.Helper()
@@ -32,8 +32,10 @@ func seedGpsMeta(t *testing.T, stateDir string, gitPushState topology.GitPushSta
 
 // TestGitPushSetupContainer_WritesServiceScopeSecret pins the F5 write
 // site: confirm stores GIT_TOKEN via CreateServiceEnvVar on the push
-// SOURCE service — never via CreateProjectEnv — and deletes a legacy
-// project-scope GIT_TOKEN when present (lazy one-way migration).
+// SOURCE service — never via CreateProjectEnv — and that a project-scope
+// GIT_TOKEN, which another service may read, stays and is said.
+//
+// witness: internal/tools/workflow_git_push_setup.go | 	if projectToken { → 	if projectToken && false {
 func TestGitPushSetupContainer_WritesServiceScopeSecret(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
@@ -73,11 +75,13 @@ func TestGitPushSetupContainer_WritesServiceScopeSecret(t *testing.T) {
 	if n := len(mock.CapturedProjectEnvCreations); n != 0 {
 		t.Errorf("GIT_TOKEN must NOT be written at project scope anymore; CreateProjectEnv captures: %d", n)
 	}
-	// Legacy project singleton migrated away.
-	if n := mock.CallCounts["DeleteProjectEnv"]; n != 1 {
-		t.Errorf("legacy project-scope GIT_TOKEN must be deleted (lazy migration); DeleteProjectEnv calls: %d", n)
+	if n := mock.CallCounts["DeleteProjectEnv"]; n != 0 {
+		t.Errorf("the project's own GIT_TOKEN must stay; DeleteProjectEnv calls: %d", n)
 	}
-	if strings.Contains(body, "github_pat_new") {
+	if !strings.Contains(body, "projectTokenNote") {
+		t.Errorf("the answer must say the project's GIT_TOKEN stays: %s", body)
+	}
+	if strings.Contains(body, "github_pat_new") || strings.Contains(body, "old-project-singleton") {
 		t.Error("token value leaked into the response body")
 	}
 	meta, _ := workflow.ReadServiceMeta(stateDir, "appdev")

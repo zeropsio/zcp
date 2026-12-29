@@ -1818,12 +1818,47 @@ func (m *releaseMember) refuses() bool { return m.err != nil || m.work.any() }
 // lease joining after the group was read is rewired before the captured
 // members leave; one the orchestrator would not release is rewired after
 // those that went (DP-26).
-func LeaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch string, force bool) (LeaseChange, error) {
-	change, err := leaseReleaseGroupChange(ctx, d, repo, branch, force, nil, "", true)
+//
+// takenAt answers the acquire time of the lease the caller itself took under
+// an alias, "" when it took none; nil: it took none at all. A forced release of a branch whose earlier
+// lease ended is refused for a newer one the caller did not take
+// (LeaseReleaseBy.refuseForcedAgain).
+func LeaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch string, force bool, takenAt func(alias string) string) (LeaseChange, error) {
+	var refusal error
+	var confirm func([]LeaseTargetInfo) bool
+	if force {
+		confirm = func(leases []LeaseTargetInfo) bool {
+			refusal = refuseForcedGroupAgain(d.StateDir, leases, takenAt)
+			return refusal == nil
+		}
+	}
+	change, err := leaseReleaseGroupChange(ctx, d, repo, branch, force, confirm, "", true)
+	if refusal != nil {
+		return LeaseChange{}, refusal
+	}
 	if done, ok := branchReleasedAlready(d.StateDir, repo, branch, err); ok {
 		return done, nil
 	}
 	return change, err
+}
+
+// refuseForcedGroupAgain is LeaseReleaseBy.refuseForcedAgain on the leases a
+// forced release of their branch takes, whichever alias the earlier one had.
+func refuseForcedGroupAgain(stateDir string, leases []LeaseTargetInfo, takenAt func(alias string) string) error {
+	for _, l := range leases {
+		rec, held, err := readLeaseRecord(stateDir, l.Alias)
+		if err != nil || !held || rec.AcquiredAt != l.AcquiredAt {
+			continue
+		}
+		var by LeaseReleaseBy
+		if takenAt != nil {
+			by.AcquiredAt = takenAt(l.Alias)
+		}
+		if err := by.refuseForcedAgain(stateDir, rec, func(endedLease) bool { return true }); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // LeaseReleaseGroupConfirmed captures the branch's records before confirm

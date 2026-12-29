@@ -505,7 +505,7 @@ func previewRequestedAt(entries []platform.LogEntry, subdomainHost string) (map[
 }
 
 // readSweepPools is each running dev pool of the Mate's parts (the pools its
-// pairs record) by hostname, each one's use mark, and the project's other
+// pairs record, by the id they record) by hostname, each one's use mark, and the project's other
 // running dev pools (strays).
 func readSweepPools(d devGitDeps, services []platform.ServiceStack) (running map[string]platform.ServiceStack, used map[string]time.Time, strays []string, err error) {
 	metas, err := workflow.ListServiceMetas(d.stateDir)
@@ -518,7 +518,7 @@ func readSweepPools(d devGitDeps, services []platform.ServiceStack) (running map
 			continue
 		}
 		i := slices.IndexFunc(services, func(svc platform.ServiceStack) bool { return svc.Name == part.pool })
-		if i < 0 || !services[i].IsLive() {
+		if i < 0 || !services[i].IsLive() || part.poolID != "" && services[i].ID != part.poolID {
 			continue
 		}
 		at, _, err := ops.PoolUsedAt(d.stateDir, part.pool)

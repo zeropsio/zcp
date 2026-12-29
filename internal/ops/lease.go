@@ -1293,7 +1293,7 @@ func LeaseReleaseChange(ctx context.Context, d LeaseDeps, alias string, by Lease
 	if rec.HolderID != "" {
 		return LeaseChange{}, mateHeldRefusal(alias)
 	}
-	if err := by.refuse(d.StateDir, rec); err != nil {
+	if err := by.refuse(d.StateDir, rec, force); err != nil {
 		return LeaseChange{}, err
 	}
 	if err := wakeLeasePools(ctx, d, alias); err != nil {

@@ -660,8 +660,7 @@ func confirmGitPushSetupContainer(
 	)
 
 	// 4. SSH sync origin + url-scoped credential helper in the pair's working directory
-	//    (single assertion owner; also one-way-cleans any stray legacy
-	//    .netrc residue). Skipped when reconstruction will wire origin +
+	//    (single assertion owner). Skipped when reconstruction will wire origin +
 	//    helper itself (step 6d).
 	if !needsReconstruct {
 		// Shallow-clone guard (F1b) — only on FIRST configuration: a configured
@@ -707,11 +706,11 @@ func confirmGitPushSetupContainer(
 		return convertError(envErr, WithRecoveryStatus()), nil, nil
 	}
 
-	// 6b. Lazy one-way migration off the legacy PROJECT-scope singleton:
-	//     when the project env still carries GIT_TOKEN, delete it — the
-	//     service-scope secret above is the sole owner now. Best-effort:
-	//     a delete failure leaves a redundant (and unused) project key.
-	_ = ops.EnvDeleteProjectKeyIfPresent(ctx, client, projectID, ops.GitTokenEnvKey)
+	// 6b. A PROJECT-scope GIT_TOKEN stays: zcp has no record of writing it,
+	//     and another service may read it (docs/spec-workflows.md §8 DR-14).
+	//     The service-scope secret above wins on this one. Best-effort: a
+	//     failed read only leaves the answer without the line.
+	projectToken, _ := ops.EnvHasProjectKey(ctx, client, projectID, ops.GitTokenEnvKey)
 
 	// 6c. Session-auth verification — the XCUT-2 successor. The old path
 	// restarted the container and polled the restart to terminal SUCCESS,
@@ -782,10 +781,12 @@ func confirmGitPushSetupContainer(
 	// Best-effort — a probe failure just omits the `remote` block.
 	remoteState := probeGitPushRemoteState(sshGitRunner(ctx, sshDeployer, pushHost, workDir), trackedRef)
 
-	return jsonResult(attachWorkSessionState(
-		gitPushContainerConfiguredResponse(input, meta, rotation, reconstructed, reconstructDivergence,
-			identity, emailSeeded, nameSeeded, emailPreserved, namePreserved, identityWarning, remoteState),
-		stateDir)), nil, nil
+	resp := gitPushContainerConfiguredResponse(input, meta, rotation, reconstructed, reconstructDivergence,
+		identity, emailSeeded, nameSeeded, emailPreserved, namePreserved, identityWarning, remoteState)
+	if projectToken {
+		resp["projectTokenNote"] = fmt.Sprintf("The project also has a variable %s. It is left as it is: %s now uses its own %s, and every other service without one still reads the project's. If nothing else needs it, a person deletes it in the Zerops app.", ops.GitTokenEnvKey, pushHost, ops.GitTokenEnvKey)
+	}
+	return jsonResult(attachWorkSessionState(resp, stateDir)), nil, nil
 }
 
 // gitIdentitySeedKeyOutcome classifies what BuildGitIdentitySeedCommand

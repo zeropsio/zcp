@@ -103,17 +103,13 @@ func TestBuildGitAuthedLsRemoteCommand_RefIsParameterized(t *testing.T) {
 // TestGitCredentialHelperConfigFragment_URLScoped pins the persistent
 // helper written by origin sync: url-scoped (credential.<url>.helper —
 // a global helper would answer for ANY https host, parity with the old
-// host-scoped `machine` line), plus the one-time stray-.netrc cleanup
-// (migration off the ephemeral-.netrc era; the fail-open residue class).
+// host-scoped `machine` line).
 func TestGitCredentialHelperConfigFragment_URLScoped(t *testing.T) {
 	t.Parallel()
 
 	frag := gitCredentialHelperConfigFragment("https://gitlab.com/team/app.git", "")
 	if !strings.Contains(frag, "git config 'credential.https://gitlab.com.helper'") {
 		t.Errorf("config fragment must be url-scoped to the remote's host:\n%s", frag)
-	}
-	if !strings.Contains(frag, "rm -f ~/.netrc") {
-		t.Errorf("config fragment must clean up stray legacy .netrc:\n%s", frag)
 	}
 	if !strings.Contains(frag, `password=$GIT_TOKEN`) {
 		t.Errorf("config fragment must carry the session-env helper:\n%s", frag)

@@ -347,7 +347,7 @@ func TestLeaseReleaseGroup_MemberJoiningAfterSnapshot_RewiredBeforeRelease(t *te
 	var releaseErr error
 	go func() {
 		defer close(done)
-		change, releaseErr = LeaseReleaseGroupChange(t.Context(), rf.deps, testRepo, "feat", false)
+		change, releaseErr = LeaseReleaseGroupChange(t.Context(), rf.deps, testRepo, "feat", false, nil)
 	}()
 	<-entered
 	rf.acquire(t, groupWebPool)
@@ -548,7 +548,7 @@ func TestLeaseReleaseGroup_OrchestratorFailsOne_RewiresTheLeaseLeftHeld(t *testi
 	rf.acquire(t, groupHQPool, groupWebPool)
 	rf.groupFixture.web.releaseErr = &platform.SwarmError{Status: 409, Code: "containerAction", Reason: "container-busy", Retryable: true, Message: "work in progress"}
 
-	change, err := LeaseReleaseGroupChange(context.Background(), rf.deps, "", "feat", true)
+	change, err := LeaseReleaseGroupChange(context.Background(), rf.deps, "", "feat", true, nil)
 	if err != nil {
 		t.Fatalf("release branch: %v", err)
 	}
@@ -576,7 +576,7 @@ func TestLeaseReleaseGroup_EveryLeaseGoes_RewiresNothing(t *testing.T) {
 	rf.acquire(t, groupHQPool, groupWebPool)
 	envs := len(rf.ssh.sent("webpool-7", "ctl 'env'")) + len(rf.ssh.sent("hqpool-3", "ctl 'env'"))
 
-	change, err := LeaseReleaseGroupChange(context.Background(), rf.deps, "", "feat", true)
+	change, err := LeaseReleaseGroupChange(context.Background(), rf.deps, "", "feat", true, nil)
 	if err != nil {
 		t.Fatalf("release branch: %v", err)
 	}

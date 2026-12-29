@@ -732,7 +732,7 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 			}
 			switch {
 			case input.Lease == "" && input.Branch != "":
-				change, err := releaseLeaseBranch(ctx, deps, input.Repo, input.Branch, force)
+				change, err := releaseLeaseBranch(ctx, deps, input.Repo, input.Branch, force, taken.acquiredAt)
 				if err != nil {
 					return convertError(err), nil, nil
 				}

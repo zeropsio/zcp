@@ -26,7 +26,8 @@ type DevPoolRef struct {
 	// ServiceID is the pool service's id, as the caller read it by id when it
 	// keyed the pair on the pool: a pool re-created under the same hostname is
 	// another service and holds nothing zcp wrote to this one (its GIT_TOKEN
-	// above all). "" when unknown.
+	// above all). "" for a service zcp has no record of making: it is never
+	// deleted with its part (docs/spec-workflows.md §8 DR-10).
 	ServiceID string `json:"serviceId,omitempty"`
 	// MigratedFrom is the dev service the pair was keyed by before it moved
 	// onto the pool; nil for a part provisioned as a pool.

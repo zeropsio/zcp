@@ -277,7 +277,7 @@ func mergeExistingMeta(meta, existing *ServiceMeta) {
 			// A pool with another service id is a new service: what the old
 			// one's record says of its subdomain and its deploy is not true
 			// of it, but a person's close holds for the name (DP-36).
-			if pool.ServiceID != "" && existing.DevPool.ServiceID != "" && pool.ServiceID != existing.DevPool.ServiceID {
+			if existing.DevPool.ServiceID != "" && pool.ServiceID != existing.DevPool.ServiceID {
 				if existing.PublicAccessFor(out.Hostname).Intent != topology.PublicAccessNone {
 					delete(out.PublicAccess, out.Hostname)
 				}

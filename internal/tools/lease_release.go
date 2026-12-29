@@ -156,15 +156,15 @@ func poolMainOf(rt runtime.Info) ops.PoolMain {
 // branch for), all or none, refused while any holds work a release would lose
 // (ops.LeaseUnsavedError) — the path the tool and `zcp lease release` share.
 func ReleaseLeaseBranch(ctx context.Context, deps ops.LeaseDeps, repo, branch string) (ops.LeaseChange, error) {
-	return releaseLeaseBranch(ctx, deps, repo, branch, false)
+	return releaseLeaseBranch(ctx, deps, repo, branch, false, nil)
 }
 
 // releaseLeaseBranch is zerops_lease action=release branch=<branch>: the
 // group's release (ops.LeaseReleaseGroupChange), git's stderr from an ssh
 // failure put into the refusal (withLeaseSSHStderr), a refusal for unsaved
 // work kept as it is so its typed reader still finds it.
-func releaseLeaseBranch(ctx context.Context, deps ops.LeaseDeps, repo, branch string, force bool) (ops.LeaseChange, error) {
-	change, err := ops.LeaseReleaseGroupChange(ctx, deps, repo, branch, force)
+func releaseLeaseBranch(ctx context.Context, deps ops.LeaseDeps, repo, branch string, force bool, takenAt func(alias string) string) (ops.LeaseChange, error) {
+	change, err := ops.LeaseReleaseGroupChange(ctx, deps, repo, branch, force, takenAt)
 	return change, leaseBranchReleaseError(err)
 }
 

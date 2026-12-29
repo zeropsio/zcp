@@ -1196,6 +1196,47 @@ func TestRun_GuidedSkill_ToggleOffRemovesSubtree(t *testing.T) {
 	}
 }
 
+// OF-GUIDED — `zcp init`, with guided on and with it off, leaves a skill named
+// guided that zcp did not write as it is, and a person's file beside zcp's own
+// guided skill.
+// witness: internal/init/init.go | 		if !ours { → 		if !ours && false {
+// witness: internal/init/init.go | if err := removeGuidedSkill(dir, files); err != nil { → if err := os.RemoveAll(dir); err != nil {
+func TestRun_OFGuided_APersonsSkillStays(t *testing.T) {
+	// Not parallel — generateAliases writes to HOME.
+	t.Setenv("HOME", t.TempDir())
+	const own = "---\nname: guided\ndescription: our own review steps\n---\n\n# Guided reviews\n"
+	for _, guided := range []bool{true, false} {
+		dir := t.TempDir()
+		theirs := filepath.Join(dir, ".claude", "skills", "guided")
+		beside := filepath.Join(dir, ".agents", "skills", "guided", "phases", "ours.md")
+		if err := errors.Join(content.SetGuided(dir, true), os.MkdirAll(theirs, 0o755), os.WriteFile(filepath.Join(theirs, "SKILL.md"), []byte(own), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		if err := zcpinit.Run(dir, runtime.Info{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(os.WriteFile(beside, []byte("ours"), 0o600), content.SetGuided(dir, guided)); err != nil {
+			t.Fatal(err)
+		}
+		if err := zcpinit.Run(dir, runtime.Info{}); err != nil {
+			t.Fatal(err)
+		}
+
+		if got, err := os.ReadFile(filepath.Join(theirs, "SKILL.md")); err != nil || string(got) != own {
+			t.Errorf("guided %v: their SKILL.md = %q (%v), want it as it was", guided, got, err)
+		}
+		if _, err := os.Stat(filepath.Join(theirs, "phases")); !os.IsNotExist(err) {
+			t.Errorf("guided %v: zcp wrote its phases into their skill (%v)", guided, err)
+		}
+		if got, err := os.ReadFile(beside); err != nil || string(got) != "ours" {
+			t.Errorf("guided %v: the file beside zcp's skill = %q (%v), want it kept", guided, got, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".agents", "skills", "guided", "SKILL.md")); (err == nil) != guided {
+			t.Errorf("guided %v: zcp's own skill stands = %v", guided, err == nil)
+		}
+	}
+}
+
 // TestRun_GuidedSkill_NotWrittenWhenOff — off-by-default: plain `zcp init`
 // writes no guided skill and no guided block.
 func TestRun_GuidedSkill_NotWrittenWhenOff(t *testing.T) {

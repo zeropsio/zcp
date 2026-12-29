@@ -276,7 +276,7 @@ func TestReleaseLeaseID_Holder_ControlsRelease(t *testing.T) {
 			for _, force := range []bool{false, true} {
 				_, err = ops.LeaseReleaseChange(t.Context(), deps, alias, ops.LeaseReleaseBy{}, force)
 				denied(err)
-				_, err = releaseLeaseBranch(t.Context(), deps, "", branch, force)
+				_, err = releaseLeaseBranch(t.Context(), deps, "", branch, force, nil)
 				denied(err)
 			}
 			check := func(answer LeaseReleaseAnswer, exit, wantExit int, want string) {

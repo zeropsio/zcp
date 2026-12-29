@@ -300,13 +300,17 @@ type LeaseReleaseBy struct {
 
 // refuse refuses the release of rec, the lease its alias names now, when by
 // says another branch, or when the alias had another lease before and by does
-// not show that the caller means this one, forced or not.
-func (by LeaseReleaseBy) refuse(stateDir string, rec leaseRecord) error {
+// not show that the caller means this one, forced or not. The branch alone
+// shows it only while no work can be lost (refuseForcedAgain).
+func (by LeaseReleaseBy) refuse(stateDir string, rec leaseRecord, force bool) error {
 	alias, branch := rec.alias(), recordBranch(rec)
 	call := leaseReleaseCallOf(alias, branch)
 	if by.Branch != "" {
 		if by.Branch == branch {
-			return nil
+			if !force {
+				return nil
+			}
+			return by.refuseForcedAgain(stateDir, rec, func(e endedLease) bool { return e.Alias == alias })
 		}
 		return platform.NewPlatformError(platform.ErrInvalidParameter,
 			fmt.Sprintf("%s holds branch %s, not %s: nothing was released", alias, branch, by.Branch),
@@ -331,6 +335,28 @@ func (by LeaseReleaseBy) refuse(stateDir string, rec leaseRecord) error {
 	return platform.NewPlatformError(platform.ErrInvalidParameter,
 		fmt.Sprintf("Nothing was released. %s was given out again: %s. It names a newer lease now, of branch %s, which this zcp session did not take and another conversation may work in", alias, before, branch),
 		fmt.Sprintf("The ended lease needs no release. Only if you mean the newer one, of branch %s: %s", branch, call))
+}
+
+// refuseForcedAgain refuses a forced release of rec that names its branch when
+// an earlier lease of that branch on the pool ended (one of says) and the
+// caller did not take rec: the call may be the one that ended the earlier
+// lease, sent again because its answer was lost, and rec holds another
+// conversation's work that a forced release discards unread.
+func (by LeaseReleaseBy) refuseForcedAgain(stateDir string, rec leaseRecord, of func(endedLease) bool) error {
+	if by.AcquiredAt == rec.AcquiredAt {
+		return nil
+	}
+	branch, repo := recordBranch(rec), topology.RepoIdentity(recordRepo(rec))
+	leases := readEndedLeases(stateDir)
+	i := slices.IndexFunc(leases, func(e endedLease) bool {
+		return e.Pool == rec.PoolHostname && e.Branch == branch && e.Repo == repo && e.AcquiredAt != rec.AcquiredAt && of(e)
+	})
+	if i < 0 {
+		return nil
+	}
+	return platform.NewPlatformError(platform.ErrInvalidParameter,
+		fmt.Sprintf("Nothing was released. %s. %s is a newer lease of the same branch, acquired at %s, which this zcp session did not take and another conversation may work in", leases[i].words(), rec.alias(), rec.AcquiredAt),
+		fmt.Sprintf("The ended lease needs no release. Only if you mean the newer one: %s releases it while it holds no unsaved work. To discard its work, first take it with zerops_lease action=acquire pool=%s branch=%s, which answers that lease, then release it with force", leaseReleaseCallOf(rec.alias(), branch), rec.PoolHostname, branch))
 }
 
 // releasedAlready answers a release of a lease that ended already: there is

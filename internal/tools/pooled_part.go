@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -96,6 +97,10 @@ type pooledBirth struct {
 	// imported runs once Zerops took the parts' import, before anything is
 	// waited for.
 	imported func([]ops.ImportProcessOutput)
+	// foreign is standupSource's; made is the service id of each pool this
+	// birth imported.
+	foreign map[string]bool
+	made    map[string]string
 	// goRelease reads Go's current release (ops.GoRelease).
 	goRelease func(context.Context) string
 	// namedSince is when the bootstrap started: an address let go of
@@ -757,6 +762,7 @@ func (b *pooledBirth) ensurePooledParts(ctx context.Context, parts []pooledPlanP
 	b.main.trunk = trunkOf(ctx, hqc, appID, repository)
 	b.timings.SeedMs = time.Since(phase).Milliseconds()
 	b.imported = func(processes []ops.ImportProcessOutput) { b.handOver(ctx, hqc, appID, repository, parts, processes) }
+	defer b.recordMadePools(context.WithoutCancel(ctx), parts, repository)
 	if err := b.importParts(ctx, parts, deps); err != nil {
 		return standupResponse{}, err
 	}
@@ -765,7 +771,7 @@ func (b *pooledBirth) ensurePooledParts(ctx context.Context, parts []pooledPlanP
 		return standupResponse{}, platform.NewPlatformError(platform.ErrAPIError,
 			fmt.Sprintf("Could not name %s/%s in HQ: %v.", appID, repository, err), "Send the same plan again; it continues from here.")
 	}
-	src := standupSource{appID: appID}
+	src := standupSource{appID: appID, foreign: b.foreign}
 	if b.draft != nil {
 		src.drafts = map[string]string{repository: b.draft.branch}
 	}
@@ -783,6 +789,33 @@ func (b *pooledBirth) ensurePooledParts(ctx context.Context, parts []pooledPlanP
 		b.called = b.callNewParts(ctx, parts, recipeMainSetupReader(hqc, appID, d.batch.stateDir), repository)
 	}
 	return stood, nil
+}
+
+// recordMadePools records the pairs whose pools this birth imported and whose
+// stand-up ended before it recorded them: without the record, the same plan
+// sent again reads its own pool as a person's.
+func (b *pooledBirth) recordMadePools(ctx context.Context, parts []pooledPlanPart, repository string) {
+	parts = slices.DeleteFunc(slices.Clone(parts), func(p pooledPlanPart) bool {
+		meta, err := workflow.ReadServiceMeta(b.d.batch.stateDir, p.pool)
+		return b.made[p.pool] == "" || err != nil || meta != nil
+	})
+	if len(parts) == 0 {
+		return
+	}
+	live, err := b.d.liveServices(ctx)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "zcp: record the plan's imported pools: %v\n", err)
+		return
+	}
+	for _, p := range parts {
+		sp := newStandupPair(p.tierPair(repository, ""), b.appID)
+		if sp.dev = live[p.pool]; sp.dev == nil || sp.dev.ID != b.made[p.pool] {
+			continue
+		}
+		if target, now := b.d.adopt(sp, nil); now {
+			b.d.recordReflog([]workflow.BootstrapTarget{target})
+		}
+	}
 }
 
 // pooledHQError is an HQ call of the birth that failed, before the import:
@@ -1811,8 +1844,15 @@ func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart, d
 	if err != nil {
 		return platform.NewPlatformError(platform.ErrAPIError, fmt.Sprintf("Could not tell what the parts call on main: %v.", err), "Nothing was imported. Send the same plan again.")
 	}
+	b.foreign, b.made = map[string]bool{}, map[string]string{}
 	for _, p := range parts {
-		if live[p.pool] == nil {
+		if svc := live[p.pool]; svc != nil {
+			meta, err := workflow.ReadServiceMeta(d.batch.stateDir, p.pool)
+			if err != nil {
+				return platform.NewPlatformError(platform.ErrAPIError, fmt.Sprintf("Could not read zcp's record of %s: %v.", p.pool, err), "Nothing was imported. Send the same plan again.")
+			}
+			b.foreign[p.pool] = meta == nil || meta.DevPool == nil || meta.DevPool.ServiceID != svc.ID
+		} else {
 			stanza, err := bundle.PoolStanza{Hostname: p.pool, EnableSubdomainAccess: p.publicAccess != string(topology.PublicAccessNone), Vertical: vertical, ZcpHostname: d.batch.rtInfo.ServiceName}.Render()
 			if err != nil {
 				return platform.NewPlatformError(platform.ErrAPIError, fmt.Sprintf("Could not write %s's import: %v.", p.pool, err), "Nothing was imported.")
@@ -1862,6 +1902,11 @@ func (b *pooledBirth) importParts(ctx context.Context, parts []pooledPlanPart, d
 	b.timings.ImportMs = time.Since(begun).Milliseconds()
 	if err != nil {
 		return fmt.Errorf("import %s: %w", strings.Join(names, ", "), err)
+	}
+	for _, p := range result.Processes {
+		if slices.ContainsFunc(parts, func(part pooledPlanPart) bool { return part.pool == p.Service }) {
+			b.made[p.Service] = p.ServiceID
+		}
 	}
 	if b.imported != nil {
 		b.imported(result.Processes)
