@@ -455,9 +455,8 @@ func TestInitSSHFS_InitMountSize_EveryMountKeepsNoFileSize(t *testing.T) {
 // the old shape that still says parked, which nothing reads.
 func TestInitSSHFS_ParkedLease_SkippedNotFatal(t *testing.T) {
 	// Not parallel — mutates env, commandRunner and the sshfs/lease package vars.
-	mountBase := t.TempDir()
 	stateDir := t.TempDir()
-	zcpinit.SetSSHFSMountBase(mountBase)
+	zcpinit.SetSSHFSMountBase(t.TempDir())
 	zcpinit.SetLeaseStateDir(stateDir)
 	zcpinit.SetLeaseAliasFile(filepath.Join(t.TempDir(), "zcp-leases.conf"))
 	t.Cleanup(func() { zcpinit.ResetSSHFSMountBase(); zcpinit.ResetLeaseStateDir(); zcpinit.ResetLeaseAliasFile() })
@@ -502,9 +501,6 @@ func TestInitSSHFS_ParkedLease_SkippedNotFatal(t *testing.T) {
 	}
 	if len(mounts) != 1 || !strings.Contains(mounts[0], "sshfs-apppool-3 ") {
 		t.Errorf("mounts = %q, want apppool-3 only (apppool-4 is parked)", mounts)
-	}
-	if _, err := os.Stat(filepath.Join(mountBase, "apppool-4")); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("a mount dir was made for the parked lease: %v", err)
 	}
 }
 
@@ -660,15 +656,22 @@ func leaseCheckOurs(_ context.Context, stateDir, alias, _ string) (ops.LeaseTarg
 // returns its output and the lease mounts it made.
 type leaseRestoreFixture struct {
 	mountBase, stateDir string
+	steps               []string // what the restore ran on the lease's directory, in order
 }
 
 func newLeaseRestoreFixture(t *testing.T) *leaseRestoreFixture {
 	t.Helper()
 	fx := &leaseRestoreFixture{mountBase: t.TempDir(), stateDir: t.TempDir()}
 	zcpinit.SetSSHFSMountBase(fx.mountBase)
+	zcpinit.SetSSHFSMounted(func(string) (bool, error) { return false, nil })
 	zcpinit.SetLeaseStateDir(fx.stateDir)
 	zcpinit.SetLeaseAliasFile(filepath.Join(t.TempDir(), "zcp-leases.conf"))
-	t.Cleanup(func() { zcpinit.ResetSSHFSMountBase(); zcpinit.ResetLeaseStateDir(); zcpinit.ResetLeaseAliasFile() })
+	t.Cleanup(func() {
+		zcpinit.ResetSSHFSMountBase()
+		zcpinit.ResetSSHFSMounted()
+		zcpinit.ResetLeaseStateDir()
+		zcpinit.ResetLeaseAliasFile()
+	})
 	t.Setenv("ZCP_SSHFS_HOSTNAMES", "")
 	writeLeaseRecordFile(t, fx.stateDir, "apppool", 3, "node-id-3.runtime.apppool.zerops")
 	return fx
@@ -678,10 +681,14 @@ func (fx *leaseRestoreFixture) run(t *testing.T, opts ...zcpinit.Option) (out st
 	t.Helper()
 	var mu sync.Mutex
 	zcpinit.SetCommandRunner(func(name string, args ...string) error {
+		mu.Lock()
+		defer mu.Unlock()
 		if len(args) >= 5 && args[2] == "unit" && args[3] == "create" {
-			mu.Lock()
 			mounts = append(mounts, args[4])
-			mu.Unlock()
+			fx.steps = append(fx.steps, "mount")
+		}
+		if args[0] == "sh" && args[len(args)-1] == filepath.Join(fx.mountBase, "apppool-3") {
+			fx.steps = append(fx.steps, "close")
 		}
 		return nil
 	})
@@ -761,9 +768,6 @@ func TestInitSSHFS_LeaseRestore_AsksItsOrchestratorFirst(t *testing.T) {
 			if got := len(mounts) == 1 && mounts[0] == "sshfs-apppool-3"; got != tt.mounted || len(mounts) > 1 {
 				t.Errorf("lease mounts = %q, want mounted %v", mounts, tt.mounted)
 			}
-			if _, err := os.Stat(filepath.Join(fx.mountBase, "apppool-3")); !tt.mounted && !errors.Is(err, os.ErrNotExist) {
-				t.Errorf("a mount dir was made for a lease that is not mounted: %v", err)
-			}
 			for _, w := range tt.want {
 				if !strings.Contains(out, w) {
 					t.Errorf("output lacks %q:\n%s", w, out)
@@ -784,6 +788,35 @@ func TestInitSSHFS_LeaseRestore_AsksItsOrchestratorFirst(t *testing.T) {
 				if changed := tt.orch.changes(); len(changed) != 0 {
 					t.Errorf("the restore changed containers: %q", changed)
 				}
+			}
+		})
+	}
+}
+
+// witness: internal/init/init_sshfs.go | if v.err != nil || !v.ok || v.lease.Parked { → if v.err != nil || !v.ok {
+// witness: internal/init/init_sshfs.go | if v.err != nil || !v.ok || v.lease.Parked { → if v.lease.Parked {
+// witness: internal/init/init_sshfs.go | 	closeMountDir(hostname) → 	_ = closeMountDir
+func TestInitSSHFS_InitMountClosed_EveryCopysDirectoryIsClosed(t *testing.T) {
+	// Not parallel: mutates env, commandRunner, os.Stderr and the sshfs/lease package vars.
+	for _, tc := range []struct {
+		name   string
+		status string
+		err    error
+		want   []string
+	}{
+		{"running", platform.SwarmContainerActive, nil, []string{"close", "mount"}},
+		{"parked", platform.SwarmContainerStopped, nil, []string{"close"}},
+		{"asleep, its orchestrator not answering", platform.SwarmContainerActive, errors.New("connection refused"), []string{"close"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newLeaseRestoreFixture(t)
+			orch := newBootOrch(map[string]platform.SwarmContainer{"c-3": {ID: "c-3", Number: 3, Status: tc.status, LockState: "reserved"}})
+			orch.renewErr = tc.err
+
+			fx.run(t, zcpinit.WithLeaseCheck(orchestratorCheck(orch)))
+
+			if !slices.Equal(fx.steps, tc.want) {
+				t.Errorf("steps = %q, want %q", fx.steps, tc.want)
 			}
 		})
 	}

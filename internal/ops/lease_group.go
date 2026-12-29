@@ -318,7 +318,7 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 		return LeaseAcquireOutcome{}, err
 	}
 	// A sleeping pool wakes before anything reaches it (DP-43).
-	if err := wakePoolsOrRefuse(ctx, d, pools); err != nil {
+	if err := wakePoolsOrRefuse(ctx, d, pools, nil); err != nil {
 		return LeaseAcquireOutcome{}, err
 	}
 	repoURL, err := resolveGroupRepo(d, pools, repo, branch)

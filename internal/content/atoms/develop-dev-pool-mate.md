@@ -241,3 +241,6 @@ and so does your next `zerops_lease`, `zerops_dev_server` or `zcp git` call
 on it, which waits until its leases are mounted and their dev servers run
 again. While it sleeps its addresses answer 502: that is sleep, not a
 failure; never start or restart the pool yourself.
+A copy's folder that refuses every write is not mounted. Never write there
+with sudo: `zerops_mount action=mount serviceHostname=<alias>` brings it
+back, then write.

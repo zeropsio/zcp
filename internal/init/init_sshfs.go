@@ -20,6 +20,9 @@ const defaultSSHFSMountBase = "/var/www"
 // Tests override this to avoid writing to /var/www.
 var sshfsMountBase = defaultSSHFSMountBase
 
+// sshfsMounted reports whether a path holds an sshfs mount; tests override it.
+var sshfsMounted = platform.IsSSHFSMount
+
 // leaseStateDir resolves the directory holding the lease records
 // (.zcp/state under the working directory, as the server does); tests
 // override it. leaseAliasFile is where the lease aliases are installed.
@@ -139,6 +142,9 @@ func restoreLeases(check LeaseCheck, mate bool) {
 	}
 	for i, v := range askLeases(stateDir, aliases, check) {
 		alias := aliases[i]
+		if v.err != nil || !v.ok || v.lease.Parked {
+			closeMountDir(alias)
+		}
 		switch {
 		case v.err != nil && ops.IsLeaseLost(v.err):
 			fmt.Fprintf(os.Stderr, "  ! %v\n    (continuing — /var/www/%s stays unmounted; zerops_lease action=release lease=%s drops its record)\n", v.err, alias, alias)
@@ -156,6 +162,14 @@ func restoreLeases(check LeaseCheck, mate bool) {
 				fmt.Fprintf(os.Stderr, "  ! sshfs mount lease %s: %v\n    (continuing — /var/www/%s stays unmounted)\n", alias, err, alias)
 			}
 		}
+	}
+}
+
+// closeMountDir closes a mount's directory, so a write there while nothing is
+// mounted is refused, not hidden by its next mount.
+func closeMountDir(name string) {
+	if err := platform.CloseMountDir(name, filepath.Join(sshfsMountBase, name), sshfsMounted, commandRunner); err != nil {
+		fmt.Fprintf(os.Stderr, "  ! close /var/www/%s: %v\n    (continuing — a write there is lost under its next mount)\n", name, err)
 	}
 }
 
@@ -235,8 +249,8 @@ const serviceMountOptions = "ConnectTimeout=5,StrictHostKeyChecking=no,ServerAli
 //
 // A mount left behind by a service that is now stopped answers stat with
 // "transport endpoint is not connected", so MkdirAll fails with "file exists".
-// That mount point is lazily unmounted and the mkdir retried once. sshfs runs
-// as root under `sudo zsc`, so the unmount needs sudo too.
+// That mount point is lazily unmounted and the mkdir retried once. Its unit
+// is root's, so the unmount goes through sudo too.
 func mountSSHFS(hostname, options string) error {
 	if err := platform.ValidateMountName(hostname); err != nil {
 		return err
@@ -250,6 +264,8 @@ func mountSSHFS(hostname, options string) error {
 			return fmt.Errorf("mkdir %s after lazy unmount: %w", mountPath, err)
 		}
 	}
+
+	closeMountDir(hostname)
 
 	unitName := "sshfs-" + hostname
 	sshfsCmd := fmt.Sprintf(

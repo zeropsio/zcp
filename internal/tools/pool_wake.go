@@ -73,8 +73,8 @@ func turnStarted(previous *hq.MateTurn, turn hq.MateTurn) bool {
 	return turn.Running && (previous == nil || !previous.Running || !previous.At.Equal(turn.At))
 }
 
-// wakeMatePools wakes each pool of the Mate's parts (ops.WakePools: a pool
-// that runs is only marked used) and then writes what runs.
+// wakeMatePools wakes each pool of the Mate's parts (ops.WakePools: on one
+// that runs, its leases are mounted back) and then writes what runs.
 func wakeMatePools(ctx context.Context, d devGitDeps) []string {
 	metas, err := workflow.ListServiceMetas(d.stateDir)
 	if err != nil {

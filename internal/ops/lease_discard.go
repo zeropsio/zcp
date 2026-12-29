@@ -106,6 +106,15 @@ func releaseTargetChanged(stateDir string, rec leaseRecord) bool {
 	return err != nil || !found || current.AcquiredAt != rec.AcquiredAt || current.Lease != rec.Lease || current.ContainerID != rec.ContainerID
 }
 
+// replacedLeaseLost is why rec, whose alias names another lease by now, is no
+// longer this Mate's, "" while the orchestrator does not say so.
+func replacedLeaseLost(ctx context.Context, d LeaseDeps, rec leaseRecord) string {
+	if verdict := readLeaseOwnership(ctx, d, rec); verdict.own.lost() {
+		return verdict.why
+	}
+	return ""
+}
+
 func changedTargetRefusal(alias string) error {
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 		"Nothing was released. The lease record for "+alias+" changed or could not be read",

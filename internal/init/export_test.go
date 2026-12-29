@@ -10,6 +10,7 @@ import (
 	"github.com/zeropsio/zcp/internal/loader"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/platform"
 )
 
 // Steps a test runs alone.
@@ -54,6 +55,9 @@ func ResetNginxOwner()           { nginxOwnerUID, nginxOwnerGID = zeropsUID, zer
 
 func SetSSHFSMountBase(dir string) { sshfsMountBase = dir }
 func ResetSSHFSMountBase()         { sshfsMountBase = defaultSSHFSMountBase }
+
+func SetSSHFSMounted(fn func(string) (bool, error)) { sshfsMounted = fn }
+func ResetSSHFSMounted()                            { sshfsMounted = platform.IsSSHFSMount }
 
 // Lease restore overrides.
 

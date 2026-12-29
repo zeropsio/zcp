@@ -162,6 +162,14 @@ func LeasePark(ctx context.Context, d LeaseDeps, alias string) (LeaseView, error
 	if err := wakeLeasePools(ctx, d, alias); err != nil {
 		return LeaseView{}, err
 	}
+	// A use mounts an unmounted copy back under the pool's lock
+	// (remountLeases): never between this unmount and the stop, whose mount
+	// then hangs.
+	unlock, _, err := lockPool(ctx, d.StateDir, rec.PoolHostname, true)
+	if err != nil {
+		return LeaseView{}, err
+	}
+	defer unlock()
 	verdict, err := leaseContainerFor(ctx, d, rec, "park")
 	if err != nil {
 		return LeaseView{}, err
@@ -187,12 +195,12 @@ func LeasePark(ctx context.Context, d LeaseDeps, alias string) (LeaseView, error
 		notes = append(notes, "its container was stopped already, so zcp stopped nothing")
 	default:
 		// remounted puts the mount back after a park that stopped nothing.
-		remounted := func(out error) (LeaseView, error) {
+		remounted := func(out error) error {
 			remount := "its mount is back"
 			if note := d.Host.mountLease(ctx, rec); note != "" {
 				remount = note
 			}
-			return LeaseView{}, withNote(out, "the lease stays held and running; "+remount)
+			return withNote(out, "the lease stays held and running; "+remount)
 		}
 		// Asked again right before the stop (DP-2): the unmount took a
 		// while, and a lease that ended meanwhile is never stopped.
@@ -200,7 +208,7 @@ func LeasePark(ctx context.Context, d LeaseDeps, alias string) (LeaseView, error
 		case fresh.own.lost():
 			return leaseLostOnCall(ctx, d, rec, "park", fresh.why)
 		case fresh.own == leaseUnverified:
-			return remounted(unverifiedLeaseRefusal(alias, "parked", fresh))
+			return LeaseView{}, remounted(unverifiedLeaseRefusal(alias, "parked", fresh))
 		}
 		if _, err := rp.api.Stop(ctx, rec.ContainerID, rec.Lease); err != nil {
 			switch v, held := heldByOtherAsked(ctx, d, rp, rec, err); {
@@ -217,7 +225,7 @@ func LeasePark(ctx context.Context, d LeaseDeps, alias string) (LeaseView, error
 			if fresh := renewOwnership(ctx, d, rp, rec); fresh.own.lost() {
 				return leaseLostOnCall(ctx, d, rec, "park", fresh.why)
 			}
-			return remounted(leaseOrchestratorError(ctx, d, rp, "park "+alias, err))
+			return LeaseView{}, remounted(leaseOrchestratorError(ctx, d, rp, "park "+alias, err))
 		}
 	}
 	publishMateLeaseEvent(d, rec, mate.CopyEvent{Kind: mate.CopyPark})

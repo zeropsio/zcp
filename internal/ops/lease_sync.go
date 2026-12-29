@@ -163,7 +163,7 @@ func LeaseSync(ctx context.Context, d LeaseDeps, alias string) (LeaseSyncView, e
 		for _, member := range group {
 			aliases = append(aliases, member.Alias)
 		}
-		if err := wakeLeasePools(ctx, d, aliases...); err != nil {
+		if err := WakeLeasePool(ctx, d, aliases...); err != nil {
 			return LeaseSyncView{}, err
 		}
 	}

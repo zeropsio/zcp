@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -125,7 +126,7 @@ func poolRecords(stateDir, pool string) ([]leaseRecord, error) {
 // wrong. It answers what the wake did, "" when the pool ran, and an error
 // when it did not wake.
 func WakePool(ctx context.Context, d LeaseDeps, pool string) (string, error) {
-	note, _, err := wakePool(ctx, d, pool, nil)
+	note, _, err := wakePool(ctx, d, pool, nil, nil)
 	return note, err
 }
 
@@ -135,8 +136,9 @@ func WakePool(ctx context.Context, d LeaseDeps, pool string) (string, error) {
 // runs already it brings back each of restore, the leases a press asked for,
 // as a wake does: a pool started by a use whose lease's return failed stays
 // running with that lease unmounted or unsupervised, and only the press
-// would restore it.
-func wakePool(ctx context.Context, d LeaseDeps, pool string, restore []leaseRecord) (note, unsure string, err error) {
+// would restore it. Where it restores nothing, it mounts back each lease that
+// mounts names (nil: none) and that is not mounted (remountLeases).
+func wakePool(ctx context.Context, d LeaseDeps, pool string, restore []leaseRecord, mounts func(leaseRecord) bool) (note, unsure string, err error) {
 	if !d.MateEnabled || d.StateDir == "" || d.Client == nil || pool == "" {
 		return "", "", nil
 	}
@@ -147,6 +149,9 @@ func wakePool(ctx context.Context, d LeaseDeps, pool string, restore []leaseReco
 	if id == "" {
 		return "", fmt.Sprintf("zcp found no service of pool %s", pool), nil
 	}
+	// Read before the pool's lock: a mount whose connection hangs answers only
+	// after its probe's bound.
+	unmounted := unmountedLeases(ctx, d, pool, mounts)
 	unlock, _, err := lockPool(ctx, d.StateDir, pool, true)
 	if err != nil {
 		return "", "", err
@@ -161,9 +166,99 @@ func wakePool(ctx context.Context, d LeaseDeps, pool string, restore []leaseReco
 	case svc.IsLive() && len(restore) > 0:
 		return restoreLeases(ctx, d, svc, restore, false, fmt.Sprintf("pool %s runs", pool))
 	case svc.IsLive():
-		return "", "", nil
+		note, err := remountLeases(ctx, d, pool, unmounted)
+		return note, "", err
 	}
 	return wakePoolLocked(ctx, d, svc)
+}
+
+// unmountedLeases are the aliases of pool's leases that mounts names and
+// whose directory holds no mount, or a dead one. A mount that cannot be read
+// is left to the call that reaches it.
+func unmountedLeases(ctx context.Context, d LeaseDeps, pool string, mounts func(leaseRecord) bool) []string {
+	if mounts == nil || d.Host.Mounter == nil {
+		return nil
+	}
+	records, err := poolRecords(d.StateDir, pool)
+	if err != nil {
+		return nil
+	}
+	var aliases []string
+	for _, rec := range records {
+		if mounts(rec) && leaseUnmounted(ctx, d, rec.alias()) {
+			aliases = append(aliases, rec.alias())
+		}
+	}
+	return aliases
+}
+
+func leaseUnmounted(ctx context.Context, d LeaseDeps, alias string) bool {
+	state, err := d.Host.Mounter.CheckMount(ctx, filepath.Join(mountBase, alias))
+	return err == nil && state != platform.MountStateActive
+}
+
+// remountLeases mounts back, at once, the leases aliases name on a pool that
+// runs, and answers which it mounted; the first mount that failed is its
+// error. It starts no container and no server. The caller holds the pool's
+// lock.
+func remountLeases(ctx context.Context, d LeaseDeps, pool string, aliases []string) (note string, err error) {
+	if len(aliases) == 0 {
+		return "", nil
+	}
+	_ = d.Host.refreshAliases(ctx, d)
+	back, failed := make([]bool, len(aliases)), make([]error, len(aliases))
+	var group sync.WaitGroup
+	for i, alias := range aliases {
+		group.Go(func() { back[i], failed[i] = remountLease(ctx, d, alias) })
+	}
+	group.Wait()
+	var mounted []string
+	for i, alias := range aliases {
+		if back[i] {
+			mounted = append(mounted, alias)
+		}
+		err = cmp.Or(err, failed[i])
+	}
+	if len(mounted) > 0 {
+		note = fmt.Sprintf("pool %s runs; mounted back %s", pool, strings.Join(mounted, ", "))
+	}
+	return note, err
+}
+
+// remountLease mounts alias's lease back when the orchestrator answers its
+// container active and the lease's. Any other answer is the caller's own
+// check to say. A release or an acquire of the lease holds its lock, and is
+// never waited for: mounted inside a release, the container could be the
+// next holder's.
+func remountLease(ctx context.Context, d LeaseDeps, alias string) (mounted bool, err error) {
+	rec, err := loadLeaseRecord(d.StateDir, alias)
+	if err != nil {
+		return false, nil // the caller's own read of the record says why
+	}
+	if recordRepo(rec) != "" {
+		once, cancel := context.WithTimeout(ctx, 0)
+		defer cancel()
+		unlock, err := lockReleaseGroup(once, d, []leaseRecord{rec}, "")
+		if err != nil {
+			return false, nil // held: the lease is being released or acquired
+		}
+		defer unlock()
+		if now, err := loadLeaseRecord(d.StateDir, alias); err != nil || now.Lease != rec.Lease {
+			return false, nil // released before the lock was taken
+		}
+	}
+	verdict := readLeaseOwnership(ctx, d, rec)
+	if verdict.own != leaseOurs || verdict.container.Status != platform.SwarmContainerActive || powerTransition(verdict.container) {
+		return false, nil
+	}
+	if !leaseUnmounted(ctx, d, alias) {
+		return false, nil
+	}
+	if _, err := MountLease(ctx, d.Host.Mounter, alias); err != nil {
+		return false, err
+	}
+	publishMateLeaseWake(d, rec, false)
+	return true, nil
 }
 
 // PoolWake is what waking one pool did: Note what the wake said, Err why
@@ -184,11 +279,12 @@ func (w PoolWake) Line() string {
 }
 
 // WakePools wakes each of pools at once (WakePool) and answers each pool's
-// wake, in pools' order: Err also when its service was not found or read,
+// wake, in pools' order, each of a running pool's leases mounted back
+// (remountLeases): Err also when its service was not found or read,
 // or a lease the wake did not bring back, which WakePool leaves to its
 // caller, since a wake's caller has no later call that would say so.
 func WakePools(ctx context.Context, d LeaseDeps, pools []string) []PoolWake {
-	return wakeEach(ctx, d, pools, nil)
+	return wakeEach(ctx, d, pools, nil, func(leaseRecord) bool { return true })
 }
 
 // WakeDraftPools wakes each pool holding a lease of the Draft on branch in
@@ -216,7 +312,7 @@ func WakeDraftPools(ctx context.Context, d LeaseDeps, app, branch string) ([]Poo
 		}
 		return on
 	}
-	woken := wakeEach(ctx, d, pools, onPool)
+	woken := wakeEach(ctx, d, pools, onPool, nil)
 	// The press asks this Draft awake, and only this Draft: each of its
 	// leases on a pool that woke has the dev servers its copy needs started
 	// when a stop left them all stopped (wakeCopyServers). A pool's wake for
@@ -244,9 +340,10 @@ func WakeDraftPools(ctx context.Context, d LeaseDeps, app, branch string) ([]Poo
 }
 
 // wakeEach wakes each of pools at once (wakePool), restoring on a running
-// pool the leases restore names of it (nil: none), and answers each pool's
+// pool the leases restore names of it (nil: none) or mounting back those
+// mounts names, and answers each pool's
 // wake, an unsure one as its Err.
-func wakeEach(ctx context.Context, d LeaseDeps, pools []string, restore func(pool string) []leaseRecord) []PoolWake {
+func wakeEach(ctx context.Context, d LeaseDeps, pools []string, restore func(pool string) []leaseRecord, mounts func(leaseRecord) bool) []PoolWake {
 	woken := make([]PoolWake, len(pools))
 	var group sync.WaitGroup
 	for i, pool := range pools {
@@ -255,7 +352,7 @@ func wakeEach(ctx context.Context, d LeaseDeps, pools []string, restore func(poo
 			if restore != nil {
 				asked = restore(pool)
 			}
-			note, unsure, err := wakePool(ctx, d, pool, asked)
+			note, unsure, err := wakePool(ctx, d, pool, asked, mounts)
 			if err == nil && unsure != "" {
 				err = errors.New(unsure)
 			}
@@ -270,6 +367,11 @@ func wakeEach(ctx context.Context, d LeaseDeps, pools []string, restore func(poo
 // before an operation reaches them. A record zcp cannot read wakes nothing:
 // the operation itself says so.
 func wakeLeasePools(ctx context.Context, d LeaseDeps, aliases ...string) error {
+	return wakePoolsOrRefuse(ctx, d, poolsOfLeases(d, aliases), nil)
+}
+
+// poolsOfLeases are the pools of the lease records aliases name.
+func poolsOfLeases(d LeaseDeps, aliases []string) []string {
 	var pools []string
 	if records, err := readLeaseRecords(d.StateDir); err == nil {
 		for _, rec := range records {
@@ -278,25 +380,29 @@ func wakeLeasePools(ctx context.Context, d LeaseDeps, aliases ...string) error {
 			}
 		}
 	}
-	return wakePoolsOrRefuse(ctx, d, pools)
+	return pools
 }
 
-// wakePoolsOrRefuse wakes each of pools in turn and refuses with the first
-// that did not wake.
-func wakePoolsOrRefuse(ctx context.Context, d LeaseDeps, pools []string) error {
+// wakePoolsOrRefuse wakes each of pools in turn (wakePool) and refuses with
+// the first that did not wake or mount back a lease mounts names.
+func wakePoolsOrRefuse(ctx context.Context, d LeaseDeps, pools []string, mounts func(leaseRecord) bool) error {
 	for _, pool := range pools {
-		if _, err := WakePool(ctx, d, pool); err != nil {
+		if _, _, err := wakePool(ctx, d, pool, nil, mounts); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// WakeLeasePool wakes the pool of the lease alias names (WakePool), for a
-// call that reaches the lease's container: a dev server, a deploy, a verify,
-// a mount, a git run or a Draft's open.
-func WakeLeasePool(ctx context.Context, d LeaseDeps, alias string) error {
-	return wakeLeasePools(ctx, d, alias)
+// WakeLeasePool wakes the pools of the leases aliases name and mounts those
+// leases back on a pool that runs, for a call that works in their containers:
+// a dev server, a deploy, a verify, a mount, a git run, a sync or a Draft's
+// open. A release or a park only wakes (wakeLeasePools): a copy that will not
+// mount is still given up.
+func WakeLeasePool(ctx context.Context, d LeaseDeps, aliases ...string) error {
+	return wakePoolsOrRefuse(ctx, d, poolsOfLeases(d, aliases), func(rec leaseRecord) bool {
+		return slices.Contains(aliases, rec.alias())
+	})
 }
 
 // poolServiceID is pool's service ID: a lease record's, else the project's
@@ -550,8 +656,14 @@ func SleepPool(ctx context.Context, d LeaseDeps, svc *platform.ServiceStack, qui
 			}
 		}
 	}
+	// A pool not seen stopped has lost only its mounts: its copies read
+	// unknown until something reads them again, never paused.
+	event := mate.CopyEvent{Kind: mate.CopyLinkLost}
+	if slept.Slept {
+		event.Kind = mate.CopyPark
+	}
 	for _, rec := range records {
-		publishMateLeaseEvent(d, rec, mate.CopyEvent{Kind: mate.CopyPark})
+		publishMateLeaseEvent(d, rec, event)
 	}
 	return slept, nil
 }

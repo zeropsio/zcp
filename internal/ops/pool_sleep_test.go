@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -171,7 +173,7 @@ func TestPoolWake_LPWakeFollow_AWakeFollowsItsStartsProcess(t *testing.T) {
 
 // LP-DRAFTWAKE — A Draft's wake (WakeDraftPools) on a pool already running
 // brings back each of the Draft's leases on it that its last wake left
-// unmounted; a press's wake of the pool alone (WakePools) only marks it.
+// unmounted; a press's wake of the pool alone (WakePools) mounts it back.
 // witness: internal/ops/pool_sleep.go | case svc.IsLive() && len(restore) > 0: → case false:
 // witness: internal/ops/pool_sleep.go | return on → return nil
 func TestPoolWake_LPDraftWake_ARunningPoolsUnrestoredLeaseIsBroughtBack(t *testing.T) {
@@ -201,11 +203,131 @@ func TestPoolWake_LPDraftWake_ARunningPoolsUnrestoredLeaseIsBroughtBack(t *testi
 			if err != nil || len(woken) != 1 || woken[0].Pool != testPoolHost || woken[0].Err != nil {
 				t.Fatalf("the wake answered %+v (%v); want devpool woken", woken, err)
 			}
-			if mounted := pf.mounter.states["/var/www/devpool-3"] == platform.MountStateActive; mounted != draft {
-				t.Errorf("devpool-3 mounted %t, want %t: a Draft's wake restores its lease on a running pool", mounted, draft)
+			if pf.mounter.states["/var/www/devpool-3"] != platform.MountStateActive {
+				t.Error("devpool-3 is not mounted: a wake leaves no lease of a running pool unmounted")
+			}
+			if supervised := slices.Contains(pf.events, "supervisor"); supervised != draft {
+				t.Errorf("events %v: the supervisor asked %t, want %t: only a Draft's wake restores its lease", pf.events, supervised, draft)
 			}
 			if slices.Contains(pf.events, "service-start") || len(pf.swarm.starts) != 0 {
 				t.Errorf("events %v, starts %+v: a running pool and its running lease are not started", pf.events, pf.swarm.starts)
+			}
+		})
+	}
+}
+
+// witness: internal/ops/pool_sleep.go | return slices.Contains(aliases, rec.alias()) → return false
+// witness: internal/ops/pool_sleep.go | return err == nil && state != platform.MountStateActive → return err == nil && state == platform.MountStateNotMounted
+// witness: internal/ops/pool_sleep.go | if verdict.own != leaseOurs || verdict.container.Status != platform.SwarmContainerActive || powerTransition(verdict.container) { → if verdict.own != leaseOurs {
+// witness: internal/ops/pool_sleep.go | err = cmp.Or(err, failed[i]) → err = cmp.Or(err, nil)
+// witness: internal/ops/pool_sleep.go | return wakePoolsOrRefuse(ctx, d, poolsOfLeases(d, aliases), nil) → return WakeLeasePool(ctx, d, aliases...)
+func TestPoolWake_LPRemount_AUseMountsItsCopyBackOnARunningPool(t *testing.T) {
+	t.Parallel()
+	const dir = "/var/www/devpool-3"
+	for _, tc := range []struct {
+		name    string
+		setup   func(*testing.T, *parkFixture)
+		use     func(context.Context, LeaseDeps, string) error
+		mounted bool
+		refused bool
+	}{
+		{name: "not mounted", mounted: true},
+		{name: "its mount dead", mounted: true, setup: func(_ *testing.T, pf *parkFixture) {
+			pf.mounter.states[dir] = platform.MountStateStale
+		}},
+		{name: "parked by an agent", setup: func(_ *testing.T, pf *parkFixture) {
+			pf.swarm.containers[0].Status = platform.SwarmContainerStopped
+		}},
+		{name: "another holder's by now", setup: func(_ *testing.T, pf *parkFixture) {
+			pf.swarm.foreign = map[string]bool{"c-3": true}
+		}},
+		{name: "being released", setup: func(t *testing.T, pf *parkFixture) {
+			t.Helper()
+			rec, err := loadLeaseRecord(pf.stateDir, "devpool-3")
+			if err != nil {
+				t.Fatal(err)
+			}
+			unlock, err := lockReleaseGroup(context.Background(), pf.deps, []leaseRecord{rec}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(unlock)
+		}},
+		{name: "the mount fails", refused: true, setup: func(_ *testing.T, pf *parkFixture) {
+			pf.mounter.mountErr = errors.New("connection reset")
+		}},
+		{name: "a release or a park only wakes", use: func(ctx context.Context, d LeaseDeps, alias string) error {
+			return wakeLeasePools(ctx, d, alias)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pf, _ := newPoolSleepFixture(t, "ACTIVE")
+			delete(pf.mounter.states, dir)
+			if tc.setup != nil {
+				tc.setup(t, pf)
+			}
+			use := func(ctx context.Context, d LeaseDeps, alias string) error { return WakeLeasePool(ctx, d, alias) }
+			if tc.use != nil {
+				use = tc.use
+			}
+			var err error
+			synctest.Test(t, func(t *testing.T) { err = use(context.Background(), pf.deps, "devpool-3") })
+			if (err != nil) != tc.refused {
+				t.Fatalf("the use answered %v, want refused %t", err, tc.refused)
+			}
+			if mounted := pf.mounter.states[dir] == platform.MountStateActive; mounted != tc.mounted {
+				t.Errorf("mounted %t, want %t", mounted, tc.mounted)
+			}
+			if slices.Contains(pf.events, "service-start") || slices.Contains(pf.events, "supervisor") || len(pf.swarm.starts) != 0 {
+				t.Errorf("events %v, starts %+v: a mount starts no container and no server", pf.events, pf.swarm.starts)
+			}
+		})
+	}
+}
+
+// Not parallel: a published copy state consults the process environment.
+// witness: internal/ops/pool_sleep.go | event.Kind = mate.CopyPark → _ = mate.CopyPark
+// witness: internal/ops/pool_sleep.go | event := mate.CopyEvent{Kind: mate.CopyLinkLost} → event := mate.CopyEvent{Kind: mate.CopyPark}
+func TestPoolSleep_LPSleepSaid_OnlyAPoolSeenStoppedPausesItsCopies(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		ending int
+		want   mate.CopyState
+	}{
+		{"seen stopped", 0, mate.CopyParked},
+		{"still stopping", 1, mate.CopyUnknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "status.json")
+			t.Setenv("ZCP_MATE_ENABLED", "1")
+			t.Setenv(mate.EnvStatusFile, path)
+			pf, client := newPoolSleepFixture(t, "ACTIVE")
+			client.WithError("GetProcess", errors.New("zerops answered 503"))
+			if err := mate.UpdateStatus(path, func(s *mate.Status) {
+				for i := range s.Copies.Leases {
+					s.Copies.Leases[i].State, s.Copies.Leases[i].StateAt = mate.CopyRunning, parkNow.Add(-time.Hour).Format(time.RFC3339Nano)
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			svc, err := client.GetService(context.Background(), "svc-pool")
+			if err != nil {
+				t.Fatal(err)
+			}
+			client.ending = tc.ending
+			synctest.Test(t, func(t *testing.T) {
+				_, err = SleepPool(context.Background(), pf.deps, svc, parkNow.Add(-30*time.Minute))
+			})
+			if err != nil {
+				t.Fatalf("SleepPool: %v", err)
+			}
+			status, err := mate.ReadStatus(path)
+			if err != nil || len(status.Copies.Leases) != 1 {
+				t.Fatalf("status %+v: %v", status, err)
+			}
+			if got := status.Copies.Leases[0].State; got != tc.want {
+				t.Errorf("the copy reads %s, want %s", got, tc.want)
 			}
 		})
 	}

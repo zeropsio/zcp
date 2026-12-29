@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -241,11 +242,12 @@ func TestUnmount_GoneOnceTheUnitStops_NoFusermount(t *testing.T) {
 	for _, force := range []bool{false, true} {
 		m, got := fakeExecMounter()
 		m.mounted = func(string) (bool, error) { return false, nil }
+		path := closedMountDir(t)
 		var err error
 		if force {
-			err = m.ForceUnmount(context.Background(), "apppool-3", "/var/www/apppool-3")
+			err = m.ForceUnmount(context.Background(), "apppool-3", path)
 		} else {
-			err = m.Unmount(context.Background(), "apppool-3", "/var/www/apppool-3")
+			err = m.Unmount(context.Background(), "apppool-3", path)
 		}
 		if err != nil {
 			t.Fatalf("force=%v: %v", force, err)
@@ -365,33 +367,177 @@ func writeProbe(path string) bool {
 	return writable
 }
 
-// witness: internal/platform/mounter.go | 		if made { → 		if made || true {
+// witness: internal/platform/mounter.go | if made && !strings.Contains(hostname, "-") { → if (made || true) && !strings.Contains(hostname, "-") {
+// witness: internal/platform/mounter.go | if made && !strings.Contains(hostname, "-") { → if made {
 func TestMount_MountKeep_AFailedMountKeepsADirectoryThatWasThere(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name   string
+		host   string
 		before bool
+		kept   bool
 	}{
-		{"a directory the mount made goes", false},
-		{"one that was there stays, a shell may stand in it", true},
+		{"a directory the mount made for a service goes", "app", false, false},
+		{"one that was there stays, a shell may stand in it", "app", true, true},
+		{"a copy's stays, or a write would make it again", "apppool-3", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			m, _ := fakeExecMounter()
+			m.mounted = func(string) (bool, error) { return false, nil }
 			m.ready = func(context.Context, string) error { return errors.New("never ready") }
-			local := filepath.Join(t.TempDir(), "apppool-3")
+			local := filepath.Join(t.TempDir(), tc.host)
 			if tc.before {
 				if err := os.Mkdir(local, 0o755); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if err := m.Mount(context.Background(), "apppool-3", local); err == nil {
+			if err := m.Mount(context.Background(), tc.host, local); err == nil {
 				t.Fatal("Mount answered no error for a mount never ready")
 			}
-			if _, err := os.Stat(local); (err == nil) != tc.before {
-				t.Fatalf("after the failed mount: stat err = %v, want the directory there = %v", err, tc.before)
+			if _, err := os.Stat(local); (err == nil) != tc.kept {
+				t.Fatalf("after the failed mount: stat err = %v, want the directory there = %v", err, tc.kept)
 			}
 		})
+	}
+}
+
+// witness: internal/platform/mount_dir.go | err != nil || on { → err != nil || on && false {
+// witness: internal/platform/mount_dir.go | == mountDirClosed { → != mountDirClosed {
+func TestUnmount_MountClosed_AnUnmountedDirectoryRefusesWrites(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		force   bool
+		mounted bool
+		closed  bool
+		want    int
+	}{
+		{name: "after an unmount", want: 1},
+		{name: "after a forced unmount", force: true, want: 1},
+		{name: "closed when it was mounted", closed: true, want: 0},
+		{name: "still mounted after an unmount", mounted: true, want: 0},
+		{name: "still mounted after a forced unmount", force: true, mounted: true, want: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m, got := fakeExecMounter()
+			m.mounted = func(string) (bool, error) { return tc.mounted, nil }
+			local := filepath.Join(t.TempDir(), "apppool-3")
+			if tc.closed {
+				local = closedMountDir(t)
+			}
+			unmount := m.Unmount
+			if tc.force {
+				unmount = m.ForceUnmount
+			}
+			if err := unmount(context.Background(), "apppool-3", local); err != nil {
+				t.Fatal(err)
+			}
+			if closes := closesOf(*got, "apppool-3", local); len(closes) != tc.want {
+				t.Errorf("the directory was closed %d times, want %d: %q", len(closes), tc.want, *got)
+			}
+		})
+	}
+}
+
+// witness: internal/platform/mount_dir.go | groupadd --system -f zcpmount → groupadd --system -f zcpmounts
+// witness: internal/platform/mount_dir.go | ExecStopPost=-fusermount3 → ExecStopPost=fusermount3
+// witness: internal/platform/mount_dir.go | chown root:zcpmount → chown zerops:zcpmount
+// witness: internal/platform/mounter.go | 	m.closeMountDir(ctx, hostname, localPath) → 	_ = m.closeMountDir
+func TestMount_MountNeverOpen_OnlyTheMountsUnitMayWriteItsDirectory(t *testing.T) {
+	t.Parallel()
+	m, got := fakeExecMounter()
+	m.mounted = func(string) (bool, error) { return false, nil }
+	local := filepath.Join(t.TempDir(), "apppool-3")
+	if err := m.Mount(context.Background(), "apppool-3", local); err != nil {
+		t.Fatal(err)
+	}
+	closes := closesOf(*got, "apppool-3", local)
+	if len(*got) != 2 || !slices.Equal(closes, []int{0}) {
+		t.Fatalf("commands = %q, want the directory closed, then its unit made", *got)
+	}
+
+	calls, conf := runCloseScript(t, (*got)[0])
+	wantCalls := []string{
+		"groupadd --system -f zcpmount",
+		"systemctl daemon-reload",
+		"chown root:zcpmount " + local,
+		"chmod 0575 " + local,
+	}
+	if !slices.Equal(calls, wantCalls) {
+		t.Errorf("calls = %q, want %q", calls, wantCalls)
+	}
+	wantConf := "[Service]\nSupplementaryGroups=zcpmount\nExecStopPost=-fusermount3 -uz " + local + "\n"
+	if conf != wantConf {
+		t.Errorf("the unit's own settings = %q, want %q", conf, wantConf)
+	}
+}
+
+// closedMountDir makes a directory as CloseMountDir leaves it.
+func closedMountDir(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "apppool-3")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o575); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// closesOf answers at which places of got the directory of name was closed.
+func closesOf(got []recordedCommand, name, path string) []int {
+	var at []int
+	for i, argv := range got {
+		if slices.Equal(argv, recordedCommand{"sudo", "sh", "-c", closeMountDirScript, "sh", name, path}) {
+			at = append(at, i)
+		}
+	}
+	return at
+}
+
+// runCloseScript runs a recorded close without sudo, against a stand-in for
+// systemd's directory and for each command that needs root. It answers the
+// calls of those and the settings written for the unit.
+func runCloseScript(t *testing.T, argv recordedCommand) (calls []string, conf string) {
+	t.Helper()
+	bin, units := t.TempDir(), t.TempDir()
+	log := filepath.Join(bin, "calls")
+	for _, name := range []string{"groupadd", "systemctl", "chown", "chmod"} {
+		stub := "#!/bin/sh\necho \"" + name + " $*\" >>'" + log + "'\n"
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(stub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script := strings.Replace(argv[3], "/etc/systemd/system", units, 1)
+	cmd := exec.CommandContext(t.Context(), "sh", append([]string{"-c", script}, argv[4:]...)...) //nolint:gosec // G204: the close itself, in temp directories
+	cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("the close: %v: %s", err, out)
+	}
+	raw, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := os.ReadFile(filepath.Join(units, "zerops@sshfs-"+argv[5]+".service.d", "zcp-mount-dir.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSpace(string(raw)), "\n"), string(settings)
+}
+
+// Seen on a Mate: a unit removed and not reset, which stays loaded for its
+// settings in zerops@sshfs-<name>.service.d.
+//
+// witness: internal/platform/mounter.go | +": No such file or directory") → +": No such unit")
+func TestHasUnit_MountNoUnit_ARemovedUnitStillLoadedIsNoUnit(t *testing.T) {
+	t.Parallel()
+	left := errors.New("exit status 1: # Warning: zerops@sshfs-apppool-3.service changed on disk, the version systemd has loaded is outdated.\nFailed to cat /usr/lib/systemd/system/zerops@sshfs-apppool-3.service: No such file or directory")
+	m := &SystemMounter{run: func(context.Context, time.Duration, string, ...string) error { return left }}
+	if has, err := m.HasUnit(context.Background(), "apppool-3"); has || err != nil {
+		t.Fatalf("HasUnit = %v, %v; want no unit", has, err)
 	}
 }
 

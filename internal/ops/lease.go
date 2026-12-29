@@ -1512,7 +1512,9 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, disca
 		return LeaseChange{}, nil, ErrCallerCopyTaken
 	}
 	if guard.lost == "" && releaseTargetChanged(d.StateDir, rec) {
-		return LeaseChange{}, nil, changedTargetRefusal(alias)
+		if guard.lost = replacedLeaseLost(ctx, d, rec); guard.lost == "" {
+			return LeaseChange{}, nil, changedTargetRefusal(alias)
+		}
 	}
 	var siblings []leaseRecord
 	var rewired []LeaseRewire

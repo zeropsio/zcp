@@ -3564,7 +3564,7 @@ by a press.
   more before the sweep sleeps: under its pool lock zcp reads its use mark again (a use within the
   hour keeps it up), unmounts each of its leases (a stopped container's mount hangs whatever reads
   it; one that will not unmount keeps the pool up), stops the service and records each of its copies
-  `parked` (§1.0a); a refused stop, or one that ends failed or canceled, mounts them again; a stop
+  `parked` (§1.0a) once the pool reads stopped, else `unknown`; a refused stop, or one that ends failed or canceled, mounts them again; a stop
   not seen to end mounts them again only when the process, read once more, reads failed or canceled. A sweep whose read fails, a file without
   `turn`, and an unreadable use mark stop no pool. A pool just woken is quiet since its wake: the
   wake marks it used and its start is a process. A running pool of the project that no pair records
@@ -3575,7 +3575,9 @@ by a press.
 - **Cut.** zcp's exit (an update replaces its process) may cut a sleep at any step, and nothing
   waits for it: each step is picked up after the next start. A lease unmounted on a pool still
   running is mounted again by the lease restore (`zcp init`'s step, which a committed zcp update
-  also runs); a pool whose stop went out reads stopped, and the copy observer's read at the
+  also runs) or by its next use, and until then its directory refuses the agent's writes:
+  `/var/www/<alias>` belongs to root and the group `zcpmount` (`0575`), which only the mount's own unit runs in, so it
+  stays closed while sshfs connects or restarts, and that unit clears the dead mount a killed sshfs leaves; a pool whose stop went out reads stopped, and the copy observer's read at the
   service's start records each of its copies `parked`; the next sweep judges every pool the cut one
   did not reach.
 - **At boot.** A lease whose pool's service is stopped is not mounted and is said to sleep with its
@@ -3583,7 +3585,10 @@ by a press.
   service's status, read by id in the lease check the boot already asks, is the one source; zcp
   keeps no record of its own that a pool sleeps.
 - **Use.** In a Mate every zcp call that reaches a pool's leases marks the pool used, then wakes it
-  where it is stopped or starting and waits for it: every `zerops_lease` action that names a pool, a
+  where it is stopped or starting and waits for it. On a pool that runs, a call that works in a
+  lease's container first mounts that lease back where it is not mounted, and a turn starting every
+  lease of the Mate's pools; neither starts a container or a dev server, and a mount that fails
+  refuses the call. A release or a park mounts nothing back. The calls are every `zerops_lease` action that names a pool, a
   lease or a branch (status only reads, DP-25), the same verbs run as `zcp lease`, `zerops_dev_server`,
   `zerops_deploy`, `zerops_verify` and `zerops_mount` on a lease, `zcp git <alias>` and `zcp preview`.
   The mark is the modification time of `<state dir>/pools/<pool>.used`, which outlives zcp's

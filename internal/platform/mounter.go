@@ -49,7 +49,18 @@ func (m *SystemMounter) isMounted(path string) (bool, error) {
 	if m.mounted != nil {
 		return m.mounted(path)
 	}
-	return isSshfsMount(path)
+	return IsSSHFSMount(path)
+}
+
+// closeMountDir is CloseMountDir for a mount or an unmount, which a directory
+// left open does not fail.
+func (m *SystemMounter) closeMountDir(ctx context.Context, hostname, path string) {
+	run := func(name string, args ...string) error {
+		return m.exec(context.WithoutCancel(ctx), mountCreateTimeout, name, args...)
+	}
+	if err := CloseMountDir(hostname, path, m.isMounted, run); err != nil {
+		fmt.Fprintf(os.Stderr, "zcp: close the mount directory %s: %v\n", path, err)
+	}
 }
 
 // mountUnit is the systemd unit `zsc unit create sshfs-<name>` makes. It runs
@@ -102,8 +113,8 @@ func (m *SystemMounter) CheckMount(ctx context.Context, path string) (MountState
 	return MountStateActive, nil
 }
 
-// isSshfsMount reads /proc/mounts and returns true if path has a fuse.sshfs entry.
-func isSshfsMount(path string) (bool, error) {
+// IsSSHFSMount reads /proc/mounts and returns true if path has a fuse.sshfs entry.
+func IsSSHFSMount(path string) (bool, error) {
 	f, err := os.Open("/proc/mounts")
 	if err != nil {
 		return false, fmt.Errorf("open /proc/mounts: %w", err)
@@ -139,6 +150,8 @@ func (m *SystemMounter) Mount(ctx context.Context, hostname, localPath string) e
 		return fmt.Errorf("mkdir %s: %w", localPath, err)
 	}
 
+	m.closeMountDir(ctx, hostname, localPath)
+
 	unitName := "sshfs-" + hostname
 	sshfsCmd := fmt.Sprintf(
 		"sshfs -f -o %s %s:/var/www %s",
@@ -164,11 +177,12 @@ func (m *SystemMounter) Mount(ctx context.Context, hostname, localPath string) e
 		if cleanErr := m.ForceUnmount(context.WithoutCancel(ctx), hostname, localPath); cleanErr != nil {
 			return fmt.Errorf("mount readiness: %w; its unit could not be removed: %w", err, cleanErr)
 		}
-		// Nor the empty directory made for it above: an unmount finds no
-		// mount and no unit, so nothing else would remove it. One that was
-		// there before stays: a shell may stand in it, as in a released
-		// lease's kept directory (ops LP-KEEP-DIR).
-		if made {
+		// Nor the empty directory made for a service above: an unmount finds
+		// no mount and no unit, so nothing else would remove it. One that was
+		// there before stays, a shell may stand in it (ops LP-KEEP-DIR), and
+		// so does a copy's: missing, the next write would make it again and
+		// be lost.
+		if made && !strings.Contains(hostname, "-") {
 			_ = os.Remove(localPath)
 		}
 		return fmt.Errorf("mount readiness: %w", err)
@@ -251,6 +265,14 @@ func (m *SystemMounter) unitLog(parent context.Context, hostname string) string 
 // before any fusermount, since the unit would restart sshfs after it.
 // This prevents partial failures where the unit is removed but FUSE remains.
 func (m *SystemMounter) Unmount(ctx context.Context, hostname, path string) error {
+	if err := m.unmount(ctx, hostname, path); err != nil {
+		return err
+	}
+	m.closeMountDir(ctx, hostname, path)
+	return nil
+}
+
+func (m *SystemMounter) unmount(ctx context.Context, hostname, path string) error {
 	if err := ValidateMountName(hostname); err != nil {
 		return err
 	}
@@ -275,6 +297,14 @@ func (m *SystemMounter) Unmount(ctx context.Context, hostname, path string) erro
 // a unit that stays restarts sshfs after the lazy unmount, so it fails the
 // unmount before any fusermount, as Unmount does.
 func (m *SystemMounter) ForceUnmount(ctx context.Context, hostname, path string) error {
+	if err := m.forceUnmount(ctx, hostname, path); err != nil {
+		return err
+	}
+	m.closeMountDir(ctx, hostname, path)
+	return nil
+}
+
+func (m *SystemMounter) forceUnmount(ctx context.Context, hostname, path string) error {
 	if ValidateMountName(hostname) == nil {
 		removeErr := m.exec(ctx, unmountTimeout, "sudo", "-E", "zsc", "unit", "remove", "sshfs-"+hostname)
 		m.resetFailed(ctx, hostname)
@@ -330,7 +360,10 @@ func (m *SystemMounter) HasUnit(ctx context.Context, hostname string) (bool, err
 	if err == nil {
 		return true, nil
 	}
-	if strings.Contains(err.Error(), "No files found for "+mountUnit(hostname)) {
+	// A removal cut before its reset-failed leaves the instance loaded, and cat
+	// then names the unit's missing file instead.
+	if strings.Contains(err.Error(), "No files found for "+mountUnit(hostname)) ||
+		strings.Contains(err.Error(), mountUnit(hostname)+": No such file or directory") {
 		return false, nil
 	}
 	return false, fmt.Errorf("read mount unit: %w", err)
