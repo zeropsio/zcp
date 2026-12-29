@@ -1084,7 +1084,7 @@ func poolRetireDestructionOf(targets []poolRetireService, unsaved, notKept []str
 	}
 	d.Retry = &RetryCall{Tool: "zerops_workflow", Args: args}
 	if len(unsaved) > 0 {
-		d.Retry.PatchHints = []string{"Add force=true only once the person agreed, by name, to leaving the work in wouldDestroy.unsavedWork on the dev service. The bundle keeps only what git carries: env files, submodules' repositories and the files it calls in no bundle are gone for good. Otherwise push it or copy it out, and call again without force."}
+		d.Retry.PatchHints = []string{"Add force=true only once the person agreed, by name, to leaving the work in wouldDestroy.unsavedWork on the dev service. The bundle keeps only what git carries: env files, submodules' repositories and the files it calls in no bundle are gone for good. Otherwise push it, or copy it out and delete it there, and call again without force."}
 		d.Then = "push the unsaved work you keep (census names it), then call the retire again without force"
 	}
 	return d
@@ -1257,7 +1257,7 @@ func poolRetireInNoBundle(t ops.PoolMigrateTree) []string {
 		out = append(out, fmt.Sprintf("%s in %s: a .env file is named, never archived", f, t.Path))
 	}
 	if t.OnlyHere != nil && t.OnlyHere.Count > 0 {
-		out = append(out, fmt.Sprintf("files git does not carry in %s: %d (%s): in no bundle, and nothing makes them again — copy out what you keep",
+		out = append(out, fmt.Sprintf("files git does not carry in %s: %d (%s): in no bundle, and nothing makes them again — copy out what you keep and delete it there",
 			t.Path, t.OnlyHere.Count, strings.Join(t.OnlyHere.Paths, ", ")))
 	}
 	if t.Submodules != nil && t.Submodules.Count > 0 {

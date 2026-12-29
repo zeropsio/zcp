@@ -568,7 +568,7 @@ func TestStartCheckout_WBKey_ACommittedPrivateKeyIsInNoPushedCommit(t *testing.T
 // witness: internal/hq/checkout.go | "reset", "-q", made); err → "reset", "-q", base); err
 // witness: internal/hq/checkout.go | "reset", "-q", base, "--" → "rev-parse", "-q", base, "--"
 // witness: internal/hq/checkout.go | len(files) == 0 || → true ||
-// witness: internal/hq/checkout.go | !at.IsDir() → at == nil
+// witness: internal/hq/checkout.go | if err != nil || len(files) == 0 || → if err != nil { return err }; if len(files) == 0 ||
 func TestStartCheckout_WBRetry_ARefusedAcquireForgetsNoCommittedFile(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -603,15 +603,19 @@ func TestStartCheckout_WBRetry_ARefusedAcquireForgetsNoCommittedFile(t *testing.
 		}},
 		{name: "a branch git cannot move, and a file in place of a link", repair: ".git/HEAD.lock", refuse: func(t *testing.T, l *startLab) {
 			t.Helper()
-			l.writes(map[string]string{"tool/a.js": "ok\n"})
-			l.hq.git(t.Context(), l.path, "init", "-q", "tool")
-			l.hq.git(t.Context(), filepath.Join(l.path, "tool"), "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "Generated")
-			l.hq.git(t.Context(), l.path, "add", "tool")
-			l.hq.git(t.Context(), l.path, "commit", "-q", "-m", "Generated")
-			if err := os.RemoveAll(filepath.Join(l.path, "tool")); err != nil {
-				t.Fatal(err)
+			for _, link := range []string{"tool", "kit/gen"} {
+				l.writes(map[string]string{link + "/a.js": "ok\n"})
+				l.hq.git(t.Context(), l.path, "init", "-q", link)
+				l.hq.git(t.Context(), filepath.Join(l.path, link), "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "Generated")
+				l.hq.git(t.Context(), l.path, "add", link)
 			}
-			l.writes(map[string]string{"tool": "a script\n", ".git/HEAD.lock": ""})
+			l.hq.git(t.Context(), l.path, "commit", "-q", "-m", "Generated")
+			for _, folder := range []string{"tool", "kit"} {
+				if err := os.RemoveAll(filepath.Join(l.path, folder)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			l.writes(map[string]string{"tool": "a script\n", "kit": "a script\n", ".git/HEAD.lock": ""})
 		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

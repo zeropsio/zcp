@@ -221,17 +221,9 @@ func (w *Checkout) unlink(ctx context.Context) error {
 		return err
 	}
 	for _, path := range links {
-		dir := filepath.Join(w.dir, path)
-		if at, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) || err == nil && !at.IsDir() {
-			continue
-		} else if err != nil {
-			return err
-		}
-		files, err := os.ReadDir(dir)
-		if err != nil {
-			return err
-		}
-		if len(files) == 0 || slices.ContainsFunc(files, func(f os.DirEntry) bool { return f.Name() == ".git" }) {
+		// git judges a folder that is gone or cannot be read, and names it.
+		files, err := os.ReadDir(filepath.Join(w.dir, path))
+		if err != nil || len(files) == 0 || slices.ContainsFunc(files, func(f os.DirEntry) bool { return f.Name() == ".git" }) {
 			continue
 		}
 		if err := w.unstage(ctx, path); err != nil {

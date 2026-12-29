@@ -27,7 +27,7 @@ call commits nothing):
 | `stashes[]` | stash entries | `git stash branch <branch> <ref>` with the entry's `ref`, then commit and push; drop the ones you do not keep |
 | `reflogOnly` | commits only a reflog still reaches: reset, amended or rebased away | the retire's bundle keeps each one, so they never hold it; `git branch <branch> <commit>` and push the ones you want on the origin |
 | `trees[].envFiles` | `.env` files, which git does not carry | move each value into the pool's service env with `zerops_env`, then delete the file |
-| `trees[].onlyHere` | files git does not carry and nothing makes again: an upload, a local database, an edit git is told not to look for | copy it out of the service, then delete it there; bring a hidden edit back with `git update-index --no-skip-worktree --no-assume-unchanged <file>` and commit it |
+| `trees[].onlyHere` | files git does not carry and nothing makes again: an upload, a local database, an edit git is told not to look for | copy it out of the service, then delete it there; bring a hidden edit back with `git update-index --no-skip-worktree <file>`, then `git update-index --no-assume-unchanged <file>`, and commit it |
 
 In a Mate, run each git command in the dev service, `zcp git <dev> <git args>`
 — a worktree below `/tmp/` with `-C <its path>` — never on its mount; a

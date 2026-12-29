@@ -62,7 +62,7 @@ every branch, every stash entry, every commit a reflog reaches, each
 worktree's HEAD, its staged and unstaged edits and its untracked files —
 to this container, never a `.env` file or an ignored file. An ignored
 file that no install, build or tool makes again (a database, uploads)
-stands in `unsavedWork`: copy it out before the retire. It keys the
+stands in `unsavedWork`: copy it out and delete it there before the retire. It keys the
 pair on the pool — for several parts, one pair per part, each keyed by its
 pool — checks right before the delete that the repository did not move
 since the bundle, and deletes the dev service by its id. The

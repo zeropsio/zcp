@@ -761,7 +761,7 @@ func poolMigrateAfterImage(d poolMigrateDeps, call *poolMigrateCall, resp poolMi
 	switch {
 	case len(leases) > 0:
 		if len(unsaved) > 0 {
-			resp.Warnings = append(resp.Warnings, fmt.Sprintf("%s still holds work its origin lacks (census): the retire refuses until you push it or copy it out, or until the person agrees to leaving it (force). A verified bundle keeps only what git carries: no envFiles, submodules or onlyHere.", dev))
+			resp.Warnings = append(resp.Warnings, fmt.Sprintf("%s still holds work its origin lacks (census): the retire refuses until you push it, or copy it out and delete it there, or until the person agrees to leaving it (force). A verified bundle keeps only what git carries: no envFiles, submodules or onlyHere.", dev))
 		}
 		return poolMigrateAt(resp, poolMigrateStepReadyToRetire, &poolMigrateNext{
 			Tool: "zerops_workflow",
@@ -771,7 +771,7 @@ func poolMigrateAfterImage(d poolMigrateDeps, call *poolMigrateCall, resp poolMi
 		}, "")
 	case len(unsaved) > 0:
 		return poolMigrateAt(resp, poolMigrateStepMove, nil,
-			fmt.Sprintf("The image step is done. %s holds work its origin lacks (census): push each branch you keep and copy out each file git does not carry, then call again. Once it is moved — or the person chose to leave the rest — lease the pool on the work's branch: zerops_lease action=%q pool=%q repo=%q branch=%q.", dev, leaseProbeAction, pool, origin, branch))
+			fmt.Sprintf("The image step is done. %s holds work its origin lacks (census): push each branch you keep, copy out each file git does not carry and delete it there, then call again. Once it is moved — or the person chose to leave the rest — lease the pool on the work's branch: zerops_lease action=%q pool=%q repo=%q branch=%q.", dev, leaseProbeAction, pool, origin, branch))
 	}
 	// The pool records its repository only at the retire's re-key, which
 	// carries the pair's RemoteURL onto the pool: until then the acquire
