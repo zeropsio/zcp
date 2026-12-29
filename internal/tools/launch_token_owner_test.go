@@ -56,9 +56,9 @@ func otherLaunch(change func(*launchState)) *launchState {
 	return s
 }
 
-// LT-TOKENKEPT: the end of one launch keeps the staged token while another
-// launch of the service needs it.
-// witness: internal/tools/launch_stage.go | 	if len(end.neededBy) > 0 { → 	if false {
+// LT-TOKENKEPT: the end of one launch keeps the token an older zcp staged
+// while another launch of the service needs it.
+// witness: internal/tools/launch_stage.go | err != nil || len(end.neededBy) > 0 { → err != nil {
 // witness: internal/tools/launch_stage.go | s.WindowClosedAt.IsZero() && → true &&
 // witness: internal/tools/launch_stage.go | s.Status != topology.LaunchStatusReadyToLaunch && → true &&
 // witness: internal/tools/launch_stage.go | s.tokenHost() == state.tokenHost() && → true &&
@@ -98,8 +98,10 @@ func TestLaunchStage_LTTokenkept_TheLastLaunchDeletesIt(t *testing.T) {
 				if err != nil || result.IsError {
 					t.Fatalf("%v, %+v, want the launch ended", err, result)
 				}
-				if kept := stagedTokenValue(t, client, "svc-dev") != ""; kept != other.kept {
-					t.Errorf("staged token kept = %t, want %t", kept, other.kept)
+				// A refused import holds no lock, so it leaves the shared token.
+				want := other.kept || end == "refused by Zerops"
+				if kept := stagedTokenValue(t, client, "svc-dev") != ""; kept != want {
+					t.Errorf("staged token kept = %t, want %t", kept, want)
 				}
 				if other.kept && end != "refused by Zerops" && !strings.Contains(getTextContent(t, result), "other-prod") {
 					t.Errorf("the answer does not name the launch that needs the token: %s", getTextContent(t, result))
@@ -133,7 +135,6 @@ func unreadableRecordKeepsToken(t *testing.T) {
 // LT-TOKENGONE: confirm and reset finish when the staging service is gone.
 // If the service list is unreadable, both refuse and keep the launch unchanged.
 // witness: internal/tools/launch_stage.go | pe.Code == platform.ErrServiceNotFound → pe.Code == platform.ErrNetworkError
-// witness: internal/tools/launch_reset.go | stageErr != nil && !errors.Is(stageErr, errTokenHostGone) → stageErr != nil
 func TestLaunchStage_LTTokengone_OnlyAbsenceAllowsCleanup(t *testing.T) {
 	ends := launchEnds()
 	id := generateLaunchID("src-proj", "myapp-prod")
@@ -196,7 +197,7 @@ func TestLaunchStage_LTTokengone_OnlyAbsenceAllowsCleanup(t *testing.T) {
 
 // LT-TOKENCLOSED: a launch whose window is closed reads no token, though one
 // stays staged for another launch.
-// witness: internal/tools/launch_stage.go | host == "" || !state.WindowClosedAt.IsZero() → host == ""
+// witness: internal/tools/launch_stage.go | 	if !state.WindowClosedAt.IsZero() { → 	if false {
 func TestLaunchStage_LTTokenclosed_AClosedLaunchReadsNone(t *testing.T) {
 	state := otherLaunch(func(s *launchState) { s.WindowClosedAt = time.Now() })
 	if token, err := launchKeyFromStage(context.Background(), stagedSourceClient(), "src-proj", state); err != nil || token != "" {
@@ -281,8 +282,7 @@ func TestLaunchLock_LTHeldwords_ClaimNoChange(t *testing.T) {
 	}
 }
 
-// LT-KEYWINS: a call that passes its launch's own token acts with it, though
-// another launch of the service staged its token over it.
+// LT-KEYWINS: a call that passes a token acts with it, though one is staged.
 // witness: internal/tools/launch_stage.go | 	if explicit != "" { → 	if explicit == "" {
 func TestLaunchStage_LTKeywins_ThePassedTokenActs(t *testing.T) {
 	// non-parallel: captureAdminFactory mutates the package-global factory.

@@ -757,14 +757,14 @@ func TestExecuteLaunchMutation_StagedRetry_AdminFactoryRejectsStagedToken(t *tes
 	// Prior attempt: minted + staged the token, then failed later (e.g.
 	// a create failure) — status=failed, no TargetProjectID (the
 	// existing "safe to retry" resume branch), token still staged.
+	launchID := generateLaunchID("source-project-id", "myapp-prod")
 	svc, err := ops.LookupService(context.Background(), sourceClient, "source-project-id", "app")
 	if err != nil {
 		t.Fatalf("lookup app service: %v", err)
 	}
-	if _, err := ops.EnvSetService(context.Background(), sourceClient, svc.ID, ops.LaunchTokenEnvKey, sentinelMintedToken, true); err != nil {
+	if _, err := ops.EnvSetService(context.Background(), sourceClient, svc.ID, ops.LaunchTokenKey(launchID), sentinelMintedToken, true); err != nil {
 		t.Fatalf("pre-stage token: %v", err)
 	}
-	launchID := generateLaunchID("source-project-id", "myapp-prod")
 	priorState := &launchState{
 		LaunchID:              launchID,
 		SourceProjectID:       "source-project-id",
@@ -1636,7 +1636,7 @@ func TestHandleLaunchReset_StagedSecretDeleteFails_PreservesState(t *testing.T) 
 // language leaks in.
 func TestLaunchTokenStageFailedMessage_EmptyMintedName_OriginalWording(t *testing.T) {
 	t.Parallel()
-	msg := launchTokenStageFailedMessage(errors.New("boom"), "appdev", "")
+	msg := launchTokenStageFailedMessage(errors.New("boom"), "appdev", "3f2a9c1e00000000", "")
 	for _, forbidden := range []string{"delegation", "regenerate", "one-time"} {
 		if strings.Contains(strings.ToLower(msg), forbidden) {
 			t.Errorf("existing-project/explicit-key staging message must carry NONE of the delegated narrative; found %q in %q", forbidden, msg)
@@ -1652,7 +1652,7 @@ func TestLaunchTokenStageFailedMessage_EmptyMintedName_OriginalWording(t *testin
 // directs to regenerate + re-call with launchKey.
 func TestLaunchTokenStageFailedMessage_MintedName_D7Narrative(t *testing.T) {
 	t.Parallel()
-	msg := launchTokenStageFailedMessage(errors.New("boom"), "appdev", "zcp-launch-myapp-prod")
+	msg := launchTokenStageFailedMessage(errors.New("boom"), "appdev", "3f2a9c1e00000000", "zcp-launch-myapp-prod")
 	if !strings.Contains(msg, "zcp-launch-myapp-prod") {
 		t.Errorf("D-7 narrative must name the minted token; got %q", msg)
 	}

@@ -19,7 +19,7 @@ import (
 // env keys, restart/stop/start a service, delete a botched service.
 // Every call resolves the launch-window token fresh (P-LP-1: never
 // persisted; client constructed + Closed per call): from the staged
-// ZCP_LAUNCH_TOKEN service secret on the source push service
+// token (ops.LaunchTokenKey) on the source push service
 // (single-token lifecycle T2 — the agent does NOT re-send the value),
 // with an explicit per-call launchKey accepted, which wins, for when the
 // staged secret is gone. The non-secret target identity
@@ -104,14 +104,14 @@ func handleLaunchProdOps(
 	if stageErr != nil {
 		return convertError(platform.NewPlatformError(
 			platform.ErrAPIError,
-			fmt.Sprintf("prod-ops could not READ the staged %s secret on %q: %v", ops.LaunchTokenEnvKey, state.tokenHost(), stageErr),
+			fmt.Sprintf("prod-ops could not READ the staged %s secret on %q: %v", ops.LaunchTokenKey(state.LaunchID), state.tokenHost(), stageErr),
 			"This is a read failure, not an absent token — check the source service is reachable (SSH/VPN), then re-call. Pass launchKey=<token> only if the staged secret is genuinely gone.",
 		), WithRecoveryStatus()), nil, nil
 	}
 	if launchKey == "" {
-		msg := fmt.Sprintf("prod-ops could not resolve the launch-window token: no launchKey was passed and the staged %s secret on %q is absent or hidden from zcp's key (the token is never persisted — it lives only inside each request)", ops.LaunchTokenEnvKey, state.tokenHost())
+		msg := fmt.Sprintf("prod-ops could not resolve the launch-window token: no launchKey was passed and the staged %s secret on %q is absent or hidden from zcp's key (the token is never persisted — it lives only inside each request)", ops.LaunchTokenKey(state.LaunchID), state.tokenHost())
 		if !state.WindowClosedAt.IsZero() {
-			msg = fmt.Sprintf("the launch window for %q was closed by action=\"confirm-production\" at %s — so prod-ops reads no staged %s secret for it", input.ProductionProjectName, state.WindowClosedAt.UTC().Format("2006-01-02T15:04:05Z"), ops.LaunchTokenEnvKey)
+			msg = fmt.Sprintf("the launch window for %q was closed by action=\"confirm-production\" at %s — so prod-ops reads no staged token for it", input.ProductionProjectName, state.WindowClosedAt.UTC().Format("2006-01-02T15:04:05Z"))
 		}
 		return convertError(platform.NewPlatformError(
 			platform.ErrPrerequisiteMissing,
@@ -272,7 +272,7 @@ func prodOpsStatus(ctx context.Context, admin platform.ProjectAdminClient, state
 func prodOpsDoneBoundary(state *launchState, family topology.BuildIntegration) map[string]any {
 	pending := pendingPipelineConfigurations(state) && family != topology.BuildIntegrationActions
 	done := state.Status == topology.LaunchStatusLaunched && !pending
-	next := "Bring-up still in progress — the launch window stays open (staged " + ops.LaunchTokenEnvKey + " secret) until the pipeline check passes or you explicitly skip it (skipPipelineSetup)."
+	next := "Bring-up still in progress — the launch window stays open (staged " + ops.LaunchTokenKey(state.LaunchID) + " secret) until the pipeline check passes or you explicitly skip it (skipPipelineSetup)."
 	switch {
 	case !state.WindowClosedAt.IsZero():
 		next = "The launch window was closed at " + state.WindowClosedAt.UTC().Format("2006-01-02T15:04:05Z") + " (confirm-production). A person manages production in the Zerops app."

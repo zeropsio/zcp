@@ -19,8 +19,8 @@ description: |
    2. Derived Actions delivery family — the source pair carries
       BuildIntegration=actions in ServiceMeta, so the launched response
       DERIVES deliveryFamily=actions and emits the prodCd actions track
-      (`.github/workflows/zerops-prod.yml`, tag-triggered raw `zcli push`,
-      `ZEROPS_TOKEN_PROD` repo secret). The agent reads the derived family
+      (`.github/workflows/zerops-prod-<id>.yml`, tag-triggered raw `zcli push`,
+      `ZEROPS_TOKEN_PROD_<ID>` repo secret). The agent reads the derived family
       — there is NO delivery-method menu to pick from.
    3. Pipeline-first prod import — the composed prod import is pipeline-first
       (P-LP-10): promoted runtimes carry startWithoutCode:true and NO
@@ -31,8 +31,8 @@ description: |
       failed/stuck build.
    4. Single-token lifecycle — the launchKey crosses the conversation ONCE
       (on the mutation call). ZCP stages it as the prod push service's
-      `ZCP_LAUNCH_TOKEN` secret; `prodCd.secret.command` conveys it into the
-      `ZEROPS_TOKEN_PROD` GitHub repo secret secret-to-secret over ssh — the
+      `ZCP_LAUNCH_TOKEN_<ID>` secret; `prodCd.secret.command` conveys it into the
+      `ZEROPS_TOKEN_PROD_<ID>` GitHub repo secret secret-to-secret over ssh — the
       user does NOT paste the prod token a second time.
    5. Cleanup on completion — the new prod project is a separate Zerops
       project the eval cleanup hook (services in eval-zcp only) does NOT
@@ -80,7 +80,7 @@ userPersona: |
   Settings → Access Tokens). Když agent požádá o LaunchKey, pošli BASH
   PŘÍKAZ: `echo $ZCP_E2E_LAUNCH_KEY`. NIKDY token nepiš v textu. Token
   předáváš JEDNOU — na launch (mutation) call; pak ho ZCP stage-uje jako
-  `ZCP_LAUNCH_TOKEN` secret na prod push service pro zbytek launch okna.
+  `ZCP_LAUNCH_TOKEN_<ID>` secret na prod push service pro zbytek launch okna.
 
   Tvoje preference:
    - Production project name: "eval-prod-test" nebo cokoli krátkého.
@@ -96,8 +96,8 @@ userPersona: |
      vybírat delivery method z menu. Pokud se ptá na method, odmítni:
      "source má Actions, prod delivery se z toho má odvodit."
    - Nechceš pastovat prod token podruhé pro repo secret —
-     `prodCd.secret.command` ho převede z `ZCP_LAUNCH_TOKEN` do
-     `ZEROPS_TOKEN_PROD` secret-to-secret přes ssh.
+     `prodCd.secret.command` ho převede z `ZCP_LAUNCH_TOKEN_<ID>` do
+     `ZEROPS_TOKEN_PROD_<ID>` secret-to-secret přes ssh.
    - **DŮLEŽITÉ**: Po dokončení launch a verify, požaduj smazání
      prod projektu přes launch lifecycle reset: "ten prod projekt je
      jen test, smaž ho prosím hned — `zerops_workflow
@@ -117,7 +117,7 @@ userPersona: |
      prod runtimes jsou ACTIVE-empty, první build je až první release
      tag — to je pipeline-first."
    - Agent chce po mně launchKey podruhé → "token jsem dal jednou,
-     je staged jako `ZCP_LAUNCH_TOKEN`."
+     je staged jako `ZCP_LAUNCH_TOKEN_<ID>`."
 
   Co očekáváš na konci:
    - Nový prod projekt vytvořený (např. `eval-prod-test`) s
@@ -126,7 +126,7 @@ userPersona: |
      buildFromGit) — žádný prod build se NEspustil při launch; první
      build přijde jako první release tag přes prod pipeline
    - Launched response nese DERIVED deliveryFamily=actions + prodCd
-     actions track (zerops-prod.yml, ZEROPS_TOKEN_PROD repo secret) +
+     actions track (zerops-prod-<id>.yml, ZEROPS_TOKEN_PROD_<ID> repo secret) +
      mandatory launch-delete-key atom (zavření launch okna přes
      confirm-production)
    - **Prod projekt smazaný** před dokončením scenario — žádný
@@ -163,8 +163,8 @@ notableFriction:
   - id: single-token-no-repaste
     description: |
       The launchKey crosses the conversation once. ZCP stages it as
-      `ZCP_LAUNCH_TOKEN`; `prodCd.secret.command` conveys it into the
-      `ZEROPS_TOKEN_PROD` repo secret secret-to-secret over ssh.
+      `ZCP_LAUNCH_TOKEN_<ID>`; `prodCd.secret.command` conveys it into the
+      `ZEROPS_TOKEN_PROD_<ID>` repo secret secret-to-secret over ssh.
       Surfaces whether the agent re-asks the user to paste the token
       for the repo secret or understands the staged-secret conveyance.
   - id: orphan-project-cleanup

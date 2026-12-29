@@ -39,7 +39,7 @@ func branchClient(v1, v2 []platform.ServiceEnvVar) *platform.Mock {
 		service("stage-web", "webstage", "nodejs@22"), service("stage-hq", "hqstage", "nodejs@22"),
 		service("svc-db", "db", "postgresql@16"), service("svc-q", "queue", "swarm@1"), service("svc-zcp", "zcp", "zcp@1"),
 	}).WithProjectEnv([]platform.ProjectEnvVar{
-		{Key: "APP_KEY_SECRET", Content: "shared-key"}, {Key: "HIDDEN", Content: platform.MaskedEnvValue}, {Key: "ZCP_LAUNCH_TOKEN", Content: "launch"},
+		{Key: "APP_KEY_SECRET", Content: "shared-key"}, {Key: "HIDDEN", Content: platform.MaskedEnvValue}, {Key: "ZCP_LAUNCH_TOKEN", Content: "launch"}, {Key: "ZCP_LAUNCH_TOKEN_3F2A9C1E", Content: "launch"},
 	}).WithAppVersionUserData("v1", v1).WithAppVersionUserData("v2", v2)
 }
 
@@ -178,7 +178,7 @@ func TestLeaseEnv_BEUnread_AFailedReadIsSaidBesideTheCommand(t *testing.T) {
 // witness: internal/ops/lease_branch_env.go | strings.HasPrefix(serviceType, zcpTypePrefix) || →
 func TestLeaseBranchEnv_BERefuse_AReferenceNoCopyGetsSetsNothing(t *testing.T) {
 	t.Parallel()
-	for _, value := range []string{"${zcp_ZCP_API_KEY}", "${queue_API_TOKEN}", "${ZCP_API_KEY}", "${ZCP_LAUNCH_TOKEN}", "${hostname}", "${KEY}", "${db_later}", "${db_missing}"} {
+	for _, value := range []string{"${zcp_ZCP_API_KEY}", "${queue_API_TOKEN}", "${ZCP_API_KEY}", "${ZCP_LAUNCH_TOKEN}", "${ZCP_LAUNCH_TOKEN_3F2A9C1E}", "${hostname}", "${KEY}", "${db_later}", "${db_missing}"} {
 		t.Run(value, func(t *testing.T) {
 			t.Parallel()
 			r := branchReach(t, branchClient(nil, nil), branchYAML("KEY: "+value), "")

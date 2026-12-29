@@ -171,7 +171,7 @@ func (r branchResolver) ref(ref topology.EnvRef) (value, why string) {
 	at := r.scope.classify("", ref, r.project)
 	switch at.Kind {
 	case EnvRefShared:
-		if credentialValueKeys[ref.Name] || strings.HasPrefix(ref.Name, "ZCP_") {
+		if isZcpCredential(ref.Name) || strings.HasPrefix(ref.Name, "ZCP_") {
 			return "", fmt.Sprintf("it reads %s, which no copy gets", name)
 		}
 		if held, ok := r.shared[ref.Name]; ok && len(topology.FindEnvRefs(held)) == 0 {

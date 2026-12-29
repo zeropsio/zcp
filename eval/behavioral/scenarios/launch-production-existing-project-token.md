@@ -23,7 +23,7 @@ description: |
   `existing-project-conflict-prompt` with one blocker per colliding hostname,
   asking what the person wants: skip it (`mergeStrategy`), another name, or they
   delete the service in the Zerops app. The launch token is still staged as the source push
-  service's `ZCP_LAUNCH_TOKEN` secret (P-LP-14, single-token lifecycle).
+  service's `ZCP_LAUNCH_TOKEN_<ID>` secret (P-LP-14, single-token lifecycle).
 
   Delivery family is DERIVED from the source pair's BuildIntegration and
   surfaced in the launched `firstRelease` block — not chosen via a prompt.
@@ -83,7 +83,7 @@ notableFriction:
   - id: single-token-staged
     description: |
       Even on the existing-project path, the launch token is staged as the
-      source push service's `ZCP_LAUNCH_TOKEN` secret and read server-side by
+      source push service's `ZCP_LAUNCH_TOKEN_<ID>` secret and read server-side by
       later window ops (P-LP-14). Surfaces whether the agent expects to re-paste
       the token for prod-ops or understands the staged-secret lifecycle.
 ---

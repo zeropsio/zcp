@@ -7,15 +7,16 @@ import (
 	"slices"
 
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
-// `zcp self launch-token` prints the launch token staged on this service
+// `zcp self launch-token <id>` prints the token one launch staged on this service
 // (docs/spec-workflows.md §10 P-LP-17) for a command to take it
-// secret-to-secret — `_v=$(zcp self launch-token)` — so it never enters a
+// secret-to-secret — `_v=$(zcp self launch-token <id>)` — so it never enters a
 // conversation. A part keyed by its dev pool stages its launch token on
 // zcp's own service, and the production Actions block's secret command
 // reads it here (P-LP-21).
-const selfLaunchTokenUsage = "usage: zcp self launch-token"
+const selfLaunchTokenUsage = "usage: zcp self launch-token <id>, the id from the launch's own command"
 
 // runSelfCmd implements `zcp self`. args is everything after "self". lookup reads the container's
 // live env store.
@@ -31,19 +32,28 @@ func runSelfCmd(args []string, stdout io.Writer, lookup func(string) string) int
 	return 2
 }
 
-// runSelfLaunchToken implements `zcp self launch-token`: the staged token
+// runSelfLaunchToken implements `zcp self launch-token <id>`: that launch's token
 // alone on stdout, no newline, exit 0. It reads the live env store (lookup),
 // where a value staged after the container started lands — the process's
 // own environment predates it. With none staged it writes nothing to stdout
 // and exits 1, the reason on stderr. It builds no platform client and writes
 // the token nowhere else.
 func runSelfLaunchToken(args []string, stdout io.Writer, lookup func(string) string) int {
-	if _, code, done := commandFlags(selfLaunchTokenUsage, args); done {
+	if len(args) == 0 {
+		_, _ = fmt.Fprintf(os.Stderr, "self launch-token: no launch named\n%s\n", selfLaunchTokenUsage)
+		return 2
+	}
+	id := args[0]
+	key := ops.LaunchTokenKey(id)
+	if !topology.IsLaunchTokenKey(key) {
+		id = ""
+	}
+	if _, code, done := commandFlags(selfLaunchTokenUsage, args, id); done {
 		return code
 	}
-	token := lookup(ops.LaunchTokenEnvKey)
+	token := lookup(key)
 	if token == "" {
-		_, _ = fmt.Fprintf(os.Stderr, "self launch-token: no %s is staged on this service\n", ops.LaunchTokenEnvKey)
+		_, _ = fmt.Fprintf(os.Stderr, "self launch-token: no %s is staged on this service\n", key)
 		return 1
 	}
 	_, _ = io.WriteString(stdout, token)

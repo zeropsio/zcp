@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // The env step of workflow="pool-migrate" (docs/spec-workflows.md §13 PM-4)
@@ -188,9 +189,8 @@ var poolEnvKeyRe = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 // zcpOwnedEnvKeys are the credentials zcp keeps that the env step never
 // copies; GIT_TOKEN has its own rule.
 var zcpOwnedEnvKeys = map[string]bool{
-	"ZCP_API_KEY":     true,
-	LaunchTokenEnvKey: true,
-	GiteaTokenEnvKey:  true,
+	"ZCP_API_KEY":    true,
+	GiteaTokenEnvKey: true,
 }
 
 // poolEnvNeverCopied names why key never reaches the pool, "" when it may.
@@ -204,7 +204,7 @@ func poolEnvNeverCopied(key string) string {
 		return PoolEnvReasonPoolEnvIsolation
 	case key == GitTokenEnvKey:
 		return ""
-	case zcpOwnedEnvKeys[key] || IsVaultHidden(key):
+	case zcpOwnedEnvKeys[key] || topology.IsLaunchTokenKey(key) || IsVaultHidden(key):
 		return PoolEnvReasonZcpOwned
 	case !poolEnvKeyRe.MatchString(key) || strings.HasPrefix(strings.ToUpper(key), platformKeyPrefix) || platformRuntimeKeys[key]:
 		return PoolEnvReasonPlatform

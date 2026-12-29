@@ -31,6 +31,7 @@ func TestProdCDActionsBlock(t *testing.T) {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
 	state := &launchState{
+		LaunchID:              "3f2a9c1e00000000",
 		TargetServiceHostname: "weather",
 		TargetProjectID:       "prod-1",
 		ImportedServices: []importedServiceEntry{
@@ -70,7 +71,7 @@ func TestProdCDActionsBlock(t *testing.T) {
 	if strings.Contains(cmd, "<paste") {
 		t.Errorf("secret command must not carry a paste placeholder (transcript leak): %s", cmd)
 	}
-	if !strings.Contains(cmd, `'printf %s "$ZCP_LAUNCH_TOKEN"'`) {
+	if !strings.Contains(cmd, `'printf %s "$ZCP_LAUNCH_TOKEN_3F2A9C1E"'`) {
 		t.Errorf("secret command must read the staged ZCP_LAUNCH_TOKEN secret over ssh: %s", cmd)
 	}
 	src, _ := secret["source"].(string)
@@ -118,6 +119,7 @@ func TestProdCDActionsBlock_SecretCmd_HasEmptyTokenGuard(t *testing.T) {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
 	state := &launchState{
+		LaunchID:              "3f2a9c1e00000000",
 		TargetServiceHostname: "weather",
 		TargetProjectID:       "prod-1",
 		ImportedServices:      []importedServiceEntry{{ID: "prod-svc-9", Name: "weather"}},
@@ -135,7 +137,7 @@ func TestProdCDActionsBlock_SecretCmd_HasEmptyTokenGuard(t *testing.T) {
 		t.Errorf("secret command must echo a clear empty-token marker, not silently fall through: %s", cmd)
 	}
 	// Still secret-to-secret (value read over ssh, never a paste placeholder).
-	if !strings.Contains(cmd, `'printf %s "$ZCP_LAUNCH_TOKEN"'`) {
+	if !strings.Contains(cmd, `'printf %s "$ZCP_LAUNCH_TOKEN_3F2A9C1E"'`) {
 		t.Errorf("secret command must still read the staged ZCP_LAUNCH_TOKEN over ssh: %s", cmd)
 	}
 }

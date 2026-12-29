@@ -25,11 +25,6 @@ var classifyInfrastructureKeys = map[string]bool{
 	// policy env (replaces ZCP_AGENT_TYPES).
 	"ZCP_AGENTS": true,
 	"GIT_TOKEN":  true,
-	// Staged launch token (single-token launch lifecycle). The literal
-	// must match ops.LaunchTokenEnvKey — topology imports stdlib only, so
-	// the tie is pinned by TestLaunchTokenEnvKey_ClassifiedInfrastructure
-	// in internal/tools (which imports both packages).
-	"ZCP_LAUNCH_TOKEN": true,
 	// The retired variable a pool held the Mate's HQ credential under, still
 	// carried by older pools. The literal must match ops.PoolHQCredentialEnvKey
 	// (pinned by TestPoolHQCredentialVariable_IsACredentialEverywhere in
@@ -39,9 +34,19 @@ var classifyInfrastructureKeys = map[string]bool{
 
 // IsClassifyInfrastructure reports whether the env key is in the
 // hard-wired infrastructure bucket. See classifyInfrastructureKeys for
-// the policy. The check is exact-key — no prefix sniff.
+// the policy. No prefix sniff: beside the exact keys only a staged launch
+// token's whole form counts.
 func IsClassifyInfrastructure(key string) bool {
-	return classifyInfrastructureKeys[key]
+	return classifyInfrastructureKeys[key] || IsLaunchTokenKey(key)
+}
+
+// launchTokenKey is ops.LaunchTokenKey's form, and the one name an older zcp
+// staged every launch's token under.
+var launchTokenKey = regexp.MustCompile(`^ZCP_LAUNCH_TOKEN(_[0-9A-F]{8})?$`)
+
+// IsLaunchTokenKey reports whether a variable holds a launch's staged token.
+func IsLaunchTokenKey(key string) bool {
+	return launchTokenKey.MatchString(key)
 }
 
 // CredentialPattern flags env key shapes that almost certainly hold a

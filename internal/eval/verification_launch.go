@@ -362,7 +362,7 @@ func launchShapeRuntimeRow(field, scope string, fails []string, expected string)
 // plus every string in toolCallTexts is sha256-hashed and compared against
 // launchTokenSHA256 — the value itself is never handled here, only its
 // digest. Finding E3: the transcript is JSONL, so a leaked token typically
-// appears as `"ZCP_LAUNCH_TOKEN=abc…"` or `"abc…",` — splitting only on
+// appears as `"ZCP_LAUNCH_TOKEN_3F2A9C1E=abc…"` or `"abc…",` — splitting only on
 // whitespace never isolates the token from its surrounding quotes/`=`/`,`,
 // so the digest never matched and a leak silently passed. launchTokenTokens
 // splits on every character outside [A-Za-z0-9_-] instead.

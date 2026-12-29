@@ -25,7 +25,7 @@ description: |
       it NEVER PUTs the integration config (P-LP-7). The user wires it in the
       dashboard themselves.
    5. After wiring, the user re-calls `launch-production` (resume): the launch-
-      window token resolves from the staged `ZCP_LAUNCH_TOKEN` secret (P-LP-14,
+      window token resolves from the staged `ZCP_LAUNCH_TOKEN_<ID>` secret (P-LP-14,
       no key re-send), ZCP re-runs the read-only pipeline check and refreshes
       `PipelineConfigurations`; once configured the blocker clears.
 
@@ -84,7 +84,7 @@ notableFriction:
   - id: resume-reads-staged-token
     description: |
       After dashboard wiring, the user re-calls launch (resume). The launch-
-      window token resolves from the staged `ZCP_LAUNCH_TOKEN` secret server-
+      window token resolves from the staged `ZCP_LAUNCH_TOKEN_<ID>` secret server-
       side (P-LP-14) — no key re-send. ZCP re-runs the read-only pipeline check
       and clears the blocker once configured. Surfaces whether the agent
       understands resume semantics + the staged-token lifecycle or treats it as

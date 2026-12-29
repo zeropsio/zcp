@@ -182,12 +182,20 @@ const tokenAcquisitionDelegated = "delegated"
 // TokenAcquisition is always "delegated" (this helper is delegated-path-
 // only); mintedName is the REQUESTED token name when a standing token
 // exists or MAY exist (indeterminate mint, empty-token response,
-// admin-factory failure, staging failure) and "" when the typed 403
-// proved nothing was created (race-unavailable); staged names the
-// runtime and the service the token was staged on when staging was
-// ATTEMPTED (the env write may have committed before the error —
-// reset's staged-secret delete keys on it, a hostname-less state would
-// silently orphan the secret) and is zero on every pre-staging abort.
+// admin-factory failure) and "" when the typed 403 proved nothing was
+// created (race-unavailable). This attempt staged nothing; earlier, the record
+// it replaces, names where an attempt before it may have.
+func abortDelegatedMint(stateDir, launchID string, launch *ops.LaunchBundle, reason, mintedName string, earlier *launchState) {
+	var staged stagedToken
+	if earlier != nil && earlier.Status != topology.LaunchStatusReadyToLaunch {
+		staged = stagedToken{runtime: earlier.TargetServiceHostname, on: earlier.tokenHost()}
+	}
+	state := delegatedLaunchState(launchID, launch, mintedName, staged)
+	state.Status = topology.LaunchStatusFailed
+	state.LastError = reason
+	_ = writeLaunchState(stateDir, state)
+}
+
 // stagedToken is where an attempted staging put a launch token: the runtime
 // the launch promotes and the service the token was written to (they differ
 // for a part keyed by its dev pool, §10 P-LP-17).
@@ -196,25 +204,18 @@ type stagedToken struct {
 	on      string
 }
 
-func delegatedLaunchState(launchID string, launch *ops.LaunchBundle, mintedName string) *launchState {
+func delegatedLaunchState(launchID string, launch *ops.LaunchBundle, mintedName string, staged stagedToken) *launchState {
 	return &launchState{
-		LaunchID:          launchID,
-		SourceProjectID:   launch.SourceProjectID,
-		TargetProjectName: launch.TargetProjectName,
-		SourceSnapshot:    launch.Baseline(),
-		Status:            topology.LaunchStatusLaunching,
-		TokenAcquisition:  tokenAcquisitionDelegated,
-		MintedTokenName:   mintedName,
+		LaunchID:              launchID,
+		SourceProjectID:       launch.SourceProjectID,
+		TargetProjectName:     launch.TargetProjectName,
+		TargetServiceHostname: staged.runtime,
+		TokenStagedOn:         tokenStagedOnField(staged.runtime, staged.on),
+		SourceSnapshot:        launch.Baseline(),
+		Status:                topology.LaunchStatusLaunching,
+		TokenAcquisition:      tokenAcquisitionDelegated,
+		MintedTokenName:       mintedName,
 	}
-}
-
-func abortDelegatedMint(stateDir, launchID string, launch *ops.LaunchBundle, reason, mintedName string, staged stagedToken) {
-	state := delegatedLaunchState(launchID, launch, mintedName)
-	state.Status = topology.LaunchStatusFailed
-	state.TargetServiceHostname = staged.runtime
-	state.TokenStagedOn = tokenStagedOnField(staged.runtime, staged.on)
-	state.LastError = reason
-	_ = writeLaunchState(stateDir, state)
 }
 
 // resolveDelegatedLaunchToken runs the §4.4 acquisition sequence for the
@@ -263,8 +264,9 @@ func resolveDelegatedLaunchToken(
 	// before failing later (create/poll/pipeline). Resolving the staged
 	// value first means a retry costs ZERO delegation list/mint calls
 	// — the delegation was already spent by the earlier attempt.
-	stageProbe := &launchState{TargetServiceHostname: launchRuntimeHost(primaryRuntime), TokenStagedOn: launchTokenHost(primaryRuntime, rt)}
-	staged, stageErr := launchKeyFromStage(ctx, client, sourceProjectID, stageProbe)
+	// Only the launch's own token: a project created with another launch's
+	// would be reached by that launch's delivery.
+	staged, stageErr := readStagedToken(ctx, client, sourceProjectID, launchTokenHost(primaryRuntime, rt), ops.LaunchTokenKey(launchID))
 	if stageErr != nil {
 		auditReject("delegated retry: read staged token: " + stageErr.Error())
 		return "", "", launchFailedResponse(corpus, topology.BlockerCategoryOther,
@@ -301,7 +303,10 @@ func resolveDelegatedLaunchToken(
 	// also carries the forensic trail (acquisition + requested name)
 	// forward if the process dies between minting and the later full
 	// state write in executeLaunchMutation.
-	preMint := delegatedLaunchState(launchID, launchBundle, mintedName)
+	// It names where the token goes, so a reset finds one that a call staged
+	// before it died.
+	preMint := delegatedLaunchState(launchID, launchBundle, mintedName,
+		stagedToken{runtime: launchRuntimeHost(primaryRuntime), on: launchTokenHost(primaryRuntime, rt)})
 	if err := writeLaunchState(stateDir, preMint); err != nil {
 		auditReject("write pre-mint launch state: " + err.Error())
 		return "", "", launchFailedResponse(corpus, topology.BlockerCategoryOther,
@@ -318,7 +323,7 @@ func resolveDelegatedLaunchToken(
 			// landed. Nothing was created by THIS call — unblock
 			// retries and fall back to the manual path (D-6).
 			abortDelegatedMint(stateDir, launchID, launchBundle,
-				"delegated mint: no usable delegation (race)", "", stagedToken{})
+				"delegated mint: no usable delegation (race)", "", existing)
 			auditReject("delegated mint: no usable delegation (race)")
 			sourceCtx := gatherLaunchSourceContext(ctx, client, sourceProjectID, stateDir, rt)
 			return "", "", delegationUnavailableResponse(corpus, input, sourceEnvs, sourceCtx, launchBundle, bundleInputs, resolved, stateDir, false)
@@ -327,13 +332,13 @@ func resolveDelegatedLaunchToken(
 		// response — stderr only.
 		fmt.Fprintf(os.Stderr, "zcp: delegated mint indeterminate error (requested name %q): %v\n", mintedName, mintErr)
 		abortDelegatedMint(stateDir, launchID, launchBundle,
-			"delegated mint: indeterminate error", mintedName, stagedToken{})
+			"delegated mint: indeterminate error", mintedName, existing)
 		auditReject("delegated mint: indeterminate error")
 		return "", "", delegationMintIndeterminateResponse(corpus, mintedName)
 	}
 	if minted.Token == "" {
 		abortDelegatedMint(stateDir, launchID, launchBundle,
-			"delegated mint returned an empty token", mintedName, stagedToken{})
+			"delegated mint returned an empty token", mintedName, existing)
 		auditReject("delegated mint returned an empty token")
 		return "", "", launchFailedResponse(corpus, topology.BlockerCategoryAuth, "delegation-consumed",
 			delegationConsumedNarrative(mintedName, "the platform returned an empty token value"))

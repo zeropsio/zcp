@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -154,12 +155,15 @@ func blockerIDsContain(resp launchResp, fragment string) bool {
 	return false
 }
 
-// readStagedTokenSSH reads $ZEROPS_TOKEN_PROD on the push service over a
+// stagedKeyInCommand is the name one launch stages its token under.
+var stagedKeyInCommand = regexp.MustCompile(`ZCP_LAUNCH_TOKEN_[0-9A-F]{8}`)
+
+// readStagedTokenSSH reads the launch's staged token on the push service over a
 // fresh ssh session — the same read the prodCD conveyance command uses.
 // Retries across the zembed env-propagation window (~5-10s).
-func readStagedTokenSSH(t *testing.T, hostname string, deadline time.Duration) string {
+func readStagedTokenSSH(t *testing.T, hostname, key string, deadline time.Duration) string {
 	t.Helper()
-	cmd := fmt.Sprintf(`printf %%s "$%s"`, ops.LaunchTokenEnvKey)
+	cmd := fmt.Sprintf(`printf %%s "$%s"`, key)
 	var last string
 	until := time.Now().Add(deadline)
 	for {
@@ -180,7 +184,7 @@ func readStagedTokenSSH(t *testing.T, hostname string, deadline time.Duration) s
 // readStagedTokenAPI reads the staged secret through the platform API —
 // the launchKeyFromStage mechanism the launch-window operations use. A key
 // without sudo gets its row Masked; nil is no row.
-func readStagedTokenAPI(t *testing.T, h *e2eHarness, hostname string) *platform.ServiceEnvVar {
+func readStagedTokenAPI(t *testing.T, h *e2eHarness, hostname, key string) *platform.ServiceEnvVar {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -193,7 +197,7 @@ func readStagedTokenAPI(t *testing.T, h *e2eHarness, hostname string) *platform.
 		t.Fatalf("read %s envs: %v", hostname, err)
 	}
 	for _, e := range envs {
-		if e.Key == ops.LaunchTokenEnvKey {
+		if e.Key == key {
 			return &e
 		}
 	}
@@ -495,25 +499,27 @@ func TestE2E_LaunchSingleTokenLifecycle(t *testing.T) {
 	if resp.FirstRelease == nil {
 		t.Error("launched response missing the firstRelease block")
 	}
+	stagedKey := ""
 	if resp.ProdCD == nil {
 		t.Error("launched response missing the prodCd actions block")
 	} else if secret, ok := resp.ProdCD["secret"].(map[string]any); ok {
 		cmd, _ := secret["command"].(string)
-		if !strings.Contains(cmd, ops.LaunchTokenEnvKey) || strings.Contains(cmd, "<paste") {
+		stagedKey = stagedKeyInCommand.FindString(cmd)
+		if stagedKey == "" || strings.Contains(cmd, "<paste") {
 			t.Errorf("prodCd secret.command must read the staged secret, never paste: %s", cmd)
 		}
 	}
 
 	// --- T1 staging proof: both read paths see the staged value ----------
-	logf("staged %s visible over fresh ssh (conveyance path)", ops.LaunchTokenEnvKey)
-	if got := readStagedTokenSSH(t, hostname, 60*time.Second); got != env.LaunchKey {
+	logf("staged %s visible over fresh ssh (conveyance path)", stagedKey)
+	if got := readStagedTokenSSH(t, hostname, stagedKey, 60*time.Second); got != env.LaunchKey {
 		t.Errorf("ssh staged read: got %q-shaped value (len %d), want the launch token (len %d)",
 			maskSecrets(got, env), len(got), len(env.LaunchKey))
 	}
-	logf("staged %s visible through the platform API (launchKeyFromStage path)", ops.LaunchTokenEnvKey)
-	staged := readStagedTokenAPI(t, hCont, hostname)
+	logf("staged %s visible through the platform API (launchKeyFromStage path)", stagedKey)
+	staged := readStagedTokenAPI(t, hCont, hostname, stagedKey)
 	if staged == nil {
-		t.Fatalf("the platform API lists no %s", ops.LaunchTokenEnvKey)
+		t.Fatalf("the platform API lists no %s", stagedKey)
 	}
 	if !staged.Masked && staged.Content != env.LaunchKey {
 		t.Errorf("API staged read mismatch (len %d vs %d)", len(staged.Content), len(env.LaunchKey))
@@ -557,7 +563,7 @@ func TestE2E_LaunchSingleTokenLifecycle(t *testing.T) {
 	if !strings.Contains(promptText, "confirm-required") {
 		t.Fatalf("expected confirm-required prompt: %s", maskSecrets(promptText, env))
 	}
-	if got := readStagedTokenAPI(t, hCont, hostname); got == nil {
+	if got := readStagedTokenAPI(t, hCont, hostname, stagedKey); got == nil {
 		t.Fatal("unacked confirm must not delete the staged secret")
 	}
 
@@ -577,7 +583,7 @@ func TestE2E_LaunchSingleTokenLifecycle(t *testing.T) {
 	}
 
 	logf("staged secret physically gone (API + ssh)")
-	if got := readStagedTokenAPI(t, hCont, hostname); got != nil {
+	if got := readStagedTokenAPI(t, hCont, hostname, stagedKey); got != nil {
 		t.Errorf("staged secret survived the close (masked %t)", got.Masked)
 	}
 

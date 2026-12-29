@@ -28,6 +28,7 @@ func TestServiceUserEnvsToBundleSecrets_DropsInfrastructure(t *testing.T) {
 		{ID: "3", Key: "APP_KEY", Content: "laravel-app-key"},
 		{ID: "4", Key: "DATABASE_POOL", Content: "10"},
 		{ID: "5", Key: "ZCP_LAUNCH_TOKEN", Content: "staged-launch-token"},
+		{ID: "6", Key: "ZCP_LAUNCH_TOKEN_3F2A9C1E", Content: "staged-launch-token"},
 	}
 
 	out := serviceUserEnvsToBundleSecrets(in)
@@ -42,8 +43,10 @@ func TestServiceUserEnvsToBundleSecrets_DropsInfrastructure(t *testing.T) {
 	if _, leaked := got["ZCP_API_KEY"]; leaked {
 		t.Error("ZCP_API_KEY leaked into the bundle's service vault — infrastructure keys must be filtered")
 	}
-	if _, leaked := got["ZCP_LAUNCH_TOKEN"]; leaked {
-		t.Error("ZCP_LAUNCH_TOKEN (staged launch token) leaked into the bundle's service vault — infrastructure keys must be filtered")
+	for _, key := range []string{"ZCP_LAUNCH_TOKEN", "ZCP_LAUNCH_TOKEN_3F2A9C1E"} {
+		if _, leaked := got[key]; leaked {
+			t.Errorf("%s (staged launch token) leaked into the bundle's service vault — infrastructure keys must be filtered", key)
+		}
 	}
 	// GAP0-1 regression: genuine app secrets + plain config still carry.
 	if got["APP_KEY"] != "laravel-app-key" {

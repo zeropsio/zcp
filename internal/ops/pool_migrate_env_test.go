@@ -240,15 +240,16 @@ func TestPoolMigrateEnv_ReservedAndZcpOwnedKeysNeverWritten(t *testing.T) {
 	t.Parallel()
 	f := newEnvFixture(t)
 	reserved := map[string]string{
-		"API_TOKEN":        PoolEnvReasonPoolCredential,
-		"ADMIN_TOKEN":      PoolEnvReasonPoolCredential,
-		"sshIsolation":     PoolEnvReasonPoolSSHIsolation,
-		"envIsolation":     PoolEnvReasonPoolEnvIsolation,
-		"ZCP_API_KEY":      PoolEnvReasonZcpOwned,
-		"ZCP_LAUNCH_TOKEN": PoolEnvReasonZcpOwned,
-		"GITEA_TOKEN":      PoolEnvReasonZcpOwned,
-		"ZCP_AGENT_FLAG":   PoolEnvReasonZcpOwned,
-		"MATE_SETTING":     PoolEnvReasonZcpOwned,
+		"API_TOKEN":                 PoolEnvReasonPoolCredential,
+		"ADMIN_TOKEN":               PoolEnvReasonPoolCredential,
+		"sshIsolation":              PoolEnvReasonPoolSSHIsolation,
+		"envIsolation":              PoolEnvReasonPoolEnvIsolation,
+		"ZCP_API_KEY":               PoolEnvReasonZcpOwned,
+		"ZCP_LAUNCH_TOKEN":          PoolEnvReasonZcpOwned,
+		"ZCP_LAUNCH_TOKEN_3F2A9C1E": PoolEnvReasonZcpOwned,
+		"GITEA_TOKEN":               PoolEnvReasonZcpOwned,
+		"ZCP_AGENT_FLAG":            PoolEnvReasonZcpOwned,
+		"MATE_SETTING":              PoolEnvReasonZcpOwned,
 	}
 	for key := range reserved {
 		f.dev = append(f.dev, envRow("d-"+key, key, "dev-"+key, true))
@@ -285,7 +286,7 @@ func TestPoolMigrateEnv_ReservedAndZcpOwnedKeysNeverWritten(t *testing.T) {
 	if n := f.mock.CallCount("DeleteUserData"); n != 0 {
 		t.Errorf("DeleteUserData called %d times on a fresh pool", n)
 	}
-	for _, key := range []string{"ZCP_API_KEY", "ZCP_LAUNCH_TOKEN", "GITEA_TOKEN", "ZCP_AGENT_FLAG", "MATE_SETTING"} {
+	for _, key := range []string{"ZCP_API_KEY", "ZCP_LAUNCH_TOKEN", "ZCP_LAUNCH_TOKEN_3F2A9C1E", "GITEA_TOKEN", "ZCP_AGENT_FLAG", "MATE_SETTING"} {
 		if _, has := rows[key]; has {
 			t.Errorf("zcp-owned %s reached the pool", key)
 		}

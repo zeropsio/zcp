@@ -62,8 +62,8 @@ type launchState struct {
 	// check. Zero when no check has been run yet.
 	PipelineCheckedAt time.Time `json:"pipelineCheckedAt,omitzero"`
 	// WindowClosedAt records when action="confirm-production" closed the
-	// launch window: from then on the launch reads no staged token, which may
-	// stay for another launch of the service. Zero while the window is open.
+	// launch window: from then on the launch reads no staged token, not even one
+	// an older zcp left for another launch. Zero while the window is open.
 	WindowClosedAt time.Time `json:"windowClosedAt,omitzero"`
 	// Warnings carries non-fatal launch-time advisories from bundle
 	// composition (e.g. an unreferenced promoted managed dep, compose
@@ -96,8 +96,8 @@ type launchState struct {
 	// out: a launch whose call ended with it set may have created its
 	// production project, even where the project search does not show it yet.
 	CreateSent bool `json:"createSent,omitempty"`
-	// ProdPipeline names the launch's workflow file and repo secret. Nil in a
-	// record of an older zcp: read it through prodPipelineOf.
+	// ProdPipeline is the workflow file and repo secret the launch was told. An
+	// older zcp recorded none, or others: read it through deliveryKnown.
 	ProdPipeline *prodPipeline `json:"prodPipeline,omitempty"`
 }
 

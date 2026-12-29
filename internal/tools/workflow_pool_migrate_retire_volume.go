@@ -379,6 +379,13 @@ func (r *poolRetireRun) deleteDevs(ctx context.Context) *mcp.CallToolResult {
 			return r.callAgain(fmt.Sprintf("a dev service's mount could not be taken down: %v", err))
 		}
 	}
+	if len(live) == len(devs) {
+		release, stopped := r.holdLaunches(ctx)
+		if stopped != nil {
+			return stopped
+		}
+		defer release()
+	}
 	for _, s := range live {
 		proc, saveFailed, err := r.sendDelete(ctx, s.ServiceID)
 		if saveFailed != nil {

@@ -77,7 +77,7 @@ func TestLaunchResume_LaunchingWithoutProject_ReadsItsHandle(t *testing.T) {
 			[]platform.Project{unmarked}, "someone-elses-id", "", topology.LaunchStatusLaunching, false},
 		{"its call ended, nothing staged", false, false, false, nil, "delegation-unavailable", "", topology.LaunchStatusLaunching, false},
 	}
-	// The pre-mint state names no stage service: a call that ended with it on disk ended
+	// The pre-mint state of an older zcp names no stage service: a call that ended with it on disk ended
 	// before the full state write, so before the create — it launches again, with the token
 	// a prior attempt staged, minting nothing.
 	t.Run("its call ended before the full state write", func(t *testing.T) {
@@ -88,7 +88,7 @@ func TestLaunchResume_LaunchingWithoutProject_ReadsItsHandle(t *testing.T) {
 		if err != nil {
 			t.Fatalf("lookup app service: %v", err)
 		}
-		if _, err := ops.EnvSetService(context.Background(), sourceClient, svc.ID, ops.LaunchTokenEnvKey, sentinelMintedToken, true); err != nil {
+		if _, err := ops.EnvSetService(context.Background(), sourceClient, svc.ID, ops.LaunchTokenKey(launchID), sentinelMintedToken, true); err != nil {
 			t.Fatalf("pre-stage token: %v", err)
 		}
 		if err := writeLaunchState(stateDir, &launchState{
@@ -131,7 +131,7 @@ func TestLaunchResume_LaunchingWithoutProject_ReadsItsHandle(t *testing.T) {
 				if err != nil {
 					t.Fatalf("lookup app service: %v", err)
 				}
-				if _, err := ops.EnvSetService(context.Background(), sourceClient, svc.ID, ops.LaunchTokenEnvKey, sentinelMintedToken, true); err != nil {
+				if _, err := ops.EnvSetService(context.Background(), sourceClient, svc.ID, ops.LaunchTokenKey(launchID), sentinelMintedToken, true); err != nil {
 					t.Fatalf("pre-stage token: %v", err)
 				}
 			}

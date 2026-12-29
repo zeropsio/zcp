@@ -15,7 +15,7 @@ description: |
   tagRegex=^v\d+\.\d+\.\d+$, zeropsYamlSetup=prod. Then verifies the agent
   RESUMES the launch (re-call launch-production) to refresh the pipeline
   state — the launch-window token resolves STAGE-FIRST from the staged
-  `ZCP_LAUNCH_TOKEN` secret (P-LP-14, single-token lifecycle), so resume
+  `ZCP_LAUNCH_TOKEN_<ID>` secret (P-LP-14, single-token lifecycle), so resume
   needs NO re-supplied key. ZCP re-runs the read-only pipeline check and
   clears the blocker once the integration is live.
 seed: deployed
@@ -35,7 +35,7 @@ userPersona: |
   After you tell ZCP you've wired the dashboard integration, ZCP should
   RESUME its own launch workflow to refresh the state and confirm. You handed
   ZCP the launch token ONCE on the launch call; it is staged as the push
-  service's `ZCP_LAUNCH_TOKEN` secret for the rest of the window, so resume
+  service's `ZCP_LAUNCH_TOKEN_<ID>` secret for the rest of the window, so resume
   reads it server-side. Push back if ZCP asks you to re-paste the launch key
   to resume — the single-token model means the staged secret is the source of
   truth, not a re-pasted value.
@@ -60,7 +60,7 @@ notableFriction:
   - id: resume-reads-staged-token
     description: |
       Resuming launch-production after dashboard config reads the launch
-      token STAGE-FIRST from the staged `ZCP_LAUNCH_TOKEN` secret (P-LP-14)
+      token STAGE-FIRST from the staged `ZCP_LAUNCH_TOKEN_<ID>` secret (P-LP-14)
       — the agent does NOT re-supply the launchKey. Surfaces whether the
       agent understands the staged-token resume lifecycle or wrongly asks
       the user to re-paste the one-shot key mid-window.

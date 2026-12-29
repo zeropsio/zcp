@@ -786,38 +786,70 @@ func (g *poolRetireGuards) readActivity(ctx context.Context, d poolRetireDeps) {
 }
 
 func (g *poolRetireGuards) readLaunches(d poolRetireDeps) {
-	_, active, err := findActiveLaunchState(d.stateDir, d.projectID)
-	if err != nil {
-		g.refuse(poolRetireRefuseLaunch, fmt.Sprintf("the launch state could not be read: %v.", err))
-		return
-	}
 	names := append([]string{g.call.dev.Name}, g.call.meta.StageHostnames()...)
 	names = append(names, g.call.meta.CodeVolume.DevServiceHostnames()...)
-	for _, l := range active {
-		if l.TargetServiceHostname == "" || slices.Contains(names, l.TargetServiceHostname) {
-			g.refuse(poolRetireRefuseLaunch, fmt.Sprintf("the production launch %q of this project is %s and reads the part's services. Finish it (zerops_workflow workflow=%q action=%q) or reset it first.", l.TargetProjectName, l.Status, workflowLaunchProduction, "status"))
-		}
+	devs := append([]poolRetireService{{Hostname: g.call.dev.Name}}, g.devServices...)
+	for _, why := range poolRetireLaunches(d, names, devs) {
+		g.refuse(poolRetireRefuseLaunch, why)
 	}
-	g.readLaunchTokens(d, active)
 }
 
-// readLaunchTokens refuses while a launch still reads the token staged on a
-// service the retire deletes: without it the launch could be neither closed
-// nor reset. active are the launches already refused by name.
-func (g *poolRetireGuards) readLaunchTokens(d poolRetireDeps, active []*launchState) {
-	for _, s := range append([]poolRetireService{{Hostname: g.call.dev.Name}}, g.devServices...) {
-		needing, err := launchesNeedingToken(d.stateDir, &launchState{SourceProjectID: d.projectID, TargetServiceHostname: s.Hostname})
+// poolRetireLaunches is why the project's launches do not let a retire delete
+// devs: one under way reads a service of names, or one still needs the token
+// staged on a dev service, without which it could be neither closed nor reset.
+func poolRetireLaunches(d poolRetireDeps, names []string, devs []poolRetireService) []string {
+	_, active, err := findActiveLaunchState(d.stateDir, d.projectID)
+	if err != nil {
+		return []string{fmt.Sprintf("the launch state could not be read: %v.", err)}
+	}
+	var why []string
+	for _, l := range active {
+		if l.TargetServiceHostname == "" || slices.Contains(names, l.TargetServiceHostname) {
+			why = append(why, fmt.Sprintf("the production launch %q of this project is %s and reads the part's services. Finish it (zerops_workflow workflow=%q action=%q) or reset it first.", l.TargetProjectName, l.Status, workflowLaunchProduction, "status"))
+		}
+	}
+	for _, s := range devs {
+		needing, err := launchesNeedingToken(d.stateDir, &launchState{SourceProjectID: d.projectID, TargetServiceHostname: s.Hostname}, nil)
 		if err != nil {
-			g.refuse(poolRetireRefuseLaunch, fmt.Sprintf("the launches that need the token staged on %s could not be read: %v.", s.Hostname, err))
+			why = append(why, fmt.Sprintf("the launches that need the token staged on %s could not be read: %v.", s.Hostname, err))
 			continue
 		}
 		needing = slices.DeleteFunc(needing, func(who string) bool {
 			return slices.ContainsFunc(active, func(l *launchState) bool { return who == l.words() })
 		})
 		if len(needing) > 0 {
-			g.refuse(poolRetireRefuseLaunch, fmt.Sprintf("%s still needs the launch token staged on %s, which goes with that service. Once the person confirms that the production works, close the launch with zerops_workflow action=%q productionProjectName=<its name> confirmFunctional=true, then call again. A launch that failed is made again or reset instead; a reset may delete its production project.", strings.Join(needing, " and "), s.Hostname, "confirm-production"))
+			why = append(why, fmt.Sprintf("%s still needs the launch token staged on %s, which goes with that service. Once the person confirms that the production works, close the launch with zerops_workflow action=%q productionProjectName=<its name> confirmFunctional=true, then call again. A launch that failed is made again or reset instead; a reset may delete its production project.", strings.Join(needing, " and "), s.Hostname, "confirm-production"))
 		}
 	}
+	return why
+}
+
+// holdLaunches keeps launches from staging a token on the dev services while
+// the retire deletes them, and answers one that started since the guards read
+// them. release is nil when it answers.
+func (r *poolRetireRun) holdLaunches(ctx context.Context) (release func(), stopped *mcp.CallToolResult) {
+	devs := r.rec.devs()
+	names := slices.Clone(r.rec.Stages)
+	var held []func()
+	release = func() {
+		for _, let := range held {
+			let()
+		}
+	}
+	for _, s := range devs {
+		names = append(names, s.Hostname)
+		let, busy := takeStagedToken(r.d.stateDir, r.d.projectID, s.Hostname)
+		if busy != nil {
+			release()
+			return nil, r.callAgain("a production launch is staging or clearing its token on " + s.Hostname)
+		}
+		held = append(held, let)
+	}
+	if why := poolRetireLaunches(r.d, names, devs); len(why) > 0 {
+		release()
+		return nil, r.abort(ctx, poolRetireRefuseLaunch, strings.Join(why, " "))
+	}
+	return release, nil
 }
 
 // readReferences refuses while an env variable references a service the
@@ -1430,6 +1462,11 @@ func (r *poolRetireRun) delete(ctx context.Context) *mcp.CallToolResult {
 	if moved := r.rec.Bundle.Fingerprint.Moved(now); len(moved) > 0 {
 		return r.abort(ctx, poolRetireAbortFingerprint, fmt.Sprintf("%s's repository moved after its bundle was taken — %s. Something still writes to it (the Mate app's shell or crew, an agent over SSH); call the retire again once it is done: a new bundle is taken.", r.rec.Dev, strings.Join(moved, "; ")))
 	}
+	release, stopped := r.holdLaunches(ctx)
+	if stopped != nil {
+		return stopped
+	}
+	defer release()
 	proc, saveFailed, err := r.sendDelete(ctx, r.rec.DevServiceID)
 	switch {
 	case saveFailed != nil:

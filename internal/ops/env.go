@@ -66,9 +66,13 @@ func hasAPICode(err error, code string) bool {
 var credentialValueKeys = map[string]bool{
 	GitTokenEnvKey:         true,
 	"ZCP_API_KEY":          true,
-	LaunchTokenEnvKey:      true,
 	GiteaTokenEnvKey:       true,
 	PoolHQCredentialEnvKey: true,
+}
+
+// isZcpCredential reports whether key is one zcp keeps a credential under.
+func isZcpCredential(key string) bool {
+	return credentialValueKeys[key] || topology.IsLaunchTokenKey(key)
 }
 
 // managedCredentialFieldKeys are env-var KEYS whose VALUE is a generated
@@ -162,7 +166,7 @@ const SensitiveValueMask = "<redacted: sensitive>"
 // paths (ref resolution, shadow detection, the generate-dotenv .env file
 // render) pass the raw value untouched.
 func RedactEnvValue(key, value, serviceType string, sensitive bool) (string, bool) {
-	if credentialValueKeys[key] {
+	if isZcpCredential(key) {
 		return "<redacted: ZCP-managed credential>", true
 	}
 	if managedCredentialFieldKeys[key] && topology.IsManagedService(serviceType) {
@@ -205,23 +209,18 @@ const PoolHQCredentialEnvKey = "ZCP_HQ_GIT_TOKEN"
 // group recipe (hq_recipe_inputs.go), until no Mate carries it.
 const GiteaTokenEnvKey = "GITEA_TOKEN"
 
-// LaunchTokenEnvKey is the single owner of the staged launch-token env-var
-// name (single-token launch lifecycle). The launch-production mutation
-// stages the user's integration token (EnvSetService, sensitive=true) as a
-// SERVICE-scope secret on the source push service BEFORE the irreversible
-// project create; every later launch-window operation (prod-ops, pipeline
-// resume, reset, confirm-production) reads the token from that staged
-// secret instead of re-asking for the value, and the GitHub Actions
-// repo-secret conveyance reads it over ssh ($ZCP_LAUNCH_TOKEN) so the
-// value never re-enters the conversation. confirm-production DELETES the
-// env — closing the launch window physically. env_generate denylists it
-// from generated .env files; topology's classify-infrastructure allowlist
-// keeps it out of export/launch bundles. Every tell/check that names the
-// key must reference this constant so they cannot drift apart. The name
-// deliberately carries the ZCP_ prefix: the platform REJECTS custom envs
-// with a ZEROPS_ prefix ("Custom env variables with 'ZEROPS_' prefix are
-// forbidden", live-verified 2026-06-11); the GitHub repo secret keeps its
-// own independent name (ZEROPS_TOKEN_PROD).
+// LaunchTokenKey names the variable one launch stages its token under: a
+// SERVICE-scope secret on the source push service. Each launch has its own, so
+// starting, confirming or resetting one never touches another's. The launch
+// writes it before the project is created, every launch-window operation reads
+// it, the GitHub conveyance reads it over ssh, and the launch's end deletes it.
+// The ZCP_ prefix is needed: Zerops refuses a variable with a ZEROPS_ prefix.
+func LaunchTokenKey(launchID string) string {
+	return LaunchTokenEnvKey + "_" + strings.ToUpper(launchID[:min(8, len(launchID))])
+}
+
+// LaunchTokenEnvKey is the one name an older zcp staged every launch's token
+// under. Nothing writes it, and no reader can tell whose token it holds.
 const LaunchTokenEnvKey = "ZCP_LAUNCH_TOKEN"
 
 // EnvSetResult contains the result of an env set operation.

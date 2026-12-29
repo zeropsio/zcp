@@ -163,7 +163,7 @@ func (o overlayReads) leaseValues(ctx context.Context, lease LeaseTargetInfo) (l
 			}
 			switch {
 			case row.IsSystem() || row.Masked || strings.HasPrefix(row.Key, "ZCP_"):
-			case row.IsSensitive() || credentialValueKeys[row.Key] || poolCredentialKeys[row.Key]:
+			case row.IsSensitive() || isZcpCredential(row.Key) || poolCredentialKeys[row.Key]:
 				secrets[row.Key] = row.Content
 			default:
 				rows[row.Key] = row.Content

@@ -92,7 +92,6 @@ const previousDotenvValueMask = "<not shown: the existing .env value>"
 var platformInternalKeys = map[string]bool{
 	"ZCP_API_KEY":           true,
 	GitTokenEnvKey:          true,
-	LaunchTokenEnvKey:       true,
 	PoolHQCredentialEnvKey:  true,
 	"envIsolation":          true,
 	"sshIsolation":          true,

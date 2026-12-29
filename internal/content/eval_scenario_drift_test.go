@@ -116,10 +116,10 @@ func TestNoNeverShippedLaunchVocabInEvalScenarios(t *testing.T) {
 // fine (2026-06-16 consolidation audit, structural fix #1):
 //   - ZEROPS_TOKEN_STAGE — a phantom stage repo secret from the never-shipped
 //     inline cicd-method-prompt; the only shipped CI repo secret is
-//     ZEROPS_TOKEN_PROD (the staged service secret is ZCP_LAUNCH_TOKEN).
+//     ZEROPS_TOKEN_PROD_<ID> (the staged service secret is ZCP_LAUNCH_TOKEN_<ID>).
 //   - re-(call|supply|enter|paste) … same launchKey — trains the agent to
 //     re-send the one-shot launch token on resume; the SHIPPED resume reads
-//     it STAGE-FIRST from the staged ZCP_LAUNCH_TOKEN secret (P-LP-14), never
+//     it STAGE-FIRST from the staged ZCP_LAUNCH_TOKEN_<ID> secret (P-LP-14), never
 //     re-supplied.
 //   - closeMode: git-push / "git-push close-mode" — the legacy git-push
 //     close-mode value folds to `auto`; delivery is DERIVED from GitPushState,
@@ -130,9 +130,9 @@ var retiredMechanicsVocab = []struct {
 	pattern *regexp.Regexp
 	label   string
 }{
-	{regexp.MustCompile(`\bZEROPS_TOKEN_STAGE\b`), "ZEROPS_TOKEN_STAGE (retired — phantom stage repo secret from the never-shipped inline cicd-method-prompt; the shipped CI repo secret is ZEROPS_TOKEN_PROD, the staged service secret is ZCP_LAUNCH_TOKEN)"},
-	{regexp.MustCompile(`(?i)re-?(call|run|suppl(?:y|ies|ied)|enter|paste|send|use)[^.\n]{0,120}\bsame\b[^.\n]{0,40}launch[ -]?[kK]ey`), "re-supply same launchKey (retired — the one-shot launch token is NOT re-sent on resume; the shipped resume reads it STAGE-FIRST from the staged ZCP_LAUNCH_TOKEN secret, P-LP-14)"},
-	{regexp.MustCompile(`(?i)\bsame\b[^.\n]{0,40}launch[ -]?[kK]ey[^.\n]{0,120}\bre-?(call|run|use|send|paste|enter|suppl)`), "re-supply same launchKey (retired — the one-shot launch token is NOT re-sent on resume; the shipped resume reads it STAGE-FIRST from the staged ZCP_LAUNCH_TOKEN secret, P-LP-14)"},
+	{regexp.MustCompile(`\bZEROPS_TOKEN_STAGE\b`), "ZEROPS_TOKEN_STAGE (retired — phantom stage repo secret from the never-shipped inline cicd-method-prompt; the shipped CI repo secret is ZEROPS_TOKEN_PROD_<ID>, the staged service secret is ZCP_LAUNCH_TOKEN_<ID>)"},
+	{regexp.MustCompile(`(?i)re-?(call|run|suppl(?:y|ies|ied)|enter|paste|send|use)[^.\n]{0,120}\bsame\b[^.\n]{0,40}launch[ -]?[kK]ey`), "re-supply same launchKey (retired — the one-shot launch token is NOT re-sent on resume; the shipped resume reads it STAGE-FIRST from the staged ZCP_LAUNCH_TOKEN_<ID> secret, P-LP-14)"},
+	{regexp.MustCompile(`(?i)\bsame\b[^.\n]{0,40}launch[ -]?[kK]ey[^.\n]{0,120}\bre-?(call|run|use|send|paste|enter|suppl)`), "re-supply same launchKey (retired — the one-shot launch token is NOT re-sent on resume; the shipped resume reads it STAGE-FIRST from the staged ZCP_LAUNCH_TOKEN_<ID> secret, P-LP-14)"},
 	{regexp.MustCompile(`(?i)close[ -]?mode\s*[:=]\s*git-push`), "closeMode=git-push (retired — the legacy git-push close-mode value folds to `auto`; delivery is DERIVED from GitPushState, spec-workflows §4.3)"},
 	{regexp.MustCompile(`(?i)git-push close-?mode`), "\"git-push close-mode\" (retired — the legacy git-push close-mode value folds to `auto`; delivery is DERIVED from GitPushState, spec-workflows §4.3)"},
 	{regexp.MustCompile(`\.netrc\b`), ".netrc (retired — git-push auth is via the container git credential helper reading the GIT_TOKEN service secret, never a .netrc file)"},
@@ -208,7 +208,7 @@ func TestNoRetiredMechanicsVocabInEvalScenarios(t *testing.T) {
 		return
 	}
 	var msg strings.Builder
-	msg.WriteString("flow-eval scenario(s) reference a RETIRED mechanic — rewrite to the shipped behavior (single-token resume reads the staged ZCP_LAUNCH_TOKEN STAGE-FIRST; delivery is DERIVED from GitPushState; git-push auth is via the container credential helper, not .netrc; the CI repo secret is ZEROPS_TOKEN_PROD):\n")
+	msg.WriteString("flow-eval scenario(s) reference a RETIRED mechanic — rewrite to the shipped behavior (single-token resume reads the staged ZCP_LAUNCH_TOKEN_<ID> STAGE-FIRST; delivery is DERIVED from GitPushState; git-push auth is via the container credential helper, not .netrc; the CI repo secret is ZEROPS_TOKEN_PROD_<ID>):\n")
 	for _, v := range violations {
 		msg.WriteString("  " + v.file + ":" + itoa(v.line) + " — " + v.label + "\n      " + v.snippet + "\n")
 	}

@@ -82,7 +82,7 @@ func TestLaunchProduction_LSServiceValue_ChecksTheSourceReadForTheGivenProject(t
 	}
 }
 
-// witness: internal/tools/launch_delegation.go | SourceSnapshot:    launch.Baseline(), → SourceSnapshot:    ops.SourceSnapshot{},
+// witness: internal/tools/launch_delegation.go | SourceSnapshot:        launch.Baseline(), → SourceSnapshot:        ops.SourceSnapshot{},
 func TestLaunchProduction_LSFallback_ManualRetryKeepsTheReview(t *testing.T) {
 	// non-parallel: installMockAdminFactory changes package state.
 	for _, reviewed := range []bool{true, false} {

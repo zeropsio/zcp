@@ -13,7 +13,7 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
-// stagedTokenValue reads the staged launch-token secret back from the
+// stagedTokenValue reads whichever staged launch-token secret there is from the
 // mock platform client's faithful env store. Empty when not staged.
 func stagedTokenValue(t *testing.T, client platform.Client, serviceID string) string {
 	t.Helper()
@@ -22,7 +22,7 @@ func stagedTokenValue(t *testing.T, client platform.Client, serviceID string) st
 		t.Fatalf("GetServiceEnv(%s): %v", serviceID, err)
 	}
 	for _, e := range envs {
-		if e.Key == ops.LaunchTokenEnvKey {
+		if topology.IsLaunchTokenKey(e.Key) {
 			return e.Content
 		}
 	}
@@ -143,9 +143,13 @@ func TestExecuteLaunchMutation_StagesTokenBeforeCreate(t *testing.T) {
 		if mockAdmin.CapturedImportYAML != "" {
 			t.Error("CreateAndImportProject must NOT run when staging failed (abort before the irreversible create)")
 		}
-		// No project, no state: a retry with the same launchKey starts clean.
-		if _, readErr := readLaunchState(stateDir, generateLaunchID("source-project-id", "myapp-prod")); !errors.Is(readErr, ErrLaunchStateMissing) {
-			t.Errorf("stage failure must not persist launch state; read err = %v", readErr)
+		// The write may have been committed, so the record names where it went.
+		state, readErr := readLaunchState(stateDir, generateLaunchID("source-project-id", "myapp-prod"))
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		if state.Status != topology.LaunchStatusFailed || state.TargetProjectID != "" || state.CreateSent || state.tokenHost() != "app" {
+			t.Errorf("want a failed launch without a project whose token went to app: %+v", state)
 		}
 	})
 }
@@ -196,16 +200,16 @@ func TestStageLaunchToken_IsSensitive(t *testing.T) {
 	}
 	found := false
 	for _, e := range envs {
-		if e.Key != ops.LaunchTokenEnvKey {
+		if e.Key != ops.LaunchTokenKey(generateLaunchID("source-project-id", "myapp-prod")) {
 			continue
 		}
 		found = true
 		if !e.Sensitive {
-			t.Errorf("staged %s Sensitive = false, want true", ops.LaunchTokenEnvKey)
+			t.Errorf("staged %s Sensitive = false, want true", e.Key)
 		}
 	}
 	if !found {
-		t.Fatalf("%s was not staged on svc-app", ops.LaunchTokenEnvKey)
+		t.Fatal("the launch's own token was not staged on svc-app")
 	}
 }
 

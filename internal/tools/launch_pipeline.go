@@ -2,11 +2,14 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -247,16 +250,22 @@ func pipelineRuntimesForState(stateDir string, input WorkflowInput, state *launc
 	}}
 }
 
+// pending reports a runtime whose integration nobody configured or declined.
+// A failed lookup says neither, so the runtime stays pending and is read again.
+func (e pipelineConfigEntry) pending() bool {
+	return !e.Configured && e.SkipReason != pipelineSkipReasonOptedOut
+}
+
 // pendingPipelineConfigurations returns true when at least one runtime
-// in state.PipelineConfigurations is not configured AND not explicitly
-// skipped — i.e. the launched response should surface a blocker for it.
+// in state.PipelineConfigurations is pending — i.e. the launched response
+// should surface a blocker for it.
 //
 // Used to decide whether a resume call with a launchKey should re-run
 // executeLaunchPipelineCheck (to refresh state after the user has
 // configured via dashboard).
 func pendingPipelineConfigurations(state *launchState) bool {
 	for _, entry := range state.PipelineConfigurations {
-		if !entry.Configured && entry.SkipReason == "" {
+		if entry.pending() {
 			return true
 		}
 	}
@@ -282,10 +291,13 @@ func pipelineBlockers(state *launchState, family topology.BuildIntegration) []to
 	}
 	var out []topology.Blocker
 	for hostname, entry := range state.PipelineConfigurations {
-		if entry.Configured || entry.SkipReason != "" {
+		if !entry.pending() {
 			continue
 		}
 		msg := fmt.Sprintf("Runtime %q has no CD pipeline integration. Configure in Zerops dashboard.", hostname)
+		if entry.SkipReason != "" {
+			msg = fmt.Sprintf("Whether runtime %q has a CD pipeline integration could not be read (%s). Call the launch again to read it again, or look in the Zerops dashboard, before you configure one.", hostname, entry.SkipReason)
+		}
 		if entry.DeepLink != "" {
 			msg += " Deep-link: " + entry.DeepLink
 		}
@@ -305,4 +317,74 @@ func pipelineBlockers(state *launchState, family topology.BuildIntegration) []to
 		})
 	}
 	return out
+}
+
+// restageLaunchToken puts the token a call brings for a launched production
+// under the launch's own name, so the delivery can take it, once Zerops says it
+// reaches that production. Any other token is refused and changes nothing.
+func restageLaunchToken(ctx context.Context, client platform.Client, stateDir string, state *launchState, token, apiHost string) *mcp.CallToolResult {
+	host := state.tokenHost()
+	if host == "" {
+		return nil
+	}
+	service, err := tokenService(ctx, client, state.SourceProjectID, host)
+	staged := ""
+	if err == nil && service != "" {
+		staged, err = readStagedToken(ctx, client, state.SourceProjectID, host, ops.LaunchTokenKey(state.LaunchID))
+	}
+	if err != nil {
+		return convertError(platform.NewPlatformError(platform.ErrAPIError,
+			fmt.Sprintf("the token staged for %q could not be read: %v; nothing changed", state.TargetProjectName, err),
+			"Re-call once the source service can be read.",
+		), WithRecoveryStatus())
+	}
+	if service == "" || staged == token {
+		return nil
+	}
+	if err := reachesProduction(ctx, client, state, token, apiHost); err != nil {
+		return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
+			fmt.Sprintf("the token given for %q was not staged, because it could not be shown to reach production project %s: %v", state.TargetProjectName, state.TargetProjectID, err),
+			"Pass launchKey=<the token of this production project>. Ask the user for it, never invent one.",
+		), WithRecoveryStatus())
+	}
+	release, busy := takeStagedToken(stateDir, state.SourceProjectID, host)
+	if busy != nil {
+		return busy
+	}
+	defer release()
+	if err := stageLaunchToken(ctx, client, state.SourceProjectID, host, state.LaunchID, token); err != nil {
+		return convertError(platform.NewPlatformError(platform.ErrAPIError,
+			fmt.Sprintf("the token given for %q was not staged: %v", state.TargetProjectName, err),
+			"Fix the cause (service reachable? env write permitted?) and re-call with the same launchKey.",
+		), WithRecoveryStatus())
+	}
+	return nil
+}
+
+// reachesProduction is why token does not reach state's production, nil when
+// it does.
+func reachesProduction(ctx context.Context, client platform.Client, state *launchState, token, apiHost string) error {
+	if state.TargetClientID != "" {
+		target, err := existingProdTokenClientFactory(token, apiHost)
+		if err != nil {
+			return err
+		}
+		_, err = validateExistingProdTokenScope(ctx, target, state.TargetProjectID)
+		return err
+	}
+	admin, err := newLaunchAdmin(ctx, client, state, token, apiHost)
+	if err != nil {
+		return err
+	}
+	defer admin.Close()
+	services, err := admin.ListServices(ctx, state.TargetProjectID)
+	if err != nil {
+		return fmt.Errorf("list its services: %w", err)
+	}
+	if len(state.ImportedServices) > 0 && !slices.ContainsFunc(services, func(s platform.ServiceStack) bool {
+		return slices.ContainsFunc(state.ImportedServices, func(i importedServiceEntry) bool { return i.ID == s.ID })
+	}) {
+		return errors.New("it lists none of the services this launch imported")
+	}
+	return nil
 }

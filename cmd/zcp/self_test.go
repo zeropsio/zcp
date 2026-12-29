@@ -31,8 +31,8 @@ func lookupIn(env map[string]string) func(string) string {
 	return func(key string) string { return env[key] }
 }
 
-// TestSelfLaunchToken_PrintsTheStagedTokenAlone: `zcp self launch-token`
-// prints the launch token staged on this service — read from the live env
+// TestSelfLaunchToken_PrintsTheStagedTokenAlone: `zcp self launch-token
+// <launch id>` prints the token that launch staged on this service — read from the live env
 // store, where a value staged after the container started lands — and
 // nothing else, for a command to take it secret-to-secret
 // (docs/spec-workflows.md §10 P-LP-17, P-LP-21); with none staged it prints
@@ -40,10 +40,11 @@ func lookupIn(env map[string]string) func(string) string {
 func TestSelfLaunchToken_PrintsTheStagedTokenAlone(t *testing.T) {
 	t.Parallel()
 	staged := selfLiveEnv()
-	staged["ZCP_LAUNCH_TOKEN"] = "staged-launch-token-1"
+	staged["ZCP_LAUNCH_TOKEN_3F2A9C1E"] = "staged-launch-token-1"
+	staged["ZCP_LAUNCH_TOKEN"] = "another-launch"
 
 	var out bytes.Buffer
-	if code := runSelfCmd([]string{"launch-token"}, &out, lookupIn(staged)); code != 0 {
+	if code := runSelfCmd([]string{"launch-token", "3f2a9c1e00000000"}, &out, lookupIn(staged)); code != 0 {
 		t.Errorf("exit %d, want 0", code)
 	}
 	if out.String() != "staged-launch-token-1" {
@@ -51,7 +52,7 @@ func TestSelfLaunchToken_PrintsTheStagedTokenAlone(t *testing.T) {
 	}
 
 	var none bytes.Buffer
-	if code := runSelfCmd([]string{"launch-token"}, &none, lookupIn(selfLiveEnv())); code != 1 {
+	if code := runSelfCmd([]string{"launch-token", "3f2a9c1e00000000"}, &none, lookupIn(selfLiveEnv())); code != 1 {
 		t.Errorf("exit %d with no token staged, want 1", code)
 	}
 	if none.String() != "" {

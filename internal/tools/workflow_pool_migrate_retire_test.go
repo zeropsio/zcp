@@ -875,7 +875,7 @@ func TestPoolMigrateRetire_GuardFails_Refused(t *testing.T) {
 
 // PR-LAUNCHTOKEN: the retire waits for every launch that still needs the token
 // staged on the dev service, and its refusal says how to close it.
-// witness: internal/tools/workflow_pool_migrate_retire.go | 	g.readLaunchTokens(d, active) →
+// witness: internal/tools/workflow_pool_migrate_retire.go | if len(needing) > 0 { → if len(needing) > 99 {
 func TestPoolMigrateRetire_PRLaunchtoken_AnOpenLaunchHoldsIt(t *testing.T) {
 	t.Parallel()
 	launches := map[string]struct {
@@ -912,6 +912,50 @@ func TestPoolMigrateRetire_PRLaunchtoken_AnOpenLaunchHoldsIt(t *testing.T) {
 				}
 			}
 			r.assertNothingRetired(t)
+		})
+	}
+}
+
+// PR-LAUNCHSTARTED: a launch that began since the guards read them, or is
+// staging its token, stops the retire before it deletes the service.
+// witness: internal/tools/workflow_pool_migrate_retire.go | len(why) > 0 → len(why) > 99
+// witness: internal/tools/workflow_pool_migrate_retire.go | 		if busy != nil { → 		if busy != nil && false {
+func TestPoolMigrateRetire_PRLaunchstarted_StopsTheDelete(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		during func(t *testing.T, stateDir string)
+		status string
+	}{
+		"launched during the bundle": {func(t *testing.T, stateDir string) {
+			t.Helper()
+			if err := writeLaunchState(stateDir, &launchState{
+				LaunchID: "l-1", SourceProjectID: "proj-1", TargetProjectName: "myapp-prod", TargetProjectID: "prod-1",
+				TargetServiceHostname: "appdev", CreateSent: true, Status: topology.LaunchStatusLaunched,
+			}); err != nil {
+				t.Error(err)
+			}
+		}, poolMigrateStatusAborted},
+		"staging its token": {func(t *testing.T, stateDir string) {
+			t.Helper()
+			release, refusal := takeStagedToken(stateDir, "proj-1", "appdev")
+			if refusal != nil {
+				t.Error(getTextContent(t, refusal))
+				return
+			}
+			t.Cleanup(release)
+		}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newRetireRig(t, nil)
+			r.ssh.afterStream = func() { tc.during(t, r.f.stateDir) }
+			out, _ := r.retire(t, retireInput(true, false))
+			if got := r.client.deletes(); len(got) > 0 {
+				t.Fatalf("deleted %q under a launch", got)
+			}
+			if tc.status != "" && out["status"] != tc.status {
+				t.Errorf("status = %v, want %q: %v", out["status"], tc.status, out)
+			}
 		})
 	}
 }

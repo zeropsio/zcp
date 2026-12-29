@@ -111,7 +111,7 @@ Read the home before new call sites:
 - Self/cross deploy differ; DM-2 requires deployFiles=[.], no client stat-check (`docs/spec-workflows.md` §8 DM-1…DM-5).
 - Runtime meta is pair-keyed via ManagedRuntimeIndex/FindServiceMeta, never hostname alone (`docs/spec-workflows.md` §8 E8).
 - Non-idempotent APIs check REST state first (`ops.Subdomain`, `docs/spec-workflows.md` §8 O3); validation/classification/authority → `docs/schema-integration.md`.
-- Production launch is pipeline-first; staged secret is ZCP_LAUNCH_TOKEN, not ZEROPS_* (`docs/spec-workflows.md` §10/§10.2b/P-LP-14).
+- Production launch is pipeline-first; each launch stages its own secret, ZCP_LAUNCH_TOKEN_<ID8>, not ZEROPS_* (`docs/spec-workflows.md` §10/§10.2b/P-LP-14).
 - Export uses live git remote, schema validation and type-variant HA, never mode: (`docs/spec-workflows.md` §9 E1-E6).
 - Recover via action=status/envelope, errors stay leaf payloads (`docs/spec-workflows.md` P4).
 - Searches lag writes; absence is not truth. Freshen by-ID/direct reads; HasDeployedCode requires active appVersion source from direct reads (`docs/spec-workflows.md` §3.5).

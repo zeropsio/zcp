@@ -74,7 +74,7 @@ func poolPartStagedToken(t *testing.T, client *platform.Mock, serviceID string) 
 		t.Fatalf("read %s's env: %v", serviceID, err)
 	}
 	for _, e := range envs {
-		if e.Key == ops.LaunchTokenEnvKey {
+		if topology.IsLaunchTokenKey(e.Key) {
 			return true
 		}
 	}

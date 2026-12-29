@@ -103,7 +103,7 @@ userPersona: |
    - Pokud agent zmate scope token s account-wide LaunchKey, odmítni:
      "token je SCOPED na ten konkrétní projekt — nepoužívej ho jako
      account-wide LaunchKey."
-   - Token předáváš JEDNOU; ZCP ho stage-uje jako `ZCP_LAUNCH_TOKEN`
+   - Token předáváš JEDNOU; ZCP ho stage-uje jako `ZCP_LAUNCH_TOKEN_<ID>`
      secret na source push service pro zbytek launch okna. Nechceš ho
      pastovat podruhé pro pozdější window ops.
 

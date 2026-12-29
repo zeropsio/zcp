@@ -778,6 +778,7 @@ func TestEnvGenerateDotenv_PlatformInternalsFiltered(t *testing.T) {
 			{ID: "p9", Key: "USER_PROJECT_VAR", Content: "kept"},
 			{ID: "p10", Key: "GIT_TOKEN", Content: "ghp_deploytoken_leak"},
 			{ID: "p11", Key: "ZCP_LAUNCH_TOKEN", Content: "staged-launch-token-leak"},
+			{ID: "p12", Key: "ZCP_LAUNCH_TOKEN_3F2A9C1E", Content: "staged-launch-token-leak"},
 		})
 
 	result, err := EnvGenerateDotenv(context.Background(), mock, "proj-1", "app", tmpDir, EnvGenerateDotenvOptions{})
@@ -794,6 +795,7 @@ func TestEnvGenerateDotenv_PlatformInternalsFiltered(t *testing.T) {
 		"ZCP_API_KEY",
 		"GIT_TOKEN",
 		"ZCP_LAUNCH_TOKEN",
+		"ZCP_LAUNCH_TOKEN_3F2A9C1E",
 		"envIsolation",
 		"sshIsolation",
 		"apiCdnUrl",

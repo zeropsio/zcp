@@ -352,6 +352,12 @@ func handleLaunchProduction(
 			// the launch-window token from the staged secret when the
 			// call carries no launchKey (single-token lifecycle T2) —
 			// the agent never re-sends the value.
+			if token := cmp.Or(input.LaunchKey, input.ExistingProdToken); token != "" &&
+				existing.Status == topology.LaunchStatusLaunched && existing.WindowClosedAt.IsZero() {
+				if refusal := restageLaunchToken(ctx, client, stateDir, existing, token, apiHost); refusal != nil {
+					return refusal, nil, nil
+				}
+			}
 			// A launch whose processes were not all seen to end follows the
 			// recorded ones again; launched only when every one has ended.
 			if existing.Status == topology.LaunchStatusLaunching && len(launchProcessIDs(existing)) > 0 {
@@ -556,7 +562,7 @@ func launchFailedWithProjectResponse(state *launchState) *mcp.CallToolResult {
 				"launch-production for %q failed with targetProjectId=%s; it cannot be retried blindly, because its services may already be in that project",
 				state.TargetProjectName, state.TargetProjectID,
 			),
-			"Clear the launch, then start it again: "+reset+" removes this launch's record and the staged "+ops.LaunchTokenEnvKey+" secret, nothing else. "+stays+" Then re-run start with the SAME productionProjectName, existingProjectId and existingProdToken: it asks what to do with each service whose name is taken.",
+			"Clear the launch, then start it again: "+reset+" removes this launch's record and its staged "+ops.LaunchTokenKey(state.LaunchID)+" secret, nothing else. "+stays+" Then re-run start with the SAME productionProjectName, existingProjectId and existingProdToken: it asks what to do with each service whose name is taken.",
 		), WithRecoveryStatus())
 	}
 	return convertError(platform.NewPlatformError(
@@ -565,7 +571,7 @@ func launchFailedWithProjectResponse(state *launchState) *mcp.CallToolResult {
 			"launch-production for %q is in terminal failed state with targetProjectId=%s, the project zcp made for it; cannot blindly retry",
 			state.TargetProjectName, state.TargetProjectID,
 		),
-		"Clean up + retry: "+reset+` — the launch token resolves from the staged `+ops.LaunchTokenEnvKey+` secret (no launchKey re-send), and the diagnose-before-destruct refusal lists exactly what gets deleted: the production project this launch made AND the state file. Then re-run start with the SAME productionProjectName. (When the staged secret is gone, pass launchKey=<the launch token> explicitly; without any token, reset only clears local state and leaves the billable project for manual dashboard deletion.)`,
+		"Clean up + retry: "+reset+` — the launch token resolves from the staged `+ops.LaunchTokenKey(state.LaunchID)+` secret (no launchKey re-send), and the diagnose-before-destruct refusal lists exactly what gets deleted: the production project this launch made AND the state file. Then re-run start with the SAME productionProjectName. (When the staged secret is gone, pass launchKey=<the launch token> explicitly; without any token, reset only clears local state and leaves the billable project for manual dashboard deletion.)`,
 	), WithRecoveryStatus())
 }
 
@@ -645,7 +651,7 @@ func readEndedLaunch(
 	}
 	switch {
 	case len(own) == 1:
-		state.TargetProjectID = own[0]
+		state.takeProject(own[0])
 		state.Status = topology.LaunchStatusFailed
 		state.LastError = "the call that created the production project ended before it recorded its import"
 		_ = writeLaunchState(stateDir, state)
@@ -1021,7 +1027,7 @@ func executeLaunchMutation(
 						"The staged launch token from a prior attempt was rejected while constructing the launch-window client: %v. "+
 							"It was likely revoked or regenerated in the Zerops dashboard since it was staged. "+
 							"If a token named %q still exists there, regenerate it and re-call this workflow with launchKey=<the regenerated value>; "+
-							"or run action=\"reset\" workflow=\"launch-production\" to clear the stale staged secret and start over (it stays while another launch of the service is open).",
+							"or run action=\"reset\" workflow=\"launch-production\" to clear the stale staged secret and start over.",
 						adminErr, delegatedTokenName(input.ProductionProjectName)),
 				), nil, nil
 			}
@@ -1030,7 +1036,7 @@ func executeLaunchMutation(
 			// applies (NOT the generic launchFailedAuthResponse, which
 			// assumes a user-held token the user can just fix).
 			abortDelegatedMint(stateDir, launchID, launchBundle,
-				"delegated admin client construction failed", mintedName, stagedToken{})
+				"delegated admin client construction failed", mintedName, existing)
 			_ = appendAuditLog(stateDir, launchAuditEntry{
 				LaunchID:          launchID,
 				Action:            "publish-rejected",
@@ -1043,37 +1049,6 @@ func executeLaunchMutation(
 				delegationConsumedNarrative(mintedName, fmt.Sprintf("constructing the launch-window client from the minted token failed: %v", adminErr))), nil, nil
 		}
 		defer admin.Close()
-	}
-
-	// Stage the launch token as the single working copy BEFORE the
-	// irreversible create (single-token lifecycle T1): every later
-	// launch-window operation reads the staged secret instead of
-	// re-asking for the value, and the prodCD conveyance reads it over
-	// ssh. A staging failure aborts here. On the explicit-key path
-	// (mintedName == "") nothing was created — the same launchKey can be
-	// re-supplied. On the delegated path (mintedName != "") the
-	// delegation was ALREADY consumed by the mint above — the message
-	// carries the D-7 consumed-delegation narrative instead (see
-	// launchTokenStageFailedMessage). The token is staged on the runtime the
-	// launch promotes — for a part keyed by its dev pool on zcp's own
-	// service, never the pool or the stage, which run code a lease deploys
-	// (§10 P-LP-17).
-	if stageErr := stageLaunchToken(ctx, client, sourceProjectID, stagedOn, launchToken); stageErr != nil {
-		_ = appendAuditLog(stateDir, launchAuditEntry{
-			LaunchID:          launchID,
-			Action:            "publish-rejected",
-			SourceProjectID:   sourceProjectID,
-			TargetProjectName: input.ProductionProjectName,
-			Result:            "failure",
-			ErrorMessage:      "stage launch token: " + stageErr.Error(),
-		})
-		if mintedName != "" {
-			abortDelegatedMint(stateDir, launchID, launchBundle,
-				"staging the delegated token was not confirmed", mintedName, stagedToken{runtime: runtimeHost, on: stagedOn})
-		}
-		return launchFailedResponse(corpus, topology.BlockerCategoryOther,
-			"launch-token-stage-failed",
-			launchTokenStageFailedMessage(stageErr, stagedOn, mintedName)), nil, nil
 	}
 
 	// Persist initial state pre-mutation — if CreateAndImport panics or
@@ -1098,27 +1073,57 @@ func executeLaunchMutation(
 		Status:                topology.LaunchStatusLaunching,
 		TokenAcquisition:      stringIf(mintedName != "", tokenAcquisitionDelegated),
 		MintedTokenName:       mintedName,
-		CreateSent:            true,
 		// Persist the prod-side runtime identities (one per promoted
 		// runtime) so the pipeline check matches imported services by
 		// prod hostname, and a resume can re-run the check (LAUNCH-1).
 		RuntimeProds: runtimeProdsFromBundleInputs(bundleInputs),
 	}
-	// Written before the create goes out, or nothing is created: a call that
-	// ends from here on leaves CreateSent behind, and the next call reads the
-	// launch's project before creating anything (readEndedLaunch).
-	if err := writeNewLaunch(stateDir, state); err != nil {
+	// The record comes before the token and names where it goes, so a reset
+	// finds the token whatever becomes of this call. A minted or staged one
+	// already has its record (resolveDelegatedLaunchToken), and refusing here
+	// would lose the token just minted.
+	if input.LaunchKey != "" {
+		if err := writeLaunchState(stateDir, state); err != nil {
+			return unrecordedLaunch(corpus, stateDir, state, "staging its token", "Nothing was changed", err), nil, nil
+		}
+	}
+
+	// Stage the launch token as the single working copy BEFORE the
+	// irreversible create (single-token lifecycle T1): every later
+	// launch-window operation reads the staged secret instead of
+	// re-asking for the value, and the prodCD conveyance reads it over
+	// ssh. A staging failure aborts here. On the explicit-key path
+	// (mintedName == "") nothing was created — the same launchKey can be
+	// re-supplied. On the delegated path (mintedName != "") the
+	// delegation was ALREADY consumed by the mint above — the message
+	// carries the D-7 consumed-delegation narrative instead (see
+	// launchTokenStageFailedMessage). The token is staged on the runtime the
+	// launch promotes — for a part keyed by its dev pool on zcp's own
+	// service, never the pool or the stage, which run code a lease deploys
+	// (§10 P-LP-17).
+	if stageErr := stageLaunchToken(ctx, client, sourceProjectID, stagedOn, launchID, launchToken); stageErr != nil {
 		_ = appendAuditLog(stateDir, launchAuditEntry{
 			LaunchID:          launchID,
 			Action:            "publish-rejected",
 			SourceProjectID:   sourceProjectID,
 			TargetProjectName: input.ProductionProjectName,
 			Result:            "failure",
-			ErrorMessage:      "write launch state before the create: " + err.Error(),
+			ErrorMessage:      "stage launch token: " + stageErr.Error(),
 		})
+		state.Status, state.LastError = topology.LaunchStatusFailed, "staging the launch token was not confirmed"
+		_ = writeLaunchState(stateDir, state)
 		return launchFailedResponse(corpus, topology.BlockerCategoryOther,
-			"launch-state-write-failed",
-			fmt.Sprintf("Recording the launch before creating the production project failed: %v. Nothing was created; the launch token stays staged — re-call once the state directory is writable.", err)), nil, nil
+			"launch-token-stage-failed",
+			launchTokenStageFailedMessage(stageErr, stagedOn, launchID, mintedName)), nil, nil
+	}
+
+	// Written before the create goes out, or nothing is created: a call that
+	// ends from here on leaves CreateSent behind, and the next call reads the
+	// launch's project before creating anything (readEndedLaunch).
+	state.CreateSent = true
+	if err := writeLaunchState(stateDir, state); err != nil {
+		return unrecordedLaunch(corpus, stateDir, state, "creating the production project",
+			"Nothing was created; the launch token stays staged", err), nil, nil
 	}
 	releaseToken()
 
@@ -1177,7 +1182,7 @@ func executeLaunchMutation(
 
 	// Success — the project is the launch's handle: recorded before the next
 	// call to Zerops, so a call that ends from here on leaves it behind.
-	state.TargetProjectID = result.ProjectID
+	state.takeProject(result.ProjectID)
 	_ = writeLaunchState(stateDir, state)
 
 	// Grant launching clientUser ADMIN on the new project. For the
@@ -2343,7 +2348,7 @@ func launchLaunchedResponse(corpus []workflow.KnowledgeAtom, state *launchState,
 	}
 	if guidance == "" {
 		// Fallback so the mandatory step is never silently dropped.
-		guidance = "Production project " + state.TargetProjectID + " launched. Once production is verified fully functional, close the launch window: zerops_workflow action=\"confirm-production\" productionProjectName=\"" + state.TargetProjectName + "\" confirmFunctional=true — this deletes the staged " + ops.LaunchTokenEnvKey + " secret unless another launch of the service may still read it."
+		guidance = "Production project " + state.TargetProjectID + " launched. Once production is verified fully functional, close the launch window: zerops_workflow action=\"confirm-production\" productionProjectName=\"" + state.TargetProjectName + "\" confirmFunctional=true — this deletes its staged " + ops.LaunchTokenKey(state.LaunchID) + " secret."
 	}
 	return jsonResult(launchProductionResponse{
 		Workflow:            workflowLaunchProduction,
@@ -2356,7 +2361,7 @@ func launchLaunchedResponse(corpus []workflow.KnowledgeAtom, state *launchState,
 		PipelineSummary:     pipelineSummaryFrom(state),
 		ImportedServices:    state.ImportedServices,
 		ProdCD:              prodCDActionsBlock(stateDir, state),
-		FirstRelease:        composeFirstReleaseBlock(family, state),
+		FirstRelease:        composeFirstReleaseBlock(family, state, movedDelivery(stateDir, state)),
 		Inputs: &launchInputsEcho{
 			ProductionProjectName: state.TargetProjectName,
 		},
@@ -2393,20 +2398,27 @@ type launchFirstReleaseBlock struct {
 
 // composeFirstReleaseBlock renders the per-family first-release steps.
 // none family NEVER picks silently — the choice belongs to the user.
-func composeFirstReleaseBlock(family topology.BuildIntegration, state *launchState) *launchFirstReleaseBlock {
+//
+// moved is movedDelivery's words: nothing is wired or released before the
+// person answers them.
+func composeFirstReleaseBlock(family topology.BuildIntegration, state *launchState, moved string) *launchFirstReleaseBlock {
 	if state == nil {
 		return nil
 	}
 	block := &launchFirstReleaseBlock{
 		Truth:          "Production runtimes are ACTIVE with EMPTY containers (startWithoutCode) — the application is NOT running yet. The FIRST production build arrives through the production pipeline when the first release tag is pushed.",
 		DeliveryFamily: string(family),
-		Watch:          "Watch via prod-ops (action=\"prod-ops\") — the launch-window token is read from the staged " + ops.LaunchTokenEnvKey + " secret, no launchKey re-send needed. Verify HTTP exposure afterwards, then close the launch window per the post-launch checklist.",
+		Watch:          "Watch via prod-ops (action=\"prod-ops\") — the launch-window token is read from the staged " + ops.LaunchTokenKey(state.LaunchID) + " secret, no launchKey re-send needed. Verify HTTP exposure afterwards, then close the launch window per the post-launch checklist.",
 	}
 	releaseStep := "Release: zerops_workflow action=\"release\" service=\"" + state.TargetServiceHostname + "\" — tags + pushes; the pipeline builds production."
+	if moved != "" {
+		block.NextSteps = []string{moved + " Release nothing before that."}
+		return block
+	}
 	switch family {
 	case topology.BuildIntegrationActions:
 		block.NextSteps = []string{
-			"Wire the actions track NOW — prodCd block: run secret.command (it conveys the staged " + ops.LaunchTokenEnvKey + " secret to the GitHub repo secret; no value is pasted), write prodCd.workflowFile at its path, commit + push.",
+			"Wire the actions track NOW — prodCd block: run secret.command (it conveys the staged " + ops.LaunchTokenKey(state.LaunchID) + " secret to the GitHub repo secret; no value is pasted), write prodCd.workflowFile at its path, commit + push.",
 			releaseStep,
 		}
 	case topology.BuildIntegrationWebhook:
@@ -2442,27 +2454,14 @@ func prodCDActionsBlock(stateDir string, state *launchState) map[string]any {
 	if err != nil || meta == nil || meta.BuildIntegration != topology.BuildIntegrationActions {
 		return nil
 	}
-	idByName := make(map[string]string, len(state.ImportedServices))
-	for _, svc := range state.ImportedServices {
-		idByName[svc.Name] = svc.ID
-	}
-	type prodJob struct{ Hostname, ServiceID, Setup string }
-	var jobs []prodJob
-	for _, rt := range state.RuntimeProds {
-		id := idByName[rt.ProdHostname]
-		if id == "" {
-			continue
-		}
-		setup := rt.SetupName
-		if setup == "" {
-			setup = setupNameProd
-		}
-		jobs = append(jobs, prodJob{Hostname: rt.ProdHostname, ServiceID: id, Setup: setup})
-	}
+	jobs := prodJobs(state)
 	if len(jobs) == 0 {
 		return nil
 	}
-	pipeline := prodPipelineOf(stateDir, state)
+	if moved := movedRepository(meta, state); moved != "" {
+		return map[string]any{"track": "actions-tag", "question": moved}
+	}
+	pipeline := ownProdPipeline(state)
 	var stepsB strings.Builder
 	for _, j := range jobs {
 		fmt.Fprintf(&stepsB, `      - name: Deploy %s to production
@@ -2474,11 +2473,7 @@ func prodCDActionsBlock(stateDir string, state *launchState) map[string]any {
 `, j.Hostname, j.ServiceID, j.Setup, pipeline.SecretName)
 	}
 	steps := stepsB.String()
-	workflowName := "Zerops production release"
-	if pipeline != firstProdPipeline() {
-		workflowName += " " + state.LaunchID[:min(8, len(state.LaunchID))]
-	}
-	workflowYAML := `name: ` + workflowName + `
+	workflowYAML := `name: Zerops production release ` + deliveryID(state) + `
 on:
   push:
     tags: ['v*.*.*']
@@ -2506,23 +2501,24 @@ jobs:
 	if meta.DevIsPool() {
 		return poolPartProdCDActionsBlock(stateDir, meta, state, pipeline, workflowYAML, ownerRepo)
 	}
+	key := ops.LaunchTokenKey(state.LaunchID)
 	tokenHost := meta.Hostname
-	secretCmd := ghSecretSetFromStagedSecret(tokenHost, pipeline.SecretName, ops.LaunchTokenEnvKey, ownerRepo)
+	secretCmd := ghSecretSetFromStagedSecret(tokenHost, pipeline.SecretName, key, ownerRepo, restageWords(state))
 	stagedOn := "the source push service"
 	conveyed := "both values are read over ssh, so neither re-enters the conversation."
 	firstStep := "Run secret.command"
-	restage := "re-run the launch start (or git-push-setup)"
+	restage := restageWords(state) + ", or re-run git-push-setup when GIT_TOKEN is the empty one,"
 	patScope := "Pushing this workflow file + running secret.command needs the GIT_TOKEN configured at git-push-setup to be " + ghPATScopeRecommendation(ownerRepo, true) + " If git-push-setup ran with a Contents-only token, the .github/workflows/ push 403s on the missing Workflows scope — re-run git-push-setup with a re-scoped PAT first."
 	if meta.Mode == topology.PlanModeLocalStage {
 		// On a laptop the meta is named after the project, which is no
 		// service: the token is staged on the linked stage, and zcp holds no
 		// GitHub token to read.
 		tokenHost = state.tokenHost()
-		secretCmd = ghSecretSetFromStagedSecretWithPAT(tokenHost, pipeline.SecretName, ops.LaunchTokenEnvKey, ownerRepo)
+		secretCmd = ghSecretSetFromStagedSecretWithPAT(tokenHost, pipeline.SecretName, key, ownerRepo, restageWords(state))
 		stagedOn = "the linked service " + tokenHost
 		conveyed = "the token is read over ssh, so it never re-enters the conversation. GH_TOKEN is the PAT the user provides (`Secrets: Read and write` on " + ownerRepo + "), because zcp on a laptop holds no GitHub token."
 		firstStep = "Collect the PAT from the user, put it in secret.command in place of the placeholder, and run it"
-		restage = "re-run the launch start"
+		restage = restageWords(state)
 		patScope = "The workflow file is pushed with the laptop's own git credentials. If GitHub refuses the push of .github/workflows/, a token among them lacks the Workflows permission: ask the user to add it."
 	}
 	block := map[string]any{
@@ -2534,11 +2530,11 @@ jobs:
 		},
 		"secret": map[string]any{
 			"name":    pipeline.SecretName,
-			"source":  "STAGED single token: the integration token this launch used for the production project is staged as the " + ops.LaunchTokenEnvKey + " service secret on " + stagedOn + ". The command below conveys it into the " + pipeline.SecretName + " repo secret — " + conveyed + " Do NOT ask the user to paste the token again and NEVER fabricate one. The token stays valid for GitHub Actions after the launch window closes (confirm-production deletes only the staged service env); recommend regenerating it in the dashboard later for maximum hygiene.",
+			"source":  "STAGED single token: the integration token this launch used for the production project is staged as the " + key + " service secret on " + stagedOn + ". The command below conveys it into the " + pipeline.SecretName + " repo secret — " + conveyed + " Do NOT ask the user to paste the token again and NEVER fabricate one. The token stays valid for GitHub Actions after the launch window closes (confirm-production deletes only the staged service env); recommend regenerating it in the dashboard later for maximum hygiene.",
 			"command": secretCmd,
 		},
 		"steps": []string{
-			"1. " + takenStep(state, pipeline) + firstStep + " — it reads the staged " + ops.LaunchTokenEnvKey + " secret from " + tokenHost + " and sets it as the " + pipeline.SecretName + " GitHub repo secret (no value passes through the conversation). If it prints \"… empty on " + tokenHost + "\", the staged token didn't propagate — " + restage + " before retrying; do NOT proceed with an empty secret.",
+			"1. " + takenStep(state, pipeline) + firstStep + " — it reads the staged " + key + " secret from " + tokenHost + " and sets it as the " + pipeline.SecretName + " GitHub repo secret (no value passes through the conversation). If it prints \"… empty on " + tokenHost + "\", this launch's token is not staged there — " + restage + " before retrying; do NOT proceed with an empty secret.",
 			"2. Write workflowFile.content at " + pipeline.WorkflowPath + " in the source repo, commit, push.",
 			"3. From then on: zerops_workflow action=\"release\" service=\"" + meta.Hostname + "\" tags + pushes — the workflow deploys production.",
 		},
@@ -2546,16 +2542,13 @@ jobs:
 		"hardening":           "Recommend to the user: a plain repo secret is effectively readable by any write-access collaborator (a workflow edit can exfiltrate it). Where the GitHub plan allows, move " + pipeline.SecretName + " to a `production` ENVIRONMENT secret with required reviewers and pin the deploy job with `environment: production` (environments on private repos need Pro/Team; required reviewers on private need Enterprise; public repos get both on any plan).",
 		"verification":        "A launch resume earns the actions track once the workflow file is present at the pushed HEAD; prod-ops status reflects it in the done boundary.",
 	}
-	if note := besideNote(stateDir, state, pipeline); note != "" {
-		block["otherProductions"] = note
-	}
-	return block
+	return finishProdCDBlock(stateDir, state, pipeline, block)
 }
 
 // poolPartProdCDActionsBlock is prodCDActionsBlock for a launched part whose
 // pair is keyed by its dev pool (docs/spec-workflows.md §10 P-LP-21): the
 // same workflow file; the secret command conveys the launch token from where
-// it is staged — zcp's own service, read by `zcp self launch-token` in this
+// it is staged — zcp's own service, read by `zcp self launch-token <id>` in this
 // container, no ssh (a launch outside a container staged it on the stage,
 // read over ssh from there) — with GH_TOKEN the PAT the person gives, never
 // read from the pool or a lease; the workflow file is committed on the
@@ -2573,12 +2566,14 @@ func poolPartProdCDActionsBlock(stateDir string, meta *workflow.ServiceMeta, sta
 	stagedWhere := "on the stage " + stage + ". The command below conveys it into the " + pipeline.SecretName + " repo secret, read over ssh from the stage,"
 	readFrom := "from " + stage
 	emptyOn := stage
-	secretCmd := ghSecretSetFromStagedSecretWithPAT(stage, pipeline.SecretName, ops.LaunchTokenEnvKey, ownerRepo)
+	key := ops.LaunchTokenKey(state.LaunchID)
+	launchTokenCmd := selfLaunchTokenCommand(state.LaunchID)
+	secretCmd := ghSecretSetFromStagedSecretWithPAT(stage, pipeline.SecretName, key, ownerRepo, restageWords(state))
 	if own := state.TokenStagedOn; own != "" && own != stage {
-		stagedWhere = "on zcp's own service " + own + " — never the pool or the stage, which run code a lease deploys. The command below conveys it into the " + pipeline.SecretName + " repo secret, read by `zcp self launch-token` in this container,"
-		readFrom = "on zcp's own service (`zcp self launch-token`)"
+		stagedWhere = "on zcp's own service " + own + " — never the pool or the stage, which run code a lease deploys. The command below conveys it into the " + pipeline.SecretName + " repo secret, read by `" + launchTokenCmd + "` in this container,"
+		readFrom = "on zcp's own service (`" + launchTokenCmd + "`)"
 		emptyOn = "zcp's own service"
-		secretCmd = ghSecretSetFromOwnLaunchTokenWithPAT(pipeline.SecretName, ownerRepo)
+		secretCmd = ghSecretSetFromOwnLaunchTokenWithPAT(pipeline.SecretName, state.LaunchID, ownerRepo, restageWords(state))
 	}
 	block := map[string]any{
 		"track": "actions-tag",
@@ -2590,21 +2585,18 @@ func poolPartProdCDActionsBlock(stateDir string, meta *workflow.ServiceMeta, sta
 		"commitVia": fmt.Sprintf("Your working branch's lease (%s) — the part's dev half is the dev pool %q, which holds no checkout of its own: write %s in the lease's checkout (ssh to its alias), commit and push it on that branch, and land it on %s as every change lands (in a Mate, through its HQ change), before the release. Never acquire %s: no lease holds it.", poolPairLeaseAcquire(meta, "<your branch>"), meta.Hostname, workflowPath, branch, branch),
 		"secret": map[string]any{
 			"name":    pipeline.SecretName,
-			"source":  "STAGED single token: the integration token this launch used for the production project is staged as the " + ops.LaunchTokenEnvKey + " service secret " + stagedWhere + " so it never re-enters the conversation; do NOT ask the user to paste it and NEVER fabricate one. GH_TOKEN is the PAT the user provides (`Secrets: Read and write` on " + ownerRepo + ") — the part's dev half is a dev pool, which holds no container to read GIT_TOKEN from. The token stays valid for GitHub Actions after the launch window closes (confirm-production deletes only the staged service env); recommend regenerating it in the dashboard later for maximum hygiene.",
+			"source":  "STAGED single token: the integration token this launch used for the production project is staged as the " + key + " service secret " + stagedWhere + " so it never re-enters the conversation; do NOT ask the user to paste it and NEVER fabricate one. GH_TOKEN is the PAT the user provides (`Secrets: Read and write` on " + ownerRepo + ") — the part's dev half is a dev pool, which holds no container to read GIT_TOKEN from. The token stays valid for GitHub Actions after the launch window closes (confirm-production deletes only the staged service env); recommend regenerating it in the dashboard later for maximum hygiene.",
 			"command": secretCmd,
 		},
 		"steps": []string{
-			"1. " + takenStep(state, pipeline) + "Collect the PAT from the user, put it in secret.command in place of the placeholder, and run it — it reads the staged " + ops.LaunchTokenEnvKey + " secret " + readFrom + " and sets it as the " + pipeline.SecretName + " GitHub repo secret. If it prints \"… empty on " + emptyOn + "\", the staged token didn't propagate — re-run the launch start before retrying; do NOT proceed with an empty secret.",
+			"1. " + takenStep(state, pipeline) + "Collect the PAT from the user, put it in secret.command in place of the placeholder, and run it — it reads the staged " + key + " secret " + readFrom + " and sets it as the " + pipeline.SecretName + " GitHub repo secret. If it prints \"… empty on " + emptyOn + "\", this launch's token is not staged there — " + restageWords(state) + " before retrying; do NOT proceed with an empty secret.",
 			"2. Commit workflowFile.content at " + workflowPath + " as commitVia says.",
 			"3. From then on: zerops_workflow action=\"release\" service=\"" + stage + "\" tags the origin's tip — the workflow deploys production.",
 		},
 		"ghPatRecommendation": "Pushing this workflow file needs the pool's GIT_TOKEN to be " + ghPATScopeRecommendation(ownerRepo, true) + " A Contents-only token 403s the .github/workflows/ push on the missing Workflows scope.",
 		"hardening":           "Recommend to the user: a plain repo secret is effectively readable by any write-access collaborator (a workflow edit can exfiltrate it). Where the GitHub plan allows, move " + pipeline.SecretName + " to a `production` ENVIRONMENT secret with required reviewers and pin the deploy job with `environment: production` (environments on private repos need Pro/Team; required reviewers on private need Enterprise; public repos get both on any plan).",
 	}
-	if note := besideNote(stateDir, state, pipeline); note != "" {
-		block["otherProductions"] = note
-	}
-	return block
+	return finishProdCDBlock(stateDir, state, pipeline, block)
 }
 
 // launchPipelineSummaryEntry is one runtime's CD observation row.

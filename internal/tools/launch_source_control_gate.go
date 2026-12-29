@@ -147,7 +147,7 @@ type LaunchSourceControlCheck struct {
 // Returns the LaunchSourceControlCheck carrier on success; nil + a fully
 // formed MCP response on failure (chain-out blocker stack). The carrier's
 // MetaRemoteURL is the repo identity the launch pipeline wiring uses
-// (the ZEROPS_TOKEN_PROD secret command's -R owner/repo, the webhook
+// (the production secret command's -R owner/repo, the webhook
 // integration's repositoryFullName) — never use a live SSH read for it.
 //
 // The build-integration check is warn-only and suppressed when the

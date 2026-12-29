@@ -42,20 +42,10 @@ func endLaunchWithNothingImported(
 	if len(left) > 0 {
 		ended += " Variables it may have left in the project: " + strings.Join(left, ", ") + "; the next launch keeps a variable that is already there."
 	}
-	releaseToken, busy := takeStagedToken(stateDir, state.SourceProjectID, state.tokenHost())
-	if busy != nil {
-		ended += " Its staged token is left, because another launch of the service is staging or clearing its own; action=\"reset\" deletes it."
+	if _, unstageErr := unstageLaunchToken(ctx, source, state); unstageErr != nil {
+		ended += fmt.Sprintf(" Its staged token could not be deleted (%v); the next launch replaces it and action=\"reset\" deletes it.", unstageErr)
 	} else {
-		defer releaseToken()
-		end, unstageErr := unstageLaunchToken(ctx, source, stateDir, state)
-		switch stays := end.stays(state.tokenHost()); {
-		case unstageErr != nil:
-			ended += fmt.Sprintf(" Its staged token could not be deleted (%v); the next launch replaces it and action=\"reset\" deletes it.", unstageErr)
-		case stays != "":
-			ended += " " + stays
-		default:
-			ended += " Its staged token is deleted."
-		}
+		ended += " Its staged token is deleted."
 	}
 	ended += fmt.Sprintf(" Everything else in project %s stays as it was. Fix the cause, then launch again with the same productionProjectName and existingProjectId, and an existingProdToken.", project)
 

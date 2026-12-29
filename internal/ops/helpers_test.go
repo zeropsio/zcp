@@ -535,6 +535,7 @@ func TestEnvVarsToMaps_RedactsCredentialValues(t *testing.T) {
 		{ID: "e3", Key: "ZCP_API_KEY", Content: "zcp_SECRET_KEY_VALUE"},
 		{ID: "e4", Key: LaunchTokenEnvKey, Content: "launch_SECRET_TOKEN_VALUE"},
 		{ID: "e5", Key: GiteaTokenEnvKey, Content: "gitea_SECRET_BOT_TOKEN"},
+		{ID: "e6", Key: LaunchTokenKey("3f2a9c1e"), Content: "launch_SECRET_OWN_VALUE"},
 	}
 
 	result := envVarsToMaps(envs, true, "")
@@ -548,7 +549,7 @@ func TestEnvVarsToMaps_RedactsCredentialValues(t *testing.T) {
 		t.Errorf("PORT value should pass through, got %v", byKey["PORT"]["value"])
 	}
 	// Credentials are masked, never echoed.
-	for _, key := range []string{GitTokenEnvKey, "ZCP_API_KEY", LaunchTokenEnvKey, GiteaTokenEnvKey} {
+	for _, key := range []string{GitTokenEnvKey, "ZCP_API_KEY", LaunchTokenEnvKey, LaunchTokenKey("3f2a9c1e"), GiteaTokenEnvKey} {
 		v, _ := byKey[key]["value"].(string)
 		if strings.Contains(v, "SECRET") {
 			t.Errorf("%s value leaked: %q", key, v)

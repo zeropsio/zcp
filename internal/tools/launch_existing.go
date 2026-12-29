@@ -294,23 +294,10 @@ func executeExistingProjectMutation(
 		return busy
 	}
 	defer releaseToken()
-	if stageErr := stageLaunchToken(ctx, sourceClient, sourceProjectID, stageHost, input.ExistingProdToken); stageErr != nil {
-		_ = appendAuditLog(stateDir, launchAuditEntry{
-			LaunchID:          launchID,
-			Action:            "publish-rejected",
-			SourceProjectID:   sourceProjectID,
-			TargetProjectName: input.ProductionProjectName,
-			Result:            "failure",
-			ErrorMessage:      "stage launch token: " + stageErr.Error(),
-		})
-		return launchFailedResponse(corpus, topology.BlockerCategoryOther,
-			"launch-token-stage-failed",
-			launchTokenStageFailedMessage(stageErr, stageHost, ""))
-	}
-
-	// Pre-mutation state persistence — same shape as new-project path
-	// so resume primitives behave identically. ExistingProjectID lives
-	// on the state file from the moment the mutation starts.
+	// The record comes before the token and names where it goes, so a reset
+	// finds the token whatever becomes of this call. The production project is
+	// recorded only once the token is staged: until then nothing is there to
+	// resume, and the next call launches again.
 	//
 	// M6 parity: the state records the SAME service the token was staged on
 	// (stageHost = launchTokenHost(firstResolvedRuntime)) — NOT the raw
@@ -330,7 +317,6 @@ func executeExistingProjectMutation(
 		SourceProjectID:       sourceProjectID,
 		SourceRepoURL:         existingRepoURL,
 		TargetProjectName:     input.ProductionProjectName,
-		TargetProjectID:       input.ExistingProjectID,
 		TargetClientID:        targetOrg,
 		TargetServiceHostname: runtimeHost,
 		TokenStagedOn:         tokenStagedOnField(runtimeHost, stageHost),
@@ -338,7 +324,27 @@ func executeExistingProjectMutation(
 		Classifications:       classifications,
 		Status:                topology.LaunchStatusLaunching,
 	}
-	if writeErr := writeNewLaunch(stateDir, state); writeErr != nil {
+	if writeErr := writeLaunchState(stateDir, state); writeErr != nil {
+		return unrecordedLaunch(corpus, stateDir, state, "staging its token", "Nothing was changed", writeErr)
+	}
+	if stageErr := stageLaunchToken(ctx, sourceClient, sourceProjectID, stageHost, launchID, input.ExistingProdToken); stageErr != nil {
+		_ = appendAuditLog(stateDir, launchAuditEntry{
+			LaunchID:          launchID,
+			Action:            "publish-rejected",
+			SourceProjectID:   sourceProjectID,
+			TargetProjectName: input.ProductionProjectName,
+			Result:            "failure",
+			ErrorMessage:      "stage launch token: " + stageErr.Error(),
+		})
+		state.Status, state.LastError = topology.LaunchStatusFailed, "staging the launch token was not confirmed"
+		_ = writeLaunchState(stateDir, state)
+		return launchFailedResponse(corpus, topology.BlockerCategoryOther,
+			"launch-token-stage-failed",
+			launchTokenStageFailedMessage(stageErr, stageHost, launchID, ""))
+	}
+
+	state.takeProject(input.ExistingProjectID)
+	if writeErr := writeLaunchState(stateDir, state); writeErr != nil {
 		launchBundle.Warnings = append(launchBundle.Warnings,
 			fmt.Sprintf("write launch state: %v (proceeding; resume after restart may not work)", writeErr))
 	}

@@ -19,7 +19,7 @@
 // deletes the state file and returns a structured report.
 //
 // P-LP-1 / P-LP-2 preserved — the token (explicit launchKey, or the
-// staged ZCP_LAUNCH_TOKEN secret read in-request) flows only into the
+// staged launch token read in-request) flows only into the
 // per-call admin client on the orphan-delete path and is never echoed
 // or persisted; without a resolvable token reset is pure file-system
 // mutation.
@@ -54,8 +54,8 @@ type launchResetReport struct {
 	DeletedStateFile  string                          `json:"deletedStateFile"`           // absolute path for audit
 	DeletedProjectID  string                          `json:"deletedProjectId,omitempty"` // the project this launch made, deleted via the launch token
 	DeleteProcessID   string                          `json:"deleteProcessId,omitempty"`  // platform delete process (async teardown)
-	// StagedSecretDeleted reports whether the staged ZCP_LAUNCH_TOKEN
-	// secret on the source push service was present and deleted by this
+	// StagedSecretDeleted reports whether a launch token staged
+	// on the source push service was present and deleted by this
 	// reset (false when no stage service was ever recorded, or the
 	// secret was already absent).
 	StagedSecretDeleted bool   `json:"stagedSecretDeleted"`
@@ -150,8 +150,8 @@ func deleteOrphanProjectConfirmed(ctx context.Context, client platform.Client, l
 // directory; the generic handler would never touch it.
 //
 // Orphan-project cleanup: when a launch-window token is resolvable —
-// explicit input.LaunchKey, or the staged ZCP_LAUNCH_TOKEN secret on
-// the source push service (single-token lifecycle T2) — AND the launch's
+// explicit input.LaunchKey, or the token staged on the
+// source push service (single-token lifecycle T2) — AND the launch's
 // record proves that zcp made its target project (madeTarget), reset ALSO
 // deletes that project via the token (which stays valid until the user
 // revokes it, regardless of whether it was hand-generated or delegated-
@@ -217,14 +217,14 @@ func handleLaunchReset(ctx context.Context, stateDir, sourceProjectID string, cl
 	launchKey := ""
 	if state.TargetProjectID != "" && state.madeTarget() {
 		resolved, stageErr := resolveLaunchWindowToken(ctx, client, sourceProjectID, state, input.LaunchKey)
-		if stageErr != nil && !errors.Is(stageErr, errTokenHostGone) {
+		if stageErr != nil {
 			// A stage-READ failure (no explicit fallback) must NOT silently
 			// degrade to the state-file-only delete: that drops the state that
 			// tracks the orphan, leaving an undeletable billable project. Refuse
 			// and preserve the state so the orphan-delete can still run on retry.
 			return convertError(platform.NewPlatformError(
 				platform.ErrAPIError,
-				fmt.Sprintf("reset could not READ the staged %s secret on %q to reach production project %q, which this launch made: %v", ops.LaunchTokenEnvKey, state.tokenHost(), state.TargetProjectID, stageErr),
+				fmt.Sprintf("reset could not READ the staged %s secret on %q to reach production project %q, which this launch made: %v", ops.LaunchTokenKey(state.LaunchID), state.tokenHost(), state.TargetProjectID, stageErr),
 				"This is a read failure — the launch's record is kept, so reset can still delete the project; check the source service is reachable (SSH/VPN), then re-call. Pass launchKey=<the launch token> only if the staged secret is genuinely gone.",
 			), WithRecoveryStatus()), nil, nil
 		}
@@ -297,8 +297,7 @@ func handleLaunchReset(ctx context.Context, stateDir, sourceProjectID string, cl
 	// never ran or failed) must not leave the staged secret behind
 	// either; the pre-fix code only resolved/deleted staged credentials
 	// on the orphan-delete path.
-	// A token that another launch of the service needs stays.
-	end, unstageErr := unstageLaunchToken(ctx, client, stateDir, state)
+	end, unstageErr := endStagedToken(ctx, client, stateDir, state)
 	if unstageErr != nil {
 		// Partial-progress honesty: when the orphan project was already
 		// deleted in THIS call, a refusal below must still report that —
@@ -335,7 +334,7 @@ func handleLaunchReset(ctx context.Context, stateDir, sourceProjectID string, cl
 		// ZCP's view. The launch token stays valid until the user revokes
 		// it — but reset can only delete the orphan when a token resolves
 		// IN THE SAME call (before state is cleared).
-		note += " The production project " + state.TargetProjectID + " still exists in your Zerops account (billable) — delete it manually in the dashboard. Reset deletes it for you when it can read the staged " + ops.LaunchTokenEnvKey + " secret on the source push service, or when the call passes launchKey=<the launch token>."
+		note += " The production project " + state.TargetProjectID + " still exists in your Zerops account (billable) — delete it manually in the dashboard. Reset deletes it for you when it can read the staged " + ops.LaunchTokenKey(state.LaunchID) + " secret on the source push service, or when the call passes launchKey=<the launch token>."
 	}
 
 	if kept := end.stays(state.tokenHost()); kept != "" {

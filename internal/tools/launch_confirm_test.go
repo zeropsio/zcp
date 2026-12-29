@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -201,7 +200,7 @@ func TestProdOps_AfterClose_LifecycleMessage(t *testing.T) {
 	if !strings.Contains(body, "confirm-production") || !strings.Contains(body, "2026-06-11T10:00:00Z") {
 		t.Errorf("post-close refusal must name the close act + time: %s", body)
 	}
-	if !strings.Contains(body, ops.LaunchTokenEnvKey) {
+	if !strings.Contains(body, "staged token") {
 		t.Errorf("post-close refusal must name the staged-secret lifecycle: %s", body)
 	}
 }

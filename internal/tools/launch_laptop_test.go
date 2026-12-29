@@ -145,13 +145,14 @@ func TestLaunchFromLaptop_LSLaptopActions_TheTokenIsReadFromTheLinkedStage(t *te
 		t.Fatal(err)
 	}
 	block := prodCDActionsBlock(stateDir, &launchState{
+		LaunchID:              "3f2a9c1e00000000",
 		TargetServiceHostname: "app",
 		ImportedServices:      []importedServiceEntry{{ID: "prod-svc", Name: "app"}},
 		RuntimeProds:          []launchRuntimeProd{{ProdHostname: "app"}},
 	})
 	secret, _ := block["secret"].(map[string]any)
 	command, _ := secret["command"].(string)
-	if !strings.Contains(command, " app 'printf %s \"$ZCP_LAUNCH_TOKEN\"'") || !strings.Contains(command, "PAT the user provides") {
+	if !strings.Contains(command, " app 'printf %s \"$ZCP_LAUNCH_TOKEN_3F2A9C1E\"'") || !strings.Contains(command, "PAT the user provides") {
 		t.Errorf("the command does not read the token from app with the person's PAT:\n%s", command)
 	}
 	if strings.Contains(command, "myproject") || strings.Contains(command, "$GIT_TOKEN") {

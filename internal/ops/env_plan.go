@@ -397,7 +397,7 @@ func buildEnvPlanWith(
 		return nil, fmt.Errorf("build env plan: fetch project env: %w", err)
 	}
 	for _, pe := range projectEnvs {
-		if platformInternalKeys[pe.Key] {
+		if platformInternalKeys[pe.Key] || topology.IsLaunchTokenKey(pe.Key) {
 			if !yamlSetKeys[pe.Key] {
 				omittedPlatformKeys = append(omittedPlatformKeys, pe.Key)
 			}

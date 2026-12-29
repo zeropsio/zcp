@@ -130,7 +130,7 @@ func TestBuildLaunch_PipelineFirst_NoBuildFromGit(t *testing.T) {
 
 // TestBuildLaunch_RepoURLStillRequired pins the input contract: RepoURL no
 // longer lands in the YAML, but it remains REQUIRED — production still builds
-// from the repo; the URL feeds pipeline wiring (the ZEROPS_TOKEN_PROD secret
+// from the repo; the URL feeds pipeline wiring (the production secret
 // command's -R owner/repo, the webhook integration's repositoryFullName) and
 // the source-control gate's identity comparison.
 func TestBuildLaunch_RepoURLStillRequired(t *testing.T) {

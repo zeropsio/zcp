@@ -912,7 +912,9 @@ func ghSecretSetCommand(rt runtime.Info, pushHost, name, valueExpr, ownerRepo st
 // ghSecretSetCommand already guards). Container-only: launch-prod always runs
 // from the source push container. The empty case echoes a clear marker the agent
 // keys on, never a silent fall-through to stored gh credentials.
-func ghSecretSetFromStagedSecret(pushHost, name, valueEnvKey, ownerRepo string) string {
+//
+// restage is how the agent gets an absent value staged again.
+func ghSecretSetFromStagedSecret(pushHost, name, valueEnvKey, ownerRepo, restage string) string {
 	const sshFlags = "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
 	read := func(key string) string {
 		return fmt.Sprintf("$(ssh %s %s 'printf %%s \"$%s\"')", sshFlags, pushHost, key)
@@ -920,8 +922,8 @@ func ghSecretSetFromStagedSecret(pushHost, name, valueEnvKey, ownerRepo string) 
 	// if/then/else (not `&&…||echo`) so a real gh failure (e.g. 403) propagates
 	// its own exit code + stderr instead of being masked by the empty-token echo.
 	return fmt.Sprintf(
-		"_t=%s; _v=%s; if [ -n \"$_t\" ] && [ -n \"$_v\" ]; then GH_TOKEN=\"$_t\" gh secret set %s -b \"$_v\" -R %s; else echo \"%s or %s empty on %s — re-run git-push-setup / re-stage the launch token first\"; fi",
-		read(ops.GitTokenEnvKey), read(valueEnvKey), name, ownerRepo, ops.GitTokenEnvKey, valueEnvKey, pushHost,
+		"_t=%s; _v=%s; if [ -n \"$_t\" ] && [ -n \"$_v\" ]; then GH_TOKEN=\"$_t\" gh secret set %s -b \"$_v\" -R %s; else echo \"%s or %s empty on %s — re-run git-push-setup for the first; for the second, %s\"; fi",
+		read(ops.GitTokenEnvKey), read(valueEnvKey), name, ownerRepo, ops.GitTokenEnvKey, valueEnvKey, pushHost, echoWords(restage),
 	)
 }
 
@@ -931,25 +933,35 @@ func ghSecretSetFromStagedSecret(pushHost, name, valueEnvKey, ownerRepo string) 
 // of its own, never the pool, whose hostname reaches a random container —
 // and GH_TOKEN is the PAT the user provides, as the pair's build-integration
 // conveys it. The staged value is guarded for emptiness as there.
-func ghSecretSetFromStagedSecretWithPAT(stageHost, name, valueEnvKey, ownerRepo string) string {
+func ghSecretSetFromStagedSecretWithPAT(stageHost, name, valueEnvKey, ownerRepo, restage string) string {
 	const sshFlags = "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
 	return fmt.Sprintf(
-		"_v=$(ssh %s %s 'printf %%s \"$%s\"'); if [ -n \"$_v\" ]; then GH_TOKEN='<PAT the user provides — collect via %s; NEVER generate one>' gh secret set %s -b \"$_v\" -R %s; else echo \"%s empty on %s — re-stage the launch token first\"; fi",
-		sshFlags, stageHost, valueEnvKey, credentialAskMechanism, name, ownerRepo, valueEnvKey, stageHost,
+		"_v=$(ssh %s %s 'printf %%s \"$%s\"'); if [ -n \"$_v\" ]; then GH_TOKEN='<PAT the user provides — collect via %s; NEVER generate one>' gh secret set %s -b \"$_v\" -R %s; else echo \"%s empty on %s — %s\"; fi",
+		sshFlags, stageHost, valueEnvKey, credentialAskMechanism, name, ownerRepo, valueEnvKey, stageHost, echoWords(restage),
 	)
 }
 
 // ghSecretSetFromOwnLaunchTokenWithPAT is ghSecretSetFromStagedSecretWithPAT
 // for a launch token staged on zcp's own service — a part keyed by its dev
 // pool (docs/spec-workflows.md §10 P-LP-17): the value is read in this very
-// container by `zcp self launch-token`, no ssh, and goes secret-to-secret
+// container by `zcp self launch-token <id>`, no ssh, and goes secret-to-secret
 // into the repo secret, never through the conversation. Same empty-value
 // guard: nothing is written when no token is staged.
-func ghSecretSetFromOwnLaunchTokenWithPAT(name, ownerRepo string) string {
+func ghSecretSetFromOwnLaunchTokenWithPAT(name, launchID, ownerRepo, restage string) string {
 	return fmt.Sprintf(
-		"_v=$(zcp self launch-token); if [ -n \"$_v\" ]; then GH_TOKEN='<PAT the user provides — collect via %s; NEVER generate one>' gh secret set %s -b \"$_v\" -R %s; else echo \"%s empty on zcp's own service — re-stage the launch token first\"; fi",
-		credentialAskMechanism, name, ownerRepo, ops.LaunchTokenEnvKey,
+		"_v=$(%s); if [ -n \"$_v\" ]; then GH_TOKEN='<PAT the user provides — collect via %s; NEVER generate one>' gh secret set %s -b \"$_v\" -R %s; else echo \"%s empty on zcp's own service — %s\"; fi",
+		selfLaunchTokenCommand(launchID), credentialAskMechanism, name, ownerRepo, ops.LaunchTokenKey(launchID), echoWords(restage),
 	)
+}
+
+// selfLaunchTokenCommand prints one launch's token staged on zcp's own service.
+func selfLaunchTokenCommand(launchID string) string {
+	return "zcp self launch-token " + launchID[:min(8, len(launchID))]
+}
+
+// echoWords makes words safe inside the double quotes of a shell echo.
+func echoWords(words string) string {
+	return strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "$", "\\$", "`", "\\`").Replace(words)
 }
 
 // ghTokenConveyanceNote explains the per-invocation GH_TOKEN model that
