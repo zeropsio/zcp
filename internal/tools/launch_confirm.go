@@ -24,8 +24,6 @@ package tools
 import (
 	"context"
 	"fmt"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -33,7 +31,6 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
-	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // launchTokenDashboardURL is the Zerops dashboard page where access
@@ -91,7 +88,7 @@ func handleLaunchConfirmProduction(
 			"status":         "window-closed",
 			"windowClosedAt": state.WindowClosedAt.UTC().Format(time.RFC3339),
 			"note":           "The launch window was already closed, so this launch reads no staged token. A person manages production in the Zerops app.",
-			"tokenLifecycle": launchTokenLifecycleBlock(nil, state, stateDir),
+			"tokenLifecycle": launchTokenLifecycleBlock(state, stateDir),
 		}), nil, nil
 	}
 
@@ -108,7 +105,6 @@ func handleLaunchConfirmProduction(
 	}
 	var warnings []string
 	var liveness []map[string]any
-	var tokens []platform.IntegrationTokenInfo
 	if launchKey == "" {
 		warnings = append(warnings, "liveness unverified: no staged "+ops.LaunchTokenKey(launchID)+" secret and no launchKey — confirm the production services in the dashboard")
 	} else {
@@ -117,9 +113,6 @@ func handleLaunchConfirmProduction(
 			warnings = append(warnings, fmt.Sprintf("liveness unverified: launch token rejected (%v)", adminErr))
 		} else {
 			liveness, warnings = launchConfirmLiveness(ctx, admin, state, warnings)
-			if listed, tokErr := admin.ListIntegrationTokens(ctx); tokErr == nil {
-				tokens = listed
-			}
 			admin.Close()
 		}
 	}
@@ -205,7 +198,7 @@ func handleLaunchConfirmProduction(
 		"stagedSecretDeleted": end.deleted,
 		"liveness":            liveness,
 		"warnings":            warnings,
-		"tokenLifecycle":      launchTokenLifecycleBlock(tokens, state, stateDir),
+		"tokenLifecycle":      launchTokenLifecycleBlock(state, stateDir),
 		"nextStep":            "The launch lifecycle is complete. Every later release ships through the tag pipeline, and a person manages production in the Zerops app.",
 	}), nil, nil
 }
@@ -237,23 +230,18 @@ func launchConfirmLiveness(ctx context.Context, admin platform.ProjectAdminClien
 	return rows, warnings
 }
 
-// launchTokenLifecycleBlock renders the regenerate recommendation. The
-// token-id match is best-effort: integration tokens that can create
-// projects, preferring ones whose project access lists the launched
-// project; exactly one candidate → named, else the generic dashboard
-// pointer stands.
+// launchTokenLifecycleBlock renders the regenerate recommendation. Which token
+// it is comes from the launch's record alone (tokenWords).
 //
 // One token may serve several productions, and nothing records which were given
 // the same one, so the other launches are named with what each needs then.
-func launchTokenLifecycleBlock(tokens []platform.IntegrationTokenInfo, state *launchState, stateDir string) map[string]any {
+func launchTokenLifecycleBlock(state *launchState, stateDir string) map[string]any {
 	block := map[string]any{
 		"truth":     "The integration token itself STAYS VALID — regeneration, not expiry, is what invalidates it. This launch's staged copy is deleted; the GitHub repo secret (actions family) keeps its own copy.",
 		"dashboard": launchTokenDashboardURL,
+		"token":     "This launch's token is " + tokenWords(state) + ".",
 	}
-	recommendation := "Recommended hygiene: regenerate the token in the Zerops dashboard — regeneration keeps all settings and immediately invalidates the old value everywhere, including every copy this conversation ever saw — then update the GitHub repo secret with the new value (refreshSecretCommand)."
-	if matched := matchLaunchToken(tokens, state.TargetProjectID); matched != nil {
-		block["token"] = map[string]any{"id": matched.ID, "name": matched.Name}
-	}
+	recommendation := "Recommended hygiene: regenerate this launch's token (tokenLifecycle.token says which one it is) in the Zerops dashboard — regeneration keeps all settings and immediately invalidates the old value everywhere, including every copy this conversation ever saw — then update the GitHub repo secret with the new value (refreshSecretCommand). " + regenerateWarning
 	if cmd := launchSecretRefreshCommand(stateDir, state); cmd != "" {
 		block["refreshSecretCommand"] = cmd
 	}
@@ -276,7 +264,7 @@ func launchTokenLifecycleBlock(tokens []platform.IntegrationTokenInfo, state *la
 	}
 	if len(others) > 0 {
 		block["otherLaunches"] = others
-		recommendation += " BEFORE regenerating, ask the user whether any production in otherLaunches was launched with the same token. For each that was: confirm or reset it first if its window is open, and run its refreshSecretCommand with the new value too, or its releases stop."
+		recommendation += " otherLaunches are the ones zcp has a record of; it does not know whether any has the same token. For each that the user says has it: confirm or reset it first if its window is open, and run its refreshSecretCommand with the new value too, or its releases stop."
 	}
 	if len(unread) > 0 {
 		block["unreadLaunches"] = unread
@@ -286,63 +274,14 @@ func launchTokenLifecycleBlock(tokens []platform.IntegrationTokenInfo, state *la
 	return block
 }
 
-// matchLaunchToken picks the single integration token that plausibly is
-// the launch token: canCreateProjects + access to the launched project
-// (creator access), falling back to canCreateProjects alone. Ambiguity
-// (0 or 2+ candidates) yields nil — the generic dashboard link stands.
-func matchLaunchToken(tokens []platform.IntegrationTokenInfo, prodProjectID string) *platform.IntegrationTokenInfo {
-	var creators, withAccess []platform.IntegrationTokenInfo
-	for _, tk := range tokens {
-		if !tk.CanCreateProjects {
-			continue
-		}
-		creators = append(creators, tk)
-		if slices.Contains(tk.ProjectIDs, prodProjectID) {
-			withAccess = append(withAccess, tk)
-		}
-	}
-	if len(withAccess) == 1 {
-		return &withAccess[0]
-	}
-	if len(creators) == 1 {
-		return &creators[0]
-	}
-	return nil
-}
-
 // launchSecretRefreshCommand prepares the post-regenerate repo-secret
 // update for the actions family. USER-RUN by design: the regenerated
 // value must not enter the conversation, so the user pastes it into the
 // command in their OWN terminal (gh auth already present there).
-// It names only the repository and the secret the launch's record vouches for.
 func launchSecretRefreshCommand(stateDir string, state *launchState) string {
-	if stateDir == "" || state == nil || state.TargetServiceHostname == "" {
+	meta := actionsMeta(stateDir, state)
+	if meta == nil {
 		return ""
 	}
-	meta, err := workflow.FindServiceMeta(stateDir, state.TargetServiceHostname)
-	if err != nil || meta == nil || meta.BuildIntegration != topology.BuildIntegrationActions {
-		return ""
-	}
-	repo := ownerRepoOf(state.SourceRepoURL)
-	if repo == "" {
-		repo = ownerRepoPlaceholder
-	}
-	name, where := ownProdPipeline(state).SecretName, ""
-	if from, to := movedFrom(meta, state); from != "" {
-		repo = ownerRepoPlaceholder
-		where = "; " + repo + " is the repository that delivers this production, " + from + " or " + to + ": ask the person which"
-	}
-	if !state.deliveryKnown() {
-		ids := make([]string, 0, len(state.RuntimeProds))
-		for _, job := range prodJobs(state) {
-			ids = append(ids, job.ServiceID)
-		}
-		deploysTo := "production project " + state.TargetProjectID
-		if len(ids) > 0 {
-			deploysTo = "service id " + strings.Join(ids, " or ")
-		}
-		name = "<secret name>"
-		where += "; <secret name> is the one read by the workflow in .github/workflows that deploys to " + deploysTo
-	}
-	return fmt.Sprintf("gh secret set %s -b \"<the regenerated token value>\" -R %s  # user-run in their own terminal — the value must not enter this conversation%s", name, repo, where)
+	return deliveryOf(meta, state).renewCommand()
 }

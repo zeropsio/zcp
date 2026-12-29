@@ -167,7 +167,7 @@ func executeExistingProjectMutation(
 		return blocker
 	}
 
-	resolved := resolveLaunchRuntimes(stateDir, input)
+	resolved := launchAgainRuntimes(stateDir, input, existing)
 
 	// Publish-side source-control gate (P-LP-10 hard re-check) — shared
 	// helper with executeLaunchMutation.
@@ -294,6 +294,9 @@ func executeExistingProjectMutation(
 		return busy
 	}
 	defer releaseToken()
+	if refusal := clearEarlierToken(ctx, sourceClient, corpus, existing, stageHost); refusal != nil {
+		return refusal
+	}
 	// The record comes before the token and names where it goes, so a reset
 	// finds the token whatever becomes of this call. The production project is
 	// recorded only once the token is staged: until then nothing is there to

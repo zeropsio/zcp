@@ -330,8 +330,10 @@ func handleLaunchProduction(
 				// The call that wrote it ended before recording what Zerops
 				// did: read its handle. Nothing created falls through to the
 				// mutation, which overwrites the state file.
-				if resp := readEndedLaunch(ctx, client, projectID, stateDir, existing, input.LaunchKey, apiHost, corpus); resp != nil {
-					return resp, nil, nil
+				if existing.TargetClientID == "" { // a launch into a given project creates none to look for
+					if resp := readEndedLaunch(ctx, client, projectID, stateDir, existing, input.LaunchKey, apiHost, corpus); resp != nil {
+						return resp, nil, nil
+					}
 				}
 			case topology.LaunchStatusFailed:
 				// Failed before target project was created → safe to
@@ -892,7 +894,7 @@ func executeLaunchMutation(
 	}
 	// Per-runtime sources are read inside composeLaunchBundleInputs.
 
-	resolved := resolveLaunchRuntimes(stateDir, input)
+	resolved := launchAgainRuntimes(stateDir, input, existing)
 	// primaryRuntime is resolved here (not at its historical position
 	// just before staging) because the delegated-path token-acquisition
 	// block, positioned immediately before staging, needs it to probe
@@ -1057,6 +1059,11 @@ func executeLaunchMutation(
 	// promoted runtime's push hostname + gate-validated RepoURL for
 	// forensic correlation; multi-runtime SourceRepoURL is captured in
 	// SourceSnapshot via the composer's digest.
+	if mintedName == "" { // a mint cleared it before it was sent
+		if refusal := clearEarlierToken(ctx, client, corpus, existing, stagedOn); refusal != nil {
+			return refusal, nil, nil
+		}
+	}
 	primaryRepoURL := ""
 	if len(gateResult.Checks) > 0 && gateResult.Checks[0] != nil {
 		primaryRepoURL = gateResult.Checks[0].MetaRemoteURL
@@ -1078,11 +1085,14 @@ func executeLaunchMutation(
 		// prod hostname, and a resume can re-run the check (LAUNCH-1).
 		RuntimeProds: runtimeProdsFromBundleInputs(bundleInputs),
 	}
+	if input.LaunchKey == "" && mintedName == "" && existing != nil {
+		// The token an earlier attempt staged goes on, and so does its name.
+		state.TokenAcquisition, state.MintedTokenName = existing.TokenAcquisition, existing.MintedTokenName
+	}
 	// The record comes before the token and names where it goes, so a reset
-	// finds the token whatever becomes of this call. A minted or staged one
-	// already has its record (resolveDelegatedLaunchToken), and refusing here
-	// would lose the token just minted.
-	if input.LaunchKey != "" {
+	// finds the token whatever becomes of this call. A minted one already has
+	// its record (resolveDelegatedLaunchToken), and refusing here would lose it.
+	if mintedName == "" {
 		if err := writeLaunchState(stateDir, state); err != nil {
 			return unrecordedLaunch(corpus, stateDir, state, "staging its token", "Nothing was changed", err), nil, nil
 		}
@@ -2418,7 +2428,7 @@ func composeFirstReleaseBlock(family topology.BuildIntegration, state *launchSta
 	switch family {
 	case topology.BuildIntegrationActions:
 		block.NextSteps = []string{
-			"Wire the actions track NOW — prodCd block: run secret.command (it conveys the staged " + ops.LaunchTokenKey(state.LaunchID) + " secret to the GitHub repo secret; no value is pasted), write prodCd.workflowFile at its path, commit + push.",
+			"Wire the actions track NOW — follow prodCd.steps in their order: secret.command conveys the staged " + ops.LaunchTokenKey(state.LaunchID) + " secret to the GitHub repo secret (no value is pasted), and the workflow file is committed and pushed.",
 			releaseStep,
 		}
 	case topology.BuildIntegrationWebhook:
@@ -2447,21 +2457,19 @@ func composeFirstReleaseBlock(family topology.BuildIntegration, state *launchSta
 // track that matches the declared integration. Nil when the source pair
 // declared webhook/none (the pipeline atoms own that story).
 func prodCDActionsBlock(stateDir string, state *launchState) map[string]any {
-	if stateDir == "" || state == nil || state.TargetServiceHostname == "" {
-		return nil
-	}
-	meta, err := workflow.FindServiceMeta(stateDir, state.TargetServiceHostname)
-	if err != nil || meta == nil || meta.BuildIntegration != topology.BuildIntegrationActions {
+	meta := actionsMeta(stateDir, state)
+	if meta == nil {
 		return nil
 	}
 	jobs := prodJobs(state)
 	if len(jobs) == 0 {
 		return nil
 	}
-	if moved := movedRepository(meta, state); moved != "" {
+	delivery := deliveryOf(meta, state)
+	if moved := delivery.moved(state); moved != "" {
 		return map[string]any{"track": "actions-tag", "question": moved}
 	}
-	pipeline := ownProdPipeline(state)
+	pipeline := delivery.names
 	var stepsB strings.Builder
 	for _, j := range jobs {
 		fmt.Fprintf(&stepsB, `      - name: Deploy %s to production
@@ -2499,7 +2507,7 @@ jobs:
 	// over ssh: its launch token is staged on zcp's own service, and GH_TOKEN
 	// is the PAT the person gives (docs/spec-workflows.md §10 P-LP-21).
 	if meta.DevIsPool() {
-		return poolPartProdCDActionsBlock(stateDir, meta, state, pipeline, workflowYAML, ownerRepo)
+		return poolPartProdCDActionsBlock(stateDir, meta, state, delivery, workflowYAML, ownerRepo)
 	}
 	key := ops.LaunchTokenKey(state.LaunchID)
 	tokenHost := meta.Hostname
@@ -2534,15 +2542,15 @@ jobs:
 			"command": secretCmd,
 		},
 		"steps": []string{
-			"1. " + takenStep(state, pipeline) + firstStep + " — it reads the staged " + key + " secret from " + tokenHost + " and sets it as the " + pipeline.SecretName + " GitHub repo secret (no value passes through the conversation). If it prints \"… empty on " + tokenHost + "\", this launch's token is not staged there — " + restage + " before retrying; do NOT proceed with an empty secret.",
-			"2. Write workflowFile.content at " + pipeline.WorkflowPath + " in the source repo, commit, push.",
+			"1. " + delivery.find() + firstStep + " — it reads the staged " + key + " secret from " + tokenHost + " and sets it as the " + pipeline.SecretName + " GitHub repo secret (no value passes through the conversation). If it prints \"… empty on " + tokenHost + "\", this launch's token is not staged there — " + restage + " before retrying; do NOT proceed with an empty secret.",
+			"2. " + delivery.writeOnly() + "Write workflowFile.content at " + pipeline.WorkflowPath + " in the source repo, commit, push.",
 			"3. From then on: zerops_workflow action=\"release\" service=\"" + meta.Hostname + "\" tags + pushes — the workflow deploys production.",
 		},
 		"ghPatRecommendation": patScope,
 		"hardening":           "Recommend to the user: a plain repo secret is effectively readable by any write-access collaborator (a workflow edit can exfiltrate it). Where the GitHub plan allows, move " + pipeline.SecretName + " to a `production` ENVIRONMENT secret with required reviewers and pin the deploy job with `environment: production` (environments on private repos need Pro/Team; required reviewers on private need Enterprise; public repos get both on any plan).",
 		"verification":        "A launch resume earns the actions track once the workflow file is present at the pushed HEAD; prod-ops status reflects it in the done boundary.",
 	}
-	return finishProdCDBlock(stateDir, state, pipeline, block)
+	return finishProdCDBlock(stateDir, state, delivery, block)
 }
 
 // poolPartProdCDActionsBlock is prodCDActionsBlock for a launched part whose
@@ -2556,7 +2564,8 @@ jobs:
 // tracked branch as every change does (commitVia) — never through a lease of
 // that branch, which no acquire takes — and the release tags the origin's tip
 // that holds it.
-func poolPartProdCDActionsBlock(stateDir string, meta *workflow.ServiceMeta, state *launchState, pipeline prodPipeline, workflowYAML, ownerRepo string) map[string]any {
+func poolPartProdCDActionsBlock(stateDir string, meta *workflow.ServiceMeta, state *launchState, delivery prodDelivery, workflowYAML, ownerRepo string) map[string]any {
+	pipeline := delivery.names
 	stage := state.TargetServiceHostname
 	if stage == "" || stage == meta.Hostname {
 		stage = meta.FirstStage().Hostname
@@ -2589,14 +2598,14 @@ func poolPartProdCDActionsBlock(stateDir string, meta *workflow.ServiceMeta, sta
 			"command": secretCmd,
 		},
 		"steps": []string{
-			"1. " + takenStep(state, pipeline) + "Collect the PAT from the user, put it in secret.command in place of the placeholder, and run it — it reads the staged " + key + " secret " + readFrom + " and sets it as the " + pipeline.SecretName + " GitHub repo secret. If it prints \"… empty on " + emptyOn + "\", this launch's token is not staged there — " + restageWords(state) + " before retrying; do NOT proceed with an empty secret.",
-			"2. Commit workflowFile.content at " + workflowPath + " as commitVia says.",
+			"1. " + delivery.find() + "Collect the PAT from the user, put it in secret.command in place of the placeholder, and run it — it reads the staged " + key + " secret " + readFrom + " and sets it as the " + pipeline.SecretName + " GitHub repo secret. If it prints \"… empty on " + emptyOn + "\", this launch's token is not staged there — " + restageWords(state) + " before retrying; do NOT proceed with an empty secret.",
+			"2. " + delivery.writeOnly() + "Commit workflowFile.content at " + workflowPath + " as commitVia says.",
 			"3. From then on: zerops_workflow action=\"release\" service=\"" + stage + "\" tags the origin's tip — the workflow deploys production.",
 		},
 		"ghPatRecommendation": "Pushing this workflow file needs the pool's GIT_TOKEN to be " + ghPATScopeRecommendation(ownerRepo, true) + " A Contents-only token 403s the .github/workflows/ push on the missing Workflows scope.",
 		"hardening":           "Recommend to the user: a plain repo secret is effectively readable by any write-access collaborator (a workflow edit can exfiltrate it). Where the GitHub plan allows, move " + pipeline.SecretName + " to a `production` ENVIRONMENT secret with required reviewers and pin the deploy job with `environment: production` (environments on private repos need Pro/Team; required reviewers on private need Enterprise; public repos get both on any plan).",
 	}
-	return finishProdCDBlock(stateDir, state, pipeline, block)
+	return finishProdCDBlock(stateDir, state, delivery, block)
 }
 
 // launchPipelineSummaryEntry is one runtime's CD observation row.

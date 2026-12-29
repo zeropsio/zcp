@@ -149,6 +149,25 @@ func unstageLaunchToken(ctx context.Context, client platform.Client, state *laun
 	return deleted, nil
 }
 
+// mayHaveStaged reports whether an attempt of the launch may have staged a
+// token. A preview stages none.
+func (s *launchState) mayHaveStaged() bool {
+	return s.tokenHost() != "" && s.Status != topology.LaunchStatusReadyToLaunch
+}
+
+// clearEarlierToken deletes the token an earlier attempt staged on another
+// service than host, before the record that names that service is replaced.
+func clearEarlierToken(ctx context.Context, client platform.Client, corpus []workflow.KnowledgeAtom, earlier *launchState, host string) *mcp.CallToolResult {
+	if !earlier.mayHaveStaged() || earlier.tokenHost() == host {
+		return nil
+	}
+	if _, err := unstageLaunchToken(ctx, client, earlier); err != nil {
+		return launchFailedResponse(corpus, topology.BlockerCategoryOther, "launch-token-stage-failed",
+			fmt.Sprintf("An earlier attempt of this launch may have left its token on %q, and it could not be deleted there: %v. Nothing was launched; re-call once that service can be reached.", earlier.tokenHost(), err))
+	}
+	return nil
+}
+
 // endStagedToken ends state's use of the staged tokens: it deletes the
 // launch's own, and the one an older zcp staged once no other launch of the
 // service depends on it. The caller holds the tokens (takeStagedToken).
@@ -241,7 +260,7 @@ func (s *launchState) words() string {
 // token when it is made again.
 func (s *launchState) needsStagedToken() bool {
 	refused := s.Status == topology.LaunchStatusFailed && s.TargetClientID != "" && s.TargetProjectID == ""
-	return s.WindowClosedAt.IsZero() && s.Status != topology.LaunchStatusReadyToLaunch && !refused
+	return s.WindowClosedAt.IsZero() && s.mayHaveStaged() && !refused
 }
 
 // launchKeyFromStage resolves the launch-window token from the staged

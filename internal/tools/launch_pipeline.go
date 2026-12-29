@@ -294,8 +294,10 @@ func pipelineBlockers(state *launchState, family topology.BuildIntegration) []to
 		if !entry.pending() {
 			continue
 		}
+		id := "pipeline-not-configured-" + hostname
 		msg := fmt.Sprintf("Runtime %q has no CD pipeline integration. Configure in Zerops dashboard.", hostname)
 		if entry.SkipReason != "" {
+			id = "pipeline-unread-" + hostname
 			msg = fmt.Sprintf("Whether runtime %q has a CD pipeline integration could not be read (%s). Call the launch again to read it again, or look in the Zerops dashboard, before you configure one.", hostname, entry.SkipReason)
 		}
 		if entry.DeepLink != "" {
@@ -310,7 +312,7 @@ func pipelineBlockers(state *launchState, family topology.BuildIntegration) []to
 			)
 		}
 		out = append(out, topology.Blocker{
-			ID:       "pipeline-not-configured-" + hostname,
+			ID:       id,
 			Severity: topology.BlockerSeverityWarn,
 			Category: topology.BlockerCategoryOther,
 			Message:  msg,

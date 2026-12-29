@@ -101,40 +101,119 @@ func ownerRepoOf(remote string) string {
 	return owner + "/" + repo
 }
 
-// movedFrom are the repository state was launched from and the other one its
-// pair pushes to now, "" twice when they are the same. Only the person knows
-// which of the two delivers the production.
-func movedFrom(meta *workflow.ServiceMeta, state *launchState) (from, to string) {
-	from, to = ownerRepoOf(state.SourceRepoURL), ownerRepoOf(meta.RemoteURL)
-	if from == "" || strings.EqualFold(from, to) {
-		return "", ""
-	}
-	return from, cmp.Or(to, "no GitHub repository")
+// prodDelivery is how one production is delivered, for every text that says it:
+// from which repository, by which workflow file and secret. What the record does
+// not prove is told as unknown, with where to look, and nothing names a guess.
+type prodDelivery struct {
+	// repository is the owner/repo that delivers, "" when the record names none
+	// or when the pair moved from one repository to the other: only the person
+	// knows then which of the two delivers.
+	repository, from, to string
+	// names are the production's own; known, that it has no other ones. A
+	// repository may still carry the ones an older zcp gave it.
+	names prodPipeline
+	known bool
+	// deploysTo is what the production's workflow deploys to.
+	deploysTo string
 }
 
-// movedRepository asks which repository delivers a production whose pair
-// moved, "" when it did not.
-func movedRepository(meta *workflow.ServiceMeta, state *launchState) string {
-	from, to := movedFrom(meta, state)
-	if from == "" {
+func deliveryOf(meta *workflow.ServiceMeta, state *launchState) prodDelivery {
+	d := prodDelivery{
+		repository: ownerRepoOf(state.SourceRepoURL),
+		names:      ownProdPipeline(state),
+		known:      state.deliveryKnown(),
+		deploysTo:  "production project " + state.TargetProjectID,
+	}
+	if to := ownerRepoOf(meta.RemoteURL); d.repository != "" && !strings.EqualFold(d.repository, to) {
+		d.from, d.to, d.repository = d.repository, cmp.Or(to, "no GitHub repository"), ""
+	}
+	jobs := prodJobs(state)
+	ids := make([]string, 0, len(jobs))
+	for _, job := range jobs {
+		ids = append(ids, job.ServiceID)
+	}
+	if len(ids) > 0 {
+		d.deploysTo = "service id " + strings.Join(ids, " or ")
+	}
+	return d
+}
+
+// find has the agent look for the workflow an older zcp may have written, "" for
+// a production that has its own names only.
+func (d prodDelivery) find() string {
+	if d.known {
 		return ""
 	}
-	pipeline := ownProdPipeline(state)
-	return fmt.Sprintf("%q was launched from %s, and its source pair now pushes to %s. Ask the person which repository delivers this production, and convey its token to neither before they answer. To deliver it from %s, point the pair back with git-push-setup and call the launch again. To deliver it from the other one, the person sets the repository secret %s there themselves, and a workflow at %s on its release branch deploys the production's services with it.",
-		state.TargetProjectName, from, to, from, pipeline.SecretName, pipeline.WorkflowPath)
+	return fmt.Sprintf("First read every file in .github/workflows on the repository's release branch: an older zcp may have wired this production already, and zcp does not know under which names. If one deploys to %s, keep it, write no second one, and use the secret name it reads instead of %s. Only if none does, use %s and the secret %s. Leave a workflow that deploys to anything else, and its secret, alone. ",
+		d.deploysTo, d.names.SecretName, d.names.WorkflowPath, d.names.SecretName)
 }
 
-// movedDelivery is movedRepository for a launch whose pair delivers through
-// GitHub Actions, "" for any other.
-func movedDelivery(stateDir string, state *launchState) string {
+// writeOnly is the condition on writing the production's workflow file.
+func (d prodDelivery) writeOnly() string {
+	return stringIf(!d.known, "Only if step 1 found no workflow of this production: ")
+}
+
+// moved asks which repository delivers a production whose pair moved, "" when
+// it did not.
+func (d prodDelivery) moved(state *launchState) string {
+	if d.from == "" {
+		return ""
+	}
+	return fmt.Sprintf("%q was launched from %s, and its source pair now pushes to %s. zcp does not know which repository delivers this production: ask the person, and convey its token to neither before they answer. To deliver it from %s, point the pair back with git-push-setup and call the launch again. To deliver it from the other one: %sthe person sets the repository secret themselves, by default %s, and a workflow on the release branch, by default %s, deploys the production's services with it. The secret's value is %s.",
+		state.TargetProjectName, d.from, d.to, d.from, d.find(), d.names.SecretName, d.names.WorkflowPath, tokenWords(state))
+}
+
+// renewCommand is the user-run command that puts a regenerated token into the
+// secret the production's workflow reads.
+func (d prodDelivery) renewCommand() string {
+	repo, name, where := cmp.Or(d.repository, ownerRepoPlaceholder), d.names.SecretName, ""
+	if d.from != "" {
+		where = "; " + repo + " is the repository that delivers this production, " + d.from + " or " + d.to + ": ask the person which"
+	}
+	if !d.known {
+		name = "<secret name>"
+		where += "; <secret name> is the one read by the workflow in .github/workflows that deploys to " + d.deploysTo
+	}
+	return fmt.Sprintf("gh secret set %s -b \"<the regenerated token value>\" -R %s  # user-run in their own terminal — the value must not enter this conversation%s", name, repo, where)
+}
+
+// actionsMeta is the pair of a launch it delivers through GitHub Actions, nil
+// for any other.
+func actionsMeta(stateDir string, state *launchState) *workflow.ServiceMeta {
 	if stateDir == "" || state == nil || state.TargetServiceHostname == "" {
-		return ""
+		return nil
 	}
 	meta, err := workflow.FindServiceMeta(stateDir, state.TargetServiceHostname)
 	if err != nil || meta == nil || meta.BuildIntegration != topology.BuildIntegrationActions {
+		return nil
+	}
+	return meta
+}
+
+// movedDelivery is the question of a moved production, "" for any other.
+func movedDelivery(stateDir string, state *launchState) string {
+	meta := actionsMeta(stateDir, state)
+	if meta == nil {
 		return ""
 	}
-	return movedRepository(meta, state)
+	return deliveryOf(meta, state).moved(state)
+}
+
+// regenerateWarning goes with every advice to regenerate a token: nothing
+// records which productions were given the same one.
+const regenerateWarning = "Regenerating stops every production that was given the same token, so ask the user first whether another one was."
+
+// tokenWords says which token is state's, as far as its record tells. The
+// organisation's token list proves nothing: it does not say who uses a token.
+func tokenWords(state *launchState) string {
+	switch {
+	case state.MintedTokenName != "":
+		return fmt.Sprintf("the one the user gave last or, when they gave none, the one zcp made and named %q. The user never saw that one: they regenerate it in the Zerops app, %s, to have its value. %s", state.MintedTokenName, launchTokenDashboardURL, regenerateWarning)
+	case state.deliveryKnown():
+		return "the one the user gave for this launch"
+	default:
+		return fmt.Sprintf("not known to zcp, because this launch's record does not say which token it used. The user looks at %s for the tokens that can reach project %s and says which one it is", launchTokenDashboardURL, state.TargetProjectID)
+	}
 }
 
 // besideNote names the repository's other productions, "" when no record of
@@ -155,29 +234,15 @@ func besideNote(stateDir string, state *launchState) string {
 		strings.Join(names, ", "), state.TargetProjectName)
 }
 
-// takenStep has the agent look for the delivery an older zcp may have written
-// before it writes one, "" when the launch was only told its own names.
-func takenStep(state *launchState, pipeline prodPipeline) string {
-	if state.deliveryKnown() {
-		return ""
-	}
-	return fmt.Sprintf("First read every file in .github/workflows on the repository's release branch, because an older zcp may have wired this production already. If one deploys to the service ids in workflowFile.content, keep it, write no second one, and use the secret name it reads instead of %s in secret.command. If none does, use the path and the secret name given here. Leave a workflow that deploys to other service ids, and its secret, alone. ",
-		pipeline.SecretName)
-}
-
 // restageWords is how a launch whose own token is not staged gets it back.
 func restageWords(state *launchState) string {
-	words := fmt.Sprintf("repeat the launch call for productionProjectName=%q with its same inputs and launchKey=<this production's token, from the user>", state.TargetProjectName)
-	if state.MintedTokenName != "" {
-		words += fmt.Sprintf(" (zcp made that token, so the user never saw it: they regenerate %q in the Zerops app, %s, and give the new value)", state.MintedTokenName, launchTokenDashboardURL)
-	}
-	return words
+	return fmt.Sprintf("repeat the launch call for productionProjectName=%q with its same inputs and launchKey=<this production's token, from the user>; that token is %s", state.TargetProjectName, tokenWords(state))
 }
 
 // finishProdCDBlock adds what holds for every pair's delivery block: the
 // repository's other productions, and that a closed launch has no staged token
 // to convey.
-func finishProdCDBlock(stateDir string, state *launchState, pipeline prodPipeline, block map[string]any) map[string]any {
+func finishProdCDBlock(stateDir string, state *launchState, delivery prodDelivery, block map[string]any) map[string]any {
 	if note := besideNote(stateDir, state); note != "" {
 		block["otherProductions"] = note
 	}
@@ -185,12 +250,12 @@ func finishProdCDBlock(stateDir string, state *launchState, pipeline prodPipelin
 		return block
 	}
 	block["secret"] = map[string]any{
-		"name":    pipeline.SecretName,
-		"source":  "The launch window is closed, so zcp holds no token for this production. The user sets the secret in their own terminal with this production's token; never ask them to paste it here.",
-		"command": launchSecretRefreshCommand(stateDir, state),
+		"name":    delivery.names.SecretName,
+		"source":  "The launch window is closed, so zcp holds no token for this production. The user sets the secret in their own terminal with this production's token; never ask them to paste it here. That token is " + tokenWords(state) + ".",
+		"command": delivery.renewCommand(),
 	}
 	if steps, ok := block["steps"].([]string); ok {
-		steps[0] = "1. " + takenStep(state, pipeline) + "If the repository has no such secret yet, the user runs secret.command in their own terminal."
+		steps[0] = "1. " + delivery.find() + "If the repository has no such secret yet, the user runs secret.command in their own terminal."
 	}
 	return block
 }

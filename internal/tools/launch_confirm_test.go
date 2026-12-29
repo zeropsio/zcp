@@ -55,11 +55,7 @@ func TestConfirmProduction_DeletesStageAndStamps(t *testing.T) {
 	seedConfirmState(t, stateDir, topology.LaunchStatusLaunched, time.Time{})
 	stageClient := stagedSourceClient()
 	m := platform.NewMockProjectAdminClient().
-		WithServices([]platform.ServiceStack{{ID: "svc-prod-app", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}}).
-		WithIntegrationTokens([]platform.IntegrationTokenInfo{
-			{ID: "tok-1", Name: "zcp-launch-myapp-prod", CanCreateProjects: true, ProjectIDs: []string{"prod-proj-123"}},
-			{ID: "tok-2", Name: "unrelated", CanCreateProjects: false},
-		})
+		WithServices([]platform.ServiceStack{{ID: "svc-prod-app", Name: "app", Status: platform.ReadServiceStatus("ACTIVE")}})
 	captured := captureAdminFactory(t, m)
 
 	result, _, err := handleLaunchConfirmProduction(context.Background(), "src-proj", stageClient, confirmInput(true), stateDir, "")
@@ -85,15 +81,15 @@ func TestConfirmProduction_DeletesStageAndStamps(t *testing.T) {
 	if updated.WindowClosedAt.IsZero() {
 		t.Error("WindowClosedAt must be stamped after the close")
 	}
-	// Regenerate note + dashboard pointer + matched token name.
-	for _, want := range []string{"egenerat", "token-management", "zcp-launch-myapp-prod"} {
+	// Regenerate note + dashboard pointer + which token it is.
+	for _, want := range []string{"egenerat", "token-management", "not known to zcp"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("close response missing %q:\n%s", want, body)
 		}
 	}
 	// The liveness read ran with the staged token; the value never leaks.
 	if *captured != sentinelLaunchKey {
-		t.Errorf("liveness/token-list read must use the staged token; factory got %q", *captured)
+		t.Errorf("liveness read must use the staged token; factory got %q", *captured)
 	}
 	if strings.Contains(body, sentinelLaunchKey) {
 		t.Errorf("close response leaks the token value:\n%s", body)

@@ -2,6 +2,7 @@ package tools
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -170,6 +171,23 @@ func resolveLaunchRuntimes(stateDir string, input WorkflowInput) []resolvedLaunc
 		})
 	}
 	return out
+}
+
+// launchAgainRuntimes are the runtimes a launch call promotes, led by the one an
+// earlier attempt of the launch staged its token for. The first one decides where
+// the token goes, so the order a retry names them in does not move it.
+func launchAgainRuntimes(stateDir string, input WorkflowInput, existing *launchState) []resolvedLaunchRuntime {
+	resolved := resolveLaunchRuntimes(stateDir, input)
+	if !existing.mayHaveStaged() {
+		return resolved
+	}
+	if i := slices.IndexFunc(resolved, func(r resolvedLaunchRuntime) bool {
+		return launchRuntimeHost(r) == existing.TargetServiceHostname
+	}); i > 0 {
+		first := resolved[i]
+		return slices.Insert(slices.Delete(resolved, i, i+1), 0, first)
+	}
+	return resolved
 }
 
 // launchesStage reports whether the pair is promoted by its stage: a dev pool

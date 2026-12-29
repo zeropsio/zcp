@@ -8,6 +8,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -32,8 +33,7 @@ const (
 
 // delegatedTokenName derives the dashboard-visible name minted for the
 // delegated launch-window token from the production project name — pure
-// operator recognition (does NOT feed matchLaunchToken, which matches on
-// access properties, not name). Sanitizes to [a-z0-9-], collapses
+// operator recognition (nothing is matched by it). Sanitizes to [a-z0-9-], collapses
 // repeated HYPHEN runs only (never repeated letters), and truncates the
 // suffix so the total name never exceeds the platform's length ceiling.
 // An empty or fully-punctuation suffix collapses to the bare prefix
@@ -184,11 +184,12 @@ const tokenAcquisitionDelegated = "delegated"
 // exists or MAY exist (indeterminate mint, empty-token response,
 // admin-factory failure) and "" when the typed 403 proved nothing was
 // created (race-unavailable). This attempt staged nothing; earlier, the record
-// it replaces, names where an attempt before it may have.
+// it replaces, names the token an attempt before it may have staged, and where.
 func abortDelegatedMint(stateDir, launchID string, launch *ops.LaunchBundle, reason, mintedName string, earlier *launchState) {
 	var staged stagedToken
-	if earlier != nil && earlier.Status != topology.LaunchStatusReadyToLaunch {
+	if earlier.mayHaveStaged() {
 		staged = stagedToken{runtime: earlier.TargetServiceHostname, on: earlier.tokenHost()}
+		mintedName = cmp.Or(mintedName, earlier.MintedTokenName)
 	}
 	state := delegatedLaunchState(launchID, launch, mintedName, staged)
 	state.Status = topology.LaunchStatusFailed
@@ -266,7 +267,12 @@ func resolveDelegatedLaunchToken(
 	// — the delegation was already spent by the earlier attempt.
 	// Only the launch's own token: a project created with another launch's
 	// would be reached by that launch's delivery.
-	staged, stageErr := readStagedToken(ctx, client, sourceProjectID, launchTokenHost(primaryRuntime, rt), ops.LaunchTokenKey(launchID))
+	host := launchTokenHost(primaryRuntime, rt)
+	stagedOn := host
+	if existing.mayHaveStaged() {
+		stagedOn = existing.tokenHost()
+	}
+	staged, stageErr := readStagedToken(ctx, client, sourceProjectID, stagedOn, ops.LaunchTokenKey(launchID))
 	if stageErr != nil {
 		auditReject("delegated retry: read staged token: " + stageErr.Error())
 		return "", "", launchFailedResponse(corpus, topology.BlockerCategoryOther,
@@ -294,6 +300,11 @@ func resolveDelegatedLaunchToken(
 		return "", "", delegationUnavailableResponse(corpus, input, sourceEnvs, sourceCtx, launchBundle, bundleInputs, resolved, stateDir, listErr != nil)
 	}
 
+	// zcp cannot read a token it finds masked, so the new one replaces it.
+	if refusal := clearEarlierToken(ctx, client, corpus, existing, host); refusal != nil {
+		return "", "", refusal
+	}
+
 	mintedName = delegatedTokenName(input.ProductionProjectName)
 
 	// FATAL pre-mint state write (delegated-path-only gate, D-3): if
@@ -306,7 +317,7 @@ func resolveDelegatedLaunchToken(
 	// It names where the token goes, so a reset finds one that a call staged
 	// before it died.
 	preMint := delegatedLaunchState(launchID, launchBundle, mintedName,
-		stagedToken{runtime: launchRuntimeHost(primaryRuntime), on: launchTokenHost(primaryRuntime, rt)})
+		stagedToken{runtime: launchRuntimeHost(primaryRuntime), on: host})
 	if err := writeLaunchState(stateDir, preMint); err != nil {
 		auditReject("write pre-mint launch state: " + err.Error())
 		return "", "", launchFailedResponse(corpus, topology.BlockerCategoryOther,

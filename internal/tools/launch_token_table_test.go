@@ -49,7 +49,7 @@ func resetTwice(t *testing.T, stateDir string, client platform.Client, projectID
 // LT-CUTOFF: the record names the token's service before the token is written.
 // witness: internal/tools/launch_existing.go | 		TargetServiceHostname: runtimeHost, → 		TargetServiceHostname: "",
 // witness: internal/tools/workflow_launch_production.go | 		if err := writeLaunchState(stateDir, state); err != nil { → 		if err := error(nil); err != nil {
-// witness: internal/tools/launch_delegation.go | 		stagedToken{runtime: launchRuntimeHost(primaryRuntime), on: launchTokenHost(primaryRuntime, rt)}) → 		stagedToken{})
+// witness: internal/tools/launch_delegation.go | 		stagedToken{runtime: launchRuntimeHost(primaryRuntime), on: host}) → 		stagedToken{})
 func TestLaunchStage_LTCutoff_TheResetFindsTheToken(t *testing.T) {
 	// non-parallel: the launches swap the package's client factories.
 	key := ops.LaunchTokenKey(generateLaunchID("source-project-id", "myapp-prod"))
@@ -95,7 +95,8 @@ func TestLaunchStage_LTCutoff_TheResetFindsTheToken(t *testing.T) {
 
 // LT-PLACEKEPT: a Mate's key reads its staged token masked, so a retry may mint
 // again, and its refusal keeps where the earlier token lies.
-// witness: internal/tools/launch_delegation.go | earlier != nil && earlier.Status != topology.LaunchStatusReadyToLaunch → earlier != nil && earlier.Status == ""
+// witness: internal/tools/launch_delegation.go | if earlier.mayHaveStaged() { → if false {
+// witness: internal/tools/launch_delegation.go | mintedName = cmp.Or(mintedName, earlier.MintedTokenName) → _ = cmp.Or(mintedName, earlier.MintedTokenName)
 func TestLaunchStage_LTPlacekept_ALaterMintRefusedKeepsIt(t *testing.T) {
 	// non-parallel: the launches swap the package's client factories.
 	key := ops.LaunchTokenKey(generateLaunchID("source-project-id", "myapp-prod"))
@@ -105,19 +106,23 @@ func TestLaunchStage_LTPlacekept_ALaterMintRefusedKeepsIt(t *testing.T) {
 	earlier := earlierLaunch("source-project-id", canonicalLaunchTestRemoteURL, func(s *launchState) {
 		s.LaunchID, s.TargetProjectName, s.TargetProjectID = generateLaunchID("source-project-id", "myapp-prod"), "myapp-prod", ""
 		s.Status, s.CreateSent, s.TokenAcquisition = topology.LaunchStatusFailed, false, tokenAcquisitionDelegated
+		s.MintedTokenName = "zcp-made-before"
 	})
 	if err := writeLaunchState(stateDir, earlier); err != nil {
 		t.Fatal(err)
 	}
 	client := pLP3MockClient().WithTokenDelegations(usableDelegation()).
 		WithServiceEnv("svc-app", []platform.ServiceEnvVar{{ID: "own", Key: key, Masked: true}}).
-		WithError("MintDelegatedLaunchToken", errors.New("no answer"))
+		WithError("MintDelegatedLaunchToken", platform.NewPlatformError(platform.ErrDelegationUnavailable, "refused", ""))
 	if _, _, err := handleLaunchProduction(context.Background(), "source-project-id", client, nil, nil,
 		delegatedPublishInput(), stateDir, pLP3ContainerRuntime(), pLP3SSHFrozen(), ""); err != nil {
 		t.Fatal(err)
 	}
 	if client.CallCount("MintDelegatedLaunchToken") != 1 {
 		t.Fatal("the case minted nothing")
+	}
+	if state, err := readLaunchState(stateDir, earlier.LaunchID); err != nil || state.MintedTokenName != "zcp-made-before" {
+		t.Errorf("%v: the record lost the name of the token that is staged: %+v", err, state)
 	}
 	answer := resetTwice(t, stateDir, client, "source-project-id", "myapp-prod")
 	if hasStaged(t, client, "svc-app", key) {
@@ -155,5 +160,158 @@ func TestLaunchStage_LTHostgone_TheTokenGivenAgainGoesOn(t *testing.T) {
 		if refusal := restageLaunchToken(context.Background(), client, stateDir, state, "own-token", ""); (refusal != nil) != (listErr != nil) {
 			t.Errorf("%s: %v, want it refused = %t", read, refusal, listErr != nil)
 		}
+	}
+}
+
+// LT-WHICHTOKEN: only the launch's own record says which token is its.
+// witness: internal/tools/launch_prod_pipeline.go | 	case state.MintedTokenName != "": → 	case false:
+// witness: internal/tools/launch_prod_pipeline.go | 	case state.deliveryKnown(): → 	case true:
+// witness: internal/tools/workflow_launch_production.go | state.TokenAcquisition, state.MintedTokenName = existing.TokenAcquisition, existing.MintedTokenName → _ = existing.MintedTokenName
+func TestLaunchToken_LTWhichtoken_OnlyWhatTheRecordSays(t *testing.T) {
+	// non-parallel: the retry swaps the package's client factories.
+	stateDir := t.TempDir()
+	installLaunchGateReady(t, stateDir, "app", canonicalLaunchTestRemoteURL)
+	const gave, unknown = "the one the user gave for this launch", "not known to zcp"
+	for launched, tc := range map[string]struct {
+		change      func(*launchState)
+		want, never string
+	}{
+		"with the user's token": {func(s *launchState) { s.takeProject("p") }, gave, unknown},
+		"with a minted token":   {func(s *launchState) { s.takeProject("p"); s.MintedTokenName = "zcp-made" }, "zcp-made", unknown},
+		"by an older zcp":       {func(*launchState) {}, unknown, gave},
+	} {
+		state := earlierLaunch("src", canonicalLaunchTestRemoteURL, tc.change)
+		advice := launchTokenLifecycleBlock(state, stateDir)
+		for at, text := range map[string]string{"regenerate": advice["token"].(string), "stage again": restageWords(state)} {
+			if !strings.Contains(text, tc.want) || strings.Contains(text, tc.never) {
+				t.Errorf("%s, %s: want %q: %s", launched, at, tc.want, text)
+			}
+		}
+		if !strings.Contains(advice["recommendation"].(string), regenerateWarning) {
+			t.Errorf("%s: the advice to regenerate leaves out the other productions of the token: %v", launched, advice)
+		}
+	}
+
+	failed := earlierLaunch("source-project-id", canonicalLaunchTestRemoteURL, func(s *launchState) {
+		s.LaunchID, s.TargetProjectName, s.TargetProjectID = generateLaunchID("source-project-id", "myapp-prod"), "myapp-prod", ""
+		s.Status, s.CreateSent = topology.LaunchStatusFailed, false
+		s.TokenAcquisition, s.MintedTokenName = tokenAcquisitionDelegated, "zcp-made"
+	})
+	if err := writeLaunchState(stateDir, failed); err != nil {
+		t.Fatal(err)
+	}
+	defer installMockAdminFactory(t, happyMockAdmin())()
+	client := pLP3MockClient().WithTokenDelegations(usableDelegation()).
+		WithServiceEnv("svc-app", []platform.ServiceEnvVar{{ID: "own", Key: ops.LaunchTokenKey(failed.LaunchID), Content: sentinelMintedToken}})
+	if _, _, err := handleLaunchProduction(context.Background(), "source-project-id", client, nil, nil,
+		delegatedPublishInput(), stateDir, pLP3ContainerRuntime(), pLP3SSHFrozen(), ""); err != nil {
+		t.Fatal(err)
+	}
+	again, err := readLaunchState(stateDir, failed.LaunchID)
+	if err != nil || again.TargetProjectID == "" || client.CallCount("MintDelegatedLaunchToken") != 0 || again.MintedTokenName != "zcp-made" {
+		t.Errorf("%v: a retry with the staged token loses its name: %+v", err, again)
+	}
+}
+
+// LT-ONEPLACE: a launch called again leaves its token in one service.
+// witness: internal/tools/workflow_launch_production.go | clearEarlierToken(ctx, client, corpus, existing, stagedOn) → clearEarlierToken(ctx, client, corpus, nil, stagedOn)
+// witness: internal/tools/launch_delegation.go | clearEarlierToken(ctx, client, corpus, existing, host) → clearEarlierToken(ctx, client, corpus, nil, host)
+// witness: internal/tools/launch_delegation.go | 		stagedOn = existing.tokenHost() → 		_ = existing.tokenHost()
+// witness: internal/tools/launch_existing.go | clearEarlierToken(ctx, sourceClient, corpus, existing, stageHost) → clearEarlierToken(ctx, sourceClient, corpus, nil, stageHost)
+// witness: internal/tools/launch_promotables.go | launchRuntimeHost(r) == existing.TargetServiceHostname → false
+func TestLaunchStage_LTOneplace_ARetryLeavesNoSecondToken(t *testing.T) {
+	// non-parallel: the launches swap the package's client factories.
+	earlier := earlierLaunch("source-project-id", canonicalLaunchTestRemoteURL, func(s *launchState) {
+		s.LaunchID, s.TargetProjectName, s.TargetProjectID = generateLaunchID("source-project-id", "myapp-prod"), "myapp-prod", ""
+		s.Status, s.CreateSent, s.TargetServiceHostname = topology.LaunchStatusFailed, false, "worker"
+	})
+	key := ops.LaunchTokenKey(earlier.LaunchID)
+	withKey := delegatedPublishInput()
+	withKey.ConfirmLaunch, withKey.LaunchKey = false, sentinelMintedToken
+	readable := platform.ServiceEnvVar{ID: "own", Key: key, Content: "earlier-token"}
+	masked := platform.ServiceEnvVar{ID: "own", Key: key, Masked: true}
+	for into, tc := range map[string]struct {
+		input  WorkflowInput
+		staged platform.ServiceEnvVar
+		token  string
+	}{
+		"a given project":                        {existingCompleteInput(), readable, sentinelExistingProdToken},
+		"a new project, the key given":           {withKey, readable, sentinelMintedToken},
+		"a new project, its staged token reused": {delegatedPublishInput(), readable, "earlier-token"},
+		"a new project, minted anew":             {delegatedPublishInput(), masked, sentinelMintedToken},
+	} {
+		t.Run(into+", without the earlier service", func(t *testing.T) {
+			stateDir := t.TempDir()
+			installLaunchGateReady(t, stateDir, "app", canonicalLaunchTestRemoteURL)
+			if err := writeLaunchState(stateDir, earlier); err != nil {
+				t.Fatal(err)
+			}
+			defer installMockAdminFactory(t, happyMockAdmin())()
+			defer setExistingProdTokenClientFactory(func(string, string) (platform.Client, error) {
+				return existingTargetMock(expectedExistingProjectID, nil), nil
+			})()
+			client := pLP3MockClient().WithTokenDelegations(usableDelegation()).
+				WithMintedToken(platform.MintedToken{Token: sentinelMintedToken, TokenID: "minted-id"})
+			services, err := client.ListServicesDirect(context.Background(), "source-project-id")
+			if err != nil {
+				t.Fatal(err)
+			}
+			worker := services[0]
+			worker.ID, worker.Name = "svc-worker", "worker"
+			client.WithServices(append(slices.Clone(services), worker)).
+				WithServiceEnv("svc-worker", []platform.ServiceEnvVar{tc.staged})
+			result, _, err := handleLaunchProduction(context.Background(), "source-project-id", client, nil, nil,
+				tc.input, stateDir, pLP3ContainerRuntime(), pLP3SSHFrozen(), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			envs, err := client.GetServiceEnv(context.Background(), "svc-app")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.ContainsFunc(envs, func(e platform.ServiceEnvVar) bool { return e.Key == key && e.Content == tc.token }) || hasStaged(t, client, "svc-worker", key) {
+				t.Errorf("want the token on app alone: %s", extractText(result))
+			}
+		})
+	}
+
+	stateDir := t.TempDir()
+	runtimes := launchAgainRuntimes(stateDir, WorkflowInput{Promotables: []LaunchPromotableInput{{Hostname: "app"}, {Hostname: "worker"}}}, earlier)
+	if len(runtimes) != 2 || launchRuntimeHost(runtimes[0]) != "worker" || launchRuntimeHost(runtimes[1]) != "app" {
+		t.Errorf("the retry's order moves the token from worker: %+v", runtimes)
+	}
+}
+
+// LT-GIVENAGAIN: nothing is looked for with the token of a cut off launch into
+// a given project, for it created none.
+// witness: internal/tools/workflow_launch_production.go | if existing.TargetClientID == "" { // → if true { //
+func TestLaunchExisting_LTGivenagain_TakesTheNewToken(t *testing.T) {
+	// non-parallel: the launches swap the package's client factories.
+	stateDir := t.TempDir()
+	installLaunchGateReady(t, stateDir, "app", canonicalLaunchTestRemoteURL)
+	cutOff := earlierLaunch("source-project-id", canonicalLaunchTestRemoteURL, func(s *launchState) {
+		s.LaunchID, s.TargetProjectName, s.TargetProjectID = generateLaunchID("source-project-id", "myapp-prod"), "myapp-prod", ""
+		s.Status, s.CreateSent, s.TargetClientID, s.ImportedServices = topology.LaunchStatusLaunching, false, "user-client-id", nil
+	})
+	if err := writeLaunchState(stateDir, cutOff); err != nil {
+		t.Fatal(err)
+	}
+	defer setProjectAdminClientFactory(func(token, _, _ string) (platform.ProjectAdminClient, error) {
+		if token == "old-token" {
+			return nil, platform.NewPlatformError(platform.ErrPermissionDenied, "the old token is refused", "")
+		}
+		return happyMockAdmin(), nil
+	})()
+	defer setExistingProdTokenClientFactory(func(string, string) (platform.Client, error) {
+		return existingTargetMock(expectedExistingProjectID, nil), nil
+	})()
+	client := pLP3MockClient().WithServiceEnv("svc-app", []platform.ServiceEnvVar{{ID: "own", Key: ops.LaunchTokenKey(cutOff.LaunchID), Content: "old-token"}})
+	result, _, err := handleLaunchProduction(context.Background(), "source-project-id", client, nil, nil,
+		existingCompleteInput(), stateDir, pLP3ContainerRuntime(), pLP3SSHFrozen(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if answer := decodeLaunchResp(t, []byte(extractText(result))); answer.Status != topology.LaunchStatusLaunched {
+		t.Errorf("want it launched with the new token: %s", extractText(result))
 	}
 }

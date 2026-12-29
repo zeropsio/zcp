@@ -60,7 +60,7 @@ func otherLaunch(change func(*launchState)) *launchState {
 // while another launch of the service needs it.
 // witness: internal/tools/launch_stage.go | err != nil || len(end.neededBy) > 0 { → err != nil {
 // witness: internal/tools/launch_stage.go | s.WindowClosedAt.IsZero() && → true &&
-// witness: internal/tools/launch_stage.go | s.Status != topology.LaunchStatusReadyToLaunch && → true &&
+// witness: internal/tools/launch_stage.go | s.Status != topology.LaunchStatusReadyToLaunch → true
 // witness: internal/tools/launch_stage.go | s.tokenHost() == state.tokenHost() && → true &&
 // witness: internal/tools/launch_stage.go | s.SourceProjectID == state.SourceProjectID && → true &&
 func TestLaunchStage_LTTokenkept_TheLastLaunchDeletesIt(t *testing.T) {

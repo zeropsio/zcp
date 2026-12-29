@@ -136,7 +136,7 @@ func TestLaunchStage_LTOwnkey_EachDeliveryTakesItsOwnToken(t *testing.T) {
 }
 
 // LT-RENEWOWN: the renewal sets the secret the production's workflow reads.
-// witness: internal/tools/launch_confirm.go | name, where := ownProdPipeline(state).SecretName, "" → name, where := "ZEROPS_TOKEN_PROD", ""
+// witness: internal/tools/launch_prod_pipeline.go | cmp.Or(d.repository, ownerRepoPlaceholder), d.names.SecretName, "" → cmp.Or(d.repository, ownerRepoPlaceholder), "ZEROPS_TOKEN_PROD", ""
 func TestLaunchDelivery_LTRenewown_TheNameItWasGiven(t *testing.T) {
 	// non-parallel: the launch swaps the package's client factories.
 	stateDir := t.TempDir()
@@ -156,7 +156,7 @@ func TestLaunchDelivery_LTRenewown_TheNameItWasGiven(t *testing.T) {
 }
 
 // LT-OLDDELIVERY: a record of an older zcp proves no secret name.
-// witness: internal/tools/launch_confirm.go | if !state.deliveryKnown() { → if false {
+// witness: internal/tools/launch_prod_pipeline.go | 	if !d.known { → 	if false {
 func TestLaunchDelivery_LTOlddelivery_IsReadInTheRepository(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
@@ -178,6 +178,7 @@ func TestLaunchDelivery_LTOlddelivery_IsReadInTheRepository(t *testing.T) {
 
 // LT-RENEWALL: the advice to regenerate a token covers every production that
 // may have been given the same one.
+// witness: internal/tools/launch_stage.go | return s.tokenHost() != "" && s.Status → return s != nil && s.Status
 // witness: internal/tools/launch_confirm.go | if !other.hasProduction() && !other.needsStagedToken() { → if true {
 // witness: internal/tools/launch_confirm.go | if !other.hasProduction() && !other.needsStagedToken() { → if !other.hasProduction() {
 func TestLaunchConfirm_LTRenewall_EveryDeliveryOfTheToken(t *testing.T) {
@@ -189,10 +190,19 @@ func TestLaunchConfirm_LTRenewall_EveryDeliveryOfTheToken(t *testing.T) {
 	})); err != nil {
 		t.Fatal(err)
 	}
+	if err := writeLaunchState(l.stateDir, earlierLaunch("source-project-id", canonicalLaunchTestRemoteURL, func(s *launchState) {
+		s.LaunchID, s.TargetProjectName = generateLaunchID("source-project-id", "unstaged-prod"), "unstaged-prod"
+		s.Status, s.TargetProjectID, s.TargetServiceHostname = topology.LaunchStatusFailed, "", "" // it staged none
+	})); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"b-prod", "b-prod"} { // the second answers a closed window
 		answer := l.confirm(t, name)
 		if !strings.Contains(answer, "a-prod") || !strings.Contains(answer, "earlier-prod") || !strings.Contains(answer, "gh secret set "+secret+" ") {
 			t.Errorf("the advice to regenerate leaves out a-prod's delivery (%s): %s", secret, answer)
+		}
+		if strings.Contains(answer, "unstaged-prod") {
+			t.Errorf("a launch that staged no token is said to have one: %s", answer)
 		}
 	}
 }
@@ -223,6 +233,7 @@ func TestLaunchStage_LTRefusedkey_GoesWithoutTheHostsLock(t *testing.T) {
 }
 
 // LT-LOOKUPAGAIN: a failed read settles nothing about the pipeline.
+// witness: internal/tools/launch_pipeline.go | id = "pipeline-unread-" + hostname → id += ""
 // witness: internal/tools/launch_pipeline.go | e.SkipReason != pipelineSkipReasonOptedOut → e.SkipReason == ""
 // witness: internal/tools/workflow_launch_production.go | entry.pending() && entry.SkipReason == "" → entry.pending()
 // witness: internal/tools/workflow_launch_production.go | resumeKey, tokErr := resolveLaunchWindowToken(ctx, client, projectID, existing, cmp.Or(input.LaunchKey, input.ExistingProdToken)) → resumeKey, tokErr := resolveLaunchWindowToken(ctx, client, projectID, existing, input.LaunchKey)
@@ -238,6 +249,15 @@ func TestLaunchPipeline_LTLookupagain_ADeniedReadIsReadAgain(t *testing.T) {
 	}
 	if len(pipelineBlockers(state, topology.BuildIntegrationNone)) == 0 {
 		t.Error("a pipeline nobody could read is shown as nothing to do")
+	}
+	ids := map[string]bool{}
+	for _, b := range pipelineBlockers(&launchState{PipelineConfigurations: map[string]pipelineConfigEntry{
+		"app": {SkipReason: "lookup-failed: denied"}, "worker": {},
+	}}, topology.BuildIntegrationNone) {
+		ids[b.ID] = true
+	}
+	if !ids["pipeline-unread-app"] || !ids["pipeline-not-configured-worker"] {
+		t.Errorf("an unread pipeline is not told from a missing one: %v", ids)
 	}
 	state.PipelineCheckedAt = time.Now()
 	if atom := pickPipelineAtomID(state, topology.BuildIntegrationNone); atom != "" {
@@ -316,27 +336,44 @@ func TestLaunchStage_LTRestage_OnlyATokenThatReachesTheProduction(t *testing.T) 
 
 // LT-MOVEDREPO: a pair that pushes elsewhere since the launch conveys nothing
 // before the person says which repository delivers.
-// witness: internal/tools/launch_prod_pipeline.go | if from == "" || strings.EqualFold(from, to) { → if from != to || strings.EqualFold(from, to) {
+// witness: internal/tools/launch_prod_pipeline.go | d.repository != "" && !strings.EqualFold(d.repository, to) → d.repository == "" && to == ""
+// witness: internal/tools/launch_prod_pipeline.go | d.to, d.from, d.find(), → d.to, d.from, "",
 func TestLaunchDelivery_LTMovedrepo_ThePersonSaysWhichDelivers(t *testing.T) {
 	t.Parallel()
-	stateDir := t.TempDir()
-	installLaunchGateReady(t, stateDir, "app", canonicalLaunchTestRemoteURL)
-	state := earlierLaunch("src", "https://github.com/acme/earlier.git", func(*launchState) {})
-	block := prodCDActionsBlock(stateDir, state)
-	question, _ := block["question"].(string)
-	if block["secret"] != nil || !strings.Contains(question, "acme/earlier") {
-		t.Errorf("want the person asked and no token conveyed: %v", block)
-	}
-	release := composeFirstReleaseBlock(topology.BuildIntegrationActions, state, movedDelivery(stateDir, state))
-	if steps := strings.Join(release.NextSteps, " "); steps != question+" Release nothing before that." {
-		t.Errorf("the first release does not wait for the answer: %s", steps)
-	}
-	if !strings.Contains(question, ownProdPipeline(state).SecretName) || !strings.Contains(question, ownProdPipeline(state).WorkflowPath) {
-		t.Errorf("the question leaves out the names the other repository needs: %s", question)
-	}
-	renew := launchSecretRefreshCommand(stateDir, state)
-	if strings.Contains(renew, "-R acme/") || !strings.Contains(renew, "acme/earlier or "+ownerRepoOf(canonicalLaunchTestRemoteURL)) {
-		t.Errorf("renews the secret of a repository nobody said delivers: %s", renew)
+	for recorded, own := range map[string]bool{"by this zcp": true, "by an older zcp": false} {
+		t.Run(recorded, func(t *testing.T) {
+			t.Parallel()
+			stateDir := t.TempDir()
+			installLaunchGateReady(t, stateDir, "app", canonicalLaunchTestRemoteURL)
+			state := earlierLaunch("src", "https://github.com/acme/earlier.git", func(s *launchState) {
+				if own {
+					s.takeProject(s.TargetProjectID)
+				}
+			})
+			block := prodCDActionsBlock(stateDir, state)
+			question, _ := block["question"].(string)
+			if block["secret"] != nil || !strings.Contains(question, "acme/earlier") {
+				t.Errorf("want the person asked and no token conveyed: %v", block)
+			}
+			release := composeFirstReleaseBlock(topology.BuildIntegrationActions, state, movedDelivery(stateDir, state))
+			if steps := strings.Join(release.NextSteps, " "); steps != question+" Release nothing before that." {
+				t.Errorf("the first release does not wait for the answer: %s", steps)
+			}
+			names := ownProdPipeline(state)
+			if !strings.Contains(question, names.SecretName) || !strings.Contains(question, names.WorkflowPath) {
+				t.Errorf("the question leaves out the names the other repository needs: %s", question)
+			}
+			if looks := strings.Contains(question, "If one deploys to service id svc-earlier, keep it"); looks == own {
+				t.Errorf("the workflow it may have already is looked for = %t, want %t: %s", looks, !own, question)
+			}
+			renew := launchSecretRefreshCommand(stateDir, state)
+			if strings.Contains(renew, "-R acme/") || !strings.Contains(renew, "acme/earlier or "+ownerRepoOf(canonicalLaunchTestRemoteURL)) {
+				t.Errorf("renews the secret of a repository nobody said delivers: %s", renew)
+			}
+			if named := strings.Contains(renew, names.SecretName); named != own {
+				t.Errorf("the renewal names the new secret = %t, want %t: %s", named, own, renew)
+			}
+		})
 	}
 }
 
