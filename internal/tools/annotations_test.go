@@ -774,7 +774,7 @@ func TestAnnotations_MateMessageTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{`"to"`, `"words"`, `"attachmentTitle"`, `"attachmentText"`} {
+	for _, field := range []string{`"to"`, `"words"`, `"attachmentTitle"`, `"attachmentText"`, `"id"`} {
 		if !strings.Contains(string(schema), field) {
 			t.Errorf("input schema lacks %s: %s", field, schema)
 		}

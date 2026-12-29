@@ -27,6 +27,7 @@ type MessageMateInput struct {
 	Words           string `json:"words"                     jsonschema:"What you ask, written for that Mate: it has not seen this conversation."`
 	AttachmentTitle string `json:"attachmentTitle,omitempty" jsonschema:"A title for an attached excerpt, e.g. 'the failing request'."`
 	AttachmentText  string `json:"attachmentText,omitempty"  jsonschema:"The excerpt itself (log lines, an error, a spec); the lines that matter."`
+	ID              string `json:"id,omitempty"              jsonschema:"Only to send again a message HQ did not confirm: the message.id that answer gave, with the same words and attachment."`
 }
 
 // mateMessageSent is zerops_message_mate's answer: HQ's record of the
@@ -35,6 +36,23 @@ type MessageMateInput struct {
 type mateMessageSent struct {
 	Message hq.SentMessage `json:"message"`
 	Note    string         `json:"note"`
+}
+
+// mateMessageUnconfirmed is its answer when HQ may hold the message and did
+// not say so. The Mate server finds the conversation a reply belongs to by
+// message.id, so the answer is JSON; it names no Mate, as nothing is known
+// sent.
+type mateMessageUnconfirmed struct {
+	Message struct {
+		ID string `json:"id"`
+	} `json:"message"`
+	Note string `json:"note"`
+}
+
+func unconfirmed(id string) mateMessageUnconfirmed {
+	answer := mateMessageUnconfirmed{Note: "HQ did not confirm the message. Send it again with id " + id + ": under that id it can't arrive twice. If HQ still does not answer, tell your owner."}
+	answer.Message.ID = id
+	return answer
 }
 
 // RegisterMateMessages registers zerops_list_mates and zerops_message_mate:
@@ -93,43 +111,83 @@ func RegisterMateMessages(srv *mcp.Server, httpClient hq.Doer, rt runtime.Info) 
 		if !ok {
 			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, "HQ could not be addressed, so nothing was sent.", "")), nil, nil
 		}
-		peers, err := client.Peers(ctx)
-		if err != nil {
-			return convertError(causedError(err, platform.ErrAPIError, peersFailure(err, "nothing was sent"), "")), nil, nil
-		}
-		peer, refusal := resolvePeer(peers, in.To, "")
-		if refusal != "" {
-			// Read only for a refusal: a list of candidates names a colleague's
-			// Mate by its owner.
-			owner, _ := hqIdentity(rt).ReadMate(hq.MatePartChief).Owner()
-			_, refusal = resolvePeer(peers, in.To, owner)
-			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter, refusal, "")), nil, nil
-		}
-		serving, named, err := messageServing(os.LookupEnv(servingFileEnv))
-		if err != nil {
-			return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, fmt.Sprintf("The message this turn answers could not be read (%v), so nothing was sent. Tell your owner.", err), "")), nil, nil
-		}
-		msg := hq.MessageSend{To: peer.ProjectID, Words: in.Words}
-		if named {
-			msg.Serving = &serving
-		}
-		if in.AttachmentTitle != "" || in.AttachmentText != "" {
-			msg.Attachment = &hq.MessageAttachment{Title: in.AttachmentTitle, Text: in.AttachmentText}
-		}
-		sent, err := client.SendMessage(ctx, msg)
-		if said, waits := waitsForSend(err); waits {
-			ask, refusal := waitingAsk(uuid.NewString(), peer, in, said)
-			if refusal != "" {
-				return convertError(platform.NewPlatformError(platform.ErrInvalidParameter, refusal, "")), nil, nil
-			}
-			return jsonResult(ask), nil, nil
-		}
-		if err != nil {
-			return convertError(causedError(err, platform.ErrAPIError, sendRefusal(err), "")), nil, nil
-		}
-		return jsonResult(mateMessageSent{Message: sent, Note: sentWords(sent)}), nil, nil
+		return messageMate(ctx, client, rt, in), nil, nil
 	})
 	return true
+}
+
+// messageMate sends in to the Mate it names. With in.ID it repeats a message
+// HQ may already hold, so HQ's own record decides: a Mate that is no longer
+// listed is still asked about, and no failure says that nothing was sent.
+func messageMate(ctx context.Context, client hq.Client, rt runtime.Info, in MessageMateInput) *mcp.CallToolResult {
+	repeats := in.ID != ""
+	peers, err := client.Peers(ctx)
+	if repeats && hq.IsUnavailable(err) {
+		return jsonResult(unconfirmed(in.ID))
+	}
+	if err != nil {
+		return convertError(causedError(err, platform.ErrAPIError, peersFailure(err, "nothing was sent"), ""))
+	}
+	peer, refusal := resolvePeer(peers, in.To, "")
+	switch {
+	case refusal != "" && repeats:
+		peer = hq.Peer{ProjectID: strings.TrimSpace(in.To)}
+	case refusal != "":
+		// Read only for a refusal: a list of candidates names a colleague's
+		// Mate by its owner.
+		owner, _ := hqIdentity(rt).ReadMate(hq.MatePartChief).Owner()
+		_, refusal = resolvePeer(peers, in.To, owner)
+		return convertError(platform.NewPlatformError(platform.ErrInvalidParameter, refusal, ""))
+	}
+	serving, named, err := messageServing(os.LookupEnv(servingFileEnv))
+	if err != nil {
+		return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, fmt.Sprintf("The message this turn answers could not be read (%v), so nothing was sent. Tell your owner.", err), ""))
+	}
+	msg := hq.MessageSend{ID: in.ID, To: peer.ProjectID, Words: in.Words}
+	if !repeats {
+		msg.ID = uuid.NewString()
+	}
+	if named {
+		msg.Serving = &serving
+	}
+	if in.AttachmentTitle != "" || in.AttachmentText != "" {
+		msg.Attachment = &hq.MessageAttachment{Title: in.AttachmentTitle, Text: in.AttachmentText}
+	}
+	sent, unsent, err := sendTwice(ctx, client, msg)
+	if said, waits := waitsForSend(err); waits {
+		ask, refusal := waitingAsk(uuid.NewString(), peer, in, said)
+		if refusal != "" {
+			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter, refusal, ""))
+		}
+		return jsonResult(ask)
+	}
+	if hq.IsUnavailable(err) && (repeats || !unsent) {
+		return jsonResult(unconfirmed(msg.ID))
+	}
+	if err != nil {
+		return convertError(causedError(err, platform.ErrAPIError, sendRefusal(err), ""))
+	}
+	return jsonResult(mateMessageSent{Message: sent, Note: sentWords(sent)})
+}
+
+// sendAgainAfter is how long a send HQ did not answer waits for its repeat.
+const sendAgainAfter = 2 * time.Second
+
+// sendTwice sends msg, and once more under the same id if HQ did not answer.
+// unsent is whether no try reached HQ.
+func sendTwice(ctx context.Context, client hq.Client, msg hq.MessageSend) (sent hq.SentMessage, unsent bool, err error) {
+	sent, err = client.SendMessage(ctx, msg)
+	if !hq.IsUnavailable(err) {
+		return sent, false, err
+	}
+	unsent = hqNotReached(err)
+	select {
+	case <-ctx.Done():
+		return sent, unsent, err
+	case <-time.After(sendAgainAfter):
+	}
+	sent, err = client.SendMessage(ctx, msg)
+	return sent, unsent && hqNotReached(err), err
 }
 
 // servingFileEnv names the file the Mate server writes, before each turn of
@@ -483,6 +541,9 @@ func waitingNote(label string) string {
 // sentWords tells the agent where its message went and when the answer
 // comes back, and that a follow-up to the answer can come after it.
 func sentWords(sent hq.SentMessage) string {
+	if sent.Delivery == "" {
+		return "HQ holds the message, sent before. It no longer lists that Mate as one you can ask, so when the Mate gets to it is not known. If it answers, the answer comes back to this conversation as a new message."
+	}
 	to := "Sent to " + mateLabel(sent.To.ProjectID, sent.To.ProjectName, sent.To.MateName) + "."
 	const later = " If its answer leaves work of its own running, a follow-up to the answer can come later, once that work is done."
 	if gone := awayMate(sent.Computer); sent.Delivery == hq.DeliveryOnWake || stands(sent.Computer) {
@@ -512,10 +573,7 @@ func peersFailure(err error, undone string) string {
 // sendRefusal is HQ's no to a message in words that say what to do.
 func sendRefusal(err error) string {
 	if hq.IsUnavailable(err) {
-		if hqNotReached(err) {
-			return "HQ did not answer, so the message was not sent. Try once more; if HQ still does not answer, tell your owner."
-		}
-		return "HQ did not confirm the message, so it may have reached the Mate. Do not send it again; tell your owner. If it did, the answer comes back here as a new message."
+		return "HQ did not answer, so the message was not sent. Try once more; if HQ still does not answer, tell your owner."
 	}
 	var refused *hq.RefusedError
 	if !errors.As(err, &refused) {
@@ -524,6 +582,8 @@ func sendRefusal(err error) string {
 	switch refused.Code + "/" + refused.Reason {
 	case "conflict/cannot_receive":
 		return "This Mate needs an update before it can message other Mates; tell your owner."
+	case "conflict/request_reused":
+		return "HQ already holds a message under this id, so nothing more was sent. If you repeated a message HQ had not confirmed, it arrived, and its answer comes back here. To ask anything else, leave out the id."
 	case "conflict/too_many_hops":
 		return "These Mates have messaged each other too many times in a row; ask your owner whether to go on."
 	case "too_many_requests/messages_per_hour":

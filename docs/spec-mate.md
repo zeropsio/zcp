@@ -5737,7 +5737,7 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
   of it has the owner as its present signer), else "awake". HQ's peers do not mark the person's
   Chief, so zcp names the peer whose project the `chief` of the Mate's state (§2.8) names as "your
   person's Chief"; no state heard marks none.
-- `zerops_message_mate` takes `{ to, words, attachmentTitle?, attachmentText? }`. `to` is a
+- `zerops_message_mate` takes `{ to, words, attachmentTitle?, attachmentText?, id? }`. `to` is a
   Mate's name, matched case-insensitively, or its `projectId`, over the peers and the unreached
   Mates both. It sends only when `to` matches exactly one Mate HQ lists, a peer or an unreached Mate
   whose ask waits for a Send; one not askable from here sends nothing and answers HQ's words; several
@@ -5757,12 +5757,19 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
   went and when the answer comes back: as a new message after its turn, never by waiting or
   polling. A refusal is an error result in words that say what to do.
 
+  Each ask has an `id`, a UUID the tool makes. If HQ does not answer, the tool sends the same ask
+  once more after 2 s under that `id`. If the outcome is still unknown, it answers
+  `{ "message": { "id" }, "note" }`, and `note` tells the agent to send again with that `id`, the
+  same words and the same attachment. zcp keeps no id itself: a call without `id` is a new ask. With
+  an `id`, a `to` that matches no Mate the agent can ask goes to HQ as given, because HQ may hold the
+  message already.
+
 **The routes,** under `Authorization: Project <ZCP_API_KEY>`; the key names the sending Mate.
 
 - `GET /api/mate/peers` → `200 { "mates": [{ "projectId", "projectName", "mateName", "awake",
   "receives", "signedIn", "ownerUserId", "ownerName", "computer"? }], "unreached": [{ "projectId", "projectName",
   "mateName", "ownerUserId", "ownerName", "reason", "lacking", "words" }] }`, each by Mate name, then project name. A caller with no owner gets empty lists.
-- `POST /api/mate/messages` with `{ "to": <projectId>, "words": <1–8000 characters>,
+- `POST /api/mate/messages` with `{ "id"?: <uuid>, "to": <projectId>, "words": <1–8000 characters>,
   "attachment"?: { "title": <1–200 characters>, "text": <1–40000 bytes> }, "serving"?: { "message"?: <id> } }` → `201 { "id",
   "chainId", "hop", "to", "delivery", "computer"? }`. `computer`, of a Mate whose link is closed, is `{ "project", "containers": [{ "status" }] }` in Zerops' words, absent where Zerops did not tell HQ in time. `delivery` is, first that holds: `on-update` when the
   receiver is below HQ's version floor, `on-wake` when its link is closed, `on-sign-in`
@@ -5775,7 +5782,10 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
   `words`, which zcp passes to the agent unchanged, say so and the way on: the ask waits for a
   Send), `403 forbidden/owner_only` (its owner keeps it to their own Mates; `words`), `409 conflict/self`, `409 conflict/cannot_receive` (the caller is
   below HQ's version floor, so it could not take the answer),
-  `409 conflict/too_many_hops`, and `429 too_many_requests/messages_per_hour`. `serving` names the
+  `409 conflict/too_many_hops`, `409 conflict/request_reused` (HQ holds another message under `id`), and
+  `429 too_many_requests/messages_per_hour`. HQ answers a repeat of the same `id`, `to`, `words`,
+  `attachment` and `serving` with the message it holds; where the sender can no longer ask that Mate, the
+  names are empty and `delivery` is absent. `serving` names the
   message the sending run answers, as the Mate server's serving file holds it at the send (C-17 of
   `docs/mate-contract.md`): with `message`, the ask joins that message's chain one hop on; `{}` (a
   turn no message started, a person's) starts a chain of its own at hop 1; without `serving` (a
