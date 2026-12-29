@@ -75,10 +75,12 @@ type MessageAttachment struct {
 }
 
 // MessageSend is POST /api/mate/messages's body: To is the receiving Mate's
-// project id. Serving names the HQ message the sending run serves, so HQ
+// project id. HQ keeps one message per ID, and answers a repeat of the same
+// ask with the one it holds. Serving names the HQ message the sending run serves, so HQ
 // chains the ask to it; nil sends none (a Mate server that says nothing of
 // its runs).
 type MessageSend struct {
+	ID         string             `json:"id,omitempty"`
 	To         string             `json:"to"`
 	Words      string             `json:"words"`
 	Attachment *MessageAttachment `json:"attachment,omitempty"`
@@ -108,7 +110,8 @@ const (
 )
 
 // SentMessage is HQ's record of a sent message: its id, the chain it joined
-// and its hop there, whom it went to and when it gets delivered.
+// and its hop there, whom it went to and when it gets delivered. A repeat's,
+// where the caller can no longer ask that Mate, has no names and no Delivery.
 type SentMessage struct {
 	ID       string    `json:"id"`
 	ChainID  string    `json:"chainId"`

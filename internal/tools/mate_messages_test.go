@@ -3,14 +3,18 @@ package tools
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/runtime"
 )
 
 var messagePeers = hq.PeerList{Mates: []hq.Peer{
@@ -360,6 +364,98 @@ func TestMessageServing_MMServing_TheServingFileAtTheSendNamesTheChain(t *testin
 			if string(body) != tc.want {
 				t.Errorf("body = %s, want %s", body, tc.want)
 			}
+		})
+	}
+}
+
+// witness: internal/tools/mate_messages.go | if !hq.IsUnavailable(err) { → if true {
+// witness: internal/tools/mate_messages.go | return sent, unsent && hqNotReached(err), err → return sent, hqNotReached(err), err
+// witness: internal/tools/mate_messages.go | msg := hq.MessageSend{ID: in.ID, To → msg := hq.MessageSend{To
+// witness: internal/tools/mate_messages.go | if hq.IsUnavailable(err) && (repeats || !unsent) { → if hq.IsUnavailable(err) && !unsent {
+// witness: internal/tools/mate_messages.go | if repeats && hq.IsUnavailable(err) { → if false {
+// witness: internal/tools/mate_messages.go | case refusal != "" && repeats: → case false:
+// witness: internal/tools/mate_messages.go | if sent.Delivery == "" { → if false {
+// witness: internal/tools/mate_messages.go | case "conflict/request_reused": → case "conflict/none":
+func TestMessageMate_MMUnsure_ALostAnswerIsRepeatedUnderTheMessagesOwnID(t *testing.T) {
+	t.Parallel()
+	const kept = "0b0e7a52-3f0e-4c55-9d5e-2f4b7a1c9d10"
+	const peers = `{"mates":[{"projectId":"p-shop","mateName":"Rhea","awake":true,"receives":true,"signedIn":true}],"unreached":[]}`
+	type try struct {
+		status int
+		body   string
+		err    error
+	}
+	receipt := func(delivery, name string) try {
+		return try{status: http.StatusCreated, body: `{"id":"` + kept + `","chainId":"c","hop":1,"to":{"projectId":"p-shop","projectName":"","mateName":"` + name + `"},"delivery":"` + delivery + `"}`}
+	}
+	lost, unreached := try{status: http.StatusBadGateway}, try{err: syscall.ECONNREFUSED}
+	for _, tc := range []struct {
+		name, id, to string
+		peersDown    bool
+		tries        []try
+		sends        int
+		// asks is whether the answer names the sent id for a repeat.
+		asks bool
+		says string
+	}{
+		{name: "answered at once", to: "Rhea", tries: []try{receipt("now", "Rhea")}, sends: 1, says: "Sent to Rhea."},
+		{name: "answered at the repeat", to: "Rhea", tries: []try{lost, receipt("now", "Rhea")}, sends: 2, says: "Sent to Rhea."},
+		{name: "lost twice", to: "Rhea", tries: []try{lost, {err: syscall.ECONNRESET}}, sends: 2, asks: true},
+		{name: "a repeat that never connected proves nothing of the first", to: "Rhea", tries: []try{lost, unreached}, sends: 2, asks: true},
+		{name: "never reached", to: "Rhea", tries: []try{unreached, unreached}, sends: 2, says: "the message was not sent. Try once more"},
+		{name: "sent again under its id", id: kept, to: "Rhea", tries: []try{receipt("now", "Rhea")}, sends: 1, says: "Sent to Rhea."},
+		{name: "sent again, HQ still away", id: kept, to: "Rhea", tries: []try{unreached, unreached}, sends: 2, asks: true},
+		{name: "sent again, the Mates unread", id: kept, to: "Rhea", peersDown: true, asks: true},
+		{name: "sent again to a Mate no longer listed", id: kept, to: "p-gone", tries: []try{receipt("", "")}, sends: 1, says: "HQ holds the message, sent before."},
+		{name: "the id holds another message", id: kept, to: "Rhea", tries: []try{{status: http.StatusConflict, body: `{"code":"conflict","reason":"request_reused"}`}}, sends: 1, says: "HQ already holds a message under this id"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				var ids []string
+				client := previewTestHQ(t, func(r *http.Request) (*http.Response, error) {
+					if r.Method == http.MethodGet {
+						if tc.peersDown {
+							return previewTestRefusal(http.StatusBadGateway, ""), nil
+						}
+						return previewTestAnswer(peers), nil
+					}
+					var sent hq.MessageSend
+					if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+						t.Error(err)
+					}
+					ids = append(ids, sent.ID)
+					if len(ids) > len(tc.tries) {
+						t.Fatalf("a send too many: %v", ids)
+					}
+					answer := tc.tries[len(ids)-1]
+					if answer.err != nil {
+						return nil, answer.err
+					}
+					return previewTestRefusal(answer.status, answer.body), nil
+				}).Once()
+				said := getResultText(t, messageMate(t.Context(), client, runtime.Info{}, MessageMateInput{To: tc.to, Words: "w", ID: tc.id}))
+				if len(ids) != tc.sends {
+					t.Fatalf("HQ got %d sends, want %d", len(ids), tc.sends)
+				}
+				id := tc.id
+				for _, sent := range ids {
+					if id == "" {
+						id = sent
+					}
+					if sent == "" || sent != id {
+						t.Errorf("sends went under %v, want one id %q", ids, tc.id)
+					}
+				}
+				if !strings.Contains(said, tc.says) {
+					t.Errorf("answer %s, want it to say %q", said, tc.says)
+				}
+				var answer mateMessageUnconfirmed
+				named := json.Unmarshal([]byte(said), &answer) == nil && answer.Message.ID == id && strings.Contains(answer.Note, "Send it again with id "+id)
+				if named != tc.asks {
+					t.Errorf("answer %s asks for a repeat under %s: %v, want %v", said, id, named, tc.asks)
+				}
+			})
 		})
 	}
 }

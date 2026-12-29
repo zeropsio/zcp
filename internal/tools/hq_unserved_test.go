@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -28,26 +27,6 @@ func TestHQAnswer_E21_NoRefusalToMendIsNamedWhenHQFails(t *testing.T) {
 	birth := convertError(pooledHQError("Could not ensure the repository", &hq.RefusedError{Status: http.StatusBadGateway}))
 	if said := getResultText(t, birth); strings.Contains(said, "refus") || !strings.Contains(said, "again once it answers") {
 		t.Errorf("birth says %s", said)
-	}
-}
-
-// witness: internal/tools/mate_messages.go | if hqNotReached(err) { → if true {
-func TestSendRefusal_MMUnsure_OnlyAnUnsentMessageIsSentAgain(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name  string
-		err   error
-		again bool
-	}{
-		{"HQ never reached", &hq.UnavailableError{Err: syscall.ECONNREFUSED}, true},
-		{"HQ on standby", &hq.UnavailableError{Code: "not_active"}, true},
-		{"a gateway's 502", &hq.RefusedError{Status: http.StatusBadGateway}, false},
-		{"the connection lost", &hq.UnavailableError{Err: syscall.ECONNRESET}, false},
-	} {
-		said := sendRefusal(tc.err)
-		if strings.Contains(said, "Try once more") != tc.again || strings.Contains(said, "Do not send it again") == tc.again {
-			t.Errorf("%s: %q, want sent again %v", tc.name, said, tc.again)
-		}
 	}
 }
 
