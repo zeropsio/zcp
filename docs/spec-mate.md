@@ -5735,13 +5735,16 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
 **What HQ and the Mate server do with it.** Only a Mate at HQ's version floor or above
 gets `message` frames; one below keeps them waiting until it is updated. HQ re-checks
 the owner and sends `{ "type": "message", "message": { id, chainId, hop, kind: "ask" | "answer",
-inReplyTo?, from, words, attachment?, end?, sentAt } }` when the link is open, and again after each
+inReplyTo?, from, words, attachment?, end?, pictures?, sentAt } }` when the link is open, and again after each
 later link opening for every message not yet taken, oldest first; an asleep receiver is never
 started for one. The receiving Mate records the message durably and reports `message-taken`, works
 it as the next run of its one conversation (never steered into a run already going), attributed to
 the sending Mate and never to the person, spending its own agent login only when that login's
 signer is the owner, and reports `message-ended` with `answered`, `failed`, `stopped` or
-`declined`, and for an ask the run's last answer (at most 8000 characters). HQ answers
+`declined`, and for an ask the run's last answer (at most 8000 characters), with the kept pictures
+(`shot-N`, *A change's pictures*) its words show uploaded and named in `pictures`; the receiving
+Mate reads each once, before `message-taken`, and its agent gets them as a person's attached
+pictures (zeropsio/mate-hq:spec/mate-link.md, _Mate messages_, Pictures). HQ answers
 `message-ack`, and the Mate repeats every unacknowledged `message-ended` on each new link. From an
 ask's end HQ makes the answer automatically, `kind: "answer"`, to the asker, which wakes it as its
 next run; an answer is always delivered. A message is a colleague's request, never the person's
