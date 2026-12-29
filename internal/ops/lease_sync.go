@@ -404,7 +404,7 @@ func (d LeaseDeps) syncPushRefusal(err error, alias, branch string, onHQ bool, s
 		pe = platform.NewPlatformError(platform.ErrPermissionDenied,
 			fmt.Sprintf("The repository in HQ has no room for this push: it holds %s of %s GiB and would hold %s with it, so branch %s from lease %s was not pushed and no other lease was touched",
 				gibDown(full.Used), strings.TrimSuffix(gibDown(full.Limit), ".0"), gibUp(full.Proposed), branch, alias),
-			"An Owner or Admin raises the limit in Mate: the project's Code, this repository, \"Change limit…\" under About. Tell the person that. The commits stay in the lease. Until the limit is raised, pushing again or from another branch does not help. Then sync: "+LeaseSyncCall(alias))
+			"An Owner or Admin raises the limit in Mate: the project's Code, this repository, \"Change limit…\" under About. Tell the person that. The commits stay in the lease: pushing them again or from another branch does not help before that. If they hold large files that do not belong in the repository, take those out of the commits instead. Then sync: "+LeaseSyncCall(alias))
 	case strings.Contains(summary, "remote rejected") || strings.Contains(output, "[remote rejected]"):
 		suggestion := "Origin's own rules (a protected branch or a hook) refused the branch: nothing is wrong with the credential. Push a branch the repository takes, or ask whoever owns it"
 		switch {
