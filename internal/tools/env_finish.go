@@ -25,6 +25,9 @@ type envSteps struct {
 	Scope           ops.EnvRequestScope `json:"scope,omitempty"`
 	ServiceHostname string              `json:"serviceHostname,omitempty"`
 	Process         *platform.Process   `json:"process,omitempty"`
+	// SavedMeanwhile are the asked keys a delete left in the vault
+	// (deleteSharedValues).
+	SavedMeanwhile []string `json:"savedMeanwhile,omitempty"`
 	// AIKey is set when the change stored the organization's AI key.
 	AIKey *aiKeySteps `json:"aiKey,omitempty"`
 }
@@ -82,6 +85,7 @@ func settleEnvChange(ctx context.Context, client platform.Client, projectID, sta
 		}
 	}
 	applyAutoRestart(ctx, client, projectID, stateDir, selfHostname, steps, since, &resp, onProgress)
+	resp.NextActions = joinSentences(savedMeanwhileWords(steps.SavedMeanwhile), resp.NextActions)
 	if key := steps.AIKey; key != nil {
 		return aiKeySettled(*key, resp)
 	}

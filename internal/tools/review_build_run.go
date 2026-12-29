@@ -263,6 +263,7 @@ func admitPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *p
 	if err != nil {
 		return hq.PreviewBuildReceipt{}, nil, fmt.Errorf("receive the Preview take: %w", err)
 	}
+	work.waits.hq = 0 // HQ answered: an outage before the Take takes no try from the reports
 	return answer, take.Repos, nil
 }
 

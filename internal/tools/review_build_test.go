@@ -3411,6 +3411,7 @@ func TestPreviewWatch_RBVoid_AStoppedBuildReleasesItsStage(t *testing.T) {
 	})
 }
 
+// witness: internal/tools/review_build_run.go | work.waits.hq = 0 // → _ = 0 //
 // witness: internal/hq/changes.go | err := c.Once().call.json(ctx, http.MethodPost, previewBuildPath(id, "progress") → err := c.call.json(ctx, http.MethodPost, previewBuildPath(id, "progress")
 func TestPreviewWatch_RBHQProgress_TransientProgressSettlesOnTheRetryClock(t *testing.T) {
 	t.Parallel()
@@ -3422,7 +3423,7 @@ func TestPreviewWatch_RBHQProgress_TransientProgressSettlesOnTheRetryClock(t *te
 		outcome           hq.PreviewBuildState
 	}{
 		{"progress recovers", "failed", false, 1, []time.Duration{0, 10 * time.Second}, hq.PreviewBuildFailed},
-		{"Take and progress share the retry budget", "not_run", true, 8, []time.Duration{10 * time.Second, 30 * time.Second, 70 * time.Second, 130 * time.Second, 190 * time.Second, 250 * time.Second, 310 * time.Second, 370 * time.Second}, hq.PreviewBuildUnavailable},
+		{"progress after a declined Take has every try", "not_run", true, 9, []time.Duration{10 * time.Second, 20 * time.Second, 40 * time.Second, 80 * time.Second, 140 * time.Second, 200 * time.Second, 260 * time.Second, 320 * time.Second, 380 * time.Second}, hq.PreviewBuildUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

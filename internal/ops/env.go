@@ -648,6 +648,25 @@ func EnvDeleteServiceKeyIfPresent(ctx context.Context, client platform.Client, s
 	return true, nil
 }
 
+// DeleteProjectEnvs deletes the variables from the project as envs, a read of
+// it, holds them.
+func DeleteProjectEnvs(ctx context.Context, client platform.Client, envs []platform.ProjectEnvVar, variables []string) (*EnvDeleteResult, error) {
+	var lastProc *platform.Process
+	for _, key := range variables {
+		envID := findEnvIDByKey(envs, key)
+		if envID == "" {
+			return nil, platform.NewPlatformError(platform.ErrInvalidParameter,
+				fmt.Sprintf("Environment variable '%s' not found", key), "")
+		}
+		proc, delErr := client.DeleteProjectEnv(ctx, envID)
+		if delErr != nil {
+			return nil, delErr
+		}
+		lastProc = proc
+	}
+	return &EnvDeleteResult{Process: lastProc}, nil
+}
+
 // EnvDelete deletes environment variables from a service or project.
 // Service-level: each variable is deleted individually; only the last process
 // is returned. Project-level: same behavior. On error, returns immediately —
@@ -670,20 +689,7 @@ func EnvDelete(
 		if err != nil {
 			return nil, err
 		}
-		var lastProc *platform.Process
-		for _, key := range variables {
-			envID := findEnvIDByKey(envs, key)
-			if envID == "" {
-				return nil, platform.NewPlatformError(platform.ErrInvalidParameter,
-					fmt.Sprintf("Environment variable '%s' not found", key), "")
-			}
-			proc, delErr := client.DeleteProjectEnv(ctx, envID)
-			if delErr != nil {
-				return nil, delErr
-			}
-			lastProc = proc
-		}
-		return &EnvDeleteResult{Process: lastProc}, nil
+		return DeleteProjectEnvs(ctx, client, envs, variables)
 	}
 
 	svc, err := LookupService(ctx, client, projectID, hostname)

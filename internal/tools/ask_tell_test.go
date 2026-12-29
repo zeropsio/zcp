@@ -6,7 +6,10 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -106,9 +109,10 @@ func TestAskHeld_AskHeld_AMetAskIsSeenWhoeverSetTheValue(t *testing.T) {
 // witness: internal/ops/vault_ask.go | || ask.AskedAt.Truncate(time.Millisecond).After(opened) { → {
 // witness: internal/ops/vault_ask.go | ask.AskedAt.Truncate(time.Millisecond).After(opened) → ask.AskedAt.After(opened)
 // witness: internal/tools/env_request.go | if declined { → if false {
-// witness: internal/tools/env_request.go | if done && (isHeld || ask.DeclinedAt.IsZero()) { → if done && (isHeld || ask.DeclinedAt.IsZero() || done) {
+// witness: internal/tools/env_request.go | if asked && (isHeld || ask.DeclinedAt.IsZero()) { → if asked && (isHeld || ask.DeclinedAt.IsZero() || asked) {
+// witness: internal/tools/env_request.go | err //nolint:wrapcheck // it names the ask → nil //
 // witness: internal/ops/vault_ask.go | || !now.DeclinedAt.Equal(ask.DeclinedAt) { → {
-// witness: internal/tools/env_request.go | if !done || isHeld { → if !done || isHeld || ask.DeclinedAt.IsZero() {
+// witness: internal/tools/env_request.go | if asked && !isHeld { → if asked && !isHeld && !ask.DeclinedAt.IsZero() {
 func TestAskDeclined_AskDeclined_ADeclinedValueIsAskedForAgainOnlyOnPurpose(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
@@ -147,20 +151,37 @@ func TestAskDeclined_AskDeclined_ADeclinedValueIsAskedForAgainOnlyOnPurpose(t *t
 	if _, err := AskDeclined(stateDir, AskedValue{Key: "K", Service: "../x"}, time.Now()); err == nil {
 		t.Error("a service that is a path was taken")
 	}
-	// A newer ask the person answers before the delete would read the vault
-	// again: the value the person saved stays.
-	vault, reads := platform.NewMock(), 0
-	saves := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	RegisterEnv(saves, duringEnvRead{vault, func() {
-		if reads++; reads == 1 {
+	// The person saves the value while the agent's delete runs.
+	for during, first := range map[string]func(dir string, vault *platform.Mock, srv *mcp.Server){
+		"an ask made anew": func(_ string, _ *platform.Mock, srv *mcp.Server) {
 			callTool(t, srv, "zerops_env", kioskRequest(map[string]any{"again": true}))
-			return
+		},
+		"a failed read": func(_ string, vault *platform.Mock, _ *mcp.Server) {
+			vault.WithError("GetProjectEnv", errors.New("the project did not answer"))
+		},
+		"a failed removal of the record": func(dir string, _ *platform.Mock, _ *mcp.Server) {
+			if err := os.Mkdir(filepath.Join(dir, "vault-asks", ".lock"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		dir, vault, reads := t.TempDir(), platform.NewMock(), 0
+		asks := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+		RegisterEnv(asks, platform.NewMock(), "proj-1", "", WithVaultAsks(dir))
+		callTool(t, asks, "zerops_env", kioskRequest(nil))
+		deletes := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+		RegisterEnv(deletes, duringEnvRead{vault, func() {
+			if reads++; reads == 1 {
+				first(dir, vault, asks)
+				return
+			}
+			vault.WithError("GetProjectEnv", nil).WithProjectEnv([]platform.ProjectEnvVar{{ID: "saved", Key: asked.Key, Content: "the person's"}})
+		}}, "proj-1", "", WithVaultAsks(dir))
+		answer := callTool(t, deletes, "zerops_env", map[string]any{"action": "delete", "project": true, "variables": []string{asked.Key}})
+		told := strings.Contains(resultText(t, answer), "`"+asked.Key+"` was only asked for when this delete began, and it exists now")
+		if deleted := vault.CallCounts["DeleteProjectEnv"]; deleted != 0 || answer.IsError == told || told != (during == "an ask made anew") {
+			t.Errorf("after %s the agent's delete of an open ask deleted %d saved values and answered %s", during, deleted, resultText(t, answer))
 		}
-		vault.WithProjectEnv([]platform.ProjectEnvVar{{ID: "saved", Key: asked.Key, Content: "the person's"}})
-	}}, "proj-1", "", WithVaultAsks(stateDir))
-	callTool(t, saves, "zerops_env", map[string]any{"action": "delete", "project": true, "variables": []string{asked.Key}})
-	if deleted := vault.CallCounts["DeleteProjectEnv"]; deleted != 0 {
-		t.Errorf("the agent's delete of an open ask deleted %d values the person saved meanwhile", deleted)
 	}
 	declines := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterEnv(declines, duringEnvRead{platform.NewMock(), func() { _, _ = AskDeclined(stateDir, asked, time.Now()) }}, "proj-1", "", WithVaultAsks(stateDir))
