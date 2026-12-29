@@ -194,11 +194,18 @@ func deleteShared(ctx context.Context, client platform.Client, projectID, selfHo
 // A key that was only asked for is never deleted there: its ask is taken back,
 // and saved names it when a person saved the value meanwhile.
 func deleteSharedValues(ctx context.Context, client platform.Client, projectID, stateDir string, keys []string) (deleted, saved []string, process *platform.Process, err error) {
+	recorded := map[string]ops.VaultAsk{}
+	if stateDir != "" {
+		asks, _ := ops.SharedAsks(stateDir) // before the vault: an ask made or declined since stays
+		for _, ask := range asks {
+			recorded[ask.Key] = ask
+		}
+	}
 	held, err := inventory.FetchProjectEnvs(ctx, client, projectID)
 	if err != nil {
 		return nil, nil, nil, err //nolint:wrapcheck // the platform's own words
 	}
-	deleted, withdrawn, err := withdrawAsks(stateDir, held, keys)
+	deleted, withdrawn, err := withdrawAsks(stateDir, recorded, held, keys)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -221,18 +228,11 @@ func holdsKey(envs []platform.ProjectEnvVar, key string) bool {
 	return slices.ContainsFunc(envs, func(env platform.ProjectEnvVar) bool { return env.Key == key })
 }
 
-// withdrawAsks forgets the asks recorded for the Shared keys the agent
+// withdrawAsks forgets the recorded asks for the Shared keys the agent
 // deletes, so a hand-over brings none of them empty (askedValues), and splits
 // off the withdrawn ones, which held lacks. One the person declined stays
 // recorded: the decline outlives the agent's delete.
-func withdrawAsks(stateDir string, held []platform.ProjectEnvVar, keys []string) (left, withdrawn []string, err error) {
-	recorded := map[string]ops.VaultAsk{}
-	if stateDir != "" {
-		asks, _ := ops.SharedAsks(stateDir)
-		for _, ask := range asks {
-			recorded[ask.Key] = ask
-		}
-	}
+func withdrawAsks(stateDir string, recorded map[string]ops.VaultAsk, held []platform.ProjectEnvVar, keys []string) (left, withdrawn []string, err error) {
 	for _, key := range keys {
 		ask, asked := recorded[key]
 		isHeld := holdsKey(held, key)

@@ -182,6 +182,9 @@ func TestAskDeclined_AskDeclined_ADeclinedValueIsAskedForAgainOnlyOnPurpose(t *t
 		if deleted := vault.CallCounts["DeleteProjectEnv"]; deleted != 0 || answer.IsError == told || told != (during == "an ask made anew") {
 			t.Errorf("after %s the agent's delete of an open ask deleted %d saved values and answered %s", during, deleted, resultText(t, answer))
 		}
+		if _, found, err := ops.ReadVaultAsk(dir, asked.request()); during == "an ask made anew" && (err != nil || !found) {
+			t.Errorf("the ask made anew while the delete ran is recorded %t, %v; want it kept", found, err)
+		}
 	}
 	declines := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	RegisterEnv(declines, duringEnvRead{platform.NewMock(), func() { _, _ = AskDeclined(stateDir, asked, time.Now()) }}, "proj-1", "", WithVaultAsks(stateDir))
