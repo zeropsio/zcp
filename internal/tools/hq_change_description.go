@@ -1885,14 +1885,9 @@ func wordsOverHeld(ctx context.Context, hqc hq.Client, stateDir string, target c
 // since a push or a working note, whose commits it does not name. Where no
 // Draft stands its Try is the accepted version's.
 func heldWords(change hq.Change, kept []workflow.HQChange) wordsOver {
-	words := wordsOver{held: true, text: strings.TrimSpace(change.Body), heads: change.Heads()}
-	if change.Revision != nil {
-		if words.text == "" {
-			words.text, words.heads = strings.TrimSpace(change.Revision.HeldBody), nil
-		}
-		words.try = change.Revision.Try
-	} else if change.AcceptedVersion != nil {
-		words.try = change.AcceptedVersion.Try
+	words := wordsOver{held: true, text: strings.TrimSpace(change.Body), heads: change.Heads(), try: descriptionTry(change)}
+	if change.Revision != nil && words.text == "" {
+		words.text, words.heads = strings.TrimSpace(change.Revision.HeldBody), nil
 	}
 	for _, c := range kept {
 		if c.Number == change.Number && c.Description != nil {

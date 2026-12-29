@@ -118,7 +118,7 @@ func TestDescribeChange_HCWorkNote_KeepsTheDraftWorking(t *testing.T) {
 // witness: internal/tools/hq_change_description.go | if c.Description.Try != nil { → if true { words.try = nil }; if false {
 // witness: internal/tools/hq_change_description.go | Heads: ask.Heads, Try: &try} → Heads: ask.Heads}
 // witness: internal/tools/hq_change_description.go | if len(given) == 0 && len(w.try) > 0 { → if false {
-// witness: internal/tools/hq_change_description.go | words.try = change.AcceptedVersion.Try → words.try = nil
+// witness: internal/tools/hq_change_try.go | held := descriptionTry(answer) → held := descriptionTry(hq.Change{Revision: answer.Revision})
 // witness: internal/tools/hq_change_description.go | pictureLine.MatchString(strings.TrimSpace(line)) → strings.HasPrefix(strings.TrimSpace(line), "<img ")
 func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeverLostSilently(t *testing.T) {
 	t.Parallel()
@@ -155,11 +155,12 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var silent atomic.Bool
+			editAnswer := hqtest.Change(t, "edit.working")
 			rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
 				if silent.Load() {
 					return nil, errors.New("HQ did not answer")
 				}
-				return previewTestAnswer(hqtest.Change(t, "edit.working")), nil
+				return previewTestAnswer(editAnswer), nil
 			})
 			var change map[string]any
 			if err := json.Unmarshal([]byte(recordedOpenChange(t, "draft.ready")), &change); err != nil {
@@ -199,7 +200,8 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 				if raw, err = json.Marshal(change); err != nil {
 					t.Fatal(err)
 				}
-				rig.open = string(raw)
+				rig.open = withStanding(t, string(raw), "change.mergeable")
+				editAnswer = rig.open
 			}
 			if tc.unread {
 				rig.open = "7"
@@ -238,6 +240,9 @@ func TestDescribeChange_HCWordsHeld_ADescriptionTheAgentDoesNotGiveOrDropsIsNeve
 			}
 			if edits[0].Try == nil || len(*edits[0].Try) != tc.wantTry {
 				t.Errorf("wrote the Try %v, want %d pages", edits[0].Try, tc.wantTry)
+			}
+			if tc.accepted && (len(answer.Try) != 1 || answer.Try[0].Path != "/count" || !strings.Contains(answer.Message, "Try: /count on web")) {
+				t.Errorf("accepted description returned %v and %q, want the page /count on web", answer.Try, answer.Message)
 			}
 		})
 	}

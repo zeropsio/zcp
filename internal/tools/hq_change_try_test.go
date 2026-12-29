@@ -108,7 +108,7 @@ func TestDescribe_HCTry_SendsTheResultsPagesWithItsWords(t *testing.T) {
 
 // HC-TRY-RECORDED — HQ's own recorded answers: the Try an edit set reads from
 // revision.try with its words, and a cleared one says nothing.
-// witness: internal/tools/hq_change_try.go | 	return answer.Revision.Try, words → 	return nil, words
+// witness: internal/tools/hq_change_try.go | if answer.Revision != nil { → if answer.Revision != nil && len(answer.Revision.Try) > 0 {
 func TestDescribe_HCTryRecorded_ReadsHQsRevisionTry(t *testing.T) {
 	t.Parallel()
 	read := func(name string) hq.Change {

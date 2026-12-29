@@ -3711,9 +3711,11 @@ its reason, never as "the same input again" (HC-TRY-REFUSED). zcp sends it as th
 caption?}` with `repo` always named, and `[]` when the describe gives none, since a Try ends with the
 description it was given with; a describe without a description keeps the Try HQ holds (HC-TRY). In HQ it is part of
 the description's revision (a Try change changes `revision.text`), and a head not yet described opens
-each service's usual page. The result carries the described copy's pages line beside it, when that copy serves the Draft. HQ answers the Try it keeps as `revision.try`, `[]` for none, and the result says which pages HQ keeps
-(HC-TRY-ANSWER). zcp never asks the page itself: a Try names only what the agent's browser check
-showed. A page every Draft of the service has belongs in the file, not in Try.
+each service's usual page. When the described copy serves the Draft, the result also carries its pages line.
+The result names the pages HQ keeps in `revision.try` or, when there is no Draft, in
+`acceptedVersion.try` (HC-TRY-ANSWER, HC-WORDSHELD). An empty list means no pages.
+The agent checks each page in the browser. zcp never requests the page itself.
+A page that every Draft of the service has belongs in the file.
 
 ### 2.9 Updates in the product — one reader, one verb
 

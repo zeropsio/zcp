@@ -160,13 +160,19 @@ func tryItems(try []TryPage, repo string) []hq.TryItem {
 	return items
 }
 
-// tryAnswer is the Try HQ answered it keeps in the description's revision
-// and words, the words saying so after them.
-func tryAnswer(answer hq.Change, words string) ([]hq.TryItem, string) {
-	if answer.Revision == nil {
-		return nil, words
+func descriptionTry(answer hq.Change) []hq.TryItem {
+	if answer.Revision != nil {
+		return answer.Revision.Try
 	}
-	return answer.Revision.Try, words + tryWords(answer.Revision.Try)
+	if answer.AcceptedVersion != nil {
+		return answer.AcceptedVersion.Try
+	}
+	return nil
+}
+
+func tryAnswer(answer hq.Change, words string) ([]hq.TryItem, string) {
+	held := descriptionTry(answer)
+	return held, words + tryWords(held)
 }
 
 // tryWords is what describe's answer says of held, the result's Try as HQ
