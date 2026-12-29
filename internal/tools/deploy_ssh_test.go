@@ -1543,6 +1543,54 @@ func TestDeployTool_GitPush_CredentialFailure_DegradesMetaToBroken(t *testing.T)
 	}
 }
 
+// witness: internal/tools/deploy_git_push.go | topology.SameRepoURL(recorded, effectiveRemote) → topology.SameRepoURL(recorded, recorded)
+func TestGitPush_LOELSEWHERE_CredentialFailureOnlyBreaksTheRecordedRepository(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		remote string
+		want   topology.GitPushState
+	}{
+		{"https://gitlab.com/example/mirror", topology.GitPushConfigured},
+		{"https://github.com/example/repo.git", topology.GitPushBroken},
+	} {
+		t.Run(tt.remote, func(t *testing.T) {
+			stateDir := t.TempDir()
+			setupDeployedService(t, stateDir, "appdev", "")
+			if err := workflow.UpdateServiceMeta(stateDir, "appdev", func(m *workflow.ServiceMeta) error {
+				m.GitPushState = topology.GitPushConfigured
+				m.RemoteURL = "https://github.com/example/repo"
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			ssh := &stubSSHWithCommands{
+				tokenOutput:     []byte("1"),
+				committedOutput: []byte("1"),
+				pushErr:         &platform.SSHExecError{Output: "fatal: Authentication failed for '" + tt.remote + "'", Err: fmt.Errorf("exit status 128")},
+			}
+			authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
+			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+			RegisterDeploySSH(srv, platform.NewMock(), okHTTP, "proj-1", ssh, authInfo, nil, runtime.Info{}, stateDir, testDeployEngine(t), nil, DevsupSource{})
+
+			result := callTool(t, srv, "zerops_deploy", map[string]any{
+				"targetService": "appdev",
+				"strategy":      "git-push",
+				"remoteUrl":     tt.remote,
+			})
+			if text := getTextContent(t, result); !result.IsError || !strings.Contains(text, `"category":"credential"`) {
+				t.Fatalf("expected a credential failure, got %s", text)
+			}
+			meta, err := workflow.FindServiceMeta(stateDir, "appdev")
+			if err != nil || meta == nil {
+				t.Fatalf("read appdev after push: %v", err)
+			}
+			if meta.GitPushState != tt.want {
+				t.Errorf("GitPushState = %q, want %q", meta.GitPushState, tt.want)
+			}
+		})
+	}
+}
+
 // TestDeployTool_GitPush_NonFastForward_SurfacesStderrAndClassifiesConfig
 // pins D2: a non-fast-forward push rejection must (1) surface the real git
 // stderr ("fetch first") instead of a bare "exit status 1", and (2) be

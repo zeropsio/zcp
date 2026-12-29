@@ -663,15 +663,11 @@ func handleGitPush(
 		if classification != nil {
 			category = classification.Category
 		}
-		// Token-rotation degradation: when a previously probe-verified
-		// configured state hits a credential failure during push, the
-		// most likely cause is upstream PAT rotation/revocation. Degrade
-		// meta.GitPushState to broken so the next launch source-control
-		// gate refuses cleanly + chains the agent into git-push-setup
-		// for a fresh probe — instead of letting the stale "configured"
-		// flag surface a launch as ready when its push wouldn't work.
 		if category == topology.FailureClassCredential {
-			degradeGitPushStateToBroken(stateDir, input.TargetService)
+			recorded := resolveEffectiveRemote(stateDir, input.TargetService, "")
+			if recorded == "" || topology.SameRepoURL(recorded, effectiveRemote) {
+				degradeGitPushStateToBroken(stateDir, input.TargetService)
+			}
 		}
 		// Surface the real git stderr — "ssh <host>: exit status 1" alone
 		// hides the actionable reason (non-fast-forward, auth rejected, repo
