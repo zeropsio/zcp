@@ -46,7 +46,7 @@ scan() {
  if [ "$mode" = L ]; then
   find "$@" -name .git -prune -o \( -name .env -o -name '.env.*' \) -type f` + measure + ` 2>/dev/null || :
  else
-  find "$@" -name .git -prune -o -type f` + measure + `
+  find "$@" \( -name .git -prune -o -type f \)` + measure + `
  fi
 }
 scan U "$@" && scan L "$@"`
@@ -86,6 +86,11 @@ func (c *keptCopy) inspect(ctx context.Context, d LeaseDeps, w unsavedWork) erro
 		return err
 	}
 	c.entries = nil
+	if len(w.listed) > 0 {
+		if err := c.list(ctx, d, unsavedWork{listed: w.listed}); err != nil {
+			return err
+		}
+	}
 	for _, entry := range w.ignored {
 		c.entries = append(c.entries, &keptEntry{printed: entry, large: true})
 	}
@@ -113,6 +118,7 @@ func (c *keptCopy) list(ctx context.Context, d LeaseDeps, w unsavedWork) error {
 		return fmt.Errorf("list sizes: %w", err)
 	}
 	known := map[string]bool{}
+	var repos []*keptEntry
 	for line := range strings.SplitSeq(strings.TrimSuffix(out.String(), "\n"), "\n") {
 		if line == "" {
 			continue
@@ -138,6 +144,11 @@ func (c *keptCopy) list(ctx context.Context, d LeaseDeps, w unsavedWork) error {
 			at = at[:i]
 			e = roots[at]
 		}
+		if e != nil && path.Base(name) == ".git" {
+			repos = append(repos, e)
+			continue
+		}
+
 		if e == nil {
 			if !isEnvFile(name) {
 				return fmt.Errorf("unexpected ignored path on %s", c.host)
@@ -151,6 +162,10 @@ func (c *keptCopy) list(ctx context.Context, d LeaseDeps, w unsavedWork) error {
 			continue
 		}
 		e.files = append(e.files, keptFile{name: name, size: size})
+	}
+	for _, repo := range repos {
+		repo.large = true
+		repo.files = nil
 	}
 	return nil
 }
@@ -255,7 +270,7 @@ func safeIgnoredName(name string) bool {
 }
 
 func (c keptCopy) unchanged(ctx context.Context, d LeaseDeps, next keptCopy) error {
-	samePaths := slices.EqualFunc(c.files, next.files, func(a, b keptFile) bool { return a.name == b.name && a.size == b.size })
+	samePaths := slices.Equal(c.excess, next.excess) && slices.EqualFunc(c.files, next.files, func(a, b keptFile) bool { return a.name == b.name && a.size == b.size })
 	if samePaths {
 		if err := next.hash(ctx, d); err != nil {
 			return fmt.Errorf("check saved files: %w", err)

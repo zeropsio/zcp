@@ -316,6 +316,7 @@ func TestReleaseLeaseID_Holder_ControlsRelease(t *testing.T) {
 const noLeaseOfIDWire = `{"released":[],"none":"This zcp holds no lease of that id, so nothing was released."}`
 
 // witness: internal/ops/lease.go | if r.HolderID != "" && r.matchesTaskLeaseID(id) { → if r.HolderID == "" && r.matchesTaskLeaseID(id) {
+// witness: internal/tools/lease_release_cli.go | if outcome == ops.LeaseOutcomeReturned { → if outcome == ops.LeaseOutcomeLost {
 func TestReleaseLease_LRUnmatched_SaysSoNeverAnEmptySuccess(t *testing.T) {
 	t.Parallel()
 	const branch = "never-pushed"
@@ -347,6 +348,21 @@ func TestReleaseLease_LRUnmatched_SaysSoNeverAnEmptySuccess(t *testing.T) {
 	raw, err := json.Marshal(answer)
 	if err != nil || exit != 0 || string(raw) != noLeaseOfIDWire {
 		t.Errorf("id nobody holds: exit %d, %s; want 0 and %s", exit, raw, noLeaseOfIDWire)
+	}
+	deps.SSH = &guardSSH{files: map[string]string{alias: ""}}
+	ends := filepath.Join(deps.StateDir, "leases-ended")
+	if err := os.WriteFile(ends, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, exit := ReleaseLeaseIDAnswer(t.Context(), deps, got.Lease.ID); exit == 0 {
+		t.Fatal("missing end write failure")
+	}
+	if err := os.Remove(ends); err != nil {
+		t.Fatal(err)
+	}
+	answer, exit = ReleaseLeaseIDAnswer(t.Context(), deps, got.Lease.ID)
+	if exit != 0 || len(answer.Released) != 0 || !strings.Contains(answer.None, alias+" was already returned") {
+		t.Fatalf("recovered return: %+v", answer)
 	}
 }
 

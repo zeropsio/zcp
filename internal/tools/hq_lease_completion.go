@@ -552,6 +552,8 @@ func releaseOutcomeWords(outcome string) string {
 		return " (its container removed)"
 	case ops.LeaseOutcomeLost:
 		return " (no longer zcp's)"
+	case ops.LeaseOutcomeReturned:
+		return " (already returned)"
 	case ops.LeaseOutcomeReset:
 		return " (reset)"
 	default:

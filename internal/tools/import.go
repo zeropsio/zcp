@@ -181,7 +181,6 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 			return convertError(err), nil, nil
 		}
 		result, err := plan.ApplyImport(ctx, bearerService(rt))
-		saves.Close()
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}

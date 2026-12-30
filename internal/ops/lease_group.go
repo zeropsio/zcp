@@ -1202,6 +1202,12 @@ func reuseHeldLease(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, b
 			case heldView == nil || compareLeaseAcquiredAt(v.AcquiredAt, heldView.AcquiredAt) < 0:
 				heldView = &v
 			}
+		case LeaseStateReleased:
+			rec := own[v.Alias]
+			rec.canDrop = true
+			if _, dropErr := dropLostLease(ctx, d, rec, v.Note); dropErr != nil {
+				return LeaseView{}, false, nil, dropErr
+			}
 		case LeaseStateLost:
 			if lost == nil {
 				lost = &v
@@ -2002,6 +2008,19 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 	if err := refuseBeforeLock(ctx, d, members, repo, branch, settledHead, discard); err != nil {
 		return LeaseChange{}, err
 	}
+	haveFiles := slices.ContainsFunc(copies, func(c keptCopy) bool { return len(c.files) > 0 })
+	if settledHead != "" && haveFiles {
+		runMembers(members, func(member *releaseMember) {
+			if member.lost == "" && member.guard.lost == "" {
+				member.settled, member.err = checkoutSettled(ctx, d, member.rec, branch, settledHead)
+			}
+		})
+		if movedCheckout(members) {
+			_, checkErr := branchReleaseGuard(d, members, repo, branch, discard)
+			keepParked(d, members, settledHead, true, checkErr)
+			return LeaseChange{}, dropEndedOnCall(ctx, d, members, reparkMembers(ctx, d, members, checkErr))
+		}
+	}
 	// The releases and the rewire of what stays held run under the group's
 	// lock (lockLeaseGroup): no overlay naming a lease that goes is sent after
 	// it went.
@@ -2043,9 +2062,7 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 		}
 		rereadMembers(ctx, d, members, branch, settledHead, copies)
 	}
-	moved := settledHead != "" && slices.ContainsFunc(members, func(m *releaseMember) bool {
-		return m.lost == "" && m.guard.lost == "" && !m.settled
-	})
+	moved := settledHead != "" && movedCheckout(members)
 	if saveErr == nil {
 		_, saveErr = branchReleaseGuard(d, members, repo, branch, discard)
 	}
@@ -2095,6 +2112,10 @@ func readMembers(ctx context.Context, d LeaseDeps, members []*releaseMember) {
 		m.guard.note = joinNotes(restoreNote, m.wake.note(), m.guard.note)
 		m.guard.woken = m.wake.started
 	})
+}
+
+func movedCheckout(members []*releaseMember) bool {
+	return slices.ContainsFunc(members, func(m *releaseMember) bool { return m.lost == "" && m.guard.lost == "" && !m.settled })
 }
 
 // rereadMembers reads the members again under the group's lock, right before

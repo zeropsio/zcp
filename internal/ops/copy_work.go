@@ -152,7 +152,7 @@ func readCopy(ctx context.Context, d LeaseDeps, alias string) CopyWork {
 		}
 		m.readLoss(ctx, d)
 		if d.saves != nil && (m.err == nil || len(guard.keep.entries) > 0 || guard.keepErr != nil) {
-			d.saves.add(guard.keep, guard.keepErr, &rec)
+			d.saves.add(guard.keep, guard.keepErr, &rec, m.work)
 		}
 	}
 	switch {
@@ -239,7 +239,7 @@ func ReadDevWork(ctx context.Context, d LeaseDeps, host, root string) DevWork {
 				c.branch = census.Trees[0].Branch
 			}
 			verifyErr := c.inspect(ctx, d, held)
-			d.saves.add(c, verifyErr, nil)
+			d.saves.add(c, verifyErr, nil, held)
 		}
 	} else if rest != "" {
 		w.Loose = strings.Split(rest, "\n")
@@ -274,12 +274,13 @@ func ReadDevWork(ctx context.Context, d LeaseDeps, host, root string) DevWork {
 }
 
 // CopySaves holds the copies of one delete, replacement or scale until
-// the caller checks its confirmations and submits the operation.
+// Save finishes the checks and parks the copies before submission.
 type CopySaves struct {
 	deps    LeaseDeps
 	mu      sync.Mutex
 	copies  []keptCopy
 	records []*leaseRecord
+	marks   []string
 	stops   []func()
 	err     error
 }
@@ -298,15 +299,19 @@ func (s *CopySaves) addStop(stop func()) {
 	s.stops = append(s.stops, stop)
 }
 
-func (s *CopySaves) add(c keptCopy, err error, rec *leaseRecord) {
+func (s *CopySaves) add(c keptCopy, err error, rec *leaseRecord, work unsavedWork) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.err = errors.Join(s.err, err)
 	s.copies = append(s.copies, c)
 	s.records = append(s.records, rec)
+	// The second status read has no commit count.
+	work.unpushed = 0
+	s.marks = append(s.marks, discardMark([]copyRead{{work: work}}))
 }
 
 func (s *CopySaves) Save(ctx context.Context) error {
+	defer s.Close()
 	if s.err != nil {
 		return fmt.Errorf("check ignored files: %w", s.err)
 	}
@@ -334,6 +339,10 @@ func (s *CopySaves) Save(ctx context.Context) error {
 			return fmt.Errorf("cannot check ignored files again on %s", c.host)
 		}
 		w := parseUnsavedWork(string(out))
+		again := copyRead{work: w}
+		if discardMark([]copyRead{again}) != s.marks[i] {
+			return fmt.Errorf("Work changed on %s during the save. Check the files and try again", c.host)
+		}
 		next[i] = keptCopy{host: c.host, root: c.root}
 		if err := next[i].inspect(ctx, s.deps, w); err != nil {
 			return fmt.Errorf("check saved files: %w", err)

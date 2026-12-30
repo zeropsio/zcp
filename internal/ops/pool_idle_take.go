@@ -33,6 +33,16 @@ func (t IdleTake) Aliases() []string {
 	return out
 }
 
+func (t IdleTake) RecoveryNote() string {
+	var notes []string
+	for _, v := range t.Leases {
+		if v.Recovery != "" {
+			notes = append(notes, v.Recovery)
+		}
+	}
+	return strings.Join(notes, " ")
+}
+
 // acquireTakingIdle runs acquire again for as long as only full pools refuse it
 // and an idle change's copies could be released there (DP-9). It releases one
 // change per pool: a pool still full after that keeps its place for a reason a
@@ -62,9 +72,9 @@ func tookNote(err error, took []IdleTake) error {
 	}
 	released := make([]string, 0, len(took))
 	for _, t := range took {
-		released = append(released, fmt.Sprintf("%s of %s", strings.Join(t.Aliases(), ", "), t.Work))
+		released = append(released, strings.TrimSpace(fmt.Sprintf("%s of %s. %s", strings.Join(t.Aliases(), ", "), t.Work, t.RecoveryNote())))
 	}
-	return withNote(err, "to free a place, this call released the idle "+strings.Join(released, "; ")+", whose work is pushed")
+	return withNote(err, "to free a place, this call released the idle "+strings.Join(released, " "))
 }
 
 // releaseIdle releases the copies of the change in the full pool that nobody

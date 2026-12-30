@@ -145,7 +145,6 @@ func RegisterScale(srv *mcp.Server, client platform.Client, projectID string, rt
 			MinFreeCPUCores:   input.MinFreeCPUCores,
 			MinFreeCPUPercent: input.MinFreeCPUPercent,
 		}, scaleOptions(cfg.stateDir, input.ServiceHostname, guard)...)
-		saves.Close()
 		if err != nil {
 			if refused != nil {
 				return convertError(err, WithWouldDestroy(refused)), nil, nil

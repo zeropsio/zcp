@@ -155,7 +155,7 @@ func TestLeaseView_ReleaseOutcome(t *testing.T) {
 		{"kept warm", LeaseView{State: LeaseStateReleased, keptWarm: true}, LeaseOutcomeKeptWarm},
 		{"removed with its lease", LeaseView{State: LeaseStateReleased, containerRemoved: true}, LeaseOutcomeRemoved},
 		{"deleted, it could not be reset", LeaseView{State: LeaseStateReleased, containerDeleted: true}, LeaseOutcomeRemoved},
-		{"reset, left in the pool", LeaseView{State: LeaseStateReleased}, LeaseOutcomeReset},
+		{"reset, left in the pool", LeaseView{State: LeaseStateReleased, resetConfirmed: true}, LeaseOutcomeReset},
 		{"lost", LeaseView{State: LeaseStateLost}, LeaseOutcomeLost},
 		{"held, its release failed", LeaseView{State: LeaseStateHeld, Error: "refused"}, ""},
 	}

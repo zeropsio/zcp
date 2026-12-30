@@ -628,6 +628,7 @@ func TestDeleteTool_LRDeleteWork_ConsentAloneCannotDiscardWork(t *testing.T) {
 }
 
 // witness: internal/tools/delete.go | if warning != "" { → if warning != "" && !again {
+// witness: internal/tools/delete.go | const keptDelete = "zerops_delete_by_id" → const keptDelete = "zerops_delete"
 func TestDeleteTool_PFDeleteID_OnlyAConfirmedDeletionForgetsTheService(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -657,7 +658,14 @@ func TestDeleteTool_PFDeleteID_OnlyAConfirmedDeletionForgetsTheService(t *testin
 				client.WithError("ListServicesDirect", errors.New("unavailable"))
 			}
 			steps := deleteSteps{Hostname: "api", ServiceID: tc.id, Process: proc}
-			kept := keepSteps(dir, "project", keptDelete, steps, proc.ID)
+			key := keptDelete
+			if key == "zerops_delete" {
+				t.Fatal("an older server can take a new delete")
+			}
+			if tc.id == "" {
+				key = "zerops_delete"
+			}
+			kept := keepSteps(dir, "project", key, steps, proc.ID)
 			if kept == nil {
 				t.Fatal("delete was not kept")
 			}

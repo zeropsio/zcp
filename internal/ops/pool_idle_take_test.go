@@ -177,7 +177,13 @@ func TestLeaseAcquire_LPFullTake_ReleasesOnlyAnIdleChangesCopies(t *testing.T) {
 }
 
 // witness: internal/ops/pool_idle_take.go | || slices.ContainsFunc(took, func(t IdleTake) bool { return t.Pool == full.pool }) { → {
+// witness: internal/ops/pool_idle_take.go | t.Work, t.RecoveryNote() → t.Work, ""
 func TestLeaseAcquire_LPTakeOnce_APoolStillFullKeepsItsOtherCopies(t *testing.T) {
+	const recovery = "Saved upload in kept/copy until Friday"
+	refusal := tookNote(errors.New("full"), []IdleTake{{Leases: []LeaseView{{Alias: "devpool-5", Recovery: recovery}}}})
+	if !strings.Contains(refusal.Error(), recovery) || strings.Contains(refusal.Error(), "whose work is pushed") {
+		t.Errorf("failed acquire: %v", refusal)
+	}
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		p := newIdlePool(t, true)

@@ -120,13 +120,15 @@ const (
 	// stopped or outdated container whose removal was refused, or a release
 	// without the warm policy).
 	LeaseOutcomeReset = "reset"
+	// An interrupted return leaves no evidence of how the pool took the copy back.
+	LeaseOutcomeReturned = "returned"
 	// LeaseOutcomeLost: no longer zcp's — gone, free or another holder's —
 	// so nothing was released and the record was dropped (DP-2).
 	LeaseOutcomeLost = "lost"
 )
 
 // ReleaseOutcome is what the release that answered v did with its container:
-// LeaseOutcomeKeptWarm, LeaseOutcomeRemoved, LeaseOutcomeReset or
+// LeaseOutcomeKeptWarm, LeaseOutcomeRemoved, LeaseOutcomeReset, LeaseOutcomeReturned or
 // LeaseOutcomeLost; "" for a view no release answered — a lease whose
 // release failed stays held.
 func (v LeaseView) ReleaseOutcome() string {
@@ -139,8 +141,10 @@ func (v LeaseView) ReleaseOutcome() string {
 		return LeaseOutcomeRemoved
 	case v.keptWarm:
 		return LeaseOutcomeKeptWarm
+	case v.resetConfirmed:
+		return LeaseOutcomeReset
 	}
-	return LeaseOutcomeReset
+	return LeaseOutcomeReturned
 }
 
 // LeaseBranchGroup is what `zerops_lease action=release branch=<branch>`

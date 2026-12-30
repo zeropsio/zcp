@@ -830,8 +830,11 @@ func leasePublicAccess(client platform.Client, projectID, stateDir string) func(
 func idleTakeWords(idle []ops.IdleTake) string {
 	words := make([]string, 0, len(idle))
 	for _, t := range idle {
-		words = append(words, fmt.Sprintf("Pool %s was full, so zcp released %s of %s: nobody had used it for %s and all its work is pushed. Tell the person this in one sentence. Its branch stays: zerops_lease action=acquire pool=%s branch=%s takes a copy of it again.",
+		words = append(words, fmt.Sprintf("Pool %s was full, so zcp released %s of %s: nobody had used it for %s. Tell the person what was released and how to recover any saved files. zerops_lease action=acquire pool=%s branch=%s takes a copy of it again.",
 			t.Pool, strings.Join(t.Aliases(), ", "), t.Work, t.Idle, t.Pool, t.Branch))
+		if note := t.RecoveryNote(); note != "" {
+			words = append(words, note)
+		}
 	}
 	return strings.Join(words, " ")
 }

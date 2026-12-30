@@ -32,8 +32,7 @@ type LeaseReleaseAnswer struct {
 	Refused  []LeaseRefusedEntry
 	// Error is the failure's message; "" when the call did not fail.
 	Error string
-	// None says why nothing was released when a release by id matched no
-	// lease; "" otherwise.
+	// None names earlier returns or explains why an ID matched no lease.
 	None string
 	// Failure is the rest of the failure's wire beside Error
 	// (LeaseReleaseFailedAnswer sets both).
@@ -186,7 +185,7 @@ func releaseLeaseIDAnswer(ctx context.Context, deps ops.LeaseDeps, id string, al
 	}
 	forgetLeaseSessions(deps.StateDir, change.Leases)
 	answer, code := releaseLeaseAnswer(change, leaseBranchReleaseError(err), "")
-	if code == LeaseReleaseExitReleased && len(answer.Released) == 0 {
+	if code == LeaseReleaseExitReleased && len(answer.Released) == 0 && answer.None == "" {
 		// The Mate reads an id it no longer holds as a holding already
 		// ended (DP-40); the answer still says that nothing matched.
 		answer.None = leaseIDNone
@@ -240,7 +239,12 @@ func releaseLeaseAnswer(change ops.LeaseChange, err error, branch string) (Lease
 			}
 			continue
 		}
-		answer.Released = append(answer.Released, LeaseReleasedEntry{Lease: v.Alias, Outcome: v.ReleaseOutcome(), Recovery: v.Recovery})
+		outcome := v.ReleaseOutcome()
+		if outcome == ops.LeaseOutcomeReturned {
+			answer.None = joinNext(answer.None, v.Alias+" was already returned.")
+			continue
+		}
+		answer.Released = append(answer.Released, LeaseReleasedEntry{Lease: v.Alias, Outcome: outcome, Recovery: v.Recovery})
 	}
 	// By alias: a group's leases are acquired at once, each stamped to the
 	// second its own reservation answered, so their acquire order is the

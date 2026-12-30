@@ -318,20 +318,121 @@ func TestLeaseRelease_LPKeepGuard_NoResetBeforeTheLastSave(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/lease_keep_read.go | path.Base(name) == ".git" → path.Base(name) == ".gitignore"
+func TestLeaseRelease_LPKeepRepo_ASeparateRepositoryStillNeedsConsent(t *testing.T) {
+	d, rec, root := guardFixture(t)
+	d.MateEnabled = true
+	d.SSH = &keptTestSSH{SSHDeployer: d.SSH, root: root}
+	putIn(t, root, ".git/info/exclude", "scratch/\nother/\nupload\n")
+	putIn(t, root, "upload", "photo")
+	putIn(t, root, "other/.git", "gitdir: ../outside\n")
+	inner := filepath.Join(root, "scratch", "deep", "prototype")
+	putIn(t, inner, "draft", "one")
+	gitIn(t, inner, "init", "-q")
+	commitFile(t, inner, "first")
+	putIn(t, inner, "draft", "two")
+	gitIn(t, inner, "stash", "push", "-q")
+	guard, _, err := guardRelease(t.Context(), d, rec, LeaseDiscard{})
+	if refusedMark(err) == "" || strings.Join(guard.keep.excess, ",") != "other/,scratch/" || len(guard.keep.files) != 1 || guard.keep.files[0].name != "./upload" {
+		t.Fatalf("expected both repositories held and the upload saved, got %v, %v", guard.keep.excess, err)
+	}
+}
+
+// witness: internal/ops/copy_work.go | if discardMark([]copyRead{again}) != s.marks[i] { → if discardMark([]copyRead{again}) != s.marks[i] && w.unpushed > 0 {
+func TestCopySaves_LPLaterWork_NewWorkStopsDestruction(t *testing.T) {
+	for _, extra := range []string{"?? draft.txt", " M draft.txt", stashMark + "stash@{0}: new", "!! huge"} {
+		t.Run(extra, func(t *testing.T) {
+			gf, _ := releaseExample(t, false)
+			gf.deps.MateEnabled = true
+			gf.deps.Env = func(key string) (string, bool) { return testPoolToken, strings.HasSuffix(key, "_API_TOKEN") }
+			root := t.TempDir()
+			putIn(t, root, "huge", "x")
+			if err := os.Truncate(filepath.Join(root, "huge"), keptFileLimit+1); err != nil {
+				t.Fatal(err)
+			}
+			gf.deps.SSH = &keptTestSSH{SSHDeployer: gf.ssh, root: root}
+			gf.answerGuard(nil, nil)
+			var saves CopySaves
+			defer saves.Close()
+			if w := ReadCopies(t.Context(), saves.ReadWith(gf.deps), []string{"hqpool-3"})[0]; w.Mark != "" {
+				t.Fatal(w.Text)
+			}
+			gf.answerGuard(map[string]string{"hqpool-3": extra + "\n"}, nil)
+			if err := saves.Save(t.Context()); err == nil || !strings.Contains(err.Error(), "changed") {
+				t.Fatalf("new work passed the confirmation: %v", err)
+			}
+		})
+	}
+}
+
+// witness: internal/ops/copy_work.go | defer s.Close() → if len(s.copies) == 0 { defer s.Close() }
+func TestCopySaves_LPInspectPark_TheCopyIsParkedBeforeSubmission(t *testing.T) {
+	gf, _ := releaseExample(t, false)
+	if _, err := LeasePark(t.Context(), gf.deps, "webpool-7"); err != nil {
+		t.Fatal(err)
+	}
+	gf.deps.MateEnabled = true
+	gf.deps.Env = func(key string) (string, bool) { return testPoolToken, strings.HasSuffix(key, "_API_TOKEN") }
+	gf.answerGuard(nil, nil)
+	var saves CopySaves
+	defer saves.Close()
+	if w := ReadCopies(t.Context(), saves.ReadWith(gf.deps), []string{"webpool-7"})[0]; w.Mark != "" {
+		t.Fatal(w.Text)
+	}
+	if err := saves.Save(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(gf.web.powers, ","); got != "STOPPED c-webpool-7,ACTIVE c-webpool-7,STOPPED c-webpool-7" {
+		t.Fatalf("power before submission: %s", got)
+	}
+}
+
+// witness: internal/ops/lease_group.go | if settledHead != "" && haveFiles { → if settledHead != "" && !haveFiles {
+func TestLeaseRelease_LPKeepMoved_ARefusedSettlementSavesNothing(t *testing.T) {
+	gf, _ := releaseExample(t, true)
+	gf.deps.MateEnabled = true
+	gf.deps.Env = func(key string) (string, bool) { return testPoolToken, strings.HasSuffix(key, "_API_TOKEN") }
+	root := t.TempDir()
+	putIn(t, root, "upload", "photo")
+	gf.deps.SSH = &keptTestSSH{SSHDeployer: gf.ssh, root: root}
+	gf.answerGuard(map[string]string{"hqpool-3": "!! upload\n"}, nil)
+	guard := gf.ssh.fn
+	gf.ssh.setHandler(func(host, command string) ([]byte, error) {
+		if strings.Contains(command, "checkout-head:") {
+			return []byte("checkout-head:" + strings.Repeat("a", 40) + "\ncheckout-branch:feat\ncheckout-clean\n"), nil
+		}
+		if strings.Contains(command, "settled-lacks") {
+			return []byte("settled-lacks"), nil
+		}
+		return guard(host, command)
+	})
+	for range 2 {
+		change, err := LeaseReleaseGroupAtHead(t.Context(), gf.deps, testRepo, "feat", strings.Repeat("b", 40), func([]LeaseTargetInfo) bool { return true })
+		if err != nil || len(change.Leases) != 0 {
+			t.Fatalf("moved checkout: %+v, %v", change, err)
+		}
+	}
+	folders, err := filepath.Glob(filepath.Join(gf.deps.StateDir, "kept", "save-*"))
+	if err != nil || len(folders) != 0 {
+		t.Fatalf("two attempts left %d saves: %v", len(folders), err)
+	}
+}
+
 // An ignored folder zcp cannot list asks what it asked before zcp saved
 // anything, and a confirmed discard still returns the copy.
 //
-// witness: internal/ops/lease_keep_read.go | if err == nil || len(w.ignored) == 0 { → if true {
+// witness: internal/ops/lease_keep_read.go | if len(w.listed) > 0 { → if len(w.listed) == 0 {
 func TestLeaseRelease_LPKeepUnlisted_AFolderNobodyCanListStaysAQuestion(t *testing.T) {
 	for _, group := range []bool{false, true} {
 		t.Run(fmt.Sprintf("group=%t", group), func(t *testing.T) {
 			gf, release := releaseExample(t, group)
-			gf.answerGuard(map[string]string{"hqpool-3": "!! opt/\n"}, nil)
+			gf.answerGuard(map[string]string{"hqpool-3": "!! opt/\n!! node_modules/\n"}, nil)
 			parent := release(LeaseDiscard{})
 			gf.deps.MateEnabled = true
 			gf.deps.Env = func(key string) (string, bool) { return testPoolToken, strings.HasSuffix(key, "_API_TOKEN") }
 			root := t.TempDir()
 			putIn(t, root, "opt/two\nlines", "x")
+			putIn(t, root, "node_modules/app/.env.local", "VALUE=private")
 			gf.deps.SSH = &keptTestSSH{SSHDeployer: gf.ssh, root: root}
 			err := release(LeaseDiscard{})
 			if err == nil || refusedMark(err) == "" || err.Error() != parent.Error() {
@@ -339,6 +440,13 @@ func TestLeaseRelease_LPKeepUnlisted_AFolderNobodyCanListStaysAQuestion(t *testi
 			}
 			if err := release(LeaseDiscard{Asked: true, Named: refusedMark(err)}); err != nil {
 				t.Fatalf("confirmed discard: %v", err)
+			}
+			matches, err := filepath.Glob(filepath.Join(gf.deps.StateDir, "kept", "*", "checkout/node_modules/app/.env.local"))
+			if err != nil || len(matches) != 1 {
+				t.Fatalf("missing env recovery: %v %v", matches, err)
+			}
+			if got, readErr := os.ReadFile(matches[0]); readErr != nil || string(got) != "VALUE=private" {
+				t.Fatal("wrong env recovery")
 			}
 		})
 	}

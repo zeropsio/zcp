@@ -27,7 +27,7 @@ type KeptCallDeps struct {
 // KeptCallFinishers go on with every call zcp keeps (keepCall), by its tool:
 // each through the same steps its own call takes.
 func KeptCallFinishers(d KeptCallDeps) map[string]Finisher {
-	return map[string]Finisher{
+	finishers := map[string]Finisher{
 		keptSwitchOn: switchOnFinisher(d.Client, d.ProjectID, d.StateDir),
 		keptDeploySSH: finisherOf(func(ctx context.Context, steps deploySSHSteps) *mcp.CallToolResult {
 			steps.Deploy.Resumed()
@@ -58,6 +58,8 @@ func KeptCallFinishers(d KeptCallDeps) map[string]Finisher {
 			return finishImport(ctx, d.Client, d.ProjectID, d.StateDir, d.RtInfo, d.RecipeSteer, box, steps, nil)
 		}),
 	}
+	finishers["zerops_delete"] = finishers[keptDelete]
+	return finishers
 }
 
 // finisherOf reads a record's steps for finish; steps that do not read are

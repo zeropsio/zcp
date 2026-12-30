@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -293,8 +294,35 @@ func TestLeaseRelease_LPEndedFirst_ACutDropIsRemembered(t *testing.T) {
 }
 
 // witness: internal/ops/lease.go | !remembered && state == LeaseStateLost && current.ReturningAt != "" → !remembered && state == LeaseStateReleased && current.ReturningAt != ""
+// witness: internal/ops/lease_group.go | case LeaseStateReleased: → case "ended":
+// witness: internal/ops/lease_release_refusal.go | return LeaseOutcomeReturned → return LeaseOutcomeReset
 func TestLeaseRelease_LPReturnCut_TheNextHolderDoesNotTurnAReturnIntoALoss(t *testing.T) {
 	t.Parallel()
+	t.Run("crew", func(t *testing.T) {
+		orch := newWarmOrch(4)
+		wf := newWarmFixture(t, orch)
+		wf.hold(t, 3, true)
+		rec, err := loadLeaseRecord(wf.stateDir, "devpool-3")
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec.HolderID = strings.Repeat("a", 32)
+		rec.ReturningAt = "2026-10-24T09:00:00Z"
+		if err := writeLeaseRecord(wf.stateDir, rec); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := orch.Release(t.Context(), rec.ContainerID, rec.Lease, true); err != nil {
+			t.Fatal(err)
+		}
+		next, err := LeaseAcquireForMate(t.Context(), wf.deps, testPoolHost, testRepo, "b3", time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		records, err := readLeaseRecords(wf.stateDir)
+		if err != nil || len(records) != 1 || len(next.Leases) != 1 || records[0].alias() != rec.alias() || records[0].HolderID == rec.HolderID || len(readEndedLeases(wf.stateDir)) != 1 {
+			t.Fatalf("want one new holding and one end: %v", err)
+		}
+	})
 	for _, road := range []string{"reset", "warm removal", "no snapshot", "group", "local reuse"} {
 		t.Run(road, func(t *testing.T) {
 			orch := newWarmOrch(4)
@@ -346,6 +374,9 @@ func TestLeaseRelease_LPReturnCut_TheNextHolderDoesNotTurnAReturnIntoALoss(t *te
 			}
 			for range 2 {
 				v, err := LeaseRelease(t.Context(), wf.deps, "devpool-3", false)
+				if v.ReleaseOutcome() != "returned" {
+					t.Errorf("recovered %s reported as %s", road, v.ReleaseOutcome())
+				}
 				if err != nil || v.State != LeaseStateReleased || !strings.Contains(v.Note, "released already") {
 					t.Fatalf("after the cut = %s (%s), %v, want released", v.State, v.Note, err)
 				}

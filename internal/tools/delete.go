@@ -161,7 +161,6 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
-		saves.Close()
 		var kept *keptCall
 		steps := deleteSteps{ServiceID: serviceID, Hostname: input.ServiceHostname, Process: proc, UnmountWarning: unmountWarning, Production: production}
 		if stateDir != "" {
@@ -174,7 +173,7 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 }
 
 // keptDelete is the tool of a kept delete's record.
-const keptDelete = "zerops_delete"
+const keptDelete = "zerops_delete_by_id"
 
 // deleteSteps is a delete once its process runs: what forgetting the service
 // and the answer need.

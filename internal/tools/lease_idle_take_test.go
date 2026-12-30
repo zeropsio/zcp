@@ -3,7 +3,7 @@ package tools
 import (
 	"encoding/json"
 	"fmt"
-	"net/http/httptest"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -85,7 +85,13 @@ func TestConversationsSilent_LASilent_ReadsEachConversationsLastTurn(t *testing.
 // witness: internal/tools/lease.go | idleTakeWords(idle), mateTookWords(took) → "", mateTookWords(took)
 // witness: internal/tools/lease_sessions.go | forgetLeaseSessions(stateDir, take.Leases) → _ = take
 // witness: internal/tools/lease_sessions.go | removeLeaseSessions(dir, func(acquiredAt string) bool { return acquiredAt == v.AcquiredAt }) → removeLeaseSessions(dir, func(string) bool { return true })
+// witness: internal/ops/pool_idle_take.go | notes = append(notes, v.Recovery) → notes = append(notes, v.Alias)
 func TestLeaseTool_LATook_SaysWhoseIdleCopyWent(t *testing.T) {
+	const recovery = "Saved upload in kept/copy until Friday"
+	words := idleTakeWords([]ops.IdleTake{{Leases: []ops.LeaseView{{Alias: "devpool-4", Recovery: recovery}}}})
+	if !strings.Contains(words, recovery) || strings.Contains(words, "all its work is pushed") {
+		t.Errorf("idle recovery: %s", words)
+	}
 	const next = "2026-12-24T08:00:00Z"
 	pool := newIdleTakePool(t)
 	stateDir := pool.stateDir
@@ -110,7 +116,7 @@ func TestLeaseTool_LATook_SaysWhoseIdleCopyWent(t *testing.T) {
 	if len(got.Leases) != 1 || got.Leases[0].Branch != "new-work" {
 		t.Fatalf("leases = %+v, want one of new-work", got.Leases)
 	}
-	for _, want := range []string{"Pool devpool was full, so zcp released devpool-4 of office-hours: nobody had used it for ", " and all its work is pushed.",
+	for _, want := range []string{"Pool devpool was full, so zcp released devpool-4 of office-hours: nobody had used it for ",
 		"zerops_lease action=acquire pool=devpool branch=office-hours takes a copy of it again."} {
 		if !strings.Contains(got.NextActions, want) {
 			t.Errorf("nextActions lack %q:\n%s", want, got.NextActions)
@@ -159,8 +165,7 @@ func newIdleTakePool(t *testing.T) idleTakePool {
 		}
 		return nil, nil
 	}}
-	hs := httptest.NewServer(orch)
-	t.Cleanup(hs.Close)
+	swarm := ops.NewSwarmFactory(&http.Client{Transport: leaseHandlerTransport{handler: orch}})
 	stateDir := t.TempDir()
 	mock := platform.NewMock().WithProject(&platform.Project{ID: "proj-1", Name: "proj"}).
 		WithServices([]platform.ServiceStack{swarmPoolService("svc-pool", "devpool", "ACTIVE")}).
@@ -182,7 +187,7 @@ func newIdleTakePool(t *testing.T) idleTakePool {
 		t.Fatal(err)
 	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-	deps := leaseDeps(mock, "proj-1", stateDir, func(_, token string) ops.SwarmAPI { return platform.NewSwarmClient(hs.URL, token, hs.Client()) }, nil, ssh)
+	deps := leaseDeps(mock, "proj-1", stateDir, swarm, nil, ssh)
 	deps.ConversationsSilent = conversationsSilent(stateDir, "own")
 	var background sync.WaitGroup
 	deps.Warm.Go = background.Go
@@ -203,11 +208,12 @@ func newIdleTakePool(t *testing.T) idleTakePool {
 // witness: internal/tools/lease.go | takenLeaseWords(deps.StateDir, change.Leases) → ""
 // witness: internal/tools/workflow.go | taken := takenLeaseWords(engine.StateDir(), nil); taken != "" → taken := ""; taken != ""
 // witness: internal/tools/lease_sessions.go | s.Serving != "" && s.Serving != own && → s.Serving != "" && own != "-" &&
+// witness: internal/ops/lease_ended.go | Pushed work stays on branch %s. → All work was pushed to branch %s.
 func TestLeaseTool_LATakenTold_TheConversationIsToldOnce(t *testing.T) {
 	const (
 		gone  = "This conversation's copy is gone: devpool-4 (branch office-hours) is released already, since "
 		whose = "nobody had used the copy for "
-		room  = ", to make room for branch new-work. All its work was pushed and is safe on branch office-hours. Tell the person this in one sentence. "
+		room  = ", to make room for branch new-work. Pushed work stays on branch office-hours. Check the acquire answer for local recovery paths and expiry dates. Tell the person this in one sentence. "
 	)
 	status := func(t *testing.T, p idleTakePool) *mcp.CallToolResult {
 		t.Helper()
