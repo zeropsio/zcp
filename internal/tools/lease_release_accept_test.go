@@ -300,7 +300,7 @@ func TestPreviewTake_LRAcceptFailed_AFailedBuildKeepsTheCopies(t *testing.T) {
 			if !slices.Equal(held, all) {
 				t.Errorf("held at the failed build's finish = %v, want every copy", held)
 			}
-		case <-time.After(22 * time.Minute):
+		case <-time.After(70 * time.Minute):
 			t.Fatal("the build did not finish")
 		}
 		synctest.Wait()

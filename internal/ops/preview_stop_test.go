@@ -1,0 +1,92 @@
+package ops
+
+import (
+	"context"
+	"testing"
+
+	"github.com/zeropsio/zcp/internal/platform"
+)
+
+type stoppingPreview struct {
+	*platform.Mock
+	process, version string
+}
+
+func (s *stoppingPreview) CancelProcess(_ context.Context, id string) (*platform.Process, error) {
+	s.process = id
+	return nil, nil
+}
+
+func (s *stoppingPreview) CancelAppVersionBuild(_ context.Context, id string) error {
+	s.version = id
+	return nil
+}
+
+// witness: internal/ops/preview_stop.go | p.AppVersion.ID != id { → p.AppVersion.ID == "" {
+// witness: internal/ops/preview_stop.go | active.ID == id → active.ID != id
+func TestStopPreview_SLStop_OnlyTheOwnedBuildCanBeCancelled(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, process, version string
+		deletes                int
+	}{
+		{"pending", "process-one", "", 0},
+		{"running", "", "one", 0},
+		{"legacy name", "", "one", 0},
+		{"legacy upload", "", "", 1},
+		{"legacy mismatch", "", "", 0},
+		{"active", "", "", 0},
+		{"other version", "", "", 0},
+		{"other service", "", "", 0},
+		{"other action", "", "", 0},
+		{"terminal", "", "", 0},
+		{"deploying", "", "", 0},
+		{"unknown phase", "", "", 0},
+		{"no service", "", "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := platform.ServiceStack{ID: "preview", ProjectID: "project", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "old"}}
+			p := previewBuildProcess("one", platform.ProcessStatusRunning, "")
+			p.AppVersion.Status = platform.BuildStatusBuilding.Status()
+			current := p
+			v := *p.AppVersion
+			current.AppVersion = &v
+			kept := "one"
+			switch tc.name {
+			case "pending":
+				current.Status = platform.ProcessStatusPending
+			case "active":
+				svc.ActiveAppVersion.ID = "one"
+			case "legacy name", "legacy upload":
+				kept = ""
+			case "legacy mismatch":
+				kept = ""
+				p.AppVersion.Name = AppVersionName("foreign")
+			case "other version":
+				v.ID = "two"
+			case "other service":
+				current.ServiceStacks = []platform.ServiceStackRef{{ID: "other"}}
+			case "other action":
+				current.ActionName = "stack.stop"
+			case "terminal":
+				current.Status = platform.ProcessStatusFinished
+			case "deploying":
+				v.Status = platform.BuildStatusDeploying.Status()
+			case "unknown phase":
+				v.Status = platform.ReadVersionStatus("future")
+			case "no service":
+				svc.ID = "new"
+			}
+			client := &stoppingPreview{Mock: platform.NewMock().WithService(&svc).WithProcess(&current).WithProjectProcesses([]platform.Process{p})}
+			if tc.name == "legacy upload" {
+				svc.ActiveAppVersion = nil
+				upload := platform.AppVersionEvent{ID: "one", ServiceStackID: "preview", Name: AppVersionName("candidate"), Status: platform.AppVersionStatusUploading.Status()}
+				client.WithService(&svc).WithProjectProcesses(nil).WithServiceAppVersions("preview", []platform.AppVersionEvent{upload}).WithAppVersionEvents([]platform.AppVersionEvent{upload})
+			}
+			StopPreviewVersion(t.Context(), client, "project", "preview", "candidate", kept, func(id, msg string) { t.Log(id, msg) })
+			if client.process != tc.process || client.version != tc.version || client.CallCount("DeleteAppVersion") != tc.deletes {
+				t.Fatalf("cancel process %q, version %q, deletes %d", client.process, client.version, client.CallCount("DeleteAppVersion"))
+			}
+		})
+	}
+}

@@ -52,6 +52,7 @@ func (s *zeropsFailingStage) BuildAndDeployAppVersion(ctx context.Context, id, s
 // witness: internal/tools/review_build.go | state == partUnread && seen == seenUnbuilt: → state == partBuilding && seen == seenUnbuilt:
 // witness: internal/ops/preview_version.go | if id := ZeropsFailedVersion(matching, v.ID); id != "" → if id := ZeropsFailedVersion(nil, v.ID); id != ""
 // witness: internal/tools/review_build_run.go | case found.seen == seenUnbuilt: → case false:
+// witness: internal/tools/review_build_run.go | r.replacements++ → r.replacements = 1
 // witness: internal/tools/review_build_run.go | lead := zeropsFailedBuild → lead := ""
 func TestPreviewBuild_RBZeropsFailed_IsBuiltAgainAndNeverPutOnTheChange(t *testing.T) {
 	t.Parallel()
@@ -62,7 +63,8 @@ func TestPreviewBuild_RBZeropsFailed_IsBuiltAgainAndNeverPutOnTheChange(t *testi
 		builds  int
 	}{
 		{"once", 1, hq.PreviewBuildPassed, 2},
-		{"every time", 100, hq.PreviewBuildUnavailable, 1 + len(previewRetryWaits)},
+		{"last replacement passes", 8, hq.PreviewBuildPassed, 9},
+		{"every time", 10, hq.PreviewBuildUnavailable, 9},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -89,7 +91,7 @@ func TestPreviewBuild_RBZeropsFailed_IsBuiltAgainAndNeverPutOnTheChange(t *testi
 					return previewTestAnswer(recordedReceipt(t, "finish.passed")), nil
 				})
 				report := previewReport{hq: hqc, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"},
-					waits: &previewWaits{retryAt: func(context.Context, time.Time) (<-chan struct{}, error) { return rung(), nil }}}
+					waits: &previewWaits{retryAt: ringAt}}
 				run := previewTestRun(t, d, &report, reviewTestSource{yaml: "zerops: [{setup: api}]"})
 				binding := previewTestBinding()
 				result := hq.PreviewBuildFinish{TakeID: "take-1", Repos: []hq.FinishRepo{{Repo: "code", Head: hqtest.PreviewHead}},
@@ -97,6 +99,11 @@ func TestPreviewBuild_RBZeropsFailed_IsBuiltAgainAndNeverPutOnTheChange(t *testi
 				runErr := run.run(t.Context(), []previewBinding{binding}, &result)
 				if _, err := report.complete(t.Context(), result, runErr); err != nil {
 					t.Fatal(err)
+				}
+				for i := 1; i < len(stage.at); i++ {
+					if i > 8 || stage.at[i].Sub(stage.at[i-1]) != previewRetryWaits[i-1] {
+						t.Fatalf("replacement times %v", stage.at)
+					}
 				}
 				if finish.Outcome != tc.outcome || stage.asked != tc.builds {
 					t.Fatalf("%d builds ended %q (%s), want %d ending %q", stage.asked, finish.Outcome, finish.Reason, tc.builds, tc.outcome)

@@ -66,32 +66,25 @@ func previewAdmission(build hq.PreviewBuild) previewAction {
 func hasPreviewBuilds(repo string) bool { return repo != hq.RecipeRepo }
 
 type previewObservation struct {
-	step        hq.PreviewBuildStep
-	unavailable bool // Zerops or a part's service did not answer
-	tries       int
-	now         time.Time
+	step    hq.PreviewBuildStep
+	retryAt time.Time
 }
 
 // previewNextReport is the report state machine. A report replaces the visible
 // steps, so a part can complete its current phase or start its next one. Older
 // observations and duplicates cannot change what was already acknowledged.
-// What does not answer is tried again at reviewRetryDelay's times.
-func previewNextReport(last hq.PreviewBuildProgress, observed previewObservation) (*hq.PreviewBuildProgress, hq.PreviewBuildState) {
+func previewNextReport(last hq.PreviewBuildProgress, observed previewObservation) *hq.PreviewBuildProgress {
 	next := last
 	next.Sequence++
-	if observed.unavailable {
-		delay := reviewRetryDelay(observed.tries)
-		if delay == 0 {
-			return nil, hq.PreviewBuildUnavailable
-		}
+	if !observed.retryAt.IsZero() {
 		next.Wait = previewWaitUnavailable
-		next.RetryAt = observed.now.Add(delay).UTC().Format(time.RFC3339Nano)
-		return &next, hq.PreviewBuildBuilding
+		next.RetryAt = observed.retryAt.UTC().Format(time.RFC3339Nano)
+		return &next
 	}
 
 	step := observed.step
 	if step.Part == "" || previewPhaseOrder(step.Phase) == 0 {
-		return nil, hq.PreviewBuildBuilding
+		return nil
 	}
 	var previous hq.PreviewBuildStep
 	index := previewLastStep(last.Steps, step.Part)
@@ -100,22 +93,22 @@ func previewNextReport(last hq.PreviewBuildProgress, observed previewObservation
 	}
 	if last.Wait != "" && index >= 0 && step == previous && step.State == previewStarted {
 		next.Wait, next.RetryAt = "", ""
-		return &next, hq.PreviewBuildBuilding
+		return &next
 	}
 	if step.State == previewStarted {
 		if index >= 0 && (previous.State != previewPassed || previewPhaseOrder(step.Phase) != previewPhaseOrder(previous.Phase)+1) {
-			return nil, hq.PreviewBuildBuilding
+			return nil
 		}
 		next.Steps = append(slices.Clone(last.Steps), step)
 	} else {
 		if previous.Phase != step.Phase || previous.State != previewStarted || (step.State != previewPassed && step.State != reviewOutcomeFailed) {
-			return nil, hq.PreviewBuildBuilding
+			return nil
 		}
 		next.Steps = slices.Clone(last.Steps)
 		next.Steps[index] = step
 	}
 	next.Wait, next.RetryAt = "", ""
-	return &next, hq.PreviewBuildBuilding
+	return &next
 }
 
 // previewLastStep is the index of part's last build, deploy or health step.

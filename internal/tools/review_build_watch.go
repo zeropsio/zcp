@@ -19,6 +19,7 @@ type previewWork struct {
 	read    func() hq.MateRead
 	changed <-chan struct{}
 	waits   previewWaits
+	report  *previewReport
 	log     func(string)
 	taken   func() // tells the observer that the Take is not to be sent again
 	// published writes what runs once the build finished: its previews
@@ -348,8 +349,8 @@ func (o *previewObserver) turnHeld() bool {
 }
 
 func (o *previewObserver) start(ctx context.Context, d devGitDeps, app string, build hq.PreviewBuild, end *ops.PreviewEnd) {
-	run, cancel := context.WithCancel(ctx)
-	job := &previewJob{build: build, changed: make(chan struct{}, 1), cancel: cancel, state: jobTaken}
+	run, cancel := context.WithCancelCause(ctx)
+	job := &previewJob{build: build, changed: make(chan struct{}, 1), cancel: func() { cancel(errPreviewWithdrawn) }, state: jobTaken}
 	o.jobs[build.ID] = job
 	work := previewWork{app: app, build: build, read: o.read, changed: job.changed, log: o.log, waits: previewWaits{retryAt: func(ctx context.Context, at time.Time) (<-chan struct{}, error) {
 		ready := make(chan struct{}, 1)
@@ -370,7 +371,7 @@ func (o *previewObserver) start(ctx context.Context, d devGitDeps, app string, b
 		}
 	}
 	o.workers.Go(func() {
-		defer cancel()
+		defer cancel(nil)
 		err := o.execute(run, d, &work, end)
 		if err != nil && run.Err() == nil {
 			err = fmt.Errorf("run Preview build %s: %w", build.ID, err)
@@ -396,7 +397,7 @@ func (o *previewObserver) execute(ctx context.Context, d devGitDeps, work *previ
 	if end != nil {
 		return resumePreviewEnd(ctx, d, hqc, work, *end)
 	}
-	for {
+	for tries := 0; ; tries++ {
 		prepared, err := preparePreviewBuild(ctx, d, hqc, *work)
 		if err == nil {
 			for _, line := range prepared.unwired {
@@ -410,14 +411,25 @@ func (o *previewObserver) execute(ctx context.Context, d devGitDeps, work *previ
 		if ctx.Err() == nil {
 			o.log(fmt.Sprintf("Preview build %s: %v", work.build.ID, err))
 		}
-		delay := reviewRetryDelay(work.waits.stage)
-		if delay == 0 && work.build.State == hq.PreviewBuildBuilding {
-			return finishUnreadPreviewBuild(ctx, d.stateDir, hqc, work)
+		if work.build.State == hq.PreviewBuildBuilding {
+			report := work.progress(d, hqc, work.build.TakeID)
+			again, err := report.unavailableWait(ctx, true, 0)
+			if err == nil && again {
+				continue
+			}
+			if err == nil {
+				err = finishUnreadPreviewBuild(ctx, work)
+			}
+			if err != nil {
+				run := previewRun{d: d, work: work, report: report, previewSources: previewSources{repos: work.build.Repos}}
+				run.withdraw(ctx, err)
+			}
+			return err
 		}
+		delay := reviewRetryDelay(tries)
 		if delay == 0 {
 			return fmt.Errorf("the part set was unavailable before Take")
 		}
-		work.waits.stage++
 		if err := work.waits.until(ctx, time.Now().Add(delay)); err != nil {
 			return fmt.Errorf("wait for the part set: %w", err)
 		}

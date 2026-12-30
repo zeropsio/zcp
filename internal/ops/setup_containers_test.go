@@ -134,7 +134,7 @@ func TestCommitDeploy_SCHold_TheBuiltFilesNote_SetsTheContainersBeforeTheBuild(t
 			req := CommitDeployRequest{ServiceID: "svc", Hostname: "app", Setup: "app", Repository: "app/code", Commit: "abc123"}
 			var err error
 			if tt.preview {
-				_, _, err = PreparePreview(t.Context(), client, "project", notedSource{tt.yaml}, req, "")
+				_, _, err = PreparePreview(t.Context(), client, "project", notedSource{tt.yaml}, req, "", true)
 			} else {
 				_, err = CommitDeploy(t.Context(), client, notedSource{tt.yaml}, req)
 			}

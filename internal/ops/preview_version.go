@@ -202,7 +202,7 @@ func previewVersion(ctx context.Context, client platform.Client, project string,
 
 // PreparePreview rechecks the decision after the service and source waits.
 // Only this path can create a version for a taken Preview.
-func PreparePreview(ctx context.Context, client platform.Client, project string, source DeploySource, req CommitDeployRequest, kept string) (PreviewVersion, CommitSource, error) {
+func PreparePreview(ctx context.Context, client platform.Client, project string, source DeploySource, req CommitDeployRequest, kept string, canReplace bool) (PreviewVersion, CommitSource, error) {
 	var none CommitSource
 	svc, err := client.GetService(ctx, req.ServiceID)
 	if err != nil {
@@ -224,7 +224,7 @@ func PreparePreview(ctx context.Context, client platform.Client, project string,
 	if err != nil {
 		return choice, none, err
 	}
-	if choice.Action == PreviewReplace && kept == "" {
+	if choice.Action == PreviewReplace && (kept == "" || !canReplace) {
 		choice.Action = PreviewWait
 	}
 	if choice.Action != PreviewCreate && choice.Action != PreviewReplace {

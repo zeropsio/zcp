@@ -161,6 +161,7 @@ func (w *previewWorld) live(dir string) {
 	w.hear()
 	d := previewTestDeps(w.t)
 	d.client, d.httpClient, d.stateDir, d.release = l, l, dir, l.release
+	d.rt.HQ.HTTP = l
 	o := previewObserver{read: w.read, mains: finishedMains(w.read()), deps: func(context.Context) (devGitDeps, bool) { return d, true },
 		log: l.say, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
 	l.reads <- w.read()
@@ -263,6 +264,12 @@ func (outsideGit) RunGit(_ context.Context, _ string, _ []string, _ io.Reader, a
 func (l *previewLife) Do(req *http.Request) (*http.Response, error) {
 	if req.URL.Host != "hq.example" {
 		return previewTestAnswer("ok"), nil
+	}
+	if req.URL.Path == "/api/mate/preview-builds/build-1" {
+		l.lock.Lock()
+		defer l.lock.Unlock()
+		body, err := json.Marshal(map[string]hq.PreviewBuild{"build": l.build})
+		return previewTestAnswer(string(body)), err
 	}
 	_, call, ok := strings.Cut(req.URL.Path, "/preview-builds/build-1/")
 	if !ok {
@@ -477,7 +484,7 @@ func TestPreviewBuild_RBOutside_EveryAnswerOfACallOutsideHasItsEnd(t *testing.T)
 		{"take", endZCP, "", "passed after 1m1s, sent 1, copies stay", ""},
 		{"import", endAnswered, "", "passed after 1m1s, sent 1, copies end", saysEnded},
 		{"import", endRefused, "", "failed after 0s, sent 1, copies stay", saysKept(hq.PreviewBuildFailed)},
-		{"import", endUnwritten, "", "unavailable a part's preview did not answer: apistage. apistage: the change has no preview of the part yet after 6m10s, sent 1, copies stay", saysKept(hq.PreviewBuildUnavailable)},
+		{"import", endUnwritten, "", "unavailable a part's preview did not answer: apistage. apistage: the change has no preview of the part yet after 1h0m0s, sent 1, copies stay", saysKept(hq.PreviewBuildUnavailable)},
 		{"import", endWritten, "", "passed after 1m1s, sent 1, copies end", saysEnded},
 		{"import", endZCP, "", "passed after 1m1s, sent 1, copies end", saysEnded},
 		{"submit", endAnswered, "", "passed after 1m1s, sent 1, copies end", saysEnded},

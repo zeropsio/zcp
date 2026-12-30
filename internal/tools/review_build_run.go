@@ -107,7 +107,7 @@ func (p *previewReport) step(ctx context.Context, part, phase, state string) err
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("advance Preview step: %w", err)
 	}
-	next, _ := previewNextReport(p.last, previewObservation{step: hq.PreviewBuildStep{Part: part, Phase: phase, State: state}})
+	next := previewNextReport(p.last, previewObservation{step: hq.PreviewBuildStep{Part: part, Phase: phase, State: state}})
 	if next == nil {
 		return nil
 	}
@@ -121,29 +121,50 @@ func (p *previewReport) phase(part string) string {
 	return ""
 }
 
-// unavailableWait reports that Zerops or a part's service does not answer and
-// waits its try out, or answers false when the run has no retry clock or its
-// tries are spent.
-func (p *previewReport) unavailableWait(ctx context.Context) (bool, error) {
-	if p.waits.retryAt == nil {
+const previewReplacementRounds = 8
+
+func (p *previewReport) unavailableWait(ctx context.Context, silent bool, replacements int) (bool, error) {
+	w := p.waits
+	if w.retryAt == nil {
 		return false, nil
 	}
-	next, _ := previewNextReport(p.last, previewObservation{unavailable: true, tries: p.waits.stage, now: time.Now()})
-	if next == nil {
+	now := time.Now()
+	delay := hqRetryDelay(replacements)
+	if silent {
+		if w.silentUntil.IsZero() {
+			w.silentUntil = now.Add(time.Hour)
+		}
+		delay = min(hqRetryDelay(w.stage), w.silentUntil.Sub(now))
+		w.stage++
+	} else if replacements >= previewReplacementRounds {
 		return false, nil
 	}
-	p.waits.stage++
+	if delay <= 0 {
+		return false, nil
+	}
+	at := now.Add(delay)
+	next := previewNextReport(p.last, previewObservation{retryAt: at})
+	p.event("", "", "wait unavailable until "+next.RetryAt)
 	if err := p.send(ctx, *next); err != nil {
 		return false, fmt.Errorf("report the wait: %w", err)
 	}
-	at, err := time.Parse(time.RFC3339Nano, next.RetryAt)
-	if err != nil {
-		return false, fmt.Errorf("read the retry time: %w", err)
-	}
-	if err := p.waits.until(ctx, at); err != nil {
+	if err := w.until(ctx, at); err != nil {
 		return false, fmt.Errorf("wait for the retry time: %w", err)
 	}
 	return true, nil
+}
+
+func (w *previewWork) progress(d devGitDeps, client hq.Client, take string) *previewReport {
+	if w.report == nil {
+		build := w.build
+		w.report = &previewReport{hq: client, buildID: build.ID, waits: &w.waits, log: w.log, resumed: build.State == hq.PreviewBuildBuilding,
+			stateDir: d.stateDir, release: d.rt.ZCPVersion, kept: previewKept(build.Parts), taken: map[string]bool{},
+			last: hq.PreviewBuildProgress{TakeID: take, Steps: append([]hq.PreviewBuildStep{}, build.Steps...), Wait: build.Wait, RetryAt: build.RetryAt}}
+		for _, part := range build.Parts {
+			w.report.taken[part.Part] = true
+		}
+	}
+	return w.report
 }
 
 func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *previewWork, prepared previewPrepared) error {
@@ -154,15 +175,14 @@ func executePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 }
 
 // finishUnreadPreviewBuild ends a taken build whose parts could not be read.
-func finishUnreadPreviewBuild(ctx context.Context, stateDir string, hqc hq.Client, work *previewWork) error {
+func finishUnreadPreviewBuild(ctx context.Context, work *previewWork) error {
 	build := work.build
 	result := hq.PreviewBuildFinish{TakeID: build.TakeID, Repos: previewFinishRepos(build), Outcome: hq.PreviewBuildUnavailable,
 		Reason: "the part set could not be read", Parts: make([]hq.PreviewBuildPart, len(build.Parts))}
 	for i, part := range build.Parts {
 		result.Parts[i] = hq.PreviewBuildPart{PreviewPart: part.PreviewPart, Outcome: previewNotRun}
 	}
-	report := previewReport{hq: hqc, buildID: build.ID, waits: &work.waits, log: work.log, stateDir: stateDir}
-	if _, err := report.complete(ctx, result, nil); err != nil {
+	if _, err := work.report.complete(ctx, result, nil); err != nil {
 		return fmt.Errorf("finish Preview build: %w", err)
 	}
 	return nil
@@ -251,20 +271,11 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 	}
 	result.TakeID = receipt.TakeID
 
-	report := previewReport{hq: hqc, buildID: work.build.ID, waits: &work.waits, log: work.log, resumed: build.State == hq.PreviewBuildBuilding,
-		stateDir: d.stateDir,
-		// Progress replaces the whole step list, including the steps already on the card.
-		last: hq.PreviewBuildProgress{TakeID: result.TakeID, Steps: append([]hq.PreviewBuildStep{}, build.Steps...)}}
-	report.release = d.rt.ZCPVersion
-	report.taken = map[string]bool{}
-	report.kept = previewKept(build.Parts)
+	report := work.progress(d, hqc, result.TakeID)
 	for _, binding := range bindings {
 		report.taken[binding.part.Part] = true
 	}
 	report.event("", "", "start")
-	if report.resumed {
-		report.last.Wait, report.last.RetryAt = build.Wait, build.RetryAt
-	}
 	for i := range bindings {
 		if r, ok := repoOf(repos, bindings[i].part.Repo); ok && bindings[i].part.Role == topology.PreviewChanged {
 			bindings[i].main = r.Main
@@ -275,7 +286,7 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 		return hq.PreviewBuildFinish{}, fmt.Errorf("hold the change's previews: %w", err)
 	}
 	defer release()
-	run := previewRunOf(ctx, d, work, repos, &report, prepared.values)
+	run := previewRunOf(ctx, d, work, repos, report, prepared.values)
 	finished, err := run.build(ctx, bindings, result)
 	if err == nil {
 		// HQ recorded the outcome and what runs is written: a release left
@@ -311,9 +322,7 @@ func settleAcceptRelease(ctx context.Context, d devGitDeps, work *previewWork, o
 // state and the branch guard over each copy.
 const acceptReleaseBound = 10 * time.Minute
 
-// previewBuildHold is how long a Preview build holds its change's previews
-// from the preview pass and the sweep at most: longer than its waits (a process's limit and
-// W2's tries), while a run that dies holds nothing past it.
+// If the worker dies, the preview pass and the sweep can resume after this limit.
 const previewBuildHold = 2 * time.Hour
 
 // repoOf is repos' entry for repo.
@@ -328,6 +337,9 @@ func repoOf(repos []hq.BuildRepo, repo string) (hq.BuildRepo, bool) {
 func (r *previewRun) build(ctx context.Context, bindings []previewBinding, result hq.PreviewBuildFinish) (hq.PreviewBuildFinish, error) {
 	runErr := r.run(ctx, bindings, &result)
 	finished, err := r.report.complete(ctx, result, runErr)
+	if err != nil {
+		r.withdraw(ctx, err)
+	}
 	if r.work.published != nil {
 		r.work.published()
 	}
@@ -364,6 +376,7 @@ func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result 
 		}
 	}
 	parts := make([]previewPart, len(bindings))
+	r.parts = parts
 	r.result = result
 	r.set, r.stages = make([]hq.PreviewPart, len(bindings)), map[string]*platform.ServiceStack{}
 	for i := range parts {
@@ -371,6 +384,9 @@ func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result 
 		r.set[i], r.stages[bindings[i].part.Part] = bindings[i].part, bindings[i].stage
 	}
 	for {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("before Preview pass: %w", err)
+		}
 		r.readKinds(ctx, parts)
 		if err := r.pass(ctx, parts); err != nil {
 			return err
@@ -382,7 +398,8 @@ func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result 
 			result.Reason = previewReason("HQ refused the preview version")
 			break
 		}
-		retry, err := r.report.unavailableWait(ctx)
+		silent := slices.ContainsFunc(parts, func(part previewPart) bool { return !part.settled() && !part.replace })
+		retry, err := r.report.unavailableWait(ctx, silent, r.replacements)
 		if err != nil {
 			return fmt.Errorf("wait for Zerops: %w", err)
 		}
@@ -423,6 +440,7 @@ func (r *previewRun) keepSettled(ctx context.Context) {
 // it submits any part, then submits the ready parts before following their
 // candidate processes.
 func (r *previewRun) pass(ctx context.Context, parts []previewPart) error {
+	r.replaced = false
 	view := r.readPreviews(ctx)
 	var created bool
 	// unasked are the parts whose import this pass did not ask: their
@@ -696,7 +714,10 @@ type previewRun struct {
 	set    []hq.PreviewPart
 	stages map[string]*platform.ServiceStack
 	// settleBound replaces previewSettleBound when set (tests).
-	settleBound time.Duration
+	settleBound  time.Duration
+	replacements int
+	replaced     bool
+	parts        []previewPart
 }
 
 // previewSources is where a build reads its change from: HQ's git alone.
@@ -780,7 +801,7 @@ func (s pinnedSource) Open(ctx context.Context, repository, _ string) (ops.Commi
 	return s.DeploySource.Open(ctx, repository, s.commit)
 }
 
-// previewSilenceEnds is HQ's own deadline for a build it hears nothing of. HQ tells the Mate nothing when it passes.
+// HQ expires a take after this long without progress.
 const previewSilenceEnds = 45 * time.Minute
 
 func (p *previewReport) fillTrees(ctx context.Context, sources previewSources, read map[string]string, end *hq.PreviewBuildFinish) error {
@@ -914,6 +935,8 @@ type previewPart struct {
 	// imported: this run asked for the part's service; it is never imported
 	// again, only read for.
 	imported bool
+	replace  bool
+	upload   string
 	svc      *platform.ServiceStack
 	mark     topology.PreviewMark
 	found    reviewVersion
@@ -1059,8 +1082,8 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 		// out its processes and start it, as P7 does, so the probe
 		// checks the candidate rather than a stopped service (RB-CURRENT).
 		part.svc = read
-		if waited, ready := r.settle(ctx, part, r.reportWaiting); !ready {
-			return waited, nil
+		if waited, err := r.settle(ctx, part, r.reportWaiting); err != nil || waited != submitAccepted {
+			return waited, err
 		}
 		if stopped := part.svc.Status.Stands() == platform.RunStopped; stopped {
 			if seen, started := r.start(ctx, part, read.ID); !started {
@@ -1078,6 +1101,9 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 	if found.seen == seenInactive {
 		return part.wait(seenInactive, "the named candidate is neither serving nor building"), nil
 	}
+	if found.seen == seenUnbuilt {
+		return part.wait(seenUnbuilt, zeropsFailedBuild), nil
+	}
 	return found.seen, nil
 }
 
@@ -1092,10 +1118,14 @@ func (r *previewRun) readySource(part *previewPart) reviewReadySource {
 // advance applies observations and leaves building parts for follow.
 func (r *previewRun) advance(ctx context.Context, part *previewPart, seen previewSeen) error {
 	for {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("advance Preview part: %w", err)
+		}
 		part.state = nextPart(part.state, seen)
 		var err error
 		switch part.state {
 		case partUnread, partSubmitted, partUnavailable:
+			part.replace = seen == seenUnbuilt
 			r.report.event(part.result.Part, r.report.kept[part.result.Part], "wait "+part.reason)
 			part.result.Outcome, part.result.Phase, part.result.Reason = reviewUnavailable, "", part.reason
 			return nil
@@ -1177,11 +1207,11 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 		return r.namingError(ctx, part, fmt.Errorf("report build start: %w", err))
 	}
 	waited := false
-	if seen, ready := r.settle(ctx, part, func(context.Context, *previewPart) error {
+	if seen, err := r.settle(ctx, part, func(context.Context, *previewPart) error {
 		waited = true
 		return nil
-	}); !ready {
-		return seen, nil
+	}); err != nil || seen != submitAccepted {
+		return seen, err
 	}
 	if part.svc.Status.Stands() == platform.RunStopped {
 		waited = true
@@ -1219,12 +1249,17 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 	choice, opened, err := ops.PreparePreview(ctx, r.d.client, r.d.rt.ProjectID, part.source, ops.CommitDeployRequest{
 		ServiceID: part.svc.ID, Hostname: part.svc.Name, Setup: part.binding.part.Setup,
 		Repository: r.app + "/" + part.binding.part.Repo, Commit: r.candidate(part.binding),
-	}, previous)
+	}, previous, r.replaced || r.replacements < previewReplacementRounds)
 
 	if err == nil {
 		id := choice.Version.ID
 		switch choice.Action {
 		case ops.PreviewCreate, ops.PreviewReplace:
+			if choice.Action == ops.PreviewReplace && !r.replaced {
+				r.replacements++
+				r.replaced = true
+			}
+			part.upload = id
 			if err := r.report.name(ctx, name, id, previous); err != nil {
 				return r.namingError(ctx, part, err)
 			}
@@ -1237,6 +1272,10 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 			}
 			return r.followVersion(ctx, part, opened.PageFile), nil
 		default:
+			if choice.Process != "" && r.replacements >= previewReplacementRounds {
+				part.found = previewChoice(choice)
+				return part.wait(seenUnbuilt, zeropsFailedBuild), nil
+			}
 			return part.wait(submitUnasked, "the preview version is unsettled"), nil
 		}
 		if r.report.kept[name] != id {
@@ -1311,7 +1350,7 @@ func (r *previewRun) followVersion(ctx context.Context, part *previewPart, pages
 	case seenFailed:
 		return seenFailed
 	case seenUnbuilt:
-		return part.wait(submitLost, zeropsFailedBuild)
+		return part.wait(seenUnbuilt, zeropsFailedBuild)
 	}
 	return part.wait(submitLost, "the kept version has not finished building")
 }
@@ -1325,32 +1364,32 @@ func (r *previewRun) followVersion(ctx context.Context, part *previewPart, pages
 // previews (ops.HoldPreview), so no stop of the pass begins after this read.
 // waiting, when set, is told before the first wait: a part that has reported
 // nothing yet reports then, so HQ's report deadline sees the run move.
-func (r *previewRun) settle(ctx context.Context, part *previewPart, waiting func(context.Context, *previewPart) error) (previewSeen, bool) {
+func (r *previewRun) settle(ctx context.Context, part *previewPart, waiting func(context.Context, *previewPart) error) (previewSeen, error) {
 	live, err := ops.ProjectActivity(ctx, r.d.client, r.d.rt.ProjectID, map[string]string{part.svc.ID: part.svc.Name})
 	if err != nil {
-		return part.wait(submitUnasked, "could not read the preview service's processes"), false
+		return part.wait(submitUnasked, "could not read the preview service's processes"), nil
 	}
 	ops := live[part.svc.Name]
 	if len(ops) > 0 && waiting != nil {
 		if err := waiting(ctx, part); err != nil {
-			return part.wait(submitUnasked, "could not report the wait for the preview service's processes"), false
+			return seenNothing, fmt.Errorf("report the wait for the preview service: %w", err)
 		}
 	}
 	for i := len(ops) - 1; i >= 0; i-- {
 		if _, err := waitPreviewProcess(ctx, r.d.client, ops[i].ProcessID, processUntil, nil); err != nil {
 			var bound *previewWaitBoundError
 			if errors.As(err, &bound) {
-				return r.processBound(ctx, part, "the preview service's earlier process", bound), false
+				return r.processBound(ctx, part, "the preview service's earlier process", bound), nil
 			}
-			return part.wait(submitUnasked, "Zerops did not answer about the preview service's processes"), false
+			return part.wait(submitUnasked, "Zerops did not answer about the preview service's processes"), nil
 		}
 	}
 	svc, err := stopEnded(ctx, r.d.client, part.svc.ID)
 	if err != nil {
-		return part.wait(submitUnasked, previewReason("could not read the preview service: "+err.Error())), false
+		return part.wait(submitUnasked, previewReason("could not read the preview service: "+err.Error())), nil
 	}
 	part.svc.Status = svc.Status
-	return submitAccepted, true
+	return submitAccepted, nil
 }
 
 // reportWaiting reports the part's build started before a run waits out the

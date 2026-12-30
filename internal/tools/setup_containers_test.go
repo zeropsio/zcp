@@ -225,7 +225,7 @@ func TestPreviewStage_SCPreview_TheBuildReadsTheCommittedNote(t *testing.T) {
 	client := &scaledClient{Client: d.client}
 	if _, _, err := ops.PreparePreview(t.Context(), client, "project", run.readySource(&previewPart{binding: previewTestBinding()}), ops.CommitDeployRequest{
 		ServiceID: "preview", Hostname: "apic7", Setup: "api", Repository: "app/code", Commit: "abc123",
-	}, ""); err != nil {
+	}, "", true); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(client.asked, []int32{2, 2}) {

@@ -77,7 +77,7 @@ func TestPreviewVersion_SLUpload_OnlyAClosedUploadAllowsCreation(t *testing.T) {
 				mock.WithError("ListServiceAppVersions", errors.New("second page lost"))
 			}
 			client := previewUpload{mock, tc.name}
-			found, _, err := PreparePreview(t.Context(), client, "project", client, CommitDeployRequest{ServiceID: "preview", Commit: "candidate", Setup: "api", Repository: "app/code"}, kept)
+			found, _, err := PreparePreview(t.Context(), client, "project", client, CommitDeployRequest{ServiceID: "preview", Commit: "candidate", Setup: "api", Repository: "app/code"}, kept, true)
 			if (err != nil) != tc.wantErr || found.Action != tc.action || mock.CallCount("DeleteAppVersion") != tc.deletes || mock.CallCount("CreateAppVersion") != tc.creates || tc.action == PreviewFollow && found.Version.ID != "old" {
 				t.Fatalf("decision %+v, %v, deleted %d and created %d", found, err, mock.CallCount("DeleteAppVersion"), mock.CallCount("CreateAppVersion"))
 			}

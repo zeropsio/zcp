@@ -737,6 +737,7 @@ type previewWaits struct {
 	// retryAt rings at the time; nil on a run with no retry clock.
 	retryAt         func(context.Context, time.Time) (<-chan struct{}, error)
 	stage, hq, take int
+	silentUntil     time.Time
 }
 
 // until sleeps to at.

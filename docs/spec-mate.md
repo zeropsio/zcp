@@ -2816,7 +2816,14 @@ A wake is a new read of the Mate's state, or the opening of the Mate's link whil
 | B3 | taking; taken with the answer lost | the attempt ended and HQ recorded no Take of it; a `main` moved since the part set was read, HQ answered the repeated Take `main_moved`, or its state shows a Take whose answer zcp lacks | to take, on the next wake, or at once when HQ shows it taken; at once |
 | B4 | building in HQ's state, no run here | zcp started, or HQ answers again | taken |
 | B5 | taken | a part failed, every part passed, or a wait gave up, the read of the taken part set included | ended, with its Finish |
-| B6 | taking, taken | HQ withdrew the build (Stop or void) | withdrawn: no Finish, its services handed to the preview pass (§2.8e) |
+| B6 | taking, taken | HQ stopped, voided or expired the build | withdrawn without a Finish. The preview pass takes over after bounded cleanup (§2.8e) |
+
+Only the scoped HQ read of the same take can authorize cancellation, including expiry with reason `no_report`.
+A missing entry, a refusal or shutdown alone gives no authority. Before releasing the hold, zcp closes owned waiting uploads.
+If a build wins the race or deletion goes unanswered, direct reads decide what still runs.
+zcp requests cancellation by process for pending work and by version for a running build.
+The active version stays. Acceptance of a request cannot prove the process ended. Cancellation during deploy is unverified.
+A dead worker leaves no cancellation queue. The next Accept still waits for earlier processes.
 
 Each part of a taken build has one state. Its first is unread, also after a restart of zcp: a
 resumed take uses the recorded parts, calls, mains and progress.
@@ -2859,8 +2866,8 @@ three causes and for nothing else:
 
 | Row | Wait | Tries | Ends |
 | --- | --- | --- | --- |
-| W2 | Zerops or a part's service does not answer, or Zerops itself failed a candidate's build | 10 s, 20 s and 40 s, then every minute for five minutes | unavailable |
-| W3 | HQ does not answer, sends incomplete JSON or requires a Mate update | the delays of W2, then every minute for required progress, the queue, built trees and Finish | An ordinary progress report stops after W2. Required confirmations and naming reports continue every minute until HQ answers or the run ends. A queue read or a Finish waits until HQ answers or the run ends. A tree read also ends 45 minutes after HQ last took a report of this run, or after zcp saw the result if HQ took none: unavailable, with the last cause. |
+| W2 | After Take, Zerops or a required preview does not answer, including during preparation | 10 s, 20 s and 40 s, then every minute up to one hour from the first wait | unavailable |
+| W3 | HQ does not answer, sends incomplete JSON or requires a Mate update | 10 s, 20 s and 40 s, then every minute for five minutes, continuing every minute for required progress, the queue, built trees and Finish | An ordinary progress report stops after eight retries. Required confirmations and naming reports continue every minute until HQ answers or the run ends. A queue read or a Finish waits until HQ answers or the run ends. A tree read also ends 45 minutes after HQ last took a report of this run, or after zcp saw the result if HQ took none: unavailable, with the last cause. |
 | W4 | HQ did not answer a sent Take | 10 s, 20 s and 40 s, then every minute while HQ lists the build queued on the same mains | HQ records or refuses the Take, or the run ends. A request to update the Mate permits another attempt on both the first and repeated Take. |
 
 Each progress report carries all visible steps. A resumed worker advances above HQ's sequence even if the steps repeat.
@@ -2881,7 +2888,10 @@ A failed or unavailable check keeps its outcome.
 
 The shared read (§2.8), the observer's own reads and the queue read before Take follow W3.
 A build that needs a platform client waits on its own schedule at the same intervals.
-Only the reads of the part set keep the bounded tries of W2.
+Before Take, preparation keeps the eight retries of ordinary progress.
+Each W2 retry reports its time and all steps, including an empty list. The last delay fits the remaining time.
+Zerops' own failures allow eight separate replacement rounds at the same intervals. A round covers all parts ready for replacement.
+Progress and resubmission reset neither budget. A restarted worker begins with fresh budgets.
 
 A wait spends no try of another. Every part a run did not see failed is read again when its wait
 ends.

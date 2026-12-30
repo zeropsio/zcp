@@ -1511,9 +1511,9 @@ func TestPreviewReport_RBProgress_OnlyLaterStepsAdvance(t *testing.T) {
 		{"web", "health", "failed", 8},
 	} {
 		step := hq.PreviewBuildStep{Part: tc.part, Phase: tc.phase, State: tc.state}
-		next, state := previewNextReport(last, previewObservation{step: step})
-		if state != hq.PreviewBuildBuilding || (next == nil) != (tc.sequence == 0) {
-			t.Fatalf("step %+v after %+v gave %+v, %s", step, last, next, state)
+		next := previewNextReport(last, previewObservation{step: step})
+		if (next == nil) != (tc.sequence == 0) {
+			t.Fatalf("step %+v after %+v gave %+v", step, last, next)
 		}
 		if next != nil {
 			if next.Sequence != tc.sequence || next.Wait != "" || !slices.Contains(next.Steps, step) || next.TakeID != last.TakeID {
@@ -1528,29 +1528,78 @@ func TestPreviewReport_RBProgress_OnlyLaterStepsAdvance(t *testing.T) {
 }
 
 // witness: internal/tools/review_build.go | next.Wait = previewWaitUnavailable → next.Wait = ""
-// witness: internal/tools/review_build.go | delay := reviewRetryDelay(observed.tries) → delay := reviewRetryDelay(observed.tries + 1)
+// witness: internal/tools/review_build_run.go | delay = min(hqRetryDelay(w.stage), w.silentUntil.Sub(now)) → delay = min(reviewRetryDelay(w.stage), w.silentUntil.Sub(now))
+// witness: internal/tools/review_build_run.go | if w.silentUntil.IsZero() { → if w.silentUntil.IsZero() || p.last.Wait == "" {
 // witness: internal/tools/review_build.go | if last.Wait != "" && index >= 0 && step == previous → if false && step == previous
 func TestReviewRetry_RBRetry_Unavailable_IsBounded(t *testing.T) {
 	t.Parallel()
-	at := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
-	last := hq.PreviewBuildProgress{TakeID: "take-1", Steps: []hq.PreviewBuildStep{{Part: "apistage", Phase: "build", State: "started"}}}
-	for tries, retryAt := range []string{"2026-11-28T12:00:10Z", "2026-11-28T12:00:20Z", "2026-11-28T12:00:40Z", "2026-11-28T12:01:00Z", "2026-11-28T12:01:00Z",
-		"2026-11-28T12:01:00Z", "2026-11-28T12:01:00Z", "2026-11-28T12:01:00Z", ""} {
-		next, outcome := previewNextReport(last, previewObservation{unavailable: true, tries: tries, now: at})
-		switch {
-		case retryAt == "":
-			if next != nil || outcome != hq.PreviewBuildUnavailable {
-				t.Errorf("after %d tries = %+v %s, want unavailable", tries, next, outcome)
-			}
-		case next == nil || next.Wait != "unavailable" || next.RetryAt != retryAt || next.Sequence != tries+1 || outcome != hq.PreviewBuildBuilding || !slices.Equal(next.Steps, last.Steps):
-			t.Fatalf("after %d tries = %+v %s, want an unavailable wait to %s", tries, next, outcome, retryAt)
-		default:
-			last = *next
-		}
+	for _, end := range []string{"answers", "last answer", "stopped", "silent"} {
+		t.Run(end, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				start := time.Now()
+				kept := previewMarks{}
+				var delays []time.Duration
+				run, stage := previewRequestRun(t, kept, func(req *http.Request) (*http.Response, error) {
+					sent, reply := kept.answer(t, req)
+					if sent.Wait != "" {
+						at, err := time.Parse(time.RFC3339Nano, sent.RetryAt)
+						if err != nil || sent.Wait != "unavailable" || sent.Steps == nil || !at.After(time.Now()) || at.After(start.Add(time.Hour)) {
+							t.Fatalf("invalid wait %+v at %s", sent, time.Since(start))
+						}
+						delays = append(delays, time.Until(at))
+					}
+					return reply, nil
+				})
+				run.report.waits.retryAt = ringAt
+				stage.WithError("ListServicesDirect", io.ErrUnexpectedEOF)
+				switch end {
+				case "answers":
+					time.AfterFunc(7*time.Minute, func() { stage.WithError("ListServicesDirect", nil) })
+				case "last answer":
+					time.AfterFunc(time.Hour-time.Second, func() { stage.WithError("ListServicesDirect", nil) })
+				case "stopped":
+					time.AfterFunc(15*time.Second, cancel)
+				case "silent":
+					time.AfterFunc(5*time.Minute, func() { stage.WithError("ListServicesDirect", nil) })
+					stage.WithError("UploadAppVersion", io.ErrUnexpectedEOF)
+				}
+				binding := previewTestBinding()
+				result := hq.PreviewBuildFinish{TakeID: "take-1", Repos: previewFinishRepos(run.work.build), Parts: []hq.PreviewBuildPart{{PreviewPart: binding.part}}}
+				err := run.run(ctx, []previewBinding{binding}, &result)
+				if end == "stopped" {
+					if !errors.Is(err, context.Canceled) || time.Since(start) != 15*time.Second || len(stage.asks) != 0 {
+						t.Fatalf("Stop at %s: %v, asks %v", time.Since(start), err, stage.asks)
+					}
+					return
+				}
+				want, elapsed := hq.PreviewBuildPassed, time.Hour
+				if end == "answers" {
+					elapsed = 430 * time.Second
+				}
+				if end == "silent" {
+					want = hq.PreviewBuildUnavailable
+				}
+				if err != nil || result.Outcome != want || time.Since(start) != elapsed || len(delays) < 9 {
+					t.Fatalf("after %v: %+v, %v at %s", delays, result, err, time.Since(start))
+				}
+				for i, delay := range delays {
+					wantDelay := previewRetryWaits[min(i, 7)]
+					if i == 61 {
+						wantDelay = 50 * time.Second
+					}
+					if delay != wantDelay {
+						t.Fatalf("delays %v", delays)
+					}
+				}
+			})
+		})
 	}
-	again, _ := previewNextReport(last, previewObservation{step: last.Steps[0]})
+	last := hq.PreviewBuildProgress{TakeID: "take-1", Wait: "unavailable", RetryAt: "2026-11-28T12:00:10Z", Steps: []hq.PreviewBuildStep{{Part: "apistage", Phase: "build", State: "started"}}}
+	again := previewNextReport(last, previewObservation{step: last.Steps[0]})
 	if again == nil || again.Wait != "" || again.RetryAt != "" || !slices.Equal(again.Steps, last.Steps) {
-		t.Errorf("the part goes on after the wait and the report is %+v, want one without the wait", again)
+		t.Errorf("the part goes on after the wait and the report is %+v", again)
 	}
 }
 
@@ -1635,7 +1684,7 @@ func (p previewStopping) GetService(ctx context.Context, id string) (*platform.S
 // witness: internal/tools/review_build_run.go | for i := len(ops) - 1; i >= 0; i-- { → for i := 0; i < len(ops); i++ {
 // witness: internal/tools/review_build_run.go | part.svc.Status = svc.Status → _ = svc.Status
 // witness: internal/tools/review_build_run.go | svc, err := stopEnded(ctx, r.d.client, part.svc.ID) → svc, err := r.d.client.GetService(ctx, part.svc.ID)
-// witness: internal/tools/review_build_run.go | return r.processBound(ctx, part, "the preview service's earlier process", bound), false → return part.wait(submitUnasked, bound.Error()), false
+// witness: internal/tools/review_build_run.go | return r.processBound(ctx, part, "the preview service's earlier process", bound), nil → return part.wait(submitUnasked, bound.Error()), nil
 func TestPreviewPass_RBSettle_ASubmitWaitsOutThePreviewsStop(t *testing.T) {
 	t.Parallel()
 	process := func(id, action, status string, ago time.Duration) platform.Process {
@@ -3389,7 +3438,7 @@ func TestPreviewBuild_RBSource_UnreachableGit_ReportsTheSourceFailure(t *testing
 				})
 				var journal []string
 				report := previewReport{hq: hqc, buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"},
-					waits: &previewWaits{retryAt: func(context.Context, time.Time) (<-chan struct{}, error) { return rung(), nil }},
+					waits: &previewWaits{retryAt: ringAt},
 					log:   func(line string) { journal = append(journal, line) }}
 				run := previewTestRun(t, d, &report, source)
 				binding := previewTestBinding()
@@ -3399,7 +3448,7 @@ func TestPreviewBuild_RBSource_UnreachableGit_ReportsTheSourceFailure(t *testing
 				if _, err := report.complete(t.Context(), result, runErr); err != nil {
 					t.Fatal(err)
 				}
-				outcome, phase, state, tries := "unavailable", "", "started", len(previewRetryWaits)
+				outcome, phase, state, tries := "unavailable", "", "started", 62
 				if tc.refused {
 					outcome, phase, state, tries = "failed", tc.phase, "failed", 0
 				}
@@ -3425,7 +3474,7 @@ func TestPreviewBuild_RBSource_UnreachableGit_ReportsTheSourceFailure(t *testing
 	}
 }
 
-// witness: internal/tools/review_build_watch.go | if delay == 0 && work.build.State == hq.PreviewBuildBuilding { → if delay == 0 && work.build.State == hq.PreviewBuildQueued {
+// witness: internal/tools/review_build_watch.go | if work.build.State == hq.PreviewBuildBuilding { → if work.build.State == hq.PreviewBuildQueued {
 func TestPreviewWatch_RBUnreadStages_ATakenBuildEndsWithItsFinish(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -3433,14 +3482,28 @@ func TestPreviewWatch_RBUnreadStages_ATakenBuildEndsWithItsFinish(t *testing.T) 
 		d.client.(*platform.Mock).WithError("ListServicesDirect", errors.New("the parts did not answer"))
 		state := previewTestState(t, hqtest.Change(t, "state.previewBuild.building"))
 		build := state.Mate.PreviewBuilds[0]
+		start := time.Now()
+		var last time.Time
 		finished := make(chan hq.PreviewBuildFinish, 1)
 		d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(req.URL.Path, "/progress") {
+				report, reply := previewMarks(previewKept(build.Parts)).answer(t, req)
+				at, err := time.Parse(time.RFC3339Nano, report.RetryAt)
+				if err != nil || report.Wait != "unavailable" || !slices.Equal(report.Steps, build.Steps) || report.TakeID != build.TakeID || !at.After(time.Now()) || time.Until(at) > time.Minute || !last.IsZero() && last.Before(time.Now()) {
+					t.Errorf("preparation reported %+v at %s", report, time.Since(start))
+				}
+				last = at
+				return reply, nil
+			}
 			if req.URL.Path != "/api/mate/preview-builds/build-1/finish" {
 				return nil, fmt.Errorf("unexpected request %s", req.URL.Path)
 			}
 			var result hq.PreviewBuildFinish
 			if err := json.NewDecoder(req.Body).Decode(&result); err != nil {
 				return nil, err
+			}
+			if time.Since(start) != time.Hour || !last.Equal(time.Now()) {
+				t.Errorf("finished at %s, last retry %s", time.Since(start), last.Sub(start))
 			}
 			finished <- result
 			return previewTestAnswer(recordedReceipt(t, "finish.unavailable")), nil
@@ -3452,7 +3515,7 @@ func TestPreviewWatch_RBUnreadStages_ATakenBuildEndsWithItsFinish(t *testing.T) 
 		changed := make(chan hq.MateRead, 1)
 		changed <- state.read()
 		go o.run(ctx, changed, nil, nil)
-		time.Sleep(22 * time.Minute)
+		time.Sleep(time.Hour + time.Second)
 		synctest.Wait()
 		want := hq.PreviewBuildFinish{TakeID: "take-1", Repos: []hq.FinishRepo{{Repo: "code", Head: hqtest.PreviewHead}}, Outcome: hq.PreviewBuildUnavailable, Reason: "the part set could not be read",
 			Parts: []hq.PreviewBuildPart{{PreviewPart: build.Parts[0].PreviewPart, Outcome: "not_run"}, {PreviewPart: build.Parts[1].PreviewPart, Outcome: "not_run"}}}
@@ -3535,17 +3598,20 @@ func TestPreviewWatch_RBSameEnd_ARestartSendsTheEndHQDidNotAnswer(t *testing.T) 
 					stop()
 					synctest.Wait()
 				}
-				live(30 * time.Minute)
+				live(70 * time.Minute)
 				build := state.Mate.PreviewBuilds[0]
 				if kept, err := ops.KeptPreviewEnd(d.stateDir, build.ID, build.TakeID); err != nil || kept == nil || len(ends) != 1 {
 					t.Fatalf("after the first run %d ends were sent, and it kept %+v, %v", len(ends), kept, err)
 				}
 				mock.WithError("ListServicesDirect", errors.New("Zerops did not answer"))
+				// The kept end goes at once, before the hour of silence passes.
+				within := time.Minute
 				if away.otherTake {
 					state.Mate.PreviewBuilds[0].TakeID = "take-2"
+					within = time.Hour + time.Second
 				}
 				answers = true
-				live(time.Hour)
+				live(within)
 				if want := map[bool]int{false: 1, true: 2}[away.otherTake]; len(ends) != want {
 					t.Errorf("%d different ends were sent, want %d: %v", len(ends), want, ends)
 				}
@@ -3578,12 +3644,12 @@ func TestPreviewWaits_RBOwnTries_EachCausePaysOnlyForItself(t *testing.T) {
 				return rung(), nil
 			}}}
 		for range previewRetryWaits {
-			if again, err := report.unavailableWait(t.Context()); err != nil || !again {
+			if again, err := report.unavailableWait(t.Context(), true, 0); err != nil || !again {
 				t.Fatalf("unavailable wait %v, %v", again, err)
 			}
 		}
-		again, err := report.unavailableWait(t.Context())
-		if want := append([]time.Duration{10 * time.Second}, previewRetryWaits...); err != nil || again || !slices.Equal(waits, want) {
+		again, err := report.unavailableWait(t.Context(), true, 0)
+		if want := append(append([]time.Duration{10 * time.Second}, previewRetryWaits...), time.Minute); err != nil || !again || !slices.Equal(waits, want) {
 			t.Errorf("waits %v, again %t, %v; want HQ's 10 s and all of Zerops's own %v", waits, again, err, want)
 		}
 	})
@@ -3620,6 +3686,9 @@ func TestPreviewWatch_RBVoid_AStoppedBuildReleasesItsStage(t *testing.T) {
 				t.Errorf("a stopped build reached %s", req.URL.Path)
 				return nil, errors.New("unexpected request")
 			}
+		})
+		d.rt.HQ.HTTP = checkLogDoer(func(*http.Request) (*http.Response, error) {
+			return previewTestRefusal(404, `{"code":"build_not_found"}`), nil
 		})
 		o := previewObserver{read: state.read, mains: finishedMains(state.read()), deps: func(context.Context) (devGitDeps, bool) { return d, true },
 			log: func(line string) { t.Log(line) }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
@@ -4200,7 +4269,7 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 				go o.run(ctx, changed, nil, nil)
 				synctest.Wait()
 				if tc.tookBefore {
-					time.Sleep(time.Hour)
+					time.Sleep(time.Hour + time.Second)
 					if !finished.Load() {
 						t.Error("the build HQ shows taken was not resumed")
 					}
@@ -5255,4 +5324,33 @@ func TestPreviewTake_RBAwaits_OnlyPartsWaitingForPermissionStayOut(t *testing.T)
 			}
 		})
 	}
+}
+
+// witness: internal/tools/review_build_watch.go | delay := reviewRetryDelay(tries) → delay := reviewRetryDelay(tries + 1)
+// witness: internal/tools/review_build_run.go | const previewEndLate = 6*time.Minute + 10*time.Second → const previewEndLate = time.Hour
+func TestPreviewWaits_RBWaitLimits_TheHourBelongsOnlyToTakenChecks(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		state := previewTestState(t, hqtest.Change(t, "state.previewBuild.queued"))
+		d := previewTestDeps(t)
+		d.client.(*platform.Mock).WithError("ListServicesDirect", io.ErrUnexpectedEOF)
+		work := previewTestWork(state, state.Mate.PreviewBuilds[0])
+		start := time.Now()
+		work.waits.retryAt = ringAt
+		o := previewObserver{log: func(line string) { t.Log(line) }}
+		ctx, cancel := context.WithTimeout(t.Context(), 8*time.Minute)
+		defer cancel()
+		err := o.execute(ctx, d, work, nil)
+		if err == nil || time.Since(start) != 370*time.Second || work.report != nil {
+			t.Fatalf("preparation before Take ended after %s with %v", time.Since(start), err)
+		}
+		p := previewReport{seen: start}
+		if p.late() || reviewRetryDelay(8) != 0 || hqRetryDelay(8) != time.Minute {
+			t.Fatal("the late copy, ordinary progress, main or queue limit changed")
+		}
+		time.Sleep(time.Nanosecond)
+		if !p.late() {
+			t.Fatal("the pass still releases copies past 370 seconds")
+		}
+	})
 }

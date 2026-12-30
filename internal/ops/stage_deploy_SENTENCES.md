@@ -8,3 +8,4 @@
 - SL-PRIVATE — A part with no HTTP port passes on its active candidate with no request. Breaks: a worker's preview fails for want of an address it never serves.
 - SL-UPLOAD — A taken Preview follows a build that wins during preparation or deletion. A missing search name, a foreign upload or an incomplete history prevents creation.
 - SL-REPLACE — Only disappearance or the newest matching process's internal failure permits replacing a kept version. Cancellation and ordinary failure fail the part.
+- SL-STOP — A withdrawn Preview cancels pending work by process and a running build by version. The service, version and process must match. A legacy upload needs a matching name. Active versions and unsupported phases stay untouched.

@@ -81,49 +81,23 @@ func CancelProcess(ctx context.Context, client platform.Client, processID string
 			fmt.Sprintf("Process '%s' not found", processID), "Check the process ID")
 	}
 
-	if !isProcessCancelable(p.Status) {
-		return nil, platform.NewPlatformError(platform.ErrProcessAlreadyTerminal,
-			fmt.Sprintf("Process '%s' is already %s", processID, p.Status),
-			"Only PENDING or RUNNING processes can be canceled")
-	}
-
-	if p.Status == platform.ProcessStatusRunning && p.ActionName == actionStackBuild && p.AppVersion != nil && p.AppVersion.ID != "" {
-		return cancelRunningBuild(ctx, client, p)
-	}
-
-	_, err = client.CancelProcess(ctx, processID)
+	version, err := requestProcessCancel(ctx, client, processID, p)
 	if err != nil {
-		var pe *platform.PlatformError
-		if errors.As(err, &pe) {
-			return nil, pe
-		}
-		return nil, fmt.Errorf("cancel process %s: %w", processID, err)
+		return nil, err
 	}
-
-	return &ProcessCancelResult{
-		ProcessID: processID,
-		Status:    statusCanceled,
-		Message:   fmt.Sprintf("Process %s canceled", processID),
-	}, nil
-}
-
-func cancelRunningBuild(ctx context.Context, client platform.Client, p *platform.Process) (*ProcessCancelResult, error) {
-	version := p.AppVersion
+	if version == nil {
+		return &ProcessCancelResult{
+			ProcessID: processID,
+			Status:    statusCanceled,
+			Message:   fmt.Sprintf("Process %s canceled", processID),
+		}, nil
+	}
 	wait := fmt.Sprintf(`zerops_process action="wait" processId=%q`, p.ID)
-	if !isBuildPhaseCancelable(version.Status) {
-		return nil, platform.NewPlatformError(platform.ErrProcessNotCancelable,
-			fmt.Sprintf("Process %s cannot be canceled while app version %s is in phase %q", p.ID, version.ID, version.Status),
-			"Zerops offers build cancellation only while the version is uploading, waiting to build or building. Use "+wait+" to wait for the process to end.")
-	}
-
-	if err := client.CancelAppVersionBuild(ctx, version.ID); err != nil {
-		return nil, fmt.Errorf("cancel build for app version %s: %w", version.ID, err)
-	}
 	// Only what is known: Zerops accepted the request, and the process as read
 	// right after it. A running build has been seen to go on to FINISHED after
 	// an accepted cancel, so this never says it stops.
 	status, phase := p.Status, version.Status
-	if current, err := client.GetProcess(ctx, p.ID); err == nil {
+	if current, err := client.GetProcess(ctx, p.ID); err == nil && current != nil {
 		status = current.Status
 		if current.AppVersion != nil {
 			phase = current.AppVersion.Status
@@ -136,6 +110,41 @@ func cancelRunningBuild(ctx context.Context, client platform.Client, p *platform
 		Phase:        phase.String(),
 		Message:      fmt.Sprintf("Zerops accepted the build cancel request; read right after it, the process is %s and app version %s is %s. Use %s to see how the process ends.", status, version.ID, phase, wait),
 	}, nil
+}
+
+// requestProcessCancel returns the version when Zerops accepted a build cancellation.
+func requestProcessCancel(ctx context.Context, client platform.Client, processID string, p *platform.Process) (*platform.ProcessAppVersion, error) {
+	if !isProcessCancelable(p.Status) {
+		return nil, platform.NewPlatformError(platform.ErrProcessAlreadyTerminal,
+			fmt.Sprintf("Process '%s' is already %s", processID, p.Status),
+			"Only PENDING or RUNNING processes can be canceled")
+	}
+
+	if p.Status == platform.ProcessStatusRunning && p.ActionName == actionStackBuild && p.AppVersion != nil && p.AppVersion.ID != "" {
+		version := p.AppVersion
+		wait := fmt.Sprintf(`zerops_process action="wait" processId=%q`, p.ID)
+		if !isBuildPhaseCancelable(version.Status) {
+			return nil, platform.NewPlatformError(platform.ErrProcessNotCancelable,
+				fmt.Sprintf("Process %s cannot be canceled while app version %s is in phase %q", p.ID, version.ID, version.Status),
+				"Zerops offers build cancellation only while the version is uploading, waiting to build or building. Use "+wait+" to wait for the process to end.")
+		}
+
+		if err := client.CancelAppVersionBuild(ctx, version.ID); err != nil {
+			return nil, fmt.Errorf("cancel build for app version %s: %w", version.ID, err)
+		}
+		return version, nil
+	}
+
+	_, err := client.CancelProcess(ctx, processID)
+	if err != nil {
+		var pe *platform.PlatformError
+		if errors.As(err, &pe) {
+			return nil, pe
+		}
+		return nil, fmt.Errorf("cancel process %s: %w", processID, err)
+	}
+
+	return nil, nil
 }
 
 // isBuildPhaseCancelable matches the Zerops console's isBuildInProgress in
