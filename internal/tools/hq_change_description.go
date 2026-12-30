@@ -2264,14 +2264,12 @@ func handoverHeads(ctx context.Context, deps ops.LeaseDeps, state hq.MateState, 
 	return heads, nil
 }
 
-// statedParts are a handover's parts as the agent states them (parts=
-// "<part>,…"): each the hostname of a part's main's preview that a pair of
-// one of the change's repositories records, sent with that pair's
-// repository, or another name zcp gives that part (partsNamed); nil when it
-// states none, which HQ reads as every part of each repository the change
-// touches. A name of no part, or of several, is refused before HQ is asked,
-// naming the parts it may state.
+// statedParts resolves preview hostnames and aliases within the change's repositories.
+// Omission selects all parts. The string [] selects none.
 func statedParts(stateDir, appID string, state hq.MateState, number int, heads map[string]string, stated string) ([]hq.PartRef, error) {
+	if strings.TrimSpace(stated) == "[]" {
+		return []hq.PartRef{}, nil
+	}
 	var names []string
 	for name := range strings.SplitSeq(stated, ",") {
 		if name = strings.TrimSpace(name); name != "" && !slices.Contains(names, name) {

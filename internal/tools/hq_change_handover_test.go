@@ -636,6 +636,37 @@ func writePartPairs(t *testing.T, stateDir string) {
 	}
 }
 
+// witness: internal/hq/changes.go | `json:"parts,omitzero"` → `json:"parts,omitempty"`
+func TestDescribeChange_HCNoParts_OnlyAnExplicitEmptySelectionSendsAnEmptyArray(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, parts string
+		present     bool
+	}{
+		{"omitted", "", false},
+		{"explicitly empty", "[]", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
+				return previewTestAnswer(hqtest.Change(t, "edit.handover")), nil
+			})
+			writePartPairs(t, rig.d.stateDir)
+			input := map[string]any{"action": "describe-change", "service": "apidev", "branch": "feature", "description": "Updates the guide.", "handover": true}
+			if tc.parts != "" {
+				input["parts"] = tc.parts
+			}
+			body, failed := rig.call(t, input)
+			edits := rig.written()
+			if failed || len(edits) != 1 || !edits[0].Handover {
+				t.Fatalf("handover = %s, edits %+v", body, edits)
+			}
+			if got := edits[0].Parts; len(got) != 0 || (got != nil) != tc.present {
+				t.Errorf("parts = %#v, want zero entries with field present = %t", got, tc.present)
+			}
+		})
+	}
+}
+
 // witness: internal/tools/hq_change_description.go | edit.Handover, edit.Parts = true, ask.Parts → edit.Handover = true
 // witness: internal/tools/hq_change_description.go | 			unknown = append(unknown, name) → 			parts = append(parts, hq.PartRef{Repo: "code", Part: name})
 // witness: internal/tools/hq_change_description.go | (name == meta.Hostname || name == stage.SetupName || name == meta.PrimarySetupName) → false

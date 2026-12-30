@@ -67,6 +67,34 @@ func TestAffectedParts_AFBackLink_AnOriginListNamingAPartLinksTheListsPart(t *te
 	}
 }
 
+// witness: internal/ops/affected_parts.go | (in.Stated != nil && len(in.Stated) == 0) || slices.ContainsFunc → slices.ContainsFunc
+func TestAffectedParts_AFEmpty_OnlyAddedPartsAndTheirCallersJoin(t *testing.T) {
+	t.Parallel()
+	parts := []PartValues{
+		{Repo: "web", Part: "adminstage"},
+		{Repo: "web", Part: "apistage"},
+		{Repo: "web", Part: "storestage", Values: map[string]string{"API": "http://apistage:3000"}},
+	}
+	for _, tc := range []struct {
+		name  string
+		added []hq.PartRef
+		want  []AffectedPart
+	}{
+		{name: "no parts"},
+		{name: "new part", added: []hq.PartRef{{Repo: "web", Part: "apistage"}}, want: []AffectedPart{
+			{Repo: "web", Part: "apistage", Changed: true},
+			{Repo: "web", Part: "storestage", Calls: []string{"apistage"}},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := AffectedParts(Affecting{Parts: parts, Touched: []string{"web"}, Stated: []hq.PartRef{}, Added: tc.added})
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("affected = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
 // A part the change adds is built from its head whatever its Mate stated; the
 // rest of its repository is not.
 // witness: internal/ops/affected_parts.go |  || slices.Contains(in.Added, part)) → )

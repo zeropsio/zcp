@@ -606,7 +606,7 @@ type PreviewBuild struct {
 	Steps   []PreviewBuildStep `json:"steps,omitempty"`
 	// Selection is the parts the build builds as changed, as the Mate stated
 	// them at its handover; absent, every part of each repository it covers.
-	Selection []PartRef          `json:"selection,omitempty"`
+	Selection []PartRef          `json:"selection,omitzero"`
 	Parts     []PreviewBuildPart `json:"parts,omitempty"`
 	At        string             `json:"at"`
 }
@@ -813,9 +813,8 @@ func (c Client) FinishPreviewBuild(ctx context.Context, id string, result Previe
 //
 // Without Handover the edit is a working write: HQ stores the words and the
 // Draft stays working. With Handover the Mate hands the revision over at
-// ExpectedHeads, the complete set of the change's heads, and Parts are the
-// parts the work changes as the agent states them, absent when it states
-// none (zeropsio/mate-hq:spec/changes.md, the revision's selection).
+// ExpectedHeads, the complete set of the change's heads. A nil Parts
+// selects every part of those repositories. An empty list selects none.
 type ChangeEdit struct {
 	Title *string `json:"title,omitempty"`
 	Body  *string `json:"body,omitempty"`
@@ -824,7 +823,7 @@ type ChangeEdit struct {
 	Try           *[]TryItem        `json:"try,omitempty"`
 	ExpectedHeads map[string]string `json:"expectedHeads,omitempty"`
 	Handover      bool              `json:"handover,omitempty"`
-	Parts         []PartRef         `json:"parts,omitempty"`
+	Parts         []PartRef         `json:"parts,omitzero"`
 	// Scope says what a handover brings beside the person's Accept:
 	// ScopeAdded is work the person never Accepted (it ends a kept Accept),
 	// ScopeRepair a repair of a failed Accept; "" sends none.
