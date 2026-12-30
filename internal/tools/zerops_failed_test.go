@@ -144,7 +144,7 @@ func TestStandupBuild_ZFRetry_IsMadeAgainThreeTimes(t *testing.T) {
 			pair := &standupPair{repository: "app/api", pair: workflow.MateTierPair{RepoName: "api", Dev: workflow.MateTierRuntime{Hostname: "apipool"}}}
 			service := pooledService{pair: pair, host: "apistage", kind: mate.RowStage, setup: "api"}
 			rows := newStandupVerdictRows(newStandupStatus(filepath.Join(t.TempDir(), "status.json")), []pooledService{service})
-			d.commitDeployOne(t.Context(), pair, service, &stage, commit, nil, rows, newStandupProgress(nil))
+			end := d.commitDeployOne(t.Context(), pair, service, &stage, commit, nil, rows, newStandupProgress(nil))
 			var waits []time.Duration
 			for i := 1; i < len(client.at); i++ {
 				waits = append(waits, client.at[i].Sub(client.at[i-1]).Round(10*time.Second))
@@ -153,6 +153,9 @@ func TestStandupBuild_ZFRetry_IsMadeAgainThreeTimes(t *testing.T) {
 				t.Fatalf("%d builds asked with waits %v, want waits %v", len(client.at), waits, want)
 			}
 			row = ops.StandupRowOf(rows.inputs["apistage"])
+			if len(client.at) > 0 && row.State == mate.RowFailed && end.outcome != buildAsked {
+				t.Errorf("the report lost the request for %s", row.ProcessID)
+			}
 		})
 		return row
 	}
@@ -272,6 +275,7 @@ func TestStandupBuild_ZFRetry_IsMadeAgainThreeTimes(t *testing.T) {
 		}
 	})
 
+	// witness: internal/tools/standup_pooled.go | end = previous → end.started = previous.started
 	// witness: internal/tools/standup_pooled.go | !res.BuildRequested && platform.ClassOf(err) == platform.ClassUnreachable: → false:
 	t.Run("the service cannot be read after the wait", func(t *testing.T) {
 		t.Parallel()
@@ -320,11 +324,11 @@ func (c *cutHistory) RunGit(_ context.Context, dir string, env []string, stdin i
 	return stdout, stderr, err
 }
 
-// witness: internal/tools/standup_pooled.go | return buildEnd{kept: true} → return buildEnd{started: true}
+// witness: internal/tools/standup_pooled.go | return buildEnd{outcome: buildOvertaken} → return buildEnd{outcome: buildAsked}
 // witness: internal/tools/standup_pooled.go | return err == nil && is → return err == nil && !is
 // witness: internal/tools/standup_pooled.go | if history() != nil { → if history() == nil {
 // witness: internal/tools/standup_pooled.go | return d.askHQ(ctx, progress, sp.repository → return (standupDeps{hqWait: -1}).askHQ(ctx, progress, sp.repository
-// witness: internal/tools/standup_report.go | for _, host := range part.kept { → for _, host := range part.kept[:0] {
+// witness: internal/tools/standup_report.go | case buildOvertaken: → case buildFailedBeforeRequest:
 func TestStandupBuild_ZFOvertaken_TheSummaryNamesTheVersionThatStands(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLab(t, true)
@@ -346,8 +350,8 @@ func TestStandupBuild_ZFOvertaken_TheSummaryNamesTheVersionThatStands(t *testing
 		name, commit, says string
 		builds             int
 	}{
-		{"an older commit is replaced", before, " sitepool's part was built from app-1/app at " + shortCommit(main) + ".", 1},
-		{"a newer commit is kept", newer, " sitepool's part read app-1/app's main at " + shortCommit(main) + "; nothing was built." +
+		{"an older commit is replaced", before, " zcp asked Zerops to build sitestage at " + shortCommit(main) + ".", 1},
+		{"a newer commit is kept", newer, " sitepool's part read app-1/app's main at " + shortCommit(main) + ". sitepool was already built." +
 			" sitestage keeps the version at " + shortCommit(newer) + " that went live during the stand-up.", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

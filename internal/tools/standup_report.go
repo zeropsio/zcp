@@ -178,9 +178,7 @@ func buildStandupResponse(src standupSource, pairs []*standupPair, live map[stri
 			stood, containers, devs, containers, src.groupRepo, hq.RecipeTierPaths[hq.RecipeTierMate], strings.Join(names, ", "))
 		if pools > 0 {
 			resp.Message += fmt.Sprintf(" The %d pooled parts' verdict is %s.", pools, pooled.verdict.Headline)
-			for i := range pooled.parts {
-				resp.Message += pooled.partWords(&pooled.parts[i])
-			}
+			resp.Message += pooled.details()
 		}
 	}
 	if src.gate != nil && len(src.gate.waiting) > 0 {
@@ -188,6 +186,9 @@ func buildStandupResponse(src standupSource, pairs []*standupPair, live map[stri
 			resp.StandUp = standupPartial
 		}
 		resp.Message = mainWaitWords(src.gate.waiting)
+		if pools > 0 {
+			resp.Message += pooled.details()
+		}
 		resp.Next = "Continue work on your own Draft."
 	}
 	return resp
@@ -207,8 +208,11 @@ func standupRowWords(row *mate.StandupRow) string {
 
 // standupPooledMessage reports only the pooled verdict and what each part did.
 func standupPooledMessage(pooled pooledOutcome) string {
+	return fmt.Sprintf("The pooled parts' verdict is %s.", pooled.verdict.Headline) + pooled.details()
+}
+
+func (pooled pooledOutcome) details() string {
 	var message strings.Builder
-	fmt.Fprintf(&message, "The pooled parts' verdict is %s.", pooled.verdict.Headline)
 	for i := range pooled.verdict.Rows {
 		row := &pooled.verdict.Rows[i]
 		if row.State != mate.RowDone {
@@ -221,26 +225,37 @@ func standupPooledMessage(pooled pooledOutcome) string {
 	return message.String()
 }
 
-// partWords says what a part was built at, or the head it read where nothing
-// was, and which of its services keep a newer version, at the commit each runs.
 func (p pooledOutcome) partWords(part *pairOutcome) string {
-	words := fmt.Sprintf(" %s's part read %s's %s at %s; nothing was built.", part.pool, part.repository, part.branch(), shortCommit(part.commit))
-	switch {
-	case len(part.built) > 0:
-		words = part.builtWords()
-	case part.unsure:
-		words = fmt.Sprintf(" %s's part read %s's %s at %s; zcp does not know whether anything was built.", part.pool, part.repository, part.branch(), shortCommit(part.commit))
-	}
-	for _, host := range part.kept {
-		at := ""
-		for i := range p.verdict.Rows {
-			if row := &p.verdict.Rows[i]; row.Hostname == host && row.Commit != "" {
-				at = " at " + shortCommit(row.Commit)
-			}
+	var words strings.Builder
+	if part.commit != "" {
+		fmt.Fprintf(&words, " %s's part read %s's %s at %s", part.pool, part.repository, part.branch(), shortCommit(part.commit))
+		if part.draft != "" {
+			words.WriteString(" because main lacks the part's setups")
 		}
-		words += fmt.Sprintf(" %s keeps the version%s that went live during the stand-up.", host, at)
+		words.WriteByte('.')
 	}
-	return words
+	for i := range p.verdict.Rows {
+		row := &p.verdict.Rows[i]
+		host, at := row.Hostname, ""
+		if row.Commit != "" {
+			at = " at " + shortCommit(row.Commit)
+		}
+		switch part.services[host] {
+		case buildFound:
+			fmt.Fprintf(&words, " %s was already built%s.", host, at)
+		case buildJoined:
+			fmt.Fprintf(&words, " zcp joined the running build of %s%s.", host, at)
+		case buildAsked:
+			fmt.Fprintf(&words, " zcp asked Zerops to build %s%s.", host, at)
+		case buildOvertaken:
+			fmt.Fprintf(&words, " %s keeps the version%s that went live during the stand-up.", host, at)
+		case buildRequestFailed:
+			fmt.Fprintf(&words, " The build request for %s%s failed.", host, at)
+		case buildUnanswered:
+			fmt.Fprintf(&words, " Zerops did not answer the build request for %s%s. The build may have started.", host, at)
+		}
+	}
+	return words.String()
 }
 
 // standupPooledService is a pooled part's pool or stage after the stand-up:
@@ -292,20 +307,6 @@ func (p *pairOutcome) branch() string {
 		return fmt.Sprintf("Draft's branch %q", p.draft)
 	}
 	return hqBase
-}
-
-// builtWords says what the part was built at: the commits its services were
-// asked for, or the head of the Draft's branch built in main's place.
-func (p *pairOutcome) builtWords() string {
-	commits := make([]string, 0, len(p.built))
-	for _, commit := range p.built {
-		commits = append(commits, shortCommit(commit))
-	}
-	words := fmt.Sprintf(" %s's part was built from %s at %s", p.pool, p.repository, strings.Join(commits, " and "))
-	if p.draft != "" {
-		words += fmt.Sprintf(", the head of the Draft's branch %q, because its main lacks the parts' setups", p.draft)
-	}
-	return words + "."
 }
 
 // standupCallAgain is the next step of a half the call left undecided.

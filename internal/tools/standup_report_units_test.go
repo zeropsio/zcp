@@ -13,7 +13,7 @@ import (
 )
 
 // witness: internal/tools/standup_report.go | if containers == 0 && pools > 0 { → if containers != 0 && pools > 0 {
-// witness: internal/tools/standup_report.go | case len(part.built) > 0: → case len(p.parts[0].built) > 0:
+// witness: internal/tools/standup_report.go | switch part.services[host] { → switch p.parts[0].services[host] {
 func TestStandupReport_SRPooled_SaysTheRowsNotThePairs(t *testing.T) {
 	t.Parallel()
 	pool := &standupPair{pair: workflow.MateTierPair{DevPool: true,
@@ -24,11 +24,12 @@ func TestStandupReport_SRPooled_SaysTheRowsNotThePairs(t *testing.T) {
 	container := &standupPair{pair: workflow.MateTierPair{Dev: workflow.MateTierRuntime{Hostname: "webdev"}, Stages: []workflow.MateTierRuntime{stage}},
 		devDeploy: &standupDeploy{Status: standupDeployed}, stages: []*standupStage{{rt: stage, deploy: &standupDeploy{Status: standupDeployed}}}}
 	pooled := pooledOutcome{verdict: mate.StandupVerdict{Headline: mate.HeadlineFailed, Rows: []mate.StandupRow{
-		{Hostname: "hellopool", Kind: mate.RowPool, State: mate.RowFailed, Class: platform.ClassRefused, Cause: "pool build.base refused", ProcessID: "process-1", AppVersionID: "version-1"},
+		{Hostname: "hellopool", Kind: mate.RowPool, State: mate.RowFailed, Class: platform.ClassRefused, Cause: "pool build.base refused", Commit: "2345678901234", ProcessID: "process-1", AppVersionID: "version-1"},
 		{Hostname: "hellostage", Kind: mate.RowStage, State: mate.RowFailed, Class: platform.ClassRefused, Cause: "stage build.base refused"},
+		{Hostname: "otherstage", Kind: mate.RowStage, State: mate.RowDone},
 	}}, parts: []pairOutcome{
-		{repository: "a/repo", pool: "hellopool", commit: "2345678901234", built: []string{"2345678901234"}},
-		{repository: "a/repo", pool: "otherpool", commit: "1234567890123", kept: []string{"otherstage"}},
+		{repository: "a/repo", pool: "hellopool", commit: "2345678901234", services: map[string]serviceBuild{"hellopool": buildAsked}},
+		{repository: "a/repo", pool: "otherpool", commit: "1234567890123", services: map[string]serviceBuild{"otherstage": buildOvertaken}},
 	}}
 	for _, tc := range []struct {
 		name   string
@@ -36,7 +37,7 @@ func TestStandupReport_SRPooled_SaysTheRowsNotThePairs(t *testing.T) {
 		want   []string
 		absent string
 	}{
-		{"pooled", []*standupPair{pool}, []string{"verdict is failed", "hellopool failed (refused): pool build.base refused", "hellostage failed (refused): stage build.base refused", "hellopool's part was built from a/repo at 234567890123. otherpool's part read a/repo's main at 123456789012; nothing was built. otherstage keeps the version that went live"}, "pairs stand"},
+		{"pooled", []*standupPair{pool}, []string{"verdict is failed", "hellopool failed (refused): pool build.base refused", "hellostage failed (refused): stage build.base refused", "zcp asked Zerops to build hellopool at 234567890123. otherpool's part read a/repo's main at 123456789012. otherstage keeps the version that went live"}, "pairs stand"},
 		{"mixed", []*standupPair{pool, container}, []string{"1 of 1 pairs stand"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -174,7 +175,7 @@ func TestStandupReport_SRRecipeWay_TheWayOnByWhatTheMateHolds(t *testing.T) {
 }
 
 // witness: internal/tools/standup_report.go | return fmt.Sprintf("Draft's branch %q", p.draft) → return hqBase
-// witness: internal/tools/standup_report.go | words += fmt.Sprintf(", the head of the Draft's branch → _ = fmt.Sprintf(", the head of the Draft's branch
+// witness: internal/tools/standup_report.go | if part.draft != "" { → if part.draft == "" {
 func TestStandupReport_SRDraft_ADraftsBuildNamesTheDraftsBranch(t *testing.T) {
 	t.Parallel()
 	const repo, head, built = "app1/app", "1111111111111111111111111111111111111111", "2222222222222222222222222222222222222222"
@@ -182,10 +183,12 @@ func TestStandupReport_SRDraft_ADraftsBuildNamesTheDraftsBranch(t *testing.T) {
 		name, got string
 		want      []string
 	}{
-		{"built from the Draft", (&pairOutcome{repository: repo, pool: "apppool", draft: "add-site", built: []string{built}}).builtWords(),
-			[]string{"built from app1/app at 222222222222", `the head of the Draft's branch "add-site"`, "main lacks the parts' setups"}},
-		{"built from main and a held stage's commit", (&pairOutcome{repository: repo, pool: "apppool", commit: built, built: []string{head, built}}).builtWords(),
-			[]string{"apppool's part was built from app1/app at 111111111111 and 222222222222."}},
+		{"built from the Draft", pooledOutcome{verdict: mate.StandupVerdict{Rows: []mate.StandupRow{{Hostname: "apppool", Commit: built}}}}.partWords(
+			&pairOutcome{repository: repo, pool: "apppool", draft: "add-site", commit: built, services: map[string]serviceBuild{"apppool": buildAsked}}),
+			[]string{`app1/app's Draft's branch "add-site" at 222222222222`, "main lacks the part's setups", "asked Zerops to build apppool at 222222222222"}},
+		{"built from main and a held stage's commit", pooledOutcome{verdict: mate.StandupVerdict{Rows: []mate.StandupRow{{Hostname: "apppool", Commit: built}, {Hostname: "appstage", Commit: head}}}}.partWords(
+			&pairOutcome{repository: repo, pool: "apppool", commit: built, services: map[string]serviceBuild{"apppool": buildAsked, "appstage": buildAsked}}),
+			[]string{"asked Zerops to build apppool at 222222222222", "asked Zerops to build appstage at 111111111111"}},
 		{"the Draft moved on", standupPooledNext(pooledOutcome{
 			verdict: mate.StandupVerdict{Headline: mate.HeadlineDone},
 			parts:   []pairOutcome{{repository: repo, pool: "apppool", ahead: head, commit: built, draft: "add-site"}},
@@ -203,10 +206,10 @@ func TestStandupReport_SRDraft_ADraftsBuildNamesTheDraftsBranch(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/standup_pooled.go | if unsure { → if false {
-// witness: internal/tools/standup_pooled.go | if unsure { → if true {
+// witness: internal/tools/standup_pooled.go | if unsure { → if unsure && false {
+// witness: internal/tools/standup_pooled.go | if unsure { → if unsure || true {
 // witness: internal/tools/standup_pooled.go | res.BuildRequested && platform.IsUncertain(err) → platform.IsUncertain(err)
-// witness: internal/tools/standup_report.go | case part.unsure: → case false:
+// witness: internal/tools/standup_report.go | case buildUnanswered: → case buildFailedBeforeRequest:
 func TestStandupBuild_SVLost_ALostBuildAnswerMayHaveStarted(t *testing.T) {
 	t.Parallel()
 	const commit = "1111111111111111111111111111111111111111"
@@ -231,9 +234,10 @@ func TestStandupBuild_SVLost_ALostBuildAnswerMayHaveStarted(t *testing.T) {
 			rows := newStandupVerdictRows(newStandupStatus(filepath.Join(t.TempDir(), "status.json")), []pooledService{service})
 
 			end := d.commitDeployOne(t.Context(), of, service, &stage, commit, nil, rows, newStandupProgress(nil))
-			words := pooledOutcome{}.partWords(&pairOutcome{repository: "app/code", pool: "apipool", commit: commit, unsure: end.unsure})
-			if known := want == "did not start"; known != strings.Contains(words, "nothing was built") {
-				t.Errorf("the part says %q of a deploy that %s", words, want)
+			words := pooledOutcome{verdict: rows.verdict()}.partWords(&pairOutcome{services: map[string]serviceBuild{service.host: end.outcome}})
+			if strings.Contains(words, "may have started") != (want == "may have started") ||
+				strings.Contains(words, "build request") != (tc.call == "BuildAndDeployAppVersion") {
+				t.Errorf("the part says %q of %s that %s", words, tc.call, want)
 			}
 
 			cause := ""
@@ -242,5 +246,67 @@ func TestStandupBuild_SVLost_ALostBuildAnswerMayHaveStarted(t *testing.T) {
 				t.Errorf("the row says %q, want %q", cause, want)
 			}
 		})
+	}
+}
+
+// witness: internal/tools/standup_pooled.go | end := buildEnd{started: true, outcome: buildJoined} → end := buildEnd{started: true, outcome: buildAsked}
+func TestStandupReport_SRJoined_AFoundVersionAndARunningBuildNeedNoRequest(t *testing.T) {
+	t.Parallel()
+	d, progress, mock := bootSetup(t)
+	hqc, err := hq.Open(d.batch.httpClient, d.identity())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pair := &standupPair{repository: "app/api", pair: workflow.MateTierPair{DevPool: true, RepoName: "api",
+		Dev: workflow.MateTierRuntime{Hostname: "apipool"}, Stages: []workflow.MateTierRuntime{{Hostname: "apistage", Setup: "api"}}}}
+	pairs := []*standupPair{pair}
+	services := pooledServices(pairs)
+	rows := newStandupVerdictRows(d.status, services)
+	out := d.buildPooled(t.Context(), hqc, pairs, nil, rows, progress)
+	if got := standupPooledMessage(out); !strings.Contains(got, "apipool was already built") ||
+		!strings.Contains(got, "apistage was already built at 0123456789ab") || strings.Contains(got, "part read") {
+		t.Fatalf("all services already built: %s", got)
+	}
+
+	stage := runsTestService("apistage", 3000, "v-main")
+	stage.ProjectID, stage.ActiveAppVersion = "project", nil
+	mock.WithProject(&platform.Project{ID: "project"}).WithService(&stage).
+		WithProjectProcesses([]platform.Process{{ID: "build", ActionName: "stack.build", Status: platform.ProcessStatusRunning,
+			ServiceStacks: []platform.ServiceStackRef{{ID: stage.ID}}, AppVersion: &platform.ProcessAppVersion{ID: "v-main", Name: ops.AppVersionName(standupHead)}}}).
+		WithProcess(&platform.Process{ID: "build", Status: platform.ProcessStatusFinished}).
+		WithServiceAppVersions(stage.ID, []platform.AppVersionEvent{{ID: "v-main", ServiceStackID: stage.ID, Status: platform.AppVersionStatusActive.Status()}})
+	rows = newStandupVerdictRows(d.status, services)
+	pool := builtService("apipool")
+	d.keepBuilt(t.Context(), services[0], &pool, rows)
+	end := d.commitDeployOne(t.Context(), pair, services[1], &stage, standupHead, nil, rows, progress)
+	out.parts[0].services[stage.Name] = end.outcome
+	out.verdict = rows.verdict()
+	if got := standupPooledMessage(out); !strings.Contains(got, "apipool was already built") ||
+		!strings.Contains(got, "joined the running build of apistage at 0123456789ab") || strings.Contains(got, "asked Zerops") {
+		t.Errorf("found pool and joined stage: %s", got)
+	}
+}
+
+// witness: internal/tools/standup_report.go | The build request for %s%s failed.", host, at → The build request for %s%s failed.", part.pool, at
+func TestStandupReport_SRMixed_EachServiceKeepsItsOwnBuildAnswer(t *testing.T) {
+	t.Parallel()
+	out := pooledOutcome{verdict: mate.StandupVerdict{Headline: mate.HeadlineReady, Rows: []mate.StandupRow{
+		{Hostname: "pool", State: mate.RowDone, Commit: "aaa"},
+		{Hostname: "web", State: mate.RowFailed, Cause: "The build failed.", Commit: "bbb"},
+		{Hostname: "api", State: mate.RowFailed, Cause: "The deploy may have started.", Commit: "bbb"},
+		{Hostname: "site", State: mate.RowFailed, Cause: "The deploy did not start.", Commit: "bbb"},
+		{Hostname: "docs", State: mate.RowDone, Commit: "ccc"},
+	}}, parts: []pairOutcome{{repository: "app/code", pool: "pool", commit: "aaa", services: map[string]serviceBuild{
+		"pool": buildFound, "web": buildAsked, "api": buildUnanswered, "site": buildRequestFailed, "docs": buildOvertaken,
+	}}}}
+	got := standupPooledMessage(out)
+	for _, want := range []string{"pool was already built at aaa", "web failed", "asked Zerops to build web at bbb",
+		"did not answer the build request for api at bbb", "build request for site at bbb failed", "docs keeps the version at ccc"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q lacks %q", got, want)
+		}
+	}
+	if strings.Contains(got, "nothing was built") || strings.Count(got, "asked Zerops") != 1 {
+		t.Errorf("wrong build attribution: %s", got)
 	}
 }
