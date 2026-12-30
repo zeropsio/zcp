@@ -390,7 +390,7 @@ func TestPooledPlan_PPPoolScale_NewPoolTakesItsSiblingsScale(t *testing.T) {
 // HQ is still bringing in, is refused naming that origin and the wait, never
 // as a repository a person made empty; while HQ cannot reach the origin, it
 // names the cause and what a person does, never a wait.
-// witness: internal/tools/pooled_part.go | 			return r.Origin → 			return &hq.RepoOrigin{}
+// witness: internal/tools/pooled_part.go | 		origin = r.Origin → 		origin = &hq.RepoOrigin{}
 // witness: internal/tools/pooled_part.go | 	if origin.Stopped() { → 	if origin.Stopped() && false {
 func TestPooledPlan_PPUnbornOrigin_StillBroughtInFromItsOrigin(t *testing.T) {
 	t.Parallel()
@@ -1309,5 +1309,22 @@ func TestPooledPlan_PPStoppedWords_TheDraftAndItsRepairWaitForReconnection(t *te
 	}
 	if strings.Contains(repair.Suggestion, "pull request") || !strings.Contains(repair.Suggestion, "Merging waits") || !strings.Contains(repair.Suggestion, "git push origin") {
 		t.Errorf("repair promises delivery or loses the push: %s", repair.Suggestion)
+	}
+}
+
+// witness: internal/tools/pooled_part.go | case hq.FirstAsked: → case hq.FirstWord("ask"):
+func TestPooledPlan_PPFirstAsk_AnotherMatesChoiceHoldsThePlan(t *testing.T) {
+	t.Parallel()
+	for _, word := range []string{"asked", "coming", "future", "there", ""} {
+		var repo hq.MateRepo
+		if err := json.Unmarshal([]byte(`{"name":"app","first":"`+word+`"}`), &repo); err != nil {
+			t.Fatal(err)
+		}
+		repos := stateReadRepos{read: hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{repo}})}
+		_, err := emptyMainOnGitHub(repos, "a/app", "app")
+		var waiting codeSourceOpenError
+		if err == nil || (word == "asked" || word == "coming") && !errors.As(err, &waiting) {
+			t.Errorf("first %q allows work or misses the wait, got %v", word, err)
+		}
 	}
 }

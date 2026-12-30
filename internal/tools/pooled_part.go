@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"os"
 	"regexp"
 	"slices"
@@ -982,7 +983,7 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 		return pooledHQError("HQ did not open the seed in "+full, err)
 	}
 	change := opened.Change
-	err = pushSeed(ctx, scratch, opened, tree, files)
+	pushed, err := pushSeed(ctx, scratch, opened, tree, files)
 	if foreign := (*foreignSeedChangeError)(nil); errors.As(err, &foreign) {
 		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("%s's %s is empty. HQ returned this Mate's existing work #%d (%q), which %s. The seed needs its own branch.", full, hqBase, change.Number, change.Title, foreign.why),
@@ -1002,11 +1003,25 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 	// may have written the setups. main as it is now decides.
 	refusal := pooledHQError(fmt.Sprintf("HQ did not take seed #%d of %s", change.Number, full), seedErr)
 	head, state, err = b.readMain(ctx, scratch, full)
-	if err != nil || state != ops.SeedMainWritten {
+	if err != nil {
 		return refusal
 	}
-	if err := b.closeOrphanedSeed(ctx, repos, scratch, change.Number, change.Branch); err != nil {
-		return pooledHQError(fmt.Sprintf("%s's %s was written meanwhile, and seed #%d could not be closed", full, hqBase, change.Number), err)
+	word := firstCodeConflict(seedErr)
+	if word != "" {
+		err = b.closeRefusedSeed(ctx, repos, scratch, repository, change, pushed, state)
+	} else if state == ops.SeedMainWritten {
+		err = b.closeOrphanedSeed(ctx, repos, scratch, change.Number, change.Branch, pushed)
+	}
+	if err != nil {
+		return pooledHQError(fmt.Sprintf("Could not close seed #%d of %s", change.Number, full), err)
+	}
+	if state != ops.SeedMainWritten {
+		if word != "" {
+			if hold := firstCodeHold(full, word); hold != nil {
+				return hold
+			}
+		}
+		return refusal
 	}
 	if err := checkMainSetups(ctx, scratch, appID, repository, head, parts); err != nil {
 		return err
@@ -1362,6 +1377,11 @@ func (b *pooledBirth) landHistory(ctx context.Context, repos partRepositories, s
 			return true, nil
 		}
 	}
+	if word := firstCodeConflict(landErr); word != "" {
+		if hold := firstCodeHold(full, word); hold != nil {
+			return false, hold
+		}
+	}
 	return false, pooledHQError(fmt.Sprintf("HQ did not land the history of %s as #%d of %s", source, change.Number, full), landErr)
 }
 
@@ -1621,11 +1641,55 @@ func keptOutsideGitHub(stateDir, full, repository string) (*workflow.HQOriginLet
 	return kept, nil
 }
 
+func firstCodeConflict(err error) hq.FirstWord {
+	var conflict *hq.RefusedError
+	if !errors.As(err, &conflict) || conflict.Status != http.StatusConflict || conflict.Code != "conflict" {
+		return ""
+	}
+	switch word := hq.FirstWord(conflict.Reason); word {
+	case hq.FirstComing, hq.FirstAsked, hq.FirstUnborn, hq.FirstDraft:
+		return word
+	}
+	return ""
+}
+
+func firstCodeHold(full string, word hq.FirstWord) error {
+	switch word {
+	case hq.FirstComing:
+		return waitsForCode("HQ is bringing code into "+full, "Wait for the import to finish, then send the same plan again.")
+	case hq.FirstAsked:
+		return waitsForCode("Another Mate asked where to keep the code for "+full, "Wait for the person to answer there, then send the same plan again.")
+	case hq.FirstThere:
+		return platform.NewPlatformError(platform.ErrPrerequisiteMissing, "HQ reports code on main in "+full+" but the fetched main has no files.", "Send the same plan again to fetch main.")
+	case hq.FirstFree, hq.FirstDraft, hq.FirstUnborn:
+		return nil
+	default:
+		return platform.NewPlatformError(platform.ErrAPIError, fmt.Sprintf("HQ returned an unknown first-code decision %q for %s.", word, full), "Nothing was opened, written or imported. Check the Mate version before sending the plan again.")
+	}
+}
+
 // A stopped GitHub connection still rules out a seed. A followed origin needs its own first commit.
 func emptyMainOnGitHub(repos partRepositories, full, repository string) (*hq.RepoOrigin, error) {
 	r, err := repos.ReadMate(hq.MatePartRepos).Repo(repository)
 	if err != nil {
 		return nil, pooledHQError(fmt.Sprintf("Whether %s follows an origin is unknown: HQ's state did not read. Nothing was opened, written or imported", full), err)
+	}
+	if r != nil && r.First != nil {
+		if err := firstCodeHold(full, *r.First); err != nil {
+			return nil, err
+		}
+		switch *r.First {
+		case hq.FirstFree:
+			return nil, nil
+		case hq.FirstDraft:
+			if githubOrigin(r) == nil {
+				return nil, platform.NewPlatformError(platform.ErrAPIError, "HQ requires a Draft for "+full+" but supplied no GitHub origin.", "Send the same plan again to read the connection.")
+			}
+		case hq.FirstUnborn:
+			if r.Origin == nil || r.Origin.Mode != hq.OriginFollowed {
+				return nil, platform.NewPlatformError(platform.ErrPrerequisiteMissing, "HQ reports no main for "+full+".", "A person writes the first commit on main, then sends the plan again.")
+			}
+		}
 	}
 	if r == nil || r.Origin == nil {
 		return nil, nil
@@ -1633,8 +1697,12 @@ func emptyMainOnGitHub(repos partRepositories, full, repository string) (*hq.Rep
 	if github := githubOrigin(r); github != nil {
 		return github, nil
 	}
-	return nil, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-		fmt.Sprintf("%s follows %s and its %s is still HQ's empty first commit, so nothing is seeded onto it (refused): HQ brings the followed code in as %s itself, and a first commit of Mate's own would give %s a history that code never shares", full, r.Origin.URL, hqBase, hqBase, hqBase),
+	return nil, followedCodeMissing(full, r.Origin.URL)
+}
+
+func followedCodeMissing(full, url string) error {
+	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		fmt.Sprintf("%s follows %s and its %s is still HQ's empty first commit, so nothing is seeded onto it (refused): HQ brings the followed code in as %s itself, and a first commit of Mate's own would give %s a history that code never shares", full, url, hqBase, hqBase, hqBase),
 		fmt.Sprintf("Nothing was opened, written or imported. Send the same plan again once HQ holds %s as the followed code. Should it stay empty, the code was never brought in: tell the person in one sentence that %s holds no code yet and that following it again in the application's Code settings brings it in; never push that code as a branch of your own or copy its files in.", hqBase, full))
 }
 
@@ -1653,7 +1721,25 @@ func unbornMainRefusal(ctx context.Context, repos partRepositories, full, appID,
 // unbornMainOf is unbornMainRefusal over rows, the application's repositories
 // as the Mate's state names them; remotes reads why HQ cannot reach an origin.
 func unbornMainOf(rows []hq.MateRepo, remotes func(app string) ([]hq.AppRepo, error), full, appID, repository string) error {
-	origin := originOf(rows, repository)
+	var origin *hq.RepoOrigin
+	for _, r := range rows {
+		if r.Name != repository {
+			continue
+		}
+		if r.First != nil {
+			if err := firstCodeHold(full, *r.First); err != nil {
+				return err
+			}
+			if *r.First == hq.FirstUnborn && r.Origin != nil && !r.Origin.Stopped() {
+				if r.Origin.Mode == hq.OriginFollowed {
+					return followedCodeMissing(full, r.Origin.URL)
+				}
+				return platform.NewPlatformError(platform.ErrPrerequisiteMissing, fmt.Sprintf("%s has no main from %s.", full, r.Origin.URL), "Check that the origin has a first commit and reconnect it before sending the same plan again.")
+			}
+		}
+		origin = r.Origin
+		break
+	}
 	if origin.Stopped() {
 		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("%s has no %s (refused): HQ cannot reach %s, the origin connected to it: %s", full, hqBase, origin.URL, originStopWhy(remotes, appID, repository)),
@@ -1669,17 +1755,6 @@ func unbornMainOf(rows []hq.MateRepo, remotes func(app string) ([]hq.AppRepo, er
 		"Nothing was opened, written or imported. A person writes main's first commit, holding the parts' pool setups, or the plan names a repository the Mate makes (repository=\"<new name>\"); then send the plan again.")
 }
 
-// originOf is the origin connected to repo among repos, the application's
-// repositories as the Mate's state names them; nil for none.
-func originOf(repos []hq.MateRepo, repo string) *hq.RepoOrigin {
-	for _, r := range repos {
-		if r.Name == repo {
-			return r.Origin
-		}
-	}
-	return nil
-}
-
 // poolPartsOf is the plan's parts as the pool template reads them.
 func poolPartsOf(parts []pooledPlanPart) []ops.PoolPart {
 	out := make([]ops.PoolPart, 0, len(parts))
@@ -1687,6 +1762,37 @@ func poolPartsOf(parts []pooledPlanPart) []ops.PoolPart {
 		out = append(out, p.poolPart())
 	}
 	return out
+}
+
+func (b *pooledBirth) closeRefusedSeed(ctx context.Context, repos partRepositories, scratch *hq.Scratch, repository string, opened hq.Change, pushed string, state ops.SeedMain) error {
+	c, err := repos.ReadMate(hq.MatePartChanges).Change(opened.Number)
+	if err != nil {
+		return fmt.Errorf("read seed #%d: %w", opened.Number, err)
+	}
+	if c == nil || opened.Number <= 0 || opened.Title != ops.SeedTitle || !ops.SeedLeftOpen(c.Title, c.State) ||
+		opened.Branch == "" || c.Branch != opened.Branch || len(c.Repos) != 1 || c.Repos[0].Repo != repository ||
+		pushed == "" || c.Repos[0].Head == nil || *c.Repos[0].Head != pushed {
+		return nil
+	}
+	if c.AcceptedVersion != 0 || c.Repos[0].AcceptedHead != nil || c.Base != nil || len(c.Combines) != 0 || len(c.Holds) != 0 ||
+		c.Revision == nil || c.Revision.Heads[repository] != pushed || c.Revision.HeldBody != "" || len(c.Revision.Try) != 0 || c.Standing.Change != nil ||
+		c.Handed || c.DraftReason != "" || c.Standing.Draft == nil || c.Standing.Draft.Kind != hq.DraftWorking {
+		return nil
+	}
+	if state == ops.SeedMainWritten {
+		return b.closeOrphanedSeed(ctx, repos, scratch, c.Number, c.Branch, pushed)
+	}
+	head, found, err := scratch.RemoteHead(ctx, c.Branch)
+	if err != nil {
+		return fmt.Errorf("read seed #%d branch: %w", c.Number, err)
+	}
+	if !found || head != pushed {
+		return nil
+	}
+	if _, err := repos.CloseChange(ctx, c.Number); !ops.SeedCloseDone(err) {
+		return fmt.Errorf("close seed #%d: %w", c.Number, err)
+	}
+	return nil
 }
 
 // closeSeedsLeftOpen closes, on a `main` holding code or on the empty first
@@ -1704,7 +1810,7 @@ func (b *pooledBirth) closeSeedsLeftOpen(ctx context.Context, repos partReposito
 		if !ops.SeedLeftOpen(c.Title, c.State) {
 			continue
 		}
-		if err := b.closeOrphanedSeed(ctx, repos, scratch, c.Number, c.Branch); err != nil {
+		if err := b.closeOrphanedSeed(ctx, repos, scratch, c.Number, c.Branch, ""); err != nil {
 			return pooledHQError(fmt.Sprintf("%s's %s holds code, and seed #%d from an earlier run could not be closed", full, hqBase, c.Number), err)
 		}
 	}
@@ -1716,7 +1822,7 @@ func (b *pooledBirth) closeSeedsLeftOpen(ctx context.Context, repos partReposito
 // main's whole history, so a seed Core landed whose answer was lost — main
 // its head, or a change landed on top of it since — is left as it is. HQ
 // answering the change no longer open is the seed settled, not a failure.
-func (b *pooledBirth) closeOrphanedSeed(ctx context.Context, repos partRepositories, scratch *hq.Scratch, number int, branch string) error {
+func (b *pooledBirth) closeOrphanedSeed(ctx context.Context, repos partRepositories, scratch *hq.Scratch, number int, branch, expected string) error {
 	main, found, err := scratch.Fetch(ctx, hqBase)
 	if err != nil {
 		return fmt.Errorf("read main's history: %w", err)
@@ -1724,6 +1830,9 @@ func (b *pooledBirth) closeOrphanedSeed(ctx context.Context, repos partRepositor
 	head, headFound, err := scratch.Fetch(ctx, branch)
 	if err != nil {
 		return fmt.Errorf("read seed #%d's head: %w", number, err)
+	}
+	if expected != "" && (!headFound || head != expected) {
+		return nil
 	}
 	onMain := false
 	if found && headFound {
@@ -1795,30 +1904,30 @@ func (e *foreignSeedChangeError) Error() string { return "the change " + e.why }
 // the seed already (a plan sent again finds its own change) kept; a commit of
 // tree on a head holding the seed's files; any other change refused, written
 // nothing.
-func pushSeed(ctx context.Context, scratch *hq.Scratch, opened hq.OpenedChange, tree string, files map[string]string) error {
+func pushSeed(ctx context.Context, scratch *hq.Scratch, opened hq.OpenedChange, tree string, files map[string]string) (string, error) {
 	branch := opened.Change.Branch
 	head, found, err := scratch.Fetch(ctx, branch)
 	if err != nil {
-		return err
+		return "", err
 	}
 	c := ops.SeedChange{Created: opened.Created, Title: opened.Change.Title, HeadFound: found}
 	if found {
 		if c.HeadTree, err = scratch.Tree(ctx, head); err != nil {
-			return err
+			return "", err
 		}
 		if c.HeadPaths, err = scratch.Paths(ctx, head); err != nil {
-			return err
+			return "", err
 		}
 	}
 	var parents []string
 	switch ops.SeedOnto(c, tree, files) {
 	case ops.SeedWriteRefused:
 		if !c.Created && c.Title != ops.SeedTitle {
-			return &foreignSeedChangeError{why: "is not the seed's"}
+			return "", &foreignSeedChangeError{why: "is not the seed's"}
 		}
-		return &foreignSeedChangeError{why: "holds files besides the seed's"}
+		return "", &foreignSeedChangeError{why: "holds files besides the seed's"}
 	case ops.SeedWriteNothing:
-		return nil
+		return head, nil
 	case ops.SeedWriteOnHead:
 		parents = []string{head}
 	case ops.SeedWriteRoot:
@@ -1827,9 +1936,9 @@ func pushSeed(ctx context.Context, scratch *hq.Scratch, opened hq.OpenedChange, 
 		Message: ops.SeedTitle + ": zerops.yaml and the dev-server declaration",
 		Name:    ops.DeployGitIdentity.Name, Email: ops.DeployGitIdentity.Email})
 	if err != nil {
-		return err
+		return "", err
 	}
-	return scratch.Push(ctx, commit, branch)
+	return commit, scratch.Push(ctx, commit, branch)
 }
 
 // importParts is step 3: one import of every part's pool, at the scale of the

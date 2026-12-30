@@ -118,6 +118,7 @@ type fakeHQ struct {
 	// the organisation's GitHub app connects (via "app"), and a followed one
 	// as a remote reached with a person's token (via "token"), as HQ does.
 	origins map[string]hq.RepoOrigin
+	first   map[string]string
 	// diverged is since when GitHub's default branch and HQ's `main` have
 	// diverged, by repository, for a repository the app mirrors.
 	diverged map[string]string
@@ -713,6 +714,9 @@ func (f *fakeHQ) self(ctx context.Context) map[string]any {
 			at.Repo = repo
 			change.Repos = append(change.Repos, hq.ChangeRepo{Repo: repo, Head: f.branchHead(ctx, &at)})
 		}
+		if c.AcceptedVersion != nil {
+			change.AcceptedVersion = c.AcceptedVersion.Number
+		}
 		change.Verdict, change.Next = f.verdicts[key], f.nexts[key]
 		if push, ok := f.corePushes[key]; ok {
 			change.Repos[0].CorePush = &push
@@ -745,6 +749,9 @@ func (f *fakeHQ) self(ctx context.Context) map[string]any {
 			continue
 		}
 		repo := map[string]any{"name": name}
+		if word, ok := f.first[name]; ok {
+			repo["first"] = word
+		}
 		if origin, ok := f.origins[name]; ok {
 			repo["origin"] = map[string]string{"url": origin.URL, "mode": origin.Mode, "main": origin.Main}
 		}
@@ -1165,6 +1172,11 @@ func (f *fakeHQ) mergeChange(repo string, number int) string {
 // becomes main with no merge commit (mate-hq spec/changes.md, "A Mate's ask
 // to land"); every other change is refused not_first_change. f.mu is held.
 func (f *fakeHQ) land(w http.ResponseWriter, r *http.Request, change *labChange) {
+	switch word := f.first[change.Repo]; word {
+	case "coming", "asked", "unborn", "draft":
+		writeHQJSON(w, http.StatusConflict, map[string]string{"code": "conflict", "reason": word})
+		return
+	}
 	ctx := r.Context()
 	dir := f.repoDir(f.appID, change.Repo)
 	head := f.branchHead(ctx, change)

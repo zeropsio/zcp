@@ -134,12 +134,24 @@ type Chief struct {
 	ProjectID string `json:"projectId"`
 }
 
+type FirstWord string
+
+const (
+	FirstThere  FirstWord = "there"
+	FirstComing FirstWord = "coming"
+	FirstAsked  FirstWord = "asked"
+	FirstUnborn FirstWord = "unborn"
+	FirstDraft  FirstWord = "draft"
+	FirstFree   FirstWord = "free"
+)
+
 // MateRepo is one of the application's repositories in HQ, with the origin
 // connected to it, nil while none is.
 type MateRepo struct {
 	Name     string      `json:"name"`
 	MainHead *string     `json:"mainHead"`
 	Origin   *RepoOrigin `json:"origin"`
+	First    *FirstWord  `json:"first,omitempty"`
 	// FirstVersion is HQ's verdict. Nil means HQ's answer supplied no verdict.
 	FirstVersion *bool `json:"firstVersion,omitempty"`
 	// StageHead is the commit HQ names for the repository's main's preview

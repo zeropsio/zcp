@@ -39,3 +39,6 @@
 - PP-UNNAMED — A Mate's plan with a target whose devHostname is missing or names no part is refused with the names a part takes, `<part>pool` and `<part>stage`. Breaks: the refusal tells the agent to send the plan again with an empty devHostname.
 - PP-REUSED — A named address selects only a current origin in either listing order. A stopped match leaves the history of running parts unknown. Breaks: the plan selects another repository or claims its code already runs.
 - PP-STOPPED-WORDS — The plan keeps a stopped connection with its main or Draft. Setup repair keeps the Draft and says merging waits. Breaks: the agent promises a pull request while GitHub is disconnected.
+- PP-FIRST-ASK — While HQ brings in code or another Mate awaits a choice, the plan waits. An unfamiliar answer permits no seed. Breaks: the seed or an outside history displaces the expected code.
+- PP-FIRST-END — A repeated plan reads HQ again. A failed follow names the remedy. A stopped GitHub connection permits a Draft and delays merging. Breaks: the plan waits forever or opens a Draft during import.
+- PP-FIRST-REFUSED — After HQ refuses first code, the Mate closes only its unchanged setup seed, including one it reused. Breaks: a refused seed blocks deletion or the Mate closes someone's work.

@@ -15,3 +15,4 @@
 - MS-OWNNAME — A Mate's own name is HQ's name for it without the name of its application in front, the whole name where it has none. Breaks: a person reads the application's name as part of the Mate's.
 - MS-SETTINGS — A release finding keeps each service, field and desired value, including `null` for removal. Breaks: readers lose the settings that the release could not apply.
 - MS-SERVICES — HQ must answer each reported hostname once under the Mate key. Breaks: the Mate creates another service or deploys while an answer is missing.
+- MS-FIRST — The repository read preserves HQ's first-code decision, including an unfamiliar word, and distinguishes it from omission. Breaks: a new hold looks like permission to seed.

@@ -2115,3 +2115,96 @@ func TestPlanNewPart_NPMain_TheBirthKnowsWhatEachStageShows(t *testing.T) {
 		})
 	}
 }
+
+// witness: internal/tools/pooled_part.go | case hq.FirstComing: → case hq.FirstWord("moving"):
+func TestPlanNewPart_PPFirstEnd_TheNextPlanUsesTheCurrentConnection(t *testing.T) {
+	t.Parallel()
+	l := newNewPartLabOn(t, false, nil)
+	f := l.hq
+	f.first = map[string]string{"app": "coming"}
+	f.origins["app"] = hq.RepoOrigin{URL: "https://github.com/example/app", Mode: hq.OriginOnGitHub}
+	var wait codeSourceOpenError
+	l.snapshotMate(t.Context())
+	if err := l.plan(); !errors.As(err, &wait) || len(f.changes) != 0 {
+		t.Fatalf("arriving code opened %d changes, got %v", len(f.changes), err)
+	}
+	f.first["app"] = "unborn"
+	f.origins["app"] = hq.RepoOrigin{URL: "https://github.com/example/app", Mode: hq.OriginFollowed}
+	var refused *platform.PlatformError
+	l.snapshotMate(t.Context())
+	if err := l.plan(); !errors.As(err, &refused) || !strings.Contains(refused.Suggestion, "following it again") || len(f.changes) != 0 {
+		t.Fatalf("failed follow has no remedy: %v", err)
+	}
+	f.first["app"] = "draft"
+	f.origins["app"] = hq.RepoOrigin{URL: "https://github.com/example/app", Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped}
+	l.snapshotMate(t.Context())
+	if err := l.plan(); err != nil || l.birth.draft == nil || !l.birth.birthOf(nil, nil).GitHubStopped {
+		t.Fatalf("stopped connection, draft = %v, error %v", l.birth.draft, err)
+	}
+}
+
+// witness: internal/tools/pooled_part.go | case hq.FirstComing, hq.FirstAsked, hq.FirstUnborn, hq.FirstDraft: → case hq.FirstComing, hq.FirstUnborn, hq.FirstDraft:
+func TestPlanNewPart_PPFirstRefused_OnlyTheUnchangedSeedCloses(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []string{"unchanged", "reused", "joined", "renamed", "described", "accepted", "advanced", "lost", "landed"} {
+		t.Run(scenario, func(t *testing.T) {
+			l := newNewPartLabOn(t, false, nil)
+			f := l.hq
+			land := func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/land") }
+			if scenario == "reused" {
+				f.refuseWith(http.StatusConflict, "conflict", "change_on_task", 1, land)
+				if err := l.plan(); err == nil || len(f.changes) != 1 || f.changes[0].State != hq.ChangeOpen {
+					t.Fatalf("unrelated refusal lost the seed: %v", err)
+				}
+			}
+			f.lands = true
+			if scenario != "landed" {
+				f.first = map[string]string{"app": "asked"}
+			}
+			if scenario == "lost" || scenario == "landed" {
+				f.loseAnswers(1, http.StatusBadGateway, land)
+			}
+			f.around(nil, func(r *http.Request) {
+				if !land(r) {
+					return
+				}
+				c := &f.changes[0]
+				switch scenario {
+				case "joined":
+					c.Joined = []string{hq.RecipeRepo}
+				case "renamed":
+					c.Title = "Work in progress"
+				case "described":
+					f.described["app#1"] = *f.branchHead(r.Context(), c)
+				case "accepted":
+					c.AcceptedVersion = &hq.AcceptedVersion{Number: 1}
+				}
+				l.snapshotMate(t.Context())
+				if scenario == "advanced" {
+					dir := f.repoDir(f.appID, c.Repo)
+					head := *f.branchHead(r.Context(), c)
+					next := f.git(r.Context(), dir, "-c", "user.name=HQ", "-c", "user.email=hq@hq.invalid", "commit-tree", head+"^{tree}", "-p", head, "-m", "Keep this work")
+					f.git(r.Context(), dir, "update-ref", c.Branch, next)
+				}
+			})
+			err := l.plan()
+			want := hq.ChangeOpen
+			switch scenario {
+			case "unchanged", "reused":
+				want = hq.ChangeClosed
+			case "landed":
+				want = hq.ChangeMerged
+			}
+			if len(f.changes) != 1 {
+				t.Fatalf("got %d changes, error %v", len(f.changes), err)
+			}
+			var waiting codeSourceOpenError
+			if scenario != "landed" && scenario != "lost" && !errors.As(err, &waiting) {
+				t.Fatalf("expected a wait after the refusal, got %v", err)
+			}
+			if (err == nil) != (want == hq.ChangeMerged) || f.changes[0].State != want {
+				t.Fatalf("seed state = %s, want %s, error %v", f.changes[0].State, want, err)
+			}
+		})
+	}
+}

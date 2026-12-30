@@ -347,3 +347,25 @@ func TestMateRead_MSPool_AnUnclaimedPoolItemAsksHQNothing(t *testing.T) {
 		})
 	}
 }
+
+// witness: internal/hq/self.go | json:"first,omitempty" → json:"firstVersionWord,omitempty"
+func TestMateRead_MSFirst_AnUnfamiliarWordIsDistinctFromOmission(t *testing.T) {
+	t.Parallel()
+	for _, word := range []FirstWord{"", "future", FirstFree} {
+		field := ""
+		if word != "" {
+			field = fmt.Sprintf(`,"first":%q`, word)
+		}
+		read, err := decodeMateAnswer([]byte(`{"mate":{"rev":1,"projectId":"p","repos":[{"name":"app"`+field+`}]}}`), "p", MatePartRepos)
+		if err != nil {
+			t.Fatal(err)
+		}
+		repo, err := read.Repo("app")
+		if err != nil || repo == nil {
+			t.Fatalf("repo = %v, error %v", repo, err)
+		}
+		if (repo.First == nil) != (word == "") || repo.First != nil && *repo.First != word {
+			t.Errorf("first field %q read as %v", field, repo.First)
+		}
+	}
+}
