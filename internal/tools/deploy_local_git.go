@@ -117,11 +117,11 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 		}
 	}
 	branch, branchErr := localPushBranch(ctx, input.Branch, workingDir)
-	builds, trigger := pushTrigger(ctx, client, projectID, stateDir, hostname, branch)
+	builds := pushBuildsOf(ctx, client, projectID, stateDir, hostname, branch)
 	// A push no build can ever follow records no failure either (GF-13).
 	elsewhere := false
 	refused := func(said string, class topology.FailureClass) deployend.End {
-		return refusedGitPush(stateDir, hostname, input.Setup, said, class, !elsewhere && builds)
+		return refusedGitPush(stateDir, hostname, builds.on, input.Setup, said, class, !elsewhere && len(builds.on) > 0)
 	}
 
 	// Meta-based source-of-push + setup-state pre-flight (deploy-decomp P4).
@@ -229,7 +229,7 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 	// every other command this file runs, whose callers parse a clean
 	// stdout (branch name, porcelain status).
 	commit := ""
-	if args := pushedCommitArgs(branch); builds && args != nil {
+	if args := pushedCommitArgs(branch); len(builds.on) > 0 && args != nil {
 		if out, err := runGit(ctx, workingDir, args...); err == nil {
 			commit = wholeCommit(out)
 		}
@@ -260,7 +260,7 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 		Message:   message,
 	}
 
-	push := localPush{input: input, commit: commit, at: pushedAt, builds: builds && !elsewhere, trigger: trigger, result: result}
+	push := localPush{input: input, commit: commit, at: pushedAt, builds: builds, result: result}
 	if elsewhere {
 		push.elsewhereThan = recorded
 	}
@@ -272,8 +272,7 @@ type localPush struct {
 	input         DeployLocalInput
 	commit        string // "" when git did not say it
 	at            time.Time
-	builds        bool   // an integration builds from it
-	trigger       string // the branch the integration builds instead
+	builds        pushBuilds
 	elsewhereThan string // the recorded repository it did not go to
 	result        *ops.GitPushResult
 }
@@ -283,21 +282,27 @@ type localPush struct {
 // record-deploy reads them (GF-13, docs/spec-workflows.md §12.6).
 func (p localPush) answer(ctx context.Context, client platform.Client, projectID, stateDir string, warnings []string) *mcp.CallToolResult {
 	hostname, result := p.input.TargetService, p.result
-	meta, _ := workflow.FindServiceMeta(stateDir, hostname)
-	hosts := deployBuildHosts(hostname, anticipatedBuilds(meta))
-	if localGitPushTrackable(result.Status, p.builds) {
-		if err := recordGitPush(stateDir, hostname, p.input.Setup, p.commit, p.at); err != nil {
+	hosts := p.builds.on
+	if len(hosts) == 0 {
+		meta, _ := workflow.FindServiceMeta(stateDir, hostname)
+		hosts = deployBuildHosts(hostname, anticipatedBuilds(meta))
+	}
+	if localGitPushTrackable(result.Status, p.elsewhereThan == "" && len(p.builds.on) > 0) {
+		if err := recordGitPush(stateDir, p.builds.on, p.input.Setup, p.commit, p.at); err != nil {
 			warnings = append(warnings, fmt.Sprintf("the push from %q is not recorded as a deploy in the work session, so status does not ask how it ended: %v", hostname, err))
 		}
 		for _, target := range hosts {
 			result.Ends = append(result.Ends, deployend.Unseen(target, nil, "", p.at))
 		}
+		if len(p.builds.beside) > 0 {
+			warnings = append(warnings, pushedBesideTrigger(hostname, result.Branch, p.builds.beside))
+		}
 	}
 	switch {
 	case p.elsewhereThan != "":
 		result.NextActions = pushedElsewhere(hostname, p.elsewhereThan)
-	case p.trigger != "" && result.Status != statusNothingToPush:
-		result.NextActions = pushedBesideTrigger(hostname, result.Branch, p.trigger)
+	case len(p.builds.on) == 0 && len(p.builds.beside) > 0 && result.Status != statusNothingToPush:
+		result.NextActions = pushedBesideTrigger(hostname, result.Branch, p.builds.beside)
 	default:
 		result.NextActions = fmt.Sprintf(
 			"Watch the build via zerops_events serviceHostname=%q until Status=ACTIVE, then ack with zerops_workflow action=\"record-deploy\" targetService=%q. The push transmitted bytes; the platform build runs async and FirstDeployedAt will not stamp until you bridge it.",

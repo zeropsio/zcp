@@ -245,11 +245,11 @@ func TestBuildIntegration_GDTarget_IsWhatEveryLaterStepReads(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/deploy_git_push.go | return false, trigger → return true, trigger
-// witness: internal/tools/deploy_git_push.go | trigger = webhookBranch(ctx, client, projectID, meta) → trigger = meta.TrackedRef
+// witness: internal/tools/deploy_git_push.go | trigger == "" || trigger == to { → trigger == "" || trigger != "" {
+// witness: internal/tools/deploy_git_push.go | trigger = webhookBranch(ctx, client, projectID, host) → trigger = meta.TrackedRef
 // witness: internal/tools/deploy_git_push.go | commit = pushedCommit(ctx, sshDeployer, hostname, workingDir, branch) → _ = pushedCommit(ctx, sshDeployer, hostname, workingDir, branch)
 // witness: internal/tools/deploy_local_git.go | commit = wholeCommit(out) → _ = wholeCommit(out)
-// witness: internal/tools/deploy_local_git.go | case p.trigger != "" && result → case false && result
+// witness: internal/tools/deploy_local_git.go | case len(p.builds.on) == 0 && len(p.builds.beside) > 0 && result → case false && result
 func TestGitPush_GDBranch_AwaitsABuildOnlyOfTheBranchThatStartsOne(t *testing.T) {
 	// Not parallel: a work session is kept by the process.
 	for _, tc := range []struct {
@@ -335,7 +335,7 @@ func TestGitPush_GDBranch_AwaitsABuildOnlyOfTheBranchThatStartsOne(t *testing.T)
 }
 
 // witness: internal/tools/launch_parts.go | return err != nil || re.MatchString(releaseFirstVersion) → return err != nil || re != nil
-// witness: internal/tools/launch_parts.go | byHand = append(byHand, own) → _ = own
+// witness: internal/tools/launch_parts.go | byHand = append(byHand, part.ownTags()...) → _ = part.ownTags()
 func TestLaunch_GDTagRegex_OffersOnlyAReleaseThatStartsTheBuild(t *testing.T) {
 	t.Parallel()
 	for pattern, own := range map[string]bool{"^prod-.*$": true, defaultPipelineTagRegex: false, "": false} {
@@ -355,5 +355,90 @@ func TestLaunch_GDTagRegex_OffersOnlyAReleaseThatStartsTheBuild(t *testing.T) {
 				t.Errorf("after the close the release call is offered %t: %s", offers, guidance)
 			}
 		})
+	}
+}
+
+// witness: internal/tools/deploy_git_push.go | trigger = webhookBranch(ctx, client, projectID, host) → trigger = webhookBranch(ctx, client, projectID, deployBuildHosts(target, anticipatedBuilds(meta))[0])
+// witness: internal/tools/deploy_git_push.go | steps.Targets = builds.on → steps.Targets = builds.on[:0]
+// witness: internal/tools/deploy_git_push.go | recordGitPush(stateDir, builds.on, → recordGitPush(stateDir, deployBuildHosts(input.TargetService, nil),
+// witness: internal/tools/deploy_local_git.go | recordGitPush(stateDir, p.builds.on, → recordGitPush(stateDir, hosts[:0],
+func TestGitPush_GDStages_EachStageAwaitsTheBranchOfItsOwnWebhook(t *testing.T) {
+	// Not parallel: a work session is kept by the process.
+	webhooks := map[string]string{"webstage": "main", "apistage": "release"}
+	other := map[string]string{"webstage": "apistage", "apistage": "webstage"}
+	for builds, branch := range webhooks {
+		for _, where := range []string{"container", "local"} {
+			t.Run(where+" "+branch, func(t *testing.T) {
+				workDir, remote := gitRepoFixture(t)
+				//nolint:gosec // test-only: git over t.TempDir checkouts
+				if out, err := exec.CommandContext(t.Context(), "git", "-C", workDir, "branch", "release").CombinedOutput(); err != nil {
+					t.Fatalf("git branch: %v\n%s", err, out)
+				}
+				stateDir := t.TempDir()
+				if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{Hostname: "appdev", Mode: topology.PlanModeStandard,
+					Stages:         []topology.StageRef{{Hostname: "webstage", SetupName: "web"}, {Hostname: "apistage", SetupName: "api"}},
+					BootstrappedAt: "2026-06-10", CloseDeployMode: topology.CloseModeAuto, GitPushState: topology.GitPushConfigured,
+					RemoteURL: remote, TrackedRef: "main", BuildIntegration: topology.BuildIntegrationWebhook}); err != nil {
+					t.Fatal(err)
+				}
+				if err := workflow.SaveWorkSession(stateDir, workflow.NewWorkSession("proj-1", string(workflow.EnvLocal), "ship it", []string{"appdev"})); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = workflow.DeleteWorkSession(stateDir, os.Getpid()) })
+				created := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+				client := threeStageServices().
+					WithIntegrationStatus("svc-web", platform.IntegrationStatus{BranchName: webhooks["webstage"]}).
+					WithIntegrationStatus("svc-api", platform.IntegrationStatus{BranchName: webhooks["apistage"]}).
+					WithAppVersionEvents([]platform.AppVersionEvent{
+						{ID: "av-web", ProjectID: "proj-1", ServiceStackID: "svc-web", Created: created, Status: platform.ReadVersionStatus("BUILD_FAILED")},
+						{ID: "av-api", ProjectID: "proj-1", ServiceStackID: "svc-api", Created: created, Status: platform.ReadVersionStatus("BUILD_FAILED")}})
+				var result *mcp.CallToolResult
+				if where == "local" {
+					result = handleLocalGitPush(t.Context(), client, "proj-1", auth.Info{},
+						DeployLocalInput{TargetService: "appdev", WorkingDir: workDir, Strategy: deployStrategyGitPush, Branch: branch}, stateDir)
+				} else {
+					result = handleGitPush(t.Context(), client, "proj-1", laptopShell{dir: workDir}, nil, nil,
+						DeploySSHInput{TargetService: "appdev", Strategy: deployStrategyGitPush, Branch: branch}, stateDir, runtime.Info{InContainer: true})
+				}
+				said := getTextContent(t, result)
+				ws, err := workflow.CurrentWorkSession(stateDir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				beside := other[builds]
+				if len(ws.Deploys) != 1 || len(ws.Deploys[builds]) != 1 {
+					t.Fatalf("a push of %s, which builds %s alone, is recorded as %+v: %s", branch, builds, ws.Deploys, said)
+				}
+				if where == "container" && !strings.Contains(said, builds+": deploy failed in the build") {
+					t.Errorf("the failed build of %s is not told: %s", builds, said)
+				}
+				if !strings.Contains(said, "The build integration of "+beside+" is set to build pushes to") {
+					t.Errorf("the answer does not say that %s is not built: %s", beside, said)
+				}
+			})
+		}
+	}
+}
+
+// witness: internal/tools/launch_parts.go | if !p.onlyOwnTags() { → if len(own) == 0 {
+// witness: internal/tools/launch_parts.go | if host := part.state.TargetServiceHostname; host != "" && !part.onlyOwnTags() { → if host := part.state.TargetServiceHostname; host != "" && len(part.ownTags()) == 0 {
+func TestLaunch_GDTagEach_EveryRuntimeOfTheRepositoryGetsItsRelease(t *testing.T) {
+	t.Parallel()
+	stateDir, state := firstReleaseTestState(t, topology.BuildIntegrationWebhook)
+	for host, pattern := range map[string]string{"weather": defaultPipelineTagRegex, "worker": "^worker-.*$", "mailer": "^mailer-.*$"} {
+		if host != "weather" {
+			state.RuntimeProds = append(state.RuntimeProds, launchRuntimeProd{ProdHostname: host, RepoURL: state.RuntimeProds[0].RepoURL, SetupName: host})
+		}
+		state.PipelineConfigurations[host] = pipelineConfigEntry{Configured: true, CurrentConfig: &pipelineConfigCurrent{TagRegex: pattern}}
+	}
+	for when, said := range map[string]string{
+		"the first release": strings.Join(launchParts(stateDir, state)[0].firstReleaseSteps(), "\n"),
+		"after the close":   closedGuidance(stateDir, state),
+	} {
+		for _, want := range []string{"zerops_workflow action=\"release\" service=\"weather\"", "worker starts on tags matching ^worker-.*$", "mailer starts on tags matching ^mailer-.*$"} {
+			if !strings.Contains(said, want) {
+				t.Errorf("%s: no %q in %s", when, want, said)
+			}
+		}
 	}
 }
