@@ -259,7 +259,7 @@ func TestChangeStep_HCCheckWhy_GitHubRepair(t *testing.T) {
 	head, app := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", labApp
 	next := exampleNext(t, `{"who":"mate","move":"describe","why":"checks_failed"}`)
 	standing := recordedStanding(t, "change.not-merged.check-failed")
-	const instruction = "GitHub’s checks failed. Check the pull request, fix the failure and hand the repair over."
+	const instruction = "GitHub’s checks failed. Check the pull request, fix the failure and hand the repair over with handoverScope=\"repair\""
 	for _, scoped := range []bool{true, false} {
 		code := hq.ChangeRepo{Repo: "code", Head: &head, AcceptedHead: &head}
 		other := hq.ChangeRepo{Repo: "other", Head: &head, AcceptedHead: &head}
@@ -281,6 +281,9 @@ func TestChangeStep_HCCheckWhy_GitHubRepair(t *testing.T) {
 		told, now := hqChangeStanding(change, listed, pass, nil)
 		if !pass.Asks() || !pass.Told() || pass.HandedOver() || pass.ReadyToSwitch || !strings.Contains(told, want) || strings.Contains(told, "zerops_check_log") {
 			t.Errorf("scoped=%t, pass %+v tells %q", scoped, pass, told)
+		}
+		if now.Repo != pass.Repo || now.Head != pass.Head {
+			t.Errorf("told %+v of %+v", now, pass)
 		}
 		change.Told = &now
 		if again, _ := hqChangeStanding(change, listed, pass, nil); again != "" {

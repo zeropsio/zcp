@@ -130,7 +130,7 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 	peoples := at(&yes, diverged, true)
 	peoples.Next = &hq.ChangeNext{Move: hq.NextReview, Who: hq.NextWho{People: []string{"ann"}}}
 	told := func(step string) *workflow.HQChangeTold {
-		return &workflow.HQChangeTold{State: hq.ChangeOpen, Step: step, Repo: "appsdev", Head: "1111111111111111111111111111111111111111"}
+		return &workflow.HQChangeTold{State: hq.ChangeOpen, Step: step}
 	}
 	const repair, waits, github, person = "repair conflict", "conflict waits for its people", "take GitHub's commits", "take a person's push"
 	tests := []struct {

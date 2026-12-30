@@ -99,6 +99,14 @@ type HQCorePush struct {
 	Landed int    `json:"landed"`
 }
 
+// TellStep makes t tell step: only a step that reports HQ's reason is told anew at another commit.
+func (t *HQChangeTold) TellStep(step EditStep) {
+	t.Step = step.Action
+	if step.ReportsReason() {
+		t.Repo, t.Head, t.Reason = step.Repo, step.Head, step.Reason
+	}
+}
+
 func (t HQChangeTold) SameStep(o HQChangeTold) bool {
 	return t.Step == o.Step && t.Repo == o.Repo && t.Head == o.Head && t.Reason == o.Reason
 }

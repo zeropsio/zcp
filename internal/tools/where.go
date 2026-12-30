@@ -773,14 +773,14 @@ func whereFacts(env workflow.StateEnvelope, services []platform.ServiceStack, br
 			}
 			if !held && change.Open && change.Branch != "" {
 				item := workflow.WhereChange{HQChangeLine: change}
+				if rt.MateEnabled && state != nil {
+					item.Step = missingChangeReason(state(), repo.Repo, change, facts.Copies)
+				}
 				for _, copy := range facts.Copies {
-					if copy.Change != nil && copy.Change.Number == change.Number && copy.Step != nil && copy.Step.OfChange() {
+					if copy.Change != nil && copy.Change.Number == change.Number && copy.Step != nil && copy.Step.OfChange() && (item.Step.Action != "" || copy.Step.ReportsReason()) {
 						item.Labels = copy.Change.Labels
 						break
 					}
-				}
-				if rt.MateEnabled && state != nil {
-					item.Step = missingChangeReason(state(), repo.Repo, change, facts.Copies)
 				}
 				if item.Step.ReportsReason() && (item.Step.Repo == "" || !item.Step.Asks()) {
 					if slices.ContainsFunc(facts.Changes, func(c workflow.WhereChange) bool { return c.Number == change.Number }) {

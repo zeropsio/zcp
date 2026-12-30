@@ -457,7 +457,7 @@ func corePushWords(number int, pushes []workflow.HQCorePush, branch string, plac
 // as told.
 func hqChangeStanding(c workflow.HQChange, s hq.MateChange, step workflow.EditStep, placeOf func(repo string) corePlace) (string, workflow.HQChangeTold) {
 	now := standingOf(s)
-	now.Step, now.Repo, now.Head, now.Reason = step.Action, step.Repo, step.Head, step.Reason
+	now.TellStep(step)
 	told := workflow.HQChangeTold{}
 	if c.Told != nil {
 		told = *c.Told
@@ -600,7 +600,9 @@ func passChange(ctx context.Context, stateDir string, c workflow.HQChange, state
 		return repoDevHost(stateDir, c.AppID, in).readingCopy(read, in)
 	}
 	step := openChangeStep(state, *s, repo, c.Branch)
-	if step.Told() && (c.Told == nil || !c.Told.SameStep(workflow.HQChangeTold{Step: step.Action, Repo: step.Repo, Head: step.Head, Reason: step.Reason})) {
+	next := workflow.HQChangeTold{}
+	next.TellStep(step)
+	if step.Told() && (c.Told == nil || !c.Told.SameStep(next)) {
 		step = placedOpenStep(stateDir, c.AppID, step, nil, routeOf)
 	}
 	words, now := hqChangeStanding(c, *s, step, func(in string) corePlace {

@@ -241,9 +241,9 @@ func (step EditStep) words() (state, do string) {
 		return step.Subject + ", " + unfamiliarDescribe(step.Reason), ""
 	case editRepairChecks:
 		if step.Repo == "" {
-			return step.Subject + " failed GitHub’s checks", "Inspect its pull requests before choosing a copy. Fix the failure and hand the repair over."
+			return step.Subject + " failed GitHub’s checks", "Inspect its pull requests before choosing a copy. Fix the failure and hand the repair over with handoverScope=\"repair\""
 		}
-		return at + " in " + step.Repo + ". GitHub’s checks failed", "Check the pull request, fix the failure and hand the repair over."
+		return at + " in " + step.Repo + ". GitHub’s checks failed", "Check the pull request, fix the failure and hand the repair over with handoverScope=\"repair\""
 	case EditHandedOver:
 		return fmt.Sprintf("handed over at %s (change #%d)", ShortEditHead(step.Head), step.Number), ""
 	case EditAccepting:
