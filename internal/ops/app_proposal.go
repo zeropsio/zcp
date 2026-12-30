@@ -251,7 +251,7 @@ const ProposalReleaseOffer = "release.offer"
 const ReleaseOutcomeNote = "read zerops_observe action=deployments before you say the release is live. " +
 	"Check reason and evidence.processes[].error for a failed job. " +
 	"If service creation fails, name the service and explain what failed in plain words. " +
-	"If production's setup still lists the service, the next release tries to create it again. " +
+	"If production's setup still lists the service and production still lacks it, the next release tries to create it again. " +
 	"Never tell the person to run the deploy again."
 
 const ReleaseNote = " After the person releases, " + ReleaseOutcomeNote

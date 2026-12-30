@@ -4113,7 +4113,7 @@ The client therefore ships before a zcp that sends a new kind.
 The release proposal and the workflow handoff (§10.10) direct the agent to read the outcome
 with `zerops_observe action=deployments`. A failed job carries `reason` and
 `evidence.processes[].error`. If service creation fails, the agent names the service and explains
-what failed in plain words. If production's setup still lists the service, the next release tries to create it again.
+what failed in plain words. If production's setup still lists the service and production still lacks it, the next release tries to create it again.
 The agent never tells the person to run the deploy again.
 
 **Agent context.** In org mode the managed `AGENTS.md` section is the Chief's
