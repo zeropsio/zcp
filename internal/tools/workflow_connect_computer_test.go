@@ -150,7 +150,7 @@ func TestConnectComputer_WAComputer_GuidesEachComputerFromMateStatus(t *testing.
 			name:    "refused with no step: the person asks for it in Mate, never to call again",
 			run:     computerRun{stderr: []byte("not this Mate's own work"), err: platform.ExitStatusError(77)},
 			code:    platform.ErrPrerequisiteMissing,
-			want:    []string{"not this Mate's own work", "do not try again from here", "asks for it in Mate"},
+			want:    []string{"not this Mate's own work", "do not try again before it allows it", "asks for it in Mate"},
 			notWant: []string{again},
 		},
 		{

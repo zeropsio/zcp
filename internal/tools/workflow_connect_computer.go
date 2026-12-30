@@ -183,7 +183,7 @@ func computerAnswer(run computerRun, timeout time.Duration) *mcp.CallToolResult 
 	if errors.As(run.err, &exit) && exit.ExitCode() == computerRefusedExit {
 		pe := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			"This call may not use the person's computer: "+stderr,
-			"Do what this says, and do not try again from here. If it names no step, the person asks for it in Mate.")
+			"Do what this says, and do not try again before it allows it. If it names no step, the person asks for it in Mate.")
 		return convertError(pe)
 	}
 	if run.err != nil {

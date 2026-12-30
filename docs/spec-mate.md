@@ -3854,7 +3854,7 @@ guidance**: `zerops_workflow action="connect-computer"` runs `computer status --
 
 zcp repeats `allow` verbatim and leaves the `connect` lines out of its answer, so an agent hands nobody a line that
 lets no computer in. Exit 77 refuses a caller that may not use the person's computer: a shell over ssh, work its person did not ask for, or
-a computer nobody is named for. Its stderr says why and what to do, and zcp repeats it, never with another try. Any other non-zero exit, output that is not
+a computer nobody is named for. Its stderr says why and what to do, and zcp repeats it: no other try before it allows one. Any other non-zero exit, output that is not
 this object, an unknown system or `apps` value, a missing `connect` line, or `blocked` without `missing` is `computer` failing, reported with its stderr and never
 guessed into an answer.
 
@@ -5751,7 +5751,7 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
   "chainId", "hop", "to", "delivery", "computer"? }`. `computer`, of a Mate whose link is closed, is `{ "project", "containers": [{ "status" }] }` in Zerops' words, absent where Zerops did not tell HQ in time. `delivery` is, first that holds: `on-update` when the
   receiver is below HQ's version floor, `on-wake` when its link is closed, `on-sign-in`
   when no login of it has the owner as its present signer, else `now`. Refusals are `{ code,
-  reason }`: `400 invalid/to|words|attachment|serving` (serving: a message HQ does not hold for the sender's project), `413 too_large` (a body over 64 KiB),
+  reason }`: `400 invalid/to|words|attachment|serving|askedBy` (serving: a message HQ does not hold for the sender's project), `413 too_large` (a body over 64 KiB),
   `403 forbidden/automated` (the caller is an automated Mate, whose peers list is empty too),
   `404 not_found/mate_not_found` (no Mate there, another person's Chief, automated, ownerless, or in a
   project none of the asking Mate's people can open, alike so nothing leaks),
