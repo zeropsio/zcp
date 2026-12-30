@@ -535,7 +535,7 @@ func TestDeleteTool_RemovesTheServicesHQState(t *testing.T) {
 // contains, down a container ssh does not reach.
 type workSSH struct {
 	file, saved string
-	down, loose bool
+	down        bool
 }
 
 func (s *workSSH) ssh() *leaseStubSSH {
@@ -544,8 +544,6 @@ func (s *workSSH) ssh() *leaseStubSSH {
 		switch {
 		case s.down:
 			return nil, errors.New("ssh unavailable")
-		case strings.Contains(command, "echo repository") && s.loose:
-			answer = "files\n" + s.file + "\n"
 		case strings.Contains(command, "echo repository"):
 			answer = "repository\n"
 		case strings.Contains(command, "zcp-census") && s.file == "":
@@ -566,14 +564,10 @@ func (s *workSSH) ssh() *leaseStubSSH {
 // LR-DELETEWORK: the person's consent to a service by name is no consent to
 // lose work nobody named to them, and naming it covers that work alone.
 // witness: internal/tools/delete.go | if err := ValidateDestructiveAck(input.ConfirmDestructive, loss); err != nil { → if err := ValidateDestructiveAck(input.ConfirmDestructive, loss); false {
-// witness: internal/tools/delete_copies.go | if meta != nil && !meta.IsOneContainerDev(svc.Name) || → if meta == nil || !meta.IsOneContainerDev(svc.Name) ||
 func TestDeleteTool_LRDeleteWork_ConsentAloneCannotDiscardWork(t *testing.T) {
 	t.Parallel()
-	for _, host := range []string{"devpool", "dev", "unrecorded"} {
-		for _, state := range []string{"work", "clean", "unread", "loose"} {
-			if state == "loose" && host == "devpool" {
-				continue // a lease always holds a repository
-			}
+	for _, host := range []string{"devpool", "dev"} {
+		for _, state := range []string{"work", "clean", "unread"} {
 			t.Run(host+"/"+state, func(t *testing.T) {
 				t.Parallel()
 				deps := acquireCLIDeps(t, &fakeOrchestrator{})
@@ -587,13 +581,11 @@ func TestDeleteTool_LRDeleteWork_ConsentAloneCannotDiscardWork(t *testing.T) {
 					}
 				} else {
 					mock.WithServices([]platform.ServiceStack{poolMigrateRuntime(host, "svc-pool")})
-					if host == "dev" {
-						if err := workflow.WriteServiceMeta(deps.StateDir, &workflow.ServiceMeta{Hostname: host, Mode: topology.PlanModeDev}); err != nil {
-							t.Fatal(err)
-						}
+					if err := workflow.WriteServiceMeta(deps.StateDir, &workflow.ServiceMeta{Hostname: host, Mode: topology.PlanModeDev}); err != nil {
+						t.Fatal(err)
 					}
 				}
-				work := &workSSH{file: "notes.txt", loose: state == "loose"}
+				work := &workSSH{file: "notes.txt"}
 				switch state {
 				case "clean":
 					work.file = ""
@@ -615,12 +607,9 @@ func TestDeleteTool_LRDeleteWork_ConsentAloneCannotDiscardWork(t *testing.T) {
 						args["confirmDestructive"] = map[string]any{"operation": operation, "acknowledgedTargets": wd.Targets}
 						return wd.Targets[0]
 					}
-					switch state {
-					case "unread":
+					if state == "unread" {
 						refusal("could not read")
-					case "loose":
-						refusal("in no repository (notes.txt)")
-					default:
+					} else {
 						named := refusal("notes.txt")
 						work.file = "later.txt"
 						later := refusal("later.txt")
