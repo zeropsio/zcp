@@ -572,7 +572,7 @@ func TestStartCheckout_WBKey_ACommittedPrivateKeyIsInNoPushedCommit(t *testing.T
 }
 
 // witness: internal/hq/checkout.go | "reset", "-q", made); err → "reset", "-q", base); err
-// witness: internal/hq/checkout.go | "reset", "-q", base, "--" → "rev-parse", "-q", base, "--"
+// witness: internal/hq/checkout.go | "reset", "-q", base, "--", topology → "rev-parse", "-q", base, "--", topology
 // witness: internal/hq/checkout.go | len(files) == 0 || → true ||
 // witness: internal/hq/checkout.go | if err != nil || len(files) == 0 || → if err != nil { return err }; if len(files) == 0 ||
 func TestStartCheckout_WBRetry_ARefusedAcquireForgetsNoCommittedFile(t *testing.T) {

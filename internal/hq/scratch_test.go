@@ -3,6 +3,7 @@
 package hq
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -81,6 +82,72 @@ func TestScratchPush_SCPush_SendsWholeHistory(t *testing.T) {
 	}
 	if got := run("-C", origin, "rev-parse", "refs/heads/mate/p1/1"); got != commit {
 		t.Errorf("mate/p1/1 = %s, want %s", got, commit)
+	}
+}
+
+// witness: internal/hq/checkout.go | w.hasPrivateKey(ctx, "refs/remotes/origin/main", spec) → w.hasPrivateKey(ctx, "--cached", spec)
+func TestCheckoutSave_SCCertificate_AKeyAddedToACertificateStaysLocal(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	const cert = "-----BEGIN CERTIFICATE-----\nx\n"
+	const key = "-----BEGIN " + "PRIVATE KEY-----\ny\n"
+	for _, tt := range []struct {
+		name, main, committed, written, want string
+	}{
+		{"working copy", cert, "", cert + key, cert},
+		{"committed", cert, cert + key, "", cert},
+		{"removed later", cert, cert + key, "renewed\n" + cert, "renewed\n" + cert},
+		{"key removed from main's file", cert + key, cert, "", cert},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			env := []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "PATH=" + os.Getenv("PATH"), "HOME=" + dir}
+			w := &Checkout{dir: dir, git: &Scratch{dir: dir, env: env}}
+			git := func(args ...string) string {
+				t.Helper()
+				out, err := w.git.git(t.Context(), nil, args...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return out
+			}
+			path := filepath.Join(dir, "bundle.pem")
+			write := func(body string) {
+				t.Helper()
+				if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			git("init", "-q", "-b", "main")
+			git("config", "user.name", "t")
+			git("config", "user.email", "t@example.invalid")
+			write(tt.main)
+			git("add", "bundle.pem")
+			git("commit", "-qm", "Base")
+			git("update-ref", "refs/remotes/origin/main", "HEAD")
+			if tt.committed != "" {
+				write(tt.committed)
+				git("commit", "-qam", "Edit")
+			}
+			if tt.written != "" {
+				write(tt.written)
+			}
+			head, _, err := w.Save(t.Context(), "Save")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if git("show", head+":bundle.pem") != strings.TrimSpace(tt.want) {
+				t.Error("saved the wrong certificate")
+			}
+			if tt.main == cert && git("log", "--format=%H", "-GPRIVATE KEY", "origin/main.."+head, "--", "bundle.pem") != "" {
+				t.Error("saved history contains a private key")
+			}
+			if body, err := os.ReadFile(path); err != nil || string(body) != cmp.Or(tt.written, tt.committed) {
+				t.Error("save changed the working copy")
+			}
+		})
 	}
 }
 

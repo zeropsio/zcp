@@ -80,7 +80,7 @@ func (e *NestedRepositoryError) Error() string {
 // A file only the index holds is kept (keepStaged).
 func (w *Checkout) Save(ctx context.Context, message string) (head string, ahead bool, err error) {
 	paths := append([]string{topology.InstalledPathspec("glob")}, topology.SecretPathspecs("glob")...)
-	keys, err := w.newKeys(ctx)
+	keys, tracked, err := w.newKeys(ctx)
 	if err != nil {
 		return "", false, err
 	}
@@ -124,6 +124,17 @@ func (w *Checkout) Save(ctx context.Context, message string) (head string, ahead
 	}); err != nil {
 		return "", false, err
 	}
+	for _, spec := range tracked {
+		hasKey, err := w.hasPrivateKey(ctx, "--cached", spec)
+		if err != nil {
+			return "", false, err
+		}
+		if hasKey {
+			if _, err := w.git.git(ctx, nil, "reset", "-q", base, "--", spec); err != nil {
+				return "", false, err
+			}
+		}
+	}
 	links, err := w.links(ctx)
 	if err != nil {
 		return "", false, err
@@ -153,36 +164,51 @@ func (w *Checkout) Save(ctx context.Context, message string) (head string, ahead
 	return head, head != main, err
 }
 
-// newKeys are the .pem and .key files that main does not hold and that hold a
-// private key in a commit past main or as they lie in the working copy, as
-// pathspecs. The key files gone since main come with them: a key that moved is
-// no new one, which shows only beside the file it moved from.
-func (w *Checkout) newKeys(ctx context.Context) ([]string, error) {
+// newKeys also returns the tracked certificates that need an index check.
+// UnstageNewSecrets handles only added files.
+func (w *Checkout) newKeys(ctx context.Context) ([]string, []string, error) {
 	files := strings.Fields(topology.PrivateKeyFiles)
 	held := []string{"--name-only", "-z", "--text", "--no-ext-diff", "--no-textconv", "--diff-filter=AM", "-M100%", "-G" + topology.PrivateKeyHead, "HEAD"}
 	committed, err := w.names(ctx, slices.Concat([]string{"log", "--format=", "-m", "--full-history"}, held, []string{"--not", "refs/remotes/origin/main", "--"}, files)...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	written, err := w.names(ctx, slices.Concat([]string{"diff"}, held, []string{"--"}, files)...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	keys := slices.Concat(committed, written)
 	if len(keys) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	main, err := w.names(ctx, "ls-tree", "-r", "--name-only", "-z", "refs/remotes/origin/main")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	keys = slices.DeleteFunc(keys, func(key string) bool { return slices.Contains(main, key) })
+	slices.Sort(keys)
+	var tracked []string
+	fresh := keys[:0]
+	for _, key := range slices.Compact(keys) {
+		if slices.Contains(main, key) {
+			spec := ":(literal)" + key
+			hasKey, err := w.hasPrivateKey(ctx, "refs/remotes/origin/main", spec)
+			if err != nil {
+				return nil, nil, err
+			}
+			if hasKey {
+				continue
+			}
+			tracked = append(tracked, spec)
+		}
+		fresh = append(fresh, key)
+	}
+	keys = fresh
 	if len(keys) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	gone, err := w.names(ctx, append([]string{"diff", "--name-only", "-z", "--no-ext-diff", "--no-renames", "--diff-filter=D", "refs/remotes/origin/main...HEAD", "--"}, files...)...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	specs := slices.Concat(keys, gone)
 	slices.Sort(specs)
@@ -190,7 +216,15 @@ func (w *Checkout) newKeys(ctx context.Context) ([]string, error) {
 	for i, path := range specs {
 		specs[i] = ":(literal)" + path
 	}
-	return specs, nil
+	return specs, tracked, nil
+}
+
+func (w *Checkout) hasPrivateKey(ctx context.Context, source, spec string) (bool, error) {
+	_, err := w.git.git(ctx, nil, "grep", "-q", "-a", "-E", "-e", topology.PrivateKeyHead, source, "--", spec)
+	if code, exited := GitExitCode(err); exited && code == 1 {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // keepStaged commits the index under refs/zcp/staged when it alone holds a
