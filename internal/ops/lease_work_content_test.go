@@ -98,7 +98,8 @@ func TestLeaseRelease_LPDiscardContent_ASaveUnderTheSameNamesAsksAgain(t *testin
 // witness: internal/ops/copy_work.go | held.files = append(held.files, "?? "+name) → _ = name
 // witness: internal/ops/lease_work_content.go | commands = append(commands, unsavedTags) → _ = unsavedTags
 // witness: internal/ops/lease_checkout.go | fetch -q --prune origin --no-tags → fetch -q --prune origin
-// witness: internal/ops/lease_checkout.go | origin --no-tags --no-prune-tags → origin --no-tags
+// witness: internal/ops/lease_checkout.go |  --refmap= " + shellQuote("+refs/heads/*:refs/remotes/origin/*") → "
+// witness: internal/ops/lease_checkout.go | --prune --no-tags --refmap= origin → --prune --no-tags origin
 func TestReadDevWork_LRDevWork_NamesWhatOnlyTheServiceHolds(t *testing.T) {
 	t.Parallel()
 	deps, _, work := guardFixture(t)
@@ -133,6 +134,7 @@ func TestReadDevWork_LRDevWork_NamesWhatOnlyTheServiceHolds(t *testing.T) {
 	gitIn(t, work, "tag", "v1")
 	gitIn(t, work, "checkout", "-q", "next")
 	gitIn(t, work, "config", "fetch.pruneTags", "true")
+	gitIn(t, work, "config", "--add", "remote.origin.fetch", "+refs/tags/*:refs/tags/*")
 	if tags := read().Census.Tags; len(tags) != 1 || tags[0].Name != "v1" {
 		t.Errorf("tags = %+v, want v1, whose commit no branch holds", tags)
 	}
@@ -154,7 +156,9 @@ func TestReadDevWork_LRDevWork_NamesWhatOnlyTheServiceHolds(t *testing.T) {
 		t.Errorf("tags = %+v, want none: origin has v1", tags)
 	}
 
-	// A branch another remote had when it was last fetched saves nothing.
+	// A branch another remote had when it was last fetched saves nothing, nor
+	// does another commit origin has under the tag's name.
+	gitIn(t, gitIn(t, work, "remote", "get-url", "origin"), "tag", "v2", "main")
 	gitIn(t, work, "checkout", "-q", "v1")
 	guardCommit(t, work, "upstream.txt")
 	gitIn(t, work, "tag", "v2")

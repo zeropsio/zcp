@@ -63,7 +63,9 @@ func deletedCopies(ctx context.Context, deps ops.LeaseDeps, svc *platform.Servic
 	if err != nil {
 		return loss, fmt.Errorf("read the service record before deleting %s: %w", svc.Name, err)
 	}
-	if meta == nil || !meta.IsOneContainerDev(svc.Name) {
+	// A service zcp has no record of is read too: anybody could have worked in
+	// it. A database or a storage has no working copy.
+	if meta != nil && !meta.IsOneContainerDev(svc.Name) || topology.IsManagedService(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) {
 		return loss, nil
 	}
 	// No version ever ran, so there is no container to hold anything.
