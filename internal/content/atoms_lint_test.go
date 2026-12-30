@@ -496,6 +496,28 @@ func TestStatusTokenLint_NoFalsePositives(t *testing.T) {
 	}
 }
 
+// witness: internal/content/atoms_lint.go | \brm\s+ → \brmdir\s+
+func TestAtomAuthoringLint_ALHistory_RecoveryKeepsGitMetadata(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		line   string
+		reject bool
+	}{
+		{`ssh <host> "sudo rm -rf /var/www/.git"`, true},
+		{"rm -r .git/", true},
+		{"rm -f .gitignore", false},
+		{"git stash list", false},
+	} {
+		t.Run(tc.line, func(t *testing.T) {
+			atom := AtomFile{Name: "recovery.md", Content: "---\nphases: [idle]\n---\n" + tc.line}
+			got := regexLintRules(buildAtomLintCtx(atom))
+			if (len(got) > 0) != tc.reject {
+				t.Errorf("violations %v, want rejection %t", got, tc.reject)
+			}
+		})
+	}
+}
+
 // TestAtomAuthoringLint_CleanFixtureYieldsZero proves a fixture that
 // intentionally avoids every forbidden pattern produces zero violations.
 // Counterpoint to FiresOnKnownViolations: it asserts the engine does NOT

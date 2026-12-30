@@ -799,6 +799,7 @@ func TestStartCheckout_WBStaged_WhatOnlyTheIndexHoldsIsKept(t *testing.T) {
 // witness: internal/tools/start_checkout.go | meta == nil || !meta.IsComplete() { → meta == nil && false {
 // witness: internal/tools/start_checkout.go | "No container was taken. "+files.stay()+" "+next → next
 // witness: internal/tools/start_checkout.go | files.Path, err), afterPushStop(err.Error(), again)) → files.Path, err), again)
+// witness: internal/tools/start_checkout.go | Keep the nested repository intact. → Remove that .git.
 // witness: internal/hq/checkout.go | return ErrBranchMoved → return err
 // witness: internal/hq/checkout.go | strings.HasPrefix(mode, "160000 ") → strings.HasPrefix(mode, "160001 ")
 func TestStartCheckout_WBStays_ARefusedJoinLeavesTheFiles(t *testing.T) {
@@ -828,9 +829,10 @@ func TestStartCheckout_WBStays_ARefusedJoinLeavesTheFiles(t *testing.T) {
 	if err := os.MkdirAll(nested, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	refused("a repository of its own without a commit", "kanban", "lib is a repository of its own", "Remove that .git")
+	recovery := []string{"lib is a repository of its own", "Keep the nested repository intact", "local-only commits", "git stash list", "outside the checkout"}
+	refused("a repository of its own without a commit", "kanban", recovery...)
 	l.hq.git(t.Context(), nested, "-c", "user.name=a", "-c", "user.email=a@example.invalid", "commit", "-q", "--allow-empty", "-m", "own")
-	refused("a repository of its own", "kanban", "lib is a repository of its own", "Remove that .git")
+	refused("a repository of its own", "kanban", recovery...)
 	if err := os.RemoveAll(nested); err != nil {
 		t.Fatal(err)
 	}

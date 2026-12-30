@@ -351,8 +351,12 @@ before deciding.
 
 **Don't run `git init` on the ZCP-side mount**: over SSHFS it creates
 root-owned `.git/objects/`, which the runtime's `git add` cannot write.
-Recovery, which the next redeploy re-initializes:
-`ssh <hostname> "sudo rm -rf /var/www/.git"`.
+Before recovery, back up the full repository, including Git metadata, outside
+the deploy tree. In `/var/www` on `<hostname>`, check for unpushed commits
+(`git log --all --not --remotes`) and stashes (`git stash list`).
+If you cannot verify the backup or inspect the history, stop.
+Restore the runtime user's write access to the affected objects and retry
+without deleting `/var/www/.git`.
 
 ---
 

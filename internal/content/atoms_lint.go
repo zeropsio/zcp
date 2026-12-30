@@ -73,6 +73,11 @@ var AcceptedDeployStrategies = []string{
 
 var atomLintRules = []atomLintRule{
 	{
+		name:     "remove-git-metadata",
+		category: "git-history",
+		pattern:  regexp.MustCompile(`\brm\s+(?:-\S+\s+)*["']?(?:\S+/)?\.git/?(?:[\s"';&|\x60]|$)`),
+	},
+	{
 		name:     "spec-id",
 		category: "spec-id",
 		pattern:  regexp.MustCompile(`\bDM-[0-9]|\bDS-0[1-4]|\bGLC-[1-6]|\bKD-[0-9]{2}|\bTA-[0-9]{2}|\bE[1-8]\b|\bO[1-4]\b|\bF#[1-9]|\bINV-[0-9]+`),

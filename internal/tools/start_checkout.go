@@ -345,7 +345,11 @@ func joinStart(ctx context.Context, stateDir string, httpClient ops.HTTPDoer, rt
 	join := &startJoin{files: files, checkout: checkout, branch: branch}
 	join.head, join.ahead, err = checkout.Save(ctx, "Write "+files.Repository)
 	if nested := (*hq.NestedRepositoryError)(nil); errors.As(err, &nested) {
-		return refuse(platform.ErrInvalidParameter, fmt.Sprintf("In %s, %v, so its files would be left behind.", files.Path, nested), "Remove that .git, then send the same call again.")
+		return refuse(platform.ErrInvalidParameter, fmt.Sprintf("In %s, %v, so its files would be left behind.", files.Path, nested),
+			"Keep the nested repository intact. Check it for local-only commits (git log --all --not --remotes) and stashes (git stash list). "+
+				"If you cannot verify its history or .git points elsewhere, stop. "+
+				"Move the whole repository outside the checkout, including .git. "+
+				"Copy back only the intended files, then send the same call again.")
 	}
 	if err != nil {
 		return refuse(platform.ErrAPIError, fmt.Sprintf("Could not commit %s: %v.", files.Path, err), "Put right what git names, then send the same call again.")
