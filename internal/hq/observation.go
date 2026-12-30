@@ -187,6 +187,10 @@ func (c ObservationClient) Observe(ctx context.Context, in ObservationRequest) (
 	if err != nil {
 		return nil, fmt.Errorf("HQ observation: %w", err)
 	}
+	return c.sendObservation(ctx, in, credential)
+}
+
+func (c ObservationClient) sendObservation(ctx context.Context, in ObservationRequest, credential string) (json.RawMessage, error) {
 	body, err := json.Marshal(in)
 	if err != nil {
 		return nil, errors.New("HQ observation: request could not be encoded")
@@ -209,6 +213,7 @@ func (c ObservationClient) Observe(ctx context.Context, in ObservationRequest) (
 	if err != nil {
 		return nil, errors.New("HQ observation: request could not be created")
 	}
+	setWire(req)
 	req.Header.Set("Authorization", "Observe "+credential)
 	req.Header.Set("X-Api-Key", c.key)
 	req.Header.Set("Content-Type", "application/json")

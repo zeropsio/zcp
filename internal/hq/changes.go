@@ -92,6 +92,7 @@ func (c Client) RepoExists(ctx context.Context, appID, repo string) (bool, error
 	if err != nil {
 		return false, fmt.Errorf("hq git %s: %w", repo, err)
 	}
+	setWire(req)
 	req.Header.Set("Authorization", c.authorization())
 	resp, err := c.call.http.Do(req)
 	if err != nil {

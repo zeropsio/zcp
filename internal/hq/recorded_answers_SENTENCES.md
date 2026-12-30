@@ -6,3 +6,5 @@
 - RA-TAKEN-PARTS — Both Mate reads preserve the taken parts, caller mains, kept versions and repository mains of the same building Preview.
 
 - RA-KEPT — A progress answer distinguishes a complete empty map from missing or invalid IDs. A replay returns the same kept version.
+- RA-WIRE — HQ JSON, attachments and multipart requests say one number on every attempt. Breaks: HQ counts a multipart upload or retry as an older caller.
+- RA-PROBEWIRE — Both direct HQ probes say the number and an outside request receives none. Breaks: HQ misses a probe's number or another origin receives it.

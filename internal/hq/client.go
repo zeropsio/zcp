@@ -17,6 +17,15 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
+// WireNumber is the HQ description this program was built with. HQ gives no right for it.
+const WireNumber = 17
+
+const wireHeader = "X-HQ-Wire"
+
+func setWire(req *http.Request) {
+	req.Header.Set(wireHeader, strconv.Itoa(WireNumber))
+}
+
 // RefusedError is HQ's own no: its HTTP status, the code it answered, and
 // the reason beside it where HQ gives one (a permission's, or a change's own:
 // change_not_open, repo_not_found, ...).
@@ -270,6 +279,7 @@ func (c hqClient) sendOnce(caller context.Context, method, path, authorization, 
 	if err != nil {
 		return 0, 0, fmt.Errorf("hq %s: %w", path, err)
 	}
+	setWire(req)
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}

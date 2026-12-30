@@ -127,6 +127,7 @@ func (c ProjectClient) ProbeRepo(ctx context.Context, remote string) error {
 	if err != nil {
 		return fmt.Errorf("project Git probe: %w", err)
 	}
+	setWire(req)
 	req.Header.Set("Authorization", c.client.authorization())
 	response, err := c.client.call.http.Do(req)
 	if err != nil {
