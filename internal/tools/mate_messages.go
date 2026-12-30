@@ -251,46 +251,8 @@ func mateLabel(projectID, projectName, mateName string) string {
 	return projectID
 }
 
-// away is a Mate whose link to HQ is closed, as the agent is told it: the
-// word Mate's screens say of it, and what a message to it waits for.
-type away struct{ state, until string }
-
-const startedByAPerson = "once a person starts it on its page in Mate, which you tell the person"
-
-// awayMate is away for the status its computer stands at. It is never called
-// asleep, which would promise that a stopped Mate wakes by itself.
-func awayMate(computer *hq.MateComputer) away {
-	//exhaustive:ignore — a word that names no way back takes the last answer.
-	switch platform.ReadServiceStatus(computer.Status()).Stands() {
-	case platform.RunStopped:
-		return away{"stopped", startedByAPerson}
-	case platform.RunStopping:
-		return away{"being stopped", startedByAPerson}
-	case platform.RunStarting:
-		return away{"starting", "once it runs"}
-	case platform.RunChanging:
-		return away{"restarting", "once it runs"}
-	case platform.RunRunning:
-		return away{"running, but out of HQ's reach", "once it is back"}
-	}
-	return away{"not running or out of reach", "once it is back; if it is stopped, a person starts it on its page in Mate"}
-}
-
-// peerState is a peer's state in the words delivery uses, in its order:
-// what keeps a message from it first. A Mate that Zerops says does not run
-// is told so before the update it also needs.
-func peerState(p hq.Peer) string {
-	switch {
-	case !p.Awake && !p.Receives && !stands(p.Computer), p.Awake && !p.Receives:
-		return "needs an update"
-	case !p.Awake:
-		return awayMate(p.Computer).state
-	case !p.SignedIn:
-		return "its owner not signed in"
-	case p.Limit != nil:
-		return "awake, " + limitWords(p.Limit)
-	}
-	return "awake"
+func peerStanding(p hq.Peer) mateStanding {
+	return mateStands(mateStandingInput{MateReceiver: p.MateReceiver, awake: p.Awake, receives: p.Receives, signedIn: p.SignedIn})
 }
 
 // limitWords say a Mate stands at its usage limit and until when, in UTC,
@@ -302,12 +264,6 @@ func limitWords(limit *hq.MateLimit) string {
 	return "at its usage limit until " + limit.ResetsAt.UTC().Format("2006-01-02 15:04") + " UTC"
 }
 
-// stands is whether Zerops says the computer does not run now.
-func stands(computer *hq.MateComputer) bool {
-	word := platform.ReadServiceStatus(computer.Status()).Stands()
-	return word != platform.RunRunning && word != platform.RunNotKnown
-}
-
 // peerLines lists peers one per line, the one whose project is chief (""
 // for none) named as the person's Chief and a colleague's by its owner.
 func peerLines(peers []hq.Peer, chief, owner string) string {
@@ -317,7 +273,7 @@ func peerLines(peers []hq.Peer, chief, owner string) string {
 		if chief != "" && p.ProjectID == chief {
 			label += ", your owner's Chief"
 		}
-		fmt.Fprintf(&b, "\n- %s: %s; projectId %s", label, peerState(p), p.ProjectID)
+		fmt.Fprintf(&b, "\n- %s: %s; projectId %s", label, peerStanding(p).state, p.ProjectID)
 	}
 	return b.String()
 }
@@ -552,14 +508,17 @@ func sentWords(sent hq.SentMessage) string {
 	}
 	to := "Sent to " + mateLabel(sent.To.ProjectID, sent.To.ProjectName, sent.To.MateName) + "."
 	const later = " If its answer leaves work of its own running, a follow-up to the answer can come later, once that work is done."
-	if gone := awayMate(sent.Computer); sent.Delivery == hq.DeliveryOnWake || stands(sent.Computer) {
-		return to + " It is " + gone.state + " now, so it gets the message " + gone.until + ". Its answer comes back here then." + later
+	standing := mateStands(mateStandingInput{
+		MateReceiver: sent.MateReceiver, delivery: sent.Delivery, signedIn: sent.Delivery == hq.DeliveryNow,
+	})
+	if sent.Delivery == hq.DeliveryOnWake || sent.Delivery == hq.DeliveryOnUpdate {
+		return to + " " + standing.advice + later
 	}
-	switch sent.Delivery {
-	case hq.DeliveryOnSignIn:
+	if standing.condition != "" {
+		to += " " + standing.condition
+	}
+	if sent.Delivery == hq.DeliveryOnSignIn {
 		return to + " Its owner is not signed in there. Where its project holds a token for Claude Code it can answer now, else it gets the message once its owner signs in. Its answer comes back here then." + later
-	case hq.DeliveryOnUpdate:
-		return to + " It needs an update, so it gets the message once it updates. Its answer comes back here then." + later
 	}
 	if sent.Limit != nil {
 		return to + " It is " + limitWords(sent.Limit) + ". It gets to the message by itself after that, which you tell the person. Its answer comes back here then." + later

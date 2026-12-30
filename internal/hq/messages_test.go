@@ -2,6 +2,7 @@ package hq
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -75,5 +76,33 @@ func TestClient_SendMessage_HQsCreatedAnswerIsTheSentMessage(t *testing.T) {
 		`{"to":"p-shop","words":"Which port does the API listen on?","attachment":{"title":"the failing request","text":"GET /api 502"}}`}
 	if call != wantCall {
 		t.Errorf("call = %+v, want %+v", call, wantCall)
+	}
+}
+
+// witness: internal/hq/messages.go | container.ID == r.ComputerServiceID → container.ID != r.ComputerServiceID
+func TestMessages_HMMatch_RegisteredServiceDecides(t *testing.T) {
+	t.Parallel()
+	var peer Peer
+	if err := json.Unmarshal([]byte(`{"act":null,"link":"down","computerSeen":"2026-12-30T15:40:02.000Z","computerServiceId":"b","computer":{"id":"p","project":"ACTIVE","containers":[{"id":"a","status":"ACTIVE"},{"id":"b","status":"STOPPED"}]}}`), &peer); err != nil {
+		t.Fatal(err)
+	}
+	if got := peer.ComputerStatus(); got != "STOPPED" || peer.ComputerSeen == nil || peer.Computer.ID != "p" {
+		t.Errorf("matched status %q", got)
+	}
+}
+
+// witness: internal/hq/messages.go | case c.Project != "ACTIVE": → case false:
+func TestMessages_HMLegacy_OldAnswersKeepTheirEvidence(t *testing.T) {
+	t.Parallel()
+	const answer = `{"awake":false,"receives":true,"signedIn":true,"delivery":"on-wake","computer":{"project":"STOPPED","containers":[{"status":"ACTIVE"}]}}`
+	var peer Peer
+	var sent SentMessage
+	for _, out := range []any{&peer, &sent} {
+		if err := json.Unmarshal([]byte(answer), out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if peer.Awake || !peer.Receives || !peer.SignedIn || sent.Delivery != DeliveryOnWake || sent.ComputerStatus() != "STOPPED" || peer.ComputerStatus() != "STOPPED" {
+		t.Errorf("%+v, %+v", peer, sent)
 	}
 }

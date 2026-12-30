@@ -117,7 +117,7 @@ func TestListMates_PersonsChiefAmongThem_IsNamedTheChief(t *testing.T) {
 // HQ's on-sign-in says only that no login of the owner is there; the Mate may
 // still run on its project's token.
 // witness: internal/tools/mate_messages.go | Where its project holds a token for Claude Code it can answer now, else it gets → It gets
-// witness: internal/tools/mate_messages.go | return "its owner not signed in" → return "not signed in"
+// witness: internal/tools/mate_stands.go | "its owner not signed in" → "not signed in"
 func TestSentWords_MMToken_AMateWithoutItsOwnersLoginMayAnswerNow(t *testing.T) {
 	t.Parallel()
 	said := sentWords(hq.SentMessage{To: hq.MessageTo{ProjectID: "p-api", MateName: "Finn"}, Delivery: hq.DeliveryOnSignIn})
@@ -126,78 +126,56 @@ func TestSentWords_MMToken_AMateWithoutItsOwnersLoginMayAnswerNow(t *testing.T) 
 			t.Errorf("sentWords = %q, want it to say %q", said, want)
 		}
 	}
-	if state := peerState(hq.Peer{Receives: true, Awake: true}); state != "its owner not signed in" {
-		t.Errorf("peerState = %q, want its owner's sign-in named", state)
+	if state := peerStanding(hq.Peer{Receives: true, Awake: true}).state; state != "its owner not signed in" {
+		t.Errorf("state = %q, want its owner's sign-in named", state)
 	}
 }
 
-// HQ's awake is only a live link: a Mate somebody stopped has none either, and
-// comes back only when a person starts it.
-// witness: internal/tools/mate_messages.go | "not running or out of reach" → "asleep"
-// witness: internal/tools/mate_messages.go | ; if it is stopped, a person starts it on its page in Mate" → "
-// witness: internal/tools/mate_messages.go | return away{"stopped", startedByAPerson} → return away{"stopped", "once it is back"}
-// witness: internal/hq/messages.go | case c.Project != "ACTIVE": → case false:
+// witness: internal/tools/mate_stands.go | case platform.RunStopped: → case platform.RunGone:
 func TestSentWords_MMAway_AMateWithNoLiveLinkIsNeverSaidToWake(t *testing.T) {
 	t.Parallel()
-	said := sentWords(hq.SentMessage{To: hq.MessageTo{ProjectID: "p-api", MateName: "Finn"}, Delivery: hq.DeliveryOnWake})
-	for _, want := range []string{"not running or out of reach now", "if it is stopped, a person starts it on its page"} {
-		if !strings.Contains(said, want) {
-			t.Errorf("sentWords = %q, want it to say %q", said, want)
-		}
-	}
-	if state := peerState(hq.Peer{Receives: true, SignedIn: true}); state != "not running or out of reach" {
-		t.Errorf("peerState = %q, want it not running or out of reach", state)
-	}
-	// With its computer named, the agent says the word the screens say.
-	at := func(project, container string) *hq.MateComputer {
-		return &hq.MateComputer{Project: project, Containers: []hq.MateContainer{{Status: container}}}
-	}
-	for _, c := range []struct {
-		computer     *hq.MateComputer
-		receives     bool
-		state, until string
+	for _, tc := range []struct {
+		status        string
+		receives      bool
+		state, advice string
 	}{
-		{at("ACTIVE", "STOPPED"), true, "stopped", "once a person starts it"},
-		{at("STOPPED", "ACTIVE"), true, "stopped", "once a person starts it"},
-		{at("ACTIVE", "STOPPED"), false, "stopped", "once a person starts it"},
-		{at("ACTIVE", "STARTING"), true, "starting", "once it runs"},
-		{at("ACTIVE", "ACTIVE"), true, "running, but out of HQ's reach", "once it is back"},
-		{at("ACTIVE", "SCALING"), true, "running, but out of HQ's reach", "once it is back"},
-		{at("ACTIVE", "UPGRADING"), true, "restarting", "once it runs"},
-		{at("ACTIVE", "FAILED"), true, "not running or out of reach", "a person starts it"},
-		{at("ACTIVE", "ACTIVE"), false, "needs an update", "once it updates"},
+		{"STOPPED", true, "stopped", "A person must start it"},
+		{"STOPPED", false, "stopped", "A person must start it"},
+		{"SCALING", true, "not answering, though its computer runs", "HQ holds the message"},
+		{"UPGRADING", true, "not answering", "HQ holds the message"},
+		{"ACTIVE", false, "needs an update", "once it updates"},
 	} {
-		if state := peerState(hq.Peer{Receives: c.receives, SignedIn: true, Computer: c.computer}); state != c.state {
-			t.Errorf("peerState of %+v, receives %v = %q, want %q", *c.computer, c.receives, state, c.state)
-		}
+		receiver := hq.MateReceiver{Computer: &hq.MateComputer{Project: "ACTIVE", Containers: []hq.MateContainer{{Status: tc.status}}}}
 		delivery := hq.DeliveryOnWake
-		if !c.receives {
+		if !tc.receives {
 			delivery = hq.DeliveryOnUpdate
 		}
-		if said := sentWords(hq.SentMessage{Delivery: delivery, Computer: c.computer}); !strings.Contains(said, c.until) {
-			t.Errorf("sentWords of %+v, %s = %q, want it to say %q", *c.computer, delivery, said, c.until)
+		state := peerStanding(hq.Peer{MateReceiver: receiver, Receives: tc.receives}).state
+		note := sentWords(hq.SentMessage{MateReceiver: receiver, Delivery: delivery})
+		if state != tc.state || !strings.Contains(note, tc.advice) {
+			t.Errorf("%s, %s gave %q and %q", tc.status, delivery, state, note)
 		}
 	}
 }
 
 // witness: internal/tools/mate_messages.go | 	if sent.Limit != nil { → 	if false {
-// witness: internal/tools/mate_messages.go | 	case p.Limit != nil: → 	case false:
+// witness: internal/tools/mate_stands.go | 		case in.Limit != nil: → 	case false:
 func TestSentWords_MMLimit_AMateAtItsLimitIsSaidToWaitUntilItResets(t *testing.T) {
 	t.Parallel()
 	resets := time.Date(2026, 3, 4, 16, 20, 0, 0, time.FixedZone("CET", 3600))
 	limit := &hq.MateLimit{ResetsAt: &resets}
 	const until = "at its usage limit until 2026-03-04 15:20 UTC"
-	if said := sentWords(hq.SentMessage{Delivery: hq.DeliveryNow, Limit: limit}); !strings.Contains(said, until) {
+	if said := sentWords(hq.SentMessage{Delivery: hq.DeliveryNow, MateReceiver: hq.MateReceiver{Limit: limit}}); !strings.Contains(said, until) {
 		t.Errorf("sentWords = %q, want it to say %q", said, until)
 	}
 	if said := sentWords(hq.SentMessage{Delivery: hq.DeliveryNow}); strings.Contains(said, "limit") {
 		t.Errorf("sentWords of a Mate at no limit = %q", said)
 	}
-	if said := sentWords(hq.SentMessage{Delivery: hq.DeliveryNow, Limit: &hq.MateLimit{}}); !strings.Contains(said, "when that resets is not known") {
+	if said := sentWords(hq.SentMessage{Delivery: hq.DeliveryNow, MateReceiver: hq.MateReceiver{Limit: &hq.MateLimit{}}}); !strings.Contains(said, "when that resets is not known") {
 		t.Errorf("sentWords of a limit without a reset = %q", said)
 	}
-	if state := peerState(hq.Peer{Awake: true, Receives: true, SignedIn: true, Limit: limit}); state != "awake, "+until {
-		t.Errorf("peerState = %q, want it awake, %s", state, until)
+	if state := peerStanding(hq.Peer{Awake: true, Receives: true, SignedIn: true, MateReceiver: hq.MateReceiver{Limit: limit}}).state; state != "awake, "+until {
+		t.Errorf("state = %q, want it awake, %s", state, until)
 	}
 }
 
@@ -458,5 +436,59 @@ func TestMessageMate_MMUnsure_ALostAnswerIsRepeatedUnderTheMessagesOwnID(t *test
 				}
 			})
 		})
+	}
+}
+
+// witness: internal/tools/mate_stands.go | case "update": → case "updating":
+func TestMateMessages_MMUpdating_UpdateBeatsRunning(t *testing.T) {
+	t.Parallel()
+	line, note := receiverWords(t, `{"act":null,"link":"update","receives":true,"delivery":"on-wake","computer":{"project":"ACTIVE","containers":[{"status":"ACTIVE"}]}}`)
+	if !strings.Contains(line, ": updating;") || !strings.Contains(note, "It is updating.") {
+		t.Errorf("%q, %q", line, note)
+	}
+}
+
+// witness: internal/tools/mate_stands.go | case platform.RunFailed: → case platform.RunEmpty:
+func TestMateMessages_MMFailed_FailedComputerCanBeRestarted(t *testing.T) {
+	t.Parallel()
+	line, note := receiverWords(t, `{"act":null,"link":"update","receives":true,"delivery":"on-wake","computer":{"project":"ACTIVE","containers":[{"status":"CONTAINER_FAILED"}]}}`)
+	if !strings.Contains(line, ": its computer failed;") || !strings.Contains(note, "A person can restart it on its page in Mate.") {
+		t.Errorf("%q, %q", line, note)
+	}
+}
+
+// witness: internal/tools/mate_messages.go | if sent.Delivery == "" { → if sent.ID == "" {
+func TestMateMessages_MMReceipt_HeldReceiptNamesNoReceiver(t *testing.T) {
+	t.Parallel()
+	const receipt = `{"id":"m1","chainId":"c1","hop":1,"to":{"projectId":"p1"}}`
+	var sent hq.SentMessage
+	if err := json.Unmarshal([]byte(receipt), &sent); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(sent)
+	if err != nil || string(raw) != receipt {
+		t.Errorf("receipt %s, %v", raw, err)
+	}
+	if got := sentWords(sent); got != "HQ holds the message, sent before. It no longer lists that Mate as one you can ask, so when the Mate gets to it is not known. If it answers, the answer comes back to this conversation as a new message." {
+		t.Error(got)
+	}
+}
+
+// witness: internal/tools/mate_messages.go | to += " " + standing.condition → to += ""
+func TestMateMessages_MMDelivery_LiveAdviceSurvivesEarlierStop(t *testing.T) {
+	t.Parallel()
+	line, note := receiverWords(t, `{"act":null,"link":"up","receives":true,"signedIn":true,"delivery":"on-wake","computer":{"project":"ACTIVE","containers":[{"status":"STOPPED"}]}}`)
+	if !strings.Contains(line, ": awake;") || !strings.Contains(note, "HQ holds the message until it can receive it.") || strings.Contains(note, "stopped") {
+		t.Errorf("during reconnect: %q, %q", line, note)
+	}
+	for _, tc := range []struct{ details, want string }{
+		{`"delivery":"now"`, "do not wait or poll"},
+		{`"delivery":"now","limit":{}`, "when that resets is not known"},
+		{`"delivery":"on-sign-in"`, "once its owner signs in"},
+	} {
+		line, note := receiverWords(t, `{"act":"restarting","link":"up","awake":true,"receives":true,"computer":{"project":"ACTIVE","containers":[{"status":"STOPPED"}]},`+tc.details+`}`)
+		if !strings.Contains(line, ": restarting;") || !strings.Contains(note, "It is restarting.") || !strings.Contains(note, tc.want) || strings.Contains(note, "HQ holds") {
+			t.Errorf("%q, %q", line, note)
+		}
 	}
 }

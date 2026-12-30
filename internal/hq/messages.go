@@ -28,10 +28,17 @@ type Peer struct {
 	// user id and name ("" when Zerops lists none).
 	OwnerUserID string `json:"ownerUserId"`
 	OwnerName   string `json:"ownerName"`
-	// Computer is a Mate's that is not Awake, nil where HQ gave none.
-	Computer *MateComputer `json:"computer,omitempty"`
-	// Limit is the usage limit an Awake Mate is held at now, nil for none.
-	Limit *MateLimit `json:"limit,omitempty"`
+	MateReceiver
+}
+
+// MateReceiver holds the public facts common to a peer and a detailed send.
+type MateReceiver struct {
+	Act               string        `json:"act,omitempty"`
+	Link              string        `json:"link,omitempty"`
+	Computer          *MateComputer `json:"computer,omitempty"`
+	ComputerSeen      *time.Time    `json:"computerSeen,omitempty"`
+	ComputerServiceID string        `json:"computerServiceId,omitempty"`
+	Limit             *MateLimit    `json:"limit,omitempty"`
 }
 
 // MateLimit is a usage limit of its agent that holds a Mate: what waits for
@@ -44,28 +51,36 @@ type MateLimit struct {
 // MateComputer is what Zerops said of a Mate's computer at HQ's answer: the
 // status of its project and of its containers, in Zerops' words.
 type MateComputer struct {
+	ID         string          `json:"id"`
 	Project    string          `json:"project"`
 	Containers []MateContainer `json:"containers"`
 }
 
 // MateContainer is one container of a Mate.
 type MateContainer struct {
+	ID     string `json:"id"`
 	Status string `json:"status"`
 }
 
-// Status is the one word a Mate's computer stands at, "" when none is known:
-// its project's while that is not ACTIVE, else its container's, as Mate's
-// screens read it.
-func (c *MateComputer) Status() string {
+// ComputerStatus uses the project status until the project is active.
+// With several containers, only a matching service identifies the Mate.
+func (r MateReceiver) ComputerStatus() string {
+	c := r.Computer
 	switch {
 	case c == nil:
 		return ""
 	case c.Project != "ACTIVE":
 		return c.Project
-	case len(c.Containers) == 0:
-		return ""
 	}
-	return c.Containers[0].Status
+	if len(c.Containers) == 1 {
+		return c.Containers[0].Status
+	}
+	for _, container := range c.Containers {
+		if r.ComputerServiceID != "" && container.ID == r.ComputerServiceID {
+			return container.Status
+		}
+	}
+	return ""
 }
 
 // MessageAttachment is an excerpt a message carries beside its words.
@@ -99,8 +114,8 @@ type MessageServing struct {
 // MessageTo names the Mate a message went to.
 type MessageTo struct {
 	ProjectID   string `json:"projectId"`
-	ProjectName string `json:"projectName"`
-	MateName    string `json:"mateName"`
+	ProjectName string `json:"projectName,omitempty"`
+	MateName    string `json:"mateName,omitempty"`
 }
 
 // Deliveries a sent message can expect, as HQ names them.
@@ -119,11 +134,8 @@ type SentMessage struct {
 	ChainID  string    `json:"chainId"`
 	Hop      int       `json:"hop"`
 	To       MessageTo `json:"to"`
-	Delivery string    `json:"delivery"`
-	// Computer is the asked Mate's, as a Peer's.
-	Computer *MateComputer `json:"computer,omitempty"`
-	// Limit is the asked Mate's, as a Peer's.
-	Limit *MateLimit `json:"limit,omitempty"`
+	Delivery string    `json:"delivery,omitempty"`
+	MateReceiver
 }
 
 // Why HQ lists a Mate as unreached.
