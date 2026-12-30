@@ -959,10 +959,18 @@ func (d standupDeps) presentAndRunning(sp *standupPair, src standupSource, live 
 				entry, shape, src.groupRepo, hq.RecipeTierPaths[hq.RecipeTierMate]))
 		return false
 	}
-	if !p.DevPool && !sp.dev.IsLive() {
-		sp.failedHost = p.Dev.Hostname
-		sp.fail(fmt.Sprintf("%s is %s, not running, after %s: a dev half is imported running and empty (startWithoutCode: true) so its repository can be checked out into it", p.Dev.Hostname, sp.dev.Status, d.runtimeWait),
-			fmt.Sprintf("Start it (zerops_manage action=\"start\" serviceHostname=%q) or wait for its import to finish, then call zerops_standup again.", p.Dev.Hostname))
+	for _, half := range halves {
+		host := half.rt.Hostname
+		svc := live[host]
+		if p.DevPool || !half.dev || svc.IsLive() {
+			continue
+		}
+		sp.failedHost = host
+		reason := fmt.Sprintf("%s is %s, not running, after %s", host, svc.Status, d.runtimeWait)
+		if host == p.Dev.Hostname {
+			reason += ": a dev half is imported running and empty (startWithoutCode: true) so its repository can be checked out into it"
+		}
+		sp.fail(reason, fmt.Sprintf("Start it (zerops_manage action=\"start\" serviceHostname=%q) or wait for its import to finish, then call zerops_standup again.", host))
 		return false
 	}
 	return true

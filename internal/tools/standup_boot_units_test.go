@@ -125,6 +125,35 @@ func TestStandupWait_SBNoWait_OnlyForWhatTheImportIsCreating(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/standup.go | if p.DevPool || !half.dev || svc.IsLive() { → if p.DevPool || host != p.Dev.Hostname || svc.IsLive() {
+func TestStandup_SBDevLive_EveryClassicDevServiceMustRun(t *testing.T) {
+	t.Parallel()
+	pair := workflow.MateTierPair{
+		Dev:         workflow.MateTierRuntime{Hostname: "webdev"},
+		DevServices: []workflow.MateTierRuntime{{Hostname: "apidev"}},
+		Stages:      []workflow.MateTierRuntime{{Hostname: "webstage"}},
+	}
+	for _, tc := range []struct {
+		stopped, failedHost string
+	}{
+		{"apidev", "apidev"},
+		{"webdev", "webdev"},
+		{"webstage", ""},
+	} {
+		t.Run(tc.stopped, func(t *testing.T) {
+			t.Parallel()
+			live := bootLive(builtService("webdev"), builtService("apidev"), builtService("webstage"))
+			live[tc.stopped].Status = platform.ReadServiceStatus("STOPPED")
+			sp := &standupPair{pair: pair, dev: live["webdev"]}
+			ok := (standupDeps{}).presentAndRunning(sp, standupSource{}, live)
+			wantReady := tc.failedHost == ""
+			if ok != wantReady || sp.failedHost != tc.failedHost || (sp.failed == "") != wantReady {
+				t.Fatalf("ready = %t, failed host = %q, failure = %q, want failed host %q", ok, sp.failedHost, sp.failed, tc.failedHost)
+			}
+		})
+	}
+}
+
 // NP-MERGED — Once the Draft that added a part merged, the stand-up the
 // recipe repository's merge runs imports the part's stage the project lacks
 // and builds it; while the part rides on its Draft, the stand-up of its plan
