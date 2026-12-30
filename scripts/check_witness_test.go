@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -485,6 +487,63 @@ func TestReplay_WRHung_LoopingMutantNotWitnessedAtItsBound(t *testing.T) {
 				t.Fatalf("want %q replayed with problems %q, got %q, %v", tt.witness, want, problems, err)
 			}
 		})
+	}
+}
+
+// witness: scripts/check-witness.go | for n := range min(max(1, r.wide), len(items)) { → for n := range min(1, len(items)) {
+// witness: scripts/check-witness.go | own := filepath.Join(scratch, fmt.Sprintf("worker-%d", n)) → own := filepath.Join(scratch, fmt.Sprintf("worker-%d", n*0))
+func TestReplay_WRWide_SideBySideEachInItsOwnCopyAnsweredInOrder(t *testing.T) {
+	root := fixtureModule(t)
+	items := make([]replayItem, 0, 8)
+	want := []string{}
+	for i := range 8 {
+		title, text := "TestLabel", "calc/label.txt | zcp → mcp"
+		if i%2 == 1 {
+			title, text = "TestScan", "calc/label.txt | zcp → mcp"
+			want = append(want, fmt.Sprintf("calc/calc_test.go:%d: TestScan witness %q is not witnessed: the mutation does not fail the case (a build error does not count).", i+1, text))
+		}
+		w, _ := parseWitness(text)
+		items = append(items, replayItem{file: "calc/calc_test.go", title: title, text: text, line: i + 1, witness: w})
+	}
+	// Each replay asks for its bound as it starts: the first four wait for each other.
+	var started sync.WaitGroup
+	started.Add(4)
+	var asked atomic.Int32
+	together := make(chan struct{})
+	go func() { started.Wait(); close(together) }()
+	bound := func(time.Duration) time.Duration {
+		if asked.Add(1) <= 4 {
+			started.Done()
+		}
+		select {
+		case <-together:
+		case <-time.After(20 * time.Second):
+			t.Error("want four replays side by side")
+		}
+		return time.Minute
+	}
+	problems, _, err := runner{root: root, env: os.Environ(), bound: bound, wide: 4}.replay(t.Context(), items)
+	if err != nil || !slices.Equal(problems, want) {
+		t.Fatalf("want the four survivors in their order %q, got %q, %v", want, problems, err)
+	}
+}
+
+// witness: scripts/check-witness.go | if err == nil && run.hung && r.wide > 1 { → if false {
+func TestReplay_WRAlone_AHangBesideOthersIsReplayedAlone(t *testing.T) {
+	root := fixtureModule(t)
+	once := filepath.Join(root, "calc/once")
+	t.Cleanup(func() { _ = os.Remove(once) })
+	// The mutant hangs in its first run and answers wrong in its second.
+	text := "calc/calc.go | return n * 2 → if _, err := os.Stat(\"once\"); err != nil { os.WriteFile(\"once\", nil, 0o600); for {} }; return n * 3"
+	w, ok := parseWitness(text)
+	if !ok {
+		t.Fatalf("bad witness %q", text)
+	}
+	three := func(time.Duration) time.Duration { return 3 * time.Second }
+	problems, _, err := runner{root: root, env: os.Environ(), bound: three, wide: 2}.replay(t.Context(),
+		[]replayItem{{file: "calc/calc_test.go", title: "TestDouble", text: text, line: 5, witness: w}})
+	if err != nil || len(problems) != 0 {
+		t.Fatalf("want the second run's red to be the verdict, got %q, %v", problems, err)
 	}
 }
 

@@ -48,9 +48,11 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode"
@@ -750,6 +752,8 @@ type runner struct {
 	// cacheProg is the GOCACHEPROG argv of a mutated run without its own directory (serveCache);
 	// empty, a mutated run builds into the shared cache.
 	cacheProg []string
+	// wide is how many mutated runs go side by side; 0 is one.
+	wide int
 }
 
 // testRun is one `go test -json` run: each test's final action, the output, the run's wall
@@ -836,9 +840,9 @@ func (t testRun) compilerError() string {
 
 var compilerLine = regexp.MustCompile(`(?m)^(?:[^\s:]*/)?([^\s/:]+\.go:\d+:\d+: .*)$`)
 
-// printTail prints a failed replay's last lines at once: the problems follow every tail, where a red gate is read.
-func printTail(where string, run testRun) {
-	fmt.Fprintf(os.Stderr, "check-witness: the run of %s ended:\n%s\n", where, run.tail(15))
+// runTail is a failed replay's last lines, said before the problems, which follow every tail where a red gate is read.
+func runTail(where string, run testRun) string {
+	return fmt.Sprintf("check-witness: the run of %s ended:\n%s\n", where, run.tail(15))
 }
 
 func (t testRun) tail(lines int) string {
@@ -936,53 +940,130 @@ func (r runner) replay(ctx context.Context, items []replayItem) (problems, notes
 			return nil, nil, err
 		}
 	}
-	for _, item := range items {
-		pkg := "./" + path.Dir(item.file)
-		where := fmt.Sprintf("%s:%d: %s witness %q", item.file, item.line, item.title, item.text)
-		switch unmutated[pkg].actions[item.title] {
-		case "pass":
-		case "skip":
-			why := "the case skips"
-			if r.short {
-				why += " under -short"
-			}
-			notes = append(notes, where+" not replayed: "+why+".")
-			continue
-		case "":
-			problems = append(problems, where+": the unmutated run does not run the case"+unmutated[pkg].compilerError()+".")
-			printTail(where, unmutated[pkg])
-			continue
-		default:
-			problems = append(problems, where+": the case fails without the mutation.")
-			continue
+	results, wait := r.replayAll(ctx, scratch, items, unmutated)
+	defer wait()
+	for _, result := range results {
+		got := <-result
+		if got.err != nil {
+			return nil, nil, got.err
 		}
-		bound := r.bound(unmutated[pkg].wall)
-		run, err := r.mutated(ctx, scratch, pkg, item, bound)
-		if err != nil {
-			return nil, nil, err
+		fmt.Fprint(os.Stderr, got.said)
+		if got.problem != "" {
+			problems = append(problems, got.problem)
 		}
-		if run.hung {
-			problems = append(problems, fmt.Sprintf(
-				"%s is not witnessed: the mutation hangs the test binary past %s, which is no assertion.",
-				where, bound.Round(time.Millisecond)))
-			continue
+		if got.note != "" {
+			notes = append(notes, got.note)
 		}
-		if run.failedWithin(item.title) {
-			failure, missed := run.failure(item.title)
-			if missed {
-				problems = append(problems, fmt.Sprintf(
-					"%s is not witnessed: the lab's git recording failed the case before any assertion of it did (%s=live replays it on real git): %s",
-					where, labGitEnv, failure))
-				continue
-			}
-			fmt.Fprintf(os.Stderr, "check-witness: replayed red: %s by %s\n", where, cmp.Or(failure, "no message"))
-			continue
-		}
-		problems = append(problems, fmt.Sprintf(
-			"%s is not witnessed: the mutation does not fail the case (a build error does not count)%s.", where, run.compilerError()))
-		printTail(where, run)
 	}
 	return problems, notes, nil
+}
+
+// replayed is one witness's verdict: its problem, its note or neither, and what it says on stderr.
+type replayed struct {
+	problem, note, said string
+	err                 error
+}
+
+// replayAll replays the items on r.wide workers and answers each item's result in the items' order.
+// A worker keeps its overlay, caches and copy of the tree in a directory of its own (WR-WIDE). wait
+// stops the workers and returns when none runs.
+func (r runner) replayAll(ctx context.Context, scratch string, items []replayItem, unmutated map[string]testRun) (results []chan replayed, wait func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	results = make([]chan replayed, len(items))
+	next := make(chan int, len(items))
+	for i := range items {
+		results[i] = make(chan replayed, 1)
+		next <- i
+	}
+	close(next)
+	var workers sync.WaitGroup
+	// A replay holds it to read; one that runs alone holds it to write.
+	var alone sync.RWMutex
+	for n := range min(max(1, r.wide), len(items)) {
+		own := filepath.Join(scratch, fmt.Sprintf("worker-%d", n))
+		workers.Go(func() {
+			made := os.MkdirAll(own, 0o700)
+			for i := range next {
+				if made != nil {
+					results[i] <- replayed{err: fmt.Errorf("replay scratch: %w", made)}
+					continue
+				}
+				results[i] <- r.replayItem(ctx, own, items[i], unmutated["./"+path.Dir(items[i].file)], &alone)
+			}
+		})
+	}
+	return results, func() { cancel(); workers.Wait() }
+}
+
+// replayItem replays one witness in scratch, which no other replay uses meanwhile.
+func (r runner) replayItem(ctx context.Context, scratch string, item replayItem, unmutated testRun, alone *sync.RWMutex) replayed {
+	where := fmt.Sprintf("%s:%d: %s witness %q", item.file, item.line, item.title, item.text)
+	switch unmutated.actions[item.title] {
+	case "pass":
+	case "skip":
+		why := "the case skips"
+		if r.short {
+			why += " under -short"
+		}
+		return replayed{note: where + " not replayed: " + why + "."}
+	case "":
+		return replayed{
+			problem: where + ": the unmutated run does not run the case" + unmutated.compilerError() + ".",
+			said:    runTail(where, unmutated),
+		}
+	default:
+		return replayed{problem: where + ": the case fails without the mutation."}
+	}
+	pkg, bound := "./"+path.Dir(item.file), r.bound(unmutated.wall)
+	alone.RLock()
+	run, err := r.mutated(ctx, scratch, pkg, item, bound)
+	alone.RUnlock()
+	if err == nil && run.hung && r.wide > 1 {
+		// The bound comes from a run that had the machine to itself.
+		alone.Lock()
+		run, err = r.mutated(ctx, scratch, pkg, item, bound)
+		alone.Unlock()
+	}
+	if err != nil {
+		return replayed{err: err}
+	}
+	if run.hung {
+		return replayed{problem: fmt.Sprintf(
+			"%s is not witnessed: the mutation hangs the test binary past %s, which is no assertion.",
+			where, bound.Round(time.Millisecond))}
+	}
+	if run.failedWithin(item.title) {
+		failure, missed := run.failure(item.title)
+		if missed {
+			return replayed{problem: fmt.Sprintf(
+				"%s is not witnessed: the lab's git recording failed the case before any assertion of it did (%s=live replays it on real git): %s",
+				where, labGitEnv, failure)}
+		}
+		return replayed{said: fmt.Sprintf("check-witness: replayed red: %s by %s\n", where, cmp.Or(failure, "no message"))}
+	}
+	return replayed{
+		problem: fmt.Sprintf(
+			"%s is not witnessed: the mutation does not fail the case (a build error does not count)%s.", where, run.compilerError()),
+		said: runTail(where, run),
+	}
+}
+
+// freeCores is how many replays run at once: the processors the machine's load of the last minute
+// leaves free, at least one; all of them where the load cannot be read.
+func freeCores(ctx context.Context) int {
+	out, err := os.ReadFile("/proc/loadavg")
+	if err != nil {
+		out, err = exec.CommandContext(ctx, "sysctl", "-n", "vm.loadavg").Output()
+	}
+	fields := strings.Fields(strings.Trim(string(out), "{} \n"))
+	if err != nil || len(fields) == 0 {
+		return runtime.NumCPU()
+	}
+	load, err := strconv.ParseFloat(fields[0], 64)
+	if err != nil {
+		return runtime.NumCPU()
+	}
+	return max(1, runtime.NumCPU()-int(load+0.5))
 }
 
 func (r runner) mutated(ctx context.Context, scratch, pkg string, item replayItem, bound time.Duration) (testRun, error) {
@@ -1113,8 +1194,8 @@ func otherCasesCut(dir, top string) (map[string][]byte, error) {
 	return sources, nil
 }
 
-// tree is the replay's copy of the working tree, made at the first owner
-// rewritten on disk and reused by every later one: a replay never writes the
+// tree is a worker's copy of the working tree, made at its first owner
+// rewritten on disk and reused by its later ones: a replay never writes the
 // checkout, so an edit saved while it runs is never lost (WR-COPY). The copy
 // takes every file but the repository's own .git, which it points at for the
 // scans that ask git which files are tracked, and links each node_modules,
@@ -1587,6 +1668,8 @@ func (g repo) replay(ctx context.Context, items []replayItem, short bool) (probl
 	if len(items) == 0 {
 		return nil, nil, nil
 	}
+	// Read before the replay's own runs load the machine.
+	wide := freeCores(ctx)
 	local, err := g.git(ctx, "rev-parse", "--local-env-vars")
 	if err != nil {
 		return nil, nil, err
@@ -1604,7 +1687,7 @@ func (g repo) replay(ctx context.Context, items []replayItem, short bool) (probl
 	if err != nil {
 		return nil, nil, err
 	}
-	return runner{root: g.root, env: env, short: short, cacheProg: cacheProg, bound: hungBound}.replay(ctx, items)
+	return runner{root: g.root, env: env, short: short, cacheProg: cacheProg, bound: hungBound, wide: wide}.replay(ctx, items)
 }
 
 // replayFiles replays the witness comments at the given lines of each named test file, or all of them
