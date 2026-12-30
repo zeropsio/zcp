@@ -780,6 +780,49 @@ func (c *lostPutUp) starts() {
 	c.WithProjectProcesses([]platform.Process{put}).WithProcess(&put)
 }
 
+// witness: internal/tools/deploy_rollback.go | if !retained { → if !retained && ws != nil {
+func TestDeployEnds_DEPutUnsaved_ALostRollbackNamesTheRequestedVersion(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		scope []string
+	}{
+		{name: "no session"},
+		{name: "target outside the session", scope: []string{"other"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			stateDir := t.TempDir()
+			neverDeployed(t, stateDir, "appstage")
+			if tc.scope != nil {
+				ws := workflow.NewWorkSession("proj-1", string(workflow.EnvContainer), "back", tc.scope)
+				if err := workflow.SaveWorkSession(stateDir, ws); err != nil {
+					t.Fatal(err)
+				}
+			}
+			client := &lostPutUp{Mock: platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-stage", ProjectID: "proj-1", Name: "appstage"}}).
+				WithServiceAppVersions("svc-stage", []platform.AppVersionEvent{
+					{ID: "av-new", ServiceStackID: "svc-stage", Status: platform.AppVersionStatusActive.Status(), Sequence: 2},
+					{ID: "av-old", ServiceStackID: "svc-stage", Status: platform.BuildStatusBackup.Status(), Sequence: 1},
+				})}
+			d := KeptCallDeps{Client: client, ProjectID: "proj-1", StateDir: stateDir}
+			answer := getTextContent(t, runAppVersion(t.Context(), d, "appstage", "prod", "av-old", "ssh"))
+			var got struct {
+				End      struct{ Word, Version, Next string }
+				Recovery RecoveryHint
+			}
+			if err := json.Unmarshal([]byte(answer), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.End.Word != "not-known" || got.End.Version != "av-old" || !strings.Contains(got.End.Next, "av-old") ||
+				!strings.Contains(got.End.Next, "zerops_events") || strings.Contains(got.End.Next, "record-deploy") ||
+				got.Recovery.Tool != "zerops_events" || got.Recovery.Args["serviceHostname"] != "appstage" {
+				t.Errorf("want recovery to check av-old on appstage, got %s", answer)
+			}
+		})
+	}
+}
+
 // witness: internal/ops/deploy_rollback.go | if platform.IsUncertain(err) { → if false {
 // witness: internal/tools/deploy_rollback.go | if steps.Put != nil && platform.IsUncertain(err) { → if false {
 // witness: internal/tools/workflow_record_deploy.go | if unanswered && by == nil { → if false {

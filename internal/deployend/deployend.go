@@ -225,9 +225,14 @@ func (e End) Says() string {
 // Line is the one sentence about the deploy.
 func (e End) Line() string { return e.service + ": " + e.Says() }
 
+func (e End) InspectVersion() End {
+	e.fix = fmt.Sprintf("Call zerops_events serviceHostname=%q. Check whether version %q is active in appVersions before deploying %s again.", e.service, e.version, e.service)
+	return e
+}
+
 // Next is what comes next, in one sentence of advice.
 func (e End) Next() string {
-	if e.word == failedByChange && e.fix != "" || e.word == failedUnclear && e.version == "" && e.fix != "" {
+	if e.fix != "" && (e.word == notKnown || e.word == failedByChange || e.word == failedUnclear && e.version == "") {
 		return e.fix
 	}
 	return strings.ReplaceAll(table[e.word].next, "{service}", e.service)
@@ -261,6 +266,9 @@ func Tally(ends []End) string {
 
 // Call is the tool call that brings the end of an open deploy, "" for any other.
 func (e End) Call() (tool string, args map[string]string) {
+	if e.word == notKnown && e.fix != "" {
+		return "zerops_events", map[string]string{"serviceHostname": e.service}
+	}
 	if call := table[e.word].call; call != nil {
 		return call(e.service)
 	}

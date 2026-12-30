@@ -68,7 +68,16 @@ func runAppVersion(ctx context.Context, d KeptCallDeps, target, setup, appVersio
 	if steps.Put != nil && platform.IsUncertain(err) {
 		// The version may still go up, so its end is open until it is read.
 		steps.Attempt.End = deployend.Unseen(target, &platform.AppVersionEvent{ID: steps.Put.Result.AppVersionID}, err.Error(), time.Now())
-		_ = workflow.RecordDeployAttempt(d.StateDir, target, steps.Attempt)
+		saveErr := workflow.RecordDeployAttempt(d.StateDir, target, steps.Attempt)
+		ws, readErr := workflow.CurrentWorkSession(d.StateDir)
+		open, ok := workflow.OpenDeploy(ws, target)
+		retained := saveErr == nil && readErr == nil && ok && open.Strategy == steps.Attempt.Strategy &&
+			open.AttemptedAt == steps.Attempt.AttemptedAt && open.End.Version() == steps.Attempt.End.Version()
+		if !retained {
+			end := steps.Attempt.End.InspectVersion()
+			tool, args := end.Call()
+			return convertError(err, WithEnd(end), WithRecovery(&RecoveryHint{Tool: tool, Action: "fetch", Args: args}))
+		}
 		return convertError(err, WithEnd(steps.Attempt.End), WithRecoveryStatus())
 	}
 	if err != nil {
