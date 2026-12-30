@@ -2,7 +2,10 @@ package tools
 
 import (
 	"encoding/json"
+	"errors"
 	"maps"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -262,6 +265,64 @@ func TestMateRuns_PSRuns_ASleepingPoolsLeasesRunAsleep(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Errorf("%s: runs = %s\nwant %s", tc.name, raw, tc.want)
+		}
+	}
+}
+
+// witness: internal/tools/preview_sleep.go | facts.changes = nil → facts.building = nil
+func TestPoolSweep_PSIndependent_OnlyTheMissingEvidenceHoldsSleep(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	at := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	rt := linkedTestRuntime(t, "")
+	if err := os.WriteFile(rt.HQ.StatePath, []byte(`{"wake":[],"turn":{"running":false,"at":"2026-12-10T10:00:00Z"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	named := hqIdentity(rt).State.Named()
+	services := []platform.ServiceStack{runsTestService("apic15", 3000, "v1")}
+	for _, repo := range []string{"api", "mail"} {
+		pair := runsTestPair(repo, repo+"pool", repo+"stage")
+		pair.DevPool.ServiceID = pair.Hostname + "-id"
+		if err := workflow.WriteServiceMeta(dir, pair); err != nil {
+			t.Fatal(err)
+		}
+		services = append(services, runsTestService(pair.Hostname, 3000, "v1"))
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "pools"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("mailpool.used", filepath.Join(dir, "pools", "mailpool.used")); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, failed string
+		judge        bool
+	}{
+		{"HQ unavailable", "", true},
+		{"preview identification", "GetServiceEnv", true},
+		{"services", "ListServicesDirect", false},
+		{"processes", "GetProjectProcessesDirect", false},
+		{"access log", "logs", false},
+	} {
+		client := platform.NewMock().WithServices(services).WithProject(&platform.Project{SubdomainHost: runsTestSubdomainHost}).
+			WithServiceEnv("apic15-id", []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: runsTestMark("apistage", topology.PreviewChanged).Encode()}}).
+			WithLogAccess(&platform.LogAccess{})
+		logs := platform.NewMockLogFetcher()
+		if tc.failed == "logs" {
+			logs.WithError(errors.New("log unavailable"))
+		} else if tc.failed != "" {
+			client.WithError(tc.failed, errors.New("unavailable"))
+		}
+		facts, lines, ok := readSweep(t.Context(), devGitDeps{stateDir: dir, rt: rt, client: client, logFetcher: logs}, at, named)
+		if ok != tc.judge || len(lines) == 0 {
+			t.Errorf("%s gave a sweep decision %t and %d reports", tc.name, ok, len(lines))
+			continue
+		}
+		if ok {
+			stop, pools := sweepDecide(at, facts)
+			if len(stop) != 0 || len(pools) != 2 || pools[0].pool != "apipool" || pools[0].held != poolSleeps || pools[1].held != poolUnreadMark {
+				t.Errorf("%s stops previews %v with pool verdicts %v, want only apipool asleep", tc.name, stop, pools)
+			}
 		}
 	}
 }

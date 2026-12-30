@@ -19,3 +19,4 @@
 - MC-PARKED — Opening a parked Draft wakes its container as `zerops_lease action=unpark` does and goes on to its preview server's address; a wake that fails answers failed with its reason. Breaks: a person opening a Draft whose container was parked gets a refusal they cannot act on, or a failed wake says nothing of why.
 - MC-ENDED — Opening a lease whose recorded identity no longer matches the Draft reports that the Draft ended.
 - MC-BRANCH — Opening a classic dev half refuses a Draft whose branch is no longer checked out there.
+- MC-RENEW — If a watch fails to open or ends, the observer retries and publishes server changes missed during the gap. Breaks: a server stays visible after it stops, or a new one never appears.

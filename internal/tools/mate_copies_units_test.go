@@ -1158,3 +1158,74 @@ func TestMateCopies_MCUnsupervisedStop_ItsStopShowsWithinFiveMinutes(t *testing.
 		}
 	})
 }
+
+// witness: internal/tools/mate_copies.go | if delivered { → if delivered && delay < time.Minute {
+func TestMateCopies_MCRenew_AfterWatchLossTheNextServerChangeAppears(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		dir, path, client := unsupervisedApp(t)
+		if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{Hostname: "appdev", Stages: []topology.StageRef{{Hostname: "appstage"}}}); err != nil {
+			t.Fatal(err)
+		}
+		container := &devservertest.Container{Foreign: map[int]int{3000: 200}}
+		deps := func(context.Context) (devGitDeps, bool) {
+			// A report must be newer than the mark that made the copy unknown.
+			time.Sleep(time.Millisecond)
+			return devGitDeps{client: client, ssh: container, rt: runtime.Info{ProjectID: "proj-1"}}, true
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var changed chan struct{}
+		var attempts int
+		ended := make(chan string, 12)
+		go keepCopyWatch(ctx, func(reason string) { ended <- reason }, func() (bool, string) {
+			attempts++
+			if attempts <= 8 {
+				return false, "cannot open watch"
+			}
+			changed = make(chan struct{}, 1)
+			return observeMateCopies(ctx, dir, path, func(message string) { t.Log(message) }, deps, &fsnotify.Watcher{}, changed)
+		})
+		synctest.Wait()
+		for i, seconds := range []int{1, 2, 4, 8, 16, 32, 60, 60} {
+			time.Sleep(time.Duration(seconds)*time.Second - time.Nanosecond)
+			synctest.Wait()
+			if attempts != i+1 {
+				t.Fatalf("before retry %d got %d attempts", i+1, attempts)
+			}
+			time.Sleep(time.Nanosecond)
+			synctest.Wait()
+		}
+		time.Sleep(time.Millisecond)
+		synctest.Wait()
+		if changed == nil || appdevRun(t, path).State != mate.RunRunning {
+			t.Fatal("the first watch did not publish the running server")
+		}
+		changed <- struct{}{}
+		time.Sleep(10 * time.Millisecond)
+		synctest.Wait()
+		close(changed)
+		synctest.Wait()
+		container.Stop()
+		time.Sleep(time.Second + time.Millisecond)
+		synctest.Wait()
+		if run := appdevRun(t, path); run.State != mate.RunUnknown || run.Address != "" {
+			t.Fatalf("one second after watch loss the stopped server still reads %s at %q", run.State, run.Address)
+		}
+		container.Foreign = map[int]int{3000: 200}
+		time.Sleep(10*time.Second + time.Millisecond)
+		synctest.Wait()
+		if appdevRun(t, path).State != mate.RunRunning {
+			t.Fatal("the renewed observer missed the server start")
+		}
+		close(changed)
+		time.Sleep(10 * time.Millisecond)
+		synctest.Wait()
+		cancel()
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if ends := len(ended); attempts != 10 || ends != 10 {
+			t.Errorf("got %d attempts and %d reports, want ten of each", attempts, ends)
+		}
+	})
+}

@@ -354,6 +354,10 @@ func ReadStatus(path string) (Status, error) {
 	if err != nil {
 		return Status{}, fmt.Errorf("read %s: %w", path, err)
 	}
+	return parseStatus(path, raw)
+}
+
+func parseStatus(path string, raw []byte) (Status, error) {
 	var s Status
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return Status{}, fmt.Errorf("parse %s: %w", path, err)
@@ -385,7 +389,11 @@ func UpdateStatusChecked(path string, change func(*Status) error) error {
 	}
 	defer unlock()
 
-	current, _ := ReadStatus(path)
+	raw, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read status file %s: %w", path, err)
+	}
+	current, _ := parseStatus(path, raw)
 	err = change(&current)
 	if errors.Is(err, errStatusUnchanged) {
 		return nil

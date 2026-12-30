@@ -338,3 +338,21 @@ func TestStatus_MSRunValue_UnrelatedWritesPreserveTheRuns(t *testing.T) {
 		})
 	}
 }
+
+// witness: internal/mate/status.go | if err != nil && !errors.Is(err, os.ErrNotExist) { → if errors.Is(err, os.ErrPermission) {
+func TestStatus_MSReadFail_AFailedReadPreservesThePreviousStatus(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "status.json")
+	if err := os.Symlink(path, path); err != nil {
+		t.Fatal(err)
+	}
+	changed := false
+	err := mate.UpdateStatusChecked(path, func(*mate.Status) error {
+		changed = true
+		return nil
+	})
+	if target, readErr := os.Readlink(path); err == nil || changed || readErr != nil || target != path {
+		t.Fatalf("unreadable status update returned %v, change ran %t, link read returned %v", err, changed, readErr)
+	}
+}

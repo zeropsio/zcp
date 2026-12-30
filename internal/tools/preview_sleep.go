@@ -130,6 +130,7 @@ const (
 	// not judge it.
 	poolNoPart
 	poolMissingID
+	poolUnreadMark
 )
 
 // useFact names the fact a unit's latest use is.
@@ -229,6 +230,8 @@ func (v poolVerdict) line() string {
 		return fmt.Sprintf("pool %s stays up: a Zerops process runs on it", v.pool)
 	case poolNoTurn:
 		return fmt.Sprintf("pool %s stays up: the Mate's state file carries no turn, and without one no pool sleeps", v.pool)
+	case poolUnreadMark:
+		return fmt.Sprintf("pool %s stays up because the sweep could not read its use mark", v.pool)
 	case poolMissingID:
 		return fmt.Sprintf("the sweep skips service %s because the pair records no pool ID", v.pool)
 	case poolNoPart:
@@ -363,12 +366,7 @@ func allDigits(s string) bool {
 	return s != "" && !strings.ContainsFunc(s, func(r rune) bool { return r < '0' || r > '9' })
 }
 
-// sleepSweep looks at the time at: it reads what sweepDecide judges
-// (readSweep), stops in parallel every running preview service of each
-// change it stops, puts to sleep each dev pool it sleeps, and then writes
-// what runs (published). It answers what it could not do and one line per
-// running dev pool: that it sleeps, or why it stays up or is not judged. A
-// read that fails stops nothing, which its line says.
+// sleepSweep reports each running pool's verdict and publishes runs after a stop.
 func sleepSweep(ctx context.Context, d devGitDeps, at time.Time, named hq.MateStateNamed, published func()) []string {
 	facts, lines, ok := readSweep(ctx, d, at, named)
 	if !ok {
@@ -421,12 +419,7 @@ func sleepSweep(ctx context.Context, d devGitDeps, at time.Time, named hq.MateSt
 // HQ nothing.
 func sweepAsksBuilds(f sweepFacts) bool { return f.wake && len(f.changes) > 0 }
 
-// readSweep reads what a sweep at the time at decides on: the state file's
-// `wake` and `turn` (named), each running change's running preview
-// services, the changes a build holds (asked of HQ only when one may stop), the project's processes, the
-// balancer's access log since an hour before at, and each running dev pool
-// of the Mate's parts with its use mark. ok is false when a read the previews need failed; pools
-// whose pairs or marks it could not read are left out.
+// Only a failed read that both previews and pools need stops the whole sweep.
 func readSweep(ctx context.Context, d devGitDeps, at time.Time, named hq.MateStateNamed) (facts sweepFacts, lines []string, ok bool) {
 	facts = sweepFacts{wake: named.CarriesWake(), changes: map[previewChange][]platform.ServiceStack{}, building: map[previewChange]bool{}}
 	facts.turn, facts.turns = named.Turn()
@@ -436,7 +429,7 @@ func readSweep(ctx context.Context, d devGitDeps, at time.Time, named hq.MateSta
 	}
 	previews, err := ops.ReadPreviewServices(ctx, d.client, services)
 	if err != nil {
-		return facts, []string{fmt.Sprintf("could not read which services are previews: %v", err)}, false
+		lines = append(lines, fmt.Sprintf("previews stay up because the sweep could not identify them: %v", err))
 	}
 	for _, preview := range previews {
 		if preview.Service.IsLive() {
@@ -446,12 +439,10 @@ func readSweep(ctx context.Context, d devGitDeps, at time.Time, named hq.MateSta
 	}
 	if sweepAsksBuilds(facts) {
 		state := hqIdentity(d.rt).ReadMate(hq.MatePartPreviewBuilds)
-		if err := state.Err(); err != nil {
-			return facts, []string{fmt.Sprintf("could not read the Mate's state: %v", err)}, false
-		}
 		builds, err := state.PreviewBuilds()
 		if err != nil {
-			return facts, []string{fmt.Sprintf("could not read the Mate's Preview builds: %v", err)}, false
+			facts.changes = nil
+			lines = append(lines, fmt.Sprintf("previews stay up because the sweep could not read their builds from HQ: %v", err))
 		}
 		for _, build := range builds {
 			if build.State == hq.PreviewBuildQueued || build.State == hq.PreviewBuildBuilding {
@@ -529,7 +520,8 @@ func readSweepPools(d devGitDeps, services []platform.ServiceStack) (running map
 		}
 		at, _, err := ops.PoolUsedAt(d.stateDir, part.pool)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("read pool %s's use mark: %w", part.pool, err)
+			strays[part.pool] = poolUnreadMark
+			continue
 		}
 		running[part.pool] = services[i]
 		used[part.pool] = at

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -257,29 +258,57 @@ func KeepMateCopies(ctx context.Context, env func() func(string) string, statusP
 	if !rt.InContainer || !rt.MateEnabled {
 		return
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	stateDir := runtime.ContainerStateDir
 	servicesDir := filepath.Join(stateDir, "services")
-	if err := os.MkdirAll(servicesDir, 0o755); err != nil {
-		log("copy observer cannot open service metadata")
-		return
+	deps := liveDevGitDeps(env, log)
+	keepCopyWatch(ctx, log, func() (bool, string) {
+		if err := os.MkdirAll(servicesDir, 0o755); err != nil {
+			return false, "copy observer cannot open service metadata"
+		}
+		watcher, err := fsnotify.NewWatcher()
+		if err != nil {
+			return false, "copy observer cannot watch service metadata"
+		}
+		defer watcher.Close()
+		if err := watcher.Add(servicesDir); err != nil {
+			return false, "copy observer cannot watch service metadata"
+		}
+		round, cancel := context.WithCancel(ctx)
+		defer cancel()
+		changed, err := hq.WatchReplacedFile(round, statusPath)
+		if err != nil {
+			return false, "copy observer cannot watch Mate status"
+		}
+		defer func() {
+			cancel()
+			for range changed {
+			}
+		}()
+		return observeMateCopies(round, stateDir, statusPath, log, deps, watcher, changed)
+	})
+}
+
+func keepCopyWatch(ctx context.Context, log func(string), watch func() (bool, string)) {
+	delay := time.Second
+	for ctx.Err() == nil {
+		delivered, reason := watch()
+		if ctx.Err() != nil {
+			return
+		}
+		log(reason)
+		if delivered {
+			delay = time.Second
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+			delay = min(2*delay, time.Minute)
+		}
 	}
-	watcher, err := fsnotify.NewWatcher()
-	if err != nil {
-		log("copy observer cannot watch service metadata")
-		return
-	}
-	defer watcher.Close()
-	if err := watcher.Add(servicesDir); err != nil {
-		log("copy observer cannot watch service metadata")
-		return
-	}
-	changed, err := hq.WatchReplacedFile(ctx, statusPath)
-	if err != nil {
-		log("copy observer cannot watch Mate status")
-		return
-	}
+}
+
+func observeMateCopies(ctx context.Context, stateDir, statusPath string, log func(string), deps func(context.Context) (devGitDeps, bool), watcher *fsnotify.Watcher, changed <-chan struct{}) (bool, string) {
 	bootAt := time.Now().UTC()
 	if err := ops.MarkMateCopiesUnknown(statusPath, bootAt); err != nil {
 		log("copy observer cannot mark its lost links")
@@ -291,14 +320,16 @@ func KeepMateCopies(ctx context.Context, env func() func(string) string, statusP
 		log("copy observer cannot publish development services")
 	}
 	o := &mateCopyObserver{stateDir: stateDir, statusPath: statusPath, log: log,
-		deps: liveDevGitDeps(env, log), ssh: platform.NewSystemSSHDeployer(),
+		deps: deps, ssh: platform.NewSystemSSHDeployer(),
 		done: make(chan mateCopyWaited, 64), scanDone: make(chan struct{}, 1), runs: make(chan struct{}, 1),
 		active: map[mateCopyWaitKey]mateCopyActive{}, seen: map[mateCopyWaitKey]string{},
 		checkoutRead: map[mateCopyWaitKey]bool{}}
-	go o.keepMateDevRuns(ctx)
-	// Every held copy is unknown now: observe reads each (readUnknown).
+	ctx, cancel := context.WithCancel(ctx)
+	defer o.workers.Wait()
+	defer cancel()
+	o.workers.Go(func() { o.keepMateDevRuns(ctx) })
 	o.observe(ctx)
-	o.run(ctx, watcher, changed)
+	return o.run(ctx, watcher, changed)
 }
 
 // keepMateDevRuns composes the dev portion of the runs value again at each
@@ -338,6 +369,7 @@ type mateCopyActive struct {
 
 // Only run's goroutine changes active and the scan flags.
 type mateCopyObserver struct {
+	workers              sync.WaitGroup
 	stateDir, statusPath string
 	log                  func(string)
 	deps                 func(context.Context) (devGitDeps, bool)
@@ -353,7 +385,7 @@ type mateCopyObserver struct {
 	scanning, scanAgain bool
 }
 
-func (o *mateCopyObserver) run(ctx context.Context, watcher *fsnotify.Watcher, changed <-chan struct{}) {
+func (o *mateCopyObserver) run(ctx context.Context, watcher *fsnotify.Watcher, changed <-chan struct{}) (delivered bool, reason string) {
 	defer func() {
 		for _, active := range o.active {
 			active.cancel()
@@ -362,24 +394,24 @@ func (o *mateCopyObserver) run(ctx context.Context, watcher *fsnotify.Watcher, c
 	for {
 		select {
 		case <-ctx.Done():
-			return
+			return delivered, ""
 		case _, ok := <-changed:
 			if !ok {
-				o.log("copy observer lost its status watch")
-				return
+				return delivered, "copy observer lost its status watch"
 			}
+			delivered = true
 			o.observe(ctx)
 		case event, ok := <-watcher.Events:
-			if !ok {
-				return
+			if !ok || (event.Name == filepath.Join(o.stateDir, "services") && event.Op&(fsnotify.Remove|fsnotify.Rename) != 0) {
+				return delivered, "copy observer lost its service metadata watch"
 			}
+			delivered = true
 			if filepath.Ext(event.Name) == ".json" && event.Op&(fsnotify.Create|fsnotify.Rename|fsnotify.Remove|fsnotify.Write) != 0 {
 				o.refresh(ctx)
 			}
 		case _, ok := <-watcher.Errors:
 			if !ok {
-				o.log("copy observer lost its service metadata watch")
-				return
+				return delivered, "copy observer lost its service metadata watch"
 			}
 			o.log("copy observer service metadata watch lost events")
 			o.refresh(ctx)
@@ -424,13 +456,13 @@ func (o *mateCopyObserver) scan(ctx context.Context) {
 	}
 	o.scanning = true
 	d, _ := o.deps(ctx)
-	go func() {
+	o.workers.Go(func() {
 		lookMateDevServices(ctx, o.stateDir, o.statusPath, o.ssh, d.client, d.rt.ProjectID, o.log)
 		select {
 		case o.scanDone <- struct{}{}:
 		case <-ctx.Done():
 		}
-	}()
+	})
 }
 
 // readUnknown reads an unknown copy until observe sees it leave unknown and
@@ -610,11 +642,11 @@ func (o *mateCopyObserver) readCheckouts(ctx context.Context, leases []mate.Leas
 			continue
 		}
 		o.checkoutRead[key] = true
-		go func() {
+		o.workers.Go(func() {
 			if _, _, err := ops.ObserveMateLeaseCheckout(ctx, o.ssh, o.stateDir, o.statusPath, lease.Alias); err != nil {
 				o.log("copy observer cannot read lease checkout")
 			}
-		}()
+		})
 	}
 	for key := range o.checkoutRead {
 		if !held[key] {
@@ -626,21 +658,21 @@ func (o *mateCopyObserver) readCheckouts(ctx context.Context, leases []mate.Leas
 func (o *mateCopyObserver) startRead(ctx context.Context, key mateCopyWaitKey, target ops.MateCopyTarget, from int) {
 	readCtx, cancel := context.WithCancel(ctx)
 	o.active[key] = mateCopyActive{at: target.StateAt, read: true, cancel: cancel}
-	go func() {
+	o.workers.Go(func() {
 		defer cancel()
 		o.readUnknown(readCtx, target, from)
 		select {
 		case o.done <- mateCopyWaited{key: key}:
 		case <-ctx.Done():
 		}
-	}()
+	})
 }
 
 func (o *mateCopyObserver) startWait(ctx context.Context, key mateCopyWaitKey, target ops.MateCopyTarget, d devGitDeps) {
 	waitCtx, cancel := context.WithCancel(ctx)
 	o.active[key] = mateCopyActive{at: target.StateAt, cancel: cancel}
 	o.seen[key] = target.StateAt
-	go func() {
+	o.workers.Go(func() {
 		defer cancel()
 		ld := LeaseDepsFor(d.client, d.rt.ProjectID, o.stateDir, d.swarm, nil, d.ssh, d.rt)
 		root := supervisorRoot(o.stateDir, target.Hostname)
@@ -657,7 +689,7 @@ func (o *mateCopyObserver) startWait(ctx context.Context, key mateCopyWaitKey, t
 		case o.done <- result:
 		case <-ctx.Done():
 		}
-	}()
+	})
 }
 
 // reconcileMateDevServices replaces the set without losing observations of

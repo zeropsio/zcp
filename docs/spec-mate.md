@@ -120,8 +120,9 @@ the mate server's reducer.
 
 The file named by `ZCP_STATUS_FILE` carries a `copies` section independent of tool results. zcp
 replaces the whole file under its lock, preserving other sections; replacement is the event to the
-Mate. The section contains `leases` and `devServices`: null means unread and an empty array means
-read and none. A lease entry carries `alias`, `pool`, `containerHostname`, `branch`, `repo` and
+Mate. Only an absent file or one that fails to parse starts empty. If a read fails for any
+other reason, zcp leaves the file in place. The section contains `leases` and `devServices`.
+Null means unread and an empty array means read and none. A lease entry carries `alias`, `pool`, `containerHostname`, `branch`, `repo` and
 `acquiredAt` from the lease record, and `caller: true` on a copy zcp holds for a Draft's caller
 (`docs/spec-workflows.md` §8 DP-44), which a reader that does not know it passes by. A classic dev-half entry carries `hostname`, its checked-out
 `branch` and `branchReadAt` when read. Lease credentials never enter the file.
@@ -155,11 +156,11 @@ listeners, one `running` entry per such port named after the service (`<hostname
 several) with the port's address, and `[]` when none listens. A look whose platform read fails is a
 lost link and stores no servers. It holds no wait: zcp looks at it again five minutes after a look
 found it running, so its app's stop shows within about five minutes, and reads it `unknown` as below;
-`zerops_dev_server` still answers it `no_supervisor`. On zcp's own
-boot every
-held copy first becomes `unknown`, then the supervisor's snapshot reports its state. zcp reads a
-held copy that is `unknown` until a read answers: at once, then after 10 s, 30 s and 90 s, then
-every five minutes, also after a read that failed. `gone` is terminal: release or replacement removes the entry, with no stored
+`zerops_dev_server` still answers it `no_supervisor`. If a status or service metadata watch fails
+to open or ends, zcp retries after one second and doubles the delay up to one minute. A watch that delivered an event
+resets the delay. At boot and after reopening the watches, zcp marks held copies `unknown`
+and reads their state again. zcp reads a held copy that is `unknown` at once,
+then after 10 s, 30 s and 90 s, then every five minutes until a read answers. `gone` is terminal: release or replacement removes the entry, with no stored
 tombstone. The lease owner records, parks, wakes and releases the lease; the supervisor reports
 starts, listening, stops and exits. An identity-checked park is authoritative even from `starting`
 or `unknown`, and release is authoritative from every state. A report, including `zcp preview`,
@@ -3432,8 +3433,9 @@ wakes nothing.
   lines, its oldest line, before which any host may have been requested. It is *held* while a build
   of the change is queued or building (HQ's `previewBuilds`), a build's run holds its previews
   (§2.8a.6) or a Zerops process runs on any of its preview services. The sweep stops, in parallel, every running preview service of each change not
-  held and quiet since an hour or more before the sweep, and writes what runs. A sweep whose HQ,
-  process or log read fails stops nothing. (Read live: `from` is honoured and `since`
+  held and quiet since an hour or more before the sweep, and writes what runs. If zcp cannot identify previews
+  or read their builds from HQ, all previews stay up. Pools still get their own verdicts.
+  If the project service, process or access log read fails, everything stays up. (Read live: `from` is honoured and `since`
   ignored; lines arrive within seconds; a request to a stopped service is logged with its host and
   502; the project's process list, `GET /project/{id}/process`, names
   finished processes too, newest first, each with its `finished` time; a line carries the status
@@ -3606,9 +3608,9 @@ by a press.
   hour keeps it up), unmounts each of its leases (a stopped container's mount hangs whatever reads
   it; one that will not unmount keeps the pool up), stops the service and records each of its copies
   `parked` (§1.0a) once the pool reads stopped, else `unknown`; a refused stop, or one that ends failed or canceled, mounts them again; a stop
-  not seen to end mounts them again only when the process, read once more, reads failed or canceled. A sweep whose read fails, a file without
-  `turn`, and an unreadable use mark stop no pool. A pool just woken is quiet since its wake: the
-  wake marks it used and its start is a process. A running pool of the project that no pair records
+  not seen to end mounts them again only when the process, read once more, reads failed or canceled. If the state file lacks
+  `turn` or zcp cannot read the pairs, all pools stay up. An unreadable use mark holds only its pool.
+  A pool just woken is quiet since its wake: the wake marks it used and its start is a process. A running pool of the project that no pair records
   as a part's dev pool is never judged. Each sweep logs one line per running pool: that it sleeps,
   or why it stays up (what holds it, or its latest use and which fact that is), or that it is not
   judged; a sweep that judges nothing (no platform client, a file with neither `wake` nor `turn`,
