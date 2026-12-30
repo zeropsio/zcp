@@ -167,5 +167,5 @@ func setContainers(ctx context.Context, client platform.Client, serviceID string
 	if err != nil {
 		return fmt.Errorf("scale: %w", err)
 	}
-	return waitMemoryScale(ctx, client, process)
+	return waitScale(ctx, client, process)
 }

@@ -11,6 +11,9 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
+// cpuModeDedicated is the CPU mode whose cores the platform adds by load.
+const cpuModeDedicated = "DEDICATED"
+
 // ScaleParams holds scaling configuration for a service.
 // Pointer fields distinguish "not set" (nil) from zero values.
 type ScaleParams struct {
@@ -484,7 +487,7 @@ func validateScaleParams(p ScaleParams) error {
 			"Provide cpuMode, minCpu/maxCpu, minRam/maxRam, minDisk/maxDisk, or minContainers/maxContainers")
 	}
 
-	if p.CPUMode != nil && *p.CPUMode != "SHARED" && *p.CPUMode != "DEDICATED" {
+	if p.CPUMode != nil && *p.CPUMode != "SHARED" && *p.CPUMode != cpuModeDedicated {
 		return platform.NewPlatformError(platform.ErrInvalidScaling,
 			fmt.Sprintf("Invalid cpuMode '%s'", *p.CPUMode),
 			"Use SHARED or DEDICATED")

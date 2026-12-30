@@ -1374,6 +1374,12 @@ func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, br
 		m.err = err
 		return
 	}
+	coresNote := ""
+	if d.mateAcquire {
+		if err := d.holdWriterCores(acqCtx, rp); err != nil {
+			coresNote = err.Error() // a writer on fewer cores still writes
+		}
+	}
 	intent, err := writeLeaseIntent(d.StateDir, rp, keyLock, d.now())
 	if err != nil {
 		cancel()
@@ -1390,7 +1396,7 @@ func reserveMember(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, br
 		m.err = leaseAcquireError(ctx, d, rp, err)
 		return
 	}
-	waitNote = joinNotes(swept, waitNote)
+	waitNote = joinNotes(swept, coresNote, waitNote)
 	rec := receivedPlace(rp, got)
 	rec.Branch, rec.Repo, rec.AcquiredAt = branch, topology.CanonicalRepoURL(repoURL), time.Now().UTC().Format(time.RFC3339Nano)
 	rec.HQ = placement

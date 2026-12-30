@@ -3,9 +3,12 @@ package ops
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -79,6 +82,76 @@ func TestLeaseAcquire_LPPoolMemory_RaisedBeforeAContainerIsAskedFor(t *testing.T
 				if *sent.VerticalMinRAM != 0.5 || *sent.VerticalMaxRAM != 8 || *sent.HorizontalMaxCount != 4 {
 					t.Errorf("sent %+v, want minRam 0.5 with maxRam 8 and 4 containers kept", sent)
 				}
+			}
+		})
+	}
+}
+
+// writerCoresClient records the minCpu the pool is sent, and whether a
+// container had been asked for by then.
+type writerCoresClient struct {
+	*platform.Mock
+	orch    *warmOrch
+	refused error
+	minCPU  []int32
+	asked   int
+}
+
+func (c *writerCoresClient) SetAutoscaling(_ context.Context, _ string, p platform.AutoscalingParams) (*platform.Process, error) {
+	c.minCPU = append(c.minCPU, *p.VerticalMinCPU)
+	c.asked += c.orch.acquires + len(c.orch.creates)
+	return nil, c.refused
+}
+
+// witness: internal/ops/pool_memory.go | want := writerMinCPU → want := 1
+func TestLeaseAcquireForMate_LPWriterCores_RaisedBeforeAContainerIsAskedFor(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name    string
+		scale   platform.CustomAutoscaling
+		person  bool
+		refused error
+		sent    []int32
+	}{
+		{name: "one core", scale: platform.CustomAutoscaling{MinCPU: 1, MaxCPU: 8}, sent: []int32{4}},
+		{name: "a lower maximum", scale: platform.CustomAutoscaling{MinCPU: 1, MaxCPU: 3}, sent: []int32{3}},
+		{name: "enough", scale: platform.CustomAutoscaling{MinCPU: 6, MaxCPU: 8}},
+		{name: "dedicated", scale: platform.CustomAutoscaling{CPUMode: cpuModeDedicated, MinCPU: 1, MaxCPU: 8}},
+		{name: "an agent's own copy", scale: platform.CustomAutoscaling{MinCPU: 1, MaxCPU: 8}, person: true},
+		{name: "refused", scale: platform.CustomAutoscaling{MinCPU: 1, MaxCPU: 8}, refused: errors.New("the platform refused"), sent: []int32{4}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			orch := newWarmOrch(4)
+			wf := newWarmFixture(t, orch)
+			pool := poolOfMemory(1)
+			tt.scale.MinRAM, tt.scale.MaxRAM, tt.scale.HorizontalMaxCount = 1, 8, 4
+			pool.CustomAutoscaling = &tt.scale
+			client := &writerCoresClient{Mock: platform.NewMock().
+				WithProject(&platform.Project{ID: "p1", Name: "proj"}).
+				WithServices([]platform.ServiceStack{*pool}).WithService(pool).
+				WithServiceEnv("svc-pool", []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: testPoolToken, Sensitive: true}}),
+				orch: orch, refused: tt.refused}
+			wf.deps.Client = client
+			wf.deps.SSH = newSupervisedSSH(map[string]*supervisedContainer{
+				"devpool-3": {installed: imageSupervisorVersion},
+			})
+
+			var change LeaseChange
+			var err error
+			if tt.person {
+				change, err = LeaseAcquireGroupChange(t.Context(), wf.deps, []string{testPoolHost}, testRepo, "feature")
+			} else {
+				change, err = LeaseAcquireForMate(t.Context(), wf.deps, testPoolHost, testRepo, "crewtree/ada", time.Time{})
+			}
+			if err != nil {
+				t.Fatalf("acquire: %v", err)
+			}
+			if !slices.Equal(client.minCPU, tt.sent) || client.asked != 0 {
+				t.Errorf("minCpu sent %v after %d asks, want %v before any", client.minCPU, client.asked, tt.sent)
+			}
+			if noted := strings.Contains(fmt.Sprintf("%+v", change), "the platform refused"); noted != (tt.refused != nil) {
+				t.Errorf("the refusal is noted: %v in %+v", noted, change)
 			}
 		})
 	}

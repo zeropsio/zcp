@@ -438,7 +438,7 @@ func (c *scaleCaptureClient) SetAutoscaling(ctx context.Context, serviceID strin
 
 func TestScale_OmittedFieldsKeepTheServiceCurrentScaling(t *testing.T) {
 	t.Parallel()
-	const dedicated = "DEDICATED"
+	const dedicated = cpuModeDedicated
 
 	client := &scaleCaptureClient{Mock: platform.NewMock().
 		WithServices([]platform.ServiceStack{{

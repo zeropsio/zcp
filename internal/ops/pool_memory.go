@@ -38,8 +38,51 @@ func (d LeaseDeps) holdPoolMemory(ctx context.Context, rp *resolvedPool) error {
 	if err != nil {
 		return fmt.Errorf("raise pool %s (status %s) to minRam %g GB before it makes a container: %w", pool, current.Status, want, err)
 	}
-	if err := waitMemoryScale(ctx, d.Client, result.Process); err != nil {
+	if err := waitScale(ctx, d.Client, result.Process); err != nil {
 		return fmt.Errorf("raise pool %s to minRam %g GB before it makes a container: %w", pool, want, err)
+	}
+	return nil
+}
+
+// writerMinCPU is the least minCpu a pool holds once a crew's writer works in
+// it.
+const writerMinCPU = 4
+
+// holdWriterCores raises a shared-CPU pool's minCpu to writerMinCPU before a
+// crew's writer gets its container, and returns why it could not: the platform
+// adds no core to a shared container, so a writer's tests and browsers would
+// keep the one it was born with. A higher minCpu, dedicated cores, which the
+// platform does add, and every other bound stay as they are, and a maxCpu
+// below the floor bounds the raise (docs/spec-workflows.md §8 DP-42).
+func (d LeaseDeps) holdWriterCores(ctx context.Context, rp *resolvedPool) error {
+	if bundle.MinRAMFloor(rp.svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) == 0 {
+		return nil // no container pool
+	}
+	want := writerMinCPU
+	holds := func(scale *platform.CustomAutoscaling) bool {
+		return scale != nil && (scale.CPUMode == cpuModeDedicated || int(scale.MinCPU) >= want)
+	}
+	if holds(rp.svc.CustomAutoscaling) {
+		return nil
+	}
+	pool := rp.svc.Name
+	current, err := d.Client.GetService(ctx, rp.svc.ID)
+	if err != nil {
+		return fmt.Errorf("read pool %s's minCpu for a crew's writer: %w", pool, err)
+	}
+	scale := effectiveAutoscaling(current)
+	if scale != nil && scale.MaxCPU > 0 {
+		want = min(want, int(scale.MaxCPU))
+	}
+	if holds(scale) {
+		return nil
+	}
+	result, err := Scale(ctx, d.Client, d.ProjectID, pool, ScaleParams{MinCPU: &want})
+	if err == nil {
+		err = waitScale(ctx, d.Client, result.Process)
+	}
+	if err != nil {
+		return fmt.Errorf("raise pool %s to minCpu %d for a crew's writer: %w", pool, want, err)
 	}
 	return nil
 }
@@ -60,13 +103,13 @@ func holdStageMemory(ctx context.Context, client platform.Client, stage *platfor
 	if err != nil {
 		return fmt.Errorf("raise %s to minRam %g GB: %w", stage.Name, want, err)
 	}
-	if err := waitMemoryScale(ctx, client, process); err != nil {
+	if err := waitScale(ctx, client, process); err != nil {
 		return fmt.Errorf("raise %s to minRam %g GB: %w", stage.Name, want, err)
 	}
 	return nil
 }
 
-func waitMemoryScale(ctx context.Context, client platform.Client, process *platform.Process) error {
+func waitScale(ctx context.Context, client platform.Client, process *platform.Process) error {
 	if process == nil || process.ID == "" {
 		return nil
 	}

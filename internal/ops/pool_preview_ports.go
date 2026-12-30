@@ -266,7 +266,7 @@ func FitPoolToPorts(ctx context.Context, client platform.Client, serviceID strin
 	if err != nil {
 		return fmt.Errorf("scale: %w", err)
 	}
-	return waitMemoryScale(ctx, client, process)
+	return waitScale(ctx, client, process)
 }
 
 // joinOr joins names as "a", "a or b", "a, b or c".

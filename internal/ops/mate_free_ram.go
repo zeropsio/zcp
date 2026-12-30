@@ -38,7 +38,7 @@ func HoldMateFreeRAM(ctx context.Context, client platform.Client, serviceID stri
 	if err != nil {
 		return false, fmt.Errorf("set zcp's own minimum free RAM to %g GB / %g %%: %w", MateMinFreeRAMGB, MateMinFreeRAMPercent, err)
 	}
-	if err := waitMemoryScale(ctx, client, process); err != nil {
+	if err := waitScale(ctx, client, process); err != nil {
 		return false, fmt.Errorf("set zcp's own minimum free RAM to %g GB / %g %%: %w", MateMinFreeRAMGB, MateMinFreeRAMPercent, err)
 	}
 	return true, nil
