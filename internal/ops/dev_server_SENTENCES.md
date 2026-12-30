@@ -30,6 +30,7 @@
 - DS-READ-NOSTART — Reading a lease's dev servers for orientation never starts its missing supervisor, so an agent's message cannot change the container.
 - DS-READ-NORELOAD — Reading dev servers for orientation leaves an undeclared running server alone, so an agent's message cannot stop a person's process.
 - DS-READ-EMPTY — An answering supervisor with no servers is distinct from one that did not answer, so an agent never reads an unread supervisor as empty.
+- DS-READ-UNSAVED — Reading a lease for orientation asks its checkout for the unsaved work alone, never for the times of its files.
 - DS-READ-SAFE — A malformed supervisor answer cannot expose its environment in the reason the agent reads.
 - DS-WORKDIR — A workDir names the copy in either place the agent sees it: `/var/www/<hostname>[/x]`, where zcp mounts the copy, is the container's `/var/www[/x]` unless the container holds a directory of that name. Breaks: a lease's server is declared to run in a directory named after the lease, its start fails, and the right path is then refused against the wrong declaration.
 - DS-DECLARED-CWD — A declared cwd is read by DS-WORKDIR's rule: `<hostname>[/x]` with no such directory in the container is the repo's `.` or `x`, and a start runs it there. Breaks: a declaration an earlier zcp wrote from the mount path keeps the server in a missing directory, and the right workDir is refused against it.

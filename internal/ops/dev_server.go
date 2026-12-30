@@ -180,27 +180,19 @@ type DevServerReadFailure string
 
 // ReadDevServerStatus begins one read of the supervisor and, for a lease, one
 // of its checkout, without recovering or reloading the supervisor. Each read
-// has its own receipt so a slow one cannot hide the other. The caller must
-// already have confirmed a lease's ownership.
-func ReadDevServerStatus(ctx context.Context, ssh SSHDeployer, client platform.Client, projectID, stateDir, hostname, root string, lease bool) (<-chan DevServerRead, <-chan DevServerRead) {
+// has its own receipt so a slow one cannot hide the other. Pool names a
+// lease's pool, "" for a dev service. The caller must already have confirmed
+// a lease's ownership.
+func ReadDevServerStatus(ctx context.Context, ssh SSHDeployer, client platform.Client, projectID, hostname, root, pool string) (<-chan DevServerRead, <-chan DevServerRead) {
 	servers := make(chan DevServerRead, 1)
 	var checkout chan DevServerRead
-	var rec leaseRecord
-	if lease {
+	if pool != "" {
 		checkout = make(chan DevServerRead, 1)
-		var ok bool
-		var err error
-		rec, ok, err = leaseTargetRecord(stateDir, hostname)
-		if err != nil || !ok {
-			servers <- DevServerRead{ServersUnread: "lease record not read"}
-			checkout <- DevServerRead{WorkUnread: "lease record not read"}
-			return servers, checkout
-		}
 		go func() {
-			facts := readLeaseFactsCommand(ctx, LeaseDeps{SSH: ssh}, rec, leaseCheckoutFactsCommand())
-			got := DevServerRead{Unsaved: facts.unsaved}
-			if facts.unsaved == nil {
-				got.WorkUnread = cmp.Or(facts.notAnswering, "checkout did not answer")
+			unsaved, notAnswering := readLeaseUnsaved(ctx, ssh, hostname)
+			got := DevServerRead{Unsaved: unsaved}
+			if unsaved == nil {
+				got.WorkUnread = cmp.Or(notAnswering, "checkout did not answer")
 				if ctx.Err() != nil {
 					got.WorkUnread = "no answer in 3 s"
 				}
@@ -209,7 +201,7 @@ func ReadDevServerStatus(ctx context.Context, ssh SSHDeployer, client platform.C
 		}()
 	}
 	go func() {
-		servers <- ReadDevServerStates(ctx, ssh, client, projectID, hostname, root, rec.PoolHostname)
+		servers <- ReadDevServerStates(ctx, ssh, client, projectID, hostname, root, pool)
 	}()
 	return servers, checkout
 }

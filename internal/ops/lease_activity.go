@@ -50,22 +50,38 @@ const leasePreviewReadSeconds = 2
 // (leasePreviewCommand); the read exits with the checkout part's status, so a
 // failed git read stays the read's failure.
 func leaseActivityCommand() string {
-	return leaseCheckoutFactsCommand() + "; rc=$?; echo " + shellQuote(leasePreviewMarker) + "; " + leasePreviewCommand() + "; exit $rc"
+	return "cd " + shellQuote(LeaseWorkDir) + " && printf " + shellQuote(leaseActivityMarker+"%s %s\\n") +
+		` "$(stat -c %Y .git/logs/HEAD 2>/dev/null || echo 0)"` +
+		` "$(GIT_OPTIONAL_LOCKS=0 git ls-files -z -m -o --exclude-standard 2>/dev/null | xargs -0 -r stat -c %Y -- 2>/dev/null | sort -n | tail -1)"` +
+		" && " + leaseUnsavedWorkCommand() + "; rc=$?; echo " + shellQuote(leasePreviewMarker) + "; " + leasePreviewCommand() + "; exit $rc"
 }
 
-// leaseCheckoutFactsCommand is the checkout portion of the same status read,
-// for a caller that reads the supervisor independently.
-func leaseCheckoutFactsCommand() string {
+// leaseUnsavedWorkCommand is the release guard's two reads of the checkout,
+// each after its marker, run in LeaseWorkDir.
+func leaseUnsavedWorkCommand() string {
 	return strings.Join([]string{
-		"cd " + shellQuote(LeaseWorkDir),
-		"printf " + shellQuote(leaseActivityMarker+"%s %s\\n") +
-			` "$(stat -c %Y .git/logs/HEAD 2>/dev/null || echo 0)"` +
-			` "$(GIT_OPTIONAL_LOCKS=0 git ls-files -z -m -o --exclude-standard 2>/dev/null | xargs -0 -r stat -c %Y -- 2>/dev/null | sort -n | tail -1)"`,
 		"echo " + shellQuote(leaseStatusMarker),
 		leaseUnsavedFilesCommand(),
 		"echo " + shellQuote(leaseUnpushedMarker),
 		leaseUnpushedCommand(),
 	}, " && ")
+}
+
+// readLeaseUnsaved reads what releasing the lease at alias would lose, within
+// ctx: nil when either read did not answer, with why the container did not
+// (leaseNotAnswering).
+func readLeaseUnsaved(ctx context.Context, ssh SSHDeployer, alias string) (*topology.LeaseUnsaved, string) {
+	out, err := ssh.ExecSSH(ctx, alias, "cd "+shellQuote(LeaseWorkDir)+" && "+leaseUnsavedWorkCommand())
+	if err != nil {
+		why, _ := leaseNotAnswering(err)
+		return nil, why
+	}
+	r := splitCheckoutRead(string(out))
+	n, err := parseUnpushedCount(r.unpushed)
+	if err != nil {
+		return nil, ""
+	}
+	return unsavedOf(r.status, n), ""
 }
 
 // leasePreviewCommand reads the container's zcp-devsup with two verbs every
@@ -152,17 +168,13 @@ type leaseFacts struct {
 // readLeaseFacts is readLeaseActivity with whether the container has no
 // preview to observe and its overlay.
 func readLeaseFacts(ctx context.Context, d LeaseDeps, rec leaseRecord) leaseFacts {
-	return readLeaseFactsCommand(ctx, d, rec, leaseActivityCommand())
-}
-
-func readLeaseFactsCommand(ctx context.Context, d LeaseDeps, rec leaseRecord, command string) leaseFacts {
 	budget := d.ActivityTimeout
 	if budget <= 0 {
 		budget = leaseActivityReadTimeout
 	}
 	readCtx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
-	out, err := d.SSH.ExecSSH(readCtx, rec.alias(), command)
+	out, err := d.SSH.ExecSSH(readCtx, rec.alias(), leaseActivityCommand())
 	act := &topology.LeaseActivity{AcquiredAt: rec.AcquiredAt, ReadAt: d.now().UTC().Format(time.RFC3339)}
 	answer := string(out)
 	var sshErr *platform.SSHExecError
@@ -232,7 +244,7 @@ func splitCheckoutRead(out string) checkoutRead {
 			r.previewSeen = true
 		case !r.activity && strings.HasPrefix(trimmed, leaseActivityMarker):
 			r.activity, r.activityFields = true, strings.TrimPrefix(trimmed, leaseActivityMarker)
-		case r.activity && !r.statusSeen && trimmed == leaseStatusMarker:
+		case !r.statusSeen && trimmed == leaseStatusMarker:
 			r.statusSeen, part = true, &status
 		case r.statusSeen && !r.unpushedSeen && trimmed == leaseUnpushedMarker:
 			r.unpushedSeen, part = true, &unpushed

@@ -377,7 +377,7 @@ func (g *whereGatherer) process(ctx context.Context, event whereEvent) {
 func (g *whereGatherer) startLeases(ctx context.Context) {
 	for _, lease := range g.env.LeaseList() {
 		if ctx.Err() == nil && lease.State == ops.LeaseStateHeld && !lease.Unverified {
-			g.startStatus(ctx, lease.Alias, true)
+			g.startStatus(ctx, lease.Alias, lease.Pool)
 			if g.rt.MateEnabled && lease.HQ != nil {
 				g.startHead(ctx, lease.Alias, ops.LeaseWorkDir, lease.HQ.Repo, true)
 			}
@@ -429,7 +429,7 @@ func (g *whereGatherer) startDev(ctx context.Context, host, repo string) {
 	if ctx.Err() != nil {
 		return
 	}
-	g.startStatus(ctx, host, false)
+	g.startStatus(ctx, host, "")
 	g.startHead(ctx, host, devCheckoutRoot(g.deps.StateDir, host), repo, false)
 }
 
@@ -551,7 +551,8 @@ func (g *whereGatherer) startChangeRead(ctx context.Context, host, repo, branch 
 	}()
 }
 
-func (g *whereGatherer) startStatus(ctx context.Context, host string, lease bool) {
+// startStatus reads host's supervisor and, for a lease of pool, its checkout.
+func (g *whereGatherer) startStatus(ctx context.Context, host, pool string) {
 	if ctx.Err() != nil {
 		return
 	}
@@ -562,14 +563,14 @@ func (g *whereGatherer) startStatus(ctx context.Context, host string, lease bool
 	}
 	deps := g.deps
 	g.pending++
-	if lease {
+	if pool != "" {
 		g.pending++
 	}
 	go func() {
 		if ctx.Err() != nil {
 			return
 		}
-		serverRead, checkoutRead := ops.ReadDevServerStatus(ctx, deps.SSH, deps.Client, deps.ProjectID, deps.StateDir, host, supervisorRoot(deps.StateDir, host), lease)
+		serverRead, checkoutRead := ops.ReadDevServerStatus(ctx, deps.SSH, deps.Client, deps.ProjectID, host, supervisorRoot(deps.StateDir, host), pool)
 		go g.waitRead(ctx, "servers", host, serverRead)
 		if checkoutRead != nil {
 			g.waitRead(ctx, "work", host, checkoutRead)

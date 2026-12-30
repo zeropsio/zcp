@@ -15,7 +15,7 @@ func TestDevServer_DSReadNoStart_LeavesSupervisorStopped(t *testing.T) {
 	t.Parallel()
 	c := devservertest.NewSupervised(previewDeclaration)
 	c.Running = false
-	server, checkout := ReadDevServerStatus(context.Background(), c, nil, "p1", leaseState(t), "devpool-3", "", true)
+	server, checkout := ReadDevServerStatus(context.Background(), c, nil, "p1", "devpool-3", "", "devpool")
 	got := <-server
 	<-checkout
 	if got.ServersUnread == "" || got.Servers != nil {
@@ -37,7 +37,7 @@ func TestDevServer_DSReadNoReload_KeepsUndeclaredServer(t *testing.T) {
 	t.Parallel()
 	c := devservertest.NewSupervised(oneServer)
 	c.Servers["other"] = &devsup.ServerState{Source: devsup.SourceDeclared, Status: devsup.StatusRunning}
-	server, _ := ReadDevServerStatus(context.Background(), c, nil, "p1", "", "apidev", "", false)
+	server, _ := ReadDevServerStatus(context.Background(), c, nil, "p1", "apidev", "", "")
 	got := <-server
 	if len(got.Servers) != 2 || got.Servers[1].Name != "other" || got.Servers[1].Status != "running" {
 		t.Fatalf("supervisor read = %+v, want both running servers", got)
@@ -65,7 +65,7 @@ func TestDevServer_DSReadEmpty_DistinguishesUnread(t *testing.T) {
 			t.Parallel()
 			c := devservertest.NewSupervised("")
 			c.Running = tc.running
-			server, _ := ReadDevServerStatus(context.Background(), c, nil, "p1", "", "appdev", "", false)
+			server, _ := ReadDevServerStatus(context.Background(), c, nil, "p1", "appdev", "", "")
 			got := <-server
 			if tc.wantUnread {
 				if got.ServersUnread == "" || got.Servers != nil {
@@ -89,8 +89,29 @@ func (c malformedWhereSupervisor) ExecSSH(context.Context, string, string) ([]by
 func TestDevServer_DSReadSafe_HidesSupervisorEnvironment(t *testing.T) {
 	t.Parallel()
 	ssh := malformedWhereSupervisor{devservertest.NewSupervised("")}
-	server, _ := ReadDevServerStatus(context.Background(), ssh, nil, "p1", "", "appdev", "", false)
+	server, _ := ReadDevServerStatus(context.Background(), ssh, nil, "p1", "appdev", "", "")
 	if got := <-server; got.ServersUnread != "supervisor read failed" {
 		t.Fatalf("unread reason = %q; want safe supervisor failure", got.ServersUnread)
+	}
+}
+
+// DS-READ-UNSAVED — Reading a lease for orientation asks its checkout for the unsaved work alone, never for the times of its files.
+// witness: internal/ops/lease_activity.go | "cd "+shellQuote(LeaseWorkDir)+" && "+leaseUnsavedWorkCommand() → leaseActivityCommand()
+func TestDevServer_DSReadUnsaved_ReadsNoFileTimes(t *testing.T) {
+	t.Parallel()
+	ssh := &ctxSSH{fn: func(_ context.Context, _, command string) ([]byte, error) {
+		if !strings.Contains(command, leaseStatusMarker) {
+			return nil, nil
+		}
+		if strings.Contains(command, leaseActivityMarker) {
+			t.Error("the checkout read computes the lease's activity")
+		}
+		return []byte(leaseStatusMarker + "\n M src/App.tsx\n" + leaseUnpushedMarker + "\n2\n"), nil
+	}}
+	servers, checkout := ReadDevServerStatus(t.Context(), ssh, nil, "p1", "devpool-3", "", "devpool")
+	<-servers
+	got := <-checkout
+	if got.WorkUnread != "" || got.Unsaved.ChangedFiles() != 1 || got.Unsaved.Commits() != 2 {
+		t.Errorf("checkout read = %+v, want one changed file and two commits", got)
 	}
 }
