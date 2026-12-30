@@ -997,8 +997,14 @@ func (r *previewRun) readCandidate(ctx context.Context, part *previewPart) (*pla
 		return nil, reviewVersion{}, fmt.Errorf("read the candidate of %s: %w", part.result.Part, err)
 	}
 	found := previewChoice(choice)
-	if part.binding.unconfirmedMain && kept != "" && !choice.Confirms(ctx, r.candidate(part.binding)) {
-		return nil, reviewVersion{}, fmt.Errorf("the candidate of %s does not confirm version %s", part.binding.part.Part, kept)
+	if part.binding.unconfirmedMain && kept != "" {
+		confirmed, err := choice.Confirms(ctx, r.candidate(part.binding))
+		if err != nil {
+			return nil, reviewVersion{}, fmt.Errorf("read the caller of %s: %w", part.result.Part, err)
+		}
+		if !confirmed {
+			return nil, reviewVersion{}, fmt.Errorf("the candidate of %s does not confirm version %s", part.binding.part.Part, kept)
+		}
 	}
 	return choice.Service, found, nil
 }

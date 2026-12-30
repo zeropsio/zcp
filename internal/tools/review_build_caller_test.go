@@ -54,7 +54,7 @@ func TestPreviewTake_RBPinnedCaller_ARestartUsesTheSelectedMain(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/review_build_run.go | part.binding.unconfirmedMain && kept != "" && !choice.Confirms(ctx, r.candidate(part.binding)) → part.binding.unconfirmedMain && kept == "" && !choice.Confirms(ctx, r.candidate(part.binding))
+// witness: internal/tools/review_build_run.go | part.binding.unconfirmedMain && kept != "" → part.binding.unconfirmedMain && kept == ""
 func TestPreviewTake_RBLegacyCaller_OnlyACompatibleCandidatePasses(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

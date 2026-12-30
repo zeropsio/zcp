@@ -2820,11 +2820,14 @@ A wake is a new read of the Mate's state, or the opening of the Mate's link whil
 
 Only the scoped HQ read of the same take can authorize cancellation, including expiry with reason `no_report`.
 A missing entry, a refusal or shutdown alone gives no authority. Before releasing the hold, zcp closes owned waiting uploads.
-Each part needs a verified service mark. An unreadable mark blocks cancellation only for its service.
+All parts share one minute for cleanup, including retries of unanswered reads of the take, service marks and versions.
+Each part needs a verified service mark and can proceed while another waits.
 If a build wins the race or deletion goes unanswered, direct reads decide what still runs.
 zcp requests cancellation by process for pending work and by version for a running build.
-If Zerops answers `processIsAlreadyRunning`, zcp verifies the process and build phase again before cancelling by version.
-The active version stays. Acceptance of a request cannot prove the process ended. Cancellation during deploy is unverified.
+Zerops can accept cancellation before the build container starts and still run the build.
+Every five seconds zcp checks the same process and repeats cancellation while it remains eligible.
+The active version stays. Cancellation during deploy is unverified.
+The journal records each distinct observation once and reports an unknown outcome when the minute expires.
 A dead worker leaves no cancellation queue. The next Accept still waits for earlier processes.
 
 Each part of a taken build has one state. Its first is unread, also after a restart of zcp: a

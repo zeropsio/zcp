@@ -22,6 +22,7 @@ type withdrawnStage struct {
 	cut                       context.CancelCauseFunc
 	race                      string
 	asked, deleted, cancelled []string
+	second                    time.Time
 }
 
 func (s *withdrawnStage) GetServiceEnv(ctx context.Context, id string) ([]platform.ServiceEnvVar, error) {
@@ -68,7 +69,22 @@ func (s *withdrawnStage) CancelAppVersionBuild(ctx context.Context, id string) e
 	if _, ok := ctx.Deadline(); !ok {
 		return errors.New("unbounded cleanup")
 	}
+	if s.race == "two parts" && id == "version" {
+		time.Sleep(time.Second)
+		return nil
+	}
+	process := "process"
+	if id == "web-version" {
+		process = "web-process"
+		s.second = time.Now()
+	}
 	s.cancelled = append(s.cancelled, id)
+	p, err := s.GetProcess(ctx, process)
+	if err != nil {
+		return errors.New("missing test process " + process)
+	}
+	p.Status = platform.ProcessStatusCanceled
+	s.WithProcess(p)
 	return nil
 }
 
@@ -103,6 +119,72 @@ func scopedPreview(t *testing.T, name string) checkLogDoer {
 // witness: internal/tools/review_build_run.go | r.withdraw(ctx, err) → r.withdraw(context.WithoutCancel(ctx), err)
 func TestPreviewWatch_RBStop_StopRequestsOnlyTheRunningVersion(t *testing.T) {
 	t.Parallel()
+	// witness: internal/tools/review_build_stop.go | for _, part := range r.parts { → for _, part := range r.parts { workers.Wait()
+	// witness: internal/ops/preview_stop.go | say("outcome unknown") → return
+	t.Run("parts share the minute", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			run, requests := previewRequestRun(t, nil, nil)
+			stage := &withdrawnStage{Mock: requests.Mock, race: "two parts"}
+			api, web := previewTestPreview(), previewTestPreview()
+			web.ID, web.Name = "web", "webc7"
+			previewTestServices(stage.Mock, api, web).WithServiceEnv("web", previewTestMark(7, "webstage"))
+			first := reviewTestProcess(previewTestVersion, platform.ProcessStatusRunning)
+			first.AppVersion.Status = platform.BuildStatusBuilding.Status()
+			second := reviewTestProcess(previewTestVersion, platform.ProcessStatusRunning)
+			second.ID, second.ServiceStacks[0].ID, second.AppVersion.ID = "web-process", "web", "web-version"
+			second.AppVersion.Status = first.AppVersion.Status
+			stage.WithProjectProcesses([]platform.Process{first, second}).WithProcess(&first).WithProcess(&second)
+			run.d.client = stage
+			run.report.kept = previewMarks{"apistage": "version", "webstage": "web-version"}
+			b := previewTestBinding()
+			b.part.Part = "webstage"
+			run.parts = []previewPart{{binding: previewTestBinding(), svc: &api}, {binding: b, svc: &web}}
+			var lines []string
+			run.report.log = func(line string) { lines = append(lines, line) }
+			ctx, cut := context.WithCancelCause(t.Context())
+			cut(errPreviewWithdrawn)
+			start := time.Now()
+			run.d.rt.HQ.HTTP = scopedPreview(t, "stopped")
+			run.withdraw(ctx, ctx.Err())
+			if !stage.second.Equal(start) || time.Since(start) != time.Minute ||
+				linesWith(lines, "part apistage version version: process process outcome unknown") != 1 ||
+				linesWith(lines, "process process request version build cancellation") != 1 ||
+				linesWith(lines, "process process observed RUNNING phase BUILDING") != 1 ||
+				linesWith(lines, "process process Zerops accepted the cancellation request") != 1 {
+				t.Fatalf("second at %v, elapsed %v, journal %v", stage.second, time.Since(start), lines)
+			}
+		})
+	})
+	// witness: internal/tools/review_build_stop.go | for err != nil && pauseFor(ctx, 5*time.Second) { → for false {
+	// witness: internal/tools/review_build_stop.go | if view.err == nil || part.svc != nil && ops.IsServiceGone(view.err) { → if true {
+	t.Run("HQ and marks recover", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			run, requests := previewRequestRun(t, nil, nil)
+			stage := &withdrawnStage{Mock: requests.Mock}
+			stage.live("version")
+			run.d.client = stage
+			run.report.kept = previewMarks{"apistage": "version"}
+			svc := previewTestPreview()
+			run.parts = []previewPart{{binding: previewTestBinding(), svc: &svc}}
+			start := time.Now()
+			run.d.rt.HQ.HTTP = checkLogDoer(func(req *http.Request) (*http.Response, error) {
+				if time.Since(start) < 7*time.Second {
+					return nil, io.ErrUnexpectedEOF
+				}
+				return scopedPreview(t, "stopped")(req)
+			})
+			stage.WithError("GetServiceEnv", io.ErrUnexpectedEOF)
+			time.AfterFunc(17*time.Second, func() { stage.WithError("GetServiceEnv", nil) })
+			ctx, cut := context.WithCancelCause(t.Context())
+			cut(errPreviewWithdrawn)
+			var lines []string
+			run.report.log = func(line string) { lines = append(lines, line) }
+			run.withdraw(ctx, ctx.Err())
+			if !slices.Equal(stage.cancelled, []string{"version"}) || linesWith(lines, "HQ did not confirm") != 1 || linesWith(lines, "cannot verify preview ownership") != 1 || linesWith(lines, "unknown") != 0 {
+				t.Fatalf("cancelled %v, journal %v", stage.cancelled, lines)
+			}
+		})
+	})
 	for _, door := range []string{"delivery", "whole read", "refused progress", "waiting for parts"} {
 		t.Run(door, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -180,7 +262,9 @@ func TestPreviewWatch_RBStop_StopRequestsOnlyTheRunningVersion(t *testing.T) {
 					reads <- read
 					synctest.Wait()
 				}
-				if !slices.Equal(stage.cancelled, []string{"version"}) || len(stage.deleted) != 0 || linesWith(lines, "HQ confirmed withdrawal stopped") != 1 || linesWith(lines, "part apistage version version: process process observed RUNNING phase BUILDING after the request") != 1 {
+				time.Sleep(5 * time.Second)
+				synctest.Wait()
+				if !slices.Equal(stage.cancelled, []string{"version"}) || len(stage.deleted) != 0 || linesWith(lines, "HQ confirmed withdrawal stopped") != 1 || linesWith(lines, "part apistage version version: process process observed CANCELED phase BUILDING") != 1 {
 					t.Fatalf("cancelled %v, deleted %v, journal %v", stage.cancelled, stage.deleted, lines)
 				}
 				if err := ops.PreviewUnheld(d.stateDir, time.Now(), func(held map[int]bool) {
@@ -195,91 +279,98 @@ func TestPreviewWatch_RBStop_StopRequestsOnlyTheRunningVersion(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/preview_stop.go | if attempt > 0 || !choice.Version.Status.Is(platform.AppVersionStatusUploading) { → if attempt > 0 || !choice.Version.Status.Is(platform.BuildStatusBuilding) {
+// witness: internal/ops/preview_stop.go | if !choice.Version.Status.Is(platform.AppVersionStatusUploading) { → if !choice.Version.Status.Is(platform.BuildStatusBuilding) {
 // witness: internal/tools/review_build_run.go | part.upload = id → part.upload = previous
 func TestPreviewBuild_RBCutStop_StopClosesTheUploadOrFindsItsBuild(t *testing.T) {
 	t.Parallel()
 	for _, race := range []string{"before PUT", "delete wins", "PUT wins", "lost delete", "lost and absent"} {
 		t.Run(race, func(t *testing.T) {
-			ctx, cut := context.WithCancelCause(t.Context())
-			defer cut(nil)
-			kept := previewMarks{}
-			var stage *withdrawnStage
-			run, requests := previewRequestRun(t, kept, func(req *http.Request) (*http.Response, error) {
-				if !strings.HasSuffix(req.URL.Path, "/progress") {
-					t.Fatalf("unexpected request %s", req.URL.Path)
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cut := context.WithCancelCause(t.Context())
+				defer cut(nil)
+				kept := previewMarks{}
+				var stage *withdrawnStage
+				run, requests := previewRequestRun(t, kept, func(req *http.Request) (*http.Response, error) {
+					if !strings.HasSuffix(req.URL.Path, "/progress") {
+						t.Fatalf("unexpected request %s", req.URL.Path)
+					}
+					sent, reply := kept.answer(t, req)
+					if race == "before PUT" && sent.Sequence == 2 {
+						stage.WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: kept["apistage"], Status: platform.AppVersionStatusUploading.Status()}})
+						return previewTestRefusal(409, hqtest.Change(t, "take.build-ended")), nil
+					}
+					return reply, nil
+				})
+				stage = &withdrawnStage{Mock: requests.Mock, cut: cut, race: race}
+				run.d.client = stage
+				run.d.rt.HQ.HTTP = scopedPreview(t, "stopped")
+				var lines []string
+				run.report.log = func(line string) { lines = append(lines, line) }
+				b := previewTestBinding()
+				_, err := run.build(ctx, []previewBinding{b}, hq.PreviewBuildFinish{TakeID: "take-1", Repos: previewFinishRepos(run.work.build), Parts: []hq.PreviewBuildPart{{PreviewPart: b.part}}})
+				want := []string{kept["apistage"]}
+				var cancel, asks []string
+				if race == "PUT wins" || race == "lost delete" {
+					cancel = want
 				}
-				sent, reply := kept.answer(t, req)
-				if race == "before PUT" && sent.Sequence == 2 {
-					stage.WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: kept["apistage"], Status: platform.AppVersionStatusUploading.Status()}})
-					return previewTestRefusal(409, hqtest.Change(t, "take.build-ended")), nil
+				if race != "before PUT" {
+					asks = want
 				}
-				return reply, nil
+				if err == nil || want[0] == "" || !slices.Equal(stage.asked, asks) || !slices.Equal(stage.deleted, want) || !slices.Equal(stage.cancelled, cancel) || race == "lost and absent" && linesWith(lines, "deletion unconfirmed") == 0 {
+					t.Fatalf("asked %v, deleted %v, cancelled %v, kept %v: %v %v", stage.asked, stage.deleted, stage.cancelled, kept, err, lines)
+				}
 			})
-			stage = &withdrawnStage{Mock: requests.Mock, cut: cut, race: race}
-			run.d.client = stage
-			run.d.rt.HQ.HTTP = scopedPreview(t, "stopped")
-			var lines []string
-			run.report.log = func(line string) { lines = append(lines, line) }
-			b := previewTestBinding()
-			_, err := run.build(ctx, []previewBinding{b}, hq.PreviewBuildFinish{TakeID: "take-1", Repos: previewFinishRepos(run.work.build), Parts: []hq.PreviewBuildPart{{PreviewPart: b.part}}})
-			want := []string{kept["apistage"]}
-			var cancel, asks []string
-			if race == "PUT wins" || race == "lost delete" {
-				cancel = want
-			}
-			if race != "before PUT" {
-				asks = want
-			}
-			if err == nil || want[0] == "" || !slices.Equal(stage.asked, asks) || !slices.Equal(stage.deleted, want) || !slices.Equal(stage.cancelled, cancel) || race == "lost and absent" && linesWith(lines, "deletion unconfirmed") == 0 {
-				t.Fatalf("asked %v, deleted %v, cancelled %v, kept %v: %v %v", stage.asked, stage.deleted, stage.cancelled, kept, err, lines)
-			}
 		})
 	}
 }
 
 // witness: internal/tools/review_build_stop.go | end.TakeID != p.last.TakeID → end.TakeID == p.last.TakeID
 // witness: internal/tools/review_build_stop.go | if end.Reason != "no_report" { → if end.Reason == "no_report" {
-// witness: internal/tools/review_build_stop.go | if view.err != nil && len(view.previews) == 0 { → if view.err != nil {
+// witness: internal/tools/review_build_stop.go | if svc := view.of(b.part); svc != nil { → if svc := view.of(b.part); svc != nil && view.err == nil {
 func TestPreviewBuild_RBScope_OnlyHQCanWithdrawThisTake(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"passed", "failed", "unavailable", "building", "unknown", "shutdown", "wrong build", "wrong take", "unanswered", "removed", "reused", "deploying", "no_report", "void", "other mark", "own mark"} {
 		t.Run(name, func(t *testing.T) {
-			run, requests := previewRequestRun(t, nil, nil)
-			stage := &withdrawnStage{Mock: requests.Mock}
-			stage.live("version")
-			run.d.client = stage
-			run.d.rt.HQ.HTTP = scopedPreview(t, name)
-			run.report.kept = previewMarks{"apistage": "version"}
-			svc := previewTestPreview()
-			switch name {
-			case "other mark":
-				previewTestServices(stage.Mock, svc, runsTestService("webc15", 3000, "web"))
-			case "own mark":
-				stage.WithError("GetServiceEnv", io.ErrUnexpectedEOF)
-			}
-			if name == "reused" {
-				svc.ID = "gone"
-			}
-			if name == "deploying" {
-				p := reviewTestProcess(previewTestVersion, platform.ProcessStatusRunning)
-				p.AppVersion.Status = platform.BuildStatusDeploying.Status()
-				stage.WithProcess(&p)
-			}
-			run.parts = []previewPart{{binding: previewTestBinding(), svc: &svc}}
-			var lines []string
-			run.report.log = func(line string) { lines = append(lines, line) }
-			ctx, cut := context.WithCancelCause(t.Context())
-			if name == "shutdown" {
-				cut(nil)
-			} else {
-				cut(errPreviewWithdrawn)
-			}
-			run.withdraw(ctx, ctx.Err())
-			want := name == "no_report" || name == "void" || name == "other mark"
-			if (len(stage.cancelled) > 0) != want || len(stage.deleted) > 0 || !want && linesWith(lines, "accepted the cancellation") != 0 || name == "deploying" && linesWith(lines, "no cancellation available") != 1 {
-				t.Fatalf("cancelled %v, deleted %v, journal %v", stage.cancelled, stage.deleted, lines)
-			}
+			synctest.Test(t, func(t *testing.T) {
+				run, requests := previewRequestRun(t, nil, nil)
+				stage := &withdrawnStage{Mock: requests.Mock}
+				stage.live("version")
+				run.d.client = stage
+				run.d.rt.HQ.HTTP = scopedPreview(t, name)
+				run.report.kept = previewMarks{"apistage": "version"}
+				svc := previewTestPreview()
+				switch name {
+				case "other mark":
+					previewTestServices(stage.Mock, svc, runsTestService("webc15", 3000, "web"))
+				case "own mark":
+					stage.WithError("GetServiceEnv", io.ErrUnexpectedEOF)
+				}
+				if name == "reused" {
+					svc.ID = "gone"
+				}
+				if name == "deploying" {
+					p := reviewTestProcess(previewTestVersion, platform.ProcessStatusRunning)
+					p.AppVersion.Status = platform.BuildStatusDeploying.Status()
+					stage.WithProcess(&p)
+				}
+				run.parts = []previewPart{{binding: previewTestBinding(), svc: &svc}}
+				if name == "other mark" {
+					run.parts[0].svc = nil
+				}
+				var lines []string
+				run.report.log = func(line string) { lines = append(lines, line) }
+				ctx, cut := context.WithCancelCause(t.Context())
+				if name == "shutdown" {
+					cut(nil)
+				} else {
+					cut(errPreviewWithdrawn)
+				}
+				run.withdraw(ctx, ctx.Err())
+				want := name == "no_report" || name == "void" || name == "other mark"
+				if (len(stage.cancelled) > 0) != want || len(stage.deleted) > 0 || !want && linesWith(lines, "accepted the cancellation") != 0 || name == "deploying" && linesWith(lines, "no cancellation available") != 1 {
+					t.Fatalf("cancelled %v, deleted %v, journal %v", stage.cancelled, stage.deleted, lines)
+				}
+			})
 		})
 	}
 }

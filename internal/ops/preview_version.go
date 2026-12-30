@@ -3,6 +3,7 @@ package ops
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/zeropsio/zcp/internal/platform"
@@ -31,22 +32,38 @@ type PreviewVersion struct {
 }
 
 // Confirms checks the source of a caller whose Take did not record its main.
-func (v PreviewVersion) Confirms(ctx context.Context, candidate string) bool {
+func (v PreviewVersion) Confirms(ctx context.Context, candidate string) (bool, error) {
 	if v.Version.ID == "" || v.names == nil {
-		return false
+		return false, nil
 	}
 	named, err := v.names.Of(ctx, v.Version.ID)
-	return err == nil && named.Name == AppVersionName(candidate)
+	if err != nil {
+		return false, fmt.Errorf("confirm version %s: %w", v.Version.ID, err)
+	}
+	return named.Name == AppVersionName(candidate), nil
+}
+
+var ErrForeignPreview = errors.New("Zerops returned a different preview")
+
+func readPreviewService(ctx context.Context, client platform.Client, project, service string) (*platform.ServiceStack, error) {
+	svc, err := client.GetService(ctx, service)
+	if err != nil {
+		return nil, fmt.Errorf("read preview %s: %w", service, err)
+	}
+	if svc == nil {
+		return nil, fmt.Errorf("Zerops did not return preview %s", service)
+	}
+	if svc.ID != service || svc.ProjectID != "" && svc.ProjectID != project {
+		return nil, fmt.Errorf("read preview %s: %w", service, ErrForeignPreview)
+	}
+	return svc, nil
 }
 
 // A missing search hit cannot exclude a version on the direct list.
 func ReadPreviewVersion(ctx context.Context, client platform.Client, project, service, candidate, kept string) (PreviewVersion, error) {
-	svc, err := client.GetService(ctx, service)
+	svc, err := readPreviewService(ctx, client, project, service)
 	if err != nil {
-		return PreviewVersion{}, fmt.Errorf("read preview %s: %w", service, err)
-	}
-	if svc == nil || svc.ID != service || svc.ProjectID != "" && svc.ProjectID != project {
-		return PreviewVersion{}, fmt.Errorf("Zerops did not return preview %s", service)
+		return PreviewVersion{}, fmt.Errorf("read preview version: %w", err)
 	}
 	versions, err := client.ListServiceAppVersions(ctx, service)
 	if err != nil {
