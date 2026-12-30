@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"path"
 	"strconv"
 	"strings"
 
@@ -188,53 +189,17 @@ func handleBuildIntegration(
 		}, stateDir)), nil, nil
 	}
 
-	if meta.BuildIntegration == bi {
-		// Stateless recompute (BI-NOOP-1): a re-call of the already-declared
-		// integration returns the FULL enriched handoff — workflow file,
-		// secret commands, dashboard steps — not a terse noop. Post-
-		// compaction this is the only way the agent re-fetches the setup
-		// instructions it lost (the declaration stamp landed; the GitHub/
-		// dashboard side may still be undone).
-		switch bi {
-		case topology.BuildIntegrationActions:
-			return actionsConfirmResponse(ctx, client, projectID, input.Service, input.BuildTarget, meta, rt, stateDir,
-				buildIntegrationRemoteDrift(ctx, sshDeployer, rt, meta)), nil, nil
-		case topology.BuildIntegrationWebhook:
-			return webhookConfirmResponse(ctx, client, projectID, input.Service, input.BuildTarget, meta, stateDir), nil, nil
-		case topology.BuildIntegrationNone: // nothing to re-hand-off
-			builds, btDecision := resolveBuildTarget(meta, input.Service, input.BuildTarget)
-			buildHost, buildSetup := firstBuild(builds)
-			body := map[string]any{
-				"status":           "noop",
-				"service":          input.Service,
-				"buildIntegration": bi,
-				"buildTarget":      buildHost,
-				"buildSetup":       buildSetup,
-			}
-			addTopologyFields(body, meta, buildHost, buildSetup, "Re-call")
-			addBuildTargets(body, builds, false)
-			if btDecision != nil {
-				body["buildTargetDecision"] = btDecision
-			}
-			return jsonResult(attachWorkSessionState(body, stateDir)), nil, nil
-		}
-	}
-	// Locked RMW: set only BuildIntegration on the fresh meta (XCUT-1).
-	if err := workflow.UpdateServiceMeta(stateDir, input.Service, func(m *workflow.ServiceMeta) error {
-		m.BuildIntegration = bi
-		// Changing the declared integration invalidates any prior earned
-		// verification — the evidence belonged to the previous choice.
-		m.BuildIntegrationVerifiedAt = ""
-		return nil
-	}); err != nil {
+	previous, previousBuilds := meta.BuildIntegration, anticipatedBuilds(meta)
+	if err := recordBuildIntegration(stateDir, input.Service, meta, bi, input.BuildTarget); err != nil {
 		return convertError(platform.NewPlatformError(
 			platform.ErrServiceNotFound,
 			fmt.Sprintf("Write service meta %q: %v", input.Service, err),
 			""), WithRecoveryStatus()), nil, nil
 	}
-	meta.BuildIntegration = bi // mirror onto the local copy for the handoff responses below
-	meta.BuildIntegrationVerifiedAt = ""
 
+	// Stateless recompute (BI-NOOP-1): a re-call of the declared integration
+	// returns the full handoff too, the only way an agent that lost the setup
+	// instructions to a compaction fetches them again.
 	switch bi {
 	case topology.BuildIntegrationActions:
 		return actionsConfirmResponse(ctx, client, projectID, input.Service, input.BuildTarget, meta, rt, stateDir,
@@ -242,12 +207,23 @@ func handleBuildIntegration(
 	case topology.BuildIntegrationWebhook:
 		return webhookConfirmResponse(ctx, client, projectID, input.Service, input.BuildTarget, meta, stateDir), nil, nil
 	case topology.BuildIntegrationNone:
-		return jsonResult(attachWorkSessionState(map[string]any{
+		body := map[string]any{
 			"status":           "cleared",
 			"service":          input.Service,
 			"buildIntegration": bi,
-			"nextStep":         "BuildIntegration cleared. Pushes to the remote will no longer trigger any ZCP-managed CI integration; any independent CI/CD you may have continues unchanged.",
-		}, stateDir)), nil, nil
+			"nextStep":         clearedIntegrationNextStep(meta, previous, previousBuilds),
+		}
+		if previous == bi {
+			builds, btDecision := resolveBuildTarget(meta, input.Service, input.BuildTarget)
+			buildHost, buildSetup := firstBuild(builds)
+			body["status"], body["buildTarget"], body["buildSetup"] = "noop", buildHost, buildSetup
+			addTopologyFields(body, meta, buildHost, buildSetup, "Re-call")
+			addBuildTargets(body, builds, false)
+			if btDecision != nil {
+				body["buildTargetDecision"] = btDecision
+			}
+		}
+		return jsonResult(attachWorkSessionState(body, stateDir)), nil, nil
 	}
 	// validBuildIntegrations gate above ensures bi is one of the three
 	// known values; this point is unreachable. The defensive return keeps
@@ -258,6 +234,57 @@ func handleBuildIntegration(
 		fmt.Sprintf("unhandled BuildIntegration variant %q — please file a bug", bi),
 		"Run zerops_workflow action=\"status\" to recover.",
 	), WithRecoveryStatus()), nil, nil
+}
+
+// recordBuildIntegration records the integration and the service of the pair
+// it was told to build, on disk and on meta. A target that is none of the
+// pair's, or none at all, leaves the one on record; integration="none" clears it.
+func recordBuildIntegration(stateDir, service string, meta *workflow.ServiceMeta, bi topology.BuildIntegration, target string) error {
+	target = strings.TrimSpace(target)
+	switch {
+	case bi == topology.BuildIntegrationNone:
+		target = ""
+	case !meta.CIBuilds(target):
+		target = meta.BuildTarget
+	}
+	if meta.BuildIntegration == bi && meta.BuildTarget == target {
+		return nil
+	}
+	set := func(m *workflow.ServiceMeta) error {
+		m.BuildIntegration, m.BuildTarget = bi, target
+		// The verification read the integration recorded until now.
+		m.BuildIntegrationVerifiedAt = ""
+		return nil
+	}
+	if err := workflow.UpdateServiceMeta(stateDir, service, set); err != nil {
+		return err
+	}
+	return set(meta)
+}
+
+// clearedIntegrationNextStep says what still builds after integration="none",
+// which clears zcp's record alone: previous is the integration recorded until
+// now, none when nothing was, and builds what it built.
+func clearedIntegrationNextStep(meta *workflow.ServiceMeta, previous topology.BuildIntegration, builds []topology.StageRef) string {
+	hosts := hostList(builds)
+	if previous == "" || previous == topology.BuildIntegrationNone {
+		hosts = "the service it builds"
+	}
+	workflowStays := fmt.Sprintf("the workflow file %s in the repository runs on every push to %s until you delete it or disable it there (gh workflow disable %s)",
+		actionsWorkflowFilePath, trackedRefOrDefault(meta), path.Base(actionsWorkflowFilePath))
+	triggerStays := fmt.Sprintf("the pipeline trigger on the Deploy tab of %s in the Zerops dashboard builds on every push until you deactivate it there", hosts)
+	const cleared = "ZCP records no CI integration and changed nothing outside its record. "
+	if meta.Mode == topology.PlanModeLocalOnly {
+		return cleared + "This project has no linked service, so ZCP set none up."
+	}
+	switch previous {
+	case topology.BuildIntegrationActions:
+		return cleared + "If it was set up, " + workflowStays + "."
+	case topology.BuildIntegrationWebhook:
+		return cleared + "If it was set up, " + triggerStays + "."
+	case topology.BuildIntegrationNone:
+	}
+	return cleared + "One set up earlier still builds: " + workflowStays + "; " + triggerStays + "."
 }
 
 // actionsConfirmResponse builds the enriched confirm body for the GitHub
@@ -544,6 +571,13 @@ func addTopologyFields(body map[string]any, meta *workflow.ServiceMeta, buildHos
 	if meta.Hostname == buildHost {
 		return
 	}
+	if !meta.CIBuilds(meta.Hostname) {
+		body["topologyNote"] = fmt.Sprintf(
+			"Local build-integration: this checkout pushes (recorded under the project %q); CI runs `zcli push --setup %s` so the build lands on the linked service %q (build target). %s secrets/deep-links below reflect %q.",
+			meta.Hostname, buildSetup, buildHost, biLabel, buildHost,
+		)
+		return
+	}
 	body["topologyNote"] = fmt.Sprintf(
 		"Standard-pair build-integration: configured per-pair from the dev half %q (push source = meta-mutation target); CI runs `zcli push --setup %s` so the build lands on the stage half %q (build target). %s secrets/deep-links below reflect %q.",
 		meta.Hostname, buildSetup, buildHost, biLabel, buildHost,
@@ -565,6 +599,16 @@ func buildIntegrationSnapshot(meta *workflow.ServiceMeta, service string) workfl
 	}
 }
 
+// pushSourceMode is the mode a push of hostname resolves by. The project a
+// local-stage pair is keyed by is no runtime, so ModeFor gives it none, yet its
+// pushes build the linked stage.
+func pushSourceMode(meta *workflow.ServiceMeta, hostname string) topology.Mode {
+	if meta.Mode == topology.PlanModeLocalStage && hostname == meta.Hostname {
+		return topology.ModeLocalStage
+	}
+	return meta.ModeFor(hostname)
+}
+
 // anticipatedBuildTarget returns (BuildTarget, BuildSetup) for the service
 // receiving builds triggered by the CI integration the user is about to
 // wire. Synthesizes a "post-integration" ServiceSnapshot (closeMode=git-push,
@@ -572,7 +616,8 @@ func buildIntegrationSnapshot(meta *workflow.ServiceMeta, service string) workfl
 // integration always sends builds to the same destination once it fires,
 // and the user typically wires the integration BEFORE switching close-mode.
 //
-// For standard / local-stage pairs: every stage, each with its setup ("prod"
+// For standard / local-stage pairs: the recorded CIBuildTarget, else every
+// stage, each with its setup ("prod"
 // by recipe convention when a one-stage pair records none). For simple/dev/
 // single-runtime modes: self, setup "" (caller defaults to hostname). For
 // local-only modes: none (caller's responsibility to refuse).
@@ -587,10 +632,12 @@ func anticipatedBuilds(meta *workflow.ServiceMeta) []topology.StageRef {
 	// stamped yet.
 	snap := workflow.ServiceSnapshot{
 		Hostname:        meta.Hostname,
-		Mode:            meta.ModeFor(meta.Hostname),
+		Mode:            pushSourceMode(meta, meta.Hostname),
 		CloseDeployMode: topology.CloseModeAuto,
 		GitPushState:    topology.GitPushConfigured,
 		Stages:          meta.Stages,
+		SetupName:       meta.SetupNameFor(meta.Hostname),
+		CIBuildTarget:   meta.CIBuildTarget(),
 		DevIsPool:       meta.DevIsPool(),
 		Deployed:        true,
 	}
@@ -602,8 +649,9 @@ func anticipatedBuilds(meta *workflow.ServiceMeta) []topology.StageRef {
 	// deploy of its own, DP-7), so the CI builds every stage, each as it
 	// resolves (docs/spec-workflows.md §13 PM-10).
 	var builds []topology.StageRef
+	target := meta.CIBuildTarget()
 	for _, s := range snaps {
-		if _, ok := meta.StageFor(s.Hostname); ok {
+		if _, ok := meta.StageFor(s.Hostname); ok && (target == "" || target == s.Hostname) {
 			s.CloseDeployMode = topology.CloseModeAuto
 			s.GitPushState = topology.GitPushConfigured
 			s.Deployed = true
@@ -645,16 +693,16 @@ func resolveBuildTarget(meta *workflow.ServiceMeta, requestedService, override s
 	if meta == nil {
 		return builds, nil
 	}
-	// A pair keyed by its dev pool builds only its stages: the pool is never
-	// a CI target, so naming it is no override and asks nothing to confirm.
-	if ov := strings.TrimSpace(override); ov != "" && (ov == meta.Hostname && !meta.DevIsPool() || isStageOf(meta, ov)) {
+	// A push source that is no build target is no override and asks nothing to
+	// confirm.
+	if ov := strings.TrimSpace(override); meta.CIBuilds(ov) {
 		s := meta.SetupNameFor(ov)
 		if s == "" {
 			s = conventionSetup
 		}
 		return []topology.StageRef{{Hostname: ov, SetupName: s}}, nil
 	}
-	if requestedService != "" && requestedService == meta.Hostname && !meta.DevIsPool() &&
+	if requestedService != "" && requestedService == meta.Hostname && meta.CIBuilds(requestedService) &&
 		isStageOf(meta, conventionHost) && conventionHost != meta.Hostname {
 		decision = map[string]any{
 			"requested": requestedService,

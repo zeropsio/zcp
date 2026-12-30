@@ -283,17 +283,78 @@ func checkoutPushRemoteFor(ctx context.Context, ssh ops.SSHDeployer, host, dir, 
 	return at
 }
 
-// gitPushBuildIntegrationConfigured reports whether targetService has a
-// ZCP-managed CI integration wired (webhook or actions) — the only shape
-// that gives a successful git-push an async resolver (the build watch, or
-// its manual record-deploy fallback). Unset/none means nothing will ever
-// rebuild the target from this push.
-func gitPushBuildIntegrationConfigured(stateDir, targetService string) bool {
-	meta, _ := workflow.FindServiceMeta(stateDir, targetService)
-	if meta == nil {
-		return false
+// pushTrigger says whether a push of branch starts a build: a CI integration
+// is recorded for target and builds that branch. trigger is the branch it
+// builds instead. What is not known, an older record or a branch without a
+// name, is taken as built.
+func pushTrigger(ctx context.Context, client platform.Client, projectID, stateDir, target, branch string) (builds bool, trigger string) {
+	meta, _ := workflow.FindServiceMeta(stateDir, target)
+	if meta == nil || meta.BuildIntegration == "" || meta.BuildIntegration == topology.BuildIntegrationNone {
+		return false, ""
 	}
-	return meta.BuildIntegration == topology.BuildIntegrationWebhook || meta.BuildIntegration == topology.BuildIntegrationActions
+	to := pushDestination(branch)
+	if to == "" || to == symbolicHeadRef || meta.TrackedRef == "" || to == meta.TrackedRef {
+		return true, ""
+	}
+	trigger = meta.TrackedRef
+	if meta.BuildIntegration == topology.BuildIntegrationWebhook {
+		// The branch was chosen in the Zerops dashboard, so Zerops says which.
+		trigger = webhookBranch(ctx, client, projectID, meta)
+	}
+	if trigger == "" || trigger == to {
+		return true, ""
+	}
+	return false, trigger
+}
+
+// webhookBranch is the branch whose pushes Zerops builds on the first service
+// meta's CI builds, "" when none can be read.
+func webhookBranch(ctx context.Context, client platform.Client, projectID string, meta *workflow.ServiceMeta) string {
+	host, _ := firstBuild(anticipatedBuilds(meta))
+	if client == nil || projectID == "" || host == "" {
+		return ""
+	}
+	service, err := ops.LookupService(ctx, client, projectID, host)
+	if err != nil {
+		return ""
+	}
+	status, err := client.GetServiceStackIntegrationStatus(ctx, service.ID)
+	if err != nil {
+		return ""
+	}
+	return status.BranchName
+}
+
+// pushSource and pushDestination are the two sides of the refspec branch.
+func pushSource(branch string) string {
+	from, _, _ := strings.Cut(strings.TrimPrefix(branch, "+"), ":")
+	return from
+}
+
+func pushDestination(branch string) string {
+	from, to, named := strings.Cut(strings.TrimPrefix(branch, "+"), ":")
+	if !named {
+		to = from
+	}
+	return strings.TrimPrefix(to, "refs/heads/")
+}
+
+// pushedCommitArgs asks git for the commit a push of branch sends; nil when
+// the push deletes a branch.
+func pushedCommitArgs(branch string) []string {
+	from := pushSource(branch)
+	if from == "" {
+		return nil
+	}
+	return []string{"rev-parse", "--verify", "--quiet", from + "^{commit}"}
+}
+
+// wholeCommit is the commit id git printed, "" for anything else.
+func wholeCommit(printed string) string {
+	if commit := strings.TrimSpace(printed); topology.IsCommitID(commit) {
+		return commit
+	}
+	return ""
 }
 
 // gitPushDestinationTrackable mirrors the SUCCESS-path GF-13 gate (the
@@ -305,11 +366,12 @@ func gitPushBuildIntegrationConfigured(stateDir, targetService string) bool {
 // fallback. Nothing ever builds from a wired pair's change in HQ (SPEC
 // §3.2a), so that destination is never trackable regardless of
 // BuildIntegration. No integration of the pair builds from another
-// repository than the one it records.
-func gitPushDestinationTrackable(stateDir, targetService, inputRemote string, rt runtime.Info) bool {
+// repository than the one it records, nor from another branch than its own
+// (builds, from pushTrigger).
+func gitPushDestinationTrackable(stateDir, targetService, inputRemote string, builds bool, rt runtime.Info) bool {
 	effectiveRemote := resolveEffectiveRemote(stateDir, targetService, inputRemote)
 	recorded := resolveEffectiveRemote(stateDir, targetService, "")
-	return !hqRemoteOfThisMate(effectiveRemote, rt) && !pushesElsewhere(recorded, effectiveRemote) && gitPushBuildIntegrationConfigured(stateDir, targetService)
+	return !hqRemoteOfThisMate(effectiveRemote, rt) && !pushesElsewhere(recorded, effectiveRemote) && builds
 }
 
 // trackedRefOrDefault is the single owner of the GF-7 "main" fallback
@@ -437,6 +499,20 @@ func gitStatusPorcelainCmd(workingDir string) string {
 	return git.UncommittedCommand(ops.ShellQuote(workingDir)) + " 2>/dev/null | head -20"
 }
 
+// pushedCommit is the commit a push of branch from hostname's checkout sends,
+// "" when git does not say it.
+func pushedCommit(ctx context.Context, ssh ops.SSHDeployer, hostname, workingDir, branch string) string {
+	args := pushedCommitArgs(branch)
+	if args == nil {
+		return ""
+	}
+	out, err := sshGitRunner(ctx, ssh, hostname, workingDir)(args...)
+	if err != nil {
+		return ""
+	}
+	return wholeCommit(out)
+}
+
 // dirtyTreeWarning builds the "uncommitted changes were NOT pushed" warning
 // from `git status --porcelain` output. Single owner for both the container
 // (handleGitPush) and local (handleLocalGitPush) git-push paths so the
@@ -490,10 +566,12 @@ func handleGitPush(
 	stateDir string,
 	rt runtime.Info,
 ) *mcp.CallToolResult {
+	branch := resolveTrackedBranch(stateDir, input.TargetService, input.Branch)
+	builds, trigger := pushTrigger(ctx, client, projectID, stateDir, input.TargetService, branch)
 	// A push no build can ever follow records no failure either: nothing would
 	// record a later success over it (GF-13).
 	refused := func(said string, class topology.FailureClass) deployend.End {
-		return refusedGitPush(stateDir, input.TargetService, input.Setup, said, class, gitPushDestinationTrackable(stateDir, input.TargetService, input.RemoteURL, rt))
+		return refusedGitPush(stateDir, input.TargetService, input.Setup, said, class, gitPushDestinationTrackable(stateDir, input.TargetService, input.RemoteURL, builds, rt))
 	}
 
 	if sshDeployer == nil {
@@ -533,7 +611,6 @@ func handleGitPush(
 		end := refused(refusal.Message, topology.FailureClassConfig)
 		return convertError(refusal, WithRecoveryStatus(), WithEnd(end))
 	}
-	branch := resolveTrackedBranch(stateDir, input.TargetService, input.Branch)
 
 	// Pre-flight: the container must have a git repo with at least one
 	// commit at workingDir. A git push with nothing to transmit is either
@@ -666,8 +743,12 @@ func handleGitPush(
 		}
 	}
 
-	// pushedAt anchors the build-watch discovery: integration builds
-	// created at-or-after this instant belong to THIS push.
+	// The build of this push is the one named after its commit; when git does
+	// not say it, the first build created from here on.
+	commit := ""
+	if builds {
+		commit = pushedCommit(ctx, sshDeployer, hostname, workingDir, branch)
+	}
 	pushedAt := time.Now().UTC()
 
 	// Origin is set when it is not the pair's repository or cannot be read
@@ -754,14 +835,14 @@ func handleGitPush(
 	// The push is recorded as a deploy only when a build can follow it (GF-13,
 	// docs/spec-workflows.md §12.6): something was sent, and an integration
 	// builds from it.
-	trackable := result.Status != statusNothingToPush && !elsewhere && gitPushBuildIntegrationConfigured(stateDir, input.TargetService)
+	trackable := result.Status != statusNothingToPush && !elsewhere && builds
 	if trackable {
-		_ = recordGitPush(stateDir, input.TargetService, input.Setup, pushedAt)
+		_ = recordGitPush(stateDir, input.TargetService, input.Setup, commit, pushedAt)
 	}
 
 	// The dirty-tree warning (F1a) leads: it names work that did NOT ship.
 	input.RemoteURL = "" // it may carry a token, and nothing after the push needs it
-	steps := gitPushSteps{Result: result, Input: input, ConfigFile: configFile, PushedAt: pushedAt}
+	steps := gitPushSteps{Result: result, Input: input, ConfigFile: configFile, PushedAt: pushedAt, Commit: commit}
 	for _, warn := range []string{dirtyWarn, dirtyNotRun, validationNotRun} {
 		if warn != "" {
 			steps.Warnings = append(steps.Warnings, warn)
@@ -794,6 +875,10 @@ func handleGitPush(
 		}
 		return answerGitPush(ctx, stateDir, client, projectID, rt, result, steps.Warnings)
 	}
+	if trigger != "" && result.Status != statusNothingToPush {
+		result.NextActions = pushedBesideTrigger(hostname, branch, trigger)
+		return answerGitPush(ctx, stateDir, client, projectID, rt, result, steps.Warnings)
+	}
 	return finishGitPush(ctx, KeptCallDeps{Client: client, LogFetcher: logFetcher, ProjectID: projectID, StateDir: stateDir, RtInfo: rt}, steps, false, kept, onProgress)
 }
 
@@ -807,7 +892,9 @@ type gitPushSteps struct {
 	Input      DeploySSHInput     `json:"input"`
 	ConfigFile string             `json:"configFile,omitempty"`
 	PushedAt   time.Time          `json:"pushedAt"`
-	Warnings   []string           `json:"warnings,omitempty"`
+	// Commit is what the push sent, "" when git did not say it.
+	Commit   string   `json:"commit,omitempty"`
+	Warnings []string `json:"warnings,omitempty"`
 	// Builds are the push's builds seen so far, by the service they build.
 	Builds map[string]string `json:"builds,omitempty"`
 }
@@ -853,6 +940,12 @@ func answerGitPush(ctx context.Context, stateDir string, client platform.Client,
 // one leaves to do.
 func pushedElsewhere(hostname, recorded string) string {
 	return fmt.Sprintf("This was a one-off: %s keeps its repository %s, and nothing here builds from this push. Deliver the work with zerops_deploy targetService=%q strategy=\"git-push\" without remoteUrl.", hostname, recorded, hostname)
+}
+
+// pushedBesideTrigger says what a push of another branch than the one the
+// integration builds leaves to do.
+func pushedBesideTrigger(hostname, branch, trigger string) string {
+	return fmt.Sprintf("The build integration of %s is set to build pushes to %q, so this push of %q starts no build and nothing is recorded as a deploy. To deploy it, bring it into %q and push that branch: zerops_deploy targetService=%q strategy=\"git-push\" branch=%q.", hostname, trigger, branch, trigger, hostname, trigger)
 }
 
 // deployGitPushResponse wraps the push-git result with the structured
@@ -932,12 +1025,12 @@ func gitPushAttempt(setup string, pushedAt time.Time) workflow.DeployAttempt {
 
 // recordGitPush records a push from source that went out, on each service an
 // integration builds from it. Its end is open until a build is read.
-func recordGitPush(stateDir, source, setup string, pushedAt time.Time) error {
+func recordGitPush(stateDir, source, setup, commit string, pushedAt time.Time) error {
 	meta, _ := workflow.FindServiceMeta(stateDir, source)
 	var failed error
 	for _, target := range deployBuildHosts(source, anticipatedBuilds(meta)) {
 		attempt := gitPushAttempt(setup, pushedAt)
-		attempt.End = deployend.Unseen(target, nil, "", pushedAt)
+		attempt.SHA, attempt.End = commit, deployend.Unseen(target, nil, "", pushedAt)
 		failed = errors.Join(failed, workflow.RecordDeployAttempt(stateDir, target, attempt))
 	}
 	return failed
@@ -995,6 +1088,7 @@ func (d KeptCallDeps) watchIntegrationBuildOn(ctx context.Context, steps *gitPus
 	}
 	result.TargetServiceID = service.ID
 	watch, err := ops.WatchIntegrationBuild(ctx, d.Client, service.ID, ops.IntegrationPush{At: steps.PushedAt, BuildID: steps.Builds[buildHost],
+		ProjectID: d.ProjectID, Commit: steps.Commit,
 		Seen: func(versionID string) {
 			if steps.Builds == nil {
 				steps.Builds = map[string]string{}

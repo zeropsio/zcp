@@ -44,6 +44,11 @@ func VersionBuiltFrom(name, commit string) bool {
 	return short != "" && strings.HasPrefix(commit, short)
 }
 
+// VersionNamesCommit reports whether name says which commit it was built from.
+func VersionNamesCommit(name string) bool {
+	return AppVersionCommit(name) != "" || IsCommitID(name) || VersionShortCommit(name) != ""
+}
+
 // VersionShortCommit is the first seven characters of the commit a checkout
 // deploy's name carries, "" for every other name.
 func VersionShortCommit(name string) string {

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -191,9 +192,39 @@ func pipelineHostsOf(state *launchState) pipelineHosts {
 	return h
 }
 
+// ownTags says how to release the part when its dashboard integration starts on
+// other tags than the vX.Y.Z action="release" makes; "" when it takes those.
+func (p launchPart) ownTags() string {
+	if p.family() == topology.BuildIntegrationActions {
+		return ""
+	}
+	var other []string
+	for _, host := range pipelineHostsOf(p.state).ready {
+		current := p.state.PipelineConfigurations[host].CurrentConfig
+		if current != nil && !takesReleaseTag(current.TagRegex) {
+			other = append(other, fmt.Sprintf("%s starts on tags matching %s", host, current.TagRegex))
+		}
+	}
+	if len(other) == 0 {
+		return ""
+	}
+	return strings.Join(other, " and ") + ", which the vX.Y.Z tags of action=\"release\" do not match, so that call would deploy nothing there. Confirm a matching tag with the user, then create and push it yourself in the source repository: git tag -a <tag> -m <tag> && git push origin <tag>."
+}
+
+// takesReleaseTag reports whether an integration with this tag pattern starts
+// on the tags action="release" makes. A pattern that is empty or that Go cannot
+// read is not held against it.
+func takesReleaseTag(pattern string) bool {
+	re, err := regexp.Compile(pattern)
+	return err != nil || re.MatchString(releaseFirstVersion)
+}
+
 // firstReleaseSteps are what brings the first build to the part's services.
 func (p launchPart) firstReleaseSteps() []string {
 	release := "Release: zerops_workflow action=\"release\" service=\"" + p.state.TargetServiceHostname + "\" — tags + pushes; the pipeline builds production."
+	if own := p.ownTags(); own != "" {
+		release = "Release: " + own
+	}
 	if p.meta == nil && p.several {
 		return []string{"No source pair here pushes to this repository, so nothing delivers these services yet. Run git-push-setup for the pair built from it, then call the launch again."}
 	}
@@ -261,15 +292,22 @@ func orderOfOperations(stateDir string, state *launchState) string {
 // closedGuidance is the answer of a launch whose window is closed: its first
 // release and its staged token are behind it.
 func closedGuidance(stateDir string, state *launchState) string {
-	var releases []string
+	var releases, byHand []string
 	for _, part := range launchParts(stateDir, state) {
 		if host := part.state.TargetServiceHostname; host != "" {
+			if own := part.ownTags(); own != "" {
+				byHand = append(byHand, own)
+				continue
+			}
 			releases = append(releases, fmt.Sprintf("zerops_workflow action=\"release\" service=%q", host))
 		}
 	}
 	guidance := "The launch window is closed: " + fmt.Sprintf("%q", state.TargetProjectName) + " was confirmed and its staged token is deleted. A person manages production in the Zerops app."
 	if len(releases) > 0 {
 		guidance += " Later releases go out by tag: " + strings.Join(releases, " and ") + ". A tag deploys a service only once its delivery is wired: blockers name what is missing."
+	}
+	if len(byHand) > 0 {
+		guidance += " A later release: " + strings.Join(byHand, " A later release: ")
 	}
 	return guidance
 }

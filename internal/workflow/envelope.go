@@ -264,6 +264,10 @@ type ServiceSnapshot struct {
 	// runtimeClass and the pair by its stages.
 	DevIsPool bool `json:"-"`
 
+	// CIBuildTarget is the one service of the pair its CI builds, on every half
+	// of it (ServiceMeta.CIBuildTarget); "" is every stage. Off the wire.
+	CIBuildTarget string `json:"-"`
+
 	// CodeInHQ says the pair keeps its code in a Mate's HQ
 	// (ServiceMeta.CodeInHQ), on every half of it: its push is plain git, never
 	// a deploy, so Resolve delivers it directly. Off the envelope wire.

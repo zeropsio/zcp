@@ -395,22 +395,43 @@ func hqReleaseOutcomeWords(guide mergeGuidance) string {
 // v1.0.0 on a tag-less repo. Best-effort: a read failure yields the
 // default suggestion with no existing list.
 func releaseTagSuggestion(ctx context.Context, sshDeployer ops.SSHDeployer, rt runtime.Info, hostname, remote string) ([]string, string) {
-	if !rt.InContainer || sshDeployer == nil {
+	if !rt.InContainer {
+		return localReleaseTagSuggestion(ctx, remote)
+	}
+	if sshDeployer == nil {
 		return nil, releaseFirstVersion
 	}
 	out, err := sshDeployer.ExecSSH(ctx, hostname, "cd /var/www && "+ops.BuildGitTagListCommand(remote))
 	if err != nil {
 		return nil, releaseFirstVersion
 	}
-	var names []string
-	for line := range strings.SplitSeq(string(out), "\n") {
-		idx := strings.LastIndex(line, "refs/tags/")
-		if idx == -1 {
-			continue
-		}
-		names = append(names, strings.TrimSuffix(strings.TrimSpace(line[idx+len("refs/tags/"):]), "^{}"))
+	return releaseNextVersion(listedTagNames(string(out)))
+}
+
+// localReleaseTagSuggestion is releaseTagSuggestion for the checkout zcp runs
+// in. It takes the checkout's own tags too, because the person's git tag
+// refuses a name already there; what it cannot read lists none.
+func localReleaseTagSuggestion(ctx context.Context, remote string) ([]string, string) {
+	origin, _ := readLocalGitRemote(ctx, "")
+	noPrompt := []string{"GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o BatchMode=yes"}
+	listed, _ := runGitWithEnv(ctx, "", noPrompt, "ls-remote", "--tags", gitRemoteFor(origin, remote), "v*")
+	names := listedTagNames(listed)
+	if own, err := runGit(ctx, "", "tag", "--list", "v*"); err == nil {
+		names = append(names, strings.Fields(own)...)
 	}
 	return releaseNextVersion(names)
+}
+
+// listedTagNames are the tags of a git ls-remote --tags output, an annotated
+// one named twice.
+func listedTagNames(out string) []string {
+	var names []string
+	for line := range strings.SplitSeq(out, "\n") {
+		if _, name, ok := strings.Cut(line, "refs/tags/"); ok {
+			names = append(names, strings.TrimSuffix(strings.TrimSpace(name), "^{}"))
+		}
+	}
+	return names
 }
 
 // releaseNextVersion keeps the release tags among names — the shape the

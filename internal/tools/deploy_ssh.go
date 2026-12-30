@@ -310,6 +310,11 @@ func RegisterDeploySSH(
 		// L1 terminal-act rule (spec-git-delivery-target §2): a pair with
 		// git-push configured delivers via PUSH; direct deploys redirect
 		// to the push call unless break-glassed.
+		if !rtInfo.MateEnabled {
+			if refusal := commitDeliveryRefusal(stateDir, input.TargetService, input.Strategy, input.SHA, input.BreakGlass.Bool()); refusal != nil {
+				return refusal, nil, nil
+			}
+		}
 		if redirect := repoDeliveryRedirect(stateDir, input.TargetService, input.Strategy, input.BreakGlass.Bool()); redirect != nil {
 			return redirect, nil, nil
 		}

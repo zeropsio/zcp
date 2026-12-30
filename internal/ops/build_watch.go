@@ -43,7 +43,10 @@ type IntegrationBuildResult struct {
 type IntegrationPush struct {
 	At      time.Time
 	BuildID string
-	Seen    func(versionID string)
+	// Commit is what the push sent and ProjectID where it builds; a build named
+	// after another commit is another push's. "" takes the first build after At.
+	ProjectID, Commit string
+	Seen              func(versionID string)
 }
 
 // WatchIntegrationBuild waits for the integration's build to appear, then
@@ -56,7 +59,7 @@ func WatchIntegrationBuild(
 	onProgress ProgressCallback,
 ) (IntegrationBuildResult, error) {
 	res := IntegrationBuildResult{}
-	query := buildQuery{ServiceID: serviceID, BuildID: push.BuildID, PushedAt: push.At}
+	query := buildQuery{ServiceID: serviceID, BuildID: push.BuildID, PushedAt: push.At, ProjectID: push.ProjectID, Commit: push.Commit}
 	read := func(ctx context.Context) (*platform.AppVersionEvent, bool, error) {
 		ev, err := selectBuild(ctx, client, query)
 		if err != nil {
