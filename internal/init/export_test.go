@@ -3,6 +3,7 @@
 package init
 
 import (
+	"errors"
 	"os"
 	"time"
 
@@ -10,7 +11,6 @@ import (
 	"github.com/zeropsio/zcp/internal/loader"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
-	"github.com/zeropsio/zcp/internal/platform"
 )
 
 // Steps a test runs alone.
@@ -57,7 +57,14 @@ func SetSSHFSMountBase(dir string) { sshfsMountBase = dir }
 func ResetSSHFSMountBase()         { sshfsMountBase = defaultSSHFSMountBase }
 
 func SetSSHFSMounted(fn func(string) (bool, error)) { sshfsMounted = fn }
-func ResetSSHFSMounted()                            { sshfsMounted = platform.IsSSHFSMount }
+func ResetSSHFSMounted()                            { sshfsMounted = mountStateUnknown }
+
+// mountStateUnknown is what a case reads that sets no mount state of its own,
+// on Linux too, where the machine's own /proc/mounts would answer. A mount
+// directory whose state is unknown is not closed.
+func mountStateUnknown(string) (bool, error) { return false, errors.New("mount state unknown") }
+
+func init() { sshfsMounted = mountStateUnknown }
 
 // Lease restore overrides.
 
