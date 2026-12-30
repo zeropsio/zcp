@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 
 	"github.com/zeropsio/zcp/internal/platform"
@@ -95,21 +94,14 @@ func (c Client) ListServices(ctx context.Context, projectID string) ([]platform.
 	return services, nil
 }
 
-// chiefRead is one Chief read of the list read, decoded strictly into out:
-// a field HQ's wire does not name is an answer zcp does not read. HQ's
-// refusal says what it means for the Chief, with HQ's own code and reason.
 func (c Client) chiefRead(ctx context.Context, read string, out any) error {
 	var raw json.RawMessage
 	if err := c.call.json(ctx, http.MethodPost, chiefReadPath, c.authorization(), map[string]string{"read": read}, &raw); err != nil {
 		return chiefRefusal(err)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(out); err != nil {
 		return fmt.Errorf("%w: %w", malformedChiefRead(read), err)
-	}
-	if decoder.Decode(new(any)) != io.EOF {
-		return malformedChiefRead(read)
 	}
 	return nil
 }

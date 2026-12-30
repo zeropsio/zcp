@@ -4318,7 +4318,8 @@ a span attribute.
   `{projects:[{id,name,status,tags}]}`, the organisation's projects the person reaches; `services` is
   `{services:[{id,projectId,name,status,type,category,ports:[{port,protocol,scheme,portRouting,httpRouting}]}]}`,
   every service of those projects, the platform's own among them, `ports` always present and as
-  Zerops holds them. The allowlist is the organisation overview — projects, services with their
+  Zerops holds them. zcp ignores unknown fields in the envelope and in each project, service or port.
+  The allowlist is the organisation overview — projects, services with their
   state and ports. The organisation's people are not read (§2.11). Never environment variables,
   token lists or anything else a Zerops read could carry (non-sensitive variables read in clear, other Mates' keys among them). A
   read joins the allowlist only by the owner's decision written here. HQ's refusal `{code,reason?}`
