@@ -549,8 +549,8 @@ func TestRecordDeployAttempt_SO11_AnEarlierTasksDeployDoesNotCountForThisOne(t *
 	}
 }
 
-// witness: internal/workflow/deploy_intent_targets.go | ResolveAfterDeploy(target, snaps).Builds() → Resolve(target, snaps).Builds()
-// witness: internal/workflow/deploy_intent_targets.go | RoleFor(ws, bt.Hostname) != RoleOutOfScope → RoleFor(ws, h) != RoleOutOfScope
+// witness: internal/workflow/deploy_intent_targets.go | sessionBuildHosts(h, ResolveAfterDeploy(target, snaps), → sessionBuildHosts(h, Resolve(target, snaps),
+// witness: internal/workflow/deploy_intent_targets.go | roles[build.Hostname] != RoleOutOfScope → roles[host] != RoleOutOfScope
 func TestWorkSession_SOTargets_CloseAndProgressRequireTheSameBuilds(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

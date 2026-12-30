@@ -7445,19 +7445,9 @@ The model is the backup:
 `TestClient_RecipeTier_ReadsTheTierFromHQ`, `TestClient_RepoExists_AsksGitWithoutMakingIt`, `TestAdoptPair_RecordsWhatTheAdoptRouteRecords`,
 `TestBuildAgentsMD_Container_StandUpRoutesToTheTool`, `TestServer_StandupToolGating`.
 
-**A stand-up stops at dev.** A new Mate's stand-up done by the model — the fallback,
-when `zerops_standup` stops short — deploys the dev halves it adopted (their build installs
-the packages), starts their dev servers, verifies them, and names the stage as the next step the
-person can ask for: no promotion, so no commit, change or push unasked. zcp tells a
-recipe-born Mate's empty services from deployed ones, so their
-first deploy opens develop's first-deploy branch — which promotes each standard pair to its stage.
-So in a Mate, develop start leaves the
-stage half of an adopted pair whose dev half never deployed out of the session's scope
-(spec-workflows D2f): nothing is asked of the agent, the session closes on the dev halves, and the
-next task's session, its dev half deployed, deploys the stage as before. A pair a Mate created for
-a task keeps deploying its stage on its first deploy — "build a todo app" is
-still the whole prompt (`TestHandleDevelopBriefing_MateStandUp_LeavesTheStageOut`,
-`TestScenario_S14_StageLeftOutOfScope`).
+**A stand-up stops at dev.** When `zerops_standup` stops short, the agent deploys the dev halves,
+starts their dev servers and verifies them. Only the system deploys the stages.
+The same division applies to later develop sessions and newly created pairs (spec-workflows D2f).
 
 **A change's description.** A change opens with a title of
 what it holds and nothing more, while the person reviews it by what it says. So the

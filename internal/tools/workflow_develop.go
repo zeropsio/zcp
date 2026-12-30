@@ -256,7 +256,7 @@ func handleDevelopBriefing(ctx context.Context, engine *workflow.Engine, client 
 	}
 
 	if rt.MateEnabled {
-		input.OutOfScope = appendMissing(input.OutOfScope, mateStandUpStages(ctx, client, projectID, runtimeMetas, scope)...)
+		input.OutOfScope = appendMissing(input.OutOfScope, mateStandUpStages(runtimeMetas, scope)...)
 	}
 
 	if errResult := startDevelopSession(engine, projectID, input, scope); errResult != nil {
@@ -433,49 +433,13 @@ func withLeadNote(result *mcp.CallToolResult, note string) *mcp.CallToolResult {
 	return result
 }
 
-// mateStandUpStages is the stage half of every standard pair in scope that a
-// Mate's stand-up leaves as it is (docs/spec-workflows.md §8 D2f): a pair the
-// Mate adopted — every new Mate is born from the recipe, its services
-// imported without code — whose dev half has never been deployed. A stand-up
-// deploys, starts and verifies the dev half; promoting it to the stage is the
-// person's to ask for. That holds whether zcp auto-included the stage or the
-// agent named it. A pair the Mate created for a task (a classic bootstrap),
-// or one whose dev half already runs deployed code, keeps its stage
-// required: that task's work is checked on its stage.
-//
-// Deployed code is read from the direct service list — the only read that
-// sees an import's placeholder version (source NONE) — and only when a pair
-// is a candidate; a failed read leaves the stage out, the side that
-// promotes nothing unasked.
-func mateStandUpStages(ctx context.Context, client platform.Client, projectID string, runtimeMetas map[string]*workflow.ServiceMeta, scope []string) []string {
-	var candidates []*workflow.ServiceMeta
+func mateStandUpStages(runtimeMetas map[string]*workflow.ServiceMeta, scope []string) []string {
+	var stages []string
 	for _, h := range scope {
 		m := runtimeMetas[h]
-		if m == nil || m.ModeFor(h) != topology.ModeStandard || m.Hostname != h || !m.HasStage() {
-			continue
+		if m != nil && m.Hostname == h && m.ModeFor(h) == topology.ModeStandard {
+			stages = append(stages, m.StageHostnames()...)
 		}
-		if !m.IsAdopted() {
-			continue
-		}
-		candidates = append(candidates, m)
-	}
-	if len(candidates) == 0 {
-		return nil
-	}
-	live := map[string]*platform.ServiceStack{}
-	if client != nil {
-		if services, err := ops.ListProjectServicesDirect(ctx, client, projectID); err == nil {
-			for i := range services {
-				live[services[i].Name] = &services[i]
-			}
-		}
-	}
-	var stages []string
-	for _, m := range candidates {
-		if dev := live[m.Hostname]; dev != nil && dev.HasDeployedCode() {
-			continue
-		}
-		stages = append(stages, m.StageHostnames()...)
 	}
 	return stages
 }

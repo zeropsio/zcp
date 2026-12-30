@@ -114,7 +114,7 @@ func TestPlan_DONext_OpenThenFailedThenMissingThenVerify(t *testing.T) {
 	}
 }
 
-// witness: internal/workflow/build_plan.go | len(builds) > 0 { → len(builds) > 99 {
+// witness: internal/workflow/deploy_intent_targets.go | if len(hosts) == 0 { → if len(hosts) < 99 {
 func TestPlan_DOPushed_ASourceIsPlannedAsWhatItsPushesBuild(t *testing.T) {
 	t.Parallel()
 	env := StateEnvelope{

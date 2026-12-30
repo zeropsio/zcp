@@ -67,6 +67,67 @@ func TestDevelop_WDPoolScope_LegacyModeStillMapsPool(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/workflow_develop.go | m.Hostname == h && m.ModeFor(h) == topology.ModeStandard { → m.Hostname == h && m.ModeFor(h) == topology.ModeStandard && m.IsAdopted() {
+// witness: internal/workflow/deploy_intent_targets.go | if roles[build.Hostname] != RoleOutOfScope { → if roles[build.Hostname] != RoleDeferred {
+func TestDevelop_WDDevClose_CreatedPairClosesOnDevAlone(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		scope       []string
+		push        topology.GitPushState
+		firstDeploy string
+	}{
+		{name: "first deploy", scope: []string{"appdev"}},
+		{name: "explicit stage with push configured", scope: []string{"appdev", "api"}, push: topology.GitPushConfigured, firstDeploy: "2026-11-30T12:01:00Z"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			engine := workflow.NewEngine(dir, workflow.EnvContainer, nil)
+			if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{
+				Hostname:         "appdev",
+				Mode:             topology.PlanModeStandard,
+				Stages:           []topology.StageRef{{Hostname: "api", SetupName: "api"}, {Hostname: "web", SetupName: "web"}},
+				BootstrapSession: "session-1",
+				BootstrappedAt:   "2026-11-30T12:00:00Z",
+				CloseDeployMode:  topology.CloseModeAuto,
+				GitPushState:     tc.push,
+				FirstDeployedAt:  tc.firstDeploy,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			serviceType := platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}
+			client := platform.NewMock().WithServices([]platform.ServiceStack{
+				{ID: "svc-dev", Name: "appdev", ServiceStackTypeInfo: serviceType},
+				{ID: "svc-api", Name: "api", ServiceStackTypeInfo: serviceType},
+				{ID: "svc-web", Name: "web", ServiceStackTypeInfo: serviceType},
+			})
+			result, _, err := handleDevelopBriefing(context.Background(), engine, client, "project-1",
+				WorkflowInput{Intent: "verify development", Scope: tc.scope}, runtime.Info{InContainer: true, MateEnabled: true}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.IsError {
+				t.Fatalf("develop start failed: %s", extractText(result))
+			}
+			t.Cleanup(func() { _ = workflow.DeleteWorkSession(dir, os.Getpid()) })
+			ws, err := workflow.CurrentWorkSession(dir)
+			if err != nil || ws == nil {
+				t.Fatalf("work session = %+v, %v", ws, err)
+			}
+			if !slices.Equal(ws.Services, []string{"api", "appdev", "web"}) || !slices.Equal(workflow.RequiredServices(ws), []string{"appdev"}) {
+				t.Fatalf("services = %v, required = %v, want both stages visible and only appdev required", ws.Services, workflow.RequiredServices(ws))
+			}
+			const at = "2026-12-01T12:00:00Z"
+			ws.Deploys = map[string][]workflow.DeployAttempt{"appdev": {{AttemptedAt: at, End: landed("av-1", at)}}}
+			ws.Verifies = map[string][]workflow.VerifyAttempt{"appdev": {{AttemptedAt: at, PassedAt: at, Passed: true}}}
+			if !workflow.EvaluateAutoClose(dir, ws) {
+				t.Fatalf("dev deployed and verified, session still waiting: %+v", workflow.AutoCloseProgressOf(dir, ws))
+			}
+		})
+	}
+}
+
 // witness: internal/tools/workflow_develop.go | if input.Intent == "" { → if false {
 func TestDevelop_WDIntent_EmptyRefusedBeforeSession(t *testing.T) {
 	t.Parallel()

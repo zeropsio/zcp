@@ -975,19 +975,19 @@ func TestDeploy_DSDownloadBuild_AFailedBuildSaysTheNextSuccessfulDeployRunsZerop
 }
 
 // witness: internal/tools/dev_server_migrate.go | if svc.HasDeployedCode() { → if meta.IsDeployed() {
-func TestDevelop_DSAdopted_TheDevVersionDecidesScopeAndSetup(t *testing.T) {
+func TestDevelop_DSAdopted_TheDevVersionDecidesSetup(t *testing.T) {
 	t.Parallel()
 	placeholder := &platform.ActiveAppVersionDigest{ID: "import", Source: platform.AppVersionSourceNone}
 	built := &platform.ActiveAppVersionDigest{ID: "build", Source: "CLI", Built: true}
 	for _, tc := range []struct {
-		name, stamp               string
-		version                   *platform.ActiveAppVersionDigest
-		unread, leaveStage, first bool
+		name, stamp   string
+		version       *platform.ActiveAppVersionDigest
+		unread, first bool
 	}{
-		{name: "only Stage built", stamp: "2026-10-14", version: placeholder, leaveStage: true, first: true},
+		{name: "only Stage built", stamp: "2026-10-14", version: placeholder, first: true},
 		{name: "dev built before adoption", version: built},
-		{name: "direct read failed", stamp: "2026-10-14", unread: true, leaveStage: true},
-		{name: "dev missing", stamp: "2026-10-14", leaveStage: true},
+		{name: "direct read failed", stamp: "2026-10-14", unread: true},
+		{name: "dev missing", stamp: "2026-10-14"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1009,10 +1009,6 @@ func TestDevelop_DSAdopted_TheDevVersionDecidesScopeAndSetup(t *testing.T) {
 			client := platform.NewMock().WithServices(services)
 			if tc.unread {
 				client.WithError("ListServicesDirect", errors.New("unavailable"))
-			}
-			stages := mateStandUpStages(t.Context(), client, "proj", workflow.ManagedRuntimeIndex([]*workflow.ServiceMeta{meta}), []string{"appdev"})
-			if (len(stages) == 1 && stages[0] == "appstage") != tc.leaveStage {
-				t.Errorf("stages left out = %v, want Stage left out = %t", stages, tc.leaveStage)
 			}
 			const edit = "# local change\n"
 			yaml := edit + todaysDevSetup

@@ -89,17 +89,7 @@ func ResolvedDeployTargets(stateDir string, ws *WorkSession) []string {
 		if target.DevIsPool {
 			continue
 		}
-		var built []string
-		for _, bt := range ResolveAfterDeploy(target, snaps).Builds() {
-			if RoleFor(ws, bt.Hostname) != RoleOutOfScope {
-				built = append(built, bt.Hostname)
-			}
-		}
-		// Nothing it builds is in scope: the service gates itself (D2f).
-		if len(built) == 0 {
-			built = []string{h}
-		}
-		for _, bt := range built {
+		for _, bt := range sessionBuildHosts(h, ResolveAfterDeploy(target, snaps), ws.Roles) {
 			if !seen[bt] {
 				seen[bt] = true
 				out = append(out, bt)
@@ -107,6 +97,19 @@ func ResolvedDeployTargets(stateDir string, ws *WorkSession) []string {
 		}
 	}
 	return out
+}
+
+func sessionBuildHosts(host string, intent DeployIntent, roles map[string]string) []string {
+	var hosts []string
+	for _, build := range intent.Builds() {
+		if roles[build.Hostname] != RoleOutOfScope {
+			hosts = append(hosts, build.Hostname)
+		}
+	}
+	if len(hosts) == 0 {
+		return []string{host}
+	}
+	return hosts
 }
 
 func dedupStrings(in []string) []string {

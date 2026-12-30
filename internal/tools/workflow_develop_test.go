@@ -1078,14 +1078,6 @@ func TestHandleDevelopBriefing_StandardPair_OutOfScopeStage(t *testing.T) {
 	}
 }
 
-// TestHandleDevelopBriefing_MateStandUp_LeavesTheStageOut pins a Mate's
-// stand-up: in a Mate (ZCP_MATE_ENABLED), develop start leaves the stage half
-// of an adopted pair whose dev half was never deployed out of scope — whether
-// zcp auto-included it or the agent named it — so the session deploys,
-// starts and verifies the dev half and promotes nothing. Outside a Mate, for a
-// pair the Mate created itself (a task's classic bootstrap delivers through
-// its stage), and once the dev half has deployed code, the stage is required
-// as before.
 func TestHandleDevelopBriefing_MateStandUp_LeavesTheStageOut(t *testing.T) {
 	t.Parallel()
 
@@ -1103,9 +1095,9 @@ func TestHandleDevelopBriefing_MateStandUp_LeavesTheStageOut(t *testing.T) {
 		{name: "Mate, adopted, never deployed", mate: true, adopted: true, devVersion: placeholder, scope: []string{"appdev"}, wantStageOut: true},
 		{name: "Mate, the agent names the stage too", mate: true, adopted: true, devVersion: placeholder, scope: []string{"appdev", "appstage"}, wantStageOut: true},
 		{name: "not a Mate", mate: false, adopted: true, devVersion: placeholder, scope: []string{"appdev"}},
-		{name: "Mate, a pair it created for a task", mate: true, adopted: false, devVersion: placeholder, scope: []string{"appdev"}},
-		{name: "Mate, dev half runs deployed code", mate: true, adopted: true, devVersion: deployedCode, scope: []string{"appdev"}},
-		{name: "Mate, only the sibling deployed", mate: true, adopted: true, wantStageOut: true, firstDeploy: "2026-09-29T20:00:00Z", devVersion: placeholder, scope: []string{"appdev"}},
+		{name: "Mate, a pair it created for a task", mate: true, adopted: false, devVersion: placeholder, scope: []string{"appdev"}, wantStageOut: true},
+		{name: "Mate, dev half runs deployed code", mate: true, adopted: true, devVersion: deployedCode, scope: []string{"appdev"}, wantStageOut: true},
+		{name: "Mate, only the sibling deployed", mate: true, adopted: true, firstDeploy: "2026-09-29T20:00:00Z", devVersion: placeholder, scope: []string{"appdev"}, wantStageOut: true},
 		{name: "Mate, only the stage in scope", mate: true, adopted: true, devVersion: placeholder, scope: []string{"appstage"}},
 	}
 	for _, tt := range tests {

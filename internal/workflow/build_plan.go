@@ -176,14 +176,7 @@ func plannedHosts(env StateEnvelope) []plannedHost {
 			continue
 		}
 		required := ws.Roles[host] == "" || ws.Roles[host] == RoleRequired
-		built := []string{host}
-		if builds := Resolve(target, env.Services).Builds(); len(builds) > 0 {
-			built = built[:0]
-			for _, build := range builds {
-				built = append(built, build.Hostname)
-			}
-		}
-		for _, name := range built {
+		for _, name := range sessionBuildHosts(host, Resolve(target, env.Services), ws.Roles) {
 			at := slices.IndexFunc(hosts, func(h plannedHost) bool { return h.name == name })
 			if at < 0 {
 				hosts = append(hosts, plannedHost{name: name, required: required})
