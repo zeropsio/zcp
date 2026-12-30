@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
@@ -85,12 +86,62 @@ var zeropsOwnErrors = regexp.MustCompile(`^(internalServerError|5\d\d)$`)
 // ZeropsFailed reports whether Zerops itself failed the process. It is the one
 // reading of that: every other failed process is the person's to fix.
 func ZeropsFailed(p platform.Process) bool {
-	return ProcessOutcomeOf(p.Status) == ProcessFailed && zeropsOwnErrors.MatchString(p.ErrorCode)
+	return ProcessOutcomeOf(p.Status) == ProcessFailed && zeropsOwnErrors.MatchString(p.ErrorCode) && Unready(p) == 0
+}
+
+// Unready is how long a readiness check had, where the process built a version
+// that did not pass it; 0 for any other process. Zerops ends a check that hangs,
+// or has 12 minutes or more, with its own internal error, so the code alone does
+// not tell.
+func Unready(p platform.Process) time.Duration {
+	if ProcessOutcomeOf(p.Status) != ProcessFailed || p.AppVersion == nil || p.ErrorCode != platform.ProcessErrorReadiness && !zeropsOwnErrors.MatchString(p.ErrorCode) {
+		return 0
+	}
+	return p.AppVersion.ReadinessRanOut
+}
+
+// UnreadyCause says that a version did not pass its readiness check within the
+// time it had.
+func UnreadyCause(within time.Duration) string {
+	said := within.String()
+	if strings.HasSuffix(said, "m0s") {
+		said = strings.TrimSuffix(said, "0s")
+	}
+	if strings.HasSuffix(said, "h0m") {
+		said = strings.TrimSuffix(said, "0m")
+	}
+	return "The new version was built, but its readiness check did not pass within " + said + "."
+}
+
+// unreadyReason is what Zerops said of the check and which version runs. Where
+// Zerops gave no reason, a try of the check that passes after Zerops gave up
+// still puts the new version live, with the earlier one named as active.
+func unreadyReason(p platform.Process) string {
+	if p.ErrorCode == platform.ProcessErrorReadiness && p.FailReason != nil {
+		return "Any earlier version keeps running. The check's last answer: " + strings.TrimPrefix(*p.FailReason, platform.ProcessErrorReadiness+": ")
+	}
+	return "Zerops gave no reason (process " + p.ID + "): it ends so a check that hangs or is given 12 minutes or more. One that passes late still puts the new version live, so look at which version answers."
 }
 
 // ZeropsFailedVersion is the newest process that drove version when Zerops
 // itself failed it, "" otherwise.
 func ZeropsFailedVersion(processes []platform.Process, version string) string {
+	if newest := newestOfVersion(processes, version); newest != nil && ZeropsFailed(*newest) {
+		return newest.ID
+	}
+	return ""
+}
+
+// UnreadyVersion is the newest process that drove version when the version did
+// not pass its readiness check, nil otherwise.
+func UnreadyVersion(processes []platform.Process, version string) *platform.Process {
+	if newest := newestOfVersion(processes, version); newest != nil && Unready(*newest) > 0 {
+		return newest
+	}
+	return nil
+}
+
+func newestOfVersion(processes []platform.Process, version string) *platform.Process {
 	var newest *platform.Process
 	var at time.Time
 	for i, p := range processes {
@@ -102,8 +153,5 @@ func ZeropsFailedVersion(processes []platform.Process, version string) string {
 			newest, at = &processes[i], created
 		}
 	}
-	if newest == nil || !ZeropsFailed(*newest) {
-		return ""
-	}
-	return newest.ID
+	return newest
 }

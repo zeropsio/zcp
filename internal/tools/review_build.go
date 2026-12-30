@@ -319,6 +319,11 @@ type reviewVersion struct {
 	created string
 	// outrun is whether a newer version zcp deployed for another commit runs in its place.
 	outrun bool
+	// unready is the time the version's readiness check had and did not pass in
+	// (ops.Unready), 0 for any other.
+	unready time.Duration
+	// zeropsFailed is how many of its builds Zerops itself failed.
+	zeropsFailed int
 }
 
 // reviewVersionOf projects the named, direct stage versions and their builds.
@@ -364,10 +369,20 @@ func reviewVersionOf(head, service, active string, versions []platform.AppVersio
 			}
 		}
 		if id := ops.ZeropsFailedVersion(processes, v.ID); id != "" && !v.Status.Cancelled() {
-			return reviewVersion{seen: seenUnbuilt, id: v.ID, process: id, status: v.Status, created: v.Created}
+			tries := 0
+			for _, p := range processes {
+				if p.AppVersion != nil && p.AppVersion.Name == name && reviewTouches(p, service) && ops.ZeropsFailed(p) {
+					tries++
+				}
+			}
+			return reviewVersion{seen: seenUnbuilt, id: v.ID, process: id, status: v.Status, created: v.Created, zeropsFailed: tries}
 		}
 		if failed {
-			return reviewVersion{seen: seenFailed, id: v.ID, status: v.Status, build: v.Build, created: v.Created, outrun: outruns(v.Sequence)}
+			end := reviewVersion{seen: seenFailed, id: v.ID, status: v.Status, build: v.Build, created: v.Created, outrun: outruns(v.Sequence)}
+			if p := ops.UnreadyVersion(processes, v.ID); p != nil {
+				end.unready = ops.Unready(*p)
+			}
+			return end
 		}
 		return reviewVersion{seen: seenInactive, id: v.ID, status: v.Status, created: v.Created, outrun: outruns(v.Sequence)}
 	}

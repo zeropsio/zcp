@@ -1351,16 +1351,23 @@ func (r *previewRun) failureReason(ctx context.Context, part *previewPart, statu
 			line = ops.RuntimeFailureLine(lines)
 		}
 	}
+	unready := ""
+	if part.found.unready > 0 {
+		unready = ops.UnreadyCause(part.found.unready)
+	}
 	if line != "" {
 		redacted := ops.RedactEnvLogLine(ctx, r.d.client, r.d.rt.ProjectID, part.svc, line, reasonRedaction, maskReviewLogCredentials)
 		if redacted != "" {
-			return previewReason(redacted)
+			return previewReason(unready + " " + redacted)
 		}
 	} else if status.Is(platform.BuildStatusDeployFailed) {
 		if check, ok := part.source.readiness(ctx, r.app+"/"+part.binding.part.Repo, r.candidate(part.binding)); ok {
 			line := fmt.Sprintf("the readiness check GET %s on port %d did not pass", check.Path, check.Port)
-			return previewReason(maskReviewLogCredentials(line))
+			return previewReason(unready + " " + maskReviewLogCredentials(line))
 		}
+	}
+	if unready != "" {
+		return previewReason(unready)
 	}
 	return previewReason(status.String())
 }

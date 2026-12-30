@@ -114,19 +114,24 @@ func (d KeptCallDeps) tellFailedEnd(ctx context.Context, result *ops.DeployResul
 		}
 	}
 	var cause deployend.Cause
+	var unready *platform.Process
 	if by != nil {
-		if ops.ZeropsFailed(*by) {
+		switch {
+		case ops.ZeropsFailed(*by):
 			cause.ZeropsProcess = by.ID
+		case ops.Unready(*by) > 0:
+			unready = by
 		}
 	} else if processes, err := d.Client.GetProjectProcessesDirect(ctx, d.ProjectID); err != nil {
 		cause.Unread = err.Error()
 	} else {
 		cause.ZeropsProcess = ops.ZeropsFailedVersion(processes, version.ID)
+		unready = ops.UnreadyVersion(processes, version.ID)
 	}
 	if phase != "" || cause.ZeropsProcess != "" {
 		result.FailureClassification = ops.ClassifyDeployFailure(ops.FailureInput{
 			Phase: ops.DeployFailurePhase(phase), NothingBuilt: version.FailedBeforeBuild(), BuildLogs: logs, RuntimeLogs: result.RuntimeLogs, ConfigFile: configFile,
-			ZeropsProcess: cause.ZeropsProcess,
+			ZeropsProcess: cause.ZeropsProcess, Unready: unready,
 		})
 		cause.Classified = result.FailureClassification
 	}

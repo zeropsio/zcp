@@ -3,6 +3,7 @@ package ops
 
 import (
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 )
@@ -40,6 +41,17 @@ func TestProcessOutcome_BWOutcome_EveryStatusReadsAsOneOutcome(t *testing.T) {
 	for _, status := range []string{platform.ProcessStatusFailed, platform.ProcessStatusCanceled, platform.ProcessStatusRunning, "NEW"} {
 		if err := ProcessEndError(status, &reason); err == nil {
 			t.Errorf("a %q process is no error", status)
+		}
+	}
+}
+
+// witness: internal/ops/process_outcome.go | zeropsOwnErrors.MatchString(p.ErrorCode) && Unready(p) == 0 → zeropsOwnErrors.MatchString(p.ErrorCode)
+func TestUnready_ZFUnready_ACheckThatRanOutIsNotZeropsFailure(t *testing.T) {
+	t.Parallel()
+	for code, want := range map[string]time.Duration{"500": 12 * time.Minute, "containerAction": 12 * time.Minute, "commandExec": 0} {
+		p := platform.Process{ID: "p", Status: "FAILED", ErrorCode: code, AppVersion: &platform.ProcessAppVersion{ID: "v", ReadinessRanOut: 12 * time.Minute}}
+		if got := Unready(p); got != want || ZeropsFailed(p) || (UnreadyVersion([]platform.Process{p}, "v") != nil) != (want > 0) {
+			t.Errorf("%s: unready after %s, Zerops' own %t; want %s and never Zerops' own", code, got, ZeropsFailed(p), want)
 		}
 	}
 }

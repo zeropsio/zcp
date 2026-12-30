@@ -405,6 +405,10 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 	return lines, done
 }
 
+// mainsAskedFor is how long a main Zerops itself fails is built again in one
+// read: each try holds a whole build, and Preview builds wait for all of them.
+const mainsAskedFor = 30 * time.Minute
+
 // keepMainsBeside brings main's previews to the mains of each read from
 // reads, the newest waiting, and records each read's end in mains once the
 // deploys it started or found running ended: a Preview build after a merge
@@ -422,6 +426,7 @@ func keepMainsBeside(ctx context.Context, deps func(context.Context) (devGitDeps
 		read    hq.MateRead
 		done    []string
 		tries   int
+		began   time.Time
 		again   <-chan time.Time
 		pushes  <-chan struct{}
 		stop    context.CancelFunc
@@ -451,7 +456,7 @@ func keepMainsBeside(ctx context.Context, deps func(context.Context) (devGitDeps
 					continue
 				}
 			}
-			read, done, tries = next, nil, 0
+			read, done, tries, began = next, nil, 0, time.Now()
 			refresh = false
 		case <-again:
 		case _, open := <-pushes:
@@ -466,7 +471,7 @@ func keepMainsBeside(ctx context.Context, deps func(context.Context) (devGitDeps
 					continue
 				}
 			}
-			done, tries = nil, 0
+			done, tries, began = nil, 0, time.Now()
 		}
 		again = nil
 		end := mainsEnd{unread: []string{"zcp has no platform client for the Mate yet"}}
@@ -496,7 +501,7 @@ func keepMainsBeside(ctx context.Context, deps func(context.Context) (devGitDeps
 			log("preview pass: " + line)
 		}
 		if unread := strings.Join(end.unread, "; "); unread != "" {
-			if delay := reviewRetryDelay(tries); delay > 0 {
+			if delay := reviewRetryDelay(tries); delay > 0 && (!end.zeropsFailed || time.Since(began) < mainsAskedFor) {
 				log(fmt.Sprintf("preview pass: %s; zcp asks again in %s", unread, delay))
 				done, tries, again = append(done, end.done...), tries+1, time.After(delay)
 				continue
@@ -544,6 +549,7 @@ type mainsEnd struct {
 	waiting                   []string
 	standup                   bool
 	refresh                   bool
+	zeropsFailed              bool // Zerops itself failed a build of main
 }
 
 // failed is the end with what the pass could not do: asked again when err
@@ -551,6 +557,7 @@ type mainsEnd struct {
 func (e mainsEnd) failed(err error) mainsEnd {
 	if unanswered(err) {
 		e.unread = append(e.unread, err.Error())
+		e.zeropsFailed = e.zeropsFailed || errors.Is(err, ops.ErrZeropsFailed)
 	} else {
 		e.lines = append(e.lines, err.Error())
 	}
@@ -692,7 +699,7 @@ func deployMains(ctx context.Context, d devGitDeps, read hq.MateRead, app string
 	restarted := keepMainsOnMain(ctx, d, read, app, services, others)
 	return mainsEnd{lines: append(end.lines, restarted.lines...), unread: append(end.unread, restarted.unread...),
 		done:     append(slices.DeleteFunc(end.done, func(name string) bool { return slices.Contains(gained, name) }), restarted.done...),
-		followed: end.followed || restarted.followed}
+		followed: end.followed || restarted.followed, zeropsFailed: end.zeropsFailed || restarted.zeropsFailed}
 }
 
 // keepMainsOnMain brings each main's preview not in done to its repository's
@@ -920,6 +927,10 @@ func (s mainStage) look(ctx context.Context, d devGitDeps) (mainLook, error) {
 		at.seen, at.build = mainBuilds, found.process
 	case found.seen == seenActive:
 		at.seen, at.gained = mainRuns, at.gained && startedBefore(s.svc)
+	case found.seen == seenUnbuilt && reviewRetryDelay(found.zeropsFailed-1) == 0:
+		at.seen = mainEnded
+		at.ended = fmt.Errorf("Zerops itself failed main's build on %s %d times (last process %s): only zerops_standup or main's next commit builds it again", //nolint:staticcheck // Zerops is a name.
+			s.svc.Name, found.zeropsFailed, found.process)
 	case found.seen == seenUnbuilt, found.outrun:
 		// Outrun: main moved back to a commit this preview ran before.
 		at.seen = mainOther
@@ -932,6 +943,9 @@ func (s mainStage) look(ctx context.Context, d devGitDeps) (mainLook, error) {
 		at.seen, at.gained = mainEnded, at.gained && found.seen == seenFailed && !found.status.Cancelled()
 		at.ended = fmt.Errorf("main's version %s does not run on %s (%s), which keeps the commit it runs until main moves",
 			found.id, s.svc.Name, cmp.Or(found.status.String(), "its build ended"))
+		if found.unready > 0 {
+			at.ended = fmt.Errorf("main on %s: %s", s.svc.Name, ops.UnreadyCause(found.unready))
+		}
 	}
 	return at, nil
 }
@@ -988,8 +1002,13 @@ func (s mainStage) follow(ctx context.Context, d devGitDeps, process string) err
 	case err != nil:
 		return fmt.Errorf("could not see main's deploy %s end: %w", process, err)
 	case outcome != ops.ProcessFinished:
-		if ended, err := d.client.GetProcess(ctx, process); err == nil && ended != nil && ops.ZeropsFailed(*ended) {
-			return fmt.Errorf("main's deploy %s to %s: %w", process, s.svc.Name, ops.ErrZeropsFailed)
+		if ended, err := d.client.GetProcess(ctx, process); err == nil && ended != nil {
+			switch unready := ops.Unready(*ended); {
+			case unready > 0:
+				return fmt.Errorf("main's deploy %s to %s: %s", process, s.svc.Name, ops.UnreadyCause(unready))
+			case ops.ZeropsFailed(*ended):
+				return fmt.Errorf("main's deploy %s to %s: %w", process, s.svc.Name, ops.ErrZeropsFailed)
+			}
 		}
 		return fmt.Errorf("main's deploy %s to %s %s", process, s.svc.Name, outcome)
 	}

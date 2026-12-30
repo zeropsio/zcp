@@ -29,7 +29,10 @@ type mainsWorld struct {
 	tier  string // HQ's answer to the read of the AI Agent tier
 	life  *mainsLife
 	takes time.Duration // how long Zerops builds main
-	lines []string
+	// fails ends each build of main failed, as it says; failed holds those builds.
+	fails  func(*platform.Process)
+	failed []platform.Process
+	lines  []string
 	// brought is when the preview ran main with its variables, settled when the pass first said so.
 	brought, settled time.Time
 }
@@ -214,10 +217,18 @@ func (w *mainsWorld) build(ctx context.Context) platform.Process {
 	process := platform.Process{ID: "build", ActionName: "stack.build", Status: platform.ProcessStatusRunning, Created: time.Now().Format(time.RFC3339Nano),
 		ServiceStacks: []platform.ServiceStackRef{{ID: "main"}}, AppVersion: &platform.ProcessAppVersion{ID: w.version(), Name: ops.AppVersionName(w.main)}}
 	running := process
-	w.WithProcess(&running).WithProjectProcesses([]platform.Process{running})
+	w.WithProcess(&running).WithProjectProcesses(append(slices.Clone(w.failed), running))
 	w.versions(platform.BuildStatusBuilding)
 	time.AfterFunc(w.takes, func() {
 		ended := process
+		if w.fails != nil {
+			ended.Status = platform.ProcessStatusFailed
+			w.fails(&ended)
+			w.failed = append(w.failed, ended)
+			w.versions(platform.BuildStatusDeployFailed)
+			w.WithProjectProcesses(slices.Clone(w.failed)).WithProcess(&ended)
+			return
+		}
 		ended.Status = platform.ProcessStatusFinished
 		w.versions(platform.AppVersionStatusActive)
 		w.serve(ctx, "main", w.version())
@@ -407,6 +418,7 @@ func TestPreviewPass_MRUnread_EveryAnswerOfThePassHasItsEnd(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/preview_pass.go | (!end.zeropsFailed || time.Since(began) → (time.Since(began)
 // witness: internal/tools/preview_pass.go | maps.Equal(wanted, asked) { → !maps.Equal(wanted, asked) {
 // witness: internal/tools/preview_pass.go | log(fmt.Sprintf("preview pass: %s; zcp asked %d times, so Preview builds no longer wait for main's previews", unread, tries+1)) → continue
 func TestPreviewPass_MRAskAgain_AnUnansweredPassIsAskedAgainAndThenEnds(t *testing.T) {
@@ -424,6 +436,7 @@ func TestPreviewPass_MRAskAgain_AnUnansweredPassIsAskedAgainAndThenEnds(t *testi
 		{"the same main heard before the next try", 1, main, 70 * time.Second, "brought, told"},
 		{"main moved before the next try", 1, moved, 65 * time.Second, "brought, told"},
 		{"every try unanswered", 9, "", 370 * time.Second, "not brought, closed, told"},
+		{"an address unanswered after a long build", 0, "", 31*time.Minute + 10*time.Second, "brought, told"},
 	} {
 		synctest.Test(t, func(t *testing.T) {
 			start := time.Now()
@@ -431,7 +444,11 @@ func TestPreviewPass_MRAskAgain_AnUnansweredPassIsAskedAgainAndThenEnds(t *testi
 			for n := range tc.unread {
 				ends[fmt.Sprintf("versions %d", n+1)] = endUnwritten
 			}
-			w := newMainsWorld(t, fromOlderMain, time.Minute, ends)
+			takes := time.Minute
+			if tc.unread == 0 {
+				takes, ends["switch-on 1"] = 31*time.Minute, endUnwritten
+			}
+			w := newMainsWorld(t, fromOlderMain, takes, ends)
 			if tc.heard != "" {
 				time.Sleep(5 * time.Second)
 				synctest.Wait()
@@ -441,6 +458,46 @@ func TestPreviewPass_MRAskAgain_AnUnansweredPassIsAskedAgainAndThenEnds(t *testi
 			left := w.end()
 			if settled := w.settled.Sub(start).Truncate(time.Second); left != tc.left || settled != tc.settled {
 				t.Errorf("%s: main's preview %s, settled after %s, want %s after %s (said %q)", tc.name, left, settled, tc.left, tc.settled, w.lines)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/preview_pass.go | time.Since(began) < mainsAskedFor) { → time.Since(began) < 24*time.Hour) {
+// witness: internal/tools/preview_pass.go | case found.seen == seenUnbuilt && reviewRetryDelay(found.zeropsFailed-1) == 0: → case false:
+// witness: internal/tools/preview_pass.go | case unready > 0: → case false:
+func TestPreviewPass_ZFMainEnds_AFailedMainHoldsNoPreviewForHours(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name            string
+		within          time.Duration
+		settled         time.Duration
+		builds, atLast  int
+		says, saysAtEnd string
+	}{
+		{"its readiness check ran out", 12 * time.Minute, 14 * time.Minute, 1, 1, "readiness check did not pass within 12m", "readiness check did not pass within 12m"},
+		{"Zerops itself failed it", 0, 43 * time.Minute, 3, 9, "no longer wait", "Zerops itself failed main's build on apistage 9 times"},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			start := time.Now()
+			w := newMainsWorld(t, fromOlderMain, 14*time.Minute, nil)
+			synctest.Wait()
+			w.fails = func(p *platform.Process) {
+				p.ErrorCode, p.AppVersion = "500", &platform.ProcessAppVersion{ID: p.AppVersion.ID, Name: p.AppVersion.Name, ReadinessRanOut: tc.within}
+			}
+			time.Sleep(3 * time.Hour)
+			synctest.Wait()
+			if settled := w.settled.Sub(start); settled < tc.settled-time.Minute || settled > tc.settled+time.Minute || len(w.failed) != tc.builds || !strings.Contains(strings.Join(w.lines, "\n"), tc.says) {
+				t.Errorf("%s: Preview builds waited %s for %d builds of main, want %s and %d (said %q)", tc.name, settled, len(w.failed), tc.settled, tc.builds, w.lines)
+			}
+			for range 5 {
+				w.life.reads <- w.read()
+				time.Sleep(3 * time.Hour)
+				synctest.Wait()
+			}
+			w.life.finish()
+			if len(w.failed) != tc.atLast || !strings.Contains(w.lines[len(w.lines)-1], tc.saysAtEnd) {
+				t.Errorf("%s: main was built %d times, want %d (said last %q)", tc.name, len(w.failed), tc.atLast, w.lines[len(w.lines)-1])
 			}
 		})
 	}

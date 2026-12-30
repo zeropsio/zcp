@@ -124,6 +124,8 @@ func mapProcess(p output.Process) Process {
 		appVersion = &ProcessAppVersion{
 			ID:     p.AppVersion.Id.TypedString().String(),
 			Status: ReadVersionStatus(p.AppVersion.Status.String()),
+
+			ReadinessRanOut: readinessRanOut(p),
 		}
 		if name, ok := p.AppVersion.Name.Get(); ok {
 			appVersion.Name = name.String()

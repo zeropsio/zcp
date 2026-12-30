@@ -307,7 +307,7 @@ func Events(
 	if fetcher != nil {
 		for i := range events {
 			if av := failed[events[i].appVersionID]; av != nil {
-				classifyFailedVersion(ctx, client, fetcher, projectID, av, ZeropsFailedVersion(processes, av.ID), &events[i])
+				classifyFailedVersion(ctx, client, fetcher, projectID, av, processes, &events[i])
 			}
 		}
 	}
@@ -357,15 +357,14 @@ func timelineAppVersions(ctx context.Context, client platform.Client, services [
 
 // classifyFailedVersion gives a failed build or deploy the diagnosis the
 // synchronous deploy path gives it (deploy_poll.go), so the agent reads one
-// field whether zcp or a push outside it drove the build. zeropsProcess is the
-// process Zerops itself failed, "" for none.
-func classifyFailedVersion(ctx context.Context, client platform.Client, fetcher platform.LogFetcher, projectID string, av *platform.AppVersionEvent, zeropsProcess string, te *TimelineEvent) {
+// field whether zcp or a push outside it drove the build.
+func classifyFailedVersion(ctx context.Context, client platform.Client, fetcher platform.LogFetcher, projectID string, av *platform.AppVersionEvent, processes []platform.Process, te *TimelineEvent) {
 	logs, tail := FetchBuildLogTail(ctx, client, fetcher, projectID, av, 200, buildLogTailLines)
 	te.BuildLogTail = tail
 	cls := ClassifyDeployFailure(FailureInput{
 		Phase:        DeployFailurePhase(av.Status.FailedPhase()),
 		NothingBuilt: av.FailedBeforeBuild(),
-		BuildLogs:    logs, ZeropsProcess: zeropsProcess,
+		BuildLogs:    logs, ZeropsProcess: ZeropsFailedVersion(processes, av.ID), Unready: UnreadyVersion(processes, av.ID),
 	})
 	if cls == nil {
 		return

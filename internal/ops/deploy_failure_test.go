@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -1138,6 +1139,32 @@ func TestAnOOMAlertInTheRuntimeLogIsClassifiedAsOutOfMemory(t *testing.T) {
 		RuntimeLogs: []string{"OOM Alert: Process 'zerops-zembed' terminated - memory limit exceeded. Consider increasing the memory limits (min or minFree) in the service configuration."},
 	})
 	assertClassification(t, got, topology.FailureClassStart, "init:oom-killed", "")
+}
+
+// witness: internal/ops/deploy_failure.go | if in.Unready != nil { → if false {
+func TestClassifyDeployFailure_ZFUnreadyTold_NamesTheCheckAndItsTime(t *testing.T) {
+	t.Parallel()
+	answer := "containerAction: httpGet failed, status code 503"
+	for _, tc := range []struct {
+		code, says string
+		reason     *string
+	}{{"500", "Zerops gave no reason (process proc-9): it ends so a check that hangs or is given 12 minutes or more. One that passes late still puts the new version live", nil}, {"containerAction", "Any earlier version keeps running. The check's last answer: httpGet failed, status code 503", &answer}} {
+		cls := ClassifyDeployFailure(FailureInput{Phase: PhaseInit, Unready: &platform.Process{ID: "proc-9", Status: "FAILED", ErrorCode: tc.code, FailReason: tc.reason,
+			AppVersion: &platform.ProcessAppVersion{ID: "v", ReadinessRanOut: 90 * time.Second}}})
+		if cls == nil || cls.Category != topology.FailureClassStart || !strings.Contains(cls.LikelyCause, "did not pass within 1m30s. "+tc.says) ||
+			!strings.Contains(cls.SuggestedAction, "readinessCheck") || !strings.Contains(cls.SuggestedAction, "runtime log") {
+			t.Errorf("a check that ran out with %s is told as %+v", tc.code, cls)
+		}
+	}
+}
+
+// witness: internal/ops/deploy_failure.go | if in.Phase == "" && in.Unready == nil { → if in.Phase == "" || in.Unready != nil {
+func TestClassifyDeployFailure_ZFUnreadyCause_TheLogsReasonComesBeforeTheCheck(t *testing.T) {
+	t.Parallel()
+	cls := ClassifyDeployFailure(FailureInput{Phase: PhaseInit,
+		RuntimeLogs: []string{"OOM Alert: Process 'app' terminated - memory limit exceeded."},
+		Unready:     &platform.Process{ID: "proc-9", Status: "FAILED", ErrorCode: "containerAction", AppVersion: &platform.ProcessAppVersion{ID: "v", ReadinessRanOut: time.Minute}}})
+	assertClassification(t, cls, topology.FailureClassStart, "init:oom-killed", "")
 }
 
 // witness: internal/ops/deploy_failure.go | if in.ZeropsProcess != "" { → if in.ZeropsProcess != "" && in.Phase == "" {

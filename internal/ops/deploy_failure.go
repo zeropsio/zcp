@@ -71,6 +71,9 @@ type FailureInput struct {
 	// ZeropsProcess is the process Zerops itself failed (ZeropsFailedVersion),
 	// "" for a failure of the code or its configuration.
 	ZeropsProcess string
+	// Unready is the process whose version did not pass its readiness check
+	// (UnreadyVersion), nil for any other failure.
+	Unready *platform.Process
 }
 
 // ClassifyDeployFailure inspects a FailureInput and returns the best matching
@@ -95,7 +98,7 @@ func ClassifyDeployFailure(in FailureInput) *topology.DeployFailureClassificatio
 			Signals:         []string{"zerops:internal-error"},
 		}
 	}
-	if in.Phase == "" {
+	if in.Phase == "" && in.Unready == nil {
 		return nil
 	}
 	for _, sig := range failureSignals() {
@@ -117,6 +120,17 @@ func ClassifyDeployFailure(in FailureInput) *topology.DeployFailureClassificatio
 			continue
 		}
 		return nameClassificationConfigFile(out, in.ConfigFile, matched)
+	}
+
+	// The logs name why the app did not pass its check (above), or the check is all there is to name.
+	if in.Unready != nil {
+		return nameClassificationConfigFile(&topology.DeployFailureClassification{
+			Category:    topology.FailureClassStart,
+			LikelyCause: UnreadyCause(Unready(*in.Unready)) + " " + unreadyReason(*in.Unready),
+			SuggestedAction: "Compare deploy.readinessCheck in zerops.yaml with what the app answers, and read the new container's runtime log " +
+				"(deploy response `runtimeLogs`, else zerops_logs for the deploy target). Correct the app or the check, then deploy. The same code fails the same way again.",
+			Signals: []string{"deploy:readiness"},
+		}, in.ConfigFile, "")
 	}
 
 	// No specific signal — fall back to a phase-level baseline so the agent

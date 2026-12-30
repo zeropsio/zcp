@@ -262,6 +262,10 @@ type ProcessAppVersion struct {
 	ID     string        `json:"id,omitempty"`
 	Name   string        `json:"name,omitempty"`
 	Status VersionStatus `json:"status"`
+	// ReadinessRanOut is how long the version's readiness check had without
+	// passing, where the version was built and failed to deploy only after it; 0
+	// for any other (readinessRanOut).
+	ReadinessRanOut time.Duration `json:"-"`
 }
 
 // Process status values returned by the Zerops API. These are wire-format

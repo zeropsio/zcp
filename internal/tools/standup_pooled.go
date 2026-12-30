@@ -521,7 +521,7 @@ func (d standupDeps) commitDeployOne(ctx context.Context, sp *standupPair, s poo
 		var failed ops.StandupRowInput
 		rows.set(s.host, func(in *ops.StandupRowInput) {
 			failed = *in
-			in.AppVersionStatus, in.ProcessStatus, in.ZeropsFailed = platform.VersionStatus{}, "", false
+			in.AppVersionStatus, in.ProcessStatus, in.ZeropsFailed, in.Unready = platform.VersionStatus{}, "", false, 0
 			in.Class, in.Cause = "", ""
 		})
 		select {
@@ -590,6 +590,7 @@ func (d standupDeps) commitDeployOnce(ctx context.Context, sp *standupPair, s po
 	rows.set(s.host, func(in *ops.StandupRowInput) {
 		in.ProcessStatus, in.FailureLogs = process.Status, failureLogs
 		in.ZeropsFailed = res.ProcessID != "" && process.ZeropsFailed
+		in.Unready = process.Unready
 		if version == nil {
 			in.Class = platform.ClassUnreachable
 			in.Cause = fmt.Sprintf("The deployed version of %s could not be read.", s.host)

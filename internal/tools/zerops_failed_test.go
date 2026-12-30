@@ -415,7 +415,7 @@ func (s *standupFailingBuilds) BuildAndDeployAppVersion(_ context.Context, id, _
 	return process, nil
 }
 
-// witness: internal/tools/preview_pass.go | errors.Is(err, ops.ErrZeropsFailed) → false
+// witness: internal/tools/preview_pass.go | errors.Is(err, ops.ErrZeropsFailed) || → false ||
 // witness: internal/tools/preview_pass.go | ops.ZeropsFailed(*ended) → false
 func TestPreviewPass_ZFMain_MainsBuildIsAskedAgain(t *testing.T) {
 	t.Parallel()

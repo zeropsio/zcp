@@ -2325,6 +2325,7 @@ func TestReviewStage_RBFailReason_ReportsVersionBuildDiagnostic(t *testing.T) {
 	const (
 		publicSetup = "zerops: [{setup: api, deploy: {readinessCheck: {httpGet: {path: /healthz, port: 3000}}}}]"
 		readiness   = "the readiness check GET /healthz on port 3000 did not pass"
+		unready     = "The new version was built, but its readiness check did not pass within 1m."
 		built       = "✅ ALL BUILD COMMANDS FINISHED\n┃   PREPARING BUILD.DEPLOY FILES AND FOLDERS   ┃\n✅ BUILD ARTEFACTS READY TO DEPLOY"
 		before      = "2026-11-30T10:00:00Z"
 		created     = "2026-11-30T10:05:00Z"
@@ -2348,7 +2349,13 @@ func TestReviewStage_RBFailReason_ReportsVersionBuildDiagnostic(t *testing.T) {
 		setup           string
 		private         bool
 		runtime         []platform.LogEntry
+		ranOut          time.Duration // of the readiness check (ops.Unready)
 	}{
+		{name: "check ran out", failed: "DEPLOY_FAILED", log: built, setup: publicSetup, ranOut: time.Minute, want: unready + " " + readiness},
+		{name: "check ran out with an error in its container", failed: "DEPLOY_FAILED", log: built, setup: publicSetup, ranOut: time.Minute,
+			runtime: []platform.LogEntry{runtimeLine(after, "new", "Error: no database")}, want: unready + " Error: no database"},
+		{name: "a command's check ran out", failed: "DEPLOY_FAILED", log: built, ranOut: time.Minute,
+			setup: "zerops: [{setup: api, deploy: {readinessCheck: {exec: {command: check-worker}}}}]", want: unready},
 		{name: "build command exits", log: "┃   RUNNING BUILD.BUILDCOMMANDS    ┃\nchecking the size\nnpm error A complete log of this run can be found in: /home/zerops/.npm/_logs/debug-0.log\n━━━━  ❌ npm run build  ━━━━\n[BUILD ERROR] running build commands failed", want: "npm run build failed: checking the size"},
 		{name: "builder wrapper follows diagnostic", log: "Error: build command returned exit 1\n[BUILD ERROR] running build commands failed", want: "Error: build command returned exit 1"},
 		{name: "long diagnostic", log: "Error: " + strings.Repeat("é", 300), want: "Error: " + strings.Repeat("é", 293)},
@@ -2388,12 +2395,16 @@ func TestReviewStage_RBFailReason_ReportsVersionBuildDiagnostic(t *testing.T) {
 				status, phase = tc.failed, reviewPhaseDeploy
 			}
 			containerCreated := created
+			process := reviewTestProcess(previewTestVersion, "FAILED")
+			if tc.ranOut > 0 {
+				process.ErrorCode, process.AppVersion.ReadinessRanOut = "500", tc.ranOut
+			}
 			d := previewTestDeps(t)
 			preview := previewTestPreview()
 			preview.Ports = []platform.Port{{Port: 3000, Scheme: "http"}}
 			mock := previewTestServices(d.client.(*platform.Mock), preview).
 				WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: platform.ReadVersionStatus(status), Build: &platform.BuildInfo{ContainerCreationStart: &containerCreated}}}).
-				WithProjectProcesses([]platform.Process{reviewTestProcess(previewTestVersion, "FAILED")}).
+				WithProjectProcesses([]platform.Process{process}).
 				WithLogAccess(&platform.LogAccess{URL: "https://logs.example"}).
 				WithServiceEnv("preview", append(previewTestMark(7, "apistage"), []platform.ServiceEnvVar{
 					{Key: "APP_VALUE", Content: stageValue, Sensitive: true},

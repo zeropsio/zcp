@@ -3,6 +3,7 @@ package ops
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -23,6 +24,8 @@ type StandupRowInput struct {
 	ProcessStatus    string
 	// ZeropsFailed is that Zerops itself failed the process (ZeropsFailed).
 	ZeropsFailed bool
+	// Unready is the time its readiness check had and did not pass in (Unready).
+	Unready time.Duration
 	// BearerResolves is read for a pool row only.
 	BearerResolves bool
 	// Pool is a stage row's part's pool, whose row says whether the stage
@@ -151,6 +154,9 @@ func failedVersionVerdict(in StandupRowInput, pool standupPoolState) (cause, nex
 		failure := ClassifyDeployFailure(FailureInput{Phase: PhaseInit, RuntimeLogs: in.FailureLogs})
 		if failure != nil && slices.Contains(failure.Signals, runtimeOOMSignal) {
 			return service + " ran out of memory while starting.", "raise " + in.Hostname + "'s minimum memory with zerops_scale before trying setup again"
+		}
+		if in.Unready > 0 {
+			return UnreadyCause(in.Unready), "correct the app or deploy.readinessCheck in zerops.yaml, then " + rebuildStep(in, pool)
 		}
 		cause = service + " could not finish starting after the build completed."
 	case version.Is(platform.BuildStatusBuildFailed):

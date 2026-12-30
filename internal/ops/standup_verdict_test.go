@@ -3,6 +3,7 @@ package ops
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -231,6 +232,16 @@ func TestStandupVerdict_SVStageCause_FailedStartup_ExplainsItToThePerson(t *test
 				t.Errorf("log should appear in the detail alone: %+v", row)
 			}
 		})
+	}
+}
+
+// witness: internal/ops/standup_verdict.go | if in.Unready > 0 { → if false {
+func TestStandupVerdict_ZFUnreadyRow_NamesTheCheck(t *testing.T) {
+	t.Parallel()
+	row := StandupRowOf(StandupRowInput{Hostname: "apistage", Kind: mate.RowStage, Commit: "3f1c2a9", AppVersionID: "v",
+		AppVersionStatus: platform.BuildStatusDeployFailed.Status(), ProcessID: "proc-9", ProcessStatus: "FAILED", Unready: time.Minute})
+	if row.State != mate.RowFailed || !strings.Contains(row.Cause, "readiness check did not pass within 1m.") || !strings.Contains(row.Next, "readinessCheck") {
+		t.Fatalf("a stage that did not pass its check reads %+v", row)
 	}
 }
 

@@ -29,7 +29,8 @@ type ProcessStatusResult struct {
 	Finished   *string `json:"finished,omitempty"`
 	FailReason *string `json:"failReason,omitempty"`
 
-	ZeropsFailed bool `json:"-"`
+	ZeropsFailed bool          `json:"-"`
+	Unready      time.Duration `json:"-"`
 }
 
 // ProcessCancelResult contains the result of a process cancellation.
@@ -338,6 +339,7 @@ func toStatusResult(p *platform.Process) ProcessStatusResult {
 		FailReason: p.FailReason,
 
 		ZeropsFailed: ZeropsFailed(*p),
+		Unready:      Unready(*p),
 	}
 }
 
