@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -106,7 +107,9 @@ func knownSetups(ctx context.Context, ssh ops.SSHDeployer, c descriptionCopy, tr
 // openableTry is try with each declared page of the described repository as
 // the path its .zcp/links.jsonl gives it, captioned with the words given, else
 // the page's label unless the service's name alone says it (its usual page, at
-// the root). Only a dev copy's run carries its pages (§1.0a), so an item by
+// the root). It keeps the page's port only where a dev server of the copy has
+// that port, since a card leaves out an item whose port the opened run does
+// not listen on. Only a dev copy's run carries its pages (§1.0a), so an item by
 // key alone would have nothing to open on the Preview, where the person tries
 // the result. The file
 // is read once, only for a key and only from a copy serving the Draft at the
@@ -124,6 +127,7 @@ func openableTry(ctx context.Context, ssh ops.SSHDeployer, c descriptionCopy, tr
 		return try
 	}
 	file := links.Parse([]byte(*checkout.Links))
+	ports := sync.OnceValue(func() []int { return devPorts(ctx, ssh, c) })
 	out := slices.Clone(try)
 	for i, t := range out {
 		if !declared(t) {
@@ -137,11 +141,31 @@ func openableTry(ctx context.Context, ssh ops.SSHDeployer, c descriptionCopy, tr
 		page := pages.Pages[at]
 		home := page.Path == "/" && pages.Usual != nil && pages.Usual.Page == page.Key
 		out[i].Page, out[i].Path = "", page.Path
+		if page.Port != 0 && slices.Contains(ports(), page.Port) {
+			out[i].Port = page.Port
+		}
 		if strings.TrimSpace(t.Caption) == "" && !home {
 			out[i].Caption = page.Label
 		}
 	}
 	return out
+}
+
+// devPorts are the ports of c's declared dev servers, none for a copy that
+// does not answer within draftServersReadBudget.
+func devPorts(ctx context.Context, ssh ops.SSHDeployer, c descriptionCopy) []int {
+	ctx, cancel := context.WithTimeout(ctx, draftServersReadBudget)
+	defer cancel()
+	ds, err := ops.ReadDevServers(ctx, ssh, c.name, c.root)
+	if err != nil {
+		return nil
+	}
+	ds.Service = c.pool
+	var ports []int
+	for _, server := range ds.Servers() {
+		ports = append(ports, server.Port)
+	}
+	return ports
 }
 
 // tryItems is try on the wire, each item in its repository, the described
