@@ -134,7 +134,7 @@ func TestAppPropose_RPGapsAtRelease_ReleaseAndPutLiveNameWhatProductionLacks(t *
 	} {
 		t.Run(name, func(t *testing.T) {
 			stateDir := t.TempDir()
-			writeRecipeRecord(stateDir, recipeRequiredRecord{Required: []string{other, recipeClosureStep(refusal, nil)}})
+			writeRecipeRecord(stateDir, recipeRequiredRecord{AppID: "a1", Required: []string{other, recipeClosureStep(refusal, nil)}})
 			fake := httptest.NewServer(hqtest.StateRoute(`{"rev":1,"projectId":"P_MATE","appId":"a1","appName":"Tea Shop"`+tt.facts+`,"repos":[],"changes":[],"chief":null}`, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/api/mate/recipe/production" {
 					_, _ = w.Write([]byte(`{"state":"absent"}`))

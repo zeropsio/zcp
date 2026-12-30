@@ -178,17 +178,17 @@ func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, r
 		Description: "Only when the person asks to release, or to put what is merged live: proposes it as a card showing what goes out; a person releases with their own access. Never by yourself after a merge: say the change is merged and waits for a release. Releases nothing; says when nothing waits or no production exists yet.",
 		Annotations: orgPropose("Propose a release"),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in AppProposeReleaseInput) (*mcp.CallToolResult, any, error) {
-		offer, application, gap, err := src.releaseOffer(ctx)
+		offer, application, gap, read, err := src.releaseOffer(ctx)
 		if err != nil {
 			return convertError(err), nil, nil
 		}
 		result, err := ops.ProposeRelease(projectID, application, uuid.NewString, offer, gap, in.Reason)
-		gaps, err := withRecipeGaps(stateDir, gap == ops.ReleaseNoProduction, err)
+		gaps, err := withRecipeGaps(stateDir, read, gap == ops.ReleaseNoProduction, err)
 		// The card is the person's to see, and in an application that limits
 		// who merges the release may not be theirs to press.
 		if result != nil {
 			result.Note += ops.ReleaseSetupNote(src.productionTier(ctx))
-			result.Note += gaps + mergeGuidanceOf(hqIdentity(src.rt).ReadMate(hq.MatePartApp)).note()
+			result.Note += gaps + mergeGuidanceOf(read).note()
 		}
 		return orgAnswer(result, err)
 	})
@@ -366,18 +366,19 @@ func (a observedApp) productionTier(ctx context.Context) ops.ProductionTier {
 // else this project's) and why HQ may name none: no production yet
 // (nothingLive), one outside Mate (runsOutside), else nothing waits, also
 // for an unread fact.
-func (a observedApp) releaseOffer(ctx context.Context) (*ops.ReleaseOfferParams, string, ops.ReleaseGap, error) {
+func (a observedApp) releaseOffer(ctx context.Context) (*ops.ReleaseOfferParams, string, ops.ReleaseGap, hq.MateRead, error) {
 	client, err := a.keyed()
 	if err != nil {
-		return nil, "", ops.ReleaseNothingWaits, err
+		return nil, "", ops.ReleaseNothingWaits, hq.MateRead{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, hqCallTimeout)
 	defer cancel()
 	o, err := client.ReleaseOffer(ctx)
 	if err != nil {
-		return nil, "", ops.ReleaseNothingWaits, hqUnread("whether anything waits for release", err)
+		return nil, "", ops.ReleaseNothingWaits, hq.MateRead{}, hqUnread("whether anything waits for release", err)
 	}
-	state, err := client.ReadMate(hq.MatePartApp).State()
+	read := client.ReadMate(hq.MatePartApp)
+	state, err := read.State()
 	application := a.rt.ProjectName
 	gap := ops.ReleaseNothingWaits
 	if err == nil {
@@ -396,5 +397,5 @@ func (a observedApp) releaseOffer(ctx context.Context) (*ops.ReleaseOfferParams,
 	if o != nil {
 		offer = &ops.ReleaseOfferParams{Head: o.Head, Suggestion: o.Suggestion}
 	}
-	return offer, application, gap, nil
+	return offer, application, gap, read, nil
 }

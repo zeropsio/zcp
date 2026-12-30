@@ -104,6 +104,7 @@ type recipeOutcome struct {
 	// composed against main — whether or not the recipe composed — or found
 	// no pair left to compose from, which requires nothing.
 	decided bool
+	appID   string
 	// newParts is what the pass left of this Mate's new parts, recorded
 	// beside Required for status (recipeNewPartsSteps); nil when none.
 	newParts *recipeNewParts
@@ -248,6 +249,12 @@ const (
 	recipePassBeside
 )
 
+func (outcome recipeOutcome) recordRefusal(stateDir string) {
+	if outcome.decided {
+		writeRecipeRecord(stateDir, recipeRequiredRecord{AppID: outcome.appID, Required: outcome.Required, Waiting: outcome.waiting})
+	}
+}
+
 // groupRecipePass is the pass itself, for whoever asked.
 func groupRecipePass(
 	ctx context.Context,
@@ -282,15 +289,13 @@ func groupRecipePass(
 	}
 	comp, early, ok := composeGroupRecipePass(ctx, client, httpClient, rt, stateDir, schemas, ask == recipePassUnasked, nil, nil)
 	if !ok {
-		if early.decided {
-			writeRecipeRecord(stateDir, recipeRequiredRecord{Required: early.Required, Waiting: early.waiting})
-		}
+		early.recordRefusal(stateDir)
 		return early
 	}
 	defer comp.close()
 	comp.accessOwed = accessOwed
 	outcome := groupRecipeProposals(ctx, comp, recipeOutcome{Warnings: comp.warnings, Unread: early.Unread, Required: early.Required})
-	writeRecipeRecord(stateDir, recipeRequiredRecord{Required: outcome.Required, NewParts: outcome.newParts, Waiting: early.waiting})
+	writeRecipeRecord(stateDir, recipeRequiredRecord{AppID: comp.appID, Required: outcome.Required, NewParts: outcome.newParts, Waiting: early.waiting})
 	if !outcome.unfinished {
 		writeRecipePassDone(stateDir, recipePassDone{Ended: time.Now(), Pairs: pairs, Line: outcome.Line, Unread: outcome.Unread, Required: outcome.Required})
 	}
@@ -737,7 +742,7 @@ func composeGroupRecipePass(
 	if err != nil {
 		return groupRecipeComposition{}, recipeOutcome{Line: fmt.Sprintf("the group recipe is not proposed yet (%v) — retrying on the next pass.", err)}, false
 	}
-	var outcome recipeOutcome
+	outcome := recipeOutcome{appID: repo.AppID}
 	app := observedApp{doer: httpClient, projectID: rt.ProjectID, rt: rt, stateDir: stateDir}
 	var environments []appEnvironment
 	mainRead.Go(func() { open(repo.AppID) })

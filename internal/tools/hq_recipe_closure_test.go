@@ -6,11 +6,16 @@ package tools
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops/bundle"
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -170,6 +175,11 @@ func TestGroupRecipe_TierClosure_RefusalIsARequiredStep(t *testing.T) {
 	if text := recipeStatusText(t, lab); !strings.Contains(text, "→ REQUIRED: "+step) {
 		t.Errorf("status does not head with the step:\n%s", text)
 	}
+	lab.hq.moveMate("app-2")
+	lab.snapshotMate(t.Context())
+	if strings.Contains(recipeStatusText(t, lab), "MAIL_URL") {
+		t.Error("status still names the previous application's gap")
+	}
 }
 
 // The step is the last pass's verdict, not a mark: once the setup stops
@@ -251,5 +261,96 @@ func TestGroupRecipe_TierClosure_NothingLeftToCompose_StepGone(t *testing.T) {
 
 	if got := readRecipeRecord(lab.stateDir).Required; len(got) != 0 {
 		t.Errorf("status still reads a required step with no pair left: %v", got)
+	}
+}
+
+func closureOutcome(t *testing.T, app string) recipeOutcome {
+	t.Helper()
+	_, _, err := bundle.BuildGroupRecipe(bundle.GroupRecipeInputs{
+		Name: "shop", ProjectHostnames: []string{"appdev", "appstage", "mailpit"},
+		Runtimes: []bundle.GroupRuntime{{
+			DevHostname: "appdev", ServiceType: "nodejs@22", RepoURL: "https://hq.example/git/o/" + app + "/appdev", SetupName: "api",
+			Stages: []bundle.GroupStage{{Hostname: "appstage", SetupName: "prod"}}, ZeropsYAMLBody: closureReadsMail,
+		}},
+	})
+	var refusal *bundle.TierClosureError
+	if !errors.As(err, &refusal) {
+		t.Fatalf("want a closure refusal, got %v", err)
+	}
+	return recipeOutcome{appID: app, decided: true, Required: []string{recipeClosureStep(refusal, nil)}}
+}
+
+// witness: internal/tools/hq_recipe_required.go | app == nil || record.AppID != *app → app == nil
+func TestGroupRecipe_RPMoved_OnlyThePresentApplicationsSteps(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	closureOutcome(t, labApp).recordRefusal(dir)
+	record := readRecipeRecord(dir)
+	record.NewParts = &recipeNewParts{Hosts: []string{"newpart"}, Change: 1}
+	writeRecipeRecord(dir, record)
+	name := "shop"
+	check := func(app string, want bool) {
+		t.Helper()
+		facts := hq.MateFacts{AppName: &name, Changes: []hq.MateChange{{Number: 1, State: hq.ChangeOpen, Repos: []hq.ChangeRepo{{Repo: hq.RecipeRepo}}}}}
+		if app != "" {
+			facts.AppID = &app
+		}
+		state := hq.NewMateState(facts)
+		steps := strings.Join(recipeStatusSteps(dir, &state), " ")
+		if strings.Contains(steps, "MAIL_URL") != want || strings.Contains(steps, "newpart") != want {
+			t.Errorf("status in %q has the wrong steps, want previous steps = %v", app, want)
+		}
+		read := hq.HeardState(state)
+		note, _ := withRecipeGaps(dir, read, false, nil)
+		_, err := withRecipeGaps(dir, read, true, &platform.PlatformError{})
+		if strings.Contains(note, "MAIL_URL") != want || strings.Contains(err.(*platform.PlatformError).Suggestion, "MAIL_URL") != want {
+			t.Errorf("release note or refusal in %q has the wrong gap, want gap = %v", app, want)
+		}
+	}
+	check(labApp, true)
+	check("app-2", false)
+	check("", false)
+	if closureStepOf(recipeStatusSteps(dir, nil)) == "" {
+		t.Error("offline status lost the last refusal")
+	}
+	if len(recipeGapSteps(dir, hq.MateRead{})) == 0 {
+		t.Error("a release proposed while the state cannot be read lost the last warning")
+	}
+	for _, data := range []string{`{"required":["MAIL_URL"]}`, `{"appId":"app-2","required":["MAIL_URL"]`} {
+		if err := os.WriteFile(filepath.Join(dir, hqStateDir, recipeRequiredFile), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		check("app-2", false)
+		if closureStepOf(recipeStatusSteps(dir, nil)) != "" || strings.Contains(strings.Join(recipeStatusSteps(dir, nil), " "), "MAIL_URL") {
+			t.Errorf("a record without an owner is read as the last reading: %s", data)
+		}
+	}
+}
+
+// witness: internal/tools/hq_recipe.go | AppID: outcome.appID, Required: outcome.Required → Required: outcome.Required
+func TestGroupRecipe_RPMovedLate_RefusalBelongsToTheComposingPass(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	outcome := closureOutcome(t, labApp)
+	app := "app-2"
+	current := hq.NewMateState(hq.MateFacts{AppID: &app})
+	outcome.recordRefusal(dir)
+	if closureStepOf(recipeStatusSteps(dir, &current)) != "" {
+		t.Error("B inherited A's late refusal")
+	}
+	original := labApp
+	first := hq.NewMateState(hq.MateFacts{AppID: &original})
+	if closureStepOf(recipeStatusSteps(dir, &first)) == "" {
+		t.Error("A lost its late refusal")
+	}
+	closureOutcome(t, app).recordRefusal(dir)
+	recipeOutcome{appID: app, Required: []string{"undecided"}}.recordRefusal(dir)
+	if closureStepOf(recipeStatusSteps(dir, &current)) == "" {
+		t.Error("B lost its own refusal")
+	}
+	closureOutcome(t, original).recordRefusal(dir)
+	recipeOutcome{appID: app, decided: true}.recordRefusal(dir)
+	if closureStepOf(recipeStatusSteps(dir, nil)) != "" {
+		t.Error("A's refusal outlived a clean pass in B")
 	}
 }

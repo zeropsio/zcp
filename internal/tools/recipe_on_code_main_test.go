@@ -53,7 +53,7 @@ func TestKeepRecipeOnCodeMain_RCDeclined_ADeclinedProposalIsNotAskedAgainOnEachW
 	defer cancel()
 	go func() {
 		defer close(done)
-		keepRecipeOnCodeMain(ctx, reads, wake, func(bool) bool { passes++; return answer })
+		keepRecipeOnCodeMain(ctx, reads, wake, func(bool, hq.MateRead) bool { passes++; return answer })
 	}()
 	for _, step := range steps {
 		passes, answer = 0, step.answers
@@ -107,7 +107,7 @@ func TestKeepRecipeOnCodeMain_RCCodeMain_AMoveOfACodeMainProposesTheRecipeItsPar
 	defer cancel()
 	go func() {
 		defer close(done)
-		keepRecipeOnCodeMain(ctx, reads, wake, func(recipeHasMain bool) bool { passes = append(passes, recipeHasMain); return true })
+		keepRecipeOnCodeMain(ctx, reads, wake, func(recipeHasMain bool, _ hq.MateRead) bool { passes = append(passes, recipeHasMain); return true })
 	}()
 	for _, step := range steps {
 		passes = nil
@@ -135,4 +135,25 @@ func equalBools(a, b []bool) bool {
 		}
 	}
 	return true
+}
+
+// witness: internal/tools/recipe_on_code_main.go | return err == nil && len(readRecipeRecord(stateDir).forApp(app).Waiting) > 0 → return err == nil && app != nil && len(readRecipeRecord(stateDir).Waiting) > 0
+func TestKeepRecipeOnCodeMain_RPMovedWait_OnlyItsOwnSetupRunsThePass(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeRecipeRecord(dir, recipeRequiredRecord{AppID: labApp, Waiting: []recipeWaitingPart{{Host: "appstage", Repo: "appdev"}}})
+	head := "aaa"
+	for _, app := range []string{labApp, "app-2"} {
+		reads := make(chan hq.MateRead, 1)
+		reads <- hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "appdev", MainHead: &head}, {Name: hq.RecipeRepo, MainHead: &head}}})
+		close(reads)
+		waiting := false
+		keepRecipeOnCodeMain(t.Context(), reads, nil, func(hasMain bool, read hq.MateRead) bool {
+			waiting = hasMain && recipeSetupWaiting(dir, read)
+			return true
+		})
+		if waiting != (app == labApp) {
+			t.Errorf("waiting setup runs a pass in %s = %v", app, waiting)
+		}
+	}
 }

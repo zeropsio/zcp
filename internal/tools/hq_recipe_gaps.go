@@ -88,8 +88,12 @@ func (c groupRecipeComposition) gapsOf(files map[string]string) []recipe.Gap {
 
 // recipeGapSteps are those of the last recipe pass's required steps that name
 // such a read (recipeClosureStep, recipeHeldBackSteps).
-func recipeGapSteps(stateDir string) []string {
-	return slices.DeleteFunc(readRecipeRecord(stateDir).Required, func(step string) bool {
+func recipeGapSteps(stateDir string, read hq.MateRead) []string {
+	record := readRecipeRecord(stateDir)
+	if app, err := read.App(); err == nil {
+		record = record.forApp(app)
+	}
+	return slices.DeleteFunc(record.Required, func(step string) bool {
 		return !strings.HasPrefix(step, recipeHeldBackStep) && !strings.Contains(step, bundle.ClosureRefusal)
 	})
 }
@@ -97,8 +101,8 @@ func recipeGapSteps(stateDir string) []string {
 // withRecipeGaps is what a release's ask answers with those reads said: in
 // note, and in the refusal err of an application with no production yet, where
 // putting it live is what comes next.
-func withRecipeGaps(stateDir string, noProduction bool, err error) (note string, _ error) {
-	steps := recipeGapSteps(stateDir)
+func withRecipeGaps(stateDir string, read hq.MateRead, noProduction bool, err error) (note string, _ error) {
+	steps := recipeGapSteps(stateDir, read)
 	if len(steps) == 0 {
 		return "", err
 	}

@@ -39,12 +39,12 @@ func KeepRecipeOnCodeMain(ctx context.Context, env func() func(string) string, s
 	var schemas *schema.Cache
 	wake := time.NewTicker(recipeOnCodeMainAgain)
 	defer wake.Stop()
-	keepRecipeOnCodeMain(ctx, stateRead, wake.C, func(recipeHasMain bool) bool {
+	keepRecipeOnCodeMain(ctx, stateRead, wake.C, func(recipeHasMain bool, read hq.MateRead) bool {
 		d, ok := deps(ctx)
 		if !ok {
 			return true
 		}
-		if recipeHasMain && len(readRecipeRecord(d.stateDir).Waiting) == 0 && !recipeAwaitsStage(ctx, d) {
+		if recipeHasMain && !recipeSetupWaiting(d.stateDir, read) && !recipeAwaitsStage(ctx, d) {
 			return true
 		}
 		if schemas == nil {
@@ -79,7 +79,7 @@ const recipeOnCodeMainAgain = 10 * time.Minute
 // should try again, false once a person declined the proposal. A read that
 // failed or names no code main moves nothing. pass runs on this goroutine, so
 // moves during a pass come as the next read.
-func keepRecipeOnCodeMain(ctx context.Context, stateRead <-chan hq.MateRead, wake <-chan time.Time, pass func(recipeHasMain bool) bool) {
+func keepRecipeOnCodeMain(ctx context.Context, stateRead <-chan hq.MateRead, wake <-chan time.Time, pass func(recipeHasMain bool, read hq.MateRead) bool) {
 	var (
 		mains      map[string]string
 		recipeMain string
@@ -91,7 +91,7 @@ func keepRecipeOnCodeMain(ctx context.Context, stateRead <-chan hq.MateRead, wak
 			return
 		case <-wake:
 			if mains != nil && recipeMain == "" && again {
-				again = pass(false)
+				again = pass(false, hq.MateRead{})
 			}
 		case read, open := <-stateRead:
 			if !open {
@@ -105,7 +105,7 @@ func keepRecipeOnCodeMain(ctx context.Context, stateRead <-chan hq.MateRead, wak
 			was := mains
 			mains, recipeMain = code, main
 			if was == nil || codeMainsMoved(was, code) {
-				again = pass(recipeMain != "")
+				again = pass(recipeMain != "", read)
 			}
 		}
 	}
@@ -162,4 +162,9 @@ func codeMainsMoved(was, now map[string]string) bool {
 		}
 	}
 	return false
+}
+
+func recipeSetupWaiting(stateDir string, read hq.MateRead) bool {
+	app, err := read.App()
+	return err == nil && len(readRecipeRecord(stateDir).forApp(app).Waiting) > 0
 }

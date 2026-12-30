@@ -49,6 +49,7 @@ const recipeRequiredFile = "group-recipe.json"
 // recipeRequiredRecord is what recipeRequiredFile holds: the required steps
 // and what the pass left of the Mate's new parts.
 type recipeRequiredRecord struct {
+	AppID    string          `json:"appId"`
 	Required []string        `json:"required,omitempty"`
 	NewParts *recipeNewParts `json:"newParts,omitempty"`
 	// Waiting are the parts left out until their setup is on main.
@@ -285,7 +286,14 @@ func readRecipeRecord(stateDir string) recipeRequiredRecord {
 		return recipeRequiredRecord{}
 	}
 	var record recipeRequiredRecord
-	if json.Unmarshal(data, &record) != nil {
+	if json.Unmarshal(data, &record) != nil || record.AppID == "" {
+		return recipeRequiredRecord{}
+	}
+	return record
+}
+
+func (record recipeRequiredRecord) forApp(app *string) recipeRequiredRecord {
+	if app == nil || record.AppID != *app {
 		return recipeRequiredRecord{}
 	}
 	return record
@@ -298,6 +306,11 @@ func readRecipeRecord(stateDir string) recipeRequiredRecord {
 // as status heard it, nil when it was not.
 func recipeStatusSteps(stateDir string, state *hq.MateState) []string {
 	record := readRecipeRecord(stateDir)
+	if state != nil {
+		if app, err := state.App(); err == nil {
+			record = record.forApp(app)
+		}
+	}
 	return slices.Concat(record.Required, recipeNewPartsSteps(record.NewParts, state), recipeWaitingSteps(record.Waiting), recipeJudgedSteps(stateDir, state))
 }
 
@@ -310,6 +323,9 @@ func writeRecipeRecord(stateDir string, record recipeRequiredRecord) {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			fmt.Fprintf(os.Stderr, "zcp: group recipe record: %v\n", err)
 		}
+		return
+	}
+	if record.AppID == "" {
 		return
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
