@@ -553,11 +553,17 @@ type ProblemNext struct {
 	Target string `json:"target,omitempty"`
 }
 
-// ProblemEvidence holds HQ's safe handles for inspecting the original operation.
 type ProblemEvidence struct {
-	ProcessID    string `json:"processId,omitempty"`
-	AppVersionID string `json:"appVersionId,omitempty"`
-	LogURL       string `json:"logUrl,omitempty"`
+	ProcessID    string           `json:"processId,omitempty"`
+	AppVersionID string           `json:"appVersionId,omitempty"`
+	LogURL       string           `json:"logUrl,omitempty"`
+	Settings     []ProblemSetting `json:"settings,omitempty"`
+}
+
+type ProblemSetting struct {
+	Service string          `json:"service"`
+	Field   string          `json:"field"`
+	To      json.RawMessage `json:"to"`
 }
 
 // The states of HQ's published-schema result (RecipeValidation.State).

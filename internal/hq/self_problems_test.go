@@ -1,9 +1,37 @@
 package hq
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 )
+
+// witness: internal/hq/self.go | json:"settings,omitempty" → json:"-"
+func TestMateState_MSSettings_FindingsKeepTheSettingsAReleaseCouldNotApply(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ name, to string }{
+		{"set", `"noeviction"`},
+		{"remove", `null`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			evidence := `{"settings":[{"service":"cache","field":"profileOverrides.maxmemory-policy","to":` + tt.to + `}]}`
+			body := `{"mate":{"rev":1,"projectId":"p1","problems":[{"code":"service_settings_unverified","evidence":` + evidence + `}]}}`
+			read, err := decodeMateAnswer([]byte(body), "p1", MatePartProblems)
+			if err != nil {
+				t.Fatal(err)
+			}
+			problems, err := read.Problems()
+			if err != nil || len(problems) != 1 {
+				t.Fatalf("problems = %+v, error %v", problems, err)
+			}
+			got, err := json.Marshal(problems[0].Evidence)
+			if err != nil || string(got) != evidence {
+				t.Errorf("evidence = %s, error %v, want %s", got, err, evidence)
+			}
+		})
+	}
+}
 
 func TestClient_Self_Problems_DecodesHQFindingsAndOlderHQ(t *testing.T) {
 	t.Parallel()

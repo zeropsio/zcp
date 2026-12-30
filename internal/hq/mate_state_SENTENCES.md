@@ -13,4 +13,5 @@
 - MS-TURN — The state file's `turn` is read only whole: a boolean `running` and an RFC 3339 `at`; a file without it, or with one missing either or whose time does not parse, says nothing of turns. Breaks: a server that does not say whether a turn runs lets dev pools sleep under a working agent, or a turn without a time reads as one that ended long ago.
 - MS-OWNER — The Mate's owner is the `ownerUserId` HQ sends with the chief part, none where it is null. Breaks: no colleague's Mate is named by its owner, so the agent takes a colleague's Mate for its owner's own.
 - MS-OWNNAME — A Mate's own name is HQ's name for it without the name of its application in front, the whole name where it has none. Breaks: a person reads the application's name as part of the Mate's.
+- MS-SETTINGS — A release finding keeps each service, field and desired value, including `null` for removal. Breaks: readers lose the settings that the release could not apply.
 - MS-SERVICES — HQ must answer each reported hostname once under the Mate key. Breaks: the Mate creates another service or deploys while an answer is missing.
