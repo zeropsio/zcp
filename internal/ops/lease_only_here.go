@@ -270,6 +270,10 @@ func parseUnsavedWork(out string) unsavedWork {
 		built, cached := builtPaths(strings.Join(config, "\n"))
 		for _, entry := range entries {
 			if madeAgain(entry, projects, built, cached) {
+				if tree != "" {
+					entry = tree + "/" + entry
+				}
+				w.listed = append(w.listed, entry)
 				continue
 			}
 			if tree != "" {

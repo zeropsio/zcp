@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -137,11 +138,21 @@ func readCopy(ctx context.Context, d LeaseDeps, alias string) CopyWork {
 		return lost(why)
 	}
 	if m.wake.started {
-		defer func() { repark(context.WithoutCancel(ctx), d, rec) }()
+		stop := func() { repark(context.WithoutCancel(ctx), d, rec) }
+		if d.saves != nil {
+			d.saves.addStop(stop)
+		} else {
+			defer stop()
+		}
 	}
 	if m.err == nil {
-		if guard := m.readWork(ctx, d); guard.lost != "" {
+		guard := m.readWork(ctx, d)
+		if guard.lost != "" {
 			return lost(guard.lost)
+		}
+		m.readLoss(ctx, d)
+		if d.saves != nil && (m.err == nil || len(guard.keep.entries) > 0 || guard.keepErr != nil) {
+			d.saves.add(guard.keep, guard.keepErr, &rec)
 		}
 	}
 	switch {
@@ -222,6 +233,14 @@ func ReadDevWork(ctx context.Context, d LeaseDeps, host, root string) DevWork {
 		w.Census = census
 		held, err = readUnsavedWork(ctx, ssh, host)
 		failed = errors.Join(failed, err)
+		if d.saves != nil && (err == nil || len(held.ignored) > 0) {
+			c := keptCopy{host: host, root: root, repo: strings.TrimSpace(rest), acquired: d.now().UTC().String()}
+			if census != nil && len(census.Trees) > 0 {
+				c.branch = census.Trees[0].Branch
+			}
+			verifyErr := c.inspect(ctx, d, held)
+			d.saves.add(c, verifyErr, nil)
+		}
 	} else if rest != "" {
 		w.Loose = strings.Split(rest, "\n")
 		for _, name := range w.Loose {
@@ -252,4 +271,86 @@ func ReadDevWork(ctx context.Context, d LeaseDeps, host, root string) DevWork {
 	}
 	w.mark = markWord(h.Sum(nil), w.Unread != "")
 	return w
+}
+
+// CopySaves holds the copies of one delete, replacement or scale until
+// the caller checks its confirmations and submits the operation.
+type CopySaves struct {
+	deps    LeaseDeps
+	mu      sync.Mutex
+	copies  []keptCopy
+	records []*leaseRecord
+	stops   []func()
+	err     error
+}
+
+func (s *CopySaves) ReadWith(d LeaseDeps) LeaseDeps {
+	if d.MateEnabled {
+		s.deps = d
+		d.saves = s
+	}
+	return d
+}
+
+func (s *CopySaves) addStop(stop func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stops = append(s.stops, stop)
+}
+
+func (s *CopySaves) add(c keptCopy, err error, rec *leaseRecord) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.err = errors.Join(s.err, err)
+	s.copies = append(s.copies, c)
+	s.records = append(s.records, rec)
+}
+
+func (s *CopySaves) Save(ctx context.Context) error {
+	if s.err != nil {
+		return fmt.Errorf("check ignored files: %w", s.err)
+	}
+	if len(s.copies) == 0 {
+		return nil
+	}
+	for _, rec := range s.records {
+		if rec != nil && releaseTargetChanged(s.deps.StateDir, *rec) {
+			return changedTargetRefusal(rec.alias())
+		}
+	}
+	planCopies(s.copies)
+	saves, err := saveCopies(ctx, s.deps, s.copies)
+	if err != nil {
+		return fmt.Errorf("keep copies: %w", err)
+	}
+	next := make([]keptCopy, len(s.copies))
+	for i, c := range s.copies {
+		if rec := s.records[i]; rec != nil && releaseTargetChanged(s.deps.StateDir, *rec) {
+			return changedTargetRefusal(c.host)
+		}
+		ssh := atRoot{SSHExecutor: s.deps.SSH, root: c.root}
+		out, err := ssh.ExecSSH(ctx, c.host, leaseUnsavedFilesCommand())
+		if err != nil {
+			return fmt.Errorf("cannot check ignored files again on %s", c.host)
+		}
+		w := parseUnsavedWork(string(out))
+		next[i] = keptCopy{host: c.host, root: c.root}
+		if err := next[i].inspect(ctx, s.deps, w); err != nil {
+			return fmt.Errorf("check saved files: %w", err)
+		}
+	}
+	planCopies(next)
+	for i, c := range s.copies {
+		if err := c.unchanged(ctx, s.deps, next[i]); err != nil {
+			return fmt.Errorf("keep copy: %w", err)
+		}
+	}
+	return saves.check()
+}
+
+func (s *CopySaves) Close() {
+	for _, stop := range s.stops {
+		stop()
+	}
+	s.stops = nil
 }

@@ -50,6 +50,7 @@ var _ SwarmAPI = (*platform.SwarmClient)(nil)
 
 // LeaseDeps are what the lease operations need.
 type LeaseDeps struct {
+	saves       *CopySaves
 	mateAcquire bool
 	// draftAcquire: the acquire is zcp's own, for a Draft (DP-44), refused
 	// once the branch's group holds no copy of the agent's.
@@ -315,6 +316,7 @@ type LeaseView struct {
 	Reused     bool   `json:"reused,omitempty"`
 	AcquiredAt string `json:"acquiredAt,omitempty"`
 	Note       string `json:"note,omitempty"`
+	Recovery   string `json:"recovery,omitempty"`
 	// SupervisorVersion is the version the running supervisor reported when
 	// this acquire or unpark made sure it was answering.
 	SupervisorVersion string `json:"supervisorVersion,omitempty"`
@@ -1541,7 +1543,18 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, disca
 		// rewire, either of which can outlast work landing there (a
 		// conversation sharing the lease): it reads it again right before
 		// the reset (DP-4).
+		saves, saveErr := saveCopies(ctx, d, []keptCopy{guard.keep})
+		if saveErr != nil {
+			return LeaseChange{}, nil, reparkAfterRefusal(ctx, d, rec, wake, handBackOverlay(ctx, d, rec, siblings, rewired, saveErr))
+		}
 		again, held, err := guardRelease(ctx, d, rec, discard)
+		if err == nil && again.lost == "" {
+			err = guard.keep.unchanged(ctx, d, again.keep)
+			if err == nil {
+				err = saves.check()
+			}
+		}
+		guard.recovery = saves[0].note
 		if err != nil {
 			return LeaseChange{}, held, reparkAfterRefusal(ctx, d, rec, wake, handBackOverlay(ctx, d, rec, siblings, rewired, err))
 		}
@@ -1607,6 +1620,7 @@ func releaseGuarded(ctx context.Context, d LeaseDeps, rec leaseRecord, guard lea
 	if err != nil {
 		return LeaseView{}, err
 	}
+	view.Recovery = guard.recovery
 	view.Note = joinNotes(guard.note, view.Note, releasedParkedNote(parked, guard, view))
 	return view, nil
 }

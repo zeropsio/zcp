@@ -98,6 +98,8 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 		// Work only its containers hold is named first, and read again on the
 		// confirmed call: what was written since makes the marks another
 		// (docs/spec-workflows.md §8 DR-1).
+		var saves ops.CopySaves
+		defer saves.Close()
 		var serviceID string
 		if cfg.copies != nil && input.ServiceHostname != "" {
 			services, err := ops.ListProjectServicesDirect(ctx, client, projectID)
@@ -109,7 +111,7 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 				return convertError(err), nil, nil
 			}
 			serviceID = svc.ID
-			loss, err := deletedCopies(ctx, cfg.copies(), svc)
+			loss, err := deletedCopies(ctx, saves.ReadWith(cfg.copies()), svc)
 			if err != nil {
 				return convertError(err), nil, nil
 			}
@@ -136,6 +138,9 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 			}
 		}
 
+		if err := saves.Save(ctx); err != nil {
+			return convertError(err), nil, nil
+		}
 		// Unmount SSHFS before delete so the service still exists for a clean
 		// unmount. A failure does not stop the delete; the result says so.
 		var unmountWarning string
@@ -155,6 +160,7 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
+		saves.Close()
 		steps := deleteSteps{Hostname: input.ServiceHostname, Process: proc, UnmountWarning: unmountWarning, Production: production}
 		if stateDir != "" {
 			ctx = context.WithoutCancel(ctx) // a caller gone leaves no step undone

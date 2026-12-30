@@ -79,7 +79,7 @@ func (e *LeasePoolFullError) releaseIdle(ctx context.Context, d LeaseDeps) (Idle
 	since := u.now.Add(-leaseIdleAfter)
 	for _, v := range u.yours {
 		liveness := livenessOf(v)
-		if v.Unverified || v.Repo == "" || !liveness.idle(u.now) || !releasable(v) {
+		if v.Unverified || v.Repo == "" || !liveness.idle(u.now) || !idleReturnable(v) {
 			continue
 		}
 		idle := agoText(u.now.Sub(liveness.last))
@@ -134,7 +134,12 @@ func copyIdle(ctx context.Context, d LeaseDeps, rec leaseRecord, since time.Time
 	facts := readLeaseFacts(ctx, d, rec)
 	v := rec.view(LeaseStateHeld)
 	v.Activity, v.Unsaved = facts.activity, facts.unsaved
-	return livenessOf(v).idle(since.Add(leaseIdleAfter)) && releasable(v)
+	return livenessOf(v).idle(since.Add(leaseIdleAfter)) && idleReturnable(v)
+}
+
+func idleReturnable(v LeaseView) bool {
+	u := v.Unsaved
+	return releasable(v) || u != nil && u.FileCount == u.Ignored && u.UnpushedCommits == 0 && u.Stashes == 0
 }
 
 // removalRunning reports whether the pool's orchestrator is removing one of

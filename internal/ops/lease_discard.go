@@ -121,8 +121,8 @@ func changedTargetRefusal(alias string) error {
 		"Check zerops_lease action=status before releasing a copy")
 }
 
-// readWork is the release guard's read of m: its work, the commits a refusal
-// lists and what the discard mark covers. m.err says the read is not complete.
+// readWork is the release guard's read of m: its work and what of it zcp can
+// save. m.err says the read is not complete. readLoss adds what a refusal says.
 func (m *releaseMember) readWork(ctx context.Context, d LeaseDeps) leaseGuardResult {
 	var guard leaseGuardResult
 	guard, m.work, m.err = inspectUnsavedWork(ctx, d, m.rec)
@@ -131,8 +131,31 @@ func (m *releaseMember) readWork(ctx context.Context, d LeaseDeps) leaseGuardRes
 		m.work = unsavedWork{}
 		return guard
 	}
+	guard.keep = keptCopy{host: m.rec.alias(), root: LeaseWorkDir, repo: recordRepo(m.rec), branch: recordBranch(m.rec), acquired: m.rec.AcquiredAt}
+	guard.keepErr = guard.keep.inspect(ctx, d, m.work)
+	return guard
+}
+
+// The group budget decides which entries still need a discard mark.
+func finishReleaseReads(ctx context.Context, d LeaseDeps, members []*releaseMember) []keptCopy {
+	copies := make([]keptCopy, len(members))
+	for i, m := range members {
+		copies[i] = m.guard.keep
+	}
+	planCopies(copies)
+	for i, m := range members {
+		m.guard.keep = copies[i]
+		if d.MateEnabled {
+			m.work.ignored = copies[i].excess
+		}
+	}
+	runMembers(members, func(m *releaseMember) { m.readLoss(ctx, d) })
+	return copies
+}
+
+func (m *releaseMember) readLoss(ctx context.Context, d LeaseDeps) {
 	if !m.work.any() {
-		return guard
+		return
 	}
 	m.held = unsavedWorkOf(ctx, d, m.rec.alias(), m.work)
 	if m.err != nil && m.work.unpushed > 0 {
@@ -146,7 +169,6 @@ func (m *releaseMember) readWork(ctx context.Context, d LeaseDeps) leaseGuardRes
 	if err != nil && m.err == nil {
 		m.err = withNote(m.refusal(d), "zcp could not read what it contains ("+sshFailureText(err)+")")
 	}
-	return guard
 }
 
 func (m *releaseMember) copyRead() copyRead {
@@ -172,13 +194,14 @@ func singleDiscardCall(rec leaseRecord) string {
 
 func guardRelease(ctx context.Context, d LeaseDeps, rec leaseRecord, discard LeaseDiscard) (leaseGuardResult, []LeaseUnsavedWork, error) {
 	m := releaseMember{rec: rec}
-	guard := m.readWork(ctx, d)
-	if guard.lost != "" {
-		return guard, nil, nil
+	m.guard = m.readWork(ctx, d)
+	if m.guard.lost != "" || m.guard.keepErr != nil {
+		return m.guard, nil, m.guard.keepErr
 	}
+	finishReleaseReads(ctx, d, []*releaseMember{&m})
 	var held []LeaseUnsavedWork
 	if m.held.Alias != "" && m.err == nil {
 		held = []LeaseUnsavedWork{m.held}
 	}
-	return guard, held, discard.decide([]copyRead{m.copyRead()}, singleDiscardCall(rec), m.refusal(d))
+	return m.guard, held, discard.decide([]copyRead{m.copyRead()}, singleDiscardCall(rec), m.refusal(d))
 }

@@ -73,8 +73,9 @@ func leaseReleaseFailure(err error) (string, *LeaseReleaseFailure) {
 // LeaseReleasedEntry is a lease the call released and what became of its
 // container (ops.LeaseView.ReleaseOutcome: kept-warm, removed, reset or lost).
 type LeaseReleasedEntry struct {
-	Lease   string `json:"lease"`
-	Outcome string `json:"outcome"`
+	Lease    string `json:"lease"`
+	Outcome  string `json:"outcome"`
+	Recovery string `json:"recovery,omitempty"`
 }
 
 // LeaseRefusedEntry is a lease that keeps its branch: the unsaved work a
@@ -239,7 +240,7 @@ func releaseLeaseAnswer(change ops.LeaseChange, err error, branch string) (Lease
 			}
 			continue
 		}
-		answer.Released = append(answer.Released, LeaseReleasedEntry{Lease: v.Alias, Outcome: v.ReleaseOutcome()})
+		answer.Released = append(answer.Released, LeaseReleasedEntry{Lease: v.Alias, Outcome: v.ReleaseOutcome(), Recovery: v.Recovery})
 	}
 	// By alias: a group's leases are acquired at once, each stamped to the
 	// second its own reservation answered, so their acquire order is the

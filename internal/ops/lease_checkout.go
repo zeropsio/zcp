@@ -1031,6 +1031,7 @@ func handBackOutcome(rec leaseRecord, view LeaseView, err error) (what, next str
 // lose it: the one answer every release reads (inspectUnsavedWork).
 type unsavedWork struct {
 	files    []string // git status --porcelain lines
+	listed   []string // generated entries to search for private env files on return
 	ignored  []string // paths git ignores that nothing writes again (madeAgain)
 	stashes  []string // "stash@{0}: <what git says of it>"
 	unpushed int      // commits on no remote branch, from any local branch or HEAD
@@ -1201,6 +1202,9 @@ func readUnsavedWork(ctx context.Context, ssh git.SSHExecutor, alias string) (un
 
 // leaseGuardResult is what the release guard learned about the container.
 type leaseGuardResult struct {
+	keep     keptCopy
+	keepErr  error
+	recovery string
 	// note is said to the agent on a release that went ahead unchecked.
 	note string
 	// lost: ssh could not reach the container, and the orchestrator says it

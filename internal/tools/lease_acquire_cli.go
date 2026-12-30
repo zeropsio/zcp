@@ -29,8 +29,9 @@ type LeaseAcquireAnswer struct {
 }
 
 type acquiredLease struct {
-	Lease  acquiredLeaseIdentity `json:"lease"`
-	Reused bool                  `json:"reused"`
+	Recovery string                `json:"recovery,omitempty"`
+	Lease    acquiredLeaseIdentity `json:"lease"`
+	Reused   bool                  `json:"reused"`
 }
 
 type acquiredLeaseIdentity struct {
@@ -71,7 +72,7 @@ func AcquireLeaseAnswer(ctx context.Context, deps ops.LeaseDeps, pool, repo, bra
 	return LeaseAcquireAnswer{acquiredLease: &acquiredLease{
 		Lease: acquiredLeaseIdentity{ID: v.HolderID, Alias: v.Alias, Pool: v.Pool, Branch: v.Branch, Repo: v.Repo,
 			AcquiredAt: v.AcquiredAt, ContainerHostname: v.ContainerHostname},
-		Reused: v.Reused,
+		Reused: v.Reused, Recovery: v.Recovery,
 	}}, LeaseAcquireExitHeld
 }
 

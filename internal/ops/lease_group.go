@@ -445,6 +445,9 @@ func leaseAcquireGroup(ctx context.Context, d LeaseDeps, pools []string, repo, b
 		}
 		views = append(views, m.view)
 	}
+	if len(views) > 0 {
+		views[0].Recovery = keptOnAcquire(d, views[0].Repo, branch)
+	}
 	return LeaseAcquireOutcome{LeaseChange: LeaseChange{Leases: views, Rewired: rewired}, Placed: decision.Said, Waits: decision.Waits}, nil
 }
 
@@ -1782,7 +1785,7 @@ type releaseMember struct {
 	// not tell (a refusal of the branch).
 	work unsavedWork
 	held LeaseUnsavedWork
-	// content is what the work's paths hold, for the discard mark (readWork).
+	// content is what the work's paths hold, for the discard mark (readLoss).
 	content string
 	err     error
 	view    LeaseView
@@ -1992,6 +1995,7 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 		return LeaseChange{}, kept.err
 	}
 	readMembers(ctx, d, members)
+	copies := finishReleaseReads(ctx, d, members)
 	if err := refuseBeforeLock(ctx, d, members, repo, branch, settledHead, discard); err != nil {
 		return LeaseChange{}, err
 	}
@@ -2029,11 +2033,24 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 	// can outlast work landing in one (a conversation sharing a lease):
 	// every lease still to be released is read again before any is
 	// released, and work in one refuses the branch (DP-4).
-	rereadMembers(ctx, d, members, branch, settledHead)
+	saves, saveErr := saveCopies(ctx, d, copies)
+	if saveErr == nil {
+		for i, m := range members {
+			m.guard.recovery = saves[i].note
+		}
+		rereadMembers(ctx, d, members, branch, settledHead, copies)
+	}
 	moved := settledHead != "" && slices.ContainsFunc(members, func(m *releaseMember) bool {
 		return m.lost == "" && m.guard.lost == "" && !m.settled
 	})
-	if release, err := branchReleaseGuard(d, members, repo, branch, discard); !release || moved {
+	if saveErr == nil {
+		_, saveErr = branchReleaseGuard(d, members, repo, branch, discard)
+	}
+	if saveErr == nil && !moved {
+		saveErr = saves.check()
+	}
+	if saveErr != nil || moved {
+		err := saveErr
 		keepParked(d, members, settledHead, moved, err)
 		err = dropEndedOnCall(ctx, d, members, reparkMembers(ctx, d, members, err))
 		after, note := rewireGroupAfterFailure(ctx, d, members, siblings, rewired, false)
@@ -2079,7 +2096,7 @@ func readMembers(ctx context.Context, d LeaseDeps, members []*releaseMember) {
 
 // rereadMembers reads the members again under the group's lock, right before
 // the first of them is released.
-func rereadMembers(ctx context.Context, d LeaseDeps, members []*releaseMember, branch, settledHead string) {
+func rereadMembers(ctx context.Context, d LeaseDeps, members []*releaseMember, branch, settledHead string, before []keptCopy) {
 	runMembers(members, func(m *releaseMember) {
 		if m.lost != "" || m.guard.lost != "" || m.verdict.own == leaseUnverified {
 			return
@@ -2098,7 +2115,20 @@ func rereadMembers(ctx context.Context, d LeaseDeps, members []*releaseMember, b
 			}
 		}
 		again := m.readWork(ctx, d)
+		m.guard.keep, m.guard.keepErr = again.keep, again.keepErr
 		m.guard.lost, m.guard.note = again.lost, joinNotes(m.guard.note, again.note)
+	})
+	finishReleaseReads(ctx, d, members)
+	indexes := make([]int, len(members))
+	for i := range indexes {
+		indexes[i] = i
+	}
+	runMembers(indexes, func(i int) {
+		m := members[i]
+		if m.lost != "" || m.guard.lost != "" || m.verdict.own == leaseUnverified || m.guard.keepErr != nil {
+			return
+		}
+		m.guard.keepErr = before[i].unchanged(ctx, d, m.guard.keep)
 		if settledHead != "" && !m.work.any() && m.err == nil && m.guard.lost == "" {
 			m.settled, m.err = checkoutSettled(ctx, d, m.rec, branch, settledHead)
 		}
@@ -2410,6 +2440,9 @@ func branchReleaseGuard(d LeaseDeps, members []*releaseMember, repo, branch stri
 	var copies []copyRead
 	for _, m := range members {
 		if m.lost == "" && m.guard.lost == "" {
+			if m.guard.keepErr != nil {
+				return false, m.guard.keepErr
+			}
 			copies = append(copies, m.copyRead())
 		}
 	}

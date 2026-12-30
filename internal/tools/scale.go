@@ -114,18 +114,20 @@ func RegisterScale(srv *mcp.Server, client platform.Client, projectID string, rt
 			return convertError(err), nil, nil
 		}
 
+		var saves ops.CopySaves
+		defer saves.Close()
 		var refused *DiagnosedDestruction
 		guard := ops.WithPoolShrinkGuard(poolDeps, func(plan ops.PoolShrink) error {
 			deps := poolDeps
 			if cfg.copies != nil {
 				deps = cfg.copies()
 			}
-			expected := poolShrinkDestruction(ctx, deps, plan, input)
+			expected := poolShrinkDestruction(ctx, saves.ReadWith(deps), plan, input)
 			if err := ValidateDestructiveAck(input.ConfirmDestructive, expected); err != nil {
 				refused = &expected
 				return err
 			}
-			return nil
+			return saves.Save(ctx)
 		})
 		result, err := ops.Scale(ctx, client, projectID, input.ServiceHostname, ops.ScaleParams{
 			CPUMode:           input.CPUMode,
@@ -143,6 +145,7 @@ func RegisterScale(srv *mcp.Server, client platform.Client, projectID string, rt
 			MinFreeCPUCores:   input.MinFreeCPUCores,
 			MinFreeCPUPercent: input.MinFreeCPUPercent,
 		}, scaleOptions(cfg.stateDir, input.ServiceHostname, guard)...)
+		saves.Close()
 		if err != nil {
 			if refused != nil {
 				return convertError(err, WithWouldDestroy(refused)), nil, nil

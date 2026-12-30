@@ -519,7 +519,7 @@ func releasedCopiesWords(leases []ops.LeaseView, what, stays string) string {
 		case lease.Error != "":
 			held = append(held, withError)
 		default:
-			went = append(went, lease.Alias+releaseOutcomeWords(lease.ReleaseOutcome()))
+			went = append(went, strings.TrimSpace(lease.Alias+releaseOutcomeWords(lease.ReleaseOutcome())+" "+lease.Recovery))
 		}
 	}
 	still := strings.Join(held, ", ") + " " + stays

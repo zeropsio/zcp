@@ -166,12 +166,22 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 				return convertError(err), nil, nil
 			}
 		}
-		if blocked, gateErr := gateOverride(ctx, client, projectID, input, filePath, overridden, cfg.copies); gateErr != nil {
+		var saves ops.CopySaves
+		defer saves.Close()
+		copies := cfg.copies
+		if copies != nil {
+			copies = func() ops.LeaseDeps { return saves.ReadWith(cfg.copies()) }
+		}
+		if blocked, gateErr := gateOverride(ctx, client, projectID, input, filePath, overridden, copies); gateErr != nil {
 			return convertError(gateErr, WithRecoveryStatus()), nil, nil
 		} else if blocked != nil {
 			return blocked, nil, nil
 		}
+		if err := saves.Save(ctx); err != nil {
+			return convertError(err), nil, nil
+		}
 		result, err := plan.ApplyImport(ctx, bearerService(rt))
+		saves.Close()
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}

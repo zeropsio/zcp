@@ -80,7 +80,7 @@ func daysAgo(n float64) time.Time {
 	return idleNow.Add(-time.Duration(n * 24 * float64(time.Hour)))
 }
 
-// witness: internal/ops/pool_idle_take.go | return livenessOf(v).idle(since.Add(leaseIdleAfter)) && releasable(v) → return releasable(v)
+// witness: internal/ops/pool_idle_take.go | return livenessOf(v).idle(since.Add(leaseIdleAfter)) && idleReturnable(v) → return idleReturnable(v)
 func TestLeaseAcquire_LPFullTake_ReleasesOnlyAnIdleChangesCopies(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -140,12 +140,15 @@ func TestLeaseAcquire_LPFullTake_ReleasesOnlyAnIdleChangesCopies(t *testing.T) {
 						return nil, errors.New("checkout unavailable")
 					case command == leaseActivityCommand():
 						return []byte(idleAnswer(changed, tt.files, tt.unpushed, time.Time{}, tt.connections)), nil
+					case command == leaseUnsavedFilesCommand():
+						return []byte(strings.Join(tt.files, "\n")), nil
 					case command == leaseUnpushedCommand():
 						return []byte("0"), nil
 					}
 					return nil, nil
 				}}
 
+				p.deps.SSH = &keptTestSSH{SSHDeployer: p.deps.SSH, root: t.TempDir()}
 				out, err := p.acquire(t)
 
 				_, deletes, _ := p.orch.log()

@@ -313,8 +313,8 @@ used behind the gate its row names. Section numbers are `docs/spec-mate.md`'s, D
 | `mate configure` | the steps that need the Mate's key (§2.1), once the key arrives in a Mate started without it | the zcp release that has it |
 | `studio console serve` | the loopback data console the server hosts and brokers (§5.7) | |
 | `version` | which zcp runs, read for the gates | |
-| `lease acquire --pool <pool> --branch <branch> [--repo <repo URL>] --json` | a crew writer's copy, at Apply (DP-39) | the zcp release that has it |
-| `lease release --branch <branch> [--repo <repo URL>] --json` | a branch's release (DP-35) | |
+| `lease acquire --pool <pool> --branch <branch> [--repo <repo URL>] --json` | a crew writer's copy at Apply, with optional `recovery` text on success (DP-39) | the zcp release that has it |
+| `lease release --branch <branch> [--repo <repo URL>] --json` | a branch's release, with optional `recovery` text per released copy (DP-35) | |
 | `lease release --lease-id <id> --json` | a crew writer's copy at removal (DP-40), or one bound lease on archive (DP-35) | §6.3 |
 | `lease release --pool <pool> --branch <branch> [--repo <repo URL>] --if-held --json` | a crew writer's copy at removal when the Mate recorded no id for it (DP-40) | the zcp release that has it |
 | `lease holds (--lease <alias> \| --service <hostname>) --path <linked checkout> --json` | the files only a crew copy's folder holds, before it is deleted (DP-35) | the zcp release that has it; a failed call is not known, and the folder stays |
