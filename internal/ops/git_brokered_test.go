@@ -143,6 +143,61 @@ func TestBuildBrokeredGitCommand_QuotesEveryArgument_RunsInCheckout(t *testing.T
 	})
 }
 
+// witness: internal/ops/git_brokered.go | if [ -n "$own" ]; then → if false; then
+func TestBrokeredGit_GBFastForward_AnIgnoredSecretStaysInTheCheckout(t *testing.T) {
+	t.Parallel()
+	origin, heads := ownEnvOrigin(t)
+	for name, tt := range map[string]struct {
+		call          string
+		relay         bool
+		body, advance string
+	}{
+		"merge":            {"merge --ff-only origin/one", false, "LOCAL=1\n", ""},
+		"explicit pull":    {"pull --ff-only origin one", true, "LOCAL=1\n", ""},
+		"upstream pull":    {"pull --ff-only", false, "LOCAL=1\n", ""},
+		"identical file":   {"merge --ff-only origin/one", true, "PUSHED=1\n", "one"},
+		"unrelated change": {"pull --ff-only origin plain", false, "LOCAL=1\n", "plain"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			gitIn(t, dir, "clone", "-q", "-b", "main", origin, ".")
+			before := gitIn(t, dir, "rev-parse", "HEAD")
+			args, err := ParseBrokeredGitArgs(strings.Fields(tt.call))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if args.Subcommand == "pull" {
+				gitIn(t, dir, "branch", "--set-upstream-to=origin/one")
+				gitIn(t, dir, "update-ref", "refs/remotes/origin/one", before)
+			}
+			putOwn(t, dir, ".env", tt.body)
+			command := BuildBrokeredGitCommand(dir, args)
+			if tt.relay {
+				nonce, err := relayNonce()
+				if err != nil {
+					t.Fatal(err)
+				}
+				command = buildRelayedGitCommand(dir, args, nonce, false, "file")
+			}
+			out, err := exec.CommandContext(t.Context(), "sh", "-c", command).CombinedOutput() //nolint:gosec // the broker's command over test paths
+			want := before
+			if tt.advance != "" {
+				want = heads[tt.advance]
+				if err != nil {
+					t.Errorf("%s failed: %v\n%s", tt.call, err, out)
+				}
+			} else if err == nil || !strings.Contains(string(out), ".env") || strings.Contains(string(out), tt.body) {
+				t.Errorf("%s = %v, %q, want a refusal naming only the path", tt.call, err, out)
+			}
+			if got := gitIn(t, dir, "rev-parse", "HEAD"); got != want {
+				t.Errorf("HEAD = %s, want %s", got, want)
+			}
+			assertLabFiles(t, dir, map[string]string{".env": tt.body})
+		})
+	}
+}
+
 // TestBuildBrokeredGitCommand_ScrubsTraceAndAskpassEnv: before git runs, the
 // remote command unsets every variable that would trace git's traffic, turn
 // TLS checks off, prompt through an askpass program, point git at another

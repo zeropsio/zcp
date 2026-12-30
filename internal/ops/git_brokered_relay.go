@@ -619,8 +619,7 @@ func buildRelayedGitCommand(dir string, args BrokeredGitArgs, nonce string, stdi
 			"-c", "maintenance.autoDetach=false",
 		)
 	}
-	argv = append(argv, args.Subcommand)
-	argv = append(argv, args.Rest...)
+	argv = args.appendCommand(argv)
 	for _, a := range argv {
 		b.WriteByte(' ')
 		b.WriteString(ShellQuote(a))

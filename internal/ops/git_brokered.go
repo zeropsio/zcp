@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -57,8 +58,76 @@ func (args BrokeredGitArgs) Argv() []string {
 	for _, c := range args.Config {
 		argv = append(argv, "-c", c)
 	}
-	argv = append(argv, args.Subcommand)
-	return append(argv, args.Rest...)
+	return args.appendCommand(argv)
+}
+
+// A command-scoped alias runs the check in the worktree root with the same
+// -C, config and credential helper as the fetch and merge.
+func (args BrokeredGitArgs) appendCommand(argv []string) []string {
+	plain := func() []string {
+		argv = append(argv, args.Subcommand)
+		return append(argv, args.Rest...)
+	}
+	if (args.Subcommand != "merge" && args.Subcommand != "pull") || !slices.Contains(args.Rest, "--ff-only") {
+		return plain()
+	}
+
+	var rest []string
+	var resolve string
+	if args.Subcommand == "pull" {
+		for _, a := range args.Rest {
+			switch a {
+			case "--dry-run", "--help", "-h", "--no-write-fetch-head":
+				return plain()
+			case "--ff-only", "--no-rebase", "--no-edit":
+			default:
+				rest = append(rest, a)
+			}
+		}
+		resolve = `git fetch "$@" || exit $?; file=$(git rev-parse --git-path FETCH_HEAD) || exit 1; ` +
+			`ref=$(awk -F '\t' '$2 == "" {print $1}' "$file") || exit 1; set --; ` +
+			`[ -n "$ref" ] || { echo 'No fetched branch to fast-forward to. Specify the remote and branch.' >&2; exit 1; }; `
+	} else {
+		var ref string
+		for i := 0; i < len(args.Rest); i++ {
+			a := args.Rest[i]
+			switch a {
+			case "--ff-only":
+				continue
+			case "-m", "-F", "--file", "-s", "--strategy", "-X", "--strategy-option", "--into-name":
+				if i+1 == len(args.Rest) {
+					return plain()
+				}
+				i++
+				rest = append(rest, a, args.Rest[i])
+			default:
+				if strings.HasPrefix(a, "-") && a != "-" {
+					rest = append(rest, a)
+					continue
+				}
+				if ref != "" || a == "" {
+					return plain()
+				}
+				ref = a
+			}
+		}
+		switch ref {
+		case "":
+			ref = "@{upstream}"
+		case "-":
+			ref = "@{-1}"
+		}
+		rest = append([]string{ref}, rest...)
+		resolve = `ref=$1; shift; `
+	}
+	script := `!advance() { ` + resolve +
+		`tip=$(git rev-parse --verify --end-of-options "$ref^{commit}") || exit 1; ` +
+		`own=$(` + git.OwnSecretsRead("HEAD", "$tip") + `) || exit 1; ` +
+		`if [ -n "$own" ]; then printf '%s\n' 'Move these local files outside the checkout before retrying the fast-forward.' >&2; ` +
+		`printf '%s\n' "$own" | cut -d: -f2- >&2; exit 1; fi; ` +
+		`exec git merge --ff-only "$@" "$tip"; }; advance`
+	argv = append(argv, "-c", "alias.safe-advance="+script, "safe-advance")
+	return append(argv, rest...)
 }
 
 // brokeredGitDirRoot is the only tree a `-C` may name: dev-side worktrees
