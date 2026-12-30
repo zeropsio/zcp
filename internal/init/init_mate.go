@@ -47,13 +47,13 @@ func mateUnitFileExists() bool {
 // The step is BEST-EFFORT (see step.degraded): `zcp init` is a run.init
 // command, so a container with a stubborn unit must still start.
 //
-// loaderOwned is true once state.json exists or this init has just installed the loader
-// (WithLoaderBorn).
-func reconcileMateAs(rt runtime.Info, loaderOwned bool) error {
+// loaderOwned is true once state.json exists or this init has just installed the loader; loaderBorn
+// is the second case alone (WithLoaderBorn).
+func reconcileMateAs(rt runtime.Info, loaderOwned, loaderBorn bool) error {
 	if loaderOwned {
 		// The release loader owns the Mate's units (its own, today's masked): init refreshes the
-		// environment the Mate reads at launch and asks the loader for off or on (C4) when
-		// ZCP_MATE_ENABLED differs from state.json's enabled.
+		// environment the Mate reads at launch and asks the loader for the off or on (C4) that
+		// ZCP_MATE_ENABLED names.
 		if !rt.MateEnabled {
 			return loaderSwitch(false)
 		}
@@ -61,6 +61,9 @@ func reconcileMateAs(rt runtime.Info, loaderOwned bool) error {
 			if err := writeMateEnv(rt); err != nil {
 				return err
 			}
+		}
+		if loaderBorn {
+			return nil // a loader just installed is on from its first run, and no off can precede it
 		}
 		return loaderSwitch(true)
 	}
@@ -70,18 +73,10 @@ func reconcileMateAs(rt runtime.Info, loaderOwned bool) error {
 	return enableMate(rt)
 }
 
-// loaderSwitch writes an off or on request when the loader's state.json says the Mate is otherwise
-// (absent enabled is on). A state.json that does not read asks anyway: off and on are idempotent.
-// A loader just installed (no state.json yet) is on from its first run, so it is asked only for off.
+// loaderSwitch writes an off or on request, also when state.json already says so: an earlier opposite
+// request can still wait in the inbox, which this process may not list. The loader takes requests in
+// arrival order and both kinds are idempotent, so the last init decides.
 func loaderSwitch(enabled bool) error {
-	store := loaderStore()
-	st, err := store.ReadState()
-	if err == nil && (st.Enabled == nil || *st.Enabled) == enabled {
-		return nil
-	}
-	if enabled && errors.Is(err, loader.ErrNotCrossed) {
-		return nil
-	}
 	id, err := loader.NewID()
 	if err != nil {
 		return err
@@ -90,7 +85,7 @@ func loaderSwitch(enabled bool) error {
 	if enabled {
 		req = loader.On(id)
 	}
-	if err := store.Submit(req); err != nil {
+	if err := loaderStore().Submit(req); err != nil {
 		return fmt.Errorf("ask the release loader for %s: %w", req.Kind, err)
 	}
 	return nil

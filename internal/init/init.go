@@ -134,7 +134,7 @@ func Run(baseDir string, rt runtime.Info, opts ...Option) error {
 	// every preceding init step. Register it only when there is a Mate to
 	// enable or an existing unit to remove under a now-off flag.
 	if owned := o.loaderBorn || loaderOwns(); rt.InContainer && !o.loaderBirthFailed && (rt.MateEnabled || mateUnitFileExists() || updaterInstalled() || owned) {
-		reconcile := func(_ string, rt runtime.Info) error { return reconcileMateAs(rt, owned) }
+		reconcile := func(_ string, rt runtime.Info) error { return reconcileMateAs(rt, owned, o.loaderBorn) }
 		steps = append(steps, step{"Zerops Mate (mate)", reconcile, "this container stays as it is rather than reaching the state ZCP_MATE_ENABLED asks for — either nothing answers under " + mate.BasePath + "/, or a unit that should be gone is still registered"})
 	}
 

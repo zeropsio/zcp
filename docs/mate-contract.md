@@ -390,7 +390,8 @@ starts no Mate and asks nobody for versions:
   `pin`, `pin-end`, `hold-local` and `release-local` requests, accepted and waited the same way.
 - `zcp update run`, `zcp service start mate` and `zcp mate fuse` only wake the loader.
 - `zcp init` with `ZCP_MATE_ENABLED` false writes an `off` request; with it true it writes the Mate's
-  environment and an `on` request when `state.json` says `enabled: false`.
+  environment and an `on` request. It asks whatever `state.json` says, because an opposite request can
+  still wait in the inbox. An init that has just installed the loader asks for no `on`.
 - `zcp selfcheck --mate` is the loader's smoke of a staged zcp: `state.json` readable at schema 1
   and the live environment store readable; no floor or contract (the planner owns pairs). Exit 0, or 1 with the reason on stderr; it
   writes nothing.
