@@ -93,6 +93,70 @@ func TestLaunchStage_LTCutoff_TheResetFindsTheToken(t *testing.T) {
 	}
 }
 
+type launchTokenReplacement struct {
+	*platform.Mock
+	beforeUpdate func()
+}
+
+func (c launchTokenReplacement) UpdateServiceEnvVar(ctx context.Context, id, key, content string, sensitive bool) (*platform.Process, error) {
+	c.beforeUpdate()
+	return c.Mock.UpdateServiceEnvVar(ctx, id, key, content, sensitive)
+}
+
+// witness: internal/tools/workflow_launch_production.go | if mintedName == "" && existing != nil { → if input.LaunchKey == "" && mintedName == "" && existing != nil {
+func TestLaunchStage_LTKeychange_OnlyAStagedReplacementClearsTheName(t *testing.T) {
+	for outcome, stageErr := range map[string]error{"refused": errors.New("refused"), "accepted": nil} {
+		t.Run(outcome, func(t *testing.T) {
+			stateDir := t.TempDir()
+			installLaunchGateReady(t, stateDir, "app", canonicalLaunchTestRemoteURL)
+			defer installMockAdminFactory(t, happyMockAdmin())()
+			const source = "source-project-id"
+			input := delegatedPublishInput()
+			input.ConfirmLaunch, input.LaunchKey = false, "replacement"
+			earlier := earlierLaunch(source, canonicalLaunchTestRemoteURL, func(s *launchState) {
+				s.LaunchID, s.TargetProjectName, s.TargetProjectID = generateLaunchID(source, input.ProductionProjectName), input.ProductionProjectName, ""
+				s.Status, s.CreateSent = topology.LaunchStatusFailed, false
+				s.TokenAcquisition, s.MintedTokenName = tokenAcquisitionDelegated, "first-token"
+			})
+			if err := writeLaunchState(stateDir, earlier); err != nil {
+				t.Fatal(err)
+			}
+			client := pLP3MockClient().WithServiceEnv("svc-app", []platform.ServiceEnvVar{
+				{ID: "own", Key: ops.LaunchTokenKey(earlier.LaunchID), Content: sentinelMintedToken},
+			})
+			if stageErr != nil {
+				client.WithError("UpdateServiceEnvVar", stageErr)
+			}
+			var before *launchState
+			replacement := launchTokenReplacement{client, func() {
+				var err error
+				before, err = readLaunchState(stateDir, earlier.LaunchID)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}}
+			if _, _, err := handleLaunchProduction(context.Background(), source, replacement, nil, nil,
+				input, stateDir, pLP3ContainerRuntime(), pLP3SSHFrozen(), ""); err != nil {
+				t.Fatal(err)
+			}
+			if before == nil || before.Status != topology.LaunchStatusLaunching || before.MintedTokenName != "first-token" || before.TokenAcquisition != tokenAcquisitionDelegated {
+				t.Fatalf("record before replacement lost the minted token: %+v", before)
+			}
+			after, err := readLaunchState(stateDir, earlier.LaunchID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stageErr != nil {
+				if after.MintedTokenName != "first-token" || after.TokenAcquisition != tokenAcquisitionDelegated {
+					t.Errorf("refused replacement lost the minted token: %+v", after)
+				}
+			} else if after.MintedTokenName != "" || after.TokenAcquisition != "" {
+				t.Errorf("accepted replacement still names the minted token: %+v", after)
+			}
+		})
+	}
+}
+
 // LT-PLACEKEPT: a Mate's key reads its staged token masked, so a retry may mint
 // again, and its refusal keeps where the earlier token lies.
 // witness: internal/tools/launch_delegation.go | if earlier.mayHaveStaged() { → if false {

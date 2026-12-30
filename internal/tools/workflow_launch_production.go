@@ -1091,8 +1091,7 @@ func executeLaunchMutation(
 		// prod hostname, and a resume can re-run the check (LAUNCH-1).
 		RuntimeProds: runtimeProdsFromBundleInputs(bundleInputs),
 	}
-	if input.LaunchKey == "" && mintedName == "" && existing != nil {
-		// The token an earlier attempt staged goes on, and so does its name.
+	if mintedName == "" && existing != nil {
 		state.TokenAcquisition, state.MintedTokenName = existing.TokenAcquisition, existing.MintedTokenName
 	}
 	// The record comes before the token and names where it goes, so a reset
@@ -1132,6 +1131,10 @@ func executeLaunchMutation(
 		return launchFailedResponse(corpus, topology.BlockerCategoryOther,
 			"launch-token-stage-failed",
 			launchTokenStageFailedMessage(stageErr, stagedOn, launchID, mintedName)), nil, nil
+	}
+
+	if input.LaunchKey != "" {
+		state.TokenAcquisition, state.MintedTokenName = "", ""
 	}
 
 	// Written before the create goes out, or nothing is created: a call that
