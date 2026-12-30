@@ -4099,19 +4099,29 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 					}
 					return
 				}
+				down := func(is bool) {
+					mu.Lock()
+					defer mu.Unlock()
+					state.Down = is
+				}
+				queued := func() int {
+					mu.Lock()
+					defer mu.Unlock()
+					return len(state.Mate.PreviewBuilds)
+				}
 				if tc.hqBusy {
-					state.Down = true
+					down(true)
 					changed <- read()
 					time.Sleep(10 * time.Minute)
 					synctest.Wait()
-					state.Down = false
+					down(false)
 					time.Sleep(2 * time.Minute)
-					if len(state.Mate.PreviewBuilds) != 0 {
+					if queued() != 0 {
 						t.Error("the build was not taken when HQ answered again")
 					}
 					return
 				}
-				if len(state.Mate.PreviewBuilds) != 1 {
+				if queued() != 1 {
 					t.Fatal("build settled on the first pass")
 				}
 				changed <- read()
@@ -4120,7 +4130,7 @@ func TestPreviewWatch_RBQueue_NextPassCanTakeAfterAnUnsentJob(t *testing.T) {
 					close(finishRead)
 					synctest.Wait()
 				}
-				if passed := len(state.Mate.PreviewBuilds) == 0; passed != tc.failBeforeTake {
+				if passed := queued() == 0; passed != tc.failBeforeTake {
 					t.Errorf("the queued build settled on the next pass: %t, want %t", passed, tc.failBeforeTake)
 				}
 			})
