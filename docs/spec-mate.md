@@ -3865,7 +3865,7 @@ of the contract (`docs/mate-contract.md`), so it needs no contract bump. The act
 
 | ID | Invariant |
 |---|---|
-| MC-1 | connect-computer's answer is derived from `computer status --json` alone, per computer, with none of the Mate's `connect` lines in it; exit 77 is the Mate's own reason, never another try; any other failing, unreadable or hanging `computer` is an error naming it, a missing `computer` is "arrives with a Mate update", and outside a Mate `computer` never runs. `TestConnectComputer_WAComputer_GuidesEachComputerFromMateStatus`. |
+| MC-1 | connect-computer's answer is derived from `computer status --json` alone, per computer, with none of the Mate's `connect` lines in it; exit 77 is the Mate's own reason, and no other try before it allows one; any other failing, unreadable or hanging `computer` is an error naming it, a missing `computer` is "arrives with a Mate update", and outside a Mate `computer` never runs. `TestConnectComputer_WAComputer_GuidesEachComputerFromMateStatus`. |
 
 ### 2.11 Org mode — the Chief
 
