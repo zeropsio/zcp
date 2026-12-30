@@ -98,7 +98,8 @@ func TestWriteProbe(t *testing.T) {
 type recordedCommand []string
 
 // fakeExecMounter is a SystemMounter whose commands are recorded, not run, and
-// whose readiness wait is a no-op.
+// whose readiness wait is a no-op. Its mount state is unknown until a case says
+// it, as where there is no /proc/mounts, so no directory is closed.
 func fakeExecMounter() (*SystemMounter, *[]recordedCommand) {
 	var got []recordedCommand
 	m := &SystemMounter{
@@ -107,7 +108,8 @@ func fakeExecMounter() (*SystemMounter, *[]recordedCommand) {
 			got = append(got, argv)
 			return nil
 		},
-		ready: func(context.Context, string) error { return nil },
+		ready:   func(context.Context, string) error { return nil },
+		mounted: func(string) (bool, error) { return false, errors.New("mount state unknown") },
 	}
 	return m, &got
 }
