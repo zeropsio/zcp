@@ -3857,8 +3857,9 @@ guidance**: `zerops_workflow action="connect-computer"` runs `computer status --
   refused, never sent to one of them.
 
 zcp repeats `allow` verbatim and leaves the `connect` lines out of its answer, so an agent hands nobody a line that
-lets no computer in. A non-zero exit, output that is not this object, an unknown system or `apps` value, a missing
-`connect` line, or `blocked` without `missing` is `computer` failing, reported with its stderr and never
+lets no computer in. Exit 77 refuses a caller that is not the Mate's own work, such as a terminal in VS Code: zcp says that
+this works only from the Mate itself and never to try again from there. Any other non-zero exit, output that is not
+this object, an unknown system or `apps` value, a missing `connect` line, or `blocked` without `missing` is `computer` failing, reported with its stderr and never
 guessed into an answer.
 
 Presence of `computer` on PATH is the capability: a Mate that ships it answers `--json`, and a Mate
@@ -3868,7 +3869,7 @@ of the contract (`docs/mate-contract.md`), so it needs no contract bump. The act
 
 | ID | Invariant |
 |---|---|
-| MC-1 | connect-computer's answer is derived from `computer status --json` alone, per computer, with none of the Mate's `connect` lines in it; a failing, unreadable or hanging `computer` is an error naming it, a missing `computer` is "arrives with a Mate update", and outside a Mate `computer` never runs. `TestConnectComputer_WAComputer_GuidesEachComputerFromMateStatus`. |
+| MC-1 | connect-computer's answer is derived from `computer status --json` alone, per computer, with none of the Mate's `connect` lines in it; exit 77 is "only from the Mate itself", never another try; any other failing, unreadable or hanging `computer` is an error naming it, a missing `computer` is "arrives with a Mate update", and outside a Mate `computer` never runs. `TestConnectComputer_WAComputer_GuidesEachComputerFromMateStatus`. |
 
 ### 2.11 Org mode — the Chief
 

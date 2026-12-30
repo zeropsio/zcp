@@ -48,6 +48,10 @@ const (
 	computerLevelPrograms = "programs"
 )
 
+// computerRefusedExit is how `computer status --json` ends for a caller that is
+// not the Mate's own work, such as a terminal in VS Code.
+const computerRefusedExit = 77
+
 const connectComputerAgain = `When the person says they did it, call zerops_workflow action="connect-computer" again: it checks the computer and says the next step.`
 
 // computerStatus is the object `computer status --json` prints
@@ -152,7 +156,8 @@ func runComputerStatus(ctx context.Context, path string, timeout time.Duration) 
 }
 
 // computerAnswer is connect-computer's answer from one `computer status
-// --json`. Anything but a zero exit with one readable object is `computer`
+// --json`. computerRefusedExit is a refusal that another try does not change.
+// Anything else but a zero exit with one readable object is `computer`
 // failing, reported with what it printed and never guessed into an answer.
 func computerAnswer(run computerRun, timeout time.Duration) *mcp.CallToolResult {
 	stderr := strings.TrimSpace(string(run.stderr))
@@ -164,6 +169,14 @@ func computerAnswer(run computerRun, timeout time.Duration) *mcp.CallToolResult 
 	}
 	if run.timedOut {
 		return failed(fmt.Sprintf("`computer status --json` did not answer within %s.", timeout))
+	}
+	var exit interface{ ExitCode() int }
+	if errors.As(run.err, &exit) && exit.ExitCode() == computerRefusedExit {
+		pe := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			"The person's computer works only from the Mate itself: in the agent's own run there, or in its owner's terminal in Mate. This call came from elsewhere in its server.",
+			"Do not try again from here: tell the person to ask for it in Mate.")
+		pe.Diagnostic = stderr
+		return convertError(pe)
 	}
 	if run.err != nil {
 		return failed(fmt.Sprintf("`computer status --json` failed (%v): %s", run.err, stderr))

@@ -36,6 +36,7 @@ func computerFixture(name string, here bool, system, apps, missing string) strin
 }
 
 // witness: internal/tools/workflow_connect_computer.go | waits = waits || !c.Here || → waits = waits ||
+// witness: internal/tools/workflow_connect_computer.go | exit.ExitCode() == computerRefusedExit → exit.ExitCode() == computerRefusedExit+1
 func TestConnectComputer_WAComputer_GuidesEachComputerFromMateStatus(t *testing.T) {
 	again := `action="connect-computer"`
 	allLines := []string{computerLineMac, computerLineWindows, computerLineLinux}
@@ -127,7 +128,14 @@ func TestConnectComputer_WAComputer_GuidesEachComputerFromMateStatus(t *testing.
 			name: "computer fails: its stderr, no answer",
 			run:  computerRun{stderr: []byte("computer: state file unreadable"), err: errors.New("exit status 3")},
 			code: platform.ErrUnknown,
-			want: []string{"computer: state file unreadable"},
+			want: []string{"computer: state file unreadable", again},
+		},
+		{
+			name:    "not the Mate's own work: only from the Mate itself, never to call again",
+			run:     computerRun{stderr: []byte("not this Mate's own work"), err: platform.ExitStatusError(77)},
+			code:    platform.ErrPrerequisiteMissing,
+			want:    []string{"only from the Mate itself", "its owner's terminal in Mate", "Do not try again from here", "not this Mate's own work"},
+			notWant: []string{again},
 		},
 		{
 			name: "output that is not the object is computer failing",
@@ -190,6 +198,7 @@ func assertComputerAnswer(t *testing.T, res *mcp.CallToolResult, code string, wa
 		Code       string `json:"code"`
 		Error      string `json:"error"`
 		Diagnostic string `json:"diagnostic"`
+		Suggestion string `json:"suggestion"`
 		Message    string `json:"message"`
 	}
 	if err := json.Unmarshal([]byte(raw), &got); err != nil {
@@ -198,7 +207,7 @@ func assertComputerAnswer(t *testing.T, res *mcp.CallToolResult, code string, wa
 	if res.IsError != (code != "") || got.Code != code {
 		t.Fatalf("isError=%v code=%q, want code %q:\n%s", res.IsError, got.Code, code, raw)
 	}
-	text := got.Message + "\n" + got.Error + "\n" + got.Diagnostic
+	text := got.Message + "\n" + got.Error + "\n" + got.Diagnostic + "\n" + got.Suggestion
 	for _, w := range want {
 		if !strings.Contains(text, w) {
 			t.Errorf("missing %q in:\n%s", w, text)
