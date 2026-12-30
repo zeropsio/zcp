@@ -149,12 +149,11 @@ func (c groupRecipeComposition) valueWords(values []toldValue) string {
 	return "Of these variables tell the person only what to check or set and where, in three plain sentences at most, without the reasons: " + strings.Join(rows, " ")
 }
 
-// valueRow says what becomes of entry in each environment, by HQ's answer
-// there, "" where none keeps a value of its own, nobody is asked for one and
-// none is unread. names is the service its value names and an environment does
-// not run.
+// valueRow reports what each environment does with entry and any declined request.
+// It omits the row if nobody needs to check or supply a value and no request was declined.
+// names is the service the value names that an environment does not run.
 func (c groupRecipeComposition) valueRow(entry branchEntry, values []toldValue) (said, names string) {
-	var keeps, takes, lacks, asks, unread []string
+	var keeps, takes, lacks, asks, declined, unread []string
 	for _, env := range c.environments {
 		at := slices.IndexFunc(values, func(value toldValue) bool { return value.tier == env.tier })
 		if at < 0 {
@@ -177,12 +176,16 @@ func (c groupRecipeComposition) valueRow(entry branchEntry, values []toldValue) 
 			// A name no person can set.
 		// HQ writes no value over an empty variable, so a person gives it.
 		case value.unset, there.StandsEmpty():
+			if ops.ServiceAskDeclined(c.stateDir, env.projectID, entry.host, entry.key) {
+				declined = append(declined, env.name)
+				continue
+			}
 			lacks, asks = append(lacks, env.name), append(asks, env.asks)
 		default:
 			takes = append(takes, env.name)
 		}
 	}
-	if len(keeps)+len(lacks)+len(unread) == 0 {
+	if len(keeps)+len(lacks)+len(declined)+len(unread) == 0 {
 		return "", ""
 	}
 	var row []string
@@ -198,6 +201,9 @@ func (c groupRecipeComposition) valueRow(entry branchEntry, values []toldValue) 
 			who = fmt.Sprintf("you ask for it after the merge, once the service runs there, with zerops_propose_env secret=true scope=\"service\" service=%q key=%q", entry.host, entry.key)
 		}
 		row = append(row, joinedNames(lacks)+plural(lacks, " has", " have")+" none and it is not copied, so "+who)
+	}
+	if len(declined) > 0 {
+		row = append(row, "the person declined it for "+joinedNames(declined))
 	}
 	if len(unread) > 0 {
 		row = append(row, held.Unread(unread...)+", so whether "+plural(unread, "it needs", "they need")+" a value there is not known: never say that "+plural(unread, "it does", "they do"))

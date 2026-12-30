@@ -173,6 +173,37 @@ func TestDraftValues_DVHeldThere_AnEnvironmentsOwnValueIsNotAskedFor(t *testing.
 	}
 }
 
+// witness: internal/tools/draft_values_told.go | if ops.ServiceAskDeclined(c.stateDir, env.projectID, entry.host, entry.key) { → if false {
+func TestDraftValues_DVDeclinedThere_OnlyTheOtherStageNeedsAServiceRequest(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	req := &ops.EnvRequestResult{Environment: "P_A", Scope: ops.EnvRequestScopeService, ServiceHostname: "app", Key: "SMTP_HOST"}
+	if ok, err := ops.DeclineVaultAsk(dir, req, time.Unix(100, 0)); err != nil || !ok {
+		t.Fatalf("record decline = %v, %v", ok, err)
+	}
+	for name, tt := range map[string]struct {
+		entry         branchEntry
+		stages        int
+		declined, ask string
+	}{
+		"only stage":    {branchEntry{"app", "SMTP_HOST"}, 1, `the person declined it for Stage "A"`, ""},
+		"two stages":    {branchEntry{"app", "SMTP_HOST"}, 2, `the person declined it for Stage "A"`, `Stage "B" has none`},
+		"other service": {branchEntry{"worker", "SMTP_HOST"}, 1, "", `Stage "A" has none`},
+		"other key":     {branchEntry{"app", "SMTP_PORT"}, 1, "", `Stage "A" has none`},
+	} {
+		envs := toldEnvironments(nil)[:tt.stages]
+		for _, env := range envs {
+			env.answers[held.Name{Service: tt.entry.host, Key: tt.entry.key}] = hqAnswer(`{"state":"missing","by":"person"}`)
+		}
+		comp := groupRecipeComposition{stateDir: dir, environments: envs}
+		said := comp.valueWords([]toldValue{{entry: tt.entry, tier: envs[0].tier, unset: true}})
+		if !strings.Contains(said, tt.declined) || strings.Contains(said, "declined") != (tt.declined != "") ||
+			!strings.Contains(said, tt.ask) || strings.Contains(said, "you ask for it") != (tt.ask != "") {
+			t.Errorf("%s: got %q, want decline %q and request %q", name, said, tt.declined, tt.ask)
+		}
+	}
+}
+
 // witness: internal/tools/draft_values_told.go | case !env.made(), there.Lacks(): → case there.Lacks():
 // witness: internal/tools/draft_values_told.go | holding = append(holding, env.name) → lacking = append(lacking, env.name)
 // witness: internal/tools/draft_values_told.go | branchEntry{tierHostname(c.tierHosts, env.tier, entry.host), entry.key} → branchEntry{tierHostname(nil, env.tier, entry.host), entry.key}
@@ -211,7 +242,7 @@ func TestDraftValues_DVStanding_WhatNothingBringsIsSaidByWhatEachHolds(t *testin
 }
 
 // witness: internal/tools/draft_values_told.go | 		if at < 0 { → 		if at < 0 && len(values) == 0 {
-// witness: internal/tools/draft_values_told.go | 	if len(keeps)+len(lacks)+len(unread) == 0 { → 	if len(keeps)+len(lacks)+len(unread)+len(takes) == 0 {
+// witness: internal/tools/draft_values_told.go | 	if len(keeps)+len(lacks)+len(declined)+len(unread) == 0 { → 	if len(keeps)+len(lacks)+len(declined)+len(unread)+len(takes) == 0 {
 func TestDraftValues_DVOwnStays_APlainValueSetThereBeforeIsNamed(t *testing.T) {
 	t.Parallel()
 	comp := groupRecipeComposition{environments: toldEnvironments(map[string]map[string]string{"A": {"PRICE_LIMIT": hqHeld, "MATE_ONLY": hqHeld}})}

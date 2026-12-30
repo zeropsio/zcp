@@ -247,6 +247,16 @@ func claimSecretAsk(stateDir string, ask SecretAsk, again bool) (declinedAt time
 	return time.Time{}
 }
 
+func ServiceAskDeclined(stateDir, projectID, service, key string) bool {
+	if stateDir == "" || projectID == "" || service == "" {
+		return false
+	}
+	ask, found, _ := readVaultAsk(stateDir, &EnvRequestResult{
+		Environment: projectID, Scope: EnvRequestScopeService, ServiceHostname: service, Key: key,
+	}, false)
+	return found && !ask.DeclinedAt.IsZero()
+}
+
 func secretDeclinedWords(ask SecretAsk, at string) string {
 	return fmt.Sprintf("The person declined %s for %s at %s, so nothing was asked. Go on without it. "+
 		"If the app cannot run without it, or they now want to give a value, ask with again=true and say in the reason what fails.", ask.Key, ask.Environment.Name, at)
