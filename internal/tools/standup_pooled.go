@@ -949,12 +949,16 @@ func holdStandup(stateDir string) (release func(), held bool, err error) {
 }
 
 // runningStandupLine is what a second run says of the first, from the status
-// file: when it started and its verdict so far.
+// file: when it started and its verdict so far. One that only reads whether
+// there is anything to do has written nothing there yet.
 func runningStandupLine(statusPath string) string {
 	line := "A stand-up already runs in this project — the one zcp starts at its boot, or another call — so this call started none."
 	st, err := mate.ReadStatus(statusPath)
-	if err != nil || st.Standup.State != mate.StandupRunning {
+	if err != nil {
 		return line + " Call zerops_standup again once it has ended."
+	}
+	if st.Standup.State != mate.StandupRunning {
+		return "zcp is just checking what this project's stand-up still has to do, so this call started none. Call zerops_standup again in a moment."
 	}
 	line += " It started at " + cmp.Or(st.Standup.CallStartedAt, st.Standup.StartedAt)
 	if v := st.Standup.Verdict; v != nil {

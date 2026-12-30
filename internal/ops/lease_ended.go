@@ -209,7 +209,7 @@ func TellTakenLeases(stateDir, conversation string, held []LeaseView) []string {
 		if slices.ContainsFunc(held, func(v LeaseView) bool { return v.Pool == ended.Pool && v.Branch == ended.Branch }) {
 			again = "This call took a copy of it again."
 		}
-		told = append(told, fmt.Sprintf("This conversation's copy is gone: %s. Pushed work stays on branch %s. Check the acquire answer for local recovery paths and expiry dates. Tell the person this in one sentence. %s", ended.words(), ended.Branch, again))
+		told = append(told, fmt.Sprintf("This conversation's copy is gone: %s. Pushed work stays on branch %s. zerops_lease action=status lists the files zcp saved from it, if any. Tell the person this in one sentence. %s", ended.words(), ended.Branch, again))
 	}
 	return told
 }

@@ -213,7 +213,7 @@ func TestLeaseTool_LATakenTold_TheConversationIsToldOnce(t *testing.T) {
 	const (
 		gone  = "This conversation's copy is gone: devpool-4 (branch office-hours) is released already, since "
 		whose = "nobody had used the copy for "
-		room  = ", to make room for branch new-work. Pushed work stays on branch office-hours. Check the acquire answer for local recovery paths and expiry dates. Tell the person this in one sentence. "
+		room  = ", to make room for branch new-work. Pushed work stays on branch office-hours. zerops_lease action=status lists the files zcp saved from it, if any. Tell the person this in one sentence. "
 	)
 	status := func(t *testing.T, p idleTakePool) *mcp.CallToolResult {
 		t.Helper()

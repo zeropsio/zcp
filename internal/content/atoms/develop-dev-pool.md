@@ -83,7 +83,8 @@ its containers away from the app.
 `zerops_lease action=status` lists your leases: `held`, `parked` (stopped
 and kept), `unmounted` (the record has no alias or mount), `lost` (its
 container is gone, free, or another holder's now; a plain release drops the
-record and touches nothing else) or `unknown-holder` (reserved, but no
+record and touches nothing else), `released` (its return was cut short; a
+release drops the record) or `unknown-holder` (reserved, but no
 record of yours). A lease marked `unverified` got no answer from its pool's
 orchestrator: it may be another holder's, so nothing reads or changes it
 until a later status asks again. It

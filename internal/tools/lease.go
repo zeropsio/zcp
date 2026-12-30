@@ -975,6 +975,10 @@ func leaseParkNext(action string, v ops.LeaseView) string {
 		return fmt.Sprintf("%s was not %sed: its lease had ended outside zcp — its note says how, and what zcp did with its record, ssh alias and mount. "+
 			"zerops_lease action=acquire pool=%s branch=<your branch> takes a container of your own.", v.Alias, action, v.Pool)
 	}
+	if v.State == ops.LeaseStateReleased {
+		return fmt.Sprintf("%s was not %sed: it was released meanwhile. zerops_lease action=status lists the files zcp saved from it, if any. "+
+			"zerops_lease action=acquire pool=%s branch=<your branch> takes a container of your own.", v.Alias, action, v.Pool)
+	}
 	if action == leaseActionPark {
 		return fmt.Sprintf("%s is parked: still yours, its files kept and nothing running. zerops_dev_server, zerops_deploy and zerops_verify refuse it until %s. "+
 			"A release still frees it: it starts the container first to check for unsaved work.", v.Alias, ops.LeaseUnparkCall(v.Alias))
