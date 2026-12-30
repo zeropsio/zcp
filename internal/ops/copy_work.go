@@ -11,7 +11,6 @@ import (
 
 	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
-	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // CopyWork is what deleting one copy's container would lose, read as its
@@ -105,6 +104,12 @@ func ReadCopies(ctx context.Context, d LeaseDeps, aliases []string) []CopyWork {
 		indexes[i] = i
 	}
 	runMembers(indexes, func(i int) { copies[i] = readCopy(ctx, d, aliases[i]) })
+	// The copies share the Mate's limit, so what is saved is known after all.
+	for i := range copies {
+		if first := d.saves.savedFirst(aliases[i]); first != "" && copies[i].Mark != "" {
+			copies[i].Text += "; " + first
+		}
+	}
 	return copies
 }
 
@@ -161,9 +166,6 @@ func readCopy(ctx context.Context, d LeaseDeps, alias string) CopyWork {
 		out.Text = "zcp could not read everything: " + guardFailureText(m.err)
 	case m.work.any():
 		out.Text = m.work.describe(m.held.Commits...)
-		if d.saves != nil && len(m.work.ignored) > 0 {
-			out.Text += "; " + topology.KeptBeforeDelete
-		}
 	default:
 		return out
 	}
@@ -178,8 +180,8 @@ type DevWork struct {
 	Census *PoolMigrateCensus
 	Loose  []string
 	Unread string
-	// Saves is that the call saves its small ignored files first.
-	Saves bool
+	// First is what the call saves of it before anything goes.
+	First string
 	mark  string
 }
 
@@ -212,9 +214,9 @@ func (s atRoot) ExecSSH(ctx context.Context, host, command string) ([]byte, erro
 var devRepoCommand = "cd " + shellQuote(LeaseWorkDir) + " || exit 1\n" +
 	"if [ -e .git ]; then echo repository; git remote get-url origin 2>/dev/null || :; else echo files; ls -A; fi"
 
-// ReadDevWork reads host's repository at root after a fetch, so a branch
-// deleted on origin no longer counts as a copy of its commits.
-func ReadDevWork(ctx context.Context, d LeaseDeps, host, root string) DevWork {
+// ReadDevWork reads the repository of service id at root on host after a fetch,
+// so a branch deleted on origin no longer counts as a copy of its commits.
+func ReadDevWork(ctx context.Context, d LeaseDeps, id, host, root string) DevWork {
 	var w DevWork
 	if d.SSH == nil {
 		return DevWork{Unread: "this zcp has no ssh to it", mark: UnreadMark}
@@ -240,13 +242,13 @@ func ReadDevWork(ctx context.Context, d LeaseDeps, host, root string) DevWork {
 		held, err = readUnsavedWork(ctx, ssh, host)
 		failed = errors.Join(failed, err)
 		if d.saves != nil && (err == nil || len(held.ignored) > 0) {
-			c := keptCopy{host: host, root: root, repo: strings.TrimSpace(rest)}
+			c := keptCopy{host: host, root: root, repo: strings.TrimSpace(rest), acquired: id}
 			if census != nil && len(census.Trees) > 0 {
 				c.branch = census.Trees[0].Branch
 			}
 			verifyErr := c.inspect(ctx, d, held)
 			d.saves.add(c, verifyErr, nil, held)
-			w.Saves = len(held.ignored) > 0
+			w.First = d.saves.savedFirst(host)
 		}
 	} else if rest != "" {
 		w.Loose = strings.Split(rest, "\n")
@@ -317,6 +319,45 @@ func (s *CopySaves) add(c keptCopy, err error, rec *leaseRecord, work unsavedWor
 	// The second status read has no commit count.
 	work.unpushed = 0
 	s.marks = append(s.marks, discardMark([]copyRead{{work: work}}))
+}
+
+// savedFirst says what Save will keep of the copy on host, by Save's own plan
+// over every copy read so far; "" where there is nothing to say.
+func (s *CopySaves) savedFirst(host string) string {
+	if s == nil {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	plan := make([]keptCopy, len(s.copies))
+	for i, c := range s.copies {
+		plan[i].host = c.host
+		for _, e := range c.entries {
+			entry := *e
+			plan[i].entries = append(plan[i].entries, &entry)
+		}
+	}
+	planCopies(plan)
+	i := slices.IndexFunc(plan, func(c keptCopy) bool { return c.host == host })
+	if i < 0 {
+		return ""
+	}
+	left := plan[i].excess
+	rest := strings.Join(left[:min(len(left), leaseGuardFileLimit)], ", ")
+	if more := len(left) - leaseGuardFileLimit; more > 0 {
+		rest += fmt.Sprintf(" and %d more", more)
+	}
+	switch {
+	case len(plan[i].files) == 0 && rest == "":
+		return ""
+	case len(plan[i].files) == 0:
+		return "zcp cannot save " + rest
+	}
+	words := "zcp first saves its ignored files, for up to fourteen days"
+	if rest != "" {
+		words += ", but not all of " + rest
+	}
+	return words
 }
 
 func (s *CopySaves) Save(ctx context.Context) (err error) {

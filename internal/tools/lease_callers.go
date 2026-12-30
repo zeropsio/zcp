@@ -434,14 +434,18 @@ func (c *draftCallers) acquire(ctx context.Context, part, pool, branch string, c
 // through the unforced guard: work in it keeps it, and so does the agent's
 // takeover of it since the pass read it.
 func (c *draftCallers) release(ctx context.Context, lease ops.LeaseTargetInfo, part string) string {
-	_, err := ops.LeaseReleaseCaller(ctx, c.lease, lease.Alias, lease.AcquiredAt)
+	view, err := ops.LeaseReleaseCaller(ctx, c.lease, lease.Alias, lease.AcquiredAt)
 	if errors.Is(err, ops.ErrCallerCopyTaken) {
 		return fmt.Sprintf("%s no longer calls this Draft, but its copy %s is not zcp's for it any more (the agent took it over), so zcp left it.", cmp.Or(part, lease.Pool), lease.Alias)
 	}
 	if err != nil {
 		return fmt.Sprintf("%s no longer calls this Draft, but zcp kept its copy %s: %v", cmp.Or(part, lease.Pool), lease.Alias, err)
 	}
-	return fmt.Sprintf("%s no longer calls this Draft: zcp released its copy %s.", cmp.Or(part, lease.Pool), lease.Alias)
+	said := fmt.Sprintf("%s no longer calls this Draft: zcp released its copy %s", cmp.Or(part, lease.Pool), lease.Alias)
+	if view.Recovery != "" {
+		said += ". " + view.Recovery
+	}
+	return strings.TrimSuffix(said, ".") + "."
 }
 
 // DraftCallersAfterPush runs the callers pass (DP-44) for the branch the

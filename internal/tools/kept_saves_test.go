@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -172,8 +173,9 @@ func TestImport_LPKeepImport_NothingIsSavedBeforeTheImportGoes(t *testing.T) {
 // The question before a deletion names every ignored file, the small ones it
 // saves first too.
 //
-// witness: internal/ops/copy_work.go | if d.saves != nil && len(m.work.ignored) > 0 { → if false {
-// witness: internal/ops/copy_work.go | w.Saves = len(held.ignored) > 0 → w.Saves = false
+// witness: internal/ops/copy_work.go | copies[i].Text += "; " + first → _ = first
+// witness: internal/ops/copy_work.go | w.First = d.saves.savedFirst(host) → w.First = ""
+// witness: internal/ops/copy_work.go | words += ", but not all of " + rest → _ = rest
 // witness: internal/tools/delete_copies.go | return "Tell the person what this deletes. " → return "Tell the person what would be lost. "
 func TestDeletedCopies_LPKeepAsked_TheQuestionSaysWhatIsSavedFirst(t *testing.T) {
 	t.Parallel()
@@ -195,9 +197,19 @@ func TestDeletedCopies_LPKeepAsked_TheQuestionSaysWhatIsSavedFirst(t *testing.T)
 				}
 				upload := newUploadSSH(t)
 				ignored := upload.fn
+				// Small files, too many together for one save.
+				for i := range 11 {
+					name := filepath.Join(upload.root, "thumbs", fmt.Sprint(i))
+					if err := errors.Join(os.MkdirAll(filepath.Dir(name), 0o750), os.WriteFile(name, nil, 0o600), os.Truncate(name, 19_000_000)); err != nil {
+						t.Fatal(err)
+					}
+				}
 				upload.fn = func(command string) ([]byte, error) {
 					if strings.Contains(command, "zcp-census") {
 						return []byte(poolMigrateCensusFor("main", "origin", "main", "", "TS ? notes.txt")), nil
+					}
+					if strings.Contains(command, "status --porcelain") {
+						return []byte("!! upload\n!! thumbs/\n"), nil
 					}
 					return ignored(command)
 				}
@@ -210,10 +222,65 @@ func TestDeletedCopies_LPKeepAsked_TheQuestionSaysWhatIsSavedFirst(t *testing.T)
 					t.Fatal(err)
 				}
 				asked := workSuggestion(loss)
-				if len(loss.Loss.UnsavedWork) == 0 || strings.Contains(asked, "lost") || strings.Contains(asked, topology.KeptBeforeDelete) != inMate {
+				if len(loss.Loss.UnsavedWork) == 0 || strings.Contains(asked, "lost") || strings.Contains(asked, "zcp first saves its ignored files, for up to fourteen days, but not all of thumbs/") != inMate {
 					t.Fatalf("asked %q", asked)
 				}
 			})
 		}
+	}
+}
+
+// witness: internal/tools/lease_callers.go | said += ". " + view.Recovery → _ = view.Recovery
+func TestLeaseCallers_LPKeepCaller_TheAnswerNamesTheFolder(t *testing.T) {
+	t.Parallel()
+	r := newCallersRig(t)
+	r.c.pass(t.Context(), callersApp, callersBranch, nil)
+	lease, ok, err := ops.LeaseTarget(r.deps.StateDir, "webpool-7")
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	r.c.lease.MateEnabled, r.c.lease.SSH = true, newUploadSSH(t)
+	r.c.lease.Env = func(name string) (string, bool) { return "webpool-orchestrator-fixture", name == "webpool_LEASE_TOKEN" }
+	said := r.c.release(t.Context(), lease, "webstage")
+	if !strings.Contains(said, "zcp released its copy webpool-7. Saved checkout/upload in ") {
+		t.Fatalf("said %q", said)
+	}
+}
+
+// One name given to a second service is another holding: the first one's
+// save is its only one.
+//
+// witness: internal/ops/copy_work.go | acquired: id} → acquired: ""}
+func TestDeletedCopies_LPKeepService_ANewServiceOfTheNameIsAnotherHolding(t *testing.T) {
+	t.Parallel()
+	deps := acquireCLIDeps(t, &fakeOrchestrator{})
+	upload := newUploadSSH(t)
+	ignored := upload.fn
+	upload.fn = func(command string) ([]byte, error) {
+		if strings.Contains(command, "zcp-census") {
+			return []byte(poolMigrateCensusFor("main", "origin", "main", "", "TS ? notes.txt")), nil
+		}
+		return ignored(command)
+	}
+	deps.MateEnabled, deps.SSH = true, upload
+	if err := workflow.WriteServiceMeta(deps.StateDir, &workflow.ServiceMeta{Hostname: "dev", Mode: topology.PlanModeDev}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"svc-one", "svc-two"} {
+		svc := poolMigrateRuntime("dev", id)
+		var saves ops.CopySaves
+		if _, err := deletedCopies(t.Context(), saves.ReadWith(deps), &svc); err != nil {
+			t.Fatal(err)
+		}
+		if err := saves.Save(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := saves.Sent(nil); err != nil {
+			t.Fatal(err)
+		}
+		saves.Close()
+	}
+	if kept, err := filepath.Glob(filepath.Join(deps.StateDir, "kept", "save-*")); err != nil || len(kept) != 2 {
+		t.Fatalf("left %v, want a save of each service (%v)", kept, err)
 	}
 }

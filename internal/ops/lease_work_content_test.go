@@ -105,7 +105,7 @@ func TestReadDevWork_LRDevWork_NamesWhatOnlyTheServiceHolds(t *testing.T) {
 	deps, _, work := guardFixture(t)
 	guardCommit(t, work, "a.txt")
 	gitIn(t, work, "push", "-q", "origin", "HEAD:side")
-	read := func() DevWork { return ReadDevWork(t.Context(), deps, "dev", work) }
+	read := func() DevWork { return ReadDevWork(t.Context(), deps, "svc-dev", "dev", work) }
 	before := read()
 	if before.Unread != "" || before.Census == nil {
 		t.Fatalf("read = %+v, want a whole one", before)
@@ -169,13 +169,13 @@ func TestReadDevWork_LRDevWork_NamesWhatOnlyTheServiceHolds(t *testing.T) {
 	}
 
 	loose := t.TempDir()
-	if w := ReadDevWork(t.Context(), deps, "dev", loose); w.Unread != "" || len(w.Loose) != 0 {
+	if w := ReadDevWork(t.Context(), deps, "svc-dev", "dev", loose); w.Unread != "" || len(w.Loose) != 0 {
 		t.Errorf("an empty folder = %+v, want nothing", w)
 	}
 	putIn(t, loose, "notes.txt", "one")
-	one := ReadDevWork(t.Context(), deps, "dev", loose)
+	one := ReadDevWork(t.Context(), deps, "svc-dev", "dev", loose)
 	putIn(t, loose, "notes.txt", "two")
-	two := ReadDevWork(t.Context(), deps, "dev", loose)
+	two := ReadDevWork(t.Context(), deps, "svc-dev", "dev", loose)
 	if len(one.Loose) != 1 || one.Unread != "" || one.Mark(true) == two.Mark(true) {
 		t.Errorf("a folder with no repository = %+v then %+v, want its file named and each save another mark", one, two)
 	}

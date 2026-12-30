@@ -73,12 +73,12 @@ func deletedCopies(ctx context.Context, deps ops.LeaseDeps, svc *platform.Servic
 		}
 	}
 	loss.Operation = deleteDevOperation
-	work := ops.ReadDevWork(ctx, deps, svc.Name, poolMigrateCodeRoot(meta))
+	work := ops.ReadDevWork(ctx, deps, svc.ID, svc.Name, poolMigrateCodeRoot(meta))
 	held := devWorkNames(work)
 	target := ops.MarkedTarget(svc.Name, work.Mark(len(held) > 0))
 	loss.Targets, loss.Loss.Containers = []string{target}, []string{svc.Name}
-	if work.Saves && len(held) > 0 {
-		held = append(held, topology.KeptBeforeDelete)
+	if work.First != "" && len(held) > 0 {
+		held = append(held, work.First)
 	}
 	for _, name := range held {
 		loss.Loss.UnsavedWork = append(loss.Loss.UnsavedWork, svc.Name+": "+name)

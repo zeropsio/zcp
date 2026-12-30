@@ -18,10 +18,6 @@ const IgnoredWaysOut = "if generated, delete it, or name its path under build.ca
 // the words for a copy they keep do not ask to save the small ones by hand.
 const KeptBounds = "In a Mate a release saves ignored files of up to 20 MB each and 200 MB in all for up to fourteen days"
 
-// KeptBeforeDelete is what a Mate's deletion, replacement or shrink does first
-// for ignored files of a copy it takes.
-const KeptBeforeDelete = "its ignored files of up to 20 MB each and 200 MB in all are saved first, for up to fourteen days"
-
 // KeptDir is the folder on zcp's own container for what an agent takes out of
 // a copy. It stands beside the copies' mounts, so it outlives them and a
 // restart, not a redeploy of zcp; no service's hostname holds a hyphen, so
