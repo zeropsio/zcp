@@ -1,5 +1,6 @@
 # Mate stage deploy
 
+- MD-PUSHCOMMIT — With `MateEnabled`, a `git-push` request that names a commit leaves both default and explicit branches untouched. Breaks: the agent asks for one commit and pushes later changes too.
 - MD-STAGE-RAM — A direct or batch deploy to a Mate's stage cannot proceed when the platform refuses its memory raise. The rule reaches a stage addressed from a lease without a recorded pair.
 - MD-KEPTTARGET — In a Mate a direct or batch deploy refuses as its target a stage a pair records, any app runtime from a lease, and a change's preview, before it builds anything; a lease's pool and a dev half deployed from itself stay targets, and outside a Mate no stage is refused. Breaks: the agent puts a branch on main's preview or over a change's preview, and a person reviews work that is not main or not the change.
 - MD-CHECKGONE — `zerops_deploy` takes no `check`: a call naming it is refused as a parameter that does not exist, before anything is created. A repository's tests run in its CI on the change's pull request. Breaks: an agent keeps building every revision on a temporary service of its own, minutes per change, beside the Accept that builds it again.

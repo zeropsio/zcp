@@ -1676,6 +1676,34 @@ func TestDeployTool_GitPush_TokenNeverSetInProject_PointsAtSetup(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/deploy_ssh.go | if !rtInfo.MateEnabled || input.Strategy == deployStrategyGitPush { → if !rtInfo.MateEnabled {
+func TestDeploySSH_MDPushCommit_RefusesBeforePushingTheBranch(t *testing.T) {
+	t.Parallel()
+	for _, branch := range []string{"", "topic"} {
+		t.Run("branch="+branch, func(t *testing.T) {
+			t.Parallel()
+			stateDir := writeDeliveredMeta(t, &workflow.ServiceMeta{Hostname: "app", Mode: topology.PlanModeSimple})
+			client := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "app"}})
+			ssh := &stubSSHWithCommands{tokenOutput: []byte("1"), pushOutput: []byte("ok")}
+			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+			rt := runtime.Info{InContainer: true, MateEnabled: true}
+			RegisterDeploySSH(srv, client, okHTTP, "proj-1", ssh, &auth.Info{}, nil, rt, stateDir, testDeployEngine(t), nil, DevsupSource{})
+
+			args := map[string]any{"targetService": "app", "strategy": "git-push", "sha": "abc1234"}
+			if branch != "" {
+				args["branch"] = branch
+			}
+			result := callTool(t, srv, "zerops_deploy", args)
+			if ssh.pushCalls != 0 {
+				t.Errorf("got %d pushes, want none", ssh.pushCalls)
+			}
+			if said := getTextContent(t, result); !result.IsError || !strings.Contains(said, "abc1234 was not deployed and nothing was pushed") {
+				t.Errorf("expected a refusal for the requested commit, got %s", said)
+			}
+		})
+	}
+}
+
 func TestDeployTool_GitPush_WithGitToken_Succeeds(t *testing.T) {
 	t.Parallel()
 
