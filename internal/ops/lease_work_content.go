@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -25,7 +26,7 @@ func workContent(ctx context.Context, ssh git.SSHExecutor, host string, w unsave
 	if len(w.stashes) > 0 {
 		commands = append(commands, leaseGitRead+shellQuote(LeaseWorkDir)+" stash list --format=%H")
 	}
-	if len(w.files) > 0 {
+	if slices.ContainsFunc(w.files, func(line string) bool { return !strings.HasPrefix(line, "?? ") }) {
 		commands = append(commands, eachCheckout(shellQuote(LeaseWorkDir), stagedContent))
 	}
 	commands = append(commands, contentCommands(w.changedPaths(), changedContent)...)
