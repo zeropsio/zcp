@@ -9,6 +9,7 @@ package tools
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/platform"
@@ -115,6 +116,29 @@ func TestValidateDestructiveAck_TargetSetMismatch(t *testing.T) {
 			t.Parallel()
 			if err := ValidateDestructiveAck(tc.ack, expected); err == nil {
 				t.Fatal("expected error, got nil")
+			}
+		})
+	}
+}
+
+// witness: internal/tools/destructive_ack.go | "If the mark keeps changing, stop the app that writes to these files. " + → "If the mark keeps changing, retry the call. " +
+func TestValidateDestructiveAck_LRStopWriter_ChangedWork(t *testing.T) {
+	t.Parallel()
+	for _, op := range []string{deleteDevOperation, deletePoolOperation, poolShrinkOperation, importOverrideOperation} {
+		t.Run(op, func(t *testing.T) {
+			ack := &DestructiveAck{Operation: op, AcknowledgedTargets: []string{"dev@old"}}
+			err := ValidateDestructiveAck(ack, DiagnosedDestruction{
+				Operation: op,
+				Targets:   []string{"dev@new"},
+				Loss:      DestructionLoss{UnsavedWork: []string{"dev: data.db"}},
+			})
+			var pe *platform.PlatformError
+			if !errors.As(err, &pe) || pe.Code != platform.ErrDiagnosisRequired {
+				t.Fatalf("expected refusal for stale work mark, got %v", err)
+			}
+			before, after, found := strings.Cut(pe.Suggestion, "stop the app")
+			if !found || !strings.Contains(before, "mark keeps changing") || !strings.Contains(after, "Read the work again") || !strings.Contains(after, "dev@new") {
+				t.Errorf("expected advice to stop writes before reviewing the new work, got %q", pe.Suggestion)
 			}
 		})
 	}

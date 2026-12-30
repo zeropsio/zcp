@@ -168,7 +168,9 @@ func ValidateDestructiveAck(ack *DestructiveAck, expected DiagnosedDestruction) 
 // may be work written after the person agreed, and they have to hear of it.
 func mismatchSuggestion(expected DiagnosedDestruction) string {
 	if expected.Operation != poolRetireOperation && len(expected.Loss.UnsavedWork) > 0 {
-		return "What is there may have changed since the last answer. " + workSuggestion(expected)
+		return "The work may have changed since the last answer. " +
+			"If the mark keeps changing, stop the app that writes to these files. " +
+			"Read the work again before asking for confirmation. " + workSuggestion(expected)
 	}
 	return "Acknowledge every target on the wouldDestroy.targets list, no extras."
 }
