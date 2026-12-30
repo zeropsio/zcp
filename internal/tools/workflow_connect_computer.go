@@ -81,11 +81,20 @@ type personsComputer struct {
 	// Stopped is set while the person has the Mate stopped there; its value
 	// only names that Stop.
 	Stopped *float64 `json:"stopped,omitempty"`
-	Apps    string   `json:"apps"`
-	Missing []string `json:"missing"`
+	// Loan is zero unless the time the person lent the computer for is over.
+	Loan    computerLoan `json:"loan,omitzero"`
+	Apps    string       `json:"apps"`
+	Missing []string     `json:"missing"`
 	// Allow is what to ask the person for while apps are blocked, in the
 	// Mate's words: it knows the name and the lists their system shows.
 	Allow string `json:"allow,omitempty"`
+}
+
+// computerLoan is what zcp reads of how long the person lent the computer.
+type computerLoan struct {
+	// Over is set once that time is over. Its value may be 0, when nobody
+	// knows the hour, so only its presence counts.
+	Over *float64 `json:"over,omitempty"`
 }
 
 // connectComputerResult is connect-computer's answer: the computers as read,
@@ -236,7 +245,7 @@ func connectComputerMessage(s computerStatus) string {
 	for i := range s.Computers {
 		c := &s.Computers[i]
 		parts = append(parts, computerMessage(c))
-		ready := c.Here && c.Stopped == nil
+		ready := c.Here && c.Stopped == nil && !c.loanOver()
 		runs = runs || ready && (c.level() == computerLevelBefore || c.level() == computerLevelPrograms)
 		files = files || ready && c.level() == computerLevelFiles
 		waits = waits || !c.Here || ready && c.level() != computerLevelFiles && (c.Apps == computerAppsAsking || c.Apps == computerAppsBlocked)
@@ -269,6 +278,11 @@ func computerMessage(c *personsComputer) string {
 	if c.Stopped != nil {
 		return computerName(c) + " is connected, but the person stopped you there: nothing goes in, comes out or runs until they let you go on in Your computers, in the side panel. Do not try again meanwhile."
 	}
+	if c.loanOver() {
+		return computerName(c) + " is connected, but the time the person lent it to you for is over: nothing goes in, comes out or starts there, files too. Do not try again meanwhile. " +
+			"What you still run there goes on, and its result waits for you. " +
+			"If the work needs the computer, tell them what for and ask them to lend it again at that computer: Your computers, in the side panel, shows how."
+	}
 	switch c.level() {
 	case computerLevelFiles:
 		return computerName(c) + " is connected, and the person lets you only exchange files with it, in one folder: nothing can run or open there, so do not try. " +
@@ -287,6 +301,10 @@ func computerMessage(c *personsComputer) string {
 	default:
 		return computerName(c) + " is connected, and what the person lets you do there is newer than this guidance: `computer status` says it."
 	}
+}
+
+func (c *personsComputer) loanOver() bool {
+	return c.Loan.Over != nil
 }
 
 func (c *personsComputer) level() string {

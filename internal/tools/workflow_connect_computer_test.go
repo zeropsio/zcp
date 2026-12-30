@@ -36,6 +36,8 @@ func computerFixture(name string, here bool, system, apps, missing string) strin
 }
 
 // witness: internal/tools/workflow_connect_computer.go | waits = waits || !c.Here || → waits = waits ||
+// witness: internal/tools/workflow_connect_computer.go | return c.Loan.Over != nil → return c.Loan.Over != nil && *c.Loan.Over != 0
+// witness: internal/tools/workflow_connect_computer.go | c.Stopped == nil && !c.loanOver() → c.Stopped == nil
 // witness: internal/tools/workflow_connect_computer.go | exit.ExitCode() == computerRefusedExit → exit.ExitCode() == computerRefusedExit+1
 func TestConnectComputer_WAComputer_GuidesEachComputerFromMateStatus(t *testing.T) {
 	again := `action="connect-computer"`
@@ -92,6 +94,20 @@ func TestConnectComputer_WAComputer_GuidesEachComputerFromMateStatus(t *testing.
 				computerFixture("Studio", true, "mac", "asking", "[]"), `"confined":true`, `"confined":false,"level":"programs","stopped":1798000000000`, 1))},
 			want:    []string{"the person stopped you there"},
 			notWant: []string{"computer run", "computer copy", "computer open", again},
+		},
+		{
+			name: "lent for a time that is over, nobody knows when: no way to work there, never to try again",
+			run: computerRun{stdout: computerStatusFixture(strings.Replace(
+				computerFixture("Studio", true, "mac", "asking", "[]"), `"confined":true`, `"confined":false,"level":"programs","loan":{"kind":"work","over":0}`, 1))},
+			want:    []string{"the time the person lent it to you for is over", "Do not try again", "lend it again at that computer"},
+			notWant: []string{"lets you use", "computer run", "computer copy", "computer get", "computer open", again},
+		},
+		{
+			name: "lent for a time that still runs: used as any other",
+			run: computerRun{stdout: computerStatusFixture(strings.Replace(
+				computerFixture("Studio", true, "mac", "on", "[]"), `"confined":true`, `"confined":false,"level":"programs","loan":{"kind":"work","until":1798000000000}`, 1))},
+			want:    []string{"lets you use its programs", "computer run"},
+			notWant: []string{"is over"},
 		},
 		{
 			name: "two of one name: each is named by its id",

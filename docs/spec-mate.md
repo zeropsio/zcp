@@ -3824,6 +3824,7 @@ guidance**: `zerops_workflow action="connect-computer"` runs `computer status --
   "computers": [{"id": "<id>", "name": "<name>", "system": "mac | windows | linux", "version": "<version>",
                  "here": true | false, "confined": true | false,
                  "level": "before | files | programs", "stopped": <number>,
+                 "loan": {"over": <number>},
                  "apps": "none | off | asking | blocked | on",
                  "missing": ["Accessibility", "Screen Recording"],
                  "allow": "<what to ask the person for>"}]
@@ -3842,6 +3843,9 @@ guidance**: `zerops_workflow action="connect-computer"` runs `computer status --
   value zcp does not know, it points to `computer status` and guesses nothing.
 - `stopped` is there while the person has the Mate stopped on that computer: nothing works until they let it go
   on. Its number only names that Stop.
+- `loan.over` is there once the time the person lent the computer for is over: whatever its `level`, nothing goes in,
+  comes out or starts there until they lend it again at that computer. What runs there goes on. Its number is when
+  that was, 0 where nobody knows, so only its presence counts. `computer status --json` still exits 0.
 - `here` true: the computer answers. What the Mate runs there works in the Mate's folder; on no system
   is that a lock on the person's other files, so zcp says it so and leaves `confined` out of its answer
   (with false, always on Windows, the system does not even try). `apps` says whether
