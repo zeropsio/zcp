@@ -341,13 +341,22 @@ func releasePoolPart(ctx context.Context, deps poolPartOriginDeps, meta *workflo
 // handoff names the open changes the ledger keeps as not in it
 // (releaseOpenChangesWords). In an application that limits who merges, the
 // same people release: the handoff names who releases as that, never as the
-// person, and adds the rule (mergeLimitedRule).
+// person, and adds the rule (mergeLimitedRule). Where production runs outside
+// Mate no release can be made there, and the handoff says that alone.
 func hqReleaseHandoff(rt runtime.Info, stateDir string) *mcp.CallToolResult {
 	pipeline := "HQ Core delivers each approved release to the application's production. Production setup and release readiness are read in Mate."
 	nextStep := "Tell the person: they release in Mate, from this conversation."
 	releases := "they release"
 	if rt.InContainer && rt.MateEnabled {
-		guide := mergeGuidanceOf(hqIdentity(rt).ReadMate(hq.MatePartApp))
+		read := hqIdentity(rt).ReadMate(hq.MatePartApp)
+		if state, err := read.State(); err == nil && runsOutside(state) {
+			return jsonResult(map[string]string{
+				"status":   "release-person-required",
+				"message":  sentenceOf(productionRunsOutside),
+				"nextStep": "Propose no release: Mate releases nothing there, and nothing has been released by this tool. " + ops.OutsideRelease,
+			})
+		}
+		guide := mergeGuidanceOf(read)
 		pipeline = hqReleaseOutcomeWords(guide)
 		nextStep = "Propose it: zerops_propose_release reason=\"<why now, in one line>\" puts a card in this conversation where " + guide.who() + " reviews what goes out and releases with their own access; it says so when nothing waits."
 		if guide.limited || !guide.known {

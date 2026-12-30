@@ -432,22 +432,40 @@ type ReleaseOfferParams struct {
 // content.
 const FirstRelease = "putting it live makes one, out of what main already holds; it merges nothing itself, so the work and the project's setup have to be on main first. A person puts it live on the project's card in Mate, one who works on this project, whose Zerops role allows creating projects and who may merge where the application limits who does: production is a new Zerops project, paid for from then on, whose databases and file storage start empty. When the application has content, say so before they put it live and offer to bring it along (zerops_knowledge uri=\"zerops://playbooks/mate-application\", A release)"
 
+// OutsideRelease is what the agent does about a release where production runs outside Mate.
+const OutsideRelease = "Tell the person that what is merged gets there the way they deploy it themselves, and promise neither when nor that it did."
+
+// ReleaseGap is why HQ names no release offer.
+type ReleaseGap int
+
+const (
+	ReleaseNothingWaits ReleaseGap = iota
+	ReleaseNoProduction
+	ReleaseOutside
+)
+
 // ProposeRelease returns the release that waits (offer, as HQ's Mate state
-// names it; nil when nothing waits) as a release.offer proposal from the
+// names it; nil when HQ names none) as a release.offer proposal from the
 // Mate's own project. It releases nothing: the person reviews what goes out
-// and releases with their own access. While the application has no
-// production (noProduction) no release offer exists, and the refusal says how
-// it is put live instead of saying nothing waits.
-func ProposeRelease(projectID, projectName string, newID func() string, offer *ReleaseOfferParams, noProduction bool, reason string) (*OrgProposalResult, error) {
+// and releases with their own access. Without an offer the refusal says why
+// by gap: nothing waits, how a first production is put live, or that
+// production runs outside Mate.
+func ProposeRelease(projectID, projectName string, newID func() string, offer *ReleaseOfferParams, gap ReleaseGap, reason string) (*OrgProposalResult, error) {
 	reason, err := proposalReason(reason)
 	if err != nil {
 		return nil, err
 	}
 	if offer == nil || strings.TrimSpace(offer.Head) == "" {
-		if noProduction {
+		switch gap {
+		case ReleaseNoProduction:
 			return nil, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 				"No production yet",
 				"This application has no production, so no release is offered and nothing was proposed: "+FirstRelease+". Tell the person that.")
+		case ReleaseOutside:
+			return nil, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+				"Production runs outside Mate",
+				"Mate releases nothing to this application's production, so nothing was proposed. "+OutsideRelease)
+		case ReleaseNothingWaits:
 		}
 		return nil, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			"Nothing waits for release",

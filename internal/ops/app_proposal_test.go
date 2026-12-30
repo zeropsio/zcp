@@ -347,27 +347,29 @@ func TestProposeCreateService_Refuses(t *testing.T) {
 // head HQ pins what waits at and the version it suggests, from the Mate's own
 // project; with nothing waiting it is refused, and so is one without a reason.
 // witness: internal/ops/app_proposal.go | if offer == nil || strings.TrimSpace(offer.Head) == "" { → if offer == nil {
+// witness: internal/ops/app_proposal.go | case ReleaseOutside: → case ReleaseGap(-1):
 func TestProposeRelease_WhatWaits_ShapeAndNothing(t *testing.T) {
 	t.Parallel()
 	offer := &ReleaseOfferParams{Head: "4444444444444444444444444444444444444444", Suggestion: "v1.4.0"}
-	got, err := ProposeRelease("pMate", "Tea Shop", fixedID, offer, false, "The three changes you asked for are merged")
+	got, err := ProposeRelease("pMate", "Tea Shop", fixedID, offer, ReleaseNothingWaits, "The three changes you asked for are merged")
 	if err != nil {
 		t.Fatal(err)
 	}
 	proposalJSON(t, got, `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"release.offer","summary":"Release v1.4.0 to production","reason":"The three changes you asked for are merged","projectId":"pMate","projectName":"Tea Shop","params":{"head":"4444444444444444444444444444444444444444","suggestion":"v1.4.0"}},"note":"`+ProposalNote+ReleaseNote+`"}`)
 
 	for name, refused := range map[string]struct {
-		offer        *ReleaseOfferParams
-		noProduction bool
-		reason       string
-		want         string
+		offer  *ReleaseOfferParams
+		gap    ReleaseGap
+		reason string
+		want   string
 	}{
-		"nothing waits":           {nil, false, "r", "Nothing waits for release"},
-		"an offer pinned nowhere": {&ReleaseOfferParams{Suggestion: "v1.4.0"}, false, "r", "Nothing waits for release"},
-		"no production yet":       {nil, true, "r", "it merges nothing itself, so the work and the project's setup have to be on main first"},
-		"no reason":               {offer, false, " ", "reason"},
+		"nothing waits":           {nil, ReleaseNothingWaits, "r", "Nothing waits for release"},
+		"an offer pinned nowhere": {&ReleaseOfferParams{Suggestion: "v1.4.0"}, ReleaseNothingWaits, "r", "Nothing waits for release"},
+		"no production yet":       {nil, ReleaseNoProduction, "r", "it merges nothing itself, so the work and the project's setup have to be on main first"},
+		"production outside Mate": {nil, ReleaseOutside, "r", "gets there the way they deploy it themselves"},
+		"no reason":               {offer, ReleaseNothingWaits, " ", "reason"},
 	} {
-		_, err := ProposeRelease("pMate", "Tea Shop", fixedID, refused.offer, refused.noProduction, refused.reason)
+		_, err := ProposeRelease("pMate", "Tea Shop", fixedID, refused.offer, refused.gap, refused.reason)
 		if text := refusalWords(t, err); !strings.Contains(text, refused.want) {
 			t.Errorf("%s: refusal %q, want it to mention %q", name, text, refused.want)
 		}

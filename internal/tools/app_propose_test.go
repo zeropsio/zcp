@@ -415,8 +415,10 @@ func TestAppPropose_CreateService_OverMCP_ProposesWhatProductionLacks(t *testing
 // zerops_propose_release answers a release.offer proposal carrying the head
 // and the suggested version of HQ's Mate state, from the Mate's own project
 // under its application's name, without an observation; while HQ names no
-// release offer it says nothing waits, and while HQ's facts name no production it says how it is put live instead.
-// witness: internal/tools/app_propose.go | noProduction := err == nil && nothingLive(state) → noProduction := false
+// release offer it says nothing waits, and while HQ's facts name no production it says how it is put live instead,
+// and where production runs outside Mate that Mate releases nothing there.
+// witness: internal/tools/app_propose.go | gap = ops.ReleaseNoProduction → gap = ops.ReleaseNothingWaits
+// witness: internal/tools/app_propose.go | gap = ops.ReleaseOutside → gap = ops.ReleaseNothingWaits
 // witness: internal/tools/app_propose.go | offer = &ops.ReleaseOfferParams{Head: o.Head, Suggestion: o.Suggestion} → offer = &ops.ReleaseOfferParams{Head: o.Head}
 func TestAppPropose_Release_OverMCP_ProposesWhatWaitsOrSaysNothingDoes(t *testing.T) {
 	// non-parallel: the Mate's identity is the process environment.
@@ -434,6 +436,7 @@ func TestAppPropose_Release_OverMCP_ProposesWhatWaitsOrSaysNothingDoes(t *testin
 		},
 		{name: "nothing waits", refusal: "Nothing waits for release"},
 		{name: "no production yet", facts: `,"mates":1,"production":null`, refusal: "putting it live makes one, out of what main already holds"},
+		{name: "production outside Mate", facts: `,"mates":1,"production":"outside"`, refusal: "Production runs outside Mate"},
 		{name: "a production, nothing waits", facts: `,"mates":1,"production":"zerops"`, refusal: "Nothing waits for release"},
 	}
 	for _, tt := range tests {
