@@ -112,7 +112,7 @@ func TestChiefRead_CRRefusal_KeepsThePermissionReason(t *testing.T) {
 	var denied *platform.PlatformError
 	var refused *RefusedError
 	if got != nil || !errors.As(err, &denied) || denied.Code != platform.ErrPermissionDenied ||
-		!errors.As(err, &refused) || refused.Code != "forbidden" || refused.Reason != "not_chief" {
+		!errors.As(err, &refused) || refused.Status != http.StatusForbidden || refused.Reason != "not_chief" {
 		t.Errorf("ListProjects returned %+v, %v, want permission denied with forbidden/not_chief", got, err)
 	}
 }
