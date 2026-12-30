@@ -48,15 +48,9 @@ func main() {
 }
 
 // run is the single entry point for both CLI subcommand dispatch and MCP
-// server mode. No arguments or a first argument `serve` start runServe
-// (telemetry: session_start/session_end); a recognized verb routes to runCLI
-// (telemetry: one cli_command event, spec §5.5), except the Mate's where,
-// inventory, node-heap and preview requests, whose stdout must remain one JSON answer,
-// and visitor, whose stdout is a person's terminal.
-// Any other first argument is
-// refused with exit 2 before telemetry, the crash log or any credential, so a
-// launcher calling a verb this release does not know fails instead of
-// starting a server.
+// server mode. With no arguments or the serve verb, zcp starts the MCP server.
+// Mate requests that need a single JSON answer skip CLI telemetry, and so does visitor.
+// An unknown verb exits with code 2 before zcp opens the crash log or reads credentials.
 func run(args []string) int {
 	if isHQGit(args) {
 		return runHQGit(args[2:])
@@ -78,7 +72,7 @@ func run(args []string) int {
 	}
 	if dispatch, ok := cliDispatch()[args[0]]; ok {
 		// The Mate consumes these answers as one JSON document; visitor prints one line.
-		if args[0] == "where" || args[0] == tierRepairVerb || args[0] == "preview" || args[0] == inventoryVerb || args[0] == nodeHeapVerb || args[0] == "links" || args[0] == visitorVerb {
+		if args[0] == "where" || args[0] == tierRepairVerb || args[0] == inventoryVerb || args[0] == nodeHeapVerb || args[0] == "links" || args[0] == visitorVerb {
 			return dispatch(args[1:], telemetry.Config{})
 		}
 		return runCLI(args, dispatch)
@@ -133,7 +127,6 @@ func cliDispatch() map[string]func(rest []string, cfg telemetry.Config) int {
 		visitorVerb: func(rest []string, _ telemetry.Config) int {
 			return runVisitorCmd(rest, os.Stdout, liveVisitorDeps())
 		},
-		"preview":      func(rest []string, _ telemetry.Config) int { return runPreviewCmd(rest) },
 		"capabilities": func(rest []string, _ telemetry.Config) int { return runCapabilitiesCmd(rest, os.Stdout) },
 		"selfcheck": func(rest []string, _ telemetry.Config) int {
 			return runSelfcheckCmd(rest, os.Stderr, liveSelfcheckDeps())

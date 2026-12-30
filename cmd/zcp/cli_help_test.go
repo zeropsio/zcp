@@ -20,6 +20,16 @@ func TestCLIDispatch_VersionAndHelpAreVerbs(t *testing.T) {
 	}
 }
 
+// witness: cmd/zcp/main.go | "where": → "preview":
+func TestCLIDispatch_CLIPreview_PreviewIsAnUnknownCommand(t *testing.T) {
+	if _, ok := cliDispatch()["preview"]; ok {
+		t.Fatal("preview still has a command handler")
+	}
+	if code := run([]string{"preview", "--json"}); code != 2 {
+		t.Fatalf("preview exited with %d, want 2", code)
+	}
+}
+
 // TestUsage_NamesEveryVerb: help names serve and every first-level verb.
 func TestUsage_NamesEveryVerb(t *testing.T) {
 	t.Parallel()

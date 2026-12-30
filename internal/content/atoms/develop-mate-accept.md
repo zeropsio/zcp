@@ -38,8 +38,8 @@ the person can allow the services under **Needs you**.
 
 Once the Accept's build passes and its previews answer, the Draft's dev
 copies end: until then the person keeps the Draft's address to open. A copy
-holding work of its own (uncommitted, unpushed, stashed, or a data file git
-ignores) stays, also after the merge, until it holds none: the turn's first
+holding work of its own (uncommitted, unpushed, stashed, or an ignored data
+file too large for zcp to keep) stays, also after the merge, until it holds none: the turn's first
 lines name the files. Delete a generated one, or name its path under
 `build.cache` in zerops.yaml. Work after a passed Accept takes a new dev copy: acquire the Draft's
 branch again.
@@ -80,10 +80,10 @@ person stopped, or one that could not start, leaves the change behind main
 (`main-moved`) for a person to update. A failed rebuild calls you the way a
 failed Accept does, and your repair builds again the same way.
 
-A change's previews sleep after an hour nobody opened them and start again when
-someone opens them in Mate, which shows them waking; `zcp preview` wakes them
-too. An asleep preview answers 502: that is sleep, not a failure, and zcp
-alone starts and deploys it.
+A Draft opens from its card in Mate, which wakes a sleeping dev pool and shows
+the Draft at its own address. A change's previews sleep after an hour nobody
+opened them and wake the same way. An asleep preview answers 502: that is
+sleep, not a failure, and zcp alone starts and deploys it.
 
 Mate calls you only when a check failed. Read `zerops_check_log` for the
 failed revision, with `repo` naming the repository whose checks to read. Fix the application in a dev copy of that Draft's branch (acquire it

@@ -103,7 +103,9 @@ its containers away from the app.
    next acquire creates a container). It refuses while it holds
    anything only it holds, naming it: commits on no remote branch,
    uncommitted files, stashes, and files git ignores that no install or
-   build writes again (uploads, a database file). A generated one: delete
+   build writes again and that are over 20 MB each or 200 MB together.
+   Smaller ones (uploads, env files) zcp keeps for up to fourteen days; the
+   answer and the branch's next acquire say where. A generated one: delete
    it, or name its path under `build.cache` in zerops.yaml, and later copies
    go by themselves. To discard work, ask the person first. Tell them exactly
    what the refusal names and which copies could not be read. Only if they

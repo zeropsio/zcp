@@ -2,8 +2,6 @@
 
 - MC-CLASSIC — A non-pool dev half appears in the Mate status file with its checked-out branch, while a pool does not appear as a classic dev half.
 - MC-LEASELIFE — A clean copy at the settled head is released at HQ's terminal state even while the conversation that took it stays open; unsaved work keeps it.
-- MC-PREVIEW — Opening a held Draft returns its pool's runnable preview server's address once it runs, starts it when stopped, and reports a failed start without an address; copy-forward listener ports are not servers.
-- MC-PREVIEW-STATE — Opening a held Draft reports its pool's runnable preview server's state to the Mate, read from its supervisor's status where the supervisor lacks the copy-state capability, so an older pool image never leaves a running Draft unknown and never reports a copy-forward listener as its server.
 - MC-WAIT — Replacing the status file without changing a copy's state keeps its single existing supervisor wait.
 - MC-WATCH-LOSS — When service metadata watch events are lost, the Mate copy list catches up with created and removed dev services without waiting for another metadata write.
 - MC-WRITE — When a state answer could not be written, its next transition still has one held wait.
@@ -16,7 +14,4 @@
 - MC-REREAD-SERVES — The read that returns an unknown held Draft to running stores its servers with their address, though its own state report makes the observer stop reading the copy. Breaks: after a lost link a serving Draft comes back running with no address, its servers read on a cancelled call.
 - MC-ADDRESS-KEPT — A read of a held Draft that could not get a server's address (a platform read it needs failed, the pool's advertised addresses among them) keeps the address stored for that server, while one that found none, the pool's subdomain switched off, takes it away; the observer's reads and a held wait's answer alike. Breaks: one failed platform call during a read wipes a serving Draft's address until its next transition.
 - MC-RUNS-READ-UNLOCKED — While the runs value's Zerops reads are under way, a copy's state and servers still land in the status file: those reads run outside the file's lock, and only the composition from local files and the copies of the same update holds it. Breaks: after a zcp start a Draft's re-read finds the lock held by Zerops answers past its wait, its servers are not stored, and the Draft stays running with no address.
-- MC-PARKED — Opening a parked Draft wakes its container as `zerops_lease action=unpark` does and goes on to its preview server's address; a wake that fails answers failed with its reason. Breaks: a person opening a Draft whose container was parked gets a refusal they cannot act on, or a failed wake says nothing of why.
-- MC-ENDED — Opening a lease whose recorded identity no longer matches the Draft reports that the Draft ended.
-- MC-BRANCH — Opening a classic dev half refuses a Draft whose branch is no longer checked out there.
 - MC-RENEW — If a watch fails to open or ends, the observer retries and publishes server changes missed during the gap. Breaks: a server stays visible after it stops, or a new one never appears.

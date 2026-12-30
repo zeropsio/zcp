@@ -148,7 +148,7 @@ it `stopped` whatever runs, and zcp reports that answer as it comes. `unknown` m
 was lost. An older supervisor can remain on a held lease or a classic dev service. One without the
 `copy-state` capability is reported from its `status` answer: the status of the preview server it runs, `stopped` where it
 declares none; it holds no transition wait, so its copy keeps the state its last read gave until
-zcp reads it again (an acquire, a dev-server call, `zcp preview`, an unpark, boot). A classic dev
+zcp reads it again (an acquire, a dev-server call, an unpark, boot). A classic dev
 service whose dev setup runs no supervisor has no writer: each look at it reports it from the
 listeners read with its dev servers (`ss -ltn`), `running` while a listener at an address beyond
 loopback holds one of the service's HTTP ports and `unknown` otherwise; its `devServers` are those
@@ -163,8 +163,8 @@ and reads their state again. zcp reads a held copy that is `unknown` at once,
 then after 10 s, 30 s and 90 s, then every five minutes until a read answers. `gone` is terminal: release or replacement removes the entry, with no stored
 tombstone. The lease owner records, parks, wakes and releases the lease; the supervisor reports
 starts, listening, stops and exits. An identity-checked park is authoritative even from `starting`
-or `unknown`, and release is authoritative from every state. A report, including `zcp preview`,
-restores a state after a lost link. zcp applies these events through one transition function and
+or `unknown`, and release is authoritative from every state. A report restores the copy state
+after a lost link. zcp applies these events through one transition function and
 drops an answer for an earlier lease or older report. The latest status file supersedes earlier
 replacements.
 
@@ -1556,17 +1556,6 @@ took and to ask the asker there when another start would change the work. A card
 start (work into a Draft that holds a person's Accept, which added work ends) acquires
 nothing and the question goes back in the answer; an acquire without an ask still answers its
 candidates' list (zcp `internal/tools/lease.go` mateServedStart).
-
-`zcp preview` opens a Draft. From zcp 9.298.0, it accepts
-`zcp preview --lease <alias> --acquired-at <acquiredAt> --branch <branch> --json` for a lease or
-`zcp preview --service <hostname> --branch <branch> --json` for a classic dev half. The identity is
-the one in `copies` (§1.0a). zcp ensures the copy's declared preview server runs and waits for its
-start within the existing start bound; a parked lease is woken first, as `zerops_lease
-action=unpark` wakes it (`docs/spec-workflows.md` §8 DP-28), never refused for being asleep. It answers one JSON document, either
-`{"status":"running","url":"<address>"}` (exit 0) or `{"status":"failed","reason":"<one line>"}`
-(exit 1). A lease or branch that is no longer that copy answers failed with reason `draft ended`.
-Its supervisor answer is also a writer report applied to the copy state (§1.0a).
-`zcp preview` has no caller in the Mate server.
 
 A project without a Mate uses the plain-project door (§6.7); it does not change this Mate
 contract. Once the project has a Mate, zcp uses the
@@ -3633,7 +3622,7 @@ by a press.
   lease of the Mate's pools; neither starts a container or a dev server, and a mount that fails
   refuses the call. A release or a park mounts nothing back. The calls are every `zerops_lease` action that names a pool, a
   lease or a branch (status only reads, DP-25), the same verbs run as `zcp lease`, `zerops_dev_server`,
-  `zerops_deploy`, `zerops_verify` and `zerops_mount` on a lease, `zcp git <alias>` and `zcp preview`.
+  `zerops_deploy`, `zerops_verify` and `zerops_mount` on a lease and `zcp git <alias>`.
   The mark is the modification time of `<state dir>/pools/<pool>.used`, which outlives zcp's
   service. The release zcp makes itself once HQ settles a branch (`docs/spec-workflows.md` §8
   DP-34) is nobody's use: it neither marks nor wakes, and while one of the group's pools sleeps it
