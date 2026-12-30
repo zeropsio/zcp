@@ -821,9 +821,14 @@ func (n draftNames) add(repo string, one draftNames) {
 // carriesService reports whether the Draft brings the service host, which
 // main's t lacks, given body, the tier with the values it brings: its
 // zerops.yaml newly reads the service, or body does and main's t does not. A
-// utility comes with any value body gains that names it, as the hostname alone.
+// utility follows a new address, including a bare hostname. On the AI Agent
+// tier it also follows an address that main already holds.
 func (n draftNames) carriesService(t valueTier, body, host string) bool {
-	if slices.Contains(t.utilities, host) && bundle.TierGainsAddress(t.main, body, host) {
+	baseline := t.main
+	if t.path == hq.RecipeTierPaths[hq.RecipeTierMate] {
+		baseline = ""
+	}
+	if slices.Contains(t.utilities, host) && bundle.TierGainsAddress(baseline, body, host) {
 		return true
 	}
 	return n.newly[serviceRead(host)] || n.readsService(body, host) && !n.readsService(t.main, host)

@@ -104,7 +104,7 @@ func TestDraftValues_DVService_AManagedServiceTravelsWithTheDraftThatReadsIt(t *
 // witness: internal/tools/draft_values.go | w.mates = edited.added → _ = edited.added
 // witness: internal/tools/draft_values.go | 		body = withoutTierService(body, host) → 		_ = withoutTierService(body, host)
 // witness: internal/tools/draft_values.go | lacks = append(lacks, u.Hostname) → _ = u
-// witness: internal/tools/draft_values.go | if slices.Contains(t.utilities, host) && bundle.TierGainsAddress(t.main, body, host) { → if slices.Contains(t.utilities, host) {
+// witness: internal/tools/draft_values.go | bundle.TierGainsAddress(baseline, body, host) → bundle.TierGainsAddress(baseline, t.composed, host)
 func TestDraftValues_DVUtility_AMailCatcherTravelsWithItsAddressToANewMate(t *testing.T) {
 	t.Parallel()
 	lab, _ := newPartsLab(t)
@@ -150,6 +150,32 @@ func TestDraftValues_DVUtility_AMailCatcherTravelsWithItsAddressToANewMate(t *te
 	}
 	if got := lab.hq.changeIn("appdev", opened.PullRequest).Body; strings.Contains(got, "Gives every other Mate") {
 		t.Errorf("description = %q, want no service named", got)
+	}
+}
+
+// witness: internal/tools/draft_values.go | baseline = "" → baseline = t.main
+func TestDraftValues_DVUtilityMain_AnInheritedAddressBringsItsMissingUtility(t *testing.T) {
+	t.Parallel()
+	const main = "project:\n  vault:\n    IMAGES_URL: http://proxy:8080\nservices: []\n"
+	const composed = "services:\n  - hostname: proxy\n    type: alpine@3.21\n"
+	for _, tt := range []struct {
+		tier string
+		body string
+		want bool
+	}{
+		{hq.RecipeTierMate, main, true},
+		{hq.RecipeTierMate, "services: []\n", false},
+		{hq.RecipeTierStage, main, false},
+	} {
+		tier := valueTier{path: hq.RecipeTierPaths[tt.tier], main: main, held: tt.body, composed: composed, utilities: []string{"proxy"}}
+		edited := recipeServiceTier{path: tier.path, body: tt.body}
+		write := draftWrite{brought: map[branchEntry]bool{}}
+		if err := write.managed(tier, &edited, draftNames{}); err != nil {
+			t.Fatal(err)
+		}
+		if got := bundle.TierListsService(edited.body, "proxy"); got != tt.want {
+			t.Errorf("%s lists proxy = %t, want %t for %q", tt.tier, got, tt.want, tt.body)
+		}
 	}
 }
 
