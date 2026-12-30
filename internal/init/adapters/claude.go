@@ -82,14 +82,11 @@ func (Claude) Detect(_ Env) bool { return true }
 // Validate has no version-gated features today. Returns ok.
 func (Claude) Validate(_ Env) ([]string, error) { return nil, nil }
 
-// ContainerInit brings zcp's entries into ~/.claude.json and
-// ~/.claude/settings.json and, when ZCP_VSCODE=true, code-server's settings,
-// the VS Code Claude extension and the zcp-bootstrap extension. A person and
-// Claude Code itself save these files too: what is not zcp's stays, and a file
-// that cannot be read keeps no other from its entries.
+// ContainerInit updates zcp's entries in Claude Code's files.
+// Outside a Mate, ZCP_VSCODE=true also installs the editor settings and extensions.
 func (c Claude) ContainerInit(env Env) error {
 	err := configureClaude(env)
-	if os.Getenv("ZCP_VSCODE") == "true" {
+	if !env.RT.MateEnabled && os.Getenv("ZCP_VSCODE") == "true" {
 		err = errors.Join(err, configureVSCode(env))
 	}
 	return err
@@ -312,16 +309,14 @@ func claudeProjectEntry() map[string]any {
 //
 // Both files start as zcp's templates and are the person's from then on: VS Code
 // deletes the key of a setting a person resets, so a key that is missing later
-// is a choice. Only git.enabled stays zcp's (mateGitSetting): off in a Mate, and
-// taken away once after the Mate is turned off. A file that cannot be edited, one
-// with comments among them, stays as it is with a warning.
+// is a choice. Remove the git.enabled value that zcp set once.
 func configureVSCode(env Env) error {
 	vsDir := env.VSCodeWorkDir
 	if vsDir == "" {
 		vsDir = DefaultVSCodeWorkDir
 	}
 
-	settings, err := renderVSCodeSettings(env.RT.MateEnabled)
+	settings, err := content.GetTemplate("vscode-settings.json")
 	if err != nil {
 		return err
 	}
@@ -331,19 +326,15 @@ func configureVSCode(env Env) error {
 	}
 	settingsPath := filepath.Join(env.Home, ".local", "share", "code-server", "User", "settings.json")
 	gitSwitch := env.once("editor-git-switch")
-	gitErr := gitSwitch.reopenInMate(env)
 	takeGit := gitSwitch.open()
-	gitErr = errors.Join(gitErr, editSettings(settingsPath, settings, func(data, own map[string]any) {
+	gitErr := editSettings(settingsPath, settings, func(data, own map[string]any) {
 		startWith(data, own)
 		if takeGit && data["git.enabled"] == false {
 			delete(data, "git.enabled")
 		}
-		if off, mate := own["git.enabled"]; mate {
-			data["git.enabled"] = off
-		}
-	}))
+	})
 	if gitErr == nil {
-		gitErr = gitSwitch.doneOutsideMate(env)
+		gitErr = gitSwitch.done()
 	}
 	if err := errors.Join(
 		gitErr,
@@ -382,41 +373,6 @@ func configureVSCode(env Env) error {
 	}
 
 	return nil
-}
-
-// mateGitSetting turns off code-server's built-in Git in a Mate container.
-// There the workspace is /var/www and every dev service is sshfs-mounted as
-// /var/www/<host>, so the Git extension's scan opens each mount as a
-// repository and runs `git status` and friends on it: a second git client on
-// the dev repository's .git, one that also runs that repository's hooks and
-// core.fsmonitor command inside the zcp container. A Mate's git runs in the
-// dev service itself (docs/spec-mate.md §6).
-//
-// `git.enabled: false` is the one user setting that stops it on every path:
-// the extension then never builds its repository model (never even locates
-// the git binary), and its openRepository refuses. `git.autoRepositoryDetection:
-// false` stops only the scans — a mount opened as a workspace folder, or
-// through the extension API, still gets `git status`. In a Mate container the
-// mounts are the only repositories code-server's workspace holds, so nothing
-// else is lost. Verified against VS Code's bundled Git extension: release/1.129
-// (code-server 4.129.0, see trusted_domains.go) and 1.144.
-const mateGitSetting = `"git.enabled": false`
-
-// renderVSCodeSettings returns code-server's user settings: the
-// vscode-settings.json template verbatim, plus mateGitSetting when
-// ZCP_MATE_ENABLED is on. Outside a Mate configureVSCode takes that setting out
-// once — the OFF direction of the mate gate (docs/spec-mate.md §2.0). Changing the user
-// settings needs no BootstrapExtVersion bump: they are not part of an
-// extension.
-func renderVSCodeSettings(mateEnabled bool) (string, error) {
-	tmpl, err := content.GetTemplate("vscode-settings.json")
-	if err != nil {
-		return "", fmt.Errorf("vscode settings template: %w", err)
-	}
-	if !mateEnabled {
-		return tmpl, nil
-	}
-	return appendJSONMember(tmpl, mateGitSetting)
 }
 
 // appendJSONMember inserts member as the last member of the JSON object obj,

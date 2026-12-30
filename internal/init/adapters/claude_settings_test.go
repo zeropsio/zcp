@@ -136,12 +136,12 @@ func TestClaudeSettings_CSOWN_ZcpsPartIsSetAndTakenBack(t *testing.T) {
 			"the workspace is trusted", ".claude.json", `{"projects":{"ws":{"hasTrustDialogAccepted":false}}}`, false,
 			map[string]any{"projects.ws.hasTrustDialogAccepted": true, "projects.ws.hasCompletedProjectOnboarding": true},
 		},
-		{"a Mate has no Git in the editor", code, `{"git.enabled":true}`, true, map[string]any{"git.enabled": false}},
+		{"a Mate leaves editor settings alone", code, `{"git.enabled":true}`, true, map[string]any{"git.enabled": true}},
 		{"a Mate turned off has it again", code, `{"git.enabled":false}`, false, map[string]any{"git.enabled": nil}},
 		{"a person's own Git setting stays", code, `{"git.enabled":true}`, false, map[string]any{"git.enabled": true}},
 		{
-			"a value a person reset in the editor stays reset", code, `{"editor.fontSize":18}`, true,
-			map[string]any{"editor.fontSize": json.Number("18"), "claudeCode.initialPermissionMode": nil, "git.enabled": false},
+			"a value a person reset in the editor stays reset", code, `{"editor.fontSize":18}`, false,
+			map[string]any{"editor.fontSize": json.Number("18"), "claudeCode.initialPermissionMode": nil, "git.enabled": nil},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -203,8 +203,8 @@ func TestClaudeSettings_CSONCE_APersonsChoiceStays(t *testing.T) {
 		{"the editor's Git", code, "git.enabled", []start{
 			{`{"git.enabled":false}`, false, nil},
 			{`{"git.enabled":false}`, false, false},
-			{`{"git.enabled":true}`, true, false},
-			{"", false, nil},
+			{`{"git.enabled":true}`, true, true},
+			{"", false, true},
 		}},
 		{"a file zcp could not read", claude, "effortLevel", []start{{"{", true, "{"}, {`{"effortLevel":"max"}`, true, nil}}},
 	} {

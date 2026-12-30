@@ -491,3 +491,34 @@ func TestRun_Mate_UnitFileChangedOnDisk_ReloadsSystemd(t *testing.T) {
 		})
 	}
 }
+
+// witness: internal/init/init.go | o.editorOn() → o.editorOff()
+func TestRun_InitEditor_EditorFollowsMateFlag(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		enabled bool
+		want    string
+	}{
+		{"Mate", true, "off"},
+		{"standalone container", false, "on"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rig := newMateRig(t)
+			info := containerInfo()
+			info.MateEnabled = tt.enabled
+			if tt.enabled {
+				rig.installBundle(t)
+			}
+			var called string
+			steps := zcpinit.WithEditorSteps(func() { called += "on" }, func() { called += "off" })
+			var err error
+			stderr := captureStderr(t, func() { err = zcpinit.Run(rig.baseDir, info, steps) })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if called != tt.want || strings.Contains(stderr, "Trusted domains") == tt.enabled || !tt.enabled && strings.Contains(stderr, "Editor unit") {
+				t.Errorf("editor %q, want %q, stderr %s", called, tt.want, stderr)
+			}
+		})
+	}
+}

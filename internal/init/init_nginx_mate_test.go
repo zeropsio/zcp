@@ -1,7 +1,3 @@
-// Tests for: the nginx locations that publish mate (Zerops Mate) and its
-// readiness route, on the same 8080 origin code-server already owns — and
-// their absence when ZCP_MATE_ENABLED is unset.
-//
 // NOT parallel — RunNginx reads VSCODE_PASSWORD/ZCP_MATE_ENABLED and writes
 // through package-level paths.
 package init_test
@@ -72,17 +68,17 @@ func locationBlock(t *testing.T, conf, header string) string {
 	return ""
 }
 
-// TestRunNginx_MateOutsideCookieGate is the whole point of D2's "one door": the
-// mate server owns its own authentication (a Zerops identity, not a shared
-// container password), and a browser client has to reach it BEFORE it holds
-// any code-server cookie. So the location renders identically with and without
-// VSCODE_PASSWORD, and never consults the cookie map.
-func TestRunNginx_MateOutsideCookieGate(t *testing.T) {
+// witness: internal/content/templates/nginx.conf.tmpl | location / { return 404; } → location / { return 200; }
+func TestNginx_NGEditor_MateHasNoEditor(t *testing.T) {
 	for _, password := range []string{"alnum123token", ""} {
 		conf := renderNginx(t, password, true)
-		block := locationBlock(t, conf, "location "+mate.BasePath+"/ {")
-		if strings.Contains(block, "zcp_cookie_ok") {
-			t.Errorf("the mate location must not sit behind the code-server cookie gate:\n%s", block)
+		for _, forbidden := range []string{"8081", "zcp-login", "zcp-auth", "zcp-logout", "zcp_cookie", "alnum123token", "proxy/3773"} {
+			if strings.Contains(conf, forbidden) {
+				t.Errorf("Mate config contains %q", forbidden)
+			}
+		}
+		if !strings.Contains(conf, "location / { return 404; }") {
+			t.Error("Mate root must return 404")
 		}
 	}
 }
@@ -139,21 +135,6 @@ func TestRunNginx_MateKeepaliveAndWebsocket(t *testing.T) {
 	}
 }
 
-// TestRunNginx_ClosesCodeServerProxyDoorToMate: code-server's own /proxy/<port>/
-// and /absproxy/<port>/ reach any loopback port for anyone holding the
-// container cookie — a second, differently-authenticated door into the same
-// server. Owner decision: one door. The regex location is evaluated before the
-// prefix `location /` that hands requests to code-server, so this closes it.
-func TestRunNginx_ClosesCodeServerProxyDoorToMate(t *testing.T) {
-	for _, password := range []string{"alnum123token", ""} {
-		conf := renderNginx(t, password, true)
-		block := locationBlock(t, conf, "location ~ ^/(abs)?proxy/3773(/|$) {")
-		if !strings.Contains(block, "return 404;") {
-			t.Errorf("the second door must be closed, not merely rerouted:\n%s", block)
-		}
-	}
-}
-
 // TestRunNginx_HealthzServesTheInitMarker locks the readiness contract: the
 // marker `zcp init` wrote is served verbatim, outside the auth gate, so a
 // client can tell "still initializing" from "broken" before it holds any
@@ -184,8 +165,7 @@ func TestRunNginx_HealthzServesTheInitMarker(t *testing.T) {
 // both the marker-present branch and the uninitialized fallback — or a
 // healthy container reads as "TypeError: Failed to fetch" instead of ready.
 // The body is a non-secret two-field JSON, so "*" is fine. Nothing else may
-// gain the header: the mate location answers its own CORS, and the
-// cookie-gated code-server location is consumed same-origin only.
+// gain the header: the mate location answers its own CORS.
 func TestRunNginx_HealthzHasCORSForCrossOriginProbe(t *testing.T) {
 	const corsHeader = `add_header Access-Control-Allow-Origin "*" always;`
 
@@ -201,11 +181,6 @@ func TestRunNginx_HealthzHasCORSForCrossOriginProbe(t *testing.T) {
 
 		if got := strings.Count(conf, "Access-Control-Allow-Origin"); got != 2 {
 			t.Errorf("Access-Control-Allow-Origin must appear exactly on the two readiness branches, got %d occurrences:\n%s", got, conf)
-		}
-
-		codeServer := locationBlock(t, conf, "location / {")
-		if strings.Contains(codeServer, "Access-Control-Allow-Origin") {
-			t.Errorf("the cookie-gated code-server location must stay CORS-less:\n%s", codeServer)
 		}
 	}
 }
@@ -297,8 +272,8 @@ func TestRunNginx_LogsUseSystemJournal(t *testing.T) {
 		password string
 		mate     bool
 	}{
-		{"mate with auth", "alnum123token", true},
-		{"mate without auth", "", true},
+		{"Mate with editor variable", "alnum123token", true},
+		{"Mate", "", true},
 		{"editor with auth", "alnum123token", false},
 		{"editor without auth", "", false},
 	} {

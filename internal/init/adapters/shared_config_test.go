@@ -28,12 +28,12 @@ var sharedConfigs = []struct{ path, mine, own string }{
 	{
 		".claude/settings.json",
 		`{"model":"opus","permissions":{"deny":["Read(./.env)"]},"hooks":{"Stop":[]},"skillOverrides":{"code-review":"on","mine":"off"}}`,
-		`{"cleanupPeriodDays":3650,"tui":"default","skillOverrides":{"simplify":"name-only"}}`,
+		`{"cleanupPeriodDays":3650,"tui":"default"}`,
 	},
 	{
 		".local/share/code-server/User/settings.json",
 		`{"workbench.colorTheme":"Solarized Light","editor.fontSize":18,"files.autoSave":"off"}`,
-		`{"git.enabled":false}`,
+		`{}`,
 	},
 	{
 		"ws/.vscode/terminals.json",
@@ -72,7 +72,7 @@ var sharedConfigs = []struct{ path, mine, own string }{
 	},
 }
 
-// startAgents is what a container's start runs over home for every agent.
+// Claude configures the editor outside a Mate. Codex links the rules inside one.
 func startAgents(t *testing.T, home string) error {
 	t.Helper()
 	t.Setenv("ZCP_VSCODE", "true")
@@ -80,11 +80,13 @@ func startAgents(t *testing.T, home string) error {
 	t.Setenv("GEMINI_API_KEY", "")
 	env := adapters.Env{
 		BaseDir: filepath.Join(home, "ws"), Home: home, VSCodeWorkDir: filepath.Join(home, "ws"),
-		RT:            runtime.Info{InContainer: true, MateEnabled: true},
+		RT:            runtime.Info{InContainer: true},
 		CommandRunner: func(string, ...string) error { return nil },
 	}
-	return errors.Join(
-		adapters.NewClaude().ContainerInit(env), adapters.NewGemini().ContainerInit(env),
+	editorErr := adapters.NewClaude().ContainerInit(env)
+	env.RT.MateEnabled = true
+	return errors.Join(editorErr,
+		adapters.NewGemini().ContainerInit(env),
 		adapters.NewAntigravity().ContainerInit(env), adapters.NewCodex().ContainerInit(env),
 		adapters.NewGrok().ContainerInit(env),
 	)

@@ -49,7 +49,7 @@ const (
 )
 
 // computerRefusedExit is how `computer status --json` ends for a caller that is
-// not the Mate's own work, such as a terminal in VS Code.
+// not the Mate's own work, such as a shell over ssh.
 const computerRefusedExit = 77
 
 const connectComputerAgain = `When the person says they did it, call zerops_workflow action="connect-computer" again: it checks the computer and says the next step.`

@@ -1,7 +1,7 @@
 # Spec: Zerops Mate (`mate`)
 
 Zerops Mate — `mate` in code, paths and unit names — is a fork of the open-source T3 Code that rides inside the `zcp` container. Its server runs
-next to nginx and code-server and spawns the coding agent (Claude Code, Codex) with ZCP's MCP
+next to nginx and spawns the coding agent (Claude Code, Codex) with ZCP's MCP
 tools attached; its client — web, desktop, mobile — is the product surface a Zerops user signs
 into. Because the agent operates the project through the same `zerops_*` tools an agent in a
 terminal uses, mate's UI is not a second control plane: it is a **reader** of what those tools
@@ -41,7 +41,7 @@ by the ownership table below.
    key is the project's: zcp operates the project with it, and the mate server uses it for its own
    flag write (§8.1) and presents it only to HQ, in its link's first frame (§3.5).
 2. **Mate's clients reach the container only through the mate server.** Threads, the agent, git,
-   the browser viewport. code-server and SSH are the platform's own doors and stay outside mate.
+   the browser viewport. The platform provides SSH separately.
 3. **zcp does not distinguish its caller.** Two entry points, stdio MCP and CLI. No layer exists for
    mate; mate adds no dependency to zcp. zcp knows mate as a unit it installs and supervises (§2),
    as a reader of the envelope it already emits (§1), and as CLI subcommands mate spawns. `zcp
@@ -381,20 +381,22 @@ store before its own environment, so the zcp an agent's MCP client starts is the
 environment that client passes on (some pass only the variables their config names): it never
 recovers a conversation's interrupted bootstrap as a standalone zcp would.
 
-The governing rule is stated as a test, not as prose: **with the flag unset, a container running a
-zcp release that carries this delivery path behaves exactly as one that predates it.** Concretely,
-flag off means
+**A Mate has no editor.** Before the platform runs the start commands, init installs a drop-in
+that makes `zerops@vscode.service` run `/bin/true`. Init then stops any running editor.
+If the unit is masked, the platform fails to start it and the entire service fails.
+Init skips editor settings, extensions and trusted domains.
+Each release applies the same rule to a running Mate and reloads nginx if its root still serves the editor.
 
 | | with the flag off |
 |---|---|
 | bundle | nothing downloaded, nothing installed, no network request made |
 | unit | no `zerops@mate` registered — and a leftover one is stopped and removed (§2.1b) |
-| nginx | no `/mate/` location, no `/mate/healthz`, and **`/proxy/3773/` left open**, so the port is an ordinary user port again |
-| root `/healthz` | code-server's own, unshadowed |
-| `zcp init` output | not one extra line — the step is not even registered (§2.1) |
+| nginx | serves the editor at `/` and publishes no Mate routes |
+| root `/healthz` | belongs to code-server |
+| `zcp init` | removes the editor drop-in and any unit link to `/dev/null` |
 | readiness marker | not written |
 | git | untouched; zcp writes no `.gitignore` in any configuration (§6) |
-| code-server settings | a missing or empty file gets the template, byte for byte, and from then on it is the person's — no `"git.enabled": false` (§6.8), which `zcp init` outside a Mate removes once, so a container whose flag is turned off converges back and a person's own `false` stays |
+| code-server settings | Init uses the template for a missing or empty file. It removes zcp's `"git.enabled": false` once and preserves the person's choices. |
 
 `zcp init` is the reconciler for all of it, and it converges **both** directions: turning the flag
 off and restarting is a supported operation, not a state zcp only knows how to enter.
@@ -820,37 +822,24 @@ server as the contract states; it kills only a server whose launch did not come 
 admitted no work. Exit 130 before a relayed stop, any other nonzero exit and termination by a signal
 are errors. An update's `systemctl restart` (§2.1d) thus stops a drained Mate cleanly.
 
-### 2.4 nginx — locations outside the cookie gate, behind the Mate gate
+### 2.4 nginx on a Mate
 
-Rendered identically whether or not `VSCODE_PASSWORD` is set, and **only when `MateEnabled`** — all
-locations and the upstream render only inside `{{- if .MateEnabled}}` regions.
+A Mate publishes only its own routes. It ignores `VSCODE_PASSWORD`.
 
 | Location | Behaviour |
 |---|---|
-| `{BasePath}/` (`/mate/`) | Proxies through `mate_backend` to `127.0.0.1:3773` — **trailing slash strips the prefix**, so mate's routes stay at the loopback root and only URLs it *emits* (`T3CODE_BASE_PATH`) carry it. The upstream keeps 16 idle connections per worker; HTTP/1.1 and an empty Connection header allow reuse. Only the server's HTTP API and WebSocket answer here; the container serves no client bundle and no sign-in page (§3.13). Outside the cookie gate: mate owns its own auth (§3). |
+| `{BasePath}/` (`/mate/`) | Proxies through `mate_backend` to `127.0.0.1:3773` — **trailing slash strips the prefix**, so mate's routes stay at the loopback root and only URLs it *emits* (`T3CODE_BASE_PATH`) carry it. The upstream keeps 16 idle connections per worker; HTTP/1.1 and an empty Connection header allow reuse. Only the server's HTTP API and WebSocket answer here; the container serves no client bundle and no sign-in page (§3.13). Mate authenticates its clients (§3). |
 | `= {BasePath}/ws` | Proxies through the same upstream to `/ws`, retaining query parameters, websocket upgrade headers and `proxy_read_timeout 86400s`. |
-| `~ ^/(abs)?proxy/3773(/|$)` | `return 404`. code-server's `/proxy/<port>/`/`/absproxy/<port>/` reach any loopback port for whoever holds the container cookie — a second door, closed; evaluated before `location /`. Closed **only while mate is enabled**: with the flag off nothing of ours listens on 3773 and the port is an ordinary user port. |
+| `/` | All other paths return `404`. |
 | `= {BasePath}/healthz` | Serves `mate.InitMarkerPath` verbatim, `application/json`, `no-store`; falls back to `{"initComplete":false,"initAt":null}` with no marker yet. No proxy, no process — answers even when nginx is all that's up. |
 
-The readiness route lives **inside mate's namespace, not at the container root**. An nginx exact match
-beats a prefix location regardless of source order, so `= /mate/healthz` is served from the static
-marker and never reaches the `/mate/` proxy; it sits next to that block for readability only. Two
-reasons it is not `= /healthz`: that path is code-server's own, and shadowing it took something away
-from every container; and under an opt-in gate the route's *existence* is information — answering
-means mate is enabled here, `404` means it is not, a distinction a route that answered on every zcp
-container could not make.
+The exact match for `/mate/healthz` takes precedence over the `/mate/` proxy.
 
 Both readiness branches (marker-present and the uninitialized fallback) also send
 `Access-Control-Allow-Origin: *` — a hosted mate web client reads its own container's origin
 before it holds any credential, so the response has to survive a cross-origin `fetch` even though
-its body is only two non-secret fields. `/mate/` and the cookie-gated `location /` stay CORS-less:
-`/mate/` inherits mate's own origin rule (§3.13), and code-server's location is never fetched
-cross-origin. `TestRunNginx_HealthzHasCORSForCrossOriginProbe`.
-
-With the flag off the render is **byte-for-byte identical** to the pre-mate one, with and without a
-password — verified by rendering both templates side by side, and pinned by
-`TestRunNginx_MateDisabled_RendersNoMateSurface`, which asserts the absence of `/mate`, `3773`, `healthz`
-and the marker path *and* the presence of every non-mate structure.
+its body is only two non-secret fields. Only the readiness branches send this header.
+The Mate server applies its own origin rule to `/mate/` (§3.13).
 
 Nginx sends both access and error logs to the container's system journal through the
 `/dev/log` Unix syslog socket (`local1`, tag `nginx`, access severity `info` and error severity
@@ -917,22 +906,18 @@ the burst threshold — so a unit whose `ExecStart` fails immediately **never tr
 and never gives up**. With the bundle path broken: the restart counter climbs
 linearly (4–5 per 15 s) and the unit stays `activating` indefinitely; it never reaches `failed`.
 
-That is survivable only because the blast radius is one route. Measured in the same state:
+While the Mate server cannot start, nginx still serves the readiness marker.
 
 | | |
 |---|---|
 | Zerops service status | `ACTIVE` |
-| `zerops@nginx`, `zerops@vscode` | `active` |
-| code-server `/`, `/healthz` | unaffected |
+| `zerops@nginx` | `active` |
+| `zerops@vscode` | active (exited), a no-op |
+| `/`, `/healthz` | `404` |
 | `{BasePath}/healthz` | **`200`** — a static file nginx serves with no process behind it, which is exactly why readiness is not a proxied route (§2.5) |
 | `{BasePath}/` | `502` |
 
-So a mate that cannot start costs `/mate/` and nothing else: the container starts, stays healthy, and
-keeps serving the editor. Recovery is `zcp init` — and it works even for a container whose flag is
-now off, because the step registers on `MateEnabled || <unit file exists>` (§2.1), so a stray unit is
-reconciled away rather than left looping. A zcp release that predates mate has no such step and would
-leave the loop running (`unknown service "mate"`), which is one more reason a container should not sit
-between the two for long.
+If the flag turns off, `zcp init` removes the Mate unit (§2.1).
 
 ### 2.6b Managed browser batches
 
@@ -1400,8 +1385,7 @@ cannot see.
 A request still carrying the configured prefix past nginx (a `proxy_pass` missing its trailing
 slash) gets a **loud `404 application/json`** naming the mistake. A tolerant ingress-side strip was
 dropped — any middleware passed to Effect's `HttpRouter.serve` leaves its `R` type parameter
-unsolvable, a structural dead end. Consequence: code-server's `/proxy/3773/` door and
-direct-to-3773 access do not work; `/mate/` is the only supported origin.
+unsolvable, a structural dead end. `/mate/` is the only supported origin.
 
 ### 2.8 zcp's side of the contract
 
@@ -1606,14 +1590,14 @@ Without a public origin the Mate does not link and reports `not-linked` / `no_pu
 |---|---|
 | MD-1 | The init step never fails the container start, degrading instead — for a missing project or a unit-removal failure; it installs nothing. `TestRun_Mate_NoProjectID_Degrades`, `TestRun_MateDisabled_UnitRemoveFails_Degrades`. |
 | MD-2 | `ServeArgv` carries no flag whose support depends on the installed bundle, and no launch runs `serve --help`; the public prefix rides `T3CODE_BASE_PATH` on every launch. `TestServeArgv`, `TestStart_Mate_Argv`, `TestStart_Mate_BasePathRidesTheEnv`. |
-| MD-4 | With the flag ON, `/mate/` and `/mate/healthz` render outside the cookie gate and code-server's `/proxy/3773/`/`/absproxy/3773/` are closed. `TestRunNginx_MateOutsideCookieGate`, `TestRunNginx_ClosesCodeServerProxyDoorToMate`. |
+| MD-4 | A Mate has no editor. nginx serves the Mate routes and returns `404` elsewhere. |
 | MD-5 | `{BasePath}/healthz` answers before AND after the first `zcp init` completes, as parseable JSON, whether or not a step degraded. `TestRunNginx_HealthzServesTheInitMarker`, `TestRunNginx_HealthzFallbackIsValidJSON`, `TestRun_WritesInitCompleteMarker`, `TestRun_Mate_DegradedStepStillMarksInitComplete`. |
 | MD-6 | A local (non-container) `zcp init` writes no env file and leaves no marker. `TestRun_NoMate_OutsideContainer`. |
 | MD-7 | A request still carrying the base path past the proxy gets a named `404`, never the SPA shell; client-side helpers preserve a URL's prefix. |
 | MD-8 | mate's process environment merges `~/.zcp/mate.env` over the container's live env store, read once at unit start; a changed environment reaches a running Mate at its next start. `TestLoadLiveEnv`, `TestMergeMateEnv_OrderAndPrecedence`, `TestMergeMateEnv_StoreNamesTheSubdomain_ServerGetsItsPublicOrigin`. |
-| MD-9 | `{BasePath}/healthz` carries `Access-Control-Allow-Origin: *` on both branches; `/mate/` and the cookie-gated `location /` carry none. `TestRunNginx_HealthzHasCORSForCrossOriginProbe`. |
+| MD-9 | `{BasePath}/healthz` carries `Access-Control-Allow-Origin: *` on both branches; `/mate/` and `location /` carry none. `TestRunNginx_HealthzHasCORSForCrossOriginProbe`. |
 | MD-10 | The release list comes from `stable.json` and nowhere else: a manifest whose `contract` is not `SupportedContract` or whose `version` is below `MinimumMateVersion` is refused before any download; the tarball must match the manifest's `sha256` before npm runs; there is no registry-package fallback. An unreachable manifest starts `current`; a version below the floor is never started. `TestDesiredRelease_*`, `TestInstallRelease_ChecksumMismatch_RefusesInstall`, `TestInstallRelease_DownloadFailure_RefusesInstall`, `TestRunMateStatus_JSON_ReportsTheFloor`. |
-| MD-11 | **With `ZCP_MATE_ENABLED` unset, a container behaves exactly as one predating mate**: the rendered nginx.conf carries no `/mate`, no `3773`, no `healthz` and no marker path while keeping every non-mate structure; nothing is downloaded or installed; no unit is registered; no readiness marker is written; and `zcp init` prints no extra step line. `TestRunNginx_MateDisabled_RendersNoMateSurface`, `TestRun_MateDisabled_NoUnitFile_NoOp`, `TestDetect_MateDisabled_ByDefault`. |
+| MD-11 | With the flag off, nginx serves the editor and publishes no Mate routes. Init writes no readiness marker and removes the editor drop-in and any unit link to `/dev/null`. |
 | MD-12 | Disabling is a real reverse direction, not an absence of the forward one: a leftover unit is stopped and removed and `~/.zcp/mate.env` deleted, while `mate.Prefix()` is left on disk so re-enabling costs no network. `zcp service start mate` refuses under the off flag, so a unit surviving a failed removal cannot resurrect the server — reading the flag from the **live env store**, never from its own environment, because a systemd unit inherits neither (live-verified: a guard reading `os.Environ` crash-looped the unit on an enabled container). An unreadable store fails OPEN, since the unit exists only because an enabling `zcp init` created it. `TestRun_MateDisabled_UnitFilePresent_StopsAndRemoves`, `TestStart_Mate_GuardReadsLiveEnvStore_NotOnlyProcessEnv`, `TestStart_Mate_GuardRefusesWhenStoreSaysDisabled`, `TestStart_Mate_GuardFailsOpenOnUnreadableStore`, `TestStart_OtherServices_UnaffectedByMateGuard`. |
 | MD-13 | In a container not crossed yet (in a crossed one the release loader installs and commits, `docs/mate-contract.md`): a version is installed into its own directory, smoke-tested, and only then made `current` by an atomic symlink rename; any failure leaves `current` as it was. The start job is the only installer and the only writer of `current`, `last-good` and the failed version; the start job and the keep job read one version to run (`mate.VersionToRun`), never older than `last-good`; an installed dev build at or above `MinimumMateVersion` is kept under an active dev pin, and without one the newest release replaces it (`update.Due`, §2.1a). |
 | MD-15 | Prepare installs nothing and never restarts a running Mate; in a container not crossed yet the start job holds the install lock from its download until its verdict, and a keep run that finds the lock held does nothing (§2.1, §2.1a, §2.1d). `TestLockInstall`. |
@@ -3861,7 +3845,7 @@ guidance**: `zerops_workflow action="connect-computer"` runs `computer status --
   refused, never sent to one of them.
 
 zcp repeats `allow` verbatim and leaves the `connect` lines out of its answer, so an agent hands nobody a line that
-lets no computer in. Exit 77 refuses a caller that is not the Mate's own work, such as a terminal in VS Code: zcp says that
+lets no computer in. Exit 77 refuses a caller that is not the Mate's own work, such as a shell over ssh: zcp says that
 this works only from the Mate itself and never to try again from there. Any other non-zero exit, output that is not
 this object, an unknown system or `apps` value, a missing `connect` line, or `blocked` without `missing` is `computer` failing, reported with its stderr and never
 guessed into an answer.
@@ -4361,9 +4345,7 @@ a span attribute.
   `/mate/`.
 - **Scopes.** A connection opened by HQ's ticket gets the standard client scopes
   plus `exec:operate` (`exec.run`: one command, `args` handed to the spawner, no shell, a non-zero
-  exit a successful RPC; default timeout 60 s, cap 600 s, each stream truncated past 1 MiB). A
-  project member already has a shell through code-server and the agent, so the scope adds no
-  access.
+  exit a successful RPC; default timeout 60 s, cap 600 s, each stream truncated past 1 MiB).
 - **No list in the Mate.** A Mate keeps no member list of its organisation, makes no member search
   and holds no member subscription at Zerops. With its project key the Mate reads only its own
   project (`GET /project/{own}`, at each Zerops websocket connect) and the organisation's `process`
@@ -4442,9 +4424,7 @@ One data console, in the container, owned by zcp.
   added later works without a restart of anything; a withheld key the connection never reads
   refuses nothing. A service whose `envIsolation` does not admit the container answers
   `no_credentials` (`spec-dataconsole.md` §7.2), naming the service, never a value.
-- **Two hosts, two processes.** The Zerops Studio extension keeps spawning its own console for the
-  code-server surface. Nothing is shared between them — not the process, not the port, not the
-  tokens.
+- **Studio.** The Mate runs its own console. The editor extension runs only outside a Mate.
 
 This stays inside §0 rule 3. zcp learns nothing about mate here: the console is a CLI subcommand
 mate spawns, not a layer zcp grows for it, and it is not configured through `zcp init` or the unit
@@ -5292,7 +5272,7 @@ reports a failure. Branch release remains available under DP-35.
 
 ### 6.5 What stays on the mount, and why
 
-The sshfs mount is still where the agent, the editor and every non-git tool read and write files —
+The sshfs mount is still where the agent and every non-git tool read and write files —
 writes through it are write-through (a create/edit/delete made on zcp is visible to a host-side
 `git status`/`git diff` immediately, measured) and a host-side change reaches the
 mount's file **content** and **path lookups** just as fast. Every mount zcp makes, a lease's and a
@@ -5573,9 +5553,7 @@ in the agent's own shell, in a zcp-side worktree, in a `$(git …)` substitution
 that fails open, nor tells it to delete `index.lock` or force or prune a worktree
 (`TestRepoLint_RLMountGit_NoAgentTextRunsGitOnTheMount`, `TestAgentGitTexts_RenderedCommandsRunInTheService`). A binary
 older than `zcp git` given one starts an MCP server and hangs: only a downgrade, or a revert of the
-release that shipped `zcp git` after the guidance that names it, brings that back. In a Mate container code-server's user settings carry
-`"git.enabled": false`, so its Git never opens the `/var/www/<host>` mounts (§2.0); a settings file with
-comments stays as its person wrote it, `zcp init` warns, and Git there stays as it is set. A remote side
+release that shipped `zcp git` after the guidance that names it, brings that back. A remote side
 killed before its traps run can leave an empty `/tmp/zcp-relay-<nonce>.lock` or a
 `/tmp/zcp-stdin.XXXXXX` holding the caller's own stdin, never a credential; a stopped call's
 `index.lock` clears when its git ends, and nothing tells an agent to delete it. After a `zcp git`
@@ -5602,8 +5580,8 @@ Witnesses: `TestBrokeredGit_Relay_RemoteAddedInCheckoutConfig_Declined`,
 `TestRunGitCmd_LeaseAlias_NoRecord_Refused`, `TestRunGitCmd_LeaseAlias_NotVouched_RefusedBeforeSSH`,
 `TestRunGitCmd_LeaseAlias_Parked_RefusedNamingTheUnpark`,
 `TestRunGitCmd_LeaseAlias_Owned_RunsInTheLeaseCheckout`; plain stdin:
-`TestRunGitCmd_PlainCall_StdinOnlyWhenGitReadsIt`), and
-`TestConfigureVSCode_MateTurnedOff_GitSettingRemoved`; the relay tests run
+`TestRunGitCmd_PlainCall_StdinOnlyWhenGitReadsIt`).
+The relay tests run
 the real script against real git under `/bin/sh` and, where installed, dash and busybox `sh`.
 
 ### 6.9 A command runs in its service

@@ -117,3 +117,7 @@ func onGuidedSkill(dir string, do func(*os.Root, []content.GuidedSkillFile) erro
 	defer skill.Close()
 	return do(skill, files)
 }
+
+func WithEditorSteps(on, off func()) Option {
+	return func(o *options) { o.editorOn, o.editorOff = on, off }
+}

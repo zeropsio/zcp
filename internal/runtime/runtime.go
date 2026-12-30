@@ -43,15 +43,8 @@ type Info struct {
 	// Spec: docs/spec-authoring-boundary.md.
 	Authoring bool
 
-	// MateEnabled is the single source of truth for the ZCP_MATE_ENABLED gate:
-	// when false, NOTHING mate-shaped happens — no bundle is downloaded or
-	// installed, no zerops@mate unit is registered, nginx publishes no /mate/
-	// location and leaves port 3773 reachable through code-server's own
-	// proxy, and the container's readiness marker is not written. `zcp init`
-	// converges the OTHER direction too: a container whose flag was turned
-	// off stops and removes the unit it finds. Read once here so the init
-	// step (internal/init) and the nginx renderer cannot drift.
-	// Spec: docs/spec-mate.md §2.
+	// MateEnabled selects the Mate unit, nginx routes and readiness marker.
+	// A Mate has no editor. When the flag turns off, init removes the editor drop-in.
 	MateEnabled bool
 
 	// Chief is org mode: this project is the Chief's — the person's Mate for

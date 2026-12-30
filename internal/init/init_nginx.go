@@ -10,24 +10,7 @@ import (
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
-// NginxConfig holds values for nginx.conf template rendering.
-//
-// Password is the raw VSCODE_PASSWORD value, used verbatim as both the
-// auth-cookie value and the path component of `/zcp-auth/<token>`.
-// Generated passwords are alphanumeric so they're URL-safe and
-// cookie-safe as-is — no hashing needed (an earlier design ran sha256
-// over the env value to coerce special characters into hex).
-//
-// The mate fields carry internal/mate's constants into the template so the public
-// path prefix, the loopback port and the readiness marker have one definition
-// each — moving any of them stays a single edit.
-//
-// MateEnabled gates every mate-shaped location the template can render — the
-// {{.MateBasePath}}/ proxy, the closed door on {{.MatePort}}, and the
-// {{.MateBasePath}}/healthz readiness route — behind runtime.Info.MateEnabled
-// (ZCP_MATE_ENABLED). False renders none of them: the loopback port stays
-// reachable only through code-server's own /proxy/<port>/ door, and no
-// route in this config answers /healthz.
+// NginxConfig selects the Mate routes or the editor. Only the editor uses VSCODE_PASSWORD.
 type NginxConfig struct {
 	HasAuth  bool
 	Password string
@@ -67,7 +50,6 @@ var (
 )
 
 // RunNginx generates /etc/nginx/nginx.conf and creates required directories.
-// Authentication is enabled when VSCODE_PASSWORD env var is set.
 func RunNginx() error {
 	return runNginx("/etc/logrotate.d/nginx")
 }
@@ -81,8 +63,11 @@ func runNginx(logrotatePath string) error {
 	}
 
 	fmt.Fprintln(os.Stderr, "  → Nginx config")
-	password := os.Getenv("VSCODE_PASSWORD")
 	mateEnabled := runtime.Detect().MateEnabled
+	var password string
+	if !mateEnabled {
+		password = os.Getenv("VSCODE_PASSWORD")
+	}
 	if err := renderNginxConfig(nginxOutputPath, password, mateEnabled); err != nil {
 		return fmt.Errorf("nginx config: %w", err)
 	}
@@ -94,9 +79,12 @@ func runNginx(logrotatePath string) error {
 		return fmt.Errorf("nginx log rotation: remove %s: %w", logrotatePath, err)
 	}
 
-	if password != "" {
+	switch {
+	case mateEnabled:
+		fmt.Fprintln(os.Stderr, "  ✓ Nginx init complete (Mate)")
+	case password != "":
 		fmt.Fprintln(os.Stderr, "  ✓ Nginx init complete (auth enabled)")
-	} else {
+	default:
 		fmt.Fprintln(os.Stderr, "  ✓ Nginx init complete (no auth)")
 	}
 	return nil
@@ -127,11 +115,6 @@ func createNginxDirs() error {
 	return nil
 }
 
-// renderNginxConfig renders the nginx.conf template to outputPath. If
-// password is non-empty, auth is enabled and the raw password is baked
-// into the rendered config as both the cookie value and the
-// `/zcp-auth/<token>` path component. mateEnabled gates the mate-shaped
-// locations — see NginxConfig.MateEnabled.
 func renderNginxConfig(outputPath, password string, mateEnabled bool) error {
 	cfg := NginxConfig{
 		MateEnabled:    mateEnabled,
@@ -139,7 +122,7 @@ func renderNginxConfig(outputPath, password string, mateEnabled bool) error {
 		MatePort:       mate.ServePort,
 		InitMarkerPath: mate.InitMarkerPath,
 	}
-	if password != "" {
+	if !mateEnabled && password != "" {
 		cfg.HasAuth = true
 		cfg.Password = password
 	}

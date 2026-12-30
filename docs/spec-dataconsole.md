@@ -609,7 +609,8 @@ materializes that extension, dispatching on the runtime host — the desktop and
 container installers write the IDENTICAL extension tree and differ only in target
 dir and the `extensions.json` entry shape each editor host expects.
 
-- **In-container (code-server).** `InstallStudioExtensionContainer` writes to
+- **In-container (code-server).** Studio runs only in containers with an editor. A Mate has no editor.
+  `InstallStudioExtensionContainer` writes to
   `~/.local/share/code-server/extensions/zerops.zcp-studio-<ver>/` and registers
   the code-server entry shape (`location.{$mid,fsPath,external,path,scheme}` +
   `metadata.installedTimestamp`). It is gated on `ZCP_VSCODE=true` and lands at

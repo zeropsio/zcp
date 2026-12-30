@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/loader"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/matestart"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -48,8 +49,7 @@ type execConfig struct {
 	// unit (zerops@<name>.service) before launch. 0 = leave the default.
 	tasksMax int
 	// guard, when set, is checked before the binary is even resolved; a
-	// non-nil error aborts Start without running anything. Only mate sets one —
-	// nginx and vscode always launch.
+	// non-nil error aborts Start without running anything. Only mate sets one.
 	guard func() error
 	// prepare runs after guard and before the binary is resolved: what the
 	// service needs on disk before it starts. A non-nil error aborts Start;
@@ -152,17 +152,29 @@ func mateFlagEnabled(storePath string) bool {
 		return true
 	}
 
-	store, err := mate.LoadLiveEnv(storePath)
+	enabled, err := mate.EnabledInStore(storePath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[zcp] service mate: live env store %s: %v (starting: a registered unit means `zcp init` saw the flag on)\n", storePath, err)
 		return true
 	}
-	for _, line := range store {
-		if key, value, ok := strings.Cut(line, "="); ok && key == "ZCP_MATE_ENABLED" {
-			return runtime.EnvEnabled(value)
-		}
+	return enabled
+}
+
+type editorLaunch struct {
+	crossed func() bool
+	notify  func() (context.Context, context.CancelFunc)
+	run     func(string, ...string) ([]byte, error)
+}
+
+func (e editorLaunch) disabled() bool {
+	if runtime.Detect().MateEnabled {
+		return true
 	}
-	return false
+	enabled, err := mate.EnabledInStore(mateStorePath)
+	if err != nil {
+		return e.crossed()
+	}
+	return enabled
 }
 
 // mateExtraEnv builds mate's process environment: the container's live env store
@@ -413,6 +425,26 @@ func SetTuneFunc(fn func(string, int) error) { tuneFunc = fn }
 // Signals (SIGINT, SIGTERM) are forwarded to the child; the Mate's SIGHUP is
 // zcp's own reload (reloadable).
 func Start(name string) error {
+	return start(name, editorLaunch{
+		crossed: loader.Container().Crossed,
+		notify: func() (context.Context, context.CancelFunc) {
+			return signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		},
+		run: mate.RunEditorCommand,
+	})
+}
+
+func start(name string, editor editorLaunch) error {
+	if name == "vscode" && editor.disabled() {
+		fmt.Fprintln(os.Stderr, "service vscode: a Mate has no editor")
+		ctx, stop := editor.notify()
+		defer stop()
+		mate.EditorOff(editor.run, os.Stderr)
+		// Restart=always starts the launcher again if it exits before systemd stops the unit.
+		<-ctx.Done()
+		return nil
+	}
+
 	all := services()
 	cfg, ok := all[name]
 	if !ok {

@@ -458,8 +458,6 @@ func TestStart_Mate_GuardAllowsWhenEnabled(t *testing.T) {
 	}
 }
 
-// TestStart_OtherServices_UnaffectedByMateGuard: nginx and vscode declare no
-// guard, so they must launch regardless of ZCP_MATE_ENABLED.
 func TestStart_OtherServices_UnaffectedByMateGuard(t *testing.T) {
 	// Not parallel — mutates runFunc and ZCP_MATE_ENABLED.
 	t.Setenv("ZCP_MATE_ENABLED", "")

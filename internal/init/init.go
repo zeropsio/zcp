@@ -53,8 +53,9 @@ type Option func(*options)
 
 // options are what the command layer hands init.
 type options struct {
-	leaseCheck   LeaseCheck
-	envAdmission EnvAdmission
+	editorOn, editorOff func()
+	leaseCheck          LeaseCheck
+	envAdmission        EnvAdmission
 	// loaderBorn: this zcp init installed the release loader (crossing.Birth), whose first run has not
 	// written state.json yet; the Mate step treats the loader as the owner all the same.
 	loaderBorn bool
@@ -76,7 +77,10 @@ func WithLoaderBorn() Option {
 }
 
 func buildOptions(opts []Option) options {
-	var o options
+	o := options{
+		editorOn:  func() { mate.EditorOn(commandOutput, os.Stderr) },
+		editorOff: func() { mate.EditorOff(commandOutput, os.Stderr) },
+	}
 	for _, opt := range opts {
 		opt(&o)
 	}
@@ -103,9 +107,17 @@ func Run(baseDir string, rt runtime.Info, opts ...Option) error {
 		{"Permissions", generateSettingsLocal, "the agent prompts for permissions ZCP would have pre-approved"},
 		{"Shell aliases", generateAliases, "the zcp shell aliases are missing"},
 		{"Guided skill", generateGuidedSkill, "guided mode has no skill to route into"},
-		{"Trusted domains (code-server)", generateTrustedDomains, "code-server asks for confirmation on links to zerops.io"},
+	}
+	if !rt.MateEnabled {
+		steps = append(steps, step{"Trusted domains (code-server)", generateTrustedDomains, "code-server asks for confirmation on links to zerops.io"})
 	}
 	if rt.InContainer {
+		if rt.MateEnabled {
+			fmt.Fprintln(os.Stderr, "  → Editor unit")
+			o.editorOff()
+		} else {
+			o.editorOn()
+		}
 		// Container: SSH config + per-agent adapter dispatch.
 		steps = append(steps, step{"SSH config", generateSSHConfig, "SSH into project services needs a hand-written config entry"})
 		steps = append(steps, step{"Agents' shell", generateAgentsShell, "zsh drops an agent's whole command when a pattern in it matches no file"})

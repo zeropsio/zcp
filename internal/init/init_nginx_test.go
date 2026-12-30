@@ -22,7 +22,7 @@ func TestRunNginx_WithPassword(t *testing.T) {
 	t.Cleanup(func() { zcpinit.ResetNginxOwner() })
 	const password = "alnum123token"
 	t.Setenv("VSCODE_PASSWORD", password)
-	t.Setenv("ZCP_MATE_ENABLED", "1")
+	t.Setenv("ZCP_MATE_ENABLED", "")
 
 	err := zcpinit.RunNginxWithRotationPath(filepath.Join(tmpDir, "logrotate-nginx"))
 	if err != nil {
@@ -48,9 +48,6 @@ func TestRunNginx_WithPassword(t *testing.T) {
 		{"has proxy pass", "proxy_pass http://127.0.0.1:8081"},
 		{"has CSP header", "frame-ancestors"},
 		{"has websocket upgrade", "proxy_set_header Upgrade"},
-		{"publishes mate under its base path", "location /mate/ {"},
-		{"reaches the container's readiness even with auth on", "location = /mate/healthz {"},
-		{"closes code-server's proxy door to the mate port", "location ~ ^/(abs)?proxy/3773(/|$) {"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -175,7 +172,7 @@ func TestRunNginx_WithoutPassword(t *testing.T) {
 	zcpinit.SetNginxOwner(os.Geteuid(), os.Getegid())
 	t.Cleanup(func() { zcpinit.ResetNginxOwner() })
 	// VSCODE_PASSWORD not set.
-	t.Setenv("ZCP_MATE_ENABLED", "1")
+	t.Setenv("ZCP_MATE_ENABLED", "")
 
 	err := zcpinit.RunNginxWithRotationPath(filepath.Join(tmpDir, "logrotate-nginx"))
 	if err != nil {
@@ -199,11 +196,6 @@ func TestRunNginx_WithoutPassword(t *testing.T) {
 		{"no auth endpoint", "/zcp-auth/", false},
 		{"no cookie map", "zcp_cookie_ok", false},
 		{"no logout", "/zcp-logout", false},
-		// mate and readiness never depended on the container password —
-		// they render identically whether or not auth is configured.
-		{"still publishes mate", "location /mate/ {", true},
-		{"still answers readiness", "location = /mate/healthz {", true},
-		{"still closes the proxy door to the mate port", "location ~ ^/(abs)?proxy/3773(/|$) {", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
