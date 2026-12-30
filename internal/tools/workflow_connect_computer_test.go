@@ -147,11 +147,18 @@ func TestConnectComputer_WAComputer_GuidesEachComputerFromMateStatus(t *testing.
 			want: []string{"computer: state file unreadable", again},
 		},
 		{
-			name:    "not the Mate's own work: only from the Mate itself, never to call again",
+			name:    "refused with no step: the person asks for it in Mate, never to call again",
 			run:     computerRun{stderr: []byte("not this Mate's own work"), err: platform.ExitStatusError(77)},
 			code:    platform.ErrPrerequisiteMissing,
-			want:    []string{"only from the Mate itself", "its owner's terminal in Mate", "Do not try again from here", "not this Mate's own work"},
+			want:    []string{"not this Mate's own work", "do not try again from here", "asks for it in Mate"},
 			notWant: []string{again},
+		},
+		{
+			name:    "refused for a reason the Mate names: that reason and its step, no other",
+			run:     computerRun{stderr: []byte("Ask its person to open Your computers and connect Studio again.\n"), err: platform.ExitStatusError(77)},
+			code:    platform.ErrPrerequisiteMissing,
+			want:    []string{"may not use the person's computer: Ask its person to open Your computers and connect Studio again."},
+			notWant: []string{again, "came from elsewhere"},
 		},
 		{
 			name: "output that is not the object is computer failing",

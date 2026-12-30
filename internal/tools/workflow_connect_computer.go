@@ -48,8 +48,8 @@ const (
 	computerLevelPrograms = "programs"
 )
 
-// computerRefusedExit is how `computer status --json` ends for a caller that is
-// not the Mate's own work, such as a shell over ssh.
+// computerRefusedExit is how `computer status --json` ends for a caller that may
+// not use the person's computer. Its stderr says why and what to do.
 const computerRefusedExit = 77
 
 const connectComputerAgain = `When the person says they did it, call zerops_workflow action="connect-computer" again: it checks the computer and says the next step.`
@@ -182,9 +182,8 @@ func computerAnswer(run computerRun, timeout time.Duration) *mcp.CallToolResult 
 	var exit interface{ ExitCode() int }
 	if errors.As(run.err, &exit) && exit.ExitCode() == computerRefusedExit {
 		pe := platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			"The person's computer works only from the Mate itself: in the agent's own run there, or in its owner's terminal in Mate. This call came from elsewhere in its server.",
-			"Do not try again from here: tell the person to ask for it in Mate.")
-		pe.Diagnostic = stderr
+			"This call may not use the person's computer: "+stderr,
+			"Do what this says, and do not try again from here. If it names no step, the person asks for it in Mate.")
 		return convertError(pe)
 	}
 	if run.err != nil {
