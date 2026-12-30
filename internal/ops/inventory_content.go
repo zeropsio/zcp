@@ -158,12 +158,27 @@ for draft in $drafts; do
 	patch_ids --verbatim "$fork..$draft"
 done
 cut=$(git -C "$tree" merge-base --octopus "$main" $forks) || exit 1
-set --
-[ -z "$deltas" ] || set -- --raw --diff-merges=first-parent --no-abbrev --no-renames
+set -- "$cut..$main" --
+if [ -n "$deltas" ]; then
+	# Keep one history walk. Git quotes some names, and a large path list can exceed the argument limit.
+	if [ "${#deltas}" -le 32768 ]; then
+		while IFS= read -r entry; do
+			[ -n "$entry" ] || break
+			path=${entry#*'	'}
+			case "$path" in
+				'"'*) set -- "$cut..$main" --; break ;;
+			esac
+			set -- "$@" "$path"
+		done <<EOF
+$deltas
+EOF
+	fi
+	set -- --raw --diff-merges=first-parent --no-abbrev --no-renames "$@"
+fi
 # Of each landing's entries only those a tip changed the same way are proof.
 {
 	printf '%s' "$deltas"
-	git -C "$tree" -c core.quotePath=true log --first-parent --format='@@ landing %H %P' "$@" "$cut..$main" || printf '@@ failed\n'
+	git -C "$tree" -c core.quotePath=true --literal-pathspecs log --first-parent --full-history --sparse --format='@@ landing %H %P' "$@" || printf '@@ failed\n'
 } | awk '
 	$0 == "@@ failed" {exit 1}
 	/^@@ / {landings = 1; print; next}

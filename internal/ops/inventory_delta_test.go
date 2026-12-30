@@ -3,11 +3,80 @@
 package ops
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
+
+// IN-PATHS — For a few unquoted paths, Git compares only those paths across landings. Every landing and the proof for quoted or large path sets survive.
+// witness: internal/ops/inventory_content.go | set -- "$@" "$path" → set -- "$@"
+func TestInventory_INPaths_KeepsEveryLanding(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, path string
+		count      int
+		limited    bool
+	}{
+		{"literal", ":(glob)* file", 1, true},
+		{"quoted", "a\tb\n", 1, false},
+		{"large", strings.Repeat("x", 160), 140, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			tree := filepath.Join(root, "tree")
+			runGit(t, root, "init", "-q", "-b", "main", tree)
+			runGit(t, tree, "config", "user.email", "test@example.invalid")
+			runGit(t, tree, "config", "user.name", "test")
+			hqSeed(t, tree)
+			runGit(t, tree, "checkout", "-qb", "topic")
+			for i := range tc.count {
+				writeFile(t, filepath.Join(tree, fmt.Sprintf("%s%d", tc.path, i)), []byte("first"))
+			}
+			runGit(t, tree, "add", "-A")
+			runGit(t, tree, "commit", "-qm", "topic")
+			head := runGit(t, tree, "rev-parse", "HEAD")
+			runGit(t, tree, "checkout", "-q", "main")
+			writeFile(t, filepath.Join(tree, "unrelated file0"), []byte("other"))
+			runGit(t, tree, "add", "-A")
+			runGit(t, tree, "commit", "-qm", "unrelated")
+			runGit(t, tree, "cherry-pick", head)
+			writeFile(t, filepath.Join(tree, tc.path+"0"), []byte("later"))
+			runGit(t, tree, "commit", "-qam", "edit again")
+			runGit(t, tree, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+			log := filepath.Join(root, "raw")
+			wrapper := `#!/bin/sh
+PATH=${PATH#*:}
+case " $* " in
+	*' log '*) git "$@" | tee ` + shellQuote(log) + ` ;;
+	*) exec git "$@" ;;
+esac
+`
+			if err := testexec.WriteFile(filepath.Join(root, "git"), []byte(wrapper), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			cmd := "PATH=" + shellQuote(root) + ":$PATH " + inventoryContentCommand(tree, inventoryContentSources{}, []string{head}, "", "")
+			out, err := localShell{}.ExecSSH(t.Context(), "", cmd)
+			if err != nil {
+				t.Fatalf("read content: %v\n%s", err, out)
+			}
+			raw, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.limited && strings.Contains(string(raw), "unrelated file0") {
+				t.Error("Git emitted an unrelated file in the landing log")
+			}
+			if strings.Count(string(out), "@@ landing ") != 3 || inventoryContentOnMain(string(out)).held[head] != inventoryTreeHeld {
+				t.Errorf("missing landing or content proof for %s", head)
+			}
+		})
+	}
+}
 
 // IN-DELTA — Proof that main holds a branch's work reads only what the branch changed: main's other files and the other files of its landings stay in the container.
 // witness: internal/ops/inventory_content.go | $0 in wanted' || exit 1 → 1' || exit 1
