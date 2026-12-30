@@ -157,12 +157,24 @@ func (r *standupVerdictRows) verdict() mate.StandupVerdict {
 	return r.verdictLocked()
 }
 
-func (r *standupVerdictRows) verdictLocked() mate.StandupVerdict {
+// own is the verdict on what the run itself judges.
+func (r *standupVerdictRows) own() mate.StandupVerdict {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	rows := r.rowsLocked()
+	return mate.StandupVerdict{Headline: mate.StandupHeadlineOf(rows), Rows: rows}
+}
+
+func (r *standupVerdictRows) rowsLocked() []mate.StandupRow {
 	inputs := make([]ops.StandupRowInput, 0, len(r.order))
 	for _, host := range r.order {
 		inputs = append(inputs, r.inputs[host])
 	}
-	rows := ops.StandupRowsOf(inputs)
+	return ops.StandupRowsOf(inputs)
+}
+
+func (r *standupVerdictRows) verdictLocked() mate.StandupVerdict {
+	rows := r.rowsLocked()
 	if r.outside != nil {
 		rows = append(rows, r.outside.Rows...)
 	}

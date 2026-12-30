@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -115,7 +116,7 @@ func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProg
 	var resume mate.StandupStatus
 	// An unnamed failure beside a classic pair may be that pair's.
 	if st.State == mate.StandupFailed && (named || !hasClassic) {
-		resume = failuresLeft(st, src)
+		resume = failuresLeft(st, src, false)
 	}
 	if hasClassic {
 		if !src.gate.permitsPart() {
@@ -195,14 +196,35 @@ func (d standupDeps) afterRunning(ctx context.Context, progress *standupProgress
 	}
 }
 
-// failuresLeft are st's failures a pooled run cannot clear: a classic pair's, a Draft pool's, a stopped service's and
-// a stage's that waits for permission.
-func failuresLeft(st mate.StandupStatus, src standupSource) mate.StandupStatus {
+// failuresOutside are the section's failures that a run of src's tier does not judge.
+func (d standupDeps) failuresOutside(ctx context.Context, src standupSource) mate.StandupStatus {
+	before, _ := mate.ReadStatus(d.statusPath)
+	st := before.Standup
+	self := mate.StandupProcess{PID: os.Getpid(), Start: workflow.CurrentProcessStartTime()}
+	if st.State != mate.StandupFailed && !carried(st, self) {
+		return mate.StandupStatus{}
+	}
+	live, _ := d.liveServices(ctx)
+	src.gate = &tierGate{live: live}
+	left := failuresLeft(st, src, true)
+	left.StartedAt = ""
+	return left
+}
+
+// failuresLeft are st's failures a run cannot clear: a Draft pool's, a stopped service's, a stage's that waits for
+// permission and, unless the run stands up classic pairs too, a classic pair's. Unread services clear nothing.
+func failuresLeft(st mate.StandupStatus, src standupSource, classic bool) mate.StandupStatus {
 	outside := func(host string) bool {
 		for _, pair := range src.tier.Pairs {
 			if slices.Contains(pairHosts(pair), host) {
+				if classic {
+					return false
+				}
 				return !pair.DevPool || pair.Dev.Hostname != host && len(src.gate.waiting) > 0
 			}
+		}
+		if src.gate.live == nil {
+			return true
 		}
 		svc := src.gate.live[host]
 		return svc != nil && (topology.IsPoolType(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) || !svc.IsLive())

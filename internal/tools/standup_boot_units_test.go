@@ -690,6 +690,8 @@ func TestStandupBoot_SBTarget_AnOlderStageCannotClearTheFailedTarget(t *testing.
 }
 
 // witness: internal/tools/standup_boot.go | topology.IsPoolType(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) || !svc.IsLive() → topology.IsPoolType(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) && !svc.IsLive()
+// witness: internal/tools/standup.go | progress.st().begin(left) → progress.st().begin(mate.StandupStatus{Verdict: left.Verdict})
+// witness: internal/tools/standup.go | outcome.verdict = rows.own() → outcome.verdict = rows.verdict()
 func TestStandupBoot_SBOutside_ThePooledRunCannotClearAnotherFailure(t *testing.T) {
 	t.Parallel()
 	draft, classic := builtService("draftpool"), builtService("webdev")
@@ -706,10 +708,30 @@ func TestStandupBoot_SBOutside_ThePooledRunCannotClearAnotherFailure(t *testing.
 		if got := bootSection(t, d, p, prior); got.State != mate.StandupFailed || got.Error != svc.Name {
 			t.Errorf("lost %s failure", svc.Name)
 		}
+		prior.StartedAt = "2026-10-01T18:00:00Z"
+		own := mate.StandupRow{Hostname: "apipool", Kind: mate.RowPool, State: mate.RowFailed}
+		if prior.Verdict == nil {
+			prior.Verdict = &mate.StandupVerdict{Headline: mate.HeadlineFailed}
+		}
+		prior.Verdict.Rows = append(prior.Verdict.Rows, own)
+		if err := mate.UpdateStandup(d.statusPath, func(st *mate.StandupStatus) { *st = prior }); err != nil {
+			t.Fatal(err)
+		}
+		answer := getTextContent(t, d.run(t.Context(), p))
+		got, err := mate.ReadStatus(d.statusPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st := got.Standup; st.State != mate.StandupFailed || !strings.Contains(st.Error, svc.Name) || strings.Contains(st.Error, own.Hostname) || st.StartedAt == prior.StartedAt {
+			t.Errorf("the explicit run left %s, %q from %s, want only %s's failure", st.State, st.Error, st.StartedAt, svc.Name)
+		}
+		if !strings.Contains(answer, `"standUp":"done"`) {
+			t.Errorf("the answer counts another run's failure: %s", answer)
+		}
 	}
 	web := builtService("webdev")
 	src := standupSource{gate: &tierGate{live: bootLive(web)}, tier: workflow.MateTier{Pairs: []workflow.MateTierPair{{Dev: workflow.MateTierRuntime{Hostname: "webdev"}}}}}
-	if got := failuresLeft(mate.StandupStatus{Services: []mate.StandupService{{Hostname: "webdev", State: mate.StepFailed}}}, src); len(got.Services) != 1 {
+	if got := failuresLeft(mate.StandupStatus{Services: []mate.StandupService{{Hostname: "webdev", State: mate.StepFailed}}}, src, false); len(got.Services) != 1 {
 		t.Error("lost the failure of the tier's running classic pair")
 	}
 }

@@ -779,7 +779,7 @@ func (b *pooledBirth) ensurePooledParts(ctx context.Context, parts []pooledPlanP
 	}
 	var stood standupResponse
 	phase = time.Now()
-	d.runHeld(ctx, b.progress, func(ctx context.Context, d standupDeps) (*mcp.CallToolResult, string) {
+	d.runHeld(ctx, src, b.progress, func(ctx context.Context, d standupDeps) (*mcp.CallToolResult, string) {
 		stood = d.standFrom(ctx, hqc, src, b.progress)
 		return &mcp.CallToolResult{}, stood.StandUp
 	})

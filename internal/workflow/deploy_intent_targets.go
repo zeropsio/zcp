@@ -89,12 +89,15 @@ func ResolvedDeployTargets(stateDir string, ws *WorkSession) []string {
 		if target.DevIsPool {
 			continue
 		}
-		built := []string{h}
-		if bts := ResolveAfterDeploy(target, snaps).Builds(); len(bts) > 0 {
-			built = built[:0]
-			for _, bt := range bts {
+		var built []string
+		for _, bt := range ResolveAfterDeploy(target, snaps).Builds() {
+			if RoleFor(ws, bt.Hostname) != RoleOutOfScope {
 				built = append(built, bt.Hostname)
 			}
+		}
+		// Nothing it builds is in scope: the service gates itself (D2f).
+		if len(built) == 0 {
+			built = []string{h}
 		}
 		for _, bt := range built {
 			if !seen[bt] {

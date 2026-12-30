@@ -90,6 +90,8 @@ type standupDeps struct {
 	// status writes the stand-up's section of statusPath: one per server,
 	// across its calls (registerStandup makes it when none is given).
 	status *standupStatus
+	// outside is the earlier failed verdict on what this run does not judge.
+	outside *mate.StandupVerdict
 	// source is where a pooled part's commit deploys read main from.
 	source ops.DeploySource
 	// hqWait bounds the wait on an HQ that does not answer; zero means
@@ -203,22 +205,25 @@ func (d standupDeps) run(ctx context.Context, progress *standupProgress) *mcp.Ca
 		return stop.result()
 	}
 	d.retryFailedStage = true
-	return d.runHeld(ctx, progress, func(ctx context.Context, d standupDeps) (*mcp.CallToolResult, string) {
+	return d.runHeld(ctx, src, progress, func(ctx context.Context, d standupDeps) (*mcp.CallToolResult, string) {
 		return d.stand(ctx, hqc, src, stop, progress)
 	})
 }
 
 // runHeld runs stand once the project's stand-up is held: with the call's
 // push session and tracking, which end with it, and the run on the status
-// section from its begin to how it ended. A Mate's plan runs its parts'
+// section from its begin to how it ended. A failure outside src's tier stays
+// in the section. A Mate's plan runs its parts'
 // birth through it too (pooled_part.go), so a run is one run whoever starts
 // it.
-func (d standupDeps) runHeld(ctx context.Context, progress *standupProgress, stand func(context.Context, standupDeps) (*mcp.CallToolResult, string)) *mcp.CallToolResult {
+func (d standupDeps) runHeld(ctx context.Context, src standupSource, progress *standupProgress, stand func(context.Context, standupDeps) (*mcp.CallToolResult, string)) *mcp.CallToolResult {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	d.session = newStandupPushes(d.pushes)
 	d.tracking = newStandupTracking(d.batch, d.session, progress.st())
-	progress.st().begin(mate.StandupStatus{})
+	left := d.failuresOutside(ctx, src)
+	d.outside = left.Verdict
+	progress.st().begin(left)
 	result, standUp := stand(ctx, d)
 	switch {
 	case result.IsError:
@@ -250,7 +255,7 @@ func (d standupDeps) stand(ctx context.Context, hqc hq.Client, src standupSource
 // The tier is the recipe's for zerops_standup, a plan's parts for a Mate's
 // plan (pooled_part.go).
 func (d standupDeps) standFrom(ctx context.Context, hqc hq.Client, src standupSource, progress *standupProgress) standupResponse {
-	rows := d.startPooledRows(ctx, src, nil)
+	rows := d.startPooledRows(ctx, src, d.outside)
 	pairs, live := d.preparePairs(ctx, hqc, src, progress)
 	classic, pooled := pooledPairs(pairs)
 	var outcome pooledOutcome
@@ -261,6 +266,9 @@ func (d standupDeps) standFrom(ctx context.Context, hqc hq.Client, src standupSo
 	d.deployAll(ctx, classic, live, src.tier.ProjectEnvs, progress)
 	d.observeDevServers(ctx, classic)
 	wg.Wait()
+	if rows != nil {
+		outcome.verdict = rows.own()
+	}
 	publishMateRuns(ctx, d.batch.client, d.batch.projectID, d.batch.stateDir, d.batch.rtInfo)
 
 	resp := buildStandupResponse(src, pairs, live, outcome)

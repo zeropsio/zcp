@@ -550,6 +550,7 @@ func TestRecordDeployAttempt_SO11_AnEarlierTasksDeployDoesNotCountForThisOne(t *
 }
 
 // witness: internal/workflow/deploy_intent_targets.go | ResolveAfterDeploy(target, snaps).Builds() → Resolve(target, snaps).Builds()
+// witness: internal/workflow/deploy_intent_targets.go | RoleFor(ws, bt.Hostname) != RoleOutOfScope → RoleFor(ws, h) != RoleOutOfScope
 func TestWorkSession_SOTargets_CloseAndProgressRequireTheSameBuilds(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -560,7 +561,9 @@ func TestWorkSession_SOTargets_CloseAndProgressRequireTheSameBuilds(t *testing.T
 		pending []string
 		closed  bool
 		unread  bool
+		left    bool
 	}{
+		{name: "configured push with Stage left out", push: topology.GitPushConfigured, ready: "appdev", total: 1, closed: true, left: true},
 		{name: "configured push built Stage", push: topology.GitPushConfigured, ready: "appstage", total: 1, closed: true},
 		{name: "configured push still needs Stage", push: topology.GitPushConfigured, ready: "appdev", total: 1, pending: []string{"appstage"}},
 		{name: "direct delivery still needs Stage", push: topology.GitPushUnconfigured, ready: "appdev", total: 2, pending: []string{"appstage"}},
@@ -579,6 +582,9 @@ func TestWorkSession_SOTargets_CloseAndProgressRequireTheSameBuilds(t *testing.T
 				Services: []string{"appdev", "appstage"},
 				Deploys:  map[string][]DeployAttempt{tc.ready: {{AttemptedAt: "t", End: landed("", "t")}}},
 				Verifies: map[string][]VerifyAttempt{tc.ready: {{AttemptedAt: "t", PassedAt: "t", Passed: true}}},
+			}
+			if tc.left {
+				ws.Roles = map[string]string{"appstage": RoleOutOfScope}
 			}
 			if tc.unread {
 				ws.Services = []string{"appdev"}
