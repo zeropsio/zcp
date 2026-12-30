@@ -124,6 +124,9 @@ func problemTurn(problem HQProblem) string {
 	}
 	switch next.Actor {
 	case "author":
+		if problem.Where.Change <= 0 {
+			return "For the author of its change: " + action
+		}
 		return fmt.Sprintf("For the author of change #%d: %s", problem.Where.Change, action)
 	// HQ says person also of a deploy that failed on the application's own
 	// code, so this never says the Mate cannot help.

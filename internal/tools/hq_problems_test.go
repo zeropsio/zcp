@@ -207,6 +207,7 @@ func TestHQProblems_HFDeploy_AuthorAfterMerge(t *testing.T) {
 	for _, tt := range []struct{ changes, want string }{
 		{`[{"number":9,"state":"merged","repos":[{"repo":"group","head":"head-9"}]}]`, "Deployment. You: Push it."},
 		{`[{"number":9,"state":"open","repos":[{"repo":"group","head":"head-9"}]}]`, "Deployment. You: Push it."},
+		{`[{"number":10,"state":"merged","repos":[{"repo":"group","head":"head-10"}]},{"number":9,"state":"merged","repos":[{"repo":"group","head":"head-9"}]}]`, "Deployment. You: Push it."},
 		{`[{"number":8,"state":"merged","repos":[{"repo":"group","head":"head-8"}]}]`, "Deployment. For the author of change #9: Push it."},
 		{`[{"number":9,"state":"closed","repos":[{"repo":"group","head":"head-9"}]}]`, "Deployment. For the author of change #9: Push it."},
 		{`[]`, "Deployment. For the author of change #9: Push it."},
@@ -225,7 +226,7 @@ func TestHQProblems_HFDeployMissing_NoGuessedAuthor(t *testing.T) {
 			t.Errorf("unread change: %s", got)
 		}
 	}
-	if got := deploymentTurn(t, `[]`, ""); !strings.Contains(got, "Deployment.") || strings.Contains(got, "You:") {
+	if got := deploymentTurn(t, `[]`, ""); !strings.Contains(got, "Deployment. For the author of its change: Push it.") {
 		t.Errorf("deployment without a change number: %s", got)
 	}
 }
