@@ -113,17 +113,25 @@ $refs
 EOF
 fi
 forks=
-raw_needed=
+deltas=
 for head do
 	fork=$(git -C "$tree" merge-base "$main" "$head" 2>/dev/null) || continue
 	[ "$fork" != "$head" ] || continue
 	if [ -z "$patches_only" ]; then
 		delta=$(entries "$fork" "$head" 2>/dev/null) || continue
-		if [ -z "$delta" ]; then
+		[ -z "$delta" ] || printf '@@ tip %s %s\n%s\n' "$head" "$fork" "$delta"
+		if [ -z "$delta" ] || {
+			apart=$(entries "$main" "$head") || exit 1
+			printf '%s\n@@\n%s\n' "$delta" "$apart" | awk -F'\t' '
+				$0 == "@@" {compared = 1; next}
+				!compared {changed[$2]; next}
+				$2 in changed {differs = 1}
+				END {exit differs}'
+		}; then
 			printf '@@ held %s\n' "$head"
 		else
-			raw_needed=1
-			printf '@@ tip %s %s\n%s\n' "$head" "$fork" "$delta"
+			deltas="$deltas$delta
+"
 		fi
 		if [ -n "$drafts" ] && [ -n "$delta" ]; then
 			count=$(git -C "$tree" rev-list --count "$fork..$head") || continue
@@ -151,12 +159,16 @@ for draft in $drafts; do
 done
 cut=$(git -C "$tree" merge-base --octopus "$main" $forks) || exit 1
 set --
-if [ -n "$raw_needed" ]; then
-	printf '@@ tree\n'
-	git -C "$tree" -c core.quotePath=true ls-tree -r --full-tree "$main" || exit 1
-	set -- --raw --diff-merges=first-parent --no-abbrev --no-renames
-fi
-git -C "$tree" -c core.quotePath=true log --first-parent --format='@@ landing %H %P' "$@" "$cut..$main" || exit 1
+[ -z "$deltas" ] || set -- --raw --diff-merges=first-parent --no-abbrev --no-renames
+# Of each landing's entries only those a tip changed the same way are proof.
+{
+	printf '%s' "$deltas"
+	git -C "$tree" -c core.quotePath=true log --first-parent --format='@@ landing %H %P' "$@" "$cut..$main" || printf '@@ failed\n'
+} | awk '
+	$0 == "@@ failed" {exit 1}
+	/^@@ / {landings = 1; print; next}
+	!landings {wanted[$0]; next}
+	$0 in wanted' || exit 1
 for landing in $landings; do
 	merge=${landing%:*}
 	source=${landing#*:}
@@ -226,7 +238,6 @@ func inventoryContentOnMain(output string) inventoryContentRead {
 	var draftSources, draftPatches []inventoryTipPatches
 	mergedPatches := make(map[string][]string)
 	var history []map[string]bool
-	var current map[string]inventoryTreeEntry
 	for block := range strings.SplitSeq("\n"+output, "\n@@ ") {
 		first, raw, _ := strings.Cut(block, "\n")
 		fields := strings.Fields(first)
@@ -256,8 +267,6 @@ func inventoryContentOnMain(output string) inventoryContentRead {
 			}
 		case len(fields) == 2 && fields[0] == "merged-patches":
 			mergedPatches[fields[1]] = append(mergedPatches[fields[1]], readInventoryPatchIDs(raw)...)
-		case first == "tree":
-			current = readInventoryTree(raw)
 		case len(fields) >= 3 && fields[0] == "landing":
 			forkAt[fields[1]] = len(history)
 			forkAt[fields[2]] = len(history) + 1
@@ -272,7 +281,7 @@ func inventoryContentOnMain(output string) inventoryContentRead {
 	}
 	for _, tip := range tips {
 		fork, found := forkAt[tip.fork]
-		if inventoryTreeHolds(current, tip.entries) || found && slices.ContainsFunc(history[:fork], func(landing map[string]bool) bool {
+		if found && slices.ContainsFunc(history[:fork], func(landing map[string]bool) bool {
 			return !slices.ContainsFunc(tip.entries, func(entry string) bool { return !landing[entry] })
 		}) {
 			read.held[tip.head] = inventoryTreeHeld
@@ -335,41 +344,4 @@ func readInventoryPatchIDs(raw string) []string {
 		ids = append(ids, fields[0])
 	}
 	return ids
-}
-
-type inventoryTreeEntry struct {
-	mode, hash string
-}
-
-func readInventoryTree(raw string) map[string]inventoryTreeEntry {
-	tree := make(map[string]inventoryTreeEntry)
-	for line := range strings.SplitSeq(raw, "\n") {
-		fields, path, _ := strings.Cut(line, "\t")
-		parts := strings.Fields(fields)
-		if len(parts) == 3 {
-			tree[path] = inventoryTreeEntry{parts[0], parts[2]}
-		}
-	}
-	return tree
-}
-
-func inventoryTreeHolds(tree map[string]inventoryTreeEntry, changes []string) bool {
-	if tree == nil {
-		return false
-	}
-	for _, line := range changes {
-		fields, path, _ := strings.Cut(line, "\t")
-		delta := strings.Fields(fields)
-		if len(delta) != 5 {
-			return false
-		}
-		entry := tree[path]
-		if delta[1] == "000000" && entry.mode == "" {
-			continue
-		}
-		if entry != (inventoryTreeEntry{delta[1], delta[3]}) {
-			return false
-		}
-	}
-	return true
 }

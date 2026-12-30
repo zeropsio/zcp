@@ -390,10 +390,6 @@ func TestInventory_INContent_ProvesTheBranchChangeIsAlreadyHeld(t *testing.T) {
 		want              inventoryContentProof
 	}{
 		{name: "net change already on main", facts: "@@ held topic\n", want: inventoryTreeHeld},
-		{name: "the main tree has all the changed paths", facts: tip + "@@ tree\n" +
-			"100644 blob new\tfirst file\n100644 blob y\tsecond file \n100644 blob extra\tunrelated\n", want: inventoryTreeHeld},
-		{name: "main has a different file mode", facts: tip + "@@ tree\n" +
-			"100755 blob new\tfirst file\n100644 blob y\tsecond file \n"},
 		{name: "squashed then edited again", facts: tip + "@@ landing newest squash\n" +
 			":100644 100644 new later M\tfirst file\n@@ landing squash fork\n" + delta, want: inventoryTreeHeld},
 		{name: "only part appeared in a main commit", facts: tip + "@@ landing squash fork\n" + first + "\n"},
