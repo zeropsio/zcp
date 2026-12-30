@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -29,6 +30,9 @@ type PreviewVersion struct {
 	Service *platform.ServiceStack
 	Version platform.AppVersionEvent
 	Process string
+	// Unready is the time the version's readiness check had and did not pass in
+	// (Unready), 0 for any other.
+	Unready time.Duration
 	cut     string
 	names   *VersionNames
 }
@@ -175,6 +179,9 @@ func previewVersion(ctx context.Context, client platform.Client, project string,
 		if v.Status.Cancelled() {
 			out.Action = PreviewFailed
 			return out, nil
+		}
+		if p := UnreadyVersion(matching, v.ID); p != nil {
+			out.Unready = Unready(*p)
 		}
 		if id := ZeropsFailedVersion(matching, v.ID); id != "" {
 			if !foreign && !busy && !missingActive && unknown == nil {

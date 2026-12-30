@@ -1011,7 +1011,7 @@ func (r *previewRun) readCandidate(ctx context.Context, part *previewPart) (*pla
 
 func previewChoice(choice ops.PreviewVersion) reviewVersion {
 	v := choice.Version
-	found := reviewVersion{seen: seenInactive, id: v.ID, process: choice.Process, status: v.Status, build: v.Build}
+	found := reviewVersion{seen: seenInactive, id: v.ID, process: choice.Process, status: v.Status, build: v.Build, unready: choice.Unready}
 	switch choice.Action {
 	case ops.PreviewCreate, ops.PreviewSettle:
 		found.seen = seenAbsent
