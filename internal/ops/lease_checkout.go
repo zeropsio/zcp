@@ -1243,14 +1243,17 @@ func inspectUnsavedWork(ctx context.Context, d LeaseDeps, rec leaseRecord) (leas
 // origin's branches — nothing else in the checkout moves — authenticating
 // through the helper the lease's checkout persisted (DP-6), or, for a
 // repository on the Mate's HQ, through the relayed session it runs in. Where a
-// tag alone holds commits, origin's own tags come under gitKeptRemote: a tag
-// origin has is saved.
+// tag alone holds commits, origin's own tags come under gitKeptRemote, read
+// anew each time: a tag origin has is saved.
 func leaseGuardFetchCommand() string {
 	g := leaseGitRead + shellQuote(LeaseWorkDir)
 	// An unborn checkout may have no origin yet. Other branches and detached
 	// worktrees can still hold commits.
 	return "tips=$(" + g + " rev-list -1 --all) && " +
 		`{ [ -z "$tips" ] || GIT_TERMINAL_PROMPT=0 ` + g + " fetch -q --prune origin; } && " +
+		// A tag origin has dropped since the last read saves nothing.
+		"known=$(" + g + " for-each-ref --format='delete %(refname)' refs/remotes/" + gitKeptRemote + "/tags) && " +
+		`{ [ -z "$known" ] || printf '%s\n' "$known" | ` + g + " update-ref --stdin; } && " +
 		"tagged=$(" + g + " rev-list -1 --tags --not --branches " + gitSavedRefs + ") && " +
 		`{ [ -z "$tagged" ] || GIT_TERMINAL_PROMPT=0 ` + g + ` fetch -q --prune --no-tags origin ` + shellQuote("+refs/tags/*:refs/remotes/"+gitKeptRemote+"/tags/*") + "; }"
 }

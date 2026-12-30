@@ -132,6 +132,25 @@ func TestLeaseReleaseGuard_LPTagged_ACommitOnlyATagHoldsIsWork(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/lease_checkout.go | { [ -z "$known" ] || → { true ||
+func TestLeaseReleaseGuard_LPTagGone_ATagOriginDroppedSavesNothing(t *testing.T) {
+	t.Parallel()
+	deps, rec, work := guardFixture(t)
+	gitIn(t, work, "checkout", "-q", "--detach")
+	guardCommit(t, work, "tagged")
+	gitIn(t, work, "tag", "keep")
+	gitIn(t, work, "checkout", "-q", "next")
+	gitIn(t, work, "push", "-q", "origin", "keep")
+	if _, err := guardLeaseRelease(context.Background(), deps, rec); err != nil {
+		t.Fatalf("guard while origin holds the tag = %v, want released", err)
+	}
+	gitIn(t, work, "branch", "kept", "keep")
+	gitIn(t, work, "push", "-q", "origin", ":refs/tags/keep")
+	if _, err := guardLeaseRelease(context.Background(), deps, rec); err == nil || !strings.Contains(err.Error(), "1 commit(s)") {
+		t.Errorf("guard after origin dropped the tag = %v, want a refusal naming 1 commit", err)
+	}
+}
+
 // witness: internal/ops/lease_sync.go | `if [ -n "$lost" ]; → `if false;
 // witness: internal/ops/git/own_secrets.go | != \"$(git rev-parse \"$t:$f\")\" → != x
 func TestLeaseSync_LPSyncIgnored_AnIgnoredFileStopsTheFastForward(t *testing.T) {
