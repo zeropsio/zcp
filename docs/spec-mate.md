@@ -7176,10 +7176,14 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   including when no repository needs work; an error result keeps its leaf payload and gains no
   lifecycle envelope. The shared renderer writes one line per finding, without JSON: its place, HQ's sentence, who acts
   next and how, then its handles in brackets (code, location, rule, operation, process, version, log). The
-  findings that wait for this Mate come first (HP-TURN, HF-MINEFIRST), and a finding for a change's author waits
-  for it only on its own open change, since HQ sends every Mate the whole application's (HF-OWNCHANGE); identical findings repeated
-  across the wire fields appear once. It neither interprets validation state nor creates another
-  verdict, timer, poll, task or cache. Omitted findings add no section and preserve today's output
+  findings that wait for this Mate come first. Identical findings across the wire fields appear once.
+  HQ sends application findings to every Mate. A numbered author finding waits for this Mate
+  only if HQ lists that change as its own and open in the same answer. For a `deploy:` operation,
+  a merged change also qualifies. For each repository, HQ includes at most ten settled changes, highest change numbers first.
+  Without a positive change number, a deployment never names this Mate as the author.
+  Other unnumbered author findings concern main and wait for any Mate in the application.
+  The renderer neither interprets validation state nor creates another verdict, timer, poll, task or cache.
+  Omitted findings add no section and preserve today's output
   (`TestHQProblems_NoOpenChange_StatusAndDevelopReportHQFinding`,
   `TestStatus_AnHQOlderThanRepositoriesIsAskedOnce`,
   `TestHQProblems_PresentProblems_EachStatusReadsNewFindings`,

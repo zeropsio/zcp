@@ -3,10 +3,13 @@ package tools
 import (
 	"encoding/json"
 	"maps"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -166,21 +169,64 @@ func TestHQProblems_HFMineFirst_TheMatesTurnIsToldFirst(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_change_status.go | c.Number == finding.Where.Change && hq.ChangeIsOpen(c.State) → c.Number == finding.Where.Change
-// witness: internal/tools/hq_change_status.go | return finding.Where.Change == 0 || → return true ||
+func authorFinding(what, change string) string {
+	return `{"code":"c","what":"` + what + `","where":{"appId":"app-1"` + change + `},"rule":{"source":"hq"},"next":{"actor":"author","action":"Push it."}}`
+}
+
+// witness: internal/tools/hq_change_status.go | deploy && c.State == hq.ChangeMerged → c.State == hq.ChangeMerged
+// witness: internal/tools/hq_change_status.go | c.Number == finding.Where.Change && → true &&
 func TestHQProblems_HFOwnChange_AnotherChangesAuthorIsNotTheMate(t *testing.T) {
 	// non-parallel: lab setup uses process-wide test credentials.
 	lab := newHQLab(t)
-	finding := func(what, change string) string {
-		return `{"code":"c","what":"` + what + `","where":{"appId":"app-1"` + change + `},"rule":{"source":"hq"},"next":{"actor":"author","action":"Push it."}}`
-	}
 	text := problemToolResult(t, lab, `{"changes":[{"number":8,"repos":[{"repo":"group","head":"head-8"}],"state":"open"},{"number":9,"repos":[{"repo":"group","head":"head-9"}],"state":"merged"}],"problems":[`+strings.Join([]string{
-		finding("Another Mate's", `,"change":7`), finding("Merged", `,"change":9`), finding("Own open", `,"change":8`), finding("On main", ""),
+		authorFinding("Another Mate's", `,"change":7`), authorFinding("Merged", `,"change":9`), authorFinding("Own open", `,"change":8`), authorFinding("On main", ""),
 	}, ",")+`]}`, false)
 	for _, want := range []string{"Own open. You: Push it.", "On main. You: Push it.", "Another Mate's. For the author of change #7: Push it.", "Merged. For the author of change #9: Push it."} {
 		if !strings.Contains(text, want) {
 			t.Errorf("ASSERTION: status says %q, got:\n%s", want, text)
 		}
+	}
+}
+
+func deploymentTurn(t *testing.T, changes, change string) string {
+	t.Helper()
+	finding := authorFinding("Deployment", `,"operationId":"deploy:42"`+change)
+	mate := `{"projectId":"project","rev":1,"chief":null,"appId":"app-1","changes":` + changes + `,"problems":[` + finding + `]}`
+	id := hq.Identity{Origin: "https://hq.example", ProjectID: "project", Key: "test-key"}
+	id.State = hq.NewHQMateStateSource(hqtest.StateHQ(mate, nil), id, filepath.Join(t.TempDir(), "state.json"))
+	problems, err := hqStateProblems(id.ReadMate(hq.MatePartChanges, hq.MatePartProblems))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return workflow.RenderHQProblems(problems)
+}
+
+// witness: internal/tools/hq_change_status.go | deploy && c.State == hq.ChangeMerged → false
+func TestHQProblems_HFDeploy_AuthorAfterMerge(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ changes, want string }{
+		{`[{"number":9,"state":"merged","repos":[{"repo":"group","head":"head-9"}]}]`, "Deployment. You: Push it."},
+		{`[{"number":9,"state":"open","repos":[{"repo":"group","head":"head-9"}]}]`, "Deployment. You: Push it."},
+		{`[{"number":8,"state":"merged","repos":[{"repo":"group","head":"head-8"}]}]`, "Deployment. For the author of change #9: Push it."},
+		{`[{"number":9,"state":"closed","repos":[{"repo":"group","head":"head-9"}]}]`, "Deployment. For the author of change #9: Push it."},
+		{`[]`, "Deployment. For the author of change #9: Push it."},
+	} {
+		if got := deploymentTurn(t, tt.changes, `,"change":9`); !strings.Contains(got, tt.want) {
+			t.Errorf("changes %s: want %q, got %s", tt.changes, tt.want, got)
+		}
+	}
+}
+
+// witness: internal/tools/hq_change_status.go | return !deploy && finding.Where.Change == 0 → return finding.Where.Change == 0
+func TestHQProblems_HFDeployMissing_NoGuessedAuthor(t *testing.T) {
+	t.Parallel()
+	for _, changes := range []string{`[{"number":9,"state":"merged","repos":"unreadable"}]`, `"unreadable"`} {
+		if got := deploymentTurn(t, changes, `,"change":9`); !strings.Contains(got, "Deployment. For the author of change #9: Push it.") {
+			t.Errorf("unread change: %s", got)
+		}
+	}
+	if got := deploymentTurn(t, `[]`, ""); !strings.Contains(got, "Deployment.") || strings.Contains(got, "You:") {
+		t.Errorf("deployment without a change number: %s", got)
 	}
 }
 

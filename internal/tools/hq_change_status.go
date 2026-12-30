@@ -271,18 +271,19 @@ func hqStateProblems(read hq.MateRead) ([]workflow.HQProblem, error) {
 	return append(mine, others...), err
 }
 
-// waitsForMate reports whether finding waits for the Mate whose changes these
-// are. HQ sends every Mate the whole application's findings, those of other
-// Mates' changes and of settled ones too, so a finding for a change's author
-// is this Mate's only on its own open change. A finding for an author that
-// names no change stands on main, which any of the application's Mates corrects.
+// HQ sends application findings to every Mate but lists only this Mate's changes.
+// An unnumbered author finding outside deployments concerns main, which any Mate can correct.
 func waitsForMate(finding hq.Problem, changes []hq.MateChange) bool {
 	switch finding.Next.Actor {
 	case "application-mate":
 		return true
 	case "author":
-		return finding.Where.Change == 0 || slices.ContainsFunc(changes, func(c hq.MateChange) bool {
-			return c.Number == finding.Where.Change && hq.ChangeIsOpen(c.State)
+		deploy := strings.HasPrefix(finding.Where.OperationID, "deploy:")
+		if finding.Where.Change <= 0 {
+			return !deploy && finding.Where.Change == 0
+		}
+		return slices.ContainsFunc(changes, func(c hq.MateChange) bool {
+			return c.Number == finding.Where.Change && (hq.ChangeIsOpen(c.State) || deploy && c.State == hq.ChangeMerged)
 		})
 	default:
 		return false
