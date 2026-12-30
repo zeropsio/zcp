@@ -684,6 +684,24 @@ func TestClassifyDeployFailure_Transport(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/deploy_failure_signals.go | `\bGH001:` → `\bGH001: File`
+func TestClassifyDeployFailure_LPFileLimit_FileSizeTakesPrecedenceOverHookDecline(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, refusal, signal, action string }{
+		{"oversized file", "remote: error: GH001: Large files detected.", "transport:git-file-too-large", "every commit"},
+		{"protected branch", "remote: error: GH006: Protected branch update failed for refs/heads/main.", "transport:git-protected-branch", "pull request"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			output := tc.refusal + "\n ! [remote rejected] main -> main (pre-receive hook declined)"
+			got := ClassifyDeployFailure(failedGitPush(output, "exit status 1"))
+			assertClassification(t, got, topology.FailureClassConfig, tc.signal, "")
+			if !strings.Contains(got.SuggestedAction, tc.action) {
+				t.Errorf("SuggestedAction = %q, want %q", got.SuggestedAction, tc.action)
+			}
+		})
+	}
+}
+
 // failedGitPush is a git push over ssh that ended in exit with output.
 func failedGitPush(output, exit string) FailureInput {
 	return FailureInput{

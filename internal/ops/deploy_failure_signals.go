@@ -429,15 +429,14 @@ func buildSignalLibrary() []failureSignal {
 			build:      transportGitShallowObjectMissing,
 		},
 		{
-			// The server's pre-receive hook refused the ref: the branch is
-			// protected and this identity may not push it. The push
-			// authenticated and the objects transferred — nothing about the
-			// credential is wrong, so the standing "auth rejected -> fresh PAT"
-			// advice sends the agent round a token-minting loop that can never
-			// succeed. Pre-fix this fell through to the transport baseline
-			// (category=network), same defect class as the two signals below.
-			// Placed before non-fast-forward so a "[remote rejected]" line
-			// resolves to the protection cause rather than a divergence.
+			id:         "transport:git-file-too-large",
+			phases:     []DeployFailurePhase{PhaseTransport},
+			strategies: []string{"git-push"},
+			logRegex:   regexp.MustCompile(`\bGH001:`),
+			requireLog: true,
+			build:      transportGitFileTooLarge,
+		},
+		{
 			id:         "transport:git-protected-branch",
 			phases:     []DeployFailurePhase{PhaseTransport},
 			strategies: []string{"git-push"},
@@ -933,6 +932,15 @@ func transportGitShallowObjectMissing(_ string) *topology.DeployFailureClassific
 		LikelyCause:     "The source container's git clone is shallow or incomplete (a recipe-bootstrapped service often ships a `--depth 1` clone) and is missing an object the push needs — git can't assemble a complete pack, so the transfer aborts. This is NOT a network or auth fault.",
 		SuggestedAction: "Complete the object graph, then re-push. The missing history is only in the repository the clone came from, kept as the remote `" + KeptOriginRemote + "` once origin points elsewhere — a fetch from origin cannot complete it: `zcp git <hostname> fetch --unshallow " + KeptOriginRemote + "`. If that remote is gone or the object is missing there too: flatten to a self-contained snapshot — `zcp git <hostname> checkout --orphan _zcp_flat && zcp git <hostname> add -A && zcp git <hostname> commit -m 'flatten for git-push' && zcp git <hostname> branch -M _zcp_flat main`. Then re-run zerops_deploy strategy=\"git-push\". Do NOT pull/rebase or rotate the PAT — neither addresses a missing local object.",
 		Signals:         []string{"transport:git-shallow-object-missing"},
+	}
+}
+
+func transportGitFileTooLarge(_ string) *topology.DeployFailureClassification {
+	return &topology.DeployFailureClassification{
+		Category:        topology.FailureClassConfig,
+		LikelyCause:     "A file in the push exceeds the host's file size limit (GH001).",
+		SuggestedAction: "Amend or interactively rebase the unpushed commits to remove the oversized file from every commit that contains it. Deleting it in a later commit leaves it in the history. Then push again.",
+		Signals:         []string{"transport:git-file-too-large"},
 	}
 }
 
