@@ -245,7 +245,7 @@ func (c ObservationClient) Observe(ctx context.Context, in ObservationRequest) (
 		}
 		reason := ""
 		switch refusal.Reason {
-		case "forbidden", ReasonNoTargetAccess, "held", ReasonUnauthorized, "not_found", "invalid", ReasonNoCredential:
+		case "forbidden", ReasonNoTargetAccess, ReasonUnauthorized, "not_found", "invalid", ReasonNoCredential:
 			reason = refusal.Reason
 		}
 		// A 503 no_credential is no outage: HQ holds no deploy token for the
