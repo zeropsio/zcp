@@ -266,6 +266,25 @@ func TestPoolRetire_PRNewForce_ANewBundleAsksForNewWork(t *testing.T) {
 	})
 }
 
+// PR-TAGGED: a commit only a tag holds is unsaved work of the retire, and the
+// bundle keeps it.
+// witness: internal/tools/workflow_pool_migrate_retire.go | range c.Tags → range c.Tags[:0]
+func TestPoolRetire_PRTagged_ACommitOnlyATagHoldsAsksFirst(t *testing.T) {
+	t.Parallel()
+	r := newRetireRig(t, nil)
+	r.ssh.output = strings.Replace(r.ssh.output, "zcp-census-only-here\n", "V refs/tags/v1\t2\nzcp-census-only-here\n", 1)
+	out, _ := r.retire(t, retireInput(true, false))
+	if !slices.Equal(poolMigrateReasons(out), []string{poolRetireRefuseUnsaved}) || !strings.Contains(fmt.Sprint(out["refusals"]), "tag v1: 2 commits") || len(r.client.deletes()) > 0 {
+		t.Fatalf("retire = %v, deletes %q; want it held by the tag", out, r.client.deletes())
+	}
+	if out, isErr := r.retire(t, retireInput(true, true)); isErr || out["step"] != "retired" {
+		t.Fatalf("forced = %v, want retired", out)
+	}
+	if rec := retireRecordOf(t, r.f.stateDir); !strings.Contains(strings.Join(rec.KeptInBundle, "\n"), "tag v1") {
+		t.Errorf("in the bundle %q, want the tag named", rec.KeptInBundle)
+	}
+}
+
 // PR-ONLYHERE: a retire asks for what only the dev's checkout holds, though git
 // ignores it.
 // witness: internal/tools/workflow_pool_migrate_retire.go | if t.OnlyHere != nil && t.OnlyHere.Count > 0 { → if false {

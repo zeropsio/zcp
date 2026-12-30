@@ -397,6 +397,35 @@ func TestPoolMigrateCensus_CleanRepo_Clean(t *testing.T) {
 	}
 }
 
+// censusTagAlone tags a commit no branch holds.
+func censusTagAlone(t *testing.T, root, tag string) {
+	t.Helper()
+	censusGit(t, root, "switch", "-q", "--detach")
+	censusAppend(t, filepath.Join(root, "lib.txt"), tag+"\n")
+	censusGit(t, root, "commit", "-q", "-am", "only "+tag+" holds it")
+	censusGit(t, root, "tag", "-a", "-m", tag, tag)
+	censusGit(t, root, "switch", "-q", "main")
+}
+
+// PC-TAGGED: a tag is named with the commits it alone holds, before anything
+// deletes them.
+// witness: internal/ops/pool_migrate_census.go | case $tagged in *"$c"*) ;; *) continue ;; esac → :
+// witness: internal/ops/pool_migrate_census.go | && len(c.Tags) == 0 → && true
+func TestPoolMigrateCensus_PCTagged_ACommitOnlyATagHoldsIsNamed(t *testing.T) {
+	t.Parallel()
+	root := censusCleanRepo(t, censusBase(t))
+	censusGit(t, root, "tag", "saved")
+	censusTagAlone(t, root, "v1")
+	censusTagAlone(t, root, "v2")
+	c, _ := readCensus(t, root)
+	if want := []PoolMigrateTag{{Name: "v1", Unpushed: 1}, {Name: "v2", Unpushed: 1}}; !slices.Equal(c.Tags, want) || c.Clean {
+		t.Errorf("tags = %+v, clean %v; want %+v and not clean", c.Tags, c.Clean, want)
+	}
+	if c.ReflogOnly != nil {
+		t.Errorf("reflogOnly = %+v, want none: the tags hold these commits", c.ReflogOnly)
+	}
+}
+
 // TestPoolMigrateCensus_EachItemMakesItUnclean pins that every kind of unsaved
 // work the census names, alone, makes it unclean — and that refs/t3 refs and
 // ignored files, alone, do not: Mate's own refs, and files a checkout
@@ -452,6 +481,14 @@ func TestPoolMigrateCensus_EachItemMakesItUnclean(t *testing.T) {
 			censusGit(t, root, "switch", "-q", "--detach")
 			censusAppend(t, filepath.Join(root, "lib.txt"), "x\n")
 			censusGit(t, root, "commit", "-q", "-am", "detached")
+		}},
+		{name: "commits only a tag holds", mutate: func(t *testing.T, root string) {
+			t.Helper()
+			censusTagAlone(t, root, "v1")
+		}},
+		{name: "tag on a pushed commit alone", wantClean: true, mutate: func(t *testing.T, root string) {
+			t.Helper()
+			censusGit(t, root, "tag", "-a", "-m", "one", "v1")
 		}},
 		{name: "refs/t3 ref alone", wantClean: true, mutate: func(t *testing.T, root string) {
 			t.Helper()

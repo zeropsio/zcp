@@ -13,3 +13,4 @@
 - PR-FORCEONCE — An answer of a forced retire that stopped advises the next call without force. Breaks: the agent repeats the call with its force, and what was written since goes before anybody named it.
 - PR-BUNDLEBYTES — A bundle counts as here only when its file holds the bytes that were verified, never by its size. Breaks: a damaged file of the same size lets the last service with the work go.
 - PR-ABORTWHOLE — A retire is aborted only once its pair is keyed by the dev alone; a revert the disk cut short keeps the record, and the same call finishes it. Breaks: the answer says the pair is back while its stage still resolves to the pool, and deploys go to the wrong service.
+- PR-TAGGED — A commit that only a tag holds holds the retire like an unpushed branch, and is named among what the bundle keeps. Breaks: the last checkout with that commit is deleted and nobody was asked.

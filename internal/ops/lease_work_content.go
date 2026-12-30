@@ -25,6 +25,9 @@ func workContent(ctx context.Context, ssh git.SSHExecutor, host string, w unsave
 	if len(w.stashes) > 0 {
 		commands = append(commands, leaseGitRead+shellQuote(LeaseWorkDir)+" stash list --format=%H")
 	}
+	if len(w.files) > 0 {
+		commands = append(commands, eachCheckout(shellQuote(LeaseWorkDir), stagedContent))
+	}
 	commands = append(commands, contentCommands(w.changedPaths(), changedContent)...)
 	commands = append(commands, contentCommands(w.ignoredPaths(), ignoredContent)...)
 	var content strings.Builder
@@ -37,6 +40,12 @@ func workContent(ctx context.Context, ssh git.SSHExecutor, host string, w unsave
 	}
 	return content.String(), nil
 }
+
+// stagedContent prints what the index of the checkout at $tree holds beyond its
+// commit, each file by its hash: a staged version can differ from the file on
+// disk, or outlive it.
+const stagedContent = `
+GIT_OPTIONAL_LOCKS=0 git -C "$tree" diff --cached --raw --no-abbrev --no-renames --no-ext-diff || exit 1`
 
 // changedPaths are the files and folders w's status lines name, each from
 // LeaseWorkDir or absolute. A line that names none is part of the mark as it

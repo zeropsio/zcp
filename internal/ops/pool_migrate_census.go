@@ -24,8 +24,8 @@ type PoolMigrateCensus struct {
 	// Clean is true when the census names no unsaved work: no staged,
 	// modified, conflicted or untracked file, no merge, rebase or similar in
 	// progress, no .env file, no commit a detached HEAD alone holds, no
-	// local branch commit on no remote branch, no stash entry, no commit
-	// only a reflog reaches and no submodule — a repository of its own,
+	// local branch commit on no remote branch, no commit only a tag holds, no
+	// stash entry, no commit only a reflog reaches and no submodule — a repository of its own,
 	// whose work the census cannot count and the bundle does not carry.
 	// Refs under refs/t3/ and Ignored never make it unclean: Mate's own refs,
 	// and files an install, a build or a tool makes again.
@@ -34,6 +34,8 @@ type PoolMigrateCensus struct {
 	Trees []PoolMigrateTree `json:"trees"`
 	// Branches are the local branches holding commits on no remote branch.
 	Branches []PoolMigrateBranch `json:"branches,omitempty"`
+	// Tags are the tags holding commits on no local and no remote branch.
+	Tags []PoolMigrateTag `json:"tags,omitempty"`
 	// Stashes are every stash entry, stash@{0} first.
 	Stashes []PoolMigrateStash `json:"stashes,omitempty"`
 	// ReflogOnly counts the commits only a reflog still reaches — reset,
@@ -107,6 +109,12 @@ type PoolMigrateBranch struct {
 	Upstream *PoolMigrateUpstream `json:"upstream,omitempty"`
 }
 
+// PoolMigrateTag is a tag holding commits on no local and no remote branch.
+type PoolMigrateTag struct {
+	Name     string `json:"name"`
+	Unpushed int    `json:"unpushed"`
+}
+
 // PoolMigrateStash is one stash entry.
 type PoolMigrateStash struct {
 	Ref     string `json:"ref"`
@@ -146,6 +154,7 @@ const poolMigrateEnvFilePattern = `(^"?|/)\.env(\..*)?"?$`
 //	B <ref>\t<remote>\t<ref>    a local branch and the remote branch it tracks
 //	U <ref>\t<n>                its commits on no remote branch
 //	D <sha>\t<n>                a detached HEAD's commits on no branch and no remote
+//	V <ref>\t<n>                a tag's commits on no branch and no remote
 //	S <ref>\t<sha>\t<subject>   a stash entry
 //	RN <n>, RS <sha>\t<subject> commits only a reflog reaches, and the newest
 //	X <ref>                     a ref under refs/t3/
@@ -183,6 +192,16 @@ printf '%s\n' "$wts" | while IFS= read -r l; do
     detached) n=$(git rev-list --count "$h" --not --branches --remotes) || { echo "zcp-census-error detached $h"; exit 4; }; printf 'D %s\t%s\n' "$h" "$n" ;;
   esac
 done
+tagged=$(git rev-list --tags --not --branches --remotes) || { echo 'zcp-census-error tags'; exit 4; }
+if [ -n "$tagged" ]; then
+  tags=$(git for-each-ref --format='%(refname)' refs/tags/) || { echo 'zcp-census-error tags'; exit 4; }
+  for r in $tags; do
+    c=$(git rev-parse -q --verify "$r^{commit}") || continue
+    case $tagged in *"$c"*) ;; *) continue ;; esac
+    n=$(git rev-list --count "$c" --not --branches --remotes) || { echo "zcp-census-error tag $r"; exit 4; }
+    printf 'V %s\t%s\n' "$r" "$n"
+  done
+fi
 zrun S git stash list --format='%gd%x09%H%x09%gs' || exit 4
 stashes=$(git stash list --format=%H) || { echo 'zcp-census-error stashes'; exit 4; }
 zrun RN git rev-list --count --reflog --not --all $stashes || exit 4
@@ -301,7 +320,7 @@ func parsePoolMigrateCensus(out string) (*PoolMigrateCensus, error) {
 		switch tag {
 		case "W":
 			worktree = append(worktree, rest)
-		case "B", "U", "D", "S", "RN", "RS", "X":
+		case "B", "U", "D", "V", "S", "RN", "RS", "X":
 			p.repoLine(tag, rest)
 		case "T":
 			p.current = p.tree(rest)
@@ -398,6 +417,11 @@ func (p *poolMigrateCensusParse) repoLine(tag, rest string) {
 		if len(fields) == 2 {
 			p.detached[fields[0]], _ = strconv.Atoi(fields[1])
 		}
+	case "V":
+		if len(fields) == 2 {
+			n, _ := strconv.Atoi(fields[1])
+			p.census.Tags = append(p.census.Tags, PoolMigrateTag{Name: strings.TrimPrefix(fields[0], "refs/tags/"), Unpushed: n})
+		}
 	case "S":
 		if len(fields) == 3 {
 			p.census.Stashes = append(p.census.Stashes, PoolMigrateStash{Ref: fields[0], Commit: fields[1], Message: fields[2]})
@@ -487,7 +511,7 @@ func (p *poolMigrateCensusParse) statusLine(t *PoolMigrateTree, line string) {
 // finish assembles the census and decides Clean.
 func (p *poolMigrateCensusParse) finish() *PoolMigrateCensus {
 	c := p.census
-	clean := len(p.unpushed) == 0 && len(c.Stashes) == 0 && c.ReflogOnly == nil
+	clean := len(p.unpushed) == 0 && len(c.Tags) == 0 && len(c.Stashes) == 0 && c.ReflogOnly == nil
 	for _, b := range p.unpushed {
 		b.Name = strings.TrimPrefix(b.Name, "refs/heads/")
 		b.Upstream = p.upstreams["refs/heads/"+b.Name]

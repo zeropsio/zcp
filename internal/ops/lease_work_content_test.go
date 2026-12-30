@@ -13,6 +13,8 @@ import (
 // witness: internal/ops/lease_work_content.go | commands = append(commands, leaseUnsavedCommits("rev-list")) → _ = leaseUnsavedCommits
 // witness: internal/ops/lease_work_content.go | elif [ -d "$p" ]; then folder "$p" → elif [ -d "$p" ]; then :
 // witness: internal/ops/lease_work_content.go | contentCommands(w.ignoredPaths(), ignoredContent) → contentCommands(nil, ignoredContent)
+// witness: internal/ops/lease_work_content.go | diff --cached --raw --no-abbrev → diff --cached --name-only
+// witness: internal/ops/lease_work_content.go | eachCheckout(shellQuote(LeaseWorkDir), stagedContent) → "tree="+shellQuote(LeaseWorkDir)+stagedContent
 func TestLeaseRelease_LPDiscardContent_ASaveUnderTheSameNamesAsksAgain(t *testing.T) {
 	t.Parallel()
 	deps, rec, work := guardFixture(t)
@@ -33,6 +35,16 @@ func TestLeaseRelease_LPDiscardContent_ASaveUnderTheSameNamesAsksAgain(t *testin
 	put := func(name, content string) func() {
 		return func() { putIn(t, work, name, content) }
 	}
+	linked := filepath.Join(t.TempDir(), "linked")
+	gitIn(t, work, "worktree", "add", "-q", "--detach", linked)
+	// The file on disk reads the same before and after.
+	stage := func(tree, content string) func() {
+		return func() {
+			putIn(t, tree, "read me.txt", content)
+			gitIn(t, tree, "add", "read me.txt")
+			putIn(t, tree, "read me.txt", "on disk")
+		}
+	}
 	put("read me.txt", "two")()
 	last := mark()
 	if again := mark(); again != last {
@@ -48,6 +60,21 @@ func TestLeaseRelease_LPDiscardContent_ASaveUnderTheSameNamesAsksAgain(t *testin
 		{"an ignored file", put("dev.db", "rows")},
 		{"the ignored file written again", put("dev.db", "more rows")},
 		{"a commit", func() { guardCommit(t, work, "third.txt") }},
+		{"a version staged that differs from the file", stage(work, "staged")},
+		{"another version staged, the file as it was", stage(work, "staged anew")},
+		{"a version staged in a linked checkout", stage(linked, "staged")},
+		{"another version staged there", stage(linked, "staged anew")},
+		{"a staged version whose file is gone", func() {
+			if err := os.Remove(filepath.Join(work, "read me.txt")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"another version staged, the file still gone", func() {
+			stage(work, "staged last")()
+			if err := os.Remove(filepath.Join(work, "read me.txt")); err != nil {
+				t.Fatal(err)
+			}
+		}},
 		{"the commit written anew", func() { gitIn(t, work, "commit", "-q", "--amend", "-m", "second, again") }},
 	} {
 		change.make()
@@ -90,6 +117,26 @@ func TestReadDevWork_LRDevWork_NamesWhatOnlyTheServiceHolds(t *testing.T) {
 	putIn(t, work, "b.txt", "two")
 	if second := read().Mark(true); first == "" || first == second {
 		t.Errorf("a file saved again keeps the mark %q", first)
+	}
+
+	gitIn(t, work, "checkout", "-q", "--detach")
+	guardCommit(t, work, "tagged.txt")
+	gitIn(t, work, "tag", "v1")
+	gitIn(t, work, "checkout", "-q", "next")
+	if tags := read().Census.Tags; len(tags) != 1 || tags[0].Name != "v1" {
+		t.Errorf("tags = %+v, want v1, whose commit no branch holds", tags)
+	}
+	tagged := read().Mark(true)
+	gitIn(t, work, "checkout", "-q", "v1")
+	gitIn(t, work, "commit", "-q", "--amend", "-m", "tagged anew")
+	gitIn(t, work, "tag", "-f", "v1")
+	gitIn(t, work, "checkout", "-q", "next")
+	if moved := read().Mark(true); tagged == "" || moved == tagged {
+		t.Errorf("a tag moved to another commit keeps the mark %q", tagged)
+	}
+	gitIn(t, work, "push", "-q", "origin", "v1")
+	if tags := read().Census.Tags; len(tags) != 0 {
+		t.Errorf("tags = %+v, want none: origin has v1", tags)
 	}
 
 	loose := t.TempDir()
