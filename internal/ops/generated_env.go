@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"time"
@@ -44,10 +45,10 @@ func generatedEnvPath(stateDir, hostname, key string) string {
 func RecordGeneratedEnvs(ctx context.Context, client platform.Client, projectID, stateDir string, set *EnvSetResult) error {
 	drawn := map[string]bool{}
 	for _, env := range set.Stored {
-		if env.Generated {
-			drawn[env.Key] = true
-		}
+		// A key written twice holds the last value.
+		drawn[env.Key] = env.Generated
 	}
+	maps.DeleteFunc(drawn, func(_ string, generated bool) bool { return !generated })
 	if len(drawn) == 0 {
 		return nil
 	}

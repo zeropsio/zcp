@@ -10,6 +10,7 @@ import (
 // sentence: NP-GENERATED
 // witness: internal/ops/generated_env.go | && !changed.After(row.Changed), nil → , nil
 // witness: internal/ops/generated_env.go | row.ID == id && → true &&
+// witness: internal/ops/generated_env.go | drawn[env.Key] = env.Generated → drawn[env.Key] = drawn[env.Key] || env.Generated
 // witness: internal/ops/env.go | pairs[at[k]].generated = generateString.MatchString(inputs[k]) → pairs[at[k]].generated = true
 func TestGeneratedEnv_NPGenerated_OnlyTheRowZcpDrewIsGenerated(t *testing.T) {
 	t.Parallel()
@@ -20,6 +21,7 @@ func TestGeneratedEnv_NPGenerated_OnlyTheRowZcpDrewIsGenerated(t *testing.T) {
 			{ID: "row-drawn", Key: "GREETER_TOKEN", LastUpdate: set},
 			{ID: "row-given", Key: "PARTNER_TOKEN", LastUpdate: set},
 			{ID: "row-around", Key: "SMTP_URL", LastUpdate: set},
+			{ID: "row-over", Key: "MAP_KEY", LastUpdate: set},
 		})
 	stateDir := t.TempDir()
 	record := func(hostname string, variables ...string) {
@@ -32,6 +34,7 @@ func TestGeneratedEnv_NPGenerated_OnlyTheRowZcpDrewIsGenerated(t *testing.T) {
 		}
 	}
 	record("", "GREETER_TOKEN=<@generateRandomString(<48>)>", "PARTNER_TOKEN=given-by-a-partner", "SMTP_URL=smtp://shop:<@generateRandomString(<32>)>@mail")
+	record("", "MAP_KEY=<@generateRandomString(<48>)>", "MAP_KEY=given-by-a-partner")
 	record("api", "GREETER_TOKEN=<@generateRandomString(<48>)>")
 
 	tests := []struct {
@@ -44,6 +47,7 @@ func TestGeneratedEnv_NPGenerated_OnlyTheRowZcpDrewIsGenerated(t *testing.T) {
 		{"the row changed since", "", "GREETER_TOKEN", "row-drawn", set.Add(time.Second), false},
 		{"another row under the key", "", "GREETER_TOKEN", "row-new", set, false},
 		{"a value somebody gave", "", "PARTNER_TOKEN", "row-given", set, false},
+		{"a value somebody gave after the drawn one, in one call", "", "MAP_KEY", "row-over", set, false},
 		{"a value drawn in part", "", "SMTP_URL", "row-around", set, false},
 	}
 	for _, tt := range tests {
