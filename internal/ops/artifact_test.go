@@ -62,7 +62,7 @@ func TestArtifactFiles_AFInside_NothingOutsideTheProjectIsPublished(t *testing.T
 	}
 }
 
-// witness: internal/ops/artifact.go | Version: kept[1]} → Version: kept[0]}
+// witness: internal/ops/artifact.go | hex.EncodeToString(digest[:8])} → hex.EncodeToString(digest[:4])}
 func TestArtifactFiles_AFColours_AKeptPageCarriesTheConversationsColours(t *testing.T) {
 	t.Parallel()
 	cwd := t.TempDir()
@@ -95,6 +95,31 @@ func TestArtifactFiles_AFColours_AKeptPageCarriesTheConversationsColours(t *test
 	}
 	if own, err := ArtifactFiles(cwd, "own.html"); err != nil || own.Page != nil || string(own.Files[0].Bytes) != html || own.Files[0].Path != "own.html" {
 		t.Errorf("a person's own page: %+v, %v", own, err)
+	}
+}
+
+// witness: internal/ops/page.go | title + "\x00" + inlined → inlined
+func TestArtifactFiles_AFOwnLink_TwoTitlesOfOneContentKeepTheirOwnLinks(t *testing.T) {
+	t.Parallel()
+	cwd := t.TempDir()
+	titles := []string{"Monday", "Tuesday"}
+	files := make([]string, 0, len(titles))
+	for _, title := range titles {
+		page, err := PublishPage(filepath.Join(cwd, ".zcp", "state"), cwd, PageInput{Title: title, HTML: "<p>Nothing sold</p>"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, page.File)
+	}
+	digest := sha256.Sum256([]byte("<p>Nothing sold</p>"))
+	for i, title := range titles {
+		content, err := ArtifactFiles(cwd, files[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := (ArtifactPage{Title: title, Version: hex.EncodeToString(digest[:8])}); content.Page == nil || *content.Page != want {
+			t.Errorf("the page published as %s is named %+v, want %+v", title, content.Page, want)
+		}
 	}
 }
 

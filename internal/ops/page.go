@@ -28,8 +28,8 @@ import (
 // A Mate's pages: a self-contained HTML document the agent publishes for the
 // person to see in its conversation, above its reply — a chart, a
 // comparison, a plan, a gallery. The page is kept as one file under the state
-// dir, named by its content (`pages/page-<digest>.html`), and the tool's
-// result names that file; the Mate server reads it once, when it records the
+// dir, named by its title and content (`pages/page-<digest>.html`), and the
+// tool's result names that file; the Mate server reads it once, when it records the
 // call, into its own asset store (docs/spec-mate.md §5.9), so a page here is
 // kept only for PageKeepFor.
 //
@@ -135,7 +135,7 @@ func publishPage(stateDir, cwd string, in PageInput, limits pageLimits, now time
 		return nil, pageRefusal("With its pictures inlined the page is %d bytes, over the %d byte cap", len(inlined), limits.maxBytes)
 	}
 
-	digest := sha256.Sum256([]byte(inlined))
+	digest := sha256.Sum256([]byte(title + "\x00" + inlined))
 	id := "page-" + hex.EncodeToString(digest[:8])
 	dir := filepath.Join(stateDir, pagesDir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {

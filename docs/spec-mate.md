@@ -4723,8 +4723,8 @@ a page with its pictures inlined runs to megabytes, and a tool result reaches th
   not there is named. A picture in a format nothing in zcp decodes (AVIF, ICO), a reference that
   names no file (`{{ logo }}`) and every remote resource are listed back as ones that will not load
   (`page.wontLoad`). The page, inlined, is at most 8 MiB (`ops.PageMaxBytes`), every file read
-  counted against it as it is read. It is kept as `<stateDir>/pages/page-<digest>.html` for a week
-  (`ops.PageKeepFor`); the result names the file (`page.file`, with `id`, `title`, `bytes`) and how
+  counted against it as it is read. It is kept as `<stateDir>/pages/page-<digest>.html`, the
+  digest of its title and content, for a week (`ops.PageKeepFor`); the result names the file (`page.file`, with `id`, `title`, `bytes`) and how
   to look at the page first.
 - **mate.** Recording the call on its engine, the server reads `page.file` once into its own asset
   store — opened without following links, only a regular file named `page-*.html` in the session's

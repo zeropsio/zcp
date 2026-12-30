@@ -1,6 +1,8 @@
 package ops
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -44,8 +46,8 @@ func isGitDir(files []hq.ArtifactFile) bool {
 	return head && objects
 }
 
-// keptPage is a page zerops_publish_page keeps (PublishPage), its digest captured.
-var keptPage = regexp.MustCompile(`/\.zcp/state/` + pagesDir + `/page-([0-9a-f]+)\.html$`)
+// keptPage is a page zerops_publish_page keeps (PublishPage).
+var keptPage = regexp.MustCompile(`/\.zcp/state/` + pagesDir + `/page-[0-9a-f]+\.html$`)
 
 // pageHead gives a kept page, at a link, the colours it takes from the
 // conversation it was made for (internal/content/templates/agents_pages.md):
@@ -103,11 +105,12 @@ func ArtifactFiles(cwd, path string) (*ArtifactContent, error) {
 		if hq.HoldsHistory(data) {
 			return nil, codeRefusal(path)
 		}
-		if kept := keptPage.FindStringSubmatch(filepath.ToSlash(root)); kept != nil {
+		if keptPage.MatchString(filepath.ToSlash(root)) {
 			content := &ArtifactContent{Files: []hq.ArtifactFile{{Path: "index.html", Bytes: append([]byte(pageHead), data...)}}}
 			// A page kept before its title was goes out as any file does.
 			if title, err := os.ReadFile(titleFile(root)); err == nil {
-				content.Page = &ArtifactPage{Title: string(title), Version: kept[1]}
+				digest := sha256.Sum256(data)
+				content.Page = &ArtifactPage{Title: string(title), Version: hex.EncodeToString(digest[:8])}
 			}
 			return content, nil
 		}
