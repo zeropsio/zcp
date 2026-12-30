@@ -369,6 +369,10 @@ func ScalingReplacement(svc *platform.ServiceStack, change ScaleParams) ScalingR
 	request := ScalingRequest{serviceID: svc.ID, asked: change, params: buildAutoscalingParams(change)}
 	p := &request.params
 	p.Profile, p.ProfileOverrides = svc.Profile, svc.ProfileOverrides
+	// Zerops refuses a startCpu below minCpu, the service's kept one too.
+	if eff := effectiveAutoscaling(svc); change.StartCPU == nil && change.MinCPU != nil && (eff == nil || int(eff.StartCPUCoreCount) < *change.MinCPU) {
+		p.VerticalStartCPU = p.VerticalMinCPU
+	}
 	cur := svc.CustomAutoscaling
 	if cur == nil {
 		return request

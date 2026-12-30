@@ -88,7 +88,8 @@ func TestLeaseAcquire_LPPoolMemory_RaisedBeforeAContainerIsAskedFor(t *testing.T
 }
 
 // writerCoresClient records the minCpu the pool is sent, and whether a
-// container had been asked for by then.
+// container had been asked for by then. Like Zerops, it refuses a startCpu
+// below it.
 type writerCoresClient struct {
 	*platform.Mock
 	orch    *warmOrch
@@ -98,6 +99,9 @@ type writerCoresClient struct {
 }
 
 func (c *writerCoresClient) SetAutoscaling(_ context.Context, _ string, p platform.AutoscalingParams) (*platform.Process, error) {
+	if p.VerticalStartCPU == nil || *p.VerticalStartCPU < *p.VerticalMinCPU {
+		return nil, errors.New("startCpuCoreCount: must not be less than minResource.cpuCoreCount")
+	}
 	c.minCPU = append(c.minCPU, *p.VerticalMinCPU)
 	c.asked += c.orch.acquires + len(c.orch.creates)
 	return nil, c.refused
@@ -113,7 +117,7 @@ func TestLeaseAcquireForMate_LPWriterCores_RaisedBeforeAContainerIsAskedFor(t *t
 		refused error
 		sent    []int32
 	}{
-		{name: "one core", scale: platform.CustomAutoscaling{MinCPU: 1, MaxCPU: 8}, sent: []int32{4}},
+		{name: "one core, two at the start", scale: platform.CustomAutoscaling{MinCPU: 1, MaxCPU: 8, StartCPUCoreCount: 2}, sent: []int32{4}},
 		{name: "a lower maximum", scale: platform.CustomAutoscaling{MinCPU: 1, MaxCPU: 3}, sent: []int32{3}},
 		{name: "enough", scale: platform.CustomAutoscaling{MinCPU: 6, MaxCPU: 8}},
 		{name: "dedicated", scale: platform.CustomAutoscaling{CPUMode: cpuModeDedicated, MinCPU: 1, MaxCPU: 8}},
