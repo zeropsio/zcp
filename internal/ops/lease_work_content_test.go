@@ -60,6 +60,7 @@ func TestLeaseRelease_LPDiscardContent_ASaveUnderTheSameNamesAsksAgain(t *testin
 		{"an ignored file", put("dev.db", "rows")},
 		{"the ignored file written again", put("dev.db", "more rows")},
 		{"a commit", func() { guardCommit(t, work, "third.txt") }},
+		{"the commit written anew", func() { gitIn(t, work, "commit", "-q", "--amend", "-m", "second, again") }},
 		{"a version staged that differs from the file", stage(work, "staged")},
 		{"another version staged, the file as it was", stage(work, "staged anew")},
 		{"a version staged in a linked checkout", stage(linked, "staged")},
@@ -75,7 +76,6 @@ func TestLeaseRelease_LPDiscardContent_ASaveUnderTheSameNamesAsksAgain(t *testin
 				t.Fatal(err)
 			}
 		}},
-		{"the commit written anew", func() { gitIn(t, work, "commit", "-q", "--amend", "-m", "second, again") }},
 	} {
 		change.make()
 		next := mark()
