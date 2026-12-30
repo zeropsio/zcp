@@ -2,9 +2,12 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // BuildLogSource names the build a zerops_logs facility=build read came from.
@@ -93,6 +96,39 @@ func ServiceBuild(ctx context.Context, client platform.Client, serviceID, versio
 		return named, nil
 	}
 	return newestBuild(versions), nil
+}
+
+// BuildOfCommit is svc's newest version created since that is named after
+// commit, or the newest one built without a commit in its name. nil is none:
+// what came since is another commit's or still uploads, unnamed until it builds.
+func BuildOfCommit(ctx context.Context, client platform.Client, projectID string, svc *platform.ServiceStack, commit string, since time.Time) (*platform.AppVersionEvent, error) {
+	versions, err := client.ListServiceAppVersions(ctx, svc.ID)
+	if err != nil {
+		return nil, fmt.Errorf("list app versions: %w", err)
+	}
+	processes, err := client.GetProjectProcessesDirect(ctx, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("read builds: %w", err)
+	}
+	names := NewVersionNames(client, projectID, svc, processes)
+	unnamed := ""
+	for i := range versions {
+		created, err := time.Parse(time.RFC3339, versions[i].Created)
+		if isStartWithoutCodeEvent(&versions[i]) || err != nil || created.Before(since) {
+			continue
+		}
+		version, err := names.Of(ctx, versions[i].ID)
+		if err != nil && !errors.Is(err, ErrVersionNotNamed) {
+			return nil, err
+		}
+		if topology.VersionBuiltFrom(version.Name, commit) {
+			return namedBuild(versions, versions[i].ID), nil
+		}
+		if unnamed == "" && buildAppeared(&versions[i]) && !topology.VersionNamesCommit(version.Name) {
+			unnamed = versions[i].ID
+		}
+	}
+	return namedBuild(versions, unnamed), nil
 }
 
 // NewestServiceBuild is the service's newest version that carries a build,

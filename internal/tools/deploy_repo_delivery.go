@@ -3,11 +3,14 @@ package tools
 import (
 	"cmp"
 	"context"
+	"fmt"
+	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/git"
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -76,6 +79,9 @@ func repoDeliveryRedirect(stateDir, targetService, strategy string, breakGlass b
 	}
 
 	builds := anticipatedBuilds(meta)
+	if targetService != meta.Hostname && !slices.ContainsFunc(builds, func(b topology.StageRef) bool { return b.Hostname == targetService }) {
+		return nil // CI was told to build another half: no push reaches this stage
+	}
 	buildHost, buildSetup := firstBuild(builds)
 	pushArgs := map[string]string{
 		"targetService": meta.Hostname,
@@ -101,6 +107,29 @@ func repoDeliveryRedirect(stateDir, targetService, strategy string, breakGlass b
 	}
 	addBuildTargets(body, builds, false)
 	return jsonResult(body)
+}
+
+// commitDeliveryRefusal refuses a deploy of one commit whose delivery is a
+// push: a push sends the branch, so the commit the call names would be dropped
+// without a word. nil when the call names none or deploys it directly.
+func commitDeliveryRefusal(stateDir, targetService, strategy, sha string, breakGlass bool) *mcp.CallToolResult {
+	if sha == "" {
+		return nil
+	}
+	said := "strategy=\"git-push\" sends the whole branch"
+	exact := fmt.Sprintf("To deploy exactly that commit, call zerops_deploy targetService=%q sha=%q without strategy.", targetService, sha)
+	if strategy != deployStrategyGitPush {
+		if repoDeliveryRedirect(stateDir, targetService, strategy, breakGlass) == nil {
+			return nil
+		}
+		said = fmt.Sprintf("%s delivers by git push, which sends the whole branch", targetService)
+		exact = "To deploy exactly that commit, call this deploy again with breakGlass=true; the container then differs from the branch until you push."
+	}
+	return convertError(platform.NewPlatformError(
+		platform.ErrInvalidParameter,
+		fmt.Sprintf("commit %s was not deployed and nothing was pushed: %s, not one commit", sha, said),
+		exact+" To deliver the branch, push it without sha.",
+	), WithRecoveryStatus())
 }
 
 // batchRepoDeliveryRedirect applies the same terminal-act rule to

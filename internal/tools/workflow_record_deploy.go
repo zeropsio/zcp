@@ -160,18 +160,28 @@ func recordedHost(stateDir, asked string) (host string, others []string) {
 	return asked, nil
 }
 
-// lastPushTo is when ws last pushed a commit that host builds from, or sent a
-// deploy of host that is still open. It is zero when it did neither.
-func lastPushTo(ws *workflow.WorkSession, host string) time.Time {
-	var last time.Time
+// sentPush is when a deploy was sent and the commit a git push sent, "" when
+// none is known.
+type sentPush struct {
+	at     time.Time
+	commit string
+}
+
+// lastPushTo is the last push of ws whose commit host builds from, or its last
+// deploy of host that is still open. It is zero when ws made neither.
+func lastPushTo(ws *workflow.WorkSession, host string) sentPush {
+	var last sentPush
 	if ws == nil {
 		return last
 	}
 	for _, attempt := range ws.Deploys[host] {
 		at, err := time.Parse(time.RFC3339, attempt.AttemptedAt)
 		counts := attempt.End.Open() || attempt.Strategy == deployStrategyGitPush && attempt.End.Deployed()
-		if err == nil && counts && at.After(last) {
-			last = at
+		if err == nil && counts && at.After(last.at) {
+			last = sentPush{at: at}
+			if attempt.Strategy == deployStrategyGitPush {
+				last.commit = attempt.SHA
+			}
 		}
 	}
 	return last
@@ -179,9 +189,9 @@ func lastPushTo(ws *workflow.WorkSession, host string) time.Time {
 
 // readDeployEnd reads from Zerops how a deploy of host ended: the open attempt,
 // or host's newest build when that names none. A newest build older than
-// pushedAt is no answer, because the push's own has not appeared yet. The
-// refusal is ready to return and says that the end is not known.
-func (d KeptCallDeps) readDeployEnd(ctx context.Context, host string, attempt workflow.DeployAttempt, pushedAt time.Time) (*ops.DeployResult, *platform.AppVersionEvent, *mcp.CallToolResult) {
+// pushed, or not known to be of its commit, is no answer: the push's own has not
+// appeared yet. The refusal is ready to return and says that the end is not known.
+func (d KeptCallDeps) readDeployEnd(ctx context.Context, host string, attempt workflow.DeployAttempt, pushed sentPush) (*ops.DeployResult, *platform.AppVersionEvent, *mcp.CallToolResult) {
 	refuse := func(said, suggestion string, end deployend.End) (*ops.DeployResult, *platform.AppVersionEvent, *mcp.CallToolResult) {
 		return nil, nil, convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, "record-deploy: "+said, suggestion), WithRecoveryStatus(), WithEnd(end))
 	}
@@ -234,10 +244,22 @@ func (d KeptCallDeps) readDeployEnd(ctx context.Context, host string, attempt wo
 			"Push first via zerops_deploy strategy=\"git-push\" (or wait for the external deployer to run), then call record-deploy again.", unseen)
 	}
 	created, createdErr := time.Parse(time.RFC3339, version.Created)
-	if createdErr == nil && created.Before(pushedAt) && version.ID != open.Version() {
+	if createdErr == nil && created.Before(pushed.at) && version.ID != open.Version() {
 		return refuse(fmt.Sprintf("the newest build of %s (%s, %s) is older than the push of %s: the build of that push has not appeared yet",
-			host, buildCreated(*version), version.Status, pushedAt.UTC().Format(time.RFC3339)),
+			host, buildCreated(*version), version.Status, pushed.at.UTC().Format(time.RFC3339)),
 			"Poll zerops_events serviceHostname=\""+host+"\" until a build created after the push appears, then call record-deploy again. If none appears, the push started no build: check the repository's integration.", unseen)
+	}
+	if pushed.commit != "" && open.Version() == "" {
+		own, err := ops.BuildOfCommit(ctx, d.Client, d.ProjectID, service, pushed.commit, pushed.at)
+		if err != nil {
+			return notRead(err)
+		}
+		if own == nil {
+			return refuse(fmt.Sprintf("no build of %s is known to be of the pushed commit %s yet; the newest is %s, %s",
+				host, shortSHA(pushed.commit), buildCreated(*version), version.Status),
+				"Poll zerops_events serviceHostname=\""+host+"\" until the build of that commit appears, then call record-deploy again. If none appears, check the repository's CI runs.", unseen)
+		}
+		version = own
 	}
 	if version.PipelineFailed() {
 		d.tellFailedEnd(ctx, result, version, by, "", 50)

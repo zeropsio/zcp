@@ -614,6 +614,7 @@ func buildOneSnapshot(svc platform.ServiceStack, meta *ServiceMeta, ws *WorkSess
 		snap.CloseDeployMode = meta.CloseDeployMode
 		snap.GitPushState = meta.GitPushState
 		snap.BuildIntegration = meta.BuildIntegration
+		snap.CIBuildTarget = meta.CIBuildTarget()
 		// TOPO-1: heal empty deploy dimensions to their canonical zero
 		// values so the atom matcher (serviceSatisfiesAxes / slices.Contains,
 		// which "" never satisfies) fires the git-push-setup + build-

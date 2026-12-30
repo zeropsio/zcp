@@ -243,7 +243,7 @@ func TestHandleLocalGitPush_NoFutureBuild_NeverRecordsDanglingAttempt(t *testing
 	}); err != nil {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
-	ws := workflow.NewWorkSession("proj-test", string(workflow.EnvLocal), "ship it", []string{"myproject"})
+	ws := workflow.NewWorkSession("proj-test", string(workflow.EnvLocal), "ship it", []string{"apistage"})
 	if err := workflow.SaveWorkSession(stateDir, ws); err != nil {
 		t.Fatalf("SaveWorkSession: %v", err)
 	}
@@ -267,8 +267,8 @@ func TestHandleLocalGitPush_NoFutureBuild_NeverRecordsDanglingAttempt(t *testing
 	if err != nil {
 		t.Fatalf("LoadWorkSession: %v", err)
 	}
-	if attempts := loaded.Deploys["myproject"]; len(attempts) != 0 {
-		t.Errorf("Deploys[myproject] = %+v, want none: nothing will ever resolve this attempt", attempts)
+	if attempts := loaded.Deploys["apistage"]; len(attempts) != 0 {
+		t.Errorf("Deploys[apistage] = %+v, want none: nothing will ever resolve this attempt", attempts)
 	}
 }
 
@@ -290,7 +290,7 @@ func TestHandleLocalGitPush_NoFutureBuild_FailureRecordsNoDanglingAttemptEither(
 	}); err != nil {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
-	ws := workflow.NewWorkSession("proj-test", string(workflow.EnvLocal), "ship it", []string{"myproject"})
+	ws := workflow.NewWorkSession("proj-test", string(workflow.EnvLocal), "ship it", []string{"apistage"})
 	if err := workflow.SaveWorkSession(stateDir, ws); err != nil {
 		t.Fatalf("SaveWorkSession: %v", err)
 	}
@@ -315,8 +315,8 @@ func TestHandleLocalGitPush_NoFutureBuild_FailureRecordsNoDanglingAttemptEither(
 	if err != nil {
 		t.Fatalf("LoadWorkSession: %v", err)
 	}
-	if attempts := loaded.Deploys["myproject"]; len(attempts) != 0 {
-		t.Errorf("Deploys[myproject] = %+v, want none: nothing will ever resolve this attempt either", attempts)
+	if attempts := loaded.Deploys["apistage"]; len(attempts) != 0 {
+		t.Errorf("Deploys[apistage] = %+v, want none: nothing will ever resolve this attempt either", attempts)
 	}
 }
 
@@ -369,7 +369,7 @@ func TestHandleLocalGitPush_NothingToPush_DetectedFromStderr(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
-	ws := workflow.NewWorkSession("proj-test", string(workflow.EnvLocal), "ship it", []string{"myproject"})
+	ws := workflow.NewWorkSession("proj-test", string(workflow.EnvLocal), "ship it", []string{"apistage"})
 	if err := workflow.SaveWorkSession(stateDir, ws); err != nil {
 		t.Fatalf("SaveWorkSession: %v", err)
 	}
@@ -399,8 +399,8 @@ func TestHandleLocalGitPush_NothingToPush_DetectedFromStderr(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadWorkSession: %v", err)
 	}
-	if attempts := loaded.Deploys["myproject"]; len(attempts) != 1 {
-		t.Fatalf("Deploys[myproject] = %+v, want exactly 1 (only the first, trackable push)", attempts)
+	if attempts := loaded.Deploys["apistage"]; len(attempts) != 1 {
+		t.Fatalf("Deploys[apistage] = %+v, want exactly 1 (only the first, trackable push)", attempts)
 	}
 }
 
@@ -421,7 +421,7 @@ func TestHandleLocalGitPush_WebhookIntegration_StillRecordsInFlightAttempt(t *te
 	}); err != nil {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
-	ws := workflow.NewWorkSession("proj-test", string(workflow.EnvLocal), "ship it", []string{"myproject"})
+	ws := workflow.NewWorkSession("proj-test", string(workflow.EnvLocal), "ship it", []string{"apistage"})
 	if err := workflow.SaveWorkSession(stateDir, ws); err != nil {
 		t.Fatalf("SaveWorkSession: %v", err)
 	}
@@ -445,9 +445,9 @@ func TestHandleLocalGitPush_WebhookIntegration_StillRecordsInFlightAttempt(t *te
 	if err != nil {
 		t.Fatalf("LoadWorkSession: %v", err)
 	}
-	attempts := loaded.Deploys["myproject"]
+	attempts := loaded.Deploys["apistage"]
 	if len(attempts) != 1 {
-		t.Fatalf("Deploys[myproject] = %+v, want exactly 1 in-flight attempt", attempts)
+		t.Fatalf("Deploys[apistage] = %+v, want exactly 1 in-flight attempt", attempts)
 	}
 	if !attempts[0].End.Open() {
 		t.Errorf("in-flight attempt should be open, got %+v", attempts[0])

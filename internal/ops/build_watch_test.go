@@ -134,3 +134,45 @@ func TestWatchIntegrationBuild_BWWatch_ReadsTheDirectListByTheWait(t *testing.T)
 		}
 	})
 }
+
+// witness: internal/ops/progress.go | if !named && (ownNamed || query.Commit → if false && (ownNamed || query.Commit
+// witness: internal/ops/progress.go | if query.Commit != "" && !ownNamed && !buildAppeared(own) { → if false {
+func TestSelectBuild_BWOwnCommit_IsTheBuildOfThePushedCommit(t *testing.T) {
+	t.Parallel()
+	const ours, theirs = "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	active, failed, uploading := platform.AppVersionStatusActive.Status(), platform.BuildStatusBuildFailed.Status(), platform.AppVersionStatusUploading.Status()
+	for name, tc := range map[string]struct {
+		first, second         platform.VersionStatus
+		firstName, secondName string
+		commit, want          string
+	}{
+		"another push's success came first": {active, failed, "main " + theirs[:7], "main " + ours[:7], ours, "second"},
+		"only another push's is there yet":  {active, uploading, "main " + theirs[:7], "", ours, ""},
+		"its own came first":                {failed, active, "main " + ours[:7], "main " + theirs[:7], ours, "first"},
+		"no name says a commit":             {active, failed, "", "a title", ours, "first"},
+		"the commit is not known":           {active, failed, "main " + theirs[:7], "main " + ours[:7], "", "first"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			client := platform.NewMock().WithServiceAppVersions("svc-1", []platform.AppVersionEvent{
+				{ID: "second", ServiceStackID: "svc-1", Sequence: 2, Created: "2026-06-10T12:00:20Z", Status: tc.second},
+				{ID: "first", ServiceStackID: "svc-1", Sequence: 1, Created: "2026-06-10T12:00:10Z", Status: tc.first},
+			}).WithProjectProcesses([]platform.Process{
+				{ID: "p-1", AppVersion: &platform.ProcessAppVersion{ID: "first", Name: tc.firstName}},
+				{ID: "p-2", AppVersion: &platform.ProcessAppVersion{ID: "second", Name: tc.secondName}},
+			})
+			build, err := selectBuild(t.Context(), client, buildQuery{ServiceID: "svc-1", ProjectID: "proj-1", Commit: tc.commit,
+				PushedAt: time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := ""
+			if build != nil {
+				got = build.ID
+			}
+			if got != tc.want {
+				t.Errorf("the push follows %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

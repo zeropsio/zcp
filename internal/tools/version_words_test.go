@@ -64,7 +64,7 @@ var versionWordAnswers = []struct {
 	}},
 	{"record-deploy", func(t *testing.T, word platform.VersionStatus) string {
 		t.Helper()
-		result, _, refused := KeptCallDeps{Client: versionWordClient(word, versionWordCreated), ProjectID: "proj-1"}.readDeployEnd(context.Background(), versionWordService.Name, workflow.DeployAttempt{}, time.Time{})
+		result, _, refused := KeptCallDeps{Client: versionWordClient(word, versionWordCreated), ProjectID: "proj-1"}.readDeployEnd(context.Background(), versionWordService.Name, workflow.DeployAttempt{}, sentPush{})
 		if refused != nil {
 			t.Fatal(resultText(t, refused))
 		}

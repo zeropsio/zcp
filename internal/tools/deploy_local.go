@@ -133,6 +133,9 @@ func RegisterDeployLocal(
 		// push-dev (which needs a service to zcli-push into) and point the
 		// user at either linking a stage or using git-push.
 		// L1 terminal-act rule — same redirect as the container deploy.
+		if refusal := commitDeliveryRefusal(stateDir, input.TargetService, input.Strategy, input.SHA, input.BreakGlass.Bool()); refusal != nil {
+			return refusal, nil, nil
+		}
 		if redirect := repoDeliveryRedirect(stateDir, input.TargetService, input.Strategy, input.BreakGlass.Bool()); redirect != nil {
 			return redirect, nil, nil
 		}
