@@ -583,7 +583,7 @@ func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead, value
 	}
 	if app == nil {
 		*values = tierValues{}
-		return clearServiceWait(d.stateDir)
+		return clearServiceWait(ctx, d)
 	}
 	services, err := ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID)
 	if err != nil {
@@ -594,7 +594,7 @@ func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead, value
 		return mainsEnd{unread: []string{err.Error()}}
 	}
 	if gate == nil {
-		end := clearServiceWait(d.stateDir)
+		end := clearServiceWait(ctx, d)
 		return deployMains(ctx, d, read, *app, services, values, done, end.lines)
 	}
 	var lines []string

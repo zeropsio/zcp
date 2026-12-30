@@ -1847,3 +1847,50 @@ func TestMateRuns_MRSameRun_AnotherServiceOrAcquisitionInheritsNothing(t *testin
 		t.Errorf("a new acquisition of the copy = %+v, want one running", runs)
 	}
 }
+
+// witness: internal/tools/mate_runs.go | Awaits: read.awaits, → Awaits: nil,
+// witness: internal/tools/mate_runs.go | runs[i].Awaits = hosts → runs[i].Awaits = hosts[:0]
+func TestMateRuns_MRAwaits_AWaitAloneUpdatesEveryMain(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "status.json")
+	t.Setenv(mate.EnvStatusFile, path)
+	var services []platform.ServiceStack
+	for _, repo := range []string{"api", "web"} {
+		if err := workflow.WriteServiceMeta(dir, runsTestPair(repo, "", repo+"stage")); err != nil {
+			t.Fatal(err)
+		}
+		services = append(services, runsTestService(repo+"stage", 3000, "v1"))
+	}
+	p := mateRuns{client: platform.NewMock().WithProject(&platform.Project{ID: "project"}).WithServices(services),
+		projectID: "project", stateDir: dir, statusPath: path, log: func(line string) { t.Error(line) }}
+	g := tierGate{rt: runtime.Info{MateEnabled: true}, stateDir: dir, waiting: []string{"redis", "db"}}
+	check := func(want ...string) {
+		t.Helper()
+		status, err := mate.ReadStatus(path)
+		if err != nil || status.Runs == nil || len(*status.Runs) != 2 {
+			t.Fatalf("want two main runs, got %v (%v)", status.Runs, err)
+		}
+		for _, run := range *status.Runs {
+			got, present := runsJSON(t, run).(map[string]any)["awaits"]
+			if present != (len(want) > 0) || !reflect.DeepEqual(got, runsJSON(t, want)) {
+				t.Errorf("%s awaits %v, want %v", run.Host, got, want)
+			}
+		}
+	}
+	if err := g.record(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	p.publish(t.Context())
+	check("db", "redis")
+	g.waiting = nil
+	g.allowed = map[string]string{"redis": "ask"}
+	if err := g.record(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	check("redis")
+	g.allowed = nil
+	if err := g.record(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}

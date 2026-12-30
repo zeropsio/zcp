@@ -187,8 +187,8 @@ func buildStandupResponse(src standupSource, pairs []*standupPair, live map[stri
 		if len(pairs) == 0 || resp.StandUp == standupReady || resp.StandUp == string(mate.HeadlineDone) {
 			resp.StandUp = standupPartial
 		}
-		resp.Message = fmt.Sprintf("This project lacks %s for main, so the person is asked in Mate and main's preview keeps its last version until they agree — create these services yourself only if the person asks you here.", strings.Join(src.gate.waiting, ", "))
-		resp.Next = "Leave these services to Mate."
+		resp.Message = mainWaitWords(src.gate.waiting)
+		resp.Next = "Continue work on your own Draft."
 	}
 	return resp
 }

@@ -396,6 +396,9 @@ func (o *previewObserver) execute(ctx context.Context, d devGitDeps, work *previ
 			}
 			return executePreviewBuild(ctx, d, hqc, work, prepared)
 		}
+		if _, waiting := err.(previewServiceWait); waiting {
+			return err
+		}
 		if ctx.Err() == nil {
 			o.log(fmt.Sprintf("Preview build %s: %v", work.build.ID, err))
 		}

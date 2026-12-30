@@ -55,21 +55,24 @@ func (g *tierGate) addTierServices(ctx context.Context, hosts []string) ([]strin
 	var lost error
 	for _, host := range hosts {
 		if g.live[host] != nil {
+			delete(g.allowed, host)
 			continue
 		}
-		processes, err := importTierServices(ctx, g.client, g.project, g.bearer, g.yaml, []string{host})
+		processes, err := importTierServices(ctx, g.client, g.project, bearerService(g.rt), g.yaml, []string{host})
 		if err != nil {
 			// Another run may have created it, or Zerops may have lost the answer.
 			if readErr := g.relist(ctx); readErr != nil {
 				return created, readErr
 			}
 			if _, present := g.live[host]; present {
+				delete(g.allowed, host)
 				continue
 			}
 		} else {
 			var failed bool
 			failed, err = waitTierImport(ctx, g.client, processes)
 			if err == nil {
+				delete(g.allowed, host)
 				created = append(created, host)
 				continue
 			}
@@ -86,7 +89,7 @@ func (g *tierGate) addTierServices(ctx context.Context, hosts []string) ([]strin
 			return created, err
 		}
 	}
-	return created, lost
+	return created, errors.Join(lost, g.record(ctx))
 }
 
 func (g *tierGate) relist(ctx context.Context) error {

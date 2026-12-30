@@ -14,6 +14,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -22,7 +23,8 @@ type tierGate struct {
 	hqc                                 hq.Client
 	report                              hq.ServiceNeeds
 	client                              platform.Client
-	project, stateDir, bearer, yaml     string
+	rt                                  runtime.Info
+	project, stateDir, yaml             string
 	live                                map[string]*platform.ServiceStack
 	services, utilities, parts, waiting []string
 	allowed                             map[string]string
@@ -80,7 +82,7 @@ func (g *tierGate) check(ctx context.Context, src standupSource, read hq.MateRea
 			}
 		}
 	}
-	return g.record()
+	return g.record(ctx)
 }
 
 func (g *tierGate) needsDeploy(ctx context.Context, tier workflow.MateTier, read hq.MateRead) (bool, error) {
@@ -176,12 +178,16 @@ func (g *tierGate) failed(ctx context.Context, host string, cause error) error {
 	}
 	delete(g.allowed, host)
 	g.waiting = append(g.waiting, host)
-	return g.record()
+	return g.record(ctx)
+}
+
+func mainWaitWords(hosts []string) string {
+	return fmt.Sprintf("Main's preview keeps its previous version until the person allows %s under Needs you. Leave creation and repair for main to Mate.", strings.Join(hosts, ", "))
 }
 
 const awaitedServicesFile = "awaited-services.json"
 
-// awaitedServices is for display. Only HQ decides what the Mate may create.
+// Only HQ decides what the Mate may create.
 func awaitedServices(stateDir string) ([]string, error) {
 	data, err := os.ReadFile(filepath.Join(stateDir, hqStateDir, awaitedServicesFile))
 	if errors.Is(err, os.ErrNotExist) {
@@ -197,27 +203,37 @@ func awaitedServices(stateDir string) ([]string, error) {
 	return hosts, nil
 }
 
-func clearServiceWait(stateDir string) mainsEnd {
-	g := tierGate{stateDir: stateDir}
-	if err := g.record(); err != nil {
+func clearServiceWait(ctx context.Context, d devGitDeps) mainsEnd {
+	g := tierGate{stateDir: d.stateDir, rt: d.rt}
+	if err := g.record(ctx); err != nil {
 		return mainsEnd{lines: []string{err.Error()}}
 	}
 	return mainsEnd{}
 }
 
-func (g *tierGate) record() error {
+func (g *tierGate) record(ctx context.Context) error {
 	path := filepath.Join(g.stateDir, hqStateDir, awaitedServicesFile)
-	if len(g.waiting) == 0 {
+	slices.Sort(g.waiting)
+	hosts := slices.Concat(g.waiting, slices.Collect(maps.Keys(g.allowed)))
+	slices.Sort(hosts)
+	if previous, err := awaitedServices(g.stateDir); err == nil && slices.Equal(previous, hosts) {
+		return nil
+	}
+	if len(hosts) == 0 {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("clear awaited services: %w", err)
 		}
-		return nil
+	} else if err := writeAwaitedServices(path, hosts); err != nil {
+		return err
 	}
-	slices.Sort(g.waiting)
-	if previous, err := awaitedServices(g.stateDir); err == nil && slices.Equal(previous, g.waiting) {
-		return nil
+	if g.rt.MateEnabled {
+		publishServiceWait(ctx, g.stateDir)
 	}
-	data, err := json.Marshal(g.waiting)
+	return nil
+}
+
+func writeAwaitedServices(path string, hosts []string) error {
+	data, err := json.Marshal(hosts)
 	if err != nil {
 		return err
 	}

@@ -28,7 +28,7 @@ func refuseKeptService(ctx context.Context, client platform.Client, projectID, s
 	if deployFrom != "" {
 		if meta, _ := workflow.FindServiceMeta(stateDir, hostname); meta != nil {
 			if _, stage := meta.StageFor(hostname); stage {
-				return keptStageRefusal(hostname)
+				return keptStageRefusal(stateDir, hostname)
 			}
 		}
 	}
@@ -59,14 +59,19 @@ func refuseKeptService(ctx context.Context, client platform.Client, projectID, s
 	if fromLease {
 		typ := svc.ServiceStackTypeInfo.ServiceStackTypeVersionName
 		if !topology.IsPoolOrSandboxType(typ) && !topology.IsManagedService(typ) {
-			return keptStageRefusal(hostname)
+			return keptStageRefusal(stateDir, hostname)
 		}
 	}
 	return nil
 }
 
 // keptStageRefusal names who deploys a Mate's stage half (DP-8).
-func keptStageRefusal(hostname string) error {
+func keptStageRefusal(stateDir, hostname string) error {
+	if hosts, err := awaitedServices(stateDir); err != nil {
+		return keptReadFailed(hostname, err)
+	} else if len(hosts) > 0 {
+		return platform.NewPlatformError(platform.ErrInvalidUsage, fmt.Sprintf("Only zcp deploys %s in this Mate.", hostname), mainWaitWords(hosts))
+	}
 	return platform.NewPlatformError(platform.ErrInvalidUsage,
 		fmt.Sprintf("%s is a stage, its part's main's preview, and in a Mate zcp alone deploys it: the preview pass keeps it on main", hostname),
 		"Where its deploy of main failed and what it lacked is in place now, zerops_standup builds main there again. zcp builds a change's preview when the person accepts the change. Before that the person tries the work on the lease's dev server: start it with zerops_dev_server and hand the Draft over, whose card opens it. A repository's tests run in its CI on the change's pull request.")

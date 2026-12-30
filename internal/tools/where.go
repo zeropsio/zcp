@@ -252,7 +252,21 @@ func (g *whereGatherer) projectUnread(reason string) {
 
 func (g *whereGatherer) render() string {
 	facts := g.facts()
+	var wait string
+	if g.rt.MateEnabled {
+		if hosts, err := awaitedServices(g.deps.StateDir); err != nil {
+			wait = err.Error()
+		} else if len(hosts) > 0 {
+			wait = mainWaitWords(hosts)
+			for i := range facts.Stages {
+				facts.Stages[i].MainRun = ""
+			}
+		}
+	}
 	answer := workflow.RenderWhere(facts)
+	if wait != "" {
+		answer = strings.TrimRight(answer, "\n") + "\n" + wait + "\n"
+	}
 	if notices := slices.Concat(g.repairFailed, openAskNotices(g.openAsks), g.notices()); len(notices) > 0 {
 		answer = strings.TrimRight(answer, "\n") + "\n" + strings.Join(notices, "\n")
 	}

@@ -224,7 +224,7 @@ func TestPreviewInventory_RBInventory_RequiresEveryDeclaredStage(t *testing.T) {
 			} else {
 				metas, _ := workflow.ListServiceMetas(d.stateDir)
 				var all []hq.PreviewPart
-				all, _, err = previewAppParts(t.Context(), client, "app", work.build, work.read(), metas)
+				all, _, err = (&previewInventory{}).previewAppParts(t.Context(), client, "app", work.build, work.read(), metas)
 				got = append(got, all...)
 			}
 			if (err != nil) != (tc.missing != "") || (err != nil && !strings.Contains(err.Error(), tc.missing)) {
@@ -4914,7 +4914,7 @@ func TestPreviewParts_RBCallerNoMain_ARepositoryWithoutAMainGoesUnwired(t *testi
 	client := previewTestHQ(t, func(*http.Request) (*http.Response, error) {
 		return previewTestAnswer(hqtest.Recipe(t, "tier.absent")), nil
 	})
-	got, unwired, err := previewAppParts(t.Context(), client, "app", state.Mate.PreviewBuilds[0], state.read(), metas)
+	got, unwired, err := (&previewInventory{}).previewAppParts(t.Context(), client, "app", state.Mate.PreviewBuilds[0], state.read(), metas)
 	if err != nil || len(got) != 2 || len(unwired) != 2 {
 		t.Fatalf("parts = %+v, unwired = %q, %v; want code's and web's parts and two lines", got, unwired, err)
 	}
@@ -4973,13 +4973,13 @@ func TestPreviewTake_RBUnread_APartOutsideTheChangeThatCannotBeReadPointsAtNothi
 		// setup, and no tier names one.
 		metas := []*workflow.ServiceMeta{pooled("apipool", "code", "apistage", "api"), pooled("webpool", "web", "webstage", "web"),
 			pooled("adminpool", "admin", "adminstage", "")}
-		got, unwired, err := previewAppParts(t.Context(), client, "app", state.Mate.PreviewBuilds[0], state.read(), metas)
+		got, unwired, err := (&previewInventory{}).previewAppParts(t.Context(), client, "app", state.Mate.PreviewBuilds[0], state.read(), metas)
 		if err != nil || len(got) != 2 || len(unwired) != 1 || !strings.HasPrefix(unwired[0], "parts adminstage of repository admin are not wired as callers") {
 			t.Fatalf("parts = %+v, unwired = %q, %v; want code's and web's parts and adminstage named", got, unwired, err)
 		}
 		// A covered repository's unread records hold the build.
 		metas[1] = pooled("webpool", "web", "webstage", "")
-		if _, _, err := previewAppParts(t.Context(), client, "app", state.Mate.PreviewBuilds[0], state.read(), metas); err == nil {
+		if _, _, err := (&previewInventory{}).previewAppParts(t.Context(), client, "app", state.Mate.PreviewBuilds[0], state.read(), metas); err == nil {
 			t.Error("a covered repository's unread stage record was passed over")
 		}
 	})
@@ -5150,5 +5150,40 @@ func TestReviewRetry_RBRetryEnd_NamesEachWaitingPartAndItsZeropsProcess(t *testi
 		if !strings.Contains(got, "(Zerops process "+part.found.process+")") {
 			t.Errorf("end %q lost %s's process %s", got, part.result.Part, part.found.process)
 		}
+	}
+}
+
+// witness: internal/tools/review_build_take.go | if len(inv.omitted[ref]) > 0 { → if len(inv.omitted[ref]) > 1 {
+func TestPreviewTake_RBAwaits_OnlyPartsWaitingForPermissionStayOut(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		waiting   []string
+		wantError string
+	}{
+		{"another part builds", []string{"workerstage"}, ""},
+		{"every part waits", []string{"workerstage", "apistage"}, "Needs you"},
+		{"another service waits", []string{"redis"}, "the stage record for workerstage has not been written"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := previewTestDeps(t)
+			g := tierGate{stateDir: d.stateDir, waiting: tc.waiting}
+			if err := g.record(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			client := previewTestHQ(t, func(*http.Request) (*http.Response, error) {
+				return previewTestAnswer(hqtest.Recipe(t, "tier.present")), nil
+			})
+			state := previewTestState(t, hqtest.Change(t, "state.previewBuild.queued"))
+			work := previewTestWork(state, state.Mate.PreviewBuilds[0])
+			got, err := preparePreviewBindings(t.Context(), d, client, *work, []*workflow.ServiceMeta{runsTestPair("code", "", "apistage")})
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) || !strings.Contains(err.Error(), "workerstage") || tc.wantError == "Needs you" && !strings.Contains(err.Error(), "apistage") {
+					t.Fatalf("got %v, want %s and the affected services", err, tc.wantError)
+				}
+			} else if err != nil || len(got.bindings) != 1 || got.bindings[0].part.Part != "apistage" {
+				t.Fatalf("want apistage alone, got %+v (%v)", got.bindings, err)
+			}
+		})
 	}
 }

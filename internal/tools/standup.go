@@ -665,7 +665,7 @@ func (d standupDeps) preparePairs(ctx context.Context, hqc hq.Client, src standu
 }
 
 func (d standupDeps) gateStandup(ctx context.Context, hqc hq.Client, src *standupSource) error {
-	g := &tierGate{client: d.batch.client, hqc: hqc, project: d.batch.projectID, stateDir: d.batch.stateDir, bearer: bearerService(d.batch.rtInfo)}
+	g := &tierGate{client: d.batch.client, hqc: hqc, project: d.batch.projectID, stateDir: d.batch.stateDir, rt: d.batch.rtInfo}
 	if err := g.relist(ctx); err != nil {
 		return err
 	}

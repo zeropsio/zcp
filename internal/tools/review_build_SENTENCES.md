@@ -27,7 +27,8 @@ The key after a sentence is its row in docs/spec-mate.md §2.8a.6; a sentence wi
 - RB-FAILREASON — A failed build or prepare reports a diagnostic of its version's build log. A failed deploy reports an error line of its own container's runtime log, else the HTTP readiness check it did not pass. The version status stands in for a missing diagnostic or a failed service or project environment read. Known secret values and recognizable credential shapes are redacted before the 300-character limit. Breaks: the person reads a success, another version's error or a secret as the reason. (P6)
 - RB-CUT — An upload that no build was asked for, as an interrupted run leaves it, is no candidate: it is removed before the candidate may be submitted. (P2)
 - RB-STAGES — A Preview build touches every recorded part of its own repository and identifies an empty part set. (B1)
-- RB-INVENTORY — A queued build needs every declared stage of its repository. A build already taken needs the part set recorded on its take. (B1, B4)
+- RB-AWAITS — A Preview leaves out parts that await permission. If every changed part waits, the answer names the services to allow under Needs you. Breaks: a missing stage holds an unrelated Draft or hides a missing record.
+- RB-INVENTORY — A queued build needs a record for each declared stage that does not await permission. A build already taken needs the part set recorded on its take. (B1, B4)
 - RB-UNREADSTAGES — A taken build whose part set still cannot be read after its tries finishes unavailable with each taken part not run. Breaks: after a restart HQ shows a build as building that nothing runs. (B4, B5)
 - RB-SETUP — A stage whose setup is unrecorded takes the setup from its repository’s stand-up tier. An absent row stays unresolved. (B1)
 - RB-NAME — A stage version absent from the name search is not proof that the candidate needs another build. (P1)

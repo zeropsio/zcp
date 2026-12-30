@@ -105,9 +105,10 @@ type Run struct {
 	Commit *string `json:"commit"`
 	// FailedCommit is a failed main's preview's newest version's commit, the
 	// one that failed; Commit stays the active version's.
-	FailedCommit string `json:"failedCommit,omitempty"`
-	Address      string `json:"address,omitempty"`
-	State        string `json:"state"`
+	FailedCommit string   `json:"failedCommit,omitempty"`
+	Awaits       []string `json:"awaits,omitempty"`
+	Address      string   `json:"address,omitempty"`
+	State        string   `json:"state"`
 	// ServiceID is the Zerops service the run runs in, AppVersionID a
 	// preview's or main's preview's active version, AcquiredAt a dev copy's
 	// lease acquisition (RFC 3339).

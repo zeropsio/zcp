@@ -33,6 +33,8 @@ is the change's one check. At the handover, state the parts this Draft's
 commits change: `parts="<part>,…"`, each by its main's preview hostname
 (`apistage`); Accept builds those, with every part that calls them. Leave it
 out and Accept builds every part of the change's repositories.
+Accept skips parts whose pool or stage needs permission. If all parts wait,
+the person can allow the services under **Needs you**.
 
 Once the Accept's build passes and its previews answer, the Draft's dev
 copies end: until then the person keeps the Draft's address to open. A copy

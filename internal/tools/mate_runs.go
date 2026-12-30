@@ -27,6 +27,7 @@ import (
 // records, the copies the status file holds, and Zerops's services. err is
 // why Zerops could not be read; its runs then stay as the value held them.
 type mateRunsRead struct {
+	awaits    []string
 	metas     []*workflow.ServiceMeta
 	copies    *mate.CopyStatus
 	records   map[string]ops.PreviewRecord
@@ -111,6 +112,9 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 			}
 		}
 		for _, run := range stored {
+			if run.Slot == mate.RunMain && !notAsked {
+				run.Awaits = read.awaits
+			}
 			if run.Slot != mate.RunDev {
 				runs = append(runs, run)
 			}
@@ -151,7 +155,7 @@ func mateRunsOf(read mateRunsRead, stored []mate.Run) []mate.Run {
 		}
 		svc := read.services[i]
 		unborn := !svc.HasDeployedCode()
-		run := mate.Run{Slot: mate.RunMain, Repo: part.repo, Part: stage, Setup: part.setup, Host: stage, ServiceID: svc.ID,
+		run := mate.Run{Slot: mate.RunMain, Awaits: read.awaits, Repo: part.repo, Part: stage, Setup: part.setup, Host: stage, ServiceID: svc.ID,
 			// A version zcp holds no pages of (versionPages) is unknown,
 			// never undescribed.
 			Pages: &links.ServicePages{State: links.StateUnknown}}
@@ -822,6 +826,12 @@ func (p mateRuns) publish(ctx context.Context) {
 	}
 	if err := ops.PublishMateRuns(ctx, p.stateDir, p.statusPath, readZerops, func(_ context.Context, copies *mate.CopyStatus, stored []mate.Run) []mate.Run {
 		read := zerops
+		hosts, err := awaitedServices(p.stateDir)
+		if err != nil {
+			p.log(err.Error())
+			return nil
+		}
+		read.awaits = hosts
 		read.copies = copies
 		read.metas, _ = workflow.ListServiceMetas(p.stateDir)
 		read.records, _ = ops.ReadPreviewRecords(p.stateDir)
@@ -842,6 +852,27 @@ func (p mateRuns) publish(ctx context.Context) {
 		return runs
 	}); err != nil {
 		p.log(fmt.Sprintf("publish what runs: %v", err))
+	}
+}
+
+// A permission change need not cause a Zerops event.
+func publishServiceWait(ctx context.Context, stateDir string) {
+	err := ops.PublishMateRuns(ctx, stateDir, mate.StatusFilePath(), nil, func(_ context.Context, _ *mate.CopyStatus, stored []mate.Run) []mate.Run {
+		hosts, err := awaitedServices(stateDir)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[zcp] %v\n", err)
+			return nil
+		}
+		runs := slices.Clone(stored)
+		for i := range runs {
+			if runs[i].Slot == mate.RunMain {
+				runs[i].Awaits = hosts
+			}
+		}
+		return fitMateRuns(runs, mateRunsBudget)
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[zcp] publish awaited services: %v\n", err)
 	}
 }
 

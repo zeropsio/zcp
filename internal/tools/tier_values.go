@@ -109,7 +109,7 @@ func (v *tierValues) recipe(ctx context.Context, d devGitDeps, read hq.MateRead,
 	if v.source.tierYAML == "" {
 		return nil, nil
 	}
-	return &tierGate{client: d.client, hqc: hqc, project: d.rt.ProjectID, stateDir: d.stateDir, bearer: bearerService(d.rt)}, nil
+	return &tierGate{client: d.client, hqc: hqc, project: d.rt.ProjectID, stateDir: d.stateDir, rt: d.rt}, nil
 }
 
 // bring adds the variables once per recipe head, after the gate admits main.

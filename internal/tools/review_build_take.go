@@ -56,6 +56,12 @@ type previewPrepared struct {
 	unwired []string
 }
 
+type previewServiceWait []string
+
+func (hosts previewServiceWait) Error() string {
+	return fmt.Sprintf("To build this Draft's Preview, allow %s under Needs you.", strings.Join(hosts, ", "))
+}
+
 func preparePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work previewWork) (previewPrepared, error) {
 	metas, err := workflow.ListServiceMetas(d.stateDir)
 	if err != nil {
@@ -100,7 +106,12 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 		if prepared.at, err = queueMains(read); err != nil {
 			return previewPrepared{}, err
 		}
-		all, unwired, err := previewAppParts(ctx, hqc, work.app, build, read, metas)
+		hosts, err := awaitedServices(d.stateDir)
+		if err != nil {
+			return previewPrepared{}, err
+		}
+		inventory := previewInventory{awaits: hosts}
+		all, unwired, err := inventory.previewAppParts(ctx, hqc, work.app, build, read, metas)
 		prepared.unwired = unwired
 		if err != nil {
 			return previewPrepared{}, fmt.Errorf("confirm the complete Preview part set: %w", err)
@@ -136,6 +147,18 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 		prepared.unwired = append(prepared.unwired, unread...)
 		if err != nil {
 			return previewPrepared{}, fmt.Errorf("read which parts the change affects: %w", err)
+		}
+		if len(parts) == 0 {
+			var waiting []string
+			for ref, hosts := range inventory.omitted {
+				if in.Changed(ref) {
+					waiting = append(waiting, hosts...)
+				}
+			}
+			if len(waiting) > 0 {
+				slices.Sort(waiting)
+				return previewPrepared{}, previewServiceWait(slices.Compact(waiting))
+			}
 		}
 	}
 	bindings, err := previewBindings(parts, metas, work.app, mains, read, services, standIns)
@@ -174,36 +197,47 @@ func previewQueuedRepos(read hq.MateRead, build hq.PreviewBuild) []hq.BuildRepo 
 	return repos
 }
 
-// previewRepoParts is every part of repo the Mate's pairs record, with its
-// setup: its recorded one, else the one the Mate tier names (read once into
-// tier). like gives each part's repository and role.
-func previewRepoParts(ctx context.Context, hqc hq.Client, app, repo string, metas []*workflow.ServiceMeta, like hq.PreviewPart, tier **workflow.MateTier) ([]hq.PreviewPart, error) {
+type previewInventory struct {
+	tier    *workflow.MateTier
+	awaits  []string
+	omitted map[hq.PartRef][]string
+}
+
+func (inv *previewInventory) previewRepoParts(ctx context.Context, hqc hq.Client, app, repo string, metas []*workflow.ServiceMeta) ([]hq.PreviewPart, error) {
 	stages := reviewStages(metas, app, repo)
-	if *tier == nil {
+	if inv.tier == nil {
 		read, err := readStageTier(ctx, hqc, app, metas)
 		if err != nil {
 			return nil, err
 		}
-		*tier = &read
+		inv.tier = &read
 	}
-	for _, pair := range (*tier).Pairs {
+	for _, pair := range inv.tier.Pairs {
 		if pair.RepoName != repo {
 			continue
 		}
 		for _, stage := range pair.Stages {
+			ref := hq.PartRef{Repo: repo, Part: stage.Hostname}
+			for _, host := range inv.awaits {
+				if host == stage.Hostname || pair.DevPool && host == pair.Dev.Hostname {
+					inv.omitted[ref] = append(inv.omitted[ref], host)
+				}
+			}
+			if len(inv.omitted[ref]) > 0 {
+				stages = slices.DeleteFunc(stages, func(recorded topology.StageRef) bool { return recorded.Hostname == stage.Hostname })
+				continue
+			}
 			if !slices.ContainsFunc(stages, func(recorded topology.StageRef) bool { return recorded.Hostname == stage.Hostname }) {
 				return nil, fmt.Errorf("the stage record for %s has not been written", stage.Hostname)
 			}
 		}
 	}
-	if err := reviewStageSetups(stages, **tier, repo); err != nil {
+	if err := reviewStageSetups(stages, *inv.tier, repo); err != nil {
 		return nil, err
 	}
 	parts := make([]hq.PreviewPart, 0, len(stages))
 	for _, stage := range stages {
-		part := like
-		part.Part, part.Setup = stage.Hostname, stage.SetupName
-		parts = append(parts, part)
+		parts = append(parts, hq.PreviewPart{Repo: repo, Part: stage.Hostname, Setup: stage.SetupName})
 	}
 	return parts, nil
 }
@@ -215,7 +249,7 @@ func previewRepoParts(ctx context.Context, hqc hq.Client, app, repo string, meta
 // records cannot be read points at nothing: the build goes on without it, and
 // unwired says so in a line naming its parts. Only a state that could not be
 // read, or a covered repository's records, hold the build.
-func previewAppParts(ctx context.Context, hqc hq.Client, app string, build hq.PreviewBuild, read hq.MateRead, metas []*workflow.ServiceMeta) (all []hq.PreviewPart, unwired []string, err error) {
+func (inv *previewInventory) previewAppParts(ctx context.Context, hqc hq.Client, app string, build hq.PreviewBuild, read hq.MateRead, metas []*workflow.ServiceMeta) (all []hq.PreviewPart, unwired []string, err error) {
 	repos := map[string]bool{}
 	for _, meta := range metas {
 		if meta != nil && meta.HQ != nil && meta.HQ.AppID == app && hasPreviewBuilds(meta.HQ.Repo) {
@@ -225,7 +259,7 @@ func previewAppParts(ctx context.Context, hqc hq.Client, app string, build hq.Pr
 	for _, r := range build.Repos {
 		repos[r.Repo] = true
 	}
-	var tier *workflow.MateTier
+	inv.omitted = map[hq.PartRef][]string{}
 	for _, repo := range slices.Sorted(maps.Keys(repos)) {
 		if _, covered := build.In(repo); !covered {
 			row, err := read.Repo(repo)
@@ -237,7 +271,7 @@ func previewAppParts(ctx context.Context, hqc hq.Client, app string, build hq.Pr
 				continue
 			}
 		}
-		parts, err := previewRepoParts(ctx, hqc, app, repo, metas, hq.PreviewPart{Repo: repo}, &tier)
+		parts, err := inv.previewRepoParts(ctx, hqc, app, repo, metas)
 		if _, covered := build.In(repo); err != nil && !covered {
 			// Another repository's parts, between its merge and its
 			// stand-up, point at nothing: they never hold this build.

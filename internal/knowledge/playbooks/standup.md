@@ -17,7 +17,7 @@ It reads the project's recipe from HQ, adopts every dev/stage pair, checks the r
 
 Then do what it leaves you: start each remaining dev half's dev server with `zerops_dev_server` (no dev command is recorded anywhere zcp reads — take it from the repository), and verify. When handing over a Draft, follow "Words for the person".
 
-If main needs services the project lacks, Mate asks the person in Mate and keeps the last preview until they agree. Leave those services to Mate unless the person asks you here to create them. Waiting for permission is not a failure.
+If main needs missing services, its preview keeps the previous version until the person allows them under **Needs you**. Leave creation and repair for main to Mate. You can still create services for your own Draft.
 
 ## 3. The second call
 
