@@ -139,8 +139,7 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 			}
 		}
 
-		kept, err := saves.Save(ctx)
-		if err != nil {
+		if err := saves.Save(ctx); err != nil {
 			return convertError(err), nil, nil
 		}
 		// Unmount SSHFS before delete so the service still exists for a clean
@@ -153,12 +152,14 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 		}
 
 		var proc *platform.Process
+		var err error
 		if checkCopies {
 			proc, err = ops.DeleteByID(ctx, client, serviceID)
 		} else {
 			proc, err = ops.Delete(ctx, client, projectID, input.ServiceHostname)
 		}
-		if err = saves.Sent(ctx, err); err != nil {
+		kept, err := saves.Sent(ctx, err)
+		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
 		var call *keptCall

@@ -50,9 +50,9 @@ func (s uploadSSH) ExecSSHStdio(ctx context.Context, _, command string, in io.Re
 	return 0, nil
 }
 
-// witness: internal/tools/delete.go | if err = saves.Sent(ctx, err); err != nil { → if err != nil {
-// witness: internal/tools/import.go | if err = saves.Sent(ctx, err); err != nil { → if err != nil {
-// witness: internal/tools/scale.go | if err = saves.Sent(ctx, err); err != nil { → if err != nil {
+// witness: internal/tools/delete.go | kept, err := saves.Sent(ctx, err) → kept := ""
+// witness: internal/tools/import.go | kept, err := saves.Sent(ctx, err) → kept := ""
+// witness: internal/tools/scale.go | kept, err := saves.Sent(ctx, err) → kept := ""
 func TestDestructiveCalls_LPKeepCalls_TheFilesStayWithATakenCall(t *testing.T) {
 	t.Parallel()
 	newServer := func() *mcp.Server {
@@ -109,12 +109,13 @@ func TestDestructiveCalls_LPKeepCalls_TheFilesStayWithATakenCall(t *testing.T) {
 			return srv, mock, deps.StateDir
 		}},
 	} {
-		for _, taken := range []bool{true, false} {
-			t.Run(route.tool+map[bool]string{true: " taken", false: " refused"}[taken], func(t *testing.T) {
+		for answer, code := range map[string]string{"taken": "", "too many calls": platform.ErrAPIRateLimited, "refused": platform.ErrAPIError} {
+			t.Run(route.tool+" "+answer, func(t *testing.T) {
 				t.Parallel()
 				srv, mock, stateDir := route.setup(t)
+				taken, stays := code == "", code != platform.ErrAPIRateLimited
 				if !taken {
-					mock.WithError(route.method, platform.NewPlatformError(platform.ErrAPIError, "the service has a running process", ""))
+					mock.WithError(route.method, platform.NewPlatformError(code, "no", ""))
 				}
 				args := maps.Clone(route.args)
 				res := callTool(t, srv, route.tool, args)
@@ -128,8 +129,8 @@ func TestDestructiveCalls_LPKeepCalls_TheFilesStayWithATakenCall(t *testing.T) {
 					t.Fatalf("taken %t: %s", taken, getTextContent(t, res))
 				}
 				kept, err := filepath.Glob(filepath.Join(stateDir, "kept", "save-*", "checkout", "upload"))
-				if err != nil || (len(kept) == 1) != taken {
-					t.Fatalf("taken %t left %v, %v", taken, kept, err)
+				if err != nil || (len(kept) == 1) != stays || stays && !strings.Contains(getTextContent(t, res), filepath.Dir(filepath.Dir(kept[0]))) {
+					t.Fatalf("left %v, %v and said %s", kept, err, getTextContent(t, res))
 				}
 				if _, err := os.Stat(filepath.Join(stateDir, "kept")); err != nil {
 					t.Fatalf("nothing was saved before the call: %v", err)
@@ -143,7 +144,7 @@ func TestDestructiveCalls_LPKeepCalls_TheFilesStayWithATakenCall(t *testing.T) {
 // write is the one that got no answer, nothing was replaced.
 //
 // witness: internal/ops/import.go | if p.BeforeSend != nil { → if false {
-// witness: internal/tools/import.go | plan.BeforeSend = func(ctx context.Context) (err error) { → _, _ = saves.Save(ctx); plan.BeforeSend = func(ctx context.Context) (err error) {
+// witness: internal/tools/import.go | plan.BeforeSend = saves.Save → _ = saves.Save(ctx)
 func TestImport_LPKeepImport_NothingIsSavedBeforeTheImportGoes(t *testing.T) {
 	t.Parallel()
 	for _, answered := range []bool{true, false} {

@@ -364,6 +364,10 @@ func TestReleaseLease_LRUnmatched_SaysSoNeverAnEmptySuccess(t *testing.T) {
 	if exit != 0 || len(answer.Released) != 0 || !strings.Contains(answer.None, alias+" was already returned") {
 		t.Fatalf("recovered return: %+v", answer)
 	}
+	saved := ops.LeaseChange{Leases: []ops.LeaseView{{Alias: alias, State: ops.LeaseStateReleased, Recovery: "Saved upload in kept."}}}
+	if answer, _ := releaseLeaseAnswer(saved, nil, ""); !strings.Contains(answer.None, "Saved upload in kept.") {
+		t.Errorf("a returned copy's saved files are not named: %q", answer.None)
+	}
 }
 
 const leaseReleaseHQRepo = "https://hq.example/git/org-1/app-1/appdev"

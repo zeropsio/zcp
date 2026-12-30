@@ -2066,7 +2066,7 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 		// copy that got lost meanwhile.
 		for _, m := range members {
 			if m.lost != "" || m.guard.lost != "" {
-				m.guard.kept.left()
+				m.guard.kept.is(copyGone)
 			}
 		}
 	}
@@ -2162,6 +2162,9 @@ func rereadMembers(ctx context.Context, d LeaseDeps, members []*releaseMember, b
 		m := members[i]
 		if m.lost != "" || m.guard.lost != "" || m.verdict.own == leaseUnverified || m.guard.keepErr != nil {
 			return
+		}
+		if before[i].stillHas(m.guard.keep) {
+			m.guard.kept.is(copyStands)
 		}
 		m.guard.keepErr = before[i].unchanged(ctx, d, m.guard.keep)
 		if settledHead != "" && !m.work.any() && m.err == nil && m.guard.lost == "" {

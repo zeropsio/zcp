@@ -274,9 +274,9 @@ func ReadDevWork(ctx context.Context, d LeaseDeps, host, root string) DevWork {
 }
 
 // CopySaves holds the copies of one delete, replacement or scale until
-// Save finishes the checks and parks the copies before submission. Save
-// answers where the files it kept are; Sent, with the submission's own error,
-// says whether they stay, and Close removes the saves of one never sent.
+// Save finishes the checks and parks the copies before submission. Sent takes
+// the submission's own error and says where the files are; Close ends the saves
+// of one never sent.
 type CopySaves struct {
 	deps    LeaseDeps
 	mu      sync.Mutex
@@ -313,88 +313,98 @@ func (s *CopySaves) add(c keptCopy, err error, rec *leaseRecord, work unsavedWor
 	s.marks = append(s.marks, discardMark([]copyRead{{work: work}}))
 }
 
-func (s *CopySaves) Save(ctx context.Context) (note string, err error) {
+func (s *CopySaves) Save(ctx context.Context) (err error) {
 	defer s.stopAll()
 	defer func() {
 		if err != nil {
+			for i := range s.saved {
+				err = withNote(err, s.saved[i].recovery())
+			}
 			s.settle(ctx)
 		}
 	}()
 	if s.err != nil {
-		return "", fmt.Errorf("check ignored files: %w", s.err)
+		return fmt.Errorf("check ignored files: %w", s.err)
 	}
 	if len(s.copies) == 0 {
-		return "", nil
+		return nil
 	}
 	for _, rec := range s.records {
 		if rec != nil && releaseTargetChanged(s.deps.StateDir, *rec) {
-			return "", changedTargetRefusal(rec.alias())
+			return changedTargetRefusal(rec.alias())
 		}
 	}
 	planCopies(s.copies)
 	saves, err := saveCopies(ctx, s.deps, s.copies)
 	if err != nil {
-		return "", fmt.Errorf("keep copies: %w", err)
+		saves.settle(ctx, s.deps)
+		return fmt.Errorf("keep copies: %w", err)
 	}
 	s.saved = saves
 	next := make([]keptCopy, len(s.copies))
-	for i, c := range s.copies {
-		if rec := s.records[i]; rec != nil && releaseTargetChanged(s.deps.StateDir, *rec) {
-			return "", changedTargetRefusal(c.host)
-		}
-		ssh := atRoot{SSHExecutor: s.deps.SSH, root: c.root}
-		out, err := ssh.ExecSSH(ctx, c.host, leaseUnsavedFilesCommand())
-		if err != nil {
-			return "", fmt.Errorf("cannot check ignored files again on %s", c.host)
-		}
-		w := parseUnsavedWork(string(out))
-		again := copyRead{work: w}
-		if discardMark([]copyRead{again}) != s.marks[i] {
-			return "", fmt.Errorf("Work changed on %s during the save. Stop the program that writes there, check the files and try again", c.host)
-		}
-		next[i] = keptCopy{host: c.host, root: c.root}
-		if err := next[i].inspect(ctx, s.deps, w); err != nil {
-			return "", fmt.Errorf("check saved files: %w", err)
+	var readErr error
+	for i := range s.copies {
+		if next[i], err = s.readAgain(ctx, i); err != nil && readErr == nil {
+			readErr = err
 		}
 	}
 	planCopies(next)
 	for i, c := range s.copies {
+		if c.stillHas(next[i]) {
+			saves[i].is(copyStands)
+		}
+	}
+	if readErr != nil {
+		return readErr
+	}
+	for i, c := range s.copies {
 		if err := c.unchanged(ctx, s.deps, next[i]); err != nil {
-			return "", fmt.Errorf("keep copy: %w", err)
+			return fmt.Errorf("keep copy: %w", err)
 		}
 	}
-	if err := saves.check(); err != nil {
-		return "", err
-	}
-	var notes []string
-	for _, kept := range saves {
-		if kept.note != "" {
-			notes = append(notes, kept.note)
-		}
-	}
-	return strings.Join(notes, " "), nil
+	return saves.check()
 }
 
-// Sent takes the submission's error, nil for an accepted one, and gives it back
-// with the folder of the saves that stay. A copy may be gone after any answer
-// but a plain no, so only that no removes them. An accepted call can still fail
-// in Zerops, so no older save makes room for it: the next return does that.
-func (s *CopySaves) Sent(ctx context.Context, err error) error {
-	stay := err == nil || !answeredNo(err)
+// readAgain reads copy i after its save, right before the submission.
+func (s *CopySaves) readAgain(ctx context.Context, i int) (keptCopy, error) {
+	c := s.copies[i]
+	if rec := s.records[i]; rec != nil && releaseTargetChanged(s.deps.StateDir, *rec) {
+		return keptCopy{}, changedTargetRefusal(c.host)
+	}
+	ssh := atRoot{SSHExecutor: s.deps.SSH, root: c.root}
+	out, err := ssh.ExecSSH(ctx, c.host, leaseUnsavedFilesCommand())
+	if err != nil {
+		return keptCopy{}, fmt.Errorf("cannot check ignored files again on %s", c.host)
+	}
+	w := parseUnsavedWork(string(out))
+	next := keptCopy{host: c.host, root: c.root}
+	if err := next.inspect(ctx, s.deps, w); err != nil {
+		return keptCopy{}, fmt.Errorf("check saved files: %w", err)
+	}
+	again := copyRead{work: w}
+	if discardMark([]copyRead{again}) != s.marks[i] {
+		return next, fmt.Errorf("Work changed on %s during the save. Stop the program that writes there, check the files and try again", c.host)
+	}
+	return next, nil
+}
+
+// Sent takes the submission's error, nil for an accepted one, and says where the
+// saved files are, in the error when there is one. An accepted call can still
+// fail in Zerops, so no older save makes room for it: the next return does that.
+func (s *CopySaves) Sent(ctx context.Context, err error) (string, error) {
+	var notes []string
 	for i := range s.saved {
-		s.saved[i].stays = stay
-		err = withNote(err, s.saved[i].recovery())
+		before := s.saved[i].sending()
+		if changedNothing(err) {
+			s.saved[i].is(before)
+		}
+		if note := s.saved[i].recovery(); note != "" {
+			notes = append(notes, note)
+		}
 	}
 	s.settle(ctx)
-	return err
-}
-
-// answeredNo reports a refusal by zcp or Zerops, too many calls and a
-// connection that never opened among them: a write whose answer was lost is
-// uncertain. A service that is gone took its copies with it.
-func answeredNo(err error) bool {
-	var pe *platform.PlatformError
-	return errors.As(err, &pe) && !errors.Is(err, context.Canceled) && !platform.IsUncertain(err) && !IsServiceGone(err)
+	note := strings.Join(notes, " ")
+	return note, withNote(err, note)
 }
 
 func (s *CopySaves) settle(ctx context.Context) {

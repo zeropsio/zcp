@@ -361,7 +361,7 @@ func TestCopySaves_LPLaterWork_NewWorkStopsDestruction(t *testing.T) {
 				t.Fatal(w.Text)
 			}
 			gf.answerGuard(map[string]string{"hqpool-3": extra + "\n"}, nil)
-			if _, err := saves.Save(t.Context()); err == nil || !strings.Contains(err.Error(), "changed") {
+			if err := saves.Save(t.Context()); err == nil || !strings.Contains(err.Error(), "changed") {
 				t.Fatalf("new work passed the confirmation: %v", err)
 			}
 		})
@@ -382,7 +382,7 @@ func TestCopySaves_LPInspectPark_TheCopyIsParkedBeforeSubmission(t *testing.T) {
 	if w := ReadCopies(t.Context(), saves.ReadWith(gf.deps), []string{"webpool-7"})[0]; w.Mark != "" {
 		t.Fatal(w.Text)
 	}
-	if _, err := saves.Save(t.Context()); err != nil {
+	if err := saves.Save(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(gf.web.powers, ","); got != "STOPPED c-webpool-7,ACTIVE c-webpool-7,STOPPED c-webpool-7" {
@@ -397,7 +397,8 @@ func TestLeaseRelease_LPKeepMoved_ARefusedSettlementSavesNothing(t *testing.T) {
 	gf.deps.Env = func(key string) (string, bool) { return testPoolToken, strings.HasSuffix(key, "_API_TOKEN") }
 	root := t.TempDir()
 	putIn(t, root, "upload", "photo")
-	gf.deps.SSH = &keptTestSSH{SSHDeployer: gf.ssh, root: root}
+	ssh := &keptTestSSH{SSHDeployer: gf.ssh, root: root}
+	gf.deps.SSH = ssh
 	gf.answerGuard(map[string]string{"hqpool-3": "!! upload\n"}, nil)
 	guard := gf.ssh.fn
 	gf.ssh.setHandler(func(host, command string) ([]byte, error) {
@@ -416,8 +417,8 @@ func TestLeaseRelease_LPKeepMoved_ARefusedSettlementSavesNothing(t *testing.T) {
 		}
 	}
 	folders, err := filepath.Glob(filepath.Join(gf.deps.StateDir, "kept", "save-*"))
-	if err != nil || len(folders) != 0 {
-		t.Fatalf("two attempts left %d saves: %v", len(folders), err)
+	if err != nil || len(folders) != 0 || ssh.writes.Load() != 0 {
+		t.Fatalf("two attempts made %d saves and left %d: %v", ssh.writes.Load(), len(folders), err)
 	}
 }
 
@@ -494,7 +495,7 @@ func TestLeaseRelease_LPKeepLimit_ConcurrentReturnsCountTheIncomingSave(t *testi
 		if err != nil {
 			t.Fatal(err)
 		}
-		saves[0].left()
+		saves[0].is(copyGone)
 		saves.settle(t.Context(), d)
 	}
 	save()
@@ -580,7 +581,7 @@ func TestLeaseRelease_LPKeepUnread_AnUnreadableFileIsAsked(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/copy_work.go | notes = append(notes, kept.note) → _ = kept.note
+// witness: internal/ops/copy_work.go | notes = append(notes, note) → _ = note
 func TestCopySaves_LPKeepSays_TheAnswerNamesTheFolder(t *testing.T) {
 	gf, _ := releaseExample(t, false)
 	gf.deps.MateEnabled = true
@@ -592,7 +593,10 @@ func TestCopySaves_LPKeepSays_TheAnswerNamesTheFolder(t *testing.T) {
 	var saves CopySaves
 	defer saves.Close()
 	ReadCopies(t.Context(), saves.ReadWith(gf.deps), []string{"hqpool-3"})
-	if kept, err := saves.Save(t.Context()); err != nil || !strings.Contains(kept, "checkout/upload") || !strings.Contains(kept, filepath.Join(gf.deps.StateDir, "kept")) {
+	if err := saves.Save(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if kept, err := saves.Sent(t.Context(), nil); err != nil || !strings.Contains(kept, "checkout/upload") || !strings.Contains(kept, filepath.Join(gf.deps.StateDir, "kept")) {
 		t.Fatalf("saved %q, %v", kept, err)
 	}
 }

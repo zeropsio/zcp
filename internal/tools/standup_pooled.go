@@ -956,7 +956,7 @@ func runningStandupLine(statusPath string) string {
 	if err != nil || st.Standup.State != mate.StandupRunning {
 		return line + " Call zerops_standup again once it has ended."
 	}
-	line += " It started at " + st.Standup.StartedAt
+	line += " It started at " + cmp.Or(st.Standup.CallStartedAt, st.Standup.StartedAt)
 	if v := st.Standup.Verdict; v != nil {
 		var rows []string
 		for _, r := range v.Rows {

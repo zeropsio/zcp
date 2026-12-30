@@ -75,6 +75,8 @@ func TestWhere_WGStandup_ReadsOnlyALivePooledStandup(t *testing.T) {
 	classic.Verdict = nil
 	awaiting := running
 	awaiting.Phase = mate.PhaseStage
+	resumed := running
+	resumed.CallStartedAt = "2026-12-20T00:20:00Z"
 	gone := running
 	gone.Process = &mate.StandupProcess{PID: os.Getpid(), Start: "not this process"}
 	done := running
@@ -95,6 +97,7 @@ func TestWhere_WGStandup_ReadsOnlyALivePooledStandup(t *testing.T) {
 		want string
 	}{
 		{"running", running, mateOn, "2026-12-19T23:58:01Z"},
+		{"a later call goes on with it", resumed, mateOn, "2026-12-20T00:20:00Z"},
 		{"outside a Mate", running, runtime.Info{}, ""},
 		{"no pooled verdict", classic, mateOn, ""},
 		{"waiting for the stage call", awaiting, mateOn, ""},
@@ -145,12 +148,17 @@ func TestAcquire_LAStandupWait_WaitsForTheRunningStandup(t *testing.T) {
 		}
 	})
 	synctest.Test(t, func(t *testing.T) {
-		path := writeStandupStatus(t, runningPooledStandup())
+		resumed := runningPooledStandup()
+		resumed.CallStartedAt = "2026-12-20T00:20:00Z"
+		path := writeStandupStatus(t, resumed)
+		if line := runningStandupLine(path); !strings.Contains(line, "started at 2026-12-20T00:20:00Z") {
+			t.Errorf("a second run is told %q", line)
+		}
 		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 		defer cancel()
 		err := awaitPooledStandup(ctx, path, 10*time.Minute, 2*time.Second)
-		if err == nil || !strings.Contains(err.Error(), "2026-12-19T23:58:01Z") {
-			t.Fatalf("at the bound = %v, want a refusal naming the stand-up's start", err)
+		if err == nil || !strings.Contains(err.Error(), "2026-12-20T00:20:00Z") {
+			t.Fatalf("at the bound = %v, want a refusal naming the running call's start", err)
 		}
 	})
 }

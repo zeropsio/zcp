@@ -1568,12 +1568,15 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, disca
 		// conversation sharing the lease): it reads it again right before
 		// the reset (DP-4).
 		saves, saveErr := saveCopies(ctx, d, []keptCopy{guard.keep})
+		defer saves.settle(ctx, d)
 		if saveErr != nil {
 			return LeaseChange{}, nil, reparkAfterRefusal(ctx, d, rec, wake, handBackOverlay(ctx, d, rec, siblings, rewired, saveErr))
 		}
-		defer saves.settle(ctx, d)
 		guard.kept = &saves[0]
 		again, held, err := guardRelease(ctx, d, rec, discard)
+		if again.lost == "" && guard.keep.stillHas(again.keep) {
+			guard.kept.is(copyStands)
+		}
 		if err == nil && again.lost == "" {
 			err = guard.keep.unchanged(ctx, d, again.keep)
 			if err == nil {
@@ -1581,6 +1584,7 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, disca
 			}
 		}
 		if err != nil {
+			err = withNote(err, guard.kept.recovery())
 			return LeaseChange{}, held, reparkAfterRefusal(ctx, d, rec, wake, handBackOverlay(ctx, d, rec, siblings, rewired, err))
 		}
 		guard.lost, guard.note = again.lost, joinNotes(guard.note, again.note)
@@ -1640,7 +1644,7 @@ func releaseGuarded(ctx context.Context, d LeaseDeps, rec leaseRecord, guard lea
 	var err error
 	d.kept = guard.kept
 	if guard.lost != "" {
-		guard.kept.left()
+		guard.kept.is(copyGone)
 		view, err = dropLostLease(ctx, d, rec, guard.lost)
 	} else {
 		view, err = releaseAndDetach(ctx, d, rec, rec.alias())
@@ -1649,7 +1653,7 @@ func releaseGuarded(ctx context.Context, d LeaseDeps, rec leaseRecord, guard lea
 	// only the record could not be dropped.
 	var stays *recordStaysError
 	if err == nil || errors.As(err, &stays) {
-		guard.kept.left()
+		guard.kept.is(copyGone)
 	}
 	if err != nil {
 		return LeaseView{}, err
@@ -1729,6 +1733,7 @@ func releaseOnOrchestrator(ctx context.Context, d LeaseDeps, rp *resolvedPool, r
 	case v.own.lost():
 		return dropGoneRecord(d.StateDir, rec, v.why)
 	case v.own == leaseUnverified:
+		d.kept.is(copyUnknown)
 		return LeaseView{}, unverifiedLeaseRefusal(alias, "released", v)
 	}
 	result, err := returnHeld(ctx, d, rp, rec, func() error {

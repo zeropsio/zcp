@@ -241,7 +241,7 @@ func releaseLeaseAnswer(change ops.LeaseChange, err error, branch string) (Lease
 		}
 		outcome := v.ReleaseOutcome()
 		if outcome == ops.LeaseOutcomeReturned {
-			answer.None = joinNext(answer.None, v.Alias+" was already returned.")
+			answer.None = joinNext(answer.None, strings.TrimSpace(v.Alias+" was already returned. "+v.Recovery))
 			continue
 		}
 		answer.Released = append(answer.Released, LeaseReleasedEntry{Lease: v.Alias, Outcome: outcome, Recovery: v.Recovery})

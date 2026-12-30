@@ -285,16 +285,11 @@ func KeptSaves(stateDir string, now time.Time, shown int) string {
 	return "Files git ignores, saved from copies before their return: " + strings.Join(notes, "; ") + ". They may belong to another change: copy only those of your own work, without overwriting existing files."
 }
 
-// savedCopy is one copy's save on trial. It stays once its copy may be gone:
-// the return was sent and not refused. Until then the originals are still in
-// the copy, and settle removes the save. Only a copy that is known to be gone
-// lets older saves make room: they may be the only copies of somebody's files.
+// savedCopy is one copy's save and what is known of the copy since.
 type savedCopy struct {
 	folder, note string
 	files        []keptFile
-	stays        bool
-	unanswered   bool
-	gone         bool
+	fate         copyFate
 }
 
 type savedCopies []savedCopy
@@ -331,42 +326,7 @@ func roomFor(d LeaseDeps, dir string, copies []keptCopy) error {
 	return nil
 }
 
-func (s *savedCopy) stay() {
-	if s != nil {
-		s.stays = true
-	}
-}
-
-// lostAnswer is a return whose answer never came: it may still be done.
-func (s *savedCopy) lostAnswer() {
-	if s != nil {
-		s.stays, s.unanswered = true, true
-	}
-}
-
-// refused is a return the orchestrator turned down: the copy keeps its files.
-func (s *savedCopy) refused() {
-	if s != nil && !s.unanswered {
-		s.stays = false
-	}
-}
-
-// left is a copy known to be gone: released, or no longer this Mate's.
-func (s *savedCopy) left() {
-	if s != nil {
-		s.stays, s.gone = true, true
-	}
-}
-
-func (s *savedCopy) recovery() string {
-	if s == nil || !s.stays {
-		return ""
-	}
-	return s.note
-}
-
-// settle ends a call's saves once its return is decided, on every route: those
-// that do not stay go, and only for a copy that is gone do older saves make room.
+// settle ends a call's saves by what is known of their copies, on every route.
 // The return is over by then, so what cannot be removed waits for a later one.
 func (s savedCopies) settle(ctx context.Context, d LeaseDeps) {
 	if !slices.ContainsFunc(s, func(c savedCopy) bool { return c.folder != "" }) {
@@ -383,11 +343,11 @@ func (s savedCopies) settle(ctx context.Context, d LeaseDeps) {
 	for _, c := range s {
 		switch {
 		case c.folder == "":
-		case c.stays:
-			own[filepath.Base(c.folder)] = true
-			gone = gone || c.gone
-		default:
+		case c.fate == copyStands:
 			_ = dropSave(dir, filepath.Base(c.folder))
+		default:
+			own[filepath.Base(c.folder)] = true
+			gone = gone || c.fate == copyGone
 		}
 	}
 	if gone {
@@ -408,8 +368,8 @@ func (s savedCopies) check() error {
 }
 
 // saveCopies saves the copies' files beside every older save. The caller defers
-// settle on what it returns; after an error nothing of this call is left. Only
-// saves past their time go first: nobody is told of them any more.
+// settle on what it returns, also with an error. Only saves past their time go
+// first: nobody is told of them any more.
 func saveCopies(ctx context.Context, d LeaseDeps, copies []keptCopy) (savedCopies, error) {
 	saves := make(savedCopies, len(copies))
 	have := false
@@ -441,12 +401,16 @@ func saveCopies(ctx context.Context, d LeaseDeps, copies []keptCopy) (savedCopie
 
 		folder, at, err := c.save(ctx, d, dir)
 		if err != nil {
-			for _, done := range saves[:i] {
-				if done.folder != "" {
-					err = errors.Join(err, dropSave(dir, filepath.Base(done.folder)))
+			err = fmt.Errorf("keep ignored files on %s: %w", c.host, err)
+			for j := range saves[:i] {
+				again := copies[j]
+				again.files = slices.Clone(again.files)
+				if again.hash(ctx, d) == nil {
+					saves[j].is(copyStands)
 				}
+				err = withNote(err, saves[j].recovery())
 			}
-			return nil, fmt.Errorf("keep ignored files on %s: %w", c.host, err)
+			return saves, err
 		}
 		var names []string
 		for _, f := range c.files[:min(len(c.files), remaining)] {

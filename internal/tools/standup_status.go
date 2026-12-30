@@ -120,7 +120,7 @@ func awaitPooledStandup(ctx context.Context, path string, bound, tick time.Durat
 		}
 		if !time.Now().Before(deadline) {
 			return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-				fmt.Sprintf("The Mate's stand-up, running since %s, has not ended after %s: the app's dev pools are not ready yet", status.Standup.StartedAt, bound),
+				fmt.Sprintf("The Mate's stand-up, running since %s, has not ended after %s: the app's dev pools are not ready yet", cmp.Or(status.Standup.CallStartedAt, status.Standup.StartedAt), bound),
 				"Its run card shows what it builds; call again once it has ended")
 		}
 		select {

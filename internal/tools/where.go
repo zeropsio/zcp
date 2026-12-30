@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -641,7 +642,7 @@ func whereStandupSince(rt runtime.Info, statusPath string) string {
 	if !rt.MateEnabled || err != nil || !pooledStandupRunning(status.Standup) {
 		return ""
 	}
-	return status.Standup.StartedAt
+	return cmp.Or(status.Standup.CallStartedAt, status.Standup.StartedAt)
 }
 
 // stageVersionRead is the name of the version the stage host runs, from the

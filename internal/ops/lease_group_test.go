@@ -90,10 +90,12 @@ type poolOrch struct {
 	acquireErr error
 	releases   []fakeRelease
 	releaseErr error
-	deletes    []string // container ids deleted (DELETE /container/{id})
-	powers     []string // "<status> <container id>" per holder's stop or start
-	gate       chan struct{}
-	entered    chan struct{} // receives once per acquire that reached the orchestrator
+	// afterRelease runs inside a release, before its answer.
+	afterRelease func()
+	deletes      []string // container ids deleted (DELETE /container/{id})
+	powers       []string // "<status> <container id>" per holder's stop or start
+	gate         chan struct{}
+	entered      chan struct{} // receives once per acquire that reached the orchestrator
 
 	// stamps counts the lockSince values handed out (stamp).
 	stamps int
@@ -258,6 +260,9 @@ func (o *poolOrch) Release(_ context.Context, id, lease string, reset bool) (pla
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.releases = append(o.releases, fakeRelease{id, lease, reset})
+	if o.afterRelease != nil {
+		o.afterRelease()
+	}
 	if o.releaseErr != nil {
 		return platform.SwarmContainer{}, o.releaseErr
 	}
