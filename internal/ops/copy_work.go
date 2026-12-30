@@ -274,7 +274,8 @@ func ReadDevWork(ctx context.Context, d LeaseDeps, host, root string) DevWork {
 }
 
 // CopySaves holds the copies of one delete, replacement or scale until
-// Save finishes the checks and parks the copies before submission.
+// Save finishes the checks and parks the copies before submission. Save
+// answers where the files it kept are.
 type CopySaves struct {
 	deps    LeaseDeps
 	mu      sync.Mutex
@@ -310,51 +311,60 @@ func (s *CopySaves) add(c keptCopy, err error, rec *leaseRecord, work unsavedWor
 	s.marks = append(s.marks, discardMark([]copyRead{{work: work}}))
 }
 
-func (s *CopySaves) Save(ctx context.Context) error {
+func (s *CopySaves) Save(ctx context.Context) (string, error) {
 	defer s.Close()
 	if s.err != nil {
-		return fmt.Errorf("check ignored files: %w", s.err)
+		return "", fmt.Errorf("check ignored files: %w", s.err)
 	}
 	if len(s.copies) == 0 {
-		return nil
+		return "", nil
 	}
 	for _, rec := range s.records {
 		if rec != nil && releaseTargetChanged(s.deps.StateDir, *rec) {
-			return changedTargetRefusal(rec.alias())
+			return "", changedTargetRefusal(rec.alias())
 		}
 	}
 	planCopies(s.copies)
 	saves, err := saveCopies(ctx, s.deps, s.copies)
 	if err != nil {
-		return fmt.Errorf("keep copies: %w", err)
+		return "", fmt.Errorf("keep copies: %w", err)
 	}
 	next := make([]keptCopy, len(s.copies))
 	for i, c := range s.copies {
 		if rec := s.records[i]; rec != nil && releaseTargetChanged(s.deps.StateDir, *rec) {
-			return changedTargetRefusal(c.host)
+			return "", changedTargetRefusal(c.host)
 		}
 		ssh := atRoot{SSHExecutor: s.deps.SSH, root: c.root}
 		out, err := ssh.ExecSSH(ctx, c.host, leaseUnsavedFilesCommand())
 		if err != nil {
-			return fmt.Errorf("cannot check ignored files again on %s", c.host)
+			return "", fmt.Errorf("cannot check ignored files again on %s", c.host)
 		}
 		w := parseUnsavedWork(string(out))
 		again := copyRead{work: w}
 		if discardMark([]copyRead{again}) != s.marks[i] {
-			return fmt.Errorf("Work changed on %s during the save. Check the files and try again", c.host)
+			return "", fmt.Errorf("Work changed on %s during the save. Stop the program that writes there, check the files and try again", c.host)
 		}
 		next[i] = keptCopy{host: c.host, root: c.root}
 		if err := next[i].inspect(ctx, s.deps, w); err != nil {
-			return fmt.Errorf("check saved files: %w", err)
+			return "", fmt.Errorf("check saved files: %w", err)
 		}
 	}
 	planCopies(next)
 	for i, c := range s.copies {
 		if err := c.unchanged(ctx, s.deps, next[i]); err != nil {
-			return fmt.Errorf("keep copy: %w", err)
+			return "", fmt.Errorf("keep copy: %w", err)
 		}
 	}
-	return saves.check()
+	if err := saves.check(); err != nil {
+		return "", err
+	}
+	var notes []string
+	for _, kept := range saves {
+		if kept.note != "" {
+			notes = append(notes, kept.note)
+		}
+	}
+	return strings.Join(notes, " "), nil
 }
 
 func (s *CopySaves) Close() {

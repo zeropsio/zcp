@@ -101,6 +101,10 @@ type standupDeps struct {
 	// it is failed as unreachable, naming it.
 	runBound         time.Duration
 	retryFailedStage bool
+	// called is when the agent's call began; "" is the run's own begin.
+	called string
+	// failedBefore are the services whose part had failed before this run.
+	failedBefore map[string]bool
 	// warm tops a pool up to its warm target once it can serve
 	// (ops.LeaseWarmPool); nil tops up none.
 	warm func(ctx context.Context, pool string)
@@ -200,6 +204,7 @@ func (d standupDeps) run(ctx context.Context, progress *standupProgress) *mcp.Ca
 		return textResult(runningStandupLine(d.statusPath))
 	}
 	defer release()
+	d.called = d.status.stamp() // before HQ answers: the section pairs with the call by it
 	hqc, src, stop := d.openTier(ctx, progress)
 	if stop != nil && stop.nothing {
 		return stop.result()
@@ -223,7 +228,7 @@ func (d standupDeps) runHeld(ctx context.Context, src standupSource, progress *s
 	d.tracking = newStandupTracking(d.batch, d.session, progress.st())
 	left := d.failuresOutside(ctx, src)
 	d.outside = left.Verdict
-	progress.st().begin(left)
+	progress.st().begin(left, d.called)
 	result, standUp := stand(ctx, d)
 	switch {
 	case result.IsError:

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -33,6 +34,9 @@ const (
 	leaseActionPark    = "park"
 	leaseActionUnpark  = "unpark"
 )
+
+// leaseSavesShown is how many returned copies' saved files a status lists.
+const leaseSavesShown = 10
 
 // LeaseInput is the input type for zerops_lease.
 type LeaseInput struct {
@@ -719,8 +723,12 @@ func registerLease(srv *mcp.Server, deps ops.LeaseDeps, httpClient ops.HTTPDoer,
 			if views == nil {
 				views = []ops.LeaseView{}
 			}
+			kept := ""
+			if rt.MateEnabled {
+				kept = ops.KeptSaves(stateDir, time.Now(), leaseSavesShown)
+			}
 			return jsonResult(leaseToolResult{
-				Action: input.Action, Leases: views, UnreadPools: status.Unread, Warm: status.Warm, PoolNotices: ops.LeasePoolPreviewNotices(ctx, deps, input.Pool), NextActions: joinNext(takenLeaseWords(stateDir, nil), leaseStatusNext(views, rt.MateEnabled), leaseGroupChanges(stateDir, views, leaseHQState(rt))), Envelope: envelope(ctx, views...),
+				Action: input.Action, Leases: views, UnreadPools: status.Unread, Warm: status.Warm, PoolNotices: ops.LeasePoolPreviewNotices(ctx, deps, input.Pool), NextActions: joinNext(takenLeaseWords(stateDir, nil), leaseStatusNext(views, rt.MateEnabled), leaseGroupChanges(stateDir, views, leaseHQState(rt)), kept), Envelope: envelope(ctx, views...),
 			}), nil, nil
 		case leaseActionRelease:
 			// The change on each released branch, as lease status names it

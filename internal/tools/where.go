@@ -270,6 +270,11 @@ func (g *whereGatherer) render() string {
 	if notices := slices.Concat(g.repairFailed, openAskNotices(g.openAsks), g.notices()); len(notices) > 0 {
 		answer = strings.TrimRight(answer, "\n") + "\n" + strings.Join(notices, "\n")
 	}
+	if g.rt.MateEnabled {
+		if kept := ops.KeptSaves(g.deps.StateDir, g.now, 1); kept != "" {
+			answer = strings.TrimRight(answer, "\n") + "\n" + kept + "\n"
+		}
+	}
 	if standing := withAsks(g.standing, askedWords(g.deps.StateDir, g.mate(), g.changes, facts, answer)); standing != "" {
 		answer = strings.TrimRight(answer, "\n") + "\n\n" + standing + "\n"
 	}

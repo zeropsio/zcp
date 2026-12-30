@@ -117,6 +117,7 @@ func RegisterScale(srv *mcp.Server, client platform.Client, projectID string, rt
 		var saves ops.CopySaves
 		defer saves.Close()
 		var refused *DiagnosedDestruction
+		var kept string
 		guard := ops.WithPoolShrinkGuard(poolDeps, func(plan ops.PoolShrink) error {
 			deps := poolDeps
 			if cfg.copies != nil {
@@ -127,7 +128,9 @@ func RegisterScale(srv *mcp.Server, client platform.Client, projectID string, rt
 				refused = &expected
 				return err
 			}
-			return saves.Save(ctx)
+			var err error
+			kept, err = saves.Save(ctx)
+			return err
 		})
 		result, err := ops.Scale(ctx, client, projectID, input.ServiceHostname, ops.ScaleParams{
 			CPUMode:           input.CPUMode,
@@ -177,6 +180,7 @@ func RegisterScale(srv *mcp.Server, client platform.Client, projectID string, rt
 				resp.GroupRecipe = steer(ctx, input.ServiceHostname)
 			}
 		}
+		result.NextActions = joinSentences(result.NextActions, kept)
 		return processResult(resp, result.Process), nil, nil
 	})
 }

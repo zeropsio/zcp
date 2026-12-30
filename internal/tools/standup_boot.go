@@ -94,6 +94,7 @@ func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProg
 	}()
 	before, _ := mate.ReadStatus(d.statusPath)
 	st := before.Standup
+	d.failedBefore = failedHosts(st)
 	named := len(st.Services) != 0 || st.Verdict != nil && len(st.Verdict.Rows) != 0
 	hqc, src, stop := d.openTier(readCtx, progress)
 	if stop != nil {
@@ -134,7 +135,7 @@ func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProg
 		progress.say("did not run: every pooled service has a build")
 		return nil
 	}
-	progress.st().begin(resume)
+	progress.st().begin(resume, "")
 	var rows *standupVerdictRows
 	if len(src.gate.allowed) == 0 {
 		rows = d.startPooledRows(readCtx, src, resume.Verdict)
@@ -196,10 +197,26 @@ func (d standupDeps) afterRunning(ctx context.Context, progress *standupProgress
 	}
 }
 
+// failedHosts are the services whose part st says failed.
+func failedHosts(st mate.StandupStatus) map[string]bool {
+	hosts := map[string]bool{}
+	for _, service := range st.Services {
+		hosts[service.Hostname] = service.State == mate.StepFailed
+	}
+	if st.Verdict != nil {
+		for _, row := range st.Verdict.Rows {
+			hosts[row.Hostname] = hosts[row.Hostname] || row.State == mate.RowFailed
+		}
+	}
+	return hosts
+}
+
 // failuresOutside are the section's failures that a run of src's tier does not judge.
-func (d standupDeps) failuresOutside(ctx context.Context, src standupSource) mate.StandupStatus {
+// It notes in d which services had failed before the run.
+func (d *standupDeps) failuresOutside(ctx context.Context, src standupSource) mate.StandupStatus {
 	before, _ := mate.ReadStatus(d.statusPath)
 	st := before.Standup
+	d.failedBefore = failedHosts(st)
 	self := mate.StandupProcess{PID: os.Getpid(), Start: workflow.CurrentProcessStartTime()}
 	if st.State != mate.StandupFailed && !carried(st, self) {
 		return mate.StandupStatus{}

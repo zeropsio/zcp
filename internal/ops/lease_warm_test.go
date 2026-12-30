@@ -1068,6 +1068,8 @@ func TestHandBackOutcome_WarmKeptOrRemoved(t *testing.T) {
 	}{
 		{"kept", LeaseView{State: LeaseStateReleased, keptWarm: true}, "kept as the pool's warm container", []string{"the container and the lease were removed", "stays reserved"}},
 		{"removed", LeaseView{State: LeaseStateReleased, containerRemoved: true}, "removed", []string{"kept", "stays reserved", "could not be reset"}},
+		{"reset confirmed", LeaseView{State: LeaseStateReleased, resetConfirmed: true}, "released with a reset", nil},
+		{"reset not confirmed", LeaseView{State: LeaseStateReleased}, "the container was released, and", []string{"reset"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

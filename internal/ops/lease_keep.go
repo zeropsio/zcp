@@ -44,7 +44,10 @@ func keptScope(repo, branch string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.ToLower(topology.CanonicalRepoURL(repo))+"\x00"+branch)))
 }
 
-const recoveryNames = 10
+const (
+	recoveryNames = 10
+	keptNames     = 3 // of one save, where several are listed
+)
 
 func recoveryNote(names []string, count int, folder string, until time.Time) string {
 	what := strings.Join(names, ", ")
@@ -205,6 +208,64 @@ func keptOnAcquire(d LeaseDeps, repo, branch string) string {
 		notes = append(notes, fmt.Sprintf("%s Remaining time at most %s.", recoveryNote(s.files, s.count, filepath.Join(dir, s.name), until), until.Sub(now).Round(time.Second)))
 	}
 	return strings.Join(notes, " ")
+}
+
+// KeptSaves says what files of returned copies are still saved, newest first:
+// up to shown saves by folder and the rest by count, "" where there are none.
+// An automatic return tells nobody else where it put them.
+func KeptSaves(stateDir string, now time.Time, shown int) string {
+	dir := filepath.Join(stateDir, "kept")
+	entries, err := os.ReadDir(dir)
+	if stateDir == "" || errors.Is(err, fs.ErrNotExist) {
+		return ""
+	}
+	if err != nil {
+		return "Could not read the files saved from returned copies in " + dir + "."
+	}
+	var saves []completedSave
+	for _, entry := range entries {
+		parts := strings.Split(entry.Name(), "-")
+		if !entry.IsDir() || len(parts) != 5 || parts[0] != "save" {
+			continue
+		}
+		stamp, err := strconv.ParseInt(parts[1], 10, 64)
+		if s := (completedSave{name: entry.Name(), at: time.Unix(0, stamp)}); err == nil && now.Before(s.at.Add(keptLifetime)) {
+			saves = append(saves, s)
+		}
+	}
+	if len(saves) == 0 {
+		return ""
+	}
+	slices.SortStableFunc(saves, func(a, b completedSave) int { return b.at.Compare(a.at) })
+	var notes []string
+	for _, s := range saves[:min(shown, len(saves))] {
+		folder := filepath.Join(dir, s.name)
+		// A writer may remove the oldest save while it is listed.
+		_ = fs.WalkDir(os.DirFS(folder), ".", func(path string, e fs.DirEntry, err error) error {
+			if err != nil || e.IsDir() {
+				return err
+			}
+			if s.count++; s.count <= keptNames {
+				s.files = append(s.files, path)
+			}
+			return nil
+		})
+		if s.count == 0 {
+			continue
+		}
+		what := strings.Join(s.files, ", ")
+		if more := s.count - len(s.files); more > 0 {
+			what += fmt.Sprintf(" and %d more", more)
+		}
+		notes = append(notes, fmt.Sprintf("%s (%s) until %s at the latest", folder, what, s.at.Add(keptLifetime).UTC().Format(time.RFC3339)))
+	}
+	if more := len(saves) - shown; more > 0 {
+		notes = append(notes, fmt.Sprintf("%d older in %s", more, dir))
+	}
+	if len(notes) == 0 {
+		return ""
+	}
+	return "Files git ignores, saved from copies that were returned: " + strings.Join(notes, "; ") + ". Copy the files you need without overwriting existing files."
 }
 
 type savedCopy struct {

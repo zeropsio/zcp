@@ -332,7 +332,10 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 	var repos []hq.MateRepo
 	var repoErr error
 	if slices.ContainsFunc(mine, func(s pooledService) bool { return s.kind == mate.RowStage }) {
-		repos, repoErr = hqc.ReadMate(hq.MatePartRepos).Repos()
+		repoErr = d.askHQ(ctx, progress, "the Mate's state", func(context.Context) (err error) {
+			repos, err = hqc.ReadMate(hq.MatePartRepos).Repos()
+			return err
+		})
 		if i := slices.IndexFunc(repos, func(repo hq.MateRepo) bool { return repo.Name == sp.pair.RepoName }); i >= 0 {
 			stageRepo = &repos[i]
 		}
@@ -348,6 +351,8 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 		if s.kind == mate.RowStage {
 			found, failed, err := d.stageDeployFailed(ctx, svc, stageRepo)
 			switch {
+			case (repoErr != nil || err != nil) && svc.HasDeployedCode() && !d.failedBefore[s.host]:
+				// A missed read is no failed deploy: the running code stands.
 			case repoErr != nil || err != nil:
 				err = cmp.Or(repoErr, err)
 				rows.set(s.host, func(in *ops.StandupRowInput) {

@@ -358,7 +358,7 @@ func TestCopySaves_LPLaterWork_NewWorkStopsDestruction(t *testing.T) {
 				t.Fatal(w.Text)
 			}
 			gf.answerGuard(map[string]string{"hqpool-3": extra + "\n"}, nil)
-			if err := saves.Save(t.Context()); err == nil || !strings.Contains(err.Error(), "changed") {
+			if _, err := saves.Save(t.Context()); err == nil || !strings.Contains(err.Error(), "changed") {
 				t.Fatalf("new work passed the confirmation: %v", err)
 			}
 		})
@@ -379,7 +379,7 @@ func TestCopySaves_LPInspectPark_TheCopyIsParkedBeforeSubmission(t *testing.T) {
 	if w := ReadCopies(t.Context(), saves.ReadWith(gf.deps), []string{"webpool-7"})[0]; w.Mark != "" {
 		t.Fatal(w.Text)
 	}
-	if err := saves.Save(t.Context()); err != nil {
+	if _, err := saves.Save(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(gf.web.powers, ","); got != "STOPPED c-webpool-7,ACTIVE c-webpool-7,STOPPED c-webpool-7" {
@@ -542,5 +542,80 @@ func TestLeaseRelease_LPKeepLimit_ConcurrentReturnsCountTheIncomingSave(t *testi
 	now = now.Add(keptLifetime - time.Hour)
 	if got := keptOnAcquire(d, testRepo, "next"); strings.Count(got, "checkout/upload") != 1 {
 		t.Errorf("wrong expiry: %s", got)
+	}
+}
+
+// witness: internal/ops/lease_keep_read.go | size > keptFileLimit || unread[name] → size > keptFileLimit
+func TestLeaseRelease_LPKeepUnread_AnUnreadableFileIsAsked(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	gf, release := releaseExample(t, false)
+	gf.deps.MateEnabled = true
+	gf.deps.Env = func(key string) (string, bool) { return testPoolToken, strings.HasSuffix(key, "_API_TOKEN") }
+	root := t.TempDir()
+	putIn(t, root, "upload", "photo")
+	putIn(t, root, "locked", "private")
+	if err := os.Chmod(filepath.Join(root, "locked"), 0); err != nil {
+		t.Fatal(err)
+	}
+	gf.deps.SSH = &keptTestSSH{SSHDeployer: gf.ssh, root: root}
+	gf.answerGuard(map[string]string{"hqpool-3": "!! upload\n!! locked\n"}, nil)
+	err := release(LeaseDiscard{})
+	mark := refusedMark(err)
+	if mark == "" || !strings.Contains(err.Error(), "locked") {
+		t.Fatalf("want the unreadable file named with a mark, got %v", err)
+	}
+	if err := release(LeaseDiscard{Asked: true, Named: mark}); err != nil {
+		t.Fatalf("confirmed discard: %v", err)
+	}
+	if note := keptOnAcquire(gf.deps, testRepo, "feat"); !strings.Contains(note, "checkout/upload") || strings.Contains(note, "locked") {
+		t.Fatalf("wrong recovery: %s", note)
+	}
+}
+
+// witness: internal/ops/copy_work.go | notes = append(notes, kept.note) → _ = kept.note
+func TestCopySaves_LPKeepSays_TheAnswerNamesTheFolder(t *testing.T) {
+	gf, _ := releaseExample(t, false)
+	gf.deps.MateEnabled = true
+	gf.deps.Env = func(key string) (string, bool) { return testPoolToken, strings.HasSuffix(key, "_API_TOKEN") }
+	root := t.TempDir()
+	putIn(t, root, "upload", "photo")
+	gf.deps.SSH = &keptTestSSH{SSHDeployer: gf.ssh, root: root}
+	gf.answerGuard(map[string]string{"hqpool-3": "!! upload\n"}, nil)
+	var saves CopySaves
+	defer saves.Close()
+	ReadCopies(t.Context(), saves.ReadWith(gf.deps), []string{"hqpool-3"})
+	if kept, err := saves.Save(t.Context()); err != nil || !strings.Contains(kept, "checkout/upload") || !strings.Contains(kept, filepath.Join(gf.deps.StateDir, "kept")) {
+		t.Fatalf("saved %q, %v", kept, err)
+	}
+}
+
+// witness: internal/ops/lease_keep.go | err == nil && now.Before(s.at.Add(keptLifetime)) → err == nil
+// witness: internal/ops/lease_keep.go | return b.at.Compare(a.at) → return a.at.Compare(b.at)
+func TestKeptSaves_LPKeepListed_EveryBranchNewestFirst(t *testing.T) {
+	t.Parallel()
+	state, now := t.TempDir(), time.Unix(1800000000, 0)
+	save := func(age time.Duration, branch string, files ...string) {
+		for _, name := range files {
+			putIn(t, state, fmt.Sprintf("kept/save-%d-%s-first-1/checkout/%s", now.Add(-age).UnixNano(), keptScope(testRepo, branch), name), "x")
+		}
+	}
+	if got := KeptSaves(state, now, 1); got != "" {
+		t.Fatalf("no save reads %q", got)
+	}
+	save(keptLifetime+time.Hour, "gone", "expired")
+	putIn(t, state, "kept/.partial-x/upload", "x")
+	if got := KeptSaves(state, now, 1); got != "" {
+		t.Fatalf("an expired save reads %q", got)
+	}
+	save(2*time.Hour, "feat", "older")
+	save(time.Hour, "next", "a", "b", "c", "d")
+	one, all := KeptSaves(state, now, 1), KeptSaves(state, now, 10)
+	if !strings.Contains(one, "checkout/a, ") || !strings.Contains(one, "and 1 more") || strings.Contains(one, "checkout/older") || !strings.Contains(one, "1 older in ") {
+		t.Errorf("one = %s", one)
+	}
+	if !strings.Contains(all, "checkout/older") || strings.Index(all, "checkout/a") > strings.Index(all, "checkout/older") || strings.Contains(all, "expired") {
+		t.Errorf("all = %s", all)
 	}
 }

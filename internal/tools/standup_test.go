@@ -1801,7 +1801,7 @@ func TestStandupStatus_CarriedByItsProcess(t *testing.T) {
 			status := newStandupStatus(path)
 			call := time.Date(2026, 1, 1, 0, 30, 0, 0, time.UTC)
 			status.now = func() time.Time { return call }
-			status.begin(mate.StandupStatus{})
+			status.begin(mate.StandupStatus{}, "")
 			st, err := mate.ReadStatus(path)
 			if err != nil {
 				t.Fatal(err)

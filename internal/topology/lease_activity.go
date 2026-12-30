@@ -14,6 +14,10 @@ const IgnoredMark = "!! "
 // keeps a copy and that a program makes again.
 const IgnoredWaysOut = "if generated, delete it, or name its path under build.cache in zerops.yaml, where every later copy then goes by itself"
 
+// KeptBounds is what a Mate's release saves of a copy's ignored files, so that
+// the words for a copy they keep do not ask to save the small ones by hand.
+const KeptBounds = "In a Mate a release saves ignored files of up to 20 MB each and 200 MB in all for up to fourteen days"
+
 // KeptDir is the folder on zcp's own container for what an agent takes out of
 // a copy. It stands beside the copies' mounts, so it outlives them and a
 // restart, not a redeploy of zcp; no service's hostname holds a hyphen, so

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -59,15 +60,21 @@ func (s *standupStatus) update(change func(*mate.StandupStatus)) {
 	}
 }
 
-func (s *standupStatus) stamp() string { return s.now().UTC().Format(time.RFC3339) }
+func (s *standupStatus) stamp() string {
+	if s == nil {
+		return ""
+	}
+	return s.now().UTC().Format(time.RFC3339)
+}
 
 // A stage call continues its own section. A boot check keeps the original start and failures outside its tier.
-func (s *standupStatus) begin(resume mate.StandupStatus) {
+// called is when the call began, "" for now.
+func (s *standupStatus) begin(resume mate.StandupStatus, called string) {
 	if s == nil {
 		return
 	}
 	self := mate.StandupProcess{PID: os.Getpid(), Start: workflow.CurrentProcessStartTime()}
-	at := s.stamp()
+	at := cmp.Or(called, s.stamp())
 	s.update(func(st *mate.StandupStatus) {
 		if carried(*st, self) {
 			st.State, st.Error, st.CallStartedAt = mate.StandupRunning, "", at
@@ -82,10 +89,11 @@ func (s *standupStatus) begin(resume mate.StandupStatus) {
 }
 
 // pooledStandupRunning is whether st is a pooled stand-up still making the
-// app's parts: running with a verdict, not waiting for an agent's stage call,
+// app's parts: running with a verdict that has a part to build yet, not waiting for an agent's stage call,
 // in a process that still lives (a gone one is a stand-up that died).
 func pooledStandupRunning(st mate.StandupStatus) bool {
 	return st.State == mate.StandupRunning && st.Verdict != nil && st.Phase != mate.PhaseStage && st.EndedAt == "" &&
+		(len(st.Verdict.Rows) == 0 || slices.ContainsFunc(st.Verdict.Rows, func(r mate.StandupRow) bool { return r.State == mate.RowBuilding })) &&
 		st.Process != nil && workflow.ProcessAlive(st.Process.PID, st.Process.Start)
 }
 

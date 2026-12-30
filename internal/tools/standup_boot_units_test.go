@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -690,7 +691,7 @@ func TestStandupBoot_SBTarget_AnOlderStageCannotClearTheFailedTarget(t *testing.
 }
 
 // witness: internal/tools/standup_boot.go | topology.IsPoolType(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) || !svc.IsLive() → topology.IsPoolType(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) && !svc.IsLive()
-// witness: internal/tools/standup.go | progress.st().begin(left) → progress.st().begin(mate.StandupStatus{Verdict: left.Verdict})
+// witness: internal/tools/standup.go | progress.st().begin(left, d.called) → progress.st().begin(mate.StandupStatus{Verdict: left.Verdict}, d.called)
 // witness: internal/tools/standup.go | outcome.verdict = rows.own() → outcome.verdict = rows.verdict()
 func TestStandupBoot_SBOutside_ThePooledRunCannotClearAnotherFailure(t *testing.T) {
 	t.Parallel()
@@ -733,5 +734,61 @@ func TestStandupBoot_SBOutside_ThePooledRunCannotClearAnotherFailure(t *testing.
 	src := standupSource{gate: &tierGate{live: bootLive(web)}, tier: workflow.MateTier{Pairs: []workflow.MateTierPair{{Dev: workflow.MateTierRuntime{Hostname: "webdev"}}}}}
 	if got := failuresLeft(mate.StandupStatus{Services: []mate.StandupService{{Hostname: "webdev", State: mate.StepFailed}}}, src, false); len(got.Services) != 1 {
 		t.Error("lost the failure of the tier's running classic pair")
+	}
+}
+
+// reposUnread answers the application and misses the later read of the repositories alone.
+type reposUnread struct{ taskStateSource }
+
+func (s reposUnread) Read(parts ...hq.MatePart) hq.MateRead {
+	if len(parts) == 1 && parts[0] == hq.MatePartRepos {
+		return hq.MateRead{Cause: &hq.UnavailableError{Code: "unavailable"}}
+	}
+	return s.read
+}
+
+// witness: internal/tools/standup_pooled.go | svc.HasDeployedCode() && !d.failedBefore[s.host]: → false:
+// witness: internal/tools/standup_pooled.go | svc.HasDeployedCode() && !d.failedBefore[s.host]: → svc.HasDeployedCode():
+func TestStandupBoot_SBUnread_AMissedReadIsNoFailedDeploy(t *testing.T) {
+	t.Parallel()
+	for failed, want := range map[string]string{"apipool": mate.StandupDone, "apistage": mate.StandupFailed} {
+		d, p, client := bootSetup(t)
+		id := d.identity()
+		id.State = reposUnread{id.State.(taskStateSource)}
+		d.identity = func() hq.Identity { return id }
+		prior := mate.StandupStatus{State: mate.StandupFailed, Verdict: &mate.StandupVerdict{Headline: mate.HeadlineFailed,
+			Rows: []mate.StandupRow{{Hostname: failed, Kind: mate.RowStage, State: mate.RowFailed}}}}
+		if got := bootSection(t, d, p, prior); got.State != want || client.CallCount("BuildAndDeployAppVersion") != 0 {
+			t.Errorf("%s failed before: setup %s (%s), want %s and no build", failed, got.State, got.Error, want)
+		}
+	}
+}
+
+// witness: internal/tools/standup.go | d.called = d.status.stamp() → d.called = ""
+func TestStandup_SBCalled_TheSectionStartsWithTheCall(t *testing.T) {
+	t.Parallel()
+	d, p, _ := bootSetup(t)
+	at := time.Date(2026, 10, 1, 18, 0, 0, 0, time.UTC)
+	var late atomic.Bool
+	d.status.now = func() time.Time {
+		if late.Load() {
+			return at.Add(time.Minute)
+		}
+		return at
+	}
+	server := d.batch.httpClient.(gateHQ)
+	answer := server.answer
+	server.answer = func(r *http.Request) (*http.Response, error) {
+		late.Store(true)
+		return answer(r)
+	}
+	d.batch.httpClient = server
+	d.run(t.Context(), p)
+	got, err := mate.ReadStatus(d.statusPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := at.Format(time.RFC3339); got.Standup.StartedAt != want || got.Standup.CallStartedAt != want {
+		t.Errorf("started %s, called %s, want both %s", got.Standup.StartedAt, got.Standup.CallStartedAt, want)
 	}
 }

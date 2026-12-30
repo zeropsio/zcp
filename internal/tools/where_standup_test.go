@@ -67,6 +67,7 @@ func TestWhere_WGPoolCopy_CountsOnlyTheConversationsOwnLeases(t *testing.T) {
 // witness: internal/tools/standup_status.go | st.Phase != mate.PhaseStage && st.EndedAt == "" → st.EndedAt == ""
 // witness: internal/tools/standup_status.go | st.Process != nil && workflow.ProcessAlive(st.Process.PID, st.Process.Start) → st.Process != nil
 // witness: internal/tools/where.go | if !rt.MateEnabled || err != nil || !pooledStandupRunning → if err != nil || !pooledStandupRunning
+// witness: internal/tools/standup_status.go | return r.State == mate.RowBuilding → return true
 func TestWhere_WGStandup_ReadsOnlyALivePooledStandup(t *testing.T) {
 	t.Parallel()
 	running := runningPooledStandup()
@@ -78,6 +79,14 @@ func TestWhere_WGStandup_ReadsOnlyALivePooledStandup(t *testing.T) {
 	gone.Process = &mate.StandupProcess{PID: os.Getpid(), Start: "not this process"}
 	done := running
 	done.State = mate.StandupDone
+	rows := func(states ...mate.StandupRowState) mate.StandupStatus {
+		st := running
+		st.Verdict = &mate.StandupVerdict{}
+		for _, state := range states {
+			st.Verdict.Rows = append(st.Verdict.Rows, mate.StandupRow{Kind: mate.RowPool, State: state})
+		}
+		return st
+	}
 	mateOn := runtime.Info{MateEnabled: true}
 	for _, tc := range []struct {
 		name string
@@ -91,6 +100,8 @@ func TestWhere_WGStandup_ReadsOnlyALivePooledStandup(t *testing.T) {
 		{"waiting for the stage call", awaiting, mateOn, ""},
 		{"its process gone", gone, mateOn, ""},
 		{"done", done, mateOn, ""},
+		{"a part still builds", rows(mate.RowFailed, mate.RowBuilding), mateOn, "2026-12-19T23:58:01Z"},
+		{"only another part's failure", rows(mate.RowFailed), mateOn, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

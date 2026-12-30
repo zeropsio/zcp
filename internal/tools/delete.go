@@ -139,7 +139,8 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 			}
 		}
 
-		if err := saves.Save(ctx); err != nil {
+		kept, err := saves.Save(ctx)
+		if err != nil {
 			return convertError(err), nil, nil
 		}
 		// Unmount SSHFS before delete so the service still exists for a clean
@@ -152,7 +153,6 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 		}
 
 		var proc *platform.Process
-		var err error
 		if checkCopies {
 			proc, err = ops.DeleteByID(ctx, client, serviceID)
 		} else {
@@ -161,14 +161,14 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
-		var kept *keptCall
-		steps := deleteSteps{ServiceID: serviceID, Hostname: input.ServiceHostname, Process: proc, UnmountWarning: unmountWarning, Production: production}
+		var call *keptCall
+		steps := deleteSteps{ServiceID: serviceID, Hostname: input.ServiceHostname, Process: proc, UnmountWarning: joinSentences(unmountWarning, kept), Production: production}
 		if stateDir != "" {
 			ctx = context.WithoutCancel(ctx) // a caller gone leaves no step undone
-			kept = keepCall(ctx, keptDelete, steps, proc.ID)
-			defer kept.finish()
+			call = keepCall(ctx, keptDelete, steps, proc.ID)
+			defer call.finish()
 		}
-		return finishDelete(ctx, client, projectID, stateDir, steps, kept, buildProgressCallback(ctx, req)), nil, nil
+		return finishDelete(ctx, client, projectID, stateDir, steps, call, buildProgressCallback(ctx, req)), nil, nil
 	})
 }
 

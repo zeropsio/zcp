@@ -24,6 +24,7 @@ for p do
 '*) exit 1;;
  */.env|*/.env.*) if elsewhere "$p"; then printf 'known %s\n' "$p"; fi;;
  esac
+ [ -r "$p" ] || printf 'unread %s\n' "$p"
 done
 if stat -c %s / >/dev/null 2>&1; then
  stat -c '%s %n' -- "$@"
@@ -117,7 +118,7 @@ func (c *keptCopy) list(ctx context.Context, d LeaseDeps, w unsavedWork) error {
 	if err := c.run(ctx, d, ignoredSizes(), &input, &out); err != nil {
 		return fmt.Errorf("list sizes: %w", err)
 	}
-	known := map[string]bool{}
+	known, unread := map[string]bool{}, map[string]bool{}
 	var repos []*keptEntry
 	for line := range strings.SplitSeq(strings.TrimSuffix(out.String(), "\n"), "\n") {
 		if line == "" {
@@ -126,6 +127,10 @@ func (c *keptCopy) list(ctx context.Context, d LeaseDeps, w unsavedWork) error {
 		raw, name, _ := strings.Cut(line, " ")
 		if raw == "known" {
 			known[name] = true
+			continue
+		}
+		if raw == "unread" {
+			unread[name] = true
 			continue
 		}
 		if known[name] {
@@ -157,7 +162,8 @@ func (c *keptCopy) list(ctx context.Context, d LeaseDeps, w unsavedWork) error {
 			c.entries = append(c.entries, e)
 		}
 		e.size += size
-		if size > keptFileLimit {
+		// A file the copy's own user cannot read stays the person's question.
+		if size > keptFileLimit || unread[name] {
 			e.large = true
 			continue
 		}
@@ -277,7 +283,7 @@ func (c keptCopy) unchanged(ctx context.Context, d LeaseDeps, next keptCopy) err
 		}
 	}
 	if !samePaths || !slices.Equal(c.files, next.files) {
-		return fmt.Errorf("ignored files changed on %s during the save. Check the files and try again", c.host)
+		return fmt.Errorf("ignored files changed on %s during the save. Stop the program that writes them, check the files and try again", c.host)
 	}
 	return nil
 }

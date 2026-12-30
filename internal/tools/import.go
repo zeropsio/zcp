@@ -177,7 +177,8 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 		} else if blocked != nil {
 			return blocked, nil, nil
 		}
-		if err := saves.Save(ctx); err != nil {
+		kept, err := saves.Save(ctx)
+		if err != nil {
 			return convertError(err), nil, nil
 		}
 		result, err := plan.ApplyImport(ctx, bearerService(rt))
@@ -185,6 +186,9 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
 
+		if kept != "" {
+			result.Warnings = append(result.Warnings, kept)
+		}
 		steps := importSteps{Result: result, Override: len(overridden) > 0}
 		steps.Boxes, _ = ops.ImportedBoxServices(input.Content, input.FilePath) // the import read it
 		if boxDeps != nil && len(steps.Boxes) > 0 {

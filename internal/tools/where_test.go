@@ -1051,3 +1051,22 @@ func TestWhereFacts_WGChief_AChiefProjectSaysNoBootstrap(t *testing.T) {
 		})
 	}
 }
+
+// witness: internal/tools/where.go | ops.KeptSaves(g.deps.StateDir, g.now, 1); kept != "" → ops.KeptSaves(g.deps.StateDir, g.now, 1); false
+func TestWhere_WGKept_NamesTheFilesSavedFromReturnedCopies(t *testing.T) {
+	t.Parallel()
+	dir, rt := openTaskState(t, openTaskRepo, "", nil)
+	now := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	folder := filepath.Join(dir, "kept", fmt.Sprintf("save-%d-scope-first-1", now.Add(-time.Hour).UnixNano()))
+	if err := os.MkdirAll(filepath.Join(folder, "checkout"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "checkout", "upload"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	deps := ops.LeaseDeps{Client: platform.NewMock().WithProject(&platform.Project{ID: "project", Name: "proj"}), ProjectID: "project", StateDir: dir}
+	got, err := WhereAnswer(t.Context(), deps, rt, nil, now)
+	if err != nil || !strings.Contains(got, folder+" (checkout/upload) until ") {
+		t.Fatalf("where = %q, %v", got, err)
+	}
+}

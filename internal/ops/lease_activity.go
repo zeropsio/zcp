@@ -551,11 +551,17 @@ func idleNext(d LeaseDeps, g branchLeases, views []LeaseView, held []int, quiet 
 		onHQ = onHQ || IsHQRemote(r.Repo, d.hqAddress())
 	}
 	ago := agoText(quiet)
+	saves := func(u *topology.LeaseUnsaved) string {
+		if d.MateEnabled && u.Ignored > 0 {
+			return " " + topology.KeptBounds + "."
+		}
+		return ""
+	}
 	if len(held) == 1 {
 		v := views[held[0]]
 		if v.Unsaved.Any() {
-			return fmt.Sprintf("Nothing has happened in %s for %s, but a release would lose %s. %s. Or park it, to stop its container and keep everything in it: %s.",
-				v.Alias, ago, describeUnsaved(v.Unsaved, ignoredNamesShown), keepWorkHint(v.Unsaved, onHQ, "the container", v.Alias), LeaseParkCall(v.Alias))
+			return fmt.Sprintf("Nothing has happened in %s for %s, but a release would lose %s. %s. Or park it, to stop its container and keep everything in it: %s.%s",
+				v.Alias, ago, describeUnsaved(v.Unsaved, ignoredNamesShown), keepWorkHint(v.Unsaved, onHQ, "the container", v.Alias), LeaseParkCall(v.Alias), saves(v.Unsaved))
 		}
 		return fmt.Sprintf("Nothing has happened in %s for %s and it holds no unsaved work: %s frees its container.",
 			v.Alias, ago, leaseReleaseCallOf(v.Alias, v.Branch))
@@ -570,8 +576,8 @@ func idleNext(d LeaseDeps, g branchLeases, views []LeaseView, held []int, quiet 
 		all.Add(v.Unsaved)
 	}
 	if all.Any() {
-		return fmt.Sprintf("Nothing has happened in branch %s's leases (%s) for %s, but a release would lose what they hold: %s. %s. Or park each, to stop its container and keep everything in it: %s for each of them.",
-			g.branch, joinAnd(aliases), ago, strings.Join(states, "; "), keepWorkHint(&all, onHQ, "each container that holds it", "<alias>"), LeaseParkCall("<alias>"))
+		return fmt.Sprintf("Nothing has happened in branch %s's leases (%s) for %s, but a release would lose what they hold: %s. %s. Or park each, to stop its container and keep everything in it: %s for each of them.%s",
+			g.branch, joinAnd(aliases), ago, strings.Join(states, "; "), keepWorkHint(&all, onHQ, "each container that holds it", "<alias>"), LeaseParkCall("<alias>"), saves(&all))
 	}
 	repo := ""
 	if g.ambiguous {

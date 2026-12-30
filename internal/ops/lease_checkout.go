@@ -1024,7 +1024,10 @@ func handBackOutcome(rec leaseRecord, view LeaseView, err error) (what, next str
 		return "the orchestrator no longer held the container for this lease, so nothing was left to hand back and the record was dropped",
 			leaseGoneNext
 	}
-	return "the container was released with a reset, and the lease was removed", leaseGoneNext
+	if view.resetConfirmed {
+		return "the container was released with a reset, and the lease was removed", leaseGoneNext
+	}
+	return "the container was released, and the lease was removed", leaseGoneNext
 }
 
 // unsavedWork is what only a container's checkouts hold, so a release would
