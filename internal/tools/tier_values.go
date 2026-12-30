@@ -67,7 +67,7 @@ func (v *tierValues) recipe(ctx context.Context, d devGitDeps, read hq.MateRead,
 	}
 	if !recipe {
 		*v = tierValues{}
-		return nil, nil
+		return nil, nil //nolint:nilnil // an application without a tier has no gate, distinct from an unread one
 	}
 	hqc, linked := openHQ(d.httpClient, d.rt)
 	if !linked {
@@ -107,7 +107,7 @@ func (v *tierValues) recipe(ctx context.Context, d devGitDeps, read hq.MateRead,
 		v.source, v.mains = src, mains.String()
 	}
 	if v.source.tierYAML == "" {
-		return nil, nil
+		return nil, nil //nolint:nilnil // an application without a tier has no gate, distinct from an unread one
 	}
 	return &tierGate{client: d.client, hqc: hqc, project: d.rt.ProjectID, stateDir: d.stateDir, rt: d.rt}, nil
 }

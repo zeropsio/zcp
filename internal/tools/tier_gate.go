@@ -40,7 +40,7 @@ func tierLive(services []platform.ServiceStack) map[string]*platform.ServiceStac
 
 func (g *tierGate) check(ctx context.Context, src standupSource, read hq.MateRead) error {
 	if len(g.live) == 0 {
-		return errors.New("Zerops listed no services in the Mate's project")
+		return errors.New("the Mate's project lists no services")
 	}
 	if src.head == "" {
 		return errors.New("HQ did not name the recipe commit")
@@ -75,7 +75,7 @@ func (g *tierGate) check(ctx context.Context, src standupSource, read hq.MateRea
 			return fmt.Errorf("ask HQ about missing services: %w", err)
 		}
 		for _, ask := range asks {
-			if ask.Answer == "create" {
+			if ask.Answer == hq.ServiceCreate {
 				g.allowed[ask.Hostname] = ask.ID
 			} else {
 				g.waiting = append(g.waiting, ask.Hostname)
@@ -163,7 +163,7 @@ func (g *tierGate) create(ctx context.Context) ([]string, error) {
 	}
 	for _, host := range created {
 		if g.live[host] == nil {
-			return lines, fmt.Errorf("Zerops accepted %s but does not list it yet", host)
+			return lines, fmt.Errorf("%s was accepted but Zerops does not list it yet", host)
 		}
 	}
 	return lines, nil
@@ -198,7 +198,7 @@ type serviceWait struct {
 func readServiceWait(stateDir string) (*serviceWait, error) {
 	data, err := os.ReadFile(filepath.Join(stateDir, hqStateDir, awaitedServicesFile))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil, nil //nolint:nilnil // nothing asked is the third outcome of a read, distinct from unreadable
 	}
 	wait := &serviceWait{}
 	if err == nil {

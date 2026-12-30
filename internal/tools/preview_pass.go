@@ -520,9 +520,9 @@ func keepMainsBeside(ctx context.Context, deps func(context.Context) (devGitDeps
 	}
 }
 
-func (m *PreviewMains) watchServices(ctx context.Context) (<-chan struct{}, context.CancelFunc) {
+func (p *PreviewMains) watchServices(ctx context.Context) (<-chan struct{}, context.CancelFunc) {
 	watching, cancel := context.WithCancel(ctx)
-	return m.pushes(watching), cancel
+	return p.pushes(watching), cancel
 }
 
 func tierServiceNames(services []platform.ServiceStack) []string {

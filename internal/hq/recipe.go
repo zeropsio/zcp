@@ -110,6 +110,9 @@ type ServiceFailure struct {
 	Why string `json:"why"`
 }
 
+// ServiceCreate is the person's permission to create the asked service.
+const ServiceCreate = "create"
+
 type ServiceAsk struct {
 	ID       string `json:"id"`
 	Hostname string `json:"hostname"`
@@ -140,7 +143,7 @@ func (c Client) Services(ctx context.Context, needs ServiceNeeds) ([]ServiceAsk,
 	}
 	ids := map[string]bool{}
 	for _, ask := range out.Asks {
-		if !wanted[ask.Hostname] || ask.ID == "" || ids[ask.ID] || (ask.Answer != "asked" && ask.Answer != "create" && ask.Answer != "not_now") {
+		if !wanted[ask.Hostname] || ask.ID == "" || ids[ask.ID] || (ask.Answer != "asked" && ask.Answer != ServiceCreate && ask.Answer != "not_now") {
 			return nil, fmt.Errorf("invalid answer from HQ for service %q", ask.Hostname)
 		}
 		delete(wanted, ask.Hostname)

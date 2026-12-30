@@ -164,6 +164,7 @@ func TestAddTierServices_MRServicesBeside_TheRunThatComesSecondTakesTheOthersSer
 		{"the other creates the cache alone", []platform.ServiceStack{creating("cache")}, []string{"queue"}, 0, nil},
 		{"one look goes unanswered", []platform.ServiceStack{creating("cache"), creating("queue")}, nil, 2, nil},
 		{"the other fails to create them", []platform.ServiceStack{creating("cache"), creating("queue")}, nil, 0, []string{"cache", "queue"}},
+		{"the other fails to create the cache alone", []platform.ServiceStack{creating("cache"), creating("queue")}, nil, 0, []string{"cache"}},
 		{"the other fails to create the queue alone", []platform.ServiceStack{creating("cache"), creating("queue")}, nil, 0, []string{"queue"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

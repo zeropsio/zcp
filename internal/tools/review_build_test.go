@@ -615,7 +615,7 @@ func TestPreviewObserver_RBServiceWait_ThePassStartsABuildThatWaitedForAServiceA
 		err  error
 		want bool
 	}{
-		"waited for a service": {fmt.Errorf("run Preview build build-1: %w", previewServiceWait{"redis"}), true},
+		"waited for a service": {fmt.Errorf("run Preview build build-1: %w", previewServiceWaitError{"redis"}), true},
 		"HQ was not read":      {errors.New("the part set was unavailable before Take"), false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -5202,6 +5202,7 @@ func TestPreviewTake_RBAwaits_OnlyPartsWaitingForPermissionStayOut(t *testing.T)
 		{"another service waits", []string{"redis"}, "the stage record for workerstage has not been written"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			d := previewTestDeps(t)
 			g := tierGate{stateDir: d.stateDir, waiting: tc.waiting}
 			if err := g.record(t.Context()); err != nil {

@@ -252,7 +252,7 @@ func (o *previewObserver) end(id string, job *previewJob, err error) {
 	}
 	if job.state == jobTaking && !errors.Is(err, errPreviewMainsMoved) {
 		job.state = jobToTake
-		var wait previewServiceWait
+		var wait previewServiceWaitError
 		job.services = errors.As(err, &wait)
 		select {
 		case <-job.changed: // A wake came before the worker ended.
@@ -404,7 +404,7 @@ func (o *previewObserver) execute(ctx context.Context, d devGitDeps, work *previ
 			}
 			return executePreviewBuild(ctx, d, hqc, work, prepared)
 		}
-		if _, waiting := err.(previewServiceWait); waiting {
+		if wait := (previewServiceWaitError)(nil); errors.As(err, &wait) {
 			return err
 		}
 		if ctx.Err() == nil {

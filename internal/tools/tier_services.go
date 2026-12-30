@@ -98,7 +98,7 @@ func (g *tierGate) relist(ctx context.Context) error {
 		return fmt.Errorf("read the project's services: %w", err)
 	}
 	if len(live) == 0 {
-		return errors.New("Zerops listed no services in the Mate's project")
+		return errors.New("the Mate's project lists no services")
 	}
 	g.live = tierLive(live)
 	return nil

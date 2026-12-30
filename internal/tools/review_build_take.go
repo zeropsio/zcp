@@ -56,9 +56,9 @@ type previewPrepared struct {
 	unwired []string
 }
 
-type previewServiceWait []string
+type previewServiceWaitError []string
 
-func (hosts previewServiceWait) Error() string {
+func (hosts previewServiceWaitError) Error() string {
 	return fmt.Sprintf("To build this Draft's Preview, allow %s under Needs you.", strings.Join(hosts, ", "))
 }
 
@@ -157,7 +157,7 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 			}
 			if len(waiting) > 0 {
 				slices.Sort(waiting)
-				return previewPrepared{}, previewServiceWait(slices.Compact(waiting))
+				return previewPrepared{}, previewServiceWaitError(slices.Compact(waiting))
 			}
 		}
 	}

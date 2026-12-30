@@ -64,12 +64,13 @@ func (p *gateProject) ImportServices(ctx context.Context, project, content strin
 }
 
 type gateRequest struct {
-	Application, Recipe string
-	Needs               []string
-	Failed              []struct{ Ask, Why string }
+	Application string              `json:"application"`
+	Recipe      string              `json:"recipe"`
+	Needs       []string            `json:"needs"`
+	Failed      []hq.ServiceFailure `json:"failed"`
 }
 
-// witness: internal/tools/tier_gate.go | if ask.Answer == "create" { → if ask.Answer != "not_now" {
+// witness: internal/tools/tier_gate.go | if ask.Answer == hq.ServiceCreate { → if ask.Answer != "not_now" {
 // witness: internal/tools/tier_gate.go | if len(g.report.Needs) > 0 { → if len(g.report.Needs) > 0 && len(g.report.Needs) != 2 {
 // witness: internal/tools/tier_gate.go | Ask: g.allowed[host] → Ask: host
 func TestTierGate_MRServices_MainWaitsForPermission(t *testing.T) {
@@ -86,6 +87,7 @@ func TestTierGate_MRServices_MainWaitsForPermission(t *testing.T) {
 		{"recipe_moved", false, nil, false, true}, {"application_moved", false, nil, false, true}, {"by hand", false, []string{"redis"}, true, false},
 	} {
 		t.Run(tc.answer, func(t *testing.T) {
+			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				mock, d, _, _ := movedWaiting(t, "")
 				stage := listedServices(t, mock)[0]
@@ -210,7 +212,7 @@ func (h gateHQ) RunGit(ctx context.Context, dir string, env []string, in io.Read
 		}
 		_, path, _ := strings.Cut(strings.TrimSpace(string(query)), ":")
 		body := h.files[path]
-		return []byte(fmt.Sprintf("tree tree 0\n\nfile blob %d\n%s\n", len(body), body)), nil, nil
+		return fmt.Appendf(nil, "type tree 0\n\nfile blob %d\n%s\n", len(body), body), nil, nil
 	}
 	return (outsideGit{}).RunGit(ctx, dir, env, in, args)
 }
@@ -226,7 +228,7 @@ func TestTierGate_MRServicesFirst_ADeletedServiceWaitsForTheNextDeploy(t *testin
 		mock.WithServices([]platform.ServiceStack{stage, pool})
 		var reports [][]string
 		d.httpClient = checkLogDoer(func(r *http.Request) (*http.Response, error) {
-			if r.Method == "GET" {
+			if r.Method == http.MethodGet {
 				return previewTestAnswer(gateJSON(t, hq.RecipeTier{State: "present", MainHead: standupHead, ImportYAML: strings.Replace(gateTier, "    SHARED: hello", "", 1)})), nil
 			}
 			var req gateRequest
@@ -279,7 +281,7 @@ func TestTierGate_MRServicePush_HandCreationLetsMainDeployBeforeTheEmptyReport(t
 		mock.WithServices(live).WithProcess(&platform.Process{ID: "proc-projenvset", Status: platform.ProcessStatusFinished}).WithProcess(&platform.Process{ID: "build-av-" + stage.ID + "-zcp " + standupHead, Status: platform.ProcessStatusFinished})
 		var reports []int
 		d.httpClient = gateHQ{answer: func(r *http.Request) (*http.Response, error) {
-			if r.Method == "GET" {
+			if r.Method == http.MethodGet {
 				return previewTestAnswer(gateJSON(t, hq.RecipeTier{State: "present", MainHead: standupHead, ImportYAML: gateTier})), nil
 			}
 			var req gateRequest
@@ -324,6 +326,7 @@ func TestTierGate_SBPermission_TheStandupLeavesWaitingPartsAndBuildsAllowedOnes(
 	t.Parallel()
 	for _, answer := range []string{"asked", "create", "not_now"} {
 		t.Run(answer, func(t *testing.T) {
+			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
@@ -363,7 +366,7 @@ func TestTierGate_SBPermission_TheStandupLeavesWaitingPartsAndBuildsAllowedOnes(
 					if strings.HasPrefix(r.URL.Path, "/git/") {
 						return previewTestAnswer(""), nil
 					}
-					if r.Method == "GET" {
+					if r.Method == http.MethodGet {
 						return previewTestAnswer(gateJSON(t, hq.RecipeTier{State: "present", MainHead: main, ImportYAML: tier})), nil
 					}
 					if st, err := mate.ReadStatus(path); err == nil && (len(st.Standup.Services) > 0 || st.Standup.Verdict != nil) {

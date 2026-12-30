@@ -678,8 +678,8 @@ func (d standupDeps) gateStandup(ctx context.Context, hqc hq.Client, src *standu
 }
 
 // Only the stand-up imports parts. A missing half that HQ did not name must wait for another read.
-func (src *standupSource) importAbsentParts(ctx context.Context, progress *standupProgress) error {
-	g := src.gate
+func (s *standupSource) importAbsentParts(ctx context.Context, progress *standupProgress) error {
+	g := s.gate
 	lines, err := g.create(ctx)
 	for _, line := range lines {
 		progress.say(line)
@@ -694,7 +694,7 @@ func (src *standupSource) importAbsentParts(ctx context.Context, progress *stand
 		}
 	}
 	var hosts []string
-	for _, p := range src.tier.Pairs {
+	for _, p := range s.tier.Pairs {
 		for _, host := range pooledServicesToImport(p, g.live) {
 			if g.allowed[host] != "" {
 				hosts = append(hosts, host)
@@ -706,7 +706,7 @@ func (src *standupSource) importAbsentParts(ctx context.Context, progress *stand
 		if _, err := g.addTierServices(ctx, hosts); err != nil {
 			return err
 		}
-		src.tier.Pairs = slices.DeleteFunc(src.tier.Pairs, g.leaves)
+		s.tier.Pairs = slices.DeleteFunc(s.tier.Pairs, g.leaves)
 	}
 	return nil
 }

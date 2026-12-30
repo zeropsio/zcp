@@ -119,10 +119,10 @@ func TestClient_MSServices_OnlyTheNamedServicesGetAnAnswer(t *testing.T) {
 	} {
 		client, err := Open(doerFunc(func(r *http.Request) (*http.Response, error) {
 			body, err := io.ReadAll(r.Body)
-			if err != nil || r.Method != "PUT" || r.URL.Path != "/api/mate/services" || r.Header.Get("Authorization") != "Project good" || string(body) != `{"application":"app","recipe":"head","needs":["redis"],"failed":[]}` {
+			if err != nil || r.Method != http.MethodPut || r.URL.Path != "/api/mate/services" || r.Header.Get("Authorization") != "Project good" || string(body) != `{"application":"app","recipe":"head","needs":["redis"],"failed":[]}` {
 				t.Errorf("request %s %s %s: %v", r.Method, r.URL.Path, body, err)
 			}
-			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
 		}), Identity{Origin: "https://hq.example", ProjectID: "project", Key: "good"})
 		if err != nil {
 			t.Fatal(err)

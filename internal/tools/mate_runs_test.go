@@ -1854,7 +1854,7 @@ func TestMateRuns_MRAwaits_AWaitAloneUpdatesEveryMain(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "status.json")
 	t.Setenv(mate.EnvStatusFile, path)
-	var services []platform.ServiceStack
+	services := make([]platform.ServiceStack, 0, 2)
 	for _, repo := range []string{"api", "web"} {
 		if err := workflow.WriteServiceMeta(dir, runsTestPair(repo, "", repo+"stage")); err != nil {
 			t.Fatal(err)
