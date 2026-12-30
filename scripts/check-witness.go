@@ -1049,12 +1049,9 @@ func (r runner) replayItem(ctx context.Context, scratch string, item replayItem,
 }
 
 // freeCores is how many replays run at once: the processors the machine's load of the last minute
-// leaves free, at least one; all of them where the load cannot be read.
+// leaves free, at least one. It is all of them on Linux, where a container reads its host's load.
 func freeCores(ctx context.Context) int {
-	out, err := os.ReadFile("/proc/loadavg")
-	if err != nil {
-		out, err = exec.CommandContext(ctx, "sysctl", "-n", "vm.loadavg").Output()
-	}
+	out, err := exec.CommandContext(ctx, "sysctl", "-n", "vm.loadavg").Output()
 	fields := strings.Fields(strings.Trim(string(out), "{} \n"))
 	if err != nil || len(fields) == 0 {
 		return runtime.NumCPU()
