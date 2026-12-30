@@ -307,7 +307,7 @@ func groupRecipeMainPools(m *workflow.ServiceMeta, live map[string]ops.ServiceIn
 	if err != nil {
 		return nil, "", fmt.Errorf("whether main holds the pool setups of %s cannot be told: %w", m.Hostname, err)
 	}
-	if len(ops.CheckPoolSetups(setup.ZeropsYAML, setup.Declaration, parts)) > 0 {
+	if len(ops.CheckPoolSetups(setup.ZeropsYAML, setup.Declaration, parts).All()) > 0 {
 		return nil, "", nil
 	}
 	return parts, setup.ZeropsYAML, nil

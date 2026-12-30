@@ -57,7 +57,7 @@ func TestDraftSetups_PTSetupAdds_OnlyTheAbsentSetups(t *testing.T) {
 	if got := len(doc.Zerops); got != 2 {
 		t.Errorf("setups = %d, want 2 (the person's docs and the added docspool)", got)
 	}
-	if lacks := CheckPoolSetups(body, files[devsup.DeclarationPath], []PoolPart{docsPart}); len(lacks) != 0 {
+	if lacks := CheckPoolSetups(body, files[devsup.DeclarationPath], []PoolPart{docsPart}).All(); len(lacks) != 0 {
 		t.Errorf("the change still lacks:\n%s", strings.Join(lacks, "\n"))
 	}
 }
@@ -132,7 +132,7 @@ func TestDraftSetups_PTSetupForms_EveryListFormTakesTheSetups(t *testing.T) {
 			t.Errorf("%s: SetupFiles: %v", name, err)
 			continue
 		}
-		if lacks := CheckPoolSetups(files["zerops.yaml"], files[devsup.DeclarationPath], []PoolPart{docsPart}); len(lacks) != 0 {
+		if lacks := CheckPoolSetups(files["zerops.yaml"], files[devsup.DeclarationPath], []PoolPart{docsPart}).All(); len(lacks) != 0 {
 			t.Errorf("%s: the change still lacks %s:\n%s", name, strings.Join(lacks, " "), files["zerops.yaml"])
 		}
 		if !strings.Contains(files["zerops.yaml"], "setup: docs") {

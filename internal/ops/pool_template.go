@@ -446,28 +446,47 @@ func SeedCloseDone(err error) bool {
 	return err == nil || errors.As(err, &refused) && refused.Reason == "change_not_open"
 }
 
+// SetupGaps is what main lacks for its parts, one line per gap that names the
+// setup or the key: Pool for their dev pools, Stage for their stages. A gap of
+// the whole zerops.yaml is in both.
+type SetupGaps struct{ Pool, Stage []string }
+
+// All is every gap once, the pools' first.
+func (g SetupGaps) All() []string {
+	all := slices.Clone(g.Pool)
+	for _, gap := range g.Stage {
+		if !slices.Contains(all, gap) {
+			all = append(all, gap)
+		}
+	}
+	return all
+}
+
 // CheckPoolSetups is what a main whose zerops.yaml content is zeropsYaml and
 // whose dev-server declaration content is declaration ("" for a file it does
-// not hold) lacks for parts, one line per gap naming the setup or the key:
-// each part's pool setup and stage setup, the pool setup's `zcp-devsup run`,
-// its preview ports with httpSupport, and the declaration's previewPortBase.
-// Empty: main holds them all.
-func CheckPoolSetups(zeropsYaml, declaration string, parts []PoolPart) []string {
-	var lacks []string
+// not hold) lacks for parts. A pool needs its setup, the setup's `zcp-devsup
+// run`, a preview port (poolSetupPortsMessage) and the declaration's
+// previewPortBase. A stage needs its own setup alone.
+func CheckPoolSetups(zeropsYaml, declaration string, parts []PoolPart) SetupGaps {
+	var gaps SetupGaps
 	var doc *ZeropsYmlDoc
+	whole := ""
 	switch parsed, err := ParseZeropsYmlContent([]byte(zeropsYaml), zeropsYmlPrimary); {
 	case strings.TrimSpace(zeropsYaml) == "":
-		lacks = append(lacks, fmt.Sprintf("main holds no %s: add the setups %s to it.", zeropsYmlPrimary, strings.Join(poolPartSetups(parts), ", ")))
+		whole = fmt.Sprintf("main holds no %s: add the setups %s to it.", zeropsYmlPrimary, strings.Join(poolPartSetups(parts), ", "))
 	case err != nil:
-		lacks = append(lacks, fmt.Sprintf("%s does not parse: %v.", zeropsYmlPrimary, err))
+		whole = fmt.Sprintf("%s does not parse: %v.", zeropsYmlPrimary, err)
 	default:
 		doc = parsed
+	}
+	if whole != "" {
+		gaps.Pool, gaps.Stage = append(gaps.Pool, whole), append(gaps.Stage, whole)
 	}
 
 	base, baseOK := 0, false
 	const how = "a lease answers its preview on previewPortBase + its container's stable number (ZEROPS_StableNumber), 1 … maxContainers"
 	if strings.TrimSpace(declaration) == "" {
-		lacks = append(lacks, fmt.Sprintf("main holds no %s, so no previewPortBase is set: declare `\"previewPortBase\": <port>` there (%s).", devsup.DeclarationPath, how))
+		gaps.Pool = append(gaps.Pool, fmt.Sprintf("main holds no %s, so no previewPortBase is set: declare `\"previewPortBase\": <port>` there (%s).", devsup.DeclarationPath, how))
 	} else {
 		decl, err := devsup.ParseDeclaration([]byte(declaration))
 		highest := 0
@@ -476,38 +495,38 @@ func CheckPoolSetups(zeropsYaml, declaration string, parts []PoolPart) []string 
 		}
 		switch {
 		case err != nil:
-			lacks = append(lacks, fmt.Sprintf("%s does not parse: %v.", devsup.DeclarationPath, err))
+			gaps.Pool = append(gaps.Pool, fmt.Sprintf("%s does not parse: %v.", devsup.DeclarationPath, err))
 		case poolPreviewBaseUnset(decl.PreviewPortBase):
-			lacks = append(lacks, fmt.Sprintf("%s sets no previewPortBase: add `\"previewPortBase\": <port>` (%s).", devsup.DeclarationPath, how))
+			gaps.Pool = append(gaps.Pool, fmt.Sprintf("%s sets no previewPortBase: add `\"previewPortBase\": <port>` (%s).", devsup.DeclarationPath, how))
 		case poolPreviewBaseTooHigh(decl.PreviewPortBase, highest):
-			lacks = append(lacks, fmt.Sprintf("previewPortBase %d in %s puts the last preview port at %d, past %d, the highest port a container declares: lower it.", decl.PreviewPortBase, devsup.DeclarationPath, decl.PreviewPortBase+highest, poolMigrateHighestPort))
+			gaps.Pool = append(gaps.Pool, fmt.Sprintf("previewPortBase %d in %s puts the last preview port at %d, past %d, the highest port a container declares: lower it.", decl.PreviewPortBase, devsup.DeclarationPath, decl.PreviewPortBase+highest, poolMigrateHighestPort))
 		default:
 			base, baseOK = decl.PreviewPortBase, true
 		}
 	}
 	if doc == nil {
-		return lacks
+		return gaps
 	}
 
 	for _, p := range parts {
 		pool := doc.FindEntry(p.Pool)
 		if pool == nil {
-			lacks = append(lacks, fmt.Sprintf("%s has no pool setup %q: a deploy to the pool %s builds the setup named after it.", zeropsYmlPrimary, p.Pool, p.Pool))
+			gaps.Pool = append(gaps.Pool, fmt.Sprintf("%s has no pool setup %q: a deploy to the pool %s builds the setup named after it.", zeropsYmlPrimary, p.Pool, p.Pool))
 		} else {
 			if msg := poolSetupStartMessage(pool, p.Pool); msg != "" {
-				lacks = append(lacks, msg)
+				gaps.Pool = append(gaps.Pool, msg)
 			}
 			if baseOK {
-				if msg := poolMigratePreviewPortsMessage(pool, p.Pool, base, p.maxContainers()); msg != "" {
-					lacks = append(lacks, msg)
+				if msg := poolSetupPortsMessage(pool, p.Pool, base, p.maxContainers()); msg != "" {
+					gaps.Pool = append(gaps.Pool, msg)
 				}
 			}
 		}
 		if doc.FindEntry(p.Part) == nil {
-			lacks = append(lacks, fmt.Sprintf("%s has no stage setup %q: the stage %s builds the part by the setup named after it.", zeropsYmlPrimary, p.Part, p.Stage))
+			gaps.Stage = append(gaps.Stage, fmt.Sprintf("%s has no stage setup %q: the stage %s builds the part by the setup named after it.", zeropsYmlPrimary, p.Part, p.Stage))
 		}
 	}
-	return lacks
+	return gaps
 }
 
 // poolPartSetups are the setups parts need, each pool's then its part's.

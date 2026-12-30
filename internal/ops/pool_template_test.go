@@ -12,6 +12,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/schema"
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -269,7 +270,7 @@ func TestPoolTemplate_PTCheckMissing_CodeWithoutSetups_NamesEachGap(t *testing.T
 	lacks := CheckPoolSetups(code, "", []PoolPart{
 		{Part: "api", Pool: "apipool", Stage: "apistage"},
 		{Part: "web", Pool: "webpool", Stage: "webstage"},
-	})
+	}).All()
 	for _, name := range []string{`"apipool"`, `"api"`, `"webpool"`, `"web"`, devsup.DeclarationPath} {
 		if !slices.ContainsFunc(lacks, func(line string) bool { return strings.Contains(line, name) }) {
 			t.Errorf("no gap names %s; gaps:\n%s", name, strings.Join(lacks, "\n"))
@@ -293,8 +294,116 @@ func TestPoolTemplate_PTCheckSeed_SeedPassesTheCheck(t *testing.T) {
 	if len(files) != 2 {
 		t.Errorf("seed files = %d, want 2 (zerops.yaml and %s)", len(files), devsup.DeclarationPath)
 	}
-	if lacks := CheckPoolSetups(files["zerops.yaml"], files[devsup.DeclarationPath], parts); len(lacks) != 0 {
+	if lacks := CheckPoolSetups(files["zerops.yaml"], files[devsup.DeclarationPath], parts).All(); len(lacks) != 0 {
 		t.Errorf("the seed lacks:\n%s", strings.Join(lacks, "\n"))
+	}
+}
+
+// webPoolYAML is a main's zerops.yaml that holds the part web's stage setup
+// and its pool setup with ports, the text of its run.ports items.
+func webPoolYAML(ports string) string {
+	return "zerops:\n  - setup: web\n    run:\n      base: nodejs@22\n  - setup: webpool\n    run:\n      base: nodejs@22\n      ports: [" + ports + "]\n      start: " + DevsupStart + "\n"
+}
+
+const webPoolDeclaration = `{"version": 1, "previewPortBase": 4000, "servers": []}`
+
+var webPoolPart = PoolPart{Part: "web", Pool: "webpool", Stage: "webstage"}
+
+// PT-PORTS — A pool setup runs a pool of as many containers as it opens
+// preview ports, and lacks one only when its first is missing or a declared
+// one has no httpSupport.
+// witness: internal/ops/pool_preview_ports.go | broken := setupPreviewPorts(entry, base) == 0 → broken := setupPreviewPorts(entry, base) < maxContainers
+// witness: internal/ops/pool_preview_ports.go | broken = broken || !withHTTP && port > base → broken = broken || withHTTP && port > base
+// witness: internal/ops/pool_preview_ports.go | withHTTP[base+opens+1] { → withHTTP[base+opens] {
+func TestPoolTemplate_PTPorts_ThePoolIsAsLargeAsItsPreviewPorts(t *testing.T) {
+	t.Parallel()
+	const p1, p2, p3 = "{port: 4001, httpSupport: true}", "{port: 4002, httpSupport: true}", "{port: 4003, httpSupport: true}"
+	for _, tt := range []struct {
+		name, ports string
+		opens       int
+		gap         string // what the pool's gap names; "" for none
+	}{
+		{"three of the ten a pool can hold", p1 + ", " + p2 + ", " + p3, 3, ""},
+		{"one", p1, 1, ""},
+		{"a port of its own beside them", "{port: 3000}, " + p1 + ", " + p2, 2, ""},
+		{"none", "", 0, "4001"},
+		{"the first missing", p2 + ", " + p3, 0, "4001"},
+		{"one without httpSupport", p1 + ", {port: 4002}, " + p3, 1, "4002 without httpSupport"},
+	} {
+		body := webPoolYAML(tt.ports)
+		if got := SetupPreviewPorts(body, webPoolDeclaration, "webpool"); got != tt.opens {
+			t.Errorf("%s: %d containers have a preview port, want %d", tt.name, got, tt.opens)
+		}
+		gaps := strings.Join(CheckPoolSetups(body, webPoolDeclaration, []PoolPart{webPoolPart}).All(), " ")
+		if (gaps == "") != (tt.gap == "") || !strings.Contains(gaps, tt.gap) {
+			t.Errorf("%s: gaps = %q, want %q named", tt.name, gaps, tt.gap)
+		}
+	}
+}
+
+// PT-APART — What main lacks for a part's pool is never held against its
+// stage, nor the reverse; a zerops.yaml that is missing or does not parse is
+// held against both.
+// witness: internal/ops/pool_template.go | gaps.Stage = append(gaps.Stage, fmt.Sprintf( → gaps.Pool = append(gaps.Pool, fmt.Sprintf(
+// witness: internal/ops/pool_template.go | append(gaps.Pool, whole), append(gaps.Stage, whole) → append(gaps.Pool, whole), gaps.Stage
+func TestPoolTemplate_PTApart_EachServiceNeedsItsOwnSetupAlone(t *testing.T) {
+	t.Parallel()
+	const port = "{port: 4001, httpSupport: true}"
+	for _, tt := range []struct {
+		name, body, declaration string
+		pool, stage             bool
+	}{
+		{"both setups", webPoolYAML(port), webPoolDeclaration, false, false},
+		{"a pool setup without ports", webPoolYAML(""), webPoolDeclaration, true, false},
+		{"no declaration", webPoolYAML(port), "", true, false},
+		{"no stage setup", strings.Replace(webPoolYAML(port), "setup: web\n", "setup: other\n", 1), webPoolDeclaration, false, true},
+		{"no zerops.yaml", "", webPoolDeclaration, true, true},
+		{"a zerops.yaml that does not parse", "zerops: [", webPoolDeclaration, true, true},
+	} {
+		gaps := CheckPoolSetups(tt.body, tt.declaration, []PoolPart{webPoolPart})
+		if (len(gaps.Pool) > 0) != tt.pool || (len(gaps.Stage) > 0) != tt.stage {
+			t.Errorf("%s: gaps = %+v, want one of the pool %t, of the stage %t", tt.name, gaps, tt.pool, tt.stage)
+		}
+	}
+}
+
+// PT-FIT — A pool with no build is held at the preview ports its setup opens
+// and never raised to them; a built one keeps its maximum.
+// witness: internal/ops/pool_preview_ports.go | if opens <= 0 || pool.HasDeployedCode() || → if opens <= 0 ||
+// witness: internal/ops/pool_preview_ports.go | PoolMaxContainers(*pool, devsup.PoolContainerCeiling) <= opens { → PoolMaxContainers(*pool, devsup.PoolContainerCeiling) == opens {
+func TestPoolTemplate_PTFit_ANewPoolIsHeldAtItsPreviewPorts(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name  string
+		built bool
+		most  int32
+		opens int
+		want  int32 // 0: nothing is sent
+	}{
+		{name: "ten containers, three ports", most: 10, opens: 3, want: 3},
+		{name: "as many ports as containers", most: 3, opens: 3},
+		{name: "more ports than containers", most: 3, opens: 10},
+		{name: "ports not read", most: 10},
+		{name: "a built pool, whose containers may be leased", built: true, most: 10, opens: 3},
+	} {
+		pool := &platform.ServiceStack{ID: "svc-pool", Name: "webpool", CustomAutoscaling: &platform.CustomAutoscaling{HorizontalMaxCount: tt.most, MinRAM: 4}}
+		if tt.built {
+			pool.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "v1", Built: true}
+		}
+		client := &countedClient{Mock: platform.NewMock().WithService(pool)}
+		if err := FitPoolToPorts(t.Context(), client, "svc-pool", tt.opens); err != nil {
+			t.Fatalf("%s: %v", tt.name, err)
+		}
+		var sent int32
+		for _, asked := range client.asked {
+			sent = *asked.HorizontalMaxCount
+			if asked.VerticalMinRAM == nil || *asked.VerticalMinRAM != 4 {
+				t.Errorf("%s: the pool's memory is not kept: %+v", tt.name, asked)
+			}
+		}
+		if sent != tt.want {
+			t.Errorf("%s: held at %d, want %d", tt.name, sent, tt.want)
+		}
 	}
 }
 

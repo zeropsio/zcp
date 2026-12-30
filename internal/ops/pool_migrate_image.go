@@ -508,10 +508,7 @@ func poolPreviewBaseTooHigh(base, maxContainers int) bool {
 // run.ports lacks or declares without httpSupport, "" when every one is
 // declared with it.
 func poolMigratePreviewPortsMessage(entry *ZeropsYmlEntry, setup string, base, maxContainers int) string {
-	withHTTP := map[int]bool{}
-	for _, p := range entry.Run.Ports {
-		withHTTP[p.Port] = withHTTP[p.Port] || p.HTTPSupport
-	}
+	withHTTP := setupPorts(entry)
 	var lacks, plain []string
 	for port := base + 1; port <= base+maxContainers; port++ {
 		has, declared := withHTTP[port]

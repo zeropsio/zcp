@@ -160,6 +160,21 @@ func TestStandupVerdict_SVF4_RefusedBeforeBuild_FailedRefused(t *testing.T) {
 	}
 }
 
+// SV-FIX — A refused row whose repair is known keeps the person's words in its
+// cause and gives the agent that repair as its next step.
+// witness: internal/ops/standup_verdict.go | if in.Fix != "" { → if in.Fix == "" {
+func TestStandupVerdict_SVFix_TheAgentGetsTheRepairThePersonPlainWords(t *testing.T) {
+	t.Parallel()
+	const words, fix = "Its setup is incomplete.", `Add port 4001 to the setup "webpool".`
+	row := StandupRowOf(StandupRowInput{Hostname: "webpool", Kind: mate.RowPool, Class: platform.ClassRefused, Cause: words, Fix: fix})
+	if row.Cause != words {
+		t.Errorf("cause = %q, want %q", row.Cause, words)
+	}
+	if !strings.HasPrefix(row.Next, fix) || !strings.Contains(row.Next, "zerops_standup") {
+		t.Errorf("next = %q, want the repair, then the stand-up again", row.Next)
+	}
+}
+
 // SV-F5 — A failed first pool build is one "failed" row with its build evidence
 // and identifiers in separate fields from the explanation,
 // and its next step fixes the code on zcp's own container.

@@ -1060,7 +1060,7 @@ func (b *pooledBirth) checkWrittenMain(ctx context.Context, repos partRepositori
 	if err != nil {
 		return pooledHQError(fmt.Sprintf("Could not read %s at %s", full, shortCommit(head)), err)
 	}
-	if lacks := ops.CheckPoolSetups(held.zeropsYaml, held.declaration, poolPartsOf(parts)); len(lacks) > 0 {
+	if lacks := ops.CheckPoolSetups(held.zeropsYaml, held.declaration, poolPartsOf(parts)).All(); len(lacks) > 0 {
 		b.main = birthMain{firstSetup: held.declaration == "", onGitHub: codeOnGitHub(repos, repository)}
 		return b.carryOnDraft(ctx, repos, scratch, appID, repository, head, held, parts, schemas)
 	}
@@ -1780,11 +1780,11 @@ func checkMainSetups(ctx context.Context, scratch *hq.Scratch, appID, repository
 	var lacks []string
 	for _, p := range parts {
 		sp := newStandupPair(p.tierPair(repository, ""), appID)
-		lack, err := poolSetupLacks(ctx, scratch, head, sp, nil)
+		setup, err := readPoolSetup(ctx, scratch, head, sp, nil)
 		if err != nil {
 			return pooledHQError(fmt.Sprintf("Could not read %s at %s", full, shortCommit(head)), err)
 		}
-		lacks = append(lacks, lack...)
+		lacks = append(lacks, setup.gaps.All()...)
 	}
 	if len(lacks) > 0 {
 		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,

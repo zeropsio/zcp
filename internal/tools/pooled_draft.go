@@ -516,7 +516,7 @@ func (b *pooledBirth) draftSetups(ctx context.Context, scratch *hq.Scratch, full
 // and the zerops file it then holds. Setups a person wrote that a pool
 // cannot run, and a base Zerops does not list, are refused.
 func (b *pooledBirth) setupFilesOver(full, at string, held setupFiles, parts []pooledPlanPart, schemas *schema.Schemas) (map[string]string, string, error) {
-	if len(ops.CheckPoolSetups(held.zeropsYaml, held.declaration, poolPartsOf(parts))) == 0 {
+	if len(ops.CheckPoolSetups(held.zeropsYaml, held.declaration, poolPartsOf(parts)).All()) == 0 {
 		return nil, held.zeropsYaml, nil
 	}
 	if schemas == nil || schemas.ZeropsYml == nil || len(schemas.ZeropsYml.BuildBases) == 0 || len(schemas.ZeropsYml.RunBases) == 0 {

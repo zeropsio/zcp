@@ -1,15 +1,19 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -427,5 +431,75 @@ func TestStandupBoot_SBLeftFailure_AFailureOfAServiceNoPartRunsIsJudgedAgain(t *
 		if got := failedOnAnotherService(bootTier, path); got != tc.want {
 			t.Errorf("%s: judged again = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+// heldPool records the containers a scale asks of the mock's pool.
+type heldPool struct {
+	*platform.Mock
+	mu   sync.Mutex
+	most []int32
+}
+
+func (h *heldPool) SetAutoscaling(_ context.Context, _ string, params platform.AutoscalingParams) (*platform.Process, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.most = append(h.most, *params.HorizontalMaxCount)
+	return nil, nil //nolint:nilnil // applied at once: no process
+}
+
+// SB-OWNSETUP — see standup_boot_SENTENCES.md.
+// witness: internal/tools/standup_pooled.go | gaps = setup.gaps.Stage → gaps = setup.gaps.Pool
+// witness: internal/tools/standup_pooled.go | is missing or incomplete.", sp.pair.RepoName) → is missing or incomplete.", sp.repository)
+// witness: internal/tools/standup_pooled.go | live[s.host].ID, setup.previewPorts); err → live[s.host].ID, 0); err
+func TestStandupBuild_SBOwnSetup_ABrokenPoolHoldsBackNoPreview(t *testing.T) {
+	t.Parallel()
+	requireGitForLab(t)
+	const stage = "zerops:\n  - setup: site\n    run:\n      base: nodejs@22\n  - setup: sitepool\n    run:\n      base: nodejs@22\n      start: zcp-devsup run\n"
+	const port = "        - port: %d\n          httpSupport: true\n"
+	three := stage + "      ports:\n" + fmt.Sprintf(port, 4001) + fmt.Sprintf(port, 4002) + fmt.Sprintf(port, 4003)
+	for _, tt := range []struct {
+		name, yaml string
+		pool       bool // the pool is built
+		most       []int32
+	}{
+		{name: "no preview port", yaml: stage},
+		{name: "three preview ports", yaml: three, pool: true, most: []int32{3}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			lab := newNewPartLab(t, false)
+			lab.hq.landAs("app", "Ada", "ada@example.invalid", "Set up development", map[string]string{
+				"zerops.yaml": tt.yaml, devsup.DeclarationPath: `{"version": 1, "previewPortBase": 4000, "servers": []}`})
+			pool, site := liveRuntime("svc-pool", "sitepool", "swarm@1"), liveRuntime("svc-stage", "sitestage", "nodejs@22")
+			pool.ActiveAppVersion, site.ActiveAppVersion = nil, nil
+			pool.CurrentAutoscaling = &platform.CustomAutoscaling{HorizontalMaxCount: 10}
+			client := &heldPool{Mock: platform.NewMock().WithServices([]platform.ServiceStack{pool, site})}
+			d := standupDeps{batch: batchDeployer{client: client, projectID: labMate, stateDir: t.TempDir()},
+				readBearer: func(context.Context, string) (string, error) { return "bearer", nil },
+				source:     reviewTestSource{yaml: tt.yaml, repository: labApp + "/app"}}
+			pair := standupSource{appID: labApp}.pair(workflow.MateTierPair{DevPool: true, RepoName: "app", Dev: workflow.MateTierRuntime{Hostname: "sitepool", Setup: "sitepool"},
+				Stages: []workflow.MateTierRuntime{{Hostname: "sitestage", Setup: "site"}}})
+			rows := newStandupVerdictRows(newStandupStatus(filepath.Join(t.TempDir(), "status.json")), pooledServices([]*standupPair{pair}))
+			hqc, err := hq.Open(lab.hq.client(), lab.birth.d.identity())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			got := d.buildPooled(t.Context(), hqc, []*standupPair{pair}, nil, rows, newStandupProgress(nil)).verdict.Rows
+
+			if built := got[0].AppVersionID != ""; built != tt.pool {
+				t.Errorf("the pool is built: %t, want %t (%+v)", built, tt.pool, got[0])
+			}
+			if got[1].AppVersionID == "" {
+				t.Errorf("the stage is not built: %+v", got[1])
+			}
+			if !tt.pool && (!strings.Contains(got[0].Cause, "app") || strings.Contains(got[0].Cause, labApp) || !strings.Contains(got[0].Next, "4001")) {
+				t.Errorf("cause %q, next %q: want the repository without the application's id, and the port in the step", got[0].Cause, got[0].Next)
+			}
+			if !slices.Equal(client.most, tt.most) {
+				t.Errorf("the pool is held at %v, want %v", client.most, tt.most)
+			}
+		})
 	}
 }

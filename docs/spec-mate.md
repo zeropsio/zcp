@@ -2477,7 +2477,7 @@ How zcp does it:
   proposed or kept for that head, and the pass says it retries on the next. And the one setup check
   (`ops.CheckPoolSetups`, the check the stand-up runs) names nothing `main` lacks for any part: the
   pool setup named after its pool, the stage setup the stage records, the pool setup's
-  `zcp-devsup run` and preview ports with `httpSupport`, and `previewPortBase`.
+  `zcp-devsup run` and a first preview port with `httpSupport`, and `previewPortBase`.
   Each part's pool then takes from the dev service what pool-migrate gives a pool made from it: its
   vertical scale (never its container counts, so the pool's maximum is the template's default, `devsup.PoolContainerCeiling`, 10),
   its subdomain, its service variables and `sshIsolation` admitting the composing zcp service; its

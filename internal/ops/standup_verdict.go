@@ -40,6 +40,9 @@ type StandupRowInput struct {
 	Class  platform.ErrorClass
 	Cause  string
 	Detail string
+	// Fix is what repairs the failure, for the agent; "" gives the step of
+	// its class.
+	Fix string
 }
 
 // StandupRowOf is the one derivation of a service's verdict row and the one
@@ -116,6 +119,9 @@ func standupRowOf(in StandupRowInput, pool standupPoolState) mate.StandupRow {
 			row.Next = "run zerops_standup again: it waits on the build in flight (" + orNamed(in.AppVersionStatus.String(), "building") + ")"
 		default:
 			row.Cause, row.Next = in.Cause, classStep(in.Class)
+			if in.Fix != "" {
+				row.Next = in.Fix + " Then " + rerunStep
+			}
 		}
 	case active && !bearerMissing:
 		row.State = mate.RowDone

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -195,6 +196,77 @@ func (s poolPreviewShortfall) notice() string {
 		"To fix it, %s, commit it and deploy the pool from that commit (zerops_deploy sourceService=\"<a lease or dev service holding the commit>\" targetService=%q sha=\"<commit>\"); "+
 		"or keep maxContainers at %d or below (zerops_scale serviceHostname=%q maxContainers=%d).",
 		s.pool, s.maxContainers, has, missing, declare, s.pool, opens, s.pool, opens)
+}
+
+// setupPorts is each port the setup's run.ports declares, true with
+// httpSupport.
+func setupPorts(entry *ZeropsYmlEntry) map[int]bool {
+	withHTTP := map[int]bool{}
+	for _, p := range entry.Run.Ports {
+		withHTTP[p.Port] = withHTTP[p.Port] || p.HTTPSupport
+	}
+	return withHTTP
+}
+
+// setupPreviewPorts is how many containers of a pool built from the setup have
+// a preview port: the run of ports from base + 1 declared with httpSupport.
+func setupPreviewPorts(entry *ZeropsYmlEntry, base int) int {
+	withHTTP, opens := setupPorts(entry), 0
+	for opens < devsup.PoolContainerCeiling && withHTTP[base+opens+1] {
+		opens++
+	}
+	return opens
+}
+
+// poolSetupPortsMessage names what the setup's preview ports lack for a pool
+// to run at all: the first port, or httpSupport on a declared one. A setup
+// that opens fewer than maxContainers is no gap, because the pool is born with
+// as many containers as it opens (FitPoolToPorts).
+func poolSetupPortsMessage(entry *ZeropsYmlEntry, setup string, base, maxContainers int) string {
+	broken := setupPreviewPorts(entry, base) == 0
+	for port, withHTTP := range setupPorts(entry) {
+		broken = broken || !withHTTP && port > base && port <= base+maxContainers
+	}
+	if !broken {
+		return ""
+	}
+	return poolMigratePreviewPortsMessage(entry, setup, base, maxContainers)
+}
+
+// SetupPreviewPorts is setupPreviewPorts of the setup named pool in
+// zeropsYaml, above the declaration's previewPortBase; 0 when either does not
+// read.
+func SetupPreviewPorts(zeropsYaml, declaration, pool string) int {
+	doc, err := ParseZeropsYmlContent([]byte(zeropsYaml), zeropsYmlPrimary)
+	if err != nil {
+		return 0
+	}
+	decl, err := devsup.ParseDeclaration([]byte(declaration))
+	entry := doc.FindEntry(pool)
+	if err != nil || entry == nil || poolPreviewBaseUnset(decl.PreviewPortBase) {
+		return 0
+	}
+	return setupPreviewPorts(entry, decl.PreviewPortBase)
+}
+
+// FitPoolToPorts lowers the maxContainers of a pool that has no build to
+// opens, the preview ports its setup opens, so no lease gets a container
+// without a preview. A built pool is left alone: a lowering deletes its
+// highest-numbered containers with their leases (docs/spec-workflows.md §8
+// PS-7).
+func FitPoolToPorts(ctx context.Context, client platform.Client, serviceID string, opens int) error {
+	pool, err := client.GetService(ctx, serviceID)
+	if err != nil {
+		return fmt.Errorf("read its containers: %w", err)
+	}
+	if opens <= 0 || pool.HasDeployedCode() || PoolMaxContainers(*pool, devsup.PoolContainerCeiling) <= opens {
+		return nil
+	}
+	process, err := ScalingReplacement(pool, ScaleParams{MaxContainers: &opens}).Send(ctx, client.SetAutoscaling)
+	if err != nil {
+		return fmt.Errorf("scale: %w", err)
+	}
+	return waitMemoryScale(ctx, client, process)
 }
 
 // joinOr joins names as "a", "a or b", "a, b or c".

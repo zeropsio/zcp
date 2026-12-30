@@ -1837,8 +1837,8 @@ func draftStanding(kind string) hq.ChangeStanding {
 }
 
 // sitePoolYAML is a zerops.yaml a person wrote with the part site's pool
-// setup as a pool runs it, or, short, without its ports from 4004 on.
-func sitePoolYAML(t *testing.T, parts []pooledPlanPart, short bool) string {
+// setup as a pool runs it, or, broken, without its first preview port.
+func sitePoolYAML(t *testing.T, parts []pooledPlanPart, broken bool) string {
 	t.Helper()
 	files, err := ops.SetupFiles(poolPartsOf(parts), schema.Embedded(), "", "", "")
 	if err != nil {
@@ -1849,7 +1849,7 @@ func sitePoolYAML(t *testing.T, parts []pooledPlanPart, short bool) string {
 	lines := strings.Split(body, "\n")
 	for i := 0; i < len(lines); i++ {
 		var port int
-		if _, err := fmt.Sscanf(strings.TrimSpace(lines[i]), "- port: %d", &port); err == nil && short && port >= 4004 {
+		if _, err := fmt.Sscanf(strings.TrimSpace(lines[i]), "- port: %d", &port); err == nil && broken && port == 4001 {
 			i++ // its httpSupport line
 			continue
 		}
@@ -2019,7 +2019,7 @@ func TestDroppedDraftPools_NPDroppedRepair_AClosedRepairDraftsPoolIsDeleted(t *t
 		{name: "unparsed", main: func(*newPartLab) string {
 			return "zerops:\n  - setup: sitepool\n    build:\n      buildCommands: [true]\n     deployFiles: ./\n"
 		}},
-		{name: "pool without its ports", main: func(lab *newPartLab) string { return sitePoolYAML(t, lab.parts, true) }},
+		{name: "pool without its first port", main: func(lab *newPartLab) string { return sitePoolYAML(t, lab.parts, true) }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
