@@ -1553,6 +1553,9 @@ func (s *Supervisor) previewView(name string) (previewView, <-chan struct{}) {
 		v.reason = sv.restartReason
 	}
 	v.kind = previewAnswer(v.status, sv.retryPending)
+	if v.kind == previewForward && sv.g != nil {
+		v.silence = &sv.g.preview
+	}
 	if v.status == StatusRunning && sv.listenWaitEnded {
 		v.kind, v.status = previewFinal, StatusStarting
 	}

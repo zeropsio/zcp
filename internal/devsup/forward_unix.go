@@ -340,23 +340,12 @@ func (f *forward) answer(ctx context.Context, client net.Conn) {
 	_ = f.heldAnswer(client)
 }
 
-// heldAnswer writes the holding page, with 503, for what the port answers
-// now: a server that runs gets the page that says it is starting, as one
-// that does not reply is.
 func (f *forward) heldAnswer(w io.Writer) error {
 	v, _ := f.view()
-	if v.kind == previewForward {
-		v.kind = previewHold
-	}
-	return writeHoldingAnswer(w, v)
+	return writeHoldingAnswer(w, probedView(v, replyNone))
 }
 
-// now is what the port answers for its server now: its view, except that a
-// running server that does not reply to a probe of its healthPath within wait
-// gets the page that says it is starting, as answer and relay give it — the
-// probe of the page's own address (path, healthPath when none) is what the
-// page's reload would meet, so a page never reloads into a refusal or a
-// connection the server drops.
+// now probes the address that the page would reload.
 func (f *forward) now(ctx context.Context, wait time.Duration, path string) (previewView, <-chan struct{}) {
 	v, changed := f.view()
 	if v.kind == previewForward {

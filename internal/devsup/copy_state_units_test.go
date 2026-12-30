@@ -175,6 +175,42 @@ func TestPreview_PVStalled_AServerPastItsListenWaitIsNotSaidToBeStarting(t *test
 	}
 }
 
+// witness: internal/devsup/preview.go | case time.Since(s.since) >= ListenWait: → case time.Since(s.since) > ListenWait:
+func TestPreview_PVSilent_AWorkingServerStopsAnswering(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		began := time.Now().Add(-2 * ListenWait)
+		sv := &server{name: "web", spec: Server{Port: 3000}, desired: DesiredRunning, g: &group{}, answered: true, startedAt: &began}
+		s := &Supervisor{servers: map[string]*server{"web": sv}}
+		var served string
+		for _, tc := range []struct {
+			name   string
+			after  time.Duration
+			reply  reply
+			want   previewKind
+			reload bool
+		}{
+			{"first refusal", 0, replyNone, previewHold, true},
+			{"still waiting", ListenWait - time.Second, replyNone, previewHold, false},
+			{"wait expired", time.Second, replyNone, previewFinal, true},
+			{"still unavailable", holdWait, replyNone, previewFinal, false},
+			{"answers again", 0, replyReal, previewForward, true},
+			{"next outage", 0, replyNone, previewHold, true},
+		} {
+			time.Sleep(tc.after)
+			v, _ := s.previewView("web")
+			got := probedView(v, tc.reply)
+			if got.kind != tc.want || got.status != StatusRunning || holdDone(served, got) != tc.reload {
+				t.Fatalf("%s: view = %+v, reload = %t, want kind %d and reload %t", tc.name, got, holdDone(served, got), tc.want, tc.reload)
+			}
+			served = pageID(got)
+			if tc.want == previewFinal && served != pageID(previewView{kind: previewFinal, name: "web", status: StatusStarting}) {
+				t.Fatalf("%s: want the page that says the server does not answer", tc.name)
+			}
+		}
+	})
+}
+
 // witness: internal/devsup/supervisor_unix.go | statuses = append(statuses, transition(sv)) → statuses = append(statuses, StatusStopped)
 // witness: internal/devsup/supervisor_unix.go | if sv.spec.Port != 0 { → if sv.spec.Port != 0 && false {
 // witness: internal/devsup/supervisor_unix.go | if sv.source != SourceDeclared || sv.spec.Command == "" { → if sv.source != SourceDeclared {

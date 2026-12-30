@@ -24,6 +24,7 @@ type group struct {
 	leaderStart int64
 	done        chan struct{} // closed once the leader is reaped
 	state       *os.ProcessState
+	preview     previewSilence
 }
 
 // startGroup starts command under /bin/sh -c in dir as the leader of a new

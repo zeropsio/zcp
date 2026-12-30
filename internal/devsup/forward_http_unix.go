@@ -72,6 +72,8 @@ func (f *forward) newHTTPProxy(ctx context.Context) *httpProxy {
 		// turn (ServerState.PreviewFraming): a refused frame says nothing
 		// the browser reports anywhere else.
 		ModifyResponse: func(res *http.Response) error {
+			v, _ := f.view()
+			probedView(v, replyReal)
 			if fr, ok := framingOf(res.Header, time.Now().UTC()); ok {
 				fr.Path = framedPath(res.Request.URL)
 				f.seen.framed(fr)
@@ -132,10 +134,7 @@ func (f *forward) forwardRequest(ctx context.Context, w http.ResponseWriter, r *
 // HTTP side.
 func (f *forward) heldPage(w http.ResponseWriter) {
 	v, _ := f.view()
-	if v.kind == previewForward {
-		v.kind = previewHold
-	}
-	serveHoldingPage(w, v)
+	serveHoldingPage(w, probedView(v, replyNone))
 }
 
 // dialServer is the HTTP side's dial to the server: its connections are the

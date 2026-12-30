@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -56,9 +57,7 @@ const (
 	// previewHold: the holding page that says the server is starting or
 	// restarting.
 	previewHold
-	// previewFinal: the holding page that says why the server is down, or
-	// started and does not answer (StatusStarting), and that nothing will
-	// start it; it stays until someone does or the server answers.
+	// previewFinal says why the server is down or no longer answers.
 	previewFinal
 )
 
@@ -97,6 +96,7 @@ type previewView struct {
 	healthPath string
 	// startedAt is when its current start began, nil before its first.
 	startedAt *time.Time
+	silence   *previewSilence
 }
 
 // previewForwarded reports whether the preview port listens for the
@@ -146,13 +146,29 @@ func replyOf(head []byte) reply {
 	return replyReal
 }
 
-// probedView is what the preview port answers for a server it would forward
-// to (v) whose probe replied r: one that sent nothing gets the page that says
-// it is starting, so a page never reloads into a refusal or a dropped
-// connection; any reply, a 503 included, is the server's own to show.
+type previewSilence struct {
+	mu    sync.Mutex
+	since time.Time
+}
+
 func probedView(v previewView, r reply) previewView {
+	if v.kind != previewForward {
+		return v
+	}
 	if r == replyNone {
 		v.kind = previewHold
+	}
+	if s := v.silence; s != nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		switch {
+		case r == replyReal:
+			s.since = time.Time{}
+		case s.since.IsZero():
+			s.since = time.Now()
+		case time.Since(s.since) >= ListenWait:
+			v.kind = previewFinal
+		}
 	}
 	return v
 }
@@ -308,7 +324,7 @@ func pageText(v previewView, now time.Time) (string, []string) {
 		}
 		return "Starting the dev server", []string{v.name + " is starting.", soon}
 	}
-	if v.status == StatusStarting {
+	if v.status == StatusStarting || v.status == StatusRunning {
 		return "The dev server does not answer", []string{v.name + " started, but nothing answers on its port.", "Ask your Mate to fix it.", soon}
 	}
 	const opens = "This page opens it once it runs."
