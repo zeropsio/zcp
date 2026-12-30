@@ -543,7 +543,7 @@ func TestWhere_WGSettled_ACopyWhoseWorkHQTook(t *testing.T) {
 		want     string
 	}{
 		{name: "merged", at: head, ended: hq.ChangeMerged, settled: true, want: "change #7 merged"},
-		{name: "closed", at: head, ended: hq.ChangeClosed, settled: true, want: "they keep this copy"},
+		{name: "closed", at: head, ended: hq.ChangeClosed, settled: true, want: "what does not fit keeps this copy"},
 		{name: "newer commits after the merge", at: newer, ended: hq.ChangeMerged, want: "no change yet"},
 		{name: "accepted", at: head, open: open("change.mergeable"), settled: true, want: "handed over"},
 		{name: "a Draft", at: head, open: open("draft.ready"), want: "handed over"},

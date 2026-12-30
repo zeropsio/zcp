@@ -158,7 +158,7 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 		} else {
 			proc, err = ops.Delete(ctx, client, projectID, input.ServiceHostname)
 		}
-		if err != nil {
+		if err = saves.Sent(ctx, err); err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
 		var call *keptCall

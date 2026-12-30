@@ -1,0 +1,140 @@
+package tools
+
+import (
+	"context"
+	"io"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
+)
+
+// uploadSSH is a clean checkout that holds one ignored upload, its files on
+// this machine under root.
+type uploadSSH struct {
+	*leaseStubSSH
+	root string
+}
+
+func newUploadSSH(t *testing.T) uploadSSH {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "upload"), []byte("photo"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	clean := (&workSSH{}).ssh()
+	return uploadSSH{root: root, leaseStubSSH: &leaseStubSSH{fn: func(command string) ([]byte, error) {
+		if strings.Contains(command, "status --porcelain") {
+			return []byte("!! upload\n"), nil
+		}
+		return clean.fn(command)
+	}}}
+}
+
+func (s uploadSSH) ExecSSHStdio(ctx context.Context, _, command string, in io.Reader, out, errs io.Writer) (int, error) {
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", strings.ReplaceAll(command, "'/var/www'", "'"+s.root+"'"))
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, errs
+	if err := cmd.Run(); err != nil {
+		return 1, err
+	}
+	return 0, nil
+}
+
+// witness: internal/tools/delete.go | if err = saves.Sent(ctx, err); err != nil { → if err != nil {
+// witness: internal/tools/import.go | if err = saves.Sent(ctx, err); err != nil { → if err != nil {
+// witness: internal/tools/scale.go | if err = saves.Sent(ctx, err); err != nil { → if err != nil {
+func TestDestructiveCalls_LPKeepCalls_TheFilesStayWithATakenCall(t *testing.T) {
+	t.Parallel()
+	newServer := func() *mcp.Server {
+		return mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+	}
+	mate := func(t *testing.T, deps ops.LeaseDeps) ops.LeaseDeps {
+		t.Helper()
+		deps.MateEnabled, deps.SSH = true, newUploadSSH(t)
+		deps.Env = func(name string) (string, bool) { return leaseTestToken, name == "devpool_LEASE_TOKEN" }
+		return deps
+	}
+	for _, route := range []struct {
+		tool, method string
+		args         map[string]any
+		setup        func(t *testing.T) (*mcp.Server, *platform.Mock, string)
+	}{
+		{"zerops_delete", "DeleteService", map[string]any{"serviceHostname": "dev", "consent": "dev"}, func(t *testing.T) (*mcp.Server, *platform.Mock, string) {
+			t.Helper()
+			deps := mate(t, acquireCLIDeps(t, &fakeOrchestrator{}))
+			mock := deps.Client.(*platform.Mock)
+			mock.WithServices([]platform.ServiceStack{poolMigrateRuntime("dev", "svc-pool")}).
+				WithProcess(&platform.Process{ID: "proc-delete-svc-pool", ActionName: "delete", Status: "FINISHED"})
+			if err := workflow.WriteServiceMeta(deps.StateDir, &workflow.ServiceMeta{Hostname: "dev", Mode: topology.PlanModeDev}); err != nil {
+				t.Fatal(err)
+			}
+			srv := newServer()
+			RegisterDelete(srv, mock, deps.ProjectID, deps.StateDir, nil, runtime.Info{}, nil, WithDeletedCopies(func() ops.LeaseDeps { return deps }))
+			return srv, mock, deps.StateDir
+		}},
+		{"zerops_import", "ImportServices", map[string]any{"content": "services:\n" + ovrAPI, "override": true, "consent": []string{"api"}}, func(t *testing.T) (*mcp.Server, *platform.Mock, string) {
+			t.Helper()
+			mock := overrideMock()
+			deps := mate(t, ops.LeaseDeps{Client: mock, ProjectID: "proj-1", StateDir: t.TempDir()})
+			if err := workflow.WriteServiceMeta(deps.StateDir, &workflow.ServiceMeta{Hostname: "api", Mode: topology.PlanModeDev}); err != nil {
+				t.Fatal(err)
+			}
+			srv := newServer()
+			RegisterImport(srv, mock, "proj-1", testEngine(t), "", nil, runtime.Info{}, WithReplacedCopies(func() ops.LeaseDeps { return deps }))
+			return srv, mock, deps.StateDir
+		}},
+		{"zerops_scale", "SetAutoscaling", map[string]any{"serviceHostname": "devpool", "maxContainers": 0}, func(t *testing.T) (*mcp.Server, *platform.Mock, string) {
+			t.Helper()
+			deps := acquireCLIDeps(t, &fakeOrchestrator{})
+			mock := deps.Client.(*platform.Mock)
+			pool := swarmPoolService("svc-pool", "devpool", "ACTIVE")
+			pool.CustomAutoscaling = &platform.CustomAutoscaling{HorizontalMinCount: 0, HorizontalMaxCount: 5}
+			mock.WithServices([]platform.ServiceStack{pool})
+			if _, err := ops.LeaseAcquireGroupChange(t.Context(), deps, []string{"devpool"}, leaseTestRepo, "feature"); err != nil {
+				t.Fatal(err)
+			}
+			deps = mate(t, deps)
+			srv := newServer()
+			RegisterScale(srv, mock, "proj-1", runtime.Info{}, nil, WithPoolOrchestratorsForScale(deps.StateDir, deps.Swarm), WithScaledCopies(func() ops.LeaseDeps { return deps }))
+			return srv, mock, deps.StateDir
+		}},
+	} {
+		for _, taken := range []bool{true, false} {
+			t.Run(route.tool+map[bool]string{true: " taken", false: " refused"}[taken], func(t *testing.T) {
+				t.Parallel()
+				srv, mock, stateDir := route.setup(t)
+				if !taken {
+					mock.WithError(route.method, platform.NewPlatformError(platform.ErrAPIError, "the service has a running process", ""))
+				}
+				args := maps.Clone(route.args)
+				res := callTool(t, srv, route.tool, args)
+				if res.IsError {
+					if r := parseScaleRefusal(t, res); r.WouldDestroy != nil {
+						args["confirmDestructive"] = map[string]any{"operation": r.WouldDestroy.Operation, "acknowledgedTargets": r.WouldDestroy.Targets}
+						res = callTool(t, srv, route.tool, args)
+					}
+				}
+				if res.IsError == taken {
+					t.Fatalf("taken %t: %s", taken, getTextContent(t, res))
+				}
+				kept, err := filepath.Glob(filepath.Join(stateDir, "kept", "save-*", "checkout", "upload"))
+				if err != nil || (len(kept) == 1) != taken {
+					t.Fatalf("taken %t left %v, %v", taken, kept, err)
+				}
+				if _, err := os.Stat(filepath.Join(stateDir, "kept")); err != nil {
+					t.Fatalf("nothing was saved before the call: %v", err)
+				}
+			})
+		}
+	}
+}

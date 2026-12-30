@@ -254,6 +254,9 @@ func TestLeaseRelease_LPKeepGuard_NoResetBeforeTheLastSave(t *testing.T) {
 			if err == nil || len(gf.hq.releaseLog())+len(gf.web.releaseLog()) != 0 || len(gf.records(t)) != 2 {
 				t.Fatalf("released before preservation: %v", err)
 			}
+			if left := keptFolders(t, gf.deps); len(left) != 0 {
+				t.Fatalf("a refused return left %v", left)
+			}
 			if tc.large {
 				if refusedMark(err) == "" || !strings.Contains(err.Error(), "upload") {
 					t.Fatalf("missing file or discard mark: %v", err)
@@ -365,7 +368,7 @@ func TestCopySaves_LPLaterWork_NewWorkStopsDestruction(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/copy_work.go | defer s.Close() → if len(s.copies) == 0 { defer s.Close() }
+// witness: internal/ops/copy_work.go | defer s.stopAll() → if len(s.copies) == 0 { defer s.stopAll() }
 func TestCopySaves_LPInspectPark_TheCopyIsParkedBeforeSubmission(t *testing.T) {
 	gf, _ := releaseExample(t, false)
 	if _, err := LeasePark(t.Context(), gf.deps, "webpool-7"); err != nil {
@@ -452,7 +455,7 @@ func TestLeaseRelease_LPKeepUnlisted_AFolderNobodyCanListStaysAQuestion(t *testi
 	}
 }
 
-// witness: internal/ops/lease_keep.go | total := incoming → total := int64(0)
+// witness: internal/ops/lease_keep.go | total += s.size → total = s.size
 func TestLeaseRelease_LPKeepLimit_ConcurrentReturnsCountTheIncomingSave(t *testing.T) {
 	var group []keptCopy
 	for i := range keptMateLimit / keptCopyLimit {
@@ -487,9 +490,12 @@ func TestLeaseRelease_LPKeepLimit_ConcurrentReturnsCountTheIncomingSave(t *testi
 	planCopies(copies)
 	save := func() {
 		t.Helper()
-		if _, err := saveCopies(t.Context(), d, copies); err != nil {
+		saves, err := saveCopies(t.Context(), d, copies)
+		if err != nil {
 			t.Fatal(err)
 		}
+		saves[0].stay()
+		saves.settle(t.Context(), d)
 	}
 	save()
 	now = now.Add(time.Hour)
@@ -524,7 +530,7 @@ func TestLeaseRelease_LPKeepLimit_ConcurrentReturnsCountTheIncomingSave(t *testi
 			unlock()
 			t.Error("another writer entered during the save")
 		}
-		if got := keptOnAcquire(d, testRepo, "next"); strings.Count(got, "checkout/upload") != 1 {
+		if got := keptOnAcquire(d, testRepo, "next"); strings.Count(got, "checkout/upload") != 2 {
 			t.Errorf("acquire during save: %s", got)
 		}
 	}

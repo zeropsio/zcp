@@ -2056,9 +2056,10 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 	// every lease still to be released is read again before any is
 	// released, and work in one refuses the branch (DP-4).
 	saves, saveErr := saveCopies(ctx, d, copies)
+	defer saves.settle(ctx, d)
 	if saveErr == nil {
 		for i, m := range members {
-			m.guard.recovery = saves[i].note
+			m.guard.kept = &saves[i]
 		}
 		rereadMembers(ctx, d, members, branch, settledHead, copies)
 	}
@@ -2549,7 +2550,7 @@ func unreleasedView(ctx context.Context, d LeaseDeps, rec leaseRecord, guard lea
 	var stays *recordStaysError
 	if errors.As(err, &stays) {
 		v := rec.view(stays.state)
-		v.Error, v.Failure, v.Note = errorNote(err), err, guard.note
+		v.Error, v.Failure, v.Note, v.Recovery = errorNote(err), err, guard.note, guard.kept.recovery()
 		return v
 	}
 	v := rec.view(LeaseStateHeld)
@@ -2564,7 +2565,7 @@ func unreleasedView(ctx context.Context, d LeaseDeps, rec leaseRecord, guard lea
 			v.State = LeaseStateUnmounted
 		}
 	}
-	v.Error, v.Failure = errorNote(err), err
+	v.Error, v.Failure, v.Recovery = errorNote(err), err, guard.kept.recovery()
 	v.Note = joinNotes(guard.note, gap,
 		fmt.Sprintf("the release failed, so %s stays reserved and its record is kept; %s releases what is left of the branch (a released lease has no record left)", rec.alias(), again))
 	return v

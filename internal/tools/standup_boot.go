@@ -117,7 +117,7 @@ func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProg
 	var resume mate.StandupStatus
 	// An unnamed failure beside a classic pair may be that pair's.
 	if st.State == mate.StandupFailed && (named || !hasClassic) {
-		resume = failuresLeft(st, src, false)
+		resume = d.failuresLeft(readCtx, st, src, false)
 	}
 	if hasClassic {
 		if !src.gate.permitsPart() {
@@ -223,14 +223,14 @@ func (d *standupDeps) failuresOutside(ctx context.Context, src standupSource) ma
 	}
 	live, _ := d.liveServices(ctx)
 	src.gate = &tierGate{live: live}
-	left := failuresLeft(st, src, true)
+	left := d.failuresLeft(ctx, st, src, true)
 	left.StartedAt = ""
 	return left
 }
 
-// failuresLeft are st's failures a run cannot clear: a Draft pool's, a stopped service's, a stage's that waits for
+// failuresLeft are st's failures a run cannot clear: a Draft pool's that has no code or no bearer yet, a stopped service's, a stage's that waits for
 // permission and, unless the run stands up classic pairs too, a classic pair's. Unread services clear nothing.
-func failuresLeft(st mate.StandupStatus, src standupSource, classic bool) mate.StandupStatus {
+func (d standupDeps) failuresLeft(ctx context.Context, st mate.StandupStatus, src standupSource, classic bool) mate.StandupStatus {
 	outside := func(host string) bool {
 		for _, pair := range src.tier.Pairs {
 			if slices.Contains(pairHosts(pair), host) {
@@ -244,7 +244,14 @@ func failuresLeft(st mate.StandupStatus, src standupSource, classic bool) mate.S
 			return true
 		}
 		svc := src.gate.live[host]
-		return svc != nil && (topology.IsPoolType(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) || !svc.IsLive())
+		if svc == nil || !svc.IsLive() {
+			return svc != nil
+		}
+		if !topology.IsPoolType(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) {
+			return false
+		}
+		bearer, err := d.bearerOf(ctx, host)
+		return !svc.HasDeployedCode() || err != nil || bearer == ""
 	}
 	st.Services = slices.DeleteFunc(st.Services, func(service mate.StandupService) bool {
 		return (service.State != mate.StepFailed && service.State != mate.StepRunning) || !outside(service.Hostname)

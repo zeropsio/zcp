@@ -691,7 +691,7 @@ func whereIgnored(worktree WhereCopy, n, limit int) string {
 	}
 	only := fmt.Sprintf("%d %s only here that git ignores: %s", n, whereCountWord(n, "file"), strings.Join(names, ", "))
 	if worktree.Settled {
-		only += " (they keep this copy: " + topology.IgnoredWaysOut + "; a person's file, copy to " + topology.KeptDir + " first; " + topology.KeptBounds + ")"
+		only += " (" + topology.KeptBounds + "; what does not fit keeps this copy: " + topology.IgnoredWaysOut + ", and copy a person's file to " + topology.KeptDir + " first)"
 	}
 	return only
 }

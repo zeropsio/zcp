@@ -1205,9 +1205,10 @@ func readUnsavedWork(ctx context.Context, ssh git.SSHExecutor, alias string) (un
 
 // leaseGuardResult is what the release guard learned about the container.
 type leaseGuardResult struct {
-	keep     keptCopy
-	keepErr  error
-	recovery string
+	keep    keptCopy
+	keepErr error
+	// kept is the save of the copy's ignored files, nil for none.
+	kept *savedCopy
 	// note is said to the agent on a release that went ahead unchecked.
 	note string
 	// lost: ssh could not reach the container, and the orchestrator says it

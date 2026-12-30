@@ -325,12 +325,17 @@ func orphanCallerWords(group leaseGroupOnHQ, released ops.LeaseChange, err error
 		return fmt.Sprintf("the copies %s zcp holds for the callers of branch %q serve no copy of the agent's any more, but were not released (%v); the next pass tries again", held, group.branch, err)
 	}
 	went := make([]string, 0, len(released.Leases))
+	said := make([]string, 1, 1+len(released.Leases))
 	for _, lease := range released.Leases {
 		if lease.Error == "" {
 			went = append(went, lease.Alias)
 		}
+		if lease.Recovery != "" {
+			said = append(said, lease.Recovery)
+		}
 	}
-	return fmt.Sprintf("branch %q holds no copy of the agent's any more, so zcp released %s, the copies it held for the branch's callers", group.branch, strings.Join(went, ", "))
+	said[0] = fmt.Sprintf("branch %q holds no copy of the agent's any more, so zcp released %s, the copies it held for the branch's callers", group.branch, strings.Join(went, ", "))
+	return strings.Join(said, ". ")
 }
 
 // acceptRelease is the release an Accept build owes its change's dev copies

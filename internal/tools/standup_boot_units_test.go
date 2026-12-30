@@ -690,7 +690,10 @@ func TestStandupBoot_SBTarget_AnOlderStageCannotClearTheFailedTarget(t *testing.
 	}
 }
 
-// witness: internal/tools/standup_boot.go | topology.IsPoolType(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) || !svc.IsLive() → topology.IsPoolType(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) && !svc.IsLive()
+// witness: internal/tools/standup_boot.go | if svc == nil || !svc.IsLive() { → if svc == nil {
+// witness: internal/tools/standup_boot.go | return !svc.HasDeployedCode() || err != nil || bearer == "" → return !svc.HasDeployedCode() || err == nil || bearer == ""
+// witness: internal/tools/standup_boot.go | return !svc.HasDeployedCode() || err != nil || bearer == "" → return err != nil || bearer == ""
+// witness: internal/tools/standup_boot.go | return !svc.HasDeployedCode() || err != nil || bearer == "" → return !svc.HasDeployedCode() || err != nil || bearer == "never"
 // witness: internal/tools/standup.go | progress.st().begin(left, d.called) → progress.st().begin(mate.StandupStatus{Verdict: left.Verdict}, d.called)
 // witness: internal/tools/standup.go | outcome.verdict = rows.own() → outcome.verdict = rows.verdict()
 func TestStandupBoot_SBOutside_ThePooledRunCannotClearAnotherFailure(t *testing.T) {
@@ -698,6 +701,21 @@ func TestStandupBoot_SBOutside_ThePooledRunCannotClearAnotherFailure(t *testing.
 	draft, classic := builtService("draftpool"), builtService("webdev")
 	draft.ServiceStackTypeInfo.ServiceStackTypeVersionName = "swarm@1"
 	classic.Status = platform.ReadServiceStatus("STOPPED")
+	draftRow := mate.StandupStatus{State: mate.StandupFailed, Error: draft.Name, Verdict: &mate.StandupVerdict{Headline: mate.HeadlineFailed,
+		Rows: []mate.StandupRow{{Hostname: draft.Name, Kind: mate.RowPool, State: mate.RowFailed}}}}
+	for bearer, want := range map[string]string{"ready": mate.StandupDone, "": mate.StandupFailed} {
+		d, p, _ := bootSetup(t, draft)
+		d.readBearer = func(_ context.Context, pool string) (string, error) {
+			if pool == draft.Name {
+				return bearer, nil
+			}
+			return "ready", nil
+		}
+		if got := bootSection(t, d, p, draftRow); got.State != want {
+			t.Errorf("a built Draft pool with bearer %q left the setup %s, want %s", bearer, got.State, want)
+		}
+	}
+	draft.ActiveAppVersion = nil
 	for _, svc := range []platform.ServiceStack{classic, draft} {
 		d, p, _ := bootSetup(t, svc)
 		prior := mate.StandupStatus{State: mate.StandupFailed, Error: svc.Name}
@@ -732,7 +750,7 @@ func TestStandupBoot_SBOutside_ThePooledRunCannotClearAnotherFailure(t *testing.
 	}
 	web := builtService("webdev")
 	src := standupSource{gate: &tierGate{live: bootLive(web)}, tier: workflow.MateTier{Pairs: []workflow.MateTierPair{{Dev: workflow.MateTierRuntime{Hostname: "webdev"}}}}}
-	if got := failuresLeft(mate.StandupStatus{Services: []mate.StandupService{{Hostname: "webdev", State: mate.StepFailed}}}, src, false); len(got.Services) != 1 {
+	if got := (standupDeps{}).failuresLeft(t.Context(), mate.StandupStatus{Services: []mate.StandupService{{Hostname: "webdev", State: mate.StepFailed}}}, src, false); len(got.Services) != 1 {
 		t.Error("lost the failure of the tier's running classic pair")
 	}
 }

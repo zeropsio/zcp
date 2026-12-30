@@ -52,6 +52,7 @@ var _ SwarmAPI = (*platform.SwarmClient)(nil)
 type LeaseDeps struct {
 	heldKey     string
 	saves       *CopySaves
+	kept        *savedCopy // the save of the copy this return takes
 	mateAcquire bool
 	// draftAcquire: the acquire is zcp's own, for a Draft (DP-44), refused
 	// once the branch's group holds no copy of the agent's.
@@ -1569,6 +1570,8 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, disca
 		if saveErr != nil {
 			return LeaseChange{}, nil, reparkAfterRefusal(ctx, d, rec, wake, handBackOverlay(ctx, d, rec, siblings, rewired, saveErr))
 		}
+		defer saves.settle(ctx, d)
+		guard.kept = &saves[0]
 		again, held, err := guardRelease(ctx, d, rec, discard)
 		if err == nil && again.lost == "" {
 			err = guard.keep.unchanged(ctx, d, again.keep)
@@ -1576,7 +1579,6 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, disca
 				err = saves.check()
 			}
 		}
-		guard.recovery = saves[0].note
 		if err != nil {
 			return LeaseChange{}, held, reparkAfterRefusal(ctx, d, rec, wake, handBackOverlay(ctx, d, rec, siblings, rewired, err))
 		}
@@ -1586,6 +1588,7 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, disca
 	release.canDrop = true
 	view, err := releaseGuarded(ctx, d, release, guard, parkedContainer(verdict.container))
 	if err != nil {
+		err = withNote(err, guard.kept.recovery())
 		return LeaseChange{}, nil, reparkAfterRefusal(ctx, d, rec, wake, handBackOverlay(ctx, d, rec, siblings, rewired, err))
 	}
 	return LeaseChange{Leases: []LeaseView{view}, Rewired: rewired}, nil, nil
@@ -1634,15 +1637,22 @@ func releaseLost(ctx context.Context, d LeaseDeps, rec leaseRecord, why string, 
 func releaseGuarded(ctx context.Context, d LeaseDeps, rec leaseRecord, guard leaseGuardResult, parked bool) (LeaseView, error) {
 	var view LeaseView
 	var err error
+	d.kept = guard.kept
 	if guard.lost != "" {
 		view, err = dropLostLease(ctx, d, rec, guard.lost)
 	} else {
 		view, err = releaseAndDetach(ctx, d, rec, rec.alias())
 	}
+	// Without its container the save is all that is left of the copy, also when
+	// only the record could not be dropped.
+	var stays *recordStaysError
+	if err == nil || errors.As(err, &stays) {
+		guard.kept.stay()
+	}
 	if err != nil {
 		return LeaseView{}, err
 	}
-	view.Recovery = guard.recovery
+	view.Recovery = guard.kept.recovery()
 	view.Note = joinNotes(guard.note, view.Note, releasedParkedNote(parked, guard, view))
 	return view, nil
 }

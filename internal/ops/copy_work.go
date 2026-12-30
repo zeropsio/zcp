@@ -275,7 +275,8 @@ func ReadDevWork(ctx context.Context, d LeaseDeps, host, root string) DevWork {
 
 // CopySaves holds the copies of one delete, replacement or scale until
 // Save finishes the checks and parks the copies before submission. Save
-// answers where the files it kept are.
+// answers where the files it kept are; Sent, with the submission's own error,
+// says whether they stay, and Close removes the saves of one never sent.
 type CopySaves struct {
 	deps    LeaseDeps
 	mu      sync.Mutex
@@ -283,6 +284,7 @@ type CopySaves struct {
 	records []*leaseRecord
 	marks   []string
 	stops   []func()
+	saved   savedCopies
 	err     error
 }
 
@@ -311,8 +313,13 @@ func (s *CopySaves) add(c keptCopy, err error, rec *leaseRecord, work unsavedWor
 	s.marks = append(s.marks, discardMark([]copyRead{{work: work}}))
 }
 
-func (s *CopySaves) Save(ctx context.Context) (string, error) {
-	defer s.Close()
+func (s *CopySaves) Save(ctx context.Context) (note string, err error) {
+	defer s.stopAll()
+	defer func() {
+		if err != nil {
+			s.settle(ctx)
+		}
+	}()
 	if s.err != nil {
 		return "", fmt.Errorf("check ignored files: %w", s.err)
 	}
@@ -329,6 +336,7 @@ func (s *CopySaves) Save(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("keep copies: %w", err)
 	}
+	s.saved = saves
 	next := make([]keptCopy, len(s.copies))
 	for i, c := range s.copies {
 		if rec := s.records[i]; rec != nil && releaseTargetChanged(s.deps.StateDir, *rec) {
@@ -367,7 +375,37 @@ func (s *CopySaves) Save(ctx context.Context) (string, error) {
 	return strings.Join(notes, " "), nil
 }
 
+// Sent takes the submission's error, nil for an accepted one, and gives it back
+// with the folder of the saves that stay. A copy may be gone after any answer
+// but a plain no, so only that no removes them.
+func (s *CopySaves) Sent(ctx context.Context, err error) error {
+	stay := err == nil || !answeredNo(err)
+	for i := range s.saved {
+		s.saved[i].stays = stay
+		err = withNote(err, s.saved[i].recovery())
+	}
+	s.settle(ctx)
+	return err
+}
+
+// answeredNo reports a refusal by zcp or Zerops; a lost or late answer and a
+// call cut on the way are none.
+func answeredNo(err error) bool {
+	var pe *platform.PlatformError
+	return errors.As(err, &pe) && !errors.Is(err, context.Canceled) && !platform.IsUncertain(err) && !platform.IsTransient(err)
+}
+
+func (s *CopySaves) settle(ctx context.Context) {
+	s.saved.settle(ctx, s.deps)
+	s.saved = nil
+}
+
 func (s *CopySaves) Close() {
+	s.stopAll()
+	s.settle(context.Background())
+}
+
+func (s *CopySaves) stopAll() {
 	for _, stop := range s.stops {
 		stop()
 	}

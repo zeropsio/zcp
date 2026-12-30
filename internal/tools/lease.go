@@ -1004,7 +1004,7 @@ func leaseStatusNext(views []ops.LeaseView, mate bool) string {
 	}
 	freed := "Nothing releases a lease by itself"
 	if mate {
-		freed = "zcp releases a change's leases once the person has accepted it and it built, or it is merged or dropped, and an idle one with nothing to lose when an acquire finds its pool full"
+		freed = "zcp releases a change's leases once the person has accepted it and it built, or it is merged or dropped, and an idle one whose work is saved elsewhere when an acquire finds its pool full"
 	}
 	return joinNext(silent, fmt.Sprintf("Idle — nothing has happened in it for a day or more: %s. Each one's idle.next names the release that frees it, or what a release would lose and how to keep it. "+
 		"%s: ask the person before releasing one this conversation did not take.", strings.Join(idle, ", "), freed), parked)

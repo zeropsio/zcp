@@ -65,12 +65,14 @@ func returnHeld(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRec
 		return leaseReturn{}, err
 	}
 	rec.ReturningAt = at
+	d.kept.stay()
 	err := send()
 	if err == nil {
 		return leaseReturn{}, nil
 	}
 	var se *platform.SwarmError
 	if !errors.As(err, &se) || se.Status >= http.StatusInternalServerError || se.Status == http.StatusRequestTimeout {
+		d.kept.lostAnswer()
 		d.heldKey = rec.keyPath(d.StateDir)
 		switch v := readLeaseOwnership(ctx, d, rec); {
 		case v.own.lost():
@@ -81,10 +83,14 @@ func returnHeld(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRec
 			return leaseReturn{refused: err}, nil
 		}
 	}
+	lost := se.Reason == platform.SwarmReasonUnknownLease || se.Reason == platform.SwarmReasonContainerNotFound
+	if !lost {
+		d.kept.refused()
+	}
 	if clearErr := setLeaseReturn(d.StateDir, rec, ""); clearErr != nil {
 		return leaseReturn{}, clearErr
 	}
-	if se.Reason == platform.SwarmReasonUnknownLease || se.Reason == platform.SwarmReasonContainerNotFound {
+	if lost {
 		return leaseReturn{lost: "the orchestrator no longer held this container for this lease"}, nil
 	}
 	rec.ReturningAt = ""
