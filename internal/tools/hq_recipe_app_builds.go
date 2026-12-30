@@ -27,7 +27,8 @@ func recipeUtilityAppBuilds(ctx context.Context, utilities []bundle.GroupUtility
 			if err != nil {
 				return nil, err
 			}
-			if !topology.SameRepoURL(u.BuildFromGit, at) && (repo.Origin == nil || !topology.SameRepoURL(u.BuildFromGit, repo.Origin.URL)) {
+			matchesOrigin := repo.Origin != nil && !repo.Origin.Stopped() && topology.SameRepoURL(u.BuildFromGit, repo.Origin.URL)
+			if !topology.SameRepoURL(u.BuildFromGit, at) && !matchesOrigin {
 				continue
 			}
 			main, err := readMain(ctx, repo.Name)
