@@ -60,7 +60,7 @@ func devServerInputSchema() *jsonschema.Schema {
 		},
 		"command": {
 			Type:        "string",
-			Description: "Shell command that runs the dev server (run as `/bin/sh -c` in workDir, e.g. 'npm run start:dev', 'PORT=3000 bun --watch index.ts'). Required the first time a server is started; later starts reuse its declared or runtime state. On a lease a different command runs in that copy only; on a classic dev service it replaces the declared one. Unused by stop/status/logs.",
+			Description: "Shell command that runs the dev server (run as `/bin/sh -c` in workDir, e.g. 'npm run start:dev', 'PORT=3000 bun --watch index.ts'). For static files, serve only the intended public directory, never the repository root. Before sharing a Draft, verify that its public address blocks access to Git metadata (.git). Required the first time a server is started; later starts reuse its declared or runtime state. On a lease a different command runs in that copy only; on a classic dev service it replaces the declared one. Unused by stop/status/logs.",
 		},
 		"port": {
 			Type:        "integer",

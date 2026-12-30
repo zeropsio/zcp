@@ -17,6 +17,21 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
+// witness: internal/tools/dev_server.go | serve only the intended public directory, never the repository root → serve the repository root
+func TestDevServer_DSTStatic_CommandGuidanceProtectsGitHistory(t *testing.T) {
+	guidance := devServerInputSchema().Properties["command"].Description
+	for _, want := range []string{
+		"serve only the intended public directory",
+		"never the repository root",
+		"Before sharing a Draft, verify",
+		"blocks access to Git metadata (.git)",
+	} {
+		if !strings.Contains(guidance, want) {
+			t.Errorf("command guidance lacks %q", want)
+		}
+	}
+}
+
 // witness: internal/tools/dev_server.go | r.DraftURL = copyURL → r.PreviewURL = copyURL
 func TestDevServer_DSTLeasePreview_OneAddressAndReservedPorts(t *testing.T) {
 	// non-parallel: the Mate status path is process environment.
