@@ -176,6 +176,7 @@ func TestPreview_PVStalled_AServerPastItsListenWaitIsNotSaidToBeStarting(t *test
 }
 
 // witness: internal/devsup/preview.go | case time.Since(s.since) >= ListenWait: → case time.Since(s.since) > ListenWait:
+// witness: internal/devsup/preview.go | if time.Since(s.last) > 2*holdWait { → if false {
 func TestPreview_PVSilent_AWorkingServerStopsAnswering(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -189,16 +190,26 @@ func TestPreview_PVSilent_AWorkingServerStopsAnswering(t *testing.T) {
 			reply  reply
 			want   previewKind
 			reload bool
+			// nobody asks during after
+			unasked bool
 		}{
-			{"first refusal", 0, replyNone, previewHold, true},
-			{"still waiting", ListenWait - time.Second, replyNone, previewHold, false},
-			{"wait expired", time.Second, replyNone, previewFinal, true},
-			{"still unavailable", holdWait, replyNone, previewFinal, false},
-			{"answers again", 0, replyReal, previewForward, true},
-			{"next outage", 0, replyNone, previewHold, true},
+			{"first refusal", 0, replyNone, previewHold, true, false},
+			{"still waiting", ListenWait - time.Second, replyNone, previewHold, false, false},
+			{"wait expired", time.Second, replyNone, previewFinal, true, false},
+			{"still unavailable", holdWait, replyNone, previewFinal, false, false},
+			{"answers again", 0, replyReal, previewForward, true, false},
+			{"next outage", 0, replyNone, previewHold, true, false},
+			{"wait expired again", ListenWait, replyNone, previewFinal, true, false},
+			{"asked after nobody looked", 3 * holdWait, replyNone, previewHold, true, true},
 		} {
-			time.Sleep(tc.after)
+			// An open page asks all along; a gap longer than its request is nobody asking.
 			v, _ := s.previewView("web")
+			left := tc.after
+			for ; !tc.unasked && left > holdWait; left -= holdWait {
+				time.Sleep(holdWait)
+				probedView(v, tc.reply)
+			}
+			time.Sleep(left)
 			got := probedView(v, tc.reply)
 			if got.kind != tc.want || got.status != StatusRunning || holdDone(served, got) != tc.reload {
 				t.Fatalf("%s: view = %+v, reload = %t, want kind %d and reload %t", tc.name, got, holdDone(served, got), tc.want, tc.reload)

@@ -146,9 +146,12 @@ func replyOf(head []byte) reply {
 	return replyReal
 }
 
+// previewSilence is how long a server that worked has not answered. A page
+// that waits asks at least every holdWait: after a longer gap nobody knows
+// what happened between, so the wait starts again.
 type previewSilence struct {
-	mu    sync.Mutex
-	since time.Time
+	mu          sync.Mutex
+	since, last time.Time
 }
 
 func probedView(v previewView, r reply) previewView {
@@ -161,6 +164,10 @@ func probedView(v previewView, r reply) previewView {
 	if s := v.silence; s != nil {
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		if time.Since(s.last) > 2*holdWait {
+			s.since = time.Time{}
+		}
+		s.last = time.Now()
 		switch {
 		case r == replyReal:
 			s.since = time.Time{}
