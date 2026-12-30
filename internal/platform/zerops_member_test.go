@@ -23,7 +23,10 @@ func TestMemberName_MNMember_TheMemberAskedFor(t *testing.T) {
 			return
 		}
 		var asked struct {
-			Search []struct{ Name, Value string }
+			Search []struct {
+				Name  string `json:"name"`
+				Value string `json:"value"`
+			} `json:"search"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&asked)
 		org := ""

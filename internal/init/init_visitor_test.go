@@ -85,7 +85,7 @@ func TestVisitorShell_VVWho_OnlyAPersonsFirstShellAsks(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+			cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // G204: the case's own command
 			cmd.Stdin = strings.NewReader(tc.typed + "exit\n")
 			var stdout strings.Builder
 			cmd.Stdout = &stdout
