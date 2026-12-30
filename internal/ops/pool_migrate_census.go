@@ -188,7 +188,7 @@ printf '%s\n' "$wts" | zl W
 zrun B git for-each-ref --format='%(refname)%09%(upstream:remotename)%09%(upstream:remoteref)' refs/heads/ || exit 4
 heads=$(git for-each-ref --format='%(refname)' refs/heads/) || { echo 'zcp-census-error branches'; exit 4; }
 for r in $heads; do
-  n=$(git rev-list --count "$r" --not ` + gitSavedRefs + `) || { echo "zcp-census-error unpushed $r"; exit 4; }
+  n=$(git rev-list --count "$r" --not ` + gitSavedRefs + ` --) || { echo "zcp-census-error unpushed $r"; exit 4; }
   printf 'U %s\t%s\n' "$r" "$n"
 done
 printf '%s\n' "$wts" | while IFS= read -r l; do
@@ -201,7 +201,7 @@ tagged=$(git rev-list -1 --tags --not --branches ` + gitSavedRefs + `) || { echo
 if [ -n "$tagged" ]; then
   tags=$(git for-each-ref --format='%(refname)' refs/tags/) || { echo 'zcp-census-error tags'; exit 4; }
   for r in $tags; do
-    n=$(git rev-list --count "$r" --not --branches ` + gitSavedRefs + `) || { echo "zcp-census-error tag $r"; exit 4; }
+    n=$(git rev-list --count "$r" --not --branches ` + gitSavedRefs + ` --) || { echo "zcp-census-error tag $r"; exit 4; }
     [ "$n" = 0 ] || printf 'V %s\t%s\n' "$r" "$n"
   done
 fi

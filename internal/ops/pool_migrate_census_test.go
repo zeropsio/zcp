@@ -412,6 +412,7 @@ func censusTagAlone(t *testing.T, root, tag string) {
 // witness: internal/ops/pool_migrate_census.go | [ "$n" = 0 ] || printf → printf
 // witness: internal/ops/pool_migrate_census.go | tagged=$(git rev-list -1 --tags --not --branches ` + gitSavedRefs + `) → tagged=$(git rev-list -1 --tags --not --branches --remotes)
 // witness: internal/ops/pool_migrate_census.go | && len(c.Tags) == 0 → && true
+// witness: internal/ops/pool_migrate_census.go | --count "$r" --not --branches ` + gitSavedRefs + ` --) → --count "$r" --not --branches ` + gitSavedRefs + `)
 func TestPoolMigrateCensus_PCTagged_ACommitOnlyATagHoldsIsNamed(t *testing.T) {
 	t.Parallel()
 	root := censusCleanRepo(t, censusBase(t))
@@ -419,6 +420,15 @@ func TestPoolMigrateCensus_PCTagged_ACommitOnlyATagHoldsIsNamed(t *testing.T) {
 	censusGit(t, root, "tag", "a-file", "HEAD:lib.txt")
 	censusTagAlone(t, root, "v1")
 	censusTagAlone(t, root, "v2")
+	// Git reads a name that is a file too as neither, unless told which.
+	for _, name := range []string{"refs/tags/v2", "refs/heads/main"} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.Dir(name)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name), []byte("a file\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	c, _ := readCensus(t, root)
 	if want := []PoolMigrateTag{{Name: "v1", Unpushed: 1}, {Name: "v2", Unpushed: 1}}; !slices.Equal(c.Tags, want) || c.Clean {
 		t.Errorf("tags = %+v, clean %v; want %+v and not clean", c.Tags, c.Clean, want)

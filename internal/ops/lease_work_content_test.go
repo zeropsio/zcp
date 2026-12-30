@@ -97,6 +97,7 @@ func TestLeaseRelease_LPDiscardContent_ASaveUnderTheSameNamesAsksAgain(t *testin
 // witness: internal/ops/copy_work.go | if _, err := fetch.ExecSSH(ctx, host, leaseGuardFetchCommand()); err != nil { → if _, err := fetch, error(nil); err != nil {
 // witness: internal/ops/copy_work.go | held.files = append(held.files, "?? "+name) → _ = name
 // witness: internal/ops/lease_work_content.go | commands = append(commands, unsavedTags) → _ = unsavedTags
+// witness: internal/ops/lease_checkout.go | fetch -q --prune origin --no-tags → fetch -q --prune origin
 func TestReadDevWork_LRDevWork_NamesWhatOnlyTheServiceHolds(t *testing.T) {
 	t.Parallel()
 	deps, _, work := guardFixture(t)
@@ -118,6 +119,12 @@ func TestReadDevWork_LRDevWork_NamesWhatOnlyTheServiceHolds(t *testing.T) {
 	putIn(t, work, "b.txt", "two")
 	if second := read().Mark(true); first == "" || first == second {
 		t.Errorf("a file saved again keeps the mark %q", first)
+	}
+
+	held := read().Mark(true)
+	gitIn(t, gitIn(t, work, "remote", "get-url", "origin"), "tag", "released", "main")
+	if again := read().Mark(true); again != held {
+		t.Errorf("a tag put on origin changes the mark: %s, %s", held, again)
 	}
 
 	gitIn(t, work, "checkout", "-q", "--detach")
