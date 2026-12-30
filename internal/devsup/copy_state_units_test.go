@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -137,6 +138,40 @@ func TestStartPhase_STCopyLate_APortThatOpensAfterTheWaitRunsTheCopy(t *testing.
 	s.awaitLatePort(sv, g, addr.Port)
 	if got := copyStatus(); got != StatusRunning {
 		t.Errorf("once the port accepts = %s, want running", got)
+	}
+}
+
+// witness: internal/devsup/supervisor_unix.go | 		v.kind, v.status = previewFinal, StatusStarting → 		v.kind = previewHold
+// witness: internal/devsup/supervisor_unix.go | if v.status == StatusRunning && sv.listenWaitEnded { → if sv.listenWaitEnded {
+func TestPreview_PVStalled_AServerPastItsListenWaitIsNotSaidToBeStarting(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	s, err := New(Config{Root: dir, StateDir: dir, Tasks: func() (Tasks, bool) { return Tasks{}, false }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sv := &server{name: "web", spec: Server{Name: "web", Port: 3000, Command: "app"}, desired: DesiredRunning, g: &group{done: make(chan struct{})}, starts: 1}
+	s.servers["web"], s.previewName = sv, "web"
+	awaited, _ := s.previewView("web")
+	if awaited.kind != previewHold {
+		t.Fatalf("while its port is awaited = %+v, want the page that says it is starting", awaited)
+	}
+	sv.answered, sv.listenWaitEnded = true, true
+	stalled, _ := s.previewView("web")
+	title, says := pageText(stalled, time.Now())
+	if pageMark(stalled) != PageMarkFinal || title != "The dev server does not answer" || !slices.Contains(says, "web started, but nothing answers on its port.") {
+		t.Errorf("past the wait = %s, %q %q; want the final page that says nothing answers", pageMark(stalled), title, says)
+	}
+	if !holdDone(pageID(awaited), stalled) {
+		t.Error("the page that says it is starting stays open past the wait")
+	}
+	sv.starting = true
+	if again, _ := s.previewView("web"); again.kind != previewHold {
+		t.Errorf("once it is started again = %+v, want the page that says it is starting", again)
+	}
+	sv.starting, sv.listenWaitEnded = false, false
+	if late, _ := s.previewView("web"); late.kind != previewForward || !holdDone(pageID(stalled), late) {
+		t.Errorf("once its port accepts late = %+v, want its requests forwarded and the page opening it", late)
 	}
 }
 

@@ -56,8 +56,9 @@ const (
 	// previewHold: the holding page that says the server is starting or
 	// restarting.
 	previewHold
-	// previewFinal: the holding page that says why the server is down and
-	// that nothing will start it; it stays until someone does.
+	// previewFinal: the holding page that says why the server is down, or
+	// started and does not answer (StatusStarting), and that nothing will
+	// start it; it stays until someone does or the server answers.
 	previewFinal
 )
 
@@ -297,8 +298,8 @@ func elapsedText(d time.Duration) string {
 // pageText is the holding page's title and lines for v, an exit said as how
 // long before now it was (none for a zero now).
 func pageText(v previewView, now time.Time) (string, []string) {
+	const soon = "This page opens it as soon as it answers."
 	if v.kind == previewHold {
-		const soon = "This page opens it as soon as it answers."
 		switch {
 		case v.status == StatusCrashed:
 			return "Restarting the dev server", []string{v.name + " " + exitText(v.exit, now) + " and starts once more.", soon}
@@ -306,6 +307,9 @@ func pageText(v previewView, now time.Time) (string, []string) {
 			return "Restarting the dev server", []string{v.name + " is starting again: " + v.reason + ".", soon}
 		}
 		return "Starting the dev server", []string{v.name + " is starting.", soon}
+	}
+	if v.status == StatusStarting {
+		return "The dev server does not answer", []string{v.name + " started, but nothing answers on its port.", "Ask your Mate to fix it.", soon}
 	}
 	const opens = "This page opens it once it runs."
 	if v.status == StatusCrashed {

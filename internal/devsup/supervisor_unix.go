@@ -1536,7 +1536,8 @@ func (s *Supervisor) WaitCopy(ctx context.Context, after Status, afterServers ma
 // channel closed at the next change of the servers' state. It never probes:
 // for a live server that answered, the forward's own dial and the reply it
 // relays are the probe, and a refused dial or a reply that never came answers
-// the page (forward.serve, forward.relay, forward.now).
+// the page (forward.serve, forward.relay, forward.now). A start past its
+// listen wait is final though its process lives: nothing starts it again.
 func (s *Supervisor) previewView(name string) (previewView, <-chan struct{}) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1552,6 +1553,9 @@ func (s *Supervisor) previewView(name string) (previewView, <-chan struct{}) {
 		v.reason = sv.restartReason
 	}
 	v.kind = previewAnswer(v.status, sv.retryPending)
+	if v.status == StatusRunning && sv.listenWaitEnded {
+		v.kind, v.status = previewFinal, StatusStarting
+	}
 	return v, changed
 }
 
