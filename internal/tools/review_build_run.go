@@ -192,7 +192,7 @@ func resumePreviewEnd(ctx context.Context, d devGitDeps, hqc hq.Client, work *pr
 }
 
 func keepAcceptedCopies(ctx context.Context, d devGitDeps, work *previewWork, why string) {
-	lines := []string{fmt.Sprintf("change #%d: %s, so its dev copies stay until the next passing Accept, Merge or Drop", work.build.Number, why)}
+	lines := []string{fmt.Sprintf("change #%d: %s, so its dev copies stay: a later accepting build that passes, or the change's merge or drop, ends them", work.build.Number, why)}
 	if err := ops.FinishAcceptRelease(context.WithoutCancel(ctx), d.stateDir, work.build.ID); err != nil {
 		lines = append(lines, err.Error())
 	}
