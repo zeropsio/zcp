@@ -1,6 +1,6 @@
 ---
 id: develop/standup-dev-deployed-wired
-atomIds: [develop-intro, develop-hq-start-from-main, develop-stage-out-of-scope, develop-change-drives-deploy, develop-mate-pages, develop-self-deploy-reproducibility, develop-dynamic-runtime-start-container, develop-knowledge-pointers, develop-auto-close-semantics, develop-verify-matrix]
+atomIds: [develop-intro, develop-hq-start-from-main, develop-change-drives-deploy, develop-mate-pages, develop-self-deploy-reproducibility, develop-dynamic-runtime-start-container, develop-knowledge-pointers, develop-mate-stage, develop-auto-close-semantics, develop-verify-matrix]
 description: "A Mate's stand-up after its dev half deployed, in a Mate wired to its HQ (push configured, close-mode auto) with the stage half still out of scope and never deployed — no delivery, no promotion, no first-deploy branch held open by the stage."
 ---
 === develop-intro ===
@@ -46,32 +46,6 @@ zerops_workflow action="open-change" service="<push-source-host>" title="<what i
 ```
 
 HQ refuses a push to `main`, a tag, or a branch another open change holds: push a branch of your own, never ask for a token.
-
----
-
-=== develop-stage-out-of-scope ===
-### The stage stays as it is this session
-
-This develop session leaves the stage half of these pairs out of scope:
-
-- `appdev` — its stage `appstage` stays as it is
-
-The work runs on the dev half alone: deploy it, start its dev server and
-verify it. The session closes once the dev half is deployed and verified.
-
-Leave the stage untouched: no deploy, cross-deploy or promotion onto it, and
-no commit or push for it — putting work on the stage happens only when the
-person asks for it.
-
-A Mate's stand-up is such a session: when a Mate first deploys services it
-adopted, zcp leaves their stage out on its own, and the stand-up ends at a
-running dev.
-
-When the dev half is verified, end by telling the person what runs there. In a
-Mate, follow the Draft handover when it is described. Outside
-a Mate, putting the work on the stage and trying it at their preview is the next step they can ask for. If
-they already asked for it, start a new develop session once this one closes —
-with the dev half deployed, its stage is part of the work again.
 
 ---
 
@@ -169,6 +143,24 @@ the call and kills the process.
   in a Zerops Box sandbox, never the app's container:
   `zerops_knowledge uri="zerops://themes/pools-and-box"`, section "Running code
   the app's users send".
+
+---
+
+=== develop-mate-stage ===
+### The dev half is yours, the stage is zcp's
+
+```
+zerops_deploy targetService="appdev" setup="dev"
+zerops_verify serviceHostname="appdev"
+```
+
+A dynamic runtime's dev server starts between the two calls; its answer names
+the Draft address people try the work at.
+
+zcp alone deploys a stage, which runs only `main`, and refuses your deploy or
+cross-deploy onto it. The session closes once the dev half is deployed and verified.
+Verify the work there, then hand changed code over as a Draft. A stand-up that changed
+no code has nothing to hand over: tell the person what runs on dev.
 
 ---
 

@@ -1147,8 +1147,8 @@ func TestHandleDevelopBriefing_MateStandUp_LeavesTheStageOut(t *testing.T) {
 					t.Errorf("appdev role = %q, want required", workflow.RoleFor(ws, "appdev"))
 				}
 				text := extractText(result)
-				if !strings.Contains(text, "develop-stage-out-of-scope") && !strings.Contains(text, "The stage stays as it is this session") {
-					t.Errorf("the briefing says the stage stays as it is:\n%s", text)
+				if !strings.Contains(text, "hand changed code over as a Draft") || strings.Contains(text, "The stage stays as it is this session") {
+					t.Errorf("the briefing hands the dev half's work over as a Draft:\n%s", text)
 				}
 			}
 		})

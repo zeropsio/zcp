@@ -1,6 +1,6 @@
 ---
 id: develop/standup-stage-out-of-scope
-atomIds: [develop-first-deploy-intro, develop-env-var-model, develop-first-deploy-existing-repo, develop-stage-out-of-scope, develop-strategy-review, develop-change-drives-deploy, develop-deploy-modes, develop-env-var-channels, develop-first-deploy-env-vars, develop-first-deploy-scaffold-yaml, develop-http-diagnostic, develop-mate-pages, develop-nodejs-greenfield-buildhint, develop-platform-rules-common, develop-reserved-env-names, develop-self-deploy-reproducibility, develop-deploy-files-self-deploy, develop-dynamic-runtime-start-container, develop-first-deploy-write-app, develop-knowledge-pointers, develop-auto-close-semantics, develop-first-deploy-execute, develop-verify-matrix, develop-first-deploy-verify, develop-platform-rules-container]
+atomIds: [develop-first-deploy-intro, develop-env-var-model, develop-first-deploy-existing-repo, develop-strategy-review, develop-change-drives-deploy, develop-deploy-modes, develop-env-var-channels, develop-first-deploy-env-vars, develop-first-deploy-scaffold-yaml, develop-http-diagnostic, develop-mate-pages, develop-nodejs-greenfield-buildhint, develop-platform-rules-common, develop-reserved-env-names, develop-self-deploy-reproducibility, develop-deploy-files-self-deploy, develop-dynamic-runtime-start-container, develop-first-deploy-write-app, develop-knowledge-pointers, develop-mate-stage, develop-auto-close-semantics, develop-first-deploy-execute, develop-verify-matrix, develop-first-deploy-verify, develop-platform-rules-container]
 description: "A Mate's stand-up: an adopted standard pair imported without code (never deployed, close-mode unset), develop started with the stage half out of scope — what a Mate's develop start does by itself. The dev half's first deploy, no promotion."
 ---
 === develop-first-deploy-intro ===
@@ -112,32 +112,6 @@ developers run it locally. Scaffold nothing for it.
 5. **Install as its docs say, in the running container:** `zcp run appdev sh -c 'cd <repo dir> && <the repo's install command>'` (`/var/www` or the code volume's `mountPath`). Nothing answers a prompt: prefix the command with `CI=true` and end it with `</dev/null`. A restart keeps the installed dependencies; a redeploy replaces the dev container with what git carries (`notCarried` lists what is gone), so install again after one.
 6. **Start each dev command as a named dev server**, the command exactly as the repo runs it: `zerops_dev_server action=start hostname="appdev" name="<name>" command="<the repo's dev command>" port=<port>`.
 7. **The subdomain reaches a dev server only beyond loopback:** use the repo's own host or allowed-hosts setting, or a dev mode the repo documents for remote use. Never put your own proxy (socat, a Node pipe) in front of a dev server or edit the repo's config to widen its bind. Without such a setting, tell the person plainly that it listens only on loopback — do not improvise.
-
----
-
-=== develop-stage-out-of-scope ===
-### The stage stays as it is this session
-
-This develop session leaves the stage half of these pairs out of scope:
-
-- `appdev` — its stage `appstage` stays as it is
-
-The work runs on the dev half alone: deploy it, start its dev server and
-verify it. The session closes once the dev half is deployed and verified.
-
-Leave the stage untouched: no deploy, cross-deploy or promotion onto it, and
-no commit or push for it — putting work on the stage happens only when the
-person asks for it.
-
-A Mate's stand-up is such a session: when a Mate first deploys services it
-adopted, zcp leaves their stage out on its own, and the stand-up ends at a
-running dev.
-
-When the dev half is verified, end by telling the person what runs there. In a
-Mate, follow the Draft handover when it is described. Outside
-a Mate, putting the work on the stage and trying it at their preview is the next step they can ask for. If
-they already asked for it, start a new develop session once this one closes —
-with the dev half deployed, its stage is part of the work again.
 
 ---
 
@@ -427,6 +401,24 @@ Repair, which keeps the history:
   in a Zerops Box sandbox, never the app's container:
   `zerops_knowledge uri="zerops://themes/pools-and-box"`, section "Running code
   the app's users send".
+
+---
+
+=== develop-mate-stage ===
+### The dev half is yours, the stage is zcp's
+
+```
+zerops_deploy targetService="appdev" setup="dev"
+zerops_verify serviceHostname="appdev"
+```
+
+A dynamic runtime's dev server starts between the two calls; its answer names
+the Draft address people try the work at.
+
+zcp alone deploys a stage, which runs only `main`, and refuses your deploy or
+cross-deploy onto it. The session closes once the dev half is deployed and verified.
+Verify the work there, then hand changed code over as a Draft. A stand-up that changed
+no code has nothing to hand over: tell the person what runs on dev.
 
 ---
 

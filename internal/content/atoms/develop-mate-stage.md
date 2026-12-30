@@ -4,7 +4,7 @@ priority: 3
 phases: [develop-active]
 mate: [in]
 modes: [standard]
-stageScope: [in-scope]
+stageScope: [in-scope, out-of-scope]
 multiService: aggregate
 title: "A pair in a Mate — work on dev, zcp deploys the stage"
 ---
@@ -20,4 +20,6 @@ A dynamic runtime's dev server starts between the two calls; its answer names
 the Draft address people try the work at.
 
 zcp alone deploys a stage, which runs only `main`, and refuses your deploy or
-cross-deploy onto it. Verify the work on the dev half, then hand it over as a Draft.
+cross-deploy onto it. The session closes once the dev half is deployed and verified.
+Verify the work there, then hand changed code over as a Draft. A stand-up that changed
+no code has nothing to hand over: tell the person what runs on dev.

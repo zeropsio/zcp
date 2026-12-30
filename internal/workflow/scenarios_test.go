@@ -1039,9 +1039,36 @@ func TestScenario_S15_MultiPartRepoPointsToTheMonorepoPlaybook(t *testing.T) {
 	}
 }
 
+// witness: internal/content/atoms/develop-mate-stage.md | stageScope: [in-scope, out-of-scope] → stageScope: [in-scope]
+func TestScenario_WDDevHandover_MatePairIsHandedOverFromDev(t *testing.T) {
+	t.Parallel()
+	corpus, err := LoadAtomCorpus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, deployed := range []bool{false, true} {
+		got, err := Synthesize(StateEnvelope{
+			Phase:       PhaseDevelopActive,
+			Environment: EnvContainer,
+			Mate:        true,
+			Services:    keptInHQ(fixSnapStandUpPair("appdev", "appstage", deployed, topology.CloseModeAuto, topology.GitPushConfigured)),
+			WorkSession: fixStandUpSession("appdev", "appstage"),
+		}, corpus)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireAtomIDsContain(t, "Mate pair, stage out of scope", got, "develop-mate-stage")
+		for _, m := range got {
+			if m.AtomID == "develop-stage-out-of-scope" {
+				t.Errorf("deployed=%v: a Mate is told the person can have its stage deployed by a new session", deployed)
+			}
+		}
+	}
+}
+
 // TestScenario_S14_StageLeftOutOfScope pins the stageScope gate. A develop
-// session that left a standard pair's stage half out of scope (RC-B — and a
-// Mate's stand-up, whose develop start does it by itself) gets no guidance
+// session outside a Mate that left a standard pair's stage half out of scope
+// (RC-B) gets no guidance
 // that promotes to or delivers through that stage, in the first-deploy
 // branch and after the dev half deployed, whatever the close-mode or push
 // state; it gets develop-stage-out-of-scope instead. Once the dev half has

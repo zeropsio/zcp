@@ -322,6 +322,16 @@ func developGoldenScenarios() []goldenScenario {
 			},
 		},
 		{
+			id:          "develop/stage-out-of-scope",
+			description: "Outside a Mate, a standard pair whose dev half deployed and whose stage half the session left out of scope: the work ends at dev and the person can ask for the stage next.",
+			envelope: StateEnvelope{
+				Phase:       PhaseDevelopActive,
+				Environment: EnvContainer,
+				Services:    fixSnapStandUpPair("appdev", "appstage", true, topology.CloseModeAuto, topology.GitPushUnconfigured),
+				WorkSession: fixStandUpSession("appdev", "appstage"),
+			},
+		},
+		{
 			id:          "develop/standup-dev-deployed-wired",
 			description: "A Mate's stand-up after its dev half deployed, in a Mate wired to its HQ (push configured, close-mode auto) with the stage half still out of scope and never deployed — no delivery, no promotion, no first-deploy branch held open by the stage.",
 			envelope: StateEnvelope{

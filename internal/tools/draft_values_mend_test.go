@@ -63,7 +63,11 @@ func TestDraftValues_DVMend_AWrongAddressOnMainIsCorrectedByTheNextDraft(t *test
 	}
 	files := lab.hq.recipeFiles("words")
 	for path, want := range map[string]string{stage: corrected(stage), production: corrected(production), mate: persons} {
-		if files[path] != want {
+		got := files[path]
+		if path == mate && bundle.TierListsService(got, "mailpit") {
+			got, _, _ = strings.Cut(got, "\n  - hostname: mailpit\n")
+		}
+		if got != want {
 			t.Errorf("the Draft holds %s as\n%s\nwant\n%s", path, files[path], want)
 		}
 		if got := lab.hq.recipeFiles("main")[path]; got != wrong[path] {

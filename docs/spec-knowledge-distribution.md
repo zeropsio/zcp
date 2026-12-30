@@ -257,7 +257,7 @@ Where a standard pair's stage half stands in the develop session, read per servi
 | `out-of-scope` | The service is a pair's dev half and the session left its stage half out of scope (`RoleOutOfScope`, "leave the stage as it is"): the work runs on the dev half alone. |
 | `none` | The service is not a pair's dev half. |
 
-**Empty = no gate.** An atom that promotes to or delivers through the stage half declares `[in-scope]` (or `[in-scope, none]` when it also serves services with no stage half, as `develop-git-push-delivery` does), so a session that left the stage out gets no promotion or delivery guidance for it; `develop-stage-out-of-scope` declares `[out-of-scope]` and says what such a session does instead. With `MateEnabled`, develop start leaves every stage of a scoped standard dev half out of scope (`docs/spec-workflows.md` §8, D2f).
+**Empty = no gate.** An atom that promotes to or delivers through the stage half declares `[in-scope]` (or `[in-scope, none]` when it also serves services with no stage half, as `develop-git-push-delivery` does), so a session that left the stage out gets no promotion or delivery guidance for it; `develop-stage-out-of-scope` declares `[out-of-scope]` and says what such a session does instead outside a Mate, `develop-mate-stage` in one. With `MateEnabled`, develop start leaves every stage of a scoped standard dev half out of scope (`docs/spec-workflows.md` §8, D2f).
 
 ### 3.16 `parts` (service-scoped, optional)
 
