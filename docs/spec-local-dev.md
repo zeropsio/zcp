@@ -117,6 +117,13 @@ If the runtime was already ACTIVE when auto-adopt ran, FirstDeployedAt
 is stamped — the fizzy-export case where a service was deployed before
 ZCP was aware of it.
 
+A new pair bootstrapped on a laptop, by the classic or the recipe route,
+takes this shape too: only its stage and managed services are created. Its
+meta is keyed by the plan's dev hostname, and the provision check never asks
+Zerops for that dev half. A new lone dev gets no runtime and no meta. A
+simple service is created and checked as in a container
+(`workflow.DevHalfIsLocal`).
+
 ### Local-Only (no Zerops runtime linked)
 
 User develops locally; zero or multiple Zerops runtimes exist but none

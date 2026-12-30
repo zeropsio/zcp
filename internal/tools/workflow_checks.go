@@ -154,7 +154,7 @@ func checkRepoInitAt(ctx context.Context, ssh ops.SSHDeployer, rt runtime.Info, 
 // checkStagesProvisioned checks every stage of a plan target exists in any
 // alive status — newly imported (NEW/READY_TO_DEPLOY) or already running
 // (ACTIVE); mixed cases (existing dev + new stage) are valid for
-// adoption. When the dev runtime was skipped (local-recipe) or is absent
+// adoption. When the dev runtime is the laptop or is absent
 // (typeCheck), a stage MUST carry the type-check responsibility.
 // StageEffectiveType handles cross-type pairs (nodejs dev → static stage);
 // the plan carries one stage type, so stages of a pair with several are
@@ -197,34 +197,18 @@ func checkProvision(client platform.Client, fetcher platform.LogFetcher, project
 			statusMap[svc.Name] = svc.Status.String()
 		}
 
-		// Local-recipe path (Theme 1): the recipe match-derived plan
-		// still names DevHostname (e.g. "appdev") because that's what
-		// the recipe declares. The provision YAML is localized — appdev
-		// is dropped on its way to zerops_import — so the dev runtime
-		// never lands on Zerops, and a check that requires it would
-		// always fail here. Surfaced by flow-eval-local
-		// recipe-nodejs-hello-world suite 20260507-130710. Skip
-		// dev-existence + dev-type checks in this case; stage takes
-		// the type-check responsibility.
-		skipDevCheck := false
-		if engine != nil && engine.Environment() == workflow.EnvLocal {
-			if bs != nil && bs.Route == workflow.BootstrapRouteRecipe {
-				skipDevCheck = true
-			}
-		}
-
 		var checks []workflow.StepCheck
 		allPassed := true
 
 		for _, target := range plan.Targets {
-			// Check dev runtime exists and is ACTIVE. Skipped in local-
-			// mode + recipe route (see skipDevCheck rationale above) and
-			// when DevHostname is empty (other local-mode shapes).
+			// Check dev runtime exists and is ACTIVE, unless it is the person's
+			// own machine; the stage then takes the type check.
+			devIsLocal := engine != nil && workflow.DevHalfIsLocal(engine.Environment(), bs, target)
 			// A Mate's plan pairs a part's dev pool with its stage: the
 			// pool's live type is the pool's, never the plan's runtime type,
 			// which its stages carry instead.
 			devIsPool := topology.IsPoolType(svcMap[target.Runtime.DevHostname].ServiceStackTypeInfo.ServiceStackTypeVersionName)
-			if !skipDevCheck && target.Runtime.DevHostname != "" {
+			if !devIsLocal && target.Runtime.DevHostname != "" {
 				checks = append(checks, checkServiceRunning(ctx, client, fetcher, projectID, svcMap, target.Runtime.DevHostname)...)
 				if !devIsPool {
 					checks = append(checks, checkServiceType(svcMap, target.Runtime.DevHostname, target.Runtime.Type)...)
@@ -234,7 +218,7 @@ func checkProvision(client platform.Client, fetcher platform.LogFetcher, project
 			// Check stage runtime exists in any alive status.
 			// Stage may be newly imported (NEW/READY_TO_DEPLOY) or already running (ACTIVE).
 			// Mixed cases (existing dev + new stage) are valid for adoption scenarios.
-			typeCheckStages := skipDevCheck || target.Runtime.DevHostname == "" || devIsPool
+			typeCheckStages := devIsLocal || target.Runtime.DevHostname == "" || devIsPool
 			checks = append(checks, checkStagesProvisioned(ctx, client, fetcher, projectID, svcMap, target.Runtime, typeCheckStages, devIsPool && plan.Draft != "")...)
 
 			// Check dependencies.

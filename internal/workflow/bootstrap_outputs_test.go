@@ -553,7 +553,7 @@ func TestWriteBootstrapOutputs_DefaultEmptyCloseDeployMode(t *testing.T) {
 		bootstrapMode topology.Mode
 		env           Environment
 	}{
-		{"dev mode gets empty closeDeployMode", topology.PlanModeDev, EnvLocal},
+		{"dev mode gets empty closeDeployMode", topology.PlanModeDev, EnvContainer},
 		{"simple mode gets empty closeDeployMode", topology.PlanModeSimple, EnvLocal},
 		{"standard mode gets empty closeDeployMode", topology.PlanModeStandard, EnvContainer},
 	}
@@ -607,7 +607,7 @@ func TestWriteBootstrapOutputs_LocalMode_DefaultEmptyCloseDeployMode(t *testing.
 	}
 
 	_, err = eng.BootstrapCompletePlan([]BootstrapTarget{{
-		Runtime: RuntimeTarget{DevHostname: "appdev", Type: "nodejs@22", BootstrapMode: topology.PlanModeDev},
+		Runtime: RuntimeTarget{DevHostname: "appdev", Type: "nodejs@22", BootstrapMode: topology.PlanModeSimple},
 	}}, nil, nil)
 	if err != nil {
 		t.Fatalf("BootstrapCompletePlan: %v", err)
@@ -640,7 +640,7 @@ func TestProvisionMeta_SetsMode(t *testing.T) {
 		env           Environment
 	}{
 		{"standard mode explicit", topology.PlanModeStandard, topology.PlanModeStandard, EnvContainer},
-		{"dev mode", topology.PlanModeDev, topology.PlanModeDev, EnvLocal},
+		{"dev mode", topology.PlanModeDev, topology.PlanModeDev, EnvContainer},
 		{"simple mode", topology.PlanModeSimple, topology.PlanModeSimple, EnvLocal},
 	}
 	for _, tt := range tests {
@@ -1066,9 +1066,8 @@ func TestBuildTransitionMessage_Adoption_NoHelloWorld(t *testing.T) {
 	}
 }
 
-// Bootstrap writes the meta keyed by the dev hostname regardless of
-// environment. Local envs that want a stage-only topology go through
-// adopt-local (writes Mode=local-stage), not bootstrap.
+// Bootstrap keys the meta by the dev hostname in every environment. In local
+// mode that hostname is the laptop, so the pair is recorded as local-stage.
 func TestWriteBootstrapOutputs_LocalMode_KeyedByDevHostname(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -1103,8 +1102,8 @@ func TestWriteBootstrapOutputs_LocalMode_KeyedByDevHostname(t *testing.T) {
 	if meta.FirstStage().Hostname != "appstage" {
 		t.Errorf("stageHostname = %s, want appstage", meta.FirstStage().Hostname)
 	}
-	if meta.Mode != topology.PlanModeStandard {
-		t.Errorf("mode = %s, want standard", meta.Mode)
+	if meta.Mode != topology.PlanModeLocalStage {
+		t.Errorf("mode = %s, want local-stage", meta.Mode)
 	}
 
 	// No separate stage-keyed meta — the stage lives inside the dev meta's
