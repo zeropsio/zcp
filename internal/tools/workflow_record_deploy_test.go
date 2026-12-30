@@ -51,6 +51,20 @@ func TestRecordDeploy_BWRecordPush_RefusesABuildOlderThanThePush(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/workflow_record_deploy.go | !at.Before(last.at) → at.After(last.at)
+func TestRecordDeploy_BWRecordTie_UsesTheLastPushInTheSameSecond(t *testing.T) {
+	const at = "2026-12-23T04:00:10Z"
+	for name, first := range map[string]deployend.End{"open": stillBuilding(""), "deployed": landed("av-1", at)} {
+		ws := &workflow.WorkSession{Deploys: map[string][]workflow.DeployAttempt{"app": {
+			{AttemptedAt: at, Strategy: deployStrategyGitPush, SHA: "1111111", End: first},
+			{AttemptedAt: at, Strategy: deployStrategyGitPush, SHA: "2222222", End: stillBuilding("")},
+		}}}
+		if got := lastPushTo(ws, "app"); got.commit != "2222222" || got.at.Format(time.RFC3339) != at {
+			t.Errorf("first push %s: build lookup uses %+v, want 2222222 at %s", name, got, at)
+		}
+	}
+}
+
 // witness: internal/tools/workflow_record_deploy.go | AttemptedAt: begun, → AttemptedAt: time.Now().UTC().Format(time.RFC3339),
 // witness: internal/tools/workflow_record_deploy.go | case errors.Is(err, workflow.ErrBegunBeforeTask): → case false:
 func TestRecordDeploy_BWRecordTime_CountsForTheTaskItBeganIn(t *testing.T) {
@@ -117,6 +131,29 @@ func TestRecordDeploy_BWRecord_ReadsTheServicesOwnVersionList(t *testing.T) {
 	}
 	if _, _, none := (KeptCallDeps{Client: aiKeyMock(), ProjectID: "proj-1"}).readDeployEnd(t.Context(), "app", workflow.DeployAttempt{}, sentPush{}); none == nil {
 		t.Error("a service with no build is recorded as deployed")
+	}
+}
+
+// witness: internal/tools/workflow_record_deploy.go | if attempt.Setup != "" { → if false {
+func TestRecordDeploy_BWRecordSetup_RetryKeepsTheSelectedSetup(t *testing.T) {
+	client := aiKeyMock().WithServiceAppVersions("svc-app", []platform.AppVersionEvent{
+		{ID: "av-1", ServiceStackID: "svc-app", Status: platform.BuildStatusDeployFailed.Status()},
+	})
+	d := KeptCallDeps{Client: client, ProjectID: "proj-1"}
+	asked := time.Date(2026, 12, 23, 4, 0, 10, 0, time.UTC)
+	for setup, want := range map[string]string{
+		"prod": `targetService="app" appVersion="latest" setup="prod".`,
+		"":     `targetService="app" appVersion="latest".`,
+	} {
+		attempt := workflow.DeployAttempt{AttemptedAt: asked.Format(time.RFC3339), Strategy: deployStrategyAppVersionLabel, Setup: setup,
+			End: deployend.Unseen("app", &platform.AppVersionEvent{ID: "av-1"}, "lost answer", asked)}
+		result, _, refusal := d.readDeployEnd(t.Context(), "app", attempt, sentPush{})
+		if refusal != nil {
+			t.Fatal(getTextContent(t, refusal))
+		}
+		if got := result.End.Next(); !strings.Contains(got, want) {
+			t.Errorf("setup %q: retry %q, want %q", setup, got, want)
+		}
 	}
 }
 

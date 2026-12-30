@@ -177,7 +177,7 @@ func lastPushTo(ws *workflow.WorkSession, host string) sentPush {
 	for _, attempt := range ws.Deploys[host] {
 		at, err := time.Parse(time.RFC3339, attempt.AttemptedAt)
 		counts := attempt.End.Open() || attempt.Strategy == deployStrategyGitPush && attempt.End.Deployed()
-		if err == nil && counts && at.After(last.at) {
+		if err == nil && counts && !at.Before(last.at) {
 			last = sentPush{at: at}
 			if attempt.Strategy == deployStrategyGitPush {
 				last.commit = attempt.SHA
@@ -226,11 +226,15 @@ func (d KeptCallDeps) readDeployEnd(ctx context.Context, host string, attempt wo
 	}
 	if version != nil {
 		again := open.Version()
+		setup := ""
 		if attempt.Strategy == deployStrategyAppVersionLabel {
 			again = appVersionLatest
+			if attempt.Setup != "" {
+				setup = fmt.Sprintf(" setup=%q", attempt.Setup)
+			}
 		}
 		result.SetEnd(deployend.NotSent(host, topology.FailureClassNetwork, "Zerops started no process that puts version "+open.Version()+" up",
-			fmt.Sprintf("Ask for it again: zerops_deploy targetService=%q appVersion=%q.", host, again), time.Now()))
+			fmt.Sprintf("Ask for it again: zerops_deploy targetService=%q appVersion=%q%s.", host, again, setup), time.Now()))
 		return result, version, nil
 	}
 	if by != nil {
