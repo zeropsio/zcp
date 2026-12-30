@@ -784,7 +784,7 @@ func TestDeploy_NewVariantBDevSetup_RunsTheSupervisorOnTheCodeVolume(t *testing.
 // dev-server start redeploys nothing. Only a ZCP_DEVSUP_URL adds a line that
 // downloads that build. A stage or an already deployed dev service keeps its
 // dev setup, and the first start migrates it.
-// witness: internal/tools/dev_server_migrate.go | if meta.IsDeployed() { → if !meta.IsDeployed() {
+// witness: internal/tools/dev_server_migrate.go | if svc.HasDeployedCode() { → if !svc.HasDeployedCode() {
 func TestDeploy_DSHostDeploy_ANewDevSetupRunsUnderTheSupervisor(t *testing.T) {
 	t.Parallel()
 	const override = "https://storage.example.com/devsup/zcp-devsup-linux-amd64"
@@ -808,15 +808,17 @@ func TestDeploy_DSHostDeploy_ANewDevSetupRunsUnderTheSupervisor(t *testing.T) {
 				Hostname: "appdev", Stages: []topology.StageRef{{Hostname: "appstage", SetupName: "prod"}}, Mode: topology.PlanModeStandard,
 				BootstrapSession: "sess1", BootstrappedAt: "2026-10-14", PrimarySetupName: "dev",
 			}
+			var version *platform.ActiveAppVersionDigest
 			if tt.deployed {
 				meta.FirstDeployedAt = "2026-10-14T20:00:00Z"
+				version = &platform.ActiveAppVersionDigest{ID: "previous", Source: "CLI", Built: true}
 			}
 			if err := workflow.WriteServiceMeta(dir, meta); err != nil {
 				t.Fatalf("WriteServiceMeta: %v", err)
 			}
 			mock := platform.NewMock().
 				WithServices([]platform.ServiceStack{
-					{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
+					{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", ActiveAppVersion: version, Status: platform.ReadServiceStatus("ACTIVE"),
 						ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "bun@1.3"}},
 					{ID: "svc-2", Name: "appstage", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
 						ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "bun@1.3"}},
@@ -878,7 +880,7 @@ func (c pushFails) ExecSSHStdin(ctx context.Context, hostname, command string, _
 // then fails still says zcp changed the file: the agent never meets an
 // unexplained zerops.yaml diff.
 // witness: internal/tools/deploy_batch.go | .told(nil)) → .failedSentence[:0])
-// witness: internal/tools/dev_server_migrate.go | if meta.IsDeployed() { → if false {
+// witness: internal/tools/dev_server_migrate.go | if svc.HasDeployedCode() { → if false {
 func TestDeploy_DSDownloadTold_AFailedDeployStillSaysTheDevSetupChanged(t *testing.T) {
 	t.Parallel()
 	for _, tool := range []string{"zerops_deploy", "zerops_deploy_batch"} {
@@ -900,7 +902,7 @@ func aFailedPushSaysTheDevSetupChanged(t *testing.T, tool string) {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
 	mock := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
+		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "previous", Source: "CLI", Built: true}, Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "bun@1.3"}}}).
 		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(), Sequence: 1}})
 	pinnedSetup, _, _, err := ops.AdoptSupervisorYAML([]byte(todaysDevSetup), "dev", "appdev", older, "")
@@ -946,7 +948,7 @@ func TestDeploy_DSDownloadBuild_AFailedBuildSaysTheNextSuccessfulDeployRunsZerop
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
 	mock := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
+		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "previous", Source: "CLI", Built: true}, Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "bun@1.3"}}}).
 		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-2", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.BuildStatusBuildFailed.Status(), Sequence: 2}})
 	pinnedSetup, _, _, err := ops.AdoptSupervisorYAML([]byte(todaysDevSetup), "dev", "appdev", older, "")
@@ -969,5 +971,64 @@ func TestDeploy_DSDownloadBuild_AFailedBuildSaysTheNextSuccessfulDeployRunsZerop
 	}
 	if want := `Before this deploy zcp removed the zcp-devsup download line (v9.200.0) from setup "dev" of zerops.yml, because the supervisor on appdev (zcp-devsup v9.200.0) cannot run declaration format 1, the one zcp writes; this deploy failed, so appdev runs the zcp-devsup Zerops provides only after its next successful deploy. zcp committed zerops.yml on branch feat-x as a commit of its own`; !strings.HasPrefix(parsed.Message, want) {
 		t.Errorf("message = %q, want it to start %q", parsed.Message, want)
+	}
+}
+
+// witness: internal/tools/dev_server_migrate.go | if svc.HasDeployedCode() { → if meta.IsDeployed() {
+func TestDevelop_DSAdopted_TheDevVersionDecidesScopeAndSetup(t *testing.T) {
+	t.Parallel()
+	placeholder := &platform.ActiveAppVersionDigest{ID: "import", Source: platform.AppVersionSourceNone}
+	built := &platform.ActiveAppVersionDigest{ID: "build", Source: "CLI", Built: true}
+	for _, tc := range []struct {
+		name, stamp               string
+		version                   *platform.ActiveAppVersionDigest
+		unread, leaveStage, first bool
+	}{
+		{name: "only Stage built", stamp: "2026-10-14", version: placeholder, leaveStage: true, first: true},
+		{name: "dev built before adoption", version: built},
+		{name: "direct read failed", stamp: "2026-10-14", unread: true, leaveStage: true},
+		{name: "dev missing", stamp: "2026-10-14", leaveStage: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			meta := &workflow.ServiceMeta{
+				Hostname: "appdev", Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}},
+				BootstrappedAt: "2026-10-14", FirstDeployedAt: tc.stamp, PrimarySetupName: "dev",
+			}
+			if err := workflow.WriteServiceMeta(dir, meta); err != nil {
+				t.Fatal(err)
+			}
+			services := []platform.ServiceStack{{Name: "appstage", ActiveAppVersion: built}}
+			if tc.version != nil {
+				services = append(services, platform.ServiceStack{
+					Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ActiveAppVersion: tc.version,
+					ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "bun@1.3"},
+				})
+			}
+			client := platform.NewMock().WithServices(services)
+			if tc.unread {
+				client.WithError("ListServicesDirect", errors.New("unavailable"))
+			}
+			stages := mateStandUpStages(t.Context(), client, "proj", workflow.ManagedRuntimeIndex([]*workflow.ServiceMeta{meta}), []string{"appdev"})
+			if (len(stages) == 1 && stages[0] == "appstage") != tc.leaveStage {
+				t.Errorf("stages left out = %v, want Stage left out = %t", stages, tc.leaveStage)
+			}
+			const edit = "# local change\n"
+			yaml := edit + todaysDevSetup
+			c := &devservertest.Container{YAMLFile: "zerops.yml", YAML: yaml, Git: &devservertest.Repo{Branch: "work", Uncommitted: []string{"zerops.yml"}}}
+			if _, err := superviseDevSetup(t.Context(), nil, client, "proj", c, dir, DevsupSource{}, "", "appdev", "dev", ""); err != nil {
+				t.Fatal(err)
+			}
+			if tc.first {
+				if !strings.Contains(c.YAML, "start: zcp-devsup run") {
+					t.Error("empty dev kept its old start command")
+				}
+			} else if c.YAML != yaml {
+				t.Error("rewrote the dev setup without evidence of an empty dev")
+			}
+			if !strings.Contains(c.YAML, edit) || len(c.Git.Commits) != 0 {
+				t.Error("lost or committed a local edit")
+			}
+		})
 	}
 }

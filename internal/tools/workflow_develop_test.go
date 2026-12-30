@@ -1105,7 +1105,7 @@ func TestHandleDevelopBriefing_MateStandUp_LeavesTheStageOut(t *testing.T) {
 		{name: "not a Mate", mate: false, adopted: true, devVersion: placeholder, scope: []string{"appdev"}},
 		{name: "Mate, a pair it created for a task", mate: true, adopted: false, devVersion: placeholder, scope: []string{"appdev"}},
 		{name: "Mate, dev half runs deployed code", mate: true, adopted: true, devVersion: deployedCode, scope: []string{"appdev"}},
-		{name: "Mate, a deploy on record", mate: true, adopted: true, firstDeploy: "2026-09-29T20:00:00Z", devVersion: placeholder, scope: []string{"appdev"}},
+		{name: "Mate, only the sibling deployed", mate: true, adopted: true, wantStageOut: true, firstDeploy: "2026-09-29T20:00:00Z", devVersion: placeholder, scope: []string{"appdev"}},
 		{name: "Mate, only the stage in scope", mate: true, adopted: true, devVersion: placeholder, scope: []string{"appstage"}},
 	}
 	for _, tt := range tests {

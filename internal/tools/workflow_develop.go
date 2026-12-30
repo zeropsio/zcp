@@ -454,7 +454,7 @@ func mateStandUpStages(ctx context.Context, client platform.Client, projectID st
 		if m == nil || m.ModeFor(h) != topology.ModeStandard || m.Hostname != h || !m.HasStage() {
 			continue
 		}
-		if !m.IsAdopted() || m.IsDeployed() {
+		if !m.IsAdopted() {
 			continue
 		}
 		candidates = append(candidates, m)
@@ -472,7 +472,7 @@ func mateStandUpStages(ctx context.Context, client platform.Client, projectID st
 	}
 	var stages []string
 	for _, m := range candidates {
-		if workflow.DeriveDeployed(m.Hostname, live[m.Hostname], m, nil) {
+		if dev := live[m.Hostname]; dev != nil && dev.HasDeployedCode() {
 			continue
 		}
 		stages = append(stages, m.StageHostnames()...)

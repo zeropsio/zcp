@@ -22,7 +22,7 @@ func TestResolve_GitPushFromAPairWithThreeStages_BuildsEveryStage(t *testing.T) 
 	t.Parallel()
 	meta := gitPushThreeStagePair()
 	snaps := SnapshotsFromMetas([]*ServiceMeta{meta})
-	intent := Resolve(snaps[0], snaps)
+	intent := ResolveAfterDeploy(snaps[0], snaps)
 	want := []topology.StageRef{
 		{Hostname: "webstage", SetupName: "web"},
 		{Hostname: "apistage", SetupName: "api"},
@@ -57,7 +57,7 @@ func TestResolve_SelfDeployAndOneStage_BuildsIsTheOneBuildTarget(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			snaps := SnapshotsFromMetas([]*ServiceMeta{tt.meta})
-			if got := Resolve(snaps[0], snaps).Builds(); !slices.Equal(got, tt.want) {
+			if got := ResolveAfterDeploy(snaps[0], snaps).Builds(); !slices.Equal(got, tt.want) {
 				t.Errorf("Builds() = %+v, want %+v", got, tt.want)
 			}
 		})

@@ -45,6 +45,7 @@ func TestHQPairPlan_HPACCEPTED_NamesNoCallAMateRefuses(t *testing.T) {
 							services := SnapshotsFromMetas([]*ServiceMeta{hqPairMeta(mode, closeMode, push, deployed)})
 							hosts := make([]string, 0, len(services))
 							for i := range services {
+								services[i].Deployed = deployed
 								services[i].RuntimeClass = runtime
 								hosts = append(hosts, services[i].Hostname)
 							}
@@ -87,6 +88,9 @@ func TestHQPairPlan_HPSTAGE_IsTheDevHalfsDraft(t *testing.T) {
 		Phase: PhaseDevelopActive, Mate: true,
 		Services:    SnapshotsFromMetas([]*ServiceMeta{hqPairMeta(topology.ModeStandard, topology.CloseModeAuto, topology.GitPushConfigured, true)}),
 		WorkSession: &WorkSessionSummary{Intent: "change the page", Services: []string{"appstage"}},
+	}
+	for i := range env.Services {
+		env.Services[i].Deployed = true
 	}
 	plan := BuildPlan(env)
 	if plan.Primary.Tool != "zerops_dev_server" || plan.Primary.Args["hostname"] != "appdev" {

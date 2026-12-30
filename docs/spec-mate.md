@@ -1990,7 +1990,7 @@ runs as a `runtime` entry beside it (decision D).
 `TestDevServer_WorkDirOfACrewCopy_NeverRewritesTheDeclaredCwd`.
 
 **A new dev setup** gets the `run.start` before it ever runs: the first deploy of a dev-mode
-dynamic dev service (a self-deploy, the pair never deployed) — through `zerops_deploy`,
+dynamic dev service (a self-deploy when the direct service list shows no code on that target) — through `zerops_deploy`,
 `zerops_deploy_batch` or `zerops_standup`'s dev-half deploy, one path for all three — writes it
 into the dev setup it deploys, and the deploy's `message` says so and asks for the edit to be committed (the stand-up report
 carries each deploy's `message` and `warnings`); an edit that fails is one of its `warnings`. The

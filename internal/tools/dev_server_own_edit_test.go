@@ -33,14 +33,16 @@ func ownEditDeployServer(t *testing.T, c ops.SSHDeployer, deployed bool) *mcp.Se
 		Hostname: "appdev", Mode: topology.PlanModeDev, BootstrapSession: "sess1",
 		BootstrappedAt: "2026-10-14", PrimarySetupName: "dev",
 	}
+	var version *platform.ActiveAppVersionDigest
 	if deployed {
 		meta.FirstDeployedAt = "2026-10-14T20:00:00Z"
+		version = &platform.ActiveAppVersionDigest{ID: "previous", Source: "CLI", Built: true}
 	}
 	if err := workflow.WriteServiceMeta(dir, meta); err != nil {
 		t.Fatalf("WriteServiceMeta: %v", err)
 	}
 	mock := platform.NewMock().
-		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", Status: platform.ReadServiceStatus("ACTIVE"),
+		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev", ProjectID: "proj-1", ActiveAppVersion: version, Status: platform.ReadServiceStatus("ACTIVE"),
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "bun@1.3"}}}).
 		WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-1", ProjectID: "proj-1", ServiceStackID: "svc-1", Status: platform.AppVersionStatusActive.Status(), Sequence: 1}})
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)

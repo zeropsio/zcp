@@ -548,3 +548,54 @@ func TestRecordDeployAttempt_SO11_AnEarlierTasksDeployDoesNotCountForThisOne(t *
 		t.Errorf("the task's own deploy left %d attempts, want 1", got)
 	}
 }
+
+// witness: internal/workflow/deploy_intent_targets.go | ResolveAfterDeploy(target, snaps).Builds() → Resolve(target, snaps).Builds()
+func TestWorkSession_SOTargets_CloseAndProgressRequireTheSameBuilds(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		push    topology.GitPushState
+		ready   string
+		total   int
+		pending []string
+		closed  bool
+		unread  bool
+	}{
+		{name: "configured push built Stage", push: topology.GitPushConfigured, ready: "appstage", total: 1, closed: true},
+		{name: "configured push still needs Stage", push: topology.GitPushConfigured, ready: "appdev", total: 1, pending: []string{"appstage"}},
+		{name: "direct delivery still needs Stage", push: topology.GitPushUnconfigured, ready: "appdev", total: 2, pending: []string{"appstage"}},
+		{name: "unreadable delivery", ready: "appdev", unread: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			meta := &ServiceMeta{
+				Hostname: "appdev", Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}},
+				BootstrappedAt: "2026-10-14", CloseDeployMode: topology.CloseModeAuto, GitPushState: tc.push,
+			}
+			if err := WriteServiceMeta(dir, meta); err != nil {
+				t.Fatal(err)
+			}
+			ws := &WorkSession{
+				Services: []string{"appdev", "appstage"},
+				Deploys:  map[string][]DeployAttempt{tc.ready: {{AttemptedAt: "t", End: landed("", "t")}}},
+				Verifies: map[string][]VerifyAttempt{tc.ready: {{AttemptedAt: "t", PassedAt: "t", Passed: true}}},
+			}
+			if tc.unread {
+				ws.Services = []string{"appdev"}
+				if err := os.WriteFile(filepath.Join(dir, "services", "broken.json"), []byte("{"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p := AutoCloseProgressOf(dir, ws)
+			if tc.unread && p.Status != AutoCloseGated {
+				t.Error("unreadable delivery did not block progress")
+			}
+			if p.Total != tc.total || p.Ready != tc.total-len(tc.pending) || !equalStringSlices(p.Pending, tc.pending) {
+				t.Errorf("progress = %+v, want total %d, pending %v", p, tc.total, tc.pending)
+			}
+			if closed, _, _ := DeriveCloseState(dir, ws); closed != tc.closed {
+				t.Errorf("closed = %t, want %t", closed, tc.closed)
+			}
+		})
+	}
+}

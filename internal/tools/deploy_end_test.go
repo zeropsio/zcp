@@ -181,6 +181,7 @@ func newDeployEndProject(t *testing.T, end deployEnd, stateDir string) *deployEn
 	}
 	service := func(name, runs string) platform.ServiceStack {
 		return platform.ServiceStack{ID: deployEndIDs[name], Name: name, Status: platform.ReadServiceStatus("ACTIVE"), Ports: []platform.Port{{Port: 3000, Protocol: "tcp", Scheme: "http"}},
+			ActiveAppVersion:     &platform.ActiveAppVersionDigest{ID: "previous", Source: "CLI", Built: true},
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: runs, ServiceStackTypeCategoryName: "USER"}}
 	}
 	client := platform.NewMock().WithPushes(make(chan struct{})).WithLogAccess(&platform.LogAccess{URL: "https://logs.example"}).

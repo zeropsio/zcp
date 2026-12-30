@@ -625,11 +625,6 @@ func anticipatedBuilds(meta *workflow.ServiceMeta) []topology.StageRef {
 	if meta == nil {
 		return nil
 	}
-	// Deployed=true forces past-first-deploy semantics: the integration the
-	// agent is wiring will fire on subsequent pushes, never on the initial
-	// commit. Without this override the FirstDeployBypass branch collapses
-	// BuildTarget to self for a fresh meta whose FirstDeployedAt isn't
-	// stamped yet.
 	snap := workflow.ServiceSnapshot{
 		Hostname:        meta.Hostname,
 		Mode:            pushSourceMode(meta, meta.Hostname),
@@ -639,11 +634,10 @@ func anticipatedBuilds(meta *workflow.ServiceMeta) []topology.StageRef {
 		SetupName:       meta.SetupNameFor(meta.Hostname),
 		CIBuildTarget:   meta.CIBuildTarget(),
 		DevIsPool:       meta.DevIsPool(),
-		Deployed:        true,
 	}
 	snaps := workflow.SnapshotsFromMetas([]*workflow.ServiceMeta{meta})
 	if !snap.DevIsPool {
-		return workflow.Resolve(snap, snaps).Builds()
+		return workflow.ResolveAfterDeploy(snap, snaps).Builds()
 	}
 	// A pair keyed by its dev pool: no push builds the pool (its image is a
 	// deploy of its own, DP-7), so the CI builds every stage, each as it
@@ -654,8 +648,7 @@ func anticipatedBuilds(meta *workflow.ServiceMeta) []topology.StageRef {
 		if _, ok := meta.StageFor(s.Hostname); ok && (target == "" || target == s.Hostname) {
 			s.CloseDeployMode = topology.CloseModeAuto
 			s.GitPushState = topology.GitPushConfigured
-			s.Deployed = true
-			builds = append(builds, workflow.Resolve(s, snaps).Builds()...)
+			builds = append(builds, workflow.ResolveAfterDeploy(s, snaps).Builds()...)
 		}
 	}
 	return builds

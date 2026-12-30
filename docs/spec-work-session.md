@@ -460,7 +460,13 @@ not an ad-hoc OR.
 Auto-complete is **computed at read time** from the gate, never written as an
 event. `DeriveCloseState` (over `EvaluateAutoClose`) returns "auto-complete" when
 both a close-mode gate over the ROLE-FILTERED denominator AND a deploy+verify
-check over the PAIR-RESOLVED targets pass:
+check over the PAIR-RESOLVED targets pass.
+
+Progress and completion use the configured delivery without the first-deploy bypass.
+A configured push from dev requires the stages it builds or the single target selected for CI.
+Direct delivery requires each required runtime separately. HQ code stays direct and a pool never counts as a build target.
+Only the session's own deploy and verification records count. An unreadable service record blocks completion.
+If there are no pair records, each required service gates itself.
 
 ```
 autoClose = len(Services) > 0 &&

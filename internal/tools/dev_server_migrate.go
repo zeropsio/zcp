@@ -213,7 +213,7 @@ func superviseDevSetup(ctx context.Context, say ops.ProgressCallback, client pla
 	if err != nil {
 		return devSetupMove{}, fmt.Errorf("dev-server supervisor: %w", err)
 	}
-	if meta.IsDeployed() {
+	if svc.HasDeployedCode() {
 		return replaceDevsupDownload(ctx, say, ssh, target, setup, url, workingDir, meta.WorkingDirFor(target))
 	}
 	base := readOwnEditBase(ctx, ssh, target, workingDir)

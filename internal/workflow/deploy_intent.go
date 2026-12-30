@@ -113,10 +113,7 @@ type DeployIntent struct {
 	// git-push delivery; false for direct.
 	RequiresAsyncAck bool
 
-	// FirstDeployBypass is true when target.Deployed=false. Signals callers
-	// that the very first deploy must use direct delivery regardless of
-	// CloseDeployMode — git-push needs committed code + remote credentials
-	// that are typically set up after the first deploy lands.
+	// FirstDeployBypass selects direct delivery when planning a first deploy.
 	FirstDeployBypass bool
 }
 
@@ -166,12 +163,22 @@ func Resolve(target ServiceSnapshot, services []ServiceSnapshot) DeployIntent {
 // lease as its source, or leaves the choice open. Every other target resolves
 // as Resolve does.
 func ResolveWithLeases(target ServiceSnapshot, services []ServiceSnapshot, leases []LeaseSnapshot) DeployIntent {
-	if intent, ok := resolvePoolPair(target, services, leases); ok {
+	return resolveIntent(target, services, leases, !target.Deployed)
+}
+
+// ResolveAfterDeploy identifies what the configured delivery builds.
+// A missing live reading says nothing about whether this is a first deploy.
+func ResolveAfterDeploy(target ServiceSnapshot, services []ServiceSnapshot) DeployIntent {
+	return resolveIntent(target, services, nil, false)
+}
+
+func resolveIntent(target ServiceSnapshot, services []ServiceSnapshot, leases []LeaseSnapshot, firstDeployBypass bool) DeployIntent {
+	if intent, ok := resolvePoolPair(target, services, leases, firstDeployBypass); ok {
 		return intent
 	}
 	intent := DeployIntent{
 		DeployTool:        deployToolName,
-		FirstDeployBypass: !target.Deployed,
+		FirstDeployBypass: firstDeployBypass,
 	}
 
 	intent.Delivery = resolveDelivery(target, intent.FirstDeployBypass)
@@ -284,8 +291,7 @@ func ResolveWithLeases(target ServiceSnapshot, services []ServiceSnapshot, lease
 //     the stage's deploy. With no lease held or several to choose from there
 //     is no source: PushSource stays empty and no tool call is rendered. A
 //     manual close mode stays the user's.
-func resolvePoolPair(target ServiceSnapshot, services []ServiceSnapshot, leases []LeaseSnapshot) (DeployIntent, bool) {
-	firstDeployBypass := !target.Deployed
+func resolvePoolPair(target ServiceSnapshot, services []ServiceSnapshot, leases []LeaseSnapshot, firstDeployBypass bool) (DeployIntent, bool) {
 	if target.DevIsPool {
 		return DeployIntent{
 			Delivery:          resolveDelivery(target, firstDeployBypass),

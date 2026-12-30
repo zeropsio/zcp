@@ -576,7 +576,7 @@ func autoCloseGateOpen(stateDir string, ws *WorkSession) bool {
 	}
 	metas, err := ListServiceMetas(stateDir)
 	if err != nil {
-		return true
+		return false
 	}
 	idx := ManagedRuntimeIndex(metas)
 	// RC-B: only RoleRequired services participate in the close-mode gate — a
@@ -664,7 +664,10 @@ func AutoCloseProgressOf(stateDir string, ws *WorkSession) *AutoCloseProgress {
 	// offending services.
 	if stateDir != "" {
 		metas, err := ListServiceMetas(stateDir)
-		if err == nil {
+		if err != nil {
+			progress.Status = AutoCloseGated
+			progress.Reason = "Could not read service records to determine the build targets. Check workflow status again."
+		} else {
 			idx := ManagedRuntimeIndex(metas)
 			var blocked []string
 			// RC-B: only required services can block — match the gate.

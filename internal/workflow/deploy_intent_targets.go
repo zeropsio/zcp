@@ -6,29 +6,13 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
-// SnapshotsFromMetas builds minimal ServiceSnapshots from ServiceMeta for
-// resolver consumption in non-envelope contexts — the auto-close gate in
-// work_session.go evaluates without live API state, so it can't reuse the
-// envelope's `buildServiceSnapshots`. For standard pairs, this helper emits
-// both the dev-half snapshot (with its stages populated) AND a synthetic
-// snapshot per stage (Mode=ModeStage) so DeployIntent.Resolve can answer
-// findDevHalfForStage and produce a paired BuildTarget.
-//
-// Status / Deployed / Resumable / TypeVersion / RuntimeClass stay zero —
-// those are live-API state irrelevant to deploy-target resolution, which
-// keys only off Mode / CloseDeployMode / GitPushState / CodeInHQ / Stages /
-// Hostname.
-//
-// Skips nil and !IsComplete() metas so callers don't have to pre-filter.
-// A pair keyed by its dev pool yields the pool half marked DevIsPool (with
-// ModeFor's empty mode) and its stages, as the envelope does.
+// SnapshotsFromMetas projects the pair and its stages without live deployment facts.
 func SnapshotsFromMetas(metas []*ServiceMeta) []ServiceSnapshot {
 	out := make([]ServiceSnapshot, 0, len(metas)*2)
 	for _, m := range metas {
 		if m == nil || !m.IsComplete() {
 			continue
 		}
-		deployed := m.FirstDeployedAt != ""
 		out = append(out, ServiceSnapshot{
 			Hostname:         m.Hostname,
 			Mode:             m.ModeFor(m.Hostname),
@@ -42,7 +26,6 @@ func SnapshotsFromMetas(metas []*ServiceMeta) []ServiceSnapshot {
 			DevIsPool:        m.DevIsPool(),
 			CodeInHQ:         m.CodeInHQ(),
 			Bootstrapped:     true,
-			Deployed:         deployed,
 		})
 		if m.Mode != topology.ModeStandard {
 			continue
@@ -59,26 +42,14 @@ func SnapshotsFromMetas(metas []*ServiceMeta) []ServiceSnapshot {
 				TrackedRef:       m.TrackedRef,
 				CodeInHQ:         m.CodeInHQ(),
 				Bootstrapped:     true,
-				Deployed:         deployed,
 			})
 		}
 	}
 	return out
 }
 
-// ResolvedDeployTargets returns the deduplicated set of hostnames whose
-// deploy/verify state actually gates auto-close, after DeployIntent.Resolve
-// collapses self/cross-deploy and git-push pair-build-target cases.
-//
-// For closeMode=auto self-deploy modes this returns ws.Services (deduped).
-// For git-push standard pairs it collapses to the stage build target so the
-// gate doesn't wait for a dev deploy that no longer happens under git-push
-// delivery.
-//
-// Reads service metas via ListServiceMetas. Falls back to ws.Services (with
-// dedup) when stateDir is empty, ListServiceMetas errors, or no metas exist
-// — degraded mode preserves pre-resolver gate behavior so legacy
-// adopted-without-meta paths keep working.
+// ResolvedDeployTargets returns the builds that gate progress and completion.
+// Without pair records, each required service gates itself. Unreadable records prevent completion.
 //
 // With metas, a service no pair names any more drops out: develop's scope
 // admits only hostnames a pair names, so one no pair names is a service whose
@@ -97,7 +68,10 @@ func ResolvedDeployTargets(stateDir string, ws *WorkSession) []string {
 		return dedupStrings(required)
 	}
 	metas, err := ListServiceMetas(stateDir)
-	if err != nil || len(metas) == 0 {
+	if err != nil {
+		return nil
+	}
+	if len(metas) == 0 {
 		return dedupStrings(required)
 	}
 	snaps := SnapshotsFromMetas(metas)
@@ -116,7 +90,7 @@ func ResolvedDeployTargets(stateDir string, ws *WorkSession) []string {
 			continue
 		}
 		built := []string{h}
-		if bts := Resolve(target, snaps).Builds(); len(bts) > 0 {
+		if bts := ResolveAfterDeploy(target, snaps).Builds(); len(bts) > 0 {
 			built = built[:0]
 			for _, bt := range bts {
 				built = append(built, bt.Hostname)
