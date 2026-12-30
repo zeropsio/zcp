@@ -257,13 +257,14 @@ const (
 )
 
 // newMainsWorld is a main's preview at from with zcp's pass over it begun, the
-// calls of ends ending as they say and main built in takes.
-func newMainsWorld(t *testing.T, from string, takes time.Duration, ends map[string]outsideEnd) *mainsWorld {
+// calls of ends ending as they say and main built in takes, its build failed
+// as fails writes where given.
+func newMainsWorld(t *testing.T, from string, takes time.Duration, ends map[string]outsideEnd, fails func(*platform.Process)) *mainsWorld {
 	t.Helper()
 	stage := previewTestMain()
 	stage.ServiceStackTypeInfo.ServiceStackTypeCategoryName, stage.SubdomainAccess = "USER", false
 	stage.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "v-old", Source: "GIT", Built: true}
-	w := &mainsWorld{outside: newOutside(ends), t: t, takes: takes, main: strings.Repeat("c", 40), tier: hqtest.Recipe(t, "tier.absent"),
+	w := &mainsWorld{outside: newOutside(ends), t: t, takes: takes, fails: fails, main: strings.Repeat("c", 40), tier: hqtest.Recipe(t, "tier.absent"),
 		previewProject: &previewProject{Mock: platform.NewMock().WithProject(&platform.Project{ID: "project", SubdomainHost: runsTestSubdomainHost}).
 			WithServices([]platform.ServiceStack{stage}).WithPushes(make(chan struct{}))}}
 	w.versions()
@@ -391,7 +392,7 @@ func TestPreviewPass_MRUnread_EveryAnswerOfThePassHasItsEnd(t *testing.T) {
 			t.Parallel()
 			check := func(call string, end outsideEnd, want string) (order []string) {
 				synctest.Test(t, func(t *testing.T) {
-					w := newMainsWorld(t, tc.from, time.Minute, map[string]outsideEnd{call: end})
+					w := newMainsWorld(t, tc.from, time.Minute, map[string]outsideEnd{call: end}, nil)
 					if got := w.end(); got != want {
 						t.Errorf("%s %s: main's preview %s, want %s", call, end, got, want)
 					}
@@ -448,7 +449,7 @@ func TestPreviewPass_MRAskAgain_AnUnansweredPassIsAskedAgainAndThenEnds(t *testi
 			if tc.unread == 0 {
 				takes, ends["switch-on 1"] = 31*time.Minute, endUnwritten
 			}
-			w := newMainsWorld(t, fromOlderMain, takes, ends)
+			w := newMainsWorld(t, fromOlderMain, takes, ends, nil)
 			if tc.heard != "" {
 				time.Sleep(5 * time.Second)
 				synctest.Wait()
@@ -480,11 +481,9 @@ func TestPreviewPass_ZFMainEnds_AFailedMainHoldsNoPreviewForHours(t *testing.T) 
 	} {
 		synctest.Test(t, func(t *testing.T) {
 			start := time.Now()
-			w := newMainsWorld(t, fromOlderMain, 14*time.Minute, nil)
-			synctest.Wait()
-			w.fails = func(p *platform.Process) {
+			w := newMainsWorld(t, fromOlderMain, 14*time.Minute, nil, func(p *platform.Process) {
 				p.ErrorCode, p.AppVersion = "500", &platform.ProcessAppVersion{ID: p.AppVersion.ID, Name: p.AppVersion.Name, ReadinessRanOut: tc.within}
-			}
+			})
 			time.Sleep(3 * time.Hour)
 			synctest.Wait()
 			if settled := w.settled.Sub(start); settled < tc.settled-time.Minute || settled > tc.settled+time.Minute || len(w.failed) != tc.builds || !strings.Contains(strings.Join(w.lines, "\n"), tc.says) {
@@ -518,7 +517,7 @@ func TestPreviewPass_MRFollow_ABuildOfMainIsFollowedToItsEndOrItsLimit(t *testin
 		} {
 			synctest.Test(t, func(t *testing.T) {
 				start := time.Now()
-				w := newMainsWorld(t, from, tc.takes, nil)
+				w := newMainsWorld(t, from, tc.takes, nil, nil)
 				time.Sleep(tc.settles)
 				left := w.end()
 				if settled := w.settled.Sub(start); left != tc.left || settled < tc.settles || settled > tc.settles+time.Minute {
