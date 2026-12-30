@@ -155,6 +155,52 @@ func ownEnvOrigin(t *testing.T) (origin string, heads map[string]string) {
 	return origin, heads
 }
 
+// witness: internal/ops/lease_checkout.go | git.OwnIgnoredRead("HEAD", `"$target"`) → git.OwnIgnoredRead(`"$target"`, `"$target"`)
+func TestLeaseCheckout_LPResumeIgnored_AnIgnoredFileSurvivesTheSwitch(t *testing.T) {
+	t.Parallel()
+	origin, _, feat := originWithBranches(t)
+	for name, tt := range map[string]struct {
+		branch, from, file, body string
+		rec                      leaseRecord
+		warm, stops              bool
+	}{
+		"existing branch":          {branch: "feat", file: "feat.txt", body: "local", stops: true},
+		"new branch":               {branch: "new", from: "feat", file: "feat.txt/upload", body: "local", stops: true},
+		"merge source":             {branch: "new", rec: leaseRecord{Combine: []leaseStartHead{{Branch: "feat", Head: feat}}}, file: "feat.txt", body: "local", stops: true},
+		"same content":             {branch: "feat", file: "feat.txt", body: "f"},
+		"beside the incoming file": {branch: "feat", file: "other.txt", body: "local"},
+		"warm clone":               {branch: "feat", file: "feat.txt", body: "image", warm: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			work := t.TempDir()
+			runCheckout(t, work, origin, "main")
+			gitIn(t, work, "checkout", "-q", "--detach")
+			gitIn(t, work, "branch", "-q", "-D", "main")
+			putOwn(t, work, ".git/info/exclude", "*.txt\n")
+			putOwn(t, work, tt.file, tt.body)
+			if tt.warm {
+				putOwn(t, work, ".git/"+leaseWarmStateFile, "repo "+leaseWarmRepoKey(origin)+"\ndone\n")
+			}
+
+			command := leaseResumeCommandFrom(work, origin, tt.branch, "", tt.from, "", "", tt.rec, false)
+			cmd := exec.CommandContext(t.Context(), "sh", "-c", command)
+			cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+			out, err := cmd.CombinedOutput()
+			if !tt.warm {
+				assertLabFiles(t, work, map[string]string{tt.file: tt.body})
+			}
+			if tt.stops {
+				if exitStatus(err) != leaseOwnFileExit || !strings.Contains(string(out), tt.file) || gitIn(t, work, "for-each-ref", "refs/heads") != "" {
+					t.Errorf("resume = %v, want exit %d naming %s and no branch: %s", err, leaseOwnFileExit, tt.file, out)
+				}
+			} else if err != nil || gitIn(t, work, "symbolic-ref", "--short", "HEAD") != tt.branch {
+				t.Errorf("resume = %v, want branch %s: %s", err, tt.branch, out)
+			}
+		})
+	}
+}
+
 // witness: internal/ops/lease_checkout.go | own := keepOwn( → own := "true "+keepOwn("HEAD")[:0]+keepOwn(
 // witness: internal/ops/lease_checkout.go | 2>&1 || mine=1 → 2>&1 || mine=
 // witness: internal/ops/lease_checkout.go | || ! git rev-parse -q --verify HEAD >/dev/null 2>&1 || mine=1 → || mine=1

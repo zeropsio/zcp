@@ -219,7 +219,7 @@ func leaseCheckoutStartCommand(workDir, repo, branch, base, from, hqURL, tokenSc
 // leaseCheckoutSteps are a checkout command's steps in three runs: head
 // enters the work dir and takes its flock; cut settles a warm clone, fetches
 // and puts the work dir on the branch — every step that changes work, stopped
-// before a secret file of the agent's own would be written over (keepOwn); noWork
+// before overwriting an ignored file or a secret (keepOwn); noWork
 // are the steps after the cut that change none: the git identity, the ignore
 // lines (leaseIgnoreCommand), the hook for private keys (git.KeyHookCommand),
 // the credential helpers and the stable number. from is the branch a branch new to
@@ -315,9 +315,11 @@ func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope str
 }
 
 // keepOwn ends a checkout before it changes a file of an agent's copy when a
-// switch to one of commits would write over a secret file git does not track.
+// switch to one of commits would overwrite an ignored file or an untracked secret.
 func keepOwn(commits ...string) string {
-	return "{ [ -z \"$mine\" ] || { own=$(" + git.OwnSecretsRead("", commits...) + ") || exit 1; " +
+	ignored := "for target in " + strings.Join(commits, " ") + "; do " +
+		git.OwnIgnoredRead("HEAD", `"$target"`) + " || exit 1; done"
+	return "{ [ -z \"$mine\" ] || { own=$(" + git.OwnSecretsRead("", commits...) + " && " + ignored + ") || exit 1; " +
 		"[ -z \"$own\" ] || { printf '%s\\n' \"$own\" >&2; exit " + strconv.Itoa(leaseOwnFileExit) + "; }; }; }"
 }
 
@@ -366,7 +368,7 @@ const (
 )
 
 // ownFileRefusal refuses a checkout that would write over the files of the
-// copy alias that out names (git.OwnSecretsRead).
+// copy alias that out names.
 func ownFileRefusal(alias, branch, out string) *platform.PlatformError {
 	files := git.ParseOwnSecrets(out)
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
