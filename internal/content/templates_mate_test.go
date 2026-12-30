@@ -65,6 +65,28 @@ func TestTemplates_TPSplit_AsksOnceHowToSplitSeveralPieces(t *testing.T) {
 	}
 }
 
+// witness: internal/knowledge/playbooks/board.md | use `zerops_list_mates` only if available → use `zerops_list_mates`
+func TestTemplates_TPBoard_OnlyLooksUpAnotherMateWhenAvailable(t *testing.T) {
+	t.Parallel()
+	store, err := knowledge.GetEmbeddedStore()
+	if err != nil {
+		t.Fatalf("load embedded knowledge: %v", err)
+	}
+	board, err := store.Get("zerops://playbooks/board")
+	if err != nil {
+		t.Fatalf("read the board playbook: %v", err)
+	}
+	for _, tc := range []struct{ name, want string }{
+		{"lookup", "use `zerops_list_mates` only if available"},
+		{"missing tool", "cannot propose work for another Mate"},
+		{"local board", "propose a local task or plan without `mate`"},
+	} {
+		if !strings.Contains(board.Content, tc.want) {
+			t.Errorf("%s: board playbook lacks %q", tc.name, tc.want)
+		}
+	}
+}
+
 // witness: internal/content/templates/agents_shared.md | Share a Preview only knowing its version and access. → Share a Preview as soon as the draft is described.
 // witness: internal/content/templates/agents_shared.md | work in progress anyone with it can open → the app
 // witness: internal/content/templates/agents_application.md | zerops://atoms/develop-mate-accept → zerops://playbooks/mate-application
