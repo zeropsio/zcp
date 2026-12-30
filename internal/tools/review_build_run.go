@@ -1083,10 +1083,13 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 	if asked {
 		part.result.Commit, part.result.Main = r.commit(part.binding), part.binding.main
 	}
+	if res.AppVersionID != "" {
+		// A lost answer keeps its record too: the version may run.
+		r.recordVersion(ctx, part, res)
+	}
 	if err == nil {
 		part.result.AppVersionID = res.AppVersionID
 		part.found = reviewVersion{seen: seenLive, id: res.AppVersionID, process: res.ProcessID}
-		r.recordVersion(ctx, part, res)
 		return submitAccepted, nil
 	}
 	var conflict *ops.MergeConflictError

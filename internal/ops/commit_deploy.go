@@ -364,7 +364,7 @@ func (r commitRun) submit(ctx context.Context, source DeploySource, req CommitDe
 			found.Commit, found.PageFile = req.Commit, opened.PageFile
 			return found, true, nil
 		}
-		return CommitDeployResult{AppVersionID: versionID, Commit: req.Commit}, true, err
+		return CommitDeployResult{AppVersionID: versionID, Commit: req.Commit, PageFile: opened.PageFile}, true, err
 	default:
 		removeVersion(ctx, r.client, versionID)
 		return CommitDeployResult{}, true, err

@@ -4167,6 +4167,63 @@ func TestPreviewDeploy_RBSubmission_AnUnansweredSubmissionIsNeverRepeated(t *tes
 	}
 }
 
+// previewLostAnswer builds each candidate it is asked for and loses the answer,
+// and the next read of the project's processes does not show the build yet.
+type previewLostAnswer struct {
+	*previewPublicStage
+	unseen bool
+}
+
+func (s *previewLostAnswer) BuildAndDeployAppVersion(ctx context.Context, id, yaml, setup string) (*platform.Process, error) {
+	if _, err := s.previewPublicStage.BuildAndDeployAppVersion(ctx, id, yaml, setup); err != nil {
+		return nil, err
+	}
+	s.unseen = true
+	return nil, platform.NewPlatformError(platform.ErrZeropsWriteUncertain, "the stage did not answer", "")
+}
+
+func (s *previewLostAnswer) GetProjectProcessesDirect(ctx context.Context, project string) ([]platform.Process, error) {
+	if s.unseen {
+		s.unseen = false
+		return nil, nil
+	}
+	return s.previewPublicStage.GetProjectProcessesDirect(ctx, project)
+}
+
+// RB-LOSTANSWER — a candidate whose build answer was lost and that then runs
+// is the version zcp holds the commit and the pages of.
+// witness: internal/tools/review_build_run.go | 	if res.AppVersionID != "" { → 	if err == nil {
+// witness: internal/ops/commit_deploy.go | Commit: req.Commit, PageFile: opened.PageFile}, true, err → Commit: req.Commit}, true, err
+func TestPreviewDeploy_RBLostAnswer_TheRunningCandidateKeepsItsCommitAndPages(t *testing.T) {
+	t.Parallel()
+	d := previewTestDeps(t)
+	preview := previewTestPreview()
+	stage := &previewPublicStage{Mock: previewTestServices(d.client.(*platform.Mock), preview), service: preview}
+	client := &previewSubmission{Client: &previewLostAnswer{previewPublicStage: stage}}
+	d.client = client
+	report := previewReport{hq: previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
+		_, reply := previewAnswerProgress(t, req)
+		return reply, nil
+	}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"},
+		waits: &previewWaits{retryAt: func(context.Context, time.Time) (<-chan struct{}, error) { return rung(), nil }}}
+	run := previewTestRun(t, d, &report, reviewTestSource{yaml: "zerops: [{setup: api}]",
+		pageFile: `{"service":"api","page":"orders","label":"Orders","purpose":"app","path":"/orders"}` + "\n"})
+	binding := previewTestBinding()
+	result := hq.PreviewBuildFinish{TakeID: "take-1", Repos: []hq.FinishRepo{{Repo: "code", Head: hqtest.PreviewHead}}, Parts: []hq.PreviewBuildPart{{PreviewPart: binding.part}}}
+	if err := run.run(t.Context(), []previewBinding{binding}, &result); err != nil || result.Outcome != hq.PreviewBuildPassed || client.creates != 1 {
+		t.Fatalf("the build ended %+v after %d submissions, %v; want passed after one", result, client.creates, err)
+	}
+	active := stage.service.ActiveAppVersion.ID
+	records, err := ops.ReadPreviewRecords(d.stateDir)
+	if record := records[preview.ID]; err != nil || record.AppVersionID != active || record.Commit != hqtest.PreviewHead {
+		t.Errorf("record %+v, %v; want version %s at the described head", record, err, active)
+	}
+	pages, err := ops.ReadVersionPages(d.stateDir)
+	if held := pages[preview.ID]; err != nil || len(held) != 1 || held[0].AppVersionID != active || len(held[0].Pages.Pages) != 1 || held[0].Pages.Pages[0].Path != "/orders" {
+		t.Errorf("pages %+v, %v; want version %s's /orders", held, err, active)
+	}
+}
+
 type previewSubmission struct {
 	platform.Client
 	creates int

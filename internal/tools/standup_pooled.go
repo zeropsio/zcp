@@ -551,6 +551,11 @@ func (d standupDeps) commitDeployOnce(ctx context.Context, sp *standupPair, s po
 	req := ops.CommitDeployRequest{ServiceID: svc.ID, Hostname: s.host, Setup: s.setup, Repository: sp.repository, Commit: commit, Older: older}
 	req.Over = &over
 	res, err := ops.CommitDeploy(ctx, d.batch.client, d.source, req)
+	if s.kind == mate.RowStage {
+		if err := ops.RecordVersionPages(ctx, d.batch.stateDir, svc.ID, s.setup, res); err != nil {
+			fmt.Fprintf(os.Stderr, "zcp: stand-up: %s: %v\n", s.host, err)
+		}
+	}
 	var overtaken *ops.OvertakenError
 	switch {
 	case errors.As(err, &overtaken):
@@ -570,11 +575,6 @@ func (d standupDeps) commitDeployOnce(ctx context.Context, sp *standupPair, s po
 		return buildEnd{unsure: unsure}
 	}
 	end := buildEnd{started: true}
-	if s.kind == mate.RowStage {
-		if err := ops.RecordVersionPages(ctx, d.batch.stateDir, svc.ID, s.setup, res); err != nil {
-			fmt.Fprintf(os.Stderr, "zcp: stand-up: %s: %v\n", s.host, err)
-		}
-	}
 	rows.set(s.host, func(in *ops.StandupRowInput) {
 		in.Commit, in.AppVersionID, in.ProcessID = res.Commit, res.AppVersionID, res.ProcessID
 	})

@@ -811,11 +811,11 @@ func (s mainStage) deploy(ctx context.Context, d devGitDeps, source ops.DeploySo
 		ServiceID: s.svc.ID, Hostname: s.svc.Name, Setup: s.setup,
 		Repository: app + "/" + s.repo, Commit: s.main,
 	})
-	if err != nil {
-		return "", fmt.Errorf("could not deploy main to %s: %w", s.svc.Name, err)
-	}
 	if err := ops.RecordVersionPages(ctx, d.stateDir, s.svc.ID, s.setup, result); err != nil {
 		fmt.Fprintf(os.Stderr, "zcp: main's deploy to %s: %v\n", s.svc.Name, err)
+	}
+	if err != nil {
+		return "", fmt.Errorf("could not deploy main to %s: %w", s.svc.Name, err)
 	}
 	return result.ProcessID, nil
 }

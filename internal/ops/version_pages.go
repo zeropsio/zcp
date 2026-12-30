@@ -44,7 +44,8 @@ func ReadVersionPages(stateDir string) (map[string][]VersionPages, error) {
 }
 
 // RecordVersionPages keeps the pages deployed's source states for setup, the
-// service's own. A joined build read no source: its first submit recorded it.
+// service's own, also when the answer to its build was lost: the version may
+// run. A joined build read no source: its first submit recorded it.
 func RecordVersionPages(ctx context.Context, stateDir, serviceID, setup string, deployed CommitDeployResult) error {
 	if deployed.PageFile == nil || deployed.AppVersionID == "" || setup == "" {
 		return nil
