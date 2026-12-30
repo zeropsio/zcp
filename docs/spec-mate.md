@@ -2732,7 +2732,7 @@ repositories, its head and the current `main` the state names (the take's `repos
 complete part set, and builds each part into the change's own preview service of it (§2.8e): a
 changed part from its repository's taken head merged onto that repository's `main` (a
 head with a history of its own onto `main`'s unwritten root is its own tree, as HQ lands it), a
-caller from its repository's `main` as the state names it at the take. Its finish reports each of
+caller from the `main` that zcp selects for it at Take. Its finish reports each of
 the build's repositories with its head and, on a pass of an Accept or Rebuild, its built tree.
 If a part awaits its pool or stage, zcp leaves it out before choosing callers.
 If every changed part waits, zcp names the services to allow under Needs you.
@@ -2749,14 +2749,15 @@ merge's; a change that removes the one its `main` has does not pass
 `TestPreviewRun_RBRepoSource_EachPartBuildsFromItsOwnRepositorysHeadOnItsMain`,
 `TestPreviewFinish_RBFinishRepos_EachRepositoryWithItsHeadAndBuiltTree`.
 
-The part set is `[{repo, part, setup, role, calls?}]`, one entry per affected part (§2.8e *What a
+The part set is `[{repo, part, setup, role, calls?, main?}]`, one entry per affected part (§2.8e *What a
 change affects*): `role` `changed` for a changed part, `caller` for a caller; `repo` the part's
 repository, `part` the hostname of its main's preview, `setup` the setup that stage deploys (its
 recorded setup, else the one its repository's stand-up tier names; Mate's preview variant where the
 stage deploys one, §10.10), and `calls` the other parts of the set it calls, absent when none: those
 its values point at (§2.8e *What a change affects*;
-`TestPreviewTake_RBCalls_EachPartCallsThePartsItsValuesPointAt`). A
-Take names the mains its part set was read at: once any repository's `main` moved before the Take, the
+`TestPreviewTake_RBCalls_EachPartCallsThePartsItsValuesPointAt`). For every caller, zcp sends
+the selected commit in `main`, even when the build covers its repository. HQ keeps it with the part.
+A Take names the mains its part set was read at: once any repository's `main` moved before the Take, the
 set is read anew (B3), since main's new code can call a changed part
 (`TestPreviewTake_RBNewMain_ThePartSetIsTheOneOfTheMainTheTakeNames`). HQ orders the
 change's repositories by these calls, and merges them in that order
@@ -2798,22 +2799,28 @@ subdomain do not change the probe), passes on 2xx and 3xx and fails in health on
 (`TestReviewSetup_RBOwnSetup_EachVariantServesWhatItsOwnSetupDeclares`,
 `TestPreviewStage_RBFirstSetup_FirstRealSetupIsProbedOverAPlaceholder`). Only a passing Accept records an Accepted version, keeps its refs and queues GitHub delivery.
 
-HQ keeps one Take of a build, so a run sends a Take that HQ did not answer again, unchanged, until
-the Mate's state (§2.8) shows the build taken. A wake is a new read of that state, or the opening of the
-Mate's link while zcp holds a build. The tables below are the whole model of a run. A build is one of:
+HQ keeps one Take per build. Only an acknowledgement lets zcp use the part set it prepared.
+If HQ's state shows the build taken after a lost answer, zcp resumes HQ's record with fresh bindings.
+Each caller keeps its selected commit for the candidate, setup, vault inputs, probe and result.
+If the part lacks a pin, the covered repository's taken `main` applies.
+For an external caller without a pin, zcp looks for the candidate named for today's `main`.
+If a known version cannot confirm that source, the part waits and can end unavailable.
+Without a recorded Take acknowledgement, a resumed Accept leaves the dev copies in place (§8 DP-34 of docs/spec-workflows.md).
+
+A wake is a new read of the Mate's state, or the opening of the Mate's link while zcp holds a build. The tables below are the whole model of a run. A build is one of:
 
 | Row | Build state | Event | Next |
 | --- | --- | --- | --- |
 | B1 | queued in HQ's state | no other build is being taken, `main` is known, and main's previews settled for a read naming the same stage commit of every repository (§2.8e Main's preview) | taking |
 | B2 | taking | HQ recorded the Take or refused it for good, or the Take's answer is lost | taken; a lost answer waits (W4) |
-| B3 | taking; taken with the answer lost | the attempt ended and HQ recorded no Take of it; a `main` moved since the part set was read, HQ answered the repeated Take `main_moved`, or its state names an earlier run's Take | to take, on the next wake, or at once when HQ shows it taken; at once |
+| B3 | taking; taken with the answer lost | the attempt ended and HQ recorded no Take of it; a `main` moved since the part set was read, HQ answered the repeated Take `main_moved`, or its state shows a Take whose answer zcp lacks | to take, on the next wake, or at once when HQ shows it taken; at once |
 | B4 | building in HQ's state, no run here | zcp started, or HQ answers again | taken |
 | B5 | taken | a part failed, every part passed, or a wait gave up, the read of the taken part set included | ended, with its Finish |
 | B6 | taking, taken | HQ withdrew the build (Stop or void) | withdrawn: no Finish, its services handed to the preview pass (§2.8e) |
 
 Each part of a taken build has one state. Its first is unread, also after a restart of zcp: a
-resumed take is a fresh read into the same rows, and only the steps HQ recorded are carried over;
-a take whose end is kept (W3) reads no part.
+resumed take uses the recorded parts, calls, mains and progress.
+A take whose end is kept (W3) reads no part.
 A part's service is the change's preview service of that part, found by its mark (§2.8e).
 
 | Row | Part state | Observation | Next |
@@ -2845,7 +2852,7 @@ three causes and for nothing else:
 | --- | --- | --- | --- |
 | W2 | Zerops or a part's service does not answer, or Zerops itself failed a candidate's build | 10 s, 20 s and 40 s, then every minute for five minutes | unavailable |
 | W3 | HQ does not answer, sends incomplete JSON or requires a Mate update | the delays of W2, then every minute for the queue, built trees and Finish | A progress report stops after the delays of W2. A queue read or a Finish waits until HQ answers or the run ends. A tree read also ends 45 minutes after HQ last took a report of this run, or after zcp saw the result if HQ took none: unavailable, with the last cause. |
-| W4 | HQ did not answer a sent Take | 10 s, 20 s and 40 s, then every minute while HQ lists the build queued | HQ records or refuses the Take, or the run ends. A request to update the Mate permits another attempt on both the first and repeated Take. |
+| W4 | HQ did not answer a sent Take | 10 s, 20 s and 40 s, then every minute while HQ lists the build queued on the same mains | HQ records or refuses the Take, or the run ends. A request to update the Mate permits another attempt on both the first and repeated Take. |
 
 Each progress report carries all steps. If HQ refuses one, returns a different sequence or gives
 no answer through W3's tries, zcp logs it and continues. Until HQ records a report from this run,

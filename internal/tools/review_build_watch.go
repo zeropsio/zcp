@@ -246,7 +246,7 @@ func (o *previewObserver) ask(ctx context.Context, woke bool, tries int) {
 // end settles a job whose worker ended with err.
 func (o *previewObserver) end(id string, job *previewJob, err error) {
 	job.next = time.Time{}
-	if job.state == jobTaken && !errors.Is(err, errTakeUnrecorded) {
+	if job.state == jobTaken && !errors.Is(err, errPreviewPrepareAgain) {
 		job.state = jobEnded
 		return
 	}

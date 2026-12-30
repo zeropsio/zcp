@@ -833,8 +833,8 @@ func TestPreviewTake_RBNewMain_ThePartSetIsTheOneOfTheMainTheTakeNames(t *testin
 			t.Fatal(err)
 		}
 	}
-	alone := hq.PreviewPart{Repo: "code", Part: "apistage", Setup: "api", Role: topology.PreviewChanged}
-	called := []hq.PreviewPart{alone, {Repo: "web", Part: "webstage", Setup: "web", Role: topology.PreviewCaller, Calls: []string{"apistage"}}}
+	alone := hq.PreviewTakePart{PreviewPart: previewTestBinding().part}
+	called := []hq.PreviewTakePart{alone, {PreviewPart: hq.PreviewPart{Repo: "web", Part: "webstage", Setup: "web", Role: topology.PreviewCaller, Calls: []string{"apistage"}}, Main: after}}
 	for _, tc := range []struct {
 		name string
 		// moves is the read of the state that first names now; the pass ends
@@ -845,11 +845,11 @@ func TestPreviewTake_RBNewMain_ThePartSetIsTheOneOfTheMainTheTakeNames(t *testin
 		// reads is the reads up to the Take: a job's part set and its Take
 		// read once each, and so does the observer after a job.
 		reads int32
-		want  []hq.PreviewPart
+		want  []hq.PreviewTakePart
 	}{
 		{"web merges after the part set is read", 2, at(after), false, 5, called},
 		{"HQ moves web's main before the part set is read and tells nobody", 1, at(after), true, 2, called},
-		{"a repository is made after the part set is read", 2, at(before, hq.MateRepo{Name: "worker", MainHead: &born}), false, 2, []hq.PreviewPart{alone}},
+		{"a repository is made after the part set is read", 2, at(before, hq.MateRepo{Name: "worker", MainHead: &born}), false, 2, []hq.PreviewTakePart{alone}},
 	} {
 		func() {
 			ctx, cancel := context.WithCancel(t.Context())
@@ -1332,10 +1332,10 @@ func TestPreviewTake_RBEmpty_AnEmptySetEndsWithoutASnapshot(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/review_build_take.go | 				return none, errPreviewPrepareAgain → 				return hq.PreviewBuildReceipt{State: current.State, TakeID: current.TakeID}, nil
 // witness: internal/tools/review_build_take.go | return hqWaitsForMateUpdate(err) || previewTakeRefusal(err) → return previewTakeRefusal(err)
 // witness: internal/tools/review_build_take.go | && !hqWaitsForMateUpdate(sent): → :
-// witness: internal/tools/review_build_take.go | return none, fmt.Errorf("%w: %w", errTakeUnrecorded, sent) → return none, sent
-// witness: internal/tools/review_build_take.go | if !slices.Equal(current.Repos, take.Repos) || len(take.Parts) == 0 { → if false {
+// witness: internal/tools/review_build_take.go | return none, fmt.Errorf("%w: %w", errPreviewPrepareAgain, sent) → return none, sent
 // witness: internal/tools/review_build_take.go | case platform.ClassOf(sent) == platform.ClassRefused && !hqWaitsForMateUpdate(sent): → case false:
 // witness: internal/tools/review_build_take.go | delay := hqRetryDelay(w.waits.take) → delay := cmp.Or(reviewRetryDelay(w.waits.take), 24*time.Hour)
 // witness: internal/tools/review_build_take.go | read, err = work.readQueue(ctx) → read = work.read()
@@ -1343,7 +1343,6 @@ func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesHQsState(t *testing.T) {
 	t.Parallel()
 	const saysSpent = "Preview build build-1: HQ recorded none of 9 Takes, so zcp sends it every minute until HQ does: hq unavailable: hq /api/mate/preview-builds/build-1/take: no answer: unexpected EOF"
 	const saysUnsent = "Preview build build-1: HQ recorded none of 9 Takes, so zcp sends it every minute until HQ does: hq unavailable: unavailable"
-	const unrecorded = "run Preview build build-1: execute Preview build: admit Preview build: receive the Preview take: HQ did not record this Preview take"
 	for _, tc := range []struct {
 		// takes is how each send of the Take comes back, the later ones answered.
 		takes   []outsideEnd
@@ -1353,9 +1352,10 @@ func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesHQsState(t *testing.T) {
 		want  string
 		says  string
 	}{
-		{[]outsideEnd{endWritten}, "", 0, "passed after 1m1s, sent 1, copies end", saysEnded},
+		{[]outsideEnd{endWritten}, takenOtherSetup, 0, "failed after 0s, sent 1, copies stay", prepareAgain},
+		{[]outsideEnd{endWritten}, "", 0, "passed after 1m1s, sent 1, copies stay", prepareAgain},
 		{[]outsideEnd{endUnwritten, endAnswered}, "", 0, "passed after 1m11s, sent 2, copies end", saysEnded},
-		{[]outsideEnd{endUnwritten, endWritten}, "", 0, "passed after 1m11s, sent 2, copies end", saysEnded},
+		{[]outsideEnd{endUnwritten, endWritten}, "", 0, "passed after 1m11s, sent 2, copies stay", prepareAgain},
 		{[]outsideEnd{endUnwritten, endZCP}, "", 0, "passed after 1m11s, sent 2, copies stay", ""},
 		{[]outsideEnd{endUnwritten, endUnwritten}, "", 0, "passed after 1m31s, sent 3, copies end", saysEnded},
 		{slices.Repeat([]outsideEnd{endUnwritten}, 12), "", 0, "passed after 11m11s, sent 13, copies end", saysSpent + "\n" + saysEnded},
@@ -1365,11 +1365,11 @@ func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesHQsState(t *testing.T) {
 		{[]outsideEnd{endRefused}, reasonMateNeedsUpdate, 0, "passed after 1m11s, sent 2, copies end", saysEnded},
 		{[]outsideEnd{endUnwritten, endRefused}, reasonMateNeedsUpdate, 0, "passed after 1m31s, sent 3, copies end", saysEnded},
 		{[]outsideEnd{endUnwritten, endRefused}, "unavailable", 0, "passed after 1m31s, sent 3, copies end", saysEnded},
-		{[]outsideEnd{endUnwritten, endRefused}, "build_taken", 0, "passed after 1m11s, sent 2, copies end", saysEnded},
-		{[]outsideEnd{endUnwritten, endRefused}, takenUnread, 0, "passed after 1m41s, sent 2, copies end", saysEnded},
-		{[]outsideEnd{endUnwritten, endRefused}, takenBefore, 0, "passed after 1m11s, sent 2, copies stay", unrecorded},
+		{[]outsideEnd{endUnwritten, endRefused}, "build_taken", 0, "passed after 1m11s, sent 2, copies stay", prepareAgain},
+		{[]outsideEnd{endUnwritten, endRefused}, takenUnread, 0, "passed after 1m41s, sent 2, copies stay", prepareAgain},
+		{[]outsideEnd{endUnwritten, endRefused}, takenBefore, 0, "passed after 1m11s, sent 2, copies stay", prepareAgain},
 		{[]outsideEnd{endUnwritten, endRefused}, "build_ended", 0, "stopped after 10s, sent 2, copies stay", ""},
-		{[]outsideEnd{endUnwritten, endRefused}, "main_moved", 0, "passed after 1m11s, sent 3, copies end", unrecorded + ": hq refused: 409 conflict (main_moved)\n" + saysEnded},
+		{[]outsideEnd{endUnwritten, endRefused}, "main_moved", 0, "passed after 1m11s, sent 3, copies end", prepareAgain + ": hq refused: 409 conflict (main_moved)\n" + saysEnded},
 		{[]outsideEnd{endUnwritten, endRefused}, "mate_gone", 0, "void mate_gone after 10s, sent 2, copies stay", saysTake + "(mate_gone)"},
 		{[]outsideEnd{endUnwritten, endRefused}, "revision_moved", 0, "void revision_moved after 10s, sent 2, copies stay", saysTake + "(revision_moved)"},
 		{[]outsideEnd{endUnwritten, endRefused}, "build_not_found", 0, "unavailable not_taken after 2h0m0s, sent 2, copies stay",
@@ -1388,6 +1388,7 @@ func TestPreviewTake_RBReceipt_AnUnansweredTakeUsesHQsState(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/review_build_take.go | previewQueuedMains(latest, work.build, at) → previewQueuedMains(latest, work.build, nil)
 // witness: internal/tools/review_build_take.go | previewTakeRefusal(err) == takeMainMoved → previewTakeRefusal(err) == takeBuildTaken
 func TestPreviewTake_RBTakeRetry_PreWriteFailureRetriesWithCurrentMain(t *testing.T) {
 	t.Parallel()
@@ -1400,6 +1401,7 @@ func TestPreviewTake_RBTakeRetry_PreWriteFailureRetriesWithCurrentMain(t *testin
 	}{
 		{name: "HQ unavailable", status: 503, body: hqUnavailableBody, failedWrites: 1},
 		{name: "connection refused", transport: syscall.ECONNREFUSED, failedWrites: 1},
+		{name: "caller moved after a lost answer", transport: io.ErrUnexpectedEOF, nextMain: newMain, failedWrites: 1, wantErr: true},
 		{name: "main moved, not yet read", status: 409, body: hqtest.Change(t, "take.main-moved"), failedWrites: 1},
 		{name: "main moved", status: 409, body: hqtest.Change(t, "take.main-moved"), nextMain: newMain, failedWrites: 1, wantErr: true},
 		{name: "already taken", status: 409, body: hqtest.Change(t, "take.build-taken"), failedWrites: 1, wantErr: true},
@@ -1409,6 +1411,8 @@ func TestPreviewTake_RBTakeRetry_PreWriteFailureRetriesWithCurrentMain(t *testin
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				state := previewTestState(t, hqtest.Change(t, "state.previewBuild.queued"))
+				callerMain := strings.Repeat("d", 40)
+				state.Mate.Repos = append(state.Mate.Repos, hq.MateRepo{Name: "web", MainHead: &callerMain})
 				build := state.Mate.PreviewBuilds[0]
 				work := previewTestWork(state, build)
 				var mains []string
@@ -1424,7 +1428,9 @@ func TestPreviewTake_RBTakeRetry_PreWriteFailureRetriesWithCurrentMain(t *testin
 					if len(mains) > tc.failedWrites {
 						return previewTestAnswer(hqtest.Change(t, "take.building")), nil
 					}
-					if tc.nextMain != "" {
+					if tc.transport == io.ErrUnexpectedEOF {
+						state.Mate.Repos[1].MainHead = &tc.nextMain
+					} else if tc.nextMain != "" {
 						state.Mate.Repos[0].MainHead = &tc.nextMain
 					}
 					if tc.transport != nil {
@@ -1438,12 +1444,19 @@ func TestPreviewTake_RBTakeRetry_PreWriteFailureRetriesWithCurrentMain(t *testin
 					waits = append(waits, at.Sub(start))
 					return rung(), nil
 				}
-				take := hq.PreviewBuildTake{Parts: []hq.PreviewPart{previewTestBinding().part}}
+				take := hq.PreviewBuildTake{Parts: []hq.PreviewTakePart{{PreviewPart: previewTestBinding().part}}}
+				take.Parts = append(take.Parts, hq.PreviewTakePart{PreviewPart: hq.PreviewPart{Repo: "web", Part: "webstage", Role: topology.PreviewCaller, Setup: "web", Calls: []string{"apistage"}}, Main: callerMain})
 				receipt, err := previewTakeReceipt(t.Context(), client, work, &take, previewMainsAt(t, state))
 				if (err != nil) != tc.wantErr || !tc.wantErr && receipt.TakeID != "take-1" {
 					t.Fatalf("Take = %+v, %v", receipt, err)
 				}
 				wantWaits, wantTakes := []time.Duration{10 * time.Second}, 2
+				if tc.transport == io.ErrUnexpectedEOF {
+					wantTakes = 1
+					if !errors.Is(err, errPreviewPrepareAgain) {
+						t.Fatalf("moved caller after a lost answer: %v, want fresh preparation", err)
+					}
+				}
 				switch tc.body {
 				case hqtest.Change(t, "take.build-taken"):
 					wantWaits, wantTakes = nil, 1
@@ -4892,7 +4905,7 @@ func TestPreviewTake_RBTakeRepos_EachRepositoryWithItsHeadAndMain(t *testing.T) 
 		}
 		return previewTestAnswer(hqtest.Change(t, "take.building")), nil
 	})
-	take := hq.PreviewBuildTake{Parts: []hq.PreviewPart{previewTestBinding().part}}
+	take := hq.PreviewBuildTake{Parts: []hq.PreviewTakePart{{PreviewPart: previewTestBinding().part}}}
 	if _, err := previewTakeReceipt(t.Context(), client, work, &take, previewMainsAt(t, state)); err != nil {
 		t.Fatal(err)
 	}

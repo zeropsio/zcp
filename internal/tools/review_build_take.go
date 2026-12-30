@@ -39,7 +39,8 @@ type previewBinding struct {
 	// main is the main of the part's repository the run builds against: the
 	// one the take named for a part the change touches, its repository's at
 	// the take for a caller.
-	main string
+	main          string
+	legacyVersion string
 }
 
 // previewPrepared is a build's part set as the run reads it, and what it
@@ -70,11 +71,6 @@ func preparePreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work 
 	return preparePreviewBindings(ctx, d, hqc, work, metas)
 }
 
-// preparePreviewBindings is a build's part set: a taken build's as HQ
-// recorded it, else the change's affected parts (docs/spec-mate.md §2.8e What
-// a change affects) out of every part of the application, each with its setup,
-// its role and the parts it calls, read where each part's copy runs at the
-// mains the state names now.
 func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, work previewWork, metas []*workflow.ServiceMeta) (previewPrepared, error) {
 	build, read := work.build, work.read()
 	prepared := previewPrepared{values: newPreviewValues(d, work.app, metas)}
@@ -91,11 +87,17 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 		if len(build.Parts) == 0 {
 			return previewPrepared{}, fmt.Errorf("confirm the complete Preview part set: the taken part set is missing")
 		}
-		for _, part := range build.Parts {
-			parts = append(parts, part.PreviewPart)
-		}
 		for _, r := range build.Repos {
 			mains[r.Repo] = r.Main
+		}
+		for _, part := range build.Parts {
+			parts = append(parts, part.PreviewPart)
+			if part.Role == topology.PreviewCaller && part.Main != "" {
+				if main := mains[part.Repo]; main != "" && main != part.Main {
+					return previewPrepared{}, fmt.Errorf("the Preview take names different mains for %s", part.Repo)
+				}
+				mains[part.Repo] = part.Main
+			}
 		}
 		// Every part the take recorded stays: each has one result, and a
 		// caller whose main's preview is gone fails the read.
@@ -106,6 +108,7 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 		if prepared.at, err = queueMains(read); err != nil {
 			return previewPrepared{}, err
 		}
+		mains = prepared.at
 		hosts, err := awaitedServices(d.stateDir)
 		if err != nil {
 			return previewPrepared{}, err
@@ -161,9 +164,22 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 			}
 		}
 	}
-	bindings, err := previewBindings(parts, metas, work.app, mains, read, services, standIns)
+	bindings, err := previewBindings(parts, metas, work.app, mains, services, standIns)
 	if err != nil {
 		return previewPrepared{}, fmt.Errorf("read the parts' main previews: %w", err)
+	}
+	for i := range bindings {
+		binding := &bindings[i]
+		if binding.part.Role != topology.PreviewCaller || binding.main != "" {
+			continue
+		}
+		if build.State == hq.PreviewBuildBuilding {
+			binding.main = previewMain(read, binding.part.Repo)
+			binding.legacyVersion = build.Parts[i].AppVersionID
+		}
+		if binding.main == "" {
+			return previewPrepared{}, fmt.Errorf("the main of %s is unknown", binding.part.Repo)
+		}
 	}
 	slices.SortFunc(bindings, func(a, b previewBinding) int {
 		return cmp.Or(cmp.Compare(a.part.Repo, b.part.Repo), cmp.Compare(a.part.Part, b.part.Part))
@@ -342,12 +358,7 @@ func previewStandIns(ctx context.Context, values *previewValues, app string, par
 	return standIns, nil
 }
 
-// previewBindings reads each part's main's preview among the project's
-// services. A caller is built against its repository's main as the state
-// names it now; a part the change touches against the main of its
-// repository the take names (mains, empty before the take). A part whose
-// stage the project does not run yet is read from its stand-in.
-func previewBindings(parts []hq.PreviewPart, metas []*workflow.ServiceMeta, app string, mains map[string]string, read hq.MateRead, services []platform.ServiceStack, standIns map[string]previewStandIn) ([]previewBinding, error) {
+func previewBindings(parts []hq.PreviewPart, metas []*workflow.ServiceMeta, app string, mains map[string]string, services []platform.ServiceStack, standIns map[string]previewStandIn) ([]previewBinding, error) {
 	bindings := make([]previewBinding, 0, len(parts))
 	for _, part := range parts {
 		stage, err := ops.FindService(services, part.Part)
@@ -361,12 +372,6 @@ func previewBindings(parts []hq.PreviewPart, metas []*workflow.ServiceMeta, app 
 			pool:    reviewPoolForStage(metas, app, part.Repo, part.Part),
 			dynamic: topology.RuntimeClassFor(stage.ServiceStackTypeInfo.ServiceStackTypeVersionName) == topology.RuntimeDynamic,
 			http:    stage.SubdomainAccess || slices.ContainsFunc(stage.Ports, ops.IsHTTPPort)}
-		if part.Role == topology.PreviewCaller {
-			binding.main = previewMain(read, part.Repo)
-			if binding.main == "" {
-				return nil, fmt.Errorf("the main of %s is unknown", part.Repo)
-			}
-		}
 		bindings = append(bindings, binding)
 	}
 	return bindings, nil
@@ -514,19 +519,12 @@ func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, t
 		if err != nil {
 			return hq.PreviewBuildReceipt{}, fmt.Errorf("read the Preview queue before Take: %w", err)
 		}
-		repos, err := previewQueuedMains(read, work.build)
+		repos, err := previewQueuedMains(read, work.build, at)
 		if err != nil {
 			return hq.PreviewBuildReceipt{}, fmt.Errorf("confirm the Preview take: %w", err)
 		}
 		if repos == nil {
 			return hq.PreviewBuildReceipt{}, nil
-		}
-		mains, err := queueMains(read)
-		if err != nil {
-			return hq.PreviewBuildReceipt{}, fmt.Errorf("confirm the Preview take: %w", err)
-		}
-		if mainsMoved(at, mains) {
-			return hq.PreviewBuildReceipt{}, errPreviewMainsMoved
 		}
 		take.Repos = repos
 		receipt, err := hqc.TakePreviewBuild(ctx, work.build.ID, *take)
@@ -550,7 +548,7 @@ func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, t
 		default:
 			// HQ may have recorded the Take, so later builds can take their turn.
 			work.tookOnce()
-			return previewTakeAgain(ctx, hqc, work, *take, err)
+			return previewTakeAgain(ctx, hqc, work, *take, at, err)
 		}
 	}
 }
@@ -558,7 +556,7 @@ func previewTakeReceipt(ctx context.Context, hqc hq.Client, work *previewWork, t
 // previewQueuedMains is each repository of build with its queued head
 // and its main as read names it; nil once the build is no longer
 // queued at those heads.
-func previewQueuedMains(read hq.MateRead, build hq.PreviewBuild) ([]hq.BuildRepo, error) {
+func previewQueuedMains(read hq.MateRead, build hq.PreviewBuild, at map[string]string) ([]hq.BuildRepo, error) {
 	if read.Err() != nil {
 		return nil, fmt.Errorf("the Preview queue is unavailable before Take. %s", read.Standing())
 	}
@@ -569,6 +567,13 @@ func previewQueuedMains(read hq.MateRead, build hq.PreviewBuild) ([]hq.BuildRepo
 	current := previewBuildOn(builds, build.ID)
 	if current == nil || !current.SameHeads(build) || previewAdmission(*current) != previewTake {
 		return nil, nil
+	}
+	mains, err := queueMains(read)
+	if err != nil {
+		return nil, fmt.Errorf("read the queued mains: %w", err)
+	}
+	if mainsMoved(at, mains) {
+		return nil, errPreviewMainsMoved
 	}
 	repos := previewQueuedRepos(read, build)
 	for _, r := range repos {
@@ -617,13 +622,12 @@ func previewTakeRefusal(err error) string {
 	return ""
 }
 
-// errTakeUnrecorded ends an attempt whose Take HQ did not record after all.
-var errTakeUnrecorded = errors.New("HQ did not record this Preview take")
+var errPreviewPrepareAgain = errors.New("the Preview build needs fresh preparation")
 
 // previewTakeAgain follows a sent Take that HQ did not answer. It sends the
 // same Take again until HQ's state shows the build taken: HQ keeps one Take
 // of a build, so its refusal of the second tells what became of the first.
-func previewTakeAgain(ctx context.Context, hqc hq.Client, work *previewWork, take hq.PreviewBuildTake, lost error) (hq.PreviewBuildReceipt, error) {
+func previewTakeAgain(ctx context.Context, hqc hq.Client, work *previewWork, take hq.PreviewBuildTake, at map[string]string, lost error) (hq.PreviewBuildReceipt, error) {
 	var none hq.PreviewBuildReceipt
 	again, err := work.takeAlarm(ctx, lost)
 	owed := true
@@ -641,10 +645,7 @@ func previewTakeAgain(ctx context.Context, hqc hq.Client, work *previewWork, tak
 		if builds, unread := read.PreviewBuilds(); unread == nil {
 			current := previewBuildOn(builds, work.build.ID)
 			if current != nil && current.State == hq.PreviewBuildBuilding && current.TakeID != "" {
-				if !slices.Equal(current.Repos, take.Repos) || len(take.Parts) == 0 {
-					return none, errTakeUnrecorded
-				}
-				return hq.PreviewBuildReceipt{BuildID: work.build.ID, TakeID: current.TakeID, State: current.State}, nil
+				return none, errPreviewPrepareAgain
 			}
 		}
 		select {
@@ -657,6 +658,13 @@ func previewTakeAgain(ctx context.Context, hqc hq.Client, work *previewWork, tak
 			continue
 		case <-again:
 		}
+		latest, readErr := work.readQueue(ctx)
+		if readErr != nil {
+			return none, fmt.Errorf("confirm the unanswered Preview take: %w", readErr)
+		}
+		if repos, checkErr := previewQueuedMains(latest, work.build, at); checkErr != nil || repos == nil {
+			return none, errPreviewPrepareAgain
+		}
 		receipt, sent := hqc.TakePreviewBuild(ctx, work.build.ID, take)
 		if sent == nil && previewTakeMatches(work.build.ID, take, receipt) {
 			return receipt, nil
@@ -667,7 +675,7 @@ func previewTakeAgain(ctx context.Context, hqc hq.Client, work *previewWork, tak
 		case reason == previewBuildEndedReason:
 			return none, nil
 		case reason == takeMainMoved:
-			return none, fmt.Errorf("%w: %w", errTakeUnrecorded, sent)
+			return none, fmt.Errorf("%w: %w", errPreviewPrepareAgain, sent)
 		case reason == takeRevisionMoved, reason == takeMateGone:
 			return none, fmt.Errorf("take Preview build: %w", sent)
 		case platform.ClassOf(sent) == platform.ClassRefused && !hqWaitsForMateUpdate(sent):

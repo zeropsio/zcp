@@ -212,6 +212,10 @@ func (w *previewWorld) keep(state hq.PreviewBuildState, reason string, window ti
 		w.ended = time.Now()
 	}
 	w.lock.Unlock()
+	if state == hq.PreviewBuildBuilding && w.refusal == takenOtherSetup {
+		w.hear()
+		return
+	}
 	time.AfterFunc(time.Millisecond, func() {
 		w.lock.Lock()
 		reads := w.life.reads
@@ -317,6 +321,8 @@ func (l *previewLife) Do(req *http.Request) (*http.Response, error) {
 // takenBefore is build_taken for a Take an earlier run of zcp sent at an older main.
 const takenBefore = "build_taken before"
 
+const takenOtherSetup = "build_taken with another setup"
+
 // takenUnread is build_taken with HQ's state unanswered at the next two reads.
 const takenUnread = "build_taken unread"
 
@@ -326,6 +332,9 @@ func (l *previewLife) take(req *http.Request, repeated bool) (*http.Response, er
 	if err := json.NewDecoder(req.Body).Decode(&take); err != nil {
 		return nil, err
 	}
+	if l.refusal == takenOtherSetup {
+		take.Parts[0].Setup = "previous"
+	}
 	if l.refusal == takenBefore {
 		take.Repos[0].Main = strings.Repeat("9", 40)
 	}
@@ -334,7 +343,7 @@ func (l *previewLife) take(req *http.Request, repeated bool) (*http.Response, er
 	if state == hq.PreviewBuildQueued {
 		l.build.Repos, l.build.TakeID, l.build.Parts = take.Repos, "take-1", nil
 		for _, part := range take.Parts {
-			l.build.Parts = append(l.build.Parts, hq.PreviewBuildPart{PreviewPart: part})
+			l.build.Parts = append(l.build.Parts, hq.PreviewBuildPart{PreviewPart: part.PreviewPart, Main: part.Main})
 		}
 	}
 	l.lock.Unlock()
@@ -418,10 +427,11 @@ func (l *previewLife) release(_ context.Context, _, _, _ string, confirm func([]
 }
 
 const (
-	saysEnded = "Preview build build-1: repository \"code\": the build accepting change #7 passed and its previews answer, so zcp released the copies of \"feature\": codepool-1"
-	saysStay  = "Preview build build-1: repository \"code\": the build accepting change #7 passed and its previews answer, but its copies codepool-1 of \"feature\" stay until the change merges or is dropped"
-	saysHeld  = "Preview build build-1: repository \"code\": the build accepting change #7 passed and its previews answer, but its copies codepool-1 of \"feature\" stay while they hold what stands nowhere else, also once the change merges or is dropped"
-	saysTake  = "run Preview build build-1: execute Preview build: admit Preview build: receive the Preview take: take Preview build: hq refused: 409 conflict "
+	saysEnded    = "Preview build build-1: repository \"code\": the build accepting change #7 passed and its previews answer, so zcp released the copies of \"feature\": codepool-1"
+	saysStay     = "Preview build build-1: repository \"code\": the build accepting change #7 passed and its previews answer, but its copies codepool-1 of \"feature\" stay until the change merges or is dropped"
+	saysHeld     = "Preview build build-1: repository \"code\": the build accepting change #7 passed and its previews answer, but its copies codepool-1 of \"feature\" stay while they hold what stands nowhere else, also once the change merges or is dropped"
+	prepareAgain = "run Preview build build-1: execute Preview build: admit Preview build: receive the Preview take: the Preview build needs fresh preparation"
+	saysTake     = "run Preview build build-1: execute Preview build: admit Preview build: receive the Preview take: take Preview build: hq refused: 409 conflict "
 )
 
 func saysKept(outcome hq.PreviewBuildState) string {
@@ -446,7 +456,7 @@ func TestPreviewBuild_RBOutside_EveryAnswerOfACallOutsideHasItsEnd(t *testing.T)
 		{"take", endRefused, "mate_gone", "void mate_gone after 0s, sent 1, copies stay", saysTake + "(mate_gone)"},
 		{"take", endRefused, "revision_moved", "void revision_moved after 0s, sent 1, copies stay", saysTake + "(revision_moved)"},
 		{"take", endUnwritten, "", "passed after 1m11s, sent 2, copies end", saysEnded},
-		{"take", endWritten, "", "passed after 1m1s, sent 1, copies end", saysEnded},
+		{"take", endWritten, "", "passed after 1m1s, sent 1, copies stay", prepareAgain},
 		{"take", endZCP, "", "passed after 1m1s, sent 1, copies stay", ""},
 		{"import", endAnswered, "", "passed after 1m1s, sent 1, copies end", saysEnded},
 		{"import", endRefused, "", "failed after 0s, sent 1, copies stay", saysKept(hq.PreviewBuildFailed)},

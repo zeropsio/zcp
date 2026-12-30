@@ -684,11 +684,16 @@ type PreviewPart struct {
 	Calls []string             `json:"calls,omitempty"`
 }
 
+type PreviewTakePart struct {
+	PreviewPart
+	Main string `json:"main,omitempty"`
+}
+
 // PreviewBuildTake takes a queued build: each of its repositories with its
 // queued head and the `main` the Mate read for it, and the complete part set.
 type PreviewBuildTake struct {
-	Repos []BuildRepo   `json:"repos"`
-	Parts []PreviewPart `json:"parts"`
+	Repos []BuildRepo       `json:"repos"`
+	Parts []PreviewTakePart `json:"parts"`
 }
 
 // PreviewBuildStep is one step of a taken build: a part's build, deploy or

@@ -320,9 +320,12 @@ func admitPreviewBuild(ctx context.Context, hqc hq.Client, work *previewWork, pr
 	if build.State == hq.PreviewBuildBuilding {
 		return hq.PreviewBuildReceipt{State: build.State, TakeID: build.TakeID}, build.Repos, nil
 	}
-	take := hq.PreviewBuildTake{Parts: make([]hq.PreviewPart, len(prepared.bindings))}
+	take := hq.PreviewBuildTake{Parts: make([]hq.PreviewTakePart, len(prepared.bindings))}
 	for i, binding := range prepared.bindings {
-		take.Parts[i] = binding.part
+		take.Parts[i].PreviewPart = binding.part
+		if binding.part.Role == topology.PreviewCaller {
+			take.Parts[i].Main = binding.main
+		}
 	}
 	answer, err := previewTakeReceipt(ctx, hqc, work, &take, prepared.at)
 	if err != nil {
@@ -917,6 +920,17 @@ func (p *previewPart) wait(seen previewSeen, reason string) previewSeen {
 	return seen
 }
 
+func (r *previewRun) readCandidate(ctx context.Context, part *previewPart) (*platform.ServiceStack, reviewVersion, error) {
+	svc, found, err := reviewReadStageVersion(ctx, r.d, part.svc.ID, r.candidate(part.binding))
+	if err != nil {
+		return nil, reviewVersion{}, fmt.Errorf("read the candidate of %s: %w", part.binding.part.Part, err)
+	}
+	if id := part.binding.legacyVersion; id != "" && found.id != id {
+		return nil, reviewVersion{}, fmt.Errorf("the candidate of %s does not confirm version %s", part.binding.part.Part, id)
+	}
+	return svc, found, nil
+}
+
 // observe is what one read shows of the part.
 func (r *previewRun) observe(ctx context.Context, part *previewPart, view previewView) previewSeen {
 	if view.err != nil {
@@ -931,8 +945,7 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 	svc := &preview.Service
 	part.svc, part.mark, part.result.Service = svc, preview.Mark, svc.Name
 	part.source = r.readySource(part)
-	name := r.candidate(part.binding)
-	read, found, err := reviewReadStageVersion(ctx, r.d, svc.ID, name)
+	read, found, err := r.readCandidate(ctx, part)
 	if err != nil {
 		return part.wait(seenNothing, "could not read the preview's candidate")
 	}
@@ -952,7 +965,7 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 		}
 		// Read again whether or not it started: a deploy that ran during the
 		// wait may have made another version active.
-		if read, found, err = reviewReadStageVersion(ctx, r.d, svc.ID, name); err != nil {
+		if read, found, err = r.readCandidate(ctx, part); err != nil {
 			return part.wait(seenNothing, "could not read the preview's candidate")
 		}
 	}
@@ -1215,7 +1228,7 @@ func (r *previewRun) readBuiltCandidate(ctx context.Context, part *previewPart, 
 		}
 		return part.wait(seenNothing, fmt.Sprintf("Zerops did not answer about the candidate's %s", step))
 	}
-	svc, found, err := reviewReadStageVersion(ctx, r.d, part.svc.ID, r.candidate(part.binding))
+	svc, found, err := r.readCandidate(ctx, part)
 	if err != nil {
 		return part.wait(seenNothing, "could not read the deployed candidate")
 	}
