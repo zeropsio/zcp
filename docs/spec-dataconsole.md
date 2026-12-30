@@ -134,8 +134,9 @@ The console is either native webview content (embed) or a code-server-proxied ta
 (standalone). There is NO console-specific nginx location: the standalone tab
 rides code-server's own `/proxy/<port>/`, which lives behind the container's
 existing nginx cookie gate (the same `location /` that gates code-server on
-`:8081`). An earlier design added a gate-exempt `location /dcproxy/` tunnel that
-rewrote to code-server's generic `/proxy/<port>/` — a live-proven bypass that let
+`127.0.0.1:8081`; code-server listens on loopback only, so the gate is its one
+way in from outside the container). An earlier design added a gate-exempt
+`location /dcproxy/` tunnel that rewrote to code-server's generic `/proxy/<port>/` — a live-proven bypass that let
 an unauthenticated visitor reach ANY localhost port (including code-server, which
 runs `--auth none`). That tunnel was the wrong approach; it is deleted and must
 stay gone. Pinned by `TestNginxTemplate_NoDCProxyTunnel` (forbids `/dcproxy/`;
@@ -668,23 +669,13 @@ Beyond the write boundary (§5), the console layers:
   and listener. Neither ticket URL nor webview message contains a bearer, write
   token, or base64 body.
 
-### 9.2 Inherited platform exposures (deferred, not introduced here)
+### 9.2 Inherited platform exposure (deferred, not introduced here)
 
-Two exposures pre-exist on `main` and are recorded honestly. The console rides
-the existing gate correctly and introduces neither; both are platform/main issues
-to fix separately.
-
-- **(a) code-server binds `0.0.0.0:8081` with `--auth none`**
-  (`internal/service/service.go`). Anything on the project's private network can
-  reach code-server directly, bypassing the nginx cookie gate — which widens the
-  console's blast radius (a network peer can reach the standalone tab's
-  code-server host without the cookie). Recommendation: bind code-server to
-  loopback so the nginx gate is the only ingress.
-- **(b) `VSCODE_PASSWORD` is logged.** It is used verbatim as the path component
-  of `location = /zcp-auth/{{.Password}}` in the nginx template, and nginx
-  `access_log` is on, so the password lands in the access log. Recommendation:
-  move the secret out of the URL path (or exclude that location from access
-  logging).
+One exposure belongs to the container's gate, not to the console, and is fixed separately.
+**`VSCODE_PASSWORD` is logged.** It is used verbatim as the path component of
+`location = /zcp-auth/{{.Password}}` in the nginx template, and nginx `access_log` is on, so the
+password lands in the access log. Recommendation: move the secret out of the URL path (or exclude
+that location from access logging).
 
 ## 10. Non-goals
 
