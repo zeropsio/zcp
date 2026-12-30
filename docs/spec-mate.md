@@ -2798,7 +2798,7 @@ A wake is a new read of the Mate's state, or the opening of the Mate's link whil
 | --- | --- | --- | --- |
 | B1 | queued in HQ's state | no other build is being taken, `main` is known, and main's previews settled for a read naming the same stage commit of every repository (§2.8e Main's preview) | taking |
 | B2 | taking | HQ recorded the Take or refused it for good, or the Take's answer is lost | taken; a lost answer waits (W4) |
-| B3 | taking; taken with the answer lost | the attempt ended and HQ recorded no Take of it; a `main` moved since the part set was read, HQ answered the repeated Take `main_moved`, or its state shows a Take whose answer zcp lacks | to take, on the next wake, or at once when HQ shows it taken; at once |
+| B3 | taking; taken with the answer lost | the attempt ended and HQ recorded no Take of it; a `main` moved since the part set was read, HQ answered the repeated Take `main_moved`, or its state shows a Take whose answer zcp lacks | to take, on the next wake, after one minute if preparation exhausted its tries, or at once when HQ shows it taken; at once |
 | B4 | building in HQ's state, no run here | zcp started, or HQ answers again | taken |
 | B5 | taken | a part failed, every part passed, or a wait gave up, the read of the taken part set included | ended, with its Finish |
 | B6 | taking, taken | HQ stopped, voided or expired the build | withdrawn without a Finish. The preview pass takes over after bounded cleanup (§2.8e) |

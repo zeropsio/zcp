@@ -3476,6 +3476,61 @@ func TestPreviewBuild_RBSource_UnreachableGit_ReportsTheSourceFailure(t *testing
 	}
 }
 
+// witness: internal/tools/review_build_watch.go | job.next = time.Now().Add(time.Minute) → job.next = time.Time{}
+func TestPreviewWatch_RBPrepareAgain_QueuedBuildRecoversWithoutAWake(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		withdrawn bool
+		want      int
+	}{
+		{"still queued", false, 1},
+		{"withdrawn before retry", true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				d := previewTestDeps(t)
+				client := d.client.(*platform.Mock).WithError("ListServicesDirect", errors.New("services unavailable"))
+				state := previewTestState(t, hqtest.Change(t, "state.previewBuild.queued"))
+				takes := 0
+				d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
+					switch req.URL.Path {
+					case "/api/mate/recipe/mate":
+						return previewTestAnswer(hqtest.Recipe(t, "tier.absent")), nil
+					case "/api/mate/preview-builds/build-1/take":
+						takes++
+						return previewTestAnswer(recordedReceipt(t, "take.passed")), nil
+					default:
+						return nil, fmt.Errorf("unexpected request %s", req.URL.Path)
+					}
+				})
+				o := previewObserver{read: state.read, mains: finishedMains(state.read()), deps: func(context.Context) (devGitDeps, bool) { return d, true },
+					log: func(line string) { t.Log(line) }, jobs: make(map[string]*previewJob), retry: make(chan previewRetry), done: make(chan previewDone)}
+				changed := make(chan hq.MateRead, 1)
+				changed <- state.read()
+				go o.run(ctx, changed, nil, nil)
+				time.Sleep(371 * time.Second)
+				synctest.Wait()
+				if job := o.jobs["build-1"]; takes != 0 || job == nil || job.state != jobToTake {
+					t.Fatal("the queued build did not release its turn after preparation failed")
+				}
+				client.WithError("ListServicesDirect", nil)
+				if tc.withdrawn {
+					state = previewTestState(t, "")
+				}
+				time.Sleep(time.Minute)
+				synctest.Wait()
+				if takes != tc.want {
+					t.Errorf("got %d Takes after recovery, want %d", takes, tc.want)
+				}
+			})
+		})
+	}
+}
+
 // witness: internal/tools/review_build_watch.go | if work.build.State == hq.PreviewBuildBuilding { → if work.build.State == hq.PreviewBuildQueued {
 func TestPreviewWatch_RBUnreadStages_ATakenBuildEndsWithItsFinish(t *testing.T) {
 	t.Parallel()

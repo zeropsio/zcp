@@ -53,7 +53,7 @@ const (
 	jobTaking    previewJobState = iota // its Take may still be sent: it has the queue's one turn
 	jobTaken                            // HQ answered the Take, or may have recorded it
 	jobWithdrawn                        // cancelled, and gone when its worker ends
-	jobToTake                           // ended without a Take of its own: the next wake, or HQ showing it taken, starts it again
+	jobToTake                           // ended without a Take of its own: a wake, a scheduled retry or a recorded Take starts it again
 	jobEnded
 )
 
@@ -204,11 +204,20 @@ func (o *previewObserver) run(ctx context.Context, stateRead <-chan hq.MateRead,
 		case retry := <-o.retry:
 			retry.job.next, retry.job.ready = retry.at, retry.ready
 		case now := <-alarm:
-			for _, job := range o.jobs {
+			askAgain := false
+			for id, job := range o.jobs {
 				if !job.next.IsZero() && !job.next.After(now) {
 					job.next = time.Time{}
+					if job.state == jobToTake {
+						delete(o.jobs, id)
+						askAgain = true
+						continue
+					}
 					job.ready <- struct{}{}
 				}
+			}
+			if askAgain {
+				o.ask(ctx, false, 0)
 			}
 		case job := <-o.taken:
 			if job.state == jobTaking {
@@ -244,6 +253,8 @@ func (o *previewObserver) ask(ctx context.Context, woke bool, tries int) {
 	o.look(ctx, woke, read)
 }
 
+var errPreviewPartsUnavailable = errors.New("the part set was unavailable before Take")
+
 // end settles a job whose worker ended with err.
 func (o *previewObserver) end(id string, job *previewJob, err error) {
 	job.next = time.Time{}
@@ -253,6 +264,9 @@ func (o *previewObserver) end(id string, job *previewJob, err error) {
 	}
 	if job.state == jobTaking && !errors.Is(err, errPreviewMainsMoved) {
 		job.state = jobToTake
+		if errors.Is(err, errPreviewPartsUnavailable) {
+			job.next = time.Now().Add(time.Minute)
+		}
 		var wait previewServiceWaitError
 		job.services = errors.As(err, &wait)
 		select {
@@ -428,7 +442,7 @@ func (o *previewObserver) execute(ctx context.Context, d devGitDeps, work *previ
 		}
 		delay := reviewRetryDelay(tries)
 		if delay == 0 {
-			return fmt.Errorf("the part set was unavailable before Take")
+			return errPreviewPartsUnavailable
 		}
 		if err := work.waits.until(ctx, time.Now().Add(delay)); err != nil {
 			return fmt.Errorf("wait for the part set: %w", err)

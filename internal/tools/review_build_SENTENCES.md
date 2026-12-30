@@ -29,6 +29,7 @@ The key after a sentence is its row in docs/spec-mate.md §2.8a.6; a sentence wi
 - RB-STAGES — A Preview build touches every recorded part of its own repository and identifies an empty part set. (B1)
 - RB-AWAITS — A Preview leaves out parts that await permission. If every changed part waits, the answer names the services to allow under Needs you. Breaks: a missing stage holds an unrelated Draft or hides a missing record.
 - RB-INVENTORY — A queued build needs a record for each declared stage that does not await permission. A build already taken needs the part set recorded on its take. (B1, B4)
+- RB-PREPAREAGAIN — If preparation exhausts its tries before Take, the observer checks the queue again after a minute. A build still queued can then start without a wake. (B3)
 - RB-UNREADSTAGES — While a resumed take waits for its parts, it reports each retry with the recorded steps or an empty list. After an hour it finishes unavailable with each part not run. (B4, B5, W2)
 - RB-SETUP — A stage whose setup is unrecorded takes the setup from its repository’s stand-up tier. An absent row stays unresolved. (B1)
 - RB-NAME — A stage version absent from the name search is not proof that the candidate needs another build. (P1)
@@ -47,7 +48,7 @@ The key after a sentence is its row in docs/spec-mate.md §2.8a.6; a sentence wi
 - RB-RELINK — When HQ answers the Mate's state again, the Preview observer takes builds left in its queue once each, oldest first. A later return does not take those builds again. (B1)
 - RB-QUEUE — A fresh observer wake, the link's opening included, can resume a queued build whose Take HQ did not record, even if the wake arrives as the job exits. One HQ shows taken before zcp sent its Take is resumed at once. A build whose Take HQ refused for good is left until HQ retires it. (B3)
 - RB-OPENED — The link's opening makes the Preview build watch read HQ's state only while it holds a build. Breaks: a build HQ never answered for waits two hours after HQ is back, or every Mate reads HQ at once when HQ starts again. (B3, W4)
-- RB-SERVICEWAIT — A queued build that ended because main waits for a service starts again after the preview pass that may have brought it; one that ended for another reason waits for the observer's own wake. Breaks: a Draft's Preview is never built once its person allowed the service. (B3)
+- RB-SERVICEWAIT — A queued build that ended because main waits for a service starts again after the preview pass that may have brought it; the pass alone does not restart other unsent builds. Breaks: a Draft's Preview is never built once its person allowed the service. (B3)
 - RB-OUTSIDE — Each call an Accept makes outside zcp (Take, import, submission, progress, finish, release of the copies, switch-on) has one stored end for each way it can come back: answered, refused, its answer lost with or without the write, zcp ending right after it. Breaks: an Accept stands for hours because one answer was lost, and nobody knows which call it was.
 - RB-DESCRIBEHEAD — A description write addresses the checkout’s captured head so HQ refuses words for a moved change.
 - RB-PART — A part's state changes only by the rows of its table. (P1 to P14)
