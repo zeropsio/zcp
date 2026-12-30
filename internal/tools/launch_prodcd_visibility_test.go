@@ -49,7 +49,7 @@ func TestProdCDActionsBlock(t *testing.T) {
 	wf, _ := block["workflowFile"].(map[string]any)
 	content, _ := wf["content"].(string)
 	for _, want := range []string{
-		"tags: ['v*.*.*']",
+		"tags: ['v[0-9]+.[0-9]+.[0-9]+']",
 		`zcli push --service-id "prod-svc-9" --setup "weather"`,
 		"ZEROPS_TOKEN_PROD",
 	} {
