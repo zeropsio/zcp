@@ -34,6 +34,7 @@ type keptOpen struct {
 
 func (keptOpen) Close() {}
 
+// witness: internal/tools/launch_status_recovery.go | active.unansweredCreate() + launchAbandonGuidance → active.unansweredCreate()
 // witness: internal/tools/workflow_launch_production.go | case p.Description == marker: → case p.Description != marker:
 func TestLaunchResume_LaunchingWithoutProject_ReadsItsHandle(t *testing.T) {
 	launchID := generateLaunchID("source-project-id", "myapp-prod")
@@ -174,6 +175,32 @@ func TestLaunchResume_LaunchingWithoutProject_ReadsItsHandle(t *testing.T) {
 			}
 			if got := sourceClient.CallCounts["MintDelegatedLaunchToken"]; got != 0 {
 				t.Errorf("minted %d launch tokens, want none", got)
+			}
+			if !tt.createSent || len(tt.projects) != 0 {
+				return
+			}
+			if !strings.Contains(text, "Zerops did not answer whether it made myapp-prod. Call the same launch again shortly. Mate will look for it.") || strings.Contains(text, "reset") {
+				t.Error("an empty search should first offer another lookup")
+			}
+			for _, status := range []string{extractText(renderLaunchActiveRecovery(nil, state, nil)), launchOverlayAddendum(stateDir, "source-project-id")} {
+				if !strings.Contains(status, "check Zerops") || !strings.Contains(status, "paid project") ||
+					!strings.Contains(status, "confirmed reset") || !strings.Contains(status, "staged token") || strings.Contains(status, sentinelMintedTokenPrefix) {
+					t.Error("status should explain when to abandon the launch and what reset loses")
+				}
+			}
+			reset := WorkflowInput{ProductionProjectName: "myapp-prod"}
+			first, _, err := handleLaunchReset(t.Context(), stateDir, "source-project-id", sourceClient, reset, "")
+			if err != nil || !strings.Contains(extractText(first), "wouldDestroy") {
+				t.Fatal("reset did not ask for confirmation")
+			}
+			reset.ConfirmDestructive = &DestructiveAck{Operation: launchResetOperation, AcknowledgedTargets: []string{"myapp-prod"}}
+			second, _, err := handleLaunchReset(t.Context(), stateDir, "source-project-id", sourceClient, reset, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			report := unmarshalResetReport(t, second)
+			if _, err := os.Stat(launchStatePath(stateDir, launchID)); !os.IsNotExist(err) || !report.StagedSecretDeleted || mockAdmin.CapturedDeleteProject != "" {
+				t.Error("confirmed reset must remove only the record and staged token")
 			}
 		})
 	}
@@ -335,5 +362,73 @@ func TestExecuteLaunchMutation_CreateNotSentUnrecorded(t *testing.T) {
 	}
 	if mockAdmin.CapturedImportYAML != "" {
 		t.Error("created the production project with no record of the create")
+	}
+}
+
+type blockedImportSave struct {
+	keptOpen
+	tmp         string
+	keepBlocked bool
+}
+
+func (a blockedImportSave) CreateAndImportProject(ctx context.Context, yaml string) (*platform.ImportResult, error) {
+	result, err := a.keptOpen.CreateAndImportProject(ctx, yaml)
+	if err := os.Mkdir(a.tmp, 0o700); err != nil {
+		return nil, err
+	}
+	return result, err
+}
+
+func (a blockedImportSave) GetProcess(ctx context.Context, id string) (*platform.Process, error) {
+	if !a.keepBlocked {
+		if err := os.Remove(a.tmp); err != nil {
+			return nil, err
+		}
+	}
+	return a.keptOpen.GetProcess(ctx, id)
+}
+
+// witness: internal/tools/workflow_launch_production.go | if importSaveErr == nil { → if true {
+func TestExecuteLaunchMutation_LTSaveImport_FollowSavesTheResultAfterAWriteFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		keepBlocked bool
+	}{
+		{"only the first save fails", false},
+		{"both saves fail", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := withTempState(t)
+			installLaunchGateReady(t, dir, "app", canonicalLaunchTestRemoteURL)
+			id := generateLaunchID("source-project-id", "myapp-prod")
+			admin := blockedImportSave{keptOpen{happyMockAdmin()}, launchStatePath(dir, id) + ".tmp", tc.keepBlocked}
+			admin.OnGrantSelfRole = func() { t.Error("grant before saving the import") }
+			defer setProjectAdminClientFactory(func(string, string, string) (platform.ProjectAdminClient, error) {
+				return admin, nil
+			})()
+			input := delegatedPublishInput()
+			input.ConfirmLaunch = false
+			input.LaunchKey = sentinelMintedToken
+			result, _, err := handleLaunchProduction(t.Context(), "source-project-id", pLP3MockClient(), nil, nil, input, dir, pLP3ContainerRuntime(), pLP3SSHFrozen(), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			state, err := readLaunchState(dir, id)
+			if tc.keepBlocked {
+				if err != nil || !state.CreateSent || state.TargetProjectID != "" || !strings.Contains(extractText(result), "could not save the import result") {
+					t.Error("an unsaved import must keep the create recorded and report the failed save")
+				}
+				return
+			}
+			if err != nil || state.Status != topology.LaunchStatusLaunched || state.TargetProjectID != "new-prod-id" ||
+				len(state.ImportedServices) != 1 || state.ImportedServices[0].ID != "svc-prod-app" ||
+				strings.Join(launchProcessIDs(state), ",") != "proc-1" || admin.CapturedGetProcessID != "proc-1" {
+				t.Error("follow did not save the completed import")
+			}
+			if text := extractText(result); !strings.Contains(text, "Production stands and nothing runs in it yet.") || strings.Contains(text, sentinelMintedTokenPrefix) {
+				t.Error("missing first release guidance or exposed token")
+			}
+			scanLaunchStateDirForSentinels(t, dir, sentinelMintedTokenPrefix)
+		})
 	}
 }

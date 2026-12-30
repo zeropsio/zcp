@@ -48,3 +48,5 @@
 - LT-CLOSEDSTEPS — The answer about a closed launch says that it is closed and how later releases go out, and asks for no first release and no staged token. Breaks: the agent takes a working production for an empty one.
 - LT-CUTIMPORT — After an unanswered create, the same launch identifies its project once and checks its services on each call. Without recorded processes the launch stays active. Breaks: another import creates a second paid project or the person trusts an incomplete production.
 - LT-RESUMEIMPORT — Status directs an interrupted import back to the same launch while its window is open. A genuine failure stays failed. Breaks: the person resets and deletes a production that Zerops may have finished importing.
+- LT-RECORDEDPROCESSES — Status lists the recorded processes and directs the same launch to verify their outcomes. Breaks: the person waits for processes that may have finished or failed.
+- LT-SAVEIMPORT — If the first save of an import fails, the launch skips the grant, follows its processes and saves the result. Breaks: the launch loses the only record of which processes to follow.

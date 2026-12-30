@@ -115,6 +115,7 @@ func TestLaunchExistingProject_SurfacesBundleWarnings(t *testing.T) {
 // mails through the source project's mail catcher — a runtime the launch
 // does not carry — launches into a project that runs a `mailpit`, and is
 // refused, before any env or import, into one that does not.
+// witness: internal/tools/workflow_launch_production.go | if state.madeTarget() { → if true {
 func TestLaunchExistingProject_ReadOfAServiceTheTargetRuns_Launches(t *testing.T) {
 	// non-parallel: setExistingProdTokenClientFactory mutates package state.
 	mailpit := platform.ServiceStack{
@@ -154,6 +155,9 @@ func TestLaunchExistingProject_ReadOfAServiceTheTargetRuns_Launches(t *testing.T
 			if tt.wantLaunch {
 				if targetMock.CapturedImportYAML == "" {
 					t.Fatalf("ImportServices was not called; the read of a service production runs must not refuse the launch:\n%s", text)
+				}
+				if strings.Contains(text, "nothing runs in it yet") || !strings.Contains(text, "imported runtimes") {
+					t.Error("first release must describe only the imported runtimes")
 				}
 				return
 			}

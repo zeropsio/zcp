@@ -1,6 +1,8 @@
 package tools
 
 import (
+	"strings"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/zeropsio/zcp/internal/topology"
@@ -49,6 +51,8 @@ type launchActiveChoice struct {
 	LastUpdate        string                          `json:"lastUpdate,omitempty"`
 }
 
+const launchAbandonGuidance = " Ask the person to check Zerops first. Only if they confirm that no such project exists, offer action=\"reset\". A confirmed reset abandons the launch and removes its staged token. An unseen paid project would remain billable."
+
 // renderLaunchActiveRecovery builds the launch-active envelope from a
 // findActiveLaunchState result. When the caller passed a single match,
 // the envelope points at that target directly. When more than one
@@ -70,13 +74,13 @@ func renderLaunchActiveRecovery(corpus []workflow.KnowledgeAtom, active *launchS
 	}
 
 	if active.Status == topology.LaunchStatusLaunching && active.madeTarget() {
-		switch {
+		switch ids := launchProcessIDs(active); {
 		case active.TargetProjectID == "":
-			guidance = active.unansweredCreate()
-		case len(launchProcessIDs(active)) == 0:
+			guidance = active.unansweredCreate() + launchAbandonGuidance
+		case len(ids) == 0:
 			guidance = launchImportUnproved
 		default:
-			guidance = launchUnconfirmedWords(active.TargetProjectID, nil, nil, launchProcessIDs(active))
+			guidance = "Recorded processes " + strings.Join(ids, ", ") + " await verification. Use nextCall to follow them in the same launch."
 		}
 	}
 
@@ -149,6 +153,10 @@ func launchOverlayAddendum(stateDir, sourceProjectID string) string {
 		}
 		s += "Resume: `zerops_workflow action=\"start\" workflow=\"launch-production\" productionProjectName=\"" +
 			active.TargetProjectName + "\"`\n"
+		if active.Status == topology.LaunchStatusLaunching && active.madeTarget() && active.TargetProjectID == "" {
+			s += active.unansweredCreate()
+			s += launchAbandonGuidance + "\n"
+		}
 		return s
 	}
 	if recent, _, _ := findRecentLaunchState(stateDir, sourceProjectID); recent != nil && isTerminalLaunchStatus(recent.Status) {

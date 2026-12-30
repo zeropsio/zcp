@@ -1783,7 +1783,7 @@ Mutation pipeline (token acquisition required from this point on — the delegat
 
 Status reports the recorded launch. To advance it, call `zerops_workflow action="start" workflow="launch-production"` with the same `productionProjectName`.
 
-- If the launch sent a create and has no answer, it never creates again. Without a project ID it searches the source account for the exact name and launch marker. Search can lag creation. Only a single match supplies the ID.
+- If the launch sent a create and has no answer, it never creates again. Without a project ID it searches the source account for the exact name and launch marker. Search can lag creation. Only a single match supplies the ID. If the person verifies in Zerops that no such project exists, they can confirm a reset. With no ID, reset removes the launch record and staged token. Any unseen project remains billable.
 - During the open window the launch follows the recorded processes. Without process IDs it checks the project and services by project ID. The inventory cannot prove that the import finished, so the launch stays active.
 - `state.Status == launched` AND `pendingPipelineConfigurations(state)` AND a launch-window token resolves (the explicit `launchKey` when given, else the launch's staged token — P-LP-14) → handler constructs a fresh `ProjectAdminClient`, re-runs `executeLaunchPipelineCheck`, refreshes `state.PipelineConfigurations`, and returns the launched response with updated blockers. Use this after the user has configured a runtime via the Zerops dashboard.
 - Otherwise → handler returns the current launched/failed/in-progress view as-is (`action="status"` semantics).

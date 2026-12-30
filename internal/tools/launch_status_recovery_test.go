@@ -752,3 +752,28 @@ func TestStatus_LTResumeImport_UnprovedImportNamesTheSameLaunch(t *testing.T) {
 		})
 	}
 }
+
+// witness: internal/tools/launch_status_recovery.go | strings.Join(ids, ", ") → strings.Join(ids[:1], ", ")
+func TestStatus_LTRecordedProcesses_StatusLeavesBothOutcomesOpen(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	s := &launchState{LaunchID: "abcd1234", SourceProjectID: "src", TargetProjectName: "prod", TargetProjectID: "prod-id",
+		CreateSent: true, Status: topology.LaunchStatusLaunching,
+		ImportedServices: []importedServiceEntry{{ProcessIDs: []string{"proc-a", "proc-b"}}}}
+	if err := writeLaunchState(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	active, all, err := findActiveLaunchState(dir, "src")
+	if err != nil || active == nil {
+		t.Fatal("saved launch missing")
+	}
+	var env launchActiveEnvelope
+	if err := json.Unmarshal([]byte(extractText(renderLaunchActiveRecovery(nil, active, all))), &env); err != nil {
+		t.Fatal(err)
+	}
+	if env.NextCall != `zerops_workflow action="start" workflow="launch-production" productionProjectName="prod"` ||
+		!strings.Contains(env.Guidance, "proc-a, proc-b") || !strings.Contains(env.Guidance, "verification") ||
+		!strings.Contains(env.Guidance, "nextCall") || strings.Contains(env.Guidance, "still runs") || strings.Contains(env.Guidance, "zerops_process") {
+		t.Error("status must leave both recorded outcomes for the same launch to verify")
+	}
+}
