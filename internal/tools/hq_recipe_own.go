@@ -162,7 +162,13 @@ func withoutDraftValues(ctx context.Context, comp groupRecipeComposition, path, 
 			return "", err
 		}
 	}
-	if mate, _, stamped := bundle.TierStamp(composed); stamped && body != composed {
+	if body == composed {
+		return body, nil
+	}
+	if refresh := comp.refreshUnset[path]; refresh != nil {
+		body = refresh(body)
+	}
+	if mate, _, stamped := bundle.TierStamp(composed); stamped {
 		body = bundle.StampTier(body, mate)
 	}
 	return body, nil

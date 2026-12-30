@@ -520,7 +520,8 @@ func BuildGroupRecipe(inputs GroupRecipeInputs) (recipe.Layout, []string, error)
 			Summary:    policy.summary,
 			Hostnames:  tier.hosts,
 			LeftOut:    tier.leftOut,
-			ToSet:      tier.toSet,
+			ToSet:      unsetValues(policy, tier.unset),
+			EditUnset:  refreshUnset(tier.unset, firstNonBlank(inputs.MateProjectName, inputs.Name)),
 			Links:      tier.links,
 			Without:    tier.without,
 		})
@@ -952,8 +953,7 @@ type groupTier struct {
 	// outside are the utilities it leaves out for good, with why
 	// (utilityOut): a warning, never a required step.
 	outside map[string]string
-	// toSet is what it leaves for a person to set (recipe.Tier.ToSet).
-	toSet []recipe.Unset
+	unset   []unsetValue
 	// links are the links to a page of the Mate's own it leaves out
 	// (recipe.Tier.Links).
 	links []recipe.Unset
@@ -1170,7 +1170,6 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 	unclosed, heldBack := groupTierClosure(plan.reader, readers, tierHostnames(services), plan.projectServices, out, addresses.renames)
 
 	project := groupProjectFields(inputs, policy, addresses.writer("", ""))
-	toSet := unsetValues(policy, addresses.unset)
 	warnings = append(warnings, addresses.linkWarnings()...)
 	body, err := tierDocument{
 		header:   groupTierHeader(inputs, policy, addresses.unset),
@@ -1180,7 +1179,7 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 	if err != nil {
 		return groupTier{}, err
 	}
-	return groupTier{body: body, without: addresses.withoutRunning, hosts: hosts, leftOut: leftOut, outside: outside, toSet: toSet, links: unsetValues(policy, addresses.linked), warnings: warnings, boxes: carriedBoxes, unclosed: unclosed, heldBack: heldBack, kept: addresses.kept, notes: notes}, nil
+	return groupTier{body: body, without: addresses.withoutRunning, hosts: hosts, leftOut: leftOut, outside: outside, unset: addresses.unset, links: unsetValues(policy, addresses.linked), warnings: warnings, boxes: carriedBoxes, unclosed: unclosed, heldBack: heldBack, kept: addresses.kept, notes: notes}, nil
 }
 
 // groupProjectFields is a tier's project: its name, its core and its vault, the

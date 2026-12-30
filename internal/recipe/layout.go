@@ -81,7 +81,8 @@ type Tier struct {
 	// person sets them, in the order the tier writes them; none for a tier
 	// whose values are the Mate's own. Composed upstream with ImportYAML; the
 	// tier's header says them too.
-	ToSet []Unset
+	ToSet     []Unset
+	EditUnset func(body string) string
 	// Links are the variables the tier writes empty and asks nobody for: each
 	// holds the public address of Names, which only the Mate runs. Composed
 	// upstream with ImportYAML; no file carries it.

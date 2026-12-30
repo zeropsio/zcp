@@ -495,6 +495,39 @@ func unsetParagraph(unset []unsetValue, mate string) string {
 	return strings.Join(said, " ")
 }
 
+func refreshUnset(unset []unsetValue, mate string) func(string) string {
+	return func(body string) string {
+		if len(unset) == 0 {
+			return body
+		}
+		parts, ok := tierParts(body)
+		if !ok {
+			return body
+		}
+		vault, _ := vaultHolder(parts[""], "")["vault"].(map[string]any)
+		kept := slices.DeleteFunc(slices.Clone(unset), func(u unsetValue) bool {
+			if u.host != "" {
+				return parts[u.host] == nil
+			}
+			_, held := vault[u.key]
+			return !held
+		})
+		if len(kept) == len(unset) {
+			return body
+		}
+		paragraph := func(values []unsetValue) string {
+			if len(values) == 0 {
+				return ""
+			}
+			var b strings.Builder
+			b.WriteString("#\n")
+			writeCommentLines(&b, unsetParagraph(values, mate), "")
+			return b.String()
+		}
+		return strings.Replace(body, paragraph(unset), paragraph(kept), 1)
+	}
+}
+
 // unsetSecrets is unsetParagraph's sentence for the secrets, "" for none.
 func unsetSecrets(unset []unsetValue, mate string) string {
 	if len(unset) == 0 {

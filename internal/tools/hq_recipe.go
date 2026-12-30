@@ -479,7 +479,8 @@ type groupRecipeComposition struct {
 	tierHosts map[string]map[string]string
 	// tierToSet is, by tier import file, what it leaves for a person to set
 	// (recipe.Tier.ToSet).
-	tierToSet map[string][]recipe.Unset
+	tierToSet    map[string][]recipe.Unset
+	refreshUnset map[string]func(string) string
 	// tierLinks is, by tier import file, the links to a page of the Mate's own
 	// it leaves empty (recipe.Tier.Links).
 	tierLinks map[string][]recipe.Unset
@@ -860,12 +861,14 @@ func (c *groupRecipeComposition) retireMigrated(wired []*workflow.ServiceMeta) {
 // file.
 func (c *groupRecipeComposition) keepTiers(layout recipe.Layout) {
 	c.tierHosts = make(map[string]map[string]string, len(layout.Tiers))
+	c.refreshUnset = make(map[string]func(string) string, len(layout.Tiers))
 	c.tierToSet = make(map[string][]recipe.Unset, len(layout.Tiers))
 	c.tierLinks = make(map[string][]recipe.Unset, len(layout.Tiers))
 	c.tierWithout = make(map[string]func(string, []string) (string, string, bool), len(layout.Tiers))
 	for _, tier := range layout.Tiers {
 		c.tierHosts[tier.ImportPath()] = tier.Hostnames
 		c.tierToSet[tier.ImportPath()] = tier.ToSet
+		c.refreshUnset[tier.ImportPath()] = tier.EditUnset
 		c.tierLinks[tier.ImportPath()] = tier.Links
 		c.tierWithout[tier.ImportPath()] = tier.Without
 	}

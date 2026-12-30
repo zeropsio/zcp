@@ -151,6 +151,57 @@ func TestGroupRecipe_ItsOwnTiersFromBeforeAPoolMigration_ProposedAnew(t *testing
 	}
 }
 
+// witness: internal/tools/hq_recipe_own.go | body = refresh(body) → _ = refresh(body)
+func TestGroupRecipe_RPHeader_AReplacementAsksOnlyForValuesItKeeps(t *testing.T) {
+	t.Parallel()
+	inputs := bundle.GroupRecipeInputs{
+		Name: "app", MateProjectID: "p1",
+		Runtimes: []bundle.GroupRuntime{{
+			DevHostname: "appdev", ServiceType: "nodejs@22", RepoURL: "https://hq.example.com/git/org-1/app-1/appdev", SetupName: "dev",
+			Stages: []bundle.GroupStage{{Hostname: "appstage", SetupName: "prod"}},
+		}},
+		ProjectEnvs: []bundle.ProjectEnvVar{{Key: "DRAFT_TOKEN", Sensitive: true}, {Key: "MAIN_TOKEN", Sensitive: true}},
+	}
+	layout, _, err := bundle.BuildGroupRecipe(inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	comp := groupRecipeComposition{inputs: inputs}
+	comp.state.MateState = hq.NewMateState(hq.MateFacts{Repos: []hq.MateRepo{}, Changes: []hq.MateChange{}})
+	comp.keepTiers(layout)
+	for _, tc := range []struct {
+		path, main string
+		keep       bool
+	}{
+		{recipeAgentTier, "project: {vault: {MAIN_TOKEN: ''}}", true},
+		{recipeStageTier, "project: {}", false},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			var composed string
+			for _, tier := range layout.Tiers {
+				if tier.ImportPath() == tc.path {
+					composed = tier.ImportYAML
+				}
+			}
+			if !bundle.TierHoldsValue(composed, "", "DRAFT_TOKEN") {
+				t.Fatal("the composed tier lacks the Draft's token")
+			}
+			body, err := withoutDraftValues(t.Context(), comp, tc.path, tc.main, composed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			header, _, _ := strings.Cut(body, "\nproject:")
+			if strings.Contains(body, "DRAFT_TOKEN") || strings.Contains(header, "MAIN_TOKEN") != tc.keep ||
+				strings.Contains(header, "Set before") != tc.keep || bundle.TierHoldsValue(body, "", "MAIN_TOKEN") != tc.keep {
+				t.Errorf("the header and vault should keep only the values on main, got\n%s", body)
+			}
+			if id, intact, _ := bundle.TierStamp(body); !intact || id != inputs.MateProjectID {
+				t.Errorf("replacement stamp has id %q, intact %t", id, intact)
+			}
+		})
+	}
+}
+
 // TestGroupRecipe_ATierAPersonOrAnotherMateWrote_IsNeverProposedOver: a
 // tier zcp did not write from this Mate, or one changed since it did — a
 // person's change landed over it, another Mate's zcp wrote it, its mark is
