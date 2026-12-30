@@ -18,10 +18,16 @@ import (
 //     the automatic boot install coexist safely.
 //   - Locally the target is stock desktop VS Code's ~/.vscode/extensions/.
 //
+// A Mate has no editor, so it installs nothing there; the rest of `zcp init` runs as without the flag.
+//
 // The desktop and container installers write the identical extension tree; they
 // differ only in the target dir and the extensions.json entry shape each editor
 // host expects.
 func InstallVSCodeStudio(rt runtime.Info) error {
+	if rt.InContainer && rt.MateEnabled {
+		fmt.Fprintln(os.Stderr, "a Mate has no editor")
+		return nil
+	}
 	if rt.InContainer {
 		fmt.Fprintln(os.Stderr, "  → Zerops Studio (code-server extension, in-container)")
 		if err := adapters.InstallStudioExtensionContainer(runtime.HomeDir()); err != nil {

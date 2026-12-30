@@ -9,6 +9,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/zeropsio/zcp/internal/loader"
 	"github.com/zeropsio/zcp/internal/testexec"
 )
 
@@ -87,6 +88,33 @@ func TestStart_MLEditor_MateWaitsForStop(t *testing.T) {
 					t.Fatal(err)
 				}
 			})
+		})
+	}
+}
+
+// ML-LOADER-OFF — a Mate turned off at the loader does not keep the editor away.
+//
+// witness: internal/service/service.go | return st.Enabled == nil || *st.Enabled → return st.Enabled != nil || true
+func TestLoaderKeepsMate_MLLoaderOff_LoaderWasAsked(t *testing.T) {
+	for _, tt := range []struct {
+		name, state string
+		want        bool
+	}{
+		{"absent", "", false},
+		{"unreadable", "{", true},
+		{"on", `{"schema":1}`, true},
+		{"off", `{"schema":1,"enabled":false}`, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := loader.Store{Dir: t.TempDir()}
+			if tt.state != "" {
+				if err := os.WriteFile(s.StatePath(), []byte(tt.state), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := loaderKeepsMate(s); got != tt.want {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
 		})
 	}
 }

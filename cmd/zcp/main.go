@@ -209,10 +209,6 @@ func runInitCmd(args []string) int {
 		return code
 	}
 	rt := runtime.Detect()
-	if flags["--vscode"] && rt.MateEnabled {
-		fmt.Fprintln(os.Stderr, "a Mate has no editor")
-		return 0
-	}
 	opts := initOptions()
 	// A container with no Mate yet gets the release loader this zcp carries (loader design section 8);
 	// one that holds today's Mate crosses on today's updater's tick, which init starts now (nudgeTick).

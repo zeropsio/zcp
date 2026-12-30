@@ -57,3 +57,18 @@ func TestInstallVSCodeStudio_LocalInstalls(t *testing.T) {
 		t.Errorf("want the Studio extension.js installed under ~/.vscode/extensions, got %v", matches)
 	}
 }
+
+// A Mate gets no editor extension.
+//
+// witness: internal/init/vscode.go | if rt.InContainer && rt.MateEnabled { → if rt.InContainer && !rt.MateEnabled {
+func TestInstallVSCodeStudio_NGExtension_MateInstallsNothing(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	if err := InstallVSCodeStudio(runtime.Info{InContainer: true, MateEnabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := os.ReadDir(home); err != nil || len(left) != 0 {
+		t.Errorf("home %v, %v, want nothing", left, err)
+	}
+}

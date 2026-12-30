@@ -160,6 +160,15 @@ func mateFlagEnabled(storePath string) bool {
 	return enabled
 }
 
+// loaderKeepsMate says the loader owns this container and was not asked to turn its Mate off.
+func loaderKeepsMate(s loader.Store) bool {
+	st, err := s.ReadState()
+	if err != nil {
+		return s.Crossed()
+	}
+	return st.Enabled == nil || *st.Enabled
+}
+
 type editorLaunch struct {
 	crossed func() bool
 	notify  func() (context.Context, context.CancelFunc)
@@ -426,7 +435,7 @@ func SetTuneFunc(fn func(string, int) error) { tuneFunc = fn }
 // zcp's own reload (reloadable).
 func Start(name string) error {
 	return start(name, editorLaunch{
-		crossed: loader.Container().Crossed,
+		crossed: func() bool { return loaderKeepsMate(loader.Container()) },
 		notify: func() (context.Context, context.CancelFunc) {
 			return signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		},
