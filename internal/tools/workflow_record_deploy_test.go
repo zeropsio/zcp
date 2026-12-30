@@ -145,7 +145,7 @@ func TestRecordDeploy_BWRecordCommit_ReadsTheBuildOfThePushedCommit(t *testing.T
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = workflow.DeleteWorkSession(dir, os.Getpid()) })
-			if err := recordGitPush(dir, "app", "", ours, time.Date(2026, 12, 23, 4, 0, 0, 0, time.UTC)); err != nil {
+			if err := recordGitPush(dir, []string{"app"}, "", ours, time.Date(2026, 12, 23, 4, 0, 0, 0, time.UTC)); err != nil {
 				t.Fatal(err)
 			}
 			versions := []platform.AppVersionEvent{{ID: "av-theirs", ServiceStackID: "svc-app", Source: "CLI", Status: platform.AppVersionStatusActive.Status(), Sequence: 2,

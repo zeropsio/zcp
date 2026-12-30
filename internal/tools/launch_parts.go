@@ -192,23 +192,42 @@ func pipelineHostsOf(state *launchState) pipelineHosts {
 	return h
 }
 
-// ownTags says how to release the part when its dashboard integration starts on
-// other tags than the vX.Y.Z action="release" makes; "" when it takes those.
-func (p launchPart) ownTags() string {
+// ownTags says how to release the runtimes of the part whose dashboard
+// integration starts on other tags than the vX.Y.Z action="release" makes, once
+// for each tag pattern.
+func (p launchPart) ownTags() []string {
 	if p.family() == topology.BuildIntegrationActions {
-		return ""
+		return nil
 	}
-	var other []string
+	byPattern := map[string][]string{}
 	for _, host := range pipelineHostsOf(p.state).ready {
-		current := p.state.PipelineConfigurations[host].CurrentConfig
-		if current != nil && !takesReleaseTag(current.TagRegex) {
-			other = append(other, fmt.Sprintf("%s starts on tags matching %s", host, current.TagRegex))
+		if current := p.state.PipelineConfigurations[host].CurrentConfig; current != nil && !takesReleaseTag(current.TagRegex) {
+			byPattern[current.TagRegex] = append(byPattern[current.TagRegex], host)
 		}
 	}
-	if len(other) == 0 {
-		return ""
+	own := make([]string, 0, len(byPattern))
+	for _, pattern := range slices.Sorted(maps.Keys(byPattern)) {
+		hosts := byPattern[pattern]
+		starts := " starts"
+		if len(hosts) > 1 {
+			starts = " start"
+		}
+		own = append(own, strings.Join(hosts, " and ")+starts+" on tags matching "+pattern+", which the vX.Y.Z tags of action=\"release\" do not match, so that call would deploy nothing there. Confirm a matching tag with the user, then create and push it yourself in the source repository: git tag -a <tag> -m <tag> && git push origin <tag>.")
 	}
-	return strings.Join(other, " and ") + ", which the vX.Y.Z tags of action=\"release\" do not match, so that call would deploy nothing there. Confirm a matching tag with the user, then create and push it yourself in the source repository: git tag -a <tag> -m <tag> && git push origin <tag>."
+	return own
+}
+
+// onlyOwnTags reports whether no runtime of the part is released by the tags
+// action="release" makes: each one a tag delivers starts on tags of its own.
+func (p launchPart) onlyOwnTags() bool {
+	if p.family() == topology.BuildIntegrationActions {
+		return false
+	}
+	h := pipelineHostsOf(p.state)
+	return len(h.ready) > 0 && len(h.missing)+len(h.unread) == 0 && !slices.ContainsFunc(h.ready, func(host string) bool {
+		current := p.state.PipelineConfigurations[host].CurrentConfig
+		return current == nil || takesReleaseTag(current.TagRegex)
+	})
 }
 
 // takesReleaseTag reports whether an integration with this tag pattern starts
@@ -221,9 +240,13 @@ func takesReleaseTag(pattern string) bool {
 
 // firstReleaseSteps are what brings the first build to the part's services.
 func (p launchPart) firstReleaseSteps() []string {
-	release := "Release: zerops_workflow action=\"release\" service=\"" + p.state.TargetServiceHostname + "\" — tags + pushes; the pipeline builds production."
-	if own := p.ownTags(); own != "" {
-		release = "Release: " + own
+	own := p.ownTags()
+	var releases []string
+	if !p.onlyOwnTags() {
+		releases = append(releases, "Release: zerops_workflow action=\"release\" service=\""+p.state.TargetServiceHostname+"\" — tags + pushes; the pipeline builds production.")
+	}
+	for _, one := range own {
+		releases = append(releases, "Release: "+one)
 	}
 	if p.meta == nil && p.several {
 		return []string{"No source pair here pushes to this repository, so nothing delivers these services yet. Run git-push-setup for the pair built from it, then call the launch again."}
@@ -236,10 +259,9 @@ func (p launchPart) firstReleaseSteps() []string {
 		if p.several {
 			block = "the steps of this repository's block (prodCd, or one of prodCd.otherRepositories)"
 		}
-		return []string{
+		return append([]string{
 			"Wire the actions track NOW — follow " + block + " in their order: secret.command conveys the staged " + ops.LaunchTokenKey(p.launch.LaunchID) + " secret to the GitHub repo secret (no value is pasted), and the workflow file is committed and pushed.",
-			release,
-		}
+		}, releases...)
 	}
 	h := pipelineHostsOf(p.state)
 	var steps []string
@@ -263,7 +285,7 @@ func (p launchPart) firstReleaseSteps() []string {
 			return steps
 		}
 	}
-	return append(steps, release)
+	return append(steps, releases...)
 }
 
 // orderOfOperations leads the answer of a launch whose delivery is not wired
@@ -292,13 +314,11 @@ func orderOfOperations(stateDir string, state *launchState) string {
 // closedGuidance is the answer of a launch whose window is closed: its first
 // release and its staged token are behind it.
 func closedGuidance(stateDir string, state *launchState) string {
-	var releases, byHand []string
-	for _, part := range launchParts(stateDir, state) {
-		if host := part.state.TargetServiceHostname; host != "" {
-			if own := part.ownTags(); own != "" {
-				byHand = append(byHand, own)
-				continue
-			}
+	parts := launchParts(stateDir, state)
+	releases, byHand := make([]string, 0, len(parts)), make([]string, 0, len(parts))
+	for _, part := range parts {
+		byHand = append(byHand, part.ownTags()...)
+		if host := part.state.TargetServiceHostname; host != "" && !part.onlyOwnTags() {
 			releases = append(releases, fmt.Sprintf("zerops_workflow action=\"release\" service=%q", host))
 		}
 	}
