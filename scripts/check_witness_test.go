@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"os"
@@ -510,6 +511,8 @@ func TestReplay_WRWide_SideBySideEachInItsOwnCopyAnsweredInOrder(t *testing.T) {
 	started.Add(4)
 	var asked atomic.Int32
 	together := make(chan struct{})
+	late, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
 	go func() { started.Wait(); close(together) }()
 	bound := func(time.Duration) time.Duration {
 		if asked.Add(1) <= 4 {
@@ -517,7 +520,7 @@ func TestReplay_WRWide_SideBySideEachInItsOwnCopyAnsweredInOrder(t *testing.T) {
 		}
 		select {
 		case <-together:
-		case <-time.After(20 * time.Second):
+		case <-late.Done():
 			t.Error("want four replays side by side")
 		}
 		return time.Minute
