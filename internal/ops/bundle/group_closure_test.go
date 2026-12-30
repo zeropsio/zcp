@@ -94,6 +94,44 @@ func TestBuildGroupRecipe_TierClosure_ReadOfAServiceTheTierLacks_Fails(t *testin
 	}
 }
 
+// witness: internal/ops/bundle/group_reads.go | wiring.AddressedService(v.name, host) → wiring.AddressedService("", host)
+func TestBuildGroupRecipe_GSBareHost_WarnsOnlyWhereTheServiceIsMissing(t *testing.T) {
+	t.Parallel()
+	_, warnings, err := BuildGroupRecipe(closureInputs(setupVars{name: "runnerdev"}, setupVars{
+		name:  "runnerprod",
+		build: map[string]string{"MAIL_HOSTNAME": "mailpit"},
+		vars:  map[string]string{"SMTP_HOST": "mailpit", "SMTP_KIND": "mailpit", "QUEUE_ADDR": "broker", "OTHER_HOST": "outside"},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		variable, host string
+		want           []string
+	}{
+		{"run.envVariables.SMTP_HOST", "mailpit", []string{"Stage", "Small Production"}},
+		{"build.envVariables.MAIL_HOSTNAME", "mailpit", []string{"Stage", "Small Production"}},
+		{"run.envVariables.SMTP_KIND", "mailpit", nil},
+		{"run.envVariables.QUEUE_ADDR", "broker", nil},
+		{"run.envVariables.OTHER_HOST", "outside", nil},
+	} {
+		var tiers []string
+		for _, warning := range warnings {
+			if !strings.Contains(warning, tc.variable) || !strings.Contains(warning, tc.host) {
+				continue
+			}
+			for _, title := range []string{"AI Agent", "Stage", "Small Production"} {
+				if strings.Contains(warning, title) {
+					tiers = append(tiers, title)
+				}
+			}
+		}
+		if !slices.Equal(tiers, tc.want) {
+			t.Errorf("%s warned in %v, want %v in %v", tc.variable, tiers, tc.want, warnings)
+		}
+	}
+}
+
 // A recipe whose runtimes read only what their tiers carry composes as
 // before: a job runner and the data, broker and Box it reads; a project
 // variable, or a name no service of the Mate's project has — a group

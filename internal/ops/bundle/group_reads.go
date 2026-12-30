@@ -20,8 +20,8 @@ import (
 // one of its own the tier writes as written in its vault. A variable reads
 // a service by a reference to its variables or by its project network
 // address (wiring.Names.ServiceReads). A subdomain URL reaches the service from
-// outside, so it reads nothing. A bare word stays a word, because
-// `SMTP_HOST: mailpit` and `SANDBOX_KIND: box` read alike.
+// outside, so it reads nothing. A bare hostname in a setup host variable
+// earns a warning if the tier lacks the service. It never blocks composition.
 //
 // A tier has to carry what its runtimes read, or an environment made from it
 // starts an app that cannot reach it. So a tier carries the Zerops Box a
@@ -328,6 +328,21 @@ func groupTierClosure(sr *serviceReader, readers []tierReader, carried, project 
 		unclosed = append(unclosed, gap)
 	}
 	return unclosed, heldBack
+}
+
+func bareHostWarnings(title string, readers []tierReader, carried, project map[string]bool) []string {
+	var warnings []string
+	for _, reader := range readers {
+		for _, v := range setupVariables(reader.body, reader.setup) {
+			host := strings.TrimSpace(v.value)
+			if !project[host] || carried[host] || wiring.AddressedService(v.name, host) != host {
+				continue
+			}
+			gap := closureGap{reader: reader, read: serviceRead{variable: v.name, host: host}}
+			warnings = append(warnings, fmt.Sprintf("In tier %q, %s. This tier does not run that service. Set the host for each environment in a service or project variable.", title, gap))
+		}
+	}
+	return warnings
 }
 
 // tierHostnames is the hostnames a tier's services carry.

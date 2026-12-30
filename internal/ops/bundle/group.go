@@ -1167,7 +1167,9 @@ func composeGroupTierYAML(plan groupPlan, policy groupTierPolicy) (groupTier, er
 		}
 		services = append(services, yamlItem{comment: r.comment, fields: orderedFields(r.entry, serviceKeyOrder)})
 	}
-	unclosed, heldBack := groupTierClosure(plan.reader, readers, tierHostnames(services), plan.projectServices, out, addresses.renames)
+	carried := tierHostnames(services)
+	warnings = append(warnings, bareHostWarnings(policy.title, readers, carried, plan.projectServices)...)
+	unclosed, heldBack := groupTierClosure(plan.reader, readers, carried, plan.projectServices, out, addresses.renames)
 
 	project := groupProjectFields(inputs, policy, addresses.writer("", ""))
 	warnings = append(warnings, addresses.linkWarnings()...)
