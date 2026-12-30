@@ -338,7 +338,7 @@ var agentGitOutsideAMate = []struct {
 		plain: []string{
 			"Each item the census names, and how to keep it (you commit and push; the\ncall commits nothing):\n\n| census |",
 			"| `trees[].detachedCommits` | commits only a detached HEAD holds | `git switch -c <branch>` in that checkout, then push it |",
-			"| `branches[]` | a local branch's commits on no remote branch | `git push -u origin <branch>` |",
+			"| `branches[]` | a local branch's commits on no branch of origin | `git push -u origin <branch>` |",
 			"| `tags[]` | a tag's commits on no branch | `git branch <branch> <tag>`, then push that branch: a pushed tag alone still counts here |",
 			"| `stashes[]` | stash entries | `git stash branch <branch> <ref>` with the entry's `ref`, then commit and push; drop the ones you do not keep |",
 			"| `reflogOnly` | commits only a reflog still reaches: reset, amended or rebased away | the retire's bundle keeps each one, so they never hold it; `git branch <branch> <commit>` and push the ones you want on the origin |",

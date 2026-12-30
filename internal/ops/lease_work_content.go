@@ -22,6 +22,7 @@ func workContent(ctx context.Context, ssh git.SSHExecutor, host string, w unsave
 	var commands []string
 	if w.unpushed > 0 {
 		commands = append(commands, leaseUnsavedCommits("rev-list"))
+		commands = append(commands, unsavedTags)
 	}
 	if len(w.stashes) > 0 {
 		commands = append(commands, leaseGitRead+shellQuote(LeaseWorkDir)+" stash list --format=%H")
@@ -41,6 +42,10 @@ func workContent(ctx context.Context, ssh git.SSHExecutor, host string, w unsave
 	}
 	return content.String(), nil
 }
+
+// unsavedTags prints what each tag's name points at: an annotated tag is an
+// object of its own, so its text can change where its commit stays.
+const unsavedTags = leaseGitRead + "'" + LeaseWorkDir + "' for-each-ref --format='%(objectname) %(refname)' refs/tags"
 
 // stagedContent prints what the index of the checkout at $tree holds beyond its
 // commit, each file by its hash: a staged version can differ from the file on

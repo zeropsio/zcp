@@ -24,7 +24,7 @@ type PoolMigrateCensus struct {
 	// Clean is true when the census names no unsaved work: no staged,
 	// modified, conflicted or untracked file, no merge, rebase or similar in
 	// progress, no .env file, no commit a detached HEAD alone holds, no
-	// local branch commit on no remote branch, no commit only a tag holds, no
+	// local branch commit on no branch of origin, no commit only a tag holds, no
 	// stash entry, no commit only a reflog reaches and no submodule — a repository of its own,
 	// whose work the census cannot count and the bundle does not carry.
 	// Refs under refs/t3/ and Ignored never make it unclean: Mate's own refs,
@@ -32,9 +32,12 @@ type PoolMigrateCensus struct {
 	Clean bool `json:"clean"`
 	// Trees is the main checkout first, then every linked worktree.
 	Trees []PoolMigrateTree `json:"trees"`
-	// Branches are the local branches holding commits on no remote branch.
+	// Branches are the local branches holding commits on no branch of
+	// origin (gitSavedRefs): another remote's branches are not fetched before a
+	// read, so what they hold is not known to be saved.
 	Branches []PoolMigrateBranch `json:"branches,omitempty"`
-	// Tags are the tags holding commits on no local and no remote branch.
+	// Tags are the tags holding commits on no local branch and no branch of
+	// origin.
 	Tags []PoolMigrateTag `json:"tags,omitempty"`
 	// Stashes are every stash entry, stash@{0} first.
 	Stashes []PoolMigrateStash `json:"stashes,omitempty"`
@@ -57,7 +60,7 @@ type PoolMigrateTree struct {
 	Upstream *PoolMigrateUpstream `json:"upstream,omitempty"`
 	Detached bool                 `json:"detached,omitempty"`
 	// DetachedCommits counts, on a detached HEAD, the commits it alone holds:
-	// on no local branch and no remote branch.
+	// on no local branch and no branch of origin.
 	DetachedCommits int `json:"detachedCommits,omitempty"`
 	// Missing says the worktree is registered but its directory is gone.
 	Missing bool `json:"missing,omitempty"`
@@ -102,14 +105,16 @@ type PoolMigrateUpstream struct {
 	Branch string `json:"branch"`
 }
 
-// PoolMigrateBranch is a local branch holding commits on no remote branch.
+// PoolMigrateBranch is a local branch holding commits on no branch of
+// origin.
 type PoolMigrateBranch struct {
 	Name     string               `json:"name"`
 	Unpushed int                  `json:"unpushed"`
 	Upstream *PoolMigrateUpstream `json:"upstream,omitempty"`
 }
 
-// PoolMigrateTag is a tag holding commits on no local and no remote branch.
+// PoolMigrateTag is a tag holding commits on no local branch and no branch of
+// origin.
 type PoolMigrateTag struct {
 	Name     string `json:"name"`
 	Unpushed int    `json:"unpushed"`
@@ -152,9 +157,9 @@ const poolMigrateEnvFilePattern = `(^"?|/)\.env(\..*)?"?$`
 //
 //	W <line>                    git worktree list --porcelain
 //	B <ref>\t<remote>\t<ref>    a local branch and the remote branch it tracks
-//	U <ref>\t<n>                its commits on no remote branch
-//	D <sha>\t<n>                a detached HEAD's commits on no branch and no remote
-//	V <ref>\t<n>                a tag's commits on no branch and no remote
+//	U <ref>\t<n>                its commits on no branch of origin
+//	D <sha>\t<n>                a detached HEAD's commits on no local branch and none of origin
+//	V <ref>\t<n>                a tag's commits on no local branch and none of origin
 //	S <ref>\t<sha>\t<subject>   a stash entry
 //	RN <n>, RS <sha>\t<subject> commits only a reflog reaches, and the newest
 //	X <ref>                     a ref under refs/t3/
@@ -183,23 +188,21 @@ printf '%s\n' "$wts" | zl W
 zrun B git for-each-ref --format='%(refname)%09%(upstream:remotename)%09%(upstream:remoteref)' refs/heads/ || exit 4
 heads=$(git for-each-ref --format='%(refname)' refs/heads/) || { echo 'zcp-census-error branches'; exit 4; }
 for r in $heads; do
-  n=$(git rev-list --count "$r" --not --remotes) || { echo "zcp-census-error unpushed $r"; exit 4; }
+  n=$(git rev-list --count "$r" --not ` + gitSavedRefs + `) || { echo "zcp-census-error unpushed $r"; exit 4; }
   printf 'U %s\t%s\n' "$r" "$n"
 done
 printf '%s\n' "$wts" | while IFS= read -r l; do
   case $l in
     'HEAD '*) h=${l#HEAD } ;;
-    detached) n=$(git rev-list --count "$h" --not --branches --remotes) || { echo "zcp-census-error detached $h"; exit 4; }; printf 'D %s\t%s\n' "$h" "$n" ;;
+    detached) n=$(git rev-list --count "$h" --not --branches ` + gitSavedRefs + `) || { echo "zcp-census-error detached $h"; exit 4; }; printf 'D %s\t%s\n' "$h" "$n" ;;
   esac
 done
-tagged=$(git rev-list --tags --not --branches --remotes) || { echo 'zcp-census-error tags'; exit 4; }
+tagged=$(git rev-list -1 --tags --not --branches ` + gitSavedRefs + `) || { echo 'zcp-census-error tags'; exit 4; }
 if [ -n "$tagged" ]; then
   tags=$(git for-each-ref --format='%(refname)' refs/tags/) || { echo 'zcp-census-error tags'; exit 4; }
   for r in $tags; do
-    c=$(git rev-parse -q --verify "$r^{commit}") || continue
-    case $tagged in *"$c"*) ;; *) continue ;; esac
-    n=$(git rev-list --count "$c" --not --branches --remotes) || { echo "zcp-census-error tag $r"; exit 4; }
-    printf 'V %s\t%s\n' "$r" "$n"
+    n=$(git rev-list --count "$r" --not --branches ` + gitSavedRefs + `) || { echo "zcp-census-error tag $r"; exit 4; }
+    [ "$n" = 0 ] || printf 'V %s\t%s\n' "$r" "$n"
   done
 fi
 zrun S git stash list --format='%gd%x09%H%x09%gs' || exit 4

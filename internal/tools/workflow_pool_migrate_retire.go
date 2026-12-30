@@ -1186,10 +1186,10 @@ func poolRetireBlocking(c *ops.PoolMigrateCensus) []string {
 		out = append(out, poolRetireInNoBundle(t)...)
 	}
 	for _, b := range c.Branches {
-		out = append(out, fmt.Sprintf("branch %s: %d commits on no remote branch", b.Name, b.Unpushed))
+		out = append(out, fmt.Sprintf("branch %s: %d commits on no branch of origin", b.Name, b.Unpushed))
 	}
 	for _, t := range c.Tags {
-		out = append(out, fmt.Sprintf("tag %s: %d commits on no branch and no remote", t.Name, t.Unpushed))
+		out = append(out, fmt.Sprintf("tag %s: %d commits on no local branch and no branch of origin", t.Name, t.Unpushed))
 	}
 	for _, s := range c.Stashes {
 		out = append(out, fmt.Sprintf("%s: %s", s.Ref, s.Message))

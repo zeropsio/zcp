@@ -409,17 +409,25 @@ func censusTagAlone(t *testing.T, root, tag string) {
 
 // PC-TAGGED: a tag is named with the commits it alone holds, before anything
 // deletes them.
-// witness: internal/ops/pool_migrate_census.go | case $tagged in *"$c"*) ;; *) continue ;; esac → :
+// witness: internal/ops/pool_migrate_census.go | [ "$n" = 0 ] || printf → printf
+// witness: internal/ops/pool_migrate_census.go | tagged=$(git rev-list -1 --tags --not --branches ` + gitSavedRefs + `) → tagged=$(git rev-list -1 --tags --not --branches --remotes)
 // witness: internal/ops/pool_migrate_census.go | && len(c.Tags) == 0 → && true
 func TestPoolMigrateCensus_PCTagged_ACommitOnlyATagHoldsIsNamed(t *testing.T) {
 	t.Parallel()
 	root := censusCleanRepo(t, censusBase(t))
 	censusGit(t, root, "tag", "saved")
+	censusGit(t, root, "tag", "a-file", "HEAD:lib.txt")
 	censusTagAlone(t, root, "v1")
 	censusTagAlone(t, root, "v2")
 	c, _ := readCensus(t, root)
 	if want := []PoolMigrateTag{{Name: "v1", Unpushed: 1}, {Name: "v2", Unpushed: 1}}; !slices.Equal(c.Tags, want) || c.Clean {
 		t.Errorf("tags = %+v, clean %v; want %+v and not clean", c.Tags, c.Clean, want)
+	}
+	// What another remote had when it was last fetched saves nothing.
+	censusGit(t, root, "update-ref", "refs/remotes/upstream/one", "v1^{}")
+	censusGit(t, root, "update-ref", "refs/remotes/upstream/two", "v2^{}")
+	if again, _ := readCensus(t, root); !slices.Equal(again.Tags, c.Tags) {
+		t.Errorf("tags beside another remote = %+v, want %+v", again.Tags, c.Tags)
 	}
 	if c.ReflogOnly != nil {
 		t.Errorf("reflogOnly = %+v, want none: the tags hold these commits", c.ReflogOnly)

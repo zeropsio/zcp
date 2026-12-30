@@ -96,6 +96,7 @@ func TestLeaseRelease_LPDiscardContent_ASaveUnderTheSameNamesAsksAgain(t *testin
 // code stands, and a branch gone from origin no longer keeps its commits.
 // witness: internal/ops/copy_work.go | if _, err := fetch.ExecSSH(ctx, host, leaseGuardFetchCommand()); err != nil { → if _, err := fetch, error(nil); err != nil {
 // witness: internal/ops/copy_work.go | held.files = append(held.files, "?? "+name) → _ = name
+// witness: internal/ops/lease_work_content.go | commands = append(commands, unsavedTags) → _ = unsavedTags
 func TestReadDevWork_LRDevWork_NamesWhatOnlyTheServiceHolds(t *testing.T) {
 	t.Parallel()
 	deps, _, work := guardFixture(t)
@@ -134,9 +135,24 @@ func TestReadDevWork_LRDevWork_NamesWhatOnlyTheServiceHolds(t *testing.T) {
 	if moved := read().Mark(true); tagged == "" || moved == tagged {
 		t.Errorf("a tag moved to another commit keeps the mark %q", tagged)
 	}
+	moved := read().Mark(true)
+	gitIn(t, work, "tag", "-f", "-a", "-m", "what v1 brings", "v1", "v1^{}")
+	if again := read().Mark(true); again == moved {
+		t.Errorf("a tag written anew on the same commit keeps the mark %q", moved)
+	}
 	gitIn(t, work, "push", "-q", "origin", "v1")
 	if tags := read().Census.Tags; len(tags) != 0 {
 		t.Errorf("tags = %+v, want none: origin has v1", tags)
+	}
+
+	// A branch another remote had when it was last fetched saves nothing.
+	gitIn(t, work, "checkout", "-q", "v1")
+	guardCommit(t, work, "upstream.txt")
+	gitIn(t, work, "tag", "v2")
+	gitIn(t, work, "update-ref", "refs/remotes/upstream/side", "HEAD")
+	gitIn(t, work, "checkout", "-q", "next")
+	if tags := read().Census.Tags; len(tags) != 1 || tags[0].Name != "v2" {
+		t.Errorf("tags = %+v, want v2, which no branch of origin holds", tags)
 	}
 
 	loose := t.TempDir()
