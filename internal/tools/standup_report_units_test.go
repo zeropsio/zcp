@@ -192,16 +192,37 @@ func TestStandupReport_SRDraft_ADraftsBuildNamesTheDraftsBranch(t *testing.T) {
 		{"the Draft moved on", standupPooledNext(pooledOutcome{
 			verdict: mate.StandupVerdict{Headline: mate.HeadlineDone},
 			parts:   []pairOutcome{{repository: repo, pool: "apppool", ahead: head, commit: built, draft: "add-site"}},
-		}), []string{`app1/app's Draft's branch "add-site" is at 111111111111, ahead of 222222222222, which apppool's part read`}},
+		}), []string{`app1/app's Draft's branch "add-site" was at 111111111111, ahead of 222222222222`}},
 		{"main moved on", standupPooledNext(pooledOutcome{
 			verdict: mate.StandupVerdict{Headline: mate.HeadlineDone},
 			parts:   []pairOutcome{{repository: repo, pool: "apppool", ahead: head, commit: built}},
-		}), []string{"app1/app's main is at 111111111111, ahead of 222222222222, which apppool's part read"}},
+		}), []string{"app1/app's main was at 111111111111, ahead of 222222222222"}},
 	} {
 		for _, want := range tt.want {
 			if !strings.Contains(tt.got, want) {
 				t.Errorf("%s: %q lacks %q", tt.name, tt.got, want)
 			}
+		}
+	}
+}
+
+// witness: internal/tools/standup_report.go | When %s's part ended, → Currently for %s,
+func TestStandupReport_SRPartHeads_EachHeadBelongsToThePartThatSawIt(t *testing.T) {
+	t.Parallel()
+	const start = "1111111111111111111111111111111111111111"
+	got := standupPooledNext(pooledOutcome{
+		verdict: mate.StandupVerdict{Headline: mate.HeadlineDone},
+		parts: []pairOutcome{
+			{repository: "app1/app", pool: "api", commit: start, ahead: "3333333333333333333333333333333333333333"},
+			{repository: "app1/app", pool: "web", commit: start, ahead: "2222222222222222222222222222222222222222"},
+		},
+	})
+	for _, want := range []string{
+		"When api's part ended, app1/app's main was at 333333333333",
+		"When web's part ended, app1/app's main was at 222222222222",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q lacks %q", got, want)
 		}
 	}
 }

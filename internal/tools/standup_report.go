@@ -295,8 +295,8 @@ func standupPooledNext(pooled pooledOutcome) string {
 	}
 	for i := range pooled.parts {
 		if part := &pooled.parts[i]; part.ahead != "" {
-			next += fmt.Sprintf(" %s's %s is at %s, ahead of %s, which %s's part read.",
-				part.repository, part.branch(), shortCommit(part.ahead), shortCommit(part.commit), part.pool)
+			next += fmt.Sprintf(" When %s's part ended, %s's %s was at %s, ahead of %s, which the part read at the start.",
+				part.pool, part.repository, part.branch(), shortCommit(part.ahead), shortCommit(part.commit))
 		}
 	}
 	return next
