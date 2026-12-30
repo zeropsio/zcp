@@ -21,3 +21,31 @@ func TestMateState_MSOwner_TheOwnerHQSendsIsRead(t *testing.T) {
 		})
 	}
 }
+
+// MS-OWNNAME: a Mate's own name is what follows its application's name.
+// witness: internal/hq/mate_state_facts.go | name = strings.TrimPrefix(name, *app+" - ") → _ = *app
+func TestMateState_MSOwnName_WithoutItsApplications(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, app, want string }{
+		{"Shop - Ellis", `"Shop"`, "Ellis"},
+		{"Shop - Robin - East", `"Shop"`, "Robin - East"},
+		{"Robin - East", `null`, "Robin - East"},
+		{"Ellis", `"Shop"`, "Ellis"},
+		{"Shop - ", `"Shop"`, "Shop -"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			read, err := decodeMateAnswer([]byte(`{"mate":{"rev":1,"projectId":"p1","name":"`+tc.name+`","appName":`+tc.app+`}}`), "p1", MatePartApp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			state, err := read.State()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if own, err := state.OwnName(); err != nil || own != tc.want {
+				t.Errorf("OwnName() = %q, %v; want %q", own, err, tc.want)
+			}
+		})
+	}
+}

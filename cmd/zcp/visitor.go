@@ -40,7 +40,7 @@ func liveVisitorDeps() visitorDeps {
 			return exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "mate-watch.service").Run() == nil
 		},
 		read: func() (string, string, error) {
-			state, err := mate.HQIdentity(getenv).ReadMate(hq.MatePartChief).State()
+			state, err := mate.HQIdentity(getenv).ReadMate(hq.MatePartChief, hq.MatePartApp).State()
 			if err != nil {
 				return "", "", err
 			}
@@ -49,7 +49,7 @@ func liveVisitorDeps() visitorDeps {
 				return "", "", err
 			}
 			// Without a name the line still holds.
-			name, _ := state.Name()
+			name, _ := state.OwnName()
 			return owner, name, nil
 		},
 	}

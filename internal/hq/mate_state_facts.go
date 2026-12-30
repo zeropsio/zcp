@@ -95,6 +95,24 @@ func (s MateState) AppName() (*string, error) { return factOf(s, "appName", s.fa
 
 func (s MateState) Name() (string, error) { return factOf(s, "name", s.facts.Name) }
 
+// OwnName is the Mate's name without its application's, which Name has in
+// front ("<application> - <Mate>"). Outside an application it is Name.
+func (s MateState) OwnName() (string, error) {
+	name, err := s.Name()
+	if err != nil {
+		return "", err
+	}
+	app, err := s.AppName()
+	if err != nil {
+		return "", err
+	}
+	name = strings.TrimSpace(name)
+	if app != nil {
+		name = strings.TrimPrefix(name, *app+" - ")
+	}
+	return name, nil
+}
+
 func (s MateState) Face() (string, error) { return factOf(s, "face", s.facts.Face) }
 
 // StandupRequestedBy is the person who asked for the stand-up, or nil.
