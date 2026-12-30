@@ -432,7 +432,7 @@ func buildSignalLibrary() []failureSignal {
 			id:         "transport:git-file-too-large",
 			phases:     []DeployFailurePhase{PhaseTransport},
 			strategies: []string{"git-push"},
-			logRegex:   regexp.MustCompile(`\bGH001:`),
+			logRegex:   regexp.MustCompile(`\berror: GH001:`),
 			requireLog: true,
 			build:      transportGitFileTooLarge,
 		},

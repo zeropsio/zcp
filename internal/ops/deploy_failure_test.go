@@ -684,11 +684,12 @@ func TestClassifyDeployFailure_Transport(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/deploy_failure_signals.go | `\bGH001:` → `\bGH001: File`
+// witness: internal/ops/deploy_failure_signals.go | `\berror: GH001:` → `\bGH001:`
 func TestClassifyDeployFailure_LPFileLimit_FileSizeTakesPrecedenceOverHookDecline(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, refusal, signal, action string }{
 		{"oversized file", "remote: error: GH001: Large files detected.", "transport:git-file-too-large", "every commit"},
+		{"large file only warned of", "remote: warning: GH001: Large files detected.\nremote: error: GH006: Protected branch update failed for refs/heads/main.", "transport:git-protected-branch", "pull request"},
 		{"protected branch", "remote: error: GH006: Protected branch update failed for refs/heads/main.", "transport:git-protected-branch", "pull request"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
