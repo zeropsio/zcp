@@ -317,6 +317,7 @@ func TestResolvePeer_MMWaits_AColleaguesMateIsAskedAtOnceOrItsAskWaitsForASendOr
 
 // witness: internal/tools/mate_messages.go | errors.Is(err, fs.ErrNotExist) → errors.Is(err, fs.ErrExist)
 // witness: internal/tools/mate_messages.go | turn.message = strings.TrimSpace(lines[0]) → turn.message = strings.TrimSpace(string(raw))
+// witness: internal/tools/mate_messages.go | turn.askedBy = strings.TrimSpace(lines[2]) → turn.askedBy = strings.TrimSpace(lines[1])
 func TestMessageServing_MMServing_TheServingFileAtTheSendNamesTheChain(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -335,7 +336,10 @@ func TestMessageServing_MMServing_TheServingFileAtTheSendNamesTheChain(t *testin
 		refused bool
 	}{
 		{name: "a message's turn", path: write("served", "m-41\n"), set: true, want: `{"to":"p-shop","words":"w","serving":{"message":"m-41"}}`},
-		{name: "an ask's turn", path: write("ask", "m-42\nask\n"), set: true, want: `{"to":"p-shop","words":"w","serving":{"message":"m-42"}}`},
+		{name: "an ask's turn", path: write("ask", "m-42\nask"), set: true, want: `{"to":"p-shop","words":"w","serving":{"message":"m-42"}}`},
+		{name: "empty third line", path: write("unknown", "m-42\nask\n"), set: true, want: `{"to":"p-shop","words":"w","serving":{"message":"m-42"}}`},
+		{name: "known requester", path: write("known", "m-42\nask\n u-1 \nextra"), set: true, want: `{"to":"p-shop","words":"w","serving":{"message":"m-42"},"askedBy":"u-1"}`},
+		{name: "no message started the turn", path: write("person", "\n\nu-2"), set: true, want: `{"to":"p-shop","words":"w","serving":{},"askedBy":"u-2"}`},
 		{name: "a person's turn", path: write("empty", ""), set: true, want: `{"to":"p-shop","words":"w","serving":{}}`},
 		{name: "no file yet", path: filepath.Join(dir, "absent"), set: true, want: `{"to":"p-shop","words":"w","serving":{}}`},
 		{name: "a server that says nothing", set: false, want: `{"to":"p-shop","words":"w"}`},
@@ -343,7 +347,7 @@ func TestMessageServing_MMServing_TheServingFileAtTheSendNamesTheChain(t *testin
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			serving, named, err := messageServing(tc.path, tc.set)
+			serving, askedBy, err := messageServing(tc.path, tc.set)
 			if tc.refused {
 				if err == nil {
 					t.Fatalf("serving = %+v, want a refusal", serving)
@@ -353,10 +357,7 @@ func TestMessageServing_MMServing_TheServingFileAtTheSendNamesTheChain(t *testin
 			if err != nil {
 				t.Fatal(err)
 			}
-			msg := hq.MessageSend{To: "p-shop", Words: "w"}
-			if named {
-				msg.Serving = &serving
-			}
+			msg := hq.MessageSend{To: "p-shop", Words: "w", Serving: serving, AskedBy: askedBy}
 			body, err := json.Marshal(msg)
 			if err != nil {
 				t.Fatal(err)

@@ -78,13 +78,15 @@ type MessageAttachment struct {
 // project id. HQ keeps one message per ID, and answers a repeat of the same
 // ask with the one it holds. Serving names the HQ message the sending run serves, so HQ
 // chains the ask to it; nil sends none (a Mate server that says nothing of
-// its runs).
+// its runs). AskedBy is the Zerops user id of the person who asked for that
+// run themselves, "" when nobody is known to have.
 type MessageSend struct {
 	ID         string             `json:"id,omitempty"`
 	To         string             `json:"to"`
 	Words      string             `json:"words"`
 	Attachment *MessageAttachment `json:"attachment,omitempty"`
 	Serving    *MessageServing    `json:"serving,omitempty"`
+	AskedBy    string             `json:"askedBy,omitempty"`
 }
 
 // MessageServing is the message a sending run serves: Message is its HQ id,

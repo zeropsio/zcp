@@ -107,7 +107,7 @@ func TestServesMateMessage_LAMateServing_OnlyANamedMessage(t *testing.T) {
 	for _, c := range []struct {
 		body string
 		want bool
-	}{{"msg-1\nask\n", true}, {"msg-1\nanswer\n", false}, {"msg-1\n", false}, {"", false}, {"\nask", false}} {
+	}{{"msg-1\nask\n", true}, {"msg-1\nask\nu-1", true}, {"msg-1\n\nu-1", false}, {"msg-1\nanswer\n", false}, {"msg-1\n", false}, {"", false}, {"\nask", false}} {
 		if err := os.WriteFile(path, []byte(c.body), 0o600); err != nil {
 			t.Fatal(err)
 		}

@@ -139,16 +139,13 @@ func messageMate(ctx context.Context, client hq.Client, rt runtime.Info, in Mess
 		_, refusal = resolvePeer(peers, in.To, owner)
 		return convertError(platform.NewPlatformError(platform.ErrInvalidParameter, refusal, ""))
 	}
-	serving, named, err := messageServing(os.LookupEnv(servingFileEnv))
+	msg := hq.MessageSend{ID: in.ID, To: peer.ProjectID, Words: in.Words}
+	msg.Serving, msg.AskedBy, err = messageServing(os.LookupEnv(servingFileEnv))
 	if err != nil {
 		return convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, fmt.Sprintf("The message this turn answers could not be read (%v), so nothing was sent. Tell your owner.", err), ""))
 	}
-	msg := hq.MessageSend{ID: in.ID, To: peer.ProjectID, Words: in.Words}
 	if !repeats {
 		msg.ID = uuid.NewString()
-	}
-	if named {
-		msg.Serving = &serving
 	}
 	if in.AttachmentTitle != "" || in.AttachmentText != "" {
 		msg.Attachment = &hq.MessageAttachment{Title: in.AttachmentTitle, Text: in.AttachmentText}
@@ -195,23 +192,29 @@ func sendTwice(ctx context.Context, client hq.Client, msg hq.MessageSend) (sent 
 // environment of the zcp it starts for that thread (docs/mate-contract.md).
 const servingFileEnv = "ZCP_SERVING_FILE"
 
-// messageServing is the message a send serves, read from the serving file
-// at each send because one zcp serves the thread's every turn: no variable
-// is a server that says nothing (named false: HQ's own rule), an empty or
-// absent file a turn no message started, else the id on the file's first
-// line. A file that is there but unreadable refuses the send, never reads as
-// a person's turn.
-func messageServing(path string, set bool) (serving hq.MessageServing, named bool, err error) {
+// messageServing is the message a send serves and who asked for its turn, read
+// together from the serving file at each send, because one zcp serves the
+// thread's every turn and the asker can go within one: no variable is a server
+// that says nothing (nil: HQ's own rule), an empty or absent file a turn no
+// message started. A file that is there but unreadable refuses the send, never
+// reads as a person's turn.
+func messageServing(path string, set bool) (*hq.MessageServing, string, error) {
 	turn, named, err := readServingFile(path, set)
-	return hq.MessageServing{Message: turn.message}, named, err
+	if err != nil || !named {
+		return nil, "", err
+	}
+	return &hq.MessageServing{Message: turn.message}, turn.askedBy, nil
 }
 
 // servingTurn is the serving file: line 1 the id of the message the turn
 // serves (empty for a person's turn), line 2 "ask" only when the turn
-// answers another Mate's ask (docs/mate-contract.md C-17).
+// answers another Mate's ask, line 3 the Zerops user id of the person who
+// asked for the turn themselves, empty when nobody is known to
+// (docs/mate-contract.md C-17).
 type servingTurn struct {
 	message string
 	ask     bool
+	askedBy string
 }
 
 func readServingFile(path string, set bool) (turn servingTurn, named bool, err error) {
@@ -225,9 +228,12 @@ func readServingFile(path string, set bool) (turn servingTurn, named bool, err e
 	if err != nil {
 		return servingTurn{}, false, fmt.Errorf("read %s: %w", servingFileEnv, err)
 	}
-	lines := strings.SplitN(string(raw), "\n", 3)
+	lines := strings.SplitN(string(raw), "\n", 4)
 	turn.message = strings.TrimSpace(lines[0])
 	turn.ask = turn.message != "" && len(lines) > 1 && strings.TrimSpace(lines[1]) == "ask"
+	if len(lines) > 2 {
+		turn.askedBy = strings.TrimSpace(lines[2])
+	}
 	return turn, true, nil
 }
 

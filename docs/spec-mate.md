@@ -5746,7 +5746,8 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
   "receives", "signedIn", "ownerUserId", "ownerName", "computer"? }], "unreached": [{ "projectId", "projectName",
   "mateName", "ownerUserId", "ownerName", "reason", "lacking", "words" }] }`, each by Mate name, then project name. A caller with no owner gets empty lists.
 - `POST /api/mate/messages` with `{ "id"?: <uuid>, "to": <projectId>, "words": <1–8000 characters>,
-  "attachment"?: { "title": <1–200 characters>, "text": <1–40000 bytes> }, "serving"?: { "message"?: <id> } }` → `201 { "id",
+  "attachment"?: { "title": <1–200 characters>, "text": <1–40000 bytes> }, "serving"?: { "message"?: <id> },
+  "askedBy"?: <Zerops user id> }` → `201 { "id",
   "chainId", "hop", "to", "delivery", "computer"? }`. `computer`, of a Mate whose link is closed, is `{ "project", "containers": [{ "status" }] }` in Zerops' words, absent where Zerops did not tell HQ in time. `delivery` is, first that holds: `on-update` when the
   receiver is below HQ's version floor, `on-wake` when its link is closed, `on-sign-in`
   when no login of it has the owner as its present signer, else `now`. Refusals are `{ code,
@@ -5766,11 +5767,14 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
   `docs/mate-contract.md`): with `message`, the ask joins that message's chain one hop on; `{}` (a
   turn no message started, a person's) starts a chain of its own at hop 1; without `serving` (a
   server that writes no serving file) HQ chains it to the sender project's highest open message.
+  If line 3 names the person who asked for the turn themselves, zcp sends their id as `askedBy`.
+  The agent can neither supply nor see it. If the id belongs to the asking Mate's owner,
+  HQ sends it to the asked Mate and back with the answer. Otherwise HQ silently drops it.
 
 **What HQ and the Mate server do with it.** Only a Mate at HQ's version floor or above
 gets `message` frames; one below keeps them waiting until it is updated. HQ re-checks
 the owner and sends `{ "type": "message", "message": { id, chainId, hop, kind: "ask" | "answer",
-inReplyTo?, from, words, attachment?, end?, pictures?, sentAt } }` when the link is open, and again after each
+inReplyTo?, from, words, attachment?, askedBy?, end?, pictures?, sentAt } }` when the link is open, and again after each
 later link opening for every message not yet taken, oldest first; an asleep receiver is never
 started for one. The receiving Mate records the message durably and reports `message-taken`, works
 it as the next run of its one conversation (never steered into a run already going), attributed to
