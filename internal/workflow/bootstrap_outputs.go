@@ -33,33 +33,16 @@ func (e *Engine) writeBootstrapOutputs(state *WorkflowState) {
 		stageHostname := firstStageHostname(stages)
 		primarySetup := target.Runtime.PrimarySetupName
 
-		// Local-mode projection: the dev runtime is the user's CWD, never
-		// provisioned on Zerops (LocalizeRecipeImportYAML drops
-		// zeropsSetup:dev). For a recipe standard pair the stage is the only
-		// Zerops runtime → key the meta on the stage with local-stage mode
-		// and drop the local-dev setup name; a lone-dev recipe has no Zerops
-		// runtime → no meta. The DevHostname=="" branch is the legacy
-		// classic-local fallback (kept for classic route compatibility).
-		if e.environment == EnvLocal {
-			if state.Bootstrap.Route == BootstrapRouteRecipe {
-				if mode == topology.PlanModeDev {
-					continue
-				}
-				if mode == topology.PlanModeStandard && stageHostname != "" {
-					// Key the meta on the DEV hostname (the local/CWD identity,
-					// not a Zerops service) with Stages = the deployed
-					// stage — matching adopt-local's local-stage shape. ModeFor
-					// then projects the dev side to "" and the stage to
-					// local-stage. (Keying on the stage would collide
-					// Hostname==StageHostname and short-circuit ModeFor(stage)→"".)
-					mode = topology.PlanModeLocalStage
-					primarySetup = ""
-				}
+		// A dev half on the laptop is no Zerops service: a pair is recorded as
+		// local-stage under its dev hostname, a lone dev is not recorded.
+		if DevHalfIsLocal(e.environment, state.Bootstrap, target) {
+			if stageHostname == "" {
+				continue
 			}
-			if metaHostname == "" && stageHostname != "" {
-				mode = topology.PlanModeLocalStage
-				metaHostname = stageHostname
-			}
+			mode, primarySetup = topology.PlanModeLocalStage, ""
+		}
+		if e.environment == EnvLocal && metaHostname == "" && stageHostname != "" {
+			mode, metaHostname = topology.PlanModeLocalStage, stageHostname
 		}
 
 		meta := targetMeta(target, metaHostname, mode, stages, state.SessionID, now)
@@ -116,21 +99,15 @@ func (e *Engine) writeProvisionMetas(state *WorkflowState) {
 		mode := target.Runtime.EffectiveMode()
 		primarySetup := target.Runtime.PrimarySetupName
 
-		// Local-mode projection — see writeBootstrapOutputs for the rationale.
-		if e.environment == EnvLocal {
-			if state.Bootstrap.Route == BootstrapRouteRecipe {
-				if mode == topology.PlanModeDev {
-					continue
-				}
-				if mode == topology.PlanModeStandard && stageHostname != "" {
-					mode = topology.PlanModeLocalStage
-					primarySetup = ""
-				}
+		// The same local projection as writeBootstrapOutputs.
+		if DevHalfIsLocal(e.environment, state.Bootstrap, target) {
+			if stageHostname == "" {
+				continue
 			}
-			if metaHostname == "" && stageHostname != "" {
-				mode = topology.PlanModeLocalStage
-				metaHostname = stageHostname
-			}
+			mode, primarySetup = topology.PlanModeLocalStage, ""
+		}
+		if e.environment == EnvLocal && metaHostname == "" && stageHostname != "" {
+			mode, metaHostname = topology.PlanModeLocalStage, stageHostname
 		}
 
 		// Partial: no BootstrappedAt, so the meta reads as provisioned, not
@@ -150,6 +127,23 @@ func (e *Engine) writeProvisionMetas(state *WorkflowState) {
 		if err := writeTargetMeta(e.stateDir, target, meta); err != nil {
 			fmt.Fprintf(os.Stderr, "zcp: write service meta %s: %v\n", metaHostname, err)
 		}
+	}
+}
+
+// DevHalfIsLocal reports whether a new plan target's dev half is the person's
+// own machine, so no import creates it and no check may ask Zerops for it.
+// Docs: docs/spec-local-dev.md §4.
+func DevHalfIsLocal(env Environment, bs *BootstrapState, target BootstrapTarget) bool {
+	if env != EnvLocal || bs == nil || bs.Route == BootstrapRouteAdopt || target.Runtime.IsExisting {
+		return false
+	}
+	switch target.Runtime.EffectiveMode() { //nolint:exhaustive // no other mode has a dev half
+	case topology.PlanModeDev:
+		return true
+	case topology.PlanModeStandard:
+		return firstStageHostname(target.Runtime.StageRefs()) != ""
+	default:
+		return false
 	}
 }
 
