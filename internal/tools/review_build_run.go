@@ -893,7 +893,7 @@ func (s previewSources) mergedTree(ctx context.Context, repo string) (string, er
 }
 
 // previewView is one read of the project's services and which of them are
-// previews. A read that failed names none.
+// previews.
 type previewView struct {
 	services []platform.ServiceStack
 	previews []ops.PreviewService
@@ -911,7 +911,7 @@ func readPreviewView(ctx context.Context, d devGitDeps, work *previewWork) previ
 	view := previewView{change: work.build, app: work.app}
 	view.services, view.err = ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID)
 	if view.err == nil {
-		view.previews, view.err = ops.ReadPreviewServices(ctx, d.client, view.services)
+		view.previews, view.err = ops.ReadPreviewMarks(ctx, d.client, view.services)
 	}
 	return view
 }
@@ -1033,7 +1033,8 @@ func (r *previewRun) namingError(ctx context.Context, part *previewPart, err err
 
 func (r *previewRun) adopt(ctx context.Context, part *previewPart, found reviewVersion) error {
 	name := part.result.Part
-	if r.report.kept[name] != "" {
+	previous := r.report.kept[name]
+	if previous == found.id || previous == "" && found.seen == seenFailed {
 		return nil
 	}
 	phase := reviewPhaseBuild
@@ -1043,11 +1044,11 @@ func (r *previewRun) adopt(ctx context.Context, part *previewPart, found reviewV
 	if err := r.report.confirm(ctx, name, phase); err != nil {
 		return err
 	}
-	if r.report.kept[name] != "" {
+	if r.report.kept[name] != previous {
 		return nil
 	}
 	r.report.event(name, found.id, "adopt")
-	return r.report.name(ctx, name, found.id, "")
+	return r.report.name(ctx, name, found.id, previous)
 }
 
 // observe is what one read shows of the part.
@@ -1265,10 +1266,8 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 			}
 		case ops.PreviewAsk:
 		case ops.PreviewActive, ops.PreviewFollow, ops.PreviewFailed:
-			if previous == "" && choice.Action != ops.PreviewFailed {
-				if err := r.adopt(ctx, part, previewChoice(choice)); err != nil {
-					return r.namingError(ctx, part, err)
-				}
+			if err := r.adopt(ctx, part, previewChoice(choice)); err != nil {
+				return r.namingError(ctx, part, err)
 			}
 			return r.followVersion(ctx, part, opened.PageFile), nil
 		default:
@@ -1677,6 +1676,9 @@ func (r *previewRun) probe(ctx context.Context, part *previewPart) (string, stri
 	private := "http://" + net.JoinHostPort(svc.Name, strconv.Itoa(port))
 	probe := ops.ProbeStage(ctx, r.d.client, r.d.httpClient, svc.ID, result.AppVersionID, private, *source.path, serves)
 	if !probe.At.IsZero() {
+		if i := strings.IndexAny(probe.URL, "?#"); i >= 0 {
+			probe.URL = probe.URL[:i]
+		}
 		result.Probe = &hq.PreviewBuildProbe{URL: probe.URL, At: probe.At.UTC().Format(time.RFC3339)}
 		if probe.Status != 0 {
 			result.Probe.Status = &probe.Status

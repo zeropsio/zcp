@@ -10,20 +10,26 @@ import (
 type stoppingPreview struct {
 	*platform.Mock
 	process, version string
+	started          *platform.Process
 }
 
 func (s *stoppingPreview) CancelProcess(_ context.Context, id string) (*platform.Process, error) {
-	s.process = id
+	s.process += id
+	if s.started != nil {
+		s.WithProcess(s.started)
+		return nil, &platform.PlatformError{Code: platform.ErrAPIError, APICode: "processIsAlreadyRunning"}
+	}
 	return nil, nil
 }
 
 func (s *stoppingPreview) CancelAppVersionBuild(_ context.Context, id string) error {
-	s.version = id
+	s.version += id
 	return nil
 }
 
 // witness: internal/ops/preview_stop.go | p.AppVersion.ID != id { → p.AppVersion.ID == "" {
 // witness: internal/ops/preview_stop.go | active.ID == id → active.ID != id
+// witness: internal/ops/preview_stop.go | refusal.APICode == "processIsAlreadyRunning" → refusal.APICode == "processAlreadyTerminal"
 func TestStopPreview_SLStop_OnlyTheOwnedBuildCanBeCancelled(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -31,6 +37,10 @@ func TestStopPreview_SLStop_OnlyTheOwnedBuildCanBeCancelled(t *testing.T) {
 		deletes                int
 	}{
 		{"pending", "process-one", "", 0},
+		{"starts", "process-one", "one", 0},
+		{"starts deploying", "process-one", "", 0},
+		{"still pending", "process-one", "", 0},
+		{"starts elsewhere", "process-one", "", 0},
 		{"running", "", "one", 0},
 		{"legacy name", "", "one", 0},
 		{"legacy upload", "", "", 1},
@@ -53,7 +63,7 @@ func TestStopPreview_SLStop_OnlyTheOwnedBuildCanBeCancelled(t *testing.T) {
 			current.AppVersion = &v
 			kept := "one"
 			switch tc.name {
-			case "pending":
+			case "pending", "starts", "starts deploying", "still pending", "starts elsewhere":
 				current.Status = platform.ProcessStatusPending
 			case "active":
 				svc.ActiveAppVersion.ID = "one"
@@ -78,6 +88,17 @@ func TestStopPreview_SLStop_OnlyTheOwnedBuildCanBeCancelled(t *testing.T) {
 				svc.ID = "new"
 			}
 			client := &stoppingPreview{Mock: platform.NewMock().WithService(&svc).WithProcess(&current).WithProjectProcesses([]platform.Process{p})}
+			if current.Status == platform.ProcessStatusPending && tc.name != "pending" {
+				client.started = &p
+				switch tc.name {
+				case "starts deploying":
+					p.AppVersion.Status = platform.BuildStatusDeploying.Status()
+				case "still pending":
+					p.Status = platform.ProcessStatusPending
+				case "starts elsewhere":
+					p.ServiceStacks = []platform.ServiceStackRef{{ID: "other"}}
+				}
+			}
 			if tc.name == "legacy upload" {
 				svc.ActiveAppVersion = nil
 				upload := platform.AppVersionEvent{ID: "one", ServiceStackID: "preview", Name: AppVersionName("candidate"), Status: platform.AppVersionStatusUploading.Status()}

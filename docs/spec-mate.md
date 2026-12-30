@@ -2820,8 +2820,10 @@ A wake is a new read of the Mate's state, or the opening of the Mate's link whil
 
 Only the scoped HQ read of the same take can authorize cancellation, including expiry with reason `no_report`.
 A missing entry, a refusal or shutdown alone gives no authority. Before releasing the hold, zcp closes owned waiting uploads.
+Each part needs a verified service mark. An unreadable mark blocks cancellation only for its service.
 If a build wins the race or deletion goes unanswered, direct reads decide what still runs.
 zcp requests cancellation by process for pending work and by version for a running build.
+If Zerops answers `processIsAlreadyRunning`, zcp verifies the process and build phase again before cancelling by version.
 The active version stays. Acceptance of a request cannot prove the process ended. Cancellation during deploy is unverified.
 A dead worker leaves no cancellation queue. The next Accept still waits for earlier processes.
 
@@ -2854,14 +2856,15 @@ part's progress as observed. A run imports each part at most once.
 HQ keeps each part's version ID on the take. Before creating a version, zcp confirms the current map with progress.
 Only direct service history and processes can establish absence. Search supplies missing names only.
 Without an ID, zcp adopts a matching live or active candidate through progress.
-It closes a matching waiting upload first. If the build wins the deletion race, zcp follows it.
+Before creation or replacement, zcp closes a matching waiting upload that HQ has not kept.
+If the build wins the deletion race, zcp names the winner with any predecessor and follows the ID that HQ keeps.
 A foreign upload or unresolved ownership prevents creation.
 Only proven disappearance or the newest matching process's internal failure permits replacement.
 After upload, zcp names the version and its predecessor once on the outgoing step and follows HQ's winner.
 An upload that HQ keeps can receive the same build request again with the pinned setup and YAML.
 After each wait, zcp checks that ID again. Only the verified active ID can pass.
-A part with
-no HTTP port passes on its active candidate and a running service, with no probe. A run waits for
+The probe uses the full readiness URL. Finish reports its URL without the query or fragment.
+A part with no HTTP port passes on its active candidate and a running service, with no probe. A run waits for
 three causes and for nothing else:
 
 | Row | Wait | Tries | Ends |

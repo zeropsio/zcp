@@ -24,6 +24,10 @@ type withdrawnStage struct {
 	asked, deleted, cancelled []string
 }
 
+func (s *withdrawnStage) GetServiceEnv(ctx context.Context, id string) ([]platform.ServiceEnvVar, error) {
+	return unreadPreviewMark{s.Mock}.GetServiceEnv(ctx, id)
+}
+
 func (s *withdrawnStage) live(id string) {
 	p := reviewTestProcess(previewTestVersion, platform.ProcessStatusRunning)
 	p.AppVersion.ID = id
@@ -236,9 +240,10 @@ func TestPreviewBuild_RBCutStop_StopClosesTheUploadOrFindsItsBuild(t *testing.T)
 
 // witness: internal/tools/review_build_stop.go | end.TakeID != p.last.TakeID → end.TakeID == p.last.TakeID
 // witness: internal/tools/review_build_stop.go | if end.Reason != "no_report" { → if end.Reason == "no_report" {
+// witness: internal/tools/review_build_stop.go | if view.err != nil && len(view.previews) == 0 { → if view.err != nil {
 func TestPreviewBuild_RBScope_OnlyHQCanWithdrawThisTake(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"passed", "failed", "unavailable", "building", "unknown", "shutdown", "wrong build", "wrong take", "unanswered", "removed", "reused", "deploying", "no_report", "void"} {
+	for _, name := range []string{"passed", "failed", "unavailable", "building", "unknown", "shutdown", "wrong build", "wrong take", "unanswered", "removed", "reused", "deploying", "no_report", "void", "other mark", "own mark"} {
 		t.Run(name, func(t *testing.T) {
 			run, requests := previewRequestRun(t, nil, nil)
 			stage := &withdrawnStage{Mock: requests.Mock}
@@ -247,6 +252,12 @@ func TestPreviewBuild_RBScope_OnlyHQCanWithdrawThisTake(t *testing.T) {
 			run.d.rt.HQ.HTTP = scopedPreview(t, name)
 			run.report.kept = previewMarks{"apistage": "version"}
 			svc := previewTestPreview()
+			switch name {
+			case "other mark":
+				previewTestServices(stage.Mock, svc, runsTestService("webc15", 3000, "web"))
+			case "own mark":
+				stage.WithError("GetServiceEnv", io.ErrUnexpectedEOF)
+			}
 			if name == "reused" {
 				svc.ID = "gone"
 			}
@@ -265,7 +276,7 @@ func TestPreviewBuild_RBScope_OnlyHQCanWithdrawThisTake(t *testing.T) {
 				cut(errPreviewWithdrawn)
 			}
 			run.withdraw(ctx, ctx.Err())
-			want := name == "no_report" || name == "void"
+			want := name == "no_report" || name == "void" || name == "other mark"
 			if (len(stage.cancelled) > 0) != want || len(stage.deleted) > 0 || !want && linesWith(lines, "accepted the cancellation") != 0 || name == "deploying" && linesWith(lines, "no cancellation available") != 1 {
 				t.Fatalf("cancelled %v, deleted %v, journal %v", stage.cancelled, stage.deleted, lines)
 			}

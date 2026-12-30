@@ -2784,6 +2784,7 @@ func TestReviewStage_RBCurrent_ActiveVersion_ProbesWithoutRebuilding(t *testing.
 // witness: internal/tools/review_build_run.go | part.result.Service = svc, preview.Mark, svc.Name → part.result.Service = svc, preview.Mark, ""
 // witness: internal/tools/review_build_run.go | return reviewUnavailable, "could not enable the preview's subdomain" → _ = err
 // witness: internal/tools/review_build_run.go | svc = ops.AwaitHTTPPort(ctx, r.d.client, svc) → svc.ID = svc.ID + ""
+// witness: internal/tools/review_build_run.go | strings.IndexAny(probe.URL, "?#") → strings.IndexAny(probe.URL, "#")
 func TestPreviewStage_RBPublicAccess_FinishReportsTheDeployedAddress(t *testing.T) {
 	t.Parallel()
 	const (
@@ -2813,7 +2814,7 @@ func TestPreviewStage_RBPublicAccess_FinishReportsTheDeployedAddress(t *testing.
 			client := &previewSubmission{Client: stage}
 			d.client = client
 			d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
-				if req.URL.String() != probe {
+				if req.URL.String() != probe+"?full=1#detail" {
 					t.Errorf("unexpected HTTP request %s", req.URL)
 				}
 				if !stage.service.SubdomainAccess {
@@ -2839,7 +2840,7 @@ func TestPreviewStage_RBPublicAccess_FinishReportsTheDeployedAddress(t *testing.
 			if tc.retry {
 				report.waits.retryAt = func(context.Context, time.Time) (<-chan struct{}, error) { return rung(), nil }
 			}
-			source := reviewTestSource{yaml: "zerops:\n  - setup: api\n    run:\n      ports:\n        - port: 3000\n          httpSupport: true\n      healthCheck:\n        httpGet:\n          path: /ready\n"}
+			source := reviewTestSource{yaml: "zerops:\n  - setup: api\n    run:\n      ports:\n        - port: 3000\n          httpSupport: true\n      healthCheck:\n        httpGet:\n          path: /ready?full=1#detail\n"}
 			run := previewTestRun(t, d, &report, source)
 			run.subdomainHost = "test.prg1.zerops.app"
 			binding := previewTestBinding()

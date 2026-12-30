@@ -59,7 +59,7 @@ func TestPreviewPass_MRMarks_AnUnreadMarkPreventsStopsAndDeletes(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/preview_service.go | previews, err := readPreviewMarks(ctx, client, services) → previews, err := ReadPreviewServices(ctx, client, services)
+// witness: internal/ops/preview_service.go | previews, err := ReadPreviewMarks(ctx, client, services) → previews, err := ReadPreviewServices(ctx, client, services)
 func TestSubdomainTool_RBMarks_AnUnreadMarkLeavesKnownPreviewsInTheClose(t *testing.T) {
 	t.Parallel()
 	api, web := runsTestService("apic15", 3000, "api"), runsTestService("webc15", 3000, "web")

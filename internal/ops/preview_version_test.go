@@ -26,7 +26,7 @@ func (c previewUpload) DeleteAppVersion(ctx context.Context, id string) error {
 	if err := c.Mock.DeleteAppVersion(ctx, id); err != nil {
 		return err
 	}
-	if c.win == "during delete" {
+	if c.win == "during delete" || c.win == "replacement race" {
 		c.WithProjectProcesses([]platform.Process{previewBuildProcess(id, platform.ProcessStatusRunning, "")})
 		return &platform.PlatformError{Code: platform.ErrAPIError, APICode: "appVersionIsBeingBuilt"}
 	}
@@ -39,6 +39,8 @@ func previewBuildProcess(id, status, code string) platform.Process {
 
 // witness: internal/ops/preview_version.go | if unknown != nil { → if unknown != nil && kept != "" {
 // witness: internal/ops/preview_version.go | if platform.AppVersionRefusal(err) == platform.VersionBeingBuilt { → if platform.AppVersionRefusal(err) == platform.VersionMissing {
+// witness: internal/ops/preview_version.go | if kept != "" && !v.Status.Is(platform.AppVersionStatusUploading) { → if kept != "" {
+// witness: internal/ops/preview_version.go | if kept == "" && out.cut != "" { → if kept != "" && out.cut != "" {
 func TestPreviewVersion_SLUpload_OnlyAClosedUploadAllowsCreation(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -50,6 +52,11 @@ func TestPreviewVersion_SLUpload_OnlyAClosedUploadAllowsCreation(t *testing.T) {
 		{"search behind", PreviewWait, 0, 0, true},
 		{"foreign", PreviewWait, 0, 0, false},
 		{"owned", PreviewCreate, 1, 1, false},
+		{"replacement", PreviewReplace, 1, 1, false},
+		{"foreign replacement", PreviewWait, 0, 0, false},
+		{"replacement race", PreviewFollow, 1, 0, false},
+		{"legacy replacement", PreviewCreate, 1, 1, false},
+		{"legacy building", PreviewWait, 0, 0, false},
 		{"lost delete", PreviewWait, 1, 0, true},
 		{"during settle", PreviewFollow, 0, 0, false},
 		{"during delete", PreviewFollow, 1, 0, false},
@@ -60,7 +67,7 @@ func TestPreviewVersion_SLUpload_OnlyAClosedUploadAllowsCreation(t *testing.T) {
 			v := platform.AppVersionEvent{ID: "old", ServiceStackID: "preview", Status: platform.AppVersionStatusUploading.Status()}
 			mock := platform.NewMock().WithService(&platform.ServiceStack{ID: "preview", ProjectID: "project"}).WithServiceAppVersions("preview", []platform.AppVersionEvent{v})
 			v.Name = AppVersionName("candidate")
-			if tc.name == "foreign" {
+			if tc.name == "foreign" || tc.name == "foreign replacement" {
 				v.Name = AppVersionName("other")
 			}
 			if tc.name != "search behind" {
@@ -68,6 +75,17 @@ func TestPreviewVersion_SLUpload_OnlyAClosedUploadAllowsCreation(t *testing.T) {
 			}
 			kept := ""
 			switch tc.name {
+			case "replacement", "foreign replacement", "replacement race", "legacy replacement", "legacy building":
+				failed := platform.AppVersionEvent{ID: "failed", Status: platform.BuildStatusBuildFailed.Status(), Sequence: 1}
+				v.Sequence = 2
+				if tc.name == "legacy building" {
+					v.Status = platform.BuildStatusBuilding.Status()
+				}
+				mock.WithProjectProcesses([]platform.Process{previewBuildProcess("failed", platform.ProcessStatusFailed, "500")}).
+					WithServiceAppVersions("preview", []platform.AppVersionEvent{v, failed})
+				if !strings.HasPrefix(tc.name, "legacy") {
+					kept = failed.ID
+				}
 			case "lost delete":
 				mock.WithError("DeleteAppVersion", errors.New("answer lost"))
 			case "kept":
@@ -78,7 +96,7 @@ func TestPreviewVersion_SLUpload_OnlyAClosedUploadAllowsCreation(t *testing.T) {
 			}
 			client := previewUpload{mock, tc.name}
 			found, _, err := PreparePreview(t.Context(), client, "project", client, CommitDeployRequest{ServiceID: "preview", Commit: "candidate", Setup: "api", Repository: "app/code"}, kept, true)
-			if (err != nil) != tc.wantErr || found.Action != tc.action || mock.CallCount("DeleteAppVersion") != tc.deletes || mock.CallCount("CreateAppVersion") != tc.creates || tc.action == PreviewFollow && found.Version.ID != "old" {
+			if (err != nil) != tc.wantErr || found.Action != tc.action || mock.CallCount("DeleteAppVersion") != tc.deletes || mock.CallCount("CreateAppVersion") != tc.creates || (tc.action == PreviewFollow || tc.name == "legacy building") && found.Version.ID != v.ID {
 				t.Fatalf("decision %+v, %v, deleted %d and created %d", found, err, mock.CallCount("DeleteAppVersion"), mock.CallCount("CreateAppVersion"))
 			}
 		})

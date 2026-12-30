@@ -36,7 +36,7 @@ func (r *previewRun) withdraw(ctx context.Context, cause error) {
 	}
 	p.event("", "", "HQ confirmed withdrawal "+strings.TrimSpace(string(end.State)+" "+end.Reason))
 	view := readPreviewView(ctx, r.d, r.work)
-	if view.err != nil {
+	if view.err != nil && len(view.previews) == 0 {
 		p.event("", "", "cannot verify preview ownership")
 		return
 	}

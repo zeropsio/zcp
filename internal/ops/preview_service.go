@@ -26,7 +26,7 @@ type PreviewService struct {
 // whole list as one direct read gives it. It names none if any candidate's
 // mark could not be read.
 func ReadPreviewServices(ctx context.Context, client platform.Client, services []platform.ServiceStack) ([]PreviewService, error) {
-	marked, readErr := readPreviewMarks(ctx, client, services)
+	marked, readErr := ReadPreviewMarks(ctx, client, services)
 	if readErr != nil {
 		return nil, readErr
 	}
@@ -41,7 +41,7 @@ func ReadPreviewSubdomains(ctx context.Context, client platform.Client, projectI
 	if err != nil {
 		return nil, err
 	}
-	previews, err := readPreviewMarks(ctx, client, services)
+	previews, err := ReadPreviewMarks(ctx, client, services)
 	var targets []PreviewService
 	for _, preview := range previews {
 		svc := preview.Service
@@ -53,9 +53,9 @@ func ReadPreviewSubdomains(ctx context.Context, client platform.Client, projectI
 	return targets, err
 }
 
-// readPreviewMarks reads the variables only of a service whose hostname can be
+// ReadPreviewMarks reads the variables only of a service whose hostname can be
 // a preview's. Its error stands beside every mark that was read.
-func readPreviewMarks(ctx context.Context, client platform.Client, services []platform.ServiceStack) ([]PreviewService, error) {
+func ReadPreviewMarks(ctx context.Context, client platform.Client, services []platform.ServiceStack) ([]PreviewService, error) {
 	var marked []PreviewService
 	var errs []error
 	for _, svc := range services {

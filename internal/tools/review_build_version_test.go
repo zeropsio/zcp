@@ -28,6 +28,16 @@ type previewRequests struct {
 	yaml, setup string
 }
 
+func (s *previewRequests) DeleteAppVersion(ctx context.Context, id string) error {
+	if s.lost != "delete" {
+		return s.Mock.DeleteAppVersion(ctx, id)
+	}
+	if _, err := s.previewPublicStage.BuildAndDeployAppVersion(ctx, id, "", ""); err != nil {
+		return err
+	}
+	return &platform.PlatformError{Code: platform.ErrAPIError, APICode: "appVersionIsBeingBuilt"}
+}
+
 func (s *previewRequests) BuildAndDeployAppVersion(ctx context.Context, id, yaml, setup string) (*platform.Process, error) {
 	s.asks = append(s.asks, id)
 	s.yaml, s.setup = yaml, setup
@@ -157,6 +167,7 @@ func TestPreviewDeploy_RBSubmission_ALostRequestReusesTheKeptUpload(t *testing.T
 
 // witness: internal/tools/review_build_progress.go | report.Steps[index].InsteadOf = previous → report.Steps[index].InsteadOf = ""
 // witness: internal/tools/review_build_progress.go | report.Steps = append([]hq.PreviewBuildStep{}, p.last.Steps...) → report.Steps = p.last.Steps
+// witness: internal/tools/review_build_run.go | r.report.name(ctx, name, found.id, previous) → r.report.name(ctx, name, found.id, "")
 func TestPreviewDeploy_RBMark_AReplacementTravelsOnlyOnItsOwnReport(t *testing.T) {
 	t.Parallel()
 	for _, end := range []string{"cut", "refused", "winner", "update", "ended"} {
@@ -246,6 +257,20 @@ func TestPreviewDeploy_RBMark_AReplacementTravelsOnlyOnItsOwnReport(t *testing.T
 			}
 		})
 	}
+	t.Run("the replacement starts before deletion", func(t *testing.T) {
+		kept := previewMarks{"apistage": "old"}
+		run, stage := previewRequestRun(t, kept, func(req *http.Request) (*http.Response, error) {
+			_, reply := kept.answer(t, req)
+			return reply, nil
+		})
+		stage.lost = "delete"
+		waiting := platform.AppVersionEvent{ID: "replacement", ServiceStackID: "preview", Name: previewTestVersion, Status: platform.AppVersionStatusUploading.Status()}
+		stage.WithServiceAppVersions("preview", []platform.AppVersionEvent{waiting}).WithAppVersionEvents([]platform.AppVersionEvent{waiting})
+		part, _, err := previewTestPass(t, &run, previewTestBinding(), partUnread)
+		if err != nil || part.Outcome != previewOK || part.AppVersionID != waiting.ID || kept["apistage"] != waiting.ID || len(stage.asks) != 0 || stage.CallCount("CreateAppVersion") != 0 {
+			t.Fatalf("part %+v, kept %v, asks %v, %v", part, kept, stage.asks, err)
+		}
+	})
 	t.Run("the next part's report", func(t *testing.T) {
 		kept := previewMarks{"apistage": "old"}
 		var last hq.PreviewBuildProgress

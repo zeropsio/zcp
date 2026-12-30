@@ -39,8 +39,7 @@ func (v PreviewVersion) Confirms(ctx context.Context, candidate string) bool {
 	return err == nil && named.Name == AppVersionName(candidate)
 }
 
-// ReadPreviewVersion uses the name only until HQ keeps an ID. A missing
-// search hit cannot exclude a version on the direct list.
+// A missing search hit cannot exclude a version on the direct list.
 func ReadPreviewVersion(ctx context.Context, client platform.Client, project, service, candidate, kept string) (PreviewVersion, error) {
 	svc, err := client.GetService(ctx, service)
 	if err != nil {
@@ -118,13 +117,10 @@ func previewVersion(ctx context.Context, client platform.Client, project string,
 		if v.ID == active {
 			missingActive = false
 		}
-		if kept != "" && v.ID != kept {
-			if v.Status.Is(platform.AppVersionStatusUploading) {
-				foreign = true
+		if v.ID != kept {
+			if kept != "" && !v.Status.Is(platform.AppVersionStatusUploading) {
+				continue
 			}
-			continue
-		}
-		if kept == "" {
 			named, err := out.names.Of(ctx, v.ID)
 			if err != nil {
 				unknown = err
@@ -162,7 +158,11 @@ func previewVersion(ctx context.Context, client platform.Client, project string,
 		}
 		if id := ZeropsFailedVersion(matching, v.ID); id != "" {
 			if !foreign && !busy && !missingActive && unknown == nil {
-				out.Action, out.Process = PreviewReplace, id
+				if kept == "" && out.cut != "" {
+					out.Action, out.Version = PreviewCreate, platform.AppVersionEvent{}
+				} else {
+					out.Action, out.Process = PreviewReplace, id
+				}
 			}
 			return out, nil
 		}
