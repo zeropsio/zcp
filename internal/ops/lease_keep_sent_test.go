@@ -245,6 +245,79 @@ func TestLeaseReleaseGroup_LPKeepSecond_AFailedSaveKeepsAnEarlierOneOnlyForAVani
 	}
 }
 
+// The copy was read again and had the files. Then the pool is asked about it
+// once more, or told to stop it, and only its confirmation keeps that reading.
+//
+// witness: internal/ops/copy_fate.go | s.is(copyUnknown) → _ = s
+// witness: internal/ops/copy_fate.go | s.is(copyGone) → _ = s
+// witness: internal/ops/lease_park.go | before := d.kept.sending() → before := copyStands
+// witness: internal/ops/lease_park.go | d.kept.is(before) → _ = before
+// witness: internal/ops/lease_park.go | d.kept = m.guard.kept → _ = m
+func TestLeaseRelease_LPKeepAsked_AReadingHoldsOnlyUntilThePoolIsAskedAgain(t *testing.T) {
+	for _, branch := range []bool{false, true} {
+		for what, own := range map[string]copyFate{
+			"nobody says whose before the return": copyUnknown,
+			"gone before it is parked again":      copyGone,
+			"parking it again gets no answer":     copyUnknown,
+			"parked again":                        copyStands,
+		} {
+			t.Run(fmt.Sprintf("branch %t %s", branch, what), func(t *testing.T) {
+				gf, _ := releaseExample(t, branch)
+				gf.deps.MateEnabled = true
+				gf.deps.Env = func(key string) (string, bool) { return testPoolToken, strings.HasSuffix(key, "_API_TOKEN") }
+				root := t.TempDir()
+				putIn(t, root, "upload", "photo")
+				ssh := &keptTestSSH{SSHDeployer: gf.ssh, root: root}
+				gf.deps.SSH = ssh
+				gf.answerGuard(map[string]string{"hqpool-3": "!! upload\n"}, nil)
+				if what == "nobody says whose before the return" {
+					gf.deps.Warm = &LeaseWarm{Target: 1, Go: func(fn func()) { fn() }}
+				} else {
+					if _, err := LeasePark(t.Context(), gf.deps, "hqpool-3"); err != nil {
+						t.Fatal(err)
+					}
+					ssh.after = func(int32) {
+						gf.answerGuard(map[string]string{"hqpool-3": "!! upload\n?? notes.txt\n"}, nil)
+					}
+				}
+				ssh.listed = func(read int32) {
+					if read != 2 {
+						return
+					}
+					gf.hq.mu.Lock()
+					defer gf.hq.mu.Unlock()
+					switch what {
+					case "nobody says whose before the return":
+						gf.hq.renewErr = errors.New("no answer")
+					case "gone before it is parked again":
+						gf.hq.containers = nil
+					case "parking it again gets no answer":
+						gf.hq.powerCut = true
+					}
+				}
+				var said []any
+				if branch {
+					change, err := LeaseReleaseGroupChange(t.Context(), gf.deps, "", "feat", LeaseDiscard{}, nil)
+					said = append(said, err)
+					for _, v := range change.Leases {
+						said = append(said, v.Failure, v.Recovery)
+					}
+				} else {
+					_, err := LeaseReleaseChange(t.Context(), gf.deps, "hqpool-3", LeaseReleaseBy{}, LeaseDiscard{})
+					said = append(said, err)
+				}
+				words, left := fmt.Sprint(said...), keptFolders(t, gf.deps)
+				if ssh.writes.Load() != 1 || len(gf.hq.releases) != 0 || (len(left) == 0) != (own == copyStands) {
+					t.Fatalf("%d saves, %d returns, left %v and said %s", ssh.writes.Load(), len(gf.hq.releases), left, words)
+				}
+				if own != copyStands && !strings.Contains(words, left[0]) || strings.Contains(words, keptUnknown) != (own == copyUnknown) {
+					t.Errorf("said %s", words)
+				}
+			})
+		}
+	}
+}
+
 // witness: internal/ops/copy_work.go | s.settle(context.Background()) → _ = context.Background()
 func TestCopySaves_LPKeepUnsent_ACallThatNeverSentLeavesNothing(t *testing.T) {
 	gf, _ := releaseExample(t, false)

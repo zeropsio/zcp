@@ -56,6 +56,18 @@ func (s *savedCopy) sending() copyFate {
 	return before
 }
 
+// told is what the orchestrator just answered about the copy's lease. Only a
+// lease it confirms leaves the fate as it was: copyStands is one reading, and
+// holds no longer than the next answer.
+func (s *savedCopy) told(own leaseOwnership) {
+	switch {
+	case own.lost():
+		s.is(copyGone)
+	case own == leaseUnverified:
+		s.is(copyUnknown)
+	}
+}
+
 // keptUnknown is said beside a save whose copy may still have its files.
 const keptUnknown = "zcp does not know whether the copy still has them."
 

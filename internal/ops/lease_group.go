@@ -2193,8 +2193,10 @@ func releaseMembers(ctx context.Context, d LeaseDeps, members []*releaseMember, 
 			view = unreleasedView(ctx, d, m.rec, m.guard, parkedContainer(m.verdict.container), err, again)
 			if m.wake.started {
 				// Not released: the lease it started stays parked.
+				d := d
+				d.kept = m.guard.kept
 				text, parked := repark(context.WithoutCancel(ctx), d, m.rec)
-				view.Note = joinNotes(view.Note, text)
+				view.Note, view.Recovery = joinNotes(view.Note, text), m.guard.kept.recovery()
 				if parked {
 					view.State = LeaseStateParked
 				}

@@ -1573,6 +1573,7 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, disca
 			return LeaseChange{}, nil, reparkAfterRefusal(ctx, d, rec, wake, handBackOverlay(ctx, d, rec, siblings, rewired, saveErr))
 		}
 		guard.kept = &saves[0]
+		d.kept = guard.kept
 		again, held, err := guardRelease(ctx, d, rec, discard)
 		if again.lost == "" && guard.keep.stillHas(again.keep) {
 			guard.kept.is(copyStands)
@@ -1584,8 +1585,8 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, disca
 			}
 		}
 		if err != nil {
-			err = withNote(err, guard.kept.recovery())
-			return LeaseChange{}, held, reparkAfterRefusal(ctx, d, rec, wake, handBackOverlay(ctx, d, rec, siblings, rewired, err))
+			err = reparkAfterRefusal(ctx, d, rec, wake, handBackOverlay(ctx, d, rec, siblings, rewired, err))
+			return LeaseChange{}, held, withNote(err, guard.kept.recovery())
 		}
 		guard.lost, guard.note = again.lost, joinNotes(guard.note, again.note)
 	}
@@ -1593,8 +1594,8 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, disca
 	release.canDrop = true
 	view, err := releaseGuarded(ctx, d, release, guard, parkedContainer(verdict.container))
 	if err != nil {
-		err = withNote(err, guard.kept.recovery())
-		return LeaseChange{}, nil, reparkAfterRefusal(ctx, d, rec, wake, handBackOverlay(ctx, d, rec, siblings, rewired, err))
+		err = reparkAfterRefusal(ctx, d, rec, wake, handBackOverlay(ctx, d, rec, siblings, rewired, err))
+		return LeaseChange{}, nil, withNote(err, guard.kept.recovery())
 	}
 	return LeaseChange{Leases: []LeaseView{view}, Rewired: rewired}, nil, nil
 }
@@ -1733,7 +1734,6 @@ func releaseOnOrchestrator(ctx context.Context, d LeaseDeps, rp *resolvedPool, r
 	case v.own.lost():
 		return dropGoneRecord(d.StateDir, rec, v.why)
 	case v.own == leaseUnverified:
-		d.kept.is(copyUnknown)
 		return LeaseView{}, unverifiedLeaseRefusal(alias, "released", v)
 	}
 	result, err := returnHeld(ctx, d, rp, rec, func() error {
