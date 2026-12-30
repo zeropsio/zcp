@@ -111,6 +111,7 @@ func TestHQPass_MergedChangeNamesItsLeasesAndStages(t *testing.T) {
 // merge the branch in and push it — never rebase or force — and describe again.
 // witness: internal/tools/hq_change.go | if step.Told() && now.Step != told.Step { → if step.Told() {
 // witness: internal/tools/hq_change_step.go | change.PushedByPerson = s.DraftReason == hq.DraftPushedByPerson && → change.PushedByPerson = false &&
+// witness: internal/tools/hq_change_status.go | if !step.Asks() || facts.HeldByOthers(line.Number) { → if true {
 func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 	t.Parallel()
 	t.Run("said on every read while it stands", askedWordsOnEveryRead)
@@ -919,7 +920,6 @@ func TestHQPass_ChangesTakeTheirTurnWithNoWiredPair(t *testing.T) {
 // turn's where) carries what a change whose branch on GitHub holds work Mate
 // did not put there, or that took a person's push through HQ's Git, asks of
 // the agent, while it stands, and nothing for a change in step.
-// witness: internal/tools/hq_change_status.go | if !step.Asks() || facts.HeldByOthers(line.Number) { → if true {
 func askedWordsOnEveryRead(t *testing.T) {
 	t.Parallel()
 	decode := func(name string) hq.MateChange {

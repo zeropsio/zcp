@@ -121,7 +121,8 @@ type testCase struct {
 
 // testFile is one parsed _test.go file.
 type testFile struct {
-	cases []testCase
+	cases     []testCase
+	unclaimed []int
 	// live is a file behind a live suite's build tag (liveTags): its cases
 	// never run in a replay's plain `go test`.
 	live   bool
@@ -143,6 +144,7 @@ func (f testFile) witnessLines() map[string]bool {
 func (f testFile) only(file string, lines []int) (testFile, error) {
 	kept, found := f, map[int]bool{}
 	kept.cases = nil
+	kept.unclaimed = nil
 	for _, c := range f.cases {
 		var own []string
 		var at []int
@@ -248,6 +250,7 @@ func collectCases(file string, src []byte) (testFile, error) {
 	result := testFile{tagged: unit.Tagged(src)}
 	// A witness sits in the block of whole-line comments directly above its case.
 	comments := map[int]string{}
+	unclaimed := map[int]bool{}
 	for _, group := range parsed.Comments {
 		for _, c := range group.List {
 			pos := fset.Position(c.Slash)
@@ -258,7 +261,11 @@ func collectCases(file string, src []byte) (testFile, error) {
 			if constraint.IsGoBuild(c.Text) {
 				result.tagged = true
 			}
-			comments[pos.Line] = c.Text[2:]
+			text := strings.TrimLeft(c.Text[2:], " \t")
+			comments[pos.Line] = text
+			if strings.HasPrefix(text, "witness: ") {
+				unclaimed[pos.Line] = true
+			}
 			if c.Slash < parsed.Package {
 				if expr, err := constraint.Parse(c.Text); err == nil && slices.ContainsFunc(liveTags, func(tag string) bool { return mentionsTag(expr, tag) }) {
 					result.live = true
@@ -272,8 +279,9 @@ func collectCases(file string, src []byte) (testFile, error) {
 			if !ok {
 				return found, lines
 			}
-			if trimmed := strings.TrimLeft(text, " \t"); strings.HasPrefix(trimmed, "witness: ") {
-				found = append([]string{strings.TrimRight(trimmed[len("witness: "):], " \t")}, found...)
+			if unclaimed[l] {
+				delete(unclaimed, l)
+				found = append([]string{strings.TrimRight(text[len("witness: "):], " \t")}, found...)
 				lines = append([]int{l}, lines...)
 			}
 		}
@@ -307,6 +315,7 @@ func collectCases(file string, src []byte) (testFile, error) {
 		index := add(fn.Name.Name, fset.Position(fn.Pos()).Line, nil, fn.Body)
 		visit(fn.Body, index, result.cases[index].witnesses)
 	}
+	result.unclaimed = slices.Sorted(maps.Keys(unclaimed))
 	return result, nil
 }
 
@@ -404,6 +413,9 @@ func check(in input) []string {
 	var problems []string
 	before, after := titles(in.base), titles(in.head)
 	for _, file := range sortedKeys(in.head) {
+		for _, line := range in.head[file].unclaimed {
+			problems = append(problems, fmt.Sprintf("%s:%d: move the witness directly above a test or a literal t.Run subtest.", file, line))
+		}
 		for _, c := range in.head[file].cases {
 			if !c.suite && len(c.witnesses) == 0 && !before[c.title] {
 				problems = append(problems, fmt.Sprintf(
@@ -925,18 +937,17 @@ func (r runner) replay(ctx context.Context, items []replayItem) (problems, notes
 	if scratch, err = filepath.EvalSymlinks(scratch); err != nil {
 		return nil, nil, fmt.Errorf("replay scratch: %w", err)
 	}
-	// One unmutated run per package covers every replayed top-level test in it.
-	tops := map[string][]string{}
+	patterns := map[string][]string{}
 	for _, item := range items {
 		pkg := "./" + path.Dir(item.file)
-		top, _, _ := strings.Cut(item.title, "/")
-		if !slices.Contains(tops[pkg], regexp.QuoteMeta(top)) {
-			tops[pkg] = append(tops[pkg], regexp.QuoteMeta(top))
+		pattern := runPattern(item.title)
+		if !slices.Contains(patterns[pkg], pattern) {
+			patterns[pkg] = append(patterns[pkg], pattern)
 		}
 	}
 	unmutated := map[string]testRun{}
-	for _, pkg := range sortedKeys(tops) {
-		if unmutated[pkg], err = r.goTest(ctx, pkg, "^("+strings.Join(tops[pkg], "|")+")$", "", "", 0); err != nil {
+	for _, pkg := range sortedKeys(patterns) {
+		if unmutated[pkg], err = r.goTest(ctx, pkg, strings.Join(patterns[pkg], "|"), "", "", 0); err != nil {
 			return nil, nil, err
 		}
 	}

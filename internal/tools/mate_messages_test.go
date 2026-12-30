@@ -221,6 +221,8 @@ var waitingPeers = hq.PeerList{
 // witness: internal/tools/mate_messages.go | words += "\n\n" + title + ":\n" + text → words += ""
 // witness: internal/tools/mate_messages.go | n > waitingWordsMax → n > 9*waitingWordsMax
 // witness: internal/tools/mate_messages.go | return unaskableWords(hq.Unreached{Reason: hq.PeerOwnerOnly, Words: refused.Said}) → return refused.Said
+// witness: internal/tools/mate_messages.go | When the person asks you for it again, ask again: → When the person asks you for it again, say it waits:
+// witness: internal/tools/mate_messages.go | strings.TrimLeft(in.AttachmentText, "\r\n") → strings.TrimSpace(in.AttachmentText)
 func TestResolvePeer_MMWaits_AColleaguesMateIsAskedAtOnceOrItsAskWaitsForASendOrItsOwnerKeepsIt(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -286,13 +288,11 @@ func TestResolvePeer_MMWaits_AColleaguesMateIsAskedAtOnceOrItsAskWaitsForASendOr
 		params.To != (ops.OrgMateAddress{ProjectID: "p-bill", MateName: "Kai"}) || params.Words != "Why do invoices fail?\n\nthe failing request:\nPOST /invoices 500" || params.Attachment != nil {
 		t.Errorf("waiting ask = %+v, params %+v", p, params)
 	}
-	// witness: internal/tools/mate_messages.go | When the person asks you for it again, ask again: → When the person asks you for it again, say it waits:
 	for _, want := range []string{"Nothing was sent yet", "do not ask Kai (Billing) again", "Go on with the rest of your work", "never say later that the ask still waits", "When the person asks you for it again, ask again"} {
 		if !strings.Contains(ask.Note, want) {
 			t.Errorf("note %q lacks %q", ask.Note, want)
 		}
 	}
-	// witness: internal/tools/mate_messages.go | strings.TrimLeft(in.AttachmentText, "\r\n") → strings.TrimSpace(in.AttachmentText)
 	in.AttachmentText = "\n    if ok:\n    return\n"
 	if ask, refusal = waitingAsk("prop-3", peer, in, said); refusal != "" {
 		t.Fatalf("waitingAsk refused: %s", refusal)

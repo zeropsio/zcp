@@ -55,6 +55,16 @@ func runningDraftLease(t *testing.T, dir, hqOrigin string, subdomainAccess bool)
 
 // witness: internal/tools/hq_change_description.go | return next, true → return build, false
 // witness: internal/tools/hq_change_description.go | r.Revision = handedRevisionOf(current.Revision) → r.Revision = nil
+// witness: internal/tools/hq_change_description.go | case current != nil && unrelatedIn(current, repo): → case false:
+// witness: internal/tools/hq_change_description.go | r.Message += " Its Preview builds only when the person accepts it in Mate." → r.Message += ""
+// witness: internal/tools/hq_change_description.go | if current.Next == nil || current.Next.Accepts() || current.Next.Waits(hq.NextWaitCore) { → if current != nil {
+// witness: internal/tools/hq_change_description.go | current.Next.Accepts() || current.Next.Waits(hq.NextWaitCore) → current.Next.Accepts()
+// witness: internal/tools/hq_change_description.go | 		if r.testedAfterAccept { → 		if false {
+// witness: internal/tools/hq_change_description.go | in place of the three parts your instructions name → beside the three parts your instructions name
+// witness: internal/tools/hq_change_description.go | if len(r.DraftURLs) == 0 { → if len(r.DraftURLs) != 0 {
+// witness: internal/tools/hq_change_description.go | so write its address only when the person asks for it, as work in progress%s. → so never write its address%s.
+// witness: internal/tools/hq_change_description.go | which only people with access to the project open → which anyone opens
+// witness: internal/tools/hq_change_description.go | "%s. Its Preview build was %s at this read. Mate shows its outcome. End your turn." → "%s. Its Preview build is %s at this read. Mate shows its outcome. End your turn."
 func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 	t.Parallel()
 	const head = hqtest.PreviewHead
@@ -98,29 +108,19 @@ func TestDescribe_HCDescribe_HandoverReportsStanding(t *testing.T) {
 		notWanted    string
 		next         *hq.ChangeNext
 	}{
-		// witness: internal/tools/hq_change_description.go | case current != nil && unrelatedIn(current, repo): → case false:
 		{name: "ready but unrelated to main", answer: readyDraft, servers: servers, unrelated: true, wantMessage: "cannot merge as it is", wantTurnEnd: true},
-		// witness: internal/tools/hq_change_description.go | r.Message += " Its Preview builds only when the person accepts it in Mate." → r.Message += ""
-		// witness: internal/tools/hq_change_description.go | if current.Next == nil || current.Next.Accepts() || current.Next.Waits(hq.NextWaitCore) { → if current != nil {
-		// witness: internal/tools/hq_change_description.go | current.Next.Accepts() || current.Next.Waits(hq.NextWaitCore) → current.Next.Accepts()
 		{name: "ready while HQ still judges it", answer: readyDraft, servers: servers, next: &hq.ChangeNext{Move: hq.NextWaitCore}, notWanted: "Nobody is asked", wantDraft: []string{draftURL}, wantMessage: "Its Preview builds only when the person accepts it", wantTurnEnd: true},
 		{name: "ready while HQ asks nobody to accept it", answer: readyDraft, servers: servers, next: &hq.ChangeNext{Move: "wait-mate"}, notWanted: "only when the person accepts it", wantDraft: []string{draftURL}, wantMessage: "Nobody is asked to accept it yet (next: nobody until this Mate is updated or connected again)", wantTurnEnd: true},
 		{name: "ready", answer: readyDraft, servers: servers, notWanted: "own tests", wantDraft: []string{draftURL}, wantMessage: "Its Preview builds only when the person accepts it", wantTurnEnd: true},
-		// witness: internal/tools/hq_change_description.go | 		if r.testedAfterAccept { → 		if false {
 		{name: "ready, on GitHub", answer: readyDraft, servers: servers, onGitHub: true, wantDraft: []string{draftURL}, wantMessage: "tell the person they have not run yet", wantTurnEnd: true},
-		// witness: internal/tools/hq_change_description.go | in place of the three parts your instructions name → beside the three parts your instructions name
 		{name: "ready, the Draft the code was brought in on", answer: readyDraft, servers: servers, born: &workflow.BirthDraft{Number: 7}, wantDraft: []string{draftURL}, wantMessage: "in place of the three parts your instructions name, in natural words of their language, with \"Draft\" and \"main\" kept as they are, and with no list, heading, setting or build in it:\n\n> Done, it runs in Draft #7. Your code is on main as it was.", wantTurnEnd: true},
-		// witness: internal/tools/hq_change_description.go | if len(r.DraftURLs) == 0 { → if len(r.DraftURLs) != 0 {
 		{name: "ready, brought in, its server not read", answer: readyDraft, born: &workflow.BirthDraft{Number: 7}, wantMessage: "that you can send on.\n\nIts server did not read as running just now", wantTurnEnd: true},
 		{name: "ready, brought in, a part without a page", answer: readyDraft, born: &workflow.BirthDraft{Number: 7, Pageless: true}, wantMessage: "Once it is on main, it runs from there.\n\nAdd at most one sentence", wantTurnEnd: true},
-		// witness: internal/tools/hq_change_description.go | so write its address only when the person asks for it, as work in progress%s. → so never write its address%s.
 		{name: "ready, its address asked for", answer: readyDraft, servers: servers, wantDraft: []string{draftURL}, wantMessage: "write its address only when the person asks for it, as work in progress that anyone with the link can open, until its Preview passes.", wantTurnEnd: true},
-		// witness: internal/tools/hq_change_description.go | which only people with access to the project open → which anyone opens
 		{name: "ready without a running draft", answer: readyDraft, servers: []topology.DevServerState{{URL: draftURL, Status: "stopped"}}, wantMessage: "give its card, which only people with access to the project open", wantTurnEnd: true},
 		{name: "another copy has work", answer: readyDraft, dirtyCopy: true, servers: servers},
 		{name: "working", answer: workingDraft, wantDescribe: true},
 		{name: "waiting while offline", answer: waitingDraft, wantTurnEnd: true},
-		// witness: internal/tools/hq_change_description.go | "%s. Its Preview build was %s at this read. Mate shows its outcome. End your turn." → "%s. Its Preview build is %s at this read. Mate shows its outcome. End your turn."
 		{name: "observed pending at this read", answer: waitingDraft, build: &active, wantBuild: hq.PreviewBuildBuilding, wantMessage: "was building at this read", wantTurnEnd: true},
 		{name: "same attempt passed", answer: waitingDraft, build: &active, heard: &accepted, wantBuild: hq.PreviewBuildPassed, wantMessage: "Preview build result is passed", wantLabels: []string{"accepted version 1"}, wantTurnEnd: true},
 		{name: "previous attempt passed", answer: waitingDraft, build: &active, heard: &hq.MateChange{PreviewBuild: &superseded, Repos: []hq.ChangeRepo{{Repo: "code", Head: &headPtr}}}, wantBuild: hq.PreviewBuildBuilding, wantTurnEnd: true},

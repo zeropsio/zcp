@@ -32,6 +32,7 @@ func TestExtractIntentDependencies_NormalizesPostgresAliases(t *testing.T) {
 	}
 }
 
+// witness: internal/workflow/intent_dependencies.go | "keydb": "valkey", → "keydb": "keydb",
 func TestExtractIntentDependencies_RecognizesValkeyRedisMariaDBMySQL(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -39,8 +40,7 @@ func TestExtractIntentDependencies_RecognizesValkeyRedisMariaDBMySQL(t *testing.
 		want   []string
 	}{
 		{"valkey cache", []string{"valkey"}},
-		{"redis backed sessions", []string{"valkey"}}, // redis → valkey family
-		// witness: internal/workflow/intent_dependencies.go | "keydb": "valkey", → "keydb": "keydb",
+		{"redis backed sessions", []string{"valkey"}},    // redis → valkey family
 		{"keydb for the cache", []string{"valkey"}},      // Zerops dropped KeyDB: valkey
 		{"mysql for the dashboard", []string{"mariadb"}}, // mysql → mariadb family
 		{"mariadb with replication", []string{"mariadb"}},

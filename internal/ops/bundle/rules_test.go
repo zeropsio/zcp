@@ -21,6 +21,8 @@ func TestManagedEntryWithRules_LocalStorageSingle_PreservesTypeWithoutModeOrProf
 // service entries: HA-ness lives in the type VARIANT (not a `mode:` field), a
 // sibling `mode` survives only as a bare-legacy BC fallback, and PostgreSQL/
 // Valkey carry a `profile` (launch → production default; export → source tier).
+// witness: internal/ops/bundle/rules.go | !topology.HasDeploymentVariant(serviceType) && sourceMode != "" → false
+// witness: internal/ops/bundle/rules.go | topology.VariantForHA(sourceMode == "HA") → topology.VariantForHA(false)
 func TestManagedEntryWithRules(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -64,7 +66,6 @@ func TestManagedEntryWithRules(t *testing.T) {
 			wantMode:    nil, // variant authoritative → no sibling mode
 			wantProfile: "oltp-hobby",
 		},
-		// witness: internal/ops/bundle/rules.go | !topology.HasDeploymentVariant(serviceType) && sourceMode != "" → false
 		{
 			name:        "export bare legacy postgres NON_HA → :single variant, no deprecated mode",
 			entry:       ManagedServiceEntry{Hostname: "db", Type: "postgresql@16", Mode: "NON_HA"},
@@ -72,7 +73,6 @@ func TestManagedEntryWithRules(t *testing.T) {
 			wantMode:    nil,
 			wantProfile: nil,
 		},
-		// witness: internal/ops/bundle/rules.go | topology.VariantForHA(sourceMode == "HA") → topology.VariantForHA(false)
 		{
 			name:        "export bare legacy valkey HA → :ha variant, no deprecated mode",
 			entry:       ManagedServiceEntry{Hostname: "cache", Type: "valkey@7.2", Mode: "HA"},

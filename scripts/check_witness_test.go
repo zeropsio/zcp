@@ -91,6 +91,34 @@ func TestCheck_AddedCaseWithoutWitness_Fails(t *testing.T) {
 	}
 }
 
+// witness: scripts/check-witness.go | if strings.HasPrefix(text, "witness: ") { → if pos.Column == 1 && strings.HasPrefix(text, "witness: ") {
+func TestCheck_WRPlacement_UnclaimedWitnessNamesItsLine(t *testing.T) {
+	const file = "calc/calc_test.go"
+	const src = `package calc
+import "testing"
+// witness: calc/calc.go | return n * 2 → return n * 3
+func TestDouble(t *testing.T) {
+	%s
+	// witness: calc/calc.go | n * 2 → n + n
+	%s
+}
+`
+	for _, tt := range []struct {
+		before, after string
+		wantProblems  int
+	}{
+		{"_ = []int{", "1, 2}", 1},
+		{"name := \"one\"", "t.Run(name, func(t *testing.T) {})", 1},
+		{"", "t.Run(\"one\", func(t *testing.T) {})", 0},
+	} {
+		head := parsed(t, map[string]string{file: fmt.Sprintf(src, tt.before, tt.after)})
+		problems := check(input{base: head, head: head, owner: owners(map[string]string{"calc/calc.go": ownerSource})})
+		if len(problems) != tt.wantProblems || (len(problems) > 0 && !problemWith(problems, file+":6:")) {
+			t.Errorf("witness above %q: want %d problems on line 6, got %q", tt.after, tt.wantProblems, problems)
+		}
+	}
+}
+
 // witness: scripts/check-witness.go | if count != 1 { → if count < 1 {
 func TestCheck_WitnessOldTextTwiceInOwner_Fails(t *testing.T) {
 	head := "package calc\n\nimport \"testing\"\n\n// witness: calc/calc.go | return 1 → return 2\nfunc TestOne(t *testing.T) {}\n"
@@ -333,6 +361,34 @@ func TestStale(t *testing.T) {}
 		}
 		if err != nil || caught != tt.caught || (tt.problem == "") != (len(problems) == 0) || len(problems) > 1 || !strings.Contains(strings.Join(problems, ""), tt.problem) {
 			t.Errorf("line %d: want %d caught and the problem %q, got %d, %q, %v", tt.line, tt.caught, tt.problem, caught, problems, err)
+		}
+	}
+}
+
+// witness: scripts/check-witness.go | pattern := runPattern(item.title) → pattern := runPattern(strings.Split(item.title, "/")[0])
+func TestReplayFiles_WRSubtest_CleanRunSkipsUnselectedSiblings(t *testing.T) {
+	root := fixtureModule(t)
+	const file = "calc/calc_test.go"
+	write(t, root, file, `package calc
+import "testing"
+func TestDouble(t *testing.T) {
+	if !t.Run("oneX", func(t *testing.T) { t.Fatal("unselected sibling") }) {
+		return
+	}
+	// witness: calc/calc.go | return n * 2 → return n * 3
+	t.Run("one.", func(t *testing.T) {
+		if Double(1) != 2 { t.Fatal("wrong double") }
+	})
+	// witness: calc/calc.go | return n * 2 → return n * 4
+	t.Run("two", func(t *testing.T) {
+		if Double(2) != 4 { t.Fatal("wrong double") }
+	})
+}
+`)
+	for _, lines := range [][]int{{7}, {7, 11}} {
+		caught, problems, err := repo{root: root}.replayFiles(t.Context(), map[string][]int{file: lines})
+		if err != nil || len(problems) != 0 || caught != len(lines) {
+			t.Errorf("lines %v: got %d caught, %q, %v", lines, caught, problems, err)
 		}
 	}
 }
