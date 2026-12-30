@@ -214,7 +214,7 @@ func TestCheckLog_KLRepair_ReadsOnlyTheFailedRevisionAndPreservesReadiness(t *te
 		{"a first Accept's failed build", hqtest.Change(t, "checks.failed-accept"), 9, map[string]any{"repo": "web", "expectedHead": web},
 			[]string{"setup web", "Call zerops_check_log with setup"}, false},
 		{"another commit's build", hqtest.Change(t, "checks.failed-accept"), 9, map[string]any{"repo": "web", "expectedHead": code},
-			[]string{"HQ's failed Preview build in web is for commit " + web}, true},
+			[]string{"The failed Preview build covered commit " + web + " in web"}, true},
 		{"no failed build", `{"repos":[{"repo":"web","head":null,"checks":[]}]}`, 9, map[string]any{"repo": "web", "expectedHead": web},
 			[]string{"HQ holds no failed Preview build in web"}, true},
 		{"deploy readiness", failedIn("deploy"), 9, map[string]any{"repo": "web", "setup": "web", "expectedHead": web},
@@ -314,13 +314,37 @@ func TestCheckLog_KLREPOS_NoRepositoryNamedReadsEachOne(t *testing.T) {
 	expected := strings.Repeat("c", 40)
 	refusal := checkLogHeadRefusal("", expected, checks, nil)
 	if refusal == nil || refusal.Code != platform.ErrPrerequisiteMissing ||
-		!strings.Contains(refusal.Message, "in web is for commit "+web) ||
-		!strings.Contains(refusal.Message, "in api is for commit "+api) {
-		t.Errorf("want both failed Preview builds in the refusal, got %v", refusal)
+		!strings.Contains(refusal.Message, "commit "+web+" in web") ||
+		!strings.Contains(refusal.Message, "commit "+api+" in api") {
+		t.Errorf("want both commits of the failed Preview build in the refusal, got %v", refusal)
 	}
-	want := "The repair addresses commit " + expected + ". HQ's failed Preview build in web is for commit " + web + "."
+	want := "The repair addresses commit " + expected + ". The failed Preview build covered commit " + web + " in web."
 	if refusal := checkLogHeadRefusal("web", expected, checks, nil); refusal == nil || refusal.Message != want {
 		t.Errorf("web refusal = %v, want %q", refusal, want)
+	}
+}
+
+// witness: internal/tools/hq_check_log.go | The failed Preview build covered %s. → The Preview build failed at %s.
+func TestCheckLog_KLCoverage_RefusalNamesCommitsWithoutBlamingAPassingPart(t *testing.T) {
+	t.Parallel()
+	var checks hq.ChecksAnswer
+	if err := json.Unmarshal([]byte(hqtest.Change(t, "checks.failed-accept")), &checks); err != nil {
+		t.Fatal(err)
+	}
+	heads := checks.PreviewBuild.Heads()
+	expected := strings.Repeat("c", 40)
+	for _, tt := range []struct {
+		name, repo, covered string
+	}{
+		{"passing part", "code", "commit " + heads["code"] + " in code"},
+		{"both parts", "", "commit " + heads["code"] + " in code and commit " + heads["web"] + " in web"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			want := "The repair addresses commit " + expected + ". The failed Preview build covered " + tt.covered + "."
+			if refusal := checkLogHeadRefusal(tt.repo, expected, checks, nil); refusal == nil || refusal.Message != want {
+				t.Errorf("refusal = %v, want %q", refusal, want)
+			}
+		})
 	}
 }
 

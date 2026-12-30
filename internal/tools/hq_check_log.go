@@ -124,7 +124,7 @@ func checkLogHeadRefusal(repo, expected string, checks hq.ChecksAnswer, log *hq.
 				return nil
 			}
 			if r.Head != "" {
-				built = append(built, fmt.Sprintf("HQ's failed Preview build in %s is for commit %s", r.Repo, r.Head))
+				built = append(built, fmt.Sprintf("commit %s in %s", r.Head, r.Repo))
 			}
 		}
 	}
@@ -134,7 +134,7 @@ func checkLogHeadRefusal(repo, expected string, checks hq.ChecksAnswer, log *hq.
 			"Read the draft's current standing before acting on the notice.")
 	}
 	return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-		fmt.Sprintf("The repair addresses commit %s. %s.", expected, reposList(built)),
+		fmt.Sprintf("The repair addresses commit %s. The failed Preview build covered %s.", expected, reposList(built)),
 		"Read the draft's current standing before acting on the notice.")
 }
 
