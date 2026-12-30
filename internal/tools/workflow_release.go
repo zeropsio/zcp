@@ -24,6 +24,10 @@ import (
 // default tag regex (`^v\d+\.\d+\.\d+$`) consumes.
 var releaseTagRe = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)$`)
 
+// releaseTagTrigger is releaseTagRe in GitHub's filter syntax, where + repeats
+// and a dot is a dot: a release candidate (v1.2.3-rc.1) starts no build.
+const releaseTagTrigger = "v[0-9]+.[0-9]+.[0-9]+"
+
 // releaseFirstVersion seeds the suggestion on a tag-less repo.
 const releaseFirstVersion = "v1.0.0"
 
