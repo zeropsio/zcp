@@ -474,6 +474,38 @@ func checkSecretDecline(t *testing.T) {
 	ask("where nothing can be recorded", in, true)
 }
 
+// witness: internal/ops/secret_ask.go | if there.Held() && in.StateDir != "" { → if there.LeftEmpty() && in.StateDir != "" {
+func TestProposeSecretAsk_SASupplied_ADeletedValueCanBeAskedForAgain(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, answer string
+		wantRequest  bool
+	}{
+		{"supplied", `{"state":"held","by":"person"}`, true},
+		{"left empty", `{"state":"left_empty","by":"person","empty":true}`, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			in := SecretAskInput{Project: "production", Scope: "service", Service: "api", Key: "PAYMENT_KEY", Reason: "checkout needs it", StateDir: t.TempDir()}
+			app := newTestApp()
+			if _, err := WithdrawSecretAsk(t.Context(), app, in); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := ProposeSecretAsk(t.Context(), app, in); err != nil || got.Declined == "" {
+				t.Fatalf("before supply = %+v, %v, want a decline", got, err)
+			}
+			app.answers = map[string]string{"pProd/api/PAYMENT_KEY": tt.answer}
+			if got, err := ProposeSecretAsk(t.Context(), app, in); err != nil || got.AlreadySet == nil {
+				t.Fatalf("while present = %+v, %v", got, err)
+			}
+			app.answers = nil
+			got, err := ProposeSecretAsk(t.Context(), app, in)
+			if err != nil || (got.Requested != nil) != tt.wantRequest || (got.Declined != "") == tt.wantRequest {
+				t.Fatalf("after deletion = %+v, %v, want request %t", got, err, tt.wantRequest)
+			}
+		})
+	}
+}
+
 // witness: internal/ops/vault_ask.go | filepath.Join(stateDir, vaultAsksDir, req.Environment, name) → filepath.Join(stateDir, vaultAsksDir, name)
 func TestSharedAsks_SANotOwn_AnEnvironmentsAskIsNotTheMatesOwn(t *testing.T) {
 	t.Parallel()

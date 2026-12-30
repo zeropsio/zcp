@@ -4043,7 +4043,7 @@ with the next Update or release; `unread` says that the vault could not be read,
 If the person declined on the card or in the chat, `declined` gives the time in RFC 3339.
 The decline holds for this Mate, environment, vault and key across conversations and Drafts.
 zcp keeps it in `<stateDir>/vault-asks/<projectId>/`, apart from the Mate's own asks.
-Only `again=true` reopens a declined ask. A repeat of an open ask keeps the original card's time.
+A decline ends when the environment reports the value held or the agent asks with `again=true`. A repeat of an open ask keeps the original card's time.
 If zcp cannot record a chat withdrawal, the card closes and the agent hears that a later request may ask again.
 An environments list HQ refuses or cannot give answers in
 `zerops_observe`'s words; nothing is minted at HQ, and the decision is HQ's as for any card.

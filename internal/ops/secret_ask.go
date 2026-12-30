@@ -87,8 +87,8 @@ type SecretAskResult struct {
 	// LeftEmpty is true where what AlreadySet names stands empty on purpose:
 	// Mate's chat then says that, not that it is set.
 	LeftEmpty bool `json:"leftEmpty,omitempty"`
-	// Declined (RFC 3339) is when the person declined this ask before: nobody
-	// is asked until the agent asks with Again.
+	// Declined (RFC 3339) is when the person declined this ask.
+	// The decline ends when the environment holds the value or the agent asks with Again.
 	Declined string `json:"declined,omitempty"`
 	// Withdrawn is the ask the person refused in the chat, whose card closes.
 	Withdrawn   *WithdrawnAsk `json:"withdrawn,omitempty"`
@@ -143,7 +143,7 @@ func WithdrawSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*
 	}, nil
 }
 
-// ProposeSecretAsk checks for a local decline only when HQ says a person must supply the value.
+// ProposeSecretAsk retires a decline once the environment holds the value.
 // Only the person's card can save it and restart the services that read it.
 func ProposeSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*SecretAskResult, error) {
 	if in.Value != "" {
@@ -176,6 +176,7 @@ func ProposeSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*S
 	}
 	hostname := strings.TrimSpace(in.Service)
 	name := held.Name{Service: hostname, Key: key}
+	readAt := time.Now()
 	answers, unanswered := src.ValuesHeld(ctx, env.ProjectID, []held.Name{name})
 	there := answers[name]
 	ask := SecretAsk{
@@ -192,6 +193,14 @@ func ProposeSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*S
 	}
 	if !there.Known() {
 		return &SecretAskResult{Unread: &ask, Unanswered: unanswered, NextActions: secretUnreadWords(ask)}, nil
+	}
+	if there.Held() && in.StateDir != "" {
+		req := ask.vaultRequest()
+		recorded, found, err := readVaultAsk(in.StateDir, req, false)
+		if err == nil && found && recorded.AnsweredAt.IsZero() &&
+			!recorded.DeclinedAt.IsZero() && !recorded.DeclinedAt.After(readAt) {
+			MarkVaultAskAnswered(in.StateDir, req, recorded)
+		}
 	}
 	p := &orgProject{Project: platform.Project{ID: env.ProjectID, Name: env.Name}}
 	if len(secretAskRestarts(hostname, in.Restart)) > 0 {
@@ -223,13 +232,17 @@ func ProposeSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*S
 	return &SecretAskResult{AlreadySet: &ask, LeftEmpty: there.LeftEmpty(), NextActions: secretHeldWords(ask, there)}, nil
 }
 
+func (ask SecretAsk) vaultRequest() *EnvRequestResult {
+	return &EnvRequestResult{Key: ask.Key, Label: ask.Label, Scope: ask.Scope, ServiceHostname: ask.ServiceHostname, Environment: ask.Environment.ProjectID}
+}
+
 // Mate reuses an open card in the same conversation, so its original time must still count.
 // Replace a decline in one write. A late reply can recreate a missing record.
 func claimSecretAsk(stateDir string, ask SecretAsk, again bool) (declinedAt time.Time) {
 	if stateDir == "" {
 		return time.Time{}
 	}
-	req := &EnvRequestResult{Key: ask.Key, Label: ask.Label, Scope: ask.Scope, ServiceHostname: ask.ServiceHostname, Environment: ask.Environment.ProjectID}
+	req := ask.vaultRequest()
 	unlock, lockErr := lockVaultAsks(stateDir)
 	if lockErr == nil {
 		defer unlock()
@@ -238,6 +251,7 @@ func claimSecretAsk(stateDir string, ask SecretAsk, again bool) (declinedAt time
 	if err != nil {
 		return time.Time{}
 	}
+	found = found && recorded.AnsweredAt.IsZero()
 	if found && (!again || recorded.DeclinedAt.IsZero()) {
 		return recorded.DeclinedAt
 	}
