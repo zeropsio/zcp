@@ -223,9 +223,9 @@ func TestPreviewStage_SCPreview_TheBuildReadsTheCommittedNote(t *testing.T) {
 	source := reviewTestSource{yaml: "zerops:\n  # containers: several\n  - setup: api\n    run:\n      base: nodejs@22\n      start: node server.js\n      ports:\n        - port: 3000\n          httpSupport: true\n"}
 	run := previewTestRun(t, d, &previewReport{}, source)
 	client := &scaledClient{Client: d.client}
-	if _, err := ops.CommitDeploy(t.Context(), client, run.readySource(&previewPart{binding: previewTestBinding()}), ops.CommitDeployRequest{
-		ServiceID: "preview", Hostname: "apic7", Setup: "api", Repository: "app/code", Commit: "abc123", Preview: true,
-	}); err != nil {
+	if _, _, err := ops.PreparePreview(t.Context(), client, "project", run.readySource(&previewPart{binding: previewTestBinding()}), ops.CommitDeployRequest{
+		ServiceID: "preview", Hostname: "apic7", Setup: "api", Repository: "app/code", Commit: "abc123",
+	}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(client.asked, []int32{2, 2}) {

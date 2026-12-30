@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/zeropsio/zcp/internal/topology"
 )
@@ -699,9 +700,11 @@ type PreviewBuildTake struct {
 // PreviewBuildStep is one step of a taken build: a part's build, deploy or
 // health.
 type PreviewBuildStep struct {
-	Part  string `json:"part"`
-	Phase string `json:"phase"`
-	State string `json:"state"`
+	Part         string `json:"part"`
+	Phase        string `json:"phase"`
+	State        string `json:"state"`
+	AppVersionID string `json:"appVersionId,omitempty"`
+	InsteadOf    string `json:"insteadOf,omitempty"`
 }
 
 type PreviewBuildProgress struct {
@@ -763,6 +766,21 @@ type PreviewBuildProgressReceipt struct {
 	BuildID  string            `json:"buildId"`
 	State    PreviewBuildState `json:"state"`
 	Sequence int               `json:"sequence"`
+	Kept     map[string]string `json:"kept"`
+}
+
+func (a PreviewBuildProgressReceipt) Complete() bool {
+	if a.Kept == nil {
+		return false
+	}
+	seen := make(map[string]bool)
+	for part, id := range a.Kept {
+		if part == "" || id == "" || utf8.RuneCountInString(id) > 255 || strings.ContainsRune(id, 0) || seen[id] {
+			return false
+		}
+		seen[id] = true
+	}
+	return true
 }
 
 func previewBuildPath(id, op string) string {

@@ -28,7 +28,11 @@ type previewReport struct {
 	log     func(string)
 	last    hq.PreviewBuildProgress
 	// resumed is a take an earlier run may have reported.
-	resumed bool
+	resumed   bool
+	kept      map[string]string
+	confirmed int
+	taken     map[string]bool
+	release   string
 	// heard is when HQ last took a report of this run.
 	heard time.Time
 	// stateDir is where the end is kept until HQ answers it.
@@ -73,6 +77,7 @@ func (p *previewReport) send(ctx context.Context, report hq.PreviewBuildProgress
 
 func (p *previewReport) writeProgress(ctx context.Context, report hq.PreviewBuildProgress) (int, error) {
 	var sequence int
+	var kept map[string]string
 	if err := previewWrite(ctx, p.waits, func() error {
 		answer, err := p.hq.ReportPreviewBuild(ctx, p.buildID, report)
 		if err != nil {
@@ -82,9 +87,18 @@ func (p *previewReport) writeProgress(ctx context.Context, report hq.PreviewBuil
 			return errPreviewProgressReceipt
 		}
 		sequence = answer.Sequence
+		if p.completeMap(answer) {
+			kept = answer.Kept
+		}
 		return nil
 	}); err != nil {
 		return 0, fmt.Errorf("receive Preview progress: %w", err)
+	}
+	if sequence > report.Sequence && kept != nil {
+		p.kept = kept
+	}
+	if sequence == report.Sequence && kept != nil {
+		p.kept, p.confirmed = kept, sequence
 	}
 	return sequence, nil
 }
@@ -159,8 +173,10 @@ func resumePreviewEnd(ctx context.Context, d devGitDeps, hqc hq.Client, work *pr
 	build := work.build
 	d.rt.OrgID = cmp.Or(d.rt.OrgID, end.OrgID)
 	report := previewReport{hq: hqc, buildID: build.ID, waits: &work.waits, log: work.log, stateDir: d.stateDir,
+		last: hq.PreviewBuildProgress{TakeID: build.TakeID}, release: d.rt.ZCPVersion, resumed: true, kept: previewKept(build.Parts),
 		// Without a timestamp the previews may no longer answer.
 		seen: cmp.Or(end.SeenAt, time.Unix(0, 0))}
+	report.event("", "", "replay saved end")
 	// The hold of the run that died ends with this one; sending needs none.
 	release, holdErr := ops.HoldPreview(d.stateDir, build.Number, "build-"+build.ID, time.Now().Add(previewBuildHold))
 	if holdErr == nil {
@@ -239,6 +255,13 @@ func runPreviewBuild(ctx context.Context, d devGitDeps, hqc hq.Client, work *pre
 		stateDir: d.stateDir,
 		// Progress replaces the whole step list, including the steps already on the card.
 		last: hq.PreviewBuildProgress{TakeID: result.TakeID, Steps: append([]hq.PreviewBuildStep{}, build.Steps...)}}
+	report.release = d.rt.ZCPVersion
+	report.taken = map[string]bool{}
+	report.kept = previewKept(build.Parts)
+	for _, binding := range bindings {
+		report.taken[binding.part.Part] = true
+	}
+	report.event("", "", "start")
 	if report.resumed {
 		report.last.Wait, report.last.RetryAt = build.Wait, build.RetryAt
 	}
@@ -335,6 +358,11 @@ func admitPreviewBuild(ctx context.Context, hqc hq.Client, work *previewWork, pr
 }
 
 func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result *hq.PreviewBuildFinish) error {
+	if r.report.resumed {
+		if err := r.report.require(ctx, "", "", ""); err != nil {
+			return fmt.Errorf("resume Preview progress: %w", err)
+		}
+	}
 	parts := make([]previewPart, len(bindings))
 	r.result = result
 	r.set, r.stages = make([]hq.PreviewPart, len(bindings)), map[string]*platform.ServiceStack{}
@@ -348,6 +376,10 @@ func (r *previewRun) run(ctx context.Context, bindings []previewBinding, result 
 			return err
 		}
 		if result.Outcome = previewOutcome(result.Parts); result.Outcome != hq.PreviewBuildUnavailable {
+			break
+		}
+		if !slices.ContainsFunc(parts, func(part previewPart) bool { return !part.settled() }) {
+			result.Reason = previewReason("HQ refused the preview version")
 			break
 		}
 		retry, err := r.report.unavailableWait(ctx)
@@ -421,7 +453,10 @@ func (r *previewRun) pass(ctx context.Context, parts []previewPart) error {
 		if part.settled() || unasked[i] {
 			continue
 		}
-		seen := r.observe(ctx, part, view)
+		seen, err := r.observe(ctx, part, view)
+		if err != nil {
+			return fmt.Errorf("observe %s: %w", part.result.Part, err)
+		}
 		if nextPart(part.state, seen) != partToSubmit {
 			observed = append(observed, observation{part: part, seen: seen})
 			continue
@@ -501,6 +536,11 @@ func (p *previewReport) complete(ctx context.Context, result hq.PreviewBuildFini
 		}
 		return hq.PreviewBuildFinish{}, fmt.Errorf("stopped before its end: %w", runErr)
 	}
+	for _, part := range result.Parts {
+		if kept := p.kept[part.Part]; (part.AppVersionID != "" || part.Outcome == previewOK) && kept != part.AppVersionID {
+			p.event(part.Part, part.AppVersionID, "result differs from kept "+kept)
+		}
+	}
 	ended, err := p.finish(ctx, result)
 	if err != nil {
 		return p.finishRefused(ctx, result, err)
@@ -532,6 +572,11 @@ func (p *previewReport) finishRefused(ctx context.Context, result hq.PreviewBuil
 	result.Repos = slices.Clone(result.Repos)
 	for i := range result.Repos {
 		result.Repos[i].BuiltTree = ""
+	}
+	for _, part := range result.Parts {
+		if kept := p.kept[part.Part]; (part.AppVersionID != "" || part.Outcome == previewOK) && kept != part.AppVersionID {
+			p.event(part.Part, part.AppVersionID, "result differs from kept "+kept)
+		}
 	}
 	ended, err := p.finish(ctx, result)
 	if err != nil {
@@ -877,7 +922,9 @@ type previewPart struct {
 	result   *hq.PreviewBuildPart
 }
 
-func (p *previewPart) settled() bool { return p.state == partPassed || p.state == partFailed }
+func (p *previewPart) settled() bool {
+	return p.state == partPassed || p.state == partFailed || p.state == partUnavailable
+}
 
 // zeropsFailedBuild is why a part whose candidate's build Zerops itself failed
 // waits to be built again.
@@ -921,33 +968,90 @@ func (p *previewPart) wait(seen previewSeen, reason string) previewSeen {
 }
 
 func (r *previewRun) readCandidate(ctx context.Context, part *previewPart) (*platform.ServiceStack, reviewVersion, error) {
-	svc, found, err := reviewReadStageVersion(ctx, r.d, part.svc.ID, r.candidate(part.binding))
+	kept := r.report.kept[part.result.Part]
+	choice, err := ops.ReadPreviewVersion(ctx, r.d.client, r.d.rt.ProjectID, part.svc.ID, r.candidate(part.binding), kept)
 	if err != nil {
-		return nil, reviewVersion{}, fmt.Errorf("read the candidate of %s: %w", part.binding.part.Part, err)
+		return nil, reviewVersion{}, fmt.Errorf("read the candidate of %s: %w", part.result.Part, err)
 	}
-	if id := part.binding.legacyVersion; id != "" && found.id != id {
-		return nil, reviewVersion{}, fmt.Errorf("the candidate of %s does not confirm version %s", part.binding.part.Part, id)
+	found := previewChoice(choice)
+	if part.binding.unconfirmedMain && kept != "" && !choice.Confirms(ctx, r.candidate(part.binding)) {
+		return nil, reviewVersion{}, fmt.Errorf("the candidate of %s does not confirm version %s", part.binding.part.Part, kept)
 	}
-	return svc, found, nil
+	return choice.Service, found, nil
+}
+
+func previewChoice(choice ops.PreviewVersion) reviewVersion {
+	v := choice.Version
+	found := reviewVersion{seen: seenInactive, id: v.ID, process: choice.Process, status: v.Status, build: v.Build}
+	switch choice.Action {
+	case ops.PreviewCreate, ops.PreviewSettle:
+		found.seen = seenAbsent
+	case ops.PreviewAsk:
+		found.seen = seenUploading
+	case ops.PreviewFollow:
+		found.seen = seenLive
+	case ops.PreviewActive:
+		found.seen = seenActive
+	case ops.PreviewFailed:
+		found.seen = seenFailed
+	case ops.PreviewReplace:
+		found.seen = seenUnbuilt
+	}
+	return found
+}
+
+func (r *previewRun) namingError(ctx context.Context, part *previewPart, err error) (previewSeen, error) {
+	if ctx.Err() != nil || previewFinishBlocked(err) || !previewFinishRefused(err) {
+		return seenNothing, err
+	}
+	r.report.say(err)
+	return part.wait(namingRefused, "HQ refused the preview version"), nil
+}
+
+func (r *previewRun) adopt(ctx context.Context, part *previewPart, found reviewVersion) error {
+	name := part.result.Part
+	if r.report.kept[name] != "" {
+		return nil
+	}
+	phase := reviewPhaseBuild
+	if found.seen == seenActive && r.report.phase(name) == "" {
+		phase = previewPhaseHealth
+	}
+	if err := r.report.confirm(ctx, name, phase); err != nil {
+		return err
+	}
+	if r.report.kept[name] != "" {
+		return nil
+	}
+	r.report.event(name, found.id, "adopt")
+	return r.report.name(ctx, name, found.id, "")
 }
 
 // observe is what one read shows of the part.
-func (r *previewRun) observe(ctx context.Context, part *previewPart, view previewView) previewSeen {
+func (r *previewRun) observe(ctx context.Context, part *previewPart, view previewView) (previewSeen, error) {
 	if view.err != nil {
-		return part.wait(seenNothing, "could not read the change's preview services")
+		return part.wait(seenNothing, "could not read the change's preview services"), nil
 	}
 	preview := view.of(part.binding.part)
 	if preview == nil {
 		// Only the pass's first step imports: a part whose import was not
 		// asked, or whose service is not there yet, is read again later.
-		return part.wait(seenNothing, "the change has no preview of the part yet")
+		return part.wait(seenNothing, "the change has no preview of the part yet"), nil
 	}
 	svc := &preview.Service
 	part.svc, part.mark, part.result.Service = svc, preview.Mark, svc.Name
 	part.source = r.readySource(part)
 	read, found, err := r.readCandidate(ctx, part)
 	if err != nil {
-		return part.wait(seenNothing, "could not read the preview's candidate")
+		return part.wait(seenNothing, "could not read the preview's candidate"), nil
+	}
+	if (found.seen == seenActive || found.seen == seenLive || found.seen == seenUnbuilt) && r.report.kept[part.result.Part] == "" {
+		if err := r.adopt(ctx, part, found); err != nil {
+			return r.namingError(ctx, part, err)
+		}
+		if read, found, err = r.readCandidate(ctx, part); err != nil {
+			return part.wait(seenNothing, "could not read the kept version"), nil
+		}
 	}
 	if found.seen == seenActive && part.state == partUnread {
 		// The candidate is the active version (P5), but the preview pass, a
@@ -956,28 +1060,25 @@ func (r *previewRun) observe(ctx context.Context, part *previewPart, view previe
 		// checks the candidate rather than a stopped service (RB-CURRENT).
 		part.svc = read
 		if waited, ready := r.settle(ctx, part, r.reportWaiting); !ready {
-			return waited
+			return waited, nil
 		}
 		if stopped := part.svc.Status.Stands() == platform.RunStopped; stopped {
 			if seen, started := r.start(ctx, part, read.ID); !started {
-				return seen
+				return seen, nil
 			}
 		}
 		// Read again whether or not it started: a deploy that ran during the
 		// wait may have made another version active.
 		if read, found, err = r.readCandidate(ctx, part); err != nil {
-			return part.wait(seenNothing, "could not read the preview's candidate")
+			return part.wait(seenNothing, "could not read the preview's candidate"), nil
 		}
 	}
 	part.svc, part.found = read, found
 	part.result.AppVersionID, part.result.Probe = found.id, nil
-	switch {
-	case found.seen == seenInactive:
-		return part.wait(seenInactive, "the named candidate is neither serving nor building")
-	case found.seen == seenAbsent && part.state == partSubmitted:
-		return part.wait(seenAbsent, "the submitted candidate has not answered")
+	if found.seen == seenInactive {
+		return part.wait(seenInactive, "the named candidate is neither serving nor building"), nil
 	}
-	return found.seen
+	return found.seen, nil
 }
 
 // readySource is where part's candidate is read and prepared from for its
@@ -994,7 +1095,8 @@ func (r *previewRun) advance(ctx context.Context, part *previewPart, seen previe
 		part.state = nextPart(part.state, seen)
 		var err error
 		switch part.state {
-		case partUnread, partSubmitted:
+		case partUnread, partSubmitted, partUnavailable:
+			r.report.event(part.result.Part, r.report.kept[part.result.Part], "wait "+part.reason)
 			part.result.Outcome, part.result.Phase, part.result.Reason = reviewUnavailable, "", part.reason
 			return nil
 		case partToCreate:
@@ -1002,8 +1104,10 @@ func (r *previewRun) advance(ctx context.Context, part *previewPart, seen previe
 		case partToSubmit:
 			seen, err = r.submit(ctx, part)
 		case partBuilding:
+			r.report.event(part.result.Part, part.found.id, "follow "+part.found.process)
 			return r.report.step(ctx, part.result.Part, reviewPhaseBuild, previewStarted)
 		case partProbing:
+			r.report.event(part.result.Part, part.found.id, "follow active version")
 			seen, err = r.check(ctx, part)
 		case partPassed:
 			part.result.Outcome, part.result.Phase, part.result.Reason = previewOK, "", ""
@@ -1068,15 +1172,38 @@ func (r *previewRun) recordVersion(ctx context.Context, part *previewPart, res o
 // submit starts the part's build into its preview service, started first
 // where it was stopped.
 func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen, error) {
-	if err := r.report.step(ctx, part.result.Part, reviewPhaseBuild, previewStarted); err != nil {
-		return seenNothing, fmt.Errorf("report build start: %w", err)
+	name := part.result.Part
+	if err := r.report.confirm(ctx, name, reviewPhaseBuild); err != nil {
+		return r.namingError(ctx, part, fmt.Errorf("report build start: %w", err))
 	}
-	if seen, ready := r.settle(ctx, part, nil); !ready {
+	waited := false
+	if seen, ready := r.settle(ctx, part, func(context.Context, *previewPart) error {
+		waited = true
+		return nil
+	}); !ready {
 		return seen, nil
 	}
 	if part.svc.Status.Stands() == platform.RunStopped {
+		waited = true
 		if seen, started := r.start(ctx, part, part.svc.ID); !started {
 			return seen, nil
+		}
+	}
+	if waited {
+		svc, found, err := r.readCandidate(ctx, part)
+		if err != nil {
+			return part.wait(submitUnasked, "could not read the preview after the wait"), nil
+		}
+		if found.seen == seenLive || found.seen == seenActive {
+			if err := r.adopt(ctx, part, found); err != nil {
+				return r.namingError(ctx, part, err)
+			}
+			if r.report.kept[name] != found.id {
+				return part.wait(submitUnasked, "HQ keeps another preview version"), nil
+			}
+			part.svc, part.found = svc, found
+			part.result.AppVersionID = found.id
+			return found.seen, nil
 		}
 	}
 	// Every build applies the part's own vault values again, so a vault edit
@@ -1088,19 +1215,53 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 	if err != nil {
 		return part.wait(submitUnasked, "could not apply the part's own vault values to its preview: "+previewReason(err.Error())), nil
 	}
-	res, err := ops.CommitDeploy(ctx, r.d.client, part.source, ops.CommitDeployRequest{
+	previous := r.report.kept[name]
+	choice, opened, err := ops.PreparePreview(ctx, r.d.client, r.d.rt.ProjectID, part.source, ops.CommitDeployRequest{
 		ServiceID: part.svc.ID, Hostname: part.svc.Name, Setup: part.binding.part.Setup,
-		Repository: r.app + "/" + part.binding.part.Repo, Commit: r.candidate(part.binding), Preview: true,
-	})
-	asked := res.BuildRequested || res.ProcessID != ""
-	if asked {
-		part.result.Commit, part.result.Main = r.commit(part.binding), part.binding.main
-	}
+		Repository: r.app + "/" + part.binding.part.Repo, Commit: r.candidate(part.binding),
+	}, previous)
+
 	if err == nil {
-		part.result.AppVersionID = res.AppVersionID
-		part.found = reviewVersion{seen: seenLive, id: res.AppVersionID, process: res.ProcessID}
-		r.recordVersion(ctx, part, res)
-		return submitAccepted, nil
+		id := choice.Version.ID
+		switch choice.Action {
+		case ops.PreviewCreate, ops.PreviewReplace:
+			if err := r.report.name(ctx, name, id, previous); err != nil {
+				return r.namingError(ctx, part, err)
+			}
+		case ops.PreviewAsk:
+		case ops.PreviewActive, ops.PreviewFollow, ops.PreviewFailed:
+			if previous == "" && choice.Action != ops.PreviewFailed {
+				if err := r.adopt(ctx, part, previewChoice(choice)); err != nil {
+					return r.namingError(ctx, part, err)
+				}
+			}
+			return r.followVersion(ctx, part, opened.PageFile), nil
+		default:
+			return part.wait(submitUnasked, "the preview version is unsettled"), nil
+		}
+		if r.report.kept[name] != id {
+			return r.followVersion(ctx, part, opened.PageFile), nil
+		}
+		if err := ctx.Err(); err != nil {
+			return seenNothing, fmt.Errorf("before asking for version %s: %w", id, err)
+		}
+		action := "ask"
+		if choice.Action == ops.PreviewAsk {
+			action = "ask again"
+		}
+		r.report.event(name, id, action)
+		part.result.AppVersionID, part.result.Commit, part.result.Main = id, r.commit(part.binding), part.binding.main
+
+		var process *platform.Process
+		process, err = r.d.client.BuildAndDeployAppVersion(ctx, id, opened.ZeropsYaml, part.binding.part.Setup)
+		if err == nil && process != nil && process.ID != "" {
+			part.found = reviewVersion{seen: seenLive, id: id, process: process.ID}
+			r.recordVersion(ctx, part, ops.CommitDeployResult{AppVersionID: id, ProcessID: process.ID, PageFile: opened.PageFile})
+			return submitAccepted, nil
+		}
+		if err == nil || platform.AppVersionRefusal(err) == platform.VersionAlreadyAsked || platform.AppVersionRefusal(err) == platform.VersionMissing || platform.ClassOf(err) != platform.ClassRefused {
+			return r.followVersion(ctx, part, opened.PageFile), nil
+		}
 	}
 	var conflict *ops.MergeConflictError
 	if errors.As(err, &conflict) {
@@ -1132,10 +1293,27 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 		// carried: no wait changes git's, the tree's or Zerops's answer.
 		return part.wait(submitRefused, submitted), nil
 	}
-	if asked {
-		return part.wait(submitLost, submitted), nil
-	}
+
 	return part.wait(submitUnasked, submitted), nil
+}
+
+func (r *previewRun) followVersion(ctx context.Context, part *previewPart, pages *string) previewSeen {
+	svc, found, err := r.readCandidate(ctx, part)
+	if err != nil {
+		return part.wait(submitLost, "could not read the kept preview version")
+	}
+	part.svc, part.found = svc, found
+	part.result.AppVersionID = found.id
+	switch found.seen {
+	case seenLive, seenActive:
+		r.recordVersion(ctx, part, ops.CommitDeployResult{AppVersionID: found.id, PageFile: pages})
+		return found.seen
+	case seenFailed:
+		return seenFailed
+	case seenUnbuilt:
+		return part.wait(submitLost, zeropsFailedBuild)
+	}
+	return part.wait(submitLost, "the kept version has not finished building")
 }
 
 // settle waits out the preview service's live processes, oldest first, then
@@ -1232,6 +1410,9 @@ func (r *previewRun) readBuiltCandidate(ctx context.Context, part *previewPart, 
 	if err != nil {
 		return part.wait(seenNothing, "could not read the deployed candidate")
 	}
+	if part.found.id != r.report.kept[part.result.Part] && r.report.kept[part.result.Part] != "" {
+		return part.wait(seenInactive, "HQ keeps another preview version")
+	}
 	part.svc, part.found = svc, found
 	switch {
 	case found.seen == seenUnbuilt:
@@ -1268,6 +1449,9 @@ func (r *previewRun) check(ctx context.Context, part *previewPart) (previewSeen,
 	}
 	if err := r.report.step(ctx, name, previewPhaseHealth, previewStarted); err != nil {
 		return seenNothing, fmt.Errorf("report health check start: %w", err)
+	}
+	if kept := r.report.kept[name]; kept != "" && kept != part.result.AppVersionID {
+		return part.wait(probeUnverified, "HQ keeps another preview version"), nil
 	}
 	outcome, reason := r.probe(ctx, part)
 	switch outcome {
@@ -1461,6 +1645,12 @@ func (r *previewRun) probe(ctx context.Context, part *previewPart) (string, stri
 	}
 	switch probe.Outcome {
 	case previewOK:
+		if !serves {
+			active, err := r.d.client.GetService(ctx, svc.ID)
+			if err != nil || active == nil || !active.IsLive() || active.ActiveAppVersion == nil || active.ActiveAppVersion.ID != result.AppVersionID {
+				return reviewUnavailable, "could not verify the active preview version"
+			}
+		}
 		if serves && !closed {
 			result.Address = r.address(ctx, svc, port)
 		}

@@ -250,6 +250,17 @@
         "reason": "refused"
       }
     },
+    "change.not-merged.wrong-base": {
+      "draft": null,
+      "change": {
+        "kind": "not-merged",
+        "reason": "refused",
+        "repos": [
+          "code"
+        ],
+        "repo": "code"
+      }
+    },
     "change.merge-waits.checks": {
       "draft": null,
       "change": {

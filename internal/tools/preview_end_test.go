@@ -357,11 +357,16 @@ func TestPreviewObserver_RBNoClient_ZeropsIsAwayAtStart(t *testing.T) {
 				}
 				state := previewTestState(t, hqtest.Change(t, record))
 				build := state.Mate.PreviewBuilds[0]
+				if name == "building" {
+					site := previewTestMain()
+					site.ID, site.Name = "site", "site"
+					previewTestServices(d.client.(*platform.Mock), previewTestPreview(), site)
+				}
 				if strings.HasPrefix(name, "kept") {
 					end := hq.PreviewBuildFinish{
 						TakeID: build.TakeID, Outcome: hq.PreviewBuildPassed,
 						Repos: []hq.FinishRepo{{Repo: "code", Head: hqtest.PreviewHead, BuiltTree: reviewTestTree}},
-						Parts: []hq.PreviewBuildPart{{PreviewPart: build.Parts[0].PreviewPart, Outcome: previewOK}}}
+						Parts: []hq.PreviewBuildPart{{PreviewPart: build.Parts[0].PreviewPart, Outcome: previewOK}, {PreviewPart: build.Parts[1].PreviewPart, Outcome: previewOK, Main: build.Parts[1].Main, Commit: build.Parts[1].Main, AppVersionID: build.Parts[1].AppVersionID}}}
 					if name == "kept without a tree" {
 						end.Repos[0].BuiltTree = ""
 					}
@@ -384,7 +389,7 @@ func TestPreviewObserver_RBNoClient_ZeropsIsAwayAtStart(t *testing.T) {
 						calls = append(calls, "take")
 						return previewTestAnswer(recordedReceipt(t, "take.passed")), nil
 					case strings.HasSuffix(req.URL.Path, "/progress"):
-						_, reply := previewAnswerProgress(t, req)
+						_, reply := (previewMarks{"site": "site-version"}).answer(t, req)
 						return reply, nil
 					case strings.HasSuffix(req.URL.Path, "/finish"):
 						var finish hq.PreviewBuildFinish

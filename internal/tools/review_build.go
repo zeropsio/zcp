@@ -242,6 +242,7 @@ const (
 	partProbing
 	partPassed
 	partFailed
+	partUnavailable
 )
 
 // previewSeen is one observation of a part.
@@ -263,6 +264,8 @@ const (
 	submitLost    // asked, and the answer is lost
 	submitRefused // the source cannot be built
 	submitUnasked
+	namingRefused
+	seenUploading
 	seenStuck // a process of the part was still running past its bound
 	probeHealthy
 	probeUnhealthy
@@ -274,6 +277,8 @@ const (
 func nextPart(state previewPartState, seen previewSeen) previewPartState {
 	reading := state == partUnread || state == partSubmitted || state == partBuilding
 	switch {
+	case state == partUnavailable || seen == namingRefused:
+		return partUnavailable
 	case state == partFailed:
 		return partFailed
 	case state == partPassed:
@@ -290,11 +295,15 @@ func nextPart(state previewPartState, seen previewSeen) previewPartState {
 		return partFailed
 	case reading && seen == seenLive && state != partBuilding:
 		return partBuilding
-	case state == partUnread && (seen == seenAbsent || seen == seenUnbuilt):
+	case (state == partUnread || state == partSubmitted) && (seen == seenAbsent || seen == seenUploading), state == partUnread && seen == seenUnbuilt:
 		return partToSubmit
 	case reading && seen == seenUnbuilt:
 		return partUnread
-	case state == partToSubmit && seen == submitAccepted:
+	case state == partToSubmit && seen == seenActive:
+		return partProbing
+	case state == partToSubmit && seen == seenFailed:
+		return partFailed
+	case state == partToSubmit && (seen == submitAccepted || seen == seenLive):
 		return partBuilding
 	case state == partToSubmit && seen == submitRefused:
 		return partFailed

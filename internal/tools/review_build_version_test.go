@@ -1,0 +1,321 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
+	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
+)
+
+type previewRequests struct {
+	*previewPublicStage
+	kept        previewMarks
+	lost        string
+	asks        []string
+	builds      int
+	yaml, setup string
+}
+
+func (s *previewRequests) BuildAndDeployAppVersion(ctx context.Context, id, yaml, setup string) (*platform.Process, error) {
+	s.asks = append(s.asks, id)
+	s.yaml, s.setup = yaml, setup
+	if !slices.ContainsFunc([]string{"apistage", "site"}, func(part string) bool { return s.kept[part] == id }) {
+		return nil, errors.New("HQ did not keep this version")
+	}
+	if len(s.asks) == 1 && s.lost == "named 404" {
+		s.WithServiceAppVersions(s.service.ID, nil)
+		return nil, &platform.PlatformError{Code: platform.ErrServiceNotFound, APICode: "appVersionNotFound"}
+	}
+	if len(s.asks) == 1 && (s.lost == "before" || s.lost == "generic 404") {
+		s.WithServiceAppVersions(s.service.ID, []platform.AppVersionEvent{{ID: id, Status: platform.AppVersionStatusUploading.Status()}})
+		if s.lost == "generic 404" {
+			return nil, &platform.PlatformError{Code: platform.ErrZeropsWriteUncertain}
+		}
+		return nil, io.ErrUnexpectedEOF
+	}
+	env, err := s.GetServiceEnv(ctx, s.service.ID)
+	if err != nil {
+		return nil, err
+	}
+	process, err := s.previewPublicStage.BuildAndDeployAppVersion(ctx, id, yaml, setup)
+	s.WithServiceEnv(s.service.ID, env)
+	if err == nil {
+		s.builds++
+	}
+	if len(s.asks) == 1 {
+		switch s.lost {
+		case "after":
+			return nil, io.ErrUnexpectedEOF
+		case "duplicate":
+			return nil, &platform.PlatformError{Code: platform.ErrAPIError, APICode: "appVersionIsNotBeingUploaded"}
+		}
+	}
+	return process, err
+}
+
+func previewRequestRun(t *testing.T, kept previewMarks, doer checkLogDoer) (previewRun, *previewRequests) {
+	t.Helper()
+	d := previewTestDeps(t)
+	svc := previewTestPreview()
+	svc.Ports = nil
+	stage := &previewRequests{previewPublicStage: &previewPublicStage{Mock: previewTestServices(d.client.(*platform.Mock), svc), service: svc}, kept: kept}
+	d.client = stage
+	report := &previewReport{hq: previewTestHQ(t, doer), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1", Steps: []hq.PreviewBuildStep{}}}
+	return previewTestRun(t, d, report, reviewTestSource{yaml: "zerops: [{setup: api}]", pageFile: versionTestMenu}), stage
+}
+
+// witness: internal/tools/review_build_run.go | if sequence == report.Sequence && kept != nil { → if sequence == report.Sequence {
+func TestPreviewDeploy_RBPermission_AnEmptyMapStillNeedsDirectHistory(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, reply   string
+		creates, asks int
+	}{
+		{"empty", hqtest.Change(t, "progress.empty"), 1, 1},
+		{"missing", `{"buildId":"build-1","state":"building","sequence":1}`, 0, 0},
+		{"null", `{"buildId":"build-1","state":"building","sequence":1,"kept":null}`, 0, 0},
+		{"malformed", `{"buildId":"build-1","state":"building","sequence":1,"kept":false}`, 0, 0},
+		{"wrong build", `{"buildId":"other","state":"building","sequence":1,"kept":{}}`, 0, 0},
+		{"unknown part", `{"buildId":"build-1","state":"building","sequence":1,"kept":{"other":"id"}}`, 0, 0},
+		{"unresolved", hqtest.Change(t, "progress.empty"), 0, 0},
+		{"cut mark", hqtest.Change(t, "progress.empty"), 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kept := previewMarks{}
+			run, stage := previewRequestRun(t, kept, func(req *http.Request) (*http.Response, error) {
+				sent, _ := previewAnswerProgress(t, req)
+				if sent.Sequence == 1 || tc.creates == 0 {
+					return previewTestAnswer(tc.reply), nil
+				}
+				if tc.name == "cut mark" {
+					return nil, io.ErrUnexpectedEOF
+				}
+				for _, step := range sent.Steps {
+					if step.AppVersionID != "" {
+						kept[step.Part] = step.AppVersionID
+					}
+				}
+				return kept.reply(t, sent.Sequence), nil
+			})
+			run.report.taken = map[string]bool{"apistage": true}
+			if tc.name == "unresolved" {
+				stage.WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "prior", Status: platform.AppVersionStatusUploading.Status()}})
+			}
+			part, _, err := previewTestPass(t, &run, previewTestBinding(), partUnread)
+			if stage.CallCount("CreateAppVersion") != tc.creates || len(stage.asks) != tc.asks || tc.asks == 1 && (err != nil || part.Outcome != previewOK) {
+				t.Fatalf("created %d, asked %v, part %+v, %v", stage.CallCount("CreateAppVersion"), stage.asks, part, err)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/review_build.go | seen == seenAbsent || seen == seenUploading → seen == seenAbsent
+// witness: internal/tools/review_build_run.go | platform.AppVersionRefusal(err) == platform.VersionAlreadyAsked → platform.AppVersionRefusal(err) == platform.VersionBeingBuilt
+func TestPreviewDeploy_RBSubmission_ALostRequestReusesTheKeptUpload(t *testing.T) {
+	t.Parallel()
+	for _, lost := range []string{"before", "after", "duplicate", "generic 404", "named 404"} {
+		t.Run(lost, func(t *testing.T) {
+			kept := previewMarks{}
+			run, stage := previewRequestRun(t, kept, func(req *http.Request) (*http.Response, error) {
+				_, reply := kept.answer(t, req)
+				return reply, nil
+			})
+			stage.lost = lost
+			if lost == "named 404" {
+				kept["apistage"] = "displaced"
+				stage.WithServiceAppVersions(stage.service.ID, []platform.AppVersionEvent{{ID: "displaced", Status: platform.AppVersionStatusUploading.Status()}})
+				run.report.kept = previewMarks{"apistage": "displaced"}
+			}
+			run.report.waits.retryAt = func(context.Context, time.Time) (<-chan struct{}, error) { return rung(), nil }
+			binding := previewTestBinding()
+			result := hq.PreviewBuildFinish{TakeID: "take-1", Repos: previewFinishRepos(run.work.build), Parts: []hq.PreviewBuildPart{{PreviewPart: binding.part}}}
+			err := run.run(t.Context(), []previewBinding{binding}, &result)
+			want := []string{kept["apistage"]}
+			if lost == "before" || lost == "generic 404" {
+				want = append(want, want[0])
+			} else if lost == "named 404" {
+				want = []string{"displaced", kept["apistage"]}
+			}
+			if err != nil || result.Outcome != hq.PreviewBuildPassed || result.Parts[0].AppVersionID != kept["apistage"] || !slices.Equal(stage.asks, want) || stage.builds != 1 || stage.CallCount("CreateAppVersion") != 1 || stage.CallCount("UploadAppVersion") != 1 {
+				t.Fatalf("asks %v, builds %d, result %+v, %v", stage.asks, stage.builds, result, err)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/review_build_progress.go | report.Steps[index].InsteadOf = previous → report.Steps[index].InsteadOf = ""
+// witness: internal/tools/review_build_progress.go | report.Steps = append([]hq.PreviewBuildStep{}, p.last.Steps...) → report.Steps = p.last.Steps
+func TestPreviewDeploy_RBMark_AReplacementTravelsOnlyOnItsOwnReport(t *testing.T) {
+	t.Parallel()
+	for _, end := range []string{"cut", "refused", "winner", "update", "ended"} {
+		t.Run(end, func(t *testing.T) {
+			kept := previewMarks{"apistage": "old"}
+			var proposals []hq.PreviewBuildProgress
+			var stage *previewRequests
+			var run previewRun
+			run, stage = previewRequestRun(t, kept, func(req *http.Request) (*http.Response, error) {
+				var sent hq.PreviewBuildProgress
+				if err := json.NewDecoder(req.Body).Decode(&sent); err != nil {
+					t.Fatal(err)
+				}
+				if sent.Sequence == 2 {
+					if len(stage.asks) != 0 || stage.CallCount("UploadAppVersion") != 1 {
+						t.Fatal("the build or another upload preceded agreement")
+					}
+					proposals = append(proposals, sent)
+					if len(proposals) > 2 {
+						t.Fatal("the proposal did not settle")
+					}
+					step := sent.Steps[0]
+					if step.InsteadOf != "old" || step.AppVersionID == "" || step.AppVersionID == "old" {
+						t.Fatalf("wrong replacement %+v", sent)
+					}
+					switch end {
+					case "refused":
+						return previewTestRefusal(400, `{"code":"invalid"}`), nil
+					case "ended":
+						return previewTestRefusal(409, hqtest.Change(t, "take.build-ended")), nil
+					case "winner":
+						kept["apistage"] = "winner"
+						svc := stage.service
+						svc.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "winner"}
+						previewTestServices(stage.Mock, svc).WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "winner", Status: platform.AppVersionStatusActive.Status()}})
+					case "update":
+						if len(proposals) == 1 {
+							return previewTestRefusal(409, hqNeedsUpdateBody), nil
+						}
+						kept["apistage"] = step.AppVersionID
+					case "cut":
+						kept["apistage"] = step.AppVersionID
+						if len(proposals) == 1 {
+							return nil, io.ErrUnexpectedEOF
+						}
+					}
+				} else {
+					for _, step := range sent.Steps {
+						if step.AppVersionID != "" || step.InsteadOf != "" || sent.Wait != "" {
+							t.Fatalf("ordinary report retained the instruction or wait: %+v", sent)
+						}
+					}
+				}
+				return kept.reply(t, sent.Sequence), nil
+			})
+			run.report.last.Wait = previewWaitUnavailable
+			run.report.waits.retryAt = func(context.Context, time.Time) (<-chan struct{}, error) { return rung(), nil }
+			stage.WithServiceAppVersions("preview", nil)
+			part, state, err := previewTestPass(t, &run, previewTestBinding(), partUnread)
+			if end == "ended" {
+				if !previewFinishBlocked(err) || len(stage.asks) != 0 {
+					t.Fatalf("ended take asked %v, %v", stage.asks, err)
+				}
+				return
+			}
+			if err != nil || len(proposals) == 0 {
+				t.Fatalf("part %+v, %v", part, err)
+			}
+			if end == "refused" {
+				if state != partUnavailable || len(stage.asks) != 0 {
+					t.Fatalf("refusal left state %v, asks %v", state, stage.asks)
+				}
+				return
+			}
+			if end == "winner" {
+				if len(stage.asks) != 0 || part.AppVersionID != "winner" {
+					t.Fatalf("winner ignored: %+v, asks %v", part, stage.asks)
+				}
+			} else if len(proposals) != 2 || !reflect.DeepEqual(proposals[0], proposals[1]) || !slices.Equal(stage.asks, []string{kept["apistage"]}) {
+				t.Fatalf("proposals %+v, asks %v", proposals, stage.asks)
+			}
+			if part.Outcome != previewOK {
+				t.Fatalf("part %+v", part)
+			}
+			if err := run.report.step(t.Context(), "site", reviewPhaseBuild, previewStarted); err != nil || len(run.report.last.Steps) != 4 {
+				t.Fatalf("next part %+v, %v", run.report.last, err)
+			}
+		})
+	}
+	t.Run("the next part's report", func(t *testing.T) {
+		kept := previewMarks{"apistage": "old"}
+		var last hq.PreviewBuildProgress
+		run, _ := previewRequestRun(t, kept, func(req *http.Request) (*http.Response, error) {
+			last = hq.PreviewBuildProgress{}
+			if err := json.NewDecoder(req.Body).Decode(&last); err != nil {
+				t.Fatal(err)
+			}
+			if id := last.Steps[0].AppVersionID; id != "" {
+				kept["apistage"] = id
+			}
+			return kept.reply(t, last.Sequence), nil
+		})
+		if err := run.report.confirm(t.Context(), "apistage", reviewPhaseBuild); err != nil {
+			t.Fatal(err)
+		}
+		if err := run.report.name(t.Context(), "apistage", "new", "old"); err != nil || last.Steps[0].InsteadOf != "old" {
+			t.Fatalf("the naming report = %+v, %v", last, err)
+		}
+		if err := run.report.step(t.Context(), "site", reviewPhaseBuild, previewStarted); err != nil {
+			t.Fatal(err)
+		}
+		if len(last.Steps) != 2 || last.Steps[0].AppVersionID != "" || last.Steps[0].InsteadOf != "" {
+			t.Errorf("the next part's report = %+v, want no named version", last)
+		}
+	})
+}
+
+// witness: internal/tools/review_build_progress.go | report.Sequence = answer.Sequence + 1 → report.Sequence = answer.Sequence
+// witness: internal/tools/review_build_run.go | return s.DeploySource.Open(ctx, repository, s.commit) → return s.DeploySource.Open(ctx, repository, "")
+func TestPreviewDeploy_RBReopen_ALateReportKeepsThePinnedSourceAndPages(t *testing.T) {
+	t.Parallel()
+	for _, active := range []bool{false, true} {
+		kept := previewMarks{"site": "site-version"}
+		var seq []int
+		run, stage := previewRequestRun(t, kept, func(req *http.Request) (*http.Response, error) {
+			sent, reply := kept.answer(t, req)
+			seq = append(seq, sent.Sequence)
+			if len(seq) == 1 {
+				return previewTestAnswer(hqtest.Change(t, "progress.replay")), nil
+			}
+			if len(seq) == 2 && sent.Sequence != 3 {
+				t.Fatalf("resumed at %v", seq)
+			}
+			return reply, nil
+		})
+		build := run.work.build
+		site := build.Parts[1]
+		binding := previewTestBinding()
+		binding.part, binding.main = site.PreviewPart, site.Main
+		mark := topology.PreviewMark{Number: 7, Part: "site", Role: topology.PreviewCaller, App: "app"}
+		svc := stage.service
+		status := platform.AppVersionStatusUploading.Status()
+		if active {
+			status = platform.AppVersionStatusActive.Status()
+			svc.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "site-version"}
+		}
+		previewTestServices(stage.Mock, svc).WithServiceEnv(svc.ID, []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: mark.Encode()}}).WithServiceAppVersions(svc.ID, []platform.AppVersionEvent{{ID: "site-version", Status: status}})
+		run.plain = reviewTestSource{repository: "app/site", commit: strings.Repeat("e", 40), yaml: "zerops: [{setup: site}]", pageFile: strings.ReplaceAll(versionTestMenu, "api", "site")}
+		run.report.resumed = true
+		run.report.last.Steps = build.Steps
+		run.trees["code"] = reviewTestTree
+		result := hq.PreviewBuildFinish{TakeID: build.TakeID, Repos: previewFinishRepos(build), Parts: []hq.PreviewBuildPart{{PreviewPart: site.PreviewPart}}}
+		err := run.run(t.Context(), []previewBinding{binding}, &result)
+		pages, pageErr := ops.ReadVersionPages(run.d.stateDir)
+		if err != nil || result.Outcome != hq.PreviewBuildPassed || len(seq) < 2 || stage.CallCount("CreateAppVersion") != 0 || stage.CallCount("UploadAppVersion") != 0 || result.Parts[0].Commit != site.Main || result.Parts[0].AppVersionID != "site-version" || pageErr != nil || len(pages[svc.ID]) != 1 || pages[svc.ID][0].AppVersionID != "site-version" || len(pages[svc.ID][0].Pages.Pages) != 1 || pages[svc.ID][0].Pages.Pages[0].Key != "menu" {
+			t.Fatalf("active %v, reports %v, result %+v, %v, pages %+v, %v", active, seq, result, err, pages, pageErr)
+		}
+		if active && len(stage.asks) != 0 || !active && (!slices.Equal(stage.asks, []string{"site-version"}) || stage.setup != "site" || !strings.Contains(stage.yaml, "site")) {
+			t.Fatalf("asks %v with setup %q and YAML %q", stage.asks, stage.setup, stage.yaml)
+		}
+	}
+}

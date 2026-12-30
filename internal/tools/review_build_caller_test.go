@@ -54,7 +54,7 @@ func TestPreviewTake_RBPinnedCaller_ARestartUsesTheSelectedMain(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/review_build_run.go | id != "" && found.id != id → id != "" && found.id == ""
+// witness: internal/tools/review_build_run.go | part.binding.unconfirmedMain && kept != "" && !choice.Confirms(ctx, r.candidate(part.binding)) → part.binding.unconfirmedMain && kept == "" && !choice.Confirms(ctx, r.candidate(part.binding))
 func TestPreviewTake_RBLegacyCaller_OnlyACompatibleCandidatePasses(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -64,7 +64,7 @@ func TestPreviewTake_RBLegacyCaller_OnlyACompatibleCandidatePasses(t *testing.T)
 		{"covered main moved", "code", "", true},
 		{"matching external candidate", "web", "", true},
 		{"matching kept version", "web", "version", true},
-		{"different kept version", "web", "other", false},
+		{"kept version of another main", "web", "version", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			state := previewTestState(t, hqtest.Change(t, "state.previewBuild.building"))
@@ -73,7 +73,7 @@ func TestPreviewTake_RBLegacyCaller_OnlyACompatibleCandidatePasses(t *testing.T)
 			state.Mate.Repos[0].MainHead = &moved
 			external := strings.Repeat("d", 40)
 			state.Mate.Repos = append(state.Mate.Repos, hq.MateRepo{Name: "web", MainHead: &external})
-			build.Parts = append(build.Parts, hq.PreviewBuildPart{PreviewPart: hq.PreviewPart{Repo: tc.repo, Part: "webstage", Role: topology.PreviewCaller, Setup: "web", Calls: []string{"apistage"}}, AppVersionID: tc.kept})
+			build.Parts = append(build.Parts[:1], hq.PreviewBuildPart{PreviewPart: hq.PreviewPart{Repo: tc.repo, Part: "webstage", Role: topology.PreviewCaller, Setup: "web", Calls: []string{"apistage"}}, AppVersionID: tc.kept})
 			want := external
 			if tc.repo == "code" {
 				want = hqtest.PreviewMain
@@ -85,7 +85,7 @@ func TestPreviewTake_RBLegacyCaller_OnlyACompatibleCandidatePasses(t *testing.T)
 		state := previewTestState(t, hqtest.Change(t, "state.previewBuild.building"))
 		build := state.Mate.PreviewBuilds[0]
 		caller := hq.PreviewPart{Repo: "web", Part: "webstage", Role: topology.PreviewCaller, Setup: "web", Calls: []string{"apistage"}}
-		build.Parts = append(build.Parts, hq.PreviewBuildPart{PreviewPart: caller})
+		build.Parts = append(build.Parts[:1], hq.PreviewBuildPart{PreviewPart: caller})
 		main := strings.Repeat("d", 40)
 		end := ops.PreviewEnd{PreviewBuildFinish: hq.PreviewBuildFinish{
 			TakeID: build.TakeID, Outcome: hq.PreviewBuildPassed,
@@ -123,14 +123,20 @@ func checkResumedCaller(t *testing.T, state previewStateFixture, build hq.Previe
 	mark := topology.PreviewMark{Number: 7, Part: stage.Name, Role: topology.PreviewCaller, App: "app"}
 	version := platform.AppVersionEvent{ID: "version", Status: platform.AppVersionStatusActive.Status()}
 	named := version
-	named.ServiceStackID, named.ProjectID, named.Name = svc.ID, "project", ops.AppVersionName(previewCandidateName(build.ID, want, want))
+	name := ops.AppVersionName(previewCandidateName(build.ID, want, want))
+	named.ServiceStackID, named.ProjectID, named.Name = svc.ID, "project", name
+	if !pass {
+		main := strings.Repeat("e", 40)
+		named.Name = ops.AppVersionName(previewCandidateName(build.ID, main, main))
+	}
 	mock := d.client.(*platform.Mock)
 	mock.WithServices([]platform.ServiceStack{previewTestMain(), stage, svc}).WithServiceEnv(svc.ID, []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: mark.Encode()}}).
 		WithServiceAppVersions(svc.ID, []platform.AppVersionEvent{version}).WithAppVersionEvents([]platform.AppVersionEvent{named})
 	submits := &previewSubmission{Client: mock}
 	d.client = submits
+	kept := previewMarks(previewKept(build.Parts))
 	hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
-		_, reply := previewAnswerProgress(t, req)
+		_, reply := kept.answer(t, req)
 		return reply, nil
 	})
 	work := previewTestWork(state, build)
@@ -142,14 +148,14 @@ func checkResumedCaller(t *testing.T, state previewStateFixture, build hq.Previe
 	if !reflect.DeepEqual(b.part, build.Parts[1].PreviewPart) {
 		t.Fatalf("resumed caller = %+v, want %+v", b.part, build.Parts[1].PreviewPart)
 	}
-	report := previewReport{hq: hqc, buildID: build.ID, last: hq.PreviewBuildProgress{TakeID: build.TakeID}, waits: &work.waits}
+	report := previewReport{hq: hqc, kept: previewKept(build.Parts), buildID: build.ID, last: hq.PreviewBuildProgress{TakeID: build.TakeID}, waits: &work.waits}
 	run := previewRunOf(t.Context(), d, work, build.Repos, &report, prepared.values)
 	run.plain = reviewTestSource{repository: "app/" + b.part.Repo, commit: want, yaml: "zerops: [{setup: web}]"}
 	if got := run.from(b); got != (hq.BuildRepo{Repo: b.part.Repo, Main: want}) {
 		t.Errorf("setup and vault source = %+v, want %s", got, want)
 	}
-	if got := ops.AppVersionName(run.candidate(b)); got != named.Name {
-		t.Fatalf("candidate = %s, want %s", got, named.Name)
+	if got := ops.AppVersionName(run.candidate(b)); got != name {
+		t.Fatalf("candidate = %s, want %s", got, name)
 	}
 	part, status, err := previewTestPass(t, &run, b, partUnread)
 	if err != nil || submits.creates != 0 {

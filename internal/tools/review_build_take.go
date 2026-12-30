@@ -39,8 +39,8 @@ type previewBinding struct {
 	// main is the main of the part's repository the run builds against: the
 	// one the take named for a part the change touches, its repository's at
 	// the take for a caller.
-	main          string
-	legacyVersion string
+	main            string
+	unconfirmedMain bool
 }
 
 // previewPrepared is a build's part set as the run reads it, and what it
@@ -175,7 +175,7 @@ func preparePreviewBindings(ctx context.Context, d devGitDeps, hqc hq.Client, wo
 		}
 		if build.State == hq.PreviewBuildBuilding {
 			binding.main = previewMain(read, binding.part.Repo)
-			binding.legacyVersion = build.Parts[i].AppVersionID
+			binding.unconfirmedMain = true
 		}
 		if binding.main == "" {
 			return previewPrepared{}, fmt.Errorf("the main of %s is unknown", binding.part.Repo)

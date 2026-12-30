@@ -1,10 +1,10 @@
 package ops
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -22,9 +22,6 @@ type CommitDeployRequest struct {
 	// Commit is the full commit id, or a Preview build's candidate key, which
 	// is never a commit id; the app version is named by it.
 	Commit string
-	// Preview is whether the service is a change's Preview, which runs in
-	// exactly the containers its setup's note says (SetupContainers).
-	Preview bool
 	// Over is the version that stood when the caller chose Commit, "" for none.
 	// A version that went live since is kept and the error is an
 	// OvertakenError; nil replaces any version.
@@ -53,7 +50,7 @@ type CommitDeployResult struct {
 // CommitDeploy builds a commit HQ holds into a service with no container's
 // checkout: it creates an app version named by the commit, streams the
 // commit's deploy source from source into it and starts build-and-deploy.
-// Every build into a pool, a stage or a change's preview goes through it.
+// Pools and main's previews use this path. A taken Preview uses PreparePreview.
 //
 // A live build of this commit is joined; a different build is waited to its
 // end before this one starts.
@@ -335,13 +332,11 @@ func (r commitRun) submit(ctx context.Context, source DeploySource, req CommitDe
 	if err := ctx.Err(); err != nil {
 		return CommitDeployResult{}, false, fmt.Errorf("before creating the app version: %w", err)
 	}
-	holdNotedContainers(ctx, r.client, req, cmp.Or(opened.CommittedYaml, opened.ZeropsYaml))
-	versionID, err := r.client.CreateAppVersion(ctx, req.ServiceID, name)
-	if err != nil {
-		return CommitDeployResult{}, false, err
+	if SetupContainers(opened.ZeropsYaml, req.Setup).One {
+		holdNotedContainers(ctx, r.client, req, 1)
 	}
-	if err := r.client.UploadAppVersion(ctx, versionID, opened.Archive); err != nil {
-		removeVersion(ctx, r.client, versionID)
+	versionID, err := uploadCommit(ctx, r.client, req.ServiceID, name, opened.Archive)
+	if err != nil {
 		return CommitDeployResult{}, false, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -369,6 +364,21 @@ func (r commitRun) submit(ctx context.Context, source DeploySource, req CommitDe
 		removeVersion(ctx, r.client, versionID)
 		return CommitDeployResult{}, true, err
 	}
+}
+
+func uploadCommit(ctx context.Context, client platform.Client, service, name string, archive io.Reader) (string, error) {
+	id, err := client.CreateAppVersion(ctx, service, name)
+	if err != nil {
+		return "", fmt.Errorf("create version of %s: %w", service, err)
+	}
+	if id == "" {
+		return "", fmt.Errorf("Zerops returned no version for %s", service)
+	}
+	if err := client.UploadAppVersion(ctx, id, archive); err != nil {
+		removeVersion(ctx, client, id)
+		return "", fmt.Errorf("upload version %s: %w", id, err)
+	}
+	return id, nil
 }
 
 // removeVersionBound bounds the deletion of a version a try left behind;

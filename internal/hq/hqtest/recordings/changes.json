@@ -688,6 +688,40 @@
         "reason": "build_taken"
       }
     },
+    "progress.empty": {
+      "route": "POST /api/mate/preview-builds/{buildId}/progress",
+      "status": 200,
+      "body": {
+        "buildId": "build-1",
+        "state": "building",
+        "sequence": 1,
+        "kept": {}
+      }
+    },
+    "progress.kept": {
+      "route": "POST /api/mate/preview-builds/{buildId}/progress",
+      "status": 200,
+      "body": {
+        "buildId": "build-1",
+        "state": "building",
+        "sequence": 2,
+        "kept": {
+          "site": "site-version"
+        }
+      }
+    },
+    "progress.replay": {
+      "route": "POST /api/mate/preview-builds/{buildId}/progress",
+      "status": 200,
+      "body": {
+        "buildId": "build-1",
+        "state": "building",
+        "sequence": 2,
+        "kept": {
+          "site": "site-version"
+        }
+      }
+    },
     "state.change.building": {
       "acceptKept": false,
       "acceptWish": "change",
@@ -712,6 +746,13 @@
         ],
         "origin": "accept",
         "state": "building",
+        "steps": [
+          {
+            "part": "site",
+            "phase": "build",
+            "state": "started"
+          }
+        ],
         "at": "2026-11-28T12:00:00Z"
       },
       "previews": "stop",
@@ -760,17 +801,90 @@
       "origin": "accept",
       "state": "building",
       "takeId": "take-1",
+      "steps": [
+        {
+          "part": "site",
+          "phase": "build",
+          "state": "started"
+        }
+      ],
       "parts": [
         {
           "repo": "code",
           "part": "apistage",
           "setup": "api",
           "role": "changed"
+        },
+        {
+          "repo": "site",
+          "part": "site",
+          "setup": "site",
+          "role": "caller",
+          "calls": [
+            "apistage"
+          ],
+          "main": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "appVersionId": "site-version"
         }
       ],
       "at": "2026-11-28T12:00:00Z"
     },
+    "build.building": {
+      "route": "GET /api/mate/preview-builds/{buildId}",
+      "status": 200,
+      "body": {
+        "build": {
+          "id": "build-1",
+          "number": 7,
+          "repos": [
+            {
+              "repo": "code",
+              "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "main": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ],
+          "origin": "accept",
+          "state": "building",
+          "takeId": "take-1",
+          "steps": [
+            {
+              "part": "site",
+              "phase": "build",
+              "state": "started"
+            }
+          ],
+          "parts": [
+            {
+              "repo": "code",
+              "part": "apistage",
+              "setup": "api",
+              "role": "changed"
+            },
+            {
+              "repo": "site",
+              "part": "site",
+              "setup": "site",
+              "role": "caller",
+              "calls": [
+                "apistage"
+              ],
+              "main": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "appVersionId": "site-version"
+            }
+          ],
+          "at": "2026-11-28T12:00:00Z"
+        }
+      }
+    },
     "finish.failed": {
+      "route": "POST /api/mate/preview-builds/{buildId}/finish",
+      "status": 200,
+      "body": {
+        "buildId": "build-1",
+        "state": "failed"
+      }
+    },
+    "finish.replay": {
       "route": "POST /api/mate/preview-builds/{buildId}/finish",
       "status": 200,
       "body": {
@@ -792,6 +906,90 @@
       "body": {
         "buildId": "build-2",
         "state": "unavailable"
+      }
+    },
+    "build.stopped": {
+      "route": "GET /api/mate/preview-builds/{buildId}",
+      "status": 200,
+      "body": {
+        "build": {
+          "id": "build-8",
+          "number": 7,
+          "repos": [
+            {
+              "repo": "code",
+              "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "main": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ],
+          "origin": "accept",
+          "state": "stopped",
+          "takeId": "take-8",
+          "at": "2026-11-28T12:00:00Z"
+        }
+      }
+    },
+    "build.no_report": {
+      "route": "GET /api/mate/preview-builds/{buildId}",
+      "status": 200,
+      "body": {
+        "build": {
+          "id": "build-9",
+          "number": 7,
+          "repos": [
+            {
+              "repo": "code",
+              "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "main": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ],
+          "origin": "accept",
+          "state": "unavailable",
+          "takeId": "take-9",
+          "reason": "no_report",
+          "at": "2026-11-28T12:00:00Z"
+        }
+      }
+    },
+    "build.not_taken": {
+      "route": "GET /api/mate/preview-builds/{buildId}",
+      "status": 200,
+      "body": {
+        "build": {
+          "id": "build-10",
+          "number": 7,
+          "repos": [
+            {
+              "repo": "code",
+              "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          ],
+          "origin": "accept",
+          "state": "unavailable",
+          "reason": "not_taken",
+          "at": "2026-11-28T12:00:00Z"
+        }
+      }
+    },
+    "build.void": {
+      "route": "GET /api/mate/preview-builds/{buildId}",
+      "status": 200,
+      "body": {
+        "build": {
+          "id": "build-11",
+          "number": 7,
+          "repos": [
+            {
+              "repo": "code",
+              "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "main": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+          ],
+          "origin": "accept",
+          "state": "void",
+          "takeId": "take-11",
+          "at": "2026-11-28T12:00:00Z"
+        }
       }
     },
     "take.passed": {

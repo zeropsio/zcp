@@ -599,3 +599,26 @@ func TestIsTransient_GatewayAnswers(t *testing.T) {
 		}
 	}
 }
+
+// witness: internal/platform/zerops_appversion.go | case "appVersionNotFound": → case "serviceNotFound":
+// witness: internal/platform/zerops_appversion.go | case "appVersionIsNotBeingUploaded": → case "appVersionIsBeingUploaded":
+func TestAppVersion_AVAsk_OnlyNamedRefusalsSettleTheRequest(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		status int
+		code   string
+		want   AppVersionAnswer
+	}{
+		{400, "appVersionIsNotBeingUploaded", VersionAlreadyAsked},
+		{400, "appVersionIsBeingBuilt", VersionBeingBuilt},
+		{404, "appVersionNotFound", VersionMissing},
+		{404, "", VersionUnsettled},
+		{404, "serviceNotFound", VersionUnsettled},
+		{503, "appVersionNotFound", VersionUnsettled},
+	} {
+		err := mapWriteError(apiError.Error{HttpStatusCode: tc.status, ErrorCode: tc.code}, "appVersion", "build", "version")
+		if got := AppVersionRefusal(err); got != tc.want {
+			t.Errorf("%d %s gave %v, want %v", tc.status, tc.code, got, tc.want)
+		}
+	}
+}

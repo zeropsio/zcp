@@ -131,15 +131,7 @@ func PreviewContainers(body, setup string) int {
 	return 1
 }
 
-// holdNotedContainers gives service, about to be built from req, the
-// containers its setup's note in body says: a change's Preview exactly its
-// number, a main's preview one where the note says one. A count Zerops does
-// not take is logged and the build goes on; the next build sets it.
-func holdNotedContainers(ctx context.Context, client platform.Client, req CommitDeployRequest, body string) {
-	want := PreviewContainers(body, req.Setup)
-	if !req.Preview && !SetupContainers(body, req.Setup).One {
-		return
-	}
+func holdNotedContainers(ctx context.Context, client platform.Client, req CommitDeployRequest, want int) {
 	if err := setContainers(ctx, client, req.ServiceID, want); err != nil {
 		fmt.Fprintf(os.Stderr, "zcp: set %s to %d containers: %v\n", req.Hostname, want, err)
 	}

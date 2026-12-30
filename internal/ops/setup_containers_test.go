@@ -96,7 +96,7 @@ func (c *countedClient) BuildAndDeployAppVersion(ctx context.Context, id, config
 	return c.Mock.BuildAndDeployAppVersion(ctx, id, config, setup)
 }
 
-// witness: internal/ops/setup_containers.go | if !req.Preview && !SetupContainers(body, req.Setup).One { → if !req.Preview {
+// witness: internal/ops/commit_deploy.go | if SetupContainers(opened.ZeropsYaml, req.Setup).One { → if SetupContainers(opened.ZeropsYaml, req.Setup).Said {
 func TestCommitDeploy_SCHold_TheBuiltFilesNote_SetsTheContainersBeforeTheBuild(t *testing.T) {
 	t.Parallel()
 	const (
@@ -131,9 +131,14 @@ func TestCommitDeploy_SCHold_TheBuiltFilesNote_SetsTheContainersBeforeTheBuild(t
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: serviceType},
 				CurrentAutoscaling:   held, CustomAutoscaling: held,
 			})}
-			if _, err := CommitDeploy(t.Context(), client, notedSource{tt.yaml}, CommitDeployRequest{
-				ServiceID: "svc", Hostname: "app", Setup: "app", Repository: "app/code", Commit: "abc123", Preview: tt.preview,
-			}); err != nil {
+			req := CommitDeployRequest{ServiceID: "svc", Hostname: "app", Setup: "app", Repository: "app/code", Commit: "abc123"}
+			var err error
+			if tt.preview {
+				_, _, err = PreparePreview(t.Context(), client, "project", notedSource{tt.yaml}, req, "")
+			} else {
+				_, err = CommitDeploy(t.Context(), client, notedSource{tt.yaml}, req)
+			}
+			if err != nil {
 				t.Fatalf("deploy: %v", err)
 			}
 			if tt.want == 0 {

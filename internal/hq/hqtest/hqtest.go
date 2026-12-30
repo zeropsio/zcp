@@ -53,8 +53,3 @@ func DraftState(repo string) string {
 		`"branch":"feature","state":"open","previewBuild":null}],"previewBuilds":[]}`,
 		repo, repo)
 }
-
-// PreviewProgress answers the highest recorded sequence for the given take.
-func PreviewProgress(buildID string, sequence int) string {
-	return fmt.Sprintf(`{"buildId":%q,"state":"building","sequence":%d}`, buildID, sequence)
-}

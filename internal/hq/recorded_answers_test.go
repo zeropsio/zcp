@@ -80,6 +80,8 @@ func reader(file, name string, status int) any {
 		return &struct {
 			Build *PreviewBuild `json:"build"`
 		}{}
+	case strings.HasPrefix(name, "progress."):
+		return &PreviewBuildProgressReceipt{}
 	case strings.HasPrefix(name, "take."), strings.HasPrefix(name, "finish."):
 		return &PreviewBuildReceipt{}
 	}

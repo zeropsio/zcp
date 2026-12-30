@@ -83,6 +83,9 @@ func (z *ZeropsClient) GetProjectProcessesDirect(ctx context.Context, projectID 
 			"Retry; if it persists the platform API changed — report it"), err)
 	}
 
+	if out.List == nil {
+		return nil, fmt.Errorf("Zerops omitted the process list for project %s", projectID)
+	}
 	processes := make([]Process, 0, len(out.List))
 	for _, p := range out.List {
 		processes = append(processes, mapProcess(p))

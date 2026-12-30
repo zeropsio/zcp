@@ -2,7 +2,9 @@ package platform
 
 import (
 	"fmt"
+	"net/http"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"testing"
@@ -106,5 +108,21 @@ func TestDirectAppVersion_AVBuild_PreservesBuildFacts(t *testing.T) {
 				t.Errorf("build facts = %+v, want %+v", got, tc.want)
 			}
 		})
+	}
+}
+
+// witness: internal/platform/zerops_appversion.go | if out.List == nil { → if false {
+// witness: internal/platform/zerops_direct.go | if out.List == nil { → if false {
+func TestAppVersionPages_AVHistory_OnlyAnExplicitEmptyListProvesAbsence(t *testing.T) {
+	t.Parallel()
+	for _, body := range []string{`{}`, `{"list":null}`, `{"list":[]}`} {
+		route := &recordedRoute{method: http.MethodGet, path: regexp.MustCompile(`/(app-version|process)$`), body: []byte(body)}
+		client := newZeropsClientOn(func() string { return "recorded" }, "https://zerops.recorded.invalid/", &http.Client{Transport: &recordedTransport{t: t, routes: []*recordedRoute{route}}})
+		_, versions := client.ListServiceAppVersions(t.Context(), "service")
+		_, processes := client.GetProjectProcessesDirect(t.Context(), "project")
+		empty := body == `{"list":[]}`
+		if (versions == nil) != empty || (processes == nil) != empty {
+			t.Fatalf("answer %s gave versions %v and processes %v", body, versions, processes)
+		}
 	}
 }

@@ -2825,15 +2825,16 @@ A part's service is the change's preview service of that part, found by its mark
 
 | Row | Part state | Observation | Next |
 | --- | --- | --- | --- |
-| P1 | unread, submitted | Zerops did not answer, the candidate neither serves nor builds, or a submitted part's service shows no candidate | unchanged, W2 |
+| P1 | unread, submitted | Zerops did not answer, the candidate neither serves nor builds, or a version or its owner is unknown | unchanged, W2 |
 | P2 | unread | the change has no service of the part | to create |
-| P3 | unread | the service has no candidate of this build | to submit |
+| P3 | unread, submitted | direct reads prove absence or the kept upload still waits | to submit |
 | P4 | unread, submitted | the candidate's build is live | building |
 | P5 | unread, submitted | the candidate is the active version (an unread part's service started first where it was stopped) | probing |
 | P6 | unread, submitted | the candidate failed or was cancelled | failed in that phase, the reason from the phase's owner |
 | P6a | unread, submitted, building | Zerops itself failed the candidate's build: its process ended with Zerops' internal error or a 5xx code before its readiness check's time ran out (`ops.ZeropsFailed`), which P6 excludes | to submit; submitted and building through unread and W2 |
 | P7 | to submit | the service's live processes ended, the service, read again and started first where it was stopped, accepted the submit; one of those processes, or the start, is past its limit | building; failed in build |
-| P8 | to submit | the submit was asked and its answer is lost | submitted |
+| P8 | to submit | the build request lost its answer | follow the kept ID, W2 while its upload waits |
+| P8a | unread, submitted, to submit | HQ definitively refuses a version instruction | unavailable for this part |
 | P9 | to submit | the source cannot be built (conflict, a history that shares no commit with a `main` holding files, setup, HQ refused its fetch) | failed in build, the history's own reason (`ops.UnrelatedHistoryError`) never a wait |
 | P10 | to create, to submit | the call was not asked, the source's fetch unanswered included | unread, W2, with the call's own reason: the pass's read of the previews after it does not replace it with "no preview yet" |
 | P11 | building | the process ended and the service was read again; the process is past its bound | as P5 or P6, else submitted, W2; failed in its phase |
@@ -2842,19 +2843,30 @@ A part's service is the change's preview service of that part, found by its mark
 | P14 | to create | no hostname is free (§2.8e *The name*) or Zerops refused the import | failed in deploy |
 
 zcp submits all ready parts before following their candidate processes together. It reports each
-part's progress as observed. A part is imported at most once and submitted at most once in one run:
-an import or submit whose answer is lost is read for until it shows, never asked again; only a build Zerops
-itself failed (P6a) is submitted again. A part with
+part's progress as observed. A run imports each part at most once.
+HQ keeps each part's version ID on the take. Before creating a version, zcp confirms the current map with progress.
+Only direct service history and processes can establish absence. Search supplies missing names only.
+Without an ID, zcp adopts a matching live or active candidate through progress.
+It closes a matching waiting upload first. If the build wins the deletion race, zcp follows it.
+A foreign upload or unresolved ownership prevents creation.
+Only proven disappearance or the newest matching process's internal failure permits replacement.
+After upload, zcp names the version and its predecessor once on the outgoing step and follows HQ's winner.
+An upload that HQ keeps can receive the same build request again with the pinned setup and YAML.
+After each wait, zcp checks that ID again. Only the verified active ID can pass.
+A part with
 no HTTP port passes on its active candidate and a running service, with no probe. A run waits for
 three causes and for nothing else:
 
 | Row | Wait | Tries | Ends |
 | --- | --- | --- | --- |
 | W2 | Zerops or a part's service does not answer, or Zerops itself failed a candidate's build | 10 s, 20 s and 40 s, then every minute for five minutes | unavailable |
-| W3 | HQ does not answer, sends incomplete JSON or requires a Mate update | the delays of W2, then every minute for the queue, built trees and Finish | A progress report stops after the delays of W2. A queue read or a Finish waits until HQ answers or the run ends. A tree read also ends 45 minutes after HQ last took a report of this run, or after zcp saw the result if HQ took none: unavailable, with the last cause. |
+| W3 | HQ does not answer, sends incomplete JSON or requires a Mate update | the delays of W2, then every minute for required progress, the queue, built trees and Finish | An ordinary progress report stops after W2. Required confirmations and naming reports continue every minute until HQ answers or the run ends. A queue read or a Finish waits until HQ answers or the run ends. A tree read also ends 45 minutes after HQ last took a report of this run, or after zcp saw the result if HQ took none: unavailable, with the last cause. |
 | W4 | HQ did not answer a sent Take | 10 s, 20 s and 40 s, then every minute while HQ lists the build queued on the same mains | HQ records or refuses the Take, or the run ends. A request to update the Mate permits another attempt on both the first and repeated Take. |
 
-Each progress report carries all steps. If HQ refuses one, returns a different sequence or gives
+Each progress report carries all visible steps. A resumed worker advances above HQ's sequence even if the steps repeat.
+Before naming a version, zcp confirms the preceding sequence. It repeats the same naming report until HQ answers.
+An absent or invalid `kept` map grants no permission. A definitive naming refusal leaves the part unavailable.
+If HQ refuses an ordinary report, returns a different sequence or gives
 no answer through W3's tries, zcp logs it and continues. Until HQ records a report from this run,
 zcp can continue above a higher sequence or, on a resumed take, an equal one.
 If HQ denies access or says that the build, take or revision has ended or moved, the run stops without a Finish.

@@ -156,7 +156,7 @@ names, replaced whole in one rename, never holding a credential:
   with the wake). zcp reads HQ's whole state for the Mate once at its start and patches that read
   with each delivery it has not applied, in this order, reading only a build, alone
   (`GET /api/mate/preview-builds/:id`). Both HQ reads supply the same taken parts, including each caller's
-  selected `main` when recorded. The server delivers only the build ID.
+  selected `main` and each part’s kept `appVersionId` when recorded. The server delivers only the build ID.
   zcp reads whole again only when the list is full and its
   oldest delivery was never applied, when a merge, a stage or a build names a repository the read does
   not list, on every `wake` (a press asks the change's previews word and branch as HQ holds them

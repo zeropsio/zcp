@@ -171,7 +171,7 @@ func (w *previewWorld) live(dir string) {
 func (l *previewLife) say(line string) {
 	l.lock.Lock()
 	defer l.lock.Unlock()
-	if !l.over {
+	if !l.over && !strings.Contains(line, " worker ") {
 		l.lines = append(l.lines, line)
 	}
 }
@@ -293,13 +293,29 @@ func (l *previewLife) Do(req *http.Request) (*http.Response, error) {
 		case "take":
 			return l.take(req, false)
 		case "progress":
-			report, reply := previewAnswerProgress(l.t, req)
 			l.lock.Lock()
-			if report.Sequence > l.sequence {
-				l.sequence, l.build.Steps, l.deadline = report.Sequence, report.Steps, time.Now().Add(45*time.Minute)
-			} else {
-				reply = previewTestAnswer(hqtest.PreviewProgress("build-1", l.sequence))
+			kept := previewMarks{}
+			for _, part := range l.build.Parts {
+				if part.AppVersionID != "" {
+					kept[part.Part] = part.AppVersionID
+				}
 			}
+			report, _ := previewAnswerProgress(l.t, req)
+			if report.Sequence > l.sequence {
+				for i, step := range report.Steps {
+					if step.AppVersionID != "" && (kept[step.Part] == "" || kept[step.Part] == step.InsteadOf) {
+						kept[step.Part] = step.AppVersionID
+						for j, part := range l.build.Parts {
+							if part.Part == step.Part {
+								l.build.Parts[j].AppVersionID = step.AppVersionID
+							}
+						}
+					}
+					report.Steps[i].AppVersionID, report.Steps[i].InsteadOf = "", ""
+				}
+				l.sequence, l.build.Steps, l.deadline = report.Sequence, report.Steps, time.Now().Add(45*time.Minute)
+			}
+			reply := kept.reply(l.t, l.sequence)
 			l.lock.Unlock()
 			return reply, nil
 		default:
@@ -372,6 +388,7 @@ func (l *previewLife) CreateAppVersion(ctx context.Context, id, name string) (st
 		version, err := l.previewProject.CreateAppVersion(ctx, id, name)
 		l.lock.Lock()
 		defer l.lock.Unlock()
+		l.WithServiceAppVersions(id, []platform.AppVersionEvent{{ID: version, Status: platform.AppVersionStatusUploading.Status()}})
 		l.versions[version] = id + "\x00" + name
 		return version, err
 	})
@@ -465,14 +482,14 @@ func TestPreviewBuild_RBOutside_EveryAnswerOfACallOutsideHasItsEnd(t *testing.T)
 		{"import", endZCP, "", "passed after 1m1s, sent 1, copies end", saysEnded},
 		{"submit", endAnswered, "", "passed after 1m1s, sent 1, copies end", saysEnded},
 		{"submit", endRefused, "", "failed after 0s, sent 1, copies stay", "Preview build build-1, part apistage: refused\n" + saysKept(hq.PreviewBuildFailed)},
-		{"submit", endUnwritten, "", "unavailable a part's preview did not answer: apistage. apistage: the submitted candidate has not answered after 6m10s, sent 1, copies stay", "Preview build build-1, part apistage: no answer: unexpected EOF\n" + saysKept(hq.PreviewBuildUnavailable)},
+		{"submit", endUnwritten, "", "passed after 1m11s, sent 2, copies end", saysEnded},
 		{"submit", endWritten, "", "passed after 1m1s, sent 1, copies end", saysEnded},
 		{"submit", endZCP, "", "passed after 1m1s, sent 1, copies end", saysEnded},
-		{"progress", endAnswered, "", "passed after 1m1s, sent 6, copies end", saysEnded},
+		{"progress", endAnswered, "", "passed after 1m1s, sent 7, copies end", saysEnded},
 		{"progress", endRefused, "build_ended", "stopped after 0s, sent 1, copies stay", "run Preview build build-1: execute Preview build: stopped before its end: run Preview part apistage: report build start: write Preview progress: receive Preview progress: write Preview build: report progress: hq refused: 409 conflict (build_ended)"},
-		{"progress", endUnwritten, "", "passed after 1m11s, sent 7, copies end", saysEnded},
-		{"progress", endWritten, "", "passed after 1m11s, sent 7, copies end", saysEnded},
-		{"progress", endZCP, "", "passed after 1m1s, sent 7, copies end", saysEnded},
+		{"progress", endUnwritten, "", "passed after 1m11s, sent 8, copies end", saysEnded},
+		{"progress", endWritten, "", "passed after 1m11s, sent 8, copies end", saysEnded},
+		{"progress", endZCP, "", "passed after 1m1s, sent 9, copies end", saysEnded},
 		{"finish", endAnswered, "", "passed after 1m1s, sent 1, copies end", saysEnded},
 		{"finish", endRefused, "build_ended", "stopped after 1m1s, sent 1, copies stay", "run Preview build build-1: execute Preview build: could not finish the Preview build at HQ: write Preview build: finish Preview build: hq refused: 409 conflict (build_ended)"},
 		{"finish", endUnwritten, "", "passed after 1m11s, sent 2, copies end", saysEnded},

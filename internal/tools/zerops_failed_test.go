@@ -30,6 +30,11 @@ type zeropsFailingStage struct {
 	at          []time.Time
 }
 
+func (s *zeropsFailingStage) CreateAppVersion(ctx context.Context, service, name string) (string, error) {
+	id, err := s.Mock.CreateAppVersion(ctx, service, name)
+	return fmt.Sprintf("%s-%d", id, s.asked), err
+}
+
 func (s *zeropsFailingStage) BuildAndDeployAppVersion(ctx context.Context, id, setup, yaml string) (*platform.Process, error) {
 	s.asked++
 	s.at = append(s.at, time.Now())
@@ -44,8 +49,8 @@ func (s *zeropsFailingStage) BuildAndDeployAppVersion(ctx context.Context, id, s
 	return &process, nil
 }
 
-// witness: internal/tools/review_build.go | (seen == seenAbsent || seen == seenUnbuilt) → seen == seenAbsent
-// witness: internal/tools/review_build.go | if id := ops.ZeropsFailedVersion(processes, v.ID); id != "" → if id := ops.ZeropsFailedVersion(nil, v.ID); id != ""
+// witness: internal/tools/review_build.go | state == partUnread && seen == seenUnbuilt: → state == partBuilding && seen == seenUnbuilt:
+// witness: internal/ops/preview_version.go | if id := ZeropsFailedVersion(matching, v.ID); id != "" → if id := ZeropsFailedVersion(nil, v.ID); id != ""
 // witness: internal/tools/review_build_run.go | case found.seen == seenUnbuilt: → case false:
 // witness: internal/tools/review_build_run.go | lead := zeropsFailedBuild → lead := ""
 func TestPreviewBuild_RBZeropsFailed_IsBuiltAgainAndNeverPutOnTheChange(t *testing.T) {
@@ -69,9 +74,10 @@ func TestPreviewBuild_RBZeropsFailed_IsBuiltAgainAndNeverPutOnTheChange(t *testi
 				previewTestServices(stage.Mock, service)
 				d.client = stage
 				var finish hq.PreviewBuildFinish
+				kept := previewMarks{}
 				hqc := previewTestHQ(t, func(req *http.Request) (*http.Response, error) {
 					if strings.HasSuffix(req.URL.Path, "/progress") {
-						_, reply := previewAnswerProgress(t, req)
+						_, reply := kept.answer(t, req)
 						return reply, nil
 					}
 					if err := json.NewDecoder(req.Body).Decode(&finish); err != nil {

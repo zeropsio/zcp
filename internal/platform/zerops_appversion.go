@@ -180,6 +180,9 @@ func (z *ZeropsClient) ListServiceAppVersions(ctx context.Context, serviceID str
 		if err != nil {
 			return nil, mapSDKError(err, "appVersion")
 		}
+		if out.List == nil {
+			return nil, fmt.Errorf("Zerops omitted the version list for service %s", serviceID)
+		}
 		return out.List, nil
 	})
 	if err != nil {
@@ -547,4 +550,29 @@ func (z *ZeropsClient) ListUploadingAppVersions(ctx context.Context, projectID, 
 		events = append(events, event)
 	}
 	return events, nil
+}
+
+type AppVersionAnswer uint8
+
+const (
+	VersionUnsettled AppVersionAnswer = iota
+	VersionAlreadyAsked
+	VersionMissing
+	VersionBeingBuilt
+)
+
+func AppVersionRefusal(err error) AppVersionAnswer {
+	var pe *PlatformError
+	if !errors.As(err, &pe) || IsTransient(err) {
+		return VersionUnsettled
+	}
+	switch pe.APICode {
+	case "appVersionIsNotBeingUploaded":
+		return VersionAlreadyAsked
+	case "appVersionNotFound":
+		return VersionMissing
+	case "appVersionIsBeingBuilt":
+		return VersionBeingBuilt
+	}
+	return VersionUnsettled
 }
