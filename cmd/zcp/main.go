@@ -51,7 +51,8 @@ func main() {
 // server mode. No arguments or a first argument `serve` start runServe
 // (telemetry: session_start/session_end); a recognized verb routes to runCLI
 // (telemetry: one cli_command event, spec §5.5), except the Mate's where,
-// inventory, node-heap and preview requests, whose stdout must remain one JSON answer.
+// inventory, node-heap and preview requests, whose stdout must remain one JSON answer,
+// and visitor, whose stdout is a person's terminal.
 // Any other first argument is
 // refused with exit 2 before telemetry, the crash log or any credential, so a
 // launcher calling a verb this release does not know fails instead of
@@ -76,8 +77,8 @@ func run(args []string) int {
 		return runServe()
 	}
 	if dispatch, ok := cliDispatch()[args[0]]; ok {
-		// The Mate consumes these answers as one JSON document.
-		if args[0] == "where" || args[0] == tierRepairVerb || args[0] == "preview" || args[0] == inventoryVerb || args[0] == nodeHeapVerb || args[0] == "links" {
+		// The Mate consumes these answers as one JSON document; visitor prints one line.
+		if args[0] == "where" || args[0] == tierRepairVerb || args[0] == "preview" || args[0] == inventoryVerb || args[0] == nodeHeapVerb || args[0] == "links" || args[0] == visitorVerb {
 			return dispatch(args[1:], telemetry.Config{})
 		}
 		return runCLI(args, dispatch)
@@ -128,6 +129,9 @@ func cliDispatch() map[string]func(rest []string, cfg telemetry.Config) int {
 		},
 		nodeHeapVerb: func(rest []string, _ telemetry.Config) int {
 			return runNodeHeapCmd(rest, os.Stdout, resolveInitLeaseDeps)
+		},
+		visitorVerb: func(rest []string, _ telemetry.Config) int {
+			return runVisitorCmd(rest, os.Stdout, liveVisitorDeps())
 		},
 		"preview":      func(rest []string, _ telemetry.Config) int { return runPreviewCmd(rest) },
 		"capabilities": func(rest []string, _ telemetry.Config) int { return runCapabilitiesCmd(rest, os.Stdout) },

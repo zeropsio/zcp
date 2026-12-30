@@ -83,8 +83,8 @@ func runContainerAdapters(baseDir string, rt runtime.Info) error {
 	return nil
 }
 
-// RunAgentAdapters writes the agents' shell section (generateAgentsShell) and
-// their zcp server entries in a running container: zcp work's start runs it with every zcp the release loader
+// RunAgentAdapters writes the agents' shell section (generateAgentsShell),
+// zcp's shell file (generateAliases) and the agents' zcp server entries in a running container: zcp work's start runs it with every zcp the release loader
 // commits, so an entry a release changes (OpenCode's mcp.zerops, Codex's and
 // Claude's zerops server) reaches a Mate without its restart. It runs only
 // each adapter's RefreshServer, never its ContainerInit, whose project and
@@ -94,6 +94,9 @@ func runContainerAdapters(baseDir string, rt runtime.Info) error {
 func RunAgentAdapters(ctx context.Context, baseDir string, rt runtime.Info, getenv func(string) string) {
 	if err := generateAgentsShell(baseDir, rt); err != nil {
 		fmt.Fprintf(os.Stderr, "  ! Agents' shell: %v\n", err)
+	}
+	if err := generateAliases(baseDir, rt); err != nil {
+		fmt.Fprintf(os.Stderr, "  ! Shell aliases: %v\n", err)
 	}
 	path := getenv("PATH")
 	look := func(name string) (string, error) { return lookPathIn(path, name) }

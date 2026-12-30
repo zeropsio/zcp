@@ -565,20 +565,32 @@ var shellRCFiles = []shellRCFile{
 	{".zshrc", false},
 }
 
-func generateAliases(_ string, _ runtime.Info) error {
+// generateAliases writes zcp's shell file and has the person's shells source
+// it. In a Mate the file also has the visitor's line (cmd/zcp visitor.go).
+func generateAliases(_ string, rt runtime.Info) error {
 	tmpl, err := content.GetTemplate("aliases")
 	if err != nil {
 		return err
 	}
+	if rt.MateEnabled && rt.InContainer {
+		visitor, err := content.GetTemplate("visitor")
+		if err != nil {
+			return err
+		}
+		tmpl += visitor
+	}
 	home := runtime.HomeDir()
 
-	// Write managed aliases file (overwritten each run).
+	// A shell that opens meanwhile reads the file, so an unchanged one stays.
 	dir := filepath.Join(home, ".config", "zerops")
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, "aliases"), []byte(tmpl), 0644); err != nil { //nolint:gosec // G306: config files need to be readable
-		return err
+	path := filepath.Join(dir, "aliases")
+	if old, err := os.ReadFile(path); err != nil || string(old) != tmpl {
+		if err := os.WriteFile(path, []byte(tmpl), 0644); err != nil { //nolint:gosec // G306: config files need to be readable
+			return err
+		}
 	}
 
 	// Append source line to each shell RC file.

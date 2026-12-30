@@ -1,0 +1,15 @@
+
+# A person who opens this Mate's server over SSH or in Zerops's terminal reads whose server it is.
+# Only an interactive shell that Zerops's daemon starts on a terminal asks, so no command, copy or agent gets a byte.
+if [ -z "${ZCP_VISITOR_TOLD-}" ] && [ -t 0 ] && [ -t 1 ]; then
+  _zcp_parent=
+  read -r _zcp_parent 2>/dev/null < "/proc/$PPID/comm" || true
+  case "$_zcp_parent:$-" in
+    zerops-zembed:*c*) ;;
+    zerops-zembed:*i*)
+      export ZCP_VISITOR_TOLD=1
+      /usr/local/bin/zcp visitor 2>/dev/null || true
+      ;;
+  esac
+  unset _zcp_parent
+fi
