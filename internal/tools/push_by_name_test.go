@@ -522,14 +522,62 @@ func TestGitPush_LOASIDEAHEAD_TheWaysOutNameTheRepositoryPushedTo(t *testing.T) 
 	}
 }
 
+// witness: internal/tools/git_push_rejection.go | ops.ShellQuote(localBranch) → ops.ShellQuote(branch)
+func TestGitPushRejection_LOSOURCE_PullsOnThePushedBranch(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		source, resolved string
+		wantPulls        bool
+	}{
+		{"topic", "refs/heads/topic", true},
+		{"refs/heads/topic", "refs/heads/topic", true},
+		{"HEAD", "refs/heads/topic", true},
+		{"HEAD", "HEAD", false},
+		{"v1", "refs/tags/v1", false},
+		{probedCommit, "", false},
+	} {
+		t.Run(tc.source+"-"+tc.resolved, func(t *testing.T) {
+			run := func(args ...string) (string, error) {
+				switch {
+				case args[0] == "rev-parse" && args[1] == "FETCH_HEAD":
+					return probedCommit, nil
+				case args[0] == "rev-parse" && args[len(args)-1] == tc.source:
+					return tc.resolved, nil
+				default:
+					return "", nil
+				}
+			}
+			got := classifyGitPushNonFastForward(run, configuredRemote, "", tc.source+":main").Next
+			if !tc.wantPulls {
+				if len(got) != 1 || got[0].Name != "replace-remote" {
+					t.Fatalf("want only replacement, got %+v", got)
+				}
+				return
+			}
+			for i, flag := range []string{"--rebase", "--no-rebase"} {
+				want := "git switch --no-guess -- 'topic' && git pull " + flag + " origin 'main'"
+				if len(got) <= i || got[i].Command != want {
+					t.Errorf("want %q, got %+v", want, got)
+				}
+			}
+		})
+	}
+}
+
 // A refusal that could not read the repository's head offers no replacement
 // of it: nothing would say which work it discards.
 //
 // witness: internal/tools/git_push_rejection.go | if remoteHead == "" { → if remoteHead == "" && remote != configuredRemote {
 func TestGitPushRejection_LOHEADUNREAD_AnUnreadHeadIsNotReplaced(t *testing.T) {
 	t.Parallel()
+	run := func(args ...string) (string, error) {
+		if args[0] == "fetch" {
+			return "", errors.New("fetch failed")
+		}
+		return "refs/heads/main", nil
+	}
 	for _, remote := range []string{"https://git.example/other.git", configuredRemote} {
-		if got := buildGitPushRejectionOptions(remote, "main", "", 0); len(got) != 2 {
+		if got := classifyGitPushNonFastForward(run, remote, "", "main").Next; len(got) != 2 {
 			t.Errorf("%s offers %d ways out, want 2: %+v", remote, len(got), got)
 		}
 	}

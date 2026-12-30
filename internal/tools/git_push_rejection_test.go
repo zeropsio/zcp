@@ -103,6 +103,8 @@ func (s *stubSSHDivergence) ExecSSH(_ context.Context, _ string, command string)
 		return nil, nil
 	case strings.Contains(command, "'fetch'"):
 		return nil, s.fetchErr
+	case strings.Contains(command, "'rev-parse' '--symbolic-full-name'"):
+		return []byte("refs/heads/main"), nil
 	case strings.Contains(command, "'rev-parse' 'FETCH_HEAD'"):
 		return []byte(probedCommit), nil
 	case strings.Contains(command, "'main.."+probedCommit+"'"):

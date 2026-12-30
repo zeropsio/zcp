@@ -54,7 +54,7 @@ func gitPushRemoteStateWarning(s *gitPushRemoteStateWire) string {
 	if s == nil || !ops.RemoteRefState(s.State).NeedsPushDecision() {
 		return ""
 	}
-	opts := buildGitPushRejectionOptions(configuredRemote, s.Ref, s.remoteHead, 0)
+	opts := buildGitPushRejectionOptions(configuredRemote, s.Ref, strings.TrimPrefix(s.Ref, "refs/heads/"), s.remoteHead, 0)
 	names := make([]string, 0, len(opts))
 	for _, o := range opts {
 		names = append(names, fmt.Sprintf("%s (%s)", o.Name, o.Command))

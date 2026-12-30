@@ -39,7 +39,7 @@ type GitPushRejectionPayload struct {
 // GIT_PUSH_NON_FAST_FORWARD error — stated once so it can never drift
 // between the container and local paths. Names the actor explicitly: this
 // is a user decision, never zcp's to make.
-const gitPushRejectionMessage = "zcp will not choose for you and will never force-push or merge on your behalf. Read `next` for the named options (rebase / merge / replace-remote) and their exact commands; surface the choice to the user (replace-remote discards the remote's ahead commits and needs their explicit say-so), then run the one they pick."
+const gitPushRejectionMessage = "zcp will not choose for you and will never force-push or merge on your behalf. Show the user the available commands in `next`. Run only the command they choose. Replacing the remote discards its ahead commits and requires explicit approval."
 
 // buildGitPushRejectionOptions builds the named options a
 // GIT_PUSH_NON_FAST_FORWARD refusal offers, none of which zcp executes. A pair
@@ -48,22 +48,23 @@ const gitPushRejectionMessage = "zcp will not choose for you and will never forc
 // remoteHead is the commit whose history the person is told of: replacing
 // leases exactly it, so work pushed there since is never discarded. Unknown
 // (""), no replacement is offered: nothing says what it would discard.
-func buildGitPushRejectionOptions(remote, ref, remoteHead string, remoteAhead int) []GitPushRejectionOption {
+func buildGitPushRejectionOptions(remote, ref, localBranch, remoteHead string, remoteAhead int) []GitPushRejectionOption {
 	if remote != configuredRemote {
 		remote = ops.ShellQuote(remote)
 	}
 	pushed := strings.TrimPrefix(ref, "+")
 	source, branch := ops.GitPushEnds(ref)
+	switchBranch := "git switch --no-guess -- " + ops.ShellQuote(localBranch) + " && "
 	options := []GitPushRejectionOption{
 		{
 			Name:        "rebase",
 			Description: "Replay your local commits on top of the remote's history, then re-push. Rewrites your local commit SHAs.",
-			Command:     fmt.Sprintf("git pull --rebase %s %s", remote, branch),
+			Command:     switchBranch + fmt.Sprintf("git pull --rebase %s %s", remote, ops.ShellQuote(branch)),
 		},
 		{
 			Name:        "merge",
 			Description: "Merge the remote's commits into your local branch with a merge commit, then re-push.",
-			Command:     fmt.Sprintf("git pull --no-rebase %s %s", remote, branch),
+			Command:     switchBranch + fmt.Sprintf("git pull --no-rebase %s %s", remote, ops.ShellQuote(branch)),
 		},
 		{
 			Name: "replace-remote",
@@ -75,7 +76,10 @@ func buildGitPushRejectionOptions(remote, ref, remoteHead string, remoteAhead in
 		},
 	}
 	if remoteHead == "" {
-		return options[:2]
+		options = options[:2]
+	}
+	if localBranch == "" {
+		options = options[2:]
 	}
 	return options
 }
@@ -99,7 +103,14 @@ func classifyGitPushNonFastForward(run ops.GitRunner, remote, remoteURL, ref str
 		payload.Unrelated = probe.Unrelated
 		remoteHead = probe.RemoteHead
 	}
-	payload.Next = buildGitPushRejectionOptions(remote, ref, remoteHead, payload.RemoteAhead)
+	source, _ := ops.GitPushEnds(ref)
+	localBranch := ""
+	if full, err := run("rev-parse", "--symbolic-full-name", "--verify", "--end-of-options", source); err == nil {
+		if name, ok := strings.CutPrefix(strings.TrimSpace(full), "refs/heads/"); ok {
+			localBranch = name
+		}
+	}
+	payload.Next = buildGitPushRejectionOptions(remote, ref, localBranch, remoteHead, payload.RemoteAhead)
 	return payload
 }
 
