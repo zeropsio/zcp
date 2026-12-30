@@ -51,7 +51,7 @@ func (c *dyingZcp) die() {
 // witness: internal/tools/switch_on_kept.go | return svc.SubdomainAccess, false, nil → return !svc.SubdomainAccess, false, nil
 // witness: internal/tools/kept_finishers.go | keptSwitchOn: switchOnFinisher(d.Client, d.ProjectID, d.StateDir), → // none
 // witness: internal/tools/deploy_subdomain.go | kept.release() → kept.done()
-// witness: internal/tools/kept_call.go | if kept.again { → if false {
+// witness: internal/tools/kept_call.go | if k != nil && k.again { → if false {
 // witness: internal/tools/preview_pass.go | keptSwitchOn: switchOnFinisher(d.client, d.rt.ProjectID, d.stateDir)}}).TakeUp(ctx) → }}).TakeUp(ctx)
 func TestSwitchOnKept_MRCloseKept_TheNextZcpClosesWhatAPersonClosed(t *testing.T) {
 	// non-parallel: the HTTP readiness wait's bounds are the package's.

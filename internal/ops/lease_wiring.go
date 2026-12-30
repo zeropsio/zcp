@@ -908,7 +908,7 @@ func staleWhose(rec leaseRecord, container, pool string, records []leaseRecord, 
 func markStaleWiring(records []leaseRecord, views []LeaseView) {
 	lost := map[string]bool{}
 	for _, v := range views {
-		if v.State == LeaseStateLost {
+		if v.State == LeaseStateLost || v.State == LeaseStateReleased {
 			lost[v.Alias] = true
 		}
 	}

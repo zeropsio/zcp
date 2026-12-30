@@ -31,20 +31,19 @@ const unresettableNote = "the container could not be reset (the platform created
 // left to delete, and neither has one whose delete it refuses held-by-other
 // once a renew agrees the lease ended (heldByOtherAsked).
 func deleteUnresettable(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord, alias string) (LeaseView, error) {
-	err := rp.api.Delete(ctx, rec.ContainerID, rec.Lease)
-	if err == nil {
+	result, err := deleteHeld(ctx, d, rp, rec)
+	if err != nil {
+		return LeaseView{}, err
+	}
+	if result.lost != "" {
+		return dropGoneRecord(d.StateDir, rec, result.lost)
+	}
+	if result.refused == nil {
 		v, dropErr := dropLeaseRecord(d.StateDir, rec, LeaseStateReleased, unresettableNote)
 		v.containerDeleted = true
 		return v, dropErr
 	}
-	var se *platform.SwarmError
-	if errors.As(err, &se) && (se.Reason == platform.SwarmReasonUnknownLease || se.Reason == platform.SwarmReasonContainerNotFound) {
-		return dropLeaseRecord(d.StateDir, rec, LeaseStateLost, "the orchestrator no longer held this container for this lease, so there was nothing to release; the record is dropped")
-	}
-	if v, held := heldByOtherAsked(ctx, d, rp, rec, err); held && v.own.lost() {
-		return dropLeaseRecord(d.StateDir, rec, LeaseStateLost, lostDropNote(v.why))
-	}
-	failed := leaseOrchestratorError(ctx, d, rp, "delete "+alias, err)
+	failed := leaseOrchestratorError(ctx, d, rp, "delete "+alias, result.refused)
 	var pe *platform.PlatformError
 	if !errors.As(failed, &pe) {
 		return LeaseView{}, fmt.Errorf("lease %s could not be reset, and deleting it failed: %w", alias, failed)

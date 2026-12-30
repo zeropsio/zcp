@@ -291,3 +291,147 @@ func TestLeaseRelease_LPEndedFirst_ACutDropIsRemembered(t *testing.T) {
 		}
 	}
 }
+
+// witness: internal/ops/lease.go | !remembered && state == LeaseStateLost && current.ReturningAt != "" → !remembered && state == LeaseStateReleased && current.ReturningAt != ""
+func TestLeaseRelease_LPReturnCut_TheNextHolderDoesNotTurnAReturnIntoALoss(t *testing.T) {
+	t.Parallel()
+	for _, road := range []string{"reset", "warm removal", "no snapshot", "group", "local reuse"} {
+		t.Run(road, func(t *testing.T) {
+			orch := newWarmOrch(4)
+			wf := newWarmFixture(t, orch)
+			wf.hold(t, 3, road != "warm removal")
+			switch road {
+			case "reset":
+				wf.deps.Warm = nil
+			case "no snapshot":
+				orch.find("c-3").snapshots = 0
+			}
+			dir := endedLeaseDir(wf.stateDir)
+			if err := os.WriteFile(dir, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if road == "group" {
+				views, err := LeaseReleaseGroup(t.Context(), wf.deps, testRepo, "b3", true)
+				if err == nil && (len(views) != 1 || views[0].Error == "") {
+					t.Fatal("the group did not report the failed end write")
+				}
+			} else if _, err := LeaseRelease(t.Context(), wf.deps, "devpool-3", true); err == nil {
+				t.Fatal("the release did not report the failed end write")
+			}
+			if err := os.Remove(dir); err != nil {
+				t.Fatal(err)
+			}
+			box := orch.find("c-3")
+			if box.lease != "" {
+				t.Fatal("the return never reached the pool")
+			}
+			if road == "local reuse" {
+				next := wf.acquire(t, "other")
+				if next.Alias != "devpool-3" {
+					t.Fatal("the pool did not reuse the slot")
+				}
+				if _, err := LeaseRelease(t.Context(), wf.deps, next.Alias, true); err == nil {
+					t.Fatal("a late release took the next holding")
+				}
+				ends := readEndedLeases(wf.stateDir)
+				if len(ends) != 1 || ends[0].State != LeaseStateReleased || ends[0].Branch != "b3" {
+					t.Fatal("the new acquisition lost the earlier return")
+				}
+				return
+			}
+			box.lease, box.c.LockState, box.c.Status = "next", leaseLockReserved, platform.SwarmContainerActive
+			views, err := LeaseList(t.Context(), wf.deps, testPoolHost)
+			if err != nil || len(views) == 0 || views[0].State != LeaseStateReleased {
+				t.Fatalf("status after the cut = %v, %v, want released", views, err)
+			}
+			for range 2 {
+				v, err := LeaseRelease(t.Context(), wf.deps, "devpool-3", false)
+				if err != nil || v.State != LeaseStateReleased || !strings.Contains(v.Note, "released already") {
+					t.Fatalf("after the cut = %s (%s), %v, want released", v.State, v.Note, err)
+				}
+			}
+			ends := readEndedLeases(wf.stateDir)
+			if len(ends) != 1 || ends[0].State != LeaseStateReleased || box.lease != "next" {
+				t.Fatal("want one release and the next holder untouched")
+			}
+		})
+	}
+}
+
+// witness: internal/ops/lease_return.go | setLeaseReturn(d.StateDir, rec, ""); clearErr → setLeaseReturn(d.StateDir, rec, at); clearErr
+func TestLeaseRelease_LPReturnRefused_WorkContinuesAndALaterLossIsLost(t *testing.T) {
+	t.Parallel()
+	for _, answer := range []string{"refused", "still ours", "unanswered", "retry", "gone", "replaced"} {
+		t.Run(answer, func(t *testing.T) {
+			of := newOwnFixture(t)
+			of.acquire(t, groupHQPool)
+			rec, err := loadLeaseRecord(of.stateDir, ownHQAlias)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if answer == "replaced" {
+				next := rec
+				next.AcquiredAt = "2099-01-01T00:00:00Z"
+				if err := writeLeaseRecord(of.stateDir, next); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := releaseLease(t.Context(), of.deps, rec, rec.alias(), true); err == nil || len(of.hq.releaseLog()) != 0 {
+					t.Fatal("a stale acquisition reset the next copy")
+				}
+				return
+			}
+			of.hq.releaseErr = errors.New("connection closed")
+			of.routeHQ(hookOrch{poolOrch: of.hq, before: func(call string) {
+				if call != "release" {
+					return
+				}
+				if answer == "still ours" && leaseKeyLocksHeld {
+					if v := hqView(t, of.deps); !v.Unverified {
+						t.Error("a concurrent read resumed a copy during its reset")
+					}
+				}
+				switch answer {
+				case "refused":
+					of.hq.releaseErr = &platform.SwarmError{Status: 409, Reason: "container-busy"}
+				case "unanswered", "retry":
+					of.hq.renewErr = errors.New("no answer")
+				case "gone":
+					of.hq.takeOver(ownHQContainer)
+				}
+			}})
+			v, err := LeaseRelease(t.Context(), of.deps, ownHQAlias, true)
+			if answer == "gone" {
+				if err != nil || v.State != LeaseStateReleased {
+					t.Fatalf("return after a lost reply = %s, %v", v.State, err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("the return was reported complete")
+			}
+			if answer == "unanswered" || answer == "retry" {
+				pending, err := loadLeaseRecord(of.stateDir, ownHQAlias)
+				if err != nil || pending.ReturningAt == "" {
+					t.Fatal("an unanswered renew lost the intention")
+				}
+				of.hq.renewErr = nil
+				if answer == "retry" {
+					of.routeHQ(of.hq)
+					of.hq.releaseErr = nil
+					if v, err := LeaseRelease(t.Context(), of.deps, ownHQAlias, true); err != nil || v.State != LeaseStateReleased {
+						t.Fatalf("retry = %s, %v", v.State, err)
+					}
+					return
+				}
+				if v := hqView(t, of.deps); v.Unverified || (v.State != LeaseStateHeld && v.State != LeaseStateUnmounted) {
+					t.Fatalf("continued work = %s, want verified ownership", v.State)
+				}
+			}
+			of.hq.takeOver(ownHQContainer)
+			v, err = LeaseRelease(t.Context(), of.deps, ownHQAlias, false)
+			if err != nil || v.State != LeaseStateLost {
+				t.Fatalf("independent loss = %s, %v, want lost", v.State, err)
+			}
+		})
+	}
+}

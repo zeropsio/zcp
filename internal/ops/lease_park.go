@@ -542,7 +542,7 @@ func reparkDropped(ctx context.Context, d LeaseDeps, rec leaseRecord, why string
 // it could not start and handed back to the pool
 // reset: a reset leaves a stopped container stopped.
 func releasedParkedNote(parked bool, guard leaseGuardResult, v LeaseView) string {
-	if !parked || guard.woken || !releasedReset(v) {
+	if !parked || guard.woken || !v.resetConfirmed {
 		return ""
 	}
 	return "it was parked: a reset leaves a stopped container stopped, and the pool's next acquire starts it"

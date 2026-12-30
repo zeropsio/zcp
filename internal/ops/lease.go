@@ -50,6 +50,7 @@ var _ SwarmAPI = (*platform.SwarmClient)(nil)
 
 // LeaseDeps are what the lease operations need.
 type LeaseDeps struct {
+	heldKey     string
 	saves       *CopySaves
 	mateAcquire bool
 	// draftAcquire: the acquire is zcp's own, for a Draft (DP-44), refused
@@ -393,6 +394,7 @@ type LeaseView struct {
 	// outdated; keptWarm:
 	// a release reset it and it stays in the pool as a warm one (DP-27).
 	containerRemoved bool
+	resetConfirmed   bool
 	keptWarm         bool
 	// fullPoolMax is the pool's maximum when a release removed the container
 	// rather than keep it warm because the pool held that maximum and serves
@@ -918,7 +920,14 @@ func unlistedLosses(ctx context.Context, d LeaseDeps, rp *resolvedPool, records 
 // leaseLockReserved is the orchestrator's lockState of a held container.
 const leaseLockReserved = "reserved"
 
+const recoveredRelease = "the lease is released already"
+
 func lostView(r leaseRecord, why string) LeaseView {
+	if r.ReturningAt != "" {
+		v := r.view(LeaseStateReleased)
+		v.Note = recoveredRelease + ". " + r.releaseCall() + " drops the record"
+		return v
+	}
 	v := r.view(LeaseStateLost)
 	v.AcquiredAt = r.AcquiredAt
 	v.Note = why + "; zcp does not re-lease it. " + r.releaseCall() + " drops the record"
@@ -1057,8 +1066,9 @@ type leaseRecord struct {
 	// Base is the main commit the branch was cut from when it was new to
 	// origin, so a lease joining its group later is cut from it too (DP-17);
 	// "" when the branch was tracked from origin, or in an older record.
-	Base       string `json:"base,omitempty"`
-	AcquiredAt string `json:"acquiredAt"`
+	Base        string `json:"base,omitempty"`
+	AcquiredAt  string `json:"acquiredAt"`
+	ReturningAt string `json:"returningAt,omitempty"`
 	// StableNumber is the container's ZEROPS_StableNumber as its checkout
 	// read it in the container: the lease's preview port is previewPortBase +
 	// it, so a sibling's preview URL is built from it (DP-31).
@@ -1140,6 +1150,15 @@ func writeLeaseRecord(stateDir string, rec leaseRecord) error {
 	if found && current.HolderID != "" {
 		return mateHeldRefusal(rec.alias())
 	}
+	// A new reservation of the slot confirms that its previous holding ended.
+	// Remember it before replacing the only record of an interrupted return.
+	if found && current.ReturningAt != "" && current.AcquiredAt != rec.AcquiredAt {
+		if _, remembered := endedOnce(stateDir, current); !remembered {
+			if err := keepEndedLease(stateDir, current, LeaseStateReleased); err != nil {
+				return fmt.Errorf("remember the return of %s: %w", rec.alias(), err)
+			}
+		}
+	}
 	return writeLeaseRecordLocked(stateDir, rec)
 }
 
@@ -1161,6 +1180,7 @@ func rewriteLeaseRecord(stateDir string, rec leaseRecord) (kept string, err erro
 	if !found {
 		return rec.alias() + "'s record is gone — a release elsewhere dropped it — so zcp did not write it again", nil
 	}
+	rec.ReturningAt = current.ReturningAt
 	rec.Task = current.Task
 	rec.HQ = current.HQ
 	rec.Calls = current.Calls
@@ -1373,6 +1393,7 @@ func LeaseReleaseByID(ctx context.Context, d LeaseDeps, id string, confirm func(
 	if !found || !confirm(rec.targetInfo()) {
 		return LeaseChange{}, nil
 	}
+	d.heldKey = rec.keyPath(d.StateDir)
 	change, work, err := releaseSingleLease(ctx, d, rec, LeaseDiscard{}, true)
 	if len(work) > 0 {
 		err = &LeaseUnsavedError{Cause: err, Leases: work}
@@ -1477,6 +1498,7 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, disca
 	case verdict.own == leaseUnverified:
 		return LeaseChange{}, nil, unverifiedLeaseRefusal(alias, "released", verdict)
 	}
+	rec.ReturningAt = ""
 	var guard leaseGuardResult
 	var restoreNote string
 	if d.SSH != nil {
@@ -1688,65 +1710,35 @@ func dropGoneRecord(stateDir string, rec leaseRecord, why string) (LeaseView, er
 	return dropLeaseRecord(stateDir, rec, LeaseStateLost, why+", so there was nothing to release; the record is dropped")
 }
 
-// releaseOnOrchestrator releases the container with the orchestrator — with
-// a reset, or deleting it when it cannot be reset (DP-15) — and drops the
-// record; a lease the orchestrator no longer knows, or a pool deleted since,
-// is dropped as lost.
+// Renew immediately before the reset. The orchestrator accepts any lease
+// on a free container, even one another holder is about to acquire.
 func releaseOnOrchestrator(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord, alias string, reset bool) (LeaseView, error) {
-	result, err := releaseReservedPlace(ctx, d, rp, rec, alias, reset)
-	if err != nil {
-		return LeaseView{}, fmt.Errorf("release reserved container: %w", err)
-	}
-	if result.needsDelete {
-		return deleteUnresettable(ctx, d, rp, rec, alias)
-	}
-	return dropLeaseRecord(d.StateDir, rec, result.state, result.note)
-}
-
-type reservedPlaceRelease struct {
-	state       string
-	note        string
-	needsDelete bool
-}
-
-// releaseReservedPlace is the orchestrator hand-back of a working lease. The caller updates its own record on success.
-func releaseReservedPlace(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord, alias string, reset bool) (reservedPlaceRelease, error) {
-	// Asked right before the release: the orchestrator checks no lease on a
-	// free container, so a release of one this lease no longer holds would
-	// reset it under whoever acquires it next (DP-2).
 	switch v := renewOwnership(ctx, d, rp, rec); {
 	case v.own.lost():
-		return reservedPlaceRelease{state: LeaseStateLost, note: lostDropNote(v.why)}, nil
+		return dropGoneRecord(d.StateDir, rec, v.why)
 	case v.own == leaseUnverified:
-		return reservedPlaceRelease{}, unverifiedLeaseRefusal(alias, "released", v)
+		return LeaseView{}, unverifiedLeaseRefusal(alias, "released", v)
 	}
-	if _, err := rp.api.Release(ctx, rec.ContainerID, rec.Lease, reset); err != nil {
+	result, err := returnHeld(ctx, d, rp, rec, func() error {
+		_, err := rp.api.Release(ctx, rec.ContainerID, rec.Lease, reset)
+		return err
+	})
+	if err != nil {
+		return LeaseView{}, err
+	}
+	if result.lost != "" {
+		return dropGoneRecord(d.StateDir, rec, result.lost)
+	}
+	if result.refused != nil {
 		var se *platform.SwarmError
-		if reset && errors.As(err, &se) && se.Reason == platform.SwarmReasonNoPrimarySnapshot {
-			// Never released unreset: the next holder would get its files (DP-15).
-			return reservedPlaceRelease{needsDelete: true}, nil
+		if reset && errors.As(result.refused, &se) && se.Reason == platform.SwarmReasonNoPrimarySnapshot {
+			return deleteUnresettable(ctx, d, rp, rec, alias)
 		}
-		if errors.As(err, &se) && (se.Reason == platform.SwarmReasonUnknownLease || se.Reason == platform.SwarmReasonContainerNotFound) {
-			return reservedPlaceRelease{state: LeaseStateLost, note: "the orchestrator no longer held this container for this lease, so there was nothing to release; the record is dropped"}, nil
-		}
-		// Final only once a renew agrees, as for a stop, a start and a delete:
-		// the record holds the only copy of the lease.
-		switch v, held := heldByOtherAsked(ctx, d, rp, rec, err); {
-		case held && v.own.lost():
-			return reservedPlaceRelease{state: LeaseStateLost, note: lostDropNote(v.why)}, nil
-		case held && v.own == leaseUnverified:
-			return reservedPlaceRelease{}, heldByOtherUnverifiedRefusal(alias, "released", v)
-		}
-		// An orchestrator that could not be reached may be one of a pool
-		// deleted since the search was read.
-		if !errors.As(err, &se) {
-			if why := leasePoolGoneWhy(ctx, d, rec); why != "" {
-				return reservedPlaceRelease{state: LeaseStateLost, note: why + ", so there was nothing to release; the record is dropped"}, nil
-			}
-		}
-		return reservedPlaceRelease{}, leaseOrchestratorError(ctx, d, rp, "release "+alias, err)
+		return LeaseView{}, leaseOrchestratorError(ctx, d, rp, "release "+alias, result.refused)
 	}
-	return reservedPlaceRelease{state: LeaseStateReleased}, nil
+	view, err := dropLeaseRecord(d.StateDir, rec, LeaseStateReleased, "")
+	view.resetConfirmed = reset && view.recordKept == ""
+	return view, err
 }
 
 // dropLeaseRecord removes rec's record and returns its view in the given
@@ -1769,7 +1761,11 @@ func dropLeaseRecord(stateDir string, rec leaseRecord, state, note string) (Leas
 	}
 	defer unlock()
 	ended, remembered := endedOnce(stateDir, rec)
-	if kept := keptRecordNote(stateDir, rec); kept != "" {
+	current, _, kept := leaseRecordToKeep(stateDir, rec)
+	if kept != "" {
+		if remembered {
+			v, note = rec.view(ended.State), ended.words()
+		}
 		// A late release of rec spares the alias's next lease only if rec's
 		// end is remembered.
 		if next, held, err := readLeaseRecord(stateDir, rec.alias()); err == nil && held && next.AcquiredAt != rec.AcquiredAt && !remembered {
@@ -1779,6 +1775,10 @@ func dropLeaseRecord(stateDir string, rec leaseRecord, state, note string) (Leas
 		}
 		v.Note, v.recordKept = joinNotes(strings.TrimSuffix(note, recordDroppedTail), kept), kept
 		return v, nil
+	}
+	if !remembered && state == LeaseStateLost && current.ReturningAt != "" {
+		state, note = LeaseStateReleased, recoveredRelease
+		v = rec.view(state)
 	}
 	// Written first: a kill in between leaves a lease that can be released
 	// again, never an alias whose earlier lease nobody remembers.
@@ -1853,7 +1853,7 @@ func leaseRecordToKeep(stateDir string, rec leaseRecord) (leaseRecord, bool, str
 	switch {
 	case err != nil:
 		return leaseRecord{}, false, fmt.Sprintf("%s's record could not be read (%v), so zcp kept it rather than drop a record it cannot tell is this lease's: remove .zcp/state/leases/%s.json if no lease of yours should be recorded there", alias, err, alias)
-	case cur.Lease != rec.Lease || cur.ContainerID != rec.ContainerID || cur.HolderID != rec.HolderID:
+	case cur.alias() != alias || cur.AcquiredAt != rec.AcquiredAt || cur.Lease != rec.Lease || cur.ContainerID != rec.ContainerID || cur.HolderID != rec.HolderID:
 		return leaseRecord{}, false, alias + " now names another lease — a zcp sharing this state directory took the pool's container again under it — so zcp left that lease's record, ssh alias and mount alone"
 	}
 	return cur, true, ""

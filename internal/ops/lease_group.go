@@ -1182,6 +1182,7 @@ func reuseHeldLease(ctx context.Context, d LeaseDeps, m *groupMember, repoURL, b
 	for _, r := range m.records {
 		own[r.alias()] = r
 	}
+	d.heldKey = m.records[0].keyPath(d.StateDir)
 	views, err := listPoolLeases(ctx, d, listingResolver(d), pool, m.records, true)
 	if err != nil {
 		return LeaseView{}, false, nil, err
@@ -1989,6 +1990,8 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 	runMembers(members, func(m *releaseMember) {
 		if m.verdict = readLeaseOwnership(ctx, d, m.rec); m.verdict.own.lost() {
 			m.lost = m.verdict.why
+		} else if m.verdict.own == leaseOurs {
+			m.rec.ReturningAt = ""
 		}
 	})
 	if kept, ok := keptWhileParked(d, members, settledHead); ok && !pressed {

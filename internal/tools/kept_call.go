@@ -193,6 +193,14 @@ func keptAlone(ctx context.Context) context.Context {
 	})
 }
 
+func (k *keptCall) finish() {
+	if k != nil && k.again {
+		k.release()
+		return
+	}
+	k.done()
+}
+
 // done drops the record: the call's last steps are over.
 func (k *keptCall) done() {
 	if k == nil {
@@ -296,13 +304,7 @@ func (h *HandedCalls) takeUp(ctx context.Context, path string) {
 	}
 	h.run(func() {
 		defer close(handed.done)
-		defer func() {
-			if kept.again {
-				kept.release()
-				return
-			}
-			kept.done()
-		}()
+		defer kept.finish()
 		// The wait that took the call up is on its processes, and starts none.
 		handed.answer = finish(ops.WithHandBack(context.WithoutCancel(ctx), func([]ops.StartedProcess) {}), kept)
 		fmt.Fprintf(os.Stderr, "zcp: the %s call of %s is over, failed: %t; its processes: %s\n", record.Tool,

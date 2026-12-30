@@ -372,12 +372,6 @@ func (d LeaseDeps) readPoolWarm(ctx context.Context, rp *resolvedPool, mineID st
 	return read, nil
 }
 
-// releasedReset: the release handed the container back reset, so it stays in
-// the pool (not lost, not deleted, not removed).
-func releasedReset(v LeaseView) bool {
-	return v.State == LeaseStateReleased && !v.containerDeleted && !v.containerRemoved
-}
-
 // keepOrRemove is a reset release under the warm policy, once the guard passed
 // (or force) and the pool holds the lease's record: under the pool's warm lock
 // it reads the pool, keeps the container with the reset release (reset) when
@@ -455,7 +449,7 @@ func keptWithReset(reset func() (LeaseView, error), why string) (LeaseView, erro
 	if err != nil {
 		return LeaseView{}, err
 	}
-	if releasedReset(view) {
+	if view.resetConfirmed {
 		view.keptWarm = true
 		view.Note = joinNotes(view.Note, "kept in the pool with a reset, since "+why+"; a later release removes a container beyond the pool's warm one")
 	}
@@ -502,7 +496,7 @@ func (w *LeaseWarm) decideRelease(ctx context.Context, d LeaseDeps, rp *resolved
 		if err != nil {
 			return LeaseView{}, false, err
 		}
-		kept := releasedReset(view) && keepableWarm(mine)
+		kept := view.resetConfirmed && keepableWarm(mine)
 		if kept {
 			view.keptWarm = true
 			view.Note = joinNotes(view.Note, keptWarmNote)
@@ -515,7 +509,7 @@ func (w *LeaseWarm) decideRelease(ctx context.Context, d LeaseDeps, rp *resolved
 			if err != nil {
 				return LeaseView{}, false, err
 			}
-			if !releasedReset(view) {
+			if !view.resetConfirmed {
 				return view, false, nil
 			}
 			view.keptWarm = true
@@ -528,8 +522,15 @@ func (w *LeaseWarm) decideRelease(ctx context.Context, d LeaseDeps, rp *resolved
 	default:
 		why = removeWhy(mine, w.Target)
 	}
-	waited, tries, err := w.removeWithLease(ctx, rp, rec)
-	if err == nil {
+	waited, tries, result, err := w.removeWithLease(ctx, d, rp, rec)
+	if err != nil {
+		return LeaseView{}, false, err
+	}
+	if result.lost != "" {
+		view, err := dropGoneRecord(d.StateDir, rec, result.lost)
+		return view, false, err
+	}
+	if result.refused == nil {
 		note := "the container was removed with this lease rather than reset: " + why
 		if tries > 0 {
 			note += fmt.Sprintf("; the orchestrator first refused the removal while it was still removing another of the pool's containers, so zcp waited %s (%s) and removed it then",
@@ -539,24 +540,16 @@ func (w *LeaseWarm) decideRelease(ctx context.Context, d LeaseDeps, rp *resolved
 		view.containerRemoved, view.fullPoolMax = true, fullMax
 		return view, false, dropErr
 	}
-	var se *platform.SwarmError
-	if errors.As(err, &se) && (se.Reason == platform.SwarmReasonUnknownLease || se.Reason == platform.SwarmReasonContainerNotFound) {
-		view, dropErr := dropLeaseRecord(d.StateDir, rec, LeaseStateLost, "the orchestrator no longer held this container for this lease, so there was nothing to release; the record is dropped")
-		return view, false, dropErr
-	}
-	if v, held := heldByOtherAsked(ctx, d, rp, rec, err); held && v.own.lost() {
-		view, dropErr := dropLeaseRecord(d.StateDir, rec, LeaseStateLost, lostDropNote(v.why))
-		return view, false, dropErr
-	}
 	view, rerr := reset()
 	if rerr != nil {
 		return LeaseView{}, false, rerr
 	}
-	if !releasedReset(view) {
+	if !view.resetConfirmed {
 		return view, false, nil
 	}
-	refusal := err.Error()
-	if se != nil && se.Said() != "" {
+	refusal := result.refused.Error()
+	var se *platform.SwarmError
+	if errors.As(result.refused, &se) && se.Said() != "" {
 		refusal = se.Said()
 	}
 	refused := fmt.Sprintf("%s, but the orchestrator refused to remove it (%s)", why, refusal)
@@ -574,20 +567,20 @@ func (w *LeaseWarm) decideRelease(ctx context.Context, d LeaseDeps, rp *resolved
 // containers is still running (RemovalInProgress) is tried again every
 // RemovalRetry, at most leaseRemovalTries more times, while ctx lasts: tries
 // is how many more times it was tried and waited the pauses before them, both
-// 0 when the first answer was another. err is the last answer.
-func (w *LeaseWarm) removeWithLease(ctx context.Context, rp *resolvedPool, rec leaseRecord) (waited time.Duration, tries int, err error) {
+// 0 when the first answer was another. result is the last answer.
+func (w *LeaseWarm) removeWithLease(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord) (waited time.Duration, tries int, result leaseReturn, err error) {
 	every := cmp.Or(w.RemovalRetry, leaseRemovalRetry)
 	for {
-		err = rp.api.Delete(ctx, rec.ContainerID, rec.Lease)
+		result, err = deleteHeld(ctx, d, rp, rec)
 		var se *platform.SwarmError
-		if err == nil || !errors.As(err, &se) || !se.RemovalInProgress() || tries >= leaseRemovalTries {
-			return waited, tries, err
+		if err != nil || !errors.As(result.refused, &se) || !se.RemovalInProgress() || tries >= leaseRemovalTries {
+			return waited, tries, result, err
 		}
 		timer := time.NewTimer(every)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return waited, tries, err
+			return waited, tries, result, err
 		case <-timer.C:
 		}
 		waited += every

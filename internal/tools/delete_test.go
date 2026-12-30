@@ -84,7 +84,7 @@ func TestDeleteTool_CleansUpServiceMeta(t *testing.T) {
 		t.Fatal("expected service meta to exist before delete")
 	}
 
-	mock := platform.NewMock().
+	mock := platform.NewMock().WithDeleteRemovesService(true).
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "api"}}).
 		WithProcess(&platform.Process{ID: "proc-delete-svc-1", ActionName: "delete", Status: "FINISHED"})
 
@@ -396,7 +396,7 @@ func TestDeleteTool_NPStageGone_DeletingAStageOfSeveralNamesNoRecipeCall(t *test
 				t.Fatalf("WriteServiceMeta: %v", err)
 			}
 			stage := platform.ServiceStack{ID: "svc-1", Name: tt.delete, SubdomainAccess: tt.on, Ports: []platform.Port{{Port: 3000, HTTPSupport: true}}}
-			mock := platform.NewMock().
+			mock := platform.NewMock().WithDeleteRemovesService(true).
 				WithServices([]platform.ServiceStack{stage}).
 				WithService(&stage).
 				WithError("ListPublicHTTPRoutings", tt.unread).
@@ -464,7 +464,7 @@ func TestRemovingAPartDeletesItsPreviewOnlyAfterExplicitConsent(t *testing.T) {
 			}); err != nil {
 				t.Fatalf("WriteServiceMeta: %v", err)
 			}
-			mock := platform.NewMock().
+			mock := platform.NewMock().WithDeleteRemovesService(true).
 				WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "webstage"}, {ID: "svc-2", Name: "apistage"}}).
 				WithProcess(&platform.Process{ID: "proc-delete-svc-1", ActionName: "delete", Status: "FINISHED"})
 			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -513,7 +513,7 @@ func TestDeleteTool_RemovesTheServicesHQState(t *testing.T) {
 	writeHQPairState(stateDir, "appdev", hqPairState{Attempts: 1, LastAttemptAt: "2026-10-14T12:00:00Z", LastOutcome: "wired"})
 	writeHQPairState(stateDir, "webdev", hqPairState{Attempts: 1, LastAttemptAt: "2026-10-14T12:00:00Z", LastOutcome: "wired"})
 
-	mock := platform.NewMock().
+	mock := platform.NewMock().WithDeleteRemovesService(true).
 		WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "appdev"}}).
 		WithProcess(&platform.Process{ID: "proc-delete-svc-1", ActionName: "delete", Status: "FINISHED"})
 	srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -624,5 +624,84 @@ func TestDeleteTool_LRDeleteWork_ConsentAloneCannotDiscardWork(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// witness: internal/tools/delete.go | if warning != "" { → if warning != "" && !again {
+func TestDeleteTool_PFDeleteID_OnlyAConfirmedDeletionForgetsTheService(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, id      string
+		listed        []platform.ServiceStack
+		unread, again bool
+	}{
+		{"failed", "old", nil, false, false},
+		{"replacement", "old", []platform.ServiceStack{{Name: "api", ID: "new"}}, false, false},
+		{"still listed", "old", []platform.ServiceStack{{Name: "api", ID: "old"}}, false, true},
+		{"no service ID", "", nil, false, true},
+		{"unread ID", "old", []platform.ServiceStack{{Name: "api"}}, false, true},
+		{"unread list", "old", nil, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{Hostname: "api", Mode: topology.PlanModeSimple, BootstrappedAt: "2026-01-01", ServesHTTPByHost: map[string]bool{"api": true}}); err != nil {
+				t.Fatal(err)
+			}
+			writeHQPairState(dir, "api", hqPairState{Attempts: 1})
+			proc := &platform.Process{ID: "delete", Status: platform.ProcessStatusFinished}
+			if tc.name == "failed" {
+				proc.Status = platform.ProcessStatusFailed
+			}
+			client := platform.NewMock().WithServices(tc.listed).WithProcess(proc)
+			if tc.unread {
+				client.WithError("ListServicesDirect", errors.New("unavailable"))
+			}
+			steps := deleteSteps{Hostname: "api", ServiceID: tc.id, Process: proc}
+			kept := keepSteps(dir, "project", keptDelete, steps, proc.ID)
+			if kept == nil {
+				t.Fatal("delete was not kept")
+			}
+			result := finishDelete(t.Context(), client, "project", dir, steps, kept, nil)
+			kept.finish()
+			meta, err := workflow.FindServiceMeta(dir, "api")
+			if err != nil || meta == nil || meta.ServesHTTPFor("api") == nil {
+				t.Fatalf("%s lost its service record or HTTP value", tc.name)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "hq", "api.json")); err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "failed" {
+				if !result.IsError {
+					t.Fatal("a failed delete answered success")
+				}
+				return
+			}
+			if !strings.Contains(getTextContent(t, result), "kept") || kept.again != tc.again {
+				t.Fatalf("resume = %v, answer %s", kept.again, getTextContent(t, result))
+			}
+			if !tc.again {
+				return
+			}
+			calls := &HandedCalls{StateDir: dir, ProjectID: "project", Go: func(f func()) { f() }, Finishers: KeptCallFinishers(KeptCallDeps{Client: client, ProjectID: "project", StateDir: dir})}
+			calls.TakeUp(t.Context())
+			if left := keptRecords(t, dir); len(left) != 1 {
+				t.Fatal("resumption dropped an unconfirmed delete")
+			}
+			if _, err := os.Stat(filepath.Join(dir, "hq", "api.json")); err != nil {
+				t.Fatal(err)
+			}
+			client.WithError("ListServicesDirect", nil).WithServices([]platform.ServiceStack{{Name: "api", ID: "new"}})
+			if tc.id == "" {
+				proc.ServiceStacks = []platform.ServiceStackRef{{Name: "api", ID: "old"}}
+				client.WithProcess(proc)
+			}
+			calls.TakeUp(t.Context())
+			if left := keptRecords(t, dir); len(left) != 0 {
+				t.Fatal("resumption kept checking a replacement")
+			}
+			if _, err := os.Stat(filepath.Join(dir, "hq", "api.json")); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

@@ -107,7 +107,16 @@ func (d LeaseDeps) readTimeout() time.Duration { return cmp.Or(d.ReadTimeout, le
 func (d LeaseDeps) renewLease(ctx context.Context, rp *resolvedPool, rec leaseRecord) (platform.SwarmContainer, error) {
 	ctx, cancel := context.WithTimeout(ctx, d.readTimeout())
 	defer cancel()
-	return rp.api.Renew(ctx, rec.ContainerID, rec.Lease)
+	c, err := rp.api.Renew(ctx, rec.ContainerID, rec.Lease)
+	if rec.ReturningAt == "" || err != nil {
+		return c, err
+	}
+	if own, _ := renewedOwnership(c, nil, reservedUnread); own == leaseOurs {
+		if err := d.resumeHolding(rec); err != nil {
+			return platform.SwarmContainer{}, err
+		}
+	}
+	return c, nil
 }
 
 // recreatedWhy is why a lease taken on a pool since re-created is lost: the
@@ -176,13 +185,19 @@ func renewedOwnership(c platform.SwarmContainer, err error, other reservedNow) (
 // is unverified, carrying the error to refuse with.
 func readLeaseOwnership(ctx context.Context, d LeaseDeps, rec leaseRecord) leaseVerdict {
 	rp, gone, err := recordPool(ctx, d, rec)
+	var v leaseVerdict
 	switch {
 	case gone != "":
-		return leaseVerdict{own: leaseGone, why: gone}
+		v = leaseVerdict{own: leaseGone, why: gone}
 	case err != nil:
 		return leaseVerdict{own: leaseUnverified, why: unverifiedLead + ": " + errorNote(err), err: err}
+	default:
+		v = renewOwnership(ctx, d, rp, rec)
 	}
-	return renewOwnership(ctx, d, rp, rec)
+	if v.own.lost() && rec.ReturningAt != "" {
+		v.why = recoveredRelease
+	}
+	return v
 }
 
 // recordPool resolves the pool rec names: through the service search, and —
@@ -389,6 +404,9 @@ func unverifiedRefusal(msg string, v leaseVerdict) error {
 // lostLeaseNote is what a member of a sync or a rewire zcp no longer holds
 // says, with the release that drops its record.
 func lostLeaseNote(r leaseRecord, why, what string) string {
+	if r.ReturningAt != "" {
+		return fmt.Sprintf("%s is released already, so zcp %s. %s drops its record", r.alias(), what, r.releaseCall())
+	}
 	return fmt.Sprintf("%s's lease is lost (%s), so zcp %s; %s drops its record", r.alias(), why, what, r.releaseCall())
 }
 

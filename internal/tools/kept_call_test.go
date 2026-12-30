@@ -96,7 +96,7 @@ func TestKeptCall_PFKept_TheNextZcpDoesTheLastStepsAndTheWaitBringsTheResult(t *
 	})
 }
 
-// witness: internal/tools/delete.go | (!takenUp || !nameTakenAgain( → (!takenUp || nameTakenAgain(
+// witness: internal/tools/delete.go | svc.ID != "" && svc.ID != id → svc.ID != "" && svc.ID == id
 func TestKeptCall_PFKeptName_ADeleteForgetsNoOtherServiceOfThatName(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
