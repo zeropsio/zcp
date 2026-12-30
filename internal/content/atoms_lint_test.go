@@ -807,6 +807,30 @@ func TestAtomAuthoringLint_ALContract_MateTextKeepsTheChangeContract(t *testing.
 	}
 }
 
+// witness: internal/content/atoms_lint.go | reset\s+--hard → reset\s+--soft
+func TestAtomAuthoringLint_ALReset_RejectsHardResets(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, line string
+		want       bool
+	}{
+		{"replace local history", "git checkout main && git reset --hard origin/main", true},
+		{"discard edits", "git reset --hard", true},
+		{"fast forward", "git merge --ff-only --no-overwrite-ignore origin/main", false},
+		{"unstage", "git reset -- file", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			found := lintChangePresses("atoms/x.md", tc.line+"\n", 1)
+			got := slices.ContainsFunc(found, func(v AtomLintViolation) bool { return v.Category == "command-hard-reset" })
+			if got != tc.want {
+				t.Errorf("%s: hard reset violation = %v, want %v", tc.line, got, tc.want)
+			}
+		})
+	}
+}
+
 // witness: internal/content/atoms_lint.go | gh secret set|\bZEROPS_TOKEN → gh secret put|\bZEROPS_TOKEN
 // witness: internal/content/atoms_lint.go | -[a-zA-Z]*E → -[a-zA-Z]*Q
 // witness: internal/content/atoms_lint.go | (?:rg|grep) → (?:rgx|grepx)

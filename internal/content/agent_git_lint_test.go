@@ -348,10 +348,11 @@ var agentGitOutsideAMate = []struct {
 	{
 		file: "atoms/develop-git-push-start-from-remote.md",
 		plain: []string{
-			"ssh <push-source-host> \"cd /var/www && git fetch origin && git checkout <default-branch> && git reset --hard origin/<default-branch>\"",
-			"Read the default branch from the remote rather than assuming `main` — `git remote show origin` names it, and a repo created before that convention may still be on `master`. Uncommitted changes in the working copy are the one thing this destroys, so look before resetting (`git status --short`).",
+			"`git remote show origin`",
+			"`git status --short --branch --ignored`",
+			`ssh <push-source-host> "cd /var/www && git fetch origin && git checkout --no-overwrite-ignore '<default-branch>' -- && git merge-base --is-ancestor HEAD 'origin/<default-branch>' && git merge --ff-only --no-overwrite-ignore 'origin/<default-branch>'"`,
 		},
-		mate: []string{"`zcp git <push-source-host> remote show origin`", "`zcp git <push-source-host> status --short`"},
+		mate: []string{"`zcp git <push-source-host> remote show origin`", "`zcp git <push-source-host> status --short --branch --ignored`"},
 	},
 }
 

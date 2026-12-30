@@ -376,12 +376,12 @@ func lintChangePresses(file, body string, line int) []AtomLintViolation {
 	return violations
 }
 
-// toldCommandBreaks are commands that fail or leak when an agent runs them as
-// its texts tell them.
+// toldCommandBreaks matches commands that fail, leak secrets or discard work.
 var toldCommandBreaks = []struct {
 	category string
 	pattern  *regexp.Regexp
 }{
+	{"command-hard-reset", regexp.MustCompile(`\breset\s+--hard\b`)},
 	// CI gets a token of its own: zcp's key never becomes a repository secret.
 	{"command-zcp-key-in-ci", regexp.MustCompile(`(?:gh secret set|\bZEROPS_TOKEN\b)[^\n]*\bZCP_API_KEY\b`)},
 	// ripgrep's -E names an encoding, and its patterns are extended without it.
