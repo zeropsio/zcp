@@ -85,6 +85,9 @@ func (p *previewReport) require(ctx context.Context, part, id, previous string) 
 				return nil
 			}
 		}
+		if previewFinishRefused(err) && id == "" {
+			return fmt.Errorf("HQ refused the check's progress: %w", err)
+		}
 		if previewFinishRefused(err) {
 			return fmt.Errorf("HQ refused the version of %s: %w", part, err)
 		}

@@ -344,3 +344,16 @@ func TestPreviewDeploy_RBReopen_ALateReportKeepsThePinnedSourceAndPages(t *testi
 		}
 	}
 }
+
+// witness: internal/tools/review_build_progress.go | return fmt.Errorf("HQ refused the check's progress: %w", err) → return fmt.Errorf("HQ refused the version of %s: %w", part, err)
+func TestPreviewReport_RBRefusedresume_NamesNoVersion(t *testing.T) {
+	t.Parallel()
+	report := previewReport{buildID: "build-1", waits: &previewWaits{}, resumed: true, last: hq.PreviewBuildProgress{TakeID: "take-1"},
+		hq: previewTestHQ(t, func(*http.Request) (*http.Response, error) {
+			return previewTestRefusal(http.StatusConflict, `{"code":"conflict","reason":"build_ended"}`), nil
+		})}
+	err := report.require(t.Context(), "", "", "")
+	if err == nil || !strings.HasPrefix(err.Error(), "HQ refused the check's progress: ") || !strings.Contains(err.Error(), "build_ended") {
+		t.Fatalf("the refused resume = %v", err)
+	}
+}
