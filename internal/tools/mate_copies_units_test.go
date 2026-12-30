@@ -347,11 +347,12 @@ func TestMateCopies_MCRereadServes_AReReadDraftStoresItsAddress(t *testing.T) {
 				container := devservertest.NewSupervised(tc.decl)
 				container.StableNumber = 3
 				ssh := heldWaitSSH{container}
+				read := &checkoutReadSSH{heldWaitSSH: ssh, changed: changed}
 				o := &mateCopyObserver{stateDir: dir, statusPath: path, log: func(message string) { t.Log(message) }, ssh: ssh,
 					done: make(chan mateCopyWaited, 4), scanDone: make(chan struct{}, 1),
 					active: map[mateCopyWaitKey]mateCopyActive{}, seen: map[mateCopyWaitKey]string{}, checkoutRead: map[mateCopyWaitKey]bool{},
 					deps: func(context.Context) (devGitDeps, bool) {
-						return devGitDeps{client: client, ssh: ssh, swarm: func(string, string) ops.SwarmAPI { return mateCopySwarm{} },
+						return devGitDeps{client: client, ssh: read, swarm: func(string, string) ops.SwarmAPI { return mateCopySwarm{} },
 							rt: runtime.Info{ProjectID: "proj-1"}}, true
 					}}
 				ctx, cancel := context.WithCancel(t.Context())
@@ -374,6 +375,9 @@ func TestMateCopies_MCRereadServes_AReReadDraftStoresItsAddress(t *testing.T) {
 				}
 				if lease.State != mate.CopyRunning || !slices.Equal(urls, []string{previewURL}) {
 					t.Fatalf("after its re-read the Draft is %s at %q, want running at %q", lease.State, urls, previewURL)
+				}
+				if read.ended.Load() != 1 || read.cut.Load() {
+					t.Fatalf("the re-read ended %d checkout reads, cut %t; want one read to its end", read.ended.Load(), read.cut.Load())
 				}
 			})
 		})
@@ -515,6 +519,33 @@ type heldWaitSSH struct{ *devservertest.Container }
 func (heldWaitSSH) ExecSSHStdio(ctx context.Context, _, _ string, _ io.Reader, _, _ io.Writer) (int, error) {
 	<-ctx.Done()
 	return 1, ctx.Err()
+}
+
+// checkoutReadSSH answers a read of the checkout after a second, in which the
+// observer sees the state the same re-read reported.
+type checkoutReadSSH struct {
+	heldWaitSSH
+	changed chan<- struct{}
+	ended   atomic.Int32
+	cut     atomic.Bool
+}
+
+func (s *checkoutReadSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, error) {
+	if !strings.Contains(command, "links-size:") {
+		return s.heldWaitSSH.ExecSSH(ctx, host, command)
+	}
+	select {
+	case s.changed <- struct{}{}:
+	default:
+	}
+	defer s.ended.Add(1)
+	select {
+	case <-ctx.Done():
+		s.cut.Store(true)
+		return nil, ctx.Err()
+	case <-time.After(time.Second):
+	}
+	return s.heldWaitSSH.ExecSSH(ctx, host, command)
 }
 
 // downSSH is a dev container whose SSH fails while down.

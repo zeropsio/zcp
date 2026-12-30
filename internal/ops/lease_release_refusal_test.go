@@ -290,8 +290,8 @@ func TestLeaseRelease_LPUnread_OnlyTheUnreadMarkGivesUpACopy(t *testing.T) {
 			})
 			err := release(LeaseDiscard{Asked: true})
 			mark := refusedMark(err)
-			if mark == "" || len(gf.records(t)) != 2 {
-				t.Fatalf("unread copy = %v, want a refusal with its mark", err)
+			if !strings.HasPrefix(mark, UnreadMark) || len(gf.records(t)) != 2 {
+				t.Fatalf("unread copy = %v, want a refusal whose mark says it was not read", err)
 			}
 			if readable {
 				gf.answerGuard(map[string]string{"hqpool-3": "?? notes.txt\n"}, nil)

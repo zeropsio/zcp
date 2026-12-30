@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/zeropsio/zcp/internal/testexec"
 )
 
 func TestWriteProbe(t *testing.T) {
@@ -507,7 +509,7 @@ func runCloseScript(t *testing.T, argv recordedCommand) (calls []string, conf st
 	log := filepath.Join(bin, "calls")
 	for _, name := range []string{"groupadd", "systemctl", "chown", "chmod"} {
 		stub := "#!/bin/sh\necho \"" + name + " $*\" >>'" + log + "'\n"
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(stub), 0o755); err != nil {
+		if err := testexec.WriteFile(filepath.Join(bin, name), []byte(stub), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
