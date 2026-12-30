@@ -2041,8 +2041,15 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 	changed := func(m *releaseMember) bool {
 		return m.lost == "" && m.guard.lost == "" && releaseTargetChanged(d.StateDir, m.rec)
 	}
-	if i := slices.IndexFunc(members, changed); i >= 0 {
-		err := changedTargetRefusal(members[i].rec.alias())
+	for _, m := range members {
+		if !changed(m) {
+			continue
+		}
+		if why := replacedLeaseLost(ctx, d, m.rec); why != "" {
+			*m = releaseMember{rec: m.rec, lost: why}
+			continue
+		}
+		err := changedTargetRefusal(m.rec.alias())
 		return LeaseChange{}, reparkMembers(ctx, d, slices.DeleteFunc(slices.Clone(members), changed), err)
 	}
 	// A lease can join after the group was read. It is not being released,
@@ -2177,12 +2184,12 @@ func releaseMembers(ctx context.Context, d LeaseDeps, members []*releaseMember, 
 		var view LeaseView
 		var err error
 		switch {
+		case m.lost != "":
+			view, err = dropLostLease(ctx, d, m.rec, m.lost)
 		case m.verdict.own == leaseUnverified:
 			// Forced, but the orchestrator did not say whose the container
 			// is: nothing is released (a free container's release resets it).
 			err = unverifiedLeaseRefusal(m.rec.alias(), "released", m.verdict)
-		case m.lost != "":
-			view, err = dropLostLease(ctx, d, m.rec, m.lost)
 		default:
 			view, err = releaseGuarded(ctx, d, m.rec, m.guard, parkedContainer(m.verdict.container))
 		}

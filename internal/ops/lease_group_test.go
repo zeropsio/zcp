@@ -64,6 +64,58 @@ func TestLeaseReleaseGroupConfirmed_ReacquiredAliasIsKept(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/lease_group.go | if why := replacedLeaseLost(ctx, d, m.rec); why != "" { → if why := replacedLeaseLost(ctx, d, m.rec); false {
+func TestLeaseReleaseGroup_LPGuardReturned_OnlyConfirmedLossLetsTheRestGo(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		returned bool
+		renewErr error
+	}{
+		{name: "returned", returned: true},
+		{name: "still held"},
+		{name: "unverified", renewErr: orchFailure()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gf := newGroupFixture(t)
+			gf.heldGroup(t)
+			const alias = "webpool-7"
+			rec := gf.records(t)[alias]
+			clean := gf.ssh.fn
+			fetched := false
+			gf.ssh.setHandler(func(host, command string) ([]byte, error) {
+				if host == alias && command == leaseGuardFetchCommand() {
+					fetched = true
+				}
+				if host == alias && fetched && command == leaseUnpushedCommand() {
+					if tc.returned {
+						gf.web.releaseOutside(rec.ContainerID)
+					}
+					gf.web.renewErr = tc.renewErr
+					if err := os.Remove(filepath.Join(leaseDir(gf.stateDir), alias+".json")); err != nil {
+						t.Error(err)
+					}
+				}
+				return clean(host, command)
+			})
+			views, err := LeaseReleaseGroup(t.Context(), gf.deps, "", "feat", false)
+			if len(gf.web.releaseLog()) != 0 {
+				t.Error("release reached the copy whose record disappeared")
+			}
+			if !tc.returned {
+				if err == nil || !strings.Contains(err.Error(), "changed or could not be read") || len(gf.hq.releaseLog()) != 0 {
+					t.Fatalf("release = %v, want refusal before releasing the other copy", err)
+				}
+				return
+			}
+			if err != nil || viewOf(views, alias).State != LeaseStateLost || viewOf(views, "hqpool-3").State != LeaseStateReleased || len(gf.hq.releaseLog()) != 1 {
+				t.Fatalf("release = %+v, %v, want the returned copy lost and the other released once", views, err)
+			}
+		})
+	}
+}
+
 // poolOrch is a pool orchestrator the group tests control: every acquire
 // reserves a fresh container, a release frees it. It is safe for concurrent
 // use, and gate (when set) holds every acquire until it is closed.
