@@ -15,7 +15,7 @@ import (
 // witness: internal/tools/mate_messages.go | that puts a new card here." + ops.CardPlace → that puts a new card here."
 func TestCardTools_CPOnce_EveryCardsResultLeavesItsPlaceToMate(t *testing.T) {
 	t.Parallel()
-	mirror, err := mirrorAnswerOf(ops.MirrorRequest{Repo: "app"}, []hq.AppRepo{{Name: "app"}})
+	mirror, err := mirrorAnswerOf(ops.MirrorRequest{Repo: "app"}, []hq.AppRepo{{Name: "app"}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

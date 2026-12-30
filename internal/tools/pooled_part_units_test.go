@@ -19,6 +19,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -1297,6 +1298,26 @@ func TestPooledPlan_PPStoppedWords_TheDraftAndItsRepairWaitForReconnection(t *te
 		}
 	}
 	state := hq.NewMateState(hq.MateFacts{Repos: []hq.MateRepo{{Name: "app", Origin: origin}}})
+	dir := t.TempDir()
+	if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{Hostname: "apppool", HQ: &workflow.HQRepoRef{AppID: "app", Repo: "app"}, BornOnDraft: &workflow.BirthDraft{Number: 7, OnGitHub: true}}); err != nil {
+		t.Fatal(err)
+	}
+	joined := hq.NewMateState(hq.MateFacts{Repos: []hq.MateRepo{{Name: "app", Origin: origin}, {Name: "web", Origin: &hq.RepoOrigin{Mode: hq.OriginOnGitHub, URL: "https://github.com/example/web", Main: "copied"}}}})
+	var change hq.Change
+	if err := json.Unmarshal([]byte(recordedOpenChange(t, "draft.ready")), &change); err != nil {
+		t.Fatal(err)
+	}
+	head := hqtest.PreviewHead
+	change.Repos = []hq.ChangeRepo{{Repo: "app", Head: &head}, {Repo: "web", Head: &head}}
+	for _, target := range []string{"app", "web"} {
+		copies := []workflow.EditCopy{{Name: "pool", Ref: &topology.BranchRef{Head: head, Published: true}}}
+		step := workflow.PlanEdit(copies, editChange(&change, target, nil), true)
+		result := changeDescriptionResult{PullRequest: 7, Described: true}
+		result.handover(target, head, step, &change, nil, handoverBirth(dir, 7, joined), func() []topology.DevServerState { return nil })
+		if !strings.Contains(result.Message, "Merging waits") || strings.Contains(result.Message, "pull request") {
+			t.Errorf("handover through %s: %s", target, result.Message)
+		}
+	}
 	if anyOnGitHub(state, map[string]string{"app": "head"}) {
 		t.Error("handover promises GitHub tests after acceptance")
 	}

@@ -4787,7 +4787,7 @@ crosses the conversation.
   HQ's `main` is GitHub's default branch while the two follow each other — since an application's
   repository can be a sibling Mate's and name no host here — compared by
   `topology.SameRepoURL` (canonical form, any case). While HQ cannot reach that origin on GitHub
-  (`repos[].origin.main` is `stopped`), the answer is never `connected`: for `repo` itself it is
+  (`repos[].origin.main` is `stopped`), the answer is never `connected`: for `repo` itself, unless another repository has an open ask for the address, it is
   `requested`, so the card that reconnects GitHub stays, and says why and that a person reconnects
   it. A stopped address can belong to a different repository now. It cannot select the old
   repository for a plan or release, or prove which history runs. Only an open ask for that
@@ -4821,8 +4821,8 @@ crosses the conversation.
   named `main`, since it may be `master` or `trunk`. An ask whose address another open ask names
   for another repository asks nothing: its `asked` answer names that repository, the one the
   address's code comes into (and the branch that ask brings, when the request names
-  another), and the agent plans its parts into it or withdraws that ask; an ask HQ's state shows
-  answered ends. An address outside GitHub has one possible answer, so it asks nothing: zcp records it
+  another). If its connection stopped, the agent can withdraw the ask and request the address again.
+  Otherwise the agent can also plan parts there. An ask that HQ shows answered ends. An address outside GitHub has one possible answer, so it asks nothing: zcp records it
   as kept in Mate for the repository, with its branch or tag, answers `answered` (`origin`: `url`,
   `repo`, `why`) and says how the work goes on. One already kept in Mate for another repository is
   answered `asked`, naming that repository; an open ask of another address, which holds the plan, is
@@ -4862,8 +4862,8 @@ crosses the conversation.
   it. zcp `TestOriginAnswer_ORRealign_ConnectedCarriesTheRealignment`.
 - **Nothing lands while the ask is open.** zcp issues the ask, so zcp holds that it is open: a
   `requested` answer records it per repository (`<stateDir>/hq/origin-asks/<repo>.json`, 0600; an
-  ask that cannot be recorded is not made), a `connected` answer for that repository and a withdraw
-  (of the repository, or every ask naming the address) end it; nothing else does. A repository HQ
+  ask that cannot be recorded is not made). One address has at most one open ask.
+  A `connected` answer ends it. Withdrawal ends only asks for the named address, optionally limited to one repository. A repository HQ
   cannot reach on GitHub (`origin.main` is `stopped`) answers no ask. While it is open, the pooled birth
   neither asks Core to land the seed nor writes a Draft's setups in that repository: Mate's own first
   commit landed before the person's code comes in leaves `main` a history the code's never shares,
@@ -4982,6 +4982,7 @@ crosses the conversation.
   (a checkout an older zcp pointed at GitHub), it adds `(pending: develop's start points it at <url>)`,
   the URL its repository in HQ. `origin=` is the origin HQ connects to the repository — the GitHub
   repository it mirrors or follows — never the checkout's remote, which `checkoutOrigin=` names.
+  With `origin.mode=stopped`, only `historicalOrigin=` names the former address. Never fetch a branch from it.
   Status names every remote without the credentials a URL may carry (`***@`).
   Develop's start, which runs the pass, tells per repository kept on GitHub that HQ mirrors it, that
   its checkout's origin is its repository in HQ, and how the work goes; for one whose remote, read
@@ -5014,7 +5015,7 @@ crosses the conversation.
   GitHub or reconnects it in Mate; mirrored again, it is said again. Every repository with a told
   mirror is read so, and a told mirror alone brings the pass, also for a repository no change,
   pair or lease names any more (`workflow.HQToldRepos`, `workflow.HasHQToldMirror`).
-  `zerops_mirror` reads the same answer (`hq.RepoRemote.Mirrored`). While the remote reads
+  `zerops_mirror` also checks the outcome for main (§5.11). While the remote reads
   `divergedSince`, the pass offers the realignment command once per divergence, and develop's start offers it again while the divergence stands, since an agent the
   first offer never reached — it started develop before the connect — has no other way to it. A
   notice that withholds the command repeats on subsequent passes until the command can be given. The realignment is one change (protocol *Realignment*) on a branch
@@ -5191,7 +5192,8 @@ token or address crosses the conversation.
   application's repositories with their remotes (`GET /api/apps/:appId/repos`, the project key;
   `hq.Client.AppRepos`). A `repo` the application does not have, or the recipe repository (`group`), is refused naming the ones it has;
   a Mate in no application, or an HQ that does not answer, is a failure that asks nothing. A
-  repository whose remote is connected and valid, through the organisation's GitHub app, answers
+  valid GitHub app remote answers as connected when the matching GitHub origin reports `main=copied` or `main=paused`.
+  If HQ omits the outcome, the valid remote alone suffices. The answer is
   `{"connected":{"mirror":{"repo":"<repo>","url":"<remote>"}},"nextActions":"…"}`: nothing is
   asked, and the agent tells the person so if they asked. Any other (no remote, an invalid one, or one
   through a person's token, which HQ only follows and never mirrors) answers

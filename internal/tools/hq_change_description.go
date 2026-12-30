@@ -488,6 +488,20 @@ func buildFailedIn(build hq.PreviewBuild, repo string) bool {
 	return failedIn(repo) || !slices.ContainsFunc(build.Repos, func(r hq.BuildRepo) bool { return failedIn(r.Repo) })
 }
 
+func handoverBirth(stateDir string, number int, state hq.MateState) *workflow.BirthDraft {
+	pair := workflow.PairBornOnDraft(stateDir, number)
+	if pair == nil {
+		return nil
+	}
+	born := pair.BornOnDraft
+	if repo, err := state.Repo(hqRepoNameOf(pair)); err == nil && repo != nil {
+		origin := githubOrigin(repo)
+		born.OnGitHub = origin != nil
+		born.GitHubStopped = origin.Stopped()
+	}
+	return born
+}
+
 // handover says where the described head, repo's, stands: merged, ready,
 // accepting or still to hand over. born is the birth of the parts that ride on
 // the change, whose first message says where the person's code is; nil for any
@@ -939,15 +953,7 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting) {
 		heard = descriptionOutcome(hqc, ref)
 	}
-	born := workflow.BornOnDraft(stateDir, number)
-	if born != nil {
-		repo, _ := state.Repo(target.Repo)
-		origin := githubOrigin(repo)
-		born.OnGitHub = origin != nil
-		if repo != nil {
-			born.GitHubStopped = origin.Stopped()
-		}
-	}
+	born := handoverBirth(stateDir, number, state)
 	result.handover(target.Repo, workcopy.head, step, current, heard, born, func() []topology.DevServerState {
 		servers := readDraftServers(ctx, deps, copies)
 		result.domains = copyDomainWords(ctx, deps, copies, servers)

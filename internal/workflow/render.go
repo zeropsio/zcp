@@ -748,7 +748,11 @@ func hqFields(svc ServiceSnapshot) []string {
 		fields = append(fields, "origin.mode=unknown")
 	}
 	if svc.HQOrigin != nil && svc.HQOrigin.URL != "" {
-		fields = append(fields, "origin="+topology.RedactRepoURLCredentials(svc.HQOrigin.URL))
+		key := "origin="
+		if svc.HQOrigin.Mode == HQOriginStopped {
+			key = "historicalOrigin="
+		}
+		fields = append(fields, key+topology.RedactRepoURLCredentials(svc.HQOrigin.URL))
 	}
 	if svc.HQCheckoutOrigin != "" {
 		checkout := "checkoutOrigin=" + svc.HQCheckoutOrigin

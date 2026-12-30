@@ -73,7 +73,7 @@ func readHandoverCopy(ctx context.Context, deps ops.LeaseDeps, repo string, numb
 		pool:        held.pool,
 		declaration: declaration,
 		unread:      unread,
-		broughtIn:   workflow.BornOnDraft(deps.StateDir, number) != nil,
+		broughtIn:   workflow.PairBornOnDraft(deps.StateDir, number) != nil,
 		repo:        repo,
 		branch:      held.branch,
 		asked:       asked,

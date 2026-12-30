@@ -110,17 +110,17 @@ func closedWords(closed []string) string {
 	return " " + andList(quoted) + " " + has + " no public address, so nobody outside the app can open " + it + ". If something else should, tell me and I give " + it + " one."
 }
 
-// BornOnDraft is the birth of a pair of this Mate on Draft number; nil when
+// PairBornOnDraft returns the pair born on Draft number, nil when
 // none was born on it, or when the records do not read, which leaves the
 // Draft its ordinary words.
-func BornOnDraft(stateDir string, number int) *BirthDraft {
+func PairBornOnDraft(stateDir string, number int) *ServiceMeta {
 	metas, err := ListServiceMetas(stateDir)
 	if err != nil {
 		return nil
 	}
 	for _, m := range metas {
 		if m.BornOnDraft != nil && m.BornOnDraft.Number == number {
-			return m.BornOnDraft
+			return m
 		}
 	}
 	return nil

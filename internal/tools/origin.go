@@ -223,8 +223,10 @@ func endOriginAsks(stateDir string, w ops.OriginWithdrawal) error {
 // of, so a plan whose task names that address is no longer held back by it
 // (originNamedFirst). asked: ask is the open ask, its branch or tag exact.
 func letGoOf(stateDir string, ask workflow.HQOriginAsk, asked bool) error {
-	if err := workflow.EndHQOriginAsk(stateDir, ask.Repo); err != nil {
-		return err
+	if asked {
+		if err := workflow.EndHQOriginAsk(stateDir, ask.Repo); err != nil {
+			return err
+		}
 	}
 	return workflow.RecordHQOriginLetGo(stateDir, ask, asked)
 }
@@ -316,10 +318,7 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 		}
 	}
 	holder, origin := originHolder(req, repos)
-	if origin.Stopped() {
-		return originAnswerStopped(req, originStopWhy(remotes, appID, holder)), nil
-	}
-	if holder != "" {
+	if holder != "" && !origin.Stopped() {
 		connected := &originConnected{Origin: req, Repo: holder}
 		if holder == req.Repo {
 			return originAnswer{Connected: connected,
@@ -331,14 +330,22 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 			NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ, not of %s. Its code lives in %s: work there, and plan your parts into repository %q — never bring the same code into a second repository, and never ask for a token: %s.",
 				req.URL, holder, req.Repo, holder, holder, originFromHolder(holder, appID, stateDir)) + originRefWords(req, repoDevHost(stateDir, appID, holder), true, origin.Mode)}, nil
 	}
-	asked, err := originAskedFor(stateDir, req)
+	asked, err := workflow.OtherHQOriginAsk(stateDir, req.Repo, req.URL)
 	if err != nil {
 		return originAnswer{}, err
 	}
 	if asked.Repo != "" {
+		owner, _ := state.Repo(asked.Repo)
+		if owner != nil && owner.Origin.Stopped() && topology.SameRepoURL(owner.Origin.URL, asked.URL) {
+			return originAnswer{Asked: &originConnected{Origin: req, Repo: asked.Repo},
+				NextActions: fmt.Sprintf("The request to reconnect %[1]s, for repository %[2]q, is open. To use the address for another repository, withdraw it (`zerops_origin action=\"withdraw\" url=%[1]q repo=%[2]q`) and ask again.", asked.URL, asked.Repo)}, nil
+		}
 		return originAnswer{Asked: &originConnected{Origin: req, Repo: asked.Repo},
 			NextActions: fmt.Sprintf("Nothing was asked: an ask of where the code at %[1]s is kept, for repository %[2]q, is open, and one address comes into one repository. Plan your parts into repository %[2]q and wait for that answer, which a message of its own brings — never ask for the same code in %[3]q, which would bring one history into two repositories.%[4]s Should that ask be answered already, asked in another conversation, or %[2]q be the wrong repository for it, withdraw it (`zerops_origin action=\"withdraw\" url=%[1]q repo=%[2]q`) and ask again.",
 				asked.URL, asked.Repo, req.Repo, originAskedRefWords(asked, req))}, nil
+	}
+	if origin.Stopped() {
+		return originAnswerStopped(req, originStopWhy(remotes, appID, holder)), nil
 	}
 	if !ops.IsGitHubRepository(req.URL) {
 		return originAnswerOutside(req, repos, route, noPart, stateDir)
@@ -413,22 +420,6 @@ func originAnswerOutside(req ops.OriginRequest, repos []hq.MateRepo, route repoR
 	return originAnswer{Answered: &originRequested{Origin: req},
 		NextActions: fmt.Sprintf("Nothing is asked: outside GitHub there is one answer, so %[1]s is kept in Mate for repository %[2]q: only followed, never pushed to. That is final and no message brings it, so go on with it now, never ask the person about it, and tell them in one sentence that its code comes into Mate. HQ records nothing for an address outside GitHub and holds none of its code, so no Owner or Admin records anything and `zcp repo` never reads it; only a public one can be fetched, and never ask for a token in the chat. If the code is still to come in, %[3]s.%[4]s If the address or the repository is wrong, take it back before its code comes in: `zerops_origin action=\"withdraw\" url=%[1]q repo=%[2]q`.%[5]s",
 			req.URL, req.Repo, outsideGitHubKept(req, route, noPart), outsideRefWords(req, route, noPart), held)}, nil
-}
-
-// originAskedFor is the repository another open ask of req's address names
-// (workflow.HQOriginAsks), with the address as it asked it; none is zero: the person is asked once per
-// address, for the one repository its code comes into.
-func originAskedFor(stateDir string, req ops.OriginRequest) (workflow.HQOriginAsk, error) {
-	asks, err := workflow.HQOriginAsks(stateDir)
-	if err != nil {
-		return workflow.HQOriginAsk{}, fmt.Errorf("read open origin asks: %w", err)
-	}
-	for _, ask := range asks {
-		if ask.Repo != req.Repo && topology.SameRepoURL(ask.URL, req.URL) {
-			return ask, nil
-		}
-	}
-	return workflow.HQOriginAsk{}, nil
 }
 
 // originAskedRefWords tells, when the open ask names another branch or tag

@@ -283,10 +283,10 @@ func TestBootstrapGuide_BGFirstDraft_ThePairKeepsTheDraftItWasBornOn(t *testing.
 			t.Fatal(err)
 		}
 	}
-	if got := BornOnDraft(dir, 3); got == nil || got.Number != 3 || got.Trunk != "trunk" {
+	if got := PairBornOnDraft(dir, 3); got == nil || got.BornOnDraft.Number != 3 || got.BornOnDraft.Trunk != "trunk" {
 		t.Errorf("born on #3 = %+v, want it kept by a later write of the pair", got)
 	}
-	if got := BornOnDraft(dir, 4); got != nil {
+	if got := PairBornOnDraft(dir, 4); got != nil {
 		t.Errorf("born on #4 = %+v, want none", got)
 	}
 }

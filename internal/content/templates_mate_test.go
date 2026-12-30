@@ -304,7 +304,7 @@ func TestTemplates_TPBranch_ContinueInThePersonsBranchTakesItFromGitHub(t *testi
 		{"hq-git playbook", git.Content, []string{"is continued, never copied into a new branch", "open-change branch=\"X\"", "no change's branch"}},
 	} {
 		body := strings.Join(strings.Fields(tc.body), " ")
-		for _, want := range tc.wants {
+		for _, want := range append(tc.wants, "only with `origin.mode=github`", "Never fetch from `historicalOrigin`") {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s: want %q", tc.name, want)
 			}

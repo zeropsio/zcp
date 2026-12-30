@@ -42,20 +42,14 @@ func hqOriginIn(state hq.MateState, ref *workflow.HQRepoRef) (workflow.HQOrigin,
 	if inApp, err := stateInApp(state, ref.AppID); err != nil || !inApp {
 		return workflow.HQOrigin{}, false
 	}
-	repos, err := state.Repos()
-	if err != nil {
+	repo, err := state.Repo(ref.Repo)
+	if err != nil || repo == nil {
 		return workflow.HQOrigin{}, false
 	}
-	for _, repo := range repos {
-		switch {
-		case repo.Name != ref.Repo:
-			continue
-		case repo.Origin == nil:
-			return workflow.HQOrigin{Mode: workflow.HQOriginNone}, true
-		}
-		return workflow.HQOrigin{Mode: repo.Origin.Mode, URL: repo.Origin.URL}, true
+	if repo.Origin == nil {
+		return workflow.HQOrigin{Mode: workflow.HQOriginNone}, true
 	}
-	return workflow.HQOrigin{}, false
+	return workflow.HQOrigin{Mode: repo.Origin.Mode, URL: repo.Origin.URL}, true
 }
 
 // attachHQStateOrigins projects the current status from the Mate's state HQ answered.
@@ -71,6 +65,9 @@ func attachHQStateOrigins(services []workflow.ServiceSnapshot, stateDir string, 
 		m, err := workflow.FindServiceMeta(stateDir, services[i].Hostname)
 		if err == nil && hqPairWired(m) {
 			if origin, ok := hqOriginIn(*state, m.HQ); ok {
+				if repo, _ := state.Repo(m.HQ.Repo); repo != nil && repo.Origin.Stopped() {
+					origin.Mode = workflow.HQOriginStopped
+				}
 				services[i].HQOrigin = &origin
 			}
 		}

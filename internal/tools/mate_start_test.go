@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -423,5 +425,29 @@ func TestMateStart_MSWaits_AnOpenQuestionIsAnAnswerAndNoFailure(t *testing.T) {
 	unread := originNamedFirst(t.TempDir(), stateReadRepos{read: hq.MateRead{Cause: errors.New("never read")}}, "shop", repositoryAddresses(shop), time.Now())
 	if waits := mateStartWaits(engine, unread); waits != nil {
 		t.Errorf("a state that did not read is answered as a question: %s", extractText(waits))
+	}
+}
+
+// witness: internal/tools/workflow_bootstrap.go | refreshBirthOrigin(state, rt) → _ = rt
+func TestMateStart_MSResume_GitHubStopsAfterDiscover(t *testing.T) {
+	t.Parallel()
+	call := WorkflowInput{Intent: "two parts", Repository: "l2fmono", Plan: shortParts("lfa", "lfb")}
+	f := &pooledPlanFixture{dir: t.TempDir(), client: &importCountingClient{Mock: platform.NewMock()}, rt: runtime.Info{InContainer: true, MateEnabled: true, ProjectID: "p1", ServiceName: "zcp"}, birth: &pooledBirth{}}
+	engine := startedMateEngine(t, f.dir)
+	birth := &workflow.PooledBirth{OnGitHub: true, Stages: []workflow.PooledStage{{Hostname: "lfastage", Part: "lfa", Shows: workflow.StageShowsMain}}}
+	if _, err := engine.BootstrapCompletePooledPlan(pooledPlanTargets(pooledParts("lfa", "lfb")), call.Repository, "", birth, nil); err != nil {
+		t.Fatal(err)
+	}
+	services := servicesNamed("lfapool", "lfastage", "lfbpool", "lfbstage")
+	for i := range services {
+		services[i].Status = platform.ReadServiceStatus("ACTIVE")
+	}
+	services[1].SubdomainAccess = true
+	services[1].Ports = []platform.Port{{Port: 3000}}
+	f.client.WithProject(&platform.Project{ID: "p1", SubdomainHost: "test.example"}).WithServices(services)
+	f.rt.HQ = &runtime.HQLink{Origin: "https://hq.example", ProjectID: "p1", Key: "unit-key", StatePath: filepath.Join(f.dir, "mate-state.json"), HTTP: hqtest.StateHQ(`{"rev":1,"projectId":"p1","appId":"app","repos":[{"name":"l2fmono","origin":{"url":"https://github.com/example/app","mode":"github","main":"stopped"}}]}`, nil)}
+	text, failed := f.startCall(t, engine, call)
+	if failed || !strings.Contains(text, "Merging waits") || strings.Contains(text, "builds here by itself") {
+		t.Errorf("resumed plan: %s", text)
 	}
 }

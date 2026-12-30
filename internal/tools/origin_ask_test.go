@@ -1,6 +1,8 @@
 package tools
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/ops"
@@ -45,11 +47,29 @@ func TestOriginAsk_ORAskHeld_HeldUntilAnsweredOrWithdrawn(t *testing.T) {
 			t.Fatalf("connected left the ask open (%v)", err)
 		}
 	})
+	t.Run("withdrawn after replacement", func(t *testing.T) {
+		dir := t.TempDir()
+		ask(t, dir, web, "app")
+		ask(t, dir, later, "app")
+		if err := endOriginAsks(dir, ops.OriginWithdrawal{URL: web, Repo: "app"}); err != nil {
+			t.Fatal(err)
+		}
+		if got, held, err := workflow.ReadHQOriginAsk(dir, "app"); err != nil || !held || got.URL != later {
+			t.Errorf("withdrawing the old address lost the newer ask: %+v (%v)", got, err)
+		}
+	})
+	duplicate := func(t *testing.T, dir string) {
+		t.Helper()
+		// Older Mates could record two asks for the same address.
+		ask(t, dir, later, "app")
+		if err := os.WriteFile(filepath.Join(dir, "hq", "origin-asks", "docs.json"), []byte(`{"url":"`+later+`.git","repo":"docs"}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	t.Run("withdrawn by repository", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
-		ask(t, dir, later, "app")
-		ask(t, dir, later, "docs")
+		duplicate(t, dir)
 		if err := endOriginAsks(dir, ops.OriginWithdrawal{URL: later, Repo: "app"}); err != nil {
 			t.Fatal(err)
 		}
@@ -60,8 +80,7 @@ func TestOriginAsk_ORAskHeld_HeldUntilAnsweredOrWithdrawn(t *testing.T) {
 	t.Run("withdrawn by address", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
-		ask(t, dir, later, "app")
-		ask(t, dir, later+".git", "docs")
+		duplicate(t, dir)
 		ask(t, dir, web, "web")
 		if err := endOriginAsks(dir, ops.OriginWithdrawal{URL: later}); err != nil {
 			t.Fatal(err)

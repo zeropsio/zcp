@@ -234,6 +234,8 @@ type HQOrigin struct {
 // word, HQ sends no origin at all.
 const HQOriginNone = "none"
 
+const HQOriginStopped = "stopped"
+
 // ChangeDescription is a Mate's description of its change, kept until HQ
 // takes it.
 type ChangeDescription struct {

@@ -41,6 +41,9 @@ func TestOriginRequest_ORStopped_TheAskStaysUntilAPersonReconnects(t *testing.T)
 			if err != nil {
 				t.Fatal(err)
 			}
+			if !tc.requested && strings.Contains(got.NextActions, "Plan your parts") {
+				t.Error("an outstanding reconnect directs work into the stopped repository")
+			}
 			if !tc.requested && (got.Asked == nil || got.Asked.Repo != "app") {
 				t.Error("missing the open ask for app")
 			}
@@ -94,6 +97,7 @@ func TestOriginRequest_OROtherMain_IsConnected(t *testing.T) {
 	}
 }
 
+// witness: internal/workflow/hq_origin_ask.go | if other.Repo != "" { → if false {
 // witness: internal/tools/origin.go | if holder == "" && originSelects(repo.Origin, req.URL) { → if holder == "" {
 func TestOriginRequest_ORReused_AnotherRepositoryCanAskAfterWithdrawal(t *testing.T) {
 	t.Parallel()
@@ -112,5 +116,46 @@ func TestOriginRequest_ORReused_AnotherRepositoryCanAskAfterWithdrawal(t *testin
 	}
 	if got.Requested == nil || got.Requested.Origin.Repo != "web" || got.Asked != nil || got.Connected != nil {
 		t.Fatalf("expected a fresh request for web, got asked=%+v connected=%+v", got.Asked, got.Connected)
+	}
+	reconnect := func() originAnswer {
+		answer, err := originAnswerOf(ops.OriginRequest{URL: url, Repo: "app"}, state, hq.Client{}, nil, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return answer
+	}
+	pending := reconnect()
+	if pending.Requested == nil {
+		t.Fatal("missing reconnect before web records its ask")
+	}
+	if err := keepOriginAsk(dir, got); err != nil {
+		t.Fatal(err)
+	}
+	if a := reconnect(); a.Asked == nil || a.Asked.Repo != "web" || a.Requested != nil {
+		t.Errorf("reconnect ignored web's open ask: %+v", a)
+	}
+	if err := keepOriginAsk(dir, pending); err == nil {
+		t.Error("both interleaved requests recorded the same address")
+	}
+	for _, name := range []string{"app", "web"} {
+		ask, open, err := workflow.ReadHQOriginAsk(dir, name)
+		if err != nil || open != (name == "web") || open && ask.URL != url {
+			t.Errorf("%s ask = %+v, open %v, error %v", name, ask, open, err)
+		}
+	}
+}
+
+// witness: internal/tools/mirror.go | remote.Mirrored() && complete → remote.Mirrored() || complete
+func TestMirror_ORMirror_OnlyCopiedMainEndsTheAsk(t *testing.T) {
+	t.Parallel()
+	const url = "https://github.com/example/app"
+	repos := []hq.AppRepo{{Name: "app", Remote: &hq.RepoRemote{URL: url, Via: hq.RemoteViaApp}}}
+	for _, main := range []string{"copying", "refused", "paused", "stopped", "copied", ""} {
+		repo := &hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub, Main: main}}
+		answer, err := mirrorAnswerOf(ops.MirrorRequest{Repo: "app"}, repos, repo)
+		connected := main == "" || main == "copied" || main == "paused"
+		if err != nil || (answer.Connected != nil) != connected || (answer.Requested != nil) == connected {
+			t.Errorf("main %q: connected %v, requested %v (%v)", main, answer.Connected != nil, answer.Requested != nil, err)
+		}
 	}
 }

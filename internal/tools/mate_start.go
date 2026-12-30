@@ -94,12 +94,7 @@ func handleMateStart(ctx context.Context, engine *workflow.Engine, input Workflo
 				said, empty = birth.codeBesideParts(ctx, state.Bootstrap.Plan, input.Code)
 			}
 			if stand && !empty {
-				plan := state.Bootstrap.Plan
-				if plan.Birth != nil {
-					if repo, err := hqIdentity(steps.rt).ReadMate(hq.MatePartRepos).Repo(repository); err == nil && repo != nil {
-						plan.Birth.GitHubStopped = repo.Origin.Stopped()
-					}
-				}
+				refreshBirthOrigin(state, steps.rt)
 				resp := engine.CompletedBootstrap()
 				resp.Message = strings.TrimSpace(said+"\n\n"+resp.Message) + "\n\n" + workflow.BuildTransitionMessage(state)
 				return bootstrapResult(ctx, resp, engine, steps.client, steps.projectID, steps.rt)

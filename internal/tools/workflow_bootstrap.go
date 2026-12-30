@@ -10,6 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/knowledge"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -212,7 +213,7 @@ func (s bootstrapSteps) complete(ctx context.Context, engine *workflow.Engine, s
 	// The terminal step REPLACES the message (appendTransitionMessage), so
 	// every reconcile that has something to say about it runs after — a line
 	// appended before this call reaches nobody.
-	appendTransitionMessage(resp, engine)
+	appendTransitionMessage(resp, engine, s.rt)
 	if importLine != "" {
 		resp.Message += " " + importLine
 	}
@@ -312,7 +313,7 @@ func bootstrapSessionRoute(engine *workflow.Engine) workflow.BootstrapRoute {
 // the skip path previously returned only "Bootstrap complete. All steps
 // finished." with no next-action, leaving the agent to decide whether to call
 // status (often: it didn't), so any code change went outside a develop session.
-func appendTransitionMessage(resp *workflow.BootstrapResponse, engine *workflow.Engine) {
+func appendTransitionMessage(resp *workflow.BootstrapResponse, engine *workflow.Engine, rt runtime.Info) {
 	if resp == nil || resp.Current != nil {
 		return
 	}
@@ -320,7 +321,21 @@ func appendTransitionMessage(resp *workflow.BootstrapResponse, engine *workflow.
 	if stateErr != nil {
 		return
 	}
+	refreshBirthOrigin(state, rt)
 	resp.Message = workflow.BuildTransitionMessage(state)
+}
+
+func refreshBirthOrigin(state *workflow.WorkflowState, rt runtime.Info) {
+	if !rt.MateEnabled || state.Bootstrap == nil {
+		return
+	}
+	plan := state.Bootstrap.Plan
+	if plan == nil || plan.Birth == nil || plan.Repository == "" {
+		return
+	}
+	if repo, err := hqIdentity(rt).ReadMate(hq.MatePartRepos).Repo(plan.Repository); err == nil && repo != nil {
+		plan.Birth.GitHubStopped = repo.Origin.Stopped()
+	}
 }
 
 // populateRuntimeURLs attaches the structured runtime-URL collection (RCO-7)
@@ -477,7 +492,7 @@ func handleBootstrapSkip(ctx context.Context, engine *workflow.Engine, client pl
 			fmt.Sprintf("Skip step failed: %v", err),
 			"Only skippable steps (generate, deploy, close) can be skipped"), WithRecoveryStatus()), nil, nil
 	}
-	appendTransitionMessage(resp, engine)
+	appendTransitionMessage(resp, engine, rt)
 	if needsStacks(resp) {
 		populateStacks(ctx, resp, schemaCache)
 	}

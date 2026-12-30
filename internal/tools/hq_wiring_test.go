@@ -856,6 +856,21 @@ func TestStatus_SaysWhatTheCheckoutsOriginIsNow(t *testing.T) {
 func TestStatus_AWiredPairNotReadYetAsksHQHowItsCodeIsKept(t *testing.T) {
 	t.Parallel()
 	const github = "https://github.com/acme/app"
+	// witness: internal/tools/hq_origin_kept.go | origin.Mode = workflow.HQOriginStopped → origin.Mode = ""
+	t.Run("stopped", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{Hostname: "appdev", HQ: &workflow.HQRepoRef{Repo: "app", AppID: "app"}}); err != nil {
+			t.Fatal(err)
+		}
+		app := "app"
+		state := hq.NewMateState(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "app", Origin: &hq.RepoOrigin{URL: github, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped}}}})
+		services := []workflow.ServiceSnapshot{{Hostname: "appdev", HQRepo: "app", RuntimeClass: topology.RuntimeDynamic, Bootstrapped: true}}
+		attachHQStateOrigins(services, dir, &state)
+		stopped := workflow.RenderStatus(workflow.Response{Envelope: workflow.StateEnvelope{Services: services}})
+		if !strings.Contains(stopped, "origin.mode=stopped") || !strings.Contains(stopped, "historicalOrigin="+github) || strings.Contains(stopped, "origin="+github) {
+			t.Errorf("status presents a stopped address as current: %s", stopped)
+		}
+	})
 	for _, tc := range []struct {
 		name string
 		down bool

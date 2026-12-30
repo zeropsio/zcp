@@ -11,6 +11,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // MirrorInput is zerops_mirror's input. It has no token or address field: the
@@ -95,7 +96,8 @@ func RegisterMirror(srv *mcp.Server, httpClient hq.Doer, projectID string) {
 		if err != nil {
 			return convertError(causedError(err, platform.ErrAPIError, fmt.Sprintf("HQ could not be read, so whether %s already has a remote is unknown and nothing was asked: %v. Ask again later.", req.Repo, err), "")), nil, nil
 		}
-		answer, err := mirrorAnswerOf(req, repos)
+		repo, _ := read.Repo(req.Repo)
+		answer, err := mirrorAnswerOf(req, repos, repo)
 		if err != nil {
 			return convertError(err), nil, nil
 		}
@@ -104,12 +106,12 @@ func RegisterMirror(srv *mcp.Server, httpClient hq.Doer, projectID string) {
 }
 
 // mirrorAnswerOf answers a checked request from the application's
-// repositories in HQ: connected when the asked one is already mirrored —
-// a valid remote through the organisation's GitHub app, nothing to ask — else
-// asked: an invalid remote, or one through a token that HQ only follows, is
-// not a mirror. A repository the application does not have is
-// refused, naming the ones it has.
-func mirrorAnswerOf(req ops.MirrorRequest, repos []hq.AppRepo) (mirrorAnswer, error) {
+// repositories in HQ: connected when the asked one is already mirrored, that
+// is a valid remote through the organisation's GitHub app whose main HQ says
+// is copied or paused (diverged, which the Mate itself repairs), else asked.
+// An older HQ says nothing of main, so its valid remote alone answers.
+// A repository the application does not have is refused, naming the ones it has.
+func mirrorAnswerOf(req ops.MirrorRequest, repos []hq.AppRepo, repo *hq.MateRepo) (mirrorAnswer, error) {
 	i := slices.IndexFunc(repos, func(r hq.AppRepo) bool { return r.Name == req.Repo })
 	if i < 0 {
 		names := make([]string, 0, len(repos))
@@ -126,7 +128,13 @@ func mirrorAnswerOf(req ops.MirrorRequest, repos []hq.AppRepo) (mirrorAnswer, er
 			fmt.Sprintf("The application in HQ has no repository %q, so nothing was asked", req.Repo),
 			"repo is a repository of the application in HQ, by its name: "+have+".")
 	}
-	if remote := repos[i].Remote; remote.Mirrored() {
+	remote := repos[i].Remote
+	complete := true
+	if repo != nil && repo.Origin != nil && repo.Origin.Main != "" {
+		settled := repo.Origin.Main == "copied" || repo.Origin.Main == "paused"
+		complete = repo.Origin.Mode == hq.OriginOnGitHub && settled && remote != nil && topology.SameRepoURL(repo.Origin.URL, remote.URL)
+	}
+	if remote.Mirrored() && complete {
 		return mirrorAnswer{
 			Connected: &mirrorConnected{Mirror: ops.MirrorConnection{Repo: req.Repo, URL: remote.URL}},
 			NextActions: fmt.Sprintf("Nothing was asked: %s already has a remote in HQ, %s. If the person asked to connect it, tell them so in one sentence; "+

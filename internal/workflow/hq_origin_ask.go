@@ -58,10 +58,38 @@ func RecordHQOriginAsk(stateDir string, ask HQOriginAsk) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("origin ask record mkdir: %w", err)
 	}
+	unlock, err := lockHQChangeFile(filepath.Dir(path)+".lock", hqChangeWriteWait)
+	if err != nil {
+		return fmt.Errorf("lock origin asks: %w", err)
+	}
+	defer unlock()
+	other, err := OtherHQOriginAsk(stateDir, ask.Repo, ask.URL)
+	if err != nil {
+		return err
+	}
+	if other.Repo != "" {
+		return fmt.Errorf("repository %q already has an open ask for %s", other.Repo, other.URL)
+	}
 	if err := atomicWriteJSON(filepath.Dir(path), ".ask-*.tmp", path, ask); err != nil {
 		return fmt.Errorf("write origin ask record: %w", err)
 	}
 	return nil
+}
+
+// OtherHQOriginAsk is another repository's open ask of url, with the address
+// as it asked it; none is zero. The person is asked once per address, for the
+// one repository its code comes into.
+func OtherHQOriginAsk(stateDir, repo, url string) (HQOriginAsk, error) {
+	asks, err := HQOriginAsks(stateDir)
+	if err != nil {
+		return HQOriginAsk{}, err
+	}
+	for _, ask := range asks {
+		if ask.Repo != repo && topology.SameRepoURL(ask.URL, url) {
+			return ask, nil
+		}
+	}
+	return HQOriginAsk{}, nil
 }
 
 // ReadHQOriginAsk is repo's open ask, false when none is. A record that does
@@ -112,7 +140,11 @@ func HQOriginAsks(stateDir string) ([]HQOriginAsk, error) {
 		if !ok || e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		if ask, open, err := ReadHQOriginAsk(stateDir, repo); err == nil && open {
+		ask, open, err := ReadHQOriginAsk(stateDir, repo)
+		if err != nil {
+			return nil, err
+		}
+		if open {
 			asks = append(asks, ask)
 		}
 	}

@@ -12,7 +12,7 @@ import (
 // address's code comes into, has the agent plan its parts into it and names
 // the withdrawal of that ask; zcp records no second ask, and the same
 // repository asked again is asked again.
-// witness: internal/tools/origin.go | if ask.Repo != req.Repo && topology.SameRepoURL(ask.URL, req.URL) { → if false {
+// witness: internal/workflow/hq_origin_ask.go | if ask.Repo != repo && topology.SameRepoURL(ask.URL, url) { → if false {
 func TestOriginRequest_OROneRepo_OneAddressIsAskedForOneRepository(t *testing.T) {
 	stateDir := t.TempDir()
 	if err := workflow.RecordHQOriginAsk(stateDir, workflow.HQOriginAsk{URL: "https://github.com/acme/app", Repo: "web"}); err != nil {

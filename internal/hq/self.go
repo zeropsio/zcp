@@ -212,7 +212,7 @@ type RepoOrigin struct {
 	URL string `json:"url"`
 	// Mode is OriginOnGitHub or OriginFollowed.
 	Mode string `json:"mode"`
-	// Main is how HQ's `main` stands on GitHub. zcp reads OriginMainStopped alone (Stopped).
+	// Main is how HQ's `main` stands on GitHub.
 	Main string `json:"main,omitempty"`
 }
 
