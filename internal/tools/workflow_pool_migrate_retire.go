@@ -1158,10 +1158,6 @@ func poolRetireRefused(resp poolMigrateResponse, refusals ...poolMigrateRefusal)
 	return resp
 }
 
-// poolRetireTagsNamed bounds the tags named one by one: a fetch of another
-// remote can bring hundreds.
-const poolRetireTagsNamed = 10
-
 // poolRetireBlocking names the census's unsaved work that holds the retire
 // unless forced: every item but the commits only a reflog reaches, which the
 // bundle carries as refs, and Mate's own refs and the files something makes
@@ -1192,11 +1188,7 @@ func poolRetireBlocking(c *ops.PoolMigrateCensus) []string {
 	for _, b := range c.Branches {
 		out = append(out, fmt.Sprintf("branch %s: %d commits on no branch of origin", b.Name, b.Unpushed))
 	}
-	for i, t := range c.Tags {
-		if i == poolRetireTagsNamed {
-			out = append(out, fmt.Sprintf("%d more tags with commits on no local branch and no branch of origin", len(c.Tags)-i))
-			break
-		}
+	for _, t := range c.Tags {
 		out = append(out, fmt.Sprintf("tag %s: %d commits on no local branch and no branch of origin", t.Name, t.Unpushed))
 	}
 	for _, s := range c.Stashes {

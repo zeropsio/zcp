@@ -283,8 +283,8 @@ func TestPoolRetire_PRTagged_ACommitOnlyATagHoldsAsksFirst(t *testing.T) {
 	if rec := retireRecordOf(t, r.f.stateDir); !strings.Contains(strings.Join(rec.KeptInBundle, "\n"), "tag v1") {
 		t.Errorf("in the bundle %q, want the tag named", rec.KeptInBundle)
 	}
-	if named := poolRetireBlocking(&ops.PoolMigrateCensus{Tags: make([]ops.PoolMigrateTag, 12)}); len(named) != 11 || !strings.HasPrefix(named[10], "2 more tags") {
-		t.Errorf("12 tags = %q, want ten named and the rest counted", named)
+	if named := poolRetireBlocking(&ops.PoolMigrateCensus{Tags: make([]ops.PoolMigrateTag, 12)}); len(named) != 12 {
+		t.Errorf("12 tags = %q, want each named: a delete keeps no bundle", named)
 	}
 }
 
