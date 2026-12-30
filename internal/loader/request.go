@@ -134,8 +134,12 @@ func Off(id string) Request { return Request{ID: id, Kind: KindOff} }
 // On turns an off Mate on again.
 func On(id string) Request { return Request{ID: id, Kind: KindOn} }
 
-// HoldLocal leaves the server stopped on every wake until now+for, at most HoldLocalMax.
+// HoldLocal leaves the server stopped on every wake until now+for, at most HoldLocalMax. The loader
+// stops nothing for a hold without a reason, so a blank one is refused.
 func HoldLocal(id, reason string, now time.Time, d time.Duration) (Request, error) {
+	if strings.TrimSpace(reason) == "" {
+		return Request{}, errors.New("hold-local: a reason is required")
+	}
 	if d <= 0 || d > HoldLocalMax {
 		return Request{}, fmt.Errorf("hold-local: %s is outside (0, %s]", d, HoldLocalMax)
 	}
@@ -224,6 +228,11 @@ func Verdict(st State, id string) (code int, line string, done bool) {
 		case OutcomeFailed:
 			failed = append(failed, desc)
 		case OutcomeCommitted:
+			if r.Kind == KindHoldLocal {
+				// the hold expired or was released: the server is not held stopped
+				failed = append(failed, desc)
+				continue
+			}
 			committed = append(committed, desc)
 		case OutcomeHeld:
 			held = append(held, joinOr(nonEmpty(o.Why), desc))

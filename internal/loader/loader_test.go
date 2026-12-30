@@ -131,6 +131,27 @@ func TestHoldLocal_LdrHoldLocal_Bound(t *testing.T) {
 	}
 }
 
+// witness: internal/loader/request.go | 		return Request{}, errors.New("hold-local: a reason is required") → 		reason = ""
+func TestHoldLocal_LdrHoldReason_BlankRefused(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []string{"", " \t"} {
+		if r, err := HoldLocal("h", reason, time.Now(), 5*time.Minute); err == nil {
+			t.Errorf("reason %q: accepted %+v, and the loader stops nothing for it", reason, r)
+		}
+	}
+}
+
+// witness: internal/loader/request.go | 			if r.Kind == KindHoldLocal { → 			if false {
+func TestVerdict_LdrNotHeld_AnEndedHoldFails(t *testing.T) {
+	t.Parallel()
+	for _, why := range []string{"expired", "released"} {
+		st := State{Schema: 1, Receipts: []Receipt{{ID: "h", Kind: KindHoldLocal, Done: true, Outcomes: map[string]Outcome{KindHoldLocal: {State: OutcomeCommitted, Why: why}}}}}
+		if code, line, done := Verdict(st, "h"); code != ExitFailed || !done || line != "failed: hold-local: "+why {
+			t.Errorf("%s: got %d done=%v %q, want 1 done", why, code, done, line)
+		}
+	}
+}
+
 // stateSample is a state.json the loader's run wrote on a test Mate, with one answered request added.
 const stateSample = `{
  "schema": 1,
