@@ -110,7 +110,7 @@ func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProg
 		return nil
 	case !held:
 		progress.say(runningStandupLine(d.statusPath))
-		return nil
+		return func() { d.afterRunning(ctx, progress) }
 	}
 	progress.st().begin()
 	var rows *standupVerdictRows
@@ -143,6 +143,34 @@ func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProg
 			return
 		}
 		progress.say(fmt.Sprintf("ended %s; %s", outcome.verdict.Headline, standupPooledNext(outcome)))
+	}
+}
+
+// standupLockPause is between looks at whether the stand-up that runs ended.
+const standupLockPause = 5 * time.Second
+
+// afterRunning starts over once the stand-up that runs ended: it read HQ before
+// the permission or merge this one was called for.
+func (d standupDeps) afterRunning(ctx context.Context, progress *standupProgress) {
+	for free := false; !free; {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(standupLockPause):
+		}
+		release, held, err := holdStandup(d.batch.stateDir)
+		if err != nil {
+			progress.say(fmt.Sprintf("did not run: %v", err))
+			return
+		}
+		if free = held; held {
+			release()
+		}
+	}
+	readCtx, cancel := context.WithTimeout(ctx, standupBootRead)
+	defer cancel()
+	if run := d.bootRun(ctx, readCtx, progress); run != nil {
+		run()
 	}
 }
 

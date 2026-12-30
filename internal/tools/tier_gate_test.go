@@ -257,6 +257,12 @@ func TestTierGate_MRServicesFirst_ADeletedServiceWaitsForTheNextDeploy(t *testin
 		if len(reports) != 3 || !slices.Equal(reports[2], []string{"redis"}) {
 			t.Fatalf("reports %v", reports)
 		}
+		// A stand-up asks and creates beside a pass that had cleared HQ's asks.
+		v.cleared = true
+		mock.WithServices([]platform.ServiceStack{stage, pool, builtService("redis")})
+		if end := previewMainsPass(t.Context(), d, read, &v, nil); len(end.unread) != 0 || len(reports) != 4 || len(reports[3]) != 0 {
+			t.Fatalf("HQ keeps the stand-up's ask: %+v, reports %v", end, reports)
+		}
 	})
 }
 
@@ -387,6 +393,12 @@ func TestTierGate_SBPermission_TheStandupLeavesWaitingPartsAndBuildsAllowedOnes(
 					}
 				}
 				if answer == "create" {
+					// Another stand-up runs while the permission comes.
+					release, _, err := holdStandup(d.batch.stateDir)
+					if err != nil {
+						t.Fatal(err)
+					}
+					time.AfterFunc(12*time.Second, release)
 					_, dep, _, _ := movedWaiting(t, "")
 					dep.client, dep.httpClient, dep.stateDir = p, server, d.batch.stateDir
 					mains := NewPreviewMains()

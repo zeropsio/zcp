@@ -102,7 +102,7 @@ type besideImport struct {
 	// lost is a look Zerops does not answer; gone, that the other run's services
 	// fail and leave the list.
 	lost int
-	gone bool
+	gone []string
 }
 
 func (c *besideImport) ImportServices(ctx context.Context, project, content string) (*platform.ImportResult, error) {
@@ -127,8 +127,8 @@ func (c *besideImport) ListServicesDirect(ctx context.Context, _ string) ([]plat
 	if c.lost > 0 && c.looks == c.lost {
 		return nil, &platform.PlatformError{Code: platform.ErrAPITimeout, Message: "no answer"}
 	}
-	if c.gone && c.looks > 2 {
-		return []platform.ServiceStack{{Name: "mate"}}, nil
+	if c.looks > 2 {
+		live = slices.DeleteFunc(live, func(svc platform.ServiceStack) bool { return slices.Contains(c.gone, svc.Name) })
 	}
 	for i := range live {
 		if c.looks > 3 {
@@ -144,7 +144,7 @@ func (c *besideImport) ListServicesDirect(ctx context.Context, _ string) ([]plat
 //
 // witness: internal/tools/tier_services.go | if g.live[host] != nil { → if g.live[host] != nil && host != "queue" {
 // witness: internal/tools/tier_services.go | time.Since(start) > tierServiceWait → true
-// witness: internal/tools/tier_services.go | if g.live[pending] == nil { → if false {
+// witness: internal/tools/tier_services.go | return g.live[host] == nil }); i >= 0 → return g.live[host] == nil }); i > 0
 // witness: internal/tools/tier_services.go | if ctx.Err() != nil || platform → if true || platform
 func TestAddTierServices_MRServicesBeside_TheRunThatComesSecondTakesTheOthersService(t *testing.T) {
 	t.Parallel()
@@ -158,12 +158,13 @@ func TestAddTierServices_MRServicesBeside_TheRunThatComesSecondTakesTheOthersSer
 		during  []platform.ServiceStack
 		created []string
 		lost    int
-		gone    bool
+		gone    []string
 	}{
-		{"the other creates both", []platform.ServiceStack{creating("cache"), creating("queue")}, nil, 0, false},
-		{"the other creates the cache alone", []platform.ServiceStack{creating("cache")}, []string{"queue"}, 0, false},
-		{"one look goes unanswered", []platform.ServiceStack{creating("cache"), creating("queue")}, nil, 2, false},
-		{"the other fails to create them", []platform.ServiceStack{creating("cache"), creating("queue")}, nil, 0, true},
+		{"the other creates both", []platform.ServiceStack{creating("cache"), creating("queue")}, nil, 0, nil},
+		{"the other creates the cache alone", []platform.ServiceStack{creating("cache")}, []string{"queue"}, 0, nil},
+		{"one look goes unanswered", []platform.ServiceStack{creating("cache"), creating("queue")}, nil, 2, nil},
+		{"the other fails to create them", []platform.ServiceStack{creating("cache"), creating("queue")}, nil, 0, []string{"cache", "queue"}},
+		{"the other fails to create the queue alone", []platform.ServiceStack{creating("cache"), creating("queue")}, nil, 0, []string{"queue"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -175,7 +176,7 @@ func TestAddTierServices_MRServicesBeside_TheRunThatComesSecondTakesTheOthersSer
 				if err == nil {
 					err = g.waitServices(t.Context())
 				}
-				if tc.gone {
+				if tc.gone != nil {
 					if err == nil {
 						t.Fatal("the service disappeared while the other run created it")
 					}

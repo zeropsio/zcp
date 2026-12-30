@@ -632,7 +632,12 @@ func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead, value
 		return mainsEnd{lines: added}.failed(fmt.Errorf("main is not deployed to its previews yet: could not add the services and variables the application's recipe declares: %w", err))
 	}
 	end := deployMains(ctx, d, read, *app, services, values, done, added)
-	if !values.cleared && len(end.unread) == 0 {
+	// A stand-up asks HQ too, in this process or an agent's: its record says HQ still holds an ask.
+	asked, err := readServiceWait(d.stateDir)
+	if err != nil {
+		end.lines = append(end.lines, err.Error())
+	}
+	if (!values.cleared || asked != nil) && len(end.unread) == 0 {
 		// A stage that waited for another service may still need its first build.
 		for _, p := range values.source.tier.Pairs {
 			if p.DevPool && slices.ContainsFunc(p.Stages, func(st workflow.MateTierRuntime) bool { return !hasBuild(gate.live, st.Hostname) }) {
@@ -645,6 +650,8 @@ func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead, value
 		if _, err := gate.hqc.Services(ctx, report); err != nil {
 			end.lines = append(end.lines, "could not clear the service needs: "+err.Error())
 			values.mains = ""
+		} else if err := forgetServiceWait(d.stateDir); err != nil {
+			end.lines = append(end.lines, err.Error())
 		} else {
 			values.cleared = true
 		}

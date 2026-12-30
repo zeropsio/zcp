@@ -687,7 +687,8 @@ func (src *standupSource) importAbsentParts(ctx context.Context, progress *stand
 	if err != nil {
 		return err
 	}
-	if len(g.waiting) == 0 {
+	// A new Mate lacks nothing: its pools build beside its databases.
+	if len(g.report.Needs) > 0 && len(g.waiting) == 0 {
 		if err := g.waitServices(ctx); err != nil {
 			return err
 		}

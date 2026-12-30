@@ -608,6 +608,42 @@ func TestPreviewObserver_RBOpened_TheLinksOpeningReadsHQOnlyForAHeldBuild(t *tes
 	}
 }
 
+// witness: internal/tools/review_build_watch.go | job.services = errors.As(err, &wait) → job.services = errors.As(err, &wait) && false
+func TestPreviewObserver_RBServiceWait_ThePassStartsABuildThatWaitedForAServiceAgain(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"waited for a service": {fmt.Errorf("run Preview build build-1: %w", previewServiceWait{"redis"}), true},
+		"HQ was not read":      {errors.New("the part set was unavailable before Take"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				state := previewTestState(t, hqtest.Change(t, "state.previewBuild.queued"))
+				read := state.read()
+				builds, err := read.PreviewBuilds()
+				if err != nil {
+					t.Fatal(err)
+				}
+				job := &previewJob{build: builds[0], cancel: func() {}, changed: make(chan struct{}, 1)}
+				started := false
+				o := previewObserver{jobs: map[string]*previewJob{builds[0].ID: job}, mains: finishedMains(read), last: read, log: func(string) {},
+					deps: func(context.Context) (devGitDeps, bool) { started = true; return devGitDeps{}, false }}
+				o.end(builds[0].ID, job, tc.err)
+				go o.run(ctx, nil, nil, nil)
+				synctest.Wait()
+				if started != tc.want {
+					t.Errorf("the pass started the build again: %t, want %t", started, tc.want)
+				}
+			})
+		})
+	}
+}
+
 // witness: internal/tools/mate_state_reads.go | again = time.After(delay) → again = nil
 // witness: internal/tools/mate_state_reads.go | } else if retryMateRead(answer.Err()) { → } else if answer.Err() != nil {
 func TestMateStateShare_RBAskedAgain_AWholeReadHQDidNotAnswerIsAskedAgain(t *testing.T) {

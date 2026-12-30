@@ -826,7 +826,7 @@ func (p mateRuns) publish(ctx context.Context) {
 	}
 	if err := ops.PublishMateRuns(ctx, p.stateDir, p.statusPath, readZerops, func(_ context.Context, copies *mate.CopyStatus, stored []mate.Run) []mate.Run {
 		read := zerops
-		hosts, err := awaitedServices(p.stateDir)
+		hosts, err := awaitedPermissions(p.stateDir)
 		if err != nil {
 			p.log(err.Error())
 			return nil
@@ -858,7 +858,7 @@ func (p mateRuns) publish(ctx context.Context) {
 // A permission change need not cause a Zerops event.
 func publishServiceWait(ctx context.Context, stateDir string) {
 	err := ops.PublishMateRuns(ctx, stateDir, mate.StatusFilePath(), nil, func(_ context.Context, _ *mate.CopyStatus, stored []mate.Run) []mate.Run {
-		hosts, err := awaitedServices(stateDir)
+		hosts, err := awaitedPermissions(stateDir)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[zcp] %v\n", err)
 			return nil

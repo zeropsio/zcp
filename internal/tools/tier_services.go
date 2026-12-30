@@ -106,6 +106,7 @@ func (g *tierGate) relist(ctx context.Context) error {
 
 // An import beside this run can still be building when its name first appears.
 func (g *tierGate) waitServices(ctx context.Context) error {
+	seen := slices.DeleteFunc(slices.Clone(g.services), func(host string) bool { return g.live[host] == nil })
 	for start := time.Now(); ; {
 		building, err := firstBuilds(ctx, g.client, g.project, g.live, g.utilities)
 		if err != nil {
@@ -138,8 +139,8 @@ func (g *tierGate) waitServices(ctx context.Context) error {
 			if ctx.Err() != nil || platform.ClassOf(err) != platform.ClassUnreachable {
 				return err
 			}
-		} else if g.live[pending] == nil {
-			return fmt.Errorf("%s disappeared while being created", pending)
+		} else if i := slices.IndexFunc(seen, func(host string) bool { return g.live[host] == nil }); i >= 0 {
+			return fmt.Errorf("%s disappeared while being created", seen[i])
 		}
 	}
 }

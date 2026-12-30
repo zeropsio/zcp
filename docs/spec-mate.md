@@ -3056,7 +3056,8 @@ than its repository's stage target. A partial list or an unknown running commit 
 
 HQ owns permission for each missing hostname at the tier's recipe commit (`docs/mate-contract.md`).
 While any answer waits, main's preview keeps its last version, no stage restarts and Preview builds can proceed.
-The gate lists the waiting hostnames in `hq/awaited-services.json` for display and removes it when none wait.
+The gate and the stand-up record in `hq/awaited-services.json` which hostnames wait for permission (`waiting`) and which are
+being created (`creating`). Only the preview pass removes the file, once HQ took the report that nothing is missing.
 A change of service names during the wait calls for a fresh comparison. A service made by hand counts like any other.
 An allowed creation takes the project's missing variables first, then managed services and public utilities, then parts.
 A definite failure goes to HQ with the ask id and Zerops' words. A lost answer calls for a fresh list.
@@ -3485,7 +3486,7 @@ pages?, pagesAt?}`:
 | `part` | the hostname of the part's main's preview |
 | `setup` | the part's `zeropsSetup` (its stage's, for a `dev` run): what a Try item names beside `repo` (§2.8g); absent when the pair records none |
 | `host` | the lease alias or dev service hostname (`dev`), the preview service's hostname (`preview`), the stage's hostname (`main`) |
-| `awaits` | Every `main` run lists the sorted hostnames that await permission or creation because one missing service holds the whole Mate's main. A change to this list alone publishes the runs again. Other runs and a main that waits for nothing omit it. |
+| `awaits` | Every `main` run lists the sorted hostnames, at most 50, that await the person's permission because one missing service holds the whole Mate's main. A change to this list alone publishes the runs again. Other runs and a main that waits for nothing omit it. |
 | `branch` | `dev` only: the copy's branch |
 | `change` | `preview`: the change's number from its mark; `dev`: on a caller's copy (`docs/spec-workflows.md` §8 DP-44), the number of the change its branch's group serves (zcp's change ledger, DP-33), absent while the branch has none |
 | `role` | `preview`: `changed` or `caller` from its mark; `dev`: `caller` on a caller's copy, absent on any other |

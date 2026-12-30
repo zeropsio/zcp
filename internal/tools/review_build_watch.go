@@ -63,6 +63,7 @@ type previewJob struct {
 	cancel         context.CancelFunc
 	next           time.Time
 	state          previewJobState
+	services       bool // ended for a service main waits for: the preview pass starts it again too
 }
 
 // running is a job whose worker still has the build.
@@ -177,6 +178,11 @@ func (o *previewObserver) run(ctx context.Context, stateRead <-chan hq.MateRead,
 			o.look(ctx, true, read)
 		case <-o.mains.wake:
 			if o.last.Err() == nil {
+				for id, job := range o.jobs {
+					if job.services {
+						delete(o.jobs, id) // the pass may have brought what it waited for
+					}
+				}
 				o.look(ctx, false, o.last)
 			}
 		case <-opened:
@@ -246,6 +252,8 @@ func (o *previewObserver) end(id string, job *previewJob, err error) {
 	}
 	if job.state == jobTaking && !errors.Is(err, errPreviewMainsMoved) {
 		job.state = jobToTake
+		var wait previewServiceWait
+		job.services = errors.As(err, &wait)
 		select {
 		case <-job.changed: // A wake came before the worker ended.
 		default:

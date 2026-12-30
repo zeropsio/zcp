@@ -187,43 +187,86 @@ func mainWaitWords(hosts []string) string {
 
 const awaitedServicesFile = "awaited-services.json"
 
-// Only HQ decides what the Mate may create.
-func awaitedServices(stateDir string) ([]string, error) {
+// serviceWait is what main waits for: a permission (Waiting) or a creation it has (Creating). Only HQ decides what
+// the Mate may create. With both empty HQ has yet to hear that nothing is missing.
+type serviceWait struct {
+	Waiting  []string `json:"waiting"`
+	Creating []string `json:"creating"`
+}
+
+// readServiceWait is nil where nothing was asked since HQ last heard that nothing is missing.
+func readServiceWait(stateDir string) (*serviceWait, error) {
 	data, err := os.ReadFile(filepath.Join(stateDir, hqStateDir, awaitedServicesFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
-	var hosts []string
+	wait := &serviceWait{}
 	if err == nil {
-		err = json.Unmarshal(data, &hosts)
+		err = json.Unmarshal(data, wait)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read awaited services: %w", err)
 	}
+	return wait, nil
+}
+
+func awaitedServices(stateDir string) ([]string, error) {
+	wait, err := readServiceWait(stateDir)
+	if wait == nil || len(wait.Waiting)+len(wait.Creating) == 0 {
+		return nil, err
+	}
+	hosts := slices.Concat(wait.Waiting, wait.Creating)
+	slices.Sort(hosts)
 	return hosts, nil
+}
+
+// awaitedPermissions leaves out what is being created: the person has answered it. HQ reads at most 50.
+func awaitedPermissions(stateDir string) ([]string, error) {
+	wait, err := readServiceWait(stateDir)
+	if wait == nil {
+		return nil, err
+	}
+	return wait.Waiting[:min(len(wait.Waiting), 50)], nil
 }
 
 func clearServiceWait(ctx context.Context, d devGitDeps) mainsEnd {
 	g := tierGate{stateDir: d.stateDir, rt: d.rt}
-	if err := g.record(ctx); err != nil {
+	err := g.record(ctx)
+	if err == nil {
+		err = forgetServiceWait(d.stateDir)
+	}
+	if err != nil {
 		return mainsEnd{lines: []string{err.Error()}}
 	}
 	return mainsEnd{}
 }
 
+// forgetServiceWait keeps what another run began to wait for since.
+func forgetServiceWait(stateDir string) error {
+	if hosts, err := awaitedServices(stateDir); err != nil || len(hosts) > 0 {
+		return err
+	}
+	if err := os.Remove(filepath.Join(stateDir, hqStateDir, awaitedServicesFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("clear awaited services: %w", err)
+	}
+	return nil
+}
+
 func (g *tierGate) record(ctx context.Context) error {
 	path := filepath.Join(g.stateDir, hqStateDir, awaitedServicesFile)
 	slices.Sort(g.waiting)
-	hosts := slices.Concat(g.waiting, slices.Collect(maps.Keys(g.allowed)))
-	slices.Sort(hosts)
-	if previous, err := awaitedServices(g.stateDir); err == nil && slices.Equal(previous, hosts) {
-		return nil
-	}
-	if len(hosts) == 0 {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("clear awaited services: %w", err)
+	wait := serviceWait{Waiting: slices.Clone(g.waiting), Creating: slices.Sorted(maps.Keys(g.allowed))}
+	previous, err := readServiceWait(g.stateDir)
+	if err == nil {
+		if previous == nil {
+			if len(wait.Waiting)+len(wait.Creating) == 0 {
+				return nil
+			}
+		} else if slices.Equal(previous.Waiting, wait.Waiting) && slices.Equal(previous.Creating, wait.Creating) {
+			return nil
 		}
-	} else if err := writeAwaitedServices(path, hosts); err != nil {
+	}
+	if err := writeAwaitedServices(path, wait); err != nil {
 		return err
 	}
 	if g.rt.MateEnabled {
@@ -232,8 +275,8 @@ func (g *tierGate) record(ctx context.Context) error {
 	return nil
 }
 
-func writeAwaitedServices(path string, hosts []string) error {
-	data, err := json.Marshal(hosts)
+func writeAwaitedServices(path string, wait serviceWait) error {
+	data, err := json.Marshal(wait)
 	if err != nil {
 		return err
 	}

@@ -1887,8 +1887,13 @@ func TestMateRuns_MRAwaits_AWaitAloneUpdatesEveryMain(t *testing.T) {
 	if err := g.record(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	check("redis")
-	g.allowed = nil
+	check()
+	g.waiting = []string{"db"}
+	if err := g.record(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	check("db")
+	g.waiting, g.allowed = nil, nil
 	if err := g.record(t.Context()); err != nil {
 		t.Fatal(err)
 	}
