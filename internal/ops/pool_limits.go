@@ -561,13 +561,18 @@ func joinAnd(names []string) string {
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
+func PoolMaxNeedsLeaseCheck(current *platform.ServiceStack, to int) bool {
+	eff := effectiveAutoscaling(current)
+	return eff == nil || eff.HorizontalMaxCount <= 0 || int32(to) < eff.HorizontalMaxCount
+}
+
 // planPoolShrink reads which containers lowering svc's maxContainers to `to`
 // deletes. A raise (to at or above the maximum the service runs with) can
 // delete nothing and reads nothing. Otherwise the orchestrator lists the
 // containers (check-before-mutate); one that cannot be asked leaves Unread.
 func planPoolShrink(ctx context.Context, d LeaseDeps, svc, current *platform.ServiceStack, to int) (PoolShrink, error) {
 	s := PoolShrink{Pool: svc.Name, To: to}
-	if eff := effectiveAutoscaling(current); eff != nil && eff.HorizontalMaxCount > 0 && int(eff.HorizontalMaxCount) <= to {
+	if !PoolMaxNeedsLeaseCheck(current, to) {
 		return s, nil
 	}
 	records, err := readLeaseRecords(d.StateDir)

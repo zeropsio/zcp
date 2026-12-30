@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -107,6 +108,42 @@ func TestProdOps_LTScale_ChangingOneBoundKeepsTheOtherSettings(t *testing.T) {
 			}
 			if !reflect.DeepEqual(admin.sent, want) {
 				t.Errorf("production sent %+v, want %d..%d containers, %s CPU and %g GB minimum RAM", admin.sent, tt.wantMin, tt.wantMax, mode, ram)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/launch_prod_ops.go | topology.IsPoolType(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) → topology.IsPoolVMType(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName)
+func TestProdOps_LTPoolMax_ProtectsLeasesBeforeScaling(t *testing.T) {
+	for _, tt := range []struct {
+		name, kind string
+		current    int32
+		change     launchRuntimeScaling
+		refuse     bool
+	}{
+		{"lower maximum", "swarm@1", 5, launchRuntimeScaling{MaxContainers: 3}, true},
+		{"both bounds", "ubuntu/swarm-vm@1", 5, launchRuntimeScaling{MinContainers: 1, MaxContainers: 3}, true},
+		{"unknown maximum", "swarm@1", 0, launchRuntimeScaling{MaxContainers: 3}, true},
+		{"same maximum", "swarm@1", 3, launchRuntimeScaling{MaxContainers: 3}, false},
+		{"raise maximum", "swarm-vm@1", 2, launchRuntimeScaling{MaxContainers: 3}, false},
+		{"minimum only", "swarm@1", 5, launchRuntimeScaling{MinContainers: 1}, false},
+		{"lower runtime maximum", "nodejs@22", 5, launchRuntimeScaling{MaxContainers: 3}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			admin := platform.NewMockProjectAdminClient().WithServices([]platform.ServiceStack{{
+				ID: "svc", Name: "app", ProjectID: "prod",
+				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: tt.kind},
+				CurrentAutoscaling:   &platform.CustomAutoscaling{HorizontalMaxCount: tt.current},
+			}})
+			result := prodOpsScale(t.Context(), admin, &launchState{TargetProjectID: "prod"}, WorkflowInput{
+				TargetService: "app", RuntimeScaling: map[string]launchRuntimeScaling{"app": tt.change},
+			})
+			var want []string
+			if !tt.refuse {
+				want = []string{"scale:svc"}
+			}
+			if result.IsError != tt.refuse || !slices.Equal(admin.LifecycleCalls, want) {
+				t.Errorf("calls = %v, want %v, refusal = %t, want %t: %s", admin.LifecycleCalls, want, result.IsError, tt.refuse, getTextContent(t, result))
 			}
 		})
 	}

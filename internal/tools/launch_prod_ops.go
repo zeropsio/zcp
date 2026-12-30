@@ -489,6 +489,12 @@ func prodOpsScale(ctx context.Context, admin platform.ProjectAdminClient, state 
 		change.MinContainers = &scaling.MinContainers
 	}
 	if scaling.MaxContainers > 0 {
+		if topology.IsPoolType(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) && ops.PoolMaxNeedsLeaseCheck(svc, scaling.MaxContainers) {
+			return convertError(platform.NewPlatformError(
+				platform.ErrPrerequisiteMissing,
+				fmt.Sprintf("Production scaling cannot check which leases a maximum of %d containers would remove from pool %q.", scaling.MaxContainers, svc.Name),
+				"Keep the current maximum or scale the pool from its project where leases can be checked."), WithRecoveryStatus())
+		}
 		change.MaxContainers = &scaling.MaxContainers
 	}
 	proc, err := ops.ScalingReplacement(svc, change).Send(ctx, admin.SetServiceScaling)
