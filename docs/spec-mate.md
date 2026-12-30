@@ -465,8 +465,8 @@ project variable sharing (C-14): it reads the project's `envIsolation` once and,
 admit the container (`service@<container>` or `none`), updates the entry with the Mate's own key,
 adding `service@<container>` and keeping every other rule, and prints the one change; a
 `-service@<container>` rule is someone's choice and stays, as does every service's own value; and
-the HQ git credential: the Mate's own git config (`~/.gitconfig`) gets HQ's helper under HQ's scope,
-the one a dev copy's checkout carries, so git in the Mate's shell reaches an HQ repository in any
+the Git credential helper for HQ. The Mate's `~/.gitconfig` scopes the helper to HQ's host
+just as a dev copy's checkout does, so git in the Mate's shell reaches an HQ repository in any
 directory (INIT-HQ-GIT); it asks `zcp hq git-credential` at each call and stores no key. A
 refusal is printed once, the start completes and nothing retries; the data console then answers
 `no_credentials`. A container that is no Mate never asks. Each step is idempotent, so a second run changes nothing. It reads the key
@@ -1561,13 +1561,8 @@ A project without a Mate uses the plain-project door (§6.7); it does not change
 contract. Once the project has a Mate, zcp uses the
 existing Mate routes and credential flow at the same repository addresses.
 
-The Mate's hello carries `{type: "hello", key, serviceId, origin, gitFingerprint?}`.
-`gitFingerprint`, when present, is `sha256(sha256(credential))`, where each `sha256` hashes the
-UTF-8 string and returns lowercase hexadecimal: the outer hash takes the first digest's hex string,
-not its raw bytes. It lets HQ retain that credential across a relink without sending its secret (mate
-HL2).
-`origin` is its public
-origin: HTTPS, a bare origin, no path; HQ requires no particular host suffix. HQ validates it,
+The Mate's `hello` includes the project key, `serviceId` and its public `origin` (HQ's protocol, *Mate link*).
+The origin must use HTTPS and have no path. HQ requires no particular host suffix. HQ validates it,
 keeps it with the link and returns it in the ticket answer; an invalid origin closes the link as
 bad hello. No Zerops read discovers it: the server takes it from the platform's `zeropsSubdomain`,
 which reaches its environment through the live env store (`docs/mate-contract.md`, MD-8), so nothing is set by hand
@@ -4202,7 +4197,7 @@ a span attribute.
 
 | Credential                | Bound to                                                         | Who holds it                                | Lives           | Used for                                                                                   |
 | ------------------------- | ---------------------------------------------------------------- | ------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------ |
-| Project key `ZCP_API_KEY` | one project at `BASIC_USER` or `ADMIN`, organisation `NO_ACCESS` | the `zcp` container (sensitive variable)    | until re-minted | everything Zerops-side inside the container; the HQ link; the container's own project read |
+| Project key `ZCP_API_KEY` | one project at `BASIC_USER` or `ADMIN`, organisation `NO_ACCESS` | the `zcp` container (sensitive variable)    | until re-minted | everything Zerops-side inside the container; the HQ link and Git access (§2.8); the container's own project read |
 | Provider (AI) logins      | the Mate's current owner                                         | the container                               | the provider's  | agent runs; signed out on hand-over                                                        |
 
 - **The project key, `ZCP_API_KEY`** — Zerops' own integration token on the project's `zcp` service,
@@ -4219,8 +4214,8 @@ a span attribute.
   sensitive service variable"). The key passes HQ in memory at each first use — the
   link's first frame, a zcp call's header. When Zerops refuses the key with `401` to the Mate's
   server, the server re-reads `ZCP_API_KEY` from its env store; an unchanged value is reported to HQ
-  in one link frame (`key-refused`), and HQ at once closes the link `key_refused` and revokes the
-  project's Git credential. A changed value is a reconnect with the new key (newest wins, §3.5). zcp
+  in one link frame (`key-refused`). HQ rechecks the key and closes the link with `key_refused`
+  if Zerops confirms the refusal. A changed value is a reconnect with the new key (newest wins, §3.5). zcp
   passes on a `401` it meets by asking HQ to recheck: `POST /api/mate/key-recheck` with the key in
   its usual header. HQ does not trust the caller; it runs one `/user/info` with that key at once (at most one
   recheck per key per minute) and on a definite refusal acts as for `key-refused`. A `403` does not
@@ -4234,21 +4229,6 @@ a span attribute.
   Only the Observe route accepts it, presented with the current own-project native key (§3.6).
   Same-profile processes share this authority; mode `0600` does not isolate processes of the same
   Unix user.
-- **The Mate's Git credential** — HQ-issued. HQ sends it down the Mate's link; the Mate's server
-  keeps it in its memory only, for the `gitFingerprint` its hello reports, and writes no file: the
-  agent's shell runs as the same Unix user, so a file of that user's would put it in the agent's
-  reach. After a server restart it holds none until HQ sends one on the next link (HQ sends one to
-  a link reporting no fingerprint). zcp neither reads nor names it, and what Git presents to HQ
-  stays the project key through `zcp hq git-credential` (§2.8): neither a dev service nor a pool
-  holds a credential, since their git reaches HQ only through the
-  relay, which presents the project key over the session (§2.8, §6.8). It opens HQ's git for the applications that hold the Mate's project, fetch,
-  and push only to the project's own change branches (the rules of §10.10, *A Mate's git*); no HQ
-  API, no Zerops. HQ sends one on every link where none is live for the project, and whenever the
-  project enters an application; it sends `null` (revoked) when the project leaves it. Lives until
-  HQ revokes it or replaces it with a new one over the link. Why the project key is never stored there: a
-  dev service or pool runs the application's code and its dependencies, and `ZCP_API_KEY` there
-  would give a malicious dependency project-wide Zerops write; the relay hands it to git for one
-  request, over the session, and stores nothing.
 
 ### 3.5 A Mate starts and links
 
@@ -4280,7 +4260,7 @@ a span attribute.
   backoff: the same hello hears the same answer. The Mate dials again once its env store changed
   (where a new `ZCP_API_KEY` lands), when it restarts, or after 15 minutes for what the container
   cannot see (HQ holding the project as a Mate again, the token edited in Zerops).
-- On every link HQ sends the Mate's state and the Mate's Git credential on the terms of §3.3.
+- HQ sends the Mate's state on every link.
 
 ### 3.6 zcp's calls and git
 
@@ -4377,8 +4357,8 @@ a span attribute.
   websocket connect; a closed websocket reconnects with backoff.
 - **What the server holds.** No session store, no HMAC key, no Zerops person token, no member list:
   its own project as last read with the project key, the open connections with their role and
-  grant (each ticket a browser presents is redeemed at HQ in one call and kept nowhere), the project
-  key read from the env store at each connect and each read, and the Git credential HQ sent its link, in memory only.
+  grant (each ticket a browser presents is redeemed at HQ in one call and kept nowhere), and the project
+  key read from the env store at each connect and each read.
 
 ### Invariants
 
@@ -5545,13 +5525,13 @@ origin is HQ fetches its lazy contents from HQ. A push a hook starts inside a ca
 gets the call's read token, and GitHub refuses it. Each token is revoked when the call ends, also
 when it was cancelled — `DELETE
 /installation/token` at GitHub's API on a detached context, best effort, a failure one stderr line
-naming the repository, never the token. The Mate's HQ credential is never revoked. No credential
+naming the repository, never the token. The relay never revokes the project key. No credential
 reaches ssh's argv, the caller's stdout or stderr, or a file the call leaves in the dev service.
 
 **Residual risk.** Code the call starts in the dev service — a hook, an alias, what a hook runs —
 inherits descriptors 3 and 4 and can ask, while the call lasts, for what the call is answered with:
-a read token for the pair's GitHub repository, and the Mate's HQ credential, which covers every HQ
-repository of the application (new exposure for a pair not wired through). zcp asks HQ only for
+a read token for the pair's GitHub repository and the project key. The key grants access to every HQ
+repository of the application and to the project's Zerops API (§3.3). zcp asks HQ only for
 GitHub tokens that read; what HQ answers a request for any other access is HQ's to state.
 
 **What stays.** `zcp hq git-credential` and the helpers persisted in a checkout's `.git/config`
@@ -6017,10 +5997,9 @@ reads of its organisation as its registered person (`POST /api/mate/chief/read`,
 application's open tasks (`GET /api/mate/tasks`, §6.11); a read
 token for a GitHub repository at that call (`GET
 /api/mate/git-credential?host=github.com&path=…&access=read`, §5.10 — never one that can write);
-git over HTTPS at `/git/<orgId>/<appId>/<repo>.git` (the organisation is the project's Zerops `clientId`; the address without it answers 404) with the Mate's Git credential (§3.3) or its project key (§2.8), which today takes a Mate's push only
-on the branch of its own open change, only forward — zcp's guidance already pushes a branch of the
-agent's own, which takes the relaxed rule (any branch name; `main` and tags HQ's) on HQ's
-side. §10.10 is what zcp does with it.
+Git over HTTPS at `/git/<orgId>/<appId>/<repo>.git` with the project key (§2.8).
+The organisation is the project's Zerops `clientId`. Without it the address returns `404`.
+For branch and push rules see §10.10, *A Mate's git*.
 
 **Code changes.** HQ owns the change wire and Draft visibility
 (`zeropsio/mate-hq:spec/protocol.md`, Changes). A branch read returns the Mate's open record
