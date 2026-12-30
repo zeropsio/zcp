@@ -10,6 +10,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/testhttp"
@@ -204,5 +206,15 @@ func TestGetProcess_NotFound_IsAPlatformError(t *testing.T) {
 	z := NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv))
 	if _, err := z.GetProcess(context.Background(), "proc-1"); err == nil {
 		t.Fatal("GetProcess on a 404 returned no error")
+	}
+}
+
+// witness: internal/platform/zerops_direct.go | int(out.Total) > len(out.List) → int(out.Total) < len(out.List)
+func TestListServicesDirect_RCShort_AServicePageCannotHideAService(t *testing.T) {
+	t.Parallel()
+	route := &recordedRoute{method: http.MethodGet, path: regexp.MustCompile("/service-stack$"), body: []byte(`{"total":2,"list":[{"projectId":"project"}]}`)}
+	client := newZeropsClientOn(func() string { return "test" }, "https://platform.example/", &http.Client{Transport: &recordedTransport{t: t, routes: []*recordedRoute{route}}})
+	if _, err := client.ListServicesDirect(t.Context(), "project"); err == nil || !strings.Contains(err.Error(), "1 of 2") {
+		t.Fatalf("short list: %v", err)
 	}
 }

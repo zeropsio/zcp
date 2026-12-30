@@ -6,26 +6,10 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 )
 
-// KeepStandupOnRecipeMerge runs standup, the stand-up (docs/spec-mate.md
-// §2.8b B-2), each time the recipe repository's main moves in the Mate's
-// state as stateRead hands it over: HQ's `merged` of `group` patches the
-// read, and a whole read names the new main too. A merged Draft that adds
-// parts brings their tier entries there, and the stand-up imports and builds
-// the stages the project lacks; every Mate of the application reads the same
-// main, so each one imports the parts. A first main is a move too: a
-// recipe repository HQ made has none until its first recipe lands. The
-// first read only says where main is, since the stand-up at the service's
-// start covers it, unless a read failed before it: a move may have come
-// unread then. A read that failed moves nothing. A move while standup runs
-// is the next read's, which runs it again. A move of a code repository's main
-// while the recipe repository has one runs it too: a stage whose first build
-// failed has no code until a build from main succeeds, and the stand-up,
-// whose verdict the person reads, is what builds it again; with every stage
-// built the stand-up's first look finds nothing to do (one service list).
-// A move of the commit HQ names for a code repository's stage (an Update, or
-// a held stage let follow main again) runs it too: the stand-up builds a stage
-// still without code at that commit (stageTargetOf), never past it.
-func KeepStandupOnRecipeMerge(ctx context.Context, stateRead <-chan hq.MateRead, standup func()) {
+// KeepStandupOnRecipeMerge runs one stand-up at a time on permission or a
+// change of recipe, code main or stage target. Boot covers the first read
+// unless it failed, in which case a move may have gone unheard.
+func KeepStandupOnRecipeMerge(ctx context.Context, stateRead <-chan hq.MateRead, allowed <-chan struct{}, standup func()) {
 	var main string
 	var code map[string]string
 	started := false
@@ -33,6 +17,8 @@ func KeepStandupOnRecipeMerge(ctx context.Context, stateRead <-chan hq.MateRead,
 		select {
 		case <-ctx.Done():
 			return
+		case <-allowed:
+			standup()
 		case read, open := <-stateRead:
 			if !open {
 				return

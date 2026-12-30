@@ -97,3 +97,54 @@ func (c Client) RecipeTier(ctx context.Context, tier string) (RecipeTier, error)
 	err := c.call.json(ctx, http.MethodGet, "/api/mate/recipe/"+url.PathEscape(tier), c.authorization(), nil, &read)
 	return read, err
 }
+
+type ServiceNeeds struct {
+	Application string           `json:"application"`
+	Recipe      string           `json:"recipe"`
+	Needs       []string         `json:"needs"`
+	Failed      []ServiceFailure `json:"failed"`
+}
+
+type ServiceFailure struct {
+	Ask string `json:"ask"`
+	Why string `json:"why"`
+}
+
+type ServiceAsk struct {
+	ID       string `json:"id"`
+	Hostname string `json:"hostname"`
+	Answer   string `json:"answer"`
+}
+
+// Services reports the whole set. HQ records the start of each creation it allows.
+func (c Client) Services(ctx context.Context, needs ServiceNeeds) ([]ServiceAsk, error) {
+	const path = "/api/mate/services"
+	if needs.Needs == nil {
+		needs.Needs = []string{}
+	}
+	if needs.Failed == nil {
+		needs.Failed = []ServiceFailure{}
+	}
+	var out struct {
+		Asks []ServiceAsk `json:"asks"`
+	}
+	if err := c.Once().call.json(ctx, http.MethodPut, path, c.authorization(), needs, &out); err != nil {
+		return nil, err
+	}
+	if out.Asks == nil || len(out.Asks) != len(needs.Needs) {
+		return nil, fmt.Errorf("HQ answered %d of %d service needs", len(out.Asks), len(needs.Needs))
+	}
+	wanted := map[string]bool{}
+	for _, host := range needs.Needs {
+		wanted[host] = true
+	}
+	ids := map[string]bool{}
+	for _, ask := range out.Asks {
+		if !wanted[ask.Hostname] || ask.ID == "" || ids[ask.ID] || (ask.Answer != "asked" && ask.Answer != "create" && ask.Answer != "not_now") {
+			return nil, fmt.Errorf("invalid answer from HQ for service %q", ask.Hostname)
+		}
+		delete(wanted, ask.Hostname)
+		ids[ask.ID] = true
+	}
+	return out.Asks, nil
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -25,22 +26,8 @@ const standupBootRead = 15 * time.Second
 // waits on what is in flight.
 const standupBootBound = 20 * time.Minute
 
-// StandupAtBoot is the stand-up zcp's Mate service runs at its start, before
-// the server it supervises launches (internal/service mateLaunchSetup). Under
-// standupBootRead it reads the live services and the HQ tier. Where a pooled
-// part has no build — a pool or a stage of it the project lacks, which the
-// run imports from the tier, or one with no active version, whatever earlier
-// versions failed or were cancelled — or the recorded stand-up failed only on
-// services no part of the tier runs (failedOnAnotherService), it takes the
-// project's one stand-up, writes the verdict with every pooled row building,
-// and returns the rest of the run: import what the project lacks, adopt,
-// ensure each pool's bearer,
-// commit-deploy main to every pool and stage without a build, the verdict
-// written as it goes. Otherwise — a classic tier, nothing to build, a stand-up
-// already running, or a read that failed or ran out — it writes nothing,
-// says why in one line, and returns nil, and today's path applies. env is the container's live env
-// store as it is at each call (as KeepMateDevGit takes it); each line said
-// goes to log.
+// StandupAtBoot checks the tier and permissions before the Mate server starts.
+// When imports can change which parts wait, the run writes rows after importing.
 func StandupAtBoot(ctx context.Context, env func() func(string) string, statusPath string, log func(string)) (run func()) {
 	lookup := env()
 	rt := runtime.DetectFrom(lookup)
@@ -90,26 +77,26 @@ func StandupAtBoot(ctx context.Context, env func() func(string) string, statusPa
 // has no build, the rest of the run under ctx; nil where there is nothing
 // for it. The section is begun only then: a classic Mate's is never touched.
 func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProgress) func() {
-	live, err := d.liveServices(readCtx)
-	if err != nil {
-		progress.say(fmt.Sprintf("did not run: %v", err))
-		return nil
-	}
-	if !projectHasPool(live) {
-		return nil
-	}
 	hqc, src, stop := d.openTier(readCtx, progress)
 	if stop != nil {
 		progress.say("did not run: " + stop.message)
 		return nil
 	}
-	// A tier with a classic pair keeps today's path whole: the agent's
-	// zerops_standup stands every pair up.
-	for _, p := range src.tier.Pairs {
-		if !p.DevPool {
-			progress.say("did not run: the tier has a classic pair, which the agent's zerops_standup stands up")
+	if err := d.gateStandup(readCtx, hqc, &src); err != nil {
+		progress.say("did not run: " + err.Error())
+		return nil
+	}
+	classic := func(p workflow.MateTierPair) bool { return !p.DevPool }
+	if slices.ContainsFunc(src.tier.Pairs, classic) {
+		if !src.gate.permitsPart() {
+			progress.say("the agent's zerops_standup stands up the classic pairs")
 			return nil
 		}
+		src.tier.Pairs = slices.DeleteFunc(src.tier.Pairs, classic)
+	}
+	live := src.gate.live
+	if len(src.tier.Pairs) == 0 || !projectHasPool(live) && !src.gate.permitsPart() {
+		return nil
 	}
 	tier := src.tier
 	if !pooledPartToBuild(tier, live) && !failedOnAnotherService(tier, d.statusPath) {
@@ -126,16 +113,35 @@ func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProg
 		return nil
 	}
 	progress.st().begin()
-	rows := d.startPooledRows(readCtx, standupSource{tier: tier})
+	var rows *standupVerdictRows
+	if len(src.gate.allowed) == 0 {
+		rows = d.startPooledRows(readCtx, src)
+	}
 	return func() {
 		defer release()
 		ctx, cancel := context.WithTimeout(ctx, d.runBound)
 		defer cancel()
 		d.session = newStandupPushes(d.pushes)
+		if err := src.importAbsentParts(ctx, progress); err != nil {
+			progress.say(err.Error())
+			progress.st().end(err.Error())
+			return
+		}
+		if len(src.tier.Pairs) == 0 {
+			progress.st().end("")
+			return
+		}
+		if rows == nil {
+			rows = d.startPooledRows(ctx, src)
+		}
 		pairs, live := d.preparePairs(ctx, hqc, src, progress)
 		outcome := d.buildPooled(ctx, hqc, pairs, live, rows, progress)
 		publishMateRuns(ctx, d.batch.client, d.batch.projectID, d.batch.stateDir, d.batch.rtInfo)
 		progress.st().end("")
+		if len(src.gate.waiting) > 0 {
+			progress.say("main's preview waits for " + strings.Join(src.gate.waiting, ", "))
+			return
+		}
 		progress.say(fmt.Sprintf("ended %s; %s", outcome.verdict.Headline, standupPooledNext(outcome)))
 	}
 }

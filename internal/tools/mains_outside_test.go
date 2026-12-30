@@ -84,7 +84,7 @@ func (w *mainsWorld) live(dir string) {
 	go keepMainsBeside(ctx, func(context.Context) (devGitDeps, bool) { return d, true }, l.reads, l.mains, func(line string) {
 		w.lock.Lock()
 		defer w.lock.Unlock()
-		if !l.over && !strings.HasPrefix(line, "preview pass: added the variables SHARED,") {
+		if !l.over && !strings.HasPrefix(line, "preview pass: added project variables SHARED") {
 			w.lines = append(w.lines, line)
 		}
 	})
@@ -93,6 +93,9 @@ func (w *mainsWorld) live(dir string) {
 func (l *mainsLife) Do(req *http.Request) (*http.Response, error) {
 	if req.URL.Host != "hq.example" {
 		return previewTestAnswer("ok"), nil
+	}
+	if req.URL.Path == "/api/mate/services" {
+		return previewTestAnswer(`{"asks":[]}`), nil
 	}
 	return ask(l.outsideLife, "tier", func() (*http.Response, error) {
 		return previewTestRefusal(http.StatusForbidden, `{"code":"forbidden"}`), nil
@@ -293,7 +296,7 @@ func (w *mainsWorld) end() string {
 
 // witness: internal/tools/preview_pass.go | tries+1, time.After(delay) → tries+1, nil
 // witness: internal/tools/review_build_run.go | case ctx.Err() == nil && platform.ClassOf(err).WaitedOn(): → case false:
-// witness: internal/tools/tier_values.go | gaining(d.client, d.stateDir, names) → gaining(d.client, d.stateDir, nil)
+// witness: internal/tools/tier_gate.go | slices.Collect(maps.Keys(g.live)) → slices.Collect(maps.Keys(g.live))[:0]
 func TestPreviewPass_MRUnread_EveryAnswerOfThePassHasItsEnd(t *testing.T) {
 	t.Parallel()
 	// unwritten is the end of a lost answer; an act whose lost answer Zerops

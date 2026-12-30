@@ -16,6 +16,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // A merged Draft's variables arrive with it in main's AI Agent tier
@@ -38,6 +39,8 @@ const (
 // variables of it that wait for a service's next version, by service.
 type tierValues struct {
 	mains, head, tier string
+	source            standupSource
+	cleared           bool
 	moved             map[string]movedValues
 }
 
@@ -48,14 +51,8 @@ type movedValues struct {
 	keys    []string
 }
 
-// bring gives the project, and each of services, the variables main's AI Agent
-// tier declares and they lack, once per main of the recipe repository. It asks
-// HQ for the tier at each move of any main: a Merge over several repositories
-// reaches the read one main at a time, the code's first, while HQ holds them
-// all. It records each service that has a value it did not start with
-// (gainedStages), all of them for a project's. An error leaves them to the
-// next pass, whose deploys of main wait for it.
-func (v *tierValues) bring(ctx context.Context, d devGitDeps, read hq.MateRead, services []platform.ServiceStack) (lines []string, err error) {
+// A merge can reach the state file one main at a time, the code's first.
+func (v *tierValues) recipe(ctx context.Context, d devGitDeps, read hq.MateRead, app string) (*tierGate, error) {
 	repos, err := read.Repos()
 	if err != nil {
 		return nil, err
@@ -70,62 +67,86 @@ func (v *tierValues) bring(ctx context.Context, d devGitDeps, read hq.MateRead, 
 	}
 	if !recipe {
 		*v = tierValues{}
-		return nil, standsOnNoTier(d.stateDir)
-	}
-	if mains.String() == v.mains {
 		return nil, nil
 	}
 	hqc, linked := openHQ(d.httpClient, d.rt)
 	if !linked {
+		return nil, hq.ErrNoIdentity
+	}
+	if app != v.source.appID {
+		*v = tierValues{}
+	}
+	if mains.String() != v.mains {
+		var tier hq.RecipeTier
+		err := tryTier(ctx, func() (err error) {
+			tier, err = hqc.RecipeTier(ctx, hq.RecipeTierMate)
+			return err
+		})
+		if err != nil {
+			return nil, fmt.Errorf("read the application's tier: %w", err)
+		}
+		src := standupSource{appID: app, head: tier.MainHead, tierYAML: tier.ImportYAML}
+		switch tier.State {
+		case hq.RecipeAbsent:
+			v.head, v.tier, v.moved = "", "", nil
+		case hq.RecipePresent:
+			if src.head == "" {
+				return nil, errors.New("HQ did not name the recipe commit")
+			}
+			recorded, err := workflow.ListServiceMetas(d.stateDir)
+			if err != nil {
+				return nil, err
+			}
+			src.tier, err = workflow.ParseMateTier(src.tierYAML, hqc.Address(), app, recorded...)
+			if err != nil && !errors.Is(err, workflow.ErrMateTierNoPairs) {
+				return nil, err
+			}
+		default:
+			return nil, fmt.Errorf("unknown recipe state %q", tier.State)
+		}
+		v.source, v.mains = src, mains.String()
+	}
+	if v.source.tierYAML == "" {
 		return nil, nil
 	}
-	for try := 1; ; try++ {
-		var said []string
-		said, err = v.try(ctx, d, hqc, services)
+	return &tierGate{client: d.client, hqc: hqc, project: d.rt.ProjectID, stateDir: d.stateDir, bearer: bearerService(d.rt)}, nil
+}
+
+// bring adds the variables once per recipe head, after the gate admits main.
+func (v *tierValues) bring(ctx context.Context, d devGitDeps, g *tierGate, services []platform.ServiceStack) (lines []string, err error) {
+	if v.source.head == v.head {
+		return nil, nil
+	}
+	err = tryTier(ctx, func() error {
+		said, err := v.try(ctx, d, g, services)
 		lines = append(lines, said...)
-		if err == nil || try == tierValueTries || ctx.Err() != nil {
-			break
-		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(tierValueRest):
-		}
-	}
-	if err == nil {
-		v.mains = mains.String()
-	}
+		return err
+	})
 	return lines, err
 }
 
-// try is one try of bring.
-func (v *tierValues) try(ctx context.Context, d devGitDeps, hqc hq.Client, services []platform.ServiceStack) (lines []string, err error) {
-	tier, err := hqc.RecipeTier(ctx, hq.RecipeTierMate)
-	if err != nil {
-		return nil, fmt.Errorf("read the application's tier: %w", err)
+func tryTier(ctx context.Context, try func() error) error {
+	for n := 1; ; n++ {
+		err := try()
+		if err == nil || n == tierValueTries {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(tierValueRest):
+		}
 	}
-	if tier.State != hq.RecipePresent {
-		// What the tier declared and a service still waited for went with it.
-		v.head, v.tier, v.moved = "", "", nil
-		return nil, nil
+}
+
+func (v *tierValues) try(ctx context.Context, d devGitDeps, g *tierGate, services []platform.ServiceStack) (lines []string, failed error) {
+	if len(g.report.Needs) == 0 {
+		lines, failed = g.addProject(ctx)
+		if failed != nil {
+			return lines, failed
+		}
 	}
-	if tier.MainHead == v.head {
-		return nil, nil
-	}
-	names := make([]string, 0, len(services))
-	for _, svc := range services {
-		names = append(names, svc.Name)
-	}
-	keys, added, failed := addTierToProject(ctx, gaining(d.client, d.stateDir, names), d.rt.ProjectID, d.stateDir, bearerService(d.rt), tier.ImportYAML)
-	if len(keys) > 0 {
-		lines = append(lines, "added the variables "+strings.Join(keys, ", ")+", which the application's recipe declares, to the project")
-	}
-	if len(added) > 0 {
-		lines = append(lines, "created "+strings.Join(added, ", ")+", which the application's recipe lists, in the project")
-	}
-	if failed != nil {
-		return lines, fmt.Errorf("the application's recipe: %w", failed)
-	}
-	v.tier, v.moved = tier.ImportYAML, map[string]movedValues{}
+	v.tier, v.moved = g.yaml, map[string]movedValues{}
 	for _, svc := range services {
 		line, _, err := v.addTo(ctx, d, svc, nil, false)
 		if line != "" {
@@ -134,7 +155,7 @@ func (v *tierValues) try(ctx context.Context, d devGitDeps, hqc hq.Client, servi
 		failed = errors.Join(failed, err)
 	}
 	if failed == nil {
-		v.head = tier.MainHead
+		v.head = v.source.head
 	}
 	return lines, failed
 }

@@ -322,6 +322,9 @@ func mateStartJob() (childWatch, error) {
 // Each of them runs bare: a panic in any ends the process with its stack on
 // stderr, and systemd starts zcp work again whole (Work).
 func mateLaunchSetup() {
+	if err := removeTierNotes(runtime.ContainerStateDir); err != nil {
+		logMate(err.Error())
+	}
 	ctx := context.Background()
 	// The release starting here moves zcp's pair records before anything reads them (spec-mate §2.8a.4).
 	if err := workflow.MigrateServiceMetas(runtime.ContainerStateDir); err != nil {
@@ -357,7 +360,8 @@ func mateLaunchSetup() {
 	go tools.ReadAgainOn(ctx, devGitShared, devGitAgain, devGitReads)
 	go tools.ReadAgainOn(ctx, passShared, passAgain, passReads)
 	tools.WakeMergedWaits(mainMoved)
-	go tools.KeepStandupOnRecipeMerge(ctx, recipeReads, func() {
+	allowed := make(chan struct{}, 1)
+	go tools.KeepStandupOnRecipeMerge(ctx, recipeReads, allowed, func() {
 		if run := tools.StandupAtBoot(ctx, env, path, logMate); run != nil {
 			run()
 		}
@@ -365,7 +369,7 @@ func mateLaunchSetup() {
 	go tools.KeepRecipeOnCodeMain(ctx, env, codeMainReads, logMate)
 	go tools.KeepMateDevGit(ctx, env, devGitReads, logHQ)
 	mains := tools.NewPreviewMains()
-	go tools.KeepMatePreviews(ctx, env, passReads, mains, logHQ)
+	go tools.KeepMatePreviews(ctx, env, passReads, mains, allowed, logHQ)
 	go tools.KeepMatePools(ctx, env, logHQ)
 	go tools.KeepMateCopies(ctx, env, path, logMate)
 	standupDone := make(chan struct{}, 1)
@@ -643,4 +647,14 @@ func sortedNames(all map[string]execConfig) []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+func removeTierNotes(stateDir string) error {
+	var failed error
+	for _, name := range []string{"tier-services.json", "tier-utilities.json"} {
+		if err := os.Remove(filepath.Join(stateDir, "hq", name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			failed = errors.Join(failed, err)
+		}
+	}
+	return failed
 }

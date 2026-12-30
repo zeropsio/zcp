@@ -186,7 +186,7 @@ func TestStandup_NPMergeTrigger_AMoveOfTheRecipesMainRunsTheStandup(t *testing.T
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			KeepStandupOnRecipeMerge(t.Context(), reads, func() { ran <- struct{}{} })
+			KeepStandupOnRecipeMerge(t.Context(), reads, nil, func() { ran <- struct{}{} })
 		}()
 		for i, s := range tt.steps {
 			reads <- s.read
@@ -228,7 +228,7 @@ func TestStandup_NPCodeTrigger_AMoveOfACodeMainRunsTheStandupOnceTheRecipeHasMai
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		KeepStandupOnRecipeMerge(t.Context(), reads, func() { ran <- struct{}{} })
+		KeepStandupOnRecipeMerge(t.Context(), reads, nil, func() { ran <- struct{}{} })
 	}()
 	for _, s := range steps {
 		reads <- s.read
@@ -283,7 +283,7 @@ func TestStandup_NPStageMove_APushAnUpdateAndFollowingAgainEachRunTheStandup(t *
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		KeepStandupOnRecipeMerge(t.Context(), reads, func() { ran <- struct{}{} })
+		KeepStandupOnRecipeMerge(t.Context(), reads, nil, func() { ran <- struct{}{} })
 	}()
 	for _, s := range steps {
 		reads <- s.read

@@ -25,9 +25,9 @@ import (
 // witness: internal/tools/preview_pass.go | gained, err := s.gained.take(s.svc.Name) → gained, err := false, error(nil)
 // witness: internal/tools/preview_pass.go | if !born && !at.gained { → if !born {
 // witness: internal/tools/preview_pass.go | mainEnded, at.gained && found.seen == seenFailed → mainEnded, at.gained
-// witness: internal/tools/tier_values.go | mains.String() == v.mains { → mains.String() == "" {
+// witness: internal/tools/tier_values.go | mains.String() != v.mains { → mains.String() != "" {
 // witness: internal/tools/preview_pass.go | added, err := values.bring( → added, _ := values.bring(
-// witness: internal/tools/standup.go | gaining(d.batch.client, d.batch.stateDir, slices.Collect(maps.Keys(live))) → gaining(d.batch.client, d.batch.stateDir, slices.Collect(maps.Keys(live))[:0])
+// witness: internal/tools/tier_gate.go | slices.Collect(maps.Keys(g.live)) → slices.Collect(maps.Keys(g.live))[:0]
 func TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode(t *testing.T) {
 	t.Parallel()
 	main, older := strings.Repeat("c", 40), strings.Repeat("b", 40)
@@ -92,6 +92,9 @@ func TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode(t *testing.T
 				group := strings.Repeat("4", 40)
 				reads := 0
 				d := devGitDeps{client: mock, stateDir: stateDir, httpClient: checkLogDoer(func(req *http.Request) (*http.Response, error) {
+					if req.URL.Path == "/api/mate/services" {
+						return previewTestAnswer(`{"asks":[]}`), nil
+					}
 					if req.URL.Path != "/api/mate/recipe/mate" {
 						return previewTestRefusal(http.StatusNotFound, "{}"), nil
 					}
@@ -103,9 +106,10 @@ func TestPreviewPass_MRValues_MainsVariablesAreThereBeforeMainsCode(t *testing.T
 				read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}, {Name: hq.RecipeRepo, MainHead: &group}}})
 				if tc.standup {
 					part := workflow.MateTierPair{DevPool: true, Dev: workflow.MateTierRuntime{Hostname: "shoppool"}}
-					standupDeps{batch: batchDeployer{client: mock.WithImportResult(&platform.ImportResult{}), projectID: "project", stateDir: stateDir}}.
-						importAbsentParts(t.Context(), standupSource{tierYAML: tc.tier, tier: workflow.MateTier{Pairs: []workflow.MateTierPair{part}}},
-							[]*standupPair{{pair: part}}, newStandupProgress(nil))
+					src := standupSource{tier: workflow.MateTier{Pairs: []workflow.MateTierPair{part}}, gate: &tierGate{client: mock.WithImportResult(&platform.ImportResult{}), project: "project", stateDir: stateDir, yaml: tc.tier, live: bootLive(svc), allowed: map[string]string{"shoppool": "ask"}}}
+					if err := src.importAbsentParts(t.Context(), newStandupProgress(nil)); err != nil {
+						t.Fatal(err)
+					}
 					mock.WithProjectEnv([]platform.ProjectEnvVar{{ID: "env-1", Key: "SHARED"}})
 				}
 				var values tierValues
@@ -174,7 +178,7 @@ func (c *movedAtBuildsEnd) ListServicesDirect(ctx context.Context, projectID str
 }
 
 // witness: internal/tools/preview_pass.go | 	if len(values.moved) == 0 { → 	if len(values.moved) >= 0 {
-// witness: internal/tools/preview_pass.go | restarted := keepMainsOnMain(ctx, d, read, *app, services, others) → restarted := mainsEnd{}; _ = others
+// witness: internal/tools/preview_pass.go | restarted := keepMainsOnMain(ctx, d, read, app, services, others) → restarted := mainsEnd{}; _ = others
 // witness: internal/ops/import_tier.go | 		if key := pairKey(pair); !holdsKey(done.Added, key) { → 		if key := pairKey(pair); key == "" {
 func TestPreviewPass_MRValuesMoved_AVariableMainMovedToTheRecipeIsThereOnceMainRuns(t *testing.T) {
 	t.Parallel()
@@ -221,6 +225,9 @@ func TestPreviewPass_MRValuesMoved_AVariableMainMovedToTheRecipeIsThereOnceMainR
 				group := strings.Repeat("4", 40)
 				tier := "project:\n  name: shop\nservices:\n  - hostname: apistage\n    type: nodejs@22\n    vault:\n      TOKEN: new\n"
 				d := devGitDeps{client: client, stateDir: stateDir, httpClient: checkLogDoer(func(req *http.Request) (*http.Response, error) {
+					if req.URL.Path == "/api/mate/services" {
+						return previewTestAnswer(`{"asks":[]}`), nil
+					}
 					if req.URL.Path != "/api/mate/recipe/mate" {
 						return previewTestRefusal(http.StatusNotFound, "{}"), nil
 					}
@@ -308,6 +315,9 @@ func TestPreviewPass_MRValuesFailed_MainThatFailedWithoutTheMovedVariableIsBuilt
 				}
 				tier := "project:\n  name: shop\nservices:\n  - hostname: apistage\n    type: nodejs@22\n    vault:\n      TOKEN: new\n      KEEP: new\n"
 				d := devGitDeps{client: client, stateDir: stateDir, httpClient: checkLogDoer(func(req *http.Request) (*http.Response, error) {
+					if req.URL.Path == "/api/mate/services" {
+						return previewTestAnswer(`{"asks":[]}`), nil
+					}
 					if req.URL.Path != "/api/mate/recipe/mate" {
 						return previewTestRefusal(http.StatusNotFound, "{}"), nil
 					}
@@ -361,6 +371,9 @@ func TestPreviewPass_MRValuesOrder_TheCodesMainHeardBeforeTheRecipes(t *testing.
 		}
 		held, vault := recipeOlder, ""
 		d := devGitDeps{client: mock, stateDir: stateDir, httpClient: checkLogDoer(func(req *http.Request) (*http.Response, error) {
+			if req.URL.Path == "/api/mate/services" {
+				return previewTestAnswer(`{"asks":[]}`), nil
+			}
 			if req.URL.Path != "/api/mate/recipe/mate" {
 				return previewTestRefusal(http.StatusNotFound, "{}"), nil
 			}
@@ -700,6 +713,9 @@ func movedWaiting(t *testing.T, tier string) (mock *platform.Mock, d devGitDeps,
 		t.Fatal(err)
 	}
 	d = devGitDeps{client: mock, stateDir: stateDir, httpClient: checkLogDoer(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/api/mate/services" {
+			return previewTestAnswer(`{"asks":[]}`), nil
+		}
 		if req.URL.Path != "/api/mate/recipe/mate" {
 			return previewTestRefusal(http.StatusNotFound, "{}"), nil
 		}
@@ -734,6 +750,7 @@ func TestPreviewPass_MRValuesAgain_AMovedVariableWhoseWriteWasLostIsTriedAgain(t
 	synctest.Test(t, func(t *testing.T) {
 		mock, d, read, values := movedWaiting(t, "")
 		d.client = &refusedOnce{Mock: mock}
+		values.source = standupSource{appID: "app", head: values.head, tierYAML: values.tier}
 		values.mains = "api " + strings.Repeat("c", 40) + "\n" + hq.RecipeRepo + " " + strings.Repeat("4", 40) + "\n"
 
 		end := previewMainsPass(t.Context(), d, read, &values, nil)

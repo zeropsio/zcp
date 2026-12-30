@@ -17,9 +17,11 @@ It reads the project's recipe from HQ, adopts every dev/stage pair, checks the r
 
 Then do what it leaves you: start each remaining dev half's dev server with `zerops_dev_server` (no dev command is recorded anywhere zcp reads — take it from the repository), and verify. When handing over a Draft, follow "Words for the person".
 
+If main needs services the project lacks, Mate asks the person in Mate and keeps the last preview until they agree. Leave those services to Mate unless the person asks you here to create them. Waiting for permission is not a failure.
+
 ## 3. The second call
 
-Then call `zerops_standup` again in the same turn: it builds the stages, and once they stand, tell the person the setup is ready. Nothing is committed, pushed or proposed by stand-up.
+If any service waits for permission, leave the stages as they are. Otherwise call `zerops_standup` again in the same turn to build the stages. Once they stand, tell the person the setup is ready. Nothing is committed, pushed or proposed by stand-up.
 
 ## 4. A failure
 

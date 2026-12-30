@@ -42,6 +42,9 @@ func (z *ZeropsClient) ListServicesDirect(ctx context.Context, projectID string)
 		return nil, mapSDKError(err, "service")
 	}
 
+	if int(out.Total) > len(out.List) {
+		return nil, NewPlatformError(ErrNetworkError, fmt.Sprintf("list services of project %s: Zerops returned %d of %d", projectID, len(out.List), out.Total), "Read the service list again.")
+	}
 	services := make([]ServiceStack, 0, len(out.List))
 	for _, s := range out.List {
 		svc := mapFullServiceStack(s)

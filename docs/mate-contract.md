@@ -169,6 +169,9 @@ names, replaced whole in one rename, never holding a credential:
   which lists it; its later deliveries patch again. Patched past it, a build of the new repository
   would never find its `main` and stay queued. A file without `deliveries` is a server's that names ids alone,
   and zcp reads HQ whole on each new id there.
+- A `stage` delivery can signal permission to create missing services even when the commit stays the same.
+  zcp reports the services that main needs through `PUT /api/mate/services` (HQ's `spec/mate-link.md`, Service asks).
+  HQ owns permission. While a service waits, main's preview keeps its last version and Preview builds can proceed.
 - The server replaces the file whenever its link opens or closes and whenever HQ delivers one of
   those six, and acknowledges that delivery to HQ only once the file names it. It always
   writes `ended`, `closed` and `wake` (`docs/spec-mate.md` §2.8e).

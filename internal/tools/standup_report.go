@@ -2,6 +2,7 @@ package tools
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -138,6 +139,9 @@ func buildStandupResponse(src standupSource, pairs []*standupPair, live map[stri
 		}
 	}
 	for _, s := range src.tier.Skipped {
+		if src.gate != nil && slices.Contains(src.gate.waiting, s.Hostname) {
+			continue
+		}
 		resp.Services = append(resp.Services, standupSkippedService(s, live[s.Hostname]))
 	}
 
@@ -178,6 +182,13 @@ func buildStandupResponse(src standupSource, pairs []*standupPair, live map[stri
 				resp.Message += pooled.partWords(&pooled.parts[i])
 			}
 		}
+	}
+	if src.gate != nil && len(src.gate.waiting) > 0 {
+		if len(pairs) == 0 || resp.StandUp == standupReady || resp.StandUp == string(mate.HeadlineDone) {
+			resp.StandUp = standupPartial
+		}
+		resp.Message = fmt.Sprintf("This project lacks %s for main, so the person is asked in Mate and main's preview keeps its last version until they agree — create these services yourself only if the person asks you here.", strings.Join(src.gate.waiting, ", "))
+		resp.Next = "Leave these services to Mate."
 	}
 	return resp
 }

@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/platform/watch"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
@@ -30,6 +32,8 @@ type PreviewMains struct {
 	mu       sync.Mutex
 	finished map[string]string
 	wake     chan struct{}
+	standup  chan<- struct{}
+	pushes   watch.Pushes
 }
 
 // NewPreviewMains is the order of one Mate's preview pass and build observer.
@@ -101,11 +105,15 @@ func mainsSettled(wanted, finished map[string]string) bool {
 // copies of an ended change are released by the dev git observer on the same
 // read (KeepMateDevGit, DP-34). Each pass's end, whatever it could do, is
 // recorded in mains.
-func KeepMatePreviews(ctx context.Context, env func() func(string) string, stateRead <-chan hq.MateRead, mains *PreviewMains, log func(string)) {
+func KeepMatePreviews(ctx context.Context, env func() func(string) string, stateRead <-chan hq.MateRead, mains *PreviewMains, standup chan<- struct{}, log func(string)) {
 	rt := runtime.DetectFrom(env())
 	if !rt.InContainer || !rt.MateEnabled {
 		return
 	}
+	apiHost := mate.ResolveAPIHost(env()("ZCP_API_HOST"))
+	key := func() string { return env()(hq.EnvKey) }
+	mains.pushes = watch.ProjectPushes(apiHost, key, platform.ProjectOrg(apiHost, key, rt.ProjectID))
+	mains.standup = standup
 	keepMatePreviews(ctx, liveDevGitDeps(env, log), stateRead, mains, sweepTicks(ctx), log)
 }
 
@@ -410,12 +418,21 @@ func previewPass(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq
 func keepMainsBeside(ctx context.Context, deps func(context.Context) (devGitDeps, bool), reads <-chan hq.MateRead,
 	mains *PreviewMains, log func(string)) {
 	var (
-		values tierValues
-		read   hq.MateRead
-		done   []string
-		tries  int
-		again  <-chan time.Time
+		values  tierValues
+		read    hq.MateRead
+		done    []string
+		tries   int
+		again   <-chan time.Time
+		pushes  <-chan struct{}
+		stop    context.CancelFunc
+		waiting []string
+		refresh bool
 	)
+	defer func() {
+		if stop != nil {
+			stop()
+		}
+	}()
 	for {
 		select {
 		case <-ctx.Done():
@@ -435,12 +452,37 @@ func keepMainsBeside(ctx context.Context, deps func(context.Context) (devGitDeps
 				}
 			}
 			read, done, tries = next, nil, 0
+			refresh = false
 		case <-again:
+		case _, open := <-pushes:
+			if !open {
+				stop()
+				stop, pushes = nil, nil
+				continue
+			}
+			if d, ok := deps(ctx); ok {
+				live, err := ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID)
+				if err == nil && slices.Equal(waiting, tierServiceNames(live)) {
+					continue
+				}
+			}
+			done, tries = nil, 0
 		}
 		again = nil
 		end := mainsEnd{unread: []string{"zcp has no platform client for the Mate yet"}}
 		if d, ok := deps(ctx); ok {
-			end = previewMainsPass(ctx, d, read, &values, done)
+			if refresh {
+				fresh := hqIdentity(d.rt).ReadMate(hq.MatePartApp, hq.MatePartRepos)
+				if err := fresh.Err(); err != nil {
+					end = mainsEnd{unread: []string{err.Error()}, refresh: true}
+				} else {
+					read, done, refresh = fresh, nil, false
+				}
+			}
+			if !refresh {
+				end = previewMainsPass(ctx, d, read, &values, done)
+			}
+			refresh = end.refresh
 			// What its deploys left: the keeper publishes on Zerops's pushes, but it runs only
 			// where Zerops answered at boot.
 			if end.followed {
@@ -461,8 +503,35 @@ func keepMainsBeside(ctx context.Context, deps func(context.Context) (devGitDeps
 			}
 			log(fmt.Sprintf("preview pass: %s; zcp asked %d times, so Preview builds no longer wait for main's previews", unread, tries+1))
 		}
+		if end.standup {
+			select {
+			case mains.standup <- struct{}{}:
+			default:
+			}
+		}
+		waiting = end.waiting
+		if waiting != nil && pushes == nil && mains.pushes != nil {
+			pushes, stop = mains.watchServices(ctx)
+		} else if waiting == nil && stop != nil {
+			stop()
+			stop, pushes = nil, nil
+		}
 		mains.finish(read)
 	}
+}
+
+func (m *PreviewMains) watchServices(ctx context.Context) (<-chan struct{}, context.CancelFunc) {
+	watching, cancel := context.WithCancel(ctx)
+	return m.pushes(watching), cancel
+}
+
+func tierServiceNames(services []platform.ServiceStack) []string {
+	names := make([]string, 0, len(services))
+	for _, svc := range services {
+		names = append(names, svc.Name)
+	}
+	slices.Sort(names)
+	return names
 }
 
 // mainsEnd is how one pass over main's previews ended: lines is what it did
@@ -472,6 +541,9 @@ func keepMainsBeside(ctx context.Context, deps func(context.Context) (devGitDeps
 type mainsEnd struct {
 	lines, unread, done, left []string
 	followed                  bool
+	waiting                   []string
+	standup                   bool
+	refresh                   bool
 }
 
 // failed is the end with what the pass could not do: asked again when err
@@ -506,23 +578,88 @@ func unanswered(err error) bool {
 // the lack of it, is built once more.
 func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead, values *tierValues, done []string) mainsEnd {
 	app, err := read.App()
-	if err != nil || app == nil {
+	if err != nil {
 		return mainsEnd{}
+	}
+	if app == nil {
+		*values = tierValues{}
+		return clearServiceWait(d.stateDir)
 	}
 	services, err := ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID)
 	if err != nil {
 		return mainsEnd{}.failed(fmt.Errorf("could not read the project's services for main's previews: %w", err))
 	}
-	added, err := values.bring(ctx, d, read, services)
+	gate, err := values.recipe(ctx, d, read, *app)
+	if err != nil {
+		return mainsEnd{unread: []string{err.Error()}}
+	}
+	if gate == nil {
+		end := clearServiceWait(d.stateDir)
+		return deployMains(ctx, d, read, *app, services, values, done, end.lines)
+	}
+	var lines []string
+	gate.live = tierLive(services)
+	err = gate.check(ctx, values.source, read)
+	if len(gate.report.Needs) > 0 {
+		values.cleared = false
+		values.head = ""
+	}
+	if err == nil {
+		lines, err = gate.create(ctx)
+	}
+	if err != nil {
+		values.mains = ""
+		var refusal *hq.RefusedError
+		return mainsEnd{lines: lines, unread: []string{err.Error()}, refresh: errors.As(err, &refusal) && refusal.Status == 409}
+	}
+	if len(gate.waiting) > 0 || len(gate.parts) > 0 {
+		pending := slices.Concat(gate.waiting, gate.parts)
+		slices.Sort(pending)
+		lines = append(lines, "main's preview waits for "+strings.Join(slices.Compact(pending), ", "))
+		return mainsEnd{lines: lines, waiting: tierServiceNames(services), standup: gate.permitsPart()}
+	}
+	if err := gate.waitServices(ctx); err != nil {
+		return mainsEnd{lines: lines, unread: []string{err.Error()}}
+	}
+	for _, host := range gate.report.Needs {
+		if svc := gate.live[host]; svc != nil {
+			services = append(services, *svc)
+		}
+	}
+	added, err := values.bring(ctx, d, gate, services)
+	added = append(lines, added...)
 	if err != nil {
 		return mainsEnd{lines: added}.failed(fmt.Errorf("main is not deployed to its previews yet: could not add the services and variables the application's recipe declares: %w", err))
 	}
-	end := keepMainsOnMain(ctx, d, read, *app, services, done)
+	end := deployMains(ctx, d, read, *app, services, values, done, added)
+	if !values.cleared && len(end.unread) == 0 {
+		// A stage that waited for another service may still need its first build.
+		for _, p := range values.source.tier.Pairs {
+			if p.DevPool && slices.ContainsFunc(p.Stages, func(st workflow.MateTierRuntime) bool { return !hasBuild(gate.live, st.Hostname) }) {
+				end.standup = true
+				break
+			}
+		}
+		report := gate.report
+		report.Needs = nil
+		if _, err := gate.hqc.Services(ctx, report); err != nil {
+			end.lines = append(end.lines, "could not clear the service needs: "+err.Error())
+			values.mains = ""
+		} else {
+			values.cleared = true
+		}
+	}
+	return end
+}
+
+func deployMains(ctx context.Context, d devGitDeps, read hq.MateRead, app string, services []platform.ServiceStack, values *tierValues, done, added []string) mainsEnd {
+	end := keepMainsOnMain(ctx, d, read, app, services, done)
 	end.lines = append(added, end.lines...)
 	if len(values.moved) == 0 {
 		return end
 	}
 	// A variable main moved from its zerops.yaml to the tier is free only once a build of main ended.
+	var err error
 	if services, err = ops.ListProjectServicesDirect(ctx, d.client, d.rt.ProjectID); err != nil {
 		end.done = slices.DeleteFunc(end.done, func(name string) bool {
 			_, waits := values.moved[name]
@@ -545,7 +682,7 @@ func previewMainsPass(ctx context.Context, d devGitDeps, read hq.MateRead, value
 			others = append(others, svc.Name)
 		}
 	}
-	restarted := keepMainsOnMain(ctx, d, read, *app, services, others)
+	restarted := keepMainsOnMain(ctx, d, read, app, services, others)
 	return mainsEnd{lines: append(end.lines, restarted.lines...), unread: append(end.unread, restarted.unread...),
 		done:     append(slices.DeleteFunc(end.done, func(name string) bool { return slices.Contains(gained, name) }), restarted.done...),
 		followed: end.followed || restarted.followed}

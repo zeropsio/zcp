@@ -493,7 +493,11 @@ func TestImportOverride_IMTierCreate_ATierCannotReplaceAnotherRunsService(t *tes
 			stages: [][]platform.ServiceStack{{pool}, {pool, stage}}}
 		d := standupDeps{batch: batchDeployer{client: client, projectID: "proj-1", stateDir: t.TempDir()}}
 		src := standupSource{tier: bootTier, tierYAML: "services:\n  - hostname: apistage\n    type: nodejs@22\n    override: true\n"}
-		d.importAbsentParts(t.Context(), src, []*standupPair{src.pair(bootTier.Pairs[0])}, nil)
+		src.tier.Pairs = src.tier.Pairs[:1]
+		src.gate = &tierGate{client: client, project: d.batch.projectID, stateDir: d.batch.stateDir, yaml: src.tierYAML, live: bootLive(pool), allowed: map[string]string{"apistage": "ask"}}
+		if err := src.importAbsentParts(t.Context(), nil); err != nil {
+			t.Fatal(err)
+		}
 		if sent := client.CapturedImportYAML; !strings.Contains(sent, "hostname: apistage") || strings.Contains(sent, "override: true") {
 			t.Errorf("want creation of apistage, sent %q", sent)
 		}

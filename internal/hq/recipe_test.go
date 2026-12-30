@@ -4,9 +4,11 @@ package hq
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -100,5 +102,34 @@ func TestRepoExists_AsksTheOrganisationNamedAddress(t *testing.T) {
 	}
 	if want := []string{"/git/org-1/app-1/web.git/info/refs"}; !reflect.DeepEqual(asked, want) {
 		t.Errorf("asked %v, want %v", asked, want)
+	}
+}
+
+// witness: internal/hq/recipe.go | !wanted[ask.Hostname] → false
+func TestClient_MSServices_OnlyTheNamedServicesGetAnAnswer(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		body  string
+		valid bool
+	}{
+		{`{"asks":[{"hostname":"redis","id":"one","answer":"create"}]}`, true},
+		{`{"asks":[{"hostname":"cache","id":"one","answer":"create"}]}`, false},
+		{`{"asks":[{"hostname":"redis","id":"one","answer":"later"}]}`, false},
+		{`{"asks":[]}`, false},
+	} {
+		client, err := Open(doerFunc(func(r *http.Request) (*http.Response, error) {
+			body, err := io.ReadAll(r.Body)
+			if err != nil || r.Method != "PUT" || r.URL.Path != "/api/mate/services" || r.Header.Get("Authorization") != "Project good" || string(body) != `{"application":"app","recipe":"head","needs":["redis"],"failed":[]}` {
+				t.Errorf("request %s %s %s: %v", r.Method, r.URL.Path, body, err)
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+		}), Identity{Origin: "https://hq.example", ProjectID: "project", Key: "good"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		asks, err := client.Services(t.Context(), ServiceNeeds{Application: "app", Recipe: "head", Needs: []string{"redis"}})
+		if (err == nil) != tc.valid || tc.valid && (len(asks) != 1 || asks[0].ID != "one" || asks[0].Answer != "create") {
+			t.Errorf("%s answered %+v, %v", tc.body, asks, err)
+		}
 	}
 }

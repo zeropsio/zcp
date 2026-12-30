@@ -270,6 +270,7 @@ func (d standupDeps) deployAll(ctx context.Context, pairs []*standupPair, live m
 		p := sp.pair
 		dev := live[p.Dev.Hostname]
 		sp.devRanBefore = dev != nil && dev.HasDeployedCode()
+		p.Stages = sp.bornStages()
 		tier = append(tier, p)
 		halves[p.Dev.Hostname] = standupHalf{pair: sp, dev: true,
 			target: ops.DeployBatchTarget{SourceService: p.Dev.Hostname, TargetService: p.Dev.Hostname, Setup: p.Dev.Setup}}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -167,7 +166,7 @@ func registerStandup(srv *mcp.Server, d standupDeps) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "zerops_standup",
 		Description: "Stands up development from the recipe's AI Agent tier: adopts each dev/stage or pool/stage pair, " +
-			"checks main into each dev half, deploys dev halves, stages on a second call; builds main into every unbuilt pool and stage, or failed stage. " +
+			"deploys dev halves and builds pools. Stages wait for permission in Mate for any missing services. " +
 			"Call it first when the person says \"Stand up development of the project.\" Idempotent: rerun after a fix.",
 		Annotations: &mcp.ToolAnnotations{
 			Title:           "Stand up development from the recipe",
@@ -234,6 +233,12 @@ func (d standupDeps) stand(ctx context.Context, progress *standupProgress) (*mcp
 	if stop != nil {
 		return stop.result(), ""
 	}
+	if err := d.gateStandup(ctx, hqc, &src); err != nil {
+		return standupRefusal(platform.ErrAPIError, err.Error(), "Call zerops_standup again when HQ and Zerops answer."), ""
+	}
+	if err := src.importAbsentParts(ctx, progress); err != nil {
+		return standupRefusal(platform.ErrAPIError, err.Error(), "Call zerops_standup again."), ""
+	}
 	resp := d.standFrom(ctx, hqc, src, progress)
 	return jsonResult(resp), resp.StandUp
 }
@@ -296,6 +301,9 @@ type standupSource struct {
 	// tierYAML is the tier as HQ answered it, what a pooled part the project
 	// lacks is imported from (importAbsentParts); "" for a plan's parts.
 	tierYAML string
+	head     string
+	gate     *tierGate
+	read     hq.MateRead
 	// drafts are the Draft branches a plan's new parts ride on, by their
 	// repository's name (docs/spec-mate.md §2.8b B-10): while main lacks the
 	// parts' setups their pools are born from the branch's head, and their
@@ -311,6 +319,10 @@ type standupSource struct {
 func (s standupSource) pair(p workflow.MateTierPair) *standupPair {
 	sp := newStandupPair(p, s.appID)
 	sp.draft = s.drafts[p.RepoName]
+	if s.gate != nil && len(s.gate.waiting) > 0 {
+		sp.holdStages = true
+		sp.stages = nil
+	}
 	sp.foreign = s.foreign[p.Dev.Hostname]
 	return sp
 }
@@ -407,7 +419,8 @@ func (d standupDeps) readTier(ctx context.Context, hqc hq.Client, progress *stan
 	}
 	var appID string
 	err = d.askHQ(ctx, progress, "the Mate's state", func(context.Context) (err error) {
-		appID, err = standupApplication(hqc.ReadMate(hq.MatePartApp))
+		src.read = hqc.ReadMate(hq.MatePartApp, hq.MatePartRepos)
+		appID, err = standupApplication(src.read)
 		return err
 	})
 	if err != nil {
@@ -430,7 +443,7 @@ func (d standupDeps) readTier(ctx context.Context, hqc hq.Client, progress *stan
 		s.suggestion = fmt.Sprintf("Nothing was touched. Correct %s on a change of your own: zerops_workflow action=\"group-recipe\" branch=\"<a branch of yours>\" title=\"<what it does>\" opens it, push your edit to that branch, and run zerops_standup again once it merged.", path)
 		return standupSource{}, s
 	}
-	src.tier, src.tierYAML = tier, read.ImportYAML
+	src.tier, src.tierYAML, src.head = tier, read.ImportYAML, read.MainHead
 	return src, nil
 }
 
@@ -490,13 +503,14 @@ type standupPair struct {
 	// draft is the branch of the Draft whose new part the pair is, "" for a
 	// part main holds: its pool is born from the branch's head and its
 	// stages wait for the Draft's merge.
-	draft string
+	draft      string
+	holdStages bool
 }
 
 // bornStages are the pair's stages the stand-up imports and builds: none
 // for a Draft's new part, whose stage comes with its merge (B-10).
 func (p *standupPair) bornStages() []workflow.MateTierRuntime {
-	if p.draft != "" {
+	if p.draft != "" || p.holdStages {
 		return nil
 	}
 	return p.pair.Stages
@@ -582,7 +596,6 @@ func (d standupDeps) preparePairs(ctx context.Context, hqc hq.Client, src standu
 	for _, p := range src.tier.Pairs {
 		pairs = append(pairs, src.pair(p))
 	}
-	d.importAbsentParts(ctx, src, pairs, progress)
 	live, err := d.awaitRuntimes(ctx, src.tier, progress)
 	if err != nil {
 		for _, sp := range pairs {
@@ -651,70 +664,50 @@ func (d standupDeps) preparePairs(ctx context.Context, hqc hq.Client, src standu
 	return pairs, live
 }
 
-// importAbsentParts imports, from the tier, each pooled part's pool and stage
-// the project lacks — one import per part, so one part's refusal leaves the
-// others theirs — the import a new Mate's birth gives the part
-// (ops.TierServicesImport). A part added to the application after the Mate
-// was made is the usual case: every Mate of an application carries every
-// part. A service the project holds, one still being created among them, is
-// never imported again. Before the first import, the tier's project
-// variables the project lacks are added, once (ops.AddTierProjectVariables):
-// the new part may read one that came into the tier with it, and one the
-// project holds keeps its value. A refused import, or variables that could
-// not be added, stop the part with the platform's words; the run's wait
-// (awaitRuntimes) then takes what was imported from created to built, like
-// the birth's own.
-func (d standupDeps) importAbsentParts(ctx context.Context, src standupSource, pairs []*standupPair, progress *standupProgress) {
-	if src.tierYAML == "" || !slices.ContainsFunc(src.tier.Pairs, func(p workflow.MateTierPair) bool { return p.DevPool }) {
-		return
+func (d standupDeps) gateStandup(ctx context.Context, hqc hq.Client, src *standupSource) error {
+	g := &tierGate{client: d.batch.client, hqc: hqc, project: d.batch.projectID, stateDir: d.batch.stateDir, bearer: bearerService(d.batch.rtInfo)}
+	if err := g.relist(ctx); err != nil {
+		return err
 	}
-	live, err := d.liveServices(ctx)
+	if err := g.check(ctx, *src, src.read); err != nil {
+		return err
+	}
+	src.gate = g
+	src.tier.Pairs = slices.DeleteFunc(src.tier.Pairs, g.leaves)
+	return nil
+}
+
+// Only the stand-up imports parts. A missing half that HQ did not name must wait for another read.
+func (src *standupSource) importAbsentParts(ctx context.Context, progress *standupProgress) error {
+	g := src.gate
+	lines, err := g.create(ctx)
+	for _, line := range lines {
+		progress.say(line)
+	}
 	if err != nil {
-		return // awaitRuntimes reads the project again and stops every pair on it
+		return err
 	}
-	var (
-		variablesTried bool
-		variablesErr   error
-	)
-	for _, sp := range pairs {
-		absent := pooledServicesToImport(sp.pair, live)
-		if len(absent) == 0 {
-			continue
-		}
-		next := fmt.Sprintf("Fix what the platform names, then call zerops_standup again; it imports what the project still lacks from %s's %s.", src.groupRepo, hq.RecipeTierPaths[hq.RecipeTierMate])
-		refuse := func(class platform.ErrorClass, cause string) {
-			sp.failedHost, sp.failClass = absent[0], class
-			sp.fail(cause, next)
-		}
-		if !variablesTried {
-			variablesTried = true
-			// What the new part reads may be a service or a variable that came into
-			// the tier with it. A part that runs already may read the variable too:
-			// the pass over main's previews restarts it from this record.
-			client := gaining(d.batch.client, d.batch.stateDir, slices.Collect(maps.Keys(live)))
-			var keys, added []string
-			keys, added, variablesErr = addTierToProject(ctx, client, d.batch.projectID, d.batch.stateDir, bearerService(d.batch.rtInfo), src.tierYAML)
-			if len(keys) > 0 {
-				progress.say("added the tier's project variables " + strings.Join(keys, ", ") + ": this project lacked them")
-			}
-			if len(added) > 0 {
-				progress.say("created " + strings.Join(added, ", ") + " from the tier: this project lacked them")
-			}
-		}
-		if variablesErr != nil {
-			refuse(platform.ClassOf(variablesErr), fmt.Sprintf("could not add the tier's services and project variables before importing %s: %s", strings.Join(absent, ", "), platform.WordsOf(variablesErr)))
-			continue
-		}
-		content, err := ops.TierServicesImport(src.tierYAML, absent)
-		if err != nil {
-			refuse(platform.ClassFailed, fmt.Sprintf("could not write the import of %s from the tier: %v", strings.Join(absent, ", "), err))
-			continue
-		}
-		progress.say("importing " + strings.Join(absent, ", ") + " from the tier: this project lacks them")
-		if _, err := ops.Import(ctx, d.batch.client, d.batch.projectID, content, "", bearerService(d.batch.rtInfo)); err != nil {
-			refuse(platform.ClassOf(err), fmt.Sprintf("the import of %s from the tier failed: %s", strings.Join(absent, ", "), platform.WordsOf(err)))
+	if len(g.waiting) == 0 {
+		if err := g.waitServices(ctx); err != nil {
+			return err
 		}
 	}
+	var hosts []string
+	for _, p := range src.tier.Pairs {
+		for _, host := range pooledServicesToImport(p, g.live) {
+			if g.allowed[host] != "" {
+				hosts = append(hosts, host)
+			}
+		}
+	}
+	if len(hosts) > 0 {
+		progress.say("importing " + strings.Join(hosts, ", ") + " from the tier")
+		if _, err := g.addTierServices(ctx, hosts); err != nil {
+			return err
+		}
+		src.tier.Pairs = slices.DeleteFunc(src.tier.Pairs, g.leaves)
+	}
+	return nil
 }
 
 // pooledServicesToImport names a pooled pair's pool and stages the project
@@ -851,11 +844,7 @@ func (d standupDeps) liveServices(ctx context.Context) (map[string]*platform.Ser
 	if services, err = passPreviews(ctx, d.batch.client, d.batch.rtInfo.MateEnabled, services); err != nil {
 		return nil, fmt.Errorf("list services: %w", err)
 	}
-	live := make(map[string]*platform.ServiceStack, len(services))
-	for i := range services {
-		live[services[i].Name] = &services[i]
-	}
-	return live, nil
+	return tierLive(services), nil
 }
 
 // settle waits for whatever is still in flight on the classic pairs' halves
