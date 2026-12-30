@@ -2,10 +2,11 @@ package main
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 	"testing/synctest"
+
+	"github.com/zeropsio/zcp/internal/hq"
 )
 
 const (
@@ -13,30 +14,30 @@ const (
 	visitorUnnamed = "You're in a Mate's server. Its owner sees when somebody comes in, and which way.\n"
 )
 
-// VL-TRUE: the line names the Mate's owner of now, leaves the name out when it
-// is not known, and is absent where no owner would see the visit.
+// VL-TRUE: the line names the Mate as HQ names it now, leaves the name out when
+// HQ does not serve, and is absent where no owner would see the visit.
 // witness: cmd/zcp/visitor.go | if !d.mate || !d.watched(ctx) { → if !d.mate {
 // witness: cmd/zcp/visitor.go | if !d.mate || !d.watched(ctx) { → if !d.watched(ctx) {
-// witness: cmd/zcp/visitor.go | read <- answer{none: err == nil} → read <- answer{}
-// witness: cmd/zcp/visitor.go | 			name = "" → 			name = id
+// witness: cmd/zcp/visitor.go | a.err != nil && !hq.IsUnavailable(a.err) || → a.err != nil && hq.IsUnavailable(nil) ||
+// witness: cmd/zcp/visitor.go | || a.err == nil && a.owner == "" { → {
 // witness: cmd/zcp/visitor.go | return !unicode.IsPrint(r) → return unicode.IsUpper(r) && r == 0
 // witness: cmd/zcp/visitor.go | 	case <-ctx.Done(): → 	case <-context.Background().Done():
-func TestRunVisitorCmd_VLTrue_NamesTheOwnerOnlyAsKnown(t *testing.T) {
+func TestRunVisitorCmd_VLTrue_NamesTheMateOnlyAsKnown(t *testing.T) {
 	t.Parallel()
-	down := errors.New("no answer")
 	for name, tc := range map[string]struct {
 		noMate, unwatched, hangs bool
 		owner, name              string
-		ownerErr, nameErr        error
+		err                      error
 		want                     string
 	}{
-		"the owner's name":           {owner: "u1", name: " Ellis ", want: visitorNamed},
-		"HQ does not answer":         {ownerErr: down, want: visitorUnnamed},
-		"Zerops does not answer":     {owner: "u1", name: "half", nameErr: down, want: visitorUnnamed},
-		"no such member":             {owner: "u1", want: visitorUnnamed},
+		"the Mate's name":            {owner: "u1", name: " Ellis ", want: visitorNamed},
+		"HQ does not serve":          {err: &hq.UnavailableError{}, want: visitorUnnamed},
+		"no name":                    {owner: "u1", want: visitorUnnamed},
 		"a name drives the terminal": {owner: "u1", name: "Ellis\x1b[2J", want: visitorUnnamed},
 		"an answer that never comes": {owner: "u1", hangs: true, want: visitorUnnamed},
-		"a Mate without an owner":    {},
+		"a Mate without an owner":    {name: "Ellis"},
+		"a Mate HQ refuses":          {err: &hq.RefusedError{Status: 403, Code: "forbidden"}},
+		"an unclaimed pool item":     {err: hq.ErrNoIdentity},
 		"no watcher":                 {unwatched: true, owner: "u1", name: "Ellis"},
 		"no Mate":                    {noMate: true, owner: "u1", name: "Ellis"},
 	} {
@@ -48,13 +49,12 @@ func TestRunVisitorCmd_VLTrue_NamesTheOwnerOnlyAsKnown(t *testing.T) {
 				code := runVisitorCmd(nil, &stdout, visitorDeps{
 					mate:    !tc.noMate,
 					watched: func(context.Context) bool { return !tc.unwatched },
-					owner: func() (string, error) {
+					read: func() (string, string, error) {
 						if tc.hangs {
 							<-ended
 						}
-						return tc.owner, tc.ownerErr
+						return tc.owner, tc.name, tc.err
 					},
-					name: func(context.Context, string) (string, error) { return tc.name, tc.nameErr },
 				})
 				close(ended)
 				if code != 0 || stdout.String() != tc.want {

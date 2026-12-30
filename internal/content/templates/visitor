@@ -1,7 +1,8 @@
 
 # A person who opens this Mate's server over SSH or in Zerops's terminal reads whose server it is.
 # Only an interactive shell that Zerops's daemon starts on a terminal asks, so no command, copy or agent gets a byte.
-if [ -z "${ZCP_VISITOR_TOLD-}" ] && [ -t 0 ] && [ -t 1 ]; then
+# A shell started for one command (-c) has c in $- in bash and ZSH_EXECUTION_STRING in zsh.
+if [ -z "${ZCP_VISITOR_TOLD-}" ] && [ -z "${ZSH_EXECUTION_STRING+set}" ] && [ -t 0 ] && [ -t 1 ]; then
   _zcp_parent=
   read -r _zcp_parent 2>/dev/null < "/proc/$PPID/comm" || true
   case "$_zcp_parent:$-" in

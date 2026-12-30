@@ -5955,8 +5955,8 @@ At both moments zcp also writes its own shell file, `~/.config/zerops/aliases`, 
 prompt: whose server it is, and that the owner sees when somebody comes in, and which way. Both ways in are served
 by Zerops's daemon `zerops-zembed`, so the shell's parent tells a person's shell from an agent's, a tmux pane's and a
 Mate terminal's; a command, scp, sftp and git get no byte (`internal/init/init_visitor_SENTENCES.md` VV-WHO).
-`zcp visitor` reads the owner from HQ and the name from Zerops each time and stores neither, so a handed-over Mate
-never shows its former owner. It says nothing while mate-loader's watcher does not run
+`zcp visitor` reads the Mate's name from HQ each time, so a renamed Mate shows its new name in the next shell. It says
+nothing while mate-loader's watcher does not run or while the Mate has no owner who would see it
 (`cmd/zcp/visitor_SENTENCES.md` VL-TRUE).
 
 ### Invariants

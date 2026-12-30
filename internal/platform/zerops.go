@@ -255,43 +255,6 @@ func (z *ZeropsClient) GetUserInfo(ctx context.Context) (*UserInfo, error) {
 	}, nil
 }
 
-// MemberName is the full name of the person userID in the client's org, ""
-// when no member has that id.
-func (z *ZeropsClient) MemberName(ctx context.Context, userID string) (string, error) {
-	clientID, err := z.OrgID(ctx)
-	if err != nil {
-		return "", err
-	}
-	resp, err := z.handler.PostClientUserSearch(ctx, body.EsFilter{
-		Search: body.EsFilterSearch{
-			body.EsSearchItem{
-				Name:     types.NewString("clientId"),
-				Operator: types.NewString("eq"),
-				Value:    types.NewString(clientID),
-			},
-			body.EsSearchItem{
-				Name:     types.NewString("userId"),
-				Operator: types.NewString("eq"),
-				Value:    types.NewString(userID),
-			},
-		},
-		Sort: body.EsFilterSort{},
-	})
-	if err != nil {
-		return "", mapSDKError(err, "client-user")
-	}
-	out, err := resp.Output()
-	if err != nil {
-		return "", mapSDKError(err, "client-user")
-	}
-	for _, member := range out.Items {
-		if member.UserId.TypedString().String() == userID {
-			return member.User.FullName.String(), nil
-		}
-	}
-	return "", nil
-}
-
 // ---------------------------------------------------------------------------
 // Project discovery
 // ---------------------------------------------------------------------------

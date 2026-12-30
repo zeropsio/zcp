@@ -19,6 +19,7 @@ import (
 // asks for the visitor's line once; no other shell gets a byte of it.
 // witness: internal/content/templates/visitor | && [ -t 0 ] && [ -t 1 ] → && true
 // witness: internal/content/templates/visitor | zerops-zembed:*c*) ;; → zerops-zembed:*C*) ;;
+// witness: internal/content/templates/visitor | [ -z "${ZSH_EXECUTION_STRING+set}" ] → true
 // witness: internal/content/templates/visitor | zerops-zembed:*i*) → *:*i*)
 // witness: internal/content/templates/visitor | export ZCP_VISITOR_TOLD=1 → true
 // witness: internal/init/init.go | if rt.MateEnabled && rt.InContainer { → if rt.InContainer {
@@ -30,12 +31,15 @@ func TestVisitorShell_VVWho_OnlyAPersonsFirstShellAsks(t *testing.T) {
 		mateOff  bool
 		terminal bool
 		shell    []string
-		typed    string
-		want     int
+		// inner is a second shell that the first one starts.
+		inner bool
+		typed string
+		want  int
 	}{
 		"a person's shell":           {parent: person, terminal: true, shell: []string{"bash", "-i"}, want: 1},
-		"a shell inside that shell":  {parent: person, terminal: true, shell: []string{"bash", "-i"}, typed: "bash -i\nexit\n", want: 1},
+		"a shell inside that shell":  {parent: person, terminal: true, shell: []string{"bash", "-i"}, inner: true, want: 1},
 		"one command on a terminal":  {parent: person, terminal: true, shell: []string{"bash", "-i", "-c", "echo only"}},
+		"one command in zsh":         {parent: person, terminal: true, shell: []string{"zsh", "-i", "-c", "echo only"}},
 		"one command":                {parent: person, shell: []string{"bash", "-i", "-c", "echo only"}},
 		"a script on stdin":          {parent: person, shell: []string{"bash", "-i"}, typed: "echo only\n"},
 		"a tmux pane":                {parent: "tmux: server", terminal: true, shell: []string{"bash", "-i"}},
@@ -50,7 +54,8 @@ func TestVisitorShell_VVWho_OnlyAPersonsFirstShellAsks(t *testing.T) {
 			}
 			home := t.TempDir()
 			t.Setenv("HOME", home)
-			t.Setenv("PATH", os.Getenv("PATH"))
+			t.Setenv("ZDOTDIR", home)
+			t.Setenv("ZCP_VISITOR_TOLD", "")
 			if err := os.WriteFile(filepath.Join(home, ".zshrc"), []byte("# mine\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -74,6 +79,18 @@ func TestVisitorShell_VVWho_OnlyAPersonsFirstShellAsks(t *testing.T) {
 			placed := strings.NewReplacer("/proc/$PPID/comm", comm, "/usr/local/bin/zcp", zcp).Replace(string(block))
 			if err := os.WriteFile(aliases, []byte(placed), 0o600); err != nil {
 				t.Fatal(err)
+			}
+
+			if tc.inner {
+				rc := filepath.Join(home, ".bashrc")
+				lines, err := os.ReadFile(rc)
+				if err != nil {
+					t.Fatal(err)
+				}
+				lines = append(lines, "[ -z \"$INNER\" ] || exit 0\nINNER=1 bash -i\n"...)
+				if err := os.WriteFile(rc, lines, 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
 
 			argv := tc.shell

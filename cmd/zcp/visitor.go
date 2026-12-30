@@ -10,10 +10,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/zeropsio/zcp/internal/auth"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
-	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 )
 
@@ -22,7 +20,7 @@ import (
 // silent wherever the line would not be true.
 const visitorVerb = "visitor"
 
-// visitorBudget bounds the reads of the owner: the visitor's prompt waits for them.
+// visitorBudget bounds the read of the Mate: the visitor's prompt waits for it.
 const visitorBudget = 1500 * time.Millisecond
 
 // visitorDeps is what the line is made of.
@@ -30,31 +28,29 @@ type visitorDeps struct {
 	mate bool
 	// watched is whether the watcher that tells the owner of a visit runs.
 	watched func(context.Context) bool
-	// owner is the user id of the Mate's owner in HQ now, "" for none.
-	owner func() (string, error)
-	// name is that person's name in Zerops.
-	name func(ctx context.Context, userID string) (string, error)
+	// read is the Mate's owner and the Mate's name in HQ now, "" for none.
+	read func() (owner, name string, err error)
 }
 
 func liveVisitorDeps() visitorDeps {
 	getenv := mate.LiveLookup(mate.LiveEnvStorePath)
-	rt := runtime.DetectFrom(getenv)
 	return visitorDeps{
-		mate: rt.MateEnabled,
+		mate: runtime.DetectFrom(getenv).MateEnabled,
 		watched: func(ctx context.Context) bool {
 			return exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "mate-watch.service").Run() == nil
 		},
-		owner: func() (string, error) { return mate.HQIdentity(getenv).ReadMate(hq.MatePartChief).Owner() },
-		name: func(ctx context.Context, userID string) (string, error) {
-			creds, err := auth.ResolveCredentials()
+		read: func() (string, string, error) {
+			state, err := mate.HQIdentity(getenv).ReadMate(hq.MatePartChief).State()
 			if err != nil {
-				return "", err
+				return "", "", err
 			}
-			client, err := platform.NewKeyedProjectClient(ctx, creds.Key, creds.APIHost, rt.ProjectID)
+			owner, err := state.Owner()
 			if err != nil {
-				return "", err
+				return "", "", err
 			}
-			return client.MemberName(ctx, userID)
+			// Without a name the line still holds.
+			name, _ := state.Name()
+			return owner, name, nil
 		},
 	}
 }
@@ -72,34 +68,26 @@ func runVisitorCmd(args []string, stdout io.Writer, d visitorDeps) int {
 	return 0
 }
 
-// visitorLine is the line, "" where nobody would see the visit: outside a
-// Mate, without its watcher, or in a Mate that has no owner. An owner whose
-// name does not arrive before ctx ends is not named.
+// visitorLine is the line, "" where no owner would see the visit: outside a
+// Mate, without its watcher, in a Mate without an owner and in one that HQ
+// refuses. If HQ does not serve before ctx ends, the line has no name.
 func visitorLine(ctx context.Context, d visitorDeps) string {
 	if !d.mate || !d.watched(ctx) {
 		return ""
 	}
 	type answer struct {
-		none bool
-		name string
+		owner, name string
+		err         error
 	}
 	read := make(chan answer, 1)
 	go func() {
-		id, err := d.owner()
-		if err != nil || id == "" {
-			read <- answer{none: err == nil}
-			return
-		}
-		name, err := d.name(ctx, id)
-		if err != nil {
-			name = ""
-		}
-		read <- answer{name: strings.TrimSpace(name)}
+		owner, name, err := d.read()
+		read <- answer{owner, strings.TrimSpace(name), err}
 	}()
 	whose := "a Mate's"
 	select {
 	case a := <-read:
-		if a.none {
+		if a.err != nil && !hq.IsUnavailable(a.err) || a.err == nil && a.owner == "" {
 			return ""
 		}
 		// A name with a control character could drive the visitor's terminal.
