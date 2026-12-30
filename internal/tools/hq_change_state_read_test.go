@@ -143,3 +143,22 @@ func TestWhere_HCStateRead_NamesUnreadFacts(t *testing.T) {
 		})
 	}
 }
+
+// witness: internal/tools/workflow_release.go | if state, err := read.State(); err == nil && runsOutside(state) { → if state, err := read.State(); err == nil && runsOutside(state) && false {
+func TestRelease_HCReleaseOutside_PromisesNoCard(t *testing.T) {
+	t.Parallel()
+	for production, outside := range map[string]bool{"outside": true, "zerops": false, "git": false} {
+		t.Run(production, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			mate := `{"rev":7,"projectId":"project","appId":"app","repos":[],"changes":[],"chief":null,"mates":1,"production":"` + production + `"}`
+			rt := runtime.Info{InContainer: true, MateEnabled: true, HQ: &runtime.HQLink{Origin: "https://hq.example.test",
+				ProjectID: "project", Key: "test-key", StatePath: filepath.Join(dir, "state.json"), HTTP: hqtest.StateHQ(mate, nil)}}
+			said := resultText(t, hqReleaseHandoff(rt, dir))
+			if strings.Contains(said, "zerops_propose_release") == outside || strings.Contains(said, "Mate tells you production's address") == outside ||
+				strings.Contains(said, "the way they deploy it themselves") != outside {
+				t.Errorf("production %s: handoff = %s", production, said)
+			}
+		})
+	}
+}
