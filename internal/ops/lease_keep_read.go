@@ -275,14 +275,6 @@ func safeIgnoredName(name string) bool {
 	return rel != "" && rel != "." && rel != ".." && !strings.HasPrefix(rel, "../") && !path.IsAbs(rel) && path.Clean(rel) == rel && !strings.ContainsAny(rel, "\x00\r\n")
 }
 
-// stillHas reports whether next, a later read of the copy, lists every file of
-// c. One a program writes to is still there; a read that failed lists none.
-func (c keptCopy) stillHas(next keptCopy) bool {
-	return !slices.ContainsFunc(c.files, func(f keptFile) bool {
-		return !slices.ContainsFunc(next.files, func(n keptFile) bool { return n.name == f.name })
-	})
-}
-
 func (c keptCopy) unchanged(ctx context.Context, d LeaseDeps, next keptCopy) error {
 	samePaths := slices.Equal(c.excess, next.excess) && slices.EqualFunc(c.files, next.files, func(a, b keptFile) bool { return a.name == b.name && a.size == b.size })
 	if samePaths {

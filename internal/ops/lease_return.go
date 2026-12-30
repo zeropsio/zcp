@@ -65,7 +65,6 @@ func returnHeld(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRec
 		return leaseReturn{}, err
 	}
 	rec.ReturningAt = at
-	before := d.kept.sending()
 	err := send()
 	if err == nil {
 		return leaseReturn{}, nil
@@ -82,9 +81,6 @@ func returnHeld(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRec
 			return leaseReturn{refused: err}, nil
 		}
 	}
-	if changedNothing(err) {
-		d.kept.is(before)
-	}
 	lost := se.Reason == platform.SwarmReasonUnknownLease || se.Reason == platform.SwarmReasonContainerNotFound
 	if clearErr := setLeaseReturn(d.StateDir, rec, ""); clearErr != nil {
 		return leaseReturn{}, clearErr
@@ -98,8 +94,6 @@ func returnHeld(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRec
 		return leaseReturn{lost: v.why}, nil
 	case held && v.own == leaseUnverified:
 		return leaseReturn{}, heldByOtherUnverifiedRefusal(rec.alias(), "released", v)
-	case held:
-		d.kept.is(before)
 	}
 	return leaseReturn{refused: err}, nil
 }

@@ -183,9 +183,9 @@ func renewedOwnership(c platform.SwarmContainer, err error, other reservedNow) (
 // and a lease it no longer holds is told apart — free or another holder's —
 // by a read of the container by id. A pool or an orchestrator zcp cannot ask
 // is unverified, carrying the error to refuse with.
-func readLeaseOwnership(ctx context.Context, d LeaseDeps, rec leaseRecord) (v leaseVerdict) {
-	defer func() { d.kept.told(v.own) }()
+func readLeaseOwnership(ctx context.Context, d LeaseDeps, rec leaseRecord) leaseVerdict {
 	rp, gone, err := recordPool(ctx, d, rec)
+	var v leaseVerdict
 	switch {
 	case gone != "":
 		v = leaseVerdict{own: leaseGone, why: gone}
@@ -271,8 +271,7 @@ func poolOfRecords(ctx context.Context, d LeaseDeps, records []leaseRecord) (rp 
 // rec's lease, an orchestrator that cannot be reached followed by a read of
 // the pool by id (DP-20), and a lease the orchestrator holds no reservation
 // of told apart — free or another holder's — by a read of the container.
-func renewOwnership(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord) (v leaseVerdict) {
-	defer func() { d.kept.told(v.own) }()
+func renewOwnership(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leaseRecord) leaseVerdict {
 	c, err := d.renewLease(ctx, rp, rec)
 	var se *platform.SwarmError
 	if err != nil && !errors.As(err, &se) {
@@ -287,7 +286,7 @@ func renewOwnership(ctx context.Context, d LeaseDeps, rp *resolvedPool, rec leas
 		}
 	}
 	own, why := renewedOwnership(c, err, other)
-	v = leaseVerdict{own: own, why: why, rp: rp, container: c}
+	v := leaseVerdict{own: own, why: why, rp: rp, container: c}
 	if own == leaseUnverified {
 		v.err = leaseOrchestratorError(ctx, d, rp, "check "+rec.alias()+"'s container", err)
 		if err == nil {

@@ -476,7 +476,6 @@ func reparkMembers(ctx context.Context, d LeaseDeps, members []*releaseMember, c
 		if !m.wake.started {
 			continue
 		}
-		d.kept = m.guard.kept
 		if text, _ := repark(context.WithoutCancel(ctx), d, m.rec); text != "" {
 			texts = append(texts, m.rec.alias()+": "+text)
 		}
@@ -507,10 +506,8 @@ func repark(ctx context.Context, d LeaseDeps, rec leaseRecord) (text string, par
 	case v.container.Status == platform.SwarmContainerStopped:
 		return "zcp stopped its container again, so it stays parked", true
 	default:
-		before := d.kept.sending()
 		_, serr := v.rp.api.Stop(ctx, rec.ContainerID, rec.Lease)
 		if serr == nil {
-			d.kept.is(before)
 			return "zcp stopped its container again, so it stays parked", true
 		}
 		switch hv, held := heldByOtherAsked(ctx, d, v.rp, rec, serr); {

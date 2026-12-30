@@ -179,7 +179,7 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 		}
 		plan.BeforeSend = saves.Save
 		result, err := plan.ApplyImport(ctx, bearerService(rt))
-		kept, err := saves.Sent(ctx, err)
+		kept, err := saves.Sent(err)
 		if err != nil {
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}

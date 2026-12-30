@@ -2066,7 +2066,7 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 		// copy that got lost meanwhile.
 		for _, m := range members {
 			if m.lost != "" || m.guard.lost != "" {
-				m.guard.kept.is(copyGone)
+				m.guard.kept.isGone()
 			}
 		}
 	}
@@ -2163,9 +2163,6 @@ func rereadMembers(ctx context.Context, d LeaseDeps, members []*releaseMember, b
 		if m.lost != "" || m.guard.lost != "" || m.verdict.own == leaseUnverified || m.guard.keepErr != nil {
 			return
 		}
-		if before[i].stillHas(m.guard.keep) {
-			m.guard.kept.is(copyStands)
-		}
 		m.guard.keepErr = before[i].unchanged(ctx, d, m.guard.keep)
 		if settledHead != "" && !m.work.any() && m.err == nil && m.guard.lost == "" {
 			m.settled, m.err = checkoutSettled(ctx, d, m.rec, branch, settledHead)
@@ -2193,8 +2190,6 @@ func releaseMembers(ctx context.Context, d LeaseDeps, members []*releaseMember, 
 			view = unreleasedView(ctx, d, m.rec, m.guard, parkedContainer(m.verdict.container), err, again)
 			if m.wake.started {
 				// Not released: the lease it started stays parked.
-				d := d
-				d.kept = m.guard.kept
 				text, parked := repark(context.WithoutCancel(ctx), d, m.rec)
 				view.Note, view.Recovery = joinNotes(view.Note, text), m.guard.kept.recovery()
 				if parked {

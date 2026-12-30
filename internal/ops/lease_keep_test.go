@@ -174,12 +174,13 @@ func TestLeaseRelease_LPKeepGuard_NoResetBeforeTheLastSave(t *testing.T) {
 		group                  bool
 		cut                    int32
 		change, large, removed bool
+		left                   int
 	}{
 		{name: "one copy"},
 		{name: "whole branch", group: true},
 		{name: "short stream", cut: 1},
-		{name: "changed bytes", group: true, change: true},
-		{name: "last stream short", group: true, cut: 2},
+		{name: "changed bytes", group: true, change: true, left: 2},
+		{name: "last stream short", group: true, cut: 2, left: 1},
 		{name: "over limit", large: true},
 		{name: "removed save", group: true, removed: true},
 	} {
@@ -254,8 +255,8 @@ func TestLeaseRelease_LPKeepGuard_NoResetBeforeTheLastSave(t *testing.T) {
 			if err == nil || len(gf.hq.releaseLog())+len(gf.web.releaseLog()) != 0 || len(gf.records(t)) != 2 {
 				t.Fatalf("released before preservation: %v", err)
 			}
-			if left := keptFolders(t, gf.deps); len(left) != 0 {
-				t.Fatalf("a refused return left %v", left)
+			if left := keptFolders(t, gf.deps); len(left) != tc.left {
+				t.Fatalf("a refused return left %v, want %d", left, tc.left)
 			}
 			if tc.large {
 				if refusedMark(err) == "" || !strings.Contains(err.Error(), "upload") {
@@ -495,7 +496,7 @@ func TestLeaseRelease_LPKeepLimit_ConcurrentReturnsCountTheIncomingSave(t *testi
 		if err != nil {
 			t.Fatal(err)
 		}
-		saves[0].is(copyGone)
+		saves[0].isGone()
 		saves.settle(t.Context(), d)
 	}
 	save()
@@ -535,6 +536,7 @@ func TestLeaseRelease_LPKeepLimit_ConcurrentReturnsCountTheIncomingSave(t *testi
 			t.Errorf("acquire during save: %s", got)
 		}
 	}
+	copies[0].acquired = "third"
 	save()
 	if _, err := os.Stat(partial); !os.IsNotExist(err) {
 		t.Error("writer left an interrupted save")
@@ -596,7 +598,7 @@ func TestCopySaves_LPKeepSays_TheAnswerNamesTheFolder(t *testing.T) {
 	if err := saves.Save(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if kept, err := saves.Sent(t.Context(), nil); err != nil || !strings.Contains(kept, "checkout/upload") || !strings.Contains(kept, filepath.Join(gf.deps.StateDir, "kept")) {
+	if kept, err := saves.Sent(nil); err != nil || !strings.Contains(kept, "checkout/upload") || !strings.Contains(kept, filepath.Join(gf.deps.StateDir, "kept")) {
 		t.Fatalf("saved %q, %v", kept, err)
 	}
 }

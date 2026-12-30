@@ -151,11 +151,11 @@ func TestAcquire_LAStandupWait_WaitsForTheRunningStandup(t *testing.T) {
 		resumed := runningPooledStandup()
 		resumed.CallStartedAt = "2026-12-20T00:20:00Z"
 		path := writeStandupStatus(t, resumed)
-		if line := runningStandupLine(path); !strings.Contains(line, "started at 2026-12-20T00:20:00Z") {
+		if line := runningStandupLine(path, "Send it again"); !strings.Contains(line, "started at 2026-12-20T00:20:00Z") || !strings.Contains(line, ". Send it again once") || strings.Contains(line, "zerops_standup") {
 			t.Errorf("a second run is told %q", line)
 		}
 		resumed.State = mate.StandupFailed
-		if line := runningStandupLine(writeStandupStatus(t, resumed)); strings.Contains(line, "started at") || !strings.Contains(line, "in a moment") {
+		if line := runningStandupLine(writeStandupStatus(t, resumed), "Send it again"); strings.Contains(line, "started at") || !strings.Contains(line, "Send it again in a moment") {
 			t.Errorf("a call beside a check that builds nothing is told %q", line)
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)

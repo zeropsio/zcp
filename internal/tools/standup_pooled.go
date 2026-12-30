@@ -950,15 +950,16 @@ func holdStandup(stateDir string) (release func(), held bool, err error) {
 
 // runningStandupLine is what a second run says of the first, from the status
 // file: when it started and its verdict so far. One that only reads whether
-// there is anything to do has written nothing there yet.
-func runningStandupLine(statusPath string) string {
+// there is anything to do has written nothing there yet. again is what the
+// caller is to do after it.
+func runningStandupLine(statusPath, again string) string {
 	line := "A stand-up already runs in this project — the one zcp starts at its boot, or another call — so this call started none."
 	st, err := mate.ReadStatus(statusPath)
 	if err != nil {
-		return line + " Call zerops_standup again once it has ended."
+		return line + " " + again + " once it has ended."
 	}
 	if st.Standup.State != mate.StandupRunning {
-		return "zcp is just checking what this project's stand-up still has to do, so this call started none. Call zerops_standup again in a moment."
+		return "zcp is just checking what this project's stand-up still has to do, so this call started none. " + again + " in a moment."
 	}
 	line += " It started at " + cmp.Or(st.Standup.CallStartedAt, st.Standup.StartedAt)
 	if v := st.Standup.Verdict; v != nil {
@@ -972,7 +973,7 @@ func runningStandupLine(statusPath string) string {
 		}
 		line += fmt.Sprintf("; its verdict so far is %s: %s", v.Headline, strings.Join(rows, ", "))
 	}
-	return line + ". Call zerops_standup again once it has ended: it then reports the finished verdict and builds nothing twice."
+	return line + ". " + again + " once it has ended: it then answers with the finished result and builds nothing twice."
 }
 
 // bootstrapStandupNote describes this process's current build wait.

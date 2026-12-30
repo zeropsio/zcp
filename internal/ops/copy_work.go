@@ -234,7 +234,7 @@ func ReadDevWork(ctx context.Context, d LeaseDeps, host, root string) DevWork {
 		held, err = readUnsavedWork(ctx, ssh, host)
 		failed = errors.Join(failed, err)
 		if d.saves != nil && (err == nil || len(held.ignored) > 0) {
-			c := keptCopy{host: host, root: root, repo: strings.TrimSpace(rest), acquired: d.now().UTC().String()}
+			c := keptCopy{host: host, root: root, repo: strings.TrimSpace(rest)}
 			if census != nil && len(census.Trees) > 0 {
 				c.branch = census.Trees[0].Branch
 			}
@@ -275,8 +275,7 @@ func ReadDevWork(ctx context.Context, d LeaseDeps, host, root string) DevWork {
 
 // CopySaves holds the copies of one delete, replacement or scale until
 // Save finishes the checks and parks the copies before submission. Sent takes
-// the submission's own error and says where the files are; Close ends the saves
-// of one never sent.
+// the submission's own error and says where the files are.
 type CopySaves struct {
 	deps    LeaseDeps
 	mu      sync.Mutex
@@ -320,7 +319,6 @@ func (s *CopySaves) Save(ctx context.Context) (err error) {
 			for i := range s.saved {
 				err = withNote(err, s.saved[i].recovery())
 			}
-			s.settle(ctx)
 		}
 	}()
 	if s.err != nil {
@@ -337,7 +335,6 @@ func (s *CopySaves) Save(ctx context.Context) (err error) {
 	planCopies(s.copies)
 	saves, err := saveCopies(ctx, s.deps, s.copies)
 	if err != nil {
-		saves.settle(ctx, s.deps)
 		return fmt.Errorf("keep copies: %w", err)
 	}
 	s.saved = saves
@@ -349,11 +346,6 @@ func (s *CopySaves) Save(ctx context.Context) (err error) {
 		}
 	}
 	planCopies(next)
-	for i, c := range s.copies {
-		if c.stillHas(next[i]) {
-			saves[i].is(copyStands)
-		}
-	}
 	if readErr != nil {
 		return readErr
 	}
@@ -391,31 +383,23 @@ func (s *CopySaves) readAgain(ctx context.Context, i int) (keptCopy, error) {
 // Sent takes the submission's error, nil for an accepted one, and says where the
 // saved files are, in the error when there is one. An accepted call can still
 // fail in Zerops, so no older save makes room for it: the next return does that.
-func (s *CopySaves) Sent(ctx context.Context, err error) (string, error) {
+func (s *CopySaves) Sent(err error) (string, error) {
 	var notes []string
 	for i := range s.saved {
-		before := s.saved[i].sending()
-		if changedNothing(err) {
-			s.saved[i].is(before)
+		note := s.saved[i].recovery()
+		if err == nil {
+			note = s.saved[i].note
 		}
-		if note := s.saved[i].recovery(); note != "" {
+		if note != "" {
 			notes = append(notes, note)
 		}
 	}
-	s.settle(ctx)
 	note := strings.Join(notes, " ")
 	return note, withNote(err, note)
 }
 
-func (s *CopySaves) settle(ctx context.Context) {
-	s.saved.settle(ctx, s.deps)
-	s.saved = nil
-}
-
-func (s *CopySaves) Close() {
-	s.stopAll()
-	s.settle(context.Background())
-}
+// Close parks what a call that never saved had woken.
+func (s *CopySaves) Close() { s.stopAll() }
 
 func (s *CopySaves) stopAll() {
 	for _, stop := range s.stops {

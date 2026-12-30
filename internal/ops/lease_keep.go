@@ -125,7 +125,7 @@ func listSaves(dir, scope string, now time.Time) ([]completedSave, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read completion time of %s: %w", name, err)
 		}
-		s := completedSave{name: name, at: time.Unix(0, stamp)}
+		s := completedSave{name: name, at: savedAt(folder, stamp)}
 		if !writer && !now.Before(s.at.Add(keptLifetime)) {
 			continue
 		}
@@ -164,6 +164,16 @@ func listSaves(dir, scope string, now time.Time) ([]completedSave, error) {
 	}
 	slices.SortStableFunc(saves, func(a, b completedSave) int { return a.at.Compare(b.at) })
 	return saves, nil
+}
+
+// savedAt is when the save was made, or last found to hold what a copy holds
+// (reuse), which only its folder's own time says.
+func savedAt(folder string, stamp int64) time.Time {
+	at := time.Unix(0, stamp)
+	if info, err := os.Lstat(folder); err == nil && info.ModTime().After(at) {
+		return info.ModTime()
+	}
+	return at
 }
 
 // makeRoom removes the saves past their time and the oldest ones over limit,
@@ -246,7 +256,7 @@ func KeptSaves(stateDir string, now time.Time, shown int) string {
 			continue
 		}
 		stamp, err := strconv.ParseInt(parts[1], 10, 64)
-		if s := (completedSave{name: entry.Name(), at: time.Unix(0, stamp)}); err == nil && now.Before(s.at.Add(keptLifetime)) {
+		if s := (completedSave{name: entry.Name(), at: savedAt(filepath.Join(dir, entry.Name()), stamp)}); err == nil && now.Before(s.at.Add(keptLifetime)) {
 			saves = append(saves, s)
 		}
 	}
@@ -285,11 +295,33 @@ func KeptSaves(stateDir string, now time.Time, shown int) string {
 	return "Files git ignores, saved from copies before their return: " + strings.Join(notes, "; ") + ". They may belong to another change: copy only those of your own work, without overwriting existing files."
 }
 
-// savedCopy is one copy's save and what is known of the copy since.
+// savedCopy is one copy's save. No answer takes it back: the call that made it
+// never removes it. gone is the one fact kept of the copy, that its own return
+// is confirmed or its own reading in that return found it no longer ours, and
+// only then do the oldest saves make room.
 type savedCopy struct {
 	folder, note string
+	until        time.Time
 	files        []keptFile
-	fate         copyFate
+	gone         bool
+}
+
+func (s *savedCopy) isGone() {
+	if s != nil {
+		s.gone = true
+	}
+}
+
+// recovery says where the files are, shortly while the copy may have them too.
+func (s *savedCopy) recovery() string {
+	switch {
+	case s == nil || s.folder == "":
+		return ""
+	case s.gone:
+		return s.note
+	default:
+		return fmt.Sprintf("The files git ignores are saved in %s until %s at the latest, in case the copy loses them.", s.folder, s.until.UTC().Format(time.RFC3339))
+	}
 }
 
 type savedCopies []savedCopy
@@ -297,8 +329,8 @@ type savedCopies []savedCopy
 // keptSettleWait bounds the wait for another return that is writing its save.
 const keptSettleWait = time.Minute
 
-// keptDiskLeft is the Mate's disk no save takes. Attempts whose answer is lost
-// keep a save each and remove none, so the disk is their bound.
+// keptDiskLeft is the Mate's disk no save takes. Attempts that end in no return
+// keep a save of each content and remove none, so the disk is their bound.
 const keptDiskLeft int64 = 1_000_000_000
 
 func (d LeaseDeps) keptDiskFree(dir string) (int64, error) {
@@ -326,10 +358,11 @@ func roomFor(d LeaseDeps, dir string, copies []keptCopy) error {
 	return nil
 }
 
-// settle ends a call's saves by what is known of their copies, on every route.
-// The return is over by then, so what cannot be removed waits for a later one.
+// settle makes room once a copy is gone. The return is over by then, so what
+// cannot be removed waits for a later one.
 func (s savedCopies) settle(ctx context.Context, d LeaseDeps) {
-	if !slices.ContainsFunc(s, func(c savedCopy) bool { return c.folder != "" }) {
+	returned := func(c savedCopy) bool { return c.folder != "" && c.gone }
+	if !slices.ContainsFunc(s, returned) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), keptSettleWait)
@@ -339,20 +372,13 @@ func (s savedCopies) settle(ctx context.Context, d LeaseDeps) {
 		return
 	}
 	defer unlock()
-	own, gone := map[string]bool{}, false
+	own := map[string]bool{}
 	for _, c := range s {
-		switch {
-		case c.folder == "":
-		case c.fate == copyStands:
-			_ = dropSave(dir, filepath.Base(c.folder))
-		default:
+		if c.folder != "" {
 			own[filepath.Base(c.folder)] = true
-			gone = gone || c.fate == copyGone
 		}
 	}
-	if gone {
-		_ = makeRoom(dir, d.now(), own, keptMateLimit)
-	}
+	_ = makeRoom(dir, d.now(), own, keptMateLimit)
 }
 
 func (s savedCopies) check() error {
@@ -367,9 +393,9 @@ func (s savedCopies) check() error {
 	return nil
 }
 
-// saveCopies saves the copies' files beside every older save. The caller defers
-// settle on what it returns, also with an error. Only saves past their time go
-// first: nobody is told of them any more.
+// saveCopies saves the copies' files beside every older save, or takes the save
+// that already holds them. Only saves past their time go first: nobody is told
+// of them any more.
 func saveCopies(ctx context.Context, d LeaseDeps, copies []keptCopy) (savedCopies, error) {
 	saves := make(savedCopies, len(copies))
 	have := false
@@ -390,7 +416,15 @@ func saveCopies(ctx context.Context, d LeaseDeps, copies []keptCopy) (savedCopie
 	if err := errors.Join(dropPartials(dir), makeRoom(dir, d.now(), nil, math.MaxInt64)); err != nil {
 		return nil, fmt.Errorf("keep ignored files: %w", err)
 	}
-	if err := roomFor(d, dir, copies); err != nil {
+	at := d.now()
+	before := make([]string, len(copies))
+	var fresh []keptCopy
+	for i, c := range copies {
+		if before[i] = c.savedBefore(dir, at); before[i] == "" {
+			fresh = append(fresh, c)
+		}
+	}
+	if err := roomFor(d, dir, fresh); err != nil {
 		return nil, fmt.Errorf("keep ignored files: %w", err)
 	}
 	remaining := recoveryNames
@@ -398,39 +432,98 @@ func saveCopies(ctx context.Context, d LeaseDeps, copies []keptCopy) (savedCopie
 		if len(c.files) == 0 {
 			continue
 		}
-
-		folder, at, err := c.save(ctx, d, dir)
-		if err != nil {
-			err = fmt.Errorf("keep ignored files on %s: %w", c.host, err)
-			for j := range saves[:i] {
-				again := copies[j]
-				again.files = slices.Clone(again.files)
-				if again.hash(ctx, d) == nil {
-					saves[j].is(copyStands)
+		folder := before[i]
+		if folder == "" {
+			if folder, err = c.save(ctx, d, dir, at); err != nil {
+				err = fmt.Errorf("keep ignored files on %s: %w", c.host, err)
+				for j := range saves[:i] {
+					err = withNote(err, saves[j].recovery())
 				}
-				err = withNote(err, saves[j].recovery())
+				return saves, err
 			}
-			return saves, err
 		}
 		var names []string
 		for _, f := range c.files[:min(len(c.files), remaining)] {
 			names = append(names, f.localName())
 		}
 		remaining -= len(names)
-		saves[i] = savedCopy{folder: folder, note: recoveryNote(names, len(c.files), folder, at.Add(keptLifetime)), files: c.files}
+		until := at.Add(keptLifetime)
+		saves[i] = savedCopy{folder: folder, note: recoveryNote(names, len(c.files), folder, until), until: until, files: c.files}
 	}
 	return saves, nil
 }
 
-func (c keptCopy) save(ctx context.Context, d LeaseDeps, dir string) (string, time.Time, error) {
+// holding is the middle of its saves' names: the change and the lease, or the
+// service where there is no lease.
+func (c keptCopy) holding() string {
+	lease := sha256.Sum256([]byte(c.host + "\x00" + c.acquired))
+	return fmt.Sprintf("%s-%x", keptScope(c.repo, c.branch), lease[:16])
+}
+
+// savedBefore is an earlier save of the same holding with exactly the files the
+// copy has now, by their hashes, its time started anew; "" where there is none.
+func (c keptCopy) savedBefore(dir string, now time.Time) string {
+	if len(c.files) == 0 {
+		return ""
+	}
+	folders, err := filepath.Glob(filepath.Join(dir, "save-*-"+c.holding()+"-*"))
+	if err != nil {
+		return ""
+	}
+	slices.Reverse(folders)
+	for _, folder := range folders {
+		if c.sameAs(folder) == nil && os.Chtimes(folder, now, now) == nil {
+			return folder
+		}
+	}
+	return ""
+}
+
+func (c keptCopy) sameAs(folder string) error {
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return fmt.Errorf("open save: %w", err)
+	}
+	defer root.Close()
+	left := map[string]keptFile{}
+	for _, f := range c.files {
+		left[f.localName()] = f
+	}
+	other := errors.New("the save holds other files")
+	err = fs.WalkDir(root.FS(), ".", func(name string, e fs.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			return err
+		}
+		f, ok := left[name]
+		if !ok || !e.Type().IsRegular() {
+			return other
+		}
+		delete(left, name)
+		file, err := root.Open(name)
+		if err != nil {
+			return fmt.Errorf("open %s: %w", name, err)
+		}
+		defer file.Close()
+		if !f.is(file) {
+			return other
+		}
+		return nil
+	})
+	if err == nil && len(left) > 0 {
+		return other
+	}
+	return err
+}
+
+func (c keptCopy) save(ctx context.Context, d LeaseDeps, dir string, at time.Time) (string, error) {
 	tmp, err := os.MkdirTemp(dir, ".partial-")
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("start save: %w", err)
+		return "", fmt.Errorf("start save: %w", err)
 	}
 	defer os.RemoveAll(tmp)
 	folderRoot, err := os.OpenRoot(tmp)
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("open save: %w", err)
+		return "", fmt.Errorf("open save: %w", err)
 	}
 	defer folderRoot.Close()
 	r, w := io.Pipe()
@@ -438,20 +531,21 @@ func (c keptCopy) save(ctx context.Context, d LeaseDeps, dir string) (string, ti
 	defer r.Close()
 	for _, f := range c.files {
 		if err := f.save(r, folderRoot); err != nil {
-			return "", time.Time{}, fmt.Errorf("save %q: %w", f.name, err)
+			return "", fmt.Errorf("save %q: %w", f.name, err)
 		}
 	}
 	if n, err := io.Copy(io.Discard, r); err != nil || n != 0 {
-		return "", time.Time{}, errors.New("SSH delivered an incomplete or oversized save")
+		return "", errors.New("SSH delivered an incomplete or oversized save")
 	}
-	at := d.now()
-	holding := sha256.Sum256([]byte(c.host + "\x00" + c.acquired))
-	name := fmt.Sprintf("save-%d-%s-%x-%s", at.UnixNano(), keptScope(c.repo, c.branch), holding[:16], strings.TrimPrefix(filepath.Base(tmp), ".partial-"))
+	if err := os.Chtimes(tmp, at, at); err != nil {
+		return "", fmt.Errorf("date save: %w", err)
+	}
+	name := fmt.Sprintf("save-%d-%s-%s", at.UnixNano(), c.holding(), strings.TrimPrefix(filepath.Base(tmp), ".partial-"))
 	folder := filepath.Join(dir, name)
 	if err := os.Rename(tmp, folder); err != nil {
-		return "", time.Time{}, fmt.Errorf("finish save: %w", err)
+		return "", fmt.Errorf("finish save: %w", err)
 	}
-	return folder, at, nil
+	return folder, nil
 }
 
 func (f keptFile) save(r io.Reader, tmp *os.Root) error {
@@ -473,10 +567,14 @@ func (f keptFile) save(r io.Reader, tmp *os.Root) error {
 	if err := file.Sync(); err != nil {
 		return fmt.Errorf("flush file: %w", err)
 	}
+	if f.is(file) {
+		return nil
+	}
+	return errors.New("the saved file differs from the original")
+}
+
+func (f keptFile) is(file io.ReaderAt) bool {
 	h := sha256.New()
 	n, err := io.Copy(h, io.NewSectionReader(file, 0, f.size+1))
-	if err != nil || n != f.size || fmt.Sprintf("%x", h.Sum(nil)) != f.digest {
-		return errors.New("the saved file differs from the original")
-	}
-	return nil
+	return err == nil && n == f.size && fmt.Sprintf("%x", h.Sum(nil)) == f.digest
 }

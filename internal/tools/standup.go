@@ -201,7 +201,7 @@ func (d standupDeps) run(ctx context.Context, progress *standupProgress) *mcp.Ca
 	case err != nil:
 		return standupRefusal(platform.ErrAPIError, fmt.Sprintf("Could not take the project's stand-up: %v.", err), "Nothing was touched. Call zerops_standup again.")
 	case !held:
-		return textResult(runningStandupLine(d.statusPath))
+		return textResult(runningStandupLine(d.statusPath, "Call zerops_standup again"))
 	}
 	defer release()
 	d.called = d.status.stamp() // before HQ answers: the section pairs with the call by it

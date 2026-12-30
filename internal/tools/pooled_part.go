@@ -732,7 +732,7 @@ func (b *pooledBirth) ensurePooledParts(ctx context.Context, parts []pooledPlanP
 			fmt.Sprintf("Could not take the project's stand-up: %v.", err), "Nothing was touched. Send the same plan again.")
 	case !held:
 		return standupResponse{}, platform.NewPlatformError(platform.ErrWorkflowActive,
-			runningStandupLine(d.statusPath), "Nothing was started. Send the same plan again once that run has ended.")
+			runningStandupLine(d.statusPath, "Send the same plan again"), "Nothing was started.")
 	}
 	defer release()
 

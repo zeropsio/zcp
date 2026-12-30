@@ -34,19 +34,63 @@ func oldSave(t *testing.T, d LeaseDeps, at time.Time, size int64) string {
 	if err := os.Truncate(filepath.Join(d.StateDir, name, "checkout/upload"), size); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chtimes(filepath.Join(d.StateDir, name), at, at); err != nil {
+		t.Fatal(err)
+	}
 	return filepath.Join(d.StateDir, name)
 }
 
-// Every answer to a sending, on every route that saves a copy's files. The store
-// stands over its bound with another branch's only upload. An answer nobody
-// listed must leave both saves.
+// keptRelease is a branch whose hqpool copy holds one upload, its files under root.
+func keptRelease(t *testing.T, gf *groupFixture) (ssh *keptTestSSH, root string) {
+	t.Helper()
+	gf.deps.MateEnabled = true
+	gf.deps.Env = func(key string) (string, bool) { return testPoolToken, strings.HasSuffix(key, "_API_TOKEN") }
+	root = t.TempDir()
+	putIn(t, root, "upload", "photo")
+	gf.answerGuard(map[string]string{"hqpool-3": "!! upload\n"}, nil)
+	ssh = &keptTestSSH{SSHDeployer: gitOver{SSHDeployer: gf.deps.SSH, git: gf.ssh}, root: root}
+	gf.deps.SSH = ssh
+	return ssh, root
+}
+
+// keptAttempt returns or destroys the hqpool copy by the route and is every word
+// it said of it. sent is what Zerops answers the last route.
+func keptAttempt(t *testing.T, gf *groupFixture, route string, sent error) string {
+	t.Helper()
+	var said []any
+	switch route {
+	case "one copy":
+		change, err := LeaseReleaseChange(t.Context(), gf.deps, "hqpool-3", LeaseReleaseBy{}, LeaseDiscard{})
+		said = append(said, err)
+		for _, v := range change.Leases {
+			said = append(said, v.Recovery)
+		}
+	case "whole branch":
+		change, err := LeaseReleaseGroupChange(t.Context(), gf.deps, "", "feat", LeaseDiscard{}, nil)
+		said = append(said, err)
+		for _, v := range change.Leases {
+			said = append(said, v.Failure, v.Recovery)
+		}
+	default:
+		var saves CopySaves
+		defer saves.Close()
+		ReadCopies(t.Context(), saves.ReadWith(gf.deps), []string{"hqpool-3"})
+		if err := saves.Save(t.Context()); err != nil {
+			return err.Error()
+		}
+		note, err := saves.Sent(sent)
+		said = append(said, note, err)
+	}
+	return fmt.Sprint(said...)
+}
+
+// Every answer to a sending, on every route that saves a copy's files, three
+// times over. The store stands over its bound with another branch's only
+// upload. No answer takes a save back, and only a confirmed return makes room.
 //
-// witness: internal/ops/copy_fate.go | return slices.Contains(poolRefusals, se.Reason) → return se.Reason != ""
-// witness: internal/ops/copy_fate.go | return errors.As(err, &pe) && slices.Contains(zeropsRefusals, pe.Code) → return errors.As(err, &pe)
-// witness: internal/ops/copy_fate.go | s.fate = copyUnknown → _ = copyUnknown
-// witness: internal/ops/copy_fate.go | return s.note + " " + keptUnknown → return s.note
-// witness: internal/ops/lease_return.go | case held: → case false:
-// witness: internal/ops/lease_keep.go | gone = gone || c.fate == copyGone → gone = true
+// witness: internal/ops/lease_keep.go | return c.folder != "" && c.gone → return c.folder != ""
+// witness: internal/ops/lease_keep.go | s.gone = true → _ = s
+// witness: internal/ops/lease_keep.go | case s.gone: → case true:
 func TestLeaseRelease_LPKeepSent_EveryAnswerOnEveryRoute(t *testing.T) {
 	pool := func(status int, reason string) error {
 		return &platform.SwarmError{Status: status, Code: "containerAction", Reason: reason, Message: "no"}
@@ -61,131 +105,66 @@ func TestLeaseRelease_LPKeepSent_EveryAnswerOnEveryRoute(t *testing.T) {
 		name   string
 		routes []string
 		err    error
-		own    copyFate
-		renews bool
+		silent bool // the pool says nothing of the copy after its answer
 	}{
-		{"busy", poolRoutes, pool(409, "container-busy"), copyStands, true},
-		{"a command runs", poolRoutes, pool(400, "command-running"), copyStands, true},
-		{"held by other, but still ours", poolRoutes, pool(400, "held-by-other"), copyStands, true},
-		{"held by other, and nobody says whose", poolRoutes, pool(400, "held-by-other"), copyUnknown, false},
-		{"reset failed", poolRoutes, pool(400, "reset-failed"), copyUnknown, true},
-		{"no reason", poolRoutes, pool(400, ""), copyUnknown, true},
-		{"a reason of next year", poolRoutes, pool(400, "never-seen"), copyUnknown, true},
-		{"not authorized", poolRoutes, pool(403, ""), copyUnknown, true},
-		{"busy said by a failure", poolRoutes, pool(503, "container-busy"), copyUnknown, true},
-		{"no answer", poolRoutes, errors.New("connection closed"), copyUnknown, true},
-		{"done", poolRoutes, nil, copyGone, true},
-		{"too many calls", zeropsRoutes, zerops(platform.ErrAPIRateLimited, ""), copyStands, true},
-		{"no connection", zeropsRoutes, zerops(platform.ErrNetworkError, ""), copyStands, true},
-		{"refused by Zerops", zeropsRoutes, zerops(platform.ErrAPIError, "neverSeen"), copyUnknown, true},
-		{"no answer", zeropsRoutes, zerops(platform.ErrZeropsWriteUncertain, ""), copyUnknown, true},
-		{"already deleted", zeropsRoutes, zerops(platform.ErrAPIError, "serviceStackNotFound"), copyUnknown, true},
-		{"accepted", zeropsRoutes, nil, copyUnknown, true},
+		{"busy", poolRoutes, pool(409, "container-busy"), false},
+		{"a command runs", poolRoutes, pool(400, "command-running"), false},
+		{"held by other, but still ours", poolRoutes, pool(400, "held-by-other"), false},
+		{"held by other, and nobody says whose", poolRoutes, pool(400, "held-by-other"), true},
+		{"reset failed", poolRoutes, pool(400, "reset-failed"), false},
+		{"no reason", poolRoutes, pool(400, ""), false},
+		{"not authorized", poolRoutes, pool(403, ""), false},
+		{"no answer", poolRoutes, errors.New("connection closed"), false},
+		{"done", poolRoutes, nil, false},
+		{"too many calls", zeropsRoutes, zerops(platform.ErrAPIRateLimited, ""), false},
+		{"no connection", zeropsRoutes, zerops(platform.ErrNetworkError, ""), false},
+		{"refused by Zerops", zeropsRoutes, zerops(platform.ErrAPIError, "neverSeen"), false},
+		{"no answer", zeropsRoutes, zerops(platform.ErrZeropsWriteUncertain, ""), false},
+		{"accepted", zeropsRoutes, nil, false},
 	} {
 		for _, route := range tt.routes {
 			t.Run(route+" "+tt.name, func(t *testing.T) {
 				gf, _ := releaseExample(t, false)
-				gf.deps.MateEnabled = true
-				gf.deps.Env = func(key string) (string, bool) { return testPoolToken, strings.HasSuffix(key, "_API_TOKEN") }
-				root := t.TempDir()
-				putIn(t, root, "upload", "photo")
-				ssh := &keptTestSSH{SSHDeployer: gf.ssh, root: root}
-				gf.deps.SSH = ssh
-				gf.answerGuard(map[string]string{"hqpool-3": "!! upload\n"}, nil)
+				ssh, _ := keptRelease(t, gf)
 				old := oldSave(t, gf.deps, time.Now().Add(-time.Hour), keptMateLimit+1)
 				gf.hq.releaseErr = tt.err
-				if !tt.renews {
+				if tt.silent {
 					gf.hq.afterRelease = func() { gf.hq.renewErr = errors.New("no answer") }
 				}
-				attempt := func() string {
-					var said []any
-					switch route {
-					case "one copy":
-						change, err := LeaseReleaseChange(t.Context(), gf.deps, "hqpool-3", LeaseReleaseBy{}, LeaseDiscard{})
-						said = append(said, err)
-						for _, v := range change.Leases {
-							said = append(said, v.Recovery)
-						}
-					case "whole branch":
-						change, err := LeaseReleaseGroupChange(t.Context(), gf.deps, "", "feat", LeaseDiscard{}, nil)
-						said = append(said, err)
-						for _, v := range change.Leases {
-							said = append(said, v.Failure, v.Recovery)
-						}
-					default:
-						var saves CopySaves
-						defer saves.Close()
-						ReadCopies(t.Context(), saves.ReadWith(gf.deps), []string{"hqpool-3"})
-						if err := saves.Save(t.Context()); err != nil {
-							t.Fatal(err)
-						}
-						note, err := saves.Sent(t.Context(), tt.err)
-						said = append(said, note, err)
+				returned := tt.name == "done"
+				attempts := 3
+				if returned {
+					attempts = 1
+				}
+				for range attempts {
+					gf.hq.renewErr = nil
+					said := keptAttempt(t, gf, route, tt.err)
+					left := keptFolders(t, gf.deps)
+					own := slices.DeleteFunc(slices.Clone(left), func(folder string) bool { return folder == old })
+					if len(own) != 1 || slices.Contains(left, old) == returned || ssh.writes.Load() != 1 {
+						t.Fatalf("%d saves made, left %v and said %s", ssh.writes.Load(), left, said)
 					}
-					return fmt.Sprint(said...)
-				}
-				said := attempt()
-				if tt.own == copyStands {
-					said += attempt() + attempt()
-					if ssh.writes.Load() != 3 {
-						t.Fatalf("three attempts made %d saves", ssh.writes.Load())
+					if !strings.Contains(said, own[0]) || strings.Contains(said, "in case the copy loses them") == (tt.err == nil) {
+						t.Errorf("said %s", said)
 					}
-				}
-				left := keptFolders(t, gf.deps)
-				own := slices.DeleteFunc(slices.Clone(left), func(folder string) bool { return folder == old })
-				if slices.Contains(left, old) == (tt.own == copyGone) || (len(own) == 1) == (tt.own == copyStands) || len(own) > 1 {
-					t.Fatalf("left %v and said %s", left, said)
-				}
-				if tt.own != copyStands && !strings.Contains(said, own[0]) || strings.Contains(said, keptUnknown) != (tt.own == copyUnknown) {
-					t.Errorf("said %s", said)
 				}
 			})
 		}
 	}
 }
 
-// A first return that got no answer may have emptied the copy already, so a
-// second one the pool refuses does not make its save needless.
+// Nothing was sent, whatever the copy, read after its save, has by then.
 //
-// witness: internal/ops/lease_return.go | before := d.kept.sending() → d.kept.sending(); before := copyStands
-func TestReturnHeld_LPKeepTwice_ARefusalDoesNotTakeBackALostAnswer(t *testing.T) {
-	gf, _ := releaseExample(t, false)
-	rec, _, err := readLeaseRecord(gf.deps.StateDir, "hqpool-3")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rp, _, err := recordPool(t.Context(), gf.deps, rec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gf.deps.kept = &savedCopy{note: "Saved upload.", fate: copyStands}
-	for _, answer := range []error{errors.New("connection closed"), &platform.SwarmError{Status: 409, Reason: "container-busy"}} {
-		if _, err := returnHeld(t.Context(), gf.deps, rp, rec, func() error { return answer }); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if gf.deps.kept.fate != copyUnknown {
-		t.Fatalf("a later refusal made it %d", gf.deps.kept.fate)
-	}
-}
-
-// Nothing was sent. The save goes only when the copy, read after it, still has
-// the files.
-//
-// witness: internal/ops/lease.go | if again.lost == "" && guard.keep.stillHas(again.keep) { → if again.lost == "" {
-// witness: internal/ops/lease_group.go | if before[i].stillHas(m.guard.keep) { → if true {
-// witness: internal/ops/copy_work.go | if c.stillHas(next[i]) { → if c.stillHas(c) {
-func TestLeaseRelease_LPKeepRead_OnlyACopyReadAgainTakesItsSaveBack(t *testing.T) {
+// witness: internal/ops/lease.go | return LeaseChange{}, held, withNote(err, guard.kept.recovery()) → return LeaseChange{}, held, err
+// witness: internal/ops/lease_group.go | err = withNote(err, m.guard.kept.recovery()) → _ = m
+// witness: internal/ops/copy_work.go | err = withNote(err, s.saved[i].recovery()) → _ = i
+func TestLeaseRelease_LPKeepRead_ARefusalNamesTheSave(t *testing.T) {
 	for _, route := range []string{"one copy", "whole branch", "deleted service"} {
-		for what, stays := range map[string]bool{"other work": false, "a changed file": false, "a deleted file": true, "no ssh": true} {
+		for _, what := range []string{"other work", "a changed file", "a deleted file", "no ssh"} {
 			t.Run(route+" "+what, func(t *testing.T) {
-				gf, release := releaseExample(t, route == "whole branch")
-				gf.deps.MateEnabled = true
-				gf.deps.Env = func(key string) (string, bool) { return testPoolToken, strings.HasSuffix(key, "_API_TOKEN") }
-				root := t.TempDir()
-				putIn(t, root, "upload", "photo")
-				gf.answerGuard(map[string]string{"hqpool-3": "!! upload\n"}, nil)
-				gf.deps.SSH = &keptTestSSH{SSHDeployer: gf.ssh, root: root, after: func(int32) {
+				gf, _ := releaseExample(t, route == "whole branch")
+				ssh, root := keptRelease(t, gf)
+				ssh.after = func(int32) {
 					switch what {
 					case "other work":
 						gf.answerGuard(map[string]string{"hqpool-3": "!! upload\n?? notes.txt\n"}, nil)
@@ -199,19 +178,11 @@ func TestLeaseRelease_LPKeepRead_OnlyACopyReadAgainTakesItsSaveBack(t *testing.T
 					case "no ssh":
 						gf.ssh.setHandler(func(string, string) ([]byte, error) { return nil, errors.New("ssh cut") })
 					}
-				}}
-				var err error
-				if route == "deleted service" {
-					var saves CopySaves
-					ReadCopies(t.Context(), saves.ReadWith(gf.deps), []string{"hqpool-3"})
-					err = saves.Save(t.Context())
-					saves.Close()
-				} else {
-					err = release(LeaseDiscard{})
 				}
+				said := keptAttempt(t, gf, route, nil)
 				left := keptFolders(t, gf.deps)
-				if err == nil || (len(left) == 1) != stays || stays && !strings.Contains(err.Error(), left[0]) || len(gf.hq.releases) != 0 {
-					t.Fatalf("left %v and said %v", left, err)
+				if len(left) != 1 || !strings.Contains(said, "saved in "+left[0]) || len(gf.hq.releases) != 0 {
+					t.Fatalf("%d returns left %v and said %s", len(gf.hq.releases), left, said)
 				}
 			})
 		}
@@ -220,164 +191,65 @@ func TestLeaseRelease_LPKeepRead_OnlyACopyReadAgainTakesItsSaveBack(t *testing.T
 
 // The first copy of a branch is saved and the save of the second one fails.
 //
-// witness: internal/ops/lease_keep.go | if again.hash(ctx, d) == nil { → if true {
 // witness: internal/ops/lease_keep.go | err = withNote(err, saves[j].recovery()) → _ = j
-func TestLeaseReleaseGroup_LPKeepSecond_AFailedSaveKeepsAnEarlierOneOnlyForAVanishedFile(t *testing.T) {
-	for _, vanished := range []bool{false, true} {
-		gf, release := releaseExample(t, true)
-		gf.deps.MateEnabled = true
-		gf.deps.Env = func(key string) (string, bool) { return testPoolToken, strings.HasSuffix(key, "_API_TOKEN") }
-		root := t.TempDir()
-		putIn(t, root, "upload", "photo")
-		gf.deps.SSH = &keptTestSSH{SSHDeployer: gf.ssh, root: root, cut: 2, after: func(i int32) {
-			if i == 1 && vanished {
-				if err := os.Remove(filepath.Join(root, "upload")); err != nil {
-					t.Error(err)
-				}
-			}
-		}}
-		gf.answerGuard(map[string]string{"hqpool-3": "!! upload\n", "webpool-7": "!! upload\n"}, nil)
-		err := release(LeaseDiscard{})
-		left := keptFolders(t, gf.deps)
-		if err == nil || (len(left) == 1) != vanished || vanished && !strings.Contains(err.Error(), left[0]) || len(gf.hq.releases)+len(gf.web.releases) != 0 {
-			t.Fatalf("vanished %t left %v and said %v", vanished, left, err)
-		}
+func TestLeaseReleaseGroup_LPKeepSecond_AFailedSaveNamesAnEarlierOne(t *testing.T) {
+	gf, release := releaseExample(t, true)
+	ssh, _ := keptRelease(t, gf)
+	ssh.cut = 2
+	gf.answerGuard(map[string]string{"hqpool-3": "!! upload\n", "webpool-7": "!! upload\n"}, nil)
+	err := release(LeaseDiscard{})
+	left := keptFolders(t, gf.deps)
+	if err == nil || len(left) != 1 || !strings.Contains(err.Error(), left[0]) || len(gf.hq.releases)+len(gf.web.releases) != 0 {
+		t.Fatalf("left %v and said %v", left, err)
 	}
 }
 
-// The copy was read again and had the files. Then the pool is asked about it
-// once more, or told to stop it, and only its confirmation keeps that reading.
-//
-// witness: internal/ops/copy_fate.go | s.is(copyUnknown) → _ = s
-// witness: internal/ops/copy_fate.go | s.is(copyGone) → _ = s
-// witness: internal/ops/lease_park.go | before := d.kept.sending() → before := copyStands
-// witness: internal/ops/lease_park.go | d.kept.is(before) → _ = before
-// witness: internal/ops/lease_park.go | d.kept = m.guard.kept → _ = m
-func TestLeaseRelease_LPKeepAsked_AReadingHoldsOnlyUntilThePoolIsAskedAgain(t *testing.T) {
-	for _, branch := range []bool{false, true} {
-		for what, own := range map[string]copyFate{
-			"nobody says whose before the return": copyUnknown,
-			"gone before it is parked again":      copyGone,
-			"parking it again gets no answer":     copyUnknown,
-			"parked again":                        copyStands,
-		} {
-			t.Run(fmt.Sprintf("branch %t %s", branch, what), func(t *testing.T) {
-				gf, _ := releaseExample(t, branch)
-				gf.deps.MateEnabled = true
-				gf.deps.Env = func(key string) (string, bool) { return testPoolToken, strings.HasSuffix(key, "_API_TOKEN") }
-				root := t.TempDir()
-				putIn(t, root, "upload", "photo")
-				ssh := &keptTestSSH{SSHDeployer: gf.ssh, root: root}
-				gf.deps.SSH = ssh
-				gf.answerGuard(map[string]string{"hqpool-3": "!! upload\n"}, nil)
-				if what == "nobody says whose before the return" {
-					gf.deps.Warm = &LeaseWarm{Target: 1, Go: func(fn func()) { fn() }}
-				} else {
-					if _, err := LeasePark(t.Context(), gf.deps, "hqpool-3"); err != nil {
-						t.Fatal(err)
-					}
-					ssh.after = func(int32) {
-						gf.answerGuard(map[string]string{"hqpool-3": "!! upload\n?? notes.txt\n"}, nil)
-					}
-				}
-				ssh.listed = func(read int32) {
-					if read != 2 {
-						return
-					}
-					gf.hq.mu.Lock()
-					defer gf.hq.mu.Unlock()
-					switch what {
-					case "nobody says whose before the return":
-						gf.hq.renewErr = errors.New("no answer")
-					case "gone before it is parked again":
-						gf.hq.containers = nil
-					case "parking it again gets no answer":
-						gf.hq.powerCut = true
-					}
-				}
-				var said []any
-				if branch {
-					change, err := LeaseReleaseGroupChange(t.Context(), gf.deps, "", "feat", LeaseDiscard{}, nil)
-					said = append(said, err)
-					for _, v := range change.Leases {
-						said = append(said, v.Failure, v.Recovery)
-					}
-				} else {
-					_, err := LeaseReleaseChange(t.Context(), gf.deps, "hqpool-3", LeaseReleaseBy{}, LeaseDiscard{})
-					said = append(said, err)
-				}
-				words, left := fmt.Sprint(said...), keptFolders(t, gf.deps)
-				if ssh.writes.Load() != 1 || len(gf.hq.releases) != 0 || (len(left) == 0) != (own == copyStands) {
-					t.Fatalf("%d saves, %d returns, left %v and said %s", ssh.writes.Load(), len(gf.hq.releases), left, words)
-				}
-				if own != copyStands && !strings.Contains(words, left[0]) || strings.Contains(words, keptUnknown) != (own == copyUnknown) {
-					t.Errorf("said %s", words)
-				}
-			})
-		}
-	}
-}
-
-// witness: internal/ops/copy_work.go | s.settle(context.Background()) → _ = context.Background()
-func TestCopySaves_LPKeepUnsent_ACallThatNeverSentLeavesNothing(t *testing.T) {
-	gf, _ := releaseExample(t, false)
-	gf.deps.MateEnabled = true
-	gf.deps.Env = func(key string) (string, bool) { return testPoolToken, strings.HasSuffix(key, "_API_TOKEN") }
-	root := t.TempDir()
-	putIn(t, root, "upload", "photo")
-	gf.deps.SSH = &keptTestSSH{SSHDeployer: gf.ssh, root: root}
-	gf.answerGuard(map[string]string{"hqpool-3": "!! upload\n"}, nil)
-	var saves CopySaves
-	ReadCopies(t.Context(), saves.ReadWith(gf.deps), []string{"hqpool-3"})
-	if err := saves.Save(t.Context()); err != nil || len(keptFolders(t, gf.deps)) != 1 {
-		t.Fatalf("not saved: %v", err)
-	}
-	saves.Close()
-	if left := keptFolders(t, gf.deps); len(left) != 0 {
-		t.Fatalf("left %v", left)
-	}
-}
-
-// Every attempt whose answer is lost keeps its own save and removes none, so
-// they end where the disk does: the next attempt sends nothing.
+// Every attempt of a copy whose files keep changing leaves a save of its own and
+// removes none, so they end where the disk does: the next one sends nothing. A
+// copy whose files are saved already needs no room.
 //
 // witness: internal/ops/lease_keep.go | if free-need < keptDiskLeft { → if false {
 // witness: internal/ops/lease_keep.go | if free-need < keptDiskLeft { → if free < keptDiskLeft {
-func TestLeaseRelease_LPKeepRoom_UnansweredReturnsStopAtTheFreeDisk(t *testing.T) {
-	for _, branch := range []bool{false, true} {
-		gf, release := releaseExample(t, branch)
-		gf.deps.MateEnabled = true
-		gf.deps.Env = func(key string) (string, bool) { return testPoolToken, strings.HasSuffix(key, "_API_TOKEN") }
-		root := t.TempDir()
-		putIn(t, root, "upload", "photo")
-		gf.deps.SSH = &keptTestSSH{SSHDeployer: gf.ssh, root: root}
-		gf.answerGuard(map[string]string{"hqpool-3": "!! upload\n"}, nil)
-		gf.hq.releaseErr = errors.New("connection closed")
+// witness: internal/ops/lease_keep.go | roomFor(d, dir, fresh) → roomFor(d, dir, copies)
+func TestLeaseRelease_LPKeepRoom_ChangingReturnsStopAtTheFreeDisk(t *testing.T) {
+	for _, route := range []string{"one copy", "whole branch", "deleted service"} {
+		gf, _ := releaseExample(t, route == "whole branch")
+		ssh, root := keptRelease(t, gf)
+		refused := &platform.SwarmError{Status: 409, Code: "containerAction", Reason: "container-busy", Message: "no"}
+		gf.hq.releaseErr = refused
 		old := oldSave(t, gf.deps, time.Now().Add(-time.Hour), 1)
-		const fit = 3
+		const fit = 12
 		gf.deps.diskFree = func(string) (int64, error) {
 			taken := int64(len(keptFolders(t, gf.deps)) - 1)
-			return keptDiskLeft + int64(len("photo"))*(fit-taken) + 1, nil
+			return keptDiskLeft + int64(len("photo 00"))*(fit-taken) + 1, nil
 		}
-		var err error
-		for range fit {
-			err = release(LeaseDiscard{})
+		attempt := func(i int) string {
+			putIn(t, root, "upload", fmt.Sprintf("photo %02d", i))
+			return keptAttempt(t, gf, route, refused)
 		}
-		saved, sent := keptFolders(t, gf.deps), len(gf.hq.releases)
-		if len(saved) != fit+1 || sent != fit {
-			t.Fatalf("branch %t: %d returns left %v: %v", branch, sent, saved, err)
-		}
-		for range 2 {
-			err = release(LeaseDiscard{})
-			if err == nil || !strings.Contains(err.Error(), "so the copy stays") || !strings.Contains(err.Error(), filepath.Dir(old)) {
-				t.Fatalf("branch %t: a return without room for its save: %v", branch, err)
+		for i := range fit {
+			said := attempt(i)
+			if left := keptFolders(t, gf.deps); len(left) != i+2 || !strings.Contains(said, left[len(left)-1]) {
+				t.Fatalf("%s: attempt %d left %v and said %s", route, i, left, said)
 			}
 		}
-		if left := keptFolders(t, gf.deps); !slices.Equal(left, saved) || len(gf.hq.releases) != sent {
-			t.Fatalf("branch %t: without room %d returns went and left %v, want %v", branch, len(gf.hq.releases)-sent, left, saved)
+		saved, sent := keptFolders(t, gf.deps), len(gf.hq.releases)
+		for i := range 2 {
+			if said := attempt(fit + i); !strings.Contains(said, "so the copy stays") || !strings.Contains(said, filepath.Dir(old)) {
+				t.Fatalf("%s: a return without room for its save said %s", route, said)
+			}
+		}
+		if len(gf.hq.releases) != sent {
+			t.Fatalf("%s: without room %d returns went", route, len(gf.hq.releases)-sent)
+		}
+		if said := attempt(fit - 1); !strings.Contains(said, saved[len(saved)-1]) {
+			t.Fatalf("%s: files saved already need room: %s", route, said)
+		}
+		if left := keptFolders(t, gf.deps); !slices.Equal(left, saved) || ssh.writes.Load() != fit {
+			t.Fatalf("%s: without room left %v, want %v", route, left, saved)
 		}
 		if _, held, err := readLeaseRecord(gf.deps.StateDir, "hqpool-3"); err != nil || !held {
-			t.Fatalf("branch %t: the copy did not stay: %v", branch, err)
+			t.Fatalf("%s: the copy did not stay: %v", route, err)
 		}
 	}
 }
@@ -385,8 +257,7 @@ func TestLeaseRelease_LPKeepRoom_UnansweredReturnsStopAtTheFreeDisk(t *testing.T
 // One copy of a branch is lost while the branch is read again, and work in the
 // other one refuses the branch.
 //
-// witness: internal/ops/lease_group.go | m.guard.kept.is(copyGone) → _ = m
-// witness: internal/ops/lease_group.go | err = withNote(err, m.guard.kept.recovery()) → _ = m
+// witness: internal/ops/lease_group.go | m.guard.kept.isGone() → _ = m
 func TestLeaseReleaseGroup_LPKeepLost_ARefusedBranchKeepsTheLostCopysSave(t *testing.T) {
 	gf, _ := releaseExample(t, true)
 	gf.deps.MateEnabled = true
@@ -413,47 +284,115 @@ func TestLeaseReleaseGroup_LPKeepLost_ARefusedBranchKeepsTheLostCopysSave(t *tes
 	})
 	_, err := LeaseReleaseGroupChange(t.Context(), gf.deps, "", "feat", LeaseDiscard{}, nil)
 	left := keptFolders(t, gf.deps)
-	if err == nil || len(left) != 1 || !strings.Contains(err.Error(), left[0]) || strings.Contains(err.Error(), keptUnknown) || len(gf.web.releases) != 0 {
+	if err == nil || len(left) != 1 || !strings.Contains(err.Error(), left[0]) || strings.Contains(err.Error(), "in case the copy loses them") || len(gf.web.releases) != 0 {
 		t.Fatalf("the refused branch left %v and said %v", left, err)
 	}
 }
 
-// A process killed between its save and the return leaves the folder: the copy
-// may be gone by then, so it is a save like any other. The next attempt leaves
-// it, and it goes with its time or first at the Mate's limit.
-//
-// witness: internal/ops/lease_keep.go | && now.Before(oldest.at.Add(keptLifetime)) { →  {
-// witness: internal/ops/lease_keep.go | if own[oldest.name] || total → if total
-func TestLeaseRelease_LPKeepDied_TheFolderOfADeadReturnIsAnOrdinarySave(t *testing.T) {
-	now := time.Unix(1800000000, 0)
-	root := t.TempDir()
+// keptUpload is one copy of dev pools with one upload, saved by save, its files
+// under root.
+func keptUpload(t *testing.T, now *time.Time) (d LeaseDeps, root string, save func() savedCopies) {
+	t.Helper()
+	root = t.TempDir()
 	putIn(t, root, "upload", "photo")
-	d := LeaseDeps{MateEnabled: true, StateDir: t.TempDir(), SSH: &keptTestSSH{root: root}, Now: func() time.Time { return now }}
-	c := keptCopy{host: "pool-1", root: root, repo: testRepo, branch: "next", acquired: "first"}
-	if err := c.inspect(t.Context(), d, unsavedWork{ignored: []string{"upload"}}); err != nil {
-		t.Fatal(err)
-	}
-	copies := []keptCopy{c}
-	planCopies(copies)
-	save := func() savedCopies {
+	d = LeaseDeps{MateEnabled: true, StateDir: t.TempDir(), SSH: &keptTestSSH{root: root}, Now: func() time.Time { return *now }}
+	return d, root, func() savedCopies {
 		t.Helper()
+		c := keptCopy{host: "pool-1", root: root, repo: testRepo, branch: "next", acquired: "first"}
+		if err := c.inspect(t.Context(), d, unsavedWork{ignored: []string{"upload"}}); err != nil {
+			t.Fatal(err)
+		}
+		copies := []keptCopy{c}
+		planCopies(copies)
 		saves, err := saveCopies(t.Context(), d, copies)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return saves
 	}
-	dead := save()[0].folder
-	now = now.Add(time.Hour)
-	refused := save()
-	refused[0].is(copyStands)
-	refused.settle(t.Context(), d)
-	if left := keptFolders(t, d); len(left) != 1 || left[0] != dead {
-		t.Fatalf("a refused next attempt left %v, want the dead one's save", left)
+}
+
+// A save is taken again only when it holds exactly the copy's files, byte for
+// byte, for the same holding.
+//
+// witness: internal/ops/lease_keep.go | if c.sameAs(folder) == nil && → if false &&
+// witness: internal/ops/lease_keep.go | if !f.is(file) { → if f.size < 0 {
+// witness: internal/ops/lease_keep.go | if err == nil && len(left) > 0 { → if false {
+// witness: internal/ops/lease_keep.go | "save-*-"+c.holding()+"-*" → "save-*"
+func TestSaveCopies_LPKeepReuse_OnlyASaveOfTheSameFilesIsTakenAgain(t *testing.T) {
+	for what, change := range map[string]func(t *testing.T, root, folder string){
+		"the same files": nil,
+		"other content of the same size": func(t *testing.T, root, _ string) {
+			t.Helper()
+			putIn(t, root, "upload", "PHOTO")
+		},
+		"a file missing in the save": func(t *testing.T, _, folder string) {
+			t.Helper()
+			if err := os.Remove(filepath.Join(folder, "checkout/upload")); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"one more file in the save": func(t *testing.T, _, folder string) {
+			t.Helper()
+			putIn(t, folder, "checkout/more", "photo")
+		},
+		"a link in the save": func(t *testing.T, root, folder string) {
+			t.Helper()
+			file := filepath.Join(folder, "checkout/upload")
+			if err := errors.Join(os.Remove(file), os.Symlink(filepath.Join(root, "upload"), file)); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"another holding": func(t *testing.T, _, folder string) {
+			t.Helper()
+			parts := strings.Split(filepath.Base(folder), "-")
+			parts[3] = "other"
+			if err := os.Rename(folder, filepath.Join(filepath.Dir(folder), strings.Join(parts, "-"))); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			now := time.Unix(1800000000, 0)
+			d, root, save := keptUpload(t, &now)
+			first := save()[0].folder
+			if change != nil {
+				change(t, root, first)
+			}
+			now = now.Add(time.Hour)
+			again := save()[0].folder
+			if left := keptFolders(t, d); (again == first) != (change == nil) || (len(left) == 1) != (change == nil) {
+				t.Fatalf("saved in %s, then in %s, left %v", first, again, left)
+			}
+		})
 	}
-	now = now.Add(keptLifetime)
+}
+
+// A process killed between its save and the return leaves the folder: the copy
+// may be gone by then, so it is a save like any other. An attempt that finds the
+// same files takes it over with a time of its own, and it goes with that time or
+// first at the Mate's limit.
+//
+// witness: internal/ops/lease_keep.go | && now.Before(oldest.at.Add(keptLifetime)) { →  {
+// witness: internal/ops/lease_keep.go | if own[oldest.name] || total → if total
+// witness: internal/ops/lease_keep.go | && os.Chtimes(folder, now, now) == nil { →  {
+func TestLeaseRelease_LPKeepDied_TheFolderOfADeadReturnIsAnOrdinarySave(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	d, root, save := keptUpload(t, &now)
+	dead := save()[0].folder
+	now = now.Add(keptLifetime - time.Hour)
+	if taken := save()[0]; taken.folder != dead || !strings.Contains(taken.recovery(), now.Add(keptLifetime).UTC().Format(time.RFC3339)) {
+		t.Fatalf("the next attempt said %s, want %s for fourteen days", taken.recovery(), dead)
+	}
+	now = now.Add(2 * time.Hour)
+	putIn(t, root, "upload", "another photo")
+	save()
+	if left := keptFolders(t, d); len(left) != 2 || !strings.Contains(KeptSaves(d.StateDir, now, 5), dead) {
+		t.Fatalf("past its first time left %v, want the dead one's save too", left)
+	}
+	now = now.Add(keptLifetime - time.Hour)
 	next := save()
-	next[0].is(copyGone)
+	next[0].isGone()
 	next.settle(t.Context(), d)
 	if left := keptFolders(t, d); len(left) != 1 || left[0] != next[0].folder {
 		t.Fatalf("after its time left %v, want this return's save alone", left)

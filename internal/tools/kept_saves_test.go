@@ -50,10 +50,10 @@ func (s uploadSSH) ExecSSHStdio(ctx context.Context, _, command string, in io.Re
 	return 0, nil
 }
 
-// witness: internal/tools/delete.go | kept, err := saves.Sent(ctx, err) → kept := ""
-// witness: internal/tools/import.go | kept, err := saves.Sent(ctx, err) → kept := ""
-// witness: internal/tools/scale.go | kept, err := saves.Sent(ctx, err) → kept := ""
-func TestDestructiveCalls_LPKeepCalls_TheFilesStayWithATakenCall(t *testing.T) {
+// witness: internal/tools/delete.go | kept, err := saves.Sent(err) → kept := ""
+// witness: internal/tools/import.go | kept, err := saves.Sent(err) → kept := ""
+// witness: internal/tools/scale.go | kept, err := saves.Sent(err) → kept := ""
+func TestDestructiveCalls_LPKeepCalls_EveryAnswerLeavesTheFiles(t *testing.T) {
 	t.Parallel()
 	newServer := func() *mcp.Server {
 		return mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
@@ -113,7 +113,7 @@ func TestDestructiveCalls_LPKeepCalls_TheFilesStayWithATakenCall(t *testing.T) {
 			t.Run(route.tool+" "+answer, func(t *testing.T) {
 				t.Parallel()
 				srv, mock, stateDir := route.setup(t)
-				taken, stays := code == "", code != platform.ErrAPIRateLimited
+				taken := code == ""
 				if !taken {
 					mock.WithError(route.method, platform.NewPlatformError(code, "no", ""))
 				}
@@ -129,11 +129,8 @@ func TestDestructiveCalls_LPKeepCalls_TheFilesStayWithATakenCall(t *testing.T) {
 					t.Fatalf("taken %t: %s", taken, getTextContent(t, res))
 				}
 				kept, err := filepath.Glob(filepath.Join(stateDir, "kept", "save-*", "checkout", "upload"))
-				if err != nil || (len(kept) == 1) != stays || stays && !strings.Contains(getTextContent(t, res), filepath.Dir(filepath.Dir(kept[0]))) {
+				if err != nil || len(kept) != 1 || !strings.Contains(getTextContent(t, res), filepath.Dir(filepath.Dir(kept[0]))) {
 					t.Fatalf("left %v, %v and said %s", kept, err, getTextContent(t, res))
-				}
-				if _, err := os.Stat(filepath.Join(stateDir, "kept")); err != nil {
-					t.Fatalf("nothing was saved before the call: %v", err)
 				}
 			})
 		}

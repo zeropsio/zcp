@@ -84,7 +84,7 @@ func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProg
 		progress.say(fmt.Sprintf("did not run: %v", err))
 		return nil
 	case !held:
-		progress.say(runningStandupLine(d.statusPath))
+		progress.say(runningStandupLine(d.statusPath, "Call zerops_standup again"))
 		return func() { d.afterRunning(ctx, progress) }
 	}
 	defer func() {

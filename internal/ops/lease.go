@@ -52,7 +52,6 @@ var _ SwarmAPI = (*platform.SwarmClient)(nil)
 type LeaseDeps struct {
 	heldKey     string
 	saves       *CopySaves
-	kept        *savedCopy // the save of the copy this return takes
 	diskFree    func(dir string) (int64, error)
 	mateAcquire bool
 	// draftAcquire: the acquire is zcp's own, for a Draft (DP-44), refused
@@ -1573,11 +1572,7 @@ func releaseSingleLease(ctx context.Context, d LeaseDeps, rec leaseRecord, disca
 			return LeaseChange{}, nil, reparkAfterRefusal(ctx, d, rec, wake, handBackOverlay(ctx, d, rec, siblings, rewired, saveErr))
 		}
 		guard.kept = &saves[0]
-		d.kept = guard.kept
 		again, held, err := guardRelease(ctx, d, rec, discard)
-		if again.lost == "" && guard.keep.stillHas(again.keep) {
-			guard.kept.is(copyStands)
-		}
 		if err == nil && again.lost == "" {
 			err = guard.keep.unchanged(ctx, d, again.keep)
 			if err == nil {
@@ -1643,9 +1638,8 @@ func releaseLost(ctx context.Context, d LeaseDeps, rec leaseRecord, why string, 
 func releaseGuarded(ctx context.Context, d LeaseDeps, rec leaseRecord, guard leaseGuardResult, parked bool) (LeaseView, error) {
 	var view LeaseView
 	var err error
-	d.kept = guard.kept
 	if guard.lost != "" {
-		guard.kept.is(copyGone)
+		guard.kept.isGone()
 		view, err = dropLostLease(ctx, d, rec, guard.lost)
 	} else {
 		view, err = releaseAndDetach(ctx, d, rec, rec.alias())
@@ -1654,7 +1648,7 @@ func releaseGuarded(ctx context.Context, d LeaseDeps, rec leaseRecord, guard lea
 	// only the record could not be dropped.
 	var stays *recordStaysError
 	if err == nil || errors.As(err, &stays) {
-		guard.kept.is(copyGone)
+		guard.kept.isGone()
 	}
 	if err != nil {
 		return LeaseView{}, err
