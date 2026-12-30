@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -48,6 +49,49 @@ func NextWords(next *hq.ChangeNext, authorID *string) string {
 	if next == nil {
 		return ""
 	}
+	move := nextMoveWords(next, authorID)
+	if next.Why == "" {
+		return move
+	}
+	if next.Mates(hq.NextDescribe) {
+		if words := describeWords(next.Why); words != "" {
+			return "next: this Mate " + words
+		}
+		return fmt.Sprintf("next: this Mate has the describe move for an unfamiliar reason %q", next.Why)
+	}
+	if next.Move == hq.NextReview {
+		switch next.Why {
+		case hq.WhyChecksFailed:
+			return move + " because GitHub’s checks failed"
+		case "changes_requested":
+			return move + " because a reviewer requested changes"
+		}
+	}
+	if next.Why == "repository" && next.Who.Group == "structure-writers" {
+		return move
+	}
+	return fmt.Sprintf("%s (HQ’s reason %q)", move, next.Why)
+}
+
+func describeWords(why string) string {
+	switch why {
+	case "unfinished":
+		return "finishes its work"
+	case "pushed_to":
+		return "takes a person’s push through HQ"
+	case hq.WhyBuildFailed:
+		return "repairs the failed Preview build"
+	case hq.WhyChecksFailed:
+		return "repairs the failed GitHub checks"
+	case "github_ahead":
+		return "brings in commits from GitHub"
+	case "refused":
+		return "repairs the refused setup"
+	}
+	return ""
+}
+
+func nextMoveWords(next *hq.ChangeNext, authorID *string) string {
 	who, moves := "", personMoves
 	author := authorID != nil && slices.Contains(next.Who.People, *authorID)
 	switch {

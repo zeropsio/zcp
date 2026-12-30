@@ -11,6 +11,7 @@ import (
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -215,5 +216,112 @@ func TestAskedWords_HCStepOthers_AnotherConversationsCopyAsksNothing(t *testing.
 		if len(words) != want {
 			t.Errorf("a conversation holding %s is asked %q, want %d", alias, words, want)
 		}
+	}
+}
+
+// These next moves are hand-written examples, not HQ recordings.
+func exampleNext(t *testing.T, answer string) *hq.ChangeNext {
+	t.Helper()
+	var next hq.ChangeNext
+	if err := json.Unmarshal([]byte(answer), &next); err != nil {
+		t.Fatal(err)
+	}
+	return &next
+}
+
+// witness: internal/workflow/change_step.go | case why == hq.WhyChecksFailed: → case why == hq.WhyChecksFailed && c.Head != c.AcceptedHead:
+// witness: internal/tools/where.go | item.Step.ReportsReason() && item.Step.Repo != repo.Repo → item.Step.ReportsReason() && item.Step.Repo == repo.Repo
+func TestChangeStep_HCCheckWhy_GitHubRepair(t *testing.T) {
+	t.Parallel()
+	head, app := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", labApp
+	next := exampleNext(t, `{"who":"mate","move":"describe","why":"checks_failed"}`)
+	standing := recordedStanding(t, "change.not-merged.check-failed")
+	const instruction = "GitHub’s checks failed. Check the pull request, fix the failure and hand the repair over."
+	for _, scoped := range []bool{true, false} {
+		code := hq.ChangeRepo{Repo: "code", Head: &head, AcceptedHead: &head}
+		other := hq.ChangeRepo{Repo: "other", Head: &head, AcceptedHead: &head}
+		listed := hq.MateChange{Number: 7, State: hq.ChangeOpen, Branch: "feature", Standing: standing, Next: next, AcceptedVersion: 1, Repos: []hq.ChangeRepo{other, code}}
+		current := hq.Change{Number: 7, Branch: "feature", Standing: standing, Next: next, Repos: []hq.ChangeRepo{other, code},
+			AcceptedVersion: &hq.AcceptedVersion{Number: 1, Repos: []hq.AcceptedRepo{{Repo: "other", Head: head}, {Repo: "code", Head: head}}}}
+		want := "pull requests before choosing a copy"
+		if scoped {
+			listed.Repos[1].Checks = hq.ChecksFailing
+			if err := json.Unmarshal([]byte(`{"pullRequest":{"checks":"failing"}}`), &current.Repos[1]); err != nil {
+				t.Fatal(err)
+			}
+			want = instruction
+		}
+		state := hq.NewMateState(hq.MateFacts{AppID: &app, Changes: []hq.MateChange{listed}})
+		dir := t.TempDir()
+		pass := openChangeStep(state, listed, "other", "feature")
+		change := workflow.HQChange{AppID: app, Number: 7, Branch: "feature"}
+		told, now := hqChangeStanding(change, listed, pass, nil)
+		if !pass.Asks() || !pass.Told() || pass.HandedOver() || pass.ReadyToSwitch || !strings.Contains(told, want) || strings.Contains(told, "zerops_check_log") {
+			t.Errorf("scoped=%t, pass %+v tells %q", scoped, pass, told)
+		}
+		change.Told = &now
+		if again, _ := hqChangeStanding(change, listed, pass, nil); again != "" {
+			t.Errorf("pass repeated %q", again)
+		}
+		changes := hqChangesStatus(nil, nil, nil, recordedNow, &state)
+		status := askedWords(dir, &state, changes, workflow.WhereFacts{}, "")
+		if len(status) != 1 || status[0] != told {
+			t.Errorf("status %q, pass %q", status, told)
+		}
+		env := workflow.StateEnvelope{Services: []workflow.ServiceSnapshot{
+			{Hostname: "dev", Stages: []topology.StageRef{{Hostname: "stage"}}, HQRepo: "other"},
+		}}
+		zero := 0
+		facts := whereFacts(env, nil, map[string]whereEvent{"dev": {value: "main", head: head}}, nil, nil, changes,
+			runtime.Info{MateEnabled: true}, nil, recordedNow, map[string]whereEvent{"dev": {baseUnpushed: &zero}}, nil, func() *hq.MateState { return &state })
+		answer := workflow.RenderWhere(facts)
+		answer = withAsks(answer, askedWords(dir, &state, changes, facts, answer))
+		if strings.Contains(answer, "checkout feature in dev") || strings.Count(answer, want) != 1 {
+			t.Errorf("where without a copy gave %q", answer)
+		}
+		if words := repairWords(&listed); strings.Contains(words, readinessRepairWords) {
+			t.Error("GitHub failure asks for Preview repair")
+		}
+		copies := []workflow.EditCopy{{Name: "pool-1", Lease: true, Ref: &topology.BranchRef{Head: head, Published: true}}}
+		where := workflow.PlanEdit(copies, editChange(&current, "code", nil), true)
+		reply := changeDescriptionResult{PullRequest: 7}
+		reply.handover("code", head, where, &current, &listed, nil, nil)
+		if where.Words() != told || !strings.Contains(reply.Message, want) || strings.Contains(reply.Message, "not handed over") {
+			t.Errorf("where %q, describe %q", where.Words(), reply.Message)
+		}
+		if scoped {
+			if pass.Repo != "code" || !workflow.PlanEdit(copies, editChange(&current, "other", nil), true).HandedOver() {
+				t.Error("repair chose the unrelated checkout")
+			}
+		} else if pass.Repo != "" || where.Copy != "" || strings.Count(told, "#7") != 1 {
+			t.Errorf("unscoped repair chose a copy or repeated the change: %+v, %q", where, told)
+		}
+	}
+}
+
+// witness: internal/workflow/change_next.go | if next.Why == "" { → if next.Why == "" || next.Move == hq.NextDescribe {
+func TestChangeStep_HCNewWhy_UnknownReason(t *testing.T) {
+	t.Parallel()
+	c := workflow.EditChange{Number: 7, Repo: "code", Head: "abcdef1", AcceptedHead: "abcdef1", Standing: recordedStanding(t, "change.not-merged.check-failed"),
+		Next: exampleNext(t, `{"who":"mate","move":"describe","why":"future_reason"}`)}
+	for _, draft := range []*hq.StandingSide{nil, recordedStanding(t, "draft.working").Draft, recordedStanding(t, "draft.failed").Draft} {
+		c.Standing.Draft = draft
+		step := workflow.ChangeStep(c)
+		for _, words := range []string{workflow.NextWords(c.Next, nil), step.Words()} {
+			if !strings.Contains(words, "future_reason") || !strings.Contains(words, "describe") || strings.Contains(words, "not handed over") || strings.Contains(words, "zerops_") || step.Asks() || step.HandedOver() {
+				t.Errorf("unfamiliar reason gave %q (%+v)", words, step)
+			}
+		}
+	}
+	c.Standing.Draft = nil
+	for _, why := range []string{"checks_failed", "changes_requested", "future_reason"} {
+		c.Next = exampleNext(t, `{"who":["reader"],"move":"review","why":"`+why+`"}`)
+		if step := workflow.ChangeStep(c); !step.HandedOver() || step.Told() || step.Asks() {
+			t.Errorf("review gave %+v", step)
+		}
+	}
+	c.Next = exampleNext(t, `{"who":null,"move":"wait-build","why":"future_reason"}`)
+	if !c.Next.HoldsBranch() || !strings.Contains(workflow.NextWords(c.Next, nil), "future_reason") {
+		t.Error("wait lost the branch hold or its reason")
 	}
 }

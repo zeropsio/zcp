@@ -155,6 +155,9 @@ const acceptAgainWords = "The person's acceptance stands behind this build, and 
 // move (a clash found meanwhile comes first) or the state was not read (nil),
 // and who moves the change on otherwise, as after the third failed build.
 func repairWords(change *hq.MateChange) string {
+	if change != nil && change.Next.Mates(hq.NextDescribe) && change.Next.Why != "" && change.Next.Why != hq.WhyBuildFailed {
+		return workflow.NextWords(change.Next, change.AuthorUserID)
+	}
 	if change != nil && !change.Next.Mates(hq.NextDescribe) && !change.Next.Mates(hq.NextMergeMain) {
 		who := workflow.NextWords(change.Next, change.AuthorUserID)
 		if who == "" {

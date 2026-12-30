@@ -15,6 +15,8 @@ const (
 	editRecipeRepairedByZcp = "recipe conflict repaired by zcp"
 	editRecipeClashHeld     = "recipe conflict held by a newer draft"
 	editRepairPreview       = "repair failed Preview"
+	editRepairChecks        = "repair failed GitHub checks"
+	editReadReason          = "read HQ’s reason"
 	editDescribe            = "describe change"
 	editTakePush            = "take a person's push"
 	editTakeGitHub          = "take GitHub's commits"
@@ -26,13 +28,14 @@ const (
 // EditChange is HQ's open change as answered now, read for one of its
 // repositories: its standing and next move are HQ's own words.
 type EditChange struct {
-	Number       int
-	Repo         string
-	Branch       string
-	Head         string
-	AcceptedHead string
-	Standing     hq.ChangeStanding
-	Next         *hq.ChangeNext
+	Number           int
+	Repo             string
+	Branch           string
+	Head             string
+	AcceptedHead     string
+	FailedChecksRepo string
+	Standing         hq.ChangeStanding
+	Next             *hq.ChangeNext
 	// PushedByPerson is a head a person pushed through HQ's Git that Mate has
 	// not described (hq.DraftPushedByPerson).
 	PushedByPerson bool
@@ -82,9 +85,14 @@ func ChangeStep(c EditChange) EditStep {
 	if draft != nil {
 		kind = draft.Kind
 	}
+	why := ""
+	if c.Next.Mates(hq.NextDescribe) {
+		why = c.Next.Why
+	}
 	// HQ names the Mate for commits on GitHub it can bring in; a failed Draft
 	// beside them is repaired first.
 	diverged := side != nil && side.Kind == hq.StandingSending && side.Reason == hq.StandingDiverged &&
+		(why == "" || why == "github_ahead") &&
 		!c.Elsewhere.Diverged && c.Next.Mates(hq.NextDescribe) && (draft == nil || kind == hq.DraftWorking)
 	switch {
 	case c.Head == "":
@@ -98,7 +106,7 @@ func ChangeStep(c EditChange) EditStep {
 		s.GitHub = c.GitHub
 		s.ReadyToSwitch = kind != hq.DraftWorking
 		return s
-	case kind == hq.DraftWorking:
+	case kind == hq.DraftWorking && (why == "" || why == "unfinished" || why == "pushed_to"):
 		return step(editDescribe)
 	case c.RecipeClashOnly && (side.ClashTold() || draft.ClashTold()) && !c.Next.HoldsBranch() && !failedPreview(c):
 		if draft == nil || draft.ClashTold() {
@@ -125,6 +133,21 @@ func ChangeStep(c EditChange) EditStep {
 		return s
 	case kind == hq.DraftRuleStopped:
 		return step(editRuleStopped)
+	case why == hq.WhyChecksFailed:
+		switch c.FailedChecksRepo {
+		case "":
+			s := step(editRepairChecks)
+			s.Repo = ""
+			return s
+		case c.Repo:
+			return step(editRepairChecks)
+		default:
+			return handed(EditHandedOver)
+		}
+	case why != "" && describeWords(why) == "":
+		s := step(editReadReason)
+		s.Reason = NextWords(c.Next, nil)
+		return s
 	case kind == hq.DraftReady, kind == hq.DraftFailed, draft == nil && c.AcceptedHead == c.Head:
 		return handed(EditHandedOver)
 	case c.Next.Mates(hq.NextDescribe):
@@ -138,6 +161,7 @@ func ChangeStep(c EditChange) EditStep {
 func failedPreview(c EditChange) bool {
 	draft, side := c.Standing.Draft, c.Standing.Change
 	return c.Next.Mates(hq.NextDescribe) &&
+		(c.Next.Why == "" || c.Next.Why == hq.WhyBuildFailed) &&
 		(draft != nil || (side != nil && side.Kind == hq.StandingRebuildFailed))
 }
 
@@ -145,7 +169,7 @@ func failedPreview(c EditChange) bool {
 // its own push over, which a status read repeats while it stands.
 func (step EditStep) Asks() bool {
 	switch step.Action {
-	case editRepairConflict, editRepairPreview, editTakePush, editTakeGitHub:
+	case editRepairConflict, editRepairPreview, editRepairChecks, editTakePush, editTakeGitHub:
 		return true
 	}
 	return false
@@ -154,7 +178,7 @@ func (step EditStep) Asks() bool {
 // Told is whether a pass tells the agent the step when it is new.
 func (step EditStep) Told() bool {
 	switch step.Action {
-	case editDescribe, editConflictWaits, editRecipeRepairedByZcp, editRecipeClashHeld:
+	case editDescribe, editReadReason, editConflictWaits, editRecipeRepairedByZcp, editRecipeClashHeld:
 		return true
 	}
 	return step.Asks()
@@ -168,6 +192,14 @@ func (step EditStep) HandedOver() bool {
 
 // OfChange is whether the step is HQ's standing of the change, not a copy's.
 func (step EditStep) OfChange() bool { return step.Subject != "" }
+
+func (step EditStep) unscopedChecks() bool {
+	return step.Action == editRepairChecks && step.Repo == ""
+}
+
+func (step EditStep) ReportsReason() bool {
+	return step.Action == editRepairChecks || step.Action == editReadReason
+}
 
 // State is where the step's change stands, without what to do: a copy's line
 // for a conversation that does not hold it.
@@ -183,6 +215,9 @@ func (step EditStep) Words() string {
 	if do == "" {
 		return state
 	}
+	if step.Action == editRepairChecks {
+		return state + ". " + do
+	}
 	return state + ": " + do
 }
 
@@ -192,6 +227,13 @@ func (step EditStep) words() (state, do string) {
 	switch step.Action {
 	case EditUnknown:
 		return "unknown: " + step.Reason, ""
+	case editReadReason:
+		return step.Subject + ", " + step.Reason, ""
+	case editRepairChecks:
+		if step.Repo == "" {
+			return step.Subject + " failed GitHub’s checks", "Inspect its pull requests before choosing a copy. Fix the failure and hand the repair over."
+		}
+		return at + " in " + step.Repo + ". GitHub’s checks failed", "Check the pull request, fix the failure and hand the repair over."
 	case EditHandedOver:
 		return fmt.Sprintf("handed over at %s (change #%d)", ShortEditHead(step.Head), step.Number), ""
 	case EditAccepting:

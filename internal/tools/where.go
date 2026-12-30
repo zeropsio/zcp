@@ -773,7 +773,19 @@ func whereFacts(env workflow.StateEnvelope, services []platform.ServiceStack, br
 				}
 			}
 			if !held && change.Open && change.Branch != "" {
-				item := workflow.WhereChange{HQChangeLine: change, Step: workflow.MissingEditCopyStep(change.Branch, classicCopies[repo.Repo])}
+				item := workflow.WhereChange{HQChangeLine: change}
+				if rt.MateEnabled && state != nil {
+					item.Step = missingChangeReason(state(), repo.Repo, change)
+				}
+				if item.Step.ReportsReason() && (item.Step.Repo == "" || !item.Step.Asks()) {
+					if slices.ContainsFunc(facts.Changes, func(c workflow.WhereChange) bool { return c.Number == change.Number }) {
+						continue
+					}
+				} else if item.Step.ReportsReason() && item.Step.Repo != repo.Repo {
+					continue
+				} else {
+					item.Step = workflow.MissingEditCopyStep(change.Branch, classicCopies[repo.Repo])
+				}
 				if host := unreadClassic[repo.Repo]; host != "" {
 					item.Unread = "checkout " + host + " branch was not read"
 					item.Step = workflow.EditStep{Action: workflow.EditUnknown, Reason: item.Unread}
@@ -783,6 +795,17 @@ func whereFacts(env workflow.StateEnvelope, services []platform.ServiceStack, br
 		}
 	}
 	return facts
+}
+
+func missingChangeReason(state *hq.MateState, repo string, line workflow.HQChangeLine) workflow.EditStep {
+	if state == nil {
+		return workflow.EditStep{}
+	}
+	change, err := state.ChangeOn(repo, line.Branch)
+	if err != nil || change == nil || change.Number != line.Number || change.Next == nil || change.Next.Why == "" {
+		return workflow.EditStep{}
+	}
+	return openChangeStep(*state, *change, repo, line.Branch)
 }
 
 // classicWhereCopy is the dev half host of a plain pair, part, as the read of

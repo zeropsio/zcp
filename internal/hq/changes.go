@@ -353,7 +353,13 @@ func (s ChangeStanding) SetupCarrier() int {
 type ChangeNext struct {
 	Who  NextWho `json:"who"`
 	Move string  `json:"move"`
+	Why  string  `json:"why,omitempty"`
 }
+
+const (
+	WhyChecksFailed = "checks_failed"
+	WhyBuildFailed  = "build_failed"
+)
 
 // The moves of ChangeNext zcp acts on or words.
 const (

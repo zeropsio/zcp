@@ -85,7 +85,21 @@ func editChangeIn(number int, branch string, repos []hq.ChangeRepo, standing hq.
 			change.Head = *in.Head
 		}
 	}
+	change.FailedChecksRepo = failedChecksRepo(repos)
 	return change
+}
+
+func failedChecksRepo(repos []hq.ChangeRepo) string {
+	failed := ""
+	for _, in := range repos {
+		if in.Checks == hq.ChecksFailing || in.PullRequest != nil && in.PullRequest.Checks == hq.ChecksFailing {
+			if failed != "" {
+				return ""
+			}
+			failed = in.Repo
+		}
+	}
+	return failed
 }
 
 // withMateState adds to change what the Mate's state alone names of it (s): a
@@ -159,6 +173,9 @@ func openChangeStep(state hq.MateState, s hq.MateChange, repo, branch string) wo
 // where a repository's git runs, with its dev service's checkout when the
 // caller reads one; copies are the copies the caller did read.
 func placedOpenStep(stateDir, appID string, step workflow.EditStep, copies []workflow.WhereCopy, routeOf func(repo string) repoRoute) workflow.EditStep {
+	if step.Repo == "" {
+		return step
+	}
 	route := routeOf(step.Repo)
 	return placedStep(step, route, aliasesOf(leasesOnBranch(stateDir, appID, []string{step.Repo}, step.Branch)), func() bool {
 		if route.copy != nil {

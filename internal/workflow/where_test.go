@@ -490,7 +490,7 @@ func TestPlanEdit_WHHead_ChangeAtAnotherHead(t *testing.T) {
 	runEditCases(t, []editPlanCase{{name: "other head", copies: []EditCopy{{Name: "pool-1", Ref: &topology.BranchRef{Head: "new", Published: true}}}, change: &EditChange{Number: 7, Head: "old", Standing: draftStanding(hq.DraftReady)}, fresh: true, want: EditStep{Action: EditUnknown, Reason: "HQ's change head differs from the checkout"}}})
 }
 
-// witness: internal/workflow/change_step.go | case kind == hq.DraftWorking: → case kind == "none":
+// witness: internal/workflow/change_step.go | case kind == hq.DraftWorking && (why == "" → case kind == hq.DraftWorking && (why != ""
 func TestPlanEdit_WHDescribe_DraftAtHead(t *testing.T) {
 	t.Parallel()
 	copies := []EditCopy{{Name: "pool-1", Ref: &topology.BranchRef{Head: "head", Published: true}}}
