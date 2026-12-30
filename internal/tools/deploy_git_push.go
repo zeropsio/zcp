@@ -259,13 +259,20 @@ func gitRemoteFor(origin, remote string) string {
 }
 
 // checkoutRemoteFor is gitRemoteFor over the live origin of the checkout at
-// dir on host; an origin it cannot read leaves remote's address.
+// dir on host; an origin it cannot read, or one that needs a key the container
+// does not have (needsKey), leaves remote's address.
 func checkoutRemoteFor(ctx context.Context, ssh ops.SSHDeployer, host, dir, remote string) string {
 	origin, err := readGitRemoteURLIn(ctx, ssh, host, dir)
-	if err != nil {
+	if err != nil || needsKey(origin, remote) {
 		return remote
 	}
 	return gitRemoteFor(origin, remote)
+}
+
+// needsKey is whether address names over ssh what remote names over HTTPS: a
+// container signs in to HTTPS by its credential helper and holds no ssh key.
+func needsKey(address, remote string) bool {
+	return topology.IsSSHRepoURL(address) && !topology.IsSSHRepoURL(remote)
 }
 
 // checkoutPushRemoteFor is what a push to remote's repository names, at being
@@ -277,7 +284,9 @@ func checkoutPushRemoteFor(ctx context.Context, ssh ops.SSHDeployer, host, dir, 
 		return at
 	}
 	addresses, err := readGitPushURLsIn(ctx, ssh, host, dir)
-	if err != nil || slices.ContainsFunc(addresses, func(address string) bool { return !topology.SameRepoURL(address, remote) }) {
+	if err != nil || slices.ContainsFunc(addresses, func(address string) bool {
+		return !topology.SameRepoURL(address, remote) || needsKey(address, remote)
+	}) {
 		return remote
 	}
 	return at

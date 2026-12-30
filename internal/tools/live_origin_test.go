@@ -78,6 +78,7 @@ func gitPushFromAppdev(t *testing.T, recorded, origin, inputRemote string) (stri
 }
 
 // witness: internal/tools/deploy_git_push.go | if origin != "" && topology.SameRepoURL(origin, remote) { → if origin != "" && origin == remote {
+// witness: internal/tools/deploy_git_push.go | if err != nil || needsKey(origin, remote) { → if err != nil {
 func TestGitPush_LOKEEP_OriginOfTheSameRepositoryIsLeftAsItIs(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -86,6 +87,8 @@ func TestGitPush_LOKEEP_OriginOfTheSameRepositoryIsLeftAsItIs(t *testing.T) {
 		{"the same repository with a credential", "https://x-access-token:GOOD_TOKEN@github.com/acme/app.git\n", ""},
 		{"the same repository without one", "https://github.com/acme/app\n", ""},
 		{"another repository with a credential", "https://x-access-token:GOOD_TOKEN@github.com/acme/other.git\n", "set-url origin 'https://github.com/acme/app'"},
+		{"the same repository over ssh", "git@github.com:acme/app.git\n", "set-url origin 'https://github.com/acme/app'"},
+		{"the same repository over an ssh address", "ssh://git@github.com/acme/app\n", "set-url origin 'https://github.com/acme/app'"},
 		{"no origin", "", "set-url origin 'https://github.com/acme/app'"},
 	}
 	for _, tt := range tests {

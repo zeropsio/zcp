@@ -85,6 +85,16 @@ func IsSSHScheme(scheme string) bool {
 	return false
 }
 
+// IsSSHRepoURL is whether git reaches remote over ssh, so with a key: by its
+// scheme, or by the scp form that has none (git@host:owner/repo).
+func IsSSHRepoURL(remote string) bool {
+	remote = strings.TrimSpace(remote)
+	if scheme, _, ok := strings.Cut(remote, "://"); ok {
+		return IsSSHScheme(scheme)
+	}
+	return strings.HasPrefix(remote, "git@")
+}
+
 // CanonicalRepoURL normalizes a git repository URL to the form Zerops'
 // `buildFromGit` clone-preflight accepts: no surrounding whitespace, no
 // trailing slash, no trailing ".git" suffix.
