@@ -3,6 +3,9 @@
 package tools
 
 import (
+	"context"
+	"errors"
+	"io"
 	"strconv"
 	"strings"
 	"testing"
@@ -204,6 +207,47 @@ func TestGroupRecipe_PushesOnlyWhenItsCompositionChanged(t *testing.T) {
 				t.Errorf("zcp pushed %d times over three passes, want %d", pushes, tt.wantPushes)
 			}
 		})
+	}
+}
+
+type recipePushGit struct {
+	checkLogDoer
+	said string
+}
+
+func (g recipePushGit) RunGit(ctx context.Context, dir string, env []string, in io.Reader, args []string) ([]byte, []byte, error) {
+	if args[0] == "push" {
+		return nil, []byte(g.said), checkLogGitExitError(1)
+	}
+	return g.checkLogDoer.RunGit(ctx, dir, env, in, args)
+}
+
+// witness: internal/tools/hq_recipe.go | topology.HQPushStopped(err.Error()) → topology.HQPushStopped("")
+func TestGroupRecipe_RPPushStop_ARefusedPushSaysWhyAndWhatToChange(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		said, why, way string
+	}{
+		{"fatal: the requested URL returned error: 413", "HTTP 413", "push the older commits"},
+		{"fatal: the remote end hung up unexpectedly", "git push: fatal: the remote end hung up unexpectedly", ""},
+	} {
+		client, err := hq.Open(recipePushGit{said: tt.said}, hq.Identity{Origin: "https://hq.example", OrgID: "org", ProjectID: "p1", Key: "unit-key"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		scratch, err := client.OpenScratch(t.Context(), "app", hq.RecipeRepo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(scratch.Close)
+		open := &hq.MateChange{Number: 7, Branch: "draft", Title: "tiers"}
+		_, err = writeRecipeChange(t.Context(), groupRecipeComposition{scratch: scratch}, open, open.Title, "tiers", recipeTierBodies(nil))
+		if !errors.Is(err, checkLogGitExitError(1)) || !strings.Contains(err.Error(), "change #7") || !strings.Contains(err.Error(), tt.why) {
+			t.Fatalf("push with %q returned %v", tt.said, err)
+		}
+		if tt.way != "" && (!strings.Contains(err.Error(), tt.way) || strings.Contains(err.Error(), tt.said) || platform.ClassOf(err) != platform.ClassRefused) {
+			t.Errorf("want the remedy for a refused push, got %v", err)
+		}
 	}
 }
 

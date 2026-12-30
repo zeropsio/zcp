@@ -25,6 +25,7 @@ import (
 	"github.com/zeropsio/zcp/internal/recipe"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/schema"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -1169,6 +1170,10 @@ func writeRecipeChange(ctx context.Context, comp groupRecipeComposition, open *h
 		return recipeWrite{}, fmt.Errorf("could not commit the recipe (%w)", err)
 	}
 	if err := scratch.Push(ctx, commit, write.branch); err != nil {
+		if stop, ok := topology.HQPushStopped(err.Error()); ok {
+			message := fmt.Sprintf("Could not push the recipe to change #%d of the recipe repository %q. %s. %s", write.number, hq.RecipeRepo, stop.Why, stop.Way)
+			return recipeWrite{}, causedError(err, platform.ErrAPIError, message, "")
+		}
 		return recipeWrite{}, fmt.Errorf("could not push the recipe to change #%d of the recipe repository %q (%w)", write.number, hq.RecipeRepo, err)
 	}
 	writeRecipePushed(comp.stateDir, comp.appID, write.number, tree, true)
