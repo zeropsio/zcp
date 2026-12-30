@@ -2,10 +2,13 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"testing/synctest"
 
+	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -34,7 +37,7 @@ func TestFinalizeImportedRuntimes_PFLaunch_AProcessNotSeenToEndKeepsTheLaunchLau
 	})
 }
 
-// witness: internal/tools/workflow_launch_production.go | if existing.Status == topology.LaunchStatusLaunching && len(launchProcessIDs(existing)) > 0 { → if false {
+// witness: internal/tools/workflow_launch_production.go | if existing.TargetProjectID != "" && len(launchProcessIDs(existing)) > 0 { → if false {
 func TestHandleLaunchProduction_PFLaunchFollow_ALaunchingLaunchIsLaunchedOnceEveryProcessEnded(t *testing.T) {
 	stateDir := withTempState(t)
 	installLaunchGateReady(t, stateDir, "app", canonicalLaunchTestRemoteURL)
@@ -89,5 +92,86 @@ func TestLaunchExistingProject_PFLaunchImport_AnImportNotAnsweredIsUnconfirmedAn
 	}
 	if sent := targetMock.CallCount("ImportServices"); sent != 1 {
 		t.Errorf("the import was sent %d times, want once", sent)
+	}
+}
+
+type cutImportAdmin struct {
+	keptOpen
+	creates, searches  int
+	projects, services []string
+}
+
+func (a *cutImportAdmin) CreateAndImportProject(ctx context.Context, yaml string) (*platform.ImportResult, error) {
+	a.creates++
+	return a.keptOpen.CreateAndImportProject(ctx, yaml)
+}
+
+func (a *cutImportAdmin) ListProjects(ctx context.Context) ([]platform.Project, error) {
+	a.searches++
+	return a.keptOpen.ListProjects(ctx)
+}
+
+func (a *cutImportAdmin) GetProject(ctx context.Context, id string) (*platform.Project, error) {
+	a.projects = append(a.projects, id)
+	return a.keptOpen.GetProject(ctx, id)
+}
+
+func (a *cutImportAdmin) ListServices(ctx context.Context, id string) ([]platform.ServiceStack, error) {
+	a.services = append(a.services, id)
+	if len(a.services) == 2 {
+		return nil, errors.New(sentinelMintedToken)
+	}
+	return a.keptOpen.ListServices(ctx, id)
+}
+
+// witness: internal/tools/workflow_launch_production.go | if _, err := admin.ListServices(ctx, state.TargetProjectID); err != nil { → if false {
+func TestLaunchResume_LTCutImport_InspectWithoutImportingAgain(t *testing.T) {
+	dir := withTempState(t)
+	installLaunchGateReady(t, dir, "app", canonicalLaunchTestRemoteURL)
+	src := pLP3MockClient()
+	id := generateLaunchID("source-project-id", "myapp-prod")
+	project := platform.Project{ID: "made-id", Name: "myapp-prod", Description: bundle.LaunchMarker(id)}
+	mock := happyMockAdmin().
+		WithImportError(platform.NewPlatformError(platform.ErrNetworkError, sentinelMintedToken, "")).
+		WithProjects([]platform.Project{project}).
+		WithProject(&project).
+		WithServices([]platform.ServiceStack{{ID: sentinelMintedToken}})
+	admin := &cutImportAdmin{keptOpen: keptOpen{mock}}
+	admin.OnGrantSelfRole = func() { t.Fatal("unexpected grant") }
+	defer setProjectAdminClientFactory(func(key, _, _ string) (platform.ProjectAdminClient, error) {
+		if key != sentinelMintedToken {
+			t.Fatal("wrong launch token")
+		}
+		return admin, nil
+	})()
+	input := delegatedPublishInput()
+	input.ConfirmLaunch = false
+	input.LaunchKey = sentinelMintedToken
+	for i, want := range []string{"Zerops did not answer whether it made myapp-prod. Call the same launch again shortly. Mate will look for it.",
+		"The production project exists. Mate cannot verify that its import finished. Check the project in Zerops, then call the same launch again. Mate will not create another project.",
+		"Mate could not check the production project in Zerops. Call the same launch again when access is available. Mate will not create another project."} {
+		result, _, err := handleLaunchProduction(t.Context(), "source-project-id", src, nil, nil, input, dir, pLP3ContainerRuntime(), pLP3SSHFrozen(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := extractText(result)
+		if strings.Contains(text, sentinelMintedTokenPrefix) || !strings.Contains(text, want) {
+			t.Errorf("call %d leaked data or missed guidance", i)
+		}
+		scanLaunchStateDirForSentinels(t, dir, sentinelMintedTokenPrefix)
+		if i > 0 {
+			var got map[string]any
+			if json.Unmarshal([]byte(text), &got) != nil || len(got) != 5 || got["status"] != "launching" || got["phase"] != "launch-production-active" || got["workflow"] != "launch-production" || got["productionProjectId"] != "made-id" || got["guidance"] != want {
+				t.Errorf("wrong interrupted response on call %d", i)
+			}
+			state, err := readLaunchState(dir, id)
+			if err != nil || state.Status != topology.LaunchStatusLaunching || state.TargetProjectID != "made-id" || len(state.ImportedServices) != 0 {
+				t.Errorf("wrong recorded import on call %d", i)
+			}
+		}
+		input = WorkflowInput{ProductionProjectName: "myapp-prod", Workflow: workflowLaunchProduction}
+	}
+	if admin.creates != 1 || admin.searches != 1 || strings.Join(admin.projects, ",") != "made-id,made-id" || strings.Join(admin.services, ",") != "made-id,made-id" || src.CallCounts["MintDelegatedLaunchToken"] != 0 {
+		t.Errorf("creates %d searches %d projects %v services %v", admin.creates, admin.searches, admin.projects, admin.services)
 	}
 }

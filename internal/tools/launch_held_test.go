@@ -34,16 +34,7 @@ type keptOpen struct {
 
 func (keptOpen) Close() {}
 
-// TestLaunchResume_LaunchingWithoutProject_ReadsItsHandle: a launch is held
-// by its lock while a call mutates it — in this zcp process or another, the
-// lock going with the call or the process that held it — however long ago
-// its state was written; a second call is refused. Once no call holds it, a
-// `launching` state with no production project recorded is one whose call
-// ended before recording what Zerops did: the next call reads its handle
-// before mutating — the production project by its name, with the staged
-// launch token. A project of that name is recorded as the launch's orphan
-// (reset cleans it up), never created a second time; none, and the launch
-// runs again.
+// witness: internal/tools/workflow_launch_production.go | case p.Description == marker: → case p.Description != marker:
 func TestLaunchResume_LaunchingWithoutProject_ReadsItsHandle(t *testing.T) {
 	launchID := generateLaunchID("source-project-id", "myapp-prod")
 	marked := func(id string) platform.Project {
@@ -70,11 +61,12 @@ func TestLaunchResume_LaunchingWithoutProject_ReadsItsHandle(t *testing.T) {
 			[]platform.Project{unmarked}, "", "new-prod-id", topology.LaunchStatusLaunched, true},
 		{"its create made the project", false, true, true,
 			[]platform.Project{marked("orphan-id"), unmarked, {ID: "other-id", Name: "other"}},
-			"orphan-id", "orphan-id", topology.LaunchStatusFailed, false},
+			"cannot verify", "orphan-id", topology.LaunchStatusLaunching, false},
 		{"its create sent, no project of its own found", false, true, true, nil,
-			"may have created", "", topology.LaunchStatusLaunching, false},
+			"Mate will look for it.", "", topology.LaunchStatusLaunching, false},
 		{"its create sent, only a project of the name not its own", false, true, true,
-			[]platform.Project{unmarked}, "someone-elses-id", "", topology.LaunchStatusLaunching, false},
+			[]platform.Project{unmarked}, "Mate cannot tell whether this project belongs to the launch.", "", topology.LaunchStatusLaunching, false},
+		{"two marked projects", false, true, true, []platform.Project{marked("one"), marked("two")}, "Two projects carry this launch.", "", topology.LaunchStatusLaunching, false},
 		{"its call ended, nothing staged", false, false, false, nil, "delegation-unavailable", "", topology.LaunchStatusLaunching, false},
 	}
 	// The pre-mint state of an older zcp names no stage service: a call that ended with it on disk ended
@@ -156,7 +148,7 @@ func TestLaunchResume_LaunchingWithoutProject_ReadsItsHandle(t *testing.T) {
 			if tt.held {
 				holdLaunch(t, stateDir, launchID)
 			}
-			mockAdmin := happyMockAdmin().WithProjects(tt.projects)
+			mockAdmin := happyMockAdmin().WithProjects(tt.projects).WithProject(&platform.Project{ID: "orphan-id"})
 			defer setProjectAdminClientFactory(func(string, string, string) (platform.ProjectAdminClient, error) {
 				return keptOpen{mockAdmin}, nil
 			})()
@@ -187,10 +179,7 @@ func TestLaunchResume_LaunchingWithoutProject_ReadsItsHandle(t *testing.T) {
 	}
 }
 
-// TestExecuteLaunchMutation_RecordsTheProjectBeforeAnythingElse: the
-// production project's id is in the state file as soon as Zerops returns it,
-// before the next call to Zerops — a call that ends after the create leaves
-// its handle behind.
+// witness: internal/tools/workflow_launch_production.go | state.takeServices(imported) → state.takeServices(nil)
 func TestExecuteLaunchMutation_RecordsTheProjectBeforeAnythingElse(t *testing.T) {
 	stateDir := withTempState(t)
 	installLaunchGateReady(t, stateDir, "app", canonicalLaunchTestRemoteURL)
@@ -203,6 +192,9 @@ func TestExecuteLaunchMutation_RecordsTheProjectBeforeAnythingElse(t *testing.T)
 		state, err := readLaunchState(stateDir, launchID)
 		if err == nil {
 			recorded = state.TargetProjectID
+			if len(state.ImportedServices) != 1 || state.ImportedServices[0].ID != "svc-prod-app" || strings.Join(launchProcessIDs(state), ",") != "proc-1" {
+				t.Errorf("import at grant = %+v, want svc-prod-app and proc-1", state.ImportedServices)
+			}
 		}
 		other, err := tryLaunchLock(stateDir, launchID)
 		heldMidway = errors.Is(err, errLaunchHeld)
@@ -306,8 +298,8 @@ func TestExecuteLaunchMutation_UnansweredCreate_ReadsItsHandleNext(t *testing.T)
 			if err != nil {
 				t.Fatalf("read state: %v", err)
 			}
-			if state.Status != topology.LaunchStatusFailed || state.TargetProjectID != "made-id" {
-				t.Errorf("state = %s / %q, want failed / made-id", state.Status, state.TargetProjectID)
+			if state.Status != topology.LaunchStatusLaunching || state.TargetProjectID != "made-id" {
+				t.Errorf("state = %s / %q, want launching / made-id", state.Status, state.TargetProjectID)
 			}
 		})
 	}

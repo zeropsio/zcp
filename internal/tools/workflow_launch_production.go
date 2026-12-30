@@ -182,6 +182,43 @@ func handleLaunchProduction(
 		), WithRecoveryStatus()), nil, nil
 	}
 
+	launchID := generateLaunchID(projectID, input.ProductionProjectName)
+	var existing *launchState
+	if input.ProductionProjectName != "" {
+		// One call at a time per launch, from reading its state to its last write
+		// (launchLock): a second call — here or in another zcp process — is
+		// refused while this one runs, however long it takes.
+		lock, refusal := takeLaunch(stateDir, launchID)
+		if refusal != nil {
+			return refusal, nil, nil
+		}
+		defer lock.release()
+		existing, err = readLaunchState(stateDir, launchID)
+		if err != nil && !errors.Is(err, ErrLaunchStateMissing) {
+			return convertError(platform.NewPlatformError(
+				platform.ErrAPIError,
+				fmt.Sprintf("read launch state: %v", err),
+				"Inspect .zcp/state/launch-production/ and clean up corrupted state files if needed.",
+			), WithRecoveryStatus()), nil, nil
+		}
+	}
+
+	// Status names only the production project. A cut import needs no new source review.
+	if existing != nil && existing.Status == topology.LaunchStatusLaunching {
+		if existing.TargetProjectID != "" && len(launchProcessIDs(existing)) > 0 {
+			if existing.WindowClosedAt.IsZero() {
+				followKey, tokErr := resolveLaunchWindowToken(ctx, client, projectID, existing, cmp.Or(input.LaunchKey, input.ExistingProdToken))
+				if tokErr == nil && followKey != "" {
+					return executeLaunchFollowResume(ctx, client, followKey, input, corpus, stateDir, existing, apiHost)
+				}
+			}
+			return launchResumeResponse(corpus, existing, stateDir), nil, nil
+		}
+		if existing.madeTarget() {
+			return readEndedLaunch(ctx, client, stateDir, existing, input.LaunchKey, apiHost), nil, nil
+		}
+	}
+
 	// Source discovery (project name + service list) feeds the
 	// scope-prompt SourceContext hint and the classify-prompt env table.
 	// Best-effort: errors return nil and the response surfaces the
@@ -268,117 +305,33 @@ func handleLaunchProduction(
 		return launchClassifyPromptResponse(corpus, sourceEnvs, classifications, sourceContext, gateBlockers), nil, nil
 	}
 
-	// Status 3+ — ready-to-launch / mutation pipeline.
-	// Check for existing launch state — if a prior publish already created
-	// the target project, idempotent resume returns the current state
-	// instead of re-importing.
-	launchID := generateLaunchID(projectID, input.ProductionProjectName)
-	// One call at a time per launch, from reading its state to its last write
-	// (launchLock): a second call — here or in another zcp process — is
-	// refused while this one runs, however long it takes.
-	lock, refusal := takeLaunch(stateDir, launchID)
-	if refusal != nil {
-		return refusal, nil, nil
-	}
-	defer lock.release()
-	existing, err := readLaunchState(stateDir, launchID)
-	if err != nil && !errors.Is(err, ErrLaunchStateMissing) {
-		return convertError(platform.NewPlatformError(
-			platform.ErrAPIError,
-			fmt.Sprintf("read launch state: %v", err),
-			"Inspect .zcp/state/launch-production/ and clean up corrupted state files if needed.",
-		), WithRecoveryStatus()), nil, nil
-	}
-
-	// Phase-aware resume (FIX 1 PR 2 — eval root-cause review 2026-05-19).
-	// Four resume branches based on (Status, TargetProjectID):
-	//
-	//   1. launching + TargetProjectID=="" — silent-double-mutation P0.
-	//      This call holds the launch's lock, so the call that wrote it
-	//      ended between the state-file persist and recording what
-	//      CreateAndImportProject did (or Zerops did not answer it); a
-	//      blind retry would create a SECOND project under the same name.
-	//      Its handle is read first — the project by its name
-	//      (readEndedLaunch).
-	//
-	//   2. failed + TargetProjectID=="" — safe to retry (delegated:
-	//      confirmLaunch reuses the staged token when staging was
-	//      reached; manual: a fresh user-supplied launchKey). No prod
-	//      project exists; re-enter mutation phase after wiping the
-	//      failed state-file entry by ALLOWING fall-through to the
-	//      normal mutation gate. Stale-token protection: handled by ZP
-	//      API rejection on bad token.
-	//
-	//   3. failed + TargetProjectID!="" — destructive retry refused.
-	//      Project + partial services exist; blind re-import would
-	//      create duplicate services or hit projectEnvDuplicateKey.
-	//      Surface a Recovery hint pointing at action="reset" so the
-	//      agent first cleans the state file (and a project zcp made),
-	//      then re-attempts cleanly.
-	//
-	//   4. launched / launching-with-project — current idempotent resume
-	//      (pipeline check rerun when launchKey supplied; else state-as-is).
-	if existing != nil {
-		if existing.TargetProjectID == "" {
-			//exhaustive:ignore — only Launching and Failed need
-			// resume-time treatment when TargetProjectID is empty; the
-			// remaining statuses (Unset/ScopePrompt/ClassifyPrompt/
-			// ReadyToLaunch/ConfiguringPipeline/Launched) flow through
-			// the normal status machine below the resume gate.
-			switch existing.Status {
-			case topology.LaunchStatusLaunching:
-				// The call that wrote it ended before recording what Zerops
-				// did: read its handle. Nothing created falls through to the
-				// mutation, which overwrites the state file.
-				if existing.TargetClientID == "" { // a launch into a given project creates none to look for
-					if resp := readEndedLaunch(ctx, client, projectID, stateDir, existing, input.LaunchKey, apiHost, corpus); resp != nil {
-						return resp, nil, nil
-					}
-				}
-			case topology.LaunchStatusFailed:
-				// Failed before target project was created → safe to
-				// retry. Fall through to mutation gate.
-			default:
-				// scope-prompt / classify-prompt / ready-to-launch with
-				// empty TargetProjectID are normal flow — handled by the
-				// status machine below, not the resume gate.
-			}
-		} else {
-			// TargetProjectID populated → project exists in Zerops.
-			if existing.Status == topology.LaunchStatusFailed {
-				// Refuse destructive retry; point at reset.
-				return launchFailedWithProjectResponse(existing), nil, nil
-			}
-			// launched / launching-with-project / configuring-pipeline —
-			// current idempotent resume. The pipeline re-check resolves
-			// the launch-window token from the staged secret when the
-			// call carries no launchKey (single-token lifecycle T2) —
-			// the agent never re-sends the value.
-			if token := cmp.Or(input.LaunchKey, input.ExistingProdToken); token != "" &&
-				existing.Status == topology.LaunchStatusLaunched && existing.WindowClosedAt.IsZero() {
-				if refusal := restageLaunchToken(ctx, client, stateDir, existing, token, apiHost); refusal != nil {
-					return refusal, nil, nil
-				}
-			}
-			// A launch whose processes were not all seen to end follows the
-			// recorded ones again; launched only when every one has ended.
-			if existing.Status == topology.LaunchStatusLaunching && len(launchProcessIDs(existing)) > 0 {
-				followKey, tokErr := resolveLaunchWindowToken(ctx, client, projectID, existing, cmp.Or(input.LaunchKey, input.ExistingProdToken))
-				if tokErr == nil && followKey != "" {
-					return executeLaunchFollowResume(ctx, client, followKey, input, corpus, stateDir, existing, apiHost)
-				}
-			}
-			if existing.Status == topology.LaunchStatusLaunched &&
-				(pendingPipelineConfigurations(existing) || (input.SkipPipelineSetup.Bool() && !pipelineSkipRecorded(existing))) {
-				// A stage-read failure falls through to the status view (same as
-				// no token) rather than re-asking.
-				resumeKey, tokErr := resolveLaunchWindowToken(ctx, client, projectID, existing, cmp.Or(input.LaunchKey, input.ExistingProdToken))
-				if tokErr == nil && resumeKey != "" {
-					return executeLaunchPipelineResume(ctx, client, resumeKey, input, corpus, stateDir, existing, apiHost)
-				}
-			}
-			return launchResumeResponse(corpus, existing, stateDir), nil, nil
+	if existing != nil && existing.TargetProjectID != "" {
+		// TargetProjectID populated → project exists in Zerops.
+		if existing.Status == topology.LaunchStatusFailed {
+			// Refuse destructive retry; point at reset.
+			return launchFailedWithProjectResponse(existing), nil, nil
 		}
+		// launched / launching-with-project / configuring-pipeline —
+		// current idempotent resume. The pipeline re-check resolves
+		// the launch-window token from the staged secret when the
+		// call carries no launchKey (single-token lifecycle T2) —
+		// the agent never re-sends the value.
+		if token := cmp.Or(input.LaunchKey, input.ExistingProdToken); token != "" &&
+			existing.Status == topology.LaunchStatusLaunched && existing.WindowClosedAt.IsZero() {
+			if refusal := restageLaunchToken(ctx, client, stateDir, existing, token, apiHost); refusal != nil {
+				return refusal, nil, nil
+			}
+		}
+		if existing.Status == topology.LaunchStatusLaunched &&
+			(pendingPipelineConfigurations(existing) || (input.SkipPipelineSetup.Bool() && !pipelineSkipRecorded(existing))) {
+			// A stage-read failure falls through to the status view (same as
+			// no token) rather than re-asking.
+			resumeKey, tokErr := resolveLaunchWindowToken(ctx, client, projectID, existing, cmp.Or(input.LaunchKey, input.ExistingProdToken))
+			if tokErr == nil && resumeKey != "" {
+				return executeLaunchPipelineResume(ctx, client, resumeKey, input, corpus, stateDir, existing, apiHost)
+			}
+		}
+		return launchResumeResponse(corpus, existing, stateDir), nil, nil
 	}
 
 	// hasAnyExistingInput accepts a partial pair (one of the two fields
@@ -594,90 +547,68 @@ func createRefused(err error) bool {
 	return pe.Code == platform.ErrAPIRateLimited || !platform.IsTransient(err)
 }
 
-// readEndedLaunch reads the handle of a launch whose call ended between
-// writing `launching` and recording what CreateAndImportProject did, or
-// whose create Zerops did not answer (createRefused): its production project,
-// found with the staged launch token by its name AND the launch's own marker
-// (bundle.LaunchMarker, the description it creates the project with) — never
-// by name alone, for a launch key may read every project of its org. One
-// such project is recorded as the one zcp made for the launch, the state
-// failed, and the reset refusal returned. None found: nil — the launch runs again — unless
-// its create was sent (CreateSent), when the project may exist unseen yet
-// (the search trails a create by seconds) or under a marker someone changed:
-// refused, naming any project of the name it cannot tell, never adopted.
-func readEndedLaunch(
-	ctx context.Context,
-	client platform.Client,
-	projectID, stateDir string,
-	state *launchState,
-	launchKey, apiHost string,
-	corpus []workflow.KnowledgeAtom,
-) *mcp.CallToolResult {
-	token, err := resolveLaunchWindowToken(ctx, client, projectID, state, launchKey)
-	if err != nil {
-		return convertError(platform.NewPlatformError(
-			platform.ErrAPIError,
-			fmt.Sprintf("the call that launched %q ended before it recorded whether the production project was created, and the staged launch token could not be read to find out: %v", state.TargetProjectName, err),
-			"Re-call once the source project's env can be read; nothing is created before then.",
-		), WithRecoveryStatus())
+// A search can lag the create. Only the launch's own marker and name
+// identify a project when the call ended before it saved the id.
+func readEndedLaunch(ctx context.Context, client platform.Client, stateDir string, state *launchState, launchKey, apiHost string) *mcp.CallToolResult {
+	if !state.WindowClosedAt.IsZero() {
+		return interruptedLaunchResponse(state, launchReadUnavailable)
 	}
-	if token == "" {
-		if state.CreateSent {
-			return launchMaybeCreatedResponse(state, nil)
-		}
-		return nil
+	token, err := resolveLaunchWindowToken(ctx, client, state.SourceProjectID, state, launchKey)
+	if err != nil || token == "" {
+		return interruptedLaunchResponse(state, launchReadUnavailable)
 	}
 	admin, err := newLaunchAdmin(ctx, client, state, token, apiHost)
 	if err != nil {
-		return launchFailedAuthResponse(corpus, err)
+		return interruptedLaunchResponse(state, launchReadUnavailable)
 	}
 	defer admin.Close()
-	projects, err := admin.ListProjects(ctx)
-	if err != nil {
-		return convertError(platform.NewPlatformError(
-			platform.ErrAPIError,
-			fmt.Sprintf("the call that launched %q ended before it recorded whether the production project was created, and the projects could not be read to find out: %v", state.TargetProjectName, err),
-			"Re-call once Zerops answers; nothing is created before then.",
-		), WithRecoveryStatus())
-	}
-	marker := bundle.LaunchMarker(state.LaunchID)
-	var own, others []string
-	for _, p := range projects {
-		switch {
-		case p.Name != state.TargetProjectName:
-		case p.Description == marker:
-			own = append(own, p.ID)
+	if state.TargetProjectID == "" {
+		projects, err := admin.ListProjects(ctx)
+		if err != nil {
+			return interruptedLaunchResponse(state, launchReadUnavailable)
+		}
+		marker := bundle.LaunchMarker(state.LaunchID)
+		var own, others []string
+		for _, p := range projects {
+			switch {
+			case p.Name != state.TargetProjectName || p.ID == "":
+			case p.Description == marker:
+				own = append(own, p.ID)
+			default:
+				others = append(others, p.ID)
+			}
+		}
+		switch len(own) {
+		case 0:
+			if len(others) > 0 {
+				return launchIdentificationResponse("Mate cannot tell whether this project belongs to the launch.", others)
+			}
+			return interruptedLaunchResponse(state, state.unansweredCreate())
+		case 1:
+			state.takeProject(own[0])
+			state.LastError = ""
+			if err = writeLaunchState(stateDir, state); err != nil {
+				return interruptedLaunchResponse(state, launchRecordUnavailable)
+			}
 		default:
-			others = append(others, p.ID)
+			return launchIdentificationResponse("Two projects carry this launch.", own)
 		}
 	}
-	switch {
-	case len(own) == 1:
-		state.takeProject(own[0])
-		state.Status = topology.LaunchStatusFailed
-		state.LastError = "the call that created the production project ended before it recorded its import"
-		_ = writeLaunchState(stateDir, state)
-		return launchFailedWithProjectResponse(state)
-	case len(own) > 1:
-		return launchMaybeCreatedResponse(state, append(own, others...))
-	case state.CreateSent:
-		return launchMaybeCreatedResponse(state, others)
+	project, err := admin.GetProject(ctx, state.TargetProjectID)
+	if err != nil || project == nil || project.ID != state.TargetProjectID {
+		return interruptedLaunchResponse(state, launchReadUnavailable)
 	}
-	return nil
+	// The inventory cannot identify every service and process of this import.
+	if _, err := admin.ListServices(ctx, state.TargetProjectID); err != nil {
+		return interruptedLaunchResponse(state, launchReadUnavailable)
+	}
+	return interruptedLaunchResponse(state, launchImportUnproved)
 }
 
-// launchMaybeCreatedResponse refuses to create again a production project
-// an ended launch may have created: it names the projects of the name it
-// cannot tell for the launch's own, and adopts none of them.
-func launchMaybeCreatedResponse(state *launchState, unidentified []string) *mcp.CallToolResult {
-	seen := "no project of this launch is listed yet"
-	if len(unidentified) > 0 {
-		seen = fmt.Sprintf("projects named %q that cannot be told for this launch's own: %s", state.TargetProjectName, strings.Join(unidentified, ", "))
-	}
+func launchIdentificationResponse(reason string, ids []string) *mcp.CallToolResult {
 	return convertError(platform.NewPlatformError(
-		platform.ErrAPIError,
-		fmt.Sprintf("a launch may have created the production project %q — its call ended after sending the create, before recording it; %s", state.TargetProjectName, seen),
-		`Check Zerops for the project. Re-call shortly if it is not listed yet: a project it made is found and recorded. To start over, delete the project this launch made in the Zerops dashboard if there is one, then action="reset" workflow="launch-production" productionProjectName="`+state.TargetProjectName+`".`,
+		platform.ErrAPIError, reason+" Project IDs: "+strings.Join(ids, ", "),
+		"Check the projects in Zerops, then call the same launch again. Mate will not create another project.",
 	), WithRecoveryStatus())
 }
 
@@ -1138,8 +1069,7 @@ func executeLaunchMutation(
 	}
 
 	// Written before the create goes out, or nothing is created: a call that
-	// ends from here on leaves CreateSent behind, and the next call reads the
-	// launch's project before creating anything (readEndedLaunch).
+	// ends from here on leaves CreateSent behind, and the next call inspects the launch without another create.
 	state.CreateSent = true
 	if err := writeLaunchState(stateDir, state); err != nil {
 		return unrecordedLaunch(corpus, stateDir, state, "creating the production project",
@@ -1150,11 +1080,7 @@ func executeLaunchMutation(
 	// Mutation: CreateAndImportProject. This is the irreversible step.
 	result, err := admin.CreateAndImportProject(ctx, launchBundle.ImportYAML)
 	if err != nil && !createRefused(err) {
-		// Unanswered: the project may exist. The launch stays `launching`, and
-		// the next call reads its handle (readEndedLaunch) before creating
-		// anything.
-		state.LastError = "Zerops did not answer whether it created the production project: " + formatPlatformErrorForAudit(err)
-		_ = writeLaunchState(stateDir, state)
+		guidance := state.unansweredCreate()
 		_ = appendAuditLog(stateDir, launchAuditEntry{
 			LaunchID:          launchID,
 			Action:            "create-and-import",
@@ -1165,13 +1091,9 @@ func executeLaunchMutation(
 			Classifications:   classifications,
 			HAOptOut:          input.KeepNonHA,
 			Result:            launchAuditUnknown,
-			ErrorMessage:      state.LastError,
+			ErrorMessage:      guidance,
 		})
-		return convertError(platform.NewPlatformError(
-			platform.ErrAPIError,
-			fmt.Sprintf("Zerops did not answer whether it created the production project %q: %s", input.ProductionProjectName, formatPlatformErrorForAudit(err)),
-			"Re-call the same publish: it first looks the project up by its name, records it if Zerops made it, and launches again only if it did not.",
-		), WithRecoveryStatus()), nil, nil
+		return interruptedLaunchResponse(state, guidance), nil, nil
 	}
 	if err != nil {
 		state.Status = topology.LaunchStatusFailed
@@ -1200,28 +1122,7 @@ func executeLaunchMutation(
 			"CreateAndImportProject failed: %v"), nil, nil
 	}
 
-	// Success — the project is the launch's handle: recorded before the next
-	// call to Zerops, so a call that ends from here on leaves it behind.
 	state.takeProject(result.ProjectID)
-	_ = writeLaunchState(stateDir, state)
-
-	// Grant launching clientUser ADMIN on the new project. For the
-	// canonical INTEGRATION token this ALWAYS fails ("Insufficient
-	// permissions" — integration tokens cannot manage roles,
-	// live-verified 2026-06-11) and that is FINE: the token holds
-	// creator access to projects it creates, which carries every
-	// launch-window read/mutation (prod-ops listed the new project's
-	// services through the same token in the live lifecycle e2e). The
-	// grant serves a token that may manage roles; failure is
-	// non-fatal and the warning names the expected shape.
-	if err := admin.GrantSelfRole(ctx, result.ProjectID, "ADMIN"); err != nil {
-		launchBundle.Warnings = append(launchBundle.Warnings,
-			fmt.Sprintf("grant self ADMIN role on %s: %v (expected for integration tokens — role management is forbidden there; creator access carries the launch-window operations, prod-ops verifies)", result.ProjectID, err))
-	}
-	// Persist the accumulated bundle warnings (compose notes, unreferenced
-	// managed deps, grant-role/state-write fallbacks) so the launched and
-	// resume responses surface them instead of dropping them.
-	state.Warnings = launchBundle.Warnings
 	imported := make([]importedServiceEntry, 0, len(result.ServiceStacks))
 	for _, s := range result.ServiceStacks {
 		entry := importedServiceEntry{
@@ -1234,8 +1135,24 @@ func executeLaunchMutation(
 		imported = append(imported, entry)
 	}
 	state.takeServices(imported)
-	_ = writeLaunchState(stateDir, state) // pre-finalize snapshot for resume
+	state.Warnings = launchBundle.Warnings
+	if err := writeLaunchState(stateDir, state); err != nil {
+		return interruptedLaunchResponse(state, launchRecordUnavailable), nil, nil
+	}
 
+	// Grant launching clientUser ADMIN on the new project. For the
+	// canonical INTEGRATION token this ALWAYS fails ("Insufficient
+	// permissions" — integration tokens cannot manage roles,
+	// live-verified 2026-06-11) and that is FINE: the token holds
+	// creator access to projects it creates, which carries every
+	// launch-window read/mutation (prod-ops listed the new project's
+	// services through the same token in the live lifecycle e2e). The
+	// grant serves a token that may manage roles; failure is
+	// non-fatal and the warning names the expected shape.
+	if err := admin.GrantSelfRole(ctx, result.ProjectID, "ADMIN"); err != nil {
+		state.Warnings = append(state.Warnings,
+			fmt.Sprintf("grant self ADMIN role on %s: %v (expected for integration tokens — role management is forbidden there; creator access carries the launch-window operations, prod-ops verifies)", result.ProjectID, err))
+	}
 	// Shared post-import tail: poll → pipeline check. Same helper the existing-project path uses (LAUNCH-2 parity).
 	outcome, seen := finalizeImportedRuntimes(ctx, admin, admin, state, pipelineCheckInputs{
 		SkipPipelineSetup: input.SkipPipelineSetup.Bool(),
@@ -2410,7 +2327,7 @@ func composeFirstReleaseBlock(stateDir string, state *launchState) *launchFirstR
 	}
 	parts := launchParts(stateDir, state)
 	block := &launchFirstReleaseBlock{
-		Truth:          "Production runtimes are ACTIVE with EMPTY containers (startWithoutCode) — the application is NOT running yet. The FIRST production build arrives through the production pipeline when the first release tag is pushed.",
+		Truth:          "Production stands and nothing runs in it yet. The runtimes start ACTIVE with EMPTY containers (startWithoutCode). The first release tag starts the first production build through the pipeline.",
 		DeliveryFamily: string(parts[0].family()),
 		Watch:          "Watch via prod-ops (action=\"prod-ops\") — the launch-window token is read from the staged " + ops.LaunchTokenKey(state.LaunchID) + " secret, no launchKey re-send needed. Verify HTTP exposure afterwards, then close the launch window per the post-launch checklist.",
 	}

@@ -383,7 +383,7 @@ func TestLaunchStage_LTOneplace_ARetryLeavesNoSecondToken(t *testing.T) {
 
 // LT-GIVENAGAIN: nothing is looked for with the token of a cut off launch into
 // a given project, for it created none.
-// witness: internal/tools/workflow_launch_production.go | if existing.TargetClientID == "" { // → if true { //
+// witness: internal/tools/workflow_launch_production.go | if existing.madeTarget() { → if true {
 func TestLaunchExisting_LTGivenagain_TakesTheNewToken(t *testing.T) {
 	// non-parallel: the launches swap the package's client factories.
 	stateDir := t.TempDir()

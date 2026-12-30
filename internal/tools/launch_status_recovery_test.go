@@ -712,3 +712,43 @@ func mustExtractEnvelope(t *testing.T, result *mcp.CallToolResult) launchActiveE
 // silence unused-imports guard if mustExtractEnvelope unused in some
 // future cleanup pass.
 var _ = errors.New
+
+// witness: internal/tools/launch_state.go | s.LastError == interruptedImport → false
+func TestStatus_LTResumeImport_UnprovedImportNamesTheSameLaunch(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	const interrupted = "the call that created the production project ended before it recorded its import"
+	for _, tc := range []struct {
+		name, reason         string
+		made, closed, active bool
+	}{
+		{"interrupted", interrupted, true, false, true},
+		{"unproved origin", interrupted, false, false, false},
+		{"closed", interrupted, true, true, false},
+		{"failed", interrupted + " failed", true, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &launchState{LaunchID: "abcd1234", SourceProjectID: "src", TargetProjectName: "prod", TargetProjectID: "prod-id", CreateSent: tc.made, Status: topology.LaunchStatusFailed, LastError: tc.reason}
+			if tc.closed {
+				s.WindowClosedAt = time.Unix(1, 0)
+			}
+			if err := writeLaunchState(dir, s); err != nil {
+				t.Fatal(err)
+			}
+			active, all, err := findActiveLaunchState(dir, "src")
+			if err != nil || (active != nil) != tc.active {
+				t.Fatalf("active = %v, want %v", active != nil, tc.active)
+			}
+			if !tc.active {
+				return
+			}
+			var env launchActiveEnvelope
+			if err := json.Unmarshal([]byte(extractText(renderLaunchActiveRecovery(nil, active, all))), &env); err != nil {
+				t.Fatal(err)
+			}
+			if env.Status != topology.LaunchStatusLaunching || env.TargetProjectID != "prod-id" || env.NextCall != `zerops_workflow action="start" workflow="launch-production" productionProjectName="prod"` || !strings.Contains(env.Guidance, "cannot verify") || strings.Contains(env.Guidance, "launchKey") || strings.Contains(launchOverlayAddendum(dir, "src"), "reset") {
+				t.Error("status did not direct the same launch to inspect the import")
+			}
+		})
+	}
+}

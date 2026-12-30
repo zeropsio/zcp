@@ -237,6 +237,11 @@ func readLaunchState(stateDir, launchID string) (*launchState, error) {
 	if err := json.Unmarshal(data, &s); err != nil {
 		return nil, fmt.Errorf("decode launch state %s: %w", path, err)
 	}
+	const interruptedImport = "the call that created the production project ended before it recorded its import"
+	if s.Status == topology.LaunchStatusFailed && s.LastError == interruptedImport &&
+		s.TargetProjectID != "" && s.madeTarget() && s.WindowClosedAt.IsZero() {
+		s.Status, s.LastError = topology.LaunchStatusLaunching, ""
+	}
 	settlePipelines(stateDir, &s)
 	return &s, nil
 }

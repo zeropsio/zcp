@@ -69,6 +69,17 @@ func renderLaunchActiveRecovery(corpus []workflow.KnowledgeAtom, active *launchS
 		guidance = `Launch-production workflow is mid-flight. Re-call zerops_workflow action="start" workflow="launch-production" with the same productionProjectName to advance. At ready-to-launch follow delegatedLaunch.available: confirmLaunch=true when a delegation is available, launchKey as the fallback.`
 	}
 
+	if active.Status == topology.LaunchStatusLaunching && active.madeTarget() {
+		switch {
+		case active.TargetProjectID == "":
+			guidance = active.unansweredCreate()
+		case len(launchProcessIDs(active)) == 0:
+			guidance = launchImportUnproved
+		default:
+			guidance = launchUnconfirmedWords(active.TargetProjectID, nil, nil, launchProcessIDs(active))
+		}
+	}
+
 	env := launchActiveEnvelope{
 		Kind:                  "launch-active",
 		Workflow:              workflowLaunchProduction,

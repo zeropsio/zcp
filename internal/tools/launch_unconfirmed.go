@@ -51,3 +51,23 @@ func launchUnconfirmedResponse(state *launchState, seen launchFollowSeen) *mcp.C
 		ImportedServices:    state.ImportedServices,
 	})
 }
+
+const (
+	launchImportUnproved    = "The production project exists. Mate cannot verify that its import finished. Check the project in Zerops, then call the same launch again. Mate will not create another project."
+	launchReadUnavailable   = "Mate could not check the production project in Zerops. Call the same launch again when access is available. Mate will not create another project."
+	launchRecordUnavailable = "Mate could not save the import result. Check the launch state directory, then call the same launch again. Mate will not create another project."
+)
+
+func (s *launchState) unansweredCreate() string {
+	return fmt.Sprintf("Zerops did not answer whether it made %s. Call the same launch again shortly. Mate will look for it.", s.TargetProjectName)
+}
+
+func interruptedLaunchResponse(state *launchState, guidance string) *mcp.CallToolResult {
+	return jsonResult(launchProductionResponse{
+		Workflow:            workflowLaunchProduction,
+		Status:              topology.LaunchStatusLaunching,
+		Phase:               workflow.PhaseLaunchProductionActive,
+		ProductionProjectID: state.TargetProjectID,
+		Guidance:            guidance,
+	})
+}
