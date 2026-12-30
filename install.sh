@@ -32,8 +32,11 @@ main() {
   case $(uname -sm) in
   "Darwin x86_64") target="darwin-amd64" ;;
   "Darwin arm64") target="darwin-arm64" ;;
-  "Linux i386") target="linux-386" ;;
-  *) target="linux-amd64" ;;
+  "Linux x86_64") target="linux-amd64" ;;
+  *)
+    echo "zcp: nothing was installed, because zcp has no binary for $(uname -sm). It has one for Linux x86_64, macOS x86_64 and macOS arm64." >&2
+    exit 1
+    ;;
   esac
 
   releases="https://get.zerops.io/zcp/releases"
