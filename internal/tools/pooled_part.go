@@ -1024,13 +1024,11 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 	return nil
 }
 
-// codeOnGitHub is whether HQ names the repository's code kept on GitHub. A
-// state that does not read answers false: the person is then told only that
-// the code is on main, which holds either way.
+// If the origin is stopped or unreadable, setup can only say that the code is on main.
 func codeOnGitHub(repos partRepositories, repository string) bool {
 	rows, err := repos.ReadMate(hq.MatePartRepos).Repos()
 	return err == nil && slices.ContainsFunc(rows, func(r hq.MateRepo) bool {
-		return r.Name == repository && r.Origin != nil && r.Origin.Mode == hq.OriginOnGitHub
+		return r.Name == repository && r.Origin != nil && r.Origin.Mode == hq.OriginOnGitHub && !r.Origin.Stopped()
 	})
 }
 

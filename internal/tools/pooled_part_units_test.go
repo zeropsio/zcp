@@ -650,6 +650,30 @@ func TestTrunkOf_PPTrunk_TheRepositorysOwnNameForItsMain(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/pooled_part.go | r.Origin.Mode == hq.OriginOnGitHub && !r.Origin.Stopped() → r.Origin.Mode == hq.OriginOnGitHub
+func TestCodeOnGitHub_PPBuilds_StoppedOriginPromisesNoAutomaticBuilds(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		origin *hq.RepoOrigin
+		want   bool
+	}{
+		{name: "connected", origin: &hq.RepoOrigin{Mode: hq.OriginOnGitHub}, want: true},
+		{name: "stopped", origin: &hq.RepoOrigin{Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped}},
+		{name: "followed", origin: &hq.RepoOrigin{Mode: hq.OriginFollowed}},
+		{name: "no origin"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			read := hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "app", Origin: tt.origin}}})
+			if got := codeOnGitHub(stateReadRepos{read: read}, "app"); got != tt.want {
+				t.Errorf("codeOnGitHub = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 // PP-FOLLOWED-EMPTY — A repository whose code is kept in Mate, following its
 // origin, while its main is still HQ's empty first commit gets no seed: the
 // birth is refused naming the origin and that HQ brings the code in as main,
