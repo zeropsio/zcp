@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -287,5 +288,27 @@ func TestBootstrapGuide_BGFirstDraft_ThePairKeepsTheDraftItWasBornOn(t *testing.
 	}
 	if got := BornOnDraft(dir, 4); got != nil {
 		t.Errorf("born on #4 = %+v, want none", got)
+	}
+}
+
+// witness: internal/workflow/pooled_words.go | GitHubStopped: p.Birth.GitHubStopped, → GitHubStopped: false,
+func TestPooledBirth_PBStopped_SavedRepliesSayMergingWaits(t *testing.T) {
+	t.Parallel()
+	var plan ServicePlan
+	if err := json.Unmarshal([]byte(`{"birth":{"onGitHub":true,"githubStopped":true,"trunk":"trunk","stages":[{"hostname":"appstage","part":"app","shows":"main"}]}}`), &plan); err != nil {
+		t.Fatal(err)
+	}
+	check := func(got, where string) {
+		t.Helper()
+		if !strings.Contains(got, where) || !strings.Contains(got, "GitHub connection has stopped") || !strings.Contains(got, "Merging waits") || strings.Contains(got, "pull request") || strings.Contains(got, "builds here by itself") {
+			t.Errorf("wrong stopped reply: %s", got)
+		}
+	}
+	check(PooledClosing(&plan, nil, nil), "it runs")
+	check(buildPooledTransitionMessage(&plan), "trunk")
+	plan.Birth.Draft = 3
+	for _, empty := range []bool{true, false} {
+		plan.Birth.MainEmpty = empty
+		check(plan.birthDraft().FirstWords(), "Draft #3")
 	}
 }

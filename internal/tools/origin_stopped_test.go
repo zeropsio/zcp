@@ -9,11 +9,7 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// OR-STOPPED — A request for an address that is the origin of a repository
-// while HQ cannot reach it on GitHub is never answered as connected: for the
-// asked repository the ask stays open and the answer says why and that a
-// person reconnects it; for another repository nothing is asked, the answer
-// names the one that holds the address, and its open ask stays.
+// A stopped connection releases its address, but an open ask still prevents a duplicate.
 // witness: internal/hq/self.go | o.Main == OriginMainStopped → o.Main == ""
 func TestOriginRequest_ORStopped_TheAskStaysUntilAPersonReconnects(t *testing.T) {
 	t.Parallel()
@@ -33,7 +29,7 @@ func TestOriginRequest_ORStopped_TheAskStaysUntilAPersonReconnects(t *testing.T)
 	}{
 		{"the repository itself", "app", archived, true, []string{"HQ cannot reach " + url, "a person unarchives it there", "send this same request again", `action="withdraw"`, "parts go to the Draft"}},
 		{"the remote unread", "app", nil, true, []string{"a person reconnects it in Mate"}},
-		{"another repository", "web", archived, false, []string{"Nothing was asked.", `plan your parts into "app"`, `repo="app"`}},
+		{"another repository", "web", archived, false, []string{`repository "app", is open`, `action="withdraw"`, `repo="app"`, "ask again"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -44,6 +40,9 @@ func TestOriginRequest_ORStopped_TheAskStaysUntilAPersonReconnects(t *testing.T)
 			got, err := originAnswerOf(ops.OriginRequest{URL: url, Repo: tc.repo}, state, hq.Client{}, tc.remotes, stateDir)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if !tc.requested && (got.Asked == nil || got.Asked.Repo != "app") {
+				t.Error("missing the open ask for app")
 			}
 			if got.Connected != nil || (got.Requested != nil) != tc.requested {
 				t.Errorf("answer = %+v, want requested %v and never connected", got, tc.requested)
@@ -92,5 +91,26 @@ func TestOriginRequest_OROtherMain_IsConnected(t *testing.T) {
 				t.Error("a connected answer left the ask open")
 			}
 		})
+	}
+}
+
+// witness: internal/tools/origin.go | if holder == "" && originSelects(repo.Origin, req.URL) { → if holder == "" {
+func TestOriginRequest_ORReused_AnotherRepositoryCanAskAfterWithdrawal(t *testing.T) {
+	t.Parallel()
+	const url = "https://github.com/example/app"
+	app, dir := "a1", t.TempDir()
+	state := hq.NewMateState(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "app", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped}}, {Name: "web"}}})
+	if err := workflow.RecordHQOriginAsk(dir, workflow.HQOriginAsk{URL: url, Repo: "app"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := endOriginAsks(dir, ops.OriginWithdrawal{URL: url, Repo: "app"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := originAnswerOf(ops.OriginRequest{URL: url, Repo: "web"}, state, hq.Client{}, nil, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Requested == nil || got.Requested.Origin.Repo != "web" || got.Asked != nil || got.Connected != nil {
+		t.Fatalf("expected a fresh request for web, got asked=%+v connected=%+v", got.Asked, got.Connected)
 	}
 }

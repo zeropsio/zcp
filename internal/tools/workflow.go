@@ -424,7 +424,6 @@ func patchFlexBoolProperty(s *jsonschema.Schema, key string) {
 // own to propose anew (spec-mate §10.10).
 func handleDevelopStart(ctx context.Context, projectID string, engine *workflow.Engine, client platform.Client, httpClient ops.HTTPDoer, schemaCache *schema.Cache, input WorkflowInput, stateDir string, rt runtime.Info, sshDeployer ops.SSHDeployer) (*mcp.CallToolResult, any, error) {
 	report := reconcileMateRepositories(ctx, client, httpClient, sshDeployer, rt, stateDir, hqPassNow, schemaCache)
-	report.lines = append(report.lines, tellHQOriginMoved(stateDir)...)
 	var remotes func(app string) ([]hq.AppRepo, error)
 	if hqc, linked := openHQ(httpClient, rt); linked {
 		remotes = func(app string) ([]hq.AppRepo, error) {

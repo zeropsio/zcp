@@ -121,7 +121,7 @@ type birthMain struct {
 	// firstSetup is a main Mate never set up: the Draft that carries the
 	// parts is where the person's code runs for the first time.
 	firstSetup bool
-	onGitHub   bool
+	github     *hq.RepoOrigin
 	// trunk is the repository's own name for its main branch, "" for "main".
 	trunk string
 }
@@ -264,7 +264,7 @@ type pooledPlanRow struct {
 // what each stage shows: main's code where its own build of main's head is
 // done with a setup that builds the part.
 func (b *pooledBirth) birthOf(rows []pooledPlanRow, parts []pooledPlanPart) *workflow.PooledBirth {
-	birth := &workflow.PooledBirth{OnGitHub: b.main.onGitHub, Trunk: b.main.trunk}
+	birth := &workflow.PooledBirth{OnGitHub: b.main.github != nil, GitHubStopped: b.main.github.Stopped(), Trunk: b.main.trunk}
 	if b.draft != nil {
 		if b.main.firstSetup {
 			birth.Draft, birth.MainEmpty = b.draft.number, b.main.empty
@@ -891,7 +891,7 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 	case ops.SeedMainUnborn:
 		return unbornMainRefusal(ctx, repos, full, appID, repository)
 	case ops.SeedMainEmpty:
-		onGitHub, err := emptyMainOnGitHub(repos, full, repository)
+		github, err := emptyMainOnGitHub(repos, full, repository)
 		if err != nil {
 			return err
 		}
@@ -899,20 +899,15 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 		if err != nil {
 			return err
 		}
-		if b.file != nil && onGitHub {
+		if b.file != nil && github != nil {
 			return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 				fmt.Sprintf("%s is kept on GitHub, where Mate lands no first history: the one in %s cannot become its %s.", full, b.file.name(), hqBase),
 				"Nothing was opened, written or imported. Send the same call with a repository name of its own, whose code stays in Mate; the person can move it to GitHub later in the project's Code.")
 		}
 		switch {
-		case onGitHub:
-			b.main = birthMain{empty: true, firstSetup: true, onGitHub: true}
-			// HQ's Core lands no first change into a repository GitHub
-			// mirrors (409 repo_mirrored): the parts ride on the Draft, cut
-			// from HQ's empty first commit, which reaches GitHub as its pull
-			// request. A seed an earlier release opened here, which HQ
-			// refused, has no parent in GitHub's history and is closed
-			// first, so the Draft is never that seed's branch.
+		case github != nil:
+			b.main = birthMain{empty: true, firstSetup: true, github: github}
+			// A refused seed has no parent in GitHub's history. Close it before choosing the Draft.
 			err = b.closeSeedsLeftOpen(ctx, repos, scratch, full, repository)
 			if err != nil {
 				return err
@@ -1020,16 +1015,20 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 	if err != nil {
 		return pooledHQError(fmt.Sprintf("Could not read %s at %s", full, shortCommit(head)), err)
 	}
-	b.main = birthMain{head: head, zeropsYaml: held.zeropsYaml, onGitHub: codeOnGitHub(repos, repository)}
+	b.main = birthMain{head: head, zeropsYaml: held.zeropsYaml, github: codeOnGitHub(repos, repository)}
 	return nil
 }
 
-// If the origin is stopped or unreadable, setup can only say that the code is on main.
-func codeOnGitHub(repos partRepositories, repository string) bool {
-	rows, err := repos.ReadMate(hq.MatePartRepos).Repos()
-	return err == nil && slices.ContainsFunc(rows, func(r hq.MateRepo) bool {
-		return r.Name == repository && r.Origin != nil && r.Origin.Mode == hq.OriginOnGitHub && !r.Origin.Stopped()
-	})
+func githubOrigin(repo *hq.MateRepo) *hq.RepoOrigin {
+	if repo != nil && repo.Origin != nil && repo.Origin.Mode == hq.OriginOnGitHub {
+		return repo.Origin
+	}
+	return nil
+}
+
+func codeOnGitHub(repos partRepositories, repository string) *hq.RepoOrigin {
+	repo, _ := repos.ReadMate(hq.MatePartRepos).Repo(repository)
+	return githubOrigin(repo)
 }
 
 // trunkOf is the repository's own name for its main branch, as HQ lists it;
@@ -1059,10 +1058,10 @@ func (b *pooledBirth) checkWrittenMain(ctx context.Context, repos partRepositori
 		return pooledHQError(fmt.Sprintf("Could not read %s at %s", full, shortCommit(head)), err)
 	}
 	if lacks := ops.CheckPoolSetups(held.zeropsYaml, held.declaration, poolPartsOf(parts)).All(); len(lacks) > 0 {
-		b.main = birthMain{firstSetup: held.declaration == "", onGitHub: codeOnGitHub(repos, repository)}
+		b.main = birthMain{firstSetup: held.declaration == "", github: codeOnGitHub(repos, repository)}
 		return b.carryOnDraft(ctx, repos, scratch, appID, repository, head, held, parts, schemas)
 	}
-	b.main = birthMain{head: head, zeropsYaml: held.zeropsYaml, onGitHub: codeOnGitHub(repos, repository)}
+	b.main = birthMain{head: head, zeropsYaml: held.zeropsYaml, github: codeOnGitHub(repos, repository)}
 	return nil
 }
 
@@ -1284,13 +1283,17 @@ func addressTaken(ctx context.Context, stateDir string, repos partRepositories, 
 			return in, err
 		}
 	}
-	rows, err := repos.ReadMate(hq.MatePartRepos).Repos()
+	repo, err := repos.ReadMate(hq.MatePartRepos).Repo(repository)
 	if err != nil {
 		return false, pooledHQError("HQ's state did not read", err)
 	}
-	return slices.ContainsFunc(rows, func(r hq.MateRepo) bool {
-		return r.Name == repository && r.Origin != nil && topology.SameRepoURL(r.Origin.URL, url)
-	}), nil
+	if repo == nil || repo.Origin == nil || !topology.SameRepoURL(repo.Origin.URL, url) {
+		return false, nil
+	}
+	if repo.Origin.Stopped() {
+		return false, fmt.Errorf("the GitHub connection to %s has stopped", url)
+	}
+	return true, nil
 }
 
 // landHistory brings the history of the file the call names, else of kept, an
@@ -1487,7 +1490,7 @@ func originNamedFirst(stateDir string, repos partRepositories, repository string
 	var unresolved []namedAddress
 	for _, a := range pending {
 		held := slices.IndexFunc(rows, func(r hq.MateRepo) bool {
-			return r.Name != repository && r.Origin != nil && topology.SameRepoURL(r.Origin.URL, a.URL)
+			return r.Name != repository && originSelects(r.Origin, a.URL)
 		})
 		switch {
 		case held >= 0 && len(named) == 1:
@@ -1618,33 +1621,21 @@ func keptOutsideGitHub(stateDir, full, repository string) (*workflow.HQOriginLet
 	return kept, nil
 }
 
-// emptyMainOnGitHub is what main, still HQ's empty first commit, takes:
-// kept on GitHub (true), the Draft carrying the parts, for HQ's Core lands
-// no first change of its own into a repository GitHub mirrors; with no
-// origin (false), the seed, or in an app whose recipe stands the Draft too
-// (recipeStands). A repository whose code is kept in Mate,
-// following its origin, is refused: HQ brings the followed code in as main
-// itself (the asked branch, else the origin's default), and a first commit
-// of Mate's own would give main a history the followed code never shares,
-// its Draft never mergeable. A state that does not read refuses, for a
-// wrong seed is never undone.
-func emptyMainOnGitHub(repos partRepositories, full, repository string) (bool, error) {
-	rows, err := repos.ReadMate(hq.MatePartRepos).Repos()
+// A stopped GitHub connection still rules out a seed. A followed origin needs its own first commit.
+func emptyMainOnGitHub(repos partRepositories, full, repository string) (*hq.RepoOrigin, error) {
+	r, err := repos.ReadMate(hq.MatePartRepos).Repo(repository)
 	if err != nil {
-		return false, pooledHQError(fmt.Sprintf("Whether %s follows an origin is unknown: HQ's state did not read. Nothing was opened, written or imported", full), err)
+		return nil, pooledHQError(fmt.Sprintf("Whether %s follows an origin is unknown: HQ's state did not read. Nothing was opened, written or imported", full), err)
 	}
-	for _, r := range rows {
-		if r.Name != repository || r.Origin == nil {
-			continue
-		}
-		if r.Origin.Mode == hq.OriginOnGitHub {
-			return true, nil
-		}
-		return false, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("%s follows %s and its %s is still HQ's empty first commit, so nothing is seeded onto it (refused): HQ brings the followed code in as %s itself, and a first commit of Mate's own would give %s a history that code never shares", full, r.Origin.URL, hqBase, hqBase, hqBase),
-			fmt.Sprintf("Nothing was opened, written or imported. Send the same plan again once HQ holds %s as the followed code. Should it stay empty, the code was never brought in: tell the person in one sentence that %s holds no code yet and that following it again in the application's Code settings brings it in; never push that code as a branch of your own or copy its files in.", hqBase, full))
+	if r == nil || r.Origin == nil {
+		return nil, nil
 	}
-	return false, nil
+	if github := githubOrigin(r); github != nil {
+		return github, nil
+	}
+	return nil, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+		fmt.Sprintf("%s follows %s and its %s is still HQ's empty first commit, so nothing is seeded onto it (refused): HQ brings the followed code in as %s itself, and a first commit of Mate's own would give %s a history that code never shares", full, r.Origin.URL, hqBase, hqBase, hqBase),
+		fmt.Sprintf("Nothing was opened, written or imported. Send the same plan again once HQ holds %s as the followed code. Should it stay empty, the code was never brought in: tell the person in one sentence that %s holds no code yet and that following it again in the application's Code settings brings it in; never push that code as a branch of your own or copy its files in.", hqBase, full))
 }
 
 // unbornMainRefusal refuses a repository with no main: still being brought

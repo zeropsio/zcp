@@ -721,7 +721,7 @@ func TestDevelopStart_HWMirrorStatus_AnUnreadRemoteNeverPromisesMirroring(t *tes
 // becomes of a branch its container pushed to GitHub — once: the start
 // after says nothing of it.
 //
-// witness: internal/tools/workflow.go | report.lines = append(report.lines, tellHQOriginMoved(stateDir)...) →
+// witness: internal/tools/hq_origin_kept.go | if moved != nil { → if moved != nil && false {
 func TestMateStart_MovesACheckoutOffGitHub_DevelopStartTellsItOnce(t *testing.T) {
 	t.Parallel()
 	const github = "https://github.com/acme/app"
@@ -1048,5 +1048,36 @@ func TestReconcileHQRepositories_OutsideAMate_GivesNoPairANewRepository(t *testi
 	}
 	if meta := lab.meta(); meta.HQ != nil {
 		t.Errorf("outside a Mate the pair was given an HQ record: %+v", meta.HQ)
+	}
+}
+
+// witness: internal/tools/hq_origin_kept.go | case !read: → case read:
+func TestDevelopStart_HKStopped_OnlyAConfirmedMirrorCanPromiseDelivery(t *testing.T) {
+	t.Parallel()
+	const url = "https://github.com/example/app"
+	for _, unread := range []bool{true, false} {
+		dir := t.TempDir()
+		if err := workflow.UpsertServiceMeta(dir, "appdev", func(m *workflow.ServiceMeta, _ bool) error {
+			m.Hostname = "appdev"
+			m.HQ = &workflow.HQRepoRef{AppID: "a1", Repo: "app", Origin: &workflow.HQOrigin{Mode: hq.OriginOnGitHub, URL: url}, OriginMoved: &workflow.HQOriginMoved{From: url, To: "https://hq.invalid/app.git"}}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		remotes := func(string) ([]hq.AppRepo, error) {
+			if unread {
+				return nil, context.DeadlineExceeded
+			}
+			return []hq.AppRepo{{Name: "app", Remote: &hq.RepoRemote{Via: hq.RemoteViaApp, URL: url, InvalidSince: "2026-12-29T10:00:00Z", GitHubState: hq.GitHubGone}}}, nil
+		}
+		lines := hqKeptOnGitHub(dir, hq.MateRead{}, remotes)
+		got := strings.Join(lines, " ")
+		want := "does not mirror"
+		if unread {
+			want = "unknown"
+		}
+		if !strings.Contains(got, want) || !strings.Contains(got, "push your branch to origin") || strings.Contains(got, "HQ mirrors") || strings.Contains(got, "fetch "+url) || strings.Contains(got, "pull request") {
+			t.Errorf("want %s and only HQ pushes: %s", want, got)
+		}
 	}
 }

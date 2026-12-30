@@ -647,7 +647,9 @@ func buildPooledTransitionMessage(plan *ServicePlan) string {
 		}
 		writeDependencies(&sb, t.Dependencies)
 	}
-	if plan.Draft == "" {
+	if plan.Birth != nil && plan.Birth.GitHubStopped {
+		sb.WriteString("\n" + GitHubStoppedWords + "\n")
+	} else if plan.Draft == "" {
 		sb.WriteString("\n" + topology.ExistingHistoryWay + "\n")
 	}
 	if slices.ContainsFunc(plan.Targets, func(t BootstrapTarget) bool { return len(t.Dependencies) > 0 }) {

@@ -366,7 +366,7 @@ func (f *fakeHQ) openUnrelated(t *testing.T) string {
 // from that first commit, and main is written nothing. A first push from
 // outside that lands on main meanwhile leaves the same Draft carrying them,
 // written nothing again.
-// witness: internal/tools/pooled_part.go | case onGitHub: → case false:
+// witness: internal/tools/pooled_part.go | case github != nil: → case false:
 func TestPlanNewPart_NPEmptyKept_AnEmptyRepositoryKeptOnGitHubCarriesThePartsOnTheDraft(t *testing.T) {
 	t.Parallel()
 	lab := newNewPartLabOn(t, false, nil)
@@ -696,7 +696,7 @@ func TestPlanNewPart_PPFileBeside_TheAnswerSaysWhatBecameOfTheFile(t *testing.T)
 
 // witness: internal/tools/pooled_part.go | 		case taken: → 		case !taken:
 // witness: internal/tools/pooled_part.go | 		if len(named) != 1 { → 		if len(named) > 1 {
-// witness: internal/tools/pooled_part.go | return r.Name == repository && r.Origin != nil && topology.SameRepoURL(r.Origin.URL, url) → return r.Name == repository && r.Origin != nil
+// witness: internal/tools/pooled_part.go | repo.Origin == nil || !topology.SameRepoURL(repo.Origin.URL, url) → repo.Origin == nil
 // witness: internal/tools/pooled_part.go | in, _, err := sharesHistory(ctx, scratch, full, kept) → _, _, err := sharesHistory(ctx, scratch, full, kept); in := true
 func TestPlanNewPart_PPAddressBeside_TheAnswerSaysWhatBecameOfTheAddress(t *testing.T) { //nolint:paralleltest // t.Setenv
 	const own, other = "https://gitlab.com/acme/shop", "https://gitlab.com/acme/old-shop"
@@ -1895,7 +1895,7 @@ func (l *newPartLab) pushAsMate(branch string, files map[string]string) {
 // agent's own fix, never the person sent to fix it on GitHub by hand; once
 // the fix is pushed there, the same plan adds the parts on that Draft. Kept
 // on GitHub, the refusal says the Draft reaches GitHub as its pull request.
-// witness: internal/tools/pooled_draft.go | if onGitHub { → if false {
+// witness: internal/tools/pooled_draft.go | case github != nil: → case false:
 // witness: internal/tools/pooled_draft.go | if fixed, _ := fixedOnDraft(repos, repository, err); !fixed { → if true {
 func TestPlanNewPart_NPKeptRepair_TheFixGoesOnTheDraftWhereverTheCodeIsKept(t *testing.T) {
 	t.Parallel()

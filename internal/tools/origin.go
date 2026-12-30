@@ -317,7 +317,7 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 	}
 	holder, origin := originHolder(req, repos)
 	if origin.Stopped() {
-		return originAnswerStopped(req, holder, originStopWhy(remotes, appID, holder)), nil
+		return originAnswerStopped(req, originStopWhy(remotes, appID, holder)), nil
 	}
 	if holder != "" {
 		connected := &originConnected{Origin: req, Repo: holder}
@@ -351,17 +351,8 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 	}, nil
 }
 
-// originAnswerStopped answers a request for an address that already is the
-// origin of holder while HQ cannot reach it (hq.RepoOrigin.Stopped). For the
-// asked repository the ask stays open, so Mate keeps the card that reconnects
-// it; for another repository nothing is asked and no ask ends.
-func originAnswerStopped(req ops.OriginRequest, holder, why string) originAnswer {
-	stopped := fmt.Sprintf("HQ cannot reach %s on GitHub now, where the code of %s is kept: %s.", req.URL, holder, why)
-	if holder != req.Repo {
-		return originAnswer{Asked: &originConnected{Origin: req, Repo: holder},
-			NextActions: fmt.Sprintf("Nothing was asked. %s One address comes into one repository, so plan your parts into %[2]q, never into %[3]q. To have the person asked to reconnect it, send this request again with repo=%[2]q.",
-				stopped, holder, req.Repo)}
-	}
+func originAnswerStopped(req ops.OriginRequest, why string) originAnswer {
+	stopped := fmt.Sprintf("HQ cannot reach %s on GitHub now, where the code of %s is kept: %s.", req.URL, req.Repo, why)
 	return originAnswer{Requested: &originRequested{Origin: req},
 		NextActions: fmt.Sprintf("%s Tell the person so in one sentence, and never ask for a token in the chat. "+
 			"A message of its own tells you once HQ reaches it; then send this same request again before you work on the code. Until then HQ takes nothing new from GitHub and puts nothing there, and a plan for %[2]s waits. "+
@@ -667,19 +658,18 @@ func originRefWords(req ops.OriginRequest, route repoRoute, steps bool, mode str
 		"`"+req.Ref+"`", route.git(originFetchOnto(req, req.URL)...))
 }
 
-// originHolder is the repository in HQ the asked address already is the
-// origin of, with that origin: the asked repository first, else the first
-// other one, among repos as the Mate's state read them. "" for none.
+// A stopped connection keeps its last address even when another repository takes it.
+func originSelects(origin *hq.RepoOrigin, url string) bool {
+	return origin != nil && !origin.Stopped() && topology.SameRepoURL(origin.URL, url)
+}
+
 func originHolder(req ops.OriginRequest, repos []hq.MateRepo) (string, hq.RepoOrigin) {
 	holder, held := "", hq.RepoOrigin{}
 	for _, repo := range repos {
-		if repo.Origin == nil || !topology.SameRepoURL(repo.Origin.URL, req.URL) {
-			continue
-		}
-		if repo.Name == req.Repo {
+		if repo.Name == req.Repo && repo.Origin != nil && topology.SameRepoURL(repo.Origin.URL, req.URL) {
 			return repo.Name, *repo.Origin
 		}
-		if holder == "" {
+		if holder == "" && originSelects(repo.Origin, req.URL) {
 			holder, held = repo.Name, *repo.Origin
 		}
 	}

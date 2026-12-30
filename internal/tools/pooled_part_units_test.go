@@ -650,7 +650,7 @@ func TestTrunkOf_PPTrunk_TheRepositorysOwnNameForItsMain(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/pooled_part.go | r.Origin.Mode == hq.OriginOnGitHub && !r.Origin.Stopped() → r.Origin.Mode == hq.OriginOnGitHub
+// witness: internal/tools/pooled_part.go | GitHubStopped: b.main.github.Stopped(), → GitHubStopped: false,
 func TestCodeOnGitHub_PPBuilds_StoppedOriginPromisesNoAutomaticBuilds(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -667,8 +667,9 @@ func TestCodeOnGitHub_PPBuilds_StoppedOriginPromisesNoAutomaticBuilds(t *testing
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			read := hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "app", Origin: tt.origin}}})
-			if got := codeOnGitHub(stateReadRepos{read: read}, "app"); got != tt.want {
-				t.Errorf("codeOnGitHub = %v, want %v", got, tt.want)
+			b := pooledBirth{main: birthMain{github: codeOnGitHub(stateReadRepos{read: read}, "app")}}
+			if birth := b.birthOf(nil, nil); (birth.OnGitHub && !birth.GitHubStopped) != tt.want {
+				t.Errorf("the birth says %+v, want automatic builds %v", birth, tt.want)
 			}
 		})
 	}
@@ -679,7 +680,7 @@ func TestCodeOnGitHub_PPBuilds_StoppedOriginPromisesNoAutomaticBuilds(t *testing
 // birth is refused naming the origin and that HQ brings the code in as main,
 // and a state that did not read refuses too; one with no origin is seeded,
 // and one kept on GitHub has its parts ride on the Draft.
-// witness: internal/tools/pooled_part.go | if r.Origin.Mode == hq.OriginOnGitHub { → if r.Origin.Mode != "" {
+// witness: internal/tools/pooled_part.go | if github := githubOrigin(r); github != nil { → if github := r.Origin; github != nil {
 func TestPooledPlan_PPFollowedEmpty_NoSeedUnderAFollowedOrigin(t *testing.T) {
 	t.Parallel()
 	const followed = "https://github.com/acme/docs"
@@ -700,11 +701,11 @@ func TestPooledPlan_PPFollowedEmpty_NoSeedUnderAFollowedOrigin(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			onGitHub, err := emptyMainOnGitHub(stateReadRepos{read: tt.read}, "app-1/app", "app")
+			github, err := emptyMainOnGitHub(stateReadRepos{read: tt.read}, "app-1/app", "app")
 			if (err != nil) != tt.refused {
 				t.Fatalf("refused = %v, want %v", err, tt.refused)
 			}
-			if onGitHub != tt.onGitHub {
+			if onGitHub := github != nil; onGitHub != tt.onGitHub {
 				t.Errorf("onGitHub = %v, want %v", onGitHub, tt.onGitHub)
 			}
 			if tt.refused && tt.read.Err() == nil {
@@ -932,8 +933,8 @@ func writePoolPair(t *testing.T, dir, part string) {
 // one only followed) or kept on GitHub, where the Draft reaches GitHub as
 // its pull request and the refusal says so; a state that does not read, or
 // another error, leaves the refusal as written.
-// witness: internal/tools/pooled_draft.go | return true, true → return false, true
-// witness: internal/tools/pooled_draft.go | if r.Name == repository && r.Origin != nil && r.Origin.Mode == hq.OriginOnGitHub { → if r.Name == repository && r.Origin != nil {
+// witness: internal/tools/pooled_draft.go | return readErr == nil, githubOrigin(repo) → return readErr != nil, githubOrigin(repo)
+// witness: internal/tools/pooled_part.go | repo.Origin != nil && repo.Origin.Mode == hq.OriginOnGitHub → repo.Origin != nil
 func TestFixedOnDraft_PPSetupDoor_TheFixIsTheMatesDraftWhereverTheCodeIsKept(t *testing.T) {
 	t.Parallel()
 	const followed = "https://github.com/acme/docs"
@@ -958,8 +959,8 @@ func TestFixedOnDraft_PPSetupDoor_TheFixIsTheMatesDraftWhereverTheCodeIsKept(t *
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, onGitHub := fixedOnDraft(stateReadRepos{read: tt.read}, "docs", tt.err)
-			if got != tt.kept || onGitHub != tt.onGitHub {
+			got, github := fixedOnDraft(stateReadRepos{read: tt.read}, "docs", tt.err)
+			if onGitHub := github != nil; got != tt.kept || onGitHub != tt.onGitHub {
 				t.Errorf("fixedOnDraft = %v, %v, want %v, %v", got, onGitHub, tt.kept, tt.onGitHub)
 			}
 		})
@@ -1243,5 +1244,70 @@ func TestPooledPlan_PPUnnamed_ATargetWithoutANameIsToldTheShape(t *testing.T) {
 				t.Errorf("said %q, want the names a part takes", said)
 			}
 		}
+	}
+}
+
+// witness: internal/tools/pooled_part.go | r.Name != repository && originSelects(r.Origin, a.URL) → r.Name != repository && r.Origin != nil && topology.SameRepoURL(r.Origin.URL, a.URL)
+func TestPooledPlan_PPReused_OnlyTheCurrentRepositoryHoldsTheAddress(t *testing.T) {
+	t.Parallel()
+	const url = "https://github.com/example/app"
+	old := hq.MateRepo{Name: "old", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped}}
+	live := hq.MateRepo{Name: "live", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub, Main: "copied"}}
+	dir := t.TempDir()
+	for _, rows := range [][]hq.MateRepo{{old, live}, {live, old}, {old}} {
+		repos := stateReadRepos{read: hq.HeardMateRead(hq.MateFacts{Repos: rows})}
+		want, holder := `repository="live"`, "live"
+		if len(rows) == 1 {
+			want, holder = `zerops_origin action="request"`, ""
+		}
+		err := originNamedFirst(dir, repos, "newapp", repositoryAddresses(url), time.Time{})
+		var refusal *platform.PlatformError
+		if !errors.As(err, &refusal) || !strings.Contains(refusal.Suggestion, want) {
+			t.Errorf("first %s: plan should say %s, got %v", rows[0].Name, want, err)
+		}
+		if got, _ := originHolder(ops.OriginRequest{Repo: "newapp", URL: url}, rows); got != holder {
+			t.Errorf("holder %q, want %q", got, holder)
+		}
+		if got, _ := originHolder(ops.OriginRequest{Repo: "old", URL: url}, rows); got != "old" {
+			t.Errorf("reconnect went to %q", got)
+		}
+		if taken, err := addressTaken(t.Context(), dir, repos, nil, "a1/old", "old", url); taken || err == nil {
+			t.Errorf("stopped history = %v, %v, want unknown", taken, err)
+		}
+	}
+}
+
+// witness: internal/tools/pooled_part.go | GitHubStopped: b.main.github.Stopped(), → GitHubStopped: false,
+func TestPooledPlan_PPStoppedWords_TheDraftAndItsRepairWaitForReconnection(t *testing.T) {
+	t.Parallel()
+	origin := &hq.RepoOrigin{URL: "https://github.com/example/app", Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped}
+	repos := stateReadRepos{read: hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "app", Origin: origin}}})}
+	empty, err := emptyMainOnGitHub(repos, "a1/app", "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, github := range []*hq.RepoOrigin{empty, codeOnGitHub(repos, "app")} {
+		b := pooledBirth{main: birthMain{github: github}}
+		body, err := json.Marshal(b.birthOf(nil, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(body), `"githubStopped":true`) || !strings.Contains(string(body), `"onGitHub":true`) {
+			t.Errorf("saved birth lost the stopped connection: %s", body)
+		}
+	}
+	state := hq.NewMateState(hq.MateFacts{Repos: []hq.MateRepo{{Name: "app", Origin: origin}}})
+	if anyOnGitHub(state, map[string]string{"app": "head"}) {
+		t.Error("handover promises GitHub tests after acceptance")
+	}
+	refused := platform.NewPlatformError(platform.ErrPrerequisiteMissing, "refused", "")
+	refused.Cause = &ops.SetupRefusedError{Lacks: []string{"port"}}
+	fixed, github := fixedOnDraft(repos, "app", refused)
+	var repair *platform.PlatformError
+	if !fixed || !errors.As(repairOnDraft(refused, "app", "", hq.OpenedChange{}, github), &repair) {
+		t.Fatal("missing Draft repair")
+	}
+	if strings.Contains(repair.Suggestion, "pull request") || !strings.Contains(repair.Suggestion, "Merging waits") || !strings.Contains(repair.Suggestion, "git push origin") {
+		t.Errorf("repair promises delivery or loses the push: %s", repair.Suggestion)
 	}
 }

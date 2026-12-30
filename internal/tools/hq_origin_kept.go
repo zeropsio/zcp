@@ -77,22 +77,8 @@ func attachHQStateOrigins(services []workflow.ServiceSnapshot, stateDir string, 
 	}
 }
 
-// hqPairOrigin points a wired pair's checkout's origin at its repository in
-// HQ — the one writer of it once the pair is wired — however the record says
-// its code is kept: in HQ, followed, or on GitHub, which HQ mirrors both
-// ways and alone pushes to. A checkout an older zcp pointed at GitHub moves
-// here; the helper that zcp wrote into it for github.com stays
-// (hq.GitHubHelperConfig), where it brings a read token and nothing more. A
-// record that does not say leaves origin as it is. Never a second remote:
-// what zcp needs of GitHub it reaches by its address (divergedWords). A
-// move off GitHub is recorded on the pair for develop's start to tell the
-// agent once (recordHQOriginMoved, tellHQOriginMoved) — the Mate's start
-// usually makes it, and its lines reach only its log — and said here only
-// when it could not be recorded; any other move is said here, "" for none;
-// a repository's address that cannot be built is said, not skipped. A pair
-// keyed by its dev pool has no checkout to point — the pool's hostname
-// answers from a random container, possibly someone's lease — so nothing
-// moves: a lease's origin is the repository it checks out.
+// The Mate's start usually moves origin before develop starts. Save the move so the agent sees it once.
+// A pool hostname can reach someone else's lease. Each lease sets its own origin.
 func hqPairOrigin(ctx context.Context, sshDeployer ops.SSHDeployer, stateDir string, hqc hq.Client, m *workflow.ServiceMeta) string {
 	if m.DevIsPool() {
 		return ""
@@ -104,16 +90,12 @@ func hqPairOrigin(ctx context.Context, sshDeployer ops.SSHDeployer, stateDir str
 	if url == "" {
 		return ""
 	}
-	// Wiring again keeps the origin it replaces as a remote of its own
-	// (ops.BuildGitOriginSyncCommand); one naming where origin points, or the
-	// GitHub repository HQ mirrors, is a second remote of the same
-	// repository, and goes. The second is the wiring having moved origin off
-	// GitHub itself, and is said as that move.
+	// A rewire saves the previous origin as a separate remote. Report a move off GitHub there too.
 	var drop strings.Builder
 	fmt.Fprintf(&drop, `{ [ "$(git remote get-url %s 2>/dev/null)" != %s ] || git remote remove %s 2>/dev/null || true; } && `,
 		ops.KeptOriginRemote, ops.ShellQuote(url), ops.KeptOriginRemote)
-	mirrored := m.HQ.Origin.Mode == hq.OriginOnGitHub && m.HQ.Origin.URL != ""
-	if mirrored {
+	fromGitHub := m.HQ.Origin.Mode == hq.OriginOnGitHub && m.HQ.Origin.URL != ""
+	if fromGitHub {
 		fmt.Fprintf(&drop, `{ [ "$(git remote get-url %s 2>/dev/null)" != %s ] || { git remote remove %s 2>/dev/null; echo %s %s; }; } && `,
 			ops.KeptOriginRemote, ops.ShellQuote(m.HQ.Origin.URL), ops.KeptOriginRemote, originMovedMarker, ops.ShellQuote(m.HQ.Origin.URL))
 	}
@@ -127,33 +109,24 @@ func hqPairOrigin(ctx context.Context, sshDeployer ops.SSHDeployer, stateDir str
 		return fmt.Sprintf("its checkout's origin could not be pointed at its repository in HQ, %s (%v) — retrying on the next pass", url, err)
 	case !moved:
 		return ""
-	case mirrored && sameGitRepository(was, m.HQ.Origin.URL):
+	case fromGitHub && sameGitRepository(was, m.HQ.Origin.URL):
 		moved := workflow.HQOriginMoved{From: m.HQ.Origin.URL, To: url}
 		if recordHQOriginMoved(stateDir, m, moved) {
 			return ""
 		}
 		// Said now rather than never.
-		return originMovedWords(m.Hostname, moved)
+		return originMovedWords(moved)
 	}
 	return fmt.Sprintf("its checkout's origin is its repository in HQ again (%s)", url)
 }
 
-// originMovedWords is what the agent is told of a checkout of host whose
-// origin a pass moved off GitHub: where it points now, that HQ alone pushes
-// to GitHub, and what becomes of a branch this container pushed there
-// itself — continued under its name from GitHub's tip, as its change.
-func originMovedWords(host string, moved workflow.HQOriginMoved) string {
-	route := repoRoute{host: host}
-	return fmt.Sprintf("its checkout's origin is its repository in HQ now (%s), no longer GitHub: its code is still on GitHub at %s, which HQ mirrors both ways and alone pushes to. "+
-		"Take HQ's refs in first (%s), then push your branch to origin (%s) — HQ puts a change's branch on GitHub and opens its pull request. "+
-		"A branch you pushed to GitHub yourself is continued under its name: take GitHub's tip of it (%s), push it to origin (%s) and open its draft with open-change — HQ moves GitHub's branch onto each accepted version by fast-forward, and its pull request follows. "+
-		"`zcp git` refuses a push to GitHub, and GitHub's default branch moves only by a merge",
-		moved.To, moved.From, route.git("fetch origin"), route.git("push origin <branch>"), route.git("checkout <branch>", "fetch "+moved.From+" <branch>", "merge FETCH_HEAD"), route.git("push origin <branch>"))
+func originMovedWords(moved workflow.HQOriginMoved) string {
+	return fmt.Sprintf("its checkout's origin is its repository in HQ now (%s), no longer GitHub. Fetch origin before you push.", moved.To)
 }
 
 // recordHQOriginMoved records on the pair that a pass moved its checkout's
 // origin off GitHub, for develop's start to tell the agent
-// (tellHQOriginMoved): the record is the pair's own file, so it outlives the
+// (takeHQOriginMoved): the record is the pair's own file, so it outlives the
 // restart a zcp update is. false when it could not be written, or the pair
 // is gone from disk or wired to another repository meanwhile.
 func recordHQOriginMoved(stateDir string, m *workflow.ServiceMeta, moved workflow.HQOriginMoved) bool {
@@ -173,38 +146,23 @@ func recordHQOriginMoved(stateDir string, m *workflow.ServiceMeta, moved workflo
 	return true
 }
 
-// tellHQOriginMoved is, per wired pair whose checkout's origin a pass moved
-// off GitHub since the agent was last told, the line develop's start says of
-// it (originMovedWords) — once: the record is cleared in the hold it is read
-// in, so of two starts at once only one says it, and one that cannot clear
-// it says nothing and leaves it for the next. A pair no longer kept on
-// GitHub, or keyed by its dev pool since, has nothing to be told: its record
-// is cleared unsaid.
-func tellHQOriginMoved(stateDir string) []string {
-	metas, err := workflow.ListServiceMetas(stateDir)
+// Two develop starts can see the same move. Only the one that clears it reports it.
+func takeHQOriginMoved(stateDir string, m *workflow.ServiceMeta) *workflow.HQOriginMoved {
+	if m.HQ.OriginMoved == nil {
+		return nil
+	}
+	var moved *workflow.HQOriginMoved
+	err := workflow.UpsertServiceMeta(stateDir, m.Hostname, func(meta *workflow.ServiceMeta, existed bool) error {
+		if !existed || meta.HQ == nil || meta.HQ.AppID != m.HQ.AppID || meta.HQ.Repo != m.HQ.Repo || meta.HQ.OriginMoved == nil {
+			return workflow.ErrSkipWrite
+		}
+		moved, meta.HQ.OriginMoved = meta.HQ.OriginMoved, nil
+		return nil
+	})
 	if err != nil {
 		return nil
 	}
-	sort.Slice(metas, func(i, j int) bool { return metas[i].Hostname < metas[j].Hostname })
-	var lines []string
-	for _, m := range metas {
-		if !hqPairWired(m) || m.HQ.OriginMoved == nil {
-			continue
-		}
-		var moved *workflow.HQOriginMoved
-		err := workflow.UpsertServiceMeta(stateDir, m.Hostname, func(meta *workflow.ServiceMeta, existed bool) error {
-			if !existed || meta.HQ == nil || meta.HQ.OriginMoved == nil {
-				return workflow.ErrSkipWrite
-			}
-			moved, meta.HQ.OriginMoved = meta.HQ.OriginMoved, nil
-			return nil
-		})
-		if err != nil || moved == nil || m.DevIsPool() || m.HQ.Origin == nil || m.HQ.Origin.Mode != hq.OriginOnGitHub {
-			continue
-		}
-		lines = append(lines, m.Hostname+": "+originMovedWords(m.Hostname, *moved))
-	}
-	return lines
+	return moved
 }
 
 // originMovedFrom reads what hqPairOrigin's command said: whether origin
@@ -297,6 +255,7 @@ func attachHQCheckoutOrigin(ctx context.Context, services []workflow.ServiceSnap
 // before the address origin had (originMovedFrom).
 const originMovedMarker = "ZCP_ORIGIN_MOVED"
 
+// A checkout move records where origin pointed. Only the current remote can confirm a mirror.
 func hqKeptOnGitHub(stateDir string, state hq.MateRead, remotes func(app string) ([]hq.AppRepo, error)) []string {
 	metas, err := workflow.ListServiceMetas(stateDir)
 	if err != nil {
@@ -331,10 +290,23 @@ func hqKeptOnGitHub(stateDir string, state hq.MateRead, remotes func(app string)
 	}
 	var lines []string
 	for _, m := range metas {
-		if !hqPairWired(m) || m.DevIsPool() || m.HQ.Origin == nil || m.HQ.Origin.Mode != hq.OriginOnGitHub {
+		if !hqPairWired(m) {
+			continue
+		}
+		moved := takeHQOriginMoved(stateDir, m)
+		if m.DevIsPool() || m.HQ.Origin == nil || m.HQ.Origin.Mode != hq.OriginOnGitHub {
 			continue
 		}
 		remote, read := pairRemote(m.HQ.AppID, m.HQ.Repo)
+		route := repoRoute{host: m.Hostname}
+		if moved != nil {
+			line := m.Hostname + ": " + originMovedWords(*moved)
+			if remote.Mirrored() && sameGitRepository(moved.From, remote.URL) {
+				line += fmt.Sprintf(" A branch you pushed to GitHub yourself is continued under its name: take GitHub's tip of it (%s), push it to origin (%s) and open its draft with open-change.",
+					route.git("checkout <branch>", "fetch "+remote.URL+" <branch>", "merge FETCH_HEAD"), route.git("push origin <branch>"))
+			}
+			lines = append(lines, line)
+		}
 		repo, repoErr := state.Repo(m.HQ.Repo)
 		stopped := appErr == nil && app != nil && *app == m.HQ.AppID &&
 			repoErr == nil && repo != nil && repo.Origin.Stopped()
@@ -348,7 +320,7 @@ func hqKeptOnGitHub(stateDir string, state hq.MateRead, remotes func(app string)
 			status = "but the mirror status is unknown because the remote list was unavailable"
 		default:
 			lines = append(lines, fmt.Sprintf("%s: its code is on GitHub at %s, which HQ mirrors, and its checkout's origin is its repository in HQ: %s",
-				m.Hostname, m.HQ.Origin.URL, originOnGitHub(repoRoute{host: m.Hostname}, guide)))
+				m.Hostname, m.HQ.Origin.URL, originOnGitHub(route, guide)))
 			continue
 		}
 		lines = append(lines, fmt.Sprintf("%s: its code is on GitHub at %s, %s. Its checkout's origin stays its repository in HQ: push your branch to origin and open its change; never push to GitHub.",

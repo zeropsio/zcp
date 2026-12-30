@@ -18,7 +18,8 @@ type PooledBirth struct {
 	// where the parts ride on a Draft.
 	Stages []PooledStage `json:"stages,omitempty"`
 	// OnGitHub is whether the person keeps the repository's code on GitHub.
-	OnGitHub bool `json:"onGitHub,omitempty"`
+	OnGitHub      bool `json:"onGitHub,omitempty"`
+	GitHubStopped bool `json:"githubStopped,omitempty"`
 	// Draft is the number of the Draft the parts ride on; 0 for none.
 	Draft int `json:"draft,omitempty"`
 	// MainEmpty is whether that Draft was cut from a main holding no code.
@@ -52,9 +53,10 @@ const (
 // BirthDraft is the Draft a pooled pair was born on, kept with the pair so
 // the Draft's handover, in any later session, knows its first message.
 type BirthDraft struct {
-	Number    int  `json:"number"`
-	MainEmpty bool `json:"mainEmpty,omitempty"`
-	OnGitHub  bool `json:"onGitHub,omitempty"`
+	Number        int  `json:"number"`
+	MainEmpty     bool `json:"mainEmpty,omitempty"`
+	OnGitHub      bool `json:"onGitHub,omitempty"`
+	GitHubStopped bool `json:"githubStopped,omitempty"`
 	// Pageless is a Draft whose every part is internal-only: no address is
 	// promised for it.
 	Pageless bool `json:"pageless,omitempty"`
@@ -72,7 +74,7 @@ func (p *ServicePlan) birthDraft() *BirthDraft {
 	pageless := len(p.Targets) > 0 && !slices.ContainsFunc(p.Targets, func(t BootstrapTarget) bool {
 		return t.Runtime.PublicAccess != string(topology.PublicAccessNone)
 	})
-	return &BirthDraft{Number: p.Birth.Draft, MainEmpty: p.Birth.MainEmpty, OnGitHub: p.Birth.OnGitHub, Pageless: pageless, Closed: p.closedParts(), Trunk: p.Birth.Trunk}
+	return &BirthDraft{Number: p.Birth.Draft, MainEmpty: p.Birth.MainEmpty, OnGitHub: p.Birth.OnGitHub, GitHubStopped: p.Birth.GitHubStopped, Pageless: pageless, Closed: p.closedParts(), Trunk: p.Birth.Trunk}
 }
 
 // closedParts are the plan's parts it gives no public address.
@@ -125,10 +127,11 @@ func BornOnDraft(stateDir string, number int) *BirthDraft {
 }
 
 const (
-	defaultTrunk     = "main"
-	nothingToApprove = "The code is as it was, so there is nothing to approve."
-	emptyPlaceWords  = "The place for your app is ready, and there is nothing in it yet. Send me the code's address, or tell me what to build in it."
-	nextIsADraft     = "When you want something in the code changed, I prepare it as a Draft and you look at it first."
+	GitHubStoppedWords = "The GitHub connection has stopped. Merging waits until someone restores it in Mate."
+	defaultTrunk       = "main"
+	nothingToApprove   = "The code is as it was, so there is nothing to approve."
+	emptyPlaceWords    = "The place for your app is ready, and there is nothing in it yet. Send me the code's address, or tell me what to build in it."
+	nextIsADraft       = "When you want something in the code changed, I prepare it as a Draft and you look at it first."
 )
 
 // TrunkName is the repository's own name for its main branch.
@@ -146,6 +149,13 @@ func (p *ServicePlan) trunkName() string {
 // brought in on: where it runs, what main holds, what the Draft adds and
 // where it runs once it is on main.
 func (d BirthDraft) FirstWords() string {
+	if d.GitHubStopped {
+		first := fmt.Sprintf("Done, it runs in Draft #%d.", d.Number)
+		if d.Pageless {
+			first += " It has no page to open."
+		}
+		return first + " " + GitHubStoppedWords + closedWords(d.Closed)
+	}
 	trunk := d.TrunkName()
 	main := "Your code is on " + trunk + " as it was."
 	switch {
@@ -170,11 +180,7 @@ func (d BirthDraft) FirstWords() string {
 
 // servedWords are the message about code main runs as it is, each part at its
 // address; addresses maps a stage to it, and a stage without one has no page.
-func servedWords(served []PooledStage, addresses map[string]string, closed []string, onGitHub bool, trunk string) string {
-	where := "It is on " + trunk + " now."
-	if onGitHub {
-		where = "It is on " + trunk + " in your GitHub repository."
-	}
+func servedWords(served []PooledStage, addresses map[string]string, closed []string, birth *PooledBirth, trunk string) string {
 	var paged, pageless []string
 	for _, s := range served {
 		if addresses[s.Hostname] == "" {
@@ -196,6 +202,13 @@ func servedWords(served []PooledStage, addresses map[string]string, closed []str
 	case len(served) > 1:
 		runs = "Done, it runs: " + andList(append(paged, pageless...)) + "."
 	}
+	if birth.GitHubStopped {
+		return runs + closedWords(closed) + "\n\n" + GitHubStoppedWords
+	}
+	where := "It is on " + trunk + " now."
+	if birth.OnGitHub {
+		where = "It is on " + trunk + " in your GitHub repository."
+	}
 	var second []string
 	switch len(paged) {
 	case 0:
@@ -204,7 +217,7 @@ func servedWords(served []PooledStage, addresses map[string]string, closed []str
 	default:
 		second = append(second, "The addresses stay, and anyone you send them to can open them.")
 	}
-	if onGitHub {
+	if birth.OnGitHub {
 		second = append(second, "What you add to "+trunk+" on GitHub builds here by itself.")
 	}
 	second = append(second, nextIsADraft)
@@ -241,10 +254,13 @@ func personWordsRules(trunk string) string {
 // an agent that changed nothing itself takes the Draft for empty: the closing
 // says the settings are the change and names each step to the handover.
 func draftClosing(plan *ServicePlan) string {
-	const notForThem = "None of these addresses is for the person: their code comes to them in the Draft, and its handover (`zerops_workflow action=\"describe-change\" handover=true`) says what to tell them."
+	notForThem := "None of these addresses is for the person: their code comes to them in the Draft, and its handover (`zerops_workflow action=\"describe-change\" handover=true`) says what to tell them."
 	trunk := plan.trunkName()
 	stageBuild := " The stage of " + trunk + " runs each part by its stage setup in `zerops.yaml`: where that still builds Mate's \"Not built yet\" page, write the part's own build, files, port and start there and keep `cache: true` in its build, or " + trunk + " shows that page in place of their app."
 	born := plan.birthDraft()
+	if plan.Birth != nil && plan.Birth.GitHubStopped {
+		notForThem += " " + GitHubStoppedWords
+	}
 	if born == nil {
 		return notForThem
 	}
@@ -268,10 +284,13 @@ func PooledClosing(plan *ServicePlan, urls []RuntimeURL, unresolved []string) st
 		return draftClosing(plan)
 	}
 	var served, waiting []PooledStage
+	stopped := ""
 	placeholder := false
-	onGitHub, trunk := false, plan.trunkName()
+	trunk := plan.trunkName()
 	if plan.Birth != nil {
-		onGitHub = plan.Birth.OnGitHub
+		if plan.Birth.GitHubStopped {
+			stopped = " " + GitHubStoppedWords
+		}
 		for _, s := range plan.Birth.Stages {
 			switch s.Shows {
 			case StageShowsMain:
@@ -308,13 +327,13 @@ func PooledClosing(plan *ServicePlan, urls []RuntimeURL, unresolved []string) st
 	switch {
 	case len(served) == 0 && len(waiting) > 0:
 		return "The person's code is on " + trunk + " and does not run yet: " + andList(not) + ". Give them no address and never say it runs. Read the cause, tell them in one short message what it lacks, and that you are adding it in a Draft and will tell them when it runs, for example:\n\n" +
-			Quoted("The code is on "+trunk+", but it does not run yet: it needs a database. I am adding one in a Draft and will tell you when it runs.") +
+			Quoted("The code is on "+trunk+", but it does not run yet: it needs a database. I am adding one in a Draft and will tell you when it runs."+stopped) +
 			"\n\n" + personWordsRules(trunk) + " Then go on in this turn: the fix goes on a lease's branch, and its Draft's handover says what to tell them."
 	case len(served) == 0 && placeholder:
 		return "The code on " + trunk + " is only the setup Mate wrote: each stage shows a page saying its part is not built yet, and none of the person's code runs. Give them no address and never say it runs. When they asked for an app, go on in this turn: write it on a lease's branch, and its Draft's handover says what to tell them. In a plain Vite app write each route's page as an `import()`, in React `lazy(() => import(\"./pages/X\"))`, never a static import: a dev page that requests hundreds of files sometimes stays blank. When they asked only for a place for one, this is your whole message, with what they said comes next in its second sentence:\n\n" +
-			Quoted(emptyPlaceWords) + "\n\n" + personWordsRules(trunk) + " Then end your turn."
+			Quoted(emptyPlaceWords+stopped) + "\n\n" + personWordsRules(trunk) + " Then end your turn."
 	case len(served) == 0:
-		return "No stage is known to run the person's code: give them no address and never say it runs before you opened it and saw it. `zerops_discover` names each stage's state."
+		return "No stage is known to run the person's code: give them no address and never say it runs before you opened it and saw it. `zerops_discover` names each stage's state." + stopped
 	}
 
 	servedClosed := slices.DeleteFunc(plan.closedParts(), func(part string) bool {
@@ -329,7 +348,7 @@ func PooledClosing(plan *ServicePlan, urls []RuntimeURL, unresolved []string) st
 	} else {
 		sb.WriteString("This is")
 	}
-	sb.WriteString(" your whole message to the person:\n\n" + Quoted(servedWords(served, addresses, servedClosed, onGitHub, trunk)) + "\n\n" + personWordsRules(trunk))
+	sb.WriteString(" your whole message to the person:\n\n" + Quoted(servedWords(served, addresses, servedClosed, plan.Birth, trunk)) + "\n\n" + personWordsRules(trunk))
 	if len(waiting) > 0 {
 		fmt.Fprintf(&sb, " Between its two paragraphs say in one sentence what does not run yet and why, and that you are fixing it in a Draft: %s. Then fix it in this turn on a lease's branch.", andList(not))
 	}

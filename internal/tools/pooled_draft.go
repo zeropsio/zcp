@@ -358,8 +358,8 @@ func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, 
 	}
 	files, zeropsYAML, base, err := b.draftSetups(ctx, scratch, full, mainHead, draft.branch, parts, schemas)
 	if err != nil {
-		if fixed, onGitHub := fixedOnDraft(repos, repository, err); fixed {
-			return repairOnDraft(err, repository, b.repositoryURL(appID, repository), opened, onGitHub)
+		if fixed, github := fixedOnDraft(repos, repository, err); fixed {
+			return repairOnDraft(err, repository, b.repositoryURL(appID, repository), opened, github)
 		}
 		return b.undoOpen(ctx, repos, scratch, mainHead, opened, err)
 	}
@@ -547,41 +547,17 @@ func (b *pooledBirth) setupFilesOver(full, at string, held setupFiles, parts []p
 	return files, zeropsYAML, nil
 }
 
-// fixedOnDraft is whether err is a refusal of setups a person wrote that a
-// pool cannot run, in a repository whose state reads: there the fix is the
-// agent's, on the Draft that carries the parts, which the person accepts —
-// zcp still never rewrites what a person wrote, and nobody is sent to fix it
-// by hand, wherever the code is kept. Kept on GitHub (onGitHub), the Draft
-// reaches GitHub as its pull request like every change of the Mate, and its
-// merge is the person's fix there (owner, 2026-12-21: a person is never
-// left to edit GitHub by hand for what Mate can carry). A state that does
-// not read, and any other err, answer false and the refusal stands as zcp
-// wrote it.
-func fixedOnDraft(repos partRepositories, repository string, err error) (fixed, onGitHub bool) {
+// Only a setup refusal with readable repository state belongs on the parts' Draft.
+func fixedOnDraft(repos partRepositories, repository string, err error) (bool, *hq.RepoOrigin) {
 	var refused *ops.SetupRefusedError
 	if !errors.As(err, &refused) {
-		return false, false
+		return false, nil
 	}
-	rows, readErr := repos.ReadMate(hq.MatePartRepos).Repos()
-	if readErr != nil {
-		return false, false
-	}
-	for _, r := range rows {
-		if r.Name == repository && r.Origin != nil && r.Origin.Mode == hq.OriginOnGitHub {
-			return true, true
-		}
-	}
-	return true, false
+	repo, readErr := repos.ReadMate(hq.MatePartRepos).Repo(repository)
+	return readErr == nil, githubOrigin(repo)
 }
 
-// repairOnDraft is the refusal err of setups a person wrote, wherever the
-// repository's code is kept (onGitHub: on GitHub, where the Draft reaches
-// GitHub as its pull request once accepted), once the Draft that carries the
-// parts is open on its branch: the Draft stays open, holding nothing of
-// zcp's, and the agent fixes exactly what the refusal names on that branch
-// (repoURL the repository's address in HQ, "" unknown), then sends the same
-// plan again, which adds the parts on the same Draft.
-func repairOnDraft(err error, repository, repoURL string, opened hq.OpenedChange, onGitHub bool) error {
+func repairOnDraft(err error, repository, repoURL string, opened hq.OpenedChange, github *hq.RepoOrigin) error {
 	var said *platform.PlatformError
 	if !errors.As(err, &said) {
 		return err
@@ -598,12 +574,17 @@ func repairOnDraft(err error, repository, repoURL string, opened hq.OpenedChange
 		kept.Message += fmt.Sprintf(" The parts ride on change #%d, on the branch %q, which zcp wrote nothing on.", opened.Change.Number, branch)
 	}
 	where := "The code of %s is kept in Mate, so the fix is yours, on change #%d, which the person accepts"
-	if onGitHub {
+	tell := "Tell the person in one sentence what the change fixes and that it waits for them to accept it."
+	switch {
+	case github.Stopped():
+		where = "Fix %s on change #%d"
+		tell = "Tell the person what the Draft fixes. " + workflow.GitHubStoppedWords
+	case github != nil:
 		where = "The code of %s is kept on GitHub, and the fix is still yours, on change #%d, which the person accepts and which reaches GitHub as its pull request once accepted"
 	}
 	kept.Suggestion = fmt.Sprintf("Nothing was written or imported. "+where+" — never ask them to fix it on GitHub by hand or to push it anywhere: "+
 		"in your own shell, where git asks `zcp hq git-credential`, %s, fix exactly what this names and nothing else (a port the pool lacks goes under that setup's run.ports as `- port: <n>` with `httpSupport: true`), commit, and `git push origin %s` (never main, never force). "+
-		"Then send the same plan again: zcp adds the parts on the same change. Tell the person in one sentence what the change fixes and that it waits for them to accept it.",
+		"Then send the same plan again: zcp adds the parts on the same change. "+tell,
 		repository, opened.Change.Number, clone, branch)
 	return &kept
 }

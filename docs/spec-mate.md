@@ -4789,8 +4789,9 @@ crosses the conversation.
   `topology.SameRepoURL` (canonical form, any case). While HQ cannot reach that origin on GitHub
   (`repos[].origin.main` is `stopped`), the answer is never `connected`: for `repo` itself it is
   `requested`, so the card that reconnects GitHub stays, and says why and that a person reconnects
-  it; for another repository it is `asked`, naming that one
-  (`TestOriginRequest_ORStopped_TheAskStaysUntilAPersonReconnects`). Otherwise
+  it. A stopped address can belong to a different repository now. It cannot select the old
+  repository for a plan or release, or prove which history runs. Only an open ask for that
+  address gives another repository the answer `asked`. Otherwise
   `requested` (`origin`: `url`, `repo`, `why`), telling the agent to say only why, in one sentence,
   and end its turn. Both answers say how the code comes in, through `zcp git <alias>` in a lease
   of the repository's dev pool or `zcp git <host>` in the dev service (§6.8), including a
@@ -4908,8 +4909,8 @@ crosses the conversation.
   however the person keeps the code; the container asks HQ for GitHub tokens that read, never for
   one that can write; and HQ's mirror is the only thing that pushes to GitHub — `main` to its
   default branch while the two follow each other, each open change's branch, each described
-  change's pull request and its squash-merge. `origin.mode` `github` still means what it meant to
-  HQ: the repository is connected through the organisation's GitHub app and HQ mirrors it.
+  change's pull request and its squash-merge. `origin.mode` `github` identifies where the person keeps the code.
+  While the connection is stopped, merging waits for someone to restore it in Mate.
   - **zcp asks `read` alone.** `GET /api/mate/git-credential?host=github.com&path=…&access=read`
     is the one form zcp sends (`hq.Client.GitHubCredential`), from a relayed `zcp git` call and
     from `zcp hq git-credential` alike (§6.8, *The helper* below). HQ refuses a Mate `write` and
@@ -4954,12 +4955,11 @@ crosses the conversation.
   it — the Mate's start, develop's start, or a rewire whose `git-push-setup` replaced a GitHub
   origin — records the move on the pair (`HQRepoRef.originMoved {from, to}`, in the pair's own
   record file, so it outlives the restart) and says nothing itself, and the next develop start
-  says it and clears it in one hold of the record (`tellHQOriginMoved`): once, whichever pass
+  says it and clears it in one hold of the record (`takeHQOriginMoved`): once, whichever pass
   moved it, by one of two starts running at once; a move that cannot be recorded is said by the
   pass rather than never, and a pair no longer kept on GitHub, or keyed by its dev pool since,
-  is cleared unsaid. The line: its code is still on GitHub, which HQ mirrors both ways and alone
-  pushes to; fetch `origin`, then push the branch to `origin`; a branch pushed to GitHub from the
-  container is continued under its name from GitHub's tip (*The move*, above); `zcp git` refuses a push to GitHub. The hq-git
+  is cleared unsaid. The checkout fetches from and pushes to `origin`. Only a current mirror
+  at the same address lets the agent continue a branch from GitHub’s tip (*The move*, above). The hq-git
   playbook, which AGENTS.md's git host paragraph points at, says the same of such a branch, and develop's start tells
   per repository kept on GitHub how it is worked on every time (below). The
   `credential.https://github.com.helper` lines that zcp wrote into such a checkout
@@ -4985,7 +4985,8 @@ crosses the conversation.
   Status names every remote without the credentials a URL may carry (`***@`).
   Develop's start, which runs the pass, tells per repository kept on GitHub that HQ mirrors it, that
   its checkout's origin is its repository in HQ, and how the work goes; for one whose remote, read
-  then, is no mirror (`hq.RepoRemote.Mirrored`), it says instead why and who brings it back. The hq-git playbook,
+  then, is no mirror (`hq.RepoRemote.Mirrored`), it says instead why and who brings it back.
+  If the remotes do not read, the mirror status is unknown. The hq-git playbook,
   which AGENTS.md's git host paragraph points at for a repository kept on GitHub or a pending
   origin move, says the same for `origin.mode=github`, and that `checkoutOrigin` names a move still
   pending. zcp

@@ -96,7 +96,7 @@ type changeDescriptionResult struct {
 	pressed handoverPress
 	// scope is the handover's scope as the Mate said it (hq.ScopeRepair, hq.ScopeAdded), "" for none.
 	scope string
-	// testedAfterAccept is whether a handed-over repository is kept on GitHub:
+	// testedAfterAccept is whether a handed-over repository has a working GitHub connection:
 	// HQ opens the pull request that runs the repository's tests on Accept.
 	testedAfterAccept bool
 	// domains is what the ready answer says of the person's own domains
@@ -640,11 +640,10 @@ func handoverBuild(repo, head string, build *hq.PreviewBuild, heard *hq.MateChan
 	return build, false
 }
 
-// anyOnGitHub is whether state names a GitHub origin for one of the
-// repositories in heads.
 func anyOnGitHub(state hq.MateState, heads map[string]string) bool {
 	for name := range heads {
-		if repo, err := state.Repo(name); err == nil && repo != nil && repo.Origin != nil && repo.Origin.Mode == hq.OriginOnGitHub {
+		repo, _ := state.Repo(name)
+		if origin := githubOrigin(repo); origin != nil && !origin.Stopped() {
 			return true
 		}
 	}
@@ -940,7 +939,16 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting) {
 		heard = descriptionOutcome(hqc, ref)
 	}
-	result.handover(target.Repo, workcopy.head, step, current, heard, workflow.BornOnDraft(stateDir, number), func() []topology.DevServerState {
+	born := workflow.BornOnDraft(stateDir, number)
+	if born != nil {
+		repo, _ := state.Repo(target.Repo)
+		origin := githubOrigin(repo)
+		born.OnGitHub = origin != nil
+		if repo != nil {
+			born.GitHubStopped = origin.Stopped()
+		}
+	}
+	result.handover(target.Repo, workcopy.head, step, current, heard, born, func() []topology.DevServerState {
 		servers := readDraftServers(ctx, deps, copies)
 		result.domains = copyDomainWords(ctx, deps, copies, servers)
 		return servers
