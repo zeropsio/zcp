@@ -64,7 +64,7 @@ func TestLeaseReleaseGroupConfirmed_ReacquiredAliasIsKept(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/lease_group.go | if why := replacedLeaseLost(ctx, d, m.rec); why != "" { → if why := replacedLeaseLost(ctx, d, m.rec); false {
+// witness: internal/ops/lease_group.go | why != "" && !leaseRecordReplaced(d.StateDir, m.rec) { → false && why != "" {
 func TestLeaseReleaseGroup_LPGuardReturned_OnlyConfirmedLossLetsTheRestGo(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

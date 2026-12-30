@@ -2045,7 +2045,7 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 		if !changed(m) {
 			continue
 		}
-		if why := replacedLeaseLost(ctx, d, m.rec); why != "" {
+		if why := replacedLeaseLost(ctx, d, m.rec); why != "" && !leaseRecordReplaced(d.StateDir, m.rec) {
 			*m = releaseMember{rec: m.rec, lost: why}
 			continue
 		}
