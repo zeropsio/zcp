@@ -49,13 +49,18 @@ func (*draftPageRunner) Acquire(context.Context, ops.BrowserAsk) (ops.BrowserTur
 	return ops.BrowserTurn{Release: func(bool) ops.BrowserEnd { return ops.BrowserEnd{} }}, nil
 }
 
-func (r *draftPageRunner) Run(_ context.Context, stdin string, _ time.Duration, _ []bool) (string, string, bool, error) {
+func (r *draftPageRunner) Run(_ context.Context, stdin string, _ time.Duration, caller []bool) (string, string, bool, error) {
 	var batch [][]string
 	if err := json.Unmarshal([]byte(stdin), &batch); err != nil {
 		return "", "", false, fmt.Errorf("draftPageRunner: parse stdin: %w", err)
 	}
 	out := make([]map[string]any, 0, len(batch))
-	for _, cmd := range batch {
+	timedOut := false
+	for i, cmd := range batch {
+		if timedOut && caller[i] {
+			out = append(out, map[string]any{"command": cmd, "success": false, "error": "not run: an earlier caller step failed"})
+			continue
+		}
 		result := map[string]any{}
 		if r.serverError != 0 && strings.HasPrefix(strings.Join(cmd, " "), "wait --text ") {
 			out = append(out, map[string]any{"command": cmd, "success": false, "errorKind": ops.ErrorKindServerError,
@@ -63,6 +68,7 @@ func (r *draftPageRunner) Run(_ context.Context, stdin string, _ time.Duration, 
 			continue
 		}
 		if r.absent != "" && strings.Join(cmd, " ") == "wait --text "+r.absent+" --timeout 20000" {
+			timedOut = true
 			out = append(out, map[string]any{"command": cmd, "success": false, "error": "Timeout 20000ms exceeded"})
 			continue
 		}
@@ -615,7 +621,7 @@ func TestDescribe_HCShootStart_AStartingDevServerIsWaitedForThenPictured(t *test
 // witness: internal/ops/browser_shoot.go | 		if why := unansweredStep(step); why != "" { → 		if why := unansweredStep(step); why != "" && false {
 // witness: internal/ops/browser_shoot.go | 		awaited += "; the app's own content unchecked" → 		awaited += ""
 // witness: internal/ops/browser_shoot.go | 			return nil, fmt.Errorf("it did not show %q within %s", waitFor, browserShotWaitForTimeout) → 			continue
-// witness: internal/ops/browser_shoot.go | 	commands = append(commands, browserShotImagesWait, browserShotStatusProbe) → 	commands = append([][]string{browserShotStatusProbe}, append(commands, browserShotImagesWait)...)
+// witness: internal/ops/browser_shoot.go | 	commands = append(commands, browserShotImagesWait) → 	commands = append(commands, browserShotStatusProbe)
 func TestDescribe_HCShootAwaited_TheAnswerSaysWhatThePictureWaitedFor(t *testing.T) {
 	// non-parallel: overrides the ops browser runner.
 	for _, tc := range []struct {
@@ -635,6 +641,27 @@ func TestDescribe_HCShootAwaited_TheAnswerSaysWhatThePictureWaitedFor(t *testing
 			body, isErr, _ := shootWith(t, ssh, DraftShot{Path: "/guestbook", Caption: "The guestbook", WaitFor: tc.waitFor}, tc.absent, tc.page)
 			if isErr != tc.refused || !strings.Contains(body, tc.want) {
 				t.Fatalf("describe = %s (refused %t), want it to say %q", body, isErr, tc.want)
+			}
+		})
+	}
+}
+
+// witness: internal/ops/browser_shoot.go | 			if why := shotDocumentFailure(result); why != "" { → 			if why := shotDocumentFailure(result); why != "" && false {
+// witness: internal/ops/browser.go | 			caller = append(caller, false) → 			caller = append(caller, true)
+func TestDescribe_HCShootStatus_MissingTextReportsThePageErrorFirst(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		want   string
+	}{
+		{404, "the page answered HTTP 404"},
+		{200, `did not show \"Two lines\" within 20s`},
+	} {
+		t.Run(http.StatusText(tc.status), func(t *testing.T) {
+			ssh := &startingSSH{capabilities: `["wait"]`, started: true, waited: 1}
+			shot := DraftShot{Path: "/guestbook", Caption: "The guestbook", WaitFor: "Two lines"}
+			body, isErr, _ := shootWith(t, ssh, shot, shot.WaitFor, func(r *draftPageRunner) { r.status = tc.status })
+			if !isErr || !strings.Contains(body, tc.want) {
+				t.Fatalf("describe = %s (refused %t), want a refusal saying %q", body, isErr, tc.want)
 			}
 		})
 	}

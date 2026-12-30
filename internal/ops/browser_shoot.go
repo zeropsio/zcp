@@ -65,13 +65,13 @@ func ShootPage(ctx context.Context, url, waitFor string) (*PageShot, error) {
 		named = []string{"wait", "--text", waitFor, "--timeout", strconv.Itoa(int(browserShotWaitForTimeout / time.Millisecond))}
 		commands = append(commands, named)
 	}
-	commands = append(commands, browserShotImagesWait, browserShotStatusProbe)
-	result, err := BrowserBatch(ctx, BrowserBatchInput{
+	commands = append(commands, browserShotImagesWait)
+	result, err := browserBatch(ctx, BrowserBatchInput{
 		URL:            url,
 		Commands:       commands,
 		TimeoutSeconds: browserShotTimeoutSeconds,
 		Screenshot:     true,
-	})
+	}, browserShotStatusProbe)
 	if err != nil {
 		var pe *platform.PlatformError
 		if errors.As(err, &pe) {
@@ -88,6 +88,9 @@ func ShootPage(ctx context.Context, url, waitFor string) (*PageShot, error) {
 		case named != nil && slices.Equal(step.Command, named) && step.ErrorKind == ErrorKindPageNotLoaded && step.Error != nil:
 			return nil, errors.New(joinBrowserNote(*step.Error, step.Note))
 		case named != nil && slices.Equal(step.Command, named) && !step.Success:
+			if why := shotDocumentFailure(result); why != "" {
+				return nil, errors.New(why)
+			}
 			return nil, fmt.Errorf("it did not show %q within %s", waitFor, browserShotWaitForTimeout)
 		case slices.Equal(step.Command, browserShotImagesWait):
 			imagesSeen = step.Success && string(step.Result) == `"true"` // evalValuesAsText: the value as JSON text
@@ -130,6 +133,19 @@ func shotFailure(result *BrowserBatchResult) string {
 			return "the browser could not read its answer: " + *step.Error
 		}
 	}
+	if why := shotDocumentFailure(result); why != "" {
+		return why
+	}
+	if result.Screenshot == nil || len(result.Screenshot.PNG) == 0 {
+		if result.Message != "" {
+			return "no screenshot was taken: " + result.Message
+		}
+		return "no screenshot was taken"
+	}
+	return ""
+}
+
+func shotDocumentFailure(result *BrowserBatchResult) string {
 	for _, step := range result.Steps {
 		if !step.Success || !isCommand(step.Command, browserCmdEval) {
 			continue
@@ -146,12 +162,6 @@ func shotFailure(result *BrowserBatchResult) string {
 		case status >= 400:
 			return fmt.Sprintf("the page answered HTTP %d", status)
 		}
-	}
-	if result.Screenshot == nil || len(result.Screenshot.PNG) == 0 {
-		if result.Message != "" {
-			return "no screenshot was taken: " + result.Message
-		}
-		return "no screenshot was taken"
 	}
 	return ""
 }

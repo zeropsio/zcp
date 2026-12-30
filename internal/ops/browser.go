@@ -588,6 +588,10 @@ func prepareScreenshotTempFile(want bool) (path string, cleanup func(), err erro
 // BrowserBatch walks one page on the container's warm browser. See package
 // doc for the lifecycle contract.
 func BrowserBatch(ctx context.Context, input BrowserBatchInput) (*BrowserBatchResult, error) {
+	return browserBatch(ctx, input)
+}
+
+func browserBatch(ctx context.Context, input BrowserBatchInput, beforeScreenshot ...[]string) (*BrowserBatchResult, error) {
 	if strings.TrimSpace(input.URL) == "" {
 		return nil, platform.NewPlatformError(
 			platform.ErrInvalidParameter,
@@ -612,7 +616,7 @@ func BrowserBatch(ctx context.Context, input BrowserBatchInput) (*BrowserBatchRe
 	}
 	defer cleanupScreenshot()
 
-	written, caller, refused := buildCanonicalBatch(input.URL, input.Commands, screenshotPath, input.FullPage)
+	written, caller, refused := buildCanonicalBatch(input.URL, input.Commands, screenshotPath, input.FullPage, beforeScreenshot...)
 	if input.Page != "" {
 		written, caller = withoutOpening(written, caller)
 	}
@@ -1157,7 +1161,7 @@ func scanStepsForCDPWedge(steps []BrowserStepResult) (string, bool) {
 // earlier call set. The steps come back in the order they ran, the caller's
 // commands in the order sent. A caller's wait asking more than
 // browserWaitCapMs runs, and comes back, with that.
-func buildCanonicalBatch(url string, commands [][]string, screenshotPath string, fullPage bool) (batch [][]string, caller []bool, refused []BrowserStepResult) {
+func buildCanonicalBatch(url string, commands [][]string, screenshotPath string, fullPage bool, beforeScreenshot ...[]string) (batch [][]string, caller []bool, refused []BrowserStepResult) {
 	inner := make([][]string, 0, len(commands))
 	for _, cmd := range commands {
 		if len(cmd) == 0 {
@@ -1184,6 +1188,10 @@ func buildCanonicalBatch(url string, commands [][]string, screenshotPath string,
 		caller = append(caller, true)
 	}
 	if screenshotPath != "" {
+		for _, probe := range beforeScreenshot {
+			batch = append(batch, probe)
+			caller = append(caller, false)
+		}
 		shot := []string{browserCmdScreenshot}
 		if fullPage {
 			shot = append(shot, browserFlagFull)
