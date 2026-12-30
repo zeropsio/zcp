@@ -315,11 +315,11 @@ func TestDraftValues_DVUnplaced_AnAddressSetBeforeItsServiceWaitsForIt(t *testin
 }
 
 // A Mate that does not run the mail catcher composes from what main says of it:
-// the variable stays on the AI Agent tier alone, and main's lines stay.
+// the variable stays on the AI Agent tier alone, and main's internal addresses stay.
 //
-// witness: internal/tools/hq_recipe.go | inputs.OtherMates = slices.Clone(listed) → _ = path
+// witness: internal/tools/hq_recipe.go | inputs.MainTiers[path] = listed → inputs.MainTiers[path] = nil
 // witness: internal/tools/hq_recipe.go | return slices.Contains(inputs.ProjectHostnames, host) → return false
-// witness: internal/ops/bundle/group_mend.go | slices.Concat(runs, t.elsewhere) → runs
+// witness: internal/ops/bundle/group_mend.go | tier.mending = true → tier.mending = false
 func TestDraftValues_DVElsewhere_AMateWithoutTheServiceBringsItsAddressToNoStage(t *testing.T) {
 	t.Parallel()
 	lab := newRecipeLab(t)

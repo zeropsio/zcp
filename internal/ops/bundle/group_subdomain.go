@@ -71,7 +71,8 @@ type mateAddress struct {
 	// start and end bound the address in the value, `https://` included.
 	start, end int
 	// host is the service's hostname, lowercase.
-	host string
+	host  string
+	label string
 	// port is the port the address names, 80 when it names none.
 	port int
 	// address is the host as written: `appstage-9108-3000.prg1.zerops.app`.
@@ -93,6 +94,10 @@ func mateAddresses(value, label string, hosts map[string]bool) []mateAddress {
 	if label == "" {
 		return nil
 	}
+	return serviceAddresses(value, func(host, project string) bool { return hosts[host] && project == label })
+}
+
+func serviceAddresses(value string, matches func(host, project string) bool) []mateAddress {
 	var out []mateAddress
 	for _, at := range zeropsSubdomainAddress.FindAllStringIndex(value, -1) {
 		start, end := at[0], at[1]
@@ -102,7 +107,10 @@ func mateAddresses(value, label string, hosts map[string]bool) []mateAddress {
 		address := value[start:end]
 		first, _, _ := strings.Cut(strings.ToLower(address), ".")
 		parts := strings.Split(first, "-")
-		if len(parts) < 2 || len(parts) > 3 || !hosts[parts[0]] || parts[1] != label {
+		if len(parts) < 2 || len(parts) > 3 || parts[1] == "" {
+			continue
+		}
+		if strings.Contains(parts[1], "$") && !strings.EqualFold(parts[1], subdomainHostReference) || !matches(parts[0], parts[1]) {
 			continue
 		}
 		port := 80
@@ -112,7 +120,7 @@ func mateAddresses(value, label string, hosts map[string]bool) []mateAddress {
 			}
 			port, _ = strconv.Atoi(parts[2])
 		}
-		found := mateAddress{start: start, end: end, host: parts[0], port: port, address: address}
+		found := mateAddress{start: start, end: end, host: parts[0], label: parts[1], port: port, address: address}
 		if strings.HasSuffix(strings.ToLower(value[:start]), "https://") {
 			found.start -= len("https://")
 			found.https = end == len(value) || value[end] != ':'
@@ -169,10 +177,7 @@ func (m mateAddressReader) in(value string) []mateAddress {
 	return mateAddresses(value, m.label, m.hosts)
 }
 
-// public is value as the secret rule judges it: the label of each address of
-// the Mate's own project read as the number it may well be.
-func (m mateAddressReader) public(value string) string {
-	found := m.in(value)
+func publicLabels(value string, found []mateAddress) string {
 	if len(found) == 0 {
 		return value
 	}
@@ -183,7 +188,7 @@ func (m mateAddressReader) public(value string) string {
 		labelAt := a.end - len(a.address) + len(a.host) + len("-")
 		b.WriteString(value[at:labelAt])
 		b.WriteString("0")
-		at = labelAt + len(m.label)
+		at = labelAt + len(a.label)
 	}
 	b.WriteString(value[at:])
 	return b.String()
@@ -191,11 +196,11 @@ func (m mateAddressReader) public(value string) string {
 
 // tierSecret is recipeSecret of a variable a tier carries: an address of the
 // Mate's own project written out is public, so its label never makes the
-// value look secret (mateAddressReader.public) — but a value the platform
+// value look secret (publicLabels) — but a value the platform
 // flags sensitive or reads back masked is judged as it is.
 func tierSecret(env ProjectEnvVar, mate mateAddressReader) (secret, setAgain bool) {
 	if !env.hidden() {
-		env.Value = mate.public(env.Value)
+		env.Value = publicLabels(env.Value, mate.in(env.Value))
 	}
 	return recipeSecret(env)
 }
@@ -222,6 +227,9 @@ type vaultWriter struct {
 }
 
 func (w vaultWriter) secret(env ProjectEnvVar) (secret, setAgain bool) {
+	if !env.hidden() && len(w.tier.elsewhere) > 0 {
+		env.Value = publicLabels(env.Value, serviceAddresses(env.Value, w.tier.otherDevLink))
+	}
 	return tierSecret(env, w.tier.mate)
 }
 
@@ -290,6 +298,7 @@ type tierAddresses struct {
 	absent   map[string]bool
 	// elsewhere are those of absent that only other Mates run.
 	elsewhere []string
+	mending   bool
 	// linked are the variables left out for naming one of absent by its
 	// public address alone (leftPublic).
 	linked []unsetValue

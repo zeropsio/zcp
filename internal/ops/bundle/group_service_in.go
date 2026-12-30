@@ -77,14 +77,25 @@ func (plan groupPlan) partOf(host string) (part groupPart, found bool) {
 	return groupPart{}, false
 }
 
-// runElsewhere are the services of OtherMates this project does not run, none
-// while its own are unknown.
+// A tool without a public build can appear only in a link, since no tier lists it.
 func (in GroupRecipeInputs) runElsewhere() []string {
-	own, _ := in.projectValues()
+	own, envs := in.projectValues()
 	if len(own) == 0 {
 		return nil
 	}
-	others := slices.DeleteFunc(slices.Clone(in.OtherMates), func(host string) bool { return slices.Contains(own, host) })
+	for _, u := range in.Utilities {
+		own = append(own, u.Hostname)
+	}
+	others := slices.Clone(in.OtherMates)
+	for _, env := range envs {
+		if env.hidden() {
+			continue
+		}
+		for _, a := range serviceAddresses(env.Value, func(host, _ string) bool { return devOnlyName(host) }) {
+			others = append(others, a.host)
+		}
+	}
+	others = slices.DeleteFunc(others, func(host string) bool { return slices.Contains(own, host) })
 	slices.Sort(others)
 	return slices.Compact(others)
 }

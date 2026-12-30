@@ -3,7 +3,6 @@ package bundle
 import (
 	"cmp"
 	"fmt"
-	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -39,11 +38,18 @@ func (t *tierAddresses) leavesOut(host string, mateOnly bool) {
 	t.absent[host] = mateOnly
 }
 
+func (t *tierAddresses) otherDevLink(host, _ string) bool {
+	return t.absent[host] && !t.carried[host] && slices.Contains(t.elsewhere, host)
+}
+
 // absentIn is the first service value names that the tier leaves out, "" for
 // none; public reports that value is a link to what only this Mate runs: its
 // public address, a path after it at most.
 func (t *tierAddresses) absentIn(value string) (host string, public bool) {
-	out := func(host string) bool { _, absent := t.absent[host]; return absent && !t.carried[host] }
+	out := func(host string) bool {
+		_, absent := t.absent[host]
+		return absent && !t.carried[host] && !(t.mending && slices.Contains(t.elsewhere, host))
+	}
 	value = strings.TrimSpace(value)
 	if len(t.absent) == 0 {
 		return "", false
@@ -53,13 +59,15 @@ func (t *tierAddresses) absentIn(value string) (host string, public bool) {
 		return inside[at], false
 	}
 	// An address written for any project reads as one of the Mate's own.
-	label, hosts := cmp.Or(t.mate.label, "label"), hostSet(slices.Collect(maps.Keys(t.absent)))
+	label := cmp.Or(t.mate.label, "label")
 	value = strings.ReplaceAll(value, subdomainHostReference, label)
-	for _, a := range mateAddresses(value, label, hosts) {
-		if out(a.host) {
-			path := value[a.end:]
-			return a.host, t.absent[a.host] && a.start == 0 && (path == "" || path[0] == '/' && !strings.ContainsAny(path, " ,;"))
-		}
+	matches := func(host, project string) bool {
+		return t.otherDevLink(host, project) || project == label && out(host)
+	}
+	if found := serviceAddresses(value, matches); len(found) > 0 {
+		a := found[0]
+		path := value[a.end:]
+		return a.host, t.absent[a.host] && a.start == 0 && (path == "" || path[0] == '/' && !strings.ContainsAny(path, " ,;"))
 	}
 	return "", false
 }

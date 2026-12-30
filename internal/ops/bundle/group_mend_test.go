@@ -46,6 +46,53 @@ func TestTierMends_GSMend_AValueMainHoldsIsLeftAsTheComposerWouldLeaveIt(t *test
 	}
 }
 
+// witness: internal/ops/bundle/group_absent.go | t.otherDevLink(host, project) || project == label && out(host) → project == label && out(host)
+// witness: internal/ops/bundle/group_service_in.go | others = append(others, a.host) → _ = a
+func TestTierMends_GSOtherLink_OnlyTiersThatRunTheToolKeepItsLink(t *testing.T) {
+	t.Parallel()
+	const page = "https://mailpit-a012-8025.prg1.zerops.app/inbox"
+	const portable = "https://mailpit-${zeropsSubdomainHost}-8025.prg1.zerops.app"
+	const shop = "https://shop.example"
+	const smtp = "smtp://mailpit:1025"
+	const external = "https://mailpit-a012-8025.prg1.zerops.app.example.com"
+	for _, tt := range []struct {
+		name, value, want string
+		listed, runs      []string
+		public            bool
+	}{
+		{"no public build", portable, "", nil, nil, true},
+		{"portable link on main", portable, "", []string{"mailpit"}, nil, true},
+		{"other label", page, "", []string{"mailpit"}, nil, true},
+		{"one of several", page + "," + shop, shop, nil, nil, false},
+		{"draft adds the service", page, page, nil, []string{"mailpit"}, false},
+		{"private address", smtp, smtp, []string{"mailpit"}, nil, false},
+		{"another domain", external, external, []string{"mailpit"}, nil, false},
+	} {
+		in := GroupRecipeInputs{
+			ProjectHostnames: []string{"api"}, ProjectEnvs: []ProjectEnvVar{{Key: "INBOX_URL", Value: tt.value}},
+			OtherMates: tt.listed, MainTiers: map[string][]string{groupTiers[0].importPath(): tt.listed},
+		}
+		plan := groupPlan{inputs: in, promoter: newPairPromoter(nil), otherMates: in.runElsewhere(), mate: mateAddressReader{label: "b023"}}
+		for _, policy := range groupTiers {
+			tier := plan.addressWriter(policy, nil)
+			want, public := tt.want, tt.public
+			if policy.pairs && len(tt.listed) > 0 {
+				want, public = tt.value, false
+			}
+			rest, _, link := tier.withoutRunning(tt.value, tt.runs)
+			if rest != want || link != public {
+				t.Errorf("%s on %s kept %q (public %v), want %q (public %v)", tt.name, policy.title, rest, link, want, public)
+			}
+			if want != tt.value {
+				fields := groupVaultFields(in.ProjectEnvs, tier.writer("", ""))
+				if len(fields) != 1 || fields[0].value != (vaultValue{value: want}) {
+					t.Errorf("%s on %s wrote %+v, want %q", tt.name, policy.title, fields, want)
+				}
+			}
+		}
+	}
+}
+
 // witness: internal/ops/bundle/group_mend.go | host == "" || public { → host == "" {
 // witness: internal/ops/bundle/group_mend.go | sensitive: !public && → sensitive: true ||
 func TestTierMends_GSMendLink_ALinkToTheMatesOwnPageIsLeftEmpty(t *testing.T) {

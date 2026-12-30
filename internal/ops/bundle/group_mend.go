@@ -106,13 +106,11 @@ func (m TierMend) Made(body string) bool {
 		TierHoldsValue(body, m.Host, m.Key) == TierHoldsValue(m.from, m.Host, m.Key)
 }
 
-// withoutRunning is without for a value of a tier that runs the services runs
-// beside those of the composition. A service only other Mates run is theirs to
-// correct.
 func (t *tierAddresses) withoutRunning(value string, runs []string) (rest, names string, public bool) {
 	tier := *t
 	tier.absent = maps.Clone(t.absent)
-	for _, host := range slices.Concat(runs, t.elsewhere) {
+	tier.mending = true
+	for _, host := range runs {
 		delete(tier.absent, host)
 	}
 	return vaultWriter{tier: &tier}.without(value)
