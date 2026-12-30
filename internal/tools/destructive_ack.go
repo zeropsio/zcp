@@ -321,7 +321,7 @@ func poolShrinkSuggestion(expected DiagnosedDestruction) string {
 		text += expected.Then + ". "
 	}
 	if len(expected.Loss.UnsavedWork) > 0 {
-		text += "Tell the person what would be lost. "
+		text += "Tell the person what this deletes. "
 	}
 	return text + "To lower it anyway, re-send the same call with confirmDestructive=" + string(ack) + "."
 }

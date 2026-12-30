@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"maps"
 	"os"
@@ -164,6 +165,55 @@ func TestImport_LPKeepImport_NothingIsSavedBeforeTheImportGoes(t *testing.T) {
 		kept, err := filepath.Glob(filepath.Join(deps.StateDir, "kept", "*save-*"))
 		if err != nil || res.IsError == answered || (len(kept) == 1) != answered || mock.CallCount("CreateProjectEnv") != 1 {
 			t.Fatalf("answered %t left %v: %s", answered, kept, getTextContent(t, res))
+		}
+	}
+}
+
+// The question before a deletion names every ignored file, the small ones it
+// saves first too.
+//
+// witness: internal/ops/copy_work.go | if d.saves != nil && len(m.work.ignored) > 0 { → if false {
+// witness: internal/ops/copy_work.go | w.Saves = len(held.ignored) > 0 → w.Saves = false
+// witness: internal/tools/delete_copies.go | return "Tell the person what this deletes. " → return "Tell the person what would be lost. "
+func TestDeletedCopies_LPKeepAsked_TheQuestionSaysWhatIsSavedFirst(t *testing.T) {
+	t.Parallel()
+	for _, host := range []string{"devpool", "dev"} {
+		for _, inMate := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s in a Mate %t", host, inMate), func(t *testing.T) {
+				t.Parallel()
+				deps := acquireCLIDeps(t, &fakeOrchestrator{})
+				svc := swarmPoolService("svc-pool", "devpool", "ACTIVE")
+				if host == "devpool" {
+					if _, err := ops.LeaseAcquireGroupChange(t.Context(), deps, []string{host}, leaseTestRepo, "feature"); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					svc = poolMigrateRuntime(host, "svc-dev")
+					if err := workflow.WriteServiceMeta(deps.StateDir, &workflow.ServiceMeta{Hostname: host, Mode: topology.PlanModeDev}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				upload := newUploadSSH(t)
+				ignored := upload.fn
+				upload.fn = func(command string) ([]byte, error) {
+					if strings.Contains(command, "zcp-census") {
+						return []byte(poolMigrateCensusFor("main", "origin", "main", "", "TS ? notes.txt")), nil
+					}
+					return ignored(command)
+				}
+				deps.MateEnabled, deps.SSH = inMate, upload
+				deps.Env = func(name string) (string, bool) { return leaseTestToken, name == "devpool_LEASE_TOKEN" }
+				var saves ops.CopySaves
+				defer saves.Close()
+				loss, err := deletedCopies(t.Context(), saves.ReadWith(deps), &svc)
+				if err != nil {
+					t.Fatal(err)
+				}
+				asked := workSuggestion(loss)
+				if len(loss.Loss.UnsavedWork) == 0 || strings.Contains(asked, "lost") || strings.Contains(asked, topology.KeptBeforeDelete) != inMate {
+					t.Fatalf("asked %q", asked)
+				}
+			})
 		}
 	}
 }

@@ -441,8 +441,8 @@ func overrideConsentRequired(ran []platform.ServiceStack, consented []string) er
 	}
 	return platform.NewPlatformError(
 		platform.ErrConsentRequired,
-		fmt.Sprintf("Nothing was imported: it would replace %s, and that needs the person's explicit consent by name. Lost would be its deployed version and every file on its containers, uncommitted work included; its variables and subdomain stay.", strings.Join(described, ", ")),
-		fmt.Sprintf("Tell the person what would be lost and ask whether to replace %s. Only after they agree, send the same call with consent=[%s]. To import without replacing, take the service or its override out of the document. A new version of its code goes out with zerops_deploy, its scale with zerops_scale.", strings.Join(names, ", "), strings.Join(all, ", ")),
+		fmt.Sprintf("Nothing was imported: it would replace %s, and that needs the person's explicit consent by name. Deleted would be its deployed version and every file on its containers, uncommitted work included; its variables and subdomain stay.", strings.Join(described, ", ")),
+		fmt.Sprintf("Tell the person what would be deleted and ask whether to replace %s. Only after they agree, send the same call with consent=[%s]. To import without replacing, take the service or its override out of the document. A new version of its code goes out with zerops_deploy, its scale with zerops_scale.", strings.Join(names, ", "), strings.Join(all, ", ")),
 	)
 }
 

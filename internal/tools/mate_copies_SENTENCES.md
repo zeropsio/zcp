@@ -2,6 +2,7 @@
 
 - MC-CLASSIC — A non-pool dev half appears in the Mate status file with its checked-out branch, while a pool does not appear as a classic dev half.
 - MC-LEASELIFE — A clean copy at the settled head is released at HQ's terminal state even while the conversation that took it stays open; unsaved work keeps it.
+- MC-KEPTONCE — A copy a pass could not return is said in the journal once per reason, though each attempt names another folder or time of its save. Breaks: a program that writes a log into the copy fills the journal with the same refusal.
 - MC-WAIT — Replacing the status file without changing a copy's state keeps its single existing supervisor wait.
 - MC-WATCH-LOSS — When service metadata watch events are lost, the Mate copy list catches up with created and removed dev services without waiting for another metadata write.
 - MC-WRITE — When a state answer could not be written, its next transition still has one held wait.

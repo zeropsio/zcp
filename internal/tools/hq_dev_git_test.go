@@ -6,16 +6,21 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -320,5 +325,52 @@ func TestMateService_EveryCommandOnADevServiceIsBounded(t *testing.T) {
 		if within < 0 || within > devGitSSHWithin {
 			t.Errorf("a command was given %v, want at most %v", within, devGitSSHWithin)
 		}
+	}
+}
+
+// A refused return saves the copy's files again or takes its save over, so the
+// folder or its time is another one on every pass.
+//
+// non-parallel: the lease record is found through the process environment.
+// witness: internal/tools/hq_dev_git.go | reason, _, _ := strings.Cut(line, ops.KeptIn) → reason := line
+func TestMateService_MCKeptOnce_ARefusalIsSaidOncePerReason(t *testing.T) {
+	const branch = "feature"
+	dir := t.TempDir()
+	t.Setenv("ZCP_MATE_ENABLED", "1")
+	t.Setenv(mate.EnvStatusFile, filepath.Join(dir, "status.json"))
+	writeHQLeaseRecord(t, dir, "webpool", 1, leaseReleaseHQRepo, branch)
+	app, head := "app-1", hqtest.PreviewHead
+	read := hq.HeardMateRead(hq.MateFacts{Rev: 2, ProjectID: "p1", AppID: &app, Repos: []hq.MateRepo{}, Changes: []hq.MateChange{},
+		InventoryBranches: []hq.InventoryBranch{{Repo: "appdev", Branch: branch, State: hq.ChangeMerged, Head: &head}}})
+	raw, err := json.Marshal(hq.MateFacts{Rev: 2, ProjectID: "p1", AppID: &app, Repos: []hq.MateRepo{}, Changes: []hq.MateChange{},
+		InventoryBranches: []hq.InventoryBranch{{Repo: "appdev", Branch: branch, State: hq.ChangeMerged, Head: &head}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reasons := []string{"the pool is busy", "the pool is busy", "the pool is full"}
+	passes := 0
+	d := devGitDeps{stateDir: dir, rt: runtime.Info{InContainer: true, MateEnabled: true, ProjectID: "p1",
+		HQ: &runtime.HQLink{Origin: "https://hq.example", ProjectID: "p1", Key: "test-key",
+			StatePath: filepath.Join(dir, "hq-state.json"), HTTP: hqtest.StateHQ(string(raw), nil)}},
+		release: func(context.Context, string, string, string, func([]ops.LeaseTargetInfo) bool) (ops.LeaseChange, error) {
+			passes++
+			return ops.LeaseChange{}, fmt.Errorf("%s (%s /kept/save-%d until %d at the latest)", reasons[passes-1], ops.KeptIn, passes, passes)
+		}}
+	ticks, stateRead := make(chan time.Time), make(chan hq.MateRead)
+	go func() {
+		for range reasons {
+			stateRead <- read
+		}
+		close(ticks)
+	}()
+	var said []string
+	keepMateDevGit(t.Context(), func(context.Context) (devGitDeps, bool) { return d, true }, time.Time{},
+		devGitRetryClock{C: ticks, arm: func(bool) {}}, stateRead, func(line string) {
+			if strings.Contains(line, "the pool is") {
+				said = append(said, line)
+			}
+		})
+	if passes != 3 || len(said) != 2 || !strings.Contains(said[0], "/kept/save-1") || !strings.Contains(said[1], reasons[2]) {
+		t.Fatalf("%d passes said %q, want each reason once with its folder", passes, said)
 	}
 }

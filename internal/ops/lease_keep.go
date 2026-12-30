@@ -62,11 +62,12 @@ func recoveryNote(names []string, count int, folder string, until time.Time) str
 }
 
 type completedSave struct {
-	name  string
-	count int
-	at    time.Time
-	files []string
-	size  int64
+	holding string
+	name    string
+	count   int
+	at      time.Time
+	files   []string
+	size    int64
 }
 
 func keptDirectory(ctx context.Context, d LeaseDeps) (string, func(), error) {
@@ -125,7 +126,7 @@ func listSaves(dir, scope string, now time.Time) ([]completedSave, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read completion time of %s: %w", name, err)
 		}
-		s := completedSave{name: name, at: savedAt(folder, stamp)}
+		s := completedSave{name: name, holding: parts[2] + "-" + parts[3], at: savedAt(folder, stamp)}
 		if !writer && !now.Before(s.at.Add(keptLifetime)) {
 			continue
 		}
@@ -176,26 +177,34 @@ func savedAt(folder string, stamp int64) time.Time {
 	return at
 }
 
-// makeRoom removes the saves past their time and the oldest ones over limit,
-// up to the first of own: a newer one is another return's, which makes its own
-// room.
+// makeRoom removes the saves past their time, then over limit the earlier ones
+// of a holding that has several, then the last ones, each oldest first: a copy
+// whose files keep changing pushes out nobody else's only save. It stops at the
+// first of own: a newer one is another return's, which makes its own room.
 func makeRoom(dir string, now time.Time, own map[string]bool, limit int64) error {
 	saves, err := listSaves(dir, "", now)
 	if err != nil {
 		return fmt.Errorf("check saved files: %w", err)
 	}
 	var total int64
+	last := map[string]string{}
 	for _, s := range saves {
 		total += s.size
+		last[s.holding] = s.name
 	}
-	for _, oldest := range saves {
-		if own[oldest.name] || total <= limit && now.Before(oldest.at.Add(keptLifetime)) {
-			break
+	if i := slices.IndexFunc(saves, func(s completedSave) bool { return own[s.name] }); i >= 0 {
+		saves = saves[:i]
+	}
+	isLast := func(s completedSave) bool { return last[s.holding] == s.name }
+	lasts := slices.DeleteFunc(slices.Clone(saves), func(s completedSave) bool { return !isLast(s) })
+	for _, s := range append(slices.DeleteFunc(slices.Clone(saves), isLast), lasts...) {
+		if total <= limit && now.Before(s.at.Add(keptLifetime)) {
+			continue
 		}
-		if err := dropSave(dir, oldest.name); err != nil {
+		if err := dropSave(dir, s.name); err != nil {
 			return err
 		}
-		total -= oldest.size
+		total -= s.size
 	}
 	return nil
 }
@@ -312,6 +321,10 @@ func (s *savedCopy) isGone() {
 	}
 }
 
+// KeptIn begins what follows a refusal's own reason: the folder and the time
+// after it change with every attempt.
+const KeptIn = "The files git ignores are saved in"
+
 // recovery says where the files are, shortly while the copy may have them too.
 func (s *savedCopy) recovery() string {
 	switch {
@@ -320,7 +333,7 @@ func (s *savedCopy) recovery() string {
 	case s.gone:
 		return s.note
 	default:
-		return fmt.Sprintf("The files git ignores are saved in %s until %s at the latest, in case the copy loses them.", s.folder, s.until.UTC().Format(time.RFC3339))
+		return fmt.Sprintf("%s %s until %s at the latest, in case the copy loses them.", KeptIn, s.folder, s.until.UTC().Format(time.RFC3339))
 	}
 }
 

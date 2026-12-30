@@ -11,6 +11,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // CopyWork is what deleting one copy's container would lose, read as its
@@ -160,6 +161,9 @@ func readCopy(ctx context.Context, d LeaseDeps, alias string) CopyWork {
 		out.Text = "zcp could not read everything: " + guardFailureText(m.err)
 	case m.work.any():
 		out.Text = m.work.describe(m.held.Commits...)
+		if d.saves != nil && len(m.work.ignored) > 0 {
+			out.Text += "; " + topology.KeptBeforeDelete
+		}
 	default:
 		return out
 	}
@@ -174,7 +178,9 @@ type DevWork struct {
 	Census *PoolMigrateCensus
 	Loose  []string
 	Unread string
-	mark   string
+	// Saves is that the call saves its small ignored files first.
+	Saves bool
+	mark  string
 }
 
 // Mark names what the read found, "" where blocking is nothing: the census
@@ -240,6 +246,7 @@ func ReadDevWork(ctx context.Context, d LeaseDeps, host, root string) DevWork {
 			}
 			verifyErr := c.inspect(ctx, d, held)
 			d.saves.add(c, verifyErr, nil, held)
+			w.Saves = len(held.ignored) > 0
 		}
 	} else if rest != "" {
 		w.Loose = strings.Split(rest, "\n")

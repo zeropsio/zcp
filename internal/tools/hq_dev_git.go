@@ -157,10 +157,11 @@ func keepMateDevGit(ctx context.Context, deps func(context.Context) (devGitDeps,
 	sayNew := func(said map[string]bool, lines []string) map[string]bool {
 		saying := make(map[string]bool, len(lines))
 		for _, line := range lines {
-			if !said[line] {
+			reason, _, _ := strings.Cut(line, ops.KeptIn)
+			if !said[reason] {
 				log(line)
 			}
-			saying[line] = true
+			saying[reason] = true
 		}
 		return saying
 	}

@@ -377,8 +377,8 @@ func TestSaveCopies_LPKeepReuse_OnlyASaveOfTheSameFilesIsTakenAgain(t *testing.T
 // same files takes it over with a time of its own, and it goes with that time or
 // first at the Mate's limit.
 //
-// witness: internal/ops/lease_keep.go | && now.Before(oldest.at.Add(keptLifetime)) { →  {
-// witness: internal/ops/lease_keep.go | if own[oldest.name] || total → if total
+// witness: internal/ops/lease_keep.go | if total <= limit && now.Before(s.at.Add(keptLifetime)) { → if total <= limit {
+// witness: internal/ops/lease_keep.go | return own[s.name] }); i >= 0 { → return own[s.name] }); i > len(saves) {
 // witness: internal/ops/lease_keep.go | && os.Chtimes(folder, now, now) == nil { →  {
 func TestLeaseRelease_LPKeepDied_TheFolderOfADeadReturnIsAnOrdinarySave(t *testing.T) {
 	now := time.Unix(1800000000, 0)
@@ -405,5 +405,33 @@ func TestLeaseRelease_LPKeepDied_TheFolderOfADeadReturnIsAnOrdinarySave(t *testi
 	next.settle(t.Context(), d)
 	if left := keptFolders(t, d); len(left) != 2 || left[0] != next[0].folder || left[1] != newer {
 		t.Fatalf("a newer return's save left %v, want both", left)
+	}
+}
+
+// A program that writes a log into one copy makes every refused return leave
+// another save there.
+//
+// witness: internal/ops/lease_keep.go | range append(slices.DeleteFunc(slices.Clone(saves), isLast), lasts...) { → range append(lasts, slices.DeleteFunc(slices.Clone(saves), isLast)...) {
+func TestLeaseRelease_LPKeepShare_ACopyOfManySavesMakesRoomFirst(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	d, root, save := keptUpload(t, &now)
+	single := oldSave(t, d, now.Add(-time.Hour), keptCopyLimit)
+	var folders []string
+	var last savedCopies
+	for i := range 10 {
+		now = now.Add(time.Minute)
+		putIn(t, root, "upload", fmt.Sprintf("line %d", i))
+		last = save()
+		folders = append(folders, last[0].folder)
+		if err := os.Truncate(filepath.Join(last[0].folder, "checkout/upload"), keptCopyLimit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	last[0].isGone()
+	last.settle(t.Context(), d)
+	fit := int(keptMateLimit/keptCopyLimit) - 1 // beside the single one
+	want := append([]string{single}, folders[10-fit:]...)
+	if left := keptFolders(t, d); !slices.Equal(left, want) {
+		t.Fatalf("left %v, want %v", left, want)
 	}
 }

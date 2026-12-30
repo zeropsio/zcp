@@ -77,6 +77,9 @@ func deletedCopies(ctx context.Context, deps ops.LeaseDeps, svc *platform.Servic
 	held := devWorkNames(work)
 	target := ops.MarkedTarget(svc.Name, work.Mark(len(held) > 0))
 	loss.Targets, loss.Loss.Containers = []string{target}, []string{svc.Name}
+	if work.Saves && len(held) > 0 {
+		held = append(held, topology.KeptBeforeDelete)
+	}
 	for _, name := range held {
 		loss.Loss.UnsavedWork = append(loss.Loss.UnsavedWork, svc.Name+": "+name)
 	}
@@ -116,13 +119,13 @@ func (loss *DiagnosedDestruction) addCopies(copies []ops.CopyWork) {
 	}
 }
 
-// workSuggestion names the work the person has to agree to lose, and the
-// confirmation that covers exactly that.
+// workSuggestion names the work the call deletes, small ignored files it saves
+// first included, and the confirmation that covers exactly that.
 func workSuggestion(loss DiagnosedDestruction) string {
 	ack, err := json.Marshal(DestructiveAck{Operation: loss.Operation, AcknowledgedTargets: loss.Targets})
 	if err != nil {
-		return "Tell the person what would be lost, then re-call with confirmDestructive matching wouldDestroy."
+		return "Tell the person what this deletes, then re-call with confirmDestructive matching wouldDestroy."
 	}
-	return "Tell the person what would be lost. " + strings.Join(loss.Loss.UnsavedWork, ". ") +
-		". Only if they agree to lose it, repeat the call with confirmDestructive=" + string(ack)
+	return "Tell the person what this deletes. " + strings.Join(loss.Loss.UnsavedWork, ". ") +
+		". Only if they agree, repeat the call with confirmDestructive=" + string(ack)
 }
