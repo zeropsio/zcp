@@ -24,7 +24,7 @@ func mainHoldsFixture(t *testing.T, held bool) *hostFixture {
 		switch {
 		case !armed:
 			return nil, nil
-		case strings.Contains(command, "apply --cached --check --reverse"):
+		case strings.Contains(command, leaseMainHoldsMark):
 			if held {
 				return []byte(leaseMainHoldsMark + "\n"), nil
 			}

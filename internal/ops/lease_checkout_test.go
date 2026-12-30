@@ -654,7 +654,7 @@ func TestLeaseRelease_Unpushed_Refused(t *testing.T) {
 	var sawStatus, sawRevList bool
 	for _, c := range ssh.commands() {
 		sawStatus = sawStatus || strings.Contains(c, "git -C '/var/www' status --porcelain")
-		sawRevList = sawRevList || strings.Contains(c, "git -C '/var/www' rev-list --count --branches $heads --not --remotes=origin --remotes=zcp-kept")
+		sawRevList = sawRevList || strings.Contains(c, "git -C '/var/www' rev-list --count --branches --tags $heads --not --remotes=origin --remotes=zcp-kept")
 	}
 	if !sawStatus || !sawRevList {
 		t.Errorf("guard commands = %v, want git status --porcelain and rev-list --count of what no saved ref holds on /var/www", ssh.commands())

@@ -1133,10 +1133,10 @@ GIT_OPTIONAL_LOCKS=0 git -C "$tree" rev-parse -q --verify HEAD || [ "$?" -eq 1 ]
 }
 
 // leaseUnsavedCommits runs git's listing (rev-list, log) over the commits a
-// reset of the container would take: what every local branch and every
-// checkout's HEAD reach, and no saved ref does (gitSavedRefs).
+// reset of the container would take: what every local branch, every tag and
+// every checkout's HEAD reach, and no saved ref does (gitSavedRefs).
 func leaseUnsavedCommits(listing string) string {
-	return "heads=$(" + leaseHeadsCommand() + ") && " + leaseGitRead + shellQuote(LeaseWorkDir) + " " + listing + " --branches $heads --not " + gitSavedRefs
+	return "heads=$(" + leaseHeadsCommand() + ") && " + leaseGitRead + shellQuote(LeaseWorkDir) + " " + listing + " --branches --tags $heads --not " + gitSavedRefs
 }
 
 // leaseUnpushedCommand is the guard's second read: how many commits only the
@@ -1242,13 +1242,17 @@ func inspectUnsavedWork(ctx context.Context, d LeaseDeps, rec leaseRecord) (leas
 // leaseGuardFetchCommand brings the checkout's remote-tracking refs up to
 // origin's branches — nothing else in the checkout moves — authenticating
 // through the helper the lease's checkout persisted (DP-6), or, for a
-// repository on the Mate's HQ, through the relayed session it runs in.
+// repository on the Mate's HQ, through the relayed session it runs in. Where a
+// tag alone holds commits, origin's own tags come under gitKeptRemote: a tag
+// origin has is saved.
 func leaseGuardFetchCommand() string {
 	g := leaseGitRead + shellQuote(LeaseWorkDir)
 	// An unborn checkout may have no origin yet. Other branches and detached
 	// worktrees can still hold commits.
 	return "tips=$(" + g + " rev-list -1 --all) && " +
-		`{ [ -z "$tips" ] || GIT_TERMINAL_PROMPT=0 ` + g + " fetch -q --prune origin; }"
+		`{ [ -z "$tips" ] || GIT_TERMINAL_PROMPT=0 ` + g + " fetch -q --prune origin; } && " +
+		"tagged=$(" + g + " rev-list -1 --tags --not --branches " + gitSavedRefs + ") && " +
+		`{ [ -z "$tagged" ] || GIT_TERMINAL_PROMPT=0 ` + g + ` fetch -q --prune --no-tags origin ` + shellQuote("+refs/tags/*:refs/remotes/"+gitKeptRemote+"/tags/*") + "; }"
 }
 
 // leaseMainHoldsMark is the last line leaseMainHoldsCommand prints where
@@ -1256,42 +1260,65 @@ func leaseGuardFetchCommand() string {
 const leaseMainHoldsMark = "main-holds-them"
 
 // leaseMainHoldsCommand asks whether origin's main already holds what the
-// container's unpushed commits change: for each local branch tip and each
-// checkout's HEAD that reaches a commit no saved ref does, the change from its merge
-// base with main to the tip must reverse-apply cleanly onto main's tree. A
-// change merged as a squash or a rebase keeps its content, not its commits,
-// so counted by commit it reads as work a release would lose, and HQ's
-// merge pass — which releases through this guard — could never release it.
-// Main later changing those lines again, or a tip with no history in common
-// with main, reads as not held: never a release of work main lacks. It reads
-// only: the index it applies against is a temporary file, never the
-// checkout's, and nothing in /var/www moves. A step that could not run —
-// above all git dying (128) on an old file's contents a blobless checkout
-// could not fetch — ends it with leaseMainHoldsFailedExit and git's own
-// stderr, never as "not held": only merge-base's "no common history" (1) and
-// apply's "does not apply" (1) are answers.
+// container's unpushed commits change: for each branch, tag and checkout's
+// HEAD that reaches a commit no saved ref does, every file its change from the
+// merge base with main touches must stand in main with that change
+// (mainHoldsFile). A change merged as a squash or a rebase keeps its content,
+// not its commits, so counted by commit it reads as work a release would lose,
+// and HQ's merge pass — which releases through this guard — could never
+// release it. A tip with no history in common with main reads as not held. It
+// reads only: its files are temporary, and nothing in /var/www moves. A step
+// that could not run — above all git dying (128) on an old file's contents a
+// blobless checkout could not fetch — ends it with leaseMainHoldsFailedExit and
+// git's own stderr, never as "not held".
 func leaseMainHoldsCommand() string {
 	g := leaseGitRead + shellQuote(LeaseWorkDir)
 	fail := "exit " + strconv.Itoa(leaseMainHoldsFailedExit)
-	answer := func(step string) string { // 0 goes on, 1 is "not held", anything else could not run
-		return step + "; case $? in 0) ;; 1) exit 0;; *) " + fail + ";; esac; "
-	}
 	return "main=refs/remotes/origin/main; " +
 		g + " rev-parse -q --verify \"$main\" >/dev/null 2>&1 || main=refs/remotes/origin/master; " +
 		g + " rev-parse -q --verify \"$main\" >/dev/null 2>&1 || exit 0; " +
 		"tmp=$(mktemp -d) || " + fail + "; trap 'rm -rf \"$tmp\"' EXIT; " +
 		// The tips: a listing that fails ends the compare as not run, never
 		// as "held" over no tips.
-		"heads=$(" + g + " for-each-ref --format='%(objectname)' refs/heads) || " + fail + "; " +
 		"copies=$(" + leaseHeadsCommand() + ") || " + fail + "; " +
-		"for tip in $(printf '%s\\n%s\\n' \"$copies\" \"$heads\" | sort -u); do " +
-		"[ \"$(" + g + " rev-list --count \"$tip\" --not " + gitSavedRefs + ")\" = 0 ] && continue; " +
-		answer("mb=$("+g+" merge-base \"$main\" \"$tip\")") +
-		g + " diff --binary \"$mb\" \"$tip\" > \"$tmp/change\" || " + fail + "; " +
-		"[ -s \"$tmp/change\" ] || continue; " +
-		"GIT_INDEX_FILE=\"$tmp/index\" " + g + " read-tree \"$main\" || " + fail + "; " +
-		answer("GIT_INDEX_FILE=\"$tmp/index\" "+g+" apply --cached --check --reverse \"$tmp/change\" 2>\"$tmp/apply\" >/dev/null; rc=$?; [ $rc = 1 ] || cat \"$tmp/apply\" >&2; (exit $rc)") +
+		"tips=$(" + g + " rev-list --no-walk --branches --tags $copies) || " + fail + "; " +
+		"unsaved=$(" + g + " rev-list --branches --tags $copies --not " + gitSavedRefs + ") || " + fail + "; " +
+		// A commit in both lists is a tip that is not saved.
+		"for tip in $(printf '%s\\n%s\\n' \"$tips\" \"$unsaved\" | sort | uniq -d); do " +
+		"mb=$(" + g + " merge-base \"$main\" \"$tip\"); case $? in 0) ;; 1) exit 0;; *) " + fail + ";; esac; " +
+		g + " -c core.quotePath=false diff-tree -r -M --no-abbrev \"$mb\" \"$tip\" > \"$tmp/change\" || " + fail + "; " +
+		mainHoldsFile(g, fail) +
 		"done; echo " + leaseMainHoldsMark
+}
+
+// mainHoldsFile is leaseMainHoldsCommand's loop over the files of one change,
+// git's raw lines in $tmp/change. Main holds a file it has as the tip does, or
+// one the change adds nothing to when merged into main's version. A patch that
+// applies in reverse proves less: the same lines may stand elsewhere in the
+// file. A removed file must be gone from main, a moved one from its old path.
+// Anything else ends the compare as not held.
+func mainHoldsFile(g, fail string) string {
+	inMain := func(path string) string {
+		return g + " ls-tree --full-tree \"$main\" -- \"" + path + "\""
+	}
+	blob := func(oid, name string) string {
+		return g + " cat-file blob \"" + oid + "\" > \"$tmp/" + name + "\" || " + fail + "; "
+	}
+	return "while IFS='\t' read -r change path moved; do " +
+		// Git quotes a name with a special character, and main is not asked by it.
+		"case $path$moved in *'\"'*) exit 0;; esac; " +
+		"set -- $change; om=${1#:} nm=$2 oo=$3 no=$4 how=$5; " +
+		"case $how in R*) at=$(" + inMain("$path") + ") || " + fail + "; [ -z \"$at\" ] || exit 0; path=$moved;; esac; " +
+		"at=$(" + inMain("$path") + ") || " + fail + "; " +
+		"case $how in D) [ -z \"$at\" ] || exit 0; continue;; esac; " +
+		"[ -n \"$at\" ] || exit 0; set -- $at; mm=$1 mo=$3; " +
+		"[ \"$mm $mo\" != \"$nm $no\" ] || continue; " +
+		"case $om/$nm/$mm in 100*/100*/100*) ;; *) exit 0;; esac; " +
+		"[ \"$mm\" = \"$nm\" ] || [ \"$om\" = \"$nm\" ] || exit 0; " +
+		"[ \"$oo\" != \"$no\" ] || continue; " +
+		blob("$mo", "main") + blob("$oo", "base") + blob("$no", "tip") +
+		"git merge-file -p -q \"$tmp/main\" \"$tmp/base\" \"$tmp/tip\" > \"$tmp/merged\" 2>/dev/null && cmp -s \"$tmp/merged\" \"$tmp/main\" || exit 0; " +
+		"done < \"$tmp/change\"; "
 }
 
 // leaseMainHoldsFailedExit is leaseMainHoldsCommand's exit status when a step
@@ -1300,8 +1327,7 @@ const leaseMainHoldsFailedExit = 3
 
 // mainHoldsUnpushed runs leaseMainHoldsCommand in the lease's container
 // through ssh — relayed for a repository on the Mate's HQ (LeaseDeps.gitSSH),
-// whose blobless checkout fetches the old contents the diff and the apply
-// read through it: true only where it printed its mark, false where it
+// whose blobless checkout fetches the contents the compare reads through it: true only where it printed its mark, false where it
 // answered "not held", and an error carrying git's or ssh's own words where
 // the compare could not run.
 func mainHoldsUnpushed(ctx context.Context, d LeaseDeps, alias string, onHQ bool) (bool, error) {

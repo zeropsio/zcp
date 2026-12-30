@@ -428,9 +428,10 @@ func (d LeaseDeps) syncPushRefusal(err error, alias, branch string, onHQ bool, s
 // commits origin's lacks: own <count>, nothing else done; otherwise
 // `git merge --ff-only` to origin's commit, answering to <commit>, or, when
 // git refuses (it never overwrites a local change), its words and blocked
-// <exit>. Git does overwrite an ignored file, so a secret one of the copy's own
-// ends the step before the merge, named (git.OwnSecretsRead). The lock files an install wrote here (writtenLocks), not yet in git,
-// give way to the ones those commits add. Up to date or fast-forwarded, a branch that tracks nothing yet is
+// <exit>. Git does overwrite an ignored file, so one of the copy's own, or a
+// secret one git does not track, ends the step before the merge, named
+// (git.OwnIgnoredRead, git.OwnSecretsRead). The lock files an install wrote here
+// (writtenLocks), not yet in git, give way to the ones those commits add. Up to date or fast-forwarded, a branch that tracks nothing yet is
 // set to track origin's; a fast-forward that changed .zcp/dev-servers.json
 // also answers declaration, and a copy whose install those commits leave
 // behind says so (leaseInstalledRead). A checkout on another branch answers head
@@ -454,6 +455,8 @@ func leaseSyncMemberCommand(branch string) string {
 		"own=$(cd " + wd + " && " + git.OwnSecretsRead("$h", "$t") + ") || exit 1",
 		`if [ -n "$own" ]; then printf '%s\n' "$own"; exit 0; fi`,
 		yieldWrittenLocks(wd),
+		"lost=$(cd " + wd + " && " + git.OwnIgnoredRead(`"$h"`, `"$t"`) + ") || { locks 1; exit 1; }",
+		`if [ -n "$lost" ]; then locks 1; printf '%s\n' "$lost"; exit 0; fi`,
 		`m=$(LC_ALL=C git -C ` + wd + ` merge --ff-only -q "$t" 2>&1); c=$?`,
 		`locks "$c"`,
 		`if [ "$c" -ne 0 ]; then printf '%s\n' "$m"; ` + mark("blocked $c") + `; exit 0; fi`,

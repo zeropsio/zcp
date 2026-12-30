@@ -34,7 +34,31 @@ func OwnSecretsRead(kept string, commits ...string) string {
 		"printf '" + ownSecretMark + "%s\\n' \"$f\"; done; done"
 }
 
-// ParseOwnSecrets are the files OwnSecretsRead named in out, once each.
+// OwnIgnoredRead prints, as OwnSecretsRead does, the copy's own files git
+// ignores that a switch from commit from to commit to, words of the shell,
+// would lose: git writes a file it adds over an ignored one in silence, and
+// clears an ignored folder or file that stands where it needs the other. A
+// file that already says the same is not one.
+func OwnIgnoredRead(from, to string) string {
+	name := func(file string) string {
+		return "git check-ignore -q -- \"./" + file + "\"; case $? in (0) printf '" + ownSecretMark + "%s\\n' \"" + file + "\";; (1) ;; (*) exit 1;; esac; "
+	}
+	return "t=" + to + "; " +
+		// No path holds //, so it tells a failed list.
+		"l=$({ git diff-tree -r -z --name-only --no-renames --diff-filter=A " + from + " \"$t\" || printf '//\\000'; } | tr '\\000' '\\n'); " +
+		"case $l in (*//*) exit 1;; esac; " +
+		"printf '%s\\n' \"$l\" | while IFS= read -r f; do [ -n \"$f\" ] || continue; p=${f%%/*}; " +
+		"while [ -d \"$p\" ] && [ ! -L \"$p\" ] && [ \"$p\" != \"$f\" ]; do r=${f#\"$p\"/}; p=$p/${r%%/*}; done; " +
+		"[ -e \"$p\" ] || [ -L \"$p\" ] || continue; " +
+		"if [ -d \"$p\" ] && [ ! -L \"$p\" ]; then " +
+		"under=$({ git ls-files -o -z -- \":(literal)$p\" || printf '//\\000'; } | tr '\\000' '\\n'); case $under in (*//*) exit 1;; esac; " +
+		"printf '%s\\n' \"$under\" | while IFS= read -r u; do [ -n \"$u\" ] || continue; " + name("$u") + "done || exit 1; continue; fi; " +
+		"[ \"$p\" != \"$f\" ] || [ -L \"$f\" ] || [ \"$(git hash-object -- \"$f\")\" != \"$(git rev-parse \"$t:$f\")\" ] || continue; " +
+		name("$p") + "done"
+}
+
+// ParseOwnSecrets are the files OwnSecretsRead and OwnIgnoredRead named in
+// out, once each.
 func ParseOwnSecrets(out string) []string {
 	var files []string
 	for line := range strings.Lines(out) {

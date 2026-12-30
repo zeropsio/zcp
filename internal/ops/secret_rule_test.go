@@ -439,7 +439,7 @@ func TestBuildSSHCommand_SRDeploy_TheAppKeepsItsEnv(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/hq_main_sync.go | [ -z "$own" ] && git checkout → git checkout
+// witness: internal/ops/hq_main_sync.go | [ -z "$own$lost" ] && git checkout → git checkout
 func TestMainSync_SRInTheWay_AnUntrackedEnvIsNotOverwritten(t *testing.T) {
 	t.Parallel()
 	for _, ignored := range []bool{false, true} {
