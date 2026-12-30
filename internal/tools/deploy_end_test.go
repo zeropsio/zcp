@@ -397,7 +397,7 @@ func putUp(version string, takenUp bool) func(*testing.T, *deployEndProject) any
 		case p.end.unread:
 			p.client.WithError("GetProcess", errDeployEndRefused)
 		case p.end.push == pushAnswerLost:
-			p.client.WithError("RedeployAppVersion", platform.NewPlatformError(platform.ErrAPITimeout, "Zerops did not answer", ""))
+			p.client.WithError("RedeployAppVersion", platform.NewPlatformError(platform.ErrZeropsWriteUncertain, "Zerops did not answer", ""))
 		case p.end.push == pushConfigRefused:
 			p.client.WithError("RedeployAppVersion", platform.NewPlatformError(platform.ErrInvalidZeropsYml, "run.start: unknown field", "Fix zerops.yaml."))
 		}
@@ -754,5 +754,112 @@ func TestEndDeploy_DEAddress_APortShownLateStillGetsItsAddress(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// lostPutUp is a platform whose answer to a put-up of av-old is lost. The
+// process it started shows at once where shown says so.
+type lostPutUp struct {
+	*platform.Mock
+	shown bool
+	asked int
+}
+
+func (c *lostPutUp) RedeployAppVersion(context.Context, string, string, string) (*platform.Process, error) {
+	c.asked++
+	if c.shown {
+		c.starts()
+	}
+	return nil, platform.NewPlatformError(platform.ErrZeropsWriteUncertain, "Zerops did not answer", "")
+}
+
+func (c *lostPutUp) starts() {
+	put := platform.Process{ID: "proc-put", ActionName: "stack.deploy.backup", Status: platform.ProcessStatusFinished, Created: time.Now().Format(time.RFC3339Nano),
+		ServiceStacks: []platform.ServiceStackRef{{ID: "svc-stage"}}, AppVersion: &platform.ProcessAppVersion{ID: "av-old"}}
+	c.WithProjectProcesses([]platform.Process{put}).WithProcess(&put)
+}
+
+// witness: internal/ops/deploy_rollback.go | if platform.IsUncertain(err) { → if false {
+// witness: internal/tools/deploy_rollback.go | if steps.Put != nil && platform.IsUncertain(err) { → if false {
+// witness: internal/tools/workflow_record_deploy.go | if unanswered && by == nil { → if false {
+// witness: internal/tools/workflow_record_deploy.go | end.Version() == "" || open.End.Version() == end.Version()) → open.End.Version() == end.Version())
+func TestDeployEnds_DEPutLost_ALostAnswerIsReadNotTakenForAFailure(t *testing.T) {
+	t.Parallel()
+	const readIt = "record-deploy"
+	for _, tc := range []struct {
+		name, version string
+		shown, later  bool   // the process shows at once, or by the time of the read
+		now           string // the version's status by the time of the read
+		want, next    string
+	}{
+		{name: "the process shows", version: "av-old", shown: true, want: "deployed"},
+		{name: "the process shows later", version: "av-old", later: true, want: "deployed"},
+		{name: "it runs, its process not listed", version: "av-old", now: "ACTIVE", want: "deployed"},
+		{name: "none started", version: "av-old", now: "BACKUP", want: "failed-unclear", next: `appVersion="av-old"`},
+		{name: "none started for the newest", version: appVersionLatest, now: "DEPLOY_FAILED", want: "failed-unclear", next: `appVersion="latest"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			stateDir := t.TempDir()
+			neverDeployed(t, stateDir, "appstage")
+			if err := workflow.SaveWorkSession(stateDir, workflow.NewWorkSession("proj-1", string(workflow.EnvContainer), "back", []string{"appstage"})); err != nil {
+				t.Fatal(err)
+			}
+			from := platform.BuildStatusBackup
+			if tc.version == appVersionLatest {
+				from = platform.BuildStatusDeployFailed
+			}
+			client := &lostPutUp{shown: tc.shown, Mock: platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-stage", ProjectID: "proj-1", Name: "appstage"}}).
+				WithAppVersionZeropsYaml("av-old", "run:\n  start: node .\n")}
+			at := func(status platform.VersionStatus) {
+				client.WithServiceAppVersions("svc-stage", []platform.AppVersionEvent{{ID: "av-old", ServiceStackID: "svc-stage", Status: status, Sequence: 1}})
+			}
+			at(from.Status())
+			type told struct {
+				Word string `json:"word"`
+				Next string `json:"next"`
+			}
+			end := func(answer string) told {
+				var said struct {
+					End told `json:"end"`
+				}
+				if err := json.Unmarshal([]byte(answer), &said); err != nil {
+					t.Fatalf("%v: %s", err, answer)
+				}
+				return said.End
+			}
+			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+			RegisterDeploySSH(srv, client, okHTTP, "proj-1", &stubSSH{}, deployEndAuth, nil, runtime.Info{InContainer: true}, stateDir, testDeployEngine(t), nil, DevsupSource{})
+			got := end(getTextContent(t, callTool(t, srv, "zerops_deploy", map[string]any{"targetService": "appstage", "setup": "prod", "appVersion": tc.version})))
+			if !tc.shown {
+				if got.Word != "not-known" || !strings.Contains(got.Next, readIt) {
+					t.Fatalf("the deploy is told as %+v, want it not known and read by %s", got, readIt)
+				}
+				if tc.later {
+					client.starts()
+				}
+				if tc.now != "" {
+					at(platform.ReadVersionStatus(tc.now))
+				}
+				result, _, err := handleRecordDeploy(t.Context(), KeptCallDeps{Client: client, ProjectID: "proj-1", StateDir: stateDir}, WorkflowInput{TargetService: "appstage"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				got = end(getTextContent(t, result))
+			}
+			if got.Word != tc.want || !strings.Contains(got.Next, tc.next) {
+				t.Errorf("the end = %+v, want %s and next with %q", got, tc.want, tc.next)
+			}
+			ws, err := workflow.CurrentWorkSession(stateDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, open := workflow.OpenDeploy(ws, "appstage"); open || len(ws.Deploys["appstage"]) != 1 {
+				t.Errorf("the task holds %+v, want one settled deploy", ws.Deploys["appstage"])
+			}
+			if client.asked != 1 {
+				t.Errorf("Zerops was asked %d times, want once", client.asked)
+			}
+		})
 	}
 }

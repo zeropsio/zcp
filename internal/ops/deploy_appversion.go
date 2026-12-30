@@ -111,16 +111,14 @@ func RedeployLastAppVersion(
 		return nil, fmt.Errorf("redeploy last app version: %w", err)
 	}
 
-	proc, err := client.RedeployAppVersion(ctx, newest.ID, yaml, effectiveSetup)
+	put, err := putUp(ctx, client, projectID, &Reactivation{
+		Result: &DeployResult{Mode: "appversion", TargetService: hostname, TargetServiceID: svc.ID, AppVersionID: newest.ID},
+		Done:   fmt.Sprintf("Successfully redeployed the built artifact to %s.", hostname),
+	}, yaml, effectiveSetup)
 	if err != nil {
-		return nil, fmt.Errorf("redeploy last app version: %w", err)
+		return put, fmt.Errorf("redeploy last app version: %w", err)
 	}
-
-	return &Reactivation{
-		Result:  &DeployResult{Mode: "appversion", TargetService: hostname, TargetServiceID: svc.ID, AppVersionID: newest.ID},
-		Process: StartedProcess{ProcessID: proc.ID, Action: proc.ActionName, Status: proc.Status, Service: hostname},
-		Done:    fmt.Sprintf("Successfully redeployed the built artifact to %s.", hostname),
-	}, nil
+	return put, nil
 }
 
 // resolveRedeployYaml runs the yaml-source cascade described on

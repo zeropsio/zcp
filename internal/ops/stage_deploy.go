@@ -95,6 +95,11 @@ const actionStackStart = "stack.start"
 // IsStageVersionProcess reports a live process that can change which app version
 // a service runs.
 func IsStageVersionProcess(process platform.Process, serviceID string) bool {
-	versionOperation := process.ActionName == actionStackBuild || process.ActionName == "stack.deploy" || process.ActionName == "stack.deploy.backup"
+	versionOperation := process.ActionName == actionStackBuild || putsVersionUp(process.ActionName)
 	return IsProcessLive(process.Status) && versionOperation && touches(process, serviceID)
+}
+
+// putsVersionUp reports an action that puts a built version up again.
+func putsVersionUp(action string) bool {
+	return action == "stack.deploy" || action == "stack.deploy.backup"
 }
