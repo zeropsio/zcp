@@ -1947,7 +1947,7 @@ func (n draftNames) leftOpen(comp groupRecipeComposition, tiers valueTiers, open
 		said = append(said, fmt.Sprintf("%s holds the public address of %s, which only this Mate runs, so Stage and Production get no value of it, now or with the merge, and nobody is asked for one. If the merged code needs an address there, tell the person to set it.", namedKeys([]string{link.entry.key}), link.names))
 	}
 	for _, entry := range slices.SortedFunc(maps.Keys(here), compareEntries) {
-		said = append(said, fmt.Sprintf("%s holds %s in this Mate and its main preview %s lacks it, so that runs the merged code without it: ask the person for it there too, with zerops_propose_env secret=true scope=\"service\" service=%q key=%q.", comp.devHolding(entry), namedKeys([]string{entry.key}), entry.host, entry.host, entry.key))
+		said = append(said, fmt.Sprintf("%s holds %s in this Mate and its main preview %s lacks it, so that runs the merged code without it: ask the person for it there too, with zerops_env action=\"request\" serviceHostname=%q key=%q why=\"<what it is for and where they find it>\".", comp.devHolding(entry), namedKeys([]string{entry.key}), entry.host, entry.host, entry.key))
 	}
 	lone := map[recipe.DevValue][]string{}
 	for _, value := range comp.devOnly {

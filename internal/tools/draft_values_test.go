@@ -490,6 +490,7 @@ func TestDraftValues_DVCarry_ADraftsVariablesTravelWithItAndNowhereElse(t *testi
 // witness: internal/tools/draft_values.go | if n.at("", value.Stage).newly[value.Key] && !n.gives → if false && !n.gives
 // witness: internal/tools/draft_values.go | host == unset.Host && comp.devHolding(entry) != "" { → host == unset.Host && comp.devHolding(entry) == "-" {
 // witness: internal/tools/draft_values.go | if w.drawn[held] { → if false {
+// witness: internal/tools/draft_values.go | with zerops_env action=\"request\" serviceHostname=%q → with zerops_propose_env secret=true service=%q
 func TestDraftValues_DVDev_AValueSetOnTheDevHalfAloneReachesEachStage(t *testing.T) {
 	t.Parallel()
 	lab, client := draftValuesLab(t)
@@ -535,6 +536,7 @@ func TestDraftValues_DVDev_AValueSetOnTheDevHalfAloneReachesEachStage(t *testing
 		"`DEV_LOOP` is set on appdev and not on appstage or workerstage, and its value names appdev, which only this Mate runs",
 		"The value of `SMTP_PASSWORD` is set by hand on the service app itself",
 		"appdev holds `SMTP_PASSWORD` in this Mate and its main preview appstage lacks it",
+		"ask the person for it there too, with zerops_env action=\"request\" serviceHostname=\"appstage\" key=\"SMTP_PASSWORD\" why=",
 	} {
 		if strings.Count(answer, want) != 1 {
 			t.Errorf("answer = %q, want once %q", answer, want)
