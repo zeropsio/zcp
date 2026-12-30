@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -25,5 +26,32 @@ func TestStartEnv_LVLive_LiveStoreOverBootEnvOverlayOverBoth(t *testing.T) {
 	}
 	if ReadLiveEnv(filepath.Join(t.TempDir(), "missing.json")) != nil {
 		t.Error("a missing store reads as variables")
+	}
+}
+
+// witness: internal/devsup/live_env.go | base := append([]string{viteAllowedHosts}, boot...) → base := boot
+func TestStartEnv_LVViteHosts_InternalNamesAllowedUnlessTheServiceNamesItsOwn(t *testing.T) {
+	t.Parallel()
+	const name = "__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS="
+	// The last value of a name is the one a process sees.
+	seen := func(env []string) string {
+		value := ""
+		for _, kv := range env {
+			if v, ok := strings.CutPrefix(kv, name); ok {
+				value = v
+			}
+		}
+		return value
+	}
+	own := func() map[string]string {
+		return map[string]string{"__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS": "app.example.com"}
+	}
+	got := []string{
+		seen(serverStartEnv([]string{"PATH=/bin"}, nil, nil)),
+		seen(serverStartEnv([]string{"PATH=/bin", name + "boot.example.com"}, nil, nil)),
+		seen(serverStartEnv([]string{"PATH=/bin"}, own, nil)),
+	}
+	if want := []string{".zerops", "boot.example.com", "app.example.com"}; !slices.Equal(got, want) {
+		t.Errorf("allowed hosts = %v, want %v", got, want)
 	}
 }

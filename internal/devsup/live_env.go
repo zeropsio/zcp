@@ -36,11 +36,19 @@ func ReadLiveEnv(path string) map[string]string {
 	return out
 }
 
+// viteAllowedHosts has a Vite dev server (Angular's too) answer the project's
+// internal names beside the hosts its config lists. A crewmate, a reviewer or
+// another service opens a copy at its own name
+// (node-id-N.runtime.<pool>.zerops), which no config can list before the copy
+// exists; Vite refuses a name it does not know with a 403.
+const viteAllowedHosts = "__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=.zerops"
+
 // serverStartEnv is a server's environment at its start: the service's
 // variables as the live store holds them now over the supervisor's own boot
-// environment, then the server's overlay over both.
+// environment, then the server's overlay over both. A value the service or the
+// overlay sets for viteAllowedHosts' name stands in its place.
 func serverStartEnv(boot []string, live func() map[string]string, overlay map[string]string) []string {
-	base := boot
+	base := append([]string{viteAllowedHosts}, boot...)
 	if live != nil {
 		base = withOverlay(base, live())
 	}
