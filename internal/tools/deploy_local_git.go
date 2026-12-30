@@ -180,7 +180,7 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 				"",
 			), WithRecoveryStatus(), WithEnd(end))
 		}
-	case current != "" && input.RemoteURL != "" && topology.CanonicalRepoURL(current) != topology.CanonicalRepoURL(effectiveRemote):
+	case current != "" && input.RemoteURL != "" && !topology.SameRepoURL(current, effectiveRemote):
 		end := refused("remoteUrl mismatch with existing origin", topology.FailureClassConfig)
 		return convertError(platform.NewPlatformError(
 			platform.ErrInvalidParameter,

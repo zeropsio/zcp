@@ -82,6 +82,33 @@ func TestCanonicalRepoURL_Idempotent(t *testing.T) {
 	}
 }
 
+// witness: internal/topology/repo_url.go | return "https://" + host + "/" + path → return remote
+func TestSameRepoURL_RUSSH_OnePushDestination(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		a, b string
+		want bool
+	}{
+		{"scp", "git@github.com:owner/app.git", "https://GITHUB.COM/Owner/App/", true},
+		{"ssh with subgroup", "https://gitlab.com/group/sub/app", "ssh://git@gitlab.com/group/sub/app.git/", true},
+		{"ssh alias", "git+ssh://git@github.com/owner/app", "git@github.com:owner/app", true},
+		{"another host", "git@github.com:owner/app", "https://gitlab.com/owner/app", false},
+		{"another path", "git@gitlab.com:group/sub/app", "https://gitlab.com/group/app", false},
+		{"another login", "ssh://other@github.com/owner/app", "https://github.com/owner/app", false},
+		{"custom port", "ssh://git@github.com:2222/owner/app", "https://github.com/owner/app", false},
+		{"unknown host", "git@host.test:owner/app", "https://host.test/owner/app", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := SameRepoURL(tt.a, tt.b); got != tt.want {
+				t.Errorf("SameRepoURL(%q, %q) = %v, want %v", tt.a, tt.b, got, tt.want)
+			}
+		})
+	}
+}
+
 // Two addresses name the same repository regardless of the case of its host,
 // owner and name, a trailing ".git" or a trailing slash.
 func TestSameRepoURL(t *testing.T) {

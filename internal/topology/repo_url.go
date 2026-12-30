@@ -138,10 +138,29 @@ func IsPublicGitHost(raw string) bool {
 	return publicGitHosts[strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")]
 }
 
-// SameRepoURL reports whether two addresses name the same repository: equal
-// in canonical form (CanonicalRepoURL) but for case, which hosts like GitHub
-// ignore in the host, owner and name.
+// SameRepoURL compares canonical addresses without regard to case. On known
+// public hosts, the git login over SSH uses the same repository path as HTTPS.
 func SameRepoURL(a, b string) bool {
-	a = CanonicalRepoURL(a)
-	return a != "" && strings.EqualFold(a, CanonicalRepoURL(b))
+	a = repoComparisonURL(a)
+	return a != "" && strings.EqualFold(a, repoComparisonURL(b))
+}
+
+func repoComparisonURL(remote string) string {
+	remote = CanonicalRepoURL(remote)
+	address, separator := remote, ":"
+	if scheme, rest, ok := strings.Cut(remote, "://"); ok {
+		if !IsSSHScheme(scheme) {
+			return remote
+		}
+		address, separator = rest, "/"
+	}
+	address, ok := strings.CutPrefix(address, "git@")
+	if !ok {
+		return remote
+	}
+	host, path, _ := strings.Cut(address, separator)
+	if !publicGitHosts[strings.ToLower(host)] || path == "" || strings.HasPrefix(path, "/") || strings.ContainsAny(path, "?#") {
+		return remote
+	}
+	return "https://" + host + "/" + path
 }
