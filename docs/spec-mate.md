@@ -7644,9 +7644,10 @@ It never recommends launch-production or tag-consuming CI for HQ.
 `TestHandleRelease_HQExplainsProductionWithoutLegacyPipelineAdvice` covers both missing and stale
 legacy launch records. Nothing has been released by this tool.
 Outside HQ the source-side release route verifies a clean tree and pushed HEAD. Pass `service`
-without `releaseVersion` to receive `status="release-prompt"`, the next `vX.Y.Z` suggestion derived
-from remote tags, and the exact confirmation call. After the user confirms, re-call with
-`releaseVersion` to tag and push that verified HEAD; the tag fires the production pipeline.
+without `releaseVersion` to receive `status="release-prompt"`, the full `head`, and the next `vX.Y.Z` suggestion.
+Local mode considers checkout tags as well as remote tags when suggesting a version.
+After the user confirms the version and commit, send both `releaseVersion` and `releaseCommit`.
+The pushed HEAD must still match that commit. In local mode the user runs the tag commands.
 The input schema keeps the HQ/outside-HQ distinction and call prerequisites concise; the release
 results carry the full walkthrough when requested, rather than paying for it on every `tools/list`.
 `TestHandleRelease_HQHandsOffBeforeLegacyPreflight`, `TestHandleRelease_AWiredPairHandsOff`, and

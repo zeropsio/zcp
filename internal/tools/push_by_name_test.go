@@ -173,8 +173,12 @@ func (lab *pushByName) push(remote, branch string) (string, bool) {
 
 // release releases v1.0.0, of lab.commit where one is named.
 func (lab *pushByName) release() (string, bool) {
+	commit := lab.commit
+	if commit == "" {
+		commit = lab.git(lab.dir, "rev-parse", "HEAD")
+	}
 	res, _, _ := handleRelease(lab.t.Context(), nil, "proj-1", laptopShell{dir: lab.dir, unlisted: lab.unlisted, cut: lab.cut},
-		WorkflowInput{Service: "appdev", ReleaseVersion: "v1.0.0", ReleaseCommit: lab.commit}, lab.stateDir, runtime.Info{InContainer: true})
+		WorkflowInput{Service: "appdev", ReleaseVersion: "v1.0.0", ReleaseCommit: commit}, lab.stateDir, runtime.Info{InContainer: true})
 	return extractText(res), !res.IsError
 }
 
@@ -327,7 +331,7 @@ func TestRelease_LOTAGTHERE_ATagAlreadyThereIsNoRelease(t *testing.T) {
 // A tag push that lost its connection may have reached the remote: the
 // remote's own tag decides what the release says.
 //
-// witness: internal/tools/workflow_release.go | commit != "" && !strings.HasPrefix(proof.LocalHead, commit) → false
+// witness: internal/tools/workflow_release.go | if commit != proof.LocalHead { → if false {
 // witness: internal/tools/workflow_release.go | case readErr == nil && held == proof.LocalHead: → case false:
 // witness: internal/tools/workflow_release.go | if ops.GitTagPushRefused(string(pushed), version) { → if true {
 // witness: internal/tools/workflow_release.go | if ops.GitTagPushRefused(string(pushed), version) { → if false {

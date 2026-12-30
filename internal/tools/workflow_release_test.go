@@ -172,13 +172,13 @@ func TestHandleRelease_TagsAndPushes(t *testing.T) {
 
 	// Duplicate refused.
 	dup, _, _ := handleRelease(context.Background(), nil, "", ssh,
-		WorkflowInput{Service: "weather", ReleaseVersion: "v1.0.0"}, stateDir, runtime.Info{InContainer: true})
+		WorkflowInput{Service: "weather", ReleaseVersion: "v1.0.0", ReleaseCommit: "abc123def456"}, stateDir, runtime.Info{InContainer: true})
 	if !dup.IsError || !strings.Contains(extractText(dup), "already exists") {
 		t.Errorf("duplicate tag must refuse; got: %s", extractText(dup))
 	}
 
 	result, _, _ := handleRelease(context.Background(), nil, "", ssh,
-		WorkflowInput{Service: "weather", ReleaseVersion: "v1.0.1"}, stateDir, runtime.Info{InContainer: true})
+		WorkflowInput{Service: "weather", ReleaseVersion: "v1.0.1", ReleaseCommit: "abc123def456"}, stateDir, runtime.Info{InContainer: true})
 	if result.IsError {
 		t.Fatalf("release should succeed, got: %s", extractText(result))
 	}

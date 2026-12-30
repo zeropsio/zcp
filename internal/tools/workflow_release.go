@@ -37,7 +37,7 @@ const releaseFirstVersion = "v1.0.0"
 // §7, a maintainer's "ten člověk řekne, že chce release"): verify the working
 // tree is clean and HEAD is on the remote (the P-LP-11 read, reused),
 // derive the next semver from the remote's existing v* tags, and — once
-// the user confirmed a version — create the annotated tag at HEAD and
+// the user confirmed a version and commit — tag that commit and
 // push it. The tag fires whichever production pipeline exists (the
 // launch-emitted Actions tag workflow or the dashboard TAG integration).
 //
@@ -47,7 +47,7 @@ const releaseFirstVersion = "v1.0.0"
 //
 // Two-call narrowing: without releaseVersion the handler returns
 // status="release-prompt" carrying the freshness evidence + suggested
-// next version; the re-call with releaseVersion executes the tag push.
+// next version. Confirmation requires releaseVersion and releaseCommit.
 //
 // A pair keyed by its dev pool has no checkout: its release tags the
 // origin's tracked tip itself (releasePoolPart, docs/spec-workflows.md
@@ -128,7 +128,7 @@ func handleRelease(
 		named := checkoutRemoteFor(ctx, sshDeployer, meta.Hostname, "/var/www", meta.RemoteURL)
 		remote = checkoutPushRemoteFor(ctx, sshDeployer, meta.Hostname, "/var/www", named, meta.RemoteURL)
 	}
-	existing, suggestion := releaseTagSuggestion(ctx, sshDeployer, rt, meta.Hostname, remote)
+	remoteTags, existing, suggestion := releaseTagSuggestion(ctx, sshDeployer, rt, meta.Hostname, remote)
 
 	if input.ReleaseVersion == "" {
 		return jsonResult(map[string]any{
@@ -138,7 +138,7 @@ func handleRelease(
 			"existingTags":     existing,
 			"suggestedVersion": suggestion,
 			"pipeline":         releasePipelineNote(meta),
-			"nextStep":         fmt.Sprintf("Confirm the version with the user (suggested %q), then re-call: zerops_workflow action=\"release\" service=%q releaseVersion=%q. The tag is created at the verified pushed HEAD and fires the production pipeline.", suggestion, meta.Hostname, suggestion),
+			"nextStep":         fmt.Sprintf("Confirm the version and commit with the user, then call zerops_workflow action=\"release\" service=%q releaseVersion=%q releaseCommit=%q. Pushing the tag starts the production pipeline.", meta.Hostname, suggestion, proof.LocalHead),
 		}), nil, nil
 	}
 
@@ -157,22 +157,43 @@ func handleRelease(
 			fmt.Sprintf("Pick the next free version (suggested %q).", next),
 		), WithRecoveryStatus())
 	}
-	if slices.Contains(existing, version) {
+	if slices.Contains(remoteTags, version) {
 		return tagExists(suggestion), nil, nil
 	}
-	if commit := strings.TrimSpace(input.ReleaseCommit); commit != "" && !strings.HasPrefix(proof.LocalHead, commit) {
+	commit := strings.TrimSpace(input.ReleaseCommit)
+	if commit == "" {
+		return convertError(platform.NewPlatformError(
+			platform.ErrInvalidParameter,
+			"releaseCommit is required with releaseVersion",
+			"Request a release prompt without a version. Confirm the version and full commit with the user, then send both.",
+		), WithRecoveryStatus()), nil, nil
+	}
+	if commit != proof.LocalHead {
 		return convertError(platform.NewPlatformError(
 			platform.ErrPreflightFailed,
-			fmt.Sprintf("release refused: HEAD on %q is %s, not releaseCommit %s", meta.Hostname, shortSHA(proof.LocalHead), shortSHA(commit)),
+			fmt.Sprintf("release refused: HEAD on %q is %s, not releaseCommit %s", meta.Hostname, proof.LocalHead, commit),
 			fmt.Sprintf("Nothing was tagged. Call zerops_workflow action=\"release\" service=%q without a version, then confirm the new commit and its version with the user.", meta.Hostname),
 		), WithRecoveryStatus()), nil, nil
 	}
 
 	if !rt.InContainer {
+		ref := "refs/tags/" + version
+		push := "git push origin " + ops.ShellQuote(ref)
+		if slices.Contains(existing, version) {
+			held, err := runGit(ctx, "", "rev-parse", "--verify", ref+"^{commit}")
+			fix := fmt.Sprintf("Could not confirm that the local tag points to %s. Choose another version such as %s.", commit, suggestion)
+			if err == nil && strings.TrimSpace(held) == commit {
+				fix = "The tag points to the confirmed commit. To publish it, run " + push
+			}
+			return convertError(platform.NewPlatformError(
+				platform.ErrInvalidParameter,
+				fmt.Sprintf("release tag %q already exists locally", version), fix,
+			), WithRecoveryStatus()), nil, nil
+		}
 		return convertError(platform.NewPlatformError(
 			platform.ErrNotImplemented,
 			"action=release runs the tag push on the container push source; in local mode tag from your own shell",
-			"Run locally: git tag -a "+ops.ShellQuote(version)+" -m "+ops.ShellQuote("release "+version)+" "+ops.ShellQuote(proof.LocalHead)+" && git push origin "+ops.ShellQuote(version),
+			"Run locally: git tag -a "+ops.ShellQuote(version)+" -m "+ops.ShellQuote("release "+version)+" "+ops.ShellQuote(proof.LocalHead)+" && "+push,
 		), WithRecoveryStatus()), nil, nil
 	}
 	tagCmd := ops.BuildGitTagPushCommand("/var/www", remote, version, proof.LocalHead)
@@ -383,36 +404,40 @@ func hqReleaseHandoff(rt runtime.Info, stateDir string) *mcp.CallToolResult {
 	return jsonResult(answer)
 }
 
-// releaseTagSuggestion reads the remote's v* tags (authenticated — works
-// for private repos) and suggests the next patch bump. Defaults to
-// v1.0.0 on a tag-less repo. Best-effort: a read failure yields the
-// default suggestion with no existing list.
-func releaseTagSuggestion(ctx context.Context, sshDeployer ops.SSHDeployer, rt runtime.Info, hostname, remote string) ([]string, string) {
+// Only the remote list proves publication. The version suggestion also
+// accounts for names that the local checkout already holds.
+func releaseTagSuggestion(ctx context.Context, sshDeployer ops.SSHDeployer, rt runtime.Info, hostname, remote string) ([]string, []string, string) {
 	if !rt.InContainer {
 		return localReleaseTagSuggestion(ctx, remote)
 	}
 	if sshDeployer == nil {
-		return nil, releaseFirstVersion
+		return nil, nil, releaseFirstVersion
 	}
 	out, err := sshDeployer.ExecSSH(ctx, hostname, "cd /var/www && "+ops.BuildGitTagListCommand(remote))
 	if err != nil {
-		return nil, releaseFirstVersion
+		return nil, nil, releaseFirstVersion
 	}
-	return releaseNextVersion(listedTagNames(string(out)))
+	tags, next := releaseNextVersion(listedTagNames(string(out)))
+	return tags, tags, next
 }
 
 // localReleaseTagSuggestion is releaseTagSuggestion for the checkout zcp runs
 // in. It takes the checkout's own tags too, because the person's git tag
 // refuses a name already there; what it cannot read lists none.
-func localReleaseTagSuggestion(ctx context.Context, remote string) ([]string, string) {
+func localReleaseTagSuggestion(ctx context.Context, remote string) ([]string, []string, string) {
 	origin, _ := readLocalGitRemote(ctx, "")
 	noPrompt := []string{"GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o BatchMode=yes"}
-	listed, _ := runGitWithEnv(ctx, "", noPrompt, "ls-remote", "--tags", gitRemoteFor(origin, remote), "v*")
-	names := listedTagNames(listed)
+	listed, err := runGitWithEnv(ctx, "", noPrompt, "ls-remote", "--tags", gitRemoteFor(origin, remote), "v*")
+	var remoteTags []string
+	if err == nil {
+		remoteTags = listedTagNames(listed)
+	}
+	names := slices.Clone(remoteTags)
 	if own, err := runGit(ctx, "", "tag", "--list", "v*"); err == nil {
 		names = append(names, strings.Fields(own)...)
 	}
-	return releaseNextVersion(names)
+	existing, next := releaseNextVersion(names)
+	return remoteTags, existing, next
 }
 
 // listedTagNames are the tags of a git ls-remote --tags output, an annotated

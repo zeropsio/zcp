@@ -109,7 +109,7 @@ func TestBuildIntegration_GDNoStop_NamesWhatStillBuilds(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/workflow_release.go | return localReleaseTagSuggestion(ctx, remote) → return nil, releaseFirstVersion
+// witness: internal/tools/workflow_release.go | return localReleaseTagSuggestion(ctx, remote) → return nil, nil, releaseFirstVersion
 // witness: internal/tools/workflow_release.go | names = append(names, strings.Fields(own)...) → _ = own
 func TestRelease_GDNextTag_FollowsTheTagsOfACheckout(t *testing.T) {
 	for _, tc := range []struct {
@@ -139,8 +139,75 @@ func TestRelease_GDNextTag_FollowsTheTagsOfACheckout(t *testing.T) {
 			if tc.local != "" {
 				git("tag", tc.local)
 			}
-			if _, got := releaseTagSuggestion(t.Context(), nil, runtime.Info{}, "myproject", remote); got != tc.want {
+			if _, _, got := releaseTagSuggestion(t.Context(), nil, runtime.Info{}, "myproject", remote); got != tc.want {
 				t.Errorf("suggested %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/workflow_release.go | if commit != proof.LocalHead { → if !strings.HasPrefix(proof.LocalHead, commit) {
+func TestRelease_GDApproval_RequiresTheFullCommitFromThePrompt(t *testing.T) {
+	const approved = "1234567890abcdef1234567890abcdef12345678"
+	for _, tc := range []struct{ name, head, commit string }{
+		{"missing after another push", "abcdef1234567890abcdef1234567890abcdef12", ""},
+		{"abbreviated", approved, approved[:10]},
+		{"another push", "abcdef1234567890abcdef1234567890abcdef12", approved},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stateDir := t.TempDir()
+			seedReleaseMeta(t, stateDir, nil)
+			ssh := &containerSSHStub{}
+			rt := runtime.Info{InContainer: true}
+			input := WorkflowInput{Service: "weather"}
+			stubPushProof(t, LaunchPushProofResult{LocalHead: approved, RemoteHead: approved})
+			prompt, _, _ := handleRelease(t.Context(), nil, "", ssh, input, stateDir, rt)
+			var body struct{ Head, NextStep string }
+			if err := json.Unmarshal([]byte(extractText(prompt)), &body); err != nil || body.Head != approved ||
+				!strings.Contains(body.NextStep, `releaseCommit="`+approved+`"`) {
+				t.Errorf("prompt lacks the full commit or confirmation call: %s", extractText(prompt))
+			}
+			stubPushProof(t, LaunchPushProofResult{LocalHead: tc.head, RemoteHead: tc.head})
+			input.ReleaseVersion, input.ReleaseCommit = "v1.0.0", tc.commit
+			res, _, _ := handleRelease(t.Context(), nil, "", ssh, input, stateDir, rt)
+			if !res.IsError || !strings.Contains(extractText(res), "releaseCommit") || strings.Contains(strings.Join(ssh.commands, "\n"), "git tag -a") {
+				t.Errorf("expected refusal before tagging, got %s with %v", extractText(res), ssh.commands)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/workflow_release.go | if slices.Contains(remoteTags, version) { → if slices.Contains(remoteTags, version) || slices.Contains(existing, version) {
+// witness: internal/tools/workflow_release.go | err == nil && strings.TrimSpace(held) == commit → err == nil || strings.TrimSpace(held) == commit
+func TestRelease_GDLocalTag_OnlyOffersToPushTheConfirmedCommit(t *testing.T) {
+	for _, tc := range []struct {
+		name, want                    string
+		tag, moved, pushed, offerPush bool
+	}{
+		{"free", "git tag -a", false, false, false, true},
+		{"local", "already exists locally", true, false, false, true},
+		{"older local tag", "already exists locally", true, true, false, false},
+		{"both", "already exists on the remote", true, false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lab := newPushByName(t, true, "recorded")
+			t.Chdir(lab.dir)
+			if tc.tag {
+				runGitFixtureCmd(t, lab.dir, "tag", "-a", "v1.0.0", "-m", "release")
+			}
+			if tc.moved {
+				runGitFixtureCmd(t, lab.dir, "commit", "--allow-empty", "-m", "later")
+				runGitFixtureCmd(t, lab.dir, "push", "origin", "main")
+			}
+			if tc.pushed {
+				runGitFixtureCmd(t, lab.dir, "push", "origin", "v1.0.0")
+			}
+			head := lab.git(lab.dir, "rev-parse", "HEAD")
+			input := WorkflowInput{Service: "appdev", ReleaseVersion: "v1.0.0", ReleaseCommit: head}
+			res, _, _ := handleRelease(t.Context(), nil, "", nil, input, lab.stateDir, runtime.Info{})
+			said := extractText(res)
+			if !strings.Contains(said, tc.want) || strings.Contains(said, "git push") != tc.offerPush || (!tc.tag && !strings.Contains(said, head)) {
+				t.Errorf("want %q, push offered %t, got %s", tc.want, tc.offerPush, said)
 			}
 		})
 	}
@@ -389,7 +456,7 @@ func TestRelease_GDTagCommit_ManualTagsNameTheVerifiedCommit(t *testing.T) {
 		}
 	}
 	for version, field := range map[string]string{"": "head", "v2.0.0": "suggestion"} {
-		result, _, _ := handleRelease(t.Context(), nil, "", nil, WorkflowInput{Service: "weather", ReleaseVersion: version}, stateDir, runtime.Info{})
+		result, _, _ := handleRelease(t.Context(), nil, "", nil, WorkflowInput{Service: "weather", ReleaseVersion: version, ReleaseCommit: sha}, stateDir, runtime.Info{})
 		var body map[string]any
 		if err := json.Unmarshal([]byte(getTextContent(t, result)), &body); err != nil {
 			t.Fatal(err)

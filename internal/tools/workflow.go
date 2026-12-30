@@ -234,16 +234,8 @@ type WorkflowInput struct {
 	// per promoted runtime (gap plan P2.1 — HA consent: 2 recommended,
 	// 1 allowed with explicit consent, more for load).
 	RuntimeScaling map[string]launchRuntimeScaling `json:"runtimeScaling,omitempty" jsonschema:"Launch-production only: per-runtime consented container counts {hostname:{minContainers,maxContainers}}. Default (no entry) applies the production HA floor of 2."`
-	// ReleaseVersion applies only outside HQ; an HQ release is always handed
-	// to the person in Mate. It confirms action="release" (the §7
-	// source-side release act): vMAJOR.MINOR.PATCH, tagged at the
-	// verified pushed HEAD. Empty → the handler returns release-prompt
-	// with the suggested next version derived from the remote's tags.
-	ReleaseVersion string `json:"releaseVersion,omitempty" jsonschema:"Release action outside HQ only (HQ always hands off to the person in Mate): the version tag to create (vMAJOR.MINOR.PATCH). Omit to get a release-prompt with the suggested next version; confirm with the user before re-calling with the value."`
-	// ReleaseCommit is the commit a release-prompt of a pair keyed by its dev
-	// pool named (docs/spec-workflows.md §10 P-LP-21): the confirming call
-	// tags that commit only while it is still the origin's tip.
-	ReleaseCommit string `json:"releaseCommit,omitempty" jsonschema:"Release of a pair whose dev half is a dev pool: the commit its release-prompt named, sent with releaseVersion; tagged only while still the origin's tip. Any other pair: optional, the release is refused when HEAD is another commit."`
+	ReleaseVersion string                          `json:"releaseVersion,omitempty" jsonschema:"For a source release, omit this field to get a suggested version and commit. Confirm both with the user, then send the version (vMAJOR.MINOR.PATCH) with releaseCommit."`
+	ReleaseCommit  string                          `json:"releaseCommit,omitempty" jsonschema:"Required with releaseVersion. Send the full commit from the release prompt. It must still match the pushed tip."`
 	// PipelineTagRegex overrides the default tag-trigger regex
 	// (^v\\d+\\.\\d+\\.\\d+$, the Zerops-documented production
 	// recommendation). Surface only — the value is embedded in the
