@@ -21,6 +21,9 @@ type ImportPlan struct {
 	overrideAll        bool
 	replacements       []platform.ServiceStack
 	kept               []string
+	// BeforeSend runs right before the document is sent, once nothing else can
+	// stop it; its error stops the import.
+	BeforeSend func(context.Context) error
 }
 
 // PrepareImport selects replacements once. If a name is absent or being deleted,

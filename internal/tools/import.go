@@ -177,9 +177,10 @@ func registerImport(srv *mcp.Server, client platform.Client, projectID string, e
 		} else if blocked != nil {
 			return blocked, nil, nil
 		}
-		kept, err := saves.Save(ctx)
-		if err != nil {
-			return convertError(err), nil, nil
+		var kept string
+		plan.BeforeSend = func(ctx context.Context) (err error) {
+			kept, err = saves.Save(ctx)
+			return err
 		}
 		result, err := plan.ApplyImport(ctx, bearerService(rt))
 		if err = saves.Sent(ctx, err); err != nil {

@@ -2062,6 +2062,13 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 			m.guard.kept = &saves[i]
 		}
 		rereadMembers(ctx, d, members, branch, settledHead, copies)
+		// Whatever becomes of the branch, the save is all that is left of a
+		// copy that got lost meanwhile.
+		for _, m := range members {
+			if m.lost != "" || m.guard.lost != "" {
+				m.guard.kept.left()
+			}
+		}
 	}
 	moved := settledHead != "" && movedCheckout(members)
 	if saveErr == nil {
@@ -2076,6 +2083,9 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 		err = dropEndedOnCall(ctx, d, members, reparkMembers(ctx, d, members, err))
 		after, note := rewireGroupAfterFailure(ctx, d, members, siblings, rewired, false)
 		err = withNote(err, note)
+		for _, m := range members {
+			err = withNote(err, m.guard.kept.recovery())
+		}
 		return LeaseChange{Rewired: mergeGroupRewires(rewired, after)}, unsavedRefusal(members, err)
 	}
 	return releaseMembers(ctx, d, members, siblings, rewired, again), nil

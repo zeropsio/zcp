@@ -177,6 +177,12 @@ func (p *ImportPlan) ApplyImport(ctx context.Context, bearerOn string) (*ImportR
 		written = "the project's values from this import are already written: " + strings.Join(projectEnvsSet, ", ")
 	}
 
+	if p.BeforeSend != nil {
+		if err := p.BeforeSend(ctx); err != nil {
+			err = withNote(err, written)
+			return nil, err
+		}
+	}
 	sent := time.Now()
 	result, err := client.ImportServices(ctx, projectID, yamlContent)
 	fmt.Fprintf(os.Stderr, "[zcp] import of %s into project %s answered in %d ms (err %v)\n", strings.Join(hostnames, ", "), projectID, time.Since(sent).Milliseconds(), err)

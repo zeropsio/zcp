@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -165,10 +166,10 @@ func listSaves(dir, scope string, now time.Time) ([]completedSave, error) {
 	return saves, nil
 }
 
-// makeRoom removes the saves past their time and the oldest ones over the
-// Mate's limit, up to the first of own: a newer one is another return's, which
-// makes its own room.
-func makeRoom(dir string, now time.Time, own map[string]bool) error {
+// makeRoom removes the saves past their time and the oldest ones over limit,
+// up to the first of own: a newer one is another return's, which makes its own
+// room.
+func makeRoom(dir string, now time.Time, own map[string]bool, limit int64) error {
 	saves, err := listSaves(dir, "", now)
 	if err != nil {
 		return fmt.Errorf("check saved files: %w", err)
@@ -178,7 +179,7 @@ func makeRoom(dir string, now time.Time, own map[string]bool) error {
 		total += s.size
 	}
 	for _, oldest := range saves {
-		if own[oldest.name] || total <= keptMateLimit && now.Before(oldest.at.Add(keptLifetime)) {
+		if own[oldest.name] || total <= limit && now.Before(oldest.at.Add(keptLifetime)) {
 			break
 		}
 		if err := dropSave(dir, oldest.name); err != nil {
@@ -286,18 +287,49 @@ func KeptSaves(stateDir string, now time.Time, shown int) string {
 
 // savedCopy is one copy's save on trial. It stays once its copy may be gone:
 // the return was sent and not refused. Until then the originals are still in
-// the copy, and settle removes the save.
+// the copy, and settle removes the save. Only a copy that is known to be gone
+// lets older saves make room: they may be the only copies of somebody's files.
 type savedCopy struct {
 	folder, note string
 	files        []keptFile
 	stays        bool
 	unanswered   bool
+	gone         bool
 }
 
 type savedCopies []savedCopy
 
 // keptSettleWait bounds the wait for another return that is writing its save.
 const keptSettleWait = time.Minute
+
+// keptDiskLeft is the Mate's disk no save takes. Attempts whose answer is lost
+// keep a save each and remove none, so the disk is their bound.
+const keptDiskLeft int64 = 1_000_000_000
+
+func (d LeaseDeps) keptDiskFree(dir string) (int64, error) {
+	if d.diskFree != nil {
+		return d.diskFree(dir)
+	}
+	return diskFree(dir)
+}
+
+// roomFor refuses a save the disk has no room for beside the older ones.
+func roomFor(d LeaseDeps, dir string, copies []keptCopy) error {
+	var need int64
+	for _, c := range copies {
+		for _, f := range c.files {
+			need += f.size
+		}
+	}
+	free, err := d.keptDiskFree(dir)
+	if err != nil {
+		return fmt.Errorf("read the free disk of %s: %w", dir, err)
+	}
+	if free-need < keptDiskLeft {
+		return fmt.Errorf("zcp's disk has %d MB free, and saving %d MB must leave %d MB, so the copy stays. The files saved from earlier copies are in %s: take out what is needed there, delete the rest and return the copy again", free/1e6, need/1e6, keptDiskLeft/1_000_000, dir)
+	}
+	return nil
+}
 
 func (s *savedCopy) stay() {
 	if s != nil {
@@ -319,6 +351,13 @@ func (s *savedCopy) refused() {
 	}
 }
 
+// left is a copy known to be gone: released, or no longer this Mate's.
+func (s *savedCopy) left() {
+	if s != nil {
+		s.stays, s.gone = true, true
+	}
+}
+
 func (s *savedCopy) recovery() string {
 	if s == nil || !s.stays {
 		return ""
@@ -327,7 +366,7 @@ func (s *savedCopy) recovery() string {
 }
 
 // settle ends a call's saves once its return is decided, on every route: those
-// that do not stay go, and only for one that stays do older saves make room.
+// that do not stay go, and only for a copy that is gone do older saves make room.
 // The return is over by then, so what cannot be removed waits for a later one.
 func (s savedCopies) settle(ctx context.Context, d LeaseDeps) {
 	if !slices.ContainsFunc(s, func(c savedCopy) bool { return c.folder != "" }) {
@@ -340,18 +379,19 @@ func (s savedCopies) settle(ctx context.Context, d LeaseDeps) {
 		return
 	}
 	defer unlock()
-	own := map[string]bool{}
+	own, gone := map[string]bool{}, false
 	for _, c := range s {
 		switch {
 		case c.folder == "":
 		case c.stays:
 			own[filepath.Base(c.folder)] = true
+			gone = gone || c.gone
 		default:
 			_ = dropSave(dir, filepath.Base(c.folder))
 		}
 	}
-	if len(own) > 0 {
-		_ = makeRoom(dir, d.now(), own)
+	if gone {
+		_ = makeRoom(dir, d.now(), own, keptMateLimit)
 	}
 }
 
@@ -368,7 +408,8 @@ func (s savedCopies) check() error {
 }
 
 // saveCopies saves the copies' files beside every older save. The caller defers
-// settle on what it returns; after an error nothing of this call is left.
+// settle on what it returns; after an error nothing of this call is left. Only
+// saves past their time go first: nobody is told of them any more.
 func saveCopies(ctx context.Context, d LeaseDeps, copies []keptCopy) (savedCopies, error) {
 	saves := make(savedCopies, len(copies))
 	have := false
@@ -386,7 +427,10 @@ func saveCopies(ctx context.Context, d LeaseDeps, copies []keptCopy) (savedCopie
 		return nil, fmt.Errorf("keep ignored files: %w", err)
 	}
 	defer unlock()
-	if err := dropPartials(dir); err != nil {
+	if err := errors.Join(dropPartials(dir), makeRoom(dir, d.now(), nil, math.MaxInt64)); err != nil {
+		return nil, fmt.Errorf("keep ignored files: %w", err)
+	}
+	if err := roomFor(d, dir, copies); err != nil {
 		return nil, fmt.Errorf("keep ignored files: %w", err)
 	}
 	remaining := recoveryNames

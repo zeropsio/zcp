@@ -138,3 +138,34 @@ func TestDestructiveCalls_LPKeepCalls_TheFilesStayWithATakenCall(t *testing.T) {
 		}
 	}
 }
+
+// The project's values are written before the services are sent. When that
+// write is the one that got no answer, nothing was replaced.
+//
+// witness: internal/ops/import.go | if p.BeforeSend != nil { → if false {
+// witness: internal/tools/import.go | plan.BeforeSend = func(ctx context.Context) (err error) { → _, _ = saves.Save(ctx); plan.BeforeSend = func(ctx context.Context) (err error) {
+func TestImport_LPKeepImport_NothingIsSavedBeforeTheImportGoes(t *testing.T) {
+	t.Parallel()
+	for _, answered := range []bool{true, false} {
+		mock := overrideMock()
+		if !answered {
+			mock.WithError("CreateProjectEnv", platform.NewPlatformError(platform.ErrZeropsWriteUncertain, "no answer", ""))
+		}
+		deps := ops.LeaseDeps{Client: mock, ProjectID: "proj-1", StateDir: t.TempDir(), MateEnabled: true, SSH: newUploadSSH(t)}
+		if err := workflow.WriteServiceMeta(deps.StateDir, &workflow.ServiceMeta{Hostname: "api", Mode: topology.PlanModeDev}); err != nil {
+			t.Fatal(err)
+		}
+		srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0"}, nil)
+		RegisterImport(srv, mock, "proj-1", testEngine(t), "", nil, runtime.Info{}, WithReplacedCopies(func() ops.LeaseDeps { return deps }))
+		args := map[string]any{"content": "project:\n  envVariables:\n    PLACE: Brno\nservices:\n" + ovrAPI, "override": true, "consent": []string{"api"}}
+		res := callTool(t, srv, "zerops_import", args)
+		if r := parseScaleRefusal(t, res); r.WouldDestroy != nil {
+			args["confirmDestructive"] = map[string]any{"operation": r.WouldDestroy.Operation, "acknowledgedTargets": r.WouldDestroy.Targets}
+			res = callTool(t, srv, "zerops_import", args)
+		}
+		kept, err := filepath.Glob(filepath.Join(deps.StateDir, "kept", "*save-*"))
+		if err != nil || res.IsError == answered || (len(kept) == 1) != answered || mock.CallCount("CreateProjectEnv") != 1 {
+			t.Fatalf("answered %t left %v: %s", answered, kept, getTextContent(t, res))
+		}
+	}
+}

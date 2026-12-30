@@ -53,6 +53,7 @@ type LeaseDeps struct {
 	heldKey     string
 	saves       *CopySaves
 	kept        *savedCopy // the save of the copy this return takes
+	diskFree    func(dir string) (int64, error)
 	mateAcquire bool
 	// draftAcquire: the acquire is zcp's own, for a Draft (DP-44), refused
 	// once the branch's group holds no copy of the agent's.
@@ -1639,6 +1640,7 @@ func releaseGuarded(ctx context.Context, d LeaseDeps, rec leaseRecord, guard lea
 	var err error
 	d.kept = guard.kept
 	if guard.lost != "" {
+		guard.kept.left()
 		view, err = dropLostLease(ctx, d, rec, guard.lost)
 	} else {
 		view, err = releaseAndDetach(ctx, d, rec, rec.alias())
@@ -1647,7 +1649,7 @@ func releaseGuarded(ctx context.Context, d LeaseDeps, rec leaseRecord, guard lea
 	// only the record could not be dropped.
 	var stays *recordStaysError
 	if err == nil || errors.As(err, &stays) {
-		guard.kept.stay()
+		guard.kept.left()
 	}
 	if err != nil {
 		return LeaseView{}, err

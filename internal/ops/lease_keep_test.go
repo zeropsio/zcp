@@ -494,7 +494,7 @@ func TestLeaseRelease_LPKeepLimit_ConcurrentReturnsCountTheIncomingSave(t *testi
 		if err != nil {
 			t.Fatal(err)
 		}
-		saves[0].stay()
+		saves[0].left()
 		saves.settle(t.Context(), d)
 	}
 	save()

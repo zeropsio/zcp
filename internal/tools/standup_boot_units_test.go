@@ -690,7 +690,8 @@ func TestStandupBoot_SBTarget_AnOlderStageCannotClearTheFailedTarget(t *testing.
 	}
 }
 
-// witness: internal/tools/standup_boot.go | if svc == nil || !svc.IsLive() { → if svc == nil {
+// witness: internal/tools/standup_boot.go | return !svc.IsLive() → return false
+// witness: internal/tools/standup_boot.go | if svc == nil { → if svc != nil && !svc.IsLive() { return true }; if svc == nil {
 // witness: internal/tools/standup_boot.go | return !svc.HasDeployedCode() || err != nil || bearer == "" → return !svc.HasDeployedCode() || err == nil || bearer == ""
 // witness: internal/tools/standup_boot.go | return !svc.HasDeployedCode() || err != nil || bearer == "" → return err != nil || bearer == ""
 // witness: internal/tools/standup_boot.go | return !svc.HasDeployedCode() || err != nil || bearer == "" → return !svc.HasDeployedCode() || err != nil || bearer == "never"
@@ -714,6 +715,11 @@ func TestStandupBoot_SBOutside_ThePooledRunCannotClearAnotherFailure(t *testing.
 		if got := bootSection(t, d, p, draftRow); got.State != want {
 			t.Errorf("a built Draft pool with bearer %q left the setup %s, want %s", bearer, got.State, want)
 		}
+	}
+	draft.Status = platform.ReadServiceStatus("STOPPED")
+	d, p, _ := bootSetup(t, draft)
+	if got := bootSection(t, d, p, draftRow); got.State != mate.StandupDone {
+		t.Errorf("a built Draft pool asleep left the setup %s", got.State)
 	}
 	draft.ActiveAppVersion = nil
 	for _, svc := range []platform.ServiceStack{classic, draft} {

@@ -19,6 +19,15 @@ const leaseKeyLocksHeld = true
 // again.
 const leaseKeyLockPoll = 50 * time.Millisecond
 
+// diskFree is the bytes a file under dir can still take.
+func diskFree(dir string) (int64, error) {
+	var st unix.Statfs_t
+	if err := unix.Statfs(dir, &st); err != nil {
+		return 0, fmt.Errorf("statfs: %w", err)
+	}
+	return int64(st.Bavail) * int64(st.Bsize), nil //nolint:gosec,unconvert // the field types differ by platform
+}
+
 // lockLeaseKey takes the exclusive advisory lock at path, waiting until it is
 // free or ctx ends. flock is per open file, so it serialises acquires of one
 // key in this process and across zcp processes alike (every agent's zcp in the

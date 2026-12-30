@@ -228,7 +228,7 @@ func (d *standupDeps) failuresOutside(ctx context.Context, src standupSource) ma
 	return left
 }
 
-// failuresLeft are st's failures a run cannot clear: a Draft pool's that has no code or no bearer yet, a stopped service's, a stage's that waits for
+// failuresLeft are st's failures a run cannot clear: a Draft pool's that has no code or no bearer yet (asleep it is usable), another service's that does not run, a stage's that waits for
 // permission and, unless the run stands up classic pairs too, a classic pair's. Unread services clear nothing.
 func (d standupDeps) failuresLeft(ctx context.Context, st mate.StandupStatus, src standupSource, classic bool) mate.StandupStatus {
 	outside := func(host string) bool {
@@ -244,11 +244,11 @@ func (d standupDeps) failuresLeft(ctx context.Context, st mate.StandupStatus, sr
 			return true
 		}
 		svc := src.gate.live[host]
-		if svc == nil || !svc.IsLive() {
-			return svc != nil
+		if svc == nil {
+			return false
 		}
 		if !topology.IsPoolType(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) {
-			return false
+			return !svc.IsLive()
 		}
 		bearer, err := d.bearerOf(ctx, host)
 		return !svc.HasDeployedCode() || err != nil || bearer == ""

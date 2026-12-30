@@ -377,7 +377,8 @@ func (s *CopySaves) Save(ctx context.Context) (note string, err error) {
 
 // Sent takes the submission's error, nil for an accepted one, and gives it back
 // with the folder of the saves that stay. A copy may be gone after any answer
-// but a plain no, so only that no removes them.
+// but a plain no, so only that no removes them. An accepted call can still fail
+// in Zerops, so no older save makes room for it: the next return does that.
 func (s *CopySaves) Sent(ctx context.Context, err error) error {
 	stay := err == nil || !answeredNo(err)
 	for i := range s.saved {
@@ -388,11 +389,12 @@ func (s *CopySaves) Sent(ctx context.Context, err error) error {
 	return err
 }
 
-// answeredNo reports a refusal by zcp or Zerops; a lost or late answer and a
-// call cut on the way are none.
+// answeredNo reports a refusal by zcp or Zerops, too many calls and a
+// connection that never opened among them: a write whose answer was lost is
+// uncertain. A service that is gone took its copies with it.
 func answeredNo(err error) bool {
 	var pe *platform.PlatformError
-	return errors.As(err, &pe) && !errors.Is(err, context.Canceled) && !platform.IsUncertain(err) && !platform.IsTransient(err)
+	return errors.As(err, &pe) && !errors.Is(err, context.Canceled) && !platform.IsUncertain(err) && !IsServiceGone(err)
 }
 
 func (s *CopySaves) settle(ctx context.Context) {
