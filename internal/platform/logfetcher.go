@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -110,7 +111,7 @@ func (f *ZeropsLogFetcher) FetchLogs(ctx context.Context, access *LogAccess, par
 	logURL, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, NewPlatformError(ErrAPIError,
-			fmt.Sprintf("invalid log URL: %v", err),
+			fmt.Sprintf("invalid log URL: %v", withoutLogAddress(err)),
 			"The log endpoint returned by the project API is malformed; refresh log access (the project's log token) and retry.")
 	}
 
@@ -152,7 +153,7 @@ func (f *ZeropsLogFetcher) FetchLogs(ctx context.Context, access *LogAccess, par
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, logURL.String(), nil)
 	if err != nil {
 		return nil, NewPlatformError(ErrAPIError,
-			fmt.Sprintf("failed to create log request: %v", err),
+			fmt.Sprintf("failed to create log request: %v", withoutLogAddress(err)),
 			"Internal request construction failed — usually a malformed URL field. Retry; if persistent, this is a ZCP bug.")
 	}
 	req.Header.Set("Content-Type", "application/json")
@@ -162,7 +163,7 @@ func (f *ZeropsLogFetcher) FetchLogs(ctx context.Context, access *LogAccess, par
 		code, isNet := MapNetworkError(err)
 		if isNet {
 			return nil, NewPlatformError(code,
-				fmt.Sprintf("log backend unreachable: %v", err),
+				fmt.Sprintf("log backend %s unreachable: %v", logURL.Host, withoutLogAddress(err)),
 				"Check VPN / network connectivity and DNS resolution of the log host. The log subdomain is project-scoped — re-fetch project log access if the URL stale.")
 		}
 		// Reaching here means the HTTP roundtrip failed but it doesn't
@@ -171,7 +172,7 @@ func (f *ZeropsLogFetcher) FetchLogs(ctx context.Context, access *LogAccess, par
 		// fault (TLS rejection, request body issue, server hangup) and
 		// retrying without changing inputs won't help.
 		return nil, NewPlatformError(ErrAPIError,
-			fmt.Sprintf("log fetch failed: %v", err),
+			fmt.Sprintf("log fetch from %s failed: %v", logURL.Host, withoutLogAddress(err)),
 			"The log backend rejected the HTTP request. Verify project log access is current and retry; if persistent, capture the error and report.")
 	}
 	defer resp.Body.Close()
@@ -198,6 +199,16 @@ func (f *ZeropsLogFetcher) FetchLogs(ctx context.Context, access *LogAccess, par
 	}
 
 	return filterEntries(entries, params, effectiveLimit), nil
+}
+
+// withoutLogAddress is err's cause: a url.Error prints the whole address, and
+// the log address carries the access token.
+func withoutLogAddress(err error) error {
+	var at *url.Error
+	if errors.As(err, &at) {
+		return at.Err
+	}
+	return err
 }
 
 // filterEntries applies the shared post-fetch pipeline that both the real

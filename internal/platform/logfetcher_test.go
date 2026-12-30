@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -101,6 +102,25 @@ func TestFetchLogs_NilAccess(t *testing.T) {
 	}
 	if pe.Code != ErrAPIError {
 		t.Errorf("code = %q, want %q", pe.Code, ErrAPIError)
+	}
+}
+
+// witness: internal/platform/logfetcher.go | return at.Err → return at
+func TestFetchLogs_E24_AFailedReadNamesNoToken(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.NotFoundHandler())
+	refused := srv.URL
+	srv.Close()
+	hangup := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
+	t.Cleanup(hangup.Close)
+	for _, address := range []string{refused, hangup.URL, "http://log.example:port"} {
+		_, err := NewLogFetcher().FetchLogs(t.Context(), &LogAccess{URL: "GET " + address + "/log?accessToken=private"}, LogFetchParams{})
+		if err == nil || strings.Contains(err.Error(), "private") {
+			t.Errorf("%s: want a failure without the token, got %v", address, err)
+		}
+		if host := strings.TrimPrefix(address, "http://"); err != nil && !strings.HasSuffix(host, ":port") && !strings.Contains(err.Error(), host) {
+			t.Errorf("the failure does not name the host %s: %v", host, err)
+		}
 	}
 }
 
