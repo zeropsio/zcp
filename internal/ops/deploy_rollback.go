@@ -165,15 +165,81 @@ func ReactivateAppVersion(
 		)
 	}
 
-	proc, err := client.RedeployAppVersion(ctx, appVersionID, "", "")
+	put, err := putUp(ctx, client, svc.ProjectID, &Reactivation{
+		Result: &DeployResult{TargetService: hostname, TargetServiceID: svc.ID, AppVersionID: appVersionID},
+		Done:   fmt.Sprintf("re-activated appVersion %s on %s without a rebuild (stack.deploy.backup)", appVersionID, hostname),
+	}, "", "")
 	if err != nil {
-		return nil, fmt.Errorf("reactivate app version: %w", err)
+		return put, fmt.Errorf("reactivate app version: %w", err)
 	}
-	return &Reactivation{
-		Result:  &DeployResult{TargetService: hostname, TargetServiceID: svc.ID, AppVersionID: appVersionID},
-		Process: StartedProcess{ProcessID: proc.ID, Action: proc.ActionName, Status: proc.Status, Service: hostname},
-		Done:    fmt.Sprintf("re-activated appVersion %s on %s without a rebuild (stack.deploy.backup)", appVersionID, hostname),
-	}, nil
+	return put, nil
+}
+
+// putUpLookBound bounds the look for a process after a lost answer; it runs
+// past the caller's cancellation, which may be what lost it.
+const putUpLookBound = 30 * time.Second
+
+// putUp asks Zerops to put r's version up. After a lost answer it goes on with
+// the process Zerops started all the same; when none shows, r comes back with
+// the error, so the caller can name the version that may still go up.
+func putUp(ctx context.Context, client platform.Client, projectID string, r *Reactivation, yaml, setup string) (*Reactivation, error) {
+	asked := time.Now()
+	proc, err := client.RedeployAppVersion(ctx, r.Result.AppVersionID, yaml, setup)
+	if platform.IsUncertain(err) {
+		look, cancel := context.WithTimeout(context.WithoutCancel(ctx), putUpLookBound)
+		defer cancel()
+		started, readErr := PutUpProcess(look, client, projectID, r.Result.TargetServiceID, r.Result.AppVersionID, asked)
+		if readErr != nil || started == nil {
+			return r, err
+		}
+		proc, err = started, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	r.Process = StartedProcess{ProcessID: proc.ID, Action: proc.ActionName, Status: proc.Status, Service: r.Result.TargetService}
+	return r, nil
+}
+
+// putUpClockSlack is how far this clock may run ahead of Zerops'.
+const putUpClockSlack = 10 * time.Second
+
+// PutUpProcess is the newest process that puts versionID up on a service
+// without a build and began after asked. nil is none.
+func PutUpProcess(ctx context.Context, client platform.Client, projectID, serviceID, versionID string, asked time.Time) (*platform.Process, error) {
+	processes, err := zeropsTries(ctx, func() ([]platform.Process, error) {
+		return client.GetProjectProcessesDirect(ctx, projectID)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("find what puts app version %s up: %w", versionID, err)
+	}
+	var newest *platform.Process
+	at := asked.Add(-putUpClockSlack)
+	for i, p := range processes {
+		if !putsVersionUp(p.ActionName) || !touches(p, serviceID) || p.AppVersion != nil && p.AppVersion.ID != versionID {
+			continue
+		}
+		if created, err := parseTimestamp(p.Created); err == nil && created.After(at) {
+			newest, at = &processes[i], created
+		}
+	}
+	return newest, nil
+}
+
+// VersionLeftDown is versionID when its service neither runs it nor puts it up,
+// and nil when it does or the version is not listed. A build read by
+// ServiceBuild tells a replaced version as one that landed.
+func VersionLeftDown(ctx context.Context, client platform.Client, serviceID, versionID string) (*platform.AppVersionEvent, error) {
+	versions, err := client.ListServiceAppVersions(ctx, serviceID)
+	if err != nil {
+		return nil, fmt.Errorf("list app versions: %w", err)
+	}
+	for i, v := range versions {
+		if v.ID == versionID && (v.Status.Is(platform.BuildStatusBackup) || v.Status.Failed()) {
+			return &versions[i], nil
+		}
+	}
+	return nil, nil //nolint:nilnil // nil is a version that is up or on its way
 }
 
 // Reactivation is an app version Zerops was asked to put up without a build,

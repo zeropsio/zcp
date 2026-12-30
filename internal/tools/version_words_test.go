@@ -11,7 +11,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/zeropsio/zcp/internal/deployend"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -65,7 +64,7 @@ var versionWordAnswers = []struct {
 	}},
 	{"record-deploy", func(t *testing.T, word platform.VersionStatus) string {
 		t.Helper()
-		result, _, refused := KeptCallDeps{Client: versionWordClient(word, versionWordCreated), ProjectID: "proj-1"}.readDeployEnd(context.Background(), versionWordService.Name, deployend.End{}, time.Time{})
+		result, _, refused := KeptCallDeps{Client: versionWordClient(word, versionWordCreated), ProjectID: "proj-1"}.readDeployEnd(context.Background(), versionWordService.Name, workflow.DeployAttempt{}, time.Time{})
 		if refused != nil {
 			t.Fatal(resultText(t, refused))
 		}

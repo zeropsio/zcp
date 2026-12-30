@@ -22,6 +22,11 @@ import (
 // apart.
 const deployStrategyRollbackLabel = "rollback"
 
+// putUpAgain reports a deploy that puts a built version up and builds none.
+func putUpAgain(strategy string) bool {
+	return strategy == deployStrategyRollbackLabel || strategy == deployStrategyAppVersionLabel
+}
+
 // reactivateOn re-activates appVersionID on the service named hostname, read
 // by a direct listing, and hands ops.ReactivateAppVersion that service.
 func reactivateOn(ctx context.Context, client platform.Client, projectID, hostname, appVersionID string) (*ops.Reactivation, error) {
@@ -59,6 +64,12 @@ func runAppVersion(ctx context.Context, d KeptCallDeps, target, setup, appVersio
 		steps.Put, err = ops.RedeployLastAppVersion(ctx, d.Client, d.ProjectID, target, setup)
 	} else {
 		steps.Put, err = reactivateOn(ctx, d.Client, d.ProjectID, target, appVersion)
+	}
+	if steps.Put != nil && platform.IsUncertain(err) {
+		// The version may still go up, so its end is open until it is read.
+		steps.Attempt.End = deployend.Unseen(target, &platform.AppVersionEvent{ID: steps.Put.Result.AppVersionID}, err.Error(), time.Now())
+		_ = workflow.RecordDeployAttempt(d.StateDir, target, steps.Attempt)
+		return convertError(err, WithEnd(steps.Attempt.End), WithRecoveryStatus())
 	}
 	if err != nil {
 		end, _ := refusedPush(d.StateDir, target, steps.Attempt, err, "")

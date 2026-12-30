@@ -73,7 +73,7 @@ func handleRecordDeploy(ctx context.Context, d KeptCallDeps, input WorkflowInput
 		resp.WorkSessionState = sessionAnnotationsForRuntime(d.StateDir, d.RtInfo)
 		return jsonResult(resp), nil, nil
 	}
-	ended, version, refusal := d.readDeployEnd(ctx, host, open.End, lastPushTo(ws, host))
+	ended, version, refusal := d.readDeployEnd(ctx, host, open, lastPushTo(ws, host))
 	if refusal != nil {
 		return refusal, nil, nil
 	}
@@ -107,7 +107,7 @@ func handleRecordDeploy(ctx context.Context, d KeptCallDeps, input WorkflowInput
 
 	begun := buildBegan(*version, time.Now())
 	var err error
-	if isOpen && (open.End.Version() == "" || open.End.Version() == end.Version()) {
+	if isOpen && (open.End.Version() == "" || end.Version() == "" || open.End.Version() == end.Version()) {
 		err = workflow.SettleDeploy(d.StateDir, host, open, end)
 	} else {
 		err = workflow.RecordDeployAttempt(d.StateDir, host, workflow.DeployAttempt{AttemptedAt: begun, Strategy: recordDeployStrategy, End: end})
@@ -177,11 +177,11 @@ func lastPushTo(ws *workflow.WorkSession, host string) time.Time {
 	return last
 }
 
-// readDeployEnd reads from Zerops how a deploy of host ended: the one open
-// names, or host's newest build when it names none. A newest build older than
+// readDeployEnd reads from Zerops how a deploy of host ended: the open attempt,
+// or host's newest build when that names none. A newest build older than
 // pushedAt is no answer, because the push's own has not appeared yet. The
 // refusal is ready to return and says that the end is not known.
-func (d KeptCallDeps) readDeployEnd(ctx context.Context, host string, open deployend.End, pushedAt time.Time) (*ops.DeployResult, *platform.AppVersionEvent, *mcp.CallToolResult) {
+func (d KeptCallDeps) readDeployEnd(ctx context.Context, host string, attempt workflow.DeployAttempt, pushedAt time.Time) (*ops.DeployResult, *platform.AppVersionEvent, *mcp.CallToolResult) {
 	refuse := func(said, suggestion string, end deployend.End) (*ops.DeployResult, *platform.AppVersionEvent, *mcp.CallToolResult) {
 		return nil, nil, convertError(platform.NewPlatformError(platform.ErrPrerequisiteMissing, "record-deploy: "+said, suggestion), WithRecoveryStatus(), WithEnd(end))
 	}
@@ -195,12 +195,35 @@ func (d KeptCallDeps) readDeployEnd(ctx context.Context, host string, open deplo
 		return notRead(err)
 	}
 	result := &ops.DeployResult{TargetService: host, TargetServiceID: service.ID}
+	open := attempt.End
 	var version *platform.AppVersionEvent
 	var by *platform.Process // puts an older version up again
-	if open.Open() && open.Process() != "" {
-		if by, err = d.Client.GetProcess(ctx, open.Process()); err != nil {
+	unanswered := open.Open() && open.Process() == "" && open.Version() != "" && putUpAgain(attempt.Strategy)
+	switch {
+	case open.Open() && open.Process() != "":
+		by, err = d.Client.GetProcess(ctx, open.Process())
+	case unanswered:
+		asked, _ := time.Parse(time.RFC3339, attempt.AttemptedAt)
+		by, err = ops.PutUpProcess(ctx, d.Client, d.ProjectID, service.ID, open.Version(), asked)
+	}
+	if err != nil {
+		return notRead(err)
+	}
+	if unanswered && by == nil {
+		if version, err = ops.VersionLeftDown(ctx, d.Client, service.ID, open.Version()); err != nil {
 			return notRead(err)
 		}
+	}
+	if version != nil {
+		again := open.Version()
+		if attempt.Strategy == deployStrategyAppVersionLabel {
+			again = appVersionLatest
+		}
+		result.SetEnd(deployend.NotSent(host, topology.FailureClassNetwork, "Zerops started no process that puts version "+open.Version()+" up",
+			fmt.Sprintf("Ask for it again: zerops_deploy targetService=%q appVersion=%q.", host, again), time.Now()))
+		return result, version, nil
+	}
+	if by != nil {
 		version = ops.ReactivatedVersion(service.ID, open.Version(), by)
 	} else if version, err = ops.ServiceBuild(ctx, d.Client, service.ID, open.Version()); err != nil {
 		return notRead(err)

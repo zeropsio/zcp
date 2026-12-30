@@ -114,7 +114,7 @@ func TestRecordDeploy_BWRecord_ReadsTheServicesOwnVersionList(t *testing.T) {
 			t.Errorf("a %s build: first deploy %q", status, meta.FirstDeployedAt)
 		}
 	}
-	if _, _, none := (KeptCallDeps{Client: aiKeyMock(), ProjectID: "proj-1"}).readDeployEnd(t.Context(), "app", deployend.End{}, time.Time{}); none == nil {
+	if _, _, none := (KeptCallDeps{Client: aiKeyMock(), ProjectID: "proj-1"}).readDeployEnd(t.Context(), "app", workflow.DeployAttempt{}, time.Time{}); none == nil {
 		t.Error("a service with no build is recorded as deployed")
 	}
 }
