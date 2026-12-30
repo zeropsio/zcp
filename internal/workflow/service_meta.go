@@ -64,6 +64,9 @@ type ServiceMeta struct {
 	// checkout's origin is HQ either way.
 	RemoteURL        string                    `json:"remoteUrl,omitempty"`
 	BuildIntegration topology.BuildIntegration `json:"buildIntegration,omitempty"`
+	// BuildTarget is the hostname build-integration was told CI builds, empty
+	// when it was told none and every stage is built. Read it by CIBuildTarget.
+	BuildTarget string `json:"buildTarget,omitempty"`
 	// TrackedRef is the ref a target consumes — what stage or prod is built
 	// from (GF-7, docs/spec-workflows.md §12.6). Recorded ONCE by
 	// git-push-setup's confirm step: an explicit trackedRef input always
@@ -355,6 +358,28 @@ func (m *ServiceMeta) StageFor(hostname string) (topology.StageRef, bool) {
 		}
 	}
 	return topology.StageRef{}, false
+}
+
+// CIBuilds reports whether CI can build hostname from a push of this meta: a
+// dev pool and the project of a local-stage pair are no build targets.
+func (m *ServiceMeta) CIBuilds(hostname string) bool {
+	if m == nil || hostname == "" {
+		return false
+	}
+	if hostname == m.Hostname {
+		return !m.DevIsPool() && m.Mode != topology.PlanModeLocalStage
+	}
+	_, ok := m.StageFor(hostname)
+	return ok
+}
+
+// CIBuildTarget is the recorded target of a declared integration, "" for the
+// default. A target that left the pair since is none.
+func (m *ServiceMeta) CIBuildTarget() string {
+	if m == nil || m.BuildIntegration == "" || m.BuildIntegration == topology.BuildIntegrationNone || !m.CIBuilds(m.BuildTarget) {
+		return ""
+	}
+	return m.BuildTarget
 }
 
 // StageHostnames returns the hostname of every stage, in Stages order.

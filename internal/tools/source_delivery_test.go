@@ -1,0 +1,359 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/zeropsio/zcp/internal/auth"
+	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
+)
+
+// writeDeliveredMeta writes meta as adopted, first-deployed and pushing to a
+// configured repository.
+func writeDeliveredMeta(t *testing.T, meta *workflow.ServiceMeta) string {
+	t.Helper()
+	meta.GitPushState = topology.GitPushConfigured
+	meta.RemoteURL = "https://github.com/acme/shop.git"
+	meta.FirstDeployedAt = "2026-06-10T09:00:00Z"
+	meta.BootstrapSession, meta.BootstrappedAt = "test", "2026-06-10"
+	stateDir := t.TempDir()
+	if err := workflow.WriteServiceMeta(stateDir, meta); err != nil {
+		t.Fatal(err)
+	}
+	return stateDir
+}
+
+func localStageMeta() *workflow.ServiceMeta {
+	return &workflow.ServiceMeta{Hostname: "myproject", Mode: topology.PlanModeLocalStage,
+		Stages: []topology.StageRef{{Hostname: "api", SetupName: "prod"}}}
+}
+
+// buildIntegrationBody is the answer of one build-integration call, on a
+// project with the services appdev, appstage and api.
+func buildIntegrationBody(t *testing.T, stateDir string, rt runtime.Info, input WorkflowInput) map[string]any {
+	t.Helper()
+	client := platform.NewMock().WithServices([]platform.ServiceStack{
+		{ID: "svc-dev", Name: "appdev"}, {ID: "svc-stage", Name: "appstage"}, {ID: "svc-api", Name: "api"},
+	})
+	result, _, _ := handleBuildIntegration(context.Background(), client, nil, "proj-1", input, stateDir, rt)
+	body := map[string]any{}
+	if err := json.Unmarshal([]byte(getTextContent(t, result)), &body); err != nil {
+		t.Fatal(err)
+	}
+	return body
+}
+
+// witness: internal/tools/workflow_build_integration.go | Mode:            pushSourceMode(meta, meta.Hostname), → Mode:            meta.ModeFor(meta.Hostname),
+// witness: internal/workflow/service_meta.go | return !m.DevIsPool() && m.Mode != topology.PlanModeLocalStage → return !m.DevIsPool()
+func TestBuildIntegration_GDLocalStage_BuildsTheLinkedRuntime(t *testing.T) {
+	t.Parallel()
+	for name, override := range map[string]string{"no target named": "", "the project named": "myproject"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			stateDir := writeDeliveredMeta(t, localStageMeta())
+			body := buildIntegrationBody(t, stateDir, runtime.Info{}, WorkflowInput{Service: "myproject", Integration: "actions", BuildTarget: override})
+			if body["buildTarget"] != "api" || body["buildSetup"] != "prod" {
+				t.Errorf("CI builds %v with setup %v, want api with prod", body["buildTarget"], body["buildSetup"])
+			}
+			said, _ := json.Marshal(body)
+			if !strings.Contains(string(said), "svc-api") {
+				t.Errorf("the handoff lacks the service ID of api: %s", said)
+			}
+			if body["buildTargetDecision"] != nil {
+				t.Errorf("the project's name asks for a decision: %v", body["buildTargetDecision"])
+			}
+		})
+	}
+	stateDir := writeDeliveredMeta(t, func() *workflow.ServiceMeta {
+		m := localStageMeta()
+		m.CloseDeployMode = topology.CloseModeAuto
+		return m
+	}())
+	if host, _ := resolveBuildTargetForHost(stateDir, "myproject"); host != "api" {
+		t.Errorf("record-deploy of the project reads %q, want api", host)
+	}
+}
+
+// witness: internal/tools/workflow_build_integration.go | clearedIntegrationNextStep(meta, previous, previousBuilds), → clearedIntegrationNextStep(meta, previous, previousBuilds[:0]),
+func TestBuildIntegration_GDNoStop_NamesWhatStillBuilds(t *testing.T) {
+	t.Parallel()
+	for previous, want := range map[topology.BuildIntegration]string{
+		topology.BuildIntegrationActions: actionsWorkflowFilePath,
+		topology.BuildIntegrationWebhook: "Deploy tab of ",
+	} {
+		t.Run(string(previous), func(t *testing.T) {
+			t.Parallel()
+			stateDir := writeDeliveredMeta(t, &workflow.ServiceMeta{Hostname: "appdev", Mode: topology.PlanModeStandard,
+				Stages: []topology.StageRef{{Hostname: "appstage"}}, BuildIntegration: previous})
+			for _, call := range []struct{ name, builds string }{{"first", "appstage"}, {"repeated", "the service it builds"}} {
+				body := buildIntegrationBody(t, stateDir, runtime.Info{InContainer: true}, WorkflowInput{Service: "appdev", Integration: "none"})
+				want := want
+				if previous == topology.BuildIntegrationWebhook {
+					want += call.builds
+				}
+				if next, _ := body["nextStep"].(string); !strings.Contains(next, want) || !strings.Contains(next, "until you") {
+					t.Errorf("the %s call does not say that %q still builds: %q", call.name, want, next)
+				}
+			}
+		})
+	}
+}
+
+// witness: internal/tools/workflow_release.go | return localReleaseTagSuggestion(ctx, remote) → return nil, releaseFirstVersion
+// witness: internal/tools/workflow_release.go | names = append(names, strings.Fields(own)...) → _ = own
+func TestRelease_GDNextTag_FollowsTheTagsOfACheckout(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		remote, local string
+		want          string
+	}{
+		{"tagged on the remote alone", "v1.0.0", "", "v1.0.1"},
+		{"a later tag in the checkout", "v1.0.0", "v1.2.0", "v1.2.1"},
+		{"a release candidate is no release", "", "v1.0.0-rc.1", releaseFirstVersion},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			workDir, remote := gitRepoFixture(t)
+			t.Chdir(workDir)
+			git := func(args ...string) {
+				t.Helper()
+				if out, err := exec.CommandContext(t.Context(), "git", args...).CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v\n%s", args, err, out)
+				}
+			}
+			git("push", "-q", "origin", "main")
+			if tc.remote != "" {
+				git("tag", tc.remote)
+				git("push", "-q", "origin", tc.remote)
+				git("tag", "-d", tc.remote)
+			}
+			if tc.local != "" {
+				git("tag", tc.local)
+			}
+			if _, got := releaseTagSuggestion(t.Context(), nil, runtime.Info{}, "myproject", remote); got != tc.want {
+				t.Errorf("suggested %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/deploy_local.go | input.Strategy, input.SHA, input.BreakGlass.Bool()); refusal != nil → input.Strategy, "", input.BreakGlass.Bool()); refusal != nil
+// witness: internal/tools/deploy_ssh.go | input.Strategy, input.SHA, input.BreakGlass.Bool()); refusal != nil → input.Strategy, "", input.BreakGlass.Bool()); refusal != nil
+// witness: internal/tools/deploy_repo_delivery.go | if repoDeliveryRedirect(stateDir, targetService, strategy, breakGlass) == nil { → if true {
+func TestDeploy_GDCommit_IsNeverSwappedForTheBranch(t *testing.T) {
+	t.Parallel()
+	authInfo := &auth.Info{Key: func() string { return "t" }, APIHost: "api.app-prg1.zerops.io", Region: "prg1"}
+	client := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "app"}})
+	ssh := &stubSSH{output: []byte("ok")}
+	register := map[string]func(*mcp.Server, string){
+		"local": func(srv *mcp.Server, stateDir string) {
+			RegisterDeployLocal(srv, client, okHTTP, "proj-1", authInfo, nil, stateDir, testDeployEngine(t), nil)
+		},
+		"container": func(srv *mcp.Server, stateDir string) {
+			RegisterDeploySSH(srv, client, okHTTP, "proj-1", ssh, authInfo, nil, runtime.Info{InContainer: true}, stateDir, testDeployEngine(t), nil, DevsupSource{})
+		},
+	}
+	for where, add := range register {
+		for _, strategy := range []string{"git-push", ""} {
+			t.Run(where+" strategy="+strategy, func(t *testing.T) {
+				t.Parallel()
+				stateDir := writeDeliveredMeta(t, &workflow.ServiceMeta{Hostname: "app", Mode: topology.PlanModeSimple,
+					BuildIntegration: topology.BuildIntegrationActions})
+				srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+				add(srv, stateDir)
+				args := map[string]any{"targetService": "app", "sha": "abc1234"}
+				if strategy != "" {
+					args["strategy"] = strategy
+				}
+				result := callTool(t, srv, "zerops_deploy", args)
+				said := getTextContent(t, result)
+				if !result.IsError || !strings.Contains(said, "abc1234 was not deployed and nothing was pushed") {
+					t.Fatalf("the commit was dropped without a word: %s", said)
+				}
+			})
+		}
+	}
+	stateDir := writeDeliveredMeta(t, &workflow.ServiceMeta{Hostname: "app", Mode: topology.PlanModeSimple,
+		BuildIntegration: topology.BuildIntegrationActions})
+	if commitDeliveryRefusal(stateDir, "app", "", "abc1234", true) != nil {
+		t.Error("breakGlass=true deploys the commit directly, yet it was refused")
+	}
+}
+
+// witness: internal/tools/workflow_build_integration.go | m.BuildIntegration, m.BuildTarget = bi, target → m.BuildIntegration, m.BuildTarget = bi, target[:0]
+// witness: internal/workflow/deploy_intent.go | if dev.CIBuildTarget == dev.Hostname { → if false {
+// witness: internal/workflow/deploy_intent.go | if target.Mode == topology.ModeStage && target.CIBuildTarget != "" && → if false &&
+// witness: internal/tools/deploy_repo_delivery.go | if targetService != meta.Hostname && !slices → if false && !slices
+func TestBuildIntegration_GDTarget_IsWhatEveryLaterStepReads(t *testing.T) {
+	t.Parallel()
+	pair := func() *workflow.ServiceMeta {
+		return &workflow.ServiceMeta{Hostname: "appdev", Mode: topology.PlanModeStandard, CloseDeployMode: topology.CloseModeAuto,
+			PrimarySetupName: "dev", Stages: []topology.StageRef{{Hostname: "appstage", SetupName: "prod"}}}
+	}
+	for _, integration := range []string{"actions", "webhook"} {
+		t.Run(integration, func(t *testing.T) {
+			t.Parallel()
+			stateDir := writeDeliveredMeta(t, pair())
+			call := func(input WorkflowInput) map[string]any {
+				input.Service = "appdev"
+				return buildIntegrationBody(t, stateDir, runtime.Info{InContainer: true}, input)
+			}
+			read := func() string {
+				t.Helper()
+				meta, err := workflow.FindServiceMeta(stateDir, "appdev")
+				if err != nil {
+					t.Fatal(err)
+				}
+				return hostList(anticipatedBuilds(meta))
+			}
+			call(WorkflowInput{Integration: integration, BuildTarget: "appdev"})
+			if body := call(WorkflowInput{Integration: integration}); body["buildTarget"] != "appdev" || body["buildSetup"] != "dev" || body["buildTargetDecision"] != nil {
+				t.Errorf("a call that names no target builds %v with setup %v and asks %v, want appdev with dev", body["buildTarget"], body["buildSetup"], body["buildTargetDecision"])
+			}
+			if got := read(); got != "appdev" {
+				t.Errorf("a push is watched on %s, want appdev", got)
+			}
+			if host, _ := resolveBuildTargetForHost(stateDir, "appdev"); host != "appdev" {
+				t.Errorf("record-deploy reads %q, want appdev", host)
+			}
+			if host, _ := resolveBuildTargetForHost(stateDir, "appstage"); host != "" {
+				t.Errorf("the stage's deploy is awaited from a push that never builds it: %q", host)
+			}
+			if repoDeliveryRedirect(stateDir, "appstage", "", false) != nil {
+				t.Error("a direct deploy of the stage is sent to a push that never builds it")
+			}
+			call(WorkflowInput{Integration: integration, BuildTarget: "appstage"})
+			if got := read(); got != "appstage" {
+				t.Errorf("after the target moved a push is watched on %s, want appstage", got)
+			}
+			call(WorkflowInput{Integration: integration, BuildTarget: "appdev"})
+			call(WorkflowInput{Integration: "none"})
+			call(WorkflowInput{Integration: integration})
+			if got := read(); got != "appstage" {
+				t.Errorf("a cleared target came back: %s", got)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/deploy_git_push.go | return false, trigger → return true, trigger
+// witness: internal/tools/deploy_git_push.go | trigger = webhookBranch(ctx, client, projectID, meta) → trigger = meta.TrackedRef
+// witness: internal/tools/deploy_git_push.go | commit = pushedCommit(ctx, sshDeployer, hostname, workingDir, branch) → _ = pushedCommit(ctx, sshDeployer, hostname, workingDir, branch)
+// witness: internal/tools/deploy_local_git.go | commit = wholeCommit(out) → _ = wholeCommit(out)
+// witness: internal/tools/deploy_local_git.go | case p.trigger != "" && result → case false && result
+func TestGitPush_GDBranch_AwaitsABuildOnlyOfTheBranchThatStartsOne(t *testing.T) {
+	// Not parallel: a work session is kept by the process.
+	for _, tc := range []struct {
+		name        string
+		integration topology.BuildIntegration
+		webhook     string // the branch Zerops says the webhook builds
+		branch      string
+		beside      string // the branch the answer sends to
+	}{
+		{"actions, its branch", topology.BuildIntegrationActions, "", "main", ""},
+		{"actions, its branch by refspec", topology.BuildIntegrationActions, "", "topic:refs/heads/main", ""},
+		{"actions, another", topology.BuildIntegrationActions, "", "topic", "main"},
+		{"webhook, its own branch", topology.BuildIntegrationWebhook, "topic", "topic", ""},
+		{"webhook, another", topology.BuildIntegrationWebhook, "release", "topic", "release"},
+		{"webhook, unread", topology.BuildIntegrationWebhook, "", "topic", ""},
+	} {
+		for _, where := range []string{"container", "local"} {
+			t.Run(where+" "+tc.name, func(t *testing.T) {
+				workDir, remote := gitRepoFixture(t)
+				git := func(args ...string) string {
+					t.Helper()
+					//nolint:gosec // test-only: git over t.TempDir checkouts
+					out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", workDir}, args...)...).CombinedOutput()
+					if err != nil {
+						t.Fatalf("git %v: %v\n%s", args, err, out)
+					}
+					return strings.TrimSpace(string(out))
+				}
+				git("branch", "topic")
+				stateDir := t.TempDir()
+				if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{Hostname: "app", Mode: topology.PlanModeSimple,
+					BootstrappedAt: "2026-06-10", CloseDeployMode: topology.CloseModeAuto, GitPushState: topology.GitPushConfigured,
+					RemoteURL: remote, TrackedRef: "main", BuildIntegration: tc.integration}); err != nil {
+					t.Fatal(err)
+				}
+				if err := workflow.SaveWorkSession(stateDir, workflow.NewWorkSession("proj-1", string(workflow.EnvLocal), "ship it", []string{"app"})); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = workflow.DeleteWorkSession(stateDir, os.Getpid()) })
+				client := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "app"}}).
+					WithIntegrationStatus("svc-1", platform.IntegrationStatus{BranchName: tc.webhook}).
+					WithServiceAppVersions("svc-1", []platform.AppVersionEvent{
+						{ID: "av-other", ServiceStackID: "svc-1", Sequence: 1, Created: time.Now().Add(time.Hour).UTC().Format(time.RFC3339), Status: platform.AppVersionStatusActive.Status()},
+						{ID: "av-own", ServiceStackID: "svc-1", Sequence: 2, Created: time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339), Status: platform.AppVersionStatusActive.Status()}}).
+					WithProjectProcesses([]platform.Process{
+						{ID: "p-1", AppVersion: &platform.ProcessAppVersion{ID: "av-other", Name: "main 0000000"}},
+						{ID: "p-2", AppVersion: &platform.ProcessAppVersion{ID: "av-own", Name: "main " + git("rev-parse", "HEAD")[:7]}}})
+				var result *mcp.CallToolResult
+				if where == "local" {
+					result = handleLocalGitPush(t.Context(), client, "proj-1", auth.Info{},
+						DeployLocalInput{TargetService: "app", WorkingDir: workDir, Strategy: deployStrategyGitPush, Branch: tc.branch}, stateDir)
+				} else {
+					result = handleGitPush(t.Context(), client, "proj-1", laptopShell{dir: workDir}, nil, nil,
+						DeploySSHInput{TargetService: "app", Strategy: deployStrategyGitPush, Branch: tc.branch}, stateDir, runtime.Info{InContainer: true})
+				}
+				said := getTextContent(t, result)
+				if result.IsError || !strings.Contains(said, `"PUSHED"`) && !strings.Contains(said, `"DELIVERED"`) {
+					t.Fatalf("the push failed: %s", said)
+				}
+				ws, err := workflow.CurrentWorkSession(stateDir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				attempts := ws.Deploys["app"]
+				if tc.beside != "" {
+					if len(attempts) != 0 || !strings.Contains(said, "starts no build") || !strings.Contains(said, tc.beside) {
+						t.Errorf("a push no build follows is recorded as %+v and answered %s", attempts, said)
+					}
+					return
+				}
+				if len(attempts) != 1 || strings.Contains(said, "starts no build") {
+					t.Fatalf("the push that starts a build is recorded as %+v and answered %s", attempts, said)
+				}
+				if where == "container" && attempts[0].End.Version() != "av-own" {
+					t.Errorf("the push took the build %q", attempts[0].End.Version())
+				}
+				if where == "local" && attempts[0].SHA != git("rev-parse", "HEAD") {
+					t.Errorf("the push is recorded of commit %q", attempts[0].SHA)
+				}
+			})
+		}
+	}
+}
+
+// witness: internal/tools/launch_parts.go | return err != nil || re.MatchString(releaseFirstVersion) → return err != nil || re != nil
+// witness: internal/tools/launch_parts.go | byHand = append(byHand, own) → _ = own
+func TestLaunch_GDTagRegex_OffersOnlyAReleaseThatStartsTheBuild(t *testing.T) {
+	t.Parallel()
+	for pattern, own := range map[string]bool{"^prod-.*$": true, defaultPipelineTagRegex: false, "": false} {
+		t.Run(pattern, func(t *testing.T) {
+			t.Parallel()
+			stateDir, state := firstReleaseTestState(t, topology.BuildIntegrationWebhook)
+			state.PipelineConfigurations["weather"] = pipelineConfigEntry{Configured: true, CurrentConfig: &pipelineConfigCurrent{TagRegex: pattern}}
+			said := getTextContent(t, launchLaunchedResponse(nil, state, stateDir))
+			if says := strings.Contains(said, "starts on tags matching "+pattern+", which"); says != own {
+				t.Errorf("the launch answer says %t that a release starts no build: %s", says, said)
+			}
+			guidance := closedGuidance(stateDir, state)
+			if says := strings.Contains(guidance, "would deploy nothing there"); says != own {
+				t.Errorf("after the close: %s", guidance)
+			}
+			if offers := strings.Contains(guidance, "zerops_workflow action=\"release\""); offers == own {
+				t.Errorf("after the close the release call is offered %t: %s", offers, guidance)
+			}
+		})
+	}
+}

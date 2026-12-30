@@ -109,25 +109,25 @@ func localGitRunner(ctx context.Context, workingDir string) ops.GitRunner {
 // fails fast instead of hanging the MCP channel.
 func handleLocalGitPush(ctx context.Context, client platform.Client, projectID string, authInfo auth.Info, input DeployLocalInput, stateDir string) *mcp.CallToolResult {
 	hostname := input.TargetService
+	workingDir := input.WorkingDir
+	if workingDir == "" {
+		workingDir = "."
+		if cwd, err := os.Getwd(); err == nil {
+			workingDir = cwd
+		}
+	}
+	branch, branchErr := localPushBranch(ctx, input.Branch, workingDir)
+	builds, trigger := pushTrigger(ctx, client, projectID, stateDir, hostname, branch)
 	// A push no build can ever follow records no failure either (GF-13).
 	elsewhere := false
 	refused := func(said string, class topology.FailureClass) deployend.End {
-		return refusedGitPush(stateDir, hostname, input.Setup, said, class, !elsewhere && gitPushBuildIntegrationConfigured(stateDir, hostname))
+		return refusedGitPush(stateDir, hostname, input.Setup, said, class, !elsewhere && builds)
 	}
 
 	// Meta-based source-of-push + setup-state pre-flight (deploy-decomp P4).
 	// Parity with handleGitPush — local + container reject identical shapes.
 	if blocked := gitPushMetaPreflight(stateDir, hostname, refused, false); blocked != nil {
 		return blocked
-	}
-
-	workingDir := input.WorkingDir
-	if workingDir == "" {
-		if cwd, err := os.Getwd(); err == nil {
-			workingDir = cwd
-		} else {
-			workingDir = "."
-		}
 	}
 
 	// Pre-push zerops.yaml validation + env-ref preflight (DEPLOY-3).
@@ -193,10 +193,13 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 		elsewhere = pushesElsewhere(recorded, current)
 	}
 
-	// 4. Resolve branch.
-	branch, blocked := localPushBranch(ctx, workingDir, input.Branch, refused)
-	if blocked != nil {
-		return blocked
+	if branchErr != nil {
+		end := refused(fmt.Sprintf("detect branch: %v", branchErr), topology.FailureClassConfig)
+		return convertError(platform.NewPlatformError(
+			platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("could not detect branch in %s: %v", workingDir, branchErr),
+			"Pass branch=<name> explicitly, or check your repo state.",
+		), WithRecoveryStatus(), WithEnd(end))
 	}
 
 	// 5. Dirty-tree warning (non-blocking) — shared owner with the container
@@ -225,6 +228,12 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 	// status line ("Everything up-to-date") to stderr, not stdout — unlike
 	// every other command this file runs, whose callers parse a clean
 	// stdout (branch name, porcelain status).
+	commit := ""
+	if args := pushedCommitArgs(branch); builds && args != nil {
+		if out, err := runGit(ctx, workingDir, args...); err == nil {
+			commit = wholeCommit(out)
+		}
+	}
 	pushedAt := time.Now()
 	pushOut, pushErrOut, pushErr := runGitPushCapture(ctx, workingDir,
 		[]string{"GIT_TERMINAL_PROMPT=0"},
@@ -251,32 +260,56 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 		Message:   message,
 	}
 
-	// The push is a deploy only when a build can follow it (GF-13,
-	// docs/spec-workflows.md §12.6). No watch follows it here: its ends stay
-	// open until record-deploy reads them.
-	if localGitPushTrackable(status2, !elsewhere && gitPushBuildIntegrationConfigured(stateDir, hostname)) {
-		if err := recordGitPush(stateDir, hostname, input.Setup, pushedAt); err != nil {
+	push := localPush{input: input, commit: commit, at: pushedAt, builds: builds && !elsewhere, trigger: trigger, result: result}
+	if elsewhere {
+		push.elsewhereThan = recorded
+	}
+	return push.answer(ctx, client, projectID, stateDir, warnings)
+}
+
+// localPush is a push from the person's machine that ran.
+type localPush struct {
+	input         DeployLocalInput
+	commit        string // "" when git did not say it
+	at            time.Time
+	builds        bool   // an integration builds from it
+	trigger       string // the branch the integration builds instead
+	elsewhereThan string // the recorded repository it did not go to
+	result        *ops.GitPushResult
+}
+
+// answer records the push as a deploy when a build follows it and says what is
+// left to do. Nothing watches the build here: its ends stay open until
+// record-deploy reads them (GF-13, docs/spec-workflows.md §12.6).
+func (p localPush) answer(ctx context.Context, client platform.Client, projectID, stateDir string, warnings []string) *mcp.CallToolResult {
+	hostname, result := p.input.TargetService, p.result
+	meta, _ := workflow.FindServiceMeta(stateDir, hostname)
+	hosts := deployBuildHosts(hostname, anticipatedBuilds(meta))
+	if localGitPushTrackable(result.Status, p.builds) {
+		if err := recordGitPush(stateDir, hostname, p.input.Setup, p.commit, p.at); err != nil {
 			warnings = append(warnings, fmt.Sprintf("the push from %q is not recorded as a deploy in the work session, so status does not ask how it ended: %v", hostname, err))
 		}
-		meta, _ := workflow.FindServiceMeta(stateDir, hostname)
-		for _, target := range deployBuildHosts(hostname, anticipatedBuilds(meta)) {
-			result.Ends = append(result.Ends, deployend.Unseen(target, nil, "", pushedAt))
+		for _, target := range hosts {
+			result.Ends = append(result.Ends, deployend.Unseen(target, nil, "", p.at))
 		}
 	}
-
-	result.NextActions = fmt.Sprintf(
-		"Watch the build via zerops_events serviceHostname=%q until Status=ACTIVE, then ack with zerops_workflow action=\"record-deploy\" targetService=%q. The push transmitted bytes; the platform build runs async and FirstDeployedAt will not stamp until you bridge it.",
-		hostname, hostname,
-	)
-
-	// If the linked service's meta tracks a BuildIntegration (webhook /
-	// actions), the downstream build fires remotely. If it's BuildIntegrationNone,
-	// the push succeeded but Zerops won't auto-build. Surface that as a warning
-	// so the user isn't left wondering why nothing happens.
-	if elsewhere {
-		result.NextActions = pushedElsewhere(hostname, recorded)
-	} else if warn := trackTriggerMissingWarning(stateDir, hostname); warn != "" {
-		warnings = append(warnings, warn)
+	switch {
+	case p.elsewhereThan != "":
+		result.NextActions = pushedElsewhere(hostname, p.elsewhereThan)
+	case p.trigger != "" && result.Status != statusNothingToPush:
+		result.NextActions = pushedBesideTrigger(hostname, result.Branch, p.trigger)
+	default:
+		result.NextActions = fmt.Sprintf(
+			"Watch the build via zerops_events serviceHostname=%q until Status=ACTIVE, then ack with zerops_workflow action=\"record-deploy\" targetService=%q. The push transmitted bytes; the platform build runs async and FirstDeployedAt will not stamp until you bridge it.",
+			hosts[0], hosts[0],
+		)
+		if len(hosts) > 1 {
+			result.NextActions += " Do the same for " + strings.Join(hosts[1:], ", ") + "."
+		}
+		// Without an integration the push succeeded and nothing builds from it.
+		if warn := trackTriggerMissingWarning(stateDir, hostname); warn != "" {
+			warnings = append(warnings, warn)
+		}
 	}
 
 	// deploy_local_git always runs on a developer box — zero-value runtime.Info.
@@ -288,22 +321,14 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 	})
 }
 
-// localPushBranch is the branch a push sends: asked, or the one checked out for
-// "". refused is invoked once when git cannot name it.
-func localPushBranch(ctx context.Context, workingDir, asked string, refused func(string, topology.FailureClass) deployend.End) (string, *mcp.CallToolResult) {
-	if asked != "" {
-		return asked, nil
+// localPushBranch is the branch a push sends: the one named, else the branch
+// checked out in workingDir.
+func localPushBranch(ctx context.Context, named, workingDir string) (string, error) {
+	if named != "" {
+		return named, nil
 	}
 	out, err := runGit(ctx, workingDir, "rev-parse", "--abbrev-ref", "HEAD")
-	if err != nil {
-		end := refused(fmt.Sprintf("detect branch: %v", err), topology.FailureClassConfig)
-		return "", convertError(platform.NewPlatformError(
-			platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("could not detect branch in %s: %v", workingDir, err),
-			"Pass branch=<name> explicitly, or check your repo state.",
-		), WithRecoveryStatus(), WithEnd(end))
-	}
-	return strings.TrimSpace(out), nil
+	return strings.TrimSpace(out), err
 }
 
 // originPushAddress is where a push to origin goes: a checkout can fetch from

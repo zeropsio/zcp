@@ -10,6 +10,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/platform/watch"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 // ProgressCallback is called by PollProcess to report progress.
@@ -373,6 +374,7 @@ type buildQuery struct {
 	ServiceID, BuildID string
 	FromSequence       int
 	PushedAt           time.Time
+	ProjectID, Commit  string // the commit pushed, when known, and where versions are named
 }
 
 func (d *DeployResult) buildQuery() buildQuery {
@@ -381,6 +383,8 @@ func (d *DeployResult) buildQuery() buildQuery {
 
 // selectBuild reads the recorded version or discovers the first eligible build
 // on the service's direct list. If the recorded version is missing, it returns nil.
+// A known commit decides first: the version named after it is the build, and one
+// named after another commit never is.
 func selectBuild(ctx context.Context, client platform.Client, query buildQuery) (*platform.AppVersionEvent, error) {
 	versions, err := client.ListServiceAppVersions(ctx, query.ServiceID)
 	if err != nil {
@@ -389,9 +393,18 @@ func selectBuild(ctx context.Context, client platform.Client, query buildQuery) 
 	if query.BuildID != "" {
 		return namedBuild(versions, query.BuildID), nil
 	}
+	var names map[string]string
+	if query.Commit != "" {
+		processes, err := client.GetProjectProcessesDirect(ctx, query.ProjectID)
+		if err != nil {
+			return nil, err
+		}
+		names = ProcessVersionNames(processes)
+	}
 	since := query.PushedAt.Truncate(time.Second) // Zerops records creation in whole seconds.
 	var own *platform.AppVersionEvent
 	var firstAt time.Time
+	var ownNamed bool // own carries the pushed commit's name
 	for i := range versions {
 		v := &versions[i]
 		if v.ServiceStackID != query.ServiceID || v.Sequence < query.FromSequence {
@@ -404,9 +417,16 @@ func selectBuild(ctx context.Context, client platform.Client, query buildQuery) 
 				continue
 			}
 		}
-		if own == nil || earlierBuild(v, created, own, firstAt) {
-			own, firstAt = v, created
+		named := topology.VersionBuiltFrom(names[v.ID], query.Commit)
+		if !named && (ownNamed || query.Commit != "" && topology.VersionNamesCommit(names[v.ID])) {
+			continue
 		}
+		if own == nil || named != ownNamed || earlierBuild(v, created, own, firstAt) {
+			own, firstAt, ownNamed = v, created, named
+		}
+	}
+	if query.Commit != "" && !ownNamed && !buildAppeared(own) {
+		return nil, nil //nolint:nilnil // a version still uploading is not named yet, so it may be another push's
 	}
 	if own == nil {
 		return nil, nil //nolint:nilnil // no build of this push is listed yet

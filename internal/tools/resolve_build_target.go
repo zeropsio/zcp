@@ -35,10 +35,12 @@ func resolveBuildTargetForHost(stateDir, host string) (string, string) {
 	}
 	snap := workflow.ServiceSnapshot{
 		Hostname:        host,
-		Mode:            meta.ModeFor(host),
+		Mode:            pushSourceMode(meta, host),
 		CloseDeployMode: meta.CloseDeployMode,
 		GitPushState:    meta.GitPushState,
 		CodeInHQ:        meta.CodeInHQ(),
+		CIBuildTarget:   meta.CIBuildTarget(),
+		SetupName:       meta.SetupNameFor(host),
 		Stages:          meta.Stages,
 		// A pool keying its pair builds nothing (Resolve): no redirect off it.
 		DevIsPool: meta.DevIsPool() && host == meta.Hostname,

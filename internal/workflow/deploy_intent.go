@@ -1,6 +1,10 @@
 package workflow
 
-import "github.com/zeropsio/zcp/internal/topology"
+import (
+	"slices"
+
+	"github.com/zeropsio/zcp/internal/topology"
+)
 
 // DeployDelivery is the high-level delivery model for one resolved deploy.
 //
@@ -197,20 +201,12 @@ func ResolveWithLeases(target ServiceSnapshot, services []ServiceSnapshot, lease
 		// canonical name recorded on the snapshot over the recipe default.
 		intent.PushSetup = setupOrDefault(target.SetupName, RecipeSetupDev)
 		if intent.Delivery == DeployDeliveryGitPush && target.FirstStage().Hostname != "" {
-			// Remote push → stage rebuilds from git. Stage runtime is the
-			// build target; build setup is the stage entry (canonical
-			// StageSetupName, else "prod" by recipe convention).
-			intent.BuildTarget = target.FirstStage().Hostname
-			intent.BuildSetup = setupOrDefault(target.FirstStage().SetupName, RecipeSetupProd)
-			if len(target.Stages) > 1 {
-				for _, stage := range target.Stages {
-					intent.StageBuilds = append(intent.StageBuilds, topology.StageRef{
-						Hostname:  stage.Hostname,
-						SetupName: setupOrDefault(stage.SetupName, RecipeSetupProd),
-					})
-				}
-				intent.BuildTarget = intent.StageBuilds[0].Hostname
-				intent.BuildSetup = intent.StageBuilds[0].SetupName
+			// Remote push → the pair's builds run from git, the first being
+			// the one the single-target fields name.
+			builds := pushBuilds(target)
+			intent.BuildTarget, intent.BuildSetup = builds[0].Hostname, builds[0].SetupName
+			if len(builds) > 1 {
+				intent.StageBuilds = builds
 			}
 		} else {
 			// Direct delivery (or git-push without a paired stage):
@@ -405,8 +401,28 @@ func resolveDelivery(target ServiceSnapshot, firstDeployBypass bool) DeployDeliv
 	if firstDeployBypass || target.CodeInHQ {
 		return DeployDeliveryDirect
 	}
+	if target.Mode == topology.ModeStage && target.CIBuildTarget != "" && target.CIBuildTarget != target.Hostname {
+		return DeployDeliveryDirect // CI builds another half: no push reaches this stage
+	}
 	if target.GitPushState == topology.GitPushConfigured {
 		return DeployDeliveryGitPush
 	}
 	return DeployDeliveryDirect
+}
+
+// pushBuilds is what a push from a pair's dev half builds: every stage, each
+// with its setup ("prod" by recipe convention when none is recorded), or the
+// one half CI was told to build. The pair has a stage.
+func pushBuilds(dev ServiceSnapshot) []topology.StageRef {
+	stages := make([]topology.StageRef, 0, len(dev.Stages))
+	for _, stage := range dev.Stages {
+		stages = append(stages, topology.StageRef{Hostname: stage.Hostname, SetupName: setupOrDefault(stage.SetupName, RecipeSetupProd)})
+	}
+	if dev.CIBuildTarget == dev.Hostname {
+		return []topology.StageRef{{Hostname: dev.Hostname, SetupName: setupOrDefault(dev.SetupName, stages[0].SetupName)}}
+	}
+	if i := slices.IndexFunc(stages, func(s topology.StageRef) bool { return s.Hostname == dev.CIBuildTarget }); i >= 0 {
+		return stages[i : i+1]
+	}
+	return stages
 }

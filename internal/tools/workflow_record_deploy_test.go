@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -11,7 +12,7 @@ import (
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
-// witness: internal/tools/workflow_record_deploy.go | if createdErr == nil && created.Before(pushedAt) && version.ID != open.Version() { → if createdErr == nil && created.Before(time.Time{}) {
+// witness: internal/tools/workflow_record_deploy.go | if createdErr == nil && created.Before(pushed.at) && version.ID != open.Version() { → if createdErr == nil && created.Before(time.Time{}) {
 // witness: internal/tools/workflow_record_deploy.go | && attempt.End.Deployed() → && attempt.End.Failed()
 func TestRecordDeploy_BWRecordPush_RefusesABuildOlderThanThePush(t *testing.T) {
 	dir := t.TempDir()
@@ -30,7 +31,7 @@ func TestRecordDeploy_BWRecordPush_RefusesABuildOlderThanThePush(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if session, _ := workflow.CurrentWorkSession(dir); lastPushTo(session, "worker").IsZero() {
+	if session, _ := workflow.CurrentWorkSession(dir); lastPushTo(session, "worker").at.IsZero() {
 		t.Error("the push is not known as one to the pair's second stage")
 	}
 	for created, lands := range map[string]bool{"2026-12-23T04:00:09.900Z": false, "2026-12-23T04:00:14.100Z": true} {
@@ -114,7 +115,59 @@ func TestRecordDeploy_BWRecord_ReadsTheServicesOwnVersionList(t *testing.T) {
 			t.Errorf("a %s build: first deploy %q", status, meta.FirstDeployedAt)
 		}
 	}
-	if _, _, none := (KeptCallDeps{Client: aiKeyMock(), ProjectID: "proj-1"}).readDeployEnd(t.Context(), "app", workflow.DeployAttempt{}, time.Time{}); none == nil {
+	if _, _, none := (KeptCallDeps{Client: aiKeyMock(), ProjectID: "proj-1"}).readDeployEnd(t.Context(), "app", workflow.DeployAttempt{}, sentPush{}); none == nil {
 		t.Error("a service with no build is recorded as deployed")
+	}
+}
+
+// witness: internal/tools/workflow_record_deploy.go | last.commit = attempt.SHA → last.commit = attempt.SHA[:0]
+// witness: internal/ops/logs_build.go | if topology.VersionBuiltFrom(version.Name, commit) { → if false {
+func TestRecordDeploy_BWRecordCommit_ReadsTheBuildOfThePushedCommit(t *testing.T) {
+	const ours, theirs = "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	for _, tc := range []struct {
+		name    string
+		built   bool // our build is there, and failed
+		refused bool
+		says    string
+	}{
+		{"ours failed before another's success", true, false, "av-ours"},
+		{"ours has not appeared", false, true, "no build of app is known to be of the pushed commit 1111111"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{Hostname: "app", Mode: topology.PlanModeSimple, BootstrappedAt: "2026-11-25",
+				GitPushState: topology.GitPushConfigured, BuildIntegration: topology.BuildIntegrationActions}); err != nil {
+				t.Fatal(err)
+			}
+			ws := workflow.NewWorkSession("proj-1", string(workflow.EnvLocal), "ship it", []string{"app"})
+			ws.CreatedAt = "2026-12-23T03:00:00Z"
+			if err := workflow.SaveWorkSession(dir, ws); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = workflow.DeleteWorkSession(dir, os.Getpid()) })
+			if err := recordGitPush(dir, "app", "", ours, time.Date(2026, 12, 23, 4, 0, 0, 0, time.UTC)); err != nil {
+				t.Fatal(err)
+			}
+			versions := []platform.AppVersionEvent{{ID: "av-theirs", ServiceStackID: "svc-app", Source: "CLI", Status: platform.AppVersionStatusActive.Status(), Sequence: 2,
+				Build: &platform.BuildInfo{}, Created: "2026-12-23T04:00:30Z"}}
+			if tc.built {
+				versions = append(versions, platform.AppVersionEvent{ID: "av-ours", ServiceStackID: "svc-app", Source: "CLI", Status: platform.BuildStatusBuildFailed.Status(), Sequence: 1,
+					Build: &platform.BuildInfo{}, Created: "2026-12-23T04:00:10Z"})
+			}
+			client := aiKeyMock().WithServiceAppVersions("svc-app", versions).WithProjectProcesses([]platform.Process{
+				{ID: "p-1", AppVersion: &platform.ProcessAppVersion{ID: "av-theirs", Name: "main " + theirs[:7]}},
+				{ID: "p-2", AppVersion: &platform.ProcessAppVersion{ID: "av-ours", Name: "main " + ours[:7]}},
+			})
+			result, _, err := handleRecordDeploy(t.Context(), KeptCallDeps{Client: client, ProjectID: "proj-1", StateDir: dir}, WorkflowInput{TargetService: "app"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if said := getTextContent(t, result); result.IsError != tc.refused || !strings.Contains(said, tc.says) {
+				t.Errorf("error %v, %s", result.IsError, said)
+			}
+			if meta, _ := workflow.FindServiceMeta(dir, "app"); meta.FirstDeployedAt != "" {
+				t.Error("another push's build is recorded as this one's deploy")
+			}
+		})
 	}
 }
