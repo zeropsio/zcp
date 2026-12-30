@@ -2487,7 +2487,7 @@ func partProdCDActionsBlock(stateDir string, part launchPart) map[string]any {
 	workflowYAML := `name: Zerops production release ` + deliveryID(state) + `
 on:
   push:
-    tags: ['v*.*.*']
+    tags: ['` + releaseTagTrigger + `']
 jobs:
   deploy-production:
     runs-on: ubuntu-latest

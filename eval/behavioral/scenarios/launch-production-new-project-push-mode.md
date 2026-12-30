@@ -18,7 +18,7 @@ description: |
      launched runtimes are ACTIVE-empty; the FIRST production build arrives as
      the first release tag through the production pipeline.
    - `prodCd.workflowFile` writes `.github/workflows/zerops-prod-<id>.yml`, tag-
-     triggered on `v*.*.*`, running raw `zcli push --service-id ... --setup ...`
+     triggered on `v[0-9]+.[0-9]+.[0-9]+`, running raw `zcli push --service-id ... --setup ...`
      (NOT zeropsio/actions@v1).
    - the GitHub repo secret is `ZEROPS_TOKEN_PROD_<ID>` (P-LP-14): DISTINCT from the
      staged `ZCP_LAUNCH_TOKEN_<ID>` service secret (the platform forbids a custom
