@@ -80,7 +80,7 @@ func TestImport_IMSystemKey_AKeyZeropsMadeIsUpdatedOrNothingIsWritten(t *testing
 	project := func() *platform.Mock {
 		return platform.NewMock().
 			WithProjectEnv([]platform.ProjectEnvVar{
-				{ID: "env-iso", Key: "envIsolation", Content: "service", Type: platform.ProjectEnvSystem, Editable: true},
+				{ID: "env-iso", Key: "envIsolation", Content: "service", Type: platform.ProjectEnvSystem, Editable: true, Sensitive: true},
 				{ID: "env-host", Key: "zeropsSubdomainHost", Content: "abc", Type: platform.ProjectEnvSystem},
 			}).
 			WithError("DeleteProjectEnv", platform.NewPlatformError(platform.ErrInvalidParameter, "Deleting system userData is forbidden", ""))
@@ -91,8 +91,8 @@ func TestImport_IMSystemKey_AKeyZeropsMadeIsUpdatedOrNothingIsWritten(t *testing
 	if err != nil || len(result.Stored) != 2 || !result.Stored[1].Replaced {
 		t.Errorf("set beside envIsolation = %+v, %v; want both stored", result, err)
 	}
-	if envs, _ := client.GetProjectEnv(t.Context(), "proj"); envs[0].Content != "service service@api" {
-		t.Errorf("envIsolation = %q, want the new rules in its own entry", envs[0].Content)
+	if envs, _ := client.GetProjectEnv(t.Context(), "proj"); envs[0].Content != "service service@api" || !envs[0].Sensitive {
+		t.Errorf("envIsolation = %+v, want the new rules in its own entry with its own flag", envs[0])
 	}
 
 	client = project()

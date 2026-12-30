@@ -151,10 +151,10 @@ func TestAskHeld_ASKNEWER_AnOlderReadingOfTheVaultAnswersNoNewerAsk(t *testing.T
 // witness: internal/ops/vault_ask.go | || ask.AskedAt.Truncate(time.Millisecond).After(opened) { → {
 // witness: internal/ops/vault_ask.go | ask.AskedAt.Truncate(time.Millisecond).After(opened) → ask.AskedAt.After(opened)
 // witness: internal/tools/env_request.go | if declined { → if false {
-// witness: internal/tools/env_request.go | if asked && (isHeld || ask.DeclinedAt.IsZero()) { → if asked && (isHeld || ask.DeclinedAt.IsZero() || asked) {
+// witness: internal/tools/env_request.go | if wasAsked && (isHeld || ask.DeclinedAt.IsZero()) { → if wasAsked && (isHeld || ask.DeclinedAt.IsZero() || wasAsked) {
 // witness: internal/tools/env_request.go | err //nolint:wrapcheck // it names the ask → nil //
 // witness: internal/ops/vault_ask.go | || !now.DeclinedAt.Equal(ask.DeclinedAt) { → {
-// witness: internal/tools/env_request.go | if asked && !isHeld { → if asked && !isHeld && !ask.DeclinedAt.IsZero() {
+// witness: internal/tools/env_request.go | if wasAsked && !isHeld { → if wasAsked && !isHeld && !ask.DeclinedAt.IsZero() {
 func TestAskDeclined_AskDeclined_ADeclinedValueIsAskedForAgainOnlyOnPurpose(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()

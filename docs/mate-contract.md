@@ -241,6 +241,10 @@ The server owns the cards that ask a person for a value: `zerops_env action=requ
 vaults, `zerops_propose_env secret=true` for its stage or production. Once zcp lists `value-asks`, it
 asks and tells zcp two things about them. No value is in either.
 
+Two fields of `zerops_env`'s own answers settle a card too; an older zcp sends neither. `stored[].empty: true` says
+that the key was stored with no value, so its ask stays open. `withdrawnAsks: [{"key":"…","scope":"shared"}]` on a
+delete names each open ask the delete closed (`serviceHostname` beside `"scope":"service"`).
+
 `zcp ask held --key <KEY> [--service <hostname>] [--environment <projectId>] [--replace] --json` answers
 whether an open ask's value is there now, whoever set it: the service's own with `--service`, else the
 project's; in the stage or production `--environment` names, as HQ answers it, a Shared value a service reads

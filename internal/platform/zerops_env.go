@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/zeropsio/zerops-go/apiError"
 	"github.com/zeropsio/zerops-go/dto/input/body"
@@ -104,6 +106,25 @@ func (z *ZeropsClient) CreateServiceEnvVar(ctx context.Context, serviceID, key, 
 	return nil, fmt.Errorf("create service env var %q: %w", key, mapWriteError(apiErrResp.Error, "service", "create variable "+key+" in service "+serviceID, "service "+serviceID))
 }
 
+// scrubRefusal removes content from the refusal the SDK answered to a write of
+// it as a secret. An answer that is no JSON keeps its status line alone, since
+// its body cannot be searched field by field.
+func scrubRefusal(err error, sensitive bool, content string) error {
+	if !sensitive {
+		return err
+	}
+	var refused apiError.Error
+	if errors.As(err, &refused) {
+		scrubAPIError(&refused, content)
+		return refused
+	}
+	if text := err.Error(); leadingStatus(text) != 0 {
+		status, _, _ := strings.Cut(text, ": ")
+		return errors.New(status)
+	}
+	return err
+}
+
 // scrubAPIError removes secret from what a well-formed refusal echoed back —
 // its code, its message and every string of its meta, map keys included — as
 // the Swarm and Box clients scrub theirs (SwarmClient.scrub, scrubBoxError).
@@ -184,11 +205,11 @@ func (z *ZeropsClient) UpdateServiceEnvVar(ctx context.Context, userDataID, key,
 		Sensitive: types.NewBool(sensitive),
 	})
 	if err != nil {
-		return nil, mapWriteError(err, "service", "update variable "+key, "the variables of its service")
+		return nil, mapWriteError(scrubRefusal(err, sensitive, content), "service", "update variable "+key, "the variables of its service")
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return nil, mapWriteError(err, "service", "update variable "+key, "the variables of its service")
+		return nil, mapWriteError(scrubRefusal(err, sensitive, content), "service", "update variable "+key, "the variables of its service")
 	}
 	proc := mapProcess(out)
 	return &proc, nil
@@ -248,11 +269,11 @@ func (z *ZeropsClient) CreateProjectEnv(ctx context.Context, projectID, key, con
 	}
 	resp, err := z.handler.PostProjectEnv(ctx, pathParam, envBody)
 	if err != nil {
-		return nil, mapWriteError(err, "project", "create project variable "+key+" in project "+projectID, "project "+projectID)
+		return nil, mapWriteError(scrubRefusal(err, sensitive, content), "project", "create project variable "+key+" in project "+projectID, "project "+projectID)
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return nil, mapWriteError(err, "project", "create project variable "+key+" in project "+projectID, "project "+projectID)
+		return nil, mapWriteError(scrubRefusal(err, sensitive, content), "project", "create project variable "+key+" in project "+projectID, "project "+projectID)
 	}
 	proc := mapProcess(out)
 	return &proc, nil
@@ -281,11 +302,11 @@ func (z *ZeropsClient) UpdateProjectEnv(ctx context.Context, envID, key, content
 	}
 	resp, err := z.handler.PutProjectEnv(ctx, pathParam, envBody)
 	if err != nil {
-		return nil, mapWriteError(err, "project", "update project variable "+key, "the project variables")
+		return nil, mapWriteError(scrubRefusal(err, sensitive, content), "project", "update project variable "+key, "the project variables")
 	}
 	out, err := resp.Output()
 	if err != nil {
-		return nil, mapWriteError(err, "project", "update project variable "+key, "the project variables")
+		return nil, mapWriteError(scrubRefusal(err, sensitive, content), "project", "update project variable "+key, "the project variables")
 	}
 	proc := mapProcess(out)
 	return &proc, nil

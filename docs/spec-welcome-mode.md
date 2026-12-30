@@ -263,7 +263,7 @@ The panel's Authorize action posts a **credential-free trigger**, broadcast:
   boolean metadata, not a secret, and the GUI's own read path (`POST /user-data/search`) redacts
   sensitive content even for the org owner, which would otherwise render an authorized agent as
   unauthorized in the GUI; token variables (`ZCP_AGENT_TOKEN_<SUFFIX>`, local credential files)
-  stay sensitive. A legacy sensitive row is migrated (delete + recreate non-sensitive) on the
+  stay sensitive. A legacy sensitive row is migrated (the same row, now non-sensitive) on the
   next `mark-oauth` call.
 
 ### 4.3 Embed command channel (the onboarding handshake)

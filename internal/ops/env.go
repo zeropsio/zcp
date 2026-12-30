@@ -26,27 +26,31 @@ const apiCodeProjectEnvDuplicateKey = "projectEnvDuplicateKey"
 // yaml-baked run.envVariables key's read-only mirror on the slim service
 // env (spec-zerops-env-lifecycle.md §1, [LIVE 08-21]: since 2026-08 those
 // keys are ALSO present on GET service-stack/{id}/env, not just the
-// app-version surface). Surfaced raw it's cryptic — EnvSet/EnvDelete
-// translate it to the same "edit zerops.yaml + redeploy" guidance as the
-// create-side userDataDuplicateKey.
+// app-version surface). Surfaced raw it's cryptic — EnvDelete translates it
+// to the "edit zerops.yaml + redeploy" guidance.
 const apiCodeUserDataDeleteForbidden = "userDataDeleteForbidden"
+
+// apiCodeRecordReadOnly is the Zerops API error for an update of such a row.
+const apiCodeRecordReadOnly = "recordIsReadOnly"
 
 // apiCodeAppVersionNotFound is the Zerops API error for a read of an app
 // version that was deleted.
 const apiCodeAppVersionNotFound = "appVersionNotFound"
 
 // yamlOwnedKeyError is the actionable guidance returned when a service-scope
-// env write collides with a key owned by zerops.yaml run.envVariables —
-// either CreateServiceEnvVar hit userDataDuplicateKey (the key already
-// exists as the yaml-baked read-only mirror) or the pre-create
-// DeleteUserData hit userDataDeleteForbidden (the existing record IS that
-// read-only mirror). Both signals mean the same thing to the caller: the
-// value lives in zerops.yaml, not in the service env store.
+// env write collides with a key owned by zerops.yaml run.envVariables: the
+// value lives in zerops.yaml, not in the service env store (yamlOwnsKey).
 // service is the hostname when the caller has it, else the service ID.
 func yamlOwnedKeyError(key, service string) error {
 	return platform.NewPlatformError(platform.ErrInvalidParameter,
 		fmt.Sprintf("env key %q is owned by %s's zerops.yaml run.envVariables — a yaml-baked key cannot be overridden at service scope. Edit zerops.yaml and redeploy to change its value.", key, service),
 		"Either change the value in zerops.yaml and redeploy, or remove the key from run.envVariables to make it settable at service scope.")
+}
+
+// yamlOwnsKey reports whether Zerops refused a write because zerops.yaml owns
+// the key: a create of a held key, or an update of its read-only row.
+func yamlOwnsKey(err error) bool {
+	return hasAPICode(err, apiCodeUserDataDuplicateKey) || hasAPICode(err, apiCodeRecordReadOnly)
 }
 
 // hasAPICode reports whether err carries a *platform.PlatformError with the
@@ -249,21 +253,30 @@ type StoredEnv struct {
 	// conversation, and the agent reads a plain value back by name when it
 	// needs it (zerops_discover includeEnvValues=true).
 	Value string `json:"-"`
-	// Replaced is true when the key was upserted (existing entry deleted,
-	// new entry created). False when the key is newly added.
+	// Replaced is true when the key was held and its row got this value.
 	Replaced bool `json:"replaced,omitempty"`
 	// Sensitive is the flag the value was written with — the caller's,
 	// else the default by name (topology.DefaultSensitive), on either scope.
 	// Always in the answer, so it says whether the key is masked.
 	Sensitive bool `json:"isSensitive"`
+	// Empty reports an empty value: the key is stored and still needs its
+	// value, so it answers no request for it.
+	Empty bool `json:"empty,omitempty"`
 	// Generated reports a value zcp drew at random (RecordGeneratedEnvs).
 	Generated bool `json:"-"`
+}
+
+// stored describes the pair once Zerops has it.
+func (p envPair) stored(replaced, sensitive bool) StoredEnv {
+	return StoredEnv{Key: p.Key, Value: p.Value, Replaced: replaced, Sensitive: sensitive, Empty: p.Value == "", Generated: p.generated}
 }
 
 // EnvDeleteResult contains the result of an env delete operation.
 type EnvDeleteResult struct {
 	Process     *platform.Process `json:"process,omitempty"`
 	NextActions string            `json:"nextActions,omitempty"`
+	// Deleted names the keys that were deleted, also beside an error.
+	Deleted []string `json:"-"`
 }
 
 // writtenSensitive is the flag the pair p is stored with. An empty value is
@@ -282,23 +295,20 @@ func resolveSensitive(key, value string, sensitive *bool) bool {
 	return topology.DefaultSensitiveValue(key, value)
 }
 
-// EnvSet sets environment variables for a service or project with upsert
-// semantics — existing keys are replaced, new ones are created. BOTH scopes
-// upsert ONE key at a time (delete-then-create on collision) and never touch
-// vars the caller didn't name.
+// EnvSet sets environment variables of a service or the project, one key at a
+// time: a held key is updated in its row, so a refused write leaves the value
+// it had, and any other is created. Variables the caller did not name are never
+// touched; the bulk env-file PUT would drop them (proven live).
 //
-// Service-level: per-var via DeleteUserData + CreateServiceEnvVar. The bulk
-// env-file PUT is deliberately NOT used — it replaces the entire file and
-// silently drops every other user-set var (proven live). Project-level: the
-// platform exposes CREATE+DELETE only, so the same delete-then-create runs,
-// eliminating projectEnvDuplicateKey errors from the caller's perspective.
+// When Zerops refuses a write, the result beside the error holds the keys
+// stored before it.
 //
 // sensitive is the flag every key is written with; nil picks it per key by
 // name (topology.DefaultSensitive). A Swarm pool's or a Zerops Box's own
 // credential (isPoolOrBoxCredential) is written sensitive whatever the flag
-// says, and an empty value plain (writtenSensitive). Every write sends it explicitly — the platform's
-// update without the flag turns a sensitive value plain
-// (spec-zerops-env-lifecycle.md §7), and a replace here is a fresh create.
+// says, and an empty value plain (writtenSensitive). Every write sends the
+// flag: an update without it turns a sensitive value plain
+// (spec-zerops-env-lifecycle.md §7).
 //
 // Values are run through zParser preprocessor expansion before being stored,
 // so an agent can write the same <@...> expression a recipe deliverable
@@ -406,11 +416,10 @@ func envSet(
 			return nil, err
 		}
 		res, err := setProjectEnvs(ctx, client, projectID, pairs, sensitiveOf, addOnly)
-		if err != nil {
-			return res, err
+		if res != nil {
+			res.Scope = EnvRequestScopeShared
 		}
-		res.Scope = EnvRequestScopeShared
-		return res, nil
+		return res, err
 	}
 
 	svc, err := LookupService(ctx, client, projectID, hostname)
@@ -426,22 +435,8 @@ func envSet(
 		}
 	}
 
-	// Per-var upsert — NOT a whole-file replace. The service env-file PUT
-	// replaces every userData record, silently dropping vars the caller didn't
-	// pass (proven live: set A then B → A gone). So upsert one key at a time:
-	// delete-then-create on collision, create otherwise — exactly like
-	// setProjectEnvs. Other vars are never read or re-sent, so their values
-	// (incl. secrets that read back REDACTED on low-privilege tokens) are
-	// never touched. A key owned by yaml run.envVariables now collides on
-	// EITHER side of the upsert: create sees userDataDuplicateKey (the key
-	// already exists) when the key wasn't in `existing` for some reason, and
-	// — since 2026-08 the yaml-baked mirror IS in `existing` — the pre-create
-	// delete below sees userDataDeleteForbidden instead. Both translate to
-	// the same actionable "edit zerops.yaml + redeploy" message via
-	// yamlOwnedKeyError.
-	//
-	// addOnly reads and deletes nothing: Zerops refuses a create of a held key,
-	// so a value saved since the caller's own read stays.
+	// addOnly reads nothing: Zerops refuses a create of a held key, so a value
+	// saved since the caller's own read stays.
 	var existing []platform.ServiceEnvVar
 	if !addOnly {
 		if existing, err = client.GetServiceEnv(ctx, svc.ID); err != nil {
@@ -452,46 +447,43 @@ func envSet(
 	var lastProc *platform.Process
 	stored := make([]StoredEnv, 0, len(pairs))
 	serviceType := svc.ServiceStackTypeInfo.ServiceStackTypeVersionName
+	written := func() *EnvSetResult {
+		return &EnvSetResult{Process: lastProc, Stored: stored, Scope: EnvRequestScopeService, ServiceHostname: svc.Name}
+	}
 	for _, p := range pairs {
-		replaced := false
-		if id := findEnvIDByKey(existing, p.Key); id != "" {
-			if _, delErr := client.DeleteUserData(ctx, id); delErr != nil {
-				if hasAPICode(delErr, apiCodeUserDataDeleteForbidden) {
-					return nil, yamlOwnedKeyError(p.Key, hostname)
-				}
-				return nil, delErr
-			}
-			replaced = true
-		}
 		// A pool's or a Box's own credential stays a secret whatever the
 		// caller said: a plain copy reads back in clear to every token.
 		flag := writtenSensitive(p, sensitiveOf) || isPoolOrBoxCredential(p.Key, serviceType)
-		proc, setErr := client.CreateServiceEnvVar(ctx, svc.ID, p.Key, p.Value, flag)
-		if addOnly && hasAPICode(setErr, apiCodeUserDataDuplicateKey) {
+		proc, replaced, err := writeServiceEnv(ctx, client, svc.ID, existing, p, flag)
+		if addOnly && hasAPICode(err, apiCodeUserDataDuplicateKey) {
 			continue
 		}
-		if setErr != nil {
-			if hasAPICode(setErr, apiCodeUserDataDuplicateKey) && !replaced {
-				return nil, yamlOwnedKeyError(p.Key, hostname)
-			}
-			if replaced {
-				// The old value was already deleted (upsert is delete-then-create);
-				// disclose that so the agent knows the key is now absent, not stale.
-				return nil, fmt.Errorf("env key %q: write failed after the previous value was already removed — re-run zerops_env set to restore it: %w", p.Key, setErr)
-			}
-			return nil, setErr
+		if yamlOwnsKey(err) {
+			err = yamlOwnedKeyError(p.Key, hostname)
+		}
+		if err != nil {
+			return written(), err
 		}
 		lastProc = proc
-		stored = append(stored, StoredEnv{Key: p.Key, Value: p.Value, Replaced: replaced, Sensitive: flag, Generated: p.generated})
+		stored = append(stored, p.stored(replaced, flag))
 	}
-	return &EnvSetResult{Process: lastProc, Stored: stored, Scope: EnvRequestScopeService, ServiceHostname: svc.Name}, nil
+	return written(), nil
 }
 
-// setProjectEnvs upserts project-level env vars: a person's key is deleted and
-// created again, and one Zerops made with the project (envIsolation) is
-// updated in place, since Zerops refuses to delete it. Returns the last
-// process and every stored pair, also beside an error once a write was sent;
-// addOnly is envSet's.
+// writeServiceEnv stores the pair p on the service: in the row existing holds
+// for its key (replaced), else in a new one.
+func writeServiceEnv(ctx context.Context, client platform.Client, serviceID string, existing []platform.ServiceEnvVar, p envPair, sensitive bool) (proc *platform.Process, replaced bool, err error) {
+	if id := findEnvIDByKey(existing, p.Key); id != "" {
+		proc, err = client.UpdateServiceEnvVar(ctx, id, p.Key, p.Value, sensitive)
+		return proc, true, err
+	}
+	proc, err = client.CreateServiceEnvVar(ctx, serviceID, p.Key, p.Value, sensitive)
+	return proc, false, err
+}
+
+// setProjectEnvs is envSet for the project's variables. One Zerops made with
+// the project (envIsolation) keeps its own sensitive flag. It returns the last
+// process and every stored pair, also beside an error once a write was sent.
 func setProjectEnvs(ctx context.Context, client platform.Client, projectID string, pairs []envPair, sensitiveOf func(key, value string) bool, addOnly bool) (*EnvSetResult, error) {
 	existingByKey := map[string]platform.ProjectEnvVar{}
 	if !addOnly {
@@ -516,35 +508,26 @@ func setProjectEnvs(ctx context.Context, client platform.Client, projectID strin
 	written := func() *EnvSetResult { return &EnvSetResult{Process: lastProc, Stored: stored} }
 
 	for _, p := range pairs {
-		replaced := false
-		if held, ok := existingByKey[p.Key]; ok {
-			if held.Type == platform.ProjectEnvSystem {
-				proc, err := client.UpdateProjectEnv(ctx, held.ID, p.Key, p.Value, held.Sensitive)
-				if err != nil {
-					return written(), err
-				}
-				lastProc = proc
-				stored = append(stored, StoredEnv{Key: p.Key, Value: p.Value, Replaced: true, Sensitive: held.Sensitive, Generated: p.generated})
-				continue
-			}
-			if _, delErr := client.DeleteProjectEnv(ctx, held.ID); delErr != nil {
-				return written(), delErr
-			}
-			replaced = true
-		}
 		flag := writtenSensitive(p, sensitiveOf)
-		proc, setErr := client.CreateProjectEnv(ctx, projectID, p.Key, p.Value, flag)
-		if addOnly && hasAPICode(setErr, apiCodeProjectEnvDuplicateKey) {
+		held, replaced := existingByKey[p.Key]
+		var proc *platform.Process
+		var err error
+		if replaced {
+			if held.Type == platform.ProjectEnvSystem {
+				flag = held.Sensitive
+			}
+			proc, err = client.UpdateProjectEnv(ctx, held.ID, p.Key, p.Value, flag)
+		} else {
+			proc, err = client.CreateProjectEnv(ctx, projectID, p.Key, p.Value, flag)
+		}
+		if addOnly && hasAPICode(err, apiCodeProjectEnvDuplicateKey) {
 			continue
 		}
-		if setErr != nil {
-			if replaced {
-				return written(), fmt.Errorf("project env key %q: write failed after the previous value was already removed — re-run zerops_env set to restore it: %w", p.Key, setErr)
-			}
-			return written(), setErr
+		if err != nil {
+			return written(), err
 		}
 		lastProc = proc
-		stored = append(stored, StoredEnv{Key: p.Key, Value: p.Value, Replaced: replaced, Sensitive: flag, Generated: p.generated})
+		stored = append(stored, p.stored(replaced, flag))
 	}
 	return written(), nil
 }
@@ -557,7 +540,7 @@ func setProjectEnvs(ctx context.Context, client platform.Client, projectID strin
 // agent_oauth.go) writes with sensitive:false — it is boolean metadata the
 // Zerops GUI's own read path redacts when sensitive (spec-welcome-mode.md
 // §4.2), not a secret. Preprocessor expansion + encoding-prefix guard +
-// per-key upsert (delete existing, recreate). The platform's 2026-08 model
+// per-key upsert (a held key is updated in its row). The platform's 2026-08 model
 // requires the sensitive flag on every service userData write, and masks
 // sensitive:true content for read-only roles (spec-zerops-env-lifecycle.md
 // §7). Value never echoes back.
@@ -587,18 +570,12 @@ func EnvSetService(ctx context.Context, client platform.Client, serviceID, key, 
 	if err != nil {
 		return nil, err
 	}
-	if id := findEnvIDByKey(existing, pairs[0].Key); id != "" {
-		if _, delErr := client.DeleteUserData(ctx, id); delErr != nil {
-			if hasAPICode(delErr, apiCodeUserDataDeleteForbidden) {
-				// hostname is unknown at this call site (callers pass a
-				// resolved serviceID, not a hostname) — name the service ID
-				// instead; the guidance reads the same either way.
-				return nil, yamlOwnedKeyError(pairs[0].Key, serviceID)
-			}
-			return nil, delErr
-		}
+	proc, _, err := writeServiceEnv(ctx, client, serviceID, existing, pairs[0], sensitive)
+	if yamlOwnsKey(err) {
+		// Callers pass a service ID, not a hostname, so the guidance names that.
+		return nil, yamlOwnedKeyError(pairs[0].Key, serviceID)
 	}
-	return client.CreateServiceEnvVar(ctx, serviceID, pairs[0].Key, pairs[0].Value, sensitive)
+	return proc, err
 }
 
 // EnvHasProjectKey reports whether the project has an env var with the given
@@ -649,28 +626,39 @@ func EnvDeleteServiceKeyIfPresent(ctx context.Context, client platform.Client, s
 }
 
 // DeleteProjectEnvs deletes the variables from the project as envs, a read of
-// it, holds them.
+// it, holds them. A name envs lacks refuses the whole call before anything is
+// deleted, and the result beside a later error names the keys deleted first.
 func DeleteProjectEnvs(ctx context.Context, client platform.Client, envs []platform.ProjectEnvVar, variables []string) (*EnvDeleteResult, error) {
-	var lastProc *platform.Process
-	for _, key := range variables {
-		envID := findEnvIDByKey(envs, key)
-		if envID == "" {
-			return nil, platform.NewPlatformError(platform.ErrInvalidParameter,
-				fmt.Sprintf("Environment variable '%s' not found", key), "")
-		}
-		proc, delErr := client.DeleteProjectEnv(ctx, envID)
-		if delErr != nil {
-			return nil, delErr
-		}
-		lastProc = proc
-	}
-	return &EnvDeleteResult{Process: lastProc}, nil
+	return deleteEnvs(envs, variables, func(key string) error {
+		return platform.NewPlatformError(platform.ErrInvalidParameter,
+			fmt.Sprintf("Environment variable '%s' not found", key), "")
+	}, func(_, id string) (*platform.Process, error) {
+		return client.DeleteProjectEnv(ctx, id)
+	})
 }
 
-// EnvDelete deletes environment variables from a service or project.
-// Service-level: each variable is deleted individually; only the last process
-// is returned. Project-level: same behavior. On error, returns immediately —
-// earlier variables may already be deleted.
+// deleteEnvs deletes the row of each key with remove and returns the last
+// process, as DeleteProjectEnvs says.
+func deleteEnvs[E platform.EnvAccessor](envs []E, keys []string, absent func(key string) error, remove func(key, id string) (*platform.Process, error)) (*EnvDeleteResult, error) {
+	ids := make([]string, len(keys))
+	for i, key := range keys {
+		if ids[i] = findEnvIDByKey(envs, key); ids[i] == "" {
+			return nil, absent(key)
+		}
+	}
+	res := &EnvDeleteResult{}
+	for i, key := range keys {
+		proc, err := remove(key, ids[i])
+		if err != nil {
+			return res, err
+		}
+		res.Process, res.Deleted = proc, append(res.Deleted, key)
+	}
+	return res, nil
+}
+
+// EnvDelete deletes environment variables of a service or the project, as
+// DeleteProjectEnvs says.
 func EnvDelete(
 	ctx context.Context,
 	client platform.Client,
@@ -702,33 +690,22 @@ func EnvDelete(
 		return nil, err
 	}
 
-	var lastProc *platform.Process
-	for _, key := range variables {
-		envID := findEnvIDByKey(envs, key)
-		if envID == "" {
-			// Genuinely absent: since 2026-08 a yaml-baked run.envVariables key
-			// is ALSO mirrored (read-only) on this slim service env, so a
-			// PRESENT yaml-baked key is now caught by the userDataDeleteForbidden
-			// branch below instead of landing here — envID=="" means no record
-			// with this key exists at all. Still hint at the yaml-baked
-			// possibility (a stale local zerops.yaml reference, a typo, etc.).
-			return nil, platform.NewPlatformError(platform.ErrInvalidParameter,
-				fmt.Sprintf("env var %q not found in %s's service-scope env — if it is a yaml-baked zerops.yaml run.envVariables key it can't be deleted at service scope", key, hostname),
-				"Remove it from zerops.yaml run.envVariables and redeploy; otherwise check the key name.")
+	return deleteEnvs(envs, variables, func(key string) error {
+		// A run.envVariables key of the running version has a read-only row
+		// here, so an absent one is a name of no variable, or of one only the
+		// local zerops.yaml has.
+		return platform.NewPlatformError(platform.ErrInvalidParameter,
+			fmt.Sprintf("env var %q not found in %s's service-scope env — if it is a yaml-baked zerops.yaml run.envVariables key it can't be deleted at service scope", key, hostname),
+			"Remove it from zerops.yaml run.envVariables and redeploy; otherwise check the key name.")
+	}, func(key, id string) (*platform.Process, error) {
+		proc, err := client.DeleteUserData(ctx, id)
+		if hasAPICode(err, apiCodeUserDataDeleteForbidden) {
+			err = platform.NewPlatformError(platform.ErrInvalidParameter,
+				fmt.Sprintf("env var %q on %s is a yaml-baked zerops.yaml run.envVariables key — it cannot be deleted at service scope", key, hostname),
+				"Remove it from zerops.yaml run.envVariables and redeploy")
 		}
-		proc, delErr := client.DeleteUserData(ctx, envID)
-		if delErr != nil {
-			if hasAPICode(delErr, apiCodeUserDataDeleteForbidden) {
-				return nil, platform.NewPlatformError(platform.ErrInvalidParameter,
-					fmt.Sprintf("env var %q on %s is a yaml-baked zerops.yaml run.envVariables key — it cannot be deleted at service scope", key, hostname),
-					"Remove it from zerops.yaml run.envVariables and redeploy")
-			}
-			return nil, delErr
-		}
-		lastProc = proc
-	}
-
-	return &EnvDeleteResult{Process: lastProc}, nil
+		return proc, err
+	})
 }
 
 // encodingPrefixes names framework conventions where a prefix tells the

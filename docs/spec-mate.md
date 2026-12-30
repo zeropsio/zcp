@@ -4465,7 +4465,8 @@ the values those entries reference.
   engine's records, a log, the agent's context or HQ. A `set` answer names the vault its `stored`
   keys went to in the request's own fields (`scope`, `serviceHostname`), so an open ask for a key
   the agent stored itself matches it by key and vault; a `set` that zcp answers as an error, its
-  write process FAILED or CANCELED, closes no ask. zcp `TestEnvSet_AStoredKeysAnswerNamesTheVaultItsRequestNamed`.
+  write process FAILED or CANCELED or a write refused, closes no ask, and neither does a `stored` key
+  with `empty: true`, which still has no value (`TestEnvWrite_EWEmpty_AnEmptyValueIsMarkedEmpty`). zcp `TestEnvSet_AStoredKeysAnswerNamesTheVaultItsRequestNamed`.
   The why is at most 280 characters, the engine's own cap, so the person reads all zcp takes — what the value
   is for and where they find it — and `zerops_origin`'s why takes the same.
 - **Replacing a wrong saved value, asking once, restarting after the save.** A key the vault holds answers `alreadySet`, and that answer
@@ -4484,7 +4485,9 @@ the values those entries reference.
   repeat answers `declined` (when, RFC 3339) and asks nobody
   (`TestAskDeclined_AskDeclined_ADeclinedValueIsAskedForAgainOnlyOnPurpose`); zcp compares a record and
   rewrites or removes it under one lock of the directory, so an ask another process made meanwhile stays
-  (`TestVaultAsk_ASKDECLINED_AnAskMadeWhileAnOlderOneIsSettledStays`); `again=true` asks after a message said declined, and `action=delete` of a Shared key only asked for forgets the ask, one already declined staying declined, so no Draft brings it (B-11). A person who says no in
+  (`TestVaultAsk_ASKDECLINED_AnAskMadeWhileAnOlderOneIsSettledStays`); `again=true` asks after a message said declined, and `action=delete` of a Shared key only asked for forgets the ask, one already declined staying declined, so no Draft brings it (B-11).
+  Such a delete answers `withdrawnAsks`, one `{key, scope}` for each open request it closed, on which the engine closes
+  those cards; a delete Zerops refuses closes none (`TestEnvWrite_ETWithdrawn_ADeleteNamesTheRequestsItClosed`). A person who says no in
   the chat instead of on the card is a decline too: `action=withdraw` with the key and vault of the request keeps it on
   the record the same way and answers `withdrawn` (`key`, `scope`, `serviceHostname`), on which the engine closes the
   open card and wakes nobody; `zerops_propose_env withdraw=true` does it for a secret, naming its `environment` too

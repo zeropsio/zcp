@@ -153,7 +153,7 @@ func (f *envFixture) build() {
 			WithServiceEnv(envStageID, f.stage).
 			WithProcess(&platform.Process{ID: "proc-envset-" + envPoolID, Status: platform.ProcessStatusFinished})
 		for _, row := range f.pool {
-			f.mock.WithProcess(&platform.Process{ID: "proc-envdel-" + row.ID, Status: platform.ProcessStatusFinished})
+			f.mock.WithProcess(&platform.Process{ID: "proc-envput-" + row.ID, Status: platform.ProcessStatusFinished})
 		}
 	}
 	if f.ssh == nil {
@@ -320,11 +320,11 @@ func TestPoolMigrateEnv_CheckBeforeMutate_WritesOnlyTheDifference(t *testing.T) 
 	if got := slices.Sorted(slices.Values(out.Unchanged)); !reflect.DeepEqual(got, []string{"APP_URL", "STRIPE_SECRET"}) {
 		t.Errorf("unchanged = %v", got)
 	}
-	if n := f.mock.CallCount("DeleteUserData"); n != 1 {
-		t.Errorf("DeleteUserData called %d times, want once for DB_HOST", n)
+	if n := f.mock.CallCount("UpdateServiceEnvVar"); n != 1 {
+		t.Errorf("UpdateServiceEnvVar called %d times, want once for DB_HOST", n)
 	}
-	if n := f.mock.CallCount("CreateServiceEnvVar"); n != 1 {
-		t.Errorf("CreateServiceEnvVar called %d times, want once", n)
+	if n := f.mock.CallCount("CreateServiceEnvVar"); n != 0 {
+		t.Errorf("CreateServiceEnvVar called %d times, want none", n)
 	}
 
 	// A second call finds nothing to write.
@@ -332,8 +332,8 @@ func TestPoolMigrateEnv_CheckBeforeMutate_WritesOnlyTheDifference(t *testing.T) 
 	if len(again.Written) != 0 || !again.Done {
 		t.Fatalf("second call wrote %v (done=%v), want nothing", again.Written, again.Done)
 	}
-	if n := f.mock.CallCount("CreateServiceEnvVar"); n != 1 {
-		t.Errorf("the second call wrote again (%d creates)", n)
+	if n := f.mock.CallCount("UpdateServiceEnvVar"); n != 1 {
+		t.Errorf("the second call wrote again (%d updates)", n)
 	}
 }
 
@@ -381,7 +381,7 @@ func TestPoolMigrateEnv_MaskedPoolSecret_ComparedByRecord(t *testing.T) {
 		WithServiceEnv("svc-pool-recreated", maskSensitive(f.poolRows(t))).
 		WithProcess(&platform.Process{ID: "proc-envset-svc-pool-recreated", Status: platform.ProcessStatusFinished})
 	for _, r := range f.poolRows(t) {
-		f.mock.WithProcess(&platform.Process{ID: "proc-envdel-" + r.ID, Status: platform.ProcessStatusFinished})
+		f.mock.WithProcess(&platform.Process{ID: "proc-envput-" + r.ID, Status: platform.ProcessStatusFinished})
 	}
 	fourth := f.apply(t)
 	if !slices.Contains(writtenKeys(fourth), "STRIPE_SECRET") {
@@ -666,12 +666,12 @@ func TestPoolMigrateEnv_StageKeyDiff(t *testing.T) {
 }
 
 // poolEnvAllowedCalls are the platform calls the env step may make: reads, the
-// userData delete and create, and following their processes. Nothing
+// userData update and create, and following their processes. Nothing
 // restarts, reloads, stops or starts.
 var poolEnvAllowedCalls = map[string]bool{
 	"GetService":            true,
 	"GetAppVersionUserData": true,
-	"DeleteUserData":        true,
+	"UpdateServiceEnvVar":   true,
 	"CreateServiceEnvVar":   true,
 }
 
@@ -777,50 +777,28 @@ func TestPoolMigrateEnv_WriteFailure_NamedByCodeOnly(t *testing.T) {
 	assertNoSecret(t, out, f, envSecretValue)
 }
 
-// envCreateFailsOnce is the platform refusing the first create of one key.
-type envCreateFailsOnce struct {
-	*platform.Mock
-	key    string
-	err    error
-	failed bool
-}
-
-func (c *envCreateFailsOnce) CreateServiceEnvVar(ctx context.Context, serviceID, key, content string, sensitive bool) (*platform.Process, error) {
-	if key == c.key && !c.failed {
-		c.failed = true
-		return nil, c.err
-	}
-	return c.Mock.CreateServiceEnvVar(ctx, serviceID, key, content, sensitive)
-}
-
-// TestPoolMigrateEnv_GitTokenReplaceFails_NamesWhyAndThePoolsOwn: a replace
-// of the pool's own GIT_TOKEN removes its row first; when the create then
-// fails the step says why in a warning — the GIT_TOKEN's message points
-// there — and what became of the pool's own: put back when its value reads
-// plain, else named as removed, so the person knows leases of a private
-// repository have none on the pool (PM-4).
+// TestPoolMigrateEnv_GitTokenReplaceFails_NamesWhyAndThePoolsOwn: when Zerops
+// refuses to replace the pool's own GIT_TOKEN, a warning says why and the pool
+// keeps its own (PM-4).
+// witness: internal/ops/pool_migrate_env.go | proc, err = client.UpdateServiceEnvVar(ctx, w.existing.ID, → _, _ = client.DeleteUserData(ctx, w.existing.ID); proc, err = client.UpdateServiceEnvVar(ctx, w.existing.ID,
 func TestPoolMigrateEnv_GitTokenReplaceFails_NamesWhyAndThePoolsOwn(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name     string
-		poolOwn  platform.ServiceEnvVar
-		restored bool
-	}{
-		{name: "masked, removed", poolOwn: envMasked("p-git", GitTokenEnvKey)},
-		{name: "plain, put back", poolOwn: envRow("p-git", GitTokenEnvKey, "the-pools-own-token", false), restored: true},
+	for name, poolOwn := range map[string]platform.ServiceEnvVar{
+		"masked": envMasked("p-git", GitTokenEnvKey),
+		"plain":  envRow("p-git", GitTokenEnvKey, "the-pools-own-token", false),
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newEnvFixture(t)
 			f.dev = append(f.dev, envMasked("d-git", GitTokenEnvKey))
-			f.pool = append(f.pool, tc.poolOwn)
+			f.pool = append(f.pool, poolOwn)
 			f.container[GitTokenEnvKey] = envGitToken
 			f.in.CopyGitToken = true
 			f.build()
 			refused := platform.NewPlatformError(platform.ErrAPIError, "refused "+envGitToken, "")
 			refused.APICode = "someCode"
-			client := &envCreateFailsOnce{Mock: f.mock, key: GitTokenEnvKey, err: refused}
-			out, err := ApplyPoolMigrateEnv(context.Background(), client, f.ssh, f.in)
+			f.mock.WithError("UpdateServiceEnvVar", refused)
+			out, err := ApplyPoolMigrateEnv(context.Background(), f.mock, f.ssh, f.in)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -831,22 +809,8 @@ func TestPoolMigrateEnv_GitTokenReplaceFails_NamesWhyAndThePoolsOwn(t *testing.T
 			if !strings.Contains(warnings, GitTokenEnvKey) || !strings.Contains(warnings, "someCode") {
 				t.Fatalf("warnings = %q, want the GIT_TOKEN's failure named by the platform's code", out.Warnings)
 			}
-			row, held := f.poolRows(t)[GitTokenEnvKey]
-			switch {
-			case tc.restored:
-				if !held || row.Content != "the-pools-own-token" || row.Sensitive {
-					t.Fatalf("the pool's GIT_TOKEN = %+v (held %v), want its own put back as it was", row, held)
-				}
-				if !strings.Contains(warnings, "put back") {
-					t.Errorf("warnings = %q, want the pool's own named as put back", out.Warnings)
-				}
-			default:
-				if held {
-					t.Fatalf("the pool holds a GIT_TOKEN %+v; the mock refused the create", row)
-				}
-				if !strings.Contains(warnings, "removed") || !strings.Contains(warnings, "private") {
-					t.Errorf("warnings = %q, want the pool's own named as removed, leases of a private repository without one", out.Warnings)
-				}
+			if row := f.poolRows(t)[GitTokenEnvKey]; row.ID != poolOwn.ID || row.Content != poolOwn.Content || row.Sensitive != poolOwn.Sensitive {
+				t.Errorf("the pool's GIT_TOKEN = %+v, want its own as it was", row)
 			}
 			assertNoSecret(t, out, f, envGitToken)
 		})

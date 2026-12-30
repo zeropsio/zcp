@@ -13,8 +13,8 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
-// forbiddenDeleteError builds the *platform.PlatformError EnvSet/EnvDelete
-// see when DeleteUserData hits a yaml-baked record's read-only mirror on
+// forbiddenDeleteError builds the *platform.PlatformError EnvDelete sees when
+// DeleteUserData hits a yaml-baked record's read-only mirror on
 // the slim service env (spec-zerops-env-lifecycle.md §1, [LIVE 08-21]):
 // 400 userDataDeleteForbidden, "Deleting system userData is forbidden."
 func forbiddenDeleteError() *platform.PlatformError {
@@ -101,8 +101,8 @@ func TestEnvSet_Service_PreservesExistingVars(t *testing.T) {
 	}
 }
 
-// TestEnvSet_Service_UpsertSameKey pins delete-then-create: re-setting a key
-// replaces its value without leaving a duplicate record.
+// TestEnvSet_Service_UpsertSameKey: re-setting a key replaces its value
+// without leaving a duplicate record.
 func TestEnvSet_Service_UpsertSameKey(t *testing.T) {
 	t.Parallel()
 
@@ -130,7 +130,7 @@ func TestEnvSet_Service_UpsertSameKey(t *testing.T) {
 		}
 	}
 	if count != 1 {
-		t.Errorf("K appears %d times, want 1 (delete-then-create must not duplicate)", count)
+		t.Errorf("K appears %d times, want 1", count)
 	}
 	if val != "second" {
 		t.Errorf("K = %q, want %q", val, "second")
@@ -289,45 +289,6 @@ func TestEnvSet_PoolAndBoxCredentials_AlwaysSensitive(t *testing.T) {
 				t.Errorf("written sensitive = %v, want %v", envs[0].Sensitive, tt.want)
 			}
 		})
-	}
-}
-
-// TestEnvSet_ServiceScope_YamlBakedKey_DeleteForbidden_YamlGuidance pins the
-// NEW yaml-baked collision signal (spec §1, [LIVE 08-21]): since 2026-08 a
-// yaml-baked run.envVariables key is ALSO mirrored (read-only) on the slim
-// service env, so EnvSet's pre-create DeleteUserData hits
-// userDataDeleteForbidden (rather than the record simply not being found).
-// That must translate to the same actionable "edit zerops.yaml + redeploy"
-// guidance as the create-side userDataDuplicateKey case — and, since the
-// delete never happened, EnvSet must never proceed to CreateServiceEnvVar.
-func TestEnvSet_ServiceScope_YamlBakedKey_DeleteForbidden_YamlGuidance(t *testing.T) {
-	t.Parallel()
-
-	mock := platform.NewMock().
-		WithServices([]platform.ServiceStack{
-			{ID: "svc-1", Name: "api", ProjectID: "proj-1"},
-		}).
-		WithServiceEnv("svc-1", []platform.ServiceEnvVar{
-			{ID: "udata-svc-1-FOO", Key: "FOO", Content: "fromyaml", Type: platform.ServiceEnvUser},
-		}).
-		WithError("DeleteUserData", forbiddenDeleteError())
-
-	_, err := EnvSet(context.Background(), mock, "proj-1", "api", false, []string{"FOO=bar"}, nil)
-	if err == nil {
-		t.Fatal("expected error for a yaml-baked key hit by delete-then-create")
-	}
-	var pe *platform.PlatformError
-	if !errors.As(err, &pe) {
-		t.Fatalf("expected *platform.PlatformError, got %T: %v", err, err)
-	}
-	if pe.Code != platform.ErrInvalidParameter {
-		t.Errorf("Code = %q, want %q", pe.Code, platform.ErrInvalidParameter)
-	}
-	if !strings.Contains(pe.Message, "zerops.yaml") {
-		t.Errorf("message should point at zerops.yaml; got: %v", pe.Message)
-	}
-	if n := mock.CallCounts["CreateServiceEnvVar"]; n != 0 {
-		t.Errorf("CreateServiceEnvVar call count = %d, want 0 — no mutation should happen when the delete is forbidden", n)
 	}
 }
 
@@ -534,9 +495,8 @@ func TestEnvSet_Project_AllowsLiteralBase64Value(t *testing.T) {
 func TestEnvSet_Project_UpsertExistingKey(t *testing.T) {
 	t.Parallel()
 
-	// Calling EnvSet with an already-existing project env must UPDATE it
-	// (delete + create), not fail with projectEnvDuplicateKey. Agents
-	// iterating on a recipe used to hit this error repeatedly.
+	// Calling EnvSet with an already-existing project env updates it, and does
+	// not fail with projectEnvDuplicateKey.
 	base := platform.NewMock().WithProjectEnv([]platform.ProjectEnvVar{
 		{ID: "env-old-1", Key: "APP_KEY", Content: "old-value"},
 	})
@@ -549,11 +509,8 @@ func TestEnvSet_Project_UpsertExistingKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error on upsert: %v", err)
 	}
-	if len(mock.calls) != 1 {
-		t.Fatalf("want 1 CreateProjectEnv call, got %d", len(mock.calls))
-	}
-	if mock.calls[0].Value != "new-literal-value" {
-		t.Errorf("created value = %q, want new-literal-value", mock.calls[0].Value)
+	if envs, err := base.GetProjectEnv(context.Background(), "proj-1"); err != nil || len(envs) != 1 || envs[0].Content != "new-literal-value" {
+		t.Errorf("the project holds %+v, %v; want APP_KEY once with new-literal-value", envs, err)
 	}
 	if len(result.Stored) != 1 || !result.Stored[0].Replaced {
 		t.Errorf("Stored = %+v, want [{APP_KEY, replaced=true}]", result.Stored)
@@ -808,38 +765,6 @@ func TestEnvSetService_SensitiveTrue_WritesSensitiveTrue(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("GIT_TOKEN not found in service env after EnvSetService")
-	}
-}
-
-// TestEnvSetService_YamlBakedKey_DeleteForbidden_YamlGuidance mirrors
-// EnvSet's translation on EnvSetService's own delete-then-create
-// upsert step — hostname is unknown here, so the guidance names the
-// serviceID instead.
-func TestEnvSetService_YamlBakedKey_DeleteForbidden_YamlGuidance(t *testing.T) {
-	t.Parallel()
-
-	mock := platform.NewMock().
-		WithServiceEnv("svc-1", []platform.ServiceEnvVar{
-			{ID: "udata-svc-1-GIT_TOKEN", Key: "GIT_TOKEN", Content: "fromyaml", Type: platform.ServiceEnvUser},
-		}).
-		WithError("DeleteUserData", forbiddenDeleteError())
-
-	_, err := EnvSetService(context.Background(), mock, "svc-1", "GIT_TOKEN", "ghp_new", true)
-	if err == nil {
-		t.Fatal("expected error for a yaml-baked key hit by delete-then-create")
-	}
-	var pe *platform.PlatformError
-	if !errors.As(err, &pe) {
-		t.Fatalf("expected *platform.PlatformError, got %T: %v", err, err)
-	}
-	if pe.Code != platform.ErrInvalidParameter {
-		t.Errorf("Code = %q, want %q", pe.Code, platform.ErrInvalidParameter)
-	}
-	if !strings.Contains(pe.Message, "zerops.yaml") {
-		t.Errorf("message should point at zerops.yaml; got: %v", pe.Message)
-	}
-	if n := mock.CallCounts["CreateServiceEnvVar"]; n != 0 {
-		t.Errorf("CreateServiceEnvVar call count = %d, want 0 — no mutation should happen when the delete is forbidden", n)
 	}
 }
 

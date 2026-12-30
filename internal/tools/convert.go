@@ -49,6 +49,11 @@ func wrapStageErr(stage string, err error) *platform.PlatformError {
 // recovery) is emitted only when populated — consumers rely on
 // absence-means-empty.
 func convertError(err error, opts ...ErrorOption) *mcp.CallToolResult {
+	return errorResult(errorWire(err, opts...))
+}
+
+// errorWire is err as convertError answers it.
+func errorWire(err error, opts ...ErrorOption) ErrorWire {
 	var pe *platform.PlatformError
 	var sshFailure *platform.SSHExecError
 	switch {
@@ -77,6 +82,11 @@ func convertError(err error, opts ...ErrorOption) *mcp.CallToolResult {
 	// rides every credential-class error regardless of which handler built it
 	// (B6b — agents fabricated PATs when the actor was left implicit).
 	appendCredentialContract(&wire)
+	return wire
+}
+
+// errorResult is the tool result that carries wire.
+func errorResult(wire ErrorWire) *mcp.CallToolResult {
 	b, marshalErr := json.Marshal(wire)
 	if marshalErr != nil {
 		// Fallback: emit a typed marshal-error rather than panicking.

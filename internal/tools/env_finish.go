@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -28,8 +29,23 @@ type envSteps struct {
 	// SavedMeanwhile are the asked keys a delete left in the vault
 	// (deleteSharedValues).
 	SavedMeanwhile []string `json:"savedMeanwhile,omitempty"`
+	// NeverSaved are the asked keys a delete found no value of.
+	NeverSaved []string `json:"neverSaved,omitempty"`
 	// AIKey is set when the change stored the organization's AI key.
 	AIKey *aiKeySteps `json:"aiKey,omitempty"`
+	// Refused is the refusal that stopped the call after Keys were changed.
+	Refused *ErrorWire `json:"refused,omitempty"`
+	// WithdrawnAsks are the requests a delete closed.
+	WithdrawnAsks []ops.WithdrawnAsk `json:"withdrawnAsks,omitempty"`
+}
+
+// partWayRefusal is err as envSteps keeps it, nil for none.
+func partWayRefusal(err error) *ErrorWire {
+	if err == nil {
+		return nil
+	}
+	wire := errorWire(err)
+	return &wire
 }
 
 type aiKeySteps struct {
@@ -66,7 +82,7 @@ func settleEnvChange(ctx context.Context, client platform.Client, projectID, sta
 	// echoed back put a secret written plain into the conversation (a person,
 	// 2026-10-28: a session secret set with sensitive=false beside a plain
 	// URL); an unredacted echo once put the raw PAT there (prod.txt T3).
-	resp := envChangeResult{Process: steps.Process, Stored: steps.Stored, Scope: steps.Scope, ServiceHostname: steps.ServiceHostname}
+	resp := envChangeResult{Process: steps.Process, Stored: steps.Stored, Scope: steps.Scope, ServiceHostname: steps.ServiceHostname, WithdrawnAsks: steps.WithdrawnAsks}
 	if steps.Process != nil {
 		resp.Process, resp.waitCut = pollManageProcess(ctx, client, steps.Process, onProgress)
 	}
@@ -85,11 +101,40 @@ func settleEnvChange(ctx context.Context, client platform.Client, projectID, sta
 		}
 	}
 	applyAutoRestart(ctx, client, projectID, stateDir, selfHostname, steps, since, &resp, onProgress)
-	resp.NextActions = joinSentences(savedMeanwhileWords(steps.SavedMeanwhile), resp.NextActions)
+	if steps.Refused != nil {
+		return refusedPartWay(steps, resp)
+	}
+	resp.NextActions = joinSentences(savedMeanwhileWords(steps.SavedMeanwhile), withdrawnAskWords(steps.NeverSaved), resp.NextActions)
 	if key := steps.AIKey; key != nil {
 		return aiKeySettled(*key, resp)
 	}
 	return processResult(resp, resp.Process, resp.restartLines()...)
+}
+
+// refusedPartWay is the answer of a call Zerops refused after it changed
+// steps.Keys, whose readers were restarted as after any change (resp).
+func refusedPartWay(steps envSteps, resp envChangeResult) *mcp.CallToolResult {
+	wire := *steps.Refused
+	verb := "stored"
+	if steps.Input.Action == envActionDelete {
+		verb = "deleted"
+	}
+	done := fmt.Sprintf("Before this refusal the call %s %s, and that stays", verb, namedKeys(steps.Keys))
+	if steps.AIKey == nil {
+		done += ": call again without it"
+	}
+	done += "."
+	lines := resp.restartLines()
+	if processFailed(resp.Process) {
+		done = fmt.Sprintf("Before this refusal the call sent %s and Zerops did not finish it, so read what the vault holds before you call again.", namedKeys(steps.Keys))
+		lines = append([]string{processLine(resp.Process)}, lines...)
+	}
+	wire.Suggestion = joinSentences(wire.Suggestion, done, resp.NextActions)
+	if wire.Diagnostic != "" {
+		lines = append([]string{wire.Diagnostic}, lines...)
+	}
+	wire.Diagnostic = strings.Join(lines, "\n")
+	return errorResult(wire)
 }
 
 // startedAgainSince is the service's newest restart or deploy created since

@@ -62,26 +62,26 @@ type Client interface {
 	GetServiceEnv(ctx context.Context, serviceID string) ([]ServiceEnvVar, error)
 	// CreateServiceEnvVar creates ONE service userData record (single key).
 	// Per-var by design: the bulk env-file PUT replaces the whole file and
-	// silently drops every other user-set var, so EnvSet upserts one key at a
-	// time (delete-then-create on collision, mirroring the project path).
+	// silently drops every other user-set var, so EnvSet writes one key at a
+	// time and updates a held one (UpdateServiceEnvVar).
 	// sensitive is REQUIRED by the platform on every write (masked for
 	// read-only roles; spec §7) — hand-rolled on the
-	// SDK's authorized transport so a refusal echoing the secret is
-	// scrubbed (scrubAPIError), which the SDK handler does not do.
+	// SDK's authorized transport. A refusal of a secret never carries it,
+	// here and in every other write of a value (scrubAPIError).
 	// Errors with userDataDuplicateKey when the key is owned by yaml
 	// run.envVariables (incl. the read-only mirror on this same slim env).
 	CreateServiceEnvVar(ctx context.Context, serviceID, key, content string, sensitive bool) (*Process, error)
 	// UpdateServiceEnvVar replaces one service userData record's value in
-	// place, keeping its id: for a value that may never be absent, not even
-	// between a delete and a create.
+	// place, keeping its id: a refusal leaves the old value. The row of a key
+	// yaml run.envVariables owns refuses it with recordIsReadOnly.
 	UpdateServiceEnvVar(ctx context.Context, userDataID, key, content string, sensitive bool) (*Process, error)
 	DeleteUserData(ctx context.Context, userDataID string) (*Process, error)
 	GetProjectEnv(ctx context.Context, projectID string) ([]ProjectEnvVar, error)
 	CreateProjectEnv(ctx context.Context, projectID string, key, content string, sensitive bool) (*Process, error)
 	DeleteProjectEnv(ctx context.Context, envID string) (*Process, error)
 	// UpdateProjectEnv replaces one project entry's value in place, keeping
-	// its id: the one write for an entry the platform creates itself (a
-	// system entry such as envIsolation), which may be updated, never added.
+	// its id: a refusal leaves the old value. It is also the one write for an
+	// entry the platform creates itself (envIsolation).
 	UpdateProjectEnv(ctx context.Context, envID, key, content string, sensitive bool) (*Process, error)
 
 	// Export (returns import YAML; sensitive values come back REDACTED)
