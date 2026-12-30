@@ -7508,7 +7508,8 @@ the answer names each page's picture. A page that does not answer (the browser c
 its document answered HTTP 4xx or 5xx, the supervisor's page answered instead of the app, or no
 screenshot came) refuses the describe naming that path and why. Before each picture zcp waits for the
 page's load and its in-frame images (10 s at most) and, with `waitFor` (one line of at most 200
-characters), for that text on the page within 20 s, refusing the describe when it does not appear;
+characters), for that text on the page within 20 s, refusing the describe when it does not appear,
+or as the page's own failure when it did not open or answered HTTP 5xx;
 the answer says per picture what was awaited, "the app's own content unchecked" without `waitFor`;
 the document's status is read after the waits, so a page that went to an error page meanwhile refuses.
 With no running dev server with an address, the first copy whose server with an address is starting

@@ -36,7 +36,12 @@ type draftPageRunner struct {
 	// lateStatus, when set, is the status the document answers once the
 	// images were waited for: a page that went to an error page meanwhile.
 	lateStatus int
-	waited     bool
+	// openError, when set, is why the browser could not open the page.
+	openError string
+	// serverError, when set, is the 5xx the page answered: the walk skips
+	// every step but those that read the page.
+	serverError int
+	waited      bool
 }
 
 func (*draftPageRunner) LookPath() (string, error) { return "/fake/agent-browser", nil }
@@ -52,6 +57,11 @@ func (r *draftPageRunner) Run(_ context.Context, stdin string, _ time.Duration, 
 	out := make([]map[string]any, 0, len(batch))
 	for _, cmd := range batch {
 		result := map[string]any{}
+		if r.serverError != 0 && strings.HasPrefix(strings.Join(cmd, " "), "wait --text ") {
+			out = append(out, map[string]any{"command": cmd, "success": false, "errorKind": ops.ErrorKindServerError,
+				"error": fmt.Sprintf("not run: the page answered HTTP %d, a server error", r.serverError)})
+			continue
+		}
 		if r.absent != "" && strings.Join(cmd, " ") == "wait --text "+r.absent+" --timeout 20000" {
 			out = append(out, map[string]any{"command": cmd, "success": false, "error": "Timeout 20000ms exceeded"})
 			continue
@@ -59,6 +69,10 @@ func (r *draftPageRunner) Run(_ context.Context, stdin string, _ time.Duration, 
 		switch cmd[0] {
 		case "open":
 			r.opened = append(r.opened, cmd[len(cmd)-1])
+			if r.openError != "" {
+				out = append(out, map[string]any{"command": cmd, "success": false, "error": r.openError})
+				continue
+			}
 		case "eval":
 			result["result"] = r.status
 			if r.waited && r.lateStatus != 0 {
@@ -596,7 +610,9 @@ func TestDescribe_HCShootStart_AStartingDevServerIsWaitedForThenPictured(t *test
 // HC-SHOOT-AWAITED — the answer says what zcp waited for before each picture:
 // the page's load and in-frame images, and the caller's waitFor text or that
 // the app's own content went unchecked; a waitFor the page never shows
-// refuses the describe naming it.
+// refuses the describe naming it, and a page that did not open, or answered a
+// server error, refuses as that.
+// witness: internal/ops/browser_shoot.go | 		if why := unansweredStep(step); why != "" { → 		if why := unansweredStep(step); why != "" && false {
 // witness: internal/ops/browser_shoot.go | 		awaited += "; the app's own content unchecked" → 		awaited += ""
 // witness: internal/ops/browser_shoot.go | 			return nil, fmt.Errorf("it did not show %q within %s", waitFor, browserShotWaitForTimeout) → 			continue
 // witness: internal/ops/browser_shoot.go | 	commands = append(commands, browserShotImagesWait, browserShotStatusProbe) → 	commands = append([][]string{browserShotStatusProbe}, append(commands, browserShotImagesWait)...)
@@ -605,16 +621,18 @@ func TestDescribe_HCShootAwaited_TheAnswerSaysWhatThePictureWaitedFor(t *testing
 	for _, tc := range []struct {
 		name, waitFor, absent, want string
 		refused                     bool
-		late                        int
+		page                        func(*draftPageRunner)
 	}{
 		{name: "no waitFor leaves the app's content unchecked", want: "after the page's load and its in-frame images; the app's own content unchecked"},
 		{name: "a waitFor the page shows is named", waitFor: "Two lines", want: `after the page's load and its in-frame images and \"Two lines\"`},
 		{name: "a waitFor the page never shows refuses", waitFor: "Two lines", absent: "Two lines", want: `did not show \"Two lines\" within 20s`, refused: true},
-		{name: "a page that went to an error page during the waits refuses", late: 404, want: "HTTP 404", refused: true},
+		{name: "a page that went to an error page during the waits refuses", page: func(r *draftPageRunner) { r.lateStatus = 404 }, want: "HTTP 404", refused: true},
+		{name: "a waitFor on a page that answered a server error refuses as that error", waitFor: "Two lines", page: func(r *draftPageRunner) { r.serverError = 502 }, want: "the page answered HTTP 502", refused: true},
+		{name: "a waitFor on a page the browser could not open refuses as that", waitFor: "Two lines", absent: "Two lines", page: func(r *draftPageRunner) { r.openError = "net::ERR_NAME_NOT_RESOLVED" }, want: "could not open it: net::ERR_NAME_NOT_RESOLVED", refused: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ssh := &startingSSH{capabilities: `["wait"]`, started: true, waited: 1}
-			body, isErr, _ := shootWith(t, ssh, DraftShot{Path: "/guestbook", Caption: "The guestbook", WaitFor: tc.waitFor}, tc.absent, tc.late)
+			body, isErr, _ := shootWith(t, ssh, DraftShot{Path: "/guestbook", Caption: "The guestbook", WaitFor: tc.waitFor}, tc.absent, tc.page)
 			if isErr != tc.refused || !strings.Contains(body, tc.want) {
 				t.Fatalf("describe = %s (refused %t), want it to say %q", body, isErr, tc.want)
 			}
@@ -625,7 +643,7 @@ func TestDescribe_HCShootAwaited_TheAnswerSaysWhatThePictureWaitedFor(t *testing
 // shootWith describes the Draft of the lease devpool-3, whose container is
 // ssh, with one page to picture, and answers the result's text, whether it
 // was refused, and the browser that took it.
-func shootWith(t *testing.T, ssh ops.SSHDeployer, shot DraftShot, absent string, lateStatus ...int) (string, bool, *draftPageRunner) {
+func shootWith(t *testing.T, ssh ops.SSHDeployer, shot DraftShot, absent string, set ...func(*draftPageRunner)) (string, bool, *draftPageRunner) {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, 1280, 720))
 	var png1 bytes.Buffer
@@ -633,8 +651,10 @@ func shootWith(t *testing.T, ssh ops.SSHDeployer, shot DraftShot, absent string,
 		t.Fatalf("encode test PNG: %v", err)
 	}
 	runner := &draftPageRunner{png: png1.Bytes(), status: 200, absent: absent}
-	if len(lateStatus) > 0 {
-		runner.lateStatus = lateStatus[0]
+	for _, with := range set {
+		if with != nil {
+			with(runner)
+		}
 	}
 	t.Cleanup(ops.OverrideBrowserRunnerForTest(runner))
 	d := previewTestDeps(t)

@@ -81,6 +81,9 @@ func ShootPage(ctx context.Context, url, waitFor string) (*PageShot, error) {
 	}
 	imagesSeen := false
 	for _, step := range result.Steps {
+		if why := unansweredStep(step); why != "" {
+			return nil, errors.New(why)
+		}
 		switch {
 		case named != nil && slices.Equal(step.Command, named) && step.ErrorKind == ErrorKindPageNotLoaded && step.Error != nil:
 			return nil, errors.New(joinBrowserNote(*step.Error, step.Note))
@@ -105,18 +108,25 @@ func ShootPage(ctx context.Context, url, waitFor string) (*PageShot, error) {
 	return &PageShot{BrowserScreenshotResult: result.Screenshot, Awaited: awaited}, nil
 }
 
-// shotFailure says why a walk gives no picture of its page, "" when it does.
+// unansweredStep says how a step shows that the page did not answer, "" when
+// it does not.
+func unansweredStep(step BrowserStepResult) string {
+	switch {
+	case step.Success || step.Error == nil:
+		return ""
+	case step.ErrorKind == ErrorKindServerError:
+		return "the page answered " + pageStatusOf(step.Error)
+	case isCommand(step.Command, browserCmdOpen) && step.ErrorKind != ErrorKindSlowPage:
+		return "the browser could not open it: " + *step.Error
+	}
+	return ""
+}
+
+// shotFailure says why a walk whose page answered every step gives no picture
+// of it, "" when it does.
 func shotFailure(result *BrowserBatchResult) string {
 	for _, step := range result.Steps {
-		if step.Success || step.Error == nil {
-			continue
-		}
-		switch {
-		case step.ErrorKind == ErrorKindServerError:
-			return "the page answered " + pageStatusOf(step.Error)
-		case isCommand(step.Command, browserCmdOpen) && step.ErrorKind != ErrorKindSlowPage:
-			return "the browser could not open it: " + *step.Error
-		case isCommand(step.Command, browserCmdEval):
+		if !step.Success && step.Error != nil && isCommand(step.Command, browserCmdEval) {
 			return "the browser could not read its answer: " + *step.Error
 		}
 	}
