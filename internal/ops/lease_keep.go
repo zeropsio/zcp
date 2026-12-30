@@ -348,6 +348,9 @@ func roomFor(d LeaseDeps, dir string, copies []keptCopy) error {
 			need += f.size
 		}
 	}
+	if need == 0 {
+		return nil
+	}
 	free, err := d.keptDiskFree(dir)
 	if err != nil {
 		return fmt.Errorf("read the free disk of %s: %w", dir, err)

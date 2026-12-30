@@ -319,6 +319,7 @@ func (s *CopySaves) Save(ctx context.Context) (err error) {
 			for i := range s.saved {
 				err = withNote(err, s.saved[i].recovery())
 			}
+			s.saved = nil
 		}
 	}()
 	if s.err != nil {

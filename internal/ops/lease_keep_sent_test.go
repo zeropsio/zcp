@@ -76,6 +76,7 @@ func keptAttempt(t *testing.T, gf *groupFixture, route string, sent error) strin
 		defer saves.Close()
 		ReadCopies(t.Context(), saves.ReadWith(gf.deps), []string{"hqpool-3"})
 		if err := saves.Save(t.Context()); err != nil {
+			_, err = saves.Sent(err) // as an import does
 			return err.Error()
 		}
 		note, err := saves.Sent(sent)
@@ -158,6 +159,7 @@ func TestLeaseRelease_LPKeepSent_EveryAnswerOnEveryRoute(t *testing.T) {
 // witness: internal/ops/lease.go | return LeaseChange{}, held, withNote(err, guard.kept.recovery()) → return LeaseChange{}, held, err
 // witness: internal/ops/lease_group.go | err = withNote(err, m.guard.kept.recovery()) → _ = m
 // witness: internal/ops/copy_work.go | err = withNote(err, s.saved[i].recovery()) → _ = i
+// witness: internal/ops/copy_work.go | s.saved = nil → _ = s
 func TestLeaseRelease_LPKeepRead_ARefusalNamesTheSave(t *testing.T) {
 	for _, route := range []string{"one copy", "whole branch", "deleted service"} {
 		for _, what := range []string{"other work", "a changed file", "a deleted file", "no ssh"} {
@@ -181,7 +183,7 @@ func TestLeaseRelease_LPKeepRead_ARefusalNamesTheSave(t *testing.T) {
 				}
 				said := keptAttempt(t, gf, route, nil)
 				left := keptFolders(t, gf.deps)
-				if len(left) != 1 || !strings.Contains(said, "saved in "+left[0]) || len(gf.hq.releases) != 0 {
+				if len(left) != 1 || strings.Count(said, "saved in "+left[0]) != 1 || len(gf.hq.releases) != 0 {
 					t.Fatalf("%d returns left %v and said %s", len(gf.hq.releases), left, said)
 				}
 			})
@@ -211,6 +213,7 @@ func TestLeaseReleaseGroup_LPKeepSecond_AFailedSaveNamesAnEarlierOne(t *testing.
 // witness: internal/ops/lease_keep.go | if free-need < keptDiskLeft { → if false {
 // witness: internal/ops/lease_keep.go | if free-need < keptDiskLeft { → if free < keptDiskLeft {
 // witness: internal/ops/lease_keep.go | roomFor(d, dir, fresh) → roomFor(d, dir, copies)
+// witness: internal/ops/lease_keep.go | if need == 0 { → if need < 0 {
 func TestLeaseRelease_LPKeepRoom_ChangingReturnsStopAtTheFreeDisk(t *testing.T) {
 	for _, route := range []string{"one copy", "whole branch", "deleted service"} {
 		gf, _ := releaseExample(t, route == "whole branch")
@@ -242,6 +245,7 @@ func TestLeaseRelease_LPKeepRoom_ChangingReturnsStopAtTheFreeDisk(t *testing.T) 
 		if len(gf.hq.releases) != sent {
 			t.Fatalf("%s: without room %d returns went", route, len(gf.hq.releases)-sent)
 		}
+		gf.deps.diskFree = func(string) (int64, error) { return 0, nil }
 		if said := attempt(fit - 1); !strings.Contains(said, saved[len(saved)-1]) {
 			t.Fatalf("%s: files saved already need room: %s", route, said)
 		}
