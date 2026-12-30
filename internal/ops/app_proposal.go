@@ -226,40 +226,10 @@ func appService(p *orgProject, ref string) (*platform.ServiceStack, error) {
 	return nil, platform.NewPlatformError(platform.ErrServiceNotFound, fmt.Sprintf("%s has no service %q", p.Name, ref), listed)
 }
 
-// ProposalServiceCreate creates services the application's production lacks
-// (docs/spec-mate.md §2.11): the person's to do, with their own access.
-const ProposalServiceCreate = "service.create"
-
-// CreateServiceNote follows a service.create proposal's note.
-const CreateServiceNote = " Read zerops_observe action=status for production before you say a service is there or propose the release."
-
-// ProductionTier is the production tier of the application's recipe as HQ
-// holds it on main: whether main has it, its import YAML and the head of the
-// recipe it was read at.
+// ProductionTier describes the application's production setup on main.
 type ProductionTier struct {
 	Present    bool
 	ImportYAML string
-	Head       string
-}
-
-// RecipeSource is what a Mate reads of its application's recipe to check a
-// creation: the production tier on main.
-type RecipeSource interface {
-	ProductionTier(ctx context.Context) (ProductionTier, error)
-}
-
-// CreateServiceInput is what a creation names: the hostnames and why.
-type CreateServiceInput struct {
-	Services []string
-	Reason   string
-}
-
-// ServiceCreateParams are service.create's params: hostnames only — the
-// card reads the import from HQ's own plan — and the recipe head the
-// production tier declared them at.
-type ServiceCreateParams struct {
-	Services   []string `json:"services"`
-	RecipeHead string   `json:"recipeHead"`
 }
 
 // proposalReason is a proposal's why: one line the card shows whole.
@@ -274,117 +244,17 @@ func proposalReason(text string) (string, error) {
 	return reason, nil
 }
 
-// ProposeCreateService checks that each named service is declared by the
-// production tier of the recipe on main and missing in production as HQ
-// observes it, and returns the creation as a service.create proposal. It
-// creates nothing: the person creates them on the card with their own
-// access. What the tier does not declare is refused before anything is
-// observed.
-func ProposeCreateService(ctx context.Context, app AppSource, recipe RecipeSource, newID func() string, in CreateServiceInput) (*OrgProposalResult, error) {
-	reason, err := proposalReason(in.Reason)
-	if err != nil {
-		return nil, err
-	}
-	var hostnames []string
-	seen := map[string]bool{}
-	for _, name := range in.Services {
-		if name = strings.TrimSpace(name); name != "" && !seen[name] {
-			seen[name] = true
-			hostnames = append(hostnames, name)
-		}
-	}
-	if len(hostnames) == 0 {
-		return nil, invalid("services is required", "Name the hostnames the production tier declares and production lacks")
-	}
-
-	tier, err := recipe.ProductionTier(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if !tier.Present {
-		return nil, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			"The recipe has no production tier on main, so nothing is declared for production",
-			"A service is created in production once the recipe's production tier declares it on main.")
-	}
-	var doc map[string]any
-	if err := yaml.Unmarshal([]byte(tier.ImportYAML), &doc); err != nil {
-		return nil, platform.NewPlatformError(platform.ErrInvalidImportYml,
-			fmt.Sprintf("The recipe's production tier on main does not read as an import: %v", err), "")
-	}
-	declared := map[string]bool{}
-	for _, hostname := range extractHostnames(doc) {
-		declared[hostname] = true
-	}
-	var problems []string
-	for _, hostname := range hostnames {
-		if !declared[hostname] {
-			problems = append(problems, hostname+" is not declared for production")
-		}
-	}
-	if len(problems) > 0 {
-		return nil, invalid(strings.Join(problems, "; "),
-			"The production tier on main declares "+domainList(extractHostnames(doc))+": a service is created there once the tier declares it.")
-	}
-
-	env, err := appProduction(ctx, app)
-	if err != nil {
-		return nil, err
-	}
-	services, err := app.Services(ctx, env.ProjectID)
-	if err != nil {
-		return nil, fmt.Errorf("read the services of %s: %w", env.Name, err)
-	}
-	present := map[string]bool{}
-	for _, s := range services {
-		present[s.Name] = true
-	}
-	for _, hostname := range hostnames {
-		if present[hostname] {
-			problems = append(problems, hostname+" is already in production")
-		}
-	}
-	if len(problems) > 0 {
-		return nil, invalid(strings.Join(problems, "; "),
-			fmt.Sprintf("Propose only what production lacks; zerops_observe action=status projectId=%q lists its services.", env.ProjectID))
-	}
-	p := &orgProject{Project: platform.Project{ID: env.ProjectID, Name: env.Name}}
-	result, err := proposalResult(newID, ProposalServiceCreate, reason, p, nil,
-		fmt.Sprintf("Create %s in %s", domainList(hostnames), env.Name),
-		ServiceCreateParams{Services: hostnames, RecipeHead: tier.Head})
-	if result != nil {
-		result.Note += CreateServiceNote
-	}
-	return result, err
-}
-
-// appProduction is the application's production as HQ observes it.
-func appProduction(ctx context.Context, src AppSource) (AppEnvironment, error) {
-	envs, err := src.Environments(ctx)
-	if err != nil {
-		return AppEnvironment{}, fmt.Errorf("read your application's environments: %w", err)
-	}
-	for _, env := range envs.List {
-		if env.Kind == AppEnvironmentProduction {
-			env.Name = appEnvironmentTitle(env)
-			return env, nil
-		}
-	}
-	if envs.Truncated {
-		return AppEnvironment{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			"HQ's list of your application's environments was cut short before any production, so nothing was proposed", "Ask the person whether the application has a production; HQ listed only part of its environments.")
-	}
-	return AppEnvironment{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-		"Your application has no production yet, so there is nothing to create a service in",
-		"Production is made when the person puts the application live, with every service its tier declares.")
-}
-
 // ProposalReleaseOffer asks the person to release what waits
 // (docs/spec-mate.md §2.11): theirs to do, with their own access.
 const ProposalReleaseOffer = "release.offer"
 
-// ReleaseNote follows a release.offer proposal's note: how a release ended
-// is read, and a creation that failed is asked for again, never deployed past.
-const ReleaseNote = " After the person releases, read zerops_observe action=deployments for how it ended before you say it is live: a job that did not go out carries reason and evidence.processes[].error. If a service could not be created, say so in plain words, name the service and propose creating it again with zerops_propose_create_service; never tell the person to run the deploy again."
+const ReleaseOutcomeNote = "read zerops_observe action=deployments before you say the release is live. " +
+	"Check reason and evidence.processes[].error for a failed job. " +
+	"If service creation fails, name the service and explain what failed in plain words. " +
+	"If production's setup still lists the service, the next release tries to create it again. " +
+	"Never tell the person to run the deploy again."
+
+const ReleaseNote = " After the person releases, " + ReleaseOutcomeNote
 
 // ReleaseSetupNote follows a release.offer proposal's note with the parts
 // production's setup, the production tier of the recipe repository on main,

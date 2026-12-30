@@ -56,13 +56,6 @@ type AppProposeRevealInput struct {
 	Reason      string `json:"reason"            jsonschema:"Why the person wants to see it, in one sentence, for the card. Never a value."`
 }
 
-// AppProposeCreateServiceInput is zerops_propose_create_service's input:
-// hostnames only — the import is HQ's, read by the card.
-type AppProposeCreateServiceInput struct {
-	Services []string `json:"services" jsonschema:"Hostnames the production tier of the recipe declares and production lacks (zerops_observe action=status lists what it has)."`
-	Reason   string   `json:"reason"   jsonschema:"Why the next release needs them, in one line, for the person deciding."`
-}
-
 // AppProposeReleaseInput is zerops_propose_release's input: what goes out is
 // HQ's to say, never the agent's.
 type AppProposeReleaseInput struct {
@@ -101,11 +94,7 @@ func withdrawSecret(ctx context.Context, src ops.AppSource, stateDir string, in 
 	return jsonResult(closed), nil, nil
 }
 
-// RegisterAppPropose registers a Mate's proposal tools for its application's
-// stage and production, checked against HQ's observation, its reveal of a
-// hidden value there or in its own project, and its asks toward a release:
-// creating the services production lacks, and the release. A Mate's client
-// draws the card, so they are Mate-gated like every mate-shaped effect (§2.0).
+// RegisterAppPropose requires a Mate because only its client can show the proposal cards.
 func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, rt runtime.Info, stateDir string) {
 	if !rt.InContainer || !rt.MateEnabled {
 		return
@@ -184,14 +173,6 @@ func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, r
 	})
 
 	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "zerops_propose_create_service",
-		Description: "When merged code needs a service production lacks — a database or cache its production tier declares — propose creating it, before you propose a release. Creates nothing: the person creates it on a card, with their own access.",
-		Annotations: orgPropose("Propose creating a service"),
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in AppProposeCreateServiceInput) (*mcp.CallToolResult, any, error) {
-		return appAnswer(ops.ProposeCreateService(ctx, src, src, uuid.NewString, ops.CreateServiceInput{Services: in.Services, Reason: in.Reason}))
-	})
-
-	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_propose_release",
 		Description: "Only when the person asks to release, or to put what is merged live: proposes it as a card showing what goes out; a person releases with their own access. Never by yourself after a merge: say the change is merged and waits for a release. Releases nothing; says when nothing waits or no production exists yet.",
 		Annotations: orgPropose("Propose a release"),
@@ -205,11 +186,7 @@ func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, r
 		// The card is the person's to see, and in an application that limits
 		// who merges the release may not be theirs to press.
 		if result != nil {
-			// What the release creates is production's setup's to say; an
-			// unread setup leaves the proposal as it is.
-			if tier, err := src.ProductionTier(ctx); err == nil {
-				result.Note += ops.ReleaseSetupNote(tier)
-			}
+			result.Note += ops.ReleaseSetupNote(src.productionTier(ctx))
 			result.Note += gaps + mergeGuidanceOf(hqIdentity(src.rt).ReadMate(hq.MatePartApp)).note()
 		}
 		return orgAnswer(result, err)
@@ -361,25 +338,19 @@ func hqUnread(what string, err error) error {
 		fmt.Sprintf("HQ could not be read, so %s is unknown and nothing was proposed: %v", what, err), "Propose again later.")
 }
 
-// ProductionTier is the production tier of the application's recipe on main,
-// with the recipe head HQ read it at.
-func (a observedApp) ProductionTier(ctx context.Context) (ops.ProductionTier, error) {
+// If HQ cannot supply the tier, the release proposal omits the setup note.
+func (a observedApp) productionTier(ctx context.Context) ops.ProductionTier {
 	client, err := a.keyed()
 	if err != nil {
-		return ops.ProductionTier{}, err
+		return ops.ProductionTier{}
 	}
 	ctx, cancel := context.WithTimeout(ctx, hqCallTimeout)
 	defer cancel()
 	read, err := client.RecipeTier(ctx, hq.RecipeTierProduction)
-	var refused *hq.RefusedError
-	switch {
-	case errors.As(err, &refused) && refused.Reason == "mate_not_in_app":
-		return ops.ProductionTier{}, platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			"HQ holds this Mate in no application yet, so it has no production to create a service in", "")
-	case err != nil:
-		return ops.ProductionTier{}, hqUnread("what the production tier declares", err)
+	if err != nil {
+		return ops.ProductionTier{}
 	}
-	return ops.ProductionTier{Present: read.State == hq.RecipePresent, ImportYAML: read.ImportYAML, Head: read.MainHead}, nil
+	return ops.ProductionTier{Present: read.State == hq.RecipePresent, ImportYAML: read.ImportYAML}
 }
 
 // releaseOffer reads the release HQ says waits for the person, nil

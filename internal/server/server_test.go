@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -851,10 +853,7 @@ func TestServer_PublishPageToolGating(t *testing.T) {
 	}
 }
 
-// TestServer_AppProposeToolGating: a Mate's proposals for its application's
-// stage, production and board, and the board's read, are registered in a Mate's container only, where a
-// client draws the card — never in a standalone zcp that observes through a
-// configured HQ, which no client draws cards for.
+// witness: internal/tools/app_propose.go | "zerops_propose_release" → "zerops_propose_deploy"
 func TestServer_AppProposeToolGating(t *testing.T) {
 	// Non-parallel: t.Chdir rebases the state dir server.New derives.
 	t.Chdir(t.TempDir())
@@ -871,35 +870,23 @@ func TestServer_AppProposeToolGating(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
-			mock := platform.NewMock().WithProject(&platform.Project{ID: "p1", Name: "test"}).WithServices(nil)
-			store, err := knowledge.GetEmbeddedStore()
-			if err != nil {
-				t.Fatalf("knowledge store: %v", err)
-			}
-			srv := New(context.Background(), mock, &auth.Info{ProjectID: "p1", Key: func() string { return "test" }, APIHost: "localhost"},
-				store, platform.NewMockLogFetcher(), nopStandupSSH{}, nil, tt.rt, nil)
-			t.Cleanup(srv.Stop) // what New starts in a Mate writes the state dir
-			ctx := context.Background()
-			st, ct := mcp.NewInMemoryTransports()
-			if _, err := srv.MCPServer().Connect(ctx, st, nil); err != nil {
-				t.Fatalf("server connect: %v", err)
-			}
-			session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0.1"}, nil).Connect(ctx, ct, nil)
-			if err != nil {
-				t.Fatalf("client connect: %v", err)
-			}
-			defer session.Close()
-			result, err := session.ListTools(ctx, &mcp.ListToolsParams{})
-			if err != nil {
-				t.Fatalf("list tools: %v", err)
-			}
-			for _, name := range []string{"zerops_propose_service", "zerops_propose_env", "zerops_propose_mcp", "zerops_propose_reveal", "zerops_propose_create_service", "zerops_propose_release", "zerops_board_propose", "zerops_board_list"} {
-				found := false
-				for _, tool := range result.Tools {
-					found = found || tool.Name == name
-				}
-				if found != tt.want {
+			names := listProjectServerTools(t, tt.rt)
+			cards := []string{"zerops_propose_service", "zerops_propose_env", "zerops_propose_mcp", "zerops_propose_reveal", "zerops_propose_release", "zerops_board_propose", "zerops_board_list"}
+			for _, name := range cards {
+				if found := slices.Contains(names, name); found != tt.want {
 					t.Errorf("%s registered = %v, want %v", name, found, tt.want)
+				}
+			}
+			for _, name := range names {
+				if strings.HasPrefix(name, "zerops_propose_") && !slices.Contains(cards, name) {
+					t.Errorf("the client has no card for %s", name)
+				}
+			}
+			if tt.want {
+				for _, name := range regexp.MustCompile(`\bzerops_\w+`).FindAllString(ops.ReleaseNote, -1) {
+					if !slices.Contains(names, name) {
+						t.Errorf("the release note names %s, which the server does not offer", name)
+					}
 				}
 			}
 		})

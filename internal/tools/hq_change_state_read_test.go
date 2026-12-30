@@ -155,6 +155,9 @@ func TestRelease_HCReleaseOutside_PromisesNoCard(t *testing.T) {
 			rt := runtime.Info{InContainer: true, MateEnabled: true, HQ: &runtime.HQLink{Origin: "https://hq.example.test",
 				ProjectID: "project", Key: "test-key", StatePath: filepath.Join(dir, "state.json"), HTTP: hqtest.StateHQ(mate, nil)}}
 			said := resultText(t, hqReleaseHandoff(rt, dir))
+			if !outside && !strings.Contains(said, ops.ReleaseOutcomeNote) {
+				t.Errorf("production %s: the handoff lacks the release outcome advice: %s", production, said)
+			}
 			if strings.Contains(said, "zerops_propose_release") == outside || strings.Contains(said, "Mate tells you production's address") == outside ||
 				strings.Contains(said, "the way they deploy it themselves") != outside {
 				t.Errorf("production %s: handoff = %s", production, said)

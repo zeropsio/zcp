@@ -3911,7 +3911,7 @@ draws it as a card the person approves or declines, and executes an approved one
 {
   "proposal": {
     "id": "<uuid>",
-    "kind": "service.restart | service.start | service.stop | env.set | env.reveal | service.create | release.offer | mate.message | domain.add | access.set | mcp.add",
+    "kind": "service.restart | service.start | service.stop | env.set | env.reveal | release.offer | mate.message | domain.add | access.set | mcp.add",
     "summary": "Restart medusa in Contoso - production",
     "reason": "<the agent's why>",
     "projectId": "…", "projectName": "…",
@@ -4088,26 +4088,11 @@ of a reveal. The person's client reveals through Zerops' own reveal (sudo step-u
 the value only in the card for 30 seconds or until the person leaves, never stores it, and records
 the reveal at HQ (who, which key, when) before showing it.
 
-**A Mate proposes toward a release.** Production stays the person's: no tool lets a Mate create a
-service there or release. In a Mate's container (`ZCP_MATE_ENABLED`, project mode) it asks for
-them, each ask a proposal of the shape above with no `serviceId`, its `reason` one line of at most
-280 characters. A client older than a kind shows its result as a plain tool row, so the client
-ships before a zcp that sends it.
+**A Mate proposes a release.** Only a person can release. In a Mate's container
+(`ZCP_MATE_ENABLED`, project mode), the release proposal has no `serviceId`. Its `reason` is one
+line of at most 280 characters. If the client does not recognize a proposal kind, it shows a plain tool row.
+The client therefore ships before a zcp that sends a new kind.
 
-- `zerops_propose_create_service {services, reason}` proposes `service.create`: creating services
-  the application's production lacks, raised when a change the Mate merges or is about to hand over
-  needs one, before it proposes the release. `services` are hostnames, each once. zcp checks each
-  against the production tier of the recipe on `main` (`GET /api/mate/recipe/production`, the
-  project key, §10.8) and then against HQ's observation as above (`environments`, then
-  production's `status`): one the tier does not declare is refused before anything is observed
-  ("cache is not declared for production", with what it declares), one production already has
-  after ("db is already in production"); so are a recipe with no production tier on `main` and an
-  application with no production yet, whose first release makes it whole. `params` →
-  `{"services": ["db"], "recipeHead": "<the recipe head the tier was read at>"}`, `projectId`
-  production's, `projectName` "Production", summarised "Create <hostnames> in Production". It
-  carries hostnames only, never the import: the card reads what it creates from HQ's own plan and
-  checks it against the person's permission to release. Its note adds to read production's
-  `status` before saying a service is there or proposing the release.
 - `zerops_propose_release {reason}` proposes `release.offer`: that the person release what waits.
   The agent calls it only when the person asks to release or to put what is merged live; after a
   merge it says the change is merged and waits for a release, and raises no card by itself.
@@ -4117,11 +4102,11 @@ ships before a zcp that sends it.
   `projectId` is the Mate's own project and `projectName` its application's name (this project's
   while HQ names none), summarised "Release <suggestion> to production".
 
-A release's outcome is read, never assumed: `zerops_observe action=deployments` lists HQ's jobs, and
-one that did not go out carries `reason` and `evidence.processes[].error`. The release ask's note
-and the release handoff (§10.10) say so, and that when a release did
-not go out because a service could not be created, the Mate says so in plain words, names the
-service and proposes the creation again rather than telling the person to run the deploy again.
+The release proposal and the workflow handoff (§10.10) direct the agent to read the outcome
+with `zerops_observe action=deployments`. A failed job carries `reason` and
+`evidence.processes[].error`. If service creation fails, the agent names the service and explains
+what failed in plain words. If production's setup still lists the service, the next release tries to create it again.
+The agent never tells the person to run the deploy again.
 
 **Agent context.** In org mode the managed `AGENTS.md` section is the Chief's
 (`agents_chief.md`) in place of the single-project doctrine: who it is, the organization, its
@@ -4137,7 +4122,7 @@ container, where no message tools register, project work goes as a `mate.message
 says stage and production are read with `zerops_observe` and changed only through the
 `zerops_propose_*` tools the person approves, a value typed on the card and never in the chat; each
 tool's description says how it works (a secret asked with `zerops_propose_env secret=true`, shown
-with `zerops_propose_reveal`, never printed or pasted; `zerops_propose_create_service`;
+with `zerops_propose_reveal`, never printed or pasted, and
 `zerops_propose_release` with where a release's outcome is read), and the mate-application playbook
 the section points at says the rest, asking the person's Chief with `zerops_message_mate` for what
 neither its project nor `zerops_observe` shows included. The shared section tells a Mate to connect a tool with
@@ -4156,7 +4141,6 @@ neither its project nor `zerops_observe` shows included. The shared section tell
 | OM-8a | A Mate's `zerops_propose_env secret=true` answers env request's `requested` shape with the environment and the running services its card restarts, always sensitive, never a value: a value, a key holding one or a reason holding one is refused before anything is observed and never repeated; `generate` passes only the directives the card makes as zParser does. |
 | OM-9 | A Mate's `zerops_propose_mcp` returns an `mcp.add` proposal of the shape above from its own project, never carrying a secret value, and runs nothing; only a Mate's project mode registers it. Its note says finishing the card wakes the agent. |
 | OM-10 | A Mate's `zerops_propose_reveal` returns an `env.reveal` proposal of the shape above naming a key in its application's stage or production or its own project, never a value, titled by the agent's plain-words label: a key, label or reason holding one is refused before anything is read, and a key its stage or production place does not hold is refused; only a Mate's project mode registers it. |
-| OM-11 | A Mate's `zerops_propose_create_service` returns a `service.create` proposal of the shape above for its application's production: hostnames the production tier on `main` declares and production's observed status lacks, with the recipe head the tier was read at, never an import; anything else is refused by the hostname. It creates nothing; only a Mate's project mode registers it. `TestProposeCreateService_DeclaredAndMissing_Shape`, `TestProposeCreateService_Refuses`, `TestAppPropose_CreateService_OverMCP_ProposesWhatProductionLacks`, `TestServer_AppProposeToolGating`. |
 | OM-12 | A Mate's `zerops_propose_release` returns a `release.offer` proposal of the shape above carrying the `head` and `suggestion` of HQ's `releaseOffer`, and answers "Nothing waits for release" while HQ names none, or "No production yet", saying how the first release goes (it takes what is merged to `main` and merges nothing; who makes it, where and what it costs), while HQ's facts name no production, or "Production runs outside Mate" where it does. It releases nothing; only a Mate's project mode registers it. `TestClient_ReleaseOffer_DecodesWhatWaitsAndNone`, `TestProposeRelease_WhatWaits_ShapeAndNothing`, `TestAppPropose_Release_OverMCP_ProposesWhatWaitsOrSaysNothingDoes`, `TestServer_AppProposeToolGating`. |
 
 ## 3. Trust and credentials
@@ -7610,19 +7594,16 @@ Outside HQ, `action="release"` keeps tagging the pair's own checkout remote.
 `status="release-person-required"` when this container is a Mate, or the named pair has a
 recorded HQ repository. This happens before service/bootstrap requirements, git-push prerequisites,
 freshness checks, tag reads or tag writes; `releaseVersion` does not authorize an agent to tag HQ.
-In a Mate the result tells the agent to propose the release with `zerops_propose_release` (§2.11),
-whose card the person reviews and releases from, and that they can also release in Mate themselves;
-outside a Mate, which has neither that tool nor `zerops_observe`, it tells the agent to tell the
-person. Where production runs outside Mate, HQ offers no release: the result says so, proposes no
-card and has the agent tell the person that merged work gets there the way they deploy it. A Mate's pipeline note says Core delivers each approved release to production, creating the
-services its production tier declares first, and that once the person releases, the agent reads
-`zerops_observe action=deployments` for how it ended: when a service could not be created it says
-so, names the service and proposes the creation again (`zerops_propose_create_service`), never
-telling the person to run the deploy again. A Mate's application guidance also says what HQ's
-`production_effect_approval_required` (and a preparation problem named `approval`) means: the
-approval is the release itself, which creates what production lacks first; Mate has no
-separate control to approve, so the agent proposes the release or the creation and never sends the
-person to approve anything on a page. `ProdLaunches` is not evidence of production setup or
+In a Mate, the result tells the agent to propose the release with `zerops_propose_release` (§2.11).
+The person reviews and releases from that card, or releases in Mate directly.
+Outside a Mate, the agent has neither `zerops_propose_release` nor `zerops_observe`.
+It tells the person to release in Mate.
+If production runs outside Mate, HQ offers no release. The agent explains that merged work reaches
+production through the person's own deployment process.
+For production in Mate, Core first creates the missing services that production's setup lists.
+The agent checks the outcome as in §2.11. If HQ reports `production_effect_approval_required` or a preparation
+problem named `approval`, the person approves the changes by releasing. Mate has no separate
+approval for these changes. `ProdLaunches` is not evidence of production setup or
 release readiness in HQ. The handoff conditionally points to _Add production_ when missing and _Merge_ for any
 still-open changes the person wants included; a blocked review names its unmet requirements in Mate.
 It never recommends launch-production or tag-consuming CI for HQ.

@@ -62,3 +62,21 @@ services:
 		})
 	}
 }
+
+// witness: internal/ops/app_proposal.go | If production's setup still lists the service, the next release → The next release
+func TestProposeRelease_RORetry_OnlyServicesStillInTheSetupGetAnotherAttempt(t *testing.T) {
+	t.Parallel()
+	for _, want := range []string{
+		"zerops_observe action=deployments", "reason", "evidence.processes[].error",
+		"name the service", "explain what failed",
+		"If production's setup still lists the service, the next release tries to create it again",
+		"Never tell the person to run the deploy again",
+	} {
+		if !strings.Contains(ReleaseNote, want) {
+			t.Errorf("release advice lacks %q in %q", want, ReleaseNote)
+		}
+	}
+	if strings.Contains(ReleaseNote, "zerops_propose_") {
+		t.Errorf("release advice asks for another proposal in %q", ReleaseNote)
+	}
+}

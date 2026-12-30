@@ -361,7 +361,8 @@ func hqReleaseHandoff(rt runtime.Info, stateDir string) *mcp.CallToolResult {
 			})
 		}
 		guide := mergeGuidanceOf(read)
-		pipeline = hqReleaseOutcomeWords(guide)
+		pipeline = "HQ Core delivers each approved release to production. It first creates missing services that production's setup lists. " +
+			"Once " + guide.who() + " releases, " + ops.ReleaseOutcomeNote
 		nextStep = "Propose it: zerops_propose_release reason=\"<why now, in one line>\" puts a card in this conversation where " + guide.who() + " reviews what goes out and releases with their own access; it says so when nothing waits."
 		if guide.limited || !guide.known {
 			nextStep += guide.note()
@@ -380,14 +381,6 @@ func hqReleaseHandoff(rt runtime.Info, stateDir string) *mcp.CallToolResult {
 		answer["openChanges"] = open
 	}
 	return jsonResult(answer)
-}
-
-// hqReleaseOutcomeWords tell a Mate what a release does in HQ and where it
-// reads how one ended: zerops_observe's deployments, never an assumption.
-// limited, in an application that limits who merges, names who releases as
-// someone who may.
-func hqReleaseOutcomeWords(guide mergeGuidance) string {
-	return "HQ Core delivers each approved release to the application's production, creating the services its production tier declares first. Once " + guide.who() + " releases, read zerops_observe action=deployments for how it ended: a job that did not go out carries reason and evidence.processes[].error. If a service could not be created, say so in plain words, name the service and propose creating it again with zerops_propose_create_service; never tell the person to run the deploy again."
 }
 
 // releaseTagSuggestion reads the remote's v* tags (authenticated — works
