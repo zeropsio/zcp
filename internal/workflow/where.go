@@ -126,6 +126,7 @@ type WhereChange struct {
 // WhereCopy is one lease or non-pool dev half and what its readers found.
 type WhereCopy struct {
 	Name, Part, Branch string
+	Repo               string
 	Pool, Path         string
 	Task               string
 	Lease              bool
@@ -249,7 +250,7 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh bool) EditStep {
 
 // inCopy is step, done in workcopy.
 func (step EditStep) inCopy(workcopy EditCopy) EditStep {
-	if step.OfChange() && !step.unscopedChecks() {
+	if step.OfChange() && !step.ReportsReason() {
 		step.Copy, step.Lease = workcopy.Name, workcopy.Lease
 	}
 	return step
@@ -560,7 +561,7 @@ func RenderWhere(facts WhereFacts) string {
 			copyState = "working copy not read (" + change.Unread + ")"
 		}
 		line := fmt.Sprintf("change #%d %s%s%s: %s", change.Number, change.Branch, change.Across(), whereLabels(change.Labels), copyState)
-		if facts.EditSteps && !(change.Step.unscopedChecks() && facts.HeldByOthers(change.Number)) {
+		if facts.EditSteps && !(change.Step.unscopedChecks() && facts.HeldByOthers(change.Step)) {
 			line += "; step: " + change.Step.Words()
 		}
 		lines = append(lines, line)
@@ -624,12 +625,12 @@ func (facts WhereFacts) othersCopy(worktree WhereCopy) bool {
 	return worktree.Lease && len(facts.LeaseAliases) > 0 && !whereIsNamed(worktree, facts.LeaseAliases)
 }
 
-// HeldByOthers is whether other conversations alone hold copies of change
-// number.
-func (facts WhereFacts) HeldByOthers(number int) bool {
+// HeldByOthers is whether other conversations alone hold copies of the repositories
+// that the step concerns.
+func (facts WhereFacts) HeldByOthers(step EditStep) bool {
 	held := false
 	for _, c := range facts.Copies {
-		if c.Change == nil || c.Change.Number != number {
+		if c.Change == nil || c.Change.Number != step.Number || step.Repo != "" && c.Repo != "" && c.Repo != step.Repo {
 			continue
 		}
 		if !facts.othersCopy(c) {
@@ -760,8 +761,8 @@ func whereCopyLine(worktree WhereCopy, named, others bool, limit int) string {
 	}
 	base := fmt.Sprintf("%s: ", name)
 	if worktree.Step != nil {
-		words := worktree.Step.Words()
-		if others || worktree.Step.unscopedChecks() {
+		words := worktree.Step.CopyWords()
+		if others {
 			words = worktree.Step.State()
 		}
 		base += "step: " + words + "; "

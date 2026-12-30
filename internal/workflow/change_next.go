@@ -57,7 +57,7 @@ func NextWords(next *hq.ChangeNext, authorID *string) string {
 		if words := describeWords(next.Why); words != "" {
 			return "next: this Mate " + words
 		}
-		return fmt.Sprintf("next: this Mate has the describe move for an unfamiliar reason %q", next.Why)
+		return unfamiliarDescribe(next.Why)
 	}
 	if next.Move == hq.NextReview {
 		switch next.Why {
@@ -71,6 +71,10 @@ func NextWords(next *hq.ChangeNext, authorID *string) string {
 		return move
 	}
 	return fmt.Sprintf("%s (HQ’s reason %q)", move, next.Why)
+}
+
+func unfamiliarDescribe(why string) string {
+	return fmt.Sprintf("next: this Mate has the describe move for an unfamiliar reason %q", why)
 }
 
 func describeWords(why string) string {

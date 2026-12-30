@@ -115,7 +115,6 @@ func newWhereGatherer(deps ops.LeaseDeps, rt runtime.Info, aliases []string, now
 		branches: map[string]whereEvent{},
 		servers:  map[string]ops.DevServerRead{}, work: map[string]ops.DevServerRead{},
 		refs: map[string]whereEvent{}, hqReads: map[string]whereEvent{},
-		mate: mateStateAsked(rt),
 	}
 }
 
@@ -774,8 +773,14 @@ func whereFacts(env workflow.StateEnvelope, services []platform.ServiceStack, br
 			}
 			if !held && change.Open && change.Branch != "" {
 				item := workflow.WhereChange{HQChangeLine: change}
+				for _, copy := range facts.Copies {
+					if copy.Change != nil && copy.Change.Number == change.Number && copy.Step != nil && copy.Step.OfChange() {
+						item.Labels = copy.Change.Labels
+						break
+					}
+				}
 				if rt.MateEnabled && state != nil {
-					item.Step = missingChangeReason(state(), repo.Repo, change)
+					item.Step = missingChangeReason(state(), repo.Repo, change, facts.Copies)
 				}
 				if item.Step.ReportsReason() && (item.Step.Repo == "" || !item.Step.Asks()) {
 					if slices.ContainsFunc(facts.Changes, func(c workflow.WhereChange) bool { return c.Number == change.Number }) {
@@ -797,7 +802,7 @@ func whereFacts(env workflow.StateEnvelope, services []platform.ServiceStack, br
 	return facts
 }
 
-func missingChangeReason(state *hq.MateState, repo string, line workflow.HQChangeLine) workflow.EditStep {
+func missingChangeReason(state *hq.MateState, repo string, line workflow.HQChangeLine, copies []workflow.WhereCopy) workflow.EditStep {
 	if state == nil {
 		return workflow.EditStep{}
 	}
@@ -805,7 +810,7 @@ func missingChangeReason(state *hq.MateState, repo string, line workflow.HQChang
 	if err != nil || change == nil || change.Number != line.Number || change.Next == nil || change.Next.Why == "" {
 		return workflow.EditStep{}
 	}
-	return openChangeStep(*state, *change, repo, line.Branch)
+	return observedChangeStep(*state, *change, repo, line.Branch, copies)
 }
 
 // classicWhereCopy is the dev half host of a plain pair, part, as the read of
@@ -843,6 +848,7 @@ func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branche
 	inputs := make(map[string]workflow.EditCopy, len(facts.Copies))
 	for i := range facts.Copies {
 		workcopy := &facts.Copies[i]
+		workcopy.Repo = repos[workcopy.Name]
 		if !workcopy.HasHQ {
 			continue
 		}

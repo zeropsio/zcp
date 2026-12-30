@@ -157,14 +157,10 @@ func OpenObservation(doer Doer, id Identity) (ObservationClient, error) {
 	if doer == nil {
 		return ObservationClient{}, errors.New("open HQ observation: no HTTP client")
 	}
-	// As with OpenProject, a custom Doer owns its redirect policy. A shared
-	// client's Timeout is its other callers' bound: ObserveBound is the
-	// observation's only one.
 	if client, ok := doer.(*http.Client); ok {
-		isolated := *client
-		isolated.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-		isolated.Timeout = 0
-		doer = &isolated
+		isolated := isolatedClient(client)
+		isolated.Timeout = 0 // ObserveBound alone limits the observation.
+		doer = isolated
 	}
 	return ObservationClient{doer: doer, origin: strings.TrimRight(id.Origin, "/"), key: id.Key}, nil
 }

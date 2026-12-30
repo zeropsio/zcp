@@ -370,7 +370,7 @@ func TestEditBudget_WD11_StartAndStatusComposeAllAtoms(t *testing.T) {
 			env := workflow.StateEnvelope{Phase: workflow.PhaseDevelopActive}
 			var guidance []string
 			if tt.status {
-				edit, err := readEditBriefing(context.Background(), nil, "", "", runtime.Info{}, nil, env, nil, corpus)
+				edit, err := readEditBriefing(context.Background(), nil, "", "", runtime.Info{}, nil, env, nil, corpus, nil)
 				if err != nil {
 					t.Fatal(err)
 				}

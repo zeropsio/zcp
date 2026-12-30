@@ -526,12 +526,15 @@ func (r *changeDescriptionResult) handover(repo, head string, step workflow.Edit
 	switch {
 	case current != nil && unrelatedIn(current, repo):
 		r.Message = prefix + ". " + unrelatedHistoryWords(number, repo)
+	case current != nil && step.ReportsReason() && step.Number == number && (step.Head == head || step.ReadyToSwitch && current.Heads()[step.Repo] == step.Head):
+		if step.ReadyToSwitch {
+			prefix += " and handed over"
+		}
+		r.Message = prefix + ". " + step.Words()
 	case r.pressed == pressedAccept && r.Handover != nil:
 		r.Message = fmt.Sprintf("%s and handed over at %s. HQ accepted it again in this handover, so it builds with no person's press: Mate shows its outcome. End your turn.", prefix, at)
 	case r.pressed == pressedAfterFailure && r.Handover != nil:
 		r.Message = fmt.Sprintf("%s and handed over at %s. No acceptance stands on it since its failed build, so %s waits for the person's: tell the author about #%d as your instructions' \"Words for the person\" say, and leave the Draft's actions to the Mate app. End your turn.", prefix, at, scopeWork(r.scope), number)
-	case current != nil && step.ReportsReason() && step.Number == number && step.Head == head:
-		r.Message = prefix + ". " + step.Words()
 	case handedOver && current != nil && step.Told():
 		r.Message = fmt.Sprintf("%s and handed over at %s. %s.", prefix, at, step.Words())
 	case handedOver && current != nil &&

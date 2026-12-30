@@ -41,11 +41,22 @@ type Client struct {
 
 // Open is a client of the HQ id names, presenting id's key; ErrNoIdentity
 // when id lacks the key, the project or HQ's origin.
-func Open(httpClient Doer, id Identity) (Client, error) {
+func Open(doer Doer, id Identity) (Client, error) {
 	if err := id.check(); err != nil {
 		return Client{}, err
 	}
-	return Client{call: hqClient{http: httpClient, address: id.Origin}, id: id}, nil
+	if client, ok := doer.(*http.Client); ok {
+		doer = isolatedClient(client)
+	}
+	return Client{call: hqClient{http: doer, address: id.Origin}, id: id}, nil
+}
+
+// Redirects could carry the wire number and key to another origin.
+// A custom Doer owns its redirect policy.
+func isolatedClient(client *http.Client) *http.Client {
+	isolated := *client
+	isolated.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &isolated
 }
 
 // Once is this client sending each call once: a 503 is UnavailableError at

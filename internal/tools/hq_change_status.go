@@ -175,6 +175,20 @@ func statusHQChanges(rt runtime.Info, stateDir string, now time.Time, ask func()
 	return changes, false, problems, standing, &heard
 }
 
+// A branch read can already show a different move at the same head.
+func observedChangeStep(state hq.MateState, change hq.MateChange, repo, branch string, copies []workflow.WhereCopy) workflow.EditStep {
+	step := openChangeStep(state, change, repo, branch)
+	for _, copy := range copies {
+		if copy.Step == nil || !copy.Step.OfChange() || copy.Step.Number != change.Number || copy.Step.Branch != branch {
+			continue
+		}
+		if copy.Step.ReportsReason() || step.ReportsReason() {
+			return *copy.Step
+		}
+	}
+	return step
+}
+
 // askedWords is the step of each open change in changes HQ waits on the agent
 // for (workflow.EditStep.Asks), on every read while it stands, not only once
 // as the pass says it (hqChangeStanding): the pass runs at develop's start,
@@ -202,8 +216,8 @@ func askedWords(stateDir string, state *hq.MateState, changes []workflow.HQRepoC
 				continue
 			}
 			said[line.Number] = true
-			step := openChangeStep(*state, *s, repo.Repo, line.Branch)
-			if !step.Asks() || facts.HeldByOthers(line.Number) {
+			step := observedChangeStep(*state, *s, repo.Repo, line.Branch, facts.Copies)
+			if !step.Asks() || facts.HeldByOthers(step) {
 				continue
 			}
 			step = placedOpenStep(stateDir, *appID, step, facts.Copies, func(in string) repoRoute { return repoDevHost(stateDir, *appID, in) })

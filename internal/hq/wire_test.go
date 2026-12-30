@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"slices"
-	"strconv"
 	"testing"
 	"time"
 )
@@ -16,13 +15,14 @@ func checkWire(t *testing.T, req *http.Request, want ...string) {
 	}
 }
 
+// witness: internal/hq/client.go | const WireNumber = 17 → const WireNumber = 18
 // witness: internal/hq/client.go | setWire(req) →
 func TestRecordedAnswers_RAWire_EachHQRequest(t *testing.T) {
 	t.Parallel()
 	var paths []string
 	client, err := Open(doerFunc(func(req *http.Request) (*http.Response, error) {
 		paths = append(paths, req.URL.Path)
-		checkWire(t, req, strconv.Itoa(WireNumber))
+		checkWire(t, req, "17")
 		if len(paths) == 1 {
 			return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: http.NoBody}, nil
 		}
@@ -47,7 +47,7 @@ func TestObserveClient_OBWire_OneNumber(t *testing.T) {
 	sent := false
 	client, err := OpenObservation(doerFunc(func(req *http.Request) (*http.Response, error) {
 		sent = true
-		checkWire(t, req, strconv.Itoa(WireNumber))
+		checkWire(t, req, "17")
 		return nil, context.Canceled
 	}), Identity{Origin: "https://hq.example", ProjectID: "project", Key: "key"})
 	if err != nil {
@@ -59,6 +59,10 @@ func TestObserveClient_OBWire_OneNumber(t *testing.T) {
 	}
 }
 
+func (f doerFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
 // witness: internal/hq/project.go | setWire(req) →
 func TestRecordedAnswers_RAProbeWire_OnlyHQ(t *testing.T) {
 	t.Parallel()
@@ -67,7 +71,7 @@ func TestRecordedAnswers_RAProbeWire_OnlyHQ(t *testing.T) {
 	doer := doerFunc(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Host == "hq.example" {
 			probes++
-			checkWire(t, req, strconv.Itoa(WireNumber))
+			checkWire(t, req, "17")
 			return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
 		}
 		outside++
@@ -93,5 +97,21 @@ func TestRecordedAnswers_RAProbeWire_OnlyHQ(t *testing.T) {
 	}
 	if probes != 2 || outside != 1 {
 		t.Fatalf("got %d probes and %d outside requests, want 2 and 1", probes, outside)
+	}
+
+	shared := &http.Client{Transport: doerFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Host != "hq.example" {
+			t.Errorf("probe followed a redirect to %s", req.URL.Host)
+			return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+		}
+		checkWire(t, req, "17")
+		return &http.Response{StatusCode: http.StatusTemporaryRedirect, Header: http.Header{"Location": {"https://outside.example/"}}, Body: http.NoBody}, nil
+	})}
+	redirected, err := Open(shared, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := redirected.RepoExists(t.Context(), "app", "repo"); err == nil || shared.CheckRedirect != nil {
+		t.Error("probe accepted a redirect or changed the shared client")
 	}
 }

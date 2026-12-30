@@ -682,7 +682,7 @@ func TestEditStep_WHStepWords_NamesStepAndShortCommit(t *testing.T) {
 	}
 }
 
-// witness: internal/workflow/where.go | words := worktree.Step.Words() → words := ""
+// witness: internal/workflow/where.go | words := worktree.Step.CopyWords() → words := ""
 func TestWhere_WHEditLine_ShowsStepAndStanding(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)

@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/hq"
@@ -28,14 +29,14 @@ const (
 // EditChange is HQ's open change as answered now, read for one of its
 // repositories: its standing and next move are HQ's own words.
 type EditChange struct {
-	Number           int
-	Repo             string
-	Branch           string
-	Head             string
-	AcceptedHead     string
-	FailedChecksRepo string
-	Standing         hq.ChangeStanding
-	Next             *hq.ChangeNext
+	Number       int
+	Repo         string
+	Branch       string
+	Head         string
+	AcceptedHead string
+	FailedChecks []hq.ChangeRepo
+	Standing     hq.ChangeStanding
+	Next         *hq.ChangeNext
 	// PushedByPerson is a head a person pushed through HQ's Git that Mate has
 	// not described (hq.DraftPushedByPerson).
 	PushedByPerson bool
@@ -134,19 +135,16 @@ func ChangeStep(c EditChange) EditStep {
 	case kind == hq.DraftRuleStopped:
 		return step(editRuleStopped)
 	case why == hq.WhyChecksFailed:
-		switch c.FailedChecksRepo {
-		case "":
-			s := step(editRepairChecks)
-			s.Repo = ""
-			return s
-		case c.Repo:
-			return step(editRepairChecks)
-		default:
-			return handed(EditHandedOver)
+		s := step(editRepairChecks)
+		s.ReadyToSwitch = len(c.FailedChecks) > 0 && !slices.ContainsFunc(c.FailedChecks, func(r hq.ChangeRepo) bool { return r.Repo == c.Repo })
+		s.Repo = ""
+		if len(c.FailedChecks) == 1 && c.FailedChecks[0].Head != nil {
+			s.Repo, s.Head = c.FailedChecks[0].Repo, *c.FailedChecks[0].Head
 		}
+		return s
 	case why != "" && describeWords(why) == "":
 		s := step(editReadReason)
-		s.Reason = NextWords(c.Next, nil)
+		s.Reason = why
 		return s
 	case kind == hq.DraftReady, kind == hq.DraftFailed, draft == nil && c.AcceptedHead == c.Head:
 		return handed(EditHandedOver)
@@ -193,6 +191,18 @@ func (step EditStep) HandedOver() bool {
 // OfChange is whether the step is HQ's standing of the change, not a copy's.
 func (step EditStep) OfChange() bool { return step.Subject != "" }
 
+func (step EditStep) CopyWords() string {
+	if step.Action == editRepairChecks {
+		if step.ReadyToSwitch {
+			return fmt.Sprintf("handed over (change #%d)", step.Number)
+		}
+		if step.Repo == "" {
+			return step.State()
+		}
+	}
+	return step.Words()
+}
+
 func (step EditStep) unscopedChecks() bool {
 	return step.Action == editRepairChecks && step.Repo == ""
 }
@@ -228,7 +238,7 @@ func (step EditStep) words() (state, do string) {
 	case EditUnknown:
 		return "unknown: " + step.Reason, ""
 	case editReadReason:
-		return step.Subject + ", " + step.Reason, ""
+		return step.Subject + ", " + unfamiliarDescribe(step.Reason), ""
 	case editRepairChecks:
 		if step.Repo == "" {
 			return step.Subject + " failed GitHub’s checks", "Inspect its pull requests before choosing a copy. Fix the failure and hand the repair over."

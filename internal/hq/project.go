@@ -25,14 +25,6 @@ type ProjectClient struct{ client Client }
 // OpenProject opens a plain-project client. Every call is attempted once;
 // a refused key triggers one explicit recheck without repeating the call.
 func OpenProject(doer Doer, id Identity) (ProjectClient, error) {
-	// Redirects would send a second request, potentially forwarding the key
-	// to a different origin. Leave the caller's shared HTTP client untouched.
-	// A custom Doer owns its transport and redirect policy.
-	if httpClient, ok := doer.(*http.Client); ok {
-		isolated := *httpClient
-		isolated.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-		doer = &isolated
-	}
 	client, err := Open(doer, id)
 	if err != nil {
 		return ProjectClient{}, fmt.Errorf("open HQ project: %w", err)

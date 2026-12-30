@@ -77,8 +77,11 @@ type HQChange struct {
 // brought `main` in.
 type HQChangeTold struct {
 	State string `json:"state,omitempty"`
-	// Step is the action of the change's step.
+	// Step, Repo, Head and Reason are the step HQ named, as SameStep compares it.
 	Step      string `json:"step,omitempty"`
+	Repo      string `json:"repo,omitempty"`
+	Head      string `json:"head,omitempty"`
+	Reason    string `json:"reason,omitempty"`
 	UpdatedAt string `json:"updatedAt,omitempty"`
 	// CorePushes are HQ's merge commits on the change's branch, one per code
 	// repository while it is the change's head there — HQ brought `main` in
@@ -96,9 +99,13 @@ type HQCorePush struct {
 	Landed int    `json:"landed"`
 }
 
+func (t HQChangeTold) SameStep(o HQChangeTold) bool {
+	return t.Step == o.Step && t.Repo == o.Repo && t.Head == o.Head && t.Reason == o.Reason
+}
+
 // Equal is whether t and o tell the same.
 func (t HQChangeTold) Equal(o HQChangeTold) bool {
-	return t.State == o.State && t.Step == o.Step && t.UpdatedAt == o.UpdatedAt && slices.Equal(t.CorePushes, o.CorePushes)
+	return t.State == o.State && t.SameStep(o) && t.UpdatedAt == o.UpdatedAt && slices.Equal(t.CorePushes, o.CorePushes)
 }
 
 // Touches reports whether zcp knows c touches repo.

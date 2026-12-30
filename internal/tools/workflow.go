@@ -1285,7 +1285,7 @@ func handleLifecycleStatus(ctx context.Context, engine *workflow.Engine, client 
 	if err != nil {
 		return convertError(wrapStageErr("Load knowledge atoms", err), WithRecoveryStatus()), nil, nil
 	}
-	edit, hasEdit, err := statusEditBriefing(ctx, client, projectID, engine.StateDir(), rt, sshDeployer, envelope, corpus)
+	edit, hasEdit, err := statusEditBriefing(ctx, client, projectID, engine.StateDir(), rt, sshDeployer, envelope, corpus, mateState)
 	if err != nil {
 		return convertError(wrapStageErr("Edit briefing", err), WithRecoveryStatus()), nil, nil
 	}

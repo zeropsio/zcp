@@ -109,9 +109,9 @@ func TestHQPass_MergedChangeNamesItsLeasesAndStages(t *testing.T) {
 // by force — and describe again. A person's own push through HQ's Git onto
 // the branch (HQ's draftReason pushed_by_person) is told once to fetch origin,
 // merge the branch in and push it — never rebase or force — and describe again.
-// witness: internal/tools/hq_change.go | if step.Told() && now.Step != told.Step { → if step.Told() {
+// witness: internal/tools/hq_change.go | if step.Told() && !now.SameStep(told) { → if step.Told() {
 // witness: internal/tools/hq_change_step.go | change.PushedByPerson = s.DraftReason == hq.DraftPushedByPerson && → change.PushedByPerson = false &&
-// witness: internal/tools/hq_change_status.go | if !step.Asks() || facts.HeldByOthers(line.Number) { → if true {
+// witness: internal/tools/hq_change_status.go | if !step.Asks() || facts.HeldByOthers(step) { → if true {
 func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 	t.Parallel()
 	t.Run("said on every read while it stands", askedWordsOnEveryRead)
@@ -130,7 +130,7 @@ func TestHQChangeStanding_SaysOnlyWhatChanged(t *testing.T) {
 	peoples := at(&yes, diverged, true)
 	peoples.Next = &hq.ChangeNext{Move: hq.NextReview, Who: hq.NextWho{People: []string{"ann"}}}
 	told := func(step string) *workflow.HQChangeTold {
-		return &workflow.HQChangeTold{State: hq.ChangeOpen, Step: step}
+		return &workflow.HQChangeTold{State: hq.ChangeOpen, Step: step, Repo: "appsdev", Head: "1111111111111111111111111111111111111111"}
 	}
 	const repair, waits, github, person = "repair conflict", "conflict waits for its people", "take GitHub's commits", "take a person's push"
 	tests := []struct {

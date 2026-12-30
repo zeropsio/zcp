@@ -9,6 +9,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -24,7 +25,7 @@ const developDevPoolAtomID = "develop-dev-pool"
 // editBriefing derives the same copy and change facts as where, but renders
 // every selected copy and the edit atoms rather than the turn's short line.
 func editBriefing(ctx context.Context, client platform.Client, projectID, stateDir string, rt runtime.Info, ssh ops.SSHDeployer, envelope workflow.StateEnvelope, scope []string, corpus []workflow.KnowledgeAtom) ([]string, workflow.Plan, error) {
-	edit, err := readEditBriefing(ctx, client, projectID, stateDir, rt, ssh, envelope, scope, corpus)
+	edit, err := readEditBriefing(ctx, client, projectID, stateDir, rt, ssh, envelope, scope, corpus, mateStateAsked(rt))
 	if err != nil {
 		return nil, workflow.Plan{}, err
 	}
@@ -39,13 +40,14 @@ type editBriefingContent struct {
 	copies []workflow.WhereCopy
 }
 
-func readEditBriefing(ctx context.Context, client platform.Client, projectID, stateDir string, rt runtime.Info, ssh ops.SSHDeployer, envelope workflow.StateEnvelope, scope []string, corpus []workflow.KnowledgeAtom) (editBriefingContent, error) {
+func readEditBriefing(ctx context.Context, client platform.Client, projectID, stateDir string, rt runtime.Info, ssh ops.SSHDeployer, envelope workflow.StateEnvelope, scope []string, corpus []workflow.KnowledgeAtom, mate mateStateOf) (editBriefingContent, error) {
 	deps := ops.LeaseDeps{Client: client, ProjectID: projectID, StateDir: stateDir, SSH: ssh,
 		Swarm: ops.NewSwarmFactory(httpc.Within(leaseStatusTimeout)), Host: envelopeLeaseHost(rt)}
 	g := newWhereGatherer(deps, rt, nil, time.Now())
 	var facts workflow.WhereFacts
 	read := false
 	if g != nil {
+		g.mate = mate
 		err := g.gatherEdit(ctx, envelope)
 		if err == nil {
 			facts = g.facts()
@@ -171,7 +173,7 @@ func editNext(copies []workflow.WhereCopy, missing []string) workflow.Plan {
 	for _, copy := range copies {
 		step := "work on a branch"
 		if copy.Step != nil {
-			step = copy.Step.Words()
+			step = copy.Step.CopyWords()
 		}
 		steps = append(steps, copy.Name+": "+step)
 	}
@@ -196,7 +198,7 @@ func renderEditBriefing(ctx context.Context, engine *workflow.Engine, client pla
 	return briefingResult(workflow.Response{Envelope: envelope, Guidance: guidance, Plan: &plan})
 }
 
-func statusEditBriefing(ctx context.Context, client platform.Client, projectID, stateDir string, rt runtime.Info, ssh ops.SSHDeployer, envelope workflow.StateEnvelope, corpus []workflow.KnowledgeAtom) (editBriefingContent, bool, error) {
+func statusEditBriefing(ctx context.Context, client platform.Client, projectID, stateDir string, rt runtime.Info, ssh ops.SSHDeployer, envelope workflow.StateEnvelope, corpus []workflow.KnowledgeAtom, state *hq.MateState) (editBriefingContent, bool, error) {
 	if !rt.MateEnabled {
 		return editBriefingContent{}, false, nil
 	}
@@ -212,7 +214,7 @@ func statusEditBriefing(ctx context.Context, client platform.Client, projectID, 
 	if len(scope) == 0 {
 		return editBriefingContent{}, false, nil
 	}
-	edit, err := readEditBriefing(ctx, client, projectID, stateDir, rt, ssh, envelope, scope, corpus)
+	edit, err := readEditBriefing(ctx, client, projectID, stateDir, rt, ssh, envelope, scope, corpus, func() *hq.MateState { return state })
 	return edit, true, err
 }
 
