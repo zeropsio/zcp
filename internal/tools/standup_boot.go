@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/platform/watch"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -73,12 +75,34 @@ func StandupAtBoot(ctx context.Context, env func() func(string) string, statusPa
 	return d.bootRun(ctx, readCtx, progress)
 }
 
-// bootRun is the boot's first look under readCtx and, where a pooled part
-// has no build, the rest of the run under ctx; nil where there is nothing
-// for it. The section is begun only then: a classic Mate's is never touched.
-func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProgress) func() {
+// The returned run keeps the exclusion through imports and builds.
+func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProgress) (run func()) {
+	release, held, err := holdStandup(d.batch.stateDir)
+	switch {
+	case err != nil:
+		progress.say(fmt.Sprintf("did not run: %v", err))
+		return nil
+	case !held:
+		progress.say(runningStandupLine(d.statusPath))
+		return func() { d.afterRunning(ctx, progress) }
+	}
+	defer func() {
+		if run == nil {
+			release()
+		}
+	}()
+	before, _ := mate.ReadStatus(d.statusPath)
+	st := before.Standup
+	named := len(st.Services) != 0 || st.Verdict != nil && len(st.Verdict.Rows) != 0
 	hqc, src, stop := d.openTier(readCtx, progress)
 	if stop != nil {
+		if stop.nothing && st.State == mate.StandupFailed && !named {
+			d.status.update(func(current *mate.StandupStatus) {
+				if reflect.DeepEqual(*current, st) {
+					*current = mate.StandupStatus{State: mate.StandupIdle}
+				}
+			})
+		}
 		progress.say("did not run: " + stop.message)
 		return nil
 	}
@@ -87,7 +111,13 @@ func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProg
 		return nil
 	}
 	classic := func(p workflow.MateTierPair) bool { return !p.DevPool }
-	if slices.ContainsFunc(src.tier.Pairs, classic) {
+	hasClassic := slices.ContainsFunc(src.tier.Pairs, classic)
+	var resume mate.StandupStatus
+	// An unnamed failure beside a classic pair may be that pair's.
+	if st.State == mate.StandupFailed && (named || !hasClassic) {
+		resume = failuresLeft(st, src)
+	}
+	if hasClassic {
 		if !src.gate.permitsPart() {
 			progress.say("the agent's zerops_standup stands up the classic pairs")
 			return nil
@@ -99,23 +129,14 @@ func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProg
 		return nil
 	}
 	tier := src.tier
-	if !pooledPartToBuild(tier, live) && !failedOnAnotherService(tier, d.statusPath) {
+	if !pooledPartToBuild(tier, live) && (resume.State == "" || len(resume.Services) > 0 || resume.Verdict != nil) {
 		progress.say("did not run: every pooled service has a build")
 		return nil
 	}
-	release, held, err := holdStandup(d.batch.stateDir)
-	switch {
-	case err != nil:
-		progress.say(fmt.Sprintf("did not run: %v", err))
-		return nil
-	case !held:
-		progress.say(runningStandupLine(d.statusPath))
-		return func() { d.afterRunning(ctx, progress) }
-	}
-	progress.st().begin()
+	progress.st().begin(resume)
 	var rows *standupVerdictRows
 	if len(src.gate.allowed) == 0 {
-		rows = d.startPooledRows(readCtx, src)
+		rows = d.startPooledRows(readCtx, src, resume.Verdict)
 	}
 	return func() {
 		defer release()
@@ -132,7 +153,7 @@ func (d standupDeps) bootRun(ctx, readCtx context.Context, progress *standupProg
 			return
 		}
 		if rows == nil {
-			rows = d.startPooledRows(ctx, src)
+			rows = d.startPooledRows(ctx, src, resume.Verdict)
 		}
 		pairs, live := d.preparePairs(ctx, hqc, src, progress)
 		outcome := d.buildPooled(ctx, hqc, pairs, live, rows, progress)
@@ -174,27 +195,32 @@ func (d standupDeps) afterRunning(ctx context.Context, progress *standupProgress
 	}
 }
 
-// failedOnAnotherService reports a recorded stand-up that failed only on
-// services no part of the tier runs: nobody builds one again, so the failure
-// would stand for ever, and a run judges the parts the tier has.
-func failedOnAnotherService(tier workflow.MateTier, statusPath string) bool {
-	st, err := mate.ReadStatus(statusPath)
-	if err != nil || st.Standup.State != mate.StandupFailed {
-		return false
+// failuresLeft are st's failures a pooled run cannot clear: a classic pair's, a Draft pool's, a stopped service's and
+// a stage's that waits for permission.
+func failuresLeft(st mate.StandupStatus, src standupSource) mate.StandupStatus {
+	outside := func(host string) bool {
+		for _, pair := range src.tier.Pairs {
+			if slices.Contains(pairHosts(pair), host) {
+				return !pair.DevPool || pair.Dev.Hostname != host && len(src.gate.waiting) > 0
+			}
+		}
+		svc := src.gate.live[host]
+		return svc != nil && (topology.IsPoolType(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) || !svc.IsLive())
 	}
-	ofTier := map[string]bool{}
-	for _, p := range tier.Pairs {
-		for _, rt := range append([]workflow.MateTierRuntime{p.Dev}, p.Stages...) {
-			ofTier[rt.Hostname] = true
+	st.Services = slices.DeleteFunc(st.Services, func(service mate.StandupService) bool {
+		return (service.State != mate.StepFailed && service.State != mate.StepRunning) || !outside(service.Hostname)
+	})
+	if v := st.Verdict; v != nil {
+		v.Rows = slices.DeleteFunc(v.Rows, func(row mate.StandupRow) bool {
+			return row.State != mate.RowFailed || !outside(row.Hostname)
+		})
+		if len(v.Rows) == 0 {
+			st.Verdict = nil
+		} else {
+			v.Headline = mate.StandupHeadlineOf(v.Rows)
 		}
 	}
-	var failed []string
-	for _, s := range st.Standup.Services {
-		if s.State == mate.StepFailed {
-			failed = append(failed, s.Hostname)
-		}
-	}
-	return len(failed) > 0 && !slices.ContainsFunc(failed, func(host string) bool { return ofTier[host] })
+	return st
 }
 
 // pooledPartToBuild reports a pooled part of the tier whose pool or a stage

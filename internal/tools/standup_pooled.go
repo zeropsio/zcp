@@ -87,10 +87,11 @@ func pooledPairs(pairs []*standupPair) (classic, pooled []*standupPair) {
 // each change: rows only through ops.StandupRowOf, the headline only through
 // mate.StandupHeadlineOf.
 type standupVerdictRows struct {
-	status *standupStatus
-	mu     sync.Mutex
-	order  []string
-	inputs map[string]ops.StandupRowInput
+	status  *standupStatus
+	outside *mate.StandupVerdict
+	mu      sync.Mutex
+	order   []string
+	inputs  map[string]ops.StandupRowInput
 }
 
 func newStandupVerdictRows(status *standupStatus, services []pooledService) *standupVerdictRows {
@@ -162,6 +163,9 @@ func (r *standupVerdictRows) verdictLocked() mate.StandupVerdict {
 		inputs = append(inputs, r.inputs[host])
 	}
 	rows := ops.StandupRowsOf(inputs)
+	if r.outside != nil {
+		rows = append(rows, r.outside.Rows...)
+	}
 	return mate.StandupVerdict{Headline: mate.StandupHeadlineOf(rows), Rows: rows}
 }
 
@@ -191,7 +195,7 @@ type pairOutcome struct {
 // startPooledRows writes the first verdict, before any wait: a row per
 // pooled service, building, a service the import is still creating saying so
 // (F2), and one the project lacks that the run imports it.
-func (d standupDeps) startPooledRows(ctx context.Context, src standupSource) *standupVerdictRows {
+func (d standupDeps) startPooledRows(ctx context.Context, src standupSource, outside *mate.StandupVerdict) *standupVerdictRows {
 	var pairs []*standupPair
 	for _, p := range src.tier.Pairs {
 		if p.DevPool {
@@ -202,6 +206,7 @@ func (d standupDeps) startPooledRows(ctx context.Context, src standupSource) *st
 		return nil
 	}
 	rows := newStandupVerdictRows(d.status, pooledServices(pairs))
+	rows.outside = outside
 	live, _ := d.liveServices(ctx)
 	for _, host := range rows.order {
 		switch svc := live[host]; {
@@ -306,21 +311,45 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 	}
 	var stageRepo *hq.MateRepo
 	var repos []hq.MateRepo
+	var repoErr error
 	if slices.ContainsFunc(mine, func(s pooledService) bool { return s.kind == mate.RowStage }) {
-		repos, _ = hqc.ReadMate(hq.MatePartRepos).Repos()
+		repos, repoErr = hqc.ReadMate(hq.MatePartRepos).Repos()
 		if i := slices.IndexFunc(repos, func(repo hq.MateRepo) bool { return repo.Name == sp.pair.RepoName }); i >= 0 {
 			stageRepo = &repos[i]
 		}
 	}
 	for _, s := range mine {
-		switch svc := live[s.host]; {
-		case svc == nil:
+		svc := live[s.host]
+		if svc == nil {
 			rows.set(s.host, func(in *ops.StandupRowInput) {
 				in.Class, in.Cause = platform.ClassFailed, "nothing to adopt: "+s.host+" is not in this project"
 			})
-		case svc.HasDeployedCode() && (s.kind != mate.RowStage || !d.stageDeployFailed(ctx, svc, stageRepo)):
+			continue
+		}
+		if s.kind == mate.RowStage {
+			found, failed, err := d.stageDeployFailed(ctx, svc, stageRepo)
+			switch {
+			case repoErr != nil || err != nil:
+				err = cmp.Or(repoErr, err)
+				rows.set(s.host, func(in *ops.StandupRowInput) {
+					in.Class, in.Cause = classOr(err), "Could not read the stage deploy for "+s.host+": "+platform.WordsOf(err)
+				})
+				continue
+			case failed && !d.retryFailedStage:
+				rows.set(s.host, func(in *ops.StandupRowInput) {
+					in.Commit, in.AppVersionID, in.AppVersionStatus = stageRepo.Stage(), found.id, found.status
+					in.ProcessID, in.ProcessStatus = found.process, platform.ProcessStatusFailed
+					in.ZeropsFailed = found.seen == seenUnbuilt
+				})
+				continue
+			case failed:
+				toBuild = append(toBuild, s)
+				continue
+			}
+		}
+		if svc.HasDeployedCode() {
 			d.keepBuilt(ctx, s, svc, rows)
-		default:
+		} else {
 			toBuild = append(toBuild, s)
 		}
 	}
@@ -441,18 +470,13 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 	return out
 }
 
-// stageDeployFailed reports a stage that runs older code because the deploy of
-// the commit HQ names for it failed there. The pass over main's previews
-// leaves it so until that commit moves; the agent's stand-up, called once what
-// the deploy lacked is in place (a secret the person has now set), builds it
-// again. The service's own runs never do: they would repeat the failure.
-func (d standupDeps) stageDeployFailed(ctx context.Context, svc *platform.ServiceStack, repo *hq.MateRepo) bool {
-	if d.runBound > 0 || repo == nil || repo.Stage() == "" {
-		return false
+func (d standupDeps) stageDeployFailed(ctx context.Context, svc *platform.ServiceStack, repo *hq.MateRepo) (reviewVersion, bool, error) {
+	if repo == nil || repo.Stage() == "" {
+		return reviewVersion{}, false, nil
 	}
 	reads := devGitDeps{client: d.batch.client, rt: runtime.Info{ProjectID: d.batch.projectID}}
 	found, err := reviewReadStageVersion(ctx, reads, svc.ID, repo.Stage())
-	return err == nil && (found.seen == seenFailed || found.seen == seenUnbuilt)
+	return found, found.seen == seenFailed || found.seen == seenUnbuilt, err
 }
 
 // rowTargetOf is the commit row s is built at: a pool's, and a Draft's new
@@ -896,7 +920,7 @@ func holdStandup(stateDir string) (release func(), held bool, err error) {
 func runningStandupLine(statusPath string) string {
 	line := "A stand-up already runs in this project — the one zcp starts at its boot, or another call — so this call started none."
 	st, err := mate.ReadStatus(statusPath)
-	if err != nil {
+	if err != nil || st.Standup.State != mate.StandupRunning {
 		return line + " Call zerops_standup again once it has ended."
 	}
 	line += " It started at " + st.Standup.StartedAt

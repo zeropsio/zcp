@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -60,11 +61,8 @@ func (s *standupStatus) update(change func(*mate.StandupStatus)) {
 
 func (s *standupStatus) stamp() string { return s.now().UTC().Format(time.RFC3339) }
 
-// begin starts a call's section, naming this process as the one running
-// it and stamping the call's start: afresh, a call reporting the halves it touches — unless the stand-up
-// waits for this call to build its stages (carried), when the call goes on
-// with it: the same start, the same halves, running throughout.
-func (s *standupStatus) begin() {
+// A stage call continues its own section. A boot check keeps the original start and failures outside its tier.
+func (s *standupStatus) begin(resume mate.StandupStatus) {
 	if s == nil {
 		return
 	}
@@ -75,7 +73,11 @@ func (s *standupStatus) begin() {
 			st.State, st.Error, st.CallStartedAt = mate.StandupRunning, "", at
 			return
 		}
-		*st = mate.StandupStatus{State: mate.StandupRunning, Phase: mate.PhaseDevelopment, StartedAt: at, Process: &self, CallStartedAt: at}
+		*st = mate.StandupStatus{
+			State: mate.StandupRunning, Phase: mate.PhaseDevelopment,
+			StartedAt: cmp.Or(resume.StartedAt, at), CallStartedAt: at, Process: &self,
+			Services: resume.Services, Verdict: resume.Verdict,
+		}
 	})
 }
 

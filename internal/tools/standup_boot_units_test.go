@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -15,9 +16,11 @@ import (
 
 	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/schema"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -368,7 +371,6 @@ func TestStageTarget_NPStageHeld_AStageIsBuiltAtTheCommitHQNamesForIt(t *testing
 	}
 }
 
-// witness: internal/tools/standup_pooled.go | if d.runBound > 0 || repo == nil → if repo == nil
 // witness: internal/tools/standup_pooled.go | found.seen == seenFailed → found.seen != seenAbsent
 func TestStandup_NPStageFailed_TheAgentsCallBuildsAFailedMainAgain(t *testing.T) {
 	t.Parallel()
@@ -388,7 +390,7 @@ func TestStandup_NPStageFailed_TheAgentsCallBuildsAFailedMainAgain(t *testing.T)
 		want     bool
 	}{
 		{"main failed, older code runs", []platform.AppVersionEvent{version("v2", main, platform.BuildStatusDeployFailed.String()), old}, following, 0, true},
-		{"the service's own run", []platform.AppVersionEvent{version("v2", main, platform.BuildStatusDeployFailed.String()), old}, following, time.Minute, false},
+		{"the service's own run", []platform.AppVersionEvent{version("v2", main, platform.BuildStatusDeployFailed.String()), old}, following, time.Minute, true},
 		{"main never deployed here", []platform.AppVersionEvent{old}, following, 0, false},
 		{"main still builds", []platform.AppVersionEvent{version("v2", main, platform.BuildStatusBuilding.String()), old}, following, 0, false},
 		{"held with nothing pinned", []platform.AppVersionEvent{version("v2", main, platform.BuildStatusDeployFailed.String()), old},
@@ -398,13 +400,13 @@ func TestStandup_NPStageFailed_TheAgentsCallBuildsAFailedMainAgain(t *testing.T)
 		mock := platform.NewMock().WithServices([]platform.ServiceStack{svc}).WithService(&svc).
 			WithServiceAppVersions("s1", c.versions).WithAppVersionEvents(c.versions)
 		d := standupDeps{batch: batchDeployer{client: mock, projectID: "p1"}, runBound: c.bound}
-		if got := d.stageDeployFailed(t.Context(), &svc, c.repo); got != c.want {
-			t.Errorf("%s: builds again %t, want %t", c.name, got, c.want)
+		if _, got, err := d.stageDeployFailed(t.Context(), &svc, c.repo); err != nil || got != c.want {
+			t.Errorf("%s: deploy failed %t, want %t", c.name, got, c.want)
 		}
 	}
 }
 
-// witness: internal/tools/standup_boot.go | return len(failed) > 0 && !slices.ContainsFunc( → return false && !slices.ContainsFunc(
+// witness: internal/tools/standup_boot.go | (named || !hasClassic) { → st.Verdict != nil {
 func TestStandupBoot_SBLeftFailure_AFailureOfAServiceNoPartRunsIsJudgedAgain(t *testing.T) {
 	t.Parallel()
 	failed := func(hosts ...string) mate.StandupStatus {
@@ -420,15 +422,19 @@ func TestStandupBoot_SBLeftFailure_AFailureOfAServiceNoPartRunsIsJudgedAgain(t *
 		want bool
 	}{
 		{"failed on a tool the tier pairs with nothing", failed("mailpit"), true},
-		{"failed on a part of the tier", failed("mailpit", "apistage"), false},
-		{"failed naming no service", failed(), false},
+		{"failed on a part of the tier", failed("mailpit", "apistage"), true},
+		{"failed naming no service", failed(), true},
 		{"done", mate.StandupStatus{State: mate.StandupDone}, false},
 	} {
-		path := filepath.Join(t.TempDir(), "status.json")
-		if err := mate.UpdateStandup(path, func(st *mate.StandupStatus) { *st = tc.st }); err != nil {
+		d, progress, _ := bootSetup(t)
+		if err := mate.UpdateStandup(d.statusPath, func(st *mate.StandupStatus) { *st = tc.st }); err != nil {
 			t.Fatal(err)
 		}
-		if got := failedOnAnotherService(bootTier, path); got != tc.want {
+		job := d.bootRun(t.Context(), t.Context(), progress)
+		if job != nil {
+			job()
+		}
+		if got := job != nil; got != tc.want {
 			t.Errorf("%s: judged again = %v, want %v", tc.name, got, tc.want)
 		}
 	}
@@ -501,5 +507,209 @@ func TestStandupBuild_SBOwnSetup_ABrokenPoolHoldsBackNoPreview(t *testing.T) {
 				t.Errorf("the pool is held at %v, want %v", client.most, tt.most)
 			}
 		})
+	}
+}
+
+func bootSetup(t *testing.T, other ...platform.ServiceStack) (standupDeps, *standupProgress, *platform.Mock) {
+	t.Helper()
+	app, main := "app", standupHead
+	read := hq.HeardMateRead(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "api", MainHead: &main}, {Name: hq.RecipeRepo, MainHead: &main}}})
+	id := hq.Identity{Origin: "https://hq.example", OrgID: "org", ProjectID: "project", Key: "test", State: taskStateSource{read: read}}
+	tier := strings.Replace(gateTier, "    SHARED: hello", "", 1)
+	server := gateHQ{answer: func(r *http.Request) (*http.Response, error) {
+		if strings.HasPrefix(r.URL.Path, "/git/") {
+			return previewTestAnswer(""), nil
+		}
+		return previewTestAnswer(gateJSON(t, hq.RecipeTier{State: hq.RecipePresent, MainHead: main, ImportYAML: tier})), nil
+	}}
+	pool, stage := builtService("apipool"), builtService("apistage")
+	pool.ServiceStackTypeInfo.ServiceStackTypeVersionName = "swarm@1"
+	pool.ID, stage.ID = pool.Name, stage.Name
+	name := ops.AppVersionName(main)
+	stage.ActiveAppVersion.Name = &name
+	client := platform.NewMock().WithServices(append(other, pool, stage, builtService("redis")))
+	path := filepath.Join(t.TempDir(), "status.json")
+	d := standupDeps{
+		identity: func() hq.Identity { return id }, statusPath: path, status: newStandupStatus(path),
+		batch:      batchDeployer{client: client, projectID: id.ProjectID, stateDir: t.TempDir(), httpClient: server},
+		readBearer: func(context.Context, string) (string, error) { return "ready", nil },
+		runBound:   time.Minute, hqWait: -1,
+	}
+	progress := newStandupProgress(nil)
+	progress.status = d.status
+	return d, progress, client
+}
+
+func bootSection(t *testing.T, d standupDeps, progress *standupProgress, prior mate.StandupStatus) mate.StandupStatus {
+	t.Helper()
+	if err := mate.UpdateStandup(d.statusPath, func(st *mate.StandupStatus) { *st = prior }); err != nil {
+		t.Fatal(err)
+	}
+	if err := mate.MarkLaunch(d.statusPath, time.Date(2026, 10, 1, 18, 1, 0, 0, time.UTC), func(int, string) bool { return false }); err != nil {
+		t.Fatal(err)
+	}
+	if job := d.bootRun(t.Context(), t.Context(), progress); job != nil {
+		job()
+	}
+	got, err := mate.ReadStatus(d.statusPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got.Standup
+}
+
+// witness: internal/tools/standup.go | if stop != nil && stop.nothing { → if stop != nil && stop.nothing && stop.err != nil {
+func TestStandupBoot_SBEmpty_OnlyConfirmedAbsenceLeavesNoFailure(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		answer hq.Doer
+		empty  bool
+	}{
+		{"no recipe", refusingDoer{200, hqtest.Recipe(t, "tier.absent")}, true},
+		{"no app", refusingDoer{403, `{"code":"forbidden","reason":"mate_not_in_app"}`}, true},
+		{"no pair", refusingDoer{200, `{"state":"present","importYaml":"services: [{hostname: db, type: postgresql@17}]"}`}, true},
+		{"unknown", refusingDoer{200, `{}`}, false},
+		{"malformed", refusingDoer{200, `{"state":"present","importYaml":"["}`}, false},
+		{"silent", checkLogDoer(func(*http.Request) (*http.Response, error) { return nil, context.DeadlineExceeded }), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, p, client := bootSetup(t)
+			client.WithServices(nil)
+			d.batch.httpClient = tc.answer
+			for _, state := range []string{mate.StandupIdle, mate.StandupDone} {
+				prior := mate.StandupStatus{State: state, StartedAt: "2026-10-01T18:00:00Z"}
+				if err := mate.UpdateStandup(d.statusPath, func(st *mate.StandupStatus) { *st = prior }); err != nil {
+					t.Fatal(err)
+				}
+				before, _ := mate.ReadStatus(d.statusPath)
+				if !d.run(t.Context(), p).IsError {
+					t.Fatal("expected a refusal")
+				}
+				got, err := mate.ReadStatus(d.statusPath)
+				if err != nil || tc.empty && !reflect.DeepEqual(got.Standup, before.Standup) || !tc.empty && (got.Standup.State != mate.StandupFailed || got.Standup.Error == "") {
+					t.Errorf("after %s got %s, expected unchanged = %t", state, got.Standup.State, tc.empty)
+				}
+			}
+			prior := mate.StandupStatus{State: mate.StandupFailed, StartedAt: "2026-10-01T18:00:00Z"}
+			got := bootSection(t, d, p, prior)
+			if (got.State == mate.StandupIdle) != tc.empty {
+				t.Errorf("boot got %s", got.State)
+			}
+			d.batch.httpClient = checkLogDoer(func(r *http.Request) (*http.Response, error) {
+				if err := mate.UpdateStandup(d.statusPath, func(st *mate.StandupStatus) { st.StartedAt = "2026-10-02T18:00:00Z" }); err != nil {
+					t.Fatal(err)
+				}
+				return tc.answer.Do(r)
+			})
+			if got := bootSection(t, d, p, prior); got.State != mate.StandupFailed || got.StartedAt == prior.StartedAt {
+				t.Error("lost newer failure")
+			}
+		})
+	}
+}
+
+// witness: internal/tools/standup_boot.go | (named || !hasClassic) { → len(st.Services) > 0 {
+func TestStandupBoot_SBRecheck_ACutAfterTheLastBuildNeedsUsablePools(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ bearer, status, want string }{
+		{"ready", "ACTIVE", mate.StandupDone},
+		{"ready", "STOPPED", mate.StandupDone}, // zcp stops a pool nobody uses
+		{"", "ACTIVE", mate.StandupFailed},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			d, p, client := bootSetup(t)
+			live := listedServices(t, client)
+			live[0].Status = platform.ReadServiceStatus(tc.status)
+			client.WithServices(live)
+			d.readBearer = func(context.Context, string) (string, error) { return tc.bearer, nil }
+			prior := mate.StandupStatus{State: mate.StandupRunning, StartedAt: "2026-10-01T18:00:00Z",
+				Verdict: &mate.StandupVerdict{Headline: mate.HeadlineDone, Rows: []mate.StandupRow{
+					{Hostname: "apipool", Kind: mate.RowPool, State: mate.RowDone},
+					{Hostname: "apistage", Kind: mate.RowStage, State: mate.RowDone},
+				}},
+			}
+			got := bootSection(t, d, p, prior)
+			if got.State != tc.want || got.StartedAt != prior.StartedAt || got.Verdict == nil || string(got.Verdict.Headline) != tc.want || client.CallCount("BuildAndDeployAppVersion") != 0 {
+				t.Errorf("got %s, want %s with fresh verdict and no builds", got.State, tc.want)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/standup_pooled.go | case failed && !d.retryFailedStage: → case failed && d.retryFailedStage:
+func TestStandupBoot_SBTarget_AnOlderStageCannotClearTheFailedTarget(t *testing.T) {
+	t.Parallel()
+	d, p, client := bootSetup(t)
+	live := listedServices(t, client)
+	pool, stage := &live[0], &live[1]
+	pool.ActiveAppVersion = nil
+	pool.Status = platform.ReadServiceStatus("READY_TO_DEPLOY")
+	old := ops.AppVersionName(strings.Repeat("b", 40))
+	stage.ActiveAppVersion.Name = &old
+	failed := platform.AppVersionEvent{ID: "v2", ServiceStackID: stage.ID, Name: ops.AppVersionName(standupHead), Status: platform.BuildStatusDeployFailed.Status()}
+	av := "av-apipool-zcp " + standupHead
+	client.WithServices(live).WithAppVersionEvents([]platform.AppVersionEvent{failed}).
+		WithServiceAppVersions(pool.ID, []platform.AppVersionEvent{{ID: av, ServiceStackID: pool.ID, Status: platform.AppVersionStatusActive.Status()}}).
+		WithProcess(&platform.Process{ID: "build-" + av, Status: platform.ProcessStatusFinished})
+	files, err := ops.SetupFiles([]ops.PoolPart{{Part: "api", Pool: "apipool", Stage: "apistage", DevType: "nodejs@22", StageType: "nodejs@22"}}, schema.Embedded(), "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := d.batch.httpClient.(gateHQ)
+	server.files = files
+	d.batch.httpClient = server
+	d.source = reviewTestSource{yaml: files["zerops.yaml"], repository: "app/api"}
+	got := bootSection(t, d, p, mate.StandupStatus{State: mate.StandupIdle})
+	if got.State != mate.StandupFailed || got.Verdict == nil || got.Verdict.Headline != mate.HeadlineFailed || len(got.Verdict.Rows) != 2 ||
+		got.Verdict.Rows[0].State != mate.RowDone || got.Verdict.Rows[1].AppVersionID != "v2" || got.Verdict.Rows[1].Next == "" ||
+		client.CallCount("BuildAndDeployAppVersion") != 1 {
+		t.Fatalf("setup %s, builds %d, want the failed target and only the pool built", got.State, client.CallCount("BuildAndDeployAppVersion"))
+	}
+	pool.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: av, Source: "GIT", Built: true}
+	pool.Status = platform.ReadServiceStatus("ACTIVE")
+	client.WithServices(live)
+	got = bootSection(t, d, p, got)
+	if got.State != mate.StandupFailed || got.Verdict == nil || got.Verdict.Rows[1].AppVersionID != "v2" || client.CallCount("BuildAndDeployAppVersion") != 1 {
+		t.Fatal("a restart treated older code as a repair or repeated the failed deploy")
+	}
+	stage.ActiveAppVersion = nil
+	stage.Status = platform.ReadServiceStatus("READY_TO_DEPLOY")
+	client.WithServices(live)
+	got = bootSection(t, d, p, got)
+	if got.State != mate.StandupFailed || client.CallCount("BuildAndDeployAppVersion") != 1 {
+		t.Fatal("boot repeated or cleared the failed target without an older version")
+	}
+	stage.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "v1", Source: "GIT", Built: true, Name: &old}
+	stage.Status = platform.ReadServiceStatus("ACTIVE")
+	client.WithServices(live).WithError("BuildAndDeployAppVersion", context.Canceled)
+	d.runBound = 0
+	if d.run(t.Context(), p).IsError || client.CallCount("BuildAndDeployAppVersion") != 2 {
+		t.Error("the explicit call did not try the failed stage again")
+	}
+}
+
+// witness: internal/tools/standup_boot.go | topology.IsPoolType(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) || !svc.IsLive() → topology.IsPoolType(svc.ServiceStackTypeInfo.ServiceStackTypeVersionName) && !svc.IsLive()
+func TestStandupBoot_SBOutside_ThePooledRunCannotClearAnotherFailure(t *testing.T) {
+	t.Parallel()
+	draft, classic := builtService("draftpool"), builtService("webdev")
+	draft.ServiceStackTypeInfo.ServiceStackTypeVersionName = "swarm@1"
+	classic.Status = platform.ReadServiceStatus("STOPPED")
+	for _, svc := range []platform.ServiceStack{classic, draft} {
+		d, p, _ := bootSetup(t, svc)
+		prior := mate.StandupStatus{State: mate.StandupFailed, Error: svc.Name}
+		if svc.Name == draft.Name {
+			prior.Verdict = &mate.StandupVerdict{Headline: mate.HeadlineFailed, Rows: []mate.StandupRow{{Hostname: svc.Name, Kind: mate.RowPool, State: mate.RowFailed}}}
+		} else {
+			prior.Services = []mate.StandupService{{Hostname: svc.Name, State: mate.StepFailed}}
+		}
+		if got := bootSection(t, d, p, prior); got.State != mate.StandupFailed || got.Error != svc.Name {
+			t.Errorf("lost %s failure", svc.Name)
+		}
+	}
+	web := builtService("webdev")
+	src := standupSource{gate: &tierGate{live: bootLive(web)}, tier: workflow.MateTier{Pairs: []workflow.MateTierPair{{Dev: workflow.MateTierRuntime{Hostname: "webdev"}}}}}
+	if got := failuresLeft(mate.StandupStatus{Services: []mate.StandupService{{Hostname: "webdev", State: mate.StepFailed}}}, src); len(got.Services) != 1 {
+		t.Error("lost the failure of the tier's running classic pair")
 	}
 }

@@ -321,7 +321,7 @@ func TestTierGate_MRServicePush_HandCreationLetsMainDeployBeforeTheEmptyReport(t
 
 // witness: internal/tools/standup.go | if p.draft != "" || p.holdStages { → if p.draft != "" {
 // witness: internal/tools/standup_boot.go | !projectHasPool(live) && !src.gate.permitsPart() → !projectHasPool(live)
-// witness: internal/tools/standup_boot.go | if err := d.gateStandup(readCtx, hqc, &src); → d.startPooledRows(readCtx, src); if err := d.gateStandup(readCtx, hqc, &src);
+// witness: internal/tools/standup_boot.go | if err := d.gateStandup(readCtx, hqc, &src); → d.startPooledRows(readCtx, src, nil); if err := d.gateStandup(readCtx, hqc, &src);
 func TestTierGate_SBPermission_TheStandupLeavesWaitingPartsAndBuildsAllowedOnes(t *testing.T) {
 	t.Parallel()
 	for _, answer := range []string{"asked", "create", "not_now"} {
@@ -360,6 +360,7 @@ func TestTierGate_SBPermission_TheStandupLeavesWaitingPartsAndBuildsAllowedOnes(
 					version := "av-" + host + "-zcp " + commit
 					p.WithProcess(&platform.Process{ID: "build-" + version, Status: platform.ProcessStatusFinished}).WithServiceAppVersions(host, []platform.AppVersionEvent{{ID: version, ServiceStackID: host, Status: platform.AppVersionStatusActive.Status()}})
 				}
+				p.WithAppVersionEvents([]platform.AppVersionEvent{{ID: "av-apistage-zcp " + held, ServiceStackID: "apistage", Name: ops.AppVersionName(held)}})
 				path := filepath.Join(t.TempDir(), "status.json")
 				asked := 0
 				server := gateHQ{files: files, answer: func(r *http.Request) (*http.Response, error) {

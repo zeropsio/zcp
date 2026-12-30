@@ -97,7 +97,8 @@ type standupDeps struct {
 	hqWait time.Duration
 	// runBound bounds the whole run (zero: none); a row still building at
 	// it is failed as unreachable, naming it.
-	runBound time.Duration
+	runBound         time.Duration
+	retryFailedStage bool
 	// warm tops a pool up to its warm target once it can serve
 	// (ops.LeaseWarmPool); nil tops up none.
 	warm func(ctx context.Context, pool string)
@@ -197,8 +198,13 @@ func (d standupDeps) run(ctx context.Context, progress *standupProgress) *mcp.Ca
 		return textResult(runningStandupLine(d.statusPath))
 	}
 	defer release()
+	hqc, src, stop := d.openTier(ctx, progress)
+	if stop != nil && stop.nothing {
+		return stop.result()
+	}
+	d.retryFailedStage = true
 	return d.runHeld(ctx, progress, func(ctx context.Context, d standupDeps) (*mcp.CallToolResult, string) {
-		return d.stand(ctx, progress)
+		return d.stand(ctx, hqc, src, stop, progress)
 	})
 }
 
@@ -212,7 +218,7 @@ func (d standupDeps) runHeld(ctx context.Context, progress *standupProgress, sta
 	defer cancel()
 	d.session = newStandupPushes(d.pushes)
 	d.tracking = newStandupTracking(d.batch, d.session, progress.st())
-	progress.st().begin()
+	progress.st().begin(mate.StandupStatus{})
 	result, standUp := stand(ctx, d)
 	switch {
 	case result.IsError:
@@ -225,11 +231,7 @@ func (d standupDeps) runHeld(ctx context.Context, progress *standupProgress, sta
 	return result
 }
 
-// stand is the stand-up's work and the report's standUp ("" for a
-// refusal); run reports how it ended.
-func (d standupDeps) stand(ctx context.Context, progress *standupProgress) (*mcp.CallToolResult, string) {
-	// An HQ that does not answer is waited on, bounded (askHQ).
-	hqc, src, stop := d.openTier(ctx, progress)
+func (d standupDeps) stand(ctx context.Context, hqc hq.Client, src standupSource, stop *standupStop, progress *standupProgress) (*mcp.CallToolResult, string) {
 	if stop != nil {
 		return stop.result(), ""
 	}
@@ -248,7 +250,7 @@ func (d standupDeps) stand(ctx context.Context, progress *standupProgress) (*mcp
 // The tier is the recipe's for zerops_standup, a plan's parts for a Mate's
 // plan (pooled_part.go).
 func (d standupDeps) standFrom(ctx context.Context, hqc hq.Client, src standupSource, progress *standupProgress) standupResponse {
-	rows := d.startPooledRows(ctx, src)
+	rows := d.startPooledRows(ctx, src, nil)
 	pairs, live := d.preparePairs(ctx, hqc, src, progress)
 	classic, pooled := pooledPairs(pairs)
 	var outcome pooledOutcome
@@ -271,6 +273,7 @@ func (d standupDeps) standFrom(ctx context.Context, hqc hq.Client, src standupSo
 type standupStop struct {
 	code, message, suggestion string
 	class                     platform.ErrorClass
+	nothing                   bool
 	err                       error // the HQ call that failed, nil for a stop of zcp's own
 }
 
@@ -390,6 +393,7 @@ func (d standupDeps) readTier(ctx context.Context, hqc hq.Client, progress *stan
 	}
 	inNoApplication := stop(platform.ErrPrerequisiteMissing, nil,
 		"HQ holds this Mate in no application yet, so there is no recipe repository to read the recipe from.")
+	inNoApplication.nothing = true
 	var read hq.RecipeTier
 	err := d.askHQ(ctx, progress, "the recipe", func(ctx context.Context) (err error) {
 		read, err = hqc.Once().RecipeTier(ctx, hq.RecipeTierMate)
@@ -406,28 +410,42 @@ func (d standupDeps) readTier(ctx context.Context, hqc hq.Client, progress *stan
 		return standupSource{}, stop(platform.ErrAPIError, err,
 			fmt.Sprintf("Could not read %s@%s:%s from HQ: %v.", src.groupRepo, hqBase, path, err))
 	}
-	if read.State != hq.RecipePresent {
+	if read.State != hq.RecipePresent && read.State != hq.RecipeAbsent {
+		s := stop(platform.ErrAPIError, nil, fmt.Sprintf("HQ returned an unknown recipe state for %s@%s:%s.", src.groupRepo, hqBase, path))
+		s.suggestion = "Nothing was touched. Run zerops_standup again when HQ can read the recipe."
+		return standupSource{}, s
+	}
+	if read.State == hq.RecipeAbsent {
 		if !recipeRepoHasMain(hqc, src.groupRepo) {
 			s := stop(platform.ErrPrerequisiteMissing, nil,
 				fmt.Sprintf("This application has no recipe: its recipe repository %s has no %s, so there is nothing to stand up from.", src.groupRepo, hqBase))
 			s.suggestion = noRecipeSuggestion(d.batch.stateDir)
+			s.nothing = true
 			return standupSource{}, s
 		}
-		return standupSource{}, stop(platform.ErrPrerequisiteMissing, nil,
+		s := stop(platform.ErrPrerequisiteMissing, nil,
 			fmt.Sprintf("%s has no %s on %s: the project's recipe is not merged yet, so there is nothing to stand up from.",
 				src.groupRepo, path, hqBase))
+		s.nothing = true
+		return standupSource{}, s
 	}
-	var appID string
+	var appID *string
 	err = d.askHQ(ctx, progress, "the Mate's state", func(context.Context) (err error) {
 		src.read = hqc.ReadMate(hq.MatePartApp, hq.MatePartRepos)
-		appID, err = standupApplication(src.read)
+		appID, err = src.read.App()
 		return err
 	})
 	if err != nil {
 		return standupSource{}, stop(platform.ErrAPIError, err,
 			fmt.Sprintf("Could not read the application HQ holds this Mate in: %v.", err))
 	}
-	src.appID = appID
+	if appID == nil {
+		return standupSource{}, inNoApplication
+	}
+	if *appID == "" {
+		return standupSource{}, stop(platform.ErrAPIError, nil, "HQ returned an empty application ID.")
+	}
+	src.appID = *appID
 	// The pairs zcp already records: a variant-B pair among them is read as
 	// that pair again, and no other tier sets up a code volume
 	// (docs/spec-mate.md §2.8a.4a). Records that cannot be read keep none;
@@ -441,25 +459,11 @@ func (d standupDeps) readTier(ctx context.Context, hqc hq.Client, progress *stan
 		s := stop(platform.ErrInvalidImportYml, nil,
 			fmt.Sprintf("%s@%s:%s cannot be stood up: %v.", src.groupRepo, hqBase, path, err))
 		s.suggestion = fmt.Sprintf("Nothing was touched. Correct %s on a change of your own: zerops_workflow action=\"group-recipe\" branch=\"<a branch of yours>\" title=\"<what it does>\" opens it, push your edit to that branch, and run zerops_standup again once it merged.", path)
+		s.nothing = errors.Is(err, workflow.ErrMateTierNoPairs)
 		return standupSource{}, s
 	}
 	src.tier, src.tierYAML, src.head = tier, read.ImportYAML, read.MainHead
 	return src, nil
-}
-
-// standupApplication is the application HQ holds the Mate in, from HQ's
-// answer to the Mate's state read. The recipe was just read from that
-// application's recipe repository, so the repository exists and nothing is
-// asked of HQ to make it.
-func standupApplication(read hq.MateRead) (string, error) {
-	app, err := read.App()
-	switch {
-	case err != nil:
-		return "", err
-	case app == nil || *app == "":
-		return "", errors.New("HQ named no application")
-	}
-	return *app, nil
 }
 
 // standupRefusal is a stand-up that stopped before touching anything: an
@@ -596,6 +600,7 @@ func (d standupDeps) preparePairs(ctx context.Context, hqc hq.Client, src standu
 	for _, p := range src.tier.Pairs {
 		pairs = append(pairs, src.pair(p))
 	}
+	defer progress.reportPairFailures(pairs)
 	live, err := d.awaitRuntimes(ctx, src.tier, progress)
 	if err != nil {
 		for _, sp := range pairs {
@@ -651,6 +656,10 @@ func (d standupDeps) preparePairs(ctx context.Context, hqc hq.Client, src standu
 			d.recordCodeVolumeMount(sp)
 		}
 	}
+	return pairs, live
+}
+
+func (p *standupProgress) reportPairFailures(pairs []*standupPair) {
 	for _, sp := range pairs {
 		if sp.failed == "" || sp.pair.DevPool {
 			continue
@@ -659,9 +668,8 @@ func (d standupDeps) preparePairs(ctx context.Context, hqc hq.Client, src standu
 		if host == "" {
 			host = sp.pair.Dev.Hostname
 		}
-		progress.st().step(host, mate.StepBuild, mate.StepFailed, "", sp.failed)
+		p.st().step(host, mate.StepBuild, mate.StepFailed, "", sp.failed)
 	}
-	return pairs, live
 }
 
 func (d standupDeps) gateStandup(ctx context.Context, hqc hq.Client, src *standupSource) error {
