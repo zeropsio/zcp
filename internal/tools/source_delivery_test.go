@@ -334,27 +334,74 @@ func TestGitPush_GDBranch_AwaitsABuildOnlyOfTheBranchThatStartsOne(t *testing.T)
 	}
 }
 
-// witness: internal/tools/launch_parts.go | return err != nil || re.MatchString(releaseFirstVersion) → return err != nil || re != nil
+// witness: internal/tools/launch_parts.go | return pattern != "" && pattern != defaultPipelineTagRegex → return pattern != ""
 // witness: internal/tools/launch_parts.go | byHand = append(byHand, part.ownTags()...) → _ = part.ownTags()
 func TestLaunch_GDTagRegex_OffersOnlyAReleaseThatStartsTheBuild(t *testing.T) {
 	t.Parallel()
-	for pattern, own := range map[string]bool{"^prod-.*$": true, defaultPipelineTagRegex: false, "": false} {
+	for pattern, check := range map[string]bool{"^prod-.*$": true, "^v2": true, "^v1": true, defaultPipelineTagRegex: false, "": false} {
 		t.Run(pattern, func(t *testing.T) {
 			t.Parallel()
 			stateDir, state := firstReleaseTestState(t, topology.BuildIntegrationWebhook)
 			state.PipelineConfigurations["weather"] = pipelineConfigEntry{Configured: true, CurrentConfig: &pipelineConfigCurrent{TagRegex: pattern}}
-			said := getTextContent(t, launchLaunchedResponse(nil, state, stateDir))
-			if says := strings.Contains(said, "starts on tags matching "+pattern+", which"); says != own {
-				t.Errorf("the launch answer says %t that a release starts no build: %s", says, said)
-			}
-			guidance := closedGuidance(stateDir, state)
-			if says := strings.Contains(guidance, "would deploy nothing there"); says != own {
-				t.Errorf("after the close: %s", guidance)
-			}
-			if offers := strings.Contains(guidance, "zerops_workflow action=\"release\""); offers == own {
-				t.Errorf("after the close the release call is offered %t: %s", offers, guidance)
+			for when, said := range map[string]string{
+				"first": strings.Join(launchParts(stateDir, state)[0].firstReleaseSteps(), "\n"),
+				"later": closedGuidance(stateDir, state),
+			} {
+				if strings.Contains(said, "starts on tags matching "+pattern+".") != check ||
+					strings.Contains(said, "would deploy nothing there") ||
+					(check && !strings.Contains(said, "If the chosen vX.Y.Z matches")) ||
+					strings.Contains(said, "zerops_workflow action=\"release\"") == check {
+					t.Errorf("%s release for %q: %s", when, pattern, said)
+				}
 			}
 		})
+	}
+}
+
+// witness: internal/tools/launch_parts.go | -m <tag> <verified-commit> && → -m <tag> &&
+// witness: internal/tools/workflow_release.go | "head":             proof.LocalHead, → "head":             shortSHA(proof.LocalHead),
+// witness: internal/tools/workflow_release.go | ops.ShellQuote(proof.LocalHead) → ops.ShellQuote("HEAD")
+func TestRelease_GDTagCommit_ManualTagsNameTheVerifiedCommit(t *testing.T) {
+	workDir, remote := gitRepoFixture(t)
+	t.Chdir(workDir)
+	if _, err := runGit(t.Context(), workDir, "push", "origin", "main"); err != nil {
+		t.Fatal(err)
+	}
+	sha, err := runGit(t.Context(), workDir, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sha = strings.TrimSpace(sha)
+	stateDir, state := firstReleaseTestState(t, topology.BuildIntegrationWebhook)
+	if err := workflow.UpdateServiceMeta(stateDir, "weather", func(m *workflow.ServiceMeta) error {
+		m.RemoteURL, m.TrackedRef = remote, "main"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	state.PipelineConfigurations["weather"] = pipelineConfigEntry{Configured: true, CurrentConfig: &pipelineConfigCurrent{TagRegex: "^prod-"}}
+	for when, said := range map[string]string{
+		"first": strings.Join(launchParts(stateDir, state)[0].firstReleaseSteps(), "\n"),
+		"later": closedGuidance(stateDir, state),
+	} {
+		if !strings.Contains(said, "git tag -a <tag> -m <tag> <verified-commit> &&") {
+			t.Errorf("%s release leaves the tag on the current checkout: %s", when, said)
+		}
+	}
+	for version, field := range map[string]string{"": "head", "v2.0.0": "suggestion"} {
+		result, _, _ := handleRelease(t.Context(), nil, "", nil, WorkflowInput{Service: "weather", ReleaseVersion: version}, stateDir, runtime.Info{})
+		var body map[string]any
+		if err := json.Unmarshal([]byte(getTextContent(t, result)), &body); err != nil {
+			t.Fatal(err)
+		}
+		said, _ := body[field].(string)
+		want := sha
+		if version != "" {
+			want = "'" + sha + "' && git push"
+		}
+		if !strings.Contains(said, want) {
+			t.Errorf("release %q lacks %q: %v", version, want, body)
+		}
 	}
 }
 

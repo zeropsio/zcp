@@ -134,7 +134,7 @@ func handleRelease(
 		return jsonResult(map[string]any{
 			"status":           "release-prompt",
 			"service":          meta.Hostname,
-			"head":             shortSHA(proof.LocalHead),
+			"head":             proof.LocalHead,
 			"existingTags":     existing,
 			"suggestedVersion": suggestion,
 			"pipeline":         releasePipelineNote(meta),
@@ -172,7 +172,7 @@ func handleRelease(
 		return convertError(platform.NewPlatformError(
 			platform.ErrNotImplemented,
 			"action=release runs the tag push on the container push source; in local mode tag from your own shell",
-			fmt.Sprintf("Run locally: git tag -a %s -m \"release %s\" && git push origin %s", version, version, version),
+			"Run locally: git tag -a "+ops.ShellQuote(version)+" -m "+ops.ShellQuote("release "+version)+" "+ops.ShellQuote(proof.LocalHead)+" && git push origin "+ops.ShellQuote(version),
 		), WithRecoveryStatus()), nil, nil
 	}
 	tagCmd := ops.BuildGitTagPushCommand("/var/www", remote, version, proof.LocalHead)

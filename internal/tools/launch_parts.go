@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -192,16 +191,13 @@ func pipelineHostsOf(state *launchState) pipelineHosts {
 	return h
 }
 
-// ownTags says how to release the runtimes of the part whose dashboard
-// integration starts on other tags than the vX.Y.Z action="release" makes, once
-// for each tag pattern.
 func (p launchPart) ownTags() []string {
 	if p.family() == topology.BuildIntegrationActions {
 		return nil
 	}
 	byPattern := map[string][]string{}
 	for _, host := range pipelineHostsOf(p.state).ready {
-		if current := p.state.PipelineConfigurations[host].CurrentConfig; current != nil && !takesReleaseTag(current.TagRegex) {
+		if current := p.state.PipelineConfigurations[host].CurrentConfig; current != nil && needsTagCheck(current.TagRegex) {
 			byPattern[current.TagRegex] = append(byPattern[current.TagRegex], host)
 		}
 	}
@@ -212,13 +208,15 @@ func (p launchPart) ownTags() []string {
 		if len(hosts) > 1 {
 			starts = " start"
 		}
-		own = append(own, strings.Join(hosts, " and ")+starts+" on tags matching "+pattern+", which the vX.Y.Z tags of action=\"release\" do not match, so that call would deploy nothing there. Confirm a matching tag with the user, then create and push it yourself in the source repository: git tag -a <tag> -m <tag> && git push origin <tag>.")
+		own = append(own, strings.Join(hosts, " and ")+starts+" on tags matching "+pattern+". "+
+			fmt.Sprintf("Call zerops_workflow service=%q action=\"release\" without releaseVersion to verify the pushed commit. ", p.state.TargetServiceHostname)+
+			"Use the prompt's commit or, if absent, head as <verified-commit>. Confirm that commit and a matching tag with the user. "+
+			"If the chosen vX.Y.Z matches, pass it as releaseVersion with releaseCommit=<verified-commit>. "+
+			"For a custom tag, run git tag -a <tag> -m <tag> <verified-commit> && git push origin <tag> in the source repository.")
 	}
 	return own
 }
 
-// onlyOwnTags reports whether no runtime of the part is released by the tags
-// action="release" makes: each one a tag delivers starts on tags of its own.
 func (p launchPart) onlyOwnTags() bool {
 	if p.family() == topology.BuildIntegrationActions {
 		return false
@@ -226,16 +224,12 @@ func (p launchPart) onlyOwnTags() bool {
 	h := pipelineHostsOf(p.state)
 	return len(h.ready) > 0 && len(h.missing)+len(h.unread) == 0 && !slices.ContainsFunc(h.ready, func(host string) bool {
 		current := p.state.PipelineConfigurations[host].CurrentConfig
-		return current == nil || takesReleaseTag(current.TagRegex)
+		return current == nil || !needsTagCheck(current.TagRegex)
 	})
 }
 
-// takesReleaseTag reports whether an integration with this tag pattern starts
-// on the tags action="release" makes. A pattern that is empty or that Go cannot
-// read is not held against it.
-func takesReleaseTag(pattern string) bool {
-	re, err := regexp.Compile(pattern)
-	return err != nil || re.MatchString(releaseFirstVersion)
+func needsTagCheck(pattern string) bool {
+	return pattern != "" && pattern != defaultPipelineTagRegex
 }
 
 // firstReleaseSteps are what brings the first build to the part's services.
