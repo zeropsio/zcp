@@ -433,7 +433,7 @@ func handleDevelopStart(ctx context.Context, projectID string, engine *workflow.
 			return hqc.Once().AppRepos(callCtx, app)
 		}
 	}
-	report.lines = append(report.lines, hqKeptOnGitHub(stateDir, mergeGuidanceOf(hqIdentity(rt).ReadMate(hq.MatePartApp)), remotes)...)
+	report.lines = append(report.lines, hqKeptOnGitHub(stateDir, hqIdentity(rt).ReadMate(hq.MatePartApp, hq.MatePartRepos), remotes)...)
 	// The passes above are done: nothing from here on changes a service, so
 	// one read of the project's list serves the rest of the call.
 	result, _, err := handleStart(ctx, projectID, engine, ops.ServicesOnce(client), schemaCache, input, rt, sshDeployer)

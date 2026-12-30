@@ -676,6 +676,42 @@ func TestDevelopStart_SaysHowEachRepositorysCodeIsKept(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/hq_origin_kept.go | case !read: → case false:
+func TestDevelopStart_HWMirrorStatus_AnUnreadRemoteNeverPromisesMirroring(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	writeHQWiredPairMeta(t, stateDir)
+	const url = "https://example.org/code"
+	if err := workflow.UpdateServiceMeta(stateDir, "appdev", func(m *workflow.ServiceMeta) error {
+		m.HQ.Origin = &workflow.HQOrigin{Mode: hq.OriginOnGitHub, URL: url}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	failed := func(string) ([]hq.AppRepo, error) { return nil, context.DeadlineExceeded }
+	for _, tc := range []struct {
+		name, app, main string
+		remotes         func(string) ([]hq.AppRepo, error)
+		want            string
+	}{
+		{"timeout", labApp, "", failed, "mirror status is unknown"},
+		{"no reader", labApp, "", nil, "mirror status is unknown"},
+		{"stopped", labApp, hq.OriginMainStopped, failed, "HQ does not mirror now"},
+		{"stopped elsewhere", "other", hq.OriginMainStopped, failed, "mirror status is unknown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := hq.HeardMateRead(hq.MateFacts{AppID: &tc.app, Repos: []hq.MateRepo{
+				{Name: "appdev", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub, Main: tc.main}},
+			}})
+			got := strings.Join(hqKeptOnGitHub(stateDir, state, tc.remotes), "\n")
+			if !strings.Contains(got, tc.want) || !strings.Contains(got, "push your branch to origin") ||
+				strings.Contains(got, "which HQ mirrors") || strings.Contains(got, "HQ alone puts that branch") {
+				t.Errorf("want %q and a push to origin without a mirror promise, got %q", tc.want, got)
+			}
+		})
+	}
+}
+
 // TestMateStart_MovesACheckoutOffGitHub_DevelopStartTellsItOnce: a zcp update
 // restarts the container, and the Mate's own start — whose lines reach only
 // its log — moves the checkout an older zcp pointed at GitHub before any

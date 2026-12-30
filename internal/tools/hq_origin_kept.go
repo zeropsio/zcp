@@ -297,25 +297,14 @@ func attachHQCheckoutOrigin(ctx context.Context, services []workflow.ServiceSnap
 // before the address origin had (originMovedFrom).
 const originMovedMarker = "ZCP_ORIGIN_MOVED"
 
-// hqKeptOnGitHub is, per wired pair whose code its record says is on GitHub
-// — connected through the organisation's GitHub app, HQ mirroring it — the
-// line that tells develop's start how it is worked on: its checkout's origin
-// is its repository in HQ, as every pair's, so the agent pushes its branch to
-// origin and opens its change, and HQ alone pushes to GitHub
-// (originOnGitHub; limited says the application limits who merges). A pair
-// kept in HQ, or followed, gets none. A pair keyed
-// by its dev pool has no checkout for the line to name — its work is checked
-// out in a lease of the pool — so it gets none. remotes reads the
-// application's remotes, once per application: a pair whose remote is no
-// mirror now (RepoRemote.Mirrored) is told why and who brings it back, the
-// same answer the repository pass gives; nil remotes or a read HQ does not
-// answer leaves the state's word.
-func hqKeptOnGitHub(stateDir string, guide mergeGuidance, remotes func(app string) ([]hq.AppRepo, error)) []string {
+func hqKeptOnGitHub(stateDir string, state hq.MateRead, remotes func(app string) ([]hq.AppRepo, error)) []string {
 	metas, err := workflow.ListServiceMetas(stateDir)
 	if err != nil {
 		return nil
 	}
 	sort.Slice(metas, func(i, j int) bool { return metas[i].Hostname < metas[j].Hostname })
+	guide := mergeGuidanceOf(state)
+	app, appErr := state.App()
 	listed := map[string][]hq.AppRepo{}
 	unread := map[string]bool{}
 	// pairRemote is repo's remote in app, nil when HQ lists none, and
@@ -345,13 +334,25 @@ func hqKeptOnGitHub(stateDir string, guide mergeGuidance, remotes func(app strin
 		if !hqPairWired(m) || m.DevIsPool() || m.HQ.Origin == nil || m.HQ.Origin.Mode != hq.OriginOnGitHub {
 			continue
 		}
-		if remote, read := pairRemote(m.HQ.AppID, m.HQ.Repo); read && !remote.Mirrored() {
-			lines = append(lines, fmt.Sprintf("%s: its code is on GitHub at %s, which HQ does not mirror now: %s. Its checkout's origin stays its repository in HQ: push your branch to origin and open its change; never push to GitHub.",
-				m.Hostname, m.HQ.Origin.URL, mirrorStop(remote)))
+		remote, read := pairRemote(m.HQ.AppID, m.HQ.Repo)
+		repo, repoErr := state.Repo(m.HQ.Repo)
+		stopped := appErr == nil && app != nil && *app == m.HQ.AppID &&
+			repoErr == nil && repo != nil && repo.Origin.Stopped()
+		var status string
+		switch {
+		case read && !remote.Mirrored():
+			status = "which HQ does not mirror now: " + mirrorStop(remote)
+		case stopped:
+			status = "which HQ does not mirror now: " + originStopWhy(nil, m.HQ.AppID, m.HQ.Repo)
+		case !read:
+			status = "but the mirror status is unknown because the remote list was unavailable"
+		default:
+			lines = append(lines, fmt.Sprintf("%s: its code is on GitHub at %s, which HQ mirrors, and its checkout's origin is its repository in HQ: %s",
+				m.Hostname, m.HQ.Origin.URL, originOnGitHub(repoRoute{host: m.Hostname}, guide)))
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("%s: its code is on GitHub at %s, which HQ mirrors, and its checkout's origin is its repository in HQ: %s",
-			m.Hostname, m.HQ.Origin.URL, originOnGitHub(repoRoute{host: m.Hostname}, guide)))
+		lines = append(lines, fmt.Sprintf("%s: its code is on GitHub at %s, %s. Its checkout's origin stays its repository in HQ: push your branch to origin and open its change; never push to GitHub.",
+			m.Hostname, m.HQ.Origin.URL, status))
 	}
 	return lines
 }
