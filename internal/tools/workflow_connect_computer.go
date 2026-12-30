@@ -69,6 +69,11 @@ type computerConnect struct {
 }
 
 type personsComputer struct {
+	computerDetails
+	SettingUp bool `json:"settingUp"`
+}
+
+type computerDetails struct {
 	// ID names the computer to a command where another has its name; empty
 	// from an older Mate.
 	ID      string `json:"id,omitempty"`
@@ -101,7 +106,7 @@ type computerLoan struct {
 // and the next step in words the agent relays to the person. The status's
 // lines stay out: only the one Your computers shows lets a computer in.
 type connectComputerResult struct {
-	Computers []personsComputer `json:"computers"`
+	Computers []computerDetails `json:"computers"`
 	Message   string            `json:"message"`
 }
 
@@ -196,8 +201,12 @@ func computerAnswer(run computerRun, timeout time.Duration) *mcp.CallToolResult 
 	if problem := computerStatusProblem(status); problem != "" {
 		return failed(fmt.Sprintf("`computer status --json` printed a status zcp cannot read: %s.", problem))
 	}
+	computers := make([]computerDetails, len(status.Computers))
+	for i := range status.Computers {
+		computers[i] = status.Computers[i].computerDetails
+	}
 	return jsonResult(connectComputerResult{
-		Computers: status.Computers,
+		Computers: computers,
 		Message:   connectComputerMessage(status),
 	})
 }
@@ -247,7 +256,7 @@ func connectComputerMessage(s computerStatus) string {
 		ready := c.Here && c.Stopped == nil && !c.loanOver()
 		runs = runs || ready && (c.level() == computerLevelBefore || c.level() == computerLevelPrograms)
 		files = files || ready && c.level() == computerLevelFiles
-		waits = waits || !c.Here || ready && c.level() != computerLevelFiles && (c.Apps == computerAppsAsking || c.Apps == computerAppsBlocked)
+		waits = waits || !c.Here || ready && c.level() != computerLevelFiles && (c.Apps == computerAppsAsking && !c.SettingUp || c.Apps == computerAppsBlocked)
 	}
 	switch {
 	case runs:
@@ -275,6 +284,11 @@ func computerMessage(c *personsComputer) string {
 			"Go on with work that does not need it meanwhile."
 	}
 	if c.Stopped != nil {
+		if c.loanOver() {
+			return computerName(c) + " is connected, but the person stopped you there and the loan has expired. " +
+				"If you need this computer, tell them why. Ask them to let you go on in Your computers in the side panel " +
+				"and lend it again at that computer. Do not try again until they do both."
+		}
 		return computerName(c) + " is connected, but the person stopped you there: nothing goes in, comes out or runs until they let you go on in Your computers, in the side panel. Do not try again meanwhile."
 	}
 	if c.loanOver() {
@@ -344,6 +358,9 @@ func computerAppsMessage(c *personsComputer) string {
 		}
 		return "The person has not allowed you to see and click apps there. When the work needs it, ask them to turn on \"See and use apps\" in Your computers, in the side panel; the Mac then asks them once more itself. " + noNeed
 	case computerAppsAsking:
+		if c.SettingUp {
+			return "The computer is still preparing to let you see and click apps. The person does not need to do anything yet. " + noNeed
+		}
 		return "The computer is asking the person whether you may see and click apps there. " + noNeed
 	default: // blocked
 		allow := c.Allow

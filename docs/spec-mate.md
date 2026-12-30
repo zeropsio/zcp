@@ -3842,7 +3842,7 @@ guidance**: `zerops_workflow action="connect-computer"` runs `computer status --
                  "here": true | false, "confined": true | false,
                  "level": "before | files | programs", "stopped": <number>,
                  "loan": {"over": <number>},
-                 "apps": "none | off | asking | blocked | on",
+                 "apps": "none | off | asking | blocked | on", "settingUp": true | false,
                  "missing": ["Accessibility", "Screen Recording"],
                  "allow": "<what to ask the person for>"}]
 }
@@ -3859,7 +3859,7 @@ guidance**: `zerops_workflow action="connect-computer"` runs `computer status --
   and accounts as them. `before`, or no `level`, is a computer connected before the person could choose. For a
   value zcp does not know, it points to `computer status` and guesses nothing.
 - `stopped` is there while the person has the Mate stopped on that computer: nothing works until they let it go
-  on. Its number only names that Stop.
+  on. Its number only names that Stop. Resuming does not renew an expired loan.
 - `loan.over` is there once the time the person lent the computer for is over: whatever its `level`, nothing goes in,
   comes out or starts there until they lend it again at that computer. What runs there goes on. Its number is when
   that was, 0 where nobody knows, so only its presence counts. `computer status --json` still exits 0.
@@ -3867,9 +3867,10 @@ guidance**: `zerops_workflow action="connect-computer"` runs `computer status --
   is that a lock on the person's other files, so zcp says it so and leaves `confined` out of its answer
   (with false, always on Windows, the system does not even try). `apps` says whether
   the Mate may see and click apps there: `none` when the system has no such thing, `off` when the
-  person has not allowed it, `asking` while the computer asks them, `blocked` when they allowed it and
+  person has not allowed it, `asking` during setup or a permission prompt, `blocked` when they allowed it and
   the system withholds the permissions in `missing`, and `on` when it works. `apps` other than `on`
   never stops running commands there.
+- With `asking`, `settingUp: true` means the computer is preparing app control. Otherwise the person has a prompt to answer.
 - `allow` comes with `blocked`: what the person does about it, in one sentence that zcp puts after
   "Ask them to". Only the Mate knows what their system calls its program and its lists. A Mate that
   does not send it is older, and its program is listed as `node` under each list in `missing`.

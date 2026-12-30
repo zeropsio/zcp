@@ -214,6 +214,41 @@ func TestConnectComputer_WAComputer_GuidesEachComputerFromMateStatus(t *testing.
 	})
 }
 
+// witness: internal/tools/workflow_connect_computer.go | if c.SettingUp { → if !c.SettingUp {
+// witness: internal/tools/workflow_connect_computer.go | if c.Stopped != nil { → if c.Stopped != nil && !c.loanOver() {
+func TestConnectComputer_WASteps_OnlyNamesStepsStillNeeded(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		fields        string
+		want, notWant []string
+	}{
+		{
+			name:    "app control is still being prepared",
+			fields:  `"settingUp":true`,
+			want:    []string{"still preparing", "computer run"},
+			notWant: []string{"asking the person", connectComputerAgain},
+		},
+		{
+			name:    "the permission prompt is ready",
+			fields:  `"settingUp":false`,
+			want:    []string{"asking the person", connectComputerAgain},
+			notWant: []string{"still preparing"},
+		},
+		{
+			name:    "the person stopped work and the loan expired",
+			fields:  `"stopped":1,"loan":{"over":0}`,
+			want:    []string{"person stopped you", "loan has expired", "let you go on in Your computers", "lend it again at that computer"},
+			notWant: []string{"computer run", "computer copy", "asking the person", connectComputerAgain},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			computer := `{"here":true,"system":"mac","level":"programs","apps":"asking",` + tc.fields + `}`
+			run := computerRun{stdout: computerStatusFixture(computer)}
+			assertComputerAnswer(t, computerAnswer(run, time.Second), "", tc.want, tc.notWant)
+		})
+	}
+}
+
 func assertComputerAnswer(t *testing.T, res *mcp.CallToolResult, code string, want, notWant []string) {
 	t.Helper()
 	raw := getTextContent(t, res)
