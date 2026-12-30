@@ -683,6 +683,50 @@ func verifyPoolMigrateBundle(ctx context.Context, path string, manifest []string
 	return nil
 }
 
+func (b *PoolMigrateBundle) HoldsVolumeTree(ctx context.Context, ssh SSHDeployer, host, root, work, mount, path string) bool {
+	below, ok := strings.CutPrefix(path, mount+"/")
+	key := poolMigratePartTree + path
+	want := b.Fingerprint.Parts[key]
+	if !ok || below == "." || !filepath.IsLocal(below) || filepath.Clean(below) != below || want == "" {
+		return false
+	}
+	body := "mount=" + shellQuote(mount) + "\np=" + shellQuote(path) + "\ntree=\"$R\"/" + shellQuote(below) + "\n" + `
+trap 'rm -rf "$Z"' EXIT
+cd "$tree" && [ "$(pwd -P)" = "$tree" ] && [ ! -L .git ] || exit 4
+[ -f .git ] && link=$(cat .git) || exit 4
+prefix="gitdir: $mount/.git/worktrees/"
+id=${link#"$prefix"}
+[ "$id" != "$link" ] || exit 4
+case "$id" in ''|.|..|*/*) exit 4;; esac
+GIT_DIR="$R/.git/worktrees/$id"
+GIT_WORK_TREE=$tree
+export GIT_DIR GIT_WORK_TREE
+[ ! -L "$GIT_DIR" ] || exit 4
+[ "$(cat "$GIT_DIR/gitdir")" = "$p/.git" ] && [ "$(cat "$GIT_DIR/commondir")" = ../.. ] || exit 4
+index=$(git ls-files -sv) || exit 4
+if printf '%s\n' "$index" | grep -Eq '^([a-zS] |. 160000 )'; then exit 4; fi
+extra=$(git ls-files -o --exclude-standard) || exit 4
+if printf '%s\n' "$extra" | grep -Eq '/"?$|` + poolMigrateEnvFilePattern + `'; then exit 4; fi
+set +f
+for common in "$GIT_DIR"; do
+` + checkoutOnlyHere + `
+done
+echo 'zcp-fingerprint 1'
+printf 'T %s\n' "$p"
+zfptree '' 0 "$p" || exit 4
+echo 'zcp-fingerprint-end'`
+	out, err := ssh.ExecSSH(ctx, host, poolMigrateScript(root, work, body))
+	if err != nil {
+		return false
+	}
+	before, lines, ok := strings.Cut(string(out), "zcp-fingerprint 1\n")
+	if !ok || !strings.HasSuffix(lines, "zcp-fingerprint-end\n") {
+		return false
+	}
+	lost := parseUnsavedWork(before)
+	return len(lost.files) == 0 && len(lost.ignored) == 0 && poolMigrateFingerprintOf(strings.Split(lines, "\n")).Parts[key] == want
+}
+
 // ReadPoolMigrateFingerprint reads the fingerprint of the repository rooted at
 // root on the dev service in one SSH round trip, writing nothing into it but
 // unreferenced objects, and removes the scratch directory work after.

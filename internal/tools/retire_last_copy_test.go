@@ -2,6 +2,7 @@ package tools
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -507,9 +508,56 @@ func TestPoolRetire_PRLastLook_ALateEnvFileHoldsTheDelete(t *testing.T) {
 	})
 }
 
+// witness: internal/ops/pool_migrate_bundle.go | .Parts[key] == want → .Parts[key] != ""
+func TestPoolRetire_PRVolumeTree_OnlyTheBundledTreeCanGoWithoutForce(t *testing.T) {
+	t.Parallel()
+	const path = variantBMount + "/topic one"
+	const tree = "T " + path + "\nH " + poolMigrateHead + "\nS status\nI index\nW clean\nU files\n"
+	census := poolMigrateCensusFor("main", "origin", "main", "worktree "+path+"\nHEAD "+poolMigrateHead+"\ndetached", "T "+path, "TM")
+	saved := "zcp-fingerprint 1\nF " + strings.ReplaceAll(strings.TrimSuffix(tree, "\n"), "\n", "\nF ") + "\nzcp-fingerprint-end\n"
+	fp, err := ops.ReadPoolMigrateFingerprint(t.Context(), &stubSSH{output: []byte(saved)}, "dev", variantBMount, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "saved.bundle")
+	data := []byte("saved")
+	if err := os.WriteFile(file, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b := &ops.PoolMigrateBundle{Path: file, Bytes: int64(len(data)), SHA256: fmt.Sprintf("%x", sha256.Sum256(data)), Fingerprint: fp,
+		Trees: []ops.PoolMigrateBundleTree{{Path: variantBMount}, {Path: path}}}
+	for _, tc := range []struct {
+		name, now, outside string
+		held               bool
+	}{
+		{name: "same files", now: tree},
+		{name: "late untracked edit", now: strings.Replace(tree, "U files", "U changed", 1), held: true},
+		{name: "ignored database", now: tree, outside: "!! private.db\n", held: true},
+		{name: "unreadable", held: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ssh := &leaseStubSSH{fn: func(cmd string) ([]byte, error) {
+				if strings.Contains(cmd, "zcp-census 1") {
+					return []byte(census), nil
+				}
+				if tc.now == "" {
+					return nil, errors.New("tree unavailable")
+				}
+				return []byte(tc.outside + "zcp-fingerprint 1\n" + tc.now + "zcp-fingerprint-end\n"), nil
+			}}
+			r := poolRetireRun{rec: &poolRetireRecord{Bundle: b, CodeVolume: &poolRetireVolume{MountPath: variantBMount + "/"}}}
+			r.d.ssh = ssh
+			lost, err := r.lossHeld(t.Context(), "vol", ops.CodeVolumeDataRoot)
+			if err != nil || (len(lost) > 0) != tc.held {
+				t.Fatalf("losses %q, error %v, want held %v", lost, err, tc.held)
+			}
+		})
+	}
+}
+
 // PR-UNREADTREE: a linked worktree the first bundle read on the dev service
 // and the volume's own container cannot: git registers it under the dev's mount.
-// witness: internal/tools/workflow_pool_migrate_retire.go | 	lost = append(lost, r.rec.unreadTrees(census, root)...) → 	_ = r.rec.unreadTrees(census, root)
+// witness: internal/tools/workflow_pool_migrate_retire.go | 	lost = append(lost, r.unreadTrees(ctx, census, host, root)...) → 	_ = r.unreadTrees(ctx, census, host, root)
 // witness: internal/tools/workflow_pool_migrate_retire.go | return t.Path == path && t.Missing → return t.Path == path
 // witness: internal/tools/workflow_pool_migrate_retire.go | if readOnDev && poolRetireBundleWhole(b) { → if readOnDev {
 func TestPoolRetire_PRUnreadTree_AWorktreeTheVolumeCannotReadHoldsIt(t *testing.T) {

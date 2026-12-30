@@ -1283,7 +1283,8 @@ func poolRetireInNoBundle(t ops.PoolMigrateTree) []string {
 // reach since it registers them under the dev services' mount: edits made in
 // one after a bundle taken there, or all its files after one taken at root, are
 // in no bundle. One that bundle already read as gone has nothing to lose.
-func (rec *poolRetireRecord) unreadTrees(c *ops.PoolMigrateCensus, root string) []string {
+func (r *poolRetireRun) unreadTrees(ctx context.Context, c *ops.PoolMigrateCensus, host, root string) []string {
+	rec := r.rec
 	mount := strings.TrimSuffix(rec.root(), "/")
 	if root == mount {
 		return nil
@@ -1291,7 +1292,9 @@ func (rec *poolRetireRecord) unreadTrees(c *ops.PoolMigrateCensus, root string) 
 	b := rec.Bundle
 	readOnDev := b != nil && len(b.Trees) > 0 && b.Trees[0].Path != root
 	missing := "its files are in no bundle"
+	whole := false
 	if readOnDev && poolRetireBundleWhole(b) {
+		whole = true
 		missing = "edits made in it after the first bundle are in no bundle"
 	}
 	goneBefore := func(path string) bool {
@@ -1301,6 +1304,9 @@ func (rec *poolRetireRecord) unreadTrees(c *ops.PoolMigrateCensus, root string) 
 	for _, t := range c.Trees {
 		below, inside := strings.CutPrefix(t.Path, mount+"/")
 		if !t.Missing || !inside || goneBefore(t.Path) {
+			continue
+		}
+		if whole && b.HoldsVolumeTree(ctx, r.d.ssh, host, root, r.workDir(), mount, t.Path) {
 			continue
 		}
 		out = append(out, fmt.Sprintf("the linked worktree %s (its files are at %s/%s): git there cannot read it since the dev services went, so %s; copy what you keep from there", t.Path, root, below, missing))
@@ -1378,7 +1384,7 @@ func (r *poolRetireRun) lossHeld(ctx context.Context, host, root string) ([]stri
 	for _, t := range census.Trees {
 		lost = append(lost, poolRetireInNoBundle(t)...)
 	}
-	lost = append(lost, r.rec.unreadTrees(census, root)...)
+	lost = append(lost, r.unreadTrees(ctx, census, host, root)...)
 	return r.agreed(lost, nil)
 }
 
