@@ -182,6 +182,34 @@ func (lab *pushByName) release() (string, bool) {
 	return extractText(res), !res.IsError
 }
 
+// witness: internal/ops/deploy_git_push.go | [ "$urls" = %s ] → [ "$urls" != %s ]
+func TestGitPush_LOReset_FirstPushAfterResetReachesOnlyTheRecordedRepository(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		multiple bool
+	}{
+		{"mirror alone", false},
+		{"recorded and mirror", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lab := newPushByName(t, true, "mirror")
+			if tc.multiple {
+				runGitFixtureCmd(t, lab.dir, "remote", "set-url", "--push", "origin", lab.recorded)
+			}
+			runGitFixtureCmd(t, lab.dir, "remote", "set-url", "--push", "--add", "origin", lab.mirror)
+			before := lab.git(lab.dir, "remote", "get-url", "--push", "--all", "origin")
+			runGitFixtureCmd(t, lab.dir, "commit", "-q", "--allow-empty", "-m", "work")
+			said, ok := lab.push("", "main")
+			if got := lab.holding("refs/heads/main"); !ok || got != "recorded" {
+				t.Errorf("first push reached %s, want only recorded: %s", got, said)
+			}
+			if lab.git(lab.dir, "remote", "get-url", "origin") != lab.recorded || lab.git(lab.dir, "remote", "get-url", "--push", "--all", "origin") != before {
+				t.Error("expected origin to fetch from the recorded repository and keep the separate push address")
+			}
+		})
+	}
+}
+
 // TestGitPush_LOASIDE_APushGoesByTheNameOfItsRepository is the table of which
 // repository a push and the release after it reach: what the dev records, what
 // its origin is, and what the push names.

@@ -37,8 +37,7 @@ const defaultBranch = "main"
 // disk — the trap-cleaned ~/.netrc this replaced failed open on SIGKILL.
 // remoteURL and branch are shell-quoted.
 //
-// It sets origin to remoteURL and makes it the branch's upstream. A push to a
-// repository other than the dev's own is BuildGitPushAsideCommand.
+// If origin has a separate push address, setting its fetch address leaves that push address in place.
 func BuildGitPushCommand(workingDir, remoteURL, branch string) string {
 	if branch == "" {
 		branch = defaultBranch
@@ -61,10 +60,12 @@ func BuildGitPushCommand(workingDir, remoteURL, branch string) string {
 	// Push via the session-env credential helper. GIT_TERMINAL_PROMPT=0:
 	// an empty/missing $GIT_TOKEN must fail fast as a credential error,
 	// never hang the MCP session on a username/password prompt.
-	parts = append(parts, fmt.Sprintf(
-		"GIT_TERMINAL_PROMPT=0 git %s push -u origin %s",
-		gitCredentialHelperArgs(), shellQuote(branch),
-	))
+	push := fmt.Sprintf("GIT_TERMINAL_PROMPT=0 git %s push -u origin %s", gitCredentialHelperArgs(), shellQuote(branch))
+	if remoteURL != "" {
+		push = fmt.Sprintf(`if urls=$(git remote get-url --push --all origin) && [ "$urls" = %s ]; then %s; else %s; fi`,
+			shellQuote(remoteURL), push, gitPushByAddress(remoteURL, branch))
+	}
+	parts = append(parts, push)
 
 	return strings.Join(parts, " && ")
 }
@@ -76,8 +77,12 @@ func BuildGitPushAsideCommand(workingDir, remoteURL, branch string) string {
 	if branch == "" {
 		branch = defaultBranch
 	}
-	return fmt.Sprintf("cd %s && GIT_TERMINAL_PROMPT=0 git %s push %s %s",
-		shellQuote(workingDir), gitCredentialHelperArgs(), shellQuote(remoteURL), shellQuote(branch))
+	return "cd " + shellQuote(workingDir) + " && " + gitPushByAddress(remoteURL, branch)
+}
+
+func gitPushByAddress(remoteURL, branch string) string {
+	return fmt.Sprintf("GIT_TERMINAL_PROMPT=0 git %s push %s %s",
+		gitCredentialHelperArgs(), shellQuote(remoteURL), shellQuote(branch))
 }
 
 // gitHostnameRe matches a valid hostname (letters, digits, dots, hyphens).

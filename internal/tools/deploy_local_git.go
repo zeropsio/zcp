@@ -294,6 +294,7 @@ func (p localPush) answer(ctx context.Context, client platform.Client, projectID
 		for _, target := range hosts {
 			result.Ends = append(result.Ends, deployend.Unseen(target, nil, "", p.at))
 		}
+		warnings = append(warnings, p.builds.warnings...)
 		if len(p.builds.beside) > 0 {
 			warnings = append(warnings, pushedBesideTrigger(hostname, result.Branch, p.builds.beside))
 		}

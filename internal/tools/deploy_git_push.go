@@ -286,12 +286,15 @@ func checkoutPushRemoteFor(ctx context.Context, ssh ops.SSHDeployer, host, dir, 
 // pushBuilds is what a CI integration builds from one push, by service: each
 // stage of a pair is judged by its own trigger.
 type pushBuilds struct {
-	on     []string       // the services it builds
-	beside []besideTarget // the services whose integration builds another branch
+	on       []string // the services it builds
+	beside   []besideTarget
+	warnings []string
 }
 
-// besideTarget is a service whose integration builds pushes to trigger alone.
-type besideTarget struct{ host, trigger string }
+type besideTarget struct {
+	host, trigger string
+	tags          bool
+}
 
 // pushBuildsOf says what a push of branch from target builds: nothing without
 // a recorded CI integration. What is not known, an older record or a branch
@@ -302,12 +305,24 @@ func pushBuildsOf(ctx context.Context, client platform.Client, projectID, stateD
 	if meta == nil || meta.BuildIntegration == "" || meta.BuildIntegration == topology.BuildIntegrationNone {
 		return builds
 	}
-	to := pushDestination(branch)
+	destination := pushDestination(branch)
+	to := strings.TrimPrefix(destination, "refs/heads/")
 	for _, host := range deployBuildHosts(target, anticipatedBuilds(meta)) {
 		trigger := meta.TrackedRef
 		if meta.BuildIntegration == topology.BuildIntegrationWebhook {
-			// The branch was chosen in the Zerops dashboard, so Zerops says which.
-			trigger = webhookBranch(ctx, client, projectID, host)
+			status := webhookTrigger(ctx, client, projectID, host)
+			if status.EventType == platform.IntegrationEventTag {
+				if strings.HasPrefix(destination, "refs/tags/") {
+					builds.on = append(builds.on, host)
+					continue
+				}
+				builds.beside = append(builds.beside, besideTarget{host: host, trigger: status.TagRegex, tags: true})
+				continue
+			}
+			trigger = status.BranchName
+			if trigger == "" {
+				builds.warnings = append(builds.warnings, fmt.Sprintf("Could not read the webhook trigger for %s. This push is tracked as a possible deploy. Check whether a build started there.", host))
+			}
 		}
 		if to == "" || to == symbolicHeadRef || trigger == "" || trigger == to {
 			builds.on = append(builds.on, host)
@@ -318,21 +333,19 @@ func pushBuildsOf(ctx context.Context, client platform.Client, projectID, stateD
 	return builds
 }
 
-// webhookBranch is the branch whose pushes Zerops builds on host, "" when none
-// can be read.
-func webhookBranch(ctx context.Context, client platform.Client, projectID, host string) string {
+func webhookTrigger(ctx context.Context, client platform.Client, projectID, host string) platform.IntegrationStatus {
 	if client == nil || projectID == "" {
-		return ""
+		return platform.IntegrationStatus{}
 	}
 	service, err := ops.LookupService(ctx, client, projectID, host)
 	if err != nil {
-		return ""
+		return platform.IntegrationStatus{}
 	}
 	status, err := client.GetServiceStackIntegrationStatus(ctx, service.ID)
 	if err != nil {
-		return ""
+		return platform.IntegrationStatus{}
 	}
-	return status.BranchName
+	return status
 }
 
 // pushSource and pushDestination are the two sides of the refspec branch.
@@ -346,7 +359,7 @@ func pushDestination(branch string) string {
 	if !named {
 		to = from
 	}
-	return strings.TrimPrefix(to, "refs/heads/")
+	return to
 }
 
 // pushedCommitArgs asks git for the commit a push of branch sends; nil when
@@ -861,6 +874,7 @@ func handleGitPush(
 	var kept *keptCall
 	if trackable {
 		steps.Targets = builds.on
+		steps.Warnings = append(steps.Warnings, builds.warnings...)
 		if len(builds.beside) > 0 {
 			steps.Warnings = append(steps.Warnings, pushedBesideTrigger(hostname, branch, builds.beside))
 		}
@@ -959,11 +973,17 @@ func pushedElsewhere(hostname, recorded string) string {
 	return fmt.Sprintf("This was a one-off: %s keeps its repository %s, and nothing here builds from this push. Deliver the work with zerops_deploy targetService=%q strategy=\"git-push\" without remoteUrl.", hostname, recorded, hostname)
 }
 
-// pushedBesideTrigger says what a push of another branch than the one the
-// integration of each of beside builds leaves to do.
 func pushedBesideTrigger(source, branch string, beside []besideTarget) string {
 	said := make([]string, 0, len(beside))
 	for _, one := range beside {
+		if one.tags {
+			tags := "tags"
+			if one.trigger != "" {
+				tags += " matching " + one.trigger
+			}
+			said = append(said, fmt.Sprintf("The webhook for %s builds only %s. This push of %q starts no build there and is not recorded as its deploy.", one.host, tags, branch))
+			continue
+		}
 		said = append(said, fmt.Sprintf("The build integration of %s is set to build pushes to %q, so this push of %q starts no build there and is not recorded as its deploy. To deploy it there, bring it into %q and push that branch: zerops_deploy targetService=%q strategy=\"git-push\" branch=%q.", one.host, one.trigger, branch, one.trigger, source, one.trigger))
 	}
 	return strings.Join(said, " ")

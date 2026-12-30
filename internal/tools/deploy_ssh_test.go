@@ -1420,7 +1420,7 @@ func (s *stubSSHWithCommands) ExecSSH(_ context.Context, _ string, command strin
 		}
 		return out, s.committedErr
 	}
-	if strings.Contains(command, "git remote get-url") {
+	if strings.Contains(command, "git remote get-url") && !strings.Contains(command, " push -u origin ") {
 		return s.originOutput, nil
 	}
 	// GIT_TOKEN pre-flight (test -n ... && echo 1 || echo 0).

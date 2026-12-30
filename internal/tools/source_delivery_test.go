@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/zeropsio/zcp/internal/auth"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -313,7 +315,7 @@ func TestBuildIntegration_GDTarget_IsWhatEveryLaterStepReads(t *testing.T) {
 }
 
 // witness: internal/tools/deploy_git_push.go | trigger == "" || trigger == to { → trigger == "" || trigger != "" {
-// witness: internal/tools/deploy_git_push.go | trigger = webhookBranch(ctx, client, projectID, host) → trigger = meta.TrackedRef
+// witness: internal/tools/deploy_git_push.go | trigger = status.BranchName → trigger = meta.TrackedRef
 // witness: internal/tools/deploy_git_push.go | commit = pushedCommit(ctx, sshDeployer, hostname, workingDir, branch) → _ = pushedCommit(ctx, sshDeployer, hostname, workingDir, branch)
 // witness: internal/tools/deploy_local_git.go | commit = wholeCommit(out) → _ = wholeCommit(out)
 // witness: internal/tools/deploy_local_git.go | case len(p.builds.on) == 0 && len(p.builds.beside) > 0 && result → case false && result
@@ -380,6 +382,9 @@ func TestGitPush_GDBranch_AwaitsABuildOnlyOfTheBranchThatStartsOne(t *testing.T)
 				if err != nil {
 					t.Fatal(err)
 				}
+				if strings.Contains(said, "possible deploy") != (tc.integration == topology.BuildIntegrationWebhook && tc.webhook == "") {
+					t.Errorf("unexpected webhook warning for %q: %s", tc.webhook, said)
+				}
 				attempts := ws.Deploys["app"]
 				if tc.beside != "" {
 					if len(attempts) != 0 || !strings.Contains(said, "starts no build") || !strings.Contains(said, tc.beside) {
@@ -398,6 +403,40 @@ func TestGitPush_GDBranch_AwaitsABuildOnlyOfTheBranchThatStartsOne(t *testing.T)
 				}
 			})
 		}
+	}
+}
+
+// witness: internal/tools/deploy_git_push.go | status.EventType == platform.IntegrationEventTag → status.EventType == platform.IntegrationEventBranch
+// witness: internal/tools/deploy_local_git.go | warnings = append(warnings, p.builds.warnings...) → _ = p.builds.warnings
+func TestGitPush_GDWebhook_BranchPushSkipsTagsAndNamesUncertainBuilds(t *testing.T) {
+	tag := threeStageServices().WithIntegrationStatus("svc-web", platform.IntegrationStatus{EventType: platform.IntegrationEventTag, TagRegex: "^prod-.*$"})
+	const unread = "Could not read the webhook trigger for webstage"
+	for _, tc := range []struct {
+		name, branch string
+		client       *platform.Mock
+		want         string
+		tracked      bool
+	}{
+		{"branch", "main", tag, "webstage builds only tags matching ^prod-.*$", false},
+		{"tag", "HEAD:refs/tags/prod-1", tag, "Watch the build", true},
+		{"lookup unavailable", "main", platform.NewMock(), unread, true},
+		{"status unavailable", "main", threeStageServices().WithError("GetServiceStackIntegrationStatus", errors.New("unavailable")), unread, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stateDir := writeDeliveredMeta(t, &workflow.ServiceMeta{
+				Hostname: "appdev", Mode: topology.PlanModeStandard, BuildIntegration: topology.BuildIntegrationWebhook,
+				Stages: []topology.StageRef{{Hostname: "webstage", SetupName: "web"}},
+			})
+			push := localPush{
+				input:  DeployLocalInput{TargetService: "appdev"},
+				builds: pushBuildsOf(t.Context(), tc.client, "proj-1", stateDir, "appdev", tc.branch),
+				result: &ops.GitPushResult{Status: "PUSHED", Branch: tc.branch},
+			}
+			said := getTextContent(t, push.answer(t.Context(), tc.client, "proj-1", stateDir, nil))
+			if (len(push.result.Ends) == 1) != tc.tracked || !strings.Contains(said, tc.want) {
+				t.Errorf("want tracked=%t and %q, got %s", tc.tracked, tc.want, said)
+			}
+		})
 	}
 }
 
@@ -472,7 +511,7 @@ func TestRelease_GDTagCommit_ManualTagsNameTheVerifiedCommit(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/deploy_git_push.go | trigger = webhookBranch(ctx, client, projectID, host) → trigger = webhookBranch(ctx, client, projectID, deployBuildHosts(target, anticipatedBuilds(meta))[0])
+// witness: internal/tools/deploy_git_push.go | status := webhookTrigger(ctx, client, projectID, host) → status := webhookTrigger(ctx, client, projectID, deployBuildHosts(target, anticipatedBuilds(meta))[0])
 // witness: internal/tools/deploy_git_push.go | steps.Targets = builds.on → steps.Targets = builds.on[:0]
 // witness: internal/tools/deploy_git_push.go | recordGitPush(stateDir, builds.on, → recordGitPush(stateDir, deployBuildHosts(input.TargetService, nil),
 // witness: internal/tools/deploy_local_git.go | recordGitPush(stateDir, p.builds.on, → recordGitPush(stateDir, hosts[:0],
