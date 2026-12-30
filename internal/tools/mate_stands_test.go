@@ -69,6 +69,7 @@ func TestMateStands_MMStanding_ListAndSendAgree(t *testing.T) {
 }
 
 // witness: internal/hq/messages.go | if len(c.Containers) == 1 { → if len(c.Containers) > 0 {
+// witness: internal/tools/mate_messages.go | standing := mateStands(mateStandingInput{ → sent.ComputerServiceID = ""; standing := mateStands(mateStandingInput{
 func TestMateStands_MMUnknown_OnlyACompleteEmptyListingProvesAbsence(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ computer, state string }{
@@ -77,10 +78,14 @@ func TestMateStands_MMUnknown_OnlyACompleteEmptyListingProvesAbsence(t *testing.
 		{`{"project":"ACTIVE","containers":[]}`, "has no computer"},
 		{`{"project":"ACTIVE","containers":[{"id":"a","status":"STOPPED"},{"id":"b","status":"ACTIVE"}]}`, "not answering"},
 		{`{"project":"ACTIVE","containers":[{"id":"b","status":"STOPPED"}]}`, "stopped"},
-		{`{"project":"ACTIVE","containers":[{"id":"a","status":"STOPPED"},{"id":"s","status":"ACTIVE"}]}`, "not answering, though its computer runs"},
+		{`{"project":"ACTIVE","containers":[{"id":"a","status":"ACTIVE"},{"id":"s","status":"STOPPED"}]}`, "stopped"},
 	} {
 		line, note := receiverWords(t, `{"act":null,"link":"down","delivery":"on-wake","receives":true,"computerServiceId":"s","computer":`+tc.computer+`}`)
-		if !strings.Contains(line, ": "+tc.state+";") || !strings.Contains(note, strings.Split(tc.state, ",")[0]) {
+		advice := tc.state
+		if tc.state == "stopped" {
+			advice = "A person must start it on its page in Mate."
+		}
+		if !strings.Contains(line, ": "+tc.state+";") || !strings.Contains(note, advice) {
 			t.Errorf("%s gave %q and %q", tc.computer, line, note)
 		}
 	}

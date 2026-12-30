@@ -517,6 +517,15 @@ func sentWords(sent hq.SentMessage) string {
 	if standing.condition != "" {
 		to += " " + standing.condition
 	}
+	if sent.Act == "being_deleted" {
+		switch {
+		case sent.Delivery == hq.DeliveryOnSignIn:
+			to += " Its owner is not signed in there. HQ holds the message."
+		case sent.Limit != nil:
+			to += " It is " + limitWords(sent.Limit) + "."
+		}
+		return to + " Delivery is uncertain." + later
+	}
 	if sent.Delivery == hq.DeliveryOnSignIn {
 		return to + " Its owner is not signed in there. Where its project holds a token for Claude Code it can answer now, else it gets the message once its owner signs in. Its answer comes back here then." + later
 	}

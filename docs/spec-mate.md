@@ -5781,10 +5781,11 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
   that project another way; when the person asks for it again, it asks again, a new card. Otherwise it sends
   and answers one JSON document, as the proposal tools do, in the one text block:
   `{ "message": { "id", "chainId", "hop", "to": { "projectId", "projectName", "mateName" },
-  "delivery" }, "note" }`. The Mate's client reads `message` to draw the ask and, until an answer
-  whose `inReplyTo` is its `id` arrives, the wait for it. `note` tells the agent where the message
-  went and when the answer comes back: as a new message after its turn, never by waiting or
-  polling. A refusal is an error result in words that say what to do.
+  "delivery" }, "note" }`. A detailed send includes both names even when either is empty.
+  The Mate's client reads `message` to draw the ask and, until an answer
+  whose `inReplyTo` is its `id` arrives, the wait for it. `note` gives the delivery condition alongside the receiver's state.
+  A restart alone cannot satisfy `on-update`. During deletion, delivery remains uncertain.
+  Answers arrive as new messages after the agent's turn, without waiting or polling. A refusal is an error result in words that say what to do.
 
   Each ask has an `id`, a UUID the tool makes. If HQ does not answer, the tool sends the same ask
   once more after 2 s under that `id`. If the outcome is still unknown, it answers

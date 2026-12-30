@@ -26,7 +26,10 @@ func mateStands(in mateStandingInput) mateStanding {
 		live = in.awake
 	}
 	const held = "HQ holds the message until it can receive it."
-	const returning = "HQ holds the message until it returns."
+	returning := "HQ holds the message until it returns."
+	if in.delivery == hq.DeliveryOnUpdate {
+		returning = "HQ holds the message until it updates."
+	}
 	const start = "A person must start it on its page in Mate. Tell the person."
 	switch in.Act {
 	case "being_deleted":

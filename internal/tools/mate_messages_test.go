@@ -355,6 +355,7 @@ func TestMessageServing_MMServing_TheServingFileAtTheSendNamesTheChain(t *testin
 // witness: internal/tools/mate_messages.go | case refusal != "" && repeats: → case false:
 // witness: internal/tools/mate_messages.go | if sent.Delivery == "" { → if false {
 // witness: internal/tools/mate_messages.go | case "conflict/request_reused": → case "conflict/none":
+// witness: internal/hq/messages.go | if s.Delivery != "" { → if s.To.ProjectName != "" {
 func TestMessageMate_MMUnsure_ALostAnswerIsRepeatedUnderTheMessagesOwnID(t *testing.T) {
 	t.Parallel()
 	const kept = "0b0e7a52-3f0e-4c55-9d5e-2f4b7a1c9d10"
@@ -369,20 +370,20 @@ func TestMessageMate_MMUnsure_ALostAnswerIsRepeatedUnderTheMessagesOwnID(t *test
 	}
 	lost, unreached := try{status: http.StatusBadGateway}, try{err: syscall.ECONNREFUSED}
 	for _, tc := range []struct {
-		name, id, to string
-		peersDown    bool
-		tries        []try
-		sends        int
+		name, id, to        string
+		peersDown, detailed bool
+		tries               []try
+		sends               int
 		// asks is whether the answer names the sent id for a repeat.
 		asks bool
 		says string
 	}{
-		{name: "answered at once", to: "Rhea", tries: []try{receipt("now", "Rhea")}, sends: 1, says: "Sent to Rhea."},
-		{name: "answered at the repeat", to: "Rhea", tries: []try{lost, receipt("now", "Rhea")}, sends: 2, says: "Sent to Rhea."},
+		{name: "answered at once", to: "Rhea", tries: []try{receipt("now", "Rhea")}, sends: 1, detailed: true, says: "Sent to Rhea."},
+		{name: "answered at the repeat", to: "Rhea", tries: []try{lost, receipt("now", "Rhea")}, sends: 2, detailed: true, says: "Sent to Rhea."},
 		{name: "lost twice", to: "Rhea", tries: []try{lost, {err: syscall.ECONNRESET}}, sends: 2, asks: true},
 		{name: "a repeat that never connected proves nothing of the first", to: "Rhea", tries: []try{lost, unreached}, sends: 2, asks: true},
 		{name: "never reached", to: "Rhea", tries: []try{unreached, unreached}, sends: 2, says: "the message was not sent. Try once more"},
-		{name: "sent again under its id", id: kept, to: "Rhea", tries: []try{receipt("now", "Rhea")}, sends: 1, says: "Sent to Rhea."},
+		{name: "sent again under its id", id: kept, to: "Rhea", tries: []try{receipt("now", "Rhea")}, sends: 1, detailed: true, says: "Sent to Rhea."},
 		{name: "sent again, HQ still away", id: kept, to: "Rhea", tries: []try{unreached, unreached}, sends: 2, asks: true},
 		{name: "sent again, the Mates unread", id: kept, to: "Rhea", peersDown: true, asks: true},
 		{name: "sent again to a Mate no longer listed", id: kept, to: "p-gone", tries: []try{receipt("", "")}, sends: 1, says: "HQ holds the message, sent before."},
@@ -428,6 +429,9 @@ func TestMessageMate_MMUnsure_ALostAnswerIsRepeatedUnderTheMessagesOwnID(t *test
 				}
 				if !strings.Contains(said, tc.says) {
 					t.Errorf("answer %s, want it to say %q", said, tc.says)
+				}
+				if tc.detailed && !strings.Contains(said, `"projectName":""`) {
+					t.Errorf("detailed send lost its empty project name: %s", said)
 				}
 				var answer mateMessageUnconfirmed
 				named := json.Unmarshal([]byte(said), &answer) == nil && answer.Message.ID == id && strings.Contains(answer.Note, "Send it again with id "+id)
@@ -490,5 +494,15 @@ func TestMateMessages_MMDelivery_LiveAdviceSurvivesEarlierStop(t *testing.T) {
 		if !strings.Contains(line, ": restarting;") || !strings.Contains(note, "It is restarting.") || !strings.Contains(note, tc.want) || strings.Contains(note, "HQ holds") {
 			t.Errorf("%q, %q", line, note)
 		}
+	}
+	for _, details := range []string{`"delivery":"on-sign-in"`, `"delivery":"now","limit":{}`, `"delivery":"now"`} {
+		_, note := receiverWords(t, `{"act":"being_deleted","link":"up",`+details+`}`)
+		if !strings.Contains(note, "It is being deleted.") || !strings.Contains(note, "Delivery is uncertain.") || strings.Contains(note, "Its answer comes back") {
+			t.Errorf("%s during deletion gave %q", details, note)
+		}
+	}
+	line, note = receiverWords(t, `{"act":"restarting","link":"down","delivery":"on-update"}`)
+	if !strings.Contains(line, ": restarting;") || !strings.Contains(note, "It is restarting. HQ holds the message until it updates.") {
+		t.Errorf("restart below the version floor gave %q and %q", line, note)
 	}
 }

@@ -2,6 +2,7 @@ package hq
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -114,8 +115,8 @@ type MessageServing struct {
 // MessageTo names the Mate a message went to.
 type MessageTo struct {
 	ProjectID   string `json:"projectId"`
-	ProjectName string `json:"projectName,omitempty"`
-	MateName    string `json:"mateName,omitempty"`
+	ProjectName string `json:"projectName"`
+	MateName    string `json:"mateName"`
 }
 
 // Deliveries a sent message can expect, as HQ names them.
@@ -136,6 +137,23 @@ type SentMessage struct {
 	To       MessageTo `json:"to"`
 	Delivery string    `json:"delivery,omitempty"`
 	MateReceiver
+}
+
+// The client requires both names on detailed sends. A restricted receipt carries only the project ID of the receiver.
+func (s SentMessage) MarshalJSON() ([]byte, error) {
+	if s.Delivery != "" {
+		type detailed SentMessage
+		return json.Marshal(detailed(s))
+	}
+	type target struct {
+		ProjectID string `json:"projectId"`
+	}
+	return json.Marshal(struct {
+		ID      string `json:"id"`
+		ChainID string `json:"chainId"`
+		Hop     int    `json:"hop"`
+		To      target `json:"to"`
+	}{s.ID, s.ChainID, s.Hop, target{s.To.ProjectID}})
 }
 
 // Why HQ lists a Mate as unreached.
