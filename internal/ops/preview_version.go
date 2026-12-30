@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/topology"
 )
 
 type PreviewAction uint8
@@ -144,7 +146,8 @@ func previewVersion(ctx context.Context, client platform.Client, project string,
 				continue
 			}
 			if named.Name != name {
-				if v.Status.Is(platform.AppVersionStatusUploading) {
+				// Zerops deletes an earlier check's upload when this one creates its version.
+				if v.Status.Is(platform.AppVersionStatusUploading) && !strings.HasPrefix(named.Name, topology.AppVersionPrefix) {
 					foreign = true
 				}
 				continue

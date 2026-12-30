@@ -41,6 +41,7 @@ func previewBuildProcess(id, status, code string) platform.Process {
 // witness: internal/ops/preview_version.go | if platform.AppVersionRefusal(err) == platform.VersionBeingBuilt { → if platform.AppVersionRefusal(err) == platform.VersionMissing {
 // witness: internal/ops/preview_version.go | if kept != "" && !v.Status.Is(platform.AppVersionStatusUploading) { → if kept != "" {
 // witness: internal/ops/preview_version.go | if kept == "" && out.cut != "" { → if kept != "" && out.cut != "" {
+// witness: internal/ops/preview_version.go | if v.Status.Is(platform.AppVersionStatusUploading) && !strings.HasPrefix(named.Name, topology.AppVersionPrefix) { → if v.Status.Is(platform.AppVersionStatusUploading) || !strings.HasPrefix(named.Name, topology.AppVersionPrefix) {
 func TestPreviewVersion_SLUpload_OnlyAClosedUploadAllowsCreation(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -54,6 +55,8 @@ func TestPreviewVersion_SLUpload_OnlyAClosedUploadAllowsCreation(t *testing.T) {
 		{"owned", PreviewCreate, 1, 1, false},
 		{"replacement", PreviewReplace, 1, 1, false},
 		{"foreign replacement", PreviewWait, 0, 0, false},
+		{"earlier check", PreviewCreate, 0, 1, false},
+		{"earlier check replacement", PreviewReplace, 0, 1, false},
 		{"replacement race", PreviewFollow, 1, 0, false},
 		{"legacy replacement", PreviewCreate, 1, 1, false},
 		{"legacy building", PreviewWait, 0, 0, false},
@@ -68,6 +71,9 @@ func TestPreviewVersion_SLUpload_OnlyAClosedUploadAllowsCreation(t *testing.T) {
 			mock := platform.NewMock().WithService(&platform.ServiceStack{ID: "preview", ProjectID: "project"}).WithServiceAppVersions("preview", []platform.AppVersionEvent{v})
 			v.Name = AppVersionName("candidate")
 			if tc.name == "foreign" || tc.name == "foreign replacement" {
+				v.Name = "someone else's"
+			}
+			if strings.HasPrefix(tc.name, "earlier check") {
 				v.Name = AppVersionName("other")
 			}
 			if tc.name != "search behind" {
@@ -75,7 +81,7 @@ func TestPreviewVersion_SLUpload_OnlyAClosedUploadAllowsCreation(t *testing.T) {
 			}
 			kept := ""
 			switch tc.name {
-			case "replacement", "foreign replacement", "replacement race", "legacy replacement", "legacy building":
+			case "replacement", "foreign replacement", "earlier check replacement", "replacement race", "legacy replacement", "legacy building":
 				failed := platform.AppVersionEvent{ID: "failed", Status: platform.BuildStatusBuildFailed.Status(), Sequence: 1}
 				v.Sequence = 2
 				if tc.name == "legacy building" {

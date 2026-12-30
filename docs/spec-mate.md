@@ -2861,7 +2861,8 @@ Only direct service history and processes can establish absence. Search supplies
 Without an ID, zcp adopts a matching live or active candidate through progress.
 Before creation or replacement, zcp closes a matching waiting upload that HQ has not kept.
 If the build wins the deletion race, zcp names the winner with any predecessor and follows the ID that HQ keeps.
-A foreign upload or unresolved ownership prevents creation.
+Another check's waiting upload does not prevent creation: Zerops deletes it when the new version is created.
+An upload zcp did not name or unresolved ownership prevents creation.
 Only proven disappearance or the newest matching process's internal failure permits replacement.
 After upload, zcp names the version and its predecessor once on the outgoing step and follows HQ's winner.
 An upload that HQ keeps can receive the same build request again with the pinned setup and YAML.
