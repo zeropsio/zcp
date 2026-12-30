@@ -135,7 +135,7 @@ Read the home before new call sites:
 - JSON stdout only, debug stderr; cmd/ CLI exempt (`TestArchitecture_ARStdout_NoStdoutWriteOutsideTheJSONPath`).
 - tools/eval/cmd call ops.*, never client ListServicesDirect/GetServiceEnv/GetProjectEnv (`TestArchitecture_ARClientCalls_ToolsEvalAndCmdReachZeropsThroughOps`).
 - vscode-bootstrap template edits require BootstrapExtVersion bump (`TestBootstrapExtVersion_ParityWithManifest`).
-- Service userData writes use hand-rolled platform.CreateServiceEnvVar with sensitive, never SDK UserDataPost/Put: the SDK has Sensitive since zerops-go v1.0.31 but does not scrub a refusal that echoes the secret (`TestCreateServiceEnvVar_SendsSensitiveInBody`).
+- A held env key is updated in its row with its flag, never deleted and created again: a refused create would lose the value (`TestEnvWrite_EWRefused_TheValueTheKeyHadStays`). Every platform env write scrubs a refusal that echoes the secret, which the SDK does not (`TestCreateServiceEnvVar_SendsSensitiveInBody`, `TestEnvWrites_E23_ARefusalNeverShowsTheHiddenValue`).
 - Data Console writes authorize caller X-Write-Token via safety.Policy.AuthorizeWrite, never read bearer/X-Confirm (`docs/spec-dataconsole.md` §5, `TestWriteToken_DualClient_CallerBound`).
 
 ## Maintenance

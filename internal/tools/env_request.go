@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -176,24 +177,38 @@ func withdrawnDraftWords(req *ops.EnvRequestResult) string {
 
 // deleteShared answers the agent's delete of Shared keys.
 func deleteShared(ctx context.Context, client platform.Client, projectID, selfHostname, stateDir string, input EnvInput, onProgress ops.ProgressCallback) *mcp.CallToolResult {
-	keys, saved, process, err := deleteSharedValues(ctx, client, projectID, stateDir, input.Variables)
-	if err != nil {
+	done, err := deleteSharedValues(ctx, client, projectID, stateDir, input.Variables)
+	if err != nil && len(done.deleted) == 0 {
 		return convertError(err)
 	}
-	if len(keys) == 0 && len(input.Variables) > 0 {
-		closed := slices.DeleteFunc(slices.Clone(input.Variables), func(key string) bool { return slices.Contains(saved, key) })
-		return textResult(joinSentences(savedMeanwhileWords(saved), withdrawnAskWords(closed)))
+	steps := envSteps{
+		Input: input, Keys: done.deleted, SavedMeanwhile: done.saved, NeverSaved: done.neverSaved,
+		Process: done.process, WithdrawnAsks: done.withdrawn, Refused: partWayRefusal(err),
 	}
-	input.Variables = keys
-	return finishEnvChange(ctx, client, projectID, stateDir, selfHostname, envSteps{
-		Input: input, Keys: keys, SavedMeanwhile: saved, Process: process,
-	}, onProgress)
+	if len(done.deleted) == 0 && len(input.Variables) > 0 {
+		return jsonResult(envChangeResult{
+			WithdrawnAsks: done.withdrawn,
+			NextActions:   joinSentences(savedMeanwhileWords(done.saved), withdrawnAskWords(done.neverSaved)),
+		})
+	}
+	return finishEnvChange(ctx, client, projectID, stateDir, selfHostname, steps, onProgress)
+}
+
+// sharedDelete is what one delete of Shared keys did.
+type sharedDelete struct {
+	deleted []string
+	// saved are the keys only asked for that a person saved meanwhile, and
+	// neverSaved those that still have no value.
+	saved, neverSaved []string
+	withdrawn         []ops.WithdrawnAsk // the requests it closed
+	process           *platform.Process
 }
 
 // deleteSharedValues deletes from the Shared vault what one read of it holds.
-// A key that was only asked for is never deleted there: its ask is taken back,
-// and saved names it when a person saved the value meanwhile.
-func deleteSharedValues(ctx context.Context, client platform.Client, projectID, stateDir string, keys []string) (deleted, saved []string, process *platform.Process, err error) {
+// A key that was only asked for is never deleted there: its ask is taken back.
+// A delete that fails puts back every open ask it took, so the person can
+// still answer it; one Zerops refused part way names what it deleted.
+func deleteSharedValues(ctx context.Context, client platform.Client, projectID, stateDir string, keys []string) (sharedDelete, error) {
 	recorded := map[string]ops.VaultAsk{}
 	if stateDir != "" {
 		asks, _ := ops.SharedAsks(stateDir) // before the vault: an ask made or declined since stays
@@ -203,25 +218,56 @@ func deleteSharedValues(ctx context.Context, client platform.Client, projectID, 
 	}
 	held, err := inventory.FetchProjectEnvs(ctx, client, projectID)
 	if err != nil {
-		return nil, nil, nil, err //nolint:wrapcheck // the platform's own words
+		return sharedDelete{}, err //nolint:wrapcheck // the platform's own words
 	}
-	deleted, withdrawn, err := withdrawAsks(stateDir, recorded, held, keys)
+	left, asked, forgotten, err := withdrawAsks(stateDir, recorded, held, keys)
 	if err != nil {
-		return nil, nil, nil, err
+		restoreAsks(stateDir, forgotten)
+		return sharedDelete{}, err
 	}
-	if len(deleted) > 0 || len(withdrawn) == 0 {
-		result, err := ops.DeleteProjectEnvs(ctx, client, held, deleted)
+	var done sharedDelete
+	if len(left) > 0 || len(asked) == 0 {
+		result, err := ops.DeleteProjectEnvs(ctx, client, held, left)
+		if result != nil {
+			done.deleted, done.process = result.Deleted, result.Process
+		}
 		if err != nil {
-			return nil, nil, nil, err //nolint:wrapcheck // the platform's own words
-		}
-		process = result.Process
-	}
-	if len(withdrawn) > 0 {
-		if now, err := inventory.FetchProjectEnvs(ctx, client, projectID); err == nil {
-			saved = slices.DeleteFunc(withdrawn, func(key string) bool { return !holdsKey(now, key) })
+			restoreAsks(stateDir, slices.DeleteFunc(forgotten, func(ask ops.VaultAsk) bool {
+				return !ask.AnsweredAt.IsZero() && slices.Contains(done.deleted, ask.Key)
+			}))
+			return done, err //nolint:wrapcheck // the platform's own words
 		}
 	}
-	return deleted, saved, process, nil
+	if len(asked) > 0 {
+		now, err := inventory.FetchProjectEnvs(ctx, client, projectID)
+		for _, key := range asked {
+			if err == nil && holdsKey(now, key) {
+				done.saved = append(done.saved, key)
+			} else {
+				done.neverSaved = append(done.neverSaved, key)
+			}
+		}
+	}
+	for _, ask := range forgotten {
+		if ask.DeclinedAt.IsZero() && ask.AnsweredAt.IsZero() && !slices.Contains(done.saved, ask.Key) {
+			done.withdrawn = append(done.withdrawn, ops.WithdrawnAsk{Key: ask.Key, Scope: ops.EnvRequestScopeShared})
+		}
+	}
+	return done, nil
+}
+
+// restoreAsks records again the Shared asks a failed delete forgot; one asked
+// anew since stands.
+func restoreAsks(stateDir string, asks []ops.VaultAsk) {
+	for _, ask := range asks {
+		if _, _, err := ops.ClaimVaultAsk(stateDir, sharedAsk(ask.Key), ask); err != nil {
+			fmt.Fprintf(os.Stderr, "zcp: the request for %s is forgotten though its delete failed: %v\n", ask.Key, err)
+		}
+	}
+}
+
+func sharedAsk(key string) *ops.EnvRequestResult {
+	return &ops.EnvRequestResult{Key: key, Scope: ops.EnvRequestScopeShared}
 }
 
 func holdsKey(envs []platform.ProjectEnvVar, key string) bool {
@@ -230,25 +276,29 @@ func holdsKey(envs []platform.ProjectEnvVar, key string) bool {
 
 // withdrawAsks forgets the recorded asks for the Shared keys the agent
 // deletes, so a hand-over brings none of them empty (askedValues), and splits
-// off the withdrawn ones, which held lacks. One the person declined stays
-// recorded: the decline outlives the agent's delete.
-func withdrawAsks(stateDir string, recorded map[string]ops.VaultAsk, held []platform.ProjectEnvVar, keys []string) (left, withdrawn []string, err error) {
+// off the ones only asked for, which held lacks. One the person declined stays
+// recorded: the decline outlives the agent's delete. forgotten are the asks it
+// removed, also beside an error.
+func withdrawAsks(stateDir string, recorded map[string]ops.VaultAsk, held []platform.ProjectEnvVar, keys []string) (left, asked []string, forgotten []ops.VaultAsk, err error) {
 	for _, key := range keys {
-		ask, asked := recorded[key]
+		ask, wasAsked := recorded[key]
 		isHeld := holdsKey(held, key)
-		if asked && (isHeld || ask.DeclinedAt.IsZero()) {
-			err := ops.ForgetVaultAsk(stateDir, &ops.EnvRequestResult{Key: key, Scope: ops.EnvRequestScopeShared}, ask)
+		if wasAsked && (isHeld || ask.DeclinedAt.IsZero()) {
+			removed, err := ops.ForgetVaultAsk(stateDir, sharedAsk(key), ask)
 			if err != nil {
-				return nil, nil, err //nolint:wrapcheck // it names the ask
+				return nil, nil, forgotten, err //nolint:wrapcheck // it names the ask
+			}
+			if removed {
+				forgotten = append(forgotten, ask)
 			}
 		}
-		if asked && !isHeld {
-			withdrawn = append(withdrawn, key)
+		if wasAsked && !isHeld {
+			asked = append(asked, key)
 		} else {
 			left = append(left, key)
 		}
 	}
-	return left, withdrawn, nil
+	return left, asked, forgotten, nil
 }
 
 // savedMeanwhileWords says which keys a person saved while the agent's delete

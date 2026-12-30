@@ -304,18 +304,22 @@ func ReplaceVaultAsk(stateDir string, req *EnvRequestResult, ask VaultAsk) error
 }
 
 // ForgetVaultAsk removes the record of ask, which the agent takes back, unless
-// it was declined or asked anew since ask was read.
-func ForgetVaultAsk(stateDir string, req *EnvRequestResult, ask VaultAsk) error {
+// it was declined or asked anew since ask was read. It answers whether it
+// removed the record.
+func ForgetVaultAsk(stateDir string, req *EnvRequestResult, ask VaultAsk) (bool, error) {
 	unlock, err := lockVaultAsks(stateDir)
 	if err != nil {
-		return fmt.Errorf("forget the open ask: %w", err)
+		return false, fmt.Errorf("forget the open ask: %w", err)
 	}
 	defer unlock()
 	now, found, err := ReadVaultAsk(stateDir, req)
 	if err != nil || !found || !now.AskedAt.Equal(ask.AskedAt) || !now.DeclinedAt.Equal(ask.DeclinedAt) {
-		return err
+		return false, err
 	}
-	return removeVaultAsk(stateDir, req)
+	if err := removeVaultAsk(stateDir, req); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func removeVaultAsk(stateDir string, req *EnvRequestResult) error {

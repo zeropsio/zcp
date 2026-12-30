@@ -328,15 +328,18 @@ func AddServiceVariables(ctx context.Context, client platform.Client, projectID,
 // addTierPairs stores pairs on the service hostname names, on the project for
 // "", and waits until Zerops has them: a restart before then starts without
 // them. A key saved there since the caller's read keeps its value. It names
-// the keys it stored, also when that wait fails.
+// the keys it stored, also beside an error.
 func addTierPairs(ctx context.Context, client platform.Client, projectID, hostname string, pairs []string, flags map[string]bool) ([]string, error) {
 	set, err := envAddEach(ctx, client, projectID, hostname, hostname == "", pairs, flags)
-	if err != nil {
+	if set == nil {
 		return nil, err
 	}
 	keys := make([]string, 0, len(set.Stored))
 	for _, v := range set.Stored {
 		keys = append(keys, v.Key)
+	}
+	if err != nil {
+		return keys, err
 	}
 	if set.Process == nil || set.Process.ID == "" {
 		return keys, nil

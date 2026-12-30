@@ -257,7 +257,7 @@ func TestRecipeLinksTurn_NPSharedMain_AVariableOnlyTheCheckoutReadsWaits(t *test
 	}
 }
 
-// witness: internal/tools/env.go | if options.stateDir != "" { → if false {
+// witness: internal/tools/env.go | if stateDir != "" { → if false {
 // witness: internal/ops/bundle/group_env.go | return true, !env.Generated && !recipeAppSecret(env.Key, value) → return true, !recipeAppSecret(env.Key, value)
 func TestGroupRecipeFollow_NPDrawnAnew_ASecretZcpDrewIsDrawnAnewEverywhere(t *testing.T) {
 	t.Parallel()

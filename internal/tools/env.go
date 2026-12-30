@@ -246,6 +246,9 @@ type envChangeResult struct {
 	Stored          []ops.StoredEnv     `json:"stored,omitempty"`
 	Scope           ops.EnvRequestScope `json:"scope,omitempty"`
 	ServiceHostname string              `json:"serviceHostname,omitempty"`
+	// WithdrawnAsks names each request a delete closed, as the request named
+	// its key and vault, so Mate takes its card back.
+	WithdrawnAsks []ops.WithdrawnAsk `json:"withdrawnAsks,omitempty"`
 	waitCut
 	Readers            map[string][]string `json:"readers,omitempty"`
 	RestartedServices  []string            `json:"restartedServices,omitempty"`
@@ -347,19 +350,7 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 			if err := refusePoolLinks(input, options.pools); err != nil {
 				return convertError(err), nil, nil
 			}
-			setResult, err := ops.EnvSet(ctx, client, projectID, input.ServiceHostname, input.Project.Bool(), input.Variables, input.Sensitive.Ptr())
-			if err != nil {
-				return convertError(unbornStageError(err, options.stateDir, input.ServiceHostname)), nil, nil
-			}
-			if options.stateDir != "" {
-				if err := ops.RecordGeneratedEnvs(ctx, client, projectID, options.stateDir, setResult); err != nil {
-					fmt.Fprintf(os.Stderr, "zcp: generated variables: %v\n", err)
-				}
-			}
-			return finishEnvChange(ctx, client, projectID, options.stateDir, selfHostname, envSteps{
-				Input: input, Keys: storedKeys(setResult.Stored), Stored: setResult.Stored, Scope: setResult.Scope,
-				ServiceHostname: setResult.ServiceHostname, Process: setResult.Process,
-			}, onProgress), nil, nil
+			return setEnv(ctx, client, projectID, selfHostname, options.stateDir, input, onProgress), nil, nil
 		case envActionDelete:
 			input, err := resolveEnvWriteTarget(ctx, client, projectID, input, selfHostname, options.asks)
 			if err != nil {
@@ -369,11 +360,11 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 				return deleteShared(ctx, client, projectID, selfHostname, options.stateDir, input, onProgress), nil, nil
 			}
 			delResult, err := ops.EnvDelete(ctx, client, projectID, input.ServiceHostname, false, input.Variables)
-			if err != nil {
+			if err != nil && (delResult == nil || len(delResult.Deleted) == 0) {
 				return convertError(err), nil, nil
 			}
 			return finishEnvChange(ctx, client, projectID, options.stateDir, selfHostname, envSteps{
-				Input: input, Keys: input.Variables, Process: delResult.Process,
+				Input: input, Keys: delResult.Deleted, Process: delResult.Process, Refused: partWayRefusal(err),
 			}, onProgress), nil, nil
 		case envActionRequest:
 			// A request writes nothing: Mate draws a field for the person,
@@ -431,6 +422,22 @@ func RegisterEnv(srv *mcp.Server, client platform.Client, projectID, selfHostnam
 				"Valid actions: get, set, delete, request, withdraw, generate-dotenv. To read env vars for a service use get (or zerops_discover includeEnvs=true for all services at once). generate-dotenv is only for writing a local .env file from a local zerops.yaml.")), nil, nil
 		}
 	})
+}
+
+func setEnv(ctx context.Context, client platform.Client, projectID, selfHostname, stateDir string, input EnvInput, onProgress ops.ProgressCallback) *mcp.CallToolResult {
+	setResult, err := ops.EnvSet(ctx, client, projectID, input.ServiceHostname, input.Project.Bool(), input.Variables, input.Sensitive.Ptr())
+	if err != nil && (setResult == nil || len(setResult.Stored) == 0) {
+		return convertError(unbornStageError(err, stateDir, input.ServiceHostname))
+	}
+	if stateDir != "" {
+		if err := ops.RecordGeneratedEnvs(ctx, client, projectID, stateDir, setResult); err != nil {
+			fmt.Fprintf(os.Stderr, "zcp: generated variables: %v\n", err)
+		}
+	}
+	return finishEnvChange(ctx, client, projectID, stateDir, selfHostname, envSteps{
+		Input: input, Keys: storedKeys(setResult.Stored), Stored: setResult.Stored, Scope: setResult.Scope,
+		ServiceHostname: setResult.ServiceHostname, Process: setResult.Process, Refused: partWayRefusal(err),
+	}, onProgress)
 }
 
 // restartLines is what the change's restarts met, which a failed change's

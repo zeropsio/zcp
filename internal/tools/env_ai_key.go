@@ -122,13 +122,13 @@ func setOrgAIKey(ctx context.Context, client platform.Client, projectID, selfHos
 	set, err := ops.EnvSetEach(ctx, client, projectID, "", true,
 		[]string{key.Env + "=" + key.Value, baseKey + "=" + key.BaseURL},
 		map[string]bool{key.Env: true, baseKey: false})
-	if err != nil {
+	if err != nil && (set == nil || len(set.Stored) == 0) {
 		return convertError(err)
 	}
 	return finishEnvChange(ctx, client, projectID, "", selfHostname, envSteps{ // Shared: no pool's own
 		Input: EnvInput{Action: input.Action, Project: true, SkipRestart: input.SkipRestart},
 		Keys:  storedKeys(set.Stored), Stored: set.Stored, Process: set.Process,
-		AIKey: &aiKeySteps{Provider: key.Provider, KeyName: key.Env, BaseName: baseKey},
+		AIKey: &aiKeySteps{Provider: key.Provider, KeyName: key.Env, BaseName: baseKey}, Refused: partWayRefusal(err),
 	}, onProgress)
 }
 

@@ -182,8 +182,8 @@ func NamePreviewApp(ctx context.Context, client platform.Client, serviceID, app 
 
 // ApplyPreviewVault makes the preview service's own variables want, before a
 // build of it deploys: a key it lacks is created, one whose value differs —
-// or that the platform withholds — is written again, and one want no longer
-// names goes; its mark stays. A shared secret's row, which reads masked, is
+// or that the platform withholds — is updated in its row, and one want no
+// longer names goes; its mark stays. A shared secret's row, which reads masked, is
 // kept, and so is a row Zerops refuses to delete: a failed first build leaves
 // its zerops.yaml's run.envVariables on a service with no active version to
 // tell them by, and the next build brings its own. Every build applies them, so a vault edit
@@ -212,11 +212,15 @@ func ApplyPreviewVault(ctx context.Context, client platform.Client, serviceID st
 			written[row.Key] = true
 			continue
 		}
-		_, err := client.DeleteUserData(ctx, row.ID)
-		if !keep && hasAPICode(err, apiCodeUserDataDeleteForbidden) {
+		if keep {
+			if _, err := client.UpdateServiceEnvVar(ctx, row.ID, v.Key, v.Value, v.Sensitive); err != nil {
+				return fmt.Errorf("write the preview's %s: %w", v.Key, err)
+			}
+			written[v.Key] = true
 			continue
 		}
-		if err != nil {
+		_, err := client.DeleteUserData(ctx, row.ID)
+		if err != nil && !hasAPICode(err, apiCodeUserDataDeleteForbidden) {
 			return fmt.Errorf("remove the preview's %s: %w", row.Key, err)
 		}
 	}

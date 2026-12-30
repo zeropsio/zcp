@@ -87,7 +87,7 @@ func TestEnvChange_EPDeleted_AHeldLeaseGetsMainsValueThroughItsBranch(t *testing
 // EP-UNBORN — A variable set on a main's preview a Draft adds, which the
 // project does not run yet, is refused with where the merge takes it from; a
 // name no pair has is refused with the services there are.
-// witness: internal/tools/env.go | convertError(unbornStageError(err, options.stateDir, input.ServiceHostname)) → convertError(err)
+// witness: internal/tools/env.go | convertError(unbornStageError(err, stateDir, input.ServiceHostname)) → convertError(err)
 // witness: internal/tools/unborn_stage.go | return stage.Hostname == host }) → return stage.Hostname != "" })
 func TestEnvChange_EPUnborn_AStageADraftAddsTakesItsVariablesFromItsEntry(t *testing.T) {
 	t.Parallel()

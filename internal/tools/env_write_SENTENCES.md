@@ -1,0 +1,5 @@
+# What zerops_env says of a write that stopped or closed a request (`env.go`, `env_finish.go`, `env_request.go`)
+
+- ET-PARTWAY — A set or a delete that Zerops refuses after it changed some variables is answered as that refusal with the names of what it stored or deleted; what reads those is restarted, and a value zcp drew is recorded as drawn. Breaks: an app runs on the old value of a key that did change, and the agent sends the whole call again.
+- ET-AIKEY — An ai-key whose key was stored and whose address Zerops refused is answered as that refusal, naming the stored key and never its value. Breaks: the agent asks HQ for a second key, and the first one stays in the project unused.
+- ET-WITHDRAWN — A delete of a Shared key names each open request it closed, by its key and vault, in `withdrawnAsks`; a request the person declined is not named, and a delete Zerops refuses closes none. Breaks: the card goes on calling the person for a value nobody wants, or it disappears while the agent still waits for the value.

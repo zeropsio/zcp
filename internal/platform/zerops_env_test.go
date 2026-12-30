@@ -216,6 +216,53 @@ func TestCreateServiceEnvVar_RefusalEchoingTheValue_SurfacesWithoutIt(t *testing
 	}
 }
 
+// witness: internal/platform/zerops_env.go | if !sensitive → if true || !sensitive
+func TestEnvWrites_E23_ARefusalNeverShowsTheHiddenValue(t *testing.T) {
+	t.Parallel()
+	const secret = "the-" + "submitted-secret-value"
+	refusal := `{"error":{"code":"userDataInvalidContent","message":"Content '` + secret + `' is not valid.",` +
+		`"meta":[{"code":"invalidContent","error":"content ` + secret + ` rejected","metadata":{"content":["` + secret + `"]}}]}}`
+	for writer, write := range map[string]func(ctx context.Context, z *ZeropsClient) error{
+		"UpdateServiceEnvVar": func(ctx context.Context, z *ZeropsClient) error {
+			_, err := z.UpdateServiceEnvVar(ctx, "row-1", "GIT_TOKEN", secret, true)
+			return err
+		},
+		"CreateProjectEnv": func(ctx context.Context, z *ZeropsClient) error {
+			_, err := z.CreateProjectEnv(ctx, "proj-1", "GIT_TOKEN", secret, true)
+			return err
+		},
+		"UpdateProjectEnv": func(ctx context.Context, z *ZeropsClient) error {
+			_, err := z.UpdateProjectEnv(ctx, "row-1", "GIT_TOKEN", secret, true)
+			return err
+		},
+	} {
+		for kind, body := range map[string]string{"a refusal": refusal, "a page that is no JSON": "<html>" + secret + "</html>"} {
+			t.Run(writer+", "+kind, func(t *testing.T) {
+				t.Parallel()
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = w.Write([]byte(body))
+				}))
+				t.Cleanup(srv.Close)
+
+				err := write(t.Context(), NewZeropsClientOn("fake-token", srv.URL, testhttp.Client(srv)))
+
+				var pe *PlatformError
+				if !errors.As(err, &pe) {
+					t.Fatalf("err = %v, want a *PlatformError", err)
+				}
+				if all := fmt.Sprintf("%v %+v", err, *pe); strings.Contains(all, secret) {
+					t.Errorf("the error carries the submitted value: %s", all)
+				}
+				if kind == "a refusal" && (pe.APICode != "userDataInvalidContent" || !strings.Contains(pe.Message, "is not valid")) {
+					t.Errorf("APICode %q / Message %q: want the refusal's own code and words", pe.APICode, pe.Message)
+				}
+			})
+		}
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Env reads carry when each row last changed
 // ---------------------------------------------------------------------------

@@ -295,6 +295,18 @@ func (c gainingClient) CreateServiceEnvVar(ctx context.Context, serviceID, key, 
 	})
 }
 
+func (c gainingClient) UpdateProjectEnv(ctx context.Context, envID, key, content string, sensitive bool) (*platform.Process, error) {
+	return c.store(func() (*platform.Process, error) {
+		return c.Client.UpdateProjectEnv(ctx, envID, key, content, sensitive)
+	})
+}
+
+func (c gainingClient) UpdateServiceEnvVar(ctx context.Context, userDataID, key, content string, sensitive bool) (*platform.Process, error) {
+	return c.store(func() (*platform.Process, error) {
+		return c.Client.UpdateServiceEnvVar(ctx, userDataID, key, content, sensitive)
+	})
+}
+
 func (c gainingClient) store(ask func() (*platform.Process, error)) (*platform.Process, error) {
 	if err := c.gained.add(c.names); err != nil {
 		return nil, err

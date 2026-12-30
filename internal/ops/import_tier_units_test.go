@@ -193,7 +193,7 @@ services: []
 
 // witness: internal/ops/import_tier.go | if !doc.Project.declares(key) { → if doc.Project.declares(key) {
 // witness: internal/ops/import_tier.go | if ProcessOutcomeOf(stored.Status) != ProcessFinished { → if ProcessOutcomeOf(stored.Status) == ProcessFinished {
-// witness: internal/ops/env.go | if addOnly && hasAPICode(setErr, apiCodeUserDataDuplicateKey) { → if false {
+// witness: internal/ops/env.go | if addOnly && hasAPICode(err, apiCodeUserDataDuplicateKey) { → if false {
 func TestTierServiceVariables_IMTierSvc_AServiceGetsOnlyWhatItLacks(t *testing.T) {
 	t.Parallel()
 	tier := `#zeropsPreprocessor=on
