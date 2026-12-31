@@ -67,7 +67,7 @@ func TestStopPreview_SLStop_OnlyTheOwnedBuildCanBeCancelled(t *testing.T) {
 		{"legacy upload", "", "", 1},
 		{"upload already building", "", "one", 2},
 		{"legacy mismatch", "", "", 0},
-		{"active", "", "", 0},
+		{"already active", "", "", 0},
 		{"becomes active", "", "one", 0},
 		{"other version", "", "", 0},
 		{"other service", "", "", 0},
@@ -90,7 +90,7 @@ func TestStopPreview_SLStop_OnlyTheOwnedBuildCanBeCancelled(t *testing.T) {
 				switch tc.name {
 				case "pending", "starts", "starts deploying", "still pending", "starts elsewhere":
 					current.Status = platform.ProcessStatusPending
-				case "active":
+				case "already active":
 					svc.ActiveAppVersion.ID = "one"
 				case "legacy name", "legacy upload":
 					kept = ""

@@ -181,7 +181,7 @@ func TestPreviewDeploy_RBSubmission_ALostRequestReusesTheKeptUpload(t *testing.T
 //nolint:maintidx // one replacement through each way its report can end, kept together.
 func TestPreviewDeploy_RBMark_AReplacementTravelsOnlyOnItsOwnReport(t *testing.T) {
 	t.Parallel()
-	for _, end := range []string{"cut", "refused", "winner", "update", "ended"} {
+	for _, end := range []string{"cut", "refused", "winner", "Mate update", "ended"} {
 		t.Run(end, func(t *testing.T) {
 			t.Parallel()
 			kept := previewMarks{"apistage": "old"}
@@ -215,7 +215,7 @@ func TestPreviewDeploy_RBMark_AReplacementTravelsOnlyOnItsOwnReport(t *testing.T
 						svc := stage.service
 						svc.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: "winner"}
 						previewTestServices(stage.Mock, svc).WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "winner", Status: platform.AppVersionStatusActive.Status()}})
-					case "update":
+					case "Mate update":
 						if len(proposals) == 1 {
 							return previewTestRefusal(409, hqNeedsUpdateBody), nil
 						}
