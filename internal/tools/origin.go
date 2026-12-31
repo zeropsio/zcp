@@ -379,8 +379,17 @@ func originAnswerStopped(req ops.OriginRequest, why string) originAnswer {
 			stopped, req.Repo, req.URL) + ops.CardPlace}
 }
 
+// stoppedLine is HQ's sentence on a connection, without its full stop, "" where
+// HQ gives none or says the connection works.
+func stoppedLine(c *hq.Connection) string {
+	if stop, settled := c.Stop(); c == nil || stop == "" && settled {
+		return ""
+	}
+	return strings.TrimSuffix(c.Stands.Line, ".")
+}
+
 // originStopWhy is why HQ cannot reach repo's GitHub repository and what a
-// person does about it, from its remote read now.
+// person does about it: HQ's own sentence, else from its remote read now.
 func originStopWhy(remotes func(app string) ([]hq.AppRepo, error), app, repo string) string {
 	if remotes != nil && app != "" {
 		if listed, err := remotes(app); err == nil {
@@ -388,8 +397,8 @@ func originStopWhy(remotes func(app string) ([]hq.AppRepo, error), app, repo str
 				if r.Name != repo {
 					continue
 				}
-				if stop, _ := r.Connection.Stop(); stop != "" && r.Remote.Mirrored() && r.Connection.Stands.Line != "" {
-					return strings.TrimSuffix(r.Connection.Stands.Line, ".")
+				if line := stoppedLine(r.Connection); line != "" {
+					return line
 				}
 				if !r.Remote.Mirrored() {
 					return mirrorStop(r.Remote)

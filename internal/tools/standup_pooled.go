@@ -977,7 +977,10 @@ func runningStandupLine(statusPath, again string) string {
 	if st.Standup.State != mate.StandupRunning {
 		return "zcp is just checking what this project's stand-up still has to do, so this call started none. " + again + " in a moment."
 	}
-	line += " It started at " + cmp.Or(st.Standup.CallStartedAt, st.Standup.StartedAt)
+	parts := []string{}
+	if at := cmp.Or(st.Standup.CallStartedAt, st.Standup.StartedAt); at != "" {
+		parts = append(parts, "It started at "+at)
+	}
 	if v := st.Standup.Verdict; v != nil {
 		var rows []string
 		for _, r := range v.Rows {
@@ -987,9 +990,12 @@ func runningStandupLine(statusPath, again string) string {
 			}
 			rows = append(rows, row)
 		}
-		line += fmt.Sprintf("; its verdict so far is %s: %s", v.Headline, strings.Join(rows, ", "))
+		parts = append(parts, fmt.Sprintf("Its verdict so far is %s: %s", v.Headline, strings.Join(rows, ", ")))
 	}
-	return line + ". " + again + " once it has ended: it then answers with the finished result and builds nothing twice."
+	if len(parts) > 0 {
+		line += " " + strings.Join(parts, ". ") + "."
+	}
+	return line + " " + again + " once it has ended: it then answers with the finished result and builds nothing twice."
 }
 
 // bootstrapStandupNote describes this process's current build wait.

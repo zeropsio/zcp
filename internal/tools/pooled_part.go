@@ -1592,7 +1592,7 @@ func awaitOriginAnswer(stateDir string, repos partRepositories, full, repository
 	if i := slices.IndexFunc(rows, func(r hq.MateRepo) bool { return r.Name == repository && r.Origin.Stopped() }); i >= 0 {
 		return waitsForCode(
 			fmt.Sprintf("HQ cannot reach %s on GitHub now, where the code of %s is kept, and the person was asked about %s, so nothing lands in it", rows[i].Origin.URL, full, ask.URL),
-			fmt.Sprintf("Nothing was opened, written or imported. Tell the person in one sentence that GitHub has to be reconnected on the card in the chat, and end your turn; the same plan sent again goes on once HQ reaches it. To go on without it, withdraw the ask (`zerops_origin action=\"withdraw\" url=%q repo=%q`) and send the plan again: its parts go to the Draft.", ask.URL, repository))
+			fmt.Sprintf("Nothing was opened, written or imported. Tell the person in one sentence that its GitHub connection has to be restored in Mate, and end your turn; the same plan sent again goes on once HQ reaches it. To go on without it, withdraw the ask (`zerops_origin action=\"withdraw\" url=%q repo=%q`) and send the plan again: its parts go to the Draft.", ask.URL, repository))
 	}
 	if originRecorded(rows, repository, ask.URL) {
 		if err := workflow.EndHQOriginAsk(stateDir, repository); err != nil {

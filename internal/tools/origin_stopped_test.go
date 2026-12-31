@@ -174,3 +174,39 @@ func TestMirror_ORMirror_OnlyCopiedMainEndsTheAsk(t *testing.T) {
 		}
 	}
 }
+
+// OR-STOPLINE: Why a repository on GitHub cannot be reached is HQ's own sentence wherever HQ gives one, and zcp's words only without it; breaks: an agent sends the person to unarchive a repository while HQ says the app was removed.
+// witness: internal/tools/origin.go | if line := stoppedLine(r.Connection); line != "" { → if line := stoppedLine(r.Connection); line != "" && r.Remote.Mirrored() {
+// witness: internal/tools/mirror.go | case hq.OriginMainStopped: → case "stoppeds":
+func TestOriginStopWhy_ORStopLine_PrefersHQsSentence(t *testing.T) {
+	t.Parallel()
+	const url, line = "https://github.com/example/app", "This GitHub app was deleted on GitHub."
+	archived := &hq.RepoRemote{URL: url, Via: hq.RemoteViaApp, InvalidSince: "2026-12-29T10:00:00Z", GitHubState: hq.GitHubArchived}
+	mirrored := &hq.RepoRemote{URL: url, Via: hq.RemoteViaApp}
+	for _, tc := range []struct {
+		name       string
+		remote     *hq.RepoRemote
+		connection *hq.Connection
+		want       string
+	}{
+		{"HQ says why", archived, connectionSays("app_forgotten", "Removed", line, ""), "This GitHub app was deleted on GitHub"},
+		{"a word of tomorrow", mirrored, connectionSays("resting", "Resting", line, ""), "This GitHub app was deleted on GitHub"},
+		{"HQ says nothing", archived, nil, "a person unarchives it there"},
+		{"HQ says the connection moves", mirrored, connectionSays("catching_up", "Catching up", "Mate sends main.", ""), "a person restores it in Mate"},
+	} {
+		repos := []hq.AppRepo{{Name: "app", Remote: tc.remote, Connection: tc.connection}}
+		why := originStopWhy(func(string) ([]hq.AppRepo, error) { return repos, nil }, "a1", "app")
+		if !strings.Contains(why, tc.want) || strings.HasSuffix(why, ".") {
+			t.Errorf("%s: %q, want %q", tc.name, why, tc.want)
+		}
+		answer, err := mirrorAnswerOf(ops.MirrorRequest{Repo: "app"}, repos, &hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped}})
+		if err != nil || answer.Requested == nil || !strings.Contains(answer.NextActions, tc.want) || strings.Contains(answer.NextActions, "where they pick") {
+			t.Errorf("%s: the mirror ask is answered %q (%v)", tc.name, answer.NextActions, err)
+		}
+	}
+	held := []hq.AppRepo{{Name: "app", Remote: mirrored, Connection: connectionSays("held_for_release", "Held", "GitHub is behind until the release ends.", "")}}
+	answer, err := mirrorAnswerOf(ops.MirrorRequest{Repo: "app"}, held, &hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub, Main: "refused"}})
+	if err != nil || !strings.Contains(answer.NextActions, "GitHub is behind until the release ends") || strings.Contains(answer.NextActions, "GitHub refused main") {
+		t.Errorf("a main HQ holds is answered %q (%v)", answer.NextActions, err)
+	}
+}

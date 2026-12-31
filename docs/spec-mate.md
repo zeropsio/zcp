@@ -2734,8 +2734,10 @@ HQ queues a Preview build for Accept or Rebuild, and only for a Mate that builds
 *Who builds previews*). Accept's build is the change's one check that its previews build and serve:
 nothing builds a change's previews before it, and the build runs on the change's own preview
 services, never on a lease. HQ holds the build's ID, origin, pinned head, progress and per-part result.
-The Mate's state HQ answers (§2.8) carries the actionable builds, each repository's `mainHead` and
-`firstVersion`, and each change's repositories with its head and accepted head in each, its latest
+The Mate's state HQ answers (§2.8) carries the actionable builds, each repository's `mainHead`,
+`firstVersion` and `first` (who lands its first main: `coming` HQ is bringing the code in, `asked` another Mate asked
+where it is kept, `unborn` a person writes it at the origin, `draft` a Draft carries it, `free` the seed may,
+`there` main stands; any but `free` closes the seed, `firstCodeHold`), and each change's repositories with its head and accepted head in each, its latest
 build and `previews`. A build covers one or more repositories of its change, each with its queued
 head (HQ's build `repos`). zcp takes a queued build by ID, supplies, for each of the build's
 repositories, its head and the current `main` the state names (the take's `repos`), and the build's
@@ -5017,7 +5019,8 @@ crosses the conversation.
   merging waits for (`hq.Connection.Stop`) is said once for each reason, in HQ's sentence, also to an
   agent never told of the mirror (HM-FIRSTSTOP), and while it stands nothing is said mirrored. An
   answer that settles nothing — none, an unclear one, a word this zcp does not know — keeps a stop as
-  told and otherwise leaves the reading to the remote. The realignment follows `divergedSince` alone
+  told; where none was told, an origin the Mate's state reports `stopped` is said once without a reason, and
+  otherwise the reading is the remote's. The realignment follows `divergedSince` alone
   (HM-OLDACTS). Every repository with a told mirror or stop is read so, and one told alone brings the pass, also for a repository no change,
   pair or lease names any more (`workflow.HQToldRepos`, `workflow.HasHQToldMirror`).
   `zerops_mirror` also checks the outcome for main (§5.11). While the remote reads
@@ -5207,7 +5210,10 @@ token or address crosses the conversation.
   `repo` to GitHub, in the card above — never to push to GitHub itself, how to take the ask back,
   and to end its turn. A connected remote whose origin reports `main=copying` or `main=refused` keeps the
   same `requested` answer and says how that connection stands instead: the first copy runs, or the
-  last push of main was held back; the card says why and what follows, and nobody is asked to pick a repository again.
+  last push of main was held back, in HQ's own sentence of the connection where it gives one; the card says
+  why and what follows, and nobody is asked to pick a repository again.
+  One whose origin reports `main=stopped` says the same way why HQ cannot reach it (`originStopWhy`: HQ's
+  sentence, else zcp's words of the remote).
 - **Withdraw.** `zerops_mirror action=withdraw` takes `repo` (required). The agent withdraws an
   ask it no longer needs instead of telling the person in chat that a card is outdated. It writes
   nothing and asks HQ nothing; it answers

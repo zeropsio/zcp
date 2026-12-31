@@ -676,7 +676,7 @@ func TestDevelopStart_SaysHowEachRepositorysCodeIsKept(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_origin_kept.go | case !read: → case false:
+// witness: internal/tools/hq_origin_kept.go | case !read || unclear: → case unclear:
 func TestDevelopStart_HWMirrorStatus_AnUnreadRemoteNeverPromisesMirroring(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
@@ -1112,7 +1112,7 @@ func TestReconcileHQRepositories_OutsideAMate_GivesNoPairANewRepository(t *testi
 	}
 }
 
-// witness: internal/tools/hq_origin_kept.go | case !read: → case read:
+// witness: internal/tools/hq_origin_kept.go | case !read || unclear: → case read || unclear:
 func TestDevelopStart_HKStopped_OnlyAConfirmedMirrorCanPromiseDelivery(t *testing.T) {
 	t.Parallel()
 	const url = "https://github.com/example/app"

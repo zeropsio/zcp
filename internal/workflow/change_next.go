@@ -9,15 +9,19 @@ import (
 
 // personMoves words each press HQ names for a person (zeropsio/mate-hq:spec/changes.md, Change standing, `next`).
 var personMoves = map[string]string{
-	hq.NextAccept:      "accepts it",
-	hq.NextAcceptMerge: "accepts and merges it",
-	hq.NextMerge:       "merges it",
-	hq.NextReview:      "reviews it",
-	"rebuild":          "has its Preview built again",
-	"try-again":        "lets the rule try it again",
-	"disconnect":       "disconnects its GitHub repository, which is gone",
-	"unarchive":        "unarchives its repository on GitHub or disconnects it",
-	"reconnect":        "reconnects its GitHub repository",
+	hq.NextAccept:         "accepts it",
+	hq.NextAcceptMerge:    "accepts and merges it",
+	hq.NextMerge:          "merges it",
+	hq.NextReview:         "reviews it",
+	"rebuild":             "has its Preview built again",
+	"try-again":           "lets the rule try it again",
+	"disconnect":          "disconnects its GitHub repository, which is gone",
+	"unarchive":           "unarchives its repository on GitHub or disconnects it",
+	"reconnect":           "reconnects its GitHub repository",
+	"install":             "installs the GitHub app again",
+	"accept-installation": "accepts the GitHub account in Mate",
+	"resume-installation": "resumes the GitHub app on GitHub",
+	"check":               "has the connection checked again",
 }
 
 // mateMoves words each move HQ names for the change's own Mate.

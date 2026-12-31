@@ -18,3 +18,4 @@
 - OR-REUSED — After a connection stops, another repository can ask about its address when no ask remains open. A reconnect and a new request can hold only one ask for the address, in either order. Breaks: the person receives conflicting cards.
 - OR-ELSEWHERE — An ask for an address another repository's stopped connection holds names that repository and how the address is freed. Breaks: the person picks GitHub, HQ refuses the connection, and nobody knows which repository has it.
 - OR-MIRROR — A valid app mirror ends the ask only when HQ reports a copied or paused main or omits the outcome. Breaks: a repeated request closes the card while the copy is pending or refused.
+- OR-STOPLINE — Why a repository on GitHub cannot be reached is HQ's own sentence wherever HQ gives one, in the origin answer and in the mirror ask, and zcp's words only without it. Breaks: an agent sends the person to unarchive a repository while HQ says the app was removed.

@@ -252,7 +252,7 @@ func TestTellMirror_DGRealign_OffersTheCommandWhenTheCopyFrees(t *testing.T) {
 	}
 	const command = "zcp git appdev checkout -b realign-github"
 	for _, step := range steps {
-		lines := tellMirror(stateDir, hqc, labApp, "appdev", hq.AppRepo{Remote: step.remote}, mergeGuidance{known: true}, step.route, false)
+		lines := tellMirror(stateDir, hqc, labApp, "appdev", hq.AppRepo{Remote: step.remote}, nil, mergeGuidance{known: true}, step.route, false)
 		offered := strings.Contains(strings.Join(lines, "\n"), command)
 		if len(lines) != step.wantLines || offered != step.wantCommand || !strings.Contains(strings.Join(lines, "\n"), step.wantSaid) {
 			t.Fatalf("%s: said %q, want %d lines with command = %v saying %q", step.name, lines, step.wantLines, step.wantCommand, step.wantSaid)
@@ -290,7 +290,7 @@ func TestTellMirror_DGResay_DevelopStartSaysAStandingDivergenceAgain(t *testing.
 		{name: "develop's start in step", remote: inStep, again: true},
 	}
 	for _, step := range steps {
-		lines := strings.Join(tellMirror(stateDir, hqc, labApp, "appdev", hq.AppRepo{Remote: step.remote}, mergeGuidance{known: true}, plannedRoute(handedOverCopy()), step.again), "\n")
+		lines := strings.Join(tellMirror(stateDir, hqc, labApp, "appdev", hq.AppRepo{Remote: step.remote}, nil, mergeGuidance{known: true}, plannedRoute(handedOverCopy()), step.again), "\n")
 		if got := strings.Contains(lines, command); got != step.wantCommand {
 			t.Fatalf("%s: the realignment command said = %v, want %v:\n%s", step.name, got, step.wantCommand, lines)
 		}

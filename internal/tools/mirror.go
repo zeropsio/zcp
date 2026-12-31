@@ -147,13 +147,18 @@ func mirrorAnswerOf(req ops.MirrorRequest, repos []hq.AppRepo, repo *hq.MateRepo
 				"they change or disconnect it in Mate, never through you.", req.Repo, remote.URL),
 		}, nil
 	}
-	if remote.Mirrored() {
-		standing := ""
+	if repo != nil && remote != nil && (remote.Mirrored() || repo.Origin.Stopped()) {
+		standing, connection := "", repos[i].Connection
 		switch repo.Origin.Main {
 		case "copying":
 			standing = "HQ is making the first copy of main there, and the card in Mate says whether a person has to do anything for it"
 		case mainRefused:
 			standing = "HQ's last push of main there was held back, and the card in Mate says why and what follows"
+			if connection != nil && connection.Stands.Line != "" {
+				standing = strings.TrimSuffix(connection.Stands.Line, ".")
+			}
+		case hq.OriginMainStopped:
+			standing = "HQ cannot reach it there now: " + originStopWhy(func(string) ([]hq.AppRepo, error) { return repos, nil }, "app", req.Repo)
 		}
 		if standing != "" {
 			return mirrorAnswer{

@@ -8,3 +8,4 @@
 - SR-DRAFT — A stand-up that built a Draft's new part from the head of its branch says so, naming the branch and that main lacks the parts' setups, and names that branch, not main, when its head moved past what was built. Breaks: the agent reads main as built, or chases a main that never moved.
 - SR-JOINED — Preparation names the services it found built and the builds it joined, even when it requested no build.
 - SR-MIXED — A part reports each service's build request, failure, missing answer or newer version separately.
+- SR-RUNNING — A second stand-up call says when the running one started only when its status file knows. Breaks: the agent reads "It started at ." with no time.
