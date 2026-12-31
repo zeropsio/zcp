@@ -52,8 +52,10 @@ const TurnStructureWriters = "structure-writers"
 // waits while it stands.
 var connectionStops = map[string]bool{
 	"app_forgotten": true, "not_installed": true, "not_accepted": true, "out_of_reach": true, "archived": true,
-	"suspended": true, "unsealed": true, "replaced": true, "main_refused": true, "refused": true, "content_refused": true,
-	"mate_only": false, "brought_in": false, "connecting": false, "both_moved": false, "held_for_release": false,
+	"suspended": true, "unsealed": true, "replaced": true, "refused": true, "content_refused": true,
+	// GitHub's branch rules refuse HQ's own push of main; a pull request still merges there.
+	"main_refused": false,
+	"mate_only":    false, "brought_in": false, "connecting": false, "both_moved": false, "held_for_release": false,
 	"silent": false, "own_trouble": false, "copying": false, "catching_up": false, "in_step": false,
 	"token": false, "token_refused": false, "token_expired": false,
 }

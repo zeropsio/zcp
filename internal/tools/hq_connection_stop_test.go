@@ -29,6 +29,7 @@ func connectionSays(word, label, line, turn string) *hq.Connection {
 // witness: internal/tools/hq_github_mirror.go | case now.StopWord != "" && now.StopWord != told.StopWord: → case now.StopWord != "" && told.Mirror != "":
 // witness: internal/tools/hq_github_mirror.go | case now.StopWord != "" && now.StopWord != told.StopWord: → case now.StopWord != "":
 // witness: internal/tools/hq_github_mirror.go | if now.StopWord = stop; remote != nil && !settled { → if now.StopWord = stop; remote == nil && !settled {
+// witness: internal/hq/repos.go | "main_refused": false, → "main_refused": true,
 func TestTellMirror_HMFirstStop_SaysEachStopOnce(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
@@ -54,6 +55,7 @@ func TestTellMirror_HMFirstStop_SaysEachStopOnce(t *testing.T) {
 		{"another reason", hq.AppRepo{Remote: gone, Connection: archived}, []string{"GitHub archived this repository.", "Merging waits until that is solved."}},
 		{"recovery", hq.AppRepo{Remote: app, Connection: inStep}, []string{"HQ mirrors it to GitHub now (acme/app)"}},
 		{"in step still", hq.AppRepo{Remote: app, Connection: inStep}, nil},
+		{"GitHub's branch rules refuse HQ's push of main, and pull requests merge", hq.AppRepo{Remote: app, Connection: connectionSays("main_refused", "Push refused", "GitHub refused Mate’s push of main. Check the branch rules there.", hq.TurnStructureWriters)}, nil},
 		{"the first reason again", hq.AppRepo{Remote: app, Connection: suspended}, []string{"GitHub suspended the GitHub app on acme."}},
 		{"disconnected", hq.AppRepo{Connection: connectionSays("mate_only", "Only in Mate", "", "nobody")}, []string{"is over: its GitHub remote was disconnected", "Merging in Mate no longer waits for it."}},
 		{"disconnected still", hq.AppRepo{Connection: connectionSays("mate_only", "Only in Mate", "", "nobody")}, nil},
