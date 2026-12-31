@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -75,9 +76,13 @@ func wakeCopyServers(ctx context.Context, d LeaseDeps, alias, pool string) (note
 // the Draft a press asks awake, the servers it needs to read running
 // (copyServersToWake), its declaration under root ("" is /var/www): note says
 // what it started, err which start failed or why its servers could not be
-// read. Its asleep is its supervisor's word, so the service itself runs.
+// read. Its asleep is its supervisor's word, so the service itself runs, and
+// one without a supervisor has nothing to wake.
 func WakeDevService(ctx context.Context, d LeaseDeps, host, root string) (note string, err error) {
 	ds, err := ReadDevServers(ctx, d.SSH, host, root)
+	if none := (*NoSupervisorError)(nil); errors.As(err, &none) && !none.Installed {
+		return "", nil // no zcp-devsup: a server it runs by itself no stop put to sleep
+	}
 	if err != nil {
 		return "", fmt.Errorf("%s: its dev servers could not be read: %w", host, err)
 	}

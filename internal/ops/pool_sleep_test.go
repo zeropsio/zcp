@@ -695,22 +695,24 @@ func TestPoolWake_LPWakeCopy_ADraftsWakeStartsItsStoppedWorker(t *testing.T) {
 // zcp cannot start.
 // witness: internal/ops/copy_wake.go | names := copyServersToWake(ds, false) → names := copyServersToWake(ds, true)
 // witness: internal/ops/copy_wake.go | return "", fmt.Errorf("%s: its dev servers could not be read: %w", host, err) → return "", nil
+// witness: internal/ops/copy_wake.go | errors.As(err, &none) && !none.Installed → errors.As(err, &none) && none.Installed
 func TestDevServiceWake_LPWakeDev_ADraftsWakeStartsItsStandaloneDevServer(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name string
-		port int
-		down bool
-		want devsup.Desired
+		name         string
+		port         int
+		down, absent bool
+		want         devsup.Desired
 	}{
-		{"its stopped server", 8080, false, devsup.DesiredRunning},
-		{"on a port a pool copy keeps for its preview", 3001, false, devsup.DesiredRunning},
-		{"no supervisor runs", 8080, true, devsup.DesiredStopped},
+		{"its stopped server", 8080, false, false, devsup.DesiredRunning},
+		{"on a port a pool copy keeps for its preview", 3001, false, false, devsup.DesiredRunning},
+		{"no supervisor runs", 8080, true, false, devsup.DesiredStopped},
+		{"it has no supervisor: nothing of zcp's to wake", 8080, false, true, devsup.DesiredStopped},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			pf, _ := newPoolSleepFixture(t, "ACTIVE")
-			pf.ssh.c.Running = !tc.down
+			pf.ssh.c.Running, pf.ssh.c.Installed = !tc.down, !tc.absent
 			pf.ssh.c.Declaration = fmt.Sprintf(`{"version":1,"previewPortBase":3000,"servers":[{"name":"web","command":"node web.js","port":%d}]}`, tc.port)
 			pf.ssh.c.Servers = map[string]*devsup.ServerState{"web": {Source: devsup.SourceDeclared, Desired: devsup.DesiredStopped, Status: devsup.StatusStopped}}
 			var err error
