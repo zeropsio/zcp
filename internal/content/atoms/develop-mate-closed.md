@@ -4,6 +4,7 @@ priority: 2
 phases: [develop-closed-auto]
 mate: [in]
 modes: [standard]
+gitPushStates: [unconfigured, broken, hq]
 multiService: aggregate
 title: "A pair in a Mate — hand the work over"
 ---

@@ -5,6 +5,7 @@ phases: [develop-active]
 mate: [in]
 modes: [standard]
 stageScope: [in-scope, out-of-scope]
+gitPushStates: [unconfigured, broken, hq]
 multiService: aggregate
 title: "A pair in a Mate — work on dev, zcp deploys the stage"
 ---

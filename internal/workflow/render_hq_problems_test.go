@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -43,5 +44,17 @@ func TestRenderHQProblems_HPTurn_EachActorsTurnIsSaid(t *testing.T) {
 		if strings.Contains(got, "{") {
 			t.Errorf("ASSERTION: a finding is told without JSON, got:\n%s", got)
 		}
+	}
+}
+
+// witness: internal/workflow/render.go | {"settings", problemSettings(evidence.Settings)}, → {"settings", ""},
+func TestRenderHQProblems_HPSettings_TheSettingsOfAFindingAreSaid(t *testing.T) {
+	t.Parallel()
+	got := RenderHQProblems([]HQProblem{{Problem: hq.Problem{Code: "ha_needs_copies", What: "It broke", Evidence: &hq.ProblemEvidence{Settings: []hq.ProblemSetting{
+		{Service: "api", Field: "minContainers", To: json.RawMessage("2")},
+		{Service: "db", Field: "mode", To: json.RawMessage("\"HA\"")},
+	}}}}})
+	if want := "settings api minContainers to 2, db mode to HA"; !strings.Contains(got, want) {
+		t.Errorf("ASSERTION: a finding names the settings HQ would change, %q, got:\n%s", want, got)
 	}
 }

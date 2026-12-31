@@ -1078,7 +1078,7 @@ func TestScenario_WDDevHandoverClosed_AClosedMateSessionStillAsksForTheDraft(t *
 			Phase:       PhaseDevelopClosed,
 			Environment: EnvContainer,
 			Mate:        mate,
-			Services:    fixSnapStandUpPair("appdev", "appstage", true, topology.CloseModeAuto, topology.GitPushConfigured),
+			Services:    keptInHQ(fixSnapStandUpPair("appdev", "appstage", true, topology.CloseModeAuto, topology.GitPushConfigured)),
 			WorkSession: fixStandUpSession("appdev", "appstage"),
 		}, corpus)
 		if err != nil {
@@ -1091,6 +1091,33 @@ func TestScenario_WDDevHandoverClosed_AClosedMateSessionStillAsksForTheDraft(t *
 		for _, m := range got {
 			if m.AtomID == "develop-mate-closed" {
 				t.Error("a project outside a Mate is asked for a Draft")
+			}
+		}
+	}
+}
+
+// witness: internal/content/atoms/develop-mate-stage.md | gitPushStates: [unconfigured, broken, hq] → gitPushStates: [unconfigured, broken, configured, hq]
+// witness: internal/content/atoms/develop-mate-closed.md | gitPushStates: [unconfigured, broken, hq] → gitPushStates: [unconfigured, broken, configured, hq]
+func TestScenario_WDOwnRepository_APairsOwnPushBuildsItsStage(t *testing.T) {
+	t.Parallel()
+	corpus, err := LoadAtomCorpus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, phase := range []Phase{PhaseDevelopActive, PhaseDevelopClosed} {
+		got, err := Synthesize(StateEnvelope{
+			Phase:       phase,
+			Environment: EnvContainer,
+			Mate:        true,
+			Services:    fixSnapStandUpPair("appdev", "appstage", true, topology.CloseModeAuto, topology.GitPushConfigured),
+			WorkSession: fixSession("appdev", "appstage"),
+		}, corpus)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range got {
+			if m.AtomID == "develop-mate-stage" || m.AtomID == "develop-mate-closed" {
+				t.Errorf("ASSERTION: %s: a pair whose own push builds its stage is told zcp deploys it (%s)", phase, m.AtomID)
 			}
 		}
 	}

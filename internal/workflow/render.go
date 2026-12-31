@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -152,6 +153,20 @@ func problemSentence(text string) string {
 	return text + "."
 }
 
+// problemSettings is the settings HQ names in a finding, each with the value it asks for.
+func problemSettings(settings []hq.ProblemSetting) string {
+	said := make([]string, 0, len(settings))
+	for _, setting := range settings {
+		to := string(setting.To)
+		var text string
+		if json.Unmarshal(setting.To, &text) == nil {
+			to = text
+		}
+		said = append(said, strings.TrimSpace(setting.Service+" "+setting.Field)+" to "+to)
+	}
+	return strings.Join(said, ", ")
+}
+
 func problemHandles(problem hq.Problem) string {
 	where, rule := problem.Where, problem.Rule
 	var evidence hq.ProblemEvidence
@@ -190,6 +205,7 @@ func problemHandles(problem hq.Problem) string {
 		{"process", evidence.ProcessID},
 		{"version", evidence.AppVersionID},
 		{"log", evidence.LogURL},
+		{"settings", problemSettings(evidence.Settings)},
 	} {
 		if handle.value != "" {
 			handles = append(handles, handle.name+" "+handle.value)
