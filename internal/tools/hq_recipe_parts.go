@@ -19,18 +19,20 @@ import (
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/schema"
 	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // A tier on main is the group's, and the additive reconcile never proposes
 // over it (reconcileGroupRecipe). A change to the app's set of parts — a
 // stage a pair gained or lost (spec-mate §2.8a.4) — still has to reach it, or
-// production never runs the new part and keeps running a removed one. So it
+// production never runs the new part. So it
 // has a narrow way back, the scaling proposal's (hq_recipe_scaling.go): the
-// reconcile says which part main's tiers lack or still carry and names the
-// call, and that call proposes adding or removing that ONE part's service in
+// reconcile says which part main's tiers lack, or carry though this Mate
+// deleted it (recipeRemovals), and names the call, and that call proposes adding or removing that ONE part's service in
 // each tier file on main, every other line as main has it, as the Mate's
 // change in the recipe repository (§2.8a.5), which HQ lands by itself unless
-// its merge would change an environment made from a tier (recipeLanding). The
+// its merge would change an environment made from a tier or take a service
+// out of one (recipeLanding). The
 // service added is the composer's entry, under the hostname the tier holds
 // for the part or the one the naming rule gives a new part — never one
 // recomputed for a service a tier already carries. A part no tier holds yet,
@@ -326,10 +328,31 @@ func (t recipeTiers) tierEdit(composedBody, body string, part recipePart) (strin
 	case len(hosts) > 0 && onMain == "":
 		return addTierHosts(body, composedBody, hosts, anchor)
 	case len(hosts) == 0 && onMain != "" && !t.devHalf(onMain):
-		edited, err := bundle.RemoveTierService(body, onMain)
-		return edited, nil, []string{onMain}, err
+		return removeTierPart(body, composedBody, onMain)
 	}
 	return body, nil, nil, nil
+}
+
+// removeTierPart takes a part's service host out of body and, beside a stage,
+// the dev service and the dev pool that served it alone, which nothing
+// composes any more.
+func removeTierPart(body, composedBody, host string) (string, []string, []string, error) {
+	gone := []string{host}
+	if pool, part, ok := workflow.PoolOfStage(host); ok {
+		for _, dev := range []string{pool, part + "dev"} {
+			if bundle.TierListsService(body, dev) && !bundle.TierListsService(composedBody, dev) {
+				gone = append(gone, dev)
+			}
+		}
+	}
+	edited := body
+	for _, h := range gone {
+		var err error
+		if edited, err = bundle.RemoveTierService(edited, h); err != nil {
+			return body, nil, nil, err
+		}
+	}
+	return edited, nil, gone, nil
 }
 
 // addTierHosts adds composedBody's entries of hosts that body lacks, each
@@ -512,7 +535,10 @@ func recipeProposalMessage(tiers []recipeServiceTier, project string, hosts ...s
 
 // recipePartSteer is what the reconcile says when main's tiers do not carry
 // this Mate's parts of a repository they carry as it runs them: for each
-// part one tier holds and another lacks or still carries, the call that proposes it — named by
+// part one tier holds and another lacks, the call that proposes it, and for
+// each service somebody meant to go and a tier still lists (recipeRemovals),
+// the call that takes it out. A removal a person closed is not said again,
+// nor one that would wait for another open proposal. A part is named by
 // the Mate's stage, as the AI Agent tier lists it, or else by a tier's
 // runtime. A new part is the pass's own to propose (recipeNewPartsTurn).
 // "" when every tier carries the parts as the Mate runs them.
@@ -532,25 +558,52 @@ func recipePartSteer(ctx context.Context, comp groupRecipeComposition) (string, 
 			}
 		}
 	}
+	meant, err := recipeRemovals(comp, t)
+	if err != nil {
+		return "", err
+	}
+	open := openRecipeChange(comp.state)
+	meant = slices.DeleteFunc(meant, func(host string) bool {
+		return open != nil && !recipeProposes(open, host) || recipeDeclined(ctx, comp.scratch, comp.main, comp.state, recipeTitledHosts(host))
+	})
 	var calls []string
+	named := map[string]bool{}
 	for _, c := range candidates {
-		edits := serviceTierEdits(t.plan([]recipePart{c.part}))
+		tiers := t.plan([]recipePart{c.part})
+		host := c.host
+		at := slices.IndexFunc(meant, func(host string) bool { p, found := t.partOf(host); return found && p == c.part })
+		for i := range tiers {
+			if at < 0 {
+				tiers[i].removed = nil
+			}
+		}
+		if at >= 0 {
+			host, named[meant[at]] = meant[at], true
+		}
+		edits := serviceTierEdits(tiers)
 		if len(edits) == 0 {
 			continue
 		}
-		calls = append(calls, fmt.Sprintf("zerops_workflow action=\"group-recipe\" service=%q (%s)", c.host, strings.Join(edits, "; ")))
+		calls = append(calls, fmt.Sprintf("zerops_workflow action=\"group-recipe\" service=%q (%s)", host, strings.Join(edits, "; ")))
+	}
+	for _, host := range meant {
+		if edits := serviceTierEdits(planRecipeRemoval(comp, t, host)); !named[host] && len(edits) > 0 {
+			calls = append(calls, fmt.Sprintf("zerops_workflow action=\"group-recipe\" service=%q (%s)", host, strings.Join(edits, "; ")))
+		}
 	}
 	if len(calls) == 0 {
 		return "", nil
 	}
-	return fmt.Sprintf("the tiers on %q of the recipe repository %q do not carry this Mate's parts as it runs them — to propose each as the Mate's recipe change, call %s",
+	return fmt.Sprintf("the tiers on %q of the recipe repository %q do not carry the app's services as this Mate runs them — to propose each as the Mate's recipe change, call %s",
 		hqBase, hq.RecipeRepo, strings.Join(calls, ", then ")), nil
 }
 
 // handleGroupRecipeService is `zerops_workflow action="group-recipe"
 // service=<host>`: the Mate's change in the recipe repository, titled for
 // host, that adds host's part's service to each tier file on main lacking it,
-// or removes it from each still carrying it, and changes nothing else. Every
+// or removes it from each still carrying it, and changes nothing else — and a
+// managed service or a utility the project does not run any more, which the
+// tiers still list (planRecipeRemoval). Every
 // tier that carries the part's repository is written as this proposal has
 // it, over main: an earlier proposal for the same host moves forward on the
 // same change, and one with nothing left to propose is brought to main's
@@ -601,19 +654,24 @@ func handleGroupRecipeService(
 			return serviceProposalFailed(err), nil, nil
 		}
 		part, found := t.partOf(host)
-		if !found && recipeProposesOnly(open, host) {
+		if !found && recipeProposesOnly(open, host) && !recipeRemoves(open) {
 			return withdrawRecipeService(ctx, comp, open, host), nil, nil
 		}
 		if waits := recipeWaitingHost(comp.waiting, host); !found && waits != "" {
 			return recipeWaitingRefusal(waits), nil, nil
 		}
-		if !found {
+		removal := planRecipeRemoval(comp, t, host)
+		if !found && len(removal) == 0 {
 			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
 				fmt.Sprintf("The service proposal was not made: this Mate's project runs no managed service %q, and neither this Mate's recipe nor the tiers on %q of the recipe repository %q name a service %q built from a repository with a setup.", host, hqBase, hq.RecipeRepo, host),
 				"Name a managed service this Mate's project runs, a stage of this Mate's pair, or a runtime a tier on main carries."), WithRecoveryStatus()), nil, nil
 		}
-		what = host + "'s part"
 		parts := []recipePart{part}
+		if found {
+			what = host + "'s part"
+		} else {
+			what, parts = host, nil
+		}
 		if recipeProposes(open, host) {
 			// The pass's one proposal of several new parts, host's among
 			// them, moves forward whole, under its title.
@@ -624,7 +682,9 @@ func handleGroupRecipeService(
 				}
 			}
 		}
-		tiers = t.plan(parts)
+		if tiers = removal; found {
+			tiers = t.plan(parts)
+		}
 		if title == "" {
 			title = recipeServiceTitle(tiers, host)
 		}
@@ -664,7 +724,7 @@ func handleGroupRecipeService(
 	if recipeManagedService(comp, host) {
 		message += fmt.Sprintf(" Merging it imports %s into every stage or production environment made from the tiers it changes.", host)
 	}
-	result["message"] = message
+	result["message"] = message + recipeGoes(tiers)
 	return jsonResult(result), nil, nil
 }
 

@@ -256,7 +256,7 @@ func TestGroupRecipeService_ManagedNoTierCanTakeIt_SaysToAddByHand(t *testing.T)
 // by the same call: its open change is brought to main's tree and adds
 // nothing. It is withdrawn under the title it opened with, which says it
 // adds the service.
-// witness: internal/tools/hq_recipe_parts.go | 		if !found && recipeProposesOnly(open, host) { → 		if !found && open != nil && open.Title == recipeServiceTitle(nil, host) {
+// witness: internal/tools/hq_recipe_parts.go | 		if !found && recipeProposesOnly(open, host) && !recipeRemoves(open) { → 		if !found && open != nil && open.Title == recipeServiceTitle(nil, host) {
 // witness: internal/tools/hq_recipe_parts.go | writeRecipeChange(ctx, comp, open, open.Title, → writeRecipeChange(ctx, comp, open, recipeServiceTitle(nil, named),
 func TestGroupRecipeService_ManagedDeleted_WithdrawsItsOpenChange(t *testing.T) {
 	t.Parallel()

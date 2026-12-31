@@ -26,9 +26,9 @@ import (
 // (the Small Production tier's highly available variant, the AI Agent and
 // Stage tiers' as the Mate runs it), placed among the managed services ahead
 // of every runtime — every other line as main has it, as the Mate's recipe
-// change. It only ever adds: a managed service a tier carries and
-// the Mate's project does not may be one people want there, so nothing
-// removes it. Merging the change imports the service into every stage or
+// change. A managed service a tier carries and
+// the Mate's project does not stays there: it leaves only by a call that
+// means it (hq_recipe_keep.go). Merging the change imports the service into every stage or
 // production environment made from a tier it changes, so such a change waits
 // for a person to merge it (recipeLanding).
 

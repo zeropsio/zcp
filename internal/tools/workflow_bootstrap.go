@@ -68,6 +68,9 @@ func handleBootstrapComplete(ctx context.Context, engine *workflow.Engine, clien
 	// attestation path (managed-only).
 	if input.Step == "discover" {
 		if bootstrapSessionRoute(engine) == workflow.BootstrapRouteAdopt {
+			if refused := refuseAdoptRepository(input); refused != nil {
+				return convertError(refused, WithRecoveryStatus()), nil, nil
+			}
 			existing, listErr := ops.ListProjectServicesDirect(ctx, client, projectID)
 			if listErr == nil {
 				existing, listErr = passPreviews(ctx, client, rt.MateEnabled, existing)

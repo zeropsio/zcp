@@ -62,6 +62,32 @@ func TestHandleBootstrapComplete_AdoptEmptyPlanWithScope_AutoDerives(t *testing.
 	}
 }
 
+// BR-ADOPTNAME: An adoption that names its repository otherwise than the dev
+// service it adopts is refused with the reason, at the start and with the
+// services; the dev service's own name is taken. Breaks: the agent is told
+// nothing, and tells the person the repository has the name they asked for.
+// witness: internal/tools/adopt_activity_gate.go | if repository == "" || slices.Contains(targets, repository) && !another { → if repository != "" || !another {
+func TestHandleBootstrap_BRAdoptName_AnotherRepositoryNameIsRefusedWithTheReason(t *testing.T) {
+	t.Parallel()
+	services := []platform.ServiceStack{svc("workerdev", "nodejs@22"), svc("apidev", "nodejs@22"), svc("db", "postgresql@16")}
+	for _, c := range []struct {
+		name string
+		call map[string]any
+		want string
+	}{
+		{"at the start", map[string]any{"action": "start", "workflow": "bootstrap", "route": "adopt", "intent": "adopt", "repository": "worker"}, "named after its dev service"},
+		{"with the services", map[string]any{"action": "complete", "step": "discover", "scope": []any{"workerdev"}, "repository": "worker"}, "named after its dev service"},
+		{"one for two", map[string]any{"action": "complete", "step": "discover", "scope": []any{"workerdev", "apidev"}, "repository": "workerdev"}, "named after its dev service"},
+		{"its own name", map[string]any{"action": "complete", "step": "discover", "scope": []any{"workerdev"}, "repository": "workerdev"}, ""},
+	} {
+		result := callTool(t, adoptHarness(t, services), "zerops_workflow", c.call)
+		text := getTextContent(t, result)
+		if result.IsError != (c.want != "") || !strings.Contains(text, c.want) {
+			t.Errorf("%s: error %v, want %q in: %s", c.name, result.IsError, c.want, text)
+		}
+	}
+}
+
 // TestHandleBootstrapComplete_AdoptEmptyArrayWithScope_AutoDerives — Codex rev
 // 2: an empty JSON array plan must take the scoped auto-derive path too, not the
 // zero-target commit that would advance discover with no metas.

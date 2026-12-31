@@ -18,10 +18,11 @@ import (
 // hand-written tiers once. But a tier zcp itself wrote from this Mate, and
 // nobody changed since, still says what zcp composed — and a Mate's project
 // changes shape after its first recipe lands: its pairs move onto dev pools,
-// a part is added or removed, a runtime changes type. Left additive, such a
+// a part is added, a runtime changes type. Left additive, such a
 // tier described a dev service for good (two Mates' projects, 2026-10-27).
-// So zcp proposes its OWN tier anew when the project's shape changed, as the
-// Mate's recipe change, which HQ lands by itself unless its merge would
+// So zcp proposes its OWN tier anew when the project's shape changed, with
+// every service that tier lists and the project does not run (keepTierServices),
+// as the Mate's recipe change, which HQ lands by itself unless its merge would
 // change an environment made from the tier (recipeLanding).
 //
 // Its own: the tier's mark (bundle.StampTier) names this Mate and still
@@ -92,18 +93,26 @@ func recipeOwnedTiers(ctx context.Context, scratch *hq.Scratch, main, mateID str
 // each tier zcp owns there (comp.owned) whose shape — the services it
 // creates, bundle.TierShape — differs from what this Mate composes now. A
 // scale, a variable or a comment is no reason: those have their own
-// targeted proposals, and a tier of the same shape stays as main has it.
+// targeted proposals, and a tier of the same shape stays as main has it. Nor
+// is a service this Mate does not run: the tier keeps it (keepTierServices).
 func recipeReplacements(ctx context.Context, comp groupRecipeComposition) ([]recipe.File, error) {
+	t, err := readRecipeTiers(ctx, comp)
+	if err != nil {
+		return nil, err
+	}
 	var replaced []recipe.File
 	for _, file := range recipeTierFiles(comp.files) {
 		if !comp.owned[file.Path] {
 			continue
 		}
-		mainBody, found, err := comp.scratch.File(ctx, comp.main, file.Path)
-		if err != nil {
-			return nil, fmt.Errorf("could not read %q of the recipe repository %q (%w)", file.Path, hq.RecipeRepo, err)
+		mainBody, found := t.main[file.Path]
+		if !found {
+			continue
 		}
-		if !found || slices.Equal(bundle.TierShape(mainBody), bundle.TierShape(file.Body)) {
+		if file.Body, err = t.keepTierServices(mainBody, file.Body); err != nil {
+			return nil, fmt.Errorf("%s of the recipe repository %q: %w", file.Path, hq.RecipeRepo, err)
+		}
+		if slices.Equal(bundle.TierShape(mainBody), bundle.TierShape(file.Body)) {
 			continue
 		}
 		if file.Body, err = withoutDraftValues(ctx, comp, file.Path, mainBody, file.Body); err != nil {

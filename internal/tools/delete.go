@@ -207,6 +207,9 @@ func finishDelete(ctx context.Context, client platform.Client, projectID, stateD
 			if delErr := forgetHQPairState(stateDir, steps.Hostname); delErr != nil {
 				fmt.Fprintf(os.Stderr, "zcp: %v\n", delErr)
 			}
+			if markErr := markRecipeDeleted(stateDir, steps.Hostname); markErr != nil {
+				fmt.Fprintf(os.Stderr, "zcp: %v\n", markErr)
+			}
 		}
 		resp.Production = steps.Production
 	}
@@ -265,9 +268,9 @@ func deleteCheck(ctx context.Context, client platform.Client, projectID string, 
 // forgetStage takes from the pair's record what was true of the deleted stage's
 // service alone: the verified build integration and whether it answers HTTP. A
 // stage of several leaves the pair too (spec-mate §2.8a.4), and a pair's only
-// stage stays in it. Whether the group recipe's tiers still
-// carry the part is the recipe pass's to say (recipePartSteer): status names
-// the call while they do, and nothing once a change took it out.
+// stage stays in it. The delete means the app lets
+// the part go (markRecipeDeleted): status names the call that takes it out of
+// the group recipe's tiers while they carry it (recipePartSteer).
 func forgetStage(stateDir, hostname string) {
 	meta, err := workflow.FindServiceMeta(stateDir, hostname)
 	if err != nil || meta == nil || !slices.Contains(meta.StageHostnames(), hostname) {

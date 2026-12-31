@@ -3,10 +3,12 @@ package tools
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // adoptActivityGate refuses an adopt that targets a service with a LIVE
@@ -86,6 +88,24 @@ func adoptTargetHostnames(input WorkflowInput) []string {
 		}
 	}
 	return out
+}
+
+// refuseAdoptRepository refuses a repository name an adoption cannot keep: HQ
+// names each adopted pair's repository after its dev service (hqRepoNameOf),
+// so another name, or one for several dev services, would be dropped unsaid.
+func refuseAdoptRepository(input WorkflowInput) *platform.PlatformError {
+	repository := strings.TrimSpace(input.Repository)
+	targets := adoptTargetHostnames(input)
+	another := slices.ContainsFunc(targets, func(host string) bool {
+		return host != repository && !workflow.IsStageHostname(host)
+	})
+	if repository == "" || slices.Contains(targets, repository) && !another {
+		return nil
+	}
+	return platform.NewPlatformError(
+		platform.ErrInvalidParameter,
+		fmt.Sprintf("An adopted service's repository is named after its dev service, so repository=%q cannot be kept.", repository),
+		"Send the call again without repository, and tell the person the name their repository gets: the dev service's.")
 }
 
 // processStillLive confirms via GetProcess (authoritative, current) that the

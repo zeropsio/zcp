@@ -1404,7 +1404,7 @@ func groupRecipeAnswer(outcome recipeOutcome) map[string]any {
 		result["message"] = strings.ToUpper(outcome.Line[:1]) + outcome.Line[1:] + "."
 	case outcome.OnMain:
 		result["message"] = fmt.Sprintf(
-			"Main of the recipe repository %q already carries every tier of the recipe, so no tier is proposed: zcp adds only the tiers main lacks. To carry a service's scale into the tiers on main, call zerops_workflow action=\"group-recipe\" with scaling set to the service's hostname: it proposes only that service's verticalAutoscaling, floors applied, as the Mate's recipe change. To carry a managed service this project gained (a database, a cache, a storage), or a part of the app added or removed, call it with service set to the hostname: it proposes only that service added to, or removed from, each tier on main, as the Mate's recipe change."+recipeEditSteer,
+			"Main of the recipe repository %q already carries every tier of the recipe, so no tier is proposed: zcp adds only the tiers main lacks. To carry a service's scale into the tiers on main, call zerops_workflow action=\"group-recipe\" with scaling set to the service's hostname: it proposes only that service's verticalAutoscaling, floors applied, as the Mate's recipe change. To carry a managed service this project gained (a database, a cache, a storage), or a part of the app added, call it with service set to the hostname: it proposes only that service added to each tier on main, as the Mate's recipe change. A service the tiers list and this project does not run stays in them; when the person asks for it to go, the same call takes it out."+recipeEditSteer,
 			hq.RecipeRepo)
 	default:
 		result["message"] = fmt.Sprintf(
