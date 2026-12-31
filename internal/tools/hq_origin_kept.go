@@ -311,32 +311,32 @@ func hqKeptOnGitHub(stateDir string, state hq.MateRead, remotes func(app string)
 			continue
 		}
 		repo, read := pairRepo(m.HQ.AppID, m.HQ.Repo)
-		remote := repo.Remote
-		stop, settled := repo.Connection.Stop()
+		var origin *hq.RepoOrigin
+		if held, err := state.Repo(m.HQ.Repo); err == nil && held != nil && appErr == nil && app != nil && *app == m.HQ.AppID {
+			origin = held.Origin
+		}
+		remote, github := repo.Remote, hq.GitHubIn(nil, m.HQ.Repo, origin)
+		if read {
+			github = repo.GitHub(origin)
+		}
 		route := repoRoute{host: m.Hostname}
 		if moved != nil {
 			line := m.Hostname + ": " + originMovedWords(*moved)
-			if stop == "" && remote.Mirrored() && sameGitRepository(moved.From, remote.URL) {
+			if github.Stands == hq.GitHubWorks && sameGitRepository(moved.From, remote.URL) {
 				line += fmt.Sprintf(" A branch you pushed to GitHub yourself is continued under its name: take GitHub's tip of it (%s), push it to origin (%s) and open its draft with open-change.",
 					route.git("checkout <branch>", "fetch "+remote.URL+" <branch>", "merge FETCH_HEAD"), route.git("push origin <branch>"))
 			}
 			lines = append(lines, line)
 		}
-		held, heldErr := state.Repo(m.HQ.Repo)
-		stopped := appErr == nil && app != nil && *app == m.HQ.AppID &&
-			heldErr == nil && held != nil && held.Origin.Stopped()
-		unclear := repo.Connection != nil && !settled && remote.Mirrored()
 		var status string
-		switch {
-		case stop != "":
-			status = fmt.Sprintf("but its GitHub connection has stopped (%s), and merging waits", repo.Connection.Stands.Label)
-		case read && !remote.Mirrored():
-			status = "which HQ does not mirror now: " + mirrorStop(remote)
-		case stopped:
-			status = "which HQ does not mirror now: " + originStopWhy(nil, m.HQ.AppID, m.HQ.Repo)
-		case !read || unclear:
+		switch github.Stands {
+		case hq.GitHubUnknown:
 			status = "but the mirror status is unknown because HQ could not tell"
-		default:
+		case hq.GitHubStopped:
+			status = "but its GitHub connection has stopped: " + github.Say() + ". Merging waits"
+		case hq.GitHubOff:
+			status = "which HQ does not mirror now: " + github.Say()
+		case hq.GitHubWorks:
 			lines = append(lines, fmt.Sprintf("%s: its code is on GitHub at %s, which HQ mirrors, and its checkout's origin is its repository in HQ: %s",
 				m.Hostname, m.HQ.Origin.URL, originOnGitHub(route, guide)))
 			continue

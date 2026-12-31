@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/url"
@@ -129,52 +130,41 @@ func hqMirrorPass(ctx context.Context, stateDir string, hqc hq.Client, state hq.
 // unnamedStop is a told stop HQ's answer on the connection gives no reason for.
 const unnamedStop = "unknown"
 
-// tellMirror is what the agent is told now of repo's remote. HQ's answer on the
-// connection comes first (hq.Connection.Stop): a stop is said once for each
-// reason, also to an agent never told of the mirror, and while it stands nothing
-// is said mirrored. An answer that does not settle it keeps a stop as told, and
-// one that ends it says the mirror anew. Where that answer names no stop, origin
-// does, the repository's in the Mate's state: one it reports is said once as
-// unnamedStop, and ends with it. Where no stop was told and HQ gives no
-// such answer, the remote decides: that HQ mirrors
-// it to GitHub, when it is mirrored (RepoRemote.Mirrored) and the agent was
-// not told so of that GitHub repository; that HQ no longer mirrors it, when
-// the agent was told it does and it is not; that GitHub and HQ diverged, when
-// the agent still needs its realignment command. A notice that supplies the
+// tellMirror is what the agent is told now of repo's GitHub, by the one answer on
+// it (hq.AppRepo.GitHub; origin is the repository's in the Mate's state): a stop
+// is said once for each reason, also to an agent never told of the mirror; its
+// end says the mirror anew, or that nothing waits any more; a mirror and its end
+// are said once; and that GitHub and HQ diverged, while the agent still needs its
+// realignment command, which fetches from GitHub and so is offered only while
+// the connection works. An answer HQ cannot give changes nothing told. A notice that supplies the
 // command records it in the same hold. route is where repo's git runs.
 // again (develop's start) says a standing divergence with its command once
 // more: the agent that starts work there may be one the earlier notice never
 // reached, and the person asking to bring the mains in step needs it then.
 func tellMirror(stateDir string, hqc hq.Client, app, repo string, listed hq.AppRepo, origin *hq.RepoOrigin, guide mergeGuidance, route repoRoute, again bool) []string {
-	now, remote := workflow.HQRepoTold{}, listed.Remote
-	stop, settled := listed.Connection.Stop()
-	if remote.Mirrored() {
+	now, remote, github := workflow.HQRepoTold{}, listed.Remote, listed.GitHub(origin)
+	switch github.Stands {
+	case hq.GitHubUnknown:
+		return nil
+	case hq.GitHubWorks:
 		now = workflow.HQRepoTold{Mirror: gitHubRepoName(remote.URL), DivergedSince: remote.DivergedSince}
+	case hq.GitHubStopped, hq.GitHubOff:
 	}
 	var lines []string
 	_ = workflow.TellHQRepo(stateDir, app, repo, func(told *workflow.HQRepoTold) error {
-		if now.StopWord = stop; remote != nil && !settled {
-			now.StopWord = told.StopWord
-			if now.StopWord == "" || now.StopWord == unnamedStop {
-				now.StopWord = ""
-				if origin.Stopped() {
-					now.StopWord = unnamedStop
-				}
-			}
-		}
-		if now.StopWord != "" {
-			now.Mirror = ""
+		if github.Stands == hq.GitHubStopped {
+			now.StopWord = cmp.Or(github.Word, told.StopWord, unnamedStop)
 		}
 		switch {
 		case now.StopWord != "" && now.StopWord != told.StopWord:
-			lines = append(lines, connectionStoppedWords(listed.Connection))
+			lines = append(lines, connectionStoppedWords(github))
 		case now.StopWord != "":
 		case now.Mirror == "" && told.StopWord != "":
-			lines = append(lines, "The stopped GitHub connection you were told of is over: "+mirrorStop(remote)+". Merging in Mate no longer waits for it. Keep pushing your branch to origin and opening its change, never to GitHub.")
+			lines = append(lines, "The stopped GitHub connection you were told of is over: "+github.Say()+". Merging in Mate no longer waits for it. Keep pushing your branch to origin and opening its change, never to GitHub.")
 		case now.Mirror != "" && now.Mirror != told.Mirror:
 			lines = append(lines, mirroredWords(now.Mirror))
 		case now.Mirror == "" && told.Mirror != "":
-			lines = append(lines, stoppedWords(told.Mirror, remote))
+			lines = append(lines, stoppedWords(told.Mirror, github))
 		}
 		if now.DivergedSince != "" && (now.DivergedSince != told.DivergedSince || again) {
 			line, offered := divergedWords(hqc, app, repo, route, remote.URL, now.DivergedSince, guide)
@@ -202,40 +192,20 @@ func mirroredWords(name string) string {
 		"Work still goes on a branch of your own, pushed to origin, its change opened with open-change.", name)
 }
 
-// connectionStoppedWords is the pass's line for a connection HQ says stopped:
-// HQ's own sentence of the reason, and what the agent does meanwhile.
-func connectionStoppedWords(c *hq.Connection) string {
-	why, until := "HQ cannot reach it on GitHub now.", "until that is solved"
-	if c != nil && c.Stands.Line != "" {
-		why = c.Stands.Line
-	}
-	if c != nil && c.Turn != nil && *c.Turn == hq.TurnStructureWriters {
+// connectionStoppedWords is the pass's line for a stopped connection: the
+// reason, and what the agent does meanwhile.
+func connectionStoppedWords(github hq.GitHubAnswer) string {
+	until := "until that is solved"
+	if github.ByAdmins {
 		until = "for an Owner or Admin to restore access"
 	}
-	return fmt.Sprintf("Its GitHub connection has stopped. %s Keep working against origin in Mate. Merging waits %s. Never push directly to GitHub.", why, until)
+	return fmt.Sprintf("Its GitHub connection has stopped. %s Keep working against origin in Mate. Merging waits %s. Never push directly to GitHub.", sentenceOf(github.Why), until)
 }
 
 // stoppedWords is the pass's line for a repository the agent was told HQ
-// mirrors to name on GitHub, whose remote is no mirror now (mirrorStop).
-func stoppedWords(name string, remote *hq.RepoRemote) string {
-	return fmt.Sprintf("HQ no longer mirrors it to GitHub (%s): %s. Keep pushing your branch to origin and opening its change, never to GitHub.", name, mirrorStop(remote))
-}
-
-// mirrorStop is why a remote is no mirror (RepoRemote.Mirrored), as HQ reads
-// it, with the one thing a person does about it.
-func mirrorStop(remote *hq.RepoRemote) string {
-	switch {
-	case remote == nil:
-		return "its GitHub remote was disconnected; a person reconnects it in Mate"
-	case remote.Via != hq.RemoteViaApp:
-		return "it now goes through a person's token, which HQ only follows; a person connects it through the organisation's GitHub app in Mate to have it mirrored"
-	case remote.GitHubState == hq.GitHubArchived:
-		return "the repository is archived on GitHub; a person unarchives it there, or disconnects it in Mate"
-	case remote.GitHubState == hq.GitHubGone:
-		return "GitHub no longer gives HQ the repository (deleted, moved or out of the GitHub app's reach); a person gives the app access to it again, or disconnects it in Mate"
-	default:
-		return "HQ cannot use its GitHub remote since " + remote.InvalidSince + "; a person reconnects it in Mate"
-	}
+// mirrors to name on GitHub, which HQ mirrors nowhere now.
+func stoppedWords(name string, github hq.GitHubAnswer) string {
+	return fmt.Sprintf("HQ no longer mirrors it to GitHub (%s): %s. Keep pushing your branch to origin and opening its change, never to GitHub.", name, github.Say())
 }
 
 // divergedWords is the pass's line for a repository whose GitHub default

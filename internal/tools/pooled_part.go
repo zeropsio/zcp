@@ -1282,7 +1282,11 @@ func (b *pooledBirth) codeBesideParts(ctx context.Context, plan *workflow.Servic
 	}
 	if file == nil {
 		taken, err := addressTaken(ctx, b.d.batch.stateDir, hqc, scratch, full, plan.Repository, address)
+		stopped := (*originStoppedError)(nil)
 		switch {
+		case errors.As(err, &stopped):
+			github := gitHubOf(func(app string) ([]hq.AppRepo, error) { return hqc.AppRepos(ctx, app) }, appID, plan.Repository, stopped.origin)
+			return fmt.Sprintf("%s It is unknown whether main of %q holds the history of %s, because HQ cannot reach it on GitHub now: %s. Tell the person that, and send the same call again once HQ reaches it.", running, plan.Repository, source, github.Say()), false
 		case err != nil:
 			return unread(err)
 		case taken:
@@ -1302,6 +1306,13 @@ func (b *pooledBirth) codeBesideParts(ctx context.Context, plan *workflow.Servic
 		}
 	}
 	return fmt.Sprintf("%s The history of %s is not in: main of %q already holds other code, and Mate never joins two histories. Tell the person that these parts run without that code. To run that code with its history, send a new start with the same `code`, and with a repository name and part names that are not used yet. Copy its files into a lease's branch only if the person says its history can be left out.", running, source, plan.Repository), false
+}
+
+// originStoppedError is an address HQ cannot reach until a person restores its connection.
+type originStoppedError struct{ origin *hq.RepoOrigin }
+
+func (e *originStoppedError) Error() string {
+	return "the GitHub connection to " + e.origin.URL + " has stopped"
 }
 
 // addressTaken is whether url is the address repository's code comes from: its
@@ -1325,7 +1336,7 @@ func addressTaken(ctx context.Context, stateDir string, repos partRepositories, 
 		return false, nil
 	}
 	if repo.Origin.Stopped() {
-		return false, fmt.Errorf("the GitHub connection to %s has stopped", url)
+		return false, &originStoppedError{origin: repo.Origin}
 	}
 	return true, nil
 }
@@ -1743,6 +1754,7 @@ func unbornMainRefusal(ctx context.Context, repos partRepositories, full, appID,
 // as the Mate's state names them; remotes reads why HQ cannot reach an origin.
 func unbornMainOf(rows []hq.MateRepo, remotes func(app string) ([]hq.AppRepo, error), full, appID, repository string) error {
 	var origin *hq.RepoOrigin
+	unborn := false
 	for _, r := range rows {
 		if r.Name != repository {
 			continue
@@ -1751,20 +1763,29 @@ func unbornMainOf(rows []hq.MateRepo, remotes func(app string) ([]hq.AppRepo, er
 			if err := firstCodeHold(full, *r.First); err != nil {
 				return err
 			}
-			if *r.First == hq.FirstUnborn && r.Origin != nil && !r.Origin.Stopped() {
-				if r.Origin.Mode == hq.OriginFollowed {
-					return followedCodeMissing(full, r.Origin.URL)
-				}
-				return platform.NewPlatformError(platform.ErrPrerequisiteMissing, fmt.Sprintf("%s has no main from %s.", full, r.Origin.URL), "Check that the origin has a first commit and reconnect it before sending the same plan again.")
-			}
+			unborn = *r.First == hq.FirstUnborn
 		}
 		origin = r.Origin
 		break
 	}
-	if origin.Stopped() {
-		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
-			fmt.Sprintf("%s has no %s (refused): HQ cannot reach %s, the origin connected to it: %s", full, hqBase, origin.URL, originStopWhy(remotes, appID, repository)),
-			"Nothing was opened, written or imported. Tell the person that; waiting does not bring it in. Send the same plan again once HQ holds main.")
+	if unborn && origin != nil && origin.Mode == hq.OriginFollowed {
+		return followedCodeMissing(full, origin.URL)
+	}
+	if origin != nil && origin.Mode == hq.OriginOnGitHub {
+		switch github := gitHubOf(remotes, appID, repository, origin); github.Stands {
+		case hq.GitHubStopped, hq.GitHubOff:
+			return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+				fmt.Sprintf("%s has no %s (refused): HQ cannot reach %s, the origin connected to it: %s", full, hqBase, origin.URL, github.Say()),
+				"Nothing was opened, written or imported. Tell the person that; waiting does not bring it in. Send the same plan again once HQ holds main.")
+		case hq.GitHubUnknown:
+			return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+				fmt.Sprintf("%s has no %s yet (refused), and whether HQ reaches %s, the origin connected to it, is not known now", full, hqBase, origin.URL),
+				"Nothing was opened, written or imported. Send the same plan again once HQ holds main.")
+		case hq.GitHubWorks:
+		}
+	}
+	if unborn && origin != nil {
+		return platform.NewPlatformError(platform.ErrPrerequisiteMissing, fmt.Sprintf("%s has no main from %s.", full, origin.URL), "Check that the origin has a first commit and reconnect it before sending the same plan again.")
 	}
 	if origin != nil {
 		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,

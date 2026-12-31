@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/hq"
@@ -288,7 +287,7 @@ func originWithdrawWords(req ops.OriginRequest) string {
 // when the state's application or repositories were not read: whether the
 // address already is an origin is then unknown. remotes reads the
 // application's repositories with their remotes now (nil: unread), for a
-// realignment the connected repository needs (connectedRealignment).
+// realignment the connected repository needs (connectedGitHub).
 func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, remotes func(app string) ([]hq.AppRepo, error), stateDir string) (originAnswer, error) {
 	app, err := state.App()
 	if err != nil {
@@ -322,10 +321,14 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 	if holder != "" && !origin.Stopped() {
 		connected := &originConnected{Origin: req, Repo: holder}
 		if holder == req.Repo {
+			now, works := connectedGitHub(hqc, remotes, appID, holder, &origin, route, mergeGuidanceOf(hq.HeardState(state)))
+			if !works && req.Ref != "" {
+				now += fmt.Sprintf(" Ask for %q again once its GitHub connection works: only then can it be fetched from there.", req.Ref)
+				req.Ref = ""
+			}
 			return originAnswer{Connected: connected,
 				NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ. %sTake its code first, and never ask for a token: %s. %s%s",
-					req.URL, holder, originNoPartWords(holder, noPart, true), originFromHQ(route), originKept(req, origin.Mode, route, mergeGuidanceOf(hq.HeardState(state)))+originRefWords(req, route, origin.Mode != hq.OriginOnGitHub, origin.Mode),
-					connectedRealignment(hqc, remotes, appID, holder, origin.Mode, route, mergeGuidanceOf(hq.HeardState(state))))}, nil
+					req.URL, holder, originNoPartWords(holder, noPart, true), originFromHQ(route), originKept(req, origin.Mode, route, mergeGuidanceOf(hq.HeardState(state)))+originRefWords(req, route, origin.Mode != hq.OriginOnGitHub, origin.Mode), now)}, nil
 		}
 		return originAnswer{Connected: connected,
 			NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ, not of %s. Its code lives in %s: work there, and plan your parts into repository %q — never bring the same code into a second repository, and never ask for a token: %s.",
@@ -346,7 +349,7 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 				asked.URL, asked.Repo, req.Repo, originAskedRefWords(asked, req))}, nil
 	}
 	if origin.Stopped() {
-		return originAnswerStopped(req, originStopWhy(remotes, appID, holder)), nil
+		return originAnswerStopped(req, gitHubOf(remotes, appID, holder, &origin).Say()), nil
 	}
 	if !ops.IsGitHubRepository(req.URL) {
 		return originAnswerOutside(req, repos, route, noPart, stateDir)
@@ -379,34 +382,14 @@ func originAnswerStopped(req ops.OriginRequest, why string) originAnswer {
 			stopped, req.Repo, req.URL) + ops.CardPlace}
 }
 
-// stoppedLine is HQ's sentence on a connection, without its full stop, "" where
-// HQ gives none or says the connection works.
-func stoppedLine(c *hq.Connection) string {
-	if stop, settled := c.Stop(); c == nil || stop == "" && settled {
-		return ""
-	}
-	return strings.TrimSuffix(c.Stands.Line, ".")
-}
-
-// originStopWhy is why HQ cannot reach repo's GitHub repository and what a
-// person does about it: HQ's own sentence, else from its remote read now.
-func originStopWhy(remotes func(app string) ([]hq.AppRepo, error), app, repo string) string {
+// gitHubOf is how repo of app stands with GitHub, read now; origin alone answers
+// where the list does not read.
+func gitHubOf(remotes func(app string) ([]hq.AppRepo, error), app, repo string, origin *hq.RepoOrigin) hq.GitHubAnswer {
+	var listed []hq.AppRepo
 	if remotes != nil && app != "" {
-		if listed, err := remotes(app); err == nil {
-			for _, r := range listed {
-				if r.Name != repo {
-					continue
-				}
-				if line := stoppedLine(r.Connection); line != "" {
-					return line
-				}
-				if !r.Remote.Mirrored() {
-					return mirrorStop(r.Remote)
-				}
-			}
-		}
+		listed, _ = remotes(app)
 	}
-	return "the repository is archived or gone there, or the GitHub app is suspended, replaced or removed; a person restores it in Mate"
+	return hq.GitHubIn(listed, repo, origin)
 }
 
 // outsideHolder is the repository, other than repository, that an address
@@ -480,28 +463,36 @@ func originNoPartWords(repo string, noPart, held bool) string {
 	return fmt.Sprintf("%s and no part of the app exists yet, so there is no dev copy to take it into: read it from HQ with `zcp repo %[2]s` (its files) and `zcp repo %[2]s <path>…` (a file or a folder), plan the parts from what it holds with zerops_workflow action=\"start\" workflow=\"bootstrap\" route=\"classic\" — never guess its stack or ask the person what it is written in — and take the code as below in the dev copy bootstrap makes. ", when, repo)
 }
 
-// connectedRealignment is, for a repository kept on GitHub, the one change
-// that brings GitHub's default branch and HQ's `main` back in step when HQ's
-// remote of it, read now, says they diverged (divergedWords) — as a `main`
+// connectedGitHub is what the answer for a repository kept on GitHub adds, read
+// now, and whether a fetch from GitHub can be offered: that its connection
+// stopped, or the one change that brings GitHub's default branch and HQ's `main`
+// back in step when they diverged (divergedWords) — as a `main`
 // Mate seeded before the connect and the GitHub repository's own do: the
 // agent asks again once the person connected it, and this answer, not a
-// later pass, is where it hears so. "" in step, outside GitHub or with no
-// read; a read HQ did not answer says develop's start tells it.
-func connectedRealignment(hqc hq.Client, remotes func(app string) ([]hq.AppRepo, error), app, repo, mode string, route repoRoute, guide mergeGuidance) string {
-	if mode != hq.OriginOnGitHub || remotes == nil || app == "" {
-		return ""
+// later pass, is where it hears so. "" in step or outside GitHub; a read HQ did
+// not answer says develop's start tells it.
+func connectedGitHub(hqc hq.Client, remotes func(app string) ([]hq.AppRepo, error), app, repo string, origin *hq.RepoOrigin, route repoRoute, guide mergeGuidance) (string, bool) {
+	if origin.Mode != hq.OriginOnGitHub || remotes == nil || app == "" {
+		return "", true
 	}
 	listed, err := remotes(app)
 	if err != nil {
-		return " Whether GitHub's default branch and HQ's `main` are in step did not read: start develop, which says so and how to bring them back in step."
+		return " Whether GitHub's default branch and HQ's `main` are in step did not read: start develop, which says so and how to bring them back in step.", false
+	}
+	switch github := hq.GitHubIn(listed, repo, origin); github.Stands {
+	case hq.GitHubStopped, hq.GitHubOff:
+		return fmt.Sprintf(" HQ cannot reach it on GitHub now: %s.", github.Say()), false
+	case hq.GitHubUnknown:
+		return "", false
+	case hq.GitHubWorks:
 	}
 	for _, r := range listed {
-		if r.Name == repo && r.Remote.Mirrored() && r.Remote.DivergedSince != "" {
+		if r.Name == repo && r.Remote.DivergedSince != "" {
 			words, _ := divergedWords(hqc, app, repo, route, r.Remote.URL, r.Remote.DivergedSince, guide)
-			return " " + words
+			return " " + words, true
 		}
 	}
-	return ""
+	return "", true
 }
 
 // originMainFromGitHub is what connecting a GitHub repository does to its

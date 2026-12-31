@@ -4987,8 +4987,11 @@ crosses the conversation.
   With `origin.mode=stopped`, only `historicalOrigin=` names the former address. Never fetch a branch from it.
   Status names every remote without the credentials a URL may carry (`***@`).
   Develop's start, which runs the pass, tells per repository kept on GitHub that HQ mirrors it, that
-  its checkout's origin is its repository in HQ, and how the work goes; for one whose remote, read
-  then, is no mirror (`hq.RepoRemote.Mirrored`), it says instead why and who brings it back.
+  its checkout's origin is its repository in HQ, and how the work goes. How a repository stands with
+  GitHub is one answer, `hq.AppRepo.GitHub`: it works; it has stopped, with HQ's sentence and who
+  restores it; or it is not known. Develop's start, the repository pass, the origin and mirror asks and
+  a plan's address only say that answer, and a fetch from GitHub is offered only while it works
+  (HM-STARTFETCH, HM-OLDACTS, OR-REFWORKS).
   If the remotes do not read, the mirror status is unknown. The hq-git playbook,
   which AGENTS.md's git host paragraph points at for a repository kept on GitHub or a pending
   origin move, says the same for `origin.mode=github`, and that `checkoutOrigin` names a move still
@@ -5016,12 +5019,11 @@ crosses the conversation.
   gone — the pass says once that HQ no longer mirrors it, why, and that a person unarchives it on
   GitHub or reconnects it in Mate; mirrored again, it is said again. HQ's own answer on the
   connection (`connection`: `stands.word`, its `line`, whose `turn`) comes before the remote: a word
-  merging waits for (`hq.Connection.Stop`) is said once for each reason, in HQ's sentence, also to an
+  merging waits for (`hq.GitHubStopped`) is said once for each reason, in HQ's sentence, also to an
   agent never told of the mirror (HM-FIRSTSTOP), and while it stands nothing is said mirrored. An
-  answer that settles nothing — none, an unclear one, a word this zcp does not know — keeps a stop as
-  told; where none was told, an origin the Mate's state reports `stopped` is said once without a reason, and
-  otherwise the reading is the remote's. The realignment follows `divergedSince` alone
-  (HM-OLDACTS). Every repository with a told mirror or stop is read so, and one told alone brings the pass, also for a repository no change,
+  answer that settles nothing — an unclear one, a word this zcp does not know — changes nothing told;
+  an origin the Mate's state reports `stopped` is said once all the same. The realignment is offered for
+  a `divergedSince` only while the connection works (HM-OLDACTS). Every repository with a told mirror or stop is read so, and one told alone brings the pass, also for a repository no change,
   pair or lease names any more (`workflow.HQToldRepos`, `workflow.HasHQToldMirror`).
   `zerops_mirror` also checks the outcome for main (§5.11). While the remote reads
   `divergedSince`, the pass offers the realignment command once per divergence, and develop's start offers it again while the divergence stands, since an agent the
@@ -5212,7 +5214,7 @@ token or address crosses the conversation.
   same `requested` answer and says how that connection stands instead: the first copy runs, or the
   last push of main was held back, in HQ's own sentence of the connection where it gives one; the card says
   why and what follows, and nobody is asked to pick a repository again.
-  One whose origin reports `main=stopped` says the same way why HQ cannot reach it (`originStopWhy`: HQ's
+  One whose origin reports `main=stopped` says the same way why HQ cannot reach it (`gitHubOf`: HQ's
   sentence, else zcp's words of the remote).
 - **Withdraw.** `zerops_mirror action=withdraw` takes `repo` (required). The agent withdraws an
   ask it no longer needs instead of telling the person in chat that a card is outdated. It writes

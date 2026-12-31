@@ -25,11 +25,12 @@ func connectionSays(word, label, line, turn string) *hq.Connection {
 	return c
 }
 
-// HM-FIRSTSTOP: A Mate hears each stop of a repository's GitHub connection once, with HQ's reason and that merging waits, also when it begins beside one already stopped; an unclear, unfamiliar or missing answer keeps the stop as told, or, where none was, says the one the repository's origin reports, and recovery says the mirror anew; breaks: a Mate works for days beside a suspended GitHub app and nobody hears why its merge waits, or it says the same reason at every pass.
+// HM-FIRSTSTOP: A Mate hears each stop of a repository's GitHub connection once, with HQ's reason and that merging waits, also when it begins beside one already stopped; an unclear or unfamiliar answer keeps the stop as told, or, where none was, says the one the repository's origin reports, and recovery says the mirror anew; breaks: a Mate works for days beside a suspended GitHub app and nobody hears why its merge waits, or it says the same reason at every pass.
 // witness: internal/tools/hq_github_mirror.go | case now.StopWord != "" && now.StopWord != told.StopWord: → case now.StopWord != "" && told.Mirror != "":
 // witness: internal/tools/hq_github_mirror.go | case now.StopWord != "" && now.StopWord != told.StopWord: → case now.StopWord != "":
-// witness: internal/tools/hq_github_mirror.go | if now.StopWord = stop; remote != nil && !settled { → if now.StopWord = stop; remote == nil && !settled {
-// witness: internal/tools/hq_github_mirror.go | if origin.Stopped() { → if false {
+// witness: internal/tools/hq_github_mirror.go | cmp.Or(github.Word, told.StopWord, unnamedStop) → cmp.Or(github.Word, unnamedStop)
+// witness: internal/tools/hq_github_mirror.go | listed.GitHub(origin) → listed.GitHub(nil)
+// witness: internal/tools/hq_github_mirror.go | case hq.GitHubUnknown: → case hq.GitHubStand(-1):
 // witness: internal/hq/repos.go | "main_refused": false, → "main_refused": true,
 func TestTellMirror_HMFirstStop_SaysEachStopOnce(t *testing.T) {
 	t.Parallel()
@@ -54,15 +55,15 @@ func TestTellMirror_HMFirstStop_SaysEachStopOnce(t *testing.T) {
 		{"the same stop", hq.AppRepo{Remote: app, Connection: suspended}, nil, nil},
 		{"HQ cannot tell", hq.AppRepo{Remote: app, Connection: connectionSays("unknown", "Connection unclear", "", "")}, nil, nil},
 		{"a word of tomorrow", hq.AppRepo{Remote: app, Connection: connectionSays("resting", "Resting", "", "")}, nil, nil},
-		{"an HQ that does not say", hq.AppRepo{Remote: app}, nil, nil},
 		{"another reason", hq.AppRepo{Remote: gone, Connection: archived}, []string{"GitHub archived this repository.", "Merging waits until that is solved."}, nil},
+		{"HQ cannot tell whether it is over", hq.AppRepo{Remote: app, Connection: connectionSays("unknown", "Connection unclear", "", "")}, nil, down},
 		{"recovery", hq.AppRepo{Remote: app, Connection: inStep}, []string{"HQ mirrors it to GitHub now (acme/app)"}, nil},
 		{"in step still", hq.AppRepo{Remote: app, Connection: inStep}, nil, nil},
 		{"GitHub's branch rules refuse HQ's push of main, and pull requests merge", hq.AppRepo{Remote: app, Connection: connectionSays("main_refused", "Push refused", "GitHub refused Mate’s push of main. Check the branch rules there.", hq.TurnStructureWriters)}, nil, nil},
 		{"the first reason again", hq.AppRepo{Remote: app, Connection: suspended}, []string{"GitHub suspended the GitHub app on acme."}, nil},
 		{"disconnected", hq.AppRepo{Connection: connectionSays("mate_only", "Only in Mate", "", "nobody")}, []string{"is over: its GitHub remote was disconnected", "Merging in Mate no longer waits for it."}, nil},
 		{"disconnected still", hq.AppRepo{Connection: connectionSays("mate_only", "Only in Mate", "", "nobody")}, nil, nil},
-		{"a stop with no answer on the connection", hq.AppRepo{Remote: app}, []string{"Its GitHub connection has stopped. HQ cannot reach it on GitHub now.", "Merging waits until that is solved."}, down},
+		{"a stop with no answer on the connection", hq.AppRepo{Remote: app}, []string{"Its GitHub connection has stopped. The repository is archived or gone there", "a person restores it in Mate. Keep working", "Merging waits until that is solved."}, down},
 		{"the same stop under a word of tomorrow", hq.AppRepo{Remote: app, Connection: connectionSays("resting", "Resting", "", "")}, nil, down},
 		{"its reason named", hq.AppRepo{Remote: app, Connection: suspended}, []string{"GitHub suspended the GitHub app on acme."}, down},
 		{"over", hq.AppRepo{Remote: app, Connection: inStep}, []string{"HQ mirrors it to GitHub now (acme/app)"}, nil},
@@ -119,64 +120,73 @@ func TestMirrorPass_HMStopRead_ReadsAToldStopAgain(t *testing.T) {
 	}
 }
 
-// HM-OLDACTS: The command that realigns GitHub and HQ follows the remote's own divergence, whatever HQ says of the connection or whether it says anything; breaks: a sentence for people changes or withholds the one command that brings both back in step.
-// witness: internal/tools/hq_github_mirror.go | DivergedSince: remote.DivergedSince} → DivergedSince: map[bool]string{true: remote.DivergedSince}[settled]}
-func TestTellMirror_HMOldActs_KeepsTheRealignment(t *testing.T) {
+// HM-OLDACTS: The command that realigns GitHub and HQ, a fetch from GitHub with it, is offered only while the connection works, whatever HQ's sentence on it, and offered once it works again; breaks: a Mate is sent to fetch from a repository whose app GitHub suspended, and tells the person its own failed fetch.
+// witness: internal/hq/repos.go | case r.Connection != nil && !settled: → case r.Connection == nil && !settled:
+func TestTellMirror_HMOldActs_OffersTheRealignmentWhileItWorks(t *testing.T) {
 	t.Parallel()
 	hqc, err := hq.Open(testhttp.Own(t), hq.Identity{Origin: "https://hq.example", Key: "k", ProjectID: labMate, OrgID: labOrg})
 	if err != nil {
 		t.Fatal(err)
 	}
 	diverged := &hq.RepoRemote{URL: stoppedOnGitHub, Via: hq.RemoteViaApp, DivergedSince: "2026-12-12T14:47:58.000Z"}
-	command := func(c *hq.Connection) string {
-		for _, line := range tellMirror(t.TempDir(), hqc, labApp, "appdev", hq.AppRepo{Remote: diverged, Connection: c}, nil, mergeGuidance{known: true}, plannedRoute(handedOverCopy()), false) {
-			if strings.Contains(line, "checkout -b "+realignBranch) {
-				return line
-			}
+	said := func(dir, word string, again bool) string {
+		return strings.Join(tellMirror(dir, hqc, labApp, "appdev", hq.AppRepo{Remote: diverged, Connection: connectionSays(word, "x", "Another sentence.", "mate")}, nil, mergeGuidance{known: true}, plannedRoute(handedOverCopy()), again), "\n")
+	}
+	const fetch = "fetch " + stoppedOnGitHub
+	for _, word := range []string{"suspended", "out_of_reach", "unknown", "resting"} {
+		dir := t.TempDir()
+		if got := said(dir, word, true); strings.Contains(got, fetch) || strings.Contains(got, "HQ mirrors it to GitHub now") {
+			t.Errorf("%s: a fetch from GitHub is offered: %s", word, got)
 		}
-		return ""
-	}
-	old := command(nil)
-	if old == "" {
-		t.Fatal("an HQ that says nothing of the connection gives no realignment")
-	}
-	for _, word := range []string{"both_moved", "resting", "suspended"} {
-		if got := command(connectionSays(word, "x", "Another sentence.", "mate")); got != old {
-			t.Errorf("%s: the realignment reads %q, want %q", word, got, old)
+		if got := said(dir, "both_moved", false); !strings.Contains(got, fetch) || !strings.Contains(got, "checkout -b "+realignBranch) {
+			t.Errorf("after %s: no realignment: %s", word, got)
 		}
 	}
 }
 
-// HM-STARTSTOP: Develop's start says of a pair whose GitHub connection stopped that merging waits, by HQ's label, even where its remote is still valid; breaks: the start says HQ mirrors a repository whose app GitHub suspended.
-// witness: internal/tools/hq_origin_kept.go | case stop != "": → case false:
+// HM-STARTSTOP: Develop's start says of a pair whose GitHub connection stopped that merging waits, HQ's sentence and who restores it, even where its remote is still valid; breaks: the start says HQ mirrors a repository whose app GitHub suspended.
+// witness: internal/hq/repos.go | return a.Why + "; an Owner or Admin restores it in Mate" → return a.Why
 func TestKeptOnGitHub_HMStartStop_SaysTheStop(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{Hostname: "appdev", Mode: topology.PlanModeDev, HQ: &workflow.HQRepoRef{AppID: labApp, Repo: "app", Origin: &workflow.HQOrigin{Mode: hq.OriginOnGitHub, URL: stoppedOnGitHub}}}); err != nil {
-		t.Fatal(err)
-	}
-	said := strings.Join(hqKeptOnGitHub(dir, hq.MateRead{}, func(string) ([]hq.AppRepo, error) {
-		return []hq.AppRepo{{Name: "app", Remote: &hq.RepoRemote{URL: stoppedOnGitHub, Via: hq.RemoteViaApp}, Connection: connectionSays("suspended", "Suspended", "GitHub suspended the GitHub app.", hq.TurnStructureWriters)}}, nil
-	}), "\n")
-	if !strings.Contains(said, "its GitHub connection has stopped (Suspended), and merging waits.") || strings.Contains(said, "which HQ mirrors") {
+	said := startSays(t, connectionSays("suspended", "Suspended", "GitHub suspended the GitHub app.", hq.TurnStructureWriters))
+	if !strings.Contains(said, "its GitHub connection has stopped: GitHub suspended the GitHub app; an Owner or Admin restores it in Mate. Merging waits.") || strings.Contains(said, "which HQ mirrors") {
 		t.Errorf("develop's start says %q", said)
 	}
 }
 
 // HM-STARTUNCLEAR: Develop's start calls the mirror's state unknown while HQ's answer on the connection is unclear or a word this zcp does not know; breaks: the start says HQ mirrors a repository HQ cannot reach.
-// witness: internal/tools/hq_origin_kept.go | repo.Connection != nil && !settled → repo.Connection != nil && settled
+// witness: internal/tools/hq_origin_kept.go | case hq.GitHubUnknown: → case hq.GitHubStand(-1):
 func TestKeptOnGitHub_HMStartUnclear_ClaimsNoMirror(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{Hostname: "appdev", Mode: topology.PlanModeDev, HQ: &workflow.HQRepoRef{AppID: labApp, Repo: "app", Origin: &workflow.HQOrigin{Mode: hq.OriginOnGitHub, URL: stoppedOnGitHub}}}); err != nil {
-		t.Fatal(err)
-	}
 	for _, word := range []string{"unknown", "resting"} {
-		said := strings.Join(hqKeptOnGitHub(dir, hq.MateRead{}, func(string) ([]hq.AppRepo, error) {
-			return []hq.AppRepo{{Name: "app", Remote: &hq.RepoRemote{URL: stoppedOnGitHub, Via: hq.RemoteViaApp}, Connection: connectionSays(word, "x", "", "")}}, nil
-		}), "\n")
-		if !strings.Contains(said, "mirror status is unknown") || strings.Contains(said, "which HQ mirrors") {
+		if said := startSays(t, connectionSays(word, "x", "", "")); !strings.Contains(said, "mirror status is unknown") || strings.Contains(said, "which HQ mirrors") {
 			t.Errorf("%s: develop's start says %q", word, said)
 		}
 	}
+}
+
+// HM-STARTFETCH: Develop's start names the fetch that continues a branch pushed to GitHub only while the connection works; breaks: an agent is given a fetch GitHub refuses.
+// witness: internal/tools/hq_origin_kept.go | if github.Stands == hq.GitHubWorks && → if github.Stands != hq.GitHubStopped &&
+func TestKeptOnGitHub_HMStartFetch_OnlyWhileItWorks(t *testing.T) {
+	t.Parallel()
+	for word, want := range map[string]bool{"in_step": true, "suspended": false, "unknown": false, "resting": false} {
+		said := startSays(t, connectionSays(word, "x", "A sentence.", ""))
+		if got := strings.Contains(said, "fetch "+stoppedOnGitHub); got != want {
+			t.Errorf("%s: a fetch from GitHub offered %v, want %v: %s", word, got, want, said)
+		}
+	}
+}
+
+// startSays is develop's start on a pair kept on GitHub whose origin just moved off it.
+func startSays(t *testing.T, connection *hq.Connection) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{Hostname: "appdev", Mode: topology.PlanModeDev, HQ: &workflow.HQRepoRef{AppID: labApp, Repo: "app",
+		Origin:      &workflow.HQOrigin{Mode: hq.OriginOnGitHub, URL: stoppedOnGitHub},
+		OriginMoved: &workflow.HQOriginMoved{From: stoppedOnGitHub, To: "https://hq.example/git/o/a/app.git"}}}); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(hqKeptOnGitHub(dir, hq.MateRead{}, func(string) ([]hq.AppRepo, error) {
+		return []hq.AppRepo{{Name: "app", Remote: &hq.RepoRemote{URL: stoppedOnGitHub, Via: hq.RemoteViaApp}, Connection: connection}}, nil
+	}), "\n")
 }

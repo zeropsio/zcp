@@ -155,9 +155,9 @@ func TestOriginRequest_ORReused_AnotherRepositoryCanAskAfterWithdrawal(t *testin
 // The connection is made while the first copy runs or main is held back: the
 // answer says so and sends nobody to pick a repository that is picked.
 //
-// witness: internal/tools/mirror.go | remote.Mirrored() && complete → remote.Mirrored() || complete
-// witness: internal/tools/mirror.go | case "copying": → case "copyings":
-// witness: internal/tools/mirror.go | case mainRefused: → case "refusals":
+// witness: internal/tools/mirror.go | github.Stands == hq.GitHubWorks && complete → github.Stands == hq.GitHubWorks || complete
+// witness: internal/tools/mirror.go | case origin.Main == "copying": → case origin.Main == "copyings":
+// witness: internal/tools/mirror.go | case origin.Main == mainRefused: → case origin.Main == "refusals":
 func TestMirror_ORMirror_OnlyCopiedMainEndsTheAsk(t *testing.T) {
 	t.Parallel()
 	const url = "https://github.com/example/app"
@@ -176,8 +176,10 @@ func TestMirror_ORMirror_OnlyCopiedMainEndsTheAsk(t *testing.T) {
 }
 
 // OR-STOPLINE: Why a repository on GitHub cannot be reached is HQ's own sentence wherever HQ gives one, and zcp's words only without it; breaks: an agent sends the person to unarchive a repository while HQ says the app was removed.
-// witness: internal/tools/origin.go | if line := stoppedLine(r.Connection); line != "" { → if line := stoppedLine(r.Connection); line != "" && r.Remote.Mirrored() {
-// witness: internal/tools/mirror.go | case hq.OriginMainStopped: → case "stoppeds":
+// witness: internal/hq/repos.go | Word: word, Why: cmp.Or(line, r.Remote.unusable(), gitHubStopUnnamed) → Word: word, Why: cmp.Or(r.Remote.unusable(), line, gitHubStopUnnamed)
+// witness: internal/hq/repos.go | case origin.Stopped() || r.Remote.InvalidSince != "": → case r.Remote.InvalidSince != "":
+// witness: internal/tools/mirror.go | case github.Stands == hq.GitHubStopped: → case github.Stands == hq.GitHubOff:
+// witness: internal/tools/mirror.go | case github.Stands == hq.GitHubUnknown: → case github.Stands == hq.GitHubOff:
 func TestOriginStopWhy_ORStopLine_PrefersHQsSentence(t *testing.T) {
 	t.Parallel()
 	const url, line = "https://github.com/example/app", "This GitHub app was deleted on GitHub."
@@ -195,13 +197,31 @@ func TestOriginStopWhy_ORStopLine_PrefersHQsSentence(t *testing.T) {
 		{"HQ says the connection moves", mirrored, connectionSays("catching_up", "Catching up", "Mate sends main.", ""), "a person restores it in Mate"},
 	} {
 		repos := []hq.AppRepo{{Name: "app", Remote: tc.remote, Connection: tc.connection}}
-		why := originStopWhy(func(string) ([]hq.AppRepo, error) { return repos, nil }, "a1", "app")
+		why := gitHubOf(func(string) ([]hq.AppRepo, error) { return repos, nil }, "a1", "app", &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped}).Say()
 		if !strings.Contains(why, tc.want) || strings.HasSuffix(why, ".") {
 			t.Errorf("%s: %q, want %q", tc.name, why, tc.want)
 		}
 		answer, err := mirrorAnswerOf(ops.MirrorRequest{Repo: "app"}, repos, &hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped}})
 		if err != nil || answer.Requested == nil || !strings.Contains(answer.NextActions, tc.want) || strings.Contains(answer.NextActions, "where they pick") {
 			t.Errorf("%s: the mirror ask is answered %q (%v)", tc.name, answer.NextActions, err)
+		}
+	}
+	refused := connectionSays("content_refused", "Files refused", "Mate could not take in the files.", "")
+	suspended := connectionSays("suspended", "Suspended", "GitHub suspended the app.", hq.TurnStructureWriters)
+	unclear := connectionSays("unknown", "Connection unclear", "Mate cannot tell whether GitHub still allows access.", "")
+	for _, tc := range []struct {
+		main       string
+		connection *hq.Connection
+		want       string
+	}{
+		{"copying", refused, "Mate could not take in the files"},
+		{"copied", suspended, "GitHub suspended the app; an Owner or Admin restores it in Mate"},
+		{"copied", unclear, "Mate cannot tell whether GitHub still allows access"},
+	} {
+		repos := []hq.AppRepo{{Name: "app", Remote: mirrored, Connection: tc.connection}}
+		answer, err := mirrorAnswerOf(ops.MirrorRequest{Repo: "app"}, repos, &hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub, Main: tc.main}})
+		if err != nil || answer.Connected != nil || !strings.Contains(answer.NextActions, tc.want) || strings.Contains(answer.NextActions, "nobody has to do anything") {
+			t.Errorf("main %s, connection %s: %q (%v)", tc.main, tc.connection.Stands.Word, answer.NextActions, err)
 		}
 	}
 	held := []hq.AppRepo{{Name: "app", Remote: mirrored, Connection: connectionSays("held_for_release", "Held", "GitHub is behind until the release ends.", "")}}

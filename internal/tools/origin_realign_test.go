@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/testhttp"
 )
 
@@ -14,7 +15,7 @@ import (
 // then, says GitHub's default branch and HQ's main diverged; in step, kept
 // in Mate or unread, it carries none, and an unread one points at develop's
 // start.
-// witness: internal/tools/origin.go | if r.Name == repo && r.Remote.Mirrored() && r.Remote.DivergedSince != "" { → if false {
+// witness: internal/tools/origin.go | if r.Name == repo && r.Remote.DivergedSince != "" { → if false {
 func TestOriginAnswer_ORRealign_ConnectedCarriesTheRealignment(t *testing.T) {
 	t.Parallel()
 	hqc, err := hq.Open(testhttp.Own(t), hq.Identity{Origin: "https://hq.example", Key: "k", ProjectID: "p1", OrgID: "org"})
@@ -25,6 +26,7 @@ func TestOriginAnswer_ORRealign_ConnectedCarriesTheRealignment(t *testing.T) {
 	diverged := []hq.AppRepo{{Name: "app", Remote: &hq.RepoRemote{URL: url, Via: hq.RemoteViaApp, DivergedSince: "2026-12-12T14:47:58.000Z"}}}
 	inStep := []hq.AppRepo{{Name: "app", Remote: &hq.RepoRemote{URL: url, Via: hq.RemoteViaApp}}}
 	other := []hq.AppRepo{{Name: "web", Remote: diverged[0].Remote}}
+	stopped := []hq.AppRepo{{Name: "app", Remote: diverged[0].Remote, Connection: connectionSays("suspended", "Suspended", "GitHub suspended the app.", hq.TurnStructureWriters)}}
 	read := func(repos []hq.AppRepo, err error) func(string) ([]hq.AppRepo, error) {
 		return func(string) ([]hq.AppRepo, error) { return repos, err }
 	}
@@ -40,13 +42,35 @@ func TestOriginAnswer_ORRealign_ConnectedCarriesTheRealignment(t *testing.T) {
 		{"kept on GitHub, in step", hq.OriginOnGitHub, read(inStep, nil), ""},
 		{"another repository diverged", hq.OriginOnGitHub, read(other, nil), ""},
 		{"kept in Mate", hq.OriginFollowed, read(diverged, nil), ""},
+		{"stopped", hq.OriginOnGitHub, read(stopped, nil), "GitHub suspended the app; an Owner or Admin restores it in Mate"},
 		{"unread", hq.OriginOnGitHub, read(nil, errors.New("unavailable")), "start develop"},
 		{"no read", hq.OriginOnGitHub, nil, ""},
 	}
 	for _, tt := range tests {
-		got := connectedRealignment(hqc, tt.remotes, "a1", "app", tt.mode, route, mergeGuidance{known: true})
+		got, _ := connectedGitHub(hqc, tt.remotes, "a1", "app", &hq.RepoOrigin{URL: url, Mode: tt.mode}, route, mergeGuidance{known: true})
 		if tt.want == "" && got != "" || tt.want != "" && !strings.Contains(got, tt.want) {
 			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+// OR-REFWORKS — The connected answer for a branch or tag names the fetch from GitHub only while the connection works, else that it can be asked for again once it does; breaks: the agent runs a fetch GitHub refuses and reports a missing branch.
+// witness: internal/tools/origin.go | if !works && req.Ref != "" { → if works && req.Ref == "" {
+func TestOriginAnswer_ORRefWorks_AFetchOnlyWhileItWorks(t *testing.T) {
+	t.Parallel()
+	const url = "https://github.com/acme/later"
+	app := "a1"
+	state := hq.NewMateState(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "app", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub, Main: "copied"}}}})
+	for word, works := range map[string]bool{"in_step": true, "content_refused": false, "unknown": false} {
+		remotes := func(string) ([]hq.AppRepo, error) {
+			return []hq.AppRepo{{Name: "app", Remote: &hq.RepoRemote{URL: url, Via: hq.RemoteViaApp}, Connection: connectionSays(word, "x", "A sentence.", "")}}, nil
+		}
+		got, err := originAnswerOf(ops.OriginRequest{URL: url, Repo: "app", Ref: "next"}, state, hq.Client{}, remotes, t.TempDir())
+		if err != nil || got.Connected == nil {
+			t.Fatalf("%s: %+v, %v", word, got, err)
+		}
+		if strings.Contains(got.NextActions, "fetch "+url) != works || strings.Contains(got.NextActions, "again once its GitHub connection works") == works {
+			t.Errorf("%s: works %v, said %s", word, works, got.NextActions)
 		}
 	}
 }

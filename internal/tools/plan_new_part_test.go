@@ -655,7 +655,7 @@ func TestPlanNewPart_PPFileOther_AMainWithOtherCodeRefusesTheFile(t *testing.T) 
 
 // witness: internal/tools/pooled_part.go | if holds != ops.SeedMainWritten { → if holds != ops.SeedMainWritten && false {
 // witness: internal/tools/pooled_part.go | 	case in: → 	case !in:
-// witness: internal/tools/pooled_part.go | It is unknown whether main of → main lacks the file of
+// witness: internal/tools/pooled_part.go | It is unknown whether main of %q holds the history of %s: → main of %q lacks the history of %s:
 func TestPlanNewPart_PPFileBeside_TheAnswerSaysWhatBecameOfTheFile(t *testing.T) {
 	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("testdata", "history.bundle"))
@@ -697,6 +697,7 @@ func TestPlanNewPart_PPFileBeside_TheAnswerSaysWhatBecameOfTheFile(t *testing.T)
 // witness: internal/tools/pooled_part.go | 		case taken: → 		case !taken:
 // witness: internal/tools/pooled_part.go | 		if len(named) != 1 { → 		if len(named) > 1 {
 // witness: internal/tools/pooled_part.go | repo.Origin == nil || !topology.SameRepoURL(repo.Origin.URL, url) → repo.Origin == nil
+// witness: internal/tools/pooled_part.go | case errors.As(err, &stopped): → case errors.As(err, &stopped) && stopped.origin == nil:
 // witness: internal/tools/pooled_part.go | in, _, err := sharesHistory(ctx, scratch, full, kept) → _, _, err := sharesHistory(ctx, scratch, full, kept); in := true
 func TestPlanNewPart_PPAddressBeside_TheAnswerSaysWhatBecameOfTheAddress(t *testing.T) { //nolint:paralleltest // t.Setenv
 	const own, other = "https://gitlab.com/acme/shop", "https://gitlab.com/acme/old-shop"
@@ -721,6 +722,12 @@ func TestPlanNewPart_PPAddressBeside_TheAnswerSaysWhatBecameOfTheAddress(t *test
 	t.Setenv("GIT_CONFIG_GLOBAL", config)
 	says(lab, own, own+" is not in: main of \"app\" already holds other code")
 	says(lab, other, "is not in")
+	const stopped = "https://github.com/acme/stopped-shop"
+	lab.hq.mu.Lock()
+	lab.hq.origins["app"] = hq.RepoOrigin{URL: stopped, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped}
+	lab.hq.mu.Unlock()
+	lab.snapshotMate(t.Context())
+	says(lab, stopped, "a person restores it in Mate. Tell the person that, and send the same call again once HQ reaches it")
 	born := newNewPartLabOn(t, false, nil)
 	born.hq.mu.Lock()
 	born.hq.lands = true

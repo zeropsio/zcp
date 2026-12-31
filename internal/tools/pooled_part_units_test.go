@@ -392,27 +392,37 @@ func TestPooledPlan_PPPoolScale_NewPoolTakesItsSiblingsScale(t *testing.T) {
 // as a repository a person made empty; while HQ cannot reach the origin, it
 // names the cause and what a person does, never a wait.
 // witness: internal/tools/pooled_part.go | 		origin = r.Origin → 		origin = &hq.RepoOrigin{}
-// witness: internal/tools/pooled_part.go | 	if origin.Stopped() { → 	if origin.Stopped() && false {
+// witness: internal/tools/pooled_part.go | case hq.GitHubStopped, hq.GitHubOff: → case hq.GitHubOff:
 func TestPooledPlan_PPUnbornOrigin_StillBroughtInFromItsOrigin(t *testing.T) {
 	t.Parallel()
 	const url = "https://github.com/acme/docs"
 	archived := func(string) ([]hq.AppRepo, error) {
 		return []hq.AppRepo{{Name: "docs", Remote: &hq.RepoRemote{Via: hq.RemoteViaApp, GitHubState: hq.GitHubArchived, InvalidSince: "2026-12-29T10:00:00Z"}}}, nil
 	}
+	refused := func(string) ([]hq.AppRepo, error) {
+		return []hq.AppRepo{{Name: "docs", Remote: &hq.RepoRemote{Via: hq.RemoteViaApp}, Connection: connectionSays("content_refused", "Files refused", "Mate could not take in the files.", "")}}, nil
+	}
+	works := func(string) ([]hq.AppRepo, error) {
+		return []hq.AppRepo{{Name: "docs", Remote: &hq.RepoRemote{Via: hq.RemoteViaApp}}}, nil
+	}
+	unborn := hq.FirstUnborn
 	tests := []struct {
-		name  string
-		repos []hq.MateRepo
-		want  []string
-		not   string
+		name    string
+		repos   []hq.MateRepo
+		want    []string
+		not     string
+		remotes func(string) ([]hq.AppRepo, error)
 	}{
-		{"kept on GitHub, main not in yet", []hq.MateRepo{{Name: "docs", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub}}}, []string{url, "takes a moment"}, "a person made it empty"},
-		{"on GitHub, out of HQ's reach", []hq.MateRepo{{Name: "docs", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped}}}, []string{"HQ cannot reach " + url, "a person unarchives it there", "waiting does not bring it in"}, "takes a moment"},
-		{"no origin", []hq.MateRepo{{Name: "docs"}}, []string{"a person made it empty"}, "origin"},
-		{"another repository's origin", []hq.MateRepo{{Name: "web", Origin: &hq.RepoOrigin{URL: "https://github.com/acme/web"}}}, []string{"a person made it empty"}, "origin"},
+		{"unborn, its files refused", []hq.MateRepo{{Name: "docs", First: &unborn, Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub, Main: "copying"}}}, []string{url, "Mate could not take in the files", "waiting does not bring it in"}, "has a first commit", refused},
+		{"unborn, its origin works", []hq.MateRepo{{Name: "docs", First: &unborn, Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub, Main: "copying"}}}, []string{"has a first commit"}, "HQ cannot reach", works},
+		{"kept on GitHub, main not in yet", []hq.MateRepo{{Name: "docs", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub}}}, []string{url, "takes a moment"}, "a person made it empty", works},
+		{"on GitHub, out of HQ's reach", []hq.MateRepo{{Name: "docs", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped}}}, []string{"HQ cannot reach " + url, "a person unarchives it there", "waiting does not bring it in"}, "takes a moment", archived},
+		{"no origin", []hq.MateRepo{{Name: "docs"}}, []string{"a person made it empty"}, "origin", works},
+		{"another repository's origin", []hq.MateRepo{{Name: "web", Origin: &hq.RepoOrigin{URL: "https://github.com/acme/web"}}}, []string{"a person made it empty"}, "origin", works},
 	}
 	for _, tt := range tests {
 		refusal := (*platform.PlatformError)(nil)
-		if err := unbornMainOf(tt.repos, archived, "a1/docs", "a1", "docs"); !errors.As(err, &refusal) {
+		if err := unbornMainOf(tt.repos, tt.remotes, "a1/docs", "a1", "docs"); !errors.As(err, &refusal) {
 			t.Fatalf("%s: %v, want a refusal", tt.name, err)
 		}
 		said := refusal.Message + " " + refusal.Suggestion

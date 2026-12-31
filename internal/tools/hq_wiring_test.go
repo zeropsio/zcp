@@ -621,7 +621,7 @@ func TestDevelopStart_SaysHowEachRepositorysCodeIsKept(t *testing.T) {
 			name: "kept on GitHub, archived there", origin: &hq.RepoOrigin{URL: github, Mode: hq.OriginOnGitHub}, archived: true,
 			record: workflow.HQOrigin{Mode: hq.OriginOnGitHub, URL: github},
 			want: []string{
-				"appdev: its code is on GitHub at " + github + ", which HQ does not mirror now: the repository is archived on GitHub; a person unarchives it there, or disconnects it in Mate",
+				"appdev: its code is on GitHub at " + github + ", but its GitHub connection has stopped: the repository is archived on GitHub; a person unarchives it there, or disconnects it in Mate. Merging waits.",
 				"never push to GitHub",
 			},
 			never: []string{"which HQ mirrors,", "HQ alone puts that branch on GitHub"},
@@ -676,7 +676,7 @@ func TestDevelopStart_SaysHowEachRepositorysCodeIsKept(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_origin_kept.go | case !read || unclear: → case unclear:
+// witness: internal/tools/hq_origin_kept.go | case hq.GitHubUnknown: → case hq.GitHubStand(-1):
 func TestDevelopStart_HWMirrorStatus_AnUnreadRemoteNeverPromisesMirroring(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
@@ -696,7 +696,7 @@ func TestDevelopStart_HWMirrorStatus_AnUnreadRemoteNeverPromisesMirroring(t *tes
 	}{
 		{"timeout", labApp, "", failed, "mirror status is unknown"},
 		{"no reader", labApp, "", nil, "mirror status is unknown"},
-		{"stopped", labApp, hq.OriginMainStopped, failed, "HQ does not mirror now"},
+		{"stopped", labApp, hq.OriginMainStopped, failed, "its GitHub connection has stopped"},
 		{"stopped elsewhere", "other", hq.OriginMainStopped, failed, "mirror status is unknown"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1112,7 +1112,7 @@ func TestReconcileHQRepositories_OutsideAMate_GivesNoPairANewRepository(t *testi
 	}
 }
 
-// witness: internal/tools/hq_origin_kept.go | case !read || unclear: → case read || unclear:
+// witness: internal/tools/hq_origin_kept.go | 		if read { → 		if !read {
 func TestDevelopStart_HKStopped_OnlyAConfirmedMirrorCanPromiseDelivery(t *testing.T) {
 	t.Parallel()
 	const url = "https://github.com/example/app"
@@ -1133,7 +1133,7 @@ func TestDevelopStart_HKStopped_OnlyAConfirmedMirrorCanPromiseDelivery(t *testin
 		}
 		lines := hqKeptOnGitHub(dir, hq.MateRead{}, remotes)
 		got := strings.Join(lines, " ")
-		want := "does not mirror"
+		want := "its GitHub connection has stopped"
 		if unread {
 			want = "unknown"
 		}

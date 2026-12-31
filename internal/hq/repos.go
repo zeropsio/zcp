@@ -1,11 +1,14 @@
 package hq
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 )
 
 // AppRepo is one of an application's repositories as HQ lists them
@@ -18,8 +21,7 @@ type AppRepo struct {
 	// Main names the branch HQ's `main` stands for: GitHub's default branch in
 	// a repository that follows one, "main" in every other.
 	Main RepoMain `json:"main"`
-	// Connection is how HQ says the repository's connection stands, nil from an
-	// HQ that does not say.
+	// Connection is how HQ says the repository's connection stands.
 	Connection *Connection `json:"connection"`
 }
 
@@ -60,10 +62,10 @@ var connectionStops = map[string]bool{
 	"token": false, "token_refused": false, "token_expired": false,
 }
 
-// Stop is the word of a connection whose merging waits, "" for any other, and
-// whether HQ's answer settles it: no answer, an unclear one and a word this
-// zcp does not know leave open whether a stop said before still stands.
-func (c *Connection) Stop() (word string, settled bool) {
+// stop is the word of a connection whose merging waits, "" for any other, and
+// whether HQ's answer settles it: an unclear one and a word this zcp does not
+// know settle nothing.
+func (c *Connection) stop() (word string, settled bool) {
 	if c == nil {
 		return "", false
 	}
@@ -72,6 +74,79 @@ func (c *Connection) Stop() (word string, settled bool) {
 		return "", known
 	}
 	return c.Stands.Word, true
+}
+
+// GitHubStand is how a repository stands with GitHub through HQ.
+type GitHubStand int
+
+const (
+	// GitHubUnknown: HQ cannot tell, says a word this zcp does not know, or was not read.
+	GitHubUnknown GitHubStand = iota
+	// GitHubWorks: HQ mirrors the repository, and GitHub answers a fetch.
+	GitHubWorks
+	// GitHubStopped: merging waits until the connection is restored.
+	GitHubStopped
+	// GitHubOff: HQ mirrors it nowhere, so nothing waits.
+	GitHubOff
+)
+
+// GitHubAnswer is the one answer on a repository's GitHub every reader says.
+type GitHubAnswer struct {
+	Stands GitHubStand
+	// Word is HQ's word of a stop, "" where HQ names none.
+	Word string
+	// Why is why it does not work, with no full stop: HQ's own sentence where HQ
+	// gives one.
+	Why string
+	// ByAdmins is whether HQ says an Owner or Admin restores it.
+	ByAdmins bool
+}
+
+// Say is Why with who restores it.
+func (a GitHubAnswer) Say() string {
+	if a.ByAdmins {
+		return a.Why + "; an Owner or Admin restores it in Mate"
+	}
+	return a.Why
+}
+
+const gitHubStopUnnamed = "the repository is archived or gone there, or the GitHub app is suspended, replaced or removed; a person restores it in Mate"
+
+// GitHub is how the repository stands with GitHub; origin is how the Mate's
+// state names it, nil for none.
+func (r AppRepo) GitHub(origin *RepoOrigin) GitHubAnswer {
+	word, settled := r.Connection.stop()
+	line := ""
+	if r.Connection != nil && (word != "" || !settled) {
+		line = strings.TrimSuffix(r.Connection.Stands.Line, ".")
+	}
+	switch {
+	case word != "":
+		turn := r.Connection.Turn
+		return GitHubAnswer{Stands: GitHubStopped, Word: word, Why: cmp.Or(line, r.Remote.unusable(), gitHubStopUnnamed), ByAdmins: turn != nil && *turn == TurnStructureWriters}
+	case r.Remote == nil:
+		return GitHubAnswer{Stands: GitHubOff, Why: "its GitHub remote was disconnected; a person reconnects it in Mate"}
+	case r.Remote.Via != RemoteViaApp:
+		return GitHubAnswer{Stands: GitHubOff, Why: "it now goes through a person's token, which HQ only follows; a person connects it through the organisation's GitHub app in Mate to have it mirrored"}
+	case origin.Stopped() || r.Remote.InvalidSince != "":
+		return GitHubAnswer{Stands: GitHubStopped, Why: cmp.Or(line, r.Remote.unusable(), gitHubStopUnnamed)}
+	case r.Connection != nil && !settled:
+		return GitHubAnswer{Why: line}
+	default:
+		return GitHubAnswer{Stands: GitHubWorks}
+	}
+}
+
+// GitHubIn is GitHub of the repository name in repos; one the list does not
+// hold, or a list nobody could read, leaves origin alone to answer.
+func GitHubIn(repos []AppRepo, name string, origin *RepoOrigin) GitHubAnswer {
+	if i := slices.IndexFunc(repos, func(r AppRepo) bool { return r.Name == name }); i >= 0 {
+		return repos[i].GitHub(origin)
+	}
+	if origin.Stopped() {
+		return GitHubAnswer{Stands: GitHubStopped, Why: gitHubStopUnnamed}
+	}
+	return GitHubAnswer{}
 }
 
 // RepoMain is a repository's main as HQ lists it.
@@ -104,11 +179,18 @@ const (
 	GitHubGone     = "gone"
 )
 
-// Mirrored is whether HQ mirrors the repository to GitHub now: its remote
-// goes through the organisation's GitHub app and HQ has not found it
-// unusable. The one answer every reader of a mirror asks.
-func (r *RepoRemote) Mirrored() bool {
-	return r != nil && r.Via == RemoteViaApp && r.InvalidSince == ""
+// unusable is why HQ cannot use an app remote, "" for one it can.
+func (r *RepoRemote) unusable() string {
+	switch {
+	case r == nil || r.InvalidSince == "":
+		return ""
+	case r.GitHubState == GitHubArchived:
+		return "the repository is archived on GitHub; a person unarchives it there, or disconnects it in Mate"
+	case r.GitHubState == GitHubGone:
+		return "GitHub no longer gives HQ the repository (deleted, moved or out of the GitHub app's reach); a person gives the app access to it again, or disconnects it in Mate"
+	default:
+		return "HQ cannot use its GitHub remote since " + r.InvalidSince + "; a person reconnects it in Mate"
+	}
 }
 
 // The ways HQ reaches a repository's remote. Through the organisation's

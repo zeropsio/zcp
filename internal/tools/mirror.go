@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -135,30 +136,38 @@ func mirrorAnswerOf(req ops.MirrorRequest, repos []hq.AppRepo, repo *hq.MateRepo
 			"repo is a repository of the application in HQ, by its name: "+have+".")
 	}
 	remote := repos[i].Remote
-	complete := true
-	if repo != nil && repo.Origin != nil && repo.Origin.Main != "" {
-		settled := repo.Origin.Main == mainCopied || repo.Origin.Main == "paused"
-		complete = repo.Origin.Mode == hq.OriginOnGitHub && settled && remote != nil && topology.SameRepoURL(repo.Origin.URL, remote.URL)
+	var origin *hq.RepoOrigin
+	if repo != nil {
+		origin = repo.Origin
 	}
-	if remote.Mirrored() && complete {
+	github := repos[i].GitHub(origin)
+	complete := true
+	if origin != nil && origin.Main != "" {
+		settled := origin.Main == mainCopied || origin.Main == "paused"
+		complete = origin.Mode == hq.OriginOnGitHub && settled && remote != nil && topology.SameRepoURL(origin.URL, remote.URL)
+	}
+	if github.Stands == hq.GitHubWorks && complete {
 		return mirrorAnswer{
 			Connected: &mirrorConnected{Mirror: ops.MirrorConnection{Repo: req.Repo, URL: remote.URL}},
 			NextActions: fmt.Sprintf("Nothing was asked: %s already has a remote in HQ, %s. If the person asked to connect it, tell them so in one sentence; "+
 				"they change or disconnect it in Mate, never through you.", req.Repo, remote.URL),
 		}, nil
 	}
-	if repo != nil && remote != nil && (remote.Mirrored() || repo.Origin.Stopped()) {
-		standing, connection := "", repos[i].Connection
-		switch repo.Origin.Main {
-		case "copying":
+	if remote != nil {
+		standing := ""
+		switch {
+		case github.Stands == hq.GitHubStopped:
+			standing = "the connection has stopped: " + github.Say()
+		case github.Stands == hq.GitHubUnknown:
+			standing = cmp.Or(github.Why, "HQ cannot tell now whether GitHub still allows access to it")
+		case github.Stands != hq.GitHubWorks || origin == nil:
+		case origin.Main == "copying":
 			standing = "HQ is making the first copy of main there, and the card in Mate says whether a person has to do anything for it"
-		case mainRefused:
+		case origin.Main == mainRefused:
 			standing = "HQ's last push of main there was held back, and the card in Mate says why and what follows"
-			if connection != nil && connection.Stands.Line != "" {
+			if connection := repos[i].Connection; connection != nil && connection.Stands.Line != "" {
 				standing = strings.TrimSuffix(connection.Stands.Line, ".")
 			}
-		case hq.OriginMainStopped:
-			standing = "HQ cannot reach it there now: " + originStopWhy(func(string) ([]hq.AppRepo, error) { return repos, nil }, "app", req.Repo)
 		}
 		if standing != "" {
 			return mirrorAnswer{
