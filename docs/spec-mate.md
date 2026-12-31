@@ -7449,7 +7449,8 @@ The model is the backup:
 
 **A stand-up stops at dev.** When `zerops_standup` stops short, the agent deploys the dev halves,
 starts their dev servers and verifies them. Only the system deploys the stages.
-The same division applies to later develop sessions and newly created pairs (spec-workflows D2f).
+The same division applies to later develop sessions and newly created pairs, except a pair that
+pushes to a repository of its own (spec-workflows D2f).
 
 **A change's description.** A change opens with a title of
 what it holds and nothing more, while the person reviews it by what it says. So the

@@ -438,6 +438,9 @@ func mateStandUpStages(runtimeMetas map[string]*workflow.ServiceMeta, scope []st
 	for _, h := range scope {
 		m := runtimeMetas[h]
 		if m != nil && m.Hostname == h && m.ModeFor(h) == topology.ModeStandard {
+			if m.GitPushState == topology.GitPushConfigured && !m.CodeInHQ() {
+				continue // its push builds the stage (workflow's stageKeptByMate)
+			}
 			stages = append(stages, m.StageHostnames()...)
 		}
 	}

@@ -76,9 +76,10 @@ func TestDevelop_WDDevClose_CreatedPairClosesOnDevAlone(t *testing.T) {
 		scope       []string
 		push        topology.GitPushState
 		firstDeploy string
+		hq          *workflow.HQRepoRef
 	}{
 		{name: "first deploy", scope: []string{"appdev"}},
-		{name: "explicit stage with push configured", scope: []string{"appdev", "api"}, push: topology.GitPushConfigured, firstDeploy: "2026-11-30T12:01:00Z"},
+		{name: "explicit stage with push configured", scope: []string{"appdev", "api"}, push: topology.GitPushConfigured, firstDeploy: "2026-11-30T12:01:00Z", hq: &workflow.HQRepoRef{AppID: "app-1", Repo: "shop"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -92,6 +93,7 @@ func TestDevelop_WDDevClose_CreatedPairClosesOnDevAlone(t *testing.T) {
 				BootstrappedAt:   "2026-11-30T12:00:00Z",
 				CloseDeployMode:  topology.CloseModeAuto,
 				GitPushState:     tc.push,
+				HQ:               tc.hq,
 				FirstDeployedAt:  tc.firstDeploy,
 			}); err != nil {
 				t.Fatal(err)
@@ -125,6 +127,48 @@ func TestDevelop_WDDevClose_CreatedPairClosesOnDevAlone(t *testing.T) {
 				t.Fatalf("dev deployed and verified, session still waiting: %+v", workflow.AutoCloseProgressOf(dir, ws))
 			}
 		})
+	}
+}
+
+// A pair that pushes to a repository of its own is delivered by that push,
+// which builds the stage: the session waits for it.
+// witness: internal/tools/workflow_develop.go | m.GitPushState == topology.GitPushConfigured && !m.CodeInHQ() → false
+func TestDevelop_WDOwnRepo_APushToItsOwnRepositoryClosesOnTheStage(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	engine := workflow.NewEngine(dir, workflow.EnvContainer, nil)
+	if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{
+		Hostname:         "appdev",
+		Mode:             topology.PlanModeStandard,
+		Stages:           []topology.StageRef{{Hostname: "api", SetupName: "api"}},
+		BootstrapSession: "session-1",
+		BootstrappedAt:   "2026-11-30T12:00:00Z",
+		CloseDeployMode:  topology.CloseModeAuto,
+		GitPushState:     topology.GitPushConfigured,
+		FirstDeployedAt:  "2026-11-30T12:01:00Z",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	serviceType := platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}
+	client := platform.NewMock().WithServices([]platform.ServiceStack{
+		{ID: "svc-dev", Name: "appdev", ServiceStackTypeInfo: serviceType},
+		{ID: "svc-api", Name: "api", ServiceStackTypeInfo: serviceType},
+	})
+	result, _, err := handleDevelopBriefing(context.Background(), engine, client, "project-1",
+		WorkflowInput{Intent: "ship the form", Scope: []string{"appdev"}}, runtime.Info{InContainer: true, MateEnabled: true}, nil)
+	if err != nil || result.IsError {
+		t.Fatalf("develop start failed: %v, %s", err, extractText(result))
+	}
+	t.Cleanup(func() { _ = workflow.DeleteWorkSession(dir, os.Getpid()) })
+	ws, err := workflow.CurrentWorkSession(dir)
+	if err != nil || ws == nil {
+		t.Fatalf("work session = %+v, %v", ws, err)
+	}
+	const at = "2026-12-01T12:00:00Z"
+	ws.Deploys = map[string][]workflow.DeployAttempt{"api": {{AttemptedAt: at, End: landed("av-1", at)}}}
+	ws.Verifies = map[string][]workflow.VerifyAttempt{"api": {{AttemptedAt: at, PassedAt: at, Passed: true}}}
+	if !workflow.EvaluateAutoClose(dir, ws) {
+		t.Fatalf("the push built and verified the stage, session still waiting: %+v", workflow.AutoCloseProgressOf(dir, ws))
 	}
 }
 

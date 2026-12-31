@@ -950,7 +950,7 @@ func buildSSHCommandWithin(targetServiceID, workingDir, setup string, includeGit
 	//
 	//   1. Bootstrap-mounted service: InitServiceGit already ran post-mount
 	//      — .git/, identity, and HEAD all present. Every guard here no-ops.
-	//   2. Cold path (migration / `sudo rm -rf /var/www/.git`): no .git/.
+	//   2. Cold path (migration, a lost .git/): no .git/.
 	//      The init guard creates it; identity + HEAD are filled fresh.
 	//   3. Service provisioned via buildFromGit (or any upstream clone):
 	//      .git/ exists but carries the cloning user's identity (or none).
