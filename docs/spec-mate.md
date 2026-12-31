@@ -4276,7 +4276,7 @@ a span attribute.
   in a URL.
 - HQ links every project that runs a Mate — one it holds as a Mate or as a devstage; a plain
   project (S27) runs no Mate server and only calls. Otherwise HQ closes the link with the reason
-  (`not_a_mate`, `key_refused`, `key_too_wide`, `key_not_sensitive`). The service id
+  (`not_a_mate`, `key_refused`, `key_without_project`, `key_too_wide`, `key_not_sensitive`). The service id
   the Mate names is a label: the key carries no service, and two Mates in one project would be one
   trust zone anyway.
 - **One link per project, newest wins.** A new link for the project closes the older one with a
@@ -5333,7 +5333,7 @@ for git (§5.10), the recipe proposed and its AI Agent tier read for the stand-u
 names checked before HQ is asked for it, whether this project is the Chief (§2.11). zcp reads the key from the
 live env store at each call, its Zerops calls included, so a regenerated key is the one it presents,
 without a restart of zcp or of the agent that started it. A refusal is HQ's word on
-the key (`key_refused`, `key_too_wide`, `key_not_sensitive`, `not_a_mate`), said once; what
+the key (`key_refused`, `key_without_project`, `key_too_wide`, `key_not_sensitive`, `not_a_mate`), said once; what
 keeps the dev services' git on HQ then asks no more on a clock, only at the next read of the Mate's state,
 which its link's opening brings, or at the service's next start. A call HQ or Zerops does not answer is
 retried on the bounded backoff of §0 rule 4.
@@ -5758,7 +5758,7 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
   (`reason: "send"`), then those not askable from here (`"owner_only"`), each with HQ's words on why and the way on.
   The list and a detailed send use the same receiver state. Deletion, setup and stopping come first.
   A complete empty listing can prove absence before hand-over, start or restart.
-  A live link overrides a stale computer reading. Otherwise a stopped, stopping, starting or failed
+  HQ reads the computer only of a Mate it has no connection to, so a stopped, stopping, starting or failed
   computer takes precedence over a refused key, update or restart. A running computer alone
   cannot prove that the Mate answers. A live Mate can need an update, lack its owner's sign-in
   or have a usage limit with an optional UTC reset time. During reconnect grace the link can still
@@ -5820,7 +5820,7 @@ project and HQ's origin), the Chief's included, and neither registers anywhere e
   `409 conflict/too_many_hops`, `409 conflict/request_reused` (HQ holds another message under `id`), and
   `429 too_many_requests/messages_per_hour`. HQ answers a repeat of the same `id`, `to`, `words`,
   `attachment` and `serving` with the message it holds; where the sender can no longer ask that Mate, the
-  receipt carries only `id`, `chainId`, `hop` and `to.projectId`. `serving` names the
+  receipt carries only `id`, `chainId`, `hop` and `to.projectId`, its names and `delivery` empty. `serving` names the
   message the sending run answers, as the Mate server's serving file holds it at the send (C-17 of
   `docs/mate-contract.md`): with `message`, the ask joins that message's chain one hop on; `{}` (a
   turn no message started, a person's) starts a chain of its own at hop 1; without `serving` (a
@@ -7608,7 +7608,7 @@ pictures it does keep and how long one is kept; one pruned while the words went 
 same way and the words are not kept — and one HQ refuses for what it is (over 20 MiB, `413
 too_large`, or no raster picture, `400 invalid` reason `not_raster`) writes nothing and drops the
 words. Only those refusals are about the picture. HQ's word on the Mate's key (`401 key_refused`,
-`403 key_too_wide`, `key_not_sensitive`, `not_a_mate`), a Zerops refusal or a project confirmed gone
+`403 key_without_project`, `key_too_wide`, `key_not_sensitive`, `not_a_mate`), a Zerops refusal or a project confirmed gone
 is about its access, which can come back: nothing is written, the words and their pictures are kept
 for the next describe, and the answer names that refusal. Any other refusal, and HQ refusing for
 now, keeps them the same way. A picture's file kept only as another change's address is one the change being described

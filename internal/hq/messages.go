@@ -2,7 +2,6 @@ package hq
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -129,31 +128,14 @@ const (
 
 // SentMessage is HQ's record of a sent message: its id, the chain it joined
 // and its hop there, whom it went to and when it gets delivered. A repeat's,
-// where the caller can no longer ask that Mate, has no names and no Delivery.
+// where the caller can no longer ask that Mate, has them empty: Mate's client needs all three.
 type SentMessage struct {
 	ID       string    `json:"id"`
 	ChainID  string    `json:"chainId"`
 	Hop      int       `json:"hop"`
 	To       MessageTo `json:"to"`
-	Delivery string    `json:"delivery,omitempty"`
+	Delivery string    `json:"delivery"`
 	MateReceiver
-}
-
-// The client requires both names on detailed sends. A restricted receipt carries only the project ID of the receiver.
-func (s SentMessage) MarshalJSON() ([]byte, error) {
-	if s.Delivery != "" {
-		type detailed SentMessage
-		return json.Marshal(detailed(s))
-	}
-	type target struct {
-		ProjectID string `json:"projectId"`
-	}
-	return json.Marshal(struct {
-		ID      string `json:"id"`
-		ChainID string `json:"chainId"`
-		Hop     int    `json:"hop"`
-		To      target `json:"to"`
-	}{s.ID, s.ChainID, s.Hop, target{s.To.ProjectID}})
 }
 
 // Why HQ lists a Mate as unreached.

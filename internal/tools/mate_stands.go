@@ -20,7 +20,8 @@ func waitingMate(state, condition, advice string) mateStanding {
 }
 
 func mateStands(in mateStandingInput) mateStanding {
-	live := in.Link == "up" || in.Link == "needs_update"
+	// HQ reads the computer only of a Mate it has no connection to, so a reading outranks a link still in its reconnect grace.
+	live := (in.Link == "up" || in.Link == "needs_update") && in.Computer == nil
 	if in.Link == "" {
 		in = legacyReceiver(in)
 		live = in.awake
@@ -31,6 +32,7 @@ func mateStands(in mateStandingInput) mateStanding {
 		returning = "HQ holds the message until it updates."
 	}
 	const start = "A person must start it on its page in Mate. Tell the person."
+	const restoreKey = "An Owner or Admin must give the key access to its project again or hand the Mate over."
 	switch in.Act {
 	case "being_deleted":
 		return waitingMate("being deleted", "It is being deleted.", "HQ holds the message. Delivery is uncertain.")
@@ -58,6 +60,9 @@ func mateStands(in mateStandingInput) mateStanding {
 		//exhaustive:ignore — Other platform states leave the link to decide.
 		switch run {
 		case platform.RunStopped:
+			if in.Link == "key_refused" {
+				return waitingMate("stopped", "It is stopped and its key was refused.", restoreKey+" Then a person must start it on its page in Mate.")
+			}
 			return waitingMate("stopped", "It is stopped.", start)
 		case platform.RunStopping:
 			return waitingMate("being stopped", "It is being stopped.", start)
@@ -69,7 +74,7 @@ func mateStands(in mateStandingInput) mateStanding {
 	}
 	switch in.Link {
 	case "key_refused":
-		return waitingMate("cannot connect because its key was refused", "It cannot connect because its key was refused.", "An Owner or Admin must hand it over.")
+		return waitingMate("cannot connect because its key was refused", "It cannot connect because its key was refused.", restoreKey)
 	case "update":
 		return waitingMate("updating", "It is updating.", returning)
 	case "restart":

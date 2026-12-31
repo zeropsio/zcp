@@ -355,7 +355,6 @@ func TestMessageServing_MMServing_TheServingFileAtTheSendNamesTheChain(t *testin
 // witness: internal/tools/mate_messages.go | case refusal != "" && repeats: → case false:
 // witness: internal/tools/mate_messages.go | if sent.Delivery == "" { → if false {
 // witness: internal/tools/mate_messages.go | case "conflict/request_reused": → case "conflict/none":
-// witness: internal/hq/messages.go | if s.Delivery != "" { → if s.To.ProjectName != "" {
 func TestMessageMate_MMUnsure_ALostAnswerIsRepeatedUnderTheMessagesOwnID(t *testing.T) {
 	t.Parallel()
 	const kept = "0b0e7a52-3f0e-4c55-9d5e-2f4b7a1c9d10"
@@ -470,7 +469,7 @@ func TestMateMessages_MMReceipt_HeldReceiptNamesNoReceiver(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, err := json.Marshal(sent)
-	if err != nil || string(raw) != receipt {
+	if err != nil || string(raw) != `{"id":"m1","chainId":"c1","hop":1,"to":{"projectId":"p1","projectName":"","mateName":""},"delivery":""}` {
 		t.Errorf("receipt %s, %v", raw, err)
 	}
 	if got := sentWords(sent); got != "HQ holds the message, sent before. It no longer lists that Mate as one you can ask, so when the Mate gets to it is not known. If it answers, the answer comes back to this conversation as a new message." {
@@ -479,11 +478,18 @@ func TestMateMessages_MMReceipt_HeldReceiptNamesNoReceiver(t *testing.T) {
 }
 
 // witness: internal/tools/mate_messages.go | to += " " + standing.condition → to += ""
-func TestMateMessages_MMDelivery_LiveAdviceSurvivesEarlierStop(t *testing.T) {
+func TestMateMessages_MMDelivery_AdviceFollowsWhatHQKnowsNow(t *testing.T) {
 	t.Parallel()
 	line, note := receiverWords(t, `{"act":null,"link":"up","receives":true,"signedIn":true,"delivery":"on-wake","computer":{"project":"ACTIVE","containers":[{"status":"STOPPED"}]}}`)
-	if !strings.Contains(line, ": awake;") || !strings.Contains(note, "HQ holds the message until it can receive it.") || strings.Contains(note, "stopped") {
+	if !strings.Contains(line, ": stopped;") || !strings.Contains(note, "A person must start it on its page in Mate.") {
+		t.Errorf("stopped during reconnect grace: %q, %q", line, note)
+	}
+	line, note = receiverWords(t, `{"act":null,"link":"up","receives":true,"signedIn":true,"delivery":"on-wake","computer":{"project":"ACTIVE","containers":[{"status":"ACTIVE"}]}}`)
+	if !strings.Contains(line, ": awake;") || !strings.Contains(note, "HQ holds the message until it can receive it.") {
 		t.Errorf("during reconnect: %q, %q", line, note)
+	}
+	if _, note := receiverWords(t, `{"act":"stopping","link":"up","delivery":"now"}`); !strings.Contains(note, "A person must start it on its page in Mate.") || strings.Contains(note, "do not wait or poll") {
+		t.Errorf("while being stopped: %q", note)
 	}
 	for _, tc := range []struct{ details, want string }{
 		{`"delivery":"now"`, "do not wait or poll"},

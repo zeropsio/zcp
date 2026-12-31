@@ -511,7 +511,7 @@ func sentWords(sent hq.SentMessage) string {
 	standing := mateStands(mateStandingInput{
 		MateReceiver: sent.MateReceiver, delivery: sent.Delivery, signedIn: sent.Delivery == hq.DeliveryNow,
 	})
-	if sent.Delivery == hq.DeliveryOnWake || sent.Delivery == hq.DeliveryOnUpdate {
+	if sent.Delivery == hq.DeliveryOnWake || sent.Delivery == hq.DeliveryOnUpdate || sent.Act == "stopping" {
 		return to + " " + standing.advice + later
 	}
 	if standing.condition != "" {

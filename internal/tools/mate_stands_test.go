@@ -32,16 +32,16 @@ func TestMateStands_MMStanding_ListAndSendAgree(t *testing.T) {
 		{"handing_over", "key_refused", "", "being handed over", "It is being handed over. HQ holds the message until it can receive it."},
 		{"starting", "down", "STOPPED", "starting", "It is starting. HQ holds the message until it returns."},
 		{"restarting", "down", "STOPPED", "restarting", "It is restarting. HQ holds the message until it returns."},
-		{"", "key_refused", "STOPPED", "stopped", "It is stopped. A person must start it on its page in Mate. Tell the person."},
+		{"", "key_refused", "STOPPED", "stopped", "It is stopped and its key was refused. An Owner or Admin must give the key access to its project again or hand the Mate over. Then a person must start it on its page in Mate."},
 		{"", "update", "STOPPING", "being stopped", "It is being stopped. A person must start it on its page in Mate. Tell the person."},
 		{"", "down", "STARTING", "starting", "It is starting. HQ holds the message until it returns."},
 		{"", "down", "FAILED", "its computer failed", "Its computer failed. A person can restart it on its page in Mate."},
-		{"", "key_refused", "ACTIVE", "cannot connect because its key was refused", "It cannot connect because its key was refused. An Owner or Admin must hand it over."},
+		{"", "key_refused", "ACTIVE", "cannot connect because its key was refused", "It cannot connect because its key was refused. An Owner or Admin must give the key access to its project again or hand the Mate over."},
 		{"", "update", "RUNNING", "updating", "It is updating. HQ holds the message until it returns."},
 		{"", "restart", "ACTIVE", "restarting", "It is restarting. HQ holds the message until it returns."},
 		{"", "down", "RUNNING", "not answering, though its computer runs", "It is not answering. HQ holds the message until it can receive it."},
 		{"", "never", "", "not answering", "It is not answering. HQ holds the message until it can receive it."},
-		{"", "needs_update", "STOPPED", "needs an update", "It needs an update, so it gets the message once it updates. Its answer comes back here then."},
+		{"", "needs_update", "", "needs an update", "It needs an update, so it gets the message once it updates. Its answer comes back here then."},
 	} {
 		t.Run(tc.state, func(t *testing.T) {
 			facts := map[string]any{"act": nil, "link": tc.link, "delivery": "on-wake", "receives": true}

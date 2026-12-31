@@ -58,6 +58,7 @@ func TestStageOf_StageLinking_KeyWithoutAnOpenLink(t *testing.T) {
 func TestStageOf_StageRefused_KeyRefused(t *testing.T) {
 	checkStages(t, mate.StageRefused, []stageCase{
 		{"key refused", true, true, "not-linked", "key_refused"},
+		{"key without its project", true, true, "not-linked", "key_without_project"},
 	})
 }
 

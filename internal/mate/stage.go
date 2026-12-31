@@ -30,6 +30,7 @@ const (
 	reasonStopped    = "stopped"
 	reasonNoKey      = "no_key"
 	reasonKeyRefused = "key_refused"
+	reasonNoProject  = "key_without_project"
 )
 
 // StageOf is the one derivation of the stage: flag is ZCP_MATE_ENABLED, up
@@ -45,7 +46,7 @@ func StageOf(flag, up bool, link, reason string) Stage {
 		return StageMate
 	case reason == reasonNoKey:
 		return StageUnclaimed
-	case reason == reasonKeyRefused:
+	case reason == reasonKeyRefused || reason == reasonNoProject:
 		return StageRefused
 	default:
 		return StageLinking
