@@ -14,8 +14,9 @@ import (
 //
 //	<stateDir>/hq/repos/<appId>/<repo>.json   (0600)
 //
-// The record holds the GitHub mirror last announced and the divergence for
-// which the agent received the realignment command.
+// The record holds the GitHub mirror last announced, or the stop of its
+// connection, and the divergence for which the agent received the realignment
+// command.
 
 // hqReposDir is the told records' directory under the state dir.
 const hqReposDir = "hq/repos"
@@ -30,7 +31,14 @@ type HQRepoTold struct {
 	// DivergedSince is the divergence of GitHub's default branch and HQ's
 	// `main` the agent was given the realignment command for, as HQ dates it.
 	DivergedSince string `json:"divergedSince,omitempty"`
+	// StopWord is HQ's word for the stop of the connection the agent was told
+	// merging waits for, "" while it was told none.
+	StopWord string `json:"stopWord,omitempty"`
 }
+
+// Stands is whether the agent holds a word of the repository's mirror that a
+// later reading may end.
+func (t HQRepoTold) Stands() bool { return t.Mirror != "" || t.StopWord != "" }
 
 // hqRepoToldPath is the told record of appID's repo, refusing a name that is
 // no single path part.
@@ -66,13 +74,13 @@ func HQToldRepos(stateDir, appID string) []string {
 }
 
 // HasHQToldMirror is whether the agent was told of a mirror of any
-// application's repository: a repository pass then turns to the mirrors even
+// application's repository, or of its stop: a repository pass then turns to the mirrors even
 // with no pair, change or lease left to name it.
 func HasHQToldMirror(stateDir string) bool {
 	paths, _ := filepath.Glob(filepath.Join(stateDir, hqReposDir, "*", "*.json"))
 	for _, path := range paths {
 		var told HQRepoTold
-		if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &told) == nil && told.Mirror != "" {
+		if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &told) == nil && told.Stands() {
 			return true
 		}
 	}

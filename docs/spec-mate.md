@@ -5012,8 +5012,13 @@ crosses the conversation.
   not told so of that GitHub repository. When a mirror the agent was told of stops — the remote
   reads `invalidSince` (`githubState` `archived` or `gone`, or refused), goes through a token, or is
   gone — the pass says once that HQ no longer mirrors it, why, and that a person unarchives it on
-  GitHub or reconnects it in Mate; mirrored again, it is said again. Every repository with a told
-  mirror is read so, and a told mirror alone brings the pass, also for a repository no change,
+  GitHub or reconnects it in Mate; mirrored again, it is said again. HQ's own answer on the
+  connection (`connection`: `stands.word`, its `line`, whose `turn`) comes before the remote: a word
+  merging waits for (`hq.Connection.Stop`) is said once for each reason, in HQ's sentence, also to an
+  agent never told of the mirror (HM-FIRSTSTOP), and while it stands nothing is said mirrored. An
+  answer that settles nothing — none, an unclear one, a word this zcp does not know — keeps a stop as
+  told and otherwise leaves the reading to the remote. The realignment follows `divergedSince` alone
+  (HM-OLDACTS). Every repository with a told mirror or stop is read so, and one told alone brings the pass, also for a repository no change,
   pair or lease names any more (`workflow.HQToldRepos`, `workflow.HasHQToldMirror`).
   `zerops_mirror` also checks the outcome for main (§5.11). While the remote reads
   `divergedSince`, the pass offers the realignment command once per divergence, and develop's start offers it again while the divergence stands, since an agent the
@@ -5039,8 +5044,8 @@ crosses the conversation.
   divergence is eligible for its own command. The application's repositories with their remotes
   (`GET /api/apps/:appId/repos`, which a Mate reads with its project key via `hq.Client.AppRepos`)
   are read only while the state names a repository the pass turns to `github` or the agent was told
-  it is mirrored. If the read goes
-  unanswered, the pass says nothing and reads again on the next pass.
+  it is mirrored or stopped. If the read goes
+  unanswered, or HQ's list does not end (HM-CUTLIST), the pass says nothing and reads again on the next pass.
   zcp `TestHQPass_GitHubMirror_SaidOnceWhenHQMirrorsTheRepository`,
   `TestHQPass_GitHubMirror_DivergenceSaidOnceWithTheRealignment`,
   `TestTellMirror_DGRealign_OffersTheCommandWhenTheCopyFrees`,

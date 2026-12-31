@@ -279,27 +279,27 @@ func hqKeptOnGitHub(stateDir string, state hq.MateRead, remotes func(app string)
 	app, appErr := state.App()
 	listed := map[string][]hq.AppRepo{}
 	unread := map[string]bool{}
-	// pairRemote is repo's remote in app, nil when HQ lists none, and
-	// whether HQ answered.
-	pairRemote := func(app, repo string) (*hq.RepoRemote, bool) {
+	// pairRepo is repo as HQ lists it in app, with no remote when HQ lists
+	// none, and whether HQ answered.
+	pairRepo := func(app, repo string) (hq.AppRepo, bool) {
 		if remotes == nil || unread[app] {
-			return nil, false
+			return hq.AppRepo{}, false
 		}
 		repos, ok := listed[app]
 		if !ok {
 			var err error
 			if repos, err = remotes(app); err != nil {
 				unread[app] = true
-				return nil, false
+				return hq.AppRepo{}, false
 			}
 			listed[app] = repos
 		}
 		for _, r := range repos {
 			if r.Name == repo {
-				return r.Remote, true
+				return r, true
 			}
 		}
-		return nil, true
+		return hq.AppRepo{}, true
 	}
 	var lines []string
 	for _, m := range metas {
@@ -310,21 +310,25 @@ func hqKeptOnGitHub(stateDir string, state hq.MateRead, remotes func(app string)
 		if m.DevIsPool() || m.HQ.Origin == nil || m.HQ.Origin.Mode != hq.OriginOnGitHub {
 			continue
 		}
-		remote, read := pairRemote(m.HQ.AppID, m.HQ.Repo)
+		repo, read := pairRepo(m.HQ.AppID, m.HQ.Repo)
+		remote := repo.Remote
+		stop, _ := repo.Connection.Stop()
 		route := repoRoute{host: m.Hostname}
 		if moved != nil {
 			line := m.Hostname + ": " + originMovedWords(*moved)
-			if remote.Mirrored() && sameGitRepository(moved.From, remote.URL) {
+			if stop == "" && remote.Mirrored() && sameGitRepository(moved.From, remote.URL) {
 				line += fmt.Sprintf(" A branch you pushed to GitHub yourself is continued under its name: take GitHub's tip of it (%s), push it to origin (%s) and open its draft with open-change.",
 					route.git("checkout <branch>", "fetch "+remote.URL+" <branch>", "merge FETCH_HEAD"), route.git("push origin <branch>"))
 			}
 			lines = append(lines, line)
 		}
-		repo, repoErr := state.Repo(m.HQ.Repo)
+		held, heldErr := state.Repo(m.HQ.Repo)
 		stopped := appErr == nil && app != nil && *app == m.HQ.AppID &&
-			repoErr == nil && repo != nil && repo.Origin.Stopped()
+			heldErr == nil && held != nil && held.Origin.Stopped()
 		var status string
 		switch {
+		case stop != "":
+			status = fmt.Sprintf("but its GitHub connection has stopped (%s), and merging waits", repo.Connection.Stands.Label)
 		case read && !remote.Mirrored():
 			status = "which HQ does not mirror now: " + mirrorStop(remote)
 		case stopped:
