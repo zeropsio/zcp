@@ -344,6 +344,13 @@ func (c *Container) Stop() {
 	c.Running, c.Servers, c.Foreign = false, nil, nil
 }
 
+// Listen sets the listeners outside the supervisor while a reader may run.
+func (c *Container) Listen(foreign map[int]int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.Foreign = foreign
+}
+
 // ownEditBase answers zcp's read of the repository before it edits files
 // there unasked: the branch, then a `git status --porcelain` line per
 // uncommitted path.
