@@ -175,7 +175,7 @@ func TestImport_LPKeepImport_NothingIsSavedBeforeTheImportGoes(t *testing.T) {
 //
 // witness: internal/ops/copy_work.go | copies[i].Text += "; " + first → _ = first
 // witness: internal/ops/copy_work.go | w.First = d.saves.savedFirst(host) → w.First = ""
-// witness: internal/ops/copy_work.go | words += ", but not all of " + rest → _ = rest
+// witness: internal/ops/copy_work.go | words += ", but only part or nothing of " + rest → _ = rest
 // witness: internal/tools/delete_copies.go | return "Tell the person what this deletes. " → return "Tell the person what would be lost. "
 func TestDeletedCopies_LPKeepAsked_TheQuestionSaysWhatIsSavedFirst(t *testing.T) {
 	t.Parallel()
@@ -222,7 +222,7 @@ func TestDeletedCopies_LPKeepAsked_TheQuestionSaysWhatIsSavedFirst(t *testing.T)
 					t.Fatal(err)
 				}
 				asked := workSuggestion(loss)
-				if len(loss.Loss.UnsavedWork) == 0 || strings.Contains(asked, "lost") || strings.Contains(asked, "zcp first saves its ignored files, for up to fourteen days, but not all of thumbs/") != inMate {
+				if len(loss.Loss.UnsavedWork) == 0 || strings.Contains(asked, "lost") || strings.Contains(asked, "zcp first saves its ignored files, for up to fourteen days, but only part or nothing of thumbs/") != inMate {
 					t.Fatalf("asked %q", asked)
 				}
 			})

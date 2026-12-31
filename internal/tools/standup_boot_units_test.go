@@ -639,6 +639,7 @@ func TestStandupBoot_SBRecheck_ACutAfterTheLastBuildNeedsUsablePools(t *testing.
 }
 
 // witness: internal/tools/standup_pooled.go | case failed && !d.retryFailedStage: → case failed && d.retryFailedStage:
+// witness: internal/tools/standup_pooled.go | in.Unready = found.unready → in.Unready = 0
 func TestStandupBoot_SBTarget_AnOlderStageCannotClearTheFailedTarget(t *testing.T) {
 	t.Parallel()
 	d, p, client := bootSetup(t)
@@ -652,7 +653,9 @@ func TestStandupBoot_SBTarget_AnOlderStageCannotClearTheFailedTarget(t *testing.
 	av := "av-apipool-zcp " + standupHead
 	client.WithServices(live).WithAppVersionEvents([]platform.AppVersionEvent{failed}).
 		WithServiceAppVersions(pool.ID, []platform.AppVersionEvent{{ID: av, ServiceStackID: pool.ID, Status: platform.AppVersionStatusActive.Status()}}).
-		WithProcess(&platform.Process{ID: "build-" + av, Status: platform.ProcessStatusFinished})
+		WithProcess(&platform.Process{ID: "build-" + av, Status: platform.ProcessStatusFinished}).
+		WithProjectProcesses([]platform.Process{{ID: "p2", ActionName: "stack.build", Status: platform.ProcessStatusFailed, ErrorCode: platform.ProcessErrorReadiness,
+			ServiceStacks: []platform.ServiceStackRef{{ID: stage.ID}}, AppVersion: &platform.ProcessAppVersion{ID: "v2", Name: failed.Name, ReadinessRanOut: 5 * time.Minute}}})
 	files, err := ops.SetupFiles([]ops.PoolPart{{Part: "api", Pool: "apipool", Stage: "apistage", DevType: "nodejs@22", StageType: "nodejs@22"}}, schema.Embedded(), "", "", "")
 	if err != nil {
 		t.Fatal(err)
@@ -666,6 +669,9 @@ func TestStandupBoot_SBTarget_AnOlderStageCannotClearTheFailedTarget(t *testing.
 		got.Verdict.Rows[0].State != mate.RowDone || got.Verdict.Rows[1].AppVersionID != "v2" || got.Verdict.Rows[1].Next == "" ||
 		client.CallCount("BuildAndDeployAppVersion") != 1 {
 		t.Fatalf("setup %s, builds %d, want the failed target and only the pool built", got.State, client.CallCount("BuildAndDeployAppVersion"))
+	}
+	if row := got.Verdict.Rows[1]; !strings.Contains(row.Cause, "readiness check did not pass within 5m") {
+		t.Errorf("cause %q, want the readiness check the failed target did not pass", row.Cause)
 	}
 	pool.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: av, Source: "GIT", Built: true}
 	pool.Status = platform.ReadServiceStatus("ACTIVE")

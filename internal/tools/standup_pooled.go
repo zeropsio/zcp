@@ -364,6 +364,7 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 					in.Commit, in.AppVersionID, in.AppVersionStatus = stageRepo.Stage(), found.id, found.status
 					in.ProcessID, in.ProcessStatus = found.process, platform.ProcessStatusFailed
 					in.ZeropsFailed = found.seen == seenUnbuilt
+					in.Unready = found.unready
 				})
 				continue
 			case failed:

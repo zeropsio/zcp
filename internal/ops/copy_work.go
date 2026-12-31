@@ -355,7 +355,7 @@ func (s *CopySaves) savedFirst(host string) string {
 	}
 	words := "zcp first saves its ignored files, for up to fourteen days"
 	if rest != "" {
-		words += ", but not all of " + rest
+		words += ", but only part or nothing of " + rest
 	}
 	return words
 }
