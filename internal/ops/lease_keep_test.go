@@ -168,6 +168,8 @@ func TestLeaseRelease_LPKeepFiles_OnlyUploadsAndPrivateEnvSurvive(t *testing.T) 
 }
 
 // witness: internal/ops/lease_keep_read.go | if !samePaths || !slices.Equal(c.files, next.files) { → if !samePaths {
+//
+//nolint:maintidx // one table over every change between the save and the reset
 func TestLeaseRelease_LPKeepGuard_NoResetBeforeTheLastSave(t *testing.T) {
 	for _, tc := range []struct {
 		name                   string
@@ -459,7 +461,7 @@ func TestLeaseRelease_LPKeepUnlisted_AFolderNobodyCanListStaysAQuestion(t *testi
 
 // witness: internal/ops/lease_keep.go | total += s.size → total = s.size
 func TestLeaseRelease_LPKeepLimit_ConcurrentReturnsCountTheIncomingSave(t *testing.T) {
-	var group []keptCopy
+	group := make([]keptCopy, 0, keptMateLimit/keptCopyLimit+1)
 	for i := range keptMateLimit / keptCopyLimit {
 		e := &keptEntry{printed: "work/", size: keptCopyLimit}
 		for j := range keptCopyLimit / keptFileLimit {

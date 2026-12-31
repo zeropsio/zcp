@@ -319,15 +319,16 @@ func printLease(stdout io.Writer, answer tools.LeaseReleaseAnswer, asJSON bool) 
 	case len(answer.Released) == 0:
 		_, _ = fmt.Fprintln(stdout, "lease release: nothing was released")
 	default:
-		saved := ""
 		names := make([]string, 0, len(answer.Released))
+		said := make([]string, 1, len(answer.Released)+1)
 		for _, r := range answer.Released {
 			names = append(names, r.Lease+" ("+r.Outcome+")")
 			if r.Recovery != "" {
-				saved += ". " + r.Recovery
+				said = append(said, r.Recovery)
 			}
 		}
-		_, _ = fmt.Fprintln(stdout, "lease release: released "+strings.Join(names, ", ")+saved)
+		said[0] = "released " + strings.Join(names, ", ")
+		_, _ = fmt.Fprintln(stdout, "lease release: "+strings.Join(said, ". "))
 	}
 }
 

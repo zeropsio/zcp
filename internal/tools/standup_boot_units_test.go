@@ -575,6 +575,7 @@ func TestStandupBoot_SBEmpty_OnlyConfirmedAbsenceLeavesNoFailure(t *testing.T) {
 		{"silent", checkLogDoer(func(*http.Request) (*http.Response, error) { return nil, context.DeadlineExceeded }), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			d, p, client := bootSetup(t)
 			client.WithServices(nil)
 			d.batch.httpClient = tc.answer

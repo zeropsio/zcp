@@ -116,6 +116,7 @@ func TestPreviewBuild_RBZeropsFailed_IsBuiltAgainAndNeverPutOnTheChange(t *testi
 	}
 }
 
+//nolint:maintidx // one run through every try and its waits
 func TestStandupBuild_ZFRetry_IsMadeAgainThreeTimes(t *testing.T) {
 	t.Parallel()
 	const cause = "Zerops itself failed the build, not the code."

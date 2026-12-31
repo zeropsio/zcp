@@ -25,7 +25,7 @@ func diskFree(dir string) (int64, error) {
 	if err := unix.Statfs(dir, &st); err != nil {
 		return 0, fmt.Errorf("statfs: %w", err)
 	}
-	return int64(st.Bavail) * int64(st.Bsize), nil //nolint:gosec,unconvert // the field types differ by platform
+	return int64(st.Bavail * uint64(st.Bsize)), nil
 }
 
 // lockLeaseKey takes the exclusive advisory lock at path, waiting until it is

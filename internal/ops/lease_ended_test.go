@@ -299,6 +299,7 @@ func TestLeaseRelease_LPEndedFirst_ACutDropIsRemembered(t *testing.T) {
 func TestLeaseRelease_LPReturnCut_TheNextHolderDoesNotTurnAReturnIntoALoss(t *testing.T) {
 	t.Parallel()
 	t.Run("crew", func(t *testing.T) {
+		t.Parallel()
 		orch := newWarmOrch(4)
 		wf := newWarmFixture(t, orch)
 		wf.hold(t, 3, true)
@@ -325,6 +326,7 @@ func TestLeaseRelease_LPReturnCut_TheNextHolderDoesNotTurnAReturnIntoALoss(t *te
 	})
 	for _, road := range []string{"reset", "warm removal", "no snapshot", "group", "local reuse"} {
 		t.Run(road, func(t *testing.T) {
+			t.Parallel()
 			orch := newWarmOrch(4)
 			wf := newWarmFixture(t, orch)
 			wf.hold(t, 3, road != "warm removal")
@@ -394,6 +396,7 @@ func TestLeaseRelease_LPReturnRefused_WorkContinuesAndALaterLossIsLost(t *testin
 	t.Parallel()
 	for _, answer := range []string{"refused", "still ours", "unanswered", "retry", "gone", "replaced"} {
 		t.Run(answer, func(t *testing.T) {
+			t.Parallel()
 			of := newOwnFixture(t)
 			of.acquire(t, groupHQPool)
 			rec, err := loadLeaseRecord(of.stateDir, ownHQAlias)

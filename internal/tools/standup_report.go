@@ -225,7 +225,7 @@ func (pooled pooledOutcome) details() string {
 	return message.String()
 }
 
-func (p pooledOutcome) partWords(part *pairOutcome) string {
+func (pooled pooledOutcome) partWords(part *pairOutcome) string {
 	var words strings.Builder
 	if part.commit != "" {
 		fmt.Fprintf(&words, " %s's part read %s's %s at %s", part.pool, part.repository, part.branch(), shortCommit(part.commit))
@@ -234,12 +234,13 @@ func (p pooledOutcome) partWords(part *pairOutcome) string {
 		}
 		words.WriteByte('.')
 	}
-	for i := range p.verdict.Rows {
-		row := &p.verdict.Rows[i]
+	for i := range pooled.verdict.Rows {
+		row := &pooled.verdict.Rows[i]
 		host, at := row.Hostname, ""
 		if row.Commit != "" {
 			at = " at " + shortCommit(row.Commit)
 		}
+		//exhaustive:ignore — for buildFailedBeforeRequest the failed row gives the cause.
 		switch part.services[host] {
 		case buildFound:
 			fmt.Fprintf(&words, " %s was already built%s.", host, at)

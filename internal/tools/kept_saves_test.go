@@ -44,7 +44,7 @@ func newUploadSSH(t *testing.T) uploadSSH {
 }
 
 func (s uploadSSH) ExecSSHStdio(ctx context.Context, _, command string, in io.Reader, out, errs io.Writer) (int, error) {
-	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", strings.ReplaceAll(command, "'/var/www'", "'"+s.root+"'"))
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", strings.ReplaceAll(command, "'/var/www'", "'"+s.root+"'")) //nolint:gosec // running the composed command is the test
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, errs
 	if err := cmd.Run(); err != nil {
 		return 1, err

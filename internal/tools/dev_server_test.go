@@ -990,6 +990,7 @@ func TestDevelop_DSAdopted_TheDevVersionDecidesScopeAndSetup(t *testing.T) {
 		{name: "dev missing", stamp: "2026-10-14", leaveStage: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			meta := &workflow.ServiceMeta{
 				Hostname: "appdev", Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}},

@@ -570,6 +570,7 @@ func TestWorkSession_SOTargets_CloseAndProgressRequireTheSameBuilds(t *testing.T
 		{name: "unreadable delivery", ready: "appdev", unread: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			meta := &ServiceMeta{
 				Hostname: "appdev", Mode: topology.ModeStandard, Stages: []topology.StageRef{{Hostname: "appstage"}},

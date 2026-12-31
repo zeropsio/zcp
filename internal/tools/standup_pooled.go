@@ -328,18 +328,7 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 			rows.set(s.host, func(in *ops.StandupRowInput) { in.Class, in.Cause = class, cause })
 		}
 	}
-	var stageRepo *hq.MateRepo
-	var repos []hq.MateRepo
-	var repoErr error
-	if slices.ContainsFunc(mine, func(s pooledService) bool { return s.kind == mate.RowStage }) {
-		repoErr = d.askHQ(ctx, progress, "the Mate's state", func(context.Context) (err error) {
-			repos, err = hqc.ReadMate(hq.MatePartRepos).Repos()
-			return err
-		})
-		if i := slices.IndexFunc(repos, func(repo hq.MateRepo) bool { return repo.Name == sp.pair.RepoName }); i >= 0 {
-			stageRepo = &repos[i]
-		}
-	}
+	repos, stageRepo, repoErr := d.stageRepoOf(ctx, hqc, sp, mine, progress)
 	for _, s := range mine {
 		svc := live[s.host]
 		if svc == nil {
@@ -348,31 +337,14 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 			})
 			continue
 		}
+		again := false
 		if s.kind == mate.RowStage {
-			found, failed, err := d.stageDeployFailed(ctx, svc, stageRepo)
-			switch {
-			case (repoErr != nil || err != nil) && svc.HasDeployedCode() && !d.failedBefore[s.host]:
-				// A missed read is no failed deploy: the running code stands.
-			case repoErr != nil || err != nil:
-				err = cmp.Or(repoErr, err)
-				rows.set(s.host, func(in *ops.StandupRowInput) {
-					in.Class, in.Cause = classOr(err), "Could not read the stage deploy for "+s.host+": "+platform.WordsOf(err)
-				})
-				continue
-			case failed && !d.retryFailedStage:
-				rows.set(s.host, func(in *ops.StandupRowInput) {
-					in.Commit, in.AppVersionID, in.AppVersionStatus = stageRepo.Stage(), found.id, found.status
-					in.ProcessID, in.ProcessStatus = found.process, platform.ProcessStatusFailed
-					in.ZeropsFailed = found.seen == seenUnbuilt
-					in.Unready = found.unready
-				})
-				continue
-			case failed:
-				toBuild = append(toBuild, s)
+			var settled bool
+			if again, settled = d.stageStanding(ctx, s, svc, stageRepo, repoErr, rows); settled {
 				continue
 			}
 		}
-		if svc.HasDeployedCode() {
+		if svc.HasDeployedCode() && !again {
 			d.keepBuilt(ctx, s, svc, rows)
 			out.services[s.host] = buildFound
 		} else {
@@ -491,6 +463,49 @@ func (d standupDeps) buildPooledPair(ctx context.Context, hqc hq.Client, sp *sta
 		out.ahead = head
 	}
 	return out
+}
+
+// stageRepoOf reads the Mate's repositories when mine holds a stage, with the
+// part's own among them, nil when HQ lists none of its name.
+func (d standupDeps) stageRepoOf(ctx context.Context, hqc hq.Client, sp *standupPair, mine []pooledService, progress *standupProgress) (repos []hq.MateRepo, own *hq.MateRepo, err error) {
+	if !slices.ContainsFunc(mine, func(s pooledService) bool { return s.kind == mate.RowStage }) {
+		return nil, nil, nil
+	}
+	err = d.askHQ(ctx, progress, "the Mate's state", func(context.Context) (err error) {
+		repos, err = hqc.ReadMate(hq.MatePartRepos).Repos()
+		return err
+	})
+	if i := slices.IndexFunc(repos, func(repo hq.MateRepo) bool { return repo.Name == sp.pair.RepoName }); i >= 0 {
+		own = &repos[i]
+	}
+	return repos, own, err
+}
+
+// stageStanding judges a stage by the deploy HQ names for it: again to build it
+// although it runs older code, settled when its row already says why it is not
+// built, neither when the code it runs decides.
+func (d standupDeps) stageStanding(ctx context.Context, s pooledService, svc *platform.ServiceStack, repo *hq.MateRepo, repoErr error, rows *standupVerdictRows) (again, settled bool) {
+	found, failed, err := d.stageDeployFailed(ctx, svc, repo)
+	switch {
+	case (repoErr != nil || err != nil) && svc.HasDeployedCode() && !d.failedBefore[s.host]:
+		return false, false // A missed read is no failed deploy: the running code stands.
+	case repoErr != nil || err != nil:
+		err = cmp.Or(repoErr, err)
+		rows.set(s.host, func(in *ops.StandupRowInput) {
+			in.Class, in.Cause = classOr(err), "Could not read the stage deploy for "+s.host+": "+platform.WordsOf(err)
+		})
+		return false, true
+	case failed && !d.retryFailedStage:
+		rows.set(s.host, func(in *ops.StandupRowInput) {
+			in.Commit, in.AppVersionID, in.AppVersionStatus = repo.Stage(), found.id, found.status
+			in.ProcessID, in.ProcessStatus = found.process, platform.ProcessStatusFailed
+			in.ZeropsFailed = found.seen == seenUnbuilt
+			in.Unready = found.unready
+		})
+		return false, true
+	default:
+		return failed, false
+	}
 }
 
 func (d standupDeps) stageDeployFailed(ctx context.Context, svc *platform.ServiceStack, repo *hq.MateRepo) (reviewVersion, bool, error) {

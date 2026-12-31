@@ -644,6 +644,7 @@ func TestDeleteTool_PFDeleteID_OnlyAConfirmedDeletionForgetsTheService(t *testin
 		{"unread list", "old", nil, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{Hostname: "api", Mode: topology.PlanModeSimple, BootstrappedAt: "2026-01-01", ServesHTTPByHost: map[string]bool{"api": true}}); err != nil {
 				t.Fatal(err)

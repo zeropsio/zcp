@@ -416,7 +416,7 @@ func TestLeaseRelease_LPKeepShare_ACopyOfManySavesMakesRoomFirst(t *testing.T) {
 	now := time.Unix(1800000000, 0)
 	d, root, save := keptUpload(t, &now)
 	single := oldSave(t, d, now.Add(-time.Hour), keptCopyLimit)
-	var folders []string
+	folders := make([]string, 0, 10)
 	var last savedCopies
 	for i := range 10 {
 		now = now.Add(time.Minute)

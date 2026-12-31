@@ -183,7 +183,11 @@ func planCopies(copies []keptCopy) {
 		index int
 		entry *keptEntry
 	}
-	var all []candidate
+	count := 0
+	for _, c := range copies {
+		count += len(c.entries)
+	}
+	all := make([]candidate, 0, count)
 	for i, c := range copies {
 		for _, e := range c.entries {
 			all = append(all, candidate{i, e})

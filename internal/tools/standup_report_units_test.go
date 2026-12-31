@@ -13,7 +13,7 @@ import (
 )
 
 // witness: internal/tools/standup_report.go | if containers == 0 && pools > 0 { → if containers != 0 && pools > 0 {
-// witness: internal/tools/standup_report.go | switch part.services[host] { → switch p.parts[0].services[host] {
+// witness: internal/tools/standup_report.go | switch part.services[host] { → switch pooled.parts[0].services[host] {
 func TestStandupReport_SRPooled_SaysTheRowsNotThePairs(t *testing.T) {
 	t.Parallel()
 	pool := &standupPair{pair: workflow.MateTierPair{DevPool: true,

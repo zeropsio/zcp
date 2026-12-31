@@ -279,7 +279,8 @@ func TestPoolSweep_PSIndependent_OnlyTheMissingEvidenceHoldsSleep(t *testing.T) 
 		t.Fatal(err)
 	}
 	named := hqIdentity(rt).State.Named()
-	services := []platform.ServiceStack{runsTestService("apic15", 3000, "v1")}
+	services := make([]platform.ServiceStack, 0, 3)
+	services = append(services, runsTestService("apic15", 3000, "v1"))
 	for _, repo := range []string{"api", "mail"} {
 		pair := runsTestPair(repo, repo+"pool", repo+"stage")
 		pair.DevPool.ServiceID = pair.Hostname + "-id"
@@ -302,13 +303,13 @@ func TestPoolSweep_PSIndependent_OnlyTheMissingEvidenceHoldsSleep(t *testing.T) 
 		{"preview identification", "GetServiceEnv", true},
 		{"services", "ListServicesDirect", false},
 		{"processes", "GetProjectProcessesDirect", false},
-		{"access log", "logs", false},
+		{"access log", "log read", false},
 	} {
 		client := platform.NewMock().WithServices(services).WithProject(&platform.Project{SubdomainHost: runsTestSubdomainHost}).
 			WithServiceEnv("apic15-id", []platform.ServiceEnvVar{{Key: topology.PreviewMarkKey, Content: runsTestMark("apistage", topology.PreviewChanged).Encode()}}).
 			WithLogAccess(&platform.LogAccess{})
 		logs := platform.NewMockLogFetcher()
-		if tc.failed == "logs" {
+		if tc.failed == "log read" {
 			logs.WithError(errors.New("log unavailable"))
 		} else if tc.failed != "" {
 			client.WithError(tc.failed, errors.New("unavailable"))

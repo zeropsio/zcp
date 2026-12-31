@@ -54,7 +54,7 @@ func KeepMateCopies(ctx context.Context, env func() func(string) string, statusP
 		}
 		defer func() {
 			cancel()
-			for range changed {
+			for range changed { //nolint:revive // drained until the watcher closes it
 			}
 		}()
 		return observeMateCopies(round, stateDir, statusPath, log, deps, watcher, changed)

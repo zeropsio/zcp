@@ -424,7 +424,7 @@ func (s *CopySaves) readAgain(ctx context.Context, i int) (keptCopy, error) {
 	}
 	again := copyRead{work: w}
 	if discardMark([]copyRead{again}) != s.marks[i] {
-		return next, fmt.Errorf("Work changed on %s during the save. Stop the program that writes there, check the files and try again", c.host)
+		return next, fmt.Errorf("work changed on %s during the save. Stop the program that writes there, check the files and try again", c.host)
 	}
 	return next, nil
 }
