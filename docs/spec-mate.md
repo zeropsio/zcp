@@ -3431,7 +3431,7 @@ wakes nothing.
   service of the change, all at once, writes what runs as soon as the starts are asked (each
   `waking`), and writes it again when they end. A wake wakes what the change's `open` is: its
   previews while the read lists the change open with `previews: "run"`, its Draft's dev pools
-  (§2.8f) while it lists it with `previews: "stop"`; a wake of a change the read does not list open
+  (§2.8f) and standalone dev services while it lists it with `previews: "stop"`; a wake of a change the read does not list open
   is worked as nothing. A wake never wakes both: the change's dev copies end once its Accept's Preview answers
   (`docs/spec-workflows.md` §8 DP-34). A wake is a standing fact in the state file:
   every read carries the file's `wake` list as it stood before HQ was asked, and every `wake`
@@ -3451,7 +3451,9 @@ wakes nothing.
   that woke, a supervisor listing `copy-processes` has the servers its copy state is read from
   started when a stop left them all stopped (its preview server; with none and no ported server, its
   declared processes that start by themselves, else all), so the press leaves no copy asleep; a
-  start that fails leaves the wake not started. A pool's wake for any other use starts no server a
+  start that fails leaves the wake not started. A standalone dev service whose checkout holds the
+  Draft has the same servers of its own started; one whose dev servers cannot be read leaves the wake
+  not started (`TestPreviewPass_MRWakeDev_ADraftsWakeStartsItsStandaloneDevServer`). A pool's wake for any other use starts no server a
   stop left stopped, and an older supervisor's copy is left as it is. HQ has no channel to show a wake's outcome
   to the person yet.
 

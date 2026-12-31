@@ -19,8 +19,9 @@ import (
 // together. None for a supervisor without copy-processes (it keeps
 // today's wake) and none while the copy is wanted running already: an agent's
 // or a person's stop leaves a copy asleep, and the press is the person's
-// asking it awake.
-func copyServersToWake(ds *DevServers) []string {
+// asking it awake. pool is whether the copy is a pool's: a standalone dev
+// service keeps no port for a preview forward.
+func copyServersToWake(ds *DevServers, pool bool) []string {
 	if ds == nil || !ds.Supervisor.Supports(devsup.CapabilityCopyProcesses) {
 		return nil
 	}
@@ -28,14 +29,14 @@ func copyServersToWake(ds *DevServers) []string {
 		st, ok := ds.State.Servers[name]
 		return st, ok && st.Source == devsup.SourceDeclared
 	}
-	if preview, ok := ds.Declared.PreviewForPool(ds.Service); ok {
+	runnable, _ := ds.Declared.RunnableForService(ds.Service, pool)
+	if preview, ok := devsup.PreviewServer(runnable); ok {
 		if st, ok := declared(preview.Name); ok && st.Desired == devsup.DesiredStopped {
 			return []string{preview.Name}
 		}
 		return nil
 	}
 	var auto, all []string
-	runnable, _ := ds.Declared.RunnableForService(ds.Service, true)
 	for _, s := range runnable {
 		st, ok := declared(s.Name)
 		switch {
@@ -65,8 +66,28 @@ func wakeCopyServers(ctx context.Context, d LeaseDeps, alias, pool string) (note
 	var names []string
 	if ds, rerr := ReadDevServers(ctx, d.SSH, alias, ""); rerr == nil {
 		ds.Service = pool
-		names = copyServersToWake(ds)
+		names = copyServersToWake(ds, true)
 	}
+	return startServersAwake(ctx, d, alias, names)
+}
+
+// WakeDevService starts on standalone dev service host, whose checkout holds
+// the Draft a press asks awake, the servers it needs to read running
+// (copyServersToWake), its declaration under root ("" is /var/www): note says
+// what it started, err which start failed or why its servers could not be
+// read. Its asleep is its supervisor's word, so the service itself runs.
+func WakeDevService(ctx context.Context, d LeaseDeps, host, root string) (note string, err error) {
+	ds, err := ReadDevServers(ctx, d.SSH, host, root)
+	if err != nil {
+		return "", fmt.Errorf("%s: its dev servers could not be read: %w", host, err)
+	}
+	ds.Service = host
+	names := copyServersToWake(ds, false)
+	return startServersAwake(ctx, d, host, names)
+}
+
+// startServersAwake starts names, dev servers a stop left stopped, on alias.
+func startServersAwake(ctx context.Context, d LeaseDeps, alias string, names []string) (note string, err error) {
 	var started, failed []string
 	for _, name := range names {
 		if _, err := supervisorCtl(ctx, d.SSH, alias, "start", name); err != nil {

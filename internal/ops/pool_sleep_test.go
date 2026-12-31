@@ -690,6 +690,43 @@ func TestPoolWake_LPWakeCopy_ADraftsWakeStartsItsStoppedWorker(t *testing.T) {
 	}
 }
 
+// LP-WAKEDEV — A Draft's wake starts the stopped dev server of a standalone
+// dev service, also one on a port a pool copy reserves, and says so of one
+// zcp cannot start.
+// witness: internal/ops/copy_wake.go | names := copyServersToWake(ds, false) → names := copyServersToWake(ds, true)
+// witness: internal/ops/copy_wake.go | return "", fmt.Errorf("%s: its dev servers could not be read: %w", host, err) → return "", nil
+func TestDevServiceWake_LPWakeDev_ADraftsWakeStartsItsStandaloneDevServer(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		port int
+		down bool
+		want devsup.Desired
+	}{
+		{"its stopped server", 8080, false, devsup.DesiredRunning},
+		{"on a port a pool copy keeps for its preview", 3001, false, devsup.DesiredRunning},
+		{"no supervisor runs", 8080, true, devsup.DesiredStopped},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pf, _ := newPoolSleepFixture(t, "ACTIVE")
+			pf.ssh.c.Running = !tc.down
+			pf.ssh.c.Declaration = fmt.Sprintf(`{"version":1,"previewPortBase":3000,"servers":[{"name":"web","command":"node web.js","port":%d}]}`, tc.port)
+			pf.ssh.c.Servers = map[string]*devsup.ServerState{"web": {Source: devsup.SourceDeclared, Desired: devsup.DesiredStopped, Status: devsup.StatusStopped}}
+			var err error
+			synctest.Test(t, func(t *testing.T) {
+				_, err = WakeDevService(context.Background(), pf.deps, "appdev", "")
+			})
+			if (err != nil) != tc.down {
+				t.Errorf("the wake answered %v, want an error %t", err, tc.down)
+			}
+			if got := pf.ssh.c.Servers["web"].Desired; got != tc.want {
+				t.Errorf("the dev server is desired %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
 // copyServersToWake starts what the copy's state is read from, and only
 // while nothing of it is wanted running.
 // witness: internal/ops/copy_wake.go | return []string{preview.Name} → return nil
@@ -727,7 +764,7 @@ func TestPoolWake_LPWakeCopyServers_WhatACopyNeedsToReadRunning(t *testing.T) {
 			t.Parallel()
 			ds := &DevServers{Hostname: "devpool-3", Service: "devpool", Declared: devsup.Declaration{Version: 1, Servers: tc.servers},
 				Supervisor: SupervisorVersion{Capabilities: devsup.Capabilities}, State: state(tc.desired)}
-			if got := copyServersToWake(ds); !slices.Equal(got, tc.want) {
+			if got := copyServersToWake(ds, true); !slices.Equal(got, tc.want) {
 				t.Errorf("copyServersToWake = %v, want %v", got, tc.want)
 			}
 		})

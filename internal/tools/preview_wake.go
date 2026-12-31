@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/workflow"
@@ -156,9 +158,9 @@ func stopEnded(ctx context.Context, client platform.Client, id string) (*platfor
 }
 
 // wakePreviews works each of wakes by read (previewWakes): it starts the
-// woken changes' stopped previews and wakes their Drafts' pools, and answers
-// for each wake what came of it. acted is whether it started or woke
-// anything.
+// woken changes' stopped previews and wakes their Drafts' pools and standalone
+// dev services, and answers for each wake what came of it. acted is whether it
+// started or woke anything.
 func wakePreviews(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []hq.MateWake, app string, previews []ops.PreviewService, published func()) (done []wakeDone, acted bool) {
 	changes, _ := workflow.ListHQChanges(d.stateDir)
 	acts := previewWakes(read, wakes, app, previews, changes)
@@ -187,8 +189,12 @@ func wakePreviews(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []h
 	drafts := map[string]draftWake{}
 	for _, branch := range branches {
 		pools, err := ops.WakeDraftPools(ctx, d.leaseDeps(), app, branch)
-		drafts[branch] = draftWake{pools: pools, err: err}
-		acted = acted || len(pools) > 0
+		draft := draftWake{pools: pools, err: err}
+		if err == nil {
+			draft.devs, draft.err = wakeDraftDevs(ctx, d, app, branch)
+		}
+		drafts[branch] = draft
+		acted = acted || len(draft.pools)+len(draft.devs) > 0
 	}
 	for _, act := range acts {
 		line, worked := wakeOutcome(act, unstarted, drafts)
@@ -197,11 +203,66 @@ func wakePreviews(ctx context.Context, d devGitDeps, read hq.MateRead, wakes []h
 	return done, acted || len(start) > 0
 }
 
-// draftWake is what waking one Draft's pools did: each pool's wake, or why
-// which pools hold it could not be read.
+// draftWake is what waking one Draft did: each pool's wake, each standalone
+// dev service's, or why which of them hold it could not be read.
 type draftWake struct {
 	pools []ops.PoolWake
+	devs  []devWake
 	err   error
+}
+
+// devWake is the wake of one standalone dev service: why its dev server did
+// not start, nil when it did or needed none.
+type devWake struct {
+	host string
+	err  error
+}
+
+// wakeDraftDevs starts the stopped dev servers of each standalone dev service
+// of app whose checkout holds branch (draftDevs). One zcp cannot reach is in
+// the answer: the wake is not started then, and a later pass works it again.
+func wakeDraftDevs(ctx context.Context, d devGitDeps, app, branch string) ([]devWake, error) {
+	metas, err := workflow.ListServiceMetas(d.stateDir)
+	if err != nil {
+		return nil, fmt.Errorf("the project's dev services: %w", err)
+	}
+	status, err := mate.ReadStatus(mate.StatusFilePath())
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("the project's dev services: %w", err)
+	}
+	var woken []devWake
+	for _, host := range draftDevs(status.Copies, metas, app, branch) {
+		if d.ssh == nil {
+			woken = append(woken, devWake{host: host, err: fmt.Errorf("%s: this zcp reaches no dev service", host)})
+			continue
+		}
+		note, err := ops.WakeDevService(ctx, d.leaseDeps(), host, supervisorRoot(d.stateDir, host))
+		if note != "" {
+			fmt.Fprintf(os.Stderr, "[zcp] %s\n", note)
+		}
+		woken = append(woken, devWake{host: host, err: err})
+	}
+	return woken, nil
+}
+
+// draftDevs are the standalone dev services of app whose checkout copies last
+// read on branch: the dev runs a Draft without a pool has (mateDevRuns).
+func draftDevs(copies *mate.CopyStatus, metas []*workflow.ServiceMeta, app, branch string) []string {
+	if copies == nil || branch == leaseMainBranch {
+		return nil
+	}
+	var hosts []string
+	for _, dev := range copies.DevServices {
+		if dev.Branch == nil || *dev.Branch != branch {
+			continue
+		}
+		if slices.ContainsFunc(metas, func(meta *workflow.ServiceMeta) bool {
+			return meta != nil && meta.HQ != nil && meta.HQ.AppID == app && !meta.DevIsPool() && meta.Hostname == dev.Hostname
+		}) {
+			hosts = append(hosts, dev.Hostname)
+		}
+	}
+	return hosts
 }
 
 // startedOr is "not started:" with failed, the reasons, or started when none;
@@ -225,25 +286,38 @@ func wakesNotStarted(wakes []hq.MateWake, why string) []wakeDone {
 
 // wakeOutcome says what came of act, and whether that works it: its own
 // outcome, else its starts' (unstarted: why each start that did not finish
-// did not, by service id), else its Draft's pools' (drafts, by branch).
+// did not, by service id), else its Draft's pools' and standalone dev
+// services' (drafts, by branch).
 func wakeOutcome(act wakeAct, unstarted map[string]string, drafts map[string]draftWake) (string, bool) {
 	draft := drafts[act.draft]
 	switch {
 	case act.outcome != "":
 		return act.outcome, act.worked
 	case act.draft != "" && draft.err != nil:
-		return fmt.Sprintf("not started: which pools hold %s could not be read: %v", act.draft, draft.err), false
-	case act.draft != "" && len(draft.pools) == 0:
-		return fmt.Sprintf("nothing to wake: no pool holds its Draft %s", act.draft), true
+		return fmt.Sprintf("not started: which dev copies hold %s could not be read: %v", act.draft, draft.err), false
+	case act.draft != "" && len(draft.pools)+len(draft.devs) == 0:
+		return fmt.Sprintf("nothing to wake: no dev copy holds its Draft %s", act.draft), true
 	case act.draft != "":
-		var failed, pools []string
+		var failed, pools, devs, woke []string
 		for _, pool := range draft.pools {
 			pools = append(pools, pool.Pool)
 			if pool.Err != nil {
 				failed = append(failed, pool.Err.Error())
 			}
 		}
-		return startedOr(failed, "woke the pools of its Draft: "+strings.Join(pools, ", "))
+		for _, dev := range draft.devs {
+			devs = append(devs, dev.host)
+			if dev.err != nil {
+				failed = append(failed, dev.err.Error())
+			}
+		}
+		if len(pools) > 0 {
+			woke = append(woke, "woke the pools of its Draft: "+strings.Join(pools, ", "))
+		}
+		if len(devs) > 0 {
+			woke = append(woke, "woke the dev services of its Draft: "+strings.Join(devs, ", "))
+		}
+		return startedOr(failed, strings.Join(woke, "; "))
 	default:
 		var failed, ok []string
 		for _, svc := range act.start {

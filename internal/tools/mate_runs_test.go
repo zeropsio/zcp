@@ -18,11 +18,13 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/links"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
+	"github.com/zeropsio/zcp/internal/ops/devservertest"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
@@ -992,12 +994,55 @@ func TestPreviewPass_MRWakeDraft_ADraftWhosePoolDidNotWakeIsSaidNotStarted(t *te
 	}{
 		"a pool refused":    {draftWake{pools: []ops.PoolWake{woke, refused}}, "not started: Pool 'devpool2' sleeps and did not wake: refused", false},
 		"both woke":         {draftWake{pools: []ops.PoolWake{woke, {Pool: "devpool2"}}}, "woke the pools of its Draft: devpool1, devpool2", true},
-		"its leases unread": {draftWake{err: errors.New("unreadable")}, "not started: which pools hold mate/p/16 could not be read: unreadable", false},
-		"no pool holds it":  {draftWake{}, "nothing to wake: no pool holds its Draft mate/p/16", true},
+		"its leases unread": {draftWake{err: errors.New("unreadable")}, "not started: which dev copies hold mate/p/16 could not be read: unreadable", false},
+		"no copy holds it":  {draftWake{}, "nothing to wake: no dev copy holds its Draft mate/p/16", true},
+		"a dev service":     {draftWake{devs: []devWake{{host: "appdev"}}}, "woke the dev services of its Draft: appdev", true},
+		"one unreached":     {draftWake{pools: []ops.PoolWake{woke}, devs: []devWake{{host: "appdev", err: errors.New("appdev: no answer")}}}, "not started: appdev: no answer", false},
 	} {
 		if got, worked := wakeOutcome(act, nil, map[string]draftWake{"mate/p/16": tc.draft}); got != tc.want || worked != tc.worked {
 			t.Errorf("%s: %q (worked %t), want %q (worked %t)", name, got, worked, tc.want, tc.worked)
 		}
+	}
+}
+
+// A wake of a Draft on a standalone dev service starts that service's stopped
+// dev server, and no other branch's or application's.
+// witness: internal/tools/preview_wake.go | draft.devs, draft.err = wakeDraftDevs(ctx, d, app, branch) → _ = wakeDraftDevs
+// witness: internal/tools/preview_wake.go | if dev.Branch == nil || *dev.Branch != branch { → if dev.Branch == nil {
+// witness: internal/tools/preview_wake.go | meta.HQ.AppID == app && → true &&
+func TestPreviewPass_MRWakeDev_ADraftsWakeStartsItsStandaloneDevServer(t *testing.T) {
+	status, state := filepath.Join(t.TempDir(), "status.json"), t.TempDir()
+	t.Setenv(mate.EnvStatusFile, status)
+	pairs := map[string]*workflow.ServiceMeta{"api": runsTestPair("api", "", "apistage"), "web": runsTestPair("web", "", "webstage"), "old": runsTestPair("old", "", "oldstage")}
+	pairs["old"].HQ.AppID = "former"
+	draft, other := "mate/p/16", "mate/p/17"
+	copies := &mate.CopyStatus{DevServices: []mate.DevCopyStatus{{Hostname: "apidev", Branch: &draft}, {Hostname: "webdev", Branch: &other}, {Hostname: "olddev", Branch: &draft}}}
+	if err := mate.UpdateStatus(status, func(s *mate.Status) { s.Copies = copies }); err != nil {
+		t.Fatal(err)
+	}
+	ssh := &rewireToolSSH{containers: map[string]*devservertest.Container{}}
+	for name, meta := range pairs {
+		if err := workflow.WriteServiceMeta(state, meta); err != nil {
+			t.Fatal(err)
+		}
+		c := devservertest.NewSupervised(`{"version":1,"servers":[{"name":"web","command":"node web.js","port":3000}]}`)
+		c.Running, c.Capabilities = true, slices.Clone(devsup.Capabilities)
+		c.Servers = map[string]*devsup.ServerState{"web": {Source: devsup.SourceDeclared, Desired: devsup.DesiredStopped, Status: devsup.StatusStopped}}
+		ssh.containers[name+"dev"] = c
+	}
+	change := hq.MateChange{Number: 16, State: hq.ChangeOpen, Previews: hq.PreviewsStop, Branch: draft, Repos: []hq.ChangeRepo{{Repo: "api"}}}
+	read := wakingRead(t, hq.HeardMateRead(hq.MateFacts{Changes: []hq.MateChange{change}}), 16)
+	d := devGitDeps{client: platform.NewMock(), stateDir: state, ssh: ssh, rt: runtime.Info{ProjectID: "project"}}
+	done, acted := wakePreviews(t.Context(), d, read, read.Wakes(), "app", nil, func() {})
+	if len(done) != 1 || !done[0].worked || !acted || done[0].line != "the wake of change #16: woke the dev services of its Draft: apidev" {
+		t.Errorf("the pass did %+v (acted %t), want apidev's dev server started", done, acted)
+	}
+	got := map[string]devsup.Desired{}
+	for host, c := range ssh.containers {
+		got[host] = c.Servers["web"].Desired
+	}
+	if want := map[string]devsup.Desired{"apidev": devsup.DesiredRunning, "webdev": devsup.DesiredStopped, "olddev": devsup.DesiredStopped}; !maps.Equal(got, want) {
+		t.Errorf("the dev servers are desired %v, want %v", got, want)
 	}
 }
 
