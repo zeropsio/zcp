@@ -496,6 +496,23 @@ func developGoldenScenarios() []goldenScenario {
 			},
 		},
 		{
+			id:          "develop/mate-pair-closed",
+			description: "A Mate's pair after its session closed by itself: the dev half is verified, the Draft may still be due.",
+			envelope: StateEnvelope{
+				Phase:       PhaseDevelopClosed,
+				Environment: EnvContainer,
+				Mate:        true,
+				Services:    keptInHQ(fixSnapStandUpPair("appdev", "appstage", true, topology.CloseModeAuto, topology.GitPushConfigured)),
+				WorkSession: &WorkSessionSummary{
+					Intent:      "deploy",
+					Services:    []string{"appdev"},
+					CreatedAt:   time.Date(2026, 5, 2, 9, 0, 0, 0, time.UTC),
+					ClosedAt:    fixTimePtr(2026, 5, 2, 9, 30, 0),
+					CloseReason: CloseReasonAutoComplete,
+				},
+			},
+		},
+		{
 			id:          "develop/closed-iteration-cap",
 			description: "develop-closed-auto phase, close reason iteration-cap — workflow exhausted retry budget without success.",
 			envelope: StateEnvelope{

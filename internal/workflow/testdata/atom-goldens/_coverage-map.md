@@ -32,7 +32,7 @@ Atoms with zero scenarios are flagged `TODO: explicit decision required` — Pha
 | `bootstrap-user-code-box` | 2 | bootstrap/classic/discover-standard-dynamic, bootstrap/classic/new-part-of-pair |
 | `bootstrap-verify` | 1 | bootstrap/recipe/close |
 | `bootstrap-wait-active` | 1 | bootstrap/classic/provision-local |
-| `develop-auto-close-semantics` | 19 | develop/closed-auto-complete, develop/closed-iteration-cap, develop/dev-pool-dev-service, develop/failure-tier-3, develop/first-deploy-dev-dynamic-container, develop/first-deploy-recipe-implicit-standard, develop/first-deploy-unset-decision, develop/git-push-broken, develop/git-push-configured-webhook, develop/mate-pair-in-hq, develop/mode-expansion-source, develop/monorepo-three-parts, develop/multi-service-scope-narrow, develop/post-adopt-standard-unset, develop/stage-out-of-scope, develop/standard-auto-pair, develop/standup-dev-deployed-wired, develop/standup-stage-out-of-scope, develop/steady-dev-auto-container |
+| `develop-auto-close-semantics` | 20 | develop/closed-auto-complete, develop/closed-iteration-cap, develop/dev-pool-dev-service, develop/failure-tier-3, develop/first-deploy-dev-dynamic-container, develop/first-deploy-recipe-implicit-standard, develop/first-deploy-unset-decision, develop/git-push-broken, develop/git-push-configured-webhook, develop/mate-pair-closed, develop/mate-pair-in-hq, develop/mode-expansion-source, develop/monorepo-three-parts, develop/multi-service-scope-narrow, develop/post-adopt-standard-unset, develop/stage-out-of-scope, develop/standard-auto-pair, develop/standup-dev-deployed-wired, develop/standup-stage-out-of-scope, develop/steady-dev-auto-container |
 | `develop-build-observe` | 1 | develop/git-push-configured-webhook |
 | `develop-change-drives-deploy` | 17 | develop/dev-pool-dev-service, develop/failure-tier-3, develop/first-deploy-dev-dynamic-container, develop/first-deploy-recipe-implicit-standard, develop/first-deploy-unset-decision, develop/git-push-broken, develop/git-push-configured-webhook, develop/mate-pair-in-hq, develop/mode-expansion-source, develop/monorepo-three-parts, develop/multi-service-scope-narrow, develop/post-adopt-standard-unset, develop/stage-out-of-scope, develop/standard-auto-pair, develop/standup-dev-deployed-wired, develop/standup-stage-out-of-scope, develop/steady-dev-auto-container |
 | `develop-checklist-dev-mode` | 6 | develop/dev-pool-dev-service, develop/failure-tier-3, develop/first-deploy-dev-dynamic-container, develop/first-deploy-unset-decision, develop/multi-service-scope-narrow, develop/steady-dev-auto-container |
@@ -47,7 +47,7 @@ Atoms with zero scenarios are flagged `TODO: explicit decision required` — Pha
 | `develop-close-mode-auto-workflow-dev` | 2 | develop/multi-service-scope-narrow, develop/steady-dev-auto-container |
 | `develop-close-mode-auto-workflow-simple` | 1 | develop/mode-expansion-source |
 | `develop-close-mode-manual` | 0 | TODO: explicit decision required (scenario or `coverageExempt:` frontmatter) |
-| `develop-closed-auto` | 2 | develop/closed-auto-complete, develop/closed-iteration-cap |
+| `develop-closed-auto` | 3 | develop/closed-auto-complete, develop/closed-iteration-cap, develop/mate-pair-closed |
 | `develop-delivery-setup` | 3 | develop/dev-pool-dev-service, develop/first-deploy-unset-decision, develop/post-adopt-standard-unset |
 | `develop-deploy-files-self-deploy` | 5 | develop/failure-tier-3, develop/first-deploy-dev-dynamic-container, develop/first-deploy-recipe-implicit-standard, develop/first-deploy-unset-decision, develop/standup-stage-out-of-scope |
 | `develop-deploy-modes` | 5 | develop/failure-tier-3, develop/first-deploy-dev-dynamic-container, develop/first-deploy-recipe-implicit-standard, develop/first-deploy-unset-decision, develop/standup-stage-out-of-scope |
@@ -86,6 +86,7 @@ Atoms with zero scenarios are flagged `TODO: explicit decision required` — Pha
 | `develop-local-env-troubleshoot` | 0 | TODO: explicit decision required (scenario or `coverageExempt:` frontmatter) |
 | `develop-local-workflow` | 0 | TODO: explicit decision required (scenario or `coverageExempt:` frontmatter) |
 | `develop-mate-accept` | 1 | develop/mate-edit-dev-pool |
+| `develop-mate-closed` | 1 | develop/mate-pair-closed |
 | `develop-mate-pages` | 4 | develop/mate-edit-dev-pool, develop/mate-pair-in-hq, develop/standup-dev-deployed-wired, develop/standup-stage-out-of-scope |
 | `develop-mate-stage` | 3 | develop/mate-pair-in-hq, develop/standup-dev-deployed-wired, develop/standup-stage-out-of-scope |
 | `develop-mode-expansion` | 4 | develop/dev-pool-dev-service, develop/mode-expansion-source, develop/multi-service-scope-narrow, develop/steady-dev-auto-container |

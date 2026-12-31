@@ -1066,6 +1066,36 @@ func TestScenario_WDDevHandover_MatePairIsHandedOverFromDev(t *testing.T) {
 	}
 }
 
+// witness: internal/content/atoms/develop-mate-closed.md | phases: [develop-closed-auto] → phases: [develop-active]
+func TestScenario_WDDevHandoverClosed_AClosedMateSessionStillAsksForTheDraft(t *testing.T) {
+	t.Parallel()
+	corpus, err := LoadAtomCorpus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mate := range []bool{false, true} {
+		got, err := Synthesize(StateEnvelope{
+			Phase:       PhaseDevelopClosed,
+			Environment: EnvContainer,
+			Mate:        mate,
+			Services:    fixSnapStandUpPair("appdev", "appstage", true, topology.CloseModeAuto, topology.GitPushConfigured),
+			WorkSession: fixStandUpSession("appdev", "appstage"),
+		}, corpus)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mate {
+			requireAtomIDsContain(t, "Mate pair, session closed", got, "develop-mate-closed")
+			continue
+		}
+		for _, m := range got {
+			if m.AtomID == "develop-mate-closed" {
+				t.Error("a project outside a Mate is asked for a Draft")
+			}
+		}
+	}
+}
+
 // TestScenario_S14_StageLeftOutOfScope pins the stageScope gate. A develop
 // session outside a Mate that left a standard pair's stage half out of scope
 // (RC-B) gets no guidance
