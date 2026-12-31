@@ -774,7 +774,7 @@ func TestOpenChange_InARepositoryKeptOnGitHubThePullRequestIsHQs(t *testing.T) {
 		{
 			name: "kept on GitHub, which HQ cannot reach", origin: &hq.RepoOrigin{URL: github, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped},
 			want: []string{
-				"HQ cannot reach the repository on GitHub now, so the branch and its pull request go there only once a person reconnects it in Mate.",
+				"HQ cannot reach the repository on GitHub now, so the branch and its pull request go there only once someone restores the connection in Mate.",
 				"never push there yourself",
 			},
 		},

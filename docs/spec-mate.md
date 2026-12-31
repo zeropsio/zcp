@@ -4788,8 +4788,8 @@ crosses the conversation.
   repository can be a sibling Mate's and name no host here — compared by
   `topology.SameRepoURL` (canonical form, any case). While HQ cannot reach that origin on GitHub
   (`repos[].origin.main` is `stopped`), the answer is never `connected`: for `repo` itself, unless another repository has an open ask for the address, it is
-  `requested`, so the card that reconnects GitHub stays, and says why and that a person reconnects
-  it. A stopped address can belong to a different repository now. It cannot select the old
+  `requested`, so the card that reconnects GitHub stays, and says why and that a person restores
+  it, a suspended, replaced or unsealed app in HQ's own sentence. A stopped address can belong to a different repository now. It cannot select the old
   repository for a plan or release, or prove which history runs. Only an open ask for that
   address gives another repository the answer `asked`. Otherwise
   `requested` (`origin`: `url`, `repo`, `why`), telling the agent to say only why, in one sentence,

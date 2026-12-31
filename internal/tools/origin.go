@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/hq"
@@ -384,13 +385,19 @@ func originStopWhy(remotes func(app string) ([]hq.AppRepo, error), app, repo str
 	if remotes != nil && app != "" {
 		if listed, err := remotes(app); err == nil {
 			for _, r := range listed {
-				if r.Name == repo && !r.Remote.Mirrored() {
+				if r.Name != repo {
+					continue
+				}
+				if stop, _ := r.Connection.Stop(); stop != "" && r.Remote.Mirrored() && r.Connection.Stands.Line != "" {
+					return strings.TrimSuffix(r.Connection.Stands.Line, ".")
+				}
+				if !r.Remote.Mirrored() {
 					return mirrorStop(r.Remote)
 				}
 			}
 		}
 	}
-	return "it is archived or gone there, or the GitHub app's connection was removed; a person reconnects it in Mate"
+	return "the repository is archived or gone there, or the GitHub app is suspended, replaced or removed; a person restores it in Mate"
 }
 
 // outsideHolder is the repository, other than repository, that an address

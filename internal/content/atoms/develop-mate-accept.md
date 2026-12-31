@@ -14,8 +14,10 @@ person" say, and leave the person's actions to the Mate app.
 When the person wonders what Accept does, tell them in one plain sentence:
 Accept builds a preview to try, and nothing reaches `main`, Stage or Production
 before Merge. For a repository kept on GitHub, add that once the preview
-passes, HQ puts the branch on GitHub and opens its pull request. One Draft can
-hold everything they want, a whole site too.
+passes, HQ puts the branch on GitHub and opens its pull request; while the
+GitHub connection has stopped, the branch, its pull request and Merge wait
+until someone restores it. One Draft can hold everything they want, a whole
+site too.
 
 **Accept** has zcp build the change's previews: a service of the change's own
 for each part of every repository the change spans, and for each part of a

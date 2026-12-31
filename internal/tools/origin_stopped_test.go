@@ -21,6 +21,9 @@ func TestOriginRequest_ORStopped_TheAskStaysUntilAPersonReconnects(t *testing.T)
 	archived := func(string) ([]hq.AppRepo, error) {
 		return []hq.AppRepo{{Name: "app", Remote: &hq.RepoRemote{Via: hq.RemoteViaApp, GitHubState: hq.GitHubArchived, InvalidSince: "2026-12-29T10:00:00Z"}}}, nil
 	}
+	suspended := func(string) ([]hq.AppRepo, error) {
+		return []hq.AppRepo{{Name: "app", Remote: &hq.RepoRemote{Via: hq.RemoteViaApp}, Connection: connectionSays("suspended", "Suspended", "GitHub suspended the app. An Owner or Admin resumes it.", "")}}, nil
+	}
 	for _, tc := range []struct {
 		name, repo string
 		remotes    func(string) ([]hq.AppRepo, error)
@@ -28,7 +31,8 @@ func TestOriginRequest_ORStopped_TheAskStaysUntilAPersonReconnects(t *testing.T)
 		want       []string
 	}{
 		{"the repository itself", "app", archived, true, []string{"HQ cannot reach " + url, "a person unarchives it there", "send this same request again", `action="withdraw"`, "parts go to the Draft"}},
-		{"the remote unread", "app", nil, true, []string{"a person reconnects it in Mate"}},
+		{"the remote unread", "app", nil, true, []string{"a person restores it in Mate"}},
+		{"a suspended app", "app", suspended, true, []string{"is kept: GitHub suspended the app. An Owner or Admin resumes it. Tell the person"}},
 		{"another repository", "web", archived, false, []string{`repository "app", is open`, `action="withdraw"`, `repo="app"`, "ask again"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

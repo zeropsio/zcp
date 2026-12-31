@@ -516,7 +516,7 @@ func openChangeWords(target changeTarget, origin *hq.RepoOrigin, route repoRoute
 	mirrored := ""
 	switch {
 	case origin.Stopped():
-		mirrored = " HQ cannot reach the repository on GitHub now, so the branch and its pull request go there only once a person reconnects it in Mate. HQ alone pushes to GitHub: never push there yourself."
+		mirrored = " HQ cannot reach the repository on GitHub now, so the branch and its pull request go there only once someone restores the connection in Mate. HQ alone pushes to GitHub: never push there yourself."
 	case origin != nil && origin.Mode == hq.OriginOnGitHub:
 		mirrored = " HQ alone pushes to GitHub and opens pull requests. Once the draft has an accepted version, HQ puts the branch there and opens its pull request. If GitHub already holds a branch of that name, HQ continues it by fast-forward, so the branch must hold GitHub's tip of it; GitHub's default branch and a protected branch are no change's branch. " +
 			sentenceOf(guide.who()+" merges the accepted change in Mate")

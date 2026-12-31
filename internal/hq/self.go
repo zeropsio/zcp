@@ -217,11 +217,12 @@ type RepoOrigin struct {
 }
 
 // OriginMainStopped is Main while HQ cannot reach the repository on GitHub:
-// it is archived or gone, or its GitHub app connection was removed.
+// it is archived or gone, or its GitHub app was removed, suspended, replaced
+// or never finished being set up.
 const OriginMainStopped = "stopped"
 
 // Stopped is whether HQ cannot reach the origin on GitHub until a person
-// reconnects it.
+// restores the connection.
 func (o *RepoOrigin) Stopped() bool {
 	return o != nil && o.Mode == OriginOnGitHub && o.Main == OriginMainStopped
 }
