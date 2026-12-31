@@ -49,7 +49,7 @@ func (v PreviewVersion) Confirms(ctx context.Context, candidate string) (bool, e
 	return named.Name == AppVersionName(candidate), nil
 }
 
-var ErrForeignPreview = errors.New("Zerops returned a different preview")
+var ErrForeignPreview = errors.New("Zerops returned a different preview") //nolint:staticcheck // Zerops is a name.
 
 func readPreviewService(ctx context.Context, client platform.Client, project, service string) (*platform.ServiceStack, error) {
 	svc, err := client.GetService(ctx, service)
@@ -57,7 +57,7 @@ func readPreviewService(ctx context.Context, client platform.Client, project, se
 		return nil, fmt.Errorf("read preview %s: %w", service, err)
 	}
 	if svc == nil {
-		return nil, fmt.Errorf("Zerops did not return preview %s", service)
+		return nil, fmt.Errorf("Zerops did not return preview %s", service) //nolint:staticcheck // Zerops is a name.
 	}
 	if svc.ID != service || svc.ProjectID != "" && svc.ProjectID != project {
 		return nil, fmt.Errorf("read preview %s: %w", service, ErrForeignPreview)
@@ -176,41 +176,8 @@ func previewVersion(ctx context.Context, client platform.Client, project string,
 		return out, nil
 	}
 	if v.ID != "" {
-		if v.Status.Cancelled() {
-			out.Action = PreviewFailed
-			return out, nil
-		}
-		if p := UnreadyVersion(matching, v.ID); p != nil {
-			out.Unready = Unready(*p)
-		}
-		if id := ZeropsFailedVersion(matching, v.ID); id != "" {
-			if !foreign && !busy && !missingActive && unknown == nil {
-				if kept == "" && out.cut != "" {
-					out.Action, out.Version = PreviewCreate, platform.AppVersionEvent{}
-				} else {
-					out.Action, out.Process = PreviewReplace, id
-				}
-			}
-			return out, nil
-		}
-		if v.Status.Failed() {
-			out.Action = PreviewFailed
-			return out, nil
-		}
-		for _, p := range matching {
-			if p.AppVersion.ID != v.ID {
-				continue
-			}
-			switch ProcessOutcomeOf(p.Status) {
-			case ProcessFailed, ProcessCanceled:
-				out.Action = PreviewFailed
-			}
-			return out, nil
-		}
-		if v.Status.Is(platform.AppVersionStatusUploading) && !busy && !foreign {
-			out.Action = PreviewAsk
-		}
-		return out, nil
+		moving := busy || foreign
+		return inactiveVersion(out, matching, kept, moving, !moving && !missingActive && unknown == nil), nil
 	}
 	if unknown != nil {
 		return out, fmt.Errorf("name versions of %s: %w", svc.ID, unknown)
@@ -225,6 +192,46 @@ func previewVersion(ctx context.Context, client platform.Client, project string,
 		out.Action = PreviewCreate
 	}
 	return out, nil
+}
+
+// inactiveVersion decides about the check's own version while another, or none, is active.
+// moving: the service has work of its own or of others; settled: nothing about it is unread.
+func inactiveVersion(out PreviewVersion, matching []platform.Process, kept string, moving, settled bool) PreviewVersion {
+	v := out.Version
+	if v.Status.Cancelled() {
+		out.Action = PreviewFailed
+		return out
+	}
+	if p := UnreadyVersion(matching, v.ID); p != nil {
+		out.Unready = Unready(*p)
+	}
+	if id := ZeropsFailedVersion(matching, v.ID); id != "" {
+		if settled {
+			if kept == "" && out.cut != "" {
+				out.Action, out.Version = PreviewCreate, platform.AppVersionEvent{}
+			} else {
+				out.Action, out.Process = PreviewReplace, id
+			}
+		}
+		return out
+	}
+	if v.Status.Failed() {
+		out.Action = PreviewFailed
+		return out
+	}
+	for _, p := range matching {
+		if p.AppVersion.ID != v.ID {
+			continue
+		}
+		if outcome := ProcessOutcomeOf(p.Status); outcome == ProcessFailed || outcome == ProcessCanceled {
+			out.Action = PreviewFailed
+		}
+		return out
+	}
+	if v.Status.Is(platform.AppVersionStatusUploading) && !moving {
+		out.Action = PreviewAsk
+	}
+	return out
 }
 
 // PreparePreview rechecks the decision after the service and source waits.

@@ -247,7 +247,7 @@ func recipeCallOf(tool string, args json.RawMessage, stateDir string) recipeCall
 	case toolEnv:
 		// The actions that write a variable: set, delete, and the
 		// organization's AI key put in the vault.
-		return recipeCall{changes: peek.Action == "set" || peek.Action == "delete" || peek.Action == "ai-key"}
+		return recipeCall{changes: peek.Action == "set" || peek.Action == envActionDelete || peek.Action == "ai-key"}
 	case toolWorkflow:
 		return recipeCall{changes: peek.Action == actionRetire, records: true}
 	case toolDeploy:

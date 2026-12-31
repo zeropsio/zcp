@@ -181,7 +181,7 @@ func (z *ZeropsClient) ListServiceAppVersions(ctx context.Context, serviceID str
 			return nil, mapSDKError(err, "appVersion")
 		}
 		if out.List == nil {
-			return nil, fmt.Errorf("Zerops omitted the version list for service %s", serviceID)
+			return nil, fmt.Errorf("Zerops omitted the version list for service %s", serviceID) //nolint:staticcheck // Zerops is a name.
 		}
 		return out.List, nil
 	})

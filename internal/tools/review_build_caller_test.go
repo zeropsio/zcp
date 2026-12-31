@@ -20,6 +20,7 @@ func TestPreviewTake_RBPinnedCaller_ARestartUsesTheSelectedMain(t *testing.T) {
 	t.Parallel()
 	for _, repo := range []string{"web", "code"} {
 		t.Run(repo, func(t *testing.T) {
+			t.Parallel()
 			state := previewTestState(t, hqtest.Change(t, "state.previewBuild.queued"))
 			selected := hqtest.PreviewMain
 			if repo == "web" {
@@ -67,6 +68,7 @@ func TestPreviewTake_RBLegacyCaller_OnlyACompatibleCandidatePasses(t *testing.T)
 		{"kept version of another main", "web", "version", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			state := previewTestState(t, hqtest.Change(t, "state.previewBuild.building"))
 			build := state.Mate.PreviewBuilds[0]
 			moved := strings.Repeat("e", 40)
@@ -82,6 +84,7 @@ func TestPreviewTake_RBLegacyCaller_OnlyACompatibleCandidatePasses(t *testing.T)
 		})
 	}
 	t.Run("a complete saved end precedes source discovery", func(t *testing.T) {
+		t.Parallel()
 		state := previewTestState(t, hqtest.Change(t, "state.previewBuild.building"))
 		build := state.Mate.PreviewBuilds[0]
 		caller := hq.PreviewPart{Repo: "web", Part: "webstage", Role: topology.PreviewCaller, Setup: "web", Calls: []string{"apistage"}}

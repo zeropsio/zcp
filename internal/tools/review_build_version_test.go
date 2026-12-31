@@ -103,6 +103,7 @@ func TestPreviewDeploy_RBPermission_AnEmptyMapStillNeedsDirectHistory(t *testing
 		{"cut mark", hqtest.Change(t, "progress.empty"), 1, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			kept := previewMarks{}
 			run, stage := previewRequestRun(t, kept, func(req *http.Request) (*http.Response, error) {
 				sent, _ := previewAnswerProgress(t, req)
@@ -137,6 +138,7 @@ func TestPreviewDeploy_RBSubmission_ALostRequestReusesTheKeptUpload(t *testing.T
 	t.Parallel()
 	for _, lost := range []string{"before", "after", "duplicate", "generic 404", "named 404"} {
 		t.Run(lost, func(t *testing.T) {
+			t.Parallel()
 			kept := previewMarks{}
 			run, stage := previewRequestRun(t, kept, func(req *http.Request) (*http.Response, error) {
 				_, reply := kept.answer(t, req)
@@ -148,14 +150,21 @@ func TestPreviewDeploy_RBSubmission_ALostRequestReusesTheKeptUpload(t *testing.T
 				stage.WithServiceAppVersions(stage.service.ID, []platform.AppVersionEvent{{ID: "displaced", Status: platform.AppVersionStatusUploading.Status()}})
 				run.report.kept = previewMarks{"apistage": "displaced"}
 			}
-			run.report.waits.retryAt = func(context.Context, time.Time) (<-chan struct{}, error) { return rung(), nil }
+			waits := 0
+			run.report.waits.retryAt = func(context.Context, time.Time) (<-chan struct{}, error) {
+				if waits++; waits > 20 {
+					return nil, errors.New("the kept upload is never asked for")
+				}
+				return rung(), nil
+			}
 			binding := previewTestBinding()
 			result := hq.PreviewBuildFinish{TakeID: "take-1", Repos: previewFinishRepos(run.work.build), Parts: []hq.PreviewBuildPart{{PreviewPart: binding.part}}}
 			err := run.run(t.Context(), []previewBinding{binding}, &result)
 			want := []string{kept["apistage"]}
-			if lost == "before" || lost == "generic 404" {
+			switch lost {
+			case "before", "generic 404":
 				want = append(want, want[0])
-			} else if lost == "named 404" {
+			case "named 404":
 				want = []string{"displaced", kept["apistage"]}
 			}
 			if err != nil || result.Outcome != hq.PreviewBuildPassed || result.Parts[0].AppVersionID != kept["apistage"] || !slices.Equal(stage.asks, want) || stage.builds != 1 || stage.CallCount("CreateAppVersion") != 1 || stage.CallCount("UploadAppVersion") != 1 {
@@ -168,10 +177,13 @@ func TestPreviewDeploy_RBSubmission_ALostRequestReusesTheKeptUpload(t *testing.T
 // witness: internal/tools/review_build_progress.go | report.Steps[index].InsteadOf = previous → report.Steps[index].InsteadOf = ""
 // witness: internal/tools/review_build_progress.go | report.Steps = append([]hq.PreviewBuildStep{}, p.last.Steps...) → report.Steps = p.last.Steps
 // witness: internal/tools/review_build_run.go | r.report.name(ctx, name, found.id, previous) → r.report.name(ctx, name, found.id, "")
+//
+//nolint:maintidx // one replacement through each way its report can end, kept together.
 func TestPreviewDeploy_RBMark_AReplacementTravelsOnlyOnItsOwnReport(t *testing.T) {
 	t.Parallel()
 	for _, end := range []string{"cut", "refused", "winner", "update", "ended"} {
 		t.Run(end, func(t *testing.T) {
+			t.Parallel()
 			kept := previewMarks{"apistage": "old"}
 			var proposals []hq.PreviewBuildProgress
 			var stage *previewRequests
@@ -258,6 +270,7 @@ func TestPreviewDeploy_RBMark_AReplacementTravelsOnlyOnItsOwnReport(t *testing.T
 		})
 	}
 	t.Run("the replacement starts before deletion", func(t *testing.T) {
+		t.Parallel()
 		kept := previewMarks{"apistage": "old"}
 		run, stage := previewRequestRun(t, kept, func(req *http.Request) (*http.Response, error) {
 			_, reply := kept.answer(t, req)
@@ -272,6 +285,7 @@ func TestPreviewDeploy_RBMark_AReplacementTravelsOnlyOnItsOwnReport(t *testing.T
 		}
 	})
 	t.Run("the next part's report", func(t *testing.T) {
+		t.Parallel()
 		kept := previewMarks{"apistage": "old"}
 		var last hq.PreviewBuildProgress
 		run, _ := previewRequestRun(t, kept, func(req *http.Request) (*http.Response, error) {

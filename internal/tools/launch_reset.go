@@ -116,7 +116,7 @@ func deleteOrphanProjectConfirmed(ctx context.Context, client platform.Client, l
 			), WithRecoveryStatus())
 		}
 		if final == nil || !isProcessSuccess(final) {
-			reason := "unknown"
+			reason := launchAuditUnknown
 			if final != nil {
 				reason = final.Status
 				if final.FailReason != nil {

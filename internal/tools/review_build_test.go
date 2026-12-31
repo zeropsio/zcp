@@ -1535,6 +1535,7 @@ func TestReviewRetry_RBRetry_Unavailable_IsBounded(t *testing.T) {
 	t.Parallel()
 	for _, end := range []string{"answers", "last answer", "stopped", "silent"} {
 		t.Run(end, func(t *testing.T) {
+			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
@@ -2645,7 +2646,7 @@ func TestReviewStage_RBName_SearchLag_DoesNotBuildAgain(t *testing.T) {
 	t.Parallel()
 	d := previewTestDeps(t)
 	d.client.(*platform.Mock).WithServiceAppVersions("preview", []platform.AppVersionEvent{{ID: "version", Status: platform.BuildStatusBackup.Status()}})
-	_, _, err := reviewReadStageVersion(t.Context(), d, "preview", "candidate")
+	_, err := reviewReadStageVersion(t.Context(), d, "preview", "candidate")
 	if err == nil || !strings.Contains(err.Error(), "not yet in the name search") {
 		t.Fatalf("nameless candidate gave %v", err)
 	}

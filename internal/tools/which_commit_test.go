@@ -178,7 +178,7 @@ var whichCommitAnswers = []struct {
 	{"a change's preview", func(t *testing.T, at namedAt) string {
 		t.Helper()
 		svc, client := at.running()
-		_, found, err := reviewReadStageVersion(t.Context(), devGitDeps{client: client, rt: runtime.Info{ProjectID: "project"}}, svc.ID, strings.Repeat("a", 40))
+		found, err := reviewReadStageVersion(t.Context(), devGitDeps{client: client, rt: runtime.Info{ProjectID: "project"}}, svc.ID, strings.Repeat("a", 40))
 		switch {
 		case unanswered(err):
 			return "asks again: " + err.Error()

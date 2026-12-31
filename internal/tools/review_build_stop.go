@@ -13,7 +13,10 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 )
 
-var errPreviewWithdrawn = errors.New("Preview build left the actionable list")
+// previewNoReport is HQ's reason of a check whose Mate went silent.
+const previewNoReport = "no_report"
+
+var errPreviewWithdrawn = errors.New("preview build left the actionable list")
 
 func (r *previewRun) withdraw(ctx context.Context, cause error) {
 	p := r.report
@@ -37,13 +40,8 @@ func (r *previewRun) withdraw(ctx context.Context, cause error) {
 	if !found || end.Number != r.work.build.Number || end.TakeID == "" || end.TakeID != p.last.TakeID {
 		return
 	}
-	switch end.State {
-	case hq.PreviewBuildStopped, hq.PreviewBuildVoid:
-	case hq.PreviewBuildUnavailable:
-		if end.Reason != "no_report" {
-			return
-		}
-	default:
+	unreported := end.State == hq.PreviewBuildUnavailable && end.Reason == previewNoReport
+	if end.State != hq.PreviewBuildStopped && end.State != hq.PreviewBuildVoid && !unreported {
 		return
 	}
 	p.event("", "", "HQ confirmed withdrawal "+strings.TrimSpace(string(end.State)+" "+end.Reason))

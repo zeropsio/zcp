@@ -84,7 +84,7 @@ func (z *ZeropsClient) GetProjectProcessesDirect(ctx context.Context, projectID 
 	}
 
 	if out.List == nil {
-		return nil, fmt.Errorf("Zerops omitted the process list for project %s", projectID)
+		return nil, fmt.Errorf("Zerops omitted the process list for project %s", projectID) //nolint:staticcheck // Zerops is a name.
 	}
 	processes := make([]Process, 0, len(out.List))
 	for _, p := range out.List {

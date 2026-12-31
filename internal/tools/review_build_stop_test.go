@@ -117,11 +117,14 @@ func scopedPreview(t *testing.T, name string) checkLogDoer {
 }
 
 // witness: internal/tools/review_build_run.go | r.withdraw(ctx, err) → r.withdraw(context.WithoutCancel(ctx), err)
+//
+//nolint:maintidx // one Stop in each state it can meet, kept together.
 func TestPreviewWatch_RBStop_StopRequestsOnlyTheRunningVersion(t *testing.T) {
 	t.Parallel()
 	// witness: internal/tools/review_build_stop.go | for _, part := range r.parts { → for _, part := range r.parts { workers.Wait()
 	// witness: internal/ops/preview_stop.go | say("outcome unknown") → return
 	t.Run("parts share the minute", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			run, requests := previewRequestRun(t, nil, nil)
 			stage := &withdrawnStage{Mock: requests.Mock, race: "two parts"}
@@ -146,6 +149,7 @@ func TestPreviewWatch_RBStop_StopRequestsOnlyTheRunningVersion(t *testing.T) {
 			start := time.Now()
 			run.d.rt.HQ.HTTP = scopedPreview(t, "stopped")
 			run.withdraw(ctx, ctx.Err())
+			//nolint:dupword // "process" is the word and the test process's id.
 			if !stage.second.Equal(start) || time.Since(start) != time.Minute ||
 				linesWith(lines, "part apistage version version: process process outcome unknown") != 1 ||
 				linesWith(lines, "process process request version build cancellation") != 1 ||
@@ -158,6 +162,7 @@ func TestPreviewWatch_RBStop_StopRequestsOnlyTheRunningVersion(t *testing.T) {
 	// witness: internal/tools/review_build_stop.go | for err != nil && pauseFor(ctx, 5*time.Second) { → for false {
 	// witness: internal/tools/review_build_stop.go | if view.err == nil || part.svc != nil && ops.IsServiceGone(view.err) { → if true {
 	t.Run("HQ and marks recover", func(t *testing.T) {
+		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			run, requests := previewRequestRun(t, nil, nil)
 			stage := &withdrawnStage{Mock: requests.Mock}
@@ -187,6 +192,7 @@ func TestPreviewWatch_RBStop_StopRequestsOnlyTheRunningVersion(t *testing.T) {
 	})
 	for _, door := range []string{"delivery", "whole read", "refused progress", "waiting for parts"} {
 		t.Run(door, func(t *testing.T) {
+			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				d := previewTestDeps(t)
 				svc := previewTestPreview()
@@ -264,6 +270,7 @@ func TestPreviewWatch_RBStop_StopRequestsOnlyTheRunningVersion(t *testing.T) {
 				}
 				time.Sleep(5 * time.Second)
 				synctest.Wait()
+				//nolint:dupword // "process" is the word and the test process's id.
 				if !slices.Equal(stage.cancelled, []string{"version"}) || len(stage.deleted) != 0 || linesWith(lines, "HQ confirmed withdrawal stopped") != 1 || linesWith(lines, "part apistage version version: process process observed CANCELED phase BUILDING") != 1 {
 					t.Fatalf("cancelled %v, deleted %v, journal %v", stage.cancelled, stage.deleted, lines)
 				}
@@ -285,6 +292,7 @@ func TestPreviewBuild_RBCutStop_StopClosesTheUploadOrFindsItsBuild(t *testing.T)
 	t.Parallel()
 	for _, race := range []string{"before PUT", "delete wins", "PUT wins", "lost delete", "lost and absent"} {
 		t.Run(race, func(t *testing.T) {
+			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				ctx, cut := context.WithCancelCause(t.Context())
 				defer cut(nil)
@@ -325,12 +333,13 @@ func TestPreviewBuild_RBCutStop_StopClosesTheUploadOrFindsItsBuild(t *testing.T)
 }
 
 // witness: internal/tools/review_build_stop.go | end.TakeID != p.last.TakeID → end.TakeID == p.last.TakeID
-// witness: internal/tools/review_build_stop.go | if end.Reason != "no_report" { → if end.Reason == "no_report" {
+// witness: internal/tools/review_build_stop.go | end.Reason == previewNoReport → end.Reason != previewNoReport
 // witness: internal/tools/review_build_stop.go | if svc := view.of(b.part); svc != nil { → if svc := view.of(b.part); svc != nil && view.err == nil {
 func TestPreviewBuild_RBScope_OnlyHQCanWithdrawThisTake(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"passed", "failed", "unavailable", "building", "unknown", "shutdown", "wrong build", "wrong take", "unanswered", "removed", "reused", "deploying", "no_report", "void", "other mark", "own mark"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				run, requests := previewRequestRun(t, nil, nil)
 				stage := &withdrawnStage{Mock: requests.Mock}

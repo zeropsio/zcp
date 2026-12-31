@@ -144,7 +144,7 @@ func requestProcessCancel(ctx context.Context, client platform.Client, processID
 		return nil, fmt.Errorf("cancel process %s: %w", processID, err)
 	}
 
-	return nil, nil
+	return nil, nil //nolint:nilnil // no version: the process itself was asked to cancel
 }
 
 // isBuildPhaseCancelable matches the Zerops console's isBuildInProgress in

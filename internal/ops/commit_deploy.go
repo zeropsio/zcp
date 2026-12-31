@@ -372,7 +372,7 @@ func uploadCommit(ctx context.Context, client platform.Client, service, name str
 		return "", fmt.Errorf("create version of %s: %w", service, err)
 	}
 	if id == "" {
-		return "", fmt.Errorf("Zerops returned no version for %s", service)
+		return "", fmt.Errorf("Zerops returned no version for %s", service) //nolint:staticcheck // Zerops is a name.
 	}
 	if err := client.UploadAppVersion(ctx, id, archive); err != nil {
 		removeVersion(ctx, client, id)

@@ -16,32 +16,32 @@ type stoppingPreview struct {
 	ignoreFirst      bool
 }
 
-func (s *stoppingPreview) CancelProcess(_ context.Context, id string) (*platform.Process, error) {
+func (s *stoppingPreview) CancelProcess(ctx context.Context, id string) (*platform.Process, error) {
 	s.process += id
 	if s.started != nil {
 		s.WithProcess(s.started)
 		s.started = nil
 		return nil, &platform.PlatformError{Code: platform.ErrAPIError, APICode: "processIsAlreadyRunning"}
 	}
-	s.finish(id)
-	return nil, nil
+	return s.finish(ctx, id), nil
 }
 
-func (s *stoppingPreview) CancelAppVersionBuild(_ context.Context, id string) error {
+func (s *stoppingPreview) CancelAppVersionBuild(ctx context.Context, id string) error {
 	s.version += id
 	if !s.ignoreFirst || s.version != id {
-		s.finish("process-" + id)
+		s.finish(ctx, "process-"+id)
 	}
 	return nil
 }
 
-func (s *stoppingPreview) finish(id string) {
-	p, err := s.GetProcess(context.Background(), id)
+func (s *stoppingPreview) finish(ctx context.Context, id string) *platform.Process {
+	p, err := s.GetProcess(ctx, id)
 	if err != nil {
-		return
+		return nil
 	}
 	p.Status = platform.ProcessStatusCanceled
 	s.WithProcess(p)
+	return p
 }
 
 // witness: internal/ops/preview_stop.go | p.AppVersion.ID != id { → p.AppVersion.ID == "" {
@@ -78,6 +78,7 @@ func TestStopPreview_SLStop_OnlyTheOwnedBuildCanBeCancelled(t *testing.T) {
 		{"no service", "", "", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				svc := platform.ServiceStack{ID: "preview", ProjectID: "project", ActiveAppVersion: &platform.ActiveAppVersionDigest{ID: "old"}}
 				p := previewBuildProcess("one", platform.ProcessStatusRunning, "")
@@ -109,7 +110,7 @@ func TestStopPreview_SLStop_OnlyTheOwnedBuildCanBeCancelled(t *testing.T) {
 				case "unknown phase":
 					v.Status = platform.ReadVersionStatus("future")
 				case "no service":
-					svc.ID = "new"
+					svc.ID = "unborn"
 				}
 				client := &stoppingPreview{Mock: platform.NewMock().WithService(&svc).WithProcess(&current).WithProjectProcesses([]platform.Process{p})}
 				if current.Status == platform.ProcessStatusPending && tc.name != "pending" {

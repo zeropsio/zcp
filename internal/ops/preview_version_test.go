@@ -67,6 +67,7 @@ func TestPreviewVersion_SLUpload_OnlyAClosedUploadAllowsCreation(t *testing.T) {
 		{"incomplete", PreviewWait, 0, 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			v := platform.AppVersionEvent{ID: "old", ServiceStackID: "preview", Status: platform.AppVersionStatusUploading.Status()}
 			mock := platform.NewMock().WithService(&platform.ServiceStack{ID: "preview", ProjectID: "project"}).WithServiceAppVersions("preview", []platform.AppVersionEvent{v})
 			v.Name = AppVersionName("candidate")

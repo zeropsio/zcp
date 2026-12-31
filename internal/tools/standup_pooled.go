@@ -451,7 +451,7 @@ func (d standupDeps) stageDeployFailed(ctx context.Context, svc *platform.Servic
 		return false
 	}
 	reads := devGitDeps{client: d.batch.client, rt: runtime.Info{ProjectID: d.batch.projectID}}
-	_, found, err := reviewReadStageVersion(ctx, reads, svc.ID, repo.Stage())
+	found, err := reviewReadStageVersion(ctx, reads, svc.ID, repo.Stage())
 	return err == nil && (found.seen == seenFailed || found.seen == seenUnbuilt)
 }
 

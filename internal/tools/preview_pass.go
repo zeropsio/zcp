@@ -919,7 +919,7 @@ func (s mainStage) look(ctx context.Context, d devGitDeps) (mainLook, error) {
 			return at, nil
 		}
 	}
-	_, found, err := reviewReadStageVersion(ctx, d, s.svc.ID, s.main)
+	found, err := reviewReadStageVersion(ctx, d, s.svc.ID, s.main)
 	switch {
 	case err != nil:
 		return at, fmt.Errorf("could not tell whether %s has a version of main: %w", s.svc.Name, err)
