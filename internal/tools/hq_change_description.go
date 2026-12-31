@@ -2571,7 +2571,7 @@ func pictureRefused(refused *hq.RefusedError) bool {
 }
 
 // accessRefusal names HQ refusing this Mate's access — HQ's word on its key
-// (key_refused, key_too_wide, key_not_sensitive, not_a_mate), Zerops refusing
+// (key_refused, key_without_project, key_too_wide, key_not_sensitive, not_a_mate), Zerops refusing
 // it, or its project gone — for the words a describe keeps; "" for any other
 // answer.
 func accessRefusal(err error) string {
@@ -2583,7 +2583,7 @@ func accessRefusal(err error) string {
 		return project
 	}
 	switch refused.Code {
-	case "key_refused", "key_too_wide", "key_not_sensitive", "not_a_mate":
+	case "key_refused", "key_without_project", "key_too_wide", "key_not_sensitive", "not_a_mate":
 		return fmt.Sprintf("HQ refused this Mate's key (%d %s)", refused.Status, hqRefusalWords(refused))
 	}
 	return ""

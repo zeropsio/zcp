@@ -186,6 +186,7 @@ func TestBoardList_BD4_SaysEachFailureAndWhetherToAskAgain(t *testing.T) {
 	}{
 		{name: "HQ not answering", status: http.StatusServiceUnavailable, body: `{"code":"unavailable"}`, want: "HQ did not answer, so the board could not be read. Try again"},
 		{name: "a refused key", status: http.StatusUnauthorized, body: `{"code":"key_refused"}`, want: "Asking again will not help until that access is back"},
+		{name: "a key without its project", status: http.StatusForbidden, body: `{"code":"key_without_project"}`, want: "Asking again will not help until that access is back"},
 		{name: "another refusal", status: http.StatusConflict, body: `{"code":"conflict","reason":"other"}`, want: "HQ refused to list the board's tasks"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
