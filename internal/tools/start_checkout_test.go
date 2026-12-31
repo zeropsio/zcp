@@ -467,7 +467,7 @@ func TestStartCheckout_WBSecret_WhatTheAgentStagedOrCommittedItselfStaysOut(t *t
 }
 
 // witness: internal/hq/checkout.go | "-G" + topology.PrivateKeyHead, "HEAD"} → "-Gnone", "HEAD"}
-// witness: internal/hq/checkout.go | "--diff-filter=AM", "-M100%" → "--diff-filter=A", "-M100%"
+// witness: internal/hq/checkout.go | "--diff-filter=AMT", "-M100%" → "--diff-filter=AT", "-M100%"
 // witness: internal/hq/checkout.go | slices.Concat(committed, written) → slices.Concat(committed, written[:0])
 // witness: internal/hq/checkout.go | slices.Concat(keys, gone) → slices.Concat(keys, gone[:0])
 // witness: internal/hq/checkout.go | "commit-tree", tree, "-p", base → "commit-tree", tree, "-p", made

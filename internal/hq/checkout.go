@@ -168,7 +168,7 @@ func (w *Checkout) Save(ctx context.Context, message string) (head string, ahead
 // UnstageNewSecrets handles only added files.
 func (w *Checkout) newKeys(ctx context.Context) ([]string, []string, error) {
 	files := strings.Fields(topology.PrivateKeyFiles)
-	held := []string{"--name-only", "-z", "--text", "--no-ext-diff", "--no-textconv", "--diff-filter=AM", "-M100%", "-G" + topology.PrivateKeyHead, "HEAD"}
+	held := []string{"--name-only", "-z", "--text", "--no-ext-diff", "--no-textconv", "--diff-filter=AMT", "-M100%", "-G" + topology.PrivateKeyHead, "HEAD"}
 	committed, err := w.names(ctx, slices.Concat([]string{"log", "--format=", "-m", "--full-history"}, held, []string{"--not", "refs/remotes/origin/main", "--"}, files)...)
 	if err != nil {
 		return nil, nil, err

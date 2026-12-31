@@ -151,6 +151,56 @@ func TestCheckoutSave_SCCertificate_AKeyAddedToACertificateStaysLocal(t *testing
 	}
 }
 
+// witness: internal/hq/checkout.go | "--diff-filter=AMT", "-M100%", "-G" → "--diff-filter=AM", "-M100%", "-G"
+func TestCheckoutSave_SCCertificateLink_AKeyThatReplacesALinkStaysLocal(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	for _, committed := range []bool{false, true} {
+		dir := t.TempDir()
+		env := []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "PATH=" + os.Getenv("PATH"), "HOME=" + dir}
+		w := &Checkout{dir: dir, git: &Scratch{dir: dir, env: env}}
+		git := func(args ...string) string {
+			t.Helper()
+			out, err := w.git.git(t.Context(), nil, args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+		path := filepath.Join(dir, "bundle.pem")
+		git("init", "-q", "-b", "main")
+		git("config", "user.name", "t")
+		git("config", "user.email", "t@example.invalid")
+		if err := os.Symlink("elsewhere", path); err != nil {
+			t.Fatal(err)
+		}
+		git("add", "bundle.pem")
+		git("commit", "-qm", "Base")
+		git("update-ref", "refs/remotes/origin/main", "HEAD")
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("-----BEGIN "+"PRIVATE KEY-----\ny\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if committed {
+			git("commit", "-qam", "Edit")
+		}
+		head, _, err := w.Save(t.Context(), "Save")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := git("show", head+":bundle.pem"); got != "elsewhere" {
+			t.Errorf("committed=%v: saved the key", committed)
+		}
+		if git("log", "--format=%H", "--text", "-GPRIVATE KEY", "origin/main.."+head, "--", "bundle.pem") != "" {
+			t.Errorf("committed=%v: saved history contains a private key", committed)
+		}
+	}
+}
+
 func TestGitEnv_DoesNotExposeAuthorizationThroughInheritedTracing(t *testing.T) {
 	// non-parallel: t.Setenv changes the process environment.
 	for _, name := range []string{"GIT_TRACE", "GIT_TRACE_PACKET", "GIT_TRACE_CURL", "GIT_TRACE_CURL_NO_DATA", "GIT_TRACE2_EVENT", "GIT_TRACE2_ENV_VARS", "GIT_CURL_VERBOSE"} {
