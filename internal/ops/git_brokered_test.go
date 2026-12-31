@@ -144,6 +144,7 @@ func TestBuildBrokeredGitCommand_QuotesEveryArgument_RunsInCheckout(t *testing.T
 }
 
 // witness: internal/ops/git_brokered.go | if [ -n "$own" ]; then → if false; then
+// witness: internal/ops/git_brokered.go | mergeOnly += " " + a → rest = append(rest, a)
 func TestBrokeredGit_GBFastForward_AnIgnoredSecretStaysInTheCheckout(t *testing.T) {
 	t.Parallel()
 	origin, heads := ownEnvOrigin(t)
@@ -157,6 +158,8 @@ func TestBrokeredGit_GBFastForward_AnIgnoredSecretStaysInTheCheckout(t *testing.
 		"upstream pull":    {"pull --ff-only", false, "LOCAL=1\n", ""},
 		"identical file":   {"merge --ff-only origin/one", true, "PUSHED=1\n", "one"},
 		"unrelated change": {"pull --ff-only origin plain", false, "LOCAL=1\n", "plain"},
+		"merge's options":  {"pull --ff-only --autostash --no-stat --rebase=false origin plain", false, "LOCAL=1\n", "plain"},
+		"they guard too":   {"pull --ff-only --autostash origin one", true, "LOCAL=1\n", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

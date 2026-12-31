@@ -73,13 +73,15 @@ func (args BrokeredGitArgs) appendCommand(argv []string) []string {
 	}
 
 	var rest []string
-	var resolve string
+	var resolve, mergeOnly string // mergeOnly: a pull's options fetch does not know
 	if args.Subcommand == "pull" {
 		for _, a := range args.Rest {
 			switch a {
 			case "--dry-run", "--help", "-h", "--no-write-fetch-head":
 				return plain()
-			case "--ff-only", "--no-rebase", "--no-edit":
+			case "--ff-only", "--no-rebase", "--rebase=false", "--no-edit":
+			case "--autostash", "--no-autostash", "--stat", "--no-stat", "-n", "--summary", "--no-summary":
+				mergeOnly += " " + a
 			default:
 				rest = append(rest, a)
 			}
@@ -125,7 +127,7 @@ func (args BrokeredGitArgs) appendCommand(argv []string) []string {
 		`own=$(` + git.OwnSecretsRead("HEAD", "$tip") + `) || exit 1; ` +
 		`if [ -n "$own" ]; then printf '%s\n' 'Move these local files outside the checkout before retrying the fast-forward.' >&2; ` +
 		`printf '%s\n' "$own" | cut -d: -f2- >&2; exit 1; fi; ` +
-		`exec git merge --ff-only "$@" "$tip"; }; advance`
+		`exec git merge --ff-only` + mergeOnly + ` "$@" "$tip"; }; advance`
 	argv = append(argv, "-c", "alias.safe-advance="+script, "safe-advance")
 	return append(argv, rest...)
 }
