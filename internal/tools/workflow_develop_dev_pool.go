@@ -321,11 +321,13 @@ func devPoolLeaseCall(pools []string) string {
 // (docs/spec-workflows.md §8 DP-29): no work session, the envelope as status
 // reads it, how a pool is worked on, and the acquire as the next step.
 func renderDevPoolBriefing(ctx context.Context, engine *workflow.Engine, client platform.Client, projectID string, rt runtime.Info, pools []string) *mcp.CallToolResult {
+	read := mateStatusRead(rt, false)
 	envelope, err := workflow.ComputeEnvelope(ctx, client, engine.StateDir(), projectID, rt, time.Now(),
-		leaseEnvelopeOptions(client, projectID, engine.StateDir(), rt, leaseStatusTimeout)...)
+		leaseEnvelopeOptions(client, projectID, engine.StateDir(), rt, leaseStatusTimeout, workflow.WithLeaseHQ(read))...)
 	if err != nil {
 		return convertError(wrapStageErr("Compute envelope", err), WithRecoveryStatus())
 	}
+	attachBriefingOrigins(envelope.Services, engine.StateDir(), rt, read)
 	corpus, err := workflow.LoadAtomCorpus()
 	if err != nil {
 		return convertError(wrapStageErr("Load knowledge atoms", err), WithRecoveryStatus())

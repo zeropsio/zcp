@@ -5200,7 +5200,9 @@ token or address crosses the conversation.
   `{"requested":{"mirror":{"repo":"<repo>","why":"<why>"}},"nextActions":"…"}` (`why` absent when
   none was given), telling the agent to say one sentence — that it asked the person to connect
   `repo` to GitHub, in the card above — never to push to GitHub itself, how to take the ask back,
-  and to end its turn.
+  and to end its turn. A connected remote whose origin reports `main=copying` or `main=refused` keeps the
+  same `requested` answer and says how that connection stands instead: the first copy runs, or GitHub
+  refused main and the card says what to change there; nobody is asked to pick a repository again.
 - **Withdraw.** `zerops_mirror action=withdraw` takes `repo` (required). The agent withdraws an
   ask it no longer needs instead of telling the person in chat that a card is outdated. It writes
   nothing and asks HQ nothing; it answers

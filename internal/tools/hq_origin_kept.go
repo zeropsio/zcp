@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -50,6 +51,21 @@ func hqOriginIn(state hq.MateState, ref *workflow.HQRepoRef) (workflow.HQOrigin,
 		return workflow.HQOrigin{Mode: workflow.HQOriginNone}, true
 	}
 	return workflow.HQOrigin{Mode: repo.Origin.Mode, URL: repo.Origin.URL}, true
+}
+
+// attachBriefingOrigins gives develop's briefings the way HQ keeps each wired
+// pair's code, as status gives it. A project that wires no pair asks HQ nothing.
+func attachBriefingOrigins(services []workflow.ServiceSnapshot, stateDir string, rt runtime.Info, ask func() hq.MateRead) {
+	if !slices.ContainsFunc(services, func(s workflow.ServiceSnapshot) bool { return s.HQRepo != "" }) {
+		return
+	}
+	var state *hq.MateState
+	if rt.MateEnabled {
+		if heard, err := ask().State(); err == nil {
+			state = &heard
+		}
+	}
+	attachHQStateOrigins(services, stateDir, state)
 }
 
 // attachHQStateOrigins projects the current status from the Mate's state HQ answered.
@@ -181,7 +197,7 @@ func hqPairOriginTarget(address, orgID string, m *workflow.ServiceMeta) (string,
 		return "", nil
 	}
 	switch m.HQ.Origin.Mode {
-	case hq.OriginOnGitHub, hq.OriginFollowed, workflow.HQOriginNone:
+	case hq.OriginOnGitHub, workflow.HQOriginStopped, hq.OriginFollowed, workflow.HQOriginNone:
 		if address == "" {
 			return "", nil
 		}

@@ -915,6 +915,51 @@ func TestStatus_AWiredPairNotReadYetAsksHQHowItsCodeIsKept(t *testing.T) {
 	}
 }
 
+// TestDevelopStart_HWStartStopped_NamesTheStoppedConnection: develop's start names how
+// a wired pair's code is kept as status does, so a connection HQ cannot reach
+// never reads as one the agent may count on, neither in a session's briefing
+// nor in a dev pool's.
+//
+// witness: internal/tools/workflow_develop.go | attachBriefingOrigins(envelope.Services, engine.StateDir(), rt, read) → _ = read
+// witness: internal/tools/workflow_develop_dev_pool.go | attachBriefingOrigins(envelope.Services, engine.StateDir(), rt, read) → _ = read
+func TestDevelopStart_HWStartStopped_NamesTheStoppedConnection(t *testing.T) {
+	t.Parallel()
+	const github = "https://github.com/acme/app"
+	stopped := func(t *testing.T) *hqLab {
+		t.Helper()
+		lab := newHQLab(t)
+		lab.wire()
+		lab.mock.WithServices([]platform.ServiceStack{
+			devPoolTestService("appdev", "nodejs@22", "USER"), devPoolTestService("appstage", "nodejs@22", "USER"),
+		})
+		if err := workflow.UpsertServiceMeta(lab.stateDir, "appdev", func(meta *workflow.ServiceMeta, _ bool) error {
+			meta.HQ.Origin = &workflow.HQOrigin{Mode: hq.OriginOnGitHub, URL: github}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		lab.hq.keepOn(hq.RepoOrigin{URL: github, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped})
+		lab.snapshotMate(t.Context())
+		return lab
+	}
+	check := func(t *testing.T, text string) {
+		t.Helper()
+		if !strings.Contains(text, "origin.mode=stopped") || strings.Contains(text, "origin.mode=github") {
+			t.Errorf("the briefing presents a stopped connection as standing:\n%s", text)
+		}
+	}
+	t.Run("a session", func(t *testing.T) {
+		t.Parallel()
+		check(t, stopped(t).developStart())
+	})
+	t.Run("a dev pool", func(t *testing.T) {
+		t.Parallel()
+		lab := stopped(t)
+		engine := workflow.NewEngine(lab.stateDir, workflow.EnvContainer, nil)
+		check(t, getTextContent(t, renderDevPoolBriefing(t.Context(), engine, lab.mock, "p", lab.rt, []string{"webpool"})))
+	})
+}
+
 // TestRepositoryPass_ARewiredPairKeptOnGitHubHasNoSecondRemote: a pair kept on
 // GitHub, its checkout pointed there by an older zcp, whose git-push that zcp
 // left broken is wired again; the wiring keeps the origin it replaces as a

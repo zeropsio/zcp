@@ -58,7 +58,8 @@ func TestHQRepositoryAddress_WithoutOrganisation_IsReportedNotSkipped(t *testing
 // person keeps the code — on GitHub too, which HQ mirrors and alone pushes
 // to — and is left alone only while the record does not say.
 //
-// witness: internal/tools/hq_origin_kept.go | case hq.OriginOnGitHub, hq.OriginFollowed, workflow.HQOriginNone: → case hq.OriginFollowed, workflow.HQOriginNone:
+// witness: internal/tools/hq_origin_kept.go | case hq.OriginOnGitHub, workflow.HQOriginStopped, hq.OriginFollowed, workflow.HQOriginNone: → case workflow.HQOriginStopped, hq.OriginFollowed, workflow.HQOriginNone:
+// witness: internal/tools/hq_origin_kept.go | case hq.OriginOnGitHub, workflow.HQOriginStopped, hq.OriginFollowed, workflow.HQOriginNone: → case hq.OriginOnGitHub, hq.OriginFollowed, workflow.HQOriginNone:
 func TestHQPairOriginTarget_EveryWayTheCodeIsKept_IsItsRepositoryInHQ(t *testing.T) {
 	t.Parallel()
 	const inHQ = "https://hq.example/git/org-1/a1/appdev.git"
@@ -69,6 +70,7 @@ func TestHQPairOriginTarget_EveryWayTheCodeIsKept_IsItsRepositoryInHQ(t *testing
 		want string
 	}{
 		{"kept on GitHub", orgPair(hq.OriginOnGitHub), inHQ},
+		{"kept on GitHub, which HQ cannot reach", orgPair(workflow.HQOriginStopped), inHQ},
 		{"followed", orgPair(hq.OriginFollowed), inHQ},
 		{"in HQ alone", orgPair(workflow.HQOriginNone), inHQ},
 		{"a record naming no way", orgPair(""), ""},

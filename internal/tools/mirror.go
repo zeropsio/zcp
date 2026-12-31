@@ -141,6 +141,23 @@ func mirrorAnswerOf(req ops.MirrorRequest, repos []hq.AppRepo, repo *hq.MateRepo
 				"they change or disconnect it in Mate, never through you.", req.Repo, remote.URL),
 		}, nil
 	}
+	if remote.Mirrored() {
+		standing := ""
+		switch repo.Origin.Main {
+		case "copying":
+			standing = "HQ is making the first copy of main there now, and nobody has to do anything for it"
+		case "refused":
+			standing = "GitHub refused main, and the card in Mate says what a person has to change there"
+		}
+		if standing != "" {
+			return mirrorAnswer{
+				Requested: &mirrorRequested{Mirror: req},
+				NextActions: fmt.Sprintf("%[1]s is connected to %[2]s: %[3]s. The ask stays open until main stands on GitHub. "+
+					"Tell the person that in one sentence, and ask them for no account, repository or token. HQ alone pushes there: never push to GitHub yourself. "+
+					"Should you no longer need it, withdraw it (`zerops_mirror action=\"withdraw\" repo=%[1]q`). End your turn.", req.Repo, remote.URL, standing) + ops.CardPlace,
+			}, nil
+		}
+	}
 	return mirrorAnswer{
 		Requested: &mirrorRequested{Mirror: req},
 		NextActions: fmt.Sprintf("Now waiting on the person: Mate shows a card where they pick the GitHub account and the repository %[1]s connects to, or have a new private one made there. "+

@@ -158,7 +158,7 @@ func repoListText(repos []hq.MateRepo) string {
 			main = "main at " + shortCommit(*repo.MainHead)
 		}
 		origin := ""
-		if repo.Origin != nil {
+		if repo.Origin != nil && !repo.Origin.Stopped() {
 			origin = ", from " + repo.Origin.URL
 		}
 		fmt.Fprintf(&b, "  %s: %s%s\n", repo.Name, main, origin)

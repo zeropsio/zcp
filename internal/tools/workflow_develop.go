@@ -466,14 +466,16 @@ func appendMissing(list []string, add ...string) []string {
 // it — so develop's start and the next status plan a pool-keyed pair's stage
 // alike: the deploy from a held lease of the pool, else its acquire.
 func renderDevelopBriefing(ctx context.Context, engine *workflow.Engine, client platform.Client, projectID string, rt runtime.Info, sshDeployer ops.SSHDeployer, extra ...workflow.EnvelopeOption) *mcp.CallToolResult {
+	read := mateStatusRead(rt, false)
 	envelope, err := workflow.ComputeEnvelope(ctx, client, engine.StateDir(), projectID, rt, time.Now(),
-		leaseEnvelopeOptions(client, projectID, engine.StateDir(), rt, leaseStatusTimeout, extra...)...)
+		leaseEnvelopeOptions(client, projectID, engine.StateDir(), rt, leaseStatusTimeout, append([]workflow.EnvelopeOption{workflow.WithLeaseHQ(read)}, extra...)...)...)
 	if err != nil {
 		return convertError(platform.NewPlatformError(
 			platform.ErrNotImplemented,
 			fmt.Sprintf("Compute envelope: %v", err),
 			""), WithRecoveryStatus())
 	}
+	attachBriefingOrigins(envelope.Services, engine.StateDir(), rt, read)
 	attachPartsSignal(ctx, envelope.Services, sshDeployer, rt, engine)
 	corpus, err := workflow.LoadAtomCorpus()
 	if err != nil {
