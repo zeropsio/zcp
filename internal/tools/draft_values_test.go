@@ -204,6 +204,29 @@ func TestDraftValues_DVDeclinedThere_OnlyTheOtherStageNeedsAServiceRequest(t *te
 	}
 }
 
+// A value given after a decline ends that decline: gone again, it is asked for.
+// witness: internal/ops/secret_ask.go | return found && ask.AnsweredAt.IsZero() && !ask.DeclinedAt.IsZero() → return found && !ask.DeclinedAt.IsZero()
+func TestDraftValues_DVDeclinedAnswered_AGivenValueEndsTheDecline(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	req := &ops.EnvRequestResult{Environment: "P_A", Scope: ops.EnvRequestScopeService, ServiceHostname: "app", Key: "SMTP_HOST"}
+	if ok, err := ops.DeclineVaultAsk(dir, req, time.Unix(100, 0)); err != nil || !ok {
+		t.Fatalf("record decline = %v, %v", ok, err)
+	}
+	ask, found, err := ops.ReadVaultAsk(dir, req)
+	if err != nil || !found {
+		t.Fatalf("the declined ask = %v, %v", found, err)
+	}
+	ops.MarkVaultAskAnswered(dir, req, ask)
+	envs := toldEnvironments(nil)[:1]
+	envs[0].answers[held.Name{Service: "app", Key: "SMTP_HOST"}] = hqAnswer(`{"state":"missing","by":"person"}`)
+	comp := groupRecipeComposition{stateDir: dir, environments: envs}
+	said := comp.valueWords([]toldValue{{entry: branchEntry{"app", "SMTP_HOST"}, tier: envs[0].tier, unset: true}})
+	if strings.Contains(said, "declined") || !strings.Contains(said, `Stage "A" has none`) || !strings.Contains(said, "you ask for it") {
+		t.Errorf("got %q, want the value asked for again", said)
+	}
+}
+
 // witness: internal/tools/draft_values_told.go | case !env.made(), there.Lacks(): → case there.Lacks():
 // witness: internal/tools/draft_values_told.go | holding = append(holding, env.name) → lacking = append(lacking, env.name)
 // witness: internal/tools/draft_values_told.go | branchEntry{tierHostname(c.tierHosts, env.tier, entry.host), entry.key} → branchEntry{tierHostname(nil, env.tier, entry.host), entry.key}

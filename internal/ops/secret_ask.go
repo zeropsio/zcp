@@ -268,7 +268,7 @@ func ServiceAskDeclined(stateDir, projectID, service, key string) bool {
 	ask, found, _ := readVaultAsk(stateDir, &EnvRequestResult{
 		Environment: projectID, Scope: EnvRequestScopeService, ServiceHostname: service, Key: key,
 	}, false)
-	return found && !ask.DeclinedAt.IsZero()
+	return found && ask.AnsweredAt.IsZero() && !ask.DeclinedAt.IsZero()
 }
 
 func secretDeclinedWords(ask SecretAsk, at string) string {
