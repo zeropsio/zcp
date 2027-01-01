@@ -10,12 +10,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -64,15 +66,32 @@ func TestLeaseReleaseGroupConfirmed_ReacquiredAliasIsKept(t *testing.T) {
 	}
 }
 
+// goneSSH lists host's ignored files once and no longer reaches it then.
+type goneSSH struct {
+	*keptTestSSH
+	host string
+	gone atomic.Bool
+}
+
+func (s *goneSSH) ExecSSHStdio(ctx context.Context, host, command string, in io.Reader, out, stderr io.Writer) (int, error) {
+	if host == s.host && s.gone.Swap(true) {
+		return 255, errors.New("no route to " + host)
+	}
+	return s.keptTestSSH.ExecSSHStdio(ctx, host, command, in, out, stderr)
+}
+
 // witness: internal/ops/lease_group.go | why != "" && !leaseRecordReplaced(d.StateDir, m.rec) { → false && why != "" {
+// witness: internal/ops/lease_group.go | copies[i] = keptCopy{} → _ = i
 func TestLeaseReleaseGroup_LPGuardReturned_OnlyConfirmedLossLetsTheRestGo(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		returned bool
+		ignored  bool
 		renewErr error
 	}{
 		{name: "returned", returned: true},
+		{name: "returned with an ignored file", returned: true, ignored: true},
 		{name: "still held"},
 		{name: "unverified", renewErr: orchFailure()},
 	} {
@@ -82,6 +101,14 @@ func TestLeaseReleaseGroup_LPGuardReturned_OnlyConfirmedLossLetsTheRestGo(t *tes
 			gf.heldGroup(t)
 			const alias = "webpool-7"
 			rec := gf.records(t)[alias]
+			if tc.ignored {
+				gf.deps.MateEnabled = true
+				gf.deps.Env = func(key string) (string, bool) { return testPoolToken, strings.HasSuffix(key, "_API_TOKEN") }
+				gf.answerGuard(map[string]string{alias: "!! upload\n"}, nil)
+				root := t.TempDir()
+				putIn(t, root, "upload", "photo")
+				gf.deps.SSH = &goneSSH{keptTestSSH: &keptTestSSH{SSHDeployer: gf.ssh, root: root}, host: alias}
+			}
 			clean := gf.ssh.fn
 			fetched := false
 			gf.ssh.setHandler(func(host, command string) ([]byte, error) {

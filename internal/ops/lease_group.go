@@ -2041,12 +2041,13 @@ func leaseReleaseGroupChange(ctx context.Context, d LeaseDeps, repo, branch stri
 	changed := func(m *releaseMember) bool {
 		return m.lost == "" && m.guard.lost == "" && releaseTargetChanged(d.StateDir, m.rec)
 	}
-	for _, m := range members {
+	for i, m := range members {
 		if !changed(m) {
 			continue
 		}
 		if why := replacedLeaseLost(ctx, d, m.rec); why != "" && !leaseRecordReplaced(d.StateDir, m.rec) {
 			*m = releaseMember{rec: m.rec, lost: why}
+			copies[i] = keptCopy{} // nothing of it is left to save
 			continue
 		}
 		err := changedTargetRefusal(m.rec.alias())
