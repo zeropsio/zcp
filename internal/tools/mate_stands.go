@@ -94,6 +94,9 @@ func mateStands(in mateStandingInput) mateStanding {
 		}
 		return mateStanding{state: state, advice: held}
 	}
+	if run == platform.RunChanging {
+		return restarting
+	}
 	state := "not answering"
 	if run == platform.RunRunning || status == "RUNNING" {
 		state += ", though its computer runs"

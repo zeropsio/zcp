@@ -142,7 +142,8 @@ func TestSentWords_MMAway_AMateWithNoLiveLinkIsNeverSaidToWake(t *testing.T) {
 		{"STOPPED", true, "stopped", "A person must start it"},
 		{"STOPPED", false, "stopped", "A person must start it"},
 		{"SCALING", true, "not answering, though its computer runs", "HQ holds the message"},
-		{"UPGRADING", true, "not answering", "HQ holds the message"},
+		{"UPGRADING", true, "restarting", "until it returns"},
+		{"RESTARTING", true, "restarting", "until it returns"},
 		{"ACTIVE", false, "needs an update", "once it updates"},
 	} {
 		receiver := hq.MateReceiver{Computer: &hq.MateComputer{Project: "ACTIVE", Containers: []hq.MateContainer{{Status: tc.status}}}}
