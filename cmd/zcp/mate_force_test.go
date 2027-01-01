@@ -45,7 +45,7 @@ func TestMateForce_ForceWaitingBusy_DrainsThenWakes(t *testing.T) {
 // witness: cmd/zcp/mate_force.go | 	if busy == "" { → 	if busy == "x" {
 func TestMateForce_ForceNoHandover_Refused(t *testing.T) {
 	t.Parallel()
-	for _, waiting := range []string{"", "held by the organisation", "at the switch: withdrawn", "the Mate is busy", "drain: timeout"} {
+	for _, waiting := range []string{"", "held by the organization", "at the switch: withdrawn", "the Mate is busy", "drain: timeout"} {
 		d, l := fakeForce(waiting, nil, nil)
 		if _, err := mateForce(context.Background(), d); err == nil || l.drained != 0 || l.woken != 0 {
 			t.Errorf("waiting %q: err %v log %+v, want a refusal and no drain", waiting, err, l)

@@ -143,7 +143,7 @@ func (c Client) RepoURL(appID, repo string) (string, error) {
 
 // ErrNoOrganisation is an address HQ would answer 404: it names the
 // organisation, and the caller has none.
-var ErrNoOrganisation = errors.New("hq repository address needs the Zerops organisation, and this container has none")
+var ErrNoOrganisation = errors.New("hq repository address needs the Zerops organization, and this container has none")
 
 // RepoURLAt is where git reaches the repository repo of the application
 // appID of the organisation orgID at the HQ whose address is address:

@@ -98,7 +98,7 @@ func TestRepoExists_AsksTheOrganisationNamedAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := orgless.RepoExists(context.Background(), "app-1", "web"); err == nil {
-		t.Error("RepoExists with no organisation answered without an error")
+		t.Error("RepoExists with no organization answered without an error")
 	}
 	if want := []string{"/git/org-1/app-1/web.git/info/refs"}; !reflect.DeepEqual(asked, want) {
 		t.Errorf("asked %v, want %v", asked, want)

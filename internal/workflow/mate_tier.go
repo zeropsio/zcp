@@ -321,7 +321,7 @@ func ParseMateTier(importYAML, address, appID string, recorded ...*ServiceMeta) 
 			}
 			held = append(held, row+")")
 		}
-		return tier, fmt.Errorf("%w; it holds %s; the application's own repositories are %s/git/<organisation>/%s/<repository>.git", ErrMateTierNoPairs, strings.Join(held, ", "), strings.TrimSuffix(address, "/"), appID)
+		return tier, fmt.Errorf("%w; it holds %s; the application's own repositories are %s/git/<organization>/%s/<repository>.git", ErrMateTierNoPairs, strings.Join(held, ", "), strings.TrimSuffix(address, "/"), appID)
 	}
 	tier.ProjectEnvs = vaultAndLegacyEnvs(doc.Project.Vault, doc.Project.EnvVariables)
 	return tier, nil

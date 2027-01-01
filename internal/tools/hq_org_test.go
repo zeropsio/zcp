@@ -37,10 +37,10 @@ func TestHQRepositoryAddress_WithoutOrganisation_IsReportedNotSkipped(t *testing
 		want    string
 		wantErr error
 	}{
-		{"kept in HQ, organisation known", "org-1", workflow.HQOriginNone, "https://hq.example/git/org-1/a1/appdev.git", nil},
-		{"kept in HQ, organisation unknown", "", workflow.HQOriginNone, "", hq.ErrNoOrganisation},
-		{"followed, organisation unknown", "", hq.OriginFollowed, "", hq.ErrNoOrganisation},
-		{"kept on GitHub, organisation unknown", "", hq.OriginOnGitHub, "", hq.ErrNoOrganisation},
+		{"kept in HQ, organization known", "org-1", workflow.HQOriginNone, "https://hq.example/git/org-1/a1/appdev.git", nil},
+		{"kept in HQ, organization unknown", "", workflow.HQOriginNone, "", hq.ErrNoOrganisation},
+		{"followed, organization unknown", "", hq.OriginFollowed, "", hq.ErrNoOrganisation},
+		{"kept on GitHub, organization unknown", "", hq.OriginOnGitHub, "", hq.ErrNoOrganisation},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

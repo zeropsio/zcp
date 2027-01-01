@@ -243,7 +243,7 @@ func changeProjectRefusal(refused *hq.RefusedError) string {
 	case refused.Status == http.StatusForbidden && refused.Code == "zerops_refused":
 		return fmt.Sprintf("Zerops refused access (%s)", hqRefusalWords(refused))
 	case refused.Status == http.StatusNotFound && refused.Code == "project_not_found" && refused.Reason == "project_gone":
-		return "HQ reports this Mate's project is gone from its organisation"
+		return "HQ reports this Mate's project is gone from its organization"
 	default:
 		return ""
 	}

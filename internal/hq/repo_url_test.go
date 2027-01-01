@@ -29,7 +29,7 @@ func TestRepoOfURL(t *testing.T) {
 		{name: "another host", address: address, remote: "https://github.com/git/org-1/app-1/appsdev.git"},
 		{name: "plain http", address: address, remote: "http://hq.example.com/git/org-1/app-1/appsdev.git"},
 		{name: "not under /git", address: address, remote: "https://hq.example.com/org-1/app-1/appsdev.git"},
-		{name: "no organisation", address: address, remote: "https://hq.example.com/git/app-1/appsdev.git"},
+		{name: "no organization", address: address, remote: "https://hq.example.com/git/app-1/appsdev.git"},
 		{name: "no repository", address: address, remote: "https://hq.example.com/git/org-1/app-1"},
 		{name: "a deeper path", address: address, remote: "https://hq.example.com/git/org-1/app-1/appsdev/more.git"},
 		{name: "no HQ address", remote: "https://hq.example.com/git/org-1/app-1/appsdev.git"},

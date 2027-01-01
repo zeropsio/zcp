@@ -93,8 +93,8 @@ func TestRenderStatus_ACheckoutWhoseTargetCannotBeNamedSaysWhy(t *testing.T) {
 		HQ: &HQRepoRef{AppID: "app-1", Repo: "app"},
 	}
 	svc := buildOneSnapshot(platform.ServiceStack{Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}}, meta, nil)
-	svc.HQCheckoutOrigin, svc.HQOriginBlocked = HQOriginNone, "no organisation"
-	if line := renderServiceLine(svc); !strings.Contains(line, "cannot point it at HQ: no organisation") {
+	svc.HQCheckoutOrigin, svc.HQOriginBlocked = HQOriginNone, "no organization"
+	if line := renderServiceLine(svc); !strings.Contains(line, "cannot point it at HQ: no organization") {
 		t.Errorf("the dev half's line does not say why: %s", line)
 	}
 }

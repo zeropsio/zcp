@@ -413,7 +413,7 @@ func TestParseMateTier_Refusals(t *testing.T) {
 			name:    "services, but no pair",
 			yaml:    "services:\n  - hostname: db\n    type: postgresql@17\n  - hostname: mailpit\n    type: alpine@3.20\n    buildFromGit: https://github.com/zeropsio/recipe-mailpit\n",
 			wantErr: ErrMateTierNoPairs,
-			want:    "db (managed), mailpit (platform-build, built from https://github.com/zeropsio/recipe-mailpit); the application's own repositories are " + tierHQ + "/git/<organisation>/" + tierApp + "/<repository>.git",
+			want:    "db (managed), mailpit (platform-build, built from https://github.com/zeropsio/recipe-mailpit); the application's own repositories are " + tierHQ + "/git/<organization>/" + tierApp + "/<repository>.git",
 		},
 	}
 	for _, tt := range tests {
@@ -546,7 +546,7 @@ func TestParseMateTier_HQMigrationDecisions(t *testing.T) {
 		}
 	})
 	// witness: internal/hq/changes.go | if onHQ || (ownAppID != "" && segments[1] == ownAppID) { → if onHQ {
-	t.Run("A Mate added after HQ migration stands up a migrated application whose recipe names its organisation.", func(t *testing.T) {
+	t.Run("A Mate added after HQ migration stands up a migrated application whose recipe names its organization.", func(t *testing.T) {
 		t.Parallel()
 		const source = formerHQ + "/git/org-1/" + app + "/kioskdev"
 		body := "services:\n" +
@@ -554,7 +554,7 @@ func TestParseMateTier_HQMigrationDecisions(t *testing.T) {
 			"  - hostname: kioskstage\n    type: nodejs@22\n    zeropsSetup: prod\n    buildFromGit: " + source + "\n"
 		tier, err := ParseMateTier(body, tierHQ, app)
 		if err != nil {
-			t.Fatalf("ASSERTION: an organisation-qualified migrated pair must parse: %v", err)
+			t.Fatalf("ASSERTION: an organization-qualified migrated pair must parse: %v", err)
 		}
 		if len(tier.Pairs) != 1 || len(tier.Skipped) != 0 {
 			t.Fatalf("pairs=%+v skipped=%+v, want one pair and no skips", tier.Pairs, tier.Skipped)
@@ -636,10 +636,10 @@ func TestParseMateTier_ReadsHQsAddressWithTheOrganisation(t *testing.T) {
 		source string
 		want   MateTierSkipReason // "" for a pair
 	}{
-		{"the organisation's address", tierHQ + "/git/org-1/app-1/web.git", ""},
-		{"the organisation's address, canonical", tierHQ + "/git/org-1/app-1/web", ""},
-		{"an address from before the organisation", tierHQ + "/git/app-1/web", ""},
-		{"another application of the organisation", tierHQ + "/git/org-1/app-2/web", MateTierSkipForeign},
+		{"the organization's address", tierHQ + "/git/org-1/app-1/web.git", ""},
+		{"the organization's address, canonical", tierHQ + "/git/org-1/app-1/web", ""},
+		{"an address from before the organization", tierHQ + "/git/app-1/web", ""},
+		{"another application of the organization", tierHQ + "/git/org-1/app-2/web", MateTierSkipForeign},
 		{"a deeper path", tierHQ + "/git/org-1/app-1/web/more", MateTierSkipPlatformBuild},
 	}
 	for _, tt := range tests {

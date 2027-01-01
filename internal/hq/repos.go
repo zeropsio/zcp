@@ -133,7 +133,7 @@ func (r AppRepo) GitHub(origin *RepoOrigin) GitHubAnswer {
 	case r.Remote == nil:
 		return GitHubAnswer{Stands: GitHubOff, Why: "its GitHub remote was disconnected; a person reconnects it in Mate"}
 	case r.Remote.Via != RemoteViaApp:
-		return GitHubAnswer{Stands: GitHubOff, Why: "it now goes through a person's token, which HQ only follows; a person connects it through the organisation's GitHub app in Mate to have it mirrored"}
+		return GitHubAnswer{Stands: GitHubOff, Why: "it now goes through a person's token, which HQ only follows; a person connects it through the organization's GitHub app in Mate to have it mirrored"}
 	case origin.Stopped() || r.Remote.InvalidSince != "":
 		return GitHubAnswer{Stands: GitHubStopped, Why: cmp.Or(line, r.Remote.unusable(), gitHubStopUnnamed)}
 	case r.Connection != nil && !settled:

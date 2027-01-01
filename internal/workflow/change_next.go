@@ -42,7 +42,7 @@ var waitMoves = map[string]string{
 	"wait-github":    "its branch is on GitHub",
 	"wait-merge":     "its merge ends",
 	hq.NextWaitCore:  "HQ judges it",
-	hq.NextReview:    "nobody in the organisation may merge it",
+	hq.NextReview:    "nobody in the organization may merge it",
 }
 
 // NextWords say who moves the change on and how, as HQ answered: the same
@@ -111,7 +111,7 @@ func nextMoveWords(next *hq.ChangeNext, authorID *string) string {
 	case next.Who.Group == "mergers":
 		who = "whoever may merge it (its card in Mate names them) "
 	case next.Who.Group == "structure-writers":
-		who = "the organisation's Owner or an Admin "
+		who = "the organization's Owner or an Admin "
 	case next.Who.Group != "":
 		who = next.Who.Group + " "
 	case len(next.Who.People) == 0:

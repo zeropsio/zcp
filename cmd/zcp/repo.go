@@ -97,7 +97,7 @@ func runRepoCmd(args []string) int {
 	// zcp serve's start.
 	org, err := repoOrganisation(ctx)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "zcp repo: the Zerops organisation was not read (%v); run it again once Zerops answers\n", err)
+		fmt.Fprintf(os.Stderr, "zcp repo: the Zerops organization was not read (%v); run it again once Zerops answers\n", err)
 		return 1
 	}
 	id.OrgID = org
@@ -255,7 +255,7 @@ func repoOrganisation(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if info.ClientID == "" {
-		return "", errors.New("the API key names no organisation")
+		return "", errors.New("the API key names no organization")
 	}
 	return info.ClientID, nil
 }

@@ -43,7 +43,7 @@ func TestReadPoolPartOrigin_HQRepository_ReadOnMainThroughHQ(t *testing.T) {
 	if e.ref != hqBase {
 		t.Errorf("ref = %q, want HQ's %q", e.ref, hqBase)
 	}
-	for _, want := range []string{"HQ", "organisation", hqBase} {
+	for _, want := range []string{"HQ", "organization", hqBase} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the error does not name %q: %v", want, err)
 		}

@@ -285,7 +285,7 @@ func TestProjectClient_RepoURL_EncodesEachSegmentLikeHQ(t *testing.T) {
 	}{
 		{"reserved characters", "org:+@", "app/?#", "repo name!\"'()*+", "https://hq.example/git/org%3A%2B%40/app%2F%3F%23/repo%20name!%22'()*%2B.git", false},
 		{"unicode and safe characters", "žluť", "app-_.~", "web", "https://hq.example/git/%C5%BElu%C5%A5/app-_.~/web.git", false},
-		{"missing organisation", "", "app", "web", "", true},
+		{"missing organization", "", "app", "web", "", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -293,7 +293,7 @@ func TestProjectClient_RepoURL_EncodesEachSegmentLikeHQ(t *testing.T) {
 			got, err := client.RepoURL(tt.org, tt.app, tt.repo)
 			if tt.missingOrg {
 				if !errors.Is(err, ErrNoOrganisation) {
-					t.Errorf("error = %v, want missing organisation", err)
+					t.Errorf("error = %v, want missing organization", err)
 				}
 				return
 			}

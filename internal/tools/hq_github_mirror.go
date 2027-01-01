@@ -185,7 +185,7 @@ func tellMirror(stateDir string, hqc hq.Client, app, repo string, listed hq.AppR
 // mirroredWords is the pass's line for a repository HQ mirrors to GitHub
 // now, name its GitHub repository as owner/name.
 func mirroredWords(name string) string {
-	return fmt.Sprintf("HQ mirrors it to GitHub now (%s), through the organisation's GitHub app, and alone pushes there: "+
+	return fmt.Sprintf("HQ mirrors it to GitHub now (%s), through the organization's GitHub app, and alone pushes there: "+
 		"its checkout's origin stays its repository in HQ, and `zcp git` refuses a push to GitHub. "+
 		"Drop any note of your own that says to push to GitHub or to sync it after a merge — HQ pushes `main` to GitHub's default branch itself, "+
 		"puts each open change's branch there and opens its pull request, and a merged change reaches GitHub as that pull request, squash-merged there. "+

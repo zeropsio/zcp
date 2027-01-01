@@ -133,9 +133,9 @@ func problemTurn(problem HQProblem) string {
 	case "person":
 		return "A person does this; tell them once: " + action
 	case "administrator":
-		return "An administrator of the organisation does this, not you; tell the person once: " + action
+		return "An administrator of the organization does this, not you; tell the person once: " + action
 	case "owner":
-		return "The owner of the organisation does this, not you; tell the person once: " + action
+		return "The owner of the organization does this, not you; tell the person once: " + action
 	case "hq-operator":
 		return "Mate's operator does this, not you: " + action
 	case "none":

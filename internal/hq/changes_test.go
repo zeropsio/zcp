@@ -406,7 +406,7 @@ func TestRepoURL_NamesTheOrganisation(t *testing.T) {
 	}{
 		{name: "plain origin", address: "https://hq.example", org: "org-1", want: "https://hq.example/git/org-1/a1/appdev.git"},
 		{name: "trailing slash", address: "https://hq.example/", org: "org-1", want: "https://hq.example/git/org-1/a1/appdev.git"},
-		{name: "no organisation", address: "https://hq.example", org: "", wantErr: true},
+		{name: "no organization", address: "https://hq.example", org: "", wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
