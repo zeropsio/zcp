@@ -66,86 +66,97 @@ func (args BrokeredGitArgs) Argv() []string {
 // A merge or pull runs as git's own, its arguments as given, behind a check
 // that stops it before it writes over a file git does not bring back. The
 // command-scoped alias runs in the worktree root with the same -C, config and
-// credential helper as the command. A pull fetches twice, for the check and
-// for itself.
+// credential helper as the command.
 func (args BrokeredGitArgs) appendCommand(argv []string) []string {
-	if guard := args.ownFilesGuard(); guard != "" {
-		argv = append(argv, "-c", "alias.safe-"+args.Subcommand+"=!guarded() { "+guard+"git "+args.Subcommand+` "$@"; }; guarded`, "safe-"+args.Subcommand)
-	} else {
-		argv = append(argv, args.Subcommand)
+	body := ""
+	switch args.Subcommand {
+	case "merge":
+		body = args.guardedMerge()
+	case gitPull:
+		body = args.watchedPull()
 	}
+	if body == "" {
+		return append(append(argv, args.Subcommand), args.Rest...)
+	}
+	argv = append(argv, "-c", "alias.safe-"+args.Subcommand+"=!guarded() { "+body+" \"$@\"; }; guarded", "safe-"+args.Subcommand)
 	return append(argv, args.Rest...)
 }
 
-// ownFilesGuard is the shell of appendCommand's check, "" for a call that
-// needs none. A merge leaves a file as it stands where the other side did not
-// change it since the two parted. A rebase first writes the other side's
-// every file, then what each of this side's commits changed, a file a later
-// one took away again among them.
-func (args BrokeredGitArgs) ownFilesGuard() string {
-	var refs string
-	how := "how=; "
-	switch args.Subcommand {
-	case "merge":
-		if slices.ContainsFunc(args.Rest, func(a string) bool {
-			return slices.Contains([]string{"--abort", "--continue", "--quit", "--help", "-h"}, a)
-		}) {
-			return ""
-		}
-		named := gitPositionals(args.Rest, "mFsX", "--message", "--file", "--strategy", "--strategy-option", "--into-name", "--cleanup")
-		if len(named) == 0 {
-			named = []string{"@{upstream}"}
-		}
-		for _, ref := range named {
-			if ref == "-" {
-				ref = "@{-1}"
-			}
-			refs += " " + ShellQuote(ref)
-		}
-	case gitPull:
-		how = `how=$(git config "branch.$(git symbolic-ref -q --short HEAD).rebase" || git config pull.rebase); `
-		// A one-letter option may stand among others, before one with a value.
-		short := func(a, letter string) bool {
-			return !strings.HasPrefix(a, "--") && strings.HasPrefix(a, "-") && strings.Contains(a[:1+strings.IndexAny(a[1:]+"s", "sXoSj")], letter)
-		}
-		appends := false
-		for _, a := range args.Rest {
-			value, valued := strings.CutPrefix(a, "--rebase=")
-			switch {
-			case a == "--dry-run", a == "--help", a == "-h":
-				return ""
-			case a == "--no-rebase":
-				how = "how=; "
-			case valued:
-				how = "how=" + ShellQuote(value) + "; "
-			case strings.HasPrefix(a, "--reb"), short(a, "r"):
-				how = "how=true; "
-			}
-			appends = appends || strings.HasPrefix(a, "--ap") || short(a, "a")
-		}
-		for _, a := range gitPositionals(args.Rest, "sXo", "--strategy", "--strategy-option", "--server-option", "--cleanup", "--upload-pack", "--depth", "--deepen", "--shallow-since", "--shallow-exclude", "--refmap", "--negotiation-tip") {
-			refs += " " + ShellQuote(a)
-		}
-		how += `file=$(git rev-parse --git-path FETCH_HEAD) || exit 1; `
-		add, restore := "", ""
-		if appends {
-			// Such a pull merges what was fetched before it too, so both are
-			// checked and the earlier heads stay for the pull.
-			how += `before=$(cat "$file" 2>/dev/null); `
-			add, restore = " --append", `{ [ -z "$before" ] || printf '%s\n' "$before"; } > "$file" || exit 1; `
-		}
-		how += "git fetch -q" + add + " --no-tags --no-prune --no-recurse-submodules --" + refs + ` || exit $?; refs=$(awk -F '\t' '$2 == "" {print $1}' "$file") || exit 1; ` + restore
-		refs = " $refs"
-	default:
+// guardedMerge is the shell that checks the commits a merge names, then
+// starts it; "" for a call that needs no check.
+func (args BrokeredGitArgs) guardedMerge() string {
+	if slices.ContainsFunc(args.Rest, func(a string) bool {
+		return slices.Contains([]string{"--abort", "--continue", "--quit", "--help", "-h"}, a)
+	}) {
 		return ""
 	}
-	return how + `none=$(git hash-object -t tree /dev/null) && at=$(git rev-parse -q --verify HEAD || echo "$none") || exit 1; ` +
-		`for ref in` + refs + `; do tip=$(git rev-parse --verify --end-of-options "$ref^{commit}") || exit 1; ` +
-		`replays=; case $how in (''|false|False|[Nn]o|[Oo]ff|0) kept=$(git merge-base "$at" "$tip") || kept=$none; parted=$kept;; (*) kept=$at; parted=$none; [ "$at" = "$none" ] || replays=$(git rev-list "$tip..$at") || exit 1;; esac; ` +
+	named := gitPositionals(args.Rest, "mFsX", "--message", "--file", "--strategy", "--strategy-option", "--into-name", "--cleanup")
+	if len(named) == 0 {
+		named = []string{"@{upstream}"}
+	}
+	refs := make([]string, 0, len(named))
+	for _, ref := range named {
+		if ref == "-" {
+			ref = "@{-1}"
+		}
+		refs = append(refs, ShellQuote(ref))
+	}
+	return "how=; " + ownFilesGuard(strings.Join(refs, " ")) + "git merge"
+}
+
+// watchedPull is the shell that starts a pull whose own git commands are
+// watched; "" for a call that needs no check. git starts each part of a pull
+// by its name from its exec path, here a folder whose one file is the watch:
+// it checks the commits the pull's fetch brought before the pull reads them,
+// and in a submodule the commit before git moves to it. A second fetch for
+// the check would let a push that lands between the two through unread.
+func (args BrokeredGitArgs) watchedPull() string {
+	if slices.Contains(args.Rest, "--help") || slices.Contains(args.Rest, "-h") {
+		return ""
+	}
+	how := `how=$(git config "branch.$(git symbolic-ref -q --short HEAD).rebase" || git config pull.rebase); `
+	for _, a := range args.Rest {
+		value, valued := strings.CutPrefix(a, "--rebase=")
+		switch {
+		case a == "--no-rebase":
+			how = "how=; "
+		case valued:
+			how = "how=" + ShellQuote(value) + "; "
+		// -r may stand among other letters, before one that takes a value.
+		case strings.HasPrefix(a, "--reb"), !strings.HasPrefix(a, "--") && strings.HasPrefix(a, "-") &&
+			strings.Contains(a[:1+strings.IndexAny(a[1:]+"s", "sXoSj")], "r"):
+			how = "how=true; "
+		}
+	}
+	watch := `PATH=$ZCP_GIT_PATH; unset GIT_EXEC_PATH; case $ZCP_GIT_IN$1 in ` +
+		`(fetch) git "$@" || exit $?; case " $* " in (*' --dry-run '*) exit 0;; esac; in=; ` + how +
+		`file=$(git rev-parse --git-path FETCH_HEAD) && refs=$(awk -F '\t' '$2 == "" {print $1}' "$file") || exit 1; ` + ownFilesGuard("$refs") + `exit 0;; ` +
+		`(submodule) export ZCP_GIT_IN="$(pwd -P)/ ";; ` +
+		`(*' checkout'|*' merge'|*' rebase') in=$(pwd -P)/; in=${in#"${ZCP_GIT_IN% }"}; for refs; do :; done; ` +
+		`case $1 in (checkout) how=checkout;; (merge) how=;; (*) how=true;; esac; ` + ownFilesGuard(`"$refs"`) + `;; esac; ` +
+		`[ -z "$ZCP_GIT_IN" ] || [ "$1" = --exec-path ] || export GIT_EXEC_PATH="$ZCP_GIT_WATCH"; exec git "$@"`
+	return `watch=$(mktemp -d) || exit 1; trap 'rm -rf "$watch"' EXIT; trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM; ` +
+		`printf '%s\n' '#!/bin/sh' ` + ShellQuote(watch) + ` > "$watch/git" && chmod +x "$watch/git" || exit 1; ` +
+		`ZCP_GIT_PATH=$PATH ZCP_GIT_WATCH=$watch ZCP_GIT_IN= git --exec-path="$watch" pull`
+}
+
+// ownFilesGuard is the shell that stops a move to each of refs, words of the
+// shell, where git would write over a file it does not bring back. $how says
+// the move: a rebase, as git's pull.rebase does, a checkout, or "" for a
+// merge. $in is the folder its files' names are told from. A merge leaves a
+// file as it stands where the other side did not change it since the two
+// parted. A rebase first writes the other side's every file, then what each
+// of this side's commits changed, a file a later one took away again among
+// them.
+func ownFilesGuard(refs string) string {
+	return `none=$(git hash-object -t tree /dev/null) && at=$(git rev-parse -q --verify HEAD || echo "$none") || exit 1; ` +
+		`for ref in ` + refs + `; do tip=$(git rev-parse --verify --end-of-options "$ref^{commit}") || exit 1; ` +
+		`replays=; case $how in (''|false|False|[Nn]o|[Oo]ff|0) kept=$(git merge-base "$at" "$tip") || kept=$none; parted=$kept;; (checkout) kept=$at; parted=$none;; ` +
+		`(*) kept=$at; parted=$none; [ "$at" = "$none" ] || replays=$(git rev-list "$tip..$at") || exit 1;; esac; ` +
 		`own=$(` + git.OwnSecretsRead("$kept", "$tip") + `) && lost=$(` + git.OwnIgnoredRead(`"$at"`, `"$tip"`, `"$parted"`) + `) || exit 1; ` +
 		`lost=$lost$(for c in $replays; do parted=$(git rev-parse -q --verify "$c^" || echo "$none"); echo; ` + git.OwnIgnoredRead(`"$at"`, `"$c"`, `"$parted"`) + ` || exit 1; done) || exit 1; ` +
 		`if [ -n "$own$lost" ]; then printf '%s\n' 'Move these local files outside the checkout before retrying: git would write over them.' >&2; ` +
-		`printf '%s\n' "$own" "$lost" | sed -n 's/^[^:]*://p' | sort -u >&2; exit 1; fi; done; `
+		`printf '%s\n' "$own" "$lost" | sed -n 's/^[^:]*://p' | sort -u | while IFS= read -r f; do printf '%s%s\n' "$in" "$f"; done >&2; exit 1; fi; done; `
 }
 
 // gitPositionals are the arguments of a git subcommand that are neither

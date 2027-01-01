@@ -697,6 +697,38 @@ func TestBaseBranchRefusalRemedy_TheNextAttemptWires(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/hq_base_branch.go | core.quotePath=false ls-tree → core.quotePath=true ls-tree
+// witness: internal/ops/hq_base_branch.go | while [ -d "$p" ] && [ ! -L "$p" ] → while false
+func TestBuildBaseBranchCommand_GOBaseOwn_ALocalFileInTheWayStays(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct{ tracked, own, named string }{
+		"a file where main has a folder": {"data/seed/rows.txt", "data", "data"},
+		"a file below such a folder":     {"data/seed/rows.txt", "data/seed", "data/seed"},
+		"a folder where main has a file": {"data", "data/rows.txt", "data"},
+		"a name outside ASCII":           {"účet.txt", "účet.txt", "účet.txt"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			pair := baseLabOn(t, func(t *testing.T, dir string) {
+				t.Helper()
+				putOwn(t, dir, tt.tracked, "theirs")
+				putOwn(t, dir, "app.js", "theirs")
+				commitAll(t, dir, "Add data")
+			}, func(t *testing.T, dir string) {
+				t.Helper()
+				zcpInitMarker(t, dir)
+				putOwn(t, dir, ".git/info/exclude", "/*\n")
+				putOwn(t, dir, tt.own, "mine")
+			})
+			out, err := exec.CommandContext(t.Context(), "sh", "-c", BuildBaseBranchCommand(pair)).CombinedOutput() //nolint:gosec // zcp's command over test paths
+			if refusal := BaseBranchRefusal(string(out)); err == nil || refusal != "ZCP_UNTRACKED_COLLISION "+tt.named {
+				t.Errorf("BaseBranchRefusal = %q (%v), want it to name %s: %s", refusal, err, tt.named, out)
+			}
+			assertLabFiles(t, pair, map[string]string{tt.own: "mine"})
+		})
+	}
+}
+
 // pairSnapshot is what a branch step must leave alone.
 type pairSnapshot struct {
 	tree, head, headRef, branch, status string
