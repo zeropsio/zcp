@@ -76,5 +76,9 @@ func TestOriginAnswer_ORRefWorks_AFetchOnlyWhileItWorks(t *testing.T) {
 		if strings.Contains(got.NextActions, "Merging waits: A sentence.") != (word == "content_refused") {
 			t.Errorf("%s: whether merging waits reads %s", word, got.NextActions)
 		}
+		other, err := originAnswerOf(ops.OriginRequest{URL: url, Repo: "web", Ref: "next"}, state, hq.Client{}, remotes, t.TempDir())
+		if err != nil || strings.Contains(other.NextActions, "fetch "+url) != works || strings.Contains(other.NextActions, "again once its GitHub connection works") == works {
+			t.Errorf("%s, the address is another repository's: works %v, said %s, %v", word, works, other.NextActions, err)
+		}
 	}
 }

@@ -287,8 +287,8 @@ func poolMigratePoolRefusal(pool string, byName map[string]platform.ServiceStack
 // service's env in that dev's own migration (PM-4's record). Its env step
 // would write dev's env — its secrets, a GIT_TOKEN, the pool's default
 // repository — over a pool serving another app, and the re-key would refuse
-// only at the retire. Two dev services can land on one pool by default
-// (`app` and `appdev` both name `apppool`). Read before any write; reads only
+// only at the retire. Two dev services whose stages name no part land on one
+// pool by default (`app` and `appdev` both name `apppool`). Read before any write; reads only
 // zcp's own records.
 func poolMigrateOwnerRefusals(stateDir, dev string, parts []poolMigratePart, byName map[string]platform.ServiceStack) ([]poolMigrateRefusal, error) {
 	var refusals []poolMigrateRefusal

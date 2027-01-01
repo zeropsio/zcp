@@ -4990,7 +4990,8 @@ crosses the conversation.
   its checkout's origin is its repository in HQ, and how the work goes. How a repository stands with
   GitHub is one answer, `hq.AppRepo.GitHub`: it works; it has stopped, with HQ's sentence and who
   restores it; or it is not known. Develop's start, the repository pass, the origin and mirror asks and
-  a plan's address only say that answer, and a fetch from GitHub is offered only while it works
+  a plan's address only say that answer, and a fetch from GitHub is offered only while
+  GitHub answers one: while it works, or while refused files alone hold merging
   (HM-STARTFETCH, HM-OLDACTS, OR-REFWORKS).
   If the remotes do not read, the mirror status is unknown. The hq-git playbook,
   which AGENTS.md's git host paragraph points at for a repository kept on GitHub or a pending
