@@ -2144,9 +2144,10 @@ func TestPlanNewPart_PPFirstEnd_TheNextPlanUsesTheCurrentConnection(t *testing.T
 }
 
 // witness: internal/tools/pooled_part.go | case hq.FirstComing, hq.FirstAsked, hq.FirstUnborn, hq.FirstDraft: → case hq.FirstComing, hq.FirstUnborn, hq.FirstDraft:
+// witness: internal/tools/pooled_part.go | heldWords(*held, nil).text != "" → false
 func TestPlanNewPart_PPFirstRefused_OnlyTheUnchangedSeedCloses(t *testing.T) {
 	t.Parallel()
-	for _, scenario := range []string{"unchanged", "reused", "joined", "renamed", "described", "accepted", "advanced", "lost", "landed"} {
+	for _, scenario := range []string{"unchanged", "reused", "joined", "renamed", "noted", "described", "accepted", "advanced", "lost", "landed"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			l := newNewPartLabOn(t, false, nil)
@@ -2175,6 +2176,8 @@ func TestPlanNewPart_PPFirstRefused_OnlyTheUnchangedSeedCloses(t *testing.T) {
 					c.Joined = []string{hq.RecipeRepo}
 				case "renamed":
 					c.Title = "Work in progress"
+				case "noted":
+					c.Body = "Keep this work"
 				case "described":
 					f.described["app#1"] = *f.branchHead(r.Context(), c)
 				case "accepted":

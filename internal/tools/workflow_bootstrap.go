@@ -334,6 +334,7 @@ func refreshBirthOrigin(state *workflow.WorkflowState, rt runtime.Info) {
 		return
 	}
 	if repo, err := hqIdentity(rt).ReadMate(hq.MatePartRepos).Repo(plan.Repository); err == nil && repo != nil {
+		plan.Birth.OnGitHub = githubOrigin(repo) != nil
 		plan.Birth.GitHubStopped = repo.Origin.Stopped()
 	}
 }

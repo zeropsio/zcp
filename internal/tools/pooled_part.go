@@ -1796,8 +1796,16 @@ func (b *pooledBirth) closeRefusedSeed(ctx context.Context, repos partRepositori
 		return nil
 	}
 	if c.AcceptedVersion != 0 || c.Repos[0].AcceptedHead != nil || c.Base != nil || len(c.Combines) != 0 || len(c.Holds) != 0 ||
-		c.Revision == nil || c.Revision.Heads[repository] != pushed || c.Revision.HeldBody != "" || len(c.Revision.Try) != 0 || c.Standing.Change != nil ||
+		c.Revision == nil || c.Revision.Heads[repository] != pushed || len(c.Revision.Try) != 0 || c.Standing.Change != nil ||
 		c.Handed || c.DraftReason != "" || c.Standing.Draft == nil || c.Standing.Draft.Kind != hq.DraftWorking {
+		return nil
+	}
+	// Only the change's own read carries the words a working note left on it.
+	held, err := repos.Once().OpenChangeOnBranch(ctx, repository, c.Branch)
+	if err != nil {
+		return fmt.Errorf("read seed #%d's description: %w", c.Number, err)
+	}
+	if held == nil || held.Number != c.Number || heldWords(*held, nil).text != "" {
 		return nil
 	}
 	if state == ops.SeedMainWritten {

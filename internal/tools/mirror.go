@@ -151,9 +151,9 @@ func mirrorAnswerOf(req ops.MirrorRequest, repos []hq.AppRepo, repo *hq.MateRepo
 		standing := ""
 		switch repo.Origin.Main {
 		case "copying":
-			standing = "HQ is making the first copy of main there now, and nobody has to do anything for it"
+			standing = "HQ is making the first copy of main there, and the card in Mate says whether a person has to do anything for it"
 		case mainRefused:
-			standing = "GitHub refused main, and the card in Mate says what a person has to change there"
+			standing = "HQ's last push of main there was held back, and the card in Mate says why and what follows"
 		}
 		if standing != "" {
 			return mirrorAnswer{

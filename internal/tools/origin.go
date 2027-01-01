@@ -354,8 +354,19 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 		Requested: &originRequested{Origin: req},
 		NextActions: fmt.Sprintf("Now waiting on the person: Mate asks where the code of %[2]s is kept — on GitHub at %[1]s, or in Mate, only following it. Tell them in one sentence why, and nothing about how they pick. Never ask for a token in the chat. A message of its own tells you what they picked. %[8]sEither way take the code from HQ first: %[3]s. %[4]s Which they picked, that message says; kept on GitHub, send this same request again before you work on it — its answer says how to take the code and, should GitHub's and HQ's `main` differ, the one change that brings them back in step. %[5]s %[6]s %[7]s End your turn.",
 			req.URL, req.Repo, originFromHQ(route), originMainFromGitHub, "Kept on GitHub: "+originOnGitHubFrom(route, mergeGuidanceOf(hq.HeardState(state)), originGitHubStart(req)), originInMate(req, route, true),
-			originWithdrawWords(req)+originRefWords(req, route, false, ""), originNoPartWords(req.Repo, noPart, false)) + ops.CardPlace,
+			originWithdrawWords(req)+originRefWords(req, route, false, ""), originNoPartWords(req.Repo, noPart, false)) + originStoppedElsewhere(req, repos) + ops.CardPlace,
 	}, nil
+}
+
+// originStoppedElsewhere names the other repository whose stopped connection
+// still has the address: HQ keeps one GitHub repository to one connection.
+func originStoppedElsewhere(req ops.OriginRequest, repos []hq.MateRepo) string {
+	for _, r := range repos {
+		if r.Name != req.Repo && r.Origin.Stopped() && topology.SameRepoURL(r.Origin.URL, req.URL) {
+			return fmt.Sprintf(" HQ still holds the stopped connection of %[1]s to this address. If it is the same GitHub repository, HQ refuses it for %[2]s until a person disconnects it from %[1]s in Mate; to reconnect it there instead, withdraw this ask and send it with repo=%[1]q.", r.Name, req.Repo)
+		}
+	}
+	return ""
 }
 
 func originAnswerStopped(req ops.OriginRequest, why string) originAnswer {

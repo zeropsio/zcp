@@ -145,7 +145,7 @@ func TestOriginRequest_ORReused_AnotherRepositoryCanAskAfterWithdrawal(t *testin
 	}
 }
 
-// The connection is made while the first copy runs or GitHub refuses main: the
+// The connection is made while the first copy runs or main is held back: the
 // answer says so and sends nobody to pick a repository that is picked.
 //
 // witness: internal/tools/mirror.go | remote.Mirrored() && complete → remote.Mirrored() || complete
@@ -162,7 +162,7 @@ func TestMirror_ORMirror_OnlyCopiedMainEndsTheAsk(t *testing.T) {
 		if err != nil || (answer.Connected != nil) != connected || (answer.Requested != nil) == connected {
 			t.Errorf("main %q: connected %v, requested %v (%v)", main, answer.Connected != nil, answer.Requested != nil, err)
 		}
-		if own := map[string]string{"copying": "the first copy", "refused": "GitHub refused"}[main]; own != "" && (!strings.Contains(answer.NextActions, own) || strings.Contains(answer.NextActions, "where they pick")) {
+		if own := map[string]string{"copying": "the first copy", "refused": "was held back"}[main]; own != "" && (!strings.Contains(answer.NextActions, own) || strings.Contains(answer.NextActions, "where they pick")) {
 			t.Errorf("main %q is answered as a repository still to be picked: %s", main, answer.NextActions)
 		}
 	}

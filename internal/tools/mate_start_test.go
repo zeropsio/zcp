@@ -431,10 +431,27 @@ func TestMateStart_MSWaits_AnOpenQuestionIsAnAnswerAndNoFailure(t *testing.T) {
 // witness: internal/tools/workflow_bootstrap.go | refreshBirthOrigin(state, rt) → _ = rt
 func TestMateStart_MSResume_GitHubStopsAfterDiscover(t *testing.T) {
 	t.Parallel()
+	text := resumedOverOrigin(t, &workflow.PooledBirth{OnGitHub: true}, `,"origin":{"url":"https://github.com/example/app","mode":"github","main":"stopped"}`)
+	if !strings.Contains(text, "Merging waits") || strings.Contains(text, "builds here by itself") {
+		t.Errorf("resumed plan: %s", text)
+	}
+}
+
+// witness: internal/tools/workflow_bootstrap.go | plan.Birth.OnGitHub = githubOrigin(repo) != nil → _ = githubOrigin
+func TestMateStart_MSResumeOff_GitHubDisconnectedAfterDiscover(t *testing.T) {
+	t.Parallel()
+	text := resumedOverOrigin(t, &workflow.PooledBirth{OnGitHub: true, GitHubStopped: true}, "")
+	if !strings.Contains(text, "It is on main now.") || strings.Contains(text, "on GitHub builds here") {
+		t.Errorf("a plan resumed after its connection ended still speaks of GitHub: %s", text)
+	}
+}
+
+func resumedOverOrigin(t *testing.T, birth *workflow.PooledBirth, origin string) string {
+	t.Helper()
 	call := WorkflowInput{Intent: "two parts", Repository: "l2fmono", Plan: shortParts("lfa", "lfb")}
 	f := &pooledPlanFixture{dir: t.TempDir(), client: &importCountingClient{Mock: platform.NewMock()}, rt: runtime.Info{InContainer: true, MateEnabled: true, ProjectID: "p1", ServiceName: "zcp"}, birth: &pooledBirth{}}
 	engine := startedMateEngine(t, f.dir)
-	birth := &workflow.PooledBirth{OnGitHub: true, Stages: []workflow.PooledStage{{Hostname: "lfastage", Part: "lfa", Shows: workflow.StageShowsMain}}}
+	birth.Stages = []workflow.PooledStage{{Hostname: "lfastage", Part: "lfa", Shows: workflow.StageShowsMain}}
 	if _, err := engine.BootstrapCompletePooledPlan(pooledPlanTargets(pooledParts("lfa", "lfb")), call.Repository, "", birth, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -445,9 +462,10 @@ func TestMateStart_MSResume_GitHubStopsAfterDiscover(t *testing.T) {
 	services[1].SubdomainAccess = true
 	services[1].Ports = []platform.Port{{Port: 3000}}
 	f.client.WithProject(&platform.Project{ID: "p1", SubdomainHost: "test.example"}).WithServices(services)
-	f.rt.HQ = &runtime.HQLink{Origin: "https://hq.example", ProjectID: "p1", Key: "unit-key", StatePath: filepath.Join(f.dir, "mate-state.json"), HTTP: hqtest.StateHQ(`{"rev":1,"projectId":"p1","appId":"app","repos":[{"name":"l2fmono","origin":{"url":"https://github.com/example/app","mode":"github","main":"stopped"}}]}`, nil)}
+	f.rt.HQ = &runtime.HQLink{Origin: "https://hq.example", ProjectID: "p1", Key: "unit-key", StatePath: filepath.Join(f.dir, "mate-state.json"), HTTP: hqtest.StateHQ(`{"rev":1,"projectId":"p1","appId":"app","repos":[{"name":"l2fmono"`+origin+`}]}`, nil)}
 	text, failed := f.startCall(t, engine, call)
-	if failed || !strings.Contains(text, "Merging waits") || strings.Contains(text, "builds here by itself") {
-		t.Errorf("resumed plan: %s", text)
+	if failed {
+		t.Fatalf("resumed plan: %s", text)
 	}
+	return text
 }
