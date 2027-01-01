@@ -1001,6 +1001,28 @@ func TestPlanNewPart_NPElsewhere_APartAnotherDraftCarriesIsRefused(t *testing.T)
 	}
 }
 
+// witness: internal/tools/pooled_draft.go | if b.main.empty && b.main.github == nil { → if false {
+func TestPlanNewPart_NPBrought_AHistoryBroughtOntoAnEmptyMainKeepsItsPart(t *testing.T) {
+	t.Parallel()
+	lab := newNewPartLabOn(t, true, nil)
+	lab.leaseBranch("bring-the-shop")
+	if err := lab.plan(); err != nil {
+		t.Fatalf("the first plan: %v", err)
+	}
+	dir, ref := lab.hq.repoDir(lab.hq.appID, "app"), "refs/heads/bring-the-shop"
+	root := lab.hq.git(t.Context(), dir, "-c", "user.name=Ada", "-c", "user.email=ada@example.invalid", "commit-tree", ref+"^{tree}", "-m", "The shop")
+	lab.hq.git(t.Context(), dir, "update-ref", ref, root)
+	lab.snapshotMate(t.Context())
+	lab.leaseBranch("other-work")
+
+	err := lab.plan()
+
+	var refusal *platform.PlatformError
+	if !errors.As(err, &refusal) || !strings.Contains(refusal.Message, "rides on this Mate's change #1") {
+		t.Fatalf("plan = %v, want a refusal naming the change that brings the history", err)
+	}
+}
+
 // witness: internal/tools/pooled_draft.go | tiered := group.scratch != nil → tiered := group.scratch != nil && len(files) > 0
 func TestPlanNewPart_NPHealed_APlanSentAgainWritesTheHalfItLacked(t *testing.T) {
 	t.Parallel()

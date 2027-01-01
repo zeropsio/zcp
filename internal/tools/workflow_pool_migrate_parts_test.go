@@ -812,8 +812,9 @@ func TestPoolMigrateRetire_MultiPart_AbortAfterTheSplit_MergesBack(t *testing.T)
 }
 
 // PR-STAGEPOOL: a dev of one part moves onto the pool its stage names.
-// witness: internal/tools/workflow_pool_migrate_parts.go | part.pool = poolMigrateOnePool(meta, byName) → part.pool = poolMigrateDefaultPool(meta.Hostname)
-// witness: internal/tools/workflow_pool_migrate_parts.go | if begun(named) || !begun(old) { → if begun(named) || begun(old) {
+// witness: internal/tools/workflow_pool_migrate_parts.go | part.pool = poolMigrateOnePool(stateDir, meta, byName) → part.pool = poolMigrateDefaultPool(meta.Hostname)
+// witness: internal/tools/workflow_pool_migrate_parts.go | return named // nothing began onto the dev's name → return old
+// witness: internal/tools/workflow_pool_migrate_parts.go | ops.PoolMigrateEnvOwner(stateDir, old, byName[old].ID) == meta.Hostname → false
 func TestPoolMigrate_PRStagePool_ThePoolIsNamedAfterItsStage(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct{ name, stage, begun, want string }{
@@ -821,14 +822,26 @@ func TestPoolMigrate_PRStagePool_ThePoolIsNamedAfterItsStage(t *testing.T) {
 		{"a move begun onto the dev's name goes on there", "webstage", "apppool", "apppool"},
 		{"a move begun onto the stage's name goes on there", "webstage", "webpool", "webpool"},
 		{"a stage that names no part", "www", "", "apppool"},
+		{"a move begun onto the dev's name goes on there beside a pool of the stage's name", "webstage", "apppool webpool", "apppool"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			f := newPoolMigrateFixture()
 			f.meta.Stages[0].Hostname = tt.stage
 			f.services[1] = poolMigrateRuntime(tt.stage, "svc-stage")
-			if tt.begun != "" {
-				f.services = append(f.services, poolMigratePool(tt.begun, "svc-pool"))
+			begun := strings.Fields(tt.begun)
+			for _, pool := range begun {
+				f.services = append(f.services, poolMigratePool(pool, "svc-"+pool))
+			}
+			f.build(t)
+			if len(begun) > 1 {
+				path := filepath.Join(f.stateDir, "migrate", "pool-env", begun[0]+".json")
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(`{"poolServiceId":"svc-`+begun[0]+`","dev":"appdev"}`), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if out, _ := f.run(t); out["pool"] != tt.want {
 				t.Errorf("pool = %v, want %s", out["pool"], tt.want)

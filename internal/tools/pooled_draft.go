@@ -190,7 +190,7 @@ func (b *pooledBirth) draftBranch(ctx context.Context, repos partRepositories, s
 			}
 		}
 		if carries {
-			if carries, err = onMainsHistory(ctx, scratch, full, c.Branch); err != nil {
+			if carries, err = b.landsOnMain(ctx, scratch, full, c.Branch); err != nil {
 				return "", nil, err
 			}
 		}
@@ -252,11 +252,15 @@ func branchCarries(ctx context.Context, scratch *hq.Scratch, full, branch string
 	return slices.ContainsFunc(parts, func(p pooledPlanPart) bool { return doc.FindEntry(p.pool) != nil }), nil
 }
 
-// onMainsHistory is whether branch shares a commit with main, without which
-// HQ opens no change on it: a seed main took no part of shares none, whatever
-// its change is called now. A branch or a main HQ does not hold shares
-// nothing to tell them apart by, and passes.
-func onMainsHistory(ctx context.Context, scratch *hq.Scratch, full, branch string) (bool, error) {
+// landsOnMain is whether HQ merges branch into main: it shares a commit with
+// main, or main holds no code yet and only HQ keeps it, where the first
+// history brought in becomes main's. A seed main took no part of does neither,
+// whatever its change is called now. A branch or a main HQ does not hold
+// shares nothing to tell them apart by, and passes.
+func (b *pooledBirth) landsOnMain(ctx context.Context, scratch *hq.Scratch, full, branch string) (bool, error) {
+	if b.main.empty && b.main.github == nil {
+		return true, nil
+	}
 	main, found, err := scratch.Fetch(ctx, hqBase)
 	if err != nil {
 		return false, pooledHQError("Could not read "+full+"'s "+hqBase, err)
@@ -476,11 +480,11 @@ func (b *pooledBirth) ridingElsewhere(ctx context.Context, repos partRepositorie
 		}
 		for _, p := range parts {
 			if doc.FindEntry(p.pool) != nil && (onMain == nil || onMain.FindEntry(p.pool) == nil) {
-				shares, err := onMainsHistory(ctx, scratch, full, c.Branch)
+				lands, err := b.landsOnMain(ctx, scratch, full, c.Branch)
 				if err != nil {
 					return err
 				}
-				if !shares {
+				if !lands {
 					break // a seed under another name: HQ merges none of it
 				}
 				return platform.NewPlatformError(platform.ErrPrerequisiteMissing,

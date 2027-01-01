@@ -204,11 +204,11 @@ func (dr *poolMigrateDevRead) partsAnswer(answers []poolMigrateResponse, cur int
 // after its stage (`<stage without its stage suffix>pool`, never an input);
 // a call names one by its stage (service) or its pool (pool), and a pool
 // naming no part is refused.
-func poolMigrateParts(meta *workflow.ServiceMeta, service, poolInput string, byName map[string]platform.ServiceStack) ([]poolMigratePart, int, []poolMigrateRefusal) {
+func poolMigrateParts(stateDir string, meta *workflow.ServiceMeta, service, poolInput string, byName map[string]platform.ServiceStack) ([]poolMigratePart, int, []poolMigrateRefusal) {
 	if len(meta.Stages) <= 1 {
 		part := poolMigratePart{stage: meta.FirstStage().Hostname, setup: meta.FirstStage().SetupName, pool: poolInput, dev: poolMigratePartDev(meta, meta.FirstStage().Hostname)}
 		if part.pool == "" {
-			part.pool = poolMigrateOnePool(meta, byName)
+			part.pool = poolMigrateOnePool(stateDir, meta, byName)
 		}
 		if r := poolMigratePoolRefusal(part.pool, byName, ""); r != nil {
 			if r.Reason == poolMigrateRefusePoolInvalid {
@@ -370,9 +370,10 @@ func poolMigrateSameRepository(a, b *workflow.ServiceMeta) bool {
 
 // poolMigrateOnePool is the pool of a dev's only part: the one a Mate born
 // from the recipe looks for beside the stage (workflow.PoolOfStage). A move
-// begun onto the dev's name goes on there, as does one whose stage names no
-// part.
-func poolMigrateOnePool(meta *workflow.ServiceMeta, byName map[string]platform.ServiceStack) string {
+// begun onto the dev's name goes on there, beside a pool of the stage's name
+// too where zcp's record says the dev's env went there, as does one whose
+// stage names no part.
+func poolMigrateOnePool(stateDir string, meta *workflow.ServiceMeta, byName map[string]platform.ServiceStack) string {
 	old := poolMigrateDefaultPool(meta.Hostname)
 	named, _, ok := workflow.PoolOfStage(meta.FirstStage().Hostname)
 	if !ok {
@@ -381,10 +382,10 @@ func poolMigrateOnePool(meta *workflow.ServiceMeta, byName map[string]platform.S
 	begun := func(pool string) bool {
 		return topology.IsPoolType(byName[pool].ServiceStackTypeInfo.ServiceStackTypeVersionName)
 	}
-	if begun(named) || !begun(old) {
-		return named
+	if begun(old) && (!begun(named) || ops.PoolMigrateEnvOwner(stateDir, old, byName[old].ID) == meta.Hostname) {
+		return old
 	}
-	return old
+	return named // nothing began onto the dev's name
 }
 
 // poolMigratePartPool is the pool of the part whose stage is stage: the

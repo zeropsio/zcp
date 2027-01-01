@@ -443,7 +443,7 @@ func readPoolMigrateDev(ctx context.Context, d poolMigrateDeps, input WorkflowIn
 			Message: fmt.Sprintf("%s is not among the project's services (read directly); there is no dev service to move.", dev),
 		})
 	}
-	parts, selected, partRefusals := poolMigrateParts(meta, service, poolInput, byName)
+	parts, selected, partRefusals := poolMigrateParts(stateDir, meta, service, poolInput, byName)
 	refusals = append(refusals, partRefusals...)
 	if len(partRefusals) == 0 {
 		owned, err := poolMigrateOwnerRefusals(stateDir, dev, parts, byName)
