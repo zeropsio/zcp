@@ -3521,6 +3521,9 @@ func TestPreviewWatch_RBPrepareAgain_QueuedBuildRecoversWithoutAWake(t *testing.
 				if tc.withdrawn {
 					state = previewTestState(t, "")
 				}
+				// Wait orders only the observer's work before the reads above; this
+				// send, of a retry no build holds, orders them before its next work.
+				o.retry <- previewRetry{job: &previewJob{}}
 				time.Sleep(time.Minute)
 				synctest.Wait()
 				if takes != tc.want {
