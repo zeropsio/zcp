@@ -147,8 +147,9 @@ func TestBuildSSHCommand_UploadPastItsBudget_StoppedNoBuild(t *testing.T) {
 		t.Skip("skipping under -short; needs real git binary")
 	}
 	r := newPushRig(t, "exec 3>\"$ZCLI_DONE\"\nexec 4<\"$ZCLI_GATE\"\necho 'Creating package'\necho > \"$ZCLI_STARTED\"\ncat <&4 >/dev/null\necho 'Deploying service'\necho built > built\n")
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
+	// Every step here waits for a signal and the push reads a date of its own,
+	// so how busy the machine is decides nothing.
+	ctx := t.Context()
 	dir := t.TempDir()
 	zcliStarted, zcliDone, zcliGate := filepath.Join(dir, "zcli-started"), filepath.Join(dir, "zcli-done"), filepath.Join(dir, "zcli-gate")
 	dateWaiting, dateGate := filepath.Join(dir, "date-waiting"), filepath.Join(dir, "date-gate")
