@@ -56,7 +56,7 @@ func repositoryBuiltFrom(url string, repos []hq.MateRepo, at []string) int {
 	last := -1
 	for i, repo := range repos {
 		switch {
-		case topology.SameRepoURL(url, at[i]), repo.Origin != nil && !repo.Origin.Stopped() && topology.SameRepoURL(url, repo.Origin.URL):
+		case topology.SameRepoURL(url, at[i]), repo.Origin != nil && !repo.Origin.Lost() && topology.SameRepoURL(url, repo.Origin.URL):
 			return i
 		case last < 0 && repo.Origin != nil && topology.SameRepoURL(url, repo.Origin.URL):
 			last = i

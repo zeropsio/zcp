@@ -426,11 +426,7 @@ func handleDevelopStart(ctx context.Context, projectID string, engine *workflow.
 	report := reconcileMateRepositories(ctx, client, httpClient, sshDeployer, rt, stateDir, hqPassNow, schemaCache)
 	var remotes func(app string) ([]hq.AppRepo, error)
 	if hqc, linked := openHQ(httpClient, rt); linked {
-		remotes = func(app string) ([]hq.AppRepo, error) {
-			callCtx, cancel := context.WithTimeout(ctx, hqCallTimeout)
-			defer cancel()
-			return hqc.Once().AppRepos(callCtx, app)
-		}
+		remotes = appRepoLists(ctx, hqc)
 	}
 	report.lines = append(report.lines, hqKeptOnGitHub(stateDir, hqIdentity(rt).ReadMate(hq.MatePartApp, hq.MatePartRepos), remotes)...)
 	// The passes above are done: nothing from here on changes a service, so
@@ -1268,12 +1264,15 @@ func handleLifecycleStatus(ctx context.Context, engine *workflow.Engine, client 
 	}
 	changes, asLastRead, problems, standing, mateState := statusHQChanges(rt, engine.StateDir(), time.Now(), read, true)
 	envelope.HQChanges, envelope.HQChangesAsLastRead, envelope.HQProblems, envelope.HQStateStanding = changes, asLastRead, problems, standing
-	attachHQStateOrigins(envelope.Services, engine.StateDir(), mateState)
 	// Both read the dev halves over ssh, each its own fields: beside each
-	// other, a half that does not answer holds status once, not twice.
+	// other, a half that does not answer holds status once, not twice. A
+	// checkout's origin is read against the one HQ keeps, so that comes first.
 	var reads sync.WaitGroup
 	reads.Go(func() { attachRepoStatus(ctx, envelope.Services, sshDeployer, rt, engine.StateDir()) })
-	reads.Go(func() { attachHQCheckoutOrigin(ctx, envelope.Services, sshDeployer, rt, engine.StateDir()) })
+	reads.Go(func() {
+		attachHQStateOrigins(envelope.Services, engine.StateDir(), mateState, mateRepoLists(ctx, rt))
+		attachHQCheckoutOrigin(ctx, envelope.Services, sshDeployer, rt, engine.StateDir())
+	})
 	reads.Wait()
 	attachPartsSignal(ctx, envelope.Services, sshDeployer, rt, engine)
 	if rt.MateEnabled {

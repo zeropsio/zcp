@@ -551,6 +551,15 @@ func TestPooledPlan_PPTimings_AnswerNamesEachPhaseAndBuild(t *testing.T) {
 type stateReadRepos struct {
 	partRepositories
 	read hq.MateRead
+	// listed is HQ's list of the application's repositories, nil where it does not read.
+	listed []hq.AppRepo
+}
+
+func (r stateReadRepos) AppRepos(context.Context, string) ([]hq.AppRepo, error) {
+	if r.listed == nil {
+		return nil, errors.New("HQ does not answer")
+	}
+	return r.listed, nil
 }
 
 func (r stateReadRepos) ReadMate(...hq.MatePart) hq.MateRead { return r.read }
@@ -636,7 +645,7 @@ func (r listedRepos) AppRepos(context.Context, string) ([]hq.AppRepo, error) { r
 // PP-TRUNK — The birth takes the repository's own name for its main branch
 // from HQ's list of the application's repositories, and says "main" only when
 // that is its name or the list does not say.
-// witness: internal/tools/pooled_part.go | return listed[i].Main.Branch → return ""
+// witness: internal/tools/pooled_part.go | m.trunk = listed[i].Main.Branch → _ = listed[i].Main.Branch
 // witness: internal/tools/pooled_part.go | return r.Name == repository }) → return r.Name != repository })
 func TestTrunkOf_PPTrunk_TheRepositorysOwnNameForItsMain(t *testing.T) {
 	t.Parallel()
@@ -654,14 +663,16 @@ func TestTrunkOf_PPTrunk_TheRepositorysOwnNameForItsMain(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := trunkOf(t.Context(), tt.repos, "app-1", "app"); got != tt.want {
-				t.Errorf("trunkOf = %q, want %q", got, tt.want)
+			var m birthMain
+			m.readListed(t.Context(), tt.repos, "app-1", "app")
+			if m.trunk != tt.want {
+				t.Errorf("trunk = %q, want %q", m.trunk, tt.want)
 			}
 		})
 	}
 }
 
-// witness: internal/tools/pooled_part.go | GitHubStopped: b.main.github.Stopped(), → GitHubStopped: false,
+// witness: internal/tools/pooled_part.go | GitHubStopped: b.main.stopped, → GitHubStopped: false,
 func TestCodeOnGitHub_PPBuilds_StoppedOriginPromisesNoAutomaticBuilds(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -678,7 +689,9 @@ func TestCodeOnGitHub_PPBuilds_StoppedOriginPromisesNoAutomaticBuilds(t *testing
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			read := hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "app", Origin: tt.origin}}})
-			b := pooledBirth{main: birthMain{github: codeOnGitHub(stateReadRepos{read: read}, "app")}}
+			repos := stateReadRepos{read: read}
+			b := pooledBirth{main: birthMain{github: codeOnGitHub(repos, "app")}}
+			b.main.readListed(t.Context(), repos, "app-1", "app")
 			if birth := b.birthOf(nil, nil); (birth.OnGitHub && !birth.GitHubStopped) != tt.want {
 				t.Errorf("the birth says %+v, want automatic builds %v", birth, tt.want)
 			}
@@ -1031,7 +1044,7 @@ func TestPooledPlan_PPDone_TheClosingAnswerSaysThePartsRunMain(t *testing.T) {
 // witness: internal/tools/pooled_part.go | if l.At.Before(since) && !l.Answered { → if false {
 // witness: internal/tools/pooled_part.go | 		if !ops.IsGitHubRepository(a.URL) { → 		if false {
 // witness: internal/tools/pooled_part.go | case held >= 0 && len(named) == 1: → case held >= 0:
-// witness: internal/tools/pooled_part.go | return r.Name != repository && r.Origin.Stopped() → return r.Name != repository && false
+// witness: internal/tools/pooled_part.go | return r.Name != repository && r.Origin.Lost() → return r.Name != repository && false
 func TestPooledPlan_PPNamedFirst_TheNamedCodeComesInBeforeAnyPart(t *testing.T) {
 	t.Parallel()
 	const shop, api, outside = "https://github.com/acme/shop", "https://github.com/acme/api", "https://gitlab.com/acme/shop"
@@ -1291,17 +1304,40 @@ func TestPooledPlan_PPReused_OnlyTheCurrentRepositoryHoldsTheAddress(t *testing.
 	}
 }
 
-// witness: internal/tools/pooled_part.go | GitHubStopped: b.main.github.Stopped(), → GitHubStopped: false,
+// PP-STOPPEDWORDS: Parts born, handed over and repaired on a Draft say that merging waits by HQ's one answer on the connection: also where HQ still holds the address and GitHub refuses its push; breaks: the Mate promises a pull request and tests on GitHub that never come.
+// witness: internal/tools/pooled_part.go | GitHubStopped: b.main.stopped, → GitHubStopped: false,
+// witness: internal/tools/pooled_part.go | return listed, err }, appID, repository, m.github) → return nil, err }, appID, repository, m.github)
+// witness: internal/tools/hq_change_description.go | born.GitHubStopped = gitHubStopped(remotes, pair.HQ.AppID, repo.Name, origin) → born.GitHubStopped = origin.Lost()
+// witness: internal/tools/hq_change_description.go | origin != nil && !gitHubStopped(remotes, appID, name, origin) → origin != nil && !origin.Lost()
 func TestPooledPlan_PPStoppedWords_TheDraftAndItsRepairWaitForReconnection(t *testing.T) {
 	t.Parallel()
-	origin := &hq.RepoOrigin{URL: "https://github.com/example/app", Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped}
-	repos := stateReadRepos{read: hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "app", Origin: origin}}})}
+	const url = "https://github.com/example/app"
+	t.Run("the address let go", func(t *testing.T) {
+		t.Parallel()
+		saysMergingWaits(t, &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped}, nil)
+	})
+	t.Run("the push refused", func(t *testing.T) {
+		t.Parallel()
+		saysMergingWaits(t, &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub, Main: "copied"}, pushRefused("app", url))
+	})
+}
+
+// pushRefused is HQ's list of one repository whose push GitHub refuses.
+func pushRefused(name, url string) []hq.AppRepo {
+	return []hq.AppRepo{{Name: name, Remote: &hq.RepoRemote{URL: url, Via: hq.RemoteViaApp}, Connection: connectionSays("refused", "Push refused", "GitHub refused the push.", hq.TurnStructureWriters)}}
+}
+
+func saysMergingWaits(t *testing.T, origin *hq.RepoOrigin, listed []hq.AppRepo) {
+	t.Helper()
+	repos := stateReadRepos{read: hq.HeardMateRead(hq.MateFacts{Repos: []hq.MateRepo{{Name: "app", Origin: origin}}}), listed: listed}
+	remotes := func(app string) ([]hq.AppRepo, error) { return repos.AppRepos(t.Context(), app) }
 	empty, err := emptyMainOnGitHub(repos, "a1/app", "app")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, github := range []*hq.RepoOrigin{empty, codeOnGitHub(repos, "app")} {
 		b := pooledBirth{main: birthMain{github: github}}
+		b.main.readListed(t.Context(), repos, "app", "app")
 		body, err := json.Marshal(b.birthOf(nil, nil))
 		if err != nil {
 			t.Fatal(err)
@@ -1326,19 +1362,19 @@ func TestPooledPlan_PPStoppedWords_TheDraftAndItsRepairWaitForReconnection(t *te
 		copies := []workflow.EditCopy{{Name: "pool", Ref: &topology.BranchRef{Head: head, Published: true}}}
 		step := workflow.PlanEdit(copies, editChange(&change, target, nil), true)
 		result := changeDescriptionResult{PullRequest: 7, Described: true}
-		result.handover(target, head, step, &change, nil, handoverBirth(dir, 7, joined), func() []topology.DevServerState { return nil })
+		result.handover(target, head, step, &change, nil, handoverBirth(dir, 7, joined, remotes), func() []topology.DevServerState { return nil })
 		if !strings.Contains(result.Message, "Merging waits") || strings.Contains(result.Message, "pull request") {
 			t.Errorf("handover through %s: %s", target, result.Message)
 		}
 	}
-	if anyOnGitHub(state, map[string]string{"app": "head"}) {
+	if anyOnGitHub(state, map[string]string{"app": "head"}, "app", remotes) {
 		t.Error("handover promises GitHub tests after acceptance")
 	}
 	refused := platform.NewPlatformError(platform.ErrPrerequisiteMissing, "refused", "")
 	refused.Cause = &ops.SetupRefusedError{Lacks: []string{"port"}}
 	fixed, github := fixedOnDraft(repos, "app", refused)
 	var repair *platform.PlatformError
-	if !fixed || !errors.As(repairOnDraft(refused, "app", "", hq.OpenedChange{}, github), &repair) {
+	if !fixed || !errors.As(repairOnDraft(refused, "app", "", hq.OpenedChange{}, github != nil, gitHubStopped(remotes, "app", "app", github)), &repair) {
 		t.Fatal("missing Draft repair")
 	}
 	if strings.Contains(repair.Suggestion, "pull request") || !strings.Contains(repair.Suggestion, "Merging waits") || !strings.Contains(repair.Suggestion, "git push origin") {

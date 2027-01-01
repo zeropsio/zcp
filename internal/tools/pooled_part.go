@@ -126,6 +126,8 @@ type birthMain struct {
 	// parts is where the person's code runs for the first time.
 	firstSetup bool
 	github     *hq.RepoOrigin
+	// stopped is whether merging waits for github's connection (gitHubOf).
+	stopped bool
 	// trunk is the repository's own name for its main branch, "" for "main".
 	trunk string
 }
@@ -268,7 +270,7 @@ type pooledPlanRow struct {
 // what each stage shows: main's code where its own build of main's head is
 // done with a setup that builds the part.
 func (b *pooledBirth) birthOf(rows []pooledPlanRow, parts []pooledPlanPart) *workflow.PooledBirth {
-	birth := &workflow.PooledBirth{OnGitHub: b.main.github != nil, GitHubStopped: b.main.github.Stopped(), Trunk: b.main.trunk}
+	birth := &workflow.PooledBirth{OnGitHub: b.main.github != nil, GitHubStopped: b.main.stopped, Trunk: b.main.trunk}
 	if b.draft != nil {
 		if b.main.firstSetup {
 			birth.Draft, birth.MainEmpty = b.draft.number, b.main.empty
@@ -762,7 +764,7 @@ func (b *pooledBirth) ensurePooledParts(ctx context.Context, parts []pooledPlanP
 	if err := b.seedOrCheckMain(ctx, hqc, appID, repository, parts, schemas); err != nil {
 		return standupResponse{}, err
 	}
-	b.main.trunk = trunkOf(ctx, hqc, appID, repository)
+	b.main.readListed(ctx, hqc, appID, repository)
 	b.timings.SeedMs = time.Since(phase).Milliseconds()
 	b.imported = func(processes []ops.ImportProcessOutput) { b.handOver(ctx, hqc, appID, repository, parts, processes) }
 	defer b.recordMadePools(context.WithoutCancel(ctx), parts, repository)
@@ -1089,18 +1091,16 @@ func codeOnGitHub(repos partRepositories, repository string) *hq.RepoOrigin {
 	return githubOrigin(repo)
 }
 
-// trunkOf is the repository's own name for its main branch, as HQ lists it;
-// "" where it is "main" or the list does not read.
-func trunkOf(ctx context.Context, repos partRepositories, appID, repository string) string {
+// readListed takes what HQ's list of the application's repositories says of this
+// main: its branch's own name, left "" where that is "main" or the list does not
+// read, and whether its connection to GitHub stopped.
+func (m *birthMain) readListed(ctx context.Context, repos partRepositories, appID, repository string) {
 	listed, err := repos.AppRepos(ctx, appID)
-	if err != nil {
-		return ""
-	}
+	m.stopped = gitHubStopped(func(string) ([]hq.AppRepo, error) { return listed, err }, appID, repository, m.github)
 	i := slices.IndexFunc(listed, func(r hq.AppRepo) bool { return r.Name == repository })
-	if i < 0 || listed[i].Main.Branch == hqBase {
-		return ""
+	if i >= 0 && listed[i].Main.Branch != hqBase {
+		m.trunk = listed[i].Main.Branch
 	}
-	return listed[i].Main.Branch
 }
 
 // checkWrittenMain is the birth onto a main holding code: seeds an earlier
@@ -1359,7 +1359,7 @@ func addressTaken(ctx context.Context, stateDir string, repos partRepositories, 
 	if repo == nil || repo.Origin == nil || !topology.SameRepoURL(repo.Origin.URL, url) {
 		return false, nil
 	}
-	if repo.Origin.Stopped() {
+	if repo.Origin.Lost() {
 		return false, &originStoppedError{origin: repo.Origin}
 	}
 	return true, nil
@@ -1582,7 +1582,7 @@ func originNamedFirst(stateDir string, repos partRepositories, repository string
 		a := unresolved[0]
 		stopped := ""
 		if held := slices.IndexFunc(rows, func(r hq.MateRepo) bool {
-			return r.Name != repository && r.Origin.Stopped() && topology.SameRepoURL(r.Origin.URL, a.URL)
+			return r.Name != repository && r.Origin.Lost() && topology.SameRepoURL(r.Origin.URL, a.URL)
 		}); held >= 0 {
 			stopped = fmt.Sprintf(" The application's repository %[1]q holds that address, and its connection to GitHub has stopped: for that repository's code, plan with repository=%[1]q instead; HQ connects the address to %[2]q only once %[1]q lets go of it.", rows[held].Name, repository)
 		}
@@ -1614,7 +1614,7 @@ func originNamedFirst(stateDir string, repos partRepositories, repository string
 // as the repository's origin — the person kept the code on GitHub, or in
 // Mate and HQ followed it — and the record is cleared then. Kept in Mate is
 // an answer, never a withdrawal; a state that does not read, names another
-// address, or names one that HQ cannot reach (hq.RepoOrigin.Stopped) leaves
+// address, or names one that HQ cannot reach (hq.RepoOrigin.Lost) leaves
 // it open.
 func awaitOriginAnswer(stateDir string, repos partRepositories, full, repository string) error {
 	ask, open, err := workflow.ReadHQOriginAsk(stateDir, repository)
@@ -1630,7 +1630,7 @@ func awaitOriginAnswer(stateDir string, repos partRepositories, full, repository
 	if err != nil {
 		return pooledHQError(fmt.Sprintf("Whether the person answered where %s's code is kept is unknown: HQ's state did not read. Nothing was opened, written or imported", full), err)
 	}
-	if i := slices.IndexFunc(rows, func(r hq.MateRepo) bool { return r.Name == repository && r.Origin.Stopped() }); i >= 0 {
+	if i := slices.IndexFunc(rows, func(r hq.MateRepo) bool { return r.Name == repository && r.Origin.Lost() }); i >= 0 {
 		return waitsForCode(
 			fmt.Sprintf("HQ cannot reach %s on GitHub now, where the code of %s is kept, and the person was asked about %s, so nothing lands in it", rows[i].Origin.URL, full, ask.URL),
 			fmt.Sprintf("Nothing was opened, written or imported. Tell the person in one sentence that its GitHub connection has to be restored in Mate, and end your turn; the same plan sent again goes on once HQ reaches it. To go on without it, withdraw the ask (`zerops_origin action=\"withdraw\" url=%q repo=%q`) and send the plan again: its parts go to the Draft.", ask.URL, repository))
@@ -1652,10 +1652,10 @@ func awaitOriginAnswer(stateDir string, repos partRepositories, full, repository
 // the repository is mirrored to GitHub, whose state names the mirror's
 // address even when HQ also follows the asked one there, and whose main HQ
 // guards itself (409 repo_mirrored). An origin HQ cannot reach
-// (hq.RepoOrigin.Stopped) brought nothing in, so it records none.
+// (hq.RepoOrigin.Lost) brought nothing in, so it records none.
 func originRecorded(rows []hq.MateRepo, repository, url string) bool {
 	for _, r := range rows {
-		if r.Name == repository && r.Origin != nil && !r.Origin.Stopped() && (topology.SameRepoURL(r.Origin.URL, url) || r.Origin.Mode == hq.OriginOnGitHub) {
+		if r.Name == repository && r.Origin != nil && !r.Origin.Lost() && (topology.SameRepoURL(r.Origin.URL, url) || r.Origin.Mode == hq.OriginOnGitHub) {
 			return true
 		}
 	}

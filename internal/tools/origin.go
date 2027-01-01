@@ -7,8 +7,10 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/httpc"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -89,12 +91,7 @@ func RegisterOrigin(srv *mcp.Server, httpClient hq.Doer, projectID, stateDir str
 		state, err := identity.ReadMate(hq.MatePartApp, hq.MatePartRepos).State()
 		var answer originAnswer
 		if err == nil {
-			remotes := func(app string) ([]hq.AppRepo, error) {
-				callCtx, cancel := context.WithTimeout(ctx, hqCallTimeout)
-				defer cancel()
-				return client.Once().AppRepos(callCtx, app)
-			}
-			answer, err = originAnswerOf(req, state, client, remotes, stateDir)
+			answer, err = originAnswerOf(req, state, client, appRepoLists(ctx, client), stateDir)
 		}
 		if err != nil {
 			return convertError(causedError(err, platform.ErrAPIError, fmt.Sprintf("The Mate's state could not be read, so whether %s already has an origin is unknown and nothing was asked: %v. Ask again later.", req.Repo, err), "")), nil, nil
@@ -318,7 +315,7 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 		}
 	}
 	holder, origin := originHolder(req, repos)
-	if holder != "" && !origin.Stopped() {
+	if holder != "" && !origin.Lost() {
 		connected := &originConnected{Origin: req, Repo: holder}
 		now, works := connectedGitHub(hqc, remotes, appID, holder, &origin, route, mergeGuidanceOf(hq.HeardState(state)))
 		if !works && req.Ref != "" {
@@ -346,7 +343,7 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 	}
 	if asked.Repo != "" {
 		owner, _ := state.Repo(asked.Repo)
-		if owner != nil && owner.Origin.Stopped() && topology.SameRepoURL(owner.Origin.URL, asked.URL) {
+		if owner != nil && owner.Origin.Lost() && topology.SameRepoURL(owner.Origin.URL, asked.URL) {
 			return originAnswer{Asked: &originConnected{Origin: req, Repo: asked.Repo},
 				NextActions: fmt.Sprintf("The request to reconnect %[1]s, for repository %[2]q, is open. To use the address for another repository, withdraw it (`zerops_origin action=\"withdraw\" url=%[1]q repo=%[2]q`) and ask again.", asked.URL, asked.Repo)}, nil
 		}
@@ -354,7 +351,7 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 			NextActions: fmt.Sprintf("Nothing was asked: an ask of where the code at %[1]s is kept, for repository %[2]q, is open, and one address comes into one repository. Plan your parts into repository %[2]q and wait for that answer, which a message of its own brings — never ask for the same code in %[3]q, which would bring one history into two repositories.%[4]s Should that ask be answered already, asked in another conversation, or %[2]q be the wrong repository for it, withdraw it (`zerops_origin action=\"withdraw\" url=%[1]q repo=%[2]q`) and ask again.",
 				asked.URL, asked.Repo, req.Repo, originAskedRefWords(asked, req))}, nil
 	}
-	if origin.Stopped() {
+	if origin.Lost() {
 		return originAnswerStopped(req, gitHubOf(remotes, appID, holder, &origin).Say()), nil
 	}
 	if !ops.IsGitHubRepository(req.URL) {
@@ -372,7 +369,7 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 // still has the address: HQ keeps one GitHub repository to one connection.
 func originStoppedElsewhere(req ops.OriginRequest, repos []hq.MateRepo) string {
 	for _, r := range repos {
-		if r.Name != req.Repo && r.Origin.Stopped() && topology.SameRepoURL(r.Origin.URL, req.URL) {
+		if r.Name != req.Repo && r.Origin.Lost() && topology.SameRepoURL(r.Origin.URL, req.URL) {
 			return fmt.Sprintf(" HQ still holds the stopped connection of %[1]s to this address. If it is the same GitHub repository, HQ refuses it for %[2]s until a person disconnects it from %[1]s in Mate; to reconnect it there instead, withdraw this ask and send it with repo=%[1]q.", r.Name, req.Repo)
 		}
 	}
@@ -396,6 +393,46 @@ func gitHubOf(remotes func(app string) ([]hq.AppRepo, error), app, repo string, 
 		listed, _ = remotes(app)
 	}
 	return hq.GitHubIn(listed, repo, origin)
+}
+
+// gitHubStopped is whether merging in repo of app waits for its connection to
+// GitHub to be restored (gitHubOf), false for one whose code is not kept there.
+func gitHubStopped(remotes func(app string) ([]hq.AppRepo, error), app, repo string, origin *hq.RepoOrigin) bool {
+	return origin != nil && origin.Mode == hq.OriginOnGitHub && gitHubOf(remotes, app, repo, origin).Stands == hq.GitHubStopped
+}
+
+// appRepoLists reads an application's repositories with their connections from
+// hqc, each application's once.
+func appRepoLists(ctx context.Context, hqc hq.Client) func(app string) ([]hq.AppRepo, error) {
+	type list struct {
+		repos []hq.AppRepo
+		err   error
+	}
+	read := map[string]list{}
+	return func(app string) ([]hq.AppRepo, error) {
+		l, ok := read[app]
+		if !ok {
+			callCtx, cancel := context.WithTimeout(ctx, hqCallTimeout)
+			defer cancel()
+			l.repos, l.err = hqc.Once().AppRepos(callCtx, app)
+			read[app] = l
+		}
+		return l.repos, l.err
+	}
+}
+
+// mateRepoLists is appRepoLists over the connection the Mate's state is read on
+// (hqIdentity), nil where the container names no HQ.
+func mateRepoLists(ctx context.Context, rt runtime.Info) func(app string) ([]hq.AppRepo, error) {
+	var doer hq.Doer = httpc.ByContext()
+	if rt.HQ != nil && rt.HQ.HTTP != nil {
+		doer = rt.HQ.HTTP
+	}
+	hqc, err := hq.Open(doer, hqIdentity(rt))
+	if err != nil {
+		return nil
+	}
+	return appRepoLists(ctx, hqc)
 }
 
 // outsideHolder is the repository, other than repository, that an address
@@ -679,7 +716,7 @@ func originRefWords(req ops.OriginRequest, route repoRoute, steps bool, mode str
 
 // A stopped connection keeps its last address even when another repository takes it.
 func originSelects(origin *hq.RepoOrigin, url string) bool {
-	return origin != nil && !origin.Stopped() && topology.SameRepoURL(origin.URL, url)
+	return origin != nil && !origin.Lost() && topology.SameRepoURL(origin.URL, url)
 }
 
 func originHolder(req ops.OriginRequest, repos []hq.MateRepo) (string, hq.RepoOrigin) {

@@ -865,18 +865,20 @@ func TestStatus_AWiredPairNotReadYetAsksHQHowItsCodeIsKept(t *testing.T) {
 		app := "app"
 		state := hq.NewMateState(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "app", Origin: &hq.RepoOrigin{URL: github, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped}}}})
 		services := []workflow.ServiceSnapshot{{Hostname: "appdev", HQRepo: "app", RuntimeClass: topology.RuntimeDynamic, Bootstrapped: true}}
-		attachHQStateOrigins(services, dir, &state)
+		attachHQStateOrigins(services, dir, &state, nil)
 		stopped := workflow.RenderStatus(workflow.Response{Envelope: workflow.StateEnvelope{Services: services}})
 		if !strings.Contains(stopped, "origin.mode=stopped") || !strings.Contains(stopped, "historicalOrigin="+github) || strings.Contains(stopped, "origin="+github) {
 			t.Errorf("status presents a stopped address as current: %s", stopped)
 		}
 	})
 	for _, tc := range []struct {
-		name string
-		down bool
-		want string
+		name    string
+		down    bool
+		refused bool
+		want    string
 	}{
 		{name: "HQ answers", want: "origin.mode=github"},
+		{name: "GitHub refuses the push", refused: true, want: "origin.mode=stopped"},
 		{name: "HQ does not answer", down: true, want: "origin.mode=unknown"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -894,6 +896,9 @@ func TestStatus_AWiredPairNotReadYetAsksHQHowItsCodeIsKept(t *testing.T) {
 				t.Fatal(err)
 			}
 			lab.hq.keepOn(hq.RepoOrigin{URL: github, Mode: hq.OriginOnGitHub})
+			if tc.refused {
+				lab.hq.refuseMirror("appdev")
+			}
 			if tc.down {
 				lab.hq.answerMate(nil)
 			} else {
@@ -920,13 +925,14 @@ func TestStatus_AWiredPairNotReadYetAsksHQHowItsCodeIsKept(t *testing.T) {
 // never reads as one the agent may count on, neither in a session's briefing
 // nor in a dev pool's.
 //
-// witness: internal/tools/workflow_develop.go | attachBriefingOrigins(envelope.Services, engine.StateDir(), rt, read) → _ = read
-// witness: internal/tools/workflow_develop_dev_pool.go | attachBriefingOrigins(envelope.Services, engine.StateDir(), rt, read) → _ = read
+// witness: internal/tools/workflow_develop.go | attachBriefingOrigins(ctx, envelope.Services, engine.StateDir(), rt, read) → _ = read
+// witness: internal/tools/workflow_develop_dev_pool.go | attachBriefingOrigins(ctx, envelope.Services, engine.StateDir(), rt, read) → _ = read
+// witness: internal/tools/hq_origin_kept.go | attachHQStateOrigins(services, stateDir, state, mateRepoLists(ctx, rt)) → attachHQStateOrigins(services, stateDir, state, nil)
 func TestDevelopStart_HWStartStopped_NamesTheStoppedConnection(t *testing.T) {
 	t.Parallel()
 	requireGitForLab(t)
 	const github = "https://github.com/acme/app"
-	stopped := func(t *testing.T) *hqLab {
+	stopped := func(t *testing.T, main string) *hqLab {
 		t.Helper()
 		lab := newHQLab(t)
 		lab.wire()
@@ -939,7 +945,10 @@ func TestDevelopStart_HWStartStopped_NamesTheStoppedConnection(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		lab.hq.keepOn(hq.RepoOrigin{URL: github, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped})
+		lab.hq.keepOn(hq.RepoOrigin{URL: github, Mode: hq.OriginOnGitHub, Main: main})
+		if main != hq.OriginMainStopped {
+			lab.hq.refuseMirror("appdev")
+		}
 		lab.snapshotMate(t.Context())
 		return lab
 	}
@@ -951,11 +960,15 @@ func TestDevelopStart_HWStartStopped_NamesTheStoppedConnection(t *testing.T) {
 	}
 	t.Run("a session", func(t *testing.T) {
 		t.Parallel()
-		check(t, stopped(t).developStart())
+		check(t, stopped(t, hq.OriginMainStopped).developStart())
+	})
+	t.Run("a session, the push refused", func(t *testing.T) {
+		t.Parallel()
+		check(t, stopped(t, "copied").developStart())
 	})
 	t.Run("a dev pool", func(t *testing.T) {
 		t.Parallel()
-		lab := stopped(t)
+		lab := stopped(t, hq.OriginMainStopped)
 		engine := workflow.NewEngine(lab.stateDir, workflow.EnvContainer, nil)
 		check(t, getTextContent(t, renderDevPoolBriefing(t.Context(), engine, lab.mock, "p", lab.rt, []string{"webpool"})))
 	})

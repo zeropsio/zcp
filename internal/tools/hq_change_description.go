@@ -488,7 +488,7 @@ func buildFailedIn(build hq.PreviewBuild, repo string) bool {
 	return failedIn(repo) || !slices.ContainsFunc(build.Repos, func(r hq.BuildRepo) bool { return failedIn(r.Repo) })
 }
 
-func handoverBirth(stateDir string, number int, state hq.MateState) *workflow.BirthDraft {
+func handoverBirth(stateDir string, number int, state hq.MateState, remotes func(app string) ([]hq.AppRepo, error)) *workflow.BirthDraft {
 	pair := workflow.PairBornOnDraft(stateDir, number)
 	if pair == nil {
 		return nil
@@ -497,7 +497,7 @@ func handoverBirth(stateDir string, number int, state hq.MateState) *workflow.Bi
 	if repo, err := state.Repo(hqRepoNameOf(pair)); err == nil && repo != nil {
 		origin := githubOrigin(repo)
 		born.OnGitHub = origin != nil
-		born.GitHubStopped = origin.Stopped()
+		born.GitHubStopped = gitHubStopped(remotes, pair.HQ.AppID, repo.Name, origin)
 	}
 	return born
 }
@@ -654,10 +654,12 @@ func handoverBuild(repo, head string, build *hq.PreviewBuild, heard *hq.MateChan
 	return build, false
 }
 
-func anyOnGitHub(state hq.MateState, heads map[string]string) bool {
+// anyOnGitHub is whether GitHub gets a repository of heads, in the application
+// appID, and its connection works.
+func anyOnGitHub(state hq.MateState, heads map[string]string, appID string, remotes func(app string) ([]hq.AppRepo, error)) bool {
 	for name := range heads {
 		repo, _ := state.Repo(name)
-		if origin := githubOrigin(repo); origin != nil && !origin.Stopped() {
+		if origin := githubOrigin(repo); origin != nil && !gitHubStopped(remotes, appID, name, origin) {
 			return true
 		}
 	}
@@ -947,13 +949,14 @@ func describeChange(ctx context.Context, httpClient ops.HTTPDoer, deps ops.Lease
 	before, _ := state.Change(number)
 	result.pressed = handoverPressOf(ask.Scope, before, answer, lost)
 	result.scope = ask.Scope
-	result.testedAfterAccept = anyOnGitHub(state, ask.Heads)
+	remotes := appRepoLists(ctx, hqc)
+	result.testedAfterAccept = anyOnGitHub(state, ask.Heads, target.AppID, remotes)
 	step, current, copies := readHandoverStep(ctx, deps, hqc, target, workcopy, func() *hq.MateState { return &state })
 	var heard *hq.MateChange
 	if rt.MateEnabled && (current == nil || current.Number != number || current.Heads()[target.Repo] != workcopy.head || step.Action == workflow.EditAccepting) {
 		heard = descriptionOutcome(hqc, ref)
 	}
-	born := handoverBirth(stateDir, number, state)
+	born := handoverBirth(stateDir, number, state, remotes)
 	result.handover(target.Repo, workcopy.head, step, current, heard, born, func() []topology.DevServerState {
 		servers := readDraftServers(ctx, deps, copies)
 		result.domains = copyDomainWords(ctx, deps, copies, servers)

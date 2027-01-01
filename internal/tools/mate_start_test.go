@@ -2,7 +2,10 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +19,13 @@ import (
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
+
+// listedHQ is an HQ that answers every application's repositories with this JSON list.
+type listedHQ string
+
+func (l listedHQ) Do(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"repos":` + string(l) + `}`))}, nil
+}
 
 // startCall sends one start of a Mate's new parts, as zerops_workflow does.
 func (f *pooledPlanFixture) startCall(t *testing.T, engine *workflow.Engine, input WorkflowInput) (string, bool) {
@@ -428,16 +438,18 @@ func TestMateStart_MSWaits_AnOpenQuestionIsAnAnswerAndNoFailure(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/workflow_bootstrap.go | refreshBirthOrigin(state, rt) → _ = rt
+// witness: internal/tools/workflow_bootstrap.go | refreshBirthOrigin(ctx, state, rt) → _ = ctx
 func TestMateStart_MSResume_GitHubStopsAfterDiscover(t *testing.T) {
 	t.Parallel()
-	text := resumedOverOrigin(t, &workflow.PooledBirth{OnGitHub: true}, `,"origin":{"url":"https://github.com/example/app","mode":"github","main":"stopped"}`)
-	if !strings.Contains(text, "Merging waits") || strings.Contains(text, "builds here by itself") {
-		t.Errorf("resumed plan: %s", text)
+	for _, mode := range []string{"stopped", "copied"} {
+		text := resumedOverOrigin(t, &workflow.PooledBirth{OnGitHub: true}, `,"origin":{"url":"https://github.com/example/app","mode":"github","main":"`+mode+`"}`)
+		if !strings.Contains(text, "Merging waits") || strings.Contains(text, "builds here by itself") {
+			t.Errorf("resumed plan, main %s: %s", mode, text)
+		}
 	}
 }
 
-// witness: internal/tools/workflow_bootstrap.go | plan.Birth.OnGitHub = githubOrigin(repo) != nil → _ = githubOrigin
+// witness: internal/tools/workflow_bootstrap.go | plan.Birth.OnGitHub = origin != nil → _ = origin
 func TestMateStart_MSResumeOff_GitHubDisconnectedAfterDiscover(t *testing.T) {
 	t.Parallel()
 	text := resumedOverOrigin(t, &workflow.PooledBirth{OnGitHub: true, GitHubStopped: true}, "")
@@ -448,6 +460,10 @@ func TestMateStart_MSResumeOff_GitHubDisconnectedAfterDiscover(t *testing.T) {
 
 func resumedOverOrigin(t *testing.T, birth *workflow.PooledBirth, origin string) string {
 	t.Helper()
+	listed, err := json.Marshal(pushRefused("l2fmono", "https://github.com/example/app"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	call := WorkflowInput{Intent: "two parts", Repository: "l2fmono", Plan: shortParts("lfa", "lfb")}
 	f := &pooledPlanFixture{dir: t.TempDir(), client: &importCountingClient{Mock: platform.NewMock()}, rt: runtime.Info{InContainer: true, MateEnabled: true, ProjectID: "p1", ServiceName: "zcp"}, birth: &pooledBirth{}}
 	engine := startedMateEngine(t, f.dir)
@@ -462,7 +478,7 @@ func resumedOverOrigin(t *testing.T, birth *workflow.PooledBirth, origin string)
 	services[1].SubdomainAccess = true
 	services[1].Ports = []platform.Port{{Port: 3000}}
 	f.client.WithProject(&platform.Project{ID: "p1", SubdomainHost: "test.example"}).WithServices(services)
-	f.rt.HQ = &runtime.HQLink{Origin: "https://hq.example", ProjectID: "p1", Key: "unit-key", StatePath: filepath.Join(f.dir, "mate-state.json"), HTTP: hqtest.StateHQ(`{"rev":1,"projectId":"p1","appId":"app","repos":[{"name":"l2fmono"`+origin+`}]}`, nil)}
+	f.rt.HQ = &runtime.HQLink{Origin: "https://hq.example", ProjectID: "p1", Key: "unit-key", StatePath: filepath.Join(f.dir, "mate-state.json"), HTTP: hqtest.StateHQ(`{"rev":1,"projectId":"p1","appId":"app","repos":[{"name":"l2fmono"`+origin+`}]}`, listedHQ(listed))}
 	text, failed := f.startCall(t, engine, call)
 	if failed {
 		t.Fatalf("resumed plan: %s", text)

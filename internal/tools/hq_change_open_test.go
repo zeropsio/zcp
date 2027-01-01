@@ -106,7 +106,7 @@ func TestOpenChange_HCOpenWords_NamesTheDraftUntilAccept(t *testing.T) {
 			opened := hq.OpenedChange{Created: tc.created, Change: hq.Change{Number: 7, Branch: "feature", State: hq.ChangeOpen, Standing: tc.standing, Repos: []hq.ChangeRepo{{Repo: "web"}}}}
 			target := changeTarget{AppID: app, Repo: "web", Branch: "feature"}
 			state := hq.MateFacts{AppID: &app, Changes: tc.known}
-			if got := openChangeWords(target, nil, repoRoute{}, "", nil, opened, hq.HeardMateRead(state), true); !strings.HasPrefix(got, tc.want) {
+			if got := openChangeWords(target, nil, nil, repoRoute{}, "", nil, opened, hq.HeardMateRead(state), true); !strings.HasPrefix(got, tc.want) {
 				t.Errorf("open answer = %q, want it to start with %q", got, tc.want)
 			}
 		})
@@ -757,6 +757,7 @@ func TestOpenChange_InARepositoryKeptOnGitHubThePullRequestIsHQs(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		origin  *hq.RepoOrigin
+		refused bool
 		message string
 		want    []string
 	}{
@@ -774,8 +775,15 @@ func TestOpenChange_InARepositoryKeptOnGitHubThePullRequestIsHQs(t *testing.T) {
 		{
 			name: "kept on GitHub, which HQ cannot reach", origin: &hq.RepoOrigin{URL: github, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped},
 			want: []string{
-				"HQ cannot reach the repository on GitHub now, so the branch and its pull request go there only once someone restores the connection in Mate.",
+				"Its GitHub connection has stopped: the repository is archived or gone there",
+				"The branch and its pull request go there only once that is solved, and merging waits until then.",
 				"never push there yourself",
+			},
+		},
+		{
+			name: "kept on GitHub, which refuses HQ's push", origin: &hq.RepoOrigin{URL: github, Mode: hq.OriginOnGitHub, Main: "copied"}, refused: true,
+			want: []string{
+				"Its GitHub connection has stopped: GitHub refused the push; an Owner or Admin restores it in Mate. The branch and its pull request go there only once that is solved",
 			},
 		},
 		{
@@ -789,7 +797,9 @@ func TestOpenChange_InARepositoryKeptOnGitHubThePullRequestIsHQs(t *testing.T) {
 			lab.wire()
 			if tc.origin != nil {
 				lab.hq.keepOn(*tc.origin)
-				lab.snapshotMate(t.Context())
+			}
+			if tc.refused {
+				lab.hq.refuseMirror("appdev")
 			}
 			lab.snapshotMate(t.Context())
 			lab.pushBranch("fix-login", map[string]string{"login.js": "the fix\n"})

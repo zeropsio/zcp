@@ -113,7 +113,11 @@ func (l *newPartLab) plan() error {
 	if err != nil {
 		l.t.Fatal(err)
 	}
-	return l.birth.seedOrCheckMain(l.t.Context(), hqc, labApp, "app", l.parts, nil)
+	if err := l.birth.seedOrCheckMain(l.t.Context(), hqc, labApp, "app", l.parts, nil); err != nil {
+		return err
+	}
+	l.birth.main.readListed(l.t.Context(), hqc, labApp, "app")
+	return nil
 }
 
 // refHead is where ref is in the application's repository repo, "" when
@@ -2086,7 +2090,7 @@ func (l *newPartLab) pushAsMate(branch string, files map[string]string) {
 // agent's own fix, never the person sent to fix it on GitHub by hand; once
 // the fix is pushed there, the same plan adds the parts on that Draft. Kept
 // on GitHub, the refusal says the Draft reaches GitHub as its pull request.
-// witness: internal/tools/pooled_draft.go | case github != nil: → case false:
+// witness: internal/tools/pooled_draft.go | case onGitHub: → case false:
 // witness: internal/tools/pooled_draft.go | if fixed, _ := fixedOnDraft(repos, repository, err); !fixed { → if true {
 func TestPlanNewPart_NPKeptRepair_TheFixGoesOnTheDraftWhereverTheCodeIsKept(t *testing.T) {
 	t.Parallel()

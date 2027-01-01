@@ -55,7 +55,7 @@ func hqOriginIn(state hq.MateState, ref *workflow.HQRepoRef) (workflow.HQOrigin,
 
 // attachBriefingOrigins gives develop's briefings the way HQ keeps each wired
 // pair's code, as status gives it. A project that wires no pair asks HQ nothing.
-func attachBriefingOrigins(services []workflow.ServiceSnapshot, stateDir string, rt runtime.Info, ask func() hq.MateRead) {
+func attachBriefingOrigins(ctx context.Context, services []workflow.ServiceSnapshot, stateDir string, rt runtime.Info, ask func() hq.MateRead) {
 	if !slices.ContainsFunc(services, func(s workflow.ServiceSnapshot) bool { return s.HQRepo != "" }) {
 		return
 	}
@@ -65,11 +65,12 @@ func attachBriefingOrigins(services []workflow.ServiceSnapshot, stateDir string,
 			state = &heard
 		}
 	}
-	attachHQStateOrigins(services, stateDir, state)
+	attachHQStateOrigins(services, stateDir, state, mateRepoLists(ctx, rt))
 }
 
-// attachHQStateOrigins projects the current status from the Mate's state HQ answered.
-func attachHQStateOrigins(services []workflow.ServiceSnapshot, stateDir string, state *hq.MateState) {
+// attachHQStateOrigins projects the current status from the Mate's state HQ
+// answered, and from remotes (gitHubOf) whether a connection to GitHub stopped.
+func attachHQStateOrigins(services []workflow.ServiceSnapshot, stateDir string, state *hq.MateState, remotes func(app string) ([]hq.AppRepo, error)) {
 	for i := range services {
 		if services[i].HQRepo == "" {
 			continue
@@ -81,7 +82,7 @@ func attachHQStateOrigins(services []workflow.ServiceSnapshot, stateDir string, 
 		m, err := workflow.FindServiceMeta(stateDir, services[i].Hostname)
 		if err == nil && hqPairWired(m) {
 			if origin, ok := hqOriginIn(*state, m.HQ); ok {
-				if repo, _ := state.Repo(m.HQ.Repo); repo != nil && repo.Origin.Stopped() {
+				if repo, _ := state.Repo(m.HQ.Repo); repo != nil && gitHubStopped(remotes, m.HQ.AppID, m.HQ.Repo, repo.Origin) {
 					origin.Mode = workflow.HQOriginStopped
 				}
 				services[i].HQOrigin = &origin

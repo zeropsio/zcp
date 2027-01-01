@@ -209,7 +209,7 @@ func handleOpenChange(
 	}
 	unlock()
 	learnSettled()
-	result.Message = openChangeWords(target, repoOriginIn(state, target.Repo), route, handTo, handed, opened, read, workcopy != nil)
+	result.Message = openChangeWords(target, repoOriginIn(state, target.Repo), appRepoLists(ctx, hqc), route, handTo, handed, opened, read, workcopy != nil)
 	if workcopy != nil {
 		pick := changePick{Number: number, Branch: result.Branch, Title: opened.Change.Title, Name: openedChangeName(target, opened, &state), Created: opened.Created}
 		described, _, err := describeChange(ctx, httpClient, deps, rt, work, input, workcopy, &pick)
@@ -486,7 +486,7 @@ func repoOriginIn(state hq.MateState, repo string) *hq.RepoOrigin {
 // openChangeWords explains the opened or existing change and where its work
 // goes, with merge and production guidance from the read before the open.
 // handTo is the service its handover call names (handoverService).
-func openChangeWords(target changeTarget, origin *hq.RepoOrigin, route repoRoute, handTo string, handed []hq.MateChange, opened hq.OpenedChange, read hq.MateRead, describing bool) string {
+func openChangeWords(target changeTarget, origin *hq.RepoOrigin, remotes func(app string) ([]hq.AppRepo, error), route repoRoute, handTo string, handed []hq.MateChange, opened hq.OpenedChange, read hq.MateRead, describing bool) string {
 	var state *hq.MateState
 	if heard, err := read.State(); err == nil {
 		state = &heard
@@ -515,8 +515,8 @@ func openChangeWords(target changeTarget, origin *hq.RepoOrigin, route repoRoute
 	// alone pushes to GitHub.
 	mirrored := ""
 	switch {
-	case origin.Stopped():
-		mirrored = " HQ cannot reach the repository on GitHub now, so the branch and its pull request go there only once someone restores the connection in Mate. HQ alone pushes to GitHub: never push there yourself."
+	case gitHubStopped(remotes, target.AppID, target.Repo, origin):
+		mirrored = " Its GitHub connection has stopped: " + gitHubOf(remotes, target.AppID, target.Repo, origin).Say() + ". The branch and its pull request go there only once that is solved, and merging waits until then. HQ alone pushes to GitHub: never push there yourself."
 	case origin != nil && origin.Mode == hq.OriginOnGitHub:
 		mirrored = " HQ alone pushes to GitHub and opens pull requests. Once the draft has an accepted version, HQ puts the branch there and opens its pull request. If GitHub already holds a branch of that name, HQ continues it by fast-forward, so the branch must hold GitHub's tip of it; GitHub's default branch and a protected branch are no change's branch. " +
 			sentenceOf(guide.who()+" merges the accepted change in Mate")

@@ -8,7 +8,7 @@ import (
 )
 
 // RP-STOPPED: the list of repositories names the address a repository comes from only while HQ reaches it; breaks: the agent reads from an address HQ was cut off from as if it were current.
-// witness: cmd/zcp/repo.go | repo.Origin != nil && !repo.Origin.Stopped() → repo.Origin != nil
+// witness: cmd/zcp/repo.go | repo.Origin != nil && !repo.Origin.Lost() → repo.Origin != nil
 func TestRepoList_RPStopped_AStoppedConnectionNamesNoSource(t *testing.T) {
 	t.Parallel()
 	const url = "https://github.com/acme/app"

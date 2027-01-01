@@ -128,6 +128,9 @@ type fakeHQ struct {
 	// archived names the repositories whose GitHub repository is archived:
 	// their app remote reads invalidSince and githubState archived.
 	archived map[string]bool
+	// connections is what HQ says of a repository's connection, where a test
+	// gives one.
+	connections map[string]*hq.Connection
 	// handed are the changes a person handed the lab's Mate from a Mate that
 	// is gone, by repo#number.
 	handed map[string]bool
@@ -791,6 +794,9 @@ func (f *fakeHQ) appRepos() []map[string]any {
 				}
 			}
 			repo["remote"] = remote
+			if c := f.connections[name]; c != nil {
+				repo["connection"] = c
+			}
 		}
 		repos = append(repos, repo)
 	}
@@ -804,6 +810,14 @@ func (f *fakeHQ) diverge(repo, since string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.diverged[repo] = since
+}
+
+// refuseMirror has HQ say that GitHub refuses its push to repo, whose origin it
+// still holds.
+func (f *fakeHQ) refuseMirror(repo string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.connections = map[string]*hq.Connection{repo: connectionSays("refused", "Push refused", "GitHub refused the push.", hq.TurnStructureWriters)}
 }
 
 // keepOn connects origin to appdev, as a person connecting it in HQ does.

@@ -134,7 +134,7 @@ func (r AppRepo) GitHub(origin *RepoOrigin) GitHubAnswer {
 		return GitHubAnswer{Stands: GitHubOff, Why: "its GitHub remote was disconnected; a person reconnects it in Mate"}
 	case r.Remote.Via != RemoteViaApp:
 		return GitHubAnswer{Stands: GitHubOff, Why: "it now goes through a person's token, which HQ only follows; a person connects it through the organization's GitHub app in Mate to have it mirrored"}
-	case origin.Stopped() || r.Remote.InvalidSince != "":
+	case origin.Lost() || r.Remote.InvalidSince != "":
 		return GitHubAnswer{Stands: GitHubStopped, Why: cmp.Or(line, r.Remote.unusable(), gitHubStopUnnamed)}
 	case r.Connection != nil && !settled:
 		return GitHubAnswer{Why: line}
@@ -149,7 +149,7 @@ func GitHubIn(repos []AppRepo, name string, origin *RepoOrigin) GitHubAnswer {
 	if i := slices.IndexFunc(repos, func(r AppRepo) bool { return r.Name == name }); i >= 0 {
 		return repos[i].GitHub(origin)
 	}
-	if origin.Stopped() {
+	if origin.Lost() {
 		return GitHubAnswer{Stands: GitHubStopped, Why: gitHubStopUnnamed}
 	}
 	return GitHubAnswer{}

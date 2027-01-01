@@ -216,14 +216,16 @@ type RepoOrigin struct {
 	Main string `json:"main,omitempty"`
 }
 
-// OriginMainStopped is Main while HQ cannot reach the repository on GitHub:
+// OriginMainStopped is Main while HQ's hold on the repository on GitHub is lost:
 // it is archived or gone, or its GitHub app was removed, suspended, replaced
 // or never finished being set up.
 const OriginMainStopped = "stopped"
 
-// Stopped is whether HQ cannot reach the origin on GitHub until a person
-// restores the connection.
-func (o *RepoOrigin) Stopped() bool {
+// Lost is whether HQ lost its hold on the origin on GitHub: URL is then the last
+// address, which another repository may hold by now. How the repository stands
+// with GitHub, and whether merging waits for it, only AppRepo.GitHub answers: a
+// connection also stops while HQ still holds its address.
+func (o *RepoOrigin) Lost() bool {
 	return o != nil && o.Mode == OriginOnGitHub && o.Main == OriginMainStopped
 }
 

@@ -177,7 +177,7 @@ func TestMirror_ORMirror_OnlyCopiedMainEndsTheAsk(t *testing.T) {
 
 // OR-STOPLINE: Why a repository on GitHub cannot be reached is HQ's own sentence wherever HQ gives one, and zcp's words only without it; breaks: an agent sends the person to unarchive a repository while HQ says the app was removed.
 // witness: internal/hq/repos.go | Word: word, Why: cmp.Or(line, r.Remote.unusable(), gitHubStopUnnamed) → Word: word, Why: cmp.Or(r.Remote.unusable(), line, gitHubStopUnnamed)
-// witness: internal/hq/repos.go | case origin.Stopped() || r.Remote.InvalidSince != "": → case r.Remote.InvalidSince != "":
+// witness: internal/hq/repos.go | case origin.Lost() || r.Remote.InvalidSince != "": → case r.Remote.InvalidSince != "":
 // witness: internal/tools/mirror.go | case github.Stands == hq.GitHubStopped: → case github.Stands == hq.GitHubOff:
 // witness: internal/tools/mirror.go | case github.Stands == hq.GitHubUnknown: → case github.Stands == hq.GitHubOff:
 func TestOriginStopWhy_ORStopLine_PrefersHQsSentence(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 )
 
-// witness: internal/tools/origin.go | r.Name != req.Repo && r.Origin.Stopped() → r.Name == req.Repo && r.Origin.Stopped()
+// witness: internal/tools/origin.go | r.Name != req.Repo && r.Origin.Lost() → r.Name == req.Repo && r.Origin.Lost()
 func TestOriginRequest_ORElsewhere_AnotherRepositorysStoppedConnectionIsNamed(t *testing.T) {
 	t.Parallel()
 	const url = "https://github.com/acme/shop"

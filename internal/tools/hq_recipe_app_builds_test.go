@@ -12,7 +12,7 @@ import (
 )
 
 // RP-STOPPEDORIGIN — A service built from one of the application's repositories stays in Small Production while that repository's connection to GitHub is stopped, and is built from the one holding the address now where another took it; breaks: a mail worker disappears from production's recipe because GitHub suspended an app.
-// witness: internal/tools/hq_recipe_app_builds.go | repo.Origin != nil && !repo.Origin.Stopped() → repo.Origin != nil
+// witness: internal/tools/hq_recipe_app_builds.go | repo.Origin != nil && !repo.Origin.Lost() → repo.Origin != nil
 // witness: internal/tools/hq_recipe_app_builds.go | last = i → _ = i
 func TestRecipeUtilityAppBuilds_RPStoppedOrigin_TheServiceStays(t *testing.T) {
 	t.Parallel()

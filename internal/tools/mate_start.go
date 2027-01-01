@@ -94,7 +94,7 @@ func handleMateStart(ctx context.Context, engine *workflow.Engine, input Workflo
 				said, empty = birth.codeBesideParts(ctx, state.Bootstrap.Plan, input.Code)
 			}
 			if stand && !empty {
-				refreshBirthOrigin(state, steps.rt)
+				refreshBirthOrigin(ctx, state, steps.rt)
 				resp := engine.CompletedBootstrap()
 				resp.Message = strings.TrimSpace(said+"\n\n"+resp.Message) + "\n\n" + workflow.BuildTransitionMessage(state)
 				return bootstrapResult(ctx, resp, engine, steps.client, steps.projectID, steps.rt)

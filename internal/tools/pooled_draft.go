@@ -403,7 +403,8 @@ func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, 
 	files, zeropsYAML, base, err := b.draftSetups(ctx, scratch, full, mainHead, draft.branch, parts, schemas)
 	if err != nil {
 		if fixed, github := fixedOnDraft(repos, repository, err); fixed {
-			return repairOnDraft(err, repository, b.repositoryURL(appID, repository), opened, github)
+			stopped := gitHubStopped(func(app string) ([]hq.AppRepo, error) { return repos.AppRepos(ctx, app) }, appID, repository, github)
+			return repairOnDraft(err, repository, b.repositoryURL(appID, repository), opened, github != nil, stopped)
 		}
 		return b.undoOpen(ctx, repos, scratch, mainHead, opened, err)
 	}
@@ -608,7 +609,7 @@ func fixedOnDraft(repos partRepositories, repository string, err error) (bool, *
 	return readErr == nil, githubOrigin(repo)
 }
 
-func repairOnDraft(err error, repository, repoURL string, opened hq.OpenedChange, github *hq.RepoOrigin) error {
+func repairOnDraft(err error, repository, repoURL string, opened hq.OpenedChange, onGitHub, stopped bool) error {
 	var said *platform.PlatformError
 	if !errors.As(err, &said) {
 		return err
@@ -627,10 +628,10 @@ func repairOnDraft(err error, repository, repoURL string, opened hq.OpenedChange
 	where := "The code of %s is kept in Mate, so the fix is yours, on change #%d, which the person accepts"
 	tell := "Tell the person in one sentence what the change fixes and that it waits for them to accept it."
 	switch {
-	case github.Stopped():
+	case stopped:
 		where = "Fix %s on change #%d"
 		tell = "Tell the person what the Draft fixes. " + workflow.GitHubStoppedWords
-	case github != nil:
+	case onGitHub:
 		where = "The code of %s is kept on GitHub, and the fix is still yours, on change #%d, which the person accepts and which reaches GitHub as its pull request once accepted"
 	}
 	kept.Suggestion = fmt.Sprintf("Nothing was written or imported. "+where+" — never ask them to fix it on GitHub by hand or to push it anywhere: "+

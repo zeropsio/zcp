@@ -475,7 +475,7 @@ func renderDevelopBriefing(ctx context.Context, engine *workflow.Engine, client 
 			fmt.Sprintf("Compute envelope: %v", err),
 			""), WithRecoveryStatus())
 	}
-	attachBriefingOrigins(envelope.Services, engine.StateDir(), rt, read)
+	attachBriefingOrigins(ctx, envelope.Services, engine.StateDir(), rt, read)
 	attachPartsSignal(ctx, envelope.Services, sshDeployer, rt, engine)
 	corpus, err := workflow.LoadAtomCorpus()
 	if err != nil {
