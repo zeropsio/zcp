@@ -503,7 +503,7 @@ func TestPreviewTake_NPRepairedPair_ADraftRepairingMainsPairStandsInFromItsHead(
 // witness: internal/tools/review_build_take.go | case setup == nil: → case setup == nil || onMain != nil:
 // witness: internal/tools/review_build_take.go | case setup == nil && onMain != nil: → case false:
 // witness: internal/tools/review_build_take.go | if err == nil && body == "" { → if err == nil && body == "" && false {
-// witness: internal/tools/review_build_take.go | changes := !reflect.DeepEqual(setup, onMain) || → changes := setup != nil ||
+// witness: internal/tools/review_build_take.go | changes := setupChanged( → changes := setup != nil || setupChanged(
 func TestPreviewTake_NPUnbornStage_ThePartIsBuiltFromTheSetupItsCopyRuns(t *testing.T) {
 	requireGitForLab(t)
 	t.Parallel()

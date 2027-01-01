@@ -425,7 +425,7 @@ func previewStandInAt(ctx context.Context, values *previewValues, at hq.BuildRep
 		return previewStandIn{}, err
 	}
 	setup, onMain := setupIn(ran, part.Setup), setupIn(main, part.Setup)
-	changes := !reflect.DeepEqual(setup, onMain) || !reflect.DeepEqual(setupIn(ran, poolSetup), setupIn(main, poolSetup))
+	changes := setupChanged(ran, main, part.Setup, poolSetup)
 	switch {
 	case setup == nil && onMain != nil:
 		return previewStandIn{out: "the change takes it out"}, nil
@@ -441,6 +441,12 @@ func previewStandInAt(ctx context.Context, values *previewValues, at hq.BuildRep
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: setup.Run.Base}, Ports: ops.SetupPorts(*setup, setup.Run.Base)},
 		changes: changes,
 	}, nil
+}
+
+// setupChanged is whether ran writes a setup of a part's pair, its stage's or
+// its pool's, otherwise than main.
+func setupChanged(ran, main *ops.ZeropsYmlDoc, setup, poolSetup string) bool {
+	return !reflect.DeepEqual(setupIn(ran, setup), setupIn(main, setup)) || !reflect.DeepEqual(setupIn(ran, poolSetup), setupIn(main, poolSetup))
 }
 
 // setupIn is the setup name of doc, nil for none.

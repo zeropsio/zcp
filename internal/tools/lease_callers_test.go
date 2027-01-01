@@ -108,7 +108,8 @@ func (s *callersSSH) ExecSSHStdin(ctx context.Context, host, command string, _ [
 	return s.ExecSSH(ctx, host, command)
 }
 
-func newCallersRig(t *testing.T) *callersRig {
+// newCallersRig is the rig with every part's stage running but those of unborn.
+func newCallersRig(t *testing.T, unborn ...string) *callersRig {
 	t.Helper()
 	stateDir := t.TempDir()
 	r := &callersRig{orchs: map[string]*poolOrchestrator{}, refused: map[string]bool{}, held: map[string]chan struct{}{},
@@ -148,10 +149,12 @@ func newCallersRig(t *testing.T) *callersRig {
 		urls["http://orch."+pool+".zerops"] = hs.URL
 		services = append(services,
 			platform.ServiceStack{ID: "svc-" + pool, Name: pool, Status: platform.ReadServiceStatus("ACTIVE"),
-				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}},
-			platform.ServiceStack{ID: "svc-" + stage, Name: stage, Status: platform.ReadServiceStatus("ACTIVE"),
+				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "swarm@1", ServiceStackTypeCategoryName: "USER"}})
+		if !slices.Contains(unborn, part) {
+			services = append(services, platform.ServiceStack{ID: "svc-" + stage, Name: stage, Status: platform.ReadServiceStatus("ACTIVE"),
 				Ports:                []platform.Port{{Port: 3000, Protocol: "tcp", HTTPSupport: true}},
 				ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22", ServiceStackTypeCategoryName: "USER"}})
+		}
 		mock = mock.WithServiceEnv("svc-"+pool, []platform.ServiceEnvVar{{Key: "API_TOKEN", Content: o.token, Sensitive: true}})
 		c := devservertest.NewSupervised(`{"version":1,"servers":[{"name":"` + part + `","port":3000,"command":"run ` + part + `"}]}`)
 		c.YAML = map[string]string{"api": callersAPIYaml, "appdev": callersWebYaml, "docs": callersDocsYaml}[p.repo]
@@ -269,6 +272,36 @@ func TestLeaseCallers_DCChanged_AHandoverLeasesEachChangedPartForTheAgent(t *tes
 	}
 	if want := map[string]bool{"apipool-1": false, "webpool-7": true, "workerpool-2": false}; !maps.Equal(r.leases(t), want) {
 		t.Errorf("leases after a push = %v, want the worker's copy kept", r.leases(t))
+	}
+}
+
+// witness: internal/tools/lease_callers.go | Stated: stated, Added: added} → Stated: stated, Added: added[:0]}
+// witness: internal/tools/lease_callers.go | || !setupChanged(ran, main, part.Setup, values.poolSetups[part.Part]) { → || main == nil {
+// witness: internal/tools/lease_callers.go | if _, err := ops.FindService(services, part.Part); err == nil || → if _, err := ops.FindService(services, part.Part); false && err == nil ||
+func TestLeaseCallers_DCAdded_AHandoverRunsThePartItsDraftAdds(t *testing.T) {
+	t.Parallel()
+	added := callersAPIYaml + "  - setup: workerstage\n    run:\n      base: nodejs@22\n"
+	for name, tc := range map[string]struct {
+		unborn     []string
+		main, runs string
+		joins      bool
+	}{
+		"added by the Draft":      {[]string{"worker"}, callersAPIYaml, added, true},
+		"another Draft's":         {[]string{"worker"}, callersAPIYaml, callersAPIYaml, false},
+		"on main, not yet born":   {[]string{"worker"}, added, added, false},
+		"changed, its stage runs": {nil, callersAPIYaml, added, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newCallersRig(t, tc.unborn...)
+			r.mains["api"] = tc.main
+			r.ssh.containers["apipool-1"].YAML = tc.runs
+			lines := r.c.pass(t.Context(), callersApp, callersBranch, &handoverAsk{Handover: true, Parts: []hq.PartRef{}})
+			caller, joined := r.leases(t)["workerpool-2"]
+			if joined != tc.joins || caller {
+				t.Errorf("leases = %v, lines %q; want the worker among the agent's copies: %t", r.leases(t), lines, tc.joins)
+			}
+		})
 	}
 }
 

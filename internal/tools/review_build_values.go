@@ -109,12 +109,8 @@ func (p *previewValues) zeropsDoc(ctx context.Context, r hq.BuildRepo) (*ops.Zer
 	return doc, body, nil
 }
 
-// serviceVault is hostname's own variables; none for a service the project
-// does not hold.
-func (p *previewValues) serviceVault(ctx context.Context, hostname string) ([]platform.ServiceEnvVar, error) {
-	if rows, ok := p.vault[hostname]; ok || hostname == "" {
-		return rows, nil
-	}
+// projectServices is the project's services, read once with its subdomain host.
+func (p *previewValues) projectServices(ctx context.Context) ([]platform.ServiceStack, error) {
 	if p.services == nil {
 		services, err := ops.ListProjectServicesDirect(ctx, p.d.client, p.d.rt.ProjectID)
 		if err != nil {
@@ -125,9 +121,22 @@ func (p *previewValues) serviceVault(ctx context.Context, hostname string) ([]pl
 			p.subdomainHost = project.SubdomainHost
 		}
 	}
+	return p.services, nil
+}
+
+// serviceVault is hostname's own variables; none for a service the project
+// does not hold.
+func (p *previewValues) serviceVault(ctx context.Context, hostname string) ([]platform.ServiceEnvVar, error) {
+	if rows, ok := p.vault[hostname]; ok || hostname == "" {
+		return rows, nil
+	}
+	services, err := p.projectServices(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var rows []platform.ServiceEnvVar
-	if i := slices.IndexFunc(p.services, func(svc platform.ServiceStack) bool { return svc.Name == hostname }); i >= 0 {
-		read, err := ops.FetchServiceUserEnvs(ctx, p.d.client, p.services[i].ID)
+	if i := slices.IndexFunc(services, func(svc platform.ServiceStack) bool { return svc.Name == hostname }); i >= 0 {
+		read, err := ops.FetchServiceUserEnvs(ctx, p.d.client, services[i].ID)
 		if err != nil {
 			return nil, fmt.Errorf("read the variables of %s: %w", hostname, err)
 		}

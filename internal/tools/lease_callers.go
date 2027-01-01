@@ -321,7 +321,8 @@ func endDraftPass(key string) (*handoverAsk, bool) {
 // zcp's change ledger names for the branch. The changed parts are those
 // HQ's build reads (ops.Affecting.Changed): at a handover the parts it
 // states, every part of a touched repository where it states none; before
-// one the parts the agent leases. Each part's values are its
+// one the parts the agent leases. A handover that states parts also changes
+// each part it adds (addedParts). Each part's values are its
 // repository's zerops.yaml where its copy runs: the agent's checkout in a
 // repository a lease holds the branch in, else its main in HQ. unread names
 // each part outside the changed set whose values could not be read.
@@ -359,25 +360,76 @@ func (c *draftCallers) affected(ctx context.Context, app, branch string, values 
 	}
 	bodies := map[string]body{}
 	var read *hq.MateRead
-	return values.affectedBy(ctx, all, ops.Affecting{Touched: touched, Stated: stated}, func(ctx context.Context, part hq.PreviewPart) (ops.PartValues, error) {
-		got, ok := bodies[part.Repo]
+	mainOf := func(ctx context.Context, repo string) (string, error) {
+		if read == nil {
+			r := c.read()
+			read = &r
+		}
+		return c.mainYaml(ctx, values, *read, repo)
+	}
+	bodyOf := func(ctx context.Context, repo string) (string, error) {
+		got, ok := bodies[repo]
 		if !ok {
-			if alias, leased := checkouts[part.Repo]; leased {
+			if alias, leased := checkouts[repo]; leased {
 				_, got.text, got.err = ops.ReadRepoConfigFile(ctx, c.lease.SSH, alias, ops.LeaseWorkDir)
 			} else {
-				if read == nil {
-					r := c.read()
-					read = &r
-				}
-				got.text, got.err = c.mainYaml(ctx, values, *read, part.Repo)
+				got.text, got.err = mainOf(ctx, repo)
 			}
-			bodies[part.Repo] = got
+			bodies[repo] = got
 		}
-		if got.err != nil {
-			return ops.PartValues{}, got.err
+		return got.text, got.err
+	}
+	var added []hq.PartRef
+	if handover != nil && stated != nil {
+		if added, err = addedParts(ctx, values, all, touched, bodyOf, mainOf); err != nil {
+			return nil, nil, err
 		}
-		return values.ofBody(ctx, part, got.text)
+	}
+	return values.affectedBy(ctx, all, ops.Affecting{Touched: touched, Stated: stated, Added: added}, func(ctx context.Context, part hq.PreviewPart) (ops.PartValues, error) {
+		text, err := bodyOf(ctx, part.Repo)
+		if err != nil {
+			return ops.PartValues{}, err
+		}
+		return values.ofBody(ctx, part, text)
 	})
+}
+
+// addedParts are the parts of all the change adds, as its Preview build finds
+// them (previewStandIn): in a repository it touches, one whose stage the
+// project does not run and a setup of whose pair its copy (bodyOf) writes
+// otherwise than main (mainOf). A file that does not parse holds no setup.
+func addedParts(ctx context.Context, values *previewValues, all []hq.PreviewPart, touched []string, bodyOf, mainOf func(context.Context, string) (string, error)) ([]hq.PartRef, error) {
+	services, err := values.projectServices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	doc := func(read func(context.Context, string) (string, error), repo string) (*ops.ZeropsYmlDoc, error) {
+		text, err := read(ctx, repo)
+		if err != nil {
+			return nil, err
+		}
+		doc, _ := ops.ParseZeropsYmlContent([]byte(text), "")
+		return doc, nil
+	}
+	var added []hq.PartRef
+	for _, part := range all {
+		if _, err := ops.FindService(services, part.Part); err == nil || !slices.Contains(touched, part.Repo) {
+			continue
+		}
+		ran, err := doc(bodyOf, part.Repo)
+		if err != nil {
+			return nil, err
+		}
+		main, err := doc(mainOf, part.Repo)
+		if err != nil {
+			return nil, err
+		}
+		if setupIn(ran, part.Setup) == nil || !setupChanged(ran, main, part.Setup, values.poolSetups[part.Part]) {
+			continue
+		}
+		added = append(added, hq.PartRef{Repo: part.Repo, Part: part.Part})
+	}
+	return added, nil
 }
 
 // mainYaml is the zerops.yaml of repo's main as HQ holds it; an error where
