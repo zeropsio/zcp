@@ -440,20 +440,24 @@ func TestBuildSSHCommand_SRDeploy_TheAppKeepsItsEnv(t *testing.T) {
 }
 
 // witness: internal/ops/hq_main_sync.go | [ -z "$own$lost" ] && git checkout → git checkout
+// witness: internal/ops/git/own_secrets.go | git ls-files -o -z -- " + names → git ls-files -o -- " + names
 func TestMainSync_SRInTheWay_AnUntrackedEnvIsNotOverwritten(t *testing.T) {
 	t.Parallel()
-	for _, ignored := range []bool{false, true} {
+	for _, tt := range []struct {
+		file    string
+		ignored bool
+	}{{".env", false}, {".env", true}, {`"a\b"/.env`, false}, {`"a\b"/.env`, true}} {
 		pair := baseLabOn(t, func(t *testing.T, dir string) {
 			t.Helper()
 			hqSeed(t, dir)
-			writeLabFile(t, filepath.Join(dir, ".env"), "HQ=1\n")
+			putOwn(t, dir, tt.file, "HQ=1\n")
 			commitAll(t, dir, "landed with its .env")
 		}, func(t *testing.T, dir string) {
 			t.Helper()
 			zcpSeedMain(t, dir)
 			runGit(t, dir, "checkout", "-q", "main")
-			writeLabFile(t, filepath.Join(dir, ".env"), "OWN=1\n")
-			if ignored {
+			putOwn(t, dir, tt.file, "OWN=1\n")
+			if tt.ignored {
 				writeLabFile(t, filepath.Join(dir, ".gitignore"), ".env\n")
 			}
 		})
@@ -463,9 +467,12 @@ func TestMainSync_SRInTheWay_AnUntrackedEnvIsNotOverwritten(t *testing.T) {
 			t.Fatalf("%v: %s", err, out)
 		}
 		if state, _ := MainSync(string(out)); state != MainSeedInTheWay {
-			t.Errorf("ignored %v: MainSync = %q, want %q: %s", ignored, state, MainSeedInTheWay, out)
+			t.Errorf("%s, ignored %v: MainSync = %q, want %q: %s", tt.file, tt.ignored, state, MainSeedInTheWay, out)
 		}
-		assertLabFiles(t, pair, map[string]string{".env": "OWN=1\n"})
+		if named := git.ParseOwnSecrets(string(out)); !slices.Equal(named, []string{tt.file}) {
+			t.Errorf("%s, ignored %v: names %q", tt.file, tt.ignored, named)
+		}
+		assertLabFiles(t, pair, map[string]string{tt.file: "OWN=1\n"})
 	}
 }
 

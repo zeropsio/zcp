@@ -697,7 +697,8 @@ func TestBaseBranchRefusalRemedy_TheNextAttemptWires(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/hq_base_branch.go | core.quotePath=false ls-tree → core.quotePath=true ls-tree
+// witness: internal/ops/hq_base_branch.go | git ls-tree -r -z --name-only → git ls-tree -r --name-only
+// witness: internal/ops/hq_base_branch.go | else printf '%s\n' → else echo
 // witness: internal/ops/hq_base_branch.go | while [ -d "$p" ] && [ ! -L "$p" ] → while false
 func TestBuildBaseBranchCommand_GOBaseOwn_ALocalFileInTheWayStays(t *testing.T) {
 	t.Parallel()
@@ -706,6 +707,8 @@ func TestBuildBaseBranchCommand_GOBaseOwn_ALocalFileInTheWayStays(t *testing.T) 
 		"a file below such a folder":     {"data/seed/rows.txt", "data/seed", "data/seed"},
 		"a folder where main has a file": {"data", "data/rows.txt", "data"},
 		"a name outside ASCII":           {"účet.txt", "účet.txt", "účet.txt"},
+		"a name with a quote":            {`data/"seed".txt`, `data/"seed".txt`, `data/"seed".txt`},
+		"a name with a backslash":        {`data\notes.txt`, `data\notes.txt`, `data\notes.txt`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

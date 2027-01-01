@@ -22,7 +22,9 @@ func OwnSecretsRead(kept string, commits ...string) string {
 	if kept != "" {
 		stands = "[ \"$(git rev-parse -q --verify \"" + kept + ":$p\")\" != \"$o\" ] || continue; "
 	}
-	return "l=$(git -c core.quotePath=false ls-files -o -- " + names + ") || exit 1; " +
+	// -z, or git writes a name holding a quote or a backslash as no file has it;
+	// no path holds //, so it tells a failed list.
+	return "l=$({ git ls-files -o -z -- " + names + " || printf '//\\000'; } | tr '\\000' '\\n'); case $l in (*//*) exit 1;; esac; " +
 		"for t in " + strings.Join(commits, " ") + "; do git rev-parse -q --verify \"$t^{tree}\" >/dev/null || exit 1; gone=; " +
 		"printf '%s\\n' \"$l\" | while IFS= read -r f; do [ -n \"$f\" ] || continue; " +
 		// One read answers for a whole folder the commit lacks.

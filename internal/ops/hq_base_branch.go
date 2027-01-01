@@ -139,10 +139,10 @@ func baseBranchCommand(workingDir string, joinRoot bool) string {
 			`if [ -n "$nomain" ] || git merge-base FETCH_HEAD HEAD >/dev/null 2>&1; then ` + name +
 			`elif [ "$(git rev-parse "HEAD^{tree}")" = "$(git hash-object -t tree /dev/null)" ] && ! git rev-parse -q --verify "HEAD^" >/dev/null; then ` +
 			`if ! git diff --cached --quiet; then ` + refuse("ZCP_STAGED_CHANGES") + `; fi; ` +
-			`collide=$(git -c core.quotePath=false ls-tree -r --name-only FETCH_HEAD | while IFS= read -r f; do p=${f%%/*}; while [ -d "$p" ] && [ ! -L "$p" ] && [ "$p" != "$f" ]; do r=${f#"$p"/}; p=$p/${r%%/*}; done; if [ -e "$p" ] || [ -L "$p" ]; then printf '%s\n' "$p"; fi; done | sort -u | tr '\n' ' '); ` +
+			`collide=$(git ls-tree -r -z --name-only FETCH_HEAD | tr '\000' '\n' | while IFS= read -r f; do p=${f%%/*}; while [ -d "$p" ] && [ ! -L "$p" ] && [ "$p" != "$f" ]; do r=${f#"$p"/}; p=$p/${r%%/*}; done; if [ -e "$p" ] || [ -L "$p" ]; then printf '%s\n' "$p"; fi; done | sort -u | tr '\n' ' '); ` +
 			`if [ -z "$collide" ]; then ` +
-			`git checkout -q --detach FETCH_HEAD && git update-ref "$ref" "$(git rev-parse FETCH_HEAD)" "$old" && git symbolic-ref HEAD "$ref"; ` +
-			`else echo "` + baseBranchRefusalMarker + `ZCP_UNTRACKED_COLLISION $collide"; exit 5; fi; ` +
+			`git checkout -q --no-overwrite-ignore --detach FETCH_HEAD && git update-ref "$ref" "$(git rev-parse FETCH_HEAD)" "$old" && git symbolic-ref HEAD "$ref"; ` +
+			`else printf '%s\n' "` + baseBranchRefusalMarker + `ZCP_UNTRACKED_COLLISION $collide"; exit 5; fi; ` +
 			`elif [ -n "$isroot" ]; then ` + onRoot +
 			`else ` + notSeed + `; fi; }`,
 	}, " && ")
