@@ -104,6 +104,11 @@ func (args BrokeredGitArgs) ownFilesGuard() string {
 		}
 	case gitPull:
 		how = `how=$(git config "branch.$(git symbolic-ref -q --short HEAD).rebase" || git config pull.rebase); `
+		// A one-letter option may stand among others, before one with a value.
+		short := func(a, letter string) bool {
+			return !strings.HasPrefix(a, "--") && strings.HasPrefix(a, "-") && strings.Contains(a[:1+strings.IndexAny(a[1:]+"s", "sXoSj")], letter)
+		}
+		appends := false
 		for _, a := range args.Rest {
 			value, valued := strings.CutPrefix(a, "--rebase=")
 			switch {
@@ -113,14 +118,23 @@ func (args BrokeredGitArgs) ownFilesGuard() string {
 				how = "how=; "
 			case valued:
 				how = "how=" + ShellQuote(value) + "; "
-			case strings.HasPrefix(a, "--reb"), !strings.HasPrefix(a, "--") && strings.HasPrefix(a, "-") && strings.Contains(a[:1+strings.IndexAny(a[1:]+"s", "sXoSj")], "r"):
+			case strings.HasPrefix(a, "--reb"), short(a, "r"):
 				how = "how=true; "
 			}
+			appends = appends || strings.HasPrefix(a, "--ap") || short(a, "a")
 		}
 		for _, a := range gitPositionals(args.Rest, "sXo", "--strategy", "--strategy-option", "--server-option", "--cleanup", "--upload-pack", "--depth", "--deepen", "--shallow-since", "--shallow-exclude", "--refmap", "--negotiation-tip") {
 			refs += " " + ShellQuote(a)
 		}
-		how += "git fetch -q --no-tags --no-prune --no-recurse-submodules --" + refs + ` || exit $?; file=$(git rev-parse --git-path FETCH_HEAD) && refs=$(awk -F '\t' '$2 == "" {print $1}' "$file") || exit 1; `
+		how += `file=$(git rev-parse --git-path FETCH_HEAD) || exit 1; `
+		add, restore := "", ""
+		if appends {
+			// Such a pull merges what was fetched before it too, so both are
+			// checked and the earlier heads stay for the pull.
+			how += `before=$(cat "$file" 2>/dev/null); `
+			add, restore = " --append", `{ [ -z "$before" ] || printf '%s\n' "$before"; } > "$file" || exit 1; `
+		}
+		how += "git fetch -q" + add + " --no-tags --no-prune --no-recurse-submodules --" + refs + ` || exit $?; refs=$(awk -F '\t' '$2 == "" {print $1}' "$file") || exit 1; ` + restore
 		refs = " $refs"
 	default:
 		return ""

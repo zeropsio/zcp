@@ -692,9 +692,11 @@ func TestPoolWake_LPWakeCopy_ADraftsWakeStartsItsStoppedWorker(t *testing.T) {
 
 // LP-WAKEDEV — A Draft's wake starts the stopped dev server of a standalone
 // dev service, also one on a port a pool copy reserves, and says so of one
-// zcp cannot start.
+// zcp cannot start or whose declaration
+// it cannot read.
 // witness: internal/ops/copy_wake.go | names := copyServersToWake(ds, false) → names := copyServersToWake(ds, true)
 // witness: internal/ops/copy_wake.go | return "", fmt.Errorf("%s: its dev servers could not be read: %w", host, err) → return "", nil
+// witness: internal/ops/copy_wake.go | if ds.DeclarationErr != nil { → if false {
 // witness: internal/ops/copy_wake.go | errors.As(err, &none) && !none.Installed → errors.As(err, &none) && none.Installed
 func TestDevServiceWake_LPWakeDev_ADraftsWakeStartsItsStandaloneDevServer(t *testing.T) {
 	t.Parallel()
@@ -702,25 +704,30 @@ func TestDevServiceWake_LPWakeDev_ADraftsWakeStartsItsStandaloneDevServer(t *tes
 		name         string
 		port         int
 		down, absent bool
+		file         string // its declaration, where not the one below
 		want         devsup.Desired
 	}{
-		{"its stopped server", 8080, false, false, devsup.DesiredRunning},
-		{"on a port a pool copy keeps for its preview", 3001, false, false, devsup.DesiredRunning},
-		{"no supervisor runs", 8080, true, false, devsup.DesiredStopped},
-		{"it has no supervisor: nothing of zcp's to wake", 8080, false, true, devsup.DesiredStopped},
+		{"its stopped server", 8080, false, false, "", devsup.DesiredRunning},
+		{"on a port a pool copy keeps for its preview", 3001, false, false, "", devsup.DesiredRunning},
+		{"no supervisor runs", 8080, true, false, "", devsup.DesiredStopped},
+		{"it has no supervisor: nothing of zcp's to wake", 8080, false, true, "", devsup.DesiredStopped},
+		{"its declaration is half written", 8080, false, false, `{"version":1,"serv`, devsup.DesiredStopped},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			pf, _ := newPoolSleepFixture(t, "ACTIVE")
 			pf.ssh.c.Running, pf.ssh.c.Installed = !tc.down, !tc.absent
 			pf.ssh.c.Declaration = fmt.Sprintf(`{"version":1,"previewPortBase":3000,"servers":[{"name":"web","command":"node web.js","port":%d}]}`, tc.port)
+			if tc.file != "" {
+				pf.ssh.c.Declaration = tc.file
+			}
 			pf.ssh.c.Servers = map[string]*devsup.ServerState{"web": {Source: devsup.SourceDeclared, Desired: devsup.DesiredStopped, Status: devsup.StatusStopped}}
 			var err error
 			synctest.Test(t, func(t *testing.T) {
 				_, err = WakeDevService(context.Background(), pf.deps, "appdev", "")
 			})
-			if (err != nil) != tc.down {
-				t.Errorf("the wake answered %v, want an error %t", err, tc.down)
+			if fails := tc.down || tc.file != ""; (err != nil) != fails {
+				t.Errorf("the wake answered %v, want an error %t", err, fails)
 			}
 			if got := pf.ssh.c.Servers["web"].Desired; got != tc.want {
 				t.Errorf("the dev server is desired %s, want %s", got, tc.want)

@@ -86,6 +86,9 @@ func WakeDevService(ctx context.Context, d LeaseDeps, host, root string) (note s
 	if err != nil {
 		return "", fmt.Errorf("%s: its dev servers could not be read: %w", host, err)
 	}
+	if ds.DeclarationErr != nil {
+		return "", fmt.Errorf("%s: its dev servers could not be read: %w", host, ds.DeclarationErr)
+	}
 	ds.Service = host
 	names := copyServersToWake(ds, false)
 	return startServersAwake(ctx, d, host, names)

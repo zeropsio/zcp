@@ -315,6 +315,8 @@ const gitHere = "."
 func runGitHere(ctx context.Context, args ops.BrokeredGitArgs, d gitCmdDeps) int {
 	cmd := exec.CommandContext(ctx, "git", args.Argv()...) //nolint:gosec // the caller's own git command
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = d.stdin, d.stdout, d.stderr
+	// A killed git leaves its index.lock behind; asked to end, it takes it away.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	err := cmd.Run()
 	var exit *exec.ExitError
 	switch {

@@ -399,7 +399,7 @@ func TestBrokeredGit_GBDiverged_ARebaseAndAMergeStopAtAnIgnoredFile(t *testing.T
 // A pull's check fetches for itself, and leaves tags and the names of branches
 // that are gone to the pull.
 //
-// witness: internal/ops/git_brokered.go | git fetch -q --no-tags --no-prune → git fetch -q --prune
+// witness: internal/ops/git_brokered.go | add + " --no-tags --no-prune → add + " --prune
 func TestBrokeredGit_GBFetch_APullKeepsItsOwnFetchOptions(t *testing.T) {
 	t.Parallel()
 	origin, _ := ownEnvOrigin(t)
@@ -417,6 +417,57 @@ func TestBrokeredGit_GBFetch_APullKeepsItsOwnFetchOptions(t *testing.T) {
 	}
 	if got := gitIn(t, dir, "for-each-ref", "--format=%(refname)", "refs/tags", "refs/remotes/origin/gone"); got != "refs/remotes/origin/gone" {
 		t.Errorf("after the pull the checkout holds %q, want the branch's name and no tag", got)
+	}
+}
+
+// A pull that appends merges what was fetched before it, and its check reads
+// that too.
+//
+// witness: internal/ops/git_brokered.go | add, restore = " --append", → add, restore = "",
+// witness: internal/ops/git_brokered.go | || short(a, "a") → || short(a, "A")
+// witness: internal/ops/git_brokered.go | strings.HasPrefix(a, "--ap") → strings.HasPrefix(a, "--append=")
+func TestBrokeredGit_GBAppend_APullMergesTheEarlierFetchToo(t *testing.T) {
+	t.Parallel()
+	origin, heads := ownEnvOrigin(t)
+	for name, tt := range map[string]struct {
+		call, first, own string
+		want             []string
+	}{
+		"both merged":             {"pull --append --no-rebase --no-edit origin one", "plain", "", []string{"plain", "one"}},
+		"in short":                {"pull -qa --no-rebase --no-edit origin one", "plain", "", []string{"plain", "one"}},
+		"nothing fetched before":  {"pull --append --ff-only origin one", "", "", []string{"one"}},
+		"a file the earlier took": {"pull --append --no-rebase --no-edit origin one", "plain", "plain.txt", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			gitIn(t, dir, "clone", "-q", "-b", "main", origin, ".")
+			gitIn(t, dir, "config", "user.name", "t")
+			gitIn(t, dir, "config", "user.email", "t@example.com")
+			if tt.first != "" {
+				gitIn(t, dir, "fetch", "-q", "origin", tt.first)
+			}
+			if tt.own != "" {
+				putOwn(t, dir, ".git/info/exclude", tt.own+"\n")
+				putOwn(t, dir, tt.own, "mine")
+			}
+			args, err := ParseBrokeredGitArgs(strings.Fields(tt.call))
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := exec.CommandContext(t.Context(), "sh", "-c", BuildBrokeredGitCommand(dir, args)).CombinedOutput() //nolint:gosec // the broker's command over test paths
+			if stopped := err != nil; stopped != (tt.own != "") {
+				t.Fatalf("%s = %v: %s", tt.call, err, out)
+			}
+			for _, branch := range tt.want {
+				if got := gitIn(t, dir, "merge-base", "HEAD", heads[branch]); got != heads[branch] {
+					t.Errorf("%s left %s out: %s", tt.call, branch, out)
+				}
+			}
+			if tt.own != "" {
+				assertLabFiles(t, dir, map[string]string{tt.own: "mine"})
+			}
+		})
 	}
 }
 

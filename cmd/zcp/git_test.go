@@ -22,6 +22,7 @@ import (
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/testexec"
 	"github.com/zeropsio/zcp/internal/topology"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
@@ -220,6 +221,57 @@ func TestRunGitCmd_GLOwnMachine_GitRunsInTheCurrentFolder(t *testing.T) {
 	}
 	if body, err := os.ReadFile(env); err != nil || string(body) != "LOCAL=1" {
 		t.Errorf(".env holds %q (%v), want the person's own", body, err)
+	}
+}
+
+// witness: cmd/zcp/git.go | cmd.Process.Signal(syscall.SIGTERM) → cmd.Process.Kill()
+func TestRunGitCmd_GLStopped_AStoppedGitLeavesNoLock(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	deps, stdout, stderr := gitTestDeps(t.TempDir(), &fakeGitSSH{})
+	deps.rt = runtime.Info{}
+	git := func(ctx context.Context, args ...string) int {
+		return runGitCmd(ctx, append([]string{".", "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...), deps)
+	}
+	if code := git(t.Context(), "init", "-q"); code != 0 {
+		t.Fatalf("init = %d: %s", code, stderr)
+	}
+	// The hook runs while the commit holds the index, and has it stopped.
+	lock := filepath.Join(dir, ".git", "index.lock")
+	started := filepath.Join(dir, "started")
+	hook := "#!/bin/sh\n[ -f .git/index.lock ] && : > started\nexec sleep 20 >/dev/null 2>&1\n"
+	if err := testexec.WriteFile(filepath.Join(dir, ".git", "hooks", "pre-commit"), []byte(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "file")
+	if err := os.WriteFile(file, []byte("one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := git(t.Context(), "add", "file"); code != 0 {
+		t.Fatalf("add = %d: %s", code, stderr)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	ended := make(chan int, 1)
+	go func() { ended <- git(ctx, "commit", "-qam", "one") }()
+	for {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		select {
+		case code := <-ended:
+			t.Fatalf("the commit ended with %d before its hook held the index: %s%s", code, stdout, stderr)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	stop()
+	if code := <-ended; code != gitExitStopped {
+		t.Errorf("a stopped git = %d, want %d", code, gitExitStopped)
+	}
+	if _, err := os.Stat(lock); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the stopped git left %s behind (%v)", lock, err)
 	}
 }
 
