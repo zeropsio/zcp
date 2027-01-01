@@ -1005,18 +1005,33 @@ func TestPreviewPass_MRWakeDraft_ADraftWhosePoolDidNotWakeIsSaidNotStarted(t *te
 	}
 }
 
+// checkedOutSSH answers a read of a host's checkout with the branch it is on.
+type checkedOutSSH struct {
+	*rewireToolSSH
+	branches map[string]string
+}
+
+func (s checkedOutSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, error) {
+	if strings.Contains(command, "checkout-head:") {
+		return []byte("checkout-head:" + strings.Repeat("a", 40) + "\ncheckout-branch:" + s.branches[host] + "\ncheckout-clean\nlinks-none\n"), nil
+	}
+	return s.rewireToolSSH.ExecSSH(ctx, host, command)
+}
+
 // A wake of a Draft on a standalone dev service starts that service's stopped
-// dev server, and no other branch's or application's.
+// dev server, and no other branch's or application's, nor one whose checkout
+// left the Draft since it was last read.
 // witness: internal/tools/preview_wake.go | draft.devs, draft.err = wakeDraftDevs(ctx, d, app, branch) → _ = wakeDraftDevs
 // witness: internal/tools/preview_wake.go | if dev.Branch == nil || *dev.Branch != branch { → if dev.Branch == nil {
 // witness: internal/tools/preview_wake.go | meta.HQ.AppID == app && → true &&
+// witness: internal/tools/preview_wake.go | if on != branch { → if on == "" {
 func TestPreviewPass_MRWakeDev_ADraftsWakeStartsItsStandaloneDevServer(t *testing.T) {
 	status, state := filepath.Join(t.TempDir(), "status.json"), t.TempDir()
 	t.Setenv(mate.EnvStatusFile, status)
-	pairs := map[string]*workflow.ServiceMeta{"api": runsTestPair("api", "", "apistage"), "web": runsTestPair("web", "", "webstage"), "old": runsTestPair("old", "", "oldstage")}
+	pairs := map[string]*workflow.ServiceMeta{"api": runsTestPair("api", "", "apistage"), "web": runsTestPair("web", "", "webstage"), "old": runsTestPair("old", "", "oldstage"), "left": runsTestPair("left", "", "leftstage")}
 	pairs["old"].HQ.AppID = "former"
 	draft, other := "mate/p/16", "mate/p/17"
-	copies := &mate.CopyStatus{DevServices: []mate.DevCopyStatus{{Hostname: "apidev", Branch: &draft}, {Hostname: "webdev", Branch: &other}, {Hostname: "olddev", Branch: &draft}}}
+	copies := &mate.CopyStatus{DevServices: []mate.DevCopyStatus{{Hostname: "apidev", Branch: &draft}, {Hostname: "webdev", Branch: &other}, {Hostname: "olddev", Branch: &draft}, {Hostname: "leftdev", Branch: &draft}}}
 	if err := mate.UpdateStatus(status, func(s *mate.Status) { s.Copies = copies }); err != nil {
 		t.Fatal(err)
 	}
@@ -1032,7 +1047,8 @@ func TestPreviewPass_MRWakeDev_ADraftsWakeStartsItsStandaloneDevServer(t *testin
 	}
 	change := hq.MateChange{Number: 16, State: hq.ChangeOpen, Previews: hq.PreviewsStop, Branch: draft, Repos: []hq.ChangeRepo{{Repo: "api"}}}
 	read := wakingRead(t, hq.HeardMateRead(hq.MateFacts{Changes: []hq.MateChange{change}}), 16)
-	d := devGitDeps{client: platform.NewMock(), stateDir: state, ssh: ssh, rt: runtime.Info{ProjectID: "project"}}
+	live := checkedOutSSH{ssh, map[string]string{"apidev": draft, "webdev": other, "olddev": draft, "leftdev": other}}
+	d := devGitDeps{client: platform.NewMock(), stateDir: state, ssh: live, rt: runtime.Info{ProjectID: "project"}}
 	done, acted := wakePreviews(t.Context(), d, read, read.Wakes(), "app", nil, func() {})
 	if len(done) != 1 || !done[0].worked || !acted || done[0].line != "the wake of change #16: woke the dev services of its Draft: apidev" {
 		t.Errorf("the pass did %+v (acted %t), want apidev's dev server started", done, acted)
@@ -1041,7 +1057,7 @@ func TestPreviewPass_MRWakeDev_ADraftsWakeStartsItsStandaloneDevServer(t *testin
 	for host, c := range ssh.containers {
 		got[host] = c.Servers["web"].Desired
 	}
-	if want := map[string]devsup.Desired{"apidev": devsup.DesiredRunning, "webdev": devsup.DesiredStopped, "olddev": devsup.DesiredStopped}; !maps.Equal(got, want) {
+	if want := map[string]devsup.Desired{"apidev": devsup.DesiredRunning, "webdev": devsup.DesiredStopped, "olddev": devsup.DesiredStopped, "leftdev": devsup.DesiredStopped}; !maps.Equal(got, want) {
 		t.Errorf("the dev servers are desired %v, want %v", got, want)
 	}
 }

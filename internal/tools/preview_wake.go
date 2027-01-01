@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -219,7 +220,7 @@ type devWake struct {
 }
 
 // wakeDraftDevs starts the stopped dev servers of each standalone dev service
-// of app whose checkout holds branch (draftDevs). One zcp cannot reach is in
+// of app whose checkout holds branch (draftDevs), read again here. One zcp cannot reach is in
 // the answer: the wake is not started then, and a later pass works it again.
 func wakeDraftDevs(ctx context.Context, d devGitDeps, app, branch string) ([]devWake, error) {
 	metas, err := workflow.ListServiceMetas(d.stateDir)
@@ -236,7 +237,16 @@ func wakeDraftDevs(ctx context.Context, d devGitDeps, app, branch string) ([]dev
 			woken = append(woken, devWake{host: host, err: fmt.Errorf("%s: this zcp reaches no dev service", host)})
 			continue
 		}
-		note, err := ops.WakeDevService(ctx, d.leaseDeps(), host, supervisorRoot(d.stateDir, host))
+		root := supervisorRoot(d.stateDir, host)
+		_, on, err := ops.ReadCopyCheckout(ctx, d.ssh, host, cmp.Or(root, ops.DevRepoRoot), time.Now())
+		if err != nil {
+			woken = append(woken, devWake{host: host, err: fmt.Errorf("%s: %w", host, err)})
+			continue
+		}
+		if on != branch {
+			continue // it left the Draft since the status file's read
+		}
+		note, err := ops.WakeDevService(ctx, d.leaseDeps(), host, root)
 		if note != "" {
 			fmt.Fprintf(os.Stderr, "[zcp] %s\n", note)
 		}
