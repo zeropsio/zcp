@@ -392,6 +392,32 @@ func pushDestination(branch string) string {
 	return to
 }
 
+// pushedRefLine is a ref as git says it was pushed: " * [new tag]  v1 -> v1".
+var pushedRefLine = regexp.MustCompile(`(?m)^ [ +*=-] .*?(\S+) -> (\S+)(?: \(.*\))?$`)
+
+// pushLanded is branch as git's output says it was pushed: a refspec without a
+// destination of its own can be renamed by remote.origin.push.
+func pushLanded(branch, output string) string {
+	source := pushSource(branch)
+	if strings.Contains(branch, ":") || source == symbolicHeadRef {
+		return branch
+	}
+	lines := pushedRefLine.FindAllStringSubmatch(output, -1)
+	if len(lines) != 1 {
+		return branch
+	}
+	kind, name := "", source
+	for _, prefix := range []string{"refs/heads/", "refs/tags/"} {
+		if short, cut := strings.CutPrefix(source, prefix); cut {
+			kind, name = prefix, short
+		}
+	}
+	if lines[0][1] != name || lines[0][2] == name {
+		return branch
+	}
+	return source + ":" + kind + strings.TrimPrefix(lines[0][2], kind)
+}
+
 // pushedCommitArgs asks git for the commit a push of branch sends; nil when
 // the push deletes a branch.
 func pushedCommitArgs(branch string) []string {
@@ -799,7 +825,7 @@ func handleGitPush(
 	// The build of this push is the one named after its commit; when git does
 	// not say it, the first build created from here on.
 	commit := ""
-	if len(builds.on) > 0 {
+	if len(builds.on)+len(builds.beside) > 0 {
 		commit = pushedCommit(ctx, sshDeployer, hostname, workingDir, branch)
 	}
 	pushedAt := time.Now().UTC()
@@ -876,6 +902,10 @@ func handleGitPush(
 		return convertError(pushErr, WithFailureClassification(classification), WithEnd(end))
 	}
 
+	landed := pushLanded(branch, string(output))
+	if landed != branch {
+		builds = pushBuildsOf(ctx, client, projectID, stateDir, input.TargetService, landed)
+	}
 	result := &ops.GitPushResult{
 		Status:    "PUSHED",
 		RemoteURL: effectiveRemote,
@@ -910,7 +940,7 @@ func handleGitPush(
 		steps.Targets = builds.on
 		steps.Warnings = append(steps.Warnings, builds.warnings...)
 		if len(builds.beside) > 0 {
-			steps.Warnings = append(steps.Warnings, pushedBesideTrigger(hostname, branch, builds.beside))
+			steps.Warnings = append(steps.Warnings, pushedBesideTrigger(hostname, landed, builds.beside))
 		}
 		// A build follows the push: another zcp goes on with it when this one ends.
 		ctx = deployFollowUpContext(ctx)
@@ -938,7 +968,7 @@ func handleGitPush(
 		return answerGitPush(ctx, stateDir, client, projectID, rt, result, steps.Warnings)
 	}
 	if len(builds.on) == 0 && len(builds.beside) > 0 && result.Status != statusNothingToPush {
-		result.NextActions = pushedBesideTrigger(hostname, branch, builds.beside)
+		result.NextActions = pushedBesideTrigger(hostname, landed, builds.beside)
 		return answerGitPush(ctx, stateDir, client, projectID, rt, result, steps.Warnings)
 	}
 	return finishGitPush(ctx, KeptCallDeps{Client: client, LogFetcher: logFetcher, ProjectID: projectID, StateDir: stateDir, RtInfo: rt}, steps, false, kept, onProgress)

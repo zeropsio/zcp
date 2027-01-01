@@ -229,7 +229,7 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 	// every other command this file runs, whose callers parse a clean
 	// stdout (branch name, porcelain status).
 	commit := ""
-	if args := pushedCommitArgs(branch); len(builds.on) > 0 && args != nil {
+	if args := pushedCommitArgs(branch); len(builds.on)+len(builds.beside) > 0 && args != nil {
 		if out, err := runGit(ctx, workingDir, args...); err == nil {
 			commit = wholeCommit(out)
 		}
@@ -260,6 +260,10 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 		Message:   message,
 	}
 
+	if landed := pushLanded(branch, pushOut+pushErrOut); landed != branch {
+		result.Branch = landed
+		builds = pushBuildsOf(ctx, client, projectID, stateDir, hostname, landed)
+	}
 	push := localPush{input: input, commit: commit, at: pushedAt, builds: builds, result: result}
 	if elsewhere {
 		push.elsewhereThan = recorded

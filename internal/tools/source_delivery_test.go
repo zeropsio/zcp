@@ -346,6 +346,8 @@ func TestBuildIntegration_GDTarget_IsWhatEveryLaterStepReads(t *testing.T) {
 // witness: internal/tools/deploy_git_push.go | trigger = status.BranchName → trigger = meta.TrackedRef
 // witness: internal/tools/deploy_git_push.go | commit = pushedCommit(ctx, sshDeployer, hostname, workingDir, branch) → _ = pushedCommit(ctx, sshDeployer, hostname, workingDir, branch)
 // witness: internal/tools/deploy_local_git.go | commit = wholeCommit(out) → _ = wholeCommit(out)
+// witness: internal/tools/deploy_git_push.go | landed := pushLanded(branch, string(output)) → landed := branch
+// witness: internal/tools/deploy_local_git.go | if landed := pushLanded(branch, pushOut+pushErrOut); landed != branch { → if landed := branch; landed != branch {
 // witness: internal/tools/deploy_local_git.go | case len(p.builds.on) == 0 && len(p.builds.beside) > 0 && result → case false && result
 func TestGitPush_GDBranch_AwaitsABuildOnlyOfTheBranchThatStartsOne(t *testing.T) {
 	// Not parallel: a work session is kept by the process.
@@ -355,13 +357,18 @@ func TestGitPush_GDBranch_AwaitsABuildOnlyOfTheBranchThatStartsOne(t *testing.T)
 		webhook     string // the branch Zerops says the webhook builds
 		branch      string
 		beside      string // the branch the answer sends to
+		renames     string // the checkout's remote.origin.push
 	}{
-		{"actions, its branch", topology.BuildIntegrationActions, "", "main", ""},
-		{"actions, its branch by refspec", topology.BuildIntegrationActions, "", "topic:refs/heads/main", ""},
-		{"actions, another", topology.BuildIntegrationActions, "", "topic", "main"},
-		{"webhook, its own branch", topology.BuildIntegrationWebhook, "topic", "topic", ""},
-		{"webhook, another", topology.BuildIntegrationWebhook, "release", "topic", "release"},
-		{"webhook, unread", topology.BuildIntegrationWebhook, "", "topic", ""},
+		{"actions, its branch", topology.BuildIntegrationActions, "", "main", "", ""},
+		{"actions, its branch by refspec", topology.BuildIntegrationActions, "", "topic:refs/heads/main", "", ""},
+		{"actions, another", topology.BuildIntegrationActions, "", "topic", "main", ""},
+		{"actions, another renamed to its branch", topology.BuildIntegrationActions, "", "topic", "", "+refs/heads/topic:refs/heads/main"},
+		{"actions, its branch renamed to another", topology.BuildIntegrationActions, "", "main", "main", "refs/heads/main:refs/heads/prod"},
+		{"webhook, its own branch", topology.BuildIntegrationWebhook, "topic", "topic", "", ""},
+		{"webhook, another", topology.BuildIntegrationWebhook, "release", "topic", "release", ""},
+		{"webhook, unread", topology.BuildIntegrationWebhook, "", "topic", "", ""},
+		{"webhook on tags, renamed to one", topology.BuildIntegrationWebhook, "^test/v", "refs/tags/v1", "", "refs/tags/*:refs/tags/test/*"},
+		{"webhook on tags, renamed from one", topology.BuildIntegrationWebhook, "^v", "refs/tags/v1", "^v", "refs/tags/*:refs/tags/test/*"},
 	} {
 		for _, where := range []string{"container", "local"} {
 			t.Run(where+" "+tc.name, func(t *testing.T) {
@@ -376,6 +383,14 @@ func TestGitPush_GDBranch_AwaitsABuildOnlyOfTheBranchThatStartsOne(t *testing.T)
 					return strings.TrimSpace(string(out))
 				}
 				git("branch", "topic")
+				status := platform.IntegrationStatus{BranchName: tc.webhook}
+				if strings.HasPrefix(tc.webhook, "^") {
+					status = platform.IntegrationStatus{EventType: platform.IntegrationEventTag, TagRegex: tc.webhook}
+				}
+				if tc.renames != "" {
+					git("tag", "v1")
+					git("config", "remote.origin.push", tc.renames)
+				}
 				stateDir := t.TempDir()
 				if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{Hostname: "app", Mode: topology.PlanModeSimple,
 					BootstrappedAt: "2026-06-10", CloseDeployMode: topology.CloseModeAuto, GitPushState: topology.GitPushConfigured,
@@ -387,7 +402,7 @@ func TestGitPush_GDBranch_AwaitsABuildOnlyOfTheBranchThatStartsOne(t *testing.T)
 				}
 				t.Cleanup(func() { _ = workflow.DeleteWorkSession(stateDir, os.Getpid()) })
 				client := platform.NewMock().WithServices([]platform.ServiceStack{{ID: "svc-1", Name: "app"}}).
-					WithIntegrationStatus("svc-1", platform.IntegrationStatus{BranchName: tc.webhook}).
+					WithIntegrationStatus("svc-1", status).
 					WithServiceAppVersions("svc-1", []platform.AppVersionEvent{
 						{ID: "av-other", ServiceStackID: "svc-1", Sequence: 1, Created: time.Now().Add(time.Hour).UTC().Format(time.RFC3339), Status: platform.AppVersionStatusActive.Status()},
 						{ID: "av-own", ServiceStackID: "svc-1", Sequence: 2, Created: time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339), Status: platform.AppVersionStatusActive.Status()}}).
