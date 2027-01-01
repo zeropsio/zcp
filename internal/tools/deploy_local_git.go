@@ -346,11 +346,10 @@ func originPushAddress(ctx context.Context, workingDir, recorded, fetched string
 	return address
 }
 
-// originPushesOnlyTo reports whether a push to origin from the working
-// directory goes to the recorded repository and nowhere else; true when git
-// does not answer.
-func originPushesOnlyTo(ctx context.Context, recorded string) bool {
-	destinations, err := runGit(ctx, "", "remote", "get-url", "--push", "--all", "origin")
+// originPushesOnlyTo reports whether a push to origin from run's checkout goes
+// to the recorded repository and nowhere else; true when git does not answer.
+func originPushesOnlyTo(run ops.GitRunner, recorded string) bool {
+	destinations, err := run("remote", "get-url", "--push", "--all", "origin")
 	if err != nil {
 		return true
 	}

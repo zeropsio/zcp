@@ -516,7 +516,7 @@ func confirmGitPushSetupLocal(
 
 	// Probe-time early warning (§4.4) — parity with the container path.
 	// Best-effort: a probe failure just omits the `remote` block.
-	remoteState := probeGitPushRemoteState(localGitDivergenceRunner(ctx, workingDir), localGitCall, trackedRef)
+	remoteState := probeGitPushRemoteState(localGitDivergenceRunner(ctx, workingDir), localGitCall, meta.RemoteURL, trackedRef)
 
 	// Local mode: ZCP runs on the user's own machine, which has no Mate
 	// forge of its own.
@@ -779,7 +779,7 @@ func confirmGitPushSetupContainer(
 	// remote pre-seeded with commits (or diverged/unrelated history) is
 	// visible BEFORE the first push, not only after a rejected one.
 	// Best-effort — a probe failure just omits the `remote` block.
-	remoteState := probeGitPushRemoteState(sshGitRunner(ctx, sshDeployer, pushHost, workDir), checkoutGitCall(stateDir, pushHost, workDir), trackedRef)
+	remoteState := probeGitPushRemoteState(sshGitRunner(ctx, sshDeployer, pushHost, workDir), checkoutGitCall(stateDir, pushHost, workDir), meta.RemoteURL, trackedRef)
 
 	resp := gitPushContainerConfiguredResponse(input, meta, rotation, reconstructed, reconstructDivergence,
 		identity, emailSeeded, nameSeeded, emailPreserved, namePreserved, identityWarning, remoteState)

@@ -201,6 +201,10 @@ func (p launchPart) ownTags() []string {
 			byPattern[current.TagRegex] = append(byPattern[current.TagRegex], host)
 		}
 	}
+	to := configuredRemote
+	if p.meta != nil && p.meta.RemoteURL != "" {
+		to = ops.ShellQuote(p.meta.RemoteURL)
+	}
 	own := make([]string, 0, len(byPattern))
 	for _, pattern := range slices.Sorted(maps.Keys(byPattern)) {
 		hosts := byPattern[pattern]
@@ -212,7 +216,7 @@ func (p launchPart) ownTags() []string {
 			fmt.Sprintf("Call zerops_workflow service=%q action=\"release\" without releaseVersion to verify the pushed commit. ", p.state.TargetServiceHostname)+
 			"Use the prompt's commit or, if absent, head as <verified-commit>. Confirm that commit and a matching tag with the user. "+
 			"If the chosen vX.Y.Z matches, pass it as releaseVersion with releaseCommit=<verified-commit>. "+
-			"For a custom tag, run git tag -a <tag> -m <tag> <verified-commit> && git push --no-follow-tags origin refs/tags/<tag>:refs/tags/<tag> in the source repository.")
+			"For a custom tag, run git tag -a <tag> -m <tag> <verified-commit> && git push --no-follow-tags "+to+" refs/tags/<tag>:refs/tags/<tag> in the source repository.")
 	}
 	return own
 }

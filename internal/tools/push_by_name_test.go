@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/auth"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/testexec"
@@ -240,6 +241,48 @@ func TestGitPush_LONoTags_APushOfABranchSendsNoTagAlong(t *testing.T) {
 			}
 			if got := lab.holding("refs/tags/v0.9.0"); got != "none" {
 				t.Errorf("the tag nobody released went to %s", got)
+			}
+		})
+	}
+}
+
+// The ways out of a refused push, and of the warning before a first one, name
+// the recorded repository by its address where origin is pushed elsewhere:
+// "origin" there would replace another repository's work.
+//
+// witness: internal/tools/deploy_git_push.go | if setOrigin != "" { → if false {
+// witness: internal/tools/git_push_remote_state.go | if !originPushesOnlyTo(run, remoteURL) { → if false {
+func TestGitPush_LOOffered_TheWaysOutNameTheRecordedRepository(t *testing.T) {
+	for _, origin := range []string{"mirror", "pushes to mirror", "recorded"} {
+		t.Run(origin, func(t *testing.T) {
+			lab := newPushByName(t, true, origin)
+			if origin == "mirror" {
+				runGitFixtureCmd(t, lab.dir, "remote", "set-url", "--push", "origin", lab.mirror)
+			}
+			theirs := lab.git(lab.dir, "commit-tree", "-p", "HEAD", "-m", "theirs", "HEAD^{tree}")
+			runGitFixtureCmd(t, lab.dir, "push", "-q", lab.recorded, theirs+":refs/heads/main")
+			runGitFixtureCmd(t, lab.dir, "commit", "-q", "--allow-empty", "-m", "work")
+			to := " " + ops.ShellQuote(lab.recorded) + " main"
+			if origin == "recorded" {
+				to = " origin main"
+			}
+			said, ok := lab.push("", "main")
+			var refusal struct {
+				GitPushRejection GitPushRejectionPayload `json:"gitPushRejection"`
+			}
+			if err := json.Unmarshal([]byte(said), &refusal); err != nil || ok || len(refusal.GitPushRejection.Next) != 3 {
+				t.Fatalf("the push said %s (%v), want a refusal with three ways out", said, err)
+			}
+			if replace := refusal.GitPushRejection.Next[2].Command; !strings.HasSuffix(replace, to) {
+				t.Errorf("the refusal offers %q, want it to end with %q", replace, to)
+			}
+			run := func(args ...string) (string, error) {
+				//nolint:gosec // test-only, over t.TempDir checkouts
+				out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", lab.dir}, args...)...).Output()
+				return string(out), err
+			}
+			if warned := gitPushRemoteStateWarning(probeGitPushRemoteState(run, localGitCall, lab.recorded, "main")); !strings.Contains(warned, to) {
+				t.Errorf("the warning says %q, want it to name %q", warned, to)
 			}
 		})
 	}
@@ -672,7 +715,7 @@ func TestGitPushRejection_LOSWITCH_AnIgnoredFileStaysInTheCheckout(t *testing.T)
 		return string(out), err
 	}
 	for _, ref := range []string{"refs/heads/main:refs/heads/main", "HEAD:main"} {
-		said := gitPushRemoteStateWarning(probeGitPushRemoteState(run, localGitCall, ref))
+		said := gitPushRemoteStateWarning(probeGitPushRemoteState(run, localGitCall, remote, ref))
 		if !strings.Contains(said, "-- 'main' && zcp git . pull --rebase") {
 			t.Errorf("the warning for %s says %q, want the switch to main", ref, said)
 		}

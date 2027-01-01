@@ -184,7 +184,7 @@ func TestRelease_GDApproval_RequiresTheFullCommitFromThePrompt(t *testing.T) {
 // witness: internal/tools/workflow_release.go | to = ops.ShellQuote(meta.RemoteURL) → _ = meta
 // witness: internal/tools/workflow_release.go | push := "git push --no-follow-tags " + to → push := "git push " + to
 // witness: internal/tools/workflow_release.go | ops.ShellQuote(ref+":"+ref) → ops.ShellQuote(ref)
-// witness: internal/tools/workflow_release.go | if !originPushesOnlyTo(ctx, meta.RemoteURL) { → if pushesElsewhere(meta.RemoteURL, originPushAddress(ctx, "", meta.RemoteURL, meta.RemoteURL)) {
+// witness: internal/tools/workflow_release.go | if !originPushesOnlyTo(localGitRunner(ctx, ""), meta.RemoteURL) { → if pushesElsewhere(meta.RemoteURL, originPushAddress(ctx, "", meta.RemoteURL, meta.RemoteURL)) {
 func TestRelease_GDLocalTag_OnlyOffersToPushTheConfirmedCommit(t *testing.T) {
 	for _, tc := range []struct {
 		name, want                    string
@@ -498,6 +498,7 @@ func TestLaunch_GDTagRegex_OffersOnlyAReleaseThatStartsTheBuild(t *testing.T) {
 }
 
 // witness: internal/tools/launch_parts.go | -m <tag> <verified-commit> && → -m <tag> &&
+// witness: internal/tools/launch_parts.go | to = ops.ShellQuote(p.meta.RemoteURL) → to = configuredRemote
 // witness: internal/tools/workflow_release.go | "head":             proof.LocalHead, → "head":             shortSHA(proof.LocalHead),
 // witness: internal/tools/workflow_release.go | ops.ShellQuote(proof.LocalHead) → ops.ShellQuote("HEAD")
 func TestRelease_GDTagCommit_ManualTagsNameTheVerifiedCommit(t *testing.T) {
@@ -525,6 +526,9 @@ func TestRelease_GDTagCommit_ManualTagsNameTheVerifiedCommit(t *testing.T) {
 	} {
 		if !strings.Contains(said, "git tag -a <tag> -m <tag> <verified-commit> &&") {
 			t.Errorf("%s release leaves the tag on the current checkout: %s", when, said)
+		}
+		if !strings.Contains(said, "git push --no-follow-tags "+ops.ShellQuote(remote)+" refs/tags/<tag>:refs/tags/<tag>") {
+			t.Errorf("%s release does not name the recorded repository: %s", when, said)
 		}
 	}
 	for version, field := range map[string]string{"": "head", "v2.0.0": "suggestion"} {

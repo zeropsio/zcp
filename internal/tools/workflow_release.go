@@ -180,7 +180,7 @@ func handleRelease(
 		ref := "refs/tags/" + version
 		// origin can push elsewhere than it fetches from (remote.origin.pushurl).
 		to := configuredRemote
-		if !originPushesOnlyTo(ctx, meta.RemoteURL) {
+		if !originPushesOnlyTo(localGitRunner(ctx, ""), meta.RemoteURL) {
 			to = ops.ShellQuote(meta.RemoteURL)
 		}
 		push := "git push --no-follow-tags " + to + " " + ops.ShellQuote(ref+":"+ref)
