@@ -396,7 +396,7 @@ func TestBrokeredGit_GBDiverged_ARebaseAndAMergeStopAtAnIgnoredFile(t *testing.T
 	}
 }
 
-// witness: internal/ops/git_brokered.go | (fetch) git "$@" → (fetch) git "$@" --tags
+// witness: internal/ops/git_brokered.go | done; git "$@" → done; git "$@" --tags
 func TestBrokeredGit_GBFetch_APullKeepsItsOwnFetchOptions(t *testing.T) {
 	t.Parallel()
 	origin, _ := ownEnvOrigin(t)
@@ -417,9 +417,35 @@ func TestBrokeredGit_GBFetch_APullKeepsItsOwnFetchOptions(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/git_brokered.go | [ "$a" = --update-head-ok ] || set → [ "$a" = --none ] || set
+func TestBrokeredGit_GBWorktree_APullLeavesABranchCheckedOutElsewhere(t *testing.T) {
+	t.Parallel()
+	origin, heads := ownEnvOrigin(t)
+	gitIn(t, origin, "branch", "topic", "one")
+	dir := t.TempDir()
+	gitIn(t, dir, "clone", "-q", "-b", "main", origin, ".")
+	other := filepath.Join(t.TempDir(), "other")
+	gitIn(t, dir, "worktree", "add", "-q", "-b", "topic", other, "origin/main")
+	before := gitIn(t, other, "rev-parse", "HEAD")
+	args, err := ParseBrokeredGitArgs(strings.Fields("pull --ff-only origin topic:topic"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.CommandContext(t.Context(), "sh", "-c", BuildBrokeredGitCommand(dir, args)).CombinedOutput() //nolint:gosec // the broker's command over test paths
+	if err == nil || !strings.Contains(string(out), "checked out at") {
+		t.Errorf("the pull = %v, %q, want git's refusal naming the other worktree", err, out)
+	}
+	if got := gitIn(t, other, "rev-parse", "HEAD"); got != before || before == heads["one"] {
+		t.Errorf("the other worktree's branch went from %s to %s", before, got)
+	}
+	if got := gitIn(t, other, "status", "--porcelain"); got != "" {
+		t.Errorf("the other worktree holds changes nobody made: %q", got)
+	}
+}
+
 // A branch moves on once the pull's first fetch is served.
 //
-// witness: internal/ops/git_brokered.go | (fetch) git "$@" || exit $?; → (fetch) git "$@" && git "$@" || exit $?;
+// witness: internal/ops/git_brokered.go | done; git "$@" || exit $?; → done; git "$@" && git "$@" || exit $?;
 func TestBrokeredGit_GBOnce_ACommitPushedMeanwhileIsNotMergedUnread(t *testing.T) {
 	t.Parallel()
 	origin, heads := ownEnvOrigin(t)

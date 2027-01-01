@@ -110,6 +110,9 @@ func (args BrokeredGitArgs) guardedMerge() string {
 // it checks the commits the pull's fetch brought before the pull reads them,
 // and in a submodule the commit before git moves to it. A second fetch for
 // the check would let a push that lands between the two through unread.
+// A pull tells its fetch to write over a branch that is checked out, which
+// it makes good in this folder alone, never in another worktree: that fetch
+// runs without it, and git refuses such a branch.
 func (args BrokeredGitArgs) watchedPull() string {
 	if slices.Contains(args.Rest, "--help") || slices.Contains(args.Rest, "-h") {
 		return ""
@@ -129,7 +132,7 @@ func (args BrokeredGitArgs) watchedPull() string {
 		}
 	}
 	watch := `PATH=$ZCP_GIT_PATH; unset GIT_EXEC_PATH; case $ZCP_GIT_IN$1 in ` +
-		`(fetch) git "$@" || exit $?; case " $* " in (*' --dry-run '*) exit 0;; esac; in=; ` + how +
+		`(fetch) for a do shift; [ "$a" = --update-head-ok ] || set -- "$@" "$a"; done; git "$@" || exit $?; case " $* " in (*' --dry-run '*) exit 0;; esac; in=; ` + how +
 		`file=$(git rev-parse --git-path FETCH_HEAD) && refs=$(awk -F '\t' '$2 == "" {print $1}' "$file") || exit 1; ` + ownFilesGuard("$refs") + `exit 0;; ` +
 		`(submodule) export ZCP_GIT_IN="$(pwd -P)/ ";; ` +
 		`(*' checkout'|*' merge'|*' rebase') in=$(pwd -P)/; in=${in#"${ZCP_GIT_IN% }"}; for refs; do :; done; ` +
