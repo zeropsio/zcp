@@ -199,7 +199,7 @@ func (dr *poolMigrateDevRead) partsAnswer(answers []poolMigrateResponse, cur int
 // poolMigrateParts are the parts the meta's dev serves and the part the call
 // names, with the refusals the parts' pool hostnames and the call's inputs
 // decide. A dev serving one part (or none: a dev-only service) has one part,
-// its pool the `pool` input or `<stem>pool`, and it is the part the call
+// its pool the `pool` input or the one its stage names, and it is the part the call
 // walks. A dev serving several has a part per stage, each part's pool named
 // after its stage (`<stage without its stage suffix>pool`, never an input);
 // a call names one by its stage (service) or its pool (pool), and a pool
@@ -208,7 +208,7 @@ func poolMigrateParts(meta *workflow.ServiceMeta, service, poolInput string, byN
 	if len(meta.Stages) <= 1 {
 		part := poolMigratePart{stage: meta.FirstStage().Hostname, setup: meta.FirstStage().SetupName, pool: poolInput, dev: poolMigratePartDev(meta, meta.FirstStage().Hostname)}
 		if part.pool == "" {
-			part.pool = poolMigrateDefaultPool(meta.Hostname)
+			part.pool = poolMigrateOnePool(meta, byName)
 		}
 		if r := poolMigratePoolRefusal(part.pool, byName, ""); r != nil {
 			if r.Reason == poolMigrateRefusePoolInvalid {
@@ -366,6 +366,25 @@ func poolMigrateSameRepository(a, b *workflow.ServiceMeta) bool {
 		return a.HQ.AppID == b.HQ.AppID && a.HQ.Repo == b.HQ.Repo
 	}
 	return topology.SameRepoURL(a.RemoteURL, b.RemoteURL)
+}
+
+// poolMigrateOnePool is the pool of a dev's only part: the one a Mate born
+// from the recipe looks for beside the stage (workflow.PoolOfStage). A move
+// begun onto the dev's name goes on there, as does one whose stage names no
+// part.
+func poolMigrateOnePool(meta *workflow.ServiceMeta, byName map[string]platform.ServiceStack) string {
+	old := poolMigrateDefaultPool(meta.Hostname)
+	named, _, ok := workflow.PoolOfStage(meta.FirstStage().Hostname)
+	if !ok {
+		return old
+	}
+	begun := func(pool string) bool {
+		return topology.IsPoolType(byName[pool].ServiceStackTypeInfo.ServiceStackTypeVersionName)
+	}
+	if begun(named) || !begun(old) {
+		return named
+	}
+	return old
 }
 
 // poolMigratePartPool is the pool of the part whose stage is stage: the

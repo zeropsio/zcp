@@ -810,3 +810,29 @@ func TestPoolMigrateRetire_MultiPart_AbortAfterTheSplit_MergesBack(t *testing.T)
 		t.Error("the dev's mount was not put back")
 	}
 }
+
+// PR-STAGEPOOL: a dev of one part moves onto the pool its stage names.
+// witness: internal/tools/workflow_pool_migrate_parts.go | part.pool = poolMigrateOnePool(meta, byName) → part.pool = poolMigrateDefaultPool(meta.Hostname)
+// witness: internal/tools/workflow_pool_migrate_parts.go | if begun(named) || !begun(old) { → if begun(named) || begun(old) {
+func TestPoolMigrate_PRStagePool_ThePoolIsNamedAfterItsStage(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ name, stage, begun, want string }{
+		{"the stage names the part, the dev another", "webstage", "", "webpool"},
+		{"a move begun onto the dev's name goes on there", "webstage", "apppool", "apppool"},
+		{"a move begun onto the stage's name goes on there", "webstage", "webpool", "webpool"},
+		{"a stage that names no part", "www", "", "apppool"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newPoolMigrateFixture()
+			f.meta.Stages[0].Hostname = tt.stage
+			f.services[1] = poolMigrateRuntime(tt.stage, "svc-stage")
+			if tt.begun != "" {
+				f.services = append(f.services, poolMigratePool(tt.begun, "svc-pool"))
+			}
+			if out, _ := f.run(t); out["pool"] != tt.want {
+				t.Errorf("pool = %v, want %s", out["pool"], tt.want)
+			}
+		})
+	}
+}

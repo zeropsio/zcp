@@ -889,7 +889,7 @@ func poolMigrateCodeRoot(meta *workflow.ServiceMeta) string {
 	return topology.CodeMountRoot
 }
 
-// poolMigrateDefaultPool is the part's pool hostname: the dev hostname without
+// poolMigrateDefaultPool is the pool the dev names: its hostname without
 // its `dev` suffix, then `pool` (`appdev` → `apppool`, `web` → `webpool`).
 func poolMigrateDefaultPool(dev string) string {
 	stem := strings.TrimSuffix(dev, poolMigrateDevSuffix)
