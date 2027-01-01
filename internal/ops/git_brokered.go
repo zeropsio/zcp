@@ -85,9 +85,8 @@ func (args BrokeredGitArgs) appendCommand(argv []string) []string {
 // guardedMerge is the shell that checks the commits a merge names, then
 // starts it; "" for a call that needs no check.
 func (args BrokeredGitArgs) guardedMerge() string {
-	if slices.ContainsFunc(args.Rest, func(a string) bool {
-		return slices.Contains([]string{"--abort", "--continue", "--quit", "--help", "-h"}, a)
-	}) {
+	// Each of them stands alone; among others it is a value, as a message is.
+	if len(args.Rest) == 1 && slices.Contains([]string{"--abort", "--continue", "--quit", "--help", "-h"}, args.Rest[0]) {
 		return ""
 	}
 	named := gitPositionals(args.Rest, "mFsX", "--message", "--file", "--strategy", "--strategy-option", "--into-name", "--cleanup")
@@ -98,6 +97,10 @@ func (args BrokeredGitArgs) guardedMerge() string {
 	for _, ref := range named {
 		if ref == "-" {
 			ref = "@{-1}"
+		}
+		if ref == "FETCH_HEAD" {
+			refs = append(refs, "$("+fetched+")")
+			continue
 		}
 		refs = append(refs, ShellQuote(ref))
 	}
@@ -110,9 +113,9 @@ func (args BrokeredGitArgs) guardedMerge() string {
 // it checks the commits the pull's fetch brought before the pull reads them,
 // and in a submodule the commit before git moves to it. A second fetch for
 // the check would let a push that lands between the two through unread.
-// A pull tells its fetch to write over a branch that is checked out, which
-// it makes good in this folder alone, never in another worktree: that fetch
-// runs without it, and git refuses such a branch.
+// What the pull then moves to must be what was checked: another fetch here
+// may have written FETCH_HEAD meanwhile. In a submodule each move is its own,
+// so git visits the next level through the check too.
 func (args BrokeredGitArgs) watchedPull() string {
 	if slices.Contains(args.Rest, "--help") || slices.Contains(args.Rest, "-h") {
 		return ""
@@ -132,16 +135,35 @@ func (args BrokeredGitArgs) watchedPull() string {
 		}
 	}
 	watch := `PATH=$ZCP_GIT_PATH; unset GIT_EXEC_PATH; case $ZCP_GIT_IN$1 in ` +
-		`(fetch) for a do shift; [ "$a" = --update-head-ok ] || set -- "$@" "$a"; done; git "$@" || exit $?; case " $* " in (*' --dry-run '*) exit 0;; esac; in=; ` + how +
-		`file=$(git rev-parse --git-path FETCH_HEAD) && refs=$(awk -F '\t' '$2 == "" {print $1}' "$file") || exit 1; ` + ownFilesGuard("$refs") + `exit 0;; ` +
+		`(fetch) ` + elsewhereGuard + `git "$@" || exit $?; [ -z "$dry" ] || exit 0; in=; ` + how +
+		`refs=$(` + fetched + `) && printf '%s\n' "$refs" > "$ZCP_GIT_WATCH/checked" || exit 1; ` + ownFilesGuard("$refs") + `exit 0;; ` +
+		`(merge|rebase) was=$(cat "$ZCP_GIT_WATCH/checked") || exit 1; if [ "$1" = merge ]; then now=$(` + fetched + `) || exit 1; else now=; for a do [ "$now" != --onto ] || { now=$a; break; }; now=$a; done; fi; ` +
+		`[ "$now" = "$was" ] || { echo 'Another fetch ran here during this pull, and what it brought is not checked. Run the pull again.' >&2; exit 1; };; ` +
 		`(submodule) export ZCP_GIT_IN="$(pwd -P)/ ";; ` +
 		`(*' checkout'|*' merge'|*' rebase') in=$(pwd -P)/; in=${in#"${ZCP_GIT_IN% }"}; for refs; do :; done; ` +
-		`case $1 in (checkout) how=checkout;; (merge) how=;; (*) how=true;; esac; ` + ownFilesGuard(`"$refs"`) + `;; esac; ` +
+		`case $1 in (checkout) how=checkout;; (merge) how=;; (*) how=true;; esac; ` + ownFilesGuard(`"$refs"`) + `set -- -c submodule.recurse=false "$@";; esac; ` +
 		`[ -z "$ZCP_GIT_IN" ] || [ "$1" = --exec-path ] || export GIT_EXEC_PATH="$ZCP_GIT_WATCH"; exec git "$@"`
-	return `watch=$(mktemp -d) || exit 1; trap 'rm -rf "$watch"' EXIT; trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM; ` +
+	// git splits its exec path at a colon, and runs its own git where the
+	// check can't run, so the folder's place is fixed and the check tried.
+	return `watch=$(mktemp -d /tmp/zcp-pull.XXXXXX) || exit 1; trap 'rm -rf "$watch"' EXIT; trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM; ` +
 		`printf '%s\n' '#!/bin/sh' ` + ShellQuote(watch) + ` > "$watch/git" && chmod +x "$watch/git" || exit 1; ` +
+		`ZCP_GIT_PATH=$PATH ZCP_GIT_IN= "$watch/git" --exec-path > /dev/null || { echo 'The check that runs before a pull cannot start in /tmp, so nothing was pulled.' >&2; exit 1; }; ` +
 		`ZCP_GIT_PATH=$PATH ZCP_GIT_WATCH=$watch ZCP_GIT_IN= git --exec-path="$watch" pull`
 }
+
+// fetched is the shell that prints the commits the last fetch brought to merge.
+const fetched = `file=$(git rev-parse --git-path FETCH_HEAD) && awk -F '\t' '$2 == "" {print $1}' "$file"`
+
+// elsewhereGuard is the shell that reads the arguments of a pull's fetch. It
+// takes away the option by which a pull lets its fetch write over a branch
+// that is checked out, which the pull makes good in this folder alone, and
+// stops a fetch that would write or prune one checked out in a worktree: git
+// before 2.35 looks at this folder's only, and no git when it prunes. $dry is
+// set for a dry run.
+const elsewhereGuard = `dry=; repo=; for a do shift; case $a in (--update-head-ok) continue;; (--dry-run) dry=1;; (-*) ;; ` +
+	`(*) if [ -z "$repo" ]; then repo=1; else case $a in (*:?*) to=${a##*:}; for b in $(git worktree list --porcelain | sed -n 's/^branch //p'); do ` +
+	`case $b in ($to|refs/$to|refs/heads/$to) echo "${b#refs/heads/} is checked out at $(git worktree list --porcelain | awk -v b="$b" '/^worktree /{w=substr($0,10)} $0 == "branch " b {print w; exit}'), and a pull writes no branch that is checked out. Pull it in that folder." >&2; exit 1;; esac; done;; esac; fi;; esac; ` +
+	`set -- "$@" "$a"; done; `
 
 // ownFilesGuard is the shell that stops a move to each of refs, words of the
 // shell, where git would write over a file it does not bring back. $how says
@@ -154,7 +176,7 @@ func (args BrokeredGitArgs) watchedPull() string {
 func ownFilesGuard(refs string) string {
 	return `none=$(git hash-object -t tree /dev/null) && at=$(git rev-parse -q --verify HEAD || echo "$none") || exit 1; ` +
 		`for ref in ` + refs + `; do tip=$(git rev-parse --verify --end-of-options "$ref^{commit}") || exit 1; ` +
-		`replays=; case $how in (''|false|False|[Nn]o|[Oo]ff|0) kept=$(git merge-base "$at" "$tip") || kept=$none; parted=$kept;; (checkout) kept=$at; parted=$none;; ` +
+		`replays=; case $how in (''|false|False|[Nn]o|[Oo]ff|0) kept=$(git merge-base "$at" "$tip" 2>/dev/null) || kept=$none; parted=$kept;; (checkout) kept=$at; parted=$none;; ` +
 		`(*) kept=$at; parted=$none; [ "$at" = "$none" ] || replays=$(git rev-list "$tip..$at") || exit 1;; esac; ` +
 		`own=$(` + git.OwnSecretsRead("$kept", "$tip") + `) && lost=$(` + git.OwnIgnoredRead(`"$at"`, `"$tip"`, `"$parted"`) + `) || exit 1; ` +
 		`lost=$lost$(for c in $replays; do parted=$(git rev-parse -q --verify "$c^" || echo "$none"); echo; ` + git.OwnIgnoredRead(`"$at"`, `"$c"`, `"$parted"`) + ` || exit 1; done) || exit 1; ` +

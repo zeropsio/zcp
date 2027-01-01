@@ -396,7 +396,7 @@ func TestBrokeredGit_GBDiverged_ARebaseAndAMergeStopAtAnIgnoredFile(t *testing.T
 	}
 }
 
-// witness: internal/ops/git_brokered.go | done; git "$@" → done; git "$@" --tags
+// witness: internal/ops/git_brokered.go | elsewhereGuard + `git "$@" → elsewhereGuard + `git "$@" --tags
 func TestBrokeredGit_GBFetch_APullKeepsItsOwnFetchOptions(t *testing.T) {
 	t.Parallel()
 	origin, _ := ownEnvOrigin(t)
@@ -417,7 +417,10 @@ func TestBrokeredGit_GBFetch_APullKeepsItsOwnFetchOptions(t *testing.T) {
 	}
 }
 
-// witness: internal/ops/git_brokered.go | [ "$a" = --update-head-ok ] || set → [ "$a" = --none ] || set
+// git before 2.35 writes a branch checked out in another worktree, and every
+// git prunes one.
+//
+// witness: internal/ops/git_brokered.go | ($to|refs/$to|refs/heads/$to) → (none)
 func TestBrokeredGit_GBWorktree_APullLeavesABranchCheckedOutElsewhere(t *testing.T) {
 	t.Parallel()
 	origin, heads := ownEnvOrigin(t)
@@ -427,16 +430,22 @@ func TestBrokeredGit_GBWorktree_APullLeavesABranchCheckedOutElsewhere(t *testing
 	other := filepath.Join(t.TempDir(), "other")
 	gitIn(t, dir, "worktree", "add", "-q", "-b", "topic", other, "origin/main")
 	before := gitIn(t, other, "rev-parse", "HEAD")
-	args, err := ParseBrokeredGitArgs(strings.Fields("pull --ff-only origin topic:topic"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, err := exec.CommandContext(t.Context(), "sh", "-c", BuildBrokeredGitCommand(dir, args)).CombinedOutput() //nolint:gosec // the broker's command over test paths
-	if err == nil || !strings.Contains(string(out), "checked out at") {
-		t.Errorf("the pull = %v, %q, want git's refusal naming the other worktree", err, out)
-	}
-	if got := gitIn(t, other, "rev-parse", "HEAD"); got != before || before == heads["one"] {
-		t.Errorf("the other worktree's branch went from %s to %s", before, got)
+	for _, call := range []string{
+		"pull --ff-only origin topic:topic",
+		"pull --ff-only origin main +refs/heads/topic:refs/heads/topic",
+		"pull --prune --ff-only origin main refs/heads/gone*:refs/heads/t*",
+	} {
+		args, err := ParseBrokeredGitArgs(strings.Fields(call))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.CommandContext(t.Context(), "sh", "-c", BuildBrokeredGitCommand(dir, args)).CombinedOutput() //nolint:gosec // the broker's command over test paths
+		if err == nil || !strings.Contains(string(out), "topic is checked out at") || !strings.Contains(string(out), filepath.Base(other)+", and a pull") {
+			t.Errorf("%s = %v, %q, want a refusal naming the other worktree", call, err, out)
+		}
+		if got := gitIn(t, other, "rev-parse", "HEAD"); got != before || before == heads["one"] {
+			t.Errorf("%s: the other worktree's branch went from %s to %s", call, before, got)
+		}
 	}
 	if got := gitIn(t, other, "status", "--porcelain"); got != "" {
 		t.Errorf("the other worktree holds changes nobody made: %q", got)
@@ -445,7 +454,7 @@ func TestBrokeredGit_GBWorktree_APullLeavesABranchCheckedOutElsewhere(t *testing
 
 // A branch moves on once the pull's first fetch is served.
 //
-// witness: internal/ops/git_brokered.go | done; git "$@" || exit $?; → done; git "$@" && git "$@" || exit $?;
+// witness: internal/ops/git_brokered.go | elsewhereGuard + `git "$@" || → elsewhereGuard + `git "$@" && git "$@" ||
 func TestBrokeredGit_GBOnce_ACommitPushedMeanwhileIsNotMergedUnread(t *testing.T) {
 	t.Parallel()
 	origin, heads := ownEnvOrigin(t)
@@ -483,6 +492,7 @@ func TestBrokeredGit_GBOnce_ACommitPushedMeanwhileIsNotMergedUnread(t *testing.T
 //
 // witness: internal/ops/git_brokered.go | (submodule) export → (none) export
 // witness: internal/ops/git_brokered.go | (checkout) kept=$at; parted=$none; → (checkout) kept=$at; parted=$tip;
+// witness: internal/ops/git_brokered.go | set -- -c submodule.recurse=false "$@" → set -- "$@"
 func TestBrokeredGit_GBModuleOwn_AnIgnoredFileOfASubmoduleStays(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct{ call, in string }{
@@ -492,6 +502,7 @@ func TestBrokeredGit_GBModuleOwn_AnIgnoredFileOfASubmoduleStays(t *testing.T) {
 		"a submodule, rebasing":         {"pull --rebase --recurse-submodules origin main", "sub"},
 		"a submodule inside, rebasing":  {"pull --rebase --recurse-submodules origin main", "sub/deep"},
 		"a submodule, the checkout set": {"pull --ff-only origin main", "sub"},
+		"inside, set by the call":       {"-c submodule.recurse=true pull --ff-only origin main", "sub/deep"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -550,6 +561,73 @@ func TestBrokeredGit_GBModuleOwn_AnIgnoredFileOfASubmoduleStays(t *testing.T) {
 				t.Fatalf("%s again = %v, %q", tt.call, err, out)
 			}
 			assertLabFiles(t, module, map[string]string{"upload.txt": "theirs", "code.txt": "new"})
+		})
+	}
+}
+
+// The check before a move runs whatever the call and the machine say, or
+// nothing moves. main brings "one.txt", which the person keeps ignored.
+//
+// witness: internal/ops/git_brokered.go | mktemp -d /tmp/zcp-pull.XXXXXX → mktemp -d
+// witness: internal/ops/git_brokered.go | "$watch/git" --exec-path > /dev/null || → true ||
+// witness: internal/ops/git_brokered.go | [ -z "$dry" ] || exit 0; → case " $* " in (*' --dry-run '*) exit 0;; esac;
+// witness: internal/ops/git_brokered.go | [ "$now" = "$was" ] || → true ||
+// witness: internal/ops/git_brokered.go | if ref == "FETCH_HEAD" { → if ref == "" {
+// witness: internal/ops/git_brokered.go | len(args.Rest) == 1 && slices.Contains([]string{"--abort", "--continue", "--quit", "--help", "-h"}, args.Rest[0]) → slices.Contains(args.Rest, "--abort")
+func TestBrokeredGit_GBSure_NothingMovesUnchecked(t *testing.T) {
+	t.Parallel()
+	origin, heads := ownEnvOrigin(t)
+	real := func(name string) string {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ShellQuote(path)
+	}
+	for name, tt := range map[string]struct {
+		call        []string
+		first, tool string
+		script      string
+		want        string
+	}{
+		"a temporary folder with a colon": {[]string{"pull", "--ff-only", "origin", "one"}, "", "mktemp",
+			`[ $# -gt 1 ] && exec ` + real("mktemp") + ` "$@"; mkdir -p "$TMPDIR/x" && echo "$TMPDIR/x"`, "\none.txt\n"},
+		"a check that cannot start":     {[]string{"pull", "--ff-only", "origin", "one"}, "", "chmod", "exit 0", "nothing was pulled"},
+		"a dry run only in a value":     {[]string{"pull", "--ff-only", "--server-option=x --dry-run y", "origin", "one"}, "", "", "", "\none.txt\n"},
+		"a fetch meanwhile":             {[]string{"pull", "--ff-only", "origin", "plain"}, "", "awk", real("awk") + ` "$@"; case "$*" in (*FETCH_HEAD*) git fetch -q origin one;; esac`, "Run the pull again"},
+		"a merge of two fetched":        {[]string{"merge", "--no-edit", "FETCH_HEAD"}, "plain one", "", "", "\none.txt\n"},
+		"a merge whose message says so": {[]string{"merge", "-m", "--abort", "origin/one"}, "", "", "", "\none.txt\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir, tools := t.TempDir(), t.TempDir()
+			gitIn(t, dir, "clone", "-q", "-b", "main", origin, ".")
+			putOwn(t, dir, ".git/info/exclude", "one.txt\n")
+			putOwn(t, dir, "one.txt", "mine")
+			if tt.first != "" {
+				gitIn(t, dir, append([]string{"fetch", "-q", "origin"}, strings.Fields(tt.first)...)...)
+			}
+			if tt.tool != "" {
+				putOwn(t, tools, tt.tool, "#!/bin/sh\n"+tt.script+"\n")
+				if err := os.Chmod(filepath.Join(tools, tt.tool), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			args, err := ParseBrokeredGitArgs(tt.call)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(t.Context(), "sh", "-c", BuildBrokeredGitCommand(dir, args)) //nolint:gosec // the broker's command over test paths
+			cmd.Env = append(os.Environ(), "PATH="+tools+":"+os.Getenv("PATH"), "TMPDIR="+filepath.Join(tools, "a:b"),
+				"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+			out, err := cmd.CombinedOutput()
+			if tt.want != "" && (err == nil || !strings.Contains(string(out), tt.want)) {
+				t.Errorf("%v = %v, %q, want it stopped saying %q", tt.call, err, out, tt.want)
+			}
+			if got := gitIn(t, dir, "rev-parse", "HEAD"); tt.want == "" && got != heads["plain"] {
+				t.Errorf("%v = %v, %q at %s, want what was checked", tt.call, err, out, got)
+			}
+			assertLabFiles(t, dir, map[string]string{"one.txt": "mine"})
 		})
 	}
 }
