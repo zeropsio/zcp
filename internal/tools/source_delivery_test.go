@@ -435,6 +435,7 @@ func TestGitPush_GDBranch_AwaitsABuildOnlyOfTheBranchThatStartsOne(t *testing.T)
 // witness: internal/tools/deploy_local_git.go | warnings = append(warnings, p.builds.warnings...) → _ = p.builds.warnings
 // witness: internal/tools/deploy_git_push.go | if (isTag || maybeTag) && → if isTag &&
 // witness: internal/tools/deploy_git_push.go | name = strings.TrimPrefix(name, "tags/") → _ = name
+// witness: internal/tools/deploy_git_push.go | if !isTag { → if true {
 // witness: internal/tools/deploy_git_push.go | tagMatches(status.TagRegex, name) { → (true || tagMatches(status.TagRegex, name)) {
 func TestGitPush_GDWebhook_BranchPushSkipsTagsAndNamesUncertainBuilds(t *testing.T) {
 	tag := threeStageServices().WithIntegrationStatus("svc-web", platform.IntegrationStatus{EventType: platform.IntegrationEventTag, TagRegex: "^prod-.*$"})
@@ -450,6 +451,7 @@ func TestGitPush_GDWebhook_BranchPushSkipsTagsAndNamesUncertainBuilds(t *testing
 		{"tag of another name", "HEAD:refs/tags/v1.0.0", tag, "webstage builds only tags matching ^prod-.*$", false},
 		{"tag by its short name", "prod-1", tag, "prod-1 may be a branch", true},
 		{"tag under tags/", "tags/prod-1", tag, "prod-1 may be a branch", true},
+		{"tag whose own name begins with tags/", "HEAD:refs/tags/tags/prod-1", tag, "webstage builds only tags matching ^prod-.*$", false},
 		{"lookup unavailable", "main", platform.NewMock(), unread, true},
 		{"status unavailable", "main", threeStageServices().WithError("GetServiceStackIntegrationStatus", errors.New("unavailable")), unread, true},
 	} {
