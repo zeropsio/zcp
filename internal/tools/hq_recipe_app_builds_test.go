@@ -11,8 +11,10 @@ import (
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 )
 
+// RP-STOPPEDORIGIN — A service built from one of the application's repositories stays in Small Production while that repository's connection to GitHub is stopped, and is built from the one holding the address now where another took it; breaks: a mail worker disappears from production's recipe because GitHub suspended an app.
 // witness: internal/tools/hq_recipe_app_builds.go | repo.Origin != nil && !repo.Origin.Stopped() → repo.Origin != nil
-func TestRecipeUtilityAppBuilds_RPStoppedOrigin_OnlyTheDirectAddressStillMatches(t *testing.T) {
+// witness: internal/tools/hq_recipe_app_builds.go | last = i → _ = i
+func TestRecipeUtilityAppBuilds_RPStoppedOrigin_TheServiceStays(t *testing.T) {
 	t.Parallel()
 	const external = "https://git.example/group/helper"
 	stopped := hq.MateRepo{Name: "old", Origin: &hq.RepoOrigin{URL: external, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped}}
@@ -27,8 +29,9 @@ func TestRecipeUtilityAppBuilds_RPStoppedOrigin_OnlyTheDirectAddressStillMatches
 		repos []hq.MateRepo
 		want  string
 	}{
-		{external, []hq.MateRepo{stopped}, ""},
+		{external, []hq.MateRepo{stopped}, oldAt},
 		{external, []hq.MateRepo{stopped, active}, newAt},
+		{external, []hq.MateRepo{active, stopped}, newAt},
 		{oldAt, []hq.MateRepo{stopped}, oldAt},
 	} {
 		utilities := []bundle.GroupUtility{{Hostname: "jobs", BuildFromGit: tc.from}}
@@ -37,13 +40,13 @@ func TestRecipeUtilityAppBuilds_RPStoppedOrigin_OnlyTheDirectAddressStillMatches
 			t.Fatal(err)
 		}
 		build := got[0].AppBuild
-		if (build == nil) != (tc.want == "") || (build != nil && build.RepoURL != tc.want) {
+		if build == nil || build.RepoURL != tc.want {
 			t.Errorf("build from %q got %+v, want repository %q", tc.from, build, tc.want)
 		}
 	}
 }
 
-// witness: internal/tools/hq_recipe_app_builds.go | topology.SameRepoURL(u.BuildFromGit, repo.Origin.URL) → topology.SameRepoURL(u.BuildFromGit, at)
+// witness: internal/tools/hq_recipe_app_builds.go | case topology.SameRepoURL(url, at[i]), → case false,
 func TestRecipeUtilityAppBuilds_RPAppBuild_AHelperFromTheAppsRepositoryIsBuiltFromHQ(t *testing.T) {
 	t.Parallel()
 	repos := []hq.MateRepo{{Name: "tools", Origin: &hq.RepoOrigin{URL: "https://github.com/acme/tools"}}, {Name: "shop"}}
