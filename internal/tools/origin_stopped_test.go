@@ -117,6 +117,9 @@ func TestOriginRequest_ORReused_AnotherRepositoryCanAskAfterWithdrawal(t *testin
 	if got.Requested == nil || got.Requested.Origin.Repo != "web" || got.Asked != nil || got.Connected != nil {
 		t.Fatalf("expected a fresh request for web, got asked=%+v connected=%+v", got.Asked, got.Connected)
 	}
+	if strings.Contains(got.NextActions, "where the code of web is kept: ") {
+		t.Errorf("app's stopped connection reads as web's: %s", got.NextActions)
+	}
 	reconnect := func() originAnswer {
 		answer, err := originAnswerOf(ops.OriginRequest{URL: url, Repo: "app"}, state, hq.Client{}, nil, dir)
 		if err != nil {

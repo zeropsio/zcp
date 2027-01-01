@@ -924,6 +924,7 @@ func TestStatus_AWiredPairNotReadYetAsksHQHowItsCodeIsKept(t *testing.T) {
 // witness: internal/tools/workflow_develop_dev_pool.go | attachBriefingOrigins(envelope.Services, engine.StateDir(), rt, read) → _ = read
 func TestDevelopStart_HWStartStopped_NamesTheStoppedConnection(t *testing.T) {
 	t.Parallel()
+	requireGitForLab(t)
 	const github = "https://github.com/acme/app"
 	stopped := func(t *testing.T) *hqLab {
 		t.Helper()

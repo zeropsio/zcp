@@ -2147,6 +2147,7 @@ func TestPlanNewPart_PPFirstEnd_TheNextPlanUsesTheCurrentConnection(t *testing.T
 // witness: internal/tools/pooled_part.go | heldWords(*held, nil).text != "" → false
 func TestPlanNewPart_PPFirstRefused_OnlyTheUnchangedSeedCloses(t *testing.T) {
 	t.Parallel()
+	requireGitForLab(t)
 	for _, scenario := range []string{"unchanged", "reused", "joined", "renamed", "noted", "described", "accepted", "advanced", "lost", "landed"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
