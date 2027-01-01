@@ -26,7 +26,7 @@ func TestMateStands_MMStanding_ListAndSendAgree(t *testing.T) {
 	for _, tc := range []struct{ act, link, status, state, advice string }{
 		{"being_deleted", "up", "", "being deleted", "It is being deleted. HQ holds the message. Delivery is uncertain."},
 		{"being_made", "never", "", "being made", "It is being made. HQ holds the message until it can receive it."},
-		{"making_stopped", "never", "", "setup stopped", "Its setup stopped. A person must continue the setup before it can receive the message."},
+		{"making_stopped", "never", "", "setup stopped", "Its setup stopped. A person must see to its setup on its page in Mate before it can receive the message."},
 		{"stopping", "up", "", "being stopped", "It is being stopped. A person must start it on its page in Mate. Tell the person."},
 		{"no_computer", "never", "", "has no computer", "It has no computer. A person must set it up before it can receive the message."},
 		{"handing_over", "key_refused", "", "being handed over", "It is being handed over. HQ holds the message until it can receive it."},
@@ -39,8 +39,8 @@ func TestMateStands_MMStanding_ListAndSendAgree(t *testing.T) {
 		{"", "key_refused", "ACTIVE", "cannot connect because its key was refused", "It cannot connect because its key was refused. An Owner or Admin must give the key access to its project again or hand the Mate over."},
 		{"", "update", "RUNNING", "updating", "It is updating. HQ holds the message until it returns."},
 		{"", "restart", "ACTIVE", "restarting", "It is restarting. HQ holds the message until it returns."},
-		{"", "down", "RUNNING", "not answering, though its computer runs", "It is not answering. HQ holds the message until it can receive it."},
-		{"", "never", "", "not answering", "It is not answering. HQ holds the message until it can receive it."},
+		{"", "down", "RUNNING", "not answering, though its computer runs", "It is not answering. HQ holds the message until it returns."},
+		{"", "never", "", "not answering", "It is not answering. HQ holds the message until it returns."},
 		{"", "needs_update", "", "needs an update", "It needs an update, so it gets the message once it updates. Its answer comes back here then."},
 	} {
 		t.Run(tc.state, func(t *testing.T) {
@@ -66,6 +66,10 @@ func TestMateStands_MMStanding_ListAndSendAgree(t *testing.T) {
 				t.Errorf("list %q, send %q", line, note)
 			}
 		})
+	}
+	_, note := receiverWords(t, `{"act":null,"link":"down","delivery":"on-update","computer":{"project":"ACTIVE","containers":[{"id":"a","status":"RUNNING"}]}}`)
+	if !strings.Contains(note, "It is not answering. HQ holds the message until it updates.") {
+		t.Errorf("silent and out of date: %q", note)
 	}
 }
 

@@ -41,7 +41,7 @@ func mateStands(in mateStandingInput) mateStanding {
 	case "being_made":
 		return waitingMate("being made", "It is being made.", held)
 	case "making_stopped":
-		return waitingMate("setup stopped", "Its setup stopped.", "A person must continue the setup before it can receive the message.")
+		return waitingMate("setup stopped", "Its setup stopped.", "A person must see to its setup on its page in Mate before it can receive the message.")
 	case "stopping":
 		return waitingMate("being stopped", "It is being stopped.", start)
 	}
@@ -101,7 +101,7 @@ func mateStands(in mateStandingInput) mateStanding {
 	if run == platform.RunRunning || status == "RUNNING" {
 		state += ", though its computer runs"
 	}
-	return waitingMate(state, "It is not answering.", held)
+	return waitingMate(state, "It is not answering.", returning)
 }
 
 // An older HQ can require an update even while the computer is stopped.
