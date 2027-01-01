@@ -32,6 +32,8 @@ type SSHStdioRunner interface {
 
 var _ SSHStdioRunner = (*platform.SystemSSHDeployer)(nil)
 
+const gitPull = "pull"
+
 // BrokeredGitArgs is the git argv of one `zcp git` call, checked by
 // ParseBrokeredGitArgs: the leading options it accepts, the subcommand, and
 // everything after the subcommand as given.
@@ -100,7 +102,7 @@ func (args BrokeredGitArgs) ownFilesGuard() string {
 			}
 			refs += " " + ShellQuote(ref)
 		}
-	case "pull":
+	case gitPull:
 		how = `how=$(git config "branch.$(git symbolic-ref -q --short HEAD).rebase" || git config pull.rebase); `
 		for _, a := range args.Rest {
 			value, valued := strings.CutPrefix(a, "--rebase=")
@@ -125,7 +127,7 @@ func (args BrokeredGitArgs) ownFilesGuard() string {
 	}
 	return how + `none=$(git hash-object -t tree /dev/null) && at=$(git rev-parse -q --verify HEAD || echo "$none") || exit 1; ` +
 		`for ref in` + refs + `; do tip=$(git rev-parse --verify --end-of-options "$ref^{commit}") || exit 1; ` +
-		`replays=; case $how in (''|[Ff]alse|[Nn]o|[Oo]ff|0) kept=$(git merge-base "$at" "$tip") || kept=$none; parted=$kept;; (*) kept=$at; parted=$none; [ "$at" = "$none" ] || replays=$(git rev-list "$tip..$at") || exit 1;; esac; ` +
+		`replays=; case $how in (''|false|False|[Nn]o|[Oo]ff|0) kept=$(git merge-base "$at" "$tip") || kept=$none; parted=$kept;; (*) kept=$at; parted=$none; [ "$at" = "$none" ] || replays=$(git rev-list "$tip..$at") || exit 1;; esac; ` +
 		`own=$(` + git.OwnSecretsRead("$kept", "$tip") + `) && lost=$(` + git.OwnIgnoredRead(`"$at"`, `"$tip"`, `"$parted"`) + `) || exit 1; ` +
 		`lost=$lost$(for c in $replays; do parted=$(git rev-parse -q --verify "$c^" || echo "$none"); echo; ` + git.OwnIgnoredRead(`"$at"`, `"$c"`, `"$parted"`) + ` || exit 1; done) || exit 1; ` +
 		`if [ -n "$own$lost" ]; then printf '%s\n' 'Move these local files outside the checkout before retrying: git would write over them.' >&2; ` +

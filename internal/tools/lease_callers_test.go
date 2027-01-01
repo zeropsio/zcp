@@ -338,7 +338,7 @@ func TestLeaseCallers_DCHanded_AHandoverReadsTheCommitItHandsOver(t *testing.T) 
 	}
 }
 
-// witness: internal/tools/lease_callers.go | unread = append(unread, unreadPart{part: part, err: err, adds: true}) → return nil, nil, err
+// witness: internal/tools/lease_callers.go | unread = append(unread, unreadPart{part: part, err: err, adds: true}) → return nil, []unreadPart{}, err
 // witness: internal/tools/lease_callers.go | if part.adds { → if false {
 func TestLeaseCallers_DCAddUnread_APartWhoseFilesAreNotReadLeavesTheOtherCopies(t *testing.T) {
 	t.Parallel()

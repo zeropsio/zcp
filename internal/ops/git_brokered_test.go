@@ -183,7 +183,7 @@ func TestBrokeredGit_GBFastForward_AnIgnoredSecretStaysInTheCheckout(t *testing.
 				}
 				command = buildRelayedGitCommand(dir, args, nonce, false, "file")
 			}
-			out, err := exec.CommandContext(t.Context(), "sh", "-c", command).CombinedOutput() //nolint:gosec // the broker's command over test paths
+			out, err := exec.CommandContext(t.Context(), "sh", "-c", command).CombinedOutput()
 			want := before
 			if tt.advance != "" {
 				want = heads[tt.advance]

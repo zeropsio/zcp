@@ -170,7 +170,7 @@ func sameOrigin(protocol, host, origin string) bool {
 // positional arguments, the options whose value is the next argument.
 var transportValueOptions = map[string]map[string]bool{
 	"fetch": fetchValueOptions,
-	"pull":  pullValueOptions,
+	gitPull: pullValueOptions,
 	"push":  {"-o": true, "--push-option": true, "--receive-pack": true, "--exec": true, "--repo": true},
 	"ls-remote": {
 		"-o": true, "--server-option": true, "--upload-pack": true, "--sort": true,

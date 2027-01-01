@@ -761,7 +761,7 @@ func TestGitPushRejection_LOSUBMODULE_AFileIgnoredInASubmoduleStays(t *testing.T
 				runGitFixtureCmd(t, inside, "checkout", "-q", "main")
 				git("checkout", "-q", on)
 				git("config", "submodule.recurse", "true")
-				exclude := exec.CommandContext(t.Context(), "git", "-C", inside, "rev-parse", "--git-path", "info/exclude") //nolint:gosec // test-only
+				exclude := exec.CommandContext(t.Context(), "git", "-C", inside, "rev-parse", "--git-path", "info/exclude")
 				at, err := exclude.Output()
 				if err != nil {
 					t.Fatal(err)
