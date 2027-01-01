@@ -1054,7 +1054,7 @@ func (b *pooledBirth) closeUnneededSeed(ctx context.Context, repos partRepositor
 		if readErr != nil {
 			return pooledHQError(fmt.Sprintf("Could not read seed #%d of %s", change.Number, full), readErr)
 		}
-		err = b.closeOrphanedSeed(ctx, repos, scratch, change.Number, change.Branch, pushed, untouched)
+		err = b.closeOrphanedSeed(ctx, repos, scratch, repository, change.Number, change.Branch, pushed, untouched)
 	}
 	if err != nil {
 		return pooledHQError(fmt.Sprintf("Could not close seed #%d of %s", change.Number, full), err)
@@ -1848,11 +1848,13 @@ func (b *pooledBirth) closeRefusedSeed(ctx context.Context, repos partRepositori
 		return nil
 	}
 	head, untouched := seedUntouched(*c, repository)
-	return b.closeOrphanedSeed(ctx, repos, scratch, c.Number, c.Branch, pushed, untouched && head == pushed)
+	return b.closeOrphanedSeed(ctx, repos, scratch, repository, c.Number, c.Branch, pushed, untouched && head == pushed)
 }
 
 // seedUntouched is the head HQ records of the seed change c in repository,
-// "" for none, and whether nobody described, accepted, joined or built on it.
+// "" for none, and whether nobody described, accepted, joined or built on it
+// as far as HQ's list of the Mate's changes says: a person's words on a Draft
+// that is not ready are only on the change itself (seedWorded).
 func seedUntouched(c hq.MateChange, repository string) (string, bool) {
 	if len(c.Repos) != 1 || c.Repos[0].Repo != repository {
 		return "", false
@@ -1865,7 +1867,7 @@ func seedUntouched(c hq.MateChange, repository string) (string, bool) {
 		c.Standing.Change != nil || c.Handed || c.DraftReason != "" {
 		return head, false
 	}
-	if r := c.Revision; r != nil && (r.Heads[repository] != head || r.HeldBody != "" || len(r.Try) != 0) {
+	if r := c.Revision; r != nil && (r.Heads[repository] != head || len(r.Try) != 0) {
 		return head, false
 	}
 	working := c.Revision != nil && c.Standing.Draft != nil && c.Standing.Draft.Kind == hq.DraftWorking
@@ -1888,11 +1890,18 @@ func (b *pooledBirth) closeSeedsLeftOpen(ctx context.Context, repos partReposito
 			continue
 		}
 		head, untouched := seedUntouched(c, repository)
-		if err := b.closeOrphanedSeed(ctx, repos, scratch, c.Number, c.Branch, head, untouched); err != nil {
+		if err := b.closeOrphanedSeed(ctx, repos, scratch, repository, c.Number, c.Branch, head, untouched); err != nil {
 			return pooledHQError(fmt.Sprintf("%s's %s holds code, and seed #%d from an earlier run could not be closed", full, hqBase, c.Number), err)
 		}
 	}
 	return nil
+}
+
+// seedWorded tells whether anybody wrote on the seed: the words shown, and
+// those HQ keeps beside a head they were not written for. HQ's list of the
+// Mate's changes carries neither.
+func seedWorded(whole hq.Change) bool {
+	return whole.Body != "" || whole.Revision != nil && whole.Revision.HeldBody != ""
 }
 
 // closeOrphanedSeed closes the seed's change number, on branch, which HQ
@@ -1902,7 +1911,7 @@ func (b *pooledBirth) closeSeedsLeftOpen(ctx context.Context, repos partReposito
 // the recorded one or whose branch holds a commit zcp did not write stays
 // open (b.worked). HQ answering the change no longer open is the seed
 // settled, not a failure.
-func (b *pooledBirth) closeOrphanedSeed(ctx context.Context, repos partRepositories, scratch *hq.Scratch, number int, branch, recorded string, untouched bool) error {
+func (b *pooledBirth) closeOrphanedSeed(ctx context.Context, repos partRepositories, scratch *hq.Scratch, repository string, number int, branch, recorded string, untouched bool) error {
 	main, found, err := scratch.Fetch(ctx, hqBase)
 	if err != nil {
 		return fmt.Errorf("read main's history: %w", err)
@@ -1925,12 +1934,23 @@ func (b *pooledBirth) closeOrphanedSeed(ctx context.Context, repos partRepositor
 	if !ops.SeedOrphaned(found, onMain) {
 		return nil
 	}
-	if !untouched || head != recorded || !own {
+	worked := !untouched || head != recorded || !own
+	if !worked {
+		whole, err := repos.Once().OpenChangeOnBranch(ctx, repository, branch)
+		if err != nil {
+			return fmt.Errorf("read seed #%d: %w", number, err)
+		}
+		if whole == nil || whole.Number != number {
+			return nil
+		}
+		worked = seedWorded(*whole)
+	}
+	if worked {
 		if b.worked == nil {
 			b.worked = map[int]bool{}
 		}
 		b.worked[number] = true
-		b.progress.say(fmt.Sprintf("seed #%d stays open: its branch %s holds work besides the parts' setups", number, branch))
+		b.progress.say(fmt.Sprintf("seed #%d stays open: its branch %s or its description holds work besides the parts' setups", number, branch))
 		return nil
 	}
 	b.progress.say(fmt.Sprintf("closing seed #%d, which cannot become main", number))

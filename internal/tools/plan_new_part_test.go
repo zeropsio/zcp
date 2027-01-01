@@ -814,7 +814,9 @@ func TestPlanNewPart_NPEmptyLeft_ASeedAnEarlierReleaseLeftOpenIsClosedBeforeTheD
 }
 
 // witness: internal/tools/pooled_part.go | strings.TrimSpace(c.Message) != seedMessage → false
-// witness: internal/tools/pooled_part.go | if !untouched || head != recorded || !own { → if head != recorded || !own {
+// witness: internal/tools/pooled_part.go | return whole.Body != "" || → return false ||
+// witness: internal/tools/pooled_part.go | whole.Revision.HeldBody != "" → false
+// witness: internal/tools/pooled_part.go | worked := !untouched || head → worked := head
 // witness: internal/tools/pooled_draft.go | (c.Title != ops.SeedTitle || b.worked[c.Number]) → c.Title != ops.SeedTitle
 // witness: internal/tools/pooled_draft.go | return base != "", err → return base == "", err
 func TestPlanNewPart_NPWorkedLeft_ASeedHoldingWorkStaysOpen(t *testing.T) {
@@ -822,7 +824,7 @@ func TestPlanNewPart_NPWorkedLeft_ASeedHoldingWorkStaysOpen(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs real git against a fake HQ")
 	}
-	for _, work := range []string{"a commit of its own", "described", "named anew"} {
+	for _, work := range []string{"a commit of its own", "described", "named anew", "a person's words", "a person's words beside a newer head"} {
 		for _, onto := range []string{"GitHub's empty main", "another history"} {
 			t.Run(work+" on "+onto, func(t *testing.T) {
 				t.Parallel()
@@ -844,6 +846,10 @@ func TestPlanNewPart_NPWorkedLeft_ASeedHoldingWorkStaysOpen(t *testing.T) {
 					f.described["app#1"] = *f.branchHead(t.Context(), seed)
 				case "named anew":
 					seed.Title = "The shop"
+				case "a person's words":
+					seed.Body = "Keep this one, I build on it."
+				case "a person's words beside a newer head":
+					seed.Revision = &hq.ChangeRevision{HeldBody: "Keep this one, I build on it."}
 				default:
 					head := *f.branchHead(t.Context(), seed)
 					f.git(t.Context(), dir, "update-ref", seed.Branch, commit(head+"^{tree}", "-p", head, "-m", "Keep this work"))
