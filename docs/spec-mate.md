@@ -4904,7 +4904,7 @@ crosses the conversation.
   nothing `zcp repo` reads; with no part wired they send the agent to plan first into the
   repository, reading the stack from the address, and never to push that history itself
   (zcp `TestOriginRequest_OROutside_KeptInMatePlansFirstIntoTheRepository`). From connect on, HQ itself refuses a land into a repository whose GitHub app remote it
-  holds (`409 repo_mirrored`), which the seed's reread of `main` settles like any refusal. A
+  holds (`409 repo_mirrored`), and one into a repository whose first commit is another's: `coming` (the person's code is on its way in), `asked` (a Mate waits for the person's answer), `unborn` (it has no `main`), `draft` (an open change brings the first code). The seed's reread of `main` settles each like any refusal. A
   repository that already diverged this way is brought in step by the realignment below. zcp
   `TestPooledPlan_PPOriginAsk_NothingLandsWhileTheAskIsOpen`, `TestHQOriginAsk_OAHeld_HeldUntilEnded`.
 - **HQ alone pushes to GitHub.** Every checkout's `origin` is its repository in HQ,
