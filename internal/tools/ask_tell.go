@@ -54,7 +54,7 @@ type AskHeldResult struct {
 // written since. What did not answer is an error, never "not held".
 func AskHeld(ctx context.Context, deps AskDeps, asked AskedValue) (AskHeldResult, error) {
 	if asked.Environment != "" {
-		app := observedApp{doer: deps.HTTP, projectID: deps.RT.ProjectID, rt: deps.RT}
+		app := observedApp{doer: deps.HTTP, projectID: deps.RT.ProjectID, rt: deps.RT, stateDir: deps.StateDir}
 		name := held.Name{Service: asked.Service, Key: asked.Key}
 		answers, err := app.ValuesHeld(ctx, asked.Environment, []held.Name{name})
 		if err != nil {

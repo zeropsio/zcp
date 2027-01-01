@@ -1,13 +1,17 @@
 package tools
 
 import (
+	"encoding/json"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/zeropsio/zcp/internal/held"
+	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/recipe"
 	"github.com/zeropsio/zcp/internal/runtime"
@@ -109,5 +113,61 @@ func TestGroupRecipe_RPToSetUnread_AnUnreadVaultIsSaidBesideTheResult(t *testing
 	waited, ok := recipePassWaitedFor(lab.stateDir, asked, recipePairRecords(lab.stateDir))
 	if !ok || !strings.Contains(strings.Join(waited.Unread, "\n"), want) {
 		t.Errorf("a pass that waited says %q, %v; want the same", waited.Unread, ok)
+	}
+}
+
+// A pass over the recipe that reads a declined value as held ends its decline.
+//
+// witness: internal/tools/hq_recipe.go | rt: rt, stateDir: stateDir} → rt: rt}
+func TestGroupRecipe_DVDeclinedPass_APassThatReadsTheValueEndsTheDecline(t *testing.T) {
+	// non-parallel: the Mate's profile is the process environment.
+	lab := newClosureLab(t)
+	lab.hq.landOnMain("appdev", map[string]string{"zerops.yaml": closureFixed})
+	lab.mock.WithServiceEnv("svc-appstage", []platform.ServiceEnvVar{{Key: "MAIL_KEY", Content: "x", Type: platform.ServiceEnvUser, Sensitive: true}})
+	lab.hq.observed = func(in hq.ObservationRequest) string {
+		if in.Action == observeEnvironments {
+			return observeTestWire(t, in.Action, `{"environments":[{"projectId":"P_PROD","name":"production","tier":"production"}]}`, http.StatusOK)
+		}
+		values, err := json.Marshal(in.Values)
+		if err != nil {
+			t.Error(err)
+		}
+		return observeTestWire(t, in.Action, `{"projectId":"P_PROD","variables":[],"values":`+strings.ReplaceAll(string(values), "}", `,"answer":`+hqHeld+"}")+"}", http.StatusOK)
+	}
+	declineInProduction(t, lab.stateDir, "app", "MAIL_KEY")
+
+	reconcileMateRepositories(t.Context(), lab.mock, lab.hq.client(), lab.ssh, lab.rt, lab.stateDir, hqPassBackedOff, lab.schemas)
+
+	if ops.ServiceAskDeclined(lab.stateDir, "P_PROD", "app", "MAIL_KEY") {
+		t.Error("the decline of a value the pass read as held still stands")
+	}
+}
+
+// So does the Mate's own look at an open card.
+//
+// witness: internal/tools/ask_tell.go | rt: deps.RT, stateDir: deps.StateDir} → rt: deps.RT}
+func TestAskHeld_DVDeclinedCard_TheLookAtAnOpenCardEndsTheDecline(t *testing.T) {
+	// non-parallel: the Mate's identity and profile are the process environment.
+	fake, _ := appObserveHQ(t)
+	hqtest.Link(t, fake.URL, "P_MATE", "good")
+	observeTestProfile(t)
+	deps := AskDeps{HTTP: fake.Client(), RT: runtime.Info{InContainer: true, MateEnabled: true, ProjectID: "P_MATE"}, StateDir: t.TempDir()}
+	declineInProduction(t, deps.StateDir, "api", "DATABASE_PASSWORD")
+
+	got, err := AskHeld(t.Context(), deps, AskedValue{Service: "api", Key: "DATABASE_PASSWORD", Environment: "P_PROD"})
+
+	if err != nil || !got.Held {
+		t.Fatalf("AskHeld = %+v, %v, want it held", got, err)
+	}
+	if ops.ServiceAskDeclined(deps.StateDir, "P_PROD", "api", "DATABASE_PASSWORD") {
+		t.Error("the decline of a value the look read as held still stands")
+	}
+}
+
+func declineInProduction(t *testing.T, stateDir, service, key string) {
+	t.Helper()
+	req := &ops.EnvRequestResult{Environment: "P_PROD", Scope: ops.EnvRequestScopeService, ServiceHostname: service, Key: key}
+	if ok, err := ops.DeclineVaultAsk(stateDir, req, time.Unix(100, 0)); err != nil || !ok {
+		t.Fatalf("record decline = %v, %v", ok, err)
 	}
 }

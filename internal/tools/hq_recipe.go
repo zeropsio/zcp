@@ -725,7 +725,7 @@ func composeGroupRecipePass(
 		return groupRecipeComposition{}, recipeOutcome{Line: fmt.Sprintf("the group recipe is not proposed yet (%v) — retrying on the next pass.", err)}, false
 	}
 	var outcome recipeOutcome
-	app := observedApp{doer: httpClient, projectID: rt.ProjectID, rt: rt}
+	app := observedApp{doer: httpClient, projectID: rt.ProjectID, rt: rt, stateDir: stateDir}
 	var environments []appEnvironment
 	mainRead.Go(func() { open(repo.AppID) })
 	listRead.Go(func() { environments = recipeEnvironments(ctx, app) })

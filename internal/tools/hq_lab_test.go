@@ -96,7 +96,9 @@ type fakeHQ struct {
 	failOn     func(*http.Request) bool
 	// unobserved: HQ refuses what a Mate observes (/api/mate/observe).
 	unobserved bool
-	calls      []string
+	// observed, when set, answers what a Mate observes, from its request.
+	observed func(hq.ObservationRequest) string
+	calls    []string
 	// credential is the one Git credential HQ takes now from the dev service's
 	// git: a new one sent over the link revokes the one before. The project
 	// key, which the Mate's API and zcp's own git present, does not change.
@@ -290,6 +292,12 @@ func (f *fakeHQ) serve(w http.ResponseWriter, r *http.Request, backend http.Hand
 	}
 	if r.URL.Path == "/api/mate/observe" && f.unobserved {
 		writeHQJSON(w, http.StatusForbidden, map[string]string{"code": "observation_refused"})
+		return
+	}
+	if r.URL.Path == "/api/mate/observe" && f.observed != nil {
+		var in hq.ObservationRequest
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		_, _ = w.Write([]byte(f.observed(in)))
 		return
 	}
 	if r.URL.Path == "/api/mate/observe" { // the app has no Stage and no Production yet
