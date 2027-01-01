@@ -385,7 +385,7 @@ func GitTagCommit(listed, version string) string {
 func BuildGitTagPushCommand(workingDir, remote, version, commit string) string {
 	qv := shellQuote(version)
 	return fmt.Sprintf(
-		"cd %s && { test \"$(git rev-parse -q --verify %s)\" = %s || git tag -a %s -m %s %s || { echo %s; false; }; } && GIT_TERMINAL_PROMPT=0 git %s push --porcelain %s %s",
-		shellQuote(workingDir), shellQuote("refs/tags/"+version+"^{commit}"), shellQuote(commit), qv, shellQuote("release "+version), shellQuote(commit), shellQuote(gitTagNotMade), gitCredentialHelperArgs(), shellQuote(remote), shellQuote("refs/tags/"+version),
+		"cd %s && { test \"$(git rev-parse -q --verify %s)\" = %s || git tag -a %s -m %s %s || { echo %s; false; }; } && GIT_TERMINAL_PROMPT=0 git %s push --porcelain --no-follow-tags %s %s",
+		shellQuote(workingDir), shellQuote("refs/tags/"+version+"^{commit}"), shellQuote(commit), qv, shellQuote("release "+version), shellQuote(commit), shellQuote(gitTagNotMade), gitCredentialHelperArgs(), shellQuote(remote), shellQuote("refs/tags/"+version+":refs/tags/"+version),
 	)
 }

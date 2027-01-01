@@ -237,7 +237,7 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 	pushedAt := time.Now()
 	pushOut, pushErrOut, pushErr := runGitPushCapture(ctx, workingDir,
 		[]string{"GIT_TERMINAL_PROMPT=0"},
-		"push", pushTo, branch,
+		"push", "--no-follow-tags", pushTo, branch,
 	)
 	if pushErr != nil {
 		return handleLocalGitPushFailure(ctx, hostname, pushTo, effectiveRemote, branch, workingDir, pushErr, refused)
@@ -344,6 +344,22 @@ func originPushAddress(ctx context.Context, workingDir, recorded, fetched string
 		}
 	}
 	return address
+}
+
+// originPushesOnlyTo reports whether a push to origin from the working
+// directory goes to the recorded repository and nowhere else; true when git
+// does not answer.
+func originPushesOnlyTo(ctx context.Context, recorded string) bool {
+	destinations, err := runGit(ctx, "", "remote", "get-url", "--push", "--all", "origin")
+	if err != nil {
+		return true
+	}
+	for line := range strings.Lines(destinations) {
+		if pushesElsewhere(recorded, topology.RepoURLWithoutCredential(strings.TrimSpace(line))) {
+			return false
+		}
+	}
+	return true
 }
 
 // localPushBranch is the branch a push sends: the one named, else the branch

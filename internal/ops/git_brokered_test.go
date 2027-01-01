@@ -158,7 +158,7 @@ func TestBrokeredGit_GBFastForward_AnIgnoredSecretStaysInTheCheckout(t *testing.
 		"upstream pull":    {"pull --ff-only", false, "LOCAL=1\n", ""},
 		"identical file":   {"merge --ff-only origin/one", true, "PUSHED=1\n", "one"},
 		"unrelated change": {"pull --ff-only origin plain", false, "LOCAL=1\n", "plain"},
-		"merge's options":  {"pull --ff-only --autostash --no-stat --no-commit --rebase=false origin plain", false, "LOCAL=1\n", "plain"},
+		"merge's options":  {"pull --ff-only --autostash --no-stat --no-commit --no-log --rebase=false origin plain", false, "LOCAL=1\n", "plain"},
 		"they guard too":   {"pull --ff-only --autostash origin one", true, "LOCAL=1\n", ""},
 		"a rebase asked":   {"pull --ff-only --rebase origin plain", false, "LOCAL=1\n", "plain"},
 	} {

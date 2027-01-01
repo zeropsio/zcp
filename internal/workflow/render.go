@@ -159,7 +159,10 @@ func problemSettings(settings []hq.ProblemSetting) string {
 	for _, setting := range settings {
 		to := string(setting.To)
 		var text string
-		if json.Unmarshal(setting.To, &text) == nil {
+		switch {
+		case to == "" || to == "null":
+			to = "the default"
+		case json.Unmarshal(setting.To, &text) == nil:
 			to = text
 		}
 		said = append(said, strings.TrimSpace(setting.Service+" "+setting.Field)+" to "+to)

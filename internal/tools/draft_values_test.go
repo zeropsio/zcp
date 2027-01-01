@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,9 +18,11 @@ import (
 
 	"github.com/zeropsio/zcp/internal/held"
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
+	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/workflow"
 )
 
@@ -230,6 +234,30 @@ func TestDraftValues_DVDeclinedAnswered_AGivenValueEndsTheDecline(t *testing.T) 
 	said(hqHeld, time.Now())
 	if got := said(missing, time.Now()); strings.Contains(got, "declined") || !strings.Contains(got, `Stage "A" has none`) || !strings.Contains(got, "you ask for it") {
 		t.Errorf("got %q, want the value asked for again", got)
+	}
+}
+
+// A reveal that reads the value as held ends its decline too.
+// witness: internal/tools/app_propose.go | ops.EndServiceDeclineOfHeld(a.stateDir, projectID, name.Service, name.Key, began) → _ = began
+func TestDraftValues_DVDeclinedSeen_AValueReadForARevealEndsTheDecline(t *testing.T) {
+	// non-parallel: the Mate's identity and profile are the process environment.
+	observeTestProfile(t)
+	dir := t.TempDir()
+	req := &ops.EnvRequestResult{Environment: "P_A", Scope: ops.EnvRequestScopeService, ServiceHostname: "app", Key: "SMTP_HOST"}
+	if ok, err := ops.DeclineVaultAsk(dir, req, time.Unix(100, 0)); err != nil || !ok {
+		t.Fatalf("record decline = %v, %v", ok, err)
+	}
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(observeTestWire(t, "variables", `{"projectId":"P_A","variables":[],"values":[{"service":"app","key":"SMTP_HOST","answer":`+hqHeld+`}]}`, http.StatusOK)))
+	}))
+	defer fake.Close()
+	hqtest.Link(t, fake.URL, "P_MATE", "good")
+	app := observedApp{doer: fake.Client(), projectID: "P_MATE", rt: runtime.Info{InContainer: true, MateEnabled: true}, stateDir: dir}
+	if _, err := app.ValuesHeld(t.Context(), "P_A", []held.Name{{Service: "app", Key: "SMTP_HOST"}}); err != nil {
+		t.Fatal(err)
+	}
+	if ops.ServiceAskDeclined(dir, "P_A", "app", "SMTP_HOST") {
+		t.Error("the decline of a value read as held still stands")
 	}
 }
 

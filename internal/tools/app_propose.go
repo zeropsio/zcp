@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -99,7 +100,7 @@ func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, r
 	if !rt.InContainer || !rt.MateEnabled {
 		return
 	}
-	src := observedApp{doer: httpClient, projectID: projectID, rt: rt}
+	src := observedApp{doer: httpClient, projectID: projectID, rt: rt, stateDir: stateDir}
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_propose_service",
@@ -210,6 +211,9 @@ type observedApp struct {
 	doer      hq.Doer
 	projectID string
 	rt        runtime.Info
+	// stateDir keeps what people declined to give: a value read as held ends
+	// its decline. "" for a read that ends none.
+	stateDir string
 }
 
 func (a observedApp) observe(ctx context.Context, in hq.ObservationRequest, out any) error {
@@ -290,6 +294,7 @@ func (a observedApp) Services(ctx context.Context, projectID string) ([]platform
 // fills it. HQ alone works that out; an error is a place that could not be
 // read, where nothing is known of any of them.
 func (a observedApp) ValuesHeld(ctx context.Context, projectID string, names []held.Name) (held.Answers, error) {
+	began := time.Now()
 	answers := make(held.Answers, len(names))
 	for _, asked := range hq.ObserveValuesParts(names) {
 		var out struct {
@@ -311,6 +316,9 @@ func (a observedApp) ValuesHeld(ctx context.Context, projectID string, names []h
 				return nil, fmt.Errorf("HQ did not answer on %q of service %q", name.Key, name.Service)
 			}
 			answers[name] = answer
+			if answer.Held() {
+				ops.EndServiceDeclineOfHeld(a.stateDir, projectID, name.Service, name.Key, began)
+			}
 		}
 	}
 	return answers, nil

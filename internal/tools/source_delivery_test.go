@@ -182,6 +182,9 @@ func TestRelease_GDApproval_RequiresTheFullCommitFromThePrompt(t *testing.T) {
 // witness: internal/tools/workflow_release.go | if slices.Contains(remoteTags, version) { → if slices.Contains(remoteTags, version) || slices.Contains(existing, version) {
 // witness: internal/tools/workflow_release.go | err == nil && strings.TrimSpace(held) == commit → err == nil || strings.TrimSpace(held) == commit
 // witness: internal/tools/workflow_release.go | to = ops.ShellQuote(meta.RemoteURL) → _ = meta
+// witness: internal/tools/workflow_release.go | push := "git push --no-follow-tags " + to → push := "git push " + to
+// witness: internal/tools/workflow_release.go | ops.ShellQuote(ref+":"+ref) → ops.ShellQuote(ref)
+// witness: internal/tools/workflow_release.go | if !originPushesOnlyTo(ctx, meta.RemoteURL) { → if pushesElsewhere(meta.RemoteURL, originPushAddress(ctx, "", meta.RemoteURL, meta.RemoteURL)) {
 func TestRelease_GDLocalTag_OnlyOffersToPushTheConfirmedCommit(t *testing.T) {
 	for _, tc := range []struct {
 		name, want                    string
@@ -194,6 +197,8 @@ func TestRelease_GDLocalTag_OnlyOffersToPushTheConfirmedCommit(t *testing.T) {
 		{"both", "already exists on the remote", true, false, true, false, "recorded", ""},
 		{"free, origin pushes to a fork", "git tag -a", false, false, false, true, "pushes to mirror", "recorded"},
 		{"local, origin pushes to a fork", "already exists locally", true, false, false, true, "pushes to mirror", "recorded"},
+		{"local, origin pushes to a fork too", "already exists locally", true, false, false, true, "pushes to both", "recorded"},
+		{"local, the checkout sends tags along and elsewhere", "already exists locally", true, false, false, true, "sends tags along", "recorded"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			lab := newPushByName(t, true, tc.origin)
@@ -222,8 +227,12 @@ func TestRelease_GDLocalTag_OnlyOffersToPushTheConfirmedCommit(t *testing.T) {
 				runGitFixtureCmd(t, lab.dir, "tag", "-a", "v1.0.0", "-m", "release")
 			}
 			_, offered, _ := strings.Cut(said, "git push ")
-			repository, _, _ := strings.Cut(offered, " ")
-			runGitFixtureCmd(t, lab.dir, "push", strings.Trim(repository, "'"), "refs/tags/v1.0.0")
+			offered, _, _ = strings.Cut(offered, "\"")
+			words := strings.Fields(strings.ReplaceAll(offered, "'", ""))
+			runGitFixtureCmd(t, lab.dir, append([]string{"push"}, words...)...)
+			if got := lab.git(lab.recorded, "tag", "--list"); got != "v1.0.0" {
+				t.Errorf("the offered push put the tags %q on the repository, want the confirmed one alone", got)
+			}
 			if got := lab.holding("refs/tags/v1.0.0"); got != tc.to {
 				t.Errorf("the offered push put the tag on %s, want %s", got, tc.to)
 			}
@@ -425,6 +434,7 @@ func TestGitPush_GDBranch_AwaitsABuildOnlyOfTheBranchThatStartsOne(t *testing.T)
 // witness: internal/tools/deploy_git_push.go | status.EventType == platform.IntegrationEventTag → status.EventType == platform.IntegrationEventBranch
 // witness: internal/tools/deploy_local_git.go | warnings = append(warnings, p.builds.warnings...) → _ = p.builds.warnings
 // witness: internal/tools/deploy_git_push.go | if (isTag || maybeTag) && → if isTag &&
+// witness: internal/tools/deploy_git_push.go | name = strings.TrimPrefix(name, "tags/") → _ = name
 // witness: internal/tools/deploy_git_push.go | tagMatches(status.TagRegex, name) { → (true || tagMatches(status.TagRegex, name)) {
 func TestGitPush_GDWebhook_BranchPushSkipsTagsAndNamesUncertainBuilds(t *testing.T) {
 	tag := threeStageServices().WithIntegrationStatus("svc-web", platform.IntegrationStatus{EventType: platform.IntegrationEventTag, TagRegex: "^prod-.*$"})
@@ -439,6 +449,7 @@ func TestGitPush_GDWebhook_BranchPushSkipsTagsAndNamesUncertainBuilds(t *testing
 		{"tag", "HEAD:refs/tags/prod-1", tag, "Watch the build", true},
 		{"tag of another name", "HEAD:refs/tags/v1.0.0", tag, "webstage builds only tags matching ^prod-.*$", false},
 		{"tag by its short name", "prod-1", tag, "prod-1 may be a branch", true},
+		{"tag under tags/", "tags/prod-1", tag, "prod-1 may be a branch", true},
 		{"lookup unavailable", "main", platform.NewMock(), unread, true},
 		{"status unavailable", "main", threeStageServices().WithError("GetServiceStackIntegrationStatus", errors.New("unavailable")), unread, true},
 	} {

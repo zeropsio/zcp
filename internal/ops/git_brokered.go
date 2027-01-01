@@ -91,7 +91,7 @@ func (args BrokeredGitArgs) appendCommand(argv []string) []string {
 			case "--no-recurse-submodules", "--recurse-submodules=no", "--recurse-submodules=false":
 				recurse = "false"
 				rest = append(rest, a)
-			case "--autostash", "--no-autostash", "--stat", "--no-stat", "-n", "--summary", "--no-summary", "--commit", "--no-commit":
+			case "--autostash", "--no-autostash", "--stat", "--no-stat", "-n", "--summary", "--no-summary", "--commit", "--no-commit", "--log", "--no-log", "--signoff", "--no-signoff", "--no-verify", "--verify", "--verify-signatures", "--no-verify-signatures":
 				mergeOnly += " " + a
 			default:
 				rest = append(rest, a)

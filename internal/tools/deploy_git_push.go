@@ -323,6 +323,8 @@ func pushBuildsOf(ctx context.Context, client platform.Client, projectID, stateD
 			status := webhookTrigger(ctx, client, projectID, host)
 			if status.EventType == platform.IntegrationEventTag {
 				name, isTag := strings.CutPrefix(destination, "refs/tags/")
+				// git reads tags/<name> as refs/tags/<name> too.
+				name = strings.TrimPrefix(name, "tags/")
 				// A short name says not whether git takes it for a tag.
 				maybeTag := status.TagRegex != "" && !strings.HasPrefix(destination, "refs/") && destination != "" && destination != meta.TrackedRef
 				if (isTag || maybeTag) && tagMatches(status.TagRegex, name) {

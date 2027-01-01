@@ -92,6 +92,13 @@ func newPushByName(t *testing.T, recorded bool, origin string) *pushByName {
 		runGitFixtureCmd(t, lab.dir, "remote", "set-url", "origin", lab.mirror)
 	case "pushes to mirror":
 		runGitFixtureCmd(t, lab.dir, "remote", "set-url", "--push", "origin", lab.mirror)
+	case "pushes to both":
+		runGitFixtureCmd(t, lab.dir, "remote", "set-url", "--push", "origin", lab.recorded)
+		runGitFixtureCmd(t, lab.dir, "remote", "set-url", "--push", "--add", "origin", lab.mirror)
+	case "sends tags along":
+		runGitFixtureCmd(t, lab.dir, "tag", "-a", "v0.9.0", "-m", "never released")
+		runGitFixtureCmd(t, lab.dir, "config", "push.followTags", "true")
+		runGitFixtureCmd(t, lab.dir, "config", "remote.origin.push", "refs/tags/*:refs/tags/test/*")
 	}
 	setupDeployedService(t, lab.stateDir, "appdev", "")
 	if err := workflow.UpdateServiceMeta(lab.stateDir, "appdev", func(m *workflow.ServiceMeta) error {

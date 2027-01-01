@@ -53,8 +53,9 @@ func TestRenderHQProblems_HPSettings_TheSettingsOfAFindingAreSaid(t *testing.T) 
 	got := RenderHQProblems([]HQProblem{{Problem: hq.Problem{Code: "ha_needs_copies", What: "It broke", Evidence: &hq.ProblemEvidence{Settings: []hq.ProblemSetting{
 		{Service: "api", Field: "minContainers", To: json.RawMessage("2")},
 		{Service: "db", Field: "mode", To: json.RawMessage("\"HA\"")},
+		{Service: "cache", Field: "profileOverrides.maxmemory-policy", To: json.RawMessage("null")},
 	}}}}})
-	if want := "settings api minContainers to 2, db mode to HA"; !strings.Contains(got, want) {
+	if want := "settings api minContainers to 2, db mode to HA, cache profileOverrides.maxmemory-policy to the default"; !strings.Contains(got, want) {
 		t.Errorf("ASSERTION: a finding names the settings HQ would change, %q, got:\n%s", want, got)
 	}
 }
