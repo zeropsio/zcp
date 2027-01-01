@@ -143,7 +143,7 @@ func TestBuildBrokeredGitCommand_QuotesEveryArgument_RunsInCheckout(t *testing.T
 	})
 }
 
-// witness: internal/ops/git_brokered.go | if [ -n "$own" ]; then → if false; then
+// witness: internal/ops/git_brokered.go | if [ -n "$own$lost" ]; then → if false; then
 // witness: internal/ops/git_brokered.go | mergeOnly += " " + a → rest = append(rest, a)
 func TestBrokeredGit_GBFastForward_AnIgnoredSecretStaysInTheCheckout(t *testing.T) {
 	t.Parallel()
@@ -197,6 +197,46 @@ func TestBrokeredGit_GBFastForward_AnIgnoredSecretStaysInTheCheckout(t *testing.
 				t.Errorf("HEAD = %s, want %s", got, want)
 			}
 			assertLabFiles(t, dir, map[string]string{".env": tt.body})
+		})
+	}
+}
+
+// witness: internal/ops/git_brokered.go | git.OwnIgnoredRead("HEAD", `"$tip"`) → git.OwnIgnoredRead("HEAD", "HEAD")
+func TestBrokeredGit_GBIgnored_AnIgnoredFileStaysInTheCheckout(t *testing.T) {
+	t.Parallel()
+	origin, heads := ownEnvOrigin(t)
+	for name, tt := range map[string]struct {
+		call, file, body, advance string
+	}{
+		"merge":          {"merge --ff-only origin/one", "one.txt", "mine", ""},
+		"pull":           {"pull --ff-only origin one", "one.txt", "mine", ""},
+		"identical file": {"merge --ff-only origin/one", "one.txt", "one", "one"},
+		"another file":   {"pull --ff-only origin one", "notes.txt", "mine", "one"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			gitIn(t, dir, "clone", "-q", "-b", "main", origin, ".")
+			want := gitIn(t, dir, "rev-parse", "HEAD")
+			putOwn(t, dir, ".git/info/exclude", tt.file+"\n")
+			putOwn(t, dir, tt.file, tt.body)
+			args, err := ParseBrokeredGitArgs(strings.Fields(tt.call))
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := exec.CommandContext(t.Context(), "sh", "-c", BuildBrokeredGitCommand(dir, args)).CombinedOutput() //nolint:gosec // the broker's command over test paths
+			if tt.advance != "" {
+				want = heads[tt.advance]
+				if err != nil {
+					t.Errorf("%s failed: %v\n%s", tt.call, err, out)
+				}
+			} else if err == nil || strings.Count(string(out), tt.file) != 1 {
+				t.Errorf("%s = %v, %q, want a refusal naming %s once", tt.call, err, out, tt.file)
+			}
+			if got := gitIn(t, dir, "rev-parse", "HEAD"); got != want {
+				t.Errorf("HEAD = %s, want %s", got, want)
+			}
+			assertLabFiles(t, dir, map[string]string{tt.file: tt.body})
 		})
 	}
 }

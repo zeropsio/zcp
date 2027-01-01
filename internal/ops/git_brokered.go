@@ -124,9 +124,9 @@ func (args BrokeredGitArgs) appendCommand(argv []string) []string {
 	}
 	script := `!advance() { ` + resolve +
 		`tip=$(git rev-parse --verify --end-of-options "$ref^{commit}") || exit 1; ` +
-		`own=$(` + git.OwnSecretsRead("HEAD", "$tip") + `) || exit 1; ` +
-		`if [ -n "$own" ]; then printf '%s\n' 'Move these local files outside the checkout before retrying the fast-forward.' >&2; ` +
-		`printf '%s\n' "$own" | cut -d: -f2- >&2; exit 1; fi; ` +
+		`own=$(` + git.OwnSecretsRead("HEAD", "$tip") + `) && lost=$(` + git.OwnIgnoredRead("HEAD", `"$tip"`) + `) || exit 1; ` +
+		`if [ -n "$own$lost" ]; then printf '%s\n' 'Move these local files outside the checkout before retrying the fast-forward.' >&2; ` +
+		`printf '%s\n' "$own" "$lost" | sed -n 's/^[^:]*://p' | sort -u >&2; exit 1; fi; ` +
 		`exec git merge --ff-only` + mergeOnly + ` "$@" "$tip"; }; advance`
 	argv = append(argv, "-c", "alias.safe-advance="+script, "safe-advance")
 	return append(argv, rest...)
