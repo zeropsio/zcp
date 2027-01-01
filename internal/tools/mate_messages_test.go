@@ -442,7 +442,7 @@ func TestMessageMate_MMUnsure_ALostAnswerIsRepeatedUnderTheMessagesOwnID(t *test
 	}
 }
 
-// witness: internal/tools/mate_stands.go | case "update": → case "updating":
+// witness: internal/tools/mate_stands.go | case hq.LinkUpdate: → case "updating":
 func TestMateMessages_MMUpdating_UpdateBeatsRunning(t *testing.T) {
 	t.Parallel()
 	line, note := receiverWords(t, `{"act":null,"link":"update","receives":true,"delivery":"on-wake","computer":{"project":"ACTIVE","containers":[{"status":"ACTIVE"}]}}`)

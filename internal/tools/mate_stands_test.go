@@ -44,6 +44,7 @@ func TestMateStands_MMStanding_ListAndSendAgree(t *testing.T) {
 		{"", "needs_update", "", "needs an update", "It needs an update, so it gets the message once it updates. Its answer comes back here then."},
 	} {
 		t.Run(tc.state, func(t *testing.T) {
+			t.Parallel()
 			facts := map[string]any{"act": nil, "link": tc.link, "delivery": "on-wake", "receives": true}
 			if tc.act != "" {
 				facts["act"] = tc.act

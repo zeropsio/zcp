@@ -31,6 +31,19 @@ type Peer struct {
 	MateReceiver
 }
 
+// What HQ says of a Mate's connection to it (MateReceiver.Link).
+const (
+	LinkUp          = "up"
+	LinkDown        = "down"
+	LinkUpdate      = "update"
+	LinkRestart     = "restart"
+	LinkNeedsUpdate = "needs_update"
+	LinkKeyRefused  = "key_refused"
+)
+
+// ActStarting is HQ's word for a Mate that is being started (MateReceiver.Act).
+const ActStarting = "starting"
+
 // MateReceiver holds the public facts common to a peer and a detailed send.
 type MateReceiver struct {
 	Act               string        `json:"act,omitempty"`
