@@ -281,12 +281,22 @@ const recipeRequiredAgain = `Then call zerops_workflow action="group-recipe", or
 // readRecipeRecord is what the last recipe pass recorded; empty when it
 // recorded nothing or the record cannot be read.
 func readRecipeRecord(stateDir string) recipeRequiredRecord {
+	record := storedRecipeRecord(stateDir)
+	if record.AppID == "" {
+		return recipeRequiredRecord{}
+	}
+	return record
+}
+
+// storedRecipeRecord is the record as it lies in the file, also one an older
+// zcp wrote, which names no application: whose verdict it holds is unknown.
+func storedRecipeRecord(stateDir string) recipeRequiredRecord {
 	data, err := os.ReadFile(filepath.Join(stateDir, hqStateDir, recipeRequiredFile))
 	if err != nil {
 		return recipeRequiredRecord{}
 	}
 	var record recipeRequiredRecord
-	if json.Unmarshal(data, &record) != nil || record.AppID == "" {
+	if json.Unmarshal(data, &record) != nil {
 		return recipeRequiredRecord{}
 	}
 	return record

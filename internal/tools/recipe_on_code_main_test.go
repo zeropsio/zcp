@@ -3,6 +3,8 @@ package tools
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -137,7 +139,29 @@ func equalBools(a, b []bool) bool {
 	return true
 }
 
-// witness: internal/tools/recipe_on_code_main.go | return err == nil && len(readRecipeRecord(stateDir).forApp(app).Waiting) > 0 → return err == nil && app != nil && len(readRecipeRecord(stateDir).Waiting) > 0
+// A record an older zcp left names no application; its waiting part still
+// gets its pass.
+// witness: internal/tools/recipe_on_code_main.go | record := storedRecipeRecord(stateDir) → record := readRecipeRecord(stateDir)
+func TestKeepRecipeOnCodeMain_RPOldWait_ARecordOfAnOlderZCPRunsThePass(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, hqStateDir, recipeRequiredFile)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"waiting":[{"host":"appstage","repo":"appdev"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := labApp
+	if !recipeSetupWaiting(dir, hq.HeardMateRead(hq.MateFacts{AppID: &app})) {
+		t.Error("a part an older zcp left waiting runs no pass")
+	}
+	if steps := recipeStatusSteps(dir, nil); len(steps) != 0 {
+		t.Errorf("status shows a verdict of no known application: %q", steps)
+	}
+}
+
+// witness: internal/tools/recipe_on_code_main.go | record = record.forApp(app) → _ = record.forApp(app)
 func TestKeepRecipeOnCodeMain_RPMovedWait_OnlyItsOwnSetupRunsThePass(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

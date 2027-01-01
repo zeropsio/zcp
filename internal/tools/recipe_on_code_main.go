@@ -164,7 +164,17 @@ func codeMainsMoved(was, now map[string]string) bool {
 	return false
 }
 
+// recipeSetupWaiting says whether the last pass for the Mate's application
+// left a part out until its setup is on main. A record that names no
+// application counts too: the pass it asks for writes one that does.
 func recipeSetupWaiting(stateDir string, read hq.MateRead) bool {
 	app, err := read.App()
-	return err == nil && len(readRecipeRecord(stateDir).forApp(app).Waiting) > 0
+	if err != nil || app == nil {
+		return false
+	}
+	record := storedRecipeRecord(stateDir)
+	if record.AppID != "" {
+		record = record.forApp(app)
+	}
+	return len(record.Waiting) > 0
 }
