@@ -26,6 +26,7 @@ func TestInventory_INPaths_KeepsEveryLanding(t *testing.T) {
 		{"large", strings.Repeat("x", 160), 140, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			root := t.TempDir()
 			tree := filepath.Join(root, "tree")
 			runGit(t, root, "init", "-q", "-b", "main", tree)

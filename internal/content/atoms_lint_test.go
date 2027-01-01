@@ -509,6 +509,7 @@ func TestAtomAuthoringLint_ALHistory_RecoveryKeepsGitMetadata(t *testing.T) {
 		{"git stash list", false},
 	} {
 		t.Run(tc.line, func(t *testing.T) {
+			t.Parallel()
 			atom := AtomFile{Name: "recovery.md", Content: "---\nphases: [idle]\n---\n" + tc.line}
 			got := regexLintRules(buildAtomLintCtx(atom))
 			if (len(got) > 0) != tc.reject {

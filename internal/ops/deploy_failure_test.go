@@ -693,6 +693,7 @@ func TestClassifyDeployFailure_LPFileLimit_FileSizeTakesPrecedenceOverHookDeclin
 		{"protected branch", "remote: error: GH006: Protected branch update failed for refs/heads/main.", "transport:git-protected-branch", "pull request"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			output := tc.refusal + "\n ! [remote rejected] main -> main (pre-receive hook declined)"
 			got := ClassifyDeployFailure(failedGitPush(output, "exit status 1"))
 			assertClassification(t, got, topology.FailureClassConfig, tc.signal, "")

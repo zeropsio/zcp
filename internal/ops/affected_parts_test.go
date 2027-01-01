@@ -87,6 +87,7 @@ func TestAffectedParts_AFEmpty_OnlyAddedPartsAndTheirCallersJoin(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			got := AffectedParts(Affecting{Parts: parts, Touched: []string{"web"}, Stated: []hq.PartRef{}, Added: tc.added})
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("affected = %+v, want %+v", got, tc.want)

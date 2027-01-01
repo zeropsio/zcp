@@ -340,6 +340,7 @@ func TestCheckLog_KLCoverage_RefusalNamesCommitsWithoutBlamingAPassingPart(t *te
 		{"both parts", "", "commit " + heads["code"] + " in code and commit " + heads["web"] + " in web"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			want := "The repair addresses commit " + expected + ". The failed Preview build covered " + tt.covered + "."
 			if refusal := checkLogHeadRefusal(tt.repo, expected, checks, nil); refusal == nil || refusal.Message != want {
 				t.Errorf("refusal = %v, want %q", refusal, want)

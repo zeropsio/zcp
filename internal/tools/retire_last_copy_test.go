@@ -536,6 +536,7 @@ func TestPoolRetire_PRVolumeTree_OnlyTheBundledTreeCanGoWithoutForce(t *testing.
 		{name: "unreadable", held: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			ssh := &leaseStubSSH{fn: func(cmd string) ([]byte, error) {
 				if strings.Contains(cmd, "zcp-census 1") {
 					return []byte(census), nil

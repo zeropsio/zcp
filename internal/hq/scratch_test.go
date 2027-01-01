@@ -102,6 +102,7 @@ func TestCheckoutSave_SCCertificate_AKeyAddedToACertificateStaysLocal(t *testing
 		{"key removed from main's file", cert + key, cert, "", cert},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			env := []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "PATH=" + os.Getenv("PATH"), "HOME=" + dir}
 			w := &Checkout{dir: dir, git: &Scratch{dir: dir, env: env}}

@@ -808,8 +808,12 @@ func TestDeployEnds_DEPutUnsaved_ALostRollbackNamesTheRequestedVersion(t *testin
 			d := KeptCallDeps{Client: client, ProjectID: "proj-1", StateDir: stateDir}
 			answer := getTextContent(t, runAppVersion(t.Context(), d, "appstage", "prod", "av-old", "ssh"))
 			var got struct {
-				End      struct{ Word, Version, Next string }
-				Recovery RecoveryHint
+				End struct {
+					Word    string `json:"word"`
+					Version string `json:"version"`
+					Next    string `json:"next"`
+				} `json:"end"`
+				Recovery RecoveryHint `json:"recovery"`
 			}
 			if err := json.Unmarshal([]byte(answer), &got); err != nil {
 				t.Fatal(err)

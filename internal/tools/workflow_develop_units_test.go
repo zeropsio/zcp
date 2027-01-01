@@ -68,7 +68,6 @@ func TestDevelop_WDPoolScope_LegacyModeStillMapsPool(t *testing.T) {
 }
 
 // witness: internal/tools/workflow_develop.go | m.Hostname == h && m.ModeFor(h) == topology.ModeStandard { → m.Hostname == h && m.ModeFor(h) == topology.ModeStandard && m.IsAdopted() {
-// witness: internal/workflow/deploy_intent_targets.go | if roles[build.Hostname] != RoleOutOfScope { → if roles[build.Hostname] != RoleDeferred {
 func TestDevelop_WDDevClose_CreatedPairClosesOnDevAlone(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

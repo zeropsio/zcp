@@ -111,7 +111,7 @@ func TestBuildIntegration_GDNoStop_NamesWhatStillBuilds(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/workflow_release.go | return localReleaseTagSuggestion(ctx, remote) → return nil, nil, releaseFirstVersion
+// witness: internal/tools/workflow_release.go | return localReleaseTagSuggestion(ctx, remote) → return []string{}, nil, releaseFirstVersion
 // witness: internal/tools/workflow_release.go | names = append(names, strings.Fields(own)...) → _ = own
 func TestRelease_GDNextTag_FollowsTheTagsOfACheckout(t *testing.T) {
 	for _, tc := range []struct {
@@ -164,7 +164,10 @@ func TestRelease_GDApproval_RequiresTheFullCommitFromThePrompt(t *testing.T) {
 			input := WorkflowInput{Service: "weather"}
 			stubPushProof(t, LaunchPushProofResult{LocalHead: approved, RemoteHead: approved})
 			prompt, _, _ := handleRelease(t.Context(), nil, "", ssh, input, stateDir, rt)
-			var body struct{ Head, NextStep string }
+			var body struct {
+				Head     string `json:"head"`
+				NextStep string `json:"nextStep"`
+			}
 			if err := json.Unmarshal([]byte(extractText(prompt)), &body); err != nil || body.Head != approved ||
 				!strings.Contains(body.NextStep, `releaseCommit="`+approved+`"`) {
 				t.Errorf("prompt lacks the full commit or confirmation call: %s", extractText(prompt))

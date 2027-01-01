@@ -647,6 +647,7 @@ func TestGitPushRejection_LOSOURCE_PullsOnThePushedBranch(t *testing.T) {
 		{probedCommit, "", false},
 	} {
 		t.Run(tc.source+"-"+tc.resolved, func(t *testing.T) {
+			t.Parallel()
 			run := func(args ...string) (string, error) {
 				switch {
 				case args[0] == "rev-parse" && args[1] == "FETCH_HEAD":

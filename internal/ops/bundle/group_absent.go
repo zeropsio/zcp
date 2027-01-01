@@ -48,7 +48,7 @@ func (t *tierAddresses) otherDevLink(host, _ string) bool {
 func (t *tierAddresses) absentIn(value string) (host string, public bool) {
 	out := func(host string) bool {
 		_, absent := t.absent[host]
-		return absent && !t.carried[host] && !(t.mending && slices.Contains(t.elsewhere, host))
+		return absent && !t.carried[host] && (!t.mending || !slices.Contains(t.elsewhere, host))
 	}
 	value = strings.TrimSpace(value)
 	if len(t.absent) == 0 {

@@ -485,6 +485,7 @@ func TestProposeSecretAsk_SASupplied_ADeletedValueCanBeAskedForAgain(t *testing.
 		{"left empty", `{"state":"left_empty","by":"person","empty":true}`, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			in := SecretAskInput{Project: "production", Scope: "service", Service: "api", Key: "PAYMENT_KEY", Reason: "checkout needs it", StateDir: t.TempDir()}
 			app := newTestApp()
 			if _, err := WithdrawSecretAsk(t.Context(), app, in); err != nil {

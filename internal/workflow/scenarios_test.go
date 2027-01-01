@@ -1051,8 +1051,8 @@ func TestScenario_WDDevHandover_MatePairIsHandedOverFromDev(t *testing.T) {
 			Phase:       PhaseDevelopActive,
 			Environment: EnvContainer,
 			Mate:        true,
-			Services:    keptInHQ(fixSnapStandUpPair("appdev", "appstage", deployed, topology.CloseModeAuto, topology.GitPushConfigured)),
-			WorkSession: fixStandUpSession("appdev", "appstage"),
+			Services:    keptInHQ(fixSnapStandUpPair(deployed, topology.CloseModeAuto, topology.GitPushConfigured)),
+			WorkSession: fixStandUpSession(),
 		}, corpus)
 		if err != nil {
 			t.Fatal(err)
@@ -1078,8 +1078,8 @@ func TestScenario_WDDevHandoverClosed_AClosedMateSessionStillAsksForTheDraft(t *
 			Phase:       PhaseDevelopClosed,
 			Environment: EnvContainer,
 			Mate:        mate,
-			Services:    keptInHQ(fixSnapStandUpPair("appdev", "appstage", true, topology.CloseModeAuto, topology.GitPushConfigured)),
-			WorkSession: fixStandUpSession("appdev", "appstage"),
+			Services:    keptInHQ(fixSnapStandUpPair(true, topology.CloseModeAuto, topology.GitPushConfigured)),
+			WorkSession: fixStandUpSession(),
 		}, corpus)
 		if err != nil {
 			t.Fatal(err)
@@ -1109,7 +1109,7 @@ func TestScenario_WDOwnRepository_APairsOwnPushBuildsItsStage(t *testing.T) {
 			Phase:       phase,
 			Environment: EnvContainer,
 			Mate:        true,
-			Services:    fixSnapStandUpPair("appdev", "appstage", true, topology.CloseModeAuto, topology.GitPushConfigured),
+			Services:    fixSnapStandUpPair(true, topology.CloseModeAuto, topology.GitPushConfigured),
 			WorkSession: fixSession("appdev", "appstage"),
 		}, corpus)
 		if err != nil {

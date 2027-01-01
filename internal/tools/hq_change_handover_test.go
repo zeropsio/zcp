@@ -672,6 +672,7 @@ func TestDescribeChange_HCNoParts_OnlyAnExplicitEmptySelectionSendsAnEmptyArray(
 		{"explicitly empty", "[]", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			rig := newHandoverRig(t, func(*http.Request) (*http.Response, error) {
 				return previewTestAnswer(hqtest.Change(t, "edit.handover")), nil
 			})

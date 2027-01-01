@@ -317,8 +317,8 @@ func developGoldenScenarios() []goldenScenario {
 				Phase:       PhaseDevelopActive,
 				Environment: EnvContainer,
 				Mate:        true,
-				Services:    fixSnapStandUpPair("appdev", "appstage", false, topology.CloseModeUnset, topology.GitPushUnconfigured),
-				WorkSession: fixStandUpSession("appdev", "appstage"),
+				Services:    fixSnapStandUpPair(false, topology.CloseModeUnset, topology.GitPushUnconfigured),
+				WorkSession: fixStandUpSession(),
 			},
 		},
 		{
@@ -327,8 +327,8 @@ func developGoldenScenarios() []goldenScenario {
 			envelope: StateEnvelope{
 				Phase:       PhaseDevelopActive,
 				Environment: EnvContainer,
-				Services:    fixSnapStandUpPair("appdev", "appstage", true, topology.CloseModeAuto, topology.GitPushUnconfigured),
-				WorkSession: fixStandUpSession("appdev", "appstage"),
+				Services:    fixSnapStandUpPair(true, topology.CloseModeAuto, topology.GitPushUnconfigured),
+				WorkSession: fixStandUpSession(),
 			},
 		},
 		{
@@ -338,8 +338,8 @@ func developGoldenScenarios() []goldenScenario {
 				Phase:       PhaseDevelopActive,
 				Environment: EnvContainer,
 				Mate:        true,
-				Services:    keptInHQ(fixSnapStandUpPair("appdev", "appstage", true, topology.CloseModeAuto, topology.GitPushConfigured)),
-				WorkSession: fixStandUpSession("appdev", "appstage"),
+				Services:    keptInHQ(fixSnapStandUpPair(true, topology.CloseModeAuto, topology.GitPushConfigured)),
+				WorkSession: fixStandUpSession(),
 			},
 		},
 		{
@@ -502,7 +502,7 @@ func developGoldenScenarios() []goldenScenario {
 				Phase:       PhaseDevelopClosed,
 				Environment: EnvContainer,
 				Mate:        true,
-				Services:    keptInHQ(fixSnapStandUpPair("appdev", "appstage", true, topology.CloseModeAuto, topology.GitPushConfigured)),
+				Services:    keptInHQ(fixSnapStandUpPair(true, topology.CloseModeAuto, topology.GitPushConfigured)),
 				WorkSession: &WorkSessionSummary{
 					Intent:      "deploy",
 					Services:    []string{"appdev"},
@@ -993,10 +993,11 @@ func fixSnapGitPushIntegration(devHost, stageHost, typeVersion string, rc topolo
 // deployed or not as given, both halves carrying the given close-mode and push
 // state (a wired Mate's pair reads gitPush=configured once its repository is
 // wired; buildIntegration stays none — a push to HQ builds nothing).
-func fixSnapStandUpPair(devHost, stageHost string, devDeployed bool, closeMode topology.CloseDeployMode, gitPush topology.GitPushState) []ServiceSnapshot {
+func fixSnapStandUpPair(devDeployed bool, closeMode topology.CloseDeployMode, gitPush topology.GitPushState) []ServiceSnapshot {
+	const stageHost = "appstage"
 	return []ServiceSnapshot{
 		{
-			Hostname:         devHost,
+			Hostname:         "appdev",
 			TypeVersion:      "nodejs@22",
 			RuntimeClass:     topology.RuntimeDynamic,
 			Mode:             topology.ModeStandard,
@@ -1030,8 +1031,9 @@ func keptInHQ(services []ServiceSnapshot) []ServiceSnapshot {
 
 // fixStandUpSession is a Mate's stand-up session over one pair: both halves
 // declared, the stage half out of scope, the intent the Mate app sends.
-func fixStandUpSession(devHost, stageHost string) *WorkSessionSummary {
-	ws := fixSession(devHost, stageHost)
+func fixStandUpSession() *WorkSessionSummary {
+	const stageHost = "appstage"
+	ws := fixSession("appdev", stageHost)
 	ws.Intent = "Stand up development of the project."
 	ws.Roles = map[string]string{stageHost: RoleOutOfScope}
 	return ws

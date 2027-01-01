@@ -235,7 +235,7 @@ type WorkflowInput struct {
 	// 1 allowed with explicit consent, more for load).
 	RuntimeScaling map[string]launchRuntimeScaling `json:"runtimeScaling,omitempty" jsonschema:"Launch-production only: per-runtime consented container counts {hostname:{minContainers,maxContainers}}. Default (no entry) applies the production HA floor of 2."`
 	ReleaseVersion string                          `json:"releaseVersion,omitempty" jsonschema:"For a source release, omit this field to get a suggested version and commit. Confirm both with the user, then send the version (vMAJOR.MINOR.PATCH) with releaseCommit."`
-	ReleaseCommit  string                          `json:"releaseCommit,omitempty" jsonschema:"Required with releaseVersion. Send the full commit from the release prompt. It must still match the pushed tip."`
+	ReleaseCommit  string                          `json:"releaseCommit,omitempty"  jsonschema:"Required with releaseVersion. Send the full commit from the release prompt. It must still match the pushed tip."`
 	// PipelineTagRegex overrides the default tag-trigger regex
 	// (^v\\d+\\.\\d+\\.\\d+$, the Zerops-documented production
 	// recommendation). Surface only — the value is embedded in the

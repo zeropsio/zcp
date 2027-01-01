@@ -52,6 +52,8 @@ const releaseFirstVersion = "v1.0.0"
 // A pair keyed by its dev pool has no checkout: its release tags the
 // origin's tracked tip itself (releasePoolPart, docs/spec-workflows.md
 // §10 P-LP-21), through client and projectID for the pool's GIT_TOKEN.
+//
+//nolint:maintidx // one release from its questions to its tag, each refusal in the order a person meets it.
 func handleRelease(
 	ctx context.Context,
 	client platform.Client,

@@ -1005,7 +1005,8 @@ func TestPreviewPass_MRWakeDraft_ADraftWhosePoolDidNotWakeIsSaidNotStarted(t *te
 	}
 }
 
-// checkedOutSSH answers a read of a host's checkout with the branch it is on.
+// checkedOutSSH answers a read of a host's checkout with the branch it is on;
+// a host not in branches fails the read.
 type checkedOutSSH struct {
 	*rewireToolSSH
 	branches map[string]string
@@ -1013,14 +1014,19 @@ type checkedOutSSH struct {
 
 func (s checkedOutSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, error) {
 	if strings.Contains(command, "checkout-head:") {
-		return []byte("checkout-head:" + strings.Repeat("a", 40) + "\ncheckout-branch:" + s.branches[host] + "\ncheckout-clean\nlinks-none\n"), nil
+		branch, ok := s.branches[host]
+		if !ok {
+			return nil, fmt.Errorf("%s: no checkout is read here", host)
+		}
+		return []byte("checkout-head:" + strings.Repeat("a", 40) + "\ncheckout-branch:" + branch + "\ncheckout-clean\nlinks-none\n"), nil
 	}
 	return s.rewireToolSSH.ExecSSH(ctx, host, command)
 }
 
 // A wake of a Draft on a standalone dev service starts that service's stopped
 // dev server, and no other branch's or application's, nor one whose checkout
-// left the Draft since it was last read.
+// left the Draft since it was last read. A service last read on another branch
+// is not asked at all.
 // witness: internal/tools/preview_wake.go | draft.devs, draft.err = wakeDraftDevs(ctx, d, app, branch) → _ = wakeDraftDevs
 // witness: internal/tools/preview_wake.go | if dev.Branch == nil || *dev.Branch != branch { → if dev.Branch == nil {
 // witness: internal/tools/preview_wake.go | meta.HQ.AppID == app && → true &&
@@ -1047,7 +1053,7 @@ func TestPreviewPass_MRWakeDev_ADraftsWakeStartsItsStandaloneDevServer(t *testin
 	}
 	change := hq.MateChange{Number: 16, State: hq.ChangeOpen, Previews: hq.PreviewsStop, Branch: draft, Repos: []hq.ChangeRepo{{Repo: "api"}}}
 	read := wakingRead(t, hq.HeardMateRead(hq.MateFacts{Changes: []hq.MateChange{change}}), 16)
-	live := checkedOutSSH{ssh, map[string]string{"apidev": draft, "webdev": other, "olddev": draft, "leftdev": other}}
+	live := checkedOutSSH{ssh, map[string]string{"apidev": draft, "olddev": draft, "leftdev": other}}
 	d := devGitDeps{client: platform.NewMock(), stateDir: state, ssh: live, rt: runtime.Info{ProjectID: "project"}}
 	done, acted := wakePreviews(t.Context(), d, read, read.Wakes(), "app", nil, func() {})
 	if len(done) != 1 || !done[0].worked || !acted || done[0].line != "the wake of change #16: woke the dev services of its Draft: apidev" {

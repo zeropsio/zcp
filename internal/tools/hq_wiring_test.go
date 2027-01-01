@@ -700,6 +700,7 @@ func TestDevelopStart_HWMirrorStatus_AnUnreadRemoteNeverPromisesMirroring(t *tes
 		{"stopped elsewhere", "other", hq.OriginMainStopped, failed, "mirror status is unknown"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			state := hq.HeardMateRead(hq.MateFacts{AppID: &tc.app, Repos: []hq.MateRepo{
 				{Name: "appdev", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub, Main: tc.main}},
 			}})

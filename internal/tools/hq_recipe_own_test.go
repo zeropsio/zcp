@@ -177,6 +177,7 @@ func TestGroupRecipe_RPHeader_AReplacementAsksOnlyForValuesItKeeps(t *testing.T)
 		{recipeStageTier, "project: {}", false},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
+			t.Parallel()
 			var composed string
 			for _, tier := range layout.Tiers {
 				if tier.ImportPath() == tc.path {

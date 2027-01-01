@@ -126,6 +126,7 @@ func TestValidateDestructiveAck_LRStopWriter_ChangedWork(t *testing.T) {
 	t.Parallel()
 	for _, op := range []string{deleteDevOperation, deletePoolOperation, poolShrinkOperation, importOverrideOperation} {
 		t.Run(op, func(t *testing.T) {
+			t.Parallel()
 			ack := &DestructiveAck{Operation: op, AcknowledgedTargets: []string{"dev@old"}}
 			err := ValidateDestructiveAck(ack, DiagnosedDestruction{
 				Operation: op,
