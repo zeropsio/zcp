@@ -206,6 +206,7 @@ func TestBrokeredGit_GBFastForward_AnIgnoredSecretStaysInTheCheckout(t *testing.
 // settings, leaves each submodule on the commit the new revision names.
 //
 // witness: internal/ops/git_brokered.go | recurse = "true" → recurse = "false"
+// witness: internal/ops/git_brokered.go | recurse = strconv.FormatBool(pullRecurses(value)) → recurse = strconv.FormatBool(!pullRecurses(value))
 // witness: internal/ops/git_brokered.go | [ "$recurse" != true ] || git submodule update → [ "$recurse" = true ] || git submodule update
 func TestBrokeredGit_GBSubmodule_AFastForwardPullMovesItsSubmodules(t *testing.T) {
 	t.Parallel()
@@ -235,6 +236,14 @@ func TestBrokeredGit_GBSubmodule_AFastForwardPullMovesItsSubmodules(t *testing.T
 	}{
 		"asked":              {"--recurse-submodules", "", true},
 		"asked on demand":    {"--recurse-submodules=on-demand", "false", true},
+		"=on":                {"--recurse-submodules=on", "", true},
+		"in capitals":        {"--recurse-submodules=ON", "", true},
+		"=1":                 {"--recurse-submodules=1", "", true},
+		"=5":                 {"--recurse-submodules=5", "", true},
+		"=no":                {"--recurse-submodules=no", "true", false},
+		"=off":               {"--recurse-submodules=off", "true", false},
+		"=0":                 {"--recurse-submodules=0", "true", false},
+		"a log's length":     {"--log=5 --recurse-submodules", "", true},
 		"the checkout's way": {"", "true", true},
 		"turned off":         {"--recurse-submodules --no-recurse-submodules", "true", false},
 		"not asked":          {"", "", false},

@@ -8,6 +8,7 @@ import (
 	"io"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/ops/git"
@@ -85,15 +86,22 @@ func (args BrokeredGitArgs) appendCommand(argv []string) []string {
 			case "--dry-run", "--help", "-h", "--no-write-fetch-head":
 				return plain()
 			case "--ff-only", "--no-rebase", "--rebase", "-r", "--rebase=true", "--rebase=merges", "--rebase=interactive", "--rebase=false", "--no-edit":
-			case "--recurse-submodules", "--recurse-submodules=yes", "--recurse-submodules=true", "--recurse-submodules=on-demand":
+			case "--recurse-submodules":
 				recurse = "true"
 				rest = append(rest, a)
-			case "--no-recurse-submodules", "--recurse-submodules=no", "--recurse-submodules=false":
+			case "--no-recurse-submodules":
 				recurse = "false"
 				rest = append(rest, a)
 			case "--autostash", "--no-autostash", "--stat", "--no-stat", "-n", "--summary", "--no-summary", "--commit", "--no-commit", "--log", "--no-log", "--signoff", "--no-signoff", "--no-verify", "--verify", "--verify-signatures", "--no-verify-signatures":
 				mergeOnly += " " + a
 			default:
+				if strings.HasPrefix(a, "--log=") {
+					mergeOnly += " " + ShellQuote(a)
+					continue
+				}
+				if value, ok := strings.CutPrefix(a, "--recurse-submodules="); ok {
+					recurse = strconv.FormatBool(pullRecurses(value))
+				}
 				rest = append(rest, a)
 			}
 		}
@@ -143,6 +151,17 @@ func (args BrokeredGitArgs) appendCommand(argv []string) []string {
 		`git merge --ff-only` + mergeOnly + ` "$@" "$tip"` + after + `; }; advance`
 	argv = append(argv, "-c", "alias.safe-advance="+script, "safe-advance")
 	return append(argv, rest...)
+}
+
+// pullRecurses is whether git reads value of --recurse-submodules as a yes:
+// true, yes, on, on-demand and every number but zero, in any case. What git
+// reads as neither ends the fetch before it.
+func pullRecurses(value string) bool {
+	switch strings.ToLower(value) {
+	case "false", "no", "off":
+		return false
+	}
+	return strings.Trim(value, "0") != ""
 }
 
 // brokeredGitDirRoot is the only tree a `-C` may name: dev-side worktrees
