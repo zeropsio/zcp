@@ -231,7 +231,7 @@ func TestOriginStopWhy_ORStopLine_PrefersHQsSentence(t *testing.T) {
 	}
 	held[0].Connection = nil
 	answer, err = mirrorAnswerOf(ops.MirrorRequest{Repo: "app"}, held, &hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub, Main: "refused"}})
-	if err != nil || answer.Requested == nil || strings.Contains(answer.NextActions, "GitHub refused") || !strings.Contains(answer.NextActions, "has not reached GitHub") {
+	if err != nil || answer.Requested == nil || strings.Contains(answer.NextActions, "GitHub refused") || !strings.Contains(answer.NextActions, "was held back") {
 		t.Errorf("a main that did not land, HQ not saying why, is answered %q (%v)", answer.NextActions, err)
 	}
 }

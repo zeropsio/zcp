@@ -2306,7 +2306,7 @@ func TestPlanNewPart_PPFirstEnd_TheNextPlanUsesTheCurrentConnection(t *testing.T
 }
 
 // witness: internal/tools/pooled_part.go | case hq.FirstComing, hq.FirstAsked, hq.FirstUnborn, hq.FirstDraft: → case hq.FirstComing, hq.FirstUnborn, hq.FirstDraft:
-// witness: internal/tools/pooled_part.go | heldWords(*held, nil).text != "" → false
+// witness: internal/tools/pooled_part.go | worked = seedWorded(*whole) → worked = false
 func TestPlanNewPart_PPFirstRefused_OnlyTheUnchangedSeedCloses(t *testing.T) {
 	t.Parallel()
 	requireGitForLab(t)
