@@ -52,24 +52,25 @@ const gitPushRejectionMessage = "zcp will not choose for you and will never forc
 // leases exactly it, so work pushed there since is never discarded. Unknown
 // (""), no replacement is offered: nothing says what it would discard.
 // git is the command that runs git in the checkout: zcp's own, whose pull stops
-// before it writes over a file git ignores there.
+// before it writes over a file git ignores there. A submodule stays on its
+// commit: git writes over what is ignored inside one unasked.
 func buildGitPushRejectionOptions(git, remote, ref, localBranch, remoteHead string, remoteAhead int) []GitPushRejectionOption {
 	if remote != configuredRemote {
 		remote = ops.ShellQuote(remote)
 	}
 	pushed := strings.TrimPrefix(ref, "+")
 	source, branch := ops.GitPushEnds(ref)
-	switchBranch := git + " switch --no-guess --no-overwrite-ignore -- " + ops.ShellQuote(localBranch) + " && "
+	switchBranch := git + " switch --no-guess --no-overwrite-ignore --no-recurse-submodules -- " + ops.ShellQuote(localBranch) + " && "
 	options := []GitPushRejectionOption{
 		{
 			Name:        "rebase",
 			Description: "Replay your local commits on top of the remote's history, then re-push. Rewrites your local commit SHAs.",
-			Command:     switchBranch + fmt.Sprintf("%s pull --rebase %s %s", git, remote, ops.ShellQuote(branch)),
+			Command:     switchBranch + fmt.Sprintf("%s pull --no-recurse-submodules --rebase %s %s", git, remote, ops.ShellQuote(branch)),
 		},
 		{
 			Name:        "merge",
 			Description: "Merge the remote's commits into your local branch with a merge commit, then re-push.",
-			Command:     switchBranch + fmt.Sprintf("%s pull --no-rebase %s %s", git, remote, ops.ShellQuote(branch)),
+			Command:     switchBranch + fmt.Sprintf("%s pull --no-recurse-submodules --no-rebase %s %s", git, remote, ops.ShellQuote(branch)),
 		},
 		{
 			Name: "replace-remote",

@@ -233,7 +233,7 @@ func TestGitPush_NonFastForward_Classified(t *testing.T) {
 		if !strings.Contains(text, `"gitPushRejection"`) {
 			t.Errorf("expected a gitPushRejection payload, got: %s", text)
 		}
-		if !strings.Contains(text, "zcp git . pull --rebase") || !strings.Contains(text, "zcp git . pull --no-rebase") {
+		if !strings.Contains(text, "zcp git . pull --no-recurse-submodules --rebase") || !strings.Contains(text, "zcp git . pull --no-recurse-submodules --no-rebase") {
 			t.Errorf("the ways out are not zcp's git in the checkout: %s", text)
 		}
 	})

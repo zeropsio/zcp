@@ -665,7 +665,7 @@ func TestGitPushRejection_LOSOURCE_PullsOnThePushedBranch(t *testing.T) {
 				return
 			}
 			for i, flag := range []string{"--rebase", "--no-rebase"} {
-				want := "zcp git app switch --no-guess --no-overwrite-ignore -- 'topic' && zcp git app pull " + flag + " origin 'main'"
+				want := "zcp git app switch --no-guess --no-overwrite-ignore --no-recurse-submodules -- 'topic' && zcp git app pull --no-recurse-submodules " + flag + " origin 'main'"
 				if len(got) <= i || got[i].Command != want {
 					t.Errorf("want %q, got %+v", want, got)
 				}
@@ -678,7 +678,7 @@ func TestGitPushRejection_LOSOURCE_PullsOnThePushedBranch(t *testing.T) {
 // branch tracks, and the warning before a first push names the local branch of
 // a tracked refspec, as Git resolves it.
 //
-// witness: internal/tools/git_push_rejection.go | switch --no-guess --no-overwrite-ignore -- → switch --no-guess --
+// witness: internal/tools/git_push_rejection.go | switch --no-guess --no-overwrite-ignore → switch --no-guess
 // witness: internal/tools/git_push_remote_state.go | localBranch: pushedLocalBranch(run, ref) → localBranch: strings.Split(ref, ":")[0]
 func TestGitPushRejection_LOSWITCH_AnIgnoredFileStaysInTheCheckout(t *testing.T) {
 	t.Parallel()
@@ -716,8 +716,74 @@ func TestGitPushRejection_LOSWITCH_AnIgnoredFileStaysInTheCheckout(t *testing.T)
 	}
 	for _, ref := range []string{"refs/heads/main:refs/heads/main", "HEAD:main"} {
 		said := gitPushRemoteStateWarning(probeGitPushRemoteState(run, localGitCall, remote, ref))
-		if !strings.Contains(said, "-- 'main' && zcp git . pull --rebase") {
+		if !strings.Contains(said, "-- 'main' && zcp git . pull --no-recurse-submodules --rebase") {
 			t.Errorf("the warning for %s says %q, want the switch to main", ref, said)
+		}
+	}
+}
+
+// In a checkout whose git moves submodules along, neither the switch nor the
+// pull writes inside one: a file ignored there, which the pushed branch's
+// commit of it tracks, stays.
+//
+// witness: internal/tools/git_push_rejection.go | --no-overwrite-ignore --no-recurse-submodules → --no-overwrite-ignore
+// witness: internal/tools/git_push_rejection.go | pull --no-recurse-submodules --rebase → pull --rebase
+// witness: internal/tools/git_push_rejection.go | pull --no-recurse-submodules --no-rebase → pull --no-rebase
+func TestGitPushRejection_LOSUBMODULE_AFileIgnoredInASubmoduleStays(t *testing.T) {
+	t.Parallel()
+	for i, way := range []string{"rebase", "merge"} {
+		for _, on := range []string{"main", "release"} {
+			t.Run(way+" on "+on, func(t *testing.T) {
+				t.Parallel()
+				sub, remote := gitWorkingRepoFixture(t, gitBareRemoteFixture(t), "first"), gitBareRemoteFixture(t)
+				dir := gitWorkingRepoFixture(t, remote, "app")
+				git := func(args ...string) { runGitFixtureCmd(t, dir, args...) }
+				git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add", sub, "sub")
+				git("commit", "-q", "-m", "take the submodule")
+				git("branch", "release")
+				git("push", "-q", "origin", "main", "release")
+				// The remote's release moves on; the local one takes the
+				// submodule's commit that tracks local.txt.
+				git("checkout", "-q", "-b", "theirs")
+				git("commit", "-q", "--allow-empty", "-m", "theirs")
+				git("push", "-q", "origin", "theirs:release")
+				inside := filepath.Join(dir, "sub")
+				if err := os.WriteFile(filepath.Join(inside, "local.txt"), []byte("tracked"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				runGitFixtureCmd(t, inside, "checkout", "-q", "-b", "tracks")
+				runGitFixtureCmd(t, inside, "add", "-f", "local.txt")
+				runGitFixtureCmd(t, inside, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "track it")
+				git("checkout", "-q", "release")
+				git("add", "sub")
+				git("commit", "-q", "-m", "move the submodule")
+				runGitFixtureCmd(t, inside, "checkout", "-q", "main")
+				git("checkout", "-q", on)
+				git("config", "submodule.recurse", "true")
+				exclude := exec.CommandContext(t.Context(), "git", "-C", inside, "rev-parse", "--git-path", "info/exclude") //nolint:gosec // test-only
+				at, err := exclude.Output()
+				if err != nil {
+					t.Fatal(err)
+				}
+				ignores := strings.TrimSpace(string(at))
+				if !filepath.IsAbs(ignores) {
+					ignores = filepath.Join(inside, ignores)
+				}
+				for file, body := range map[string]string{ignores: "local.txt\n", filepath.Join(inside, "local.txt"): "mine"} {
+					if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				command := buildGitPushRejectionOptions("git", configuredRemote, "release", "release", probedCommit, 1)[i].Command
+				//nolint:gosec // test-only: the command zcp offers, over t.TempDir checkouts
+				out, err := exec.CommandContext(t.Context(), "sh", "-c", "cd "+dir+" && "+command).CombinedOutput()
+				if body, readErr := os.ReadFile(filepath.Join(inside, "local.txt")); err != nil || readErr != nil || string(body) != "mine" {
+					t.Errorf("%s = %v, %s: local.txt holds %q (%v), want mine", command, err, out, body, readErr)
+				}
+			})
 		}
 	}
 }
