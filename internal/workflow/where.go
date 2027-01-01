@@ -561,7 +561,7 @@ func RenderWhere(facts WhereFacts) string {
 			copyState = "working copy not read (" + change.Unread + ")"
 		}
 		line := fmt.Sprintf("change #%d %s%s%s: %s", change.Number, change.Branch, change.Across(), whereLabels(change.Labels), copyState)
-		if facts.EditSteps && !(change.Step.unscopedChecks() && facts.HeldByOthers(change.Step)) {
+		if facts.EditSteps && (!change.Step.unscopedChecks() || !facts.HeldByOthers(change.Step)) {
 			line += "; step: " + change.Step.Words()
 		}
 		lines = append(lines, line)

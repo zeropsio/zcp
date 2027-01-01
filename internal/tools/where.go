@@ -772,24 +772,9 @@ func whereFacts(env workflow.StateEnvelope, services []platform.ServiceStack, br
 				}
 			}
 			if !held && change.Open && change.Branch != "" {
-				item := workflow.WhereChange{HQChangeLine: change}
-				if rt.MateEnabled && state != nil {
-					item.Step = missingChangeReason(state(), repo.Repo, change, facts.Copies)
-				}
-				for _, copy := range facts.Copies {
-					if copy.Change != nil && copy.Change.Number == change.Number && copy.Step != nil && copy.Step.OfChange() && (item.Step.Action != "" || copy.Step.ReportsReason()) {
-						item.Labels = append(slices.Clone(copy.Change.Labels), change.Ages...)
-						break
-					}
-				}
-				if item.Step.ReportsReason() && (item.Step.Repo == "" || !item.Step.Asks()) {
-					if slices.ContainsFunc(facts.Changes, func(c workflow.WhereChange) bool { return c.Number == change.Number }) {
-						continue
-					}
-				} else if item.Step.ReportsReason() && item.Step.Repo != repo.Repo {
+				item, listed := uncopiedChange(change, repo.Repo, rt, state, &facts, classicCopies[repo.Repo])
+				if !listed {
 					continue
-				} else {
-					item.Step = workflow.MissingEditCopyStep(change.Branch, classicCopies[repo.Repo])
 				}
 				if host := unreadClassic[repo.Repo]; host != "" {
 					item.Unread = "checkout " + host + " branch was not read"
@@ -800,6 +785,30 @@ func whereFacts(env workflow.StateEnvelope, services []platform.ServiceStack, br
 		}
 	}
 	return facts
+}
+
+// uncopiedChange is the line of an open change no copy of repo stands on, and
+// whether repo lists it: a change whose next step is a reason is listed once,
+// in the repository that holds the repair where HQ names one.
+func uncopiedChange(change workflow.HQChangeLine, repo string, rt runtime.Info, state mateStateOf, facts *workflow.WhereFacts, classic *workflow.WhereCopy) (workflow.WhereChange, bool) {
+	item := workflow.WhereChange{HQChangeLine: change}
+	if rt.MateEnabled && state != nil {
+		item.Step = missingChangeReason(state(), repo, change, facts.Copies)
+	}
+	for _, workcopy := range facts.Copies {
+		if workcopy.Change != nil && workcopy.Change.Number == change.Number && workcopy.Step != nil && workcopy.Step.OfChange() && (item.Step.Action != "" || workcopy.Step.ReportsReason()) {
+			item.Labels = append(slices.Clone(workcopy.Change.Labels), change.Ages...)
+			break
+		}
+	}
+	switch {
+	case item.Step.ReportsReason() && (item.Step.Repo == "" || !item.Step.Asks()):
+		return item, !slices.ContainsFunc(facts.Changes, func(c workflow.WhereChange) bool { return c.Number == change.Number })
+	case item.Step.ReportsReason() && item.Step.Repo != repo:
+		return item, false
+	}
+	item.Step = workflow.MissingEditCopyStep(change.Branch, classic)
+	return item, true
 }
 
 func missingChangeReason(state *hq.MateState, repo string, line workflow.HQChangeLine, copies []workflow.WhereCopy) workflow.EditStep {

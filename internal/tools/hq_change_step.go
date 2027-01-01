@@ -145,7 +145,7 @@ func openChangeStep(state hq.MateState, s hq.MateChange, repo, branch string) wo
 		change := mateEditChange(state, s, in)
 		change.Branch = cmp.Or(branch, change.Branch, "its branch")
 		step := workflow.ChangeStep(*change)
-		if step.Told() && !(step.ReportsReason() && step.ReadyToSwitch) {
+		if step.Told() && (!step.ReportsReason() || !step.ReadyToSwitch) {
 			return step
 		}
 		if first == nil {

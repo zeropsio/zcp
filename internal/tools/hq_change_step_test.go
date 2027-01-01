@@ -259,7 +259,7 @@ func exampleNext(t *testing.T, answer string) *hq.ChangeNext {
 }
 
 // witness: internal/workflow/change_step.go | case why == hq.WhyChecksFailed: → case why == hq.WhyChecksFailed && c.Head != c.AcceptedHead:
-// witness: internal/tools/where.go | item.Step.ReportsReason() && item.Step.Repo != repo.Repo → item.Step.ReportsReason() && item.Step.Repo == repo.Repo
+// witness: internal/tools/where.go | item.Step.ReportsReason() && item.Step.Repo != repo: → item.Step.ReportsReason() && item.Step.Repo == repo:
 func TestChangeStep_HCCheckWhy_GitHubRepair(t *testing.T) {
 	t.Parallel()
 	head, app := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", labApp
@@ -364,6 +364,14 @@ func TestChangeStep_HCCheckWhy_GitHubRepair(t *testing.T) {
 			t.Errorf("unscoped repair chose a copy or repeated the change: %+v, %q", where, told)
 		}
 	}
+	twoFailedRepairs(t, head, standing, next)
+}
+
+// twoFailedRepairs checks a change whose GitHub checks failed in two of its three
+// repositories: both are told to repair, and an idle briefing asks HQ nothing more.
+func twoFailedRepairs(t *testing.T, head string, standing hq.ChangeStanding, next *hq.ChangeNext) {
+	t.Helper()
+	app := labApp
 	listed := hq.MateChange{Number: 7, State: hq.ChangeOpen, Branch: "feature", Standing: standing, Next: next, Repos: []hq.ChangeRepo{
 		{Repo: "docs", Head: &head, AcceptedHead: &head}, {Repo: "api", Head: &head, Checks: hq.ChecksFailing}, {Repo: "web", Head: &head, Checks: hq.ChecksFailing},
 	}}
@@ -396,7 +404,6 @@ func TestChangeStep_HCCheckWhy_GitHubRepair(t *testing.T) {
 	if _, ok, err := statusEditBriefing(t.Context(), platform.NewMock(), labMate, t.TempDir(), rt, nil, env, nil, &state); err != nil || !ok || reads != 0 {
 		t.Errorf("idle briefing ok=%t err=%v extra state requests=%d", ok, err, reads)
 	}
-
 }
 
 // witness: internal/workflow/change_next.go | if next.Why == "" { → if next.Why == "" || next.Move == hq.NextDescribe {
