@@ -37,8 +37,8 @@ const recipePairMountRoot = "/var/www"
 // recipeLanding is what the answer of a call that made a Mate's change in
 // the recipe repository says of its landing. Core judges the change only
 // after the push (mate-hq spec/structure.md, Core landing): it lands it by
-// itself unless its merge would change an environment made from a tier,
-// which waits for a person (recipe_changes_environments), or a tier builds a
+// itself unless its merge would change an environment made from a tier, or
+// take a service out of one, which waits for a person (recipe_changes_environments), or a tier builds a
 // setup main does not declare yet (recipe_setup_not_on_main). So the answer
 // names no outcome: status names the one Core gave (recipeJudgedSteps), and
 // the agent tells the person only that one. Where the person accepts a
@@ -48,9 +48,10 @@ const recipePairMountRoot = "/var/www"
 // (live, 2026-10-30).
 const recipeLanding = "HQ judges the change once it is pushed, and zerops_workflow action=\"status\" names within seconds whether it landed on main or who it waits for: until status names it, tell the person nothing of who accepts it or when. Never point a tier at a setup only an open change holds. Once status names it, tell the person in one line, and what the change creates or changes, by service and setting: a Stage environment made from a tier, where the project has one, creates the services it lacks; a Production HQ deploys to a project gets it with its next release, billed for what it creates, and a project with none yet starts Production with it once a person puts it live; a Production published to a Git branch or run outside Mate gets nothing from it, so say nothing of Production there; a running service's single-node or highly available variant and its version no release changes, so say that instead"
 
-// recipeHeldForPerson is where a change that changes an environment waits:
+// recipeHeldForPerson is where a change that changes an environment, or takes
+// a service out of a tier, waits:
 // the words status and a held change's pass give the person.
-const recipeHeldForPerson = "it changes how Stage or Production is built — waits for a person with production rights to accept it on the project's page, whose card lists it as a change row worded \"Changes how … is built\"; never name another place to accept it, nor a button to press"
+const recipeHeldForPerson = "it changes how Stage or Production is built, or takes a service out of the app's setup — waits for a person with production rights to accept it on the project's page, whose card lists it as a change row worded \"Changes how … is built\" or \"Changes the project's setup\"; never name another place to accept it, nor a button to press"
 
 // recipeOutcome is what one pass did. The reconcile reads Line (empty when
 // there is nothing worth saying on a bootstrap response); the agent-facing

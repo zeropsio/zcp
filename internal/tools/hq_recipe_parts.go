@@ -321,6 +321,9 @@ func (t recipeTiers) tierEdit(composedBody, body string, part recipePart) (strin
 			onMain = held.Hostname
 		}
 	}
+	if onMain == "" {
+		onMain = t.deletedStageIn(composedBody, body, part)
+	}
 	hosts := t.partHosts(composedBody, part, false)
 	switch {
 	case !carried:
@@ -331,6 +334,27 @@ func (t recipeTiers) tierEdit(composedBody, body string, part recipePart) (strin
 		return removeTierPart(body, composedBody, onMain)
 	}
 	return body, nil, nil, nil
+}
+
+// deletedStageIn is the runtime body lists for a stage this Mate no longer
+// has: the delete took the pair's zerops.yaml, which told that the stage's
+// preview variant and the setup this tier builds are one part, so the
+// stage's name tells it. "" for none.
+func (t recipeTiers) deletedStageIn(composedBody, body string, part recipePart) string {
+	agent := hq.RecipeTierPaths[hq.RecipeTierMate]
+	for _, stage := range bundle.HeldRuntimes(t.main[agent], t.place) {
+		if stage.RepoURL != part.repo || recipePartSetup(t.runtimes, stage) != part.setup || t.devHalf(stage.Hostname) ||
+			slices.ContainsFunc(t.composed, func(file recipe.File) bool { return bundle.TierListsService(file.Body, stage.Hostname) }) {
+			continue
+		}
+		name := bundle.GroupPromotedHostname(stage.Hostname)
+		if !bundle.TierListsService(composedBody, name) && slices.ContainsFunc(bundle.HeldRuntimes(body, t.place), func(h bundle.HeldRuntime) bool {
+			return h.Hostname == name && h.RepoURL == part.repo
+		}) {
+			return name
+		}
+	}
+	return ""
 }
 
 // removeTierPart takes a part's service host out of body and, beside a stage,
@@ -564,8 +588,19 @@ func recipePartSteer(ctx context.Context, comp groupRecipeComposition) (string, 
 	}
 	open := openRecipeChange(comp.state)
 	meant = slices.DeleteFunc(meant, func(host string) bool {
-		return open != nil && !recipeProposes(open, host) || recipeDeclined(ctx, comp.scratch, comp.main, comp.state, recipeTitledHosts(host))
+		if open != nil {
+			return !recipeProposes(open, host)
+		}
+		if !recipeDeclined(ctx, comp.scratch, comp.main, comp.state, recipeTitledHosts(host)) {
+			return false
+		}
+		// The person said it stays: the delete means nothing more.
+		err = errors.Join(err, forgetRecipeDeleted(comp.stateDir, host))
+		return true
 	})
+	if err != nil {
+		return "", err
+	}
 	var calls []string
 	named := map[string]bool{}
 	for _, c := range candidates {
@@ -579,6 +614,7 @@ func recipePartSteer(ctx context.Context, comp groupRecipeComposition) (string, 
 		}
 		if at >= 0 {
 			host, named[meant[at]] = meant[at], true
+			tiers = t.removal(comp, host)
 		}
 		edits := serviceTierEdits(tiers)
 		if len(edits) == 0 {
@@ -587,7 +623,7 @@ func recipePartSteer(ctx context.Context, comp groupRecipeComposition) (string, 
 		calls = append(calls, fmt.Sprintf("zerops_workflow action=\"group-recipe\" service=%q (%s)", host, strings.Join(edits, "; ")))
 	}
 	for _, host := range meant {
-		if edits := serviceTierEdits(planRecipeRemoval(comp, t, host)); !named[host] && len(edits) > 0 {
+		if edits := serviceTierEdits(t.removal(comp, host)); !named[host] && len(edits) > 0 {
 			calls = append(calls, fmt.Sprintf("zerops_workflow action=\"group-recipe\" service=%q (%s)", host, strings.Join(edits, "; ")))
 		}
 	}
@@ -660,7 +696,7 @@ func handleGroupRecipeService(
 		if waits := recipeWaitingHost(comp.waiting, host); !found && waits != "" {
 			return recipeWaitingRefusal(waits), nil, nil
 		}
-		removal := planRecipeRemoval(comp, t, host)
+		removal := t.removal(comp, host)
 		if !found && len(removal) == 0 {
 			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
 				fmt.Sprintf("The service proposal was not made: this Mate's project runs no managed service %q, and neither this Mate's recipe nor the tiers on %q of the recipe repository %q name a service %q built from a repository with a setup.", host, hqBase, hq.RecipeRepo, host),
@@ -682,7 +718,7 @@ func handleGroupRecipeService(
 				}
 			}
 		}
-		if tiers = removal; found {
+		if tiers = removal; len(parts) > 1 {
 			tiers = t.plan(parts)
 		}
 		if title == "" {
@@ -787,8 +823,8 @@ func recipeNewPartsTurn(ctx context.Context, comp groupRecipeComposition) (line 
 	hosts, proposed := recipeNewPartsProposal(t, func(host string) bool {
 		return recipeDeclined(ctx, comp.scratch, comp.main, comp.state, func(title string) bool { return slices.Contains(recipeTitleHosts(title), host) })
 	})
-	if moot := recipeMootAddition(comp, t); moot != nil {
-		line, err := withdrawRecipeAddition(ctx, comp, moot)
+	if moot := recipeMootProposal(comp, t); moot != nil {
+		line, err := withdrawRecipeMoot(ctx, comp, moot)
 		if len(hosts) > 0 {
 			parts = &recipeNewParts{Hosts: hosts}
 		}
@@ -826,9 +862,9 @@ func recipeNewPartsTurn(ctx context.Context, comp groupRecipeComposition) (line 
 	return "", parts, nil
 }
 
-// withdrawRecipeAddition brings moot (recipeMootAddition) to main's tree, so
-// it adds nothing and Core closes it; one a person edited stays theirs.
-func withdrawRecipeAddition(ctx context.Context, comp groupRecipeComposition, moot *hq.MateChange) (string, error) {
+// withdrawRecipeMoot brings moot (recipeMootProposal) to main's tree, so
+// it changes nothing and Core closes it; one a person edited stays theirs.
+func withdrawRecipeMoot(ctx context.Context, comp groupRecipeComposition, moot *hq.MateChange) (string, error) {
 	named := strings.Join(recipeTitleHosts(moot.Title), ", ")
 	written, err := writeRecipeWithdrawal(ctx, comp, moot, nil, named, "from "+comp.inputs.MateProjectName)
 	switch {
@@ -838,6 +874,9 @@ func withdrawRecipeAddition(ctx context.Context, comp groupRecipeComposition, mo
 		return strings.TrimSuffix(recipeEditedLine(moot.Number, comp.hqc.ChangeURL(comp.appID, moot.Number)), "."), nil
 	case !written.pushed:
 		return "", nil
+	}
+	if recipeRemoves(moot) {
+		return fmt.Sprintf("%s stays in the app's setup, so change #%d of the recipe repository %q, which took it out, now changes nothing and closes by itself", named, moot.Number, hq.RecipeRepo), nil
 	}
 	return fmt.Sprintf("%s is no part of the app any more, so change #%d of the recipe repository %q, which proposed it, now adds nothing and closes by itself", named, moot.Number, hq.RecipeRepo), nil
 }

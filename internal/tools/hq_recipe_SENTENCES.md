@@ -61,4 +61,6 @@
 - KS-MEANT — a service zerops_delete deleted here leaves the setup files by its own change, which says that it goes: the pass keeps it and names the call, the call takes out that service alone, and calling again leaves the change as it is. Breaks: the app keeps a database everybody gave up, or loses one with no word of it.
 - KS-DECLINED — a removal the person closed is not asked for again. Breaks: a person who said the database stays is asked at every pass.
 - KS-MATEONLY — a utility the person said serves only this Mate leaves Stage by the same call, and stays on the AI Agent tier. Breaks: the person's answer never reaches the environments.
+- KS-BACK — a removal still open when the project runs the service again takes nothing out, and closes by itself. Breaks: a person who had the database made again accepts the old change and the environments lose it.
+- KS-PREVIEW — a deleted part whose stage built Mate's preview variant leaves Stage and Production too, where it built the setup the variant extends. Breaks: every new environment still builds the part everybody gave up.
 - KS-MARK — a finished zerops_delete is kept as meaning the app lets the service go. Breaks: a deleted database stays in the setup files and no step says so.

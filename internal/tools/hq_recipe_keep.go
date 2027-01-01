@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -77,7 +76,7 @@ func (t recipeTiers) keepTierServices(mainBody, composedBody string) (string, er
 	for host, keys := range bundle.TierOwnValues(body, mainBody) {
 		reads := slices.DeleteFunc(keys, func(key string) bool {
 			value := bundle.TierVaultValue(mainBody, host, key)
-			return !slices.ContainsFunc(kept, func(k string) bool { return strings.Contains(value, "${"+k+"_") })
+			return len(bundle.ServicesRead(fmt.Sprintf("vault:\n  %s: %q\n", key, value), kept)) == 0
 		})
 		if len(reads) == 0 {
 			continue
@@ -90,6 +89,55 @@ func (t recipeTiers) keepTierServices(mainBody, composedBody string) (string, er
 		body = bundle.StampTier(body, mate)
 	}
 	return body, nil
+}
+
+// removal is what the call for host does to each tier on main when host is
+// to go: host's part brought into line with this Mate (plan), or the service
+// it names taken out (planRecipeRemoval) — and, with what serves only this
+// Mate, the volumes only that used.
+func (t recipeTiers) removal(comp groupRecipeComposition, host string) []recipeServiceTier {
+	tiers := planRecipeRemoval(comp, t, host)
+	if part, found := t.partOf(host); found {
+		tiers = t.plan([]recipePart{part})
+	}
+	for i := range tiers {
+		if comp.inputs.MateOnly[host] && len(tiers[i].removed) > 0 {
+			t.removeMateVolumes(comp, &tiers[i])
+		}
+	}
+	return tiers
+}
+
+// removeMateVolumes takes out of tier the volumes the composer keeps on the
+// AI Agent tier alone (bundle markMateOwnVolumes), once the tier lists no
+// other service kept there that may use them.
+func (t recipeTiers) removeMateVolumes(comp groupRecipeComposition, tier *recipeServiceTier) {
+	bodyAt := func(path string) string {
+		i := slices.IndexFunc(t.composed, func(file recipe.File) bool { return file.Path == path })
+		if i < 0 {
+			return ""
+		}
+		return t.composed[i].Body
+	}
+	agent, composed := bodyAt(hq.RecipeTierPaths[hq.RecipeTierMate]), bodyAt(tier.path)
+	var volumes []string
+	for _, host := range bundle.TierHostnames(tier.body) {
+		if !bundle.TierListsService(agent, host) || bundle.TierListsService(composed, host) {
+			continue
+		}
+		if !slices.ContainsFunc(comp.inputs.ManagedServices, func(m bundle.ManagedServiceEntry) bool { return m.Hostname == host }) {
+			return
+		}
+		volumes = append(volumes, host)
+	}
+	for _, host := range volumes {
+		edited, err := bundle.RemoveTierService(tier.body, host)
+		if err != nil {
+			tier.refused = err.Error()
+			return
+		}
+		tier.body, tier.removed = edited, append(tier.removed, host)
+	}
 }
 
 // planRecipeRemoval is, for each tier file on main that lists the service
@@ -132,12 +180,14 @@ func recipeRemovals(comp groupRecipeComposition, t recipeTiers) ([]string, error
 		for _, body := range t.main {
 			listed = listed || bundle.TierListsService(body, host)
 		}
-		return runs || !listed
-	})
-	if len(still) != len(marked) {
-		if err := writeRecipeDeleted(comp.stateDir, still); err != nil {
-			return nil, err
+		if runs || !listed {
+			err = errors.Join(err, forgetRecipeDeleted(comp.stateDir, host))
+			return true
 		}
+		return false
+	})
+	if err != nil {
+		return nil, err
 	}
 	for host, only := range comp.inputs.MateOnly {
 		if only && !slices.Contains(still, host) {
@@ -165,7 +215,7 @@ func recipeGoes(tiers []recipeServiceTier) string {
 	if len(gone) == 0 {
 		return ""
 	}
-	said := fmt.Sprintf(" %s goes from the app's setup with it, so it waits for a person: tell them that it goes and that they accept it.", strings.Join(gone, ", "))
+	said := fmt.Sprintf(" %s goes from the app's setup with it: tell the person so when status names who accepts it.", strings.Join(gone, ", "))
 	if len(read) > 0 {
 		slices.Sort(read)
 		said += " A value there names what goes: " + strings.Join(slices.Compact(read), "; ") + "."
@@ -178,36 +228,26 @@ func recipeRemoves(change *hq.MateChange) bool {
 	return change != nil && strings.HasPrefix(change.Title, "Remove ") && len(recipeTitleHosts(change.Title)) > 0
 }
 
-// recipeDeletedFile keeps the hostnames zerops_delete deleted here, beside
-// recipeChoicesFile: a name with a dash, which no hostname has.
-const recipeDeletedFile = "group-recipe-deleted.json"
+// recipeDeletedDir holds a file named by each hostname zerops_delete deleted
+// here, beside recipeChoicesFile: a name with a dash, which no hostname has.
+// One file each, so two deletes at once keep both.
+const recipeDeletedDir = "group-recipe-deleted"
 
 func readRecipeDeleted(stateDir string) ([]string, error) {
-	data, err := os.ReadFile(filepath.Join(stateDir, hqStateDir, recipeDeletedFile))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
+	files, err := os.ReadDir(filepath.Join(stateDir, hqStateDir, recipeDeletedDir))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("could not read what zerops_delete deleted here: %w", err)
 	}
 	var hosts []string
-	if err := json.Unmarshal(data, &hosts); err != nil {
-		return nil, fmt.Errorf("could not read what zerops_delete deleted here: %w", err)
+	for _, f := range files {
+		hosts = append(hosts, f.Name())
 	}
 	return hosts, nil
 }
 
-func writeRecipeDeleted(stateDir string, hosts []string) error {
-	data, err := json.Marshal(hosts)
-	if err != nil {
-		return fmt.Errorf("keep what zerops_delete deleted here: %w", err)
-	}
-	path := filepath.Join(stateDir, hqStateDir, recipeDeletedFile)
-	if err := os.WriteFile(path+".tmp", data, 0o600); err != nil {
-		return fmt.Errorf("keep what zerops_delete deleted here: %w", err)
-	}
-	if err := os.Rename(path+".tmp", path); err != nil {
-		return fmt.Errorf("keep what zerops_delete deleted here: %w", err)
+func forgetRecipeDeleted(stateDir, host string) error {
+	if err := os.Remove(filepath.Join(stateDir, hqStateDir, recipeDeletedDir, host)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("forget that zerops_delete deleted %s here: %w", host, err)
 	}
 	return nil
 }
@@ -216,15 +256,15 @@ func writeRecipeDeleted(stateDir string, hosts []string) error {
 // lets it go (recipeRemovals). A state directory without HQ's records belongs
 // to no Mate, and keeps nothing.
 func markRecipeDeleted(stateDir, host string) error {
-	if _, err := os.Stat(filepath.Join(stateDir, hqStateDir)); errors.Is(err, fs.ErrNotExist) {
+	records := filepath.Join(stateDir, hqStateDir)
+	if _, err := os.Stat(records); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	hosts, err := readRecipeDeleted(stateDir)
-	if err != nil {
-		return err
+	if err := os.MkdirAll(filepath.Join(records, recipeDeletedDir), 0o700); err != nil {
+		return fmt.Errorf("keep what zerops_delete deleted here: %w", err)
 	}
-	if slices.Contains(hosts, host) {
-		return nil
+	if err := os.WriteFile(filepath.Join(records, recipeDeletedDir, host), nil, 0o600); err != nil {
+		return fmt.Errorf("keep what zerops_delete deleted here: %w", err)
 	}
-	return writeRecipeDeleted(stateDir, append(hosts, host))
+	return nil
 }

@@ -177,7 +177,7 @@ func TestGroupRecipe_RPWaitCarried_ASetupNamedAgainLeavesNoRunningPartOut(t *tes
 
 // An open "Add" proposal of a part the Mate no longer has is brought to
 // main's tree, which Core closes, so the Mate's other proposals go on.
-// witness: internal/tools/hq_recipe_parts.go | if moot := recipeMootAddition(comp, t); moot != nil { → if moot := recipeMootAddition(comp, t); moot != nil && false {
+// witness: internal/tools/hq_recipe_parts.go | if moot := recipeMootProposal(comp, t); moot != nil { → if moot := recipeMootProposal(comp, t); moot != nil && false {
 func TestGroupRecipe_RPMootAdd_AProposalOfAPartThatIsGoneAddsNothing(t *testing.T) {
 	requireGitForLab(t)
 	t.Parallel()

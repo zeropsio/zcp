@@ -252,12 +252,23 @@ func nameInTier(p recipeWaitingPart, gap recipe.Gap) string {
 	return bundle.GroupPromotedHostname(p.Host)
 }
 
-// recipeMootAddition is the Mate's open proposal adding only services that
-// are no part of the app any more: a tool zcp has learnt to know since, or a
+// recipeMootProposal is the Mate's open proposal with nothing left to do: one
+// taking out services the app runs again, whose merge would drop them from the
+// setup, or one adding only services that are no part of the app any more: a tool zcp has learnt to know since, or a
 // part deleted. Nothing would finish it, and every other proposal of the Mate
 // would wait behind it. Nil for any other change.
-func recipeMootAddition(comp groupRecipeComposition, t recipeTiers) *hq.MateChange {
+func recipeMootProposal(comp groupRecipeComposition, t recipeTiers) *hq.MateChange {
 	open := openRecipeChange(comp.state)
+	if recipeRemoves(open) {
+		if slices.ContainsFunc(recipeTitleHosts(open.Title), func(host string) bool {
+			return slices.ContainsFunc(t.removal(comp, host), func(tier recipeServiceTier) bool {
+				return len(tier.removed) > 0 || tier.refused != ""
+			})
+		}) {
+			return nil
+		}
+		return open
+	}
 	if open == nil || !strings.HasPrefix(open.Title, recipeServiceTitleForms[0][0]) {
 		return nil
 	}

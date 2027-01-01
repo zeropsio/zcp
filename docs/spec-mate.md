@@ -2589,10 +2589,12 @@ How zcp does it:
   never that the app gave it up, so nothing else drops it: a tier proposed anew keeps it, with the
   values other services read it by, and the call to remove it is named only for a service
   `zerops_delete` deleted here, or one the person said serves only this Mate, and never again once
-  the person closed it. The answer says that the service goes and that the change waits for a person:
-  HQ lands none that takes a service out of a tier by itself
+  the person closed it. With a service that serves only this Mate go the volumes only it uses; an open removal of
+  a service the project runs again is brought to `main`'s tree, and closes. The answer says that the service goes;
+  HQ lands no such change of a tier the environments are made from by itself, and status names the person it waits for
   (`TestGroupRecipe_KSStays_AServiceThisProjectDoesNotRunStaysInEveryTier`,
-  `TestGroupRecipe_KSMeant_AServiceDeletedThroughZcpLeavesByItsOwnChange`). A required step names the call for each part of a carried repository
+  `TestGroupRecipe_KSMeant_AServiceDeletedThroughZcpLeavesByItsOwnChange`,
+  `TestGroupRecipe_KSBack_ARemovalEndsWhenTheServiceRunsAgain`). A required step names the call for each part of a carried repository
   one tier on `main` holds and another lacks, and none while another of the Mate's
   recipe proposals is open. New parts are the
   pass's own: every recipe pass — each zcp start, service change, bootstrap close, adopt, develop
@@ -6336,7 +6338,7 @@ container.
   the Mate's recipe change, the same title, only that tier's `import.yaml`, marked. Core lands it by
   itself unless its merge would import, stop or start a service in a stage or production environment
   made from a tier, or take a service out of any tier, which waits for a person with production rights to accept it on the project's
-  page, whose card lists it as a change row worded "Changes how … is built". Core judges a
+  page, whose card lists it as a change row worded "Changes how … is built" or "Changes the project's setup". Core judges a
   change only after its push, so the answer of the call that proposed it names no outcome:
   `zerops_workflow action="status"` names the one Core gave — still judged, waiting for a person,
   waiting for a setup — and says once that a change zcp pushed landed on main by itself; the agent

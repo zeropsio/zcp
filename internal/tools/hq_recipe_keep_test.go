@@ -123,12 +123,12 @@ func TestGroupRecipe_KSQuiet_AProjectThatOnlyLacksAServiceProposesNothing(t *tes
 func TestGroupRecipe_KSValue_AKeptServicesValueStaysWithIt(t *testing.T) {
 	t.Parallel()
 	place := func(url string) string { return url }
-	main := "project:\n  name: a\nservices:\n  - hostname: files\n    type: object-storage\n    priority: 10\n  - hostname: app\n    type: nodejs@22\n    buildFromGit: https://hq.example.com/git/o/a/app\n    zeropsSetup: prod\n    vault:\n      S3_KEY: ${files_accessKeyId}\n      OLD: gone\n"
+	main := "project:\n  name: a\nservices:\n  - hostname: files\n    type: object-storage\n    priority: 10\n  - hostname: app\n    type: nodejs@22\n    buildFromGit: https://hq.example.com/git/o/a/app\n    zeropsSetup: prod\n    vault:\n      S3_KEY: ${files_accessKeyId}\n      S3_URL: http://files:9000\n      OLD: gone\n"
 	composed := "project:\n  name: a\nservices:\n  - hostname: app\n    type: nodejs@22\n    buildFromGit: https://hq.example.com/git/o/a/app\n    zeropsSetup: prod\n"
 
 	body, err := recipeTiers{place: place}.keepTierServices(main, composed)
 
-	if err != nil || !bundle.TierListsService(body, "files") || bundle.TierVaultValue(body, "app", "S3_KEY") != "${files_accessKeyId}" || bundle.TierHoldsValue(body, "app", "OLD") {
+	if err != nil || !bundle.TierListsService(body, "files") || bundle.TierVaultValue(body, "app", "S3_KEY") != "${files_accessKeyId}" || !bundle.TierHoldsValue(body, "app", "S3_URL") || bundle.TierHoldsValue(body, "app", "OLD") {
 		t.Errorf("kept = %v\n%s", err, body)
 	}
 }
@@ -201,6 +201,7 @@ func TestGroupRecipe_KSDeclined_ARemovalAPersonClosedIsNotAskedAgain(t *testing.
 	t.Parallel()
 	lab := newRecipeLab(t)
 	landFullerRecipe(t, lab)
+	lab.landReading("cache")
 	if err := markRecipeDeleted(lab.stateDir, "orders"); err != nil {
 		t.Fatal(err)
 	}
@@ -214,6 +215,45 @@ func TestGroupRecipe_KSDeclined_ARemovalAPersonClosedIsNotAskedAgain(t *testing.
 	if outcome := lab.proposeRecipe(client); outcome.Change != 0 || len(outcome.Required) > 0 {
 		t.Errorf("after the person closed it = %+v", outcome)
 	}
+	withCache := recipeReconcileClient(cacheService)
+	other := lab.proposeRecipe(withCache)
+	if other.Change == 0 {
+		t.Fatalf("the cache was not proposed: %+v", other)
+	}
+	lab.hq.mergeChange(hq.RecipeRepo, other.Change)
+	if outcome := lab.proposeRecipe(withCache); outcome.Change != 0 || len(outcome.Required) > 0 {
+		t.Errorf("once another recipe change merged = %+v", outcome)
+	}
+}
+
+// KS-BACK: a removal still open when the project runs the service again takes
+// nothing out, and closes by itself.
+// Breaks: a person who had the database made again accepts the old change and
+// the environments lose it.
+//
+// witness: internal/tools/hq_recipe_waiting.go | if recipeRemoves(open) { → if recipeRemoves(open) && false {
+func TestGroupRecipe_KSBack_ARemovalEndsWhenTheServiceRunsAgain(t *testing.T) {
+	t.Parallel()
+	lab := newRecipeLab(t)
+	landFullerRecipe(t, lab)
+	lab.landReading("orders")
+	if err := markRecipeDeleted(lab.stateDir, "orders"); err != nil {
+		t.Fatal(err)
+	}
+	answer, text := lab.proposeService(recipeReconcileClient(), "orders")
+	if answer == nil || answer.Change == 0 {
+		t.Fatal(text)
+	}
+	if outcome := lab.proposeRecipe(recipeReconcileClient()); equalFiles(lab.hq.recipeFiles(recipeBranch(answer.Change)), lab.hq.recipeFiles("main")) {
+		t.Fatalf("a removal still meant was withdrawn: %+v", outcome)
+	}
+	orders := platform.ServiceStack{ID: "svc-orders", Name: "orders", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql:single@18", ServiceStackTypeCategoryName: "USER"}}
+
+	outcome := lab.proposeRecipe(recipeReconcileClient(orders))
+
+	if !equalFiles(lab.hq.recipeFiles(recipeBranch(answer.Change)), lab.hq.recipeFiles("main")) || !strings.Contains(outcome.Line, "stays in the app's setup") {
+		t.Errorf("change #%d still takes orders out: %+v", answer.Change, outcome)
+	}
 }
 
 // KS-MATEONLY: a utility the person said serves only this Mate leaves Stage
@@ -223,20 +263,70 @@ func TestGroupRecipe_KSDeclined_ARemovalAPersonClosedIsNotAskedAgain(t *testing.
 // witness: internal/tools/hq_recipe_keep.go | runs && !comp.inputs.MateOnly[host] → runs
 func TestPlanRecipeRemoval_KSMateOnly_LeavesTheAgentTier(t *testing.T) {
 	t.Parallel()
+	place := func(url string) string { return url }
 	entry := "services:\n  - hostname: tool\n    type: nodejs@22\n"
 	t.Run("chosen", func(t *testing.T) {
 		t.Parallel()
 		for _, only := range []bool{true, false} {
 			comp := groupRecipeComposition{inputs: bundle.GroupRecipeInputs{MateOnly: map[string]bool{"tool": only}}}
-			tiers := planRecipeRemoval(comp, recipeTiers{
+			tiers := recipeTiers{
+				place:    place,
 				composed: []recipe.File{{Path: recipeAgentTier, Body: entry}, {Path: recipeStageTier, Body: "services: []\n"}},
 				main:     map[string]string{recipeAgentTier: entry, recipeStageTier: entry + "  - hostname: app\n    type: nodejs@22\n"},
-			}, "tool")
+			}.removal(comp, "tool")
 			if want := map[bool]int{true: 1, false: 0}[only]; len(tiers) != want || only && (tiers[0].path != recipeStageTier || len(tiers[0].removed) != 1) {
 				t.Errorf("mateOnly %v = %+v", only, tiers)
 			}
 		}
 	})
+	t.Run("its volume", func(t *testing.T) {
+		t.Parallel()
+		volume, other := "  - hostname: toolhome\n    type: shared-storage\n", "  - hostname: other\n    type: nodejs@22\n"
+		for _, tc := range []struct {
+			name, others string
+			want         []string
+		}{{"alone", "", []string{"tool", "toolhome"}}, {"beside another of this Mate's", other, []string{"tool"}}} {
+			comp := groupRecipeComposition{inputs: bundle.GroupRecipeInputs{
+				MateOnly: map[string]bool{"tool": true}, ManagedServices: []bundle.ManagedServiceEntry{{Hostname: "toolhome", Type: "shared-storage"}},
+			}}
+			tiers := recipeTiers{
+				place:    place,
+				composed: []recipe.File{{Path: recipeAgentTier, Body: entry + tc.others + volume}, {Path: recipeStageTier, Body: "services: []\n"}},
+				main:     map[string]string{recipeStageTier: entry + tc.others + volume + "  - hostname: app\n    type: nodejs@22\n"},
+			}.removal(comp, "tool")
+			if len(tiers) != 1 || !slices.Equal(tiers[0].removed, tc.want) {
+				t.Errorf("%s = %+v, want %v gone", tc.name, tiers, tc.want)
+			}
+		}
+	})
+}
+
+// KS-PREVIEW: a deleted part whose stage built Mate's preview variant leaves
+// Stage and Production too, where it built the setup the variant extends.
+// Breaks: every new environment still builds the part everybody gave up.
+//
+// witness: internal/tools/hq_recipe_parts.go | onMain = t.deletedStageIn(composedBody, body, part) → onMain = ""
+func TestRecipeRemoval_KSPreview_ADeletedPartLeavesEveryTier(t *testing.T) {
+	t.Parallel()
+	entry := func(host, repo, setup string) string {
+		return "  - hostname: " + host + "\n    type: nodejs@22\n    buildFromGit: https://hq.example.com/git/o/a/" + repo + "\n    zeropsSetup: " + setup + "\n"
+	}
+	tiersWith := func(composedStage string) []recipeServiceTier {
+		return recipeTiers{
+			place:    func(url string) string { return url },
+			composed: []recipe.File{{Path: recipeAgentTier, Body: "services:\n" + entry("appstage", "app", "prod")}, {Path: recipeStageTier, Body: "services:\n" + entry("app", "app", "prod") + composedStage}},
+			main: map[string]string{
+				recipeAgentTier: "services:\n" + entry("appstage", "app", "prod") + entry("mailerstage", "mailer", "preview"),
+				recipeStageTier: "services:\n" + entry("app", "app", "prod") + entry("mailer", "mailer", "prod"),
+			},
+		}.removal(groupRecipeComposition{}, "mailerstage")
+	}
+	if tiers := tiersWith(""); len(tiers) != 2 || !slices.Equal(tiers[0].removed, []string{"mailerstage"}) || !slices.Equal(tiers[1].removed, []string{"mailer"}) {
+		t.Errorf("removal = %+v, want the part gone from both", tiers)
+	}
+	if tiers := tiersWith(entry("mailer", "mailer", "prod")); len(tiers[1].removed) > 0 {
+		t.Errorf("removal = %+v, want a mailer this Mate runs left", tiers)
+	}
 }
 
 // KS-MARK: a finished zerops_delete is kept as meaning the app lets the
