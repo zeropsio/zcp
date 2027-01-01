@@ -316,14 +316,13 @@ func TestLeaseCallers_DCAdded_AHandoverRunsThePartItsDraftAdds(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/lease_callers.go | err == nil && head == commit { → err == nil || head == commit {
-// witness: internal/tools/lease_callers.go | c.copyAt(ctx, checkouts[repo], heads[repo]), heads[repo] → c.copyAt(ctx, checkouts[repo], ""), heads[repo]
+// witness: internal/tools/lease_callers.go | case heads[repo] != "": → case heads[repo] != "" && len(checkouts[repo]) == 0:
 func TestLeaseCallers_DCHanded_AHandoverReadsTheCommitItHandsOver(t *testing.T) {
 	t.Parallel()
 	added := callersAPIYaml + "  - setup: workerstage\n    run:\n      base: nodejs@22\n"
 	for name, tc := range map[string]struct{ at, runs, handed string }{
-		"the lease stands behind":     {hqtest.PreviewHead, callersAPIYaml, added},
-		"the lease is the handed one": {callersHanded, added, callersAPIYaml},
+		"the lease stands behind":      {hqtest.PreviewHead, callersAPIYaml, added},
+		"its file is not the commit's": {callersHanded, callersAPIYaml, added},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -836,6 +835,25 @@ func TestLeaseCallers_DC16_APassThatOutlivedItsHandoverStopsWithTheServer(t *tes
 	beside.Wait()
 	if want := map[string]bool{"apipool-1": false}; !maps.Equal(r.leases(t), want) {
 		t.Errorf("leases after the server stopped = %v, want no caller leased", r.leases(t))
+	}
+}
+
+// witness: internal/tools/lease_callers.go | ask = ask.apart() → _ = ask.apart()
+func TestLeaseCallers_DCApart_ThePassReadsTheHandoverAsItWasHanded(t *testing.T) {
+	t.Parallel()
+	r := newCallersRig(t, "worker")
+	r.mains["api"], r.heads["api"] = callersAPIYaml, callersAPIYaml+"  - setup: workerstage\n    run:\n      base: nodejs@22\n"
+	var late []func()
+	r.c.work = serverWork{spawn: func(fn func()) { late = append(late, fn) }}
+	ask := &handoverAsk{Handover: true, Heads: map[string]string{"api": callersHanded}, Parts: []hq.PartRef{}}
+	r.c.passWithin(t.Context(), time.Millisecond, callersApp, callersBranch, ask)
+	// The handover goes on and writes its heads while the pass waits.
+	delete(ask.Heads, "api")
+	for _, fn := range late {
+		fn()
+	}
+	if caller, joined := r.leases(t)["workerpool-2"]; !joined || caller {
+		t.Errorf("leases = %v, want the worker of the commit that was handed over", r.leases(t))
 	}
 }
 

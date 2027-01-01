@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"path/filepath"
@@ -40,6 +41,9 @@ type handoverRig struct {
 	// open is HQ's answer to the read of the Draft's open change; "" is the
 	// recorded ready one.
 	open string
+	// pushedYaml is the zerops.yaml HQ's git holds at the pushed head, "" for
+	// a git without that commit.
+	pushedYaml string
 }
 
 func newHandoverRig(t *testing.T, answer func(req *http.Request) (*http.Response, error)) *handoverRig {
@@ -48,7 +52,7 @@ func newHandoverRig(t *testing.T, answer func(req *http.Request) (*http.Response
 	writeDraftState(t, &rig.d)
 	rig.d.ssh = &leaseStubSSH{fn: draftCheckout{}.checkout}
 	ready := recordedOpenChange(t, "draft.ready")
-	rig.d.httpClient = checkLogDoer(func(req *http.Request) (*http.Response, error) {
+	rig.d.httpClient = handoverHQ{rig: rig, checkLogDoer: func(req *http.Request) (*http.Response, error) {
 		switch {
 		case req.Method == http.MethodPatch:
 			var edit hq.ChangeEdit
@@ -62,11 +66,32 @@ func newHandoverRig(t *testing.T, answer func(req *http.Request) (*http.Response
 			return previewTestAnswer(`{"change":` + cmp.Or(rig.open, ready) + `}`), nil
 		}
 		return answer(req)
-	})
+	}}
 	rig.srv = mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
 	engine := workflow.NewEngine(rig.d.stateDir, workflow.EnvContainer, nil)
 	RegisterWorkflow(rig.srv, rig.d.client, rig.d.httpClient, rig.d.rt.ProjectID, nil, engine, nil, rig.d.stateDir, "zcp", nil, rig.d.ssh, rig.d.rt, "")
 	return rig
+}
+
+// handoverHQ is the rig's HQ: its git holds the pushed head once the rig names
+// that commit's zerops.yaml.
+type handoverHQ struct {
+	checkLogDoer
+	rig *handoverRig
+}
+
+func (h handoverHQ) RunGit(ctx context.Context, dir string, env []string, stdin io.Reader, args []string) (stdout, stderr []byte, err error) {
+	last := args[len(args)-1]
+	switch {
+	case h.rig.pushedYaml == "":
+	case last == hqtest.PreviewHead:
+		return nil, nil, nil
+	case last == "zerops.yaml" && slices.Contains(args, "ls-tree"):
+		return []byte("100644 blob b\tzerops.yaml\x00"), nil, nil
+	case last == hqtest.PreviewHead+":zerops.yaml":
+		return []byte(h.rig.pushedYaml), nil, nil
+	}
+	return h.checkLogDoer.RunGit(ctx, dir, env, stdin, args)
 }
 
 func (r *handoverRig) call(t *testing.T, input map[string]any) (string, bool) {
@@ -1016,6 +1041,7 @@ func TestDescribeChange_HCHandoverReportsFirst_CallersAndCopiesBeforeHQHearsTheH
 	c := devservertest.NewSupervised(`{"version":1,"previewPortBase":9000,"servers":[{"name":"api","port":3000,"command":"run api","preview":true}]}`)
 	c.StableNumber = 3
 	c.YAMLFile, c.YAML = "zerops.yaml", "zerops:\n  - setup: apistage\n    run:\n      ports:\n        - port: 3000\n          httpSupport: true\n      envVariables:\n        WEB_URL: http://webstage:3000\n"
+	rig.pushedYaml = c.YAML
 	// The checkout answers its reads; the copy's container, its supervisor.
 	stub, ok := rig.d.ssh.(*leaseStubSSH)
 	if !ok {

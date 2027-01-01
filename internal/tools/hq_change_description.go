@@ -2162,6 +2162,17 @@ type handoverAsk struct {
 	Combine *[]int
 }
 
+// apart is a as it stands now, its heads its own: the handover goes on writing
+// them beside a pass that reads them. Nil for none.
+func (a *handoverAsk) apart() *handoverAsk {
+	if a == nil {
+		return nil
+	}
+	own := *a
+	own.Heads = maps.Clone(a.Heads)
+	return &own
+}
+
 // noteAsk pins a working note on change number to the revision as HQ holds
 // it, repo's at head, the commit of the copy the words describe.
 func noteAsk(state hq.MateState, number int, repo, head string) (*handoverAsk, error) {

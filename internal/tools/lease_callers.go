@@ -104,6 +104,7 @@ func (c *draftCallers) passWithin(ctx context.Context, budget time.Duration, app
 	if c == nil {
 		return nil
 	}
+	ask = ask.apart()
 	done, gaveUp := make(chan []string), make(chan struct{})
 	c.beside(ctx, func(passCtx context.Context) {
 		lines := c.pass(passCtx, app, branch, ask)
@@ -327,9 +328,9 @@ func endDraftPass(key string) (*handoverAsk, bool) {
 // states, every part of a touched repository where it states none; before
 // one the parts the agent leases. A handover that states parts also changes
 // each part it adds (addedParts). Each part's values are its
-// repository's zerops.yaml where its copy runs: the commit a handover hands
-// over there, else the agent's checkout in a repository a lease holds the
-// branch in, else its main in HQ. unread names each part outside the changed
+// repository's zerops.yaml where its copy runs: in the commit a handover hands
+// over there, else in the agent's checkout in a repository a lease holds the
+// branch in, else on its main in HQ. unread names each part outside the changed
 // set whose values could not be read, and each that may be added.
 func (c *draftCallers) affected(ctx context.Context, app, branch string, values *previewValues, metas []*workflow.ServiceMeta, partOf map[string]string, copies draftCopies, handover *handoverAsk) (out []hq.PreviewPart, unread []unreadPart, err error) {
 	checkouts := map[string][]string{} // repository → the agent's leases holding the branch there
@@ -374,12 +375,11 @@ func (c *draftCallers) affected(ctx context.Context, app, branch string, values 
 	bodyOf := func(ctx context.Context, repo string) (string, error) {
 		got, ok := bodies[repo]
 		if !ok {
-			alias, commit := c.copyAt(ctx, checkouts[repo], heads[repo]), heads[repo]
 			switch {
-			case alias != "":
-				_, got.text, got.err = ops.ReadRepoConfigFile(ctx, c.lease.SSH, alias, ops.LeaseWorkDir)
-			case commit != "":
-				got.text, got.err = values.zeropsYaml(ctx, hq.BuildRepo{Repo: repo, Main: commit})
+			case heads[repo] != "":
+				got.text, got.err = values.zeropsYaml(ctx, hq.BuildRepo{Repo: repo, Main: heads[repo]})
+			case len(checkouts[repo]) > 0:
+				_, got.text, got.err = ops.ReadRepoConfigFile(ctx, c.lease.SSH, checkouts[repo][0], ops.LeaseWorkDir)
 			default:
 				got.text, got.err = mainOf(ctx, repo)
 			}
@@ -413,20 +413,6 @@ func (c *draftCallers) affected(ctx context.Context, app, branch string, values 
 		}
 	}
 	return out, unread, nil
-}
-
-// copyAt is the one of leases whose checkout stands at commit, "" for none;
-// the first of them where commit is "".
-func (c *draftCallers) copyAt(ctx context.Context, leases []string, commit string) string {
-	for _, alias := range leases {
-		if commit == "" {
-			return alias
-		}
-		if head, _, _, err := ops.ReadEditHead(ctx, c.lease.SSH, alias, ops.LeaseWorkDir); err == nil && head == commit {
-			return alias
-		}
-	}
-	return ""
 }
 
 // addedParts are the parts of all the change adds, as its Preview build finds
