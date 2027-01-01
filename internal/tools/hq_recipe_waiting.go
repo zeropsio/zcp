@@ -252,23 +252,30 @@ func nameInTier(p recipeWaitingPart, gap recipe.Gap) string {
 	return bundle.GroupPromotedHostname(p.Host)
 }
 
-// recipeMootProposal is the Mate's open proposal with nothing left to do: one
-// taking out services none of which HQ says goes any more, as the app runs them again, whose merge would drop them from
-// the setup, or one adding only services that are no part of the app any more: a tool zcp has learnt to know since, or a
+// recipeMootProposal is the Mate's open proposal that has less left to do, and
+// the tiers it still changes, none when nothing is left: one taking out what HQ
+// says stays by now, as the app runs or needs it again, whose merge would drop
+// it from the setup, or one adding only services that are no part of the app any more: a tool zcp has learnt to know since, or a
 // part deleted. Nothing would finish it, and every other proposal of the Mate
 // would wait behind it. Nil for any other change.
-func recipeMootProposal(ctx context.Context, comp groupRecipeComposition, t recipeTiers) (*hq.MateChange, error) {
+func recipeMootProposal(ctx context.Context, comp groupRecipeComposition, t recipeTiers) (*hq.MateChange, []recipeServiceTier, error) {
 	open := openRecipeChange(comp.state)
 	if recipeRemoves(open) {
-		for _, host := range recipeTitleHosts(open.Title) {
-			if fates, err := askRecipeFates(ctx, comp, t, host); err != nil || fates.takesOut() {
-				return nil, err
+		hosts := recipeTitleHosts(open.Title)
+		for _, host := range hosts {
+			fates, err := askRecipeFates(ctx, comp, t, host)
+			if err != nil || fates.takesOut() && len(hosts) > 1 {
+				return nil, nil, err
+			}
+			if fates.takesOut() {
+				left, err := recipeRemoval(ctx, comp, t, fates)
+				return open, left, err
 			}
 		}
-		return open, nil
+		return open, nil, nil
 	}
 	if open == nil || !strings.HasPrefix(open.Title, recipeServiceTitleForms[0][0]) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	hosts := recipeTitleHosts(open.Title)
 	if len(hosts) == 0 || slices.ContainsFunc(hosts, func(host string) bool {
@@ -278,7 +285,7 @@ func recipeMootProposal(ctx context.Context, comp groupRecipeComposition, t reci
 			slices.ContainsFunc(t.runtimes, func(r bundle.GroupRuntime) bool { return r.DevHostname == host }) ||
 			slices.ContainsFunc(comp.inputs.DraftParts, func(p bundle.DraftPart) bool { return p.DevHostname == host || slices.Contains(p.Stages, host) })
 	}) {
-		return nil, nil
+		return nil, nil, nil
 	}
-	return open, nil
+	return open, nil, nil
 }

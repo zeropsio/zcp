@@ -272,6 +272,50 @@ func TestGroupRecipe_KSBack_ARemovalEndsWhenTheServiceRunsAgain(t *testing.T) {
 	}
 }
 
+// KS-PARTBACK: a removal still open when part of what it takes out stays by
+// now is written again without that part, and says what still goes.
+// Breaks: a person accepts the old change and the environments lose the service
+// or the volume the app needs again.
+//
+// witness: internal/tools/hq_recipe_waiting.go | fates.takesOut() && len(hosts) > 1 { → fates.takesOut() {
+func TestGroupRecipe_KSPartBack_ARemovalKeepsWhatStaysByNow(t *testing.T) {
+	t.Parallel()
+	lab := newRecipeLab(t)
+	landFullerRecipe(t, lab)
+	lab.hq.setupParts = map[string][]string{"mailerstage": {"mailerdev", "files"}}
+	answer, text := lab.proposeService(recipeReconcileClient(), "mailerstage")
+	if answer == nil || answer.Change == 0 {
+		t.Fatal(text)
+	}
+	lists := func(path string, hosts ...string) []bool {
+		body := lab.hq.recipeFiles(recipeBranch(answer.Change))[path]
+		var said []bool
+		for _, host := range hosts {
+			said = append(said, bundle.TierListsService(body, host))
+		}
+		return said
+	}
+	if got := lists(recipeAgentTier, "mailerstage", "mailerdev", "files"); !slices.Equal(got, []bool{false, false, false}) {
+		t.Fatalf("the removal leaves %v", got)
+	}
+	lab.hq.setupParts = nil
+
+	outcome := lab.proposeRecipe(recipeReconcileClient())
+
+	if got := lists(recipeAgentTier, "mailerstage", "mailerdev", "files"); !slices.Equal(got, []bool{false, true, true}) {
+		t.Errorf("the AI Agent tier lists %v: %+v", got, outcome)
+	}
+	if got := lists(recipeStageTier, "mailer", "files"); !slices.Equal(got, []bool{false, true}) {
+		t.Errorf("Stage lists %v: %+v", got, outcome)
+	}
+	if !strings.Contains(outcome.Line, "mailerstage") || strings.Contains(outcome.Line, "mailerdev") {
+		t.Errorf("the pass says %q", outcome.Line)
+	}
+	if again := lab.proposeRecipe(recipeReconcileClient()); strings.Contains(again.Line, "written again") {
+		t.Errorf("the next pass writes it once more: %+v", again)
+	}
+}
+
 // KS-ANSWER: a delete in a Mate says that the app's setup keeps the service
 // and names the call that takes it out of there; outside a Mate, and while the
 // service still stands, nothing.

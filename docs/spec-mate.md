@@ -2598,7 +2598,8 @@ How zcp does it:
   and every one that stays with its why; a call that takes nothing out says what to delete first. What
   goes leaves every tier or none. An open removal of
   a service whose name runs in the project again, whatever its type, is brought to `main`'s tree before
-  the pass proposes anything else, and closes. The answer says that the service goes;
+  the pass proposes anything else, and closes; one of which only a part stays by now is written again with
+  what still goes. The answer says that the service goes;
   HQ lands no change that takes a service out of any tier by itself, save a dev service alone out of the
   AI Agent tier, and status names the person it waits for
   (`TestGroupRecipe_KSStays_AServiceThisProjectDoesNotRunStaysInEveryTier`,
@@ -2607,6 +2608,7 @@ How zcp does it:
   `TestGroupRecipeService_KSSays_WhatGoesAndWhatStaysWithItsWhy`,
   `TestRecipeRemoval_KSWhole_EveryTierOrNone`,
   `TestGroupRecipe_KSBack_ARemovalEndsWhenTheServiceRunsAgain`,
+  `TestGroupRecipe_KSPartBack_ARemovalKeepsWhatStaysByNow`,
   `TestDeleteTool_KSAnswer_SaysTheSetupKeepsTheServiceAndNamesTheCall`). A required step names the call for each part of a carried repository
   one tier on `main` holds and another lacks, and none while another of the Mate's
   recipe proposals is open. New parts are the

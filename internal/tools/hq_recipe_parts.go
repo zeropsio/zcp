@@ -803,8 +803,8 @@ func recipeNewPartsTurn(ctx context.Context, comp groupRecipeComposition) (line 
 	return "", parts, nil
 }
 
-// recipeMootTurn is the pass's first act: the Mate's open proposal with
-// nothing left to do (recipeMootProposal) withdrawn. line says so, "" when
+// recipeMootTurn is the pass's first act: the Mate's open proposal with less
+// left to do (recipeMootProposal) withdrawn that far. line says so, "" when
 // there is none or it is withdrawn already; hosts are the new parts that wait
 // for the next pass with everything else the Mate would propose.
 func recipeMootTurn(ctx context.Context, comp groupRecipeComposition) (line string, hosts []string, err error) {
@@ -816,11 +816,11 @@ func recipeMootTurn(ctx context.Context, comp groupRecipeComposition) (line stri
 	if err != nil {
 		return "", nil, err
 	}
-	moot, err := recipeMootProposal(ctx, comp, t)
+	moot, left, err := recipeMootProposal(ctx, comp, t)
 	if moot == nil || err != nil {
 		return "", nil, err
 	}
-	if line, err = withdrawRecipeMoot(ctx, comp, moot); line == "" || err != nil {
+	if line, err = withdrawRecipeMoot(ctx, comp, moot, left); line == "" || err != nil {
 		return "", nil, err
 	}
 	hosts, _ = recipeNewPartsProposal(t, func(host string) bool {
@@ -829,14 +829,23 @@ func recipeMootTurn(ctx context.Context, comp groupRecipeComposition) (line stri
 	return line, hosts, nil
 }
 
-// withdrawRecipeMoot brings moot (recipeMootProposal) to main's tree, so
-// it changes nothing and Core closes it; one a person edited stays theirs.
-func withdrawRecipeMoot(ctx context.Context, comp groupRecipeComposition, moot *hq.MateChange) (string, error) {
+// withdrawRecipeMoot brings moot (recipeMootProposal) to main's tree but for
+// what it has left to do; with nothing left Core closes it. One a person edited
+// stays theirs.
+func withdrawRecipeMoot(ctx context.Context, comp groupRecipeComposition, moot *hq.MateChange, left []recipeServiceTier) (string, error) {
 	named := strings.Join(recipeTitleHosts(moot.Title), ", ")
-	written, err := writeRecipeWithdrawal(ctx, comp, moot, nil, named, "from "+comp.inputs.MateProjectName)
+	message := "recipe: " + named + " withdrawn, from " + comp.inputs.MateProjectName
+	if len(left) > 0 {
+		message = recipeProposalMessage(left, comp.inputs.MateProjectName, recipeTitleHosts(moot.Title)...)
+	}
+	written, err := writeRecipeChange(ctx, comp, moot, moot.Title, message, recipeTierBodies(left))
 	switch {
 	case err != nil:
 		return "", err
+	case len(left) > 0 && !written.pushed:
+		return "", nil
+	case len(left) > 0:
+		return fmt.Sprintf("change #%d of the recipe repository %q was written again from what goes with %s now:%s", moot.Number, hq.RecipeRepo, named, recipeGoes(left)), nil
 	case written.edited:
 		return strings.TrimSuffix(recipeEditedLine(moot.Number, comp.hqc.ChangeURL(comp.appID, moot.Number)), "."), nil
 	case !written.pushed:

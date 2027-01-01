@@ -260,11 +260,12 @@ func handleLocalGitPush(ctx context.Context, client platform.Client, projectID s
 		Message:   message,
 	}
 
-	if landed := pushLanded(branch, pushOut+pushErrOut); landed != branch {
+	landed := pushLanded(branch, pushOut+pushErrOut)
+	if landed != branch {
 		result.Branch = landed
 		builds = pushBuildsOf(ctx, client, projectID, stateDir, hostname, landed)
 	}
-	push := localPush{input: input, commit: commit, at: pushedAt, builds: builds, result: result}
+	push := localPush{input: input, commit: commit, at: pushedAt, builds: builds, renamed: landed != branch, result: result}
 	if elsewhere {
 		push.elsewhereThan = recorded
 	}
@@ -277,6 +278,7 @@ type localPush struct {
 	commit        string // "" when git did not say it
 	at            time.Time
 	builds        pushBuilds
+	renamed       bool   // by remote.origin.push, so it landed as result.Branch
 	elsewhereThan string // the recorded repository it did not go to
 	result        *ops.GitPushResult
 }
@@ -300,14 +302,14 @@ func (p localPush) answer(ctx context.Context, client platform.Client, projectID
 		}
 		warnings = append(warnings, p.builds.warnings...)
 		if len(p.builds.beside) > 0 {
-			warnings = append(warnings, pushedBesideTrigger(hostname, result.Branch, p.builds.beside))
+			warnings = append(warnings, pushedBesideTrigger(hostname, result.Branch, p.renamed, p.builds.beside))
 		}
 	}
 	switch {
 	case p.elsewhereThan != "":
 		result.NextActions = pushedElsewhere(hostname, p.elsewhereThan)
 	case len(p.builds.on) == 0 && len(p.builds.beside) > 0 && result.Status != statusNothingToPush:
-		result.NextActions = pushedBesideTrigger(hostname, result.Branch, p.builds.beside)
+		result.NextActions = pushedBesideTrigger(hostname, result.Branch, p.renamed, p.builds.beside)
 	default:
 		result.NextActions = fmt.Sprintf(
 			"Watch the build via zerops_events serviceHostname=%q until Status=ACTIVE, then ack with zerops_workflow action=\"record-deploy\" targetService=%q. The push transmitted bytes; the platform build runs async and FirstDeployedAt will not stamp until you bridge it.",

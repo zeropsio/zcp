@@ -347,7 +347,9 @@ func TestBuildIntegration_GDTarget_IsWhatEveryLaterStepReads(t *testing.T) {
 // witness: internal/tools/deploy_git_push.go | commit = pushedCommit(ctx, sshDeployer, hostname, workingDir, branch) → _ = pushedCommit(ctx, sshDeployer, hostname, workingDir, branch)
 // witness: internal/tools/deploy_local_git.go | commit = wholeCommit(out) → _ = wholeCommit(out)
 // witness: internal/tools/deploy_git_push.go | landed := pushLanded(branch, string(output)) → landed := branch
-// witness: internal/tools/deploy_local_git.go | if landed := pushLanded(branch, pushOut+pushErrOut); landed != branch { → if landed := branch; landed != branch {
+// witness: internal/tools/deploy_local_git.go | landed := pushLanded(branch, pushOut+pushErrOut) → landed := branch
+// witness: internal/tools/deploy_git_push.go | case made == "[new tag]": → case false:
+// witness: internal/tools/deploy_git_push.go | offered += ":" + one.trigger → offered += ""
 // witness: internal/tools/deploy_local_git.go | case len(p.builds.on) == 0 && len(p.builds.beside) > 0 && result → case false && result
 func TestGitPush_GDBranch_AwaitsABuildOnlyOfTheBranchThatStartsOne(t *testing.T) {
 	// Not parallel: a work session is kept by the process.
@@ -364,6 +366,8 @@ func TestGitPush_GDBranch_AwaitsABuildOnlyOfTheBranchThatStartsOne(t *testing.T)
 		{"actions, another", topology.BuildIntegrationActions, "", "topic", "main", ""},
 		{"actions, another renamed to its branch", topology.BuildIntegrationActions, "", "topic", "", "+refs/heads/topic:refs/heads/main"},
 		{"actions, its branch renamed to another", topology.BuildIntegrationActions, "", "main", "main", "refs/heads/main:refs/heads/prod"},
+		{"actions, its branch renamed to a tag", topology.BuildIntegrationActions, "", "main", "main", "refs/heads/main:refs/tags/main"},
+		{"webhook, another renamed to a tag of its branch's name", topology.BuildIntegrationWebhook, "release", "main", "release", "refs/heads/main:refs/tags/release"},
 		{"webhook, its own branch", topology.BuildIntegrationWebhook, "topic", "topic", "", ""},
 		{"webhook, another", topology.BuildIntegrationWebhook, "release", "topic", "release", ""},
 		{"webhook, unread", topology.BuildIntegrationWebhook, "", "topic", "", ""},
@@ -432,6 +436,9 @@ func TestGitPush_GDBranch_AwaitsABuildOnlyOfTheBranchThatStartsOne(t *testing.T)
 				if tc.beside != "" {
 					if len(attempts) != 0 || !strings.Contains(said, "starts no build") || !strings.Contains(said, tc.beside) {
 						t.Errorf("a push no build follows is recorded as %+v and answered %s", attempts, said)
+					}
+					if offers := strings.Contains(said, tc.beside+":"+tc.beside); offers != (strings.HasPrefix(tc.renames, "refs/heads/")) {
+						t.Errorf("the push offered would be renamed again: %s", said)
 					}
 					return
 				}

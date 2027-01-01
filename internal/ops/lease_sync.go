@@ -299,7 +299,7 @@ func leaseSyncPushCommand(branch string) string {
 		"u=$(" + read + " rev-parse --symbolic-full-name " + q(branch+"@{upstream}") + " 2>/dev/null)",
 		"set_u=",
 		`if [ "$u" != ` + q("refs/remotes/origin/"+branch) + ` ]; then set_u=-u; echo "` + leaseSyncMarker + `upstream"; fi`,
-		"GIT_TERMINAL_PROMPT=0 git -C " + wd + " push --porcelain $set_u origin " + q("refs/heads/"+branch+":refs/heads/"+branch),
+		"GIT_TERMINAL_PROMPT=0 git -C " + wd + " push --porcelain --no-follow-tags $set_u origin " + q("refs/heads/"+branch+":refs/heads/"+branch),
 	}, "\n")
 }
 

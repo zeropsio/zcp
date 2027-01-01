@@ -143,7 +143,7 @@ func (f recipeFates) stands(asked string) string {
 	if fate := f[i]; fate.Why == hq.WhyWrittenFrom {
 		return fmt.Sprintf("%s stays in the app's setup: it is written from %s, which this Mate's project runs. To take it out, delete %s too first", fate.Hostname, fate.From, fate.From)
 	}
-	return fmt.Sprintf("%s stays in the app's setup: this Mate's project runs it. To take it out, delete it there first", f[i].Hostname)
+	return fmt.Sprintf("%s stays in the app's setup: this Mate's project runs it. To take it out, delete it there first; if this Mate keeps it for itself, take it out of the tiers in a change of your own instead: zerops_workflow action=\"group-recipe\" branch=\"<a branch of yours>\" title=\"<what it does>\"", f[i].Hostname)
 }
 
 // stays says what stays in each tier once the rest goes, and why, a line a

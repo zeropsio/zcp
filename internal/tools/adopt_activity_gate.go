@@ -97,7 +97,8 @@ func refuseAdoptRepository(input WorkflowInput) *platform.PlatformError {
 	repository := strings.TrimSpace(input.Repository)
 	targets := adoptTargetHostnames(input)
 	another := slices.ContainsFunc(targets, func(host string) bool {
-		return host != repository && !workflow.IsStageHostname(host)
+		return host != repository && !workflow.IsStageHostname(host) &&
+			!slices.ContainsFunc(input.Plan, func(t workflow.BootstrapTarget) bool { return t.Runtime.ExplicitStage == host })
 	})
 	if repository == "" || slices.Contains(targets, repository) && !another {
 		return nil

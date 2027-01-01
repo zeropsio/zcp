@@ -355,6 +355,9 @@ func TestLeaseSync_NeverForcePushes(t *testing.T) {
 	if !strings.Contains(push, "origin 'refs/heads/feat-x:refs/heads/feat-x'") {
 		t.Errorf("push %q should push refs/heads/feat-x to the same branch on origin", push)
 	}
+	if !strings.Contains(push, "--no-follow-tags") {
+		t.Errorf("push %q sends the tags its commits carry too", push)
+	}
 	forced := regexp.MustCompile(`--force|--mirror|--delete|--prune| -f\b|'\+|\s\+refs`)
 	if m := forced.FindString(push); m != "" {
 		t.Errorf("push carries %q: %s", m, push)

@@ -89,7 +89,7 @@ func TestGroupRecipeService_KSMoved_AMovedMainIsReadAgain(t *testing.T) {
 // Breaks: an HQ that is away for a minute withdraws the change a person was
 // asked about.
 //
-// witness: internal/tools/hq_recipe_waiting.go | err != nil || fates.takesOut() { → err == nil && fates.takesOut() {
+// witness: internal/tools/hq_recipe_waiting.go | err != nil || fates.takesOut() && len(hosts) > 1 { → err == nil && fates.takesOut() && len(hosts) > 1 {
 func TestRecipeMoot_KSUnread_ARemovalWaitsForHQsWord(t *testing.T) {
 	t.Parallel()
 	lab := newRecipeLab(t)

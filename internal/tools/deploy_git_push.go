@@ -393,7 +393,7 @@ func pushDestination(branch string) string {
 }
 
 // pushedRefLine is a ref as git says it was pushed: " * [new tag]  v1 -> v1".
-var pushedRefLine = regexp.MustCompile(`(?m)^ [ +*=-] .*?(\S+) -> (\S+)(?: \(.*\))?$`)
+var pushedRefLine = regexp.MustCompile(`(?m)^ [ +*=-] (\[new tag\]|\[new branch\])?.*?(\S+) -> (\S+)(?: \(.*\))?$`)
 
 // pushLanded is branch as git's output says it was pushed: a refspec without a
 // destination of its own can be renamed by remote.origin.push.
@@ -412,10 +412,17 @@ func pushLanded(branch, output string) string {
 			kind, name = prefix, short
 		}
 	}
-	if lines[0][1] != name || lines[0][2] == name {
+	to := kind
+	switch made := lines[0][1]; {
+	case made == "[new tag]":
+		to = "refs/tags/"
+	case made == "[new branch]" && kind == "refs/tags/":
+		to = "refs/heads/"
+	}
+	if lines[0][2] != name || lines[0][3] == name && to == kind {
 		return branch
 	}
-	return source + ":" + kind + strings.TrimPrefix(lines[0][2], kind)
+	return source + ":" + to + strings.TrimPrefix(lines[0][3], to)
 }
 
 // pushedCommitArgs asks git for the commit a push of branch sends; nil when
@@ -909,8 +916,8 @@ func handleGitPush(
 	result := &ops.GitPushResult{
 		Status:    "PUSHED",
 		RemoteURL: effectiveRemote,
-		Branch:    branch,
-		Message:   fmt.Sprintf("Code pushed from %s to %s (branch: %s)", hostname, effectiveRemote, branch),
+		Branch:    landed,
+		Message:   fmt.Sprintf("Code pushed from %s to %s (branch: %s)", hostname, effectiveRemote, landed),
 	}
 
 	// Check for "Everything up-to-date" in output.
@@ -940,7 +947,7 @@ func handleGitPush(
 		steps.Targets = builds.on
 		steps.Warnings = append(steps.Warnings, builds.warnings...)
 		if len(builds.beside) > 0 {
-			steps.Warnings = append(steps.Warnings, pushedBesideTrigger(hostname, landed, builds.beside))
+			steps.Warnings = append(steps.Warnings, pushedBesideTrigger(hostname, landed, landed != branch, builds.beside))
 		}
 		// A build follows the push: another zcp goes on with it when this one ends.
 		ctx = deployFollowUpContext(ctx)
@@ -968,7 +975,7 @@ func handleGitPush(
 		return answerGitPush(ctx, stateDir, client, projectID, rt, result, steps.Warnings)
 	}
 	if len(builds.on) == 0 && len(builds.beside) > 0 && result.Status != statusNothingToPush {
-		result.NextActions = pushedBesideTrigger(hostname, landed, builds.beside)
+		result.NextActions = pushedBesideTrigger(hostname, landed, landed != branch, builds.beside)
 		return answerGitPush(ctx, stateDir, client, projectID, rt, result, steps.Warnings)
 	}
 	return finishGitPush(ctx, KeptCallDeps{Client: client, LogFetcher: logFetcher, ProjectID: projectID, StateDir: stateDir, RtInfo: rt}, steps, false, kept, onProgress)
@@ -1037,7 +1044,10 @@ func pushedElsewhere(hostname, recorded string) string {
 	return fmt.Sprintf("This was a one-off: %s keeps its repository %s, and nothing here builds from this push. Deliver the work with zerops_deploy targetService=%q strategy=\"git-push\" without remoteUrl.", hostname, recorded, hostname)
 }
 
-func pushedBesideTrigger(source, branch string, beside []besideTarget) string {
+// pushedBesideTrigger says which services a push that landed as branch does not
+// build. Where remote.origin.push renamed it, the push it offers names its
+// destination, which git renames no more.
+func pushedBesideTrigger(source, branch string, renamed bool, beside []besideTarget) string {
 	said := make([]string, 0, len(beside))
 	for _, one := range beside {
 		if one.tags {
@@ -1048,7 +1058,11 @@ func pushedBesideTrigger(source, branch string, beside []besideTarget) string {
 			said = append(said, fmt.Sprintf("The webhook for %s builds only %s. This push of %q starts no build there and is not recorded as its deploy.", one.host, tags, branch))
 			continue
 		}
-		said = append(said, fmt.Sprintf("The build integration of %s is set to build pushes to %q, so this push of %q starts no build there and is not recorded as its deploy. To deploy it there, bring it into %q and push that branch: zerops_deploy targetService=%q strategy=\"git-push\" branch=%q.", one.host, one.trigger, branch, one.trigger, source, one.trigger))
+		offered := one.trigger
+		if renamed {
+			offered += ":" + one.trigger
+		}
+		said = append(said, fmt.Sprintf("The build integration of %s is set to build pushes to %q, so this push of %q starts no build there and is not recorded as its deploy. To deploy it there, bring it into %q and push that branch: zerops_deploy targetService=%q strategy=\"git-push\" branch=%q.", one.host, one.trigger, branch, one.trigger, source, offered))
 	}
 	return strings.Join(said, " ")
 }

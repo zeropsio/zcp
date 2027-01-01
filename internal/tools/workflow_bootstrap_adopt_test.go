@@ -67,9 +67,10 @@ func TestHandleBootstrapComplete_AdoptEmptyPlanWithScope_AutoDerives(t *testing.
 // services; the dev service's own name is taken. Breaks: the agent is told
 // nothing, and tells the person the repository has the name they asked for.
 // witness: internal/tools/adopt_activity_gate.go | if repository == "" || slices.Contains(targets, repository) && !another { → if repository != "" || !another {
+// witness: internal/tools/adopt_activity_gate.go | return t.Runtime.ExplicitStage == host → return false
 func TestHandleBootstrap_BRAdoptName_AnotherRepositoryNameIsRefusedWithTheReason(t *testing.T) {
 	t.Parallel()
-	services := []platform.ServiceStack{svc("workerdev", "nodejs@22"), svc("apidev", "nodejs@22"), svc("db", "postgresql@16")}
+	services := []platform.ServiceStack{svc("workerdev", "nodejs@22"), svc("apidev", "nodejs@22"), svc("preview", "nodejs@22"), svc("db", "postgresql@16")}
 	for _, c := range []struct {
 		name string
 		call map[string]any
@@ -78,6 +79,8 @@ func TestHandleBootstrap_BRAdoptName_AnotherRepositoryNameIsRefusedWithTheReason
 		{"at the start", map[string]any{"action": "start", "workflow": "bootstrap", "route": "adopt", "intent": "adopt", "repository": "worker"}, "named after its dev service"},
 		{"with the services", map[string]any{"action": "complete", "step": "discover", "scope": []any{"workerdev"}, "repository": "worker"}, "named after its dev service"},
 		{"one for two", map[string]any{"action": "complete", "step": "discover", "scope": []any{"workerdev", "apidev"}, "repository": "workerdev"}, "named after its dev service"},
+		{"its own name, beside a stage of any name", map[string]any{"action": "complete", "step": "discover", "repository": "apidev", "plan": []any{map[string]any{
+			"runtime": map[string]any{"devHostname": "apidev", "type": "nodejs@22", "isExisting": true, "bootstrapMode": "standard", "stageHostname": "preview"}}}}, ""},
 		{"its own name", map[string]any{"action": "complete", "step": "discover", "scope": []any{"workerdev"}, "repository": "workerdev"}, ""},
 	} {
 		result := callTool(t, adoptHarness(t, services), "zerops_workflow", c.call)
