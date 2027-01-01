@@ -1013,7 +1013,17 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 	if word != "" {
 		err = b.closeRefusedSeed(ctx, repos, scratch, repository, change, pushed)
 	} else if state == ops.SeedMainWritten {
-		err = b.closeOrphanedSeed(ctx, repos, scratch, change.Number, change.Branch, pushed, true)
+		// A seed this call opened is its own; one it found open may hold work.
+		untouched := opened.Created
+		c, readErr := repos.ReadMate(hq.MatePartChanges).Change(change.Number)
+		if readErr != nil {
+			return pooledHQError(fmt.Sprintf("Could not read seed #%d of %s", change.Number, full), readErr)
+		}
+		if c != nil {
+			_, untouched = seedUntouched(*c, repository)
+			untouched = untouched && c.Title == ops.SeedTitle
+		}
+		err = b.closeOrphanedSeed(ctx, repos, scratch, change.Number, change.Branch, pushed, untouched)
 	}
 	if err != nil {
 		return pooledHQError(fmt.Sprintf("Could not close seed #%d of %s", change.Number, full), err)
@@ -1540,6 +1550,12 @@ func originNamedFirst(stateDir string, repos partRepositories, repository string
 	}
 	if len(unresolved) == 1 {
 		a := unresolved[0]
+		stopped := ""
+		if held := slices.IndexFunc(rows, func(r hq.MateRepo) bool {
+			return r.Name != repository && r.Origin.Stopped() && topology.SameRepoURL(r.Origin.URL, a.URL)
+		}); held >= 0 {
+			stopped = fmt.Sprintf(" The application's repository %[1]q holds that address, and its connection to GitHub has stopped: for that repository's code, plan with repository=%[1]q instead; HQ connects the address to %[2]q only once %[1]q lets go of it.", rows[held].Name, repository)
+		}
 		if !ops.IsGitHubRepository(a.URL) {
 			return waitsForCode(
 				fmt.Sprintf("The task names %s, and the call does not say whether the code of %q comes from it, so nothing is built there yet", a.URL, repository),
@@ -1547,7 +1563,7 @@ func originNamedFirst(stateDir string, repos partRepositories, repository string
 		}
 		return waitsForCode(
 			fmt.Sprintf("The task names %s, and its code has not come into %q, so nothing is built there yet: parts built first land a first commit of Mate's in %s, whose history that code never shares, and HQ then refuses to bring it in", a.URL, repository, hqBase),
-			fmt.Sprintf("Nothing was opened, written or imported. Ask the person where it is kept first: `zerops_origin action=\"request\" url=%q repo=%q why=\"<one line>\"`, tell them in one sentence and end your turn. Once they picked and HQ brought the code in as %s, send the same plan again: the parts are built from their code. Should the address be only a reference, or should %s already hold that code, send the same call again with code=\"new\".", a.Page, repository, hqBase, hqBase))
+			fmt.Sprintf("Nothing was opened, written or imported. Ask the person where it is kept first: `zerops_origin action=\"request\" url=%q repo=%q why=\"<one line>\"`, tell them in one sentence and end your turn. Once they picked and HQ brought the code in as %s, send the same plan again: the parts are built from their code. Should the address be only a reference, or should %s already hold that code, send the same call again with code=\"new\".", a.Page, repository, hqBase, hqBase)+stopped)
 	}
 	pages := make([]string, 0, len(unresolved))
 	for _, a := range unresolved {

@@ -48,12 +48,6 @@ type mirrorAnswer struct {
 // mirrorActionWithdraw takes back an ask the agent no longer needs.
 const mirrorActionWithdraw = "withdraw"
 
-// How HQ says the main of a repository stands on GitHub (RepoOrigin.Main).
-const (
-	mainCopied  = "copied"
-	mainRefused = "refused"
-)
-
 // RegisterMirror registers zerops_mirror: a Mate's agent asks the person to
 // connect one of the application's repositories in HQ to GitHub
 // (docs/spec-mate.md §5.11) — the reverse of zerops_origin, whose code comes
@@ -143,7 +137,7 @@ func mirrorAnswerOf(req ops.MirrorRequest, repos []hq.AppRepo, repo *hq.MateRepo
 	github := repos[i].GitHub(origin)
 	complete := true
 	if origin != nil && origin.Main != "" {
-		settled := origin.Main == mainCopied || origin.Main == "paused"
+		settled := origin.Main == "copied" || origin.Main == "paused"
 		complete = origin.Mode == hq.OriginOnGitHub && settled && remote != nil && topology.SameRepoURL(origin.URL, remote.URL)
 	}
 	if github.Stands == hq.GitHubWorks && complete {

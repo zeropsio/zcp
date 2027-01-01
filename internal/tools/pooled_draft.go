@@ -180,15 +180,19 @@ func (b *pooledBirth) draftBranch(ctx context.Context, repos partRepositories, s
 		if b.worked[c.Number] {
 			continue // it has no history of main's to build on
 		}
-		if c.Title == title {
-			return c.Branch, nil, nil
+		carries := c.Title == title
+		if !carries {
+			if !strings.HasPrefix(c.Branch, "mate/") && !strings.HasPrefix(c.Branch, base) {
+				continue
+			}
+			if carries, err = branchCarries(ctx, scratch, full, c.Branch, drafted); err != nil {
+				return "", nil, err
+			}
 		}
-		if !strings.HasPrefix(c.Branch, "mate/") && !strings.HasPrefix(c.Branch, base) {
-			continue
-		}
-		carries, err := branchCarries(ctx, scratch, full, c.Branch, drafted)
-		if err != nil {
-			return "", nil, err
+		if carries {
+			if carries, err = onMainsHistory(ctx, scratch, full, c.Branch); err != nil {
+				return "", nil, err
+			}
 		}
 		if carries {
 			return c.Branch, nil, nil
@@ -246,6 +250,26 @@ func branchCarries(ctx context.Context, scratch *hq.Scratch, full, branch string
 		return false, nil //nolint:nilerr // ridingElsewhere reads it the same way
 	}
 	return slices.ContainsFunc(parts, func(p pooledPlanPart) bool { return doc.FindEntry(p.pool) != nil }), nil
+}
+
+// onMainsHistory is whether branch shares a commit with main, without which
+// HQ opens no change on it: a seed main took no part of shares none, whatever
+// its change is called now. A branch or a main HQ does not hold shares
+// nothing to tell them apart by, and passes.
+func onMainsHistory(ctx context.Context, scratch *hq.Scratch, full, branch string) (bool, error) {
+	main, found, err := scratch.Fetch(ctx, hqBase)
+	if err != nil {
+		return false, pooledHQError("Could not read "+full+"'s "+hqBase, err)
+	}
+	head, there, err := scratch.Fetch(ctx, branch)
+	if err != nil {
+		return false, pooledHQError(fmt.Sprintf("Could not read the branch %s of %s", branch, full), err)
+	}
+	if !found || !there {
+		return true, nil
+	}
+	base, err := scratch.MergeBase(ctx, main, head)
+	return base != "", err
 }
 
 // draftNumbers names Drafts by their numbers.
@@ -429,9 +453,9 @@ func (b *pooledBirth) ridingElsewhere(ctx context.Context, repos partRepositorie
 	}
 	onMain, _ := ops.ParseZeropsYmlContent([]byte(held.zeropsYaml), "")
 	for _, c := range changes {
-		// A seed change is no Draft: by now main holds it, or this plan
-		// closed it (closeSeedsLeftOpen) after the state read here was
-		// written.
+		// A seed change is no Draft: by now main holds it, this plan closed
+		// it after the state read here was written, or it holds work and
+		// stays open (closeSeedsLeftOpen).
 		if c.State != hq.ChangeOpen || c.Number == draft.number || c.Branch == "" || c.Title == ops.SeedTitle {
 			continue
 		}
@@ -452,6 +476,13 @@ func (b *pooledBirth) ridingElsewhere(ctx context.Context, repos partRepositorie
 		}
 		for _, p := range parts {
 			if doc.FindEntry(p.pool) != nil && (onMain == nil || onMain.FindEntry(p.pool) == nil) {
+				shares, err := onMainsHistory(ctx, scratch, full, c.Branch)
+				if err != nil {
+					return err
+				}
+				if !shares {
+					break // a seed under another name: HQ merges none of it
+				}
 				return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 					fmt.Sprintf("The part %s rides on this Mate's change #%d (branch %q) already, which carries its setups (refused): a second Draft adding it would add it twice.", p.part, c.Number, c.Branch),
 					fmt.Sprintf("Nothing was written or imported. Work on %s in the conversation of change #%d — acquire a lease of %s on %q — or leave it out of this plan.", p.part, c.Number, p.pool, c.Branch))

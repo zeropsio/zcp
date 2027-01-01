@@ -80,5 +80,13 @@ func TestOriginAnswer_ORRefWorks_AFetchOnlyWhileItWorks(t *testing.T) {
 		if err != nil || strings.Contains(other.NextActions, "fetch "+url) != works || strings.Contains(other.NextActions, "again once its GitHub connection works") == works {
 			t.Errorf("%s, the address is another repository's: works %v, said %s, %v", word, works, other.NextActions, err)
 		}
+		if !works && strings.Contains(got.NextActions+other.NextActions, "origin/main") {
+			t.Errorf("%s: work is started from main in place of the branch asked for: %s / %s", word, got.NextActions, other.NextActions)
+		}
+	}
+	unread := func(string) ([]hq.AppRepo, error) { return nil, errors.New("timed out") }
+	got, err := originAnswerOf(ops.OriginRequest{URL: url, Repo: "app", Ref: "next"}, state, hq.Client{}, unread, t.TempDir())
+	if err != nil || got.Connected == nil || got.Connected.Origin.Ref != "next" || strings.Contains(got.NextActions, "origin/main") || !strings.Contains(got.NextActions, `Ask for "next" again`) {
+		t.Errorf("the list of repositories unread: %+v, %v", got, err)
 	}
 }

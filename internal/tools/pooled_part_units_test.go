@@ -1031,6 +1031,7 @@ func TestPooledPlan_PPDone_TheClosingAnswerSaysThePartsRunMain(t *testing.T) {
 // witness: internal/tools/pooled_part.go | if l.At.Before(since) && !l.Answered { → if false {
 // witness: internal/tools/pooled_part.go | 		if !ops.IsGitHubRepository(a.URL) { → 		if false {
 // witness: internal/tools/pooled_part.go | case held >= 0 && len(named) == 1: → case held >= 0:
+// witness: internal/tools/pooled_part.go | return r.Name != repository && r.Origin.Stopped() → return r.Name != repository && false
 func TestPooledPlan_PPNamedFirst_TheNamedCodeComesInBeforeAnyPart(t *testing.T) {
 	t.Parallel()
 	const shop, api, outside = "https://github.com/acme/shop", "https://github.com/acme/api", "https://gitlab.com/acme/shop"
@@ -1064,6 +1065,8 @@ func TestPooledPlan_PPNamedFirst_TheNamedCodeComesInBeforeAnyPart(t *testing.T) 
 		{name: "named, let go of before it", task: shop, letGoAt: started.Add(-time.Hour), read: heard(), refused: []string{"zerops_origin action=\"request\""}},
 		{name: "named, another repository follows it", task: shop, read: heard(follows("web", shop)),
 			refused: []string{"repository=\"web\"", "code=\"new\""}},
+		{name: "named, another repository holds it, its GitHub stopped", task: shop, read: heard(hq.MateRepo{Name: "app", Origin: &hq.RepoOrigin{URL: shop, Mode: hq.OriginOnGitHub, Main: hq.OriginMainStopped}}),
+			refused: []string{"zerops_origin action=\"request\"", "repository=\"app\" instead", "code=\"new\""}},
 		{name: "named outside GitHub", task: "bring " + outside + " in", read: heard(),
 			refused: []string{"Send the same call again with code=\"" + outside + "\"", "code=\"new\"", "Never ask the person"}},
 		{name: "two named, this one's in", task: shop + " and " + api, repository: "api", read: heard(follows("shop", shop), follows("api", api))},

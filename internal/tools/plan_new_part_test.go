@@ -817,9 +817,10 @@ func TestPlanNewPart_NPEmptyLeft_ASeedAnEarlierReleaseLeftOpenIsClosedBeforeTheD
 // witness: internal/tools/pooled_part.go | if !untouched || head != recorded || !own { → if head != recorded || !own {
 // witness: internal/tools/pooled_draft.go | (c.Title != ops.SeedTitle || b.worked[c.Number]) → c.Title != ops.SeedTitle
 // witness: internal/tools/pooled_draft.go | if b.worked[c.Number] { → if false {
+// witness: internal/tools/pooled_draft.go | return base != "", err → return base == "", err
 func TestPlanNewPart_NPWorkedLeft_ASeedHoldingWorkStaysOpen(t *testing.T) {
 	t.Parallel()
-	for _, work := range []string{"a commit of its own", "described"} {
+	for _, work := range []string{"a commit of its own", "described", "named anew"} {
 		for _, onto := range []string{"GitHub's empty main", "another history"} {
 			t.Run(work+" on "+onto, func(t *testing.T) {
 				t.Parallel()
@@ -836,9 +837,12 @@ func TestPlanNewPart_NPWorkedLeft_ASeedHoldingWorkStaysOpen(t *testing.T) {
 				commit := func(args ...string) string {
 					return f.git(t.Context(), dir, append([]string{"-c", "user.name=Ada", "-c", "user.email=ada@example.invalid", "commit-tree"}, args...)...)
 				}
-				if work == "described" {
+				switch work {
+				case "described":
 					f.described["app#1"] = *f.branchHead(t.Context(), seed)
-				} else {
+				case "named anew":
+					seed.Title = "The shop"
+				default:
 					head := *f.branchHead(t.Context(), seed)
 					f.git(t.Context(), dir, "update-ref", seed.Branch, commit(head+"^{tree}", "-p", head, "-m", "Keep this work"))
 				}
@@ -859,6 +863,40 @@ func TestPlanNewPart_NPWorkedLeft_ASeedHoldingWorkStaysOpen(t *testing.T) {
 					t.Fatalf("the parts ride on %+v (%v), want a Draft of their own that names the seed", d, err)
 				}
 			})
+		}
+	}
+}
+
+// witness: internal/tools/pooled_part.go | untouched = untouched && c.Title == ops.SeedTitle → untouched = true
+func TestPlanNewPart_NPWorkedRefused_ADescribedSeedStaysOpenWhenMainFillsMeanwhile(t *testing.T) {
+	t.Parallel()
+	for _, described := range []bool{false, true} {
+		l := newNewPartLabOn(t, false, nil)
+		f := l.hq
+		land := func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/land") }
+		f.refuseWith(http.StatusServiceUnavailable, "unavailable", "", 1, land)
+		if err := l.plan(); err == nil || len(f.changes) != 1 || f.changes[0].State != hq.ChangeOpen {
+			t.Fatalf("no seed was left open: %v", err)
+		}
+		if described {
+			f.described["app#1"] = *f.branchHead(t.Context(), &f.changes[0])
+		}
+		l.snapshotMate(t.Context())
+		f.refuseWith(http.StatusConflict, "conflict", "not_first_change", 1, land)
+		f.around(nil, func(r *http.Request) {
+			if land(r) {
+				f.landAs("app", "Ada", "ada@example.invalid", "The app", map[string]string{"index.js": "console.log('app')\n"})
+			}
+		})
+
+		_ = l.plan()
+
+		want := hq.ChangeClosed
+		if described {
+			want = hq.ChangeOpen
+		}
+		if got := f.changes[0].State; got != want {
+			t.Errorf("described %v: the seed is %s, want %s", described, got, want)
 		}
 	}
 }

@@ -321,19 +321,24 @@ func originAnswerOf(req ops.OriginRequest, state hq.MateState, hqc hq.Client, re
 	if holder != "" && !origin.Stopped() {
 		connected := &originConnected{Origin: req, Repo: holder}
 		now, works := connectedGitHub(hqc, remotes, appID, holder, &origin, route, mergeGuidanceOf(hq.HeardState(state)))
-		again := ""
 		if !works && req.Ref != "" {
-			again = fmt.Sprintf(" Ask for %q again once its GitHub connection works: only then can it be fetched from there.", req.Ref)
-			req.Ref = ""
+			// Work cut from main would stand in for the branch asked for.
+			of := ""
+			if holder != req.Repo {
+				of = fmt.Sprintf(", not of %s: never bring the same code into a second repository", req.Repo)
+			}
+			return originAnswer{Connected: connected,
+				NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ%s. Never ask for a token. %q cannot be fetched from GitHub now, so start no work from another branch in its place.%s Ask for %q again once its GitHub connection works: only then can it be fetched from there.",
+					req.URL, holder, of, req.Ref, now, req.Ref)}, nil
 		}
 		if holder == req.Repo {
 			return originAnswer{Connected: connected,
 				NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ. %sTake its code first, and never ask for a token: %s. %s%s",
-					req.URL, holder, originNoPartWords(holder, noPart, true), originFromHQ(route), originKept(req, origin.Mode, route, mergeGuidanceOf(hq.HeardState(state)))+originRefWords(req, route, origin.Mode != hq.OriginOnGitHub, origin.Mode), now+again)}, nil
+					req.URL, holder, originNoPartWords(holder, noPart, true), originFromHQ(route), originKept(req, origin.Mode, route, mergeGuidanceOf(hq.HeardState(state)))+originRefWords(req, route, origin.Mode != hq.OriginOnGitHub, origin.Mode), now)}, nil
 		}
 		return originAnswer{Connected: connected,
 			NextActions: fmt.Sprintf("Nothing was asked: %s is already the origin of %s in HQ, not of %s. Its code lives in %s: work there, and plan your parts into repository %q — never bring the same code into a second repository, and never ask for a token: %s.",
-				req.URL, holder, req.Repo, holder, holder, originFromHolder(holder, appID, stateDir)) + originRefWords(req, repoDevHost(stateDir, appID, holder), true, origin.Mode) + again}, nil
+				req.URL, holder, req.Repo, holder, holder, originFromHolder(holder, appID, stateDir)) + originRefWords(req, repoDevHost(stateDir, appID, holder), true, origin.Mode)}, nil
 	}
 	asked, err := workflow.OtherHQOriginAsk(stateDir, req.Repo, req.URL)
 	if err != nil {
