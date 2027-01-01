@@ -160,6 +160,7 @@ func TestBrokeredGit_GBFastForward_AnIgnoredSecretStaysInTheCheckout(t *testing.
 		"unrelated change": {"pull --ff-only origin plain", false, "LOCAL=1\n", "plain"},
 		"merge's options":  {"pull --ff-only --autostash --no-stat --no-commit --rebase=false origin plain", false, "LOCAL=1\n", "plain"},
 		"they guard too":   {"pull --ff-only --autostash origin one", true, "LOCAL=1\n", ""},
+		"a rebase asked":   {"pull --ff-only --rebase origin plain", false, "LOCAL=1\n", "plain"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -199,6 +200,77 @@ func TestBrokeredGit_GBFastForward_AnIgnoredSecretStaysInTheCheckout(t *testing.
 			assertLabFiles(t, dir, map[string]string{".env": tt.body})
 		})
 	}
+}
+
+// A fast-forward pull asked to recurse, by an option or the checkout's own
+// settings, leaves each submodule on the commit the new revision names.
+//
+// witness: internal/ops/git_brokered.go | recurse = "true" → recurse = "false"
+// witness: internal/ops/git_brokered.go | [ "$recurse" != true ] || git submodule update → [ "$recurse" = true ] || git submodule update
+func TestBrokeredGit_GBSubmodule_AFastForwardPullMovesItsSubmodules(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	sub, app, seed := filepath.Join(root, "sub"), filepath.Join(root, "app.git"), filepath.Join(root, "seed")
+	for _, dir := range []string{sub, app, seed} {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit := func(dir, file, body string) string {
+		putOwn(t, dir, file, body)
+		gitIn(t, dir, "add", "-A")
+		gitIn(t, dir, "commit", "-q", "-m", body)
+		return gitIn(t, dir, "rev-parse", "HEAD")
+	}
+	gitIn(t, sub, "init", "-q", "-b", "main")
+	old := commit(sub, "code.txt", "old")
+	gitIn(t, app, "init", "-q", "--bare", "-b", "main")
+	gitIn(t, seed, "init", "-q", "-b", "main")
+	gitIn(t, seed, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", sub, "sub")
+	commit(seed, "app.txt", "old")
+	gitIn(t, seed, "push", "-q", app, "main")
+	for name, tt := range map[string]struct {
+		options, setting string
+		moves            bool
+	}{
+		"asked":              {"--recurse-submodules", "", true},
+		"asked on demand":    {"--recurse-submodules=on-demand", "false", true},
+		"the checkout's way": {"", "true", true},
+		"turned off":         {"--recurse-submodules --no-recurse-submodules", "true", false},
+		"not asked":          {"", "", false},
+	} {
+		dir := filepath.Join(root, strings.ReplaceAll(name, "'", ""))
+		gitIn(t, root, "-c", "protocol.file.allow=always", "clone", "-q", "--recurse-submodules", app, dir)
+		if tt.setting != "" {
+			gitIn(t, dir, "config", "submodule.recurse", tt.setting)
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			args, err := ParseBrokeredGitArgs(strings.Fields("-c protocol.file.allow=always pull --ff-only " + tt.options + " origin main"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := old
+			if tt.moves {
+				want = gitIn(t, sub, "rev-parse", "HEAD")
+			}
+			out, err := exec.CommandContext(t.Context(), "sh", "-c", BuildBrokeredGitCommand(dir, args)).CombinedOutput() //nolint:gosec // the broker's command over test paths
+			if err != nil {
+				t.Fatalf("pull: %v\n%s", err, out)
+			}
+			if got, head := gitIn(t, dir, "rev-parse", "HEAD"), gitIn(t, seed, "rev-parse", "HEAD"); got != head {
+				t.Errorf("HEAD = %s, want %s", got, head)
+			}
+			if got := gitIn(t, filepath.Join(dir, "sub"), "rev-parse", "HEAD"); got != want {
+				t.Errorf("the submodule is at %s, want %s\n%s", got, want, out)
+			}
+		})
+	}
+	// The subtests run once this body ends: every clone is behind by then.
+	commit(sub, "code.txt", "new")
+	gitIn(t, filepath.Join(seed, "sub"), "pull", "-q", "origin", "main")
+	commit(seed, "app.txt", "new")
+	gitIn(t, seed, "push", "-q", app, "main")
 }
 
 // witness: internal/ops/git_brokered.go | git.OwnIgnoredRead("HEAD", `"$tip"`) → git.OwnIgnoredRead("HEAD", "HEAD")

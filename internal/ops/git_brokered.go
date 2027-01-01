@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -62,7 +63,9 @@ func (args BrokeredGitArgs) Argv() []string {
 }
 
 // A command-scoped alias runs the check in the worktree root with the same
-// -C, config and credential helper as the fetch and merge.
+// -C, config and credential helper as the fetch and merge. A pull then moves
+// its submodules when it or the checkout's configuration says so, and a
+// rebase asked beside --ff-only changes nothing, both as git's own pull does.
 func (args BrokeredGitArgs) appendCommand(argv []string) []string {
 	plain := func() []string {
 		argv = append(argv, args.Subcommand)
@@ -74,12 +77,20 @@ func (args BrokeredGitArgs) appendCommand(argv []string) []string {
 
 	var rest []string
 	var resolve, mergeOnly string // mergeOnly: a pull's options fetch does not know
+	after := ""                   // a pull's update of its submodules, as git's own pull ends
 	if args.Subcommand == "pull" {
+		recurse := ""
 		for _, a := range args.Rest {
 			switch a {
 			case "--dry-run", "--help", "-h", "--no-write-fetch-head":
 				return plain()
-			case "--ff-only", "--no-rebase", "--rebase=false", "--no-edit":
+			case "--ff-only", "--no-rebase", "--rebase", "-r", "--rebase=true", "--rebase=merges", "--rebase=interactive", "--rebase=false", "--no-edit":
+			case "--recurse-submodules", "--recurse-submodules=yes", "--recurse-submodules=true", "--recurse-submodules=on-demand":
+				recurse = "true"
+				rest = append(rest, a)
+			case "--no-recurse-submodules", "--recurse-submodules=no", "--recurse-submodules=false":
+				recurse = "false"
+				rest = append(rest, a)
 			case "--autostash", "--no-autostash", "--stat", "--no-stat", "-n", "--summary", "--no-summary", "--commit", "--no-commit":
 				mergeOnly += " " + a
 			default:
@@ -89,6 +100,8 @@ func (args BrokeredGitArgs) appendCommand(argv []string) []string {
 		resolve = `git fetch "$@" || exit $?; file=$(git rev-parse --git-path FETCH_HEAD) || exit 1; ` +
 			`ref=$(awk -F '\t' '$2 == "" {print $1}' "$file") || exit 1; set --; ` +
 			`[ -n "$ref" ] || { echo 'No fetched branch to fast-forward to. Specify the remote and branch.' >&2; exit 1; }; `
+		after = ` || exit $?; recurse=` + cmp.Or(recurse, `$(git config --type=bool submodule.recurse)`) +
+			`; [ "$recurse" != true ] || git submodule update --recursive --checkout`
 	} else {
 		var ref string
 		for i := 0; i < len(args.Rest); i++ {
@@ -127,7 +140,7 @@ func (args BrokeredGitArgs) appendCommand(argv []string) []string {
 		`own=$(` + git.OwnSecretsRead("HEAD", "$tip") + `) && lost=$(` + git.OwnIgnoredRead("HEAD", `"$tip"`) + `) || exit 1; ` +
 		`if [ -n "$own$lost" ]; then printf '%s\n' 'Move these local files outside the checkout before retrying the fast-forward.' >&2; ` +
 		`printf '%s\n' "$own" "$lost" | sed -n 's/^[^:]*://p' | sort -u >&2; exit 1; fi; ` +
-		`exec git merge --ff-only` + mergeOnly + ` "$@" "$tip"; }; advance`
+		`git merge --ff-only` + mergeOnly + ` "$@" "$tip"` + after + `; }; advance`
 	argv = append(argv, "-c", "alias.safe-advance="+script, "safe-advance")
 	return append(argv, rest...)
 }
