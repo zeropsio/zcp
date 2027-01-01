@@ -2589,17 +2589,23 @@ How zcp does it:
   never that the app gave it up, so nothing else drops it: a tier proposed anew keeps it, with the
   values other services read it by, and no pass asks to take it out. The answer of `zerops_delete`
   says that the service stays there and names the call, as does the answer to what serves only this
-  Mate; zcp keeps nothing of what was deleted. A pair's only stage stays the app's part while its dev
-  service stands, so there the call is for after both are gone; the call takes out every service of the
-  named one's part, tier by tier, as `main`'s own tiers list them, and its change names each: a dev
-  service or a dev pool goes alone only where the AI Agent tier also lists a stage of its part. What the project runs is never taken out. With a service that serves only this Mate go the volumes only it uses; an open removal of
+  Mate; zcp keeps nothing of what was deleted. What becomes of each service `main`'s tiers list, kept, written by this
+  Mate or gone with the one the call names, is HQ's answer alone (`POST /api/mate/recipe/services`, which
+  changes nothing; the whole table is mate-hq's): zcp sends the tiers it would write, what its project
+  runs and the previews it builds, and writes what comes back. Without that answer, or while HQ cannot
+  read a tier, nothing of the setup is written and the pass or the call says so; an open removal is then
+  left as it is. The change a removal opens, and the call's answer, name every service and tier that goes
+  and every one that stays with its why; a call that takes nothing out says what to delete first. What
+  goes leaves every tier or none. An open removal of
   a service whose name runs in the project again, whatever its type, is brought to `main`'s tree before
   the pass proposes anything else, and closes. The answer says that the service goes;
   HQ lands no change that takes a service out of any tier by itself, save a dev service alone out of the
   AI Agent tier, and status names the person it waits for
   (`TestGroupRecipe_KSStays_AServiceThisProjectDoesNotRunStaysInEveryTier`,
   `TestGroupRecipe_KSMeant_AServiceLeavesOnlyByTheCallThatNamesIt`,
-  `TestRecipeRemoval_KSPart_TheCallTakesTheWholePart`,
+  `TestGroupRecipe_KSSilent_WithoutHQsWordNothingIsWritten`,
+  `TestGroupRecipeService_KSSays_WhatGoesAndWhatStaysWithItsWhy`,
+  `TestRecipeRemoval_KSWhole_EveryTierOrNone`,
   `TestGroupRecipe_KSBack_ARemovalEndsWhenTheServiceRunsAgain`,
   `TestDeleteTool_KSAnswer_SaysTheSetupKeepsTheServiceAndNamesTheCall`). A required step names the call for each part of a carried repository
   one tier on `main` holds and another lacks, and none while another of the Mate's

@@ -306,7 +306,7 @@ func groupRecipeProposals(ctx context.Context, comp groupRecipeComposition, outc
 	if line, hosts, err := recipeMootTurn(ctx, comp); line != "" || err != nil {
 		outcome.Line = line
 		if err != nil {
-			outcome.Line, outcome.unfinished = fmt.Sprintf("the open proposal with nothing left to do is not withdrawn yet (%v) — retrying on the next pass", err), true
+			outcome.Line, outcome.unfinished = fmt.Sprintf("this Mate's open proposal is left as it is (%v) — retrying on the next pass", err), true
 		}
 		if len(hosts) > 0 {
 			outcome.newParts = &recipeNewParts{Hosts: hosts}
@@ -476,10 +476,10 @@ type groupRecipeComposition struct {
 	// stateDir is zcp's state directory, where it keeps what it last pushed
 	// on each recipe change (recipePushedDir).
 	stateDir string
-	// retiredDevs are the dev services a pool took over (a pool-keyed
-	// pair's migratedFrom): a tier the group keeps may still name one as its
+	// retiredDevs are the dev services a pool took over, with the pool (a
+	// pool-keyed pair's migratedFrom): a tier the group keeps may still name one as its
 	// dev half, which no targeted proposal removes.
-	retiredDevs map[string]bool
+	retiredDevs map[string]string
 	// accessOwed is what the Mate's records owed the tiers of who can open its
 	// parts before anything was composed (recipeAccessTurn).
 	accessOwed []recipeAccessOwed
@@ -762,7 +762,7 @@ func composeGroupRecipePass(
 		outcome.Line = main.err.Error() + " — retrying on the next pass."
 		return groupRecipeComposition{}, outcome, false
 	}
-	comp := groupRecipeComposition{hqc: hqc, appID: repo.AppID, state: state, scratch: main.scratch, main: main.head, paths: main.paths, mateID: rt.ProjectID, stateDir: stateDir, retiredDevs: map[string]bool{}}
+	comp := groupRecipeComposition{hqc: hqc, appID: repo.AppID, state: state, scratch: main.scratch, main: main.head, paths: main.paths, mateID: rt.ProjectID, stateDir: stateDir, retiredDevs: map[string]string{}}
 	comp.retireMigrated(wired)
 	if err := main.tellWhatItHolds(ctx, &comp, &inputs); err != nil {
 		outcome.Line = err.Error() + " — retrying on the next pass."
@@ -865,7 +865,7 @@ func withPlannedParts(own, planned []bundle.GroupRuntime) []bundle.GroupRuntime 
 func (c *groupRecipeComposition) retireMigrated(wired []*workflow.ServiceMeta) {
 	for _, m := range wired {
 		if m.DevIsPool() && m.DevPool.MigratedFrom != nil {
-			c.retiredDevs[m.DevPool.MigratedFrom.Hostname] = true
+			c.retiredDevs[m.DevPool.MigratedFrom.Hostname] = m.Hostname
 		}
 	}
 }

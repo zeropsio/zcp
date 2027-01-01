@@ -39,9 +39,9 @@ const (
 	guide    = "zeropsio/mate-hq:docs/architecture/testing.md"
 )
 
-// read are the recordings zcp reads: its change routes, the stage tier read,
-// the change standings and the codes and reasons HQ refuses with.
-var read = []string{"recordings/mate-api/changes.json", "recordings/mate-api/recipe.json", "recordings/mate-api/standings.json", refusals}
+// read are the recordings zcp reads: its change routes, what becomes of
+// the setup's services, the stage tier read, the change standings and the codes and reasons HQ refuses with.
+var read = []string{"recordings/mate-api/changes.json", "recordings/mate-api/recipe-services.json", "recordings/mate-api/recipe.json", "recordings/mate-api/standings.json", refusals}
 
 func main() {
 	if len(os.Args) < 2 || len(os.Args) > 3 {

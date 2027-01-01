@@ -181,14 +181,14 @@ type recipeServiceTier struct {
 // composed tier files, main's body of each tier main holds, by path, and the
 // composed runtimes, which tell a pair's dev half — a dev service, or a dev
 // pool, which a tier holds with no build — from its stages. retiredDevs are
-// the dev services a pool took over, a tier the group keeps may still name
-// as a dev half. place is the address HQ serves a tier's repository at now
+// the dev services a pool took over, with the pool: a tier the group keeps may
+// still name one as a dev half. place is the address HQ serves a tier's repository at now
 // (hq.Client.TierRepoURL), which every part is compared by.
 type recipeTiers struct {
 	composed    []recipe.File
 	main        map[string]string
 	runtimes    []bundle.GroupRuntime
-	retiredDevs map[string]bool
+	retiredDevs map[string]string
 	place       func(repoURL string) string
 	// gaps are what the composed tiers' runtimes read and their tier lacks.
 	gaps []recipe.Gap
@@ -269,7 +269,7 @@ func (t recipeTiers) carries(repo string) bool {
 // devHalf reports whether host is a pair's dev half — the dev service a
 // pool took over among them.
 func (t recipeTiers) devHalf(host string) bool {
-	return t.retiredDevs[host] || slices.ContainsFunc(t.runtimes, func(r bundle.GroupRuntime) bool { return r.DevHostname == host })
+	return t.retiredDevs[host] != "" || slices.ContainsFunc(t.runtimes, func(r bundle.GroupRuntime) bool { return r.DevHostname == host })
 }
 
 // partHosts are composedBody's entries of part, in its order: each runtime
@@ -304,7 +304,7 @@ func (t recipeTiers) partHosts(composedBody string, part recipePart, devs bool) 
 // repository gains the part's runtime — beside a stage, its dev pool — after
 // the repository's last service where it lacks the part; a tier that
 // carries none of a repository another tier carries is one people wrote without
-// it, and is left alone, as is a dev half. It takes nothing out (planRecipeRemoval).
+// it, and is left alone, as is a dev half. It takes nothing out (recipeRemoval).
 func (t recipeTiers) tierEdit(composedBody, body string, part recipePart) (string, []string, error) {
 	if !t.carries(part.repo) {
 		return addTierHosts(body, composedBody, t.partHosts(composedBody, part, true), bundle.LastTierRuntime(body))
@@ -546,9 +546,8 @@ func recipePartSteer(ctx context.Context, comp groupRecipeComposition) (string, 
 // handleGroupRecipeService is `zerops_workflow action="group-recipe"
 // service=<host>`: the Mate's change in the recipe repository, titled for
 // host, that adds host's part's service to each tier file on main lacking it,
-// or removes it from each still carrying it, and changes nothing else — and a
-// managed service or a utility the project does not run any more, which the
-// tiers still list (planRecipeRemoval). Every
+// or takes out of every tier what HQ says goes with host (askRecipeFates), a
+// managed service or a utility among it, and changes nothing else. Every
 // tier that carries the part's repository is written as this proposal has
 // it, over main: an earlier proposal for the same host moves forward on the
 // same change, and one with nothing left to propose is brought to main's
@@ -561,6 +560,26 @@ func handleGroupRecipeService(
 	stateDir, host string,
 	schemas *schema.Cache,
 ) (*mcp.CallToolResult, any, error) {
+	result, err := proposeRecipeService(ctx, client, httpClient, rt, stateDir, host, schemas)
+	if errors.Is(err, errRecipeMoved) {
+		result, err = proposeRecipeService(ctx, client, httpClient, rt, stateDir, host, schemas)
+	}
+	if err != nil {
+		return serviceProposalFailed(err), nil, nil
+	}
+	return result, nil, nil
+}
+
+// proposeRecipeService is one go of handleGroupRecipeService, over main as it
+// stands: errRecipeMoved when main moved before HQ answered.
+func proposeRecipeService(
+	ctx context.Context,
+	client platform.Client,
+	httpClient ops.HTTPDoer,
+	rt runtime.Info,
+	stateDir, host string,
+	schemas *schema.Cache,
+) (*mcp.CallToolResult, error) {
 	comp, outcome, ok := composeGroupRecipe(ctx, client, httpClient, rt, stateDir, schemas)
 	if !ok {
 		reason := outcome.Blocked
@@ -568,11 +587,11 @@ func handleGroupRecipeService(
 			reason = outcome.Line
 		}
 		if waits := recipeWaitingHost(outcome.waiting, host); waits != "" {
-			return recipeWaitingRefusal(waits), nil, nil
+			return recipeWaitingRefusal(waits), nil
 		}
 		return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
 			"The service proposal was not made: "+reason,
-			"Retry once this Mate is linked to its HQ and a pair has its repository there."), WithRecoveryStatus()), nil, nil
+			"Retry once this Mate is linked to its HQ and a pair has its repository there."), WithRecoveryStatus()), nil
 	}
 	defer comp.close()
 	// A managed service the Mate's project runs is proposed for any app
@@ -580,42 +599,54 @@ func handleGroupRecipeService(
 	what, open := "the managed service "+host, openRecipeChange(comp.state)
 	var title string
 	var tiers []recipeServiceTier
+	var fates recipeFates
 	if recipeManagedService(comp, host) {
 		planned, err := planRecipeManaged(ctx, comp, host)
 		if err != nil {
-			return serviceProposalFailed(err), nil, nil
+			return nil, err
 		}
 		if planned, err = managedOnDraft(ctx, comp, host, planned); err != nil {
 			var said *platform.PlatformError
 			if errors.As(err, &said) {
-				return convertError(said, WithRecoveryStatus()), nil, nil
+				return convertError(said, WithRecoveryStatus()), nil
 			}
-			return serviceProposalFailed(err), nil, nil
+			return nil, err
 		}
 		tiers, title = planned, recipeProposalTitle(open, planned, host)
 	} else {
 		t, err := readRecipeTiers(ctx, comp)
 		if err != nil {
-			return serviceProposalFailed(err), nil, nil
+			return nil, err
 		}
 		part, found := t.partOf(host)
 		if !found && recipeProposesOnly(open, host) && !recipeRemoves(open) {
-			return withdrawRecipeService(ctx, comp, open, host), nil, nil
+			return withdrawRecipeService(ctx, comp, open, host), nil
 		}
 		if waits := recipeWaitingHost(comp.waiting, host); !found && waits != "" {
-			return recipeWaitingRefusal(waits), nil, nil
+			return recipeWaitingRefusal(waits), nil
 		}
-		removal := t.removal(comp, host)
-		if !found && len(removal) == 0 {
+		if fates, err = askRecipeFates(ctx, comp, t, host); err != nil {
+			return nil, err
+		}
+		if tiers, err = recipeRemoval(ctx, comp, t, fates); err != nil {
+			var said *platform.PlatformError
+			if errors.As(err, &said) {
+				return convertError(said, WithRecoveryStatus()), nil
+			}
+			return nil, err
+		}
+		if stands := fates.stands(host); !found && stands != "" {
+			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter, "The service proposal was not made: "+stands+".", ""), WithRecoveryStatus()), nil
+		}
+		if !found && len(tiers) == 0 {
 			return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
 				fmt.Sprintf("The service proposal was not made: this Mate's project runs no managed service %q, and neither this Mate's recipe nor the tiers on %q of the recipe repository %q name a service %q built from a repository with a setup.", host, hqBase, hq.RecipeRepo, host),
-				"Name a managed service this Mate's project runs, a stage of this Mate's pair, or a runtime a tier on main carries."), WithRecoveryStatus()), nil, nil
+				"Name a managed service this Mate's project runs, a stage of this Mate's pair, or a runtime a tier on main carries."), WithRecoveryStatus()), nil
 		}
-		parts := []recipePart{part}
-		if found {
-			what = host + "'s part"
-		} else {
-			what, parts = host, nil
+		var parts []recipePart
+		what = host
+		if found && len(tiers) == 0 {
+			what, parts = host+"'s part", []recipePart{part}
 		}
 		if recipeProposes(open, host) {
 			// The pass's one proposal of several new parts, host's among
@@ -627,31 +658,33 @@ func handleGroupRecipeService(
 				}
 			}
 		}
-		if part, alone := t.mainPartOf(host); part != nil && alone && slices.ContainsFunc(removal, func(tier recipeServiceTier) bool { return len(tier.removed) > 0 }) {
-			what = host
-		}
-		if tiers = removal; len(parts) > 1 {
+		if len(tiers) == 0 || len(parts) > 1 {
 			tiers = t.plan(parts)
 		}
 		if title == "" {
 			title = recipeServiceTitle(tiers, host)
 		}
 	}
-	written, err := writeRecipeChange(ctx, comp, open, title, recipeProposalMessage(tiers, comp.inputs.MateProjectName, host), recipeTierBodies(tiers))
+	goes, commit := recipeGoes(tiers), recipeProposalMessage(tiers, comp.inputs.MateProjectName, host)
+	if stays := fates.stays(); goes != "" && len(stays) > 0 {
+		goes += " What stays, and why: " + strings.Join(stays, "; ") + "."
+		commit += "\n\nWhat stays, and why:\n" + strings.Join(stays, "\n")
+	}
+	written, err := writeRecipeChange(ctx, comp, open, title, commit, recipeTierBodies(tiers))
 	if err != nil {
-		return serviceProposalFailed(err), nil, nil
+		return nil, err
 	}
 	edits := serviceTierEdits(tiers)
 	result := map[string]any{"groupRepo": hq.RecipeRepo}
 	if written.edited && len(edits) > 0 {
-		return recipeEditedRefusal("The service proposal", comp, written), nil, nil
+		return recipeEditedRefusal("The service proposal", comp, written), nil
 	}
 	if written.other != nil && len(edits) > 0 {
 		return convertError(platform.NewPlatformError(platform.ErrInvalidParameter,
 			fmt.Sprintf("The service proposal was not made: this Mate's change #%d in the recipe repository %q (%q) is open, and this Mate keeps one recipe proposal open at a time.",
 				written.other.number, hq.RecipeRepo, written.other.title),
 			fmt.Sprintf("Retry once change #%d is merged or closed (%s).", written.other.number,
-				comp.hqc.ChangeURL(comp.appID, written.other.number))), WithRecoveryStatus()), nil, nil
+				comp.hqc.ChangeURL(comp.appID, written.other.number))), WithRecoveryStatus()), nil
 	}
 	if written.number != 0 {
 		result["change"] = written.number
@@ -662,8 +695,11 @@ func handleGroupRecipeService(
 		if written.pushed {
 			message += fmt.Sprintf(" Change #%d, which proposed it before, now adds nothing.", written.number)
 		}
+		if stands := fates.stands(host); stands != "" {
+			message += " " + stands + "."
+		}
 		result["message"] = message + refusedServiceTiers(tiers) + unwiredCallerValues(tiers) + recipeEditSteer
-		return jsonResult(result), nil, nil
+		return jsonResult(result), nil
 	}
 	result["branch"] = written.branch
 	result["tiers"] = edits
@@ -672,8 +708,8 @@ func handleGroupRecipeService(
 	if recipeManagedService(comp, host) {
 		message += fmt.Sprintf(" Merging it imports %s into every stage or production environment made from the tiers it changes.", host)
 	}
-	result["message"] = message + recipeGoes(tiers)
-	return jsonResult(result), nil, nil
+	result["message"] = message + goes
+	return jsonResult(result), nil
 }
 
 func serviceProposalFailed(err error) *mcp.CallToolResult {
@@ -780,9 +816,9 @@ func recipeMootTurn(ctx context.Context, comp groupRecipeComposition) (line stri
 	if err != nil {
 		return "", nil, err
 	}
-	moot := recipeMootProposal(comp, t)
-	if moot == nil {
-		return "", nil, nil
+	moot, err := recipeMootProposal(ctx, comp, t)
+	if moot == nil || err != nil {
+		return "", nil, err
 	}
 	if line, err = withdrawRecipeMoot(ctx, comp, moot); line == "" || err != nil {
 		return "", nil, err

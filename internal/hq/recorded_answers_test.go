@@ -52,6 +52,10 @@ func reader(file, name string, status int) any {
 	switch {
 	case file == "standings":
 		return &ChangeStanding{}
+	case file == "recipe-services" && status == 200:
+		return &SetupFates{}
+	case file == "recipe-services":
+		return &refusalBody{}
 	case file == "recipe":
 		return &RecipeTier{}
 	case file != "changes":

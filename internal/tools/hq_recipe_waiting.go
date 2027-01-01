@@ -253,24 +253,22 @@ func nameInTier(p recipeWaitingPart, gap recipe.Gap) string {
 }
 
 // recipeMootProposal is the Mate's open proposal with nothing left to do: one
-// taking out services the app runs again, whose merge would drop them from the
-// setup, or one adding only services that are no part of the app any more: a tool zcp has learnt to know since, or a
+// taking out services none of which HQ says goes any more, as the app runs them again, whose merge would drop them from
+// the setup, or one adding only services that are no part of the app any more: a tool zcp has learnt to know since, or a
 // part deleted. Nothing would finish it, and every other proposal of the Mate
 // would wait behind it. Nil for any other change.
-func recipeMootProposal(comp groupRecipeComposition, t recipeTiers) *hq.MateChange {
+func recipeMootProposal(ctx context.Context, comp groupRecipeComposition, t recipeTiers) (*hq.MateChange, error) {
 	open := openRecipeChange(comp.state)
 	if recipeRemoves(open) {
-		if t.uncomposed || slices.ContainsFunc(recipeTitleHosts(open.Title), func(host string) bool {
-			return slices.ContainsFunc(t.removal(comp, host), func(tier recipeServiceTier) bool {
-				return len(tier.removed) > 0 || tier.refused != ""
-			})
-		}) {
-			return nil
+		for _, host := range recipeTitleHosts(open.Title) {
+			if fates, err := askRecipeFates(ctx, comp, t, host); err != nil || fates.takesOut() {
+				return nil, err
+			}
 		}
-		return open
+		return open, nil
 	}
 	if open == nil || !strings.HasPrefix(open.Title, recipeServiceTitleForms[0][0]) {
-		return nil
+		return nil, nil
 	}
 	hosts := recipeTitleHosts(open.Title)
 	if len(hosts) == 0 || slices.ContainsFunc(hosts, func(host string) bool {
@@ -280,7 +278,7 @@ func recipeMootProposal(comp groupRecipeComposition, t recipeTiers) *hq.MateChan
 			slices.ContainsFunc(t.runtimes, func(r bundle.GroupRuntime) bool { return r.DevHostname == host }) ||
 			slices.ContainsFunc(comp.inputs.DraftParts, func(p bundle.DraftPart) bool { return p.DevHostname == host || slices.Contains(p.Stages, host) })
 	}) {
-		return nil
+		return nil, nil
 	}
-	return open
+	return open, nil
 }

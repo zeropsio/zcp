@@ -135,7 +135,7 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 		}
 		var setup string
 		if rtInfo.MateEnabled && production == "" {
-			setup = setupKeepsLine(stateDir, input.ServiceHostname)
+			setup = setupKeepsLine(input.ServiceHostname)
 		}
 
 		// A person's close the record does not hold yet is read while the
@@ -275,9 +275,7 @@ func deleteCheck(ctx context.Context, client platform.Client, projectID string, 
 // forgetStage takes from the pair's record what was true of the deleted stage's
 // service alone: the verified build integration and whether it answers HTTP. A
 // stage of several leaves the pair too (spec-mate §2.8a.4), and a pair's only
-// stage stays in it. The group recipe's
-// tiers keep the part: the answer names the call that takes it out of them
-// (setupKeepsLine).
+// stage stays in it.
 func forgetStage(stateDir, hostname string) {
 	meta, err := workflow.FindServiceMeta(stateDir, hostname)
 	if err != nil || meta == nil || !slices.Contains(meta.StageHostnames(), hostname) {

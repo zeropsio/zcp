@@ -21,7 +21,7 @@ import (
 // a part is added, a runtime changes type. Left additive, such a
 // tier described a dev service for good (two Mates' projects, 2026-10-27).
 // So zcp proposes its OWN tier anew when the project's shape changed, with
-// every service that tier lists and the project does not run (keepTierServices),
+// every service of that tier HQ says stays (keepTierServices),
 // as the Mate's recipe change, which HQ lands by itself unless its merge would
 // change an environment made from the tier or take a service out of it
 // (recipeLanding).
@@ -95,22 +95,31 @@ func recipeOwnedTiers(ctx context.Context, scratch *hq.Scratch, main, mateID str
 // creates, bundle.TierShape — differs from what this Mate composes now. A
 // scale, a variable or a comment is no reason: those have their own
 // targeted proposals, and a tier of the same shape stays as main has it. Nor
-// is a service this Mate does not run: the tier keeps it (keepTierServices).
+// is a service HQ says stays there (askRecipeFates): the tier keeps it
+// (keepTierServices).
 func recipeReplacements(ctx context.Context, comp groupRecipeComposition) ([]recipe.File, error) {
 	t, err := readRecipeTiers(ctx, comp)
 	if err != nil {
 		return nil, err
 	}
 	var replaced []recipe.File
+	var fates recipeFates
+	asked := false
 	for _, file := range recipeTierFiles(comp.files) {
 		if !comp.owned[file.Path] {
 			continue
 		}
 		mainBody, found := t.main[file.Path]
-		if !found {
+		if !found || slices.Equal(bundle.TierShape(mainBody), bundle.TierShape(file.Body)) {
 			continue
 		}
-		if file.Body, err = t.keepTierServices(file.Path, mainBody, file.Body); err != nil {
+		if !asked {
+			if fates, err = askRecipeFates(ctx, comp, t, ""); err != nil {
+				return nil, err
+			}
+			asked = true
+		}
+		if file.Body, err = keepTierServices(mainBody, file.Body, fates.in(file.Path, hq.FateStays)); err != nil {
 			return nil, fmt.Errorf("%s of the recipe repository %q: %w", file.Path, hq.RecipeRepo, err)
 		}
 		if slices.Equal(bundle.TierShape(mainBody), bundle.TierShape(file.Body)) {

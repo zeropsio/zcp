@@ -98,6 +98,81 @@ func (c Client) RecipeTier(ctx context.Context, tier string) (RecipeTier, error)
 	return read, err
 }
 
+// SetupAsk asks HQ what becomes of each service the application's setup lists on main at Recipe, "" before its first
+// commit: Tiers is the setup as this Mate would write it, by tier, one it does not write left out; Runs what its
+// project runs; Variants the previews it builds; and Asked the service a person wants out of the setup, "" for none.
+type SetupAsk struct {
+	Recipe   string            `json:"recipe"`
+	Tiers    map[string]string `json:"tiers"`
+	Runs     []SetupRun        `json:"runs"`
+	Variants []SetupVariant    `json:"variants"`
+	Asked    string            `json:"asked,omitempty"`
+}
+
+// SetupRun is a service of the Mate's project: Named is the name Stage and Production run it under where that is
+// another one, MateOnly that a person said it serves only this Mate. One with ReplacedBy is gone, and the service of
+// that name took its work over.
+type SetupRun struct {
+	Hostname   string `json:"hostname"`
+	Named      string `json:"named,omitempty"`
+	ReplacedBy string `json:"replacedBy,omitempty"`
+	MateOnly   bool   `json:"mateOnly,omitempty"`
+}
+
+// SetupVariant is a setup of a repository the Mate builds as a preview, and the one Stage and Production build for it.
+type SetupVariant struct {
+	Repo   string `json:"repo"`
+	Setup  string `json:"setup"`
+	Builds string `json:"builds"`
+}
+
+// What HQ answers becomes of a service of the setup.
+const (
+	FateWritten = "written"
+	FateGoes    = "goes"
+	FateStays   = "stays"
+)
+
+// Why a service stays: the project runs it, it is written from ServiceFate.From, which the project runs, a person wants
+// another part gone, or nobody asked.
+const (
+	WhyRuns        = "runs"
+	WhyWrittenFrom = "written_from"
+	WhyAnotherPart = "another_part"
+	WhyNotAsked    = "not_asked"
+)
+
+// ServiceFate is what becomes of one service of one tier on main: one written under another name has it in As.
+type ServiceFate struct {
+	Tier     string `json:"tier"`
+	Hostname string `json:"hostname"`
+	Verdict  string `json:"verdict"`
+	As       string `json:"as"`
+	Why      string `json:"why"`
+	From     string `json:"from"`
+}
+
+// SetupStop is a tier on main HQ cannot answer for: Why is "unreadable", or "unread" while HQ has not read it yet.
+type SetupStop struct {
+	Tier string `json:"tier"`
+	Why  string `json:"why"`
+}
+
+// SetupFates is what becomes of every service of every tier on main, or the one tier that keeps it unanswered.
+type SetupFates struct {
+	Recipe   string        `json:"recipe"`
+	Services []ServiceFate `json:"services"`
+	Stop     *SetupStop    `json:"stop"`
+}
+
+// SetupFates asks HQ, which holds main and decides what merges by itself, what becomes of the setup's services. It
+// changes nothing. A main other than ask.Recipe is refused with the reason "recipe_moved".
+func (c Client) SetupFates(ctx context.Context, ask SetupAsk) (SetupFates, error) {
+	var out SetupFates
+	err := c.call.json(ctx, http.MethodPost, "/api/mate/recipe/services", c.authorization(), ask, &out)
+	return out, err
+}
+
 type ServiceNeeds struct {
 	Application string           `json:"application"`
 	Recipe      string           `json:"recipe"`

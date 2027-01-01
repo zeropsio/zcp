@@ -69,7 +69,7 @@ type planDraft struct {
 type draftComposition struct {
 	files       []recipe.File
 	runtimes    []bundle.GroupRuntime
-	retiredDevs map[string]bool
+	retiredDevs map[string]string
 	gaps        []recipe.Gap
 }
 

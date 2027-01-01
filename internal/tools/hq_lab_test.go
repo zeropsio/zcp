@@ -27,6 +27,7 @@ import (
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/hq/hqtest"
+	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/schema"
@@ -94,6 +95,14 @@ type fakeHQ struct {
 	failCode   string
 	failReason string
 	failOn     func(*http.Request) bool
+	// setupParts are the services HQ takes out of the setup with the one
+	// asked for, by that one; without an entry it goes alone, under the
+	// name Stage and Production give it too. setupAnswer,
+	// when set, answers that ask in HQ's place (nil for the lab's own
+	// answer), and setupAsks are the asks HQ got, in order.
+	setupParts  map[string][]string
+	setupAnswer func(hq.SetupAsk) *hq.SetupFates
+	setupAsks   []hq.SetupAsk
 	// unobserved: HQ refuses what a Mate observes (/api/mate/observe).
 	unobserved bool
 	// observed, when set, answers what a Mate observes, from its request.
@@ -516,6 +525,16 @@ func (f *fakeHQ) api(w http.ResponseWriter, r *http.Request) {
 		writeHQJSON(w, http.StatusOK, hq.OpenedChange{Change: wireChange(change), Created: true})
 	case r.Method == http.MethodGet && r.URL.Path == "/api/mate/changes":
 		f.openOnBranch(w, r)
+	case r.Method == http.MethodPost && r.URL.Path == "/api/mate/recipe/services":
+		var ask hq.SetupAsk
+		_ = json.NewDecoder(r.Body).Decode(&ask)
+		f.setupAsks = append(f.setupAsks, ask)
+		answer, moved := f.setupFates(r.Context(), ask)
+		if moved {
+			refuse(http.StatusConflict, "conflict", "recipe_moved")
+			return
+		}
+		writeHQJSON(w, http.StatusOK, answer)
 	case r.Method == http.MethodGet && len(parts) == 4 && parts[1] == "mate" && parts[2] == "recipe":
 		writeHQJSON(w, http.StatusOK, f.recipeTier(r.Context(), parts[3]))
 	case len(parts) >= 4 && parts[2] == "changes":
@@ -602,6 +621,62 @@ func (f *fakeHQ) recipeTier(ctx context.Context, tier string) hq.RecipeTier {
 		return hq.RecipeTier{State: hq.RecipeAbsent}
 	}
 	return hq.RecipeTier{State: hq.RecipePresent, ImportYAML: string(body), MainHead: f.git(ctx, dir, "rev-parse", "main")}
+}
+
+// setupFates is what becomes of each service on main's tiers, as HQ answers
+// it where no two services share a name or a part (mate-hq holds the whole
+// table), and whether main is another than the ask's. f.mu is held.
+func (f *fakeHQ) setupFates(ctx context.Context, ask hq.SetupAsk) (*hq.SetupFates, bool) {
+	if f.setupAnswer != nil {
+		if answer := f.setupAnswer(ask); answer != nil {
+			return answer, false
+		}
+	}
+	out := &hq.SetupFates{Recipe: ask.Recipe, Services: []hq.ServiceFate{}}
+	for _, tier := range []string{hq.RecipeTierMate, hq.RecipeTierStage, hq.RecipeTierProduction} {
+		main := f.recipeTier(ctx, tier)
+		if main.State != hq.RecipePresent {
+			continue
+		}
+		if main.MainHead != ask.Recipe {
+			return nil, true
+		}
+		for _, host := range bundle.TierHostnames(main.ImportYAML) {
+			fate := hq.ServiceFate{Tier: tier, Hostname: host, Verdict: hq.FateStays, Why: hq.WhyNotAsked}
+			switch {
+			case bundle.TierListsService(ask.Tiers[tier], host):
+				fate.Verdict, fate.Why = hq.FateWritten, ""
+			case slices.ContainsFunc(ask.Runs, func(run hq.SetupRun) bool {
+				return run.ReplacedBy == "" && (run.Hostname == host || run.Named == host) && (!run.MateOnly || tier == hq.RecipeTierMate)
+			}):
+				fate.Why = hq.WhyRuns
+			case writtenAs(main.ImportYAML, ask.Tiers[tier], host) != "":
+				fate.Verdict, fate.Why, fate.As = hq.FateWritten, "", writtenAs(main.ImportYAML, ask.Tiers[tier], host)
+			case slices.ContainsFunc(ask.Runs, func(run hq.SetupRun) bool {
+				return run.Hostname == host && bundle.TierListsService(ask.Tiers[tier], run.ReplacedBy)
+			}):
+				fate.Verdict, fate.Why = hq.FateWritten, ""
+			case ask.Asked != "" && (ask.Asked == host || bundle.GroupPromotedHostname(ask.Asked) == host) || slices.Contains(f.setupParts[ask.Asked], host):
+				fate.Verdict, fate.Why = hq.FateGoes, ""
+			}
+			out.Services = append(out.Services, fate)
+		}
+	}
+	return out, false
+}
+
+// writtenAs is the service of next, which main lacks, built from the
+// repository and the setup main builds host from; "" for none.
+func writtenAs(main, next, host string) string {
+	place := func(url string) string { return url }
+	for _, held := range bundle.HeldRuntimes(main, place) {
+		for _, other := range bundle.HeldRuntimes(next, place) {
+			if held.Hostname == host && other.RepoURL == held.RepoURL && other.SetupName == held.SetupName && !bundle.TierListsService(main, other.Hostname) {
+				return other.Hostname
+			}
+		}
+	}
+	return ""
 }
 
 // self is HQ's answer to the Mate's state: the Mate's latest changes per repository of the

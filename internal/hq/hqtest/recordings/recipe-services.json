@@ -1,0 +1,177 @@
+{
+  "$provenance": {
+    "producer": "mate-hq",
+    "guide": "zeropsio/mate-hq:docs/architecture/testing.md"
+  },
+  "answers": {
+    "services.first": {
+      "route": "POST /api/mate/recipe/services",
+      "status": 200,
+      "body": {
+        "recipe": ""
+      }
+    },
+    "services.unread": {
+      "route": "POST /api/mate/recipe/services",
+      "status": 200,
+      "body": {
+        "recipe": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "stop": {
+          "tier": "production",
+          "why": "unread"
+        }
+      }
+    },
+    "services.removed": {
+      "route": "POST /api/mate/recipe/services",
+      "status": 200,
+      "body": {
+        "recipe": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "services": [
+          {
+            "tier": "mate",
+            "hostname": "apidev",
+            "verdict": "written"
+          },
+          {
+            "tier": "mate",
+            "hostname": "apistage",
+            "verdict": "written"
+          },
+          {
+            "tier": "mate",
+            "hostname": "workerdev",
+            "verdict": "goes"
+          },
+          {
+            "tier": "mate",
+            "hostname": "workerstage",
+            "verdict": "goes"
+          },
+          {
+            "tier": "mate",
+            "hostname": "db",
+            "verdict": "written"
+          },
+          {
+            "tier": "stage",
+            "hostname": "api",
+            "verdict": "written"
+          },
+          {
+            "tier": "stage",
+            "hostname": "worker",
+            "verdict": "goes"
+          },
+          {
+            "tier": "stage",
+            "hostname": "db",
+            "verdict": "written"
+          },
+          {
+            "tier": "production",
+            "hostname": "front",
+            "verdict": "stays",
+            "why": "another_part"
+          },
+          {
+            "tier": "production",
+            "hostname": "worker",
+            "verdict": "goes"
+          },
+          {
+            "tier": "production",
+            "hostname": "db",
+            "verdict": "stays",
+            "why": "another_part"
+          }
+        ]
+      }
+    },
+    "services.unasked": {
+      "route": "POST /api/mate/recipe/services",
+      "status": 200,
+      "body": {
+        "recipe": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "services": [
+          {
+            "tier": "mate",
+            "hostname": "apidev",
+            "verdict": "written"
+          },
+          {
+            "tier": "mate",
+            "hostname": "apistage",
+            "verdict": "written"
+          },
+          {
+            "tier": "mate",
+            "hostname": "workerdev",
+            "verdict": "stays",
+            "why": "not_asked"
+          },
+          {
+            "tier": "mate",
+            "hostname": "workerstage",
+            "verdict": "stays",
+            "why": "not_asked"
+          },
+          {
+            "tier": "mate",
+            "hostname": "db",
+            "verdict": "written"
+          },
+          {
+            "tier": "stage",
+            "hostname": "api",
+            "verdict": "written"
+          },
+          {
+            "tier": "stage",
+            "hostname": "worker",
+            "verdict": "stays",
+            "why": "not_asked"
+          },
+          {
+            "tier": "stage",
+            "hostname": "db",
+            "verdict": "written"
+          },
+          {
+            "tier": "production",
+            "hostname": "front",
+            "verdict": "stays",
+            "why": "not_asked"
+          },
+          {
+            "tier": "production",
+            "hostname": "worker",
+            "verdict": "stays",
+            "why": "not_asked"
+          },
+          {
+            "tier": "production",
+            "hostname": "db",
+            "verdict": "stays",
+            "why": "not_asked"
+          }
+        ]
+      }
+    },
+    "services.moved": {
+      "route": "POST /api/mate/recipe/services",
+      "status": 409,
+      "body": {
+        "code": "conflict",
+        "reason": "recipe_moved"
+      }
+    },
+    "services.invalid": {
+      "route": "POST /api/mate/recipe/services",
+      "status": 400,
+      "body": {
+        "code": "invalid"
+      }
+    }
+  }
+}
