@@ -36,7 +36,7 @@ For each runtime listed in the `pipeline-not-configured-*` and `pipeline-not-rea
 
 Repeat for each runtime in the blockers list. When done, re-call `workflow="launch-production"` — no need to re-send the launch token, ZCP reads the staged secret server-side; it reads the live integration status and clears the blockers from the response.
 
-To deploy after setup: `git tag v1.0.0 && git push --tags` (matching your tag regex).
+To deploy after setup: `zerops_workflow action="release" service="<source-runtime-hostname>"`. It asks for the version and the commit, and pushes that one tag.
 
 ---
 
@@ -148,7 +148,7 @@ ZCP has created the production project and imported the services. The runtimes a
    - **webhook** — configure the dashboard TAG integration on each production runtime per the `pipeline-not-configured-*` and `pipeline-not-ready-*` blockers (deep-link + recommended values).
    - **none** — ask the user which of the two to wire; never pick silently.
    - **mixed** — the repositories are delivered differently: follow `firstRelease.nextSteps`, which names the repository of each step.
-3. **First release** (one in each repository, when the launch has several) — `zerops_workflow action="release" service="<source-runtime-hostname>"` (or `git tag v1.0.0 && git push --tags`, matching the tag regex, default `^v\d+\.\d+\.\d+$`). This is the FIRST production build — the pipeline builds your pushed HEAD and deploys it into the empty runtimes. (`service` is required — it is the source push hostname the firstRelease block names.)
+3. **First release** (one in each repository, when the launch has several) — `zerops_workflow action="release" service="<source-runtime-hostname>"` (it pushes the one version tag the user confirms; the default tag regex is `^v\d+\.\d+\.\d+$`). This is the FIRST production build — the pipeline builds your pushed HEAD and deploys it into the empty runtimes. (`service` is required — it is the source push hostname the firstRelease block names.)
 4. **Watch it land** — `action="prod-ops"` shows the production services as the release deploys (the launch-window token is read from the staged secret; no launchKey re-send); build logs are in the GitHub Actions run (actions) or the prod project's dashboard (webhook).
 5. **Establish HTTP exposure (MANDATORY before smoke test)** — pick one:
    - **Custom domain (recommended for prod)** — Project → Public Access → HTTP Routing → Add Domain in the prod project's dashboard. The dashboard shows the DNS records to create (TXT verification + A/AAAA); add them at the registrar, click Verify. Domain attachment is operator-owned — ZCP does not touch production routing.
@@ -255,7 +255,7 @@ zerops_workflow action="start" workflow="launch-production"
 ZCP read each runtime's `external-repository-integration-status` and found every one active, started by a tag, and reading the service's repository. Ongoing CD is wired:
 
 - Tag pushes matching the configured regex trigger Zerops builds automatically.
-- Push to deploy: `git tag v1.0.0 && git push --tags` (substituting your version).
+- To deploy: `zerops_workflow action="release" service="<source-runtime-hostname>"`. It asks for the version and the commit, and pushes that one tag.
 
 State file (`.zcp/state/launch-production/<launchID>.json`) records the live config under `pipelineConfigurations` for audit.
 

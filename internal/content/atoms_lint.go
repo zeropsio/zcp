@@ -387,6 +387,8 @@ var toldCommandBreaks = []struct {
 	pattern  *regexp.Regexp
 }{
 	{"command-hard-reset", regexp.MustCompile(`\breset\s+--hard\b`)},
+	// A release publishes the one tag its person confirmed.
+	{"command-push-every-tag", regexp.MustCompile(`\bgit push\b[^\n\x60;&|]*\s--tags\b`)},
 	// CI gets a token of its own: zcp's key never becomes a repository secret.
 	{"command-zcp-key-in-ci", regexp.MustCompile(`(?:gh secret set|\bZEROPS_TOKEN\b)[^\n]*\bZCP_API_KEY\b`)},
 	// ripgrep's -E names an encoding, and its patterns are extended without it.

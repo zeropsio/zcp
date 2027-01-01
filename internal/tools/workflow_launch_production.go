@@ -2539,7 +2539,7 @@ jobs:
 	}
 	block := map[string]any{
 		"track": "actions-tag",
-		"why":   "Your source pair declared integration=actions, so production delivery is a TAG-triggered workflow in the SAME repo: `git push --tags` (or zerops_workflow action=\"release\") deploys production. This track delivers the FIRST production build too — the launched runtimes are empty (startWithoutCode) until the first release. The dashboard TAG integration remains a fully-supported alternative — see the pipeline guidance.",
+		"why":   "Your source pair declared integration=actions, so production delivery is a TAG-triggered workflow in the SAME repo: zerops_workflow action=\"release\" pushes the one version tag the user confirms, and that tag deploys production. This track delivers the FIRST production build too — the launched runtimes are empty (startWithoutCode) until the first release. The dashboard TAG integration remains a fully-supported alternative — see the pipeline guidance.",
 		"workflowFile": map[string]any{
 			"path":    pipeline.WorkflowPath,
 			"content": workflowYAML,

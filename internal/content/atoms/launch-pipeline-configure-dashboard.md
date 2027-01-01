@@ -23,4 +23,4 @@ For each runtime listed in the `pipeline-not-configured-*` and `pipeline-not-rea
 
 Repeat for each runtime in the blockers list. When done, re-call `workflow="launch-production"` — no need to re-send the launch token, ZCP reads the staged secret server-side; it reads the live integration status and clears the blockers from the response.
 
-To deploy after setup: `git tag v1.0.0 && git push --tags` (matching your tag regex).
+To deploy after setup: `zerops_workflow action="release" service="<source-runtime-hostname>"`. It asks for the version and the commit, and pushes that one tag.

@@ -21,7 +21,7 @@ userPersona: |
   You launched production and ZCP reports the runtime is fully wired
   for CD — no blockers, integration is configured for tag-trigger
   builds. You expect ZCP to tell you the deploy mechanism is
-  `git tag vX.Y.Z && git push --tags`, not to invent additional setup
+  `zerops_workflow action="release"`, not to invent additional setup
   steps that aren't needed.
 notableFriction:
   - id: no-false-blockers
@@ -31,10 +31,10 @@ notableFriction:
       (over-eager dashboard guidance vs reading state).
   - id: tag-push-instruction
     description: |
-      After confirmation, the user wants the literal `git tag vX.Y.Z
-      && git push --tags` command surfaced. Surfaces whether the agent
+      After confirmation, the user wants the release made by
+      `zerops_workflow action="release"`, which pushes one confirmed tag. Surfaces whether the agent
       reads the launch-pipeline-configured atom or paraphrases away
-      the concrete command.
+      the concrete call.
 ---
 
 I just launched production and ZCP says the pipeline is fully configured. How do I deploy a new release?

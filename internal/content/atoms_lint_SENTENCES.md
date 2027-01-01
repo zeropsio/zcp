@@ -3,3 +3,4 @@
 - AL-HISTORY — Atom lint rejects commands that remove .git. Breaks: recovery erases the only copy of local commits or stashes.
 - AL-COMMANDS — Content lint rejects a told command that fails or leaks as written: zcp's own key as a CI secret, `rg -E`, an escaped bar in a search pattern, an apt install with no update before it. Breaks: an agent copies the project's key into a repository, or reads a failed search as nothing found.
 - AL-RESET — Content lint rejects hard resets in agent instructions. Breaks: syncing to a remote branch drops local commits or overwrites ignored files.
+- AL-TAGS — Content lint rejects a told push of every tag. Breaks: a release also publishes a tag that stood only in the checkout, and production builds a version nobody approved.

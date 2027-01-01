@@ -853,6 +853,30 @@ func TestAtomAuthoringLint_ALReset_RejectsHardResets(t *testing.T) {
 	}
 }
 
+// witness: internal/content/atoms_lint.go | push\b[^ → pusher\b[^
+func TestAtomAuthoringLint_ALTags_RejectsAPushOfEveryTag(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, line string
+		want       bool
+	}{
+		{"a new tag with every other", "`git tag v1.0.0 && git push --tags`", true},
+		{"with the remote first", "git push origin --tags", true},
+		{"one tag", "git tag -a v1.0.0 -m v1.0.0 abc && git push origin v1.0.0", false},
+		{"a read of the tags", "git push origin main\ngit ls-remote --tags origin", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			found := lintChangePresses("atoms/x.md", tc.line+"\n", 1)
+			got := slices.ContainsFunc(found, func(v AtomLintViolation) bool { return v.Category == "command-push-every-tag" })
+			if got != tc.want {
+				t.Errorf("%s: violation = %v, want %v", tc.line, got, tc.want)
+			}
+		})
+	}
+}
+
 // witness: internal/content/atoms_lint.go | gh secret set|\bZEROPS_TOKEN → gh secret put|\bZEROPS_TOKEN
 // witness: internal/content/atoms_lint.go | -[a-zA-Z]*E → -[a-zA-Z]*Q
 // witness: internal/content/atoms_lint.go | (?:rg|grep) → (?:rgx|grepx)

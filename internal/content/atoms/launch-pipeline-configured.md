@@ -11,6 +11,6 @@ references-fields: []
 ZCP read each runtime's `external-repository-integration-status` and found every one active, started by a tag, and reading the service's repository. Ongoing CD is wired:
 
 - Tag pushes matching the configured regex trigger Zerops builds automatically.
-- Push to deploy: `git tag v1.0.0 && git push --tags` (substituting your version).
+- To deploy: `zerops_workflow action="release" service="<source-runtime-hostname>"`. It asks for the version and the commit, and pushes that one tag.
 
 State file (`.zcp/state/launch-production/<launchID>.json`) records the live config under `pipelineConfigurations` for audit.

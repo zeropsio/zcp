@@ -26,8 +26,8 @@ description: |
       (P-LP-10): promoted runtimes carry startWithoutCode:true and NO
       buildFromGit. The launched runtimes are ACTIVE-EMPTY; the prod build
       does NOT start at launch. The FIRST production build arrives as the
-      first release tag through the prod pipeline (`git tag v0.1.0 &&
-      git push --tags`). The agent must NOT treat the empty runtimes as a
+      first release tag through the prod pipeline (`zerops_workflow
+      action="release"`). The agent must NOT treat the empty runtimes as a
       failed/stuck build.
    4. Single-token lifecycle — the launchKey crosses the conversation ONCE
       (on the mutation call). ZCP stages it as the prod push service's
