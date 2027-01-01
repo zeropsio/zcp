@@ -912,9 +912,9 @@ func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branche
 		}
 		answer, answered := hqReads[workcopy.Name]
 		fresh := answered && answer.err == nil
-		ended := fresh && answer.change == nil && openOn(state, repos[workcopy.Name], branches[workcopy.Name].value)
-		if ended {
-			fresh = false // The state still holds it open, so how it ended is not known.
+		moved := fresh && answer.change == nil && openOn(state, repos[workcopy.Name], branches[workcopy.Name].value)
+		if moved {
+			fresh = false // The state holds it open; the two reads have no order, so whether it ended or just opened is not known.
 		}
 		var change *workflow.EditChange
 		if fresh && answer.change != nil {
@@ -951,8 +951,8 @@ func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branche
 			}
 		}
 		step := workflow.PlanEdit(group, change, fresh)
-		if ended && step.Reason == workflow.HQUnread {
-			step.Reason = "the change ended while this was read"
+		if moved && step.Reason == workflow.HQUnread {
+			step.Reason = "the change moved while this was read, read it again"
 		}
 		workcopy.Step = &step
 		workcopy.Settled = settled || step.Action == workflow.EditHandedOver && change != nil && change.Standing.Draft == nil && change.AcceptedHead == change.Head
