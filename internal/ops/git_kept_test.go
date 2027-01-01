@@ -121,7 +121,7 @@ func TestBrokeredGit_GBKept_NothingOfThePersonsIsGone(t *testing.T) {
 		"a subtree":              {setup: `git init -q -b main lib; cd lib; mkdir gen; echo theirs > gen/.env; git add .; git commit -qm lib; cd ../copy; mkdir -p vendor/lib; echo x > vendor/lib/x; git add .; git commit -qm vendor; cd ..; ` + ours("vendor/lib/gen/.env"), call: "pull --no-rebase --no-edit --allow-unrelated-histories -X subtree=vendor/lib ../lib main", file: "vendor/lib/gen/.env", kept: true},
 		"a name with signs":      {setup: ours("a \"b\\c%s\n.env") + theirs("a \"b\\c%s\n.env"), call: "pull --ff-only origin main", file: "a \"b\\c%s\n.env", kept: true},
 		"no commit yet":          {setup: theirs(".env") + `rm -rf copy; git init -q -b main copy; git -C copy remote add origin ../up; ` + ours(".env"), call: "pull origin main", file: ".env", stops: true},
-		"parts that cannot run":  {setup: both + "touch noexec; ", call: "pull --ff-only origin main", file: ".env", kept: true},
+		"parts that cannot run":  {setup: ours("data/.env") + theirs("data/.env") + "touch noexec; ", call: "pull --ff-only origin main", file: "data/.env", kept: true},
 		"a pull that appends":    {setup: theirs("x") + ours("data/.env") + `git -C copy fetch -q origin main; git -C up checkout -qb two main~1; ` + theirs("data/.env"), call: "pull --append --no-rebase --no-edit origin two", file: "data/.env", kept: true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -186,13 +186,12 @@ func TestBrokeredGit_GBCut_TheNextCallFinishesWhatACutOneLeft(t *testing.T) {
 		t.Fatal(err)
 	}
 	// This test's own process stands for a call that still runs.
-	putOwn(t, filepath.Dir(left[0]), "pid", strings.TrimSpace(gitIn(t, dir, "-c", "alias.pid=!echo $PPID", "pid")))
 	running := exec.CommandContext(t.Context(), "sleep", "60")
 	if err := running.Start(); err != nil {
 		t.Fatal(err)
 	}
 	putOwn(t, filepath.Dir(left[0]), "pid", fmt.Sprint(running.Process.Pid))
-	if out, err := runKept(t, dir, env, "merge", "--ff-only", "origin/main"); err != nil || strings.Contains(out, "\nGit took the place") {
+	if out, err := runKept(t, dir, env, "merge", "--ff-only", "origin/main"); err != nil || strings.Contains(out, "Git took the place") {
 		t.Errorf("beside a call that runs: %v, %s", err, out)
 	}
 	_ = running.Process.Kill()
