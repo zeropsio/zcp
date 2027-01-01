@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/held"
 	"github.com/zeropsio/zcp/internal/hq"
@@ -248,6 +249,7 @@ func (a observedApp) answered(ctx context.Context, environments []appEnvironment
 			continue
 		}
 		reads.Go(func() {
+			environments[i].readAt = time.Now()
 			// An error answers nothing, which is not known.
 			environments[i].answers, _ = a.ValuesHeld(ctx, env.projectID, asked)
 		})

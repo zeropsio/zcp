@@ -178,7 +178,12 @@ func handleRelease(
 
 	if !rt.InContainer {
 		ref := "refs/tags/" + version
-		push := "git push origin " + ops.ShellQuote(ref)
+		// origin can push elsewhere than it fetches from (remote.origin.pushurl).
+		to := configuredRemote
+		if pushesElsewhere(meta.RemoteURL, originPushAddress(ctx, "", meta.RemoteURL, meta.RemoteURL)) {
+			to = ops.ShellQuote(meta.RemoteURL)
+		}
+		push := "git push " + to + " " + ops.ShellQuote(ref)
 		if slices.Contains(existing, version) {
 			held, err := runGit(ctx, "", "rev-parse", "--verify", ref+"^{commit}")
 			fix := fmt.Sprintf("Could not confirm that the local tag points to %s. Choose another version such as %s.", commit, suggestion)

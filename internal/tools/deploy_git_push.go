@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -321,8 +322,14 @@ func pushBuildsOf(ctx context.Context, client platform.Client, projectID, stateD
 		if meta.BuildIntegration == topology.BuildIntegrationWebhook {
 			status := webhookTrigger(ctx, client, projectID, host)
 			if status.EventType == platform.IntegrationEventTag {
-				if strings.HasPrefix(destination, "refs/tags/") {
+				name, isTag := strings.CutPrefix(destination, "refs/tags/")
+				// A short name says not whether git takes it for a tag.
+				maybeTag := status.TagRegex != "" && !strings.HasPrefix(destination, "refs/") && destination != "" && destination != meta.TrackedRef
+				if (isTag || maybeTag) && tagMatches(status.TagRegex, name) {
 					builds.on = append(builds.on, host)
+					if maybeTag {
+						builds.warnings = append(builds.warnings, fmt.Sprintf("%s builds only tags matching %s. This push is tracked as a possible deploy, since %s may be a branch. Check whether a build started there.", host, status.TagRegex, name))
+					}
 					continue
 				}
 				builds.beside = append(builds.beside, besideTarget{host: host, trigger: status.TagRegex, tags: true})
@@ -340,6 +347,13 @@ func pushBuildsOf(ctx context.Context, client platform.Client, projectID, stateD
 		builds.beside = append(builds.beside, besideTarget{host: host, trigger: trigger})
 	}
 	return builds
+}
+
+// tagMatches reports whether a webhook of pattern builds tag; a pattern not
+// known, or one Go does not read, is taken as matching.
+func tagMatches(pattern, tag string) bool {
+	matched, err := regexp.MatchString(pattern, tag)
+	return err != nil || matched
 }
 
 func webhookTrigger(ctx context.Context, client platform.Client, projectID, host string) platform.IntegrationStatus {

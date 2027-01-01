@@ -474,7 +474,7 @@ func checkSecretDecline(t *testing.T) {
 	ask("where nothing can be recorded", in, true)
 }
 
-// witness: internal/ops/secret_ask.go | if there.Held() && in.StateDir != "" { → if there.LeftEmpty() && in.StateDir != "" {
+// witness: internal/ops/secret_ask.go | if there.Held() { → if there.LeftEmpty() {
 func TestProposeSecretAsk_SASupplied_ADeletedValueCanBeAskedForAgain(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {

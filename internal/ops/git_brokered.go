@@ -80,7 +80,7 @@ func (args BrokeredGitArgs) appendCommand(argv []string) []string {
 			case "--dry-run", "--help", "-h", "--no-write-fetch-head":
 				return plain()
 			case "--ff-only", "--no-rebase", "--rebase=false", "--no-edit":
-			case "--autostash", "--no-autostash", "--stat", "--no-stat", "-n", "--summary", "--no-summary":
+			case "--autostash", "--no-autostash", "--stat", "--no-stat", "-n", "--summary", "--no-summary", "--commit", "--no-commit":
 				mergeOnly += " " + a
 			default:
 				rest = append(rest, a)

@@ -194,13 +194,8 @@ func ProposeSecretAsk(ctx context.Context, src AppSource, in SecretAskInput) (*S
 	if !there.Known() {
 		return &SecretAskResult{Unread: &ask, Unanswered: unanswered, NextActions: secretUnreadWords(ask)}, nil
 	}
-	if there.Held() && in.StateDir != "" {
-		req := ask.vaultRequest()
-		recorded, found, err := readVaultAsk(in.StateDir, req, false)
-		if err == nil && found && recorded.AnsweredAt.IsZero() &&
-			!recorded.DeclinedAt.IsZero() && !recorded.DeclinedAt.After(readAt) {
-			MarkVaultAskAnswered(in.StateDir, req, recorded)
-		}
+	if there.Held() {
+		EndDeclineOfHeld(in.StateDir, ask.vaultRequest(), readAt)
 	}
 	p := &orgProject{Project: platform.Project{ID: env.ProjectID, Name: env.Name}}
 	if len(secretAskRestarts(hostname, in.Restart)) > 0 {
@@ -261,13 +256,36 @@ func claimSecretAsk(stateDir string, ask SecretAsk, again bool) (declinedAt time
 	return time.Time{}
 }
 
+// EndDeclineOfHeld ends the decline of req, whose value a read begun at readAt
+// saw held: gone again, it is asked for. A decline told since stands.
+func EndDeclineOfHeld(stateDir string, req *EnvRequestResult, readAt time.Time) {
+	if stateDir == "" {
+		return
+	}
+	recorded, found, err := readVaultAsk(stateDir, req, false)
+	if err == nil && found && recorded.AnsweredAt.IsZero() &&
+		!recorded.DeclinedAt.IsZero() && !recorded.DeclinedAt.After(readAt) {
+		MarkVaultAskAnswered(stateDir, req, recorded)
+	}
+}
+
+func serviceAskRequest(projectID, service, key string) *EnvRequestResult {
+	return &EnvRequestResult{Environment: projectID, Scope: EnvRequestScopeService, ServiceHostname: service, Key: key}
+}
+
+// EndServiceDeclineOfHeld is EndDeclineOfHeld for key on service of another
+// environment.
+func EndServiceDeclineOfHeld(stateDir, projectID, service, key string, readAt time.Time) {
+	if projectID != "" && service != "" {
+		EndDeclineOfHeld(stateDir, serviceAskRequest(projectID, service, key), readAt)
+	}
+}
+
 func ServiceAskDeclined(stateDir, projectID, service, key string) bool {
 	if stateDir == "" || projectID == "" || service == "" {
 		return false
 	}
-	ask, found, _ := readVaultAsk(stateDir, &EnvRequestResult{
-		Environment: projectID, Scope: EnvRequestScopeService, ServiceHostname: service, Key: key,
-	}, false)
+	ask, found, _ := readVaultAsk(stateDir, serviceAskRequest(projectID, service, key), false)
 	return found && ask.AnsweredAt.IsZero() && !ask.DeclinedAt.IsZero()
 }
 

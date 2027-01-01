@@ -205,6 +205,8 @@ func TestDraftValues_DVDeclinedThere_OnlyTheOtherStageNeedsAServiceRequest(t *te
 }
 
 // A value given after a decline ends that decline: gone again, it is asked for.
+// witness: internal/tools/draft_values_told.go | ops.EndServiceDeclineOfHeld(c.stateDir, env.projectID, entry.host, entry.key, env.readAt) → _ = env.readAt
+// witness: internal/ops/secret_ask.go | 		!recorded.DeclinedAt.IsZero() && !recorded.DeclinedAt.After(readAt) { → 		!recorded.DeclinedAt.IsZero() {
 // witness: internal/ops/secret_ask.go | return found && ask.AnsweredAt.IsZero() && !ask.DeclinedAt.IsZero() → return found && !ask.DeclinedAt.IsZero()
 func TestDraftValues_DVDeclinedAnswered_AGivenValueEndsTheDecline(t *testing.T) {
 	t.Parallel()
@@ -213,17 +215,21 @@ func TestDraftValues_DVDeclinedAnswered_AGivenValueEndsTheDecline(t *testing.T) 
 	if ok, err := ops.DeclineVaultAsk(dir, req, time.Unix(100, 0)); err != nil || !ok {
 		t.Fatalf("record decline = %v, %v", ok, err)
 	}
-	ask, found, err := ops.ReadVaultAsk(dir, req)
-	if err != nil || !found {
-		t.Fatalf("the declined ask = %v, %v", found, err)
+	said := func(answer string, readAt time.Time) string {
+		envs := toldEnvironments(nil)[:1]
+		envs[0].readAt = readAt
+		envs[0].answers[held.Name{Service: "app", Key: "SMTP_HOST"}] = hqAnswer(answer)
+		comp := groupRecipeComposition{stateDir: dir, environments: envs}
+		return comp.valueWords([]toldValue{{entry: branchEntry{"app", "SMTP_HOST"}, tier: envs[0].tier, unset: true}})
 	}
-	ops.MarkVaultAskAnswered(dir, req, ask)
-	envs := toldEnvironments(nil)[:1]
-	envs[0].answers[held.Name{Service: "app", Key: "SMTP_HOST"}] = hqAnswer(`{"state":"missing","by":"person"}`)
-	comp := groupRecipeComposition{stateDir: dir, environments: envs}
-	said := comp.valueWords([]toldValue{{entry: branchEntry{"app", "SMTP_HOST"}, tier: envs[0].tier, unset: true}})
-	if strings.Contains(said, "declined") || !strings.Contains(said, `Stage "A" has none`) || !strings.Contains(said, "you ask for it") {
-		t.Errorf("got %q, want the value asked for again", said)
+	const missing = `{"state":"missing","by":"person"}`
+	said(hqHeld, time.Now().Add(-time.Hour))
+	if got := said(missing, time.Now()); !strings.Contains(got, "declined") {
+		t.Errorf("got %q, want the decline told after the value was read to stand", got)
+	}
+	said(hqHeld, time.Now())
+	if got := said(missing, time.Now()); strings.Contains(got, "declined") || !strings.Contains(got, `Stage "A" has none`) || !strings.Contains(got, "you ask for it") {
+		t.Errorf("got %q, want the value asked for again", got)
 	}
 }
 

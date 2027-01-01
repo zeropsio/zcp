@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/zeropsio/zcp/internal/held"
 	"github.com/zeropsio/zcp/internal/hq"
@@ -32,6 +33,8 @@ type appEnvironment struct {
 	// answers are HQ's on the names asked about there (observedApp.answered);
 	// one it does not hold is not known.
 	answers held.Answers
+	// readAt is when the read behind answers began.
+	readAt time.Time
 }
 
 func (e appEnvironment) made() bool { return e.projectID != "" || e.unlisted }
@@ -165,6 +168,7 @@ func (c groupRecipeComposition) valueRow(entry branchEntry, values []toldValue) 
 		switch {
 		case there.Held():
 			keeps = append(keeps, env.name)
+			ops.EndServiceDeclineOfHeld(c.stateDir, env.projectID, entry.host, entry.key, env.readAt)
 		case there.LeftEmpty() && !there.LeftEmptyByRecipe():
 			// A person said it stays empty: nothing to check, and nobody is asked.
 		case value.unset && there.LeftEmpty() && there.Shared():
