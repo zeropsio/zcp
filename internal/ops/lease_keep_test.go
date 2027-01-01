@@ -481,7 +481,7 @@ func TestLeaseRelease_LPKeepLimit_ConcurrentReturnsCountTheIncomingSave(t *testi
 		t.Fatal("the group split a folder or displaced a small upload")
 	}
 
-	now := time.Unix(1800000000, 0)
+	now := time.Unix(4000000000, 0)
 	root := t.TempDir()
 	putIn(t, root, "upload", "photo")
 	d := LeaseDeps{MateEnabled: true, StateDir: t.TempDir(), SSH: &keptTestSSH{root: root}, Now: func() time.Time { return now }}
@@ -609,7 +609,7 @@ func TestCopySaves_LPKeepSays_TheAnswerNamesTheFolder(t *testing.T) {
 // witness: internal/ops/lease_keep.go | return b.at.Compare(a.at) → return a.at.Compare(b.at)
 func TestKeptSaves_LPKeepListed_EveryBranchNewestFirst(t *testing.T) {
 	t.Parallel()
-	state, now := t.TempDir(), time.Unix(1800000000, 0)
+	state, now := t.TempDir(), time.Unix(4000000000, 0)
 	save := func(age time.Duration, branch string, files ...string) {
 		for _, name := range files {
 			putIn(t, state, fmt.Sprintf("kept/save-%d-%s-first-1/checkout/%s", now.Add(-age).UnixNano(), keptScope(testRepo, branch), name), "x")

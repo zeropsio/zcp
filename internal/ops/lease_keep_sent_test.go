@@ -357,7 +357,7 @@ func TestSaveCopies_LPKeepReuse_OnlyASaveOfTheSameFilesIsTakenAgain(t *testing.T
 		},
 	} {
 		t.Run(what, func(t *testing.T) {
-			now := time.Unix(1800000000, 0)
+			now := time.Unix(4000000000, 0)
 			d, root, save := keptUpload(t, &now)
 			first := save()[0].folder
 			if change != nil {
@@ -381,7 +381,7 @@ func TestSaveCopies_LPKeepReuse_OnlyASaveOfTheSameFilesIsTakenAgain(t *testing.T
 // witness: internal/ops/lease_keep.go | return own[s.name] }); i >= 0 { → return own[s.name] }); i > len(saves) {
 // witness: internal/ops/lease_keep.go | && os.Chtimes(folder, now, now) == nil { →  {
 func TestLeaseRelease_LPKeepDied_TheFolderOfADeadReturnIsAnOrdinarySave(t *testing.T) {
-	now := time.Unix(1800000000, 0)
+	now := time.Unix(4000000000, 0)
 	d, root, save := keptUpload(t, &now)
 	dead := save()[0].folder
 	now = now.Add(keptLifetime - time.Hour)
@@ -413,7 +413,7 @@ func TestLeaseRelease_LPKeepDied_TheFolderOfADeadReturnIsAnOrdinarySave(t *testi
 //
 // witness: internal/ops/lease_keep.go | range append(slices.DeleteFunc(slices.Clone(saves), isLast), lasts...) { → range append(lasts, slices.DeleteFunc(slices.Clone(saves), isLast)...) {
 func TestLeaseRelease_LPKeepShare_ACopyOfManySavesMakesRoomFirst(t *testing.T) {
-	now := time.Unix(1800000000, 0)
+	now := time.Unix(4000000000, 0)
 	d, root, save := keptUpload(t, &now)
 	single := oldSave(t, d, now.Add(-time.Hour), keptCopyLimit)
 	folders := make([]string, 0, 10)
