@@ -235,6 +235,7 @@
         "not_project_reader",
         "not_releaser",
         "not_stacked",
+        "not_started",
         "not_structure_writer",
         "not_taken_here",
         "not_task_putter",
@@ -302,6 +303,7 @@
         "room_full",
         "root_unavailable",
         "rule_not_stopped",
+        "schedule_changed",
         "selection_needs",
         "self",
         "service_not_buildable",
@@ -535,6 +537,7 @@
         "brief",
         "budget",
         "cap_range",
+        "card",
         "channel",
         "channel_id",
         "channel_kind",
@@ -660,6 +663,10 @@
       "key_too_wide": [
         "",
         "key_too_wide"
+      ],
+      "key_without_project": [
+        "",
+        "key_without_project"
       ],
       "mate_not_connected": [
         "no-link"
