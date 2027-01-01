@@ -77,8 +77,9 @@ func (args BrokeredGitArgs) appendCommand(argv []string) []string {
 
 // ownFilesGuard is the shell of appendCommand's check, "" for a call that
 // needs none. A merge leaves a file as it stands where the other side did not
-// change it since the two parted; a rebase first writes the other side's
-// every file.
+// change it since the two parted. A rebase first writes the other side's
+// every file, then what each of this side's commits changed, a file a later
+// one took away again among them.
 func (args BrokeredGitArgs) ownFilesGuard() string {
 	var refs string
 	how := "how=; "
@@ -89,7 +90,7 @@ func (args BrokeredGitArgs) ownFilesGuard() string {
 		}) {
 			return ""
 		}
-		named := gitPositionals(args.Rest, "mFsX", "--file", "--strategy", "--strategy-option", "--into-name", "--cleanup")
+		named := gitPositionals(args.Rest, "mFsX", "--message", "--file", "--strategy", "--strategy-option", "--into-name", "--cleanup")
 		if len(named) == 0 {
 			named = []string{"@{upstream}"}
 		}
@@ -110,29 +111,31 @@ func (args BrokeredGitArgs) ownFilesGuard() string {
 				how = "how=; "
 			case valued:
 				how = "how=" + ShellQuote(value) + "; "
-			case strings.HasPrefix(a, "--reb"), !strings.HasPrefix(a, "--") && strings.HasPrefix(a, "-") && strings.Contains(a, "r"):
+			case strings.HasPrefix(a, "--reb"), !strings.HasPrefix(a, "--") && strings.HasPrefix(a, "-") && strings.Contains(a[:1+strings.IndexAny(a[1:]+"s", "sXoSj")], "r"):
 				how = "how=true; "
 			}
 		}
 		for _, a := range gitPositionals(args.Rest, "sXo", "--strategy", "--strategy-option", "--server-option", "--cleanup", "--upload-pack", "--depth", "--deepen", "--shallow-since", "--shallow-exclude", "--refmap", "--negotiation-tip") {
 			refs += " " + ShellQuote(a)
 		}
-		how += "git fetch -q --no-recurse-submodules --" + refs + ` || exit $?; file=$(git rev-parse --git-path FETCH_HEAD) && refs=$(awk -F '\t' '$2 == "" {print $1}' "$file") || exit 1; `
+		how += "git fetch -q --no-tags --no-prune --no-recurse-submodules --" + refs + ` || exit $?; file=$(git rev-parse --git-path FETCH_HEAD) && refs=$(awk -F '\t' '$2 == "" {print $1}' "$file") || exit 1; `
 		refs = " $refs"
 	default:
 		return ""
 	}
 	return how + `none=$(git hash-object -t tree /dev/null) && at=$(git rev-parse -q --verify HEAD || echo "$none") || exit 1; ` +
 		`for ref in` + refs + `; do tip=$(git rev-parse --verify --end-of-options "$ref^{commit}") || exit 1; ` +
-		`case $how in (''|[Ff]alse|[Nn]o|[Oo]ff|0) kept=$(git merge-base "$at" "$tip") || kept=$none; parted=$kept;; (*) kept=$at; parted=$none;; esac; ` +
+		`replays=; case $how in (''|[Ff]alse|[Nn]o|[Oo]ff|0) kept=$(git merge-base "$at" "$tip") || kept=$none; parted=$kept;; (*) kept=$at; parted=$none; [ "$at" = "$none" ] || replays=$(git rev-list "$tip..$at") || exit 1;; esac; ` +
 		`own=$(` + git.OwnSecretsRead("$kept", "$tip") + `) && lost=$(` + git.OwnIgnoredRead(`"$at"`, `"$tip"`, `"$parted"`) + `) || exit 1; ` +
+		`lost=$lost$(for c in $replays; do parted=$(git rev-parse -q --verify "$c^" || echo "$none"); echo; ` + git.OwnIgnoredRead(`"$at"`, `"$c"`, `"$parted"`) + ` || exit 1; done) || exit 1; ` +
 		`if [ -n "$own$lost" ]; then printf '%s\n' 'Move these local files outside the checkout before retrying: git would write over them.' >&2; ` +
 		`printf '%s\n' "$own" "$lost" | sed -n 's/^[^:]*://p' | sort -u >&2; exit 1; fi; done; `
 }
 
 // gitPositionals are the arguments of a git subcommand that are neither
 // options nor an option's value: short names the one-letter options that take
-// one, long the others. A one-letter option's value may be attached.
+// one, long the others. A one-letter option's value may be attached, and git
+// takes the start of a long name.
 func gitPositionals(rest []string, short string, long ...string) []string {
 	var found []string
 	for i := 0; i < len(rest); i++ {
@@ -143,7 +146,7 @@ func gitPositionals(rest []string, short string, long ...string) []string {
 		case a == "-" || !strings.HasPrefix(a, "-"):
 			found = append(found, a)
 		case strings.HasPrefix(a, "--"):
-			if slices.Contains(long, a) {
+			if slices.ContainsFunc(long, func(l string) bool { return strings.HasPrefix(l, a) }) {
 				i++
 			}
 		// -S and -j take only an attached value.
@@ -176,6 +179,12 @@ func (args BrokeredGitArgs) locks() []string {
 		return []string{"--no-optional-locks"}
 	}
 	return nil
+}
+
+// OtherCheckout is whether the call's -C names a checkout of its own, a
+// worktree or a builder's copy. A folder below /var/www is the host's own.
+func (args BrokeredGitArgs) OtherCheckout() bool {
+	return strings.HasPrefix(args.Dir, brokeredGitDirRoot) || args.readsCrew()
 }
 
 func (args BrokeredGitArgs) readsCrew() bool {

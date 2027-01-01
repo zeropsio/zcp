@@ -360,13 +360,13 @@ const gitMovingSubcommands = "commit push merge pull checkout switch reset rever
 // gitMovesCheckout is whether a call that ran may have moved the checkout's
 // commit or worktree: the Mate's copies then read it again.
 func gitMovesCheckout(args ops.BrokeredGitArgs) bool {
-	return args.Dir == "" && slices.Contains(strings.Fields(gitMovingSubcommands), args.Subcommand)
+	return !args.OtherCheckout() && slices.Contains(strings.Fields(gitMovingSubcommands), args.Subcommand)
 }
 
 // gitChangesLeaseBranch checks commands that can move HEAD in the lease's
 // checkout. An explicit path checkout and a separate worktree can run there.
 func gitChangesLeaseBranch(args ops.BrokeredGitArgs) bool {
-	if args.Dir != "" {
+	if args.OtherCheckout() {
 		return false
 	}
 	if args.Subcommand == "switch" {

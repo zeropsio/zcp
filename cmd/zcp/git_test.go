@@ -590,6 +590,7 @@ func TestRunGitCmd_GLNoRecord_RefusedWithAcquire(t *testing.T) {
 	}
 }
 
+// witness: internal/ops/git_brokered.go | return strings.HasPrefix(args.Dir, brokeredGitDirRoot) || args.readsCrew() → return args.Dir != ""
 // witness: cmd/zcp/git.go | slices.Equal(args.Rest, []string{lease.Branch}) → slices.Contains(args.Rest, lease.Branch)
 // witness: cmd/zcp/git.go | gitChangesLeaseBranch(gitArgs) && platform.ValidateLeaseAlias(host) == nil → gitChangesLeaseBranch(gitArgs) && platform.ValidateLeaseAlias(host) != nil
 func TestRunGitCmd_GLLeaseBranch_RefusesWithAcquire(t *testing.T) {
@@ -604,6 +605,7 @@ func TestRunGitCmd_GLLeaseBranch_RefusesWithAcquire(t *testing.T) {
 		{"switch branches", []string{"apppool-3", "switch", "next"}, true},
 		{"check out a file", []string{"apppool-3", "checkout", "origin/main", "--", "index.html"}, false},
 		{"switch in a temporary worktree", []string{"apppool-3", "-C", "/tmp/wt-next", "switch", "next"}, false},
+		{"switch from a folder of the checkout", []string{"apppool-3", "-C", "/var/www/api", "switch", "next"}, true},
 		{"go back to the lease's branch", []string{"apppool-3", "checkout", "feat"}, false},
 		{"switch back to the lease's branch", []string{"apppool-3", "switch", "feat"}, false},
 		{"force back to the lease's branch", []string{"apppool-3", "checkout", "-f", "feat"}, true},

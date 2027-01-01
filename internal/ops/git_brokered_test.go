@@ -321,9 +321,13 @@ func TestBrokeredGit_GBIgnored_AnIgnoredFileStaysInTheCheckout(t *testing.T) {
 
 // Both sides hold commits of their own: git takes no fast-forward.
 //
-// witness: internal/ops/git_brokered.go | kept=$at; parted=$none;; → kept=$(git merge-base "$at" "$tip"); parted=$kept;;
+// witness: internal/ops/git_brokered.go | kept=$at; parted=$none; → kept=$(git merge-base "$at" "$tip"); parted=$kept;
 // witness: internal/ops/git_brokered.go | || kept=$none; parted=$kept;; → || kept=$none; parted=$none;;
 // witness: internal/ops/git_brokered.go | git config pull.rebase); → git config pull.none);
+// witness: internal/ops/git_brokered.go | for c in $replays; → for c in $none;
+// witness: internal/ops/git_brokered.go | "mFsX", "--message", → "mFsX",
+// witness: internal/ops/git_brokered.go | strings.HasPrefix(l, a) → l == a
+// witness: internal/ops/git_brokered.go | a[:1+strings.IndexAny(a[1:]+"s", "sXoSj")] → a
 // witness: internal/ops/git_brokered.go | named := gitPositionals(args.Rest, "mFsX", → named := gitPositionals(args.Rest, "",
 func TestBrokeredGit_GBDiverged_ARebaseAndAMergeStopAtAnIgnoredFile(t *testing.T) {
 	t.Parallel()
@@ -347,6 +351,11 @@ func TestBrokeredGit_GBDiverged_ARebaseAndAMergeStopAtAnIgnoredFile(t *testing.T
 		"merge pull, by value":       {"pull --rebase=false --no-edit origin one", "pull.rebase=true", "README", false},
 		"merge, beside the other's":  {"merge --no-edit origin/one", "", "notes.txt", false},
 		"rebase, beside the other's": {"pull --rebase origin one", "", "notes.txt", false},
+		"rebase, held for a while":   {"pull --rebase origin one", "", "draft.txt", true},
+		"merge, held for a while":    {"merge --no-edit origin/one", "", "draft.txt", false},
+		"merge, a long message":      {"merge --message joined origin/one", "", "one.txt", true},
+		"merge, a short start":       {"merge --mess joined --no-edit origin/one", "", "notes.txt", false},
+		"merge pull, -X ours":        {"pull --no-rebase --no-edit -Xours origin one", "", "README", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -362,8 +371,11 @@ func TestBrokeredGit_GBDiverged_ARebaseAndAMergeStopAtAnIgnoredFile(t *testing.T
 			// This side stopped tracking README, which the other left as it was.
 			gitIn(t, dir, "rm", "-q", "README")
 			putOwn(t, dir, "here.txt", "here")
-			gitIn(t, dir, "add", "here.txt")
+			putOwn(t, dir, "draft.txt", "draft")
+			gitIn(t, dir, "add", "here.txt", "draft.txt")
 			gitIn(t, dir, "commit", "-q", "-m", "here")
+			gitIn(t, dir, "rm", "-q", "draft.txt")
+			gitIn(t, dir, "commit", "-q", "-m", "no draft")
 			before := gitIn(t, dir, "rev-parse", "HEAD")
 			putOwn(t, dir, ".git/info/exclude", tt.file+"\n")
 			putOwn(t, dir, tt.file, "mine")
@@ -381,6 +393,30 @@ func TestBrokeredGit_GBDiverged_ARebaseAndAMergeStopAtAnIgnoredFile(t *testing.T
 			}
 			assertLabFiles(t, dir, map[string]string{tt.file: "mine"})
 		})
+	}
+}
+
+// A pull's check fetches for itself, and leaves tags and the names of branches
+// that are gone to the pull.
+//
+// witness: internal/ops/git_brokered.go | git fetch -q --no-tags --no-prune → git fetch -q --prune
+func TestBrokeredGit_GBFetch_APullKeepsItsOwnFetchOptions(t *testing.T) {
+	t.Parallel()
+	origin, _ := ownEnvOrigin(t)
+	dir := t.TempDir()
+	gitIn(t, dir, "clone", "-q", "-b", "main", origin, ".")
+	gitIn(t, dir, "config", "fetch.prune", "true")
+	gitIn(t, dir, "update-ref", "refs/remotes/origin/gone", "HEAD")
+	gitIn(t, origin, "tag", "v9", "one")
+	args, err := ParseBrokeredGitArgs(strings.Fields("pull --ff-only --no-tags --no-prune"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.CommandContext(t.Context(), "sh", "-c", BuildBrokeredGitCommand(dir, args)).CombinedOutput(); err != nil { //nolint:gosec // the broker's command over test paths
+		t.Fatalf("pull: %v: %s", err, out)
+	}
+	if got := gitIn(t, dir, "for-each-ref", "--format=%(refname)", "refs/tags", "refs/remotes/origin/gone"); got != "refs/remotes/origin/gone" {
+		t.Errorf("after the pull the checkout holds %q, want the branch's name and no tag", got)
 	}
 }
 
