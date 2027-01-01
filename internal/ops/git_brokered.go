@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/zeropsio/zcp/internal/ops/git"
 	"github.com/zeropsio/zcp/internal/platform"
 )
 
@@ -62,112 +63,115 @@ func (args BrokeredGitArgs) Argv() []string {
 	return args.appendCommand(argv)
 }
 
-// A merge, pull or rebase runs as git's own, its arguments as given; what it
-// replaced of the person's is kept (keptFiles). The command-scoped alias runs in
-// the worktree root with the same -C, config and credential helper as the
-// command.
+// A merge or pull runs as git's own, its arguments as given, behind a check
+// that stops it before it writes over a file git does not bring back. The
+// command-scoped alias runs in the worktree root with the same -C, config and
+// credential helper as the command. A pull fetches twice, for the check and
+// for itself.
 func (args BrokeredGitArgs) appendCommand(argv []string) []string {
-	var body string
-	switch args.Subcommand {
-	case "merge", "rebase":
-		body = keptFiles("git " + args.Subcommand + ` "$@"`)
-	case gitPull:
-		body = keptPull
-	default:
-		return append(append(argv, args.Subcommand), args.Rest...)
+	if guard := args.ownFilesGuard(); guard != "" {
+		argv = append(argv, "-c", "alias.safe-"+args.Subcommand+"=!guarded() { "+guard+"git "+args.Subcommand+` "$@"; }; guarded`, "safe-"+args.Subcommand)
+	} else {
+		argv = append(argv, args.Subcommand)
 	}
-	argv = append(argv, "-c", "alias.safe-"+args.Subcommand+"=!kept() {\n"+body+"\n}; kept", "safe-"+args.Subcommand)
 	return append(argv, args.Rest...)
 }
 
-// keptFiles is the shell that runs move, a git command that rewrites the
-// checkout in the shell's directory and has the shell's arguments, so that no
-// file git replaced is gone after it, whatever way git took. Before it the files
-// git does not track get a second name, a hard link: git replaces a file by a
-// new one, so the old content stays under that name. After it each is compared
-// with its place: one that stands is let go, one whose place is empty is put
-// back unless git stopped in the middle, and one something else replaced stays
-// in the repository's own folder under zcp-kept, and is named. What a call that
-// was cut left behind, the next one finishes first.
-//
-// Every loose file is kept. A folder git tracks nothing in, like node_modules,
-// may hold so many that it is kept only when a commit between the tips names a
-// path in it, at it or above it, or when the tips cannot be told.
-//
-// A program that writes into a file, not over it, writes into both names: this
-// holds for what git replaces.
-func keptFiles(move string) string {
-	// $0 is where the links go; the arguments are git's names of what it does
-	// not track. A running app's file may go between the listing and its link.
-	link := `put() { [ $# -gt 0 ] || return 0; mkdir -p "$0/$was" || exit 1
-cp -al "$@" "$0/$was/" 2>/dev/null || cp -a "$@" "$0/$was/" 2>/dev/null || [ -z "$(find "$@" ! -type d -exec sh -c ` + ShellQuote(
-		`for f do [ "$0/$f" -ef "$f" ] || [ -L "$0/$f" ] || cmp -s "$0/$f" "$f" || { [ ! -e "$f" ] && [ ! -L "$f" ]; } || echo "$f"; done`) + ` "$0" {} + 2>/dev/null)" ] || exit 1; }
-first=1; was=; for f do [ -z "$first" ] || { set --; first=; }
-f=${f%/}; case $f in (*/*) in=${f%/*};; (*) in=.;; esac
-[ "$in" = "$was" ] || { put "$@"; set --; was=$in; }
-set -- "$@" "./$f"; done; put "$@"`
-	// It runs among the links; $0 is the checkout.
-	compare := `for f do f=${f#./}; at=$0/$f
-if [ -L "$f" ]; then [ -L "$at" ] && [ "$(readlink "$f")" = "$(readlink "$at")" ] && continue
-elif [ ! -L "$at" ]; then [ "$f" -ef "$at" ] && continue; [ -f "$f" ] && [ -f "$at" ] && cmp -s "$f" "$at" && continue; fi
-case $f in (*/*) in=${f%/*};; (*) in=.;; esac
-if [ -z "$ZCP_BUSY" ] && [ ! -e "$at" ] && [ ! -L "$at" ] && mkdir -p "$0/$in" 2>/dev/null && mv "$f" "$at" 2>/dev/null; then continue; fi
-mkdir -p "$ZCP_KEPT/$in" && mv "$f" "$ZCP_KEPT/$f"; done`
-	// The listings are read by line: a newline in a name stands as \001 there.
-	lines, names := `LC_ALL=C tr '\n\0' '\001\n'`, `LC_ALL=C tr '\001\n' '\n\0'`
-	untracked := `git ls-files -o -z --directory`
-	chosen := `LC_ALL=C awk -v all="$all" ` + ShellQuote(`FILENAME != "-" { f = tolower($0); at[f]; while (match(f, /\/[^\/]*$/)) { f = substr(f, 1, RSTART-1); over[f] }; next }
-all == "" && /\/$/ { f = tolower(substr($0, 1, length($0)-1)); hit = f in over; do if (f in at) hit = 1; while (match(f, /\/[^\/]*$/) && (f = substr(f, 1, RSTART-1)) != ""); if (!hit) next }
-{ print }`) + ` "$links/named" -`
-	linked := ` | xargs -0 -n 500 sh -c ` + ShellQuote(link) + " "
-	return `unset GIT_DIR GIT_WORK_TREE; export ZCP_TOP=$(pwd -P); gd=$(cd "$(git rev-parse --git-dir)" && pwd -P) || exit 1; kept=$gd/zcp-kept
-finish() { export ZCP_KEPT="$kept/${1##*.}" ZCP_BUSY=; for f in MERGE_HEAD rebase-merge rebase-apply; do [ ! -e "$gd/$f" ] || ZCP_BUSY=1; done
-[ ! -d "$1/files" ] || (cd "$1/files" && find . ! -type d -exec sh -c ` + ShellQuote(compare) + ` "$ZCP_TOP" {} +)
-[ ! -d "$ZCP_KEPT" ] || { echo "Git took the place of files it did not track. What stands there now is the repository's, and an app reads that at its next start:"
-(cd "$ZCP_KEPT" && find . ! -type d | sed 's|^\./|  |')
-echo "The ones that stood there are kept in $ZCP_KEPT until somebody takes them. To put one back: cp -p '$ZCP_KEPT/<file>' '$ZCP_TOP/<file>'. Git tracks that path now, so do not commit a secret there."; } >&2
-rm -rf "$1"; rmdir "$kept" 2>/dev/null; }
-for old in "$kept"/.links.*; do p=$(cat "$old/pid" 2>/dev/null); [ ! -d "$old" ] || [ -e "$gd/index.lock" ] || { [ -n "$p" ] && [ "$p" != $$ ] && kill -0 "$p" 2>/dev/null; } || finish "$old"; done
-all=
-case "$* $(git config --get-regexp '^(pull\.(twohead|octopus)|branch\..*\.mergeoptions)$')" in (*subtree*) all=1;; esac
-tips=$(for a in "$@" HEAD @{upstream} MERGE_HEAD; do case $a in (-) a=@{-1};; (--*=*) a=${a#*=};; esac; git rev-parse -q --verify "$a^{commit}" 2>/dev/null; done
-grep -v not-for-merge "$gd/FETCH_HEAD" 2>/dev/null | cut -f1; cat "$gd"/rebase-*/onto "$gd"/rebase-*/orig-head 2>/dev/null)
-base=; case " $* " in (*" --root "*) ;; (*) base=$(git merge-base --octopus --all $tips 2>/dev/null | sed 's/^/^/');; esac
-keep() { (umask 077; mkdir -p "$kept") && links=$(mktemp -d "$kept/.links.XXXXXX") && echo $$ > "$links/pid" && mkdir "$links/files" || return 1
-if [ -n "$all" ]; then : > "$links/named"; else git rev-list $tips $base > "$links/commits" && git diff-tree --stdin -r -m --root --no-commit-id --name-only -z < "$links/commits" | ` + lines + ` > "$links/named"; fi || return 1
-` + untracked + ` > "$links/list" && ` + lines + ` < "$links/list" | ` + chosen + ` | ` + names + linked + `"$links/files" || return 1
-[ ! -f .gitmodules ] || ZCP_LINKS=$links/files git submodule --quiet foreach --recursive ` + ShellQuote(untracked+linked+`"$ZCP_LINKS$(pwd -P | sed "s|^$(printf %s "$ZCP_TOP" | sed 's/[].[*^$\\|]/\\&/g')||")"`) + `; }
-keep || { [ -z "$links" ] || rm -rf "$links"; echo "The files git does not track could not be kept in $kept, so nothing moved." >&2; exit 1; }
-after() { code=$?; trap '' HUP INT TERM; finish "$links"; exit $code; }
-trap after EXIT; trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
-` + move + `; exit $?`
+// ownFilesGuard is the shell of appendCommand's check, "" for a call that
+// needs none. A merge leaves a file as it stands where the other side did not
+// change it since the two parted. A rebase first writes the other side's
+// every file, then what each of this side's commits changed, a file a later
+// one took away again among them.
+func (args BrokeredGitArgs) ownFilesGuard() string {
+	var refs string
+	how := "how=; "
+	switch args.Subcommand {
+	case "merge":
+		if slices.ContainsFunc(args.Rest, func(a string) bool {
+			return slices.Contains([]string{"--abort", "--continue", "--quit", "--help", "-h"}, a)
+		}) {
+			return ""
+		}
+		named := gitPositionals(args.Rest, "mFsX", "--message", "--file", "--strategy", "--strategy-option", "--into-name", "--cleanup")
+		if len(named) == 0 {
+			named = []string{"@{upstream}"}
+		}
+		for _, ref := range named {
+			if ref == "-" {
+				ref = "@{-1}"
+			}
+			refs += " " + ShellQuote(ref)
+		}
+	case gitPull:
+		how = `how=$(git config "branch.$(git symbolic-ref -q --short HEAD).rebase" || git config pull.rebase); `
+		// A one-letter option may stand among others, before one with a value.
+		short := func(a, letter string) bool {
+			return !strings.HasPrefix(a, "--") && strings.HasPrefix(a, "-") && strings.Contains(a[:1+strings.IndexAny(a[1:]+"s", "sXoSj")], letter)
+		}
+		appends := false
+		for _, a := range args.Rest {
+			value, valued := strings.CutPrefix(a, "--rebase=")
+			switch {
+			case a == "--dry-run", a == "--help", a == "-h":
+				return ""
+			case a == "--no-rebase":
+				how = "how=; "
+			case valued:
+				how = "how=" + ShellQuote(value) + "; "
+			case strings.HasPrefix(a, "--reb"), short(a, "r"):
+				how = "how=true; "
+			}
+			appends = appends || strings.HasPrefix(a, "--ap") || short(a, "a")
+		}
+		for _, a := range gitPositionals(args.Rest, "sXo", "--strategy", "--strategy-option", "--server-option", "--cleanup", "--upload-pack", "--depth", "--deepen", "--shallow-since", "--shallow-exclude", "--refmap", "--negotiation-tip") {
+			refs += " " + ShellQuote(a)
+		}
+		how += `file=$(git rev-parse --git-path FETCH_HEAD) || exit 1; `
+		add, restore := "", ""
+		if appends {
+			// Such a pull merges what was fetched before it too, so both are
+			// checked and the earlier heads stay for the pull.
+			how += `before=$(cat "$file" 2>/dev/null); `
+			add, restore = " --append", `{ [ -z "$before" ] || printf '%s\n' "$before"; } > "$file" || exit 1; `
+		}
+		how += "git fetch -q" + add + " --no-tags --no-prune --no-recurse-submodules --" + refs + ` || exit $?; refs=$(awk -F '\t' '$2 == "" {print $1}' "$file") || exit 1; ` + restore
+		refs = " $refs"
+	default:
+		return ""
+	}
+	return how + `none=$(git hash-object -t tree /dev/null) && at=$(git rev-parse -q --verify HEAD || echo "$none") || exit 1; ` +
+		`for ref in` + refs + `; do tip=$(git rev-parse --verify --end-of-options "$ref^{commit}") || exit 1; ` +
+		`replays=; case $how in (''|false|False|[Nn]o|[Oo]ff|0) kept=$(git merge-base "$at" "$tip") || kept=$none; parted=$kept;; (*) kept=$at; parted=$none; [ "$at" = "$none" ] || replays=$(git rev-list "$tip..$at") || exit 1;; esac; ` +
+		`own=$(` + git.OwnSecretsRead("$kept", "$tip") + `) && lost=$(` + git.OwnIgnoredRead(`"$at"`, `"$tip"`, `"$parted"`) + `) || exit 1; ` +
+		`lost=$lost$(for c in $replays; do parted=$(git rev-parse -q --verify "$c^" || echo "$none"); echo; ` + git.OwnIgnoredRead(`"$at"`, `"$c"`, `"$parted"`) + ` || exit 1; done) || exit 1; ` +
+		`if [ -n "$own$lost" ]; then printf '%s\n' 'Move these local files outside the checkout before retrying: git would write over them.' >&2; ` +
+		`printf '%s\n' "$own" "$lost" | sed -n 's/^[^:]*://p' | sort -u >&2; exit 1; fi; done; `
 }
 
-// keptPull is the shell of a pull. git starts the parts of a pull by name from
-// its exec path, here a folder whose one file runs those that move the checkout
-// between keeping and comparing (keptFiles), when what was fetched is known.
-// Where that folder cannot run, the whole pull runs so, every file kept. Into a
-// checkout without a commit git itself writes over nothing.
-//
-// git before 2.35 writes a branch checked out in another worktree, and every git
-// prunes one. That worktree's files did not move with it, so its branch is put
-// back after the pull unless somebody moved it from there.
-var keptPull = func() string {
-	parts := "#!/bin/sh\nPATH=$ZCP_GIT_PATH; unset GIT_EXEC_PATH; case $1 in (merge|rebase|submodule) ;; (*) exec git \"$@\";; esac\n" + keptFiles(`git "$@"`)
-	return `top=$(pwd -P); trees=$(git worktree list --porcelain); parts=$(mktemp -d /tmp/zcp-pull.XXXXXX 2>/dev/null)
-after() { code=$?; trap '' HUP INT TERM; [ -z "$parts" ] || rm -rf "$parts"; tree=; was=
-while IFS= read -r l; do case $l in ("worktree "*) tree=${l#worktree };; ("HEAD "*) was=${l#HEAD };; ("branch "*) b=${l#branch }
-now=$(git rev-parse -q --verify "$b"); [ "$tree" != "$top" ] && [ "$now" != "$was" ] && [ -d "$tree" ] && [ -n "${was##0000000*}" ] || continue
-[ -z "$now" ] || [ "$(git -C "$tree" log -g -1 --format=%H HEAD --)" != "$now" ] || continue
-git update-ref "$b" "$was" && code=1 && echo "${b#refs/heads/} is checked out at $tree, so this pull left it where it was. Pull it in that folder." >&2;; esac; done <<END
-$trees
-END
-exit $code; }
-trap after EXIT; trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
-export ZCP_GIT_PATH="$PATH"
-if [ -n "$parts" ] && printf '%s\n' ` + ShellQuote(parts) + ` > "$parts/git" && chmod +x "$parts/git" && "$parts/git" --version > /dev/null 2>&1
-then GIT_EXEC_PATH=$parts git pull "$@"; else (` + strings.Replace(keptFiles(`git pull "$@"`), "all=\n", "all=1\n", 1) + `); fi; exit $?`
-}()
+// gitPositionals are the arguments of a git subcommand that are neither
+// options nor an option's value: short names the one-letter options that take
+// one, long the others. A one-letter option's value may be attached, and git
+// takes the start of a long name.
+func gitPositionals(rest []string, short string, long ...string) []string {
+	var found []string
+	for i := 0; i < len(rest); i++ {
+		a := rest[i]
+		switch {
+		case a == "--":
+			return append(found, rest[i+1:]...)
+		case a == "-" || !strings.HasPrefix(a, "-"):
+			found = append(found, a)
+		case strings.HasPrefix(a, "--"):
+			if slices.ContainsFunc(long, func(l string) bool { return strings.HasPrefix(l, a) }) {
+				i++
+			}
+		// -S and -j take only an attached value.
+		case strings.IndexAny(a, short) == len(a)-1 && !strings.ContainsAny(a, "Sj"):
+			i++
+		}
+	}
+	return found
+}
 
 // brokeredGitDirRoot is a tree a `-C` may name beside DevRepoRoot's: dev-side
 // worktrees live below it, and the checkout itself is reached without -C.

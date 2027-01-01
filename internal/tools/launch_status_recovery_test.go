@@ -716,7 +716,6 @@ var _ = errors.New
 // witness: internal/tools/launch_state.go | s.LastError == interruptedImport → false
 func TestStatus_LTResumeImport_UnprovedImportNamesTheSameLaunch(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
 	const interrupted = "the call that created the production project ended before it recorded its import"
 	for _, tc := range []struct {
 		name, reason         string
@@ -728,6 +727,8 @@ func TestStatus_LTResumeImport_UnprovedImportNamesTheSameLaunch(t *testing.T) {
 		{"failed", interrupted + " failed", true, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
 			s := &launchState{LaunchID: "abcd1234", SourceProjectID: "src", TargetProjectName: "prod", TargetProjectID: "prod-id", CreateSent: tc.made, Status: topology.LaunchStatusFailed, LastError: tc.reason}
 			if tc.closed {
 				s.WindowClosedAt = time.Unix(1, 0)

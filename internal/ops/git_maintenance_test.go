@@ -76,8 +76,8 @@ func TestGitRelay_GRNoAuto_ReadOnlySkipsAutomaticMaintenance(t *testing.T) {
 				fragment = "'-c' 'http.proxy=' '-c' 'gc.auto=0' '-c' 'maintenance.auto=false' "
 			}
 			next := ShellQuote(tc.command)
-			if tc.command == "merge" || tc.command == "rebase" || tc.command == "pull" {
-				// git hands its own -c on to the git the alias then runs.
+			if tc.command == "merge" || tc.command == "pull" {
+				// git hands its own -c on to the git the check then runs.
 				next = "'-c' 'alias.safe-" + tc.command + "="
 			}
 			fragment += next
