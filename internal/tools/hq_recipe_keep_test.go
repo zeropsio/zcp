@@ -119,18 +119,21 @@ func TestGroupRecipe_KSQuiet_AProjectThatOnlyLacksAServiceProposesNothing(t *tes
 	}
 }
 
-// KS-VALUE: the value a runtime reads a kept service by stays with it.
+// KS-VALUE: the value a runtime reads a kept service by stays with it, a
+// value of the whole project among them.
 // Breaks: the storage stays and the app starts without its key.
 //
+// witness: internal/tools/hq_recipe_keep.go | if len(shared) > 0 { → if len(shared) < 0 {
 // witness: internal/tools/hq_recipe_keep.go | len(reads) == 0 → len(reads) >= 0
 func TestGroupRecipe_KSValue_AKeptServicesValueStaysWithIt(t *testing.T) {
 	t.Parallel()
-	main := "project:\n  name: a\nservices:\n  - hostname: files\n    type: object-storage\n    priority: 10\n  - hostname: app\n    type: nodejs@22\n    buildFromGit: https://hq.example.com/git/o/a/app\n    zeropsSetup: prod\n    vault:\n      S3_KEY: ${files_accessKeyId}\n      S3_URL: http://files:9000\n      OLD: gone\n"
+	main := "project:\n  name: a\n  vault:\n    S3_BUCKET: ${files_bucketName}\n    TEAM: gone\nservices:\n  - hostname: files\n    type: object-storage\n    priority: 10\n  - hostname: app\n    type: nodejs@22\n    buildFromGit: https://hq.example.com/git/o/a/app\n    zeropsSetup: prod\n    vault:\n      S3_KEY: ${files_accessKeyId}\n      S3_URL: http://files:9000\n      OLD: gone\n"
 	composed := "project:\n  name: a\nservices:\n  - hostname: app\n    type: nodejs@22\n    buildFromGit: https://hq.example.com/git/o/a/app\n    zeropsSetup: prod\n"
 
 	body, err := keepTierServices(main, composed, []string{"files"})
 
-	if err != nil || !bundle.TierListsService(body, "files") || bundle.TierVaultValue(body, "app", "S3_KEY") != "${files_accessKeyId}" || !bundle.TierHoldsValue(body, "app", "S3_URL") || bundle.TierHoldsValue(body, "app", "OLD") {
+	if err != nil || !bundle.TierListsService(body, "files") || bundle.TierVaultValue(body, "app", "S3_KEY") != "${files_accessKeyId}" || !bundle.TierHoldsValue(body, "app", "S3_URL") || bundle.TierHoldsValue(body, "app", "OLD") ||
+		bundle.TierVaultValue(body, "", "S3_BUCKET") != "${files_bucketName}" || bundle.TierHoldsValue(body, "", "TEAM") {
 		t.Errorf("kept = %v\n%s", err, body)
 	}
 }

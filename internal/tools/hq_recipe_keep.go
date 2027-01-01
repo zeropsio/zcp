@@ -29,7 +29,8 @@ func setupKeepsLine(hostname string) string {
 }
 
 // keepTierServices is composedBody with the services kept of main's tier as
-// main has them, and the values the tier's other services read them by.
+// main has them, and the values the tier's other services and its project read
+// them by.
 func keepTierServices(mainBody, composedBody string, kept []string) (string, error) {
 	if len(kept) == 0 {
 		return composedBody, nil
@@ -41,11 +42,18 @@ func keepTierServices(mainBody, composedBody string, kept []string) (string, err
 			return "", fmt.Errorf("could not keep %s: %w", host, err)
 		}
 	}
+	readsKept := func(host, key string) bool {
+		value := bundle.TierVaultValue(mainBody, host, key)
+		return len(bundle.ServicesRead(fmt.Sprintf("vault:\n  %s: %q\n", key, value), kept)) > 0
+	}
+	shared := bundle.TierProjectValues(body, mainBody, func(key string) bool { return readsKept("", key) })
+	if len(shared) > 0 {
+		if body, err = bundle.AddTierServiceVault(body, mainBody, "", shared); err != nil {
+			return "", fmt.Errorf("could not keep what the project reads: %w", err)
+		}
+	}
 	for host, keys := range bundle.TierOwnValues(body, mainBody) {
-		reads := slices.DeleteFunc(keys, func(key string) bool {
-			value := bundle.TierVaultValue(mainBody, host, key)
-			return len(bundle.ServicesRead(fmt.Sprintf("vault:\n  %s: %q\n", key, value), kept)) == 0
-		})
+		reads := slices.DeleteFunc(keys, func(key string) bool { return !readsKept(host, key) })
 		if len(reads) == 0 {
 			continue
 		}

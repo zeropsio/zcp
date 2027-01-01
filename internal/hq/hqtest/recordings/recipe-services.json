@@ -8,7 +8,8 @@
       "route": "POST /api/mate/recipe/services",
       "status": 200,
       "body": {
-        "recipe": ""
+        "recipe": "",
+        "services": []
       }
     },
     "services.unread": {
