@@ -143,68 +143,10 @@ func TestBuildBrokeredGitCommand_QuotesEveryArgument_RunsInCheckout(t *testing.T
 	})
 }
 
-// witness: internal/ops/git_brokered.go | if [ -n "$own$lost" ]; then → if false; then
-func TestBrokeredGit_GBFastForward_AnIgnoredSecretStaysInTheCheckout(t *testing.T) {
-	t.Parallel()
-	origin, heads := ownEnvOrigin(t)
-	for name, tt := range map[string]struct {
-		call          string
-		relay         bool
-		body, advance string
-	}{
-		"merge":            {"merge --ff-only origin/one", false, "LOCAL=1\n", ""},
-		"explicit pull":    {"pull --ff-only origin one", true, "LOCAL=1\n", ""},
-		"upstream pull":    {"pull --ff-only", false, "LOCAL=1\n", ""},
-		"identical file":   {"merge --ff-only origin/one", true, "PUSHED=1\n", "one"},
-		"unrelated change": {"pull --ff-only origin plain", false, "LOCAL=1\n", "plain"},
-		"merge's options":  {"pull --ff-only --autostash --no-stat --no-commit --no-log --rebase=false origin plain", false, "LOCAL=1\n", "plain"},
-		"they guard too":   {"pull --ff-only --autostash origin one", true, "LOCAL=1\n", ""},
-		"a rebase asked":   {"pull --ff-only --rebase origin plain", false, "LOCAL=1\n", "plain"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			dir := t.TempDir()
-			gitIn(t, dir, "clone", "-q", "-b", "main", origin, ".")
-			before := gitIn(t, dir, "rev-parse", "HEAD")
-			args, err := ParseBrokeredGitArgs(strings.Fields(tt.call))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if args.Subcommand == "pull" {
-				gitIn(t, dir, "branch", "--set-upstream-to=origin/one")
-				gitIn(t, dir, "update-ref", "refs/remotes/origin/one", before)
-			}
-			putOwn(t, dir, ".env", tt.body)
-			command := BuildBrokeredGitCommand(dir, args)
-			if tt.relay {
-				nonce, err := relayNonce()
-				if err != nil {
-					t.Fatal(err)
-				}
-				command = buildRelayedGitCommand(dir, args, nonce, false, "file")
-			}
-			out, err := exec.CommandContext(t.Context(), "sh", "-c", command).CombinedOutput()
-			want := before
-			if tt.advance != "" {
-				want = heads[tt.advance]
-				if err != nil {
-					t.Errorf("%s failed: %v\n%s", tt.call, err, out)
-				}
-			} else if err == nil || !strings.Contains(string(out), ".env") || strings.Contains(string(out), tt.body) {
-				t.Errorf("%s = %v, %q, want a refusal naming only the path", tt.call, err, out)
-			}
-			if got := gitIn(t, dir, "rev-parse", "HEAD"); got != want {
-				t.Errorf("HEAD = %s, want %s", got, want)
-			}
-			assertLabFiles(t, dir, map[string]string{".env": tt.body})
-		})
-	}
-}
-
 // A fast-forward pull asked to recurse, by an option or the checkout's own
 // settings, leaves each submodule on the commit the new revision names.
 //
-// witness: internal/ops/git_brokered.go | return append(argv, args.Rest...) → return append(argv, gitPositionals(args.Rest, "")...)
+// witness: internal/ops/git_brokered.go | keptFiles(`git "$@"`) → keptFiles(`[ "$1" = submodule ] || git "$@"`)
 func TestBrokeredGit_GBSubmodule_AFastForwardPullMovesItsSubmodules(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -279,148 +221,10 @@ func TestBrokeredGit_GBSubmodule_AFastForwardPullMovesItsSubmodules(t *testing.T
 	gitIn(t, seed, "push", "-q", app, "main")
 }
 
-// witness: internal/ops/git_brokered.go | git.OwnIgnoredRead(`"$at"`, `"$tip"`, `"$parted"`) → git.OwnIgnoredRead(`"$at"`, `"$at"`, `"$parted"`)
-func TestBrokeredGit_GBIgnored_AnIgnoredFileStaysInTheCheckout(t *testing.T) {
-	t.Parallel()
-	origin, heads := ownEnvOrigin(t)
-	for name, tt := range map[string]struct {
-		call, file, body, advance string
-	}{
-		"merge":          {"merge --ff-only origin/one", "one.txt", "mine", ""},
-		"pull":           {"pull --ff-only origin one", "one.txt", "mine", ""},
-		"identical file": {"merge --ff-only origin/one", "one.txt", "one", "one"},
-		"another file":   {"pull --ff-only origin one", "notes.txt", "mine", "one"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			dir := t.TempDir()
-			gitIn(t, dir, "clone", "-q", "-b", "main", origin, ".")
-			want := gitIn(t, dir, "rev-parse", "HEAD")
-			putOwn(t, dir, ".git/info/exclude", tt.file+"\n")
-			putOwn(t, dir, tt.file, tt.body)
-			args, err := ParseBrokeredGitArgs(strings.Fields(tt.call))
-			if err != nil {
-				t.Fatal(err)
-			}
-			out, err := exec.CommandContext(t.Context(), "sh", "-c", BuildBrokeredGitCommand(dir, args)).CombinedOutput() //nolint:gosec // the broker's command over test paths
-			if tt.advance != "" {
-				want = heads[tt.advance]
-				if err != nil {
-					t.Errorf("%s failed: %v\n%s", tt.call, err, out)
-				}
-			} else if err == nil || strings.Count(string(out), tt.file) != 1 {
-				t.Errorf("%s = %v, %q, want a refusal naming %s once", tt.call, err, out, tt.file)
-			}
-			if got := gitIn(t, dir, "rev-parse", "HEAD"); got != want {
-				t.Errorf("HEAD = %s, want %s", got, want)
-			}
-			assertLabFiles(t, dir, map[string]string{tt.file: tt.body})
-		})
-	}
-}
-
-// Both sides hold commits of their own: git takes no fast-forward.
-//
-// witness: internal/ops/git_brokered.go | (*) kept=$at; parted=$none; → (*) kept=$(git merge-base "$at" "$tip"); parted=$kept;
-// witness: internal/ops/git_brokered.go | || kept=$none; parted=$kept;; → || kept=$none; parted=$none;;
-// witness: internal/ops/git_brokered.go | git config pull.rebase); → git config pull.none);
-// witness: internal/ops/git_brokered.go | for c in $replays; → for c in $none;
-// witness: internal/ops/git_brokered.go | "mFsX", "--message", → "mFsX",
-// witness: internal/ops/git_brokered.go | strings.HasPrefix(l, a) → l == a
-// witness: internal/ops/git_brokered.go | a[:1+strings.IndexAny(a[1:]+"s", "sXoSj")] → a
-// witness: internal/ops/git_brokered.go | named := gitPositionals(args.Rest, "mFsX", → named := gitPositionals(args.Rest, "",
-func TestBrokeredGit_GBDiverged_ARebaseAndAMergeStopAtAnIgnoredFile(t *testing.T) {
-	t.Parallel()
-	origin, _ := ownEnvOrigin(t)
-	for name, tt := range map[string]struct {
-		call, config string
-		file         string
-		stops        bool
-	}{
-		"rebase, a secret":           {"pull --rebase origin one", "", ".env", true},
-		"rebase, a file":             {"pull --rebase origin one", "", "one.txt", true},
-		"rebase, in short":           {"pull -qr origin one", "", "README", true},
-		"rebase, by value":           {"pull --rebase=merges origin one", "", "README", true},
-		"rebase, by settings":        {"pull origin one", "pull.rebase=true", "README", true},
-		"merge pull, a secret":       {"pull --no-rebase origin one", "", ".env", true},
-		"merge pull, a file":         {"pull --no-rebase --no-edit origin one", "", "one.txt", true},
-		"merge, a secret":            {"merge --no-edit origin/one", "", ".env", true},
-		"merge, a file":              {"merge -s ort -X ours -qm joined origin/one", "", "one.txt", true},
-		"merge, no common history":   {"merge --allow-unrelated-histories -qm joined origin/apart", "", "one.txt", true},
-		"merge, unchanged there":     {"merge -s ort -X ours -qm joined origin/one", "", "README", false},
-		"merge pull, by value":       {"pull --rebase=false --no-edit origin one", "pull.rebase=true", "README", false},
-		"merge, beside the other's":  {"merge --no-edit origin/one", "", "notes.txt", false},
-		"rebase, beside the other's": {"pull --rebase origin one", "", "notes.txt", false},
-		"rebase, held for a while":   {"pull --rebase origin one", "", "draft.txt", true},
-		"merge, held for a while":    {"merge --no-edit origin/one", "", "draft.txt", false},
-		"merge, a long message":      {"merge --message joined origin/one", "", "one.txt", true},
-		"merge, a short start":       {"merge --mess joined --no-edit origin/one", "", "notes.txt", false},
-		"merge pull, -X ours":        {"pull --no-rebase --no-edit -Xours origin one", "", "README", false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			dir := t.TempDir()
-			gitIn(t, dir, "clone", "-q", "-b", "main", origin, ".")
-			gitIn(t, dir, "config", "user.name", "t")
-			gitIn(t, dir, "config", "user.email", "t@example.com")
-			if key, value, ok := strings.Cut(tt.config, "="); ok {
-				gitIn(t, dir, "config", key, value)
-			}
-			apart := gitIn(t, dir, "commit-tree", "-m", "apart", "origin/one^{tree}")
-			gitIn(t, dir, "update-ref", "refs/remotes/origin/apart", apart)
-			// This side stopped tracking README, which the other left as it was.
-			gitIn(t, dir, "rm", "-q", "README")
-			putOwn(t, dir, "here.txt", "here")
-			putOwn(t, dir, "draft.txt", "draft")
-			gitIn(t, dir, "add", "here.txt", "draft.txt")
-			gitIn(t, dir, "commit", "-q", "-m", "here")
-			gitIn(t, dir, "rm", "-q", "draft.txt")
-			gitIn(t, dir, "commit", "-q", "-m", "no draft")
-			before := gitIn(t, dir, "rev-parse", "HEAD")
-			putOwn(t, dir, ".git/info/exclude", tt.file+"\n")
-			putOwn(t, dir, tt.file, "mine")
-			args, err := ParseBrokeredGitArgs(strings.Fields(tt.call))
-			if err != nil {
-				t.Fatal(err)
-			}
-			out, err := exec.CommandContext(t.Context(), "sh", "-c", BuildBrokeredGitCommand(dir, args)).CombinedOutput() //nolint:gosec // the broker's command over test paths
-			head := gitIn(t, dir, "rev-parse", "HEAD")
-			switch {
-			case tt.stops && (err == nil || head != before || !strings.Contains(string(out), "\n"+tt.file+"\n")):
-				t.Errorf("%s = %v at %s, %q, want it stopped at %s naming %s", tt.call, err, head, out, before, tt.file)
-			case !tt.stops && (err != nil || head == before || gitIn(t, dir, "show", "HEAD:one.txt") != "one"):
-				t.Errorf("%s = %v at %s, %q, want both sides", tt.call, err, head, out)
-			}
-			assertLabFiles(t, dir, map[string]string{tt.file: "mine"})
-		})
-	}
-}
-
-// witness: internal/ops/git_brokered.go | elsewhereGuard + `git "$@" → elsewhereGuard + `git "$@" --tags
-func TestBrokeredGit_GBFetch_APullKeepsItsOwnFetchOptions(t *testing.T) {
-	t.Parallel()
-	origin, _ := ownEnvOrigin(t)
-	dir := t.TempDir()
-	gitIn(t, dir, "clone", "-q", "-b", "main", origin, ".")
-	gitIn(t, dir, "config", "fetch.prune", "true")
-	gitIn(t, dir, "update-ref", "refs/remotes/origin/gone", "HEAD")
-	gitIn(t, origin, "tag", "v9", "one")
-	args, err := ParseBrokeredGitArgs(strings.Fields("pull --ff-only --no-tags --no-prune"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out, err := exec.CommandContext(t.Context(), "sh", "-c", BuildBrokeredGitCommand(dir, args)).CombinedOutput(); err != nil { //nolint:gosec // the broker's command over test paths
-		t.Fatalf("pull: %v: %s", err, out)
-	}
-	if got := gitIn(t, dir, "for-each-ref", "--format=%(refname)", "refs/tags", "refs/remotes/origin/gone"); got != "refs/remotes/origin/gone" {
-		t.Errorf("after the pull the checkout holds %q, want the branch's name and no tag", got)
-	}
-}
-
 // git before 2.35 writes a branch checked out in another worktree, and every
 // git prunes one.
 //
-// witness: internal/ops/git_brokered.go | ($to|refs/$to|refs/heads/$to) → (none)
+// witness: internal/ops/git_brokered.go | [ "$now" != "$was" ] && [ -d → false && [ -d
 func TestBrokeredGit_GBWorktree_APullLeavesABranchCheckedOutElsewhere(t *testing.T) {
 	t.Parallel()
 	origin, heads := ownEnvOrigin(t)
@@ -440,8 +244,8 @@ func TestBrokeredGit_GBWorktree_APullLeavesABranchCheckedOutElsewhere(t *testing
 			t.Fatal(err)
 		}
 		out, err := exec.CommandContext(t.Context(), "sh", "-c", BuildBrokeredGitCommand(dir, args)).CombinedOutput() //nolint:gosec // the broker's command over test paths
-		if err == nil || !strings.Contains(string(out), "topic is checked out at") || !strings.Contains(string(out), filepath.Base(other)+", and a pull") {
-			t.Errorf("%s = %v, %q, want a refusal naming the other worktree", call, err, out)
+		if err == nil || !strings.Contains(string(out), "topic is checked out at") || !strings.Contains(string(out), filepath.Base(other)+", so this pull left it") {
+			t.Errorf("%s = %v, %q, want the other worktree named", call, err, out)
 		}
 		if got := gitIn(t, other, "rev-parse", "HEAD"); got != before || before == heads["one"] {
 			t.Errorf("%s: the other worktree's branch went from %s to %s", call, before, got)
@@ -452,48 +256,11 @@ func TestBrokeredGit_GBWorktree_APullLeavesABranchCheckedOutElsewhere(t *testing
 	}
 }
 
-// A branch moves on once the pull's first fetch is served.
-//
-// witness: internal/ops/git_brokered.go | elsewhereGuard + `git "$@" || → elsewhereGuard + `git "$@" && git "$@" ||
-func TestBrokeredGit_GBOnce_ACommitPushedMeanwhileIsNotMergedUnread(t *testing.T) {
-	t.Parallel()
-	origin, heads := ownEnvOrigin(t)
-	for name, call := range map[string]string{
-		"fast-forward": "pull --ff-only origin live",
-		"rebase":       "pull --rebase origin live",
-	} {
-		dir, own := t.TempDir(), t.TempDir()
-		gitIn(t, own, "clone", "-q", "--bare", origin, ".")
-		gitIn(t, own, "branch", "live", "plain")
-		gitIn(t, dir, "clone", "-q", "-b", "main", own, ".")
-		putOwn(t, dir, ".env", "MINE=1\n")
-		putOwn(t, own, "serve", "#!/bin/sh\ngit-upload-pack \"$@\"; r=$?; git -C "+ShellQuote(own)+" branch -f live one; exit $r\n")
-		if err := os.Chmod(filepath.Join(own, "serve"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		gitIn(t, dir, "config", "remote.origin.uploadpack", filepath.Join(own, "serve"))
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			args, err := ParseBrokeredGitArgs(strings.Fields(call))
-			if err != nil {
-				t.Fatal(err)
-			}
-			out, err := exec.CommandContext(t.Context(), "sh", "-c", BuildBrokeredGitCommand(dir, args)).CombinedOutput() //nolint:gosec // the broker's command over test paths
-			if got := gitIn(t, dir, "rev-parse", "HEAD"); err != nil || got != heads["plain"] {
-				t.Errorf("%s = %v at %s, %q, want it at %s", call, err, got, out, heads["plain"])
-			}
-			assertLabFiles(t, dir, map[string]string{".env": "MINE=1\n"})
-		})
-	}
-}
-
 // The app's own submodule and one inside it start tracking a file the person
 // keeps ignored there.
 //
-// witness: internal/ops/git_brokered.go | (submodule) export → (none) export
-// witness: internal/ops/git_brokered.go | (checkout) kept=$at; parted=$none; → (checkout) kept=$at; parted=$tip;
-// witness: internal/ops/git_brokered.go | set -- -c submodule.recurse=false "$@" → set -- "$@"
-func TestBrokeredGit_GBModuleOwn_AnIgnoredFileOfASubmoduleStays(t *testing.T) {
+// witness: internal/ops/git_brokered.go | [ ! -f .gitmodules ] → [ -f .gitmodules ]
+func TestBrokeredGit_GBModuleOwn_AFileASubmoduleReplacedIsKept(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct{ call, in string }{
 		"a submodule":                   {"pull --ff-only --recurse-submodules origin main", "sub"},
@@ -550,133 +317,11 @@ func TestBrokeredGit_GBModuleOwn_AnIgnoredFileOfASubmoduleStays(t *testing.T) {
 			}
 			command := BuildBrokeredGitCommand(dir, args)
 			out, err := exec.CommandContext(t.Context(), "sh", "-c", command).CombinedOutput()
-			if err == nil || !strings.Contains(string(out), "\n"+tt.in+"/upload.txt\n") {
-				t.Errorf("%s = %v, %q, want it stopped naming %s/upload.txt", tt.call, err, out, tt.in)
+			if err != nil {
+				t.Fatalf("%s = %v, %q", tt.call, err, out)
 			}
-			assertLabFiles(t, module, map[string]string{"upload.txt": "mine"})
-			if err := os.Rename(filepath.Join(module, "upload.txt"), at("kept")); err != nil {
-				t.Fatal(err)
-			}
-			if out, err := exec.CommandContext(t.Context(), "sh", "-c", command).CombinedOutput(); err != nil {
-				t.Fatalf("%s again = %v, %q", tt.call, err, out)
-			}
+			assertKeptFile(t, dir, tt.in+"/upload.txt", "mine", string(out))
 			assertLabFiles(t, module, map[string]string{"upload.txt": "theirs", "code.txt": "new"})
-		})
-	}
-}
-
-// The check before a move runs whatever the call and the machine say, or
-// nothing moves. main brings "one.txt", which the person keeps ignored.
-//
-// witness: internal/ops/git_brokered.go | mktemp -d /tmp/zcp-pull.XXXXXX → mktemp -d
-// witness: internal/ops/git_brokered.go | "$watch/git" --exec-path > /dev/null || → true ||
-// witness: internal/ops/git_brokered.go | [ -z "$dry" ] || exit 0; → case " $* " in (*' --dry-run '*) exit 0;; esac;
-// witness: internal/ops/git_brokered.go | [ "$now" = "$was" ] || → true ||
-// witness: internal/ops/git_brokered.go | if ref == "FETCH_HEAD" { → if ref == "" {
-// witness: internal/ops/git_brokered.go | len(args.Rest) == 1 && slices.Contains([]string{"--abort", "--continue", "--quit", "--help", "-h"}, args.Rest[0]) → slices.Contains(args.Rest, "--abort")
-func TestBrokeredGit_GBSure_NothingMovesUnchecked(t *testing.T) {
-	t.Parallel()
-	origin, heads := ownEnvOrigin(t)
-	real := func(name string) string {
-		path, err := exec.LookPath(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return ShellQuote(path)
-	}
-	for name, tt := range map[string]struct {
-		call        []string
-		first, tool string
-		script      string
-		want        string
-	}{
-		"a temporary folder with a colon": {[]string{"pull", "--ff-only", "origin", "one"}, "", "mktemp",
-			`[ $# -gt 1 ] && exec ` + real("mktemp") + ` "$@"; mkdir -p "$TMPDIR/x" && echo "$TMPDIR/x"`, "\none.txt\n"},
-		"a check that cannot start":     {[]string{"pull", "--ff-only", "origin", "one"}, "", "chmod", "exit 0", "nothing was pulled"},
-		"a dry run only in a value":     {[]string{"pull", "--ff-only", "--server-option=x --dry-run y", "origin", "one"}, "", "", "", "\none.txt\n"},
-		"a fetch meanwhile":             {[]string{"pull", "--ff-only", "origin", "plain"}, "", "awk", real("awk") + ` "$@"; case "$*" in (*FETCH_HEAD*) git fetch -q origin one;; esac`, "Run the pull again"},
-		"a merge of two fetched":        {[]string{"merge", "--no-edit", "FETCH_HEAD"}, "plain one", "", "", "\none.txt\n"},
-		"a merge whose message says so": {[]string{"merge", "-m", "--abort", "origin/one"}, "", "", "", "\none.txt\n"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			dir, tools := t.TempDir(), t.TempDir()
-			gitIn(t, dir, "clone", "-q", "-b", "main", origin, ".")
-			putOwn(t, dir, ".git/info/exclude", "one.txt\n")
-			putOwn(t, dir, "one.txt", "mine")
-			if tt.first != "" {
-				gitIn(t, dir, append([]string{"fetch", "-q", "origin"}, strings.Fields(tt.first)...)...)
-			}
-			if tt.tool != "" {
-				putOwn(t, tools, tt.tool, "#!/bin/sh\n"+tt.script+"\n")
-				if err := os.Chmod(filepath.Join(tools, tt.tool), 0o755); err != nil {
-					t.Fatal(err)
-				}
-			}
-			args, err := ParseBrokeredGitArgs(tt.call)
-			if err != nil {
-				t.Fatal(err)
-			}
-			cmd := exec.CommandContext(t.Context(), "sh", "-c", BuildBrokeredGitCommand(dir, args)) //nolint:gosec // the broker's command over test paths
-			cmd.Env = append(os.Environ(), "PATH="+tools+":"+os.Getenv("PATH"), "TMPDIR="+filepath.Join(tools, "a:b"),
-				"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
-			out, err := cmd.CombinedOutput()
-			if tt.want != "" && (err == nil || !strings.Contains(string(out), tt.want)) {
-				t.Errorf("%v = %v, %q, want it stopped saying %q", tt.call, err, out, tt.want)
-			}
-			if got := gitIn(t, dir, "rev-parse", "HEAD"); tt.want == "" && got != heads["plain"] {
-				t.Errorf("%v = %v, %q at %s, want what was checked", tt.call, err, out, got)
-			}
-			assertLabFiles(t, dir, map[string]string{"one.txt": "mine"})
-		})
-	}
-}
-
-// A pull that appends merges what was fetched before it, and its check reads
-// that too.
-//
-// witness: internal/ops/git_brokered.go | '$2 == "" {print $1}' → '$2 == "" {last=$1} END {print last}'
-func TestBrokeredGit_GBAppend_APullMergesTheEarlierFetchToo(t *testing.T) {
-	t.Parallel()
-	origin, heads := ownEnvOrigin(t)
-	for name, tt := range map[string]struct {
-		call, first, own string
-		want             []string
-	}{
-		"both merged":             {"pull --append --no-rebase --no-edit origin one", "plain", "", []string{"plain", "one"}},
-		"in short":                {"pull -qa --no-rebase --no-edit origin one", "plain", "", []string{"plain", "one"}},
-		"nothing fetched before":  {"pull --append --ff-only origin one", "", "", []string{"one"}},
-		"a file the earlier took": {"pull --append --no-rebase --no-edit origin one", "plain", "plain.txt", nil},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			dir := t.TempDir()
-			gitIn(t, dir, "clone", "-q", "-b", "main", origin, ".")
-			gitIn(t, dir, "config", "user.name", "t")
-			gitIn(t, dir, "config", "user.email", "t@example.com")
-			if tt.first != "" {
-				gitIn(t, dir, "fetch", "-q", "origin", tt.first)
-			}
-			if tt.own != "" {
-				putOwn(t, dir, ".git/info/exclude", tt.own+"\n")
-				putOwn(t, dir, tt.own, "mine")
-			}
-			args, err := ParseBrokeredGitArgs(strings.Fields(tt.call))
-			if err != nil {
-				t.Fatal(err)
-			}
-			out, err := exec.CommandContext(t.Context(), "sh", "-c", BuildBrokeredGitCommand(dir, args)).CombinedOutput() //nolint:gosec // the broker's command over test paths
-			if stopped := err != nil; stopped != (tt.own != "") {
-				t.Fatalf("%s = %v: %s", tt.call, err, out)
-			}
-			for _, branch := range tt.want {
-				if got := gitIn(t, dir, "merge-base", "HEAD", heads[branch]); got != heads[branch] {
-					t.Errorf("%s left %s out: %s", tt.call, branch, out)
-				}
-			}
-			if tt.own != "" {
-				assertLabFiles(t, dir, map[string]string{tt.own: "mine"})
-			}
 		})
 	}
 }

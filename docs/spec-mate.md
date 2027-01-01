@@ -5478,17 +5478,20 @@ outside a container to any host but `.`, a stage (naming its dev), a pool-keyed 
 alias the lease check refuses (below), and any leading option but `-c` and one `-C`. Exit 1 is a
 record zcp could not read.
 
-**A merge or pull keeps the person's files.** Before git's own `merge` or `pull` runs, its arguments as
-given, a check reads what the other side tracks and stops, naming the files, when git would write
-over an untracked secret or an ignored file without a word. A merge leaves a file the other side did
-not change since the two parted; a rebase, asked by the call or by `pull.rebase`, first writes them
-all, then what each of this side's commits changed (GB-IGNORED, GB-DIVERGED). A pull fetches once, with its
-own options (GB-FETCH), and the check reads what that fetch brought before the pull does (GB-ONCE): git
-starts the parts of a pull by name from its exec path, which for this one call is a temporary folder
-holding zcp's check. Where the check cannot start, or another fetch ran there meanwhile, nothing moves
-(GB-SURE). That fetch writes and prunes no branch checked out in another worktree (GB-WORKTREE). The same check stands before each submodule the pull moves (GB-MODULEOWN); there
-the app itself has already moved, and the same pull finishes once the file is out of the way. One with
-`--append` merges what was fetched before it too (GB-APPEND). `rebase`, `checkout` and `switch` are git's own. Outside a container `zcp git . <args>` runs
+**A merge, pull or rebase keeps the person's files.** git runs as its own, its arguments as given; no
+call is refused for what it might write over. Before it, each file git does not track gets a second
+name, a hard link in the repository's own folder; after it each is compared with its place. One git
+replaced stays in `.git/zcp-kept/<id>/` with its rights, and the call names it, says that what stands
+there now is the repository's and gives the command that puts it back (GB-KEPT). It stays until
+somebody takes it, and no push carries it. One whose place is empty is put back, unless git stopped in
+the middle. This holds for a file git replaces: a program that writes into a file, like a hook or a
+running app, writes into both names. A call that was cut is finished by the next one (GB-CUT). Loose
+files are always kept; a folder git tracks nothing in, like node_modules, only when a commit between
+the tips names a path in it, at it or above it, since linking 60,000 files costs seconds (GB-FEW).
+Submodules are kept whole, at any depth (GB-MODULEOWN). git starts the parts of a pull by name from
+its exec path, which for this one call is a temporary folder that runs the ones moving the checkout
+so; where it cannot run, the whole pull runs so. A branch checked out in another worktree that the
+pull's fetch wrote or pruned is put back (GB-WORKTREE). `checkout` and `switch` are git's own. Outside a container `zcp git . <args>` runs
 the same in the current folder of a person's own machine (GL-OWNMACHINE).
 
 **Leases.** A lease alias `<pool>-<n>` is asked about before any ssh call (docs/spec-workflows.md
