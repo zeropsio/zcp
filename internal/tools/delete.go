@@ -31,6 +31,9 @@ type deleteResponse struct {
 	// Production is what production runs of the part a deleted dev copy
 	// belonged to, once main took that part out of the app (TakenOutPart).
 	Production string `json:"production,omitempty"`
+	// Setup says that the app's setup keeps the service, with the call that
+	// takes it out of there (setupKeepsLine).
+	Setup string `json:"setup,omitempty"`
 }
 
 // RegisterDelete registers the zerops_delete tool.
@@ -130,6 +133,10 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 		if takenOut != nil {
 			production = takenOut(ctx, input.ServiceHostname)
 		}
+		var setup string
+		if rtInfo.MateEnabled && production == "" {
+			setup = setupKeepsLine(stateDir, input.ServiceHostname)
+		}
 
 		// A person's close the record does not hold yet is read while the
 		// service that shows it still stands (docs/spec-workflows.md §8 O3).
@@ -163,7 +170,7 @@ func RegisterDelete(srv *mcp.Server, client platform.Client, projectID string, s
 			return convertError(err, WithRecoveryStatus()), nil, nil
 		}
 		var call *keptCall
-		steps := deleteSteps{ServiceID: serviceID, Hostname: input.ServiceHostname, Process: proc, UnmountWarning: joinSentences(unmountWarning, kept), Production: production}
+		steps := deleteSteps{ServiceID: serviceID, Hostname: input.ServiceHostname, Process: proc, UnmountWarning: joinSentences(unmountWarning, kept), Production: production, Setup: setup}
 		if stateDir != "" {
 			ctx = context.WithoutCancel(ctx) // a caller gone leaves no step undone
 			call = keepCall(ctx, keptDelete, steps, proc.ID)
@@ -184,6 +191,8 @@ type deleteSteps struct {
 	Process        *platform.Process `json:"process"`
 	UnmountWarning string            `json:"unmountWarning,omitempty"`
 	Production     string            `json:"production,omitempty"`
+	// Setup says that the app's setup keeps the service (setupKeepsLine).
+	Setup string `json:"setup,omitempty"`
 }
 
 func finishDelete(ctx context.Context, client platform.Client, projectID, stateDir string, steps deleteSteps, kept *keptCall, onProgress ops.ProgressCallback) *mcp.CallToolResult {
@@ -207,11 +216,9 @@ func finishDelete(ctx context.Context, client platform.Client, projectID, stateD
 			if delErr := forgetHQPairState(stateDir, steps.Hostname); delErr != nil {
 				fmt.Fprintf(os.Stderr, "zcp: %v\n", delErr)
 			}
-			if markErr := markRecipeDeleted(stateDir, steps.Hostname); markErr != nil {
-				fmt.Fprintf(os.Stderr, "zcp: %v\n", markErr)
-			}
 		}
 		resp.Production = steps.Production
+		resp.Setup = steps.Setup
 	}
 	if cut.TimedOut {
 		resp.Warning = joinSentences("delete did not confirm within the poll window — verify with zerops_discover; the service may still be deleting.", steps.UnmountWarning)
@@ -268,9 +275,9 @@ func deleteCheck(ctx context.Context, client platform.Client, projectID string, 
 // forgetStage takes from the pair's record what was true of the deleted stage's
 // service alone: the verified build integration and whether it answers HTTP. A
 // stage of several leaves the pair too (spec-mate §2.8a.4), and a pair's only
-// stage stays in it. The delete means the app lets
-// the part go (markRecipeDeleted): status names the call that takes it out of
-// the group recipe's tiers while they carry it (recipePartSteer).
+// stage stays in it. The group recipe's
+// tiers keep the part: the answer names the call that takes it out of them
+// (setupKeepsLine).
 func forgetStage(stateDir, hostname string) {
 	meta, err := workflow.FindServiceMeta(stateDir, hostname)
 	if err != nil || meta == nil || !slices.Contains(meta.StageHostnames(), hostname) {

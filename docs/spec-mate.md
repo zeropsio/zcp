@@ -2585,16 +2585,21 @@ How zcp does it:
   app's environments` otherwise, and it keeps that title while it is open, whatever it later
   proposes; the Mate keeps one recipe proposal open at a time —
   its one change there opened naming no branch, zcp's choice, since proposals touch the same tier
-  files — as for scaling. A service leaves the tiers only by this call. What a Mate's project does not run says what it has,
+  files — as for scaling. A service leaves the tiers only by this call, or with a Draft that takes it out. What a Mate's project does not run says what it has,
   never that the app gave it up, so nothing else drops it: a tier proposed anew keeps it, with the
-  values other services read it by, and the call to remove it is named only for a service
-  `zerops_delete` deleted here, or one the person said serves only this Mate, and never again once
-  the person closed it. With a service that serves only this Mate go the volumes only it uses; an open removal of
-  a service the project runs again is brought to `main`'s tree, and closes. The answer says that the service goes;
-  HQ lands no such change of a tier the environments are made from by itself, and status names the person it waits for
+  values other services read it by, and no pass asks to take it out. The answer of `zerops_delete`
+  says that the service stays there and names the call, as does the answer to what serves only this
+  Mate; zcp keeps nothing of what was deleted. A pair's only stage stays the app's part while its dev
+  service stands, so there the call is for after both are gone; a dev service alone goes without its
+  stage's part. What the project runs is never taken out. With a service that serves only this Mate go the volumes only it uses; an open removal of
+  a service whose name runs in the project again, whatever its type, is brought to `main`'s tree before
+  the pass proposes anything else, and closes. The answer says that the service goes;
+  HQ lands no change that takes a service out of any tier by itself, save a dev service alone out of the
+  AI Agent tier, and status names the person it waits for
   (`TestGroupRecipe_KSStays_AServiceThisProjectDoesNotRunStaysInEveryTier`,
-  `TestGroupRecipe_KSMeant_AServiceDeletedThroughZcpLeavesByItsOwnChange`,
-  `TestGroupRecipe_KSBack_ARemovalEndsWhenTheServiceRunsAgain`). A required step names the call for each part of a carried repository
+  `TestGroupRecipe_KSMeant_AServiceLeavesOnlyByTheCallThatNamesIt`,
+  `TestGroupRecipe_KSBack_ARemovalEndsWhenTheServiceRunsAgain`,
+  `TestDeleteTool_KSAnswer_SaysTheSetupKeepsTheServiceAndNamesTheCall`). A required step names the call for each part of a carried repository
   one tier on `main` holds and another lacks, and none while another of the Mate's
   recipe proposals is open. New parts are the
   pass's own: every recipe pass — each zcp start, service change, bootstrap close, adopt, develop
@@ -2653,9 +2658,9 @@ How zcp does it:
   so the agent asks first. With it, a stage of a pair with several leaves `Stages[]`; a pair's
   only stage stays in it. Whether a person closed its address is read before the delete, and without
   that read nothing is deleted (docs/spec-workflows.md §8 O3). The record keeps neither the deleted stage's HTTP answer nor the pair's
-  verified build integration, which were true of that service alone. The answer names no recipe call. The delete is kept as
-  meaning that the app lets the service go: status names the call that takes it out while the tiers
-  still carry it, and nothing once a merged change took it out or the project runs it again.
+  verified build integration, which were true of that service alone. In a Mate
+  the answer says that the app's setup keeps the service and names the call that takes it out
+  (Proposal); nothing of the delete is kept.
 - Managed service. One a Draft's code reads travels with that Draft (§2.8b B-11) and is no change of
   its own: the pass is silent about it, and the call below for it is refused naming the Draft
   (`TestGroupRecipeService_DVOneWay_AServiceADraftReadsIsNoChangeOfItsOwn`). One no code reads yet
@@ -2668,7 +2673,7 @@ How zcp does it:
   `main` lacking it, among the services of its priority ahead of every runtime, every other line as
   `main` has it. Whether a tier lists the service is what the tier reads as YAML, and an edit that
   would read back as anything but `main` plus that service is refused. A managed
-  service a tier carries and the project does not stays, unless a removal was meant (Proposal). The reconcile's line names the call for
+  service a tier carries and the project does not stays, until the call takes it out (Proposal). The reconcile's line names the call for
   each one, names a tier no edit can take as one to add the service to by hand, and says, as the
   proposal's answer does, that merging the change imports the service into every stage or
   production environment made from those tiers, which is why it waits for a person to merge it
@@ -6338,7 +6343,7 @@ container.
   the Mate's recipe change, the same title, only that tier's `import.yaml`, marked. Core lands it by
   itself unless its merge would import, stop or start a service in a stage or production environment
   made from a tier, or take a service out of any tier, which waits for a person with production rights to accept it on the project's
-  page, whose card lists it as a change row worded "Changes how … is built" or "Changes the project's setup". Core judges a
+  page, whose card lists it as a change row under its title. Core judges a
   change only after its push, so the answer of the call that proposed it names no outcome:
   `zerops_workflow action="status"` names the one Core gave — still judged, waiting for a person,
   waiting for a setup — and says once that a change zcp pushed landed on main by itself; the agent

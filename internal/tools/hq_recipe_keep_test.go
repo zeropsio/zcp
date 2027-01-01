@@ -3,16 +3,20 @@
 package tools
 
 import (
-	"os"
-	"path/filepath"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/ops/bundle"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/recipe"
+	"github.com/zeropsio/zcp/internal/runtime"
+	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 var everyTier = []string{recipeAgentTier, recipeStageTier, recipeProdTier}
@@ -133,29 +137,26 @@ func TestGroupRecipe_KSValue_AKeptServicesValueStaysWithIt(t *testing.T) {
 	}
 }
 
-// KS-MEANT: a service zerops_delete deleted here leaves the setup files by
-// its own change, which says that it goes: the pass keeps it and names the
-// call, the call takes out that service alone, and calling again leaves the
-// change as it is.
+// KS-MEANT: a service leaves the setup files only by the call that names it,
+// as its own change, which says that it goes: the pass keeps it and asks
+// nothing, the call takes out that service alone, and calling again leaves
+// the change as it is.
 // Breaks: the app keeps a database everybody gave up, or loses one with no
 // word of it.
 //
 // witness: internal/tools/hq_recipe_keep.go | tier.removed = edited, []string{host} → tier.removed = edited, []string(nil)
-func TestGroupRecipe_KSMeant_AServiceDeletedThroughZcpLeavesByItsOwnChange(t *testing.T) {
+func TestGroupRecipe_KSMeant_AServiceLeavesOnlyByTheCallThatNamesIt(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ host, stage string }{{"orders", "orders"}, {"mailerstage", "mailer"}} {
 		t.Run(tc.host, func(t *testing.T) {
 			t.Parallel()
 			lab := newRecipeLab(t)
 			main := landFullerRecipe(t, lab)
-			if err := markRecipeDeleted(lab.stateDir, tc.host); err != nil {
-				t.Fatal(err)
-			}
 			client := recipeReconcileClient()
 
 			outcome := lab.proposeRecipe(client)
-			if outcome.Change != 0 || !strings.Contains(strings.Join(outcome.Required, "\n"), `action="group-recipe" service="`+tc.host+`"`) {
-				t.Fatalf("after the delete = %+v, want the step that names the call and no change", outcome)
+			if outcome.Change != 0 || len(outcome.Required) > 0 {
+				t.Fatalf("after the delete = %+v, want nothing proposed or asked", outcome)
 			}
 			answer, text := lab.proposeService(client, tc.host)
 			if answer == nil || answer.Change == 0 || !strings.Contains(answer.Message, "goes from the app's setup") {
@@ -186,73 +187,140 @@ func TestGroupRecipe_KSMeant_AServiceDeletedThroughZcpLeavesByItsOwnChange(t *te
 			if after := lab.proposeRecipe(client); after.Change != 0 || len(after.Required) > 0 {
 				t.Errorf("after it landed = %+v, want nothing", after)
 			}
-			if marks, err := readRecipeDeleted(lab.stateDir); err != nil || len(marks) != 0 {
-				t.Errorf("the mark stays: %v %v", marks, err)
+		})
+	}
+}
+
+// KS-CLOSEDADD: a person who closed the change that added a service can still
+// have it taken out once it is there, and a removal they closed is not asked
+// for again.
+// Breaks: the delete's answer names a call that does nothing, or a person who
+// said the service stays is asked at every pass.
+//
+// witness: internal/tools/delete.go | resp.Setup = steps.Setup → _ = steps.Setup
+func TestGroupRecipe_KSClosedAdd_ADeletedServiceStillLeavesByTheCall(t *testing.T) {
+	t.Parallel()
+	lab := newRecipeLab(t)
+	main := landFullerRecipe(t, lab)
+	lab.landReading("cache")
+	withCache := recipeReconcileClient(cacheService)
+	added := lab.proposeRecipe(withCache)
+	if added.Change == 0 {
+		t.Fatalf("the cache was not proposed: %+v", added)
+	}
+	proposed := lab.hq.recipeFiles(recipeBranch(added.Change))
+	lab.hq.closeChange(hq.RecipeRepo, added.Change)
+	landed := map[string]string{}
+	for path := range main {
+		landed[path] = proposed[path]
+	}
+	lab.hq.landRecipeAsSquash("another-mate", "Add cache to the app's environments", 90, landed)
+	process := &platform.Process{ID: "p1", Status: "FINISHED", ServiceStacks: []platform.ServiceStackRef{{ID: "svc-cache", Name: "cache"}}}
+	client := recipeReconcileClient().WithProcess(process)
+
+	said := getTextContent(t, finishDelete(t.Context(), client, labMate, lab.stateDir,
+		deleteSteps{ServiceID: "svc-cache", Hostname: "cache", Process: process, Setup: setupKeepsLine(lab.stateDir, "cache")}, nil, nil))
+	if !strings.Contains(strings.ReplaceAll(said, `\"`, `"`), `service="cache"`) {
+		t.Errorf("the delete's answer names no call: %s", said)
+	}
+	lab.landReading()
+	if outcome := lab.proposeRecipe(client); outcome.Change != 0 || len(outcome.Required) > 0 {
+		t.Errorf("after the delete = %+v, want nothing proposed or asked", outcome)
+	}
+	answer, text := lab.proposeService(client, "cache")
+	if answer == nil || answer.Change == 0 || lab.hq.changeIn(hq.RecipeRepo, answer.Change).Title != "Remove cache from the app's environments" {
+		t.Fatalf("service=cache = %s", text)
+	}
+	lab.hq.closeChange(hq.RecipeRepo, answer.Change)
+	if outcome := lab.proposeRecipe(client); outcome.Change != 0 || len(outcome.Required) > 0 {
+		t.Errorf("after the person closed the removal = %+v", outcome)
+	}
+}
+
+// KS-BACK: a removal still open when the project runs a service of that name
+// again takes nothing out, and closes by itself, whatever the new one's type.
+// Breaks: a person who had the database made again accepts the old change and
+// the environments lose it.
+//
+// witness: internal/tools/hq_recipe_waiting.go | if recipeRemoves(open) { → if recipeRemoves(open) && false {
+// witness: internal/tools/hq_recipe.go | line != "" || err != nil { → err != nil {
+func TestGroupRecipe_KSBack_ARemovalEndsWhenTheServiceRunsAgain(t *testing.T) {
+	t.Parallel()
+	for name, kind := range map[string]string{"as it was": "postgresql:single@18", "another type": "postgresql:single@17"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			lab := newRecipeLab(t)
+			landFullerRecipe(t, lab)
+			lab.landReading("orders")
+			answer, text := lab.proposeService(recipeReconcileClient(), "orders")
+			if answer == nil || answer.Change == 0 {
+				t.Fatal(text)
+			}
+			if outcome := lab.proposeRecipe(recipeReconcileClient()); equalFiles(lab.hq.recipeFiles(recipeBranch(answer.Change)), lab.hq.recipeFiles("main")) {
+				t.Fatalf("a removal still meant was withdrawn: %+v", outcome)
+			}
+			orders := platform.ServiceStack{ID: "svc-orders", Name: "orders", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: kind, ServiceStackTypeCategoryName: "USER"}}
+
+			outcome := lab.proposeRecipe(recipeReconcileClient(orders))
+
+			if !equalFiles(lab.hq.recipeFiles(recipeBranch(answer.Change)), lab.hq.recipeFiles("main")) || !strings.Contains(outcome.Line, "stays in the app's setup") {
+				t.Errorf("change #%d still takes orders out: %+v", answer.Change, outcome)
 			}
 		})
 	}
 }
 
-// KS-DECLINED: a removal the person closed is not asked for again.
-// Breaks: a person who said the database stays is asked at every pass.
+// KS-DEVONLY: the call for a deleted dev service takes out that one alone: its
+// stage's part stays in Stage and Production, also where both build one setup.
+// Breaks: a person who deletes a dev service loses the running part from every
+// new environment.
 //
-// witness: internal/tools/hq_recipe_parts.go | meant = slices.DeleteFunc( → _ = slices.DeleteFunc(
-func TestGroupRecipe_KSDeclined_ARemovalAPersonClosedIsNotAskedAgain(t *testing.T) {
+// witness: internal/tools/hq_recipe_keep.go | found && !t.devOnly(host) → found
+func TestRecipeRemoval_KSDevOnly_ItsStagesPartStays(t *testing.T) {
 	t.Parallel()
-	lab := newRecipeLab(t)
-	landFullerRecipe(t, lab)
-	lab.landReading("cache")
-	if err := markRecipeDeleted(lab.stateDir, "orders"); err != nil {
-		t.Fatal(err)
+	entry := func(host, setup string) string {
+		return "  - hostname: " + host + "\n    type: nodejs@22\n    buildFromGit: https://hq.example.com/git/o/a/mailer\n    zeropsSetup: " + setup + "\n"
 	}
-	client := recipeReconcileClient()
-	answer, text := lab.proposeService(client, "orders")
-	if answer == nil || answer.Change == 0 {
-		t.Fatal(text)
-	}
-	lab.hq.closeChange(hq.RecipeRepo, answer.Change)
-
-	if outcome := lab.proposeRecipe(client); outcome.Change != 0 || len(outcome.Required) > 0 {
-		t.Errorf("after the person closed it = %+v", outcome)
-	}
-	withCache := recipeReconcileClient(cacheService)
-	other := lab.proposeRecipe(withCache)
-	if other.Change == 0 {
-		t.Fatalf("the cache was not proposed: %+v", other)
-	}
-	lab.hq.mergeChange(hq.RecipeRepo, other.Change)
-	if outcome := lab.proposeRecipe(withCache); outcome.Change != 0 || len(outcome.Required) > 0 {
-		t.Errorf("once another recipe change merged = %+v", outcome)
+	for _, setup := range []string{"api", "prod"} {
+		tiers := recipeTiers{
+			place:    func(url string) string { return url },
+			composed: []recipe.File{{Path: recipeAgentTier, Body: "services: []\n"}, {Path: recipeStageTier, Body: "services: []\n"}},
+			main: map[string]string{
+				recipeAgentTier: "services:\n" + entry("mailerdev", setup) + entry("mailerstage", "prod"),
+				recipeStageTier: "services:\n" + entry("mailer", "prod"),
+			},
+		}
+		var gone []string
+		for _, tier := range tiers.removal(groupRecipeComposition{}, "mailerdev") {
+			gone = append(gone, tier.removed...)
+		}
+		if !slices.Equal(gone, []string{"mailerdev"}) {
+			t.Errorf("a dev service of setup %s: %v gone, want mailerdev alone", setup, gone)
+		}
 	}
 }
 
-// KS-BACK: a removal still open when the project runs the service again takes
-// nothing out, and closes by itself.
-// Breaks: a person who had the database made again accepts the old change and
-// the environments lose it.
+// KS-RUNS: the call takes out no service the project runs, by its own name or
+// by the one Stage and Production give it.
+// Breaks: the call opens a change that the next pass closes, or a person
+// accepts it and the environments lose what the Mate runs.
 //
-// witness: internal/tools/hq_recipe_waiting.go | if recipeRemoves(open) { → if recipeRemoves(open) && false {
-func TestGroupRecipe_KSBack_ARemovalEndsWhenTheServiceRunsAgain(t *testing.T) {
+// witness: internal/tools/hq_recipe_keep.go | if recipeHostRuns(comp.inputs, host) { → if false {
+func TestRecipeRemoval_KSRuns_WhatTheProjectRunsStays(t *testing.T) {
 	t.Parallel()
-	lab := newRecipeLab(t)
-	landFullerRecipe(t, lab)
-	lab.landReading("orders")
-	if err := markRecipeDeleted(lab.stateDir, "orders"); err != nil {
-		t.Fatal(err)
+	entry := "services:\n  - hostname: %s\n    type: nodejs@22\n    buildFromGit: https://hq.example.com/git/o/a/mailer\n    zeropsSetup: prod\n"
+	tiers := recipeTiers{
+		place:    func(url string) string { return url },
+		composed: []recipe.File{{Path: recipeAgentTier, Body: "services: []\n"}, {Path: recipeStageTier, Body: "services: []\n"}},
+		main:     map[string]string{recipeAgentTier: fmt.Sprintf(entry, "mailerstage"), recipeStageTier: fmt.Sprintf(entry, "mailer")},
 	}
-	answer, text := lab.proposeService(recipeReconcileClient(), "orders")
-	if answer == nil || answer.Change == 0 {
-		t.Fatal(text)
-	}
-	if outcome := lab.proposeRecipe(recipeReconcileClient()); equalFiles(lab.hq.recipeFiles(recipeBranch(answer.Change)), lab.hq.recipeFiles("main")) {
-		t.Fatalf("a removal still meant was withdrawn: %+v", outcome)
-	}
-	orders := platform.ServiceStack{ID: "svc-orders", Name: "orders", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "postgresql:single@18", ServiceStackTypeCategoryName: "USER"}}
-
-	outcome := lab.proposeRecipe(recipeReconcileClient(orders))
-
-	if !equalFiles(lab.hq.recipeFiles(recipeBranch(answer.Change)), lab.hq.recipeFiles("main")) || !strings.Contains(outcome.Line, "stays in the app's setup") {
-		t.Errorf("change #%d still takes orders out: %+v", answer.Change, outcome)
+	for _, host := range []string{"mailerstage", "mailer"} {
+		if got := tiers.removal(groupRecipeComposition{inputs: bundle.GroupRecipeInputs{ProjectHostnames: []string{"mailerstage"}}}, host); len(got) > 0 {
+			t.Errorf("service=%s while mailerstage runs = %+v, want nothing taken out", host, got)
+		}
+		if got := tiers.removal(groupRecipeComposition{}, host); len(got) == 0 {
+			t.Errorf("service=%s once it is gone = nothing", host)
+		}
 	}
 }
 
@@ -329,23 +397,55 @@ func TestRecipeRemoval_KSPreview_ADeletedPartLeavesEveryTier(t *testing.T) {
 	}
 }
 
-// KS-MARK: a finished zerops_delete is kept as meaning the app lets the
-// service go.
-// Breaks: a deleted database stays in the setup files and no step says so.
+// KS-ANSWER: a delete in a Mate says that the app's setup keeps the service
+// and names the call that takes it out of there: for a pair's only stage,
+// which stays the app's part while its dev service does, after that one is
+// deleted too; outside a Mate, and while the service still stands, nothing.
+// Breaks: a person who deleted a database finds it in every new environment,
+// and nobody said so.
 //
-// witness: internal/tools/delete.go | markRecipeDeleted(stateDir, steps.Hostname) → error(nil)
-func TestFinishDelete_KSMark_KeepsThatTheServiceWasMeantToGo(t *testing.T) {
+// witness: internal/tools/delete.go | if rtInfo.MateEnabled && production == "" { → if false {
+func TestDeleteTool_KSAnswer_SaysTheSetupKeepsTheServiceAndNamesTheCall(t *testing.T) {
 	t.Parallel()
-	stateDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(stateDir, hqStateDir), 0o700); err != nil {
-		t.Fatal(err)
+	pair := &workflow.ServiceMeta{
+		Hostname: "mailerdev", Mode: topology.PlanModeStandard, BootstrapSession: "s1", BootstrappedAt: "2026-10-14T12:00:00Z",
+		Stages: []topology.StageRef{{Hostname: "mailerstage", SetupName: "prod"}},
 	}
-	process := &platform.Process{ID: "p1", Status: "FINISHED", ServiceStacks: []platform.ServiceStackRef{{ID: "svc-orders", Name: "orders"}}}
-	client := recipeReconcileClient().WithProcess(process)
+	for _, tc := range []struct {
+		name, host, process string
+		mate                bool
+		want, not           []string
+	}{
+		{name: "a database", host: "orders", process: "FINISHED", mate: true, want: []string{"orders", "stays there", `service="orders"`}},
+		{name: "a pair's only stage", host: "mailerstage", process: "FINISHED", mate: true, want: []string{"delete mailerdev too", `service="mailerstage"`}},
+		{name: "a pair's dev service", host: "mailerdev", process: "FINISHED", mate: true, want: []string{`service="mailerdev"`, `service="mailerstage"`}},
+		{name: "outside a Mate", host: "orders", process: "FINISHED", not: []string{"group-recipe"}},
+		{name: "a delete that failed", host: "orders", process: "FAILED", mate: true, not: []string{"group-recipe"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			stateDir := t.TempDir()
+			if err := workflow.WriteServiceMeta(stateDir, pair); err != nil {
+				t.Fatal(err)
+			}
+			service := platform.ServiceStack{ID: "svc-1", Name: tc.host}
+			mock := platform.NewMock().WithDeleteRemovesService(true).WithServices([]platform.ServiceStack{service}).WithService(&service).
+				WithProcess(&platform.Process{ID: "proc-delete-svc-1", ActionName: "delete", Status: tc.process})
+			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+			RegisterDelete(srv, mock, "proj-1", stateDir, nil, runtime.Info{MateEnabled: tc.mate}, nil)
 
-	finishDelete(t.Context(), client, labMate, stateDir, deleteSteps{ServiceID: "svc-orders", Hostname: "orders", Process: process}, nil, nil)
+			text := strings.ReplaceAll(getTextContent(t, callTool(t, srv, "zerops_delete", map[string]any{"serviceHostname": tc.host, "consent": tc.host})), `\"`, `"`)
 
-	if marks, err := readRecipeDeleted(stateDir); err != nil || !slices.Equal(marks, []string{"orders"}) {
-		t.Errorf("marks = %v %v, want orders", marks, err)
+			for _, want := range tc.want {
+				if !strings.Contains(text, want) {
+					t.Errorf("the answer lacks %q: %s", want, text)
+				}
+			}
+			for _, not := range tc.not {
+				if strings.Contains(text, not) {
+					t.Errorf("the answer says %q: %s", not, text)
+				}
+			}
+		})
 	}
 }

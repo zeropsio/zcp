@@ -23,7 +23,8 @@ import (
 // So zcp proposes its OWN tier anew when the project's shape changed, with
 // every service that tier lists and the project does not run (keepTierServices),
 // as the Mate's recipe change, which HQ lands by itself unless its merge would
-// change an environment made from the tier (recipeLanding).
+// change an environment made from the tier or take a service out of it
+// (recipeLanding).
 //
 // Its own: the tier's mark (bundle.StampTier) names this Mate and still
 // matches the file; or, for a tier written before tiers carried the mark,

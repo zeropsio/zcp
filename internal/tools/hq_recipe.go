@@ -38,8 +38,9 @@ const recipePairMountRoot = "/var/www"
 // the recipe repository says of its landing. Core judges the change only
 // after the push (mate-hq spec/structure.md, Core landing): it lands it by
 // itself unless its merge would change an environment made from a tier, or
-// take a service out of one, which waits for a person (recipe_changes_environments), or a tier builds a
-// setup main does not declare yet (recipe_setup_not_on_main). So the answer
+// take a service out of any tier, which waits for a person
+// (recipe_changes_environments), or a tier builds a setup main does not
+// declare yet (recipe_setup_not_on_main). So the answer
 // names no outcome: status names the one Core gave (recipeJudgedSteps), and
 // the agent tells the person only that one. Where the person accepts a
 // change is Mate's own surface — the project's page, whose card lists it as
@@ -51,7 +52,7 @@ const recipeLanding = "HQ judges the change once it is pushed, and zerops_workfl
 // recipeHeldForPerson is where a change that changes an environment, or takes
 // a service out of a tier, waits:
 // the words status and a held change's pass give the person.
-const recipeHeldForPerson = "it changes how Stage or Production is built, or takes a service out of the app's setup — waits for a person with production rights to accept it on the project's page, whose card lists it as a change row worded \"Changes how … is built\" or \"Changes the project's setup\"; never name another place to accept it, nor a button to press"
+const recipeHeldForPerson = "it changes how Stage or Production is built, or takes a service out of the app's setup — waits for a person with production rights to accept it on the project's page, whose card lists it as a change row under its title; never name another place to accept it, nor a button to press"
 
 // recipeOutcome is what one pass did. The reconcile reads Line (empty when
 // there is nothing worth saying on a bootstrap response); the agent-facing
@@ -297,10 +298,21 @@ func groupRecipePass(
 }
 
 // groupRecipeProposals is what a pass that composed proposes from comp, over
-// outcome: the tiers main lacks or zcp's own anew, else the Mate's new parts
+// outcome: nothing while it withdraws an open proposal with nothing left to do
+// (recipeMootTurn), else the tiers main lacks or zcp's own anew, else the Mate's new parts
 // (recipeNewPartsTurn), else the links main's tiers lack (recipeLinksTurn),
 // and the steers to what only a call proposes.
 func groupRecipeProposals(ctx context.Context, comp groupRecipeComposition, outcome recipeOutcome) recipeOutcome {
+	if line, hosts, err := recipeMootTurn(ctx, comp); line != "" || err != nil {
+		outcome.Line = line
+		if err != nil {
+			outcome.Line, outcome.unfinished = fmt.Sprintf("the open proposal with nothing left to do is not withdrawn yet (%v) — retrying on the next pass", err), true
+		}
+		if len(hosts) > 0 {
+			outcome.newParts = &recipeNewParts{Hosts: hosts}
+		}
+		return outcome
+	}
 	open := openRecipeChange(comp.state)
 	if open != nil {
 		outcome.Change = open.Number

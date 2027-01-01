@@ -1,11 +1,7 @@
 package tools
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -21,11 +17,40 @@ import (
 // environment the next time anything else changed there. So a service main's
 // tiers list stays in the tier the pass writes over it (keepTierServices),
 // and leaves only by an act that means it: the call
-// `group-recipe service=<host>`, which a person's ask or a delete through
-// zcp asks for, as a change of its own that says the service goes. HQ keeps
-// such a change for a person. zcp names the call (recipeRemovalSteer) only
-// for what zerops_delete deleted here or the person said serves only this
-// Mate.
+// `group-recipe service=<host>`, which a person's ask asks for, as a change
+// of its own that says the service goes. HQ keeps such a change for a person.
+// Nothing remembers a service that went, and no pass asks to take one out:
+// zerops_delete's answer names the call (setupKeepsLine), and so does the
+// answer to what serves only this Mate (mateOnlyLine).
+
+// setupKeepsLine is what the delete of hostname says of the app's setup, read
+// while its pair's record still stands. A pair's only stage stays the app's
+// part while its dev service does (forgetStage), so the call takes it out
+// once that one is deleted too.
+func setupKeepsLine(stateDir, hostname string) string {
+	keeps := fmt.Sprintf("Where the app's setup lists %s, it stays there, and new environments still get it.", hostname)
+	call := func(host string) string {
+		return fmt.Sprintf("zerops_workflow action=\"group-recipe\" service=%q", host)
+	}
+	meta, err := workflow.FindServiceMeta(stateDir, hostname)
+	if err != nil || meta == nil {
+		meta = &workflow.ServiceMeta{}
+	}
+	stages := meta.StageHostnames()
+	switch {
+	case slices.Equal(stages, []string{hostname}):
+		return fmt.Sprintf("%s It is the app's part while %s stands. When the person wants the part gone from the app too, delete %s too, then call %s: it opens a change that a person accepts.",
+			keeps, meta.Hostname, meta.Hostname, call(hostname))
+	case meta.Hostname == hostname && len(stages) > 0:
+		wholes := make([]string, 0, len(stages))
+		for _, stage := range stages {
+			wholes = append(wholes, call(stage))
+		}
+		return fmt.Sprintf("%s When the person wants it gone from there too, call %s, which takes out this one alone; for its whole part, once its stage is deleted too, call %s instead.",
+			keeps, call(hostname), strings.Join(wholes, " or "))
+	}
+	return fmt.Sprintf("%s When the person wants it gone from there too, call %s: it opens a change that a person accepts.", keeps, call(hostname))
+}
 
 // keptTierHosts are the services of mainBody that composedBody lacks and
 // this Mate gave no reason to drop, in main's order. A part under another
@@ -93,12 +118,16 @@ func (t recipeTiers) keepTierServices(mainBody, composedBody string) (string, er
 
 // removal is what the call for host does to each tier on main when host is
 // to go: host's part brought into line with this Mate (plan), or the service
-// it names taken out (planRecipeRemoval) — and, with what serves only this
-// Mate, the volumes only that used.
+// it names taken out (planRecipeRemoval), alone where it is a part's dev
+// service — and, with what serves only this Mate, the volumes only that used.
+// What the project runs is never taken out (recipeHostRuns).
 func (t recipeTiers) removal(comp groupRecipeComposition, host string) []recipeServiceTier {
 	tiers := planRecipeRemoval(comp, t, host)
-	if part, found := t.partOf(host); found {
+	if part, found := t.partOf(host); found && !t.devOnly(host) {
 		tiers = t.plan([]recipePart{part})
+	}
+	if recipeHostRuns(comp.inputs, host) {
+		tiers = slices.DeleteFunc(tiers, func(tier recipeServiceTier) bool { return len(tier.removed) > 0 && len(tier.added) == 0 })
 	}
 	for i := range tiers {
 		if comp.inputs.MateOnly[host] && len(tiers[i].removed) > 0 {
@@ -106,6 +135,27 @@ func (t recipeTiers) removal(comp groupRecipeComposition, host string) []recipeS
 		}
 	}
 	return tiers
+}
+
+// devOnly reports whether host is a part's dev service as the AI Agent tier on
+// main lists it: no stage by its name, and in no tier the environments are
+// made from.
+func (t recipeTiers) devOnly(host string) bool {
+	for path, body := range t.main {
+		if path != hq.RecipeTierPaths[hq.RecipeTierMate] && bundle.TierListsService(body, host) {
+			return false
+		}
+	}
+	return !workflow.IsStageHostname(host) && bundle.TierListsService(t.main[hq.RecipeTierPaths[hq.RecipeTierMate]], host)
+}
+
+// recipeHostRuns reports whether the project runs host, by its own name or as
+// the stage whose part Stage and Small Production name so, and the person did
+// not say that it serves only this Mate.
+func recipeHostRuns(inputs bundle.GroupRecipeInputs, host string) bool {
+	return slices.ContainsFunc(inputs.ProjectHostnames, func(h string) bool {
+		return !inputs.MateOnly[h] && (h == host || workflow.IsStageHostname(h) && bundle.GroupPromotedHostname(h) == host)
+	})
 }
 
 // removeMateVolumes takes out of tier the volumes the composer keeps on the
@@ -165,39 +215,6 @@ func planRecipeRemoval(comp groupRecipeComposition, t recipeTiers, host string) 
 	return tiers
 }
 
-// recipeRemovals are the hosts whose leaving the tiers somebody meant: those
-// zerops_delete deleted here and the project does not run again, and those
-// the person said serve only this Mate. A mark no tier on main needs any more
-// is forgotten.
-func recipeRemovals(comp groupRecipeComposition, t recipeTiers) ([]string, error) {
-	marked, err := readRecipeDeleted(comp.stateDir)
-	if err != nil {
-		return nil, err
-	}
-	still := slices.DeleteFunc(slices.Clone(marked), func(host string) bool {
-		runs := slices.ContainsFunc(t.composed, func(file recipe.File) bool { return bundle.TierListsService(file.Body, host) })
-		listed := false
-		for _, body := range t.main {
-			listed = listed || bundle.TierListsService(body, host)
-		}
-		if runs || !listed {
-			err = errors.Join(err, forgetRecipeDeleted(comp.stateDir, host))
-			return true
-		}
-		return false
-	})
-	if err != nil {
-		return nil, err
-	}
-	for host, only := range comp.inputs.MateOnly {
-		if only && !slices.Contains(still, host) {
-			still = append(still, host)
-		}
-	}
-	slices.Sort(still)
-	return still, nil
-}
-
 // recipeGoes says in words what a proposal that takes services out of the
 // tiers does, for the agent to tell the person; "" for one that takes none.
 func recipeGoes(tiers []recipeServiceTier) string {
@@ -226,45 +243,4 @@ func recipeGoes(tiers []recipeServiceTier) string {
 // recipeRemoves reports whether change is a proposal that takes services out.
 func recipeRemoves(change *hq.MateChange) bool {
 	return change != nil && strings.HasPrefix(change.Title, "Remove ") && len(recipeTitleHosts(change.Title)) > 0
-}
-
-// recipeDeletedDir holds a file named by each hostname zerops_delete deleted
-// here, beside recipeChoicesFile: a name with a dash, which no hostname has.
-// One file each, so two deletes at once keep both.
-const recipeDeletedDir = "group-recipe-deleted"
-
-func readRecipeDeleted(stateDir string) ([]string, error) {
-	files, err := os.ReadDir(filepath.Join(stateDir, hqStateDir, recipeDeletedDir))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("could not read what zerops_delete deleted here: %w", err)
-	}
-	var hosts []string
-	for _, f := range files {
-		hosts = append(hosts, f.Name())
-	}
-	return hosts, nil
-}
-
-func forgetRecipeDeleted(stateDir, host string) error {
-	if err := os.Remove(filepath.Join(stateDir, hqStateDir, recipeDeletedDir, host)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("forget that zerops_delete deleted %s here: %w", host, err)
-	}
-	return nil
-}
-
-// markRecipeDeleted keeps that zerops_delete deleted host, which means the app
-// lets it go (recipeRemovals). A state directory without HQ's records belongs
-// to no Mate, and keeps nothing.
-func markRecipeDeleted(stateDir, host string) error {
-	records := filepath.Join(stateDir, hqStateDir)
-	if _, err := os.Stat(records); errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Join(records, recipeDeletedDir), 0o700); err != nil {
-		return fmt.Errorf("keep what zerops_delete deleted here: %w", err)
-	}
-	if err := os.WriteFile(filepath.Join(records, recipeDeletedDir, host), nil, 0o600); err != nil {
-		return fmt.Errorf("keep what zerops_delete deleted here: %w", err)
-	}
-	return nil
 }

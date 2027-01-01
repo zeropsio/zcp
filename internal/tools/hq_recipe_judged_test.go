@@ -90,7 +90,7 @@ func TestHQPass_RecipeChangeJudged(t *testing.T) {
 			wantLine: []string{"setup change #1", "recipe_changes_environments", "HQ names nobody who may merge it"}, wantAgain: []string{"nobody who may merge it"},
 			wantNot: []string{"waits for HQ"}},
 		{name: "recipe_changes_environments", mergeability: hq.MergeClean, verdict: "recipe_changes_environments", next: &hq.ChangeNext{Who: hq.NextWho{People: []string{"alice"}}, Move: "merge"},
-			wantLine:  []string{"change #1", "recipe_changes_environments", "how Stage or Production is built", "a person with production rights", "on the project's page", "Changes how"},
+			wantLine:  []string{"change #1", "recipe_changes_environments", "how Stage or Production is built", "a person with production rights", "on the project's page", "under its title"},
 			wantAgain: []string{"recipe_changes_environments", "on the project's page"},
 			wantNot:   []string{"in Review", "press Merge", "in HQ"}},
 	}

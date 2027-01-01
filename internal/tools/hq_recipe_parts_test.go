@@ -197,16 +197,9 @@ func TestGroupRecipeService_AddThenRemovePart_OnlyThatService(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A part that is only gone from the project stays in the tiers, and no
-	// step asks to take it out; one zerops_delete deleted is meant to go: a
-	// required step, never only a line.
+	// step asks to take it out: only the call does.
 	if outcome := lab.proposeRecipe(lab.mock); len(outcome.Required) > 0 {
 		t.Errorf("reconcile without the part = %+v, want no step", outcome)
-	}
-	if err := markRecipeDeleted(lab.stateDir, "workerstage"); err != nil {
-		t.Fatal(err)
-	}
-	if outcome := lab.proposeRecipe(lab.mock); !strings.Contains(strings.Join(outcome.Required, "\n"), `action="group-recipe" service="workerstage"`) {
-		t.Fatalf("reconcile after removing a part = %+v, want the required step to service=workerstage", outcome)
 	}
 	answer, text = lab.proposeService(lab.mock, "workerstage")
 	if answer == nil || answer.Change != 3 {

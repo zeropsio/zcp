@@ -27,8 +27,8 @@ import (
 // stage a pair gained or lost (spec-mate §2.8a.4) — still has to reach it, or
 // production never runs the new part. So it
 // has a narrow way back, the scaling proposal's (hq_recipe_scaling.go): the
-// reconcile says which part main's tiers lack, or carry though this Mate
-// deleted it (recipeRemovals), and names the call, and that call proposes adding or removing that ONE part's service in
+// reconcile says which part main's tiers lack and names the call, and that
+// call, also made for a part this Mate has no more, proposes adding or removing that ONE part's service in
 // each tier file on main, every other line as main has it, as the Mate's
 // change in the recipe repository (§2.8a.5), which HQ lands by itself unless
 // its merge would change an environment made from a tier or take a service
@@ -559,11 +559,9 @@ func recipeProposalMessage(tiers []recipeServiceTier, project string, hosts ...s
 
 // recipePartSteer is what the reconcile says when main's tiers do not carry
 // this Mate's parts of a repository they carry as it runs them: for each
-// part one tier holds and another lacks, the call that proposes it, and for
-// each service somebody meant to go and a tier still lists (recipeRemovals),
-// the call that takes it out. A removal a person closed is not said again,
-// nor one that would wait for another open proposal. A part is named by
-// the Mate's stage, as the AI Agent tier lists it, or else by a tier's
+// part one tier holds and another lacks, the call that proposes it. What a
+// tier lists and this Mate does not run is not said: no pass asks to take a
+// service out (hq_recipe_keep.go). A part is named by the Mate's stage, as the AI Agent tier lists it, or else by a tier's
 // runtime. A new part is the pass's own to propose (recipeNewPartsTurn).
 // "" when every tier carries the parts as the Mate runs them.
 func recipePartSteer(ctx context.Context, comp groupRecipeComposition) (string, error) {
@@ -582,55 +580,20 @@ func recipePartSteer(ctx context.Context, comp groupRecipeComposition) (string, 
 			}
 		}
 	}
-	meant, err := recipeRemovals(comp, t)
-	if err != nil {
-		return "", err
-	}
-	open := openRecipeChange(comp.state)
-	meant = slices.DeleteFunc(meant, func(host string) bool {
-		if open != nil {
-			return !recipeProposes(open, host)
-		}
-		if !recipeDeclined(ctx, comp.scratch, comp.main, comp.state, recipeTitledHosts(host)) {
-			return false
-		}
-		// The person said it stays: the delete means nothing more.
-		err = errors.Join(err, forgetRecipeDeleted(comp.stateDir, host))
-		return true
-	})
-	if err != nil {
-		return "", err
-	}
 	var calls []string
-	named := map[string]bool{}
 	for _, c := range candidates {
 		tiers := t.plan([]recipePart{c.part})
-		host := c.host
-		at := slices.IndexFunc(meant, func(host string) bool { p, found := t.partOf(host); return found && p == c.part })
 		for i := range tiers {
-			if at < 0 {
-				tiers[i].removed = nil
-			}
+			tiers[i].removed = nil
 		}
-		if at >= 0 {
-			host, named[meant[at]] = meant[at], true
-			tiers = t.removal(comp, host)
-		}
-		edits := serviceTierEdits(tiers)
-		if len(edits) == 0 {
-			continue
-		}
-		calls = append(calls, fmt.Sprintf("zerops_workflow action=\"group-recipe\" service=%q (%s)", host, strings.Join(edits, "; ")))
-	}
-	for _, host := range meant {
-		if edits := serviceTierEdits(t.removal(comp, host)); !named[host] && len(edits) > 0 {
-			calls = append(calls, fmt.Sprintf("zerops_workflow action=\"group-recipe\" service=%q (%s)", host, strings.Join(edits, "; ")))
+		if edits := serviceTierEdits(tiers); len(edits) > 0 {
+			calls = append(calls, fmt.Sprintf("zerops_workflow action=\"group-recipe\" service=%q (%s)", c.host, strings.Join(edits, "; ")))
 		}
 	}
 	if len(calls) == 0 {
 		return "", nil
 	}
-	return fmt.Sprintf("the tiers on %q of the recipe repository %q do not carry the app's services as this Mate runs them — to propose each as the Mate's recipe change, call %s",
+	return fmt.Sprintf("the tiers on %q of the recipe repository %q do not carry this Mate's parts as it runs them — to propose each as the Mate's recipe change, call %s",
 		hqBase, hq.RecipeRepo, strings.Join(calls, ", then ")), nil
 }
 
@@ -823,13 +786,6 @@ func recipeNewPartsTurn(ctx context.Context, comp groupRecipeComposition) (line 
 	hosts, proposed := recipeNewPartsProposal(t, func(host string) bool {
 		return recipeDeclined(ctx, comp.scratch, comp.main, comp.state, func(title string) bool { return slices.Contains(recipeTitleHosts(title), host) })
 	})
-	if moot := recipeMootProposal(comp, t); moot != nil {
-		line, err := withdrawRecipeMoot(ctx, comp, moot)
-		if len(hosts) > 0 {
-			parts = &recipeNewParts{Hosts: hosts}
-		}
-		return line, parts, err
-	}
 	if len(hosts) == 0 {
 		return "", nil, nil
 	}
@@ -860,6 +816,32 @@ func recipeNewPartsTurn(ctx context.Context, comp groupRecipeComposition) (line 
 			named, hqBase, hq.RecipeRepo, parts.Change, parts.ChangeURL, strings.Join(serviceTierEdits(tiers), "; "), recipeLanding, strings.TrimSuffix(refusedServiceTiers(tiers)+unwiredCallerValues(tiers), ".")), parts, nil
 	}
 	return "", parts, nil
+}
+
+// recipeMootTurn is the pass's first act: the Mate's open proposal with
+// nothing left to do (recipeMootProposal) withdrawn. line says so, "" when
+// there is none or it is withdrawn already; hosts are the new parts that wait
+// for the next pass with everything else the Mate would propose.
+func recipeMootTurn(ctx context.Context, comp groupRecipeComposition) (line string, hosts []string, err error) {
+	open := openRecipeChange(comp.state)
+	if open == nil || len(recipeTitleHosts(open.Title)) == 0 {
+		return "", nil, nil
+	}
+	t, err := readRecipeTiers(ctx, comp)
+	if err != nil {
+		return "", nil, err
+	}
+	moot := recipeMootProposal(comp, t)
+	if moot == nil {
+		return "", nil, nil
+	}
+	if line, err = withdrawRecipeMoot(ctx, comp, moot); line == "" || err != nil {
+		return "", nil, err
+	}
+	hosts, _ = recipeNewPartsProposal(t, func(host string) bool {
+		return recipeDeclined(ctx, comp.scratch, comp.main, comp.state, func(title string) bool { return slices.Contains(recipeTitleHosts(title), host) })
+	})
+	return line, hosts, nil
 }
 
 // withdrawRecipeMoot brings moot (recipeMootProposal) to main's tree, so

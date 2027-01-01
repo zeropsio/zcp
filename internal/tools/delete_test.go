@@ -339,9 +339,8 @@ func TestDeleteTool_OtherService_InContainer_Allowed(t *testing.T) {
 var _ ops.Mounter = (*stubMounter)(nil)
 
 // Deleting one preview of a pair of several leaves the pair: the stage
-// leaves its Stages, the pair's meta and its other stages stay, and the
-// answer names no recipe call: the recipe pass names it while the tiers still
-// carry the part. A pair's only stage stays in it. The record drops
+// leaves its Stages, the pair's meta and its other stages stay, and outside a
+// Mate the answer names no recipe call (in one, KS-ANSWER). A pair's only stage stays in it. The record drops
 // what was true of the deleted service alone, and zcp opens a stage made again
 // under the name, unless a person closed the deleted one: a close the record
 // does not hold yet is read before the delete, and without that read nothing

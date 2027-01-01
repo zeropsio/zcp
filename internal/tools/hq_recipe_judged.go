@@ -43,8 +43,9 @@ import (
 //     for it, and the pass names it.
 
 // recipeVerdictChangesEnvironments is Core's refusal of a recipe change whose
-// merge would change an environment made from a tier: it waits for a person
-// with production rights (recipeHeldForPerson).
+// merge would change an environment made from a tier, or take a service out of
+// any tier: it waits for a person with production rights
+// (recipeHeldForPerson).
 const recipeVerdictChangesEnvironments = "recipe_changes_environments"
 
 // recipeVerdictValidationUnavailable is Core's refusal of a recipe change
