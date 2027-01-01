@@ -446,6 +446,8 @@ func hqValidRef(ref string) bool {
 }
 
 // api answers the Mate's side of the contract; f.mu is held.
+//
+//nolint:maintidx // one answer for each address, kept together.
 func (f *fakeHQ) api(w http.ResponseWriter, r *http.Request) {
 	refuse := func(status int, code, reason string) {
 		writeHQJSON(w, status, map[string]string{"code": code, "reason": reason})

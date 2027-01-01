@@ -222,11 +222,11 @@ func mateOnlyLine(choice map[string]bool) string {
 			said = append(said, fmt.Sprintf("%q is carried in every tier, as the person said, whatever zcp's own rules read", host))
 		}
 	}
-	line := strings.Join(said, "; ") + ". Recorded: every recipe pass composes with it from now on."
+	lines := []string{strings.Join(said, "; ") + ". Recorded: every recipe pass composes with it from now on."}
 	for _, host := range slices.Sorted(maps.Keys(choice)) {
 		if choice[host] {
-			line += fmt.Sprintf(" Where Stage or Small Production on main lists %s already, it stays there until you call zerops_workflow action=\"group-recipe\" service=%q: it opens a change that a person accepts.", host, host)
+			lines = append(lines, fmt.Sprintf("Where Stage or Small Production on main lists %s already, it stays there until you call zerops_workflow action=\"group-recipe\" service=%q: it opens a change that a person accepts.", host, host))
 		}
 	}
-	return line
+	return strings.Join(lines, " ")
 }

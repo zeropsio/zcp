@@ -26,6 +26,7 @@ func isSetupAsk(r *http.Request) bool { return r.URL.Path == "/api/mate/recipe/s
 // witness: internal/tools/hq_recipe_fates.go | case err == nil && answer.Stop != nil: → case false:
 func TestGroupRecipe_KSSilent_WithoutHQsWordNothingIsWritten(t *testing.T) {
 	t.Parallel()
+	requireGitForLab(t)
 	stop := func(why string) func(*hqLab) {
 		return func(lab *hqLab) {
 			lab.hq.setupAnswer = func(ask hq.SetupAsk) *hq.SetupFates {

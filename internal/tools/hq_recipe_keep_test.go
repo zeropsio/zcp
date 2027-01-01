@@ -148,6 +148,7 @@ func TestGroupRecipe_KSValue_AKeptServicesValueStaysWithIt(t *testing.T) {
 // witness: internal/tools/hq_recipe_keep.go | removeTierServices(body, tier.removed) → removeTierServices(body, nil)
 func TestGroupRecipe_KSMeant_AServiceLeavesOnlyByTheCallThatNamesIt(t *testing.T) {
 	t.Parallel()
+	requireGitForLab(t)
 	for _, tc := range []struct{ host, stage string }{{"orders", "orders"}, {"mailerstage", "mailer"}} {
 		t.Run(tc.host, func(t *testing.T) {
 			t.Parallel()
@@ -248,6 +249,7 @@ func TestGroupRecipe_KSClosedAdd_ADeletedServiceStillLeavesByTheCall(t *testing.
 // witness: internal/tools/hq_recipe.go | line != "" || err != nil { → err != nil {
 func TestGroupRecipe_KSBack_ARemovalEndsWhenTheServiceRunsAgain(t *testing.T) {
 	t.Parallel()
+	requireGitForLab(t)
 	for name, kind := range map[string]string{"as it was": "postgresql:single@18", "another type": "postgresql:single@17"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -289,7 +291,7 @@ func TestGroupRecipe_KSPartBack_ARemovalKeepsWhatStaysByNow(t *testing.T) {
 	}
 	lists := func(path string, hosts ...string) []bool {
 		body := lab.hq.recipeFiles(recipeBranch(answer.Change))[path]
-		var said []bool
+		said := make([]bool, 0, len(hosts))
 		for _, host := range hosts {
 			said = append(said, bundle.TierListsService(body, host))
 		}

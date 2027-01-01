@@ -34,7 +34,7 @@ func askRecipeFates(ctx context.Context, comp groupRecipeComposition, t recipeTi
 	answer, err := comp.hqc.SetupFates(ctx, recipeSetupAsk(comp, t, asked))
 	var refused *hq.RefusedError
 	switch {
-	case err == nil && answer.Stop != nil && answer.Stop.Why == "unread":
+	case err == nil && answer.Stop != nil && answer.Stop.Why == hq.StopUnread:
 		return nil, fmt.Errorf("HQ has not read %s of the app's setup yet, so nothing was written", tierTitle(hq.RecipeTierPaths[answer.Stop.Tier]))
 	case err == nil && answer.Stop != nil:
 		return nil, fmt.Errorf("HQ cannot read %s of the app's setup (%s), so nothing was written until that file is corrected", tierTitle(hq.RecipeTierPaths[answer.Stop.Tier]), answer.Stop.Why)
@@ -98,7 +98,7 @@ func recipeGroupName(comp groupRecipeComposition, t recipeTiers, host string) st
 // serves only this Mate.
 func recipeMateOnly(comp groupRecipeComposition, t recipeTiers, host string) bool {
 	return comp.inputs.MateOnly[host] || slices.ContainsFunc(t.runtimes, func(r bundle.GroupRuntime) bool {
-		hosts := []string{r.DevHostname}
+		hosts := append(make([]string, 0, 1+len(r.Stages)), r.DevHostname)
 		for _, stage := range r.Stages {
 			hosts = append(hosts, stage.Hostname)
 		}

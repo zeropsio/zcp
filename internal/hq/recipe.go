@@ -133,6 +133,9 @@ const (
 	FateStays   = "stays"
 )
 
+// StopUnread is SetupStop.Why of a tier HQ has not read yet.
+const StopUnread = "unread"
+
 // Why a service stays: the project runs it, it is written from ServiceFate.From, which the project runs, a person wants
 // another part gone, or nobody asked.
 const (
