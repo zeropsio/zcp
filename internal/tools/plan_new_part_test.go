@@ -816,7 +816,6 @@ func TestPlanNewPart_NPEmptyLeft_ASeedAnEarlierReleaseLeftOpenIsClosedBeforeTheD
 // witness: internal/tools/pooled_part.go | strings.TrimSpace(c.Message) != seedMessage → false
 // witness: internal/tools/pooled_part.go | if !untouched || head != recorded || !own { → if head != recorded || !own {
 // witness: internal/tools/pooled_draft.go | (c.Title != ops.SeedTitle || b.worked[c.Number]) → c.Title != ops.SeedTitle
-// witness: internal/tools/pooled_draft.go | if b.worked[c.Number] { → if false {
 // witness: internal/tools/pooled_draft.go | return base != "", err → return base == "", err
 func TestPlanNewPart_NPWorkedLeft_ASeedHoldingWorkStaysOpen(t *testing.T) {
 	t.Parallel()
