@@ -185,6 +185,9 @@ type EditStep struct {
 	GitHub    GitHubBranch
 }
 
+// HQUnread is why a step stands unknown without HQ's answer.
+const HQUnread = "HQ was not read"
+
 // PlanEdit decides the next step from the copies' own reads and HQ's answer.
 func PlanEdit(copies []EditCopy, change *EditChange, fresh bool) EditStep {
 	if len(copies) == 0 {
@@ -199,7 +202,7 @@ func PlanEdit(copies []EditCopy, change *EditChange, fresh bool) EditStep {
 		return EditStep{Action: EditUnknown, Copy: workcopy.Name, Reason: "branch ref was not read"}
 	}
 	if !fresh {
-		return EditStep{Action: EditUnknown, Reason: "HQ was not read"}
+		return EditStep{Action: EditUnknown, Reason: HQUnread}
 	}
 	for _, workcopy := range copies {
 		if workcopy.Unread == "" && workcopy.Ref != nil && workcopy.Dirty {

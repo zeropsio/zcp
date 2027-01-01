@@ -442,7 +442,7 @@ func TestPlanEdit_WHCopyRead_UnreadCopy(t *testing.T) {
 	})
 }
 
-// witness: internal/workflow/where.go | return EditStep{Action: EditUnknown, Reason: "HQ was not read"} → return EditStep{Action: "open change with a description"}
+// witness: internal/workflow/where.go | return EditStep{Action: EditUnknown, Reason: HQUnread} → return EditStep{Action: "open change with a description"}
 func TestPlanEdit_WHFresh_LastHeardIsUnknown(t *testing.T) {
 	t.Parallel()
 	runEditCases(t, []editPlanCase{{name: "last heard", copies: []EditCopy{{Name: "pool-1", Ref: &topology.BranchRef{Head: "head", Published: true}}}, want: EditStep{Action: EditUnknown, Reason: "HQ was not read"}}})

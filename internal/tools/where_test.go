@@ -525,6 +525,7 @@ func TestWhere_WGHead_NamesAbsentBranchOrCommit(t *testing.T) {
 // witness: internal/tools/where.go | change.OnMain() && ended != nil → change.OnMain() && change.Branch != "" && ended != nil
 // witness: internal/tools/where.go | workcopy.Settled = settled || → workcopy.Settled = settled &&
 // witness: internal/tools/where.go | change.Standing.Draft == nil && change.AcceptedHead == change.Head → change.Standing.Draft != nil
+// witness: internal/tools/where.go | ended && step.Reason == workflow.HQUnread → false
 func TestWhere_WGSettled_ACopyWhoseWorkHQTook(t *testing.T) {
 	t.Parallel()
 	const app = "app-1"
@@ -547,7 +548,7 @@ func TestWhere_WGSettled_ACopyWhoseWorkHQTook(t *testing.T) {
 		{name: "newer commits after the merge", at: newer, ended: hq.ChangeMerged, want: "no change yet"},
 		{name: "accepted", at: head, open: open("change.mergeable"), settled: true, want: "handed over"},
 		{name: "a Draft", at: head, open: open("draft.ready"), want: "handed over"},
-		{name: "merged while this was read", at: head, ended: hq.ChangeOpen, want: "HQ was not read"},
+		{name: "merged while this was read", at: head, ended: hq.ChangeOpen, want: "the change ended while this was read"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
