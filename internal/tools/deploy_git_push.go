@@ -845,7 +845,7 @@ func handleGitPush(
 		// belongs to the user — never the generic SSH_DEPLOY_FAILED, and
 		// zcp never force-pushes or merges on its own to resolve it.
 		if ops.IsNonFastForwardRejection(detail) {
-			rejection := classifyGitPushNonFastForward(sshGitRunner(ctx, sshDeployer, hostname, workingDir), remote, effectiveRemote, branch)
+			rejection := classifyGitPushNonFastForward(sshGitRunner(ctx, sshDeployer, hostname, workingDir), checkoutGitCall(stateDir, hostname, workingDir), remote, effectiveRemote, branch)
 			end := refused(fmt.Sprintf("git-push rejected non-fast-forward: %s", detail), topology.FailureClassConfig)
 			return convertError(
 				newGitPushNonFastForwardError(hostname, detail),

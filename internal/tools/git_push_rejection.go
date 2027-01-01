@@ -1,12 +1,15 @@
 package tools
 
 import (
+	"cmp"
 	"fmt"
+	"path"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/topology"
+	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // GitPushRejectionOption is one of the named choices offered on a
@@ -48,23 +51,25 @@ const gitPushRejectionMessage = "zcp will not choose for you and will never forc
 // remoteHead is the commit whose history the person is told of: replacing
 // leases exactly it, so work pushed there since is never discarded. Unknown
 // (""), no replacement is offered: nothing says what it would discard.
-func buildGitPushRejectionOptions(remote, ref, localBranch, remoteHead string, remoteAhead int) []GitPushRejectionOption {
+// git is the command that runs git in the checkout: zcp's own, whose pull stops
+// before it writes over a file git ignores there.
+func buildGitPushRejectionOptions(git, remote, ref, localBranch, remoteHead string, remoteAhead int) []GitPushRejectionOption {
 	if remote != configuredRemote {
 		remote = ops.ShellQuote(remote)
 	}
 	pushed := strings.TrimPrefix(ref, "+")
 	source, branch := ops.GitPushEnds(ref)
-	switchBranch := "git switch --no-guess --no-overwrite-ignore -- " + ops.ShellQuote(localBranch) + " && "
+	switchBranch := git + " switch --no-guess --no-overwrite-ignore -- " + ops.ShellQuote(localBranch) + " && "
 	options := []GitPushRejectionOption{
 		{
 			Name:        "rebase",
 			Description: "Replay your local commits on top of the remote's history, then re-push. Rewrites your local commit SHAs.",
-			Command:     switchBranch + fmt.Sprintf("git pull --rebase %s %s", remote, ops.ShellQuote(branch)),
+			Command:     switchBranch + fmt.Sprintf("%s pull --rebase %s %s", git, remote, ops.ShellQuote(branch)),
 		},
 		{
 			Name:        "merge",
 			Description: "Merge the remote's commits into your local branch with a merge commit, then re-push.",
-			Command:     switchBranch + fmt.Sprintf("git pull --no-rebase %s %s", remote, ops.ShellQuote(branch)),
+			Command:     switchBranch + fmt.Sprintf("%s pull --no-rebase %s %s", git, remote, ops.ShellQuote(branch)),
 		},
 		{
 			Name: "replace-remote",
@@ -72,7 +77,7 @@ func buildGitPushRejectionOptions(remote, ref, localBranch, remoteHead string, r
 				"Discard the remote's %d commit(s) and replace the ref with your local %s. Destructive to the remote's history — requires the user's explicit say-so before running.",
 				remoteAhead, source,
 			),
-			Command: fmt.Sprintf("git push --force-with-lease=%s:%s %s %s", branch, remoteHead, remote, pushed),
+			Command: fmt.Sprintf("%s push --force-with-lease=%s:%s %s %s", git, branch, remoteHead, remote, pushed),
 		},
 	}
 	if remoteHead == "" {
@@ -91,7 +96,7 @@ func buildGitPushRejectionOptions(remote, ref, localBranch, remoteHead string, r
 // divergence. Best-effort: a probe failure (rare — the push being
 // classified already proved the remote reachable) falls back to a payload
 // with remoteAhead=localAhead=0 rather than blocking the error response.
-func classifyGitPushNonFastForward(run ops.GitRunner, remote, remoteURL, ref string) *GitPushRejectionPayload {
+func classifyGitPushNonFastForward(run ops.GitRunner, git, remote, remoteURL, ref string) *GitPushRejectionPayload {
 	payload := &GitPushRejectionPayload{
 		RemoteURL: topology.CanonicalRepoURL(remoteURL),
 		Ref:       ref,
@@ -103,16 +108,37 @@ func classifyGitPushNonFastForward(run ops.GitRunner, remote, remoteURL, ref str
 		payload.Unrelated = probe.Unrelated
 		remoteHead = probe.RemoteHead
 	}
-	source, _ := ops.GitPushEnds(ref)
-	localBranch := ""
-	if full, err := run("rev-parse", "--symbolic-full-name", "--verify", "--end-of-options", source); err == nil {
-		if name, ok := strings.CutPrefix(strings.TrimSpace(full), "refs/heads/"); ok {
-			localBranch = name
-		}
-	}
-	payload.Next = buildGitPushRejectionOptions(remote, ref, localBranch, remoteHead, payload.RemoteAhead)
+	payload.Next = buildGitPushRejectionOptions(git, remote, ref, pushedLocalBranch(run, ref), remoteHead, payload.RemoteAhead)
 	return payload
 }
+
+// pushedLocalBranch is the local branch ref pushes, "" when its source is none.
+func pushedLocalBranch(run ops.GitRunner, ref string) string {
+	source, _ := ops.GitPushEnds(ref)
+	full, err := run("rev-parse", "--symbolic-full-name", "--verify", "--end-of-options", source)
+	branch, ok := strings.CutPrefix(strings.TrimSpace(full), "refs/heads/")
+	if err != nil || !ok {
+		return ""
+	}
+	return branch
+}
+
+// checkoutGitCall is `zcp git` for host's checkout at workingDir, as a person
+// types it.
+func checkoutGitCall(stateDir, host, workingDir string) string {
+	call, own := "zcp git "+host, ops.DevRepoRoot
+	if meta, _ := workflow.FindServiceMeta(stateDir, host); meta != nil {
+		own = cmp.Or(meta.WorkingDirFor(host), own)
+	}
+	if dir := path.Clean(workingDir); dir != own {
+		call += " -C " + ops.ShellQuote(dir)
+	}
+	return call
+}
+
+// localGitCall is `zcp git` for the checkout in the current directory of the
+// person's own machine.
+const localGitCall = "zcp git ."
 
 // newGitPushNonFastForwardError builds the GIT_PUSH_NON_FAST_FORWARD
 // PlatformError. detail carries the real git stderr (non-fast-forward /

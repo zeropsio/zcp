@@ -144,7 +144,6 @@ func TestBuildBrokeredGitCommand_QuotesEveryArgument_RunsInCheckout(t *testing.T
 }
 
 // witness: internal/ops/git_brokered.go | if [ -n "$own$lost" ]; then → if false; then
-// witness: internal/ops/git_brokered.go | mergeOnly += " " + a → rest = append(rest, a)
 func TestBrokeredGit_GBFastForward_AnIgnoredSecretStaysInTheCheckout(t *testing.T) {
 	t.Parallel()
 	origin, heads := ownEnvOrigin(t)
@@ -205,9 +204,7 @@ func TestBrokeredGit_GBFastForward_AnIgnoredSecretStaysInTheCheckout(t *testing.
 // A fast-forward pull asked to recurse, by an option or the checkout's own
 // settings, leaves each submodule on the commit the new revision names.
 //
-// witness: internal/ops/git_brokered.go | recurse = "true" → recurse = "false"
-// witness: internal/ops/git_brokered.go | recurse = strconv.FormatBool(pullRecurses(value)) → recurse = strconv.FormatBool(!pullRecurses(value))
-// witness: internal/ops/git_brokered.go | [ "$recurse" != true ] || git submodule update → [ "$recurse" = true ] || git submodule update
+// witness: internal/ops/git_brokered.go | return append(argv, args.Rest...) → return append(argv, gitPositionals(args.Rest, "")...)
 func TestBrokeredGit_GBSubmodule_AFastForwardPullMovesItsSubmodules(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -282,7 +279,7 @@ func TestBrokeredGit_GBSubmodule_AFastForwardPullMovesItsSubmodules(t *testing.T
 	gitIn(t, seed, "push", "-q", app, "main")
 }
 
-// witness: internal/ops/git_brokered.go | git.OwnIgnoredRead("HEAD", `"$tip"`) → git.OwnIgnoredRead("HEAD", "HEAD")
+// witness: internal/ops/git_brokered.go | git.OwnIgnoredRead(`"$at"`, `"$tip"`, `"$parted"`) → git.OwnIgnoredRead(`"$at"`, `"$at"`, `"$parted"`)
 func TestBrokeredGit_GBIgnored_AnIgnoredFileStaysInTheCheckout(t *testing.T) {
 	t.Parallel()
 	origin, heads := ownEnvOrigin(t)
@@ -318,6 +315,71 @@ func TestBrokeredGit_GBIgnored_AnIgnoredFileStaysInTheCheckout(t *testing.T) {
 				t.Errorf("HEAD = %s, want %s", got, want)
 			}
 			assertLabFiles(t, dir, map[string]string{tt.file: tt.body})
+		})
+	}
+}
+
+// Both sides hold commits of their own: git takes no fast-forward.
+//
+// witness: internal/ops/git_brokered.go | kept=$at; parted=$none;; → kept=$(git merge-base "$at" "$tip"); parted=$kept;;
+// witness: internal/ops/git_brokered.go | || kept=$none; parted=$kept;; → || kept=$none; parted=$none;;
+// witness: internal/ops/git_brokered.go | git config pull.rebase); → git config pull.none);
+// witness: internal/ops/git_brokered.go | named := gitPositionals(args.Rest, "mFsX", → named := gitPositionals(args.Rest, "",
+func TestBrokeredGit_GBDiverged_ARebaseAndAMergeStopAtAnIgnoredFile(t *testing.T) {
+	t.Parallel()
+	origin, _ := ownEnvOrigin(t)
+	for name, tt := range map[string]struct {
+		call, config string
+		file         string
+		stops        bool
+	}{
+		"rebase, a secret":           {"pull --rebase origin one", "", ".env", true},
+		"rebase, a file":             {"pull --rebase origin one", "", "one.txt", true},
+		"rebase, in short":           {"pull -qr origin one", "", "README", true},
+		"rebase, by value":           {"pull --rebase=merges origin one", "", "README", true},
+		"rebase, by settings":        {"pull origin one", "pull.rebase=true", "README", true},
+		"merge pull, a secret":       {"pull --no-rebase origin one", "", ".env", true},
+		"merge pull, a file":         {"pull --no-rebase --no-edit origin one", "", "one.txt", true},
+		"merge, a secret":            {"merge --no-edit origin/one", "", ".env", true},
+		"merge, a file":              {"merge -s ort -X ours -qm joined origin/one", "", "one.txt", true},
+		"merge, no common history":   {"merge --allow-unrelated-histories -qm joined origin/apart", "", "one.txt", true},
+		"merge, unchanged there":     {"merge -s ort -X ours -qm joined origin/one", "", "README", false},
+		"merge pull, by value":       {"pull --rebase=false --no-edit origin one", "pull.rebase=true", "README", false},
+		"merge, beside the other's":  {"merge --no-edit origin/one", "", "notes.txt", false},
+		"rebase, beside the other's": {"pull --rebase origin one", "", "notes.txt", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			gitIn(t, dir, "clone", "-q", "-b", "main", origin, ".")
+			gitIn(t, dir, "config", "user.name", "t")
+			gitIn(t, dir, "config", "user.email", "t@example.com")
+			if key, value, ok := strings.Cut(tt.config, "="); ok {
+				gitIn(t, dir, "config", key, value)
+			}
+			apart := gitIn(t, dir, "commit-tree", "-m", "apart", "origin/one^{tree}")
+			gitIn(t, dir, "update-ref", "refs/remotes/origin/apart", apart)
+			// This side stopped tracking README, which the other left as it was.
+			gitIn(t, dir, "rm", "-q", "README")
+			putOwn(t, dir, "here.txt", "here")
+			gitIn(t, dir, "add", "here.txt")
+			gitIn(t, dir, "commit", "-q", "-m", "here")
+			before := gitIn(t, dir, "rev-parse", "HEAD")
+			putOwn(t, dir, ".git/info/exclude", tt.file+"\n")
+			putOwn(t, dir, tt.file, "mine")
+			args, err := ParseBrokeredGitArgs(strings.Fields(tt.call))
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := exec.CommandContext(t.Context(), "sh", "-c", BuildBrokeredGitCommand(dir, args)).CombinedOutput() //nolint:gosec // the broker's command over test paths
+			head := gitIn(t, dir, "rev-parse", "HEAD")
+			switch {
+			case tt.stops && (err == nil || head != before || !strings.Contains(string(out), "\n"+tt.file+"\n")):
+				t.Errorf("%s = %v at %s, %q, want it stopped at %s naming %s", tt.call, err, head, out, before, tt.file)
+			case !tt.stops && (err != nil || head == before || gitIn(t, dir, "show", "HEAD:one.txt") != "one"):
+				t.Errorf("%s = %v at %s, %q, want both sides", tt.call, err, head, out)
+			}
+			assertLabFiles(t, dir, map[string]string{tt.file: "mine"})
 		})
 	}
 }
@@ -367,7 +429,7 @@ func TestBuildBrokeredGitCommand_ScrubsTraceAndAskpassEnv(t *testing.T) {
 
 // TestParseBrokeredGitArgs_RefusesWorktreeOverrides: before the subcommand,
 // only `-c <key=value>` and `-C <dir>` with the cleaned dir an absolute path
-// strictly below /tmp/ are accepted; any other leading option, a -C anywhere
+// strictly below /tmp/ or /var/www/ are accepted; any other leading option, a -C anywhere
 // else, and a call with no subcommand are refused. Everything after the
 // subcommand is the subcommand's, passed as given.
 func TestParseBrokeredGitArgs_RefusesWorktreeOverrides(t *testing.T) {
@@ -412,6 +474,7 @@ func TestParseBrokeredGitArgs_RefusesWorktreeOverrides(t *testing.T) {
 	}{
 		{[]string{"status"}, BrokeredGitArgs{Subcommand: "status"}},
 		{[]string{"-C", "/tmp/wt-b", "log", "-1"}, BrokeredGitArgs{Dir: "/tmp/wt-b", Subcommand: "log", Rest: []string{"-1"}}},
+		{[]string{"-C", "/var/www/api", "pull", "--rebase"}, BrokeredGitArgs{Dir: "/var/www/api", Subcommand: "pull", Rest: []string{"--rebase"}}},
 		{[]string{"-C", "/tmp/wt-b/", "status"}, BrokeredGitArgs{Dir: "/tmp/wt-b", Subcommand: "status"}},
 		{[]string{"-c", "user.name=x", "commit", "-F", "-"}, BrokeredGitArgs{Config: []string{"user.name=x"}, Subcommand: "commit", Rest: []string{"-F", "-"}}},
 		{[]string{"worktree", "add", "--detach", "/tmp/wt-tracer", "HEAD"}, BrokeredGitArgs{Subcommand: "worktree", Rest: []string{"add", "--detach", "/tmp/wt-tracer", "HEAD"}}},

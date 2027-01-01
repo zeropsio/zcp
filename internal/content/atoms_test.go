@@ -293,7 +293,7 @@ func TestDevelopDevPoolAtom_OpensTheBranchsChangeFromALease(t *testing.T) {
 		"The parts share one draft on their branch",
 		"**Parallel work.**",
 		"a branch of its own",
-		"git merge origin/main",
+		"`zcp git <alias> merge origin/main`",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("develop-dev-pool.md lacks %q", want)

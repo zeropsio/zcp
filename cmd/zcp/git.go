@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"os/signal"
 	"slices"
 	"strings"
@@ -32,7 +33,7 @@ import (
 // takes. It is a passthrough of git's own streams, so it writes nothing to
 // stdout itself and runs before CLI telemetry.
 
-const gitUsage = "usage: zcp git <host> [-c <key>=<value>]... [-C <dir under /tmp/, or /var/www/.crew/ to read>] <git subcommand> [<args>...]"
+const gitUsage = "usage: zcp git <host> [-c <key>=<value>]... [-C <dir under /tmp/ or /var/www/>] <git subcommand> [<args>...]"
 
 // Exit codes of `zcp git` that are not git's own.
 const (
@@ -219,12 +220,16 @@ func runGitCmd(ctx context.Context, args []string, d gitCmdDeps) int {
 		return refuse("no host given; " + gitUsage)
 	}
 	host := args[0]
-	if why := gitHostRefusal(host, d.hostVerb()); why != "" {
+	here := host == gitHere && !d.rt.InContainer
+	if why := gitHostRefusal(host, d.hostVerb()); why != "" && !here {
 		return refuse(why)
 	}
 	gitArgs, err := ops.ParseBrokeredGitArgs(args[1:])
 	if err != nil {
 		return refuse(err.Error() + "; " + gitUsage)
+	}
+	if here {
+		return runGitHere(ctx, gitArgs, d)
 	}
 	if !d.rt.InContainer {
 		return refuse("runs only in a Zerops container, the zcp service, which reaches " + host + " over the project's ssh")
@@ -299,6 +304,29 @@ func runGitCmd(ctx context.Context, args []string, d gitCmdDeps) int {
 	}
 	fmt.Fprintf(d.stderr, "zcp git: %v\n", err)
 	return gitExitSSHFailed
+}
+
+// gitHere is the host that names the checkout in the current directory, on a
+// person's own machine only.
+const gitHere = "."
+
+// runGitHere runs git in the current directory with the caller's own
+// environment and streams, a merge and a pull with `zcp git`'s check.
+func runGitHere(ctx context.Context, args ops.BrokeredGitArgs, d gitCmdDeps) int {
+	cmd := exec.CommandContext(ctx, "git", args.Argv()...) //nolint:gosec // the caller's own git command
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = d.stdin, d.stdout, d.stderr
+	err := cmd.Run()
+	var exit *exec.ExitError
+	switch {
+	case ctx.Err() != nil:
+		return gitExitStopped
+	case errors.As(err, &exit):
+		return exit.ExitCode()
+	case err != nil:
+		fmt.Fprintf(d.stderr, "zcp git: %v\n", err)
+		return gitExitFailed
+	}
+	return 0
 }
 
 // unrelatedWatch passes a push's stderr through whole and notes whether HQ

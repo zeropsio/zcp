@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/auth"
-	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/testexec"
@@ -538,7 +537,7 @@ func TestGitPush_LOASIDEAHEAD_TheWaysOutNameTheRepositoryPushedTo(t *testing.T) 
 					continue
 				}
 				//nolint:gosec // test-only: the command zcp offers, over t.TempDir checkouts
-				cmd := exec.CommandContext(t.Context(), "sh", "-c", "cd "+lab.dir+" && "+option.Command)
+				cmd := exec.CommandContext(t.Context(), "sh", "-c", "cd "+lab.dir+" && "+strings.ReplaceAll(option.Command, "zcp git appdev ", "git "))
 				if out, err := cmd.CombinedOutput(); (err != nil) != tc.pushedOn {
 					t.Fatalf("%s: %v: %s", option.Command, err, out)
 				}
@@ -587,7 +586,7 @@ func TestGitPushRejection_LOSOURCE_PullsOnThePushedBranch(t *testing.T) {
 					return "", nil
 				}
 			}
-			got := classifyGitPushNonFastForward(run, configuredRemote, "", tc.source+":main").Next
+			got := classifyGitPushNonFastForward(run, "zcp git app", configuredRemote, "", tc.source+":main").Next
 			if !tc.wantPulls {
 				if len(got) != 1 || got[0].Name != "replace-remote" {
 					t.Fatalf("want only replacement, got %+v", got)
@@ -595,7 +594,7 @@ func TestGitPushRejection_LOSOURCE_PullsOnThePushedBranch(t *testing.T) {
 				return
 			}
 			for i, flag := range []string{"--rebase", "--no-rebase"} {
-				want := "git switch --no-guess --no-overwrite-ignore -- 'topic' && git pull " + flag + " origin 'main'"
+				want := "zcp git app switch --no-guess --no-overwrite-ignore -- 'topic' && zcp git app pull " + flag + " origin 'main'"
 				if len(got) <= i || got[i].Command != want {
 					t.Errorf("want %q, got %+v", want, got)
 				}
@@ -606,10 +605,10 @@ func TestGitPushRejection_LOSOURCE_PullsOnThePushedBranch(t *testing.T) {
 
 // The switch to the pushed branch stops at a file git ignores here and that
 // branch tracks, and the warning before a first push names the local branch of
-// a tracked refspec.
+// a tracked refspec, as Git resolves it.
 //
-// witness: internal/tools/git_push_rejection.go | git switch --no-guess --no-overwrite-ignore -- → git switch --no-guess --
-// witness: internal/tools/git_push_remote_state.go | source, _ := ops.GitPushEnds(s.Ref) → source := s.Ref
+// witness: internal/tools/git_push_rejection.go | switch --no-guess --no-overwrite-ignore -- → switch --no-guess --
+// witness: internal/tools/git_push_remote_state.go | localBranch: pushedLocalBranch(run, ref) → localBranch: strings.Split(ref, ":")[0]
 func TestGitPushRejection_LOSWITCH_AnIgnoredFileStaysInTheCheckout(t *testing.T) {
 	t.Parallel()
 	remote := gitBareRemoteFixture(t)
@@ -631,16 +630,24 @@ func TestGitPushRejection_LOSWITCH_AnIgnoredFileStaysInTheCheckout(t *testing.T)
 		t.Fatal(err)
 	}
 	put("mine")
-	for _, option := range buildGitPushRejectionOptions(configuredRemote, "topic:main", "topic", probedCommit, 1)[:2] {
+	for _, option := range buildGitPushRejectionOptions("git", configuredRemote, "topic:main", "topic", probedCommit, 1)[:2] {
 		//nolint:gosec // test-only: the command zcp offers, over t.TempDir checkouts
 		out, err := exec.CommandContext(t.Context(), "sh", "-c", "cd "+dir+" && "+option.Command).CombinedOutput()
 		if body, readErr := os.ReadFile(local); err == nil || readErr != nil || string(body) != "mine" {
 			t.Errorf("%s = %v, %s: local.conf holds %q (%v), want the switch refused and the file kept", option.Name, err, out, body, readErr)
 		}
 	}
-	said := gitPushRemoteStateWarning(&gitPushRemoteStateWire{Ref: "refs/heads/topic:refs/heads/main", State: string(ops.RemoteRefDiverged), remoteHead: probedCommit})
-	if !strings.Contains(said, "-- 'topic' && git pull --rebase") {
-		t.Errorf("the warning says %q, want the switch to topic", said)
+	runGitFixtureCmd(t, dir, "push", "-q", "origin", "topic:main")
+	run := func(args ...string) (string, error) {
+		//nolint:gosec // test-only, over t.TempDir checkouts
+		out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...).Output()
+		return string(out), err
+	}
+	for _, ref := range []string{"refs/heads/main:refs/heads/main", "HEAD:main"} {
+		said := gitPushRemoteStateWarning(probeGitPushRemoteState(run, localGitCall, ref))
+		if !strings.Contains(said, "-- 'main' && zcp git . pull --rebase") {
+			t.Errorf("the warning for %s says %q, want the switch to main", ref, said)
+		}
 	}
 }
 
@@ -657,8 +664,27 @@ func TestGitPushRejection_LOHEADUNREAD_AnUnreadHeadIsNotReplaced(t *testing.T) {
 		return "refs/heads/main", nil
 	}
 	for _, remote := range []string{"https://git.example/other.git", configuredRemote} {
-		if got := classifyGitPushNonFastForward(run, remote, "", "main").Next; len(got) != 2 {
+		if got := classifyGitPushNonFastForward(run, localGitCall, remote, "", "main").Next; len(got) != 2 {
 			t.Errorf("%s offers %d ways out, want 2: %+v", remote, len(got), got)
+		}
+	}
+}
+
+// witness: internal/tools/git_push_rejection.go | call += " -C " + ops.ShellQuote(dir) → call += ops.ShellQuote(dir)[:0]
+// witness: internal/tools/git_push_rejection.go | own = cmp.Or(meta.WorkingDirFor(host), own) → own = cmp.Or(own, meta.WorkingDirFor(host))
+func TestGitPushRejection_LOGUARD_TheWaysOutRunZcpsGitInThePushedCheckout(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	if err := workflow.WriteServiceMeta(stateDir, &workflow.ServiceMeta{Hostname: "api", CodeVolume: &topology.CodeVolume{MountPath: "/var/www/api"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ host, dir, want string }{
+		{"app", "/var/www", "zcp git app"},
+		{"app", "/var/www/web", "zcp git app -C '/var/www/web'"},
+		{"api", "/var/www/api/", "zcp git api"},
+	} {
+		if got := checkoutGitCall(stateDir, tt.host, tt.dir); got != tt.want {
+			t.Errorf("git in %s of %s is %q, want %q", tt.dir, tt.host, got, tt.want)
 		}
 	}
 }

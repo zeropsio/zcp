@@ -182,6 +182,47 @@ func TestRunGitCmd_NotInContainer_Refused(t *testing.T) {
 	assertGitRefused(t, args, code, stdout, stderr, ssh)
 }
 
+// witness: cmd/zcp/git.go | here := host == gitHere && !d.rt.InContainer → here := false
+// witness: cmd/zcp/git.go | return exit.ExitCode() → return 0
+func TestRunGitCmd_GLOwnMachine_GitRunsInTheCurrentFolder(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	env := filepath.Join(dir, ".env")
+	zcpGit := func(want int, args ...string) string {
+		t.Helper()
+		ssh := &fakeGitSSH{}
+		deps, stdout, stderr := gitTestDeps(t.TempDir(), ssh)
+		deps.rt = runtime.Info{}
+		if code := runGitCmd(t.Context(), append([]string{".", "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...), deps); code != want || len(ssh.calls) != 0 {
+			t.Fatalf("zcp git . %q exit = %d over %d ssh calls, want %d here: %s%s", args, code, len(ssh.calls), want, stdout, stderr)
+		}
+		return stderr.String()
+	}
+	zcpGit(0, "init", "-q", "-b", "main")
+	zcpGit(0, "commit", "-q", "--allow-empty", "-m", "start")
+	zcpGit(0, "checkout", "-q", "-b", "topic")
+	if err := os.WriteFile(env, []byte("PUSHED=1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	zcpGit(0, "add", ".env")
+	zcpGit(0, "commit", "-q", "-m", "track it")
+	zcpGit(0, "checkout", "-q", "main")
+	zcpGit(0, "commit", "-q", "--allow-empty", "-m", "here")
+	for file, body := range map[string]string{env: "LOCAL=1", filepath.Join(dir, ".git", "info", "exclude"): ".env\n"} {
+		if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if said := zcpGit(1, "merge", "--no-edit", "topic"); !strings.Contains(said, "\n.env\n") {
+		t.Errorf("the merge says %q, want .env named", said)
+	}
+	if body, err := os.ReadFile(env); err != nil || string(body) != "LOCAL=1" {
+		t.Errorf(".env holds %q (%v), want the person's own", body, err)
+	}
+}
+
 // TestRunGitCmd_PlainCall_StdinOnlyWhenGitReadsIt: a plain call hands ssh the
 // caller's stdin only when the argv makes git read it — the same rule a
 // relayed call forwards by — so `while read h; do zcp git "$h" status; done <

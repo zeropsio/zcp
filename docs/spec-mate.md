@@ -5415,8 +5415,8 @@ Witnesses: `TestProjectClient_*`, `TestReconcileHQRepositories_PlainProject_*`,
 `zcp git <host> [-c <key>=<value>]... [-C <dir>] <subcommand> [<args>...]` runs one
 git command in the dev service `host`, over ssh, in its checkout (the directory zcp's record says
 its deploys run in, else `/var/www`; a lease's `/var/www`) or a cleaned `-C` path strictly below
-`/tmp/` (a dev-side worktree) or `/var/www/.crew/` (a builder's copy, where only reading
-subcommands run, with no `-c`, no `--output` and no optional lock) — never in the zcp container, never on its sshfs mount
+`/tmp/` (a dev-side worktree) or `/var/www/` (a repository inside it, or below `/var/www/.crew/` a
+builder's copy, where only reading subcommands run, with no `-c`, no `--output` and no optional lock) — never in the zcp container, never on its sshfs mount
 (`cmd/zcp/git.go`, `internal/ops/git_brokered.go`). The remote command is `/bin/sh -c '<script>'`
 whatever the login shell; the script unsets git's tracing, TLS, askpass and redirecting variables
 and runs git with `GIT_TERMINAL_PROMPT=0`, every argument ShellQuoted; before git, its shell moves
@@ -5430,9 +5430,17 @@ calls) — so any other call's remote reads nothing and a caller reading its std
 loop over hosts, keeps it. Ctrl-C or SIGTERM stops the ssh client with exit 130, saying the remote
 git may still be running and its lock clears when it finishes. Refused with exit 2 before any ssh
 call: a loopback or the container's own name, a name that is no hostname or lease alias, a call
-outside a container, a stage (naming its dev), a pool-keyed pair (naming the lease route), a lease
+outside a container to any host but `.`, a stage (naming its dev), a pool-keyed pair (naming the lease route), a lease
 alias the lease check refuses (below), and any leading option but `-c` and one `-C`. Exit 1 is a
 record zcp could not read.
+
+**A merge or pull keeps the person's files.** Before git's own `merge` or `pull` runs, its arguments as
+given, a check reads what the other side tracks and stops, naming the files, when git would write
+over an untracked secret or an ignored file without a word. A merge leaves a file the other side did
+not change since the two parted; a rebase, asked by the call or by `pull.rebase`, first writes them
+all (GB-IGNORED, GB-DIVERGED). A pull fetches twice, so a push that lands between the two is not
+read. `rebase`, `checkout` and `switch` are git's own. Outside a container `zcp git . <args>` runs
+the same in the current folder of a person's own machine (GL-OWNMACHINE).
 
 **Leases.** A lease alias `<pool>-<n>` is asked about before any ssh call (docs/spec-workflows.md
 §8 DP-2): `ops.LeaseTargetChecked` over the API client and orchestrators `zcp init`'s lease restore
@@ -5543,7 +5551,7 @@ for itself, so there they are inert. Agent guidance names `zcp git <host> …` f
 the develop, delivery and pool-migrate atoms, the AGENTS.md git host, and the words zcp gives
 about changes, origins, branch refusals and their remedies — found by the record's repository
 (`repoDevHost`; a recipe may name it otherwise), the agent's worktrees below `/tmp/wt-<branch>` in
-the dev service; a lease's git stays `ssh <alias> "cd /var/www && …"`, and a project without a Mate
+the dev service, and a lease by its alias; a project without a Mate
 keeps `zcp hq git` on its mounted checkout (§6.7), where `zcp git` has no Mate identity to answer
 with: a text it reads too keeps the commands it gave before `zcp git` — the git-push refusal and
 pool-migrate's work branch byte for byte, gated on `runtime.Info.MateEnabled`; an atom, which has
@@ -7089,8 +7097,8 @@ through `confirmGitPushSetupContainer`, and a remote of the user's own stays the
   fetch and fast-forward `<branch>` before your next push", with `zcp git <host> fetch origin &&
   zcp git <host> merge --ff-only origin/<branch>` where the branch is checked out in the
   repository's dev service — its checkout, or its `/tmp/wt-<branch>` worktree there (`-C`) — or,
-  for a branch leases hold, `ssh <alias> "cd /var/www && git fetch origin && git merge --ff-only
-  origin/<branch>"` in each lease of it; a push past HQ's commit, or a change without the field, reads as
+  for a branch leases hold, `zcp git <alias> fetch origin && zcp git <alias> merge --ff-only
+  origin/<branch>` in each lease of it; a push past HQ's commit, or a change without the field, reads as
   before. zcp does not read the agent's checkouts for it (they are other containers, reached only
   over ssh), so the line is said once even where the branch was fast-forwarded already — a
   fast-forward there is a no-op (`TestHQChangeStanding_CorePushAtHead_SaidOnce`,

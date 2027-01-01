@@ -18,6 +18,10 @@ type gitPushRemoteStateWire struct {
 	// remoteHead is the commit the state was read from, "" when the ref is
 	// not there.
 	remoteHead string
+	// localBranch is the local branch the ref pushes, "" for none.
+	localBranch string
+	// git is the command that runs git in the checkout.
+	git string
 }
 
 // probeGitPushRemoteState computes the `remote` block for a git-push-setup
@@ -28,7 +32,7 @@ type gitPushRemoteStateWire struct {
 // failing the otherwise-successful setup call — the wiring itself already
 // succeeded (origin synced, token/credentials proven); this is additional
 // advisory state.
-func probeGitPushRemoteState(run ops.GitRunner, ref string) *gitPushRemoteStateWire {
+func probeGitPushRemoteState(run ops.GitRunner, git, ref string) *gitPushRemoteStateWire {
 	if ref == "" {
 		ref = defaultTrackedRef
 	}
@@ -43,7 +47,7 @@ func probeGitPushRemoteState(run ops.GitRunner, ref string) *gitPushRemoteStateW
 		remoteAhead, localAhead, unrelated, remoteHead = probe.RemoteAhead, probe.LocalAhead, probe.Unrelated, probe.RemoteHead
 	}
 	state := ops.ClassifyRemoteRefState(refExists, remoteAhead, localAhead, unrelated)
-	return &gitPushRemoteStateWire{Ref: ref, State: string(state), remoteHead: remoteHead}
+	return &gitPushRemoteStateWire{Ref: ref, State: string(state), remoteHead: remoteHead, localBranch: pushedLocalBranch(run, ref), git: git}
 }
 
 // gitPushRemoteStateWarning names the GIT_PUSH_NON_FAST_FORWARD options up
@@ -54,8 +58,7 @@ func gitPushRemoteStateWarning(s *gitPushRemoteStateWire) string {
 	if s == nil || !ops.RemoteRefState(s.State).NeedsPushDecision() {
 		return ""
 	}
-	source, _ := ops.GitPushEnds(s.Ref)
-	opts := buildGitPushRejectionOptions(configuredRemote, s.Ref, strings.TrimPrefix(source, "refs/heads/"), s.remoteHead, 0)
+	opts := buildGitPushRejectionOptions(s.git, configuredRemote, s.Ref, s.localBranch, s.remoteHead, 0)
 	names := make([]string, 0, len(opts))
 	for _, o := range opts {
 		names = append(names, fmt.Sprintf("%s (%s)", o.Name, o.Command))

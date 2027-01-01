@@ -193,6 +193,9 @@ func TestGitPush_NonFastForward_Classified(t *testing.T) {
 			if !strings.Contains(text, `"remoteAhead":2`) {
 				t.Errorf("expected remoteAhead=2 from the probe, got: %s", text)
 			}
+			if !strings.Contains(text, "zcp git appdev push --force-with-lease") {
+				t.Errorf("the ways out are not zcp's git in the dev service: %s", text)
+			}
 		})
 	}
 
@@ -229,6 +232,9 @@ func TestGitPush_NonFastForward_Classified(t *testing.T) {
 		}
 		if !strings.Contains(text, `"gitPushRejection"`) {
 			t.Errorf("expected a gitPushRejection payload, got: %s", text)
+		}
+		if !strings.Contains(text, "zcp git . pull --rebase") || !strings.Contains(text, "zcp git . pull --no-rebase") {
+			t.Errorf("the ways out are not zcp's git in the checkout: %s", text)
 		}
 	})
 }

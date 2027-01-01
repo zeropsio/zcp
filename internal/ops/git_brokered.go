@@ -1,14 +1,12 @@
 package ops
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/zeropsio/zcp/internal/ops/git"
@@ -41,8 +39,8 @@ type BrokeredGitArgs struct {
 	// Config is each leading `-c <key=value>`, in order.
 	Config []string
 	// Dir is the leading `-C <dir>`, cleaned: an absolute path strictly below
-	// /tmp/ (a dev-side worktree) or a builder's copy, which is read only; ""
-	// for none.
+	// /tmp/ (a dev-side worktree) or /var/www/ (a repository inside the
+	// checkout, or a builder's copy, which is read only); "" for none.
 	Dir string
 	// Subcommand is the first argument that is no leading option.
 	Subcommand string
@@ -63,109 +61,101 @@ func (args BrokeredGitArgs) Argv() []string {
 	return args.appendCommand(argv)
 }
 
-// A command-scoped alias runs the check in the worktree root with the same
-// -C, config and credential helper as the fetch and merge. A pull then moves
-// its submodules when it or the checkout's configuration says so, and a
-// rebase asked beside --ff-only changes nothing, both as git's own pull does.
+// A merge or pull runs as git's own, its arguments as given, behind a check
+// that stops it before it writes over a file git does not bring back. The
+// command-scoped alias runs in the worktree root with the same -C, config and
+// credential helper as the command. A pull fetches twice, for the check and
+// for itself.
 func (args BrokeredGitArgs) appendCommand(argv []string) []string {
-	plain := func() []string {
-		argv = append(argv, args.Subcommand)
-		return append(argv, args.Rest...)
-	}
-	if (args.Subcommand != "merge" && args.Subcommand != "pull") || !slices.Contains(args.Rest, "--ff-only") {
-		return plain()
-	}
-
-	var rest []string
-	var resolve, mergeOnly string // mergeOnly: a pull's options fetch does not know
-	after := ""                   // a pull's update of its submodules, as git's own pull ends
-	if args.Subcommand == "pull" {
-		recurse := ""
-		for _, a := range args.Rest {
-			switch a {
-			case "--dry-run", "--help", "-h", "--no-write-fetch-head":
-				return plain()
-			case "--ff-only", "--no-rebase", "--rebase", "-r", "--rebase=true", "--rebase=merges", "--rebase=interactive", "--rebase=false", "--no-edit":
-			case "--recurse-submodules":
-				recurse = "true"
-				rest = append(rest, a)
-			case "--no-recurse-submodules":
-				recurse = "false"
-				rest = append(rest, a)
-			case "--autostash", "--no-autostash", "--stat", "--no-stat", "-n", "--summary", "--no-summary", "--commit", "--no-commit", "--log", "--no-log", "--signoff", "--no-signoff", "--no-verify", "--verify", "--verify-signatures", "--no-verify-signatures":
-				mergeOnly += " " + a
-			default:
-				if strings.HasPrefix(a, "--log=") {
-					mergeOnly += " " + ShellQuote(a)
-					continue
-				}
-				if value, ok := strings.CutPrefix(a, "--recurse-submodules="); ok {
-					recurse = strconv.FormatBool(pullRecurses(value))
-				}
-				rest = append(rest, a)
-			}
-		}
-		resolve = `git fetch "$@" || exit $?; file=$(git rev-parse --git-path FETCH_HEAD) || exit 1; ` +
-			`ref=$(awk -F '\t' '$2 == "" {print $1}' "$file") || exit 1; set --; ` +
-			`[ -n "$ref" ] || { echo 'No fetched branch to fast-forward to. Specify the remote and branch.' >&2; exit 1; }; `
-		after = ` || exit $?; recurse=` + cmp.Or(recurse, `$(git config --type=bool submodule.recurse)`) +
-			`; [ "$recurse" != true ] || git submodule update --recursive --checkout`
+	if guard := args.ownFilesGuard(); guard != "" {
+		argv = append(argv, "-c", "alias.safe-"+args.Subcommand+"=!guarded() { "+guard+"git "+args.Subcommand+` "$@"; }; guarded`, "safe-"+args.Subcommand)
 	} else {
-		var ref string
-		for i := 0; i < len(args.Rest); i++ {
-			a := args.Rest[i]
-			switch a {
-			case "--ff-only":
-				continue
-			case "-m", "-F", "--file", "-s", "--strategy", "-X", "--strategy-option", "--into-name":
-				if i+1 == len(args.Rest) {
-					return plain()
-				}
-				i++
-				rest = append(rest, a, args.Rest[i])
-			default:
-				if strings.HasPrefix(a, "-") && a != "-" {
-					rest = append(rest, a)
-					continue
-				}
-				if ref != "" || a == "" {
-					return plain()
-				}
-				ref = a
+		argv = append(argv, args.Subcommand)
+	}
+	return append(argv, args.Rest...)
+}
+
+// ownFilesGuard is the shell of appendCommand's check, "" for a call that
+// needs none. A merge leaves a file as it stands where the other side did not
+// change it since the two parted; a rebase first writes the other side's
+// every file.
+func (args BrokeredGitArgs) ownFilesGuard() string {
+	var refs string
+	how := "how=; "
+	switch args.Subcommand {
+	case "merge":
+		if slices.ContainsFunc(args.Rest, func(a string) bool {
+			return slices.Contains([]string{"--abort", "--continue", "--quit", "--help", "-h"}, a)
+		}) {
+			return ""
+		}
+		named := gitPositionals(args.Rest, "mFsX", "--file", "--strategy", "--strategy-option", "--into-name", "--cleanup")
+		if len(named) == 0 {
+			named = []string{"@{upstream}"}
+		}
+		for _, ref := range named {
+			if ref == "-" {
+				ref = "@{-1}"
+			}
+			refs += " " + ShellQuote(ref)
+		}
+	case "pull":
+		how = `how=$(git config "branch.$(git symbolic-ref -q --short HEAD).rebase" || git config pull.rebase); `
+		for _, a := range args.Rest {
+			value, valued := strings.CutPrefix(a, "--rebase=")
+			switch {
+			case a == "--dry-run", a == "--help", a == "-h":
+				return ""
+			case a == "--no-rebase":
+				how = "how=; "
+			case valued:
+				how = "how=" + ShellQuote(value) + "; "
+			case strings.HasPrefix(a, "--reb"), !strings.HasPrefix(a, "--") && strings.HasPrefix(a, "-") && strings.Contains(a, "r"):
+				how = "how=true; "
 			}
 		}
-		switch ref {
-		case "":
-			ref = "@{upstream}"
-		case "-":
-			ref = "@{-1}"
+		for _, a := range gitPositionals(args.Rest, "sXo", "--strategy", "--strategy-option", "--server-option", "--cleanup", "--upload-pack", "--depth", "--deepen", "--shallow-since", "--shallow-exclude", "--refmap", "--negotiation-tip") {
+			refs += " " + ShellQuote(a)
 		}
-		rest = append([]string{ref}, rest...)
-		resolve = `ref=$1; shift; `
+		how += "git fetch -q --no-recurse-submodules --" + refs + ` || exit $?; file=$(git rev-parse --git-path FETCH_HEAD) && refs=$(awk -F '\t' '$2 == "" {print $1}' "$file") || exit 1; `
+		refs = " $refs"
+	default:
+		return ""
 	}
-	script := `!advance() { ` + resolve +
-		`tip=$(git rev-parse --verify --end-of-options "$ref^{commit}") || exit 1; ` +
-		`own=$(` + git.OwnSecretsRead("HEAD", "$tip") + `) && lost=$(` + git.OwnIgnoredRead("HEAD", `"$tip"`) + `) || exit 1; ` +
-		`if [ -n "$own$lost" ]; then printf '%s\n' 'Move these local files outside the checkout before retrying the fast-forward.' >&2; ` +
-		`printf '%s\n' "$own" "$lost" | sed -n 's/^[^:]*://p' | sort -u >&2; exit 1; fi; ` +
-		`git merge --ff-only` + mergeOnly + ` "$@" "$tip"` + after + `; }; advance`
-	argv = append(argv, "-c", "alias.safe-advance="+script, "safe-advance")
-	return append(argv, rest...)
+	return how + `none=$(git hash-object -t tree /dev/null) && at=$(git rev-parse -q --verify HEAD || echo "$none") || exit 1; ` +
+		`for ref in` + refs + `; do tip=$(git rev-parse --verify --end-of-options "$ref^{commit}") || exit 1; ` +
+		`case $how in (''|[Ff]alse|[Nn]o|[Oo]ff|0) kept=$(git merge-base "$at" "$tip") || kept=$none; parted=$kept;; (*) kept=$at; parted=$none;; esac; ` +
+		`own=$(` + git.OwnSecretsRead("$kept", "$tip") + `) && lost=$(` + git.OwnIgnoredRead(`"$at"`, `"$tip"`, `"$parted"`) + `) || exit 1; ` +
+		`if [ -n "$own$lost" ]; then printf '%s\n' 'Move these local files outside the checkout before retrying: git would write over them.' >&2; ` +
+		`printf '%s\n' "$own" "$lost" | sed -n 's/^[^:]*://p' | sort -u >&2; exit 1; fi; done; `
 }
 
-// pullRecurses is whether git reads value of --recurse-submodules as a yes:
-// true, yes, on, on-demand and every number but zero, in any case. What git
-// reads as neither ends the fetch before it.
-func pullRecurses(value string) bool {
-	switch strings.ToLower(value) {
-	case "false", "no", "off":
-		return false
+// gitPositionals are the arguments of a git subcommand that are neither
+// options nor an option's value: short names the one-letter options that take
+// one, long the others. A one-letter option's value may be attached.
+func gitPositionals(rest []string, short string, long ...string) []string {
+	var found []string
+	for i := 0; i < len(rest); i++ {
+		a := rest[i]
+		switch {
+		case a == "--":
+			return append(found, rest[i+1:]...)
+		case a == "-" || !strings.HasPrefix(a, "-"):
+			found = append(found, a)
+		case strings.HasPrefix(a, "--"):
+			if slices.Contains(long, a) {
+				i++
+			}
+		// -S and -j take only an attached value.
+		case strings.IndexAny(a, short) == len(a)-1 && !strings.ContainsAny(a, "Sj"):
+			i++
+		}
 	}
-	return strings.Trim(value, "0") != ""
+	return found
 }
 
-// brokeredGitDirRoot is the only tree a `-C` may name: dev-side worktrees
-// live below it, and the checkout itself is reached without -C.
+// brokeredGitDirRoot is a tree a `-C` may name beside DevRepoRoot's: dev-side
+// worktrees live below it, and the checkout itself is reached without -C.
 const brokeredGitDirRoot = "/tmp/"
 
 // brokeredGitCrewRoot holds the copies the Mate's builders work in, one
@@ -209,8 +199,8 @@ func (args BrokeredGitArgs) checkCrewRead() error {
 
 // ParseBrokeredGitArgs checks the git argv of a `zcp git` call. Before the
 // subcommand only `-c <key=value>` and a single `-C <dir>` are accepted, the
-// dir cleaned and strictly below /tmp/, or a builder's copy for a reading
-// subcommand (checkCrewRead); every other leading option
+// dir cleaned and strictly below /tmp/ or /var/www/, a builder's copy only for
+// a reading subcommand (checkCrewRead); every other leading option
 // (--git-dir, --work-tree, --exec-path, …) is refused, and so is a call with
 // no subcommand. What follows the subcommand is the subcommand's and is not
 // read.
@@ -227,7 +217,7 @@ func ParseBrokeredGitArgs(args []string) (BrokeredGitArgs, error) {
 			parsed.Config = append(parsed.Config, args[i])
 		case arg == "-C":
 			if i+1 >= len(args) {
-				return BrokeredGitArgs{}, errors.New("-C needs a directory under /tmp/ or " + brokeredGitCrewRoot + " after it")
+				return BrokeredGitArgs{}, errors.New("-C needs a directory under /tmp/ or " + DevRepoRoot + "/ after it")
 			}
 			if parsed.Dir != "" {
 				return BrokeredGitArgs{}, errors.New("-C may be given once")
@@ -239,7 +229,7 @@ func ParseBrokeredGitArgs(args []string) (BrokeredGitArgs, error) {
 			}
 			parsed.Dir = dir
 		case strings.HasPrefix(arg, "-"):
-			return BrokeredGitArgs{}, fmt.Errorf("%q is refused before the subcommand: only -c <key>=<value> and -C <dir under /tmp/ or %s> are accepted there", arg, brokeredGitCrewRoot)
+			return BrokeredGitArgs{}, fmt.Errorf("%q is refused before the subcommand: only -c <key>=<value> and -C <dir under /tmp/ or %s/> are accepted there", arg, DevRepoRoot)
 		case arg == "":
 			return BrokeredGitArgs{}, errors.New("no git subcommand given")
 		default:
@@ -254,12 +244,12 @@ func ParseBrokeredGitArgs(args []string) (BrokeredGitArgs, error) {
 }
 
 // brokeredGitDir is dir cleaned, when it is an absolute path strictly below
-// /tmp/ — a dev-side worktree — or below the builders' copies, and refuses anything else: the checkout, /,
-// /tmp itself, a relative path, or one that climbs out of /tmp/ with "..".
+// /tmp/ — a dev-side worktree — or below /var/www/, and refuses anything else:
+// /var/www, the copies' own folder, /, /tmp itself, a relative path, or one that climbs out with "..".
 func brokeredGitDir(dir string) (string, error) {
 	clean := path.Clean(dir)
-	if !path.IsAbs(dir) || (!strings.HasPrefix(clean, brokeredGitDirRoot) && !strings.HasPrefix(clean, brokeredGitCrewRoot)) {
-		return "", fmt.Errorf("-C %q is refused: only an absolute path below %s (a worktree of the checkout) or %s (a builder's copy, only read) is accepted; the checkout itself is reached without -C", dir, brokeredGitDirRoot, brokeredGitCrewRoot)
+	if !path.IsAbs(dir) || (!strings.HasPrefix(clean, brokeredGitDirRoot) && (!strings.HasPrefix(clean, DevRepoRoot+"/") || clean+"/" == brokeredGitCrewRoot)) {
+		return "", fmt.Errorf("-C %q is refused: only an absolute path below %s (a worktree of the checkout) or %s/ (a repository inside it, or a builder's copy, only read) is accepted; the checkout itself is reached without -C", dir, brokeredGitDirRoot, DevRepoRoot)
 	}
 	return clean, nil
 }

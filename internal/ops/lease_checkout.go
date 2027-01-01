@@ -318,7 +318,7 @@ func leaseCheckoutSteps(workDir, repo, branch, base, from, hqURL, tokenScope str
 // switch to one of commits would overwrite an ignored file or an untracked secret.
 func keepOwn(commits ...string) string {
 	ignored := "for target in " + strings.Join(commits, " ") + "; do " +
-		git.OwnIgnoredRead("HEAD", `"$target"`) + " || exit 1; done"
+		git.OwnIgnoredRead("HEAD", `"$target"`, "") + " || exit 1; done"
 	return "{ [ -z \"$mine\" ] || { own=$(" + git.OwnSecretsRead("", commits...) + " && " + ignored + ") || exit 1; " +
 		"[ -z \"$own\" ] || { printf '%s\\n' \"$own\" >&2; exit " + strconv.Itoa(leaseOwnFileExit) + "; }; }; }"
 }

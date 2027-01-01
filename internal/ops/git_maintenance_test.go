@@ -75,7 +75,12 @@ func TestGitRelay_GRNoAuto_ReadOnlySkipsAutomaticMaintenance(t *testing.T) {
 			if tc.readOnly {
 				fragment = "'-c' 'http.proxy=' '-c' 'gc.auto=0' '-c' 'maintenance.auto=false' "
 			}
-			fragment += ShellQuote(tc.command)
+			next := ShellQuote(tc.command)
+			if tc.command == "merge" || tc.command == "pull" {
+				// git hands its own -c on to the git the check then runs.
+				next = "'-c' 'alias.safe-" + tc.command + "="
+			}
+			fragment += next
 			quoted := ShellQuote(fragment)
 			if !strings.Contains(command, quoted[1:len(quoted)-1]) {
 				t.Errorf("relayed git %s lacks final configuration %s", tc.command, fragment)

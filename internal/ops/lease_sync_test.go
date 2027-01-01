@@ -732,17 +732,16 @@ func TestLeaseSync_PushRefused_NothingFastForwarded(t *testing.T) {
 
 // A source whose checkout is not on the lease's branch is refused naming the
 // branch it is on: zcp pushes the lease's branch only. The way back is a git
-// command the agent can run: `zcp git` in a Mate, plain ssh elsewhere.
-// witness: internal/ops/lease_sync.go | 	if d.MateEnabled { → 	if false {
+// command the agent can run, in a Mate and without one.
+// witness: internal/ops/lease_sync.go | "`zcp git %s %s`" → "`git -C %s %s`"
 func TestLeaseSync_SourceNotOnItsBranch_Refused(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name string
 		mate bool
-		call string
 	}{
-		{name: "standalone", call: "ssh hqpool-3 git -C /var/www checkout " + syncBranch},
-		{name: "a Mate", mate: true, call: "zcp git hqpool-3 checkout " + syncBranch},
+		{name: "standalone"},
+		{name: "a Mate", mate: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -760,8 +759,8 @@ func TestLeaseSync_SourceNotOnItsBranch_Refused(t *testing.T) {
 					t.Errorf("refusal %q lacks %q", pe.Message, want)
 				}
 			}
-			if !strings.Contains(pe.Suggestion, tt.call) {
-				t.Errorf("suggestion %q lacks %q", pe.Suggestion, tt.call)
+			if call := "zcp git hqpool-3 checkout " + syncBranch; !strings.Contains(pe.Suggestion, call) {
+				t.Errorf("suggestion %q lacks %q", pe.Suggestion, call)
 			}
 			if got := remote.sent("webpool-7"); len(got) != 0 {
 				t.Errorf("a refused sync reached a member: %v", got)

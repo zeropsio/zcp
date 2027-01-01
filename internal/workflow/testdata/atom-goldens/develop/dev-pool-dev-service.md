@@ -178,7 +178,7 @@ leases are keyed by branch, so they never meet.
   only when the person asks or it no longer merges cleanly: in a lease of
   it, `zcp git <alias> fetch origin` then `zcp git <alias> merge origin/main`
   (a repository outside this Mate's HQ:
-  `zcp run <alias> sh -c 'git fetch origin && git merge origin/main'`), check the preview, push,
+  fetch with `zcp run <alias> git fetch origin`, then the same merge), check the preview, push,
   sync the group's other leases and describe it again — never rebase, never
   force-push.
 - For a draft that needs work from another open branch, cut the draft from

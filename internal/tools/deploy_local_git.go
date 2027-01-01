@@ -488,7 +488,7 @@ func handleLocalGitPushFailure(
 	// user — never the generic ErrDeployFailed, and zcp never
 	// force-pushes or merges on its own to resolve it.
 	if ops.IsNonFastForwardRejection(detail) {
-		rejection := classifyGitPushNonFastForward(localGitRunner(ctx, workingDir), pushTo, effectiveRemote, branch)
+		rejection := classifyGitPushNonFastForward(localGitRunner(ctx, workingDir), localGitCall, pushTo, effectiveRemote, branch)
 		end := refused(fmt.Sprintf("git push rejected non-fast-forward: %s", detail), topology.FailureClassConfig)
 		return convertError(
 			newGitPushNonFastForwardError(hostname, detail),

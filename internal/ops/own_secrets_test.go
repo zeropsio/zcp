@@ -155,7 +155,7 @@ func ownEnvOrigin(t *testing.T) (origin string, heads map[string]string) {
 	return origin, heads
 }
 
-// witness: internal/ops/lease_checkout.go | git.OwnIgnoredRead("HEAD", `"$target"`) → git.OwnIgnoredRead(`"$target"`, `"$target"`)
+// witness: internal/ops/lease_checkout.go | git.OwnIgnoredRead("HEAD", `"$target"`, "") → git.OwnIgnoredRead(`"$target"`, `"$target"`, "")
 func TestLeaseCheckout_LPResumeIgnored_AnIgnoredFileSurvivesTheSwitch(t *testing.T) {
 	t.Parallel()
 	origin, _, feat := originWithBranches(t)
