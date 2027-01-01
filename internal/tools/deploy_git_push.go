@@ -323,16 +323,19 @@ func pushBuildsOf(ctx context.Context, client platform.Client, projectID, stateD
 			status := webhookTrigger(ctx, client, projectID, host)
 			if status.EventType == platform.IntegrationEventTag {
 				name, isTag := strings.CutPrefix(destination, "refs/tags/")
-				if !isTag {
-					// git reads tags/<name> as refs/tags/<name> too.
-					name = strings.TrimPrefix(name, "tags/")
+				names := []string{name}
+				if short, cut := strings.CutPrefix(name, "tags/"); cut && !isTag {
+					// git reads tags/<name> as refs/tags/<name> too, where
+					// it holds such a tag.
+					names = append(names, short)
 				}
+				at := slices.IndexFunc(names, func(name string) bool { return tagMatches(status.TagRegex, name) })
 				// A short name says not whether git takes it for a tag.
 				maybeTag := status.TagRegex != "" && !strings.HasPrefix(destination, "refs/") && destination != "" && destination != meta.TrackedRef
-				if (isTag || maybeTag) && tagMatches(status.TagRegex, name) {
+				if (isTag || maybeTag) && at >= 0 {
 					builds.on = append(builds.on, host)
 					if maybeTag {
-						builds.warnings = append(builds.warnings, fmt.Sprintf("%s builds only tags matching %s. This push is tracked as a possible deploy, since %s may be a branch. Check whether a build started there.", host, status.TagRegex, name))
+						builds.warnings = append(builds.warnings, fmt.Sprintf("%s builds only tags matching %s. This push is tracked as a possible deploy, since %s may be a branch. Check whether a build started there.", host, status.TagRegex, names[at]))
 					}
 					continue
 				}

@@ -434,11 +434,13 @@ func TestGitPush_GDBranch_AwaitsABuildOnlyOfTheBranchThatStartsOne(t *testing.T)
 // witness: internal/tools/deploy_git_push.go | status.EventType == platform.IntegrationEventTag → status.EventType == platform.IntegrationEventBranch
 // witness: internal/tools/deploy_local_git.go | warnings = append(warnings, p.builds.warnings...) → _ = p.builds.warnings
 // witness: internal/tools/deploy_git_push.go | if (isTag || maybeTag) && → if isTag &&
-// witness: internal/tools/deploy_git_push.go | name = strings.TrimPrefix(name, "tags/") → _ = name
-// witness: internal/tools/deploy_git_push.go | if !isTag { → if true {
-// witness: internal/tools/deploy_git_push.go | tagMatches(status.TagRegex, name) { → (true || tagMatches(status.TagRegex, name)) {
+// witness: internal/tools/deploy_git_push.go | names = append(names, short) → _ = short
+// witness: internal/tools/deploy_git_push.go | names = append(names, short) → names = []string{short}
+// witness: internal/tools/deploy_git_push.go | cut && !isTag { → cut {
+// witness: internal/tools/deploy_git_push.go | return tagMatches(status.TagRegex, name) }) → return true })
 func TestGitPush_GDWebhook_BranchPushSkipsTagsAndNamesUncertainBuilds(t *testing.T) {
 	tag := threeStageServices().WithIntegrationStatus("svc-web", platform.IntegrationStatus{EventType: platform.IntegrationEventTag, TagRegex: "^prod-.*$"})
+	under := threeStageServices().WithIntegrationStatus("svc-web", platform.IntegrationStatus{EventType: platform.IntegrationEventTag, TagRegex: "^tags/prod-.*$"})
 	const unread = "Could not read the webhook trigger for webstage"
 	for _, tc := range []struct {
 		name, branch string
@@ -452,6 +454,8 @@ func TestGitPush_GDWebhook_BranchPushSkipsTagsAndNamesUncertainBuilds(t *testing
 		{"tag by its short name", "prod-1", tag, "prod-1 may be a branch", true},
 		{"tag under tags/", "tags/prod-1", tag, "prod-1 may be a branch", true},
 		{"tag whose own name begins with tags/", "HEAD:refs/tags/tags/prod-1", tag, "webstage builds only tags matching ^prod-.*$", false},
+		{"that tag by its short name", "tags/prod-1", under, "tags/prod-1 may be a branch", true},
+		{"another one under tags/", "tags/v1", under, "webstage builds only tags matching ^tags/prod-.*$", false},
 		{"lookup unavailable", "main", platform.NewMock(), unread, true},
 		{"status unavailable", "main", threeStageServices().WithError("GetServiceStackIntegrationStatus", errors.New("unavailable")), unread, true},
 	} {
