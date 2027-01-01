@@ -82,7 +82,7 @@ type GitHubStand int
 const (
 	// GitHubUnknown: HQ cannot tell, says a word this zcp does not know, or was not read.
 	GitHubUnknown GitHubStand = iota
-	// GitHubWorks: HQ mirrors the repository, and GitHub answers a fetch.
+	// GitHubWorks: HQ mirrors the repository and merging waits for nothing there.
 	GitHubWorks
 	// GitHubStopped: merging waits until the connection is restored.
 	GitHubStopped
@@ -108,6 +108,12 @@ func (a GitHubAnswer) Say() string {
 		return a.Why + "; an Owner or Admin restores it in Mate"
 	}
 	return a.Why
+}
+
+// Fetches is whether GitHub answers a fetch: while the connection works, and
+// also where only files HQ refuses hold merging.
+func (a GitHubAnswer) Fetches() bool {
+	return a.Stands == GitHubWorks || a.Word == "content_refused"
 }
 
 const gitHubStopUnnamed = "the repository is archived or gone there, or the GitHub app is suspended, replaced or removed; a person restores it in Mate"

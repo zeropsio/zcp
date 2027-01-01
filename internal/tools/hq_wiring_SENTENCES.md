@@ -15,4 +15,4 @@
 - HM-OLDACTS — The command that realigns GitHub and HQ, a fetch from GitHub with it, is offered only while the connection works, whatever HQ's sentence on it, and offered once it works again. Breaks: a Mate is sent to fetch from a repository whose app GitHub suspended, and tells the person its own failed fetch.
 - HM-STARTSTOP — Develop's start says of a pair whose GitHub connection stopped that merging waits, HQ's sentence and who restores it, even where its remote is still valid. Breaks: the start says HQ mirrors a repository whose app GitHub suspended.
 - HM-STARTUNCLEAR — Develop's start calls the mirror's state unknown while HQ's answer on the connection is unclear or a word this zcp does not know. Breaks: the start says HQ mirrors a repository HQ cannot reach.
-- HM-STARTFETCH — Develop's start names the fetch that continues a branch pushed to GitHub only while the connection works. Breaks: an agent is given a fetch GitHub refuses.
+- HM-STARTFETCH — Develop's start names the fetch that continues a branch pushed to GitHub only while GitHub answers one, also where refused files hold merging. Breaks: an agent is given a fetch GitHub refuses.

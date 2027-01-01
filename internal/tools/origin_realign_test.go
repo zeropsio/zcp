@@ -54,14 +54,15 @@ func TestOriginAnswer_ORRealign_ConnectedCarriesTheRealignment(t *testing.T) {
 	}
 }
 
-// OR-REFWORKS — The connected answer for a branch or tag names the fetch from GitHub only while the connection works, else that it can be asked for again once it does; breaks: the agent runs a fetch GitHub refuses and reports a missing branch.
+// OR-REFWORKS — The connected answer for a branch or tag names the fetch from GitHub only while GitHub answers one, also where refused files hold merging, which it says, else that it can be asked for again; breaks: the agent runs a fetch GitHub refuses and reports a missing branch.
+// witness: internal/hq/repos.go | a.Stands == GitHubWorks || a.Word == "content_refused" → a.Stands == GitHubWorks
 // witness: internal/tools/origin.go | if !works && req.Ref != "" { → if works && req.Ref == "" {
 func TestOriginAnswer_ORRefWorks_AFetchOnlyWhileItWorks(t *testing.T) {
 	t.Parallel()
 	const url = "https://github.com/acme/later"
 	app := "a1"
 	state := hq.NewMateState(hq.MateFacts{AppID: &app, Repos: []hq.MateRepo{{Name: "app", Origin: &hq.RepoOrigin{URL: url, Mode: hq.OriginOnGitHub, Main: "copied"}}}})
-	for word, works := range map[string]bool{"in_step": true, "content_refused": false, "unknown": false} {
+	for word, works := range map[string]bool{"in_step": true, "content_refused": true, "suspended": false, "unknown": false} {
 		remotes := func(string) ([]hq.AppRepo, error) {
 			return []hq.AppRepo{{Name: "app", Remote: &hq.RepoRemote{URL: url, Via: hq.RemoteViaApp}, Connection: connectionSays(word, "x", "A sentence.", "")}}, nil
 		}
@@ -71,6 +72,9 @@ func TestOriginAnswer_ORRefWorks_AFetchOnlyWhileItWorks(t *testing.T) {
 		}
 		if strings.Contains(got.NextActions, "fetch "+url) != works || strings.Contains(got.NextActions, "again once its GitHub connection works") == works {
 			t.Errorf("%s: works %v, said %s", word, works, got.NextActions)
+		}
+		if strings.Contains(got.NextActions, "Merging waits: A sentence.") != (word == "content_refused") {
+			t.Errorf("%s: whether merging waits reads %s", word, got.NextActions)
 		}
 	}
 }

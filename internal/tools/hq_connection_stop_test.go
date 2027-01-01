@@ -165,11 +165,11 @@ func TestKeptOnGitHub_HMStartUnclear_ClaimsNoMirror(t *testing.T) {
 	}
 }
 
-// HM-STARTFETCH: Develop's start names the fetch that continues a branch pushed to GitHub only while the connection works; breaks: an agent is given a fetch GitHub refuses.
-// witness: internal/tools/hq_origin_kept.go | if github.Stands == hq.GitHubWorks && → if github.Stands != hq.GitHubStopped &&
+// HM-STARTFETCH: Develop's start names the fetch that continues a branch pushed to GitHub only while GitHub answers one, also where refused files hold merging; breaks: an agent is given a fetch GitHub refuses.
+// witness: internal/tools/hq_origin_kept.go | if github.Fetches() && → if
 func TestKeptOnGitHub_HMStartFetch_OnlyWhileItWorks(t *testing.T) {
 	t.Parallel()
-	for word, want := range map[string]bool{"in_step": true, "suspended": false, "unknown": false, "resting": false} {
+	for word, want := range map[string]bool{"in_step": true, "content_refused": true, "suspended": false, "unknown": false, "resting": false} {
 		said := startSays(t, connectionSays(word, "x", "A sentence.", ""))
 		if got := strings.Contains(said, "fetch "+stoppedOnGitHub); got != want {
 			t.Errorf("%s: a fetch from GitHub offered %v, want %v: %s", word, got, want, said)

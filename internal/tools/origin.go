@@ -479,8 +479,12 @@ func connectedGitHub(hqc hq.Client, remotes func(app string) ([]hq.AppRepo, erro
 	if err != nil {
 		return " Whether GitHub's default branch and HQ's `main` are in step did not read: start develop, which says so and how to bring them back in step.", false
 	}
-	switch github := hq.GitHubIn(listed, repo, origin); github.Stands {
+	github := hq.GitHubIn(listed, repo, origin)
+	switch github.Stands {
 	case hq.GitHubStopped, hq.GitHubOff:
+		if github.Fetches() {
+			return fmt.Sprintf(" Merging waits: %s.", github.Say()), true
+		}
 		return fmt.Sprintf(" HQ cannot reach it on GitHub now: %s.", github.Say()), false
 	case hq.GitHubUnknown:
 		return "", false

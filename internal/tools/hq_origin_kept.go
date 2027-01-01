@@ -322,7 +322,7 @@ func hqKeptOnGitHub(stateDir string, state hq.MateRead, remotes func(app string)
 		route := repoRoute{host: m.Hostname}
 		if moved != nil {
 			line := m.Hostname + ": " + originMovedWords(*moved)
-			if github.Stands == hq.GitHubWorks && sameGitRepository(moved.From, remote.URL) {
+			if github.Fetches() && sameGitRepository(moved.From, remote.URL) {
 				line += fmt.Sprintf(" A branch you pushed to GitHub yourself is continued under its name: take GitHub's tip of it (%s), push it to origin (%s) and open its draft with open-change.",
 					route.git("checkout <branch>", "fetch "+remote.URL+" <branch>", "merge FETCH_HEAD"), route.git("push origin <branch>"))
 			}
