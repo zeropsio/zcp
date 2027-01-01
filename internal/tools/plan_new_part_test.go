@@ -820,6 +820,9 @@ func TestPlanNewPart_NPEmptyLeft_ASeedAnEarlierReleaseLeftOpenIsClosedBeforeTheD
 // witness: internal/tools/pooled_draft.go | return base != "", err → return base == "", err
 func TestPlanNewPart_NPWorkedLeft_ASeedHoldingWorkStaysOpen(t *testing.T) {
 	t.Parallel()
+	if testing.Short() {
+		t.Skip("runs real git against a fake HQ")
+	}
 	for _, work := range []string{"a commit of its own", "described", "named anew"} {
 		for _, onto := range []string{"GitHub's empty main", "another history"} {
 			t.Run(work+" on "+onto, func(t *testing.T) {
