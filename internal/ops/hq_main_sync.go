@@ -20,7 +20,8 @@ import (
 //   - no `main`, or a `main` HQ's has or descends from → nothing: the agent's
 //     fast-forward takes HQ's in;
 //   - a seed-only `main`, nothing of the agent's on it → `main` is put on
-//     HQ's (MainFromSeed): moved by ref when the checkout is elsewhere, checked
+//     HQ's (MainFromSeed): moved by ref when no checkout is on it, left where
+//     it is while another worktree is, whose files would stay behind, checked
 //     out when it is on `main` — refused by git, nothing moved, when an
 //     uncommitted file is in the way (MainSeedInTheWay); a `main` that moves
 //     while it is switched, a commit of the person's landing on it, is theirs
@@ -47,7 +48,7 @@ func BuildMainSyncCommand(workingDir, repoURL string) string {
 		`{ ref="refs/heads/` + baseBranch + `"; new=$(git rev-parse FETCH_HEAD); old=$(git rev-parse -q --verify "$ref" || true); ` +
 			`if [ -z "$old" ] || git merge-base --is-ancestor "$old" "$new"; then exit 0; fi; ` +
 			`if [ "$(git rev-list --count "$old")" = 1 ] && [ "$(git rev-parse "$old^{tree}")" = "$(git hash-object -t tree /dev/null)" ]; then ` +
-			`if [ "$(git symbolic-ref -q HEAD)" != "$ref" ]; then git update-ref "$ref" "$new" "$old" && ` + mark(MainFromSeed+` $new`) + `; exit; fi; ` +
+			`if [ "$(git symbolic-ref -q HEAD)" != "$ref" ]; then if git worktree list --porcelain | grep -qx "branch $ref"; then exit 0; fi; git update-ref "$ref" "$new" "$old" && ` + mark(MainFromSeed+` $new`) + `; exit; fi; ` +
 			`if own=$(` + git.OwnSecretsRead("HEAD", "$new") + `) && lost=$(` + git.OwnIgnoredRead("HEAD", `"$new"`, "") + `) && [ -z "$own$lost" ] && git checkout -q --detach "$new" 2>/dev/null; then if git update-ref "$ref" "$new" "$old" 2>/dev/null; then git symbolic-ref HEAD "$ref" && ` + mark(MainFromSeed+` $new`) + `; exit; fi; ` +
 			`git checkout -q ` + shellQuote(baseBranch) + `; exit; fi; ` +
 			mark(MainSeedInTheWay) + `; printf '%s\n' "$own" "$lost"; exit 0; fi; ` +

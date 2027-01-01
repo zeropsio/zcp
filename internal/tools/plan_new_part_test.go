@@ -16,6 +16,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/zeropsio/zcp/internal/devsup"
 	"github.com/zeropsio/zcp/internal/hq"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
@@ -818,13 +819,14 @@ func TestPlanNewPart_NPEmptyLeft_ASeedAnEarlierReleaseLeftOpenIsClosedBeforeTheD
 // witness: internal/tools/pooled_part.go | whole.Revision.HeldBody != "" → false
 // witness: internal/tools/pooled_part.go | worked := !untouched || head → worked := head
 // witness: internal/tools/pooled_draft.go | (c.Title != ops.SeedTitle || b.worked[c.Number]) → c.Title != ops.SeedTitle
+// witness: internal/tools/pooled_draft.go | if b.worked[c.Number] { → if false {
 // witness: internal/tools/pooled_draft.go | return base != "", err → return base == "", err
 func TestPlanNewPart_NPWorkedLeft_ASeedHoldingWorkStaysOpen(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("runs real git against a fake HQ")
 	}
-	for _, work := range []string{"a commit of its own", "described", "named anew", "a person's words", "a person's words beside a newer head"} {
+	for _, work := range []string{"a commit of its own", "described", "named anew", "a person's words", "a person's words beside a newer head", "main taken into it"} {
 		for _, onto := range []string{"GitHub's empty main", "another history"} {
 			t.Run(work+" on "+onto, func(t *testing.T) {
 				t.Parallel()
@@ -850,6 +852,7 @@ func TestPlanNewPart_NPWorkedLeft_ASeedHoldingWorkStaysOpen(t *testing.T) {
 					seed.Body = "Keep this one, I build on it."
 				case "a person's words beside a newer head":
 					seed.Revision = &hq.ChangeRevision{HeldBody: "Keep this one, I build on it."}
+				case "main taken into it": // below, once main stands
 				default:
 					head := *f.branchHead(t.Context(), seed)
 					f.git(t.Context(), dir, "update-ref", seed.Branch, commit(head+"^{tree}", "-p", head, "-m", "Keep this work"))
@@ -858,6 +861,10 @@ func TestPlanNewPart_NPWorkedLeft_ASeedHoldingWorkStaysOpen(t *testing.T) {
 					f.landAs("app", "Ada", "ada@example.invalid", "The app", map[string]string{"index.js": "console.log('app')\n"})
 				} else {
 					f.origins["app"] = hq.RepoOrigin{URL: "https://github.com/acme/app", Mode: hq.OriginOnGitHub}
+				}
+				if work == "main taken into it" {
+					head := *f.branchHead(t.Context(), seed)
+					f.git(t.Context(), dir, "update-ref", seed.Branch, commit(head+"^{tree}", "-p", head, "-p", "refs/heads/main", "-m", "Take main in"))
 				}
 				kept := *f.branchHead(t.Context(), seed)
 				l.snapshotMate(t.Context())
@@ -872,6 +879,36 @@ func TestPlanNewPart_NPWorkedLeft_ASeedHoldingWorkStaysOpen(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// witness: internal/tools/pooled_part.go | Worked: worked, → Worked: false,
+// witness: internal/ops/pool_template.go | case c.Worked: → case false:
+func TestPlanNewPart_NPWorkedKept_ASeedSomebodyEditedIsNotWrittenOver(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("runs real git against a fake HQ")
+	}
+	l := newNewPartLabOn(t, false, nil)
+	f := l.hq
+	f.refuseWith(http.StatusServiceUnavailable, "unavailable", "", 1, func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/land") })
+	if err := l.plan(); err == nil || len(f.changes) != 1 || f.changes[0].State != hq.ChangeOpen {
+		t.Fatalf("no seed was left open: %v", err)
+	}
+	seed := &f.changes[0]
+	dir := f.repoDir(f.appID, seed.Repo)
+	head := *f.branchHead(t.Context(), seed)
+	// Her edit: the seed's files, zerops.yaml with other content.
+	f.git(t.Context(), dir, "read-tree", head)
+	f.git(t.Context(), dir, "update-index", "--cacheinfo", "100644,"+f.git(t.Context(), dir, "rev-parse", head+":"+devsup.DeclarationPath)+",zerops.yaml")
+	kept := f.git(t.Context(), dir, "-c", "user.name=Ada", "-c", "user.email=ada@example.invalid", "commit-tree", f.git(t.Context(), dir, "write-tree"), "-p", head, "-m", "Our own run command")
+	f.git(t.Context(), dir, "update-ref", seed.Branch, kept)
+	l.snapshotMate(t.Context())
+
+	err := l.plan()
+
+	if got := *f.branchHead(t.Context(), &f.changes[0]); err == nil || !strings.Contains(err.Error(), "somebody") || got != kept || f.changes[0].State != hq.ChangeOpen {
+		t.Errorf("the edited seed is %s at %s (%v), want it open at %s and the plan to say somebody worked on it", f.changes[0].State, got, err, kept)
 	}
 }
 

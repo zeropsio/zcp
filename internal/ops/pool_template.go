@@ -375,6 +375,7 @@ func SeedMainOf(found bool, paths []string) SeedMain {
 type SeedChange struct {
 	Created   bool     // HQ opened it for this ask, not handed back an open one
 	Title     string   // its title
+	Worked    bool     // somebody wrote on it, or its branch holds a commit zcp did not write
 	HeadFound bool     // its branch has a head
 	HeadTree  string   // the head's tree
 	HeadPaths []string // the files the head holds
@@ -392,15 +393,15 @@ const (
 	SeedWriteOnHead
 	// SeedWriteNothing: the head is the seed already, from a run that stopped.
 	SeedWriteNothing
-	// SeedWriteRefused: the change is not the seed's, or its head holds other
-	// files; nothing is written onto it.
+	// SeedWriteRefused: the change is not the seed's, somebody worked on it, or
+	// its head holds other files; nothing is written onto it.
 	SeedWriteRefused
 )
 
 // SeedOnto is what the seed, tree seedTree holding files, writes onto the
 // change c: only onto a change opened for the seed — one HQ opened for this
 // ask or an open one titled SeedTitle — and over a head only when that head
-// holds exactly the seed's files. Any other change HQ hands back (the Mate's
+// holds exactly the seed's files as zcp wrote them. Any other change HQ hands back (the Mate's
 // default change of code, a recipe change) is refused untouched.
 func SeedOnto(c SeedChange, seedTree string, files map[string]string) SeedWrite {
 	switch {
@@ -410,6 +411,8 @@ func SeedOnto(c SeedChange, seedTree string, files map[string]string) SeedWrite 
 		return SeedWriteRoot
 	case c.HeadTree == seedTree:
 		return SeedWriteNothing
+	case c.Worked:
+		return SeedWriteRefused
 	case len(c.HeadPaths) != len(files):
 		return SeedWriteRefused
 	}

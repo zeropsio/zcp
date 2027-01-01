@@ -264,9 +264,13 @@ type BranchCommit struct {
 }
 
 // CommitsSince is each commit of rev's history that main's does not hold,
-// newest first. Both are whole histories (Fetch).
+// newest first; main is "" for a main with no history. Both are whole
+// histories (Fetch).
 func (s *Scratch) CommitsSince(ctx context.Context, main, rev string) ([]BranchCommit, error) {
-	out, err := s.git(ctx, nil, "log", "-z", "--topo-order", "--format=%H %P%n%B", main+".."+rev)
+	if main != "" {
+		rev = main + ".." + rev
+	}
+	out, err := s.git(ctx, nil, "log", "-z", "--topo-order", "--format=%H %P%n%B", rev)
 	if err != nil || out == "" {
 		return nil, err
 	}

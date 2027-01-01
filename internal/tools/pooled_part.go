@@ -977,7 +977,7 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 		return pooledHQError("HQ did not open the seed in "+full, err)
 	}
 	change := opened.Change
-	pushed, err := pushSeed(ctx, scratch, opened, tree, files)
+	pushed, err := pushSeed(ctx, scratch, opened, head, tree, files)
 	if foreign := (*foreignSeedChangeError)(nil); errors.As(err, &foreign) {
 		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
 			fmt.Sprintf("%s's %s is empty. HQ returned this Mate's existing work #%d (%q), which %s. The seed needs its own branch.", full, hqBase, change.Number, change.Title, foreign.why),
@@ -1929,7 +1929,7 @@ func (b *pooledBirth) closeOrphanedSeed(ctx context.Context, repos partRepositor
 		if err != nil {
 			return fmt.Errorf("read seed #%d's commits: %w", number, err)
 		}
-		own = !slices.ContainsFunc(commits, func(c hq.BranchCommit) bool { return strings.TrimSpace(c.Message) != seedMessage })
+		own = seedCommitsOnly(commits)
 	}
 	if !ops.SeedOrphaned(found, onMain) {
 		return nil
@@ -2011,19 +2011,33 @@ func (e *foreignSeedChangeError) Error() string { return "the change " + e.why }
 // seedMessage is the message of every commit pushSeed writes.
 const seedMessage = ops.SeedTitle + ": zerops.yaml and the dev-server declaration"
 
+// seedCommitsOnly tells whether zcp wrote every one of a seed's commits.
+func seedCommitsOnly(commits []hq.BranchCommit) bool {
+	return !slices.ContainsFunc(commits, func(c hq.BranchCommit) bool { return strings.TrimSpace(c.Message) != seedMessage })
+}
+
 // pushSeed brings the seed change's branch to tree as ops.SeedOnto decides
 // on the change HQ answered: a commit with no parent on a branch with no
 // head, so the change is the first into an empty repository; a head that is
 // the seed already (a plan sent again finds its own change) kept; a commit of
-// tree on a head holding the seed's files; any other change refused, written
+// tree on a head holding the seed's files, nobody's work on it; any other
+// change refused, written
 // nothing.
-func pushSeed(ctx context.Context, scratch *hq.Scratch, opened hq.OpenedChange, tree string, files map[string]string) (string, error) {
+func pushSeed(ctx context.Context, scratch *hq.Scratch, opened hq.OpenedChange, main, tree string, files map[string]string) (string, error) {
 	branch := opened.Change.Branch
 	head, found, err := scratch.Fetch(ctx, branch)
 	if err != nil {
 		return "", err
 	}
-	c := ops.SeedChange{Created: opened.Created, Title: opened.Change.Title, HeadFound: found}
+	worked := seedWorded(opened.Change)
+	if found && !worked {
+		commits, err := scratch.CommitsSince(ctx, main, head)
+		if err != nil {
+			return "", err
+		}
+		worked = !seedCommitsOnly(commits)
+	}
+	c := ops.SeedChange{Created: opened.Created, Title: opened.Change.Title, Worked: worked, HeadFound: found}
 	if found {
 		if c.HeadTree, err = scratch.Tree(ctx, head); err != nil {
 			return "", err
@@ -2037,6 +2051,9 @@ func pushSeed(ctx context.Context, scratch *hq.Scratch, opened hq.OpenedChange, 
 	case ops.SeedWriteRefused:
 		if !c.Created && c.Title != ops.SeedTitle {
 			return "", &foreignSeedChangeError{why: "is not the seed's"}
+		}
+		if c.Worked {
+			return "", &foreignSeedChangeError{why: "somebody worked on"}
 		}
 		return "", &foreignSeedChangeError{why: "holds files besides the seed's"}
 	case ops.SeedWriteNothing:

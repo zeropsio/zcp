@@ -601,7 +601,7 @@ func TestScratchFetchAddress_SCFetchAddress_EmptyAndDotGit(t *testing.T) {
 
 // A branch's commits are read apart from main's, and a name counts only as a
 // whole word of a text file.
-// witness: internal/hq/scratch.go | "--format=%H %P%n%B", main+".."+rev) → "--format=%H %P%n%B", rev)
+// witness: internal/hq/scratch.go | rev = main + ".." + rev → _ = main
 // witness: internal/hq/scratch.go | !beside(line[end])) { → line[end] != 0) {
 func TestScratch_SCBranchReads_MessagesAndNames(t *testing.T) {
 	t.Parallel()

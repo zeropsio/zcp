@@ -177,6 +177,9 @@ func (b *pooledBirth) draftBranch(ctx context.Context, repos partRepositories, s
 	}
 	base := "add-" + named[0].part // all of the name an earlier zcp gave
 	for _, c := range open {
+		if b.worked[c.Number] {
+			continue // somebody's own work, on main's history too once they took main in
+		}
 		carries := c.Title == title
 		if !carries {
 			if !strings.HasPrefix(c.Branch, "mate/") && !strings.HasPrefix(c.Branch, base) {

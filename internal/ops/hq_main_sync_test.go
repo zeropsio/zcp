@@ -23,6 +23,7 @@ func zcpSeedMain(t *testing.T, dir string) {
 	runGit(t, dir, "update-ref", "refs/heads/main", sha)
 }
 
+// witness: internal/ops/hq_main_sync.go | grep -qx "branch $ref" → false
 func TestMainSync_ASeedOnlyMainTakesHQsMainAndNothingOfTheAgentsMoves(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -50,6 +51,15 @@ func TestMainSync_ASeedOnlyMainTakesHQsMainAndNothingOfTheAgentsMoves(t *testing
 			},
 			want: MainFromSeed, mainIsBase: true,
 			wantFiles: map[string]string{"work.txt": "the agent's work\n"},
+		},
+		{
+			name: "zcp's seed main is checked out in another worktree, whose files a move by ref would leave behind",
+			pair: func(t *testing.T, dir string) {
+				t.Helper()
+				zcpSeedMain(t, dir)
+				runGit(t, dir, "checkout", "-q", "-b", "work", "main")
+				runGit(t, dir, "worktree", "add", "-q", filepath.Join(t.TempDir(), "wt"), "main")
+			},
 		},
 		{
 			name: "the checkout is on zcp's seed main, nothing in the way",
