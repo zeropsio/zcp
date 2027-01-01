@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/zeropsio/zcp/internal/auth"
+	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/testexec"
@@ -587,12 +588,52 @@ func TestGitPushRejection_LOSOURCE_PullsOnThePushedBranch(t *testing.T) {
 				return
 			}
 			for i, flag := range []string{"--rebase", "--no-rebase"} {
-				want := "git switch --no-guess -- 'topic' && git pull " + flag + " origin 'main'"
+				want := "git switch --no-guess --no-overwrite-ignore -- 'topic' && git pull " + flag + " origin 'main'"
 				if len(got) <= i || got[i].Command != want {
 					t.Errorf("want %q, got %+v", want, got)
 				}
 			}
 		})
+	}
+}
+
+// The switch to the pushed branch stops at a file git ignores here and that
+// branch tracks, and the warning before a first push names the local branch of
+// a tracked refspec.
+//
+// witness: internal/tools/git_push_rejection.go | git switch --no-guess --no-overwrite-ignore -- → git switch --no-guess --
+// witness: internal/tools/git_push_remote_state.go | source, _ := ops.GitPushEnds(s.Ref) → source := s.Ref
+func TestGitPushRejection_LOSWITCH_AnIgnoredFileStaysInTheCheckout(t *testing.T) {
+	t.Parallel()
+	remote := gitBareRemoteFixture(t)
+	dir := gitWorkingRepoFixture(t, remote, "first")
+	local := filepath.Join(dir, "local.conf")
+	put := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(local, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runGitFixtureCmd(t, dir, "push", "-q", "origin", "main")
+	runGitFixtureCmd(t, dir, "checkout", "-q", "-b", "topic")
+	put("tracked")
+	runGitFixtureCmd(t, dir, "add", "local.conf")
+	runGitFixtureCmd(t, dir, "commit", "-q", "-m", "track it")
+	runGitFixtureCmd(t, dir, "checkout", "-q", "main")
+	if err := os.WriteFile(filepath.Join(dir, ".git", "info", "exclude"), []byte("local.conf\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	put("mine")
+	for _, option := range buildGitPushRejectionOptions(configuredRemote, "topic:main", "topic", probedCommit, 1)[:2] {
+		//nolint:gosec // test-only: the command zcp offers, over t.TempDir checkouts
+		out, err := exec.CommandContext(t.Context(), "sh", "-c", "cd "+dir+" && "+option.Command).CombinedOutput()
+		if body, readErr := os.ReadFile(local); err == nil || readErr != nil || string(body) != "mine" {
+			t.Errorf("%s = %v, %s: local.conf holds %q (%v), want the switch refused and the file kept", option.Name, err, out, body, readErr)
+		}
+	}
+	said := gitPushRemoteStateWarning(&gitPushRemoteStateWire{Ref: "refs/heads/topic:refs/heads/main", State: string(ops.RemoteRefDiverged), remoteHead: probedCommit})
+	if !strings.Contains(said, "-- 'topic' && git pull --rebase") {
+		t.Errorf("the warning says %q, want the switch to topic", said)
 	}
 }
 

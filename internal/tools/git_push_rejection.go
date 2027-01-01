@@ -54,7 +54,7 @@ func buildGitPushRejectionOptions(remote, ref, localBranch, remoteHead string, r
 	}
 	pushed := strings.TrimPrefix(ref, "+")
 	source, branch := ops.GitPushEnds(ref)
-	switchBranch := "git switch --no-guess -- " + ops.ShellQuote(localBranch) + " && "
+	switchBranch := "git switch --no-guess --no-overwrite-ignore -- " + ops.ShellQuote(localBranch) + " && "
 	options := []GitPushRejectionOption{
 		{
 			Name:        "rebase",
