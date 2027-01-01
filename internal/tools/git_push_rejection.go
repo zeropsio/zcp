@@ -77,7 +77,7 @@ func buildGitPushRejectionOptions(git, remote, ref, localBranch, remoteHead stri
 				"Discard the remote's %d commit(s) and replace the ref with your local %s. Destructive to the remote's history — requires the user's explicit say-so before running.",
 				remoteAhead, source,
 			),
-			Command: fmt.Sprintf("%s push --force-with-lease=%s:%s %s %s", git, branch, remoteHead, remote, pushed),
+			Command: fmt.Sprintf("%s push --no-follow-tags --force-with-lease=%s:%s %s %s", git, branch, remoteHead, remote, pushed),
 		},
 	}
 	if remoteHead == "" {

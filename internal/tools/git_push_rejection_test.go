@@ -193,7 +193,7 @@ func TestGitPush_NonFastForward_Classified(t *testing.T) {
 			if !strings.Contains(text, `"remoteAhead":2`) {
 				t.Errorf("expected remoteAhead=2 from the probe, got: %s", text)
 			}
-			if !strings.Contains(text, "zcp git appdev push --force-with-lease") {
+			if !strings.Contains(text, "zcp git appdev push --no-follow-tags --force-with-lease") {
 				t.Errorf("the ways out are not zcp's git in the dev service: %s", text)
 			}
 		})

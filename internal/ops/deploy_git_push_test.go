@@ -27,7 +27,7 @@ func TestBuildGitPushCommand_Basic(t *testing.T) {
 				"-c credential.helper= -c credential.helper='!f()",
 				`password=$GIT_TOKEN`,
 				"GIT_TERMINAL_PROMPT=0 git",
-				"push -u origin 'main'",
+				"push --no-follow-tags -u origin 'main'",
 			},
 			// Pre-flight gates ensure .git + HEAD exist before this command
 			// runs. The old init+auto-commit fallbacks are gone (they masked
@@ -53,7 +53,7 @@ func TestBuildGitPushCommand_Basic(t *testing.T) {
 			remoteURL: "https://github.com/user/repo",
 			branch:    "develop",
 			wantParts: []string{
-				"push -u origin 'develop'",
+				"push --no-follow-tags -u origin 'develop'",
 			},
 			skipParts: []string{
 				"git init",
@@ -66,7 +66,7 @@ func TestBuildGitPushCommand_Basic(t *testing.T) {
 			remoteURL: "https://github.com/user/repo",
 			branch:    "",
 			wantParts: []string{
-				"push -u origin 'main'",
+				"push --no-follow-tags -u origin 'main'",
 			},
 		},
 		{
@@ -75,7 +75,7 @@ func TestBuildGitPushCommand_Basic(t *testing.T) {
 			remoteURL: "",
 			branch:    "main",
 			wantParts: []string{
-				"push -u origin 'main'",
+				"push --no-follow-tags -u origin 'main'",
 			},
 			skipParts: []string{
 				"git remote add",

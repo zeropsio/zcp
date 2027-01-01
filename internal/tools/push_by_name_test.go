@@ -217,6 +217,34 @@ func TestGitPush_LOReset_FirstPushAfterResetReachesOnlyTheRecordedRepository(t *
 	}
 }
 
+// witness: internal/ops/deploy_git_push.go | push --no-follow-tags -u origin %s → push -u origin %s
+// witness: internal/ops/deploy_git_push.go | push --no-follow-tags %s %s → push %s %s
+func TestGitPush_LONoTags_APushOfABranchSendsNoTagAlong(t *testing.T) {
+	for name, tc := range map[string]struct{ origin, remote, at string }{
+		"by origin":          {"recorded", "", "recorded"},
+		"by address":         {"pushes to mirror", "", "recorded"},
+		"to another by name": {"recorded", "mirror", "mirror"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			lab := newPushByName(t, true, tc.origin)
+			runGitFixtureCmd(t, lab.dir, "config", "push.followTags", "true")
+			runGitFixtureCmd(t, lab.dir, "commit", "-q", "--allow-empty", "-m", "work")
+			runGitFixtureCmd(t, lab.dir, "tag", "-a", "v0.9.0", "-m", "never released")
+			remote := tc.remote
+			if remote != "" {
+				remote = lab.mirror
+			}
+			said, ok := lab.push(remote, "main")
+			if got := lab.holding("refs/heads/main"); !ok || got != tc.at {
+				t.Fatalf("the push reached %s: %s", got, said)
+			}
+			if got := lab.holding("refs/tags/v0.9.0"); got != "none" {
+				t.Errorf("the tag nobody released went to %s", got)
+			}
+		})
+	}
+}
+
 // TestGitPush_LOASIDE_APushGoesByTheNameOfItsRepository is the table of which
 // repository a push and the release after it reach: what the dev records, what
 // its origin is, and what the push names.

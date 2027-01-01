@@ -40,7 +40,7 @@ func TestReadGitRemoteURL_LONOCRED_ReadsTheOriginWithoutItsCredential(t *testing
 // pushCommand is the git push stub ran, "" when none ran.
 func pushCommand(ssh *stubSSHWithCommands) string {
 	for _, cmd := range ssh.commands {
-		if strings.Contains(cmd, " push -u origin ") {
+		if strings.Contains(cmd, " push --no-follow-tags -u origin ") {
 			return cmd
 		}
 	}

@@ -60,7 +60,7 @@ func BuildGitPushCommand(workingDir, remoteURL, branch string) string {
 	// Push via the session-env credential helper. GIT_TERMINAL_PROMPT=0:
 	// an empty/missing $GIT_TOKEN must fail fast as a credential error,
 	// never hang the MCP session on a username/password prompt.
-	push := fmt.Sprintf("GIT_TERMINAL_PROMPT=0 git %s push -u origin %s", gitCredentialHelperArgs(), shellQuote(branch))
+	push := fmt.Sprintf("GIT_TERMINAL_PROMPT=0 git %s push --no-follow-tags -u origin %s", gitCredentialHelperArgs(), shellQuote(branch))
 	if remoteURL != "" {
 		push = fmt.Sprintf(`if urls=$(git remote get-url --push --all origin) && [ "$urls" = %s ]; then %s; else %s; fi`,
 			shellQuote(remoteURL), push, gitPushByAddress(remoteURL, branch))
@@ -81,7 +81,7 @@ func BuildGitPushAsideCommand(workingDir, remoteURL, branch string) string {
 }
 
 func gitPushByAddress(remoteURL, branch string) string {
-	return fmt.Sprintf("GIT_TERMINAL_PROMPT=0 git %s push %s %s",
+	return fmt.Sprintf("GIT_TERMINAL_PROMPT=0 git %s push --no-follow-tags %s %s",
 		gitCredentialHelperArgs(), shellQuote(remoteURL), shellQuote(branch))
 }
 
