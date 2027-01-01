@@ -69,6 +69,9 @@ type pooledBirth struct {
 	// draft is the Draft the parts ride on, once the birth wrote them onto
 	// it; nil while main holds their setups.
 	draft *planDraft
+	// worked is each seed an earlier run left open that holds work, which
+	// stays open beside that Draft (closeOrphanedSeed).
+	worked map[int]bool
 	// history is the address outside GitHub, or the file, whose history this
 	// birth brought in as main (landHistory); "" for none.
 	history string
@@ -955,9 +958,18 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 		}
 	}
 
-	files, err := seedFilesOf(parts, schemas)
+	poolParts := poolPartsOf(parts)
+	if schemas == nil || schemas.ZeropsYml == nil || len(schemas.ZeropsYml.BuildBases) == 0 || len(schemas.ZeropsYml.RunBases) == 0 {
+		schemas = schema.Embedded()
+	}
+	files, err := ops.SeedFiles(poolParts, schemas)
 	if err != nil {
-		return err
+		var baseErr *ops.SeedBaseError
+		if errors.As(err, &baseErr) {
+			return platform.NewPlatformError(platform.ErrInvalidParameter, baseErr.Error(),
+				fmt.Sprintf("Nothing was opened, written or imported. Choose a type whose bases Zerops lists, or have a person write main with the two setups %q and %q, then send the same plan again.", baseErr.Part+"pool", baseErr.Part))
+		}
+		return platform.NewPlatformError(platform.ErrAPIError, fmt.Sprintf("Could not write the seed: %v.", err), "Nothing was imported.")
 	}
 	// The seed's tree holds its files alone: written over the empty tree,
 	// never over HQ's root commit, which the seed does not descend from.
@@ -998,8 +1010,13 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 		return refusal
 	}
 	word := firstCodeConflict(seedErr)
-	if err := b.closeUnneededSeed(ctx, repos, scratch, full, repository, change, pushed, word != "", state); err != nil {
-		return err
+	if word != "" {
+		err = b.closeRefusedSeed(ctx, repos, scratch, repository, change, pushed)
+	} else if state == ops.SeedMainWritten {
+		err = b.closeOrphanedSeed(ctx, repos, scratch, change.Number, change.Branch, pushed, true)
+	}
+	if err != nil {
+		return pooledHQError(fmt.Sprintf("Could not close seed #%d of %s", change.Number, full), err)
 	}
 	if state != ops.SeedMainWritten {
 		if word != "" {
@@ -1017,39 +1034,6 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 		return pooledHQError(fmt.Sprintf("Could not read %s at %s", full, shortCommit(head)), err)
 	}
 	b.main = birthMain{head: head, zeropsYaml: held.zeropsYaml, github: codeOnGitHub(repos, repository)}
-	return nil
-}
-
-// seedFilesOf writes the seed's files for the parts, or says which part's type Zerops lists no bases for.
-func seedFilesOf(parts []pooledPlanPart, schemas *schema.Schemas) (map[string]string, error) {
-	poolParts := poolPartsOf(parts)
-	if schemas == nil || schemas.ZeropsYml == nil || len(schemas.ZeropsYml.BuildBases) == 0 || len(schemas.ZeropsYml.RunBases) == 0 {
-		schemas = schema.Embedded()
-	}
-	files, err := ops.SeedFiles(poolParts, schemas)
-	if err != nil {
-		var baseErr *ops.SeedBaseError
-		if errors.As(err, &baseErr) {
-			return nil, platform.NewPlatformError(platform.ErrInvalidParameter, baseErr.Error(),
-				fmt.Sprintf("Nothing was opened, written or imported. Choose a type whose bases Zerops lists, or have a person write main with the two setups %q and %q, then send the same plan again.", baseErr.Part+"pool", baseErr.Part))
-		}
-		return nil, platform.NewPlatformError(platform.ErrAPIError, fmt.Sprintf("Could not write the seed: %v.", err), "Nothing was imported.")
-	}
-	return files, nil
-}
-
-// closeUnneededSeed closes the seed HQ did not take, where another first code is on its way or main
-// is written without it; any other stays open for the next call.
-func (b *pooledBirth) closeUnneededSeed(ctx context.Context, repos partRepositories, scratch *hq.Scratch, full, repository string, change hq.Change, pushed string, otherCode bool, state ops.SeedMain) error {
-	var err error
-	if otherCode {
-		err = b.closeRefusedSeed(ctx, repos, scratch, repository, change, pushed, state)
-	} else if state == ops.SeedMainWritten {
-		err = b.closeOrphanedSeed(ctx, repos, scratch, change.Number, change.Branch, pushed)
-	}
-	if err != nil {
-		return pooledHQError(fmt.Sprintf("Could not close seed #%d of %s", change.Number, full), err)
-	}
 	return nil
 }
 
@@ -1679,7 +1663,6 @@ func firstCodeConflict(err error) hq.FirstWord {
 	switch word := hq.FirstWord(conflict.Reason); word {
 	case hq.FirstComing, hq.FirstAsked, hq.FirstUnborn, hq.FirstDraft:
 		return word
-	case hq.FirstThere, hq.FirstFree:
 	}
 	return ""
 }
@@ -1710,9 +1693,8 @@ func emptyMainOnGitHub(repos partRepositories, full, repository string) (*hq.Rep
 			return nil, err
 		}
 		switch *r.First {
-		case hq.FirstThere, hq.FirstComing, hq.FirstAsked: // firstCodeHold refused it
 		case hq.FirstFree:
-			return nil, nil //nolint:nilnil // no GitHub holds the empty main
+			return nil, nil
 		case hq.FirstDraft:
 			if githubOrigin(r) == nil {
 				return nil, platform.NewPlatformError(platform.ErrAPIError, "HQ requires a Draft for "+full+" but supplied no GitHub origin.", "Send the same plan again to read the connection.")
@@ -1724,7 +1706,7 @@ func emptyMainOnGitHub(repos partRepositories, full, repository string) (*hq.Rep
 		}
 	}
 	if r == nil || r.Origin == nil {
-		return nil, nil //nolint:nilnil // no GitHub holds the empty main
+		return nil, nil
 	}
 	if github := githubOrigin(r); github != nil {
 		return github, nil
@@ -1806,43 +1788,40 @@ func poolPartsOf(parts []pooledPlanPart) []ops.PoolPart {
 	return out
 }
 
-func (b *pooledBirth) closeRefusedSeed(ctx context.Context, repos partRepositories, scratch *hq.Scratch, repository string, opened hq.Change, pushed string, state ops.SeedMain) error {
+// closeRefusedSeed closes the seed HQ refused, opened by this plan with its
+// head pushed.
+func (b *pooledBirth) closeRefusedSeed(ctx context.Context, repos partRepositories, scratch *hq.Scratch, repository string, opened hq.Change, pushed string) error {
 	c, err := repos.ReadMate(hq.MatePartChanges).Change(opened.Number)
 	if err != nil {
 		return fmt.Errorf("read seed #%d: %w", opened.Number, err)
 	}
 	if c == nil || opened.Number <= 0 || opened.Title != ops.SeedTitle || !ops.SeedLeftOpen(c.Title, c.State) ||
-		opened.Branch == "" || c.Branch != opened.Branch || len(c.Repos) != 1 || c.Repos[0].Repo != repository ||
-		pushed == "" || c.Repos[0].Head == nil || *c.Repos[0].Head != pushed {
+		opened.Branch == "" || c.Branch != opened.Branch || pushed == "" {
 		return nil
 	}
-	if c.AcceptedVersion != 0 || c.Repos[0].AcceptedHead != nil || c.Base != nil || len(c.Combines) != 0 || len(c.Holds) != 0 ||
-		c.Revision == nil || c.Revision.Heads[repository] != pushed || len(c.Revision.Try) != 0 || c.Standing.Change != nil ||
-		c.Handed || c.DraftReason != "" || c.Standing.Draft == nil || c.Standing.Draft.Kind != hq.DraftWorking {
-		return nil
+	head, untouched := seedUntouched(*c, repository)
+	return b.closeOrphanedSeed(ctx, repos, scratch, c.Number, c.Branch, pushed, untouched && head == pushed)
+}
+
+// seedUntouched is the head HQ records of the seed change c in repository,
+// "" for none, and whether nobody described, accepted, joined or built on it.
+func seedUntouched(c hq.MateChange, repository string) (string, bool) {
+	if len(c.Repos) != 1 || c.Repos[0].Repo != repository {
+		return "", false
 	}
-	// Only the change's own read carries the words a working note left on it.
-	held, err := repos.Once().OpenChangeOnBranch(ctx, repository, c.Branch)
-	if err != nil {
-		return fmt.Errorf("read seed #%d's description: %w", c.Number, err)
+	head := ""
+	if c.Repos[0].Head != nil {
+		head = *c.Repos[0].Head
 	}
-	if held == nil || held.Number != c.Number || heldWords(*held, nil).text != "" {
-		return nil
+	if c.AcceptedVersion != 0 || c.AcceptKept || c.Repos[0].AcceptedHead != nil || c.Base != nil || len(c.Combines) != 0 || len(c.Holds) != 0 ||
+		c.Standing.Change != nil || c.Handed || c.DraftReason != "" {
+		return head, false
 	}
-	if state == ops.SeedMainWritten {
-		return b.closeOrphanedSeed(ctx, repos, scratch, c.Number, c.Branch, pushed)
+	if r := c.Revision; r != nil && (r.Heads[repository] != head || r.HeldBody != "" || len(r.Try) != 0) {
+		return head, false
 	}
-	head, found, err := scratch.RemoteHead(ctx, c.Branch)
-	if err != nil {
-		return fmt.Errorf("read seed #%d branch: %w", c.Number, err)
-	}
-	if !found || head != pushed {
-		return nil
-	}
-	if _, err := repos.CloseChange(ctx, c.Number); !ops.SeedCloseDone(err) {
-		return fmt.Errorf("close seed #%d: %w", c.Number, err)
-	}
-	return nil
+	working := c.Revision != nil && c.Standing.Draft != nil && c.Standing.Draft.Kind == hq.DraftWorking
+	return head, working || head == "" && c.Standing.Draft == nil
 }
 
 // closeSeedsLeftOpen closes, on a `main` holding code or on the empty first
@@ -1860,19 +1839,22 @@ func (b *pooledBirth) closeSeedsLeftOpen(ctx context.Context, repos partReposito
 		if !ops.SeedLeftOpen(c.Title, c.State) {
 			continue
 		}
-		if err := b.closeOrphanedSeed(ctx, repos, scratch, c.Number, c.Branch, ""); err != nil {
+		head, untouched := seedUntouched(c, repository)
+		if err := b.closeOrphanedSeed(ctx, repos, scratch, c.Number, c.Branch, head, untouched); err != nil {
 			return pooledHQError(fmt.Sprintf("%s's %s holds code, and seed #%d from an earlier run could not be closed", full, hqBase, c.Number), err)
 		}
 	}
 	return nil
 }
 
-// closeOrphanedSeed closes the seed's change number, on branch, once main
-// was written by another than the seed's landing: its head read against
-// main's whole history, so a seed Core landed whose answer was lost — main
-// its head, or a change landed on top of it since — is left as it is. HQ
-// answering the change no longer open is the seed settled, not a failure.
-func (b *pooledBirth) closeOrphanedSeed(ctx context.Context, repos partRepositories, scratch *hq.Scratch, number int, branch, expected string) error {
+// closeOrphanedSeed closes the seed's change number, on branch, which HQ
+// will not land: its head read against main's whole history, so a seed Core
+// landed whose answer was lost — main its head, or a change landed on top of
+// it since — is left as it is. One somebody touched, whose head is no more
+// the recorded one or whose branch holds a commit zcp did not write stays
+// open (b.worked). HQ answering the change no longer open is the seed
+// settled, not a failure.
+func (b *pooledBirth) closeOrphanedSeed(ctx context.Context, repos partRepositories, scratch *hq.Scratch, number int, branch, recorded string, untouched bool) error {
 	main, found, err := scratch.Fetch(ctx, hqBase)
 	if err != nil {
 		return fmt.Errorf("read main's history: %w", err)
@@ -1881,19 +1863,29 @@ func (b *pooledBirth) closeOrphanedSeed(ctx context.Context, repos partRepositor
 	if err != nil {
 		return fmt.Errorf("read seed #%d's head: %w", number, err)
 	}
-	if expected != "" && (!headFound || head != expected) {
-		return nil
-	}
-	onMain := false
+	onMain, own := false, true
 	if found && headFound {
 		if onMain, err = scratch.IsAncestor(ctx, head, main); err != nil {
 			return fmt.Errorf("read main's history: %w", err)
 		}
+		commits, err := scratch.CommitsSince(ctx, main, head)
+		if err != nil {
+			return fmt.Errorf("read seed #%d's commits: %w", number, err)
+		}
+		own = !slices.ContainsFunc(commits, func(c hq.BranchCommit) bool { return strings.TrimSpace(c.Message) != seedMessage })
 	}
 	if !ops.SeedOrphaned(found, onMain) {
 		return nil
 	}
-	b.progress.say(fmt.Sprintf("closing seed #%d because main was written by another", number))
+	if !untouched || head != recorded || !own {
+		if b.worked == nil {
+			b.worked = map[int]bool{}
+		}
+		b.worked[number] = true
+		b.progress.say(fmt.Sprintf("seed #%d stays open: its branch %s holds work besides the parts' setups", number, branch))
+		return nil
+	}
+	b.progress.say(fmt.Sprintf("closing seed #%d, which cannot become main", number))
 	if _, err := repos.CloseChange(ctx, number); !ops.SeedCloseDone(err) {
 		return fmt.Errorf("close seed #%d: %w", number, err)
 	}
@@ -1948,6 +1940,9 @@ type foreignSeedChangeError struct{ why string }
 
 func (e *foreignSeedChangeError) Error() string { return "the change " + e.why }
 
+// seedMessage is the message of every commit pushSeed writes.
+const seedMessage = ops.SeedTitle + ": zerops.yaml and the dev-server declaration"
+
 // pushSeed brings the seed change's branch to tree as ops.SeedOnto decides
 // on the change HQ answered: a commit with no parent on a branch with no
 // head, so the change is the first into an empty repository; a head that is
@@ -1983,7 +1978,7 @@ func pushSeed(ctx context.Context, scratch *hq.Scratch, opened hq.OpenedChange, 
 	case ops.SeedWriteRoot:
 	}
 	commit, err := scratch.Commit(ctx, hq.CommitSpec{Tree: tree, Parents: parents,
-		Message: ops.SeedTitle + ": zerops.yaml and the dev-server declaration",
+		Message: seedMessage,
 		Name:    ops.DeployGitIdentity.Name, Email: ops.DeployGitIdentity.Email})
 	if err != nil {
 		return "", err

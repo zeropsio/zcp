@@ -162,7 +162,7 @@ func (b *pooledBirth) draftBranch(ctx context.Context, repos partRepositories, s
 	}
 	var open []hq.MateChange
 	for _, c := range changes {
-		if hq.ChangeIsOpen(c.State) && c.Branch != "" && !c.Recipe() && c.Title != ops.SeedTitle {
+		if hq.ChangeIsOpen(c.State) && c.Branch != "" && !c.Recipe() && (c.Title != ops.SeedTitle || b.worked[c.Number]) {
 			open = append(open, c)
 		}
 	}
@@ -177,6 +177,9 @@ func (b *pooledBirth) draftBranch(ctx context.Context, repos partRepositories, s
 	}
 	base := "add-" + named[0].part // all of the name an earlier zcp gave
 	for _, c := range open {
+		if b.worked[c.Number] {
+			continue // it has no history of main's to build on
+		}
 		if c.Title == title {
 			return c.Branch, nil, nil
 		}

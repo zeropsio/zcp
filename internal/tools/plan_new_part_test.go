@@ -813,6 +813,56 @@ func TestPlanNewPart_NPEmptyLeft_ASeedAnEarlierReleaseLeftOpenIsClosedBeforeTheD
 	}
 }
 
+// witness: internal/tools/pooled_part.go | strings.TrimSpace(c.Message) != seedMessage → false
+// witness: internal/tools/pooled_part.go | if !untouched || head != recorded || !own { → if head != recorded || !own {
+// witness: internal/tools/pooled_draft.go | (c.Title != ops.SeedTitle || b.worked[c.Number]) → c.Title != ops.SeedTitle
+// witness: internal/tools/pooled_draft.go | if b.worked[c.Number] { → if false {
+func TestPlanNewPart_NPWorkedLeft_ASeedHoldingWorkStaysOpen(t *testing.T) {
+	t.Parallel()
+	for _, work := range []string{"a commit of its own", "described"} {
+		for _, onto := range []string{"GitHub's empty main", "another history"} {
+			t.Run(work+" on "+onto, func(t *testing.T) {
+				t.Parallel()
+				l := newNewPartLabOn(t, false, nil)
+				f := l.hq
+				f.refuseWith(http.StatusConflict, "repo_mirrored", "", 1, func(r *http.Request) bool {
+					return strings.HasSuffix(r.URL.Path, "/land")
+				})
+				if err := l.plan(); err == nil || len(f.changes) != 1 || f.changes[0].State != hq.ChangeOpen {
+					t.Fatalf("no seed was left open: %v", err)
+				}
+				seed := &f.changes[0]
+				dir := f.repoDir(f.appID, seed.Repo)
+				commit := func(args ...string) string {
+					return f.git(t.Context(), dir, append([]string{"-c", "user.name=Ada", "-c", "user.email=ada@example.invalid", "commit-tree"}, args...)...)
+				}
+				if work == "described" {
+					f.described["app#1"] = *f.branchHead(t.Context(), seed)
+				} else {
+					head := *f.branchHead(t.Context(), seed)
+					f.git(t.Context(), dir, "update-ref", seed.Branch, commit(head+"^{tree}", "-p", head, "-m", "Keep this work"))
+				}
+				if onto == "another history" {
+					f.landAs("app", "Ada", "ada@example.invalid", "The app", map[string]string{"index.js": "console.log('app')\n"})
+				} else {
+					f.origins["app"] = hq.RepoOrigin{URL: "https://github.com/acme/app", Mode: hq.OriginOnGitHub}
+				}
+				kept := *f.branchHead(t.Context(), seed)
+				l.snapshotMate(t.Context())
+
+				err := l.plan()
+
+				if f.changes[0].State != hq.ChangeOpen || *f.branchHead(t.Context(), &f.changes[0]) != kept {
+					t.Fatalf("the seed holding work is %s at %s, want it open at %s", f.changes[0].State, *f.branchHead(t.Context(), &f.changes[0]), kept)
+				}
+				if d := l.birth.draft; err != nil || d == nil || d.number == f.changes[0].Number || len(d.apart) != 1 {
+					t.Fatalf("the parts ride on %+v (%v), want a Draft of their own that names the seed", d, err)
+				}
+			})
+		}
+	}
+}
+
 // NP-OLD-MATE — A plan adding a part on a Mate below the version HQ serves is
 // refused naming the Mate's update, with nothing opened or written.
 // witness: internal/tools/pooled_part.go | if refused.Reason == reasonMateNeedsUpdate { → if false {
