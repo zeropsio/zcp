@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/hq/hqtest"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/ops/devservertest"
@@ -45,6 +46,7 @@ var callersParts = map[string]callersPart{
 const (
 	callersApp    = "app-1"
 	callersBranch = "feature"
+	callersHanded = "1111111111111111111111111111111111111111" // the commit a handover hands over
 	// The api's checkout in the agent's lease: no part's values point at
 	// another yet.
 	callersAPIYaml = `zerops:
@@ -85,6 +87,7 @@ type callersRig struct {
 	orchs   map[string]*poolOrchestrator
 	ssh     *callersSSH
 	mains   map[string]string        // repository → its main's zerops.yaml
+	heads   map[string]string        // repository → its zerops.yaml at callersHanded
 	refused map[string]bool          // pools whose orchestrator is full
 	held    map[string]chan struct{} // pools whose acquire answers once closed, or after 5 s
 	mu      sync.Mutex
@@ -95,12 +98,17 @@ type callersSSH struct {
 	*rewireToolSSH
 	mu   sync.Mutex
 	sent map[string][]string
+	at   map[string]string // host → the commit its checkout stands at
 }
 
 func (s *callersSSH) ExecSSH(ctx context.Context, host, command string) ([]byte, error) {
 	s.mu.Lock()
 	s.sent[host] = append(s.sent[host], command)
+	at := s.at[host]
 	s.mu.Unlock()
+	if at != "" && strings.Contains(command, "checkout-head:") {
+		return draftCheckout{head: at}.checkout(command)
+	}
 	return s.rewireToolSSH.ExecSSH(ctx, host, command)
 }
 
@@ -112,7 +120,7 @@ func (s *callersSSH) ExecSSHStdin(ctx context.Context, host, command string, _ [
 func newCallersRig(t *testing.T, unborn ...string) *callersRig {
 	t.Helper()
 	stateDir := t.TempDir()
-	r := &callersRig{orchs: map[string]*poolOrchestrator{}, refused: map[string]bool{}, held: map[string]chan struct{}{},
+	r := &callersRig{heads: map[string]string{}, orchs: map[string]*poolOrchestrator{}, refused: map[string]bool{}, held: map[string]chan struct{}{},
 		mains: map[string]string{"appdev": callersWebYaml, "docs": callersDocsYaml}}
 	containers := map[string]*devservertest.Container{}
 	services := make([]platform.ServiceStack, 0, len(callersParts))
@@ -162,7 +170,7 @@ func newCallersRig(t *testing.T, unborn ...string) *callersRig {
 	}
 	mock = mock.WithServices(services).WithAppVersionUserData("av", []platform.ServiceEnvVar{
 		{Key: "GREETING", Content: "hello"}, {Key: "QUEUE", Content: "jobs"}, {Key: "TITLE", Content: "Docs"}, {Key: "API_URL", Content: "http://apistage:3000/v1"}})
-	r.ssh = &callersSSH{rewireToolSSH: &rewireToolSSH{containers: containers}, sent: map[string][]string{}}
+	r.ssh = &callersSSH{rewireToolSSH: &rewireToolSSH{containers: containers}, sent: map[string][]string{}, at: map[string]string{}}
 	factory := func(baseURL, token string) ops.SwarmAPI {
 		return platform.NewSwarmClient(urls[baseURL], token, testhttp.Own(t))
 	}
@@ -192,6 +200,9 @@ func newCallersRig(t *testing.T, unborn ...string) *callersRig {
 			defer r.mu.Unlock()
 			for repo, body := range r.mains {
 				v.yaml[hq.BuildRepo{Repo: repo, Main: "main-of-" + repo}] = body
+			}
+			for repo, body := range r.heads {
+				v.yaml[hq.BuildRepo{Repo: repo, Main: callersHanded}] = body
 			}
 			return v
 		},
@@ -242,7 +253,7 @@ func TestLeaseCallers_DC1_AnAcquireLeasesEachCallerTheGroupLacks(t *testing.T) {
 
 // witness: internal/tools/lease_callers.go | if part, ok := partOf[lease.Pool]; ok && handover == nil { → if part, ok := partOf[lease.Pool]; ok {
 // witness: internal/tools/lease_callers.go | (changed && !agents[pool]) → (changed && false)
-// witness: internal/tools/lease_callers.go | stated = handover.Parts → stated = nil
+// witness: internal/tools/lease_callers.go | stated, heads = handover.Parts, handover.Heads → stated, heads = nil, handover.Heads
 // witness: internal/tools/lease_callers.go | acquire, role = ops.LeaseAcquireChanged, "changes in" → acquire, role = ops.LeaseAcquireCaller, "changes in"
 func TestLeaseCallers_DCChanged_AHandoverLeasesEachChangedPartForTheAgent(t *testing.T) {
 	t.Parallel()
@@ -302,6 +313,49 @@ func TestLeaseCallers_DCAdded_AHandoverRunsThePartItsDraftAdds(t *testing.T) {
 				t.Errorf("leases = %v, lines %q; want the worker among the agent's copies: %t", r.leases(t), lines, tc.joins)
 			}
 		})
+	}
+}
+
+// witness: internal/tools/lease_callers.go | err == nil && head == commit { → err == nil || head == commit {
+// witness: internal/tools/lease_callers.go | c.copyAt(ctx, checkouts[repo], heads[repo]), heads[repo] → c.copyAt(ctx, checkouts[repo], ""), heads[repo]
+func TestLeaseCallers_DCHanded_AHandoverReadsTheCommitItHandsOver(t *testing.T) {
+	t.Parallel()
+	added := callersAPIYaml + "  - setup: workerstage\n    run:\n      base: nodejs@22\n"
+	for name, tc := range map[string]struct{ at, runs, handed string }{
+		"the lease stands behind":     {hqtest.PreviewHead, callersAPIYaml, added},
+		"the lease is the handed one": {callersHanded, added, callersAPIYaml},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newCallersRig(t, "worker")
+			r.mains["api"], r.heads["api"] = callersAPIYaml, tc.handed
+			r.ssh.containers["apipool-1"].YAML, r.ssh.at["apipool-1"] = tc.runs, tc.at
+			ask := &handoverAsk{Handover: true, Heads: map[string]string{"api": callersHanded}, Parts: []hq.PartRef{}}
+			lines := r.c.passWithin(t.Context(), time.Minute, callersApp, callersBranch, ask)
+			if caller, joined := r.leases(t)["workerpool-2"]; !joined || caller {
+				t.Errorf("leases = %v, lines %q; want the worker the handed-over commit adds among the agent's copies", r.leases(t), lines)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/lease_callers.go | unread = append(unread, unreadPart{part: part, err: err, adds: true}) → return nil, nil, err
+// witness: internal/tools/lease_callers.go | if part.adds { → if false {
+func TestLeaseCallers_DCAddUnread_APartWhoseFilesAreNotReadLeavesTheOtherCopies(t *testing.T) {
+	t.Parallel()
+	r := newCallersRig(t, "worker")
+	// HQ holds no main of the api's repository, so nothing says whether the
+	// Draft adds the worker.
+	r.c.read = func() hq.MateRead {
+		app, web, docs := callersApp, "main-of-appdev", "main-of-docs"
+		return hq.HeardMateRead(hq.MateFacts{ProjectID: "proj-1", AppID: &app, Repos: []hq.MateRepo{{Name: "api"}, {Name: "appdev", MainHead: &web}, {Name: "docs", MainHead: &docs}}})
+	}
+	lines := r.c.pass(t.Context(), callersApp, callersBranch, &handoverAsk{Handover: true, Parts: callersAPIStated})
+	if want := map[string]bool{"apipool-1": false, "webpool-7": true}; !maps.Equal(r.leases(t), want) {
+		t.Errorf("leases = %v, lines %q; want the api's caller leased all the same", r.leases(t), lines)
+	}
+	if said := strings.Join(lines, "\n"); strings.Count(said, "workerstage") != 1 || !strings.Contains(said, "leased no copy of it") || strings.Contains(said, "main's preview") {
+		t.Errorf("lines = %q, want one naming the worker as not leased", lines)
 	}
 }
 
@@ -623,7 +677,7 @@ func TestLeaseCallers_DC10_AHandoverWaitsForItsCallersOnlyWithinItsBudget(t *tes
 	var beside sync.WaitGroup
 	r.c.work = serverWork{spawn: beside.Go}
 
-	lines := r.c.passWithin(t.Context(), 50*time.Millisecond, callersApp, callersBranch, callersAPIStated)
+	lines := r.c.passWithin(t.Context(), 50*time.Millisecond, callersApp, callersBranch, &handoverAsk{Parts: callersAPIStated, Handover: true})
 	if len(lines) != 1 || !strings.Contains(lines[0], "took longer than 50ms") || !strings.Contains(lines[0], "joins the Draft once its copy runs") {
 		t.Errorf("lines = %q, want one saying the handover went on while the callers are leased", lines)
 	}
@@ -777,7 +831,7 @@ func TestLeaseCallers_DC16_APassThatOutlivedItsHandoverStopsWithTheServer(t *tes
 
 	// The server stops while the pass reads, past the handover's wait.
 	close(stopped)
-	r.c.passWithin(t.Context(), 50*time.Millisecond, callersApp, callersBranch, callersAPIStated)
+	r.c.passWithin(t.Context(), 50*time.Millisecond, callersApp, callersBranch, &handoverAsk{Parts: callersAPIStated, Handover: true})
 	close(reading)
 	beside.Wait()
 	if want := map[string]bool{"apipool-1": false}; !maps.Equal(r.leases(t), want) {
@@ -797,7 +851,7 @@ func TestLeaseCallers_DC17_APassAskedForWhileAnotherRunsNeverWaitsForIt(t *testi
 	r.mu.Unlock()
 	var beside sync.WaitGroup
 	r.c.work = serverWork{spawn: beside.Go}
-	r.c.passWithin(t.Context(), 50*time.Millisecond, callersApp, callersBranch, callersAPIStated)
+	r.c.passWithin(t.Context(), 50*time.Millisecond, callersApp, callersBranch, &handoverAsk{Parts: callersAPIStated, Handover: true})
 
 	// A push gives the worker a value reaching the api, and the agent's
 	// call on the branch asks for a pass while the outlived one waits.

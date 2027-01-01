@@ -24,8 +24,9 @@ import (
 // branch's group holds a lease of every part the Draft affects, the callers'
 // as well as the parts the agent leased. It reads the affected set with the
 // one function a build reads it with (ops.AffectedParts), from the values
-// each part's copy runs: a repository the agent's leases hold the branch in
-// at their checkout, any other at its main in HQ.
+// each part's copy runs: a repository a handover hands over at that commit,
+// one the agent's leases hold the branch in at their checkout, any other at
+// its main in HQ.
 type draftCallers struct {
 	lease ops.LeaseDeps
 	read  func() hq.MateRead
@@ -94,19 +95,18 @@ const handoverCallersBudget = 60 * time.Second
 // back), and the next pass leases what is left.
 const handoverCallersBound = 10 * time.Minute
 
-// passWithin is pass for a handover stating stated (none: every part of the
-// repositories the change touches), waited for at most budget: past it, or
+// passWithin is pass for the handover ask, waited for at most budget: past it, or
 // once the call is cancelled, the pass goes on beside the handover as the
 // server's own work, within handoverCallersBound, each caller it leases
 // joining the Draft's runs as its copy runs, and its lines go to the log;
 // the line returned says so.
-func (c *draftCallers) passWithin(ctx context.Context, budget time.Duration, app, branch string, stated []hq.PartRef) []string {
+func (c *draftCallers) passWithin(ctx context.Context, budget time.Duration, app, branch string, ask *handoverAsk) []string {
 	if c == nil {
 		return nil
 	}
 	done, gaveUp := make(chan []string), make(chan struct{})
 	c.beside(ctx, func(passCtx context.Context) {
-		lines := c.pass(passCtx, app, branch, &handoverAsk{Parts: stated, Handover: true})
+		lines := c.pass(passCtx, app, branch, ask)
 		select {
 		case done <- lines:
 		case <-gaveUp:
@@ -237,6 +237,10 @@ func (c *draftCallers) passOnce(ctx context.Context, app, branch string, handove
 		if part.caller {
 			continue // the values that were read make it a caller, so it is leased
 		}
+		if part.adds {
+			lines = append(lines, fmt.Sprintf("Part %s of repository %s may be one this Draft adds, but its files could not be read (%v), so zcp leased no copy of it.", part.part.Part, part.part.Repo, part.err))
+			continue
+		}
 		line := part.line()
 		lines = append(lines, strings.ToUpper(line[:1])+line[1:]+", so the Draft reaches it at its main's preview.")
 	}
@@ -323,19 +327,19 @@ func endDraftPass(key string) (*handoverAsk, bool) {
 // states, every part of a touched repository where it states none; before
 // one the parts the agent leases. A handover that states parts also changes
 // each part it adds (addedParts). Each part's values are its
-// repository's zerops.yaml where its copy runs: the agent's checkout in a
-// repository a lease holds the branch in, else its main in HQ. unread names
-// each part outside the changed set whose values could not be read.
+// repository's zerops.yaml where its copy runs: the commit a handover hands
+// over there, else the agent's checkout in a repository a lease holds the
+// branch in, else its main in HQ. unread names each part outside the changed
+// set whose values could not be read, and each that may be added.
 func (c *draftCallers) affected(ctx context.Context, app, branch string, values *previewValues, metas []*workflow.ServiceMeta, partOf map[string]string, copies draftCopies, handover *handoverAsk) (out []hq.PreviewPart, unread []unreadPart, err error) {
-	checkouts := map[string]string{} // repository → an agent lease holding the branch there
+	checkouts := map[string][]string{} // repository → the agent's leases holding the branch there
 	var stated []hq.PartRef
+	var heads map[string]string
 	if handover != nil {
-		stated = handover.Parts
+		stated, heads = handover.Parts, handover.Heads
 	}
 	for _, lease := range copies.agent {
-		if _, ok := checkouts[lease.HQ.Repo]; !ok {
-			checkouts[lease.HQ.Repo] = lease.Alias
-		}
+		checkouts[lease.HQ.Repo] = append(checkouts[lease.HQ.Repo], lease.Alias)
 		if part, ok := partOf[lease.Pool]; ok && handover == nil {
 			stated = append(stated, hq.PartRef{Repo: lease.HQ.Repo, Part: part})
 		}
@@ -370,9 +374,13 @@ func (c *draftCallers) affected(ctx context.Context, app, branch string, values 
 	bodyOf := func(ctx context.Context, repo string) (string, error) {
 		got, ok := bodies[repo]
 		if !ok {
-			if alias, leased := checkouts[repo]; leased {
+			alias, commit := c.copyAt(ctx, checkouts[repo], heads[repo]), heads[repo]
+			switch {
+			case alias != "":
 				_, got.text, got.err = ops.ReadRepoConfigFile(ctx, c.lease.SSH, alias, ops.LeaseWorkDir)
-			} else {
+			case commit != "":
+				got.text, got.err = values.zeropsYaml(ctx, hq.BuildRepo{Repo: repo, Main: commit})
+			default:
 				got.text, got.err = mainOf(ctx, repo)
 			}
 			bodies[repo] = got
@@ -380,28 +388,56 @@ func (c *draftCallers) affected(ctx context.Context, app, branch string, values 
 		return got.text, got.err
 	}
 	var added []hq.PartRef
+	var unsure []unreadPart
 	if handover != nil && stated != nil {
-		if added, err = addedParts(ctx, values, all, touched, bodyOf, mainOf); err != nil {
+		if added, unsure, err = addedParts(ctx, values, all, touched, bodyOf, mainOf); err != nil {
 			return nil, nil, err
 		}
 	}
-	return values.affectedBy(ctx, all, ops.Affecting{Touched: touched, Stated: stated, Added: added}, func(ctx context.Context, part hq.PreviewPart) (ops.PartValues, error) {
+	out, unread, err = values.affectedBy(ctx, all, ops.Affecting{Touched: touched, Stated: stated, Added: added}, func(ctx context.Context, part hq.PreviewPart) (ops.PartValues, error) {
 		text, err := bodyOf(ctx, part.Repo)
 		if err != nil {
 			return ops.PartValues{}, err
 		}
 		return values.ofBody(ctx, part, text)
 	})
+	if err != nil {
+		return nil, nil, err
+	}
+	// A part that may be added is said once, and not where it is leased as a
+	// caller.
+	for _, one := range unsure {
+		unread = slices.DeleteFunc(unread, func(u unreadPart) bool { return u.part.Part == one.part.Part })
+		if !slices.ContainsFunc(out, func(p hq.PreviewPart) bool { return p.Part == one.part.Part }) {
+			unread = append(unread, one)
+		}
+	}
+	return out, unread, nil
+}
+
+// copyAt is the one of leases whose checkout stands at commit, "" for none;
+// the first of them where commit is "".
+func (c *draftCallers) copyAt(ctx context.Context, leases []string, commit string) string {
+	for _, alias := range leases {
+		if commit == "" {
+			return alias
+		}
+		if head, _, _, err := ops.ReadEditHead(ctx, c.lease.SSH, alias, ops.LeaseWorkDir); err == nil && head == commit {
+			return alias
+		}
+	}
+	return ""
 }
 
 // addedParts are the parts of all the change adds, as its Preview build finds
 // them (previewStandIn): in a repository it touches, one whose stage the
 // project does not run and a setup of whose pair its copy (bodyOf) writes
-// otherwise than main (mainOf). A file that does not parse holds no setup.
-func addedParts(ctx context.Context, values *previewValues, all []hq.PreviewPart, touched []string, bodyOf, mainOf func(context.Context, string) (string, error)) ([]hq.PartRef, error) {
+// otherwise than main (mainOf). A file that does not parse holds no setup;
+// one that cannot be read adds no part, and unread names the part.
+func addedParts(ctx context.Context, values *previewValues, all []hq.PreviewPart, touched []string, bodyOf, mainOf func(context.Context, string) (string, error)) (added []hq.PartRef, unread []unreadPart, err error) {
 	services, err := values.projectServices(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	doc := func(read func(context.Context, string) (string, error), repo string) (*ops.ZeropsYmlDoc, error) {
 		text, err := read(ctx, repo)
@@ -411,25 +447,25 @@ func addedParts(ctx context.Context, values *previewValues, all []hq.PreviewPart
 		doc, _ := ops.ParseZeropsYmlContent([]byte(text), "")
 		return doc, nil
 	}
-	var added []hq.PartRef
 	for _, part := range all {
 		if _, err := ops.FindService(services, part.Part); err == nil || !slices.Contains(touched, part.Repo) {
 			continue
 		}
 		ran, err := doc(bodyOf, part.Repo)
-		if err != nil {
-			return nil, err
+		var main *ops.ZeropsYmlDoc
+		if err == nil {
+			main, err = doc(mainOf, part.Repo)
 		}
-		main, err := doc(mainOf, part.Repo)
 		if err != nil {
-			return nil, err
+			unread = append(unread, unreadPart{part: part, err: err, adds: true})
+			continue
 		}
 		if setupIn(ran, part.Setup) == nil || !setupChanged(ran, main, part.Setup, values.poolSetups[part.Part]) {
 			continue
 		}
 		added = append(added, hq.PartRef{Repo: part.Repo, Part: part.Part})
 	}
-	return added, nil
+	return added, unread, nil
 }
 
 // mainYaml is the zerops.yaml of repo's main as HQ holds it; an error where

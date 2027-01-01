@@ -318,6 +318,8 @@ type unreadPart struct {
 	err  error
 	// caller: the values that were read already point into the set.
 	caller bool
+	// adds: the change may add the part (addedParts).
+	adds bool
 }
 
 func (u unreadPart) line() string {
