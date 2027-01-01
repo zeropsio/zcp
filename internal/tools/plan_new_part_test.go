@@ -2148,6 +2148,7 @@ func TestPlanNewPart_PPFirstRefused_OnlyTheUnchangedSeedCloses(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []string{"unchanged", "reused", "joined", "renamed", "described", "accepted", "advanced", "lost", "landed"} {
 		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
 			l := newNewPartLabOn(t, false, nil)
 			f := l.hq
 			land := func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/land") }
@@ -2179,7 +2180,7 @@ func TestPlanNewPart_PPFirstRefused_OnlyTheUnchangedSeedCloses(t *testing.T) {
 				case "accepted":
 					c.AcceptedVersion = &hq.AcceptedVersion{Number: 1}
 				}
-				l.snapshotMate(t.Context())
+				l.snapshotMate(t.Context()) //nolint:contextcheck // the lab's read outlives the answer it follows
 				if scenario == "advanced" {
 					dir := f.repoDir(f.appID, c.Repo)
 					head := *f.branchHead(r.Context(), c)

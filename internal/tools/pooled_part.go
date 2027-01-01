@@ -955,18 +955,9 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 		}
 	}
 
-	poolParts := poolPartsOf(parts)
-	if schemas == nil || schemas.ZeropsYml == nil || len(schemas.ZeropsYml.BuildBases) == 0 || len(schemas.ZeropsYml.RunBases) == 0 {
-		schemas = schema.Embedded()
-	}
-	files, err := ops.SeedFiles(poolParts, schemas)
+	files, err := seedFilesOf(parts, schemas)
 	if err != nil {
-		var baseErr *ops.SeedBaseError
-		if errors.As(err, &baseErr) {
-			return platform.NewPlatformError(platform.ErrInvalidParameter, baseErr.Error(),
-				fmt.Sprintf("Nothing was opened, written or imported. Choose a type whose bases Zerops lists, or have a person write main with the two setups %q and %q, then send the same plan again.", baseErr.Part+"pool", baseErr.Part))
-		}
-		return platform.NewPlatformError(platform.ErrAPIError, fmt.Sprintf("Could not write the seed: %v.", err), "Nothing was imported.")
+		return err
 	}
 	// The seed's tree holds its files alone: written over the empty tree,
 	// never over HQ's root commit, which the seed does not descend from.
@@ -1007,13 +998,8 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 		return refusal
 	}
 	word := firstCodeConflict(seedErr)
-	if word != "" {
-		err = b.closeRefusedSeed(ctx, repos, scratch, repository, change, pushed, state)
-	} else if state == ops.SeedMainWritten {
-		err = b.closeOrphanedSeed(ctx, repos, scratch, change.Number, change.Branch, pushed)
-	}
-	if err != nil {
-		return pooledHQError(fmt.Sprintf("Could not close seed #%d of %s", change.Number, full), err)
+	if err := b.closeUnneededSeed(ctx, repos, scratch, full, repository, change, pushed, word != "", state); err != nil {
+		return err
 	}
 	if state != ops.SeedMainWritten {
 		if word != "" {
@@ -1031,6 +1017,39 @@ func (b *pooledBirth) seedOrCheckMain(ctx context.Context, repos partRepositorie
 		return pooledHQError(fmt.Sprintf("Could not read %s at %s", full, shortCommit(head)), err)
 	}
 	b.main = birthMain{head: head, zeropsYaml: held.zeropsYaml, github: codeOnGitHub(repos, repository)}
+	return nil
+}
+
+// seedFilesOf writes the seed's files for the parts, or says which part's type Zerops lists no bases for.
+func seedFilesOf(parts []pooledPlanPart, schemas *schema.Schemas) (map[string]string, error) {
+	poolParts := poolPartsOf(parts)
+	if schemas == nil || schemas.ZeropsYml == nil || len(schemas.ZeropsYml.BuildBases) == 0 || len(schemas.ZeropsYml.RunBases) == 0 {
+		schemas = schema.Embedded()
+	}
+	files, err := ops.SeedFiles(poolParts, schemas)
+	if err != nil {
+		var baseErr *ops.SeedBaseError
+		if errors.As(err, &baseErr) {
+			return nil, platform.NewPlatformError(platform.ErrInvalidParameter, baseErr.Error(),
+				fmt.Sprintf("Nothing was opened, written or imported. Choose a type whose bases Zerops lists, or have a person write main with the two setups %q and %q, then send the same plan again.", baseErr.Part+"pool", baseErr.Part))
+		}
+		return nil, platform.NewPlatformError(platform.ErrAPIError, fmt.Sprintf("Could not write the seed: %v.", err), "Nothing was imported.")
+	}
+	return files, nil
+}
+
+// closeUnneededSeed closes the seed HQ did not take, where another first code is on its way or main
+// is written without it; any other stays open for the next call.
+func (b *pooledBirth) closeUnneededSeed(ctx context.Context, repos partRepositories, scratch *hq.Scratch, full, repository string, change hq.Change, pushed string, otherCode bool, state ops.SeedMain) error {
+	var err error
+	if otherCode {
+		err = b.closeRefusedSeed(ctx, repos, scratch, repository, change, pushed, state)
+	} else if state == ops.SeedMainWritten {
+		err = b.closeOrphanedSeed(ctx, repos, scratch, change.Number, change.Branch, pushed)
+	}
+	if err != nil {
+		return pooledHQError(fmt.Sprintf("Could not close seed #%d of %s", change.Number, full), err)
+	}
 	return nil
 }
 
@@ -1649,6 +1668,7 @@ func firstCodeConflict(err error) hq.FirstWord {
 	switch word := hq.FirstWord(conflict.Reason); word {
 	case hq.FirstComing, hq.FirstAsked, hq.FirstUnborn, hq.FirstDraft:
 		return word
+	case hq.FirstThere, hq.FirstFree:
 	}
 	return ""
 }
@@ -1679,8 +1699,9 @@ func emptyMainOnGitHub(repos partRepositories, full, repository string) (*hq.Rep
 			return nil, err
 		}
 		switch *r.First {
+		case hq.FirstThere, hq.FirstComing, hq.FirstAsked: // firstCodeHold refused it
 		case hq.FirstFree:
-			return nil, nil
+			return nil, nil //nolint:nilnil // no GitHub holds the empty main
 		case hq.FirstDraft:
 			if githubOrigin(r) == nil {
 				return nil, platform.NewPlatformError(platform.ErrAPIError, "HQ requires a Draft for "+full+" but supplied no GitHub origin.", "Send the same plan again to read the connection.")
@@ -1692,7 +1713,7 @@ func emptyMainOnGitHub(repos partRepositories, full, repository string) (*hq.Rep
 		}
 	}
 	if r == nil || r.Origin == nil {
-		return nil, nil
+		return nil, nil //nolint:nilnil // no GitHub holds the empty main
 	}
 	if github := githubOrigin(r); github != nil {
 		return github, nil

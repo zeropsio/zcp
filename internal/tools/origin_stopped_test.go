@@ -150,7 +150,7 @@ func TestOriginRequest_ORReused_AnotherRepositoryCanAskAfterWithdrawal(t *testin
 //
 // witness: internal/tools/mirror.go | remote.Mirrored() && complete → remote.Mirrored() || complete
 // witness: internal/tools/mirror.go | case "copying": → case "copyings":
-// witness: internal/tools/mirror.go | case "refused": → case "refusals":
+// witness: internal/tools/mirror.go | case mainRefused: → case "refusals":
 func TestMirror_ORMirror_OnlyCopiedMainEndsTheAsk(t *testing.T) {
 	t.Parallel()
 	const url = "https://github.com/example/app"
