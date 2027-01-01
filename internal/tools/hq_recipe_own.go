@@ -110,7 +110,7 @@ func recipeReplacements(ctx context.Context, comp groupRecipeComposition) ([]rec
 		if !found {
 			continue
 		}
-		if file.Body, err = t.keepTierServices(mainBody, file.Body); err != nil {
+		if file.Body, err = t.keepTierServices(file.Path, mainBody, file.Body); err != nil {
 			return nil, fmt.Errorf("%s of the recipe repository %q: %w", file.Path, hq.RecipeRepo, err)
 		}
 		if slices.Equal(bundle.TierShape(mainBody), bundle.TierShape(file.Body)) {

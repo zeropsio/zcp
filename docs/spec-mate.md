@@ -2590,14 +2590,16 @@ How zcp does it:
   values other services read it by, and no pass asks to take it out. The answer of `zerops_delete`
   says that the service stays there and names the call, as does the answer to what serves only this
   Mate; zcp keeps nothing of what was deleted. A pair's only stage stays the app's part while its dev
-  service stands, so there the call is for after both are gone; a dev service alone goes without its
-  stage's part. What the project runs is never taken out. With a service that serves only this Mate go the volumes only it uses; an open removal of
+  service stands, so there the call is for after both are gone; the call takes out every service of the
+  named one's part, tier by tier, as `main`'s own tiers list them, and its change names each: a dev
+  service or a dev pool goes alone only where the AI Agent tier also lists a stage of its part. What the project runs is never taken out. With a service that serves only this Mate go the volumes only it uses; an open removal of
   a service whose name runs in the project again, whatever its type, is brought to `main`'s tree before
   the pass proposes anything else, and closes. The answer says that the service goes;
   HQ lands no change that takes a service out of any tier by itself, save a dev service alone out of the
   AI Agent tier, and status names the person it waits for
   (`TestGroupRecipe_KSStays_AServiceThisProjectDoesNotRunStaysInEveryTier`,
   `TestGroupRecipe_KSMeant_AServiceLeavesOnlyByTheCallThatNamesIt`,
+  `TestRecipeRemoval_KSPart_TheCallTakesTheWholePart`,
   `TestGroupRecipe_KSBack_ARemovalEndsWhenTheServiceRunsAgain`,
   `TestDeleteTool_KSAnswer_SaysTheSetupKeepsTheServiceAndNamesTheCall`). A required step names the call for each part of a carried repository
   one tier on `main` holds and another lacks, and none while another of the Mate's

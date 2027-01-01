@@ -15,3 +15,4 @@
 - PR-BUNDLEBYTES — A bundle counts as here only when its file holds the bytes that were verified, never by its size. Breaks: a damaged file of the same size lets the last service with the work go.
 - PR-ABORTWHOLE — A retire is aborted only once its pair is keyed by the dev alone; a revert the disk cut short keeps the record, and the same call finishes it. Breaks: the answer says the pair is back while its stage still resolves to the pool, and deploys go to the wrong service.
 - PR-TAGGED — A commit that only a tag holds holds the retire like an unpushed branch, and is named among what the bundle keeps. Breaks: the last checkout with that commit is deleted and nobody was asked.
+- PR-VOLSETUP — The answer after a retire that deleted the code volume says the app's setup still lists it and names the call that takes it out of there; a retire without one says nothing of it. Breaks: the volume is gone here, every new environment still gets it, and nobody said so.

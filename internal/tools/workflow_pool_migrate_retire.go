@@ -231,13 +231,17 @@ type poolRetireBundleView struct {
 	Trees      []string `json:"trees"`
 }
 
-// poolRetireGaps are the follow-ups a migrated part waits for. Launch and
+// gaps are the follow-ups a migrated part waits for. Launch and
 // export are none: they read a migrated part from its origin and promote or
 // export its stage (docs/spec-workflows.md §10 P-LP-17, §9 E10).
-func poolRetireGaps() []string {
-	return []string{
+func (rec *poolRetireRecord) gaps() []string {
+	gaps := []string{
 		"The group recipe's tiers on main still name this part's dev service until the change zcp proposes on its next recipe pass lands, giving the part its dev pool there (zerops_workflow action=\"group-recipe\" proposes it now); a tier a person or another Mate wrote is left as it is.",
 	}
+	if v := rec.CodeVolume; v != nil {
+		gaps = append(gaps, fmt.Sprintf("The code volume %s is deleted here; where the app's setup lists it, it stays there, and new environments still get it. When the person wants it gone from there too, call zerops_workflow action=\"group-recipe\" service=%q: it opens a change that a person accepts.", v.Hostname, v.Hostname))
+	}
+	return gaps
 }
 
 func (rec *poolRetireRecord) view() *poolRetireView {
@@ -255,7 +259,7 @@ func (rec *poolRetireRecord) view() *poolRetireView {
 	}
 	v.CodeVolume = rec.CodeVolume.view()
 	if rec.Phase == poolRetireRetired {
-		v.Gaps = poolRetireGaps()
+		v.Gaps = rec.gaps()
 	}
 	return v
 }

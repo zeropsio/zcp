@@ -260,7 +260,7 @@ func nameInTier(p recipeWaitingPart, gap recipe.Gap) string {
 func recipeMootProposal(comp groupRecipeComposition, t recipeTiers) *hq.MateChange {
 	open := openRecipeChange(comp.state)
 	if recipeRemoves(open) {
-		if slices.ContainsFunc(recipeTitleHosts(open.Title), func(host string) bool {
+		if t.uncomposed || slices.ContainsFunc(recipeTitleHosts(open.Title), func(host string) bool {
 			return slices.ContainsFunc(t.removal(comp, host), func(tier recipeServiceTier) bool {
 				return len(tier.removed) > 0 || tier.refused != ""
 			})

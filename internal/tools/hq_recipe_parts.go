@@ -19,7 +19,6 @@ import (
 	"github.com/zeropsio/zcp/internal/runtime"
 	"github.com/zeropsio/zcp/internal/schema"
 	"github.com/zeropsio/zcp/internal/topology"
-	"github.com/zeropsio/zcp/internal/workflow"
 )
 
 // A tier on main is the group's, and the additive reconcile never proposes
@@ -303,85 +302,32 @@ func (t recipeTiers) partHosts(composedBody string, part recipePart, devs bool) 
 // carries — gains every entry the composer writes for it there, after the
 // tier's last runtime. A tier that carries a service of the part's
 // repository gains the part's runtime — beside a stage, its dev pool — after
-// the repository's last service where it lacks the part, and loses it where
-// the composed tier does not carry it; a tier that carries none of a
-// repository another tier carries is one people wrote without it, and is
-// left alone, as is a dev half.
-func (t recipeTiers) tierEdit(composedBody, body string, part recipePart) (string, []string, []string, error) {
+// the repository's last service where it lacks the part; a tier that
+// carries none of a repository another tier carries is one people wrote without
+// it, and is left alone, as is a dev half. It takes nothing out (planRecipeRemoval).
+func (t recipeTiers) tierEdit(composedBody, body string, part recipePart) (string, []string, error) {
 	if !t.carries(part.repo) {
 		return addTierHosts(body, composedBody, t.partHosts(composedBody, part, true), bundle.LastTierRuntime(body))
 	}
-	onMain, carried, anchor := "", false, ""
+	onMain, carried, anchor := false, false, ""
 	for _, held := range bundle.HeldRuntimes(body, t.place) {
 		if held.RepoURL != part.repo {
 			continue
 		}
 		carried, anchor = true, held.Hostname
 		if recipePartSetup(t.runtimes, held) == part.setup {
-			onMain = held.Hostname
+			onMain = true
 		}
 	}
-	if onMain == "" {
-		onMain = t.deletedStageIn(composedBody, body, part)
+	if !carried || onMain {
+		return body, nil, nil
 	}
-	hosts := t.partHosts(composedBody, part, false)
-	switch {
-	case !carried:
-		return body, nil, nil, nil
-	case len(hosts) > 0 && onMain == "":
-		return addTierHosts(body, composedBody, hosts, anchor)
-	case len(hosts) == 0 && onMain != "" && !t.devHalf(onMain):
-		return removeTierPart(body, composedBody, onMain)
-	}
-	return body, nil, nil, nil
-}
-
-// deletedStageIn is the runtime body lists for a stage this Mate no longer
-// has: the delete took the pair's zerops.yaml, which told that the stage's
-// preview variant and the setup this tier builds are one part, so the
-// stage's name tells it. "" for none.
-func (t recipeTiers) deletedStageIn(composedBody, body string, part recipePart) string {
-	agent := hq.RecipeTierPaths[hq.RecipeTierMate]
-	for _, stage := range bundle.HeldRuntimes(t.main[agent], t.place) {
-		if stage.RepoURL != part.repo || recipePartSetup(t.runtimes, stage) != part.setup || t.devHalf(stage.Hostname) ||
-			slices.ContainsFunc(t.composed, func(file recipe.File) bool { return bundle.TierListsService(file.Body, stage.Hostname) }) {
-			continue
-		}
-		name := bundle.GroupPromotedHostname(stage.Hostname)
-		if !bundle.TierListsService(composedBody, name) && slices.ContainsFunc(bundle.HeldRuntimes(body, t.place), func(h bundle.HeldRuntime) bool {
-			return h.Hostname == name && h.RepoURL == part.repo
-		}) {
-			return name
-		}
-	}
-	return ""
-}
-
-// removeTierPart takes a part's service host out of body and, beside a stage,
-// the dev service and the dev pool that served it alone, which nothing
-// composes any more.
-func removeTierPart(body, composedBody, host string) (string, []string, []string, error) {
-	gone := []string{host}
-	if pool, part, ok := workflow.PoolOfStage(host); ok {
-		for _, dev := range []string{pool, part + "dev"} {
-			if bundle.TierListsService(body, dev) && !bundle.TierListsService(composedBody, dev) {
-				gone = append(gone, dev)
-			}
-		}
-	}
-	edited := body
-	for _, h := range gone {
-		var err error
-		if edited, err = bundle.RemoveTierService(edited, h); err != nil {
-			return body, nil, nil, err
-		}
-	}
-	return edited, nil, gone, nil
+	return addTierHosts(body, composedBody, t.partHosts(composedBody, part, false), anchor)
 }
 
 // addTierHosts adds composedBody's entries of hosts that body lacks, each
 // after the one before, the first after after.
-func addTierHosts(body, composedBody string, hosts []string, after string) (string, []string, []string, error) {
+func addTierHosts(body, composedBody string, hosts []string, after string) (string, []string, error) {
 	var added []string
 	for _, host := range hosts {
 		if bundle.TierListsService(body, host) {
@@ -389,11 +335,11 @@ func addTierHosts(body, composedBody string, hosts []string, after string) (stri
 		}
 		edited, err := bundle.AddTierService(body, composedBody, host, after)
 		if err != nil {
-			return body, nil, nil, err
+			return body, nil, err
 		}
 		body, after, added = edited, host, append(added, host)
 	}
-	return body, added, nil, nil
+	return body, added, nil
 }
 
 // plan is, for each tier file on main, what bringing parts into line with
@@ -409,7 +355,7 @@ func (t recipeTiers) plan(parts []recipePart) []recipeServiceTier {
 		tier := recipeServiceTier{path: file.Path, body: mainBody}
 		var refused []string
 		for _, part := range parts {
-			edited, added, removed, err := t.tierEdit(file.Body, tier.body, part)
+			edited, added, err := t.tierEdit(file.Body, tier.body, part)
 			if err != nil {
 				refused = append(refused, err.Error())
 				continue
@@ -420,7 +366,6 @@ func (t recipeTiers) plan(parts []recipePart) []recipeServiceTier {
 			}
 			tier.body = edited
 			tier.added = append(tier.added, added...)
-			tier.removed = append(tier.removed, removed...)
 		}
 		// The tier's runtimes that call an added part reach it by the values
 		// the composer wires for this tier, or an environment made from it
@@ -547,10 +492,14 @@ func unwiredCallerValues(tiers []recipeServiceTier) string {
 }
 
 // recipeProposalMessage is the commit message of a proposal of hosts, which
-// the person who merges it reads: what it does, from which project, and each
-// value a runtime reaches an added part by that they must add by hand.
+// the person who merges it reads: what it does, from which project, each
+// service it takes out of which tier, and each value a runtime reaches an added
+// part by that they must add by hand.
 func recipeProposalMessage(tiers []recipeServiceTier, project string, hosts ...string) string {
 	message := recipeServiceTitle(tiers, hosts...) + ", from " + project
+	if gone := recipeRemovals(tiers); gone != "" {
+		message += "\n\n" + gone + "."
+	}
 	if unwired := strings.TrimSpace(unwiredCallerValues(tiers)); unwired != "" {
 		message += "\n\n" + unwired
 	}
@@ -583,9 +532,6 @@ func recipePartSteer(ctx context.Context, comp groupRecipeComposition) (string, 
 	var calls []string
 	for _, c := range candidates {
 		tiers := t.plan([]recipePart{c.part})
-		for i := range tiers {
-			tiers[i].removed = nil
-		}
 		if edits := serviceTierEdits(tiers); len(edits) > 0 {
 			calls = append(calls, fmt.Sprintf("zerops_workflow action=\"group-recipe\" service=%q (%s)", c.host, strings.Join(edits, "; ")))
 		}
@@ -680,6 +626,9 @@ func handleGroupRecipeService(
 					parts = append(parts, p)
 				}
 			}
+		}
+		if part, alone := t.mainPartOf(host); part != nil && alone && slices.ContainsFunc(removal, func(tier recipeServiceTier) bool { return len(tier.removed) > 0 }) {
+			what = host
 		}
 		if tiers = removal; len(parts) > 1 {
 			tiers = t.plan(parts)

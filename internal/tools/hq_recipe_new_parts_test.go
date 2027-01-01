@@ -247,7 +247,7 @@ func TestRecipeNewParts_NPUtility_AUtilityWithASetupIsNoPart(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/hq_recipe_parts.go | case !carried: → case !carried && part.setup == "":
+// witness: internal/tools/hq_recipe_parts.go | if !carried || onMain { → if !carried && part.setup == "" || onMain {
 func TestPlanRecipeService_NPHandWritten_ATierPeopleWroteStaysAsWritten(t *testing.T) {
 	t.Parallel()
 	tiers := newPartsTiers(false)

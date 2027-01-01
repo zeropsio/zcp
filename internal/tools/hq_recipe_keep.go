@@ -46,36 +46,24 @@ func setupKeepsLine(stateDir, hostname string) string {
 		for _, stage := range stages {
 			wholes = append(wholes, call(stage))
 		}
-		return fmt.Sprintf("%s When the person wants it gone from there too, call %s, which takes out this one alone; for its whole part, once its stage is deleted too, call %s instead.",
+		return fmt.Sprintf("%s When the person wants it gone from there too, call %s, which takes out this one alone while the setup lists its stage, and its whole part otherwise; for its whole part, once its stage is deleted too, call %s instead.",
 			keeps, call(hostname), strings.Join(wholes, " or "))
 	}
-	return fmt.Sprintf("%s When the person wants it gone from there too, call %s: it opens a change that a person accepts.", keeps, call(hostname))
+	return fmt.Sprintf("%s When the person wants it gone from there too, call %s: it opens a change that a person accepts, and its answer names every service that goes.", keeps, call(hostname))
 }
 
 // keptTierHosts are the services of mainBody that composedBody lacks and
-// this Mate gave no reason to drop, in main's order. A part under another
-// name is there; a pair's dev half, or its pool, whose stage the tier still
-// composes gave way to what composes it now.
-func (t recipeTiers) keptTierHosts(mainBody, composedBody string) []string {
-	held := map[string]bundle.HeldRuntime{}
-	for _, h := range bundle.HeldRuntimes(mainBody, t.place) {
-		held[h.Hostname] = h
-	}
-	composed := bundle.HeldRuntimes(composedBody, t.place)
+// this Mate gave no reason to drop, in main's order, path being the tier's. A
+// part under another name is there; a part's dev service, or its pool, whose
+// part the tier still composes gave way to what it is written in now.
+func (t recipeTiers) keptTierHosts(path, mainBody, composedBody string) []string {
+	parts := t.mainParts()
 	var kept []string
 	for _, host := range bundle.TierHostnames(mainBody) {
-		if bundle.TierListsService(composedBody, host) || t.devHalf(host) {
-			continue
-		}
-		if h, isPart := held[host]; isPart {
-			part := recipePart{h.RepoURL, recipePartSetup(t.runtimes, h)}
-			ofRepo := slices.DeleteFunc(slices.Clone(composed), func(c bundle.HeldRuntime) bool { return c.RepoURL != part.repo })
-			renamed := slices.ContainsFunc(ofRepo, func(c bundle.HeldRuntime) bool { return recipePartSetup(t.runtimes, c) == part.setup })
-			if renamed || len(ofRepo) > 0 && !workflow.IsStageHostname(host) && !t.holds(part) {
-				continue
-			}
-		}
-		if stage, _, ok := workflow.StageOfPool(host); ok && bundle.TierListsPool(mainBody, host) && bundle.TierListsService(composedBody, stage) {
+		if bundle.TierListsService(composedBody, host) || t.devHalf(host) ||
+			slices.ContainsFunc(parts, func(p *mainPart) bool {
+				return (p.lists(path, host) || slices.Contains(p.devs, host)) && t.runsPart(path, composedBody, p)
+			}) {
 			continue
 		}
 		kept = append(kept, host)
@@ -86,8 +74,8 @@ func (t recipeTiers) keptTierHosts(mainBody, composedBody string) []string {
 // keepTierServices is composedBody with the services main's tier lists and
 // this Mate does not run (keptTierHosts), as main has them, and the values
 // the tier's other services read them by.
-func (t recipeTiers) keepTierServices(mainBody, composedBody string) (string, error) {
-	kept := t.keptTierHosts(mainBody, composedBody)
+func (t recipeTiers) keepTierServices(path, mainBody, composedBody string) (string, error) {
+	kept := t.keptTierHosts(path, mainBody, composedBody)
 	if len(kept) == 0 {
 		return composedBody, nil
 	}
@@ -116,37 +104,17 @@ func (t recipeTiers) keepTierServices(mainBody, composedBody string) (string, er
 	return body, nil
 }
 
-// removal is what the call for host does to each tier on main when host is
-// to go: host's part brought into line with this Mate (plan), or the service
-// it names taken out (planRecipeRemoval), alone where it is a part's dev
-// service — and, with what serves only this Mate, the volumes only that used.
-// What the project runs is never taken out (recipeHostRuns).
+// removal is what the call for host does to each tier on main when host is to
+// go (planRecipeRemoval), and, while the Mate runs host's part, what brings
+// that part into line with it (plan).
 func (t recipeTiers) removal(comp groupRecipeComposition, host string) []recipeServiceTier {
-	tiers := planRecipeRemoval(comp, t, host)
-	if part, found := t.partOf(host); found && !t.devOnly(host) {
-		tiers = t.plan([]recipePart{part})
+	if tiers := planRecipeRemoval(comp, t, host); len(tiers) > 0 {
+		return tiers
 	}
-	if recipeHostRuns(comp.inputs, host) {
-		tiers = slices.DeleteFunc(tiers, func(tier recipeServiceTier) bool { return len(tier.removed) > 0 && len(tier.added) == 0 })
+	if part, found := t.partOf(host); found {
+		return t.plan([]recipePart{part})
 	}
-	for i := range tiers {
-		if comp.inputs.MateOnly[host] && len(tiers[i].removed) > 0 {
-			t.removeMateVolumes(comp, &tiers[i])
-		}
-	}
-	return tiers
-}
-
-// devOnly reports whether host is a part's dev service as the AI Agent tier on
-// main lists it: no stage by its name, and in no tier the environments are
-// made from.
-func (t recipeTiers) devOnly(host string) bool {
-	for path, body := range t.main {
-		if path != hq.RecipeTierPaths[hq.RecipeTierMate] && bundle.TierListsService(body, host) {
-			return false
-		}
-	}
-	return !workflow.IsStageHostname(host) && bundle.TierListsService(t.main[hq.RecipeTierPaths[hq.RecipeTierMate]], host)
+	return nil
 }
 
 // recipeHostRuns reports whether the project runs host, by its own name or as
@@ -190,49 +158,113 @@ func (t recipeTiers) removeMateVolumes(comp groupRecipeComposition, tier *recipe
 	}
 }
 
-// planRecipeRemoval is, for each tier file on main that lists the service
-// host and that this Mate composes without it, the tier without it; none for
-// a service the project runs, unless the person said it serves only this Mate.
+// goesWith are the services of main's tiers that go with host, by tier: its
+// whole part (mainPartOf), host alone where it is the dev service or dev pool
+// of a part whose stage the AI Agent tier lists, or, for a service that is no
+// part of the app, its entry in every tier.
+func (t recipeTiers) goesWith(host string) (goes map[string][]string, part *mainPart) {
+	part, alone := t.mainPartOf(host)
+	switch {
+	case alone:
+		return map[string][]string{hq.RecipeTierPaths[hq.RecipeTierMate]: {host}}, nil
+	case part != nil:
+		return part.at, part
+	}
+	goes = map[string][]string{}
+	for path, body := range t.main {
+		if bundle.TierListsService(body, host) {
+			goes[path] = []string{host}
+		}
+	}
+	return goes, nil
+}
+
+// planRecipeRemoval is each tier on main without what goes with host
+// (goesWith), and, with what serves only this Mate, without the volumes only
+// that used. None for a dev service a pool took over, which the pass replaces
+// itself, and none while the project runs any of it, unless the person said
+// that it serves only this Mate: the tiers this Mate composes with it keep it
+// then.
 func planRecipeRemoval(comp groupRecipeComposition, t recipeTiers, host string) []recipeServiceTier {
-	runs := slices.ContainsFunc(t.composed, func(file recipe.File) bool { return bundle.TierListsService(file.Body, host) })
-	if runs && !comp.inputs.MateOnly[host] || t.devHalf(host) {
+	goes, part := t.goesWith(host)
+	hosts := []string{host}
+	for _, of := range goes {
+		hosts = append(hosts, of...)
+	}
+	mateOnly := slices.ContainsFunc(hosts, func(h string) bool { return comp.inputs.MateOnly[h] })
+	if t.retiredDevs[host] || !mateOnly && slices.ContainsFunc(hosts, func(h string) bool { return t.composes(h) || recipeHostRuns(comp.inputs, h) }) {
+		return nil
+	}
+	if part != nil && !mateOnly && slices.ContainsFunc(t.composed, func(file recipe.File) bool { return t.runsPart(file.Path, file.Body, part) }) {
 		return nil
 	}
 	var tiers []recipeServiceTier
 	for _, file := range t.composed {
-		mainBody, found := t.main[file.Path]
-		if !found || !bundle.TierListsService(mainBody, host) || bundle.TierListsService(file.Body, host) {
+		tier := recipeServiceTier{path: file.Path, body: t.main[file.Path]}
+		var gone []string
+		for _, h := range bundle.TierHostnames(tier.body) {
+			if slices.Contains(goes[file.Path], h) && !bundle.TierListsService(file.Body, h) {
+				gone = append(gone, h)
+			}
+		}
+		if len(gone) == 0 {
 			continue
 		}
-		tier := recipeServiceTier{path: file.Path, body: mainBody}
-		if edited, err := bundle.RemoveTierService(mainBody, host); err != nil {
+		if edited, err := removeTierServices(tier.body, gone); err != nil {
 			tier.refused = err.Error()
 		} else {
-			tier.body, tier.removed = edited, []string{host}
+			tier.body, tier.removed = edited, gone
+			if mateOnly {
+				t.removeMateVolumes(comp, &tier)
+			}
 		}
 		tiers = append(tiers, tier)
 	}
 	return tiers
 }
 
+// composes reports whether this Mate composes host: as a service of one of its
+// tiers, or from a pair whose dev half it is.
+func (t recipeTiers) composes(host string) bool {
+	return slices.ContainsFunc(t.runtimes, func(r bundle.GroupRuntime) bool { return r.DevHostname == host }) || slices.ContainsFunc(t.composed, func(file recipe.File) bool { return bundle.TierListsService(file.Body, host) })
+}
+
+// removeTierServices is body without hosts.
+func removeTierServices(body string, hosts []string) (string, error) {
+	for _, host := range hosts {
+		var err error
+		if body, err = bundle.RemoveTierService(body, host); err != nil {
+			return "", err
+		}
+	}
+	return body, nil
+}
+
+// recipeRemovals reads what goes from which tiers, as "Tier without x, y".
+func recipeRemovals(tiers []recipeServiceTier) string {
+	var said []string
+	for _, tier := range tiers {
+		if len(tier.removed) > 0 {
+			said = append(said, tierTitle(tier.path)+" without "+strings.Join(tier.removed, ", "))
+		}
+	}
+	return strings.Join(said, "; ")
+}
+
 // recipeGoes says in words what a proposal that takes services out of the
 // tiers does, for the agent to tell the person; "" for one that takes none.
 func recipeGoes(tiers []recipeServiceTier) string {
-	var gone, read []string
+	gone := recipeRemovals(tiers)
+	if gone == "" {
+		return ""
+	}
+	var read []string
 	for _, tier := range tiers {
-		for _, host := range tier.removed {
-			if !slices.Contains(gone, host) {
-				gone = append(gone, host)
-			}
-		}
 		for host := range bundle.ServicesRead(tier.body, tier.removed) {
 			read = append(read, tierTitle(tier.path)+" still reads "+host)
 		}
 	}
-	if len(gone) == 0 {
-		return ""
-	}
-	said := fmt.Sprintf(" %s goes from the app's setup with it: tell the person so when status names who accepts it.", strings.Join(gone, ", "))
+	said := fmt.Sprintf(" It takes services out of the app's setup (%s): tell the person each of them, and who accepts it once status names them.", gone)
 	if len(read) > 0 {
 		slices.Sort(read)
 		said += " A value there names what goes: " + strings.Join(slices.Compact(read), "; ") + "."
