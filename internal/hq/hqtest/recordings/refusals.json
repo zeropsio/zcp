@@ -60,6 +60,7 @@
         "",
         "Only Zerops service creation has an infrastructure review.",
         "Production declarations could not be read.",
+        "Production moved to another organization, so its vault could not be read. Remove it from the application in Projects, or move it back in Zerops, open Mate again and renew its deploy key in Projects.",
         "Production's vault could not be read, because Mate has no deploy key for it. Renew the key on Production's page.",
         "Production's vault could not be read, because Zerops refused its deploy key. Renew the key on Production's page.",
         "The settings of the services Production runs could not be compared with this release, so nothing was released. Review it again in a minute.",
@@ -67,6 +68,7 @@
         "This release changes the settings of a service Production runs, or cannot tell what the setup changed in them; review it, then release the reviewed plan.",
         "acceptance_open",
         "actions_not_granted",
+        "admin_required",
         "already_member",
         "already_merged",
         "another_persons_chief",
@@ -227,7 +229,6 @@
         "not_kept_on_github",
         "not_mate_operator",
         "not_need_dropper",
-        "not_offers_chief",
         "not_own_new_mate",
         "not_owner_or_admin",
         "not_pool_held",
@@ -428,7 +429,6 @@
         "need_other_app",
         "no-access",
         "no_change",
-        "no_chief",
         "no_own_mate",
         "no_production",
         "not_a_mate",
@@ -440,7 +440,6 @@
         "not_birth_maker",
         "not_chief",
         "not_chief_project",
-        "not_chiefs_person",
         "not_editor",
         "not_mate_opener",
         "not_mate_operator",
@@ -677,6 +676,9 @@
       ],
       "mate_retired": [
         "mate_retired"
+      ],
+      "never_arrived": [
+        "never_arrived"
       ],
       "no_key": [
         "no_key"
