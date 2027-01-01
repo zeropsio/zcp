@@ -3306,9 +3306,11 @@ func TestPreviewDeploy_RBCandidateRefused_ZeropsRefusesTheCandidate_FailsWithIts
 			APIMeta: []platform.APIMetaItem{{Metadata: map[string][]string{"build.base": {"unknown base ubuntu/static@1.0"}}}}},
 			want: "Invalid parameter provided. (build.base: unknown base ubuntu/static@1.0)"},
 		{call: "CreateAppVersion", err: &platform.PlatformError{Code: platform.ErrPermissionDenied, Message: "Insufficient permissions.", APICode: "insufficientPermissions"},
-			want: "Insufficient permissions."},
+			want: "Create version of preview: Insufficient permissions."},
+		{call: "BuildAndDeployAppVersion", err: &platform.PlatformError{Code: platform.ErrInvalidZeropsYml, Message: "build file too large, over 50kB", APICode: "zeropsYamlTooLarge"},
+			want: "Build file too large, over 50kB"},
 	} {
-		t.Run(tc.call, func(t *testing.T) {
+		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()
 			d := previewTestDeps(t)
 			d.client.(*platform.Mock).WithError(tc.call, tc.err)
@@ -3319,11 +3321,11 @@ func TestPreviewDeploy_RBCandidateRefused_ZeropsRefusesTheCandidate_FailsWithIts
 			}), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1"}, log: func(line string) { logged = append(logged, line) }}
 			run := previewTestRun(t, d, &report, reviewTestSource{yaml: "zerops: [{setup: api}]"})
 			part, state, err := previewTestPass(t, &run, previewTestBinding(), partUnread)
-			if err != nil || part.Outcome != "failed" || state != partFailed || !strings.Contains(part.Reason, tc.want) {
-				t.Fatalf("Zerops refused the candidate: %+v, state %d, error %v; want a failed part with %q", part, state, err, tc.want)
+			if err != nil || part.Outcome != "failed" || state != partFailed || part.Reason != tc.want {
+				t.Fatalf("Zerops refused the candidate: %+v, state %d, error %v; want a failed part whose reason is %q", part, state, err, tc.want)
 			}
-			if !strings.Contains(strings.Join(logged, "\n"), tc.want) {
-				t.Fatalf("Zerops refused the candidate: journal %q; want %q", logged, tc.want)
+			if said := tc.err.Message; !strings.Contains(strings.Join(logged, "\n"), said) {
+				t.Fatalf("Zerops refused the candidate: journal %q; want %q", logged, said)
 			}
 		})
 	}
