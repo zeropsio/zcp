@@ -378,11 +378,12 @@ func hqChangesStatus(changes []workflow.HQChange, leases []hqLeaseBranch, waitin
 				line.Repos = c.Repos
 			}
 			if updated := changeUpdatedWords(told, now); updated != "" {
-				line.Labels = append(line.Labels, updated)
+				line.Ages = append(line.Ages, updated)
 			}
 			if age := changeAge(told, now); told != nil && len(line.Leases) == 0 && age >= changeOldAfter {
-				line.Labels = append(line.Labels, fmt.Sprintf("no lease holds it, untouched in HQ for %d days", int(age/(24*time.Hour))))
+				line.Ages = append(line.Ages, fmt.Sprintf("no lease holds it, untouched in HQ for %d days", int(age/(24*time.Hour))))
 			}
+			line.Labels = append(line.Labels, line.Ages...)
 			repo.Changes = append(repo.Changes, line)
 			branches = append(branches, c.Branch)
 		}

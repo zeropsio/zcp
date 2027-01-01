@@ -547,6 +547,7 @@ func TestWhere_WGSettled_ACopyWhoseWorkHQTook(t *testing.T) {
 		{name: "newer commits after the merge", at: newer, ended: hq.ChangeMerged, want: "no change yet"},
 		{name: "accepted", at: head, open: open("change.mergeable"), settled: true, want: "handed over"},
 		{name: "a Draft", at: head, open: open("draft.ready"), want: "handed over"},
+		{name: "merged while this was read", at: head, ended: hq.ChangeOpen, want: "HQ was not read"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -554,8 +555,11 @@ func TestWhere_WGSettled_ACopyWhoseWorkHQTook(t *testing.T) {
 			ended := merged
 			ended.State = tt.ended
 			told := hq.MateFacts{AppID: &id, Changes: []hq.MateChange{ended}, InventoryBranches: []hq.InventoryBranch{{Repo: "app", Branch: "feature", State: tt.ended, Head: &head}}}
-			if tt.ended == "" {
+			switch tt.ended {
+			case "":
 				told.Changes, told.InventoryBranches = nil, nil
+			case hq.ChangeOpen:
+				told.Changes[0].Branch = "feature"
 			}
 			state := statePtr(told)
 			facts := workflow.WhereFacts{Copies: []workflow.WhereCopy{{Name: "pool-1", Part: "api", Branch: "feature", Lease: true, State: "held", HasHQ: true, Unsaved: &topology.LeaseUnsaved{Files: []string{"!! uploads/"}, FileCount: 1, Ignored: 1}}}}

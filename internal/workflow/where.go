@@ -625,20 +625,23 @@ func (facts WhereFacts) othersCopy(worktree WhereCopy) bool {
 	return worktree.Lease && len(facts.LeaseAliases) > 0 && !whereIsNamed(worktree, facts.LeaseAliases)
 }
 
-// HeldByOthers is whether other conversations alone hold copies of the repositories
-// that the step concerns.
+// HeldByOthers is whether other conversations alone hold the copies of the step's
+// repository, or the change's other copies where nobody holds that one.
 func (facts WhereFacts) HeldByOthers(step EditStep) bool {
-	held := false
+	var all, near []WhereCopy
 	for _, c := range facts.Copies {
-		if c.Change == nil || c.Change.Number != step.Number || step.Repo != "" && c.Repo != "" && c.Repo != step.Repo {
+		if c.Change == nil || c.Change.Number != step.Number {
 			continue
 		}
-		if !facts.othersCopy(c) {
-			return false
+		all = append(all, c)
+		if step.Repo == "" || c.Repo == "" || c.Repo == step.Repo {
+			near = append(near, c)
 		}
-		held = true
 	}
-	return held
+	if len(near) == 0 {
+		near = all
+	}
+	return len(near) > 0 && !slices.ContainsFunc(near, func(c WhereCopy) bool { return !facts.othersCopy(c) })
 }
 
 func whereIsNamed(worktree WhereCopy, aliases []string) bool {

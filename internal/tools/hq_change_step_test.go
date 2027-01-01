@@ -239,7 +239,13 @@ func TestAskedWords_HCStepOthers_AnotherConversationsCopyAsksNothing(t *testing.
 			t.Errorf("%s received %q", alias, answer)
 		}
 	}
-
+	facts.Copies = facts.Copies[1:]
+	for alias, want := range map[string]int{"pool-2": 1, "pool-3": 0} {
+		facts.LeaseAliases = []string{alias}
+		if words := askedWords(t.TempDir(), &state, hqChangesStatus(nil, nil, nil, recordedNow, &state), facts, ""); len(words) != want {
+			t.Errorf("with only the change's other repository held, %s is asked %q, want %d", alias, words, want)
+		}
+	}
 }
 
 // These next moves are hand-written examples, not HQ recordings.
@@ -290,6 +296,12 @@ func TestChangeStep_HCCheckWhy_GitHubRepair(t *testing.T) {
 			t.Errorf("pass repeated %q", again)
 		}
 		changes := hqChangesStatus(nil, nil, nil, recordedNow, &state)
+		for _, repo := range changes {
+			for i := range repo.Changes {
+				repo.Changes[i].Ages = []string{"updated 3 days ago"}
+				repo.Changes[i].Labels = append(repo.Changes[i].Labels, repo.Changes[i].Ages...)
+			}
+		}
 		status := askedWords(dir, &state, changes, workflow.WhereFacts{}, "")
 		if len(status) != 1 || status[0] != told {
 			t.Errorf("status %q, pass %q", status, told)
@@ -337,6 +349,9 @@ func TestChangeStep_HCCheckWhy_GitHubRepair(t *testing.T) {
 		current.Next = exampleNext(t, `{"who":["reader"],"move":"review","why":"checks_failed"}`)
 		at := whereFacts(env, nil, map[string]whereEvent{"dev": {value: "feature", head: head}}, nil, nil, changes, runtime.Info{MateEnabled: true}, nil, recordedNow, map[string]whereEvent{"dev": {ref: &topology.BranchRef{Head: head, Published: true}}}, map[string]whereEvent{"dev": {change: &current}}, func() *hq.MateState { return &state })
 		read := workflow.RenderWhere(at)
+		if !strings.Contains(read, "updated 3 days ago") {
+			t.Errorf("the change's line lost its age: %q", read)
+		}
 		if got := withAsks(read, askedWords(dir, &state, changes, at, read)); strings.Contains(got, "fix the failure") || strings.Contains(got, "Inspect its pull") || strings.Contains(got, "this Mate repairs") {
 			t.Errorf("review still asks for repair %q", got)
 		}

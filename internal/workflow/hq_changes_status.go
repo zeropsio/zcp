@@ -43,8 +43,10 @@ type HQChangeLine struct {
 	Branch string `json:"branch"`
 	// Repos are the repositories the change touches where it touches
 	// several; absent for one, which is its line's repository.
-	Repos      []string `json:"repos,omitempty"`
-	Labels     []string `json:"labels"`
+	Repos  []string `json:"repos,omitempty"`
+	Labels []string `json:"labels"`
+	// Ages are the last of Labels: when HQ last heard of it.
+	Ages       []string `json:"-"`
 	Leases     []string `json:"leases"`
 	Merged     bool     `json:"merged"`
 	LandedWith int      `json:"landedWith,omitempty"`

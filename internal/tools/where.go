@@ -778,7 +778,7 @@ func whereFacts(env workflow.StateEnvelope, services []platform.ServiceStack, br
 				}
 				for _, copy := range facts.Copies {
 					if copy.Change != nil && copy.Change.Number == change.Number && copy.Step != nil && copy.Step.OfChange() && (item.Step.Action != "" || copy.Step.ReportsReason()) {
-						item.Labels = copy.Change.Labels
+						item.Labels = append(slices.Clone(copy.Change.Labels), change.Ages...)
 						break
 					}
 				}
@@ -903,6 +903,9 @@ func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branche
 		}
 		answer, answered := hqReads[workcopy.Name]
 		fresh := answered && answer.err == nil
+		if fresh && answer.change == nil && openOn(state, repos[workcopy.Name], branches[workcopy.Name].value) {
+			fresh = false // The change ended between the two reads.
+		}
 		var change *workflow.EditChange
 		if fresh && answer.change != nil {
 			current := answer.change
@@ -941,6 +944,19 @@ func planWhereEdits(facts *workflow.WhereFacts, repos map[string]string, branche
 		workcopy.Step = &step
 		workcopy.Settled = settled || step.Action == workflow.EditHandedOver && change != nil && change.Standing.Draft == nil && change.AcceptedHead == change.Head
 	}
+}
+
+// openOn reports whether the Mate's state holds an open change on the branch.
+func openOn(mate mateStateOf, repo, branch string) bool {
+	if mate == nil || branch == "" {
+		return false
+	}
+	state := mate()
+	if state == nil {
+		return false
+	}
+	change, err := state.ChangeOn(repo, branch)
+	return err == nil && change != nil && change.State == hq.ChangeOpen
 }
 
 // settledCopy reports whether HQ merged or closed a copy's branch at the head
