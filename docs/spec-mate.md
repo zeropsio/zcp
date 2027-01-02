@@ -5250,7 +5250,7 @@ The first Mate that draws the mirror card is 0.16.114; `MinimumMateVersion` is a
 The person wants one change as one pull request in a GitHub repository, without keeping the
 repository in step with it: "one pull request", "just once", "without connecting". The agent asks;
 the person picks the GitHub account and repository in Mate and presses once. HQ then pushes one new
-commit, with the files of the commit the card showed and the title as its message, to a branch there
+commit, with the files of the change's head at the press and the title as its message, to a branch there
 and opens a pull request from it into the repository's default branch. The change's own commits and
 their messages stay in HQ, because the GitHub repository may be public. Nothing stays connected: HQ's `main`, the change, Accept and Merge are untouched,
 and a later version of the change reaches GitHub only through another send. No token or address
@@ -5280,9 +5280,11 @@ crosses the conversation. Connecting (§5.11) is for code the person wants kept 
 - **mate.** The engine opens a send ask on a `requested` answer, replacing an open one for the same
   `repo` and `change`, and draws its card: the GitHub account and repository picker with
   `repository` preselected, the branch, the title and the description. The person's press has HQ
-  send `head` (HQ `POST /api/apps/:appId/changes/:number/github-sends`, `seen` the head); the ask
-  settles once the Mate's state names a `done` send of that change and `repo` at `head` on the
-  change's row (`githubSends`), and the Mate is woken once with the pull request's address. A
+  send the change's head as the card shows it then (HQ
+  `POST /api/apps/:appId/changes/:number/github-sends`, `seen` that head), so work pushed after the
+  ask needs no new one; the ask settles once the Mate's state names a `done` send of that change and
+  `repo` started after the ask (`githubSends` on the change's row), whatever its head, and the Mate
+  is woken once with the pull request's address. A
   failed send leaves the ask open. A `withdrawn` answer closes the card of the ask naming `repo`
   and `change`; a `connected` answer draws none.
 - **The Mate's version.** The first Mate that draws the send card is `mate.GitHubSendVersion`.
