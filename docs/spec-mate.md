@@ -5249,9 +5249,10 @@ The first Mate that draws the mirror card is 0.16.114; `MinimumMateVersion` is a
 
 The person wants one change as one pull request in a GitHub repository, without keeping the
 repository in step with it: "one pull request", "just once", "without connecting". The agent asks;
-the person picks the GitHub account and repository in Mate and presses once, and HQ pushes exactly
-the commit the card showed to a branch there and opens a pull request from it into the repository's
-default branch. Nothing stays connected: HQ's `main`, the change, Accept and Merge are untouched,
+the person picks the GitHub account and repository in Mate and presses once. HQ then pushes one new
+commit, with the files of the commit the card showed and the title as its message, to a branch there
+and opens a pull request from it into the repository's default branch. The change's own commits and
+their messages stay in HQ, because the GitHub repository may be public. Nothing stays connected: HQ's `main`, the change, Accept and Merge are untouched,
 and a later version of the change reaches GitHub only through another send. No token or address
 crosses the conversation. Connecting (§5.11) is for code the person wants kept in step.
 
@@ -5259,8 +5260,8 @@ crosses the conversation. Connecting (§5.11) is for code the person wants kept 
   `branch` (the branch on GitHub), `title`, `description` (the pull request's body, at most 20000
   characters, may be empty), an optional `repository` (`owner/name`, a suggestion the card
   preselects) and an optional one-line `why`. It writes nothing. It reads the Mate's state (§2.8)
-  once, then the application's repositories (`hq.Client.AppRepos`). The commit sent is the change's
-  head in `repo` as that state names it, never the dev copy's. An unknown `repo`, the recipe
+  once, then the application's repositories (`hq.Client.AppRepos`). The commit whose files
+  are sent is the change's head in `repo` as that state names it, never the dev copy's. An unknown `repo`, the recipe
   repository, a change that is not the Mate's or not open, a `repo` the change does not touch, a
   change with no head there, a branch git would not take, a `repository` not of the form
   `owner/name`, a title that is empty, not one line or longer than 256 characters: each is refused

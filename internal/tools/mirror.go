@@ -288,8 +288,8 @@ func sendAnswerOf(send ops.GitHubSend, repos []hq.AppRepo, repo *hq.MateRepo, ch
 	send.Head = *in.Head
 	return mirrorAnswer{
 		Requested: &mirrorRequested{Send: &send},
-		NextActions: fmt.Sprintf("Now waiting on the person: Mate shows a card that sends commit %[3]s, the head of change #%[2]d in %[1]s as HQ holds it, to GitHub as one pull request. "+
-			"Only that commit goes: if you have commits not pushed to HQ yet, push them and ask again. "+
+		NextActions: fmt.Sprintf("Now waiting on the person: Mate shows a card that sends the files of commit %[3]s, the head of change #%[2]d in %[1]s as HQ holds it, to GitHub as one pull request with one commit. "+
+			"The change's own commits and messages stay in HQ. If you have commits not pushed to HQ yet, push them and ask again. "+
 			"Say one sentence — that the card asks them to open the pull request — and hand them no git commands. HQ alone pushes to GitHub: never push there yourself. "+
 			"Nothing stays connected: a later version of the change reaches GitHub only through another send, merging the change in Mate does not touch GitHub, and merging the pull request on GitHub does not touch Mate. "+
 			"Should you no longer need it, withdraw it (`zerops_mirror action=\"withdraw\" repo=%[1]q change=%[2]d`): Mate closes its card; never say in chat that it is outdated. "+
