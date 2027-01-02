@@ -105,7 +105,7 @@ Before physical services, name only the **logical components** the story really 
 |---|---|
 | runtime / language base | `zerops_knowledge uri="zerops://docs/agents/choose-runtime-base"` |
 | database / persistence / analytics DB | `zerops_knowledge uri="zerops://docs/agents/choose-database"` |
-| cache / sessions / pub-sub | `zerops_knowledge uri="zerops://docs/agents/choose-cache"` |
+| cache / sessions / pub-sub | `zerops_knowledge uri="zerops://docs/valkey/overview"` |
 | async / message queue | `zerops_knowledge uri="zerops://docs/agents/choose-queue"` |
 | search / full-text / vector | `zerops_knowledge uri="zerops://docs/agents/choose-search"` |
 | object-storage / local-storage / seaweedfs | `zerops_knowledge uri="zerops://docs/storage/overview"` |

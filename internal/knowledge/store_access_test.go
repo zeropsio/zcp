@@ -48,8 +48,8 @@ func testStoreWithCore(t *testing.T) *Store {
 			Description: "Use PostgreSQL for everything unless you have a specific reason not to.",
 			Content:     "# Choosing a Database\n\nUse PostgreSQL for everything unless you have a specific reason not to.\n\n## Decision Matrix\nPostgreSQL (default), MariaDB, ClickHouse.",
 		},
-		"zerops://docs/agents/choose-cache": {
-			URI:         "zerops://docs/agents/choose-cache",
+		"zerops://docs/valkey/overview": {
+			URI:         "zerops://docs/valkey/overview",
 			Title:       "Choosing a Cache on Zerops",
 			Description: "Use Valkey — KeyDB is deprecated.",
 			Content:     "# Choosing a Cache\n\nUse Valkey — KeyDB is deprecated.",

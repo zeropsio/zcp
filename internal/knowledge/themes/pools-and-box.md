@@ -4,7 +4,7 @@ Read this when an app needs a Swarm pool or a Zerops Box. Either is infrastructu
 
 ## Swarm pool
 
-A pool is a service of containers that an app or zcp leases through an HTTP API. The docs describe all of it: creating and sizing a pool (`zerops_knowledge uri="zerops://docs/swarm/how-to/create"`), its address, tokens and SSH (`zerops_knowledge uri="zerops://docs/swarm/how-to/connect"`), leases, exec, resets and errors (`zerops_knowledge uri="zerops://docs/swarm/how-to/use"`), and its image (`zerops_knowledge uri="zerops://docs/swarm/how-to/deploy"`). On top of them:
+A pool is a service of containers that an app or zcp leases through an HTTP API. The docs describe all of it: creating and sizing a pool, its address, tokens, SSH and image (`zerops_knowledge uri="zerops://docs/swarm/overview"`), and leases, exec, resets and errors (`zerops_knowledge uri="zerops://docs/swarm/how-to/use"`). On top of them:
 
 - **Minimum**: import a pool with `minContainers: 0`, since a container Zerops creates for the minimum cannot be reset. Create warm ones with `POST /container`.
 - **SSH**: by default, no service reaches a pool container over SSH. To admit one, set `sshIsolation` on the pool. A dev pool admits the zcp service, see *A part's dev pool* below.

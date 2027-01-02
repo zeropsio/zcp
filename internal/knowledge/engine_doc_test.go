@@ -145,9 +145,9 @@ func TestStore_GuidesEmbedded(t *testing.T) {
 		"zerops://docs/features/env-variables",
 		"zerops://docs/features/scaling",
 		"zerops://docs/features/pipeline",
-		"zerops://docs/object-storage/how-to/access",
+		"zerops://docs/object-storage/overview",
 		"zerops://docs/references/networking/public-access",
-		"zerops://docs/references/networking/internal-access",
+		"zerops://docs/features/access",
 		"zerops://docs/zerops-yaml/specification",
 		"zerops://docs/agents/production-checklist",
 		"zerops://docs/seaweedfs/overview",
@@ -172,7 +172,7 @@ func TestStore_DecisionsEmbedded(t *testing.T) {
 	store := newTestStore(t)
 	decisionURIs := []string{
 		"zerops://docs/agents/choose-database",
-		"zerops://docs/agents/choose-cache",
+		"zerops://docs/valkey/overview",
 		"zerops://docs/agents/choose-queue",
 		"zerops://docs/agents/choose-search",
 		"zerops://docs/agents/choose-runtime-base",

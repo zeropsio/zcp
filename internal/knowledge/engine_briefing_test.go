@@ -232,7 +232,7 @@ func TestBriefing_NginxRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetBriefing: %v", err)
 	}
-	if !strings.Contains(briefing, "Default Nginx configuration") {
+	if !strings.Contains(briefing, "siteConfigPath") {
 		t.Error("briefing missing Nginx runtime guide")
 	}
 }

@@ -213,7 +213,7 @@ func (s *Store) getRuntimeGuide(slug string) string {
 // decisionFileMap maps decision display names to the paths of the docs pages for AI agents.
 var decisionFileMap = map[string]string{
 	"Choose Database":     "agents/choose-database",
-	"Choose Cache":        "agents/choose-cache",
+	"Choose Cache":        "valkey/overview",
 	"Choose Queue":        "agents/choose-queue",
 	"Choose Search":       "agents/choose-search",
 	"Choose Runtime Base": "agents/choose-runtime-base",

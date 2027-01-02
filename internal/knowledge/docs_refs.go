@@ -25,8 +25,8 @@ var runtimeGuideRefs = map[string]docsRef{
 	"alpine":      {page: "agents/choose-runtime-base"},
 	"ubuntu":      {page: "agents/choose-runtime-base"},
 	"docker":      {page: "docker/overview"},
-	runtimeNginx:  {page: "nginx/how-to/customize-web-server"},
-	runtimeStatic: {page: "static/overview", sections: []string{"Quick Start", "How requests are served", "Document root"}},
+	runtimeNginx:  {page: "nginx/overview"},
+	runtimeStatic: {page: "static/overview", sections: []string{"How requests are served", "Document root"}},
 }
 
 // serviceCardRef is the section of the managed services page with the given heading.

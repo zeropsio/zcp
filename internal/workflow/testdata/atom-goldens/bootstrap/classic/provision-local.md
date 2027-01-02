@@ -57,7 +57,7 @@ initialize before runtime services (default 5).
 
 PostgreSQL and Valkey also take a `profile` (scaling tier — see
 `zerops_knowledge uri="zerops://docs/agents/choose-database"` and
-`zerops_knowledge uri="zerops://docs/agents/choose-cache"`). Omitting `profile` applies a
+`zerops_knowledge uri="zerops://docs/valkey/overview"`). Omitting `profile` applies a
 default (PostgreSQL single → `oltp-staging`, HA → `oltp-production` =
 dedicated CPU + high minima); set it explicitly — dev → PostgreSQL
 `oltp-hobby` / Valkey `hobby`, production → `oltp-staging` / `staging`,

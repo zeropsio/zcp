@@ -38,11 +38,11 @@ var guideKnowledgeSources = map[string][]string{
 		"zerops://docs/features/pipeline",
 	},
 	"object-storage": {
-		"zerops://docs/object-storage/how-to/access",
+		"zerops://docs/object-storage/overview",
 	},
 	"http-support": {
 		"zerops://docs/references/networking/public-access",
-		"zerops://docs/references/networking/internal-access",
+		"zerops://docs/features/access",
 		"zerops://docs/references/networking/l7-balancer-config",
 	},
 	"deploy-files": {
