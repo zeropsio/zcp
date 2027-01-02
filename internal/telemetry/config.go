@@ -30,7 +30,7 @@ const (
 // what's never collected, where to read more, how to opt out.
 const disclosureNotice = "ZCP collects anonymous usage events (tool names, durations, error codes — " +
 	"never arguments, file paths, or identifiers) to help the team understand real usage and improve " +
-	"the product. Details: https://docs.zerops.io/zcp/telemetry. Opt out any time with ZCP_TELEMETRY=0 " +
+	"the product. Details: \"zcp telemetry disclosure\". Opt out any time with ZCP_TELEMETRY=0 " +
 	"or \"zcp telemetry disable\"."
 
 // Reason values narrate WHICH §3.1 precedence rule produced Config —
