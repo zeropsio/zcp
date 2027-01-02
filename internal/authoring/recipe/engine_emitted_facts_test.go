@@ -54,9 +54,9 @@ func TestEmittedFactsForCodebase_ReturnsEmpty(t *testing.T) {
 func TestEmittedFactShell_CitationGuideMatchesCitationMap(t *testing.T) {
 	t.Parallel()
 	for _, family := range []string{
-		"postgresql", "valkey", "redis", "nats", "rabbitmq", "kafka",
+		"postgresql", "valkey", "nats", "kafka",
 		"meilisearch", "elasticsearch", "typesense", "qdrant", "clickhouse",
-		"mariadb", "keydb",
+		"mariadb",
 	} {
 		guide := citationGuideForServiceType(family + "@1")
 		if guide == "" {

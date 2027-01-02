@@ -249,8 +249,8 @@ func validateCodebaseKB(_ context.Context, path string, body []byte, inputs Surf
 	// contradiction where refinement-2's suggested fix (form-(b)/form-(c)
 	// citation by canonical URL) tripped this validator's slug-stem-only
 	// substring check. The URL match is ANCHORED (see kbBodyCitesGuideURL)
-	// so prefix collisions like `features/scaling-ha-advanced` do NOT
-	// satisfy a `features/scaling-ha` citation.
+	// so prefix collisions like `features/scaling-advanced` do NOT
+	// satisfy a `features/scaling` citation.
 	for topic, guide := range CitationMap {
 		if !strings.Contains(strings.ToLower(kb), strings.ToLower(topic)) {
 			continue
@@ -988,7 +988,7 @@ func splitAtIndexes(body string, starts [][]int) []string {
 
 // kbBodyCitesGuideURL — Run-44 G1. Returns true when the body cites
 // the guide via the canonical URL, anchored so a prefix-extending URL
-// (e.g. `features/scaling-ha-advanced` for a `features/scaling-ha`
+// (e.g. `features/scaling-advanced` for a `features/scaling`
 // guide) does NOT count as a citation.
 //
 // The URL is matched case-insensitive. Acceptable trailing characters:
@@ -1048,7 +1048,7 @@ func isURLPathChar(b byte) bool {
 	case b >= '0' && b <= '9':
 		return true
 	case b == '-' || b == '_' || b == '.' || b == '~':
-		// `.` is included — `features/scaling-ha.json` would extend the
+		// `.` is included — `features/scaling.json` would extend the
 		// match in a way the citation doesn't intend. Cosmetic dot at
 		// end of sentence (`...scaling-ha.`) gets caught here too, but
 		// real prose pastes the URL inside parens / brackets / markdown

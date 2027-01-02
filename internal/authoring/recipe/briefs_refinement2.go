@@ -204,15 +204,15 @@ func BuildRefinement2Brief(plan *Plan, parent *ParentRecipe, runDir string, fact
 // citation-map URL constants — exposed for test pinning and brief
 // rendering. Order matches the citation map row order.
 const (
-	citationURLRollingDeploys     = "docs.zerops.io/features/scaling-ha"
+	citationURLRollingDeploys     = "docs.zerops.io/features/scaling"
 	citationURLInitCommands       = "docs.zerops.io/zerops-yaml/specification#initcommands-"
-	citationURLObjectStorage      = "docs.zerops.io/services/object-storage"
+	citationURLObjectStorage      = "docs.zerops.io/object-storage/overview"
 	citationURLEnvVarModel        = "docs.zerops.io/zerops-yaml/specification#envvariables-"
 	citationURLHTTPSupport        = "docs.zerops.io/features/access"
 	citationURLDeployFiles        = "docs.zerops.io/zerops-yaml/specification#deployfiles-"
 	citationURLReadinessChecks    = "docs.zerops.io/zerops-yaml/specification#readinesscheck-"
-	citationURLManagedNATS        = "docs.zerops.io/services/nats"
-	citationURLManagedMeilisearch = "docs.zerops.io/services/meilisearch"
+	citationURLManagedNATS        = "docs.zerops.io/nats/overview"
+	citationURLManagedMeilisearch = "docs.zerops.io/meilisearch/overview"
 )
 
 func citationMapBlock() string {
@@ -255,11 +255,11 @@ following hold:
    is **scheme-and-host-case-insensitive** (` + "`HTTPS://Docs.Zerops.IO`" + `
    matches ` + "`docs.zerops.io`" + `; the protocol prefix is ignored).
 2. **Path match** — the link's path equals the map URL's path. Match
-   is exact, with **trailing slash optional** (` + "`/features/scaling-ha`" + `
-   and ` + "`/features/scaling-ha/`" + ` are the same path). This is
+   is exact, with **trailing slash optional** (` + "`/features/scaling`" + `
+   and ` + "`/features/scaling/`" + ` are the same path). This is
    NOT prefix-matching — different paths on the same host fail.
 3. **Fragment rule** — depends on whether the map URL has a fragment:
-   - **Map URL has NO fragment** (e.g. ` + "`docs.zerops.io/features/scaling-ha`" + `):
+   - **Map URL has NO fragment** (e.g. ` + "`docs.zerops.io/features/scaling`" + `):
      any fragment on the link's URL is acceptable — it's an in-page
      anchor on the same doc.
    - **Map URL has a SPECIFIC fragment** (e.g.
@@ -273,9 +273,9 @@ following hold:
 Three worked examples:
 
 **Worked example — PASSES (no-fragment map + extended-fragment link)**:
-the rolling-deploys map URL is ` + "`docs.zerops.io/features/scaling-ha`" + `
+the rolling-deploys map URL is ` + "`docs.zerops.io/features/scaling`" + `
 (no fragment). A KB bullet linking to
-` + "`docs.zerops.io/features/scaling-ha#high-availability-via-rolling-deploys`" + `
+` + "`docs.zerops.io/features/scaling#high-availability`" + `
 passes — the path matches and the fragment is an in-page anchor on
 the same doc the map URL points at.
 

@@ -317,7 +317,7 @@ func TestBuildRefinement2Brief_CitationMapURLsAreStable(t *testing.T) {
 		"host+path match",
 		"scheme-and-host-case-insensitive",
 		"trailing slash optional",
-		"docs.zerops.io/features/scaling-ha#high-availability-via-rolling-deploys",
+		"docs.zerops.io/features/scaling#high-availability",
 		"exact anchor match",
 		"same-path wrong-fragment",
 		"docs.zerops.io/features/env-variables#env-var-model",
@@ -334,15 +334,15 @@ func TestBuildRefinement2Brief_CitationMapURLsAreStable(t *testing.T) {
 func TestBuildRefinement2Brief_CitationMapURLConstants_MatchSpec(t *testing.T) {
 	t.Parallel()
 	expected := map[string]string{
-		"rolling-deploys":         "docs.zerops.io/features/scaling-ha",
+		"rolling-deploys":         "docs.zerops.io/features/scaling",
 		"init-commands":           "docs.zerops.io/zerops-yaml/specification#initcommands-",
-		"object-storage":          "docs.zerops.io/services/object-storage",
+		"object-storage":          "docs.zerops.io/object-storage/overview",
 		"env-var-model":           "docs.zerops.io/zerops-yaml/specification#envvariables-",
 		"http-support":            "docs.zerops.io/features/access",
 		"deploy-files":            "docs.zerops.io/zerops-yaml/specification#deployfiles-",
 		"readiness-health-checks": "docs.zerops.io/zerops-yaml/specification#readinesscheck-",
-		"managed-nats":            "docs.zerops.io/services/nats",
-		"managed-meilisearch":     "docs.zerops.io/services/meilisearch",
+		"managed-nats":            "docs.zerops.io/nats/overview",
+		"managed-meilisearch":     "docs.zerops.io/meilisearch/overview",
 	}
 	actual := map[string]string{
 		"rolling-deploys":         citationURLRollingDeploys,

@@ -98,7 +98,7 @@ func TestCitationDisplayURLTopic_CorrectDisplayURLPasses(t *testing.T) {
 	t.Parallel()
 	body := `<!-- #ZEROPS_EXTRACT_START:knowledge-base# -->
 - **SIGTERM drain too short** — workers crashing on the next deploy.
-  See [zero-downtime deploys with multi-container setups](https://docs.zerops.io/features/scaling-ha)
+  See [zero-downtime deploys with multi-container setups](https://docs.zerops.io/features/scaling)
   for the timing contract.
 <!-- #ZEROPS_EXTRACT_END:knowledge-base# -->
 `

@@ -96,7 +96,7 @@ func TestEnrichFindings_SuggestedReplacementForCitations(t *testing.T) {
 		{
 			name:        "REWRITE + rolling-deploys topic",
 			slim:        SlimFinding{Surface: "S5", Scope: "worker", Topic: "rolling-deploys", SurfaceTestFailureMode: "REWRITE"},
-			wantPiece:   "[zero-downtime deploys with multi-container setups](https://docs.zerops.io/features/scaling-ha)",
+			wantPiece:   "[zero-downtime deploys with multi-container setups](https://docs.zerops.io/features/scaling)",
 			wantPresent: true,
 		},
 		{
@@ -114,7 +114,7 @@ func TestEnrichFindings_SuggestedReplacementForCitations(t *testing.T) {
 		{
 			name:        "REWRITE + managed-services-nats topic",
 			slim:        SlimFinding{Surface: "S5", Scope: "worker", Topic: "managed-services-nats", SurfaceTestFailureMode: "REWRITE"},
-			wantPiece:   "[managed NATS broker](https://docs.zerops.io/services/nats)",
+			wantPiece:   "[managed NATS broker](https://docs.zerops.io/nats/overview)",
 			wantPresent: true,
 		},
 		{
@@ -708,8 +708,8 @@ func TestEnrichFindings_HandlerActionEndToEnd(t *testing.T) {
 	if first.Classification != "intersection" {
 		t.Errorf("first.Classification = %q, want %q", first.Classification, "intersection")
 	}
-	if !strings.Contains(first.SuggestedReplacement, "docs.zerops.io/features/scaling-ha") {
-		t.Errorf("first.SuggestedReplacement = %q, want substring `docs.zerops.io/features/scaling-ha`", first.SuggestedReplacement)
+	if !strings.Contains(first.SuggestedReplacement, "docs.zerops.io/features/scaling") {
+		t.Errorf("first.SuggestedReplacement = %q, want substring `docs.zerops.io/features/scaling`", first.SuggestedReplacement)
 	}
 	// Second finding: DROP → no suggestedReplacement; classification
 	// still surface-default.

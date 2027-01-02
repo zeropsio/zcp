@@ -148,7 +148,7 @@ sufficient checklist.
    pointer needed. RIGHT (descriptive label as link text): `[per-key
    env shape and cross-service aliases](https://docs.zerops.io/zerops-yaml/specification#envvariables-)`,
    `[Laravel documentation](https://laravel.com/docs/12.x/queues)`,
-   `[step-by-step NestJS tutorial](https://docs.zerops.io/frameworks/nestjs/introduction)`
+   `[Node.js on Zerops](https://docs.zerops.io/nodejs/overview)`
    — the link text reads as porter prose, not as a corpus key. The
    jetstream golden's links (`[step-by-step tutorial]`, `[zsc
    health-check]`, `[Laravel documentation]`, `[multi-container

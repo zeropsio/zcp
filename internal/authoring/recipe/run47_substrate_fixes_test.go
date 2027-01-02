@@ -224,21 +224,21 @@ func TestLookupGuideIDFromURL_PreservesFragmentAnchor(t *testing.T) {
 
 // TestLookupGuideIDFromURL_NoFragmentReturnsFamily — when a citation
 // map URL itself carries NO fragment (e.g. rolling-deploys at
-// `docs.zerops.io/features/scaling-ha`), a fragment-less link URL
+// `docs.zerops.io/features/scaling`), a fragment-less link URL
 // matches it; a fragment-bearing link URL ALSO matches the same path
 // (the no-fragment-map rule). Preserves prior behavior for fragment-
 // less map entries while the fragment-distinguished entries get the
 // new distinguishing match path.
 func TestLookupGuideIDFromURL_NoFragmentReturnsFamily(t *testing.T) {
 	t.Parallel()
-	// Map entry rolling-deploys = `docs.zerops.io/features/scaling-ha`
+	// Map entry rolling-deploys = `docs.zerops.io/features/scaling`
 	// (no fragment). A link URL with no fragment should match it.
-	if got := lookupGuideIDFromURL("https://docs.zerops.io/features/scaling-ha"); got != "rolling-deploys" {
+	if got := lookupGuideIDFromURL("https://docs.zerops.io/features/scaling"); got != "rolling-deploys" {
 		t.Errorf("no-fragment URL on no-fragment map entry: got %q, want rolling-deploys", got)
 	}
 	// A URL pointing at the same path with an in-page anchor (no map
 	// fragment) should also match.
-	if got := lookupGuideIDFromURL("https://docs.zerops.io/features/scaling-ha#high-availability-via-rolling-deploys"); got != "rolling-deploys" {
+	if got := lookupGuideIDFromURL("https://docs.zerops.io/features/scaling#high-availability"); got != "rolling-deploys" {
 		t.Errorf("fragment-on-no-fragment-map URL: got %q, want rolling-deploys", got)
 	}
 	// A URL pointing at the spec path with no fragment, when the map's

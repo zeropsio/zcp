@@ -42,16 +42,10 @@ func citationGuideForServiceType(serviceType string) string {
 		return "managed-services-postgresql"
 	case "mariadb":
 		return "managed-services-mariadb"
-	case "keydb":
-		return "managed-services-keydb"
 	case "valkey":
 		return "managed-services-valkey"
-	case "redis":
-		return "managed-services-redis"
 	case "nats":
 		return "managed-services-nats"
-	case "rabbitmq":
-		return "managed-services-rabbitmq"
 	case "kafka":
 		return "managed-services-kafka"
 	case "meilisearch":

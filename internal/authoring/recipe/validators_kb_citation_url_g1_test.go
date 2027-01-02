@@ -28,8 +28,8 @@ import (
 // False-positive guard (per codex): anchored URL match — the matched
 // URL ends at a non-path character (whitespace, `)`, `#`, or EOF) AND
 // starts after a scheme-like prefix (`https://`, `http://`, or `(`).
-// Substring `features/scaling-ha` MUST NOT match
-// `features/scaling-ha-advanced`.
+// Substring `features/scaling` MUST NOT match
+// `features/scaling-advanced`.
 
 // TestValidator_KB_CitationByCanonicalURL — KB body cites the
 // canonical URL (not the slug-stem). Validator MUST pass.
@@ -40,7 +40,7 @@ func TestValidator_KB_CitationByCanonicalURL(t *testing.T) {
 ### Gotchas
 
 - **SIGTERM drain too short** — workers crashing on the next deploy.
-  See [zero-downtime deploys with multi-container setups](https://docs.zerops.io/features/scaling-ha)
+  See [zero-downtime deploys with multi-container setups](https://docs.zerops.io/features/scaling)
   for the timing contract.
 <!-- #ZEROPS_EXTRACT_END:knowledge-base# -->
 `)
@@ -54,7 +54,7 @@ func TestValidator_KB_CitationByCanonicalURL(t *testing.T) {
 }
 
 // TestValidator_KB_CitationCanonicalURLFalsePositiveGuard — body
-// contains a prefix-extending URL (`features/scaling-ha-advanced`)
+// contains a prefix-extending URL (`features/scaling-advanced`)
 // but NOT the exact canonical URL. Validator MUST fire (the prefix
 // match was not the topic guide).
 func TestValidator_KB_CitationCanonicalURLFalsePositiveGuard(t *testing.T) {
@@ -64,7 +64,7 @@ func TestValidator_KB_CitationCanonicalURLFalsePositiveGuard(t *testing.T) {
 ### Gotchas
 
 - **SIGTERM drain too short** — workers crashing. The
-  [advanced scaling article](https://docs.zerops.io/features/scaling-ha-advanced)
+  [advanced scaling article](https://docs.zerops.io/features/scaling-advanced)
   is a prefix-extending URL, not the canonical citation.
 <!-- #ZEROPS_EXTRACT_END:knowledge-base# -->
 `)
@@ -73,8 +73,8 @@ func TestValidator_KB_CitationCanonicalURLFalsePositiveGuard(t *testing.T) {
 		t.Fatalf("validate: %v", err)
 	}
 	// SIGTERM is a CitationMap topic that maps to "rolling-deploys"
-	// guide; canonical URL is `docs.zerops.io/features/scaling-ha`.
-	// The body has only the prefix `features/scaling-ha-advanced`,
+	// guide; canonical URL is `docs.zerops.io/features/scaling`.
+	// The body has only the prefix `features/scaling-advanced`,
 	// which does NOT pass the anchored-match guard, so the validator
 	// MUST fire. The body deliberately avoids the literal stem
 	// `rolling-deploys` so the URL check is the load-bearing path.

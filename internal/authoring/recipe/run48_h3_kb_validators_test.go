@@ -177,7 +177,7 @@ func TestValidateCitationDisplayAgreement_DisplayTextDriftOnCanonicalFriendlyNam
 		"### TypeORM `synchronize: true` corrupts schema on rolling deploys\n" +
 		"\n" +
 		"`TypeOrmModule.forRoot({ synchronize: true })` re-runs DDL on every container start. " +
-		"With [zero-downtime deploys across multi-container setups](https://docs.zerops.io/features/scaling-ha) " +
+		"With [zero-downtime deploys across multi-container setups](https://docs.zerops.io/features/scaling) " +
 		"the platform boots a new container alongside the old one.\n" +
 		"<!-- #ZEROPS_EXTRACT_END:knowledge-base# -->\n"
 	vs, err := validateCodebaseKB(context.Background(), "codebases/api/README.md", []byte(body), SurfaceInputs{Plan: &Plan{}})
@@ -284,7 +284,7 @@ func TestValidateCitationDisplayAgreement_KnownURLUnknownDisplay_OnlyCheck1Fires
 		"### Some H3 stem that splits the body via kbHeadingRE\n" +
 		"\n" +
 		"The codebase relies on " +
-		"[some random display text that is not a friendly name](https://docs.zerops.io/features/scaling-ha) " +
+		"[some random display text that is not a friendly name](https://docs.zerops.io/features/scaling) " +
 		"as the underlying mechanism.\n" +
 		"<!-- #ZEROPS_EXTRACT_END:knowledge-base# -->\n"
 	vs, err := validateCodebaseKB(context.Background(), "codebases/x/README.md", []byte(body), SurfaceInputs{Plan: &Plan{}})

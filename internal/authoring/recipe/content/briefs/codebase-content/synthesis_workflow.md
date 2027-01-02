@@ -749,7 +749,7 @@ in-body completion; both pass):
 - **Object-storage 403 on every request** — Zerops uses MinIO; the
   AWS SDK signs requests with virtual-hosted style by default but
   MinIO needs path style. Set `forcePathStyle: true`. The
-  [S3-compatible storage on Zerops MinIO backend](https://docs.zerops.io/services/object-storage)
+  [S3-compatible storage on Zerops MinIO backend](https://docs.zerops.io/object-storage/overview)
   reference covers the MinIO + region default + path-style triplet
   for every S3 SDK family.
 ```
