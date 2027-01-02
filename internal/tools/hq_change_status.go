@@ -43,6 +43,18 @@ func mateChangeLabels(change hq.MateChange) []string {
 	return workflow.ChangeStandingLabels(change.Standing, change.AcceptedVersion, mateChangeChecks(change), change.Next, change.AuthorUserID)
 }
 
+// gitHubSentLabels name the pull request of each done send of change
+// (docs/spec-mate.md §5.12) and the commit it sent.
+func gitHubSentLabels(change hq.MateChange) []string {
+	var labels []string
+	for _, sent := range change.GitHubSends {
+		if sent.State == hq.GitHubSendDone && sent.PullRequest != nil {
+			labels = append(labels, fmt.Sprintf("%s sent to GitHub once: %s", shortCommit(sent.Head), sent.PullRequest.URL))
+		}
+	}
+	return labels
+}
+
 // mateChangeChecks is the checks verdict of a change in the Mate's state
 // across the repositories it touches (hq.ChecksVerdict).
 func mateChangeChecks(c hq.MateChange) string {
@@ -428,7 +440,7 @@ func changeLineNow(c workflow.HQChange, state *hq.MateState) (workflow.HQChangeL
 	if change == nil {
 		return line, nil, name
 	}
-	line.Labels = mateChangeLabels(*change)
+	line.Labels = append(mateChangeLabels(*change), gitHubSentLabels(*change)...)
 	line.Open = hq.ChangeIsOpen(change.State)
 	if line.Open {
 		told := standingOf(*change)

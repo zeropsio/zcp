@@ -347,6 +347,40 @@ type MateChange struct {
 	// Problems and RecipeValidation are HQ's findings for this head. zcp reports them without judging validity itself.
 	Problems         []Problem         `json:"problems,omitempty"`
 	RecipeValidation *RecipeValidation `json:"recipeValidation,omitempty"`
+	// GitHubSends are HQ's newest send of this change per code repository and
+	// GitHub repository (docs/spec-mate.md §5.12); absent for none.
+	GitHubSends []GitHubSend `json:"githubSends,omitempty"`
+}
+
+// GitHubSend is one send of a change's commit to a branch of a GitHub
+// repository, with the pull request HQ opened from it.
+type GitHubSend struct {
+	ID         string `json:"id"`
+	Change     int    `json:"change"`
+	Repo       string `json:"repo"`
+	Repository string `json:"repository"`
+	Branch     string `json:"branch"`
+	Head       string `json:"head"`
+	// State is running, GitHubSendDone or failed.
+	State       string                 `json:"state"`
+	PullRequest *GitHubSendPullRequest `json:"pullRequest,omitempty"`
+	Refused     *GitHubSendRefusal     `json:"refused,omitempty"`
+	At          string                 `json:"at"`
+}
+
+// GitHubSendDone is a send whose pull request stands on GitHub.
+const GitHubSendDone = "done"
+
+// GitHubSendPullRequest is the pull request a send opened or kept on GitHub.
+type GitHubSendPullRequest struct {
+	Number int    `json:"number"`
+	URL    string `json:"url"`
+}
+
+// GitHubSendRefusal is why a failed send ended, as HQ names it.
+type GitHubSendRefusal struct {
+	Code   string `json:"code"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // AcceptAlone is the wish of an Accept that merges nothing by itself (MateChange.AcceptWish).
