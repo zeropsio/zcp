@@ -5245,6 +5245,56 @@ token or address crosses the conversation.
 
 The first Mate that draws the mirror card is 0.16.114; `MinimumMateVersion` is at or above it.
 
+### 5.12 The send ask — the agent asks the person to send one change to GitHub once
+
+The person wants one change as one pull request in a GitHub repository, without keeping the
+repository in step with it: "one pull request", "just once", "without connecting". The agent asks;
+the person picks the GitHub account and repository in Mate and presses once, and HQ pushes exactly
+the commit the card showed to a branch there and opens a pull request from it into the repository's
+default branch. Nothing stays connected: HQ's `main`, the change, Accept and Merge are untouched,
+and a later version of the change reaches GitHub only through another send. No token or address
+crosses the conversation. Connecting (§5.11) is for code the person wants kept in step.
+
+- **Request.** `zerops_mirror action=send` (Mate-gated, §2.0) takes `repo`, `change` (its number),
+  `branch` (the branch on GitHub), `title`, `description` (the pull request's body, at most 20000
+  characters, may be empty), an optional `repository` (`owner/name`, a suggestion the card
+  preselects) and an optional one-line `why`. It writes nothing. It reads the Mate's state (§2.8)
+  once, then the application's repositories (`hq.Client.AppRepos`). The commit sent is the change's
+  head in `repo` as that state names it, never the dev copy's. An unknown `repo`, the recipe
+  repository, a change that is not the Mate's or not open, a `repo` the change does not touch, a
+  change with no head there, a branch git would not take, a `repository` not of the form
+  `owner/name`, a title that is empty, not one line or longer than 256 characters: each is refused
+  and asks nothing. A `repo` with a remote through the organisation's GitHub app answers
+  `{"connected":{"mirror":{"repo":"<repo>","url":"<remote>"}},"nextActions":"…"}` as §5.11 does,
+  saying that accepting the change opens its pull request there. Any other answers
+  `{"requested":{"send":{"repo":"<repo>","change":<n>,"head":"<commit>","branch":"<branch>","title":"<title>","body":"<description>","repository":"<owner/name>","why":"<why>"}},"nextActions":"…"}`
+  (`repository` and `why` absent when not given), telling the agent which commit is sent, to say one
+  sentence (that the card asks the person to open the pull request), to hand them no git command,
+  never to push to GitHub itself, that a later version needs another send, that merging in Mate
+  does not touch GitHub nor merging on GitHub Mate, how to take the ask back, and to end its turn.
+- **Withdraw.** `zerops_mirror action=withdraw` with `repo` and `change` takes back a send ask. It
+  writes nothing and asks HQ nothing; it answers
+  `{"withdrawn":{"send":{"repo":"<repo>","change":<n>}},"nextActions":"…"}`. Without `change` it is
+  §5.11's withdrawal.
+- **mate.** The engine opens a send ask on a `requested` answer, replacing an open one for the same
+  `repo` and `change`, and draws its card: the GitHub account and repository picker with
+  `repository` preselected, the branch, the title and the description. The person's press has HQ
+  send `head` (HQ `POST /api/apps/:appId/changes/:number/github-sends`, `seen` the head); the ask
+  settles once the Mate's state names a `done` send of that change and `repo` at `head` on the
+  change's row (`githubSends`), and the Mate is woken once with the pull request's address. A
+  failed send leaves the ask open. A `withdrawn` answer closes the card of the ask naming `repo`
+  and `change`; a `connected` answer draws none.
+- **The Mate's version.** The first Mate that draws the send card is `mate.GitHubSendVersion`.
+  Until `MinimumMateVersion` is at or above it, zcp reads the version this container runs
+  (`mate.RunningVersion`; a dev build by the release it was cut from): an older Mate, or one whose
+  version cannot be read, gets a refusal that asks nothing and says the send is not available in
+  this Mate.
+- **Status.** A change whose row names a `done` send labels its line with that pull request's
+  address.
+- **Where the agent reads it.** The HQ git playbook (§4) says when to send and when to connect;
+  AGENTS.md's git host paragraph names the call in one clause. The atom lint names `zerops_mirror`
+  only in its call form (`content.AcceptedMirrorActions`).
+
 ### Invariants
 
 | ID | Invariant |
