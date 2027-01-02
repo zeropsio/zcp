@@ -50,9 +50,8 @@ const (
 	MinimumMateVersion = "0.16.811"
 
 	// GitHubSendVersion is the first Mate release that draws zerops_mirror's
-	// send card (docs/spec-mate.md §5.12). It stays "" until that release is
-	// published, and no Mate draws the card while it is "".
-	GitHubSendVersion = ""
+	// send card (docs/spec-mate.md §5.12).
+	GitHubSendVersion = "0.16.1321"
 
 	// defaultManifestURL is GitHub's own "latest release" redirect for the
 	// fork's stable release asset. The fork's release workflow triggers only
@@ -291,11 +290,8 @@ func writeLastRead(read LastRead) {
 // Mate releases draw from first on. Every Mate draws it once
 // MinimumMateVersion is at or above first. Before that, only a running
 // version at or above first draws it, and a dev build counts as the release
-// it was cut from. No Mate draws it while first is "".
+// it was cut from.
 func Draws(running, first string) bool {
-	if first == "" {
-		return false
-	}
 	if c, err := compareSemver(MinimumMateVersion, first); err == nil && c >= 0 {
 		return true
 	}
