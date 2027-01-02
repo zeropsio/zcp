@@ -371,8 +371,21 @@ func (b *pooledBirth) carryOnDraft(ctx context.Context, repos partRepositories, 
 		}
 		return pooledHQError("HQ did not open the Draft that carries the parts in "+full, err)
 	}
+	// HQ refuses to open a change main shares nothing with, yet answers one
+	// open already as it stands: this branch's, or its task's whatever branch
+	// a Mate on a task asks. Such a one takes no part, as none draftBranch sees.
+	lands := opened.Created
+	if !lands {
+		if lands, err = b.landsOnMain(ctx, scratch, full, opened.Change.Branch); err != nil {
+			return err
+		}
+	}
+	if !lands {
+		return platform.NewPlatformError(platform.ErrPrerequisiteMissing,
+			fmt.Sprintf("HQ keeps this Mate's work in %s on change #%d, whose branch %q has no commit in common with main, so HQ could never merge the plan's parts from there (refused).", full, opened.Change.Number, opened.Change.Branch),
+			fmt.Sprintf("Nothing was written or imported. Ask the person what becomes of change #%d: once it is closed, with its task where it belongs to one, send the same plan again.", opened.Change.Number))
+	}
 	draft := &planDraft{repository: repository, branch: opened.Change.Branch, number: opened.Change.Number, byDefault: leased == "", apart: apart}
-	// HQ gives a Mate working on a task its task's change, whatever branch is asked.
 	draft.given = slices.ContainsFunc(apart, func(c hq.MateChange) bool { return c.Number == draft.number })
 	if draft.byDefault {
 		b.d.born.keep(full, draft.branch)

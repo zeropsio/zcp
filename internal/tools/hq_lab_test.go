@@ -68,6 +68,9 @@ type fakeHQ struct {
 	// (POST …/land): the first change into an empty repository, carrying a
 	// history of its own, made main; else the route is unknown, as before.
 	lands bool
+	// taskChange is the change of the task this Mate works on, 0 for none: HQ
+	// answers every open in its repository with it, whatever branch is asked.
+	taskChange int
 	// mate is HQ's answer to the Mate's state read; nil answers it 503.
 	mate  []byte
 	appID string
@@ -884,7 +887,7 @@ func (f *fakeHQ) answeredOpen(repo, branch string) *labChange {
 		if c.MateProjectID != labMate || c.AppID != f.appID || (c.Repo != repo && !slices.Contains(c.Joined, repo)) || c.State != hq.ChangeOpen {
 			continue
 		}
-		if branch != "" && c.Branch == want {
+		if c.Number == f.taskChange || (branch != "" && c.Branch == want) {
 			return c
 		}
 		if branch == "" && c.Branch == fmt.Sprintf("refs/heads/mate/%s/%d", labMate, c.Number) {

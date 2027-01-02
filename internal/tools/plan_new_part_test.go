@@ -882,6 +882,35 @@ func TestPlanNewPart_NPWorkedLeft_ASeedHoldingWorkStaysOpen(t *testing.T) {
 	}
 }
 
+// witness: internal/tools/pooled_draft.go | 	lands := opened.Created → 	lands := true
+func TestPlanNewPart_NPTaskApart_ATasksChangeThatSharesNoHistoryWithMainTakesNoParts(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("runs real git against a fake HQ")
+	}
+	l := newNewPartLabOn(t, false, nil)
+	f := l.hq
+	f.refuseWith(http.StatusConflict, "repo_mirrored", "", 1, func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/land") })
+	if err := l.plan(); err == nil || len(f.changes) != 1 || f.changes[0].State != hq.ChangeOpen {
+		t.Fatalf("no seed was left open: %v", err)
+	}
+	task := &f.changes[0]
+	task.Title, f.taskChange = "The shop", task.Number
+	kept := *f.branchHead(t.Context(), task)
+	f.landAs("app", "Ada", "ada@example.invalid", "The app", map[string]string{"index.js": "console.log('app')\n"})
+	l.snapshotMate(t.Context())
+
+	err := l.plan()
+
+	var refusal *platform.PlatformError
+	if !errors.As(err, &refusal) || !strings.Contains(refusal.Message, "no commit in common") || !strings.Contains(refusal.Suggestion, "Nothing was written or imported") {
+		t.Errorf("the plan answered %v, want it refused for the task's change of another history", err)
+	}
+	if len(f.changes) != 1 || f.changes[0].State != hq.ChangeOpen || *f.branchHead(t.Context(), &f.changes[0]) != kept {
+		t.Errorf("the refused plan left %d changes, the task's %s at %s, want it alone and open at %s", len(f.changes), f.changes[0].State, *f.branchHead(t.Context(), &f.changes[0]), kept)
+	}
+}
+
 // witness: internal/tools/pooled_part.go | Worked: worked, → Worked: false,
 // witness: internal/ops/pool_template.go | case c.Worked: → case false:
 func TestPlanNewPart_NPWorkedKept_ASeedSomebodyEditedIsNotWrittenOver(t *testing.T) {

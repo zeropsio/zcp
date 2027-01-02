@@ -148,7 +148,7 @@ func TestLaunchResume_LTCutImport_InspectWithoutImportingAgain(t *testing.T) {
 	input.ConfirmLaunch = false
 	input.LaunchKey = sentinelMintedToken
 	for i, want := range []string{"Zerops did not answer whether it made myapp-prod. Call the same launch again shortly. Mate will look for it.",
-		"The production project exists. Mate cannot verify that its import finished. Check the project in Zerops, then call the same launch again. Mate will not create another project.",
+		"The production project exists. Mate cannot verify that its import finished, and the same launch called again answers the same. Ask the person to check its services in Zerops. If they are all there, a person manages production in Zerops from here. If not, a reset of this launch deletes the project, once the person agrees. Mate will not create another project.",
 		"Mate could not check the production project in Zerops. Call the same launch again when access is available. Mate will not create another project."} {
 		result, _, err := handleLaunchProduction(t.Context(), "source-project-id", src, nil, nil, input, dir, pLP3ContainerRuntime(), pLP3SSHFrozen(), "")
 		if err != nil {

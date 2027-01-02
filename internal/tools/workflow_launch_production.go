@@ -2121,8 +2121,7 @@ func launchResumeResponse(corpus []workflow.KnowledgeAtom, state *launchState, s
 		// of the status to a state file lands here.
 		resp.Guidance = "Launch in progress. State file shows targetProjectID " + state.TargetProjectID + "."
 		if ids := launchProcessIDs(state); state.Status == topology.LaunchStatusLaunching && len(ids) > 0 {
-			resp.Guidance = launchUnconfirmedWords(state.TargetProjectID, nil, nil, ids) +
-				" This call had no launch-window token to follow them with."
+			resp.Guidance = launchUnfollowedWords(state.TargetProjectID, ids)
 			resp.ProductionProjectID = state.TargetProjectID
 			resp.ImportedServices = state.ImportedServices
 		} else if state.Status == topology.LaunchStatusLaunching && !state.madeTarget() {
