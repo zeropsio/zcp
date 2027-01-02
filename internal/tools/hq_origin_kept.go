@@ -69,7 +69,9 @@ func attachBriefingOrigins(ctx context.Context, services []workflow.ServiceSnaps
 }
 
 // attachHQStateOrigins projects the current status from the Mate's state HQ
-// answered, and from remotes (gitHubOf) whether a connection to GitHub stopped.
+// answered, and from remotes (gitHubOf) whether a connection to GitHub stopped:
+// the address is then a former one, so one GitHub still answers a fetch at is
+// current, while only merging waits.
 func attachHQStateOrigins(services []workflow.ServiceSnapshot, stateDir string, state *hq.MateState, remotes func(app string) ([]hq.AppRepo, error)) {
 	for i := range services {
 		if services[i].HQRepo == "" {
@@ -82,8 +84,10 @@ func attachHQStateOrigins(services []workflow.ServiceSnapshot, stateDir string, 
 		m, err := workflow.FindServiceMeta(stateDir, services[i].Hostname)
 		if err == nil && hqPairWired(m) {
 			if origin, ok := hqOriginIn(*state, m.HQ); ok {
-				if repo, _ := state.Repo(m.HQ.Repo); repo != nil && gitHubStopped(remotes, m.HQ.AppID, m.HQ.Repo, repo.Origin) {
-					origin.Mode = workflow.HQOriginStopped
+				if repo, _ := state.Repo(m.HQ.Repo); repo != nil && origin.Mode == hq.OriginOnGitHub {
+					if gitHub := gitHubOf(remotes, m.HQ.AppID, m.HQ.Repo, repo.Origin); gitHub.Stands == hq.GitHubStopped && !gitHub.Fetches() {
+						origin.Mode = workflow.HQOriginStopped
+					}
 				}
 				services[i].HQOrigin = &origin
 			}

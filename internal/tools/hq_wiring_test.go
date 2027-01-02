@@ -857,6 +857,7 @@ func TestStatus_AWiredPairNotReadYetAsksHQHowItsCodeIsKept(t *testing.T) {
 	t.Parallel()
 	const github = "https://github.com/acme/app"
 	// witness: internal/tools/hq_origin_kept.go | origin.Mode = workflow.HQOriginStopped → origin.Mode = ""
+	// witness: internal/tools/hq_origin_kept.go | gitHub.Stands == hq.GitHubStopped && !gitHub.Fetches() → gitHub.Stands == hq.GitHubStopped
 	t.Run("stopped", func(t *testing.T) {
 		dir := t.TempDir()
 		if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{Hostname: "appdev", HQ: &workflow.HQRepoRef{Repo: "app", AppID: "app"}}); err != nil {
@@ -875,10 +876,13 @@ func TestStatus_AWiredPairNotReadYetAsksHQHowItsCodeIsKept(t *testing.T) {
 		name    string
 		down    bool
 		refused bool
+		files   bool
 		want    string
 	}{
 		{name: "HQ answers", want: "origin.mode=github"},
 		{name: "GitHub refuses the push", refused: true, want: "origin.mode=stopped"},
+		// A fetch from GitHub still answers: only merging waits.
+		{name: "HQ refuses GitHub's files", files: true, want: "origin.mode=github"},
 		{name: "HQ does not answer", down: true, want: "origin.mode=unknown"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -898,6 +902,11 @@ func TestStatus_AWiredPairNotReadYetAsksHQHowItsCodeIsKept(t *testing.T) {
 			lab.hq.keepOn(hq.RepoOrigin{URL: github, Mode: hq.OriginOnGitHub})
 			if tc.refused {
 				lab.hq.refuseMirror("appdev")
+			}
+			if tc.files {
+				lab.hq.mu.Lock()
+				lab.hq.connections = map[string]*hq.Connection{"appdev": connectionSays("content_refused", "Files refused", "Mate could not take in the files.", "")}
+				lab.hq.mu.Unlock()
 			}
 			if tc.down {
 				lab.hq.answerMate(nil)
