@@ -91,9 +91,11 @@ its containers away from the app.
    tests on the pull request.
    Follow the Draft handover and your instructions' "Words for the person".
    A describe-change without `handover` is a working note and moves nothing.
-   For later work on the same draft, push its commits, then hand it over
-   again once that work is done.
-   To add work after releasing the lease, lease the same branch again.
+   For later work on the same draft, acquire its branch again before the
+   first edit, also while you still hold its lease: a lease you hold comes
+   back `reused: true` with nothing started or changed, and the person sees
+   that you work on that Draft. Then push its commits, and hand it over again
+   once that work is done.
 5. Keep a Draft's lease for its author to try: zcp releases a Draft's leases
    itself; when its dev copies end, `zerops_knowledge uri="zerops://atoms/develop-mate-accept"` says.
    Released earlier, `zerops_lease action=release lease="<alias>"` hands a

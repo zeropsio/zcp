@@ -5295,7 +5295,10 @@ checkout.
 One `zerops_lease action=acquire pools=[…]` leases a container per pool for the same branch
 (`docs/spec-workflows.md` §8 DP-17, DP-23) and lists them in `pools` order, and `action=release
 branch=…` releases them together. A lease that comes back `reused: true` — the conversation's branch
-already held on that pool — is a lease held already, which binds nothing. A pool hands a released
+already held on that pool — is a lease held already, which binds nothing. Mate's server
+reads every acquire's `leases[].repo` and `branch`, a reused one's included, and its `placed.into`,
+as the run working on that branch's open Draft, so the agent acquires a Draft's branch before it goes
+on with it, also while it holds the lease. A pool hands a released
 container out again under the same alias, with a new `acquiredAt`.
 
 **One state directory per container.** Every zcp in a container keeps the project's records in the
