@@ -52,10 +52,10 @@ type AppSource interface {
 // token. Only the target environment's services are read.
 func ProposeAppAction(ctx context.Context, src AppSource, newID func() string, in OrgActionInput) (*OrgProposalResult, error) {
 	switch in.Kind {
-	case ProposalServiceRestart, ProposalServiceStart, ProposalServiceStop, ProposalEnvSet:
+	case ProposalServiceRestart, ProposalServiceStart, ProposalServiceStop, ProposalEnvSet, ProposalDomainAdd:
 	default:
 		return nil, invalid(fmt.Sprintf("%q is not something a Mate can propose", in.Kind),
-			"Propose service.restart, service.start, service.stop or env.set")
+			"Propose service.restart, service.start, service.stop, env.set or domain.add")
 	}
 	reason := strings.TrimSpace(in.Reason)
 	if reason == "" {
@@ -77,7 +77,8 @@ func ProposeAppAction(ctx context.Context, src AppSource, newID func() string, i
 		summary string
 		params  any = struct{}{}
 	)
-	if in.Kind == ProposalEnvSet {
+	switch in.Kind {
+	case ProposalEnvSet:
 		var env OrgEnvSetParams
 		if summary, s, env, err = envProposal(p, in, service); err != nil {
 			return nil, err
@@ -91,7 +92,15 @@ func ProposeAppAction(ctx context.Context, src AppSource, newID func() string, i
 			return nil, err
 		}
 		params = env
-	} else {
+	case ProposalDomainAdd:
+		if s, err = service(in.Service); err != nil {
+			return nil, err
+		}
+		listed := fmt.Sprintf("zerops_observe action=status projectId=%q lists their ports", p.ID)
+		if summary, params, err = domainProposal(p, s, in, listed); err != nil {
+			return nil, err
+		}
+	default:
 		if s, err = service(in.Service); err != nil {
 			return nil, err
 		}

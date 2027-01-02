@@ -46,25 +46,38 @@ func (c Client) ListProjects(ctx context.Context) ([]platform.Project, error) {
 	return projects, nil
 }
 
+// ObservedPort is a service's port as HQ answers it, in a Chief's read and in
+// a status observation.
+type ObservedPort struct {
+	Port        int    `json:"port"`
+	Protocol    string `json:"protocol"`
+	Scheme      string `json:"scheme"`
+	PortRouting bool   `json:"portRouting"`
+	HTTPRouting bool   `json:"httpRouting"`
+}
+
+// Ports are the service's ports from what HQ answered of them.
+func Ports(observed []ObservedPort) []platform.Port {
+	var ports []platform.Port
+	for _, p := range observed {
+		ports = append(ports, platform.NewPort(p.Port, p.Protocol, p.Scheme, p.PortRouting, p.HTTPRouting))
+	}
+	return ports
+}
+
 // ListServices is every service of the projects the Chief's person reaches,
 // the platform's own among them; a non-empty projectID narrows it to that
 // project's.
 func (c Client) ListServices(ctx context.Context, projectID string) ([]platform.ServiceStack, error) {
 	var answer struct {
 		Services *[]struct {
-			ID        string `json:"id"`
-			ProjectID string `json:"projectId"`
-			Name      string `json:"name"`
-			Status    string `json:"status"`
-			Type      string `json:"type"`
-			Category  string `json:"category"`
-			Ports     *[]struct {
-				Port        int    `json:"port"`
-				Protocol    string `json:"protocol"`
-				Scheme      string `json:"scheme"`
-				PortRouting bool   `json:"portRouting"`
-				HTTPRouting bool   `json:"httpRouting"`
-			} `json:"ports"`
+			ID        string          `json:"id"`
+			ProjectID string          `json:"projectId"`
+			Name      string          `json:"name"`
+			Status    string          `json:"status"`
+			Type      string          `json:"type"`
+			Category  string          `json:"category"`
+			Ports     *[]ObservedPort `json:"ports"`
 		} `json:"services"`
 	}
 	if err := c.chiefRead(ctx, "services", &answer); err != nil {
@@ -81,12 +94,8 @@ func (c Client) ListServices(ctx context.Context, projectID string) ([]platform.
 		if projectID != "" && s.ProjectID != projectID {
 			continue
 		}
-		var ports []platform.Port
-		for _, p := range *s.Ports {
-			ports = append(ports, platform.NewPort(p.Port, p.Protocol, p.Scheme, p.PortRouting, p.HTTPRouting))
-		}
 		services = append(services, platform.ServiceStack{
-			ID: s.ID, ProjectID: s.ProjectID, Name: s.Name, Status: platform.ReadServiceStatus(s.Status), Ports: ports,
+			ID: s.ID, ProjectID: s.ProjectID, Name: s.Name, Status: platform.ReadServiceStatus(s.Status), Ports: Ports(*s.Ports),
 			// The category name unchanged: IsSystem keys on it (USER, CORE, BUILD, …).
 			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: s.Type, ServiceStackTypeCategoryName: s.Category},
 		})

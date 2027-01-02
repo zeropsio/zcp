@@ -32,17 +32,35 @@ func webPorts(s *platform.ServiceStack) []int {
 	return ports
 }
 
+// domainProposal checks a domain.add on p's service s and names it. Without a
+// port it takes the service's only web port. listed says where the agent reads
+// the services' ports.
+func domainProposal(p *orgProject, s *platform.ServiceStack, in OrgActionInput, listed string) (string, OrgDomainAddParams, error) {
+	port := in.Port
+	if ports := webPorts(s); port == 0 && len(ports) == 1 {
+		port = ports[0]
+	}
+	if err := domainPortFits(s, p.Name, port, listed); err != nil {
+		return "", OrgDomainAddParams{}, err
+	}
+	domains, err := proposedDomains(in.Domains)
+	if err != nil {
+		return "", OrgDomainAddParams{}, err
+	}
+	return fmt.Sprintf("Put %s on %s", p.Name, domainList(domains)), OrgDomainAddParams{Domains: domains, Port: port}, nil
+}
+
 // domainPortFits refuses a port no domain can point at on s, and any port of
 // a Mate's own container: it serves the Mate, never the person's site.
-func domainPortFits(s *platform.ServiceStack, project string, port int) error {
+func domainPortFits(s *platform.ServiceStack, project string, port int, listed string) error {
 	if strings.HasPrefix(s.ServiceStackTypeInfo.ServiceStackTypeVersionName, zcpTypePrefix) {
 		return invalid(fmt.Sprintf("%s in %s is a Mate's own container, which no domain points at", s.Name, project),
-			"Point the domain at the service that serves the web (zerops_org_services lists their ports)")
+			"Point the domain at the service that serves the web ("+listed+")")
 	}
 	ports := webPorts(s)
 	if len(ports) == 0 {
 		return invalid(fmt.Sprintf("%s in %s has no web port a domain can point at", s.Name, project),
-			"Point the domain at the service that serves the web (zerops_org_services lists their ports)")
+			"Point the domain at the service that serves the web ("+listed+")")
 	}
 	named := make([]string, len(ports))
 	for i, p := range ports {

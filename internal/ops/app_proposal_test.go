@@ -65,9 +65,12 @@ func newTestApp() *testApp {
 			{ProjectID: "pProd", Name: "shop-production", Kind: "production"},
 		},
 		services: map[string][]platform.ServiceStack{
-			"pStage": {{ID: "sStageApi", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"), ActiveAppVersion: deployed}},
+			"pStage": {
+				{ID: "sStageApi", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"), ActiveAppVersion: deployed},
+				{ID: "sZcp", Name: "zcp", Status: platform.ReadServiceStatus("ACTIVE"), Ports: []platform.Port{{Port: 8081, Scheme: "http"}}, ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "zcp@1"}},
+			},
 			"pProd": {
-				{ID: "sApi", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"), ActiveAppVersion: deployed},
+				{ID: "sApi", Name: "api", Status: platform.ReadServiceStatus("ACTIVE"), ActiveAppVersion: deployed, Ports: []platform.Port{{Port: 8080, Scheme: "http"}, {Port: 9100, Scheme: "tcp"}}},
 				{ID: "sWorker", Name: "worker", Status: platform.ReadServiceStatus("STOPPED")},
 				{ID: "sFiles", Name: "files", Status: platform.ReadServiceStatus("ACTIVE")},
 			},
@@ -79,6 +82,7 @@ func newTestApp() *testApp {
 // the same document the Chief's tools return, named by the environment; a
 // value carries the running services its card restarts once it is set.
 // witness: internal/ops/app_proposal.go | if env.ProjectID == ref { → if false {
+// witness: internal/ops/org_proposal_domain.go | port = ports[0] → port = 0
 func TestProposeAppAction_Shape(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -107,6 +111,11 @@ func TestProposeAppAction_Shape(t *testing.T) {
 			name: "service.stop on stage, by its kind",
 			in:   OrgActionInput{Kind: ProposalServiceStop, Project: "stage", Service: "api", Reason: "unused this week"},
 			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"service.stop","summary":"Stop api in Client demo","reason":"unused this week","projectId":"pStage","projectName":"Client demo","serviceId":"sStageApi","serviceName":"api","params":{}},"note":"` + ProposalNote + `"}`,
+		},
+		{
+			name: "domain.add on production takes the service's one web port",
+			in:   OrgActionInput{Kind: ProposalDomainAdd, Project: "production", Service: "api", Domains: []string{"Contoso.com", "www.contoso.com"}, Reason: "the shop is ready for its own name"},
+			want: `{"proposal":{"id":"11111111-2222-3333-4444-555555555555","kind":"domain.add","summary":"Put Production on contoso.com and www.contoso.com","reason":"the shop is ready for its own name","projectId":"pProd","projectName":"Production","serviceId":"sApi","serviceName":"api","params":{"domains":["contoso.com","www.contoso.com"],"port":8080}},"note":"` + ProposalNote + `"}`,
 		},
 		{
 			name: "env.set on a service",
@@ -201,7 +210,9 @@ func TestProposeAppAction_Refuses(t *testing.T) {
 		{name: "a service variable without the service", in: OrgActionInput{Kind: ProposalEnvSet, Project: "production", Scope: "service", Key: "X", Value: "v", Reason: "r"}, want: "needs the service"},
 		{name: "a value's reader the environment lacks", in: OrgActionInput{Kind: ProposalEnvSet, Project: "production", Scope: "project", Key: "X", Value: "v", Reason: "r", Restart: []string{"web"}}, want: "zerops_observe"},
 		{name: "a storage named as a value's reader", in: OrgActionInput{Kind: ProposalEnvSet, Project: "production", Scope: "project", Key: "X", Value: "v", Reason: "r", Restart: []string{"files"}}, want: "runs no code of yours"},
-		{name: "a kind beyond a Mate's", in: OrgActionInput{Kind: ProposalDomainAdd, Project: "production", Service: "api", Reason: "r"}, want: "service.restart"},
+		{name: "a kind beyond a Mate's", in: OrgActionInput{Kind: ProposalAccessSet, Project: "production", Service: "api", Reason: "r"}, want: "service.restart"},
+		{name: "a domain on a service without a web port", in: OrgActionInput{Kind: ProposalDomainAdd, Project: "production", Service: "worker", Domains: []string{"contoso.com"}, Reason: "r"}, want: "zerops_observe action=status"},
+		{name: "a domain on a Stage's own Mate", in: OrgActionInput{Kind: ProposalDomainAdd, Project: "stage", Service: "zcp", Domains: []string{"contoso.com"}, Reason: "r"}, want: "Mate's own container"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

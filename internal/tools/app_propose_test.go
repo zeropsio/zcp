@@ -148,7 +148,7 @@ func appObserveHQ(t *testing.T, environments ...string) (*httptest.Server, func(
 		case "environments":
 			body = observeTestWire(t, "environments", envs, http.StatusOK)
 		case "status":
-			body = observeTestWire(t, "status", `{"environment":{"projectId":"`+in.ProjectID+`","name":"production","tier":"production"},"services":[{"id":"S_API","name":"api","status":"ACTIVE","activeVersion":{"id":"V_API","activatedAt":null}}]}`, http.StatusOK)
+			body = observeTestWire(t, "status", `{"environment":{"projectId":"`+in.ProjectID+`","name":"production","tier":"production"},"services":[{"id":"S_API","name":"api","type":"nodejs@22","status":"ACTIVE","activeVersion":{"id":"V_API","activatedAt":null},"ports":[{"port":3000,"protocol":"tcp","scheme":"http","portRouting":false,"httpRouting":false}]}]}`, http.StatusOK)
 		case "variables":
 			if in.ProjectID != "P_PROD" {
 				w.WriteHeader(http.StatusBadRequest)
@@ -221,6 +221,12 @@ func TestAppPropose_OverMCP_ProposesFromObservationAndRunsNothing(t *testing.T) 
 			tool: "zerops_propose_env",
 			args: map[string]any{"project": "P_PROD", "scope": "project", "key": "LOG_LEVEL", "value": "debug", "reason": "find the 502s"},
 			want: map[string]any{"kind": "env.set", "summary": "Set LOG_LEVEL in Production", "projectId": "P_PROD"},
+		},
+		{
+			name: "production on the person's domain, at the port HQ's status names",
+			tool: "zerops_propose_domain",
+			args: map[string]any{"project": "production", "service": "api", "domains": []string{"contoso.com"}, "reason": "the shop's own name"},
+			want: map[string]any{"kind": "domain.add", "summary": "Put Production on contoso.com", "projectId": "P_PROD", "serviceId": "S_API"},
 		},
 	}
 	for _, tt := range tests {

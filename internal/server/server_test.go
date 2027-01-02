@@ -871,7 +871,7 @@ func TestServer_AppProposeToolGating(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
 			names := listProjectServerTools(t, tt.rt)
-			cards := []string{"zerops_propose_service", "zerops_propose_env", "zerops_propose_mcp", "zerops_propose_reveal", "zerops_propose_release", "zerops_board_propose", "zerops_board_list"}
+			cards := []string{"zerops_propose_service", "zerops_propose_env", "zerops_propose_domain", "zerops_propose_mcp", "zerops_propose_reveal", "zerops_propose_release", "zerops_board_propose", "zerops_board_list"}
 			for _, name := range cards {
 				if found := slices.Contains(names, name); found != tt.want {
 					t.Errorf("%s registered = %v, want %v", name, found, tt.want)

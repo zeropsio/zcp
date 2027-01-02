@@ -46,6 +46,15 @@ type AppProposeEnvInput struct {
 	Reason   string   `json:"reason"             jsonschema:"Why, in one sentence, for the person deciding. Never a value."`
 }
 
+// AppProposeDomainInput is zerops_propose_domain's input.
+type AppProposeDomainInput struct {
+	Project string   `json:"project"        jsonschema:"The environment: its projectId or name from zerops_observe action=environments, or stage or production."`
+	Service string   `json:"service"        jsonschema:"The hostname of the service people open, from zerops_observe action=status."`
+	Domains []string `json:"domains"        jsonschema:"The person's domain names, bare (shop.example.com), its www. name when they want both, and *.shop.example.com for every subdomain."`
+	Port    int      `json:"port,omitempty" jsonschema:"The service's web port the domains point at; omit it when the service has one."`
+	Reason  string   `json:"reason"         jsonschema:"Why, in one sentence, for the person deciding."`
+}
+
 // AppProposeRevealInput is zerops_propose_reveal's input: where a hidden
 // value lives and why the person wants it, never the value.
 type AppProposeRevealInput struct {
@@ -164,6 +173,17 @@ func RegisterAppPropose(srv *mcp.Server, httpClient hq.Doer, projectID string, r
 	})
 
 	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "zerops_propose_domain",
+		Description: "Put your application's production or stage on the person's own domain, or show the DNS records of one it already has. Runs nothing: a card in this conversation adds the domain once the person approves, then lists the DNS records to add at their provider and follows them until it is live. Never write the records yourself.",
+		Annotations: orgPropose("Propose a domain"),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in AppProposeDomainInput) (*mcp.CallToolResult, any, error) {
+		return appAnswer(ops.ProposeAppAction(ctx, src, uuid.NewString, ops.OrgActionInput{
+			Kind: ops.ProposalDomainAdd, Project: in.Project, Service: in.Service, Reason: in.Reason,
+			Domains: in.Domains, Port: in.Port,
+		}))
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "zerops_propose_reveal",
 		Description: "Propose showing the person a hidden value you cannot read: a password or key in your application's stage or production, or in this Mate. The card is titled with label, never the key. Shows you nothing: the person reveals it on a card, on their own screen, and you are not told. Never print or paste a secret value.",
 		Annotations: orgPropose("Propose a reveal"),
@@ -269,10 +289,12 @@ func (a observedApp) Services(ctx context.Context, projectID string) ([]platform
 		Services []struct {
 			ID            string `json:"id"`
 			Name          string `json:"name"`
+			Type          string `json:"type"`
 			Status        string `json:"status"`
 			ActiveVersion *struct {
 				ID string `json:"id"`
 			} `json:"activeVersion"`
+			Ports []hq.ObservedPort `json:"ports"`
 		} `json:"services"`
 	}
 	if err := a.observe(ctx, hq.ObservationRequest{Action: observeStatus, ProjectID: projectID}, &out); err != nil {
@@ -280,7 +302,8 @@ func (a observedApp) Services(ctx context.Context, projectID string) ([]platform
 	}
 	services := make([]platform.ServiceStack, 0, len(out.Services))
 	for _, s := range out.Services {
-		service := platform.ServiceStack{ID: s.ID, Name: s.Name, Status: platform.ReadServiceStatus(s.Status)}
+		service := platform.ServiceStack{ID: s.ID, Name: s.Name, Status: platform.ReadServiceStatus(s.Status), Ports: hq.Ports(s.Ports),
+			ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: s.Type}}
 		// The running version: what tells an app, which runs code, from a database or storage.
 		if s.ActiveVersion != nil {
 			service.ActiveAppVersion = &platform.ActiveAppVersionDigest{ID: s.ActiveVersion.ID}

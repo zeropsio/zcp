@@ -195,15 +195,9 @@ func ProposeOrgAction(ctx context.Context, src OrgSource, newID func() string, i
 		if s, err = p.ownService(in.Service); err != nil {
 			return nil, err
 		}
-		if err := domainPortFits(s, p.Name, in.Port); err != nil {
+		if summary, params, err = domainProposal(p, s, in, "zerops_org_services lists their ports"); err != nil {
 			return nil, err
 		}
-		domains, err := proposedDomains(in.Domains)
-		if err != nil {
-			return nil, err
-		}
-		summary = fmt.Sprintf("Put %s on %s", p.Name, domainList(domains))
-		params = OrgDomainAddParams{Domains: domains, Port: in.Port}
 
 	case ProposalAccessSet:
 		access, err := proposeAccess(snap, in)
