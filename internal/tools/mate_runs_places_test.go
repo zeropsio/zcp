@@ -190,7 +190,7 @@ func TestMateRuns_MRBound_OversizedRunsGiveUpTheLargestPagesFirst(t *testing.T) 
 }
 
 // witness: internal/tools/mate_copies.go | if lease.Alias == host { → if lease.Alias == "" {
-// witness: internal/tools/mate_copies.go | if line := run.Pages.Line(part.setup); line != "" { → if line := run.Pages.Summary(part.setup); line != "" {
+// witness: internal/tools/mate_copies.go | if line := pages.Line(setup); line != "" { → if line := pages.Summary(setup); line != "" {
 func TestMateRuns_MRPagesLine_AResultSaysTheCopysPagesAsItsCheckoutDescribes(t *testing.T) {
 	t.Parallel()
 	shop := `{"service":"app","page":"store","label":"Store","purpose":"app","path":"/"}

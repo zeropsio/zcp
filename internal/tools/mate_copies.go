@@ -14,6 +14,7 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/zeropsio/zcp/internal/hq"
+	"github.com/zeropsio/zcp/internal/links"
 	"github.com/zeropsio/zcp/internal/mate"
 	"github.com/zeropsio/zcp/internal/ops"
 	"github.com/zeropsio/zcp/internal/platform"
@@ -601,12 +602,31 @@ func ObserveMateCheckout(ctx context.Context, ssh ops.SSHDeployer, stateDir, hos
 // copy host belongs to, read from its checkout, one per line; empty when the
 // copy is no part's or its checkout unread.
 func copyPagesLine(stateDir, host string, checkout *mate.CopyCheckout) string {
+	return pagesLine(copyPages(stateDir, host, checkout))
+}
+
+// pagesLine is the pages line of each setup of served, one per line.
+func pagesLine(served map[string]links.ServicePages) string {
+	var lines []string
+	for setup, pages := range served {
+		if line := pages.Line(setup); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	slices.Sort(lines)
+	return strings.Join(lines, "\n")
+}
+
+// copyPages is what the page file of copy host's checkout says of each part
+// the copy belongs to, by setup (devCheckout); none when the copy is no
+// part's or its checkout unread.
+func copyPages(stateDir, host string, checkout *mate.CopyCheckout) map[string]links.ServicePages {
 	if checkout == nil {
-		return ""
+		return nil
 	}
 	metas, err := workflow.ListServiceMetas(stateDir)
 	if err != nil {
-		return ""
+		return nil
 	}
 	pool := host
 	if leases, err := ops.LeaseBranches(stateDir); err == nil {
@@ -616,22 +636,18 @@ func copyPagesLine(stateDir, host string, checkout *mate.CopyCheckout) string {
 			}
 		}
 	}
-	var lines []string
+	served := map[string]links.ServicePages{}
 	for _, part := range mateRunParts(metas) {
 		if part.setup == "" || (part.pool != pool && part.dev != host) {
 			continue
 		}
 		var run mate.Run
 		devCheckout(&run, checkout, part.setup)
-		if run.Pages == nil {
-			continue
-		}
-		if line := run.Pages.Line(part.setup); line != "" {
-			lines = append(lines, line)
+		if run.Pages != nil {
+			served[part.setup] = *run.Pages
 		}
 	}
-	slices.Sort(lines)
-	return strings.Join(slices.Compact(lines), "\n")
+	return served
 }
 
 func storeClassicServers(stateDir, statusPath, host string, servers []topology.DevServerState, at time.Time) error {

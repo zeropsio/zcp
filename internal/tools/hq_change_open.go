@@ -215,6 +215,7 @@ func handleOpenChange(
 		described, _, err := describeChange(ctx, httpClient, deps, rt, work, input, workcopy, &pick)
 		return openDescriptionResult(result, described), nil, err
 	}
+	result.Message += nameAsk(ctx, deps, rt, target, input.Service, opened)
 	return jsonResult(result), nil, nil
 }
 

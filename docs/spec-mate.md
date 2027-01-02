@@ -3757,6 +3757,16 @@ pages and `· +N` for the rest, at most 160 characters (MR-PAGESLINE, LK-LINE). 
 checkout not read and a service the file does not name say nothing. The atom `develop-mate-pages`, a page a Mate's answers name in one line, tells the agent when to record a page:
 when its browser check shows one; a page a recipe usually has is a candidate to confirm.
 
+**A name asked for.** A name needs no browser check. An `open-change` that opens a Draft, or adds a
+repository to one, asks for a name for each setup of the branch's copy that has no `name` line and
+that the copy's zerops.yaml serves over HTTP (a `run.ports` entry with `httpSupport`, or a web
+server's port 80): once for all of them, with `zcp links set name <setup> "<name>" --repo
+<checkout>`, to be committed and pushed with the work before the handover. It is asked there and
+not in the handover's answer, since a name written after a handover is unsaved work on a Draft the
+person already judges. It is never a refusal. A setup with a name, one whose lines conflict, one
+that serves no HTTP, an open that describes in the same call, and a checkout, page file or
+zerops.yaml not read ask nothing (HC-NAMEAPP).
+
 **The result's Try.** `describe-change` takes an optional ordered `try`: the pages the change's
 card opens for this result, first the one a person checks first (`try` on any other action, open-change
 included, is refused: open, then describe). An item is `{setup, page}`, a page the service's file
