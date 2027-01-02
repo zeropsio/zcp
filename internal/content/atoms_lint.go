@@ -180,7 +180,7 @@ var AcceptedOriginActions = []string{"request", "withdraw"}
 // AcceptedMirrorActions lists every `action="X"` value zerops_mirror takes.
 // Source of truth is `internal/tools/mirror.go` (RegisterMirror's handler);
 // `TestAtomLintAcceptedMirrorActionsMatchTheTool` keeps the two in sync.
-var AcceptedMirrorActions = []string{"request", "withdraw"}
+var AcceptedMirrorActions = []string{"request", "send", "withdraw"}
 
 // actionCall is a tool an atom names only in its call form: its action first
 // and one the tool takes, since the tool refuses a call without one. Its re

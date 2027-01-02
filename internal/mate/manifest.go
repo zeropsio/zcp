@@ -49,6 +49,11 @@ const (
 	// 0.16.811 is the oldest Mate linked to HQ on 2026-12-21: every version gate below it is cut, so one floor stands.
 	MinimumMateVersion = "0.16.811"
 
+	// GitHubSendVersion is the first Mate release that draws zerops_mirror's
+	// send card (docs/spec-mate.md §5.12). It stays "" until that release is
+	// published, and no Mate draws the card while it is "".
+	GitHubSendVersion = ""
+
 	// defaultManifestURL is GitHub's own "latest release" redirect for the
 	// fork's stable release asset. The fork's release workflow triggers only
 	// on stable v<major>.<minor>.<patch> tags, so this is the stable
@@ -280,6 +285,23 @@ func writeLastRead(read LastRead) {
 	if err != nil {
 		_ = os.Remove(tmp.Name())
 	}
+}
+
+// Draws reports whether a Mate that runs version running draws a card that
+// Mate releases draw from first on. Every Mate draws it once
+// MinimumMateVersion is at or above first. Before that, only a running
+// version at or above first draws it, and a dev build counts as the release
+// it was cut from. No Mate draws it while first is "".
+func Draws(running, first string) bool {
+	if first == "" {
+		return false
+	}
+	if c, err := compareSemver(MinimumMateVersion, first); err == nil && c >= 0 {
+		return true
+	}
+	core, _, _ := strings.Cut(running, "-")
+	c, err := compareSemver(core, first)
+	return err == nil && c >= 0
 }
 
 // compareSemver compares full, unprefixed semantic versions, including

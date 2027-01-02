@@ -19,6 +19,10 @@ func TestCardTools_CPOnce_EveryCardsResultLeavesItsPlaceToMate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	send, err := sendAnswerOf(ops.GitHubSend{Repo: "app", Change: 4}, []hq.AppRepo{{Name: "app"}}, nil, sendChangeOf())
+	if err != nil {
+		t.Fatal(err)
+	}
 	board := func(args map[string]any) string {
 		return extractText(callBoard(t, boardRuntime(t, true), &boardHQ{}, "zerops_board_propose", args))
 	}
@@ -33,6 +37,7 @@ func TestCardTools_CPOnce_EveryCardsResultLeavesItsPlaceToMate(t *testing.T) {
 		"where a Draft continues": placedCardActions(&ops.LeaseStartOffer{Places: []ops.LeaseStartPlace{{Place: placeInto, Change: 4, EndsAccept: true}}}),
 		"an ask to be sent":       waitingNote("Ada"),
 		"a repository to connect": mirror.NextActions,
+		"a change to send once":   send.NextActions,
 		"a task for the board":    board(step),
 		"a plan for the board":    board(map[string]any{"tasks": []any{map[string]any{"key": "a", "title": "A", "brief": "A."}, map[string]any{"key": "b", "title": "B", "brief": "B.", "needs": []any{"a"}}}}),
 	}

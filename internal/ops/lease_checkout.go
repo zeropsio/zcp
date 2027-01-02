@@ -103,9 +103,15 @@ const (
 	leaseFromMissingExit   = 5
 )
 
+// branchNameOK is whether branch is in leaseBranchRe's subset and git takes
+// it as a branch name.
+func branchNameOK(branch string) bool {
+	return leaseBranchRe.MatchString(branch) && !strings.Contains(branch, "..") && !strings.Contains(branch, "//") &&
+		!strings.HasSuffix(branch, "/") && !strings.HasSuffix(branch, ".") && !strings.HasSuffix(branch, ".lock")
+}
+
 func validateLeaseBranch(branch string) error {
-	if !leaseBranchRe.MatchString(branch) || strings.Contains(branch, "..") || strings.Contains(branch, "//") ||
-		strings.HasSuffix(branch, "/") || strings.HasSuffix(branch, ".") || strings.HasSuffix(branch, ".lock") {
+	if !branchNameOK(branch) {
 		return platform.NewPlatformError(platform.ErrInvalidParameter,
 			"The branch name is not one a lease takes",
 			"Use letters, digits and . _ / - only, starting with a letter or digit (e.g. feature/login)")
