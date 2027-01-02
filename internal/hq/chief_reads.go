@@ -58,7 +58,7 @@ type ObservedPort struct {
 
 // Ports are the service's ports from what HQ answered of them.
 func Ports(observed []ObservedPort) []platform.Port {
-	var ports []platform.Port
+	ports := make([]platform.Port, 0, len(observed))
 	for _, p := range observed {
 		ports = append(ports, platform.NewPort(p.Port, p.Protocol, p.Scheme, p.PortRouting, p.HTTPRouting))
 	}
