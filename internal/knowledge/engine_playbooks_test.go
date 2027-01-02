@@ -6,6 +6,25 @@ import (
 	"testing"
 )
 
+// witness: internal/knowledge/engine.go | DocsURIPrefix); isDocsPage { → DocsURIPrefix); !isDocsPage {
+func TestSearch_KSAddress_AWordOfAPagesAddressRanksItFirst(t *testing.T) {
+	t.Parallel()
+	docs := map[string]*Document{}
+	for uri, title := range map[string]string{
+		"zerops://docs/references/networking/firewall": "Outbound ports",
+		"zerops://docs/quickstart":                     "Quickstart",
+	} {
+		docs[uri] = &Document{URI: uri, Title: title, Content: "The firewall blocks port 25."}
+	}
+	store, err := NewStore(docs)
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	if hits := store.Search("firewall", 1); len(hits) != 1 || hits[0].URI != "zerops://docs/references/networking/firewall" {
+		t.Errorf("found %+v, want the page whose address names the firewall", hits)
+	}
+}
+
 // witness: internal/knowledge/engine.go | if doc.SearchScope == searchNever || doc.SearchScope == searchMate && !inMate { → if doc.SearchScope == searchNever {
 func TestSearch_KSScope_OnlyWhoCanUseAPageFindsIt(t *testing.T) {
 	t.Parallel()

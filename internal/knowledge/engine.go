@@ -115,6 +115,7 @@ func expandQuery(query string) string {
 }
 
 // Search performs a simple text-matching search with field boosts and query expansion.
+// A word in the address of a docs page counts as a word of its title.
 func (s *Store) Search(query string, limit int) []SearchResult {
 	return s.search(query, limit, false)
 }
@@ -147,6 +148,9 @@ func (s *Store) search(query string, limit int, inMate bool) []SearchResult {
 
 		score := 0.0
 		titleLower := strings.ToLower(doc.Title)
+		if address, isDocsPage := strings.CutPrefix(uri, DocsURIPrefix); isDocsPage {
+			titleLower += " " + address
+		}
 		contentLower := strings.ToLower(doc.Content)
 
 		for _, word := range words {
