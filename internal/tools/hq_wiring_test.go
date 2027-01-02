@@ -857,7 +857,6 @@ func TestStatus_AWiredPairNotReadYetAsksHQHowItsCodeIsKept(t *testing.T) {
 	t.Parallel()
 	const github = "https://github.com/acme/app"
 	// witness: internal/tools/hq_origin_kept.go | origin.Mode = workflow.HQOriginStopped → origin.Mode = ""
-	// witness: internal/tools/hq_origin_kept.go | gitHub.Stands == hq.GitHubStopped && !gitHub.Fetches() → gitHub.Stands == hq.GitHubStopped
 	t.Run("stopped", func(t *testing.T) {
 		dir := t.TempDir()
 		if err := workflow.WriteServiceMeta(dir, &workflow.ServiceMeta{Hostname: "appdev", HQ: &workflow.HQRepoRef{Repo: "app", AppID: "app"}}); err != nil {
@@ -872,61 +871,70 @@ func TestStatus_AWiredPairNotReadYetAsksHQHowItsCodeIsKept(t *testing.T) {
 			t.Errorf("status presents a stopped address as current: %s", stopped)
 		}
 	})
-	for _, tc := range []struct {
+	type kept struct {
 		name    string
 		down    bool
 		refused bool
 		files   bool
 		want    string
-	}{
+	}
+	status := func(t *testing.T, tc kept) {
+		t.Helper()
+		lab := newHQLab(t)
+		lab.wire()
+		lab.mock.WithServices([]platform.ServiceStack{
+			{ID: "svc-appdev", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
+			{ID: "svc-appstage", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
+		})
+		if err := workflow.UpsertServiceMeta(lab.stateDir, "appdev", func(meta *workflow.ServiceMeta, _ bool) error {
+			meta.HQ.Origin = nil
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		lab.hq.keepOn(hq.RepoOrigin{URL: github, Mode: hq.OriginOnGitHub})
+		if tc.refused {
+			lab.hq.refuseMirror("appdev")
+		}
+		if tc.files {
+			lab.hq.mu.Lock()
+			lab.hq.connections = map[string]*hq.Connection{"appdev": connectionSays("content_refused", "Files refused", "Mate could not take in the files.", "")}
+			lab.hq.mu.Unlock()
+		}
+		if tc.down {
+			lab.hq.answerMate(nil)
+		} else {
+			lab.snapshotMate(t.Context())
+		}
+		srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
+		RegisterWorkflow(srv, lab.mock, lab.hq.client(), labMate, nil,
+			workflow.NewEngine(lab.stateDir, workflow.EnvContainer, nil), nil, lab.stateDir, "", nil, lab.ssh, lab.rt, "")
+
+		text := getTextContent(t, callTool(t, srv, "zerops_workflow", map[string]any{"action": "status"}))
+
+		if !strings.Contains(text, tc.want) {
+			t.Errorf("status lacks %q:\n%s", tc.want, text)
+		}
+		if got := lab.meta().HQ.Origin; got != nil {
+			t.Errorf("status changed the pair record: %+v", got)
+		}
+	}
+	for _, tc := range []kept{
 		{name: "HQ answers", want: "origin.mode=github"},
 		{name: "GitHub refuses the push", refused: true, want: "origin.mode=stopped"},
-		// A fetch from GitHub still answers: only merging waits.
-		{name: "HQ refuses GitHub's files", files: true, want: "origin.mode=github"},
 		{name: "HQ does not answer", down: true, want: "origin.mode=unknown"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			lab := newHQLab(t)
-			lab.wire()
-			lab.mock.WithServices([]platform.ServiceStack{
-				{ID: "svc-appdev", Name: "appdev", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
-				{ID: "svc-appstage", Name: "appstage", Status: platform.ReadServiceStatus("ACTIVE"), ServiceStackTypeInfo: platform.ServiceTypeInfo{ServiceStackTypeVersionName: "nodejs@22"}},
-			})
-			if err := workflow.UpsertServiceMeta(lab.stateDir, "appdev", func(meta *workflow.ServiceMeta, _ bool) error {
-				meta.HQ.Origin = nil
-				return nil
-			}); err != nil {
-				t.Fatal(err)
-			}
-			lab.hq.keepOn(hq.RepoOrigin{URL: github, Mode: hq.OriginOnGitHub})
-			if tc.refused {
-				lab.hq.refuseMirror("appdev")
-			}
-			if tc.files {
-				lab.hq.mu.Lock()
-				lab.hq.connections = map[string]*hq.Connection{"appdev": connectionSays("content_refused", "Files refused", "Mate could not take in the files.", "")}
-				lab.hq.mu.Unlock()
-			}
-			if tc.down {
-				lab.hq.answerMate(nil)
-			} else {
-				lab.snapshotMate(t.Context())
-			}
-			srv := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0.1"}, nil)
-			RegisterWorkflow(srv, lab.mock, lab.hq.client(), labMate, nil,
-				workflow.NewEngine(lab.stateDir, workflow.EnvContainer, nil), nil, lab.stateDir, "", nil, lab.ssh, lab.rt, "")
-
-			text := getTextContent(t, callTool(t, srv, "zerops_workflow", map[string]any{"action": "status"}))
-
-			if !strings.Contains(text, tc.want) {
-				t.Errorf("status lacks %q:\n%s", tc.want, text)
-			}
-			if got := lab.meta().HQ.Origin; got != nil {
-				t.Errorf("status changed the pair record: %+v", got)
-			}
+			status(t, tc)
 		})
 	}
+	// A fetch from GitHub still answers: only merging waits.
+	// witness: internal/tools/hq_origin_kept.go | gitHub.Stands == hq.GitHubStopped && !gitHub.Fetches() → gitHub.Stands == hq.GitHubStopped
+	t.Run("HQ refuses GitHub's files", func(t *testing.T) {
+		t.Parallel()
+		status(t, kept{files: true, want: "origin.mode=github"})
+	})
 }
 
 // TestDevelopStart_HWStartStopped_NamesTheStoppedConnection: develop's start names how
