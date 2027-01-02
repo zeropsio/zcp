@@ -3272,7 +3272,7 @@ func TestReviewStage_RBSetupFail_InvalidSetup_ReportsFailure(t *testing.T) {
 	}
 }
 
-// witness: internal/tools/review_build_run.go | return part.wait(submitRefused, submitted), nil → return part.wait(submitUnasked, submitted), nil
+// witness: internal/tools/review_build_run.go | return part.wait(submitRefused, submitted) → return part.wait(submitUnasked, submitted)
 func TestReviewStage_RBSourceRefused_UnbuildableSource_FailsWithItsWords(t *testing.T) {
 	t.Parallel()
 	for _, said := range []string{"git merge-tree: fatal: refusing to merge unrelated histories", "git ls-tree: fatal: not a tree object"} {
@@ -3387,7 +3387,7 @@ func TestPreviewPass_RBUnasked_AnUnaskedImportKeepsItsReason(t *testing.T) {
 }
 
 // witness: internal/tools/review_build_run.go | if !errors.As(err, &fetch) { → if platform.ClassOf(err) == platform.ClassUnreachable || !errors.As(err, &fetch) {
-// witness: internal/tools/review_build_run.go | return part.wait(submitUnasked, reason), nil → return part.wait(submitRefused, reason), nil
+// witness: internal/tools/review_build_run.go | return part.wait(submitUnasked, reason) → return part.wait(submitRefused, reason)
 // witness: internal/tools/review_build_run.go | return reviewUnavailable, reason → return reviewOutcomeFailed, reason
 func TestPreviewBuild_RBSource_UnreachableGit_ReportsTheSourceFailure(t *testing.T) {
 	t.Parallel()

@@ -71,6 +71,27 @@ func mapWriteError(err error, entityType, op, object string) error {
 		fmt.Sprintf("Do not send it again yet. Read the current state of %s first (zerops_discover, and zerops_events for a process it started), then act on what it shows", object)), err)
 }
 
+// ServerAnswer is what Zerops said where it answered a write with an error of
+// its own (a 5xx), whose outcome mapWriteError leaves open. It is "" for any
+// other error: a refusal, or no answer at all.
+func ServerAnswer(err error) string {
+	var pe *PlatformError
+	if !errors.As(err, &pe) || pe.Code != ErrZeropsWriteUncertain || pe.Cause == nil {
+		return ""
+	}
+	var apiErr apiError.Error
+	if errors.As(pe.Cause, &apiErr) {
+		if status := apiErr.GetHttpStatusCode(); status >= http.StatusInternalServerError {
+			return fmt.Sprintf("%s (%d)", apiErr.GetMessage(), status)
+		}
+		return ""
+	}
+	if leadingStatus(pe.Cause.Error()) >= http.StatusInternalServerError {
+		return pe.Cause.Error()
+	}
+	return ""
+}
+
 // writeSettled reports a write's failure that settles whether it was done:
 // Zerops refused it (a 4xx, 429 among them, JSON or not, but no unnamed 404),
 // or the request never left (no connection, no address).

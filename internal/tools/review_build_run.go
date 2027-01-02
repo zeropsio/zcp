@@ -942,7 +942,11 @@ type previewPart struct {
 	found    reviewVersion
 	source   reviewReadySource
 	reason   string // why the part waits or failed
-	result   *hq.PreviewBuildPart
+	// said is the error Zerops last gave the part's build request, and
+	// saidTimes how many requests in a row it gave it to.
+	said      string
+	saidTimes int
+	result    *hq.PreviewBuildPart
 }
 
 func (p *previewPart) settled() bool {
@@ -1305,26 +1309,36 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 			return submitAccepted, nil
 		}
 		if err == nil || platform.AppVersionRefusal(err) == platform.VersionAlreadyAsked || platform.AppVersionRefusal(err) == platform.VersionMissing || platform.ClassOf(err) != platform.ClassRefused {
-			return r.followVersion(ctx, part, opened.PageFile), nil
+			seen := r.followVersion(ctx, part, opened.PageFile)
+			if said := platform.ServerAnswer(err); said != "" && seen == submitLost {
+				return r.unstarted(part, said), nil
+			}
+			return seen, nil
 		}
 	}
+	return r.unsubmitted(ctx, part, err), nil
+}
+
+// unsubmitted is a candidate that was not built for err: what it means for the
+// part, in the words people read on the change's card.
+func (r *previewRun) unsubmitted(ctx context.Context, part *previewPart, err error) previewSeen {
 	var conflict *ops.MergeConflictError
 	if errors.As(err, &conflict) {
-		return part.wait(submitRefused, previewReason(conflict.Error())), nil
+		return part.wait(submitRefused, previewReason(conflict.Error()))
 	}
 	var unrelated *ops.UnrelatedHistoryError
 	if errors.As(err, &unrelated) {
-		return part.wait(submitRefused, previewReason(unrelated.Error())), nil
+		return part.wait(submitRefused, previewReason(unrelated.Error()))
 	}
 	var setupErr *reviewSetupError
 	if errors.As(err, &setupErr) {
-		return part.wait(submitRefused, previewReason(setupErr.Error())), nil
+		return part.wait(submitRefused, previewReason(setupErr.Error()))
 	}
 	if reason := r.fetchFailure(ctx, part.result.Part, err); reason != "" {
 		if platform.ClassOf(err) == platform.ClassRefused {
-			return part.wait(submitRefused, reason), nil
+			return part.wait(submitRefused, reason)
 		}
-		return part.wait(submitUnasked, reason), nil
+		return part.wait(submitUnasked, reason)
 	}
 	said := maskReviewLogCredentials(platform.WordsOf(err))
 	refused := platform.ClassOf(err) == platform.ClassRefused
@@ -1340,10 +1354,33 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 	if ctx.Err() == nil && (refused || errors.As(err, &source) && platform.ClassOf(err) != platform.ClassUnreachable) {
 		// The source cannot be built, or Zerops refused what the candidate
 		// carried: no wait changes git's, the tree's or Zerops's answer.
-		return part.wait(submitRefused, submitted), nil
+		return part.wait(submitRefused, submitted)
 	}
 
-	return part.wait(submitUnasked, submitted), nil
+	return part.wait(submitUnasked, submitted)
+}
+
+// previewSameAnswers is how many times in a row Zerops gives the same error to
+// a build request before the part fails with it: about four minutes of tries.
+const previewSameAnswers = 6
+
+// unstarted is a build request that Zerops answered with an error of its own,
+// said, while its version still waits. Every other call of the pass was
+// answered, so the same error again and again is about this build.
+func (r *previewRun) unstarted(part *previewPart, said string) previewSeen {
+	said = maskReviewLogCredentials(said)
+	if r.report.log != nil {
+		r.report.log(fmt.Sprintf("Preview build %s, part %s: Zerops did not start the build: %s", r.report.buildID, part.result.Part, said))
+	}
+	if part.said != said {
+		part.said, part.saidTimes = said, 0
+	}
+	part.saidTimes++
+	seen := submitLost
+	if part.saidTimes >= previewSameAnswers {
+		seen = submitRefused
+	}
+	return part.wait(seen, previewReason("Zerops did not start the build: "+said))
 }
 
 func (r *previewRun) followVersion(ctx context.Context, part *previewPart, pages *string) previewSeen {

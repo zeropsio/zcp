@@ -23,6 +23,7 @@ type previewRequests struct {
 	*previewPublicStage
 	kept        previewMarks
 	lost        string
+	errors      int // how many of the first build requests Zerops answers with a 500
 	asks        []string
 	builds      int
 	yaml, setup string
@@ -54,6 +55,10 @@ func (s *previewRequests) BuildAndDeployAppVersion(ctx context.Context, id, yaml
 			return nil, &platform.PlatformError{Code: platform.ErrZeropsWriteUncertain}
 		}
 		return nil, io.ErrUnexpectedEOF
+	}
+	if len(s.asks) <= s.errors {
+		s.WithServiceAppVersions(s.service.ID, []platform.AppVersionEvent{{ID: id, Status: platform.AppVersionStatusUploading.Status()}})
+		return nil, &platform.PlatformError{Code: platform.ErrZeropsWriteUncertain, Message: "Zerops did not answer", Cause: errors.New("500 Internal Server Error: too many rules")}
 	}
 	env, err := s.GetServiceEnv(ctx, s.service.ID)
 	if err != nil {
@@ -169,6 +174,51 @@ func TestPreviewDeploy_RBSubmission_ALostRequestReusesTheKeptUpload(t *testing.T
 			}
 			if err != nil || result.Outcome != hq.PreviewBuildPassed || result.Parts[0].AppVersionID != kept["apistage"] || !slices.Equal(stage.asks, want) || stage.builds != 1 || stage.CallCount("CreateAppVersion") != 1 || stage.CallCount("UploadAppVersion") != 1 {
 				t.Fatalf("asks %v, builds %d, result %+v, %v", stage.asks, stage.builds, result, err)
+			}
+		})
+	}
+}
+
+// witness: internal/tools/review_build_run.go | if part.saidTimes >= previewSameAnswers { → if false {
+// witness: internal/platform/zerops_errors.go | pe.Code != ErrZeropsWriteUncertain || pe.Cause == nil → true
+func TestPreviewDeploy_RBSameAnswer_ARepeatedZeropsErrorFailsThePartWithItsWords(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		errors, asks int
+		outcome      hq.PreviewBuildState
+	}{
+		"again and again":       {errors: 100, asks: previewSameAnswers, outcome: hq.PreviewBuildFailed},
+		"and then it builds it": {errors: previewSameAnswers - 1, asks: previewSameAnswers, outcome: hq.PreviewBuildPassed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			kept := previewMarks{}
+			run, stage := previewRequestRun(t, kept, func(req *http.Request) (*http.Response, error) {
+				_, reply := kept.answer(t, req)
+				return reply, nil
+			})
+			stage.errors = tc.errors
+			waits := 0
+			run.report.waits.retryAt = func(context.Context, time.Time) (<-chan struct{}, error) {
+				if waits++; waits > 20 {
+					return nil, errors.New("the same error never ends the build")
+				}
+				return rung(), nil
+			}
+			var logged []string
+			run.report.log = func(line string) { logged = append(logged, line) }
+			binding := previewTestBinding()
+			result := hq.PreviewBuildFinish{TakeID: "take-1", Repos: previewFinishRepos(run.work.build), Parts: []hq.PreviewBuildPart{{PreviewPart: binding.part}}}
+			err := run.run(t.Context(), []previewBinding{binding}, &result)
+			if err != nil || result.Outcome != tc.outcome || len(stage.asks) != tc.asks {
+				t.Fatalf("asked %d times, result %+v, %v", len(stage.asks), result, err)
+			}
+			const said = "Zerops did not start the build: 500 Internal Server Error: too many rules"
+			if !strings.Contains(strings.Join(logged, "\n"), said) {
+				t.Errorf("the journal reads %q; want Zerops's answer", logged)
+			}
+			if tc.outcome == hq.PreviewBuildFailed && result.Parts[0].Reason != said {
+				t.Errorf("the part's reason is %q, want %q", result.Parts[0].Reason, said)
 			}
 		})
 	}
