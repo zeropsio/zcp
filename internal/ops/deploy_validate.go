@@ -435,6 +435,26 @@ func ParseZeropsYmlContent(data []byte, source string) (*ZeropsYmlDoc, error) {
 	return &doc, nil
 }
 
+// mostRedirects is the most redirects Zerops was seen to build a setup with.
+// With 224 it built and then failed, with 225 and more it refused the build, each
+// time with an Internal Server Error that names nothing; Zerops documents no limit.
+const mostRedirects = 220
+
+// TooManyRedirects is why Zerops answers the build of setup with an error of
+// its own, where that setup holds more redirects than mostRedirects; else "".
+func TooManyRedirects(content, setup string) string {
+	doc, err := ParseZeropsYmlContent([]byte(content), "")
+	if err != nil {
+		return ""
+	}
+	for _, entry := range doc.Zerops {
+		if n := len(entry.Run.Routing.Redirects); entry.Setup == setup && n > mostRedirects {
+			return fmt.Sprintf("zerops.yml has %d redirects. With more than about %d, Zerops only answers Internal Server Error and builds nothing. Move them out of zerops.yml into a map file that nginx reads", n, mostRedirects)
+		}
+	}
+	return ""
+}
+
 // ReadZeropsYmlRaw reads zerops.yaml (or zerops.yml fallback) and returns raw bytes.
 // Used for schema field validation — the typed ParseZeropsYml silently drops unknown fields.
 func ReadZeropsYmlRaw(workingDir string) ([]byte, error) {
@@ -518,6 +538,11 @@ type zeropsYmlRun struct {
 	Volume          zeropsYmlVolume   `yaml:"volume"`          // a local-storage mount
 	InitCommands    any               `yaml:"initCommands"`    // string or []string
 	DocumentRoot    string            `yaml:"documentRoot"`    // a built-in web server's root below /var/www
+	Routing         zeropsYmlRouting  `yaml:"routing"`
+}
+
+type zeropsYmlRouting struct {
+	Redirects []any `yaml:"redirects"`
 }
 
 // zeropsYmlVolume is run.volume: the local-storage service a runtime mounts,

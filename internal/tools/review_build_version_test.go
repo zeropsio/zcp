@@ -82,13 +82,18 @@ func (s *previewRequests) BuildAndDeployAppVersion(ctx context.Context, id, yaml
 
 func previewRequestRun(t *testing.T, kept previewMarks, doer checkLogDoer) (previewRun, *previewRequests) {
 	t.Helper()
+	return previewRequestRunOf(t, kept, doer, "zerops: [{setup: api}]")
+}
+
+func previewRequestRunOf(t *testing.T, kept previewMarks, doer checkLogDoer, yaml string) (previewRun, *previewRequests) {
+	t.Helper()
 	d := previewTestDeps(t)
 	svc := previewTestPreview()
 	svc.Ports = nil
 	stage := &previewRequests{previewPublicStage: &previewPublicStage{Mock: previewTestServices(d.client.(*platform.Mock), svc), service: svc}, kept: kept}
 	d.client = stage
 	report := &previewReport{hq: previewTestHQ(t, doer), buildID: "build-1", last: hq.PreviewBuildProgress{TakeID: "take-1", Steps: []hq.PreviewBuildStep{}}}
-	return previewTestRun(t, d, report, reviewTestSource{yaml: "zerops: [{setup: api}]", pageFile: versionTestMenu}), stage
+	return previewTestRun(t, d, report, reviewTestSource{yaml: yaml, pageFile: versionTestMenu}), stage
 }
 
 // witness: internal/tools/review_build_run.go | if sequence == report.Sequence && kept != nil { → if sequence == report.Sequence {
@@ -219,6 +224,44 @@ func TestPreviewDeploy_RBSameAnswer_ARepeatedZeropsErrorFailsThePartWithItsWords
 			}
 			if tc.outcome == hq.PreviewBuildFailed && result.Parts[0].Reason != said {
 				t.Errorf("the part's reason is %q, want %q", result.Parts[0].Reason, said)
+			}
+		})
+	}
+}
+
+// witness: internal/ops/deploy_validate.go | entry.Setup == setup && n > mostRedirects → entry.Setup == setup && n > 2*mostRedirects
+// witness: internal/tools/review_build_run.go | if why := ops.TooManyRedirects(yaml, part.binding.part.Setup); why != "" { → if why := ""; why != "" {
+func TestPreviewDeploy_RBRedirects_ZeropsErrorToTooManyRedirectsIsNamedAtOnce(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		redirects, errors, asks int
+		outcome                 hq.PreviewBuildState
+		reason                  string
+	}{
+		"more than it builds":              {redirects: 262, errors: 100, asks: 1, outcome: hq.PreviewBuildFailed, reason: "zerops.yml has 262 redirects."},
+		"more, and Zerops builds them now": {redirects: 262, asks: 1, outcome: hq.PreviewBuildPassed},
+		"as many as it builds":             {redirects: 220, errors: 1, asks: 2, outcome: hq.PreviewBuildPassed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			kept := previewMarks{}
+			run, stage := previewRequestRunOf(t, kept, func(req *http.Request) (*http.Response, error) {
+				_, reply := kept.answer(t, req)
+				return reply, nil
+			}, "zerops: [{setup: api, run: {routing: {redirects: ["+strings.Repeat("{from: /a, to: /b, status: 301},", tc.redirects)+"]}}}]")
+			stage.errors = tc.errors
+			waits := 0
+			run.report.waits.retryAt = func(context.Context, time.Time) (<-chan struct{}, error) {
+				if waits++; waits > 20 {
+					return nil, errors.New("the build never ends")
+				}
+				return rung(), nil
+			}
+			binding := previewTestBinding()
+			result := hq.PreviewBuildFinish{TakeID: "take-1", Repos: previewFinishRepos(run.work.build), Parts: []hq.PreviewBuildPart{{PreviewPart: binding.part}}}
+			err := run.run(t.Context(), []previewBinding{binding}, &result)
+			if err != nil || result.Outcome != tc.outcome || len(stage.asks) != tc.asks || !strings.HasPrefix(result.Parts[0].Reason, tc.reason) {
+				t.Fatalf("asked %d times, result %+v, %v", len(stage.asks), result, err)
 			}
 		})
 	}

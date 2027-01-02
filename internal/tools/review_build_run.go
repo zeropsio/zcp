@@ -1311,7 +1311,7 @@ func (r *previewRun) submit(ctx context.Context, part *previewPart) (previewSeen
 		if err == nil || platform.AppVersionRefusal(err) == platform.VersionAlreadyAsked || platform.AppVersionRefusal(err) == platform.VersionMissing || platform.ClassOf(err) != platform.ClassRefused {
 			seen := r.followVersion(ctx, part, opened.PageFile)
 			if said := platform.ServerAnswer(err); said != "" && seen == submitLost {
-				return r.unstarted(part, said), nil
+				return r.unstarted(part, said, opened.ZeropsYaml), nil
 			}
 			return seen, nil
 		}
@@ -1366,11 +1366,15 @@ const previewSameAnswers = 6
 
 // unstarted is a build request that Zerops answered with an error of its own,
 // said, while its version still waits. Every other call of the pass was
-// answered, so the same error again and again is about this build.
-func (r *previewRun) unstarted(part *previewPart, said string) previewSeen {
+// answered, so the same error again and again is about this build. Where the
+// build's own yaml explains the error, the part fails with that at once.
+func (r *previewRun) unstarted(part *previewPart, said, yaml string) previewSeen {
 	said = maskReviewLogCredentials(said)
 	if r.report.log != nil {
 		r.report.log(fmt.Sprintf("Preview build %s, part %s: Zerops did not start the build: %s", r.report.buildID, part.result.Part, said))
+	}
+	if why := ops.TooManyRedirects(yaml, part.binding.part.Setup); why != "" {
+		return part.wait(submitRefused, previewReason(why))
 	}
 	if part.said != said {
 		part.said, part.saidTimes = said, 0
